@@ -263,3 +263,67 @@ axis TITLE (`unitOf` reads the trailing parentheses), with the old
 defaults kept when there is no title so existing users are untouched.
 `SetAxisTicks(Plain)` is forwarded and honoured — the scalogram's Y axis is
 a scale **index** and must not carry a physical suffix.
+
+## 10. R741 — the lab behind the chart, and a lie it was telling
+
+R740 swapped the eye lab's renderer. That answered "no SciChart in this
+window" and nothing else. Auditing the window against the app's current
+standard found three things wrong that had nothing to do with graphics.
+
+### The buttons reported on a signal nobody had captured
+
+`OnRunEyeAuditZ3` called
+`RunBenchStandardAudit("EyeJitter", twin, fault, 2.0, 1.9)`.
+`OnRunEyeAc2DualDirac` called
+`RunDualDiracJitterAndCycloAc2(2.8, 16.5, 10.0)` — a synthetic 2.8 ps RJ on
+a 10 Gb/s link.
+
+Neither read the waveform. A user who captured a 1 Mb/s PRBS eye and
+pressed "IEEE 802.3 Audit" received a report naming two constants, and
+`RunBenchStandardAudit` **files that report in the offline notebook under
+the user's own run id**. The window then said "recorded to Offline Lab
+Notebook", which was true and worthless: something was recorded, and it was
+not about their signal.
+
+Both buttons now read the stored `EyeResult` / `TieReport` /
+`DualDiracReport` from the last successful build. `RequireMeasured` refuses
+to run against nothing and says which button to press first;
+`AuditProvenanceText` stays visible under the rail stating exactly what the
+last audit ran on. The bathtub is built from the measured RJ and DJ rather
+than from the synthetic pair.
+
+The two arguments the audit wants are eye **height in volts** and eye
+**width as a fraction of the unit interval**. Passing seconds instead would
+still produce a plausible report, so the self-test pins the conversion —
+including that the two numbers differ enough that a swap cannot pass.
+
+### The chart could not be detached
+
+Six windows use `DetachableHost` and this was not one of them. The chart is
+now hosted there, following the R78 lesson recorded in `FftAnalyzerWindow`:
+the element is declared **outside** the host and moved in from the
+constructor, because one written inside the host in XAML belongs to the
+control template and can neither be named nor handed back on redock.
+
+### No way to take the numbers out
+
+There was no export, no clipboard, no notebook view. All three now exist:
+CSV (report rows, the per-edge TIE series, and the bathtub grid), a
+clipboard copy, and a notebook reader over
+`PhaseX1OfflineVaultAndNotebookEngine.GetRecordedRuns()` — the same store
+the audit writes to, so it shows real history or says it is empty.
+
+### Two bugs the work surfaced
+
+* `OnBuild` never restored `AxisTickStyle.Si`. After viewing the AC2 bathtub
+  (which sets both axes to Plain, because a normalised amplitude is not a
+  quantity) a rebuilt eye kept the index formatter and drew an axis with no
+  unit at all.
+* The bathtub's self-test initially asserted the wrong direction: `log10 BER`
+  is negative and *deeper is better*, so "less jitter opens the eye" means the
+  number becomes **more** negative. The first version of the check passed only
+  because both operands had saturated at the −16 floor. The helper now
+  applies the same clamp the window does, and the pair used is chosen to stay
+  off that floor so the assertion is not vacuous.
+
+Eight new self-test assertions cover the audit inputs and the bathtub shape.

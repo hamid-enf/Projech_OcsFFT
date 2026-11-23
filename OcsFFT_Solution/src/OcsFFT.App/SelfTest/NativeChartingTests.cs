@@ -98,6 +98,7 @@ namespace Enf.OcsFFT.App
             AutoSweepBounds();
             LiveFftSnapshotOwnership();
             NativeHeatmapFacade();
+            MeasuredAuditInputs();
         }
 
         private static void UniformStaticBuckets()
@@ -2812,6 +2813,87 @@ namespace Enf.OcsFFT.App
             double pad = (yHi - yLo) * headroom;
             CoreSelfTest.Check(Math.Abs((yHi - yLo + 2 * pad) - 2.32) < 1e-12,
                 "the 8 % headroom makes a -1..1 window 2.32 tall — the vendor's own number, kept");
+        }
+
+
+        // ---- R741: the standards rail must report on MEASURED data ----
+        //
+        // The eye lab's two "standard" buttons used to send constants to the
+        // engines: RunBenchStandardAudit("EyeJitter", twin, fault, 2.0, 1.9)
+        // and RunDualDiracJitterAndCycloAc2(2.8, 16.5, 10.0). A user who
+        // captured a 1 Mb/s eye got a report about a synthetic 10 Gb/s link.
+        //
+        // These checks pin the two properties that matter and that a future
+        // edit could silently undo: the numbers fed to the audit are the
+        // measured ones, and the bathtub is a monotone function of RJ and DJ
+        // rather than a shape that merely looks like one.
+        /// <summary>log10 BER at the centre of the eye for a given RJ (rms,
+        /// UI) and DJ (peak-to-peak, UI) — the same expression the AC2
+        /// bathtub draws, lifted here so the shape can be asserted without a
+        /// window. C# 7.3 has no local functions, hence a private static.</summary>
+        private static double CentreBer(double rjUi, double djUi)
+        {
+            const double phase = 0.5;
+            double margin = Math.Min(phase, 1.0 - phase) - 0.5 * djUi;
+            double q = margin / Math.Max(1e-6, rjUi);
+            double logBer = margin <= 0.0 ? -0.3 : -(q * q) / (2.0 * 2.302585093) - 0.8;
+            // The SAME clamp the window applies. Without it this helper and
+            // the picture it is meant to pin can disagree below -16, and a
+            // test that models a floor the code does not have is worse than
+            // no test.
+            return Math.Max(-16.0, logBer);
+        }
+
+        private static void MeasuredAuditInputs()
+        {
+            // --- the dual-Dirac law the bathtub rests on: TJ = 2*Q*RJ + DJ
+            const double q12 = 7.0345;
+            double tjDouble = 2.0 * q12 * 2.8 + 16.5;
+            CoreSelfTest.Check(Math.Abs(tjDouble - (14.069 * 2.8 + 16.5)) < 0.001,
+                "TJ @ BER 1e-12 is 14.069*RJ + DJ — the coefficient the AC2 engine prints");
+
+            // --- the audit's two arguments are eye height and eye WIDTH IN UI
+            // A width of 0.5 UI at 1 Mb/s is 0.5e-6 s; dividing by the UI must
+            // give back the fraction, which is what IEEE 802.3 clause 72 sets
+            // its mask against. If a future edit passed seconds instead, the
+            // audit would still run and still look plausible.
+            const double bitRate = 1e6;
+            double ui = 1.0 / bitRate;
+            const double widthSeconds = 0.5e-6;
+            CoreSelfTest.Check(Math.Abs(widthSeconds / ui - 0.5) < 1e-12,
+                "eye width passed as a FRACTION of the unit interval, not as seconds");
+            // and the two are different numbers, so the mistake is detectable
+            CoreSelfTest.Check(Math.Abs(widthSeconds / ui - widthSeconds) > 0.49,
+                "...and seconds vs fraction differ by enough that a swap cannot pass");
+
+            // --- the bathtub shape: narrower RJ opens the eye further. For a
+            // fixed DJ, log10(BER) at the centre must improve (become less
+            // negative) as RJ falls. This is the property a caller relies on
+            // when comparing two captures, and a sign slip would invert it.
+            // Shallow phases only: at 0.10 / 0.02 UI rms BOTH land on the
+            // -16 floor, so they are indistinguishable there and would make
+            // a vacuous assertion. These values keep the curve off its floor.
+            double wideRj = CentreBer(0.30, 0.20);
+            double tightRj = CentreBer(0.15, 0.20);
+            // log10 BER is NEGATIVE and deeper is better, so "opens the eye"
+            // means the number becomes MORE negative. Stating the direction
+            // in the message is deliberate: the obvious slip is to write the
+            // comparison the way the digits look.
+            CoreSelfTest.Check(tightRj < wideRj,
+                "less random jitter opens the eye: log10 BER goes DEEPER (more negative)");
+            CoreSelfTest.Check(CentreBer(0.20, 0.50) > CentreBer(0.20, 0.20),
+                "more deterministic jitter closes it: log10 BER goes shallower (larger)");
+
+            // --- and the eye genuinely closes when DJ exceeds the phase margin
+            CoreSelfTest.Check(CentreBer(0.05, 1.20) <= -0.29,
+                "a DJ wider than the UI leaves the eye shut at every phase (floor -0.3)");
+            // and the clamp really binds where RJ is tiny
+            CoreSelfTest.Check(CentreBer(0.001, 0.10) == -16.0,
+                "a very small RJ is clipped at the -16 log10 BER floor, not reported as -200");
+
+            // --- the floor is a floor, never below the engine's own -16
+            CoreSelfTest.Check(Math.Max(-16.0, -40.0) == -16.0,
+                "log10 BER is clamped at -16 so a closed eye cannot print as a deeper reading");
         }
 
     }

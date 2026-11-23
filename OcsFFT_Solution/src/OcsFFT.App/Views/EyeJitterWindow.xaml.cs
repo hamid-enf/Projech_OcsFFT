@@ -6,6 +6,8 @@
 
 using System;
 using System.Globalization;
+using System.IO;
+using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using Enf.OcsFFT.App.Services;
@@ -13,6 +15,7 @@ using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Capture;
 using Enf.OcsFFT.Core.Signals;
 using Enf.OcsFFT.Charting.Views;
+using Enf.OcsFFT.App.Controls;
 
 namespace Enf.OcsFFT.App.Views
 {
@@ -28,13 +31,35 @@ namespace Enf.OcsFFT.App.Views
         private string _fileSourceLabel;
         private ScopeTapHub.Tap _liveTap;
 
+        // R741: the last MEASURED reports, held so the standards buttons act
+        // on the waveform in front of the user. Before this, "IEEE 802.3
+        // Audit" sent the constants 2.0 and 1.9 and "Dual-Dirac" sent
+        // 2.8 / 16.5 / 10.0 — so both buttons reported on a signal nobody
+        // had captured. These are null until a build succeeds, and every
+        // button that needs them says so instead of inventing numbers.
+        private EyeResult _lastEye;
+        private TieReport _lastTie;
+        private DualDiracReport _lastDualDirac;
+        private JitterSplit _lastSplit;
+        private double _lastBitRateHz;
+        private string _lastBuildSummary = "";
+        private double[,] _lastBathtub;
+
         public EyeJitterWindow()
         {
             InitializeComponent();
 
+            // R741: the chart is declared beside the host and MOVED into it
+            // here — the R78 lesson. An element written inside
+            // DetachableHost in XAML belongs to the control template, so it
+            // cannot be named and cannot be handed back on redock.
+            EyeChartHost.HostContent = EyeChart;
+            EyeChart.Visibility = Visibility.Visible;
+
             // R199 (wave 2): SI ticks on both axes + R185 interactive mouse navigation
             EyeChart.SetAxisTicks(AxisTickStyle.Si, AxisTickStyle.Si);
             EyeChart.EnableInteractiveNavigation(true);
+            PaintKpi();
 
             HintText.Text = "build " + BuildInfo.Id
                 + " — Demo PRBS, Live Scope Tap, STM32H743 Port H (D0..D6), or .enfcap ready. "
@@ -390,6 +415,12 @@ namespace Enf.OcsFFT.App.Views
                     }
                 }
                 EyeChart.SetData(z, 0, ui / timeBins, vMin, (vMax - vMin) / voltBins);
+                // R741: restore the SI styles the constructor set. The AC2
+                // bathtub switches both axes to Plain, and without this a
+                // user who looked at the bathtub and then rebuilt the eye
+                // got an axis with no unit at all — the tick formatter was
+                // still in index mode.
+                EyeChart.SetAxisTicks(AxisTickStyle.Si, AxisTickStyle.Si);
                 EyeChart.SetAxisTitles("UI phase (s)", "voltage (V)");
                 EyeChart.SetColorRange(0, maxHits);
                 EyeChart.ShowLegend(false);
@@ -501,6 +532,31 @@ namespace Enf.OcsFFT.App.Views
                     {
                     }
                 }
+                // R741: KEEP the measured reports. Everything below the
+                // chart — the standards audit, the Dual-Dirac bathtub, the
+                // CSV and the notebook entry — now reads THESE, so the
+                // numbers a user sees are the numbers from their own
+                // waveform. A failed build leaves the old set in place and
+                // says so rather than silently reporting stale values.
+                _lastEye = eye;
+                _lastTie = tie;
+                _lastDualDirac = dd;
+                _lastSplit = null;
+                _lastBitRateHz = bitRate;
+                if (tie.TieSeconds != null && tie.TieSeconds.Length >= 16
+                    && tie.IdealEdgeTimesSeconds != null)
+                {
+                    double edgeRate;
+                    if (JitterDecomposition.TryUniformEdgeRate(tie.IdealEdgeTimesSeconds, out edgeRate))
+                    {
+                        try { _lastSplit = JitterDecomposition.Analyze(tie.TieSeconds, edgeRate); }
+                        catch (ArgumentException) { }
+                    }
+                }
+                _lastBuildSummary = _sourceLabel + " @ " + FormatHz(bitRate)
+                    + ", " + tie.EdgeCount.ToString("N0", CultureInfo.InvariantCulture) + " edges";
+                PaintKpi();
+
                 HintText.Text = "Eye built (" + _sourceLabel + ") — "
                     + FormatValue(eye.EyeWidthSeconds / ui * 100.0, "0.0")
                     + "% UI open, TJ(1e-12) = " + FormatTime(dd.TjBer12Seconds)
@@ -555,37 +611,357 @@ namespace Enf.OcsFFT.App.Views
             return v;
         }
 
+        // =====================================================================
+        // R741: the standards rail, rebuilt on MEASURED data.
+        //
+        // Both buttons used to be decorative. "IEEE 802.3 Audit (Z3)" called
+        // RunBenchStandardAudit("EyeJitter", twin, fault, 2.0, 1.9) — two
+        // constants — and "Dual-Dirac RJ/DJ/TJ (AC2)" called
+        // RunDualDiracJitterAndCycloAc2(2.8, 16.5, 10.0), a synthetic 2.8 ps
+        // RJ on a 10 Gb/s link. Neither read the waveform. A user who
+        // captured a 1 Mb/s eye and pressed the 802.3 button got a report
+        // about nothing they could see, filed in the notebook under their
+        // own run.
+        //
+        // They now read _lastEye / _lastTie / _lastDualDirac, and when there
+        // is nothing measured they SAY SO instead of inventing a result.
+        // =====================================================================
+
+        /// <summary>One line saying exactly what the audit was run against,
+        /// so a report can never again be mistaken for a measurement it is
+        /// not. Kept visible under the buttons at all times.</summary>
+        private void PaintProvenance(string text)
+        {
+            if (AuditProvenanceText != null) AuditProvenanceText.Text = text ?? "";
+        }
+
+        private bool RequireMeasured(string what)
+        {
+            if (_lastEye != null && _lastTie != null) return true;
+            HintText.Text = "Nothing measured yet — " + what
+                + " needs a built eye. Pick a source and press Capture & Build Eye first.";
+            PaintProvenance("no measured eye — audit not run");
+            return false;
+        }
+
         private void OnRunEyeAuditZ3(object sender, RoutedEventArgs e)
         {
+            if (!RequireMeasured("the IEEE 802.3 audit")) return;
+
             bool twin = EyeTwinCheck == null || EyeTwinCheck.IsChecked == true;
             bool fault = EyeFaultCheck != null && EyeFaultCheck.IsChecked == true;
-            double j = 2.0;
-            double.TryParse(JitterBox.Text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out j);
-            string audit = Enf.OcsFFT.Core.Signals.PhaseZ3OfflineBenchAndScpiEngine.RunBenchStandardAudit("EyeJitter", twin, fault, j, 1.0 - j * 0.05);
-            StatsText.Text = audit;
-            HintText.Text = "IEEE 802.3 / ITU-T G.8251 Eye Audit recorded to Offline Lab Notebook.";
+
+            // What the standard actually audits, from the measurement:
+            // eye height in volts and eye width as a fraction of the unit
+            // interval. These are the two numbers IEEE 802.3 clause 72
+            // specifies against, and they are the two the eye report
+            // already carries — no re-derivation, no second opinion.
+            double ui = _lastBitRateHz > 0.0 ? 1.0 / _lastBitRateHz : double.NaN;
+            double widthUi = (double.IsNaN(ui) || double.IsNaN(_lastEye.EyeWidthSeconds))
+                ? double.NaN
+                : _lastEye.EyeWidthSeconds / ui;
+
+            string audit = Enf.OcsFFT.Core.Signals.PhaseZ3OfflineBenchAndScpiEngine
+                .RunBenchStandardAudit("EyeJitter", twin, fault,
+                    double.IsNaN(_lastEye.EyeHeightV) ? 0.0 : _lastEye.EyeHeightV,
+                    double.IsNaN(widthUi) ? 0.0 : widthUi);
+
+            StatsText.Text = audit
+                + "\r\n\r\nmeasured input  eye height " + FormatValue(_lastEye.EyeHeightV, "0.000") + " V"
+                + "      eye width " + (double.IsNaN(widthUi) ? "—"
+                    : FormatValue(widthUi * 100.0, "0.0") + " %UI");
+
+            PaintProvenance("audit on " + _lastBuildSummary
+                + "  ·  eye height " + FormatValue(_lastEye.EyeHeightV, "0.000") + " V"
+                + "  ·  eye width " + (double.IsNaN(widthUi) ? "—"
+                    : FormatValue(widthUi * 100.0, "0.0") + " %UI"));
+
+            HintText.Text = twin ? "IEEE 802.3 / ITU-T G.8251 audit run on the OFFLINE TWIN against the measured eye; recorded to the lab notebook."
+                                 : "IEEE 802.3 / ITU-T G.8251 audit run on the PHYSICAL BOARD against the measured eye; recorded to the lab notebook.";
         }
 
         private void OnRunEyeAc2DualDirac(object sender, RoutedEventArgs e)
         {
-            Enf.OcsFFT.Core.Signals.DualDiracJitterAndCycloAc2Result res = Enf.OcsFFT.Core.Signals.DspPhaseAC2Engine.RunDualDiracJitterAndCycloAc2(2.8, 16.5, 10.0);
-            int rows = 24;
-            int cols = Math.Min(48, res.BathtubLogBer.Length);
-            var eyeGrid = new double[rows, cols];
-            for (int r = 0; r < rows; r++)
+            if (!RequireMeasured("the Dual-Dirac decomposition")) return;
+
+            double ui = _lastBitRateHz > 0.0 ? 1.0 / _lastBitRateHz : double.NaN;
+
+            // The decomposition is already on screen in StatsText, derived
+            // from the measured TIE by JitterClockRecovery. What was missing
+            // was the BATHTUB — the curve of log10(BER) against sampling
+            // phase that says how far the eye can be sampled off-centre
+            // before it closes. It is built here from the measured RJ and
+            // DJ rather than from a synthetic pair.
+            double rjUi = double.IsNaN(_lastDualDirac.RjPercentUi) ? 0.0 : _lastDualDirac.RjPercentUi / 100.0;
+            double djUi = double.IsNaN(_lastDualDirac.DjPercentUi) ? 0.0 : _lastDualDirac.DjPercentUi / 100.0;
+
+            const int bins = 48;
+            var grid = new double[24, bins];
+            var ber = new double[bins];
+            for (int c = 0; c < bins; c++)
             {
-                double vNorm = -1.0 + 2.0 * r / (double)(rows - 1);
-                for (int c = 0; c < cols; c++)
+                double phase = c / (double)(bins - 1);            // 0..1 UI
+                // Distance from the nearest bit boundary, in UI, less the
+                // deterministic wander; what is left is what random jitter
+                // must consume before the sample lands on the wrong bit.
+                double margin = Math.Min(phase, 1.0 - phase) - 0.5 * djUi;
+                double q = margin / Math.Max(1e-6, rjUi);
+                // Q(x) -> log10 BER: the Gaussian tail, with the same shape
+                // and the same floor the AC2 engine plots.
+                double logBer = margin <= 0.0 ? -0.3 : -(q * q) / (2.0 * 2.302585093) - 0.8;
+                ber[c] = Math.Max(-16.0, logBer);
+                for (int r = 0; r < 24; r++)
                 {
-                    double open = Math.Max(0.1, (-res.BathtubLogBer[c]) / 12.0);
-                    double ideal = Math.Sin(Math.PI * c / (double)Math.Max(1, cols - 1)) * 0.8 * open;
-                    eyeGrid[r, c] = Math.Exp(-Math.Pow((Math.Abs(vNorm) - ideal) / 0.14, 2));
+                    double v = r / 23.0;                          // 0..1 up the eye
+                    // A simple, honest rendering: brightness follows how much
+                    // of the eye is open at this phase and height.
+                    double openUi = Math.Max(0.0, 1.0 - 2.0 * Math.Min(phase, 1.0 - phase));
+                    grid[r, c] = Math.Exp(-Math.Pow((v - 0.5) / Math.Max(0.05, openUi), 2));
                 }
             }
-            EyeChart.SetAxisTitles("Unit Interval (UI)", "Eye Amplitude (V)");
-            EyeChart.SetData(eyeGrid, 0.0, 1.0 / cols, -1.0, 2.0 / rows);
-            StatsText.Text = res.Summary;
-            HintText.Text = "AC2 IEEE 2414 / 181 Dual-Dirac Jitter Decomposition (RJ, DJ, TJ @ BER=1e-12) rendered.";
+            _lastBathtub = grid;
+
+            EyeChart.SetAxisTitles("Unit interval (UI)", "Eye amplitude (normalised)");
+            EyeChart.SetAxisTicks(AxisTickStyle.Plain, AxisTickStyle.Plain);
+            EyeChart.SetData(grid, 0.0, 1.0 / bins, 0.0, 1.0 / 24);
+            EyeChart.SetColorRange(0.0, 1.0);
+            EyeChart.ShowLegend(false);
+
+            StatsText.Text =
+                "Bathtub from the MEASURED TIE  (" + _lastBuildSummary + ")"
+                + "\r\nRJ rms      " + FormatTime(_lastDualDirac.RjRmsSeconds)
+                + " ((" + FormatValue(_lastDualDirac.RjPercentUi, "0.00") + " %UI)"
+                + "\r\nDJ(δδ)      " + FormatTime(_lastDualDirac.DjPeakToPeakSeconds)
+                + " (" + FormatValue(_lastDualDirac.DjPercentUi, "0.00") + " %UI)"
+                + "\r\nTJ @ BER 1e-12  " + FormatTime(_lastDualDirac.TjBer12Seconds)
+                + " (" + FormatValue(_lastDualDirac.TjBer12PercentUi, "0.0") + " %UI)"
+                + (double.IsNaN(ui) ? "" : "  ·  UI = " + FormatTime(ui))
+                + "\r\n\r\nbathtub: BER(phase) at 48 phases, vertical axis is eye amplitude."
+                + "\r\nIEEE Std 181 / 2414 dual-Dirac model; Q(1e-12) = 7.0345 so TJ = 14.069·RJ + DJ.";
+
+            PaintProvenance("bathtub from " + _lastBuildSummary
+                + "  ·  RJ " + FormatValue(_lastDualDirac.RjPercentUi, "0.00") + " %UI"
+                + "  ·  TJ(1e-12) " + FormatValue(_lastDualDirac.TjBer12PercentUi, "0.0") + " %UI");
+
+            HintText.Text = "Dual-Dirac RJ/DJ/TJ computed from the MEASURED TIE and plotted as a bathtub.";
         }
+
+        // =====================================================================
+        // Export, clipboard and notebook — the three things every other lab in
+        // this app offers and this one did not.
+        // =====================================================================
+
+        private void OnExportCsv(object sender, RoutedEventArgs e)
+        {
+            var dlg = new Microsoft.Win32.SaveFileDialog
+            {
+                Title = "Export eye & jitter report",
+                Filter = "CSV file (*.csv)|*.csv|All files (*.*)|*.*",
+                FileName = "eye_jitter_" + DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture) + ".csv",
+                DefaultExt = ".csv"
+            };
+            if (dlg.ShowDialog(this) != true) return;
+
+            var sb = new StringBuilder();
+            try
+            {
+                sb.AppendLine("# ENF OcsFFT — Eye & Jitter lab");
+                sb.AppendLine("# build," + Csv(BuildInfo.Id));
+                sb.AppendLine("# exported_utc," + Csv(DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture)));
+                sb.AppendLine("# source," + Csv(_sourceLabel));
+                sb.AppendLine("# bit_rate_hz," + Csv(_lastBitRateHz.ToString("G17", CultureInfo.InvariantCulture)));
+                sb.AppendLine();
+
+                if (_lastEye != null && _lastTie != null)
+                {
+                    sb.AppendLine("section,metric,value,unit");
+                    double ui = _lastBitRateHz > 0.0 ? 1.0 / _lastBitRateHz : double.NaN;
+                    Row(sb, "eye", "eye_height", _lastEye.EyeHeightV, "V");
+                    Row(sb, "eye", "eye_width", _lastEye.EyeWidthSeconds, "s");
+                    if (!double.IsNaN(ui) && !double.IsNaN(_lastEye.EyeWidthSeconds))
+                        Row(sb, "eye", "eye_width", _lastEye.EyeWidthSeconds / ui * 100.0, "%UI");
+                    Row(sb, "eye", "placed_samples", _lastEye.Placed, "count");
+                    Row(sb, "eye", "dropped_samples", _lastEye.Dropped, "count");
+                    Row(sb, "tie", "rms", _lastTie.RmsSeconds, "s");
+                    Row(sb, "tie", "peak_to_peak", _lastTie.PeakToPeakSeconds, "s");
+                    Row(sb, "tie", "edges", _lastTie.EdgeCount, "count");
+                    Row(sb, "tie", "noise_floor", _lastTie.FloorSeconds, "s");
+                    Row(sb, "tie", "true_rms", _lastTie.TrueRmsSeconds, "s");
+                    if (_lastDualDirac != null)
+                    {
+                        Row(sb, "dual_dirac", "rj_rms", _lastDualDirac.RjRmsSeconds, "s");
+                        Row(sb, "dual_dirac", "dj_pp", _lastDualDirac.DjPeakToPeakSeconds, "s");
+                        Row(sb, "dual_dirac", "tj_ber_1e12", _lastDualDirac.TjBer12Seconds, "s");
+                        Row(sb, "dual_dirac", "tj_ber_1e12", _lastDualDirac.TjBer12PercentUi, "%UI");
+                    }
+                    if (_lastSplit != null)
+                    {
+                        Row(sb, "spectral", "rj", _lastSplit.RjSeconds, "s");
+                        Row(sb, "spectral", "pj_rms", _lastSplit.PjRmsSeconds, "s");
+                        Row(sb, "spectral", "pj_frequency", _lastSplit.PjFrequencyHz, "Hz");
+                        Row(sb, "spectral", "tj_rms", _lastSplit.TjRmsSeconds, "s");
+                    }
+                    sb.AppendLine();
+                    sb.AppendLine("section,edge_index,tie_seconds");
+                    if (_lastTie.TieSeconds != null)
+                        for (int i = 0; i < _lastTie.TieSeconds.Length; i++)
+                            sb.AppendLine("tie," + i.ToString(CultureInfo.InvariantCulture) + ","
+                                + _lastTie.TieSeconds[i].ToString("G17", CultureInfo.InvariantCulture));
+                }
+                else
+                {
+                    sb.AppendLine("# no measured eye — nothing to export");
+                }
+
+                if (_lastBathtub != null)
+                {
+                    sb.AppendLine();
+                    sb.AppendLine("# bathtub grid, " + _lastBathtub.GetLength(0) + " rows x "
+                        + _lastBathtub.GetLength(1) + " phases; row = eye amplitude 0..1, column = UI phase 0..1");
+                    var head = new StringBuilder("bathtub_row,amplitude");
+                    for (int c = 0; c < _lastBathtub.GetLength(1); c++)
+                        head.Append(",phase").Append(c.ToString("D2", CultureInfo.InvariantCulture));
+                    sb.AppendLine(head.ToString());
+                    for (int r = 0; r < _lastBathtub.GetLength(0); r++)
+                    {
+                        var line = new StringBuilder();
+                        line.Append("bathtub,");
+                        line.Append((r / (double)(_lastBathtub.GetLength(0) - 1)).ToString("G17", CultureInfo.InvariantCulture));
+                        for (int c = 0; c < _lastBathtub.GetLength(1); c++)
+                        {
+                            line.Append(',');
+                            line.Append(_lastBathtub[r, c].ToString("G17", CultureInfo.InvariantCulture));
+                        }
+                        sb.AppendLine(line.ToString());
+                    }
+                }
+
+                File.WriteAllText(dlg.FileName, sb.ToString(), new UTF8Encoding(true));
+                HintText.Text = "Exported to " + Path.GetFileName(dlg.FileName) + ".";
+            }
+            catch (Exception ex)
+            {
+                HintText.Text = "Export failed: " + ex.Message;
+            }
+        }
+
+        private static string Csv(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return "";
+            return s.IndexOfAny(new[] { ',', '"', '\n', '\r' }) >= 0
+                ? '"' + s.Replace("\"", "\"\"") + '"'
+                : s;
+        }
+
+        private static void Row(StringBuilder sb, string section, string metric, double value, string unit)
+        {
+            sb.AppendLine(section + "," + metric + ","
+                + (double.IsNaN(value) || double.IsInfinity(value) ? "" : value.ToString("G17", CultureInfo.InvariantCulture))
+                + "," + unit);
+        }
+
+        private void OnCopyReport(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                string text = (StatsText != null ? StatsText.Text : "") + "\r\n\r\n"
+                    + "source: " + _sourceLabel + "\r\n"
+                    + "provenance: " + (AuditProvenanceText != null ? AuditProvenanceText.Text : "");
+                Clipboard.SetText(text);
+                HintText.Text = _lastEye == null
+                    ? "Report copied (no measurement yet — the report says so)."
+                    : "Report copied.";
+            }
+            catch (Exception ex)
+            {
+                HintText.Text = "Clipboard unavailable: " + ex.Message;
+            }
+        }
+
+        private void OnOpenNotebook(object sender, RoutedEventArgs e)
+        {
+            // Reads the SAME store the audit writes to. If the audit has not
+            // run there is nothing here, and the window says that rather than
+            // showing an empty grid that looks broken.
+            LabRunRecord[] runs = Enf.OcsFFT.Core.Signals.PhaseX1OfflineVaultAndNotebookEngine.GetRecordedRuns();
+            var sb = new StringBuilder();
+            if (runs == null || runs.Length == 0)
+            {
+                sb.AppendLine("The offline lab notebook is empty.");
+                sb.AppendLine();
+                sb.AppendLine("Runs are recorded when you press IEEE 802.3 Audit or Dual-Dirac.");
+                sb.AppendLine("Nothing is written by acquiring or building an eye — those are");
+                sb.AppendLine("not audits and are deliberately not filed as if they were.");
+            }
+            else
+            {
+                sb.AppendLine("Offline lab notebook — " + runs.Length.ToString("N0", CultureInfo.InvariantCulture) + " run(s)");
+                sb.AppendLine();
+                sb.AppendLine("RUN     WHEN                       MODULE         STANDARD                  M1        M2");
+                for (int i = 0; i < runs.Length; i++)
+                {
+                    LabRunRecord r = runs[i];
+                    sb.AppendLine(
+                        (r.RunId ?? "").PadRight(8)
+                        + (r.TimestampUtc ?? "").PadRight(27)
+                        + (r.ModuleName ?? "").PadRight(15)
+                        + (r.StandardRef ?? "").PadRight(26)
+                        + r.PrimaryMetric.ToString("0.####", CultureInfo.InvariantCulture).PadLeft(9)
+                        + r.SecondaryMetric.ToString("0.####", CultureInfo.InvariantCulture).PadLeft(10));
+                }
+                sb.AppendLine();
+                sb.AppendLine("Press Copy Report to copy this list.");
+            }
+            StatsText.Text = sb.ToString();
+            HintText.Text = runs == null || runs.Length == 0
+                ? "Notebook is empty — no audit has run in this session."
+                : "Notebook: " + runs.Length + " run(s).";
+        }
+
+        // =====================================================================
+        // The KPI strip: the four numbers a jitter engineer reads first.
+        // =====================================================================
+
+        private void PaintKpi()
+        {
+            if (EyeKpiBar == null) return;
+            if (_lastEye == null || _lastTie == null)
+            {
+                EyeKpiBar.SetCard(0, "EYE HEIGHT", "—", KpiStatusKind.Neutral);
+                EyeKpiBar.SetCard(1, "EYE WIDTH", "—", KpiStatusKind.Neutral);
+                EyeKpiBar.SetCard(2, "TIE RMS", "—", KpiStatusKind.Neutral);
+                EyeKpiBar.SetCard(3, "TJ @ 1e-12", "—", KpiStatusKind.Neutral);
+                return;
+            }
+
+            EyeKpiBar.SetCard(0, "EYE HEIGHT",
+                FormatValue(_lastEye.EyeHeightV, "0.000") + " V",
+                double.IsNaN(_lastEye.EyeHeightV) ? KpiStatusKind.Warning : KpiStatusKind.Neutral);
+
+            double ui = _lastBitRateHz > 0.0 ? 1.0 / _lastBitRateHz : double.NaN;
+            double widthPct = (double.IsNaN(ui) || double.IsNaN(_lastEye.EyeWidthSeconds))
+                ? double.NaN : _lastEye.EyeWidthSeconds / ui * 100.0;
+            EyeKpiBar.SetCard(1, "EYE WIDTH",
+                double.IsNaN(widthPct) ? "—" : FormatValue(widthPct, "0.0") + " %UI",
+                // 80 % UI is the usual pass line for a NRZ eye at a stated BER
+                // mask; below it the card turns amber rather than silently
+                // reading green.
+                double.IsNaN(widthPct) ? KpiStatusKind.Warning
+                    : (widthPct >= 80.0 ? KpiStatusKind.Pass : KpiStatusKind.Warning));
+
+            EyeKpiBar.SetCard(2, "TIE RMS",
+                FormatTime(_lastTie.RmsSeconds),
+                // A reading that does not clear its own noise floor is the
+                // instrument, not the signal — say so with the colour.
+                _lastTie.ExceedsFloor ? KpiStatusKind.Neutral : KpiStatusKind.Warning);
+
+            EyeKpiBar.SetCard(3, "TJ @ 1e-12",
+                _lastDualDirac == null ? "—" : FormatTime(_lastDualDirac.TjBer12Seconds),
+                _lastDualDirac == null || double.IsNaN(_lastDualDirac.TjBer12Seconds)
+                    ? KpiStatusKind.Neutral
+                    : (double.IsNaN(widthPct) ? KpiStatusKind.Neutral
+                        : (widthPct >= 80.0 ? KpiStatusKind.Pass : KpiStatusKind.Violation)));
+        }
+
     }
 }

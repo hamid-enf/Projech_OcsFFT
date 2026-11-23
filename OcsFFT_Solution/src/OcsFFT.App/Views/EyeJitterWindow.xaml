@@ -2,84 +2,186 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting"
+        xmlns:controls="clr-namespace:Enf.OcsFFT.App.Controls"
         Title="ENF Instrument Studio — Eye, CDR &amp; Dual-Dirac Jitter Analyzer"
-        Width="1080" Height="740" MinWidth="760" MinHeight="500"
+        Width="1180" Height="820" MinWidth="880" MinHeight="620"
         WindowStartupLocation="CenterOwner"
-        Style="{DynamicResource WindowStyle}">
+        Style="{DynamicResource WindowStyle}"
+        Background="{DynamicResource Brush.Background}"
+        Foreground="{DynamicResource Brush.Text}">
     <!-- R183 (S8) + R185: Eye diagram + CDR auto-bitrate lock + Dual-Dirac
          RJ/DJ/TJ(BER=1e-12) jitter analyzer across Demo PRBS, Live Scope Tap
-         (CH1..CH4), STM32H743 Port H Digital (D0..D6), or .enfcap captures. -->
+         (CH1..CH4), STM32H743 Port H Digital (D0..D6), or .enfcap captures.
+
+         R741: brought to the current app standard. The chart moved inside a
+         DetachableHost (the WaveForms separate-window pattern six other
+         windows use), a four-card KPI bar reports the MEASURED jitter
+         numbers at a glance, and the two "standard" buttons now run on the
+         waveform in front of the user instead of on constants. -->
+    <Window.Resources>
+        <Style TargetType="GroupBox">
+            <Setter Property="BorderBrush" Value="{DynamicResource Brush.Border}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="8,6" />
+            <Setter Property="Margin" Value="0,0,0,8" />
+            <Setter Property="Foreground" Value="{DynamicResource Brush.TextDim}" />
+        </Style>
+        <Style TargetType="TextBox">
+            <Setter Property="Background" Value="{DynamicResource Brush.SurfaceAlt}" />
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Text}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Brush.Border}" />
+            <Setter Property="Padding" Value="6,3" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+        </Style>
+        <Style TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
+            <Setter Property="Padding" Value="6,3" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+        </Style>
+        <Style x:Key="EySectionTitle" TargetType="TextBlock">
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Accent}" />
+            <Setter Property="Margin" Value="0,0,0,4" />
+        </Style>
+        <Style x:Key="EyMono" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="Consolas" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Text}" />
+        </Style>
+    </Window.Resources>
+
     <DockPanel>
-        <Grid DockPanel.Dock="Top" Margin="10,10,10,4">
-            <WrapPanel VerticalAlignment="Center">
-                <TextBlock Text="Source:" VerticalAlignment="Center" />
-                <ComboBox x:Name="SourceCombo" MinWidth="178" Margin="6,0,0,4" SelectedIndex="0">
-                    <ComboBoxItem Content="Demo PRBS (jitter + slew)" />
-                    <ComboBoxItem Content="Open .enfcap…" />
-                    <ComboBoxItem Content="Live Scope Tap (available channels)" />
-                    <ComboBoxItem Content="STM32H743 Port H (D0..D6)" />
-                </ComboBox>
-                <ComboBox x:Name="ChannelLaneCombo" Width="88" Margin="6,0,0,4" Visibility="Collapsed"
-                          ToolTip="Select Scope channel (CH1..CH4) or STM32H743 Port H digital lane (D0..D6)." />
-                <Button x:Name="LoadButton" Content="Open…" MinWidth="72" Margin="6,0,0,4"
-                        Click="OnOpenCapture" Visibility="Collapsed"
-                        ToolTip="Open a captured waveform (.enfcap, schema v1/v2)." />
+        <!-- ============ the KPI strip: four measured numbers ============ -->
+        <Border DockPanel.Dock="Top" Margin="10,10,10,0"
+                Background="{DynamicResource Brush.Surface}"
+                BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1"
+                CornerRadius="4" Padding="8,6">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Left" Text="MEASURED" VerticalAlignment="Center"
+                           FontWeight="SemiBold" FontSize="10.5" Margin="2,0,10,0"
+                           Foreground="{DynamicResource Brush.Accent}" />
+                <controls:KpiSummaryBar x:Name="EyeKpiBar" MinHeight="52" />
+            </DockPanel>
+        </Border>
 
-                <TextBlock Text="Bit rate:" VerticalAlignment="Center" Margin="12,0,4,4" />
-                <TextBox x:Name="BitRateBox" Width="80" Margin="0,0,0,4" Text="1000000"
-                         ToolTip="Nominal bit/baud rate in Hz (UI = 1 / bit rate), or click Auto-CDR to lock automatically." />
-                <TextBlock Text="Hz" VerticalAlignment="Center" Margin="4,0,0,4" />
-                <Button x:Name="AutoCdrButton" Content="Auto-CDR" MinWidth="72" Margin="6,0,0,4"
-                        Click="OnAutoLockCdr"
-                        Background="#FF192430" Foreground="#FF7EE8FA" BorderBrush="#FF2B5B70"
-                        ToolTip="Run Clock &amp; Data Recovery (CDR) to estimate bit rate + optimal mid-swing threshold from edge intervals." />
+        <!-- ============ the instrument rail ============ -->
+        <Border DockPanel.Dock="Top" Margin="10,8,10,4"
+                Background="{DynamicResource Brush.Surface}"
+                BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1"
+                CornerRadius="4" Padding="8,6">
+            <StackPanel>
+                <TextBlock Text="ACQUIRE" Style="{StaticResource EySectionTitle}" />
+                <WrapPanel VerticalAlignment="Center">
+                    <TextBlock Text="Source:" VerticalAlignment="Center" />
+                    <ComboBox x:Name="SourceCombo" MinWidth="188" Margin="6,0,0,4" SelectedIndex="0">
+                        <ComboBoxItem Content="Demo PRBS (jitter + slew)" />
+                        <ComboBoxItem Content="Open .enfcap…" />
+                        <ComboBoxItem Content="Live Scope Tap (available channels)" />
+                        <ComboBoxItem Content="STM32H743 Port H (D0..D6)" />
+                    </ComboBox>
+                    <ComboBox x:Name="ChannelLaneCombo" Width="92" Margin="6,0,0,4" Visibility="Collapsed"
+                              ToolTip="Select Scope channel (CH1..CH4) or STM32H743 Port H digital lane (D0..D6)." />
+                    <Button x:Name="LoadButton" Content="Open…" MinWidth="72" Margin="6,0,0,4"
+                            Click="OnOpenCapture" Visibility="Collapsed"
+                            ToolTip="Open a captured waveform (.enfcap, schema v1/v2)." />
 
-                <TextBlock Text="Threshold:" VerticalAlignment="Center" Margin="12,0,4,4" />
-                <TextBox x:Name="ThresholdBox" Width="54" Margin="0,0,0,4" Text="0"
-                         ToolTip="Decision threshold in Volts." />
-                <CheckBox x:Name="AutoThresholdCheck" Content="Auto Vth" Margin="6,0,0,4"
-                          VerticalAlignment="Center" IsChecked="False"
-                          ToolTip="Automatically center decision threshold at (Vmax + Vmin) / 2 of the captured signal." />
+                    <TextBlock Text="Bit rate:" VerticalAlignment="Center" Margin="12,0,4,4" />
+                    <TextBox x:Name="BitRateBox" Width="88" Margin="0,0,0,4" Text="1000000"
+                             ToolTip="Nominal bit/baud rate in Hz (UI = 1 / bit rate), or click Auto-CDR to lock automatically." />
+                    <TextBlock Text="Hz" VerticalAlignment="Center" Margin="4,0,0,4" />
+                    <Button x:Name="AutoCdrButton" Content="Auto-CDR" MinWidth="76" Margin="6,0,0,4"
+                            Click="OnAutoLockCdr"
+                            Background="#FF192430" Foreground="#FF7EE8FA" BorderBrush="#FF2B5B70"
+                            ToolTip="Run Clock &amp; Data Recovery (CDR) to estimate bit rate + optimal mid-swing threshold from edge intervals." />
 
-                <StackPanel x:Name="DemoParamsPanel" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,4">
-                    <TextBlock Text="Jitter:" VerticalAlignment="Center" Margin="10,0,4,0" />
-                    <TextBox x:Name="JitterBox" Width="44" Text="2"
-                             ToolTip="Demo only: injected Gaussian edge jitter (% of UI)." />
-                    <TextBlock Text="%UI" VerticalAlignment="Center" Margin="3,0,0,0" />
-                    <TextBlock Text="Slew:" VerticalAlignment="Center" Margin="10,0,4,0" />
-                    <TextBox x:Name="SlewBox" Width="44" Text="4"
-                             ToolTip="Demo only: transition ramp (% of UI)." />
-                    <TextBlock Text="%UI" VerticalAlignment="Center" Margin="3,0,0,0" />
-                </StackPanel>
+                    <TextBlock Text="Threshold:" VerticalAlignment="Center" Margin="12,0,4,4" />
+                    <TextBox x:Name="ThresholdBox" Width="58" Margin="0,0,0,4" Text="0"
+                             ToolTip="Decision threshold in Volts." />
+                    <CheckBox x:Name="AutoThresholdCheck" Content="Auto Vth" Margin="6,0,0,4"
+                              VerticalAlignment="Center" IsChecked="False"
+                              ToolTip="Automatically center decision threshold at (Vmax + Vmin) / 2 of the captured signal." />
 
-                <Button x:Name="BuildButton" Content="Capture &amp; Build Eye" MinWidth="126" Margin="12,0,0,4"
-                        Click="OnBuild" IsDefault="True" FontWeight="SemiBold"
-                        ToolTip="Acquire/slice waveform into unit intervals and compute Eye + TIE + Spectral RJ/PJ + Dual-Dirac TJ @ 1e-12." />
-                <Button x:Name="FitHomeButton" Content="Fit Home" MinWidth="68" Margin="6,0,0,4"
-                        Click="OnFitHome"
-                        ToolTip="Reset heatmap pan/zoom to full unit-interval view (Left-drag = Pan, Right-drag = Zoom)." />
-                <CheckBox x:Name="EyeTwinCheck" Content="Offline Twin" IsChecked="True" Margin="10,0,0,4" VerticalAlignment="Center" />
-                <CheckBox x:Name="EyeFaultCheck" Content="Course Fault" IsChecked="False" Margin="8,0,0,4" VerticalAlignment="Center" />
-                <Button Content="IEEE 802.3 Audit (Z3)" MinWidth="128" Margin="8,0,0,4" Click="OnRunEyeAuditZ3" />
-                <Button Content="Dual-Dirac RJ/DJ/TJ (AC2)" MinWidth="156" Margin="8,0,0,4" Click="OnRunEyeAc2DualDirac" />
-            </WrapPanel>
-        </Grid>
+                    <StackPanel x:Name="DemoParamsPanel" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,4">
+                        <TextBlock Text="Jitter:" VerticalAlignment="Center" Margin="10,0,4,0" />
+                        <TextBox x:Name="JitterBox" Width="46" Text="2"
+                                 ToolTip="Demo only: injected Gaussian edge jitter (% of UI)." />
+                        <TextBlock Text="%UI" VerticalAlignment="Center" Margin="3,0,0,0" />
+                        <TextBlock Text="Slew:" VerticalAlignment="Center" Margin="10,0,4,0" />
+                        <TextBox x:Name="SlewBox" Width="46" Text="4"
+                                 ToolTip="Demo only: transition ramp (% of UI)." />
+                        <TextBlock Text="%UI" VerticalAlignment="Center" Margin="3,0,0,0" />
+                    </StackPanel>
+
+                    <Button x:Name="BuildButton" Content="Capture &amp; Build Eye" MinWidth="140" Margin="12,0,0,4"
+                            Click="OnBuild" IsDefault="True" FontWeight="SemiBold"
+                            ToolTip="Acquire/slice waveform into unit intervals and compute Eye + TIE + Spectral RJ/PJ + Dual-Dirac TJ @ 1e-12." />
+                    <Button x:Name="FitHomeButton" Content="Fit Home" MinWidth="72" Margin="6,0,0,4"
+                            Click="OnFitHome"
+                            ToolTip="Reset heatmap pan/zoom to the full unit-interval view (Left-drag = Pan, Right-drag = Zoom, wheel = zoom about the pointer)." />
+                </WrapPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- ============ the standards rail ============ -->
+        <Border DockPanel.Dock="Top" Margin="10,0,10,6"
+                Background="{DynamicResource Brush.Surface}"
+                BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1"
+                CornerRadius="4" Padding="8,6">
+            <StackPanel>
+                <TextBlock Text="STANDARDS AUDIT" Style="{StaticResource EySectionTitle}" />
+                <WrapPanel VerticalAlignment="Center">
+                    <CheckBox x:Name="EyeTwinCheck" Content="Offline Twin" IsChecked="True" Margin="0,0,10,4"
+                              VerticalAlignment="Center"
+                              ToolTip="Offline physics twin rather than the physical board — the audit says which one it ran on." />
+                    <CheckBox x:Name="EyeFaultCheck" Content="Course Fault" IsChecked="False" Margin="0,0,10,4"
+                              VerticalAlignment="Center"
+                              ToolTip="Injects the documented course fault so a student can see the audit fail." />
+                    <Button Content="IEEE 802.3 Audit (Z3)" MinWidth="150" Margin="0,0,8,4" Click="OnRunEyeAuditZ3"
+                            ToolTip="Run the IEEE 802.3 / ITU-T G.8251 eye audit on the CURRENT eye report (eye height and eye width in UI)." />
+                    <Button Content="Dual-Dirac RJ/DJ/TJ (AC2)" MinWidth="178" Margin="0,0,8,4" Click="OnRunEyeAc2DualDirac"
+                            ToolTip="Decompose the MEASURED TIE into RJ, DJ and TJ @ BER 1e-12 and plot the bathtub." />
+                    <Button Content="Export CSV" MinWidth="92" Margin="0,0,8,4" Click="OnExportCsv"
+                            ToolTip="Write the eye/TIE report and the bathtub curve to a CSV file." />
+                    <Button Content="Copy Report" MinWidth="102" Margin="0,0,8,4" Click="OnCopyReport"
+                            ToolTip="Copy the report text to the clipboard." />
+                    <Button Content="Notebook" MinWidth="92" Margin="0,0,0,4" Click="OnOpenNotebook"
+                            ToolTip="Show every run this lab has recorded in the offline lab notebook." />
+                </WrapPanel>
+                <TextBlock x:Name="AuditProvenanceText" Style="{StaticResource EyMono}"
+                           Foreground="{DynamicResource Brush.TextDim}" Margin="0,2,0,0"
+                           Text="no audit run yet" TextWrapping="Wrap" />
+            </StackPanel>
+        </Border>
+
         <Border DockPanel.Dock="Bottom" Background="{DynamicResource Brush.Surface}"
                 BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,1,0,0" Padding="10,6">
             <TextBlock x:Name="HintText" TextWrapping="Wrap" FontSize="11.5"
                        Foreground="{DynamicResource Brush.Text}" />
         </Border>
+
         <Grid Margin="10,4,10,10">
             <Grid.RowDefinitions>
-                <RowDefinition Height="*" />
+                <RowDefinition Height="*" MinHeight="220" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
-            <charting:NativeHeatmapChart x:Name="EyeChart" />
+
+            <!-- The chart is declared OUTSIDE the host and moved into it in
+                 the constructor. This is the R78 lesson: an element written
+                 inside DetachableHost in XAML belongs to the control template,
+                 so it can neither be named nor handed back on redock. It is
+                 collapsed until the host adopts it so the first layout pass
+                 cannot paint it twice. -->
+            <Grid>
+                <controls:DetachableHost x:Name="EyeChartHost" HostId="eye/heatmap"
+                                        WindowTitle="Eye &amp; Jitter — eye diagram" />
+                <charting:NativeHeatmapChart x:Name="EyeChart" Visibility="Collapsed" />
+            </Grid>
+
             <Border Grid.Row="1" Margin="0,8,0,0" Background="{DynamicResource Brush.Surface}"
                     BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="3"
                     Padding="10,6">
-                <TextBlock x:Name="StatsText" FontFamily="Consolas" FontSize="11.5"
-                           TextWrapping="Wrap" Foreground="{DynamicResource Brush.Text}" />
+                <TextBlock x:Name="StatsText" Style="{StaticResource EyMono}"
+                           TextWrapping="Wrap" Text="no capture yet — pick a source and press Capture &amp; Build Eye" />
             </Border>
         </Grid>
     </DockPanel>
