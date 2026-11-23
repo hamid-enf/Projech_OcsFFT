@@ -64,7 +64,8 @@ namespace Enf.OcsFFT.Core.Capture
                 //
                 // Binary search is safe on `ends` because FindAcrossSources
                 // sorts it by StartSeconds, and that ordering IS monotonic.
-                int nextEnd = FirstEndAfter(ends, candidate.EndSeconds);
+                int nextEnd = FirstEndAtOrAfter(ends, candidate.EndSeconds,
+                    candidate.EndSeconds > candidate.StartSeconds);
                 if (nextEnd < ends.Count)
                 {
                     // Endpoints are time-sorted: if the FIRST eligible end
@@ -85,16 +86,28 @@ namespace Enf.OcsFFT.Core.Capture
             return result; // started, but no valid end: previous capture remains untouched
         }
 
-        /// <summary>Index of the first end whose START is after
-        /// <paramref name="afterSeconds"/>; <paramref name="ends"/> is sorted
-        /// by StartSeconds (FindAcrossSources guarantees it).</summary>
-        private static int FirstEndAfter(List<ProtocolMatch> ends, double afterSeconds)
+        /// <summary>Index of the first end eligible to close a start match that
+        /// ends at <paramref name="startEnds"/>; <paramref name="ends"/> is
+        /// sorted by StartSeconds (FindAcrossSources guarantees it).</summary>
+        /// <param name="startSpans">True when the start match itself occupies a
+        /// non-empty span [Start..End]. Then an end beginning EXACTLY at
+        /// <paramref name="startEnds"/> is legal -- back-to-back decoded bytes
+        /// share that edge, and the sibling DecodedIntervalGate accepts the
+        /// same edge with an epsilon (its own comment: "A following byte may
+        /// begin EXACTLY where the start byte ends"). This class used to reject
+        /// it, so two implementations of one semantic disagreed on identical
+        /// input. When the start match is a POINT event (null EndSeconds, so
+        /// Start == End) a coincident end may be the very same event and stays
+        /// ineligible -- the degenerate case the old `<=` was protecting.</param>
+        private static int FirstEndAtOrAfter(List<ProtocolMatch> ends, double startEnds,
+            bool startSpans)
         {
             int low = 0, high = ends.Count;
             while (low < high)
             {
                 int mid = low + (high - low) / 2;
-                if (ends[mid].StartSeconds <= afterSeconds) low = mid + 1;
+                double at = ends[mid].StartSeconds;
+                if (startSpans ? at < startEnds : at <= startEnds) low = mid + 1;
                 else high = mid;
             }
             return low;

@@ -21567,6 +21567,39 @@ namespace Enf.OcsFFT.Core
                     + " end=" + (unevenRange.End == null ? "null"
                         : unevenRange.End.StartSeconds.ToString("F6", CultureInfo.InvariantCulture)));
 
+            // =========================================================
+            // R750 (LA logic audit L3b): BACK-TO-BACK bytes share an edge.
+            // A UART byte's frameEnd is start + (1+dataBits+parity+stop)*spb,
+            // which is EXACTLY the next byte's start edge when the line
+            // carries stop-bit straight into start-bit. The sibling
+            // DecodedIntervalGate accepts that shared edge on purpose (with
+            // an epsilon, and a comment saying so); ProtocolTriggerRange
+            // rejected it, so two implementations of one semantic disagreed
+            // on identical input and an adjacent start/end pair never fired.
+            //
+            // The fix must not resurrect the degenerate self-close: when the
+            // start match is a POINT event its End == Start, and a coincident
+            // end may be the very same event. Both halves are asserted.
+            // =========================================================
+            UnifiedCapture adjacentDecoders = new UnifiedCapture();
+            adjacentDecoders.AddSpanEvent(0.000000, 0.000100, "decode", "uart-rx", "0x02");
+            adjacentDecoders.AddSpanEvent(0.000100, 0.000200, "decode", "uart-rx", "0x03");
+            var adjacentRange = ProtocolTriggerRange.First(new EventDatabase(adjacentDecoders),
+                ProtocolPattern.Parse("02"), ProtocolPattern.Parse("03"));
+            SelfTest.Check(adjacentRange.Complete && adjacentRange.Start != null
+                    && adjacentRange.End != null,
+                "R750: an end byte beginning exactly where the start ended still closes the range",
+                "complete=" + adjacentRange.Complete + " started=" + adjacentRange.Started);
+
+            UnifiedCapture pointDecoders = new UnifiedCapture();
+            pointDecoders.AddEvent(0.010000, "decode", "uart-rx", "0x02");
+            pointDecoders.AddEvent(0.010000, "decode", "uart-rx", "0x03");
+            var pointRange = ProtocolTriggerRange.First(new EventDatabase(pointDecoders),
+                ProtocolPattern.Parse("02"), ProtocolPattern.Parse("03"));
+            SelfTest.Check(pointRange.Started && !pointRange.Complete,
+                "R750: a point start match does not close on a coincident end at its own instant",
+                "complete=" + pointRange.Complete + " started=" + pointRange.Started);
+
             List<ProtocolMatch> found = ProtocolMatcher.Find(database, ProtocolPattern.Text("Hi"));
             SelfTest.Check(found.Count == 1 && found[0].StartSeconds == 20e-6
                 && Near(found[0].EndSeconds, 230e-6) && found[0].Source == "uart-rx"
