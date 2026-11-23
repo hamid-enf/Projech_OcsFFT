@@ -25876,6 +25876,23 @@ namespace Enf.OcsFFT.App.Views
                     || double.IsNaN(g2) || double.IsInfinity(g2)
                     || double.IsNaN(o2) || double.IsInfinity(o2))
                     throw new FormatException("DAC calibration values must be finite numbers.");
+                // R745r: FINITE IS NOT PLAUSIBLE. The two boxes above are
+                // hand-typed, and the only check was NaN/Infinity -- so
+                // GainTrim = 1e300 (or -5) went straight into the table and
+                // out to the DAC. The AUTO path in this same file clamps the
+                // very same two fields to 0.80..1.25 and -0.40..0.40
+                // (OnAutoTrimPa4FromCh1); the manual path had no bound at
+                // all. One law, two copies, one missing -- E-50's shape.
+                // Refused LOUDLY rather than clamped: a typo in a
+                // calibration field should not be silently rewritten.
+                if (g1 < 0.80 || g1 > 1.25 || g2 < 0.80 || g2 > 1.25)
+                    throw new FormatException("DAC gain trim must be within 0.80..1.25 (entered PA4 "
+                        + g1.ToString("0.#####", CultureInfo.InvariantCulture) + ", PA5 "
+                        + g2.ToString("0.#####", CultureInfo.InvariantCulture) + ").");
+                if (o1 < -0.40 || o1 > 0.40 || o2 < -0.40 || o2 > 0.40)
+                    throw new FormatException("DAC offset must be within -0.40..+0.40 V (entered PA4 "
+                        + (o1 * 1000.0).ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture) + " mV, PA5 "
+                        + (o2 * 1000.0).ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture) + " mV).");
 
                 CalTable cal = Enf.OcsFFT.App.Services.BoardSession.ActiveCalibration;
                 cal.UpsertDac(new DacChannelCal { ChannelIndex = 0, PinName = "PA4", GainTrim = g1, OffsetVolts = o1 });
@@ -25953,6 +25970,28 @@ namespace Enf.OcsFFT.App.Views
         private void OnResetNominalCal(object sender, RoutedEventArgs e)
         {
             var app = Application.Current as App;
+            // R745s: THIS DISCARDED A CALIBRATION WITHOUT ASKING. It clears
+            // the saved path and replaces the table with nominal -- every
+            // bench two-point solve, every DAC trim, every measured Vref --
+            // and it is one click with no confirmation, in a panel where the
+            // far gentler PA4 auto-trim opens a modal to warn that its
+            // estimate is unverified. It also forgot WHICH file it was
+            // using, so the operator could not get back to it without
+            // hunting. Now it names the file first, and asks.
+            string wasPath = app != null && app.Config != null
+                ? app.Config.EnfBoard.CalibrationFilePath : null;
+            if (MessageBox.Show(this,
+                "Reset the hardware calibration to nominal 3.3000 V?\n\n"
+                + "This discards the active table: every ADC gain/offset, every DAC trim and any measured Vref."
+                + (string.IsNullOrEmpty(wasPath) ? "" : "\n\nThe file in use is:\n" + wasPath
+                    + "\n(keep a copy of that path if you want to re-import it later.)")
+                + "\n\nThe certificate file itself is not deleted.",
+                "Reset hardware calibration",
+                MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel) != MessageBoxResult.OK)
+            {
+                SetCalStudioStatus("Calibration reset cancelled; the active table is unchanged.", 2);
+                return;
+            }
             if (app != null && app.Config != null)
             {
                 app.Config.EnfBoard.CalibrationFilePath = "";
@@ -25960,7 +25999,8 @@ namespace Enf.OcsFFT.App.Views
                 SaveAppConfigQuiet(app);
             }
             Enf.OcsFFT.App.Services.BoardSession.ApplyCalibration(CalTable.CreateNominal());
-            ReapplyDacHardwareAsync("Reset to nominal uncalibrated 3.3000 V.");
+            ReapplyDacHardwareAsync("Reset to nominal uncalibrated 3.3000 V."
+                + (string.IsNullOrEmpty(wasPath) ? "" : "  (previous file: " + wasPath + ")"));
         }
 
         // ---- R185: Expert Silicon Clocking (Shared TIM6_TRGO vs Independent TIM6/TIM8/TIM3) ----
