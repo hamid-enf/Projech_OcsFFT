@@ -1164,6 +1164,10 @@ namespace Enf.OcsFFT.App.Views
         // completion. A generation check only hides stale status callbacks;
         // it does not stop an older writer from overwriting a newer export.
         private bool _exportInFlight;
+        // R745l: a session's out-of-range acq.memdepth, named by the loader
+        // and printed by the open report instead of being swallowed by the
+        // 1 M fallback.
+        private string _memDepthRefused;
         private double _lastWindowT0;
         private double _lastWindowSpanSeconds;   // R268: the single's on-screen re-assert
 
@@ -3470,8 +3474,17 @@ namespace Enf.OcsFFT.App.Views
         private void OnMemoryChanged(object sender, SelectionChangedEventArgs e)
         {
             if (MemoryCombo == null || _deepBuffer == null) return;
-            int cap = MemoryCombo.SelectedIndex == 0 ? 100000
-                : MemoryCombo.SelectedIndex == 2 ? 5000000 : 1000000;
+            // R745l: the fallback used to be an invisible third meaning --
+            // -1 (no selection) and 1 (the 1 M rung) both produced 1 000 000.
+            // The session loader no longer lets -1 through, but the ternary
+            // still must not pretend it read a depth: say so when it did not.
+            int memSel = MemoryCombo.SelectedIndex;
+            if (memSel < 0 && ConfigHint != null)
+            {
+                ConfigHint.Text = "Memory depth has no selection — using the 1 M rung.";
+            }
+            int cap = memSel == 0 ? 100000
+                : memSel == 2 ? 5000000 : 1000000;
             if (cap == _deepBufferCap) return;
             _deepBufferCap = cap;
             // R112 (S4-03): the rolling branch publishes EMPTY rings —
@@ -9340,6 +9353,7 @@ namespace Enf.OcsFFT.App.Views
             }
 
             PrepareSessionOwner();
+            _memDepthRefused = null;   // R745l: a new file's verdict, not the previous file's
             ApplySessionConfig(document.Config);
 
             // Refill the history ring oldest-first (so the newest lands at
@@ -9377,7 +9391,8 @@ namespace Enf.OcsFFT.App.Views
                     ? " · " + document.Results.Count.ToString(CultureInfo.InvariantCulture) + " results"
                     : "");
             UpdateStatus();
-            ConfigHint.Text = "Session loaded: " + dialog.FileName;
+            ConfigHint.Text = "Session loaded: " + dialog.FileName
+                + (_memDepthRefused != null ? "  ·  " + _memDepthRefused : "");
         }
 
         /// <summary>The whole workbench state, ready for SessionFile.Save.</summary>
@@ -9682,7 +9697,29 @@ namespace Enf.OcsFFT.App.Views
                 DetectCombo.SelectedIndex = (int)CfgDouble(config, "acq.mode", 0);
             }
             if (config.ContainsKey("acq.sinc")) SincCombo.SelectedIndex = (int)CfgDouble(config, "acq.sinc", 0);
-            if (config.ContainsKey("acq.memdepth")) MemoryCombo.SelectedIndex = (int)CfgDouble(config, "acq.memdepth", 1);
+            // R745l: an out-of-range depth no longer reaches WPF. A session
+            // written by a build with more depths -- or edited by hand -- set
+            // SelectedIndex past the last item, which WPF resolves to -1, and
+            // OnMemoryChanged's ternary turned -1 into 1 M: the file asked for
+            // one depth, the scope silently adopted another.
+            //
+            // It falls back to the DEFAULT rung (1 M), not to the nearest
+            // edge. Clamping -5 up to 0 would hand back the 100 k rung --
+            // a corrupt field would then SHRINK the deep buffer, which is
+            // the one direction that loses data. The refused value is
+            // carried out of here in _memDepthRefused and named in the
+            // open report by the caller.
+            if (config.ContainsKey("acq.memdepth"))
+            {
+                int savedDepth = (int)CfgDouble(config, "acq.memdepth", 1);
+                int depthIndex = savedDepth >= 0 && savedDepth < MemoryCombo.Items.Count ? savedDepth : 1;
+                MemoryCombo.SelectedIndex = depthIndex;
+                if (depthIndex != savedDepth)
+                {
+                    _memDepthRefused = "acq.memdepth " + savedDepth.ToString(CultureInfo.InvariantCulture)
+                        + " is not a depth this build offers — using the 1 M rung.";
+                }
+            }
             _sampleTimeUiUpdating = true;
             try
             {
