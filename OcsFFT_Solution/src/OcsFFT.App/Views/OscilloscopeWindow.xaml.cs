@@ -17396,12 +17396,22 @@ namespace Enf.OcsFFT.App.Views
             if (elapsed >= 1000)
             {
                 double seconds = elapsed / 1000.0;
-                _gc0Rate = (GC.CollectionCount(0) - _gc0Base) / seconds;
-                _gc1Rate = (GC.CollectionCount(1) - _gc1Base) / seconds;
-                _gc2Rate = (GC.CollectionCount(2) - _gc2Base) / seconds;
-                _gc0Base = GC.CollectionCount(0);
-                _gc1Base = GC.CollectionCount(1);
-                _gc2Base = GC.CollectionCount(2);
+                // R745v: ONE read per generator, not two. The old shape read
+                // GC.CollectionCount(N) to compute the rate and read it AGAIN
+                // to set the new base. A collection landing between the two
+                // reads is counted in neither (the rate used the earlier
+                // value, the base kept the later one), so the census lost it
+                // -- and the line that lost it is the one this whole method
+                // exists to print. Read once, use twice.
+                int gen0Now = GC.CollectionCount(0);
+                int gen1Now = GC.CollectionCount(1);
+                int gen2Now = GC.CollectionCount(2);
+                _gc0Rate = (gen0Now - _gc0Base) / seconds;
+                _gc1Rate = (gen1Now - _gc1Base) / seconds;
+                _gc2Rate = (gen2Now - _gc2Base) / seconds;
+                _gc0Base = gen0Now;
+                _gc1Base = gen1Now;
+                _gc2Base = gen2Now;
                 _gcBaseTicks = now;
                 // R251f (the flow census): the M->N record — one line per
                 // second of a live run (R255-a: ROLLING and TRIGGERED —
@@ -22388,7 +22398,16 @@ namespace Enf.OcsFFT.App.Views
 
         private void UpdateCursorReadout()
         {
-            if (CursorReadoutText == null) return;
+            // R745w: this method walks _enable[] bare. It is not reachable
+            // during InitializeComponent today (its only callers are the
+            // status timer and the draw paths, both post-construction), but
+            // the guard named ONE field while the body walked _enable. M-05
+            // was the same shape with a worse outcome; naming the array
+            // costs nothing and removes a construction-order dependency
+            // that no tool in this repo can see. _chanVisible is NOT named:
+            // this body never touches it, and a guard that lists a field the
+            // body does not use is the very asymmetry M-05 was about.
+            if (CursorReadoutText == null || _enable == null) return;
             BumpMeterWindow();   // R282at-B3: this call OWNS a refresh — the panels below share one window per channel
             UpdateStatsPanel();   // R104: the gated statistics ride every cursor/window refresh
             if (DisplayMode != 0)
