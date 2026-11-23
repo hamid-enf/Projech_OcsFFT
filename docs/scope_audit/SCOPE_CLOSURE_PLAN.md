@@ -185,6 +185,30 @@ Z is empty: the partition is total.
 
 ---
 
+## یافته‌ای که کل برنامه را بازقالب‌بندی می‌کند
+
+**۵۹ ارجاع به خطاهای کامپایلر در کامنت‌های خودِ راه‌حل.** نمونه‌ها:
+
+| محل | کامنت |
+|---|---|
+| `OscilloscopeWindow` L499 | «his build's CS0420 **x7**» |
+| `OscilloscopeWindow` L13478 | «E-3 build-fix (**his compiler**, CS0841 **x7**)» |
+| `OscilloscopeWindow` L22085 | «R271a (**his compiler caught it** — CS0165 **x2** here)» |
+| `SimpleLineChart` L1428 | «his build's CS0136 **x3** — **the compiler is the judge**» |
+| `NativeChartingTests` L2639 | «Found by **the first real compile** of this battery» |
+| `TimelineStrip` L183 | «refactor missed the caller's staticness; catch #10, **2 x CS0120**» |
+
+خطاها همیشه **دسته‌ای** می‌آمدند و با **جابه‌جایی خطوط** رفع می‌شدند.
+جابه‌جایی، scope را می‌شکند — و چون دوباره کامپایل نمی‌شد، کسی نمی‌فهمید.
+این دقیقاً چگونگی تولد A-16 است.
+
+**نتیجه برای این برنامه:** هر «بررسی شد» در چهار ممیزی قبلی روی سورسی
+انجام شده که نمی‌ساخت. «Syntax OK» از یک parser هیچ چیزی دربارهٔ نام‌ها
+نمی‌گوید — نقض scope یک خطای **نماد** است، و tree-sitter نماد ندارد.
+
+**و نتیجهٔ عملی:** واحد ممیزی بعدی باید فرض کند خطاهای scope دیگری هم
+هست که هیچ ابزاری اینجا نمی‌بیند. تنها ابزار واقعی یک build است.
+
 ## محدودیتی که باید هر بار تکرار شود
 
 `dotnet` در این محیط نیست. پس:
