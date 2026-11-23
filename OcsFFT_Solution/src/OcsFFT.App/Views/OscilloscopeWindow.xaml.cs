@@ -18301,7 +18301,21 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnDisplayModeChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (ScopeChart == null || ScopeHeatmap == null || DisplayCombo == null) return; // during InitializeComponent
+            // R745b: DisplayCombo carries SelectionChanged in XAML with
+            // SelectedIndex="0", so this handler DOES run during
+            // InitializeComponent -- while CursorsVerticalCheck (XAML line
+            // 299) does not exist yet. Two of the four controls below were
+            // dereferenced bare.
+            //
+            // What saved it was ScopeChart: it is not an x:Name at all but
+            // a field built AFTER InitializeComponent() returns (R744-line
+            // 1354), so the first clause is always true during
+            // construction. That is a real invariant, and it is the reason
+            // this method is safe -- but it is one field away from being
+            // false, and the two cursor checkboxes were riding on it
+            // without saying so. Named explicitly now.
+            if (ScopeChart == null || ScopeHeatmap == null || DisplayCombo == null
+                || CursorsVerticalCheck == null || CursorsHorizontalCheck == null) return; // during InitializeComponent
             if (_displayHold)
             {
                 // HOLD owns the glass. Programmatic changes can still fire
