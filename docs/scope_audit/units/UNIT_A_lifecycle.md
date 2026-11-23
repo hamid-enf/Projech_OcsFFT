@@ -62,6 +62,20 @@
 | A-19 | L5653 | `StopForZeroChannelIdle` سومین دروازهٔ ورود به اجرای تازه است و مانند A-14/A-15 پنج پرچم جست‌وجو را بازنشسته نمی‌کرد — این مسیر اصلاً از `Stop()` نمی‌گذرد. | **FIXED** | همان مجموعهٔ پنج‌پرچمی | مدل، سناریوی ۳ |
 | A-20 | L5680 | `StartRolling` فیلدهای `_triggerGeneration` و `_stopTriggered` را ست نمی‌کند. **بررسی شد: بی‌اثر است** — `_stopTriggered` فقط در حلقهٔ triggered (`TriggerLoop`, `RunSegmentedCapture`) خوانده می‌شود، و `_triggerGeneration` را `StartTriggered` خودش `++` می‌کند. هر دو مرزِ هزینه‌دار در مسیر مربوط به خودشان ریست می‌شوند. | OK | — | فهرست کامل ۱۸ خوانش `_stopTriggered` و ۱۶ خوانش `_triggerGeneration` |
 
+| A-21 | L5029 | **AUTO برای همیشه و بی‌صدا می‌مرد.** `FinishAutoSweepHandoff` پرچم `_autoHandoffInFlight` را **آخرین دستور** delegate پاک می‌کرد، بعد از `AutoSweep()`. `OnAutoSweepTimer` در خط اول با `if (_autoHandoffInFlight) return;` بیرون می‌زند. `AutoSweep` هر کانال را pull می‌کند، فرانت‌اند و دِسیماتور و حلقهٔ عمیق و مترها و چارت را می‌دواند — پرتاب استثنا فرضی نیست. و `Dispatcher.BeginInvoke` هیچ catch خودش ندارد، پس استثنا به `DispatcherUnhandledException` می‌رود، کدِ پاک‌کردن اجرا نمی‌شود، و پرچم تا بارگذاری بعدی پنجره `true` می‌ماند. تایمر همچنان تیک می‌زند و هر بار همان `return` را می‌گیرد: نه پیامی، نه توقفی، نه ضبطی — اسکوپ تا ریلود پنجره هرگز جلو نمی‌رود. | **FIXED** | `try/catch/finally`؛ پرچم در `finally` پایین می‌آید، خطا نام می‌گیرد، و `_stopTriggered` ریست می‌شود تا حلقهٔ مرده پشتش نماند | مدل پرچم، ۲/۲ سناریو |
+| A-22 | L15699 | **همان الگو در کارگر جست‌وجو.** `_liveSearchBusy = true` قبل از `Task.Run`، و پاک‌کردنش داخل `Dispatcher.BeginInvoke` در انتهای بدنه. `catch` درونی فقط `InvalidOperationException` و `ArgumentException` را می‌گرفت — هر استثنای دیگری از Task فرار می‌کرد و `BeginInvoke` هرگز نمی‌رسید. نتیجه: `_liveSearchBusy` تا آخر نشست `true`، و هر اسکن بعدی با آن گارد بیرون می‌زند — **دکمهٔ Mark all برای بقیهٔ نشست مرده، بدون هیچ پیامی**. | **FIXED** | یک `catch (Exception)` عمومی که خطا را نام می‌گیرد و می‌گذارد جریان به `BeginInvoke` برسد | مدل پرچم، ۲/۲ سناریو |
+| A-23 | L2761 / L5011 / L5534 / L5631 / L12601 / L15265 / L25768 | هفت کاندید دیگرِ همان الگو که `sweep_flags.py` بالا آورد. **هر هفت بررسی شد و سالم است.** `_timebaseDwellPending` را تیکِ تایمر پاک می‌کند (خودترمیم). `_singleRollingPending`/`_singleAutoStopPending` را مسیر drain/UI پاک می‌کنند — طراحی عمدی، کامنت خودش می‌گوید «the drain half only SIGNALS — the UI tick performs Stop». `_startDeferArmed` در **هر** شاخهٔ delegate پاک می‌شود. `_liveSearchPending` در هر دو جای ست‌شدن، پاک‌شدن مجاور دارد. `_captureExportBusy` با `catch (Exception)` کامل و `BeginInvoke` بی‌قید درست است. | OK | — | خواندن هر هفت |
+
+## ابزار پنجم: `sweep_flags.py`
+
+پرچم‌های گارد (`*InFlight`, `*Busy`, `*Pending`, `*Armed`, `*Locked`) را
+پیدا می‌کند که در متدی `true` می‌شوند و پاک‌شدنشان دیرتر از آخرین
+دستور پرخطر است، بی‌`try/finally`.
+
+**۹ کاندید داد؛ ۲ نقص واقعی (A-21, A-22) و ۷ سالم.** نسبت خوبی است
+برای یک هیوریستیک — اما همان درس تکرار می‌شود: خروجی اول را باور نکن،
+هر کاندید را بخوان. دو تا از هفت سالم، *عمداً* همین شکل را دارند.
+
 ## ابزار چهارم: `sweep_scope.py` — و صادقانه، چه نکرد
 
 برای پیدا کردن خانوادهٔ A-16 ساخته شد. اجرا روی فایل **قبل** از رفع:

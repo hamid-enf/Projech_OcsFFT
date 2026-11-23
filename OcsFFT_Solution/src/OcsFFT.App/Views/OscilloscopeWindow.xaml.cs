@@ -5036,23 +5036,59 @@ namespace Enf.OcsFFT.App.Views
         {
             Dispatcher.BeginInvoke(new Action(delegate
             {
+                // R743b: THE HANDOFF FLAG MUST COME DOWN ON EVERY PATH.
+                //
+                // _autoHandoffInFlight is checked at the TOP of
+                // OnAutoSweepTimer and returns immediately while it is set.
+                // The first version cleared it as the LAST statement of this
+                // delegate and at two early returns -- so any throw from
+                // AutoSweep() skipped every clear. AutoSweep pulls every
+                // channel, runs the front end, the decimator, the deep ring,
+                // the meters and the chart, so a throw is not hypothetical;
+                // and a Dispatcher.BeginInvoke delegate has no catch of its
+                // own, so the exception went to DispatcherUnhandledException
+                // and the flag stayed true forever.
+                //
+                // The visible result: AUTO mode goes permanently silent. The
+                // timer keeps firing, hits `if (_autoHandoffInFlight) return;`
+                // and does nothing. No message, no stop, no capture -- the
+                // scope simply never advances again until the window is
+                // reloaded. Same class as R282m's silent single, one state
+                // flag deeper.
                 if (myGeneration != _triggerGeneration || !_running || !_autoMode)
                 {
                     _autoHandoffInFlight = false;
                     return;
                 }
-                AutoSweep();
-                if (!_running || !_autoMode || myGeneration != _triggerGeneration)
+                try
+                {
+                    AutoSweep();
+                    if (!_running || !_autoMode || myGeneration != _triggerGeneration)
+                    {
+                        return;   // the finally below releases the cycle
+                    }
+                    int generation = ++_triggerGeneration;
+                    _stopTriggered = false;
+                    ScopeTapProducer triggerProducer = _tapProducer;
+                    _triggerTask = Task.Run(delegate { TriggerLoop(generation, triggerProducer); });
+                    _lastWindowTicks = MonoClock.Ticks;
+                }
+                catch (Exception ex)
+                {
+                    // Name the failure instead of dying quietly. The hint is
+                    // the same surface every other acquisition fault uses.
+                    Log.Error("AUTO handoff failed; the sweep cycle is released.", ex);
+                    ConfigHint.Text = "AUTO sweep failed: " + ex.Message
+                        + " — the cycle was released and the next tick retries.";
+                    // The timer must survive to retry, and _stopTriggered must
+                    // not stay true with no live TriggerLoop behind it (the
+                    // exact invariant RunAutoSweepHandoff's own comment names).
+                    _stopTriggered = false;
+                }
+                finally
                 {
                     _autoHandoffInFlight = false;
-                    return;
                 }
-                int generation = ++_triggerGeneration;
-                _stopTriggered = false;
-                ScopeTapProducer triggerProducer = _tapProducer;
-                _triggerTask = Task.Run(delegate { TriggerLoop(generation, triggerProducer); });
-                _lastWindowTicks = MonoClock.Ticks;
-                _autoHandoffInFlight = false;
             }));
         }
 
@@ -15662,6 +15698,15 @@ namespace Enf.OcsFFT.App.Views
             Task.Run(() =>
             {
                 var result = new SearchScanResult();
+                // R743b: the OUTER guard. The inner catch names only
+                // InvalidOperationException and ArgumentException, which
+                // are the two the trigger families raise for bad geometry.
+                // Anything else -- a null dereference during a window swap,
+                // an index from a torn record -- escaped the Task entirely,
+                // and the Dispatcher.BeginInvoke below never ran. That left
+                // _liveSearchBusy true forever, and every later scan is
+                // gated out by it: Mark all stops working for the rest of
+                // the session with no message anywhere.
                 try
                 {
                     var onScreen = new List<double>(Math.Min(viewLength, SearchMaxVisibleMarkers));
@@ -15713,6 +15758,17 @@ namespace Enf.OcsFFT.App.Views
                 {
                     result.Error = ex.Message;
                 }
+                catch (Exception ex)
+                {
+                    // Not a geometry refusal: a genuine fault. Name it and
+                    // let the release below run anyway.
+                    result.Error = "Search failed: " + ex.Message;
+                    Log.Error("Search worker faulted; releasing the busy gate.", ex);
+                }
+                // Every catch above settles result.Error and falls through,
+                // so the release below always runs. It is deliberately NOT
+                // wrapped in a finally: the BeginInvoke must run exactly
+                // once, and there is no exit between here and it.
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
                     if (generation != _searchWorkerGeneration) return; // a newer worker owns busy
