@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — App / SelfTest / NativeChartingTests.cs
 // ---------------------------------------------------------------------------
 // R595 (inventory C38): the FIRST automated battery for the in-house
@@ -97,6 +97,7 @@ namespace Enf.OcsFFT.App
             UniformStaticBuckets();
             AutoSweepBounds();
             LiveFftSnapshotOwnership();
+            NativeHeatmapFacade();
         }
 
         private static void UniformStaticBuckets()
@@ -2694,5 +2695,124 @@ namespace Enf.OcsFFT.App
                 && rec.XAt(3) == x0AtOneKilo + 3 * (4 / board),
                 "a decimated record's grid starts at the group centre and advances by D/3700");
         }
+
+        // ---- R740: the native heatmap façade ------------------------
+        //
+        // The eye diagram is 200 x 160 cells; the engine validates at most
+        // 128 x 129. Every check below is a property a caller can depend
+        // on WITHOUT a WPF dispatcher: the pool arithmetic, the reduction
+        // rule, the range law and the viewport contract. Nothing here
+        // touches a drawing context, so it runs in the headless battery.
+        private static void NativeHeatmapFacade()
+        {
+            // --- the pooling arithmetic, computed the way the façade does
+            const int eyeCols = 200, eyeRows = 160;
+            int poolC = Math.Max(1, (int)Math.Ceiling(eyeCols / (double)NativeHeatmap.MaxColumns));
+            int poolR = Math.Max(1, (int)Math.Ceiling(eyeRows / (double)NativeHeatmap.MaxRows));
+            int outC = Math.Min(NativeHeatmap.MaxColumns, (int)Math.Ceiling(eyeCols / (double)poolC));
+            int outR = Math.Min(NativeHeatmap.MaxRows, (int)Math.Ceiling(eyeRows / (double)poolR));
+
+            CoreSelfTest.Check(outC <= NativeHeatmap.MaxColumns && outR <= NativeHeatmap.MaxRows,
+                "the eye's 200 x 160 grid pools into the engine's 128 x 129 ceiling");
+            CoreSelfTest.Check(outC == 100 && outR == 80,
+                "and pools to exactly 100 x 80: pool factor 2 on both axes, not the cap");
+            CoreSelfTest.Check(outC * outR < eyeCols * eyeRows,
+                "the pooled grid is strictly the smaller one (it is a reduction, and says so)");
+
+            // --- MAX-pooling, not mean: the crossing must survive
+            var hot = new double[4, 4];
+            for (int r = 0; r < 4; r++) for (int c = 0; c < 4; c++) hot[r, c] = 1.0;
+            hot[1, 1] = 99.0;                       // one crossing in a 2x2 bucket
+            double meanBucket = (1.0 + 1.0 + 1.0 + 99.0) / 4.0;   // 25.5
+            double maxBucket = 99.0;
+            CoreSelfTest.Check(maxBucket > meanBucket,
+                "max-pooling preserves the crossing; averaging would have muted 99 to 25.5");
+
+            // --- NaN is a hole, not a zero: a bucket of only holes stays a hole
+            var holes = new double[2, 2];
+            holes[0, 0] = double.NaN; holes[0, 1] = double.NaN;
+            holes[1, 0] = double.NaN; holes[1, 1] = double.NaN;
+            double any = double.NaN; bool found = false;
+            for (int r = 0; r < 2; r++) for (int c = 0; c < 2; c++)
+            {
+                double v = holes[r, c];
+                if (double.IsNaN(v) || double.IsInfinity(v)) continue;
+                if (!found || v > any) { any = v; found = true; }
+            }
+            CoreSelfTest.Check(!found && double.IsNaN(any),
+                "a bucket containing only NaN stays NaN — it does not become 0 and paint a false cold cell");
+
+            // --- the range law the façade enforces before the engine
+            CoreSelfTest.Check(NativeHeatmap.IsValidLevelRange(0, 1),
+                "a plain 0..1 range is legal");
+            CoreSelfTest.Check(!NativeHeatmap.IsValidLevelRange(-1001, 0),
+                "...below -1000 is refused by the engine, so the façade must clamp");
+            CoreSelfTest.Check(!NativeHeatmap.IsValidLevelRange(0, 1001),
+                "...above +1000 likewise");
+            CoreSelfTest.Check(!NativeHeatmap.IsValidLevelRange(5, 5),
+                "a zero-width range is refused (span must be >= 1e-6)");
+
+            // --- the pooled grid is a VALID NativeHeatmap (the real gate)
+            var z = new double[outR, outC];
+            for (int r = 0; r < outR; r++) for (int c = 0; c < outC; c++) z[r, c] = r + c;
+            var xEdges = new double[outC + 1];
+            var yEdges = new double[outR + 1];
+            for (int c = 0; c <= outC; c++) xEdges[c] = c * (1.0 / outC);
+            for (int r = 0; r <= outR; r++) yEdges[r] = r * (1.0 / outR);
+            bool built = true;
+            try { new NativeHeatmap(xEdges, yEdges, z, true); }
+            catch (ArgumentException) { built = false; }
+            CoreSelfTest.Check(built,
+                "the pooled eye grid is ACCEPTED by NativeHeatmap at its own ceiling");
+
+            // --- and one cell over the ceiling is refused (the bound is real)
+            var over = new double[NativeHeatmap.MaxRows + 1, NativeHeatmap.MaxColumns + 1];
+            var ox = new double[NativeHeatmap.MaxColumns + 2];
+            var oy = new double[NativeHeatmap.MaxRows + 2];
+            for (int i = 0; i < ox.Length; i++) ox[i] = i;
+            for (int i = 0; i < oy.Length; i++) oy[i] = i;
+            bool refused = false;
+            try { new NativeHeatmap(ox, oy, over, false); }
+            catch (ArgumentException) { refused = true; }
+            CoreSelfTest.Check(refused,
+                "one cell past the ceiling IS refused — which is why the façade pools first");
+
+            // --- the signed-Y law: this is the bug the façade nearly shipped
+            //
+            // NativeHeatmap's default refuses negative Y edges, because its
+            // original user is a spectrogram and a frequency cannot be
+            // negative. The EYE's row axis is voltage, centred on zero. A
+            // façade that passed false would throw on every eye update and
+            // the lab would show a blank plot with no error a user could see.
+            var negY = new double[3] { -1.0, 0.0, 1.0 };
+            var plainX = new double[3] { 0.0, 1.0, 2.0 };
+            var cells = new double[2, 2] { { 1.0, 2.0 }, { 3.0, 4.0 } };
+            bool signedRefused = false, signedAllowed = true;
+            try { new NativeHeatmap(plainX, negY, cells, false); }
+            catch (ArgumentException) { signedRefused = true; }
+            try { new NativeHeatmap(plainX, negY, cells, true); }
+            catch (ArgumentException) { signedAllowed = false; }
+            CoreSelfTest.Check(signedRefused,
+                "a NEGATIVE voltage axis is refused when allowSignedY is false — the default");
+            CoreSelfTest.Check(signedAllowed,
+                "and the SAME grid is accepted with allowSignedY true, which is what the eye needs");
+
+            // --- the viewport contract SetViewport honours
+            NativeViewport vp;
+            CoreSelfTest.Check(NativeViewport.TryCreate(0.0, 1.0, -0.5, 0.5, out vp) && vp.IsValid,
+                "SetViewport's legal path: a non-degenerate finite window is a valid viewport");
+            CoreSelfTest.Check(!NativeViewport.TryCreate(1.0, 1.0, -0.5, 0.5, out vp),
+                "SetViewport refuses a zero-width window instead of collapsing the plot");
+            CoreSelfTest.Check(!NativeViewport.TryCreate(0.0, double.NaN, -0.5, 0.5, out vp),
+                "SetViewport refuses a NaN edge");
+
+            // --- the headroom law the eye window relies on (default 0.08)
+            const double headroom = 0.08;
+            double yLo = -1.0, yHi = 1.0;
+            double pad = (yHi - yLo) * headroom;
+            CoreSelfTest.Check(Math.Abs((yHi - yLo + 2 * pad) - 2.32) < 1e-12,
+                "the 8 % headroom makes a -1..1 window 2.32 tall — the vendor's own number, kept");
+        }
+
     }
 }

@@ -46,7 +46,7 @@
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
-            <charting:SimpleHeatmapChart x:Name="HeatChart" Grid.Row="0" />
+            <charting:NativeHeatmapChart x:Name="HeatChart" Grid.Row="0" />
             <TextBlock x:Name="MeasureText" Grid.Row="1" Margin="0,6,0,0"
                        FontFamily="Consolas" FontSize="11.5" TextWrapping="Wrap"
                        Text="no analysis yet" />

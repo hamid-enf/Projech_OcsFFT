@@ -201,3 +201,65 @@ The **visual** surface. `DigitalLaneChart.xaml` is 109 lines and its
 code-behind 4344, so a member census says nothing about brushes, hit-test
 tolerances, gesture feel or animation. Those need a side-by-side render,
 which needs a compiler this sandbox does not have.
+
+## 9. R740 — the heatmap leg, and three holes it found
+
+The Eye & Jitter lab held the last SciChart surface in a user-facing
+analysis window. It was taken the same way the digital lane was: a façade
+named `NativeHeatmapChart` in `Enf.OcsFFT.Charting.Views`, so
+`EyeJitterWindow.xaml:77` and `ScalogramWindow.xaml:49` each changed **one
+type name** and no code-behind moved. Thirteen call sites across the two
+windows, all satisfied.
+
+Writing the adapter found three holes in `NativeHeatmapSurface` that
+reading it had not:
+
+1. **No wheel zoom.** Left-drag pan, right-drag zoom and double-click fit
+   were there; the wheel was not. Added pointer-anchored with 0.8 in /
+   1.25 out, exact inverses, Shift = X only, Ctrl = Y only, suppressed
+   mid-drag.
+2. **No way to be told a window.** Pan and zoom by gesture existed, and
+   `FitView` reached the data's own bounds, but a host could not SET a
+   viewport — so a saved view could not be restored and headroom padding
+   could not be applied. `SetViewport` validates through the same
+   `NativeViewport.TryCreate` law as every other path.
+3. **No gesture gate.** Handlers were wired unconditionally, so a
+   display-only heatmap could not opt out. `InteractiveNavigation` is now
+   a property, honoured by both the drag entry point and the wheel.
+
+A fourth, caught only because the adapter was written rather than reasoned
+about, is the one that mattered most:
+
+4. **`NativeHeatmap`'s constructor refuses negative Y edges** unless
+   `allowSignedY` is true. That default is correct for its original user,
+   the spectrogram, where a frequency cannot be negative. The eye diagram's
+   rows are **voltage**, centred on zero. A façade passing `false` throws
+   on every eye update — and because the throw happened inside
+   `SetData`, the lab would have shown a stale or blank plot with no error
+   a user could see. The façade now passes `true` and the self-test proves
+   both directions of the law.
+
+### The pooling reduction
+
+The engine validates at most **128 columns × 129 rows**. The eye is
+**200 × 160**. Rather than raise a cap that exists for a reason, the
+façade max-pools — **max, never mean**, because an eye diagram is a density
+and the crossings are the signal; averaging turns a 99-hit crossing into a
+25.5-hit smear. 200×160 halves exactly to **100×80**, which is reported in
+`Pooling` rather than hidden.
+
+The factor is one integer per axis, so the reduction is uniform and the
+geometry it reports is truthful. The cost is a cliff — 129 rows pool by 2
+even though 128 would have done — and that is the honest trade, since a
+non-uniform factor would claim rows covering unequal spans of voltage. The
+eye never meets the cliff.
+
+### Two labels that were wrong on purpose in one case
+
+The surface's tick labels were hardwired to seconds and hertz, which is
+right for a spectrogram and wrong for a voltage axis: it would have
+printed `-0.4 Hz` down the eye's Y axis. Labels now follow the unit in the
+axis TITLE (`unitOf` reads the trailing parentheses), with the old
+defaults kept when there is no title so existing users are untouched.
+`SetAxisTicks(Plain)` is forwarded and honoured — the scalogram's Y axis is
+a scale **index** and must not carry a physical suffix.
