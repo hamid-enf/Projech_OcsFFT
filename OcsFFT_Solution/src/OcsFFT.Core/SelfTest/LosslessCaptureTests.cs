@@ -772,6 +772,26 @@ namespace Enf.OcsFFT.Core
             string path = Path.Combine(dir, "bare.bin");
             try
             {
+                // R746h: THIS TEST WRITES THE FILE ITSELF, so it must make
+                // the directory itself. The three sibling tests in this file
+                // hand the path to LosslessCaptureStore, which calls
+                // Directory.CreateDirectory (line 548) before it opens
+                // anything -- so they work by that class's courtesy, not by
+                // their own. FileMode.Create creates a FILE, never its
+                // parent, and the failure is a DirectoryNotFoundException on
+                // the machine that runs the suite rather than on the machine
+                // that wrote it. A test that relied on a neighbour's side
+                // effect passed until the case where the neighbour was not
+                // there.
+                // Mirrors LosslessCaptureStore's own guard (line 546): an
+                // empty or already-present parent is not an error, and
+                // CreateDirectory on an existing directory is harmless but
+                // says so here rather than relying on that.
+                if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+                {
+                    Directory.CreateDirectory(dir);
+                }
+
                 // Exactly what the earlier build wrote: doubles, no header.
                 var data = new double[] { 1.5, -2.5, 3.5, 1e-9 };
                 using (var fs = new FileStream(path, FileMode.Create, FileAccess.Write))
