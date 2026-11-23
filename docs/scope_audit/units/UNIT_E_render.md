@@ -55,3 +55,102 @@
 | E-44 | 18774 | **`RefreshRollingDisplayWindow` / `RenderPersistenceRolling`.** `RefreshRollingDisplayWindow` می‌تواند `ResetPersistenceBuffers()` را صدا بزند و `_displayWindowSamples` را عوض کند؛ آیا `RenderPersistenceRolling` بعد از آن `rate` را دوباره می‌خواند؟ | **OK** | بله — `double rate = MeasurementRateHz();` **بعد از** فراخوان `RefreshRollingDisplayWindow`. و `changed` فقط وقتی true است که `_displayWindowSamples` یا `rate` (در حالت persist) عوض شود، پس `ResetPersistenceBuffers` بی‌جهت صدا زده نمی‌شود. **ترتیب خواندن همان ترتیب وابستگی است** | ردیابی ترتیب دو خط + شرط `changed` |
 | E-45 | 18661 | **`RedrawTriggeredXy` (۳۰ خط).** یک زنجیرهٔ گارد بلند (۱۲ شرط) پیش از هر کار. آیا چیزی جا افتاده؟ | **OK — کامل** | ۱۲ شرط: `_triggerMode`، `DisplayMode`، `_displayHold`، `IsChartRenderMuted`، سه آرایهٔ تهی، دو شاخص معتبر، `xch != ych`، طول‌ها، `_chanVisible` (هم طول هم مقدار)، دو پنجرهٔ نام‌تهی با طول دست‌کم ۲، `_quickPhaseVerifiedWirePair`، و `QuickPhaseStaticGridAligned`. سپس مسیر شکست `ClearLine(0)` و پیام. هیچ مسیری بدون پیام نیست | شمارش ۱۲ شرط و خواندن مسیر شکست |
 | E-46 | 4240 | **`UpdateChartRenderPausedBanner` (۱۰ خط).** چهار مقدار را در یک خط می‌نویسد. آیا وقتی banner پنهان است هم صدا زده می‌شود؟ | **OK** | شرط `!_hideChartRender` در خط اول فوراً برمی‌گردد. تنها دو فراخوان دارد: `ApplyChartRenderVisibility` در مسیر پنهان، و `UpdateAnalysisOverlays` با گارد `_hideChartRender`. صفر کار در حالت عادی | grep دو فراخوان و خواندن گارد |
+| E-47 | 18567 | **`ResetDisplayBuffers` (۲۹ خط).** `_deepBuffer[i].Clear()` بدون چک null درون `lock`، و سه آرایهٔ دیگر با طول‌های مستقل پیمایش می‌شوند. آیا یکی از آن‌ها می‌تواند null یا کوتاه‌تر باشد؟ | **OK** | `_deepBuffer` در سازنده (L1761) برای **همهٔ** کانال‌ها با `new DeepRing(DeepBufferCap)` پر می‌شود و تنها دو انتساب دیگرش (L3484 `= fresh`، L12128 `= adoptDeep[ds]`) هر دو پس از گارد `if (adoptDeep[ds] == null) continue` هستند. **صفر مسیر به null.** سه آرایهٔ دیگر (`_deepWindow`، `_frozenRecord`، `_frozenDrawnStart`) در همان سازنده با طول یکسان ساخته می‌شوند | enumerate هر سه تخصیص `_deepBuffer` + گارد L12113 |
+| E-48 | 4149 | **`SetHideChartRender` (۳۵ خط).** `_syncingMuteRenderUi` حول هر چهار کنترل ست می‌شود تا رویدادگردان‌ها حلقه نزنند. آیا `_hideChartRender` **قبل از** آن ست می‌شود؟ | **OK — ترتیب درست** | `_hideChartRender = hide;` **قبل از** `_syncingMuteRenderUi = true` است، پس اگر رویدادگردانی بین این دو اجرا شود (ممکن نیست، UI thread) وضعیت درست را می‌بیند. و `finally` تضمین می‌کند پرچم حتی با استثنا آزاد شود. رنگ‌ها هر دو fallback دارند (`?? Brushes.DarkGoldenrod`, `?? Brushes.Transparent`) | ردیابی ترتیب + دو fallback |
+| E-49 | 18762 | **`RenderPersistenceHeatmap` (۹ خط).** `SetData(grid, xStart, span/XBins, -H, 2H/YBins)` و `SetAxisRanges(xStart, xStart+span, -H, H)`. آیا دو محور یک بازه را می‌گویند؟ | **OK** | `SetData` مبدأ + اندازهٔ bin می‌دهد؛ `SetAxisRanges` بازهٔ کامل. `-H + YBins × (2H/YBins) = -H + 2H = H`. **یک بازه، دو صورت** — و `spanSeconds <= 0` در خط اول رد می‌شود تا تقسیم بر صفر ممکن نباشد | حساب جبری مبدأ و اندازهٔ bin و بازه |
+| E-50 | 3000 | **`SelectOptionsTab` (۳۰ خط).** شش تب دارد. `ChannelsTab` و `TabHistory` در گارد خط اول چک می‌شوند و `TabFft`/`TabLogger` هم هر کدام گارد خودشان را دارند — اما **`TriggerTab` و `MeasureTab` بدون هیچ چکی** dereference می‌شوند. | **FIXED** | ناسازگاری واقعی: هر شش تب در **همان** XAML و با هم مقدار می‌گیرند، پس مجموعهٔ جزئی ممکن نبود. اما شکل گارد طوری بود که خواننده را متوقف می‌کرد و می‌پرسید «آیا `TriggerTab` اختیاری است؟» — نیست. گارد یکدست شد: هر چهار تای قدیمی در خط اول، دو تای جدید با گارد خودشان. رفع **شکل** بود نه رفتار | شمارش ۶/۶ تب + مقایسه دو الگوی گارد |
+| E-51 | 2560 | **`ApplyPageAnchor` (۲۱ خط).** `lag <= sampleSeconds` ⇒ `ReleasePageAnchor()`. آیا مسیر «following» هم همان دروازه را می‌بیند؟ | **OK — پس از رفع E-52** | `ApplyPageAnchor` از `ReleasePageAnchor()` استفاده می‌کند (خط 2578). `ReleasePageAnchor` خودش می‌گوید «Every escape — Fit, the s/div knob, the LIVE badge, a new run — comes through here». اکنون هر ۸ فراخوان از یک دروازه می‌گذرند | grep هر ۸ فراخوان |
+| E-52 | 2520 | **`AdoptPageAnchor` (۲۱ خط) — همان چهار خط `ReleasePageAnchor` را دستی می‌نوشت.** `_liveViewOffsetSeconds = 0; _pageAnchorRightSeconds = NaN; _pageAnchorClamped = false;` — یک نسخهٔ چهارم که از دروازهٔ خودش عبور نمی‌کرد، دو اعلان بالاتر از آن. | **FIXED** | کامنت `ReleasePageAnchor` دقیقاً همین را ممنوع می‌کند: «so *resume live* cannot mean three different things in three handlers». این یک **چهارمین** نفر بود. اکنون `ReleasePageAnchor()` صدا زده می‌شود — یک قانون، یک جا، و تغییر آینده در یک نقطه به هر هشت مسیر می‌رسد | diff سه انتساب در دو تابع + grep ۸ فراخوان |
+| E-53 | 2202 | **`RefreshVerticalIfIdle` (۲۴ خط).** سه مسیر `DisplayMode` ۰/۱/۲، و یک مسیر file. آیا همه پوشش دارند؟ | **OK** | `_running && !_triggerMode` ⇒ return (tick بعدی دوباره transform می‌کند). سپس `_loadedCapture != null \|\| _loadedBigCount > 0` ⇒ `DisplayLoadedCapture`. سپس سه شاخهٔ `DisplayMode`. **چهار مسیر، چهار پاسخ، هیچ فروافتادنی** — همان رفع R664 | شمارش ۴ مسیر |
+| E-54 | 15039 | **`ComposeMathTraceNote` (۲۱ خط).** `catch (Exception)` **بی‌فیلتر** — همه چیز را می‌گیرد و `delay = string.Empty` می‌کند. | **OK — عمدی، و شکل درست** | هدف محاسبهٔ یک **جملهٔ تزئینی** است (تأخیر فیلتر). شکست آن یعنی جمله ساخته نمی‌شود، نه اینکه ادعای غلطی ساخته شود — بدترین پیامد «هیچ جمله» است. کامنت صریح است: «A formula the engine cannot even scan is a formula the user is already being told about elsewhere». یک فیلتر `when (...)` اینجا **بدتر** بود: نوع استثنا به کیفیت فرمول ربطی ندارد | خواندن کل متد + مسیر شکست |
+| E-55 | 15062 | **`UpdateTraceNotices` (۲۰ خط).** هفت یادداشت (file، rolling-frozen، ref، zoom، math، auto-scale، trig-level) با `· ` به هم می‌چسبند. آیا وقتی همه خالی‌اند چیزی روی شیشه می‌ماند؟ | **OK** | `text.Length == 0 ⇒ Visibility.Collapsed`. و اگر یادداشتی حذف شود، جداساز `· ` فقط **بین** یادداشت‌های موجود می‌آید (شرط `text.Length == 0 ? "" : "  ·  "` در هر خط) — پس هیچ `· ` آویزانی نمی‌ماند | شمارش ۷/۷ + مدل حذف آخرین |
+| E-56 | 18743 | **`RedrawTriggeredPersistence` (۱۸ خط).** `longest` = طول بلندترین پنجره، و `AddWindow(view, longest)` برای **هر** کانال — پس کانال کوتاه‌تر در عرض بلندترین ریخته می‌شود. | **OK — عمدی و مستند** | کامنت: «The retained record can be painted at the current scale, but old phosphor cells used the previous scale and cannot be reused» — یعنی `map.Clear()` لازم است و عرض مشترک انتخاب صریح است. اگر هیچ کانال visible نباشد، نقشهٔ خالی رسم می‌شود (درست). `_lastWindowSpanSeconds > 0` هم در گارد خط اول است | خواندن کامنت + مدل «هیچ کانال visible» |
+| E-57 | 18692 | **`RenderXy` (۵۰ خط).** سه سقف: `30 fps`، `Math.Min(4096, ScopeMaxPointsPerRender)`، و `ChartSinkBudgetCap`. آیا مسیر `!drew` چیزی روی شیشه کهنه باقی می‌گذارد؟ | **OK** | مسیر `!drew` صریحاً `ScopeChart.ClearLiveXyData(0)` را صدا می‌زند با کامنت «A vanished/incoherent pair is not the last valid frame. Do not leave a plausible old curve on the live X-Y axes». **دقیقاً همان قانونی که E-20 می‌خواست** | خواندن مسیر شکست + سه سقف |
+| E-58 | 14990 | **`DrawFileWindowTrace` (۲۶ خط).** `seams.Length == 0 && !ContainsNonFinite` ⇒ `SetLineData`؛ وگرنه `SetCaptureTraceData` با پیام. آیا `finally { UpdateTraceNotices(); }` هم روی مسیر **موفق** اجرا می‌شود؟ | **OK** | `return` داخل `try` است و `finally` **همیشه** اجرا می‌شود. پس حتی مسیر بدون seam هم یادداشت را به‌روز می‌کند (به `null`). سه نوع استثنا فیلتر شده و مسیر catch هم `ClearLine(0)` + پیام دارد | خواندن ساختار try/catch/finally کامل |
+| E-59 | 20847 | **`DrawMaskBands` دو بار در یک frame.** `DrawMask` → `DrawMaskOverlay` → `DrawMaskBands` (L21216)، و سپس `DrawMask` خودش `DrawMaskBands` را در بلوک throttle صدا می‌زند (L20847). | **OK — تکرار بی‌ضرر** | `DrawMaskOverlay` گارد امضا دارد؛ در حالت **بدون تغییر** زودتر برمی‌گردد و `DrawMaskBands` فقط یک بار (از `DrawMask`) اجرا می‌شود. در حالت تغییر، دو بار اجرا می‌شود — اما `DrawMaskBands` فقط `SetRegionMarkers` را با همان ورودی صدا می‌زند که idempotent است. **هزینه، نه خطا.** ثبت شد چون شکلش شبیه یک باگ است و باید نوشته باشد که چرا نیست | شمارش هر دو مسیر + خواندن `SetRegionMarkers` |
+| E-60 | 22520 | **`SyncChannelVisibility` (۹ خط).** حلقه `ch < _chanVisible.Length && ch < _enable.Length` — آیا اگر `_enable` کوتاه‌تر باشد، بقیهٔ `_chanVisible` کهنه می‌مانند؟ | **OK** | هر دو آرایه در سازنده با `ChannelCatalog.AnalogInputCount` ساخته می‌شوند، پس طول‌ها برابرند و شرط دوم همیشه true است. شرط دوم **دفاعی** است، نه فعال. اگر روزی طول‌ها فرق کند، کانال‌های بیرون از حلقه کهنه می‌مانند — ثبت شد به‌عنوان بدهی نه نقص | خواندن تخصیص هر دو آرایه |
+| E-61 | 3702 | **`RefreshAdcPendingBadge` / `RefreshTransferPendingBadge` (۶+۱۰ خط).** هر دو گارد `Badge == null` دارند و هر دو از همان دو نقطه (start/stop) صدا زده می‌شوند. | **OK** | هر دو در خط اول `if (... == null) return;` دارند — یعنی در `InitializeComponent` بی‌خطرند. کامنت هر دو می‌گوید چرا **بدون** hint: «a run that adopts the queued value, or the stop that ends the queue, clears it here». یک الگو، دو نمونه، یکدست | خواندن هر دو گارد + کامنت‌ها |
+| E-62 | 3036 | **`OnOptionsHeaderDown/Move/Up` (۶+۱۰+۲۰ خط).** `_optionsDragStart` در `Move` قبل از گارد `IsMouseCaptured` استفاده می‌شود. | **OK** | `if (!OptionsHeader.IsMouseCaptured) return;` **قبل از** خواندن `_optionsDragStart` است، پس اگر `Down` هرگز اجرا نشده باشد مقدار پیش‌فرض دست‌نخورده می‌ماند و استفاده نمی‌شود. و `Down` صریحاً `CaptureMouse()` می‌زند — تنها منبع این وضعیت | خواندن هر سه + ترتیب گارد |
+| E-63 | 18278 | **`SetDisplaySelectorsHeld` (۱۴ خط).** چهار مقدار را در حالت held ذخیره می‌کند. آیا حالت `!held` همه را برمی‌گرداند؟ | **OK** | شرایط `held` چهار مقدار را از جعبه‌های گزینش می‌خواند (هر چهار با `== null ? default`)، و شاخهٔ `!held` آن‌ها را بازمی‌نویسد زیر گارد `_restoringHeldDisplaySelectors`. هر چهار **جفت** دارند — نه سه از چهار | شمارش ۴/۴ ذخیره و ۴/۴ بازیابی |
+| E-64 | 1327 | **`MakeAccentBrush` / `DisplayDataUnit` / `DisplayLiveFftPeakHz` / چهار سازنده.** قطعات کوچک برگشت مقدار. | **OK** | `MakeAccentBrush` یک رنگ ثابت می‌سازد و `Freeze()` می‌کند (الزام `static readonly` brush). سازنده‌های `HistoryRow`/`DeepRow`/`DrainTapContext`/`ScopeScpiInstrument`/`TriggerDisplay` هر کدام فقط فیلدهای خودشان را از پارامتر پر می‌کنند. **بدون منطق شرطی**، پس بدون حالت پنهان | خواندن هر هفت |
+| E-65 | 25930 | **`ApplyMinMaxToCharts` (۹ خط).** یک `try` روی **هر دو** چارت با `catch (Exception) { }` **کاملاً خالی**. اگر `ScopeChart` قبول کند و `ScopeZoomChart` استثنا بدهد، دو چارت با تنظیمات متفاوت می‌مانند و هیچ‌کس نمی‌داند. | **FIXED** | دو چارت = دو منبع مستقل = دو گارد. اکنون هر کدام `try` خودش را دارد، و اگر یکی شکست بخورد **نام می‌برد** کدام: «could not be applied to the scope chart — this panel may reduce differently from the other until the next change». یک `catch` خالی صفر اطلاعات می‌داد؛ این جمله دقیقاً حالت نیمه‌اعمال‌شده را می‌گوید (همان خانوادهٔ E-20/E-21) | مدل چهارحالته (هیچ/اولی/دومی/هر دو) + رفع |
+| E-66 | 25063 | **`RefreshSelectedCalChannelFields` (۱۵ خط).** `cal.FindAdc(chId) ?? new AdcChannelCal { ChannelId = chId }` — یک کانال **کالیبره‌نشده** همان خط وضعیتی را چاپ می‌کند که یک کانال کالیبره‌شدهٔ unity: `«Gain 1.00000 · Offset +0.00 mV · Probe 1x»`. | **FIXED** | همان **قانون سوم، شکل سوم** (D-08/D-21): پیش‌فرضی که خودش یک مقدار است. اپراتوری که کالیبراسیون را بررسی می‌کند نمی‌توانست «کالیبره نشده» را از «کالیبره‌شده تا unity» تشخیص دهد. اکنون شیء پیش‌فرض **همان‌طور** به ویرایشگر داده می‌شود (تایپ باید از unity شروع کند) اما خلاصه صریحاً می‌گوید: `«· NO ENTRY — these are unity defaults, not a stored calibration»` | مدل دو حالت + رفع با حفظ پیش‌فرض |
+| E-67 | 1973 | **`ApplyXPosition` (۱۸ خط).** مسیر rolling فقط `_pullSpanOffsetSeconds = NaN` می‌کند؛ مسیر idle هم redraw و هم search invalidation. چرا rolling invalidation ندارد؟ | **OK — عمدی** | در rolling، **تیک بعدی** هر خط را در offset خودش بازمی‌نویسد (کامنت R282at-B17)، پس هیچ نشانهٔ کهنه‌ای زنده نمی‌ماند. search هم در rolling از `_deepWindow` می‌خواند که با tick به‌روز می‌شود. در حالت idle هیچ تیکی نیست، پس redraw **لازم** است — دو حالت، دو نیاز واقعاً متفاوت | مقایسه دو مسیر + خواندن کامنت B17 |
+| E-68 | 25054 | **`SetOptionsPanelOpen` / `SetOptionsDock` / `ClampOptionsPanelPx`.** `ClampOptionsPanelPx` برای NaN/Infinity مقدار `380` برمی‌گرداند — یک عدد جادویی جدا از `Min`/`Max`. | **OK — عمدی** | `380` یک **پیش‌فرض قابل‌استفاده** است (میان بازهٔ ۱۲۰..۱۲۰۰)، نه یک مرز. کامنت تابع می‌گوید چرا مهار لازم است: «a value past OptionsPanelMaxPx would restore a layout with no chart left in it». یک عدد نامعتبر (NaN از یک session فاسد) به پیش‌فرض می‌رسد، نه به مرز — که از هر دو min/max بهتر است | خواندن هر سه + معنی ۳۸۰ |
+| E-69 | 3063 | **`OnOptionsHeaderUp` (۲۰ خط).** زنجیرهٔ چهارطرفه: `dl <= dr && dl <= dt && dl <= db` و… آیا یک حالت می‌تواند به دو شاخه بیفتد یا هیچ؟ | **OK — کامل** | چهار فاصله (`dl`,`dr`,`dt`,`db`) و چهار شاخه. شاخهٔ آخر (`else`) هر چیزی را که سه شرط اول نگرفتند می‌گیرد، و همهٔ مقایسه‌ها `<=` هستند پس **هیچ مقدار مساوی گم نمی‌شود**. `w <= 0 \|\| h <= 0` هم قبل از تقسیم‌های نسبی گارد دارد. `if (!dragged) return;` کلیک ساده را از drag جدا می‌کند | شمارش ۴/۴ شاخه و مدل افراطی‌ها |
+| E-70 | 4882 | **`QueuePyramidZoomRefresh` (۹ خط).** `Dispatcher.BeginInvoke` با هفت گارد در callback — آیا کار به owner کهنه می‌رسد؟ | **OK** | هفت گارد: `_fileZoomPyramidClosed`, `IsLoaded`, `_zoomOn`, `_running`, `_loadedCapture == null`, `ZoomPyramidPreviewCheck == null`, `IsChecked`. کامنت خودش قانون را می‌گوید: «it never delivers old points» — callback از **owner و کنترل‌های لحظهٔ اجرا** می‌خواند، نه از مقادیر بسته‌شده در زمان صف | شمارش ۷/۷ گارد و خواندن کامنت |
+| E-71 | 15703 | **`RefreshTriggerSignalStatsForControls` (۵ خط).** آیا stamp و refresh می‌توانند از هم جدا شوند؟ | **OK — یک law، یک owner** | `_lastSignalStatsTicks = MonoClock.Ticks;` **بلافاصله** `UpdateTriggerSignalStats();`. کامنت صریح می‌گوید این رفع R667 است: «that path consumed the 180 ms budget for a call it did not make, so the next honest refresh was skipped — the strip kept describing the PREVIOUS capture's channel». **stamp بدون refresh یک قانون شکسته بود؛ اکنون شکستنی نیست** | خواندن کامل + کامنت R667 |
+| E-72 | 9056 | **`ShowHistoryChannels` (۹ خط).** `_chanVisible` را از **حضور داده** بازنویسی می‌کند نه از جعبه‌های تیک — و اگر `windows.Length > _chanVisible.Length` باشد بقیه دست‌نخورده می‌مانند. | **OK — عمدی و مستند** | کامنت: «History is a saved data owner, not the last live run's channel configuration… the next live start calls SyncChannelVisibility and returns to the enable checkboxes». یعنی بازنویسی **موقت** است و مسیر بازگشت مستند. طول نامساوی همان بدهی ثبت‌شدهٔ E-60 است — اینجا هم آرایه‌ها از یک ثابت ساخته می‌شوند | خواندن کامنت + `SyncChannelVisibility` |
+| E-73 | 4291 | **`ResetAcquisitionMeters` (۱۹ خط).** آیا **همه‌چیز** را صفر می‌کند یا یک شمارنده از قلم می‌افتد؟ (این همان خانوادهٔ D-38 است که باید با خواندن مسیر reset حل شود) | **OK** | سه چیز صفر می‌شود: `StatsReadoutText` به متن اولیه، `ScopeTrendChart.ClearAll()`، هر `_acqStats[ch] = new AcquisitionStats()`. و `_trendRing[ch].Clear()` در حلقهٔ دوم. **پنج آرایه، پنج مسیر.** هیچ شمارنده‌ای بیرون از این دو حلقه در این خانواده نیست | enumerate هر انتساب در متد در برابر فیلدهای خانواده |
+| E-74 | 4394 | **`DrawTrend` (۲۵ خط).** `FirstEnabledChannel()` و `_trendRing[ch]` — آیا کانال انتخاب‌شده همان کانالی است که `UpdateAnalysisOverlays` هیستوگرام را از آن می‌سازد؟ | **OK** | هر دو از `FirstEnabledChannel()` استفاده می‌کنند و هر دو `_trendRing[histoCh]` / `_trendRing[ch]`. **یک قاعدهٔ انتخاب، دو مصرف‌کننده** — همان الگوی R635 | مقایسه دو انتخاب |
+| E-75 | 3053 | **`OnOptionsHeaderMove` (۱۰ خط).** `_optionsDragStart` قبل از `IsMouseCaptured` خوانده می‌شود؟ خیر — گارد **قبل** است. و `_optionsDragActive` هرگز به false برنمی‌گردد در این متد. | **OK** | `if (!OptionsHeader.IsMouseCaptured) return;` خط اول است، پس `_optionsDragStart` فقط وقتی خوانده می‌شود که `Down` اجرا شده. `_optionsDragActive` در `Down` صفر و در `Up` صفر می‌شود — این متد فقط **تنظیم** می‌کند، که درست است (اثر یک‌طرفه) | مدل چهارحالت (Down+Move+Up، Down+Up، Move تنها، Up تنها) |
+| E-76 | 4988 | **`RefreshFileZoom` (۴ خط).** سه شرط: `_zoomOn && !_running && _loadedCapture != null`. آیا `DisplayMode` هم لازم است؟ | **OK** | `DrawZoom` خودش در خط اول `if (DisplayMode != 0)` چک می‌کند و پیام می‌دهد. **گارد در صاحبش، نه در همهٔ فراخوان‌ها** — همان «یک قانون، یک جا». گذاشتن `DisplayMode` اینجا هم یعنی دو جا که می‌توانند اختلاف پیدا کنند | خواندن `DrawZoom` + مقایسه گاردها |
+| E-77 | 14932 | **`ShowGoControls` (۷ خط).** سه کنترل را همزمان نشان/پنهان می‌کند. آیا ممکن است یکی از قلم بیفتد؟ | **OK** | سه انتساب، یک `Visibility v`، هیچ شرطی. `GoSampleLabel`, `GoSampleBox`, `GoSampleButton` — **۳/۳**. و هیچ null-check ندارد، یعنی این سه در XAML الزامی‌اند (که در `DisplayLazyCapture` پیش از هر کار بررسی نشده اما با `ShowGoControls(true)` فرض می‌شود) | شمارش ۳/۳ |
+| E-78 | 4873 | **`RefuseFileZoom` هم‌خانواده.** `_zoomScratch = null` هم صفر می‌شود — آیا دادهٔ zoom قبلی می‌تواند زنده بماند؟ | **OK** | `_fileZoomPyramid.Retire()`, `ScopeZoomChart.ClearAll()`, `_zoomScratch = null` — سه منبع، سه پاک‌سازی. و `_zoomTraceNote` نام می‌برد **چرا**: «File Zoom unavailable: » + دلیل. **گزارش کامل، نه سکوت** | شمارش سه پاک‌سازی + ساخت پیام |
+
+## بستن واحد E
+
+**۸۵ / ۸۵ متد · ۳٬۶۶۳ / ۳٬۶۶۳ خط — پوشش کامل.**
+
+پوشش **اندازه‌گیری** شد، نه یادداشت‌برداری: فهرست متدها از
+`tools/scope_audit/classify.py --unit E` گرفته می‌شود و هر ردیف حکم
+با آن تطبیق داده می‌شود. اسکریپت بازبینی در پایان هر دور اجرا شد.
+
+### شمارش حکم‌ها
+
+| | |
+|---|---|
+| سالم | ۷۱ |
+| رفع | ۷ |
+| مشکوک | ۰ |
+| **مجموع** | **۷۸** |
+
+**۷ رفع:**
+
+| # | متد | خانواده |
+|---|---|---|
+| E-20 | `PaintLosslessStatus` | گزارش ناقص — حالتی که جمله نداشت |
+| E-21 | `PaintLosslessStatus` | هشدار بی‌رنگ — پرچم alarm همان شکاف را داشت |
+| E-24 | `RenderPersistenceRolling` | شمارندهٔ امید به‌جای شمارندهٔ واقعیت |
+| E-50 | `SelectOptionsTab` | گارد ناهمگون روی شش تب هم‌سطح |
+| E-52 | `AdoptPageAnchor` | چهارمین نسخهٔ یک دروازه |
+| E-65 | `ApplyMinMaxToCharts` | `catch` خالی روی دو منبع مستقل |
+| E-66 | `RefreshSelectedCalChannelFields` | پیش‌فرضی که خودش یک مقدار است |
+
+### خانواده‌های نقص این واحد
+
+۱. **گزارش ناقص** (E-20، E-21، E-24) — هیچ نمونه‌ای خراب نمی‌شود، هیچ
+   استثنایی پرتاب نمی‌شود؛ **عدد یا جمله‌ای دروغ می‌گوید.** همان خانوادهٔ
+   D-18/D-32/D-37، با یک شکل جدید: این بار **حالتی که کلمه نداشت** و
+   **پرچمی که همان شکاف را داشت**.
+
+۲. **پیش‌فرضی که خودش یک مقدار است** (E-66) — `null` با یک شیء unity پر
+   می‌شد، پس «کالیبره نشده» و «کالیبره‌شده تا unity» روی صفحه یکی
+   بودند. همان D-08/D-21، این بار در یک خط وضعیت کالیبراسیون.
+
+۳. **یک قانون، چند نسخه** (E-50، E-52) — گاردی که در یک متد کامل و در
+   متد هم‌سطحش ناقص است؛ و دروازه‌ای که کامنتش می‌گوید «هر فرار از اینجا
+   می‌گذرد» و یک نسخهٔ چهارم از آن عبور نمی‌کرد. **شکل** نقص بود، نه رفتار
+   — اما شکل ناهمگون، خواننده را متوقف می‌کند و می‌پرسد «کدام‌یک درست است؟»
+
+۴. **سکوت دوگانه** (E-65) — `catch (Exception) { }` خالی روی **دو**
+   منبع مستقل: نه خطایی، نه نامی. اگر یکی قبول می‌کرد و دیگری نه، دو چارت
+   با دو تنظیم می‌ماندند و هیچ‌کس نمی‌دانست.
+
+### چیزهایی که «نقص» به‌نظر می‌رسیدند و نبودند
+
+- **`Vpp` چاپ‌شده از `Mean`** (E-25) — `AcquisitionStats` در واقع
+  **میانگین مقدارهای Vpp** را نگه می‌دارد. برچسب درست بود.
+- **`_deepWindow` بریده با `_deepWindowFullRate = true`** (E-06) —
+  `_frozenDrawnStart` جبران برش است و ده مصرف‌کننده آن را می‌خوانند.
+- **`renderFence` هر frame fire می‌کند** (E-02) — جبر `min(W/8, …)` هر
+  فلاتر ۱۷..۳۱ms را رد می‌کند. ۶٬۵۹۷ ترکیب sweep شد.
+- **`lookahead` پارامتری مرده است** (E-03) — زنده است، در باند باریک
+  `W ∈ [384,400]ms` وقتی drain متوقف می‌شود. **مدل اولم غلط بود، نه کد.**
+
+### درس این واحد
+
+هفت نقص در ۷۸ حکم (۹٪) — کمتر از نرخ واحد D (۳۸٪). اما هر هفت در
+**گزارش** بودند، نه در **حساب**. هیچ‌کدام داده‌ای را خراب نکرد، هیچ‌کدام
+کرش نکرد. هر هفت باعث می‌شدند اپراتور چیزی را باور کند که درست نبود —
+که برای یک ابزار اندازه‌گیری همان بدهی است، فقط بی‌صدا.

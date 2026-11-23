@@ -2523,9 +2523,12 @@ namespace Enf.OcsFFT.App.Views
             double lag = latestX + sampleSeconds - rightEdge;
             if (lag <= sampleSeconds)
             {
-                _liveViewOffsetSeconds = 0;
-                _pageAnchorRightSeconds = double.NaN;   // following the live edge
-                _pageAnchorClamped = false;
+                // R744t: ReleasePageAnchor's own summary says every escape
+                // comes through it so "resume live" cannot mean three
+                // different things in three handlers. This was a fourth
+                // copy of the same four lines, two declarations above the
+                // gate it bypassed.
+                ReleasePageAnchor();
                 return;
             }
             // R282ae (the offset cap): the history scroll can never walk
@@ -2999,7 +3002,13 @@ namespace Enf.OcsFFT.App.Views
 
         private void SelectOptionsTab(int index)
         {
-            if (ChannelsTab == null || TabHistory == null) return;   // during InitializeComponent
+            // R744t: the four oldest tabs were dereferenced bare while the
+            // two newer ones were null-checked -- but all six live in the
+            // same XAML and initialize together, so a partial set was never
+            // possible. The asymmetry was noise that made a reader stop and
+            // ask whether TriggerTab might be optional. It is not.
+            if (ChannelsTab == null || TriggerTab == null || MeasureTab == null
+                || TabHistory == null) return;   // during InitializeComponent
             _optionsTab = index;   // R664: the session remembers the tab with the dock
             ChannelsTab.Visibility = index == 0 ? Visibility.Visible : Visibility.Collapsed;
             TriggerTab.Visibility = index == 1 ? Visibility.Visible : Visibility.Collapsed;
@@ -25055,7 +25064,16 @@ namespace Enf.OcsFFT.App.Views
         {
             int idx = (CalChannelCombo != null && CalChannelCombo.SelectedIndex >= 0) ? CalChannelCombo.SelectedIndex : 0;
             string chId = "CH" + (idx + 1).ToString(CultureInfo.InvariantCulture);
-            AdcChannelCal adc = cal.FindAdc(chId) ?? new AdcChannelCal { ChannelId = chId };
+            AdcChannelCal stored = cal.FindAdc(chId);
+            // R744t: an ABSENT entry used to be filled with a fresh
+            // AdcChannelCal, so an uncalibrated channel printed
+            // "Gain 1.00000 · Offset +0.00 mV · Probe 1x" -- identical to
+            // a channel that had been calibrated and came out exactly
+            // there. The operator checking calibration could not tell
+            // "not calibrated" from "calibrated to unity". The defaults
+            // still feed the editor (typing a trim must start from unity),
+            // but the summary says which one it is reporting.
+            AdcChannelCal adc = stored ?? new AdcChannelCal { ChannelId = chId };
             if (CalProbeTrimBox != null)
                 CalProbeTrimBox.Text = adc.ProbeTrim.ToString("0.####", CultureInfo.InvariantCulture);
             if (CalAdcTrimSummaryText != null)
@@ -25063,7 +25081,8 @@ namespace Enf.OcsFFT.App.Views
                 CalAdcTrimSummaryText.Text = chId + ": Gain "
                     + adc.GainTrim.ToString("0.00000", CultureInfo.InvariantCulture)
                     + " · Offset " + (adc.OffsetVolts * 1000.0).ToString("+0.00;-0.00;0.00", CultureInfo.InvariantCulture)
-                    + " mV · Probe " + adc.ProbeTrim.ToString("0.###", CultureInfo.InvariantCulture) + "x";
+                    + " mV · Probe " + adc.ProbeTrim.ToString("0.###", CultureInfo.InvariantCulture) + "x"
+                    + (stored == null ? " · NO ENTRY — these are unity defaults, not a stored calibration" : "");
             }
         }
 
@@ -25920,12 +25939,31 @@ namespace Enf.OcsFFT.App.Views
 
         private void ApplyMinMaxToCharts()
         {
+            // R744t: one try around BOTH charts meant a throw on the second
+            // left the two of them disagreeing -- the scope reducing and
+            // the zoom not -- with an empty catch to keep it quiet. Two
+            // independent sinks, two guards, and a throw is NAMED instead
+            // of swallowed: the switch and the two charts must never
+            // disagree about whether reduction is on.
+            bool scopeFailed = false, zoomFailed = false;
             try
             {
                 if (ScopeChart != null) ScopeChart.PixelEnvelopeEnabled = _minMaxEnabled;
+            }
+            catch (Exception) { scopeFailed = true; }
+            try
+            {
                 if (ScopeZoomChart != null) ScopeZoomChart.PixelEnvelopeEnabled = _minMaxEnabled;
             }
-            catch (Exception) { }
+            catch (Exception) { zoomFailed = true; }
+            if ((scopeFailed || zoomFailed) && DisplayHint != null)
+            {
+                DisplayHint.Text = "Min/max reduction " + (_minMaxEnabled ? "on" : "off")
+                    + " could not be applied to the "
+                    + (scopeFailed && zoomFailed ? "scope and zoom charts"
+                        : scopeFailed ? "scope chart" : "zoom chart")
+                    + " — this panel may reduce differently from the other until the next change.";
+            }
         }
 
         /// <summary>Build (or rebuild) a store for EVERY live device tap and
