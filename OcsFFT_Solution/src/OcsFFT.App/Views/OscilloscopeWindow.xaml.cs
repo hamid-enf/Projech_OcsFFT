@@ -7288,6 +7288,29 @@ namespace Enf.OcsFFT.App.Views
                                 triggerType = _trigType;
                                 edge = _trigEdge;
                                 rawLevel = RawTrigLevel();
+                                // R743p: THE DEPENDENCY WAS REAL BUT UNSTATED.
+                                //
+                                // _sources[triggerChannel] is safe here only
+                                // because StartTriggered calls
+                                // TryReadTriggerOptions AFTER TryBuildSources,
+                                // and that reader refuses a disabled trigger
+                                // channel -- two thousand lines away. A reader
+                                // of this block cannot see that, and neither
+                                // can anyone who one day reorders the two
+                                // calls. The guard costs one null test.
+                                if (_sources == null || triggerChannel < 0
+                                    || triggerChannel >= _sources.Length
+                                    || _sources[triggerChannel] == null)
+                                {
+                                    // Nothing to arm against. Leave the loop
+                                    // to its own cadence: the refusal names
+                                    // the channel, and the run keeps its last
+                                    // good trigger rather than faulting.
+                                    throw new InvalidOperationException(
+                                        "Trigger channel " +
+                                        ChannelCatalog.AnalogInputName(Math.Max(0, triggerChannel)) +
+                                        " has no source (disabled?) — the trigger cannot arm on it.");
+                                }
                                 double fs = _sources[triggerChannel].SampleRateHz;
                                 bool trigChAc = _chanCfg[triggerChannel].Coupling == ChannelCoupling.AC;
                                 if (triggerType == 0 && (_trigCoupling != TriggerCoupling.DC || _chanCfg[triggerChannel].Invert || trigChAc))
