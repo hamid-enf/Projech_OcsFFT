@@ -26,6 +26,12 @@
 | B-11 | 10250 | **رول‌بک جزئی در مسیر شکست.** `finally` درونی: اگر `started` باشد `board.Stop()`، هر tap را از `_runDeviceTaps` حذف و `Dispose`، و `startingArchive.AbortStart()`. **درست است** — و `startingTaps.Count > 0` به‌عنوان نگهبان «مالکیت منتقل نشده» | OK | — | خواندن |
 | B-12 | 10315 | **`_acqRateHz = 0` در انتهای `TryBuildSources`.** آیا این نرخِ اجرای مرده را پاک می‌کند که اندازه‌گیری‌ها لازم دارند؟ **نه — درست است.** `ScopeMeasurementClock.Retained` اول `acquiredRateHz` را می‌آزماید و اگر >۰ بود استفاده می‌کند، وگرنه `activeRateHz`. صفر کردن در شروع اجرای **جدید** درست است: قبل از اینکه drain اولین بلوک را بدهد، هیچ نرخی وجود ندارد | OK | — | `Retained` + شمارش ۹ ارجاع `_acqRateHz` |
 
+| B-13 | 3852 | `CurrentAdcSiliconCeilingHz` — سقف سیلیکونی از SMP و بیت، و «capability فقط می‌تواند کم کند، نه زیاد». منطق دقیقاً `min` است. در شاخهٔ غیر-H743 مقدار همان capability است پس `min(a,a)=a` — بی‌ضرر | OK | — | خواندن |
+| B-14 | 3873 | `CurrentStartRateCeilingHz` — `channelCount <= 0` را گارد می‌کند قبل از تقسیم/مقایسه | OK | — | خواندن |
+| B-15 | 3893 | `UpdateSampleTimeHint` — همهٔ `AdcSampleTimeTable.Label(...)` فراخوانی‌ها پشت `HasKnownH743()` هستند، پس `Label(0)` («0.0 c») هرگز دیده نمی‌شود | OK | — | خواندن هر چهار فراخوانی |
+| B-16 | 10127 | **`SampleTimeCyclesX10 = AdcSampleTimeX10()` بدون گارد H743.** برای برد غیر-H743 این `0` است، و `MaxRateHz(0, bits)` استثنا می‌داد. **بررسی شد: استثنا ممکن نیست.** `EnfDevice` خودش گارد می‌کند: `int smpX10 = h743 ? request.SampleTimeCyclesX10 : 0;` — مقدار `0` فقط یک «استفاده نشود» است | OK | — | `EnfDevice.cs:1297` |
+| B-17 | 22853 | `UpdateCouplingUnit` — «یک جعبه، دو واحد» (باند در ولت برای Noise reject، عرض در نمونه برای HF reject). **درست است**: `_rejectUnitIndex = -1` (نه صفر) یعنی اولین فراخوانی همیشه از بلوک حافظه می‌گذرد، و هر واحد متن خودش را نگه می‌دارد | OK | — | خواندن + هر ۴ ارجاع `_rejectBandText`/`_rejectWidthText` |
+
 ---
 
 ## آنچه هنوز خوانده نشده (در همین واحد)
