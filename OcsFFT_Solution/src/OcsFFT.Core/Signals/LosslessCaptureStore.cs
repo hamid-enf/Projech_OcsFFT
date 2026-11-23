@@ -71,6 +71,12 @@ namespace Enf.OcsFFT.Core.Signals
         /// a loss, unless it outlives the RAM budget.</summary>
         public long DiskRefused;
 
+        /// <summary>Samples queued for the writer and not yet written.
+        /// They are NOT lost and they are NOT on disk yet -- this field
+        /// exists so a reader can tell "still in flight" from "never
+        /// happened". Lossless counts them as recoverable.</summary>
+        public long DiskPending;
+
         /// <summary>Bytes currently held by the RAM leg.</summary>
         public long RamBytes;
 
@@ -87,11 +93,25 @@ namespace Enf.OcsFFT.Core.Signals
             get
             {
                 if (RefusedForBudget == 0) return true;
-                // A refusal is only survivable if the disk leg actually took
-                // the sample in its place. OnDisk counts every write, so the
-                // comparison is against the total offered minus what RAM
-                // kept -- never a timing heuristic.
-                return OnDisk >= Offered - Retained;
+
+                // A RAM refusal is survivable only if the disk leg will take
+                // those samples. Two facts decide it, and neither is timing:
+                //
+                //   1. NOTHING was actually dropped by the disk. DiskRefused
+                //      counts samples the queue turned away -- those are gone
+                //      for good, because the producer had already released
+                //      them.
+                //   2. The disk leg has shouldered at least the RAM shortfall,
+                //      counting what it already wrote AND what it still holds.
+                //
+                // The pending term is not a fudge to make a number look
+                // good. Without it, every run using a file would read "not
+                // lossless" for as long as the writer lagged -- reporting a
+                // loss while the samples sat in a queue on their way to the
+                // platter. What matters is that they are accounted for, not
+                // that the disk has caught up at the instant someone looked.
+                if (DiskRefused > 0) return false;
+                return OnDisk + DiskPending >= Offered - Retained;
             }
         }
 
@@ -144,7 +164,6 @@ namespace Enf.OcsFFT.Core.Signals
         private int _diskBufferUsed;
         private int _headerBytes;
         private long _onDisk, _diskRefused;
-        private long _diskFlushedBytes;
 
         /// <summary>How many bytes of RAM this machine may give us. Read
         /// from the process' own limit rather than assumed, and capped at
@@ -437,10 +456,10 @@ namespace Enf.OcsFFT.Core.Signals
         /// gate: no disk work may ever block a producer.</summary>
         private void WriteDisk(double[] samples, int count)
         {
-            lock (_diskGate)
-            {
-                WriteDiskLocked(samples, count);
-            }
+            // _fileGate, NOT _diskGate: this performs file I/O, and the
+            // producer holds _diskGate while enqueuing. One shared gate put a
+            // 64 KiB write inside the producer's critical section.
+            lock (_fileGate) { WriteDiskLocked(samples, count); }
         }
 
         private void WriteDiskLocked(double[] samples, int count)
@@ -553,7 +572,6 @@ namespace Enf.OcsFFT.Core.Signals
             // can lose the last file buffer, which is why the RAM leg is the
             // authority and this is the shadow.
             _diskStream.Write(_diskBuffer, 0, _diskBufferUsed);
-            _diskFlushedBytes += _diskBufferUsed;
             _diskBufferUsed = 0;
         }
 
@@ -577,6 +595,11 @@ namespace Enf.OcsFFT.Core.Signals
                     _diskQueue.Clear();
                     Interlocked.Add(ref _diskRefused, abandoned);
                 }
+            }
+            // The close is file I/O: _fileGate, never _diskGate, so it can
+            // never sit inside a producer's enqueue section.
+            lock (_fileGate)
+            {
                 if (_diskStream == null) return;
                 try
                 {
@@ -691,6 +714,21 @@ namespace Enf.OcsFFT.Core.Signals
             }
         }
 
+        /// <summary>R742e: how many samples the writer still owes the file.
+        /// Takes _diskGate, which no longer guards any I/O, so this can never
+        /// wait on a disk. Deliberately NOT taken inside Report's own lock --
+        /// the two gates are independent and Report already runs on the
+        /// 500 ms status beat.</summary>
+        public long PendingDiskSamples()
+        {
+            lock (_diskGate)
+            {
+                long pending = 0;
+                foreach (int c in _diskQueueCounts) pending += c;
+                return pending;
+            }
+        }
+
         public LosslessCaptureReport Report()
         {
             lock (_gate)
@@ -702,6 +740,7 @@ namespace Enf.OcsFFT.Core.Signals
                     RefusedForBudget = _refused,
                     OnDisk = Interlocked.Read(ref _onDisk),
                     DiskRefused = Interlocked.Read(ref _diskRefused),
+                    DiskPending = PendingDiskSamples(),
                     RamBytes = _ramBytes,
                     RamBudgetBytes = _budgetBytes
                 };
@@ -733,7 +772,18 @@ namespace Enf.OcsFFT.Core.Signals
             }
             if (r.DiskRefused > 0)
             {
-                s += " · disk refused " + r.DiskRefused.ToString("N0", ci);
+                // Say what it MEANS. A disk refusal is not automatically a
+                // loss: the RAM leg may hold those samples, in which case the
+                // file is merely incomplete. Only when the disk refusal
+                // exceeds what RAM failed to keep is anything actually gone,
+                // and Lossless reports exactly that.
+                long ramShortfall = r.RefusedForBudget;
+                bool actuallyLost = r.DiskRefused > ramShortfall;
+                s += actuallyLost
+                    ? " · disk refused " + r.DiskRefused.ToString("N0", ci)
+                        + " (NOT held in RAM either — data lost)"
+                    : " · disk refused " + r.DiskRefused.ToString("N0", ci)
+                        + " (still held in RAM; the file merely stops early)";
             }
             return s;
         }
@@ -747,10 +797,14 @@ namespace Enf.OcsFFT.Core.Signals
                 _lastBlockUsed = 0;
                 _ramBytes = 0;
             }
-            Interlocked.Exchange(ref _onDisk, 0);
-            Interlocked.Exchange(ref _diskRefused, 0);
-            _diskBufferUsed = 0;
-            _headerBytes = 0;
+            // ORDER MATTERS. CloseDiskLeg stops the writer, drains what it
+            // can and closes the file -- while _diskBufferUsed and _onDisk
+            // still describe the run being discarded. Zeroing them first
+            // (the first version did) would let the writer's final flush
+            // land in a buffer Reset had already declared empty, and the
+            // patched header count would be 0 for a file that really held
+            // data. Reset the counters AFTER the leg is closed, under the
+            // same gate the flush used.
             CloseDiskLeg();
             lock (_diskGate)
             {
@@ -758,6 +812,13 @@ namespace Enf.OcsFFT.Core.Signals
                 _diskQueue.Clear();
                 _diskQueueCounts.Clear();
                 _diskWriterStop = false;   // a Reset store may record again
+            }
+            lock (_fileGate)
+            {
+                Interlocked.Exchange(ref _onDisk, 0);
+                Interlocked.Exchange(ref _diskRefused, 0);
+                _diskBufferUsed = 0;
+                _headerBytes = 0;
             }
         }
     }

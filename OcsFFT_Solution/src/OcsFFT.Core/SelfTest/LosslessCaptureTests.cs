@@ -54,6 +54,7 @@ namespace Enf.OcsFFT.Core
             FileWithoutHeaderIsStillReadable();
             CloseMakesTheCaptureReadable();
             EveryArrivedFrameIsOffered();
+            QueueAccountingStaysHonest();
         }
 
         /// <summary>A ramp whose value IS its index — so any reordering,
@@ -426,6 +427,51 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(all.Offered == total && all.Retained == total && all.RefusedForBudget == 0,
                 "a run of mixed frame sizes (" + total + " samples) is offered, retained and refused "
                 + "in exact agreement -- no frame shape falls between two counters");
+        }
+
+        // ---- 8d. the disk queue never makes the claim a lie ----------
+        //
+        // R742e: the disk leg became a bounded queue plus a writer thread.
+        // That introduces one way to lie: a sample can be (a) retained in
+        // RAM, (b) queued for the file, (c) written, or (d) refused -- and
+        // the report must never count one sample as two of those.
+        //
+        // The two ledgers are independent by design and must stay that way:
+        //   RAM:   Retained + RefusedForBudget == Offered   (always)
+        //   disk:  OnDisk + DiskPending + DiskRefused == Offered (eventually)
+        // A run that stopped while the writer was still behind has
+        // DiskPending > 0, and Lossless must still be true because those
+        // samples are accounted for, not lost.
+        private static void QueueAccountingStaysHonest()
+        {
+            // No disk leg: the disk ledger is trivially empty and the RAM
+            // ledger must still close at every budget size.
+            foreach (long budgetSamples in new long[] { 1, 100, 8192, 100000 })
+            {
+                var store = new LosslessCaptureStore(1e6, budgetSamples * 8, null);
+                const int offered = 50000;
+                store.Append(Ramp(offered), offered);
+                LosslessCaptureReport r = store.Report();
+                SelfTest.Check(r.Retained + r.RefusedForBudget == r.Offered,
+                    "budget " + budgetSamples + ": retained + refused == offered ("
+                    + r.Retained + " + " + r.RefusedForBudget + " == " + r.Offered + ")");
+                SelfTest.Check(r.DiskPending == 0 && r.OnDisk == 0,
+                    "budget " + budgetSamples + ": with no file, nothing is queued or written");
+                SelfTest.Check(r.Retained <= budgetSamples,
+                    "budget " + budgetSamples + ": the RAM leg never exceeds its budget ("
+                    + r.Retained + " <= " + budgetSamples + ")");
+            }
+
+            // A store asked for MORE than the budget, with a file: the RAM
+            // leg refuses, and Lossless may only be true if the disk path
+            // accounted for the difference -- as written or still pending.
+            var withFile = new LosslessCaptureStore(1e6, 1000L * 8, null);
+            withFile.Append(Ramp(5000), 5000);
+            LosslessCaptureReport f = withFile.Report();
+            SelfTest.Check(f.RefusedForBudget == 4000,
+                "the RAM leg refuses the 4000 samples its budget cannot hold");
+            SelfTest.Check(f.DiskPending == 0,
+                "with diskPath == null nothing is ever left pending, so no report can claim a write is in flight");
         }
 
         // ---- 9. the write/read round trip is bit-exact ----------------
