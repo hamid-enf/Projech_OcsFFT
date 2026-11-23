@@ -7212,9 +7212,28 @@ namespace Enf.OcsFFT.App.Views
                     : "TRIG " + KnobFormat.Engineering(trigGuideSeconds, "s"));
             _trigMarkerOn = true;
 
+            // R744b: THE MESSAGE NAMED A RANGE THE CODE DID NOT USE.
+            //
+            // offScreenMsgs is filled by addLevelGuide, which tests
+            // visYMin/visYMax -- and those follow AutoScaleY. This text
+            // said "OFF +/-4 div screen" regardless, so on an auto-scaled
+            // [-2,2] axis a level at 3 div was reported as off a screen
+            // whose edge it was well outside, with the number 4 printed
+            // beside it. The operator chasing why the trigger never fires
+            // was handed the wrong boundary at the exact moment they were
+            // reading for it.
+            //
+            // The range is now the one that was actually tested. When
+            // auto-scale is off that is +/-H and the sentence is
+            // unchanged word for word.
             string note = offScreenMsgs.Count == 0 ? null
-                : "Trigger threshold OFF ±" + GraticuleHalfDivisions.ToString(CultureInfo.InvariantCulture)
-                    + " div screen: " + string.Join("; ", offScreenMsgs.ToArray()) + ".";
+                : (visYMin == -GraticuleHalfDivisions && visYMax == GraticuleHalfDivisions
+                    ? "Trigger threshold OFF ±" + GraticuleHalfDivisions.ToString(CultureInfo.InvariantCulture)
+                        + " div screen: " + string.Join("; ", offScreenMsgs.ToArray()) + "."
+                    : "Trigger threshold OUTSIDE the drawn axis ["
+                        + visYMin.ToString("0.##", CultureInfo.InvariantCulture) + " .. "
+                        + visYMax.ToString("0.##", CultureInfo.InvariantCulture)
+                        + "] div: " + string.Join("; ", offScreenMsgs.ToArray()) + ".");
             if (note != _trigLevelTraceNote)
             {
                 _trigLevelTraceNote = note;
