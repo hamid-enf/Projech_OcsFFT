@@ -624,7 +624,7 @@ namespace Enf.OcsFFT.Core
             noFile.CloseDiskLeg();
             SelfTest.Check(noFile.Report().Retained == 1000,
                 "closing a disk leg that never existed leaves the RAM capture intact");
-            SelfTest.Check(noFile.Lossless,
+            SelfTest.Check(noFile.Report().Lossless,
                 "and the capture still reports lossless");
 
             // Reset must leave the store able to record again -- including

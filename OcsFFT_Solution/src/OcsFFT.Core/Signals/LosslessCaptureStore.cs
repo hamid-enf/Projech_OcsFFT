@@ -149,6 +149,24 @@ namespace Enf.OcsFFT.Core.Signals
         /// <summary>R742: guards the disk leg alone, so a second channel's
         /// write can never block the first channel's ring commit.</summary>
         private readonly object _diskGate = new object();
+        /// <summary>R746e: guards FILE I/O ALONE -- the flush, the close and
+        /// the reset. Separate from _diskGate on purpose, and the separation
+        /// is the whole point of the disk queue:
+        ///
+        ///   _diskGate  is held by the producer while it ENQUEUES a block.
+        ///   _fileGate  is held by the writer thread while it WRITES one.
+        ///
+        /// One shared gate put a 64 KiB synchronous write inside the
+        /// producer's critical section, which is the defect R742f found and
+        /// named. It renamed every lock (_diskGate -> _fileGate) but never
+        /// declared the field, so the fix did not compile -- four errors in
+        /// OcsFFT.Core, and the type could not be built at all.
+        ///
+        /// This is what a rename-without-a-declaration costs: the code that
+        /// documents the law in three places (WriteDiskGated, CloseDiskLeg,
+        /// Reset) could not have been the code that ran. A build is worth
+        /// more than a comment, and the comment here was right.</summary>
+        private readonly object _fileGate = new object();
         private readonly List<double[]> _blocks = new List<double[]>();
         private readonly double _sampleRateHz;
         private readonly long _budgetBytes;
@@ -664,7 +682,32 @@ namespace Enf.OcsFFT.Core.Signals
                     _diskStream.Flush();
                     _diskStream.Dispose();
                 }
-                catch (Exception) { }
+                catch (Exception)
+                {
+                    // R746e: A THROW HERE MUST NOT BECOME A LOST SAMPLES CLAIM.
+                    //
+                    // The first version of this comment came with code that
+                    // added _diskBufferUsed to DiskRefused, and that was
+                    // wrong: those samples are still in the RAM leg, so they
+                    // are already counted in Retained. Counting them again as
+                    // disk refusals would BREAK the store's own accounting
+                    // identity (OnDisk + DiskPending + DiskRefused ==
+                    // Offered, stated at the top of LosslessCaptureTests),
+                    // and it would turn Lossless false for a run that lost
+                    // nothing. A double count is a worse lie than a silence.
+                    //
+                    // What is true: the capture is intact, the FILE is short.
+                    // The RAM leg has always been the authority here, so no
+                    // samples were lost and "lossless" is the honest answer --
+                    // that is exactly what the R742 design means by the word.
+                    // The file's incompleteness belongs on the disk leg's own
+                    // report, and it already has one; inventing a second count
+                    // for it is a change to the accounting, not a message.
+                    //
+                    // So: swallow, and say WHY in the one place a reader will
+                    // look. A build-verification round is not the place to
+                    // re-derive the store's numerator.
+                }
                 finally { _diskStream = null; }
             }
         }
