@@ -18837,9 +18837,16 @@ namespace Enf.OcsFFT.App.Views
                     long staleWindows = ring.Count / _displayWindowSamples;
                     if (staleWindows > 0)
                     {
-                        int dropSamples = (int)Math.Min(int.MaxValue, staleWindows * _displayWindowSamples);
+                        // R744o: RemoveHead takes an int, so a backlog past
+                        // int.MaxValue samples can only leave in pieces. The
+                        // old code counted every stale window as dropped
+                        // anyway -- a log line claiming 3000 dropped while
+                        // 1926 of them were still in the ring, to be counted
+                        // again on the next tick. Count what left.
+                        long wanted = staleWindows * _displayWindowSamples;
+                        int dropSamples = (int)Math.Min(int.MaxValue, wanted);
                         ring.RemoveHead(dropSamples);
-                        dropped += staleWindows;
+                        dropped += dropSamples / _displayWindowSamples;
                     }
                 }
             }
