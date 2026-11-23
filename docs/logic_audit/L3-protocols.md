@@ -116,3 +116,49 @@ config.CountEverySample();     // restore
   است و خواندنش توهم امنیت است. یک جست‌وجوی مکانیکی این را پیدا کرد:
   `CountsSample>0 && RestrictCountsTo==0` روی همهٔ دیکودرها.
 - **نام فایل، نام کلاس نیست** — دومین بار که همین درس هزینه داد.
+
+---
+
+## ۴. جاروی کامل لایهٔ هشدارهای شمارشی (۲۰ محل)
+
+`CountedWarning` در ادغام پنجره‌ها **جمع** می‌شود، پس هر شمارشی باید به
+نمونه‌ای لنگر بیندازد وگرنه دوبار شمرده می‌شود. تمام ۲۰ محل
+`AddCountedWarning` در ۱۹ فایل دیکودر بازبینی شد و هر شمارش تا محل
+افزایشش ردیابی شد:
+
+| دیکودر | شمارش | لنگر `CountsSample` | حکم |
+|---|---|---|---|
+| DMX | `slotCount - MaxSlots` | **نداشت** | **اصلاح شد** |
+| JTAG | `omittedGuides` | `edge` (×۲) | سالم |
+| LIN | `badStopCount`, `badSync` | دارد | سالم |
+| Manchester | `ownedSeams` | دارد | سالم |
+| Modbus RTU | `badStopCount`, `badParityCount` | دارد | سالم |
+| Modbus ASCII | `parityFailures` | دارد | سالم |
+| Parallel | `omittedGuides` (×۲ محل) | `i` | سالم |
+| SPI | `ownedSeams`, `_omitted`(×۲), `transactionsSeen`(×۲), `droppedPartialWords/Bits`, `samplingTransitions`, `omittedBitAnnotations`(×۴), `gapResumesWithoutCs`, `unframedWordsSuppressed`, `wordsOverBudget`, `unframedWords` | همه دارند | سالم |
+| UartBytes | `drops.Count` | از `drops.Note` که خودش `owner.CountsSample` می‌پرسد | سالم |
+
+**نتیجه: ۱۹ از ۲۰ سالم، ۱ معیوب (DMX) و اصلاح‌شده.**
+
+## ۵. پنج فرضیهٔ من که غلط بودند — با دلیل
+
+اینجا باید صریح باشم: **پنج بار در این واحد گمان کردم نقصی هست و
+اندازه‌گیری گفت نه.** اینها ثبت می‌شوند تا نسل بعد دوباره دنبالشان
+نرود.
+
+| گمان | چرا غلط بود |
+|---|---|
+| پیشروی `j2` در DMX بایت بعد را می‌بلعد | ۳٬۰۰۰ قاب تصادفی: ۰ اختلاف. رانِ آخر هر بایت پیش از `endSample` تمام می‌شود |
+| `SampleBit` از انتهای قاب می‌خواند | بازهٔ `1.5..10.5` بیت با `spb≥2` همیشه داخل قاب است |
+| «قطعهٔ نشسته» در `I2cBytes` روی seam مثل پایان قاب رفتار نمی‌کند | رفتار روی seam **محافظه‌کارانه و درست** است: نمونه‌گیری از قطعهٔ بعد یعنی نمونه‌گیری از آن‌سوی گپ، که داده می‌سازد |
+| `ParallelBusDecoder` شمارش بی‌لنگر دارد | `&& result.CountsSample(i)` در همان شرط چندخطی هست؛ اسکنر من فقط ۲۰۰ کاراکتر عقب را دید |
+| `SpiDecoder:668` شمارش بی‌لنگر دارد | `result.CountsSample(transactionStartSample >= 0 ? ... : i - 1)` در خط قبل است |
+
+## ۶. آنچه در SMBus سنجیده شد
+
+| ادعا | روش | نتیجه |
+|---|---|---|
+| CRC-8 با چندجمله‌ای ۰x07 درست است | مقدار آزمون استاندارد CRC-8/SMBUS روی `"123456789"` | `0xF4` ✅ |
+| PEC شامل بایت آدرس است | `Segment.Data[0] = address byte` و `message` همهٔ `Data`ها را جمع می‌کند | ✅ مطابق SMBus 2.0 §5.5 |
+| PEC بدون payload (Quick Command) درست رد می‌شود | تحلیل حالت `payload == 0` | هیچ بایتی برای PEC نیست؛ نگهبان سازگار |
+| Send/Receive Byte با PEC | `[addr][data][pec]` → `payload=2`، `pecByte=Data[2]`، `message=[addr,data]` | ✅ |
