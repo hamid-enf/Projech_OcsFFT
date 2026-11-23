@@ -21937,10 +21937,20 @@ namespace Enf.OcsFFT.App.Views
             if (plan.Periodic)
             {
                 double boardCeiling = Enf.OcsFFT.Transport.EnfDeviceOptions.RateCeilingHz;
+                // R745a: the fallback above is the STATIC device ceiling --
+                // it knows nothing about how many channels are on, what the
+                // ADC sample-time setting allows, or what the transport
+                // link can carry, and the real ceiling is the minimum of
+                // all three. If the lookup throws we keep the static one,
+                // which can only be HIGHER than the truth: the plan then
+                // suggests a rate the board will refuse. Say so rather than
+                // letting the number look measured.
+                bool ceilingKnown = false;
                 try
                 {
                     int autoCh = CountEnabledChannels();
                     boardCeiling = CurrentStartRateCeilingHz(autoCh > 0 ? autoCh : 1);
+                    ceilingKnown = true;
                 }
                 catch (Exception) { }
                 Enf.OcsFFT.Core.Capture.RateChoice choice =
@@ -21970,6 +21980,11 @@ namespace Enf.OcsFFT.App.Views
                 {
                     SetRateDial(choice.RateHz);
                     note += "  ·  " + choice.Reason;
+                }
+                if (!ceilingKnown)
+                {
+                    note += "  ·  the per-channel rate ceiling could not be read, so this suggestion "
+                        + "used the device's static ceiling — it may be higher than the board will accept.";
                 }
             }
             ConfigHint.Text = note;
@@ -22032,6 +22047,8 @@ namespace Enf.OcsFFT.App.Views
             int rescaled = 0;
             int thinAfter = 0;
             string thinNote = null;
+            string overflowNote = null;   // R745a: too big for the largest V/div
+            int overflowed = 0;
             for (int ch = 0; ch < _enable.Length; ch++)
             {
                 if (_enable[ch].IsChecked != true) continue;
@@ -22084,6 +22101,26 @@ namespace Enf.OcsFFT.App.Views
                 bool moved = best != cur;
                 _vdiv[ch].Value = best;
                 sawData = true;
+                if (!moved && (clipped || !visible))
+                {
+                    // R745a: ChooseVdivIndexKeepingPosition returns the
+                    // LARGEST rung when nothing fits, so cur == best here
+                    // means "already at the ceiling and still off the
+                    // graticule". The old code left `any` false, and the
+                    // report then claimed "every trace is already inside
+                    // the graticule and readable -- nothing touched". That
+                    // is the opposite of the truth: the trace is bigger
+                    // than the ceiling can bring in.
+                    if (overflowNote == null)
+                    {
+                        overflowNote = "CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
+                            + " spans " + onHigh.ToString("0.###", CultureInfo.InvariantCulture)
+                            + " div at the largest V/div (" + VdivValues[best].ToString("R", CultureInfo.InvariantCulture)
+                            + " V/div) and cannot be scaled into the graticule — use the probe ratio, AC coupling or Position";
+                    }
+                    any = true;
+                    overflowed++;
+                }
                 if (moved)
                 {
                     any = true;
@@ -22147,17 +22184,25 @@ namespace Enf.OcsFFT.App.Views
             // R664: the sentence may not claim a readability the arithmetic
             // did not reach, and "nothing touched" must mean the traces are
             // inside the +/-4 graticule, not merely inside +/-4.5.
-            ConfigHint.Text = !sawData
-                ? "Auto-set: no channel data yet — Run first."
-                : !any
-                    ? "Auto-set: every trace is already inside the graticule and readable — nothing touched."
-                      + (thinAfter > 0 && thinNote != null ? "  ·  " + thinNote + "." : "")
-                    : "Auto-set: " + (rescued + rescaled).ToString(CultureInfo.InvariantCulture)
-                        + " trace(s) adjusted — " + rescaled.ToString(CultureInfo.InvariantCulture)
-                        + " rescaled, " + rescued.ToString(CultureInfo.InvariantCulture)
-                        + " rescued into view (useful traces untouched)"
-                      + (scaleFallback ? " — one span forced a V/div change" : "")
-                      + (thinAfter > 0 && thinNote != null ? "  ·  " + thinNote + "." : "");
+            // R745a: rewritten from a four-level ternary. The chain could
+            // not express "adjusted some traces AND one could not be" --
+            // which is exactly the state a mixed bench produces.
+            string tail = (thinAfter > 0 && thinNote != null ? "  ·  " + thinNote + "." : "")
+                + (overflowNote != null ? "  ·  " + overflowNote + "." : "");
+            if (!sawData)
+                ConfigHint.Text = "Auto-set: no channel data yet — Run first.";
+            else if (!any)
+                ConfigHint.Text = "Auto-set: every trace is already inside the graticule and readable — nothing touched." + tail;
+            else if (rescued + rescaled == 0)
+                ConfigHint.Text = "Auto-set: nothing could be scaled — " + overflowNote + ".";
+            else
+                ConfigHint.Text = "Auto-set: " + (rescued + rescaled).ToString(CultureInfo.InvariantCulture)
+                    + " trace(s) adjusted — " + rescaled.ToString(CultureInfo.InvariantCulture)
+                    + " rescaled, " + rescued.ToString(CultureInfo.InvariantCulture)
+                    + " rescued into view (useful traces untouched)"
+                    + (scaleFallback ? " — one span forced a V/div change" : "")
+                    + (overflowed > 0 ? " · " + overflowed.ToString(CultureInfo.InvariantCulture) + " cannot fit at any V/div" : "")
+                    + tail;
         }
 
         // ==================================================================
