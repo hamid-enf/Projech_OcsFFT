@@ -358,28 +358,33 @@ namespace Enf.OcsFFT.Core
                 var store = new LosslessCaptureStore(2e6, 64L * 1024 * 1024, path);
                 store.Append(data, n);
 
-                // Wait for the HEADER TO BE ON DISK, not for the queue to
-                // empty. PendingDiskSamples counts what is still QUEUED, and
-                // the writer dequeues under _diskGate and then writes OUTSIDE
-                // it (line 456) -- so the queue empties a moment before the
-                // bytes land, and waiting on that counter is the same race
-                // one step later. This waits for the observable, with a
-                // ceiling so a wedged writer fails the test instead of
-                // hanging the suite.
-                var drained = System.Diagnostics.Stopwatch.StartNew();
-                while (CaptureFileReader.TryReadHeader(path) == null
-                       && drained.ElapsedMilliseconds < 10000)
-                {
-                    System.Threading.Thread.Sleep(5);
-                }
-                SelfTest.Check(CaptureFileReader.TryReadHeader(path) != null,
-                    "the writer puts a header on disk well inside ten seconds");
+                // R746j: A LIVE FILE CANNOT BE READ, AND THAT IS THE DESIGN.
+                //
+                // R746i made this test wait for a header to appear on disk
+                // before the close. It never appears, and the code says why
+                // in three places:
+                //
+                //   WriteDiskHeader writes into the FileStream, which
+                //   buffers 64 KiB (1 << 16).
+                //   The sample path stages into _diskBuffer (65536 bytes).
+                //   FlushDiskBuffer deliberately does not call Flush():
+                //   "Write only -- NO Flush() ... The data reaches the OS on
+                //   the buffer's own rollover and on Close."
+                //
+                // 5000 samples is 40000 bytes -- under both buffers. Until
+                // CloseDiskLeg the file on disk is EMPTY. The wait I added
+                // burned the full ten seconds and then failed, which is the
+                // correct verdict on a claim the architecture does not make.
+                //
+                // So the pre-close assertion is gone rather than reworded.
+                // What replaces it is the fact that can be checked while the
+                // run is live: the store's own accounting is intact and it
+                // has not refused anything to a disk it has not reached yet.
+                SelfTest.Check(store.HasDiskLeg && store.Report().DiskRefused == 0,
+                    "a store mid-run has a disk leg and has refused nothing to it");
 
-                // Before the close the header still says "unknown", which is
-                // exactly why a reader falls back to the length.
-                CaptureFileHeader open = CaptureFileReader.TryReadHeader(path);
-                SelfTest.Check(open != null && !open.CountIsKnown,
-                    "while the file is still being appended to, the count reads UNKNOWN (not a stale number)");
+                // The file's honesty is pinned AFTER the close, where the
+                // bytes actually exist -- see the three checks below.
 
                 store.CloseDiskLeg();
 
