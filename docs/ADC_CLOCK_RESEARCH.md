@@ -1,4 +1,4 @@
-# افزایش کلاک داخلی ADC در STM32H743 — آیا سود دارد؟
+﻿# افزایش کلاک داخلی ADC در STM32H743 — آیا سود دارد؟
 
 **پاسخ: تقریباً نه. و مهم‌تر: فرض «۳۶ مگاهرتز» درست نیست.**
 آنالوگ واقعی **۱۸ MHz** است. ولی برخلاف حدس اولیه، مشکل نه از
@@ -230,7 +230,7 @@ FMC.SDClockPeriod     = FMC_SDRAM_CLOCK_PERIOD_2   (.ioc:195)
 > scope setting trades that DNL guarantee for rate»
 
 از **AN5354 Table 12**: سقف ADC برای «no missing codes» به پکیج، رزولوشن
-و **تعداد ADCهای هم‌پوشان** بستگی دارد. و **عدد ۱۰ MHz هم بعد از ÷۲ است** —
+و **تعداد ‏ADC‌های هم‌پوشان** بستگی دارد. و **عدد ۱۰ MHz هم بعد از ÷۲ است** —
 یعنی برای DNL تضمین‌شده با ۱۶ بیت باید آنالوگ ≤ ۱۰ MHz باشد.
 **الان هم (۱۸ MHz) از این تضمین بیرونیم.** این یک بدهی موجود است.
 رفتن به ۳۶ آن را بدتر می‌کند، ولی از صفر شروع نمی‌شود.
@@ -299,7 +299,7 @@ DBG adc: REFUSED rate ... > ceiling ... (ker=... rev=...)
 - ST **RM0468 / RM0433** §ADC — «the clock divider factor of 2 is applied to
   the clock provided to the ADC analog block»
 - ST **AN5354** — `t_conv = t_sample + N/2 + 0.5`؛ Table 12: سقف ADC برای
-  no-missing-codes برحسب پکیج/رزولوشن/ADCهای هم‌پوشان
+  no-missing-codes برحسب پکیج/رزولوشن/‏ADC‌های هم‌پوشان
 - ST **AN5312** — Migration Rev.Y → Rev.V (مقسم ÷۲)
 - **کد HAL استن** `stm32h7xx_hal_adc.c` → `ADC_ConfigureBoostMode()`:
   پله‌های ۶٫۲۵/۱۲٫۵/۲۵ MHz و `freq /= 2U` روی Rev V؛ فراخوانی از
