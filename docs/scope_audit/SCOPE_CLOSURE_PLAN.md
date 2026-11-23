@@ -86,7 +86,7 @@ Z is empty: the partition is total.
 | A | چرخهٔ عمر و شروع اکتساب | ۶۵ | ۳٬۷۰۶ | — |
 | B | منابع، front-end، ADC، انتقال | ۳۸ | ۱٬۲۱۷ | A |
 | C | drain، ساعت tick، lockstep، decimator | ۵۱ | ۲٬۲۲۹ | B |
-| D | trigger و auto-set | ۵۹ | ۳٬۰۷۴ | C |
+| D | در جریان | **۱۸ حکم / ۵۰ متد** | ۱۳ OK · ۵ FIXED · ۳۲ متد خوانده‌نشده | `UNIT_D_trigger.md` |
 | E | رسم، محور، transform، چیدمان | ۸۶ | ۳٬۵۸۶ | C |
 | F | FFT و طیف | ۴ | ۱۶ | E |
 | G | ماسک، pass/fail | ۱۵ | ۳۸۵ | E |
