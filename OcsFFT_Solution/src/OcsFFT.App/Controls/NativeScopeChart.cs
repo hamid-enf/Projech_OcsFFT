@@ -1234,46 +1234,27 @@ namespace Enf.OcsFFT.App.Controls
                         Interlocked.Increment(ref _backwardChunkDrops);
                         return;
                     }
-                    // R753 (the per-channel X accumulator — the race's root).
-                    // This used to be:
-                    //     chunkX0 = last.X0 + (_gridTotal - last.Start)*last.Dx
-                    //               + gap*dx + skewChange;
-                    // i.e. X was INTEGRATED forward from wherever the previous
-                    // chunk happened to land, once per channel, from that
-                    // channel's OWN wire cursor. Every arithmetic wobble —
-                    // a hole counted on one channel and not its sibling, a
-                    // slice boundary landing a sample apart, the group-centre
-                    // correction drifting between pulls — became a permanent
-                    // offset, because nothing ever compared X back to the
-                    // wire. The two channels then walked apart by whole
-                    // chunks and never returned: his «رقابت شکل موج‌ها» with
-                    // the census showing tapSpread alternating 0 / exactly
-                    // one slice, and drawSpread pinned at a fixed multiple
-                    // of the window for minutes.
+                    double expectedX0 = last.X0 + (_gridTotal[line] - last.Start) * last.Dx;
+                    double skewChange = tSkewSeconds - _lineSkewSeconds[line];
+                    // One run's sample index has no single seconds/index
+                    // conversion after a rate change. Integrate the old
+                    // epoch, then advance a missing gap at the NEW rate;
+                    // do not recompute the entire run as index/newRate.
                     //
-                    // The wire index IS the time. It is one number the board
-                    // assigns to a sample the instant it is taken, and every
-                    // channel shares it (one ADC, one position = one instant
-                    // of all of them — the same law LockstepMinPinned states).
-                    // X must therefore be a FUNCTION of it, never an
-                    // accumulation beside it:
-                    //
-                    //     X(i) = i * dx + tSkew
-                    //
-                    // The first epoch was already seeded that way (chunkX0 at
-                    // the head of this method); every later chunk overwrote it
-                    // with the accumulator. Now every chunk computes the same
-                    // function. A wire hole needs no gap term: the index jumps
-                    // and X follows it, which is what a hole IS. A skew change
-                    // needs no skew term: tSkew is a term of the function.
-                    chunkX0 = wireStartIndex * dx + tSkewSeconds;
-                    // A new epoch opens wherever X STOPS BEING a straight
-                    // line of the wire index: a hole, a rate change, or a
-                    // deskew change. `skewChange` used to be a stored delta;
-                    // with X now a function it is simply "did the function's
-                    // skew term move".
-                    double skewMoved = tSkewSeconds - _lineSkewSeconds[line];
-                    if (gap > 0 || Math.Abs(dx - last.Dx) > dx * 1e-6 || skewMoved != 0.0)
+                    // R753: I REPLACED THIS WITH 'chunkX0 = wireStartIndex*dx
+                    // + tSkew' ON THE THEORY THAT IT WAS THE RACE'S ROOT, AND
+                    // THE THEORY WAS WRONG. I wrote a self-test for it, ran
+                    // the arithmetic, and the test failed against BOTH laws:
+                    // an accumulator fed exactly the same increments as the
+                    // wire index cannot differ from that index, and the
+                    // reported log agrees (at t=93 the tap differs by 5,154
+                    // samples and the mirror's own dx says the glass differs
+                    // by 5,154 -- zero error). The line was never drifting.
+                    // Reverted rather than shipped with a green check beside
+                    // an inert change. The real defect was upstream, in
+                    // EmitWireIndex (see StreamPump).
+                    chunkX0 = expectedX0 + gap * dx + skewChange;
+                    if (gap > 0 || Math.Abs(dx - last.Dx) > dx * 1e-6 || skewChange != 0.0)
                     {
                         if (gap > 0)
                         {
