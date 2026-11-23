@@ -25340,7 +25340,20 @@ namespace Enf.OcsFFT.App.Views
                             cal.SourceKind = CalibrationSourceKind.SiliconVrefInt;
                         cal.CalibratedUtc = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
                         Enf.OcsFFT.App.Services.BoardSession.ApplyCalibration(cal);
-                        try { repushed = Enf.OcsFFT.App.Services.BoardSession.ReapplyActiveDacTrims(); } catch { }
+                        // R745k: the empty catch made a FAILED re-push look
+                        // like "no active DACs" -- repushed stayed 0, the
+                        // success line printed with no tail, and the bench
+                        // was left with DAC trims computed against the OLD
+                        // Vref while the calibration table already carried
+                        // the new one. Same family as E-65: one catch
+                        // covering two outcomes that must read differently.
+                        string dacRepushError = null;
+                        try { repushed = Enf.OcsFFT.App.Services.BoardSession.ReapplyActiveDacTrims(); }
+                        catch (Exception repushEx)
+                        {
+                            dacRepushError = string.IsNullOrWhiteSpace(repushEx.Message)
+                                ? repushEx.GetType().Name : repushEx.Message;
+                        }
                     }
                     Dispatcher.BeginInvoke(new Action(delegate
                     {
@@ -25351,9 +25364,12 @@ namespace Enf.OcsFFT.App.Views
                             return;
                         }
                         double deltaMv = (measuredV - beforeVref) * 1000.0;
-                        string tail = repushed > 0
-                            ? (" · Re-pushed " + repushed.ToString(CultureInfo.InvariantCulture) + " active DAC(s).")
-                            : "";
+                        string tail = dacRepushError != null
+                            ? (" · BUT the active DAC trims were NOT re-pushed (" + dacRepushError
+                               + ") — they still hold the previous Vref; open Cal Studio and apply the DAC trims again.")
+                            : repushed > 0
+                                ? (" · Re-pushed " + repushed.ToString(CultureInfo.InvariantCulture) + " active DAC(s).")
+                                : "";
                         SetCalStudioStatus("Silicon VREFINT locked: VDDA = "
                             + measuredV.ToString("0.0000", CultureInfo.InvariantCulture)
                             + " V (" + deltaMv.ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture)
