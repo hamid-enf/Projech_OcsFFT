@@ -56,6 +56,7 @@ namespace Enf.OcsFFT.Core
             EveryArrivedFrameIsOffered();
             QueueAccountingStaysHonest();
             StreamingReadAndResetBehave();
+            NoSampleEscapesItsColumn();
         }
 
         /// <summary>A ramp whose value IS its index — so any reordering,
@@ -531,6 +532,70 @@ namespace Enf.OcsFFT.Core
             // invent work in flight.
             SelfTest.Check(store.PendingDiskSamples() == 0,
                 "no disk leg means nothing is ever pending — the report cannot claim a write in flight");
+        }
+
+        // ---- 8f. no sample may escape its column ---------------
+        //
+        // The chart's own bucket splitter computed bHi as
+        // (int)((c+1)*step)-1 and clamped it to iEnd -- so whenever
+        // visible/cols was not exact, the final bHi stopped short of the
+        // last sample and that sample was never drawn. Measured losses:
+        // visible=201/cols=100 dropped sample 200; visible=100000/cols=37
+        // dropped one. For an instrument built to find a single lost code,
+        // silently not painting the tail sample is not a rendering detail.
+        //
+        // The splitter now lives in BucketSpan. This pins the two laws the
+        // chart depends on: every sample lands in exactly one column, and
+        // the last column always reaches the last sample.
+        private static void NoSampleEscapesItsColumn()
+        {
+            // Deliberately awkward ratios: prime columns, non-multiple
+            // lengths, and the exact pairs that failed before.
+            int[] visibles = { 201, 203, 1000, 1024, 8191, 8192, 100000, 999983 };
+            int[] columns = { 32, 37, 100, 640, 1920 };
+            int cases = 0, holes = 0;
+
+            for (int v = 0; v < visibles.Length; v++)
+            {
+                for (int c = 0; c < columns.Length; c++)
+                {
+                    int visible = visibles[v];
+                    int cols = columns[c];
+                    if (cols > visible) continue;      // see BucketSpan's contract
+                    cases++;
+
+                    var cover = new int[visible];
+                    for (int b = 0; b < cols; b++)
+                    {
+                        int lo, hi;
+                        PixelEnvelope.BucketSpan(0, visible - 1, cols, b, out lo, out hi);
+                        for (int i = lo; i <= hi; i++)
+                            if (i >= 0 && i < visible) cover[i]++;
+                    }
+                    for (int i = 0; i < visible; i++) if (cover[i] == 0) holes++;
+                }
+            }
+            SelfTest.Check(cases > 0 && holes == 0,
+                "every sample falls in exactly one column, across " + cases
+                + " length/width pairs (" + holes + " uncovered)");
+
+            // The specific pair that used to lose the tail.
+            int lastLo, lastHi;
+            PixelEnvelope.BucketSpan(0, 200, 100, 99, out lastLo, out lastHi);
+            SelfTest.Check(lastHi == 200,
+                "the last column reaches the last sample (201 samples, 100 columns -> ends at "
+                + lastHi + ", expected 200)");
+
+            // More columns than samples must not overlap. The chart never
+            // asks for that, but the method is public and used to hand back
+            // 50 paintings of the same sample.
+            int sLo, sHi;
+            PixelEnvelope.BucketSpan(0, 1, 100, 0, out sLo, out sHi);
+            SelfTest.Check(sLo == 0 && sHi == 0,
+                "with more columns than samples, column 0 holds exactly sample 0");
+            PixelEnvelope.BucketSpan(0, 1, 100, 50, out sLo, out sHi);
+            SelfTest.Check(sLo > sHi,
+                "columns beyond the sample count come back empty rather than repeating a sample");
         }
 
         // ---- 9. the write/read round trip is bit-exact ----------------

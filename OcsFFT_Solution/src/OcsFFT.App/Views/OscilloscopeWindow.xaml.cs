@@ -25883,7 +25883,7 @@ namespace Enf.OcsFFT.App.Views
             var dialog = new Microsoft.Win32.OpenFileDialog
             {
                 Title = "Open capture",
-                Filter = "ENF capture or raw (*.bin)|*.bin|CSV (*.csv)|*.csv|All files|*.*"
+                Filter = "ENF capture or raw (*.bin)|*.bin|CSV (*.csv)|*.csv"
             };
             if (dialog.ShowDialog(this) != true) return;
 
@@ -25915,6 +25915,23 @@ namespace Enf.OcsFFT.App.Views
                 // Count from the HEADER and the file LENGTH -- never by
                 // reading the payload, and never twice.
                 CaptureFileHeader header = CaptureFileReader.TryReadHeader(path);
+
+                // R742h: a file with no header is read as bare doubles. That
+                // is deliberate -- the earlier build wrote exactly that -- but
+                // it also means ANY file picked by mistake is reinterpreted as
+                // samples instead of being rejected. The dialog now offers
+                // only .bin and .csv, and .csv took its own path above; this
+                // check covers the rest: a .bin with no header is the old
+                // format and is accepted, anything else is refused rather
+                // than drawn as noise.
+                if (header == null
+                    && !string.Equals(ext, ".bin", StringComparison.OrdinalIgnoreCase))
+                {
+                    PostHint("That is not an ENF capture: it has no ENFCAP01 header, "
+                        + "and only .bin files may be read as headerless samples.");
+                    return;
+                }
+
                 double rate = header != null ? header.SampleRateHz : 0.0;
                 long count = CaptureFileReader.CountSamplesOnDisk(path, header);
                 if (count <= 0)

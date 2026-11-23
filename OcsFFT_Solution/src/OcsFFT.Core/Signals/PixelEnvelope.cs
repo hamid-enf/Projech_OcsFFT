@@ -70,7 +70,15 @@ namespace Enf.OcsFFT.Core.Signals
         /// <summary>Split <paramref name="visible"/> samples into
         /// <paramref name="columns"/> non-overlapping buckets covering every
         /// sample exactly once. The last bucket takes the remainder, so
-        /// integer truncation can never orphan a tail sample.</summary>
+        /// integer truncation can never orphan a tail sample.
+        ///
+        /// REQUIRES columns &lt;= visible. With more columns than samples
+        /// there is no way to cover each sample once and give every column a
+        /// sample, so the call degrades to one sample per column and the
+        /// extra columns come back empty (begin &gt; end). Callers that paint
+        /// columns must therefore ask for at most <c>visible</c> of them --
+        /// ColumnCount already enforces that, and it is why the chart uses it.
+        /// </summary>
         public static void BucketSpan(int first, int last, int columns, int bucket,
             out int begin, out int end)
         {
@@ -78,6 +86,23 @@ namespace Enf.OcsFFT.Core.Signals
             if (columns <= 0 || bucket < 0 || bucket >= columns) return;
             int visible = last - first + 1;
             if (visible <= 0) return;
+
+            // R742h: more columns than samples used to emit OVERLAPPING
+            // buckets -- at visible=2, columns=100 every sample landed in 50
+            // columns and was painted 50 times. No caller does that today
+            // (the chart is guaranteed visible > 2*columns by its entry
+            // condition), but a public method whose contract fails silently
+            // in a realistic input is a trap for the next reader, not a
+            // convenience. Degrade honestly instead: one sample per column,
+            // remaining columns empty.
+            if (columns > visible)
+            {
+                if (bucket >= visible) { begin = first; end = first - 1; return; }
+                begin = first + bucket;
+                end = begin;
+                return;
+            }
+
             long lo = (long)bucket * visible / columns;
             long hi = (long)(bucket + 1) * visible / columns - 1;
             if (bucket == columns - 1) hi = visible - 1L;   // the tail belongs to the last column

@@ -2411,25 +2411,41 @@ namespace Enf.OcsFFT.App.Controls
                 }
                 else
                 {
+                    // R742h: the split is BucketSpan's, not a local
+                    // `(int)(c * step)` expression. That expression computed
+                    // bHi as (int)((c+1)*step)-1 and then clamped to iEnd --
+                    // which leaves the LAST bHi at (int)(visible)-1, so for
+                    // any visible/cols that is not exact, the tail sample
+                    // fell outside every bucket and was never drawn. Measured:
+                    // visible=201, cols=100 lost sample 200; visible=100000,
+                    // cols=37 lost one. A dropped tail sample is exactly the
+                    // glitch this whole feature exists to show, so the bucket
+                    // law lives in Core (tested, with the tail given to the
+                    // last column) and the chart obeys it.
                     int cols = Math.Max(32, (int)Math.Ceiling(plot.Width));
-                    double step = (double)visible / cols;
                     bool open = false;
                     for (int c = 0; c < cols; c++)
                     {
-                        int bLo = iStart + (int)(c * step);
-                        int bHi = Math.Min(iEnd, iStart + (int)((c + 1) * step) - 1);
-                        if (bHi < bLo) bHi = bLo;
+                        int bLo, bHi;
+                        PixelEnvelope.BucketSpan(iStart, iEnd, cols, c, out bLo, out bHi);
                         double minV, maxV;
                         bool gap;
                         bool any = TryUniformBucketExtrema(y, bLo, bHi,
                             out minV, out maxV, out gap);
-                        if (!any || gap) { open = false; continue; }
+                        if (!any) { open = false; continue; }
+                        // R742h: a mixed column is DRAWN and the pen is
+                        // lifted before it, per PixelEnvelope's contract.
+                        // The old code dropped the column entirely, which
+                        // contradicted the documented rule and hid real
+                        // finite samples that shared a column with a hole.
+                        if (gap) open = false;
                         double px = XToScreen(x0 + 0.5 * (bLo + bHi) * dx, plot);
                         Point pMin = new Point(px, YToScreen(minV, plot));
                         Point pMax = new Point(px, YToScreen(maxV, plot));
                         if (!open) { ctx.BeginFigure(pMin, false, false); open = true; }
                         else ctx.LineTo(pMin, true, false);
                         if (Math.Abs(pMax.Y - pMin.Y) > 0.35) ctx.LineTo(pMax, true, false);
+                        if (gap) open = false;
                     }
                 }
             }
