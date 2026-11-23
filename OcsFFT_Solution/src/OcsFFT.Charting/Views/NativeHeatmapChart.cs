@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Charting / Views / NativeHeatmapChart.cs
 // ---------------------------------------------------------------------
 // R740: THE HEATMAP GOES NATIVE. A drop-in replacement for the
@@ -94,8 +94,6 @@ namespace Enf.OcsFFT.Charting.Views
         private readonly TextBlock _maxLabel, _minLabel;
         private readonly Grid _legendHost;
 
-        private string _xTitle = "time (s)";
-        private string _yTitle = "frequency (Hz)";
 
         // Home view, in ENGINE coordinates. The vendor kept its own copy
         // and used it to refit; the native surface keeps its own Fit, but
@@ -105,10 +103,6 @@ namespace Enf.OcsFFT.Charting.Views
 
         private bool _interactive;
         private double _headroomFraction = 0.08;
-        private AxisTickStyle _xTicks = AxisTickStyle.Si;
-        private AxisTickStyle _yTicks = AxisTickStyle.Si;
-
-        private double _colorMin = -120.0, _colorMax = 0.0;
 
         /// <summary>Raised whenever the visible window changes by gesture.</summary>
         public event EventHandler ViewChanged;
@@ -300,8 +294,6 @@ namespace Enf.OcsFFT.Charting.Views
             if (maximum > 1000.0) maximum = 1000.0;
             if (maximum - minimum < 1e-6) maximum = minimum + 1e-6;
 
-            _colorMin = minimum;
-            _colorMax = maximum;
             _surface.TrySetRange(minimum, maximum);
 
             _maxLabel.Text = maximum.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
@@ -346,9 +338,10 @@ namespace Enf.OcsFFT.Charting.Views
 
         public void SetAxisTitles(string xTitle, string yTitle)
         {
-            _xTitle = xTitle ?? "";
-            _yTitle = yTitle ?? "";
-            _surface.SetAxisTitles(_xTitle, _yTitle);
+            // Not stored: the surface owns the titles (it draws them and
+            // derives the tick units from them), so a shadow copy here would
+            // be written and never read.
+            _surface.SetAxisTitles(xTitle ?? "", yTitle ?? "");
         }
 
         /// <summary>How each axis numbers itself. SI is what the native
@@ -359,16 +352,14 @@ namespace Enf.OcsFFT.Charting.Views
         /// merely remembered, so a caller can tell the two apart.</summary>
         public void SetAxisTicks(AxisTickStyle xTicks, AxisTickStyle yTicks)
         {
-            _xTicks = xTicks;
-            _yTicks = yTicks;
             // Time is the surface's own default on a seconds axis, so it
             // needs no forwarding; LogDecade is meaningless here (a
-            // heatmap's axes are linear edges) and is treated as Si.
+            // heatmap's axes are linear edges) and is treated as Si. The
+            // style is not stored: nothing reads it back, and a field that
+            // is written and never read is the class of dead state the
+            // static check refuses.
             _surface.SetPlainTicks(xTicks == AxisTickStyle.Plain, yTicks == AxisTickStyle.Plain);
         }
-
-        public AxisTickStyle XAxisTickStyle { get { return _xTicks; } }
-        public AxisTickStyle YAxisTickStyle { get { return _yTicks; } }
 
         /// <summary>Pin the visible window. Same validation law and the same
         /// Y headroom pad as the vendor: an invalid range throws rather
@@ -434,8 +425,6 @@ namespace Enf.OcsFFT.Charting.Views
             _surface.InteractiveNavigation = enable;
             if (enable) ApplyHome();
         }
-
-        public bool IsInteractiveNavigationEnabled { get { return _interactive; } }
 
         /// <summary>The engine applies a reduction when the caller's grid is
         /// larger than it can validate cell by cell. Exposed so a window

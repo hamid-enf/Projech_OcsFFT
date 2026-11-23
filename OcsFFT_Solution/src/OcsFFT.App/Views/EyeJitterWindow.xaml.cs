@@ -1,4 +1,4 @@
-// R183 (S8) + R185: Eye, CDR & Dual-Dirac Jitter Analyzer window — the UI face
+﻿// R183 (S8) + R185: Eye, CDR & Dual-Dirac Jitter Analyzer window — the UI face
 // of Core's JitterAnalysis (EyeDiagram + TieAnalysis + JitterDecomposition +
 // JitterClockRecovery). Supports Demo PRBS, .enfcap files, Live Scope Tap
 // (CH1..CH4), and STM32H743 Port H Digital (D0..D6) with interactive heatmap
@@ -15,14 +15,15 @@ using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Capture;
 using Enf.OcsFFT.Core.Signals;
 using Enf.OcsFFT.Charting.Views;
-// R741: an ALIAS, not a blanket using. Enf.OcsFFT.App.Controls and
-// Enf.OcsFFT.Charting.Views BOTH declare AxisTickStyle, and their
-// members are not in the same order -- Time is 2 in one and 3 in the
-// other. A plain `using` therefore makes `AxisTickStyle.Time` either a
-// compile error or, worse, a silent conversion to the wrong member.
-// The chart speaks Charting.Views' enum, so that is the one spelled
-// out at every call; only the KPI status kind is aliased in.
-using KpiStatusKind = Enf.OcsFFT.App.Controls.KpiStatusKind;
+// R741: BOTH namespaces are imported, and the collision is handled at the
+// call sites instead of here. Enf.OcsFFT.App.Controls and
+// Enf.OcsFFT.Charting.Views both declare AxisTickStyle, and their members
+// are not in the same order -- Time is 2 in one and 3 in the other -- so a
+// bare `AxisTickStyle.Time` would either not compile or, worse, silently
+// ask a log axis for time labels. Every chart call therefore spells
+// Enf.OcsFFT.Charting.Views.AxisTickStyle out in full, which is also what
+// ArbWaveEditorWindow and SignalLabWindow already do.
+using Enf.OcsFFT.App.Controls;
 
 namespace Enf.OcsFFT.App.Views
 {
@@ -52,16 +53,22 @@ namespace Enf.OcsFFT.App.Views
         private string _lastBuildSummary = "";
         private double[,] _lastBathtub;
 
+        // R741 fix: created in the ctor, NOT named in XAML. A UserControl
+        // is a namescope boundary, and a chart that is a child of a Grid
+        // cannot be handed to DetachableHost.HostContent — WPF refuses with
+        // "Must disconnect specified child from current parent Visual".
+        // FftAnalyzerWindow carries the same note at its WaveformChart.
+        private Enf.OcsFFT.Charting.Views.NativeHeatmapChart EyeChart;
+
         public EyeJitterWindow()
         {
             InitializeComponent();
 
-            // R741: the chart is declared beside the host and MOVED into it
-            // here — the R78 lesson. An element written inside
-            // DetachableHost in XAML belongs to the control template, so it
-            // cannot be named and cannot be handed back on redock.
+            // R741 fix: create the chart here and hand it over. The previous
+            // attempt declared it in XAML beside the host; the chart then had
+            // this Grid as its visual parent and WPF threw on the handover.
+            EyeChart = new Enf.OcsFFT.Charting.Views.NativeHeatmapChart();
             EyeChartHost.HostContent = EyeChart;
-            EyeChart.Visibility = Visibility.Visible;
 
             // R199 (wave 2): SI ticks on both axes + R185 interactive mouse navigation
             EyeChart.SetAxisTicks(Enf.OcsFFT.Charting.Views.AxisTickStyle.Si, Enf.OcsFFT.Charting.Views.AxisTickStyle.Si);

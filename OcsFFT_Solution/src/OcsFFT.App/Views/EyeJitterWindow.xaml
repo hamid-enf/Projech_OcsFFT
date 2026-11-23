@@ -1,7 +1,6 @@
-<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.EyeJitterWindow"
+﻿<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.EyeJitterWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting"
         xmlns:controls="clr-namespace:Enf.OcsFFT.App.Controls"
         Title="ENF Instrument Studio — Eye, CDR &amp; Dual-Dirac Jitter Analyzer"
         Width="1180" Height="820" MinWidth="880" MinHeight="620"
@@ -165,17 +164,21 @@
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <!-- The chart is declared OUTSIDE the host and moved into it in
-                 the constructor. This is the R78 lesson: an element written
-                 inside DetachableHost in XAML belongs to the control template,
-                 so it can neither be named nor handed back on redock. It is
-                 collapsed until the host adopts it so the first layout pass
-                 cannot paint it twice. -->
-            <Grid>
-                <controls:DetachableHost x:Name="EyeChartHost" HostId="eye/heatmap"
-                                        WindowTitle="Eye &amp; Jitter — eye diagram" />
-                <charting:NativeHeatmapChart x:Name="EyeChart" Visibility="Collapsed" />
-            </Grid>
+            <!-- R741 fix: the chart is NOT declared here. It is created in the
+                 constructor and handed to the host — the R78/R79 namescope
+                 law that FftAnalyzerWindow already follows.
+
+                 The first attempt declared it here beside the host and moved
+                 it in from the ctor, which the build accepted and the app
+                 did not: WPF throws "Must disconnect specified child from
+                 current parent Visual before attaching to new parent
+                 Visual" the moment DetachableHost sets
+                 HostSlot.Content = the chart, because the chart is still a
+                 child of this Grid. A UserControl is a namescope boundary
+                 too, so a named chart inside HostContent could never have
+                 compiled anyway. -->
+            <controls:DetachableHost x:Name="EyeChartHost" HostId="eye/heatmap"
+                                    WindowTitle="Eye &amp; Jitter — eye diagram" />
 
             <Border Grid.Row="1" Margin="0,8,0,0" Background="{DynamicResource Brush.Surface}"
                     BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="3"
