@@ -19120,6 +19120,15 @@ namespace Enf.OcsFFT.App.Views
                             }));
                             return;
                         }
+                        // R743e: THE FILE EXISTS WHETHER OR NOT THE
+                        // WINDOW DOES. The generation gate below is right
+                        // for the HINT -- a closed window must not paint --
+                        // but it also swallowed the only record of where
+                        // the export went. Log the destination before the
+                        // gate so a close during a long write never leaves
+                        // a file nobody can find.
+                        Log.Info("Export written (MATLAB Level 5; " + src + "): " + path
+                            + " — " + snapshot.Length.ToString(CultureInfo.InvariantCulture) + " channel(s).");
                         Dispatcher.BeginInvoke(new Action(delegate
                         {
                             if (generation != _exportGeneration) return;
@@ -19210,6 +19219,12 @@ namespace Enf.OcsFFT.App.Views
                         return;
                     }
                     int rowCount = rows;
+                    // R743e: same law as the MATLAB branch above -- the
+                    // destination is logged before the hint's generation
+                    // gate can discard it.
+                    Log.Info("Export written (" + src + "): " + path + " — "
+                        + rowCount.ToString(CultureInfo.InvariantCulture) + " rows x "
+                        + snapshot.Length.ToString(CultureInfo.InvariantCulture) + " channel(s).");
                     Dispatcher.BeginInvoke(new Action(delegate
                     {
                         if (generation != _exportGeneration) return;

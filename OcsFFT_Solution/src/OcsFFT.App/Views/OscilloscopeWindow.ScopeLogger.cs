@@ -183,11 +183,47 @@ namespace Enf.OcsFFT.App.Views
                     message = "Native session sealing FAILED: " + ex.Message
                         + ". Preserve this .enflog for inspection/recovery: " + session.Path;
                 }
-                Dispatcher.BeginInvoke(new Action(() =>
+                // R743e: THE SEAL OUTLIVES THE WINDOW ON PURPOSE, SO THE
+                // HAND-BACK MUST NOT.
+                //
+                // session.Complete() is a native flush and can take seconds.
+                // It is deliberately off the close path's critical section --
+                // OnWindowClosed calls StopScopeLogger() and does not wait.
+                // That is right: closing must not block on a disk write. But
+                // the post-back below had no window guard at all, while every
+                // other late delivery in this panel has one (_scopeFftClosed,
+                // _fileZoomPyramidClosed, _logClosePending, and the one
+                // explicit HasShutdownStarted in LiveFft). If the window
+                // closed during the flush, BeginInvoke throws
+                // OperationCanceledException into a task nobody observes, and
+                // the seal message -- the one that names the .enflog path --
+                // is lost. The user closes the scope, the file is sealed, and
+                // nothing ever says where it went.
+                //
+                // The seal itself still completes; only the UI hand-back is
+                // skipped, and the path goes to the log instead.
+                if (Dispatcher.HasShutdownStarted)
                 {
-                    if (!_logConverting) LogConvertSourcePath.Text = session.Path;
-                    FinishScopeLogUi(message);
-                }));
+                    Log.Info("Scope log sealed after the window closed: " + session.Path
+                        + " — " + message);
+                    return;
+                }
+                try
+                {
+                    Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        if (_fileZoomPyramidClosed) return;   // the window's own close guard
+                        if (!_logConverting) LogConvertSourcePath.Text = session.Path;
+                        FinishScopeLogUi(message);
+                    }));
+                }
+                catch (Exception ex)
+                {
+                    // A dispatcher that shut down between the check and the
+                    // post: the window is gone, the seal is not.
+                    Log.Info("Scope log sealed, hand-back skipped (" + ex.GetType().Name
+                        + "): " + session.Path + " — " + message);
+                }
             });
         }
         private void FinishScopeLogUi(string message)
