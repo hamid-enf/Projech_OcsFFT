@@ -989,7 +989,6 @@ namespace Enf.OcsFFT.App.Views
         // "the sum appears for a moment and goes").
         private double[][] _mathTickBuf;        // per channel, grown geometrically, reused
         private double[] _mathViewBuf;          // R743j: the math line's render view, grown geometrically, reused
-        private double[] _mathRawBuf;           // R743j: EvaluateMathAligned's result, grown geometrically, reused
         private int[] _mathTickLen;             // the filled prefix length per channel
         private string[] _mathTickNames;        // "CH1"/"CH2", parallel to the buffers
         private bool _mathUsesExplicitChannel; // false for a bare constant's all-channel fallback
