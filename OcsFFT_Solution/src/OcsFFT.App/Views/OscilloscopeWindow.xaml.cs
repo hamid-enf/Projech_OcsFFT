@@ -977,6 +977,8 @@ namespace Enf.OcsFFT.App.Views
         // (only a persistent 2-second failure streak disables it — ENF's
         // "the sum appears for a moment and goes").
         private double[][] _mathTickBuf;        // per channel, grown geometrically, reused
+        private double[] _mathViewBuf;          // R743j: the math line's render view, grown geometrically, reused
+        private double[] _mathRawBuf;           // R743j: EvaluateMathAligned's result, grown geometrically, reused
         private int[] _mathTickLen;             // the filled prefix length per channel
         private string[] _mathTickNames;        // "CH1"/"CH2", parallel to the buffers
         private bool _mathUsesExplicitChannel; // false for a bare constant's all-channel fallback
@@ -12492,7 +12494,38 @@ namespace Enf.OcsFFT.App.Views
                         DrainInputs mathIn = _drainIn;
                         double vdiv = mathIn != null ? mathIn.MathVdiv : MathVdivOf();
                         double mpos = mathIn != null ? mathIn.MathPosition : MathPositionOf();
-                        var mathView = new double[mathRaw.Length];
+                        // R743j: THE MATH LINE'S VIEW IS REUSED, NOT REBORN.
+                        //
+                        // This allocated a fresh double[mathRaw.Length]
+                        // every tick, directly beside a file-wide law
+                        // (R251c) that reads "no per-pull array can ever
+                        // reach the LOH, so no Gen2 churn". The operands'
+                        // queue cap is MathPendingCap = 1 << 19, so mathRaw
+                        // can be 512 k samples -- a 4 MiB array promoted
+                        // straight to the LOH -- and this was a SECOND 4 MiB
+                        // array right behind it. At the 120 ms tick that is
+                        // up to ~8 MiB of Gen2 pressure every tick, in the
+                        // one path the comments promise never does it.
+                        //
+                        // The reuse follows _mathTickBuf's own precedent
+                        // (grown geometrically, never shrunk): a steady run
+                        // allocates a few times and then never again.
+                        //
+                        // R743j: ONLY AN EXACT-LENGTH BUFFER IS HANDED ON.
+                        // FeedStreamMirror reads samples.Length and has no
+                        // length parameter; giving it a larger buffer would
+                        // inject the previous tick's tail as real samples.
+                        // So the cache is used when its length matches
+                        // exactly and a fresh array is taken otherwise. In
+                        // the steady state -- the tick's own rate x interval
+                        // -- the length repeats, so the cache hits; when the
+                        // length moves, the exact-size array is no worse
+                        // than the unconditional allocation this replaced.
+                        if (_mathViewBuf == null || _mathViewBuf.Length != mathRaw.Length)
+                        {
+                            _mathViewBuf = new double[mathRaw.Length];
+                        }
+                        double[] mathView = _mathViewBuf;
                         for (int i = 0; i < mathRaw.Length; i++)
                         {
                             mathView[i] = (mathRaw[i] - mpos) / vdiv;
