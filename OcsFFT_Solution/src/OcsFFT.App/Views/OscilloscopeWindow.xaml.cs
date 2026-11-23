@@ -25585,10 +25585,22 @@ namespace Enf.OcsFFT.App.Views
                 AdcChannelCal solved = AdcChannelCal.SolveTwoPoint(chId, mLow, dLow, mHigh, dHigh, probeTrim);
                 CalTable cal = Enf.OcsFFT.App.Services.BoardSession.ActiveCalibration;
                 double nomV;
+                // R745t: the SAME out-of-range nominal that M-49 made vocal in
+                // OnCalAutoVrefToggled was still silent here -- the identical
+                // four-line block, copied, with the same defect. One law, two
+                // copies (the shape that has now produced four defects in
+                // this unit). The refusal rides the success line below.
+                string solveNomNote = null;
                 if (CalNominalVrefBox != null && double.TryParse(CalNominalVrefBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out nomV)
                     && nomV >= 0.5 && nomV <= 10.0)
                 {
                     cal.NominalVrefVolts = nomV;
+                }
+                else if (CalNominalVrefBox != null && (CalNominalVrefBox.Text ?? "").Trim().Length > 0)
+                {
+                    solveNomNote = " · nominal '" + CalNominalVrefBox.Text.Trim()
+                        + "' refused (0.5..10.0 V) — previous "
+                        + cal.NominalVrefVolts.ToString("0.0000", CultureInfo.InvariantCulture) + " V kept";
                 }
                 cal.UpsertAdc(solved);
                 cal.SourceKind = CalibrationSourceKind.BenchTwoPoint;
@@ -25596,7 +25608,8 @@ namespace Enf.OcsFFT.App.Views
                 Enf.OcsFFT.App.Services.BoardSession.ApplyCalibration(cal);
                 SetCalStudioStatus("Applied 2-point calibration on " + chId
                     + " (Gain=" + solved.GainTrim.ToString("0.00000", CultureInfo.InvariantCulture)
-                    + ", Offset=" + (solved.OffsetVolts * 1000.0).ToString("+0.00;-0.00;0.00", CultureInfo.InvariantCulture) + " mV).", 1);
+                    + ", Offset=" + (solved.OffsetVolts * 1000.0).ToString("+0.00;-0.00;0.00", CultureInfo.InvariantCulture) + " mV)"
+                    + (solveNomNote ?? "") + ".", 1);
             }
             catch (Exception ex)
             {

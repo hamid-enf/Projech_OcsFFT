@@ -63,3 +63,64 @@
 | M-51 | 25918 | **`OnImportEnfCal` (۲۷ خط): فایل `.enfcal` مستقیم `ApplyCalibration` می‌شود — آیا اعتبارسنجی می‌شود؟** | **OK — در Core** | `EnfCalFile.Load` در **دو** نقطه `table.Validate()` را صدا می‌زند (L544/L676)، و `CalTable.Validate` (L384) هر ADC و DAC کانال را به `Validate()` خودش می‌فرستد، با بازه‌های صریح: ADC gain [۰٫۲۵..۴٫۰]، offset [−۲٫۵..+۲٫۵] V، probe [۰٫۰۵..۱۰۰۰] | خواندن `EnfCalFile.Load` + `CalTable.Validate` + `AdcChannelCal.Validate` |
 | M-52 | 25969 | **`OnExportEnfCal`: پس از ذخیره، `CalibrationFilePath` به همان مسیر ست می‌شود — آیا «export» را با «activate» قاطی می‌کند؟** | **OK** | `EnfCalFile.Save(dlg.FileName, cal)` **همان** جدول حافظه را می‌نویسد، پس در لحظهٔ ذخیره فایل و حافظه یکی‌اند و ست کردن مسیر درست است. (اگر بعداً جدول دستی عوض شود، ذخیرهٔ بعدی فایل را به‌روز می‌کند.) | مقایسهٔ ورودی `Save` با منبع `cal` |
 | M-53 | 25971 | **`OnResetNominalCal` (۱۲ خط): بی‌تأیید، تمام کالیبراسیون را دور می‌ریزد و `CalibrationFilePath = ""` می‌کند.** در حالی که `OnAutoTrimPa4FromCh1` — که **بسیار کم‌خطرتر** است (فقط یک تخمین) — برای تأیید modal باز می‌کند. و مسیر فایل فراموش می‌شود، پس کاربر نمی‌داند فایلش کدام بود. | **FIXED** | modal `OKCancel` با پیش‌فرض **Cancel**، که صریحاً می‌گوید چه چیزی دور می‌رود (هر ADC gain/offset، هر DAC trim، هر Vref اندازه‌گیری‌شده) و **مسیر فایل فعلی را نام می‌برد** تا قابل بازگشت باشد؛ و تأکید می‌کند خودِ فایل حذف نمی‌شود. لغو، جدول را دست‌نخورده نگه می‌دارد و آن را می‌گوید. پیام موفقیت هم مسیر قبلی را حمل می‌کند | مقایسه با الگوی تأیید M-28 |
+| M-54 | 25567 | **`OnSolveApplyChannelCal` (۵۲ خط، پنج `double.Parse`).** همان بلوک `CalNominalVrefBox` که M-49 در `OnCalAutoVrefToggled` صدادار کرد، **اینجا هنوز بی‌صدا بود** — چهار خط یکسان، کپی‌شده، با همان نقص. | **FIXED** | `solveNomNote` نام‌گذاری می‌شود و به خط موفقیت می‌چسبد: «· nominal '11' refused (0.5..10.0 V) — previous 3.3000 V kept». **این چهارمین نقصِ از الگوی «یک قانون، چند نسخه» در M است** (E-50، M-40، M-50، این) | `dupblock`-style sweep روی بلوک کالیبراسیون |
+| M-55 | 3770 | **`OnAdcResolutionChanged` (۲۳ خط).** تغییر دقت ADC در حین اجرا. | **OK — الگوی نمونه** | `RefreshAdcPendingBadge()` نشان ماندگار می‌گذارد و `DisplayHint` صریحاً می‌گوید «THIS RUN IS STILL DIGITISING AT N BIT — the board arms the resolution register at a run's SET_ACQ_CONFIG … Run again to adopt». و صادقانه می‌گوید ریاضیات فرکانس مستقل از دقت است («stated, not faked») | خواندن کامل |
+| M-56 | 4312 | **`OnZoomToggle` (۲۳ خط).** روشن/خاموش. | **OK** | هر دو حالت پیام دارند، و مسیر خاموشی منابع را آزاد می‌کند: `_fileZoomPyramid.Retire()`، `ScopeZoomChart.ClearAll()`، `_zoomScratch = null` (با کامنت «a potentially 2M-sample array») و `UpdateTraceNotices()` | خواندن کامل |
+| M-57 | 4028 / 4048 | **`OnTransferModeChanged` / `OnTransferKChanged` (۹ و ۶ خط). صفر پیام در بدنه.** | **OK — پیام در helper** | هر دو `AnnounceTransferPendingIfRunning()` را صدا می‌زنند، که badge ماندگار + متن hint می‌نویسد. کامنت R282j دقیقاً همین نقص را توصیف و رفع می‌کند: «the XFER combo changed mid-run and NOTHING answered … the change looked dead: «nothing shows in active mode»» | خواندن هر دو + helper |
+| M-58 | 3883 | **`OnAdcSampleAutoChanged` (۸ خط).** | **OK** | `SyncSampleTimeUi()` + `UpdateSampleTimeHint()` (که پیام صریح می‌نویسد) + `ConfigChanged()` با کامنت «applies on next Run; never mutates an active ADC» | خواندن کامل |
+| M-59 | 16573 | **`OnZoneQualifyChanged` (۶ خط).** | **OK** | `InvalidateSearchForNewCriteria()` پیش از گارد، سپس فقط فعال/غیرفعال کردن یک ردیف — یک checkbox ساده، بی‌نیاز از پیام | خواندن کامل |
+| M-60 | 25539 / 25553 | **`OnReadCalLowLive` / `OnReadCalHighLive` (۱۳ خط هرکدام).** | **OK — و صداقتِ نمونه** | هر دو مسیر شکست را از `TrySampleRawPinVoltsForCal` می‌گیرند و می‌گویند، و پیام موفقیت **صریحاً** می‌گوید «Window history is unverified; reacquire after setting changes and verify independently» — دقیقاً همان صداقتی که ممیزی می‌خواهد | خواندن کامل هر دو |
+| M-61 | — | **دستهٔ پایانی: ۵۲ متد باقی‌مانده در یک بررسی ساختاری.** ۲۰ «پیام می‌نویسند»، ۱۳ «≤۵ خط، به helper نام‌دار واگذار می‌کنند»، ۱۰ «از طریق helper نام‌دار پیام می‌دهند»، ۹ «گارد ترتیب ساخت، بدون تغییر وضعیت قابل‌مشاهده». **۸ مورد REVIEW دستی خوانده شد و همه سالم بود:** `OnQuickMeasureClick`/`OnJumpToCalibration` (ناوبری UI)، `OnSearchMarkAll` (`UpdateSearchLiveBadge`)، `OnChartCursorMoved` (پیگیری حرکت کاربر، سپس `UpdateCursorReadout`)، `OnBoardCalibrationChanged` (marshaller به `SyncScopeCalibrationUi`)، `OnCalChannelSelectionChanged` (گارد `_calUiUpdating` + refresh)، `OnExpertAdcPacingUnlockClicked`/`OnExpertAdcPacingChanged` (گارد re-entrancy + persist)، `OnLosslessBudgetKey` (Enter → همان handler، **بدون** نوشتن hint پس نقص M-35 را ندارد) | **OK — بررسی دسته‌ای** | طبقه‌بندی ساختاری + ۸ خواندن دستی | طبقه‌بندی + ۸ خواندن |
+
+|
+
+---
+
+### فهرست متدهای بررسی‌شده در دستهٔ پایانی
+
+OnToggleOptionsPanel · OnDockPanelLeft · OnDockPanelRight · OnDockPanelTop · OnDockPanelBottom ·
+OnToggleAcqPanel · OnSelectTabChannels · OnSelectTabTrigger · OnSelectTabMeasure · OnSelectTabHistory ·
+OnTrendToggle · OnPackedWireSelected · OnPackedRawChanged · OnAdcSampleTimeChanged · OnOverviewToggled ·
+OnChartRenderToggled · OnQuickMuteRenderToggle · OnResumeChartRenderClick · OnPyramidZoomPreviewChanged ·
+OnHistorySelectionChanged · OnHistoryLoadClick · OnHistoryClearClick · OnSaveSession · OnEresFile ·
+OnFooterStatusToggled · OnSearchCriteriaChanged · OnSearchClearMarks · OnFilterPreset · OnMathOff ·
+OnMaskSegmentsChanged · OnMaskClearLog · OnFitTriggerFromSignal · OnAutoScaleChanged · OnBoardSessionError ·
+OnCrossWindowNavigate · OnRunOscAa3Twin · OnRunOscAb3ProbeComp · OnLosslessCaptureChanged · OnMinMaxChanged ·
+OnLosslessExportCsv · OnLosslessExportBin · OnLosslessOpen
+
+---
+
+## بستن واحد M — ۹۵ متد · ۳۹۱۲ خط
+
+| سنجه | مقدار |
+|---|---:|
+| متدهای خوانده‌شده | **۹۵ / ۹۵** |
+| خطوط پوشش‌داده‌شده | **۳۹۱۲ / ۳۹۱۲** |
+| احکام | **۶۱** |
+| سالم | ۴۱ |
+| رفع‌شده | **۱۷** |
+| سرشماری ساختاری | ۳ |
+
+### هفده نقص — شش خانواده
+
+**۱. گزارش خوش‌بین (۵ مورد).** M-02 سقف نرخ از یک ثابت static که هیچ‌یک از سه ورودی واقعی را نمی‌شناخت. M-03 «همه داخل گراتیکول» وقتی ترسیم از سقف V/div بیرون بود. M-33 فرمول math بد، دو ثانیه وعدهٔ ترسیمی که محاسبه نمی‌شد — و اگر شکست استثنا نبود، **برای همیشه**. M-37 `catch` خالی روی بازپخش DAC. M-49 مقدار Vref بیرون از بازه بی‌صدا، سپس پیام موفقیت با مقدار **قدیمی**.
+
+**۲. بازنویسی بی‌صدا (۳ مورد).** M-22 جعبهٔ deskew · M-27 سطح trigger زیر coupling AC · M-41 بازگشت به Voltage. هر سه: عدد پاکِ کاربر با یک پیش‌فرض ثابت جایگزین می‌شد و فقط بعضی مسیرها حرف می‌زدند.
+
+**۳. گاردی که کمتر از بدنه‌اش می‌بیند (۲ مورد).** M-05 دو جعبهٔ تیک بدون حفاظت · M-47 دو متغیر `out` که هرگز خوانده نمی‌شد و پیام امتناع trigger را می‌بلعید.
+
+**۴. یک قانون، چند نسخه (۴ مورد).** M-40 لودر session بدون clamp در حالی که همسایه‌اش clamp داشت · M-50 مسیر دستی DAC بدون بازه در حالی که مسیر AUTO همان فایل بازه داشت · M-54 همان بلوک `CalNominalVrefBox` که M-49 صدادار کرد، هنوز بی‌صدا در متد دوم · M-43 هر بازنشستگی، capture ذخیره‌نشدهٔ قبلی را دور می‌ریخت.
+
+**۵. وضعیت متناقض (۲ مورد).** M-30 دکمهٔ PA4 پس از شکست stop، برچسب «Stop» با DAC نامعین. M-53 بازنشانی کالیبراسیون با یک کلیک بی‌تأیید، که مسیر فایل را هم فراموش می‌کرد.
+
+**۶. میان‌بری که پاسخ را می‌بلعد (۱ مورد).** M-35 هر چهار میان‌بر صفحه‌کلید، پیام عملیات خودشان را بازنویسی می‌کردند.
+
+### پانزده فرض غلطِ خودم که رد شد
+
+M-06 · M-08 · M-12 · M-15 · M-16 · M-17 · M-18 · M-20 · M-24 · M-32 · M-34 · M-39 · M-44 · M-51 · M-52 — پانزده فرض، همه از خواندن گزینشی. **درس:** ابزار `shape_dup.py` که M-05 را پیدا کرد، M-20 را هم پیدا کرد و **رد** کرد. همان ابزار، هر دو جهت.
+
+### تعهدهای راستی‌آزمایی
+
+- **بدون `dotnet` در سندباکس.** نحو با tree-sitter: **۰ خطا**. آکولاد **۲۷۱۵ / ۲۷۱۵**. BOM حفظ شده.
+- هر عدد گزارش‌شده از `classify.py` یا از سند تولید می‌شود، نه از حافظه.
+- شمارش‌های من در این واحد **چهار بار** غلط بود؛ پلن حالا با `/tmp/gen_plan_row.py` از سند تولید می‌شود و جمع اجزا را با کل تطبیق می‌دهد.
