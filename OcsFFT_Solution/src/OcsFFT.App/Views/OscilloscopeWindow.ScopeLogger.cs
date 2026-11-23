@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
+using Enf.OcsFFT.Core;              // R746f: Log lives here; a using is per-FILE, not per-partial-class
 using Enf.OcsFFT.Core.Capture;
 using Enf.OcsFFT.App.Services;
 

@@ -25543,6 +25543,16 @@ namespace Enf.OcsFFT.App.Views
                 {
                     double measuredV = Enf.OcsFFT.App.Services.BoardSession.ProbeSiliconVref(link);
                     int repushed = 0;
+                    // R746f: HOISTED. This was declared inside the range test
+                    // below and read inside the Dispatcher lambda after it --
+                    // one block ends at L25569 and the lambda opens at L25570,
+                    // so the name was out of scope at its only reader. Same
+                    // shape as R746e's _fileGate: the comment describing the
+                    // law was written, the code that obeys it was written, and
+                    // the DECLARATION sat in the wrong scope. The lambda runs
+                    // on the UI thread later; it must capture a local that
+                    // outlives the block it was set in.
+                    string dacRepushError = null;
                     if (measuredV >= 1.6 && measuredV <= 3.8)
                     {
                         CalTable cal = Enf.OcsFFT.App.Services.BoardSession.ActiveCalibration;
@@ -25559,7 +25569,6 @@ namespace Enf.OcsFFT.App.Views
                         // Vref while the calibration table already carried
                         // the new one. Same family as E-65: one catch
                         // covering two outcomes that must read differently.
-                        string dacRepushError = null;
                         try { repushed = Enf.OcsFFT.App.Services.BoardSession.ReapplyActiveDacTrims(); }
                         catch (Exception repushEx)
                         {
