@@ -22646,7 +22646,29 @@ namespace Enf.OcsFFT.App.Views
                 }
                 if (warm > 0)
                 {
-                    double[] history = _mathWarmBuf[ch];
+                    // R743q: THE NULL IS IMPOSSIBLE, AND ONLY BECAUSE OF A
+                    // LINE FORTY ABOVE.
+                    //
+                    // warm is the MINIMUM _mathWarmLen across every operand
+                    // that has pending samples (the `if (have < warm) warm =
+                    // have;` loop), and _mathWarmLen[ch] is non-zero only
+                    // where this same method has already allocated and
+                    // filled _mathWarmBuf[ch]. So warm > 0 implies every
+                    // participating channel has a history. Fifteen lines
+                    // below, the SAME field is null-tested before use --
+                    // which is why this one looked like an oversight.
+                    //
+                    // It is not, but it is one reordering away from being
+                    // one, and the argument above is the whole safety. Kept
+                    // as an explicit skip so the reasoning is checkable
+                    // rather than inferred: a channel with no history
+                    // contributes nothing to the prefix.
+                    double[] history = _mathWarmBuf == null ? null : _mathWarmBuf[ch];
+                    if (history == null || _mathWarmLen == null
+                        || _mathWarmLen[ch] < warm)
+                    {
+                        continue;
+                    }
                     Array.Copy(history, _mathWarmLen[ch] - warm, scratch, 0, warm);
                 }
                 Array.Copy(_mathPendBuf[ch], (int)skip, scratch, warm, common);
