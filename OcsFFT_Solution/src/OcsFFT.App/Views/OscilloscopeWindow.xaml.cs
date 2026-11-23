@@ -885,8 +885,19 @@ namespace Enf.OcsFFT.App.Views
             return Enf.OcsFFT.Core.Streams.AppendPointCap.Parse(mode);
         }
         // R232: the acquisition modes (the researched canon) + the hot-path
-        // scratch (no per-tick allocation: the transform buffers, the math
-        // dictionary, the raw-tick jagged, the stats tail)
+        // scratch. R743n: this claim used to read "no per-tick allocation"
+        // and listed "the math dictionary" among the reused scratches.
+        // Two of those are true and one is not: the transform buffers, the
+        // raw-tick jagged and the stats tail ARE reused, but
+        // MathEngine.EvaluateCommonPrefix builds a fresh
+        // Dictionary<string, double[]> on every call, and EvaluateMathAligned
+        // calls it every tick. Measured cost: about 140 bytes, Gen0, about
+        // 1.1 KiB/s -- not the LOH, not Gen2, and not what caused the
+        // 90-allocation storm this law was written for. Left as it is
+        // (reusing that dictionary means changing Core's evaluator and its
+        // self-tests, which needs a compiler); stated accurately so the
+        // next reader is not misled the way this file already misled
+        // itself once (unit C, C-05).
         private AcquireMode _acquireMode = AcquireMode.Sample;
         // R664 (row "Average count"): what the panel REFUSED about N, so
         // the hint can say it where the operator is already looking
