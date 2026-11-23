@@ -22,6 +22,13 @@
 
 ---
 
+| D-09 | 23841 | **`PulseWidthRule` — نام‌گذاری گیج‌کننده، منطق درست.** `LessThan` از `WaveformWidthMode.Outside` استفاده می‌کند با بازهٔ `[X, MaxValue]`، که یعنی «بیرون از [X,∞)» = «کمتر از X». `GreaterThan` با `[0, X]` ⇒ «بشتر از X». هر دو از نظر منطقی صحیح‌اند چون `Outside` در `WaveformRules` این‌طور پیاده شده: `width < min \|\| width > max`. یک خوانندهٔ عجول `Outside` را برای `LessThan` اشتباه می‌بیند؛ کد درست است | OK | — | خواندن هر چهار شاخه + پیاده‌سازی `Outside` در Core |
+| D-10 | 23884 | `GlitchRule` شاخهٔ خودش را در `WaveformRules` دارد (`width <= MaxSeconds`)، **مستقل از `Mode`** — پس `Mode` که هرگز ست نمی‌شود بی‌اثر است و لازم هم نیست | OK | — | خواندن شاخهٔ `Glitch` در Core |
+| D-11 | 23906–23947 | `TimeoutRule`, `RuntRule`, `NthEdgeRule`, `RiseFallTimeRule`, `EdgeRule` — همه سازنده‌های سادهٔ داده، بدون منطق شرطی به‌جز `NthEdgeRule` که `BothEdges` را از `Both` می‌گیرد (R129: قبلاً بی‌صدا یعنی Rising) | OK | — | خواندن هر پنج |
+| D-12 | 23967 | `Hyst`/`RawHysteresis` — `rule != null` گارد دارد، و `RawHysteresisFor(_trigChannel)` مقیاس خام را برمی‌گرداند | OK | — | خواندن |
+
+---
+
 ## ابزار هفتم: `sweep_guard_asymmetry.py` — و دو بار کالیبره شدن
 
 سؤال: کجا دو خواندن از یک آرایه در یک متد، یکی تست می‌شود و دیگری نه؟
