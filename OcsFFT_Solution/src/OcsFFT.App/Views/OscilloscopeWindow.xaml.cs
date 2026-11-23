@@ -12591,14 +12591,47 @@ namespace Enf.OcsFFT.App.Views
             }
             _drainPullTimestamp = pullNow;
 
-            // R269: the pending one-window single — the moment the first
-            // channel's raw pull covers a full window, the run stops on
-            // its own (the window IS the capture).
-            if (_singleRollingPending && _chanPulledTotal != null && _chanPulledTotal.Length > 0
-                && _chanPulledTotal[0] >= _displayWindowSamples)
+            // R269: the pending one-window single — the moment the raw pull
+            // covers a full window, the run stops on its own (the window IS
+            // the capture).
+            //
+            // R743d: THE WATCHED CHANNEL MUST BE A RUNNING ONE.
+            //
+            // This read _chanPulledTotal[0] and nothing else. `_sources[0]`
+            // is null whenever CH1 is unchecked -- TryBuildSources nulls
+            // every disabled channel -- and a null source is pulled by no
+            // path, so counter 0 never reaches the window. Pressing Single
+            // with CH1 off and CH2 on therefore armed a one-window capture
+            // that never completed: the drain reported no stop, the run
+            // kept streaming, and Single behaved exactly like Run. The
+            // operator's only clue was that the trace never froze.
+            //
+            // The sensor is now the FIRST channel that actually has a
+            // source. If none does (a zero-channel idle run reaching here),
+            // the flag is cleared rather than left armed to fire against a
+            // phantom later.
+            if (_singleRollingPending)
             {
-                _singleRollingPending = false;
-                _singleAutoStopPending = true;   // R282at: the drain half only SIGNALS — the UI tick performs Stop (F-08's self-join law)
+                bool anySource = false;
+                bool caughtFullWindow = false;
+                for (int ch = 0; ch < _sources.Length && ch < _chanPulledTotal.Length; ch++)
+                {
+                    if (_sources[ch] == null) continue;
+                    anySource = true;
+                    if (_chanPulledTotal[ch] >= _displayWindowSamples)
+                    {
+                        caughtFullWindow = true;
+                        break;
+                    }
+                }
+                if (!anySource || caughtFullWindow)
+                {
+                    _singleRollingPending = false;
+                    if (caughtFullWindow)
+                    {
+                        _singleAutoStopPending = true;   // R282at: the drain half only SIGNALS — the UI tick performs Stop (F-08's self-join law)
+                    }
+                }
             }
 
             // R282at part B: the worker's own tick census (tmax= — the
