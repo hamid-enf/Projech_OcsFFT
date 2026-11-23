@@ -23827,9 +23827,68 @@ namespace Enf.OcsFFT.App.Views
                 bool posHasGlitch = (posWidths.Count >= 2 && minPos < maxPos * 0.6) || posIsolatedGlitch;
                 bool negHasGlitch = (negWidths.Count >= 2 && minNeg < maxNeg * 0.6) || negIsolatedGlitch;
 
-                if (posHasGlitch && (!negHasGlitch || minPos <= minNeg))
+                // R744d: BOTH POLARITIES CAN HAVE A GLITCH, AND ONE OF
+                // THEM WAS SILENTLY THROWN AWAY.
+                //
+                // The two branches below were symmetric in shape and not
+                // in meaning: each computed a limit from ITS OWN polarity
+                // and recorded bestPol = 0 or 1. bestPol was never 2, so
+                // "Either" -- a value WaveformPolarity supports and
+                // WaveformRules honours at L468/L473 -- could not be
+                // reached by a successful fit, only by the default when
+                // nothing was found.
+                //
+                // When both polarities carry a glitch the panel then
+                // armed on the shorter one. Measured on the transcribed
+                // decision: positive 0.2 us x5 and negative 5 us x1 gave
+                // polarity Negative, limit 0.27 us -- a trigger that
+                // watches for short negative pulses and is blind to a
+                // positive defect twenty-five times larger, with nothing
+                // on screen to say a second polarity existed.
+                //
+                // Either-polarity arms both, and the limit has to be the
+                // WIDER of the two so neither polarity falls outside it.
+                if (posHasGlitch && negHasGlitch)
                 {
-                    double ceiling = posWidths.Count >= 2 ? maxPos * 0.8 : (negWidths.Count >= 1 ? maxNeg * 0.8 : 0.25 * windowDur);
+                    // R744e: THE CEILING CAME FROM THE WRONG POLARITY.
+                    //
+                    // Every branch used to compute its ceiling as
+                    //     itsOwnMax*0.8        when it had >= 2 instances
+                    //     otherPolarityMax*0.8 when it had exactly 1
+                    //     a quarter window     when it had none
+                    //
+                    // The middle arm is the broken one. One instance of
+                    // this polarity is still a MEASUREMENT of this
+                    // polarity; borrowing the other side's maximum caps
+                    // it at 80% of a number that describes different
+                    // physics. Measured: negative 5 us x1 beside positive
+                    // 0.4 us x5 gave ceiling 0.32 us, limit 2 us (the
+                    // floor), and a glitch trigger that cannot fire on
+                    // the 5 us pulse it was fitted TO.
+                    //
+                    // The ceiling's job is only to keep the limit from
+                    // swallowing normal-width pulses, and a polarity's
+                    // own widest instance is what "normal width" means
+                    // there. So: own max when any instance exists.
+                    double posCeiling = posWidths.Count > 0 ? maxPos * 0.8 : 0.25 * windowDur;
+                    double negCeiling = negWidths.Count > 0 ? maxNeg * 0.8 : 0.25 * windowDur;
+                    double posLimit = Math.Max(2.0 * dt, Math.Min(posCeiling, Math.Max(minPos * 1.35, minPos + 2.5 * dt)));
+                    double negLimit = Math.Max(2.0 * dt, Math.Min(negCeiling, Math.Max(minNeg * 1.35, minNeg + 2.5 * dt)));
+                    double bothLimit = Math.Max(posLimit, negLimit);
+                    double score = Math.Min(minPos, minNeg);
+                    if (!bestFound || score < bestScore)
+                    {
+                        bestFound = true;
+                        bestScore = score;
+                        bestLevel = lvl;
+                        bestMaxSec = bothLimit;
+                        bestPol = 2;   // Either -- the operator sees both
+                    }
+                }
+                else if (posHasGlitch)
+                {
+                    // R744e: own widest instance, not the other polarity's
+                    double ceiling = posWidths.Count > 0 ? maxPos * 0.8 : 0.25 * windowDur;
                     double limit = Math.Max(2.0 * dt, Math.Min(ceiling, Math.Max(minPos * 1.35, minPos + 2.5 * dt)));
                     if (!bestFound || minPos < bestScore)
                     {
@@ -23842,7 +23901,8 @@ namespace Enf.OcsFFT.App.Views
                 }
                 else if (negHasGlitch)
                 {
-                    double ceiling = negWidths.Count >= 2 ? maxNeg * 0.8 : (posWidths.Count >= 1 ? maxPos * 0.8 : 0.25 * windowDur);
+                    // R744e: own widest instance, not the other polarity's
+                    double ceiling = negWidths.Count > 0 ? maxNeg * 0.8 : 0.25 * windowDur;
                     double limit = Math.Max(2.0 * dt, Math.Min(ceiling, Math.Max(minNeg * 1.35, minNeg + 2.5 * dt)));
                     if (!bestFound || minNeg < bestScore)
                     {
