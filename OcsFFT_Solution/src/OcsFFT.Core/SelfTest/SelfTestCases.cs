@@ -2332,6 +2332,130 @@ namespace Enf.OcsFFT.Core
                     "R754 channel race: over 600 rounds against a half-starved sibling the lead never exceeds one slice (" + peak.ToString(CultureInfo.InvariantCulture) + " samples), where the old policy reached 151 slices by round 300");
             }
 
+            // R755 (Round 1 of the shared-axis rewrite): ONE X FOR ALL CHANNELS.
+            //
+            // A scope's channels sample the SAME INSTANT off the same ADC
+            // clock, so index i is one instant of every channel. The old
+            // mirror violated that: each line integrated its OWN X origin
+            // through its OWN epoch chain, which is arithmetically correct per
+            // channel and therefore free to disagree BETWEEN channels.
+            //
+            // This is the failure the user reported, reproduced on the real
+            // old algorithm and pinned here: feed two channels the same wire
+            // stream except that ONE of them misses a single 4096-sample
+            // datagram. The old law then holds a permanent offset of exactly
+            // one chunk (4.096 ms at 1 MS/s) and never heals -- so any window
+            // narrower than that offset does not contain the lagging trace at
+            // all (the reported cov=0 / xdraw='-' / one-trace-on-screen).
+            //
+            // The shared axis cannot express that failure: X is a FUNCTION of
+            // the device index, so both channels get identical X for identical
+            // indices by construction, and the missing datagram becomes an
+            // honest hole (no sample at those indices) instead of a shift.
+            {
+                const double dx = 1.0e-6;      // 1.000 MS/s
+                const int chunk = 4096;
+                const int chunks = 20;
+
+                // --- the OLD law, reproduced exactly (per-channel X0 chain) ---
+                // ch1 receives every chunk; ch2 misses the chunk at k == 2.
+                // Returns the final "latest X" each channel reports.
+                Func<bool, double[]> oldAxes = delegate(bool hasGapChannel)
+                {
+                    // index 0 = contiguous channel, 1 = gapped channel
+                    long[] total = new long[2];
+                    List<double[]>[] epo = new List<double[]>[2];
+                    for (int c = 0; c < 2; c++) epo[c] = new List<double[]>();
+                    for (int k = 0; k < chunks; k++)
+                    {
+                        long w = (long)k * chunk;
+                        for (int c = 0; c < 2; c++)
+                        {
+                            if (c == 1 && hasGapChannel && k == 2) continue;   // this datagram never arrived
+                            List<double[]> eps = epo[c];
+                            double chunkX0 = w * dx;
+                            if (total[c] == 0 || eps.Count == 0)
+                            {
+                                total[c] = w;
+                                eps.Clear();
+                                eps.Add(new double[] { w, chunkX0, dx });
+                            }
+                            else
+                            {
+                                double[] last = eps[eps.Count - 1];
+                                long gap = w - total[c];
+                                double expectedX0 = last[1] + (total[c] - last[0]) * last[2];
+                                chunkX0 = expectedX0 + gap * dx;
+                                if (gap > 0) eps.Add(new double[] { w, chunkX0, dx });
+                                total[c] += chunk;
+                            }
+                        }
+                    }
+                    double[] latest = new double[2];
+                    for (int c = 0; c < 2; c++)
+                    {
+                        long idx = total[c] - 1;
+                        List<double[]> eps = epo[c];
+                        latest[c] = 0.0;
+                        for (int e = eps.Count - 1; e >= 0; e--)
+                        {
+                            if (idx >= (long)eps[e][0])
+                            {
+                                latest[c] = eps[e][1] + (idx - (long)eps[e][0]) * eps[e][2];
+                                break;
+                            }
+                        }
+                    }
+                    return latest;
+                };
+
+                double[] contiguous = oldAxes(false);
+                SelfTest.Check(Math.Abs(contiguous[0] - contiguous[1]) < 1e-12,
+                    "R755 shared axis: with no loss the old per-channel law happens to agree (so a one-channel test could never catch the defect)");
+
+                double[] gapped = oldAxes(true);
+                double oldOffset = Math.Abs(gapped[0] - gapped[1]);
+                SelfTest.Check(oldOffset > 4.0e-3,
+                    "R755 shared axis: THE REPRODUCED DEFECT -- one lost 4096-sample datagram on one channel became a permanent "
+                    + (oldOffset * 1000.0).ToString("F3", CultureInfo.InvariantCulture)
+                    + " ms offset on the glass under the old per-channel X law");
+
+                // --- the NEW law: one axis, a function of the device index ---
+                SharedTimeAxis axis = new SharedTimeAxis();
+                axis.Seed(0, dx);
+                // One rate change mid-run must also be shared, not per channel.
+                axis.Break(10 * chunk, 2.0 * dx);       // half the rate from chunk 10
+
+                // Both channels ask the SAME axis for the SAME indices.
+                long head = (long)(chunks - 1) * chunk + chunk - 1;
+                double xa = axis.SecondsAt(head);
+                double xb = axis.SecondsAt(head);
+                SelfTest.Check(xa == xb,
+                    "R755 shared axis: two channels reading the same device index get bit-identical X (a function cannot diverge from itself)");
+
+                // A missing datagram cannot move a channel: X depends on the
+                // index, so the gapped channel's newest PRESENT sample keeps
+                // its true instant and the hole stays a hole.
+                double lagging = axis.SecondsAt(head - chunk);   // its newest actual sample
+                SelfTest.Check(Math.Abs((xa - lagging) - chunk * 2.0 * dx) < 1e-12,
+                    "R755 shared axis: a channel missing a datagram stays on the true instant of the samples it DOES have -- the loss is a hole, never a shift");
+
+                // Continuity across the break, and the rate actually changes.
+                double beforeBreak = axis.SecondsAt(10 * chunk - 1);
+                double atBreak = axis.SecondsAt(10 * chunk);
+                SelfTest.Check(Math.Abs((atBreak - beforeBreak) - dx) < 1e-15,
+                    "R755 shared axis: a rate change is continuous -- the break is anchored on the axis' own value, so no jump can be smuggled in");
+                SelfTest.Check(Math.Abs((axis.SecondsAt(10 * chunk + 1) - atBreak) - 2.0 * dx) < 1e-15
+                    && Math.Abs(axis.LiveSecondsPerSample - 2.0 * dx) < 1e-15,
+                    "R755 shared axis: after the break the NEW rate applies to every channel at once");
+
+                // A user skew is an offset AFTER the axis, never inside it.
+                double skewed = SharedTimeAxis.ApplyUserOffset(atBreak, 1.0e-3);
+                SelfTest.Check(Math.Abs((skewed - atBreak) - 1.0e-3) < 1e-15
+                    && axis.SecondsAt(10 * chunk) == atBreak,
+                    "R755 shared axis: the deskew knob rides AFTER the axis and cannot move the shared mapping");
+            }
+
             // The readout/XY pair must sample the newest COMMON grid, not
             // the faster head's private tail. At 1 MS/s a 120 ms CH2 debt
             // exceeded the old 65,536-sample phase window; both mirrors

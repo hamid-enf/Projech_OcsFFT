@@ -332,6 +332,28 @@ namespace Enf.OcsFFT.App.Controls
         private readonly bool[] _gridUniform = new bool[LineCount];
         private readonly bool[] _gridLinear = new bool[LineCount];
         private readonly List<MirrorEpoch>[] _mirrorEpochs = new List<MirrorEpoch>[LineCount];
+        // R755 (Round 1 of the shared-axis rewrite): ONE TIME AXIS.
+        //
+        // Every mirror line used to own an X0 chain (_mirrorEpochs[line]),
+        // so each line's X was arithmetically correct ON ITS OWN and free to
+        // disagree with its siblings. It did: one lost 4096-sample datagram
+        // on one channel produced a permanent 4.096 ms offset (reproduced in
+        // the R755 self-test), and the user's run carried 16.4 ms that never
+        // healed until Stop/Run.
+        //
+        // The axis below is a FUNCTION of the device sample index. Two lines
+        // reading the same index therefore get bit-identical X by
+        // construction -- they cannot diverge, because there is nothing per
+        // line to diverge. A channel missing samples does not move; it has no
+        // sample at those indices, and the existing epoch/tile gap machinery
+        // draws an honest hole.
+        //
+        // The per-line epoch list is KEPT for the wall-clock/deskew epoch
+        // bookkeeping the renderer still reads (pruning, oldest-index
+        // bounds), but it is no longer the source of X.
+        private readonly Enf.OcsFFT.Core.Signals.SharedTimeAxis _sharedAxis =
+            new Enf.OcsFFT.Core.Signals.SharedTimeAxis();
+        private readonly object _sharedAxisGate = new object();
         private readonly long[] _streamPosition = new long[LineCount];
         private readonly double[] _lineSkewSeconds = new double[LineCount];
         // The UI knob is only deskew. The mirror feed's EFFECTIVE offset
@@ -1084,6 +1106,15 @@ namespace Enf.OcsFFT.App.Controls
             _streaming = true;
             _streamPassEverRan = false;
             _backwardChunkDrops = 0;
+            // R755: a NEW RUN starts a NEW axis. Without this a fresh run
+            // would inherit the previous run's anchors and every trace would
+            // begin at the old run's time origin (the "stuck until Stop/Run"
+            // symptom had a sibling here: a run that did not reset its
+            // timeline could not be trusted to be a new timeline).
+            lock (_sharedAxisGate)
+            {
+                _sharedAxis.Reset();
+            }
             for (int i = 0; i < LineCount; i++)
             {
                 _streamPosition[i] = 0;
@@ -1209,6 +1240,28 @@ namespace Enf.OcsFFT.App.Controls
                     ring = next;
                     _mirrorY[line] = ring;
                     _mirrorTileDirty[line] = null; // slots were re-seated
+                }
+
+                // R755: keep the SHARED axis in step with this chunk. Done
+                // once per feed, under its own lock, from the same values the
+                // per-line bookkeeping below uses -- so the axis and the grid
+                // can never describe different instants.
+                //
+                // Seed on the first chunk of a run; on any later chunk whose
+                // rate differs from the live segment, open ONE shared break.
+                // A break is anchored on the axis' own value at that index, so
+                // it is continuous by construction and cannot introduce the
+                // offset the old per-line chain used to bake in.
+                lock (_sharedAxisGate)
+                {
+                    if (!_sharedAxis.IsSeeded)
+                    {
+                        _sharedAxis.Seed(wireStartIndex, dx);
+                    }
+                    else if (wireStartIndex >= _sharedAxis.FirstIndex)
+                    {
+                        _sharedAxis.Break(wireStartIndex, dx);
+                    }
                 }
 
                 List<MirrorEpoch> epochs = _mirrorEpochs[line];
@@ -3661,6 +3714,34 @@ namespace Enf.OcsFFT.App.Controls
 
         private double MirrorXLocked(int line, long index)
         {
+            // R755: X is a FUNCTION of the shared axis, not a per-line
+            // accumulator. This is the ONE place X is produced, so routing it
+            // here fixes every reader at once (drawn window, tiles, XY,
+            // overview, measurement) without touching their arithmetic.
+            //
+            // `line` is deliberately unused for the axis term: every line of
+            // one acquisition rides the same axis. The line's own USER deskew
+            // offset is applied AFTER the axis (ApplyUserOffset), so an
+            // operator knob can still move a trace deliberately without ever
+            // becoming part of the shared mapping.
+            double axisSeconds;
+            lock (_sharedAxisGate)
+            {
+                if (_sharedAxis.IsSeeded)
+                {
+                    axisSeconds = _sharedAxis.SecondsAt(index);
+                    if (!double.IsNaN(axisSeconds))
+                    {
+                        return Enf.OcsFFT.Core.Signals.SharedTimeAxis.ApplyUserOffset(
+                            axisSeconds, _lineUserSkewSeconds[line]);
+                    }
+                }
+            }
+            // Not yet seeded (a static/borrowed capture, or the first chunk
+            // before Seed): fall back to the line's own uniform grid so a
+            // frozen view still draws. This is the ONLY remaining per-line
+            // path and it is unreachable for a live multi-channel streaming
+            // run, which always seeds the axis in FeedStreamMirror.
             List<MirrorEpoch> eps = _mirrorEpochs[line];
             for (int i = eps.Count - 1; i >= 0; i--)
             {
