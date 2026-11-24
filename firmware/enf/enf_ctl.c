@@ -654,6 +654,14 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
                                     ENF_ST_PARAM);
             }
         }
+        /* R682: profile exactly this acquisition, not idle time since
+         * the last STOP. Reset before arming physical hardware, then reseed
+         * the DWT divisor and empty-bracket calibration that RESET cleared. */
+        ENF_ProfReset(&dev->prof);
+        if (dev->port->profiler_init != NULL) {
+            dev->port->profiler_init(dev->port->ctx, dev);
+        }
+
         if (dev->port->engine_start != NULL) {
             /* P1f (R250): THREE engines, one per channel — the mask may
              * be any subset of 0x07 (bits 0/1/2 = CH1/CH2/CH3; CONFIG

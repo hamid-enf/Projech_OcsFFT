@@ -277,11 +277,22 @@ check("return (mean > 0xFFFFFFFFull) ? 0xFFFFFFFFu : (uint32_t)mean;" in PROF_C,
 
 # The read-then-reset ORDER is the whole value of the reset flag: a soak
 # must be able to read a window and start the next one atomically.
-reset_pos = CTL_C.find("ENF_ProfReset(&dev->prof);")
 encode_pos = CTL_C.find("n = ENF_ProfEncode(&dev->prof")
-check(encode_pos != -1 and reset_pos != -1 and encode_pos < reset_pos,
+reset_pos = CTL_C.find("ENF_ProfReset(&dev->prof);", encode_pos)
+check(encode_pos != -1 and reset_pos > encode_pos,
       "GET_PROFILE resets the table BEFORE encoding it -- the window the "
       "host asked for would come back empty")
+
+# START is the acquisition boundary: clear idle/previous-run timing, then
+# reseed the DWT divisor and the empty-bracket baseline before engine arm.
+start_pos = CTL_C.find("case ENF_CMD_START:")
+start_reset_pos = CTL_C.find("ENF_ProfReset(&dev->prof);", start_pos)
+start_seed_pos = CTL_C.find("dev->port->profiler_init(dev->port->ctx, dev);", start_pos)
+engine_start_pos = CTL_C.find("dev->port->engine_start(", start_pos)
+check(start_pos != -1 and start_reset_pos > start_pos
+      and start_seed_pos > start_reset_pos
+      and engine_start_pos > start_seed_pos,
+      "START no longer opens a fresh profile window and re-seeds DWT before physical arm")
 check("if (len != 0u && len != 1u)" in CTL_C,
       "GET_PROFILE no longer rejects a body that is neither empty nor one byte")
 check("cyc = dev->prof_cyc_per_us;" in CTL_C,

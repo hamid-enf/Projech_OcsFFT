@@ -378,7 +378,8 @@ void ENF_Poll(ENF_Device *dev)
     /* 4. R189: reap completed DMA_NORMAL finite PWM/encoder bursts */
     ENF_PwmPoll(dev);
 
-    /* R682 diagnostic: total cost of one complete main-loop pass. Individual
-     * ADC/status/copy/pack/send rows identify where this time was spent. */
+    /* R682 diagnostic: total cost of this ENF_Poll invocation (the caller's
+     * outer Cube/LwIP work is excluded). Per-stage rows identify where its
+     * time was spent. */
     profile_poll_end(dev, profile_poll, profile_start);
 }

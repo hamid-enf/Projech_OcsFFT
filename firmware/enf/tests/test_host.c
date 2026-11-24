@@ -6186,6 +6186,29 @@ static void r682_profile_wire_tests(void)
           && dev.resp_body[4] == 0u && dev.resp_body[5] == 0u);
 }
 
+/* R682: START opens a clean per-acquisition DWT window and re-seeds
+ * the bracket baseline after clearing the old session's measurements. */
+static void r682_profile_session_reset_tests(void)
+{
+    ENF_Port profile_port = mock_port;
+    profile_port.profiler_init = mock_profiler_init;
+    ENF_Init(&dev, &profile_port, "enf-hw 0.1.0-p0");
+
+    ENF_ProfAdd(&dev.prof, ENF_PROF_PACK, 123u); /* stale pre-run evidence */
+    ENF_ConfigDefaults(&dev.cfg);
+    dev.has_config = 1u;
+    feed_cmd(ENF_CMD_START, 17, NULL, 0u);
+
+    check("r682: START clears the previous profile window and re-seeds 64 empty brackets",
+          dg_store[dg_count - 1][17] == ENF_ST_OK
+          && dev.prof.site[ENF_PROF_PACK].count == 0u
+          && dev.prof.site[ENF_PROF_BRACKET_OVERHEAD].count == 64u
+          && dev.prof_cyc_per_us == 480u);
+
+    dev.streaming = 0u;
+    dev.port = &mock_port;
+}
+
 /* R682: the profile exposes the complete portable main-loop pass,
  * separately from the ADC status/copy/pack/send sub-sites. */
 static void r682_poll_profile_tests(void)
@@ -6202,6 +6225,13 @@ static void r682_poll_profile_tests(void)
           && dev.prof.site[ENF_PROF_ENF_POLL].min == 37u
           && dev.prof.site[ENF_PROF_ENF_POLL].max == 37u
           && dev.prof.site[ENF_PROF_ENF_POLL].total == 37u);
+
+    feed_cmd(ENF_CMD_GET_PROFILE, 18, NULL, 0u);
+    check("r682: GET_PROFILE encodes ENF_POLL at append-only site 15 with its measured mean",
+          dev.resp_body_len == (uint16_t)(ENF_PROF_HDR_BYTES + 2u * ENF_PROF_REC_BYTES)
+          && dev.resp_body[ENF_PROF_HDR_BYTES] == (uint8_t)ENF_PROF_BRACKET_OVERHEAD
+          && dev.resp_body[ENF_PROF_HDR_BYTES + ENF_PROF_REC_BYTES] == (uint8_t)ENF_PROF_ENF_POLL
+          && dev.resp_body[ENF_PROF_HDR_BYTES + ENF_PROF_REC_BYTES + 14u] == 37u);
 
     /* ENF_Init received a local fixture; do not leave the shared test
      * device pointing into this function's expired stack frame. */
@@ -9986,6 +10016,7 @@ int main(void)
     r671_spi_conformance_tests();
     r682_profile_table_tests();
     r682_profile_wire_tests();
+    r682_profile_session_reset_tests();
     r682_poll_profile_tests();
 
     /* ------------------------------------------------------------------
