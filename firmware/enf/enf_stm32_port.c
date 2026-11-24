@@ -28,6 +28,9 @@
 #include "lwip/netif.h"          /* netif_default / netif_list / netif_set_addr */
 #include "lwip/udp.h"
 #include "lwip/pbuf.h"
+#if defined(ENF_ADC_STAGE_USE_MDMA)
+#include "mdma.h"               /* CubeMX-generated MDMA channel handles */
+#endif
 #include <stdio.h>               /* the boot DBG self-report (R244g: debug
                                    * TEXT is allowed; protocol bytes never
                                    * leave this port) */
@@ -1133,6 +1136,310 @@ static void adc_stage_copy_span(int ch, uint32_t w_from, uint32_t count)
     ENF_ProfAdd(&ENF_DeviceInstance.prof, ENF_PROF_ADC_STAGE_COPY,
                 DWT->CYCCNT - prof_start);
 }
+
+
+#if defined(ENF_ADC_STAGE_USE_MDMA)
+/* R283: optional asynchronous D2-SRAM -> FMC-SDRAM staging offload.
+ * The CubeMX project must generate three software-triggered MDMA channels:
+ * CH1/CH2/CH3 map to Channel0/1/2. The default handle spellings are CubeMX's
+ * generated names; integrators may override the macros in compiler defines.
+ *
+ * Stage and DMA rings are powers of two and both contain multiples of the
+ * 32-byte cache line. The DMA bulk is aligned to 16 halfwords (one cache line)
+ * at both ends; CPU copies only the short head/tail. This prevents the MDMA
+ * destination invalidation from discarding dirty CPU head/tail samples. */
+#ifndef ENF_ADC_MDMA_HANDLE_CH1
+#define ENF_ADC_MDMA_HANDLE_CH1 hmdma_mdma_channel0_sw
+#endif
+#ifndef ENF_ADC_MDMA_HANDLE_CH2
+#define ENF_ADC_MDMA_HANDLE_CH2 hmdma_mdma_channel1_sw
+#endif
+#ifndef ENF_ADC_MDMA_HANDLE_CH3
+#define ENF_ADC_MDMA_HANDLE_CH3 hmdma_mdma_channel2_sw
+#endif
+#define ENF_ADC_STAGE_MDMA_MIN_SAMPLES 256u
+#define ENF_ADC_STAGE_MDMA_ALIGN_SAMPLES 16u
+#define ENF_ADC_STAGE_MDMA_MAX_SEGMENTS 2u
+
+extern MDMA_HandleTypeDef ENF_ADC_MDMA_HANDLE_CH1;
+extern MDMA_HandleTypeDef ENF_ADC_MDMA_HANDLE_CH2;
+extern MDMA_HandleTypeDef ENF_ADC_MDMA_HANDLE_CH3;
+
+typedef struct {
+    volatile uint8_t busy;
+    volatile uint8_t done;
+    volatile uint8_t failed;
+    uint8_t channel;
+    uint8_t segment_count;
+    uint8_t next_segment;
+    uint8_t update_stage_valid_from;
+    uint32_t src[ENF_ADC_STAGE_MDMA_MAX_SEGMENTS];
+    uint32_t dst[ENF_ADC_STAGE_MDMA_MAX_SEGMENTS];
+    uint32_t bytes[ENF_ADC_STAGE_MDMA_MAX_SEGMENTS];
+    uint32_t tail_w;
+    uint32_t tail_count;
+    uint32_t start_cycles;
+    uint32_t end_cycles;
+    uint32_t end_pos;
+    uint32_t tc_snapshot;
+    uint64_t end_w;
+    uint64_t copy_from;
+    uint64_t valid_from;
+    uint64_t snapshot_us;
+} ENF_AdcStageMdmaJob;
+
+static MDMA_HandleTypeDef *const adc_stage_mdma_handles[3] = {
+    &ENF_ADC_MDMA_HANDLE_CH1,
+    &ENF_ADC_MDMA_HANDLE_CH2,
+    &ENF_ADC_MDMA_HANDLE_CH3
+};
+static ENF_AdcStageMdmaJob adc_stage_mdma_jobs[3];
+static uint8_t adc_stage_mdma_ready;
+
+static void adc_stage_mdma_complete(MDMA_HandleTypeDef *hmdma);
+static void adc_stage_mdma_error(MDMA_HandleTypeDef *hmdma);
+
+static int adc_stage_mdma_index(MDMA_HandleTypeDef *hmdma)
+{
+    int i;
+    for (i = 0; i < 3; i++) {
+        if (adc_stage_mdma_handles[i] == hmdma) return i;
+    }
+    return -1;
+}
+
+static void adc_stage_mdma_bind(void)
+{
+    int i;
+    adc_stage_mdma_ready = 0u;
+    for (i = 0; i < 3; i++) {
+        MDMA_HandleTypeDef *h = adc_stage_mdma_handles[i];
+        if (h == NULL || h->Instance == NULL) return;
+        h->XferCpltCallback = adc_stage_mdma_complete;
+        h->XferErrorCallback = adc_stage_mdma_error;
+        memset(&adc_stage_mdma_jobs[i], 0, sizeof(adc_stage_mdma_jobs[i]));
+    }
+    __DMB();
+    adc_stage_mdma_ready = 1u;
+}
+
+/* The MDMA writes external SDRAM without participating in the CPU D-cache.
+ * Before launch, clean+invalidate only its cache-line-aligned destination;
+ * after completion, invalidate those lines so the CPU sees the MDMA result.
+ * Prefix/tail CPU-written lines are deliberately outside these ranges. */
+static void adc_stage_mdma_cache_range(uint32_t address, uint32_t bytes,
+                                       uint8_t after_dma)
+{
+    uint32_t prof_start = DWT->CYCCNT;
+    if (bytes == 0u) return;
+    if (after_dma != 0u) {
+        SCB_InvalidateDCache_by_Addr((uint32_t *)(uintptr_t)address,
+                                     (int32_t)bytes);
+    } else {
+        SCB_CleanInvalidateDCache_by_Addr((uint32_t *)(uintptr_t)address,
+                                          (int32_t)bytes);
+    }
+#if !defined(ENF_PROF_DISABLE)
+    ENF_ProfAdd(&ENF_DeviceInstance.prof, ENF_PROF_ADC_STAGE_MDMA_CACHE,
+                DWT->CYCCNT - prof_start);
+#else
+    (void)prof_start;
+#endif
+}
+
+/* One MDMA job per ADC is outstanding at most. A source ring or stage-ring
+ * boundary splits a <=16K-sample copy into at most two contiguous transfers. */
+static int adc_stage_mdma_begin(int ch, uint64_t w_from, uint32_t count,
+                                uint64_t new_w, uint32_t pos, uint64_t now,
+                                uint32_t tc_now, uint64_t valid_from,
+                                uint8_t update_stage_valid_from)
+{
+    ENF_AdcStageMdmaJob *job;
+    MDMA_HandleTypeDef *h;
+    uint32_t prefix, bulk, tail, cursor, remaining;
+    uint8_t segments = 0u;
+    int rc;
+    if (ch < 0 || ch >= 3 || adc_stage_mdma_ready == 0u) return 0;
+    job = &adc_stage_mdma_jobs[ch];
+    if (job->busy != 0u || count < ENF_ADC_STAGE_MDMA_MIN_SAMPLES) return 0;
+
+    prefix = (ENF_ADC_STAGE_MDMA_ALIGN_SAMPLES
+              - ((uint32_t)w_from & (ENF_ADC_STAGE_MDMA_ALIGN_SAMPLES - 1u)))
+             & (ENF_ADC_STAGE_MDMA_ALIGN_SAMPLES - 1u);
+    if (prefix > count) prefix = count;
+    bulk = (count - prefix) & ~(ENF_ADC_STAGE_MDMA_ALIGN_SAMPLES - 1u);
+    tail = count - prefix - bulk;
+    if (bulk < ENF_ADC_STAGE_MDMA_MIN_SAMPLES) return 0;
+
+    memset(job, 0, sizeof(*job));
+    job->channel = (uint8_t)ch;
+    job->end_w = new_w;
+    job->end_pos = pos;
+    job->tc_snapshot = tc_now;
+    job->snapshot_us = now;
+    job->copy_from = w_from;
+    job->valid_from = valid_from;
+    job->update_stage_valid_from = update_stage_valid_from;
+    job->tail_w = (uint32_t)(w_from + prefix + bulk);
+    job->tail_count = tail;
+
+    cursor = (uint32_t)(w_from + prefix);
+    remaining = bulk;
+    while (remaining != 0u && segments < ENF_ADC_STAGE_MDMA_MAX_SEGMENTS) {
+        uint32_t si = cursor & ENF_ADC_RING_MASK;
+        uint32_t di = cursor & ENF_ADC_STAGE_MASK;
+        uint32_t s_rem = ENF_ADC_RING - si;
+        uint32_t d_rem = ENF_ADC_STAGE_RING - di;
+        uint32_t chunk = remaining;
+        if (s_rem < chunk) chunk = s_rem;
+        if (d_rem < chunk) chunk = d_rem;
+        chunk &= ~(ENF_ADC_STAGE_MDMA_ALIGN_SAMPLES - 1u);
+        if (chunk == 0u) break;
+        job->src[segments] = (uint32_t)(uintptr_t)(enf_hw[ch].ring + si);
+        job->dst[segments] = (uint32_t)(uintptr_t)(adc_stage[ch] + di);
+        job->bytes[segments] = chunk * (uint32_t)sizeof(uint16_t);
+        segments++;
+        cursor += chunk;
+        remaining -= chunk;
+    }
+    if (remaining != 0u || segments == 0u) {
+        memset(job, 0, sizeof(*job));
+        return 0;
+    }
+    job->segment_count = segments;
+    job->next_segment = 1u;
+    h = adc_stage_mdma_handles[ch];
+
+    /* All destination DMA segments begin/end on 32-byte cache-line
+     * boundaries; prefix and tail are outside them. */
+    {
+        uint8_t i;
+        for (i = 0; i < segments; i++) {
+            adc_stage_mdma_cache_range(job->dst[i], job->bytes[i], 0u);
+        }
+    }
+    job->start_cycles = DWT->CYCCNT;
+    job->busy = 1u;
+    __DMB();
+    rc = HAL_MDMA_Start_IT(h, job->src[0], job->dst[0],
+                           job->bytes[0], 1u);
+    if (rc != HAL_OK) {
+        job->busy = 0u;
+        memset(job, 0, sizeof(*job));
+        adc_stage_mdma_ready = 0u; /* fall back to the known CPU path */
+        return 0;
+    }
+
+    /* CPU handles <=15 leading samples while MDMA transfers the aligned
+     * middle. Its cache lines end exactly where the MDMA destination starts. */
+    if (prefix != 0u) adc_stage_copy_span(ch, (uint32_t)w_from, prefix);
+    return 1;
+}
+
+static void adc_stage_mdma_finish_callback(MDMA_HandleTypeDef *hmdma,
+                                           uint8_t failed)
+{
+    int ch = adc_stage_mdma_index(hmdma);
+    ENF_AdcStageMdmaJob *job;
+    if (ch < 0) return;
+    job = &adc_stage_mdma_jobs[ch];
+    if (job->busy == 0u || job->done != 0u) return;
+    if (failed != 0u) {
+        job->failed = 1u;
+    } else if (job->next_segment < job->segment_count) {
+        uint8_t seg = job->next_segment++;
+        __DMB();
+        if (HAL_MDMA_Start_IT(hmdma, job->src[seg], job->dst[seg],
+                              job->bytes[seg], 1u) == HAL_OK) {
+            return;
+        }
+        job->failed = 1u;
+    } else if (job->tail_count != 0u) {
+        /* The tail is <=15 samples and lies in a cache line disjoint from
+         * the MDMA bulk; CPU writes therefore remain coherent in its cache. */
+        adc_stage_copy_span(ch, job->tail_w, job->tail_count);
+    }
+    job->end_cycles = DWT->CYCCNT;
+#if !defined(ENF_PROF_DISABLE)
+    ENF_ProfAdd(&ENF_DeviceInstance.prof, ENF_PROF_ADC_STAGE_MDMA,
+                job->end_cycles - job->start_cycles);
+#endif
+    __DMB();
+    job->done = 1u;
+}
+
+static void adc_stage_mdma_complete(MDMA_HandleTypeDef *hmdma)
+{
+    adc_stage_mdma_finish_callback(hmdma, 0u);
+}
+
+static void adc_stage_mdma_error(MDMA_HandleTypeDef *hmdma)
+{
+    adc_stage_mdma_finish_callback(hmdma, 1u);
+}
+
+/* Reap only in the ENF_Poll thread, never from an MDMA ISR. Cursor publication
+ * is delayed until the entire cache-coherent stage copy has completed. A job
+ * taking >75% of one physical DMA-ring lifetime is rejected conservatively:
+ * the source may have advanced far enough to overwrite the first copied code. */
+static void adc_stage_mdma_reap(int ch)
+{
+    ENF_AdcStageMdmaJob *job;
+    enf_engine_t *e;
+    uint8_t failed;
+    uint8_t i;
+    if (ch < 0 || ch >= 3) return;
+    job = &adc_stage_mdma_jobs[ch];
+    if (job->busy == 0u || job->done == 0u) return;
+    __DMB();
+    e = &enf_eng[ch];
+    failed = job->failed;
+    if (failed == 0u && e->rate_hz != 0u && cyc_per_us != 0u) {
+        uint64_t ring_cycles =
+            ((uint64_t)ENF_ADC_RING * (uint64_t)cyc_per_us * 1000000ull)
+            / (uint64_t)e->rate_hz;
+        uint32_t elapsed = job->end_cycles - job->start_cycles;
+        if ((uint64_t)elapsed >= ((ring_cycles * 3ull) / 4ull)) failed = 1u;
+    }
+    for (i = 0; i < job->segment_count; i++) {
+        adc_stage_mdma_cache_range(job->dst[i], job->bytes[i], 1u);
+    }
+    __DMB();
+    if (failed == 0u) {
+        if (job->update_stage_valid_from != 0u) {
+            e->stage_valid_from = job->valid_from;
+        }
+        e->w = job->end_w;
+        e->prev_pos = job->end_pos;
+        e->last_us = job->snapshot_us;
+        adc_tc_laps_prev[ch] = job->tc_snapshot;
+    } else {
+        uint64_t floor = (job->end_w > ENF_ADC_STAGE_RING)
+                       ? (job->end_w - (uint64_t)ENF_ADC_STAGE_RING) : 0ull;
+        if (floor > e->stage_valid_from) e->stage_valid_from = floor;
+        adc_stage_mdma_ready = 0u; /* next poll retries with CPU memcpy */
+    }
+    job->busy = 0u;
+    job->done = 0u;
+    __DMB();
+}
+
+static int adc_stage_mdma_wait_all(uint32_t timeout_us)
+{
+    uint32_t start = DWT->CYCCNT;
+    uint64_t budget = (uint64_t)cyc_per_us * (uint64_t)timeout_us;
+    for (;;) {
+        uint8_t pending = 0u;
+        int i;
+        for (i = 0; i < 3; i++) {
+            adc_stage_mdma_reap(i);
+            if (adc_stage_mdma_jobs[i].busy != 0u) pending = 1u;
+        }
+        if (pending == 0u) return 0;
+        if ((uint64_t)(uint32_t)(DWT->CYCCNT - start) >= budget) return -1;
+    }
+}
+#endif /* ENF_ADC_STAGE_USE_MDMA */
 
 static int arm_shared_tim6(uint32_t arr, uint8_t resolution)
 {
