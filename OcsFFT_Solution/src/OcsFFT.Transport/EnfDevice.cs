@@ -334,7 +334,9 @@ namespace Enf.OcsFFT.Transport
 
                     _dispatchThread = new Thread(DispatchLoop);
                     _dispatchThread.IsBackground = true;
-                    _dispatchThread.Priority = ThreadPriority.AboveNormal;
+                    // Ingress has the higher scheduling priority; the ordered
+                    // parser consumer stays at Normal so it cannot starve the UI.
+                    _dispatchThread.Priority = ThreadPriority.Normal;
                     _dispatchThread.Name = "ENF stream dispatcher (UDP " + _listenPort + ")";
                     _dispatchThread.Start();
                     dispatchStarted = true;
@@ -409,13 +411,15 @@ namespace Enf.OcsFFT.Transport
             if (wasStarted)
             {
                 int depth = DispatchQueueDepth;
-                string line = "UDP ingress lifetime — rcvbuf=" + ReceiveBufferBytes
+                string line = "UDP ingress lifetime — qcap=" + _dispatchQueueCapacity
+                    + " dg rcvbuf=" + ReceiveBufferBytes
                     + " B rx=" + ReceivedDatagrams + " dg/" + ReceivedBytes + " B"
                     + " pinned=" + PinnedDatagrams
                     + " queued=" + QueuedDatagrams
                     + " dispatched=" + DispatchedDatagrams
                     + " qdrop=" + QueueDroppedDatagrams + " dg/" + QueueDroppedBytes + " B"
                     + " oversize=" + OversizeDatagrams
+                    + " rxerr=" + ReceiveErrors
                     + " qdepth=" + depth
                     + " qhigh=" + DispatchQueueHighWatermark + " dg/"
                     + DispatchQueueHighWaterBytes + " B"
