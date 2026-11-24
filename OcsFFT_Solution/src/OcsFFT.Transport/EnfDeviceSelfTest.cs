@@ -122,51 +122,51 @@ namespace Enf.OcsFFT.Transport
             AdcSampleTimeTable.SetSiliconRevision(AdcSampleTimeTable.RevisionIdY);
             try
             {
-            // 16-bit RAW on two channels: the LINK is the wall, not the ADC.
-            double silicon16 = AdcSampleTimeTable.MaxRateHz(15, 16);
-            double link16x2 = EnfStreamLimits.MaxStartSampleRateHz(2, phz, raw, 1, 16, false, budgetBytes);
-            SelfTest.Check(Math.Abs(silicon16 - 3.6e6) < 1.0
-                && link16x2 > 2.4e6 && link16x2 < 2.6e6,
-                "R760 guard: 16-bit on two channels is LINK-bound ("
-                + (link16x2 / 1e6).ToString("F3", CultureInfo.InvariantCulture)
-                + " MS/s) even though the ADC alone reaches "
-                + (silicon16 / 1e6).ToString("F3", CultureInfo.InvariantCulture)
-                + " MS/s -- a refusal must name the LINK, not the ADC");
-
-            // The reported request is above BOTH walls.
-            SelfTest.Check(5.0e6 > link16x2 && 5.0e6 > silicon16,
-                "R760 guard: 16-bit / 2 ch / 5.00 MS/s is above BOTH walls -- the run that produced 248 M board-side drops must be refused, not clamped");
-
-            // One channel at 16-bit: the SILICON becomes the wall.
-            double link16x1 = EnfStreamLimits.MaxStartSampleRateHz(1, phz, raw, 1, 16, false, budgetBytes);
-            SelfTest.Check(link16x1 >= silicon16 - 1.0
-                && link16x1 < 5.0e6,
-                "R760 guard: at 16-bit on ONE channel the link stops binding ("
-                + (link16x1 / 1e6).ToString("F3", CultureInfo.InvariantCulture)
-                + " MS/s offered against the ADC's "
-                + (silicon16 / 1e6).ToString("F3", CultureInfo.InvariantCulture)
-                + ") -- the refusal text must change with the configuration");
-
-            // 8-bit on two channels moves the wall again: 4.00 is legal,
-            // 5.00 is not. A fixed "5 M is impossible" rule would wrongly
-            // allow it; a pure ADC rule would wrongly refuse 4.00.
-            double link8x2 = EnfStreamLimits.MaxStartSampleRateHz(2, phz, raw, 1, 8, false, budgetBytes);
-            SelfTest.Check(link8x2 > 4.4e6 && link8x2 < 5.0e6
-                && !(4.0e6 > link8x2) && 5.0e6 > link8x2,
-                "R760 guard: 8-bit / 2 ch reaches "
-                + (link8x2 / 1e6).ToString("F3", CultureInfo.InvariantCulture)
-                + " MS/s -- 4.00 is allowed and 5.00 is refused, so the guard follows the CONFIGURATION and not a fixed ceiling");
-
-            // MaxStartSampleRateHz does `long hi = (long)capped`. A double
-            // outside long's range converts to an UNSPECIFIED value in
-            // unchecked C#, which makes the binary search answer 0 -- i.e.
-            // "the link binds at zero". Pin the representable ceiling.
-            double link8x1 = EnfStreamLimits.MaxStartSampleRateHz(1, phz, raw, 1, 8, false, budgetBytes);
-            SelfTest.Check(link8x1 > 8.0e6 && link8x1 < 11.0e6,
-                "R760 guard: the 1e15 Hz probe ceiling is representable and the link search answers "
-                + (link8x1 / 1e6).ToString("F3", CultureInfo.InvariantCulture)
-                + " MS/s for 8-bit / 1 ch -- a double outside long's range would silently return 0");
-            }
+                // 16-bit RAW on two channels: the LINK is the wall, not the ADC.
+                double silicon16 = AdcSampleTimeTable.MaxRateHz(15, 16);
+                double link16x2 = EnfStreamLimits.MaxStartSampleRateHz(2, phz, raw, 1, 16, false, budgetBytes);
+                SelfTest.Check(Math.Abs(silicon16 - 3.6e6) < 1.0
+                    && link16x2 > 2.4e6 && link16x2 < 2.6e6,
+                    "R760 guard: 16-bit on two channels is LINK-bound ("
+                    + (link16x2 / 1e6).ToString("F3", CultureInfo.InvariantCulture)
+                    + " MS/s) even though the ADC alone reaches "
+                    + (silicon16 / 1e6).ToString("F3", CultureInfo.InvariantCulture)
+                    + " MS/s -- a refusal must name the LINK, not the ADC");
+    
+                // The reported request is above BOTH walls.
+                SelfTest.Check(5.0e6 > link16x2 && 5.0e6 > silicon16,
+                    "R760 guard: 16-bit / 2 ch / 5.00 MS/s is above BOTH walls -- the run that produced 248 M board-side drops must be refused, not clamped");
+    
+                // One channel at 16-bit: the SILICON becomes the wall.
+                double link16x1 = EnfStreamLimits.MaxStartSampleRateHz(1, phz, raw, 1, 16, false, budgetBytes);
+                SelfTest.Check(link16x1 >= silicon16 - 1.0
+                    && link16x1 < 5.0e6,
+                    "R760 guard: at 16-bit on ONE channel the link stops binding ("
+                    + (link16x1 / 1e6).ToString("F3", CultureInfo.InvariantCulture)
+                    + " MS/s offered against the ADC's "
+                    + (silicon16 / 1e6).ToString("F3", CultureInfo.InvariantCulture)
+                    + ") -- the refusal text must change with the configuration");
+    
+                // 8-bit on two channels moves the wall again: 4.00 is legal,
+                // 5.00 is not. A fixed "5 M is impossible" rule would wrongly
+                // allow it; a pure ADC rule would wrongly refuse 4.00.
+                double link8x2 = EnfStreamLimits.MaxStartSampleRateHz(2, phz, raw, 1, 8, false, budgetBytes);
+                SelfTest.Check(link8x2 > 4.4e6 && link8x2 < 5.0e6
+                    && !(4.0e6 > link8x2) && 5.0e6 > link8x2,
+                    "R760 guard: 8-bit / 2 ch reaches "
+                    + (link8x2 / 1e6).ToString("F3", CultureInfo.InvariantCulture)
+                    + " MS/s -- 4.00 is allowed and 5.00 is refused, so the guard follows the CONFIGURATION and not a fixed ceiling");
+    
+                // MaxStartSampleRateHz does `long hi = (long)capped`. A double
+                // outside long's range converts to an UNSPECIFIED value in
+                // unchecked C#, which makes the binary search answer 0 -- i.e.
+                // "the link binds at zero". Pin the representable ceiling.
+                double link8x1 = EnfStreamLimits.MaxStartSampleRateHz(1, phz, raw, 1, 8, false, budgetBytes);
+                SelfTest.Check(link8x1 > 8.0e6 && link8x1 < 11.0e6,
+                    "R760 guard: the 1e15 Hz probe ceiling is representable and the link search answers "
+                    + (link8x1 / 1e6).ToString("F3", CultureInfo.InvariantCulture)
+                    + " MS/s for 8-bit / 1 ch -- a double outside long's range would silently return 0");
+                }
             finally
             {
                 if (previousRevision == 0)
