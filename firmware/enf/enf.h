@@ -414,6 +414,7 @@ typedef struct {
 #define ENF_TAG_HW_CAPS      0x04
 #define ENF_TAG_SDRAM_BYTES  0x05
 #define ENF_TAG_NET_DEST     0x06
+#define ENF_TAG_ADC_STAGE_DIAG 0x70 /* v1: flags u8, address u32, capacity samples u32 */
 #define ENF_TAG_CHANNELS     0x10
 #define ENF_TAG_RESOLUTION   0x11
 #define ENF_TAG_RATE         0x12
@@ -2006,6 +2007,9 @@ typedef struct ENF_Port {
      * opt-in RAW run to freeze BEFORE finite staging is overwritten when
      * sustained sink throughput is lower than the physical source. */
     uint32_t (*engine_retention_samples)(void *ctx);
+    /* Optional boot-time ADC staging placement/probe: flags bit0=SDRAM, bit1=probe run, bit2=probe passed, bit3=.sdram linker symbol present. */
+    void     (*engine_stage_diagnostics)(void *ctx, uint8_t *flags,
+                                         uint32_t *address, uint32_t *capacity_samples);
 } ENF_Port;
 #define ENF_HAS_ENGINE_FREEZE64 1
 
