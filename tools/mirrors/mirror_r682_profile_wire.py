@@ -223,6 +223,11 @@ check('dst[k] = src[k];' in PORT_C
 check('adc_stage_mdma_wait_all(10000u)' in PORT_C
       and 'HAL_ADC_Stop_DMA(&enf_eng[i].hadc)' in PORT_C,
       "ADC STOP no longer waits for outstanding stage MDMA work before tearing down DMA")
+check('static int adc_stage_mdma_abort_pending(void)' in PORT_C
+      and 'HAL_MDMA_Abort(h) != HAL_OK' in PORT_C
+      and 'MDMA_CCR_EN' in PORT_C
+      and 'if (wait_rc == -2)' in PORT_C,
+      "a timed-out MDMA read is not aborted/proven idle before ADC DMA source teardown")
 check('SCB_CleanInvalidateDCache_by_Addr' in PORT_C
       and 'SCB_InvalidateDCache_by_Addr' in PORT_C
       and 'ENF_PROF_ADC_STAGE_MDMA_CACHE' in PORT_C,
