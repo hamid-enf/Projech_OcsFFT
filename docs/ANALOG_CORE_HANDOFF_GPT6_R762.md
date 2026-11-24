@@ -31,11 +31,14 @@
 - A pure conversion helper and a transport self-test assert that a 10x ProbeTrim legitimately maps a pin voltage below Vref to a DUT voltage above Vref.
 - Invalid conversion coefficients or SUM divisor produce NaN samples rather than fabricated numeric values. Finite out-of-range samples are still logged and passed through unchanged so the next capture can preserve the evidence; no clipping or hidden hold-last is applied in the transport conversion.
 
-## Files changed in R762
+## Files in the resulting R761/R762 analog-core state
 
+**Introduced in R761 (base of this commit):**
 - `OcsFFT_Solution/src/OcsFFT.Core/Signals/SharedTimeAxis.cs`
-- `OcsFFT_Solution/src/OcsFFT.App/Controls/NativeScopeChart.cs`
 - `OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs`
+
+**Extended in R762:**
+- `OcsFFT_Solution/src/OcsFFT.App/Controls/NativeScopeChart.cs`
 - `OcsFFT_Solution/src/OcsFFT.App/SelfTest/NativeChartingTests.cs`
 - `OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.cs`
 - `OcsFFT_Solution/src/OcsFFT.Transport/EnfDeviceSelfTest.cs`
@@ -43,7 +46,8 @@
 
 ## Validation and limits
 
-- The R761 GitHub Actions run ended with both jobs assigned `runner_id=0`, zero steps and no runner logs. The same infrastructure pattern appeared on the R760 runs. This is not a code pass or code failure.
+- The R761 GitHub Actions run ended before executing any steps; both jobs had no runner assigned/zero steps. The same no-step behavior was seen on the R760 run.
+- R762 workflow run `45370971853` (commit `e394757ee85e1485b80a8c91fc04462dde8cbb7b`) also failed before executing steps. A retry (attempt 2) again returned empty step lists for both Windows and Linux jobs; the job logs were unavailable. This is an infrastructure/runner failure signal, not evidence that the source compiled or failed to compile.
 - No Windows/WPF build or complete Core/Transport self-test suite has been executed in this session. R762 must not be described as compiled, green or fully validated until a real runner executes it.
 - The new Y conversion instrumentation does not yet identify the reported 20.66 V anomaly's root cause. The next device run must be inspected for `ENF volt range / conversion integrity` entries. If no entry is produced while the Scope still reports an out-of-range measurement, continue instrumenting the Host path after `EmitFrame` (DeviceStreamSource → PumpedSampleSource → ProcessAcquiredChunk → measurements/TransformDrain).
 - No claim is made that the software has demonstrated hundreds of MS/s or 1 GSa/s. The architecture changes separate physical clock domains and presentation-time projection; high-rate throughput still requires simulated load tests, profile-specific memory tests, hardware backends and real acquisition evidence.
