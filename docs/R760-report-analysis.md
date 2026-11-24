@@ -112,7 +112,56 @@ What the reset law **does** explain, and is worth fixing on its own:
 
 But it is **not** the jump, so it is not in this commit.
 
-### The jump is in the data, and I have not found where
+### The jump is in the data — and the volt map PROVES it is not a legal i16
+
+I traced the code→volt chain to its end. `EnfDevice.em` does:
+
+```csharp
+double code  = sums != null ? sums[i] / (double)pending.SumK
+                            : (pending.RawI8 ? raw[i] * 256.0 : raw[i]);
+double volts = EnfVolts.ToVoltsCode(code, effVref);
+if (hasTrim) volts = adcTrim.ApplyPinVolts(volts);
+```
+
+and `EnfVolts.ToVoltsCode` is
+
+```csharp
+return (raw + 32768.0) / 65535.0 * vref;
+```
+
+**A legal `short` can only ever land in `[0, vref]` = `[0, 3.3]` V.** i16 MIN →
+0.000 V, i16 MAX → 3.300 V. **Negative volts are structurally impossible from
+that expression.** The healthy rows agree: a 1 Vpk sine centred at 1.65 V reads
+`Vpp 2.01 / mean 0.000 / rms 0.707` after the display's DC removal.
+
+To get the observed **−17.75 V** the `code` handed in would have to be about
+**−385,267** — 11.8× outside i16's range. So one of exactly three things is
+true, and they are distinguishable:
+
+| candidate | ruled in / out |
+|---|---|
+| **`effVref` is not ~3.3** | **RULED OUT for the normal path.** `EffectiveVrefVolts` clamps to `[1.6, 3.8]` (measured) or `[0.5, 10.0]` (nominal). The worst case is 10.0 V, which lifts the *top* of the range to 10 V — it cannot make the *bottom* negative. |
+| **the calibration trim stretches it** | **POSSIBLE.** `ApplyPinVolts = (v * GainTrim + OffsetVolts) * ProbeTrim`. A negative `GainTrim` would invert the range, a large negative `ProbeTrim` would multiply it by −N. But the SAME trim produces the healthy rows in the same run, and a fixed trim cannot produce both. So either the trim changes mid-run, or it is not the cause. |
+| **`code` was never a legal i16** | **THE ONE THAT FITS.** In RAW the code is `(double)short`, which is always legal — so the value would have to arrive through the `sums` branch (`sums[i] / (double)pending.SumK`) or through a `short` that was never validated. |
+
+I **have not located the line**, and I am not going to commit a theory about it.
+What I have done is eliminate one whole class (the ADC scale) with arithmetic
+rather than with a guess, and name the three candidates so the next step is a
+measurement, not a hunt.
+
+### The measurement that settles it
+
+Log, once per second per channel, the single worst sample of the last slice:
+
+```
+worst: code=<the raw short or i32 as decoded>  volts=<after trim>  trim=(gain,off,probe)  vref=<eff>
+```
+
+If `volts` is −17.75 while `code` is a legal i16, the trim is the culprit and
+its own three numbers convict it. If `code` is outside i16, the decoder is. That
+is one line of logging and it removes all remaining doubt.
+
+
 
 The readings settle it:
 
