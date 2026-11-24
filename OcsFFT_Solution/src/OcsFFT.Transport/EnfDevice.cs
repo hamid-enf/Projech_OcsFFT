@@ -2617,6 +2617,62 @@ namespace Enf.OcsFFT.Transport
                         + LastFinals.DacRearmFailures[1]
                         + "; adc_stage_high_water=" + LastFinals.AdcStageHighWater);
                 }
+                // R682/R new ADC timing audit: STOP has frozen the DMA engine,
+                // so fetch the board's complete DWT profile now. Reset only
+                // AFTER the reply is encoded, preserving this run's results.
+                try
+                {
+                    EnfCtlResponse profileResponse = SendCommand(EnfProtocol.CmdGetProfile,
+                        new byte[] { 1 }, _options.CommandTimeoutMs, _options.StopRetries);
+                    RequireOk(profileResponse, "GET_PROFILE");
+                    byte[] profile = profileResponse.Body;
+                    if (profile == null || profile.Length < 6 || profile[0] != 1
+                        || profile.Length != 6 + profile[1] * 18)
+                        throw new InvalidOperationException("GET_PROFILE returned an invalid v1 payload.");
+                    uint cyclesPerUs = ReadU32(profile, 2);
+                    if (cyclesPerUs == 0)
+                        throw new InvalidOperationException("GET_PROFILE has no valid DWT clock divisor.");
+                    string[] profileNames = new string[]
+                    {
+                        "ADC_DMA_ISR", "PACK", "STREAM_SEND", "FFT", "DAC_REFILL",
+                        "PWM_UPDATE", "LOGIC_DRAIN", "CTL_DISPATCH", "BRACKET_OVERHEAD",
+                        "STREAM_COPY", "LOGIC_PUMP", "ADC_STAGE_COPY",
+                        "ADC_CACHE_INVALIDATE", "ADC_STATUS_POLL", "ADC_RAW_BLOCK"
+                    };
+                    Enf.OcsFFT.Core.Log.Info("ENF DWT PROFILE BEGIN; cycles_per_us="
+                        + cyclesPerUs.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                        + "; rows=" + profile[1].ToString(System.Globalization.CultureInfo.InvariantCulture));
+                    for (int p = 6; p < profile.Length; p += 18)
+                    {
+                        int site = profile[p];
+                        int flags = profile[p + 1];
+                        uint count = ReadU32(profile, p + 2);
+                        uint minCycles = ReadU32(profile, p + 6);
+                        uint maxCycles = ReadU32(profile, p + 10);
+                        uint meanCycles = ReadU32(profile, p + 14);
+                        string name = site < profileNames.Length ? profileNames[site]
+                            : "UNKNOWN_" + site.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                        double meanUs = (double)meanCycles / cyclesPerUs;
+                        double minUs = (double)minCycles / cyclesPerUs;
+                        double maxUs = (double)maxCycles / cyclesPerUs;
+                        Enf.OcsFFT.Core.Log.Info("ENF DWT " + name
+                            + "; count=" + count.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                            + "; min_cycles=" + minCycles.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                            + "; mean_cycles=" + meanCycles.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                            + "; max_cycles=" + maxCycles.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                            + "; min_us=" + minUs.ToString("F3", System.Globalization.CultureInfo.InvariantCulture)
+                            + "; mean_us=" + meanUs.ToString("F3", System.Globalization.CultureInfo.InvariantCulture)
+                            + "; max_us=" + maxUs.ToString("F3", System.Globalization.CultureInfo.InvariantCulture)
+                            + "; flags=" + flags.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                    }
+                    Enf.OcsFFT.Core.Log.Info("ENF DWT PROFILE END");
+                }
+                catch (Exception profileError)
+                {
+                    // Profiling is diagnostic only: a GET_PROFILE failure
+                    // must never turn an already-confirmed STOP into failure.
+                    Enf.OcsFFT.Core.Log.Warn("ENF GET_PROFILE unavailable after STOP: " + profileError.Message);
+                }
                 return markerObserved;
             }
             finally
