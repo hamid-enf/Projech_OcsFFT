@@ -53,6 +53,7 @@ DEVICE_C = src("firmware/enf/enf_device.c")
 HOST_TRANSPORT = src("OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.cs")
 PORT_C = src("firmware/enf/enf_stm32_port.c")
 STREAM_C = src("firmware/enf/enf_stream.c")
+MDMA_SETUP = src("firmware/cube/ADC_STAGE_MDMA_SETUP.md")
 
 
 # ----------------------------------------------------------------------
@@ -208,6 +209,10 @@ check('ADC3, DMA1_Stream5' in PORT_C
       and 'hmdma_mdma_channel1_sw_0' in PORT_C
       and 'hmdma_mdma_channel2_sw_0' in PORT_C,
       "logical ENF CH1/CH2/CH3 no longer map to ADC3/ADC2/ADC1 and their three dedicated MDMA channels")
+check('| CH1 / ADC3 | MDMA Channel0 |' in MDMA_SETUP
+      and '| CH2 / ADC2 | MDMA Channel1 |' in MDMA_SETUP
+      and '| CH3 / ADC1 | MDMA Channel2 |' in MDMA_SETUP,
+      "CubeMX guide no longer maps logical CH1/CH2/CH3 onto their real ADC peripherals")
 check('static int adc_stage_mdma_config_valid(const MDMA_HandleTypeDef *h)' in PORT_C
       and 'MDMA_SRC_DATASIZE_HALFWORD' in PORT_C
       and 'MDMA_DEST_DATASIZE_HALFWORD' in PORT_C
