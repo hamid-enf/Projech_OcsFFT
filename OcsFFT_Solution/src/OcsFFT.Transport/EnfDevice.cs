@@ -122,6 +122,7 @@ namespace Enf.OcsFFT.Transport
 
         private readonly object _dispatchGate = new object();
         private byte[][] _dispatchBuffers;
+        private Action<byte[], int>[][] _dispatchHandlers;
         private int[] _dispatchLengths;
         private long[] _dispatchEnqueuedTicks;
         private int _dispatchHead;
@@ -288,6 +289,7 @@ namespace Enf.OcsFFT.Transport
             lock (_dispatchGate)
             {
                 _dispatchBuffers = buffers;
+                _dispatchHandlers = new Action<byte[], int>[_dispatchQueueCapacity][];
                 _dispatchLengths = new int[_dispatchQueueCapacity];
                 _dispatchEnqueuedTicks = new long[_dispatchQueueCapacity];
                 _dispatchHead = 0;
@@ -388,15 +390,19 @@ namespace Enf.OcsFFT.Transport
 
             // ReceiveLoop signals the dispatcher only after its final possible
             // enqueue. The dispatcher then drains the retained FIFO before exit.
-            if (receiveThread != null && receiveThread.IsAlive
-                && receiveThread != Thread.CurrentThread)
+            bool callerIsReceiveWorker = receiveThread == Thread.CurrentThread;
+            bool callerIsDispatchWorker = dispatchThread == Thread.CurrentThread;
+            if (receiveThread != null && receiveThread.IsAlive && !callerIsReceiveWorker)
                 receiveThread.Join(1500);
 
             if (receiveThread == null || !receiveThread.IsAlive)
                 RequestDispatchStop();
 
+            // A receive-worker callback can request shutdown on a fatal socket
+            // error. It must return to its finally block before a dispatcher
+            // can be asked to exit; never make the producer wait for consumer.
             if (dispatchThread != null && dispatchThread.IsAlive
-                && dispatchThread != Thread.CurrentThread)
+                && !callerIsDispatchWorker && !callerIsReceiveWorker)
                 dispatchThread.Join(2000);
 
             if (receiveThread == null || !receiveThread.IsAlive)
@@ -514,6 +520,10 @@ namespace Enf.OcsFFT.Transport
 
                 int slot = _dispatchTail;
                 Buffer.BlockCopy(packet, 0, _dispatchBuffers[slot], 0, length);
+                // Capture the immutable invocation list at ingress, just as
+                // the old synchronous event path did. Subscription changes
+                // cannot retarget packets already waiting in the FIFO.
+                _dispatchHandlers[slot] = _datagramHandlerSnapshot;
                 _dispatchLengths[slot] = length;
                 _dispatchEnqueuedTicks[slot] = System.Diagnostics.Stopwatch.GetTimestamp();
                 _dispatchTail = (slot + 1) % _dispatchQueueCapacity;
@@ -585,7 +595,7 @@ namespace Enf.OcsFFT.Transport
                     UpdateMaximum(ref _queueWaitMaxMicroseconds, waitUs);
 
                     byte[] packet = _dispatchBuffers[slot];
-                    Action<byte[], int>[] handlers = _datagramHandlerSnapshot;
+                    Action<byte[], int>[] handlers = _dispatchHandlers[slot];
                     for (int i = 0; i < handlers.Length; i++)
                     {
                         try { handlers[i](packet, length); }
@@ -596,6 +606,7 @@ namespace Enf.OcsFFT.Transport
                     lock (_dispatchGate)
                     {
                         _dispatchLengths[slot] = 0;
+                        _dispatchHandlers[slot] = null;
                         _dispatchEnqueuedTicks[slot] = 0;
                         _dispatchQueuedBytes -= length;
                         _dispatchHead = (_dispatchHead + 1) % _dispatchQueueCapacity;
