@@ -3679,6 +3679,7 @@ namespace Enf.OcsFFT.Transport
                                 ? "SUM/" + pending.SumK.ToString(System.Globalization.CultureInfo.InvariantCulture)
                                 : pending.RawI8 ? "I8<<8" : "I16")
                             + " code=" + worstCode.ToString("G17", System.Globalization.CultureInfo.InvariantCulture)
+                            + " codeEngineering=" + worstEngineering.ToString("G8", System.Globalization.CultureInfo.InvariantCulture)
                             + " rawV=" + worstRawVolts.ToString("G8", System.Globalization.CultureInfo.InvariantCulture)
                             + " pinV=" + worstPinVolts.ToString("G8", System.Globalization.CultureInfo.InvariantCulture)
                             + " dutV=" + worstDutVolts.ToString("G8", System.Globalization.CultureInfo.InvariantCulture)
