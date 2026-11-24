@@ -1250,6 +1250,8 @@ static int adc_stage_mdma_config_valid(const MDMA_HandleTypeDef *h)
         && src_burst >= 8u && dst_burst >= 8u
         && h->Init.BufferTransferLength >= src_burst
         && h->Init.BufferTransferLength >= dst_burst
+        && (h->Init.BufferTransferLength % src_burst) == 0u
+        && (h->Init.BufferTransferLength % dst_burst) == 0u
         && h->Init.BufferTransferLength <= 128u;
 }
 
