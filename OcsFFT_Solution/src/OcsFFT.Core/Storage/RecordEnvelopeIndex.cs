@@ -385,7 +385,7 @@ namespace Enf.OcsFFT.Core.Storage
                                 }
                                 else
                                 {
-                                    int lim = (int)Math.Min(got, be - c);
+                                    int lim = (int)Math.Min(got, bucketEnd - c);
                                     for (int q = 0; q < lim; q++)
                                     {
                                         double v = _refineBuffer[q];
@@ -401,10 +401,6 @@ namespace Enf.OcsFFT.Core.Storage
                             {
                                 partial = true;
                             }
-                        }
-                        else
-                        {
-                            gap = true;   // indexes past the filled extent
                         }
                     }
                     else
