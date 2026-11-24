@@ -217,33 +217,52 @@ ledgers differ (`143/154`, `129/121`, `172/165`).
 
 ---
 
-## What I am doing about it, in order
+## What shipped in this round
 
-1. **A** — make the dial refuse, not clamp. One place, before START, with the
-   binding limit named. *This is the user's first request and it is the
-   smallest change.*
-2. ~~**B** — stop resetting the record on every seam.~~ **REVERTED: a
-   simulation disproved it.** A 9.3 ms scrap of a 50 Hz sine still spans
-   most of a period, so its min/max is the true min/max and Vpp reads 2.000
-   whatever the window does. The reset law is still worth fixing for the
-   6.1 % empty readings and the 4.8 % 0 Hz readings — but it is **not the
-   Y jump**, so it was not shipped on that pretext.
-3. **B2 — THE ACTUAL NEXT STEP, and it is a measurement, not a guess.** Log
-   the raw `short` code beside the volt value whenever `|v|` crosses a
-   threshold, so the corrupt sample is caught with its own evidence. Reading
-   the code→volt chain has not converged and I will not commit a theory
-   about it.
-4. **C** — hold both channels' render anchors to the SHARED latest index rather
-   than each channel's own mirror head, so a late datagram delays the glass
-   instead of misaligning it.
+| commit | what | status |
+|---|---|---|
+| `0d3a5ba` | **A** — the dial is refused, not clamped; the binding wall is named | done, 5 checks |
+| `f3fd681` | **B2** — the code→volt witness: the impossible sample convicts itself | done, an instrument |
+| `eb290ed` | **C** — `xs=` now reads the edge actually painted, and `sm=` says whether the lock engaged | done, 1 assertion |
 
-## Honest limits of this analysis
+## What did NOT ship, and why
 
-* The 20.66 V is **arithmetically certain** to be corrupt data and **not yet
-  located**. Everything above about it other than the arithmetic is a
-  hypothesis.
-* The board's 248 M drop is measured, not inferred. Whether it is the *pool*
-  draining slowly or the *socket* is not distinguishable from this log; the
-  census's own `ovf=0` and `rx=7.06 MB/s` suggest the pool.
-* Defect C's cause is a hypothesis. The data rules out a constant offset; it
-  does not yet name the mechanism.
+**The measurement-window reset.** I argued that `MarkDiscontinuity()` →
+`ResetRecord()` on all 44,037 seams explained the Y jump, wrote it, then
+simulated it: a 14,000-sample scrap at 1.5 MS/s is 9.3 ms — 166° of a 50 Hz
+cycle — so its min/max IS the signal's, and Vpp reads 2.000 on every scrap,
+old law and new. **The theory was wrong and the change was reverted**, not
+shipped with a caveat. The reset law is still worth fixing for the 6.1 %
+empty meter slots and the 4.8 % 0 Hz slots — different bug, different
+evidence, not this round.
+
+## Still open
+
+**The −17.75 V sample.** Now instrumented (`f3fd681`): the next run's log will
+say, on the first offending frame, whether the CODE left i16's range or the
+TRIM left the pin's span, with the code, the pre/post-trim volts, the vref and
+the trim's three numbers. That is one line away from an answer; guessing it
+was not.
+
+**The board dropping 20 %.** Measured (`produced 1,222,335,061 / sent
+974,100,928 / dropped 248,234,133`), not explained. The host matches the
+board's output exactly, so this is inside the board at the dial rate. It is
+also **not fixable from here** — it is a firmware pool-drain behaviour, and
+the app's job is only to stop asking for a rate the link cannot carry, which
+defect **A** now does.
+
+**Whether `sm=` will read `11` in the field.** Unknown until the next log. If
+it reads `11` with `xs=0`, the channels are provably aligned and the user's
+"X no longer matches" is something else (a view/zoom matter, per the original
+`DrawnWindowSpreadMs` doc). If it reads `01`/`00`, the lock is the defect and
+the next step is to make it latch instead of re-deciding every pass.
+
+## Honest limits
+
+* The 20.66 V is **arithmetically certain** to be impossible data and **not yet
+  located**. Everything about its cause other than the arithmetic is open.
+* Defect **C**'s meter fix is proven by a test that fails on the old code. The
+  lock-disengagement half is **instrumented, not fixed**.
+* I reverted one theory this round after simulating it. That is the method
+  working, not a failure — but it also means the Y jump is **still unexplained**
+  and the user should not read `f3fd681` as a fix for it.
