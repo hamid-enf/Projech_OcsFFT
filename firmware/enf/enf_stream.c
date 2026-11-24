@@ -216,6 +216,30 @@ int ENF_EmitEndOfSession(ENF_Device *dev)
     wr64(dev->dg + h + 21, dev->dropped);
     wr64(dev->dg + h + 29, dev->dma_overruns);
     h = (uint16_t)(h + 37u);
+    /* Additive v1 event: terminal evidence from the physical ADC/DMA/DAC
+     * path. The event is in the same SID/datagram as EOS, so it cannot be
+     * attributed to a later run. ADC OVR values are poll-observed sticky
+     * latches, not an exact number of lost conversions. */
+    if (dev->port != NULL && dev->port->engine_hardware_diagnostics != NULL) {
+        uint32_t adc_ovr[3] = { 0u, 0u, 0u };
+        uint32_t adc_dma_error[3] = { 0u, 0u, 0u };
+        uint32_t dac_underrun[2] = { 0u, 0u };
+        uint32_t dac_rearm[2] = { 0u, 0u };
+        int i;
+        dev->port->engine_hardware_diagnostics(dev->port->ctx, adc_ovr,
+            adc_dma_error, dac_underrun, dac_rearm);
+        dev->dg[h] = ENF_CH_EVENT;
+        wr16(dev->dg + h + 1, 50u);
+        dev->dg[h + 3] = ENF_EV_HARDWARE_DIAGNOSTICS;
+        dev->dg[h + 4] = 1u;
+        for (i = 0; i < 3; i++) wr32(dev->dg + h + 5u + (uint16_t)(i * 4), adc_ovr[i]);
+        for (i = 0; i < 3; i++) wr32(dev->dg + h + 17u + (uint16_t)(i * 4), adc_dma_error[i]);
+        for (i = 0; i < 2; i++) wr32(dev->dg + h + 29u + (uint16_t)(i * 4), dac_underrun[i]);
+        for (i = 0; i < 2; i++) wr32(dev->dg + h + 37u + (uint16_t)(i * 4), dac_rearm[i]);
+        wr32(dev->dg + h + 45, dev->adc_poll_gap_max_us);
+        wr32(dev->dg + h + 49, dev->adc_stage_high_water);
+        h = (uint16_t)(h + 53u);
+    }
     if (dev->adc_capacity_stopped) {
         dev->dg[h] = ENF_CH_EVENT;
         wr16(dev->dg + h + 1, 2u);
