@@ -244,8 +244,10 @@ check('e->stage_valid_from = job->end_w;' in PORT_C
 check('MDMA_PRIORITY_HIGH' in PORT_C
       and 'MDMA_PRIORITY_VERY_HIGH' in PORT_C
       and 'adc_stage_mdma_burst_bytes' in PORT_C
-      and 'h->Init.BufferTransferLength >= src_burst' in PORT_C,
-      "CubeMX MDMA config is not checked for priority, halfword bursts and buffer length")
+      and 'h->Init.BufferTransferLength >= src_burst' in PORT_C
+      and '(h->Init.BufferTransferLength % src_burst) == 0u' in PORT_C
+      and '(h->Init.BufferTransferLength % dst_burst) == 0u' in PORT_C,
+      "CubeMX MDMA config is not checked for priority, halfword bursts and burst-aligned buffer length")
 
 # Independent geometry model: the aligned MDMA bulk may cross the 16K source
 # ring boundary once, while both source and destination endpoints stay on
