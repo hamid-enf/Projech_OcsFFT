@@ -672,6 +672,29 @@ namespace Enf.OcsFFT.Transport
             // Firmware sends its EOS *after* STOP ACK, on the old UDP SID.
             // A normal Stop retires the SID immediately; the archive opt-in
             // instead gives that final data packet time to reach its callback.
+            var diagnosticStopBoard = new FakeEnfBoard { StopHardwareDiagnostics = true };
+            using (var diagnosticDev = new EnfDevice(diagnosticStopBoard,
+                diagnosticStopBoard.Source, null))
+            {
+                diagnosticDev.Open();
+                var diagnosticRequest = new AcquisitionRequest {
+                    SampleRateHz = 1000000, ResolutionBits = 8
+                };
+                diagnosticRequest.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                diagnosticDev.Configure(diagnosticRequest, EnfProtocol.TmRaw, 1);
+                diagnosticDev.Start();
+                diagnosticDev.Stop();
+                EnfSessionFinals finals = diagnosticDev.LastFinals;
+                SelfTest.Check(finals.Valid && finals.WideValid
+                    && finals.HardwareDiagnosticsValid
+                    && finals.AdcOvrLatchObservations[0] == 3u
+                    && finals.AdcDmaErrorCodes[2] == 0x30u
+                    && finals.DacUnderrunRecoveries[1] == 13u
+                    && finals.DacRearmFailures[0] == 17u
+                    && finals.AdcPollGapMaxUs == 1234u
+                    && finals.AdcStageHighWater == 5678u,
+                    "ordinary STOP parses the reliable HWD1 diagnostic suffix");
+            }
             var fake = new FakeEnfBoard();
             using (var dev = new EnfDevice(fake, fake.Source, null))
             {
@@ -2838,6 +2861,7 @@ namespace Enf.OcsFFT.Transport
         public bool DoubleRespond;   // R62 (S1-16's cache law): re-emit every response twice — the straggler laws must survive it
         public bool CorruptEcho;
         public byte AcqStopStatus = EnfProtocol.StOk; // injected physical STOP refusal
+        public bool StopHardwareDiagnostics; // return the new HWD1 STOP suffix
         public int AcqStopDrainReplies; // frozen tail: retry with fresh command sequence
         public bool ReplaySupported = true;
         public bool DropReplay;
@@ -3213,7 +3237,7 @@ namespace Enf.OcsFFT.Transport
                     }
                     Respond(cmd, seq, AcqStopStatus,
                         AcqStopStatus == EnfProtocol.StOk
-                            ? EnfTestBytes.Concat(EnfTestBytes.U32(440000), EnfTestBytes.U32(439000), EnfTestBytes.U32(1000))
+                            ? BuildStopResponseBody()
                             : new byte[0]);
                     if (AfterStopAck != null) AfterStopAck();
                     break;
@@ -3899,6 +3923,25 @@ namespace Enf.OcsFFT.Transport
         /// <summary>Test-side: the pattern's running flag + stored words.</summary>
         public bool PatternIsRunning(int output) { return _pat[output].Running; }
         public uint PatternWord(int output, int index) { return _pat[output].Table[index]; }
+
+        private byte[] BuildStopResponseBody()
+        {
+            byte[] legacy = EnfTestBytes.Concat(
+                EnfTestBytes.U32(440000u), EnfTestBytes.U32(439000u),
+                EnfTestBytes.U32(1000u));
+            if (!StopHardwareDiagnostics) return legacy;
+            return EnfTestBytes.Concat(legacy,
+                new byte[] { (byte)'W', (byte)'6', (byte)'4', 1 },
+                EnfTestBytes.U64(440000UL), EnfTestBytes.U64(439000UL),
+                EnfTestBytes.U64(1000UL), EnfTestBytes.U64(0UL),
+                EnfTestBytes.U32(1234u),
+                new byte[] { (byte)'H', (byte)'W', (byte)'D', 1 },
+                EnfTestBytes.U32(3u), EnfTestBytes.U32(5u), EnfTestBytes.U32(7u),
+                EnfTestBytes.U32(0x10u), EnfTestBytes.U32(0x20u), EnfTestBytes.U32(0x30u),
+                EnfTestBytes.U32(11u), EnfTestBytes.U32(13u),
+                EnfTestBytes.U32(17u), EnfTestBytes.U32(19u),
+                EnfTestBytes.U32(5678u));
+        }
 
         private void Respond(byte cmd, byte seq, byte status, byte[] body)
         {
