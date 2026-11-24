@@ -1644,16 +1644,38 @@ static int port_engine_freeze64(void *ctx, uint64_t read_pos,
     }
 #if defined(ENF_ADC_STAGE_USE_MDMA)
     /* STOP freezes pacing before it waits: any in-flight staging copy must
-     * finish before the ADC DMA source ring is torn down. */
-    if (adc_stage_mdma_wait_all(10000u) != 0) result = -1;
-#endif
+     * finish before the ADC DMA source ring is torn down. A status snapshot
+     * may itself schedule the final asynchronous copy, so alternate
+     * wait/reap and status until a complete pass publishes no new job. */
+    {
+        int attempt;
+        uint8_t pending = 0u;
+        for (attempt = 0; attempt < 8; attempt++) {
+            int j;
+            if (adc_stage_mdma_wait_all(10000u) != 0) {
+                result = -1;
+                break;
+            }
+            frozen = port_engine_status64(ctx, read_pos, &observed_lost);
+            pending = 0u;
+            for (j = 0; j < 3; j++) {
+                if (adc_stage_mdma_jobs[j].busy != 0u) pending = 1u;
+            }
+            if (pending == 0u) break;
+        }
+        if (pending != 0u || attempt == 8) result = -1;
+        if (result == 0 && adc_stage_mdma_wait_all(10000u) != 0) result = -1;
+        /* One final snapshot after the last completion commits its cursor. */
+        if (result == 0) {
+            frozen = port_engine_status64(ctx, read_pos, &observed_lost);
+            for (i = 0; i < 3; i++) {
+                if (adc_stage_mdma_jobs[i].busy != 0u) result = -1;
+            }
+            if (result == 0 && adc_stage_mdma_wait_all(10000u) != 0) result = -1;
+        }
+    }
+#else
     frozen = port_engine_status64(ctx, read_pos, &observed_lost);
-#if defined(ENF_ADC_STAGE_USE_MDMA)
-    if (adc_stage_mdma_wait_all(10000u) != 0) result = -1;
-    if (result == 0) frozen = port_engine_status64(ctx, read_pos, &observed_lost);
-    if (adc_stage_mdma_wait_all(10000u) != 0) result = -1;
-    if (result == 0) frozen = port_engine_status64(ctx, read_pos, &observed_lost);
-    if (adc_stage_mdma_wait_all(10000u) != 0) result = -1;
 #endif
     for (i = 0; i < 3; i++) {
         if (enf_eng[i].running != 0u) {
@@ -5946,6 +5968,8 @@ int ENF_STM32_Init(void)
     /* MX_MDMA_Init must run before ENF_STM32_Init. Missing/uninitialized
      * CubeMX handles leave the CPU memcpy path active instead of failing boot. */
     adc_stage_mdma_bind();
+    ENF_DIAG("DBG adc stage: MDMA %s (ENF_ADC_STAGE_USE_MDMA)\\n",
+             adc_stage_mdma_ready != 0u ? "ready" : "unavailable; CPU memcpy fallback");
 #endif
 
     /* R682: preserve the port-only contract too: test_port_stub and any
