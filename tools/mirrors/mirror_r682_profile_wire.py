@@ -201,6 +201,13 @@ check('#if defined(ENF_ADC_STAGE_USE_MDMA)' in PORT_C
       and 'XferCpltCallback = adc_stage_mdma_complete' in PORT_C
       and 'XferErrorCallback = adc_stage_mdma_error' in PORT_C,
       "the ADC stage MDMA path is missing its guarded software-triggered callback engine")
+check('ADC3, DMA1_Stream5' in PORT_C
+      and 'ADC2, DMA1_Stream4' in PORT_C
+      and 'ADC1, DMA1_Stream1' in PORT_C
+      and 'hmdma_mdma_channel0_sw_0' in PORT_C
+      and 'hmdma_mdma_channel1_sw_0' in PORT_C
+      and 'hmdma_mdma_channel2_sw_0' in PORT_C,
+      "logical ENF CH1/CH2/CH3 no longer map to ADC3/ADC2/ADC1 and their three dedicated MDMA channels")
 check('static int adc_stage_mdma_config_valid(const MDMA_HandleTypeDef *h)' in PORT_C
       and 'MDMA_SRC_DATASIZE_HALFWORD' in PORT_C
       and 'MDMA_DEST_DATASIZE_HALFWORD' in PORT_C
