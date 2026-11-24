@@ -763,6 +763,7 @@ static void enf_tim_clk_enable(TIM_TypeDef *tim)
 
 static void adc_invalidate_aligned(uintptr_t addr, uint32_t bytes)
 {
+    uint32_t prof_start = DWT->CYCCNT;
     uintptr_t aligned_start;
     uintptr_t aligned_end;
     if (bytes == 0u) {
@@ -775,15 +776,14 @@ static void adc_invalidate_aligned(uintptr_t addr, uint32_t bytes)
     aligned_end   = (addr + (uintptr_t)bytes + 31u) & ~(uintptr_t)31u;
     SCB_InvalidateDCache_by_Addr((uint32_t *)aligned_start,
                                  (int32_t)(aligned_end - aligned_start));
+    ENF_ProfAdd(&ENF_DeviceInstance.prof, ENF_PROF_ADC_CACHE_INVALIDATE,
+                DWT->CYCCNT - prof_start);
 }
 
 static void adc_invalidate_span(volatile const uint16_t *ring,
                                  uint32_t from, uint32_t to)
 {
-    uint32_t prof_start = DWT->CYCCNT;
     if (from == to) {
-        ENF_ProfAdd(&ENF_DeviceInstance.prof, ENF_PROF_ADC_CACHE_INVALIDATE,
-                    DWT->CYCCNT - prof_start);
         return;
     }
     if (to > from) {
@@ -794,8 +794,6 @@ static void adc_invalidate_span(volatile const uint16_t *ring,
             adc_invalidate_aligned((uintptr_t)ring, 2u * to);
         }
     }
-    ENF_ProfAdd(&ENF_DeviceInstance.prof, ENF_PROF_ADC_CACHE_INVALIDATE,
-                DWT->CYCCNT - prof_start);
 }
 
 /* arm one engine (index 0/1/2 = CH1/CH2/CH3) at the shared ARR. All the
