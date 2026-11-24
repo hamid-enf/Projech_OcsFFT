@@ -3720,10 +3720,22 @@ namespace Enf.OcsFFT.App.Controls
             // overview, measurement) without touching their arithmetic.
             //
             // `line` is deliberately unused for the axis term: every line of
-            // one acquisition rides the same axis. The line's own USER deskew
-            // offset is applied AFTER the axis (ApplyUserOffset), so an
-            // operator knob can still move a trace deliberately without ever
-            // becoming part of the shared mapping.
+            // one acquisition rides the same axis.
+            //
+            // THE OFFSET APPLIED HERE IS `_lineSkewSeconds`, NOT
+            // `_lineUserSkewSeconds`. That distinction is not cosmetic:
+            // `_lineUserSkewSeconds` is only the UI KNOB, while
+            // `_lineSkewSeconds` is knob + the acquisition-GROUP CENTRE
+            // (HighRes/average) that the feed carries in `tSkewSeconds` and
+            // writes at the end of FeedStreamMirror. Applying only the knob
+            // silently dropped the group-centre correction -- the trace sat
+            // 0.2 ms (at 1 kHz) left of where the feed said it was, which is
+            // exactly what the R595/C38 "repeated UI deskew snapshots
+            // preserve the acquisition-group centre" case caught.
+            //
+            // The offset is still applied AFTER the axis, so an operator knob
+            // can move a trace deliberately without ever entering the shared
+            // mapping.
             double axisSeconds;
             lock (_sharedAxisGate)
             {
@@ -3733,7 +3745,7 @@ namespace Enf.OcsFFT.App.Controls
                     if (!double.IsNaN(axisSeconds))
                     {
                         return Enf.OcsFFT.Core.Signals.SharedTimeAxis.ApplyUserOffset(
-                            axisSeconds, _lineUserSkewSeconds[line]);
+                            axisSeconds, _lineSkewSeconds[line]);
                     }
                 }
             }

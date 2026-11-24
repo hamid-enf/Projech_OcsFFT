@@ -2458,6 +2458,53 @@ namespace Enf.OcsFFT.Core
                 SelfTest.Check(Math.Abs((skewed - atBreak) - 1.0e-3) < 1e-15
                     && axis.SecondsAt(10 * chunk) == atBreak,
                     "R755 shared axis: the deskew knob rides AFTER the axis and cannot move the shared mapping");
+
+                // --- R759: Seed() must ANCHOR AT firstIndex * dx. ---
+                //
+                // This case FAILS against the Round-1 code, which seeded at
+                // StartSeconds = 0. That made X a function of
+                // (index - firstIndex) rather than of index: every sample of
+                // a run whose wire index did not begin at zero was drawn one
+                // constant firstIndex*dx to the left of its true instant. The
+                // R595/C38 projection-spine case asserts the absolute form
+                // (a single chunk at wire 1,000,000 / 1000 Hz has an origin
+                // of 1000.0 s), and it is right to: the ADC index is the
+                // instant, so X must be index/rate and nothing else.
+                var anchored = new SharedTimeAxis();
+                anchored.Seed(1000000L, 1.0e-3);
+                SelfTest.Check(Math.Abs(anchored.SecondsAt(1000000L) - 1000.0) < 1e-9
+                    && Math.Abs(anchored.SecondsAt(1000099L) - 1000.099) < 1e-9,
+                    "R759 shared axis: Seed anchors at firstIndex*dx, so X is the device index/rate and not an index minus a base",
+                    "origin " + anchored.SecondsAt(1000000L).ToString("G17", CultureInfo.InvariantCulture));
+
+                // A run that DOES begin at index 0 must be bit-identical to
+                // the index/rate law as well -- the anchor must not perturb
+                // the ordinary case.
+                var zeroBased = new SharedTimeAxis();
+                zeroBased.Seed(0L, 1.0e-3);
+                SelfTest.Check(zeroBased.SecondsAt(0L) == 0.0
+                    && zeroBased.SecondsAt(999L) == 999.0 * 1.0e-3,
+                    "R759 shared axis: a run seeded at index 0 keeps X == index/rate exactly, so the anchor cannot perturb the ordinary case");
+
+                // Seed runs on the acquisition feed. An index/rate pair whose
+                // product is not finite must DEGRADE, never throw: an
+                // exception there would kill the run.
+                //
+                // HONEST NOTE ON REACHABILITY: this needs
+                // dx > double.MaxValue / long.MaxValue ~= 1.9e289 s/sample,
+                // i.e. a rate below ~5e-290 Hz. No acquisition does that, and
+                // ten years at 10 MS/s stays finite. It is not dead code --
+                // FeedStreamMirror only requires rate > 0 and finite, so the
+                // path IS reachable -- but it is a clerical guard, not a
+                // operational one. It is here because the alternative is a
+                // throw on the acquisition feed.
+                var absurd = new SharedTimeAxis();
+                bool seedOverflowThrew = false;
+                try { absurd.Seed(long.MaxValue, 1.0e300); }
+                catch (Exception) { seedOverflowThrew = true; }
+                SelfTest.Check(!seedOverflowThrew && absurd.IsSeeded
+                    && Math.Abs(absurd.SecondsAt(long.MaxValue)) < 1e-6,
+                    "R759 shared axis: an overflowing index*rate degrades to a run-relative origin instead of throwing on the acquisition feed");
             }
 
             // R756 (Round 2): the LIVE WINDOW is bounded in SECONDS.

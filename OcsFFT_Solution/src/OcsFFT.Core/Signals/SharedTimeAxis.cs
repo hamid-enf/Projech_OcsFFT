@@ -106,10 +106,33 @@ namespace Enf.OcsFFT.Core.Signals
         /// </summary>
         public void Seed(long firstIndex, double secondsPerSample)
         {
+            // THE ANCHOR IS firstIndex * dx, NOT ZERO.
+            //
+            // The law is "X is a function of the device index", and the
+            // function every reader already relies on is X = index / rate.
+            // Seeding at 0 would make X a function of index MINUS a base --
+            // still shared, but no longer absolute, and the R595/C38 case
+            // asserts the absolute form: a single chunk fed at wireStart
+            // 1,000,000 at 1000 Hz must report an origin of 1000.0 s and a
+            // span of 0.099 s, never an origin of 0.
+            //
+            // Anchoring here also makes the first segment bit-identical to
+            // the old per-line accumulator on a contiguous stream, which is
+            // why the index law changes nothing else about the picture.
+            //
+            // The product is guarded, not assumed. Seed() is called from
+            // FeedStreamMirror, i.e. from the acquisition feed, and an
+            // exception there would kill the run for a reason that is purely
+            // cosmetic (an absurd index/rate pair has no drawable picture
+            // either way). An overflow degrades to a run-relative origin
+            // instead of throwing; Validate() below would otherwise reject
+            // the non-finite anchor.
+            double anchorSeconds = firstIndex * secondsPerSample;
+            if (!TimeAxisBreak.IsFinite(anchorSeconds)) anchorSeconds = 0.0;
             var seed = new TimeAxisBreak
             {
                 StartIndex = firstIndex,
-                StartSeconds = 0.0,
+                StartSeconds = anchorSeconds,
                 SecondsPerSample = secondsPerSample,
             };
             seed.Validate();
