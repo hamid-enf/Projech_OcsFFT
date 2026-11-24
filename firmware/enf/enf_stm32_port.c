@@ -1371,9 +1371,15 @@ static void adc_stage_mdma_finish_callback(MDMA_HandleTypeDef *hmdma,
         }
         job->failed = 1u;
     } else if (job->tail_count != 0u) {
-        /* The tail is <=15 samples and lies in a cache line disjoint from
-         * the MDMA bulk; CPU writes therefore remain coherent in its cache. */
-        adc_stage_copy_span(ch, job->tail_w, job->tail_count);
+        /* The tail is <=15 samples, starts on a 16-halfword boundary, and
+         * lies in a cache line disjoint from the MDMA bulk. Copy directly
+         * here rather than call the profiled CPU helper from the ISR. */
+        uint32_t si = job->tail_w & (ENF_ADC_RING - 1u);
+        uint32_t di = job->tail_w & ENF_ADC_STAGE_MASK;
+        uint32_t k;
+        volatile uint16_t *src = enf_hw[ch].ring + si;
+        uint16_t *dst = adc_stage[ch] + di;
+        for (k = 0u; k < job->tail_count; k++) dst[k] = src[k];
     }
     job->end_cycles = DWT->CYCCNT;
 #if !defined(ENF_PROF_DISABLE)
