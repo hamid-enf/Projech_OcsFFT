@@ -171,7 +171,8 @@ for want in ("ENF_PROF_ADC_DMA_ISR", "ENF_PROF_PACK", "ENF_PROF_STREAM_SEND",
              "ENF_PROF_BRACKET_OVERHEAD", "ENF_PROF_STREAM_COPY",
              "ENF_PROF_ADC_STAGE_COPY", "ENF_PROF_ADC_CACHE_INVALIDATE",
              "ENF_PROF_ADC_STATUS_POLL", "ENF_PROF_ADC_RAW_BLOCK",
-             "ENF_PROF_ENF_POLL"):
+             "ENF_PROF_ENF_POLL", "ENF_PROF_ADC_STAGE_MDMA",
+             "ENF_PROF_ADC_STAGE_MDMA_CACHE"):
     check(want in named, "the profile site %s is gone -- a row's own "
                          "measurement point disappeared" % want)
 
@@ -186,11 +187,31 @@ check("ENF_PROF_ENF_POLL" in DEVICE_C
       and "profile_poll_end(dev, profile_poll, profile_start);" in DEVICE_C
       and "ENF_ProfAdd(&dev->prof, ENF_PROF_ENF_POLL, end - start);" in DEVICE_C,
       "the whole ENF_Poll invocation is no longer measured")
-check('"ENF_POLL"' in HOST_TRANSPORT,
-      "the host profile decoder no longer names append-only site 15 as ENF_POLL")
+check('"ENF_POLL", "ADC_STAGE_MDMA", "ADC_STAGE_MDMA_CACHE"' in HOST_TRANSPORT,
+      "the host profile decoder no longer names append-only sites 16/17 as ADC_STAGE_MDMA and its cache work")
 check("#if !defined(ENF_PROF_DISABLE)" in DEVICE_C
       and "#endif" in DEVICE_C[DEVICE_C.find("static void profile_poll_end"):],
       "the optional ENF_PROF_DISABLE build now pays for the poll timing hook")
+
+# R283: the optional hardware path is guarded so the unchanged host/stub
+# build keeps the CPU-copy fallback; when enabled it must be asynchronous,
+# callback-driven, and must not publish a cursor before stage-copy completion.
+check('#if defined(ENF_ADC_STAGE_USE_MDMA)' in PORT_C
+      and 'HAL_MDMA_Start_IT' in PORT_C
+      and 'XferCpltCallback = adc_stage_mdma_complete' in PORT_C
+      and 'XferErrorCallback = adc_stage_mdma_error' in PORT_C,
+      "the ADC stage MDMA path is missing its guarded software-triggered callback engine")
+check('adc_stage_mdma_reap(i);' in PORT_C
+      and 'adc_stage_mdma_jobs[i].busy != 0u' in PORT_C
+      and 'e->w = job->end_w;' in PORT_C,
+      "the main poll no longer publishes ADC cursors only after MDMA completion")
+check('adc_stage_mdma_wait_all(10000u)' in PORT_C
+      and 'HAL_ADC_Stop_DMA(&enf_eng[i].hadc)' in PORT_C,
+      "ADC STOP no longer waits for outstanding stage MDMA work before tearing down DMA")
+check('SCB_CleanInvalidateDCache_by_Addr' in PORT_C
+      and 'SCB_InvalidateDCache_by_Addr' in PORT_C
+      and 'ENF_PROF_ADC_STAGE_MDMA_CACHE' in PORT_C,
+      "MDMA stage writes lost their destination cache-coherence maintenance/profile")
 
 # The four ADC-specific rows must bracket the physical work, not merely
 # exist in the ABI. These checks make a deleted/moved timing hook visible.
