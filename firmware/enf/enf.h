@@ -616,6 +616,7 @@ typedef struct {
  * datagram, so old parsers can still read the marker unchanged. */
 #define ENF_EV_FINALS64      0x07u
 #define ENF_EV_CAPACITY_STOP 0x08u /* physically frozen at retention high-water */
+#define ENF_EV_HARDWARE_DIAGNOSTICS 0x09u /* version 1, 50-byte end-of-session hardware snapshot */
 #define ENF_FINALS64_VERSION 1u
 
 /* board facts (this build) */
@@ -2010,6 +2011,12 @@ typedef struct ENF_Port {
     /* Optional boot-time ADC staging placement/probe: flags bit0=SDRAM, bit1=probe run, bit2=probe passed, bit3=.sdram linker symbol present. */
     void     (*engine_stage_diagnostics)(void *ctx, uint8_t *flags,
                                          uint32_t *address, uint32_t *capacity_samples);
+    /* Optional terminal hardware evidence. OVR values are poll-observed
+     * sticky-flag latches, NOT an exact lost-conversion count. DMA values are
+     * HAL error bitmasks. Arrays are CH1..CH3 and DAC1..DAC2 respectively. */
+    void     (*engine_hardware_diagnostics)(void *ctx,
+                    uint32_t adc_ovr_latches[3], uint32_t adc_dma_error[3],
+                    uint32_t dac_underrun_recoveries[2], uint32_t dac_rearm_failures[2]);
 } ENF_Port;
 #define ENF_HAS_ENGINE_FREEZE64 1
 
