@@ -217,6 +217,56 @@ check('SCB_CleanInvalidateDCache_by_Addr' in PORT_C
       and 'SCB_InvalidateDCache_by_Addr' in PORT_C
       and 'ENF_PROF_ADC_STAGE_MDMA_CACHE' in PORT_C,
       "MDMA stage writes lost their destination cache-coherence maintenance/profile")
+check('source_margin_cycles' in PORT_C
+      and 'count > (ENF_ADC_RING / 2u)' in PORT_C
+      and 'source_margin_cycles < ((uint64_t)cyc_per_us * 1000ull)' in PORT_C
+      and 'if (laps == 0u && e->rate_hz != 0u)' in PORT_C,
+      "MDMA is no longer gated by a conservative ADC source-ring overwrite margin")
+check('tc_after != job->tc_snapshot' in PORT_C
+      and '(uint64_t)elapsed * 2ull >= job->source_margin_cycles' in PORT_C,
+      "MDMA completion no longer rejects a transfer that crossed its source overwrite window")
+check('e->stage_valid_from = job->end_w;' in PORT_C
+      and 'e->w = job->end_w;' in PORT_C
+      and 'adc_stage_mdma_ready = 0u;' in PORT_C,
+      "a failed/late MDMA span is not declared lost before CPU fallback resumes")
+check('MDMA_PRIORITY_HIGH' in PORT_C
+      and 'MDMA_PRIORITY_VERY_HIGH' in PORT_C
+      and 'adc_stage_mdma_burst_bytes' in PORT_C
+      and 'h->Init.BufferTransferLength >= src_burst' in PORT_C,
+      "CubeMX MDMA config is not checked for priority, halfword bursts and buffer length")
+
+# Independent geometry model: the aligned MDMA bulk may cross the 16K source
+# ring boundary once, while both source and destination endpoints stay on
+# 32-byte cache lines. The short CPU prefix/tail are disjoint cache lines.
+ring = 16384
+stage_ring = 1048576
+align = 16
+for start in range(0, stage_ring, 7919):
+    for count in (256, 272, 512, 2048, 4096, 8192):
+        prefix = (-start) & (align - 1)
+        if prefix > count:
+            prefix = count
+        bulk = (count - prefix) & ~(align - 1)
+        tail = count - prefix - bulk
+        cursor = start + prefix
+        remaining = bulk
+        segments = []
+        while remaining:
+            si = cursor & (ring - 1)
+            di = cursor & (stage_ring - 1)
+            chunk = min(remaining, ring - si, stage_ring - di)
+            chunk &= ~(align - 1)
+            if not chunk:
+                break
+            segments.append((si, di, chunk))
+            cursor += chunk
+            remaining -= chunk
+        check(not remaining and len(segments) <= 2
+              and all((si % align) == 0 and (di % align) == 0
+                      and ((n * 2) % 32) == 0 for si, di, n in segments)
+              and sum(n for _, _, n in segments) == bulk
+              and prefix + bulk + tail == count,
+              "MDMA source/destination wrap split violated 32-byte geometry")
 
 # The four ADC-specific rows must bracket the physical work, not merely
 # exist in the ABI. These checks make a deleted/moved timing hook visible.
