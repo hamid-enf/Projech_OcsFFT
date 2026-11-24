@@ -1179,7 +1179,7 @@ namespace Enf.OcsFFT.Transport
                 List<KeyValuePair<byte, byte[]>> bootTlvs;
                 byte[] stageDiag;
                 if (EnfProtocol.TryParseTlvs(info.Body, 0, info.Body.Length, out bootTlvs)
-                    && EnfProtocol.TryFindTlv(bootTlvs, 0x70, out stageDiag)
+                    && EnfProtocol.TryFindTlv(bootTlvs, EnfProtocol.TagAdcStageDiagnostics, out stageDiag)
                     && stageDiag != null && stageDiag.Length == 10 && stageDiag[0] == 1)
                 {
                     byte flags = stageDiag[1];
