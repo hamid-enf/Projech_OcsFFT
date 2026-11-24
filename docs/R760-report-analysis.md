@@ -89,48 +89,60 @@ wire index; 44,037 `dseq` gaps in that run, and 199 `wire gap burst` warnings in
 70 s.
 
 The renderer handles this correctly — a hole becomes a NaN, the bucket is
-gapped, no bridge is drawn. What is *not* handled is everything downstream:
+gapped, no bridge is drawn.
+
+### What I got wrong, and said so
+
+I first argued that this explained the Y jump: every hole calls
+`MarkDiscontinuity()` → `ResetRecord()`, so with 44,037 holes in 407 s the
+300,000-sample rolling window was reset every ~14,000 samples and never filled.
+
+**I simulated it and the theory died.** A 14,000-sample scrap at 1.5 MS/s is
+9.3 ms — 166° of a 50 Hz cycle, more than a full half-period. Over a window
+that long the min/max of a sine IS its true min/max, so Vpp reads 2.000 on
+every scrap, old law and new. Resetting the window cannot make Vpp wander.
+The change was reverted rather than shipped.
+
+What the reset law **does** explain, and is worth fixing on its own:
+
+* `Count == 0` → the census prints `-` (**6.1 %** of channel-slots).
+* scraps too short for two edges → frequency/duty read 0 Hz / 0.000 %
+  (**4.8 %** of slots). Those are the crafted-sentinel readings the project's
+  own law forbids.
+
+But it is **not** the jump, so it is not in this commit.
+
+### The jump is in the data, and I have not found where
+
+The readings settle it:
 
 ```
-14481  if (seamR65) { _measurements[ch].MarkDiscontinuity(); ... }
-       MarkDiscontinuity() -> ResetRecord()          (RunningMeasurements.cs)
+healthy   2.01V /  0.000 / 0.707     Vpp 2.0, mean 0, rms 0.707  -- a 1 Vpk sine
+bad      20.66V / -7.422 / 11.698    implies a rail at -17.75 V
 ```
 
-**Every hole resets the measurement window.** 44,037 gaps / 407 s = 108 resets
-per second. The rolling record window at 20 ms/div wants 300,000 samples; a gap
-arrives every ~14,000. **The window is never allowed to fill.** Every published
-Vpp/mean/RMS describes whichever ~9 ms scrap happened to survive between two
-holes, and which scrap you get depends on the 50 Hz phase — the signal jumping
-up and down on Y.
+A min/max over any **subset** of a 1 Vpk signal cannot report a bigger Vpp than
+the whole signal. So the meters are faithful to what they were given, and
+**the sample values are wrong** — a reading near −17.75 V. On a 16-bit
+converter that is a decode fault or a torn sample, and it is the only
+mechanism that also produces the "infinity" the user saw when a Y range built
+from −17 V is autoscaled back down.
 
-Two corroborating numbers from the log:
+What I checked and cleared:
 
-* `-` (empty meters, `m.Count == 0`) in **6.1 %** of channel-slots.
-* `0Hz / 0.000%` in **4.8 %** of channel-slots — the crafted 0 Hz that the
-  project's own law forbids (`"a sentinel meaning not-ready must never be what
-  a running system reports"`).
+* `len % per != 0` is rejected before any sample is committed
+  (`EnfProtocol.cs:1135`), so a ragged chunk cannot be half-decoded.
+* A fully-hole measurement segment is skipped, not folded in as `0`
+  (`_segFinite[idx] == 0` at `RunningMeasurements:1534`), so a gap cannot
+  invent a `0` rail.
+* `Vpp <= Vpeak` holds in the healthy rows, so the field order in the census
+  (`Vpp/Mean/Rms`) is what I think it is and the numbers are not swapped.
 
-### The 20 V sample
-
-The healthy rows read `2.01V / 0.000 / 0.707` — a 1 Vpk sine, Vpp 2.0, mean 0,
-rms 0.707. Correct. The worst row reads:
-
-```
-t=339s   20.66V / -7.422 / 11.698
-```
-
-implying a lower rail of **−17.75 V** and rms 11.7 — a narrow deep spike, not a
-sine that moved. **A min/max over a subset of a 1 Vpk signal cannot report a
-bigger Vpp than the whole signal**, so the measurement is faithful and the
-**sample values themselves are wrong**. On a 16-bit converter a code doing this
-is a decode fault or a torn sample, not noise — and it is the only mechanism
-that produces the "infinity" the user saw when a rail-bound reading is
-autoscaled.
-
-I have **not** yet found the line that produces it. The candidate is the
-16-bit code→volt path on a stream that is 20 % holes, where a partial frame
-can be decoded as a valid sample. **This is the next thing to find, and I am
-not going to guess at it.**
+I have **not** found the line that produces it. The code→volt conversion runs
+through `Transform` and the calibration layer, and reading it has not
+converged. **I am not going to guess at it in a commit.** The next step is a
+targeted instrument — log the raw `short` code and the volt value for the same
+sample when `|v|` exceeds a threshold — not more reading.
 
 ---
 
@@ -161,11 +173,17 @@ ledgers differ (`143/154`, `129/121`, `172/165`).
 1. **A** — make the dial refuse, not clamp. One place, before START, with the
    binding limit named. *This is the user's first request and it is the
    smallest change.*
-2. **B** — the board dropping 20 % is not a host bug, but **the host must not
-   measure across it**. Stop resetting the record on every seam; instead skip
-   the hole and keep the window (a hole is not a measurement, it is not a
-   reason to forget the last 200 ms either).
-3. **B2** — find the sample that reads −17.75 V. Not guessed at.
+2. ~~**B** — stop resetting the record on every seam.~~ **REVERTED: a
+   simulation disproved it.** A 9.3 ms scrap of a 50 Hz sine still spans
+   most of a period, so its min/max is the true min/max and Vpp reads 2.000
+   whatever the window does. The reset law is still worth fixing for the
+   6.1 % empty readings and the 4.8 % 0 Hz readings — but it is **not the
+   Y jump**, so it was not shipped on that pretext.
+3. **B2 — THE ACTUAL NEXT STEP, and it is a measurement, not a guess.** Log
+   the raw `short` code beside the volt value whenever `|v|` crosses a
+   threshold, so the corrupt sample is caught with its own evidence. Reading
+   the code→volt chain has not converged and I will not commit a theory
+   about it.
 4. **C** — hold both channels' render anchors to the SHARED latest index rather
    than each channel's own mirror head, so a late datagram delays the glass
    instead of misaligning it.
