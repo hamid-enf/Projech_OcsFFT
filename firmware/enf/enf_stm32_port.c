@@ -1431,8 +1431,8 @@ static void adc_stage_mdma_error(MDMA_HandleTypeDef *hmdma)
 
 /* Reap only in the ENF_Poll thread, never from an MDMA ISR. Cursor publication
  * is delayed until the entire cache-coherent stage copy has completed. A job
- * taking >75% of one physical DMA-ring lifetime is rejected conservatively:
- * the source may have advanced far enough to overwrite the first copied code. */
+ * is rejected if it consumes half the snapshot-time source-overwrite margin
+ * or if any full DMA-ring TC occurs while the transfer is in flight. */
 static void adc_stage_mdma_reap(int ch)
 {
     ENF_AdcStageMdmaJob *job;
