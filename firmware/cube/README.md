@@ -52,6 +52,14 @@ runtime timer configuration.
 5. Rebuild, flash. Boot log must show `... MEM_SIZE=16384 OK` (not
    `COLLIDE`) and pass `R5 entering-loop` without a fault.
 
+## ADC staging MDMA offload (R283)
+
+The optional asynchronous D2-SRAM to SDRAM stage-copy path is documented in
+[`ADC_STAGE_MDMA_SETUP.md`](ADC_STAGE_MDMA_SETUP.md). It requires three
+CubeMX software-request MDMA channels, their generated IRQ handlers, and the
+firmware build definition `ENF_ADC_STAGE_USE_MDMA`. The default build remains
+the CPU-copy path until those CubeMX changes are made.
+
 ## The SDRAM section (R166 — required for the 160 KB move)
 
 `firmware/enf/enf_sdram.ld` is a fragment, not a whole script. Paste the
