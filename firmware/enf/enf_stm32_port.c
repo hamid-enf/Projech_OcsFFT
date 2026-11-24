@@ -196,6 +196,7 @@ static void dac_poll_recover(void);
 static uint8_t awg_on[2];
 static uint32_t awg_fs_hz[2];
 static uint32_t dac_rearm_failures[2];
+static uint32_t dac_underruns[2];
 
 static int diag_stream_live(void)
 {
@@ -686,6 +687,9 @@ static enf_engine_t enf_eng[3];
 static uint32_t adc_laps_seen;
 static volatile uint32_t adc_tc_laps[3];
 static uint32_t adc_tc_laps_prev[3];
+/* Number of poll observations of the ADC's sticky OVR flag during this
+ * acquisition. Multiple hardware overruns between polls coalesce to one. */
+static uint32_t adc_ovr_latch_observations[3];
 
 void ENF_STM32_OnAdcDmaTc(int ch)
 {
@@ -1221,11 +1225,18 @@ static int port_engine_start(void *ctx, uint32_t rate, uint8_t resolution,
     adc_laps_seen = 0u;
     adc_armed_mask = 0u;
     adc_shared_tim6_armed = 0u;
+    /* All diagnostics are acquisition-scoped; clearing counters does not
+     * clear or alter the physical DAC/ADC state. */
+    for (i = 0; i < 2; i++) {
+        dac_underruns[i] = 0u;
+        dac_rearm_failures[i] = 0u;
+    }
     /* Arm only channels requested in mask (disabled channels and CH3 stay
      * unclocked, uncalibrated, and off DMA). */
     for (i = 0; i < 3; i++) {
         adc_tc_laps[i] = 0u;
         adc_tc_laps_prev[i] = 0u;
+        adc_ovr_latch_observations[i] = 0u;
         enf_eng[i].running = 0u;
         enf_eng[i].w = 0u;
         enf_eng[i].prev_pos = 0u;
@@ -1365,6 +1376,16 @@ static uint64_t port_engine_status64(void *ctx, uint64_t read_pos,
             continue;
         }
         if (e->running) {
+            /* ADC_OVR is sticky. Sample and clear it on the poll thread so
+             * a conversion-data overwrite is not silently confused with a
+             * clean DMA ring. This records observed latches, not exact lost
+             * conversion counts (several events can coalesce between polls). */
+            if (__HAL_ADC_GET_FLAG(&e->hadc, ADC_FLAG_OVR) != RESET) {
+                if (adc_ovr_latch_observations[i] != UINT32_MAX) {
+                    adc_ovr_latch_observations[i]++;
+                }
+                __HAL_ADC_CLEAR_FLAG(&e->hadc, ADC_FLAG_OVR);
+            }
             uint32_t ndtr = __HAL_DMA_GET_COUNTER(&e->hdma);
             uint32_t pos = ENF_ADC_RING - ndtr;
             if (pos >= ENF_ADC_RING) {
@@ -2492,7 +2513,6 @@ ENF_STATIC_ASSERT(sizeof(awg_dma_buf) == ENF_AWG_POOL_BYTES,
                   awg_pool_is_the_ledgers_16k);
 static uint8_t  awg_buf_mode[2] = { 2u, 2u }; /* 0=OFF, 1=ON, 2=Auto */
 static uint16_t awg_points[2];  /* R118: each running channel's N (the SYNC restart re-arms NDTR with it) */
-static uint32_t dac_underruns[2];
 static TIM_HandleTypeDef htim2;
 /* P1e: WHY a start is not running (0 = running/never refused) — the periodic
  * diag reports it so "NOT STARTED" never hides a silent refusal again. */
@@ -3606,6 +3626,28 @@ static void port_engine_stage_diagnostics(void *ctx, uint8_t *flags,
     if (capacity_samples != NULL) {
         *capacity_samples = (adc_stage_diag_flags & 0x01u) != 0u
             ? ENF_ADC_STAGE_RING : ENF_ADC_RING;
+    }
+}
+
+/* Snapshot only: no timer, DMA, ADC or DAC register is modified here.
+ * The UART-only AWG diagnostics are mirrored into the end-of-session UDP
+ * evidence so a scope run does not require a second serial terminal. */
+static void port_engine_hardware_diagnostics(void *ctx,
+        uint32_t adc_ovr[3], uint32_t adc_dma_error[3],
+        uint32_t dac_underrun[2], uint32_t dac_rearm[2])
+{
+    int i;
+    (void)ctx;
+    for (i = 0; i < 3; i++) {
+        if (adc_ovr != NULL) adc_ovr[i] = adc_ovr_latch_observations[i];
+        if (adc_dma_error != NULL) {
+            adc_dma_error[i] = (adc_ch_mask & (uint8_t)(1u << i)) != 0u
+                             ? enf_eng[i].hdma.ErrorCode : 0u;
+        }
+    }
+    for (i = 0; i < 2; i++) {
+        if (dac_underrun != NULL) dac_underrun[i] = dac_underruns[i];
+        if (dac_rearm != NULL) dac_rearm[i] = dac_rearm_failures[i];
     }
 }
 
@@ -5465,7 +5507,8 @@ static const ENF_Port stm32_port = {
     1u,                          /* shared TIM1 CH1/CH2N/CH3N held group */
     port_adc_revision,            /* silicon revision in GET_INFO, before first START */
     port_engine_retention_samples, /* finite physical grid capacity */
-    port_engine_stage_diagnostics /* boot placement/probe facts for GET_INFO */
+    port_engine_stage_diagnostics, /* boot placement/probe facts for GET_INFO */
+    port_engine_hardware_diagnostics /* session ADC/DMA/DAC evidence in EOS */
 };
 
 const ENF_Port *ENF_STM32_Port(void)
