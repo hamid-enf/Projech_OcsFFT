@@ -359,6 +359,10 @@ namespace Enf.OcsFFT.Transport
         // grid counters. The legacy eight-byte EOS remains unchanged.
         public const byte EvFinals64 = 0x07;
         public const byte EvCapacityStop = 0x08;
+        /// <summary>Same-SID EOS hardware snapshot: v1, 3 ADC OVR
+        /// observations, 3 ADC DMA error codes, 2 DAC underrun recovery
+        /// counts, 2 DAC rearm failures, ADC poll-gap max and stage high-water.</summary>
+        public const byte EvHardwareDiagnostics = 0x09;
 
         /// <summary>CRC-16/MODBUS (poly 0x8005 reflected, init 0xFFFF, no
         /// final xor). Check value: crc16("123456789") == 0x4B37.</summary>
@@ -639,8 +643,11 @@ namespace Enf.OcsFFT.Transport
     public sealed class EnfEndOfSession
     {
         public uint Sid, Produced, Sent;
-        public bool WideValid, CapacityStopped;
+        public bool WideValid, CapacityStopped, HardwareDiagnosticsValid;
         public ulong Produced64, Sent64, Dropped64, DmaOverruns64;
+        public uint[] AdcOvrLatchObservations, AdcDmaErrorCodes;
+        public uint[] DacUnderrunRecoveries, DacRearmFailures;
+        public uint AdcPollGapMaxUs, AdcStageHighWater;
     }
 
     /// <summary>GPT-F01 (the external audit's sample-axis item): the
@@ -1012,7 +1019,11 @@ namespace Enf.OcsFFT.Transport
             List<EnfStats> stStats = null;
             EnfEndOfSession stEos = null;
             bool stWideFinals = false, stCapacityStop = false;
+            bool stHardwareDiagnostics = false;
             ulong stProduced64 = 0, stSent64 = 0, stDropped64 = 0, stDma64 = 0;
+            uint[] stAdcOvr = null, stAdcDmaErrors = null;
+            uint[] stDacUnderruns = null, stDacRearmFailures = null;
+            uint stAdcPollGapMaxUs = 0, stAdcStageHighWater = 0;
             List<EnfFftResults> stFft = null;
             List<EnfLogicStreamEvent> stLogic = null;
             Dictionary<byte, List<short>> stChannels = null;
@@ -1275,6 +1286,22 @@ namespace Enf.OcsFFT.Transport
                         { malformed = true; break; }
                         stCapacityStop = true;
                     }
+                    else if (ev == EnfProtocol.EvHardwareDiagnostics)
+                    {
+                        if (len != 50 || dgram[off + 1] != 1 || sid == 0 || stHardwareDiagnostics)
+                        { malformed = true; break; }
+                        stAdcOvr = new uint[3];
+                        stAdcDmaErrors = new uint[3];
+                        stDacUnderruns = new uint[2];
+                        stDacRearmFailures = new uint[2];
+                        for (int i = 0; i < 3; i++) stAdcOvr[i] = ReadU32(dgram, off + 2 + i * 4);
+                        for (int i = 0; i < 3; i++) stAdcDmaErrors[i] = ReadU32(dgram, off + 14 + i * 4);
+                        for (int i = 0; i < 2; i++) stDacUnderruns[i] = ReadU32(dgram, off + 26 + i * 4);
+                        for (int i = 0; i < 2; i++) stDacRearmFailures[i] = ReadU32(dgram, off + 34 + i * 4);
+                        stAdcPollGapMaxUs = ReadU32(dgram, off + 42);
+                        stAdcStageHighWater = ReadU32(dgram, off + 46);
+                        stHardwareDiagnostics = true;
+                    }
                     else if (ev == EnfProtocol.EvOverflow)
                     {
                         stOverflow++;             // the board's own loss report — never garbage again
@@ -1309,6 +1336,20 @@ namespace Enf.OcsFFT.Transport
                     stEos.Sent64 = stSent64;
                     stEos.Dropped64 = stDropped64;
                     stEos.DmaOverruns64 = stDma64;
+                }
+            }
+            if (stHardwareDiagnostics)
+            {
+                if (stEos == null || !stWideFinals) malformed = true;
+                else
+                {
+                    stEos.HardwareDiagnosticsValid = true;
+                    stEos.AdcOvrLatchObservations = stAdcOvr;
+                    stEos.AdcDmaErrorCodes = stAdcDmaErrors;
+                    stEos.DacUnderrunRecoveries = stDacUnderruns;
+                    stEos.DacRearmFailures = stDacRearmFailures;
+                    stEos.AdcPollGapMaxUs = stAdcPollGapMaxUs;
+                    stEos.AdcStageHighWater = stAdcStageHighWater;
                 }
             }
             if (stCapacityStop)
