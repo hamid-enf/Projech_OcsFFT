@@ -461,6 +461,18 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
                                            ENF_TAG_ADC_REVISION, v, 4));
             }
         }
+        /* Additive boot diagnostic TLV; old hosts skip unknown tags. */
+        if (dev->port != NULL && dev->port->engine_stage_diagnostics != NULL) {
+            uint8_t diag[10], flags = 0u;
+            uint32_t address = 0u, capacity = 0u;
+            dev->port->engine_stage_diagnostics(dev->port->ctx, &flags,
+                                                 &address, &capacity);
+            diag[0] = 1u; diag[1] = flags;
+            wr32b(diag + 2, address);
+            wr32b(diag + 6, capacity);
+            o = (uint16_t)(o + ENF_Tlv(b + o, ENF_RESP_BUF - o,
+                                       ENF_TAG_ADC_STAGE_DIAG, diag, 10));
+        }
         break;
     }
 
@@ -778,6 +790,8 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         o = (uint16_t)(o + wr32b(b + o, (uint32_t)(dev->dropped >> 32)));
         o = (uint16_t)(o + wr32b(b + o, (uint32_t)dev->dma_overruns));
         o = (uint16_t)(o + wr32b(b + o, (uint32_t)(dev->dma_overruns >> 32)));
+        /* Extra v2 diagnostic suffix: maximum ENF_Poll interval in us. */
+        o = (uint16_t)(o + wr32b(b + o, dev->adc_poll_gap_max_us));
         break;
     }
 
