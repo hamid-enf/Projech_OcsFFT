@@ -332,7 +332,8 @@ static ENF_Port mock_port = {
     NULL,                         /* DAC output buffer hook */
     0u,                           /* no shared TIM1 on the mock port */
     NULL,                         /* no ADC silicon revision on mock */
-    NULL                          /* no retention capacity on generic mock */
+    NULL,                         /* no retention capacity on generic mock */
+    NULL                          /* no stage diagnostic hook on generic mock */
 };
 
 static uint32_t mock_adc_revision(void *ctx)
@@ -8494,7 +8495,8 @@ int main(void)
                 NULL,        /* + dac_set_buffer */
                 0u,          /* + shared TIM1 capability */
                 NULL,         /* + ADC silicon revision */
-                NULL          /* + ADC retention capacity */
+                NULL,          /* + ADC retention capacity */
+                NULL          /* + ADC stage diagnostics */
             };
             dev_reset();
             dev.port = &no_logic_port;
@@ -8662,7 +8664,8 @@ int main(void)
                 NULL,        /* + dac_set_buffer */
                 0u,          /* + shared TIM1 capability */
                 NULL,         /* + ADC silicon revision */
-                NULL          /* + ADC retention capacity */
+                NULL,          /* + ADC retention capacity */
+                NULL          /* + ADC stage diagnostics */
             };
             uint8_t c[12];
             uint16_t k = 0;
@@ -8696,7 +8699,8 @@ int main(void)
                 NULL,        /* + dac_set_buffer */
                 0u,          /* + shared TIM1 capability */
                 NULL,         /* + ADC silicon revision */
-                NULL          /* + ADC retention capacity */
+                NULL,          /* + ADC retention capacity */
+                NULL          /* + ADC stage diagnostics */
             };
             dev_reset();
             refusing_port.logic_start = mock_logic_start_refusing;
