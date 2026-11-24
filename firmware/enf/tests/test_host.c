@@ -298,6 +298,18 @@ static uint16_t mock_logic_read(void *ctx, uint32_t from, uint16_t *out, uint16_
     return n;
 }
 
+/* R682: model the STM32 port's post-memset hardware profile seed. */
+static void mock_profiler_init(void *ctx, ENF_Device *target)
+{
+    uint32_t i;
+    (void)ctx;
+    if (target == NULL) return;
+    target->prof_cyc_per_us = 480u;
+    for (i = 0u; i < 64u; i++) {
+        ENF_ProfAdd(&target->prof, ENF_PROF_BRACKET_OVERHEAD, 8u);
+    }
+}
+
 static ENF_Port mock_port = {
     NULL, mock_stream_send, mock_set_dest, mock_uart_rx, mock_now,
     NULL, NULL, NULL, NULL,       /* P1 engine (set per-test, §13d) */
@@ -334,7 +346,8 @@ static ENF_Port mock_port = {
     NULL,                         /* no ADC silicon revision on mock */
     NULL,                         /* no retention capacity on generic mock */
     NULL,                         /* no stage diagnostic hook on generic mock */
-    NULL                          /* no runtime hardware diagnostics on generic mock */
+    NULL,                         /* no runtime hardware diagnostics on generic mock */
+    NULL                          /* profile bootstrap is opt-in per fixture */
 };
 
 static uint32_t mock_adc_revision(void *ctx)
@@ -6089,9 +6102,15 @@ static void r682_profile_table_tests(void)
 static void r682_profile_wire_tests(void)
 {
     uint8_t one[1];
+    ENF_Port profile_port = mock_port;
 
-    dev_reset();
-    dev.prof_cyc_per_us = 480u;
+    /* Reproduce the production ordering: the STM32 time base is ready,
+     * then ENF_Init clears the device and invokes the optional port seed. */
+    profile_port.profiler_init = mock_profiler_init;
+    ENF_Init(&dev, &profile_port, "enf-hw 0.1.0-p0");
+    check("r682: ENF_Init restores the DWT divisor and 64-sample bracket baseline after memset",
+          dev.prof_cyc_per_us == 480u
+          && dev.prof.site[ENF_PROF_BRACKET_OVERHEAD].count == 64u);
     ENF_ProfReset(&dev.prof);
     ENF_ProfAdd(&dev.prof, ENF_PROF_PACK, 100u);
     ENF_ProfAdd(&dev.prof, ENF_PROF_PACK, 300u);
@@ -6144,10 +6163,12 @@ static void r682_profile_wire_tests(void)
               dg_store[dg_count - 1][17] == ENF_ST_BAD_LEN);
     }
 
-    /* A port that never published a divisor must ship 0, so the host
-     * refuses to convert rather than inventing a clock. */
-    dev_reset();
-    dev.prof_cyc_per_us = 0u;
+    /* A port without the optional hook still ships 0, never a guessed clock. */
+    profile_port.profiler_init = NULL;
+    ENF_Init(&dev, &profile_port, "enf-hw 0.1.0-p0");
+    check("r682: a port without profiler_init starts with no divisor or calibration rows",
+          dev.prof_cyc_per_us == 0u
+          && dev.prof.site[ENF_PROF_BRACKET_OVERHEAD].count == 0u);
     ENF_ProfAdd(&dev.prof, ENF_PROF_FFT, 10u);
     feed_cmd(ENF_CMD_GET_PROFILE, 16, NULL, 0u);
     check("r682: no port divisor is reported as 0, never guessed",

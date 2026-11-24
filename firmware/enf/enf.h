@@ -2021,6 +2021,12 @@ typedef struct ENF_Port {
     void     (*engine_hardware_diagnostics)(void *ctx,
                     uint32_t adc_ovr_latches[3], uint32_t adc_dma_error[3],
                     uint32_t dac_underrun_recoveries[2], uint32_t dac_rearm_failures[2]);
+    /* R682: initialize hardware-backed profiler metadata AFTER ENF_Init's
+     * memset. The callback may set dev->prof_cyc_per_us and seed dev->prof
+     * (for example, the DWT empty-bracket calibration). Optional and
+     * appended LAST so positional port initializers remain source-compatible.
+     * The hardware clock must already be initialized before ENF_Init. */
+    void     (*profiler_init)(void *ctx, ENF_Device *dev);
 } ENF_Port;
 #define ENF_HAS_ENGINE_FREEZE64 1
 

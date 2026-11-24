@@ -5473,6 +5473,31 @@ static uint32_t port_vref_measure_uv(void *ctx)
     return vref_cached_uv;
 }
 
+/* R682: ENF_Init calls this AFTER its device memset. Keeping the
+ * divisor and the bracket calibration here prevents startup order from
+ * writing profiler state into an object that is about to be erased. */
+static void port_profiler_init(void *ctx, ENF_Device *dev)
+{
+    (void)ctx;
+    if (dev == NULL) {
+        return;
+    }
+    dev->prof_cyc_per_us = cyc_per_us;
+    if (cyc_per_us == 0u) {
+        return;                         /* no initialized DWT clock: stay honest */
+    }
+#if !defined(ENF_PROF_DISABLE)
+    {
+        int i;
+        for (i = 0; i < 64; i++) {
+            uint32_t t0 = DWT->CYCCNT;
+            ENF_ProfAdd(&dev->prof, ENF_PROF_BRACKET_OVERHEAD,
+                        (uint32_t)(DWT->CYCCNT - t0));
+        }
+    }
+#endif
+}
+
 static const ENF_Port stm32_port = {
     NULL,
     port_stream_send,
@@ -5522,7 +5547,8 @@ static const ENF_Port stm32_port = {
     port_adc_revision,            /* silicon revision in GET_INFO, before first START */
     port_engine_retention_samples, /* finite physical grid capacity */
     port_engine_stage_diagnostics, /* boot placement/probe facts for GET_INFO */
-    port_engine_hardware_diagnostics /* session ADC/DMA/DAC evidence in EOS */
+    port_engine_hardware_diagnostics, /* session ADC/DMA/DAC evidence in EOS */
+    port_profiler_init              /* R682: post-memset DWT profiler seed */
 };
 
 const ENF_Port *ENF_STM32_Port(void)
@@ -5553,23 +5579,9 @@ int ENF_STM32_Init(void)
         cyc_per_us = 1u;                   /* degenerate decode: never /0 */
     }
 
-    /* R682 (B28/B30): publish the divisor the REGISTERS just produced to
-     * the device, so GET_PROFILE ships the host this exact number. The
-     * whole reason that command carries a divisor at all is the bug
-     * recorded above: a reader that supplies its own idea of the core
-     * clock reproduces the 2.00x error verbatim. */
-    ENF_DeviceInstance.prof_cyc_per_us = cyc_per_us;
-
-    /* R682: measure the bracket itself, 64 empty spans. The min of these
-     * is the floor this board can resolve -- any site reporting a min at
-     * or below it was not really measured, it was rounded. */
-    {
-        int i;
-        for (i = 0; i < 64; i++) {
-            ENF_PROF_BEGIN(t0);
-            ENF_PROF_END(t0, ENF_PROF_BRACKET_OVERHEAD);
-        }
-    }
+    /* R682: the device's profile divisor and 64 empty-bracket samples
+     * are now seeded by port_profiler_init from ENF_Init, AFTER that
+     * function has cleared and rebuilt ENF_DeviceInstance. */
 
     /* the answer destination BEFORE any SET_NET (the bench default) */
     {

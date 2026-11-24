@@ -55,6 +55,13 @@ void ENF_Init(ENF_Device *dev, const ENF_Port *port, const char *fw_version)
         dev->sample_fn = port->engine_sample;
     }
 
+    /* R682: ENF_Init has just zeroed and rebuilt the device. Hardware-owned
+     * profiler state must be seeded NOW, never before this memset (which
+     * used to erase the DWT divisor and its 64-sample bracket calibration). */
+    if (port->profiler_init != NULL) {
+        port->profiler_init(port->ctx, dev);
+    }
+
     /* UDP destination default (HW_PROTOCOLS §2): 192.168.137.1:50000 */
     dev->dest_ip = ((uint32_t)192 << 24) | ((uint32_t)168 << 16) |
                    ((uint32_t)137 << 8) | (uint32_t)1;    /* big-endian */
