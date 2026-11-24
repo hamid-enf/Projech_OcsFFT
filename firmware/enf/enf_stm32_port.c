@@ -5959,7 +5959,7 @@ int ENF_STM32_Init(void)
     /* MX_MDMA_Init must run before ENF_STM32_Init. Missing/uninitialized
      * CubeMX handles leave the CPU memcpy path active instead of failing boot. */
     adc_stage_mdma_bind();
-    ENF_DIAG("DBG adc stage: MDMA %s (ENF_ADC_STAGE_USE_MDMA)\\n",
+    ENF_DIAG("DBG adc stage: MDMA %s (ENF_ADC_STAGE_USE_MDMA)\n",
              adc_stage_mdma_ready != 0u ? "ready" : "unavailable; CPU memcpy fallback");
 #endif
 
