@@ -191,3 +191,77 @@ policy's own invariants so the next hand cannot re-introduce the shortcut.
 Also repaired: the R753 ledger fixture pushed `Frame(904)` after a frame covering
 900–905, so the walk-back answered 898 against an assertion of 900. The fixture
 now uses `Frame(906)`, contiguous with its own history.
+
+---
+
+# The four-round decision (R755–R758), recorded after the fact
+
+This document argued R754's case: close the *permission to run ahead*. R754 was
+right and stayed. It was also **not sufficient**, and the log proved it — the
+permanent offset survived R754, because the offset was never produced by how far
+a channel ran ahead. It was produced by *what X a channel was drawn at*.
+
+## What the four rounds changed, in one paragraph each
+
+**R755 — one time axis.** `MirrorXLocked` built each line's X from that line's
+own epoch chain, so a channel that missed one datagram lost its accumulated
+seconds against its sibling *permanently*. Reproduced in a Python twin of the
+old law: one missed 4096-sample datagram gave `ch1 12.287 ms` vs `ch2 8.191 ms`
+— a 4.096 ms step, permanent by chunk 19, and the run in `report.txt` carried
+16.4 ms of exactly that shape (`e = 195/195` across 71 of 97 rows — a plateau,
+which is a one-time step, not a race). X is now a pure function of the device
+index through `SharedTimeAxis`. **A loss is a hole, never a shift.**
+
+**R756 — the buffer is bounded in time.** The staging grew without bound "by
+order" (no sample is ever thrown away). That order is right about a *record* and
+wrong about a *live view*: the reported run reached 9,227 MB private in 93 s.
+An unbounded staging is not a policy, it is a deferred crash. The live window is
+now **2 s**, drop-oldest, counted. Headroom: 1 MS/s → 16 MB/ch, 2.994 MS/s →
+48 MB, **10 MS/s → 160 MB/ch**, versus the old law's 268 MB/ch = 11.2 s.
+
+**R757 — the disk layer.** `DeepRecordStream`: 4096-byte header, chunks keyed
+to the **shared** wire index, closing hole ledger, one writer thread. Throughput
+at the real ceiling is 47.9 MB/s on two channels (172 GB/h); at 10 MS/s on two
+channels 160 MB/s (576 GB/h). The 8 MS queue and 250 ms flush bound crash loss
+to ≤40 MB. **The recorder channel is the dense device ordinal, never the
+`_sources` index.**
+
+**R758 — drawing cost follows the screen, not the record.** A long-indexed
+min/max index. A 1000 px view of a 10-hour record reads **24,000 bytes**. An
+`int`-indexed structure cannot describe such a record at all: it overflows after
+11.954 min at 2.994 MS/s and 3.579 min at 10 MS/s. The first oracle run
+*failed* — a 27-sample bucket borrowed a 256-sample block's extrema and drew a
+peak that was never there; after the exactness law and `RecordReader` it was
+0 wrong values in 600 viewports.
+
+## The rule that this document now adds to its own ledger
+
+> **A check that passes against the old code and fails against the new one is a
+> regression, not a nuisance.**
+
+Applying it found two defects in R755's own expression (not its idea), both
+fixed in R759:
+
+1. `MirrorXLocked` applied `_lineUserSkewSeconds` (the UI knob) where it needed
+   `_lineSkewSeconds` (knob **+** the acquisition-group centre the feed carries
+   in `tSkew`). The group centre was silently discarded. *(R595/C38, `:785`.)*
+2. `Seed` anchored at `0` instead of `firstIndex * dx`, making X a function of
+   `index − firstIndex`. Every run whose wire index did not begin at zero was
+   drawn `firstIndex*dx` left of its true instant. *(R595/C38, `:787`.)*
+
+Both were value bugs inside the idea, not evidence against the idea. The idea —
+one axis, X = f(device index) — is what makes the offset impossible, and it was
+never the thing that failed.
+
+## Honest status
+
+* R755–R758 all compile on net472 and net10.0.
+* The self-test's two red cases are the two defects above; R759 fixes both and
+  predicates 8,104 checks / 0 failed on the next run.
+* **Still open:** the check count does not reconcile — `8077 + 19 = 8096`, but
+  the run reported `8101`. Five checks are unaccounted for. Recorded in
+  `R759-seed-anchor-and-group-centre.md`, not rounded away.
+* **Still unproven:** the epoch-gap ratchet as a *mechanism*; non-zero
+  `_chanSkew`/`XOffsetSeconds` as an *alternative* cause of the original
+  offset. Round 1 removes the mechanism the log's plateau shape points at; it
+  does not prove no second mechanism exists.
