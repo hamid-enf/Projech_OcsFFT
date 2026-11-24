@@ -780,7 +780,10 @@ static void adc_invalidate_aligned(uintptr_t addr, uint32_t bytes)
 static void adc_invalidate_span(volatile const uint16_t *ring,
                                  uint32_t from, uint32_t to)
 {
+    uint32_t prof_start = DWT->CYCCNT;
     if (from == to) {
+        ENF_ProfAdd(&ENF_DeviceInstance.prof, ENF_PROF_ADC_CACHE_INVALIDATE,
+                    DWT->CYCCNT - prof_start);
         return;
     }
     if (to > from) {
@@ -791,6 +794,8 @@ static void adc_invalidate_span(volatile const uint16_t *ring,
             adc_invalidate_aligned((uintptr_t)ring, 2u * to);
         }
     }
+    ENF_ProfAdd(&ENF_DeviceInstance.prof, ENF_PROF_ADC_CACHE_INVALIDATE,
+                DWT->CYCCNT - prof_start);
 }
 
 /* arm one engine (index 0/1/2 = CH1/CH2/CH3) at the shared ARR. All the
@@ -1108,6 +1113,7 @@ void ENF_STM32_SetAdcStageForce(uint8_t force)
 
 static void adc_stage_copy_span(int ch, uint32_t w_from, uint32_t count)
 {
+    uint32_t prof_start = DWT->CYCCNT;
     volatile uint16_t *src = enf_hw[ch].ring;
     uint16_t *dst = adc_stage[ch];
     if (count > ENF_ADC_RING) {
@@ -1126,6 +1132,8 @@ static void adc_stage_copy_span(int ch, uint32_t w_from, uint32_t count)
         w_from += chunk;
         count -= chunk;
     }
+    ENF_ProfAdd(&ENF_DeviceInstance.prof, ENF_PROF_ADC_STAGE_COPY,
+                DWT->CYCCNT - prof_start);
 }
 
 static int arm_shared_tim6(uint32_t arr, uint8_t resolution)
@@ -1364,6 +1372,7 @@ static uint64_t port_engine_status64(void *ctx, uint64_t read_pos,
     uint64_t w_min = 0u, oldest_max = 0u, poll_max_laps = 0u;
     uint8_t any_running = 0, have_chan = 0;
     int i;
+    uint32_t prof_start = DWT->CYCCNT;
 
     (void)ctx;
     if (lost != NULL) {
@@ -1473,6 +1482,8 @@ static uint64_t port_engine_status64(void *ctx, uint64_t read_pos,
         }
     }
     if (!have_chan) {
+        ENF_ProfAdd(&ENF_DeviceInstance.prof, ENF_PROF_ADC_STATUS_POLL,
+                    DWT->CYCCNT - prof_start);
         return 0u;
     }
     if (poll_max_laps != 0u) {
@@ -1484,6 +1495,8 @@ static uint64_t port_engine_status64(void *ctx, uint64_t read_pos,
     if (any_running && lost != NULL && oldest_max > read_pos) {
         *lost = oldest_max - read_pos;
     }
+    ENF_ProfAdd(&ENF_DeviceInstance.prof, ENF_PROF_ADC_STATUS_POLL,
+                DWT->CYCCNT - prof_start);
     return w_min;
 }
 
@@ -1545,6 +1558,7 @@ static void port_engine_sample_raw_block(uint8_t ch, uint64_t n_from,
     const volatile uint16_t *ring;
     uint32_t ring_mask;
     uint32_t idx;
+    uint32_t prof_start = DWT->CYCCNT;
     if (ch > 2u || dst == NULL || count == 0u) {
         return;
     }
@@ -1577,6 +1591,8 @@ static void port_engine_sample_raw_block(uint8_t ch, uint64_t n_from,
         idx = (idx + chunk) & ring_mask;
         count -= chunk;
     }
+    ENF_ProfAdd(&ENF_DeviceInstance.prof, ENF_PROF_ADC_RAW_BLOCK,
+                DWT->CYCCNT - prof_start);
 }
 
 /* ---- R148: the PWM output engine (SET_PWM) + the board table ---------
