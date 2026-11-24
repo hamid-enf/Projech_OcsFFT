@@ -333,7 +333,8 @@ static ENF_Port mock_port = {
     0u,                           /* no shared TIM1 on the mock port */
     NULL,                         /* no ADC silicon revision on mock */
     NULL,                         /* no retention capacity on generic mock */
-    NULL                          /* no stage diagnostic hook on generic mock */
+    NULL,                         /* no stage diagnostic hook on generic mock */
+    NULL                          /* no runtime hardware diagnostics on generic mock */
 };
 
 static uint32_t mock_adc_revision(void *ctx)
@@ -4695,6 +4696,17 @@ static uint32_t mock_retention_samples(void *ctx)
     return 8192u;
 }
 
+static void mock_engine_hardware_diagnostics(void *ctx,
+        uint32_t adc_ovr[3], uint32_t adc_dma_error[3],
+        uint32_t dac_underrun[2], uint32_t dac_rearm[2])
+{
+    (void)ctx;
+    adc_ovr[0] = 3u; adc_ovr[1] = 5u; adc_ovr[2] = 7u;
+    adc_dma_error[0] = 0x10u; adc_dma_error[1] = 0x20u; adc_dma_error[2] = 0x30u;
+    dac_underrun[0] = 11u; dac_underrun[1] = 13u;
+    dac_rearm[0] = 17u; dac_rearm[1] = 19u;
+}
+
 static void capacity_stop_bench(void)
 {
     uint8_t payload[64], setup = ENF_REPLAY_VERSION;
@@ -4704,6 +4716,7 @@ static void capacity_stop_bench(void)
     engine_attach_wide();
     mock_port.engine_freeze64 = mock_engine_freeze64;
     mock_port.engine_retention_samples = mock_retention_samples;
+    mock_port.engine_hardware_diagnostics = mock_engine_hardware_diagnostics;
     mock_freeze_fail = 0;
     mock_freeze_calls = 0;
     mock_now_us = 1000ull;
@@ -4717,17 +4730,34 @@ static void capacity_stop_bench(void)
     check("retention high-water freezes physical source before a ring lap",
           dev.adc_capacity_stopped == 1u && mock_freeze_calls == 1
           && dev.dropped == 0u && dev.produced == 6500u);
+    /* Make both telemetry values distinctive without letting the bounded
+     * mock backlog raise the high-water mark above the injected value. */
+    dev.adc_poll_gap_max_us = 1234u;
+    dev.adc_stage_high_water = 0x12345678u;
     for (i = 0; i < 12 && dev.streaming; i++) ENF_Poll(&dev);
     for (i = 0; i < dg_count; i++) {
-        if (dg_len[i] == 65u && dg_store[i][5] == dev.sid
+        if (dg_len[i] == 118u && dg_store[i][5] == dev.sid
             && dg_store[i][60] == ENF_CH_EVENT
-            && dg_store[i][63] == ENF_EV_CAPACITY_STOP) found = 1;
+            && dg_store[i][61] == 50u && dg_store[i][62] == 0u
+            && dg_store[i][63] == ENF_EV_HARDWARE_DIAGNOSTICS
+            && dg_store[i][64] == 1u
+            && dg_store[i][65] == 3u && dg_store[i][69] == 5u
+            && dg_store[i][73] == 7u
+            && dg_store[i][77] == 0x10u && dg_store[i][81] == 0x20u
+            && dg_store[i][85] == 0x30u
+            && dg_store[i][89] == 11u && dg_store[i][93] == 13u
+            && dg_store[i][97] == 17u && dg_store[i][101] == 19u
+            && dg_store[i][105] == 0xD2u && dg_store[i][106] == 0x04u
+            && dg_store[i][109] == 0x78u && dg_store[i][110] == 0x56u
+            && dg_store[i][113] == ENF_CH_EVENT
+            && dg_store[i][116] == ENF_EV_CAPACITY_STOP) found = 1;
     }
     check("retention stop drains all 6500 grids with no invented drop, announces early EOS",
           dev.streaming == 0u && dev.sent == 6500u && dev.dropped == 0u
           && dev.pack_pos == dev.produced && dev.eos_pending == 0u && found);
     mock_port.engine_retention_samples = NULL;
     mock_port.engine_freeze64 = NULL;
+    mock_port.engine_hardware_diagnostics = NULL;
     engine_detach_wide();
 }
 
