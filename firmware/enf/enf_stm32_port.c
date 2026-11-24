@@ -1209,13 +1209,29 @@ static int adc_stage_mdma_index(MDMA_HandleTypeDef *hmdma)
     return -1;
 }
 
+static int adc_stage_mdma_config_valid(const MDMA_HandleTypeDef *h)
+{
+    return h != NULL && h->Instance != NULL
+        && h->State == HAL_MDMA_STATE_READY
+        && h->Init.Request == MDMA_REQUEST_SW
+        && h->Init.TransferTriggerMode == MDMA_BLOCK_TRANSFER
+        && h->Init.Endianness == MDMA_LITTLE_ENDIANNESS_PRESERVE
+        && h->Init.SourceInc == MDMA_SRC_INC_HALFWORD
+        && h->Init.DestinationInc == MDMA_DEST_INC_HALFWORD
+        && h->Init.SourceDataSize == MDMA_SRC_DATASIZE_HALFWORD
+        && h->Init.DestDataSize == MDMA_DEST_DATASIZE_HALFWORD
+        && h->Init.DataAlignment == MDMA_DATAALIGN_RIGHT
+        && h->Init.BufferTransferLength >= 8u
+        && h->Init.BufferTransferLength <= 128u;
+}
+
 static void adc_stage_mdma_bind(void)
 {
     int i;
     adc_stage_mdma_ready = 0u;
     for (i = 0; i < 3; i++) {
         MDMA_HandleTypeDef *h = adc_stage_mdma_handles[i];
-        if (h == NULL || h->Instance == NULL) return;
+        if (!adc_stage_mdma_config_valid(h)) return;
         h->XferCpltCallback = adc_stage_mdma_complete;
         h->XferErrorCallback = adc_stage_mdma_error;
         memset(&adc_stage_mdma_jobs[i], 0, sizeof(adc_stage_mdma_jobs[i]));
