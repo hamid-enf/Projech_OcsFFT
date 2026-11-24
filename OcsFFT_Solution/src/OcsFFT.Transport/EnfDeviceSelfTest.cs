@@ -980,6 +980,7 @@ namespace Enf.OcsFFT.Transport
             int callbackThread = 0;
             var received = new List<int>();
             var receivedGate = new object();
+            bool payloadIntact = true;
             int orderedPort = ReserveUdpLoopbackPort();
             using (var firstCallback = new ManualResetEvent(false))
             using (var completed = new ManualResetEvent(false))
@@ -995,6 +996,9 @@ namespace Enf.OcsFFT.Transport
                     lock (receivedGate)
                     {
                         received.Add(sequence);
+                        if (length != 8 || packet[4] != 0x45 || packet[5] != 0x4E
+                            || packet[6] != 0x46 || packet[7] != 0x53)
+                            payloadIntact = false;
                         if (received.Count == packetCount) completed.Set();
                     }
                     if (first)
@@ -1032,7 +1036,10 @@ namespace Enf.OcsFFT.Transport
 
                 SelfTest.Check(ordered
                     && callbackThread != 0 && callbackThread != callerThread
+                    && payloadIntact
                     && source.ReceivedDatagrams == packetCount
+                    && source.ReceivedBytes == packetCount * 8
+                    && source.QueuedDatagrams == packetCount
                     && source.DispatchedDatagrams == packetCount
                     && source.QueueDroppedDatagrams == 0
                     && source.DispatchQueueHighWatermark > 1,
@@ -1041,6 +1048,7 @@ namespace Enf.OcsFFT.Transport
                         + " dispatched=" + source.DispatchedDatagrams
                         + " qhigh=" + source.DispatchQueueHighWatermark
                         + " qdrop=" + source.QueueDroppedDatagrams
+                        + " payload=" + payloadIntact
                         + " ordered=" + ordered);
             }
 
@@ -1049,13 +1057,17 @@ namespace Enf.OcsFFT.Transport
             // must still drain the retained prefix after the callback resumes.
             const int overflowPackets = 128;
             int overflowPort = ReserveUdpLoopbackPort();
+            var overflowSeen = new List<int>();
+            var overflowSeenGate = new object();
             using (var firstCallback = new ManualResetEvent(false))
             using (var releaseCallback = new ManualResetEvent(false))
             using (var source = new UdpDatagramSource(overflowPort, "127.0.0.1", 8))
             {
                 source.DatagramReceived += delegate(byte[] packet, int length)
                 {
-                    if (ReadUdpSequence(packet, length) == 0)
+                    int sequence = ReadUdpSequence(packet, length);
+                    lock (overflowSeenGate) overflowSeen.Add(sequence);
+                    if (sequence == 0)
                     {
                         firstCallback.Set();
                         releaseCallback.WaitOne(5000);
@@ -1080,13 +1092,21 @@ namespace Enf.OcsFFT.Transport
                     releaseCallback.Set();
                     source.Stop();
 
+                    int[] retained;
+                    lock (overflowSeenGate) retained = overflowSeen.ToArray();
+                    bool retainedOrder = retained.Length == 8;
+                    for (int i = 0; retainedOrder && i < retained.Length; i++)
+                        retainedOrder = retained[i] == i;
                     SelfTest.Check(consumerBlocked && highWater == 8 && dropped > 0
                         && source.DispatchQueueDepth == 0
-                        && source.DispatchedDatagrams > 0
-                        && source.ReceivedDatagrams == overflowPackets,
-                        "R1 UDP ingress: queue saturation is bounded, counted, and retained packets drain after release",
+                        && source.DispatchedDatagrams == 8
+                        && source.ReceivedDatagrams == overflowPackets
+                        && retainedOrder,
+                        "R1 UDP ingress: queue saturation is bounded, counted, and the retained FIFO prefix drains in order",
                         "received=" + source.ReceivedDatagrams
                             + " dispatched=" + source.DispatchedDatagrams
+                            + " retained=" + retained.Length
+                            + " ordered=" + retainedOrder
                             + " qhigh=" + highWater + " qdrop=" + dropped
                             + " depth=" + source.DispatchQueueDepth);
                 }
