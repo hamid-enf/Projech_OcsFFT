@@ -210,6 +210,16 @@ check('adc_stage_mdma_reap(i);' in PORT_C
       and 'adc_stage_mdma_jobs[i].busy != 0u' in PORT_C
       and 'e->w = job->end_w;' in PORT_C,
       "the main poll no longer publishes ADC cursors only after MDMA completion")
+check('source_margin_cycles < ((uint64_t)cyc_per_us * 1000ull)' in PORT_C
+      and '(uint64_t)elapsed * 2ull >= job->source_margin_cycles' in PORT_C
+      and 'tc_after != job->tc_snapshot' in PORT_C,
+      "the MDMA source-ring overwrite margin / DMA TC safety guard is missing")
+check('e->stage_valid_from = job->end_w;' in PORT_C
+      and 'e->w = job->end_w;' in PORT_C,
+      "a failed MDMA span is not explicitly invalidated in the sample timeline")
+check('dst[k] = src[k];' in PORT_C
+      and 'adc_stage_copy_span(ch, job->tail_w, job->tail_count)' not in PORT_C,
+      "MDMA ISR tail copy must not race the shared ADC_STAGE_COPY profile accumulator")
 check('adc_stage_mdma_wait_all(10000u)' in PORT_C
       and 'HAL_ADC_Stop_DMA(&enf_eng[i].hadc)' in PORT_C,
       "ADC STOP no longer waits for outstanding stage MDMA work before tearing down DMA")
