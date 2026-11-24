@@ -242,8 +242,10 @@ extern "C" {
 #define ENF_PROF_ADC_CACHE_INVALIDATE 12u /* D-cache invalidate before ADC reads */
 #define ENF_PROF_ADC_STATUS_POLL     13u /* NDTR/cursor/lap/status accounting */
 #define ENF_PROF_ADC_RAW_BLOCK       14u /* ADC stage/ring -> RAW wire payload */
-#define ENF_PROF_ENF_POLL            15u /* complete ENF_Poll invocation, including command/session/aux work */
-#define ENF_PROF_SITES               16u
+#define ENF_PROF_ENF_POLL            15u   /* complete ENF_Poll invocation, including command/session/aux work */
+#define ENF_PROF_ADC_STAGE_MDMA      16u   /* D2 -> SDRAM MDMA copy wall time */
+#define ENF_PROF_ADC_STAGE_MDMA_CACHE 17u  /* cache maintenance around MDMA stage writes */
+#define ENF_PROF_SITES               18u
 
 #define ENF_PROF_REC_BYTES    18u   /* one encoded row */
 #define ENF_PROF_HDR_BYTES     6u   /* [ver][sites][cyc_per_us u32] */
