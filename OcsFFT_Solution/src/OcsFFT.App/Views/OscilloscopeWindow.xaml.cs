@@ -6116,8 +6116,8 @@ namespace Enf.OcsFFT.App.Views
             // substitute. This one substituted the law. It no longer does.
             // Rolling is never window 0; triggered/AUTO still are, by their
             // own ResetRecord-per-capture law — they never reach here.
-            double recRate = _activeSampleRate > 0 ? _activeSampleRate : SelectedSampleRate();
-            long recWindowSamples = (long)Math.Ceiling(recRate * _rollingWindowSeconds);
+            double recWindowRate = _activeSampleRate > 0 ? _activeSampleRate : SelectedSampleRate();
+            long recWindowSamples = (long)Math.Ceiling(recWindowRate * _rollingWindowSeconds);
             ApplyRecordWindow(recWindowSamples, _rollingWindowSeconds);
 
             _triggerMode = false;
@@ -11140,7 +11140,7 @@ namespace Enf.OcsFFT.App.Views
                     && _recorderChannelOf[ch] >= 0)
                 {
                     int recorderChannel = _recorderChannelOf[ch];
-                    DeepRecordStream recorderForChannel = _runDeepRecorder;
+                    Enf.OcsFFT.Core.Storage.DeepRecordStream recorderForChannel = _runDeepRecorder;
                     stage.SetRecordSink(delegate(long wireStart, double[] values, int count)
                     {
                         recorderForChannel.Append(recorderChannel, wireStart, values, count);
