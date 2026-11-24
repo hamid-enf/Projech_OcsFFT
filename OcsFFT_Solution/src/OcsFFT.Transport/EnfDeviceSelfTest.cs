@@ -1156,16 +1156,23 @@ namespace Enf.OcsFFT.Transport
                     var waitClock = System.Diagnostics.Stopwatch.StartNew();
                     while (source.QueuedDatagrams < 3 && waitClock.ElapsedMilliseconds < 2000)
                         Thread.Sleep(1);
+                    bool snapshotPacketsQueued = source.QueuedDatagrams >= 3;
 
                     // Packets 0..2 have entered the FIFO under oldHandler.
                     source.DatagramReceived -= oldHandler;
                     source.DatagramReceived += newHandler;
                     byte[] fourth = UdpSequencePayload(3);
                     sender.Send(fourth, fourth.Length, target);
+                    var fourthWait = System.Diagnostics.Stopwatch.StartNew();
+                    while (source.QueuedDatagrams < 4 && fourthWait.ElapsedMilliseconds < 2000)
+                        Thread.Sleep(1);
+                    snapshotPacketsQueued = snapshotPacketsQueued && source.QueuedDatagrams >= 4;
                 }
 
-                bool drained = completed.WaitOne(5000);
+                // Let the old callback return only after packet 3 has captured
+                // the new subscriber list at ingress.
                 releaseCallback.Set();
+                bool drained = completed.WaitOne(5000);
                 source.Stop();
                 int[] oldOrder, newOrder;
                 lock (oldSeenGate) oldOrder = oldSeen.ToArray();
@@ -1174,12 +1181,13 @@ namespace Enf.OcsFFT.Transport
                     && oldOrder.Length == 3 && oldOrder[0] == 0
                     && oldOrder[1] == 1 && oldOrder[2] == 2
                     && newOrder.Length == 1 && newOrder[0] == 3;
-                SelfTest.Check(ownershipPreserved
+                SelfTest.Check(snapshotPacketsQueued && ownershipPreserved
                     && source.QueuedDatagrams == 4
                     && source.DispatchedDatagrams == 4
                     && source.QueueDroppedDatagrams == 0,
                     "R1 UDP ingress: queued packets retain the subscriber snapshot from their arrival epoch",
-                    "old=" + string.Join(",", oldOrder)
+                    "snapshotQueued=" + snapshotPacketsQueued
+                        + " old=" + string.Join(",", oldOrder)
                         + " new=" + string.Join(",", newOrder)
                         + " queued=" + source.QueuedDatagrams
                         + " dispatched=" + source.DispatchedDatagrams);
