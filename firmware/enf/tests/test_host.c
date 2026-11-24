@@ -4796,7 +4796,7 @@ static void wide_terminal_bench(void)
     mock_port.engine_hardware_diagnostics = mock_engine_hardware_diagnostics;
     feed_cmd(ENF_CMD_STOP, 76u, NULL, 0u);
     for (i = 0; i < dg_count; i++) {
-        if (dg_len[i] > 65u && dg_store[i][5] == 0u) ack = dg_store[i];
+        if (dg_len[i] >= 118u && dg_store[i][5] == 0u) ack = dg_store[i];
         if (dg_len[i] >= 60u && dg_store[i][5] != 0u
             && dg_store[i][12] == ENF_CH_END_OF_SESSION) eos = dg_store[i];
     }
