@@ -4791,11 +4791,14 @@ static void wide_terminal_bench(void)
     dev.dropped = dropped;
     dev.dma_overruns = dropped;
     dev.pack_pos = produced;
+    dev.adc_stage_high_water = 5678u;
     eng_w64_val = produced;
+    mock_port.engine_hardware_diagnostics = mock_engine_hardware_diagnostics;
     feed_cmd(ENF_CMD_STOP, 76u, NULL, 0u);
     for (i = 0; i < dg_count; i++) {
         if (dg_len[i] > 65u && dg_store[i][5] == 0u) ack = dg_store[i];
-        if (dg_len[i] == 60u && dg_store[i][5] != 0u) eos = dg_store[i];
+        if (dg_len[i] >= 60u && dg_store[i][5] != 0u
+            && dg_store[i][12] == ENF_CH_END_OF_SESSION) eos = dg_store[i];
     }
     check("terminal: STOP retains u32 prefix and appends coherent u64 totals after wrap",
           ack != NULL && ack[17] == ENF_ST_OK
@@ -4803,6 +4806,14 @@ static void wide_terminal_bench(void)
           && terminal_u64(ack + 42) == produced - dropped
           && terminal_u64(ack + 50) == dropped
           && terminal_u64(ack + 58) == dropped);
+    check("terminal: reliable STOP ACK includes the HWD1 ADC/DMA/DAC snapshot",
+          ack != NULL && dg_len[0] > 0u
+          && ack[70] == 'H' && ack[71] == 'W' && ack[72] == 'D' && ack[73] == 1u
+          && ack[74] == 3u && ack[78] == 5u && ack[82] == 7u
+          && ack[86] == 0x10u && ack[90] == 0x20u && ack[94] == 0x30u
+          && ack[98] == 11u && ack[102] == 13u
+          && ack[106] == 17u && ack[110] == 19u
+          && ack[114] == 0x2Eu && ack[115] == 0x16u);
     check("terminal: legacy EOS prefix and wide event share one session UDP datagram",
           eos != NULL && eos[12] == ENF_CH_END_OF_SESSION
           && eos[23] == ENF_CH_EVENT && eos[26] == ENF_EV_FINALS64
@@ -4812,6 +4823,7 @@ static void wide_terminal_bench(void)
           && terminal_u64(eos + 44) == dropped
           && terminal_u64(eos + 52) == dropped);
     mock_port.engine_freeze64 = NULL;
+    mock_port.engine_hardware_diagnostics = NULL;
     engine_detach_wide();
 }
 
