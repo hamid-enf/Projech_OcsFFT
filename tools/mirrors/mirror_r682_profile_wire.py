@@ -226,8 +226,9 @@ check('adc_stage_mdma_wait_all(10000u)' in PORT_C
 check('static int adc_stage_mdma_abort_pending(void)' in PORT_C
       and 'HAL_MDMA_Abort(h) != HAL_OK' in PORT_C
       and 'MDMA_CCR_EN' in PORT_C
-      and 'if (wait_rc == -2)' in PORT_C,
-      "a timed-out MDMA read is not aborted/proven idle before ADC DMA source teardown")
+      and 'if (wait_rc == -2)' in PORT_C
+      and 'int wait_rc = adc_stage_mdma_wait_all(10000u);' in PORT_C,
+      "a timed-out or final-snapshot MDMA read is not aborted/proven idle before ADC DMA source teardown")
 check('SCB_CleanInvalidateDCache_by_Addr' in PORT_C
       and 'SCB_InvalidateDCache_by_Addr' in PORT_C
       and 'ENF_PROF_ADC_STAGE_MDMA_CACHE' in PORT_C,
