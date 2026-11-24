@@ -1115,6 +1115,7 @@ namespace Enf.OcsFFT.Transport
             // Subscription ownership is captured at ingress, not when a
             // queued datagram eventually reaches the dispatcher.
             int snapshotPort = ReserveUdpLoopbackPort();
+            bool snapshotPacketsQueued = false;
             var oldSeen = new List<int>();
             var newSeen = new List<int>();
             var oldSeenGate = new object();
@@ -1156,7 +1157,7 @@ namespace Enf.OcsFFT.Transport
                     var waitClock = System.Diagnostics.Stopwatch.StartNew();
                     while (source.QueuedDatagrams < 3 && waitClock.ElapsedMilliseconds < 2000)
                         Thread.Sleep(1);
-                    bool snapshotPacketsQueued = source.QueuedDatagrams >= 3;
+                    snapshotPacketsQueued = source.QueuedDatagrams >= 3;
 
                     // Packets 0..2 have entered the FIFO under oldHandler.
                     source.DatagramReceived -= oldHandler;
