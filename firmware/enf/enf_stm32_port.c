@@ -1088,6 +1088,8 @@ ENF_STATIC_ASSERT(sizeof(adc_stage) == ENF_ADC_STAGE_BYTES,
                   adc_stage_is_6mib_in_sdram);
 static uint8_t  adc_stage_on;
 static uint8_t  adc_stage_force;
+static uint8_t  adc_stage_diag_flags;
+static uint32_t adc_stage_diag_address;
 
 static uint32_t port_engine_retention_samples(void *ctx)
 {
@@ -3572,6 +3574,8 @@ static void la_pool_probe(void)
             adc_stage[0][offs[k]] = 0u;
         }
         SCB_CleanInvalidateDCache_by_Addr((uint32_t *)(uintptr_t)&adc_stage[0][0], 32);
+        adc_stage_diag_flags = (uint8_t)(0x03u | (ok ? 0x04u : 0u) | (linked ? 0x08u : 0u));
+        adc_stage_diag_address = adc_at;
         printf("DBG mem: adc_stage @%08lX = SDRAM (%lu KB)  write/read %s\r\n",
                (unsigned long)adc_at,
                (unsigned long)(ENF_SDRAM_TENANTS_BYTES / 1024u),
@@ -3580,6 +3584,8 @@ static void la_pool_probe(void)
     }
 
     /* the honest fallback: name what happened and what to paste */
+    adc_stage_diag_flags = (uint8_t)(linked ? 0x08u : 0u);
+    adc_stage_diag_address = adc_at;
     printf("DBG mem: %s - adc_stage @%08lX (%s)\r\n",
            linked ? "the .ld has .sdram but adc_stage landed outside it"
                   : "no .sdram in the linker script (paste firmware/enf/enf_sdram.ld)",
@@ -3588,6 +3594,19 @@ static void la_pool_probe(void)
            "PC side is unaffected (the depth is the same), only where the "
            "bytes live\r\n",
            (unsigned long)(ENF_SDRAM_TENANTS_BYTES / 1024u));
+}
+
+static void port_engine_stage_diagnostics(void *ctx, uint8_t *flags,
+                                             uint32_t *address,
+                                             uint32_t *capacity_samples)
+{
+    (void)ctx;
+    if (flags != NULL) *flags = adc_stage_diag_flags;
+    if (address != NULL) *address = adc_stage_diag_address;
+    if (capacity_samples != NULL) {
+        *capacity_samples = (adc_stage_diag_flags & 0x01u) != 0u
+            ? ENF_ADC_STAGE_RING : ENF_ADC_RING;
+    }
 }
 
 /* R671 (R-07): this refusal used to be UNREACHABLE and therefore was not
@@ -5445,7 +5464,8 @@ static const ENF_Port stm32_port = {
     port_dac_set_buffer,          /* explicit DAC output buffer ON/OFF/Auto */
     1u,                          /* shared TIM1 CH1/CH2N/CH3N held group */
     port_adc_revision,            /* silicon revision in GET_INFO, before first START */
-    port_engine_retention_samples /* finite physical grid capacity */
+    port_engine_retention_samples, /* finite physical grid capacity */
+    port_engine_stage_diagnostics /* boot placement/probe facts for GET_INFO */
 };
 
 const ENF_Port *ENF_STM32_Port(void)
