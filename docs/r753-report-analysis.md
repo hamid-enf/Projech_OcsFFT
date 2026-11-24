@@ -59,17 +59,42 @@ sustained divergence left — only a permanent offset.
 
 ## Where the one-time drop comes from
 
+> ### ⚠ RETRACTED — 2026-11
+>
+> This section claimed the 16.4 ms came from the **5.00 M dial vs the
+> 2.99 MS/s clamp**, with the shortfall "absorbed as drops".
+>
+> **That is wrong, and the retraction matters because it was the most
+> quotable sentence in the document.** The arithmetic does not support it:
+> a *rate* shortfall produces **continuous** drops spread over the whole
+> run, not the one-time, permanent **step** the log actually shows. The
+> measured signature is a plateau — `e = 195/195` constant across 71 of 97
+> rows — and a plateau in a difference is a one-time step, not a race.
+>
+> The dial/clamp numbers in the block below are real and are worth keeping.
+> The **causal sentence** that followed them is not, and is superseded by
+> Round 1.
+>
+> **What actually produced the offset (Round 1, proven):** `MirrorXLocked`
+> built each line's X from that line's own epoch chain. A channel that
+> missed one 4096-sample datagram lost its seconds accumulated against its
+> sibling — permanently. Reproduced: `ch1 12.287 ms · ch2 8.191 ms ·
+> diff 4.096 ms`, permanent by chunk 19, using a Python twin of the old
+> law. The run in this report carried **16.4 ms** of exactly that.
+>
+> Note the ironical detail that makes the retraction necessary: the same
+> document already says in the next paragraph that "the offset in this
+> report is delivered by **the drop, not by the gate**". That half was
+> right. It was right about *drop → offset* and wrong about *clamp →
+> drop*, and I did not separate the two at the time.
+
 ```
 dial 5.00 M  ·  grid 3.00 M  ·  clamp=2.99 MS/s  ·  wire=LEGACY
 ```
 
 The dial asks 5.00 MS/s, the hardware produces 3.00 MS/s, and the transport
-clamps at 2.99 MS/s. **The device cannot deliver what the dial asked.** The
-shortfall is absorbed as drops, and a drop lands on whichever channel was
-mid-drain when it happened. From that instant, that channel's `p` is
-permanently ~165 k behind, its mirror's `X0` carries the deficit, and the
-shared render window can only show it as two traces 16 ms apart — for the
-rest of the run, exactly as the user described.
+clamps at 2.99 MS/s. Those three numbers are factual. What follows from them
+is **not** the permanent 16.4 ms step — see the retraction above.
 
 ## What this means for R754
 
@@ -87,10 +112,12 @@ things the table names:
    timeline relative to its sibling. The mirror already has the machinery
    (`MirrorEpoch` breaks on a wire gap); the X origin is the piece that is
    still per-channel.
-2. **The dial must not ask for more than the link can carry.** 5.00 M dial
-   against a 2.99 MS/s clamp is a configuration the UI should mark or
-   refuse, not absorb silently. Every drop that lands is a −1 to `p`, and
-   `p` is permanent.
+2. ~~**The dial must not ask for more than the link can carry.**~~
+   **Downgraded from a diagnosis to a UX nit.** Over-dialing the link is
+   still worth surfacing, but it is *not* the cause of the reported offset
+   and fixing it would not have moved a single trace. Round 1 removed the
+   mechanism that turned a drop into a permanent shift; this item would
+   only have made the resulting drops more visible.
 
 ## Answering «۱۰ مگاسامپل می‌خواد چیکار کنه»
 
