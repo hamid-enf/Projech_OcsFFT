@@ -437,8 +437,11 @@ namespace Enf.OcsFFT.Transport
     public struct EnfSessionFinals
     {
         public uint Produced, Sent, Dropped, AdcPollGapMaxUs;
-        public bool Valid, WideValid;
+        public bool Valid, WideValid, HardwareDiagnosticsValid;
         public ulong Produced64, Sent64, Dropped64, DmaOverruns64;
+        public uint[] AdcOvrLatchObservations, AdcDmaErrorCodes;
+        public uint[] DacUnderrunRecoveries, DacRearmFailures;
+        public uint AdcStageHighWater;
     }
 
     /// <summary>Conservative comparison with legacy 32-bit STOP finals.
@@ -2512,7 +2515,8 @@ namespace Enf.OcsFFT.Transport
                         LastFinals.Sent = ReadU32(response.Body, 4);
                         LastFinals.Dropped = ReadU32(response.Body, 8);
                         LastFinals.Valid = true;
-                        if ((response.Body.Length == 48 || response.Body.Length == 52) && response.Body[12] == 'W'
+                        if ((response.Body.Length == 48 || response.Body.Length == 52
+                                || response.Body.Length == 100) && response.Body[12] == 'W'
                             && response.Body[13] == '6' && response.Body[14] == '4'
                             && response.Body[15] == 1)
                         {
@@ -2532,6 +2536,28 @@ namespace Enf.OcsFFT.Transport
                                 LastFinals.DmaOverruns64 = dma;
                                 if (response.Body.Length >= 52)
                                     LastFinals.AdcPollGapMaxUs = ReadU32(response.Body, 48);
+                                if (response.Body.Length == 100)
+                                {
+                                    if (response.Body[52] == 'H' && response.Body[53] == 'W'
+                                        && response.Body[54] == 'D' && response.Body[55] == 1)
+                                    {
+                                        LastFinals.AdcOvrLatchObservations = new uint[3];
+                                        LastFinals.AdcDmaErrorCodes = new uint[3];
+                                        LastFinals.DacUnderrunRecoveries = new uint[2];
+                                        LastFinals.DacRearmFailures = new uint[2];
+                                        for (int i = 0; i < 3; i++)
+                                            LastFinals.AdcOvrLatchObservations[i] = ReadU32(response.Body, 56 + i * 4);
+                                        for (int i = 0; i < 3; i++)
+                                            LastFinals.AdcDmaErrorCodes[i] = ReadU32(response.Body, 68 + i * 4);
+                                        for (int i = 0; i < 2; i++)
+                                            LastFinals.DacUnderrunRecoveries[i] = ReadU32(response.Body, 80 + i * 4);
+                                        for (int i = 0; i < 2; i++)
+                                            LastFinals.DacRearmFailures[i] = ReadU32(response.Body, 88 + i * 4);
+                                        LastFinals.AdcStageHighWater = ReadU32(response.Body, 96);
+                                        LastFinals.HardwareDiagnosticsValid = true;
+                                    }
+                                    else LastFinals.Valid = false; // unknown/corrupt HWD extension
+                                }
                             }
                             else LastFinals.Valid = false; // contradictory proof, not a legacy STOP
                         }
@@ -2571,6 +2597,25 @@ namespace Enf.OcsFFT.Transport
                         + " dma_overrun=" + LastFinals.DmaOverruns64.ToString(System.Globalization.CultureInfo.InvariantCulture)
                         + " non_dma_drop=" + txDrop.ToString(System.Globalization.CultureInfo.InvariantCulture)
                         + " poll_gap_max_us=" + LastFinals.AdcPollGapMaxUs.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                }
+                if (LastFinals.HardwareDiagnosticsValid)
+                {
+                    Enf.OcsFFT.Core.Log.Warn("ENF hardware diagnostics (STOP ACK): "
+                        + "ADC OVR latch observations CH1/CH2/CH3="
+                        + LastFinals.AdcOvrLatchObservations[0] + "/"
+                        + LastFinals.AdcOvrLatchObservations[1] + "/"
+                        + LastFinals.AdcOvrLatchObservations[2]
+                        + "; ADC DMA ErrorCode CH1/CH2/CH3="
+                        + LastFinals.AdcDmaErrorCodes[0] + "/"
+                        + LastFinals.AdcDmaErrorCodes[1] + "/"
+                        + LastFinals.AdcDmaErrorCodes[2]
+                        + "; DAC underrun recoveries CH1/CH2="
+                        + LastFinals.DacUnderrunRecoveries[0] + "/"
+                        + LastFinals.DacUnderrunRecoveries[1]
+                        + "; DAC rearm failures CH1/CH2="
+                        + LastFinals.DacRearmFailures[0] + "/"
+                        + LastFinals.DacRearmFailures[1]
+                        + "; adc_stage_high_water=" + LastFinals.AdcStageHighWater);
                 }
                 return markerObserved;
             }
