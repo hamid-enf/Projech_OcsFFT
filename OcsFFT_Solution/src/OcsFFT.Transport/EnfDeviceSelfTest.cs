@@ -27,6 +27,8 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Net;
+using System.Net.Sockets;
 using System.Text;
 using Enf.OcsFFT.Core.Capture;
 using System.Threading;
@@ -943,9 +945,158 @@ namespace Enf.OcsFFT.Transport
             }
         }
 
+
+        // R1 UDP ingress: socket reception must not execute parser/device
+        // callbacks. The reader only copies into a bounded FIFO; one dedicated
+        // dispatcher preserves packet order and owns each slot until callbacks
+        // return. These loopback tests pin both the happy path and the overflow
+        // accounting path of the production UdpDatagramSource.
+        private static int ReserveUdpLoopbackPort()
+        {
+            using (var probe = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0)))
+                return ((IPEndPoint)probe.Client.LocalEndPoint).Port;
+        }
+
+        private static byte[] UdpSequencePayload(int sequence)
+        {
+            return new byte[]
+            {
+                (byte)(sequence & 0xFF), (byte)((sequence >> 8) & 0xFF),
+                (byte)((sequence >> 16) & 0xFF), (byte)((sequence >> 24) & 0xFF),
+                0x45, 0x4E, 0x46, 0x53
+            };
+        }
+
+        private static int ReadUdpSequence(byte[] packet, int length)
+        {
+            if (packet == null || length < 4) return -1;
+            return packet[0] | (packet[1] << 8) | (packet[2] << 16) | (packet[3] << 24);
+        }
+
+        private static void CheckUdpDispatchIsolation()
+        {
+            const int packetCount = 128;
+            int callerThread = Thread.CurrentThread.ManagedThreadId;
+            int callbackThread = 0;
+            var received = new List<int>();
+            var receivedGate = new object();
+            int orderedPort = ReserveUdpLoopbackPort();
+            using (var firstCallback = new ManualResetEvent(false))
+            using (var completed = new ManualResetEvent(false))
+            using (var source = new UdpDatagramSource(orderedPort,
+                "127.0.0.1", 256))
+            {
+                source.DatagramReceived += delegate(byte[] packet, int length)
+                {
+                    Interlocked.CompareExchange(ref callbackThread,
+                        Thread.CurrentThread.ManagedThreadId, 0);
+                    int sequence = ReadUdpSequence(packet, length);
+                    bool first = sequence == 0;
+                    lock (receivedGate)
+                    {
+                        received.Add(sequence);
+                        if (received.Count == packetCount) completed.Set();
+                    }
+                    if (first)
+                    {
+                        firstCallback.Set();
+                        // Hold the consumer while the socket reader must keep
+                        // receiving and queueing the remaining packets.
+                        Thread.Sleep(150);
+                    }
+                };
+
+                source.Start();
+                using (var sender = new UdpClient(AddressFamily.InterNetwork))
+                {
+                    IPEndPoint target = new IPEndPoint(IPAddress.Loopback,
+                        orderedPort);
+                    // The test-only source listens on a port selected before
+                    // construction; the helper below records that port.
+                    for (int i = 0; i < packetCount; i++)
+                    {
+                        byte[] packet = UdpSequencePayload(i);
+                        sender.Send(packet, packet.Length, target);
+                        if (i == 0) firstCallback.WaitOne(2000);
+                    }
+                }
+
+                bool allDispatched = completed.WaitOne(5000);
+                source.Stop();
+
+                int[] order;
+                lock (receivedGate) order = received.ToArray();
+                bool ordered = allDispatched && order.Length == packetCount;
+                for (int i = 0; ordered && i < order.Length; i++)
+                    ordered = order[i] == i;
+
+                SelfTest.Check(ordered
+                    && callbackThread != 0 && callbackThread != callerThread
+                    && source.ReceivedDatagrams == packetCount
+                    && source.DispatchedDatagrams == packetCount
+                    && source.QueueDroppedDatagrams == 0
+                    && source.DispatchQueueHighWatermark > 1,
+                    "R1 UDP ingress: socket reader stays independent, FIFO payloads remain ordered and unchanged",
+                    "received=" + source.ReceivedDatagrams
+                        + " dispatched=" + source.DispatchedDatagrams
+                        + " qhigh=" + source.DispatchQueueHighWatermark
+                        + " qdrop=" + source.QueueDroppedDatagrams
+                        + " ordered=" + ordered);
+            }
+
+            // Deliberately block the consumer and use an eight-slot queue.
+            // Overflow is expected here, but it must be counted and the worker
+            // must still drain the retained prefix after the callback resumes.
+            const int overflowPackets = 128;
+            int overflowPort = ReserveUdpLoopbackPort();
+            using (var firstCallback = new ManualResetEvent(false))
+            using (var releaseCallback = new ManualResetEvent(false))
+            using (var source = new UdpDatagramSource(overflowPort, "127.0.0.1", 8))
+            {
+                source.DatagramReceived += delegate(byte[] packet, int length)
+                {
+                    if (ReadUdpSequence(packet, length) == 0)
+                    {
+                        firstCallback.Set();
+                        releaseCallback.WaitOne(5000);
+                    }
+                };
+
+                source.Start();
+                using (var sender = new UdpClient(AddressFamily.InterNetwork))
+                {
+                    var target = new IPEndPoint(IPAddress.Loopback, overflowPort);
+                    byte[] first = UdpSequencePayload(0);
+                    sender.Send(first, first.Length, target);
+                    bool consumerBlocked = firstCallback.WaitOne(2000);
+                    for (int i = 1; i < overflowPackets; i++)
+                    {
+                        byte[] packet = UdpSequencePayload(i);
+                        sender.Send(packet, packet.Length, target);
+                    }
+                    Thread.Sleep(100);
+                    int highWater = source.DispatchQueueHighWatermark;
+                    long dropped = source.QueueDroppedDatagrams;
+                    releaseCallback.Set();
+                    source.Stop();
+
+                    SelfTest.Check(consumerBlocked && highWater == 8 && dropped > 0
+                        && source.DispatchQueueDepth == 0
+                        && source.DispatchedDatagrams > 0
+                        && source.ReceivedDatagrams == overflowPackets,
+                        "R1 UDP ingress: queue saturation is bounded, counted, and retained packets drain after release",
+                        "received=" + source.ReceivedDatagrams
+                            + " dispatched=" + source.DispatchedDatagrams
+                            + " qhigh=" + highWater + " qdrop=" + dropped
+                            + " depth=" + source.DispatchQueueDepth);
+                }
+            }
+        }
+
         public static void Run()
         {
             SelfTest.Section("Transport/ENF device (R248)");
+            CheckUdpDispatchIsolation();
             var pacingBoard = new FakeEnfBoard();
             using (var clockOwner = new EnfDevice(pacingBoard, pacingBoard.Source, null))
             {
