@@ -97,6 +97,26 @@ because the alternative is a throw on the acquisition feed.
 
 ---
 
+## Do NOT "fix" the other three sites
+
+Four places in `NativeScopeChart` read a skew field. Only **one** was wrong.
+The group centre must be counted exactly once, and the static path already
+carries it inside `t0`:
+
+| path | reads | correct? |
+|---|---|---|
+| `SetLineData` origin (line 918) | `_lineUserSkewSeconds` | **yes** — `t0` already includes `_displayGroupCenterSeconds` (`OscilloscopeWindow` 5551, 8206); adding it again would double it |
+| `SetCaptureSparseData` (1077) | `_lineUserSkewSeconds` | **yes** — same reason |
+| `MirrorXLocked` (3748) | `_lineSkewSeconds` | **this was the bug** — the live feed carries `XOffset[ch] + groupCentreR634` into `tSkew`, which becomes `_lineSkewSeconds` at 1375 |
+| `MirrorXLocked` fallback (3765) | `_lineSkewSeconds` | **yes** — already correct |
+
+The asymmetry is deliberate: the static path receives its group centre through
+the caller's `t0`, the live path receives it through `tSkew`. Both must land
+in X exactly once. A future edit that "unifies" these four reads would
+double-count the static trace.
+
+---
+
 ## Check-count reconciliation (an open question, not a solved one)
 
 `report.txt:1706` (the R753 build) says `Self-test: passed 8077, failed 0`.
