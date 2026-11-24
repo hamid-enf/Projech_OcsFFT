@@ -101,29 +101,42 @@ namespace Enf.OcsFFT.Transport
     /// counted and dropped BEFORE the parser — never surfaced).</summary>
     public sealed class UdpDatagramSource : IEnfDatagramSource, IEnfDatagramDiagnostics
     {
+        // One producer (the socket reader), one consumer (the dispatcher).
+        // The board contract caps every IPv4 UDP payload at 1472 bytes.
+        // 4096 fixed slots therefore cost about 5.75 MiB and absorb roughly
+        // half a second of the measured ~7.5 kdatagrams/s stream.
+        private const int DefaultDispatchQueueCapacity = 4096;
+
         private readonly int _listenPort;
+        private readonly int _dispatchQueueCapacity;
         private UdpClient _client;
         private Thread _thread;
-        // R55 (S1-14, the A/B arm's pump half): THE PUMP IS
-        // ALLOCATION-FREE AT STEADY STATE. UdpClient.Receive allocated
-        // an exact-size byte[] + an IPEndPoint snapshot per datagram
-        // (~16.5k objects/s at the report's 5.5k datagrams/s — the
-        // allocations the SciChart autopsy saw bordering the damage).
-        // Socket.ReceiveFrom into ONE pre-allocated 65507-byte buffer
-        // (65535 - 20 IP - 8 UDP: every valid IPv4 UDP datagram fits;
-        // a bigger one is impossible on the wire — a hostile local
-        // jumbogram lands WSAEMSGSIZE, the existing counted-error law)
-        // with a REUSED remote EndPoint (mutated in place): zero
-        // steady-state allocations. The event carries the LENGTH.
+        private Thread _dispatchThread;
+
+        // The receive buffer is owned exclusively by ReceiveLoop. The parser
+        // never sees it: each accepted packet is copied into a preallocated
+        // queue slot, whose bytes remain stable until every subscriber returns.
         private readonly byte[] _rxBuffer = new byte[65535 - 20 - 8];
         private System.Net.EndPoint _rxRemote =
             new IPEndPoint(IPAddress.Any, 0);
         private volatile bool _stopRequested;
         private readonly object _lifecycleGate = new object();
+
+        private readonly object _dispatchGate = new object();
+        private byte[][] _dispatchBuffers;
+        private int[] _dispatchLengths;
+        private long[] _dispatchEnqueuedTicks;
+        private int _dispatchHead;
+        private int _dispatchTail;
+        private int _dispatchCount;            // includes the in-flight head slot
+        private int _dispatchQueuedBytes;      // includes the in-flight head slot
+        private int _dispatchQueueHighWatermark;
+        private int _dispatchQueueHighWaterBytes;
+        private bool _dispatchStopRequested;
+
         /// <summary>R613: the UDP receive buffer the OS actually granted, in
         /// bytes, read back after the request. 0 = not started, -1 = the
-        /// read-back itself failed. A value far below the requested 16 MiB
-        /// means the kernel is the narrowest point in the whole stream.</summary>
+        /// read-back itself failed.</summary>
         public int ReceiveBufferBytes { get { return _receiveBufferBytes; } }
         private int _receiveBufferBytes;
 
@@ -132,18 +145,33 @@ namespace Enf.OcsFFT.Transport
         private int _consecutiveReceiveFaults;
         private long _handlerFaults;
         private long _diagnosticHandlerFaults;
+        private long _foreignDatagrams;
+        private long _receivedDatagrams;
+        private long _receivedBytes;
+        private long _pinnedDatagrams;
+        private long _queuedDatagrams;
+        private long _dispatchedDatagrams;
+        private long _queueDroppedDatagrams;
+        private long _queueDroppedBytes;
+        private long _oversizeDatagrams;
+        private long _queueWaitTotalTicks;
+        private long _queueWaitSamples;
+        private long _queueWaitMaxMicroseconds;
+
         private readonly object _datagramHandlerGate = new object();
         private Action<byte[], int> _datagramHandlers;
         private volatile Action<byte[], int>[] _datagramHandlerSnapshot = new Action<byte[], int>[0];
 
         // Build the immutable invocation list only when subscriptions change,
-        // never for each packet. A throwing listener must not suppress later
-        // listeners, and the reused buffer still never leaves this call.
+        // never for each packet. Each subscriber receives the slot buffer only
+        // for the duration of this callback; the slot is not reused until all
+        // subscribers have returned.
         public event Action<byte[], int> DatagramReceived
         {
             add { lock (_datagramHandlerGate) { _datagramHandlers += value; RefreshHandlers(); } }
             remove { lock (_datagramHandlerGate) { _datagramHandlers -= value; RefreshHandlers(); } }
         }
+
         private void RefreshHandlers()
         {
             Delegate[] list = _datagramHandlers == null ? new Delegate[0] : _datagramHandlers.GetInvocationList();
@@ -155,55 +183,123 @@ namespace Enf.OcsFFT.Transport
         /// <summary>Callback exceptions since this source instance was created;
         /// long.MaxValue is a lower bound. This is not a loss count.</summary>
         public long HandlerFaults { get { return Interlocked.Read(ref _handlerFaults); } }
-        /// <summary>Faults in diagnostic observers, not datagrams or samples lost.</summary>
+
         public long DiagnosticHandlerFaults { get { return Interlocked.Read(ref _diagnosticHandlerFaults); } }
         public event Action<Exception, Action<byte[], int>, int, uint, long> HandlerFault;
         public event Action<Exception> ReceiveFailed;
 
-        /// <summary>Transient receive errors the pump survived (ICMP
-        /// resets and friends) — 0 on a healthy wire.</summary>
+        /// <summary>Transient receive errors the pump survived.</summary>
         public int ReceiveErrors { get { return Volatile.Read(ref _receiveErrors); } }
 
-        // R86 (S17d-01, his V2 report: «جریان UDP از هر فرستنده‌ای پذیرفته
-        // می‌شود»): FOREIGN datagrams — senders that are not the pinned
-        // board. Counted and named, never silently dropped: a flood or a
-        // spoofer is VISIBLE in the diagnostics, and it never reaches the
-        // parser.
-        private long _foreignDatagrams;
+        /// <summary>Datagrams read from the socket, including foreign senders.</summary>
+        public long ReceivedDatagrams { get { return Interlocked.Read(ref _receivedDatagrams); } }
 
-        /// <summary>R86: how many datagrams arrived from a sender that is
-        /// not the pinned board (a flood, a spoofer, a mis-wired second
-        /// board). They are dropped at the pump's door — the handler never
-        /// sees them — and COUNTED here: the honest counter.</summary>
+        /// <summary>UDP payload bytes read from the socket, including foreign senders.</summary>
+        public long ReceivedBytes { get { return Interlocked.Read(ref _receivedBytes); } }
+
+        /// <summary>Datagrams received from the pinned board address.</summary>
+        public long PinnedDatagrams { get { return Interlocked.Read(ref _pinnedDatagrams); } }
+
+        /// <summary>Datagrams copied into the dispatch queue.</summary>
+        public long QueuedDatagrams { get { return Interlocked.Read(ref _queuedDatagrams); } }
+
+        /// <summary>Datagrams whose callbacks completed on the dispatch worker.</summary>
+        public long DispatchedDatagrams { get { return Interlocked.Read(ref _dispatchedDatagrams); } }
+
+        /// <summary>Board datagrams rejected because the bounded dispatch queue was full,
+        /// shutdown had begun, or the packet exceeded the ENF MTU contract.</summary>
+        public long QueueDroppedDatagrams { get { return Interlocked.Read(ref _queueDroppedDatagrams); } }
+
+        public long QueueDroppedBytes { get { return Interlocked.Read(ref _queueDroppedBytes); } }
+
+        /// <summary>Packets from the pinned address that violated the firmware's
+        /// ENF_MTU_PAYLOAD=1472 contract.</summary>
+        public long OversizeDatagrams { get { return Interlocked.Read(ref _oversizeDatagrams); } }
+
+        public int DispatchQueueDepth
+        {
+            get { lock (_dispatchGate) { return _dispatchCount; } }
+        }
+
+        public int DispatchQueueHighWatermark
+        {
+            get { lock (_dispatchGate) { return _dispatchQueueHighWatermark; } }
+        }
+
+        public int DispatchQueueHighWaterBytes
+        {
+            get { lock (_dispatchGate) { return _dispatchQueueHighWaterBytes; } }
+        }
+
+        public long DispatchQueueWaitMaxMicroseconds
+        {
+            get { return Interlocked.Read(ref _queueWaitMaxMicroseconds); }
+        }
+
+        public long DispatchQueueWaitMeanMicroseconds
+        {
+            get
+            {
+                long samples = Interlocked.Read(ref _queueWaitSamples);
+                long ticks = Interlocked.Read(ref _queueWaitTotalTicks);
+                if (samples <= 0 || ticks <= 0) return 0;
+                return (long)((ticks * 1000000.0 / System.Diagnostics.Stopwatch.Frequency) / samples);
+            }
+        }
+
+        /// <summary>R86: how many datagrams arrived from a sender that is not
+        /// the pinned board. Foreign traffic is counted and never reaches parser.</summary>
         public long ForeignDatagrams { get { return Interlocked.Read(ref _foreignDatagrams); } }
 
-        /// <summary>R86: the pinned board's ADDRESS (the pin is
-        /// address-only — the firmware's source port is its own business,
-        /// and the pump never consults it).</summary>
-        private readonly System.Net.IPAddress _pinAddress;
+        /// <summary>The board's IPv4 source-address pin.</summary>
+        private readonly IPAddress _pinAddress;
 
-        /// <summary>R86 (S17d-01): FAIL-CLOSED — the source is constructed
-        /// WITH the board's address, and a source without a pin is an
-        /// OPEN LISTENER: it is never born (null/blank refuses; a
-        /// non-IPv4 string refuses). The default wiring is the documented
-        /// bench pair — the PC at 192.168.137.1, the device at
-        /// 192.168.137.2 (Settings' DestIp is where the board must SEND
-        /// TO; SourceIp is where the stream must come FROM).</summary>
         public UdpDatagramSource(int listenPort, string sourceIp)
+            : this(listenPort, sourceIp, DefaultDispatchQueueCapacity)
         {
+        }
+
+        // Small queue capacities are exposed only to this assembly's tests so
+        // queue-full accounting can be exercised without thousands of packets.
+        internal UdpDatagramSource(int listenPort, string sourceIp, int dispatchQueueCapacity)
+        {
+            if (dispatchQueueCapacity < 2)
+                throw new ArgumentOutOfRangeException("dispatchQueueCapacity", "Dispatch queue capacity must be at least two.");
             _listenPort = listenPort;
+            _dispatchQueueCapacity = dispatchQueueCapacity;
             if (string.IsNullOrEmpty(sourceIp))
             {
                 throw new ArgumentNullException("sourceIp",
                     "The stream source needs the board's address — an unpinned listener is an open door (fail-closed).");
             }
-            System.Net.IPAddress pin;
-            if (!System.Net.IPAddress.TryParse(sourceIp.Trim(), out pin)
-                || pin.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork)
+            IPAddress pin;
+            if (!IPAddress.TryParse(sourceIp.Trim(), out pin)
+                || pin.AddressFamily != AddressFamily.InterNetwork)
             {
                 throw new ArgumentException("The stream pin must be the board's IPv4 address, got '" + sourceIp + "'.");
             }
             _pinAddress = pin;
+        }
+
+        private void AllocateDispatchQueue()
+        {
+            var buffers = new byte[_dispatchQueueCapacity][];
+            for (int i = 0; i < buffers.Length; i++)
+                buffers[i] = new byte[EnfProtocol.MaxUdpDatagramBytes];
+
+            lock (_dispatchGate)
+            {
+                _dispatchBuffers = buffers;
+                _dispatchLengths = new int[_dispatchQueueCapacity];
+                _dispatchEnqueuedTicks = new long[_dispatchQueueCapacity];
+                _dispatchHead = 0;
+                _dispatchTail = 0;
+                _dispatchCount = 0;
+                _dispatchQueuedBytes = 0;
+                _dispatchQueueHighWatermark = 0;
+                _dispatchQueueHighWaterBytes = 0;
+                _dispatchStopRequested = false;
+            }
         }
 
         public void Start()
@@ -211,29 +307,19 @@ namespace Enf.OcsFFT.Transport
             lock (_lifecycleGate)
             {
                 if (_started) return;
-                // Stop is bounded and a callback may still own the reused
-                // buffer after its 500 ms join. Never start a second pump on
-                // the same buffer/client until the old thread actually exits.
-                if (_thread != null && _thread.IsAlive)
-                    throw new InvalidOperationException("The previous UDP receive callback has not exited; retry after it finishes.");
+                // Never overlap an old receive or dispatch worker. A callback
+                // may still own a queue slot after a bounded Stop join.
+                if ((_thread != null && _thread.IsAlive)
+                    || (_dispatchThread != null && _dispatchThread.IsAlive))
+                    throw new InvalidOperationException("The previous UDP receive/dispatch worker has not exited; retry after it finishes.");
+
                 _receiveBufferBytes = 0;
                 UdpClient client = null;
+                bool dispatchStarted = false;
                 try
                 {
+                    AllocateDispatchQueue();
                     client = new UdpClient(new IPEndPoint(IPAddress.Any, _listenPort));
-                    // R613: ASK, THEN READ BACK. A setter that silently does
-                    // nothing is the worst kind. Windows caps SO_RCVBUF at the
-                    // stack's maximum and reports success either way, so a
-                    // request for 16 MiB can quietly leave the default 64 KiB
-                    // in place -- which holds only ~47 of our 1412-byte push
-                    // datagrams, i.e. about 21 ms of a 3 MB/s stream. A host
-                    // stall past that silently discards datagrams in the
-                    // kernel, where no counter of ours can see them.
-                    //
-                    // The audit put the observed ~18.3 ms seam period and a
-                    // 64 KiB buffer within 1 % of each other, so this one
-                    // read-back is the measurement that confirms or kills that
-                    // whole hypothesis. Publish it; never assume it.
                     client.Client.ReceiveBufferSize = 16 * 1024 * 1024;
                     try { _receiveBufferBytes = client.Client.ReceiveBufferSize; }
                     catch (Exception) { _receiveBufferBytes = -1; }
@@ -242,20 +328,25 @@ namespace Enf.OcsFFT.Transport
                         client.Client.IOControl(unchecked((int)0x9800000C),
                             new byte[] { 0, 0, 0, 0 }, null); // SIO_UDP_CONNRESET = FALSE
                     }
-                    catch (Exception) { } // unsupported stacks keep their default
+                    catch (Exception) { }
+
                     _client = client;
                     _stopRequested = false;
                     _consecutiveReceiveFaults = 0;
+
+                    _dispatchThread = new Thread(DispatchLoop);
+                    _dispatchThread.IsBackground = true;
+                    _dispatchThread.Priority = ThreadPriority.AboveNormal;
+                    _dispatchThread.Name = "ENF stream dispatcher (UDP " + _listenPort + ")";
+                    _dispatchThread.Start();
+                    dispatchStarted = true;
+
                     _thread = new Thread(ReceiveLoop);
                     _thread.IsBackground = true;
-                    // The socket has a finite OS buffer even at its requested
-                    // 16 MiB. A CPU-heavy chart fold must not pre-empt the
-                    // only reader until the kernel silently drops UDP. Keep
-                    // receive above UI/worker priority, never real-time;
-                    // it still yields on blocking ReceiveFrom and the
-                    // measured callback/queue work retains its own bounds.
+                    // Socket ingress stays high priority and performs only
+                    // sender validation plus one bounded buffer copy.
                     _thread.Priority = ThreadPriority.AboveNormal;
-                    _thread.Name = "ENF stream plane (UDP " + _listenPort + ")";
+                    _thread.Name = "ENF stream receive (UDP " + _listenPort + ")";
                     _thread.Start();
                     _started = true;
                 }
@@ -263,6 +354,10 @@ namespace Enf.OcsFFT.Transport
                 {
                     _stopRequested = true;
                     if (client != null) { try { client.Close(); } catch (Exception) { } }
+                    if (dispatchStarted) RequestDispatchStop();
+                    if (_dispatchThread != null && _dispatchThread.IsAlive
+                        && _dispatchThread != Thread.CurrentThread)
+                        _dispatchThread.Join(1000);
                     _client = null;
                     throw;
                 }
@@ -272,27 +367,78 @@ namespace Enf.OcsFFT.Transport
         public void Stop()
         {
             UdpClient client;
-            Thread thread;
+            Thread receiveThread;
+            Thread dispatchThread;
+            bool wasStarted;
             lock (_lifecycleGate)
             {
-                if (!_started) return;
+                receiveThread = _thread;
+                dispatchThread = _dispatchThread;
+                wasStarted = _started;
+                if (!wasStarted
+                    && (receiveThread == null || !receiveThread.IsAlive)
+                    && (dispatchThread == null || !dispatchThread.IsAlive))
+                    return;
                 _stopRequested = true;
                 _started = false;
                 client = _client;
-                thread = _thread;
             }
+
             if (client != null) { try { client.Close(); } catch (Exception) { } }
-            // Never hold the lifecycle gate while waiting: a callback may
-            // itself call Stop. A late callback still owns its thread and
-            // Start above refuses to overlap it.
-            if (thread != null && thread.IsAlive && thread != Thread.CurrentThread)
-                thread.Join(500);
+
+            // ReceiveLoop signals the dispatcher only after its final possible
+            // enqueue. The dispatcher then drains the retained FIFO before exit.
+            if (receiveThread != null && receiveThread.IsAlive
+                && receiveThread != Thread.CurrentThread)
+                receiveThread.Join(1500);
+
+            if (receiveThread == null || !receiveThread.IsAlive)
+                RequestDispatchStop();
+
+            if (dispatchThread != null && dispatchThread.IsAlive
+                && dispatchThread != Thread.CurrentThread)
+                dispatchThread.Join(2000);
+
+            if (receiveThread == null || !receiveThread.IsAlive)
+            {
+                lock (_lifecycleGate)
+                {
+                    if (object.ReferenceEquals(_thread, receiveThread))
+                        _client = null;
+                }
+            }
+
+            if (wasStarted)
+            {
+                int depth = DispatchQueueDepth;
+                string line = "UDP ingress lifetime — rcvbuf=" + ReceiveBufferBytes
+                    + " B rx=" + ReceivedDatagrams + " dg/" + ReceivedBytes + " B"
+                    + " pinned=" + PinnedDatagrams
+                    + " queued=" + QueuedDatagrams
+                    + " dispatched=" + DispatchedDatagrams
+                    + " qdrop=" + QueueDroppedDatagrams + " dg/" + QueueDroppedBytes + " B"
+                    + " oversize=" + OversizeDatagrams
+                    + " qdepth=" + depth
+                    + " qhigh=" + DispatchQueueHighWatermark + " dg/"
+                    + DispatchQueueHighWaterBytes + " B"
+                    + " qwait=max " + DispatchQueueWaitMaxMicroseconds
+                    + " us/mean " + DispatchQueueWaitMeanMicroseconds + " us";
+                if (depth != 0) Enf.OcsFFT.Core.Log.Warn(line + " — dispatcher still has pending data");
+                else Enf.OcsFFT.Core.Log.Info(line);
+            }
         }
 
         public void Dispose() { Stop(); }
 
-        // Used for socket AND unexpected errors: a persistent failure must
-        // not spin at 100% CPU or leave a seemingly live pump indefinitely.
+        private void RequestDispatchStop()
+        {
+            lock (_dispatchGate)
+            {
+                _dispatchStopRequested = true;
+                Monitor.PulseAll(_dispatchGate);
+            }
+        }
+
         private bool HandleReceiveFailure(Exception ex)
         {
             if (_stopRequested) return false;
@@ -317,15 +463,17 @@ namespace Enf.OcsFFT.Transport
             return !_stopRequested;
         }
 
-        private void NoteHandlerFault(Exception ex, Action<byte[], int> handler, int length)
+        private void NoteHandlerFault(Exception ex, Action<byte[], int> handler,
+                                      byte[] packet, int length)
         {
             long faults = EnfFaultCounters.Increment(ref _handlerFaults);
             int sid = -1; uint dseq = 0;
-            if (length >= 12 && _rxBuffer[0] == 0x45 && _rxBuffer[1] == 0x4e
-                && _rxBuffer[2] == 0x46 && _rxBuffer[3] == 0x53)
+            if (packet != null && length >= 12 && length <= packet.Length
+                && packet[0] == 0x45 && packet[1] == 0x4e
+                && packet[2] == 0x46 && packet[3] == 0x53)
             {
-                sid = _rxBuffer[5];
-                dseq = EnfProtocol.ReadU32(_rxBuffer, 8);
+                sid = packet[5];
+                dseq = EnfProtocol.ReadU32(packet, 8);
             }
             if (faults == 1 || (faults != long.MaxValue && faults % 1000 == 0))
                 Enf.OcsFFT.Core.Log.Error("UDP handler fault #" + faults
@@ -348,48 +496,172 @@ namespace Enf.OcsFFT.Transport
                 Enf.OcsFFT.Core.Log.Error("UDP " + kind + " diagnostic observer fault #" + count, ex);
         }
 
-        private void ReceiveLoop()
+        private bool TryEnqueueDatagram(byte[] packet, int length)
         {
-            while (!_stopRequested)
+            if (length <= 0) return true;
+            if (length > EnfProtocol.MaxUdpDatagramBytes)
             {
-                int received;
-                try
+                Interlocked.Increment(ref _oversizeDatagrams);
+                return false;
+            }
+
+            lock (_dispatchGate)
+            {
+                if (_dispatchStopRequested || _dispatchCount >= _dispatchQueueCapacity)
+                    return false;
+
+                int slot = _dispatchTail;
+                Buffer.BlockCopy(packet, 0, _dispatchBuffers[slot], 0, length);
+                _dispatchLengths[slot] = length;
+                _dispatchEnqueuedTicks[slot] = System.Diagnostics.Stopwatch.GetTimestamp();
+                _dispatchTail = (slot + 1) % _dispatchQueueCapacity;
+                _dispatchCount++;
+                _dispatchQueuedBytes += length;
+                if (_dispatchCount > _dispatchQueueHighWatermark)
+                    _dispatchQueueHighWatermark = _dispatchCount;
+                if (_dispatchQueuedBytes > _dispatchQueueHighWaterBytes)
+                    _dispatchQueueHighWaterBytes = _dispatchQueuedBytes;
+                Interlocked.Increment(ref _queuedDatagrams);
+                Monitor.Pulse(_dispatchGate);
+                return true;
+            }
+        }
+
+        private void NoteQueueDrop(int length)
+        {
+            long dropped = Interlocked.Increment(ref _queueDroppedDatagrams);
+            if (length > 0) Interlocked.Add(ref _queueDroppedBytes, length);
+            if (dropped == 1 || (dropped != long.MaxValue && dropped % 1000 == 0))
+            {
+                Enf.OcsFFT.Core.Log.Warn("UDP dispatch queue full/closed — dropped "
+                    + dropped + " pinned datagram(s); queue depth=" + DispatchQueueDepth
+                    + ", this packet=" + length + " B");
+            }
+        }
+
+        private static void UpdateMaximum(ref long target, long value)
+        {
+            long old = Interlocked.Read(ref target);
+            while (value > old)
+            {
+                long seen = Interlocked.CompareExchange(ref target, value, old);
+                if (seen == old) return;
+                old = seen;
+            }
+        }
+
+        private void DispatchLoop()
+        {
+            try
+            {
+                while (true)
                 {
-                    // R55: into the pre-allocated buffer, the EndPoint
-                    // reused — no byte[], no IPEndPoint snapshot.
-                    received = _client.Client.ReceiveFrom(
-                        _rxBuffer, 0, _rxBuffer.Length, SocketFlags.None,
-                        ref _rxRemote);
-                }
-                catch (Exception ex)
-                {
-                    if (!HandleReceiveFailure(ex)) break;
-                    continue;
-                }
-                _consecutiveReceiveFaults = 0;
-                // R86 (S17d-01): THE SENDER PIN — before anything else
-                // touches the datagram. The pump compares ADDRESSES only
-                // (the firmware's source port is its own business); a
-                // foreign sender is counted and dropped at the door, so a
-                // spoofer with the right magic/version/sid never reaches
-                // the parser (his second-computer test). One compare per
-                // datagram — the R55 allocation-free shape is untouched.
-                var from = _rxRemote as IPEndPoint;
-                if (from == null || !from.Address.Equals(_pinAddress))
-                {
-                    Interlocked.Increment(ref _foreignDatagrams);   // counted and named, never silent
-                    continue;
-                }
-                Action<byte[], int>[] handlers = _datagramHandlerSnapshot;
-                if (received > 0)
-                {
+                    int slot;
+                    int length;
+                    long enqueuedTicks;
+                    lock (_dispatchGate)
+                    {
+                        while (_dispatchCount == 0 && !_dispatchStopRequested)
+                            Monitor.Wait(_dispatchGate);
+                        if (_dispatchCount == 0 && _dispatchStopRequested)
+                            break;
+
+                        // Keep the head slot occupied until all callbacks have
+                        // returned. The producer cannot wrap and overwrite this
+                        // packet while the parser is still reading it.
+                        slot = _dispatchHead;
+                        length = _dispatchLengths[slot];
+                        enqueuedTicks = _dispatchEnqueuedTicks[slot];
+                    }
+
+                    long now = System.Diagnostics.Stopwatch.GetTimestamp();
+                    long waitTicks = now >= enqueuedTicks ? now - enqueuedTicks : 0;
+                    long waitUs = (long)(waitTicks * 1000000.0
+                        / System.Diagnostics.Stopwatch.Frequency);
+                    Interlocked.Add(ref _queueWaitTotalTicks, waitTicks);
+                    EnfFaultCounters.Increment(ref _queueWaitSamples);
+                    UpdateMaximum(ref _queueWaitMaxMicroseconds, waitUs);
+
+                    byte[] packet = _dispatchBuffers[slot];
+                    Action<byte[], int>[] handlers = _datagramHandlerSnapshot;
                     for (int i = 0; i < handlers.Length; i++)
                     {
-                        // The shared buffer is valid ONLY inside this call.
-                        try { handlers[i](_rxBuffer, received); }
-                        catch (Exception ex) { NoteHandlerFault(ex, handlers[i], received); }
+                        try { handlers[i](packet, length); }
+                        catch (Exception ex) { NoteHandlerFault(ex, handlers[i], packet, length); }
+                    }
+                    Interlocked.Increment(ref _dispatchedDatagrams);
+
+                    lock (_dispatchGate)
+                    {
+                        _dispatchLengths[slot] = 0;
+                        _dispatchEnqueuedTicks[slot] = 0;
+                        _dispatchQueuedBytes -= length;
+                        _dispatchHead = (_dispatchHead + 1) % _dispatchQueueCapacity;
+                        _dispatchCount--;
+                        Monitor.PulseAll(_dispatchGate);
                     }
                 }
+            }
+            catch (Exception ex)
+            {
+                Enf.OcsFFT.Core.Log.Error("UDP dispatch worker stopped unexpectedly", ex);
+                _stopRequested = true;
+                UdpClient client = _client;
+                if (client != null) { try { client.Close(); } catch (Exception) { } }
+                var failed = ReceiveFailed;
+                if (failed != null)
+                {
+                    foreach (Action<Exception> observer in failed.GetInvocationList())
+                    {
+                        try { observer(ex); }
+                        catch (Exception observerError) { NoteDiagnosticObserverFault("dispatch failure", observerError); }
+                    }
+                }
+            }
+        }
+
+        private void ReceiveLoop()
+        {
+            UdpClient client = _client;
+            try
+            {
+                while (!_stopRequested)
+                {
+                    int received;
+                    try
+                    {
+                        received = client.Client.ReceiveFrom(
+                            _rxBuffer, 0, _rxBuffer.Length, SocketFlags.None,
+                            ref _rxRemote);
+                    }
+                    catch (Exception ex)
+                    {
+                        if (!HandleReceiveFailure(ex)) break;
+                        continue;
+                    }
+                    _consecutiveReceiveFaults = 0;
+                    if (received <= 0) continue;
+
+                    Interlocked.Increment(ref _receivedDatagrams);
+                    Interlocked.Add(ref _receivedBytes, received);
+
+                    var from = _rxRemote as IPEndPoint;
+                    if (from == null || !from.Address.Equals(_pinAddress))
+                    {
+                        Interlocked.Increment(ref _foreignDatagrams);
+                        continue;
+                    }
+
+                    Interlocked.Increment(ref _pinnedDatagrams);
+                    if (!TryEnqueueDatagram(_rxBuffer, received))
+                        NoteQueueDrop(received);
+                }
+            }
+            finally
+            {
+                // This is the final producer action. The consumer exits only
+                // after the receive loop can no longer enqueue another packet.
+                RequestDispatchStop();
             }
         }
     }
