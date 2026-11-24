@@ -18,9 +18,9 @@ Channel2 in CubeMX so each ADC engine has an independent MDMA channel:
 
 | ADC engine | MDMA channel | Default generated handle expected by ENF |
 |---|---|---|
-| CH1 / ADC1 | MDMA Channel0 | `hmdma_mdma_channel0_sw_0` |
+| CH1 / ADC3 | MDMA Channel0 | `hmdma_mdma_channel0_sw_0` |
 | CH2 / ADC2 | MDMA Channel1 | `hmdma_mdma_channel1_sw_0` |
-| CH3 / ADC3 | MDMA Channel2 | `hmdma_mdma_channel2_sw_0` |
+| CH3 / ADC1 | MDMA Channel2 | `hmdma_mdma_channel2_sw_0` |
 
 These are CubeMX-generated C handle names, not hard-coded peripheral
 register addresses. Check the actual generated `mdma.h` after code
@@ -95,9 +95,11 @@ ENF_ADC_STAGE_USE_MDMA
 Do not add it to the host test target. With the symbol absent, the code uses
 the original synchronous CPU-copy path and has no dependency on `mdma.h`.
 With it present, ENF checks all three handles and the critical run-time
-configuration (software request, block-transfer mode, 16-bit incrementing
-source/destination, preserved endianness and right-aligned data) at
-initialization. If any check fails, it prints an MDMA-unavailable diagnostic
+configuration (software request, block-transfer mode, High/Very High
+priority, 16-bit incrementing source/destination, preserved endianness,
+right-aligned data, supported burst sizes and a buffer length large enough
+for both bursts) at initialization. If any check fails, it prints an
+MDMA-unavailable diagnostic
 and retains the CPU fallback.
 
 The implementation transfers cache-line-aligned bulk spans asynchronously.
