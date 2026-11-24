@@ -3383,26 +3383,6 @@ namespace Enf.OcsFFT.Transport
                         }
                     }
                 }
-                if (eos.HardwareDiagnosticsValid)
-                {
-                    Enf.OcsFFT.Core.Log.Warn("ENF hardware diagnostics: "
-                        + "ADC OVR latch observations CH1/CH2/CH3="
-                        + eos.AdcOvrLatchObservations[0] + "/"
-                        + eos.AdcOvrLatchObservations[1] + "/"
-                        + eos.AdcOvrLatchObservations[2]
-                        + "; ADC DMA ErrorCode CH1/CH2/CH3="
-                        + eos.AdcDmaErrorCodes[0] + "/"
-                        + eos.AdcDmaErrorCodes[1] + "/"
-                        + eos.AdcDmaErrorCodes[2]
-                        + "; DAC underrun recoveries CH1/CH2="
-                        + eos.DacUnderrunRecoveries[0] + "/"
-                        + eos.DacUnderrunRecoveries[1]
-                        + "; DAC rearm failures CH1/CH2="
-                        + eos.DacRearmFailures[0] + "/"
-                        + eos.DacRearmFailures[1]
-                        + "; adc_poll_gap_max_us=" + eos.AdcPollGapMaxUs
-                        + "; adc_stage_high_water=" + eos.AdcStageHighWater);
-                }
                 if (wireTap.Length != 0) PublishWireLine(wireTap, eosWireLine);
             }
             if (gapWireLine != null && wireTap.Length != 0)
