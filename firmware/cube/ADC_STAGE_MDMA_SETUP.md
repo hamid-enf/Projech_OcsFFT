@@ -18,9 +18,9 @@ Channel2 in CubeMX so each ADC engine has an independent MDMA channel:
 
 | ADC engine | MDMA channel | Default generated handle expected by ENF |
 |---|---|---|
-| CH1 / ADC3 | MDMA Channel0 | `hmdma_mdma_channel0_sw_0` |
+| CH1 / ADC1 | MDMA Channel0 | `hmdma_mdma_channel0_sw_0` |
 | CH2 / ADC2 | MDMA Channel1 | `hmdma_mdma_channel1_sw_0` |
-| CH3 / ADC1 | MDMA Channel2 | `hmdma_mdma_channel2_sw_0` |
+| CH3 / ADC3 | MDMA Channel2 | `hmdma_mdma_channel2_sw_0` |
 
 These are CubeMX-generated C handle names, not hard-coded peripheral
 register addresses. Check the actual generated `mdma.h` after code
