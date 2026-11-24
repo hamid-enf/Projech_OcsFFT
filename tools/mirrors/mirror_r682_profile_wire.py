@@ -178,7 +178,7 @@ for fn, site in (("adc_stage_copy_span", "ENF_PROF_ADC_STAGE_COPY"),
                  ("adc_invalidate_aligned", "ENF_PROF_ADC_CACHE_INVALIDATE"),
                  ("port_engine_status64", "ENF_PROF_ADC_STATUS_POLL"),
                  ("port_engine_sample_raw_block", "ENF_PROF_ADC_RAW_BLOCK")):
-    m = re.search(r"static\\s+[^{;]+\\b%s\\s*\\([^;]*?\\)\\s*\\{(.*?)(?=\\n\\})" % fn,
+    m = re.search(r"static\s+[^{;]+\b%s\s*\([^;]*?\)\s*\{(.*?)(?=\n\})" % fn,
                   PORT_C, re.S)
     check(m is not None and site in m.group(1),
           "%s is not bracketed by %s" % (fn, site))
