@@ -42,6 +42,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Threading;
 
 namespace Enf.OcsFFT.Core.Signals
 {
@@ -73,14 +74,93 @@ namespace Enf.OcsFFT.Core.Signals
     }
 
     /// <summary>
-    /// The single time axis shared by every analog line of one acquisition
-    /// session. Immutable once published: callers get a snapshot, and the
-    /// snapshot is what the render and the census read.
-    ///
-    /// NOT thread-safe by design — the owner holds one lock and publishes
-    /// whole snapshots, so a reader never sees a half-updated axis (the
-    /// half-updated axis is exactly how per-channel X0 could disagree
-    /// while both were "correct").
+    /// Immutable timebase snapshot used by one render pass. The sample-index
+    /// mapping is lock-free and stable even while acquisition publishes a
+    /// later rate transition for the next pass.
+    /// </summary>
+    public sealed class SharedTimeAxisSnapshot
+    {
+        private readonly TimeAxisBreak[] _breaks;
+
+        internal SharedTimeAxisSnapshot(TimeAxisBreak[] breaks)
+        {
+            _breaks = breaks ?? new TimeAxisBreak[0];
+        }
+
+        public int Count { get { return _breaks.Length; } }
+        public bool IsSeeded { get { return _breaks.Length != 0; } }
+        public long FirstIndex { get { return _breaks.Length == 0 ? 0L : _breaks[0].StartIndex; } }
+
+        public double SecondsAt(long index)
+        {
+            if (_breaks.Length == 0) return double.NaN;
+            int lo = 0, hi = _breaks.Length - 1;
+            while (lo < hi)
+            {
+                int mid = lo + ((hi - lo + 1) >> 1);
+                if (_breaks[mid].StartIndex <= index) lo = mid;
+                else hi = mid - 1;
+            }
+            TimeAxisBreak seg = _breaks[lo];
+            return seg.StartSeconds + (index - seg.StartIndex) * seg.SecondsPerSample;
+        }
+
+        public bool TryGetIndexAtOrBeforeSeconds(double seconds, out long index)
+        {
+            return TryGetIndexAtSeconds(seconds, false, out index);
+        }
+
+        public bool TryGetIndexAtOrAfterSeconds(double seconds, out long index)
+        {
+            return TryGetIndexAtSeconds(seconds, true, out index);
+        }
+
+        public bool TryGetFractionalIndex(double seconds, out double index)
+        {
+            index = 0.0;
+            if (_breaks.Length == 0 || !TimeAxisBreak.IsFinite(seconds)) return false;
+            TimeAxisBreak seg = _breaks[FindSegmentForSeconds(seconds)];
+            double candidate = seg.StartIndex + (seconds - seg.StartSeconds) / seg.SecondsPerSample;
+            if (!TimeAxisBreak.IsFinite(candidate) || candidate < (double)long.MinValue
+                || candidate >= 9223372036854775808.0) return false;
+            index = candidate;
+            return true;
+        }
+
+        private bool TryGetIndexAtSeconds(double seconds, bool roundUp, out long index)
+        {
+            index = 0;
+            if (_breaks.Length == 0 || !TimeAxisBreak.IsFinite(seconds)) return false;
+            TimeAxisBreak seg = _breaks[FindSegmentForSeconds(seconds)];
+            double candidate = seg.StartIndex + (seconds - seg.StartSeconds) / seg.SecondsPerSample;
+            if (!TimeAxisBreak.IsFinite(candidate) || candidate < (double)long.MinValue
+                || candidate >= 9223372036854775808.0) return false;
+            double rounded = roundUp ? Math.Ceiling(candidate) : Math.Floor(candidate);
+            if (rounded < (double)long.MinValue || rounded >= 9223372036854775808.0) return false;
+            index = (long)rounded;
+            return true;
+        }
+
+        private int FindSegmentForSeconds(double seconds)
+        {
+            int lo = 0, hi = _breaks.Length - 1;
+            while (lo < hi)
+            {
+                int mid = lo + ((hi - lo) >> 1);
+                double boundary = SecondsAt(_breaks[mid + 1].StartIndex);
+                if (seconds < boundary) hi = mid;
+                else lo = mid + 1;
+            }
+            return lo;
+        }
+    }
+
+    /// <summary>
+    /// A piecewise-linear sample-index timebase for one physical clock
+    /// domain. Callers may share an instance between synchronized channels;
+    /// unrelated or independently paced clocks must use separate instances.
+    /// All mutation and lookup operations are internally synchronized so
+    /// acquisition feeds and UI render/cursor reads observe complete breaks.
     /// </summary>
     public sealed class SharedTimeAxis
     {
@@ -90,13 +170,15 @@ namespace Enf.OcsFFT.Core.Signals
         /// runaway caller from growing the axis without bound.</summary>
         public const int MaxBreaks = 4096;
 
+        private readonly object _gate = new object();
         private readonly List<TimeAxisBreak> _breaks = new List<TimeAxisBreak>();
+        private SharedTimeAxisSnapshot _snapshot = new SharedTimeAxisSnapshot(new TimeAxisBreak[0]);
 
         /// <summary>Number of retained breakpoints.</summary>
-        public int Count { get { return _breaks.Count; } }
+        public int Count { get { lock (_gate) { return _breaks.Count; } } }
 
         /// <summary>True once the axis has an anchor to measure from.</summary>
-        public bool IsSeeded { get { return _breaks.Count > 0; } }
+        public bool IsSeeded { get { lock (_gate) { return _breaks.Count > 0; } } }
 
         /// <summary>
         /// Seed the axis at a run's first sample. Idempotent for the same
@@ -106,6 +188,8 @@ namespace Enf.OcsFFT.Core.Signals
         /// </summary>
         public void Seed(long firstIndex, double secondsPerSample)
         {
+            lock (_gate)
+            {
             // THE ANCHOR IS firstIndex * dx, NOT ZERO.
             //
             // The law is "X is a function of the device index", and the
@@ -139,6 +223,7 @@ namespace Enf.OcsFFT.Core.Signals
             if (_breaks.Count == 0)
             {
                 _breaks.Add(seed);
+                PublishSnapshotLocked();
                 return;
             }
             TimeAxisBreak cur = _breaks[_breaks.Count - 1];
@@ -146,12 +231,17 @@ namespace Enf.OcsFFT.Core.Signals
             throw new InvalidOperationException(
                 "The time axis is already seeded at index " + cur.StartIndex
                 + "; call Reset() to begin a new acquisition instead of re-seeding.");
+            }
         }
 
         /// <summary>Discard every breakpoint (a new run).</summary>
         public void Reset()
         {
-            _breaks.Clear();
+            lock (_gate)
+            {
+                _breaks.Clear();
+                PublishSnapshotLocked();
+            }
         }
 
         /// <summary>
@@ -166,6 +256,8 @@ namespace Enf.OcsFFT.Core.Signals
         /// request matched the current segment (a no-op, not an error).</returns>
         public bool Break(long atIndex, double secondsPerSample)
         {
+            lock (_gate)
+            {
             if (_breaks.Count == 0)
                 throw new InvalidOperationException("Seed the time axis before breaking it.");
             if (!(secondsPerSample > 0.0) || !TimeAxisBreak.IsFinite(secondsPerSample))
@@ -173,11 +265,23 @@ namespace Enf.OcsFFT.Core.Signals
             TimeAxisBreak cur = _breaks[_breaks.Count - 1];
             if (atIndex < cur.StartIndex)
                 return false;   // older than the live segment: already covered, ignore
-            if (secondsPerSample == cur.SecondsPerSample && atIndex == cur.StartIndex)
-                return false;   // exactly the current segment
             if (secondsPerSample == cur.SecondsPerSample)
                 return false;   // same rate: no breakpoint is needed, and adding
                                 // one would fragment the axis for nothing
+            if (atIndex == cur.StartIndex)
+            {
+                // A second channel may report the same rate transition at
+                // the exact same wire index. Replace the zero-length tail
+                // segment instead of retaining duplicate break indices.
+                _breaks[_breaks.Count - 1] = new TimeAxisBreak
+                {
+                    StartIndex = atIndex,
+                    StartSeconds = cur.StartSeconds,
+                    SecondsPerSample = secondsPerSample,
+                };
+                PublishSnapshotLocked();
+                return true;
+            }
             if (_breaks.Count >= MaxBreaks)
             {
                 // NOT a throw: this method is called from the acquisition
@@ -191,43 +295,63 @@ namespace Enf.OcsFFT.Core.Signals
             }
             // Anchor on the axis' own value: continuity is preserved by
             // construction, so no offset can be smuggled in through a break.
-            double atSeconds = SecondsAt(cur, atIndex);
+            double atSeconds = SecondsAtFromBreaksLocked(atIndex);
             _breaks.Add(new TimeAxisBreak
             {
                 StartIndex = atIndex,
                 StartSeconds = atSeconds,
                 SecondsPerSample = secondsPerSample,
             });
+            PublishSnapshotLocked();
             return true;
+            }
         }
 
-        /// <summary>
-        /// Seconds at device sample index <paramref name="index"/>.
-        ///
-        /// This is THE X of every line. It is a pure function of
-        /// (shared breakpoints, index) — there is no stored X0 that could
-        /// drift, and no per-line state at all.
-        ///
-        /// Indices before the axis' first anchor extrapolate backwards at
-        /// the first segment's rate (a pre-trigger tail), which keeps the
-        /// function total instead of returning a sentinel a caller might
-        /// mistake for "aligned".
-        /// </summary>
+        /// <summary>Return the current immutable timebase snapshot. A snapshot
+        /// is re-created only when a rate breakpoint changes; render passes
+        /// share it across all channels in the same clock domain.</summary>
+        public SharedTimeAxisSnapshot GetSnapshot()
+        {
+            lock (_gate) { return _snapshot; }
+        }
+
         public double SecondsAt(long index)
         {
-            if (_breaks.Count == 0) return double.NaN;
-            return SecondsAt(_breaks[_breaks.Count - 1], index);
+            return GetSnapshot().SecondsAt(index);
         }
 
-        private double SecondsAt(TimeAxisBreak segment, long index)
+        public bool TryGetIndexAtOrBeforeSeconds(double seconds, out long index)
         {
-            // Find the segment that owns this index. Walking back from the
-            // newest is the common case (render reads near the head) and the
-            // list is tiny; a run has a handful of breaks.
-            int i = _breaks.Count - 1;
-            while (i > 0 && index < _breaks[i].StartIndex) i--;
-            TimeAxisBreak seg = _breaks[i];
+            return GetSnapshot().TryGetIndexAtOrBeforeSeconds(seconds, out index);
+        }
+
+        public bool TryGetIndexAtOrAfterSeconds(double seconds, out long index)
+        {
+            return GetSnapshot().TryGetIndexAtOrAfterSeconds(seconds, out index);
+        }
+
+        public bool TryGetFractionalIndex(double seconds, out double index)
+        {
+            return GetSnapshot().TryGetFractionalIndex(seconds, out index);
+        }
+
+        private double SecondsAtFromBreaksLocked(long index)
+        {
+            if (_breaks.Count == 0) return double.NaN;
+            int lo = 0, hi = _breaks.Count - 1;
+            while (lo < hi)
+            {
+                int mid = lo + ((hi - lo + 1) >> 1);
+                if (_breaks[mid].StartIndex <= index) lo = mid;
+                else hi = mid - 1;
+            }
+            TimeAxisBreak seg = _breaks[lo];
             return seg.StartSeconds + (index - seg.StartIndex) * seg.SecondsPerSample;
+        }
+
+        private void PublishSnapshotLocked()
+        {
+            _snapshot = new SharedTimeAxisSnapshot(_breaks.ToArray());
         }
 
         /// <summary>
@@ -235,12 +359,12 @@ namespace Enf.OcsFFT.Core.Signals
         /// or 0 when unseeded. The renderer uses it to bound a backward
         /// extrapolation request honestly instead of inventing history.
         /// </summary>
-        public long FirstIndex { get { return _breaks.Count == 0 ? 0L : _breaks[0].StartIndex; } }
+        public long FirstIndex { get { lock (_gate) { return _breaks.Count == 0 ? 0L : _breaks[0].StartIndex; } } }
 
         /// <summary>Seconds per sample of the live (newest) segment.</summary>
         public double LiveSecondsPerSample
         {
-            get { return _breaks.Count == 0 ? 0.0 : _breaks[_breaks.Count - 1].SecondsPerSample; }
+            get { lock (_gate) { return _breaks.Count == 0 ? 0.0 : _breaks[_breaks.Count - 1].SecondsPerSample; } }
         }
 
         /// <summary>

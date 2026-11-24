@@ -385,6 +385,7 @@ namespace Enf.OcsFFT.App
             Exception failure = null;
             bool retained = false, sharedRender = false, resumed = false;
             bool rateEpoch = false, skewAccepted = false, pairedRate = false;
+            bool clockDomainAligned = false;
             bool knobShift = false, timebaseSweep = true, extrema = false;
             bool groupCentreStable = false, historySpan = false, runReset = false;
             bool wrappedTiles = false, tailWitness = false, shortGapBucket = false;
@@ -397,6 +398,9 @@ namespace Enf.OcsFFT.App
                 {
                     var chart = new Enf.OcsFFT.App.Controls.NativeScopeChart();
                     chart.BeginFixedFifoStream(16384);
+                    object chartAdcClock = new object();
+                    chart.SetLineClockDomain(0, chartAdcClock);
+                    chart.SetLineClockDomain(1, chartAdcClock);
                     const double fs = 100000.0;
                     var a = new double[8192];
                     var b = new double[4096];
@@ -456,12 +460,39 @@ namespace Enf.OcsFFT.App
                     tailWitness = tailWitness && chart.TryGetRenderedTailX(1, out renderedB)
                         && Math.Abs(renderedB - renderedA) < 1e-9;
 
+                    // Clock-domain regression: synchronized channels share
+                    // one index->time map even if CH2 trails, while a third
+                    // independently paced channel must not mutate that map.
+                    var domainChart = new Enf.OcsFFT.App.Controls.NativeScopeChart();
+                    domainChart.BeginFixedFifoStream(4096);
+                    object adcClock = new object();
+                    domainChart.SetLineClockDomain(0, adcClock);
+                    domainChart.SetLineClockDomain(1, adcClock);
+                    domainChart.SetLineClockDomain(2, new object());
+                    domainChart.FeedStreamMirror(0, new double[1024], 1000, 0, 0);
+                    domainChart.FeedStreamMirror(1, new double[512], 1000, 0, 0);
+                    domainChart.FeedStreamMirror(2, new double[512], 500, 0, 0);
+                    domainChart.FeedStreamMirror(0, new double[128], 2000, 0, 1024);
+                    domainChart.FeedStreamMirror(1, new double[128], 2000, 0, 1024);
+                    domainChart.FeedStreamMirror(2, new double[128], 1000, 0, 512);
+                    double domainT0, domainT1, independentT;
+                    clockDomainAligned =
+                        domainChart.TryGetStreamSampleTimeSeconds(0, 1100, out domainT0)
+                        && domainChart.TryGetStreamSampleTimeSeconds(1, 1100, out domainT1)
+                        && domainChart.TryGetStreamSampleTimeSeconds(2, 600, out independentT)
+                        && Math.Abs(domainT0 - 1.062) < 1e-9
+                        && Math.Abs(domainT1 - domainT0) < 1e-12
+                        && Math.Abs(independentT - 1.112) < 1e-9;
+
                     // A contiguous rate switch at index 1000 used to be
                     // rejected: 1000/2000 < 1000/1000, although the wire
                     // index was strictly increasing. Integrate the old
                     // epoch's seconds and retain every new-rate sample.
                     var rateChart = new Enf.OcsFFT.App.Controls.NativeScopeChart();
                     rateChart.BeginFixedFifoStream(4096);
+                    object rateAdcClock = new object();
+                    rateChart.SetLineClockDomain(0, rateAdcClock);
+                    rateChart.SetLineClockDomain(1, rateAdcClock);
                     rateChart.FeedStreamMirror(0, new double[1000], 1000, 0, 0);
                     rateChart.FeedStreamMirror(1, new double[1000], 1000, 0, 0);
                     rateChart.FeedStreamMirror(0, new double[100], 2000, 0, 1000);
@@ -527,6 +558,9 @@ namespace Enf.OcsFFT.App
                         {
                             var sweepChart = new Enf.OcsFFT.App.Controls.NativeScopeChart();
                             sweepChart.BeginFixedFifoStream(8192);
+                            object sweepAdcClock = new object();
+                            sweepChart.SetLineClockDomain(0, sweepAdcClock);
+                            sweepChart.SetLineClockDomain(1, sweepAdcClock);
                             var lead = new double[4096];
                             var late = new double[3072];
                             for (int i = 0; i < lead.Length; i++) lead[i] = i;
@@ -798,6 +832,8 @@ namespace Enf.OcsFFT.App
                 "real WPF mirror: changing deskew cannot drop a forward-index sample merely because its display time moved backwards");
             CoreSelfTest.Check(pairedRate,
                 "phase snapshot follows CH2's actual common rate epoch, not CH1's newer rate or the current UI sample-rate hint");
+            CoreSelfTest.Check(clockDomainAligned,
+                "synchronized channels share one piecewise timebase while an independent ADC clock cannot alter it");
             CoreSelfTest.Check(knobShift,
                 "deskew knob shifts retained mirror epochs and subsequent chunks together, without dropping or splitting the same wire segment");
             CoreSelfTest.Check(groupCentreStable,

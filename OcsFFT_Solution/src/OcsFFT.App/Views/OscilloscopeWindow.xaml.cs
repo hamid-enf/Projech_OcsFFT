@@ -6170,6 +6170,26 @@ namespace Enf.OcsFFT.App.Views
             EnsureRollingRetention();
             _maskOverlaySignature = ""; // BeginFixedFifoStream clears every line.
             ScopeChart.BeginFixedFifoStream(RollingMirrorTarget());   // R66 scrollback (mirror) + R282at-B13 (agent 3): FIFO-ONCE — the render series ride the fixed 2.10 Mpts ceiling, the retarget class is dead
+            // GPT-6 / OcsFFT analog-core work: bind each display line to the
+            // actual acquisition clock before the first drain can feed it.
+            // Same ENF device + synchronized ADC pacing => one shared axis.
+            // Independent ADC timers and non-device/synthetic inputs remain
+            // private clock domains; hardware identity alone is not sync proof.
+            for (int clockLine = 0; clockLine < _sources.Length
+                && clockLine < Enf.OcsFFT.App.Controls.NativeScopeChart.LineCount; clockLine++)
+            {
+                object clockDomain = null;
+                if (_runDevice != null && !_expertIndependentAdcTimers)
+                {
+                    PumpedSampleSource clockStage = _sources[clockLine] as PumpedSampleSource;
+                    DeviceStreamSource clockTap = _sources[clockLine] as DeviceStreamSource;
+                    bool belongsToRunDevice =
+                        (clockStage != null && clockStage.IsFromDevice(_runDevice))
+                        || (clockTap != null && clockTap.IsFromDevice(_runDevice));
+                    if (belongsToRunDevice) clockDomain = _runDevice;
+                }
+                ScopeChart.SetLineClockDomain(clockLine, clockDomain);
+            }
             PrepareDisplayForRun();
             if (DisplayMode == 1) ScopeChart.SetAxisAutoRange(true, true);
             ApplyGraticule();
