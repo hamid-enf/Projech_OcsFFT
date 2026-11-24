@@ -128,6 +128,8 @@ namespace Enf.OcsFFT.Transport
         public const byte TagPackedRawCaps = 0x60;
         /// <summary>Optional GET_INFO u32 silicon revision; no tag on old firmware/FPGA.</summary>
         public const byte TagAdcRevision = 0x62;
+        /// <summary>R-diagnostic: GET_INFO ADC staging address, placement/probe flags and capacity.</summary>
+        public const byte TagAdcStageDiagnostics = 0x70;
         public const byte PackedRawVersion = 1;
 
         // ---- config TLV tags (the value set the C# side sends/verifies) ---
