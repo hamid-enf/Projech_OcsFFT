@@ -1467,9 +1467,16 @@ static void adc_stage_mdma_reap(int ch)
         e->last_us = job->snapshot_us;
         adc_tc_laps_prev[ch] = job->tc_snapshot;
     } else {
-        uint64_t floor = (job->end_w > ENF_ADC_STAGE_RING)
-                       ? (job->end_w - (uint64_t)ENF_ADC_STAGE_RING) : 0ull;
-        if (floor > e->stage_valid_from) e->stage_valid_from = floor;
+        /* A late/error MDMA copy cannot certify ANY sample in this submitted
+         * span. Advance the source snapshot, but mark all stage data before
+         * that boundary unavailable so the host reports the loss instead of
+         * reading partially overwritten SDRAM. The next poll resumes from the
+         * next physical ADC cursor using the CPU fallback. */
+        e->stage_valid_from = job->end_w;
+        e->w = job->end_w;
+        e->prev_pos = job->end_pos;
+        e->last_us = job->snapshot_us;
+        adc_tc_laps_prev[ch] = job->tc_snapshot;
         adc_stage_mdma_ready = 0u; /* next poll retries with CPU memcpy */
     }
     job->busy = 0u;
