@@ -1178,6 +1178,7 @@ typedef struct {
     uint32_t tail_w;
     uint32_t tail_count;
     uint32_t start_cycles;
+    uint32_t source_start_cycles;
     uint32_t end_cycles;
     uint32_t end_pos;
     uint32_t tc_snapshot;
@@ -1295,8 +1296,9 @@ static void adc_stage_mdma_cache_range(uint32_t address, uint32_t bytes,
  * boundary splits a <=16K-sample copy into at most two contiguous transfers. */
 static int adc_stage_mdma_begin(int ch, uint64_t w_from, uint32_t count,
                                 uint64_t new_w, uint32_t pos, uint64_t now,
-                                uint32_t tc_now, uint64_t source_margin_cycles,
-                                uint64_t valid_from, uint8_t update_stage_valid_from)
+                                uint32_t tc_now, uint32_t source_start_cycles,
+                                uint64_t source_margin_cycles, uint64_t valid_from,
+                                uint8_t update_stage_valid_from)
 {
     ENF_AdcStageMdmaJob *job;
     MDMA_HandleTypeDef *h;
@@ -1321,6 +1323,7 @@ static int adc_stage_mdma_begin(int ch, uint64_t w_from, uint32_t count,
     job->end_w = new_w;
     job->end_pos = pos;
     job->tc_snapshot = tc_now;
+    job->source_start_cycles = source_start_cycles;
     job->snapshot_us = now;
     job->source_margin_cycles = source_margin_cycles;
     job->valid_from = valid_from;
@@ -1446,12 +1449,12 @@ static void adc_stage_mdma_reap(int ch)
     e = &enf_eng[ch];
     failed = job->failed;
     if (failed == 0u && e->rate_hz != 0u && cyc_per_us != 0u) {
-        uint32_t elapsed = job->end_cycles - job->start_cycles;
+        uint32_t source_elapsed = job->end_cycles - job->source_start_cycles;
         uint32_t tc_after = adc_tc_laps[ch];
         /* The oldest copied source word must still be present. The measured
          * transfer must finish with at least half the snapshot-time overwrite
          * window remaining, and no full DMA-ring TC may have occurred. */
-        if ((uint64_t)elapsed * 2ull >= job->source_margin_cycles
+        if ((uint64_t)source_elapsed * 2ull >= job->source_margin_cycles
             || tc_after != job->tc_snapshot) failed = 1u;
     }
     for (i = 0; i < job->segment_count; i++) {
@@ -1797,6 +1800,7 @@ static uint64_t port_engine_status64(void *ctx, uint64_t read_pos,
                 __HAL_ADC_CLEAR_FLAG(&e->hadc, ADC_FLAG_OVR);
             }
             uint64_t now = port_now_us(NULL);
+            uint32_t source_start_cycles = DWT->CYCCNT;
             uint32_t tc_now = adc_tc_laps[i];
             uint8_t stage_deferred = 0u;
             uint64_t source_margin_cycles = 0ull;
@@ -1876,7 +1880,8 @@ static uint64_t port_engine_status64(void *ctx, uint64_t read_pos,
                             / (uint64_t)e->rate_hz;
                         stage_deferred = (uint8_t)adc_stage_mdma_begin(
                             i, copy_from, copy_n, new_w, pos, now, tc_now,
-                            source_margin_cycles, valid_from, update_valid);
+                            source_start_cycles, source_margin_cycles,
+                            valid_from, update_valid);
                     }
 #endif
                     if (stage_deferred == 0u) {
