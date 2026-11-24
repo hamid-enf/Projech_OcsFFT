@@ -211,7 +211,7 @@ check('adc_stage_mdma_reap(i);' in PORT_C
       and 'e->w = job->end_w;' in PORT_C,
       "the main poll no longer publishes ADC cursors only after MDMA completion")
 check('source_margin_cycles < ((uint64_t)cyc_per_us * 1000ull)' in PORT_C
-      and '(uint64_t)elapsed * 2ull >= job->source_margin_cycles' in PORT_C
+      and '(uint64_t)source_elapsed * 2ull >= job->source_margin_cycles' in PORT_C
       and 'tc_after != job->tc_snapshot' in PORT_C,
       "the MDMA source-ring overwrite margin / DMA TC safety guard is missing")
 check('e->stage_valid_from = job->end_w;' in PORT_C
