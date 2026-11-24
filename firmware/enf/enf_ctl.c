@@ -792,6 +792,24 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         o = (uint16_t)(o + wr32b(b + o, (uint32_t)(dev->dma_overruns >> 32)));
         /* Extra v2 diagnostic suffix: maximum ENF_Poll interval in us. */
         o = (uint16_t)(o + wr32b(b + o, dev->adc_poll_gap_max_us));
+        /* HWD1 is an additive, versioned snapshot returned on the reliable
+         * STOP command plane. This is what makes diagnostics available to
+         * ordinary Stop(), which deliberately does not wait for EOS UDP. */
+        if (dev->port != NULL && dev->port->engine_hardware_diagnostics != NULL) {
+            uint32_t adc_ovr[3] = { 0u, 0u, 0u };
+            uint32_t adc_dma_error[3] = { 0u, 0u, 0u };
+            uint32_t dac_underrun[2] = { 0u, 0u };
+            uint32_t dac_rearm[2] = { 0u, 0u };
+            int i;
+            dev->port->engine_hardware_diagnostics(dev->port->ctx, adc_ovr,
+                adc_dma_error, dac_underrun, dac_rearm);
+            b[o++] = 'H'; b[o++] = 'W'; b[o++] = 'D'; b[o++] = 1u;
+            for (i = 0; i < 3; i++) o = (uint16_t)(o + wr32b(b + o, adc_ovr[i]));
+            for (i = 0; i < 3; i++) o = (uint16_t)(o + wr32b(b + o, adc_dma_error[i]));
+            for (i = 0; i < 2; i++) o = (uint16_t)(o + wr32b(b + o, dac_underrun[i]));
+            for (i = 0; i < 2; i++) o = (uint16_t)(o + wr32b(b + o, dac_rearm[i]));
+            o = (uint16_t)(o + wr32b(b + o, dev->adc_stage_high_water));
+        }
         break;
     }
 
