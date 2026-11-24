@@ -94,9 +94,11 @@ ENF_ADC_STAGE_USE_MDMA
 
 Do not add it to the host test target. With the symbol absent, the code uses
 the original synchronous CPU-copy path and has no dependency on `mdma.h`.
-With it present, ENF checks the three handles at initialization; if a handle
-is not initialized, it prints an MDMA-unavailable diagnostic and retains the
-CPU fallback.
+With it present, ENF checks all three handles and the critical run-time
+configuration (software request, block-transfer mode, 16-bit incrementing
+source/destination, preserved endianness and right-aligned data) at
+initialization. If any check fails, it prints an MDMA-unavailable diagnostic
+and retains the CPU fallback.
 
 The implementation transfers cache-line-aligned bulk spans asynchronously.
 A short unaligned prefix and tail stay on the CPU. The destination cache lines
