@@ -172,6 +172,17 @@ for want in ("ENF_PROF_ADC_DMA_ISR", "ENF_PROF_PACK", "ENF_PROF_STREAM_SEND",
     check(want in named, "the profile site %s is gone -- a row's own "
                          "measurement point disappeared" % want)
 
+# The four ADC-specific rows must bracket the physical work, not merely
+# exist in the ABI. These checks make a deleted/moved timing hook visible.
+for fn, site in (("adc_stage_copy_span", "ENF_PROF_ADC_STAGE_COPY"),
+                 ("adc_invalidate_aligned", "ENF_PROF_ADC_CACHE_INVALIDATE"),
+                 ("port_engine_status64", "ENF_PROF_ADC_STATUS_POLL"),
+                 ("port_engine_sample_raw_block", "ENF_PROF_ADC_RAW_BLOCK")):
+    m = re.search(r"static\\s+[^{;]+\\b%s\\s*\\([^;]*?\\)\\s*\\{(.*?)(?=\\n\\})" % fn,
+                  PORT_C, re.S)
+    check(m is not None and site in m.group(1),
+          "%s is not bracketed by %s" % (fn, site))
+
 
 # ----------------------------------------------------------------------
 # 2. Model vs. the encoder's layout, on a spread of inputs.
