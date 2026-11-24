@@ -2637,7 +2637,8 @@ namespace Enf.OcsFFT.Transport
                         "ADC_DMA_ISR", "PACK", "STREAM_SEND", "FFT", "DAC_REFILL",
                         "PWM_UPDATE", "LOGIC_DRAIN", "CTL_DISPATCH", "BRACKET_OVERHEAD",
                         "STREAM_COPY", "LOGIC_PUMP", "ADC_STAGE_COPY",
-                        "ADC_CACHE_INVALIDATE", "ADC_STATUS_POLL", "ADC_RAW_BLOCK"
+                        "ADC_CACHE_INVALIDATE", "ADC_STATUS_POLL", "ADC_RAW_BLOCK",
+                        "ENF_POLL"
                     };
                     Enf.OcsFFT.Core.Log.Info("ENF DWT PROFILE BEGIN; cycles_per_us="
                         + cyclesPerUs.ToString(System.Globalization.CultureInfo.InvariantCulture)

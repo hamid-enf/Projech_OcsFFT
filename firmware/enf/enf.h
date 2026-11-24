@@ -242,7 +242,8 @@ extern "C" {
 #define ENF_PROF_ADC_CACHE_INVALIDATE 12u /* D-cache invalidate before ADC reads */
 #define ENF_PROF_ADC_STATUS_POLL     13u /* NDTR/cursor/lap/status accounting */
 #define ENF_PROF_ADC_RAW_BLOCK       14u /* ADC stage/ring -> RAW wire payload */
-#define ENF_PROF_SITES               15u
+#define ENF_PROF_ENF_POLL            15u /* complete ENF_Poll invocation, including command/session/aux work */
+#define ENF_PROF_SITES               16u
 
 #define ENF_PROF_REC_BYTES    18u   /* one encoded row */
 #define ENF_PROF_HDR_BYTES     6u   /* [ver][sites][cyc_per_us u32] */
@@ -2023,10 +2024,13 @@ typedef struct ENF_Port {
                     uint32_t dac_underrun_recoveries[2], uint32_t dac_rearm_failures[2]);
     /* R682: initialize hardware-backed profiler metadata AFTER ENF_Init's
      * memset. The callback may set dev->prof_cyc_per_us and seed dev->prof
-     * (for example, the DWT empty-bracket calibration). Optional and
-     * appended LAST so positional port initializers remain source-compatible.
-     * The hardware clock must already be initialized before ENF_Init. */
+     * (for example, the DWT empty-bracket calibration). Optional; the
+     * hardware clock must already be initialized before ENF_Init. */
     void     (*profiler_init)(void *ctx, ENF_Device *dev);
+    /* Optional free-running u32 cycle counter in the same units used by
+     * profiler_init. ENF_Poll brackets its whole invocation with this
+     * hook to expose total main-loop service cost as ENF_PROF_ENF_POLL. */
+    uint32_t (*profiler_cycle_count)(void *ctx);
 } ENF_Port;
 #define ENF_HAS_ENGINE_FREEZE64 1
 

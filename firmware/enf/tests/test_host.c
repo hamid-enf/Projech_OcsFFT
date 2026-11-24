@@ -310,6 +310,15 @@ static void mock_profiler_init(void *ctx, ENF_Device *target)
     }
 }
 
+/* R682: deterministic free-running counter for the whole-poll profile row. */
+static uint32_t mock_profile_cycle_value;
+static uint32_t mock_profiler_cycle_count(void *ctx)
+{
+    (void)ctx;
+    mock_profile_cycle_value += 37u;
+    return mock_profile_cycle_value;
+}
+
 static ENF_Port mock_port = {
     NULL, mock_stream_send, mock_set_dest, mock_uart_rx, mock_now,
     NULL, NULL, NULL, NULL,       /* P1 engine (set per-test, §13d) */
@@ -347,7 +356,8 @@ static ENF_Port mock_port = {
     NULL,                         /* no retention capacity on generic mock */
     NULL,                         /* no stage diagnostic hook on generic mock */
     NULL,                         /* no runtime hardware diagnostics on generic mock */
-    NULL                          /* profile bootstrap is opt-in per fixture */
+    NULL,                         /* profile bootstrap is opt-in per fixture */
+    NULL                          /* whole-poll cycle counter is opt-in per fixture */
 };
 
 static uint32_t mock_adc_revision(void *ctx)
@@ -6176,6 +6186,28 @@ static void r682_profile_wire_tests(void)
           && dev.resp_body[4] == 0u && dev.resp_body[5] == 0u);
 }
 
+/* R682: the profile exposes the complete portable main-loop pass,
+ * separately from the ADC status/copy/pack/send sub-sites. */
+static void r682_poll_profile_tests(void)
+{
+    ENF_Port profile_port = mock_port;
+    mock_profile_cycle_value = 0u;
+    profile_port.profiler_init = mock_profiler_init;
+    profile_port.profiler_cycle_count = mock_profiler_cycle_count;
+    ENF_Init(&dev, &profile_port, "enf-hw 0.1.0-p0");
+
+    ENF_Poll(&dev);
+    check("r682: full ENF_Poll duration is recorded by the optional cycle-counter hook",
+          dev.prof.site[ENF_PROF_ENF_POLL].count == 1u
+          && dev.prof.site[ENF_PROF_ENF_POLL].min == 37u
+          && dev.prof.site[ENF_PROF_ENF_POLL].max == 37u
+          && dev.prof.site[ENF_PROF_ENF_POLL].total == 37u);
+
+    /* ENF_Init received a local fixture; do not leave the shared test
+     * device pointing into this function's expired stack frame. */
+    dev.port = &mock_port;
+}
+
 static void r671_spi_conformance_tests(void)
 {
     int cpol, cpha, msb, t, total = 0, agree = 0, frames = 0;
@@ -9954,6 +9986,7 @@ int main(void)
     r671_spi_conformance_tests();
     r682_profile_table_tests();
     r682_profile_wire_tests();
+    r682_poll_profile_tests();
 
     /* ------------------------------------------------------------------
      * R688 (LA audit C-4): stopping a push capture must REPORT the samples

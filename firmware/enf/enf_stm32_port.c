@@ -5502,6 +5502,12 @@ static void port_profiler_init(void *ctx, ENF_Device *dev)
 #endif
 }
 
+static uint32_t port_profiler_cycle_count(void *ctx)
+{
+    (void)ctx;
+    return DWT->CYCCNT;
+}
+
 static const ENF_Port stm32_port = {
     NULL,
     port_stream_send,
@@ -5552,7 +5558,8 @@ static const ENF_Port stm32_port = {
     port_engine_retention_samples, /* finite physical grid capacity */
     port_engine_stage_diagnostics, /* boot placement/probe facts for GET_INFO */
     port_engine_hardware_diagnostics, /* session ADC/DMA/DAC evidence in EOS */
-    port_profiler_init              /* R682: post-memset DWT profiler seed */
+    port_profiler_init,             /* R682: post-memset DWT profiler seed */
+    port_profiler_cycle_count       /* R682: full ENF_Poll cycle timing */
 };
 
 const ENF_Port *ENF_STM32_Port(void)

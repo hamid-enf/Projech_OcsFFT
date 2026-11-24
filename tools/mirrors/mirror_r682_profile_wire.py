@@ -169,9 +169,22 @@ for want in ("ENF_PROF_ADC_DMA_ISR", "ENF_PROF_PACK", "ENF_PROF_STREAM_SEND",
              "ENF_PROF_LOGIC_ISR", "ENF_PROF_CTL_DISPATCH",
              "ENF_PROF_BRACKET_OVERHEAD", "ENF_PROF_STREAM_COPY",
              "ENF_PROF_ADC_STAGE_COPY", "ENF_PROF_ADC_CACHE_INVALIDATE",
-             "ENF_PROF_ADC_STATUS_POLL", "ENF_PROF_ADC_RAW_BLOCK"):
+             "ENF_PROF_ADC_STATUS_POLL", "ENF_PROF_ADC_RAW_BLOCK",
+             "ENF_PROF_ENF_POLL"):
     check(want in named, "the profile site %s is gone -- a row's own "
                          "measurement point disappeared" % want)
+
+# The full main-loop duration is separate from its individual stages.
+# It must cover the normal path and the physical-freeze error path.
+check("uint32_t (*profiler_cycle_count)(void *ctx);" in ENF_H,
+      "ENF_Port no longer exposes the optional free-running cycle counter")
+check("static uint32_t port_profiler_cycle_count(void *ctx)" in PORT_C
+      and "return DWT->CYCCNT;" in PORT_C,
+      "the STM32 profile counter no longer reads the DWT cycle register")
+check("ENF_PROF_ENF_POLL" in DEVICE_C
+      and "profile_poll_end(dev, profile_poll, profile_start);" in DEVICE_C
+      and "ENF_ProfAdd(&dev->prof, ENF_PROF_ENF_POLL, end - start);" in DEVICE_C,
+      "the whole ENF_Poll invocation is no longer measured")
 
 # The four ADC-specific rows must bracket the physical work, not merely
 # exist in the ABI. These checks make a deleted/moved timing hook visible.
