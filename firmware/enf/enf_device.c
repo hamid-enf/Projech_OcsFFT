@@ -133,6 +133,7 @@ uint32_t ENF_AdcStageHighWater(const ENF_Device *dev)
     return (dev == NULL) ? 0u : dev->adc_stage_high_water;
 }
 
+#if !defined(ENF_PROF_DISABLE)
 static void profile_poll_end(ENF_Device *dev, uint8_t enabled, uint32_t start)
 {
     if (enabled != 0u) {
@@ -140,11 +141,13 @@ static void profile_poll_end(ENF_Device *dev, uint8_t enabled, uint32_t start)
         ENF_ProfAdd(&dev->prof, ENF_PROF_ENF_POLL, end - start);
     }
 }
+#endif
 
 void ENF_Poll(ENF_Device *dev)
 {
     uint8_t rbuf[512];
     uint16_t n;
+#if !defined(ENF_PROF_DISABLE)
     uint8_t profile_poll = 0u;
     uint32_t profile_start = 0u;
 
@@ -152,6 +155,7 @@ void ENF_Poll(ENF_Device *dev)
         profile_poll = 1u;
         profile_start = dev->port->profiler_cycle_count(dev->port->ctx);
     }
+#endif
 
     /* 1. the command plane (serial, receive-only) */
     do {
@@ -230,7 +234,9 @@ void ENF_Poll(ENF_Device *dev)
                         dev->engine_freeze_fault = 1u;
                         dev->streaming = 0u;
                         dev->eos_pending = 0u;
+#if !defined(ENF_PROF_DISABLE)
                         profile_poll_end(dev, profile_poll, profile_start);
+#endif
                         return; /* physical state unknown: STOP must retry */
                     }
                     live_common = frozen > dev->pack_pos ? frozen - dev->pack_pos : 0u;
@@ -381,5 +387,7 @@ void ENF_Poll(ENF_Device *dev)
     /* R682 diagnostic: total cost of this ENF_Poll invocation (the caller's
      * outer Cube/LwIP work is excluded). Per-stage rows identify where its
      * time was spent. */
+#if !defined(ENF_PROF_DISABLE)
     profile_poll_end(dev, profile_poll, profile_start);
+#endif
 }

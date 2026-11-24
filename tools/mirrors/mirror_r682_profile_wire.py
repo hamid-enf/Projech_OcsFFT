@@ -185,6 +185,9 @@ check("ENF_PROF_ENF_POLL" in DEVICE_C
       and "profile_poll_end(dev, profile_poll, profile_start);" in DEVICE_C
       and "ENF_ProfAdd(&dev->prof, ENF_PROF_ENF_POLL, end - start);" in DEVICE_C,
       "the whole ENF_Poll invocation is no longer measured")
+check("#if !defined(ENF_PROF_DISABLE)" in DEVICE_C
+      and "#endif" in DEVICE_C[DEVICE_C.find("static void profile_poll_end"):],
+      "the optional ENF_PROF_DISABLE build now pays for the poll timing hook")
 
 # The four ADC-specific rows must bracket the physical work, not merely
 # exist in the ABI. These checks make a deleted/moved timing hook visible.
