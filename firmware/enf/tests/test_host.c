@@ -6225,13 +6225,21 @@ static void r682_poll_profile_tests(void)
           && dev.prof.site[ENF_PROF_ENF_POLL].min == 37u
           && dev.prof.site[ENF_PROF_ENF_POLL].max == 37u
           && dev.prof.site[ENF_PROF_ENF_POLL].total == 37u);
+    /* R283: the appended MDMA rows remain ordinary append-only profile
+     * sites even in a host build where the optional hardware path is off. */
+    ENF_ProfAdd(&dev.prof, ENF_PROF_ADC_STAGE_MDMA, 1234u);
+    ENF_ProfAdd(&dev.prof, ENF_PROF_ADC_STAGE_MDMA_CACHE, 23u);
 
     feed_cmd(ENF_CMD_GET_PROFILE, 18, NULL, 0u);
-    check("r682: GET_PROFILE encodes ENF_POLL at append-only site 15 with its measured mean",
-          dev.resp_body_len == (uint16_t)(ENF_PROF_HDR_BYTES + 2u * ENF_PROF_REC_BYTES)
+    check("r682: GET_PROFILE encodes ENF_POLL and the appended MDMA rows by stable site id",
+          dev.resp_body_len == (uint16_t)(ENF_PROF_HDR_BYTES + 4u * ENF_PROF_REC_BYTES)
           && dev.resp_body[ENF_PROF_HDR_BYTES] == (uint8_t)ENF_PROF_BRACKET_OVERHEAD
           && dev.resp_body[ENF_PROF_HDR_BYTES + ENF_PROF_REC_BYTES] == (uint8_t)ENF_PROF_ENF_POLL
-          && dev.resp_body[ENF_PROF_HDR_BYTES + ENF_PROF_REC_BYTES + 14u] == 37u);
+          && dev.resp_body[ENF_PROF_HDR_BYTES + ENF_PROF_REC_BYTES + 14u] == 37u
+          && dev.resp_body[ENF_PROF_HDR_BYTES + 2u * ENF_PROF_REC_BYTES] == (uint8_t)ENF_PROF_ADC_STAGE_MDMA
+          && dev.resp_body[ENF_PROF_HDR_BYTES + 2u * ENF_PROF_REC_BYTES + 14u] == (uint8_t)(1234u & 0xFFu)
+          && dev.resp_body[ENF_PROF_HDR_BYTES + 3u * ENF_PROF_REC_BYTES] == (uint8_t)ENF_PROF_ADC_STAGE_MDMA_CACHE
+          && dev.resp_body[ENF_PROF_HDR_BYTES + 3u * ENF_PROF_REC_BYTES + 14u] == 23u);
 
     /* ENF_Init received a local fixture; do not leave the shared test
      * device pointing into this function's expired stack frame. */
