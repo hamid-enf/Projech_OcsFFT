@@ -1588,6 +1588,12 @@ namespace Enf.OcsFFT.App.Controls
             }
 
             double latestX = 0.0;
+            // R760: the window edge this line ACTUALLY painted (the shared
+            // anchor when the lock engaged, its own head otherwise). Hoisted
+            // out of the mirror-lock block so the pass-spread meter below can
+            // record what was drawn instead of the per-line head the renderer
+            // discarded.
+            double drawnRightEdge = 0.0;
             double bucketLeftX = 0.0, bucketRightX = 0.0;
             int outCount = 0;
             int filledBuckets = 0;
@@ -1610,6 +1616,7 @@ namespace Enf.OcsFFT.App.Controls
 
                 double rightEdge = ((_passSharedMask & (1 << line)) != 0
                     ? _passSharedRight : latestX) - endOffsetSeconds;
+                drawnRightEdge = rightEdge;   // R760: hoisted out of the lock
                 double leftEdge = rightEdge - windowSeconds;
                 if (rightEdge <= leftEdge) return;
                 bucketLeftX = leftEdge;
@@ -1708,8 +1715,25 @@ namespace Enf.OcsFFT.App.Controls
                 }
             }
 
-            if (latestX < _passMinAnchor) _passMinAnchor = latestX;
-            if (latestX > _passMaxAnchor) _passMaxAnchor = latestX;
+            // R760: THE PASS-SPREAD METER MUST TRACK WHAT THE PASS DREW.
+            //
+            // It used to record `latestX`, the PER-LINE epoch-derived head
+            // (line 1609). But when the shared lock is engaged the renderer
+            // DISCARDS latestX and draws from _passSharedRight (line 1611).
+            // So xs= measured a number the glass never used: two channels
+            // with diverging epoch ledgers reported xs=44ms while both were
+            // drawn from one identical anchor -- a permanent false alarm that
+            // could never read 0 on a run with any ledger divergence, which
+            // is exactly why the R282at-B16 comment's "now ~0 by
+            // construction" never held in the field.
+            //
+            // Recording `rightEdge` instead answers the question the field
+            // is named for: how far apart are the window edges the pass
+            // ACTUALLY painted? On a shared pass it reads 0 by construction.
+            // A non-zero value now means one genuine thing -- the lock
+            // disengaged and the lines fell back to their private heads.
+            if (drawnRightEdge < _passMinAnchor) _passMinAnchor = drawnRightEdge;
+            if (drawnRightEdge > _passMaxAnchor) _passMaxAnchor = drawnRightEdge;
 
             _lastDrawnLatestX[line] = latestX;
             _lastDrawnSpanSec[line] = windowSeconds;
@@ -1750,6 +1774,22 @@ namespace Enf.OcsFFT.App.Controls
 
         public double StreamPassAnchorSpreadSeconds() { return _lastPassAnchorSpreadSeconds; }
         public bool StreamPassEverRan() { return _streamPassEverRan; }
+
+        /// <summary>R760: WHICH LINES THE LAST PASS ACTUALLY SHARED.
+        ///
+        /// BeginStreamRenderPass(i) engages the shared anchor only when TWO
+        /// or more lines produced a valid head; a single bad line leaves
+        /// _passSharedMask at 0 and every line then falls back to its own
+        /// private latestX (RenderStreamWindow:1611) -- silently, because the
+        /// `if` that would say so is the one being skipped. That fallback is
+        /// the very offset the pass was built to remove.
+        ///
+        /// The census reads xdrift from TryGetDrawnWindow, which is a
+        /// PER-LINE head, so a non-zero xdrift cannot distinguish "the lock
+        /// was off" from "the lock was on and the meter looked past it".
+        /// Printing this mask next to xdrift distinguishes them in one line.
+        /// </summary>
+        public int StreamPassSharedMask() { return _passSharedMask; }
         /// <summary>R753: the mirror's OWN seconds-per-sample for this line —
         /// the rate the samples actually arrived at, not the dial's. The
         /// census used _activeSampleRate (the dial, 5.00 MS/s) to convert a

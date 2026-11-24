@@ -419,6 +419,24 @@ namespace Enf.OcsFFT.App
                     bool coverage = chart.TryGetDrawnCoverage(0, out covA)
                         && chart.TryGetDrawnCoverage(1, out covB);
                     sharedRender = coverage && covA > 0.8 && covB == 0;
+
+                    // R760: THE PASS-SPREAD METER MUST TRACK WHAT WAS DRAWN.
+                    //
+                    // Right here line 0 holds 8192 samples and line 1 holds
+                    // 4096, so their PER-LINE heads are 40.96 ms apart while
+                    // both are drawn from ONE shared anchor (mask 0b11). The
+                    // old meter recorded the per-line head and would report
+                    // ~41 ms for a pass that painted both edges at exactly
+                    // the same instant -- the same false alarm that read
+                    // xs=44ms in the field census.
+                    //
+                    // This assertion FAILS on the old code (41 ms) and
+                    // passes on the new one (0), which is the only thing
+                    // that makes it a fix rather than a claim.
+                    double drawnSpread = chart.StreamPassAnchorSpreadSeconds();
+                    bool passMask = chart.StreamPassSharedMask() == 3;
+                    sharedRender = sharedRender && passMask
+                        && Math.Abs(drawnSpread) < 1.0e-9;
                     double renderedA, renderedB;
                     tailWitness = chart.TryGetRenderedTailX(0, out renderedA)
                         && !chart.TryGetRenderedTailX(1, out renderedB);
@@ -770,7 +788,8 @@ namespace Enf.OcsFFT.App
             CoreSelfTest.Check(retained,
                 "real WPF mirror: late CH2 keeps the newest common ADC index window despite the leader being 4096 samples ahead");
             CoreSelfTest.Check(sharedRender,
-                "real WPF render: one shared right-edge leaves the delayed channel honestly blank, never shifts its samples into the leader's present");
+                "real WPF render: one shared right-edge leaves the delayed channel honestly blank, never shifts its samples into the leader's present"
+                + " -- and R760: the pass-spread meter reports the edge that was PAINTED (0 ms here), not the per-line head the renderer discarded (41 ms)");
             CoreSelfTest.Check(resumed,
                 "real WPF mirror/render: CH2 catches up in the SAME wire index grid without Stop/Run");
             CoreSelfTest.Check(rateEpoch,

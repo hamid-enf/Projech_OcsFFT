@@ -13861,13 +13861,33 @@ namespace Enf.OcsFFT.App.Views
         /// anchor spread over the visible lines, ms — the S1 witness.
         /// Before the fix this read 100-122 ms at 1 MS/s x 500 ms/div
         /// (the sequential-snapshot skew); with the pass law it is ~0 by
-        /// construction. Prints on every census line while a pass has
-        /// run — absence of the field means no pass yet.</summary>
+        /// construction ON A PASS THAT ENGAGED. Prints on every census line
+        /// while a pass has run — absence of the field means no pass yet.
+        ///
+        /// R760 correction: "~0 by construction" was the CLAIM, not the
+        /// measurement. The meter was reading the per-line head the renderer
+        /// discards, so it read 44 ms on a run whose glass was aligned. It
+        /// now reads the edge actually painted, and sm= says whether the
+        /// shared lock engaged at all — so a non-zero xs finally means one
+        /// thing: the lock let go and the lines drew their own heads.</summary>
         private string BuildCensusXs()
         {
             if (!ScopeChart.StreamPassEverRan()) return "";
             double spread = ScopeChart.StreamPassAnchorSpreadSeconds();
-            return " xs=" + (1000.0 * spread).ToString("F0", CultureInfo.InvariantCulture) + "ms";
+            // R760: the mask travels WITH the spread, because the two
+            // together are the only honest reading. xs alone could not
+            // distinguish "the pass engaged and drew one shared edge" from
+            // "the pass did not engage and each line drew its own head" --
+            // and before this round it measured the LATTER while being
+            // documented as the former, so it read 44 ms on runs where the
+            // glass was provably aligned. Now:
+            //   xs=0  sm=0b11   both lines drawn from one anchor (aligned)
+            //   xs>0  sm=0b01   only one line qualified; the other fell back
+            //   xs>0  sm=0b00   the lock did not engage at all
+            // The mask is a bit per line, in the same order as the channels.
+            int passMask = ScopeChart.StreamPassSharedMask();
+            return " xs=" + (1000.0 * spread).ToString("F0", CultureInfo.InvariantCulture) + "ms"
+                + " sm=" + Convert.ToString(passMask, 2).PadLeft(2, '0');
         }
 
         /// <summary>R282at-B16 (agent 3's xo=): the spread of the visible
