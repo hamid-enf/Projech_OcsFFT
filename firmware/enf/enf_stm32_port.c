@@ -1169,7 +1169,6 @@ typedef struct {
     volatile uint8_t busy;
     volatile uint8_t done;
     volatile uint8_t failed;
-    uint8_t channel;
     uint8_t segment_count;
     uint8_t next_segment;
     uint8_t update_stage_valid_from;
@@ -1183,7 +1182,6 @@ typedef struct {
     uint32_t end_pos;
     uint32_t tc_snapshot;
     uint64_t end_w;
-    uint64_t copy_from;
     uint64_t valid_from;
     uint64_t snapshot_us;
 } ENF_AdcStageMdmaJob;
@@ -1288,12 +1286,10 @@ static int adc_stage_mdma_begin(int ch, uint64_t w_from, uint32_t count,
     if (bulk < ENF_ADC_STAGE_MDMA_MIN_SAMPLES) return 0;
 
     memset(job, 0, sizeof(*job));
-    job->channel = (uint8_t)ch;
     job->end_w = new_w;
     job->end_pos = pos;
     job->tc_snapshot = tc_now;
     job->snapshot_us = now;
-    job->copy_from = w_from;
     job->valid_from = valid_from;
     job->update_stage_valid_from = update_stage_valid_from;
     job->tail_w = (uint32_t)(w_from + prefix + bulk);
