@@ -628,6 +628,27 @@ namespace Enf.OcsFFT.Transport
                     && parser.EndOfSession.Produced64 == made
                     && parser.EndOfSession.Dropped64 == lost,
                     "EOS: same-datagram wide grid counters distinguish a full u32 wrap");
+                byte[] hardwareDiagnostics = EnfTestBytes.Concat(
+                    new byte[] { EnfProtocol.EvHardwareDiagnostics, 1 },
+                    EnfTestBytes.U32(3u), EnfTestBytes.U32(5u), EnfTestBytes.U32(7u),
+                    EnfTestBytes.U32(0x10u), EnfTestBytes.U32(0x20u), EnfTestBytes.U32(0x30u),
+                    EnfTestBytes.U32(11u), EnfTestBytes.U32(13u),
+                    EnfTestBytes.U32(17u), EnfTestBytes.U32(19u),
+                    EnfTestBytes.U32(1234u), EnfTestBytes.U32(5678u));
+                byte[] withHardwareDiagnostics = EnfTestBytes.Concat(marker,
+                    EnfProtocol.Chunk(EnfProtocol.ChEvent, hardwareDiagnostics));
+                parser.Reset();
+                SelfTest.Check(parser.Feed(withHardwareDiagnostics)
+                    && parser.EndOfSession != null
+                    && parser.EndOfSession.HardwareDiagnosticsValid
+                    && parser.EndOfSession.AdcOvrLatchObservations[0] == 3u
+                    && parser.EndOfSession.AdcOvrLatchObservations[2] == 7u
+                    && parser.EndOfSession.AdcDmaErrorCodes[2] == 0x30u
+                    && parser.EndOfSession.DacUnderrunRecoveries[1] == 13u
+                    && parser.EndOfSession.DacRearmFailures[0] == 17u
+                    && parser.EndOfSession.AdcPollGapMaxUs == 1234u
+                    && parser.EndOfSession.AdcStageHighWater == 5678u,
+                    "EOS: versioned ADC/DMA/DAC hardware diagnostics decode transactionally");
                 byte[] corrupted = (byte[])marker.Clone();
                 corrupted[corrupted.Length - 32] ^= 1; // contradict EOS produced low word
                 parser.Reset();
