@@ -1207,19 +1207,48 @@ static int adc_stage_mdma_index(MDMA_HandleTypeDef *hmdma)
     return -1;
 }
 
+static uint32_t adc_stage_mdma_burst_bytes(uint32_t burst, uint8_t destination)
+{
+    if (destination != 0u) {
+        switch (burst) {
+        case MDMA_DEST_BURST_4BEATS:  return 8u;
+        case MDMA_DEST_BURST_8BEATS:  return 16u;
+        case MDMA_DEST_BURST_16BEATS: return 32u;
+        case MDMA_DEST_BURST_32BEATS: return 64u;
+        case MDMA_DEST_BURST_64BEATS: return 128u;
+        default: return 0u;
+        }
+    }
+    switch (burst) {
+    case MDMA_SOURCE_BURST_4BEATS:  return 8u;
+    case MDMA_SOURCE_BURST_8BEATS:  return 16u;
+    case MDMA_SOURCE_BURST_16BEATS: return 32u;
+    case MDMA_SOURCE_BURST_32BEATS: return 64u;
+    case MDMA_SOURCE_BURST_64BEATS: return 128u;
+    default: return 0u;
+    }
+}
+
 static int adc_stage_mdma_config_valid(const MDMA_HandleTypeDef *h)
 {
-    return h != NULL && h->Instance != NULL
-        && h->State == HAL_MDMA_STATE_READY
-        && h->Init.Request == MDMA_REQUEST_SW
+    uint32_t src_burst, dst_burst;
+    if (h == NULL || h->Instance == NULL || h->State != HAL_MDMA_STATE_READY)
+        return 0;
+    src_burst = adc_stage_mdma_burst_bytes(h->Init.SourceBurst, 0u);
+    dst_burst = adc_stage_mdma_burst_bytes(h->Init.DestBurst, 1u);
+    return h->Init.Request == MDMA_REQUEST_SW
         && h->Init.TransferTriggerMode == MDMA_BLOCK_TRANSFER
+        && (h->Init.Priority == MDMA_PRIORITY_HIGH
+            || h->Init.Priority == MDMA_PRIORITY_VERY_HIGH)
         && h->Init.Endianness == MDMA_LITTLE_ENDIANNESS_PRESERVE
         && h->Init.SourceInc == MDMA_SRC_INC_HALFWORD
         && h->Init.DestinationInc == MDMA_DEST_INC_HALFWORD
         && h->Init.SourceDataSize == MDMA_SRC_DATASIZE_HALFWORD
         && h->Init.DestDataSize == MDMA_DEST_DATASIZE_HALFWORD
         && h->Init.DataAlignment == MDMA_DATAALIGN_RIGHT
-        && h->Init.BufferTransferLength >= 8u
+        && src_burst >= 8u && dst_burst >= 8u
+        && h->Init.BufferTransferLength >= src_burst
+        && h->Init.BufferTransferLength >= dst_burst
         && h->Init.BufferTransferLength <= 128u;
 }
 
