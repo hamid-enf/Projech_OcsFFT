@@ -1664,15 +1664,6 @@ static int port_engine_freeze64(void *ctx, uint64_t read_pos,
             if (pending == 0u) break;
         }
         if (pending != 0u || attempt == 8) result = -1;
-        if (result == 0 && adc_stage_mdma_wait_all(10000u) != 0) result = -1;
-        /* One final snapshot after the last completion commits its cursor. */
-        if (result == 0) {
-            frozen = port_engine_status64(ctx, read_pos, &observed_lost);
-            for (i = 0; i < 3; i++) {
-                if (adc_stage_mdma_jobs[i].busy != 0u) result = -1;
-            }
-            if (result == 0 && adc_stage_mdma_wait_all(10000u) != 0) result = -1;
-        }
     }
 #else
     frozen = port_engine_status64(ctx, read_pos, &observed_lost);
