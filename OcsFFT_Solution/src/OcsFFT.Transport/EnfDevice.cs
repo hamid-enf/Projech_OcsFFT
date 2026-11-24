@@ -436,7 +436,7 @@ namespace Enf.OcsFFT.Transport
     /// physical loss can be ruled out.</summary>
     public struct EnfSessionFinals
     {
-        public uint Produced, Sent, Dropped;
+        public uint Produced, Sent, Dropped, AdcPollGapMaxUs;
         public bool Valid, WideValid;
         public ulong Produced64, Sent64, Dropped64, DmaOverruns64;
     }
@@ -1176,6 +1176,23 @@ namespace Enf.OcsFFT.Transport
                     _options.CommandTimeoutMs, 2);
                 RequireOk(info, "GET_INFO");
                 _caps = BuildCapabilities(info.Body, fw);
+                List<KeyValuePair<byte, byte[]>> bootTlvs;
+                byte[] stageDiag;
+                if (EnfProtocol.TryParseTlvs(info.Body, 0, info.Body.Length, out bootTlvs)
+                    && EnfProtocol.TryFindTlv(bootTlvs, 0x70, out stageDiag)
+                    && stageDiag != null && stageDiag.Length == 10 && stageDiag[0] == 1)
+                {
+                    byte flags = stageDiag[1];
+                    uint address = ReadU32(stageDiag, 2);
+                    uint capacity = ReadU32(stageDiag, 6);
+                    Enf.OcsFFT.Core.Log.Warn("ENF boot diagnostics: adc_stage=0x"
+                        + address.ToString("X8", System.Globalization.CultureInfo.InvariantCulture)
+                        + " flags=0x" + flags.ToString("X2", System.Globalization.CultureInfo.InvariantCulture)
+                        + " sdram=" + ((flags & 0x01) != 0 ? "yes" : "no")
+                        + " probe=" + ((flags & 0x02) == 0 ? "not-run" : ((flags & 0x04) != 0 ? "pass" : "FAIL"))
+                        + " linker_symbol=" + ((flags & 0x08) != 0 ? "present" : "absent")
+                        + " capacity_samples_per_channel=" + capacity.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                }
                 lock (_gate) _sampleTimeControlSupported = null;
                 // The revision cache is process-wide. An earlier board's
                 // 36 MHz proof cannot authorize a new board's first Run.
@@ -2495,7 +2512,7 @@ namespace Enf.OcsFFT.Transport
                         LastFinals.Sent = ReadU32(response.Body, 4);
                         LastFinals.Dropped = ReadU32(response.Body, 8);
                         LastFinals.Valid = true;
-                        if (response.Body.Length == 48 && response.Body[12] == 'W'
+                        if ((response.Body.Length == 48 || response.Body.Length == 52) && response.Body[12] == 'W'
                             && response.Body[13] == '6' && response.Body[14] == '4'
                             && response.Body[15] == 1)
                         {
@@ -2513,6 +2530,8 @@ namespace Enf.OcsFFT.Transport
                                 LastFinals.Sent64 = sent;
                                 LastFinals.Dropped64 = dropped;
                                 LastFinals.DmaOverruns64 = dma;
+                                if (response.Body.Length >= 52)
+                                    LastFinals.AdcPollGapMaxUs = ReadU32(response.Body, 48);
                             }
                             else LastFinals.Valid = false; // contradictory proof, not a legacy STOP
                         }
@@ -2540,6 +2559,18 @@ namespace Enf.OcsFFT.Transport
                     _packedRawActive = false;
                     if (_state == DeviceState.Streaming || _state == DeviceState.Armed)
                         _state = DeviceState.Idle;
+                }
+                if (LastFinals.WideValid)
+                {
+                    ulong txDrop = LastFinals.Dropped64 >= LastFinals.DmaOverruns64
+                        ? LastFinals.Dropped64 - LastFinals.DmaOverruns64 : 0UL;
+                    Enf.OcsFFT.Core.Log.Warn("ENF acquisition diagnostics: produced="
+                        + LastFinals.Produced64.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                        + " sent=" + LastFinals.Sent64.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                        + " dropped=" + LastFinals.Dropped64.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                        + " dma_overrun=" + LastFinals.DmaOverruns64.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                        + " non_dma_drop=" + txDrop.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                        + " poll_gap_max_us=" + LastFinals.AdcPollGapMaxUs.ToString(System.Globalization.CultureInfo.InvariantCulture));
                 }
                 return markerObserved;
             }
