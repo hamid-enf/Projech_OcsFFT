@@ -1111,6 +1111,79 @@ namespace Enf.OcsFFT.Transport
                             + " depth=" + source.DispatchQueueDepth);
                 }
             }
+
+            // Subscription ownership is captured at ingress, not when a
+            // queued datagram eventually reaches the dispatcher.
+            int snapshotPort = ReserveUdpLoopbackPort();
+            var oldSeen = new List<int>();
+            var newSeen = new List<int>();
+            var oldSeenGate = new object();
+            var newSeenGate = new object();
+            using (var firstCallback = new ManualResetEvent(false))
+            using (var releaseCallback = new ManualResetEvent(false))
+            using (var completed = new ManualResetEvent(false))
+            using (var source = new UdpDatagramSource(snapshotPort, "127.0.0.1", 16))
+            {
+                Action<byte[], int> oldHandler = delegate(byte[] packet, int length)
+                {
+                    int sequence = ReadUdpSequence(packet, length);
+                    lock (oldSeenGate) oldSeen.Add(sequence);
+                    if (sequence == 0)
+                    {
+                        firstCallback.Set();
+                        releaseCallback.WaitOne(5000);
+                    }
+                };
+                Action<byte[], int> newHandler = delegate(byte[] packet, int length)
+                {
+                    int sequence = ReadUdpSequence(packet, length);
+                    lock (newSeenGate) newSeen.Add(sequence);
+                    if (sequence == 3) completed.Set();
+                };
+                source.DatagramReceived += oldHandler;
+                source.Start();
+
+                using (var sender = new UdpClient(AddressFamily.InterNetwork))
+                {
+                    var target = new IPEndPoint(IPAddress.Loopback, snapshotPort);
+                    for (int i = 0; i < 3; i++)
+                    {
+                        byte[] packet = UdpSequencePayload(i);
+                        sender.Send(packet, packet.Length, target);
+                        if (i == 0) firstCallback.WaitOne(2000);
+                    }
+
+                    var waitClock = System.Diagnostics.Stopwatch.StartNew();
+                    while (source.QueuedDatagrams < 3 && waitClock.ElapsedMilliseconds < 2000)
+                        Thread.Sleep(1);
+
+                    // Packets 0..2 have entered the FIFO under oldHandler.
+                    source.DatagramReceived -= oldHandler;
+                    source.DatagramReceived += newHandler;
+                    byte[] fourth = UdpSequencePayload(3);
+                    sender.Send(fourth, fourth.Length, target);
+                }
+
+                bool drained = completed.WaitOne(5000);
+                releaseCallback.Set();
+                source.Stop();
+                int[] oldOrder, newOrder;
+                lock (oldSeenGate) oldOrder = oldSeen.ToArray();
+                lock (newSeenGate) newOrder = newSeen.ToArray();
+                bool ownershipPreserved = drained
+                    && oldOrder.Length == 3 && oldOrder[0] == 0
+                    && oldOrder[1] == 1 && oldOrder[2] == 2
+                    && newOrder.Length == 1 && newOrder[0] == 3;
+                SelfTest.Check(ownershipPreserved
+                    && source.QueuedDatagrams == 4
+                    && source.DispatchedDatagrams == 4
+                    && source.QueueDroppedDatagrams == 0,
+                    "R1 UDP ingress: queued packets retain the subscriber snapshot from their arrival epoch",
+                    "old=" + string.Join(",", oldOrder)
+                        + " new=" + string.Join(",", newOrder)
+                        + " queued=" + source.QueuedDatagrams
+                        + " dispatched=" + source.DispatchedDatagrams);
+            }
         }
 
         public static void Run()
