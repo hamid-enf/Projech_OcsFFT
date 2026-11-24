@@ -1764,7 +1764,15 @@ static int port_engine_freeze64(void *ctx, uint64_t read_pos,
             }
             if (pending == 0u) break;
         }
-        if (pending != 0u || attempt == 8) result = -1;
+        if (pending != 0u || attempt == 8) {
+            int wait_rc = adc_stage_mdma_wait_all(10000u);
+            if (wait_rc == -2) {
+                /* The final snapshot may have launched one last job. If it
+                 * cannot be proven idle, do not tear down the ADC DMA source. */
+                return -1;
+            }
+            result = -1; /* bounded drain exhausted; safely idle or aborted */
+        }
     }
 #else
     frozen = port_engine_status64(ctx, read_pos, &observed_lost);
