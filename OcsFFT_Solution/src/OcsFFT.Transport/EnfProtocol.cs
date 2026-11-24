@@ -36,6 +36,10 @@ namespace Enf.OcsFFT.Transport
         public const byte ProtoVer = 0x01;
         public const int MaxPayload = 1024;
 
+        // ENF firmware/enf/enf.h: ENF_MTU_PAYLOAD — IPv4 UDP payload,
+        // including the ENFS header and all chunks; never fragment on wire.
+        public const int MaxUdpDatagramBytes = 1472;
+
         // ---- commands (ENF-CTL) ------------------------------------------
         public const byte CmdPing = 0x01;
         public const byte CmdGetInfo = 0x02;
