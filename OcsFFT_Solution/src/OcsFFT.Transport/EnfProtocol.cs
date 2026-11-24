@@ -48,6 +48,7 @@ namespace Enf.OcsFFT.Transport
         public const byte CmdReplaySetup = 0x14; // opt-in before RAW START, [version=1]
         public const byte CmdSetNet = 0x15;
         public const byte CmdReplayGet = 0x2A; // [sid][dseq u32], original session datagram
+        public const byte CmdGetProfile = 0x28; // board DWT profile [reset_after u8]
         /// <summary>R280 (the hardware-FFT parity): the FFT engine's
         /// config — LEGAL WHILE STREAMING (the analyzer's live-change
         /// law, the one command 0x10 refuses). Echo law: [ck u16][TLVs],
