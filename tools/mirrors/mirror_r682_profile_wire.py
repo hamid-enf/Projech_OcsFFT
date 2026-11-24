@@ -50,6 +50,7 @@ ENF_H = src("firmware/enf/enf.h")
 PROF_C = src("firmware/enf/enf_prof.c")
 CTL_C = src("firmware/enf/enf_ctl.c")
 DEVICE_C = src("firmware/enf/enf_device.c")
+HOST_TRANSPORT = src("OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.cs")
 PORT_C = src("firmware/enf/enf_stm32_port.c")
 STREAM_C = src("firmware/enf/enf_stream.c")
 
@@ -185,6 +186,8 @@ check("ENF_PROF_ENF_POLL" in DEVICE_C
       and "profile_poll_end(dev, profile_poll, profile_start);" in DEVICE_C
       and "ENF_ProfAdd(&dev->prof, ENF_PROF_ENF_POLL, end - start);" in DEVICE_C,
       "the whole ENF_Poll invocation is no longer measured")
+check('"ENF_POLL"' in HOST_TRANSPORT,
+      "the host profile decoder no longer names append-only site 15 as ENF_POLL")
 check("#if !defined(ENF_PROF_DISABLE)" in DEVICE_C
       and "#endif" in DEVICE_C[DEVICE_C.find("static void profile_poll_end"):],
       "the optional ENF_PROF_DISABLE build now pays for the poll timing hook")
