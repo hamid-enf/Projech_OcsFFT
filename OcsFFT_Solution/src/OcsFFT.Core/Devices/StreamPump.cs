@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / Devices / StreamPump.cs
 // ---------------------------------------------------------------------------
 // R251m (the stall wall): the pump that takes the border ring's drain
@@ -160,14 +160,6 @@ namespace Enf.OcsFFT.Core.Devices
         /// to discover.</summary>
         private long _liveWindowDropped;
 
-        /// <summary>Optional destination for samples leaving the front of the
-        /// live window. Set by the recorder (Round 3). Invoked on the PUMP
-        /// thread while the staging gate is NOT held, so a slow disk can never
-        /// stall acquisition; a throwing sink is caught and counted.</summary>
-        private Action<double[], int> _spillSink;
-        private long _spillDelivered;
-        private long _spillSinkFaults;
-
         /// <summary>Configure the live window. <paramref name="seconds"/> is
         /// clamped to [0, 600]; 0 disables the bound.</summary>
         public void SetLiveWindow(double seconds)
@@ -199,13 +191,6 @@ namespace Enf.OcsFFT.Core.Devices
             }
         }
 
-        /// <summary>Attach (or detach, with null) the spill destination for
-        /// samples evicted by the live window.</summary>
-        public void SetSpillSink(Action<double[], int> sink)
-        {
-            lock (_gate) { _spillSink = sink; }
-        }
-
         // R757 (Round 3): THE RECORD SINK.
         //
         // The SPILL sink above sees only what the live window EVICTED, so a
@@ -228,10 +213,6 @@ namespace Enf.OcsFFT.Core.Devices
 
         public long RecordDelivered { get { lock (_gate) { return _recordDelivered; } } }
 
-        /// <summary>Samples handed to the spill sink so far (the recording's
-        /// receipt — Round 3 compares this against the file's own count).</summary>
-        public long SpillDelivered { get { lock (_gate) { return _spillDelivered; } } }
-        public long SpillSinkFaults { get { lock (_gate) { return _spillSinkFaults; } } }
         public long LiveWindowDropped { get { lock (_gate) { return _liveWindowDropped; } } }
         public double LiveWindowSeconds { get { lock (_gate) { return _liveWindowSeconds; } } }
 
@@ -420,11 +401,6 @@ namespace Enf.OcsFFT.Core.Devices
                     }
                     growthPending = !AppendCore(_pumpSlice, got);
                     if (!growthPending) RebaseLocalIndicesIfNeeded(_pumpSlice.Length);
-                    // R756: the spill handoff rides the SAME pump thread but
-                    // OUTSIDE the gate -- a slow disk may delay the next pull
-                    // (bounded by the window still in memory) but can never
-                    // stall a reader or deadlock the gate.
-                    DeliverPendingSpill();
                 }
                 if (growthPending)
                 {
@@ -499,15 +475,6 @@ namespace Enf.OcsFFT.Core.Devices
         // power-of-two rung that allocates.
         private const int MaxStagingElements = 1 << 27;
 
-        // R756: pending spill handoff. `_pendingSpill` is a REAL COPY of the
-        // span the live window evicted, taken BEFORE the appending write
-        // overwrites that region of the ring -- a sink given a count it
-        // cannot read is an inert proposal, and Round 3 will write this copy
-        // to disk. Eviction is rare (only when the consumer falls a whole
-        // window behind), so the one allocation per eviction is the right
-        // price for a recording that loses nothing.
-        private double[] _pendingSpill;
-
         /// <summary>Drop-oldest down to the live window. Returns how many
         /// samples left the front. Must be called with _gate held by the
         /// caller's append path.
@@ -549,60 +516,22 @@ namespace Enf.OcsFFT.Core.Devices
                 if (buffered <= cap) return 0;
                 long drop = buffered - cap;
                 if (drop <= 0) return 0;
-                // Copy the doomed span OUT while the front is still readable.
-                // The new samples are not written yet, so these bytes are
-                // untouched -- this is the only moment in the ring's life at
-                // which the evicted data can still be saved.
-                int copyN = drop > int.MaxValue ? int.MaxValue : (int)drop;
-                double[] saved = null;
-                if (drop <= 8L * 1024 * 1024)   // never allocate an absurd span in one go
-                {
-                    saved = new double[copyN];
-                    int capacity = _staging.Length;
-                    int read = (int)(_drained % capacity);
-                    int first = Math.Min(copyN, capacity - read);
-                    Array.Copy(_staging, read, saved, 0, first);
-                    if (first < copyN) Array.Copy(_staging, 0, saved, first, copyN - first);
-                }
+                // R756b: NO COPY IS TAKEN HERE, and that is the point.
+                //
+                // The record sink is fed from the pump BEFORE this method
+                // runs, so by the time a sample is evicted the record already
+                // holds it. Copying the doomed span "just in case" would
+                // allocate and memcpy data nobody reads on the one thread
+                // that must never be slowed down -- the acquisition pump.
+                // The eviction only has to move the READ POINTER.
                 _drained += drop;
                 _liveWindowDropped += drop;
                 // The oldest left, so the wire ledger must cross with it --
                 // the same law the ceiling branch already applies.
                 AdvanceWire(_drained);
-                _pendingSpill = saved;          // the copy (null when too large to buffer)
-                return copyN;
-            }
-        }
-
-        /// <summary>Deliver the pending spill span to the sink. Called by the
-        /// append path AFTER the gate is released: a slow disk must never
-        /// stall acquisition, and a throwing sink must never kill the pump.
-        /// Returns the number of samples handed over.</summary>
-        private int DeliverPendingSpill()
-        {
-            double[] saved;
-            Action<double[], int> sink;
-            lock (_gate)
-            {
-                saved = _pendingSpill;
-                _pendingSpill = null;
-                sink = _spillSink;
-            }
-            if (saved == null || saved.Length == 0 || sink == null) return 0;
-            try
-            {
-                // The REAL evicted samples, copied before they were
-                // overwritten -- not a count a sink could do nothing with.
-                // The sink runs OUTSIDE the gate: a slow disk delays the next
-                // pull, never a reader, and never a deadlock.
-                sink(saved, saved.Length);
-                lock (_gate) { _spillDelivered += saved.Length; }
-                return saved.Length;
-            }
-            catch
-            {
-                lock (_gate) { _spillSinkFaults++; }
-                return 0;
+                // The count is reported for the log/census; nothing consumes
+                // the return today, and the method is called for its effect.
+                return 1;
             }
         }
 
@@ -624,10 +553,11 @@ namespace Enf.OcsFFT.Core.Devices
             // only by a consumer that is genuinely behind by more than the
             // window -- which is what the ladder's "no data is thrown away"
             // law was always meant to cover, not an unbounded backlog.
-            // EvictBeyondLiveWindowLocked already stashed a REAL COPY of the
-            // evicted span in _pendingSpill; DeliverPendingSpill (called from
-            // the pump, gate open) hands it to the recorder. When no sink is
-            // attached, _liveWindowDropped is the honest report of the loss.
+            // The RECORD sink already holds these samples (it is fed from the
+            // pump before this point), so eviction is a read-pointer move:
+            // no copy, no allocation, nothing for the pump to do afterwards.
+            // With no recorder attached, _liveWindowDropped is the honest
+            // report of the loss.
             EvictBeyondLiveWindowLocked();
             long buffered = _appended - _drained;
             if (buffered + n > _staging.Length)

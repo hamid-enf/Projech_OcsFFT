@@ -1,4 +1,4 @@
-# R756 — Round 2: the buffer is bounded in TIME
+﻿# R756 — Round 2: the buffer is bounded in TIME
 
 ## The research
 
@@ -49,20 +49,22 @@ private double _liveWindowSeconds = 2.0;   // DefaultLiveWindowSeconds
 
 ## No data is silently lost
 
-Two destinations exist at the wall:
+The destination that makes the bound safe is the **record sink**, not a
+"spill" sink beside it:
 
-1. **The spill sink** — Round 3 attaches the disk recorder here. The
-   evicted span is **copied out of the ring before the appending write
-   overwrites it**, so the sink receives the **real samples**, not a count
-   it could do nothing with. (My first draft passed `sink(null, count)`.
-   That was a fake: by the time a sink could have read them, the ring had
-   already been overwritten. It was replaced before commit.)
-2. **When no sink is attached**, the loss is counted, never silent.
+* `SetRecordSink` is fed from the **pump, before** the eviction decision, so
+  by the time a sample is evicted the recorder already holds it. Eviction is
+  then a **read-pointer move** — no copy, no allocation on the acquisition
+  thread.
+* With **no recorder attached**, the loss is **counted**
+  (`LiveWindowDropped`) and surfaced in the census as `win=<s>s/<n>drp`.
 
-The sink runs **outside** the gate, on the pump thread: a slow disk
-delays the next pull — bounded by the window still in memory — and can
-never stall a reader or deadlock. A throwing sink is counted
-(`SpillSinkFaults`) and does not kill the pump.
+An earlier draft of this round had **two** sinks: a "spill" sink for evicted
+spans and a record sink for every chunk. That was wrong twice — the evicted
+samples would have been written to the record **twice** whenever both were
+attached, and the spill sink was **never wired to anything**, so it was a
+second path that could not fire, holding a copy of the ring nobody read.
+Both were removed in R756b; `SetRecordSink` is the only destination.
 
 ## Locks
 

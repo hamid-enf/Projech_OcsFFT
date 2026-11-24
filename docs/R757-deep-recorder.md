@@ -1,4 +1,4 @@
-# R757 — Round 3: the disk layer
+﻿# R757 — Round 3: the disk layer
 
 ## The research
 
@@ -54,6 +54,12 @@ hook). That was wrong: a recorder attached there holds **the overflow and
 nothing else**. The record sink is therefore fed from the **pump, before the
 eviction decision**, so the record has every sample and the Round 2 window
 stops being a loss at all.
+
+**The class is `DeepRecordStream`, not `DeepRecorder`.** `Core.Capture`
+already owns a `DeepRecorder` (one whole waveform, checksum, gap ledger), and
+`SelfTestCases.cs` imports both `Core.Capture` and `Core.Storage` — a second
+`DeepRecorder` would have made dozens of pre-existing mentions ambiguous
+(CS0104). The existing class is untouched.
 
 ## Cost
 
