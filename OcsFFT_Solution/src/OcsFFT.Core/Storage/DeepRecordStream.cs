@@ -94,6 +94,10 @@ namespace Enf.OcsFFT.Core.Storage
         /// ~0.86 s at 2.994 MS/s on two channels — long enough to ride out
         /// an SSD hiccup, short enough that a stopped disk cannot eat RAM.</summary>
         public const int DefaultQueueSamples = 8 * 1024 * 1024;
+        // Every run records at ADC rate. Keep a volume reserve for Windows
+        // and the closing ledger so recording cannot fill the last free bytes.
+        private const long DiskFreeReserveBytes = 512L * 1024L * 1024L;
+        private const long ClosingLedgerReserveBytes = 64L * 1024L * 1024L;
 
         /// <summary>One queued chunk. A STRUCT, not a smuggled double[]: the
         /// wire index is a long and a float64 container cannot hold every one.</summary>
@@ -108,6 +112,10 @@ namespace Enf.OcsFFT.Core.Storage
         private readonly object _gate = new object();
         private readonly Queue<Chunk> _queue = new Queue<Chunk>();
         private readonly int _queueCapSamples;
+        private readonly long _maxFileBytes;
+        private long _acceptedFileBytes;
+        private bool _spaceLimitReached;
+        private string _writeError;
 
         private readonly string _path;
         private readonly int _channels;
@@ -143,6 +151,28 @@ namespace Enf.OcsFFT.Core.Storage
             _channels = channels;
             _sampleRateHz = sampleRateHz;
             _queueCapSamples = queueSamples > 0 ? queueSamples : DefaultQueueSamples;
+
+            long availableBytes;
+            try
+            {
+                string root = System.IO.Path.GetPathRoot(System.IO.Path.GetFullPath(path));
+                if (string.IsNullOrEmpty(root))
+                    throw new IOException("The recording path has no volume root.");
+                availableBytes = new DriveInfo(root).AvailableFreeSpace;
+            }
+            catch (Exception ex)
+            {
+                throw new IOException("Deep record refused: available disk space could not be measured.", ex);
+            }
+            long fileBudget = availableBytes - DiskFreeReserveBytes - ClosingLedgerReserveBytes;
+            if (fileBudget <= HeaderBytes + ChunkHeaderBytes)
+            {
+                throw new IOException("Deep record refused: at least "
+                    + ((DiskFreeReserveBytes + ClosingLedgerReserveBytes) / (1024L * 1024L)).ToString(CultureInfo.InvariantCulture)
+                    + " MiB must remain free on the recording volume.");
+            }
+            _maxFileBytes = fileBudget;
+
             _expectedIndex = new long[channels];
             _writtenByChannel = new long[channels];
             _pendingFor = new long[channels];
@@ -151,6 +181,7 @@ namespace Enf.OcsFFT.Core.Storage
             _stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.Read,
                 1 << 16, FileOptions.SequentialScan);
             WriteHeader();
+            _acceptedFileBytes = HeaderBytes;
             _thread = new Thread(WriterLoop);
             _thread.IsBackground = true;
             _thread.Name = "OcsFFT.DeepRecordStream";
@@ -167,7 +198,10 @@ namespace Enf.OcsFFT.Core.Storage
         public long DroppedSamples { get { lock (_gate) { return _droppedSamples; } } }
         public long WriteFaults { get { lock (_gate) { return _writeFaults; } } }
         public long Holes { get { lock (_gate) { return _holes; } } }
-        public bool IsRecording { get { lock (_gate) { return !_closed; } } }
+        public long MaxFileBytes { get { return _maxFileBytes; } }
+        public bool SpaceLimitReached { get { lock (_gate) { return _spaceLimitReached; } } }
+        public string WriteError { get { lock (_gate) { return _writeError; } } }
+        public bool IsRecording { get { lock (_gate) { return !_closed && !_faulted && !_spaceLimitReached; } } }
 
         /// <summary>Seconds of signal actually on disk.</summary>
         public double RecordedSeconds { get { return WrittenSamples / _sampleRateHz; } }
@@ -209,30 +243,62 @@ namespace Enf.OcsFFT.Core.Storage
             if (count > samples.Length) count = samples.Length;
             if (channel < 0 || channel >= _channels) throw new ArgumentOutOfRangeException("channel");
 
+            long frameBytes = ChunkHeaderBytes + (long)count * BytesPerSample;
+            lock (_gate)
+            {
+                // Check BEFORE allocating the copy. Once the disk writer has
+                // faulted or the safety budget is reached, the acquisition
+                // path only counts the refused chunk; it does not keep
+                // allocating arrays or feeding a dead writer.
+                if (_closed || _faulted || _spaceLimitReached)
+                {
+                    _droppedSamples += count;
+                    return false;
+                }
+                if (_queuedSamples + count > _queueCapSamples)
+                {
+                    _droppedSamples += count;
+                    return false;
+                }
+                if (_acceptedFileBytes > _maxFileBytes - frameBytes)
+                {
+                    _spaceLimitReached = true;
+                    _droppedSamples += count;
+                    return false;
+                }
+            }
+
             double[] copy = new double[count];
             Array.Copy(samples, 0, copy, 0, count);
 
             lock (_gate)
             {
-                if (_closed) return false;
-                if (_queuedSamples + count > _queueCapSamples)
+                // A second check closes the race with another channel filling
+                // the queue or reaching the disk budget while this copy was
+                // being made.
+                if (_closed || _faulted || _spaceLimitReached)
                 {
-                    // THE POLICY, one layer down. A record that blocks
-                    // acquisition is worse than a record with a counted loss:
-                    // blocking makes the display lie, and the display is the
-                    // instrument.
                     _droppedSamples += count;
                     return false;
                 }
+                if (_queuedSamples + count > _queueCapSamples)
+                {
+                    _droppedSamples += count;
+                    return false;
+                }
+                if (_acceptedFileBytes > _maxFileBytes - frameBytes)
+                {
+                    _spaceLimitReached = true;
+                    _droppedSamples += count;
+                    return false;
+                }
+
                 long expected = _expectedIndex[channel];
                 if (expected != long.MinValue && wireStartIndex != expected)
                 {
                     _holes++;
                     if (_holeLedger.Count < 1 << 20)
                     {
-                        // The ordinal recorded is the one that WILL be on disk
-                        // for this channel once this chunk lands (chunks for a
-                        // channel are queued in order and written in order).
                         _holeLedger.Add(new long[]
                         {
                             channel, wireStartIndex, _writtenByChannel[channel] + _pendingFor[channel]
@@ -243,6 +309,7 @@ namespace Enf.OcsFFT.Core.Storage
                 _queue.Enqueue(new Chunk { Channel = channel, WireStart = wireStartIndex, Payload = copy, Count = count });
                 _queuedSamples += count;
                 _pendingFor[channel] += count;
+                _acceptedFileBytes += frameBytes;
                 Monitor.Pulse(_gate);
                 return true;
             }
@@ -281,11 +348,42 @@ namespace Enf.OcsFFT.Core.Storage
                     WriteChunk(chunk);
                     lock (_gate) { _writtenSamples += chunk.Count; _writtenByChannel[chunk.Channel] += chunk.Count; }
                 }
-                catch
+                catch (Exception ex)
                 {
-                    lock (_gate) { _writeFaults++; _faulted = true; }
+                    lock (_gate)
+                    {
+                        MarkWriteFaultLocked(ex);
+                        // One failed write is terminal. Do not retry every
+                        // queued chunk against a full volume: count the
+                        // in-flight and queued samples, release their arrays,
+                        // and let scope acquisition continue without a storm
+                        // of repeated IOExceptions.
+                        _droppedSamples += chunk.Count;
+                        while (_queue.Count > 0)
+                        {
+                            Chunk pending = _queue.Dequeue();
+                            _queuedSamples -= pending.Count;
+                            _pendingFor[pending.Channel] -= pending.Count;
+                            _droppedSamples += pending.Count;
+                        }
+                        _stop = true;
+                        Monitor.PulseAll(_gate);
+                    }
+                    break;
                 }
             }
+        }
+
+        // Caller holds _gate. The first failure is retained; repeated
+        // close/dispose failures must not overwrite the original cause.
+        private void MarkWriteFaultLocked(Exception ex)
+        {
+            if (!_faulted)
+            {
+                _writeFaults++;
+                _writeError = ex.GetType().Name + ": " + ex.Message;
+            }
+            _faulted = true;
         }
 
         private void WriteChunk(Chunk chunk)
@@ -361,33 +459,39 @@ namespace Enf.OcsFFT.Core.Storage
                 t = _thread;
             }
             if (t != null && t != Thread.CurrentThread) t.Join();
-            // The writer has exited (Join is unbounded: the thread is a
-            // background drain that stops at once once _stop is set, and a
-            // bounded wait that EXPIRED would leave the stream in use while
-            // this method wrote the tail — the bug this comment replaces).
+
             try
             {
-                StringBuilder sb = new StringBuilder();
-                sb.Append(Magic).Append(".end\n");
-                sb.Append("samples ").Append(_writtenSamples.ToString(CultureInfo.InvariantCulture)).Append('\n');
-                sb.Append("dropped ").Append(_droppedSamples.ToString(CultureInfo.InvariantCulture)).Append('\n');
-                sb.Append("holes ").Append(_holes.ToString(CultureInfo.InvariantCulture)).Append('\n');
-                sb.Append("faults ").Append(_writeFaults.ToString(CultureInfo.InvariantCulture)).Append('\n');
-                foreach (long[] h in _holeLedger)
+                bool canWriteEnd;
+                lock (_gate) { canWriteEnd = !_faulted; }
+                if (canWriteEnd)
                 {
-                    sb.Append("hole ").Append(h[0].ToString(CultureInfo.InvariantCulture))
-                      .Append(' ').Append(h[1].ToString(CultureInfo.InvariantCulture))
-                      .Append(' ').Append(h[2].ToString(CultureInfo.InvariantCulture)).Append('\n');
+                    StringBuilder sb = new StringBuilder();
+                    sb.Append(Magic).Append(".end\n");
+                    sb.Append("samples ").Append(_writtenSamples.ToString(CultureInfo.InvariantCulture)).Append('\n');
+                    sb.Append("dropped ").Append(_droppedSamples.ToString(CultureInfo.InvariantCulture)).Append('\n');
+                    sb.Append("holes ").Append(_holes.ToString(CultureInfo.InvariantCulture)).Append('\n');
+                    sb.Append("faults ").Append(_writeFaults.ToString(CultureInfo.InvariantCulture)).Append('\n');
+                    foreach (long[] h in _holeLedger)
+                    {
+                        sb.Append("hole ").Append(h[0].ToString(CultureInfo.InvariantCulture))
+                          .Append(' ').Append(h[1].ToString(CultureInfo.InvariantCulture))
+                          .Append(' ').Append(h[2].ToString(CultureInfo.InvariantCulture)).Append('\n');
+                    }
+                    byte[] tail = Encoding.ASCII.GetBytes(sb.ToString());
+                    _stream.Write(tail, 0, tail.Length);
+                    _stream.Flush();
                 }
-                byte[] tail = Encoding.ASCII.GetBytes(sb.ToString());
-                _stream.Write(tail, 0, tail.Length);
-                _stream.Flush();
-                _stream.Dispose();
-                _stream = null;
             }
-            catch
+            catch (Exception ex)
             {
-                lock (_gate) { _writeFaults++; _faulted = true; }
+                lock (_gate) { MarkWriteFaultLocked(ex); }
+            }
+            finally
+            {
+                try { if (_stream != null) _stream.Dispose(); }
+                catch (Exception ex) { lock (_gate) { MarkWriteFaultLocked(ex); } }
+                _stream = null;
             }
             return !_faulted && _writeFaults == 0;
         }

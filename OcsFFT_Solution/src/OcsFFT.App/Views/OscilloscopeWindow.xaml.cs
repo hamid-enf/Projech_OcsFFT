@@ -253,21 +253,28 @@ namespace Enf.OcsFFT.App.Views
         /// <summary>R757: close this run's record and report what it holds.
         /// Closing is where the file's own closing ledger is written, so the
         /// record can prove its own discontinuities without a sidecar.</summary>
-        private void CloseRunRecorder()
+        private void CloseRunRecorder(Enf.OcsFFT.Core.Storage.DeepRecordStream rec)
         {
-            Enf.OcsFFT.Core.Storage.DeepRecordStream rec = _runDeepRecorder;
-            _runDeepRecorder = null;
             if (rec == null) return;
             try
             {
                 bool clean = rec.Close();
+                long dropped = rec.DroppedSamples;
+                long faults = rec.WriteFaults;
+                bool complete = clean && dropped == 0 && faults == 0;
+                string outcome = complete ? "COMPLETE"
+                    : faults > 0 ? "INCOMPLETE (disk write fault)"
+                    : rec.SpaceLimitReached ? "INCOMPLETE (disk reserve reached)"
+                    : "INCOMPLETE (record queue dropped samples)";
+                string writeError = rec.WriteError;
                 Log.Info("Deep record — closed: " + rec.Path
                     + " · " + rec.WrittenSamples.ToString(CultureInfo.InvariantCulture) + " samples"
                     + " · " + rec.RecordedSeconds.ToString("F2", CultureInfo.InvariantCulture) + " s"
                     + " · holes " + rec.Holes.ToString(CultureInfo.InvariantCulture)
-                    + " · dropped " + rec.DroppedSamples.ToString(CultureInfo.InvariantCulture)
-                    + " · faults " + rec.WriteFaults.ToString(CultureInfo.InvariantCulture)
-                    + (clean ? " · COMPLETE" : " · INCOMPLETE (a write faulted)")
+                    + " · dropped " + dropped.ToString(CultureInfo.InvariantCulture)
+                    + " · faults " + faults.ToString(CultureInfo.InvariantCulture)
+                    + " · " + outcome
+                    + (string.IsNullOrEmpty(writeError) ? "" : " · " + writeError)
                     + " (R757).");
             }
             catch (Exception ex)
@@ -6007,7 +6014,6 @@ namespace Enf.OcsFFT.App.Views
             // must be LOUD in the log.
             try
             {
-                CloseRunRecorder();
                 // The record goes beside the app's OWN logs, which the user
                 // already knows how to open (Tools -> Open logs folder) -- a
                 // recording he cannot find has recorded nothing.
@@ -6047,7 +6053,8 @@ namespace Enf.OcsFFT.App.Views
                         + " · " + recChannels.ToString(CultureInfo.InvariantCulture) + " ch"
                         + " @ " + FormatRate(recRate)
                         + " · needs " + (Enf.OcsFFT.Core.Storage.DeepRecordStream.BytesPerSecond(recRate, recChannels) / 1.0e6).ToString("F1", CultureInfo.InvariantCulture)
-                        + " MB/s (R757).");
+                        + " MB/s · file cap " + FormatBytes(_runDeepRecorder.MaxFileBytes)
+                        + " (512 MiB disk reserve) (R757).");
                 }
             }
             catch (Exception recEx)
@@ -11368,7 +11375,8 @@ namespace Enf.OcsFFT.App.Views
             PumpedSampleSource[] stages = _runPumpStages.ToArray();
             _runPumpStages.Clear();
             _runPumpStagesFrozen = new PumpedSampleSource[0];   // the frozen copy retires with the list (volatile — the worker's last tick sees the old array or nothing, never a torn read)
-            CloseRunRecorder();   // R757: the record is closed with the run, never left open across runs
+            Enf.OcsFFT.Core.Storage.DeepRecordStream recorder = _runDeepRecorder;
+            _runDeepRecorder = null;   // the teardown worker owns finalization from here
             // GPT-F06: the teardown is UNIFIED — a device-less run (local
             // synthetic sources) rides the SAME machine: its drain is
             // retired before its bundle dies, exactly like a device run's
@@ -11398,7 +11406,7 @@ namespace Enf.OcsFFT.App.Views
             int teardownGeneration = Volatile.Read(ref _boardFaultGeneration);
             _deviceTeardown = Task.Run(delegate
             {
-                TeardownDevice(device, previous, stopTask, pump, stages, taps, rawArchive, drainExit, teardownGeneration);
+                TeardownDevice(device, previous, stopTask, pump, stages, taps, rawArchive, recorder, drainExit, teardownGeneration);
             });
             RegisterDeviceTeardown(_deviceTeardown);   // R8-2: the App's exit drain sees it — the window's close never waits
             // The locked accounting snapshot is produced on the teardown
@@ -11528,7 +11536,8 @@ namespace Enf.OcsFFT.App.Views
         /// opener.</summary>
         private void TeardownDevice(IAcquisitionDevice device, Task previous, Task triggerTask,
             StreamPump pump, PumpedSampleSource[] stages, DeviceStreamSource[] taps,
-            ScopeRawArchive rawArchive, Task drainExit, int teardownGeneration)
+            ScopeRawArchive rawArchive, Enf.OcsFFT.Core.Storage.DeepRecordStream recorder,
+            Task drainExit, int teardownGeneration)
         {
             // GPT-F06 (the external audit's lifecycle item — the half-open
             // half): the teardown is a STATE MACHINE now, not a sequence of
@@ -11606,6 +11615,11 @@ namespace Enf.OcsFFT.App.Views
                             catch (Exception ex) { Log.Error("Could not post the stream accounting hint.", ex); }
                         }
                         DisposePumpBundle(pump, stages);
+                        // The stream pump is now verified stopped, so no more
+                        // record-sink appends can race Close(). File I/O and
+                        // the writer Join stay on this teardown worker, never
+                        // on the WPF/UI thread.
+                        CloseRunRecorder(recorder);
                         foreach (DeviceStreamSource tap in taps)
                         {
                             tap.Dispose();
@@ -27005,7 +27019,7 @@ namespace Enf.OcsFFT.App.Views
             try
             {
                 DetachLossless();
-                bool want = LosslessCaptureCheck == null || LosslessCaptureCheck.IsChecked == true;
+                bool want = LosslessCaptureCheck != null && LosslessCaptureCheck.IsChecked == true;
                 if (!want) return;
                 // XAML's IsChecked="True" fires Checked DURING InitializeComponent,
                 // when most of this window is still null. Nothing is lost by
@@ -27111,28 +27125,47 @@ namespace Enf.OcsFFT.App.Views
                 retired.Add(new KeyValuePair<int, LosslessCaptureStore>(index, pair.Value));
             }
             _losslessByTap.Clear();
-            // R745o: Clear() DISCARDED an unsaved capture. The Save buttons
-            // below PaintLosslessStatus exist precisely so a finished capture
-            // can still be written, and a SECOND retire -- a budget change
-            // after a Stop, a capture-toggle after a Stop -- wiped the first
-            // one out of _finishedCaptures with no sentence. Keep the ones
-            // that still hold samples; drop the empty ones so the list
-            // cannot grow without bound across a long session.
-            lock (_finishedGate)
+            // R742/R745: keep at most ONE completed lossless capture in RAM.
+            // The old merge carried every previous non-empty store forward,
+            // despite the one-capture contract in the field comment. Repeated
+            // Run/Stop cycles therefore accumulated one large RAM store per
+            // run. The latest non-empty capture replaces the previous one;
+            // an empty run does not destroy a useful prior capture.
+            var retainedThisRun = new List<KeyValuePair<int, LosslessCaptureStore>>();
+            long retainedThisRunSamples = 0;
+            for (int i = 0; i < retired.Count; i++)
             {
-                for (int i = 0; i < _finishedCaptures.Count; i++)
+                long held = 0;
+                try { held = retired[i].Value.Report().Retained; }
+                catch (Exception) { }
+                if (held <= 0) continue;
+                retainedThisRun.Add(retired[i]);
+                retainedThisRunSamples = retainedThisRunSamples > long.MaxValue - held
+                    ? long.MaxValue : retainedThisRunSamples + held;
+            }
+            long replacedSamples = 0;
+            if (retainedThisRunSamples > 0)
+            {
+                lock (_finishedGate)
                 {
-                    LosslessCaptureStore previous = _finishedCaptures[i].Value;
-                    if (previous == null) continue;
-                    long held;
-                    // A store that cannot report holds nothing we could save,
-                    // so it is dropped rather than carried forever.
-                    try { held = previous.Report().Retained; }
-                    catch (Exception) { held = 0; }
-                    if (held > 0) retired.Add(_finishedCaptures[i]);
+                    for (int i = 0; i < _finishedCaptures.Count; i++)
+                    {
+                        LosslessCaptureStore previous = _finishedCaptures[i].Value;
+                        if (previous == null) continue;
+                        long held;
+                        try { held = previous.Report().Retained; }
+                        catch (Exception) { held = 0; }
+                        replacedSamples = replacedSamples > long.MaxValue - held
+                            ? long.MaxValue : replacedSamples + held;
+                    }
+                    _finishedCaptures.Clear();
+                    _finishedCaptures.AddRange(retainedThisRun);
                 }
-                _finishedCaptures.Clear();
-                _finishedCaptures.AddRange(retired);
+            }
+            if (replacedSamples > 0)
+            {
+                Log.Warn("Lossless capture — released " + replacedSamples.ToString("N0", CultureInfo.InvariantCulture)
+                    + " sample(s) from the previous unsaved capture; RAM retention is limited to the newest completed capture. Export a capture before arming another one.");
             }
             // This runs on the TEARDOWN WORKER, not the UI thread: touch the
             // readout through the dispatcher or not at all.
