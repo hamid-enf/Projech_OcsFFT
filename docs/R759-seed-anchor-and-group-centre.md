@@ -117,6 +117,38 @@ double-count the static trace.
 
 ---
 
+## Check-count reconciliation — CLOSED (was open, now exact)
+
+`report.txt:1706` (the R753 build) says `Self-test: passed 8077, failed 0`.
+That binary **already contained R753**, so 8077 is the baseline.
+
+I originally tallied only my four rounds and got `8077 + 19 = 8096`, five
+short of the 8101 the run reported, and recorded the gap as unexplained.
+**The missing five were R754.** That commit (`0484190`, "bound the channel
+lead") landed *after* the build that produced `report.txt`, so it falls in the
+same interval as the four rounds and I had left it out of the tally.
+
+The count now closes exactly, with nothing rounded:
+
+| | |
+|---|---|
+| `report.txt` baseline (includes R753) | 8077 |
+| R754 — bound the channel lead | +5 |
+| R755 — one shared time axis | +7 |
+| R756 — live window bounded in time | +4 |
+| R757 — disk layer | +4 |
+| R758 — long-indexed envelope index | +4 |
+| **predicted for the user's 4th build** | **8101** |
+| **measured** | **8101** (`Passed 8099, Failed 2`) |
+| R759 — the two regressions above | +3 |
+| **predicted for the 5th build** | **8104** |
+| **measured** | **8104** (`Passed 8104, Failed 0`) |
+
+The lesson worth keeping: I verified the checks **I** added and assumed
+everything unaccounted for was an anomaly in someone else's tree. It was a
+commit of my own, one week older, that I had stopped counting. The arithmetic
+was never wrong — the inventory was.
+
 ## Check-count reconciliation (an open question, not a solved one)
 
 `report.txt:1706` (the R753 build) says `Self-test: passed 8077, failed 0`.
