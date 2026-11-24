@@ -247,6 +247,8 @@ namespace Enf.OcsFFT.App.Views
         // the run, closed by the run's stop path, so a file is never left open
         // across runs.
         private Enf.OcsFFT.Core.Storage.DeepRecordStream _runDeepRecorder;
+        // R757: _sources index -> the recorder's dense channel ordinal, or -1.
+        private int[] _recorderChannelOf;
 
         /// <summary>R757: close this run's record and report what it holds.
         /// Closing is where the file's own closing ledger is written, so the
@@ -5993,16 +5995,32 @@ namespace Enf.OcsFFT.App.Views
                 string recDir = Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                     "ENF", "OcsFFT", "records");
-                Directory.CreateDirectory(recDir);
-                string recPath = Path.Combine(recDir,
-                    "record-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".enfdeep");
                 int recChannels = 0;
+                // The recorder's channel numbering is its OWN dense ordinal
+                // (0..recChannels-1), not the _sources index: a run with
+                // device channels on 0 and 2 would otherwise Append(ch=2) to
+                // a two-channel record and throw out of the pump's sink.
+                _recorderChannelOf = new int[_sources.Length];
                 for (int ci = 0; ci < _sources.Length; ci++)
                 {
-                    if (_sources[ci] is DeviceStreamSource) recChannels++;
+                    if (_sources[ci] is DeviceStreamSource)
+                    {
+                        _recorderChannelOf[ci] = recChannels;
+                        recChannels++;
+                    }
+                    else
+                    {
+                        _recorderChannelOf[ci] = -1;   // not a device channel
+                    }
                 }
+                // Count the channels BEFORE creating anything: opening the
+                // file for a run with no device channels would leave an empty
+                // record on disk for every such run.
                 if (recChannels > 0)
                 {
+                    Directory.CreateDirectory(recDir);
+                    string recPath = Path.Combine(recDir,
+                        "record-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".enfdeep");
                     double recRate = _activeSampleRate > 0 ? _activeSampleRate : 1.0;
                     _runDeepRecorder = new Enf.OcsFFT.Core.Storage.DeepRecordStream(
                         recPath, recChannels, recRate, Enf.OcsFFT.Core.Storage.DeepRecordStream.DefaultQueueSamples);
@@ -11117,9 +11135,11 @@ namespace Enf.OcsFFT.App.Views
                 // The recorder is created by the caller of AttachPump (it owns
                 // the path and the run's lifetime); the stage only carries the
                 // chunk to it, with the SHARED wire index Round 1 defined.
-                if (_runDeepRecorder != null)
+                if (_runDeepRecorder != null && _recorderChannelOf != null
+                    && ch >= 0 && ch < _recorderChannelOf.Length
+                    && _recorderChannelOf[ch] >= 0)
                 {
-                    int recorderChannel = ch;
+                    int recorderChannel = _recorderChannelOf[ch];
                     DeepRecordStream recorderForChannel = _runDeepRecorder;
                     stage.SetRecordSink(delegate(long wireStart, double[] values, int count)
                     {
