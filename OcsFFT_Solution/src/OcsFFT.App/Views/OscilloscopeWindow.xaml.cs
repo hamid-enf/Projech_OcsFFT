@@ -10503,6 +10503,96 @@ namespace Enf.OcsFFT.App.Views
                     // failed START diagnostic on older flash). Here an Auto
                     // dial above the real conversion window is clamped
                     // (with a sentence in the status line), never armed at half rate.
+                    // R760: THE DIAL IS CHECKED BEFORE ANYBODY LOWERS IT.
+                    //
+                    // The old block below clamped the pace and left the dial
+                    // at 5.00 MS/s ("The dial remains unchanged"), so the run
+                    // started, the census printed cfg=5000k beside
+                    // clamp=1.80MS/s, and every other subsystem went on
+                    // believing 5.00. The user's verdict on that is the
+                    // whole point of R760: "the sample-rate limit is gone".
+                    //
+                    // A rate the instrument cannot deliver is REFUSED here,
+                    // at the dial, before START -- and the refusal names the
+                    // binding limit with its number, so the user learns
+                    // WHICH wall he hit (silicon, link, or the manual SMP
+                    // rung he picked) instead of watching a silent 3x drop.
+                    //
+                    // ORDER MATTERS: this runs BEFORE the clamp block, so a
+                    // MANUAL rung is refused too. The old code skipped the
+                    // whole check when _manualAdcSampleTime was set.
+                    if (HasKnownH743())
+                    {
+                        int guardBits = AdcResolutionBits();
+                        int guardSmp = AdcSampleTimeX10();
+                        double guardSilicon = AdcSampleTimeTable.MaxRateHz(guardSmp, guardBits);
+                        long guardLink = ActiveTransportLinkBudgetBps();
+                        double guardLinkRate = Enf.OcsFFT.Transport.EnfStreamLimits.MaxStartSampleRateHz(
+                            enfChannels.Count, guardSilicon, xferMode, xferK,
+                            guardBits, packedRawPref, guardLink);
+                        if (fs > guardLinkRate)
+                        {
+                            // WHICH WALL IS BINDING must be decided from the
+                            // TWO limits measured separately, not from the
+                            // composed ceiling. MaxStartSampleRateHz returns
+                            // the MINIMUM of the two, so comparing it against
+                            // guardSilicon always says "silicon binds" -- and
+                            // at 16-bit/2ch that is wrong: the silicon offers
+                            // 3.600 MS/s while the link caps at 2.500.
+                            //
+                            // guardLinkRate is the min, so:
+                            //   guardSilicon <= guardLinkRate  is true when
+                            //   silicon is the smaller one -- that IS the
+                            //   test, but only after guarding the tie, and
+                            //   the message must quote the min as the wall.
+                            // The ceiling handed to the link-only probe is a
+                            // LARGE BUT REPRESENTABLE number, never
+                            // double.MaxValue: MaxStartSampleRateHz does
+                            // `long hi = (long)capped`, and a double outside
+                            // long's range converts to an UNSPECIFIED value
+                            // in unchecked C# (long.MinValue on x64), which
+                            // makes `while (lo < hi)` false, the search skip,
+                            // and the answer come back 0 -- i.e. "the link
+                            // binds at 0 MS/s". 1e15 Hz is 1 PHz: no ADC will
+                            // ever reach it, and it converts exactly.
+                            double guardWire = Enf.OcsFFT.Transport.EnfStreamLimits
+                                .MaxStartSampleRateHz(enfChannels.Count, 1.0e15,
+                                    xferMode, xferK, guardBits, packedRawPref, guardLink);
+                            bool siliconBinds = guardSilicon <= guardWire;
+                            double wall = siliconBinds ? guardSilicon : guardWire;
+                            error = "ENF board: refused before START. "
+                                + enfChannels.Count.ToString(CultureInfo.InvariantCulture)
+                                + " channel(s) at " + FormatRate(fs) + "S/s with "
+                                + guardBits.ToString(CultureInfo.InvariantCulture) + "-bit "
+                                + Enf.OcsFFT.Transport.EnfDevice.TransferModeText(xferMode)
+                                + " is above what this configuration can deliver ("
+                                + FormatRate(wall) + "S/s). "
+                                + (siliconBinds
+                                    ? "The ADC's own conversion time is the wall: at "
+                                        + guardBits.ToString(CultureInfo.InvariantCulture)
+                                        + "-bit the SAR needs " + (guardBits / 2.0 + 0.5)
+                                            .ToString("0.0", CultureInfo.InvariantCulture)
+                                        + " c plus the "
+                                        + AdcSampleTimeTable.Label(guardSmp)
+                                        + " aperture on a "
+                                        + (AdcSampleTimeTable.EffectiveKernelHz / 1e6)
+                                            .ToString("0.###", CultureInfo.InvariantCulture)
+                                        + " MHz kernel. A shorter SMP rung or a lower "
+                                        + "resolution is the only way up."
+                                    : "The transport link is the wall: this stream would "
+                                        + "need " + (Enf.OcsFFT.Transport.EnfStreamLimits
+                                            .StreamAggregateBytesPerSecond(fs, enfChannels.Count,
+                                                xferMode, xferK, guardBits, packedRawPref) / 1e6)
+                                            .ToString("0.##", CultureInfo.InvariantCulture)
+                                        + " MB/s against a "
+                                        + (guardLink / 1e6).ToString("0.##", CultureInfo.InvariantCulture)
+                                        + " MB/s budget. One channel, 8-bit / Packed RAW, or "
+                                        + "XFER decimation is the way up.")
+                                + "  The dial was NOT lowered for you: pick a rate at or "
+                                + "below " + FormatRate(wall) + "S/s and run again.";
+                            return false;
+                        }
+                    }
                     if (HasKnownH743())
                     {
                         int clampBits = AdcResolutionBits();

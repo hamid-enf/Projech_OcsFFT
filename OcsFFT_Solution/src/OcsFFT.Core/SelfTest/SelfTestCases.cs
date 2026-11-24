@@ -2666,6 +2666,7 @@ namespace Enf.OcsFFT.Core
                     + " blocks -- two orders of magnitude more than a 4K screen can use");
             }
 
+
             // The readout/XY pair must sample the newest COMMON grid, not
             // the faster head's private tail. At 1 MS/s a 120 ms CH2 debt
             // exceeded the old 65,536-sample phase window; both mirrors
