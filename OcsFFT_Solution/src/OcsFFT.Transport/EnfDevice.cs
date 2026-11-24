@@ -3569,6 +3569,10 @@ namespace Enf.OcsFFT.Transport
                 bool sumDivisorValid = sums == null || pending.SumK > 0;
                 double worstCode = 0.0;
                 double worstCodeMagnitude = -1.0;
+                double worstRawVolts = 0.0;
+                double worstPinVolts = 0.0;
+                double worstDutVolts = 0.0;
+                double worstEngineering = 0.0;
                 double worstEngineeringCode = 0.0;
                 double worstEngineeringRawVolts = 0.0;
                 double worstEngineeringPinVolts = 0.0;
