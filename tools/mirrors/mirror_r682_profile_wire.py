@@ -166,7 +166,9 @@ check(len(named) == SITES,
 for want in ("ENF_PROF_ADC_DMA_ISR", "ENF_PROF_PACK", "ENF_PROF_STREAM_SEND",
              "ENF_PROF_FFT", "ENF_PROF_DAC_REFILL", "ENF_PROF_PWM_UPDATE",
              "ENF_PROF_LOGIC_ISR", "ENF_PROF_CTL_DISPATCH",
-             "ENF_PROF_BRACKET_OVERHEAD", "ENF_PROF_STREAM_COPY"):
+             "ENF_PROF_BRACKET_OVERHEAD", "ENF_PROF_STREAM_COPY",
+             "ENF_PROF_ADC_STAGE_COPY", "ENF_PROF_ADC_CACHE_INVALIDATE",
+             "ENF_PROF_ADC_STATUS_POLL", "ENF_PROF_ADC_RAW_BLOCK"):
     check(want in named, "the profile site %s is gone -- a row's own "
                          "measurement point disappeared" % want)
 
