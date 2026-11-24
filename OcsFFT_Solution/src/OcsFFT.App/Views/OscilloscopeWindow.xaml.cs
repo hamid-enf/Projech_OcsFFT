@@ -2292,6 +2292,7 @@ namespace Enf.OcsFFT.App.Views
             UpdateTriggerLevelMarker();
             if (_tapProducer != null) ScopeTapHub.TrySetChannelUnits(_tapProducer, ActiveChannelUnits());
             else ScopeTapHub.SetChannelUnits(ActiveChannelUnits());
+            if (_running) Log.Info("Scope quantity changed: " + ScopeFrontEndLogSummary(ch));
         }
 
         private void UpdateVerticalReadouts()
@@ -3560,6 +3561,24 @@ namespace Enf.OcsFFT.App.Views
                             : " — the armed capture keeps its trigger settings until it finishes; re-arm if it remains waiting on the old condition.")
                         : "");
             }
+            if (_running) Log.Info("Scope front-end changed: " + ScopeFrontEndLogSummary(ch));
+        }
+
+        private string ScopeFrontEndLogSummary(int ch)
+        {
+            if (_chanCfg == null || ch < 0 || ch >= _chanCfg.Length || _chanCfg[ch] == null)
+                return "CH" + (ch + 1).ToString(CultureInfo.InvariantCulture) + " FE=unavailable";
+            ScopeChannel channel = _chanCfg[ch];
+            long revision = channel.BeginFrontEndObservation();
+            string unit = channel.Unit;
+            ChannelFrontEndState state;
+            if (!channel.TryCompleteFrontEndObservation(revision, out state) || state == null)
+                return "CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
+                    + " FE=unverified (configuration changed during snapshot)";
+            return "CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
+                + " FE=" + state.Summary
+                + " · unit=" + unit
+                + " · " + state.CalibrationSummary;
         }
 
         // ==================================================================
@@ -6067,6 +6086,11 @@ namespace Enf.OcsFFT.App.Views
                 + (_decimFactor > 1
                     ? " · decim " + _decimFactor.ToString(CultureInfo.InvariantCulture)
                     : ""));
+            for (int feCh = 0; feCh < _sources.Length && feCh < _chanCfg.Length; feCh++)
+            {
+                if (_sources[feCh] != null)
+                    Log.Info("Run front-end: " + ScopeFrontEndLogSummary(feCh));
+            }
             // R270/R282: the low-rate and transfer announcements are
             // composed ONCE at the end of the start path (TransferHint) —
             // the old early write here was wiped by the run-start clear a

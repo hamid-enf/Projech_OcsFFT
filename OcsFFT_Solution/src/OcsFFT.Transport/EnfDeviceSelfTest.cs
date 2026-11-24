@@ -427,6 +427,7 @@ namespace Enf.OcsFFT.Transport
                         using (var pump = new RawAdcCapturePump(journal, 1024 * 1024))
                         {
                             int rawSeen = 0, calibratedSeen = 0;
+                            double[] analog8 = null;
                             bool metadata = true, accepted = true;
                             string observedMetadata = "no RAW event";
                             object sync = new object();
@@ -454,7 +455,13 @@ namespace Enf.OcsFFT.Transport
                             dev.RawAdcAvailable += handler;
                             dev.DataAvailable += delegate(object sender, DeviceDataEventArgs e)
                             {
-                                lock (sync) calibratedSeen++;
+                                lock (sync)
+                                {
+                                    calibratedSeen++;
+                                    if (bits == 8 && e.Frame.Channels.Count > 0
+                                        && e.Frame.Channels[0].Analog != null)
+                                        analog8 = (double[])e.Frame.Channels[0].Analog.Clone();
+                                }
                             };
                             dev.Start();
                             byte[] data = bits == 8 ? new byte[] { 0x80, 0, 0x7F }
@@ -469,6 +476,21 @@ namespace Enf.OcsFFT.Transport
                             WaitFor(delegate { lock (sync) return rawSeen == 1 && calibratedSeen == 1; }, 5000);
                             dev.Stop();
                             dev.RawAdcAvailable -= handler;
+                            if (bits == 8)
+                            {
+                                double vref = dev.EffectiveVrefVolts;
+                                double vMin = EnfVolts.ToVoltsCode(-32768.0, vref);
+                                double vZero = EnfVolts.ToVoltsCode(0.0, vref);
+                                double vMax = EnfVolts.ToVoltsCode(32512.0, vref);
+                                bool i8Voltage = analog8 != null && analog8.Length == 3
+                                    && Math.Abs(analog8[0] - vMin) < 1e-12
+                                    && Math.Abs(analog8[1] - vZero) < 1e-12
+                                    && Math.Abs(analog8[2] - vMax) < 1e-12;
+                                SelfTest.Check(i8Voltage,
+                                    "RAW8: signed wire codes -128/0/+127 are re-expanded to left-aligned i16 before the volts mapping",
+                                    analog8 == null ? "no converted frame" : string.Join(",",
+                                        Array.ConvertAll(analog8, x => x.ToString("G17", CultureInfo.InvariantCulture))));
+                            }
                             bool drained = pump.Complete(30000);
                             SelfTest.Check(drained && rawSeen == 1 && calibratedSeen == 1
                                 && metadata && accepted && pump.RefusedSamples == 0
