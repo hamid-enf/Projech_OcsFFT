@@ -27,15 +27,13 @@
 //     cached-answer trap);
 //   * datagram gaps are COUNTED (dseq accounting), never silent.
 //
-// Data path: the datagram source's thread feeds EnfStreamParser; each
-// datagram of the live session becomes ONE MULTI-CHANNEL DeviceFrame
-// (R251: every mask-selected channel's chunk of that datagram rides the
-// same frame, lockstep on the sample grid — analog values ALREADY in
-// volts, the interface contract), fired in FirstSampleIndex order. Most
-// callbacks run on the receive worker; the START prefix is replayed on the
-// START caller's thread before Start returns. Each datagram's samples are either emitted
-// or dropped flat — the parser's buffers never hold samples across
-// datagrams (its counters keep the accounting).
+// Data path: the socket reader copies pinned UDP datagrams into a bounded
+// preallocated FIFO. A dedicated single consumer feeds EnfStreamParser in
+// arrival order; each live-session datagram becomes ONE MULTI-CHANNEL
+// DeviceFrame (R251: every selected channel rides the same sample grid),
+// fired in FirstSampleIndex order. The START prefix is replayed on the START
+// caller's thread before Start returns. Each datagram's samples are emitted
+// or dropped whole — the parser never carries samples across datagrams.
 // =====================================================================
 
 using System;
@@ -533,7 +531,7 @@ namespace Enf.OcsFFT.Transport
             if (length > 0) Interlocked.Add(ref _queueDroppedBytes, length);
             if (dropped == 1 || (dropped != long.MaxValue && dropped % 1000 == 0))
             {
-                Enf.OcsFFT.Core.Log.Warn("UDP dispatch queue full/closed — dropped "
+                Enf.OcsFFT.Core.Log.Warn("UDP dispatch ingress rejected packets — dropped "
                     + dropped + " pinned datagram(s); queue depth=" + DispatchQueueDepth
                     + ", this packet=" + length + " B");
             }
