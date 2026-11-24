@@ -1160,6 +1160,7 @@ static void adc_stage_copy_span(int ch, uint32_t w_from, uint32_t count)
 #define ENF_ADC_STAGE_MDMA_MIN_SAMPLES 256u
 #define ENF_ADC_STAGE_MDMA_ALIGN_SAMPLES 16u
 #define ENF_ADC_STAGE_MDMA_MAX_SEGMENTS 2u
+#define ENF_ADC_RING_MASK (ENF_ADC_RING - 1u)
 
 extern MDMA_HandleTypeDef ENF_ADC_MDMA_HANDLE_CH1;
 extern MDMA_HandleTypeDef ENF_ADC_MDMA_HANDLE_CH2;
