@@ -233,8 +233,10 @@ check('source_margin_cycles' in PORT_C
       and 'if (laps == 0u && e->rate_hz != 0u)' in PORT_C,
       "MDMA is no longer gated by a conservative ADC source-ring overwrite margin")
 check('tc_after != job->tc_snapshot' in PORT_C
-      and '(uint64_t)elapsed * 2ull >= job->source_margin_cycles' in PORT_C,
-      "MDMA completion no longer rejects a transfer that crossed its source overwrite window")
+      and '(uint64_t)source_elapsed * 2ull >= job->source_margin_cycles' in PORT_C
+      and 'job->source_start_cycles = source_start_cycles;' in PORT_C
+      and 'uint32_t source_start_cycles = DWT->CYCCNT;' in PORT_C,
+      "MDMA completion no longer accounts cache preparation and all snapshot-to-completion time against the source overwrite window")
 check('e->stage_valid_from = job->end_w;' in PORT_C
       and 'e->w = job->end_w;' in PORT_C
       and 'adc_stage_mdma_ready = 0u;' in PORT_C,
