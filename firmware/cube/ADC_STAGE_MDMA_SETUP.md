@@ -107,6 +107,15 @@ The per-channel sample cursor is not published to the acquisition core until
 the complete staging transfer has finished. STOP waits for outstanding jobs
 before tearing down the ADC DMA source.
 
+MDMA is deliberately bypassed for spans smaller than 256 samples, larger than
+half the 16,384-sample ADC ring, or with less than 1 ms of source-overwrite
+margin. At completion it must finish within half the measured remaining
+source-margin window and no DMA-ring transfer-complete event may have occurred.
+If these checks fail, the whole submitted span is marked unavailable, the
+host's loss accounting is advanced, and subsequent copies return to CPU
+`memcpy`. These are conservative data-integrity guards, not throughput
+thresholds to relax before bench evidence.
+
 ## 4. First bench sequence
 
 Do not start the first validation at the highest rate. Keep the same input
