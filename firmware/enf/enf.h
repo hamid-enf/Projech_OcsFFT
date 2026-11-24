@@ -237,8 +237,12 @@ extern "C" {
  * the sample rate, against the core clock, is what decides whether the
  * pump can keep up at all -- the question C-1 and 5.3 both turn on and
  * that no host-side estimate can answer. */
-#define ENF_PROF_LOGIC_PUMP   10u
-#define ENF_PROF_SITES        11u
+#define ENF_PROF_LOGIC_PUMP          10u
+#define ENF_PROF_ADC_STAGE_COPY      11u /* D2 DMA ring -> SDRAM stage */
+#define ENF_PROF_ADC_CACHE_INVALIDATE 12u /* D-cache invalidate before ADC reads */
+#define ENF_PROF_ADC_STATUS_POLL     13u /* NDTR/cursor/lap/status accounting */
+#define ENF_PROF_ADC_RAW_BLOCK       14u /* ADC stage/ring -> RAW wire payload */
+#define ENF_PROF_SITES               15u
 
 #define ENF_PROF_REC_BYTES    18u   /* one encoded row */
 #define ENF_PROF_HDR_BYTES     6u   /* [ver][sites][cyc_per_us u32] */
