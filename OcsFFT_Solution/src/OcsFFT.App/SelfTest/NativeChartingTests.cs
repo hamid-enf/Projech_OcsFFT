@@ -385,7 +385,7 @@ namespace Enf.OcsFFT.App
             Exception failure = null;
             bool retained = false, sharedRender = false, resumed = false;
             bool rateEpoch = false, skewAccepted = false, pairedRate = false;
-            bool clockDomainAligned = false;
+            bool clockDomainAligned = false, passSkewSnapshot = false;
             bool knobShift = false, timebaseSweep = true, extrema = false;
             bool groupCentreStable = false, historySpan = false, runReset = false;
             bool wrappedTiles = false, tailWitness = false, shortGapBucket = false;
@@ -459,6 +459,27 @@ namespace Enf.OcsFFT.App
                         && coverage && covB > 0.8;
                     tailWitness = tailWitness && chart.TryGetRenderedTailX(1, out renderedB)
                         && Math.Abs(renderedB - renderedA) < 1e-9;
+
+                    // Render-pass snapshot regression: timebase, line heads and
+                    // deskew are frozen together. A mid-pass UI offset change
+                    // must not put CH1 on a different X generation than CH2.
+                    var skewPassChart = new Enf.OcsFFT.App.Controls.NativeScopeChart();
+                    skewPassChart.BeginFixedFifoStream(2048);
+                    object skewPassClock = new object();
+                    skewPassChart.SetLineClockDomain(0, skewPassClock);
+                    skewPassChart.SetLineClockDomain(1, skewPassClock);
+                    skewPassChart.FeedStreamMirror(0, new double[1024], 1000, 0, 0);
+                    skewPassChart.FeedStreamMirror(1, new double[1024], 1000, 0, 0);
+                    skewPassChart.BeginStreamRenderPass(3);
+                    skewPassChart.SetLineSkew(0, 0.005);
+                    skewPassChart.RenderStreamWindow(0, 0.5, 0, 512, 1);
+                    skewPassChart.RenderStreamWindow(1, 0.5, 0, 512, 1);
+                    skewPassChart.EndStreamRenderPass();
+                    double skewTail0, skewTail1;
+                    passSkewSnapshot =
+                        skewPassChart.TryGetRenderedTailX(0, out skewTail0)
+                        && skewPassChart.TryGetRenderedTailX(1, out skewTail1)
+                        && Math.Abs(skewTail0 - skewTail1) < 1e-9;
 
                     // Clock-domain regression: synchronized channels share
                     // one index->time map even if CH2 trails, while a third
@@ -834,6 +855,8 @@ namespace Enf.OcsFFT.App
                 "phase snapshot follows CH2's actual common rate epoch, not CH1's newer rate or the current UI sample-rate hint");
             CoreSelfTest.Check(clockDomainAligned,
                 "synchronized channels share one piecewise timebase while an independent ADC clock cannot alter it");
+            CoreSelfTest.Check(passSkewSnapshot,
+                "render pass freezes deskew for all synchronized channels; a mid-pass offset edit is atomic on the next pass");
             CoreSelfTest.Check(knobShift,
                 "deskew knob shifts retained mirror epochs and subsequent chunks together, without dropping or splitting the same wire segment");
             CoreSelfTest.Check(groupCentreStable,

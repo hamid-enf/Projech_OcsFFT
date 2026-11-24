@@ -3438,7 +3438,18 @@ namespace Enf.OcsFFT.Transport
             return gapAxis > 0 ? gapAxis : 0;
         }
 
-        private void EmitFrame(PendingFrame pending)
+        internal static void ConvertSampleCodeToEngineering(double code, double vref,
+        double gainTrim, double offsetTrim, double probeTrim,
+        double profileSlope, double profileOffset,
+        out double rawVolts, out double pinVolts, out double dutVolts, out double engineering)
+    {
+        rawVolts = EnfVolts.ToVoltsCode(code, vref);
+        pinVolts = rawVolts * gainTrim + offsetTrim;
+        dutVolts = pinVolts * probeTrim;
+        engineering = profileSlope * dutVolts + profileOffset;
+    }
+
+    private void EmitFrame(PendingFrame pending)
         {
             AcquisitionRequest request = _request;
             if (request == null || pending.Channels == null) return;
@@ -3498,92 +3509,204 @@ namespace Enf.OcsFFT.Transport
                 int length = sums != null ? sums.Length : raw.Length;
                 double[] analog = new double[length];
                 SensorProfile profile = channel.Profile;
+
+                // Freeze every mutable conversion coefficient once per frame.
+                // SensorProfile is a mutable model object; reading Slope/Offset
+                // inside the sample loop allowed a UI edit to change the Y map
+                // halfway through one published frame.
+                double profileSlope = profile != null ? profile.Slope : 1.0;
+                double profileOffset = profile != null ? profile.Offset : 0.0;
+                string profileType = profile != null ? profile.SensorType : "voltage";
+                string profileUnit = profile != null ? profile.Unit : "V";
+                bool profileValid = profile == null
+                    || (!double.IsNaN(profileSlope) && !double.IsInfinity(profileSlope)
+                        && profileSlope != 0.0
+                        && !double.IsNaN(profileOffset) && !double.IsInfinity(profileOffset)
+                        && !string.IsNullOrWhiteSpace(profileUnit));
+
                 AdcChannelCal adcTrim = activeCal != null ? activeCal.FindAdc(channel.Id) : null;
                 bool hasTrim = adcTrim != null && !adcTrim.IsIdentity;
-                // R760: DID THIS FRAME CARRY A CODE A LEGAL i16 CANNOT PRODUCE?
-                //
-                // The reported run published readings that need a sample near
-                // -17.75 V on a signal whose healthy seconds prove it is
-                // 1 Vpk. The volt map alone forbids that: a legal i16 through
-                // (raw + 32768) / 65535 * vref lands in [0, vref] and nowhere
-                // else. So the fault is one of exactly two things, and this
-                // records which with no theory in between:
-                //
-                //   (a) the CODE was outside what the format can carry --
-                //       an i16 is always in range, so this can only be the
-                //       SUM branch (an i32 window mean) or an I8 shift;
-                //   (b) the TRIM moved the value out of the pin's own span.
-                //
-                // The test is deliberately on PRE-TRIM volts and on the CODE,
-                // never on the post-trim value: the trim and the sensor
-                // profile legitimately rescale (a 1000:1 probe divides by
-                // 1000), so comparing an engineering unit against a pin
-                // voltage would false-alarm on every frame of such a setup.
-                //
-                // Silent unless the frame actually offends, so an ordinary
-                // run pays one comparison per sample and writes nothing.
-                double worstCode = 0.0, worstPreTrim = 0.0, worstPostTrim = 0.0;
-                double worstCodeMagnitude = -1.0;
-                // Everything the code can legally be: i16, i8<<8, or an i32
-                // window mean (SUM/K, whose span is i16*K/K = i16).
-                const double legalCodeMax = 32768.0;
-                for (int i = 0; i < length; i++)
+                double gainTrim = hasTrim ? adcTrim.GainTrim : 1.0;
+                double offsetTrim = hasTrim ? adcTrim.OffsetVolts : 0.0;
+                double probeTrim = hasTrim ? adcTrim.ProbeTrim : 1.0;
+                bool coefficientsValid = effVref > 0.0 && !double.IsNaN(effVref)
+                    && !double.IsInfinity(effVref)
+                    && gainTrim > 0.0 && !double.IsNaN(gainTrim) && !double.IsInfinity(gainTrim)
+                    && !double.IsNaN(offsetTrim) && !double.IsInfinity(offsetTrim)
+                    && probeTrim > 0.0 && !double.IsNaN(probeTrim) && !double.IsInfinity(probeTrim);
+
+                // Expected engineering endpoints are derived through the FULL
+                // configured chain. ProbeTrim and SensorProfile can legitimately
+                // make the engineering range larger than Vref; never compare a
+                // DUT/engineering value directly with the ADC pin's Vref.
+                double expectedEngLow = double.NaN;
+                double expectedEngHigh = double.NaN;
+                if (coefficientsValid && profileValid)
                 {
-                    // FmtI8 explicitly carries the signed high byte of the
-                    // firmware's left-aligned i16 code. SUM instead retains
-                    // its fractional mean until after the linear volts map.
-                    double code = sums != null ? sums[i] / (double)pending.SumK
-                        : pending.RawI8 ? raw[i] * 256.0 : raw[i];
-                    double volts = EnfVolts.ToVoltsCode(code, effVref);
-                    double preTrim = volts;
-                    if (hasTrim) volts = adcTrim.ApplyPinVolts(volts);
-                    analog[i] = profile != null ? profile.ToEngineering(volts) : volts;
-                    double mag = Math.Abs(code);
-                    if (mag > worstCodeMagnitude)
+                    double pinLow = offsetTrim;
+                    double pinHigh = effVref * gainTrim + offsetTrim;
+                    double engLow = profileSlope * (pinLow * probeTrim) + profileOffset;
+                    double engHigh = profileSlope * (pinHigh * probeTrim) + profileOffset;
+                    if (!double.IsNaN(engLow) && !double.IsInfinity(engLow)
+                        && !double.IsNaN(engHigh) && !double.IsInfinity(engHigh))
                     {
-                        worstCodeMagnitude = mag;
-                        worstCode = code;
-                        worstPreTrim = preTrim;
-                        worstPostTrim = volts;
+                        expectedEngLow = Math.Min(engLow, engHigh);
+                        expectedEngHigh = Math.Max(engLow, engHigh);
                     }
                 }
-                bool codeOutOfRange = length > 0 && worstCodeMagnitude > legalCodeMax;
-                bool trimOutOfSpan = length > 0 && hasTrim
-                    && (worstPostTrim < -0.001 || worstPostTrim > effVref + 0.001);
-                if (codeOutOfRange || trimOutOfSpan)
+                bool expectedRangeValid = !double.IsNaN(expectedEngLow)
+                    && !double.IsInfinity(expectedEngLow)
+                    && !double.IsNaN(expectedEngHigh)
+                    && !double.IsInfinity(expectedEngHigh);
+
+                // R762: preserve the whole conversion provenance when a frame
+                // produces an impossible value. Track the exact sample index
+                // and every stage; this lets the next log distinguish a bad
+                // wire code from calibration/profile mapping or a later
+                // Host-side mutation. No clipping or hold-last is applied here.
+                const double legalCodeMin = -32768.0;
+                const double legalCodeMax = 32767.0;
+                bool sumDivisorValid = sums == null || pending.SumK > 0;
+                double worstCode = 0.0;
+                double worstCodeMagnitude = -1.0;
+                double worstEngineeringCode = 0.0;
+                double worstEngineeringRawVolts = 0.0;
+                double worstEngineeringPinVolts = 0.0;
+                double worstEngineeringDutVolts = 0.0;
+                double worstEngineeringValue = 0.0;
+                double worstEngineeringDeviation = -1.0;
+                double actualEngineeringMin = double.PositiveInfinity;
+                double actualEngineeringMax = double.NegativeInfinity;
+                int worstCodeSample = -1;
+                int worstEngineeringSample = -1;
+                bool codeNonFinite = false;
+                bool conversionNonFinite = !coefficientsValid || !profileValid || !sumDivisorValid;
+                for (int i = 0; i < length; i++)
+                {
+                    // FmtI8 carries the signed high byte of the firmware's
+                    // left-aligned i16 code. SUM retains its fractional mean.
+                    double code = sums != null
+                        ? (sumDivisorValid ? sums[i] / (double)pending.SumK : double.NaN)
+                        : pending.RawI8 ? raw[i] * 256.0 : raw[i];
+                    double rawVolts, pinVolts, dutVolts, engineering;
+                    if (coefficientsValid && profileValid && sumDivisorValid)
+                    {
+                        ConvertSampleCodeToEngineering(code, effVref, gainTrim, offsetTrim,
+                            probeTrim, profileSlope, profileOffset,
+                            out rawVolts, out pinVolts, out dutVolts, out engineering);
+                    }
+                    else
+                    {
+                        rawVolts = pinVolts = dutVolts = engineering = double.NaN;
+                    }
+                    analog[i] = engineering;
+
+                    if (double.IsNaN(code) || double.IsInfinity(code))
+                        codeNonFinite = true;
+                    double codeMagnitude = double.IsNaN(code) || double.IsInfinity(code)
+                        ? double.PositiveInfinity : Math.Abs(code);
+                    if (codeMagnitude > worstCodeMagnitude)
+                    {
+                        worstCodeMagnitude = codeMagnitude;
+                        worstCode = code;
+                        worstRawVolts = rawVolts;
+                        worstPinVolts = pinVolts;
+                        worstDutVolts = dutVolts;
+                        worstEngineering = engineering;
+                        worstCodeSample = i;
+                    }
+
+                    if (double.IsNaN(engineering) || double.IsInfinity(engineering))
+                    {
+                        conversionNonFinite = true;
+                    }
+                    else
+                    {
+                        if (engineering < actualEngineeringMin) actualEngineeringMin = engineering;
+                        if (engineering > actualEngineeringMax) actualEngineeringMax = engineering;
+                        if (expectedRangeValid)
+                        {
+                            double deviation = engineering < expectedEngLow
+                                ? expectedEngLow - engineering
+                                : engineering > expectedEngHigh ? engineering - expectedEngHigh : 0.0;
+                            if (deviation > worstEngineeringDeviation)
+                            {
+                                worstEngineeringDeviation = deviation;
+                                worstEngineeringSample = i;
+                                worstEngineeringCode = code;
+                                worstEngineeringRawVolts = rawVolts;
+                                worstEngineeringPinVolts = pinVolts;
+                                worstEngineeringDutVolts = dutVolts;
+                                worstEngineeringValue = engineering;
+                            }
+                        }
+                    }
+                }
+
+                double engineeringTolerance = expectedRangeValid
+                    ? Math.Max(1.0e-6, (expectedEngHigh - expectedEngLow) * 1.0e-6)
+                    : 0.0;
+                bool codeOutOfRange = codeNonFinite || (length > 0
+                    && (worstCode < legalCodeMin || worstCode > legalCodeMax));
+                bool engineeringOutOfRange = length > 0 && expectedRangeValid
+                    && worstEngineeringDeviation > engineeringTolerance;
+                bool invalidConversion = length > 0 && conversionNonFinite;
+                if (codeOutOfRange || engineeringOutOfRange || invalidConversion)
                 {
                     long overruns = Interlocked.Increment(ref _voltRangeOverruns);
                     if (overruns == 1 || overruns % 100 == 0)
                     {
+                        long codeSampleIndex = pending.FirstSampleIndex >= 0 && worstCodeSample >= 0
+                            && pending.FirstSampleIndex <= long.MaxValue - worstCodeSample
+                            ? pending.FirstSampleIndex + worstCodeSample : -1L;
+                        long engineeringSampleIndex = pending.FirstSampleIndex >= 0 && worstEngineeringSample >= 0
+                            && pending.FirstSampleIndex <= long.MaxValue - worstEngineeringSample
+                            ? pending.FirstSampleIndex + worstEngineeringSample : -1L;
                         Enf.OcsFFT.Core.Log.Warn(
-                            "ENF volt range: " + overruns.ToString(System.Globalization.CultureInfo.InvariantCulture)
-                            + " frame(s) carried a value the ADC cannot produce. "
-                            + (codeOutOfRange ? "THE CODE IS OUT OF RANGE" : "THE TRIM IS OUT OF SPAN")
-                            + " -- this frame: ch=" + channel.Id + " code="
-                            + worstCode.ToString("G17", System.Globalization.CultureInfo.InvariantCulture)
-                            + " ("
-                            + (sums != null
+                            "ENF volt range / conversion integrity: " + overruns.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                            + " anomalous frame(s); ch=" + channel.Id
+                            + " firstIndex=" + pending.FirstSampleIndex.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                            + " codeSample=" + worstCodeSample.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                            + " codeIndex=" + codeSampleIndex.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                            + " engineeringSample=" + worstEngineeringSample.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                            + " engineeringIndex=" + engineeringSampleIndex.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                            + " indexEstimated=" + deviceFrame.SampleIndexEstimated.ToString()
+                            + " format=" + (sums != null
                                 ? "SUM/" + pending.SumK.ToString(System.Globalization.CultureInfo.InvariantCulture)
                                 : pending.RawI8 ? "I8<<8" : "I16")
-                            + ", legal |code| <= 32768) preTrim="
-                            + worstPreTrim.ToString("G6", System.Globalization.CultureInfo.InvariantCulture)
-                            + " V postTrim="
-                            + worstPostTrim.ToString("G6", System.Globalization.CultureInfo.InvariantCulture)
-                            + " V vref="
-                            + effVref.ToString("G6", System.Globalization.CultureInfo.InvariantCulture)
-                            + " trim="
-                            + (hasTrim
-                                ? "gain=" + adcTrim.GainTrim.ToString("G6", System.Globalization.CultureInfo.InvariantCulture)
-                                    + " off=" + adcTrim.OffsetVolts.ToString("G6", System.Globalization.CultureInfo.InvariantCulture)
-                                    + " probe=" + adcTrim.ProbeTrim.ToString("G6", System.Globalization.CultureInfo.InvariantCulture)
-                                : "identity")
-                            + " bits=" + pending.ResolutionBits.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                            + " code=" + worstCode.ToString("G17", System.Globalization.CultureInfo.InvariantCulture)
+                            + " rawV=" + worstRawVolts.ToString("G8", System.Globalization.CultureInfo.InvariantCulture)
+                            + " pinV=" + worstPinVolts.ToString("G8", System.Globalization.CultureInfo.InvariantCulture)
+                            + " dutV=" + worstDutVolts.ToString("G8", System.Globalization.CultureInfo.InvariantCulture)
+                            + " engineeringCode=" + worstEngineeringCode.ToString("G8", System.Globalization.CultureInfo.InvariantCulture)
+                            + " engineeringRawV=" + worstEngineeringRawVolts.ToString("G8", System.Globalization.CultureInfo.InvariantCulture)
+                            + " engineeringPinV=" + worstEngineeringPinVolts.ToString("G8", System.Globalization.CultureInfo.InvariantCulture)
+                            + " engineeringDutV=" + worstEngineeringDutVolts.ToString("G8", System.Globalization.CultureInfo.InvariantCulture)
+                            + " engineering=" + worstEngineeringValue.ToString("G8", System.Globalization.CultureInfo.InvariantCulture)
+                            + " observedRange=[" + actualEngineeringMin.ToString("G8", System.Globalization.CultureInfo.InvariantCulture)
+                            + "," + actualEngineeringMax.ToString("G8", System.Globalization.CultureInfo.InvariantCulture) + "]"
+                            + " expectedRange=[" + expectedEngLow.ToString("G8", System.Globalization.CultureInfo.InvariantCulture)
+                            + "," + expectedEngHigh.ToString("G8", System.Globalization.CultureInfo.InvariantCulture) + "]"
+                            + " unit=" + (profileUnit ?? "")
+                            + " profile=" + (profileType ?? "")
+                            + " slope=" + profileSlope.ToString("G8", System.Globalization.CultureInfo.InvariantCulture)
+                            + " profileOffset=" + profileOffset.ToString("G8", System.Globalization.CultureInfo.InvariantCulture)
+                            + " vref=" + effVref.ToString("G8", System.Globalization.CultureInfo.InvariantCulture)
+                            + " gain=" + gainTrim.ToString("G8", System.Globalization.CultureInfo.InvariantCulture)
+                            + " adcOffset=" + offsetTrim.ToString("G8", System.Globalization.CultureInfo.InvariantCulture)
+                            + " probe=" + probeTrim.ToString("G8", System.Globalization.CultureInfo.InvariantCulture)
+                            + " bits=" + pending.ResolutionBits.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                            + " legalCode=[" + legalCodeMin.ToString("G8", System.Globalization.CultureInfo.InvariantCulture)
+                            + "," + legalCodeMax.ToString("G8", System.Globalization.CultureInfo.InvariantCulture) + "]"
+                            + " flags=" + (codeOutOfRange ? "CODE " : "")
+                            + (engineeringOutOfRange ? "ENGINEERING_RANGE " : "")
+                            + (invalidConversion ? "INVALID_COEFFICIENT_OR_NONFINITE" : ""));
                     }
                 }
                 deviceFrame.Channels.Add(new DeviceChannelData
                 {
                     ChannelId = channel.Id,
-                    Unit = profile != null ? profile.Unit : "V",
+                    Unit = profileUnit,
                     Analog = analog
                 });
             }

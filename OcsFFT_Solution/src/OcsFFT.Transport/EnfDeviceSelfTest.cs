@@ -2324,6 +2324,23 @@ namespace Enf.OcsFFT.Transport
             }
 
             // ---- R184: GET_INFO TagVrefMeasUv (0x48) + ApplyCalibration live ADC conversion ----
+            // R762: the ADC pin range and the DUT engineering range are
+            // different domains. A 10x probe legitimately yields > Vref.
+            {
+                double rawV, pinV, dutV, engineering;
+                EnfDevice.ConvertSampleCodeToEngineering(0.0, 3.284, 1.01, -0.005,
+                    10.0, 1.0, 0.0,
+                    out rawV, out pinV, out dutV, out engineering);
+                double expectedRaw = (32768.0 / 65535.0) * 3.284;
+                SelfTest.Check(Math.Abs(rawV - expectedRaw) < 1e-12
+                    && Math.Abs(pinV - (rawV * 1.01 - 0.005)) < 1e-12
+                    && Math.Abs(dutV - pinV * 10.0) < 1e-12
+                    && Math.Abs(engineering - dutV) < 1e-12
+                    && rawV >= 0.0 && rawV <= 3.284
+                    && engineering > 3.284,
+                    "R762: ProbeTrim maps ADC pin volts to DUT volts; DUT voltage above Vref is valid, not an ADC overrange");
+            }
+
             {
                 var fakeCal = new FakeEnfBoard();
                 using (var devCal = new EnfDevice(fakeCal, fakeCal.Source, new EnfDeviceOptions()))
