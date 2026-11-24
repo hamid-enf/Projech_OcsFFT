@@ -1,7 +1,17 @@
 ﻿// =====================================================================
-// ENF OcsFFT — Core / Storage / DeepRecorder.cs
+// ENF OcsFFT — Core / Storage / DeepRecordStream.cs
 // ---------------------------------------------------------------------
 // THE DISK LAYER (Round 3 of the shared-axis rewrite).
+//
+// NAME. This is DeepRecordStream, NOT DeepRecorder, because
+// Enf.OcsFFT.Core.Capture ALREADY has a DeepRecorder (one file, whole-
+// waveform capture with a checksum and a gap ledger). SelfTestCases.cs
+// imports BOTH Core.Capture and Core.Storage, so a second DeepRecorder
+// would have made every mention ambiguous (CS0104) across thousands of
+// existing lines. Two classes with one name in two neighbour namespaces
+// is the same defect as two clocks with one "current": the reader cannot
+// tell which one a line means. The existing class is untouched; this one
+// is named for what it actually is -- a continuous multi-channel stream.
 //
 // Round 2 bounded the live view in time. That bound is correct for a
 // LIVE VIEW and fatal for a RECORD: a staged sample evicted while nobody
@@ -65,7 +75,7 @@ namespace Enf.OcsFFT.Core.Storage
     /// device sample index. Written by its own thread so acquisition never
     /// waits on a disk.
     /// </summary>
-    public sealed class DeepRecorder : IDisposable
+    public sealed class DeepRecordStream : IDisposable
     {
         public const string Magic = "ENFDEEP1";
 
@@ -123,7 +133,7 @@ namespace Enf.OcsFFT.Core.Storage
         private readonly long[] _pendingFor;
         private readonly List<long[]> _holeLedger = new List<long[]>();   // {ch, wireStart, ordinal}
 
-        public DeepRecorder(string path, int channels, double sampleRateHz, int queueSamples)
+        public DeepRecordStream(string path, int channels, double sampleRateHz, int queueSamples)
         {
             if (string.IsNullOrEmpty(path)) throw new ArgumentNullException("path");
             if (channels < 1) throw new ArgumentOutOfRangeException("channels");
@@ -143,7 +153,7 @@ namespace Enf.OcsFFT.Core.Storage
             WriteHeader();
             _thread = new Thread(WriterLoop);
             _thread.IsBackground = true;
-            _thread.Name = "OcsFFT.DeepRecorder";
+            _thread.Name = "OcsFFT.DeepRecordStream";
             _thread.Start();
         }
 

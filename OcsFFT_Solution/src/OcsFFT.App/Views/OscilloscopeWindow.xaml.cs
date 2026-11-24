@@ -246,14 +246,14 @@ namespace Enf.OcsFFT.App.Views
         // R757: the run's disk recorder (null when recording is off). Owned by
         // the run, closed by the run's stop path, so a file is never left open
         // across runs.
-        private Enf.OcsFFT.Core.Storage.DeepRecorder _runDeepRecorder;
+        private Enf.OcsFFT.Core.Storage.DeepRecordStream _runDeepRecorder;
 
         /// <summary>R757: close this run's record and report what it holds.
         /// Closing is where the file's own closing ledger is written, so the
         /// record can prove its own discontinuities without a sidecar.</summary>
         private void CloseRunRecorder()
         {
-            Enf.OcsFFT.Core.Storage.DeepRecorder rec = _runDeepRecorder;
+            Enf.OcsFFT.Core.Storage.DeepRecordStream rec = _runDeepRecorder;
             _runDeepRecorder = null;
             if (rec == null) return;
             try
@@ -6004,12 +6004,12 @@ namespace Enf.OcsFFT.App.Views
                 if (recChannels > 0)
                 {
                     double recRate = _activeSampleRate > 0 ? _activeSampleRate : 1.0;
-                    _runDeepRecorder = new Enf.OcsFFT.Core.Storage.DeepRecorder(
-                        recPath, recChannels, recRate, Enf.OcsFFT.Core.Storage.DeepRecorder.DefaultQueueSamples);
+                    _runDeepRecorder = new Enf.OcsFFT.Core.Storage.DeepRecordStream(
+                        recPath, recChannels, recRate, Enf.OcsFFT.Core.Storage.DeepRecordStream.DefaultQueueSamples);
                     Log.Info("Deep record — opened: " + recPath
                         + " · " + recChannels.ToString(CultureInfo.InvariantCulture) + " ch"
                         + " @ " + FormatRate(recRate)
-                        + " · needs " + (Enf.OcsFFT.Core.Storage.DeepRecorder.BytesPerSecond(recRate, recChannels) / 1.0e6).ToString("F1", CultureInfo.InvariantCulture)
+                        + " · needs " + (Enf.OcsFFT.Core.Storage.DeepRecordStream.BytesPerSecond(recRate, recChannels) / 1.0e6).ToString("F1", CultureInfo.InvariantCulture)
                         + " MB/s (R757).");
                 }
             }
@@ -11120,7 +11120,7 @@ namespace Enf.OcsFFT.App.Views
                 if (_runDeepRecorder != null)
                 {
                     int recorderChannel = ch;
-                    DeepRecorder recorderForChannel = _runDeepRecorder;
+                    DeepRecordStream recorderForChannel = _runDeepRecorder;
                     stage.SetRecordSink(delegate(long wireStart, double[] values, int count)
                     {
                         recorderForChannel.Append(recorderChannel, wireStart, values, count);

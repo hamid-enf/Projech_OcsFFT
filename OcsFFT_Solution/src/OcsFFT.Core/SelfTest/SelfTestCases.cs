@@ -2527,21 +2527,21 @@ namespace Enf.OcsFFT.Core
             {
                 // The frame is fixed-size and computable BEFORE the run, which
                 // is the property RAM growth never had.
-                SelfTest.Check(DeepRecorder.ChunkHeaderBytes == 16
-                    && DeepRecorder.BytesPerSample == 8
-                    && DeepRecorder.HeaderBytes == 4096,
+                SelfTest.Check(DeepRecordStream.ChunkHeaderBytes == 16
+                    && DeepRecordStream.BytesPerSample == 8
+                    && DeepRecordStream.HeaderBytes == 4096,
                     "R757 disk: the record's frame is 16 B + count x 8 B behind a one-page header -- a size knowable in ADVANCE, unlike the unbounded staging");
 
                 // HEADROOM at the user's 10 MS/s bar. Stated in bytes per
                 // SECOND because that is what a disk spec sheet means.
-                double bps10M2ch = DeepRecorder.BytesPerSecond(10.0e6, 2);
+                double bps10M2ch = DeepRecordStream.BytesPerSecond(10.0e6, 2);
                 SelfTest.Check(Math.Abs(bps10M2ch - 160.0e6) < 1.0,
                     "R757 disk: 10 MS/s on two channels is "
                     + (bps10M2ch / 1.0e6).ToString("F0", CultureInfo.InvariantCulture)
                     + " MB/s -- sustained by any NVMe, and the reason the live window can stay SMALL");
 
                 // One hour at the real 2.994 MS/s ceiling, two channels.
-                double hour = DeepRecorder.BytesFor(3600.0, 2.994e6, 2);
+                double hour = DeepRecordStream.BytesFor(3600.0, 2.994e6, 2);
                 SelfTest.Check(hour > 1.7e11 && hour < 1.8e11,
                     "R757 disk: an hour at the 2.994 MS/s ceiling on two channels is "
                     + (hour / 1.0e9).ToString("F1", CultureInfo.InvariantCulture)
