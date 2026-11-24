@@ -235,7 +235,7 @@ namespace Enf.OcsFFT.Core.Storage
                         // channel are queued in order and written in order).
                         _holeLedger.Add(new long[]
                         {
-                            channel, wireStartIndex, _writtenByChannel[channel] + PendingFor(channel)
+                            channel, wireStartIndex, _writtenByChannel[channel] + _pendingFor[channel]
                         });
                     }
                 }

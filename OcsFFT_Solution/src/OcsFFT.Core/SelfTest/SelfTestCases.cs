@@ -2363,46 +2363,49 @@ namespace Enf.OcsFFT.Core
                 // Returns the final "latest X" each channel reports.
                 Func<bool, double[]> oldAxes = delegate(bool hasGapChannel)
                 {
-                    // index 0 = contiguous channel, 1 = gapped channel
+                    // index 0 = contiguous channel, 1 = gapped channel.
+                    // Each loop gets its OWN variable name: three `for (int c`
+                    // in one block is CS0136, which is exactly what the build
+                    // reported. The names now say which pass they belong to.
                     long[] total = new long[2];
                     List<double[]>[] epo = new List<double[]>[2];
-                    for (int c = 0; c < 2; c++) epo[c] = new List<double[]>();
+                    for (int init = 0; init < 2; init++) epo[init] = new List<double[]>();
                     for (int k = 0; k < chunks; k++)
                     {
                         long w = (long)k * chunk;
-                        for (int c = 0; c < 2; c++)
+                        for (int ch2 = 0; ch2 < 2; ch2++)
                         {
-                            if (c == 1 && hasGapChannel && k == 2) continue;   // this datagram never arrived
-                            List<double[]> eps = epo[c];
+                            if (ch2 == 1 && hasGapChannel && k == 2) continue;   // this datagram never arrived
+                            List<double[]> eps = epo[ch2];
                             double chunkX0 = w * dx;
-                            if (total[c] == 0 || eps.Count == 0)
+                            if (total[ch2] == 0 || eps.Count == 0)
                             {
-                                total[c] = w;
+                                total[ch2] = w;
                                 eps.Clear();
                                 eps.Add(new double[] { w, chunkX0, dx });
                             }
                             else
                             {
                                 double[] last = eps[eps.Count - 1];
-                                long gap = w - total[c];
-                                double expectedX0 = last[1] + (total[c] - last[0]) * last[2];
+                                long gap = w - total[ch2];
+                                double expectedX0 = last[1] + (total[ch2] - last[0]) * last[2];
                                 chunkX0 = expectedX0 + gap * dx;
                                 if (gap > 0) eps.Add(new double[] { w, chunkX0, dx });
-                                total[c] += chunk;
+                                total[ch2] += chunk;
                             }
                         }
                     }
                     double[] latest = new double[2];
-                    for (int c = 0; c < 2; c++)
+                    for (int fin = 0; fin < 2; fin++)
                     {
-                        long idx = total[c] - 1;
-                        List<double[]> eps = epo[c];
-                        latest[c] = 0.0;
+                        long idx = total[fin] - 1;
+                        List<double[]> eps = epo[fin];
+                        latest[fin] = 0.0;
                         for (int e = eps.Count - 1; e >= 0; e--)
                         {
                             if (idx >= (long)eps[e][0])
                             {
-                                latest[c] = eps[e][1] + (idx - (long)eps[e][0]) * eps[e][2];
+                                latest[fin] = eps[e][1] + (idx - (long)eps[e][0]) * eps[e][2];
                                 break;
                             }
                         }
