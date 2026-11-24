@@ -943,6 +943,11 @@ namespace Enf.OcsFFT.Transport
         private EventHandler<DeviceDataEventArgs> _dataHandlers;
         private volatile EventHandler<DeviceDataEventArgs>[] _dataHandlerSnapshot = new EventHandler<DeviceDataEventArgs>[0];
         private long _dataHandlerFaults;
+        // R760: frames that carried a pin voltage the linear map cannot
+        // produce from a legal i16. Zero on a healthy run; the witness in
+        // EmitFrame prints the raw code, the pre/post-trim volts, the vref
+        // and the trim's own numbers the first time it is non-zero.
+        private long _voltRangeOverruns;
         private EventHandler<EnfRawAdcEventArgs> _rawAdcHandlers;
         private volatile EventHandler<EnfRawAdcEventArgs>[] _rawAdcHandlerSnapshot = new EventHandler<EnfRawAdcEventArgs>[0];
         private long _rawAdcHandlerFaults;
@@ -3495,6 +3500,33 @@ namespace Enf.OcsFFT.Transport
                 SensorProfile profile = channel.Profile;
                 AdcChannelCal adcTrim = activeCal != null ? activeCal.FindAdc(channel.Id) : null;
                 bool hasTrim = adcTrim != null && !adcTrim.IsIdentity;
+                // R760: DID THIS FRAME CARRY A CODE A LEGAL i16 CANNOT PRODUCE?
+                //
+                // The reported run published readings that need a sample near
+                // -17.75 V on a signal whose healthy seconds prove it is
+                // 1 Vpk. The volt map alone forbids that: a legal i16 through
+                // (raw + 32768) / 65535 * vref lands in [0, vref] and nowhere
+                // else. So the fault is one of exactly two things, and this
+                // records which with no theory in between:
+                //
+                //   (a) the CODE was outside what the format can carry --
+                //       an i16 is always in range, so this can only be the
+                //       SUM branch (an i32 window mean) or an I8 shift;
+                //   (b) the TRIM moved the value out of the pin's own span.
+                //
+                // The test is deliberately on PRE-TRIM volts and on the CODE,
+                // never on the post-trim value: the trim and the sensor
+                // profile legitimately rescale (a 1000:1 probe divides by
+                // 1000), so comparing an engineering unit against a pin
+                // voltage would false-alarm on every frame of such a setup.
+                //
+                // Silent unless the frame actually offends, so an ordinary
+                // run pays one comparison per sample and writes nothing.
+                double worstCode = 0.0, worstPreTrim = 0.0, worstPostTrim = 0.0;
+                double worstCodeMagnitude = -1.0;
+                // Everything the code can legally be: i16, i8<<8, or an i32
+                // window mean (SUM/K, whose span is i16*K/K = i16).
+                const double legalCodeMax = 32768.0;
                 for (int i = 0; i < length; i++)
                 {
                     // FmtI8 explicitly carries the signed high byte of the
@@ -3503,8 +3535,50 @@ namespace Enf.OcsFFT.Transport
                     double code = sums != null ? sums[i] / (double)pending.SumK
                         : pending.RawI8 ? raw[i] * 256.0 : raw[i];
                     double volts = EnfVolts.ToVoltsCode(code, effVref);
+                    double preTrim = volts;
                     if (hasTrim) volts = adcTrim.ApplyPinVolts(volts);
                     analog[i] = profile != null ? profile.ToEngineering(volts) : volts;
+                    double mag = Math.Abs(code);
+                    if (mag > worstCodeMagnitude)
+                    {
+                        worstCodeMagnitude = mag;
+                        worstCode = code;
+                        worstPreTrim = preTrim;
+                        worstPostTrim = volts;
+                    }
+                }
+                bool codeOutOfRange = length > 0 && worstCodeMagnitude > legalCodeMax;
+                bool trimOutOfSpan = length > 0 && hasTrim
+                    && (worstPostTrim < -0.001 || worstPostTrim > effVref + 0.001);
+                if (codeOutOfRange || trimOutOfSpan)
+                {
+                    long overruns = Interlocked.Increment(ref _voltRangeOverruns);
+                    if (overruns == 1 || overruns % 100 == 0)
+                    {
+                        Enf.OcsFFT.Core.Log.Warn(
+                            "ENF volt range: " + overruns.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                            + " frame(s) carried a value the ADC cannot produce. "
+                            + (codeOutOfRange ? "THE CODE IS OUT OF RANGE" : "THE TRIM IS OUT OF SPAN")
+                            + " -- this frame: ch=" + channel.Id + " code="
+                            + worstCode.ToString("G17", System.Globalization.CultureInfo.InvariantCulture)
+                            + " ("
+                            + (sums != null
+                                ? "SUM/" + pending.SumK.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                                : pending.RawI8 ? "I8<<8" : "I16")
+                            + ", legal |code| <= 32768) preTrim="
+                            + worstPreTrim.ToString("G6", System.Globalization.CultureInfo.InvariantCulture)
+                            + " V postTrim="
+                            + worstPostTrim.ToString("G6", System.Globalization.CultureInfo.InvariantCulture)
+                            + " V vref="
+                            + effVref.ToString("G6", System.Globalization.CultureInfo.InvariantCulture)
+                            + " trim="
+                            + (hasTrim
+                                ? "gain=" + adcTrim.GainTrim.ToString("G6", System.Globalization.CultureInfo.InvariantCulture)
+                                    + " off=" + adcTrim.OffsetVolts.ToString("G6", System.Globalization.CultureInfo.InvariantCulture)
+                                    + " probe=" + adcTrim.ProbeTrim.ToString("G6", System.Globalization.CultureInfo.InvariantCulture)
+                                : "identity")
+                            + " bits=" + pending.ResolutionBits.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                    }
                 }
                 deviceFrame.Channels.Add(new DeviceChannelData
                 {
