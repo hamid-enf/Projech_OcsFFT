@@ -1286,7 +1286,7 @@ static int adc_stage_mdma_begin(int ch, uint64_t w_from, uint32_t count,
     cursor = (uint32_t)(w_from + prefix);
     remaining = bulk;
     while (remaining != 0u && segments < ENF_ADC_STAGE_MDMA_MAX_SEGMENTS) {
-        uint32_t si = cursor & ENF_ADC_RING_MASK;
+        uint32_t si = cursor & (ENF_ADC_RING - 1u);
         uint32_t di = cursor & ENF_ADC_STAGE_MASK;
         uint32_t s_rem = ENF_ADC_RING - si;
         uint32_t d_rem = ENF_ADC_STAGE_RING - di;
@@ -1533,6 +1533,9 @@ static int port_engine_start(void *ctx, uint32_t rate, uint8_t resolution,
                               * 100000000ul) / (unsigned long)port_adc_kernel_hz()),
              (unsigned long)ceiling, (unsigned long)HAL_GetREVID());
 
+#if defined(ENF_ADC_STAGE_USE_MDMA)
+    if (adc_stage_mdma_wait_all(10000u) != 0) return -1;
+#endif
     arr = (ENF_TIM_CLK / rate) - 1u;        /* <= 65534 by the floor */
     adc_stage_on = (ENF_IN_SDRAM(adc_stage) || adc_stage_force != 0u) ? 1u : 0u;
     adc_laps_seen = 0u;
@@ -1638,7 +1641,19 @@ static int port_engine_freeze64(void *ctx, uint64_t read_pos,
             }
         }
     }
+#if defined(ENF_ADC_STAGE_USE_MDMA)
+    /* STOP freezes pacing before it waits: any in-flight staging copy must
+     * finish before the ADC DMA source ring is torn down. */
+    if (adc_stage_mdma_wait_all(10000u) != 0) result = -1;
+#endif
     frozen = port_engine_status64(ctx, read_pos, &observed_lost);
+#if defined(ENF_ADC_STAGE_USE_MDMA)
+    if (adc_stage_mdma_wait_all(10000u) != 0) result = -1;
+    if (result == 0) frozen = port_engine_status64(ctx, read_pos, &observed_lost);
+    if (adc_stage_mdma_wait_all(10000u) != 0) result = -1;
+    if (result == 0) frozen = port_engine_status64(ctx, read_pos, &observed_lost);
+    if (adc_stage_mdma_wait_all(10000u) != 0) result = -1;
+#endif
     for (i = 0; i < 3; i++) {
         if (enf_eng[i].running != 0u) {
             int adc_ok = HAL_ADC_Stop_DMA(&enf_eng[i].hadc) == HAL_OK;
@@ -1689,6 +1704,14 @@ static uint64_t port_engine_status64(void *ctx, uint64_t read_pos,
         if (e->running == 0u && (adc_armed_mask & (uint8_t)(1u << i)) == 0u) {
             continue;
         }
+#if defined(ENF_ADC_STAGE_USE_MDMA)
+        adc_stage_mdma_reap(i);
+        if (e->running && adc_stage_mdma_jobs[i].busy != 0u) {
+            /* Keep this channel's published cursor at the last fully copied
+             * sample until the asynchronous SDRAM write completes. */
+            any_running = 1u;
+        } else
+#endif
         if (e->running) {
             /* ADC_OVR is sticky. Sample and clear it on the poll thread so
              * a conversion-data overwrite is not silently confused with a
@@ -1700,6 +1723,9 @@ static uint64_t port_engine_status64(void *ctx, uint64_t read_pos,
                 }
                 __HAL_ADC_CLEAR_FLAG(&e->hadc, ADC_FLAG_OVR);
             }
+            uint64_t now = port_now_us(NULL);
+            uint32_t tc_now = adc_tc_laps[i];
+            uint8_t stage_deferred = 0u;
             uint32_t ndtr = __HAL_DMA_GET_COUNTER(&e->hdma);
             uint32_t pos = ENF_ADC_RING - ndtr;
             if (pos >= ENF_ADC_RING) {
@@ -1715,20 +1741,16 @@ static uint64_t port_engine_status64(void *ctx, uint64_t read_pos,
              * remainder is still the cursor's own answer. With a frozen
              * clock dt is 0 and this is exactly the old arithmetic. */
             if (e->rate_hz != 0u) {
-                uint64_t now = port_now_us(NULL);
                 uint64_t dt = (now >= e->last_us) ? (now - e->last_us) : 0ull;
                 uint64_t expect = (dt * (uint64_t)e->rate_hz) / 1000000ull;
                 if (expect > (uint64_t)delta) {
                     laps = (expect - (uint64_t)delta) / (uint64_t)ENF_ADC_RING;
                 }
-                e->last_us = now;
             }
             /* B2 + FW-03: read monotonic DMA TC ISR counter via delta so an
              * ISR firing between load and store never loses a wrap lap. */
             {
-                uint32_t tc_now = adc_tc_laps[i];
                 uint32_t tc = tc_now - adc_tc_laps_prev[i];
-                adc_tc_laps_prev[i] = tc_now;
                 if (tc != 0u) {
                     uint64_t laps_tc = (pos >= e->prev_pos) ? (uint64_t)tc : (uint64_t)(tc - 1u);
                     if (laps_tc > laps) {
@@ -1753,19 +1775,42 @@ static uint64_t port_engine_status64(void *ctx, uint64_t read_pos,
                                         pos);   /* before ANY read (R243h) */
                 }
                 if (adc_stage_on != 0u) {
+                    uint64_t copy_from;
+                    uint32_t copy_n;
+                    uint64_t valid_from;
+                    uint8_t update_valid;
                     if (laps != 0u) {
-                        uint64_t valid_from = (new_w > (uint64_t)ENF_ADC_RING)
-                                                ? (new_w - (uint64_t)ENF_ADC_RING)
-                                                : 0ull;
-                        uint32_t copy_n = (uint32_t)(new_w - valid_from);
-                        adc_stage_copy_span(i, (uint32_t)valid_from, copy_n);
-                        e->stage_valid_from = valid_from;
+                        valid_from = (new_w > (uint64_t)ENF_ADC_RING)
+                                       ? (new_w - (uint64_t)ENF_ADC_RING) : 0ull;
+                        copy_from = valid_from;
+                        copy_n = (uint32_t)(new_w - valid_from);
+                        update_valid = 1u;
                     } else {
-                        adc_stage_copy_span(i, (uint32_t)e->w, delta);
+                        valid_from = e->stage_valid_from;
+                        copy_from = e->w;
+                        copy_n = delta;
+                        update_valid = 0u;
+                    }
+#if defined(ENF_ADC_STAGE_USE_MDMA)
+                    stage_deferred = (uint8_t)adc_stage_mdma_begin(
+                        i, copy_from, copy_n, new_w, pos, now, tc_now,
+                        valid_from, update_valid);
+#endif
+                    if (stage_deferred == 0u) {
+                        adc_stage_copy_span(i, (uint32_t)copy_from, copy_n);
+                        if (update_valid != 0u) e->stage_valid_from = valid_from;
                     }
                 }
-                e->w = new_w;
-                e->prev_pos = pos;
+                if (stage_deferred == 0u) {
+                    e->w = new_w;
+                    e->prev_pos = pos;
+                }
+            }
+            if (stage_deferred == 0u) {
+                /* Cursor time and TC epoch are committed with the published
+                 * sample cursor, never while an MDMA staging job is pending. */
+                e->last_us = now;
+                adc_tc_laps_prev[i] = tc_now;
             }
             any_running = 1;
         }
@@ -5896,6 +5941,11 @@ int ENF_STM32_Init(void)
     if (cyc_per_us == 0u) {
         cyc_per_us = 1u;                   /* degenerate decode: never /0 */
     }
+#if defined(ENF_ADC_STAGE_USE_MDMA)
+    /* MX_MDMA_Init must run before ENF_STM32_Init. Missing/uninitialized
+     * CubeMX handles leave the CPU memcpy path active instead of failing boot. */
+    adc_stage_mdma_bind();
+#endif
 
     /* R682: preserve the port-only contract too: test_port_stub and any
      * direct port diagnostic may use the global instance without ENF_Init.
