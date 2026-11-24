@@ -1149,13 +1149,13 @@ static void adc_stage_copy_span(int ch, uint32_t w_from, uint32_t count)
  * at both ends; CPU copies only the short head/tail. This prevents the MDMA
  * destination invalidation from discarding dirty CPU head/tail samples. */
 #ifndef ENF_ADC_MDMA_HANDLE_CH1
-#define ENF_ADC_MDMA_HANDLE_CH1 hmdma_mdma_channel0_sw
+#define ENF_ADC_MDMA_HANDLE_CH1 hmdma_mdma_channel0_sw_0
 #endif
 #ifndef ENF_ADC_MDMA_HANDLE_CH2
-#define ENF_ADC_MDMA_HANDLE_CH2 hmdma_mdma_channel1_sw
+#define ENF_ADC_MDMA_HANDLE_CH2 hmdma_mdma_channel1_sw_0
 #endif
 #ifndef ENF_ADC_MDMA_HANDLE_CH3
-#define ENF_ADC_MDMA_HANDLE_CH3 hmdma_mdma_channel2_sw
+#define ENF_ADC_MDMA_HANDLE_CH3 hmdma_mdma_channel2_sw_0
 #endif
 #define ENF_ADC_STAGE_MDMA_MIN_SAMPLES 256u
 #define ENF_ADC_STAGE_MDMA_ALIGN_SAMPLES 16u
