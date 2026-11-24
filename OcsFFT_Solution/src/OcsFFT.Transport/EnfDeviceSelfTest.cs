@@ -112,6 +112,16 @@ namespace Enf.OcsFFT.Transport
             const byte raw = EnfProtocol.TmRaw;
             const double phz = 1.0e15;            // a representable probe ceiling
 
+            // This is a synthetic Rev-Y/36 MHz scenario: at that silicon
+            // clock the ADC ceiling is 3.6 MS/s and the two-channel 100 Mbit
+            // link ceiling (~2.456 MS/s) is the active constraint. The table
+            // deliberately defaults to a conservative 18 MHz until a board
+            // reports its revision, so pin the revision for this pure law
+            // test and restore process-wide state afterwards.
+            uint previousRevision = AdcSampleTimeTable.SiliconRevisionId;
+            AdcSampleTimeTable.SetSiliconRevision(AdcSampleTimeTable.RevisionIdY);
+            try
+            {
             // 16-bit RAW on two channels: the LINK is the wall, not the ADC.
             double silicon16 = AdcSampleTimeTable.MaxRateHz(15, 16);
             double link16x2 = EnfStreamLimits.MaxStartSampleRateHz(2, phz, raw, 1, 16, false, budgetBytes);
@@ -156,6 +166,14 @@ namespace Enf.OcsFFT.Transport
                 "R760 guard: the 1e15 Hz probe ceiling is representable and the link search answers "
                 + (link8x1 / 1e6).ToString("F3", CultureInfo.InvariantCulture)
                 + " MS/s for 8-bit / 1 ch -- a double outside long's range would silently return 0");
+            }
+            finally
+            {
+                if (previousRevision == 0)
+                    AdcSampleTimeTable.ResetSiliconRevision();
+                else
+                    AdcSampleTimeTable.SetSiliconRevision(previousRevision);
+            }
         }
 
         internal static void CheckB3LinkBudgetAndStartFault()
