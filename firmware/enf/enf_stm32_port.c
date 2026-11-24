@@ -1489,6 +1489,31 @@ static void adc_stage_mdma_reap(int ch)
     __DMB();
 }
 
+static int adc_stage_mdma_abort_pending(void)
+{
+    int i;
+    for (i = 0; i < 3; i++) {
+        ENF_AdcStageMdmaJob *job = &adc_stage_mdma_jobs[i];
+        MDMA_HandleTypeDef *h = adc_stage_mdma_handles[i];
+        if (job->busy == 0u) continue;
+        if (h == NULL || h->Instance == NULL) return -1;
+        if (h->State == HAL_MDMA_STATE_BUSY) {
+            if (HAL_MDMA_Abort(h) != HAL_OK) return -1;
+        } else if ((h->Instance->CCR & MDMA_CCR_EN) != 0u) {
+            /* Do not stop the ADC source if MDMA still owns a live read. */
+            return -1;
+        }
+        job->failed = 1u;
+        job->end_cycles = DWT->CYCCNT;
+        __DMB();
+        job->done = 1u;
+        __DMB();
+        adc_stage_mdma_reap(i); /* invalidates partial SDRAM and accounts loss */
+        if (job->busy != 0u) return -1;
+    }
+    return 0;
+}
+
 static int adc_stage_mdma_wait_all(uint32_t timeout_us)
 {
     uint32_t start = DWT->CYCCNT;
@@ -1501,7 +1526,11 @@ static int adc_stage_mdma_wait_all(uint32_t timeout_us)
             if (adc_stage_mdma_jobs[i].busy != 0u) pending = 1u;
         }
         if (pending == 0u) return 0;
-        if ((uint64_t)(uint32_t)(DWT->CYCCNT - start) >= budget) return -1;
+        if ((uint64_t)(uint32_t)(DWT->CYCCNT - start) >= budget) {
+            /* -1: all outstanding MDMA jobs were aborted safely.
+             * -2: at least one MDMA channel may still read the ADC ring. */
+            return (adc_stage_mdma_abort_pending() == 0) ? -1 : -2;
+        }
     }
 }
 #endif /* ENF_ADC_STAGE_USE_MDMA */
@@ -1716,9 +1745,17 @@ static int port_engine_freeze64(void *ctx, uint64_t read_pos,
         uint8_t pending = 0u;
         for (attempt = 0; attempt < 8; attempt++) {
             int j;
-            if (adc_stage_mdma_wait_all(10000u) != 0) {
-                result = -1;
-                break;
+            {
+                int wait_rc = adc_stage_mdma_wait_all(10000u);
+                if (wait_rc == -2) {
+                    /* MDMA could not be proven idle. Keep the ADC DMA source
+                     * running; stopping it under an active MDMA read is unsafe. */
+                    return -1;
+                }
+                if (wait_rc != 0) {
+                    result = -1; /* safely aborted, but the physical tail is lost */
+                    break;
+                }
             }
             frozen = port_engine_status64(ctx, read_pos, &observed_lost);
             pending = 0u;
