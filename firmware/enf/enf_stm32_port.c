@@ -5479,10 +5479,15 @@ static uint32_t port_vref_measure_uv(void *ctx)
 static void port_profiler_init(void *ctx, ENF_Device *dev)
 {
     (void)ctx;
-    if (dev == NULL) {
+    /* This hardware adapter owns one static device instance. The profiling
+     * macros below intentionally target that same instance; refusing a
+     * different target is safer than calibrating the wrong device. */
+    if (dev == NULL || dev != &ENF_DeviceInstance) {
         return;
     }
-    dev->prof_cyc_per_us = cyc_per_us;
+
+    /* This assignment now happens AFTER ENF_Init's memset. */
+    ENF_DeviceInstance.prof_cyc_per_us = cyc_per_us;
     if (cyc_per_us == 0u) {
         return;                         /* no initialized DWT clock: stay honest */
     }
@@ -5490,9 +5495,8 @@ static void port_profiler_init(void *ctx, ENF_Device *dev)
     {
         int i;
         for (i = 0; i < 64; i++) {
-            uint32_t t0 = DWT->CYCCNT;
-            ENF_ProfAdd(&dev->prof, ENF_PROF_BRACKET_OVERHEAD,
-                        (uint32_t)(DWT->CYCCNT - t0));
+            ENF_PROF_BEGIN(t0);
+            ENF_PROF_END(t0, ENF_PROF_BRACKET_OVERHEAD);
         }
     }
 #endif

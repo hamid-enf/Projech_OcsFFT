@@ -49,6 +49,7 @@ def src(rel):
 ENF_H = src("firmware/enf/enf.h")
 PROF_C = src("firmware/enf/enf_prof.c")
 CTL_C = src("firmware/enf/enf_ctl.c")
+DEVICE_C = src("firmware/enf/enf_device.c")
 PORT_C = src("firmware/enf/enf_stm32_port.c")
 STREAM_C = src("firmware/enf/enf_stream.c")
 
@@ -274,10 +275,19 @@ check("cyc = dev->prof_cyc_per_us;" in CTL_C,
       "GET_PROFILE no longer ships the PORT's divisor -- a host that "
       "supplies its own reproduces the 2.00x clock error verbatim")
 
-# The port must publish the divisor it computed from the registers, and
-# it must compute it from the registers rather than from SystemCoreClock.
+# The hardware divisor is computed from RCC, then seeded only AFTER
+# ENF_Init has zeroed the device. This is the lifecycle regression that
+# GET_PROFILE previously exposed as a zero DWT divisor.
+check("void     (*profiler_init)(void *ctx, ENF_Device *dev);" in ENF_H,
+      "ENF_Port no longer exposes the optional post-init profiler hook")
+check("static void port_profiler_init(void *ctx, ENF_Device *dev)" in PORT_C,
+      "the STM32 adapter no longer provides the profiler bootstrap")
+reset_pos = DEVICE_C.find("memset(dev, 0, sizeof(*dev));")
+profiler_pos = DEVICE_C.find("port->profiler_init(port->ctx, dev);")
+check(reset_pos != -1 and profiler_pos > reset_pos,
+      "the profiler seed no longer runs after ENF_Init's device memset")
 check("ENF_DeviceInstance.prof_cyc_per_us = cyc_per_us;" in PORT_C,
-      "the port no longer publishes its cycle divisor to the device")
+      "the post-init port hook no longer publishes its cycle divisor")
 check("HAL_RCC_GetSysClockFreq() >> d1cpre_shift()" in PORT_C,
       "the port's divisor no longer comes from the RCC registers")
 check("SystemCoreClock" not in PORT_C.split("cyc_per_us = ")[1][:200],
