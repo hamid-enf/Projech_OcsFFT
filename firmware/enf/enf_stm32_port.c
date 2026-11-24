@@ -1801,8 +1801,8 @@ static uint64_t port_engine_status64(void *ctx, uint64_t read_pos,
                 }
                 __HAL_ADC_CLEAR_FLAG(&e->hadc, ADC_FLAG_OVR);
             }
-            uint64_t now = port_now_us(NULL);
             uint32_t source_start_cycles = DWT->CYCCNT;
+            uint64_t now = port_now_us(NULL);
             uint32_t tc_now = adc_tc_laps[i];
             uint8_t stage_deferred = 0u;
             uint64_t source_margin_cycles = 0ull;
