@@ -201,6 +201,11 @@ check('#if defined(ENF_ADC_STAGE_USE_MDMA)' in PORT_C
       and 'XferCpltCallback = adc_stage_mdma_complete' in PORT_C
       and 'XferErrorCallback = adc_stage_mdma_error' in PORT_C,
       "the ADC stage MDMA path is missing its guarded software-triggered callback engine")
+check('static int adc_stage_mdma_config_valid(const MDMA_HandleTypeDef *h)' in PORT_C
+      and 'MDMA_SRC_DATASIZE_HALFWORD' in PORT_C
+      and 'MDMA_DEST_DATASIZE_HALFWORD' in PORT_C
+      and 'MDMA_DATAALIGN_RIGHT' in PORT_C,
+      "the guarded MDMA path no longer rejects an unsafe CubeMX width/alignment configuration")
 check('adc_stage_mdma_reap(i);' in PORT_C
       and 'adc_stage_mdma_jobs[i].busy != 0u' in PORT_C
       and 'e->w = job->end_w;' in PORT_C,
