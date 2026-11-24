@@ -8,8 +8,13 @@
 **
 **  Ready-to-use ENF linker script combining CubeIDE defaults with:
 **    - Corrected SDRAM ORIGIN (0xC0000000, 32768K) matching enf.h ENF_SDRAM_BASE
-**    - Split RAM_D2 (144K at 0x30000000 for ETH/lwIP/ADC) and
-**      RAM_D2_LA (144K at 0x30024000 for R718 96 KB LA DMA2 pool)
+**    - Explicit D2 partition (288K total, no overlaps):
+**        RAM_D2       24K at 0x30000000 — ETH descriptors + RX pool
+**        RAM_D2_LWIP  16K at 0x30006000 — fixed lwIP heap
+**        RAM_D2_DMA    8K at 0x3000A000 — other D2 DMA buffers
+**        RAM_D2_ADC   96K at 0x3000C000 — three fixed 32K ADC DMA rings
+**        RAM_D2_LA   144K at 0x30024000 — R718 96 KB LA DMA2 pool
+**    - .lwip_heap_reserved and .adc_dma_reserved expose fixed allocations in the map
 **    - .itcm, .dtcmram, .sdram, .ram_d3, .ram_d2_la output sections
 **
 ******************************************************************************
@@ -26,8 +31,11 @@ MEMORY
   FLASH     (rx)  : ORIGIN = 0x08000000, LENGTH = 2048K
   DTCMRAM   (xrw) : ORIGIN = 0x20000000, LENGTH = 128K
   RAM_D1    (xrw) : ORIGIN = 0x24000000, LENGTH = 512K
-  RAM_D2    (xrw) : ORIGIN = 0x30000000, LENGTH = 144K
-  RAM_D2_LA (xrw) : ORIGIN = 0x30024000, LENGTH = 144K
+  RAM_D2      (xrw) : ORIGIN = 0x30000000, LENGTH = 24K
+  RAM_D2_LWIP (xrw) : ORIGIN = 0x30006000, LENGTH = 16K
+  RAM_D2_DMA  (xrw) : ORIGIN = 0x3000A000, LENGTH = 8K
+  RAM_D2_ADC  (xrw) : ORIGIN = 0x3000C000, LENGTH = 96K
+  RAM_D2_LA   (xrw) : ORIGIN = 0x30024000, LENGTH = 144K
   RAM_D3    (xrw) : ORIGIN = 0x38000000, LENGTH = 64K
   ITCMRAM   (xrw) : ORIGIN = 0x00000000, LENGTH = 64K
   SDRAM     (xrw) : ORIGIN = 0xC0000000, LENGTH = 32768K
@@ -177,6 +185,27 @@ SECTIONS
     . = ALIGN(32);
   } >RAM_D2
 
+  /* lwIP's heap is a fixed pointer, not a linker-managed object.
+   * firmware/cube/projeh_ocs_fft.ioc selects 0x30006000 and lwipopts.h
+   * uses a 16 KiB heap. Reserve it so no D2 output section can overlap. */
+  .lwip_heap_reserved (NOLOAD) : {
+    . = ALIGN(32);
+    _slwip_heap_reserved = .;
+    . = ORIGIN(RAM_D2_LWIP) + LENGTH(RAM_D2_LWIP);
+    _elwip_heap_reserved = .;
+  } >RAM_D2_LWIP
+
+  /* ADC DMA rings are fixed-address objects in enf_stm32_port.c, not C
+   * section objects. Reserve their complete 96 KiB here so the linker map
+   * shows them and no future section can be placed over them. Addresses:
+   * ADC1 0x3000C000, ADC2 0x30014000, ADC3 0x3001C000; each is 32 KiB. */
+  .adc_dma_reserved (NOLOAD) : {
+    . = ALIGN(32);
+    _sadc_dma_reserved = .;
+    . = ORIGIN(RAM_D2_ADC) + LENGTH(RAM_D2_ADC);
+    _eadc_dma_reserved = .;
+  } >RAM_D2_ADC
+
   /* RAM_D2_LA above ETH/lwIP/ADC fixed allocations (R718; 96 KB LA DMA2 pool) */
   .ram_d2_la (NOLOAD) : {
     . = ALIGN(32);
@@ -228,12 +257,39 @@ SECTIONS
     *(.dma_buffer*)
     . = ALIGN(32);
     _edma_buffer_d2 = .;
-  } >RAM_D2
+  } >RAM_D2_DMA
 
-  /* FW-01: fixed ADC DMA rings in D2 live at 0x3000C000, 0x30014000, 0x3001C000 (3 x 32 KB) */
-  _enf_fixed_adc_rings_base = 0x3000C000;
-  ASSERT(_edma_buffer_d2 <= _enf_fixed_adc_rings_base, "FW-01: RAM_D2 linker sections overlap fixed ADC DMA rings at 0x3000C000")
-  ASSERT(ORIGIN(RAM_D2_LA) >= 0x30024000, "FW-01: RAM_D2_LA overlaps fixed ADC DMA rings (0x3000C000..0x30023FFF)")
+  /* FW-01: keep the five non-overlapping D2 windows in lock-step with
+   * the fixed addresses in the Cube .ioc and enf_stm32_port.c. */
+  _enf_fixed_adc_rings_base = ORIGIN(RAM_D2_ADC);
+  ASSERT(ORIGIN(RAM_D2) == 0x30000000 && LENGTH(RAM_D2) == 24K,
+         "FW-01: RAM_D2 must be the 24 KB ETH descriptor/RX-pool window")
+  ASSERT(ORIGIN(RAM_D2_LWIP) == 0x30006000 && LENGTH(RAM_D2_LWIP) == 16K,
+         "FW-01: RAM_D2_LWIP must reserve the 16 KB heap at 0x30006000")
+  ASSERT(ORIGIN(RAM_D2_DMA) == 0x3000A000 && LENGTH(RAM_D2_DMA) == 8K,
+         "FW-01: RAM_D2_DMA must be the 8 KB spare DMA window")
+  ASSERT(ORIGIN(RAM_D2_ADC) == 0x3000C000 && LENGTH(RAM_D2_ADC) == 96K,
+         "FW-01: RAM_D2_ADC must reserve 96 KB at 0x3000C000")
+  ASSERT(ORIGIN(RAM_D2_LA) == 0x30024000 && LENGTH(RAM_D2_LA) == 144K,
+         "FW-01: RAM_D2_LA must be 144 KB at 0x30024000")
+  ASSERT(ORIGIN(RAM_D2_LWIP) == ORIGIN(RAM_D2) + LENGTH(RAM_D2),
+         "FW-01: ETH window must end exactly where lwIP heap begins")
+  ASSERT(ORIGIN(RAM_D2_DMA) == ORIGIN(RAM_D2_LWIP) + LENGTH(RAM_D2_LWIP),
+         "FW-01: lwIP heap window must end exactly where spare DMA begins")
+  ASSERT(ORIGIN(RAM_D2_ADC) == ORIGIN(RAM_D2_DMA) + LENGTH(RAM_D2_DMA),
+         "FW-01: spare DMA window must end exactly where ADC rings begin")
+  ASSERT(ORIGIN(RAM_D2_LA) == ORIGIN(RAM_D2_ADC) + LENGTH(RAM_D2_ADC),
+         "FW-01: ADC rings must end exactly where LA window begins")
+  ASSERT(_slwip_heap_reserved == 0x30006000 && _elwip_heap_reserved == 0x3000A000,
+         "FW-01: lwIP heap reservation does not match 0x30006000 / 16 KB")
+  ASSERT(_edma_buffer_d2 <= ORIGIN(RAM_D2_ADC),
+         "FW-01: D2 DMA buffers overlap the fixed ADC DMA rings")
+  ASSERT(_sadc_dma_reserved == 0x3000C000 && _eadc_dma_reserved == 0x30024000,
+         "FW-01: ADC DMA reservation does not match the three fixed 32 KB rings")
+  ASSERT(_enf_fixed_adc_rings_base + 32K == 0x30014000,
+         "FW-01: ADC2 ring address mismatch")
+  ASSERT(_enf_fixed_adc_rings_base + 64K == 0x3001C000,
+         "FW-01: ADC3 ring address mismatch")
 
   .ARM.attributes 0 : { *(.ARM.attributes) }
 }
