@@ -314,7 +314,11 @@ profiler_pos = DEVICE_C.find("port->profiler_init(port->ctx, dev);")
 check(reset_pos != -1 and profiler_pos > reset_pos,
       "the profiler seed no longer runs after ENF_Init's device memset")
 check("ENF_DeviceInstance.prof_cyc_per_us = cyc_per_us;" in PORT_C,
-      "the post-init port hook no longer publishes its cycle divisor")
+      "the STM32 port no longer publishes its cycle divisor")
+stm32_init_pos = PORT_C.find("int ENF_STM32_Init(void)")
+port_seed_pos = PORT_C.find("ENF_DeviceInstance.prof_cyc_per_us = cyc_per_us;", stm32_init_pos)
+check(stm32_init_pos != -1 and port_seed_pos > stm32_init_pos,
+      "ENF_STM32_Init no longer seeds direct port-only diagnostics")
 check("HAL_RCC_GetSysClockFreq() >> d1cpre_shift()" in PORT_C,
       "the port's divisor no longer comes from the RCC registers")
 check("SystemCoreClock" not in PORT_C.split("cyc_per_us = ")[1][:200],

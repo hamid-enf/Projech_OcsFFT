@@ -5590,9 +5590,20 @@ int ENF_STM32_Init(void)
         cyc_per_us = 1u;                   /* degenerate decode: never /0 */
     }
 
-    /* R682: the device's profile divisor and 64 empty-bracket samples
-     * are now seeded by port_profiler_init from ENF_Init, AFTER that
-     * function has cleared and rebuilt ENF_DeviceInstance. */
+    /* R682: preserve the port-only contract too: test_port_stub and any
+     * direct port diagnostic may use the global instance without ENF_Init.
+     * The application then calls ENF_Init, whose memset erases these values;
+     * port_profiler_init deliberately re-seeds them AFTER that memset. */
+    ENF_DeviceInstance.prof_cyc_per_us = cyc_per_us;
+#if !defined(ENF_PROF_DISABLE)
+    {
+        int i;
+        for (i = 0; i < 64; i++) {
+            ENF_PROF_BEGIN(t0);
+            ENF_PROF_END(t0, ENF_PROF_BRACKET_OVERHEAD);
+        }
+    }
+#endif
 
     /* the answer destination BEFORE any SET_NET (the bench default) */
     {
