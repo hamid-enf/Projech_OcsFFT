@@ -930,7 +930,8 @@ namespace Enf.OcsFFT.Transport
         // R283: keep ordered parsing off the conversion/callback execution path.
         // The production UDP dispatcher is the sole normal producer; one
         // consumer preserves frame, fault, FFT and EOS ordering.
-        private const int FrameOutputQueueCapacity = 8192;
+        private const int FrameOutputQueueCapacity = 32768;
+        private const long FrameOutputQueueByteBudget = 64L << 20;
         private readonly bool _useFrameOutputQueue;
         private readonly object _frameOutputGate = new object();
         private readonly Queue<FrameOutputBatch> _frameOutputQueue =
@@ -940,6 +941,8 @@ namespace Enf.OcsFFT.Transport
         private bool _frameOutputInFlight;
         private bool _frameOutputDrainUnconfirmed;
         private long _frameOutputQueueHighWater;
+        private long _frameOutputOutstandingBytes;
+        private long _frameOutputQueuePeakBytes;
         private long _hostFrameOutputCount, _hostFrameOutputTicks, _hostFrameOutputMaxTicks;
         private long _hostFrameQueueWaitCount, _hostFrameQueueWaitTicks, _hostFrameQueueWaitMaxTicks;
         private const int MaxRawBufferPoolSamples = 1 << 20; // 2 MiB of signed 16-bit codes
@@ -3515,6 +3518,7 @@ namespace Enf.OcsFFT.Transport
             Interlocked.Exchange(ref _hostFrameQueueWaitTicks, 0);
             Interlocked.Exchange(ref _hostFrameQueueWaitMaxTicks, 0);
             Interlocked.Exchange(ref _frameOutputQueueHighWater, 0);
+            Interlocked.Exchange(ref _frameOutputQueuePeakBytes, 0);
             Volatile.Write(ref _hostProfileActive, 1);
         }
 
@@ -3589,7 +3593,9 @@ namespace Enf.OcsFFT.Transport
                     Interlocked.Read(ref _hostFrameQueueWaitCount),
                     Interlocked.Read(ref _hostFrameQueueWaitTicks),
                     Interlocked.Read(ref _hostFrameQueueWaitMaxTicks))
-                + "; frame_queue_high=" + Interlocked.Read(ref _frameOutputQueueHighWater);
+                + "; frame_queue_high=" + Interlocked.Read(ref _frameOutputQueueHighWater)
+                + "; frame_queue_bytes_high=" + Interlocked.Read(ref _frameOutputQueuePeakBytes)
+                + "; frame_queue_bytes_now=" + Interlocked.Read(ref _frameOutputOutstandingBytes);
         }
 
         private static void ClearStartupParserOutputs(EnfStreamParser parser)
@@ -3716,6 +3722,36 @@ namespace Enf.OcsFFT.Transport
             }
         }
 
+        private static long EstimateFrameOutputBatchBytes(FrameOutputBatch batch)
+        {
+            // The queue owns the raw/sum arrays until its worker finishes the
+            // batch. Count those payloads, not just queue nodes.
+            long bytes = 128;
+            if (batch.HasFrame)
+            {
+                PendingFrame frame = batch.Frame;
+                if (frame.RawChannels != null)
+                    for (int i = 0; i < frame.RawChannels.Length; i++)
+                        if (frame.RawChannels[i] != null) bytes += (long)frame.RawChannels[i].Length * sizeof(short);
+                if (frame.SumChannels != null)
+                    for (int i = 0; i < frame.SumChannels.Length; i++)
+                        if (frame.SumChannels[i] != null) bytes += (long)frame.SumChannels[i].Length * sizeof(int);
+                if (frame.Channels != null) bytes += (long)frame.Channels.Length * 64;
+            }
+            if (batch.FftEvents != null) bytes += (long)batch.FftEvents.Count * 256;
+            if (batch.WireTap != null) bytes += (long)batch.WireTap.Length * IntPtr.Size;
+            if (batch.IngressWireLine != null) bytes += (long)batch.IngressWireLine.Length * sizeof(char);
+            if (batch.MalformedWireLine != null) bytes += (long)batch.MalformedWireLine.Length * sizeof(char);
+            if (batch.AmbiguousWireLine != null) bytes += (long)batch.AmbiguousWireLine.Length * sizeof(char);
+            if (batch.TimestampWireLine != null) bytes += (long)batch.TimestampWireLine.Length * sizeof(char);
+            if (batch.FractionalGapWireLine != null) bytes += (long)batch.FractionalGapWireLine.Length * sizeof(char);
+            if (batch.EndOfSessionWireLine != null) bytes += (long)batch.EndOfSessionWireLine.Length * sizeof(char);
+            if (batch.GapWireLine != null) bytes += (long)batch.GapWireLine.Length * sizeof(char);
+            if (batch.IndexFaultMessage != null) bytes += (long)batch.IndexFaultMessage.Length * sizeof(char);
+            if (batch.RunIntegrityFault != null) bytes += (long)batch.RunIntegrityFault.Length * sizeof(char);
+            return bytes;
+        }
+
         private void DeliverFrameOutputBatch(FrameOutputBatch batch)
         {
             if (!_useFrameOutputQueue)
@@ -3724,11 +3760,19 @@ namespace Enf.OcsFFT.Transport
                 return;
             }
 
+            long batchBytes = EstimateFrameOutputBatchBytes(batch);
+            if (batchBytes > FrameOutputQueueByteBudget)
+            {
+                if (batch.HasFrame) ReturnRawFrameBuffers(batch.Frame);
+                throw new InvalidOperationException("One ENF output batch exceeds the bounded frame-output byte budget.");
+            }
+
             long waitStart = 0;
             bool waited = false;
             lock (_frameOutputGate)
             {
-                while (_frameOutputQueue.Count >= FrameOutputQueueCapacity
+                while ((_frameOutputQueue.Count >= FrameOutputQueueCapacity
+                        || _frameOutputOutstandingBytes > FrameOutputQueueByteBudget - batchBytes)
                     && !_frameOutputStopRequested
                     && _frameOutputThread != null && _frameOutputThread.IsAlive)
                 {
@@ -3747,10 +3791,15 @@ namespace Enf.OcsFFT.Transport
                     throw new InvalidOperationException("ENF frame-output worker is not accepting batches.");
                 }
 
+                batch.ByteCost = batchBytes;
                 _frameOutputQueue.Enqueue(batch);
+                _frameOutputOutstandingBytes += batchBytes;
                 long depth = _frameOutputQueue.Count;
                 long prior = Interlocked.Read(ref _frameOutputQueueHighWater);
                 if (depth > prior) Interlocked.Exchange(ref _frameOutputQueueHighWater, depth);
+                long priorBytes = Interlocked.Read(ref _frameOutputQueuePeakBytes);
+                if (_frameOutputOutstandingBytes > priorBytes)
+                    Interlocked.Exchange(ref _frameOutputQueuePeakBytes, _frameOutputOutstandingBytes);
                 Monitor.PulseAll(_frameOutputGate);
             }
 
@@ -3799,6 +3848,8 @@ namespace Enf.OcsFFT.Transport
                         lock (_frameOutputGate)
                         {
                             if (batch.Fence != null) batch.Fence.Completed = true;
+                            _frameOutputOutstandingBytes -= batch.ByteCost;
+                            if (_frameOutputOutstandingBytes < 0) _frameOutputOutstandingBytes = 0;
                             _frameOutputInFlight = false;
                             Monitor.PulseAll(_frameOutputGate);
                         }
@@ -6006,6 +6057,7 @@ namespace Enf.OcsFFT.Transport
         private struct FrameOutputBatch
         {
             public FrameOutputFence Fence;
+            public long ByteCost;
             public string IngressWireLine;
             public string MalformedWireLine;
             public string AmbiguousWireLine;
