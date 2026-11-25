@@ -1473,6 +1473,12 @@ namespace Enf.OcsFFT.Transport
         private long _rawAdcHandlerFaults;
         private long _wireHandlerFaults;
         private long _errorHandlerFaults;
+        /// <summary>Decoded sample frames. For the production UDP source,
+        /// callbacks run on the ordered frame-output worker, not the socket
+        /// receive or parser-dispatch thread. The worker serializes frames
+        /// and keeps their sample-index order. Consumers should still keep
+        /// callbacks bounded and must marshal UI work to the UI thread.
+        /// Non-UDP/test sources retain their source-defined callback thread.</summary>
         public event EventHandler<DeviceDataEventArgs> DataAvailable
         {
             add { lock (_dataHandlerGate) { _dataHandlers += value; RefreshDataHandlers(); } }
