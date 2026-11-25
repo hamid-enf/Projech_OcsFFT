@@ -282,6 +282,7 @@ namespace Enf.OcsFFT.Core.Storage
 
             double[] copy;
             lock (_gate) { copy = RentPayloadLocked(count); }
+            if (copy == null) copy = new double[count];
             try
             {
                 Array.Copy(samples, 0, copy, 0, count);
@@ -462,25 +463,34 @@ namespace Enf.OcsFFT.Core.Storage
             {
                 _freePayloadSamples -= count;
                 return buffers.Pop();
-            }
-            return new double[count];
+            return null; // the caller allocates outside the queue lock
         }
 
         // Caller owns _gate. The writer returns payload only after the file
         // write has completed; excess or unusually-sized arrays are left for GC.
+        // Pooling is opportunistic: an OOM while extending this cache must not
+        // turn an otherwise successful disk write into a recording fault.
         private void ReturnPayloadLocked(double[] payload)
         {
             if (payload == null || payload.Length == 0) return;
             int poolLimit = Math.Min(_queueCapSamples, MaxFreePayloadSamples);
             if (payload.Length > poolLimit - _freePayloadSamples) return;
-            Stack<double[]> buffers;
-            if (!_freePayloads.TryGetValue(payload.Length, out buffers))
+            try
             {
-                buffers = new Stack<double[]>();
-                _freePayloads.Add(payload.Length, buffers);
+                Stack<double[]> buffers;
+                if (!_freePayloads.TryGetValue(payload.Length, out buffers))
+                {
+                    buffers = new Stack<double[]>();
+                    _freePayloads.Add(payload.Length, buffers);
+                }
+                buffers.Push(payload);
+                _freePayloadSamples += payload.Length;
             }
-            buffers.Push(payload);
-            _freePayloadSamples += payload.Length;
+            catch (OutOfMemoryException)
+            {
+                // This cache only saves future allocations; dropping this
+                // reference is preferable to faulting the recording writer.
+            }
         }
 
         private void ClearPayloadPoolLocked()
