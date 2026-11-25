@@ -264,6 +264,16 @@ namespace Enf.OcsFFT.Core.Signals
         private double _refMin;
         private double _refMax;
         private bool _refHas;
+        // Derived edge thresholds change only when the run reference widens
+        // or is rebuilt. Recomputing them for every sample was redundant on
+        // stable signals (the common case after the first few cycles).
+        private bool _refHasSpan;
+        private double _refMid;
+        private double _refBand;
+        private double _refUpStampRail;
+        private double _refDownStampRail;
+        private double _refLowTransitionRail;
+        private double _refHighTransitionRail;
         // R275 (the record window — the rolling-Vpp law): when positive,
         // the RECORD statistics (Vpp/min/max/mean/RMS) describe the LAST
         // _recWindow SAMPLES instead of everything since Reset — the
@@ -526,6 +536,7 @@ namespace Enf.OcsFFT.Core.Signals
             _refMin = 0;
             _refMax = 0;
             _refHas = false;
+            ClearEdgeThresholdsLocked();
             _samplesSinceUp = 0;   // R275: the stale-edge clock starts with the run
             _hasLastSample = false;   // S11-03: the interpolation's bracket starts with the run
             _lastSample = 0;
@@ -946,6 +957,7 @@ namespace Enf.OcsFFT.Core.Signals
         {
             _refMin = rmin;
             _refMax = rmax;
+            RefreshEdgeThresholdsLocked();
             _upArmed = true;    // R282z: "re-arm" = ready to stamp the next rise (the R276 rebuild's own word, the pre-R282x semantics)
             _epochMin = double.PositiveInfinity;   // R127 (A-14): the witness restarts with the epoch
             _downArmed = false;
@@ -959,6 +971,32 @@ namespace Enf.OcsFFT.Core.Signals
             // the same decision R276 already makes for the crossing
             // rings, for the same reason.
             ResetTransitionsLocked();
+        }
+
+        // Called under _gate whenever the run's reference extrema change.
+        // Keep the expression order identical to AddSample's former
+        // per-sample calculations so cached rails make the same decisions.
+        private void RefreshEdgeThresholdsLocked()
+        {
+            double span = _refMax - _refMin;
+            _refHasSpan = _refMax > _refMin;
+            _refMid = 0.5 * (_refMin + _refMax);
+            _refBand = 0.05 * span;
+            _refUpStampRail = _refMid + _refBand;
+            _refDownStampRail = _refMid - _refBand;
+            _refLowTransitionRail = _refMin + 0.10 * span;
+            _refHighTransitionRail = _refMin + 0.90 * span;
+        }
+
+        private void ClearEdgeThresholdsLocked()
+        {
+            _refHasSpan = false;
+            _refMid = 0.0;
+            _refBand = 0.0;
+            _refUpStampRail = 0.0;
+            _refDownStampRail = 0.0;
+            _refLowTransitionRail = 0.0;
+            _refHighTransitionRail = 0.0;
         }
 
         /// <summary>R667 (MM-09): the transition instrument's own clear.
@@ -988,6 +1026,7 @@ namespace Enf.OcsFFT.Core.Signals
             _downCount = _downHead = 0;
             _refHas = false;
             _refMin = _refMax = 0;
+            ClearEdgeThresholdsLocked();
             _hasLastSample = false;
             _lastSample = 0;
             _samplesSinceUp = 0;
@@ -1256,87 +1295,78 @@ namespace Enf.OcsFFT.Core.Signals
             // edge and zero downs with the per-record rebuild). The rings,
             // the Schmitt state and this reference are the RUN's edge
             // measurement — one continuous instrument.
+            bool referenceExpanded = false;
             if (!_refHas)
             {
                 _refMin = sample;
                 _refMax = sample;
                 _refHas = true;
+                referenceExpanded = true;
             }
             else
             {
-                if (sample < _refMin) _refMin = sample;
-                if (sample > _refMax) _refMax = sample;
+                if (sample < _refMin)
+                {
+                    _refMin = sample;
+                    referenceExpanded = true;
+                }
+                if (sample > _refMax)
+                {
+                    _refMax = sample;
+                    referenceExpanded = true;
+                }
             }
 
-            // Reference level = mid of everything seen this RUN (a pure
-            // function of the sample sequence, so chunking cannot change
-            // any decision below).
-            double mid = 0.5 * (_refMin + _refMax);
+            // The thresholds are a pure function of the run extrema. Refresh
+            // only when a new extreme arrives; a steady waveform then avoids
+            // six multiplications/additions on every sample.
+            if (referenceExpanded) RefreshEdgeThresholdsLocked();
 
-            // R282x (BOTH benches, one law — the R282w port's own white-golden
-            // verdict): the edge detector is ASYMMETRIC. The STAMP rails
-            // keep the Schmitt's own noise immunity (mid ± 5% of the run's
-            // Vpp): white chatter and the falling-zone wobble can never
-            // reach them. The ARM rails moved to the MID ITSELF — the old
-            // full-Schmitt re-armed only below mid−band, so his composite's
-            // shallow mid-dips (below mid, above mid−band) never re-armed
-            // the detector and the ring locked onto every SECOND true
-            // crossing: exactly f/2 (his 3529-family bench). With the arm
-            // at mid, every dip re-arms and every true rise through
-            // mid+band stamps. For any signal that swings past both rails —
-            // clean tones, his noisy 50 Hz — the stamps are BIT-IDENTICAL
-            // to the old law (the arm threshold only matters for dips that
-            // stop inside the band: the composite class, which is the fix).
-            if (_refMax > _refMin)
+            if (_refHasSpan)
             {
-                double band = 0.05 * (_refMax - _refMin);
+                double mid = _refMid;
+                double band = _refBand;
+
+                // R282x: the asymmetric Schmitt law. The stamp thresholds
+                // retain the original mid +/- 5% calculation; re-arm stays
+                // at mid, preserving the composite-waveform correction.
                 if (!_upArmed)
                 {
                     if (sample < mid) _upArmed = true;
                 }
-                else if (sample >= mid + band)
+                else if (sample >= _refUpStampRail)
                 {
                     _upArmed = false;
-                    _samplesSinceUp = 0;   // R275: a fresh edge — the stale clock restarts
-                    // R127 (A-14): record the stamp only when this
-                    // epoch has WITNESSED a low phase (a sample below
-                    // the arm rail). Armed-at-rest otherwise wrote the
-                    // epoch's first high sample as a rise that never
-                    // happened — the classic hit is R276's rebuild
-                    // landing inside a high phase with mature refs.
+                    _samplesSinceUp = 0;
                     if (_epochMin < mid)
                     {
                         _crossings[_crossingHead] = InterpolatedCrossing(_absIndex,
-                            mid + band, _hasLastSample ? _lastSample : sample, sample);   // R256's absolute clock, S11-03's sub-sample stamp
-                        _crossingWindow[_crossingHead] = _windowSerial;   // R260: the window stamp
+                            _refUpStampRail, _hasLastSample ? _lastSample : sample, sample);
+                        _crossingWindow[_crossingHead] = _windowSerial;
                         _crossingHead = (_crossingHead + 1) % CrossingRing;
                         if (_crossingCount < CrossingRing) _crossingCount++;
                     }
                 }
+
                 if (!_downArmed)
                 {
                     if (sample > mid) _downArmed = true;
                 }
-                else if (sample <= mid - band)
+                else if (sample <= _refDownStampRail)
                 {
                     _downArmed = false;
                     _downCrossings[_downHead] = InterpolatedCrossing(_absIndex,
-                        mid - band, _hasLastSample ? _lastSample : sample, sample);   // R254-a + S11-03
-                    _downWindow[_downHead] = _windowSerial;   // R260: the window stamp
+                        _refDownStampRail, _hasLastSample ? _lastSample : sample, sample);
+                    _downWindow[_downHead] = _windowSerial;
                     _downHead = (_downHead + 1) % CrossingRing;
                     if (_downCount < CrossingRing) _downCount++;
                 }
-            }
-            // ---- R667 (MM-09): the transition instrument ---------------
-            // Reads _refMin/_refMax and the same bracket the period path
-            // uses; writes only its own fields.
-            if (_refMax > _refMin)
-            {
-                double span = _refMax - _refMin;
-                double lowRail = _refMin + 0.10 * span;
-                double highRail = _refMin + 0.90 * span;
-                int zone = sample <= lowRail ? -1 : (sample >= highRail ? 1 : 0);
-                double prevForEdge = _hasLastSample ? _lastSample : sample;
+
+                // Transition measurement shares the same reference. The
+                // previous-sample bracket is needed only on an actual zone
+                // transition, not on every sample in a stable zone.
+                int zone = sample <= _refLowTransitionRail
+                    ? -1 : (sample >= _refHighTransitionRail ? 1 : 0);
                 if (!_transHas)
                 {
                     _transZone = zone;
@@ -1344,36 +1374,33 @@ namespace Enf.OcsFFT.Core.Signals
                 }
                 else if (zone != _transZone)
                 {
+                    double prevForEdge = _hasLastSample ? _lastSample : sample;
                     if (zone == 0 && _transZone < 0)
                     {
-                        // leaving the low state upward: the rise starts here
-                        _lowRailEntry = InterpolatedCrossing(_absIndex, lowRail, prevForEdge, sample);
+                        _lowRailEntry = InterpolatedCrossing(_absIndex,
+                            _refLowTransitionRail, prevForEdge, sample);
                     }
                     else if (zone > 0 && _transZone == 0 && !double.IsNaN(_lowRailEntry))
                     {
-                        double t = InterpolatedCrossing(_absIndex, highRail, prevForEdge, sample)
-                                 - _lowRailEntry;
+                        double t = InterpolatedCrossing(_absIndex,
+                            _refHighTransitionRail, prevForEdge, sample) - _lowRailEntry;
                         if (t > 0.0) AddTransition(_riseSamples, ref _riseHead, ref _riseCount, t);
                         _lowRailEntry = double.NaN;
                     }
                     else if (zone == 0 && _transZone > 0)
                     {
-                        // leaving the high state downward: the fall starts here
-                        _highRailEntry = InterpolatedCrossing(_absIndex, highRail, prevForEdge, sample);
+                        _highRailEntry = InterpolatedCrossing(_absIndex,
+                            _refHighTransitionRail, prevForEdge, sample);
                     }
                     else if (zone < 0 && _transZone == 0 && !double.IsNaN(_highRailEntry))
                     {
-                        double t = InterpolatedCrossing(_absIndex, lowRail, prevForEdge, sample)
-                                 - _highRailEntry;
+                        double t = InterpolatedCrossing(_absIndex,
+                            _refLowTransitionRail, prevForEdge, sample) - _highRailEntry;
                         if (t > 0.0) AddTransition(_fallSamples, ref _fallHead, ref _fallCount, t);
                         _highRailEntry = double.NaN;
                     }
                     else if (zone > 0 && _transZone < 0)
                     {
-                        // a single sample jumped the whole span: the edge is
-                        // faster than the sample interval and this instrument
-                        // cannot time it. It is DISCARDED, not reported as
-                        // one sample - an unmeasurable edge is not a fast one.
                         _lowRailEntry = double.NaN;
                         _highRailEntry = double.NaN;
                     }
@@ -1382,8 +1409,6 @@ namespace Enf.OcsFFT.Core.Signals
                         _lowRailEntry = double.NaN;
                         _highRailEntry = double.NaN;
                     }
-                    // A partial excursion that turns back inside the band
-                    // abandons its start stamp: no transition is minted.
                     if (zone < 0) _highRailEntry = double.NaN;
                     if (zone > 0) _lowRailEntry = double.NaN;
                     _transZone = zone;
