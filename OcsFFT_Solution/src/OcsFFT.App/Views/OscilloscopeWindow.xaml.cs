@@ -181,6 +181,7 @@ namespace Enf.OcsFFT.App.Views
         private int _planarDirectLastVisibleMask;
         private long[] _planarDirectSettings;
         private int[] _planarDirectLines;
+        private double[] _planarDirectVdiv, _planarDirectPosition;
         private Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder _planarDirectBuilder;
         private bool _autoPausedByMaxPerf;
         // R255-b (the stop-path freeze law): the CURRENT run's device
@@ -1925,11 +1926,15 @@ namespace Enf.OcsFFT.App.Views
                 int captured = ch;
                 _vdiv[captured].ValueChanged += delegate
                 {
+                    // Mirror history may contain divisions from the old knob
+                    // setting; never silently mix it with a new direct frame.
+                    if (_running) _planarDirectSettings = null;
                     UpdateVerticalReadouts();
                     RefreshVerticalIfIdle();
                 };
                 _position[captured].ValueChanged += delegate
                 {
+                    if (_running) _planarDirectSettings = null;
                     UpdateVerticalReadouts();
                     RefreshVerticalIfIdle();
                 };
@@ -11052,16 +11057,24 @@ namespace Enf.OcsFFT.App.Views
                                         && string.Equals(Environment.GetEnvironmentVariable("OCSFFT_PLANAR_DIRECT"), "1", StringComparison.Ordinal);
                                     long[] directSettings = null;
                                     int[] directLines = null;
+                                    double[] directVdiv = null, directPosition = null;
                                     if (directRequested && _runXferFamily == Enf.OcsFFT.Core.Signals.WireFamily.Raw
                                         && _decimFactor == 1 && _acquireMode == AcquireMode.Sample)
                                     {
                                         directLines = enfChannels.ToArray();
                                         directSettings = new long[directLines.Length];
+                                        directVdiv = new double[directLines.Length];
+                                        directPosition = new double[directLines.Length];
                                         for (int p = 0; p < directLines.Length; p++)
                                         {
                                             int c = directLines[p];
                                             if (_chanCfg == null || c < 0 || c >= _chanCfg.Length || _chanCfg[c] == null
                                                 || !_chanCfg[c].TryCapturePassthroughSettings(out directSettings[p]))
+                                            { directSettings = null; break; }
+                                            directVdiv[p] = VdivOf(c);
+                                            directPosition[p] = PositionOf(c);
+                                            if (!(directVdiv[p] > 0) || double.IsInfinity(directVdiv[p])
+                                                || double.IsNaN(directPosition[p]) || double.IsInfinity(directPosition[p]))
                                             { directSettings = null; break; }
                                         }
                                     }
@@ -11098,6 +11111,7 @@ namespace Enf.OcsFFT.App.Views
                                     _planarDirectLastVisibleMask = 0;
                                     _planarDirectSettings = directSettings;
                                     _planarDirectLines = directLines;
+                                    _planarDirectVdiv = directVdiv; _planarDirectPosition = directPosition;
                                     _planarDirectBuilder = directBuilder;
                                     if (directRequested)
                                     {
@@ -11628,6 +11642,7 @@ namespace Enf.OcsFFT.App.Views
             _runPlanarLive = false;
             _planarDirectRequested = _planarDirectActive = false;
             _planarDirectSettings = null; _planarDirectLines = null; _planarDirectBuilder = null;
+            _planarDirectVdiv = null; _planarDirectPosition = null;
             ScopeRawArchive rawArchive = _runRawArchive;
             _runRawArchive = null;   // its subscriber remains until device.Stop completes on teardown worker
             DeviceStreamSource[] taps = _runDeviceTaps.ToArray();
@@ -15321,10 +15336,12 @@ namespace Enf.OcsFFT.App.Views
             var settings = _planarDirectSettings;
             var lines = _planarDirectLines;
             var builder = _planarDirectBuilder;
+            var vdiv = _planarDirectVdiv; var position = _planarDirectPosition;
             if (!_planarDirectRequested || !_runPlanarLive || session == null || settings == null
                 || lines == null || builder == null || !object.ReferenceEquals(builder.Store, session.Store)
                 || _runDevice == null || !session.IsForDevice(_runDevice) || lines.Length != session.PlaneCount
-                || settings.Length != lines.Length || _triggerMode || _acquireMode != AcquireMode.Sample
+                || settings.Length != lines.Length || vdiv == null || position == null
+                || vdiv.Length != lines.Length || position.Length != lines.Length || _triggerMode || _acquireMode != AcquireMode.Sample
                 || _decimFactor != 1 || _runXferFamily != Enf.OcsFFT.Core.Signals.WireFamily.Raw
                 || _sincFactor > 1 || _mathFormula != null || !(_activeSampleRate > 0)
                 || session.RejectedFrames != 0 || session.CompatibilityRejectedFrames != 0 || session.FaultCount != 0
@@ -15343,6 +15360,8 @@ namespace Enf.OcsFFT.App.Views
             {
                 int ch = lines[p];
                 if (session.GetScopeChannelForPlane(p) != ch) return false;
+                if (_vdiv == null || _position == null || ch < 0 || ch >= _vdiv.Length || ch >= _position.Length
+                    || vdiv[p] != VdivOf(ch) || position[p] != PositionOf(ch)) return false;
                 if (_chanCfg == null || ch < 0 || ch >= _chanCfg.Length || _chanCfg[ch] == null
                     || !_chanCfg[ch].IsUnchangedPassthroughSettings(settings[p]))
                 { _planarDirectSettings = null; return false; }
@@ -15383,7 +15402,7 @@ namespace Enf.OcsFFT.App.Views
                 for (int p = 0; p < lines.Length; p++)
                     if (!_chanCfg[lines[p]].IsUnchangedPassthroughSettings(settings[p]))
                     { _planarDirectSettings = null; return false; }
-                if (!ScopeChart.TryApplyDirectPlanarFrame(builder, lines, visibleMask, left, right)) return false;
+                if (!ScopeChart.TryApplyDirectPlanarFrame(builder, lines, vdiv, position, visibleMask, left, right)) return false;
                 _planarDirectLastVisibleMask = visibleMask;
                 for (int p = 0; p < lines.Length; p++) if ((visibleMask & (1 << lines[p])) != 0) _seriesRewriteCount++;
                 return true;
@@ -15418,6 +15437,8 @@ namespace Enf.OcsFFT.App.Views
         {
             if (!_planarDirectActive) return false;
             if (!_runPlanarLive || _planarDirectSettings == null || _planarDirectLines == null
+                || _planarDirectVdiv == null || _planarDirectPosition == null
+                || _planarDirectVdiv.Length != _planarDirectLines.Length || _planarDirectPosition.Length != _planarDirectLines.Length
                 || _triggerMode || _acquireMode != AcquireMode.Sample || _decimFactor != 1
                 || _sincFactor > 1 || _mathFormula != null || _runPlanarShadow == null
                 || _runPlanarShadow.RejectedFrames != 0 || _runPlanarShadow.CompatibilityRejectedFrames != 0
@@ -15426,6 +15447,8 @@ namespace Enf.OcsFFT.App.Views
             for (int p = 0; p < _planarDirectLines.Length; p++)
             {
                 int ch = _planarDirectLines[p];
+                if (_vdiv == null || _position == null || ch < 0 || ch >= _vdiv.Length || ch >= _position.Length
+                    || _planarDirectVdiv[p] != VdivOf(ch) || _planarDirectPosition[p] != PositionOf(ch)) return true;
                 if (_chanCfg == null || ch < 0 || ch >= _chanCfg.Length || _chanCfg[ch] == null
                     || p >= _planarDirectSettings.Length || !_chanCfg[ch].IsUnchangedPassthroughSettings(_planarDirectSettings[p])
                     || _sources == null || ch >= _sources.Length || _sources[ch] == null) return true;

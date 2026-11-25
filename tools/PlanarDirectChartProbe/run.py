@@ -57,6 +57,13 @@ def main():
         raise ValueError('fallback wiring mutation survived')
     if wiring_guard(rolling.replace('!directNeedsRefresh && ChartSinkSlow', 'ChartSinkSlow', 1), start):
         raise ValueError('forced safety refresh mutation survived')
+    def vertical_guards(text):
+        return ("_vdiv[captured].ValueChanged += delegate\n                {\n" in text
+                and "_position[captured].ValueChanged += delegate\n                {\n                    if (_running) _planarDirectSettings = null;" in text
+                and text.count("if (_running) _planarDirectSettings = null;") >= 2)
+    if not vertical_guards(scope): raise ValueError('vertical edits must retire the frozen direct settings')
+    if vertical_guards(scope.replace('if (_running) _planarDirectSettings = null;', '', 2)):
+        raise ValueError('vertical-retirement mutation survived')
     print('PASS: opt-in wiring and fallback static guards, with negative controls (not WPF)', flush=True)
     gate_methods = '\n'.join(method(scope, s) for s in ('private bool TryRenderDirectPlanarWindow(', 'private void SetPlanarDirectDisplayState(', 'private bool DirectPlanarStateNeedsRefresh('))
     gate_source = out / 'scope_gate_harness.cs'

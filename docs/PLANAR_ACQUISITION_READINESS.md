@@ -631,10 +631,15 @@ path is unchanged. The direct chart can only activate for a live shared-clock
 ENF rolling run in RAW/Sample mode, with host decimation disabled, no sinc,
 math trace, per-channel X offset or deskew, and unchanged numeric passthrough
 front-end settings (DC, full bandwidth, no inversion, 1x probe, unit scale and
-zero offset). Ineligible startup settings or a later front-end/mode edit can
-keep it disabled for the rest of that run. Other guards check the source and
+zero offset). At the chart handoff calibrated values and extrema are converted
+to divisions using the frozen per-channel V/div and position. Ineligible
+startup settings or a later front-end/mode/vertical knob edit can keep direct
+display disabled for the rest of that run, because mirror history may contain
+a mixture of vertical transforms. Other guards check the source and
 plane mapping, frozen mirror/planar axis, rate, retained window and reported
-rejections, drops and faults. No data is drawn beyond a channel's frozen mirror
+rejections, drops and faults. A mirror with more than one epoch is conservatively
+sent to fallback: locally introduced mirror gaps need not exist in the planar
+wire ledger. No data is drawn beyond a channel's frozen mirror
 head; boundary-straddling envelope buckets are suppressed. If a guard or build
 fails the regular mirror renderer is used for that refresh. An estimated axis
 is allowed but remains estimated, not a physical synchronization guarantee.
@@ -663,11 +668,24 @@ pipeline drops/faults; gate/frame/copy averaged 1.038 ms and peaked at 3.943 ms.
 These are mixed point/envelope wall times, not a lock-wait distribution or a
 realistic comparison to the old chart. Two startup refusals are included.
 The paced synthetic source, fake anchors, lack of painting, network and disk,
-short run and scheduling preclude an end-to-end or tail-latency conclusion.
+short run and scheduling preclude an end-to-end or tail-latency conclusion. A
+separate run after the correction obtained 235/237 direct frames, 31,998,425
+drained values and 18,725 sampled chart values without mismatches, and 1.029 ms
+mean / 4.344 ms maximum gate/frame/copy wall time under the same limitations.
 
-The Linux substitute build and a later core test run passed 757/0; an earlier
-run failed the concurrent frame/eviction self-test (756/1), with an immediate
-retry passing. A separate diagnostic build ran the targeted test 100 times
-without reproducing it. Its cause is not established; treat it as an unresolved
-intermittent failure, not a clean stress result. Actual .NET 10 Windows/WPF
-semantic build, app interaction, and board validation were not available here.
+The previous Linux substitute-build run had one intermittent frame/eviction
+self-test failure. Under CPU load it was reproduced with `frames=0`, no data
+mismatch and a completed writer: the test allowed the writer to finish before
+the reader examined a frame. It now uses two bounded writer/reader rendezvous
+after actual page eviction, while retaining concurrent execution between them.
+One hundred loaded targeted runs and a subsequent filtered core test (757/0)
+passed. This addresses the reproduced scheduling failure, not a proof that no
+other concurrency bug exists. Actual .NET 10 Windows/WPF semantic build, app
+interaction, and board validation were not available here.
+
+Correction to commit `d0cd77b1`: its experimental direct chart copied calibrated
+volts into a division-space chart without the V/div and position transform.
+Do not use that revision for direct chart evaluation. The follow-up fixes the
+transform and tests non-default, different per-channel scales/positions in
+both points and envelopes, including rejected overflow before any line is
+mutated. This does not extend direct support to the compatibility consumers.

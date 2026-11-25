@@ -407,15 +407,31 @@ namespace Enf.OcsFFT.Core
                 && double.IsNaN(values[0][0]);
             store.Reset(true);
             store.SetHardwareMap(0, ChannelLinearMap.Identity(16));
-            int done = 0; Exception error = null;
+            int done = 0, phase = 0; Exception error = null;
+            var observed = new AutoResetEvent(false);
             var writer = new Thread(delegate()
             {
-                try { for (int i = 0; i < 300; i++) store.AppendFrameGroup(Frame(i * 1024L, 1024, 1024)); }
+                try
+                {
+                    for (int i = 0; i < 300; i++)
+                    {
+                        store.AppendFrameGroup(Frame(i * 1024L, 1024, 1024));
+                        // Give the reader a bounded opportunity after eviction,
+                        // without relying on the scheduler to interleave it
+                        // during the writer's very short run. Between these
+                        // rendezvous writer and reader still run concurrently.
+                        if (i == 140 || i == 270)
+                        {
+                            Volatile.Write(ref phase, i == 140 ? 1 : 2);
+                            if (!observed.WaitOne(5000)) throw new TimeoutException("reader did not observe writer phase");
+                        }
+                    }
+                }
                 catch (Exception ex) { error = ex; }
                 finally { Volatile.Write(ref done, 1); }
             });
             writer.Start();
-            int checkedFrames = 0;
+            int checkedFrames = 0, observedPhase = 0;
             do
             {
                 var snap = store.CaptureSnapshot();
@@ -429,10 +445,20 @@ namespace Enf.OcsFFT.Core
                     long g = (long)Math.Round(builder.Times[i] * 1024);
                     ok = builder.Values[0][i] == (short)g && builder.Values[1][i] == (short)(g + 1000);
                 }
+                int currentPhase = Volatile.Read(ref phase);
+                long expectedEnd = currentPhase == 1 ? 141L * 1024 : 271L * 1024;
+                if (currentPhase > observedPhase && builder.Snapshot.FirstValidG > 0
+                    && builder.Snapshot.PublishedG >= expectedEnd)
+                {
+                    observedPhase = currentPhase;
+                    observed.Set();
+                }
             } while (Volatile.Read(ref done) == 0);
             bool joined = writer.Join(10000);
-            SelfTest.Check(ok && joined && error == null && checkedFrames > 0,
-                "direct point frames reject retired calibration snapshots and remain channel-coherent during eviction");
+            if (joined) observed.Dispose(); // a timed-out writer may still be using it
+            SelfTest.Check(ok && joined && error == null && checkedFrames > 0 && observedPhase == 2,
+                "direct point frames reject retired calibration snapshots and remain channel-coherent during eviction",
+                "coherent=" + ok + " joined=" + joined + " frames=" + checkedFrames + " phase=" + observedPhase + " error=" + error);
         }
 
         private static void CheckDirectDisplaySettings()

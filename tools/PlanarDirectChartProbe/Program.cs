@@ -25,6 +25,7 @@ internal sealed class ChartHarness
     private readonly int[] _lineSincFactor = new int[LineCount];
     private readonly SharedTimeAxisSnapshot[] _passAxisSnapshots = new SharedTimeAxisSnapshot[LineCount];
     private readonly long[] _passGridTotal = new long[LineCount], _passGridFirst = new long[LineCount];
+    private readonly int[] _passEpochCount = new int[LineCount];
     private readonly double[] _passLineSkewSeconds = new double[LineCount], _passSharedRight = new double[LineCount];
     private bool _passActive; private int _passSharedMask; private int _appendCount;
     private double _passMinAnchor = double.PositiveInfinity, _passMaxAnchor = double.NegativeInfinity;
@@ -34,9 +35,10 @@ internal sealed class ChartHarness
     public void SetPass(SharedTimeAxisSnapshot axis, long end, double last, int mask)
     {
         _passActive = true; _passSharedMask = mask;
-        for (int i = 0; i < LineCount; i++) { _passAxisSnapshots[i] = axis; _passGridTotal[i] = end; _passSharedRight[i] = last; }
+        for (int i = 0; i < LineCount; i++) { _passAxisSnapshots[i] = axis; _passGridTotal[i] = end; _passSharedRight[i] = last; _passEpochCount[i] = 1; }
     }
     public void SetEnd(int line, long end) { _passGridTotal[line] = end; }
+    public void SetEpochs(int line, int count) { _passEpochCount[line] = count; }
     public void SetFirst(int line, long first) { _passGridFirst[line] = first; }
     public void SetAxis(int line, SharedTimeAxisSnapshot axis) { _passAxisSnapshots[line] = axis; }
     public bool Has(int line, int i) { return _renderLines[line].BucketHas[i]; }
@@ -59,6 +61,7 @@ internal static class Program
         var builder = new PlanarDisplayFrameBuilder(store, 8, 4);
         var snap = store.CaptureSnapshot();
         var chart = new ChartHarness();
+        double[] scales = { 0.5, 2.0 }, positions = { 1.0, -2.0 };
         chart.SetPass(snap.TimeAxis, 32, snap.TimeAxis.SecondsAt(31), 3);
         long end; double last, previous;
         bool ok = chart.TryGetDirectPlanarPass(3, out end, out last, out previous) && end == 32
@@ -66,27 +69,37 @@ internal static class Program
         chart.SetEnd(1, 31);
         ok = ok && chart.TryGetDirectPlanarPass(3, out end, out last, out previous) && end == 32;
         chart.SetEnd(1, 32);
+        chart.SetEpochs(1, 2); ok = ok && !chart.TryGetDirectPlanarPass(3, out end, out last, out previous);
+        chart.SetEpochs(1, 1);
         var otherAxis = new SharedTimeAxis(); otherAxis.Seed(0, .001);
         chart.SetAxis(1, otherAxis.GetSnapshot());
         ok = ok && !chart.TryGetDirectPlanarPass(3, out end, out last, out previous);
         chart.SetAxis(1, snap.TimeAxis);
         ok = ok && builder.TryBuild(.008, .014) && builder.Mode == PlanarDisplayFrameBuilder.FrameMode.Points;
-        ok = ok && !chart.TryApplyDirectPlanarFrame(builder, new int[] { 0, 0 }, 3, .008, .014)
+        ok = ok && !chart.TryApplyDirectPlanarFrame(builder, new int[] { 0, 0 }, scales, positions, 3, .008, .014)
             && chart.Invalidations == 0;
-        ok = ok && chart.TryApplyDirectPlanarFrame(builder, new int[] { 1, 0 }, 3, .008, .014)
+        ok = ok && chart.TryApplyDirectPlanarFrame(builder, new int[] { 1, 0 }, scales, positions, 3, .008, .014)
             && chart.Count(0) == 6 && chart.Count(1) == 6 && chart.Direct(0) && chart.Direct(1)
-            && chart.Value(1, 0) == 8 && chart.Value(0, 0) == 1008
+            && chart.Value(1, 0) == 14 && chart.Value(0, 0) == 505
             && !chart.Has(0, 2) && !chart.Has(1, 3) && chart.Gap(0, 2);
         // The chart owns a copy, not the builder's scratch arrays.
         ok = ok && builder.TryBuild(0, .032) && builder.Mode == PlanarDisplayFrameBuilder.FrameMode.Envelope
-            && chart.Value(1, 0) == 8 && chart.Count(1) == 6;
+            && chart.Value(1, 0) == 14 && chart.Count(1) == 6;
         chart.SetEnd(1, 30); chart.SetFirst(1, 4);
-        ok = ok && chart.TryApplyDirectPlanarFrame(builder, new int[] { 1, 0 }, 3, 0, .032)
+        ok = ok && chart.TryApplyDirectPlanarFrame(builder, new int[] { 1, 0 }, scales, positions, 3, 0, .032)
             && chart.Count(0) == 4 && chart.Has(0, 0) && !chart.Has(0, 1) && chart.Gap(0, 1)
             && !chart.Has(1, 0) && !chart.Has(1, 3) && chart.Has(1, 2)
+            && chart.Value(0, 0) == 501 && chart.Maximum(0, 0) == 504.5
             && chart.Direct(0) && chart.Invalidations == 2;
-        ok = ok && builder.TryBuild(.026, .032) && chart.TryApplyDirectPlanarFrame(builder, new int[] { 1, 0 }, 3, .026, .032)
+        ok = ok && builder.TryBuild(.026, .032) && chart.TryApplyDirectPlanarFrame(builder, new int[] { 1, 0 }, scales, positions, 3, .026, .032)
             && chart.Has(1, 3) && !chart.Has(1, 4) && chart.Has(0, 5);
+        double before = chart.Value(0, 0); int invalidations = chart.Invalidations;
+        scales[0] = 0;
+        ok = ok && !chart.TryApplyDirectPlanarFrame(builder, new int[] { 1, 0 }, scales, positions, 3, .026, .032)
+            && chart.Value(0, 0) == before && chart.Invalidations == invalidations;
+        scales[0] = double.Epsilon;
+        ok = ok && !chart.TryApplyDirectPlanarFrame(builder, new int[] { 1, 0 }, scales, positions, 3, .026, .032)
+            && chart.Value(0, 0) == before && chart.Invalidations == invalidations;
         Console.WriteLine((ok ? "PASS" : "FAIL") + ": extracted chart handoff, channel mapping, gap handling, copy ownership, frozen grid; fake WPF state only");
         bool gate = GateTests.Run();
         bool baseline = GateTests.RunConcurrent(false);

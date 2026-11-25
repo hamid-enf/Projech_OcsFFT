@@ -396,6 +396,7 @@ namespace Enf.OcsFFT.App.Controls
             new Enf.OcsFFT.Core.Signals.SharedTimeAxisSnapshot[LineCount];
         private readonly long[] _passGridTotal = new long[LineCount];
         private readonly long[] _passGridFirst = new long[LineCount];
+        private readonly int[] _passEpochCount = new int[LineCount];
         private readonly double[] _passLineSkewSeconds = new double[LineCount];
         private bool _passActive;
 
@@ -1582,6 +1583,7 @@ namespace Enf.OcsFFT.App.Controls
                     long first = Math.Max(_mirrorStart[i], _gridTotal[i] - fifo);
                     if (_mirrorEpochs[i].Count > 0) first = Math.Max(first, _mirrorEpochs[i][0].Start);
                     _passGridFirst[i] = first;
+                    _passEpochCount[i] = _mirrorEpochs[i].Count;
                     _passLineSkewSeconds[i] = _lineSkewSeconds[i];
                 }
                 _passActive = true;
@@ -1670,8 +1672,12 @@ namespace Enf.OcsFFT.App.Controls
                 if ((mask & (1 << line)) == 0) continue;
                 var axis = _passAxisSnapshots[line];
                 long end = _passGridTotal[line];
-                if (axis == null || axis.Count != 1 || end < 2 || _passGridFirst[line] >= end
-                    || _passLineSkewSeconds[line] != 0.0) return false;
+                // Mirror epochs can also contain locally created gaps (e.g.
+                // a hidden/paused feed) that do not exist in the wire ledger.
+                // Until both ledgers can be compared, use the mirror instead
+                // of rendering planar samples over such a hole.
+                if (axis == null || axis.Count != 1 || _passEpochCount[line] != 1
+                    || end < 2 || _passGridFirst[line] >= end || _passLineSkewSeconds[line] != 0.0) return false;
                 double right = _passSharedRight[line];
                 if (double.IsNaN(right) || double.IsInfinity(right)) return false;
                 if (commonAxis == null) { commonAxis = axis; commonRight = right; }
@@ -1689,9 +1695,12 @@ namespace Enf.OcsFFT.App.Controls
         /// conditioning and clock parity before calling; the builder's arrays
         /// may be reused immediately after return. UI thread only.</summary>
         public bool TryApplyDirectPlanarFrame(Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder frame,
-            int[] scopeLinesByPlane, int visibleMask, double left, double right)
+            int[] scopeLinesByPlane, double[] voltsPerDivision, double[] verticalPosition,
+            int visibleMask, double left, double right)
         {
-            if (!_passActive || frame == null || scopeLinesByPlane == null || frame.Count < 1
+            if (!_passActive || frame == null || scopeLinesByPlane == null || voltsPerDivision == null
+                || verticalPosition == null || voltsPerDivision.Length != scopeLinesByPlane.Length
+                || verticalPosition.Length != scopeLinesByPlane.Length || frame.Count < 1
                 || !(right > left) || double.IsNaN(left) || double.IsInfinity(left)
                 || double.IsNaN(right) || double.IsInfinity(right)
                 || (visibleMask & ~_passSharedMask) != 0 || visibleMask == 0) return false;
@@ -1706,6 +1715,19 @@ namespace Enf.OcsFFT.App.Controls
                 int bit = 1 << line;
                 if ((visibleMask & bit) == 0) continue;
                 if ((covered & bit) != 0) return false;
+                double vdiv = voltsPerDivision[p], position = verticalPosition[p];
+                if (!(vdiv > 0) || double.IsInfinity(vdiv) || double.IsNaN(position) || double.IsInfinity(position)) return false;
+                // Validate every populated value before mutating any line: a
+                // failed conversion must leave the whole pass to mirror fallback.
+                for (int i = 0; i < frame.Count; i++)
+                {
+                    double low = points ? frame.Values[p][i] : frame.BucketMin[p][i];
+                    if (points && double.IsNaN(low)) continue; // gap
+                    if (!points && !frame.BucketHas[p][i]) continue;
+                    double high = points ? low : frame.BucketMax[p][i];
+                    low = (low - position) / vdiv; high = (high - position) / vdiv;
+                    if (double.IsNaN(low) || double.IsInfinity(low) || double.IsNaN(high) || double.IsInfinity(high)) return false;
+                }
                 covered |= bit;
             }
             if (covered != visibleMask) return false;
@@ -1721,11 +1743,12 @@ namespace Enf.OcsFFT.App.Controls
                     lr.BucketGap = new bool[frame.Count];
                 }
                 int filled = 0;
+                double vdiv = voltsPerDivision[p], position = verticalPosition[p];
                 for (int i = 0; i < frame.Count; i++)
                 {
                     if (points)
                     {
-                        double y = frame.Values[p][i];
+                        double y = (frame.Values[p][i] - position) / vdiv;
                         lr.BucketX[i] = frame.Times[i]; lr.BucketMin[i] = lr.BucketMax[i] = y;
                         long g = frame.FirstIndex + i;
                         lr.BucketHas[i] = g >= _passGridFirst[line] && g < _passGridTotal[line]
@@ -1734,8 +1757,8 @@ namespace Enf.OcsFFT.App.Controls
                     }
                     else
                     {
-                        lr.BucketX[i] = frame.BucketX[p][i]; lr.BucketMin[i] = frame.BucketMin[p][i];
-                        lr.BucketMax[i] = frame.BucketMax[p][i];
+                        lr.BucketX[i] = frame.BucketX[p][i]; lr.BucketMin[i] = (frame.BucketMin[p][i] - position) / vdiv;
+                        lr.BucketMax[i] = (frame.BucketMax[p][i] - position) / vdiv;
                         double step = (right - left) / frame.Count;
                         double t0 = left + i * step;
                         long first, after;

@@ -14,8 +14,8 @@ namespace Enf.OcsFFT.App.Controls
         public long StreamBackwardChunkDrops() { return 0; }
         public bool TryGetDirectPlanarPass(int mask, out long end, out double last, out double previous)
         { return Inner.TryGetDirectPlanarPass(mask, out end, out last, out previous); }
-        public bool TryApplyDirectPlanarFrame(PlanarDisplayFrameBuilder frame, int[] lines, int mask, double left, double right)
-        { return Inner.TryApplyDirectPlanarFrame(frame, lines, mask, left, right); }
+        public bool TryApplyDirectPlanarFrame(PlanarDisplayFrameBuilder frame, int[] lines, double[] vdiv, double[] position, int mask, double left, double right)
+        { return Inner.TryApplyDirectPlanarFrame(frame, lines, vdiv, position, mask, left, right); }
     }
 }
 internal static class Log { public static int Warnings; public static void Warn(string value) { Warnings++; } }
@@ -26,6 +26,10 @@ internal sealed class ScopeGateHarness
     public long[] _planarDirectSettings;
     public int[] _planarDirectLines;
     public PlanarDisplayFrameBuilder _planarDirectBuilder;
+    public double[] _planarDirectVdiv = { 0.5, 2.0 }, _planarDirectPosition = { 1.0, -2.0 };
+    public double[] _vdiv = { 0.5, 2.0 }, _position = { 1.0, -2.0 };
+    private double VdivOf(int ch) { return _vdiv[ch]; }
+    private double PositionOf(int ch) { return _position[ch]; }
     public bool _planarDirectRequested = true, _runPlanarLive = true, _triggerMode = false, _planarDirectActive;
     public bool _planarDirectReportedActive, _planarDirectReportedFallback;
     public int _planarDirectLastVisibleMask;
@@ -74,12 +78,14 @@ internal static class GateTests
             && gate._chanCfg[1].TryCapturePassthroughSettings(out gate._planarDirectSettings[1]);
         gate.ScopeChart.Inner.SetPass(snap.TimeAxis, 32, snap.TimeAxis.SecondsAt(31), 3);
         ok = ok && gate.Render(.008) && gate._planarDirectBuilder.Snapshot.SampleIndexEstimated
-            && gate.ScopeChart.Inner.Value(0, 0) == 24 && gate.ScopeChart.Inner.Value(1, 0) == 1024;
+            && gate.ScopeChart.Inner.Value(0, 0) == 46 && gate.ScopeChart.Inner.Value(1, 0) == 513;
         ok = ok && gate.Render(.030) && gate._planarDirectBuilder.Mode == PlanarDisplayFrameBuilder.FrameMode.Envelope;
         gate.SetState(true); ok = ok && gate._planarDirectActive && Log.Warnings == 1;
         gate.Pos[0] = 1; ok = ok && gate.NeedsRefresh() && !gate.Render(.008); gate.Pos[0] = 0;
         ok = ok && !gate.NeedsRefresh();
         gate._chanVisible[1] = false; ok = ok && gate.NeedsRefresh(); gate._chanVisible[1] = true;
+        gate._vdiv[0] = 1; ok = ok && gate.NeedsRefresh() && !gate.Render(.008); gate._vdiv[0] = 0.5;
+        gate._position[1] = 0; ok = ok && gate.NeedsRefresh() && !gate.Render(.008); gate._position[1] = -2;
         gate._mathFormula = "CH1+CH2"; ok = ok && gate.NeedsRefresh() && !gate.Render(.008); gate._mathFormula = null;
         gate._planarDirectLines[0] = 1; gate._planarDirectLines[1] = 0;
         ok = ok && !gate.Render(.008); gate._planarDirectLines[0] = 0; gate._planarDirectLines[1] = 1;
@@ -175,7 +181,7 @@ internal static class GateTests
                             if (has != (g < next[ch])) { mismatches++; continue; }
                             if (has)
                             {
-                                double want = SyntheticCounterDevice.ExpectedCounterInt16(g, ch) * (1.65 / 32768.0);
+                                double want = (SyntheticCounterDevice.ExpectedCounterInt16(g, ch) * (1.65 / 32768.0) - gate._planarDirectPosition[ch]) / gate._planarDirectVdiv[ch];
                                 if (Math.Abs(gate.ScopeChart.Inner.Value(ch, i) - want) > 1e-12) mismatches++;
                                 chartChecks++;
                             }
@@ -196,7 +202,7 @@ internal static class GateTests
                             for (int ch = 0; ch < 2; ch++)
                             {
                                 if (!gate.ScopeChart.Inner.Has(ch, i)) continue;
-                                double want = SyntheticCounterDevice.ExpectedCounterInt16(first, ch) * (1.65 / 32768.0);
+                                double want = (SyntheticCounterDevice.ExpectedCounterInt16(first, ch) * (1.65 / 32768.0) - gate._planarDirectPosition[ch]) / gate._planarDirectVdiv[ch];
                                 if (after > next[ch] || want < gate.ScopeChart.Inner.Value(ch, i) - 1e-12
                                     || want > gate.ScopeChart.Inner.Maximum(ch, i) + 1e-12) mismatches++;
                                 chartChecks++;
