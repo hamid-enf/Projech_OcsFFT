@@ -4341,10 +4341,13 @@ namespace Enf.OcsFFT.Transport
                 double worstEngineeringPinVolts = 0.0;
                 double worstEngineeringDutVolts = 0.0;
                 double worstEngineeringValue = 0.0;
-                double worstEngineeringDeviation = -1.0;
                 double actualEngineeringMin = double.PositiveInfinity;
                 double actualEngineeringMax = double.NegativeInfinity;
+                double minEngineeringCode = 0.0;
+                double maxEngineeringCode = 0.0;
                 int worstCodeSample = -1;
+                int minEngineeringSample = -1;
+                int maxEngineeringSample = -1;
                 int worstEngineeringSample = -1;
                 bool codeNonFinite = false;
                 bool conversionNonFinite = !coefficientsValid || !profileValid || !sumDivisorValid;
@@ -4355,16 +4358,21 @@ namespace Enf.OcsFFT.Transport
                     double code = sums != null
                         ? (sumDivisorValid ? sums[i] / (double)pending.SumK : double.NaN)
                         : pending.RawI8 ? raw[i] * 256.0 : raw[i];
-                    double rawVolts, pinVolts, dutVolts, engineering;
+                    double engineering;
                     if (coefficientsValid && profileValid && sumDivisorValid)
                     {
-                        ConvertSampleCodeToEngineering(code, effVref, gainTrim, offsetTrim,
-                            probeTrim, profileSlope, profileOffset,
-                            out rawVolts, out pinVolts, out dutVolts, out engineering);
+                        // Keep the exact conversion order used by
+                        // ConvertSampleCodeToEngineering, but calculate only
+                        // the value needed by the hot path. The intermediate
+                        // raw/pin/DUT values are reconstructed only when an
+                        // anomalous frame is actually logged.
+                        engineering = profileSlope
+                            * ((EnfVolts.ToVoltsCode(code, effVref) * gainTrim + offsetTrim) * probeTrim)
+                            + profileOffset;
                     }
                     else
                     {
-                        rawVolts = pinVolts = dutVolts = engineering = double.NaN;
+                        engineering = double.NaN;
                     }
                     analog[i] = engineering;
 
@@ -4376,10 +4384,6 @@ namespace Enf.OcsFFT.Transport
                     {
                         worstCodeMagnitude = codeMagnitude;
                         worstCode = code;
-                        worstRawVolts = rawVolts;
-                        worstPinVolts = pinVolts;
-                        worstDutVolts = dutVolts;
-                        worstEngineering = engineering;
                         worstCodeSample = i;
                     }
 
@@ -4389,24 +4393,45 @@ namespace Enf.OcsFFT.Transport
                     }
                     else
                     {
-                        if (engineering < actualEngineeringMin) actualEngineeringMin = engineering;
-                        if (engineering > actualEngineeringMax) actualEngineeringMax = engineering;
-                        if (expectedRangeValid)
+                        if (engineering < actualEngineeringMin)
                         {
-                            double deviation = engineering < expectedEngLow
-                                ? expectedEngLow - engineering
-                                : engineering > expectedEngHigh ? engineering - expectedEngHigh : 0.0;
-                            if (deviation > worstEngineeringDeviation)
-                            {
-                                worstEngineeringDeviation = deviation;
-                                worstEngineeringSample = i;
-                                worstEngineeringCode = code;
-                                worstEngineeringRawVolts = rawVolts;
-                                worstEngineeringPinVolts = pinVolts;
-                                worstEngineeringDutVolts = dutVolts;
-                                worstEngineeringValue = engineering;
-                            }
+                            actualEngineeringMin = engineering;
+                            minEngineeringCode = code;
+                            minEngineeringSample = i;
                         }
+                        if (engineering > actualEngineeringMax)
+                        {
+                            actualEngineeringMax = engineering;
+                            maxEngineeringCode = code;
+                            maxEngineeringSample = i;
+                        }
+                    }
+                }
+
+                // For a finite expected interval, the largest excursion can
+                // only be the observed minimum or maximum. This replaces a
+                // per-sample deviation calculation with two comparisons per
+                // sample; the exact offending sample is still retained.
+                double worstEngineeringDeviation = -1.0;
+                if (expectedRangeValid && minEngineeringSample >= 0)
+                {
+                    double lowDeviation = actualEngineeringMin < expectedEngLow
+                        ? expectedEngLow - actualEngineeringMin : 0.0;
+                    double highDeviation = actualEngineeringMax > expectedEngHigh
+                        ? actualEngineeringMax - expectedEngHigh : 0.0;
+                    if (lowDeviation > highDeviation)
+                    {
+                        worstEngineeringDeviation = lowDeviation;
+                        worstEngineeringSample = minEngineeringSample;
+                        worstEngineeringCode = minEngineeringCode;
+                        worstEngineeringValue = actualEngineeringMin;
+                    }
+                    else
+                    {
+                        worstEngineeringDeviation = highDeviation;
+                        worstEngineeringSample = maxEngineeringSample;
+                        worstEngineeringCode = maxEngineeringCode;
+                        worstEngineeringValue = actualEngineeringMax;
                     }
                 }
 
@@ -4423,6 +4448,25 @@ namespace Enf.OcsFFT.Transport
                     long overruns = Interlocked.Increment(ref _voltRangeOverruns);
                     if (overruns == 1 || overruns % 100 == 0)
                     {
+                        // The detailed provenance is intentionally cold-path:
+                        // rebuild it for at most two samples, not every sample
+                        // in every normal frame.
+                        if (worstCodeSample >= 0)
+                        {
+                            double ignoredEngineering;
+                            ConvertSampleCodeToEngineering(worstCode, effVref, gainTrim,
+                                offsetTrim, probeTrim, profileSlope, profileOffset,
+                                out worstRawVolts, out worstPinVolts, out worstDutVolts,
+                                out ignoredEngineering);
+                            worstEngineering = ignoredEngineering;
+                        }
+                        if (worstEngineeringSample >= 0)
+                        {
+                            ConvertSampleCodeToEngineering(worstEngineeringCode, effVref,
+                                gainTrim, offsetTrim, probeTrim, profileSlope, profileOffset,
+                                out worstEngineeringRawVolts, out worstEngineeringPinVolts,
+                                out worstEngineeringDutVolts, out worstEngineeringValue);
+                        }
                         long codeSampleIndex = pending.FirstSampleIndex >= 0 && worstCodeSample >= 0
                             && pending.FirstSampleIndex <= long.MaxValue - worstCodeSample
                             ? pending.FirstSampleIndex + worstCodeSample : -1L;
