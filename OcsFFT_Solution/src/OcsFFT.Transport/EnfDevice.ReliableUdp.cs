@@ -103,7 +103,7 @@ namespace Enf.OcsFFT.Transport
             if (_repairPending.Count != 0 || _repairHole) _repairedPackets++;
             _repairHole = false;
             _repairNext++;
-            EnfEndOfSession terminal = LastEndOfSession;
+            EnfEndOfSession terminal = ParsedEndOfSession;
             if (terminal != null && terminal.Sid == sid) _repairTerminal = false;
             HeldUdp held;
             while (_repairPending.TryGetValue(_repairNext, out held))
@@ -119,7 +119,7 @@ namespace Enf.OcsFFT.Transport
                     break;
                 }
                 _repairNext++;
-                terminal = LastEndOfSession;
+                terminal = ParsedEndOfSession;
                 if (terminal != null && terminal.Sid == sid) _repairTerminal = false;
             }
             Monitor.PulseAll(_repairGate);
@@ -190,12 +190,12 @@ namespace Enf.OcsFFT.Transport
             // passive way to discover that it was lost. Probe the next
             // sequence after STOP ACK on a separate command worker. First
             // check published EOS WITHOUT holding the reorder gate.
-            EnfEndOfSession observed = LastEndOfSession;
+            EnfEndOfSession observed = ParsedEndOfSession;
             if (observed != null && observed.Sid == sid) return;
             lock (_repairGate)
             {
                 if (!_repairActive || _repairSid != sid) return;
-                observed = LastEndOfSession; // close the check-to-arm race
+                observed = ParsedEndOfSession; // close the check-to-arm race
                 if (observed != null && observed.Sid == sid) return;
                 _repairTerminal = true;
                 RequestRepairLocked();
