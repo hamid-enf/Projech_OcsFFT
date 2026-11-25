@@ -254,9 +254,11 @@ namespace Enf.OcsFFT.App.Views
         /// Closing is where the file's own closing ledger is written, so the
         /// record can prove its own discontinuities without a sidecar.</summary>
         private void CloseRunRecorder(Enf.OcsFFT.Core.Storage.DeepRecordStream rec,
-            long pumpMovedSamples, long tapOverflowDropped, long tapBufferedUndrained,
+            long recordOfferedSamples, long recordSinkFaults, long recordUnindexedSamples,
+            long tapPreAttachOverflowDropped, long tapOverflowDropped, long tapBufferedUndrained,
             long tapGapSamples, long tapInvalidIndexSamples, long tapDuplicatesSkipped,
-            long estimatedIndexFrames, bool upstreamCountersSaturated)
+            long estimatedIndexFrames, bool recordAccountingSaturated,
+            bool deviceStopConfirmed, bool tailMarkerRequired, bool tailMarkerObserved)
         {
             if (rec == null) return;
             try
@@ -266,34 +268,28 @@ namespace Enf.OcsFFT.App.Views
                 long faults = rec.WriteFaults;
                 long holes = rec.Holes;
                 long written = rec.WrittenSamples;
-                long recordAccounted = written > long.MaxValue - dropped
-                    ? long.MaxValue : written + dropped;
-                long pumpRecordDifference = recordAccounted >= pumpMovedSamples
-                    ? recordAccounted - pumpMovedSamples : pumpMovedSamples - recordAccounted;
+                long accounted = written > long.MaxValue - dropped ? long.MaxValue : written + dropped;
+                long delta = accounted >= recordOfferedSamples
+                    ? accounted - recordOfferedSamples : recordOfferedSamples - accounted;
 
-                string outcome;
-                if (faults > 0 || !clean)
-                    outcome = "INCOMPLETE (disk write fault)";
-                else if (rec.SpaceLimitReached)
-                    outcome = "INCOMPLETE (disk reserve reached)";
-                else if (dropped > 0)
-                    outcome = "INCOMPLETE (deep-record queue refused samples)";
-                else if (tapOverflowDropped > 0)
-                    outcome = "INCOMPLETE (DeviceStreamSource ring overflow before recorder)";
-                else if (tapBufferedUndrained > 0)
-                    outcome = "INCOMPLETE (samples remained in tap ring at pump retirement)";
-                else if (holes > 0 || tapGapSamples > 0)
-                    outcome = "INCOMPLETE (wire/index gaps)";
-                else if (tapInvalidIndexSamples > 0)
-                    outcome = "INCOMPLETE (samples had invalid source indices)";
-                else if (tapDuplicatesSkipped > 0)
-                    outcome = "INCOMPLETE (overlapping source frames were skipped)";
-                else if (pumpRecordDifference > 0 || upstreamCountersSaturated)
-                    outcome = "INCOMPLETE (pump/record accounting mismatch or saturated counters)";
-                else if (estimatedIndexFrames > 0)
-                    outcome = "CONTENT COMPLETE (sample index estimated; physical tail unverified)";
-                else
-                    outcome = "CONTENT COMPLETE (host-delivered path; physical tail unverified)";
+                string verdict;
+                if (faults > 0 || !clean) verdict = "INCOMPLETE (disk write fault)";
+                else if (rec.SpaceLimitReached) verdict = "INCOMPLETE (disk reserve reached)";
+                else if (dropped > 0) verdict = "INCOMPLETE (deep-record queue refused samples)";
+                else if (recordSinkFaults > 0) verdict = "INCOMPLETE (receive-side record sink fault)";
+                else if (tapPreAttachOverflowDropped > 0) verdict = "INCOMPLETE (tap ring overflow before record sink attached)";
+                else if (holes > 0 || tapGapSamples > 0) verdict = "INCOMPLETE (wire/index gaps)";
+                else if (recordUnindexedSamples > 0 || tapInvalidIndexSamples > 0) verdict = "INCOMPLETE (samples arrived without a valid device index)";
+                else if (tapDuplicatesSkipped > 0) verdict = "INCOMPLETE (overlapping source frames were skipped)";
+                else if (delta > 0 || recordAccountingSaturated) verdict = "INCOMPLETE (receive/record accounting mismatch or saturated counters)";
+                else if (!deviceStopConfirmed) verdict = "INCOMPLETE (device STOP unconfirmed; physical tail unknown)";
+                else if (tailMarkerRequired && !tailMarkerObserved) verdict = "INCOMPLETE (END_OF_SESSION marker not observed; physical tail unverified)";
+                else if (estimatedIndexFrames > 0) verdict = tailMarkerRequired
+                    ? "CONTENT COMPLETE (sample index estimated; END_OF_SESSION marker observed)"
+                    : "CONTENT COMPLETE (sample index estimated; STOP acknowledged; END_OF_SESSION not required)";
+                else verdict = tailMarkerRequired
+                    ? "CONTENT COMPLETE (host-delivered path; END_OF_SESSION marker observed)"
+                    : "CONTENT COMPLETE (host-delivered path; STOP acknowledged; END_OF_SESSION not required)";
 
                 string writeError = rec.WriteError;
                 Log.Info("Deep record — closed: " + rec.Path
@@ -303,17 +299,22 @@ namespace Enf.OcsFFT.App.Views
                     + " · holes " + holes.ToString(CultureInfo.InvariantCulture)
                     + " · dropped " + dropped.ToString(CultureInfo.InvariantCulture)
                     + " · faults " + faults.ToString(CultureInfo.InvariantCulture)
-                    + " · pump_moved=" + pumpMovedSamples.ToString(CultureInfo.InvariantCulture)
-                    + " · pump_record_delta=" + pumpRecordDifference.ToString(CultureInfo.InvariantCulture)
-                    + " · tap_overflow=" + tapOverflowDropped.ToString(CultureInfo.InvariantCulture)
-                    + " · tap_buffered=" + tapBufferedUndrained.ToString(CultureInfo.InvariantCulture)
+                    + " · record_offered=" + recordOfferedSamples.ToString(CultureInfo.InvariantCulture)
+                    + " · record_accounting_delta=" + delta.ToString(CultureInfo.InvariantCulture)
+                    + " · record_sink_faults=" + recordSinkFaults.ToString(CultureInfo.InvariantCulture)
+                    + " · record_unindexed=" + recordUnindexedSamples.ToString(CultureInfo.InvariantCulture)
+                    + " · pre_record_ring_overflow=" + tapPreAttachOverflowDropped.ToString(CultureInfo.InvariantCulture)
+                    + " · display_ring_overflow=" + tapOverflowDropped.ToString(CultureInfo.InvariantCulture)
+                    + " · display_ring_buffered=" + tapBufferedUndrained.ToString(CultureInfo.InvariantCulture)
                     + " · tap_gap_samples=" + tapGapSamples.ToString(CultureInfo.InvariantCulture)
                     + " · tap_invalid_index=" + tapInvalidIndexSamples.ToString(CultureInfo.InvariantCulture)
                     + " · tap_duplicates=" + tapDuplicatesSkipped.ToString(CultureInfo.InvariantCulture)
                     + " · estimated_index_frames=" + estimatedIndexFrames.ToString(CultureInfo.InvariantCulture)
-                    + " · " + outcome
+                    + " · EOS_marker=" + (!tailMarkerRequired ? "not-required" : (tailMarkerObserved ? "observed" : "not-observed"))
+                    + " · STOP=" + (deviceStopConfirmed ? "confirmed" : "unconfirmed")
+                    + " · " + verdict
                     + (string.IsNullOrEmpty(writeError) ? "" : " · " + writeError)
-                    + " (R757).");
+                    + " (R283).");
             }
             catch (Exception ex)
             {
@@ -6045,11 +6046,10 @@ namespace Enf.OcsFFT.App.Views
                 ConfigHint.Text = "Run held: the previous stream pump is still stopping; its resources remain owned until it exits.";
                 return;
             }
-            // R757 (Round 3): open this run's disk record BEFORE the pump
-            // starts, so no early chunk can arrive before there is somewhere
-            // to put it. A recording failure must not stop the run -- the
-            // scope is an instrument first and a recorder second -- but it
-            // must be LOUD in the log.
+            // R283: open this run's disk record before the display pump starts.
+            // AttachPump installs its sink directly on each DeviceStreamSource;
+            // any already-buffered prefix is replayed with original wire indices.
+            // A recording failure must not stop the instrument, but is logged.
             try
             {
                 // The record goes beside the app's OWN logs, which the user
@@ -6099,7 +6099,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 _runDeepRecorder = null;
                 Log.Info("Deep record — UNAVAILABLE: " + recEx.GetType().Name + ": " + recEx.Message
-                    + " · the run continues; the live window's evictions will be counted, not saved (R757).");
+                    + " · the run continues without deep recording; ingress data is not being saved (R283).");
             }
             AttachPump();   // R251m: the rolling drain rides the pump, never the UI thread's mercy
             SyncChannelVisibility();   // R255-a: the lines mirror the checkboxes that built this run
@@ -11304,16 +11304,10 @@ namespace Enf.OcsFFT.App.Views
                 // costs 320 MB instead of the unbounded growth that reached
                 // 9,227 MB in 93 seconds on the reported run.
                 stage.SetLiveWindow(PumpedSampleSource.DefaultLiveWindowSeconds);
-                // R757 (Round 3): the DISK LAYER, attached to every stage so
-                // the record holds EVERY sample -- not only what the live
-                // window evicted. With this attached the Round 2 bound stops
-                // being a loss at all: the record already holds the samples
-                // the window is about to forget, which is exactly what "the
-                // memory limit is bypassed on disk" has to mean.
-                //
-                // The recorder is created by the caller of AttachPump (it owns
-                // the path and the run's lifetime); the stage only carries the
-                // chunk to it, with the SHARED wire index Round 1 defined.
+                // R283: bridge the run-owned disk recorder into the ingress tap.
+                // PumpedSampleSource.SetRecordSink forwards to DeviceStreamSource;
+                // the tap records original indexed frames before display-ring
+                // eviction. The pump itself remains a display-only consumer.
                 if (_runDeepRecorder != null && _recorderChannelOf != null
                     && ch >= 0 && ch < _recorderChannelOf.Length
                     && _recorderChannelOf[ch] >= 0)
@@ -11469,7 +11463,7 @@ namespace Enf.OcsFFT.App.Views
             }
             if (stages.Length > 0)
             {
-                Log.Info("Stream pump — retired snapshot before device STOP: moved "
+                Log.Info("Stream pump — retired snapshot after device STOP/EOS barrier: moved "
                     + pumpMoved.ToString("#,0", CultureInfo.InvariantCulture)
                     + " sample(s), " + pumpStaged.ToString("#,0", CultureInfo.InvariantCulture)
                     + " staged undrained, "
@@ -11565,13 +11559,11 @@ namespace Enf.OcsFFT.App.Views
             return total + amount;
         }
 
-        /// <summary>R255-b: the device border teardown, OFF the UI thread.
-        /// Joins the run's capture task (bounded — a healthy task exits on
-        /// its stop flag within a capture), joins the previous teardown
-        /// (serialization), then Stop (the finals roundtrip), the wire
-        /// accounting log, Close and Dispose. Every piece of this used to
-        /// run inline on the UI thread at Stop — the freeze storm's
-        /// opener.</summary>
+        /// <summary>R255-b/R283: the device border teardown, OFF the UI thread.
+        /// Joins the run's capture task, serializes behind the previous teardown,
+        /// then performs STOP and waits for the same-SID END_OF_SESSION callback
+        /// barrier while channel taps remain subscribed. Only afterward are the
+        /// ingress recorder and tap resources detached and closed.</summary>
         private void TeardownDevice(IAcquisitionDevice device, Task previous, Task triggerTask,
             StreamPump pump, PumpedSampleSource[] stages, DeviceStreamSource[] taps,
             ScopeRawArchive rawArchive, Enf.OcsFFT.Core.Storage.DeepRecordStream recorder,
@@ -11587,10 +11579,10 @@ namespace Enf.OcsFFT.App.Views
             //     stage parks on the worker's ANNOUNCED exit (the finally's
             //     TaskCompletionSource — the report's explicit join state)
             //     and nothing it read dies before it really leaves;
-            //   * the trigger task was waited AFTER the pump disposal — a
-            //     capture in flight while the pump died under it; NOW the
-            //     stage order is drain -> trigger -> pump -> resources ->
-            //     previous -> device;
+            //   * the trigger task is joined before the pump, and the device
+            //     STOP/EOS barrier runs while taps are still subscribed; NOW
+            //     the order is drain -> trigger -> pump -> previous ->
+            //     device STOP/EOS -> resources;
             //   * previous.Wait(8000) was swallowed and device.Stop() ran
             //     on a port the previous chain still owned; NOW the
             //     previous stage parks on the previous chain's REAL
@@ -11602,6 +11594,10 @@ namespace Enf.OcsFFT.App.Views
             // RETAINED on a timeout (only the VERIFIED exit nulls the
             // field) and the stuck drain is named, never orphaned.
             Thread drainThread = _drainWorker;
+            bool deviceStopConfirmed = device == null;
+            bool tailMarkerRequired = device is Enf.OcsFFT.Transport.EnfDevice;
+            bool tailMarkerObserved = false;
+            string stopFailure = null;
             Enf.OcsFFT.Core.Streams.TeardownChain chain = new Enf.OcsFFT.Core.Streams.TeardownChain(
                 new Enf.OcsFFT.Core.Streams.TeardownChain.Stage("drain",
                     delegate { return drainExit == null || drainExit.Wait(2000); },
@@ -11623,102 +11619,6 @@ namespace Enf.OcsFFT.App.Views
                     delegate { return TryRetirePump(pump, 2000); },
                     delegate { },
                     delegate { FaultTeardown("pump", "the stream pump did not exit within 2 s — its stages and taps remain owned; the chain parks until the worker actually exits"); }),
-                new Enf.OcsFFT.Core.Streams.TeardownChain.Stage("resources",
-                    delegate { return true; },
-                    delegate
-                    {
-                        // The pump stage observed a real worker exit. Only
-                        // now retire its stages, then the taps; neither a
-                        // drain, trigger nor timed-out pump owns them here.
-                        string streamAccount;
-                        try { streamAccount = SummarizeStreamAccounting(stages, taps); }
-                        catch (Exception ex)
-                        {
-                            Log.Error("Device stream accounting is unavailable.", ex);
-                            streamAccount = "Device stream accounting is unavailable; see the log. The acquisition tail remains unverified.";
-                        }
-                        if (streamAccount.Length > 0)
-                        {
-                            Log.Warn(streamAccount);
-                            try
-                            {
-                                Dispatcher.BeginInvoke(new Action(delegate
-                                {
-                                    if (!CanApplyTeardownHint(teardownGeneration)) return;
-                                    // Preserve an existing stop/fault reason;
-                                    // the delayed account supplements it.
-                                    ConfigHint.Text = CombineStopAccountingHint(ConfigHint.Text, streamAccount);
-                                }));
-                            }
-                            catch (Exception ex) { Log.Error("Could not post the stream accounting hint.", ex); }
-                        }
-                        DisposePumpBundle(pump, stages);
-                        // The stream pump is now verified stopped. Compare its
-                        // delivered total with the writer's written+refused total,
-                        // and inspect the upstream tap ring before disposing it.
-                        // The DeepRecord sink sits BEFORE the staging ring, but
-                        // AFTER DeviceStreamSource's own ring; tap overflow must
-                        // therefore invalidate the file's completeness verdict.
-                        long pumpMovedForRecord = 0;
-                        long tapOverflowDropped = 0, tapBufferedUndrained = 0;
-                        long tapGapSamples = 0, tapInvalidIndexSamples = 0;
-                        long tapDuplicatesSkipped = 0, estimatedIndexFrames = 0;
-                        bool upstreamCountersSaturated = false;
-                        foreach (PumpedSampleSource stage in stages)
-                        {
-                            pumpMovedForRecord = AddIndexAccounting(pumpMovedForRecord,
-                                stage.PumpedSamples, ref upstreamCountersSaturated);
-                            upstreamCountersSaturated |= stage.AccountingSaturated;
-                        }
-                        foreach (DeviceStreamSource tap in taps)
-                        {
-                            tapOverflowDropped = AddIndexAccounting(tapOverflowDropped,
-                                tap.OverflowDroppedSamples, ref upstreamCountersSaturated);
-                            tapBufferedUndrained = AddIndexAccounting(tapBufferedUndrained,
-                                tap.BufferedCount, ref upstreamCountersSaturated);
-                            tapGapSamples = AddIndexAccounting(tapGapSamples,
-                                tap.GapSamples, ref upstreamCountersSaturated);
-                            tapInvalidIndexSamples = AddIndexAccounting(tapInvalidIndexSamples,
-                                tap.InvalidIndexSamples, ref upstreamCountersSaturated);
-                            tapDuplicatesSkipped = AddIndexAccounting(tapDuplicatesSkipped,
-                                tap.DuplicatesSkipped, ref upstreamCountersSaturated);
-                            estimatedIndexFrames = AddIndexAccounting(estimatedIndexFrames,
-                                tap.EstimatedIndexFrames, ref upstreamCountersSaturated);
-                            upstreamCountersSaturated |= tap.GapSamplesSaturated
-                                || tap.InvalidIndexCountersSaturated
-                                || tap.EstimatedIndexFramesSaturated;
-                        }
-                        // File I/O and writer Join stay on this teardown worker,
-                        // never on the WPF/UI thread.
-                        CloseRunRecorder(recorder, pumpMovedForRecord,
-                            tapOverflowDropped, tapBufferedUndrained, tapGapSamples,
-                            tapInvalidIndexSamples, tapDuplicatesSkipped,
-                            estimatedIndexFrames, upstreamCountersSaturated);
-                        foreach (DeviceStreamSource tap in taps)
-                        {
-                            tap.Dispose();
-                        }
-                        // R742c: RETIRE the capture leg HERE, after the taps are
-                        // disposed and not before.
-                        //
-                        // The first version only detached inside
-                        // AttachLosslessToSources, which a Stop never calls: the
-                        // disk leg was never flushed, the header count stayed at
-                        // -1, and the store's budget stayed reachable forever
-                        // (one leaked budget per run). Worse, the recording a
-                        // user had just made became unreachable at Stop -- so
-                        // "save what I captured" worked only WHILE running.
-                        //
-                        // Placing the retire before the teardown chain would
-                        // have been the opposite bug: frames arriving between
-                        // that point and tap.Dispose would have been silently
-                        // UNRECORDED, which is precisely the failure this whole
-                        // round exists to prevent. Dispose is the last moment a
-                        // frame can arrive, so it is the first moment recording
-                        // may stop.
-                        RetireLosslessLeg();
-                    },
-                    delegate { FaultTeardown("resources", "the pump bundle disposal faulted"); }),
                 new Enf.OcsFFT.Core.Streams.TeardownChain.Stage("previous",
                     delegate { return previous == null || previous.Wait(8000); },
                     delegate { },
@@ -11728,33 +11628,32 @@ namespace Enf.OcsFFT.App.Views
                     delegate
                     {
                         if (device == null) return;   // GPT-F06: a device-less run — the machine retired its drain + bundle all the same
-                        bool stopConfirmed = false;
-                        bool tailMarkerObserved = false;
                         try
                         {
-                        string stopFailure = null;
                         try
                         {
-                            // Opt-in RAW capture must stay subscribed while
-                            // the board flushes data after STOP ACK. Legacy
-                            // runs retain their original Stop behaviour.
-                            if (rawArchive != null && device is Enf.OcsFFT.Transport.EnfDevice)
+                            // R283: keep every DeviceStreamSource subscriber attached
+                            // until STOP ACK and the same-SID END_OF_SESSION callback
+                            // barrier. The marker is published only after all data
+                            // callbacks for that terminal datagram have returned.
+                            if (device is Enf.OcsFFT.Transport.EnfDevice)
                                 tailMarkerObserved = ((Enf.OcsFFT.Transport.EnfDevice)device)
-                                    .StopAndObserveTail(1500);
-                            else device.Stop();
-                            stopConfirmed = true;
+                                    .StopAndObserveTail(1500, out deviceStopConfirmed);
+                            else
+                            {
+                                device.Stop();
+                                deviceStopConfirmed = true;
+                            }
                         }
                         catch (Exception ex)
                         {
                             stopFailure = string.IsNullOrWhiteSpace(ex.Message) ? ex.GetType().Name : ex.Message;
                             Log.Error("Device STOP unconfirmed; the host session is retired but the board may still run.", ex);
                         }
-            // R256: retain the existing quarter-second teardown pause, but
-            // it is NOT a proven drain. EnfDevice.Stop has already cleared
-            // the SID and set Idle: a valid packet arriving after the reply
-            // is not emitted during this wait. Reconciliation below is only
-            // a bounded estimate; late-tail/STOP ordering remains open.
-            System.Threading.Thread.Sleep(250);
+            // R283: StopAndObserveTail already waited for the terminal
+            // same-SID marker (or its bounded timeout) while tap subscribers
+            // remained attached. A fixed sleep after SID retirement cannot
+            // recover or certify late samples, so it is deliberately removed.
             // R248 (phase 3): the ENF board's own wire accounting — the
             // finals (produced/sent/dropped) arrive in the STOP response,
             // so they are read AFTER Stop and BEFORE Close/Dispose.
@@ -11802,12 +11701,11 @@ namespace Enf.OcsFFT.App.Views
                     enfBoard.TransferMode, out enfUnaccounted);
                 if (enfAmbiguousSequence > 0 || enfAmbiguousSaturated || enfDseqSaturated || enfAxisEstimated)
                     enfUnaccountedKnown = false; // ordering/count/axis may be inexact
-                // The resources stage disposes the Scope taps BEFORE this
-                // device STOP. Transport may still count frames after their
-                // subscribers left, and a later same-SID packet can arrive
-                // after the STOP reply. Neither a zero wire estimate nor the
-                // 250 ms pause proves the acquisition tail reached the Scope.
-                bool scopeTailUnverified = taps.Length > 0;
+                // The Scope taps remain subscribed through this device STOP and its
+                // same-SID END_OF_SESSION callback barrier. A missing marker
+                // or an unconfirmed STOP keeps the physical tail unverified.
+                bool scopeTailUnverified = taps.Length > 0
+                    && (!deviceStopConfirmed || (tailMarkerRequired && !tailMarkerObserved));
                 Log.Info("ENF board finals — produced "
                     + enfBoard.LastFinals.Produced.ToString(CultureInfo.InvariantCulture)
                     + ", sent " + enfBoard.LastFinals.Sent.ToString(CultureInfo.InvariantCulture)
@@ -11843,7 +11741,7 @@ namespace Enf.OcsFFT.App.Views
                         + enfAxisWithheldPoints.ToString(CultureInfo.InvariantCulture)
                         + " axis point(s) per channel, not raw ADC conversions; subsequent tail is unknown.");
                 if (scopeTailUnverified)
-                    Log.Warn("Scope acquisition tail unverified: taps were detached before device STOP; transport counts cannot certify delivery.");
+                    Log.Warn("Scope acquisition tail unverified: taps remained subscribed through STOP, but STOP was unconfirmed or the required END_OF_SESSION marker was not observed.");
                 // A wire estimate can be useful, but it must not conceal the
                 // separate Scope teardown limitation, even when it is zero.
                 if (scopeTailUnverified || enfWireGaps > 0 || enfAxisWithheldFrames > 0 || stopFailure != null || !enfUnaccountedKnown || enfUnaccounted > 0)
@@ -11860,7 +11758,7 @@ namespace Enf.OcsFFT.App.Views
                             + (enfUnaccountedKnown ? enfUnaccounted.ToString(CultureInfo.InvariantCulture) : "unknown (u32/mode/inconsistent/order/estimated axis)")
                             + " sample(s) unaccounted (wire estimate). "
                             + (enfAmbiguousSequence > 0 || enfAmbiguousSaturated ? "Ambiguous dseq packet ordering was rejected. " : "")
-                            + (scopeTailUnverified ? "Scope acquisition tail is unverified: taps detached before STOP. " : "")
+                            + (scopeTailUnverified ? "Scope tail is unverified: tap subscriptions stayed live through STOP, but the required END_OF_SESSION marker was not observed. " : "")
                             + (stopFailure != null ? "STOP unconfirmed; the board may still run: " + stopFailure + ". " : "")
                             + (enfAxisWithheldFrames > 0 ? "Axis exhaustion withheld "
                                 + (enfAxisWithheldFrames == long.MaxValue ? "at least " : "")
@@ -11870,13 +11768,16 @@ namespace Enf.OcsFFT.App.Views
                     }));
                 }
             }
-            else if (stopFailure != null)
+            else if (stopFailure != null || (taps.Length > 0 && (!deviceStopConfirmed || (tailMarkerRequired && !tailMarkerObserved))))
             {
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
                     if (!CanApplyTeardownHint(teardownGeneration)) return;
-                    ConfigHint.Text = "Device STOP unconfirmed: " + stopFailure
-                        + ". The device may still run; see the log.";
+                    ConfigHint.Text = !deviceStopConfirmed
+                        ? "Device STOP was not acknowledged; the board may still be running. "
+                            + (stopFailure ?? "No STOP acknowledgement was returned.") + " See the log."
+                        : "STOP was acknowledged, but the Scope tail is unverified: the required END_OF_SESSION marker was not observed. "
+                            + (stopFailure == null ? "See the log." : stopFailure);
                 }));
             }
                         // R152: NO Close/Dispose — the device belongs to
@@ -11893,12 +11794,121 @@ namespace Enf.OcsFFT.App.Views
                             // orphan a writer or let the next Run reuse it.
                             if (rawArchive != null)
                             {
-                                try { rawArchive.CloseAndReport(stopConfirmed, tailMarkerObserved); }
+                                try { rawArchive.CloseAndReport(deviceStopConfirmed, tailMarkerObserved); }
                                 catch (Exception ex) { Log.Error("RAW archive completion failed; run is incomplete.", ex); }
                             }
                         }
                     },
-                    delegate { FaultTeardown("device", "the device stop path faulted"); }));
+                    delegate { FaultTeardown("device", "the device stop path faulted"); }),
+                new Enf.OcsFFT.Core.Streams.TeardownChain.Stage("resources",
+                    delegate { return true; },
+                    delegate
+                    {
+                        // The pump stage observed a real worker exit. Only
+                        // now retire its stages, then the taps; neither a
+                        // drain, trigger nor timed-out pump owns them here.
+                        string streamAccount;
+                        try { streamAccount = SummarizeStreamAccounting(stages, taps); }
+                        catch (Exception ex)
+                        {
+                            Log.Error("Device stream accounting is unavailable.", ex);
+                            streamAccount = "Device stream accounting is unavailable; see the log. The acquisition tail remains unverified.";
+                        }
+                        if (streamAccount.Length > 0)
+                        {
+                            Log.Warn(streamAccount);
+                            try
+                            {
+                                Dispatcher.BeginInvoke(new Action(delegate
+                                {
+                                    if (!CanApplyTeardownHint(teardownGeneration)) return;
+                                    // Preserve an existing stop/fault reason;
+                                    // the delayed account supplements it.
+                                    ConfigHint.Text = CombineStopAccountingHint(ConfigHint.Text, streamAccount);
+                                }));
+                            }
+                            catch (Exception ex) { Log.Error("Could not post the stream accounting hint.", ex); }
+                        }
+                         DisposePumpBundle(pump, stages);
+                         // R283: the device stage completed STOP and its
+                         // END_OF_SESSION wait before this resources stage runs.
+                         // No DataAvailable callback can race this detach.
+                         foreach (DeviceStreamSource tap in taps)
+                         {
+                             if (tap != null) tap.SetRecordSink(null);
+                         }
+                         long recordOfferedSamples = 0, recordSinkFaults = 0;
+                         long recordUnindexedSamples = 0, tapPreAttachOverflowDropped = 0;
+                         long tapOverflowDropped = 0, tapBufferedUndrained = 0;
+                         long tapGapSamples = 0, tapInvalidIndexSamples = 0;
+                         long tapDuplicatesSkipped = 0, estimatedIndexFrames = 0;
+                         bool displayCountersSaturated = false, recordAccountingSaturated = false;
+                         foreach (DeviceStreamSource tap in taps)
+                         {
+                             recordOfferedSamples = AddIndexAccounting(recordOfferedSamples,
+                                 tap.RecordOfferedSamples, ref recordAccountingSaturated);
+                             recordSinkFaults = AddIndexAccounting(recordSinkFaults,
+                                 tap.RecordSinkFaults, ref recordAccountingSaturated);
+                             recordUnindexedSamples = AddIndexAccounting(recordUnindexedSamples,
+                                 tap.RecordUnindexedSamples, ref recordAccountingSaturated);
+                             tapPreAttachOverflowDropped = AddIndexAccounting(tapPreAttachOverflowDropped,
+                                 tap.RecordPreAttachOverflowDropped, ref recordAccountingSaturated);
+                             recordAccountingSaturated |= tap.RecordAccountingSaturated;
+
+                             tapOverflowDropped = AddIndexAccounting(tapOverflowDropped,
+                                 tap.OverflowDroppedSamples, ref displayCountersSaturated);
+                             tapBufferedUndrained = AddIndexAccounting(tapBufferedUndrained,
+                                 tap.BufferedCount, ref displayCountersSaturated);
+                             tapGapSamples = AddIndexAccounting(tapGapSamples,
+                                 tap.GapSamples, ref displayCountersSaturated);
+                             tapInvalidIndexSamples = AddIndexAccounting(tapInvalidIndexSamples,
+                                 tap.InvalidIndexSamples, ref displayCountersSaturated);
+                             tapDuplicatesSkipped = AddIndexAccounting(tapDuplicatesSkipped,
+                                 tap.DuplicatesSkipped, ref displayCountersSaturated);
+                             estimatedIndexFrames = AddIndexAccounting(estimatedIndexFrames,
+                                 tap.EstimatedIndexFrames, ref displayCountersSaturated);
+                             displayCountersSaturated |= tap.GapSamplesSaturated
+                                 || tap.InvalidIndexCountersSaturated
+                                 || tap.EstimatedIndexFramesSaturated;
+                         }
+                         if (displayCountersSaturated)
+                             Log.Warn("Scope display-side accounting saturated; display counters are lower bounds.");
+                         // Display-ring overflow/backlog remains visible in the
+                         // log but no longer invalidates the deep record: ingress
+                         // capture received the indexed frames before ring overflow.
+                         CloseRunRecorder(recorder, recordOfferedSamples, recordSinkFaults,
+                             recordUnindexedSamples, tapPreAttachOverflowDropped,
+                             tapOverflowDropped, tapBufferedUndrained, tapGapSamples,
+                             tapInvalidIndexSamples, tapDuplicatesSkipped,
+                             estimatedIndexFrames, recordAccountingSaturated,
+                             deviceStopConfirmed, tailMarkerRequired, tailMarkerObserved);
+
+                        foreach (DeviceStreamSource tap in taps)
+                        {
+                            tap.Dispose();
+                        }
+                        // R742c: RETIRE the capture leg HERE, after the taps are
+                        // disposed and not before.
+                        //
+                        // The first version only detached inside
+                        // AttachLosslessToSources, which a Stop never calls: the
+                        // disk leg was never flushed, the header count stayed at
+                        // -1, and the store's budget stayed reachable forever
+                        // (one leaked budget per run). Worse, the recording a
+                        // user had just made became unreachable at Stop -- so
+                        // "save what I captured" worked only WHILE running.
+                        //
+                        // Placing the retire before the teardown chain would
+                        // have been the opposite bug: frames arriving between
+                        // that point and tap.Dispose would have been silently
+                        // UNRECORDED, which is precisely the failure this whole
+                        // round exists to prevent. Dispose is the last moment a
+                        // frame can arrive, so it is the first moment recording
+                        // may stop.
+                        RetireLosslessLeg();
+                    },
+                    delegate { FaultTeardown("resources", "the pump bundle disposal faulted"); })
+            );
             _teardownChain = chain;
             chain.RequestStop();   // the machine's opening transition — the UI asked; this walk owns every wait
             while (!chain.Advance())

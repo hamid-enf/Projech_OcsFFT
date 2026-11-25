@@ -24,10 +24,11 @@ def check(source):
     except (ValueError, IndexError):
         return False
     stage = lambda name: 'TeardownChain.Stage("' + name + '"'
-    order = [teardown.find(stage(name)) for name in ('drain', 'trigger', 'pump', 'resources', 'previous', 'device')]
+    order = [teardown.find(stage(name)) for name in ('drain', 'trigger', 'pump', 'previous', 'device', 'resources')]
     if any(x < 0 for x in order) or order != sorted(order): return False
     pump = teardown[order[2]:order[3]]
-    resources = teardown[order[3]:order[4]]
+    device = teardown[order[4]:order[5]]
+    resources = teardown[order[5]:]
     required = [
         'if (!TryRetirePump(_runPump, 0))' in start,
         0 <= start.find('if (!TryRetirePump(_runPump, 0))') < start.find('AttachPump();'),
@@ -39,7 +40,10 @@ def check(source):
         'if (!TryRetirePump(pump, Timeout.Infinite)) Thread.Sleep(250);' in teardown,
         'try { return pump.StopAndWait(millisecondsTimeout); }' in helper,
         'catch (Exception ex)' in helper and 'return false;' in helper,
-        0 <= resources.find('SummarizeStreamAccounting(stages, taps)') < resources.find('DisposePumpBundle(pump, stages);') < resources.find('tap.Dispose();'),
+        'StopAndObserveTail(1500, out deviceStopConfirmed)' in device,
+        'bool tailMarkerRequired = device is Enf.OcsFFT.Transport.EnfDevice;' in teardown,
+        0 <= device.find('StopAndObserveTail(1500, out deviceStopConfirmed)') < resources.find('SummarizeStreamAccounting(stages, taps)'),
+        0 <= resources.find('SummarizeStreamAccounting(stages, taps)') < resources.find('DisposePumpBundle(pump, stages);') < resources.find('tap.SetRecordSink(null)') < resources.find('CloseRunRecorder(recorder,') < resources.find('tap.Dispose();'),
         'if (!CanApplyTeardownHint(teardownGeneration)) return;' in resources,
         'ConfigHint.Text = CombineStopAccountingHint(ConfigHint.Text, streamAccount);' in resources,
         'Log.Warn(streamAccount);' in resources,
@@ -70,8 +74,9 @@ def main():
         ('background real exit', 'if (!TryRetirePump(pump, Timeout.Infinite)) Thread.Sleep(250);', 'Thread.Sleep(250);'),
         ('checked exit verdict', 'try { return pump.StopAndWait(millisecondsTimeout); }', 'try { return true; }'),
         ('exception is not exit', 'Log.Error("Stream pump exit could not be verified.", ex);\n                return false;', 'Log.Error("Stream pump exit could not be verified.", ex);\n                return true;'),
+        ('device EOS tail barrier', 'StopAndObserveTail(1500, out deviceStopConfirmed)', 'device.Stop()'),
         ('actual account path', 'streamAccount = SummarizeStreamAccounting(stages, taps);', 'streamAccount = string.Empty;'),
-        ('before release', 'DisposePumpBundle(pump, stages);\n                        foreach', 'ReleaseOther();\n                        foreach'),
+        ('before release', 'DisposePumpBundle(pump, stages);\n                         // R283: the device stage completed STOP', 'ReleaseOther();\n                         // R283: the device stage completed STOP'),
         ('stale-run hint guard', 'if (!CanApplyTeardownHint(teardownGeneration)) return;\n                                    // Preserve an existing stop/fault reason;', 'if (false) return;\n                                    // Preserve an existing stop/fault reason;'),
         ('existing reason retained', 'ConfigHint.Text = CombineStopAccountingHint(ConfigHint.Text, streamAccount);', 'ConfigHint.Text = streamAccount;'),
         ('account is logged', 'Log.Warn(streamAccount);', 'Log.Info("not the account");'),

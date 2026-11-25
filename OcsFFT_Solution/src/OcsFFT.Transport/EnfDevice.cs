@@ -2831,7 +2831,11 @@ namespace Enf.OcsFFT.Transport
             }
         }
 
-        public void Stop() { StopCore(false, 0); }
+        public void Stop()
+        {
+            bool acknowledged;
+            StopCore(false, 0, out acknowledged);
+        }
 
         /// <summary>Opt-in archive STOP: wait off the UI thread for the
         /// firmware's same-SID UDP END_OF_SESSION after STOP ACK. The SID
@@ -2841,12 +2845,23 @@ namespace Enf.OcsFFT.Transport
         /// counts, sequence gaps, writer verdict and board overflows.</summary>
         public bool StopAndObserveTail(int timeoutMs)
         {
-            if (timeoutMs < 0) throw new ArgumentOutOfRangeException("timeoutMs");
-            return StopCore(true, timeoutMs);
+            bool stopAcknowledged;
+            return StopAndObserveTail(timeoutMs, out stopAcknowledged);
         }
 
-        private bool StopCore(bool observeTail, int timeoutMs)
+        /// <summary>Returns the END_OF_SESSION observation separately from
+        /// the STOP acknowledgement. A false marker result does not imply that
+        /// STOP failed; inspect stopAcknowledged for the independent ACK verdict.</summary>
+        public bool StopAndObserveTail(int timeoutMs, out bool stopAcknowledged)
         {
+            stopAcknowledged = false;
+            if (timeoutMs < 0) throw new ArgumentOutOfRangeException("timeoutMs");
+            return StopCore(true, timeoutMs, out stopAcknowledged);
+        }
+
+        private bool StopCore(bool observeTail, int timeoutMs, out bool stopAcknowledged)
+        {
+            stopAcknowledged = false;
             byte stoppingSid;
             lock (_gate)
             {
@@ -2897,6 +2912,7 @@ namespace Enf.OcsFFT.Transport
                     // status is OK. A refusal leaves physical STOP unknown,
                     // just like a timeout; never publish stale finals.
                     RequireOk(response, "STOP");
+                    stopAcknowledged = true;
                 }
                 catch (Exception)
                 {

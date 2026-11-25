@@ -138,12 +138,10 @@ namespace Enf.OcsFFT.Core.Devices
         // application runs 1 kS/s to 3 MS/s. One number, one meaning, at any
         // rate -- which is exactly the headroom property the user asked for.
         //
-        // AND NO DATA IS SILENTLY LOST. Two destinations exist at the wall:
-        //   1. the SPILL sink (Round 3 plugs the disk recorder here) -- the
-        //      dropped-oldest samples are handed over BEFORE they leave
-        //      memory, so a recording run loses nothing;
-        //   2. when no sink is attached, the drop is COUNTED and surfaced
-        //      (LiveWindowDropped), never silent.
+        // Recording is attached at DeviceStreamSource ingress, before either
+        // bounded display ring can evict samples. This staging ring is therefore
+        // display-only: its live-window evictions move the read pointer, while
+        // no-sink display loss is counted and surfaced (LiveWindowDropped).
         // =================================================================
 
         /// <summary>Longest live window the staging will hold, in seconds of
@@ -191,27 +189,19 @@ namespace Enf.OcsFFT.Core.Devices
             }
         }
 
-        // R757 (Round 3): THE RECORD SINK.
-        //
-        // The SPILL sink above sees only what the live window EVICTED, so a
-        // recorder attached there would hold the overflow and nothing else.
-        // A record must hold EVERY sample, so this sink is fed from the pump
-        // for each appended chunk, with the chunk's own wire index -- before
-        // any eviction decision. With it attached, the Round 2 live window
-        // stops being a loss at all: the record already has the samples the
-        // window is about to forget.
-        //
-        // Signature: (wireStartIndex, samples, count). The channel is bound
-        // by the caller that owns the stage, because a stage IS one channel.
-        private Action<long, double[], int> _recordSink;
-        private long _recordDelivered;
-
+        // R283: compatibility surface for the run owner. The sink is now
+        // installed on DeviceStreamSource itself, before the display tap's
+        // bounded ring can overflow; the pump is exclusively a display drain.
         public void SetRecordSink(Action<long, double[], int> sink)
         {
-            lock (_gate) { _recordSink = sink; }
+            _tap.SetRecordSink(sink);
         }
 
-        public long RecordDelivered { get { lock (_gate) { return _recordDelivered; } } }
+        public long RecordOffered { get { return _tap.RecordOfferedSamples; } }
+        public long RecordSinkFaults { get { return _tap.RecordSinkFaults; } }
+        public long RecordUnindexedSamples { get { return _tap.RecordUnindexedSamples; } }
+        public long RecordPreAttachOverflowDropped { get { return _tap.RecordPreAttachOverflowDropped; } }
+        public bool RecordAccountingSaturated { get { return _tap.RecordAccountingSaturated; } }
 
         public long LiveWindowDropped { get { lock (_gate) { return _liveWindowDropped; } } }
         public double LiveWindowSeconds { get { lock (_gate) { return _liveWindowSeconds; } } }
@@ -381,24 +371,6 @@ namespace Enf.OcsFFT.Core.Devices
                         _segWire.Enqueue(batchWire);
                     }
                     _stagedWireHead = batchWire + got;
-                    // R757: hand the chunk to the recorder BEFORE it enters
-                    // the ring, with its own wire index. A record that only
-                    // saw evictions would be a record of the overflow.
-                    Action<long, double[], int> rec;
-                    lock (_gate) { rec = _recordSink; }
-                    if (rec != null)
-                    {
-                        try
-                        {
-                            rec(batchWire, _pumpSlice, got);
-                            lock (_gate) { _recordDelivered += got; }
-                        }
-                        catch
-                        {
-                            // a throwing recorder must never kill acquisition;
-                            // its own fault counter records the loss
-                        }
-                    }
                     growthPending = !AppendCore(_pumpSlice, got);
                     if (!growthPending) RebaseLocalIndicesIfNeeded(_pumpSlice.Length);
                 }
@@ -518,8 +490,8 @@ namespace Enf.OcsFFT.Core.Devices
                 if (drop <= 0) return 0;
                 // R756b: NO COPY IS TAKEN HERE, and that is the point.
                 //
-                // The record sink is fed from the pump BEFORE this method
-                // runs, so by the time a sample is evicted the record already
+                // The record sink is fed at DeviceStreamSource ingress BEFORE the tap ring can overflow,
+                // so by the time a sample is evicted the record already
                 // holds it. Copying the doomed span "just in case" would
                 // allocate and memcpy data nobody reads on the one thread
                 // that must never be slowed down -- the acquisition pump.
@@ -553,11 +525,10 @@ namespace Enf.OcsFFT.Core.Devices
             // only by a consumer that is genuinely behind by more than the
             // window -- which is what the ladder's "no data is thrown away"
             // law was always meant to cover, not an unbounded backlog.
-            // The RECORD sink already holds these samples (it is fed from the
-            // pump before this point), so eviction is a read-pointer move:
+            // The ingress RECORD sink already holds these samples before the
+            // tap ring and pump; staging eviction is only a read-pointer move:
             // no copy, no allocation, nothing for the pump to do afterwards.
-            // With no recorder attached, _liveWindowDropped is the honest
-            // report of the loss.
+            // Display-window eviction is not a recording loss when the ingress sink is attached.
             EvictBeyondLiveWindowLocked();
             long buffered = _appended - _drained;
             if (buffered + n > _staging.Length)

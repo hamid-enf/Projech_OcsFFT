@@ -31,12 +31,21 @@ COMMON="--dotnet $D --csc $C --runtime-dir $RT --core-dir $O/core"
 python3 tools/StreamPumpRetirementProbe/run_linux.py $COMMON --out "$O/current"
 python3 tools/StreamPumpRetirementProbe/run_mutations.py $COMMON --out "$O/mutants"
 python3 tools/StreamPumpRetirementProbe/check_scope_wiring.py
+python3 tools/StreamRateIntegrityProbe/check_ingress_recording.py
+python3 tools/StartRaceProbe/test_scope_tail_warning.py
 python3 tools/StreamRateIntegrityProbe/check_wiring.py
 python3 tools/StreamRateIntegrityProbe/check_index_wiring.py
 ```
 
-The Scope snapshot is taken **before** device STOP and is not a final physical
-tail or a zero-loss verdict. A blocked ScopeTapHub statistics lock remains a
-separate UI-stop concern. This test is not WPF/Windows, a real board, DMA,
-ADC conversion, late UDP delivery, or proof of end-to-end STOP. Test-created
-samples and the state-injection witnesses are deliberately synthetic.
+The Scope resource snapshot and deep-record close now run **after** device
+STOP and the same-SID END_OF_SESSION callback barrier, while channel taps
+remain subscribed. A missing marker, unconfirmed STOP, ingress-record
+accounting mismatch, or pre-attach ring overflow keeps the record/tail marked
+incomplete. Display-ring overflow after ingress sink attachment is reported
+separately and does not invalidate the disk record.
+
+The fixture remains synthetic: it does not execute WPF/Windows, a real board,
+DMA, ADC conversion, late UDP delivery, or prove physical end-to-end capture.
+A successful END_OF_SESSION observation proves callback-barrier completion,
+not that no UDP packets or samples were lost. Test-created samples and the
+state-injection witnesses are deliberately synthetic.

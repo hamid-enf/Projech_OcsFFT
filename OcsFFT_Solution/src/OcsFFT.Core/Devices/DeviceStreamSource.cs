@@ -74,6 +74,17 @@ namespace Enf.OcsFFT.Core.Devices
         // samples are already in the store. Null (the default) costs
         // one reference test per frame.
         private LosslessCaptureStore _recorder;
+        // R283: the deep-record leg runs at ingress, before the bounded display
+        // ring can evict samples. It is separate from the legacy R742 RAM/disk
+        // capture store and carries the original device index.
+        private Action<long, double[], int> _recordSink;
+        private long _recordOfferedSamples;
+        private long _recordSinkFaults;
+        private long _recordUnindexedSamples;
+        private long _recordPreAttachOverflowDropped;
+        private bool _recordOfferedSaturated;
+        private bool _recordSinkFaultsSaturated;
+        private bool _recordUnindexedSaturated;
         private double _sampleRateHz;
         private double _lastFrameRateHz;
         private bool _hasFrameRate;
@@ -136,6 +147,117 @@ namespace Enf.OcsFFT.Core.Devices
         public LosslessCaptureStore Recorder
         {
             get { lock (_gate) { return _recorder; } }
+        }
+
+        /// <summary>
+        /// R283: attach the deep-record sink at the frame boundary. Buffered
+        /// samples are replayed by wire segment without advancing the display
+        /// ring's read cursor; new frames cannot pass the gate until replay and
+        /// publication are complete.
+        /// </summary>
+        public void SetRecordSink(Action<long, double[], int> sink)
+        {
+            lock (_gate)
+            {
+                if (sink == null)
+                {
+                    _recordSink = null;
+                    return;
+                }
+                if (_disposed) throw new ObjectDisposedException("DeviceStreamSource");
+                if (_recordSink != null)
+                {
+                    if (object.ReferenceEquals(_recordSink, sink)) return;
+                    throw new InvalidOperationException("A deep-record sink is already attached to this device tap.");
+                }
+                // Any overflow before this point happened before the disk sink
+                // could see the frame. Later ring overflow is display-only.
+                _recordPreAttachOverflowDropped = _overflowDropped;
+                ReplayBufferedToRecordSinkLocked(sink);
+                _recordSink = sink;
+            }
+        }
+
+        public long RecordOfferedSamples { get { lock (_gate) { return _recordOfferedSamples; } } }
+        public long RecordSinkFaults { get { lock (_gate) { return _recordSinkFaults; } } }
+        public long RecordUnindexedSamples { get { lock (_gate) { return _recordUnindexedSamples; } } }
+        public long RecordPreAttachOverflowDropped { get { lock (_gate) { return _recordPreAttachOverflowDropped; } } }
+        public bool RecordAccountingSaturated
+        {
+            get { lock (_gate) { return _recordOfferedSaturated || _recordSinkFaultsSaturated || _recordUnindexedSaturated; } }
+        }
+
+        // Caller owns _gate. This is a one-time startup replay: retain the
+        // exact bytes and device indices in the display ring, splitting at
+        // every recorded wire boundary. It must not call GenerateIntoSegments,
+        // because that would steal the initial waveform from the scope.
+        private void ReplayBufferedToRecordSinkLocked(Action<long, double[], int> sink)
+        {
+            if (_appended <= _drained) return;
+            if (!_emitWireArmed)
+            {
+                // The buffered prefix cannot be assigned a truthful shared
+                // device index. Do not invent one or silently omit it from the
+                // record account; the close verdict will remain INCOMPLETE.
+                AddRecordCount(ref _recordUnindexedSamples,
+                    _appended - _drained, ref _recordUnindexedSaturated);
+                return;
+            }
+            const int SliceSamples = 4096;
+            double[] slice = new double[Math.Min(SliceSamples, _ring.Length)];
+            long[] localBoundaries = _segLocal.ToArray();
+            long[] wireBoundaries = _segWire.ToArray();
+            long local = _drained;
+            long end = _appended;
+            long wire = _emitWire;
+            int boundary = 0;
+            while (local < end)
+            {
+                while (boundary < localBoundaries.Length && localBoundaries[boundary] <= local)
+                {
+                    wire = wireBoundaries[boundary];
+                    boundary++;
+                }
+                long available = end - local;
+                if (boundary < localBoundaries.Length && localBoundaries[boundary] > local)
+                    available = Math.Min(available, localBoundaries[boundary] - local);
+                int count = (int)Math.Min((long)slice.Length, available);
+                int read = (int)(local % _ring.Length);
+                int first = Math.Min(count, _ring.Length - read);
+                Array.Copy(_ring, read, slice, 0, first);
+                if (first < count) Array.Copy(_ring, 0, slice, first, count - first);
+                OfferRecordLocked(sink, wire, slice, count);
+                local += count;
+                wire += count;
+            }
+        }
+
+        // Caller owns _gate. DeepRecordStream.Append only copies/enqueues; it
+        // never performs file I/O on the receive callback.
+        private void OfferRecordLocked(Action<long, double[], int> sink,
+            long wireStartIndex, double[] samples, int count)
+        {
+            if (sink == null || samples == null || count <= 0) return;
+            try
+            {
+                sink(wireStartIndex, samples, count);
+                AddRecordCount(ref _recordOfferedSamples, count, ref _recordOfferedSaturated);
+            }
+            catch (Exception)
+            {
+                AddRecordCount(ref _recordSinkFaults, 1, ref _recordSinkFaultsSaturated);
+            }
+        }
+
+        private static void AddRecordCount(ref long value, long amount, ref bool saturated)
+        {
+            if (amount <= 0) return;
+            if (value > long.MaxValue - amount)
+            {
+                value = long.MaxValue;
+                saturated = true;
+            }
+            else value += amount;
         }
 
         /// <summary>R32/V2 S2-03: the channel this ring serves — the
@@ -314,6 +436,7 @@ namespace Enf.OcsFFT.Core.Devices
                         _invalidIndexCountersSaturated = true;
                     }
                     else _invalidIndexSamples += total;
+                    AddRecordCount(ref _recordUnindexedSamples, total, ref _recordUnindexedSaturated);
                     // R742e: THE SAMPLES ARE REAL EVEN WHEN THE TIME STAMP IS
                     // NOT. This branch withholds a frame from the DISPLAY ring
                     // because its index would put it a billion samples from
@@ -373,6 +496,10 @@ namespace Enf.OcsFFT.Core.Devices
                         return;
                     }
                 }
+
+                // R283: the accepted original frame reaches the deep recorder
+                // BEFORE any display-ring size/truncation/eviction decision.
+                OfferRecordLocked(_recordSink, first, data.Analog, total);
 
                 // Only accepted frames may change timing metadata. Keep the
                 // raw samples even if a rate is missing; expose the anomaly so
