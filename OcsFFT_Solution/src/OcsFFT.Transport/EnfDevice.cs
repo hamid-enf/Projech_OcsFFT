@@ -2972,10 +2972,8 @@ namespace Enf.OcsFFT.Transport
                 }
                 if (replayComplete)
                 {
-                    // Preserve the old START contract: buffered prefix frames
-                    // and their callbacks are complete before Start returns.
-                    // A queue fence avoids draining future live traffic.
-                    WaitForFrameOutputFence(5000);
+                    // The START prefix is processed synchronously on this
+                    // caller thread, preserving the pre-worker START contract.
                     return;
                 }
                 // No gate is held across callbacks. New arrivals remain in
@@ -3682,25 +3680,6 @@ namespace Enf.OcsFFT.Transport
                 Enf.OcsFFT.Core.Log.Warn("ENF frame-output worker did not stop within 5 s; it remains a background worker.");
         }
 
-        private void WaitForFrameOutputFence(int timeoutMs)
-        {
-            if (!_useFrameOutputQueue) return;
-            if (timeoutMs < 0) timeoutMs = 0;
-            var fence = new FrameOutputFence();
-            DeliverFrameOutputBatch(new FrameOutputBatch { Fence = fence });
-            System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
-            lock (_frameOutputGate)
-            {
-                while (!fence.Completed)
-                {
-                    long remaining = timeoutMs - clock.ElapsedMilliseconds;
-                    if (remaining <= 0)
-                        throw new TimeoutException("The ordered frame-output worker did not reach the START replay fence.");
-                    Monitor.Wait(_frameOutputGate, (int)Math.Min(10L, remaining));
-                }
-            }
-        }
-
         private bool WaitForFramePipelineIdle(int timeoutMs)
         {
             if (!_useFrameOutputQueue) return true;
@@ -3851,7 +3830,6 @@ namespace Enf.OcsFFT.Transport
                                 System.Diagnostics.Stopwatch.GetTimestamp() - outputStart);
                         lock (_frameOutputGate)
                         {
-                            if (batch.Fence != null) batch.Fence.Completed = true;
                             _frameOutputOutstandingBytes -= batch.ByteCost;
                             if (_frameOutputOutstandingBytes < 0) _frameOutputOutstandingBytes = 0;
                             _frameOutputInFlight = false;
@@ -4013,7 +3991,8 @@ namespace Enf.OcsFFT.Transport
             }
         }
 
-        private void OnDatagramCore(byte[] dgram, int length, bool replay)
+        private void OnDatagramCore(byte[] dgram, int length, bool replay,
+                                    bool synchronousOutput = false)
         {
             // R55 (S1-14): dgram is the pump's REUSED buffer — valid
             // only for this call; the parser reads by index and copies
@@ -4500,7 +4479,7 @@ namespace Enf.OcsFFT.Transport
                 || fractionalGapWireLine != null || indexFaultMessage != null;
             if (hasFrameOutput)
             {
-                DeliverFrameOutputBatch(new FrameOutputBatch
+                FrameOutputBatch outputBatch = new FrameOutputBatch
                 {
                     IngressWireLine = ingressWireLine,
                     MalformedWireLine = malformedWireLine,
@@ -4518,7 +4497,9 @@ namespace Enf.OcsFFT.Transport
                     EndOfSessionWireLine = eosWireLine,
                     GapWireLine = gapWireLine,
                     WireTap = wireTap
-                });
+                };
+                if (synchronousOutput) ProcessFrameOutputBatch(outputBatch);
+                else DeliverFrameOutputBatch(outputBatch);
             }
         }
 
@@ -6053,14 +6034,8 @@ namespace Enf.OcsFFT.Transport
             return pushed;
         }
 
-        private sealed class FrameOutputFence
-        {
-            public bool Completed;
-        }
-
         private struct FrameOutputBatch
         {
-            public FrameOutputFence Fence;
             public long ByteCost;
             public string IngressWireLine;
             public string MalformedWireLine;
