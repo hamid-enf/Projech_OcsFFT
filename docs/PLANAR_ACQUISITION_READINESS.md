@@ -839,3 +839,33 @@ before the recorder/planar teardown arguments, and one compared offsets from
 two different extracted stage strings. Their anchors and stage-order check
 now match the actual code; they detect 11 and 17 deliberately broken controls,
 respectively. These remain lexical checks, not proof of runtime teardown.
+
+### Compatibility allocation experiment (not shipped)
+
+The hardware report at census R282.682 is not a complete capture: at two
+channels and 3 MS/s/channel it recorded 929 dseq gap events, estimated indices,
+and an `INCOMPLETE` ENFDEEP2 verdict. Board drop counters and the host queue's
+zero drops do not prove packets reached the host receive boundary; this report
+alone does not locate the missing traffic. Neither a successful file read nor
+STOP/EOS confirms the missing physical samples or an intact tail.
+
+An unshipped experiment cached exact-length calibrated arrays for private tap
+callbacks while keeping separate owned arrays for public subscribers and
+arbitrary exact sinks. This reduced producer-thread allocations in the new
+`tools/PlanarBridgeAllocationProbe`: three interleaved fixed-burst runs measured
+6,841–6,844 bytes/frame before and 515–519 bytes/frame in the experiment, with
+all tap and ENFDEEP2 values verified. The frames contained 390 Int16 samples
+per channel; timing and worker-thread allocation are not represented by those
+numbers. This is Linux/CoreCLR 3.1, not a Windows build, network, WPF or board
+measurement. Separate public subscriptions and external sinks require copies.
+
+The experiment is **not in the production path**. It changes the ordering of
+private and public callbacks, making compatibility and reentrant sinks harder
+to guarantee. Also, the paced synthetic disk probe at 3 MS/s/channel gave three
+passes in three six-second baseline runs but only one pass in three experiment
+runs; each failing experiment run recorded one compatibility rejection and two
+wire jumps. One earlier eight-second baseline bridge-only run also failed with
+one rejection and two jumps, and a second passed. These short, noisy runs do not
+establish a causal regression or a sustained rate improvement. Investigate the
+rejection sizes, frame timing and callback/ownership contract before considering
+such a change; do not reuse public event arrays without an explicit contract.
