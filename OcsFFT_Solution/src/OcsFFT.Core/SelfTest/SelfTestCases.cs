@@ -2045,7 +2045,7 @@ namespace Enf.OcsFFT.Core
             double fairBaseCeiling = fairPipelineSamplesPerMs * 1000.0 * StreamDrain.BaseTimeBoxFraction;
             double fairDebtCeiling = fairPipelineSamplesPerMs * 1000.0 * StreamDrain.DebtTimeBoxFraction;
             SelfTest.Check(fairBaseCeiling < 1.5e6 && fairDebtCeiling > 1.5e6,
-                "the fair share: at the measured 2.8k samples/ms the 0.5 box caps the drain BELOW 3 x 500 kS/s of arrival (1.4 M/s vs 1.5 M/s — the deficit that bled the wall) and the 0.8 debt box lifts it ABOVE it (2.24 M/s) — the debt engagement is what makes the regime sustainable");
+                "the fair-share arithmetic gives nominal estimates of 1.4 M/s at the base box and 2.24 M/s at the debt box from the old empirical reference; this verifies the fractions, not a guaranteed service rate");
             // --- R766 (reassessed): this is arithmetic coverage for an
             //     EMPIRICAL estimate, not proof of a hard service ceiling.
             //     The worker's measured interval, current lockstep behavior,
@@ -2055,11 +2055,11 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(StreamDrain.DrainPipelineSamplesPerMs == 2800.0,
                 "the empirical capacity estimate: the drain pipeline is the measured 2.8k samples/ms (one number, one home — it lived only inside this battery before R766)");
             SelfTest.Check(Math.Abs(StreamDrain.ChannelsServableAt(1300000.0, StreamDrain.DebtTimeBoxFraction) - 1.7231) < 0.001,
-                "the empirical capacity estimate: at 1.3 MS/s the debt box serves only 1.72 channels — so TWO channels at 1.3 MS/s is a deficit by arithmetic, not by luck (this is the exact configuration the bench ran)");
+                "the empirical formula returns about 1.72 channels at 1.3 MS/s; this value is diagnostic only and must not reject a run on its own");
             SelfTest.Check(StreamDrain.ChannelsServableAt(3000000.0, StreamDrain.DebtTimeBoxFraction) < 0.75,
-                "the empirical capacity estimate: at 3.0 MS/s the debt box serves 0.75 of ONE channel — a second channel there is 2.7x past the ceiling");
+                "the empirical formula returns about 0.75 channel at 3.0 MS/s; this is an estimate, not a hard admission limit");
             SelfTest.Check(StreamDrain.ChannelsServableAt(500000.0, StreamDrain.DebtTimeBoxFraction) > 4.4,
-                "the empirical capacity estimate: at 500 kS/s the debt box still serves four channels — the law does not forbid the supported regimes");
+                "the empirical formula returns more than 4.4 channels at 500 kS/s; use it as a planning signal only");
             SelfTest.Check(StreamDrain.ChannelsServableAt(500000.0, StreamDrain.BaseTimeBoxFraction)
                     < StreamDrain.ChannelsServableAt(500000.0, StreamDrain.DebtTimeBoxFraction),
                 "the empirical capacity estimate: the debt box strictly widens the servable channel count — the deepening pays where it is engaged");
