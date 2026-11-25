@@ -36,6 +36,7 @@ namespace Enf.OcsFFT.Core
             CheckPlanarRecordingRejectedTail();
             CheckPlanarEstimatedBufferedReplay();
             CheckPlanarCompatibilityFaults();
+            CheckDrainStageProfiler();
             CheckFaultContainmentAndClockCapacity();
             CheckHighRateFilterWarmup();
             CheckRandomGapRanges();
@@ -1033,6 +1034,28 @@ namespace Enf.OcsFFT.Core
                 && tap.PlanarIngressIncomplete && tap.IndexIntegrityAnomaly;
             session.Dispose(); tap.Dispose();
             SelfTest.Check(ok, "oversized compatibility tail and subscriber faults latch downstream planar ingress incomplete");
+        }
+
+        private static void CheckDrainStageProfiler()
+        {
+            long clock = 0;
+            var profiler = new DrainStageProfiler(2, 2, delegate { clock += 10; return clock; }, 1000);
+            bool ok = true;
+            for (int i = 0; i < 3; i++)
+            {
+                for (int ch = 0; ch < 2; ch++)
+                {
+                    bool sampled = profiler.Begin(ch, 100 + ch);
+                    ok = ok && sampled == (i != 1);
+                    if (sampled) for (int stage = 0; stage < DrainStageProfiler.StageCount; stage++) profiler.Mark(stage);
+                }
+            }
+            string report = profiler.Report();
+            ok = ok && report.Contains("CH1 chunks=3 sampled=2 sampled_samples=200")
+                && report.Contains("CH2 chunks=3 sampled=2 sampled_samples=202")
+                && report.Contains("setup_ms=20.00") && report.Contains("deep_and_tick_ms=20.00")
+                && report.Contains("not CPU time");
+            SelfTest.Check(ok, "drain stage profiling samples each channel and reports sampled wall time rather than CPU time");
         }
 
         private static void CheckSyntheticSession()

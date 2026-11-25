@@ -11181,6 +11181,7 @@ namespace Enf.OcsFFT.App.Views
             public int ProvDecim = -1;
             public double ProvRate = -1.0;
             public int ProvDepth = -1;
+            public Enf.OcsFFT.Core.Signals.DrainStageProfiler Profile;
             public DrainTapContext(ScopeTapProducer producer) { Producer = producer; }
         }
 
@@ -13900,6 +13901,8 @@ namespace Enf.OcsFFT.App.Views
                 // the worker really leaves, and nothing it read is
                 // disposed before. Passed IN at spawn, so a retiree's
                 // finally can never complete a successor's announce.
+                try { if (tapContext.Profile != null) Log.Info(tapContext.Profile.Report()); }
+                catch (Exception ex) { Log.Error("Could not report sampled drain profile.", ex); }
                 if (exitAnnounce != null) exitAnnounce.TrySetResult(true);
                 // the retiree is gone — a queued successor (or nothing) owns
                 // the drain state from here
@@ -13939,6 +13942,8 @@ namespace Enf.OcsFFT.App.Views
             // complete a successor's signal).
             var exitAnnounce = new TaskCompletionSource<bool>();
             var tapContext = new DrainTapContext(_tapProducer);
+            if (_runPlanarLive && string.Equals(Environment.GetEnvironmentVariable("OCSFFT_DRAIN_PROFILE"), "1", StringComparison.Ordinal))
+                tapContext.Profile = new Enf.OcsFFT.Core.Signals.DrainStageProfiler(ChannelCatalog.AnalogInputCount);
             var t = new Thread(delegate() { DrainWorkerLoop(gen, retiree, exitAnnounce, tapContext); });
             t.IsBackground = true;   // a closed window never hangs the process on the drain
             t.Name = "OcsFFT rolling drain";
@@ -14757,6 +14762,8 @@ namespace Enf.OcsFFT.App.Views
             long wireStartHint, DrainTapContext tapContext)
         {
             int generated = chunk.Length;   // the source's real output (FPS honesty)
+            var drainProfile = tapContext.Profile;
+            bool profileChunk = drainProfile != null && drainProfile.Begin(ch, generated);
             // E-3 build-fix (his compiler, CS0841 x7): the geometry reads
             // sit ABOVE the old declaration site — the declaration HOISTS
             // with them. The null belt (a caller ahead of the very first
@@ -14834,7 +14841,9 @@ namespace Enf.OcsFFT.App.Views
             bool observeTapFrontEnd = ScopeTapHub.HasSubscribers;
             long tapSubscriptionEpoch = observeTapFrontEnd ? ScopeTapHub.MsoSubscriptionEpoch : -1L;
             long frontEndRevision = observeTapFrontEnd ? _chanCfg[ch].BeginFrontEndObservation() : 1L;
+            if (profileChunk) drainProfile.Mark(0);
             chunk = _chanCfg[ch].Process(chunk);
+            if (profileChunk) drainProfile.Mark(1);
             // Analysis-grade scope input, after coupling and quantity conversion, before
             // acquisition-mode reshaping. Never Ethernet payload or chart min/max buckets.
             LogScopeInput(ch, chunk, geo.ActiveSampleRate);
@@ -15037,6 +15046,7 @@ namespace Enf.OcsFFT.App.Views
                 ScopeTapHub.TryMarkFrontEndUnverified(tapContext.Producer, ch, tapSubscriptionEpoch);
             if (chunk.Length == 0)
             {
+                if (profileChunk) drainProfile.Mark(2);
                 // A mode can emit nothing at a real wire hole. Preserve the gap
                 // even though this slice has no waveform payload to enqueue.
                 var emptyLog = _scopeLog;
@@ -15082,11 +15092,13 @@ namespace Enf.OcsFFT.App.Views
             // snapshot (the worker never reads the UI's own array mid-drag)
             // E-3 build-fix: di is declared at the method HEAD now (the
             // geometry reads above own it); this site keeps only its guards.
+            if (profileChunk) drainProfile.Mark(2);
             bool renderActive = !IsChartRenderMuted;
             bool showCh = renderActive && (di != null ? di.Visible[ch]
                 : (_chanVisible == null || _chanVisible[ch]));
             int displayMode = di != null ? di.DisplayMode : DisplayMode;   // R282at part B: the combo is WPF — the snapshot owns it
             double[] view = showCh ? TransformDrain(ch, chunk) : null;   // R282at A6: the drain's own scratch (the F-20 fork)
+            if (profileChunk) drainProfile.Mark(3);
             if (showCh && displayMode == 0)
             {
                 // R282y (THE TRIGGERED-LEARNED LAW — his order: «از حالت
@@ -15169,7 +15181,9 @@ namespace Enf.OcsFFT.App.Views
             {
                 AppendPersistCarry(ch, view);   // all enabled channels paint the phosphor
             }
+            if (profileChunk) drainProfile.Mark(4);
             _measurements[ch].Add(chunk);
+            if (profileChunk) drainProfile.Mark(5);
             if (_mathTickBuf != null) MathTickAdd(ch, chunk, haveWireStart ? wireStart : -1, seamR65);   // R255-a: the math channel rides the same slices — R65: on the WIRE clock, epochs at the seams
             AppendDeepChunk(ch, chunk, seamR65);
             // R236: the per-tick measurement accumulator — Reset once per
@@ -15177,6 +15191,7 @@ namespace Enf.OcsFFT.App.Views
             // is read after the channel's last slice.
             _tickMeas[ch].AddExtremaOnly(chunk);
             _fps.AddPoints(generated);
+            if (profileChunk) drainProfile.Mark(6);
             return chunk;
         }
 

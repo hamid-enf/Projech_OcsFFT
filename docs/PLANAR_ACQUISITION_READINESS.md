@@ -52,6 +52,33 @@ Windows WPF or on the board. The report also recorded 13,761,473 board-side DMA
 overrun samples during one 3 MS/s attempt and wire gaps at 1 MS/s; this display
 fix does not fix or explain those independent physical/transport losses.
 
+### Follow-up Windows report and optional drain profiling
+
+The subsequent `report.txt` confirms the estimated-index display change was
+running, but **does not demonstrate an acceptable live display**. At 2 MS/s,
+167,567 planar frames were ingested with zero compatibility rejections, while
+the per-channel drain was around 1.4–1.5 MS/s in several census rows, the
+backlog grew, and stop accounting reported 4,476,120 display-path
+overflow-dropped samples across the taps. The corresponding DeepRecord file
+contained zero samples because all delivered frames were flagged estimated.
+At 3 MS/s the report shows 15,711,067 display-path overflow-dropped samples
+and 1,100 wire sequence gaps, with no device-reported drops in that run.
+These are separate counters and must not be combined into a unique loss total.
+The counters do not prove what appeared on the screen or why a particular
+stage was slow. Prior Linux store/pump benchmarks did not include this WPF
+drain and cannot refute the user's observation.
+
+For a targeted follow-up, optionally set `OCSFFT_DRAIN_PROFILE=1` alongside
+`OCSFFT_PLANAR_LIVE=1` before starting the app. A rolling planar-backed run
+samples one in 16 processing chunks per channel and writes a `Planar drain
+sampled wall-time` line when the drain worker exits at Stop. The seven stage
+figures are sums for sampled chunks only, not the entire run; they include
+lock waits and OS scheduling and are **not CPU time**. The profiler adds
+measurement overhead. It does not fix the drain, eliminate backlog, make
+estimated-index recording possible, or measure WPF presentation itself.
+Collect a baseline without this extra flag when comparing performance. Disable
+it using `Remove-Item Env:OCSFFT_DRAIN_PROFILE` in PowerShell.
+
 The bridge currently allocates and converts every sample synchronously on the
 receive callback; it adds memory pressure and may reduce sustainable source
 throughput. It is a testing path, not a high-rate performance claim or physical
