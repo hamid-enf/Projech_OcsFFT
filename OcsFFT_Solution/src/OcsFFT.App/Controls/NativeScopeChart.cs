@@ -1496,19 +1496,20 @@ namespace Enf.OcsFFT.App.Controls
             double[] bx, double[] bmin, double[] bmax, bool[] bhas,
             bool[] bgap, ref int filled)
         {
+            int axisSegmentHint = -1;
             long g = g0;
             while (g <= g1)
             {
                 int slot = (int)((_mirrorHead[line] + (g - _mirrorStart[line])) % ring.Length);
                 int untilTileEnd = Math.Min(MirrorTileSize - slot % MirrorTileSize, ring.Length - slot);
-                double x = MirrorXLocked(line, g, axisSnapshot, lineSkewSeconds);
+                double x = MirrorXLocked(line, g, axisSnapshot, lineSkewSeconds, ref axisSegmentHint);
                 int b = (int)((x - left) * invSpan);
                 if (b < 0) b = 0;
                 if (b >= bucketCount) b = bucketCount - 1;
                 if (slot % MirrorTileSize == 0 && untilTileEnd == MirrorTileSize
                     && g1 - g >= MirrorTileSize - 1)
                 {
-                    double xLast = MirrorXLocked(line, g + MirrorTileSize - 1, axisSnapshot, lineSkewSeconds);
+                    double xLast = MirrorXLocked(line, g + MirrorTileSize - 1, axisSnapshot, lineSkewSeconds, ref axisSegmentHint);
                     int bLast = (int)((xLast - left) * invSpan);
                     if (bLast < 0) bLast = 0;
                     if (bLast >= bucketCount) bLast = bucketCount - 1;
@@ -1528,7 +1529,7 @@ namespace Enf.OcsFFT.App.Controls
                 for (int j = 0; j < n; j++)
                 {
                     double y = ring[slot + j];
-                    double px = MirrorXLocked(line, g + j, axisSnapshot, lineSkewSeconds);
+                    double px = MirrorXLocked(line, g + j, axisSnapshot, lineSkewSeconds, ref axisSegmentHint);
                     int bin = (int)((px - left) * invSpan);
                     if (bin < 0) bin = 0;
                     if (bin >= bucketCount) bin = bucketCount - 1;
@@ -3958,6 +3959,24 @@ namespace Enf.OcsFFT.App.Controls
                 }
             }
             return index * _gridDx[line] + lineSkewSeconds;
+        }
+
+        // Streaming envelope folds walk indices in ascending order. Carrying
+        // the immutable axis segment cursor avoids a binary search for every
+        // tile edge (and every sample in a boundary tile) without changing
+        // the shared clock-domain mapping or applying per-line skew early.
+        private double MirrorXLocked(int line, long index,
+            Enf.OcsFFT.Core.Signals.SharedTimeAxisSnapshot axisSnapshot,
+            double lineSkewSeconds, ref int axisSegmentHint)
+        {
+            if (axisSnapshot != null)
+            {
+                double axisSeconds = axisSnapshot.SecondsAt(index, ref axisSegmentHint);
+                if (!double.IsNaN(axisSeconds) && !double.IsInfinity(axisSeconds))
+                    return Enf.OcsFFT.Core.Signals.SharedTimeAxis.ApplyUserOffset(
+                        axisSeconds, lineSkewSeconds);
+            }
+            return MirrorXLocked(line, index, axisSnapshot, lineSkewSeconds);
         }
 
         private bool TryGetSampleLocked(int line, long index, out double value)
