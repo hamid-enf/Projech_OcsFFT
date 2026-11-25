@@ -2053,21 +2053,21 @@ namespace Enf.OcsFFT.Core
             //     In particular, tick-wide progress must not be reused as
             //     the round pass's one-rotation lockstep group signal.
             SelfTest.Check(StreamDrain.DrainPipelineSamplesPerMs == 2800.0,
-                "the ceiling law: the drain pipeline is the measured 2.8k samples/ms (one number, one home — it lived only inside this battery before R766)");
+                "the empirical capacity estimate: the drain pipeline is the measured 2.8k samples/ms (one number, one home — it lived only inside this battery before R766)");
             SelfTest.Check(Math.Abs(StreamDrain.ChannelsServableAt(1300000.0, StreamDrain.DebtTimeBoxFraction) - 1.7231) < 0.001,
-                "the ceiling law: at 1.3 MS/s the debt box serves only 1.72 channels — so TWO channels at 1.3 MS/s is a deficit by arithmetic, not by luck (this is the exact configuration the bench ran)");
+                "the empirical capacity estimate: at 1.3 MS/s the debt box serves only 1.72 channels — so TWO channels at 1.3 MS/s is a deficit by arithmetic, not by luck (this is the exact configuration the bench ran)");
             SelfTest.Check(StreamDrain.ChannelsServableAt(3000000.0, StreamDrain.DebtTimeBoxFraction) < 0.75,
-                "the ceiling law: at 3.0 MS/s the debt box serves 0.75 of ONE channel — a second channel there is 2.7x past the ceiling");
+                "the empirical capacity estimate: at 3.0 MS/s the debt box serves 0.75 of ONE channel — a second channel there is 2.7x past the ceiling");
             SelfTest.Check(StreamDrain.ChannelsServableAt(500000.0, StreamDrain.DebtTimeBoxFraction) > 4.4,
-                "the ceiling law: at 500 kS/s the debt box still serves four channels — the law does not forbid the supported regimes");
+                "the empirical capacity estimate: at 500 kS/s the debt box still serves four channels — the law does not forbid the supported regimes");
             SelfTest.Check(StreamDrain.ChannelsServableAt(500000.0, StreamDrain.BaseTimeBoxFraction)
                     < StreamDrain.ChannelsServableAt(500000.0, StreamDrain.DebtTimeBoxFraction),
-                "the ceiling law: the debt box strictly widens the servable channel count — the deepening pays where it is engaged");
+                "the empirical capacity estimate: the debt box strictly widens the servable channel count — the deepening pays where it is engaged");
             bool servableThrew = false;
             try { StreamDrain.ChannelsServableAt(0.0, 0.8); }
             catch (ArgumentOutOfRangeException) { servableThrew = true; }
             SelfTest.Check(servableThrew,
-                "the ceiling law: a non-positive rate is refused honestly, never answered with an infinity");
+                "the empirical capacity estimate: a non-positive rate is refused honestly, never answered with an infinity");
             // R766 regression: a fair-pass pull belongs to the whole tick,
             // but must NOT make the round pass's box-exemption appear pending.
             // Only a sibling pull in the current round-robin rotation counts.
