@@ -2914,6 +2914,15 @@ namespace Enf.OcsFFT.Transport
                     catch (Exception) { }
                     lock (_gate) { _logicAdcStopUnconfirmed = !confirmed; }
                 }
+                if (!WaitForFramePipelineIdle(5000))
+                {
+                    lock (_gate)
+                    {
+                        _wireAxisEstimated = true;
+                        _frameOutputDrainUnconfirmed = true;
+                    }
+                    Enf.OcsFFT.Core.Log.Warn("ENF frame-output pipeline did not drain within 5 s after failed START; the next acquisition epoch is blocked.");
+                }
                 if (ingressDiagnosticsStarted)
                 {
                     string ingressLine = ingressDiagnostics.EndAcquisitionDiagnostics("START-FAILED");
