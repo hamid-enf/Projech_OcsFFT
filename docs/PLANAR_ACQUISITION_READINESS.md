@@ -593,3 +593,31 @@ See `tools/PlanarRenderContentionProbe` for scope and invocation.
 Direct chart integration, conditioned AC/BW parity, full retained-history
 navigation, cursor, X/Y, analysis, recording ownership, lifecycle and Windows
 validation remain open. The current flag remains a compatibility-copy path.
+
+### Direct display-frame preparation
+
+`PlanarDisplayFrameBuilder` prepares bounded synchronized frames for a future
+chart integration. It freezes hardware maps and a publication boundary under
+one lock, rejects stale/evicted/faulted ranges, and preserves index uncertainty
+on the returned snapshot. Small windows copy individual timestamped samples;
+large windows use the synchronized pyramid fold, suppressing a bucket with an
+unknown gap. It marks requests before retained history or ahead of the frozen
+publication boundary. The arrays are reusable and borrowed, and only hardware
+calibration is applied: no deskew, acquisition mode, AC, BW limit, cursors or
+other Scope front-end processing is provided. Floating-point time/index
+resolution and representable bucket steps are guarded; it is not a physical
+timing certification. The writer lock remains held during copy/fold.
+
+Core tests exercise sample/gap behavior, calibration, negative slopes, rate
+seams, time precision, retention, reconfiguration and concurrent ingestion.
+`tools/PlanarDisplayFrameProbe` measures and checks sampled synthetic frames
+under concurrent ingest. The new frame builder is **not wired into the Scope
+chart**. Existing live display/analysis still use the compatibility bridge;
+its performance or feature completeness has not been established by this work.
+
+Linux/CoreCLR 3.1 synthetic checks at 2 MS/s/channel produced 885 envelope
+frames in a 30-second run (0 rejected, 112,852 sampled bucket values checked,
+0 mismatches, 1.657 ms average and 5.706 ms maximum build wall time). A
+separate 15-second 0.5 ms window run produced 441 point frames (881,954 values
+checked, 0 mismatches, 0 rejected). These runs do not measure chart painting,
+the compatibility bridge, a physical board, Windows or disk.

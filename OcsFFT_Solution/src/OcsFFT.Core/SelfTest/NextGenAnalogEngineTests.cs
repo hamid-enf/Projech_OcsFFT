@@ -22,6 +22,8 @@ namespace Enf.OcsFFT.Core
             CheckConcurrentSnapshots();
             CheckSynchronizedFolds();
             CheckSynchronizedFoldOracle();
+            CheckPlanarDisplayFrameBuilder();
+            CheckConcurrentPlanarDisplayFrames();
             CheckSynchronizedDisplayPoints();
             CheckConcurrentDisplayPoints();
             CheckSynchronizedPairSnapshot();
@@ -329,6 +331,107 @@ namespace Enf.OcsFFT.Core
                 }
             }
             SelfTest.Check(ok, "direct synchronized envelopes match scalar samples through holes, clock seams, skew and inverted calibration");
+        }
+
+        private static void CheckPlanarDisplayFrameBuilder()
+        {
+            var store = new PlanarAcquisitionStore(2, SampleCodeFormat.Int16, 65536, null);
+            var map0 = ChannelLinearMap.Identity(16); map0.Slope = 0.5; map0.Intercept = 2;
+            var map1 = ChannelLinearMap.Identity(16); map1.Slope = -2; map1.Intercept = 3;
+            var frame = Frame(0, 10, 1000); frame.LinearMaps = new ChannelLinearMap[] { map0, map1 };
+            frame.SampleIndexEstimated = true; store.AppendFrameGroup(frame);
+            frame = Frame(12, 20, 1000); frame.LinearMaps = new ChannelLinearMap[] { map0, map1 };
+            store.AppendFrameGroup(frame);
+            var builder = new PlanarDisplayFrameBuilder(store, 8, 4);
+            bool ok = builder.TryBuild(0.008, 0.014) && builder.Mode == PlanarDisplayFrameBuilder.FrameMode.Points
+                && builder.Count == 6 && builder.FirstIndex == 8 && builder.EndIndexExclusive == 14
+                && !builder.BeforeRetainedRange && !builder.AfterPublishedRange && builder.Snapshot.SampleIndexEstimated;
+            for (int i = 0; i < 6 && ok; i++)
+            {
+                long g = 8 + i;
+                ok = Math.Abs(builder.Times[i] - g / 1000.0) < 1e-14;
+                if (g == 10 || g == 11)
+                    ok = ok && double.IsNaN(builder.Values[0][i]) && double.IsNaN(builder.Values[1][i]);
+                else
+                    ok = ok && builder.Values[0][i] == map0.MapValue(g)
+                        && builder.Values[1][i] == map1.MapValue(1000 + g);
+            }
+            ok = ok && builder.TryBuild(0, 0.032) && builder.Mode == PlanarDisplayFrameBuilder.FrameMode.Envelope
+                && builder.Count == 4 && builder.BucketHas[0][0] && builder.BucketGap[0][1]
+                && !builder.BucketHas[0][1] && builder.BucketHas[0][2]
+                && builder.BucketMin[0][0] == 2 && builder.BucketMax[0][0] == 5.5
+                && builder.BucketMin[1][0] == map1.MapValue(1007) && builder.BucketMax[1][0] == map1.MapValue(1000);
+            ok = ok && builder.TryBuild(-1, 1) && builder.BeforeRetainedRange && builder.AfterPublishedRange
+                && builder.FirstIndex == 0 && builder.EndIndexExclusive == 32;
+            ok = ok && builder.TryBuild(5, 6) && builder.Mode == PlanarDisplayFrameBuilder.FrameMode.Empty
+                && builder.AfterPublishedRange && builder.Count == 0 && !builder.TryBuild(0, double.NaN)
+                && builder.Mode == PlanarDisplayFrameBuilder.FrameMode.Empty && builder.Count == 0;
+            store.Reset(true);
+            ok = ok && !builder.TryBuild(0, 1) && builder.Count == 0;
+            store.AppendFrameGroup(Frame(0, 10, 1000));
+            store.AppendFrameGroup(Frame(10, 10, 2000));
+            ok = ok && builder.TryBuild(0.008, 0.012) && builder.Mode == PlanarDisplayFrameBuilder.FrameMode.Points
+                && builder.FirstIndex == 8 && builder.EndIndexExclusive == 14 && builder.Count == 6
+                && Math.Abs(builder.Times[2] - 0.010) < 1e-14
+                && Math.Abs(builder.Times[3] - 0.0105) < 1e-14;
+            store.Reset(true);
+            long huge = 9007199254740992L;
+            store.AppendFrameGroup(Frame(huge, 4, 1));
+            ok = ok && !builder.TryBuild((double)huge, (double)huge + 4)
+                && builder.Mode == PlanarDisplayFrameBuilder.FrameMode.Empty && builder.Count == 0;
+            store.Reset(true);
+            const long hugeTimeIndex = 100000000L;
+            const double slowRate = 1e-300;
+            store.AppendFrameGroup(Frame(hugeTimeIndex, 64, slowRate));
+            double leftExtreme = hugeTimeIndex / slowRate, rightExtreme = (hugeTimeIndex + 64) / slowRate;
+            ok = ok && builder.TryBuild(leftExtreme, rightExtreme)
+                && builder.Mode == PlanarDisplayFrameBuilder.FrameMode.Envelope;
+            for (int i = 0; i < builder.Count && ok; i++)
+                ok = !double.IsNaN(builder.BucketX[0][i]) && !double.IsInfinity(builder.BucketX[0][i])
+                    && builder.BucketX[0][i] >= leftExtreme && builder.BucketX[0][i] <= rightExtreme;
+            SelfTest.Check(ok, "direct display frame selects points/envelopes, freezes calibrated channels, preserves gaps and clears failure state");
+        }
+
+        private static void CheckConcurrentPlanarDisplayFrames()
+        {
+            var store = new PlanarAcquisitionStore(2, SampleCodeFormat.Int16, 65536, null);
+            var builder = new PlanarDisplayFrameBuilder(store, 1024, 32);
+            var maps = new ChannelLinearMap[2];
+            store.AppendFrameGroup(Frame(0, 1024, 1024));
+            var stale = store.CaptureSnapshotWithHardwareMaps(maps);
+            store.SetHardwareMap(0, new ChannelLinearMap { Slope = 2, IsValid = true, Unit = "V" });
+            double[] times = new double[1]; double[][] values = { new double[1], new double[1] };
+            bool ok = !store.IsSnapshotStillRetained(stale)
+                && !store.TryCopySynchronizedDisplayPoints(stale, 0, 1, maps, times, values)
+                && double.IsNaN(values[0][0]);
+            store.Reset(true);
+            store.SetHardwareMap(0, ChannelLinearMap.Identity(16));
+            int done = 0; Exception error = null;
+            var writer = new Thread(delegate()
+            {
+                try { for (int i = 0; i < 300; i++) store.AppendFrameGroup(Frame(i * 1024L, 1024, 1024)); }
+                catch (Exception ex) { error = ex; }
+                finally { Volatile.Write(ref done, 1); }
+            });
+            writer.Start();
+            int checkedFrames = 0;
+            do
+            {
+                var snap = store.CaptureSnapshot();
+                if (!snap.IsSeeded || snap.PublishedG <= snap.FirstValidG) continue;
+                long end = snap.PublishedG;
+                double right = end / 1024.0;
+                if (!builder.TryBuild(right - 0.5, right) || builder.Mode != PlanarDisplayFrameBuilder.FrameMode.Points) continue;
+                checkedFrames++;
+                for (int i = 0; i < builder.Count && ok; i++)
+                {
+                    long g = (long)Math.Round(builder.Times[i] * 1024);
+                    ok = builder.Values[0][i] == (short)g && builder.Values[1][i] == (short)(g + 1000);
+                }
+            } while (Volatile.Read(ref done) == 0);
+            bool joined = writer.Join(10000);
+            SelfTest.Check(ok && joined && error == null && checkedFrames > 0,
+                "direct point frames reject retired calibration snapshots and remain channel-coherent during eviction");
         }
 
         private static void CheckSynchronizedDisplayPoints()

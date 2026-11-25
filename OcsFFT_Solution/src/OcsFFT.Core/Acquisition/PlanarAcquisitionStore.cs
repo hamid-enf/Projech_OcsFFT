@@ -290,6 +290,33 @@ namespace Enf.OcsFFT.Core.Acquisition
             }
         }
 
+        /// <summary>Capture the same boundary and hardware maps under one
+        /// lock. Caller supplies storage for every channel. The maps remain
+        /// meaningful only while the corresponding boundary remains retained;
+        /// synchronized read methods reject a retired boundary.</summary>
+        public PlanarStoreSnapshot CaptureSnapshotWithHardwareMaps(ChannelLinearMap[] maps)
+        {
+            if (maps == null || maps.Length < _channelCount)
+                throw new ArgumentException("A map slot is required for every channel.", "maps");
+            lock (_writeGate)
+            {
+                Array.Copy(_hardwareMaps, maps, _channelCount);
+                return CaptureSnapshot();
+            }
+        }
+
+        // Used for an empty frame, where there is no point/bucket read to
+        // revalidate the captured boundary under the writer lock.
+        internal bool IsSnapshotStillRetained(PlanarStoreSnapshot snapshot)
+        {
+            lock (_writeGate)
+            {
+                return object.ReferenceEquals(snapshot.Owner, this) && snapshot.Generation == _generation
+                    && snapshot.IsSeeded && _seeded && _writeFault == null
+                    && snapshot.FirstValidG >= _firstValidG && snapshot.PublishedG <= _publishedG;
+            }
+        }
+
         /// <summary>
         /// Append a lockstep multi-channel PlanarFrameGroup onto the shared 64-bit timeline G.
         /// Updates raw planar pages, records wire holes as intervals, updates multi-level SIMD
@@ -1051,7 +1078,9 @@ namespace Enf.OcsFFT.Core.Acquisition
             {
                 double t0 = leftEdgeSeconds + b * dtBucket;
                 double t1 = t0 + dtBucket;
-                double tMid = 0.5 * (t0 + t1);
+                // The average of two finite, same-sign times can overflow
+                // before scaling; this midpoint remains inside the bucket.
+                double tMid = t0 + 0.5 * dtBucket;
                 bucketX[b] = tMid;
 
                 long bg0;
