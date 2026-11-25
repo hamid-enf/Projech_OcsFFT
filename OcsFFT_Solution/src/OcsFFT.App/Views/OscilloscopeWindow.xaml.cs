@@ -331,7 +331,12 @@ namespace Enf.OcsFFT.App.Views
         // allocation.
         private readonly List<int> _drainRoundChannels = new List<int>();
         private int[] _drainRoundBudget;
+        // Tick-wide progress feeds the stuck-channel accounting. The group
+        // progress below is deliberately narrower: it is cleared for each
+        // round-robin rotation and is the ONLY signal allowed to bypass the
+        // time box long enough to finish that rotation's lockstep group.
         private bool[] _drainRoundProgress;
+        private bool[] _drainRoundGroupProgress;
         private bool[] _drainRoundHadData;
         private int[] _drainStuckTicks;
         // R754 (the bounded-stall release): how many consecutive DRY drain
@@ -12750,6 +12755,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 _drainRoundBudget = new int[_sources.Length];
                 _drainRoundProgress = new bool[_sources.Length];
+                _drainRoundGroupProgress = new bool[_sources.Length];
                 _drainRoundHadData = new bool[_sources.Length];
                 _drainStuckTicks = new int[_sources.Length];
                 _drainLeadHoldTicks = new int[_sources.Length];   // R754
@@ -13083,6 +13089,12 @@ namespace Enf.OcsFFT.App.Views
                 {
                     if (myGen != Volatile.Read(ref _drainGeneration)) return;   // R282at part B: the gate rides the round pass too
                     roundProgress = false;
+                    // R766: a lockstep sibling may finish ONLY the group
+                    // that started in this rotation. Do not inherit the
+                    // fair pass's tick-wide progress, or a healthy pair
+                    // keeps the box exemption open for the entire tick.
+                    Array.Clear(_drainRoundGroupProgress, 0,
+                        _drainRoundGroupProgress.Length);
                     // R282ag: THIS rotation's frozen baseline (see the
                     // fair pass) — every lockstep channel's allowance is
                     // measured against the same pre-rotation min, so the
@@ -13183,6 +13195,10 @@ namespace Enf.OcsFFT.App.Views
                             double[] roundGuard = ProcessAcquiredChunk(roundCh,
                                 ExactSlice(roundCh, got), false, roundWire, tapContext);
                             if (roundGuard.Length > 0) _drainRoundProgress[roundCh] = true;
+                            // DrainSlice has consumed this member of the
+                            // current lockstep group even when a decimator
+                            // has not emitted a complete output group yet.
+                            _drainRoundGroupProgress[roundCh] = true;
                             _drainRoundBudget[roundCh] -= got;
                             _chanPulledTotal[roundCh] += got;   // R251p: the per-channel census meter
                             _drainRoundHead = r;
@@ -13194,6 +13210,7 @@ namespace Enf.OcsFFT.App.Views
                                 : ExactSlice(roundCh, got),
                             roundHole, roundWire, tapContext);   // R282as: the hole-capped pull drops the partial group — R282at-B22: the exact anchor rides
                         if (roundAcquired.Length > 0) _drainRoundProgress[roundCh] = true;
+                        _drainRoundGroupProgress[roundCh] = true;
                         _drainRoundBudget[roundCh] -= got;
                         _chanPulledTotal[roundCh] += got;   // R251p: the per-channel census meter
                         roundProgress = true;
@@ -14031,20 +14048,15 @@ namespace Enf.OcsFFT.App.Views
             return false;
         }
 
-        /// <summary>R282ag (the lockstep GROUP law): has a lockstep
-        /// sibling of ch already pulled THIS TICK? The box-death exemption
-        /// — a rotation that has started serving a lockstep group completes
-        /// it (the skew is never born), at a bounded overrun of one slice
-        /// per sibling.</summary>
+        /// <summary>R766: has a lockstep sibling of ch pulled in the
+        /// CURRENT round-robin rotation? This deliberately reads the
+        /// rotation-scoped array, never the tick-wide progress used by the
+        /// stuck-channel counter. The fair pass is earlier in the tick and
+        /// must not open a time-box exemption for the whole round pass.</summary>
         private bool LockstepGroupPending(int ch)
         {
-            for (int r = 0; r < _drainRoundChannels.Count; r++)
-            {
-                int c = _drainRoundChannels[r];
-                if (c == ch || !_drainRoundLockstep[c]) continue;
-                if (_drainRoundProgress[c]) return true;   // it pulled this tick
-            }
-            return false;
+            return StreamDrain.HasLockstepSiblingProgress(_drainRoundChannels,
+                _drainRoundLockstep, _drainRoundGroupProgress, ch);
         }
 
         /// <summary>R282ag (the census's lead=): the lockstep leader's own
@@ -18582,9 +18594,10 @@ namespace Enf.OcsFFT.App.Views
                               : "0.0")
                           + "/" + stats.DmsMax.ToString("F1", CultureInfo.InvariantCulture) + "ms"   // R282at A5: the block
                         // R766 (THE TICK'S FOUR-WAY SPLIT): the per-tick ms
-                        // each phase of the drain worker spent this second,
-                        // divided by the tick count. dms= above names the
-                        // round pass ALONE; these four add up to tmax=, so
+                        // each phase of the drain worker spent in this
+                        // worker-owned meter window. dms= is tick-start
+                        // through round-pass completion (fair + round);
+                        // tp= shows the four averages separately, so
                         // the ~13 ms/tick that no counter could name is now
                         // a printed number rather than an inference. Read
                         // them together -- a big `other` means the tick is
@@ -18694,19 +18707,14 @@ namespace Enf.OcsFFT.App.Views
                             : "")
                         + " box=" + _lastTimeBoxFraction.ToString("F1", CultureInfo.InvariantCulture)
                         + " etk=" + stats.ElapsedMax.ToString("F0", CultureInfo.InvariantCulture) + "ms"   // R282at A5: the block (the clamp's own evidence, as ever)
-                        // R282at (the corrected acceptance metric — the
-                        // agents' verdict, verified on the 579-line bench:
-                        // etk= reads 48 in 379/379 census lines — it is
-                        // the CLAMP's own evidence (3x TickIntervalMs),
-                        // never a denominator). duty= is the honest
-                        // number: the second's worst drain phase x the
-                        // tick count / 1000 — the share of a whole thread
-                        // the drain ate this second (>1.0 = it overran
-                        // the second itself; the measured 2ch/1M band:
-                        // 0.49-0.74, max 2.78).
-                        + " duty=" + (stats.DmsCount > 0
-                              ? (stats.DmsMax * stats.DmsCount / 1000.0).ToString("F2", CultureInfo.InvariantCulture)
-                              : "0.00")   // R282at A5: the block — one coherent second
+                        // R766: normalize the SUM of drain-phase durations
+                        // by the drain worker's OWN interval (dsec=).
+                        // cint= is the UI census interval and is not this
+                        // denominator. A single worker's measured duty
+                        // should not exceed 1.0.
+                        + " duty=" + (stats.Seconds > 0.0
+                              ? (stats.DmsSum / (stats.Seconds * 1000.0)).ToString("F2", CultureInfo.InvariantCulture)
+                              : "0.00")
                         + " buf=" + FormatRate(LiveBacklog())
                         // R282q (his «چرا اینقدر طول برد تا اسکوپ واکنش نشون
                         // بده»): the backlog AS SECONDS of signal — the one
@@ -18735,7 +18743,8 @@ namespace Enf.OcsFFT.App.Views
                         // the sinc factor; fft= the live tap (the FFT load
                         // correlation he reported). Every number the next
                         // hunt needs, on the line, every second.
-                        + " tk=" + stats.DmsCount.ToString(CultureInfo.InvariantCulture)   // R282at A5: the block
+                        + " tk=" + stats.DmsCount.ToString(CultureInfo.InvariantCulture)   // worker-window tick count
+                        + " dsec=" + stats.Seconds.ToString("F2", CultureInfo.InvariantCulture) + "s"
                         + " yld=" + stats.YieldCount.ToString(CultureInfo.InvariantCulture)   // R282at A5: the block
                         + " boxs=" + stats.BoxSpentCount.ToString(CultureInfo.InvariantCulture)   // R282at A5: the block
                         + BuildCensusXe()
