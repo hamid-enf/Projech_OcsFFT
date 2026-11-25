@@ -938,6 +938,7 @@ namespace Enf.OcsFFT.Transport
         private Thread _frameOutputThread;
         private bool _frameOutputStopRequested;
         private bool _frameOutputInFlight;
+        private bool _frameOutputDrainUnconfirmed;
         private long _frameOutputQueueHighWater;
         private long _hostFrameOutputCount, _hostFrameOutputTicks, _hostFrameOutputMaxTicks;
         private long _hostFrameQueueWaitCount, _hostFrameQueueWaitTicks, _hostFrameQueueWaitMaxTicks;
@@ -1593,6 +1594,7 @@ namespace Enf.OcsFFT.Transport
 
         public void Open()
         {
+            EnsureFrameOutputEpochReady("Open");
             lock (_gate)
             {
                 if (_logicMaxPerfTransition || _logicConfiguring)
@@ -1762,6 +1764,7 @@ namespace Enf.OcsFFT.Transport
 
         public void Configure(AcquisitionRequest request, byte transferMode, ushort decimK, bool preferPackedRaw)
         {
+            EnsureFrameOutputEpochReady("Configure");
             if (request == null) throw new ArgumentNullException("request");
             // the mode laws, client-side first (an honest refusal BEFORE
             // the wire beats a refused wire answer)
@@ -2749,6 +2752,7 @@ namespace Enf.OcsFFT.Transport
         /// firmware, RAW8/16 and aggregates remain on their legacy formats.</summary>
         public void Start(bool preferPackedRaw)
         {
+            EnsureFrameOutputEpochReady("Start");
             byte packedBits = 0, packedMask = 0;
             bool recoverUnconfirmedStop, requestReplay;
             lock (_gate)
@@ -3253,8 +3257,12 @@ namespace Enf.OcsFFT.Transport
                     StopOrderedRecovery();
                     if (!WaitForFramePipelineIdle(5000))
                     {
-                        lock (_gate) { _wireAxisEstimated = true; }
-                        Enf.OcsFFT.Core.Log.Warn("ENF frame-output pipeline did not drain within 5 s after STOP; host delivery is unconfirmed.");
+                        lock (_gate)
+                        {
+                            _wireAxisEstimated = true;
+                            _frameOutputDrainUnconfirmed = true;
+                        }
+                        Enf.OcsFFT.Core.Log.Warn("ENF frame-output pipeline did not drain within 5 s after STOP; host delivery is unconfirmed and the next epoch is blocked.");
                     }
                 }
                 finally
@@ -3299,7 +3307,14 @@ namespace Enf.OcsFFT.Transport
                 _stream.Stop();
                 StopOrderedRecovery();
                 if (!WaitForFramePipelineIdle(5000))
+                {
+                    lock (_gate)
+                    {
+                        _wireAxisEstimated = true;
+                        _frameOutputDrainUnconfirmed = true;
+                    }
                     Enf.OcsFFT.Core.Log.Warn("ENF frame-output pipeline did not drain within 5 s during Close; queued host output remains unconfirmed.");
+                }
                 UdpDatagramSource ingressDiagnostics = _stream as UdpDatagramSource;
                 if (ingressDiagnostics != null)
                 {
@@ -3582,6 +3597,19 @@ namespace Enf.OcsFFT.Transport
             parser.Samples.Clear();
         }
 
+        private void EnsureFrameOutputEpochReady(string operation)
+        {
+            if (!_useFrameOutputQueue) return;
+            lock (_gate)
+            {
+                if (!_frameOutputDrainUnconfirmed) return;
+            }
+            if (!WaitForFramePipelineIdle(5000))
+                throw new InvalidOperationException(operation
+                    + ": the previous frame-output epoch has not drained; Close or wait for the blocked consumer before starting a new acquisition.");
+            lock (_gate) { _frameOutputDrainUnconfirmed = false; }
+        }
+
         private void StartFrameOutputWorker()
         {
             if (!_useFrameOutputQueue) return;
@@ -3644,6 +3672,9 @@ namespace Enf.OcsFFT.Transport
         private bool WaitForFramePipelineIdle(int timeoutMs)
         {
             if (!_useFrameOutputQueue) return true;
+            // A consumer callback may synchronously request Stop/Dispose.
+            // The worker cannot wait for its own in-flight batch to finish.
+            if (object.ReferenceEquals(Thread.CurrentThread, _frameOutputThread)) return false;
             if (timeoutMs < 0) timeoutMs = 0;
             System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
             UdpDatagramSource ingress = _stream as UdpDatagramSource;
