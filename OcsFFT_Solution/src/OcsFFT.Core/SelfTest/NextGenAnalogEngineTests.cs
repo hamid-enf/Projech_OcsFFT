@@ -1,5 +1,6 @@
 ﻿using System;
 using System.IO;
+using System.Collections.Generic;
 using System.Runtime.Intrinsics.X86;
 using System.Threading;
 using Enf.OcsFFT.Core.Acquisition;
@@ -37,6 +38,9 @@ namespace Enf.OcsFFT.Core
             CheckPlanarEstimatedBufferedReplay();
             CheckPlanarCompatibilityFaults();
             CheckDrainStageProfiler();
+            CheckSegmentExtremaOracle();
+            CheckExactExtremaOracle();
+            CheckProfiledMeasurementParity();
             CheckFaultContainmentAndClockCapacity();
             CheckHighRateFilterWarmup();
             CheckRandomGapRanges();
@@ -1050,12 +1054,163 @@ namespace Enf.OcsFFT.Core
                     if (sampled) for (int stage = 0; stage < DrainStageProfiler.StageCount; stage++) profiler.Mark(stage);
                 }
             }
+            profiler.MeasurementLock(System.Diagnostics.Stopwatch.Frequency / 100,
+                System.Diagnostics.Stopwatch.Frequency / 50);
             string report = profiler.Report();
-            ok = ok && report.Contains("CH1 chunks=3 sampled=2 sampled_samples=200")
+            ok = ok && report.Contains("measurement_lock_wait_ms=10.00")
+                && report.Contains("measurement_lock_held_ms=20.00")
+                && report.Contains("CH1 chunks=3 sampled=2 sampled_samples=200")
                 && report.Contains("CH2 chunks=3 sampled=2 sampled_samples=202")
                 && report.Contains("setup_ms=20.00") && report.Contains("deep_and_tick_ms=20.00")
                 && report.Contains("not CPU time");
             SelfTest.Check(ok, "drain stage profiling samples each channel and reports sampled wall time rather than CPU time");
+        }
+
+        private static void CheckSegmentExtremaOracle()
+        {
+            // Independent, sample-level oracle for the segmented retention
+            // law; exercise wrap, ties, empty segments, resize and reset.
+            var random = new Random(73192);
+            var meter = new RunningMeasurements();
+            var retained = new List<double>();
+            long total = 0, firstSegment = 0, window = 12000;
+            meter.SetRecordWindow(window);
+            bool ok = true;
+            for (int batch = 0; batch < 1100 && ok; batch++)
+            {
+                if (batch == 550)
+                {
+                    meter.ResetRecord(); retained.Clear(); total = firstSegment = 0;
+                }
+                if (batch % 77 == 0)
+                {
+                    window = new long[] { 8193, 12000, 25000, 9000 }[(batch / 77) % 4];
+                    meter.SetRecordWindow(window);
+                }
+                int count = random.Next(1, 1800);
+                var input = new double[count];
+                for (int i = 0; i < count; i++)
+                {
+                    int n = random.Next(20);
+                    input[i] = batch % 29 == 0 || n == 0 ? double.NaN :
+                        n == 1 ? double.PositiveInfinity : n == 2 ? -0.0 :
+                        n == 3 ? 0.0 : (double)(n % 7 - 3);
+                    retained.Add(input[i]);
+                }
+                long wait, held;
+                if (batch % 2 == 0) meter.AddProfiled(input, out wait, out held);
+                else meter.Add(input);
+                total += count;
+                // A closed summary expires only once its end is outside W.
+                while ((firstSegment + 1) * 1024 <= total &&
+                       (firstSegment + 1) * 1024 <= total - window)
+                {
+                    retained.RemoveRange(0, 1024);
+                    firstSegment++;
+                }
+                bool has = false; double min = 0, max = 0; long finite = 0;
+                foreach (double v in retained)
+                {
+                    if (double.IsNaN(v) || double.IsInfinity(v)) continue;
+                    if (!has) { min = max = v; has = true; }
+                    else { if (v < min) min = v; if (v > max) max = v; }
+                    finite++;
+                }
+                ok = meter.Count == finite &&
+                    BitConverter.DoubleToInt64Bits(meter.Min) == BitConverter.DoubleToInt64Bits(min) &&
+                    BitConverter.DoubleToInt64Bits(meter.Max) == BitConverter.DoubleToInt64Bits(max);
+            }
+            // Equal signed zeros must retain the oldest segment's sign until
+            // that segment expires, then reveal the new oldest sign.
+            meter.Reset(); meter.SetRecordWindow(8193);
+            var negative = new double[1024]; var positive = new double[1024];
+            for (int i = 0; i < negative.Length; i++) negative[i] = -0.0;
+            meter.Add(negative);
+            for (int i = 0; i < 9; i++) meter.Add(positive);
+            ok = ok && BitConverter.DoubleToInt64Bits(meter.Min) == 0
+                && BitConverter.DoubleToInt64Bits(meter.Max) == 0;
+            meter.ResetRecord(); meter.Add(negative); meter.Add(positive);
+            ok = ok && BitConverter.DoubleToInt64Bits(meter.Min) == BitConverter.DoubleToInt64Bits(-0.0)
+                && BitConverter.DoubleToInt64Bits(meter.Max) == BitConverter.DoubleToInt64Bits(-0.0);
+            meter.SetRecordWindow(4000); meter.Add(positive);
+            ok = ok && meter.Count == positive.Length && meter.Min == 0 && meter.Max == 0;
+            meter.SetRecordWindow(12000); meter.Add(negative);
+            ok = ok && meter.Count == positive.Length + negative.Length && meter.Min == 0 && meter.Max == 0;
+            SelfTest.Check(ok, "segmented extrema match an independent sample oracle through wrapping, resize, nonfinite values and reset");
+        }
+
+        private static void CheckExactExtremaOracle()
+        {
+            var random = new Random(8381);
+            var meter = new RunningMeasurements();
+            double[] buffer = new double[65];
+            long total = 0; int live = 0;
+            meter.SetRecordWindow(buffer.Length);
+            bool ok = true;
+            for (int batch = 0; batch < 1400 && ok; batch++)
+            {
+                if (batch % 91 == 0)
+                {
+                    int size = new int[] { 1, 63, 64, 65, 4000, 8192, 128 }[(batch / 91) % 7];
+                    var next = new double[size];
+                    int keep = Math.Min(live, size);
+                    int oldest = live == buffer.Length ? (int)(total % buffer.Length) : 0;
+                    for (int i = 0; i < keep; i++)
+                        next[i] = buffer[(oldest + live - keep + i) % buffer.Length];
+                    meter.SetRecordWindow(size);
+                    buffer = next; live = keep; total = keep;
+                }
+                if (batch % 233 == 0)
+                {
+                    meter.ResetRecord(); total = 0; live = 0;
+                }
+                var samples = new double[random.Next(1, 140)];
+                for (int i = 0; i < samples.Length; i++)
+                {
+                    int n = random.Next(12);
+                    double v = batch % 41 < 4 ? (n % 2 == 0 ? -0.0 : 0.0) :
+                        n == 0 ? double.NaN : n == 1 ? double.NegativeInfinity : n % 5 - 2;
+                    samples[i] = v;
+                    buffer[(int)(total % buffer.Length)] = double.IsInfinity(v) ? double.NaN : v;
+                    total++; live = (int)Math.Min(total, buffer.Length);
+                }
+                meter.Add(samples);
+                bool has = false; double min = 0, max = 0; long count = 0;
+                for (int i = 0; i < live; i++)
+                {
+                    double v = buffer[i];
+                    if (double.IsNaN(v)) continue;
+                    if (!has) { min = max = v; has = true; }
+                    else { if (v < min) min = v; if (v > max) max = v; }
+                    count++;
+                }
+                ok = meter.Count == count &&
+                    BitConverter.DoubleToInt64Bits(meter.Min) == BitConverter.DoubleToInt64Bits(min) &&
+                    BitConverter.DoubleToInt64Bits(meter.Max) == BitConverter.DoubleToInt64Bits(max);
+            }
+            SelfTest.Check(ok, "exact window cached extrema match physical-slot oracle through wrap, signed zero, resize and reset");
+        }
+
+        private static void CheckProfiledMeasurementParity()
+        {
+            var ordinary = new RunningMeasurements();
+            var profiled = new RunningMeasurements();
+            ordinary.SetRecordWindow(17000); profiled.SetRecordWindow(17000);
+            var random = new Random(337);
+            bool ok = true;
+            for (int j = 0; j < 100; j++)
+            {
+                var chunk = new double[1000];
+                for (int i = 0; i < chunk.Length; i++)
+                    chunk[i] = random.Next(200) == 0 ? double.NaN : Math.Sin((i + j * 1000) * 0.1);
+                ordinary.Add(chunk);
+                long wait, held;
+                profiled.AddProfiled(chunk, out wait, out held);
+                RunningMeasurementSnapshot a = ordinary.Snapshot(2000000), b = profiled.Snapshot(2000000);
+                ok = ok && wait >= 0 && held >= 0 && a.Count == b.Count && a.Min == b.Min && a.Max == b.Max
+                    && a.Mean == b.Mean && a.Rms == b.Rms && a.Vpp == b.Vpp && a.FrequencyHz == b.FrequencyHz;
+            }
+            SelfTest.Check(ok, "sampled lock profiling leaves measurement and edge results unchanged");
         }
 
         private static void CheckSyntheticSession()

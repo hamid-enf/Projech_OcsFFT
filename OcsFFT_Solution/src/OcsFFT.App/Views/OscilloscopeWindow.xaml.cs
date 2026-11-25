@@ -12594,6 +12594,9 @@ namespace Enf.OcsFFT.App.Views
                     + "RMS beside a frozen Vpp (BUG-015's face). Expected only if the "
                     + "run could not name its sample rate.");
             }
+            if (string.Equals(Environment.GetEnvironmentVariable("OCSFFT_DRAIN_PROFILE"), "1", StringComparison.Ordinal))
+                Log.Info("Measurement window: requested_samples=" + windowSamples.ToString(CultureInfo.InvariantCulture)
+                    + " effective_samples=" + Math.Min(Math.Max(windowSamples, 0), Enf.OcsFFT.Core.Signals.RunningMeasurements.RecWindowCap).ToString(CultureInfo.InvariantCulture));
             for (int ch = 0; ch < _measurements.Length; ch++)
             {
                 _measurements[ch].SetRecordWindow(windowSamples);
@@ -15182,8 +15185,14 @@ namespace Enf.OcsFFT.App.Views
                 AppendPersistCarry(ch, view);   // all enabled channels paint the phosphor
             }
             if (profileChunk) drainProfile.Mark(4);
-            _measurements[ch].Add(chunk);
-            if (profileChunk) drainProfile.Mark(5);
+            if (profileChunk)
+            {
+                long waitTicks, heldTicks;
+                _measurements[ch].AddProfiled(chunk, out waitTicks, out heldTicks);
+                drainProfile.MeasurementLock(waitTicks, heldTicks);
+                drainProfile.Mark(5);
+            }
+            else _measurements[ch].Add(chunk);
             if (_mathTickBuf != null) MathTickAdd(ch, chunk, haveWireStart ? wireStart : -1, seamR65);   // R255-a: the math channel rides the same slices — R65: on the WIRE clock, epochs at the seams
             AppendDeepChunk(ch, chunk, seamR65);
             // R236: the per-tick measurement accumulator — Reset once per

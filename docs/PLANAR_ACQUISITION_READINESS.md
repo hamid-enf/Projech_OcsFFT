@@ -431,3 +431,39 @@ the extracted teardown and failed-start tests passed under the local CoreCLR 3.1
 is not a semantic WPF build. Four older targeted static checks still fail or
 error exactly as with the unchanged `HEAD` Scope source (with the other current
 workspace files held constant); the full static suite was not rerun.
+
+### Measurement extrema and follow-up profiling
+
+The later user report for the Debug build identified sampled drain wall time in
+`RunningMeasurements.Add`, but did not distinguish work inside the lock from
+waiting or descheduling. An earlier 2 MS/s report showed a 2 ms rolling window
+(4,000 samples/channel); the newer run's actual window still needs confirmation.
+Exact windows previously rescanned all slots for each extrema query. Their
+physical-slot blocks now cache minima/maxima and only touched blocks are
+rescanned, preserving the original slot-order tie behavior. For longer segmented
+windows, closed-segment extrema now use monotone queues instead of scanning the
+entire segment ring twice at each 1,024-sample adaptation cadence. Finite counts,
+moments, eviction/resize law and edge cadence are unchanged. Independent
+sample-level oracles test wrap, signed zero, non-finite samples, resize and
+reset for both shapes. These remove measurable work; they do not prove the
+cause of the reported end-to-end bottleneck.
+
+In one controlled before/after CoreCLR 3.1/Linux microbenchmark, the unoptimized
+compiler build at a 4,000-sample window went from 11.77 to 13.74 MS/s; at
+5,000,000 samples it went from 13.12 to 19.17 MS/s. The optimized build went
+from 54.22 to 68.91 MS/s and 35.74 to 88.33 MS/s respectively. These are
+single runs, with a steady synthetic sine and no concurrent readers; they are
+not Windows/.NET 10, WPF, device, or end-to-end results. Compiler optimization
+is not equivalent to testing an actual Windows Debug/Release application.
+`tools/MeasurementBenchmark` is a reproducible standalone microbenchmark,
+runnable from the repo root with `dotnet run --project tools/MeasurementBenchmark
+-c Release` (or Debug). Its results do not validate acquisition.
+
+When `OCSFFT_DRAIN_PROFILE=1`, the log now includes requested/effective
+measurement window sizes, plus sampled `measurement_lock_wait_ms` and
+`measurement_lock_held_ms`. Both are elapsed wall times, not CPU times; held
+time includes descheduling, and totals are only for sampled chunks. They help
+distinguish contention from time spent while holding the lock; neither proves
+what runs on the CPU or captures bridge, scheduler, rendering or network cost.
+Compare equivalent Release runs with profiling disabled and enabled. The planar
+compatibility bridge and estimated-index recording limitations remain in force.

@@ -301,6 +301,12 @@ namespace Enf.OcsFFT.Core.Signals
         // silent. Public: the caller's honest answer key.
         public const long RecWindowCap = 5000000;
         private double[] _recOpenBuf;
+        // Small exact windows are partitioned by physical buffer slot. Only
+        // blocks touched since the last query need rescanning. Slot order
+        // preserves the original strict-comparison tie behavior.
+        private const int ExactExtremaBlockSize = 64;
+        private double[] _exactBlockMin, _exactBlockMax;
+        private bool[] _exactBlockHas, _exactBlockDirty;
         private double _recOpenMin;
         private double _recOpenMax;
         private double _recOpenSum;
@@ -317,6 +323,10 @@ namespace Enf.OcsFFT.Core.Signals
         private int _segRingCap;
         private int _segRingHead;
         private int _segRingCount;
+        // Monotone queues of closed segment slots. Equal extrema stay in
+        // arrival order, matching the scan (including signed zero).
+        private int[] _segMinQueue, _segMaxQueue;
+        private int _segMinHead, _segMinTail, _segMaxHead, _segMaxTail;
         // R275 (the stale-edge guard): samples ADDED since the newest
         // up-crossing. A live tone keeps this under one period; a flat
         // stream grows it without bound; an idle stream (trigger waiting)
@@ -545,8 +555,11 @@ namespace Enf.OcsFFT.Core.Signals
             _edgeEpochFinite = 0;
             _recWindow = 0;     // R275: a full reset returns to the since-reset law
             _recOpenBuf = null;
+            _exactBlockMin = _exactBlockMax = null;
+            _exactBlockHas = _exactBlockDirty = null;
             _segMin = null;
             _segMax = null;
+            _segMinQueue = _segMaxQueue = null;
             _segSum = null;
             _segSumSq = null;
             _segEnd = null;
@@ -637,10 +650,12 @@ namespace Enf.OcsFFT.Core.Signals
                 _segSumSq = new double[_segRingCap];
                 _segEnd = new long[_segRingCap];
                 _segFinite = new long[_segRingCap];
+                InitSegmentExtrema();
             }
             else if (w > 0)
             {
                 _recOpenBuf = new double[(int)w];   // the exact sliding window (int-cast: an array index is int)
+                InitExactBlocks();
             }
         }
 
@@ -666,8 +681,11 @@ namespace Enf.OcsFFT.Core.Signals
                 // bounded by ExactWindowMax samples), or the shapeless
                 // first set.
                 _recOpenBuf = null;
+                _exactBlockMin = _exactBlockMax = null;
+                _exactBlockHas = _exactBlockDirty = null;
                 _segMin = null;
                 _segMax = null;
+                _segMinQueue = _segMaxQueue = null;
                 _segSum = null;
                 _segSumSq = null;
                 _segEnd = null;
@@ -716,6 +734,8 @@ namespace Enf.OcsFFT.Core.Signals
                     // RecordAdd's OWN arithmetic (the fresh-construction
                     // parity — the mirror's R4 proof)
                     _recOpenBuf = null;
+                    _exactBlockMin = _exactBlockMax = null;
+                    _exactBlockHas = _exactBlockDirty = null;
                     _segMin = null;
                     _segMax = null;
                     _segSum = null;
@@ -738,6 +758,7 @@ namespace Enf.OcsFFT.Core.Signals
                 // riding the kept count
                 _recOpenBuf = new double[(int)w];
                 Array.Copy(kept, _recOpenBuf, keep);
+                InitExactBlocks();
                 _segMin = null;
                 _segMax = null;
                 _segSum = null;
@@ -791,12 +812,15 @@ namespace Enf.OcsFFT.Core.Signals
             _segRingCap = newCap;
             _segRingHead = 0;
             _segRingCount = keepSegs;
+            InitSegmentExtrema();
+            for (int i = 0; i < keepSegs; i++) AddSegmentExtrema(i);
             while (_segRingCount > 0)
             {
                 long end = _segEnd[_segRingHead];
                 if (end <= _recTotal - _recWindow)
                 {
                     _segFiniteTotal -= _segFinite[_segRingHead];
+                    RemoveSegmentExtrema(_segRingHead);
                     _segRingHead = (_segRingHead + 1) % _segRingCap;
                     _segRingCount--;
                 }
@@ -837,6 +861,9 @@ namespace Enf.OcsFFT.Core.Signals
             _recOpenSumSq = 0;
             _segRingHead = 0;
             _segRingCount = 0;
+            _segMinHead = _segMinTail = _segMaxHead = _segMaxTail = 0;
+            if (_exactBlockDirty != null)
+                for (int i = 0; i < _exactBlockDirty.Length; i++) _exactBlockDirty[i] = true;
         }
 
         /// <summary>R276 (the wire-swap law): runs on the fixed internal
@@ -1056,6 +1083,21 @@ namespace Enf.OcsFFT.Core.Signals
                 {
                     AddSample(samples[i]);
                 }
+            }
+        }
+
+        /// <summary>Diagnostic equivalent of Add. Times are Stopwatch ticks
+        /// and include descheduling, not just CPU. Use only on sampled chunks.</summary>
+        public void AddProfiled(double[] samples, out long waitTicks, out long heldTicks)
+        {
+            if (samples == null) throw new ArgumentNullException("samples");
+            long before = System.Diagnostics.Stopwatch.GetTimestamp();
+            lock (_gate)
+            {
+                long acquired = System.Diagnostics.Stopwatch.GetTimestamp();
+                waitTicks = acquired - before;
+                for (int i = 0; i < samples.Length; i++) AddSample(samples[i]);
+                heldTicks = System.Diagnostics.Stopwatch.GetTimestamp() - acquired;
             }
         }
 
@@ -1478,6 +1520,73 @@ namespace Enf.OcsFFT.Core.Signals
         // window instead of 8 MB, documented in the header, never silent).
         // ------------------------------------------------------------------
 
+        private void InitExactBlocks()
+        {
+            int blocks = (_recOpenBuf.Length + ExactExtremaBlockSize - 1) / ExactExtremaBlockSize;
+            _exactBlockMin = new double[blocks]; _exactBlockMax = new double[blocks];
+            _exactBlockHas = new bool[blocks]; _exactBlockDirty = new bool[blocks];
+            for (int i = 0; i < blocks; i++) _exactBlockDirty[i] = true;
+        }
+
+        private void RefreshExactBlocks()
+        {
+            int live = (int)_recOpenCount;
+            for (int b = 0; b < _exactBlockDirty.Length; b++)
+            {
+                if (!_exactBlockDirty[b]) continue;
+                int start = b * ExactExtremaBlockSize;
+                int end = Math.Min(start + ExactExtremaBlockSize, live);
+                bool has = false; double min = 0, max = 0;
+                for (int i = start; i < end; i++)
+                {
+                    double v = _recOpenBuf[i];
+                    if (double.IsNaN(v)) continue;
+                    if (!has) { min = max = v; has = true; }
+                    else { if (v < min) min = v; if (v > max) max = v; }
+                }
+                _exactBlockHas[b] = has; _exactBlockMin[b] = min; _exactBlockMax[b] = max;
+                _exactBlockDirty[b] = false;
+            }
+        }
+
+        private void InitSegmentExtrema()
+        {
+            _segMinQueue = new int[_segRingCap + 1];
+            _segMaxQueue = new int[_segRingCap + 1];
+            _segMinHead = _segMinTail = _segMaxHead = _segMaxTail = 0;
+        }
+
+        private void AddSegmentExtrema(int slot)
+        {
+            if (_segFinite[slot] == 0) return;
+            int cap = _segMinQueue.Length;
+            while (_segMinHead != _segMinTail)
+            {
+                int last = _segMinTail == 0 ? cap - 1 : _segMinTail - 1;
+                if (_segMin[_segMinQueue[last]] <= _segMin[slot]) break;
+                _segMinTail = last;
+            }
+            _segMinQueue[_segMinTail] = slot;
+            if (++_segMinTail == cap) _segMinTail = 0;
+            while (_segMaxHead != _segMaxTail)
+            {
+                int last = _segMaxTail == 0 ? cap - 1 : _segMaxTail - 1;
+                if (_segMax[_segMaxQueue[last]] >= _segMax[slot]) break;
+                _segMaxTail = last;
+            }
+            _segMaxQueue[_segMaxTail] = slot;
+            if (++_segMaxTail == cap) _segMaxTail = 0;
+        }
+
+        private void RemoveSegmentExtrema(int slot)
+        {
+            int cap = _segMinQueue.Length;
+            if (_segMinHead != _segMinTail && _segMinQueue[_segMinHead] == slot)
+                if (++_segMinHead == cap) _segMinHead = 0;
+            if (_segMaxHead != _segMaxTail && _segMaxQueue[_segMaxHead] == slot)
+                if (++_segMaxHead == cap) _segMaxHead = 0;
+        }
+
         /// <summary>Feed one sample to the windowed record.</summary>
         private void RecordAdd(double sample)
         {
@@ -1498,6 +1607,7 @@ namespace Enf.OcsFFT.Core.Signals
                     }
                 }
                 _recOpenBuf[slot] = sample;
+                _exactBlockDirty[slot / ExactExtremaBlockSize] = true;
                 if (finite)
                 {
                     _recOpenSum += sample;
@@ -1544,7 +1654,11 @@ namespace Enf.OcsFFT.Core.Signals
             if (_recOpenCount == RecSegment)
             {
                 int tail = (_segRingHead + _segRingCount) % _segRingCap;
-                if (_segRingCount == _segRingCap) _segFiniteTotal -= _segFinite[tail];
+                if (_segRingCount == _segRingCap)
+                {
+                    _segFiniteTotal -= _segFinite[tail];
+                    RemoveSegmentExtrema(tail);
+                }
                 _segFiniteTotal += _recOpenFiniteCount;
                 _segMin[tail] = _recOpenMin;
                 _segMax[tail] = _recOpenMax;
@@ -1552,6 +1666,7 @@ namespace Enf.OcsFFT.Core.Signals
                 _segSumSq[tail] = _recOpenSumSq;
                 _segFinite[tail] = _recOpenFiniteCount;
                 _segEnd[tail] = _recTotal + 1;
+                AddSegmentExtrema(tail);
                 if (_segRingCount < _segRingCap) _segRingCount++;
                 else _segRingHead = (_segRingHead + 1) % _segRingCap;
                 _recOpenCount = 0;
@@ -1566,6 +1681,7 @@ namespace Enf.OcsFFT.Core.Signals
                 if (end <= _recTotal - _recWindow)
                 {
                     _segFiniteTotal -= _segFinite[_segRingHead];
+                    RemoveSegmentExtrema(_segRingHead);
                     _segRingHead = (_segRingHead + 1) % _segRingCap;
                     _segRingCount--;
                 }
@@ -1590,32 +1706,19 @@ namespace Enf.OcsFFT.Core.Signals
             if (RecordCount() == 0) return 0.0;
             bool has = false;
             double m = 0;
-            for (int i = 0; i < _segRingCount; i++)
+            if (_segMinHead != _segMinTail)
             {
-                int idx = (_segRingHead + i) % _segRingCap;
-                if (_segFinite[idx] == 0) continue;
-                if (!has || _segMin[idx] < m)
-                {
-                    m = _segMin[idx];
-                    has = true;
-                }
+                m = _segMin[_segMinQueue[_segMinHead]];
+                has = true;
             }
             if (_recOpenBuf != null)
             {
-                // the exact shape: the live samples are the buffer's first
-                // _recOpenCount slots while the run is younger than W, and
-                // every slot once the window is full (slot = index mod W —
-                // time order is irrelevant to a minimum)
-                int live = (int)(_recOpenCount < _recOpenBuf.Length ? _recOpenCount : _recOpenBuf.Length);
-                for (int i = 0; i < live; i++)
+                RefreshExactBlocks();
+                for (int b = 0; b < _exactBlockHas.Length; b++)
                 {
-                    double v = _recOpenBuf[i];
-                    if (double.IsNaN(v)) continue;
-                    if (!has || v < m)
-                    {
-                        m = v;
-                        has = true;
-                    }
+                    if (!_exactBlockHas[b]) continue;
+                    double v = _exactBlockMin[b];
+                    if (!has || v < m) { m = v; has = true; }
                 }
             }
             else if (_recOpenFiniteCount > 0)
@@ -1635,28 +1738,19 @@ namespace Enf.OcsFFT.Core.Signals
             if (RecordCount() == 0) return 0.0;
             bool has = false;
             double m = 0;
-            for (int i = 0; i < _segRingCount; i++)
+            if (_segMaxHead != _segMaxTail)
             {
-                int idx = (_segRingHead + i) % _segRingCap;
-                if (_segFinite[idx] == 0) continue;
-                if (!has || _segMax[idx] > m)
-                {
-                    m = _segMax[idx];
-                    has = true;
-                }
+                m = _segMax[_segMaxQueue[_segMaxHead]];
+                has = true;
             }
             if (_recOpenBuf != null)
             {
-                int live = (int)(_recOpenCount < _recOpenBuf.Length ? _recOpenCount : _recOpenBuf.Length);
-                for (int i = 0; i < live; i++)
+                RefreshExactBlocks();
+                for (int b = 0; b < _exactBlockHas.Length; b++)
                 {
-                    double v = _recOpenBuf[i];
-                    if (double.IsNaN(v)) continue;
-                    if (!has || v > m)
-                    {
-                        m = v;
-                        has = true;
-                    }
+                    if (!_exactBlockHas[b]) continue;
+                    double v = _exactBlockMax[b];
+                    if (!has || v > m) { m = v; has = true; }
                 }
             }
             else if (_recOpenFiniteCount > 0)

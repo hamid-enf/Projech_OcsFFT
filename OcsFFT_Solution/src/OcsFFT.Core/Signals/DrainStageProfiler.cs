@@ -11,7 +11,7 @@ namespace Enf.OcsFFT.Core.Signals
     {
         public const int StageCount = 7;
         private static readonly string[] Names = { "setup", "frontend", "acquire_and_taps", "transform", "mirror", "measurements", "deep_and_tick" };
-        private readonly long[] _chunks, _sampled, _samples;
+        private readonly long[] _chunks, _sampled, _samples, _measurementWait, _measurementHeld;
         private readonly long[,] _ticks;
         private readonly int _period;
         private readonly Func<long> _clock;
@@ -28,6 +28,7 @@ namespace Enf.OcsFFT.Core.Signals
             _period = period; _clock = clock; _frequency = frequency;
             _chunks = new long[channels]; _sampled = new long[channels]; _samples = new long[channels];
             _ticks = new long[channels, StageCount];
+            _measurementWait = new long[channels]; _measurementHeld = new long[channels];
         }
 
         public DrainStageProfiler(int channels) : this(channels, 16, Stopwatch.GetTimestamp, Stopwatch.Frequency) { }
@@ -55,6 +56,16 @@ namespace Enf.OcsFFT.Core.Signals
             _last = now;
         }
 
+        // Uses Stopwatch ticks (the production profiler clock). Kept separate
+        // from stage totals so waiting is not mistaken for processing CPU.
+        public void MeasurementLock(long waitTicks, long heldTicks)
+        {
+            if (_currentChannel < 0) return;
+            if (waitTicks < 0 || heldTicks < 0) throw new ArgumentOutOfRangeException("waitTicks");
+            _measurementWait[_currentChannel] += waitTicks;
+            _measurementHeld[_currentChannel] += heldTicks;
+        }
+
         public string Report()
         {
             var sb = new StringBuilder("Planar drain sampled wall-time (every ");
@@ -67,6 +78,10 @@ namespace Enf.OcsFFT.Core.Signals
                 for (int i = 0; i < StageCount; i++)
                     sb.Append(' ').Append(Names[i]).Append("_ms=")
                         .Append((1000.0 * _ticks[ch, i] / _frequency).ToString("F2", CultureInfo.InvariantCulture));
+                sb.Append(" measurement_lock_wait_ms=")
+                    .Append((1000.0 * _measurementWait[ch] / System.Diagnostics.Stopwatch.Frequency).ToString("F2", CultureInfo.InvariantCulture))
+                    .Append(" measurement_lock_held_ms=")
+                    .Append((1000.0 * _measurementHeld[ch] / System.Diagnostics.Stopwatch.Frequency).ToString("F2", CultureInfo.InvariantCulture));
                 sb.Append("; ");
             }
             return sb.ToString();
