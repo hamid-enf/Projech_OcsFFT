@@ -1059,6 +1059,43 @@ namespace Enf.OcsFFT.Core.Signals
             }
         }
 
+        /// <summary>
+        /// The rolling acquisition's per-tick Vpp accumulator needs only
+        /// finite-sample count and extrema. It must not run the full edge,
+        /// frequency, duty and transition instrument a second time for the
+        /// same slice. This fast path is intentionally limited to the
+        /// non-windowed scratch meter used by RecordAcquisitionVpp.
+        /// </summary>
+        internal void AddExtremaOnly(double[] samples)
+        {
+            if (samples == null) throw new ArgumentNullException("samples");
+            lock (_gate)
+            {
+                if (_recWindow > 0)
+                    throw new InvalidOperationException(
+                        "AddExtremaOnly is valid only for a per-tick, non-windowed Vpp meter.");
+
+                for (int i = 0; i < samples.Length; i++)
+                {
+                    double sample = samples[i];
+                    if (double.IsNaN(sample) || double.IsInfinity(sample))
+                        continue;
+
+                    if (_count == 0)
+                    {
+                        _min = sample;
+                        _max = sample;
+                    }
+                    else
+                    {
+                        if (sample < _min) _min = sample;
+                        if (sample > _max) _max = sample;
+                    }
+                    _count++;
+                }
+            }
+        }
+
         /// <summary>Feed a captured window at its output-grid position.
         /// Only exactly adjacent windows are continuous observations. A gap
         /// may hide any number of edges; an overlap repeats old samples.
