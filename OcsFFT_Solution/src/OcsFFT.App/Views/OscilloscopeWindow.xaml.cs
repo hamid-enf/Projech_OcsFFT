@@ -18729,20 +18729,16 @@ namespace Enf.OcsFFT.App.Views
                             ? " stall=" + stallHides.ToString(CultureInfo.InvariantCulture)
                               + "/" + stallRejoins.ToString(CultureInfo.InvariantCulture)   // R282at-B11: the stall's own record (frozen lines hidden / rejoins healed this second)
                             : "")
-                        // R282ag (his standing ask — «هر پارامتری که شک
-                        // داری توی لاگ بذارش که با حدس و گمان نری»): the
-                        // full-diagnostic bracket. tk= the ACTUAL tick
-                        // count this second (the timer says 16 ms; tk=
-                        // names the real rate the UI thread gave); yld=
-                        // the snapshot law's honest yields; boxs= the box
-                        // deaths; xe= each channel's drawn edge behind the
-                        // run's live edge IN ms (the "CH1 falls behind"
-                        // number, per channel, at census time); ep= each
-                        // channel's mirror EPOCH count (the hole history —
-                        // an unexplained blink checks here first); sinc=
-                        // the sinc factor; fft= the live tap (the FFT load
-                        // correlation he reported). Every number the next
-                        // hunt needs, on the line, every second.
+                        // R282ag / R766: the full-diagnostic bracket.
+                        // tk= is the completed drain-worker tick count over
+                        // dsec= (the worker-owned interval), NOT the UI
+                        // census interval cint=. yld= the snapshot law's
+                        // honest yields; boxs= the box deaths; xe= each
+                        // channel's drawn edge behind the run's live edge;
+                        // ep= each channel's mirror EPOCH count; sinc= the
+                        // sinc factor; fft= the live tap. Keep the separate
+                        // windows explicit when comparing pull= with drain
+                        // utilization.
                         + " tk=" + stats.DmsCount.ToString(CultureInfo.InvariantCulture)   // worker-window tick count
                         + " dsec=" + stats.Seconds.ToString("F2", CultureInfo.InvariantCulture) + "s"
                         + " yld=" + stats.YieldCount.ToString(CultureInfo.InvariantCulture)   // R282at A5: the block
