@@ -2073,7 +2073,6 @@ namespace Enf.OcsFFT.Core
             // Only a sibling pull in the current round-robin rotation counts.
             var lockstepGroup = new System.Collections.Generic.List<int> { 0, 1 };
             bool[] lockstepMembers = { true, true };
-            bool[] fairPassProgress = { true, true };
             bool[] rotationProgress = { false, false };
             SelfTest.Check(!StreamDrain.HasLockstepSiblingProgress(
                     lockstepGroup, lockstepMembers, rotationProgress, 0),
