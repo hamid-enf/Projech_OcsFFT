@@ -3340,6 +3340,10 @@ namespace Enf.OcsFFT.Transport
         private long _hostConvertCount, _hostConvertTicks, _hostConvertMaxTicks;
         private long _hostDataCallbackCount, _hostDataCallbackTicks, _hostDataCallbackMaxTicks;
         private long _hostTapCallbackCount, _hostTapCallbackTicks, _hostTapCallbackMaxTicks;
+        private long _hostGateWaitCount, _hostGateWaitTicks, _hostGateWaitMaxTicks;
+        private long _hostRawCallbackCount, _hostRawCallbackTicks, _hostRawCallbackMaxTicks;
+        private long _hostEmitFrameCount, _hostEmitFrameTicks, _hostEmitFrameMaxTicks;
+        private long _hostFramesEmitted, _hostSamplesPerChannel;
 
         private void BeginHostProfile()
         {
@@ -3355,6 +3359,17 @@ namespace Enf.OcsFFT.Transport
             Interlocked.Exchange(ref _hostTapCallbackCount, 0);
             Interlocked.Exchange(ref _hostTapCallbackTicks, 0);
             Interlocked.Exchange(ref _hostTapCallbackMaxTicks, 0);
+            Interlocked.Exchange(ref _hostGateWaitCount, 0);
+            Interlocked.Exchange(ref _hostGateWaitTicks, 0);
+            Interlocked.Exchange(ref _hostGateWaitMaxTicks, 0);
+            Interlocked.Exchange(ref _hostRawCallbackCount, 0);
+            Interlocked.Exchange(ref _hostRawCallbackTicks, 0);
+            Interlocked.Exchange(ref _hostRawCallbackMaxTicks, 0);
+            Interlocked.Exchange(ref _hostEmitFrameCount, 0);
+            Interlocked.Exchange(ref _hostEmitFrameTicks, 0);
+            Interlocked.Exchange(ref _hostEmitFrameMaxTicks, 0);
+            Interlocked.Exchange(ref _hostFramesEmitted, 0);
+            Interlocked.Exchange(ref _hostSamplesPerChannel, 0);
             Volatile.Write(ref _hostProfileActive, 1);
         }
 
@@ -3391,10 +3406,24 @@ namespace Enf.OcsFFT.Transport
         {
             if (Interlocked.Exchange(ref _hostProfileActive, 0) == 0) return null;
             return "ENF HOST PROFILE — " + (reason ?? "end")
+                + "; " + FormatHostTiming("gate_wait",
+                    Interlocked.Read(ref _hostGateWaitCount),
+                    Interlocked.Read(ref _hostGateWaitTicks),
+                    Interlocked.Read(ref _hostGateWaitMaxTicks))
                 + "; " + FormatHostTiming("parse_frame",
                     Interlocked.Read(ref _hostParseBuildCount),
                     Interlocked.Read(ref _hostParseBuildTicks),
                     Interlocked.Read(ref _hostParseBuildMaxTicks))
+                + "; " + FormatHostTiming("emit_frame",
+                    Interlocked.Read(ref _hostEmitFrameCount),
+                    Interlocked.Read(ref _hostEmitFrameTicks),
+                    Interlocked.Read(ref _hostEmitFrameMaxTicks))
+                + "; frames=" + Interlocked.Read(ref _hostFramesEmitted)
+                + "; samples_per_channel=" + Interlocked.Read(ref _hostSamplesPerChannel)
+                + "; " + FormatHostTiming("raw_callback",
+                    Interlocked.Read(ref _hostRawCallbackCount),
+                    Interlocked.Read(ref _hostRawCallbackTicks),
+                    Interlocked.Read(ref _hostRawCallbackMaxTicks))
                 + "; " + FormatHostTiming("conversion",
                     Interlocked.Read(ref _hostConvertCount),
                     Interlocked.Read(ref _hostConvertTicks),
@@ -3504,8 +3533,14 @@ namespace Enf.OcsFFT.Transport
             long pendingGapAxis = 0;
             long parseFrameElapsedTicks = 0;
             bool pendingGapMeasured = false, pendingGapQuantized = false, pendingGapSaturated = false;
+            long gateWaitStartTicks = Volatile.Read(ref _hostProfileActive) != 0
+                ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
             lock (_gate)
             {
+                if (gateWaitStartTicks != 0)
+                    RecordHostTiming(ref _hostGateWaitCount, ref _hostGateWaitTicks,
+                        ref _hostGateWaitMaxTicks,
+                        System.Diagnostics.Stopwatch.GetTimestamp() - gateWaitStartTicks);
                 // Start after acquiring _gate so lock-wait time is not charged
                 // to the parser/frame-build stage.
                 long parseFrameStartTicks = Volatile.Read(ref _hostProfileActive) != 0
@@ -4164,6 +4199,8 @@ namespace Enf.OcsFFT.Transport
 
     private void EmitFrame(PendingFrame pending)
         {
+            long emitFrameStartTicks = Volatile.Read(ref _hostProfileActive) != 0
+                ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
             AcquisitionRequest request = _request;
             if (request == null || pending.Channels == null) return;
             var deviceFrame = new DeviceFrame
@@ -4202,6 +4239,8 @@ namespace Enf.OcsFFT.Transport
                     pending.Channels, pending.RawChannels);
                 for (int i = 0; i < rawObservers.Length; i++)
                 {
+                    long rawCallbackStartTicks = Volatile.Read(ref _hostProfileActive) != 0
+                        ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                     try { rawObservers[i](this, rawArgs); }
                     catch (Exception ex)
                     {
@@ -4209,6 +4248,13 @@ namespace Enf.OcsFFT.Transport
                         if (faults == 1 || (faults != long.MaxValue && faults % 1000 == 0))
                             Enf.OcsFFT.Core.Log.Error("ENF raw ADC consumer fault #" + faults, ex);
                         if (rawFault == null) rawFault = ex;
+                    }
+                    finally
+                    {
+                        if (rawCallbackStartTicks != 0)
+                            RecordHostTiming(ref _hostRawCallbackCount, ref _hostRawCallbackTicks,
+                                ref _hostRawCallbackMaxTicks,
+                                System.Diagnostics.Stopwatch.GetTimestamp() - rawCallbackStartTicks);
                     }
                 }
             }
@@ -4431,9 +4477,14 @@ namespace Enf.OcsFFT.Transport
                 });
             }
             if (conversionStartTicks != 0)
+            {
                 RecordHostTiming(ref _hostConvertCount, ref _hostConvertTicks,
                     ref _hostConvertMaxTicks,
                     System.Diagnostics.Stopwatch.GetTimestamp() - conversionStartTicks);
+                Interlocked.Increment(ref _hostFramesEmitted);
+                if (deviceFrame.Channels.Count > 0 && deviceFrame.Channels[0].Analog != null)
+                    Interlocked.Add(ref _hostSamplesPerChannel, deviceFrame.Channels[0].Analog.Length);
+            }
             EventHandler<DeviceDataEventArgs>[] handlers = _dataHandlerSnapshot;
             if (handlers.Length != 0)
             {
@@ -4480,6 +4531,10 @@ namespace Enf.OcsFFT.Transport
             // observers were served. An archive fault must not suppress the
             // waveform and then disappear behind a misleading empty frame.
             if (rawFault != null) FireError("RawAdcAvailable consumer failed: " + rawFault.Message, rawFault);
+            if (emitFrameStartTicks != 0)
+                RecordHostTiming(ref _hostEmitFrameCount, ref _hostEmitFrameTicks,
+                    ref _hostEmitFrameMaxTicks,
+                    System.Diagnostics.Stopwatch.GetTimestamp() - emitFrameStartTicks);
         }
 
         /// <summary>The live i16 buffer of ONE channel of the running
