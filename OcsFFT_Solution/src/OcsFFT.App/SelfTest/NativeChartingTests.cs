@@ -97,9 +97,42 @@ namespace Enf.OcsFFT.App
             UniformStaticBuckets();
             AutoSweepBounds();
             SharedTimeAxisCursor();
+            RunningMeasurementExtremaOnly();
             LiveFftSnapshotOwnership();
             NativeHeatmapFacade();
             MeasuredAuditInputs();
+        }
+
+        private static void RunningMeasurementExtremaOnly()
+        {
+            double[] samples =
+            {
+                -3.0, 0.5, 2.0, double.NaN, 7.0,
+                double.PositiveInfinity, -2.0, 1.0
+            };
+            var full = new Enf.OcsFFT.Core.Signals.RunningMeasurements();
+            var extrema = new Enf.OcsFFT.Core.Signals.RunningMeasurements();
+            full.Add(samples);
+            extrema.AddExtremaOnly(samples);
+
+            bool sameVpp = full.Count == extrema.Count
+                && full.Vpp == extrema.Vpp
+                && full.Vpp == 10.0;
+
+            var windowed = new Enf.OcsFFT.Core.Signals.RunningMeasurements();
+            windowed.SetRecordWindow(4);
+            bool rejectsWindowed = false;
+            try
+            {
+                windowed.AddExtremaOnly(samples);
+            }
+            catch (InvalidOperationException)
+            {
+                rejectsWindowed = true;
+            }
+
+            CoreSelfTest.Check(sameVpp && rejectsWindowed,
+                "per-tick extrema-only metering matches full Count/Vpp including non-finite samples and refuses rolling-window misuse");
         }
 
         private static void SharedTimeAxisCursor()
