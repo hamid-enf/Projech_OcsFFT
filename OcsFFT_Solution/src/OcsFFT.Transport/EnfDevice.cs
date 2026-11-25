@@ -29,11 +29,11 @@
 //
 // Data path: the socket reader copies pinned UDP datagrams into a bounded
 // preallocated FIFO. A dedicated single consumer feeds EnfStreamParser in
-// arrival order; each live-session datagram becomes ONE MULTI-CHANNEL
-// DeviceFrame (R251: every selected channel rides the same sample grid),
-// fired in FirstSampleIndex order. The START prefix is replayed on the START
-// caller's thread before Start returns. Each datagram's samples are emitted
-// or dropped whole — the parser never carries samples across datagrams.
+// arrival order. Parsed sample frames then enter a second bounded, ordered
+// output FIFO; one worker performs conversion and consumer callbacks without
+// holding the UDP dispatcher. Frame and EOS order is preserved. The START
+// prefix is replayed on the START caller's thread before Start returns; the
+// parser never carries samples across datagrams.
 // =====================================================================
 
 using System;
@@ -1481,8 +1481,9 @@ namespace Enf.OcsFFT.Transport
             for (int i = 0; i < list.Length; i++) snapshot[i] = (EventHandler<DeviceDataEventArgs>)list[i];
             _dataHandlerSnapshot = snapshot;
         }
-        /// <summary>Optional RAW-only pre-calibration observer. Executes on
-        /// the receiver thread. Consumers must copy codes synchronously to
+        /// <summary>Optional RAW-only pre-calibration observer. On the UDP
+        /// path it executes on the ordered frame-output worker, not the socket
+        /// or parser thread. Consumers must copy codes synchronously to
         /// a bounded nonblocking queue, NEVER write a file or draw here.
         /// No observer is attached by default; this is NOT an acquisition
         /// integrity guarantee until lifecycle/wire accounting is wired.</summary>
@@ -1543,15 +1544,15 @@ namespace Enf.OcsFFT.Transport
         public event EventHandler<DeviceErrorEventArgs> Error;
 
         /// <summary>R280 (the hardware-FFT parity): one event per 0xFC
-        /// FFT-results datagram the board streams. Raised on the receive
-        /// pump thread — the panel marshals to its own thread.</summary>
+        /// FFT-results datagram the board streams. On UDP it is raised by
+        /// the ordered frame-output worker — the panel marshals to its own thread.</summary>
         public event EventHandler<EnfFftResultsEventArgs> FftResultsReceived;
 
         /// <summary>GPT-F03 (the external audit's EOS item): the board's
         /// END_OF_SESSION — its own produced/sent truth for the session,
         /// in the FIRMWARE's shape (chunk len 8; the SID from the datagram
-        /// header). Raised on the receive pump thread beside the frames;
-        /// the wire line beside it reconciles the host's counters against
+        /// header). On UDP it is raised by the ordered frame-output worker
+        /// after earlier frame callbacks; the wire line beside it reconciles
         /// the board's own count (the old shape never read the chunk at
         /// all — the real device's EOS was counted garbage).</summary>
         public event Action<EnfEndOfSession> EndOfSessionReceived;
@@ -3137,14 +3138,6 @@ namespace Enf.OcsFFT.Transport
                     if (_state == DeviceState.Streaming || _state == DeviceState.Armed)
                         _state = DeviceState.Idle;
                 }
-                // Recovery/replay is retired before the output barrier so no
-                // late repair can enqueue a frame after the archive verdict.
-                StopOrderedRecovery();
-                if (!WaitForFramePipelineIdle(5000))
-                {
-                    lock (_gate) { _wireAxisEstimated = true; }
-                    Enf.OcsFFT.Core.Log.Warn("ENF frame-output pipeline did not drain within 5 s after STOP; host delivery is unconfirmed.");
-                }
                 if (LastFinals.WideValid)
                 {
                     ulong txDrop = LastFinals.Dropped64 >= LastFinals.DmaOverruns64
@@ -3239,7 +3232,17 @@ namespace Enf.OcsFFT.Transport
             {
                 // Keep the lifecycle lease through state/final publication;
                 // no new Open/Configure/START may overtake its cleanup.
-                try { StopOrderedRecovery(); }
+                try
+                {
+                    // Stop/replay must be retired before the output fence so
+                    // no recovery worker can enqueue after the queue is idle.
+                    StopOrderedRecovery();
+                    if (!WaitForFramePipelineIdle(5000))
+                    {
+                        lock (_gate) { _wireAxisEstimated = true; }
+                        Enf.OcsFFT.Core.Log.Warn("ENF frame-output pipeline did not drain within 5 s after STOP; host delivery is unconfirmed.");
+                    }
+                }
                 finally
                 {
                     UdpDatagramSource ingressDiagnostics = _stream as UdpDatagramSource;
@@ -3654,11 +3657,7 @@ namespace Enf.OcsFFT.Transport
                 if (_frameOutputStopRequested || _frameOutputThread == null
                     || !_frameOutputThread.IsAlive)
                 {
-                    if (batch.Frames != null)
-                    {
-                        foreach (PendingFrame frame in batch.Frames)
-                            ReturnRawFrameBuffers(frame);
-                    }
+                    if (batch.HasFrame) ReturnRawFrameBuffers(batch.Frame);
                     throw new InvalidOperationException("ENF frame-output worker is not accepting batches.");
                 }
 
@@ -3744,14 +3743,11 @@ namespace Enf.OcsFFT.Transport
 
         private void ProcessFrameOutputBatch(FrameOutputBatch batch)
         {
-            if (batch.Frames != null)
+            if (batch.HasFrame)
             {
-                foreach (PendingFrame frame in batch.Frames)
-                {
-                    try { EmitFrame(frame); }
-                    catch (Exception ex) { RecordFrameOutputFault(ex); }
-                    finally { ReturnRawFrameBuffers(frame); }
-                }
+                try { EmitFrame(batch.Frame); }
+                catch (Exception ex) { RecordFrameOutputFault(ex); }
+                finally { ReturnRawFrameBuffers(batch.Frame); }
             }
 
             if (batch.RunIntegrityFault != null)
@@ -3878,7 +3874,8 @@ namespace Enf.OcsFFT.Transport
                 PublishWireLine(wireTap, DescribeDatagram(dgram, length));
             }
 
-            List<PendingFrame> frames = null;
+            PendingFrame pendingFrame = default(PendingFrame);
+            bool hasPendingFrame = false;
             List<EnfCtlResponse> responses = null;
             EnfStats stats = null;
             string runIntegrityFault = null;
@@ -4246,17 +4243,15 @@ namespace Enf.OcsFFT.Transport
                                 }
                             }
                             SumWindowsEmitted += count;
-                            frames = new List<PendingFrame>
+                            pendingFrame = new PendingFrame
                             {
-                                new PendingFrame
-                                {
-                                    FirstSampleIndex = _sessionWireIndex,   // GPT-F01: the honest axis (emitted + gaps)
-                                    SampleIndexEstimated = _wireAxisEstimated,
-                                    Channels = sessionChannels,
-                                    SumChannels = sumChannels,
-                                    SumK = DecimK
-                                }
+                                FirstSampleIndex = _sessionWireIndex,   // GPT-F01: the honest axis (emitted + gaps)
+                                SampleIndexEstimated = _wireAxisEstimated,
+                                Channels = sessionChannels,
+                                SumChannels = sumChannels,
+                                SumK = DecimK
                             };
+                            hasPendingFrame = true;
                             _sessionEmitted = AddPackedSamples(_sessionEmitted, count);
                             _sessionWireIndex += count;
                         }
@@ -4282,26 +4277,24 @@ namespace Enf.OcsFFT.Transport
                                 ChannelSamples(sessionChannelBytes[i])
                                     .CopyTo(before[i], rawChannels[i], 0, count);
                             }
-                            frames = new List<PendingFrame>
+                            pendingFrame = new PendingFrame
                             {
-                                new PendingFrame
-                                {
-                                    FirstSampleIndex = _sessionWireIndex,   // GPT-F01: the honest axis (emitted + gaps)
-                                    SampleIndexEstimated = _wireAxisEstimated,
-                                    Channels = sessionChannels,
-                                    RawChannels = rawChannels,
-                                    // Snapshot the verified RUN metadata before
-                                    // EmitFrame leaves the device gate; a later
-                                    // STOP/configure cannot relabel old codes.
-                                    RawTransfer = _config != null && _config.Transfer == EnfProtocol.TmRaw,
-                                    ResolutionBits = _config == null ? 0 : _config.ResolutionBits,
-                                    RawRateHz = _effectiveSampleRateHz,
-                                    // EmitFrame runs outside _gate; capture this
-                                    // accepted datagram's format now, before a
-                                    // later packet can replace LastAccepted.
-                                    RawI8 = _parser.LastAccepted.Format == EnfProtocol.FmtI8
-                                }
+                                FirstSampleIndex = _sessionWireIndex,   // GPT-F01: the honest axis (emitted + gaps)
+                                SampleIndexEstimated = _wireAxisEstimated,
+                                Channels = sessionChannels,
+                                RawChannels = rawChannels,
+                                // Snapshot the verified RUN metadata before
+                                // EmitFrame leaves the device gate; a later
+                                // STOP/configure cannot relabel old codes.
+                                RawTransfer = _config != null && _config.Transfer == EnfProtocol.TmRaw,
+                                ResolutionBits = _config == null ? 0 : _config.ResolutionBits,
+                                RawRateHz = _effectiveSampleRateHz,
+                                // EmitFrame runs outside _gate; capture this
+                                // accepted datagram's format now, before a
+                                // later packet can replace LastAccepted.
+                                RawI8 = _parser.LastAccepted.Format == EnfProtocol.FmtI8
                             };
+                            hasPendingFrame = true;
                             _sessionEmitted = AddPackedSamples(_sessionEmitted, count);
                             _sessionWireIndex += count;
                         }
@@ -4352,14 +4345,15 @@ namespace Enf.OcsFFT.Transport
             if (timestampWireLine != null && wireTap.Length != 0) PublishWireLine(wireTap, timestampWireLine);
             if (fractionalGapWireLine != null && wireTap.Length != 0) PublishWireLine(wireTap, fractionalGapWireLine);
             if (indexFaultMessage != null) PublishError(indexFaultMessage, null);
-            bool hasFrameOutput = (frames != null && frames.Count != 0)
+            bool hasFrameOutput = hasPendingFrame
                 || runIntegrityFault != null || fftEvents != null
                 || eos != null || gapWireLine != null;
             if (hasFrameOutput)
             {
                 DeliverFrameOutputBatch(new FrameOutputBatch
                 {
-                    Frames = frames,
+                    Frame = pendingFrame,
+                    HasFrame = hasPendingFrame,
                     RunIntegrityFault = runIntegrityFault,
                     FftEvents = fftEvents,
                     EndOfSession = eos,
@@ -5905,7 +5899,8 @@ namespace Enf.OcsFFT.Transport
 
         private struct FrameOutputBatch
         {
-            public List<PendingFrame> Frames;
+            public PendingFrame Frame;
+            public bool HasFrame;
             public string RunIntegrityFault;
             public List<EnfFftResults> FftEvents;
             public EnfEndOfSession EndOfSession;
