@@ -87,9 +87,9 @@ namespace Enf.OcsFFT.Transport
         }
 
         private void CommitOrderedLocked(byte[] packet, int length, bool alreadyCounted,
-                                         byte sid, uint dseq)
+                                         byte sid, uint dseq, bool synchronousOutput)
         {
-            OnDatagramCore(packet, length, alreadyCounted);
+            OnDatagramCore(packet, length, alreadyCounted, synchronousOutput);
             if (!_lastOrderedFeedAccepted || _lastOrderedFeedSid != sid
                 || _lastOrderedFeedDseq != dseq)
             {
@@ -110,7 +110,7 @@ namespace Enf.OcsFFT.Transport
             {
                 uint next = _repairNext;
                 _repairPending.Remove(next);
-                OnDatagramCore(held.Bytes, held.Bytes.Length, held.Counted);
+                OnDatagramCore(held.Bytes, held.Bytes.Length, held.Counted, synchronousOutput);
                 if (!_lastOrderedFeedAccepted || _lastOrderedFeedSid != sid
                     || _lastOrderedFeedDseq != next)
                 {
@@ -125,23 +125,24 @@ namespace Enf.OcsFFT.Transport
             Monitor.PulseAll(_repairGate);
         }
 
-        private void OnOrderedSessionDatagram(byte[] packet, int length, bool alreadyCounted)
+        private void OnOrderedSessionDatagram(byte[] packet, int length, bool alreadyCounted,
+                                              bool synchronousOutput = false)
         {
             if (!_repairActive)
             {
-                OnDatagramCore(packet, length, alreadyCounted);
+                OnDatagramCore(packet, length, alreadyCounted, synchronousOutput);
                 return; // normal mode keeps its original socket hot path
             }
             byte sid;
             uint dseq;
             if (!TrySessionHeader(packet, length, out sid, out dseq))
             {
-                OnDatagramCore(packet, length, alreadyCounted);
+                OnDatagramCore(packet, length, alreadyCounted, synchronousOutput);
                 return;
             }
             if (!_repairActive || sid != _repairSid)
             {
-                OnDatagramCore(packet, length, alreadyCounted);
+                OnDatagramCore(packet, length, alreadyCounted, synchronousOutput);
                 return; // ordinary acquisition pays no reorder lock/copy
             }
             bool exhausted = false;
@@ -149,13 +150,13 @@ namespace Enf.OcsFFT.Transport
             {
                 if (!_repairActive || sid != _repairSid)
                 {
-                    OnDatagramCore(packet, length, alreadyCounted);
+                    OnDatagramCore(packet, length, alreadyCounted, synchronousOutput);
                     return;
                 }
                 uint ahead = dseq - _repairNext; // serial arithmetic, wraps at u32
                 if (ahead == 0)
                 {
-                    CommitOrderedLocked(packet, length, alreadyCounted, sid, dseq);
+                    CommitOrderedLocked(packet, length, alreadyCounted, sid, dseq, synchronousOutput);
                     return;
                 }
                 if (ahead < 0x80000000u && ahead <= RepairWindow
@@ -175,13 +176,13 @@ namespace Enf.OcsFFT.Transport
                 {
                     // An old duplicate belongs to the parser's ordinary
                     // rejection ledger. Never submit it again to the archive.
-                    OnDatagramCore(packet, length, alreadyCounted);
+                    OnDatagramCore(packet, length, alreadyCounted, synchronousOutput);
                     return;
                 }
                 exhausted = true;
             }
             if (exhausted) AbandonRecovery(sid, _repairGeneration, "RAW UDP reorder window exceeded before a missing datagram could be replayed");
-            OnDatagramCore(packet, length, alreadyCounted);
+            OnDatagramCore(packet, length, alreadyCounted, synchronousOutput);
         }
 
         private void RequestTerminalRecovery(byte sid)
