@@ -3619,6 +3619,10 @@ namespace Enf.OcsFFT.Transport
             {
                 if (!_frameOutputDrainUnconfirmed) return;
             }
+            // A prior consumer failure may have terminated the worker with
+            // an owned queue prefix still pending. Restart/re-arm it before
+            // deciding that the previous epoch can never drain.
+            StartFrameOutputWorker();
             if (!WaitForFramePipelineIdle(5000))
                 throw new InvalidOperationException(operation
                     + ": the previous frame-output epoch has not drained; Close or wait for the blocked consumer before starting a new acquisition.");
