@@ -169,6 +169,10 @@ namespace Enf.OcsFFT.Transport
         private int _runQueueHighWatermark, _runQueueHighWaterBytes;
         private long _runQueueWaitTotalTicks, _runQueueWaitSamples;
         private long _runQueueWaitMaxMicroseconds;
+        // Per-run time spent invoking the ordered datagram subscribers.
+        private long _runDispatchCallbackCount;
+        private long _runDispatchCallbackTicks;
+        private long _runDispatchCallbackMaxTicks;
 
         private readonly object _datagramHandlerGate = new object();
         private Action<byte[], int> _datagramHandlers;
@@ -285,6 +289,9 @@ namespace Enf.OcsFFT.Transport
                 _runQueueWaitTotalTicks = 0;
                 _runQueueWaitSamples = 0;
                 _runQueueWaitMaxMicroseconds = 0;
+                _runDispatchCallbackCount = 0;
+                _runDispatchCallbackTicks = 0;
+                _runDispatchCallbackMaxTicks = 0;
                 _runDiagnosticsActive = true;
             }
         }
@@ -333,8 +340,25 @@ namespace Enf.OcsFFT.Transport
                     + " qhigh=" + _runQueueHighWatermark + "dg/"
                     + _runQueueHighWaterBytes + "B"
                     + " qwait=max" + _runQueueWaitMaxMicroseconds
-                    + "us/mean" + waitMeanUs + "us";
+                    + "us/mean" + waitMeanUs + "us"
+                    + " dispatch_cb=" + _runDispatchCallbackCount
+                    + "/mean" + (_runDispatchCallbackCount > 0
+                        ? TicksToMicroseconds(_runDispatchCallbackTicks / _runDispatchCallbackCount) : 0)
+                    + "us/max" + TicksToMicroseconds(_runDispatchCallbackMaxTicks)
+                    + "us/total" + TicksToMilliseconds(_runDispatchCallbackTicks) + "ms";
             }
+        }
+
+        private static long TicksToMicroseconds(long ticks)
+        {
+            return ticks <= 0 ? 0L : (long)(ticks * 1000000.0
+                / System.Diagnostics.Stopwatch.Frequency);
+        }
+
+        private static long TicksToMilliseconds(long ticks)
+        {
+            return ticks <= 0 ? 0L : (long)(ticks * 1000.0
+                / System.Diagnostics.Stopwatch.Frequency);
         }
 
         private static long RunCounterDelta(long value, long baseline)
@@ -710,10 +734,23 @@ namespace Enf.OcsFFT.Transport
 
                     byte[] packet = _dispatchBuffers[slot];
                     Action<byte[], int>[] handlers = _dispatchHandlers[slot];
+                    long dispatchCallbackStartTicks = System.Diagnostics.Stopwatch.GetTimestamp();
                     for (int i = 0; i < handlers.Length; i++)
                     {
                         try { handlers[i](packet, length); }
                         catch (Exception ex) { NoteHandlerFault(ex, handlers[i], packet, length); }
+                    }
+                    long dispatchCallbackElapsedTicks = System.Diagnostics.Stopwatch.GetTimestamp()
+                        - dispatchCallbackStartTicks;
+                    lock (_dispatchGate)
+                    {
+                        if (_runDiagnosticsActive)
+                        {
+                            _runDispatchCallbackCount++;
+                            _runDispatchCallbackTicks += dispatchCallbackElapsedTicks;
+                            if (dispatchCallbackElapsedTicks > _runDispatchCallbackMaxTicks)
+                                _runDispatchCallbackMaxTicks = dispatchCallbackElapsedTicks;
+                        }
                     }
                     Interlocked.Increment(ref _dispatchedDatagrams);
 
@@ -2693,6 +2730,7 @@ namespace Enf.OcsFFT.Transport
                     ingressDiagnostics.BeginAcquisitionDiagnostics();
                     ingressDiagnosticsStarted = true;
                 }
+                BeginHostProfile();
                 startSent = true;
                 EnfCtlResponse response = SendCommand(EnfProtocol.CmdStart, startPayload,
                     _options.CommandTimeoutMs, 2);
@@ -2793,6 +2831,9 @@ namespace Enf.OcsFFT.Transport
                     if (!string.IsNullOrEmpty(ingressLine))
                         Enf.OcsFFT.Core.Log.Warn(ingressLine);
                 }
+                string hostProfileLine = EndHostProfile("START-FAILED");
+                if (!string.IsNullOrEmpty(hostProfileLine))
+                    Enf.OcsFFT.Core.Log.Warn(hostProfileLine);
                 throw;
             }
             finally
@@ -3118,6 +3159,10 @@ namespace Enf.OcsFFT.Transport
                         if (!string.IsNullOrEmpty(ingressLine))
                             Enf.OcsFFT.Core.Log.Info(ingressLine);
                     }
+                    string hostProfileLine = EndHostProfile(
+                        stopAcknowledged ? "STOP" : "STOP-UNCONFIRMED");
+                    if (!string.IsNullOrEmpty(hostProfileLine))
+                        Enf.OcsFFT.Core.Log.Info(hostProfileLine);
                     lock (_gate) { _stopping = false; }
                 }
             }
@@ -3152,6 +3197,9 @@ namespace Enf.OcsFFT.Transport
                     if (!string.IsNullOrEmpty(ingressLine))
                         Enf.OcsFFT.Core.Log.Warn(ingressLine);
                 }
+                string hostProfileLine = EndHostProfile("CLOSE");
+                if (!string.IsNullOrEmpty(hostProfileLine))
+                    Enf.OcsFFT.Core.Log.Warn(hostProfileLine);
                 lock (_gate)
                 {
                     _request = null;
@@ -3285,6 +3333,82 @@ namespace Enf.OcsFFT.Transport
 
         private int[] _beforeCounts;   // R55: the reusable before-count scratch (pump thread)
 
+        // R282.683: lightweight host-side profiling, scoped to one START..STOP.
+        // Timers bracket stages, never individual samples or allocations.
+        private int _hostProfileActive;
+        private long _hostParseBuildCount, _hostParseBuildTicks, _hostParseBuildMaxTicks;
+        private long _hostConvertCount, _hostConvertTicks, _hostConvertMaxTicks;
+        private long _hostDataCallbackCount, _hostDataCallbackTicks, _hostDataCallbackMaxTicks;
+        private long _hostTapCallbackCount, _hostTapCallbackTicks, _hostTapCallbackMaxTicks;
+
+        private void BeginHostProfile()
+        {
+            Interlocked.Exchange(ref _hostParseBuildCount, 0);
+            Interlocked.Exchange(ref _hostParseBuildTicks, 0);
+            Interlocked.Exchange(ref _hostParseBuildMaxTicks, 0);
+            Interlocked.Exchange(ref _hostConvertCount, 0);
+            Interlocked.Exchange(ref _hostConvertTicks, 0);
+            Interlocked.Exchange(ref _hostConvertMaxTicks, 0);
+            Interlocked.Exchange(ref _hostDataCallbackCount, 0);
+            Interlocked.Exchange(ref _hostDataCallbackTicks, 0);
+            Interlocked.Exchange(ref _hostDataCallbackMaxTicks, 0);
+            Interlocked.Exchange(ref _hostTapCallbackCount, 0);
+            Interlocked.Exchange(ref _hostTapCallbackTicks, 0);
+            Interlocked.Exchange(ref _hostTapCallbackMaxTicks, 0);
+            Volatile.Write(ref _hostProfileActive, 1);
+        }
+
+        private static void RecordHostTiming(ref long count, ref long totalTicks,
+            ref long maxTicks, long elapsedTicks)
+        {
+            if (elapsedTicks < 0) return;
+            Interlocked.Increment(ref count);
+            Interlocked.Add(ref totalTicks, elapsedTicks);
+            long observed = Interlocked.Read(ref maxTicks);
+            while (elapsedTicks > observed)
+            {
+                long prior = Interlocked.CompareExchange(ref maxTicks, elapsedTicks, observed);
+                if (prior == observed) break;
+                observed = prior;
+            }
+        }
+
+        private static string FormatHostTiming(string name, long count,
+            long totalTicks, long maxTicks)
+        {
+            double totalMs = (double)totalTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            double meanUs = count > 0
+                ? (double)totalTicks * 1000000.0 / System.Diagnostics.Stopwatch.Frequency / count
+                : 0.0;
+            double maxUs = (double)maxTicks * 1000000.0 / System.Diagnostics.Stopwatch.Frequency;
+            return name + "_n=" + count.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                + "/total_ms=" + totalMs.ToString("F1", System.Globalization.CultureInfo.InvariantCulture)
+                + "/mean_us=" + meanUs.ToString("F1", System.Globalization.CultureInfo.InvariantCulture)
+                + "/max_us=" + maxUs.ToString("F1", System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        private string EndHostProfile(string reason)
+        {
+            if (Interlocked.Exchange(ref _hostProfileActive, 0) == 0) return null;
+            return "ENF HOST PROFILE — " + (reason ?? "end")
+                + "; " + FormatHostTiming("parse_frame",
+                    Interlocked.Read(ref _hostParseBuildCount),
+                    Interlocked.Read(ref _hostParseBuildTicks),
+                    Interlocked.Read(ref _hostParseBuildMaxTicks))
+                + "; " + FormatHostTiming("conversion",
+                    Interlocked.Read(ref _hostConvertCount),
+                    Interlocked.Read(ref _hostConvertTicks),
+                    Interlocked.Read(ref _hostConvertMaxTicks))
+                + "; " + FormatHostTiming("data_callback",
+                    Interlocked.Read(ref _hostDataCallbackCount),
+                    Interlocked.Read(ref _hostDataCallbackTicks),
+                    Interlocked.Read(ref _hostDataCallbackMaxTicks))
+                + "; " + FormatHostTiming("device_stream_source_OnFrame",
+                    Interlocked.Read(ref _hostTapCallbackCount),
+                    Interlocked.Read(ref _hostTapCallbackTicks),
+                    Interlocked.Read(ref _hostTapCallbackMaxTicks));
+        }
+
         private static void ClearStartupParserOutputs(EnfStreamParser parser)
         {
             // Keep its per-SID sequence ledger, but never retain parsed
@@ -3378,9 +3502,14 @@ namespace Enf.OcsFFT.Transport
             string fractionalGapWireLine = null;
             string indexFaultMessage = null;
             long pendingGapAxis = 0;
+            long parseFrameElapsedTicks = 0;
             bool pendingGapMeasured = false, pendingGapQuantized = false, pendingGapSaturated = false;
             lock (_gate)
             {
+                // Start after acquiring _gate so lock-wait time is not charged
+                // to the parser/frame-build stage.
+                long parseFrameStartTicks = Volatile.Read(ref _hostProfileActive) != 0
+                    ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                 bool defer = false;
                 if (!replay)
                 {
@@ -3787,7 +3916,13 @@ namespace Enf.OcsFFT.Transport
                     // hold no samples across datagrams.
                     ClearLiveSamples();
                 }
+                if (parseFrameStartTicks != 0)
+                    parseFrameElapsedTicks = System.Diagnostics.Stopwatch.GetTimestamp()
+                        - parseFrameStartTicks;
             }
+            if (parseFrameElapsedTicks > 0)
+                RecordHostTiming(ref _hostParseBuildCount, ref _hostParseBuildTicks,
+                    ref _hostParseBuildMaxTicks, parseFrameElapsedTicks);
             if (responses != null)
             {
                 lock (_respGate)
@@ -4079,6 +4214,8 @@ namespace Enf.OcsFFT.Transport
             }
             CalTable activeCal = _calibration;
             double effVref = activeCal != null ? activeCal.EffectiveVrefVolts : _options.VrefVolts;
+            long conversionStartTicks = Volatile.Read(ref _hostProfileActive) != 0
+                ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
             for (int c = 0; c < pending.Channels.Length; c++)
             {
                 DeviceChannel channel = pending.Channels[c];
@@ -4293,6 +4430,10 @@ namespace Enf.OcsFFT.Transport
                     Analog = analog
                 });
             }
+            if (conversionStartTicks != 0)
+                RecordHostTiming(ref _hostConvertCount, ref _hostConvertTicks,
+                    ref _hostConvertMaxTicks,
+                    System.Diagnostics.Stopwatch.GetTimestamp() - conversionStartTicks);
             EventHandler<DeviceDataEventArgs>[] handlers = _dataHandlerSnapshot;
             if (handlers.Length != 0)
             {
@@ -4300,6 +4441,8 @@ namespace Enf.OcsFFT.Transport
                 Exception first = null;
                 for (int i = 0; i < handlers.Length; i++)
                 {
+                    long callbackStartTicks = Volatile.Read(ref _hostProfileActive) != 0
+                        ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                     try { handlers[i](this, args); }
                     catch (Exception ex)
                     {
@@ -4307,6 +4450,25 @@ namespace Enf.OcsFFT.Transport
                         if (faults == 1 || (faults != long.MaxValue && faults % 1000 == 0))
                             Enf.OcsFFT.Core.Log.Error("ENF data consumer fault #" + faults, ex);
                         if (first == null) first = ex;
+                    }
+                    finally
+                    {
+                        if (callbackStartTicks != 0)
+                        {
+                            long callbackElapsedTicks = System.Diagnostics.Stopwatch.GetTimestamp()
+                                - callbackStartTicks;
+                            RecordHostTiming(ref _hostDataCallbackCount, ref _hostDataCallbackTicks,
+                                ref _hostDataCallbackMaxTicks, callbackElapsedTicks);
+                            // DeviceStreamSource is the live acquisition tap. Time
+                            // its ingress callback separately from other observers.
+                            if (handlers[i].Target != null
+                                && handlers[i].Method.Name == "OnFrame"
+                                && handlers[i].Target.GetType().Name == "DeviceStreamSource")
+                            {
+                                RecordHostTiming(ref _hostTapCallbackCount, ref _hostTapCallbackTicks,
+                                    ref _hostTapCallbackMaxTicks, callbackElapsedTicks);
+                            }
+                        }
                     }
                 }
                 // Preserve the existing one-error/faulted policy, but only
