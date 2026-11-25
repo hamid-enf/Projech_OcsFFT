@@ -353,9 +353,7 @@ namespace Enf.OcsFFT.App.Views
                 else if (!deviceStopConfirmed) verdict = "INCOMPLETE (device STOP unconfirmed; physical tail unknown)";
                 else if (tailMarkerRequired && !tailMarkerObserved) verdict = "INCOMPLETE (END_OF_SESSION marker not observed; physical tail unverified)";
                 else if (rec.ApproximateIndices) verdict = "UNVERIFIED (ENFDEEP2 indices and gaps are uncertain; host counts do not certify physical completeness)";
-                else if (estimatedIndexFrames > 0) verdict = tailMarkerRequired
-                    ? "CONTENT COMPLETE (sample index estimated; END_OF_SESSION marker observed)"
-                    : "CONTENT COMPLETE (sample index estimated; STOP acknowledged; END_OF_SESSION not required)";
+                else if (estimatedIndexFrames > 0) verdict = "INCOMPLETE (estimated index observed in exact-format run)";
                 else verdict = tailMarkerRequired
                     ? "CONTENT COMPLETE (host-delivered path; END_OF_SESSION marker observed)"
                     : "CONTENT COMPLETE (host-delivered path; STOP acknowledged; END_OF_SESSION not required)";
@@ -6193,9 +6191,14 @@ namespace Enf.OcsFFT.App.Views
                     string recPath = Path.Combine(recDir,
                         "record-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".enfdeep");
                     double recRate = _activeSampleRate > 0 ? _activeSampleRate : 1.0;
+                    // ENF's legacy and planar axes can become estimated at
+                    // any later packet. Select the uncertain format up front;
+                    // an exact-only file cannot safely be upgraded after it
+                    // has already written frames or after an interrupted run.
+                    bool approximateRecord = _runPlanarLive || _runDevice is Enf.OcsFFT.Transport.EnfDevice;
                     _runDeepRecorder = new Enf.OcsFFT.Core.Storage.DeepRecordStream(
                         recPath, recChannels, recRate, Enf.OcsFFT.Core.Storage.DeepRecordStream.DefaultQueueSamples,
-                        _runPlanarLive);
+                        approximateRecord);
                     Log.Info("Deep record — opened: " + recPath
                         + " · " + recChannels.ToString(CultureInfo.InvariantCulture) + " ch"
                         + " @ " + FormatRate(recRate)

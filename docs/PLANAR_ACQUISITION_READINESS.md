@@ -29,9 +29,13 @@ modes are wired, but full end-to-end feature compatibility is **not verified**.
 Multiple channels with independent ADC timers are refused in live mode. RAW
 mixed-width 8/16-bit codes are normalized to Int16; SUM uses Float64. Frames
 with estimated indices remain available to the time-domain display, with the
-uncertainty flag carried through to taps and UI. Rolling planar-live deep
-recording now uses **ENFDEEP2**, whose entire index grid is explicitly marked
-estimated or unknown, even if some prefix was exact. Estimated frames and the
+uncertainty flag carried through to taps and UI. Rolling ENF-device deep
+recording (both legacy and planar-live paths) now uses **ENFDEEP2**, whose
+entire index grid is explicitly marked estimated or unknown, even if a run's
+indices were in fact exact. ENF can begin estimating at a later packet, so the
+format is chosen conservatively before any data is recorded. This changes the
+format even for runs without observed estimated indices; old exact-only readers
+cannot open new ENF rolling recordings. Estimated frames and the
 buffered prefix can therefore be written rather than discarded; the file is
 never presented as exact. Exact-index `ReadAllChunks` refuses ENFDEEP2, and the
 explicit `ReadApproximateChunks` API refuses ENFDEEP1. The file header says
@@ -803,3 +807,35 @@ Scanning the full tail costs more in some cases. One uncontended Linux/CoreCLR
 measurement of 0.590 ms before and 1.025 ms after at four samples per period;
 these are single runs, not latency bounds, a WPF test or evidence of a live
 throughput gain. The compatibility drain and existing readouts are unchanged.
+
+### Legacy ENF index provenance correction
+
+The old legacy tap path could write `SampleIndexEstimated` positions into an
+ENFDEEP1 exact-index record, including a late-attached buffered prefix, and its
+close log could call that content complete. The live display path did preserve
+the uncertainty flag, but ENFDEEP1 cannot represent it. Existing ENFDEEP1 files
+from older builds cannot be automatically certified as exact: check the run's
+logs and provenance independently.
+
+Exact-only tap sinks now withhold a legacy or planar frame after any estimated
+index is observed, including subsequent frames even if their flag clears. A
+late exact attachment conservatively withholds its entire uncertain buffered
+prefix, and counts the withheld samples. Display continues. An explicitly
+ENFDEEP2 sink accepts those values and marks the whole file uncertain. The Scope
+selects that format at startup for all rolling ENF-device records, whether or
+not planar live is enabled; this deliberately trades exact-only reader
+compatibility for retaining uncertain samples without mislabeling them. This is
+still the tap-backed recording path, not direct planar recording.
+
+Synthetic Core tests cover early/late attachment, sticky uncertainty, display
+parity and file reading for both formats. A fake ENF two-channel 2 MS/s test
+covers actual legacy transport conversion and records the 12 delivered values
+on one channel to ENFDEEP2 while the exact sink withholds the eight estimated
+values. Both new tests fail against the previous tap implementation. Static
+wiring checks are not a semantic Windows/WPF build or a real board/STOP test.
+
+The ingress and pump-retirement structural probes also had stale anchors from
+before the recorder/planar teardown arguments, and one compared offsets from
+two different extracted stage strings. Their anchors and stage-order check
+now match the actual code; they detect 11 and 17 deliberately broken controls,
+respectively. These remain lexical checks, not proof of runtime teardown.

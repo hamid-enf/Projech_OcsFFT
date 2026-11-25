@@ -42,6 +42,7 @@ namespace Enf.OcsFFT.Core
             CheckPlanarCompatibilityRecording();
             CheckPlanarRecordingRejectedTail();
             CheckPlanarEstimatedBufferedReplay();
+            CheckLegacyEstimatedRecording();
             CheckApproximateRecordingRoundTrip();
             CheckApproximateRecordTail();
             CheckApproximateRawPlanarRecorder();
@@ -1437,6 +1438,65 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(ok, "late record attachment never replays buffered estimated planar indices as exact");
         }
 
+        private static void CheckLegacyEstimatedRecording()
+        {
+            bool ok = true;
+            for (int approximate = 0; approximate < 2; approximate++)
+            for (int late = 0; late < 2; late++)
+            {
+                string path = Path.Combine(Path.GetTempPath(), "enf-legacy-index-" + Guid.NewGuid().ToString("N") + ".enfdeep");
+                try
+                {
+                    var device = new FrameTestDevice();
+                    var tap = new DeviceStreamSource(device, "CH1", 1000, 64);
+                    var recorder = new DeepRecordStream(path, 1, 1000, 100, approximate != 0);
+                    Action attach = delegate
+                    {
+                        if (approximate != 0) tap.SetApproximateRecordSink(recorder, 0);
+                        else tap.SetRecordSink(delegate(long first, double[] values, int count)
+                            { recorder.Append(0, first, values, count); });
+                    };
+                    if (late == 0) attach();
+                    device.EmitLegacy(0, false, 1, 2);
+                    device.EmitLegacy(2, true, 3, 4);
+                    if (late != 0) attach();
+                    // Even if a later frame drops the flag, uncertainty is
+                    // sticky for this tap; no guessed continuation is exact.
+                    device.EmitLegacy(4, false, 5, 6);
+                    tap.SetRecordSink(null);
+                    long firstIndex;
+                    double[] display = tap.GenerateWireSegment(6, out firstIndex);
+                    long expected = approximate != 0 ? 6 : (late == 0 ? 2 : 0);
+                    long withheld = approximate != 0 ? 0 : 6 - expected;
+                    bool closed = recorder.Close();
+                    ok = ok && firstIndex == 0 && display.Length == 6 && tap.EstimatedIndexFrames == 1
+                        && tap.RecordOfferedSamples == expected && tap.RecordUnindexedSamples == withheld
+                        && tap.RecordSinkFaults == 0 && closed && recorder.WrittenSamples == expected;
+                    for (int i = 0; i < display.Length; i++) ok = ok && display[i] == i + 1;
+                    long checkedSamples = 0;
+                    Action<int, long, double[], int> verify = delegate(int ch, long first, double[] values, int count)
+                    {
+                        if (ch != 0 || first != checkedSamples) ok = false;
+                        for (int i = 0; i < count; i++) if (values[i] != first + i + 1) ok = false;
+                        checkedSamples += count;
+                    };
+                    long read = approximate != 0 ? DeepRecordStream.ReadApproximateChunks(path, verify)
+                        : DeepRecordStream.ReadAllChunks(path, verify);
+                    ok = ok && read == expected && checkedSamples == expected;
+                    if (approximate != 0)
+                    {
+                        bool refused = false;
+                        try { DeepRecordStream.ReadAllChunks(path, null); }
+                        catch (InvalidDataException) { refused = true; }
+                        ok = ok && refused;
+                    }
+                    tap.Dispose(); recorder.Dispose();
+                }
+                finally { try { if (File.Exists(path)) File.Delete(path); } catch (IOException) { ok = false; } }
+            }
+            SelfTest.Check(ok, "legacy exact sinks withhold estimated frames and uncertain replay; approximate sinks preserve them without affecting display");
+        }
+
         private static void CheckApproximateRecordingRoundTrip()
         {
             string path = Path.Combine(Path.GetTempPath(), "enf-approx-" + Guid.NewGuid().ToString("N") + ".enfdeep");
@@ -1930,7 +1990,7 @@ namespace Enf.OcsFFT.Core
             public DeviceCapabilities Capabilities { get { return null; } }
             public DeviceState State { get { return DeviceState.Streaming; } }
             public event EventHandler<PlanarFrameEventArgs> PlanarDataAvailable;
-            public event EventHandler<DeviceDataEventArgs> DataAvailable { add { } remove { } }
+            public event EventHandler<DeviceDataEventArgs> DataAvailable;
             public event EventHandler<DeviceErrorEventArgs> Error { add { } remove { } }
             public event EventHandler Completed { add { } remove { } }
             public void Open() { }
@@ -1943,6 +2003,14 @@ namespace Enf.OcsFFT.Core
             {
                 EventHandler<PlanarFrameEventArgs> handler = PlanarDataAvailable;
                 if (handler != null) handler(this, new PlanarFrameEventArgs(frame));
+            }
+            public void EmitLegacy(long start, bool estimated, params double[] values)
+            {
+                var frame = new DeviceFrame { FirstSampleIndex = start, SampleRateHz = 1000,
+                    SampleIndexEstimated = estimated };
+                frame.Channels.Add(new DeviceChannelData { ChannelId = "CH1", Analog = values, Unit = "V" });
+                EventHandler<DeviceDataEventArgs> handler = DataAvailable;
+                if (handler != null) handler(this, new DeviceDataEventArgs(frame));
             }
         }
 

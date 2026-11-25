@@ -26,6 +26,10 @@ def check(device_text, pump_text, scope_text, deep_text, enf_text):
         on_frame = extract_method(device_text, 'private void OnFrame(')
         pump_set = extract_method(pump_text, 'public void SetRecordSink(')
         append = extract_method(deep_text, 'public bool Append(')
+        precheck = extract_method(deep_text, 'private bool CanAcceptLockedPrecheck(')
+        enqueue = extract_method(deep_text, 'private bool EnqueueChunk(')
+        approximate = extract_method(device_text, 'public void SetApproximateRecordSink(')
+        start = extract_method(scope_text, 'private void StartRolling(')
         attach = extract_method(scope_text, 'private void AttachPump(')
         close = extract_method(scope_text, 'private void CloseRunRecorder(')
         teardown = extract_method(scope_text, 'private void TeardownDevice(')
@@ -51,7 +55,8 @@ def check(device_text, pump_text, scope_text, deep_text, enf_text):
         'ReplayBufferedToRecordSinkLocked(sink);' in tap_set,
         tap_set.find('ReplayBufferedToRecordSinkLocked(sink);') < tap_set.find('_recordSink = sink;'),
         'if (_appended <= _drained) return;' in replay,
-        'if (!_emitWireArmed)' in replay,
+        'if (!_emitWireArmed || (!_recordAcceptsEstimated' in replay,
+        '_estimatedIndexFrames > 0 || _estimatedIndexFramesSaturated' in replay,
         'AddRecordCount(ref _recordUnindexedSamples,' in replay,
         'OfferRecordLocked(sink, wire, slice, count);' in replay,
         'sink(wireStartIndex, samples, count);' in offer,
@@ -63,8 +68,16 @@ def check(device_text, pump_text, scope_text, deep_text, enf_text):
         'recorderForChannel.Append(recorderChannel, wireStart, values, count);' in attach,
         'RecordOfferedSamples' in device_text,
         'RecordDeliveredSamples' not in device_text,
-        'if (_queuedSamples + count > _queueCapSamples)' in append,
-        '_droppedSamples += count;' in append,
+        'if (!CanAcceptLockedPrecheck(count, frameBytes)) return false;' in append,
+        'if (_queuedSamples + count > _queueCapSamples)' in precheck,
+        '_droppedSamples += count;' in precheck,
+        'if (_queuedSamples + c.Count > _queueCapSamples)' in enqueue,
+        '_droppedSamples += c.Count;' in enqueue,
+        'if (!_recordAcceptsEstimated && (_estimatedIndexFrames > 0 || _estimatedIndexFramesSaturated' in on_frame,
+        'if (!recorder.ApproximateIndices)' in approximate,
+        'bool approximateRecord = _runPlanarLive || _runDevice is Enf.OcsFFT.Transport.EnfDevice;' in start,
+        'stage.SetApproximateRecordSink(recorderForChannel, recorderChannel);' in attach,
+        'INCOMPLETE (estimated index observed in exact-format run)' in close,
         'recordOfferedSamples' in close,
         'INCOMPLETE (receive-side record sink fault)' in close,
         'INCOMPLETE (tap ring overflow before record sink attached)' in close,
@@ -109,6 +122,19 @@ def main():
              '/* resources stage removed */', 1)),
         ('conflate EOS with ACK', ENF,
          sources[4].replace('stopAcknowledged = true;', '/* no ACK output */', 1)),
+        ('legacy estimated frames sent as exact', DEVICE,
+         sources[0].replace('if (!_recordAcceptsEstimated && (_estimatedIndexFrames > 0 || _estimatedIndexFramesSaturated',
+                            'if (!_recordAcceptsEstimated && (false', 1)),
+        ('legacy estimated replay sent as exact', DEVICE,
+         sources[0].replace('_estimatedIndexFrames > 0 || _estimatedIndexFramesSaturated\n                    || (_planarSession',
+                            'false\n                    || (_planarSession', 1)),
+        ('ENF recording starts as exact', SCOPE,
+         sources[2].replace('bool approximateRecord = _runPlanarLive || _runDevice is Enf.OcsFFT.Transport.EnfDevice;',
+                            'bool approximateRecord = _runPlanarLive;', 1)),
+        ('uncertain recorder accepts exact file', DEVICE,
+         sources[0].replace('if (!recorder.ApproximateIndices)', 'if (false)', 1)),
+        ('missing queue second check', DEEP,
+         sources[3].replace('if (_queuedSamples + c.Count > _queueCapSamples)', 'if (false)', 1)),
     )
     indexes = {DEVICE: 0, PUMP: 1, SCOPE: 2, DEEP: 3, ENF: 4}
     for label, path, mutant in cases:

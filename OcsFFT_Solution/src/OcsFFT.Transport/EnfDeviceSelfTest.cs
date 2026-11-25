@@ -516,6 +516,14 @@ namespace Enf.OcsFFT.Transport
                 var approximateTap2 = new DeviceStreamSource(dev, "CH2", 2000000, 1024, live);
                 approximateTap1.SetApproximateRecordSink(approximateRecord, 0);
                 approximateTap2.SetApproximateRecordSink(approximateRecord, 1);
+                string legacyPath = Path.Combine(Path.GetTempPath(), "enf-fake-legacy-approx-" + Guid.NewGuid().ToString("N") + ".enfdeep");
+                var legacyRecord = new Enf.OcsFFT.Core.Storage.DeepRecordStream(legacyPath, 1, 2000000, 1024, true);
+                var legacyTap = new DeviceStreamSource(dev, "CH1", 2000000, 1024);
+                var exactLegacyTap = new DeviceStreamSource(dev, "CH1", 2000000, 1024);
+                legacyTap.SetApproximateRecordSink(legacyRecord, 0);
+                long legacyExactOffered = 0;
+                exactLegacyTap.SetRecordSink(delegate(long first, double[] values, int count)
+                    { Interlocked.Add(ref legacyExactOffered, count); });
                 long recorded = 0;
                 tap.SetRecordSink(delegate(long first, double[] values, int count) { Interlocked.Add(ref recorded, count); });
                 dev.Start();
@@ -545,6 +553,27 @@ namespace Enf.OcsFFT.Transport
                     }
                 }
                 dev.Stop(); dev.DataAvailable -= legacyHighRateHandler; live.Dispose(); tap.Dispose(); tap2.Dispose();
+                legacyTap.SetRecordSink(null); exactLegacyTap.SetRecordSink(null);
+                bool legacyClosed = legacyRecord.Close();
+                bool legacyOk = legacyTap.RecordOfferedSamples == 12 && legacyTap.RecordUnindexedSamples == 0
+                    && legacyTap.EstimatedIndexFrames == 2 && legacyExactOffered == 4
+                    && exactLegacyTap.RecordUnindexedSamples == 8 && legacyClosed;
+                long legacyRead = 0;
+                long legacyTotal = Enf.OcsFFT.Core.Storage.DeepRecordStream.ReadApproximateChunks(legacyPath,
+                    delegate(int ch, long index, double[] values, int count)
+                    {
+                        if (ch != 0 || index != legacyRead || legacyRead + count > displayed.Length) legacyOk = false;
+                        else for (int i = 0; i < count; i++)
+                            if (Math.Abs(values[i] - displayed[(int)legacyRead + i]) > 1e-12) legacyOk = false;
+                        legacyRead += count;
+                    });
+                bool legacyExactReadRefused = false;
+                try { Enf.OcsFFT.Core.Storage.DeepRecordStream.ReadAllChunks(legacyPath, null); }
+                catch (InvalidDataException) { legacyExactReadRefused = true; }
+                legacyOk = legacyOk && legacyRead == 12 && legacyTotal == 12 && legacyExactReadRefused;
+                legacyTap.Dispose(); exactLegacyTap.Dispose(); legacyRecord.Dispose();
+                try { File.Delete(legacyPath); } catch (IOException) { legacyOk = false; }
+                SelfTest.Check(legacyOk, "fake ENF legacy frames preserve uncertain samples in ENFDEEP2 and refuse exact recording");
                 approximateTap1.SetRecordSink(null); approximateTap2.SetRecordSink(null);
                 bool approximateOk = approximateTap1.RecordOfferedSamples == 12 && approximateTap2.RecordOfferedSamples == 12
                     && approximateTap1.RecordUnindexedSamples == 0 && approximateTap2.RecordUnindexedSamples == 0

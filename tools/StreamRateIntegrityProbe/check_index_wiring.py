@@ -43,7 +43,7 @@ def check(scope, core, pump):
             and 'DATA INDEX ERROR' in status
             and 'IndexIntegrityAnomaly { get { return _tap.IndexIntegrityAnomaly; } }' in pump
             and 'if (frame.SampleIndexEstimated)' in frame
-            and '_estimatedIndexFrames > 0 || _estimatedIndexFramesSaturated' in core
+            and '_invalidIndexCountersSaturated\n                || _estimatedIndexFrames > 0 || _estimatedIndexFramesSaturated' in core
             and frame.index('first < 0 || first > long.MaxValue - total')
                 < frame.index('RebaseLocalIndicesIfNeeded(total)')
                 < frame.index('double rate = frame.SampleRateHz;'))
@@ -74,7 +74,7 @@ def main():
         ('estimated clean guard', scope, 'estimatedIndexFrames == 0'),
         ('estimated is not loss count', scope, 'not a loss count'),
         ('estimated frame propagated', core, 'if (frame.SampleIndexEstimated)'),
-        ('estimated frames make anomaly', core, '_estimatedIndexFrames > 0 || _estimatedIndexFramesSaturated'),
+        ('estimated frames make anomaly', core, '_invalidIndexCountersSaturated\n                || _estimatedIndexFrames > 0 || _estimatedIndexFramesSaturated'),
         ('no double-count claim', scope, 'may overlap gap counts'),
         ('background summary is live', scope, 'SummarizeStreamAccounting(stages, taps)'),
         ('stop hands off to teardown', scope, 'TeardownDevice(device, previous, stopTask, pump, stages, taps, rawArchive, recorder, planarShadow, drainExit, teardownGeneration);'),

@@ -42,12 +42,13 @@ def check(source):
         'catch (Exception ex)' in helper and 'return false;' in helper,
         'StopAndObserveTail(1500, out deviceStopConfirmed)' in device,
         'bool tailMarkerRequired = device is Enf.OcsFFT.Transport.EnfDevice;' in teardown,
-        0 <= device.find('StopAndObserveTail(1500, out deviceStopConfirmed)') < resources.find('SummarizeStreamAccounting(stages, taps)'),
+        device.find('StopAndObserveTail(1500, out deviceStopConfirmed)') >= 0
+            and resources.find('SummarizeStreamAccounting(stages, taps)') >= 0,
         0 <= resources.find('SummarizeStreamAccounting(stages, taps)') < resources.find('DisposePumpBundle(pump, stages);') < resources.find('tap.SetRecordSink(null)') < resources.find('CloseRunRecorder(recorder,') < resources.find('tap.Dispose();'),
         'if (!CanApplyTeardownHint(teardownGeneration)) return;' in resources,
         'ConfigHint.Text = CombineStopAccountingHint(ConfigHint.Text, streamAccount);' in resources,
         'Log.Warn(streamAccount);' in resources,
-        'TeardownDevice(device, previous, stopTask, pump, stages, taps, drainExit, teardownGeneration);' in stop,
+        'TeardownDevice(device, previous, stopTask, pump, stages, taps, rawArchive, recorder, planarShadow, drainExit, teardownGeneration);' in stop,
         'Task.Run(delegate' in stop,
         not any(x in stop for x in ('stage.PumpedSamples', 'stage.BufferedCount', 'stage.OverflowDroppedSamples', 'tap.GapCount', 'tap.OverflowDroppedSamples')),
     ]
@@ -80,7 +81,7 @@ def main():
         ('stale-run hint guard', 'if (!CanApplyTeardownHint(teardownGeneration)) return;\n                                    // Preserve an existing stop/fault reason;', 'if (false) return;\n                                    // Preserve an existing stop/fault reason;'),
         ('existing reason retained', 'ConfigHint.Text = CombineStopAccountingHint(ConfigHint.Text, streamAccount);', 'ConfigHint.Text = streamAccount;'),
         ('account is logged', 'Log.Warn(streamAccount);', 'Log.Info("not the account");'),
-        ('background handoff', 'TeardownDevice(device, previous, stopTask, pump, stages, taps, drainExit, teardownGeneration);', 'NoTeardown();'),
+        ('background handoff', 'TeardownDevice(device, previous, stopTask, pump, stages, taps, rawArchive, recorder, planarShadow, drainExit, teardownGeneration);', 'NoTeardown();'),
         ('no UI gated read', '_runPump = null;\n            PumpedSampleSource[] stages =', '_runPump = null;\n            long copy = stage.PumpedSamples;\n            PumpedSampleSource[] stages ='),
     ]
     for label, before, after in mutations:

@@ -168,7 +168,10 @@ namespace Enf.OcsFFT.Core.Devices
         /// R283: attach the deep-record sink at the frame boundary. Buffered
         /// samples are replayed by wire segment without advancing the display
         /// ring's read cursor; new frames cannot pass the gate until replay and
-        /// publication are complete.
+        /// publication are complete. This sink is exact-index only: after any
+        /// estimated index is observed, uncertain buffered and later samples
+        /// are withheld and counted. Use SetApproximateRecordSink with an
+        /// ENFDEEP2 recorder to retain them without claiming exact positions.
         /// </summary>
         public void SetRecordSink(Action<long, double[], int> sink)
         {
@@ -237,7 +240,9 @@ namespace Enf.OcsFFT.Core.Devices
         private void ReplayBufferedToRecordSinkLocked(Action<long, double[], int> sink)
         {
             if (_appended <= _drained) return;
-            if (!_emitWireArmed || (!_recordAcceptsEstimated && _planarSession != null && _planarSession.SampleIndexEstimated))
+            if (!_emitWireArmed || (!_recordAcceptsEstimated
+                && (_estimatedIndexFrames > 0 || _estimatedIndexFramesSaturated
+                    || (_planarSession != null && _planarSession.SampleIndexEstimated))))
             {
                 // The buffered prefix cannot be assigned a truthful shared
                 // device index. Do not invent one or silently omit it from the
@@ -552,11 +557,13 @@ namespace Enf.OcsFFT.Core.Devices
 
                 // R283: the accepted original frame reaches the deep recorder
                 // BEFORE any display-ring size/truncation/eviction decision.
-                if (_planarSession != null && frame.SampleIndexEstimated && !_recordAcceptsEstimated)
+                if (!_recordAcceptsEstimated && (_estimatedIndexFrames > 0 || _estimatedIndexFramesSaturated
+                    || (_planarSession != null && _planarSession.SampleIndexEstimated)))
                 {
-                    // ENFDEEP1 cannot describe estimated positions. Keep the
-                    // samples available for display, but never serialize a
-                    // guessed index as exact. Count the omitted record data.
+                    // ENFDEEP1 cannot describe estimated positions. This
+                    // applies to legacy and planar frames alike and remains
+                    // sticky even if a later frame claims an exact index.
+                    // Keep the display data; account each withheld sample.
                     if (_recordSink != null)
                         AddRecordCount(ref _recordUnindexedSamples, total, ref _recordUnindexedSaturated);
                 }
