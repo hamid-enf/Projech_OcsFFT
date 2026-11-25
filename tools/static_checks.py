@@ -12995,13 +12995,14 @@ def check_r282at_b38_migration_stage_a():
     problems = []
     for proj in ("OcsFFT.Core", "OcsFFT.Transport"):
         cs = read_text(os.path.join(SOLUTION, "src", proj, proj + ".csproj")).decode("utf-8-sig")
-        for tok in ("<TargetFrameworks Condition=\"'$(EnableNet10)' == 'true'\">net472;net10.0</TargetFrameworks>",
-                    "<TargetFrameworks Condition=\"'$(EnableNet10)' != 'true'\">net472</TargetFrameworks>",
-                    "Condition=\"'$(TargetFramework)' == 'net472'\" />"):
-            if tok not in cs:
-                problems.append(proj + " lost a stage-A pin (missing %r)" % tok)
-        if "Include=\"System.Management\" Version=\"9.0.0\" Condition=\"'$(TargetFramework)' == 'net10.0'\"" not in cs:
+        if ("<TargetFramework>net10.0</TargetFramework>" not in cs
+                and "<TargetFrameworks Condition=\"'$(EnableNet10)' == 'true'\">net472;net10.0</TargetFrameworks>" not in cs):
+            problems.append(proj + " lost its net10.0 target framework")
+        if 'Include="System.Management" Version="9.0.0"' not in cs:
             problems.append(proj + " lost the net10 System.Management package reference")
+    core_cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "OcsFFT.Core.csproj")).decode("utf-8-sig")
+    if 'Include="System.Security.Cryptography.ProtectedData" Version="9.0.0"' not in core_cs:
+        problems.append("OcsFFT.Core lost the System.Security.Cryptography.ProtectedData package reference")
     js = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Json.cs")).decode("utf-8-sig")
     for tok in ("#if NET10_0_OR_GREATER", "System.Text.Json.JsonDocument.Parse", "ElementToTree",
                 "#if !NET10_0_OR_GREATER", "JavaScriptSerializer"):
@@ -13044,9 +13045,9 @@ def check_r282at_b38_migration_stage_a():
 def check_r282at_b39_transport_serial_package():
     problems = []
     cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport", "OcsFFT.Transport.csproj")).decode("utf-8-sig")
-    if "Include=\"System.IO.Ports\" Version=\"9.0.0\" Condition=\"'$(TargetFramework)' == 'net10.0'\"" not in cs:
+    if 'Include="System.IO.Ports" Version="9.0.0"' not in cs:
         problems.append("Transport lost the System.IO.Ports package (the CS1069 fix)")
-    if "Include=\"System.Management\" Version=\"9.0.0\" Condition=\"'$(TargetFramework)' == 'net10.0'\"" not in cs:
+    if 'Include="System.Management" Version="9.0.0"' not in cs:
         problems.append("Transport lost the System.Management package")
     src = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport", "SerialPortTransport.cs")).decode("utf-8-sig")
     for tok in ("BytesToRead", "DtrEnable", "RtsEnable", "DiscardInBuffer", "Parity.", "StopBits.", "Handshake."):
@@ -13085,18 +13086,15 @@ def check_r282at_b40_migration_stage_b():
     problems = []
     for proj, tfm in (("OcsFFT.Licensing", "net10.0"), ("OcsFFT.Charting", "net10.0-windows"), ("OcsFFT.App", "net10.0-windows")):
         cs = read_text(os.path.join(SOLUTION, "src", proj, proj + ".csproj")).decode("utf-8-sig")
-        if "<TargetFrameworks Condition=\"'$(EnableNet10)' == 'true'\">net472;%s</TargetFrameworks>" % tfm not in cs:
-            problems.append(proj + " lost the stage-B TFM pin")
+        if ("<TargetFramework>%s</TargetFramework>" % tfm not in cs
+                and "<TargetFrameworks Condition=\"'$(EnableNet10)' == 'true'\">net472;%s</TargetFrameworks>" % tfm not in cs):
+            problems.append(proj + " lost the stage-B/D TFM pin")
     charting = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Charting", "OcsFFT.Charting.csproj")).decode("utf-8-sig")
-    for tok in ("<ItemGroup Condition=\"'$(TargetFramework)' == 'net472'\">", "Lib\\net6.0\\SciChart.Charting.dll", "<ItemGroup Condition=\"'$(TargetFramework)' == 'net10.0-windows'\">"):
-        if tok not in charting:
-            problems.append("Charting lost a stage-B pin (missing the conditioned SciChart split)")
-            break
+    if "Lib\\net6.0\\SciChart.Charting.dll" not in charting:
+        problems.append("Charting lost its net6.0 SciChart reference")
     app = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
-    if "<LangVersion Condition=\"'$(TargetFramework)' == 'net472'\">7.3</LangVersion>" not in app:
-        problems.append("App's LangVersion must stay capped at 7.3 for net472 only")
-    if 'Lib\\net462\\*.dll' not in app or 'Lib\\net6.0\\*.dll' not in app:
-        problems.append("App's SciChart payload must be split per TFM")
+    if 'Lib\\net6.0\\*.dll' not in app:
+        problems.append("App's net6.0 SciChart payload is missing")
     design = read_text(os.path.join(ROOT, "docs", "DESIGN_R282AT.md")).decode("utf-8-sig")
     for tok in ("PART B40", "net10.0-windows", "winmm", "B50"):
         if tok not in design:
@@ -29653,11 +29651,10 @@ def check_r282ao_round():
     # R282ao's original pin (the literal net472 TFM) was superseded by the sanctioned
     # migration (T-4, B40): the DEFAULT leg stays net472 and only EnableNet10=true adds
     # net10.0-windows - the everyday flow is unchanged.
-    if ("<TargetFramework>net472</TargetFramework>" not in app_csproj
+    if ("<TargetFramework>net10.0-windows</TargetFramework>" not in app_csproj
+            and "<TargetFramework>net472</TargetFramework>" not in app_csproj
             and "<TargetFrameworks Condition=\"'$(EnableNet10)' != 'true'\">net472</TargetFrameworks>" not in app_csproj):
-        problems.append("the App csproj must stay pinned at net472 (the 2 GiB "
-                        "single-array wall's home) - SUPERSEDED by the migration (T-4): "
-                        "the default leg stays net472, EnableNet10 only adds net10.0-windows")
+        problems.append("the App csproj lost its target framework pin")
     for root, _dirs, files in os.walk(SOLUTION):
         for fname in files:
             if fname.endswith(".csproj") or fname.endswith(".config"):

@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Transport / EnfDeviceSelfTest.cs
 // ---------------------------------------------------------------------------
 // R248 (P1 UI, phase 2): the ENF device backend, end-to-end against a
@@ -31,6 +31,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using Enf.OcsFFT.Core.Capture;
+using Enf.OcsFFT.Core.Acquisition;
 using System.Threading;
 using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Calibration;
@@ -423,6 +424,109 @@ namespace Enf.OcsFFT.Transport
                     && dev.DseqGaps == 0,
                     "B1 startup buffering: early dseq=0 datagram before START ACK is buffered and replayed cleanly");
                 dev.Stop();
+            }
+        }
+
+        /// <summary>Fake-transport parity and legacy-conversion bypass; not a physical-board test.</summary>
+        public static void CheckPlanarFrameParity()
+        {
+            foreach (int bits in new[] { 8, 16 })
+            {
+                var fake = new FakeEnfBoard();
+                using (var dev = new EnfDevice(fake, fake.Source, null))
+                {
+                    dev.Open();
+                    CalTable cal = CalTable.CreateFromSiliconVref(3.284, dev.Capabilities.Model, dev.Capabilities.Firmware);
+                    cal.UpsertAdc(new AdcChannelCal { ChannelId = "CH1", GainTrim = 1.01, OffsetVolts = -0.005, ProbeTrim = 10.0 });
+                    dev.ApplyCalibration(cal);
+                    dev.Capabilities.FindChannel("CH1").Profile = SensorProfile.CurrentShunt(-2.0, 0.7);
+                    var req = new AcquisitionRequest { SampleRateHz = 1000000, ResolutionBits = bits };
+                    req.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                    dev.Configure(req, EnfProtocol.TmRaw, 1);
+                    var session = new PlanarLiveSession(dev, bits == 8 ? SampleCodeFormat.Int8 : SampleCodeFormat.Int16,
+                        new int[] { 0 }, 65536, null, new string[] { "CH1" });
+                    double[] legacy = null;
+                    EventHandler<DeviceDataEventArgs> handler = delegate(object sender, DeviceDataEventArgs e)
+                    {
+                        if (e.Frame.Channels.Count > 0 && e.Frame.Channels[0].Analog != null)
+                            Volatile.Write(ref legacy, (double[])e.Frame.Channels[0].Analog.Clone());
+                    };
+                    dev.DataAvailable += handler;
+                    dev.Start();
+                    byte[] data = bits == 8 ? new byte[] { 0x80, 0, 0x7f } : I16Data(short.MinValue, 0, short.MaxValue);
+                    ushort flags = (ushort)(1 | ((bits == 8 ? EnfProtocol.FmtI8 : EnfProtocol.FmtI16) << 1));
+                    fake.PushData(EnfTestBytes.Concat(EnfProtocol.StreamHeader(1, flags, 0),
+                        EnfTestBytes.U32(1000000), new byte[4], EnfProtocol.Chunk(0, data)));
+                    WaitFor(delegate { return Volatile.Read(ref legacy) != null && session.IngestedFrames >= 1; }, 5000);
+                    double[] observed = Volatile.Read(ref legacy);
+                    bool parity = observed != null && observed.Length == 3 && session.FaultCount == 0
+                        && session.RejectedFrames == 0 && session.Store.PublishedG == 3
+                        && session.Store.GetHardwareMap(0).Unit == "A";
+                    for (int i = 0; i < 3 && parity; i++)
+                    {
+                        double code;
+                        parity = session.Store.TryReadRawSample(0, i, out code)
+                            && Math.Abs(session.Store.GetHardwareMap(0).MapValue(code) - observed[i]) < 1e-12;
+                    }
+                    long converted = dev.LegacyDoubleChannelConversions;
+                    dev.DataAvailable -= handler;
+                    fake.PushData(EnfTestBytes.Concat(EnfProtocol.StreamHeader(1, flags, 1),
+                        EnfTestBytes.U32(1000003), new byte[4], EnfProtocol.Chunk(0, data)));
+                    WaitFor(delegate { return session.IngestedFrames >= 2; }, 5000);
+                    parity = parity && converted == 1 && session.IngestedFrames == 2
+                        && session.Store.PublishedG == 6 && dev.LegacyDoubleChannelConversions == converted
+                        && dev.PlanarHandlerFaults == 0 && session.FaultCount == 0;
+                    SelfTest.Check(parity, "planar " + bits + "-bit fake wire matches legacy voltage and bypasses unused double conversion");
+                    dev.Stop();
+                    session.Dispose();
+                }
+            }
+            // The planar subscription is installed before START and remains
+            // live through the post-ACK same-session EOS callback barrier.
+            var lifecycleBoard = new FakeEnfBoard();
+            using (var dev = new EnfDevice(lifecycleBoard, lifecycleBoard.Source, null))
+            using (var ack = new ManualResetEvent(false))
+            {
+                dev.Open();
+                var req = new AcquisitionRequest { SampleRateHz = 1000000, ResolutionBits = 8 };
+                req.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                dev.Configure(req, EnfProtocol.TmRaw, 1);
+                var session = new PlanarLiveSession(dev, SampleCodeFormat.Int8,
+                    new int[] { 0 }, 65536, null, new string[] { "CH1" });
+                ushort flags = (ushort)(1 | (EnfProtocol.FmtI8 << 1));
+                lifecycleBoard.BeforeStartAck = delegate
+                {
+                    lifecycleBoard.PushData(EnfTestBytes.Concat(EnfProtocol.StreamHeader(1, flags, 0),
+                        EnfTestBytes.U32(1000000), new byte[4], EnfProtocol.Chunk(0, new byte[] { 251, 6 })));
+                };
+                dev.Start();
+                WaitFor(delegate { return session.IngestedFrames >= 1; }, 5000);
+                lifecycleBoard.AfterStopAck = delegate { ack.Set(); };
+                Exception senderFailure = null;
+                var sender = new Thread(delegate()
+                {
+                    try
+                    {
+                        if (!ack.WaitOne(1000)) throw new InvalidOperationException("STOP ACK not observed");
+                        Thread.Sleep(25);
+                        lifecycleBoard.PushData(EnfTestBytes.Concat(EnfProtocol.StreamHeader(1, flags, 1),
+                            EnfTestBytes.U32(1000002), new byte[4], EnfProtocol.Chunk(0, new byte[] { 7, 8 })));
+                        lifecycleBoard.PushEos(2, 4, 4);
+                    }
+                    catch (Exception ex) { senderFailure = ex; }
+                });
+                sender.IsBackground = true;
+                sender.Start();
+                bool marker = dev.StopAndObserveTail(1000);
+                bool joined = sender.Join(5000);
+                double first, last;
+                bool ok = joined && senderFailure == null && marker && dev.StartupBufferedDatagrams >= 1
+                    && session.IngestedFrames == 2 && session.Store.PublishedG == 4
+                    && session.Store.TryReadRawSample(0, 0, out first) && first == -5
+                    && session.Store.TryReadRawSample(0, 3, out last) && last == 8
+                    && session.RejectedFrames == 0 && session.FaultCount == 0;
+                session.Dispose();
+                SelfTest.Check(ok, "planar fake wire retains the pre-START prefix and post-ACK tail through EOS");
             }
         }
 
@@ -1223,6 +1327,7 @@ namespace Enf.OcsFFT.Transport
             CheckB3LinkBudgetAndStartFault();
             CheckR760DialRateGuard();
             CheckB1StartupBuffering();
+            CheckPlanarFrameParity();
             CheckRawAdcArchiveHandoff();
             CheckArchiveStopMarker();
 

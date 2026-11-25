@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — App / Views / OscilloscopeWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // Phase 4 analog instrument, stage 2: a real scope front-end.
@@ -169,6 +169,11 @@ namespace Enf.OcsFFT.App.Views
         // run: rebuilt on every Start, closed on Stop/window-close — the
         // border lifecycle, driven by the UI.
         private IAcquisitionDevice _runDevice;
+        // Opt-in diagnostic only: the chart, recorder and all other consumers
+        // continue to use the established path. Ownership follows the device
+        // into the asynchronous STOP/EOS teardown.
+        private Enf.OcsFFT.Core.Acquisition.PlanarLiveSession _runPlanarShadow;
+        private bool _planarShadowWarningShown;
         private bool _autoPausedByMaxPerf;
         // R255-b (the stop-path freeze law): the CURRENT run's device
         // teardown task — device.Stop (a wire roundtrip with retries), the
@@ -211,6 +216,59 @@ namespace Enf.OcsFFT.App.Views
                 s_liveTeardowns.RemoveAll(delegate(Task t) { return t == null || t.IsCompleted; });
                 s_liveTeardowns.Add(teardown);
             }
+        }
+
+        // The UI publishes the gate before scheduling any work. Even if
+        // event removal blocks or throws, no later run can mistake a failed
+        // start's subscriber for a retired one. No recorder is attached to
+        // this diagnostic subscriber. Earlier legacy rollback (including
+        // board.Stop and tap cleanup) retains its existing behavior.
+        private void QueueFailedStartPlanarRetirement(Enf.OcsFFT.Core.Acquisition.PlanarLiveSession session)
+        {
+            Task previous = _deviceTeardown;
+            var gate = new TaskCompletionSource<bool>();
+            _deviceTeardown = gate.Task;
+            RegisterDeviceTeardown(gate.Task);
+            try
+            {
+                Task.Run(delegate
+                {
+                    try
+                    {
+                        if (previous != null) previous.Wait(); // failure is not proof of safe retirement
+                        Task drain = Task.Run(delegate { session.Dispose(); });
+                        if (!drain.Wait(2000))
+                        {
+                            ReportFailedStartPlanarRetirement(gate.Task, "callback or event removal is still running; the next run remains held", null);
+                            drain.Wait();
+                        }
+                        gate.TrySetResult(true);
+                    }
+                    catch (Exception ex)
+                    {
+                        // Do not complete the gate on failed removal or wait.
+                        ReportFailedStartPlanarRetirement(gate.Task, "detach or prior retirement failed; the next run remains held until application restart", ex);
+                    }
+                });
+            }
+            catch (Exception ex)
+            {
+                ReportFailedStartPlanarRetirement(gate.Task, "could not schedule detach; the next run remains held until application restart", ex);
+            }
+        }
+
+        private void ReportFailedStartPlanarRetirement(Task gate, string message, Exception error)
+        {
+            try
+            {
+                if (error == null) Log.Warn("Failed-start planar shadow: " + message);
+                else Log.Error("Failed-start planar shadow: " + message, error);
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    if (!gate.IsCompleted && !_running) ConfigHint.Text = "Planar diagnostic cleanup: " + message + ". See the log.";
+                }));
+            }
+            catch (Exception) { /* The pending gate must survive even a UI shutdown. */ }
         }
 
         /// <summary>R8-2: the live device teardowns across every scope
@@ -6432,6 +6490,12 @@ namespace Enf.OcsFFT.App.Views
             _cursorUserPlaced = false;     // R282: the new run's axis re-anchors — the old placement is stale by definition
             RunButton.Content = "Stop";
             ConfigHint.Text = TransferHint() + ConfirmedPackedWireHint();   // verified wire, not the checkbox request
+            if (_runPlanarShadow != null)
+                ConfigHint.Text = CombineStopAccountingHint(ConfigHint.Text,
+                    "Planar shadow diagnostic active; display and recording remain on the legacy path. Extra ingest load applies.");
+            else if (string.Equals(Environment.GetEnvironmentVariable("OCSFFT_PLANAR_SHADOW"), "1", StringComparison.Ordinal))
+                ConfigHint.Text = CombineStopAccountingHint(ConfigHint.Text,
+                    "Planar shadow diagnostic unavailable for this configuration; legacy path remains active. See the log.");
             RefreshTransferPendingBadge();   // R119: this run adopted the queued XFER (or the queue never existed)
             RefreshAdcPendingBadge();   // R638 (C10): the ADC queue rides the same law
             _streamTimer.Start();
@@ -10924,6 +10988,7 @@ namespace Enf.OcsFFT.App.Views
                                 bool packedRawRequested = PackedRawCheck != null && PackedRawCheck.IsChecked == true;
                                 var startingTaps = new List<DeviceStreamSource>();
                                 ScopeRawArchive startingArchive = null;
+                                Enf.OcsFFT.Core.Acquisition.PlanarLiveSession startingPlanar = null;
                                 bool started = false;
                                 try
                                 {
@@ -10936,6 +11001,30 @@ namespace Enf.OcsFFT.App.Views
                                     DeviceStreamSource[] frozenTaps = startingTaps.ToArray();
                                     startingArchive = ArmRawArchive(board, boardChannels, reqBits,
                                         boardEffGrid, board.TransferMode); // subscribed BEFORE START's replay
+                                    if (string.Equals(Environment.GetEnvironmentVariable("OCSFFT_PLANAR_SHADOW"), "1", StringComparison.Ordinal))
+                                    {
+                                        // Scope remains legacy in this diagnostic. Restrict the
+                                        // experiment to a known, shared raw grid; the wire may
+                                        // still surprise us with a different code width, in which
+                                        // case the session rejects and reports that frame.
+                                        if (forTriggered || board.TransferMode != Enf.OcsFFT.Transport.EnfProtocol.TmRaw
+                                            || _decimFactor != 1 || _expertIndependentAdcTimers)
+                                        {
+                                            Log.Warn("Planar shadow unavailable for this run: requires rolling, RAW, no host decimation and a shared ADC clock. The legacy path remains active.");
+                                        }
+                                        else
+                                        {
+                                            int[] scopePlanes = enfChannels.ToArray();
+                                            string[] channelIds = new string[boardChannels.Count];
+                                            for (int k = 0; k < channelIds.Length; k++) channelIds[k] = boardChannels[k].Id;
+                                            var shadowFormat = reqBits == 8
+                                                ? Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int8
+                                                : Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16;
+                                            startingPlanar = new Enf.OcsFFT.Core.Acquisition.PlanarLiveSession(
+                                                board, shadowFormat, scopePlanes, 1048576L, null, channelIds);
+                                            Log.Info("Planar shadow subscribed before START (diagnostic only; legacy chart, analysis and recording remain active; additional ingest load). Capacity 1048576 samples/channel.");
+                                        }
+                                    }
                                     board.Start(packedRawRequested);
                                     started = true;
                                     OnPackedWireSelected(board.PackedRawActive, packedRawRequested);
@@ -10957,31 +11046,45 @@ namespace Enf.OcsFFT.App.Views
                                     }
                                     _runRawArchive = startingArchive; // same run, not the next one
                                     startingArchive = null;
+                                    _runPlanarShadow = startingPlanar;
+                                    _planarShadowWarningShown = false;
+                                    startingPlanar = null;
                                     startingTaps.Clear(); // ownership passed to the run
                                     board = null;   // BoardSession still owns the device
                                 }
                                 finally
                                 {
-                                    if (startingTaps.Count > 0)
+                                    try
                                     {
-                                        // Construction, START or publication failed.
-                                        // Roll back subscribers and any partial mapping;
-                                        // if START returned, also stop the orphan run.
-                                        if (started)
+                                        if (startingTaps.Count > 0)
                                         {
-                                            try { board.Stop(); }
-                                            catch (Exception ex) { Log.Warn("Failed to stop incomplete Scope start: " + ex.Message); }
+                                            // Construction, START or publication failed.
+                                            // Roll back subscribers and any partial mapping;
+                                            // if START returned, also stop the orphan run.
+                                            if (started)
+                                            {
+                                                try { board.Stop(); }
+                                                catch (Exception ex) { Log.Warn("Failed to stop incomplete Scope start: " + ex.Message); }
+                                            }
+                                            foreach (DeviceStreamSource tap in startingTaps)
+                                            {
+                                                _runDeviceTaps.Remove(tap);
+                                                for (int i = 0; i < _sources.Length; i++)
+                                                    if (object.ReferenceEquals(_sources[i], tap)) _sources[i] = null;
+                                                tap.Dispose();
+                                            }
+                                            _runDeviceTapsFrozen = _runDeviceTaps.ToArray();
                                         }
-                                        foreach (DeviceStreamSource tap in startingTaps)
-                                        {
-                                            _runDeviceTaps.Remove(tap);
-                                            for (int i = 0; i < _sources.Length; i++)
-                                                if (object.ReferenceEquals(_sources[i], tap)) _sources[i] = null;
-                                            tap.Dispose();
-                                        }
-                                        _runDeviceTapsFrozen = _runDeviceTaps.ToArray();
                                     }
-                                    if (startingArchive != null) startingArchive.AbortStart();
+                                    finally
+                                    {
+                                        // Transfer the failed-start subscriber to an
+                                        // off-UI retirement gate, even if another
+                                        // rollback step threw. It owns its managed
+                                        // store until the real callback exits.
+                                        try { if (startingPlanar != null) QueueFailedStartPlanarRetirement(startingPlanar); }
+                                        finally { if (startingArchive != null) startingArchive.AbortStart(); }
+                                    }
                                 }
                             }
                         }
@@ -11456,6 +11559,8 @@ namespace Enf.OcsFFT.App.Views
             // see a null device.
             IAcquisitionDevice device = _runDevice;
             _runDevice = null;
+            Enf.OcsFFT.Core.Acquisition.PlanarLiveSession planarShadow = _runPlanarShadow;
+            _runPlanarShadow = null; // subscriber lives until STOP/EOS on the teardown worker
             ScopeRawArchive rawArchive = _runRawArchive;
             _runRawArchive = null;   // its subscriber remains until device.Stop completes on teardown worker
             DeviceStreamSource[] taps = _runDeviceTaps.ToArray();
@@ -11477,7 +11582,7 @@ namespace Enf.OcsFFT.App.Views
             int teardownGeneration = Volatile.Read(ref _boardFaultGeneration);
             _deviceTeardown = Task.Run(delegate
             {
-                TeardownDevice(device, previous, stopTask, pump, stages, taps, rawArchive, recorder, drainExit, teardownGeneration);
+                TeardownDevice(device, previous, stopTask, pump, stages, taps, rawArchive, recorder, planarShadow, drainExit, teardownGeneration);
             });
             RegisterDeviceTeardown(_deviceTeardown);   // R8-2: the App's exit drain sees it — the window's close never waits
             // The locked accounting snapshot is produced on the teardown
@@ -11606,6 +11711,7 @@ namespace Enf.OcsFFT.App.Views
         private void TeardownDevice(IAcquisitionDevice device, Task previous, Task triggerTask,
             StreamPump pump, PumpedSampleSource[] stages, DeviceStreamSource[] taps,
             ScopeRawArchive rawArchive, Enf.OcsFFT.Core.Storage.DeepRecordStream recorder,
+            Enf.OcsFFT.Core.Acquisition.PlanarLiveSession planarShadow,
             Task drainExit, int teardownGeneration)
         {
             // GPT-F06 (the external audit's lifecycle item — the half-open
@@ -11637,6 +11743,8 @@ namespace Enf.OcsFFT.App.Views
             bool tailMarkerRequired = device is Enf.OcsFFT.Transport.EnfDevice;
             bool tailMarkerObserved = false;
             string stopFailure = null;
+            Task planarDrain = null;
+            Exception planarDrainStartError = null;
             Enf.OcsFFT.Core.Streams.TeardownChain chain = new Enf.OcsFFT.Core.Streams.TeardownChain(
                 new Enf.OcsFFT.Core.Streams.TeardownChain.Stage("drain",
                     delegate { return drainExit == null || drainExit.Wait(2000); },
@@ -11839,6 +11947,47 @@ namespace Enf.OcsFFT.App.Views
                         }
                     },
                     delegate { FaultTeardown("device", "the device stop path faulted"); }),
+                new Enf.OcsFFT.Core.Streams.TeardownChain.Stage("planar",
+                    delegate
+                    {
+                        if (planarShadow == null) return true;
+                        if (planarDrainStartError != null) return false;
+                        try
+                        {
+                            if (planarDrain == null) planarDrain = Task.Run(delegate { planarShadow.Dispose(); });
+                            return planarDrain.Wait(2000);
+                        }
+                        catch (Exception ex)
+                        {
+                            planarDrainStartError = ex;
+                            return false; // a failed wait/dispose is never evidence of exit
+                        }
+                    },
+                    delegate
+                    {
+                        if (planarShadow != null)
+                        {
+                            try
+                            {
+                                Log.Info("Planar shadow retired (diagnostic only): frames="
+                                    + planarShadow.IngestedFrames.ToString(CultureInfo.InvariantCulture)
+                                    + " samples(all channels)=" + planarShadow.IngestedSamplesTotal.ToString(CultureInfo.InvariantCulture)
+                                    + " rejected=" + planarShadow.RejectedFrames.ToString(CultureInfo.InvariantCulture)
+                                    + " clock-rejected=" + planarShadow.ClockDomainRejectedFrames.ToString(CultureInfo.InvariantCulture)
+                                    + " faults=" + planarShadow.FaultCount.ToString(CultureInfo.InvariantCulture)
+                                    + " missing/ch=" + planarShadow.Store.Gaps.TotalMissingSamples.ToString(CultureInfo.InvariantCulture)
+                                    + " index-estimated=" + planarShadow.SampleIndexEstimated.ToString()
+                                    + " STOP=" + deviceStopConfirmed.ToString() + " EOS=" + tailMarkerObserved.ToString()
+                                    + "; this is not a physical losslessness or throughput verdict.");
+                            }
+                            catch (Exception ex) { Log.Error("Planar shadow accounting unavailable.", ex); }
+                        }
+                    },
+                    delegate
+                    {
+                        try { FaultTeardown("planar", "the diagnostic subscriber has not safely detached and drained; its ownership and the run gate remain held"); }
+                        catch (Exception ex) { Log.Error("Could not surface planar teardown fault; run remains held.", ex); }
+                    }),
                 new Enf.OcsFFT.Core.Streams.TeardownChain.Stage("resources",
                     delegate { return true; },
                     delegate
@@ -11978,6 +12127,19 @@ namespace Enf.OcsFFT.App.Views
                 {
                     WaitNoThrow(previous, -1);
                 }
+                else if (parked == "planar")
+                {
+                    if (planarDrain != null) WaitNoThrow(planarDrain, -1);
+                    if (planarDrainStartError != null || planarDrain == null || planarDrain.IsFaulted || planarDrain.IsCanceled)
+                    {
+                        Exception detachError = planarDrainStartError
+                            ?? (planarDrain == null ? null : planarDrain.Exception);
+                        Log.Error("Planar diagnostic detach failed; keeping the run gate held until application restart.", detachError);
+                        // A failed detachment is not a proven callback exit.
+                        // Do not release resources or allow the next board run.
+                        new TaskCompletionSource<bool>().Task.Wait();
+                    }
+                }
                 else
                 {
                     break;   // an unknown park — never spin
@@ -12014,9 +12176,11 @@ namespace Enf.OcsFFT.App.Views
             Core.Log.Error("Teardown — parked at " + stage + ": " + why);
             Dispatcher.BeginInvoke(new Action(delegate
             {
-                ConfigHint.Text = "Stopping FAULTED at '" + stage
-                    + "' — new runs are held until its borrower actually exits ("
-                    + "named in the log; the app stays usable).";
+                ConfigHint.Text = stage == "planar"
+                    ? "Stopping FAULTED at 'planar' — new runs are held until the callback drains; a failed detach requires application restart (see the log)."
+                    : "Stopping FAULTED at '" + stage
+                        + "' — new runs are held until its borrower actually exits ("
+                        + "named in the log; the app stays usable).";
             }));
         }
 
@@ -16083,6 +16247,18 @@ namespace Enf.OcsFFT.App.Views
         private void OnStatusTick(object sender, EventArgs e)
         {
             TickQuickPhase(); // independent of the optional footer/status formatter
+            var shadow = _runPlanarShadow;
+            if (shadow != null && !_planarShadowWarningShown
+                && (shadow.RejectedFrames != 0 || shadow.FaultCount != 0 || shadow.SampleIndexEstimated))
+            {
+                _planarShadowWarningShown = true;
+                string warning = "Planar diagnostic is incomplete (rejected frame, fault or estimated index); legacy display remains active. See the log.";
+                Log.Warn(warning + " rejected=" + shadow.RejectedFrames.ToString(CultureInfo.InvariantCulture)
+                    + " faults=" + shadow.FaultCount.ToString(CultureInfo.InvariantCulture)
+                    + " estimated=" + shadow.SampleIndexEstimated.ToString()
+                    + (shadow.LastFault == null ? "" : " last=" + shadow.LastFault.Message));
+                if (ConfigHint != null) ConfigHint.Text = CombineStopAccountingHint(ConfigHint.Text, warning);
+            }
             PaintLosslessStatus();   // R742: the capture readout rides the same 500 ms beat
                                      // (it is a string format, not a sample scan)
             var sampleTimeBoard = Enf.OcsFFT.App.Services.BoardSession.UsableDevice;

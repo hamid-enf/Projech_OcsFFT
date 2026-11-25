@@ -1,11 +1,13 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net472</TargetFramework>
+    <!-- Stage D complete: single-target .NET 10 LTS (x64), net472 retired. -->
+    <TargetFramework>net10.0</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
     <RootNamespace>Enf.OcsFFT.Core.Tests</RootNamespace>
     <AssemblyName>Enf.OcsFFT.Core.Tests</AssemblyName>
-    <LangVersion>7.3</LangVersion>
+    <LangVersion>latest</LangVersion>
     <Deterministic>true</Deterministic>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
     <Company>ENF</Company>
@@ -13,7 +15,7 @@
     <Copyright>Copyright © ENF 2026</Copyright>
     <Version>0.1.0</Version>
     <AssemblyTitle>ENF Instrument Studio — core test suite</AssemblyTitle>
-    <Description>Dependency-free console test runner for the non-UI layers of ENF Instrument Studio (mirrors the spirit of the 411-test Python suite). Run the built exe; exit code 0 = all green.</Description>
+    <Description>Dependency-free console test runner for the non-UI layers of ENF Instrument Studio. Run the built exe; exit code 0 = all green.</Description>
   </PropertyGroup>
 
   <ItemGroup>

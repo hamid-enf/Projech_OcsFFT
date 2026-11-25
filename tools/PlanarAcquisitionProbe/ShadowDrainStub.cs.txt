@@ -1,0 +1,100 @@
+// Extracted production planar teardown stage with fake device and no WPF.
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Threading;
+using System.Threading.Tasks;
+using Enf.OcsFFT.Core.Acquisition;
+using Enf.OcsFFT.Core.Devices;
+using Enf.OcsFFT.Core.Streams;
+
+sealed class BlockingDevice : IPlanarAcquisitionDevice, IDeviceChannelClockDomains
+{
+    public readonly ManualResetEvent Entered = new ManualResetEvent(false);
+    public readonly ManualResetEvent Release = new ManualResetEvent(false);
+    private readonly object clock = new object();
+    private EventHandler<PlanarFrameEventArgs> handlers;
+    public bool ThrowOnDetach;
+    public bool SupportsPlanarFrames { get { return true; } }
+    public DeviceCapabilities Capabilities { get { return null; } }
+    public DeviceState State { get { return DeviceState.Streaming; } }
+    public event EventHandler<PlanarFrameEventArgs> PlanarDataAvailable
+    {
+        add { handlers += value; }
+        remove { if (ThrowOnDetach) throw new InvalidOperationException("injected unsubscribe failure"); handlers -= value; }
+    }
+    public event EventHandler<DeviceDataEventArgs> DataAvailable { add { } remove { } }
+    public event EventHandler<DeviceErrorEventArgs> Error { add { } remove { } }
+    public event EventHandler Completed { add { } remove { } }
+    public object ClockIdentityForChannel(string id)
+    {
+        Entered.Set();
+        if (!Release.WaitOne(10000)) throw new InvalidOperationException("test wait timed out");
+        return clock;
+    }
+    public void Emit()
+    {
+        var handlersNow = handlers;
+        if (handlersNow != null) handlersNow(this, new PlanarFrameEventArgs(new PlanarFrameGroup {
+            FirstSampleIndex = 0, SampleCount = 2, SampleRateHz = 1000, Format = SampleCodeFormat.Int16,
+            ChannelIds = new string[] { "CH1", "CH2" },
+            Int16Planes = new short[][] { new short[] { 1, 2 }, new short[] { 3, 4 } }
+        }));
+    }
+    public void Open() { } public void Close() { } public void Configure(AcquisitionRequest r) { }
+    public void Start() { } public void Stop() { } public void Dispose() { }
+}
+static class Log
+{
+    public static void Info(string text) { }
+    public static void Error(string text, Exception ex) { }
+}
+sealed class Harness
+{
+    public Task planarDrain;
+    public Exception planarDrainStartError;
+    public PlanarLiveSession planarShadow;
+    public bool deviceStopConfirmed = true, tailMarkerObserved = true, resourcesReleased;
+    public int faults;
+    public void FaultTeardown(string stage, string why) { if (stage == "planar") faults++; }
+    public TeardownChain Build()
+    {
+        return new TeardownChain(
+            new TeardownChain.Stage("device", delegate { return true; }, delegate { }, delegate { }),
+%PLANAR_STAGE%
+            new TeardownChain.Stage("resources", delegate { return true; }, delegate { resourcesReleased = true; }, delegate { })
+        );
+    }
+}
+class Program
+{
+    static int Main()
+    {
+        var device = new BlockingDevice();
+        var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new int[] { 0, 1 }, 65536, null);
+        var worker = new Thread(device.Emit); worker.IsBackground = true; worker.Start();
+        if (!device.Entered.WaitOne(5000)) { device.Release.Set(); Console.WriteLine("FAIL: callback did not enter"); return 1; }
+        var harness = new Harness { planarShadow = session };
+        TeardownChain chain = harness.Build(); chain.RequestStop();
+        var firstWalk = Task.Run(delegate { return chain.Advance(); });
+        bool timeoutObserved = firstWalk.Wait(5000) && !firstWalk.Result && chain.FaultedStopping
+            && chain.FaultStage == "planar" && harness.faults == 1 && !harness.resourcesReleased;
+        device.Release.Set();
+        bool workerExited = worker.Join(5000);
+        bool drainExited = harness.planarDrain != null && harness.planarDrain.Wait(5000);
+        bool resumed = chain.Advance() && harness.resourcesReleased;
+
+        var brokenDevice = new BlockingDevice { ThrowOnDetach = true };
+        var brokenSession = new PlanarLiveSession(brokenDevice, SampleCodeFormat.Int16, new int[] { 0 }, 65536, null);
+        var brokenHarness = new Harness { planarShadow = brokenSession };
+        var brokenChain = brokenHarness.Build(); brokenChain.RequestStop();
+        bool parkedOnFailure = !brokenChain.Advance() && brokenChain.FaultedStopping
+            && brokenChain.FaultStage == "planar" && brokenHarness.planarDrainStartError != null
+            && !brokenHarness.resourcesReleased;
+        brokenDevice.ThrowOnDetach = false;
+        brokenSession.Dispose(); // release the fake after proving the production stage held ownership
+        bool ok = timeoutObserved && workerExited && drainExited && resumed && parkedOnFailure;
+        Console.WriteLine(ok ? "PASS: extracted planar stage parks on timeout/fault and resumes after real drain" : "FAIL: extracted planar stage");
+        return ok ? 0 : 1;
+    }
+}

@@ -2,48 +2,23 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <!-- R282at-B40 (migration stage B, opt-in): flips only under
-         EnableNet10=true; net10.0-windows + UseWPF carries the whole
-         desktop stack in-box. -->
-    <TargetFrameworks Condition="'$(EnableNet10)' == 'true'">net472;net10.0-windows</TargetFrameworks>
-    <TargetFrameworks Condition="'$(EnableNet10)' != 'true'">net472</TargetFrameworks>
+    <!-- Stage D complete: single-target .NET 10 LTS (x64), net472 retired. -->
+    <TargetFramework>net10.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
-    <!-- R672 (B6): the process bitness is now DECLARED, not defaulted.
-         It was absent, so the exe was AnyCPU and its real bitness was
-         whatever the host OS and Prefer32Bit happened to produce - while
-         Enf.Ffta.dll, the one dependency whose bitness is fixed at build
-         time, is compiled by hand from whichever "Native Tools Command
-         Prompt" the developer opened. A mismatch does not fail the
-         build: the P/Invoke throws BadImageFormatException, FftaNative
-         files it under "not available", and the app silently falls back
-         to the managed engine. Silent loss of the native engine is the
-         symptom B6 says must be checked instead of guessed.
-
-         MEASURED over every binary in the tree (R672): 29 SciChart
-         managed assemblies are ILONLY/AnyCPU and impose nothing; the
-         only native payloads, sharpdx_direct3d11_1_effects, ship in
-         BOTH x86 and x64 and are selected at runtime. So nothing in the
-         dependency set forced a choice - which is exactly why the
-         choice was never written down. x64 matches the build script's
-         documented prompt and the 64-bit SharpDX payload. -->
     <PlatformTarget>x64</PlatformTarget>
     <Prefer32Bit>false</Prefer32Bit>
     <RootNamespace>Enf.OcsFFT.App</RootNamespace>
     <AssemblyName>Enf.OcsFFT.App</AssemblyName>
-    <LangVersion Condition="'$(TargetFramework)' == 'net472'">7.3</LangVersion>   <!-- R282at-B40: net472 keeps the 7.3 cap; net10's XAML codegen wants the modern default -->
+    <LangVersion>latest</LangVersion>
     <Deterministic>true</Deterministic>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
     <Company>ENF</Company>
     <Product>ENF Instrument Studio</Product>
     <Copyright>Copyright © ENF 2026</Copyright>
-    <Version>0.1.682</Version>   <!-- R282at-B33: the exe version rides the Event-Viewer crash records - every round self-attributes. R19: both carriers were DORMANT at 0.1.96 for rounds R282.97-R282.110 (docs stamped, code never bumped) - back on the every-round law. R674: IT HAPPENED AGAIN AND NOBODY NOTICED FOR TWENTY-SIX ROUNDS (0.1.646, R647-R673). The two guards that were supposed to catch it both measured the wrong thing - see BuildInfo.cs. check_r674_build_stamp_freshness now ties this number to the newest round in docs/ledger.json, so the battery fails the day a round ships without bumping it. -->   <!-- R282at-B33: the exe version rides the Event-Viewer crash records - every round self-attributes. R19: both carriers were DORMANT at 0.1.96 for rounds R282.97-R282.110 (docs stamped, code never bumped) - back on the every-round law -->
+    <Version>0.1.682</Version>
     <AssemblyTitle>ENF Instrument Studio</AssemblyTitle>
     <Description>ENF Instrument Studio: serial acquisition, analog and mixed-signal oscilloscope, FFT and spectral analysis, waveform design, DSP and engineering laboratories.</Description>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <!-- R282o (his «آیکن نداره» verdict): the exe’s own icon — Explorer, taskbar, Alt-Tab.
-         Every Window in the tree carries the same icon via
-         Icon="/Resources/app.ico" (the Charting demo rides the
-         component URI). -->
     <ApplicationIcon>Resources\app.ico</ApplicationIcon>
   </PropertyGroup>
 
@@ -56,30 +31,13 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- R251o (the warm start): the OS-drawn startup splash — a bitmap on
-         screen within milliseconds that stays VISIBLE through the
-         1.6-3.2 s first-chart-surface engine init freeze (the freeze
-         itself is UI-thread-bound and cannot move; the splash makes it
-         read as "loading" instead of a dead window). See App.xaml.cs. -->
     <Resource Include="splash.png" />
     <Resource Include="Resources\app.ico" />
     <Resource Include="Resources\enf-instrument-studio-mark-ui.png" />
   </ItemGroup>
 
-
-
-  <!-- SciChart runtime payload (SharpDX + natives + optional add-ons) copied
-       next to the exe so the chart runs on any machine without an installer.
-       Compile-time references live ONLY in OcsFFT.Charting (single boundary);
-       the App consumes the chart through that project. -->
-  <ItemGroup Condition="'$(TargetFramework)' == 'net472'">
-    <None Include="..\..\..\libs\SciChart\SciChart SDK\Lib\net462\*.dll"
-          CopyToOutputDirectory="PreserveNewest"
-          Link="%(Filename)%(Extension)" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-windows'">
-    <!-- R282at-B40 (migration stage B): the net6.0 SciChart payload rides
-         the net10 exe instead - same zip, Lib\net6.0 (card B50 step 1). -->
+  <!-- SciChart net6.0 runtime payload for .NET 10 x64. -->
+  <ItemGroup>
     <None Include="..\..\..\libs\SciChart\SciChart SDK\Lib\net6.0\*.dll"
           CopyToOutputDirectory="PreserveNewest"
           Link="%(Filename)%(Extension)" />

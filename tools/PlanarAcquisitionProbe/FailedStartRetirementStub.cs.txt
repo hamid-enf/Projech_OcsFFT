@@ -1,0 +1,102 @@
+// Production failed-start retirement helper, fake device, no WPF.
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+using Enf.OcsFFT.Core.Acquisition;
+using Enf.OcsFFT.Core.Devices;
+
+sealed class Fake : IPlanarAcquisitionDevice, IDeviceChannelClockDomains
+{
+    public readonly ManualResetEvent Entered = new ManualResetEvent(false), Release = new ManualResetEvent(false);
+    public readonly ManualResetEvent RemoveEntered = new ManualResetEvent(false), RemoveRelease = new ManualResetEvent(false);
+    public bool ThrowOnRemove, BlockRemove;
+    private EventHandler<PlanarFrameEventArgs> handlers;
+    private readonly object clock = new object();
+    public bool SupportsPlanarFrames { get { return true; } }
+    public DeviceCapabilities Capabilities { get { return null; } }
+    public DeviceState State { get { return DeviceState.Streaming; } }
+    public event EventHandler<PlanarFrameEventArgs> PlanarDataAvailable {
+        add { handlers += value; }
+        remove {
+            RemoveEntered.Set();
+            if (BlockRemove && !RemoveRelease.WaitOne(10000)) throw new Exception("remove timeout");
+            if (ThrowOnRemove) throw new Exception("injected remove fault");
+            handlers -= value;
+        }
+    }
+    public event EventHandler<DeviceDataEventArgs> DataAvailable { add { } remove { } }
+    public event EventHandler<DeviceErrorEventArgs> Error { add { } remove { } }
+    public event EventHandler Completed { add { } remove { } }
+    public object ClockIdentityForChannel(string id) {
+        Entered.Set();
+        if (!Release.WaitOne(10000)) throw new Exception("callback timeout");
+        return clock;
+    }
+    public void Emit() {
+        var h = handlers;
+        if (h != null) h(this, new PlanarFrameEventArgs(new PlanarFrameGroup {
+            FirstSampleIndex = 0, SampleCount = 2, SampleRateHz = 1000, Format = SampleCodeFormat.Int16,
+            ChannelIds = new string[] { "CH1", "CH2" },
+            Int16Planes = new short[][] { new short[] { 1, 2 }, new short[] { 3, 4 } }
+        }));
+    }
+    public void Open() { } public void Close() { } public void Configure(AcquisitionRequest r) { }
+    public void Start() { } public void Stop() { } public void Dispose() { }
+}
+sealed class Harness
+{
+    public Task _deviceTeardown, registered;
+    public readonly ManualResetEvent Warning = new ManualResetEvent(false);
+    public Exception error;
+    public void Start(PlanarLiveSession s) { QueueFailedStartPlanarRetirement(s); }
+    public void RegisterDeviceTeardown(Task t) { registered = t; }
+    public void ReportFailedStartPlanarRetirement(Task gate, string message, Exception ex) { error = ex; Warning.Set(); }
+    public static bool WaitNoThrow(Task t, int ms) { try { return t.Wait(ms); } catch (Exception) { return true; } }
+%ROLLBACK_METHOD%
+}
+class Program
+{
+    static PlanarLiveSession Session(Fake f, bool pair) {
+        return new PlanarLiveSession(f, SampleCodeFormat.Int16, pair ? new int[] { 0, 1 } : new int[] { 0 }, 65536, null);
+    }
+    static int Main()
+    {
+        bool ok = true;
+        var previous = new TaskCompletionSource<bool>();
+        var held = new Harness { _deviceTeardown = previous.Task };
+        var f = new Fake(); var s = Session(f, true);
+        var callback = new Thread(f.Emit); callback.IsBackground = true; callback.Start();
+        ok &= f.Entered.WaitOne(5000);
+        held.Start(s);
+        ok &= held.registered == held._deviceTeardown && !held._deviceTeardown.IsCompleted;
+        ok &= !f.RemoveEntered.WaitOne(100); // previous owner must exit first
+        previous.SetResult(true);
+        ok &= f.RemoveEntered.WaitOne(5000) && held.Warning.WaitOne(5000) && !held._deviceTeardown.IsCompleted;
+        f.Release.Set();
+        ok &= callback.Join(5000) && held._deviceTeardown.Wait(5000) && held.error == null;
+
+        var blocked = new Fake { BlockRemove = true }; var blockedSession = Session(blocked, false);
+        var blockingHarness = new Harness();
+        blockingHarness.Start(blockedSession);
+        ok &= blocked.RemoveEntered.WaitOne(5000) && blockingHarness.Warning.WaitOne(5000)
+            && !blockingHarness._deviceTeardown.IsCompleted;
+        blocked.RemoveRelease.Set();
+        ok &= blockingHarness._deviceTeardown.Wait(5000);
+
+        var bad = new Fake { ThrowOnRemove = true }; var badSession = Session(bad, false);
+        var faultHarness = new Harness(); faultHarness.Start(badSession);
+        ok &= faultHarness.Warning.WaitOne(5000) && faultHarness.error != null && !faultHarness._deviceTeardown.IsCompleted;
+        bad.ThrowOnRemove = false; badSession.Dispose(); // cleanup fake; production gate deliberately remains held
+        ok &= !faultHarness._deviceTeardown.IsCompleted;
+        var previousFault = new TaskCompletionSource<bool>();
+        previousFault.SetException(new Exception("injected prior failure"));
+        var priorHarness = new Harness { _deviceTeardown = previousFault.Task };
+        var priorDevice = new Fake(); var priorSession = Session(priorDevice, false);
+        priorHarness.Start(priorSession);
+        ok &= priorHarness.Warning.WaitOne(5000) && priorHarness.error != null
+            && !priorHarness._deviceTeardown.IsCompleted && !priorDevice.RemoveEntered.WaitOne(100);
+        priorSession.Dispose(); // fake cleanup only
+        Console.WriteLine(ok ? "PASS: failed-start gate waits for prior owner, callback and unsubscribe; faults hold gate" : "FAIL: failed-start gate");
+        return ok ? 0 : 1;
+    }
+}

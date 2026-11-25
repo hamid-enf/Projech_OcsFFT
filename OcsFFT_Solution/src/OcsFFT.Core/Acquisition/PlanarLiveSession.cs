@@ -1,0 +1,389 @@
+﻿using System;
+using System.Threading;
+using Enf.OcsFFT.Core.Signals;
+using Enf.OcsFFT.Core.Storage;
+using Enf.OcsFFT.Core.Devices;
+
+namespace Enf.OcsFFT.Core.Acquisition
+{
+    /// <summary>
+    /// Coordinates a live hardware-independent planar acquisition session:
+    ///   IPlanarAcquisitionDevice.PlanarDataAvailable
+    ///     -> PlanarAcquisitionStore (raw Int8/Int16/Float64 planar pages + SimdEnvelopePyramid + GapLedger)
+    ///     -> DeepRecordStream (optional raw planar disk stream, 4x-8x lower NVMe bandwidth)
+    ///     -> PlanarConditioningTracker &amp; PlanarWindowMeasurements (30 Hz O(log N) live readouts).
+    /// </summary>
+    public sealed class PlanarLiveSession : IDisposable
+    {
+        private readonly IPlanarAcquisitionDevice _device;
+        private readonly PlanarAcquisitionStore _store;
+        private readonly int[] _scopeChannelsByPlane;
+        private readonly int[] _planeByScopeChannel;
+        private readonly PlanarConditioningTracker[] _conditioning;
+        private readonly PlanarMeasurementSnapshot[] _latestMeasurements;
+        private readonly object _ingestGate = new object();
+        private readonly object _detachGate = new object();
+        private bool _detached;
+        private string[] _channelIdsByPlane;
+        private DeepRecordStream _recorder;
+        private int[] _recorderChannelByPlane;
+
+        private long _lastConsumedPublishedG;
+        private long _rejectedFrames;
+        private long _clockDomainRejectedFrames;
+        private long _ingestedSamplesTotal;
+        private long _ingestedFrames;
+        private long _faultCount;
+        private long _recorderRejectedChunks;
+        private long _recorderUnindexedChunks;
+        private bool _sessionIndexEstimated;
+        private Exception _lastFault;
+        private int _disposed;
+
+        public PlanarLiveSession(
+            IPlanarAcquisitionDevice device,
+            SampleCodeFormat format,
+            int[] scopeChannelsByPlane,
+            long retentionSamplesPerChannel,
+            SharedTimeAxis sharedTimeAxis)
+            : this(device, format, scopeChannelsByPlane, retentionSamplesPerChannel, sharedTimeAxis, null)
+        {
+        }
+
+        /// <param name="channelIdsByPlane">Optional expected device IDs in plane order.
+        /// When omitted the first complete frame establishes that order.</param>
+        public PlanarLiveSession(
+            IPlanarAcquisitionDevice device,
+            SampleCodeFormat format,
+            int[] scopeChannelsByPlane,
+            long retentionSamplesPerChannel,
+            SharedTimeAxis sharedTimeAxis,
+            string[] channelIdsByPlane)
+        {
+            if (device == null) throw new ArgumentNullException("device");
+            if (scopeChannelsByPlane == null || scopeChannelsByPlane.Length == 0)
+            {
+                throw new ArgumentException("At least one channel is required.", "scopeChannelsByPlane");
+            }
+            _device = device;
+            int planeCount = scopeChannelsByPlane.Length;
+            _scopeChannelsByPlane = (int[])scopeChannelsByPlane.Clone();
+            _planeByScopeChannel = new int[16];
+            for (int i = 0; i < _planeByScopeChannel.Length; i++) _planeByScopeChannel[i] = -1;
+            for (int p = 0; p < planeCount; p++)
+            {
+                int sc = scopeChannelsByPlane[p];
+                if (sc < 0 || sc >= _planeByScopeChannel.Length || _planeByScopeChannel[sc] >= 0)
+                    throw new ArgumentException("Scope channels must be unique and in range 0..15.", "scopeChannelsByPlane");
+                _planeByScopeChannel[sc] = p;
+            }
+            if (channelIdsByPlane != null)
+            {
+                if (!ValidChannelIds(channelIdsByPlane, planeCount))
+                    throw new ArgumentException("Expected channel IDs must be unique and match the plane count.", "channelIdsByPlane");
+                _channelIdsByPlane = (string[])channelIdsByPlane.Clone();
+            }
+
+            _store = new PlanarAcquisitionStore(planeCount, format, retentionSamplesPerChannel, sharedTimeAxis);
+            _conditioning = new PlanarConditioningTracker[planeCount];
+            _latestMeasurements = new PlanarMeasurementSnapshot[planeCount];
+            for (int p = 0; p < planeCount; p++)
+            {
+                _conditioning[p] = new PlanarConditioningTracker();
+            }
+
+            _device.PlanarDataAvailable += OnPlanarFrameAvailable;
+        }
+
+        public PlanarAcquisitionStore Store { get { return _store; } }
+        public int PlaneCount { get { return _scopeChannelsByPlane.Length; } }
+        public long IngestedSamplesTotal { get { return Volatile.Read(ref _ingestedSamplesTotal); } }
+        public long IngestedFrames { get { return Volatile.Read(ref _ingestedFrames); } }
+        public long RejectedFrames { get { return Volatile.Read(ref _rejectedFrames); } }
+        public long ClockDomainRejectedFrames { get { return Volatile.Read(ref _clockDomainRejectedFrames); } }
+        public long FaultCount { get { return Volatile.Read(ref _faultCount); } }
+        public long RecorderRejectedChunks { get { return Volatile.Read(ref _recorderRejectedChunks); } }
+        /// <summary>Chunks withheld because the recorder format cannot encode
+        /// the estimated-index provenance of this run.</summary>
+        public long RecorderUnindexedChunks { get { return Volatile.Read(ref _recorderUnindexedChunks); } }
+        /// <summary>Uncertainty is sticky for this session, even if its store
+        /// is reset independently; create a new session for a new run.</summary>
+        public bool SampleIndexEstimated { get { return Volatile.Read(ref _sessionIndexEstimated); } }
+        public Exception LastFault { get { return Volatile.Read(ref _lastFault); } }
+
+        public int GetScopeChannelForPlane(int planeIndex)
+        {
+            return _scopeChannelsByPlane[planeIndex];
+        }
+
+        public int GetPlaneForScopeChannel(int scopeChannel)
+        {
+            if (scopeChannel < 0 || scopeChannel >= _planeByScopeChannel.Length) return -1;
+            return _planeByScopeChannel[scopeChannel];
+        }
+
+        public void AttachDeepRecorder(DeepRecordStream recorder, int[] recorderChannelByPlane)
+        {
+            if (recorder != null)
+            {
+                if (recorderChannelByPlane == null && recorder.Channels < PlaneCount)
+                    throw new ArgumentException("The recorder has fewer channels than the session.", "recorder");
+                if (recorderChannelByPlane != null)
+                {
+                    if (recorderChannelByPlane.Length != PlaneCount)
+                        throw new ArgumentException("Recorder mapping must cover all planes.", "recorderChannelByPlane");
+                    for (int p = 0; p < PlaneCount; p++)
+                    {
+                        int ch = recorderChannelByPlane[p];
+                        if (ch < -1 || ch >= recorder.Channels)
+                            throw new ArgumentException("Recorder channel is out of range.", "recorderChannelByPlane");
+                        for (int q = 0; q < p; q++)
+                            if (ch >= 0 && ch == recorderChannelByPlane[q])
+                                throw new ArgumentException("Recorder channels must be unique.", "recorderChannelByPlane");
+                    }
+                }
+            }
+            lock (_ingestGate)
+            {
+                if (_disposed != 0) throw new ObjectDisposedException("PlanarLiveSession");
+                _recorder = recorder;
+                _recorderChannelByPlane = recorderChannelByPlane != null ? (int[])recorderChannelByPlane.Clone() : null;
+            }
+        }
+
+        public ChannelLinearMap UpdateConditioningMap(int planeIndex, ScopeChannel scopeChannel)
+        {
+            return _conditioning[planeIndex].UpdateAndGetDisplayMap(_store, planeIndex, scopeChannel);
+        }
+
+        public PlanarMeasurementSnapshot MeasurePlane(
+            int planeIndex,
+            double measurementWindowSeconds,
+            ScopeChannel scopeChannel)
+        {
+            ChannelLinearMap map = _conditioning[planeIndex].UpdateAndGetDisplayMap(_store, planeIndex, scopeChannel);
+            long firstValid;
+            long published;
+            double sr;
+            _store.GetPublishedSpan(out firstValid, out published, out sr);
+            if (published <= firstValid || !(sr > 0.0))
+            {
+                return new PlanarMeasurementSnapshot();
+            }
+
+            long available = published - firstValid;
+            double requested = measurementWindowSeconds * sr;
+            long winSamples = !(measurementWindowSeconds > 0.0) || double.IsNaN(requested)
+                || double.IsInfinity(requested) || requested >= available
+                ? available : (long)Math.Max(1.0, Math.Ceiling(requested));
+            long endG = published - 1L;
+            long startG = endG - winSamples + 1L;
+            if (startG < firstValid) startG = firstValid;
+
+            bool bwLimit = scopeChannel != null && scopeChannel.BwLimit;
+            PlanarMeasurementSnapshot snap = PlanarWindowMeasurements.MeasureWindow(
+                _store, planeIndex, startG, endG, map, bwLimit);
+            _latestMeasurements[planeIndex] = snap;
+            return snap;
+        }
+
+        /// <summary>
+        /// Returns the number of newly published samples per channel since the previous call.
+        /// </summary>
+        public long ConsumeNewSampleDelta(out long currentPublishedG)
+        {
+            currentPublishedG = _store.PublishedG;
+            if (!_store.IsSeeded)
+            {
+                return 0L;
+            }
+            if (_lastConsumedPublishedG == 0L && _store.FirstValidG > 0L)
+            {
+                _lastConsumedPublishedG = _store.FirstValidG;
+            }
+            long delta = currentPublishedG - _lastConsumedPublishedG;
+            if (delta < 0L) delta = 0L;
+            _lastConsumedPublishedG = currentPublishedG;
+            return delta;
+        }
+
+        private static bool ValidChannelIds(string[] ids, int count)
+        {
+            if (ids == null || ids.Length != count) return false;
+            for (int i = 0; i < ids.Length; i++)
+            {
+                if (string.IsNullOrWhiteSpace(ids[i])) return false;
+                for (int j = 0; j < i; j++)
+                    if (string.Equals(ids[i], ids[j], StringComparison.OrdinalIgnoreCase)) return false;
+            }
+            return true;
+        }
+
+        private bool HaveSharedClock(string[] ids)
+        {
+            if (ids.Length < 2) return true;
+            IDeviceChannelClockDomains domains = _device as IDeviceChannelClockDomains;
+            // A planar device without this optional interface asserts the
+            // lockstep contract of IPlanarAcquisitionDevice itself.
+            if (domains == null) return true;
+            object first = domains.ClockIdentityForChannel(ids[0]);
+            if (first == null) return false;
+            for (int i = 1; i < ids.Length; i++)
+                if (!object.ReferenceEquals(first, domains.ClockIdentityForChannel(ids[i]))) return false;
+            return true;
+        }
+
+        private void OnPlanarFrameAvailable(object sender, PlanarFrameEventArgs e)
+        {
+            if (Volatile.Read(ref _disposed) != 0 || e == null || e.Group == null) return;
+            lock (_ingestGate)
+            {
+                if (_disposed != 0) return;
+                try
+                {
+                    PlanarFrameGroup grp = e.Group;
+                    if (grp.SampleIndexEstimated) Volatile.Write(ref _sessionIndexEstimated, true);
+                    if (_sessionIndexEstimated) _store.MarkSampleIndexEstimated();
+                    if (!ValidChannelIds(grp.ChannelIds, PlaneCount))
+                    {
+                        Interlocked.Increment(ref _rejectedFrames);
+                        return;
+                    }
+                    if (!HaveSharedClock(grp.ChannelIds))
+                    {
+                        Interlocked.Increment(ref _clockDomainRejectedFrames);
+                        Interlocked.Increment(ref _rejectedFrames);
+                        return;
+                    }
+                    if (_channelIdsByPlane != null)
+                    {
+                        for (int p = 0; p < PlaneCount; p++)
+                        {
+                            if (!string.Equals(_channelIdsByPlane[p], grp.ChannelIds[p], StringComparison.OrdinalIgnoreCase))
+                            {
+                                Interlocked.Increment(ref _rejectedFrames);
+                                return;
+                            }
+                        }
+                    }
+                    if (_store.IsFaulted)
+                    {
+                        // The first write exception is already captured. A
+                        // poisoned store cannot recover without a new clock;
+                        // reject later frames instead of repeatedly throwing.
+                        Interlocked.Increment(ref _rejectedFrames);
+                        return;
+                    }
+                    if (!_store.AppendFrameGroup(grp))
+                    {
+                        Interlocked.Increment(ref _rejectedFrames);
+                        return;
+                    }
+                    if (_channelIdsByPlane == null) _channelIdsByPlane = (string[])grp.ChannelIds.Clone();
+                    long totalSamples = (long)grp.SampleCount * _store.ChannelCount;
+                    Interlocked.Add(ref _ingestedSamplesTotal, totalSamples);
+                    Interlocked.Increment(ref _ingestedFrames);
+                    if (_recorder != null && grp.SampleCount > 0)
+                    {
+                        if (_store.SampleIndexEstimated)
+                        {
+                            // The record format lacks an estimated-index flag.
+                            // Do not serialize uncertain positions as exact.
+                            for (int p = 0; p < PlaneCount; p++)
+                            {
+                                if (_recorderChannelByPlane != null && _recorderChannelByPlane[p] < 0) continue;
+                                Interlocked.Increment(ref _recorderUnindexedChunks);
+                                Interlocked.Increment(ref _recorderRejectedChunks);
+                            }
+                        }
+                        else ForwardToDeepRecorder(_recorder, _recorderChannelByPlane, grp);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Volatile.Write(ref _lastFault, ex);
+                    Interlocked.Increment(ref _faultCount);
+                }
+            }
+        }
+
+        private void ForwardToDeepRecorder(DeepRecordStream rec, int[] recMap, PlanarFrameGroup grp)
+        {
+            for (int p = 0; p < _store.ChannelCount; p++)
+            {
+                int recCh = recMap != null ? recMap[p] : p;
+                if (recCh < 0) continue;
+                bool has8 = grp.Int8Planes != null && p < grp.Int8Planes.Length && grp.Int8Planes[p] != null;
+                bool has16 = grp.Int16Planes != null && p < grp.Int16Planes.Length && grp.Int16Planes[p] != null;
+                bool hasFrameMap = grp.LinearMaps != null && p < grp.LinearMaps.Length;
+                ChannelLinearMap map = hasFrameMap ? grp.LinearMaps[p] : _store.GetHardwareMap(p);
+                // Raw codecs store the affine coefficients, not the validity
+                // flags. Preserve invalid/grounded map semantics in those bytes.
+                if (!map.IsValid) { map.Slope = double.NaN; map.Intercept = double.NaN; }
+                else if (map.IsGnd) { map.Slope = 0.0; map.Intercept = 0.0; }
+                bool accepted;
+                if (grp.Format == SampleCodeFormat.Int8 && has8)
+                    accepted = rec.AppendRawInt8(recCh, grp.FirstSampleIndex, grp.Int8Planes[p], 0, grp.SampleCount, map.Slope, map.Intercept);
+                else if (grp.Format == SampleCodeFormat.Int8 && has16)
+                {
+                    // A stored-code map has already been converted; the recorder's
+                    // helper expects the original source-code map instead.
+                    if (!hasFrameMap && !grp.Int16ContainsSignedByteCodes) map.Slope /= 256.0;
+                    accepted = rec.AppendRawInt8FromInt16(recCh, grp.FirstSampleIndex, grp.Int16Planes[p], 0, grp.SampleCount,
+                        grp.Int16ContainsSignedByteCodes, map.Slope, map.Intercept);
+                }
+                else if (grp.Format == SampleCodeFormat.Int16 && has16)
+                    accepted = rec.AppendRawInt16(recCh, grp.FirstSampleIndex, grp.Int16Planes[p], 0, grp.SampleCount, map.Slope, map.Intercept);
+                else if (grp.Format == SampleCodeFormat.Int16 && has8)
+                {
+                    if (!hasFrameMap) map.Slope *= 256.0;
+                    accepted = rec.AppendRawInt8(recCh, grp.FirstSampleIndex, grp.Int8Planes[p], 0, grp.SampleCount, map.Slope, map.Intercept);
+                }
+                else if (grp.Format == SampleCodeFormat.Float64 && grp.Float64Planes != null
+                    && p < grp.Float64Planes.Length && grp.Float64Planes[p] != null)
+                {
+                    double[] values = grp.Float64Planes[p];
+                    if (!map.IsValid || map.IsGnd || map.Slope != 1.0 || map.Intercept != 0.0)
+                    {
+                        values = new double[grp.SampleCount];
+                        for (int i = 0; i < values.Length; i++) values[i] = map.MapValue(grp.Float64Planes[p][i]);
+                    }
+                    accepted = rec.Append(recCh, grp.FirstSampleIndex, values, grp.SampleCount);
+                }
+                else
+                    throw new InvalidOperationException("Recorder source plane is unavailable.");
+                if (!accepted) Interlocked.Increment(ref _recorderRejectedChunks);
+            }
+        }
+
+        /// <summary>Refuse new callbacks and unsubscribe without explicitly
+        /// joining an in-flight callback. The device's event-removal accessor
+        /// may itself block. Resources borrowed by that callback must
+        /// remain alive until Dispose has completed. A recorder must not be
+        /// closed or replaced merely because this method returned.</summary>
+        public void RequestDetach()
+        {
+            lock (_detachGate)
+            {
+                Volatile.Write(ref _disposed, 1);
+                if (_detached) return;
+                _device.PlanarDataAvailable -= OnPlanarFrameAvailable;
+                _detached = true;
+            }
+        }
+
+        public void Dispose()
+        {
+            RequestDetach();
+            // Every caller waits for an already-running callback; a second
+            // Dispose must not claim completion while the first is draining.
+            // A stale event snapshot checks _disposed after taking this gate.
+            lock (_ingestGate)
+            {
+                _recorder = null;
+                _recorderChannelByPlane = null;
+            }
+        }
+
+    }
+}

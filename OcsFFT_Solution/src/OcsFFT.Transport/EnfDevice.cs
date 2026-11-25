@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Transport / EnfDevice.cs
 // ---------------------------------------------------------------------------
 // R248 (P1 UI, phase 2): the STM32H7 ENF board as an IAcquisitionDevice.
@@ -42,6 +42,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Threading;
 using System.Text;
+using Enf.OcsFFT.Core.Acquisition;
 using Enf.OcsFFT.Core.Calibration;
 using Enf.OcsFFT.Core.Devices;
 
@@ -916,7 +917,7 @@ namespace Enf.OcsFFT.Transport
         public long NarrowSamples, Escape16Samples;
     }
 
-    public sealed partial class EnfDevice : IAcquisitionDevice, IDeviceChannelClockDomains
+    public sealed partial class EnfDevice : IAcquisitionDevice, IDeviceChannelClockDomains, IPlanarAcquisitionDevice
     {
         private readonly ITransport _command;
         private readonly IEnfDatagramSource _stream;
@@ -1471,8 +1472,31 @@ namespace Enf.OcsFFT.Transport
         private EventHandler<EnfRawAdcEventArgs> _rawAdcHandlers;
         private volatile EventHandler<EnfRawAdcEventArgs>[] _rawAdcHandlerSnapshot = new EventHandler<EnfRawAdcEventArgs>[0];
         private long _rawAdcHandlerFaults;
+        private EventHandler<PlanarFrameEventArgs> _planarHandlers;
+        private volatile EventHandler<PlanarFrameEventArgs>[] _planarHandlerSnapshot = new EventHandler<PlanarFrameEventArgs>[0];
+        private long _planarHandlerFaults;
+        private long _planarFramesEmitted;
+        private long _legacyDoubleChannelConversions;
         private long _wireHandlerFaults;
         private long _errorHandlerFaults;
+
+        public bool SupportsPlanarFrames { get { return true; } }
+
+        public event EventHandler<PlanarFrameEventArgs> PlanarDataAvailable
+        {
+            add { lock (_dataHandlerGate) { _planarHandlers += value; RefreshPlanarHandlers(); } }
+            remove { lock (_dataHandlerGate) { _planarHandlers -= value; RefreshPlanarHandlers(); } }
+        }
+        private void RefreshPlanarHandlers()
+        {
+            Delegate[] list = _planarHandlers == null ? new Delegate[0] : _planarHandlers.GetInvocationList();
+            var snapshot = new EventHandler<PlanarFrameEventArgs>[list.Length];
+            for (int i = 0; i < list.Length; i++) snapshot[i] = (EventHandler<PlanarFrameEventArgs>)list[i];
+            _planarHandlerSnapshot = snapshot;
+        }
+        public long PlanarHandlerFaults { get { return Interlocked.Read(ref _planarHandlerFaults); } }
+        public long PlanarFramesEmitted { get { return Interlocked.Read(ref _planarFramesEmitted); } }
+        public long LegacyDoubleChannelConversions { get { return Interlocked.Read(ref _legacyDoubleChannelConversions); } }
         /// <summary>Decoded sample frames. For the production UDP source,
         /// callbacks run on the ordered frame-output worker, not the socket
         /// receive or parser-dispatch thread. The worker serializes frames
@@ -4785,6 +4809,134 @@ namespace Enf.OcsFFT.Transport
             }
             CalTable activeCal = _calibration;
             double effVref = activeCal != null ? activeCal.EffectiveVrefVolts : _options.VrefVolts;
+
+            // Next-Gen Planar Fast Path: emit raw Int8/Int16 planes + exact affine ChannelLinearMap
+            // directly to PlanarAcquisitionStore without allocating double[] or converting per sample.
+            Exception planarFault = null;
+            EventHandler<PlanarFrameEventArgs>[] planarObservers = _planarHandlerSnapshot;
+            if (planarObservers.Length != 0 && pending.Channels != null && pending.Channels.Length > 0)
+            {
+                int chCount = pending.Channels.Length;
+                int sampleCount = 0;
+                if (pending.SumChannels != null && pending.SumChannels.Length > 0 && pending.SumChannels[0] != null)
+                {
+                    sampleCount = pending.SumChannels[0].Length;
+                }
+                else if (pending.RawChannels != null && pending.RawChannels.Length > 0 && pending.RawChannels[0] != null)
+                {
+                    sampleCount = pending.RawChannels[0].Length;
+                }
+
+                string[] chIds = new string[chCount];
+                ChannelLinearMap[] maps = new ChannelLinearMap[chCount];
+                for (int c = 0; c < chCount; c++)
+                {
+                    DeviceChannel ch = pending.Channels[c];
+                    chIds[c] = ch.Id;
+                    SensorProfile prof = ch.Profile;
+                    double pSlope = prof != null ? prof.Slope : 1.0;
+                    double pOffset = prof != null ? prof.Offset : 0.0;
+                    string pUnit = prof != null ? prof.Unit : "V";
+                    bool pValid = prof == null
+                        || (!double.IsNaN(pSlope) && !double.IsInfinity(pSlope)
+                            && pSlope != 0.0
+                            && !double.IsNaN(pOffset) && !double.IsInfinity(pOffset)
+                            && !string.IsNullOrWhiteSpace(pUnit));
+                    AdcChannelCal adcTrim = activeCal != null ? activeCal.FindAdc(ch.Id) : null;
+                    bool hasTrim = adcTrim != null && !adcTrim.IsIdentity;
+                    double gTrim = hasTrim ? adcTrim.GainTrim : 1.0;
+                    double oTrim = hasTrim ? adcTrim.OffsetVolts : 0.0;
+                    double prTrim = hasTrim ? adcTrim.ProbeTrim : 1.0;
+
+                    ChannelLinearMap map = ChannelLinearMap.FromEnfCalibration(
+                        pending.RawI8,
+                        pending.ResolutionBits > 0 ? pending.ResolutionBits : (pending.RawI8 ? 8 : 16),
+                        effVref, gTrim, oTrim, prTrim,
+                        pValid ? pSlope : 0.0,
+                        pOffset,
+                        pUnit);
+                    if (!map.IsValid && handlers.Length == 0 && sampleCount > 0)
+                    {
+                        Interlocked.Increment(ref _voltRangeOverruns);
+                    }
+                    maps[c] = map;
+                }
+
+                PlanarFrameGroup planarGroup;
+                if (pending.SumChannels != null)
+                {
+                    double[][] sumF64 = new double[chCount][];
+                    ChannelLinearMap[] idMaps = new ChannelLinearMap[chCount];
+                    bool sumOk = pending.SumK > 0;
+                    for (int c = 0; c < chCount; c++)
+                    {
+                        int[] sums = pending.SumChannels[c];
+                        double[] arr = new double[sampleCount];
+                        ChannelLinearMap m = maps[c];
+                        for (int i = 0; i < sampleCount; i++)
+                        {
+                            arr[i] = (sumOk && m.IsValid)
+                                ? m.MapValue(sums[i] / (double)pending.SumK)
+                                : double.NaN;
+                        }
+                        sumF64[c] = arr;
+                        idMaps[c] = ChannelLinearMap.Identity(64);
+                    }
+                    planarGroup = new PlanarFrameGroup
+                    {
+                        FirstSampleIndex = pending.FirstSampleIndex,
+                        SampleIndexEstimated = pending.SampleIndexEstimated,
+                        SampleRateHz = frameSampleRateHz,
+                        SampleCount = sampleCount,
+                        Format = SampleCodeFormat.Float64,
+                        ChannelIds = chIds,
+                        LinearMaps = idMaps,
+                        Float64Planes = sumF64
+                    };
+                }
+                else
+                {
+                    planarGroup = new PlanarFrameGroup
+                    {
+                        FirstSampleIndex = pending.FirstSampleIndex,
+                        SampleIndexEstimated = pending.SampleIndexEstimated,
+                        SampleRateHz = frameSampleRateHz,
+                        SampleCount = sampleCount,
+                        Format = pending.RawI8 ? SampleCodeFormat.Int8 : SampleCodeFormat.Int16,
+                        Int16ContainsSignedByteCodes = pending.RawI8,
+                        ChannelIds = chIds,
+                        LinearMaps = maps,
+                        Int16Planes = pending.RawChannels
+                    };
+                }
+
+                PlanarFrameEventArgs planarArgs = new PlanarFrameEventArgs(planarGroup);
+                Interlocked.Increment(ref _planarFramesEmitted);
+                for (int i = 0; i < planarObservers.Length; i++)
+                {
+                    try { planarObservers[i](this, planarArgs); }
+                    catch (Exception ex)
+                    {
+                        long faults = EnfFaultCounters.Increment(ref _planarHandlerFaults);
+                        if (faults == 1 || (faults != long.MaxValue && faults % 1000 == 0))
+                            Enf.OcsFFT.Core.Log.Error("ENF planar consumer fault #" + faults, ex);
+                        if (planarFault == null) planarFault = ex;
+                    }
+                }
+            }
+
+            if (handlers.Length == 0)
+            {
+                if (planarFault != null) FireError("PlanarDataAvailable consumer failed: " + planarFault.Message, planarFault);
+                if (rawFault != null) FireError("RawAdcAvailable consumer failed: " + rawFault.Message, rawFault);
+                if (emitFrameStartTicks != 0)
+                    RecordHostTiming(ref _hostEmitFrameCount, ref _hostEmitFrameTicks,
+                        ref _hostEmitFrameMaxTicks,
+                        System.Diagnostics.Stopwatch.GetTimestamp() - emitFrameStartTicks);
+                return;
+            }
+
+            Interlocked.Add(ref _legacyDoubleChannelConversions, pending.Channels.Length);
             long conversionStartTicks = Volatile.Read(ref _hostProfileActive) != 0
                 ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
             for (int c = 0; c < pending.Channels.Length; c++)
@@ -5121,6 +5273,7 @@ namespace Enf.OcsFFT.Transport
                 // a failing consumer delivered its samples.
                 if (first != null) FireError("DataAvailable consumer failed: " + first.Message, first);
             }
+            if (planarFault != null) FireError("PlanarDataAvailable consumer failed: " + planarFault.Message, planarFault);
             // Report an archival consumer failure AFTER the ordinary data
             // observers were served. An archive fault must not suppress the
             // waveform and then disappear behind a misleading empty frame.

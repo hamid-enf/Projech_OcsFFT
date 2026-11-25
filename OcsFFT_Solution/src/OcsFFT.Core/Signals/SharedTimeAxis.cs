@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / Signals / SharedTimeAxis.cs
 // ---------------------------------------------------------------------
 // ONE time axis for every channel of one acquisition.
@@ -90,6 +90,24 @@ namespace Enf.OcsFFT.Core.Signals
         public int Count { get { return _breaks.Length; } }
         public bool IsSeeded { get { return _breaks.Length != 0; } }
         public long FirstIndex { get { return _breaks.Length == 0 ? 0L : _breaks[0].StartIndex; } }
+        /// <summary>Start of the newest rate segment in this immutable snapshot.</summary>
+        public long LatestBreakIndex { get { return _breaks.Length == 0 ? 0L : _breaks[_breaks.Length - 1].StartIndex; } }
+
+        /// <summary>Return the segment containing an index in this immutable snapshot.</summary>
+        public bool TryGetSegmentAt(long index, out TimeAxisBreak segment)
+        {
+            segment = default(TimeAxisBreak);
+            if (_breaks.Length == 0 || index < _breaks[0].StartIndex) return false;
+            int lo = 0, hi = _breaks.Length - 1;
+            while (lo < hi)
+            {
+                int mid = lo + ((hi - lo + 1) >> 1);
+                if (_breaks[mid].StartIndex <= index) lo = mid;
+                else hi = mid - 1;
+            }
+            segment = _breaks[lo];
+            return true;
+        }
 
         public double SecondsAt(long index)
         {
@@ -279,8 +297,9 @@ namespace Enf.OcsFFT.Core.Signals
         /// </summary>
         /// <param name="atIndex">First device index on the new rate.</param>
         /// <param name="secondsPerSample">New seconds per sample (&gt; 0).</param>
-        /// <returns>True when a new break was appended; false when the
-        /// request matched the current segment (a no-op, not an error).</returns>
+        /// <returns>True when a break was appended or replaced. False for a
+        /// matching segment, an older index, or exhausted break capacity.
+        /// Callers must distinguish these cases before accepting a new rate.</returns>
         public bool Break(long atIndex, double secondsPerSample)
         {
             lock (_gate)
@@ -311,13 +330,8 @@ namespace Enf.OcsFFT.Core.Signals
             }
             if (_breaks.Count >= MaxBreaks)
             {
-                // NOT a throw: this method is called from the acquisition
-                // feed, and an exception there would kill the run. A caller
-                // that reaches the cap is breaking on jitter rather than on a
-                // real rate change, so the honest response is to KEEP the
-                // existing axis (the newest segment keeps applying) and let
-                // the caller see that no break was taken. Degrading to the
-                // last segment is bounded; throwing is not.
+                // Keep the existing axis. Callers must reject a genuine rate
+                // change rather than assigning it the previous segment's clock.
                 return false;
             }
             // Anchor on the axis' own value: continuity is preserved by

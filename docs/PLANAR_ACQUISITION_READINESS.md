@@ -1,0 +1,331 @@
+# Planar acquisition: verification and integration status
+
+This is a work-in-progress engineering record, not a release certification.
+
+## What is implemented
+
+- The new hardware-independent frame contract, synchronous live session,
+  bounded planar store, shared time axis, gap ledger, summary pyramid,
+  experimental measurements/conditioning, and synthetic counter source.
+- The ENF transport can publish planar frames. Raw integer deep-record codecs
+  are available and tested in isolation. Existing hardware capability and link
+  limits remain specific to the present ENF device, not universal limits.
+- An **off-by-default diagnostic shadow** is now wired into the WPF Scope
+  run lifecycle. It subscribes before the board START and stays attached until
+  the existing STOP/EOS barrier has returned, then detaches and drains on the
+  background teardown. Its own bounded wait parks the run gate if the callback
+  has not exited; a detach failure holds the gate until restart rather than
+  pretending cleanup succeeded. It does not supply the chart, cursor, measurements,
+  analyzers or recording, which all still use the legacy path. See below for
+  the strict scope and untested status of this experimental diagnostic.
+- Store snapshots freeze a published boundary, clock and gaps, **not the
+  underlying pages**. The synchronized sample-read API rejects stale/reset or
+  evicted data. A reused page retires the entire corresponding old page. A
+  calibration change retires the common readable prefix rather than applying
+  the newest calibration retroactively.
+- The synthetic source reports nominal paced debt and refuses a restart while
+  a stopped worker is still inside a callback. A configured sample rate is not
+  a measurement of throughput.
+- Planar publication boundaries are immutable. The core now offers a
+  bounded synchronized X/Y pair and a cursor-time read; they reject stale or
+  estimated-index views, do not bridge gaps, and the X/Y pair clips to the
+  latest clock segment. A phase fit must additionally reject NaN points.
+- A bounded synchronized point-mode copy now prepares exact per-sample times
+  and calibrated values across all planes under one writer lock. It emits NaNs
+  for gaps and refuses stale/reset/evicted or collapsed-time boundaries. Its
+  callers must provide maps consistent with their captured boundary. This is a
+  core primitive only; it is **not yet wired into the Scope chart** and does
+  not implement filtering, acquisition-mode conversion or analyzer/recording
+  integration. The writer lock and the 65,536-point cap require benchmarking.
+  These are core primitives, not yet connected to the WPF chart.
+- If a source reports an estimated index, that provenance stays sticky for
+  the session even if the reporting frame is rejected or the store is reset.
+  Since ENFDEEP1 cannot encode this uncertainty, planar-session recording
+  withholds subsequent chunks and counts them (`RecorderUnindexedChunks` and
+  `RecorderRejectedChunks`). This deliberately sacrifices data instead of
+  claiming exact indices; a new acquisition/session is required to clear it.
+  Raw store callers that bypass the session must account for rejected frames.
+- A multi-channel session whose device exposes clock-domain identities
+  rejects frames with unknown or distinct identities, counts the refusal, and
+  records an index gap if a later compatible frame arrives. For devices without
+  that optional interface, the planar-device contract asserts lockstep; this
+  is not independent physical proof. Clock configuration must remain stable
+  through a run.
+
+## Blocking work before calling the live scope ready
+
+1. The app's rolling chart and readouts still use the legacy per-channel
+   pipeline, including when the diagnostic shadow is enabled. Connect the
+   planar session and the chart, while preserving the
+   triggered/non-planar paths, decimation, acquisition modes, cursor/XY,
+   analyzer feeds, and the established asynchronous stop/drain ownership.
+   Subscribe before the physical device starts so the initial frames are not
+   lost. Do not enable a partial path that silently omits those features.
+2. A render pass must use one common publication boundary for all channels,
+   handle page eviction and never connect across gaps. The experimental
+   synchronized fold holds the store lock across all channels and rejects a
+   previously evicted boundary. Pixel buckets own half-open time intervals;
+   short-window point-mode integration and parity remain to be tested. The fold blocks ingestion, so its
+   contention and latency must be measured; a general snapshot does not pin
+   pages across separate calls. Connect and validate this in the real chart.
+3. The AC block-baseline is approximate; filtered long-window measurements
+   return unavailable instead of pretending raw moments are filtered. Filter
+   warm-up is bounded and insufficient history is reported. Validate against
+   sample-by-sample references across frequencies, rate changes, retention,
+   gaps and front-end transitions before enabling these features in the UI.
+4. Session recording copies payloads and queues disk writes synchronously at
+   the ingestion callback. Measure contention, queue refusals and disk faults;
+   ensure diagnostics expose them. Verify complete stop/drain and replay with
+   real storage, including stalls, full disk and multichannel alignment.
+5. Build and run the real Windows x64 .NET 10 solution, WPF charts and full
+   self-test suite. The local Linux/CoreCLR 3.1 cross-compile and fake Ports/WMI
+   references are only preliminary checks and do not validate that build.
+6. Test actual device firmware/transport and an independent physical signal;
+   synthetic or fake-board tests cannot establish physical continuity, clock
+   accuracy, latency, throughput, source drops, or channel skew.
+
+## Reproducible probes
+
+`tools/PlanarAcquisitionProbe` measures warmed store-only throughput using
+repeated prebuilt buffers. `tools/PlanarAcquisitionSoak` drives a paced
+synthetic source through the session and store while a display-like reader
+checks sampled counter values and folds envelopes. Their READMEs specify scope,
+metrics and commands. Neither is the actual WPF application or hardware.
+The synthetic integer counter uses exactly periodic precomputed cycles; its
+results must not be described as real ADC/transport generation throughput.
+
+A rate is verified only for the exact recorded environment, workload and
+observation duration. Report samples/s **per channel**, aggregate raw input
+bytes/s, duration, formats, number of channels, retention, source and reader
+load, generator debt, drops/gaps/rejections/faults, reader delay, runtime,
+hardware, and recording status. A mean alone is insufficient: a growing
+backlog, missed reader deadlines, evicted snapshots, or a single counter
+mismatch can invalidate an otherwise impressive mean.
+
+## Proposed physical acceptance matrix
+
+- Begin at 1 sample/s, then use a range of rates supported by the device; run
+  one, two and all supported synchronized channels. Use each raw format and
+  any transfer/decimation modes. Repeat with display, metrology, and recording
+  independently enabled and together. Report *requested*, *negotiated* and
+  measured rates separately.
+- Use a known signal/counter and independently measured shared reference or
+  timestamp, enough to detect missing/repeated/reordered samples and skew.
+  Monitor source/firmware counters, transport sequence/CRC, host drops, session
+  faults, recorder drops, UI age, GC and disk pressure. A zero in one layer
+  does not prove absence of loss in another.
+- Exercise start/stop/restart, timeouts, cable loss, receiver stalls, UI stalls,
+  disk stalls/full, gaps, calibration/rate changes, ring wraps, 1 Hz startup,
+  zoom, cursor/XY, and forced resource contention. Compare recovered records
+  with the independent source and reject any unexplained mismatch.
+- Run sustained trials long enough to detect cumulative drift and long-tail
+  pauses on the actual host, including hours where appropriate. Record the
+  evidence and acceptance thresholds before declaring a configuration stable.
+  A higher nominal rate is not proof of a higher stable rate, and a test on one
+  host/link does not establish a universal software or hardware ceiling.
+
+## Example sandbox observation (2026-11-25)
+
+Linux x86-64 sandbox, Intel Xeon 2.60 GHz, 2 available CPUs, CoreCLR 3.1.2
+and AVX2; paced Int16 counter, two channels, requested retention 1,048,576
+samples/channel, newest 65,536 samples folded into 256 buckets/channel;
+15 seconds per rate. The counter uses precomputed cycles and there is no real
+transport, WPF drawing, recording or metrology. These short runs are not a
+stability certification and do not establish the limits of another system.
+
+| Requested MS/s/channel | Observed MS/s/channel | Raw GB/s aggregate | Strict probe result | Notable observations |
+|---:|---:|---:|---|---|
+| 100 | 99.992 | 0.400 | PASS | longest reader pass 17.75 ms |
+| 200 | 199.984 | 0.800 | PASS | longest reader pass 21.04 ms |
+| 300 | 299.974 | 1.200 | NOT VERIFIED | one sampled snapshot was evicted |
+| 400 | 399.968 | 1.600 | NOT VERIFIED | 23 sampled snapshot evictions, two fold retries, longest reader pass 127.56 ms |
+| 1,000 | 425.665 | 1.703 | NOT VERIFIED | nominal deficit about 8.62 billion samples/channel after 15 s |
+
+No sampled counter mismatch, session fault, rejected frame, recorded wire gap,
+abandoned synchronized fold, or incomplete fold was reported in these runs.
+That is not proof of every sample or of upstream losslessness: the source is
+synthetic and only up to 32 samples per reader pass are compared. The
+snapshot-eviction count is a reader losing its frozen view, not a claim that
+those source samples were lost on a real wire. A different earlier run saw an
+eviction at 100 MS/s, showing that the outcome can vary with scheduling.
+An earlier non-atomic per-channel fold also produced incomplete display
+buckets at high rates despite a near-target average; the synchronized fold
+now refuses stale snapshots and holds the writer lock for one multichannel
+fold. Lock contention and the reader's long-tail delay still need work.
+
+A later 60-second run in the same sandbox, with synchronized folds and bounded
+stale-boundary retries, observed 99.998 MS/s/channel at a 100 MS/s request and
+199.995 MS/s/channel at a 200 MS/s request. Both satisfied the probe's stated
+thresholds, with 0 sampled mismatches, 0 sampled snapshot evictions, 0 fold
+retries, and longest reader passes of 20.11 ms and 31.22 ms, respectively.
+These are additional short synthetic observations, not a guarantee for real
+hardware or for hours of continuous operation. This run preceded the addition
+of GC-count reporting to the probe.
+
+## Fault containment and recovery considerations
+
+- A genuine sample-rate change that the bounded shared time axis cannot accept
+  is rejected and counted (`RateTransitionsRejected`); no frame is published
+  under the old clock. A later accepted frame at a higher wire index records a
+  gap rather than inventing the refused samples. The axis must be mutated only
+  by its owning store during acquisition. The existing 1e-9 relative jitter
+  tolerance remains in effect. A clock reset loses clock history and is an
+  explicit new acquisition, not a transparent repair.
+- An exception during a store write marks the store faulted, invalidates old
+  generations and makes the retained span unavailable. Further appends fail
+  until an explicit `Reset(true)` resets the store and time axis. The session
+  exposes its fault and rejected-frame counters. This does not recover lost
+  measurements, and a full session restart/recorder coordination is still
+  needed before exposing recovery in the application. The synthetic generator
+  reports a fault and stops if its floating-point paced debt overflows.
+- Concurrent deep-recorder `Close` callers now wait for the writer to drain
+  and for tail finalization, and receive the final fault outcome; calls from
+  the writer or reentrant closer do not self-join. Close can still block on
+  stalled storage; this is not a bounded shutdown guarantee. Test coverage
+  injects a tail error; it is not a substitute for real full-disk, power-loss
+  or stalled-I/O testing. A successful close means no write fault, not that
+  no chunks were dropped; callers must also inspect drop/queue counters.
+  These APIs expose status but the UI does not yet surface it.
+- Treat queue pressure explicitly. A bounded queue must document whether it
+  waits or drops and count every refusal; retries should be bounded and only
+  used when the operation can safely be retried. A dropped data frame cannot
+  be recreated from interpolation. Transport retransmission would require
+  actual source/firmware support and integrity/sequence checks.
+- Do not enable a process-wide low-latency GC mode as a substitute for
+  measurement. Minimize hot-path allocations and use target-runtime
+  diagnostics to measure GC pauses, heap growth, contention and thread-pool
+  starvation; collection counts alone do not measure pause durations.
+
+References: [.NET channels and bounded full modes](https://learn.microsoft.com/en-us/dotnet/core/extensions/channels),
+[GC latency modes and tradeoffs](https://learn.microsoft.com/en-us/dotnet/standard/garbage-collection/latency),
+[.NET counters](https://learn.microsoft.com/en-us/dotnet/core/diagnostics/dotnet-counters),
+[managed threading guidance](https://learn.microsoft.com/en-us/dotnet/standard/threading/managed-threading-best-practices),
+and [RFC 8085 UDP usage guidelines](https://www.rfc-editor.org/rfc/rfc8085.html).
+
+### Interrupted long synthetic trial
+
+A requested 360-second, 100 MS/s/channel, two-channel trial on the sandbox
+terminated with exit 139 (segmentation fault) after the last progress report at
+330.3 seconds, before its final summary. At that point there had been one
+sampled snapshot eviction, no sampled mismatch or abandoned fold, and a sampled
+peak nominal deficit of 4,990,361 samples/channel; the last reported GC counts
+were 696/33/5. Assemblies were rebuilt in the same directory during this run;
+the cause of the crash is unconfirmed, and the run is **not a pass**. It does
+not establish a hardware failure or a .NET 10 failure. A separate repeat with
+isolated, unchanged executable files is required to reduce that confounder.
+
+### Isolated six-minute repeat
+
+On the same Linux sandbox and synthetic two-channel Int16 workload described
+above, an isolated copy of the executable and its dependencies was not
+rebuilt during the run. The 360.001-second repeat at a requested
+100 MS/s/channel reported 100.000 MS/s/channel (0.400 GB/s aggregate raw
+input), 35,999,914,523 samples/channel, final nominal deficit 136,847,
+and peak sampled nominal deficit 2,376,939 samples/channel after startup.
+The largest sampled paced debt was 1,953,541 samples/channel. It reported
+338,176 synchronized sample checks, zero mismatches, zero sampled snapshot
+evictions, zero gaps, rejected frames or session faults, and 10,568 envelope
+passes with no stale retries, abandoned/incomplete folds or gap buckets.
+The longest reader pass was 16.00 ms. GC collection counts (gen0/1/2) were
+760/36/5. The stated strict probe thresholds passed in this trial; the
+interrupted earlier run shows that outcomes can differ and does not identify
+its crash cause. The probe samples at most 32 values per pass, and does not
+exercise physical hardware, transport, WPF, metrology or recording. This repeat
+used the build before the subsequent synthetic debt-overflow guard and extra
+regression tests; a 5-second smoke test on the later build also passed, but is
+not a second six-minute validation of it.
+
+### Integration-preparation six-minute trial
+
+An additional isolated 360.001-second trial ran after the immutable snapshot,
+half-open display bucket, estimated-index propagation and shared-clock refusal
+changes. On the same two-channel 100 MS/s/channel synthetic Int16 workload it
+reported 100.000 MS/s/channel and 0.400 GB/s aggregate input. It observed
+338,528 synchronized sample checks with zero mismatches or snapshot evictions,
+10,579 envelope passes with no stale retries, abandoned/incomplete folds or gap
+buckets, no recorded gaps or rejected frames, and no session faults. Final
+nominal deficit was 146,122 samples/channel, peak sampled deficit 613,255,
+peak sampled paced debt 1 sample/channel, longest reader pass 19.55 ms, and
+GC collections gen0/1/2 were 727/36/5. The probe thresholds passed; its sampling
+and scope limitations above still apply. The subsequent cursor primitive,
+additional provenance latch and lifecycle tests were not in that long-run
+binary; they were checked in the later local self-tests, not by this soak.
+
+The fake ENF lifecycle test now also subscribes the planar session before
+START, injects data before the START acknowledgement, keeps it attached until
+a post-ACK data packet and same-session EOS are observed, and checks both
+ends of the captured sample range. This tests the transport/session seam, not
+the actual WPF teardown chain, a physical board, or a claim of losslessness.
+
+After the subsequent cursor and provenance additions, a 5.001-second smoke
+run at the same request reported 99.969 MS/s/channel, zero sampled mismatches
+and no gaps, rejections, faults or abandoned/incomplete folds, but **two
+sampled snapshot evictions**, so its strict result was NOT VERIFIED. The
+longest reader pass was 31.52 ms and peak sampled nominal deficit was 197,534
+samples/channel. A frozen snapshot still does not pin pages, and the renderer
+must handle eviction; the six-minute pass does not overrule this later result.
+
+## Opt-in Scope shadow diagnostic (experimental)
+
+Set `OCSFFT_PLANAR_SHADOW=1` in the app process environment **before** launch
+to request a parallel, in-memory capture; unset it to disable. For example,
+in a PowerShell session, `$env:OCSFFT_PLANAR_SHADOW = '1'` affects subsequently
+launched processes; `Remove-Item Env:OCSFFT_PLANAR_SHADOW` disables it for
+subsequent launches. It is never enabled by default.
+
+The shadow only attaches for an ENF rolling run with the board's echoed RAW
+transfer mode, no host decimation, and shared ADC timing. Triggered runs,
+non-RAW transfer and independent ADC timer runs use the legacy path only. It
+expects an Int8 stream at 8-bit and an Int16 stream at higher resolution; if
+the actual packet format differs it rejects those frames instead of silently
+reinterpreting codes. It retains at most 1,048,576 samples/channel, is not an
+archive and receives raw engineering calibration before Scope's additional
+conditioning/acquisition processing. It is not intended for waveform parity
+with AC coupling, bandwidth limit, average, high-resolution, peak-detect or
+other downstream modes. The UI and log identify the active shadow and warn on
+observed faults, rejected frames or estimated indices. The teardown log records
+its counters and whether STOP/EOS were confirmed. A zero counter is not proof
+of a complete source or lossless wire, especially with an estimated axis.
+
+The two acquisition paths run simultaneously and the planar callback is
+synchronous: **the diagnostic adds CPU/memory pressure and may affect the
+legacy run**. Compare with it disabled, monitor device/transport drop counters,
+and do not use it as an end-to-end high-rate benchmark. It has not been built
+or exercised in actual WPF, Windows/.NET 10, or on physical hardware in this
+sandbox. Do not treat it as a replacement for the existing instrument path.
+A source-order guard is `python3 tools/PlanarAcquisitionProbe/check_app_shadow.py`;
+it only checks wiring text/order, not runtime behavior. The extracted-stage
+harness `python3 tools/PlanarAcquisitionProbe/check_shadow_drain.py` uses the
+actual planar teardown stage with a fake device to check timeout, real callback
+drain, resumption and detach failure. After an unsuccessful start, the planar
+subscriber is transferred to an asynchronous retirement gate; a stalled
+callback or event removal keeps the gate pending, while an exception during
+removal, prior retirement or scheduling keeps it pending until restart. The
+extracted helper probe `python3 tools/PlanarAcquisitionProbe/check_failed_start_retirement.py`
+tests a previous owner, a blocked callback, a blocked unsubscribe, and injected
+failures with fake devices. Earlier legacy failed-start work (including the
+existing board STOP and tap cleanup) can still block the UI before the planar
+retirement is queued; this change does not fix that older path. The
+fake-transport and session tests separately exercise start-prefix, stop-tail,
+in-flight callback retirement and a write fault. None executes the entire WPF
+run controller. A separate CI job is configured to run the three extracted or
+source-level guards on .NET 10; it has not been run in this sandbox.
+
+A 360.000-second isolated **core-only** synthetic regression after the new
+session lifecycle guards used the same two-channel Int16, 100 MS/s/channel
+workload. It observed 99.999 MS/s/channel (0.400 GB/s aggregate), 339,008
+sample checks, zero mismatches, zero sampled snapshot evictions, 10,594 fold
+passes, one stale-fold retry, zero abandoned/incomplete folds and gap buckets,
+zero gaps, frame rejections or session faults. Peak sampled nominal deficit was
+3,078,773 samples/channel, peak sampled paced debt was 2,592,069, final
+nominal deficit was 199,285, and longest reader pass was 18.97 ms. GC
+collections gen0/1/2 were 699/36/5. The probe's thresholds passed (they permit
+successful bounded fold retries). This did not run the WPF shadow, hardware,
+transport, actual chart, metrology or disk recording; it is not end-to-end
+verification, and prior evictions and the interrupted run remain relevant.
+
+On this host, Roslyn parsed the modified WPF source without syntax errors, and
+the extracted teardown and failed-start tests passed under the local CoreCLR 3.1 harness. This
+is not a semantic WPF build. Four older targeted static checks still fail or
+error exactly as with the unchanged `HEAD` Scope source (with the other current
+workspace files held constant); the full static suite was not rerun.

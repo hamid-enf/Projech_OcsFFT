@@ -1,0 +1,1186 @@
+﻿using System;
+using System.IO;
+using System.Runtime.Intrinsics.X86;
+using System.Threading;
+using Enf.OcsFFT.Core.Acquisition;
+using Enf.OcsFFT.Core.Devices;
+using Enf.OcsFFT.Core.Storage;
+
+namespace Enf.OcsFFT.Core
+{
+    internal static class NextGenAnalogEngineTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Oscilloscope / planar acquisition primitives");
+            CheckIntegerKernels();
+            CheckPublicationAndGaps();
+            CheckFrozenRenderBoundary();
+            CheckRetentionAndCalibration();
+            CheckConcurrentSnapshots();
+            CheckSynchronizedFolds();
+            CheckSynchronizedDisplayPoints();
+            CheckConcurrentDisplayPoints();
+            CheckSynchronizedPairSnapshot();
+            CheckPlanarCursor();
+            CheckEstimatedIndexProvenance();
+            CheckIndependentClockRefusal();
+            CheckSessionDisposeInFlight();
+            CheckSessionFaultContainment();
+            CheckFaultContainmentAndClockCapacity();
+            CheckHighRateFilterWarmup();
+            CheckRandomGapRanges();
+            CheckLargeGapRange();
+            CheckGapCapacity();
+            CheckMeasurementHonesty();
+            CheckDeepRecordRoundTrip();
+            CheckConcurrentRecorderClose();
+            CheckSessionRecordFormats();
+            CheckSessionRecordInvalidAndGround();
+            CheckSyntheticSession();
+            CheckSyntheticHighRateAndLimits();
+            CheckSyntheticRetirement();
+        }
+
+        private static void CheckIntegerKernels()
+        {
+            if (!Avx2.IsSupported || !Sse41.IsSupported)
+            {
+                SelfTest.Check(true, "AVX2 comparison skipped on unsupported CPU");
+                return;
+            }
+            Random random = new Random(62193);
+            bool same = true;
+            for (int iteration = 0; iteration < 2048 && same; iteration++)
+            {
+                short[] wide = new short[64];
+                sbyte[] narrow = new sbyte[64];
+                for (int i = 0; i < 64; i++)
+                {
+                    wide[i] = (short)random.Next(short.MinValue, 32768);
+                    narrow[i] = (sbyte)random.Next(-128, 128);
+                    if (iteration == 0) wide[i] = short.MinValue;
+                }
+                short min1, max1, min2, max2;
+                long sum1, sum2;
+                ulong sq1, sq2;
+                SimdEnvelopePyramid.FoldBlock64Int16Scalar(wide, out min1, out max1, out sum1, out sq1);
+                SimdEnvelopePyramid.FoldBlock64Int16Avx2(wide, out min2, out max2, out sum2, out sq2);
+                same = min1 == min2 && max1 == max2 && sum1 == sum2 && sq1 == sq2;
+                SimdEnvelopePyramid.FoldBlock64Int8Scalar(narrow, out min1, out max1, out sum1, out sq1);
+                SimdEnvelopePyramid.FoldBlock64Int8Avx2(narrow, out min2, out max2, out sum2, out sq2);
+                same = same && min1 == min2 && max1 == max2 && sum1 == sum2 && sq1 == sq2;
+            }
+            SelfTest.Check(same, "integer AVX2 envelopes match scalar, including full-scale negative codes");
+        }
+
+        private static PlanarFrameGroup Frame(long first, int count, double rate)
+        {
+            short[][] planes = new short[2][] { new short[count], new short[count] };
+            for (int i = 0; i < count; i++)
+            {
+                planes[0][i] = (short)(first + i);
+                planes[1][i] = (short)(1000 + first + i);
+            }
+            return new PlanarFrameGroup
+            {
+                FirstSampleIndex = first,
+                SampleCount = count,
+                SampleRateHz = rate,
+                Format = SampleCodeFormat.Int16,
+                Int16Planes = planes
+            };
+        }
+
+        private static void CheckFrozenRenderBoundary()
+        {
+            var store = new PlanarAcquisitionStore(2, SampleCodeFormat.Int16, 65536, null);
+            store.AppendFrameGroup(Frame(0, 1, 1.0));
+            PlanarStoreSnapshot pass = store.CaptureSnapshot();
+            store.AppendFrameGroup(Frame(1, 1, 2.0));
+            store.AppendFrameGroup(Frame(5, 1, 2.0));
+            PlanarStoreSnapshot next = store.CaptureSnapshot();
+            bool ok = pass.IsSeeded && pass.FirstValidG == 0 && pass.PublishedG == 1
+                && pass.SampleRateHz == 1.0 && pass.Gaps.Count == 0
+                && pass.TimeAxis.SecondsAt(0) == 0.0 && pass.TimeAxis.SecondsAt(2) == 2.0
+                && next.PublishedG == 6 && next.SampleRateHz == 2.0 && next.Gaps.Count == 1
+                && next.TimeAxis.SecondsAt(2) == 1.5;
+            SelfTest.Check(ok, "one frozen publication boundary and axis survive later frames, rate changes and gaps");
+        }
+
+        private static void CheckRetentionAndCalibration()
+        {
+            var store = new PlanarAcquisitionStore(2, SampleCodeFormat.Int16, 65536, null);
+            bool ok = store.AppendFrameGroup(Frame(0, 131072, 1000));
+            var old = store.CaptureSnapshot();
+            double[] pair = new double[2];
+            ok = ok && store.TryReadSynchronizedRaw(old, 0, pair) && pair[0] == 0 && pair[1] == 1000;
+            store.AppendFrameGroup(Frame(131072, 1, 1000));
+            var current = store.CaptureSnapshot();
+            var aggregate = store.QueryExactRange(0, 0, 131072, null);
+            ok = ok && current.FirstValidG == 65536
+                && !store.TryReadSynchronizedRaw(old, 0, pair) && double.IsNaN(pair[0])
+                && store.TryReadSynchronizedRaw(old, 65536, pair)
+                && aggregate.HasGap && aggregate.ValidCount == 65537;
+            store.Reset(true);
+            store.AppendFrameGroup(Frame(0, 1, 1000));
+            ok = ok && !store.TryReadSynchronizedRaw(old, 0, pair);
+
+            var narrow = new PlanarAcquisitionStore(1, SampleCodeFormat.Int8, 65536, null);
+            ChannelLinearMap map = ChannelLinearMap.Identity(16);
+            map.Slope = 0.5; map.Intercept = 3;
+            var frame = new PlanarFrameGroup
+            {
+                FirstSampleIndex = 0, SampleCount = 2, SampleRateHz = 1,
+                Format = SampleCodeFormat.Int8, Int16Planes = new short[][] { new short[] { -512, 768 } },
+                LinearMaps = new ChannelLinearMap[] { map }
+            };
+            narrow.AppendFrameGroup(frame);
+            var malformed = new PlanarFrameGroup
+            {
+                FirstSampleIndex = 2, SampleCount = 1, SampleRateHz = 1, Format = SampleCodeFormat.Int8,
+                Int16Planes = new short[][] { new short[] { 513 } }, LinearMaps = new ChannelLinearMap[] { map }
+            };
+            ok = ok && !narrow.AppendFrameGroup(malformed) && narrow.PublishedG == 2;
+            malformed.Int16ContainsSignedByteCodes = true;
+            ok = ok && !narrow.AppendFrameGroup(malformed) && narrow.PublishedG == 2;
+            double raw;
+            ok = ok && narrow.TryReadRawSample(0, 1, out raw) && raw == 3
+                && narrow.GetHardwareMap(0).MapValue(raw) == 387;
+            var narrowSnapshot = narrow.CaptureSnapshot();
+            frame.FirstSampleIndex = 2;
+            frame.LinearMaps[0].Slope = 1.0;
+            narrow.AppendFrameGroup(frame);
+            ok = ok && narrow.CalibrationTransitions == 1 && narrow.FirstValidG == 2
+                && !narrow.TryReadSynchronizedRaw(narrowSnapshot, 1, new double[1])
+                && narrow.TryReadRawSample(0, 3, out raw) && narrow.GetHardwareMap(0).MapValue(raw) == 771;
+
+            var wide = new PlanarAcquisitionStore(1, SampleCodeFormat.Int16, 65536, null);
+            map.Slope = 2; map.Intercept = 1;
+            wide.AppendFrameGroup(new PlanarFrameGroup
+            {
+                FirstSampleIndex = 0, SampleCount = 1, SampleRateHz = 1, Format = SampleCodeFormat.Int16,
+                Int8Planes = new sbyte[][] { new sbyte[] { -7 } }, LinearMaps = new ChannelLinearMap[] { map }
+            });
+            ok = ok && wide.TryReadRawSample(0, 0, out raw) && raw == -1792
+                && wide.GetHardwareMap(0).MapValue(raw) == -13;
+            var oldWide = wide.CaptureSnapshot();
+            map.Slope = 3;
+            wide.SetHardwareMap(0, map);
+            ok = ok && wide.CalibrationTransitions == 1 && wide.FirstValidG == 1
+                && !wide.TryReadSynchronizedRaw(oldWide, 0, new double[1]);
+            SelfTest.Check(ok, "page eviction, atomic multichannel snapshots, reset and code-format calibration remain consistent");
+        }
+
+        private static void CheckConcurrentSnapshots()
+        {
+            var source = new SyntheticCounterDevice(SampleCodeFormat.Int16, SyntheticWaveformKind.MonotonicCounter, false);
+            source.Open();
+            var req = new AcquisitionRequest { SampleRateHz = 10000000000.0 };
+            req.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+            req.Channels.Add(new ChannelRequest { ChannelId = "CH2" });
+            source.Configure(req);
+            var session = new PlanarLiveSession(source, SampleCodeFormat.Int16, new int[] { 0, 1 }, 65536, null);
+            source.Start();
+            Exception error = null;
+            int done = 0;
+            var writer = new Thread(delegate()
+            {
+                try
+                {
+                    for (int n = 0; n < 2000; n++)
+                    {
+                        if (n > 0 && n % 50 == 0) source.InjectWireGap(17);
+                        source.PushBurst(1024);
+                    }
+                }
+                catch (Exception ex) { error = ex; }
+                finally { Volatile.Write(ref done, 1); }
+            });
+            writer.IsBackground = true; writer.Start();
+            bool ok = true; long checks = 0;
+            var values = new double[2];
+            while (Volatile.Read(ref done) == 0)
+            {
+                var snap = session.Store.CaptureSnapshot();
+                if (!snap.IsSeeded || snap.PublishedG <= snap.FirstValidG) continue;
+                long g = snap.PublishedG - 1;
+                if (session.Store.TryReadSynchronizedRaw(snap, g, values))
+                {
+                    checks++;
+                    if (values[0] != SyntheticCounterDevice.ExpectedCounterInt16(g, 0)
+                        || values[1] != SyntheticCounterDevice.ExpectedCounterInt16(g, 1)) ok = false;
+                }
+            }
+            bool joined = writer.Join(10000);
+            ok = ok && joined && error == null && checks > 0 && session.FaultCount == 0
+                && session.RejectedFrames == 0 && session.Store.Gaps.TotalMissingSamples == 39 * 17;
+            session.Dispose(); source.Dispose();
+            SelfTest.Check(ok, "concurrent synchronized reads never mix channels across wraps and injected gaps");
+        }
+
+        private static void CheckSynchronizedFolds()
+        {
+            var store = new PlanarAcquisitionStore(2, SampleCodeFormat.Int16, 65536, null);
+            store.AppendFrameGroup(Frame(0, 1024, 1024));
+            var snap = store.CaptureSnapshot();
+            const int count = 16;
+            double[][] x = { new double[count], new double[count] };
+            double[][] min = { new double[count], new double[count] };
+            double[][] max = { new double[count], new double[count] };
+            bool[][] has = { new bool[count], new bool[count] };
+            bool[][] gap = { new bool[count], new bool[count] };
+            int[] filled = new int[2];
+            var maps = new ChannelLinearMap[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) };
+            bool ok = store.TryFoldSynchronizedDisplayBuckets(snap, 0, 1023, 0, 1, maps, null,
+                count, x, min, max, has, gap, filled) && filled[0] == count && filled[1] == count;
+            for (int i = 0; i < count; i++)
+                ok = ok && has[0][i] && has[1][i] && !gap[0][i] && !gap[1][i]
+                    && min[1][i] - min[0][i] == 1000 && max[1][i] - max[0][i] == 1000
+                    && min[0][i] == i * 64 && max[0][i] == i * 64 + 63;
+            store.AppendFrameGroup(Frame(1024, 131072, 1024));
+            bool stale = store.TryFoldSynchronizedDisplayBuckets(snap, 0, 1023, 0, 1, maps, null,
+                count, x, min, max, has, gap, filled);
+            ok = ok && !stale && filled[0] == 0 && filled[1] == 0;
+            for (int i = 0; i < count; i++) ok = ok && !has[0][i] && !has[1][i];
+
+            store.Reset(true);
+            store.AppendFrameGroup(Frame(0, 1, 1));
+            snap = store.CaptureSnapshot();
+            bool low = store.TryFoldSynchronizedDisplayBuckets(snap, 0, 0, 0, 1, maps, null,
+                count, x, min, max, has, gap, filled);
+            ok = ok && low && filled[0] > 0 && filled[1] > 0;
+            SelfTest.Check(ok, "synchronized multi-channel folds reject evicted snapshots and publish one sample at 1 Hz");
+        }
+
+        private static void CheckSynchronizedDisplayPoints()
+        {
+            var store = new PlanarAcquisitionStore(2, SampleCodeFormat.Int16, 65536, null);
+            store.AppendFrameGroup(Frame(0, 4, 4));
+            store.AppendFrameGroup(Frame(6, 2, 2)); // gap and a clock seam
+            var snap = store.CaptureSnapshot();
+            var maps = new ChannelLinearMap[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) };
+            maps[1].Slope = -2; maps[1].Intercept = 3;
+            var x = new double[8];
+            var y = new double[][] { new double[8], new double[8] };
+            bool ok = store.TryCopySynchronizedDisplayPoints(snap, 0, 8, maps, x, y);
+            for (int i = 0; i < 8; i++)
+            {
+                double expectedTime = i < 6 ? i / 4.0 : 1.5 + (i - 6) / 2.0;
+                ok = ok && Math.Abs(x[i] - expectedTime) < 1e-12;
+                if (i == 4 || i == 5) ok = ok && double.IsNaN(y[0][i]) && double.IsNaN(y[1][i]);
+                else ok = ok && y[0][i] == i && y[1][i] == -2 * (1000 + i) + 3;
+            }
+            store.AppendFrameGroup(Frame(8, 131072, 2));
+            ok = ok && !store.TryCopySynchronizedDisplayPoints(snap, 0, 8, maps, x, y);
+            for (int i = 0; i < 8; i++) ok = ok && double.IsNaN(x[i]) && double.IsNaN(y[0][i]) && double.IsNaN(y[1][i]);
+            store.Reset(true);
+            ok = ok && !store.TryCopySynchronizedDisplayPoints(snap, 0, 8, maps, x, y);
+            store.AppendFrameGroup(Frame(0, 1, 1));
+            snap = store.CaptureSnapshot();
+            ok = ok && store.TryCopySynchronizedDisplayPoints(snap, 0, 1, maps, x, y)
+                && x[0] == 0 && y[0][0] == 0 && y[1][0] == -1997;
+            ChannelLinearMap changed = ChannelLinearMap.Identity(16); changed.Slope = 2;
+            store.SetHardwareMap(0, changed);
+            ok = ok && !store.TryCopySynchronizedDisplayPoints(snap, 0, 1, maps, x, y)
+                && double.IsNaN(x[0]) && double.IsNaN(y[0][0]) && double.IsNaN(y[1][0]);
+            store.Reset(true);
+            const long beyondExactDouble = 9007199254740992L;
+            store.AppendFrameGroup(Frame(beyondExactDouble, 2, 1));
+            snap = store.CaptureSnapshot();
+            ok = ok && !store.TryCopySynchronizedDisplayPoints(snap, beyondExactDouble, 2, maps, x, y)
+                && double.IsNaN(x[0]) && double.IsNaN(x[1]) && double.IsNaN(y[0][0]);
+            bool aliasRejected = false, excessiveRejected = false;
+            try { store.TryCopySynchronizedDisplayPoints(snap, 0, 8, maps, x, new double[][] { x, y[1] }); }
+            catch (ArgumentException) { aliasRejected = true; }
+            try { store.TryCopySynchronizedDisplayPoints(snap, 0, PlanarAcquisitionStore.MaxSynchronizedDisplayPoints + 1, maps, x, y); }
+            catch (ArgumentOutOfRangeException) { excessiveRejected = true; }
+            ok = ok && aliasRejected && excessiveRejected;
+            SelfTest.Check(ok, "point-mode display copy synchronizes channels, preserves gaps and rate seams, and rejects stale buffers");
+        }
+
+        private static void CheckConcurrentDisplayPoints()
+        {
+            var store = new PlanarAcquisitionStore(2, SampleCodeFormat.Int16, 65536, null);
+            store.AppendFrameGroup(Frame(0, 128, 1000));
+            var readStarted = new ManualResetEvent(false);
+            int done = 0; Exception failure = null;
+            var writer = new Thread(delegate()
+            {
+                try
+                {
+                    if (!readStarted.WaitOne(5000)) throw new Exception("reader did not start");
+                    for (int i = 1; i <= 200; i++)
+                    {
+                        if (!store.AppendFrameGroup(Frame(i * 128L, 128, 1000))) throw new Exception("append rejected");
+                        Thread.Yield();
+                    }
+                }
+                catch (Exception ex) { failure = ex; }
+                finally { Volatile.Write(ref done, 1); }
+            });
+            writer.IsBackground = true; writer.Start();
+            var maps = new ChannelLinearMap[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) };
+            var times = new double[64]; var values = new double[][] { new double[64], new double[64] };
+            int reads = 0; bool ok = true;
+            readStarted.Set();
+            do
+            {
+                var snap = store.CaptureSnapshot();
+                long start = snap.PublishedG - 64;
+                if (store.TryCopySynchronizedDisplayPoints(snap, start, 64, maps, times, values))
+                {
+                    reads++;
+                    for (int i = 0; i < 64; i++)
+                        if (values[0][i] != start + i || values[1][i] != 1000 + start + i
+                            || Math.Abs(times[i] - (start + i) / 1000.0) > 1e-9) ok = false;
+                }
+            } while (Volatile.Read(ref done) == 0);
+            bool joined = writer.Join(5000);
+            ok = ok && joined && failure == null && reads > 0;
+            if (joined) readStarted.Dispose();
+            SelfTest.Check(ok, "concurrent point-mode copies use one frozen boundary across channels");
+        }
+
+        private static void CheckSynchronizedPairSnapshot()
+        {
+            var store = new PlanarAcquisitionStore(2, SampleCodeFormat.Int16, 65536, null);
+            store.AppendFrameGroup(Frame(0, 4, 1000));
+            store.AppendFrameGroup(Frame(6, 4, 1000));
+            var snap = store.CaptureSnapshot();
+            var map = ChannelLinearMap.Identity(16);
+            double[] xs = new double[4], ys = new double[4];
+            int count; double rate;
+            bool ok = store.TrySnapshotSynchronizedPair(snap, 0, 1, 10, 4, map, map, xs, ys, out count, out rate)
+                && count == 4 && rate == 1000 && xs[0] == 0 && ys[0] == 1000
+                && xs[1] == 3 && ys[1] == 1003 && double.IsNaN(xs[2]) && double.IsNaN(ys[2])
+                && xs[3] == 9 && ys[3] == 1009;
+            store.AppendFrameGroup(Frame(10, 6, 2000));
+            var next = store.CaptureSnapshot();
+            ok = ok && store.TrySnapshotSynchronizedPair(next, 0, 1, 100, 4, map, map, xs, ys, out count, out rate)
+                && count == 3 && rate == 2000 && xs[0] == 10 && xs[1] == 12 && xs[2] == 14;
+            // A later publish does not move the frozen head, but a different
+            // owner, eviction, or reset must invalidate the captured boundary.
+            ok = ok && store.TrySnapshotSynchronizedPair(snap, 0, 1, 10, 4, map, map, xs, ys, out count, out rate)
+                && xs[3] == 9;
+            var other = new PlanarAcquisitionStore(2, SampleCodeFormat.Int16, 65536, null);
+            ok = ok && !other.TrySnapshotSynchronizedPair(snap, 0, 1, 10, 4, map, map, xs, ys, out count, out rate);
+            store.AppendFrameGroup(Frame(16, 131072, 2000));
+            ok = ok && !store.TrySnapshotSynchronizedPair(snap, 0, 1, 10, 4, map, map, xs, ys, out count, out rate)
+                && count == 0;
+            var floating = new PlanarAcquisitionStore(2, SampleCodeFormat.Float64, 65536, null);
+            floating.AppendFrameGroup(new PlanarFrameGroup
+            {
+                FirstSampleIndex = 0, SampleCount = 6, SampleRateHz = 10, Format = SampleCodeFormat.Float64,
+                Float64Planes = new double[][] { new double[] { 0, double.NaN, 2, 3, 4, 5 }, new double[] { 10, 11, 12, 13, 14, 15 } }
+            });
+            var negative = ChannelLinearMap.Identity(64); negative.Slope = -2; negative.Intercept = 1;
+            ok = ok && floating.TrySnapshotSynchronizedPair(floating.CaptureSnapshot(), 0, 1, 6, 3,
+                negative, map, xs, ys, out count, out rate) && count == 3
+                && xs[0] == 1 && ys[0] == 10 && double.IsNaN(xs[1]) && double.IsNaN(ys[1])
+                && xs[2] == -7 && ys[2] == 14;
+            var fields = typeof(PlanarStoreSnapshot).GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
+            foreach (var field in fields) ok = ok && field.IsInitOnly;
+            SelfTest.Check(ok, "XY snapshot uses one immutable boundary, does not bridge gaps, and clips to the newest rate segment");
+        }
+
+        private static void CheckPlanarCursor()
+        {
+            var store = new PlanarAcquisitionStore(2, SampleCodeFormat.Int16, 65536, null);
+            store.AppendFrameGroup(Frame(0, 4, 4));
+            store.AppendFrameGroup(Frame(6, 4, 4));
+            var snap = store.CaptureSnapshot();
+            var map = ChannelLinearMap.Identity(16);
+            double value;
+            bool ok = store.TryReadCalibratedAtTime(snap, 0, 0.375, 0, map, out value) && value == 1.5
+                && store.TryReadCalibratedAtTime(snap, 1, 0.5, 0.125, map, out value) && value == 1001.5
+                && !store.TryReadCalibratedAtTime(snap, 0, 0.875, 0, map, out value)
+                && !store.TryReadCalibratedAtTime(snap, 0, 1.0, 0, map, out value)
+                && !store.TryReadCalibratedAtTime(snap, 0, 4.0, 0, map, out value)
+                && !store.TryReadCalibratedAtTime(snap, 0, 1e20, 1e20, map, out value);
+            store.AppendFrameGroup(Frame(10, 4, 8));
+            var next = store.CaptureSnapshot();
+            double between = (next.TimeAxis.SecondsAt(9) + next.TimeAxis.SecondsAt(10)) / 2;
+            ok = ok && store.TryReadCalibratedAtTime(next, 0, between, 0, map, out value)
+                && value == 9.5;
+            store.Reset(true);
+            ok = ok && !store.TryReadCalibratedAtTime(snap, 0, 0, 0, map, out value);
+            var huge = new PlanarAcquisitionStore(2, SampleCodeFormat.Int16, 65536, null);
+            huge.AppendFrameGroup(Frame(9007199254740992L, 4, 4));
+            var hugeSnap = huge.CaptureSnapshot();
+            ok = ok && !huge.TryReadCalibratedAtTime(hugeSnap, 0,
+                hugeSnap.TimeAxis.SecondsAt(hugeSnap.FirstValidG), 0, map, out value);
+            SelfTest.Check(ok, "cursor interpolation uses real adjacent samples, refuses gaps and unreliable boundaries");
+        }
+
+        private static void CheckEstimatedIndexProvenance()
+        {
+            string path = Path.Combine(Path.GetTempPath(), "enf-estimated-" + Guid.NewGuid().ToString("N") + ".enfdeep");
+            bool ok = true;
+            try
+            {
+                var source = new FrameTestDevice();
+                var live = new PlanarLiveSession(source, SampleCodeFormat.Int16, new int[] { 0, 1 }, 65536, null);
+                var rec = new DeepRecordStream(path, 2, 1000, 1000);
+                live.AttachDeepRecorder(rec, null);
+                var first = Frame(0, 4, 1000); first.ChannelIds = new string[] { "CH1", "CH2" };
+                source.Emit(first);
+                var exact = live.Store.CaptureSnapshot();
+                var estimated = Frame(4, 4, 1000); estimated.SampleIndexEstimated = true;
+                estimated.ChannelIds = new string[] { "CH1", "CH2" };
+                source.Emit(estimated);
+                var after = Frame(8, 4, 1000); after.ChannelIds = new string[] { "CH1", "CH2" };
+                source.Emit(after);
+                var marked = live.Store.CaptureSnapshot();
+                double[] xs = new double[4], ys = new double[4];
+                int count; double rate;
+                var map = ChannelLinearMap.Identity(16);
+                ok = !exact.SampleIndexEstimated && marked.SampleIndexEstimated && live.Store.SampleIndexEstimated
+                    && live.Store.EstimatedIndexFrames == 1 && live.RecorderUnindexedChunks == 4
+                    && live.RecorderRejectedChunks == 4 && live.FaultCount == 0
+                    && !live.Store.TrySnapshotSynchronizedPair(exact, 0, 1, 4, 4, map, map, xs, ys, out count, out rate);
+                live.Dispose();
+                bool closed = rec.Close();
+                long read = DeepRecordStream.ReadAllChunks(path, null);
+                ok = ok && closed && read == 8;
+                rec.Dispose();
+                live.Store.Reset(false);
+                ok = ok && live.Store.SampleIndexEstimated;
+                live.Store.Reset(true);
+                ok = ok && !live.Store.SampleIndexEstimated && live.Store.EstimatedIndexFrames == 0;
+                var secondSource = new FrameTestDevice();
+                var second = new PlanarLiveSession(secondSource, SampleCodeFormat.Int16, new int[] { 0, 1 }, 65536, null);
+                var invalid = Frame(0, 4, 1000); invalid.SampleIndexEstimated = true; // missing IDs, rejected
+                secondSource.Emit(invalid);
+                var valid = Frame(4, 4, 1000); valid.ChannelIds = new string[] { "CH1", "CH2" };
+                secondSource.Emit(valid);
+                ok = ok && second.RejectedFrames == 1 && second.IngestedFrames == 1
+                    && second.Store.CaptureSnapshot().SampleIndexEstimated && second.SampleIndexEstimated;
+                second.Store.Reset(true);
+                valid.FirstSampleIndex = 0;
+                secondSource.Emit(valid);
+                ok = ok && second.IngestedFrames == 2 && second.Store.CaptureSnapshot().SampleIndexEstimated;
+                second.Dispose();
+            }
+            finally { try { File.Delete(path); } catch (IOException) { ok = false; } }
+            SelfTest.Check(ok, "estimated wire positions remain marked and are withheld from exact-index recording and XY");
+        }
+
+        private static void CheckIndependentClockRefusal()
+        {
+            var source = new FrameTestDevice();
+            var live = new PlanarLiveSession(source, SampleCodeFormat.Int16, new int[] { 0, 1 }, 65536, null);
+            var first = Frame(0, 4, 1000); first.ChannelIds = new string[] { "CH1", "CH2" };
+            source.Emit(first);
+            source.IndependentClocks = true;
+            var independent = Frame(4, 4, 1000); independent.ChannelIds = first.ChannelIds;
+            source.Emit(independent);
+            source.IndependentClocks = false;
+            var resumed = Frame(8, 4, 1000); resumed.ChannelIds = first.ChannelIds;
+            source.Emit(resumed);
+            bool ok = live.IngestedFrames == 2 && live.RejectedFrames == 1
+                && live.ClockDomainRejectedFrames == 1 && live.FaultCount == 0
+                && live.Store.Gaps.TotalMissingSamples == 4 && live.Store.PublishedG == 12;
+            live.Dispose();
+            SelfTest.Check(ok, "distinct ADC clock domains are rejected without publishing and recovery exposes a gap");
+        }
+
+        private static void CheckSessionDisposeInFlight()
+        {
+            var source = new FrameTestDevice();
+            var live = new PlanarLiveSession(source, SampleCodeFormat.Int16, new int[] { 0, 1 }, 65536, null);
+            using (var entered = new ManualResetEvent(false))
+            using (var release = new ManualResetEvent(false))
+            using (var detached = new ManualResetEvent(false))
+            using (var started1 = new ManualResetEvent(false))
+            using (var started2 = new ManualResetEvent(false))
+            using (var disposed1 = new ManualResetEvent(false))
+            using (var disposed2 = new ManualResetEvent(false))
+            {
+                Exception emitError = null, detachError = null, disposeError1 = null, disposeError2 = null;
+                live.Store.TestBeforePublication = delegate
+                {
+                    entered.Set();
+                    if (!release.WaitOne(5000)) throw new InvalidOperationException("test callback timed out");
+                };
+                var frame = Frame(0, 4, 1000); frame.ChannelIds = new string[] { "CH1", "CH2" };
+                var emit = new Thread(delegate() { try { source.Emit(frame); } catch (Exception ex) { emitError = ex; } });
+                var detach = new Thread(delegate() { try { live.RequestDetach(); } catch (Exception ex) { detachError = ex; } finally { detached.Set(); } });
+                var close1 = new Thread(delegate() { started1.Set(); try { live.Dispose(); } catch (Exception ex) { disposeError1 = ex; } finally { disposed1.Set(); } });
+                var close2 = new Thread(delegate() { started2.Set(); try { live.Dispose(); } catch (Exception ex) { disposeError2 = ex; } finally { disposed2.Set(); } });
+                emit.IsBackground = detach.IsBackground = close1.IsBackground = close2.IsBackground = true;
+                emit.Start();
+                bool enteredCallback = entered.WaitOne(5000);
+                if (enteredCallback) detach.Start();
+                bool detachedWithoutDrain = enteredCallback && detached.WaitOne(1000);
+                if (detachedWithoutDrain) { close1.Start(); close2.Start(); }
+                bool closing = detachedWithoutDrain && started1.WaitOne(5000) && started2.WaitOne(5000);
+                bool returnedEarly = closing && (disposed1.WaitOne(100) || disposed2.WaitOne(100));
+                release.Set();
+                bool joinedEmit = emit.Join(5000);
+                bool joinedDetach = !enteredCallback || detach.Join(5000);
+                bool joinedClose = !closing || (close1.Join(5000) && close2.Join(5000));
+                long published = live.Store.PublishedG;
+                source.Emit(frame);
+                bool ok = enteredCallback && detachedWithoutDrain && closing && !returnedEarly && joinedEmit
+                    && joinedDetach && joinedClose && emitError == null && detachError == null
+                    && disposeError1 == null && disposeError2 == null && published == 4
+                    && live.Store.PublishedG == published && live.IngestedFrames == 1;
+                SelfTest.Check(ok, "planar detach is non-draining while all concurrent disposals wait for in-flight callbacks");
+                if (!closing) live.Dispose();
+            }
+        }
+
+        private static void CheckSessionFaultContainment()
+        {
+            var source = new FrameTestDevice();
+            var live = new PlanarLiveSession(source, SampleCodeFormat.Int16, new int[] { 0, 1 }, 65536, null);
+            live.Store.TestBeforePublication = delegate { throw new InvalidOperationException("injected"); };
+            var frame = Frame(0, 4, 1000); frame.ChannelIds = new string[] { "CH1", "CH2" };
+            source.Emit(frame);
+            live.Store.TestBeforePublication = null;
+            source.Emit(frame);
+            source.Emit(frame);
+            bool ok = live.FaultCount == 1 && live.LastFault != null && live.Store.IsFaulted
+                && live.RejectedFrames == 2 && live.IngestedFrames == 0 && !live.Store.IsSeeded;
+            live.Dispose();
+            SelfTest.Check(ok, "poisoned session reports the first fault and rejects later frames without repeated exceptions");
+        }
+
+        private static void CheckFaultContainmentAndClockCapacity()
+        {
+            var store = new PlanarAcquisitionStore(2, SampleCodeFormat.Int16, 65536, null);
+            store.AppendFrameGroup(Frame(0, 64, 1000));
+            var old = store.CaptureSnapshot();
+            store.TestBeforePublication = delegate { throw new InvalidOperationException("injected write failure"); };
+            bool failed = false, blocked = false, requiresClockReset = false;
+            try { store.AppendFrameGroup(Frame(64, 64, 1000)); } catch (InvalidOperationException) { failed = true; }
+            var after = store.CaptureSnapshot();
+            double[] pair = new double[2];
+            double[] copy = new double[1];
+            bool safe = failed && store.IsFaulted && store.LastWriteFault != null && !after.IsSeeded
+                && !store.TryReadSynchronizedRaw(old, 0, pair)
+                && !store.QueryExactRange(0, 0, 63, null).HasValid
+                && store.CopyCalibratedWindow(0, 0, 1, ChannelLinearMap.Identity(16), copy, 0) == 0
+                && double.IsNaN(copy[0]);
+            try { store.AppendFrameGroup(Frame(128, 64, 1000)); } catch (InvalidOperationException) { blocked = true; }
+            try { store.Reset(false); } catch (InvalidOperationException) { requiresClockReset = true; }
+            store.TestBeforePublication = null;
+            store.Reset(true);
+            bool recovered = store.AppendFrameGroup(Frame(0, 64, 1000)) && !store.IsFaulted
+                && !store.TryReadSynchronizedRaw(old, 0, pair);
+            SelfTest.Check(safe && blocked && requiresClockReset && recovered,
+                "partial write fault invalidates all views and requires an explicit full reset before recovery");
+
+            var axis = new Enf.OcsFFT.Core.Signals.SharedTimeAxis();
+            axis.Seed(0, 1.0);
+            for (int i = 1; i < Enf.OcsFFT.Core.Signals.SharedTimeAxis.MaxBreaks; i++)
+                axis.Break(i, (i & 1) == 0 ? 1.0 : 0.5);
+            int last = Enf.OcsFFT.Core.Signals.SharedTimeAxis.MaxBreaks - 1;
+            var clocked = new PlanarAcquisitionStore(2, SampleCodeFormat.Int16, 65536, axis);
+            bool initial = clocked.AppendFrameGroup(Frame(last, 1, 2));
+            bool rejected = !clocked.AppendFrameGroup(Frame(last + 1, 1, 1));
+            bool unchanged = clocked.PublishedG == last + 1 && clocked.SampleRateHz == 2
+                && clocked.RateTransitionsRejected == 1 && !clocked.IsFaulted;
+            bool resumed = clocked.AppendFrameGroup(Frame(last + 2, 1, 2));
+            double raw;
+            bool gap = clocked.Gaps.TotalMissingSamples == 1
+                && !clocked.TryReadRawSample(0, last + 1, out raw)
+                && clocked.TryReadRawSample(0, last + 2, out raw);
+            var preseeded = new PlanarAcquisitionStore(2, SampleCodeFormat.Int16, 65536, axis);
+            bool seedRejected = !preseeded.AppendFrameGroup(Frame(last + 3, 1, 1))
+                && !preseeded.IsSeeded && preseeded.RateTransitionsRejected == 1;
+            bool sameRate = preseeded.AppendFrameGroup(Frame(last + 3, 1, 2));
+            var futureAxis = new Enf.OcsFFT.Core.Signals.SharedTimeAxis();
+            futureAxis.Seed(100, 0.5); futureAxis.Break(200, 1.0);
+            var future = new PlanarAcquisitionStore(2, SampleCodeFormat.Int16, 65536, futureAxis);
+            bool futureRejected = !future.AppendFrameGroup(Frame(150, 1, 2)) && !future.IsSeeded;
+            var tiny = new PlanarAcquisitionStore(2, SampleCodeFormat.Int16, 65536, null);
+            bool tinyRejected = !tiny.AppendFrameGroup(Frame(0, 1, double.Epsilon))
+                && !tiny.IsSeeded && tiny.RateTransitionsRejected == 1;
+            SelfTest.Check(initial && rejected && unchanged && resumed && gap && seedRejected && sameRate
+                && futureRejected && tinyRejected,
+                "clock-break capacity refuses a rate seam without false timing and resumes with an explicit gap");
+        }
+
+        private static void CheckHighRateFilterWarmup()
+        {
+            const int length = 10000;
+            const double rate = 10000000000.0;
+            double[] values = new double[length];
+            for (int i = 0; i < length; i++) values[i] = i < 7900 ? 1.0 : -1.0;
+            var store = new PlanarAcquisitionStore(1, SampleCodeFormat.Float64, 65536, null);
+            store.AppendFrameGroup(new PlanarFrameGroup
+            {
+                FirstSampleIndex = 0, SampleCount = length, SampleRateHz = rate,
+                Format = SampleCodeFormat.Float64, Float64Planes = new double[][] { values }
+            });
+            double[] result = new double[256]; bool warmed;
+            PlanarConditioningTracker.ReadConditionedWindow(store, 0, 8192, result.Length,
+                ChannelLinearMap.Identity(64), true, rate, result, 0, out warmed);
+            double alpha = 1.0 - Math.Exp(-2.0 * Math.PI * Enf.OcsFFT.Core.Signals.ScopeChannel.BwLimitHz / rate);
+            double oracle = values[0];
+            for (int i = 1; i <= 8192; i++) oracle += alpha * (values[i] - oracle);
+            bool insufficient;
+            PlanarConditioningTracker.ReadConditionedWindow(store, 0, 10, result.Length,
+                ChannelLinearMap.Identity(64), true, rate, new double[256], 0, out insufficient);
+            var unavailable = PlanarWindowMeasurements.MeasureWindow(store, 0, 10, 265, ChannelLinearMap.Identity(64), true);
+            SelfTest.Check(warmed && Math.Abs(result[0] - oracle) < 1e-4 && !insufficient
+                && unavailable.ConditionedWindowUnavailable && double.IsNaN(unavailable.Rms),
+                "bandwidth filter warmup scales with sample rate and insufficient history is reported");
+        }
+
+        private static void CheckRandomGapRanges()
+        {
+            Random random = new Random(80081);
+            bool correct = true;
+            for (int trial = 0; trial < 8 && correct; trial++)
+            {
+                PlanarAcquisitionStore store = new PlanarAcquisitionStore(2, SampleCodeFormat.Int16, 65536, null);
+                bool[] valid = new bool[32768];
+                int end = 0;
+                for (int f = 0; f < 80; f++)
+                {
+                    int gap = f == 0 ? 0 : random.Next(0, 50);
+                    int count = random.Next(1, 128);
+                    int start = end + gap;
+                    if (!store.AppendFrameGroup(Frame(start, count, 1000000.0))) correct = false;
+                    for (int i = start; i < start + count; i++) valid[i] = true;
+                    end = start + count;
+                }
+                for (int query = 0; query < 200 && correct; query++)
+                {
+                    int first = random.Next(end);
+                    int last = random.Next(first, end);
+                    long count = 0;
+                    double sum = 0, sumSq = 0;
+                    double min = double.PositiveInfinity, max = double.NegativeInfinity;
+                    bool gap = false;
+                    for (int i = first; i <= last; i++)
+                    {
+                        if (!valid[i]) { gap = true; continue; }
+                        count++;
+                        sum += i;
+                        sumSq += (double)i * i;
+                        if (i < min) min = i;
+                        if (i > max) max = i;
+                    }
+                    PyramidAggregate result = store.QueryExactRange(0, first, last, null);
+                    correct = result.ValidCount == count && result.HasValid == (count > 0)
+                        && result.HasGap == gap && result.SumRaw == sum && result.SumSqRaw == sumSq
+                        && (count == 0 || (result.MinRaw == min && result.MaxRaw == max));
+                }
+            }
+            SelfTest.Check(correct, "planar aggregate matches scalar oracle across random frame and gap boundaries");
+        }
+
+        private static PlanarFrameGroup PulseFrame(long start, int count, double rate)
+        {
+            short[] values = new short[count];
+            for (int i = 0; i < count; i++) values[i] = (short)(i % 100 < 50 ? -1000 : 1000);
+            return new PlanarFrameGroup
+            {
+                FirstSampleIndex = start, SampleCount = count, SampleRateHz = rate,
+                Format = SampleCodeFormat.Int16, Int16Planes = new short[][] { values }
+            };
+        }
+
+        private static void CheckMeasurementHonesty()
+        {
+            ChannelLinearMap map = ChannelLinearMap.Identity(16);
+            PlanarAcquisitionStore continuous = new PlanarAcquisitionStore(1, SampleCodeFormat.Int16, 65536, null);
+            continuous.AppendFrameGroup(PulseFrame(0, 300, 1000));
+            PlanarMeasurementSnapshot normal = PlanarWindowMeasurements.MeasureWindow(continuous, 0, 0, 299, map, false);
+            bool timing = normal.HasData && Math.Abs(normal.FrequencyHz - 10.0) < 0.001;
+
+            PlanarAcquisitionStore broken = new PlanarAcquisitionStore(1, SampleCodeFormat.Int16, 65536, null);
+            broken.AppendFrameGroup(PulseFrame(0, 100, 1000));
+            broken.AppendFrameGroup(PulseFrame(200, 100, 1000));
+            PlanarMeasurementSnapshot gap = PlanarWindowMeasurements.MeasureWindow(broken, 0, 0, 299, map, false);
+            ChannelLinearMap ground = map;
+            ground.IsGnd = true;
+            PlanarMeasurementSnapshot gnd = PlanarWindowMeasurements.MeasureWindow(broken, 0, 0, 299, ground, false);
+            timing = timing && gap.HasDiscontinuity && double.IsNaN(gap.FrequencyHz)
+                && gnd.HasDiscontinuity && gnd.ValidSamples == 200 && gnd.Mean == 0.0;
+
+            PlanarAcquisitionStore rateChanged = new PlanarAcquisitionStore(1, SampleCodeFormat.Int16, 65536, null);
+            rateChanged.AppendFrameGroup(PulseFrame(0, 100, 1000));
+            rateChanged.AppendFrameGroup(PulseFrame(100, 100, 2000));
+            PlanarMeasurementSnapshot seam = PlanarWindowMeasurements.MeasureWindow(rateChanged, 0, 0, 199, map, false);
+            timing = timing && double.IsNaN(seam.FrequencyHz);
+            rateChanged.AppendFrameGroup(PulseFrame(200, 300, 4000));
+            PlanarMeasurementSnapshot historical = PlanarWindowMeasurements.MeasureWindow(rateChanged, 0, 0, 199, map, false);
+            PlanarMeasurementSnapshot historicalFirst = PlanarWindowMeasurements.MeasureWindow(rateChanged, 0, 0, 99, map, false);
+            timing = timing && double.IsNaN(historical.FrequencyHz)
+                && historical.SampleRateHz == 2000 && historicalFirst.SampleRateHz == 1000;
+            var floatStore = new PlanarAcquisitionStore(1, SampleCodeFormat.Float64, 65536, null);
+            double[] floatPulse = new double[201];
+            for (int i = 0; i < floatPulse.Length; i++) floatPulse[i] = i % 100 < 50 ? -1.0 : 1.0;
+            floatPulse[100] = double.NaN;
+            floatStore.AppendFrameGroup(new PlanarFrameGroup
+            {
+                FirstSampleIndex = 0, SampleCount = floatPulse.Length, SampleRateHz = 1000,
+                Format = SampleCodeFormat.Float64, Float64Planes = new double[][] { floatPulse }
+            });
+            PlanarMeasurementSnapshot nonFinite = PlanarWindowMeasurements.MeasureWindow(floatStore, 0, 0, 200, map, false);
+            timing = timing && nonFinite.HasDiscontinuity && double.IsNaN(nonFinite.FrequencyHz);
+            SelfTest.Check(timing, "planar timing never counts a cycle across gaps, non-finite samples or rate changes; ground retains gaps");
+
+            PlanarAcquisitionStore highRate = new PlanarAcquisitionStore(1, SampleCodeFormat.Int16, 131072, null);
+            highRate.AppendFrameGroup(PulseFrame(0, 70000, 100000000));
+            PlanarMeasurementSnapshot longBw = PlanarWindowMeasurements.MeasureWindow(highRate, 0, 0, 69999, map, true);
+            PlanarMeasurementSnapshot shortBw = PlanarWindowMeasurements.MeasureWindow(highRate, 0, 1024, 2047, map, true);
+            PlanarMeasurementSnapshot raw = PlanarWindowMeasurements.MeasureWindow(highRate, 0, 1024, 2047, map, false);
+            bool bw = longBw.HasData && longBw.ConditionedWindowUnavailable && double.IsNaN(longBw.Rms)
+                && shortBw.HasData && !shortBw.ConditionedWindowUnavailable && shortBw.Rms < raw.Rms;
+            var mixedRate = new PlanarAcquisitionStore(1, SampleCodeFormat.Int16, 65536, null);
+            mixedRate.AppendFrameGroup(PulseFrame(0, 100, 100000000));
+            mixedRate.AppendFrameGroup(PulseFrame(100, 100, 1000));
+            PlanarMeasurementSnapshot mixed = PlanarWindowMeasurements.MeasureWindow(mixedRate, 0, 0, 199, map, true);
+            bw = bw && mixed.ConditionedWindowUnavailable && double.IsNaN(mixed.Rms);
+            SelfTest.Check(bw, "BW-limited moments use conditioned samples or explicitly report unavailable long and mixed-rate windows");
+        }
+
+        private static void CheckSyntheticSession()
+        {
+            bool ok = true;
+            var device = new SyntheticCounterDevice(SampleCodeFormat.Int16, SyntheticWaveformKind.MonotonicCounter, false);
+            device.Open();
+            var req = new AcquisitionRequest { SampleRateHz = 1000000 };
+            req.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+            req.Channels.Add(new ChannelRequest { ChannelId = "CH3" });
+            device.Configure(req);
+            var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new int[] { 0, 2 }, 65536, null,
+                new string[] { "CH1", "CH3" });
+            var wrongOrder = new PlanarLiveSession(device, SampleCodeFormat.Int16, new int[] { 0, 2 }, 65536, null,
+                new string[] { "CH3", "CH1" });
+            device.Start();
+            device.PushBurst(1);
+            device.InjectWireGap(3);
+            device.PushBurst(63);
+            long published;
+            ok = session.ConsumeNewSampleDelta(out published) == 67 && published == 67
+                && wrongOrder.RejectedFrames == 2 && !wrongOrder.Store.IsSeeded;
+            wrongOrder.Dispose();
+
+            Exception workerError = null;
+            Thread a = new Thread(delegate()
+            {
+                try { for (int i = 0; i < 100; i++) device.PushBurst(128); }
+                catch (Exception ex) { workerError = ex; }
+            });
+            Thread b = new Thread(delegate()
+            {
+                try { for (int i = 0; i < 100; i++) device.PushBurst(128); }
+                catch (Exception ex) { workerError = ex; }
+            });
+            a.IsBackground = b.IsBackground = true;
+            a.Start(); b.Start();
+            bool joinedA = a.Join(10000);
+            bool joinedB = b.Join(10000);
+            bool joined = joinedA && joinedB;
+            ok = ok && joined && workerError == null && session.IngestedFrames == 202
+                && session.RejectedFrames == 0 && session.FaultCount == 0;
+            if (joined)
+            {
+                for (long g = 4; g < device.NextSampleIndex && ok; g++)
+                {
+                    double x, y;
+                    ok = session.Store.TryReadRawSample(0, g, out x)
+                        && session.Store.TryReadRawSample(1, g, out y)
+                        && x == SyntheticCounterDevice.ExpectedCounterInt16(g, 0)
+                        && y == SyntheticCounterDevice.ExpectedCounterInt16(g, 1);
+                }
+            }
+            session.Dispose();
+            long frozen = session.Store.PublishedG;
+            if (joined) device.PushBurst(1);
+            ok = ok && session.Store.PublishedG == frozen;
+            device.Dispose();
+            double[] nominalRates = { 1.0, 250000000.0, 1000000000.0, 12500000000.0 };
+            for (int r = 0; r < nominalRates.Length; r++)
+            {
+                var source = new SyntheticCounterDevice(SampleCodeFormat.Int8, SyntheticWaveformKind.MonotonicCounter, false);
+                source.Open();
+                var config = new AcquisitionRequest { SampleRateHz = nominalRates[r] };
+                config.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                config.Channels.Add(new ChannelRequest { ChannelId = "CH2" });
+                source.Configure(config);
+                var live = new PlanarLiveSession(source, SampleCodeFormat.Int8, new int[] { 0, 1 }, 65536, null);
+                source.Start();
+                source.PushBurst(1);
+                double one;
+                ok = ok && live.Store.PublishedG == 1 && live.Store.TryReadRawSample(1, 0, out one)
+                    && one == SyntheticCounterDevice.ExpectedCounterInt8(0, 1);
+                source.InjectWireGap(2);
+                source.PushBurst(64);
+                double after;
+                ok = ok && live.Store.Gaps.TotalMissingSamples == 2
+                    && live.Store.TryReadRawSample(0, 3, out after)
+                    && after == SyntheticCounterDevice.ExpectedCounterInt8(3, 0);
+                live.Dispose();
+                source.Dispose();
+            }
+            SelfTest.Check(ok, "synthetic sessions preserve plane order, single samples, gaps, parallel bursts and disposal");
+        }
+
+        private static void CheckSyntheticHighRateAndLimits()
+        {
+            bool ok = true;
+            bool debtOverflowRejected = false;
+            try { SyntheticCounterDevice.AccumulatePacedDebt(double.MaxValue, 1.0, double.MaxValue); }
+            catch (InvalidOperationException) { debtOverflowRejected = true; }
+            ok = debtOverflowRejected && SyntheticCounterDevice.AccumulatePacedDebt(10, 0.5, 20) == 20;
+            var source = new SyntheticCounterDevice(SampleCodeFormat.Int8, SyntheticWaveformKind.MonotonicCounter, false);
+            source.Open();
+            var req = new AcquisitionRequest { SampleRateHz = 12500000000.0 };
+            req.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+            ok = ok && req.Validate(source.Capabilities) == null;
+            req.SampleRateHz = double.NaN;
+            ok = ok && req.Validate(source.Capabilities) != null;
+            req.SampleRateHz = double.PositiveInfinity;
+            ok = ok && req.Validate(source.Capabilities) != null;
+            req.SampleRateHz = 12500000000.0;
+            source.Configure(req);
+            source.Start();
+            source.InjectWireGap(long.MaxValue);
+            bool rejectedBurst = false, rejectedGap = false;
+            try { source.PushBurst(1); } catch (InvalidOperationException) { rejectedBurst = true; }
+            try { source.InjectWireGap(1); } catch (InvalidOperationException) { rejectedGap = true; }
+            ok = ok && rejectedBurst && rejectedGap && source.NextSampleIndex == long.MaxValue;
+            source.Dispose();
+            bool storeRejected = false, pyramidRejected = false;
+            try { new PlanarAcquisitionStore(1, SampleCodeFormat.Int8, long.MaxValue, null); }
+            catch (ArgumentOutOfRangeException) { storeRejected = true; }
+            try { new SimdEnvelopePyramid(SampleCodeFormat.Int8, long.MaxValue); }
+            catch (ArgumentOutOfRangeException) { pyramidRejected = true; }
+            ok = ok && storeRejected && pyramidRejected;
+
+            // A delayed consumer creates a debt larger than Int32.MaxValue. The
+            // next burst must still be emitted, with the debt made observable.
+            var paced = new SyntheticCounterDevice(SampleCodeFormat.Int8, SyntheticWaveformKind.MonotonicCounter, true);
+            var gotSecond = new ManualResetEvent(false);
+            int frames = 0;
+            Exception fault = null;
+            paced.PlanarDataAvailable += delegate(object sender, PlanarFrameEventArgs args)
+            {
+                int n = Interlocked.Increment(ref frames);
+                if (n == 1) Thread.Sleep(100);
+                if (n == 2) gotSecond.Set();
+            };
+            paced.Error += delegate(object sender, DeviceErrorEventArgs args) { fault = args.Exception; };
+            paced.Open();
+            var pacedRequest = new AcquisitionRequest { SampleRateHz = 100000000000.0 };
+            pacedRequest.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+            paced.Configure(pacedRequest);
+            paced.Start();
+            bool completed = gotSecond.WaitOne(5000);
+            paced.Stop();
+            ok = ok && completed && frames >= 2 && fault == null && paced.PacedBacklogSamples > int.MaxValue;
+            paced.Dispose();
+            gotSecond.Dispose();
+            SelfTest.Check(ok, "synthetic nominal rates above 2 GS/s, paced debt, index overflow and retention limits");
+        }
+
+        private static void CheckSyntheticRetirement()
+        {
+            var source = new SyntheticCounterDevice(SampleCodeFormat.Int8, SyntheticWaveformKind.MonotonicCounter, true);
+            var entered = new ManualResetEvent(false);
+            var release = new ManualResetEvent(false);
+            int callbacks = 0;
+            source.PlanarDataAvailable += delegate
+            {
+                if (Interlocked.Increment(ref callbacks) == 1) { entered.Set(); release.WaitOne(); }
+            };
+            source.Open();
+            var req = new AcquisitionRequest { SampleRateHz = 10000 };
+            req.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+            source.Configure(req); source.Start();
+            bool sawCallback = entered.WaitOne(5000);
+            bool timedOut = false, refused = false;
+            if (sawCallback)
+            {
+                try { source.Stop(); } catch (TimeoutException) { timedOut = true; }
+                try { source.Configure(req); } catch (InvalidOperationException) { refused = true; }
+            }
+            release.Set();
+            bool retired = SpinWait.SpinUntil(delegate { return source.State == DeviceState.Idle; }, 5000);
+            if (retired) { source.Configure(req); source.Start(); source.Stop(); }
+            source.Dispose(); entered.Dispose(); release.Dispose();
+            SelfTest.Check(sawCallback && timedOut && refused && retired,
+                "synthetic stop retains a blocked callback's ownership and refuses restart until it exits");
+        }
+
+        private sealed class FrameTestDevice : IPlanarAcquisitionDevice, IDeviceChannelClockDomains
+        {
+            private readonly object _sharedClock = new object();
+            private readonly object _otherClock = new object();
+            public bool IndependentClocks;
+            public object ClockIdentityForChannel(string channelId)
+            { return IndependentClocks && channelId == "CH2" ? _otherClock : _sharedClock; }
+            public bool SupportsPlanarFrames { get { return true; } }
+            public DeviceCapabilities Capabilities { get { return null; } }
+            public DeviceState State { get { return DeviceState.Streaming; } }
+            public event EventHandler<PlanarFrameEventArgs> PlanarDataAvailable;
+            public event EventHandler<DeviceDataEventArgs> DataAvailable { add { } remove { } }
+            public event EventHandler<DeviceErrorEventArgs> Error { add { } remove { } }
+            public event EventHandler Completed { add { } remove { } }
+            public void Open() { }
+            public void Close() { }
+            public void Configure(AcquisitionRequest request) { }
+            public void Start() { }
+            public void Stop() { }
+            public void Dispose() { }
+            public void Emit(PlanarFrameGroup frame)
+            {
+                EventHandler<PlanarFrameEventArgs> handler = PlanarDataAvailable;
+                if (handler != null) handler(this, new PlanarFrameEventArgs(frame));
+            }
+        }
+
+        private static void CheckSessionRecordFormats()
+        {
+            bool ok = true;
+            for (int mode = 0; mode < 3; mode++)
+            {
+                string path = Path.Combine(Path.GetTempPath(), "enf-planar-session-" + Guid.NewGuid().ToString("N") + ".enfdeep");
+                try
+                {
+                    SampleCodeFormat format = mode == 0 ? SampleCodeFormat.Int8
+                        : mode == 1 ? SampleCodeFormat.Int16 : SampleCodeFormat.Float64;
+                    var source = new FrameTestDevice();
+                    var live = new PlanarLiveSession(source, format, new int[] { 0 }, 65536, null);
+                    var recorder = new DeepRecordStream(path, 1, 1000, 1024);
+                    live.AttachDeepRecorder(recorder, null);
+                    ChannelLinearMap map = ChannelLinearMap.Identity(16); map.Slope = 2; map.Intercept = 1;
+                    var frame = new PlanarFrameGroup
+                    {
+                        FirstSampleIndex = 0, SampleCount = 2, SampleRateHz = 1000, Format = format,
+                        ChannelIds = new string[] { "CH1" }, LinearMaps = new ChannelLinearMap[] { map }
+                    };
+                    if (mode == 0) frame.Int16Planes = new short[][] { new short[] { -512, 768 } };
+                    else if (mode == 1) frame.Int8Planes = new sbyte[][] { new sbyte[] { -2, 3 } };
+                    else frame.Float64Planes = new double[][] { new double[] { -2, 3 } };
+                    source.Emit(frame);
+                    ok = ok && live.FaultCount == 0 && live.RecorderRejectedChunks == 0 && recorder.Close();
+                    double[] values = new double[2];
+                    long read = DeepRecordStream.ReadAllChunks(path, delegate(int ch, long start, double[] data, int count)
+                    { for (int i = 0; i < count; i++) values[(int)start + i] = data[i]; });
+                    ok = ok && read == 2 && values[0] == (mode == 0 ? -1023 : -3)
+                        && values[1] == (mode == 0 ? 1537 : 7);
+                    frame.FirstSampleIndex = 2;
+                    source.Emit(frame);
+                    ok = ok && live.RecorderRejectedChunks == 1 && live.FaultCount == 0;
+                    live.Dispose(); recorder.Dispose();
+                }
+                finally { try { if (File.Exists(path)) File.Delete(path); } catch (IOException) { ok = false; } }
+            }
+            SelfTest.Check(ok, "session recordings preserve affine calibration for all source encodings and expose recorder refusal");
+        }
+
+        private static void CheckSessionRecordInvalidAndGround()
+        {
+            bool ok = true;
+            for (int mode = 0; mode < 3; mode++)
+            for (int ground = 0; ground < 2; ground++)
+            {
+                string path = Path.Combine(Path.GetTempPath(), "enf-map-" + Guid.NewGuid().ToString("N") + ".enfdeep");
+                try
+                {
+                    SampleCodeFormat format = mode == 0 ? SampleCodeFormat.Int8
+                        : mode == 1 ? SampleCodeFormat.Int16 : SampleCodeFormat.Float64;
+                    var source = new FrameTestDevice();
+                    var live = new PlanarLiveSession(source, format, new int[] { 0 }, 65536, null);
+                    var recorder = new DeepRecordStream(path, 1, 1000, 1024);
+                    live.AttachDeepRecorder(recorder, null);
+                    ChannelLinearMap map = ChannelLinearMap.Identity(16);
+                    map.IsValid = ground != 0; map.IsGnd = ground != 0;
+                    var frame = new PlanarFrameGroup
+                    {
+                        FirstSampleIndex = 0, SampleCount = 2, SampleRateHz = 1000, Format = format,
+                        ChannelIds = new string[] { "CH1" }, LinearMaps = new ChannelLinearMap[] { map }
+                    };
+                    if (mode == 0) frame.Int8Planes = new sbyte[][] { new sbyte[] { -2, 3 } };
+                    else if (mode == 1) frame.Int16Planes = new short[][] { new short[] { -2, 3 } };
+                    else frame.Float64Planes = new double[][] { new double[] { -2, 3 } };
+                    source.Emit(frame);
+                    bool closed = recorder.Close();
+                    int countRead = 0; bool valuesOk = true;
+                    DeepRecordStream.ReadAllChunks(path, delegate(int ch, long start, double[] data, int count)
+                    {
+                        for (int i = 0; i < count; i++)
+                        {
+                            valuesOk = valuesOk && (ground == 0 ? double.IsNaN(data[i]) : data[i] == 0.0);
+                            countRead++;
+                        }
+                    });
+                    ok = ok && closed && live.FaultCount == 0 && live.RecorderRejectedChunks == 0
+                        && countRead == 2 && valuesOk;
+                    live.Dispose(); recorder.Dispose();
+                }
+                finally { try { File.Delete(path); } catch (IOException) { ok = false; } }
+            }
+            SelfTest.Check(ok, "recorded invalid and ground maps replay as unavailable and zero across all codecs");
+        }
+
+        private static void CheckConcurrentRecorderClose()
+        {
+            bool ok = true;
+            for (int fail = 0; fail < 2; fail++)
+            {
+                string path = Path.Combine(Path.GetTempPath(), "enf-close-" + Guid.NewGuid().ToString("N") + ".enfdeep");
+                var reached = new ManualResetEvent(false);
+                var release = new ManualResetEvent(false);
+                var secondStarted = new ManualResetEvent(false);
+                var secondDone = new ManualResetEvent(false);
+                DeepRecordStream recorder = null;
+                Thread first = null, second = null;
+                bool firstResult = true, secondResult = true, reentrant = true;
+                try
+                {
+                    recorder = new DeepRecordStream(path, 1, 1000, 1024);
+                    ok = recorder.Append(0, 0, new double[] { 1, 2 }, 2) && ok;
+                    int injectFailure = fail;
+                    recorder.TestBeforeCloseTail = delegate
+                    {
+                        reentrant = recorder.Close();
+                        reached.Set();
+                        if (!release.WaitOne(5000)) throw new IOException("test close wait timed out");
+                        if (injectFailure != 0) throw new IOException("injected tail failure");
+                    };
+                    first = new Thread(delegate() { firstResult = recorder.Close(); });
+                    second = new Thread(delegate() { secondStarted.Set(); secondResult = recorder.Close(); secondDone.Set(); });
+                    first.IsBackground = true; second.IsBackground = true;
+                    first.Start();
+                    bool entered = reached.WaitOne(5000);
+                    if (entered) second.Start();
+                    bool started = entered && secondStarted.WaitOne(5000);
+                    bool returnedEarly = started && secondDone.WaitOne(150);
+                    release.Set();
+                    bool completed = first.Join(5000) && (!started || second.Join(5000));
+                    ok = ok && entered && started && !returnedEarly && completed && !reentrant
+                        && firstResult == (fail == 0) && secondResult == firstResult
+                        && recorder.Close() == firstResult && (fail == 0 || recorder.WriteFaults > 0);
+                }
+                finally
+                {
+                    release.Set();
+                    if (first != null && first.IsAlive) first.Join(5000);
+                    if (second != null && second.IsAlive) second.Join(5000);
+                    if (recorder != null) recorder.Dispose();
+                    reached.Dispose(); release.Dispose(); secondStarted.Dispose(); secondDone.Dispose();
+                    try { File.Delete(path); } catch (IOException) { ok = false; }
+                }
+            }
+            SelfTest.Check(ok, "concurrent recorder close waits for finalization and returns the same success or tail fault");
+        }
+
+        private static void CheckDeepRecordRoundTrip()
+        {
+            string path = Path.Combine(Path.GetTempPath(), "enf-planar-" + Guid.NewGuid().ToString("N") + ".enfdeep");
+            bool ok = true;
+            try
+            {
+                sbyte[] small = { -128, -1, 0, 127 };
+                short[] wide = { short.MinValue, -1, 0, short.MaxValue };
+                double[] doubles = new double[10000];
+                for (int i = 0; i < doubles.Length; i++) doubles[i] = i * 0.125;
+                using (var recorder = new DeepRecordStream(path, 3, 1000, 20000))
+                {
+                    ok = recorder.AppendRawInt8(0, 20, small, 0, small.Length, 0.5, 1.0)
+                        && recorder.AppendRawInt16(1, 40, wide, 0, wide.Length, 0.25, -2.0)
+                        && recorder.Append(2, 60, doubles, doubles.Length) && recorder.Close();
+                }
+                long[] seen = new long[3];
+                long total = DeepRecordStream.ReadAllChunks(path, delegate(int ch, long start, double[] data, int count)
+                {
+                    if (ch < 0 || ch >= 3) { ok = false; return; }
+                    long origin = ch == 0 ? 20 : ch == 1 ? 40 : 60;
+                    if (start != origin + seen[ch]) ok = false;
+                    for (int i = 0; i < count; i++)
+                    {
+                        int index = (int)(seen[ch] + i);
+                        double expected = ch == 0 ? small[index] * 0.5 + 1.0
+                            : ch == 1 ? wide[index] * 0.25 - 2.0 : doubles[index];
+                        if (data[i] != expected) ok = false;
+                    }
+                    seen[ch] += count;
+                });
+                ok = ok && total == 10008 && seen[0] == 4 && seen[1] == 4 && seen[2] == 10000;
+
+                // A forged count must be rejected before attempting a giant allocation.
+                byte[] malformed = new byte[DeepRecordStream.HeaderBytes + DeepRecordStream.ChunkHeaderBytes];
+                byte[] magic = System.Text.Encoding.ASCII.GetBytes(DeepRecordStream.Magic);
+                Array.Copy(magic, malformed, magic.Length);
+                int h = DeepRecordStream.HeaderBytes;
+                malformed[h + 4] = 0xff; malformed[h + 5] = 0xff;
+                malformed[h + 6] = 0xff; malformed[h + 7] = 0x7f;
+                File.WriteAllBytes(path, malformed);
+                bool refused = false;
+                try { DeepRecordStream.ReadAllChunks(path, null); }
+                catch (EndOfStreamException) { refused = true; }
+                ok = ok && refused;
+            }
+            finally
+            {
+                try { File.Delete(path); } catch (IOException) { }
+            }
+            SelfTest.Check(ok, "deep raw and Float64 chunks round-trip in bounded slices; malformed lengths are rejected");
+        }
+
+        private static void CheckLargeGapRange()
+        {
+            var store = new PlanarAcquisitionStore(1, SampleCodeFormat.Int16, 65536, null);
+            store.AppendFrameGroup(PulseFrame(0, 32, 1000000));
+            GapLedgerSnapshot oldGaps = store.Gaps.GetSnapshot();
+            store.AppendFrameGroup(PulseFrame(100000, 32, 1000000));
+            PyramidAggregate aggregate = store.QueryExactRange(0, 0, 100031, oldGaps);
+            PyramidAggregate hole = store.QueryExactRange(0, 32, 99999, null);
+            bool ok = aggregate.HasGap && aggregate.ValidCount == 64 && aggregate.SumRaw == -64000
+                && hole.HasGap && !hole.HasValid && hole.ValidCount == 0;
+            SelfTest.Check(ok, "aggregate skips a large gap without scanning absent pyramid buckets");
+        }
+
+        private static void CheckGapCapacity()
+        {
+            PlanarAcquisitionStore store = new PlanarAcquisitionStore(2, SampleCodeFormat.Int16, 65536, null);
+            bool ok = store.AppendFrameGroup(Frame(0, 1, 1.0));
+            for (int i = 1; i <= GapLedger.MaxRetainedIntervals + 1; i++)
+            {
+                if (!store.AppendFrameGroup(Frame(i * 2L, 1, 1.0))) ok = false;
+            }
+            double value;
+            ok = ok && store.FirstValidG == 2 && !store.TryReadRawSample(0, 0, out value)
+                && store.TryReadRawSample(0, 2, out value) && value == 2.0
+                && !store.TryReadRawSample(0, 3, out value)
+                && store.Gaps.RetainedIntervalCount == GapLedger.MaxRetainedIntervals;
+            SelfTest.Check(ok, "gap ledger capacity retires old data rather than inventing missing samples");
+        }
+
+        private static void CheckPublicationAndGaps()
+        {
+            double[] rates = { 1.0, 1000000.0, 250000000.0, 1000000000.0 };
+            bool continuity = true;
+            foreach (double rate in rates)
+            {
+                PlanarAcquisitionStore store = new PlanarAcquisitionStore(2, SampleCodeFormat.Int16, 65536, null);
+                continuity = continuity && store.AppendFrameGroup(Frame(0, 1, rate)) && store.PublishedG == 1;
+                double a, b;
+                continuity = continuity && store.TryReadRawSample(0, 0, out a) && a == 0.0
+                    && store.TryReadRawSample(1, 0, out b) && b == 1000.0;
+                continuity = continuity && store.AppendFrameGroup(Frame(1, 9, rate));
+                continuity = continuity && store.AppendFrameGroup(Frame(20, 172, rate));
+                PyramidAggregate all = store.QueryExactRange(0, 0, 191, null);
+                long expectedSum = 191L * 192L / 2L - 145L;
+                continuity = continuity && all.HasGap && all.ValidCount == 182 && all.SumRaw == expectedSum
+                    && store.Gaps.GetSnapshot().CountMissingInclusive(0, 191) == 10;
+                continuity = continuity && !store.TryReadRawSample(0, 10, out a);
+                PlanarFrameGroup incomplete = Frame(192, 8, rate);
+                incomplete.Int16Planes[1] = new short[2];
+                continuity = continuity && !store.AppendFrameGroup(incomplete) && store.PublishedG == 192;
+                continuity = continuity && store.AppendFrameGroup(Frame(192, 8, rate)) && store.PublishedG == 200;
+            }
+            SelfTest.Check(continuity, "planar publication, multi-channel samples, gaps and incomplete-frame rejection at nominal rates");
+        }
+    }
+}

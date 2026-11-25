@@ -1,0 +1,537 @@
+using System;
+using System.Collections.Generic;
+using Enf.OcsFFT.Core.Signals;
+
+namespace Enf.OcsFFT.Core.Acquisition
+{
+    /// <summary>
+    /// Immutable oscilloscope metrology snapshot computed at UI readout cadence (~30 Hz)
+    /// directly from SimdEnvelopePyramid + candidate crossing blocks.
+    /// Uses aggregate summaries rather than per-sample RunningMeasurements.AddSample calls.
+    /// </summary>
+    public struct PlanarMeasurementSnapshot
+    {
+        public bool HasData;
+        public bool HasDiscontinuity;
+        /// <summary>True when bandwidth-limited moments cannot yet be computed
+        /// over the complete window. Numeric measurements are NaN in that case.</summary>
+        public bool ConditionedWindowUnavailable;
+        public long ValidSamples;
+        public double SampleRateHz;
+        public double Min;
+        public double Max;
+        public double Vpp;
+        public double Mean;
+        public double Rms;
+        public double AcRms;
+        public double FrequencyHz;     // NaN when < 2 full cycles in window
+        public double PeriodSeconds;   // NaN when < 2 full cycles in window
+        public double DutyCyclePercent;// NaN when unavailable
+        public double RiseTimeSeconds; // 10%-90%, NaN when unavailable
+        public double FallTimeSeconds; // 90%-10%, NaN when unavailable
+    }
+
+    public static class PlanarWindowMeasurements
+    {
+        private const int FastContiguousSliceCap = 65536;
+        private const int MaxTrackedCrossings = 256;
+
+        public static PlanarMeasurementSnapshot MeasureWindow(
+            PlanarAcquisitionStore store,
+            int planeChannel,
+            long windowStartG,
+            long windowEndG,
+            ChannelLinearMap displayMap,
+            bool bwLimitEnabled)
+        {
+            PlanarMeasurementSnapshot snap = CreateEmpty();
+            if (store == null || !displayMap.IsValid || planeChannel < 0 || planeChannel >= store.ChannelCount || windowEndG < windowStartG)
+            {
+                return snap;
+            }
+
+            PlanarStoreSnapshot boundary = store.CaptureSnapshot();
+            long firstValid = boundary.FirstValidG;
+            long published = boundary.PublishedG;
+            double fs = boundary.SampleRateHz;
+            if (!(fs > 0.0) || published <= firstValid)
+            {
+                return snap;
+            }
+
+            if (windowStartG < firstValid) windowStartG = firstValid;
+            if (windowEndG >= published) windowEndG = published - 1L;
+            if (windowEndG < windowStartG)
+            {
+                return snap;
+            }
+
+            TimeAxisBreak endingSegment;
+            if (!boundary.TimeAxis.TryGetSegmentAt(windowEndG, out endingSegment)) return snap;
+            fs = 1.0 / endingSegment.SecondsPerSample;
+            if (!(fs > 0.0) || double.IsInfinity(fs)) return snap;
+            snap.SampleRateHz = fs;
+            GapLedgerSnapshot gaps = boundary.Gaps;
+            PyramidAggregate agg = store.QueryExactRange(planeChannel, windowStartG, windowEndG, gaps);
+            if (!agg.HasValid || agg.ValidCount <= 0)
+            {
+                snap.HasDiscontinuity = agg.HasGap;
+                return snap;
+            }
+
+            snap.HasData = true;
+            snap.HasDiscontinuity = agg.HasGap;
+            snap.ValidSamples = agg.ValidCount;
+            if (displayMap.IsGnd) return snap;
+
+            // An unfiltered pyramid cannot describe a filtered long window.
+            // Refuse the measurements rather than report raw values as BW-limited.
+            long totalLen = windowEndG - windowStartG + 1L;
+            bool applyBw = bwLimitEnabled && fs >= 2.0 * Enf.OcsFFT.Core.Signals.ScopeChannel.BwLimitHz;
+            if ((bwLimitEnabled && endingSegment.StartIndex > windowStartG)
+                || (applyBw && totalLen > FastContiguousSliceCap))
+            {
+                snap.ConditionedWindowUnavailable = true;
+                snap.Min = snap.Max = snap.Vpp = snap.Mean = snap.Rms = snap.AcRms = double.NaN;
+                return snap;
+            }
+
+            double yMin;
+            double yMax;
+            displayMap.MapExtrema(agg.MinRaw, agg.MaxRaw, out yMin, out yMax);
+            snap.Min = yMin;
+            snap.Max = yMax;
+            snap.Vpp = yMax - yMin;
+
+            double mean;
+            double rms;
+            double acRms;
+            displayMap.MapMoments(agg.ValidCount, agg.SumRaw, agg.SumSqRaw, out mean, out rms, out acRms);
+            snap.Mean = mean;
+            snap.Rms = rms;
+            snap.AcRms = acRms;
+
+            // Filter the complete short window before testing for a flat signal.
+            double[] conditioned = null;
+            if (applyBw)
+            {
+                conditioned = new double[(int)totalLen];
+                bool warmupSufficient;
+                PlanarConditioningTracker.ReadConditionedWindow(
+                    store, planeChannel, windowStartG, conditioned.Length, displayMap, true, fs, conditioned, 0, out warmupSufficient);
+                if (!warmupSufficient)
+                {
+                    snap.ConditionedWindowUnavailable = true;
+                    snap.Min = snap.Max = snap.Vpp = snap.Mean = snap.Rms = snap.AcRms = double.NaN;
+                    return snap;
+                }
+                RecomputeMomentsFromConditionedSlice(conditioned, ref snap);
+            }
+            if (snap.Vpp <= 1e-12 || agg.ValidCount < 4) return snap;
+
+            // Edge intervals cannot span a missing region or a sample-rate change.
+            long timingStart = windowStartG;
+            if (endingSegment.StartIndex > timingStart)
+                timingStart = endingSegment.StartIndex;
+            for (int i = gaps.Count - 1; i >= 0; i--)
+            {
+                GapInterval gap = gaps[i];
+                if (gap.StartG > windowEndG) continue;
+                if (gap.EndG > timingStart) timingStart = gap.EndG;
+                break;
+            }
+            if (timingStart > windowEndG) return snap;
+            long timingLength = windowEndG - timingStart + 1L;
+            int tailLen = (int)Math.Min(timingLength, (long)FastContiguousSliceCap);
+            long tailStart = windowEndG - tailLen + 1L;
+            double[] slice = new double[tailLen];
+            if (conditioned != null)
+                Array.Copy(conditioned, (int)(tailStart - windowStartG), slice, 0, tailLen);
+            else
+                PlanarConditioningTracker.ReadConditionedWindow(
+                    store, planeChannel, tailStart, tailLen, displayMap, false, fs, slice, 0);
+
+            if (TryExtractTimingFromSlice(slice, fs, snap.Min, snap.Max, ref snap)) return snap;
+            if (timingLength > FastContiguousSliceCap)
+            {
+                TryExtractTimingViaPyramidDescent(store, planeChannel, timingStart, windowEndG, fs, displayMap, agg.MinRaw, agg.MaxRaw, gaps, ref snap);
+            }
+
+            return snap;
+        }
+
+        private static void RecomputeMomentsFromConditionedSlice(double[] slice, ref PlanarMeasurementSnapshot snap)
+        {
+            double mn = double.PositiveInfinity;
+            double mx = double.NegativeInfinity;
+            double sum = 0.0;
+            double sq = 0.0;
+            long cnt = 0L;
+            for (int i = 0; i < slice.Length; i++)
+            {
+                double v = slice[i];
+                if (double.IsNaN(v) || double.IsInfinity(v)) continue;
+                if (v < mn) mn = v;
+                if (v > mx) mx = v;
+                sum += v;
+                sq += v * v;
+                cnt++;
+            }
+            if (cnt > 0)
+            {
+                snap.Min = mn;
+                snap.Max = mx;
+                snap.Vpp = mx - mn;
+                snap.Mean = sum / cnt;
+                snap.Rms = Math.Sqrt(sq / cnt);
+                double var = (sq / cnt) - snap.Mean * snap.Mean;
+                snap.AcRms = Math.Sqrt(var > 0.0 ? var : 0.0);
+            }
+        }
+
+        private static bool TryExtractTimingFromSlice(
+            double[] y,
+            double fs,
+            double yMin,
+            double yMax,
+            ref PlanarMeasurementSnapshot snap)
+        {
+            double vpp = yMax - yMin;
+            if (!(vpp > 1e-12)) return false;
+
+            double mid = 0.5 * (yMin + yMax);
+            double hyst = 0.05 * vpp;
+            double armLow = mid - hyst;
+            double armHigh = mid + hyst;
+            double v10 = yMin + 0.10 * vpp;
+            double v90 = yMin + 0.90 * vpp;
+
+            List<double> rising = new List<double>();
+            List<double> falling = new List<double>();
+            double riseSum = 0.0;
+            int riseCount = 0;
+            double fallSum = 0.0;
+            int fallCount = 0;
+
+            int state = 0; // -1 armed below armLow, +1 armed above armHigh
+            double tCross10 = double.NaN;
+            double tCross90 = double.NaN;
+
+            for (int i = 1; i < y.Length; i++)
+            {
+                double prev = y[i - 1];
+                double cur = y[i];
+                if (double.IsNaN(prev) || double.IsNaN(cur) || double.IsInfinity(prev) || double.IsInfinity(cur))
+                {
+                    state = 0;
+                    tCross10 = double.NaN;
+                    tCross90 = double.NaN;
+                    rising.Clear();
+                    falling.Clear();
+                    riseSum = fallSum = 0.0;
+                    riseCount = fallCount = 0;
+                    continue;
+                }
+
+                if (state == 0)
+                {
+                    if (cur <= armLow) state = -1;
+                    else if (cur >= armHigh) state = 1;
+                }
+
+                // Track 10% and 90% crossings for rise/fall metrology
+                if (prev < v10 && cur >= v10 && cur > prev)
+                {
+                    tCross10 = (i - 1) + (v10 - prev) / (cur - prev);
+                }
+                if (prev <= v90 && cur >= v90 && cur > prev && !double.IsNaN(tCross10))
+                {
+                    double t90 = (i - 1) + (v90 - prev) / (cur - prev);
+                    if (t90 >= tCross10)
+                    {
+                        riseSum += (t90 - tCross10) / fs;
+                        riseCount++;
+                    }
+                    tCross10 = double.NaN;
+                }
+
+                if (prev > v90 && cur <= v90 && prev > cur)
+                {
+                    tCross90 = (i - 1) + (prev - v90) / (prev - cur);
+                }
+                if (prev >= v10 && cur <= v10 && prev > cur && !double.IsNaN(tCross90))
+                {
+                    double t10 = (i - 1) + (prev - v10) / (prev - cur);
+                    if (t10 >= tCross90)
+                    {
+                        fallSum += (t10 - tCross90) / fs;
+                        fallCount++;
+                    }
+                    tCross90 = double.NaN;
+                }
+
+                if (state == -1 && cur >= armHigh)
+                {
+                    // Walk back to exact mid crossing in this monotonic transition
+                    double cross = FindBackwardsMidCrossing(y, i, mid, true);
+                    rising.Add(cross);
+                    state = 1;
+                    if (rising.Count >= MaxTrackedCrossings) break;
+                }
+                else if (state == 1 && cur <= armLow)
+                {
+                    double cross = FindBackwardsMidCrossing(y, i, mid, false);
+                    falling.Add(cross);
+                    state = -1;
+                }
+            }
+
+            if (rising.Count < 2)
+            {
+                return false;
+            }
+
+            int cycles = rising.Count - 1;
+            double totalSamplesSpan = rising[rising.Count - 1] - rising[0];
+            if (!(totalSamplesSpan > 0.0))
+            {
+                return false;
+            }
+
+            double avgPeriodSamples = totalSamplesSpan / cycles;
+            snap.PeriodSeconds = avgPeriodSamples / fs;
+            snap.FrequencyHz = fs / avgPeriodSamples;
+
+            // Duty cycle from paired rising -> falling -> rising intervals
+            double highSum = 0.0;
+            int dutyCycles = 0;
+            int fIdx = 0;
+            for (int r = 0; r < rising.Count - 1; r++)
+            {
+                double r0 = rising[r];
+                double r1 = rising[r + 1];
+                while (fIdx < falling.Count && falling[fIdx] <= r0) fIdx++;
+                if (fIdx < falling.Count && falling[fIdx] < r1)
+                {
+                    highSum += (falling[fIdx] - r0) / (r1 - r0);
+                    dutyCycles++;
+                }
+            }
+            if (dutyCycles > 0)
+            {
+                snap.DutyCyclePercent = 100.0 * (highSum / dutyCycles);
+            }
+            if (riseCount > 0)
+            {
+                snap.RiseTimeSeconds = riseSum / riseCount;
+            }
+            if (fallCount > 0)
+            {
+                snap.FallTimeSeconds = fallSum / fallCount;
+            }
+            return true;
+        }
+
+        private static double FindBackwardsMidCrossing(double[] y, int triggerIdx, double mid, bool rising)
+        {
+            for (int k = triggerIdx; k >= 1 && k > triggerIdx - 1024; k--)
+            {
+                double a = y[k - 1];
+                double b = y[k];
+                if (double.IsNaN(a) || double.IsNaN(b)) break;
+                if (rising && a <= mid && b >= mid && b > a)
+                {
+                    return (k - 1) + (mid - a) / (b - a);
+                }
+                if (!rising && a >= mid && b <= mid && a > b)
+                {
+                    return (k - 1) + (a - mid) / (a - b);
+                }
+            }
+            return triggerIdx;
+        }
+
+        private static void TryExtractTimingViaPyramidDescent(
+            PlanarAcquisitionStore store,
+            int planeChannel,
+            long windowStartG,
+            long windowEndG,
+            double fs,
+            ChannelLinearMap displayMap,
+            double rawMin,
+            double rawMax,
+            GapLedgerSnapshot gaps,
+            ref PlanarMeasurementSnapshot snap)
+        {
+            double rawSpan = rawMax - rawMin;
+            if (!(rawSpan > 0.0)) return;
+
+            double midRaw = 0.5 * (rawMin + rawMax);
+            double hystRaw = 0.05 * rawSpan;
+            double rawLow = midRaw - hystRaw;
+            double rawHigh = midRaw + hystRaw;
+            bool inverted = displayMap.Slope < 0.0;
+
+            long startB0 = windowStartG >> SimdEnvelopePyramid.L0Shift;
+            long endB0 = windowEndG >> SimdEnvelopePyramid.L0Shift;
+
+            List<double> risingG = new List<double>();
+            List<double> fallingG = new List<double>();
+            int state = 0; // -1 = below rawLow, +1 = above rawHigh
+            double[] blockBuf = new double[SimdEnvelopePyramid.L0Size + 1];
+            ChannelLinearMap rawIdentity = ChannelLinearMap.Identity(16);
+
+            long curB0 = startB0;
+            while (curB0 <= endB0 && risingG.Count < 32)
+            {
+                // Skip large non-crossing pyramid subtrees in O(1)!
+                int skipLevel = 0;
+                for (int lv = SimdEnvelopePyramid.LevelCount - 1; lv >= 1; lv--)
+                {
+                    int relShift = lv * SimdEnvelopePyramid.RadixShift;
+                    long step = 1L << relShift;
+                    if ((curB0 & (step - 1L)) == 0L && curB0 + step - 1L <= endB0
+                        && (curB0 << SimdEnvelopePyramid.L0Shift) >= windowStartG
+                        && ((curB0 + step) << SimdEnvelopePyramid.L0Shift) - 1L <= windowEndG)
+                    {
+                        PyramidAggregate pAgg;
+                        if (store.TryReadPyramidBucket(planeChannel, lv, curB0 >> relShift, out pAgg) && pAgg.HasValid && !pAgg.HasGap)
+                        {
+                            bool staysLow = state == -1 && pAgg.MaxRaw < rawHigh;
+                            bool staysHigh = state == 1 && pAgg.MinRaw > rawLow;
+                            if (staysLow || staysHigh)
+                            {
+                                skipLevel = lv;
+                                break;
+                            }
+                        }
+                    }
+                }
+
+                if (skipLevel > 0)
+                {
+                    curB0 += (1L << (skipLevel * SimdEnvelopePyramid.RadixShift));
+                    continue;
+                }
+
+                long blkStartG = curB0 << SimdEnvelopePyramid.L0Shift;
+                PyramidAggregate l0;
+                bool canSkipL0 = false;
+                if (blkStartG >= windowStartG && blkStartG + SimdEnvelopePyramid.L0Size - 1L <= windowEndG
+                    && store.TryReadPyramidBucket(planeChannel, 0, curB0, out l0) && l0.HasValid && !l0.HasGap)
+                {
+                    if (state == -1 && l0.MaxRaw < rawHigh) canSkipL0 = true;
+                    else if (state == 1 && l0.MinRaw > rawLow) canSkipL0 = true;
+                    else if (state == 0 && l0.MaxRaw <= rawLow) { state = -1; canSkipL0 = true; }
+                    else if (state == 0 && l0.MinRaw >= rawHigh) { state = 1; canSkipL0 = true; }
+                }
+
+                if (!canSkipL0)
+                {
+                    long readFrom = blkStartG > windowStartG ? blkStartG - 1L : windowStartG;
+                    int readLen = (int)(Math.Min(windowEndG, blkStartG + SimdEnvelopePyramid.L0Size - 1L) - readFrom + 1L);
+                    if (readLen > 0)
+                    {
+                        if (gaps.IntersectsInclusive(readFrom, readFrom + readLen - 1L))
+                        {
+                            state = 0;
+                            risingG.Clear();
+                            fallingG.Clear();
+                        }
+                        else
+                        {
+                            store.CopyCalibratedWindow(planeChannel, readFrom, readLen, rawIdentity, blockBuf, 0);
+                            for (int i = 0; i < readLen; i++)
+                            {
+                                double r = blockBuf[i];
+                                if (double.IsNaN(r) || double.IsInfinity(r))
+                                {
+                                    state = 0;
+                                    risingG.Clear();
+                                    fallingG.Clear();
+                                    continue;
+                                }
+                                if (state == 0)
+                                {
+                                    if (r <= rawLow) state = -1;
+                                    else if (r >= rawHigh) state = 1;
+                                }
+                                else if (state == -1 && r >= rawHigh)
+                                {
+                                    double prevR = i > 0 ? blockBuf[i - 1] : r;
+                                    double frac = (r > prevR && prevR <= midRaw && r >= midRaw) ? (midRaw - prevR) / (r - prevR) : 1.0;
+                                    double crossG = (readFrom + i - 1) + frac;
+                                    if (!inverted) risingG.Add(crossG);
+                                    else fallingG.Add(crossG);
+                                    state = 1;
+                                }
+                                else if (state == 1 && r <= rawLow)
+                                {
+                                    double prevR = i > 0 ? blockBuf[i - 1] : r;
+                                    double frac = (prevR > r && prevR >= midRaw && r <= midRaw) ? (prevR - midRaw) / (prevR - r) : 1.0;
+                                    double crossG = (readFrom + i - 1) + frac;
+                                    if (!inverted) fallingG.Add(crossG);
+                                    else risingG.Add(crossG);
+                                    state = -1;
+                                }
+                            }
+                        }
+                    }
+                }
+                curB0++;
+            }
+
+            if (risingG.Count >= 2)
+            {
+                double spanSamples = risingG[risingG.Count - 1] - risingG[0];
+                int cyc = risingG.Count - 1;
+                if (spanSamples > 0.0)
+                {
+                    double periodSamples = spanSamples / cyc;
+                    snap.PeriodSeconds = periodSamples / fs;
+                    snap.FrequencyHz = fs / periodSamples;
+
+                    double highSum = 0.0;
+                    int dutyCount = 0;
+                    int fi = 0;
+                    for (int r = 0; r < risingG.Count - 1; r++)
+                    {
+                        double r0 = risingG[r];
+                        double r1 = risingG[r + 1];
+                        while (fi < fallingG.Count && fallingG[fi] <= r0) fi++;
+                        if (fi < fallingG.Count && fallingG[fi] < r1)
+                        {
+                            highSum += (fallingG[fi] - r0) / (r1 - r0);
+                            dutyCount++;
+                        }
+                    }
+                    if (dutyCount > 0)
+                    {
+                        snap.DutyCyclePercent = 100.0 * (highSum / dutyCount);
+                    }
+                }
+            }
+        }
+
+        private static PlanarMeasurementSnapshot CreateEmpty()
+        {
+            PlanarMeasurementSnapshot s = new PlanarMeasurementSnapshot();
+            s.HasData = false;
+            s.HasDiscontinuity = false;
+            s.ValidSamples = 0L;
+            s.SampleRateHz = 0.0;
+            s.Min = 0.0;
+            s.Max = 0.0;
+            s.Vpp = 0.0;
+            s.Mean = 0.0;
+            s.Rms = 0.0;
+            s.AcRms = 0.0;
+            s.FrequencyHz = double.NaN;
+            s.PeriodSeconds = double.NaN;
+            s.DutyCyclePercent = double.NaN;
+            s.RiseTimeSeconds = double.NaN;
+            s.FallTimeSeconds = double.NaN;
+            return s;
+        }
+    }
+}

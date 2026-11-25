@@ -1,15 +1,13 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <!-- R282at-B40 (migration stage B, opt-in): flips only under
-         EnableNet10=true; the net10 leg is net10.0-WINDOWS (WPF +
-         SciChart need the Windows TFM). -->
-    <TargetFrameworks Condition="'$(EnableNet10)' == 'true'">net472;net10.0-windows</TargetFrameworks>
-    <TargetFrameworks Condition="'$(EnableNet10)' != 'true'">net472</TargetFrameworks>
+    <!-- Stage D complete: single-target .NET 10 LTS (x64), net472 retired. -->
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
     <UseWPF>true</UseWPF>
     <RootNamespace>Enf.OcsFFT.Charting</RootNamespace>
     <AssemblyName>Enf.OcsFFT.Charting</AssemblyName>
-    <LangVersion>7.3</LangVersion>
+    <LangVersion>latest</LangVersion>
     <Deterministic>true</Deterministic>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
     <Company>ENF</Company>
@@ -17,35 +15,11 @@
     <Copyright>Copyright © ENF 2026</Copyright>
     <Version>0.1.0</Version>
     <AssemblyTitle>ENF Instrument Studio — Charting (SciChart integration layer)</AssemblyTitle>
-    <Description>SciChart v8 integration boundary of ENF Instrument Studio: licence boot, FPS/rate instrumentation and streaming series helpers. All SciChart-touching code concentrates here so the oscilloscope (Phase 4) and spectrum (Phase 5) modules build on one verified pattern.</Description>
+    <Description>SciChart v8 integration boundary of ENF Instrument Studio: licence boot, FPS/rate instrumentation and streaming series helpers.</Description>
   </PropertyGroup>
 
-  <ItemGroup Condition="'$(TargetFramework)' == 'net472'">
-    <!-- SciChart SDK v8 (net462), file-referenced from libs/ — zero NuGet.
-         Private=true so the DLLs flow transitively to consuming apps. -->
-    <Reference Include="SciChart.Core">
-      <HintPath>..\..\..\libs\SciChart\SciChart SDK\Lib\net462\SciChart.Core.dll</HintPath>
-      <Private>true</Private>
-    </Reference>
-    <Reference Include="SciChart.Data">
-      <HintPath>..\..\..\libs\SciChart\SciChart SDK\Lib\net462\SciChart.Data.dll</HintPath>
-      <Private>true</Private>
-    </Reference>
-    <Reference Include="SciChart.Drawing">
-      <HintPath>..\..\..\libs\SciChart\SciChart SDK\Lib\net462\SciChart.Drawing.dll</HintPath>
-      <Private>true</Private>
-    </Reference>
-    <Reference Include="SciChart.Charting">
-      <HintPath>..\..\..\libs\SciChart\SciChart SDK\Lib\net462\SciChart.Charting.dll</HintPath>
-      <Private>true</Private>
-    </Reference>
-  </ItemGroup>
-  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-windows'">
-    <!-- R282at-B40 (migration stage B): the SAME SciChart v8, its net6.0
-         build - forward-compatible with the .NET 10 runtime (SciChart 8+
-         supports .NET 10; the net6.0 binaries ride the modern runtime).
-         The folder comes from his SciChart SDK zip (Lib\net6.0) - card
-         B50 step 1; the net472 leg never touches it. -->
+  <ItemGroup>
+    <!-- SciChart v8 net6.0 binaries (forward-compatible with .NET 10 runtime). -->
     <Reference Include="SciChart.Core">
       <HintPath>..\..\..\libs\SciChart\SciChart SDK\Lib\net6.0\SciChart.Core.dll</HintPath>
       <Private>true</Private>
@@ -66,12 +40,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\OcsFFT.Core\OcsFFT.Core.csproj" />
-    <!-- R677: the native engine. NativeDigitalLaneChart lives in this
-         assembly beside the vendor control it replaces, so the two
-         coexist while the remaining windows (LogicAnalyzer, PatternOut)
-         are still on SciChart. Without this reference the adapter does
-         not compile at all, and there is no compiler in the agent
-         sandbox to say so, which is exactly why it is written down. -->
     <ProjectReference Include="..\OcsFFT.Charting.Native\OcsFFT.Charting.Native.csproj" />
   </ItemGroup>
 

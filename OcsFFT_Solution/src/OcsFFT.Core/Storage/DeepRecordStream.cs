@@ -1,64 +1,19 @@
 ﻿// =====================================================================
 // ENF OcsFFT — Core / Storage / DeepRecordStream.cs
 // ---------------------------------------------------------------------
-// THE DISK LAYER (Round 3 of the shared-axis rewrite).
+// THE DISK LAYER (Round 3 of the shared-axis rewrite + Next-Gen Raw Planar).
 //
-// NAME. This is DeepRecordStream, NOT DeepRecorder, because
-// Enf.OcsFFT.Core.Capture ALREADY has a DeepRecorder (one file, whole-
-// waveform capture with a checksum and a gap ledger). SelfTestCases.cs
-// imports BOTH Core.Capture and Core.Storage, so a second DeepRecorder
-// would have made every mention ambiguous (CS0104) across thousands of
-// existing lines. Two classes with one name in two neighbour namespaces
-// is the same defect as two clocks with one "current": the reader cannot
-// tell which one a line means. The existing class is untouched; this one
-// is named for what it actually is -- a continuous multi-channel stream.
-//
-// Round 2 bounded the live view in time. That bound is correct for a
-// LIVE VIEW and fatal for a RECORD: a staged sample evicted while nobody
-// is writing it is gone. This file is the destination that makes the
-// live bound safe — the user's own words: «محدودیت حافظه رو میتونیم دور
-// بزنیم روی دیسک».
-//
-// WHAT THE RESEARCH DECIDED
-//
-//   * Binary, never CSV. Keysight's own manual and the field consensus:
-//     "CSV is always a bad format for numerical data ... use the BINARY
-//     format." CSV costs 10-20x the bytes and cannot be streamed.
-//   * A SEPARATE WRITER THREAD draining a bounded queue — the PicoSDK
-//     pattern that sustains multi-hour capture at 1 MS/s on NVMe. The
-//     acquisition path must never wait on a disk.
-//   * "no limit on total duration of capture" — the record is limited by
-//     the PC's disk, not by the on-board buffer that bounded Round 2.
-//
-// WHAT THIS FILE ADDS THAT THE REFERENCES DO NOT
-//
-// Every reference above records ONE stream. This application records
-// several channels of ONE acquisition, and Round 1 established that
-// those channels share ONE sample index. So the record is keyed to that
-// SAME index and a hole is recorded as a HOLE (an index discontinuity),
-// never sewn. Round 1 removed the per-channel X from memory; this keeps
-// it off the disk too — a disk layer with its own per-channel clock
-// would have reintroduced the exact defect one layer lower.
-//
-// THE FORMAT (v1). A 4 KiB text header (one page, so the first sample
-// starts on a page boundary), then per-channel chunks appended as they
-// arrive:
+// THE FORMAT (v1 + raw planar chunk codecs). A 4 KiB text header (one page,
+// so the first sample starts on a page boundary), then per-channel chunks
+// appended as they arrive:
 //
 //     header (4096 B)
-//     [chunk]  ch:u16  reserved:u16  count:u32  wireStart:i64  payload:count x f64
+//     [chunk]  ch:u16  codec:u16  count:u32  wireStart:i64  payload
+//       codec = 0 (legacy Float64): count x f64(LE)
+//       codec = 1 (RawInt8):        slope:f64(LE) + intercept:f64(LE) + count x i8
+//       codec = 2 (RawInt16):       slope:f64(LE) + intercept:f64(LE) + count x i16(LE)
 //     ...
 //     tail: "ENFDEEP1.end" + samples/dropped/holes/faults + one line per hole
-//
-// A chunk carries the SHARED device index of its first sample, so a
-// reader can place every channel on the one timeline without any
-// per-channel X stored in the file. Binary, little-endian, no CSV.
-//
-// THREADING
-//
-//   Append()   — any thread; copies into a bounded queue, returns at once,
-//                NEVER blocks on I/O. Queue-full samples are dropped and
-//                COUNTED (Round 2's policy, one layer down).
-//   writer     — one background thread, the only owner of the FileStream.
 // =====================================================================
 
 using System;
@@ -70,55 +25,57 @@ using System.Threading;
 
 namespace Enf.OcsFFT.Core.Storage
 {
-    /// <summary>
-    /// A binary record of one acquisition's channels, keyed to the SHARED
-    /// device sample index. Written by its own thread so acquisition never
-    /// waits on a disk.
-    /// </summary>
     public sealed class DeepRecordStream : IDisposable
     {
         public const string Magic = "ENFDEEP1";
 
-        /// <summary>Bytes per recorded sample (little-endian float64: the
-        /// ADC's own resolution, no quantisation decision at record time).</summary>
+        /// <summary>Bytes per recorded float64 sample (legacy codec 0).</summary>
         public const int BytesPerSample = 8;
 
-        /// <summary>Fixed header size — one page, so the first sample begins
-        /// on a page boundary and any reader can seek straight to it.</summary>
+        public const ushort ChunkCodecFloat64 = 0;
+        public const ushort ChunkCodecRawInt8 = 1;
+        public const ushort ChunkCodecRawInt16 = 2;
+        public const int LinearMapPrefixBytes = 16; // slope:f64 + intercept:f64
+
+        /// <summary>Fixed header size — one page.</summary>
         public const int HeaderBytes = 4096;
 
         /// <summary>Per-chunk frame: 2 + 2 + 4 + 8 = 16 bytes.</summary>
         public const int ChunkHeaderBytes = 16;
 
-        /// <summary>Queue depth in SAMPLES across all channels. 8 MS is
-        /// ~0.86 s at 2.994 MS/s on two channels — long enough to ride out
-        /// an SSD hiccup, short enough that a stopped disk cannot eat RAM.</summary>
         public const int DefaultQueueSamples = 8 * 1024 * 1024;
-        // Every run records at ADC rate. Keep a volume reserve for Windows
-        // and the closing ledger so recording cannot fill the last free bytes.
         private const long DiskFreeReserveBytes = 512L * 1024L * 1024L;
         private const long ClosingLedgerReserveBytes = 64L * 1024L * 1024L;
 
-        /// <summary>One queued chunk. A STRUCT, not a smuggled double[]: the
-        /// wire index is a long and a float64 container cannot hold every one.</summary>
         private struct Chunk
         {
             public int Channel;
+            public ushort Codec;
             public long WireStart;
-            public double[] Payload;
+            public double Slope;
+            public double Intercept;
+            public double[] PayloadF64;
+            public sbyte[] PayloadI8;
+            public short[] PayloadI16;
             public int Count;
+            public int FrameBytes;
         }
 
         private readonly object _gate = new object();
         private readonly Queue<Chunk> _queue = new Queue<Chunk>();
         private readonly Dictionary<int, Stack<double[]>> _freePayloads =
             new Dictionary<int, Stack<double[]>>();
+        private readonly Dictionary<int, Stack<sbyte[]>> _freePayloadsI8 =
+            new Dictionary<int, Stack<sbyte[]>>();
+        private readonly Dictionary<int, Stack<short[]>> _freePayloadsI16 =
+            new Dictionary<int, Stack<short[]>>();
         private long _freePayloadSamples;
-        private const int MaxFreePayloadSamples = 1 << 20; // 8 MiB at float64
+        private const int MaxFreePayloadSamples = 1 << 20;
         private byte[] _writeBuffer = new byte[1 << 16];
         private readonly int _queueCapSamples;
         private readonly long _maxFileBytes;
         private long _acceptedFileBytes;
+        private long _writtenPayloadBytes;
         private bool _spaceLimitReached;
         private string _writeError;
 
@@ -129,6 +86,9 @@ namespace Enf.OcsFFT.Core.Storage
         private readonly Thread _thread;
         private volatile bool _stop;
         private bool _closed;
+        private bool _closeComplete;
+        private int _closeOwnerThreadId;
+        internal Action TestBeforeCloseTail;
         private bool _faulted;
         private long _lastFlushMs;
 
@@ -138,18 +98,15 @@ namespace Enf.OcsFFT.Core.Storage
         private long _writeFaults;
         private long _holes;
 
-        private readonly long[] _expectedIndex;     // per channel: next device index expected
-        private readonly long[] _writtenByChannel;  // per channel: samples ACTUALLY on disk
-        // Per-channel queued-but-not-yet-written samples, so the hole ledger
-        // states the ordinal in the FILE, not in the queue. Without this the
-        // ledger would describe a record that includes chunks never written.
+        private readonly long[] _expectedIndex;
+        private readonly long[] _writtenByChannel;
         private readonly long[] _pendingFor;
-        private readonly List<long[]> _holeLedger = new List<long[]>();   // {ch, wireStart, ordinal}
+        private readonly List<long[]> _holeLedger = new List<long[]>();
 
         public DeepRecordStream(string path, int channels, double sampleRateHz, int queueSamples)
         {
             if (string.IsNullOrEmpty(path)) throw new ArgumentNullException("path");
-            if (channels < 1) throw new ArgumentOutOfRangeException("channels");
+            if (channels < 1 || channels > 65536) throw new ArgumentOutOfRangeException("channels");
             if (!(sampleRateHz > 0) || double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz))
                 throw new ArgumentOutOfRangeException("sampleRateHz");
             _path = path;
@@ -193,13 +150,10 @@ namespace Enf.OcsFFT.Core.Storage
             _thread.Start();
         }
 
-        // ------------------------------------------------------------------
-        // Public state — everything a UI must be able to state honestly.
-        // ------------------------------------------------------------------
-
         public string Path { get { return _path; } }
         public int Channels { get { return _channels; } }
         public long WrittenSamples { get { lock (_gate) { return _writtenSamples; } } }
+        public long WrittenPayloadBytes { get { lock (_gate) { return _writtenPayloadBytes; } } }
         public long DroppedSamples { get { lock (_gate) { return _droppedSamples; } } }
         public long WriteFaults { get { lock (_gate) { return _writeFaults; } } }
         public long Holes { get { lock (_gate) { return _holes; } } }
@@ -208,77 +162,38 @@ namespace Enf.OcsFFT.Core.Storage
         public string WriteError { get { lock (_gate) { return _writeError; } } }
         public bool IsRecording { get { lock (_gate) { return !_closed && !_faulted && !_spaceLimitReached; } } }
 
-        /// <summary>Aggregate channel-seconds stored on disk. For a two-channel
-        /// run this is twice the wall-clock duration by design.</summary>
         public double RecordedSeconds { get { return WrittenSamples / _sampleRateHz; } }
 
-        /// <summary>Wall-clock duration represented by the sum of all channels.</summary>
         public double WallDurationSeconds
         {
             get { return WrittenSamples / (_sampleRateHz * _channels); }
         }
 
-        /// <summary>Bytes per second this layer must sustain. The number an
-        /// SSD spec sheet talks about.</summary>
         public static double BytesPerSecond(double rateHz, int channels)
         {
             return rateHz * channels * BytesPerSample;
         }
 
-        /// <summary>Bytes on disk for a duration. The whole point of this
-        /// layer: 10 MS/s x 2 ch x 8 B = 160 MB/s = 576 GB/h — large, but
-        /// BOUNDED and knowable BEFORE the run, unlike RAM growth, which is
-        /// bounded only by when the process dies.</summary>
+        public static double RawBytesPerSecond(double rateHz, int channels, int rawBytesPerSample)
+        {
+            if (rawBytesPerSample < 1) rawBytesPerSample = 1;
+            return rateHz * channels * rawBytesPerSample;
+        }
+
         public static double BytesFor(double seconds, double rateHz, int channels)
         {
             return seconds * rateHz * channels * BytesPerSample;
         }
 
-        // ------------------------------------------------------------------
-        // Append
-        // ------------------------------------------------------------------
-
-        /// <summary>
-        /// Record one channel's chunk, tagged with the SHARED device index of
-        /// its first sample. Returns false when the chunk was dropped because
-        /// the write queue is full (already counted).
-        ///
-        /// The shared index is what makes the record trustworthy: a chunk that
-        /// does not continue where the last one ended opens a HOLE in the
-        /// ledger instead of being sewn onto the previous tail — the R282ac
-        /// lesson moved to disk (counting samples hid a wire gap and the trace
-        /// showed a phase jump where the wire had honestly lost data).
-        /// </summary>
         public bool Append(int channel, long wireStartIndex, double[] samples, int count)
         {
             if (samples == null || count <= 0) return true;
             if (count > samples.Length) count = samples.Length;
             if (channel < 0 || channel >= _channels) throw new ArgumentOutOfRangeException("channel");
 
-            long frameBytes = ChunkHeaderBytes + (long)count * BytesPerSample;
-            lock (_gate)
-            {
-                // Check BEFORE allocating the copy. Once the disk writer has
-                // faulted or the safety budget is reached, the acquisition
-                // path only counts the refused chunk; it does not keep
-                // allocating arrays or feeding a dead writer.
-                if (_closed || _faulted || _spaceLimitReached)
-                {
-                    _droppedSamples += count;
-                    return false;
-                }
-                if (_queuedSamples + count > _queueCapSamples)
-                {
-                    _droppedSamples += count;
-                    return false;
-                }
-                if (_acceptedFileBytes > _maxFileBytes - frameBytes)
-                {
-                    _spaceLimitReached = true;
-                    _droppedSamples += count;
-                    return false;
-                }
-            }
+            ValidateChunkSize(wireStartIndex, count, BytesPerSample, 0);
+            int frameBytes = ChunkHeaderBytes + count * BytesPerSample;
+            if (!CanAcceptLockedPrecheck(count, frameBytes)) return false;
 
             double[] copy;
             lock (_gate) { copy = RentPayloadLocked(count); }
@@ -293,56 +208,238 @@ namespace Enf.OcsFFT.Core.Storage
                 throw;
             }
 
+            Chunk c = new Chunk
+            {
+                Channel = channel,
+                Codec = ChunkCodecFloat64,
+                WireStart = wireStartIndex,
+                PayloadF64 = copy,
+                Count = count,
+                FrameBytes = frameBytes
+            };
+            return EnqueueChunk(c);
+        }
+
+        /// <summary>
+        /// Record raw signed 8-bit ADC samples + affine calibration (1 byte/sample on disk: 8x smaller than Float64).
+        /// </summary>
+        public bool AppendRawInt8(
+            int channel,
+            long wireStartIndex,
+            sbyte[] samples,
+            int srcOffset,
+            int count,
+            double slope,
+            double intercept)
+        {
+            if (samples == null || count <= 0) return true;
+            if (srcOffset < 0 || count > samples.Length || srcOffset > samples.Length - count) throw new ArgumentOutOfRangeException("count");
+            if (channel < 0 || channel >= _channels) throw new ArgumentOutOfRangeException("channel");
+
+            ValidateChunkSize(wireStartIndex, count, 1, LinearMapPrefixBytes);
+            int frameBytes = ChunkHeaderBytes + LinearMapPrefixBytes + count;
+            if (!CanAcceptLockedPrecheck(count, frameBytes)) return false;
+
+            sbyte[] copy;
+            lock (_gate) { copy = RentPayloadI8Locked(count); }
+            if (copy == null) copy = new sbyte[count];
+            try
+            {
+                Buffer.BlockCopy(samples, srcOffset, copy, 0, count);
+            }
+            catch
+            {
+                lock (_gate) { ReturnPayloadI8Locked(copy); }
+                throw;
+            }
+
+            Chunk c = new Chunk
+            {
+                Channel = channel,
+                Codec = ChunkCodecRawInt8,
+                WireStart = wireStartIndex,
+                Slope = slope,
+                Intercept = intercept,
+                PayloadI8 = copy,
+                Count = count,
+                FrameBytes = frameBytes
+            };
+            return EnqueueChunk(c);
+        }
+
+        /// <summary>
+        /// Record raw 8-bit ADC codes carried in a protocol short[] buffer (1 byte/sample on disk).
+        /// </summary>
+        public bool AppendRawInt8FromInt16(
+            int channel,
+            long wireStartIndex,
+            short[] samples,
+            int srcOffset,
+            int count,
+            bool unshiftedSignedByte,
+            double slope,
+            double intercept)
+        {
+            if (samples == null || count <= 0) return true;
+            if (srcOffset < 0 || count > samples.Length || srcOffset > samples.Length - count) throw new ArgumentOutOfRangeException("count");
+            if (channel < 0 || channel >= _channels) throw new ArgumentOutOfRangeException("channel");
+
+            ValidateChunkSize(wireStartIndex, count, 1, LinearMapPrefixBytes);
+            int frameBytes = ChunkHeaderBytes + LinearMapPrefixBytes + count;
+            if (!CanAcceptLockedPrecheck(count, frameBytes)) return false;
+
+            sbyte[] copy;
+            lock (_gate) { copy = RentPayloadI8Locked(count); }
+            if (copy == null) copy = new sbyte[count];
+            if (unshiftedSignedByte)
+            {
+                for (int i = 0; i < count; i++) copy[i] = (sbyte)samples[srcOffset + i];
+            }
+            else
+            {
+                for (int i = 0; i < count; i++) copy[i] = (sbyte)(samples[srcOffset + i] >> 8);
+                slope *= 256.0;
+            }
+
+            Chunk c = new Chunk
+            {
+                Channel = channel,
+                Codec = ChunkCodecRawInt8,
+                WireStart = wireStartIndex,
+                Slope = slope,
+                Intercept = intercept,
+                PayloadI8 = copy,
+                Count = count,
+                FrameBytes = frameBytes
+            };
+            return EnqueueChunk(c);
+        }
+
+        /// <summary>
+        /// Record raw signed 16-bit ADC samples + affine calibration (2 bytes/sample on disk: 4x smaller than Float64).
+        /// </summary>
+        public bool AppendRawInt16(
+            int channel,
+            long wireStartIndex,
+            short[] samples,
+            int srcOffset,
+            int count,
+            double slope,
+            double intercept)
+        {
+            if (samples == null || count <= 0) return true;
+            if (srcOffset < 0 || count > samples.Length || srcOffset > samples.Length - count) throw new ArgumentOutOfRangeException("count");
+            if (channel < 0 || channel >= _channels) throw new ArgumentOutOfRangeException("channel");
+
+            ValidateChunkSize(wireStartIndex, count, 2, LinearMapPrefixBytes);
+            int frameBytes = ChunkHeaderBytes + LinearMapPrefixBytes + (count * 2);
+            if (!CanAcceptLockedPrecheck(count, frameBytes)) return false;
+
+            short[] copy;
+            lock (_gate) { copy = RentPayloadI16Locked(count); }
+            if (copy == null) copy = new short[count];
+            try
+            {
+                Array.Copy(samples, srcOffset, copy, 0, count);
+            }
+            catch
+            {
+                lock (_gate) { ReturnPayloadI16Locked(copy); }
+                throw;
+            }
+
+            Chunk c = new Chunk
+            {
+                Channel = channel,
+                Codec = ChunkCodecRawInt16,
+                WireStart = wireStartIndex,
+                Slope = slope,
+                Intercept = intercept,
+                PayloadI16 = copy,
+                Count = count,
+                FrameBytes = frameBytes
+            };
+            return EnqueueChunk(c);
+        }
+
+        private static void ValidateChunkSize(long wireStartIndex, int count, int width, int prefix)
+        {
+            if (wireStartIndex > long.MaxValue - count)
+                throw new ArgumentOutOfRangeException("wireStartIndex");
+            if ((long)ChunkHeaderBytes + prefix + (long)count * width > int.MaxValue)
+                throw new ArgumentOutOfRangeException("count");
+        }
+
+        private bool CanAcceptLockedPrecheck(int count, long frameBytes)
+        {
             lock (_gate)
             {
-                // A second check closes the race with another channel filling
-                // the queue or reaching the disk budget while this copy was
-                // being made. A refused copy returns to the bounded pool.
                 if (_closed || _faulted || _spaceLimitReached)
                 {
                     _droppedSamples += count;
-                    ReturnPayloadLocked(copy);
                     return false;
                 }
                 if (_queuedSamples + count > _queueCapSamples)
                 {
                     _droppedSamples += count;
-                    ReturnPayloadLocked(copy);
                     return false;
                 }
                 if (_acceptedFileBytes > _maxFileBytes - frameBytes)
                 {
                     _spaceLimitReached = true;
                     _droppedSamples += count;
-                    ReturnPayloadLocked(copy);
+                    return false;
+                }
+                return true;
+            }
+        }
+
+        private bool EnqueueChunk(Chunk c)
+        {
+            lock (_gate)
+            {
+                if (_closed || _faulted || _spaceLimitReached)
+                {
+                    _droppedSamples += c.Count;
+                    ReturnChunkPayloadLocked(c);
+                    return false;
+                }
+                if (_queuedSamples + c.Count > _queueCapSamples)
+                {
+                    _droppedSamples += c.Count;
+                    ReturnChunkPayloadLocked(c);
+                    return false;
+                }
+                if (_acceptedFileBytes > _maxFileBytes - c.FrameBytes)
+                {
+                    _spaceLimitReached = true;
+                    _droppedSamples += c.Count;
+                    ReturnChunkPayloadLocked(c);
                     return false;
                 }
 
+                int channel = c.Channel;
                 long expected = _expectedIndex[channel];
-                if (expected != long.MinValue && wireStartIndex != expected)
+                if (expected != long.MinValue && c.WireStart != expected)
                 {
                     _holes++;
                     if (_holeLedger.Count < 1 << 20)
                     {
                         _holeLedger.Add(new long[]
                         {
-                            channel, wireStartIndex, _writtenByChannel[channel] + _pendingFor[channel]
+                            channel, c.WireStart, _writtenByChannel[channel] + _pendingFor[channel]
                         });
                     }
                 }
-                _expectedIndex[channel] = wireStartIndex + count;
-                _queue.Enqueue(new Chunk { Channel = channel, WireStart = wireStartIndex, Payload = copy, Count = count });
-                _queuedSamples += count;
-                _pendingFor[channel] += count;
-                _acceptedFileBytes += frameBytes;
+                _expectedIndex[channel] = c.WireStart + c.Count;
+                _queue.Enqueue(c);
+                _queuedSamples += c.Count;
+                _pendingFor[channel] += c.Count;
+                _acceptedFileBytes += c.FrameBytes;
                 Monitor.Pulse(_gate);
                 return true;
             }
         }
-
-        // ------------------------------------------------------------------
-        // The writer thread — the only owner of the FileStream.
-        // ------------------------------------------------------------------
 
         private void WriterLoop()
         {
@@ -365,17 +462,13 @@ namespace Enf.OcsFFT.Core.Storage
                 if (!has) continue;
                 try
                 {
-                    // ONE write call for the whole chunk. A per-sample
-                    // BinaryWriter.Write(double) is a virtual call through a
-                    // wrapper — at 10 MS/s x 2 ch that is 20M of them per
-                    // second, which is the difference between recording and
-                    // not. The chunk is converted once and written once.
                     WriteChunk(chunk);
                     lock (_gate)
                     {
                         _writtenSamples += chunk.Count;
+                        _writtenPayloadBytes += (chunk.FrameBytes - ChunkHeaderBytes);
                         _writtenByChannel[chunk.Channel] += chunk.Count;
-                        ReturnPayloadLocked(chunk.Payload);
+                        ReturnChunkPayloadLocked(chunk);
                     }
                 }
                 catch (Exception ex)
@@ -383,20 +476,15 @@ namespace Enf.OcsFFT.Core.Storage
                     lock (_gate)
                     {
                         MarkWriteFaultLocked(ex);
-                        // One failed write is terminal. Do not retry every
-                        // queued chunk against a full volume: count the
-                        // in-flight and queued samples, release their arrays,
-                        // and let scope acquisition continue without a storm
-                        // of repeated IOExceptions.
                         _droppedSamples += chunk.Count;
-                        ReturnPayloadLocked(chunk.Payload);
+                        ReturnChunkPayloadLocked(chunk);
                         while (_queue.Count > 0)
                         {
                             Chunk pending = _queue.Dequeue();
                             _queuedSamples -= pending.Count;
                             _pendingFor[pending.Channel] -= pending.Count;
                             _droppedSamples += pending.Count;
-                            ReturnPayloadLocked(pending.Payload);
+                            ReturnChunkPayloadLocked(pending);
                         }
                         _stop = true;
                         Monitor.PulseAll(_gate);
@@ -406,8 +494,6 @@ namespace Enf.OcsFFT.Core.Storage
             }
         }
 
-        // Caller holds _gate. The first failure is retained; repeated
-        // close/dispose failures must not overwrite the original cause.
         private void MarkWriteFaultLocked(Exception ex)
         {
             if (!_faulted)
@@ -420,31 +506,38 @@ namespace Enf.OcsFFT.Core.Storage
 
         private void WriteChunk(Chunk chunk)
         {
-            int frame = ChunkHeaderBytes + chunk.Count * BytesPerSample;
-            // One writer owns this scratch buffer. FileStream.Write is
-            // synchronous, so these bytes are no longer borrowed on return.
+            int frame = chunk.FrameBytes;
             if (frame > _writeBuffer.Length) Array.Resize(ref _writeBuffer, frame);
             byte[] buf = _writeBuffer;
             buf[0] = (byte)(chunk.Channel & 0xFF);
             buf[1] = (byte)((chunk.Channel >> 8) & 0xFF);
-            buf[2] = 0; buf[3] = 0;   // reserved
+            buf[2] = (byte)(chunk.Codec & 0xFF);
+            buf[3] = (byte)((chunk.Codec >> 8) & 0xFF);
             buf[4] = (byte)(chunk.Count & 0xFF);
             buf[5] = (byte)((chunk.Count >> 8) & 0xFF);
             buf[6] = (byte)((chunk.Count >> 16) & 0xFF);
             buf[7] = (byte)((chunk.Count >> 24) & 0xFF);
             for (int b = 0; b < 8; b++) buf[8 + b] = (byte)((chunk.WireStart >> (8 * b)) & 0xFF);
-            // ONE memcpy for the payload (BlockCopy is a runtime memcpy; the
-            // hand-rolled 8-byte store loop it replaces cost 8 stores per
-            // sample = 160M stores/s at 10 MS/s on two channels). This copies
-            // the little-endian in-memory layout directly. The reusable
-            // writer buffer avoids a byte[] allocation for every chunk.
-            Buffer.BlockCopy(chunk.Payload, 0, buf, ChunkHeaderBytes, chunk.Count * BytesPerSample);
+
+            if (chunk.Codec == ChunkCodecFloat64)
+            {
+                Buffer.BlockCopy(chunk.PayloadF64, 0, buf, ChunkHeaderBytes, chunk.Count * BytesPerSample);
+            }
+            else if (chunk.Codec == ChunkCodecRawInt8)
+            {
+                WriteDoubleLe(buf, ChunkHeaderBytes, chunk.Slope);
+                WriteDoubleLe(buf, ChunkHeaderBytes + 8, chunk.Intercept);
+                Buffer.BlockCopy(chunk.PayloadI8, 0, buf, ChunkHeaderBytes + LinearMapPrefixBytes, chunk.Count);
+            }
+            else if (chunk.Codec == ChunkCodecRawInt16)
+            {
+                WriteDoubleLe(buf, ChunkHeaderBytes, chunk.Slope);
+                WriteDoubleLe(buf, ChunkHeaderBytes + 8, chunk.Intercept);
+                Buffer.BlockCopy(chunk.PayloadI16, 0, buf, ChunkHeaderBytes + LinearMapPrefixBytes, chunk.Count * 2);
+            }
+
             _stream.Write(buf, 0, frame);
 
-            // FLUSH ON A TIME BUDGET, not per chunk. At 4096 samples per chunk
-            // a per-chunk flush is ~2440 syscalls/s at 10 MS/s. 250 ms is the
-            // window a crash can cost, it bounds the data at risk to 40 MB at
-            // 10 MS/s on two channels, and it cuts the syscall rate by ~600x.
             long now = Environment.TickCount;
             if (now - _lastFlushMs >= 250 || now < _lastFlushMs)
             {
@@ -453,9 +546,132 @@ namespace Enf.OcsFFT.Core.Storage
             }
         }
 
-        // Caller owns _gate. Buffers are keyed by exact chunk length so
-        // Append never borrows storage that the writer still owns. Retention
-        // is independently bounded from the queued sample budget.
+        private static void WriteDoubleLe(byte[] buf, int offset, double value)
+        {
+            long bits = BitConverter.DoubleToInt64Bits(value);
+            for (int b = 0; b < 8; b++)
+            {
+                buf[offset + b] = (byte)((bits >> (8 * b)) & 0xFF);
+            }
+        }
+
+        private static double ReadDoubleLe(byte[] buf, int offset)
+        {
+            long bits = 0L;
+            for (int b = 0; b < 8; b++)
+            {
+                bits |= ((long)buf[offset + b]) << (8 * b);
+            }
+            return BitConverter.Int64BitsToDouble(bits);
+        }
+
+        /// <summary>
+        /// Reads ENFDEEP1 recordings (Float64, RawInt8, RawInt16) and emits
+        /// calibrated values with exact wire indices. Large on-disk chunks may
+        /// be delivered in bounded slices; the callback must copy values it retains.
+        /// </summary>
+        public static long ReadAllChunks(string path, Action<int, long, double[], int> onChunk)
+        {
+            if (string.IsNullOrEmpty(path)) throw new ArgumentNullException("path");
+            long totalSamples = 0L;
+            using (FileStream fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            {
+                if (fs.Length < HeaderBytes) throw new InvalidDataException("Truncated ENFDEEP1 header.");
+                byte[] hdr = new byte[HeaderBytes];
+                ReadExact(fs, hdr, HeaderBytes);
+                string magicCheck = Encoding.ASCII.GetString(hdr, 0, Magic.Length);
+                if (!string.Equals(magicCheck, Magic, StringComparison.Ordinal))
+                {
+                    throw new InvalidDataException("Invalid ENFDEEP1 magic.");
+                }
+
+                byte[] chdr = new byte[ChunkHeaderBytes];
+                byte[] rawBuf = new byte[65536];
+                double[] outBuf = new double[8192];
+
+                while (fs.Position + ChunkHeaderBytes <= fs.Length)
+                {
+                    int got = fs.Read(chdr, 0, ChunkHeaderBytes);
+                    if (got < ChunkHeaderBytes) break;
+
+                    // Check if we reached "ENFDEEP1.end"
+                    if (chdr[0] == (byte)'E' && chdr[1] == (byte)'N' && chdr[2] == (byte)'F'
+                        && chdr[3] == (byte)'D' && chdr[4] == (byte)'E' && chdr[5] == (byte)'E'
+                        && chdr[6] == (byte)'P' && chdr[7] == (byte)'1' && chdr[8] == (byte)'.')
+                    {
+                        break;
+                    }
+
+                    int ch = chdr[0] | (chdr[1] << 8);
+                    ushort codec = (ushort)(chdr[2] | (chdr[3] << 8));
+                    int count = chdr[4] | (chdr[5] << 8) | (chdr[6] << 16) | (chdr[7] << 24);
+                    if (count < 0) throw new InvalidDataException("Negative ENFDEEP1 chunk sample count.");
+                    long wireStart = 0L;
+                    for (int b = 0; b < 8; b++) wireStart |= ((long)chdr[8 + b]) << (8 * b);
+
+                    int width = codec == ChunkCodecFloat64 ? BytesPerSample
+                        : codec == ChunkCodecRawInt8 ? 1
+                        : codec == ChunkCodecRawInt16 ? 2 : 0;
+                    if (width == 0)
+                        throw new InvalidDataException("Unsupported ENFDEEP1 chunk codec: " + codec.ToString(CultureInfo.InvariantCulture));
+                    int prefix = codec == ChunkCodecFloat64 ? 0 : LinearMapPrefixBytes;
+                    long payloadBytes = (long)count * width + prefix;
+                    if (payloadBytes > fs.Length - fs.Position)
+                        throw new EndOfStreamException("Truncated ENFDEEP1 payload.");
+                    if (wireStart > long.MaxValue - count)
+                        throw new InvalidDataException("ENFDEEP1 sample index overflow.");
+                    double slope = 1.0, intercept = 0.0;
+                    if (prefix != 0)
+                    {
+                        ReadExact(fs, rawBuf, prefix);
+                        slope = ReadDoubleLe(rawBuf, 0);
+                        intercept = ReadDoubleLe(rawBuf, 8);
+                    }
+                    int offset = 0;
+                    while (offset < count)
+                    {
+                        int take = Math.Min(outBuf.Length, count - offset);
+                        ReadExact(fs, rawBuf, take * width);
+                        for (int i = 0; i < take; i++)
+                        {
+                            if (codec == ChunkCodecFloat64)
+                                outBuf[i] = ReadDoubleLe(rawBuf, i * width);
+                            else if (codec == ChunkCodecRawInt8)
+                                outBuf[i] = (sbyte)rawBuf[i] * slope + intercept;
+                            else
+                            {
+                                int pos = i * width;
+                                short value = (short)(rawBuf[pos] | (rawBuf[pos + 1] << 8));
+                                outBuf[i] = value * slope + intercept;
+                            }
+                        }
+                        if (onChunk != null) onChunk(ch, wireStart + offset, outBuf, take);
+                        offset += take;
+                    }
+                    totalSamples += count;
+                }
+            }
+            return totalSamples;
+        }
+
+        private static void ReadExact(Stream s, byte[] buf, int count)
+        {
+            int done = 0;
+            while (done < count)
+            {
+                int r = s.Read(buf, done, count - done);
+                if (r <= 0) throw new EndOfStreamException("Unexpected EOF in ENFDEEP1 payload.");
+                done += r;
+            }
+        }
+
+        private void ReturnChunkPayloadLocked(Chunk c)
+        {
+            if (c.PayloadF64 != null) ReturnPayloadLocked(c.PayloadF64);
+            if (c.PayloadI8 != null) ReturnPayloadI8Locked(c.PayloadI8);
+            if (c.PayloadI16 != null) ReturnPayloadI16Locked(c.PayloadI16);
+        }
+
         private double[] RentPayloadLocked(int count)
         {
             Stack<double[]> buffers;
@@ -464,13 +680,31 @@ namespace Enf.OcsFFT.Core.Storage
                 _freePayloadSamples -= count;
                 return buffers.Pop();
             }
-            return null; // the caller allocates outside the queue lock
+            return null;
         }
 
-        // Caller owns _gate. The writer returns payload only after the file
-        // write has completed; excess or unusually-sized arrays are left for GC.
-        // Pooling is opportunistic: an OOM while extending this cache must not
-        // turn an otherwise successful disk write into a recording fault.
+        private sbyte[] RentPayloadI8Locked(int count)
+        {
+            Stack<sbyte[]> buffers;
+            if (_freePayloadsI8.TryGetValue(count, out buffers) && buffers.Count > 0)
+            {
+                _freePayloadSamples -= count;
+                return buffers.Pop();
+            }
+            return null;
+        }
+
+        private short[] RentPayloadI16Locked(int count)
+        {
+            Stack<short[]> buffers;
+            if (_freePayloadsI16.TryGetValue(count, out buffers) && buffers.Count > 0)
+            {
+                _freePayloadSamples -= count;
+                return buffers.Pop();
+            }
+            return null;
+        }
+
         private void ReturnPayloadLocked(double[] payload)
         {
             if (payload == null || payload.Length == 0) return;
@@ -489,20 +723,58 @@ namespace Enf.OcsFFT.Core.Storage
             }
             catch (OutOfMemoryException)
             {
-                // This cache only saves future allocations; dropping this
-                // reference is preferable to faulting the recording writer.
+            }
+        }
+
+        private void ReturnPayloadI8Locked(sbyte[] payload)
+        {
+            if (payload == null || payload.Length == 0) return;
+            int poolLimit = Math.Min(_queueCapSamples, MaxFreePayloadSamples);
+            if (payload.Length > poolLimit - _freePayloadSamples) return;
+            try
+            {
+                Stack<sbyte[]> buffers;
+                if (!_freePayloadsI8.TryGetValue(payload.Length, out buffers))
+                {
+                    buffers = new Stack<sbyte[]>();
+                    _freePayloadsI8.Add(payload.Length, buffers);
+                }
+                buffers.Push(payload);
+                _freePayloadSamples += payload.Length;
+            }
+            catch (OutOfMemoryException)
+            {
+            }
+        }
+
+        private void ReturnPayloadI16Locked(short[] payload)
+        {
+            if (payload == null || payload.Length == 0) return;
+            int poolLimit = Math.Min(_queueCapSamples, MaxFreePayloadSamples);
+            if (payload.Length > poolLimit - _freePayloadSamples) return;
+            try
+            {
+                Stack<short[]> buffers;
+                if (!_freePayloadsI16.TryGetValue(payload.Length, out buffers))
+                {
+                    buffers = new Stack<short[]>();
+                    _freePayloadsI16.Add(payload.Length, buffers);
+                }
+                buffers.Push(payload);
+                _freePayloadSamples += payload.Length;
+            }
+            catch (OutOfMemoryException)
+            {
             }
         }
 
         private void ClearPayloadPoolLocked()
         {
             _freePayloads.Clear();
+            _freePayloadsI8.Clear();
+            _freePayloadsI16.Clear();
             _freePayloadSamples = 0;
         }
-
-        // ------------------------------------------------------------------
-        // Header / close
-        // ------------------------------------------------------------------
 
         private void WriteHeader()
         {
@@ -512,7 +784,7 @@ namespace Enf.OcsFFT.Core.Storage
             sb.Append("rate ").Append(_sampleRateHz.ToString("R", CultureInfo.InvariantCulture)).Append('\n');
             sb.Append("bps ").Append(BytesPerSample.ToString(CultureInfo.InvariantCulture)).Append('\n');
             sb.Append("frame ").Append(ChunkHeaderBytes.ToString(CultureInfo.InvariantCulture)).Append('\n');
-            sb.Append("layout chunked; each chunk carries ch:u16 res:u16 count:u32 wireStart:i64 then count x f64(LE); wireStart is the SHARED device sample index\n");
+            sb.Append("layout chunked; each chunk carries ch:u16 codec:u16 count:u32 wireStart:i64 then payload(f64|i8|i16 LE); wireStart is the SHARED device sample index\n");
             byte[] bytes = Encoding.ASCII.GetBytes(sb.ToString());
             if (bytes.Length > HeaderBytes) throw new InvalidOperationException("header overflow");
             _stream.Write(bytes, 0, bytes.Length);
@@ -522,27 +794,47 @@ namespace Enf.OcsFFT.Core.Storage
             _stream.Flush();
         }
 
-        /// <summary>
-        /// Drain, write the closing ledger and release the file. Safe to call
-        /// twice. Returns false when a write fault left the record incomplete —
-        /// the caller must surface that rather than present a short file as a
-        /// complete one.
-        /// </summary>
         public bool Close()
         {
             Thread t;
             lock (_gate)
             {
-                if (_closed) return !_faulted && _writeFaults == 0;
+                // A writer cannot synchronously join itself or finalize a file
+                // while its own loop is still using it.
+                if (Thread.CurrentThread == _thread) return false;
+                if (_closed)
+                {
+                    // Reentrant calls must not deadlock the closing thread.
+                    if (!_closeComplete && _closeOwnerThreadId == Thread.CurrentThread.ManagedThreadId)
+                        return false;
+                    while (!_closeComplete) Monitor.Wait(_gate);
+                    return !_faulted && _writeFaults == 0;
+                }
                 _closed = true;
+                _closeOwnerThreadId = Thread.CurrentThread.ManagedThreadId;
                 _stop = true;
                 Monitor.PulseAll(_gate);
                 t = _thread;
             }
-            if (t != null && t != Thread.CurrentThread) t.Join();
 
             try
             {
+                // An interrupt must not cause disposal while the writer still
+                // owns the stream. Finish joining, and report the interruption.
+                if (t != null)
+                {
+                    bool joined = false;
+                    while (!joined)
+                    {
+                        try { t.Join(); joined = true; }
+                        catch (ThreadInterruptedException ex)
+                        {
+                            lock (_gate) { MarkWriteFaultLocked(ex); }
+                        }
+                    }
+                }
+                Action injection = TestBeforeCloseTail;
+                if (injection != null) injection();
                 bool canWriteEnd;
                 lock (_gate) { canWriteEnd = !_faulted; }
                 if (canWriteEnd)
@@ -573,9 +865,15 @@ namespace Enf.OcsFFT.Core.Storage
                 try { if (_stream != null) _stream.Dispose(); }
                 catch (Exception ex) { lock (_gate) { MarkWriteFaultLocked(ex); } }
                 _stream = null;
-                lock (_gate) { ClearPayloadPoolLocked(); }
+                lock (_gate)
+                {
+                    ClearPayloadPoolLocked();
+                    _closeComplete = true;
+                    _closeOwnerThreadId = 0;
+                    Monitor.PulseAll(_gate);
+                }
             }
-            return !_faulted && _writeFaults == 0;
+            lock (_gate) { return !_faulted && _writeFaults == 0; }
         }
 
         public void Dispose()

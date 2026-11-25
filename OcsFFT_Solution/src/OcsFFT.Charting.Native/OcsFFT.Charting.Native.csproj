@@ -1,28 +1,19 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <!-- Parallel experimental library. It has no SciChart project/reference. -->
-    <TargetFrameworks Condition="'$(EnableNet10)' == 'true'">net472;net10.0-windows</TargetFrameworks>
-    <TargetFrameworks Condition="'$(EnableNet10)' != 'true'">net472</TargetFrameworks>
+    <!-- Stage D complete: single-target .NET 10 LTS (x64), net472 retired. -->
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
     <UseWPF>true</UseWPF>
     <RootNamespace>Enf.OcsFFT.Charting.Native</RootNamespace>
     <AssemblyName>Enf.OcsFFT.Charting.Native</AssemblyName>
-    <LangVersion>7.3</LangVersion>
+    <LangVersion>latest</LangVersion>
     <Deterministic>true</Deterministic>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
     <Company>ENF</Company>
     <Product>ENF Instrument Studio</Product>
     <Copyright>Copyright © ENF 2026</Copyright>
-    <!-- R674: this said 0.1.0 while the App said 0.1.646, so a crash record naming the
-         chart assembly pointed at a version that never existed. The two carriers ride the
-         round together now; check_r674_build_stamp_freshness fails the battery when they
-         fall behind docs/ledger.json. -->
     <Version>0.1.682</Version>
     <AssemblyTitle>ENF Instrument Studio — Native Chart Engine</AssemblyTitle>
-    <!-- R674: the old Description ("not a production chart replacement") was written when
-         this was a sketch. It is now instrumented on the incumbent's own scale
-         (NativeRenderStats mirrors FpsMeter figure for figure, wart for wart) and batches
-         its strokes. It is still NOT adopted and the swap is deliberately gradual, so the
-         wording states the status instead of promising its own irrelevance. -->
     <Description>ENF Instrument Studio native WPF chart engine: an independent immediate-mode renderer with batched stroke submission and render instrumentation comparable to the incumbent charting path. Parallel to SciChart; adopted view by view, not wholesale.</Description>
   </PropertyGroup>
 </Project>

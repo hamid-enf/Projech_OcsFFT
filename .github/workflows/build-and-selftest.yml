@@ -45,11 +45,6 @@ name: build-and-selftest
 on:
   push:
   workflow_dispatch:
-    inputs:
-      net10:
-        description: 'Also build the net10.0-windows leg (EnableNet10=true)'
-        type: boolean
-        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -72,12 +67,9 @@ jobs:
 
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: |
-            8.0.x
-            10.0.x
-          # net472 targeting packs ship with the windows-latest image.
+          dotnet-version: 10.0.x
 
-      - name: Build solution (net472)
+      - name: Build solution (.NET 10 x64)
         id: build
         continue-on-error: true
         shell: pwsh
@@ -183,25 +175,26 @@ jobs:
         if: steps.build.outcome != 'success' || steps.suite.outcome != 'success'
         run: exit 1
 
-  # -------------------------------------------------------------------
-  # Opt-in: the net10.0-windows dual build (doubles the Windows minutes).
-  # -------------------------------------------------------------------
-  windows-net10:
-    name: Windows — net10.0 dual build (opt-in)
-    runs-on: windows-latest
-    timeout-minutes: 45
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.net10 }}
+  # Extracted production shadow-lifecycle guards, independent of the long
+  # full self-test. These are not a WPF or device/hardware integration test.
+  planar-shadow-lifecycle:
+    name: Planar shadow — extracted lifecycle probes
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: |
-            8.0.x
-            10.0.x
-      - name: Build solution (net472 + net10.0-windows)
-        run: >
-          dotnet build OcsFFT_Solution\OcsFFT.sln -c Debug
-          -p:EnableNet10=true -p:ContinuousIntegrationBuild=true -v minimal
+          dotnet-version: 10.0.x
+      - name: Check shadow source wiring
+        run: python tools/PlanarAcquisitionProbe/check_app_shadow.py
+      - name: Test extracted STOP retirement stage
+        run: python tools/PlanarAcquisitionProbe/check_shadow_drain.py
+      - name: Test extracted failed-start retirement
+        run: python tools/PlanarAcquisitionProbe/check_failed_start_retirement.py
 
   # -------------------------------------------------------------------
   # The cheap leg (1x): everything that needs no C# compiler.
