@@ -169,10 +169,10 @@ namespace Enf.OcsFFT.App.Views
         // run: rebuilt on every Start, closed on Stop/window-close — the
         // border lifecycle, driven by the UI.
         private IAcquisitionDevice _runDevice;
-        // Opt-in diagnostic only: the chart, recorder and all other consumers
-        // continue to use the established path. Ownership follows the device
-        // into the asynchronous STOP/EOS teardown.
+        // Optional planar session: diagnostic shadow or experimental live
+        // compatibility ingress. Ownership follows the device into teardown.
         private Enf.OcsFFT.Core.Acquisition.PlanarLiveSession _runPlanarShadow;
+        private bool _runPlanarLive;
         private bool _planarShadowWarningShown;
         private bool _autoPausedByMaxPerf;
         // R255-b (the stop-path freeze law): the CURRENT run's device
@@ -315,7 +315,7 @@ namespace Enf.OcsFFT.App.Views
             long recordOfferedSamples, long recordSinkFaults, long recordUnindexedSamples,
             long tapPreAttachOverflowDropped, long tapOverflowDropped, long tapBufferedUndrained,
             long tapGapSamples, long tapInvalidIndexSamples, long tapDuplicatesSkipped,
-            long estimatedIndexFrames, bool recordAccountingSaturated,
+            long estimatedIndexFrames, bool recordAccountingSaturated, bool planarIngressIncomplete,
             bool deviceStopConfirmed, bool tailMarkerRequired, bool tailMarkerObserved)
         {
             if (rec == null) return;
@@ -335,6 +335,7 @@ namespace Enf.OcsFFT.App.Views
                 else if (rec.SpaceLimitReached) verdict = "INCOMPLETE (disk reserve reached)";
                 else if (dropped > 0) verdict = "INCOMPLETE (deep-record queue refused samples)";
                 else if (recordSinkFaults > 0) verdict = "INCOMPLETE (receive-side record sink fault)";
+                else if (planarIngressIncomplete) verdict = "INCOMPLETE (planar ingress rejected, uncertain or faulted; tail may be missing)";
                 else if (tapPreAttachOverflowDropped > 0) verdict = "INCOMPLETE (tap ring overflow before record sink attached)";
                 else if (holes > 0 || tapGapSamples > 0) verdict = "INCOMPLETE (wire/index gaps)";
                 else if (recordUnindexedSamples > 0 || tapInvalidIndexSamples > 0) verdict = "INCOMPLETE (samples arrived without a valid device index)";
@@ -359,6 +360,7 @@ namespace Enf.OcsFFT.App.Views
                     + " · faults " + faults.ToString(CultureInfo.InvariantCulture)
                     + " · record_offered=" + recordOfferedSamples.ToString(CultureInfo.InvariantCulture)
                     + " · record_accounting_delta=" + delta.ToString(CultureInfo.InvariantCulture)
+                    + " · planar_ingress_incomplete=" + planarIngressIncomplete.ToString()
                     + " · record_sink_faults=" + recordSinkFaults.ToString(CultureInfo.InvariantCulture)
                     + " · record_unindexed=" + recordUnindexedSamples.ToString(CultureInfo.InvariantCulture)
                     + " · pre_record_ring_overflow=" + tapPreAttachOverflowDropped.ToString(CultureInfo.InvariantCulture)
@@ -5326,6 +5328,7 @@ namespace Enf.OcsFFT.App.Views
                     string wire = board == null ? "wire: idle" : FormatPackedWireStatus(board.PackedWireObservation);
                     if (PackedRawStatusText.Text != wire) PackedRawStatusText.Text = wire;
                 }
+                UpdatePlanarRunWarning();
                 UpdateStatus();
             };
         }
@@ -6491,8 +6494,9 @@ namespace Enf.OcsFFT.App.Views
             RunButton.Content = "Stop";
             ConfigHint.Text = TransferHint() + ConfirmedPackedWireHint();   // verified wire, not the checkbox request
             if (_runPlanarShadow != null)
-                ConfigHint.Text = CombineStopAccountingHint(ConfigHint.Text,
-                    "Planar shadow diagnostic active; display and recording remain on the legacy path. Extra ingest load applies.");
+                ConfigHint.Text = CombineStopAccountingHint(ConfigHint.Text, _runPlanarLive
+                    ? "EXPERIMENTAL planar-backed live data; existing processing/chart and recording consume converted copies. Not a direct pyramid renderer."
+                    : "Planar shadow diagnostic active; display and recording remain on the legacy path. Extra ingest load applies.");
             else if (string.Equals(Environment.GetEnvironmentVariable("OCSFFT_PLANAR_SHADOW"), "1", StringComparison.Ordinal))
                 ConfigHint.Text = CombineStopAccountingHint(ConfigHint.Text,
                     "Planar shadow diagnostic unavailable for this configuration; legacy path remains active. See the log.");
@@ -7212,6 +7216,9 @@ namespace Enf.OcsFFT.App.Views
             }
             RunButton.Content = "Stop";
             ConfigHint.Text = TransferHint() + ConfirmedPackedWireHint();   // verified wire, not the checkbox request
+            if (_runPlanarLive)
+                ConfigHint.Text = CombineStopAccountingHint(ConfigHint.Text,
+                    "EXPERIMENTAL planar-backed triggered data; existing processing consumes calibrated store copies.");
             RefreshTransferPendingBadge();   // R119: this run adopted the queued XFER (or the queue never existed)
             RefreshAdcPendingBadge();   // R638 (C10): the ADC queue rides the same law
             int generation = ++_triggerGeneration;
@@ -10992,23 +10999,14 @@ namespace Enf.OcsFFT.App.Views
                                 bool started = false;
                                 try
                                 {
-                                    for (int k = 0; k < boardChannels.Count; k++)
+                                    bool livePlanar = string.Equals(Environment.GetEnvironmentVariable("OCSFFT_PLANAR_LIVE"), "1", StringComparison.Ordinal);
+                                    bool shadowRequested = string.Equals(Environment.GetEnvironmentVariable("OCSFFT_PLANAR_SHADOW"), "1", StringComparison.Ordinal);
+                                    if (livePlanar && _expertIndependentAdcTimers && boardChannels.Count > 1)
+                                        throw new InvalidOperationException("Experimental planar live cannot combine independent ADC clocks; choose shared timing, one channel, or unset OCSFFT_PLANAR_LIVE.");
+                                    if (livePlanar || shadowRequested)
                                     {
-                                        startingTaps.Add(new DeviceStreamSource(board,
-                                            boardChannels[k].Id, boardEffGrid,
-                                            DeviceStreamSource.DefaultCapacity));
-                                    }
-                                    DeviceStreamSource[] frozenTaps = startingTaps.ToArray();
-                                    startingArchive = ArmRawArchive(board, boardChannels, reqBits,
-                                        boardEffGrid, board.TransferMode); // subscribed BEFORE START's replay
-                                    if (string.Equals(Environment.GetEnvironmentVariable("OCSFFT_PLANAR_SHADOW"), "1", StringComparison.Ordinal))
-                                    {
-                                        // Scope remains legacy in this diagnostic. Restrict the
-                                        // experiment to a known, shared raw grid; the wire may
-                                        // still surprise us with a different code width, in which
-                                        // case the session rejects and reports that frame.
-                                        if (forTriggered || board.TransferMode != Enf.OcsFFT.Transport.EnfProtocol.TmRaw
-                                            || _decimFactor != 1 || _expertIndependentAdcTimers)
+                                        if (!livePlanar && (forTriggered || board.TransferMode != Enf.OcsFFT.Transport.EnfProtocol.TmRaw
+                                            || _decimFactor != 1 || _expertIndependentAdcTimers))
                                         {
                                             Log.Warn("Planar shadow unavailable for this run: requires rolling, RAW, no host decimation and a shared ADC clock. The legacy path remains active.");
                                         }
@@ -11017,14 +11015,28 @@ namespace Enf.OcsFFT.App.Views
                                             int[] scopePlanes = enfChannels.ToArray();
                                             string[] channelIds = new string[boardChannels.Count];
                                             for (int k = 0; k < channelIds.Length; k++) channelIds[k] = boardChannels[k].Id;
-                                            var shadowFormat = reqBits == 8
-                                                ? Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int8
-                                                : Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16;
+                                            var shadowFormat = board.TransferMode == Enf.OcsFFT.Transport.EnfProtocol.TmSum
+                                                ? Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Float64
+                                                : (!livePlanar && board.TransferMode == Enf.OcsFFT.Transport.EnfProtocol.TmRaw && reqBits == 8
+                                                    ? Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int8
+                                                    : Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16);
                                             startingPlanar = new Enf.OcsFFT.Core.Acquisition.PlanarLiveSession(
-                                                board, shadowFormat, scopePlanes, 1048576L, null, channelIds);
-                                            Log.Info("Planar shadow subscribed before START (diagnostic only; legacy chart, analysis and recording remain active; additional ingest load). Capacity 1048576 samples/channel.");
+                                                board, shadowFormat, scopePlanes, 1048576L, null, channelIds,
+                                                livePlanar && board.TransferMode == Enf.OcsFFT.Transport.EnfProtocol.TmRaw);
+                                            Log.Info(livePlanar
+                                                ? "Experimental planar-backed live subscribed before START; existing consumers use calibrated store copies, not direct pyramid rendering."
+                                                : "Planar shadow subscribed before START (diagnostic only; legacy chart, analysis and recording remain active; additional ingest load). Capacity 1048576 samples/channel.");
                                         }
                                     }
+                                    for (int k = 0; k < boardChannels.Count; k++)
+                                    {
+                                        startingTaps.Add(new DeviceStreamSource(board,
+                                            boardChannels[k].Id, boardEffGrid,
+                                            DeviceStreamSource.DefaultCapacity, livePlanar ? startingPlanar : null));
+                                    }
+                                    DeviceStreamSource[] frozenTaps = startingTaps.ToArray();
+                                    startingArchive = ArmRawArchive(board, boardChannels, reqBits,
+                                        boardEffGrid, board.TransferMode); // subscribed BEFORE START's replay
                                     board.Start(packedRawRequested);
                                     started = true;
                                     OnPackedWireSelected(board.PackedRawActive, packedRawRequested);
@@ -11047,6 +11059,7 @@ namespace Enf.OcsFFT.App.Views
                                     _runRawArchive = startingArchive; // same run, not the next one
                                     startingArchive = null;
                                     _runPlanarShadow = startingPlanar;
+                                    _runPlanarLive = livePlanar;
                                     _planarShadowWarningShown = false;
                                     startingPlanar = null;
                                     startingTaps.Clear(); // ownership passed to the run
@@ -11561,6 +11574,7 @@ namespace Enf.OcsFFT.App.Views
             _runDevice = null;
             Enf.OcsFFT.Core.Acquisition.PlanarLiveSession planarShadow = _runPlanarShadow;
             _runPlanarShadow = null; // subscriber lives until STOP/EOS on the teardown worker
+            _runPlanarLive = false;
             ScopeRawArchive rawArchive = _runRawArchive;
             _runRawArchive = null;   // its subscriber remains until device.Stop completes on teardown worker
             DeviceStreamSource[] taps = _runDeviceTaps.ToArray();
@@ -11969,10 +11983,11 @@ namespace Enf.OcsFFT.App.Views
                         {
                             try
                             {
-                                Log.Info("Planar shadow retired (diagnostic only): frames="
+                                Log.Info("Planar session retired: frames="
                                     + planarShadow.IngestedFrames.ToString(CultureInfo.InvariantCulture)
                                     + " samples(all channels)=" + planarShadow.IngestedSamplesTotal.ToString(CultureInfo.InvariantCulture)
                                     + " rejected=" + planarShadow.RejectedFrames.ToString(CultureInfo.InvariantCulture)
+                                    + " compatibility-rejected=" + planarShadow.CompatibilityRejectedFrames.ToString(CultureInfo.InvariantCulture)
                                     + " clock-rejected=" + planarShadow.ClockDomainRejectedFrames.ToString(CultureInfo.InvariantCulture)
                                     + " faults=" + planarShadow.FaultCount.ToString(CultureInfo.InvariantCulture)
                                     + " missing/ch=" + planarShadow.Store.Gaps.TotalMissingSamples.ToString(CultureInfo.InvariantCulture)
@@ -12031,6 +12046,7 @@ namespace Enf.OcsFFT.App.Views
                          long tapGapSamples = 0, tapInvalidIndexSamples = 0;
                          long tapDuplicatesSkipped = 0, estimatedIndexFrames = 0;
                          bool displayCountersSaturated = false, recordAccountingSaturated = false;
+                         bool planarIngressIncomplete = false;
                          foreach (DeviceStreamSource tap in taps)
                          {
                              recordOfferedSamples = AddIndexAccounting(recordOfferedSamples,
@@ -12042,6 +12058,7 @@ namespace Enf.OcsFFT.App.Views
                              tapPreAttachOverflowDropped = AddIndexAccounting(tapPreAttachOverflowDropped,
                                  tap.RecordPreAttachOverflowDropped, ref recordAccountingSaturated);
                              recordAccountingSaturated |= tap.RecordAccountingSaturated;
+                             planarIngressIncomplete |= tap.PlanarIngressIncomplete;
 
                              tapOverflowDropped = AddIndexAccounting(tapOverflowDropped,
                                  tap.OverflowDroppedSamples, ref displayCountersSaturated);
@@ -12061,6 +12078,20 @@ namespace Enf.OcsFFT.App.Views
                          }
                          if (displayCountersSaturated)
                              Log.Warn("Scope display-side accounting saturated; display counters are lower bounds.");
+                         if (planarIngressIncomplete)
+                         {
+                             const string warning = "Planar-backed run INCOMPLETE: rejected or uncertain samples or a callback fault; the final tail and recordings may be missing data.";
+                             Log.Warn(warning);
+                             try
+                             {
+                                 Dispatcher.BeginInvoke(new Action(delegate
+                                 {
+                                     if (CanApplyTeardownHint(teardownGeneration) && ConfigHint != null)
+                                         ConfigHint.Text = CombineStopAccountingHint(ConfigHint.Text, warning);
+                                 }));
+                             }
+                             catch (Exception ex) { Log.Error("Could not post planar ingress accounting hint.", ex); }
+                         }
                          // Display-ring overflow/backlog remains visible in the
                          // log but no longer invalidates the deep record: ingress
                          // capture received the indexed frames before ring overflow.
@@ -12068,7 +12099,7 @@ namespace Enf.OcsFFT.App.Views
                              recordUnindexedSamples, tapPreAttachOverflowDropped,
                              tapOverflowDropped, tapBufferedUndrained, tapGapSamples,
                              tapInvalidIndexSamples, tapDuplicatesSkipped,
-                             estimatedIndexFrames, recordAccountingSaturated,
+                             estimatedIndexFrames, recordAccountingSaturated, planarIngressIncomplete,
                              deviceStopConfirmed, tailMarkerRequired, tailMarkerObserved);
 
                         foreach (DeviceStreamSource tap in taps)
@@ -16244,21 +16275,29 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         // Status + measurements readout
         // ==================================================================
-        private void OnStatusTick(object sender, EventArgs e)
+        private void UpdatePlanarRunWarning()
         {
-            TickQuickPhase(); // independent of the optional footer/status formatter
             var shadow = _runPlanarShadow;
             if (shadow != null && !_planarShadowWarningShown
-                && (shadow.RejectedFrames != 0 || shadow.FaultCount != 0 || shadow.SampleIndexEstimated))
+                && (shadow.RejectedFrames != 0 || shadow.CompatibilityRejectedFrames != 0 || shadow.FaultCount != 0 || shadow.SampleIndexEstimated))
             {
                 _planarShadowWarningShown = true;
-                string warning = "Planar diagnostic is incomplete (rejected frame, fault or estimated index); legacy display remains active. See the log.";
+                string warning = _runPlanarLive
+                    ? "Planar-backed live data incomplete (rejection, fault or estimated index); display/recording may have gaps or stop. See the log."
+                    : "Planar diagnostic is incomplete (rejected frame, fault or estimated index); legacy display remains active. See the log.";
                 Log.Warn(warning + " rejected=" + shadow.RejectedFrames.ToString(CultureInfo.InvariantCulture)
+                    + " compatibility-rejected=" + shadow.CompatibilityRejectedFrames.ToString(CultureInfo.InvariantCulture)
                     + " faults=" + shadow.FaultCount.ToString(CultureInfo.InvariantCulture)
                     + " estimated=" + shadow.SampleIndexEstimated.ToString()
                     + (shadow.LastFault == null ? "" : " last=" + shadow.LastFault.Message));
                 if (ConfigHint != null) ConfigHint.Text = CombineStopAccountingHint(ConfigHint.Text, warning);
             }
+        }
+
+        private void OnStatusTick(object sender, EventArgs e)
+        {
+            TickQuickPhase(); // independent of the optional footer/status formatter
+            UpdatePlanarRunWarning();
             PaintLosslessStatus();   // R742: the capture readout rides the same 500 ms beat
                                      // (it is a string format, not a sample scan)
             var sampleTimeBoard = Enf.OcsFFT.App.Services.BoardSession.UsableDevice;

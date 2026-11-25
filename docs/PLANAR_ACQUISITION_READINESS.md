@@ -2,6 +2,63 @@
 
 This is a work-in-progress engineering record, not a release certification.
 
+## Experimental planar-backed live path (not release-ready)
+
+Set `OCSFFT_PLANAR_LIVE=1` before launching Scope to opt in. In PowerShell:
+
+```powershell
+$env:OCSFFT_PLANAR_LIVE = '1'
+# Launch the application from this environment.
+# To disable for subsequent launches:
+Remove-Item Env:OCSFFT_PLANAR_LIVE
+```
+
+The flag subscribes a planar session and channel taps before START, keeps them
+through STOP/EOS, and supplies the **existing** stream pump, processing and
+Scope chart with synchronized calibrated arrays copied back from the planar
+store. Thus chart, cursors, XY, measurements, analysis and tap-backed recording
+continue to use their existing downstream code, now fed by this copy. RAW
+archive subscribes independently to transport and is not a planar recording.
+This is **not a direct planar/pyramid renderer** and does not eliminate the
+legacy rings, copies, or per-sample processing. Live mode takes precedence over
+shadow if both flags are set. Unset the flag to use the established path.
+
+Rolling and triggered runs, host processing/decimation and aggregate transfer
+modes are wired, but full end-to-end feature compatibility is **not verified**.
+Multiple channels with independent ADC timers are refused in live mode. RAW
+mixed-width 8/16-bit codes are normalized to Int16; SUM uses Float64. Frames
+with estimated indices, more than 65,536 samples, or unsuccessful synchronized
+copies are withheld from compatibility taps. Rejected frames, index
+uncertainty and callback faults latch an incomplete status for the entire run,
+including a missing final frame. It is surfaced in the stop hint and the
+DeepRecord close verdict even when a later gap cannot expose it. The existing
+record file does not encode this ingress verdict, so the close log must be
+retained; a successful file close by itself does not prove completeness. Other
+capture/export paths also require independent integrity review.
+
+The bridge currently allocates and converts every sample synchronously on the
+receive callback; it adds memory pressure and may reduce sustainable source
+throughput. It is a testing path, not a high-rate performance claim or physical
+losslessness guarantee. Do not use it for production acquisition.
+
+Local CoreCLR 3.1 filtered tests passed **742/0** for the planar/transport and
+selected Scope sections, and **2384/0** for Signal Lab. Tests include fake ENF
+aggregate/mixed-width transfer, triggered and front-end processing parity,
+START/STOP/EOS prefix/tail, and real DeepRecord file replay through the planar
+taps, including an indexed gap and an estimated rejected tail. A 30-second
+synthetic two-channel 2 MS/s/channel bridge/StreamPump probe observed no
+mismatches, jumps, drops, rejections or faults; its record sink only counted
+samples. None executes the WPF chart, full Scope controller, actual storage
+under sustained acquisition, Windows/.NET 10, or physical hardware. The WPF
+source was syntax-parsed only; a semantic WPF build was not available. The
+configured GitHub Windows jobs could not start due to the account billing
+limit. The synthetic tests do not establish maximum rate or feature parity.
+
+Remaining work includes a direct planar pyramid renderer and matching cursor,
+XY and measurement contracts; full mode/filter/decimation and gap behavior
+across the running UI; persisted recording completeness provenance; bounded
+receive/backpressure behavior; Windows/.NET 10 builds and real board validation.
+
 ## What is implemented
 
 - The new hardware-independent frame contract, synchronous live session,
@@ -16,8 +73,9 @@ This is a work-in-progress engineering record, not a release certification.
   background teardown. Its own bounded wait parks the run gate if the callback
   has not exited; a detach failure holds the gate until restart rather than
   pretending cleanup succeeded. It does not supply the chart, cursor, measurements,
-  analyzers or recording, which all still use the legacy path. See below for
-  the strict scope and untested status of this experimental diagnostic.
+  analyzers or recording when used alone; the separate live flag above feeds
+  calibrated copies to those existing consumers. See below for the strict
+  scope and untested status of the diagnostic.
 - Store snapshots freeze a published boundary, clock and gaps, **not the
   underlying pages**. The synchronized sample-read API rejects stale/reset or
   evicted data. A reused page retires the entire corresponding old page. A

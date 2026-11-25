@@ -17,6 +17,7 @@ namespace Enf.OcsFFT.Core.Acquisition
     {
         private readonly IPlanarAcquisitionDevice _device;
         private readonly PlanarAcquisitionStore _store;
+        private readonly bool _normalizeIntegerWidth;
         private readonly int[] _scopeChannelsByPlane;
         private readonly int[] _planeByScopeChannel;
         private readonly PlanarConditioningTracker[] _conditioning;
@@ -34,6 +35,10 @@ namespace Enf.OcsFFT.Core.Acquisition
         private long _ingestedSamplesTotal;
         private long _ingestedFrames;
         private long _faultCount;
+        private long _compatibilityRejectedFrames;
+        // Only explicitly attached compatibility taps receive these copied
+        // calibrated frames. The store remains the source of their samples.
+        public event EventHandler<DeviceDataEventArgs> CalibratedDataAvailable;
         private long _recorderRejectedChunks;
         private long _recorderUnindexedChunks;
         private bool _sessionIndexEstimated;
@@ -59,7 +64,21 @@ namespace Enf.OcsFFT.Core.Acquisition
             long retentionSamplesPerChannel,
             SharedTimeAxis sharedTimeAxis,
             string[] channelIdsByPlane)
+            : this(device, format, scopeChannelsByPlane, retentionSamplesPerChannel, sharedTimeAxis, channelIdsByPlane, false)
         {
+        }
+
+        /// <summary>Optional compatibility normalization for devices that can
+        /// switch between signed-byte and signed-word wire packets in one run.
+        /// Int8 codes are left-aligned into Int16 without loss and their map is
+        /// adjusted. This is not a raw-byte archive and costs a copy.</summary>
+        public PlanarLiveSession(IPlanarAcquisitionDevice device, SampleCodeFormat format,
+            int[] scopeChannelsByPlane, long retentionSamplesPerChannel, SharedTimeAxis sharedTimeAxis,
+            string[] channelIdsByPlane, bool normalizeIntegerWidth)
+        {
+            if (normalizeIntegerWidth && format != SampleCodeFormat.Int16)
+                throw new ArgumentException("Integer width normalization requires an Int16 store.", "format");
+            _normalizeIntegerWidth = normalizeIntegerWidth;
             if (device == null) throw new ArgumentNullException("device");
             if (scopeChannelsByPlane == null || scopeChannelsByPlane.Length == 0)
             {
@@ -102,6 +121,8 @@ namespace Enf.OcsFFT.Core.Acquisition
         public long RejectedFrames { get { return Volatile.Read(ref _rejectedFrames); } }
         public long ClockDomainRejectedFrames { get { return Volatile.Read(ref _clockDomainRejectedFrames); } }
         public long FaultCount { get { return Volatile.Read(ref _faultCount); } }
+        public long CompatibilityRejectedFrames { get { return Volatile.Read(ref _compatibilityRejectedFrames); } }
+        public bool IsForDevice(IAcquisitionDevice device) { return object.ReferenceEquals(_device, device); }
         public long RecorderRejectedChunks { get { return Volatile.Read(ref _recorderRejectedChunks); } }
         /// <summary>Chunks withheld because the recorder format cannot encode
         /// the estimated-index provenance of this run.</summary>
@@ -266,6 +287,15 @@ namespace Enf.OcsFFT.Core.Acquisition
                             }
                         }
                     }
+                    if (_normalizeIntegerWidth && grp.Format == SampleCodeFormat.Int8)
+                    {
+                        grp = NormalizeInt8Frame(grp);
+                        if (grp == null)
+                        {
+                            Interlocked.Increment(ref _rejectedFrames);
+                            return;
+                        }
+                    }
                     if (_store.IsFaulted)
                     {
                         // The first write exception is already captured. A
@@ -298,7 +328,86 @@ namespace Enf.OcsFFT.Core.Acquisition
                         }
                         else ForwardToDeepRecorder(_recorder, _recorderChannelByPlane, grp);
                     }
+                    PublishCompatibilityFrame(grp);
                 }
+                catch (Exception ex)
+                {
+                    Volatile.Write(ref _lastFault, ex);
+                    Interlocked.Increment(ref _faultCount);
+                }
+            }
+        }
+
+        private PlanarFrameGroup NormalizeInt8Frame(PlanarFrameGroup source)
+        {
+            int n = source.SampleCount;
+            if (n < 1 || n > PlanarAcquisitionStore.MaxSynchronizedDisplayPoints
+                || source.LinearMaps == null || source.LinearMaps.Length < PlaneCount) return null;
+            var planes = new short[PlaneCount][];
+            var maps = new ChannelLinearMap[PlaneCount];
+            for (int p = 0; p < PlaneCount; p++)
+            {
+                sbyte[] narrow = source.Int8Planes != null && p < source.Int8Planes.Length ? source.Int8Planes[p] : null;
+                short[] wide = source.Int16Planes != null && p < source.Int16Planes.Length ? source.Int16Planes[p] : null;
+                if (narrow != null && narrow.Length < n) return null;
+                if (narrow == null && (wide == null || wide.Length < n)) return null;
+                planes[p] = new short[n];
+                bool byteCodes = narrow != null || source.Int16ContainsSignedByteCodes;
+                for (int i = 0; i < n; i++)
+                {
+                    int value = narrow != null ? narrow[i] : wide[i];
+                    if (byteCodes)
+                    {
+                        if (value < sbyte.MinValue || value > sbyte.MaxValue) return null;
+                        planes[p][i] = (short)(value * 256);
+                    }
+                    else
+                    {
+                        if ((value & 255) != 0) return null;
+                        planes[p][i] = (short)value;
+                    }
+                }
+                maps[p] = source.LinearMaps[p];
+                if (byteCodes) maps[p].Slope /= 256.0;
+            }
+            return new PlanarFrameGroup { FirstSampleIndex = source.FirstSampleIndex,
+                SampleCount = n, SampleRateHz = source.SampleRateHz, SampleIndexEstimated = source.SampleIndexEstimated,
+                Format = SampleCodeFormat.Int16, ChannelIds = source.ChannelIds, LinearMaps = maps, Int16Planes = planes };
+        }
+
+        // The existing Scope processing pipeline needs engineering-unit
+        // frame arrays. This explicit compatibility bridge materializes them
+        // from the published planar store, not from the transport's legacy
+        // conversion. It is synchronous and O(samples); it is not the direct
+        // pyramid renderer and must not be benchmarked as one.
+        private void PublishCompatibilityFrame(PlanarFrameGroup grp)
+        {
+            EventHandler<DeviceDataEventArgs> handlers = CalibratedDataAvailable;
+            if (handlers == null) return;
+            // The existing indexed deep-record path cannot represent an
+            // estimated wire index. Do not feed it a falsely exact frame.
+            if (_sessionIndexEstimated || grp.SampleCount > PlanarAcquisitionStore.MaxSynchronizedDisplayPoints)
+            {
+                Interlocked.Increment(ref _compatibilityRejectedFrames);
+                return;
+            }
+            var maps = new ChannelLinearMap[PlaneCount];
+            var values = new double[PlaneCount][];
+            for (int p = 0; p < PlaneCount; p++) values[p] = new double[grp.SampleCount];
+            PlanarStoreSnapshot snapshot = _store.CaptureSnapshot();
+            if (!_store.TryCopySynchronizedHardwareFrame(snapshot, grp.FirstSampleIndex, grp.SampleCount, maps, values))
+            {
+                Interlocked.Increment(ref _compatibilityRejectedFrames);
+                return;
+            }
+            var frame = new DeviceFrame { FirstSampleIndex = grp.FirstSampleIndex,
+                SampleIndexEstimated = _sessionIndexEstimated, SampleRateHz = grp.SampleRateHz };
+            for (int p = 0; p < PlaneCount; p++)
+                frame.Channels.Add(new DeviceChannelData { ChannelId = grp.ChannelIds[p], Unit = maps[p].Unit, Analog = values[p] });
+            var args = new DeviceDataEventArgs(frame);
+            foreach (EventHandler<DeviceDataEventArgs> handler in handlers.GetInvocationList())
+            {
+                try { handler(this, args); }
                 catch (Exception ex)
                 {
                     Volatile.Write(ref _lastFault, ex);

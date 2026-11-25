@@ -1067,6 +1067,44 @@ namespace Enf.OcsFFT.Core.Acquisition
             return filled;
         }
 
+        /// <summary>Copy one bounded, already published frame for legacy
+        /// consumers. All channel maps and samples come from one store lock.
+        /// Returns false on eviction/reset/fault rather than supplying a
+        /// partially copied frame. Values may be NaN for invalid maps/data.
+        /// This compatibility copy is O(samples), not the pyramid fast path.</summary>
+        public bool TryCopySynchronizedHardwareFrame(PlanarStoreSnapshot snapshot, long startG, int count,
+            ChannelLinearMap[] maps, double[][] values)
+        {
+            if (count < 1 || count > MaxSynchronizedDisplayPoints || startG < 0 || startG > long.MaxValue - count)
+                throw new ArgumentOutOfRangeException("count");
+            if (maps == null || maps.Length < _channelCount || values == null || values.Length < _channelCount)
+                throw new ArgumentException("Every plane requires an output buffer and map.");
+            for (int ch = 0; ch < _channelCount; ch++)
+            {
+                if (values[ch] == null || values[ch].Length < count) throw new ArgumentException("Plane output buffer is too small.");
+                for (int prev = 0; prev < ch; prev++)
+                    if (object.ReferenceEquals(values[ch], values[prev])) throw new ArgumentException("Plane output buffers must be distinct.");
+            }
+            lock (_writeGate)
+            {
+                for (int ch = 0; ch < _channelCount; ch++)
+                {
+                    maps[ch] = ChannelLinearMap.Invalid("V");
+                    for (int i = 0; i < count; i++) values[ch][i] = double.NaN;
+                }
+                if (!object.ReferenceEquals(snapshot.Owner, this) || snapshot.Generation != _generation
+                    || !snapshot.IsSeeded || !_seeded || _writeFault != null
+                    || startG < snapshot.FirstValidG || startG < _firstValidG
+                    || startG + count > snapshot.PublishedG || startG + count > _publishedG) return false;
+                for (int ch = 0; ch < _channelCount; ch++)
+                {
+                    maps[ch] = _hardwareMaps[ch];
+                    CopyCalibratedWindowLocked(ch, startG, count, maps[ch], values[ch], 0);
+                }
+                return true;
+            }
+        }
+
         /// <summary>Maximum point-mode copy under the writer gate. Large
         /// windows should use the synchronized bucket fold instead.</summary>
         public const int MaxSynchronizedDisplayPoints = 65536;

@@ -4881,6 +4881,7 @@ namespace Enf.OcsFFT.Transport
                         }
                         sumF64[c] = arr;
                         idMaps[c] = ChannelLinearMap.Identity(64);
+                        idMaps[c].Unit = m.Unit; // values are already in this engineering unit
                     }
                     planarGroup = new PlanarFrameGroup
                     {

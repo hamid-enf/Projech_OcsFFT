@@ -445,6 +445,7 @@ namespace Enf.OcsFFT.Transport
                     dev.Configure(req, EnfProtocol.TmRaw, 1);
                     var session = new PlanarLiveSession(dev, bits == 8 ? SampleCodeFormat.Int8 : SampleCodeFormat.Int16,
                         new int[] { 0 }, 65536, null, new string[] { "CH1" });
+                    var planarTap = new DeviceStreamSource(dev, "CH1", 1000000, 1024, session);
                     double[] legacy = null;
                     EventHandler<DeviceDataEventArgs> handler = delegate(object sender, DeviceDataEventArgs e)
                     {
@@ -457,28 +458,116 @@ namespace Enf.OcsFFT.Transport
                     ushort flags = (ushort)(1 | ((bits == 8 ? EnfProtocol.FmtI8 : EnfProtocol.FmtI16) << 1));
                     fake.PushData(EnfTestBytes.Concat(EnfProtocol.StreamHeader(1, flags, 0),
                         EnfTestBytes.U32(1000000), new byte[4], EnfProtocol.Chunk(0, data)));
-                    WaitFor(delegate { return Volatile.Read(ref legacy) != null && session.IngestedFrames >= 1; }, 5000);
+                    WaitFor(delegate { return Volatile.Read(ref legacy) != null && session.IngestedFrames >= 1 && planarTap.FramesReceived >= 1; }, 5000);
                     double[] observed = Volatile.Read(ref legacy);
                     bool parity = observed != null && observed.Length == 3 && session.FaultCount == 0
                         && session.RejectedFrames == 0 && session.Store.PublishedG == 3
                         && session.Store.GetHardwareMap(0).Unit == "A";
+                    long tapStart;
+                    double[] tapValues = planarTap.GenerateWireSegment(3, out tapStart);
+                    parity = parity && tapStart == 0 && tapValues.Length == 3 && planarTap.IsFromDevice(dev);
                     for (int i = 0; i < 3 && parity; i++)
                     {
                         double code;
                         parity = session.Store.TryReadRawSample(0, i, out code)
-                            && Math.Abs(session.Store.GetHardwareMap(0).MapValue(code) - observed[i]) < 1e-12;
+                            && Math.Abs(session.Store.GetHardwareMap(0).MapValue(code) - observed[i]) < 1e-12
+                            && Math.Abs(tapValues[i] - observed[i]) < 1e-12;
                     }
                     long converted = dev.LegacyDoubleChannelConversions;
                     dev.DataAvailable -= handler;
                     fake.PushData(EnfTestBytes.Concat(EnfProtocol.StreamHeader(1, flags, 1),
                         EnfTestBytes.U32(1000003), new byte[4], EnfProtocol.Chunk(0, data)));
-                    WaitFor(delegate { return session.IngestedFrames >= 2; }, 5000);
-                    parity = parity && converted == 1 && session.IngestedFrames == 2
+                    WaitFor(delegate { return session.IngestedFrames >= 2 && planarTap.FramesReceived >= 2; }, 5000);
+                    double[] secondTap = planarTap.GenerateWireSegment(3, out tapStart);
+                    parity = parity && tapStart == 3 && secondTap.Length == 3 && converted == 1 && session.IngestedFrames == 2
                         && session.Store.PublishedG == 6 && dev.LegacyDoubleChannelConversions == converted
                         && dev.PlanarHandlerFaults == 0 && session.FaultCount == 0;
                     SelfTest.Check(parity, "planar " + bits + "-bit fake wire matches legacy voltage and bypasses unused double conversion");
                     dev.Stop();
                     session.Dispose();
+                    planarTap.Dispose();
+                }
+            }
+            // RAW format is per datagram, not implied by the requested ADC
+            // resolution. Verify both widths in one normalized live session.
+            var mixedBoard = new FakeEnfBoard();
+            using (var dev = new EnfDevice(mixedBoard, mixedBoard.Source, null))
+            {
+                dev.Open();
+                var req = new AcquisitionRequest { SampleRateHz = 1000000, ResolutionBits = 8 };
+                req.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                dev.Configure(req, EnfProtocol.TmRaw, 1);
+                var live = new PlanarLiveSession(dev, SampleCodeFormat.Int16, new int[] { 0 }, 65536, null,
+                    new string[] { "CH1" }, true);
+                var tap = new DeviceStreamSource(dev, "CH1", 1000000, 1024, live);
+                var legacy = new List<double>();
+                dev.DataAvailable += delegate(object sender, DeviceDataEventArgs args)
+                {
+                    lock (legacy) legacy.AddRange(args.Frame.Channels[0].Analog);
+                };
+                dev.Start();
+                ushort f8 = (ushort)(1 | (EnfProtocol.FmtI8 << 1));
+                ushort f16 = (ushort)(1 | (EnfProtocol.FmtI16 << 1));
+                mixedBoard.PushData(EnfTestBytes.Concat(EnfProtocol.StreamHeader(1, f8, 0),
+                    EnfTestBytes.U32(1000000), new byte[4], EnfProtocol.Chunk(0, new byte[] { 128, 0, 127 })));
+                mixedBoard.PushData(EnfTestBytes.Concat(EnfProtocol.StreamHeader(1, f16, 1),
+                    EnfTestBytes.U32(1000003), new byte[4], EnfProtocol.Chunk(0, I16Data(short.MinValue, 0, 32512))));
+                WaitFor(delegate { return tap.FramesReceived >= 2; }, 5000);
+                long start; double[] actual = tap.GenerateWireSegment(16, out start);
+                bool same;
+                lock (legacy)
+                {
+                    same = start == 0 && actual.Length == 6 && legacy.Count == 6
+                        && live.RejectedFrames == 0 && live.FaultCount == 0 && live.Store.CalibrationTransitions == 0;
+                    for (int i = 0; i < Math.Min(actual.Length, legacy.Count); i++)
+                        same = same && Math.Abs(actual[i] - legacy[i]) < 1e-12;
+                }
+                dev.Stop(); live.Dispose(); tap.Dispose();
+                SelfTest.Check(same, "planar normalized live tap matches mixed 8/16-bit fake-wire packets");
+            }
+            // Exercise every aggregated transfer against the existing device
+            // conversion before enabling it in the compatibility bridge.
+            foreach (byte mode in new byte[] { EnfProtocol.TmMinmax, EnfProtocol.TmAvg,
+                EnfProtocol.TmSkip, EnfProtocol.TmRms, EnfProtocol.TmSum })
+            {
+                var board = new FakeEnfBoard();
+                using (var dev = new EnfDevice(board, board.Source, null))
+                {
+                    dev.Open();
+                    var req = new AcquisitionRequest { SampleRateHz = 1000000, ResolutionBits = 16 };
+                    req.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                    dev.Configure(req, mode, 2);
+                    var format = mode == EnfProtocol.TmSum ? SampleCodeFormat.Float64 : SampleCodeFormat.Int16;
+                    var live = new PlanarLiveSession(dev, format, new int[] { 0 }, 65536, null, new string[] { "CH1" });
+                    var tap = new DeviceStreamSource(dev, "CH1", dev.EffectiveSampleRateHz, 1024, live);
+                    double[] observed = null;
+                    dev.DataAvailable += delegate(object sender, DeviceDataEventArgs args)
+                    {
+                        if (args.Frame.Channels.Count > 0)
+                            Volatile.Write(ref observed, (double[])args.Frame.Channels[0].Analog.Clone());
+                    };
+                    int fmt = mode == EnfProtocol.TmMinmax ? EnfProtocol.FmtMinmax32
+                        : mode == EnfProtocol.TmAvg ? EnfProtocol.FmtAvg16
+                        : mode == EnfProtocol.TmSkip ? EnfProtocol.FmtI16
+                        : mode == EnfProtocol.TmRms ? EnfProtocol.FmtRms16 : EnfProtocol.FmtSum32;
+                    byte[] raw = mode == EnfProtocol.TmSum
+                        ? EnfTestBytes.Concat(EnfTestBytes.U32(20), EnfTestBytes.U32(40))
+                        : mode == EnfProtocol.TmMinmax ? I16Data(-30, 20, -10, 40) : I16Data(10, 20);
+                    ushort flags = (ushort)(1 | (fmt << 1));
+                    dev.Start();
+                    board.PushData(EnfTestBytes.Concat(EnfProtocol.StreamHeader(1, flags, 0),
+                        EnfTestBytes.U32(1000000), new byte[4], EnfProtocol.Chunk(0, raw)));
+                    WaitFor(delegate { return Volatile.Read(ref observed) != null && tap.FramesReceived > 0; }, 5000);
+                    long start;
+                    double[] actual = tap.GenerateWireSegment(32, out start);
+                    double[] expected = Volatile.Read(ref observed);
+                    bool same = expected != null && actual.Length == expected.Length && start == 0
+                        && live.RejectedFrames == 0 && live.CompatibilityRejectedFrames == 0 && live.FaultCount == 0;
+                    if (expected != null)
+                        for (int i = 0; i < Math.Min(actual.Length, expected.Length); i++)
+                            same = same && Math.Abs(actual[i] - expected[i]) < 1e-12;
+                    dev.Stop(); live.Dispose(); tap.Dispose();
+                    SelfTest.Check(same, "planar-backed tap matches fake wire aggregate transfer mode " + mode.ToString(CultureInfo.InvariantCulture));
                 }
             }
             // The planar subscription is installed before START and remains
@@ -493,6 +582,17 @@ namespace Enf.OcsFFT.Transport
                 dev.Configure(req, EnfProtocol.TmRaw, 1);
                 var session = new PlanarLiveSession(dev, SampleCodeFormat.Int8,
                     new int[] { 0 }, 65536, null, new string[] { "CH1" });
+                var liveTap = new DeviceStreamSource(dev, "CH1", 1000000, 1024, session);
+                var recording = new List<double>();
+                var recordStarts = new List<long>();
+                liveTap.SetRecordSink(delegate(long firstIndex, double[] samples, int count)
+                {
+                    lock (recording)
+                    {
+                        recordStarts.Add(firstIndex);
+                        for (int i = 0; i < count; i++) recording.Add(samples[i]);
+                    }
+                });
                 ushort flags = (ushort)(1 | (EnfProtocol.FmtI8 << 1));
                 lifecycleBoard.BeforeStartAck = delegate
                 {
@@ -526,7 +626,18 @@ namespace Enf.OcsFFT.Transport
                     && session.Store.TryReadRawSample(0, 3, out last) && last == 8
                     && session.RejectedFrames == 0 && session.FaultCount == 0;
                 session.Dispose();
-                SelfTest.Check(ok, "planar fake wire retains the pre-START prefix and post-ACK tail through EOS");
+                long tapStart;
+                double[] tapSamples = liveTap.GenerateWireSegment(16, out tapStart);
+                lock (recording)
+                {
+                    ok = ok && tapStart == 0 && tapSamples.Length == 4 && recording.Count == 4
+                        && recordStarts.Count == 2 && recordStarts[0] == 0 && recordStarts[1] == 2
+                        && liveTap.RecordOfferedSamples == 4 && liveTap.RecordSinkFaults == 0;
+                    for (int i = 0; i < Math.Min(tapSamples.Length, recording.Count); i++)
+                        ok = ok && tapSamples[i] == recording[i];
+                }
+                liveTap.Dispose();
+                SelfTest.Check(ok, "planar fake wire retains the pre-START prefix and post-ACK tail through EOS, tap and recording sink");
             }
         }
 

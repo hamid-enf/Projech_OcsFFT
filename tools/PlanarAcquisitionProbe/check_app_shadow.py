@@ -26,16 +26,17 @@ def main():
     rollback = extract_method(source, "private void QueueFailedStartPlanarRetirement(")
     stop = extract_method(source, "private string StopRunDevice()")
     teardown = extract_method(source, "private void TeardownDevice(")
-    status = extract_method(source, "private void OnStatusTick(object sender, EventArgs e)")
+    status = extract_method(source, "private void UpdatePlanarRunWarning()")
     for required in ("OCSFFT_PLANAR_SHADOW", '"1"', "forTriggered || board.TransferMode",
                      "_decimFactor != 1 || _expertIndependentAdcTimers", "SampleCodeFormat.Int8",
                      "SampleCodeFormat.Int16", "QueueFailedStartPlanarRetirement(startingPlanar)"):
         assert required in build, "missing opt-in guard or rollback: " + required
     ordered(build, "startingPlanar = new Enf.OcsFFT.Core.Acquisition.PlanarLiveSession(",
-            "board.Start(packedRawRequested);", "_runPlanarShadow = startingPlanar;",
+            "DeviceStreamSource.DefaultCapacity, livePlanar ? startingPlanar : null", "board.Start(packedRawRequested);", "_runPlanarShadow = startingPlanar;",
             "startingPlanar = null;", "startingTaps.Clear();")
     ordered(rollback, "_deviceTeardown = gate.Task;", "RegisterDeviceTeardown(gate.Task);",
             "Task.Run(delegate", "session.Dispose();", "drain.Wait(2000)", "gate.TrySetResult(true);")
+    assert "OCSFFT_PLANAR_LIVE" in build and "_expertIndependentAdcTimers && boardChannels.Count > 1" in build
     assert "startingPlanar.RequestDetach()" not in build
     ordered(stop, "planarShadow = _runPlanarShadow;", "_runPlanarShadow = null;",
             "Task.Run(delegate", "TeardownDevice(device, previous, stopTask, pump, stages, taps, rawArchive, recorder, planarShadow,")

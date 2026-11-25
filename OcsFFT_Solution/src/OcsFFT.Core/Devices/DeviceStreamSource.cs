@@ -45,6 +45,7 @@ namespace Enf.OcsFFT.Core.Devices
         public const int DefaultCapacity = 1 << 18;
 
         private readonly IAcquisitionDevice _device;
+        private readonly Enf.OcsFFT.Core.Acquisition.PlanarLiveSession _planarSession;
         private readonly string _channelId;
         private readonly double[] _ring;
         private readonly object _gate = new object();
@@ -115,8 +116,19 @@ namespace Enf.OcsFFT.Core.Devices
         /// hint is what Generate consumers see until real frames arrive.</summary>
         public DeviceStreamSource(IAcquisitionDevice device, string channelId,
             double sampleRateHz, int capacity)
+            : this(device, channelId, sampleRateHz, capacity, null)
+        {
+        }
+
+        /// <summary>When a session is provided, receive calibrated values
+        /// copied from its planar store instead of device legacy frames. The
+        /// physical device still owns the clock identity and lifecycle.</summary>
+        public DeviceStreamSource(IAcquisitionDevice device, string channelId,
+            double sampleRateHz, int capacity, Enf.OcsFFT.Core.Acquisition.PlanarLiveSession planarSession)
         {
             if (device == null) throw new ArgumentNullException("device");
+            if (planarSession != null && !planarSession.IsForDevice(device))
+                throw new ArgumentException("Planar session must belong to the same device.", "planarSession");
             if (string.IsNullOrEmpty(channelId))
             {
                 throw new ArgumentException("Channel id is required.", "channelId");
@@ -127,10 +139,12 @@ namespace Enf.OcsFFT.Core.Devices
                 throw new ArgumentOutOfRangeException("capacity", "Capacity must be >= 1.");
             }
             _device = device;
+            _planarSession = planarSession;
             _channelId = channelId;
             _ring = new double[capacity];
             _sampleRateHz = sampleRateHz;
-            _device.DataAvailable += OnFrame;
+            if (_planarSession == null) _device.DataAvailable += OnFrame;
+            else _planarSession.CalibratedDataAvailable += OnFrame;
         }
 
         /// <summary>R742: attach the lossless leg. Every sample this tap
@@ -369,11 +383,21 @@ namespace Enf.OcsFFT.Core.Devices
             get { lock (_gate) { return _estimatedIndexFramesSaturated; } }
         }
 
+        /// <summary>At least one planar ingress frame was uncertain, rejected,
+        /// or faulted. This is sticky for the entire session, including a lost
+        /// final frame for which no later wire gap can expose the omission.</summary>
+        public bool PlanarIngressIncomplete
+        {
+            get { return _planarSession != null && (_planarSession.SampleIndexEstimated
+                || _planarSession.RejectedFrames != 0 || _planarSession.CompatibilityRejectedFrames != 0
+                || _planarSession.FaultCount != 0); }
+        }
+
         /// <summary>Known index rejection, estimated positions, or inexact
         /// accounting; false is not proof of continuous physical capture.</summary>
         public bool IndexIntegrityAnomaly
         {
-            get { lock (_gate) { return _invalidIndexFrames > 0 || _gapCountSaturated
+            get { lock (_gate) { return PlanarIngressIncomplete || _invalidIndexFrames > 0 || _gapCountSaturated
                 || _gapSamplesSaturated || _invalidIndexCountersSaturated
                 || _estimatedIndexFrames > 0 || _estimatedIndexFramesSaturated; } }
         }
@@ -849,7 +873,8 @@ namespace Enf.OcsFFT.Core.Devices
                 // and its own cancel loop does the rest.
                 Monitor.PulseAll(_gate);
             }
-            _device.DataAvailable -= OnFrame;
+            if (_planarSession == null) _device.DataAvailable -= OnFrame;
+            else _planarSession.CalibratedDataAvailable -= OnFrame;
         }
     }
 }
