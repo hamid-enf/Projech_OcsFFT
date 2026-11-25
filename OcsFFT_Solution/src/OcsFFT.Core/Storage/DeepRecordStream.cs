@@ -463,6 +463,7 @@ namespace Enf.OcsFFT.Core.Storage
             {
                 _freePayloadSamples -= count;
                 return buffers.Pop();
+            }
             return null; // the caller allocates outside the queue lock
         }
 
