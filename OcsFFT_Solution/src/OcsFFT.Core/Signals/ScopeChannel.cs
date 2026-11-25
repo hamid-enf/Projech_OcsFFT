@@ -490,6 +490,34 @@ namespace Enf.OcsFFT.Core.Signals
                 invert = _invert; coupling = _coupling; bwLimit = _bwLimit;
                 hpfA = _hpfA; lpfA = _lpfA;
             }
+            // Fast path for the common unfiltered DC front end. The
+            // coupling and bandwidth choices are constant for this whole
+            // chunk, so do not re-test them for every sample. Keep the
+            // multiply/add order and non-finite gap semantics identical
+            // to the general path below.
+            if (coupling == ChannelCoupling.DC && !bwLimit)
+            {
+                if (invert)
+                {
+                    for (int i = 0; i < chunk.Length; i++)
+                    {
+                        double v = chunk[i] * probe * scale + offset;
+                        chunk[i] = double.IsNaN(v) || double.IsInfinity(v)
+                            ? double.NaN : -v;
+                    }
+                }
+                else
+                {
+                    for (int i = 0; i < chunk.Length; i++)
+                    {
+                        double v = chunk[i] * probe * scale + offset;
+                        chunk[i] = double.IsNaN(v) || double.IsInfinity(v)
+                            ? double.NaN : v;
+                    }
+                }
+                return chunk;
+            }
+
             for (int i = 0; i < chunk.Length; i++)
             {
                 // R267: the EXTERNAL front end's recovery — the divider
