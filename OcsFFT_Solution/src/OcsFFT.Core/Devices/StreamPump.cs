@@ -229,7 +229,22 @@ namespace Enf.OcsFFT.Core.Devices
                     "Staging capacity must be >= 1.");
             }
             _tap = tap;
-            _staging = new double[stagingCapacity];
+
+            // R283: avoid resize/copy stalls on the pump thread during a
+            // normal acquisition. The live window is expressed in seconds,
+            // so size the initial ring from the tap's configured rate. Keep
+            // the caller's requested capacity as a floor, and leave the
+            // existing growth path available for later rate/window changes.
+            int initialCapacity = stagingCapacity;
+            double initialRate = tap.SampleRateHz;
+            if (!double.IsNaN(initialRate) && !double.IsInfinity(initialRate)
+                && initialRate > 0.0)
+            {
+                double required = Math.Ceiling(initialRate * DefaultLiveWindowSeconds);
+                if (required > initialCapacity && required <= MaxStagingElements)
+                    initialCapacity = (int)required;
+            }
+            _staging = new double[initialCapacity];
         }
 
         /// <summary>Identity of the underlying subscription owner only; this
