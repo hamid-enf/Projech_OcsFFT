@@ -202,23 +202,18 @@ namespace Enf.OcsFFT.Core.Signals
             return false;
         }
 
-        /// <summary>R251p (the fair share): the time box's BASE fraction —
-        /// R251g's anti-oscillator cap. The tick's PULL phase may use at
-        /// most this fraction of the interval, leaving the rest for
-        /// rendering — no single tick can hog the UI thread, and a
-        /// post-stall backlog repays over ticks, never in one giant
-        /// pull.</summary>
+        /// <summary>R251p (the fair share): the round-robin catch-up
+        /// phase's BASE time-box fraction. The one-slice-per-channel fair
+        /// pass runs separately before this box; the fraction bounds the
+        /// continuation round, not every operation in the tick.</summary>
         public const double BaseTimeBoxFraction = 0.5;
 
-        /// <summary>R251p: the DEEPENED fraction — engaged only while the
-        /// live backlog carries a multi-tick DEBT (see TimeBoxFraction).
-        /// The R251-o census measured the pipeline at ~2.8k samples/ms, so
-        /// the 0.5 box caps the drain at ~1.4 M samples/s while 3 x 500
-        /// kS/s arrives at 1.5 M/s: a sustained deficit that bled the
-        /// 1M-sample wall 100-350 kS/s for whole runs. At 0.8 the ceiling
-        /// rises ~60% (~2.2 M/s) — the 3 x 500 kS/s regime becomes
-        /// sustainable, and 20% of the interval still belongs to the
-        /// renderer.</summary>
+        /// <summary>R251p: the DEEPENED round time-box fraction —
+        /// engaged only while the live backlog carries a multi-tick DEBT
+        /// (see TimeBoxFraction). At the old empirical 2.8k samples/ms
+        /// reference, the arithmetic estimates about 1.4 M/s at 0.5 and
+        /// 2.24 M/s at 0.8. These are planning estimates, not guaranteed
+        /// service rates; actual pull and backlog remain authoritative.</summary>
         public const double DebtTimeBoxFraction = 0.8;
 
         /// <summary>R251p: how many FULL per-tick budgets of backlog
