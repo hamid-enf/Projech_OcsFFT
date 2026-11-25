@@ -16,11 +16,12 @@ Remove-Item Env:OCSFFT_PLANAR_LIVE
 The flag subscribes a planar session and channel taps before START, keeps them
 through STOP/EOS, and supplies the **existing** stream pump, processing and
 Scope chart with synchronized calibrated arrays copied back from the planar
-store. Thus chart, cursors, XY, measurements, analysis and tap-backed recording
-continue to use their existing downstream code, now fed by this copy. RAW
-archive subscribes independently to transport and is not a planar recording.
-This is **not a direct planar/pyramid renderer** and does not eliminate the
-legacy rings, copies, or per-sample processing. Live mode takes precedence over
+store. With this flag alone, chart, cursors, XY, measurements, analysis and
+tap-backed recording continue to use their existing downstream code, now fed
+by this copy. RAW archive subscribes independently to transport and is not a
+planar recording. This flag alone does not enable a direct renderer or remove
+the legacy rings, copies, or per-sample processing. A second opt-in enables
+the limited direct rolling and XY experiments described below. Live mode takes precedence over
 shadow if both flags are set. Unset the flag to use the established path.
 
 Rolling and triggered runs, host processing/decimation and aggregate transfer
@@ -114,7 +115,7 @@ source was syntax-parsed only; a semantic WPF build was not available. The
 configured GitHub Windows jobs could not start due to the account billing
 limit. The synthetic tests do not establish maximum rate or feature parity.
 
-Remaining work includes a direct planar pyramid renderer and matching cursor,
+Remaining work includes complete direct planar rendering and matching cursor,
 XY and measurement contracts; full mode/filter/decimation and gap behavior
 across the running UI; persisted recording completeness provenance; bounded
 receive/backpressure behavior; Windows/.NET 10 builds and real board validation.
@@ -151,11 +152,10 @@ receive/backpressure behavior; Windows/.NET 10 builds and real board validation.
 - A bounded synchronized point-mode copy now prepares exact per-sample times
   and calibrated values across all planes under one writer lock. It emits NaNs
   for gaps and refuses stale/reset/evicted or collapsed-time boundaries. Its
-  callers must provide maps consistent with their captured boundary. This is a
-  core primitive only; it is **not yet wired into the Scope chart** and does
-  not implement filtering, acquisition-mode conversion or analyzer/recording
-  integration. The writer lock and the 65,536-point cap require benchmarking.
-  These are core primitives, not yet connected to the WPF chart.
+  callers must provide maps consistent with their captured boundary. The
+  limited experimental chart integration described below does not implement
+  filtering, acquisition-mode conversion or analyzer/recording integration.
+  The writer lock and 65,536-point cap require further benchmarking.
 - If a source reports an estimated index, that provenance stays sticky for
   the session even if the reporting frame is rejected or the store is reset.
   Since ENFDEEP1 cannot encode this uncertainty, planar-session recording
@@ -648,8 +648,10 @@ samples/channel), fallback is normal. The status line reports direct chart or
 mirror fallback; a log entry records the first transition to each state.
 
 The chart copies the frame into chart-owned buffers. The compatibility bridge,
-taps, pump, ScopeChannel conditioning, cursors, measurements, XY, analysis and
-recording remain in place; they are **not direct planar consumers**. This is not
+taps, pump, ScopeChannel conditioning, cursors, measurements, analysis and
+recording remain in place; they are **not direct planar consumers**. A separate
+limited XY direct read is described below and still depends on the mirror's
+consumed boundaries. This is not
 a full migration, and direct chart and mirror can differ in bucket boundaries
 and rendering. In particular, stateful AC/BW filters and non-passthrough
 transformations are not implemented on the direct path. It does not remove the
@@ -660,8 +662,8 @@ alignment, nor Windows correctness is established.
 `tools/PlanarDirectChartProbe` compiles extracted production handoff/gating
 methods against fake chart/UI state and runs a synthetic counter with the
 compatibility pump. It does not compile or paint WPF. One sequential Linux
-CoreCLR 3.1 run at 2 MS/s/channel for 8 s each measured 2.000 MS/s/channel
-with the pump alone and with the direct gate (the baseline has **no mirror
+CoreCLR 3.1 run before the vertical correction at 2 MS/s/channel for 8 s each
+measured 2.000 MS/s/channel with the pump alone and with the direct gate (the baseline has **no mirror
 renderer**). Direct mode produced 234/236 frames, checked 31,993,894 drained
 values and 18,578 sampled chart values with zero mismatches and no reported
 pipeline drops/faults; gate/frame/copy averaged 1.038 ms and peaked at 3.943 ms.
@@ -688,4 +690,42 @@ volts into a division-space chart without the V/div and position transform.
 Do not use that revision for direct chart evaluation. The follow-up fixes the
 transform and tests non-default, different per-channel scales/positions in
 both points and envelopes, including rejected overflow before any line is
-mutated. This does not extend direct support to the compatibility consumers.
+mutated. This did not extend direct support to the compatibility consumers.
+
+### Experimental direct X-Y pair (same two opt-in flags)
+
+With both opt-ins, rolling RAW/Sample X-Y can read its pair from planar pages
+when the shared clock and both source mappings are verified, passthrough and
+vertical settings have not changed, neither mirror has multiple epochs, and
+both consumers have reached the entire requested common retained window. The
+end is the **slower mirror's frozen exclusive head**, not the newer planar
+publication head. The planar snapshot checks retention, frozen calibration,
+clock, rate, index provenance and channel mappings; both values are converted
+to their respective display divisions. Nonfinite results, possible gaps,
+local discontinuities, drops and incompatible settings fall back to the
+existing mirror pair. X-Y and phase remain unavailable for estimated/incomplete
+planar indices; the integrity check now also considers the planar session, not
+just successfully forwarded taps. On the reported LEGACY board run the axis
+was estimated, so this new X-Y route **would not activate**. A direct X-Y
+status is shown only when that frame used the planar pair; `xyg=512` marks the
+experimental source in the existing census. Quick-phase analysis is not
+migrated. This does not eliminate the mirror, bridge or acquisition drain.
+
+The synchronized-pair API can also bound reads at an earlier published head;
+it still refuses stale, foreign, faulted or estimated snapshots and clips to
+the clock segment containing that head. Core tests cover older heads, channel
+order, gaps, rate seams and eviction. `tools/PlanarDirectChartProbe` exercises
+the extracted chart-window and Scope gate methods with fake mirror state and a
+paced compatibility pump. One Linux/CoreCLR 3.1 synthetic run at 2 MS/s per
+channel, 0.1 s window, 4,096-point budget, about 30 requests/s for 8 s produced
+237/237 X-Y frames; 31,993,459 drained values and 60,648 sampled pair values
+had zero mismatches, with no reported pipeline drops/faults. Direct gate/pair
+copy mean was 2.063 ms and maximum 2.576 ms (wall times include scheduling).
+This is one short run; fake mirror anchors, no actual WPF rendering, disk,
+network or board, and writer-lock contention limit the result. It is not a
+comparison to mirror rendering or an end-to-end throughput claim.
+
+The separate `tools/StreamRateIntegrityProbe/check_index_wiring.py` lexical
+probe currently reports incomplete wiring both at this change's parent and in
+the working tree; this pre-existing failure was not diagnosed here. The new
+extracted guard test is not a substitute for that probe or a Windows test.

@@ -622,6 +622,18 @@ namespace Enf.OcsFFT.Core.Acquisition
             long windowSamples, int budget, ChannelLinearMap xMap, ChannelLinearMap yMap,
             double[] xs, double[] ys, out int count, out double sampleRateHz)
         {
+            return TrySnapshotSynchronizedPairThrough(snapshot, xChannel, yChannel, snapshot.PublishedG,
+                windowSamples, budget, xMap, yMap, xs, ys, out count, out sampleRateHz);
+        }
+
+        /// <summary>As above, but the caller can bound the pair at an older
+        /// exclusive head (for example, the common head already consumed by
+        /// both compatibility channels). No newer planar samples leak into
+        /// the pair; stale or foreign boundaries are refused.</summary>
+        public bool TrySnapshotSynchronizedPairThrough(PlanarStoreSnapshot snapshot, int xChannel, int yChannel,
+            long endExclusive, long windowSamples, int budget, ChannelLinearMap xMap, ChannelLinearMap yMap,
+            double[] xs, double[] ys, out int count, out double sampleRateHz)
+        {
             count = 0;
             sampleRateHz = 0;
             if (xChannel < 0 || xChannel >= _channelCount || yChannel < 0 || yChannel >= _channelCount
@@ -634,10 +646,11 @@ namespace Enf.OcsFFT.Core.Acquisition
             {
                 if (!object.ReferenceEquals(snapshot.Owner, this) || snapshot.Generation != _generation
                     || !snapshot.IsSeeded || snapshot.SampleIndexEstimated || _sampleIndexEstimated
-                    || snapshot.TimeAxis == null || !snapshot.TimeAxis.IsSeeded
-                    || snapshot.PublishedG > _publishedG || snapshot.PublishedG <= snapshot.FirstValidG)
+                    || _writeFault != null || !_seeded || snapshot.TimeAxis == null || !snapshot.TimeAxis.IsSeeded
+                    || snapshot.PublishedG > _publishedG || endExclusive > snapshot.PublishedG
+                    || endExclusive <= snapshot.FirstValidG)
                     return false;
-                long hi = snapshot.PublishedG - 1;
+                long hi = endExclusive - 1;
                 TimeAxisBreak segment;
                 if (!snapshot.TimeAxis.TryGetSegmentAt(hi, out segment)) return false;
                 long lo = snapshot.FirstValidG;

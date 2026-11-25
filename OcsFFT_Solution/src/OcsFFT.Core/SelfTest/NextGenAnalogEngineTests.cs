@@ -583,10 +583,18 @@ namespace Enf.OcsFFT.Core
                 && count == 4 && rate == 1000 && xs[0] == 0 && ys[0] == 1000
                 && xs[1] == 3 && ys[1] == 1003 && double.IsNaN(xs[2]) && double.IsNaN(ys[2])
                 && xs[3] == 9 && ys[3] == 1009;
+            ok = ok && store.TrySnapshotSynchronizedPairThrough(snap, 0, 1, 4, 4, 4, map, map, xs, ys, out count, out rate)
+                && count == 4 && xs[0] == 0 && xs[3] == 3 && ys[3] == 1003
+                && !store.TrySnapshotSynchronizedPairThrough(snap, 0, 1, 11, 4, 4, map, map, xs, ys, out count, out rate)
+                && count == 0;
+            ok = ok && store.TrySnapshotSynchronizedPairThrough(snap, 1, 0, 10, 10, 4, map, map, xs, ys, out count, out rate)
+                && count == 4 && xs[0] == 1000 && ys[0] == 0 && double.IsNaN(xs[2]) && double.IsNaN(ys[2]);
             store.AppendFrameGroup(Frame(10, 6, 2000));
             var next = store.CaptureSnapshot();
             ok = ok && store.TrySnapshotSynchronizedPair(next, 0, 1, 100, 4, map, map, xs, ys, out count, out rate)
                 && count == 3 && rate == 2000 && xs[0] == 10 && xs[1] == 12 && xs[2] == 14;
+            ok = ok && store.TrySnapshotSynchronizedPairThrough(next, 0, 1, 4, 4, 4, map, map, xs, ys, out count, out rate)
+                && count == 4 && rate == 1000 && xs[3] == 3;
             // A later publish does not move the frozen head, but a different
             // owner, eviction, or reset must invalidate the captured boundary.
             ok = ok && store.TrySnapshotSynchronizedPair(snap, 0, 1, 10, 4, map, map, xs, ys, out count, out rate)

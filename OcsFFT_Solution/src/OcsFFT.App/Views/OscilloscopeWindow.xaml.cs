@@ -176,7 +176,7 @@ namespace Enf.OcsFFT.App.Views
         private bool _planarShadowWarningShown;
         // Optional direct time-domain chart experiment; all other consumers
         // continue to use the compatibility pipeline.
-        private bool _planarDirectRequested, _planarDirectActive;
+        private bool _planarDirectRequested, _planarDirectActive, _planarDirectXyActive;
         private bool _planarDirectReportedActive, _planarDirectReportedFallback;
         private int _planarDirectLastVisibleMask;
         private long[] _planarDirectSettings;
@@ -11106,7 +11106,7 @@ namespace Enf.OcsFFT.App.Views
                                     _runPlanarShadow = startingPlanar;
                                     _runPlanarLive = livePlanar;
                                     _planarDirectRequested = directRequested;
-                                    _planarDirectActive = false;
+                                    _planarDirectActive = _planarDirectXyActive = false;
                                     _planarDirectReportedActive = _planarDirectReportedFallback = false;
                                     _planarDirectLastVisibleMask = 0;
                                     _planarDirectSettings = directSettings;
@@ -11640,7 +11640,7 @@ namespace Enf.OcsFFT.App.Views
             Enf.OcsFFT.Core.Acquisition.PlanarLiveSession planarShadow = _runPlanarShadow;
             _runPlanarShadow = null; // subscriber lives until STOP/EOS on the teardown worker
             _runPlanarLive = false;
-            _planarDirectRequested = _planarDirectActive = false;
+            _planarDirectRequested = _planarDirectActive = _planarDirectXyActive = false;
             _planarDirectSettings = null; _planarDirectLines = null; _planarDirectBuilder = null;
             _planarDirectVdiv = null; _planarDirectPosition = null;
             ScopeRawArchive rawArchive = _runRawArchive;
@@ -19386,6 +19386,9 @@ namespace Enf.OcsFFT.App.Views
 
         private bool HasDeviceIndexIntegrityAnomaly()
         {
+            var planar = _runPlanarShadow;
+            if (_runPlanarLive && planar != null && (planar.SampleIndexEstimated || planar.Store.SampleIndexEstimated
+                || planar.RejectedFrames != 0 || planar.CompatibilityRejectedFrames != 0 || planar.FaultCount != 0)) return true;
             DeviceStreamSource[] taps = _runDeviceTapsFrozen;
             if (taps == null) return false;
             for (int i = 0; i < taps.Length; i++)
@@ -19405,8 +19408,9 @@ namespace Enf.OcsFFT.App.Views
         {
             string suffix = "";
             if (_planarDirectRequested)
-                suffix += _planarDirectActive ? "  |  EXPERIMENTAL DIRECT CHART (other consumers use mirror)"
-                    : "  |  DIRECT CHART FALLBACK: mirror";
+                suffix += DisplayMode == 1 && _planarDirectXyActive ? "  |  EXPERIMENTAL DIRECT X-Y (other consumers use compatibility data)"
+                    : DisplayMode == 0 && _planarDirectActive ? "  |  EXPERIMENTAL DIRECT CHART (other consumers use mirror)"
+                    : "  |  DIRECT CHART/X-Y FALLBACK: mirror";
             if (_displayHold)
             {
                 suffix += "  |  HOLD (display frozen, acquisition running)";
@@ -20187,11 +20191,104 @@ namespace Enf.OcsFFT.App.Views
                 DisplayHint.Text = "X-Y: verified aligned capture.";
         }
 
+        // The mirror remains the authority on which indices both Scope
+        // channels have consumed. Use a planar pair only when its entire
+        // common window can be proven equivalent and retained; otherwise the
+        // existing mirror pair is the only fallback. UI thread only.
+        private bool TrySnapshotDirectPlanarXy(int xch, int ych, long windowSamples, int budget,
+            out double[] xs, out double[] ys)
+        {
+            xs = ys = null;
+            var session = _runPlanarShadow; var settings = _planarDirectSettings;
+            var lines = _planarDirectLines; var vdiv = _planarDirectVdiv; var position = _planarDirectPosition;
+            if (!_planarDirectRequested || !_runPlanarLive || _triggerMode || session == null
+                || _runDevice == null || !session.IsForDevice(_runDevice) || settings == null || lines == null
+                || vdiv == null || position == null || lines.Length != session.PlaneCount
+                || settings.Length != lines.Length || vdiv.Length != lines.Length || position.Length != lines.Length
+                || xch == ych || budget < 2 || _acquireMode != AcquireMode.Sample || _decimFactor != 1
+                || _runXferFamily != Enf.OcsFFT.Core.Signals.WireFamily.Raw || _sincFactor > 1
+                || _mathFormula != null || !(_activeSampleRate > 0) || session.SampleIndexEstimated
+                || session.RejectedFrames != 0 || session.CompatibilityRejectedFrames != 0 || session.FaultCount != 0
+                || ScopeChart.StreamBackwardChunkDrops() != 0) return false;
+            var taps = _runDeviceTapsFrozen; var stages = _runPumpStagesFrozen;
+            for (int i = 0; taps != null && i < taps.Length; i++)
+                if (taps[i] != null && (taps[i].OverflowDroppedSamples != 0 || taps[i].InvalidIndexFrames != 0
+                    || taps[i].DuplicatesSkipped != 0 || taps[i].IndexIntegrityAnomaly)) return false;
+            for (int i = 0; stages != null && i < stages.Length; i++)
+                if (stages[i] != null && (stages[i].OverflowDroppedSamples != 0
+                    || stages[i].LiveWindowDropped != 0 || stages[i].PumpFaulted)) return false;
+            int xp = session.GetPlaneForScopeChannel(xch), yp = session.GetPlaneForScopeChannel(ych);
+            if (xp < 0 || yp < 0 || xp >= lines.Length || yp >= lines.Length
+                || lines[xp] != xch || lines[yp] != ych) return false;
+            int[] pair = { xch, ych }; int[] planes = { xp, yp };
+            for (int i = 0; i < pair.Length; i++)
+            {
+                int ch = pair[i], p = planes[i];
+                if (ch < 0 || _sources == null || ch >= _sources.Length || _sources[ch] == null
+                    || _chanCfg == null || ch >= _chanCfg.Length || _chanCfg[ch] == null
+                    || !_chanCfg[ch].IsUnchangedPassthroughSettings(settings[p])
+                    || _chanVisible == null || ch >= _chanVisible.Length || !_chanVisible[ch]
+                    || _vdiv == null || _position == null || ch >= _vdiv.Length || ch >= _position.Length
+                    || vdiv[p] != VdivOf(ch) || position[p] != PositionOf(ch)
+                    || _chanSkew == null || ch >= _chanSkew.Length || _chanSkew[ch] != 0) return false;
+                var stage = _sources[ch] as PumpedSampleSource; var tap = _sources[ch] as DeviceStreamSource;
+                if ((stage == null || !stage.IsFromDevice(_runDevice)) && (tap == null || !tap.IsFromDevice(_runDevice))) return false;
+            }
+            long first, end; double last, previous;
+            if (!ScopeChart.TryGetDirectPlanarXyWindow(xch, ych, windowSamples, out first, out end, out last, out previous)) return false;
+            try
+            {
+                var maps = new Enf.OcsFFT.Core.Acquisition.ChannelLinearMap[session.PlaneCount];
+                var snap = session.Store.CaptureSnapshotWithHardwareMaps(maps);
+                if (snap.SampleIndexEstimated || snap.TimeAxis == null || snap.TimeAxis.Count != 1
+                    || snap.SampleRateHz != _activeSampleRate || first < snap.FirstValidG || end > snap.PublishedG) return false;
+                // RAW live is normalized to Int16; if even one endpoint of
+                // the code domain cannot survive calibration and division,
+                // unseen samples could differ from mirror's hold-last policy.
+                for (int i = 0; i < planes.Length; i++)
+                {
+                    int p = planes[i];
+                    if (!maps[p].IsValid || !(vdiv[p] > 0) || double.IsInfinity(vdiv[p])) return false;
+                    double low = (maps[p].MapValue(short.MinValue) - position[p]) / vdiv[p];
+                    double high = (maps[p].MapValue(short.MaxValue) - position[p]) / vdiv[p];
+                    if (double.IsNaN(low) || double.IsInfinity(low) || double.IsNaN(high) || double.IsInfinity(high)) return false;
+                }
+                double t0 = snap.TimeAxis.SecondsAt(end - 1), t1 = snap.TimeAxis.SecondsAt(end - 2);
+                double tolerance = 0.125 / _activeSampleRate;
+                if (double.IsNaN(t0) || double.IsInfinity(t0) || double.IsNaN(t1) || double.IsInfinity(t1)
+                    || Math.Abs(t0 - last) > tolerance || Math.Abs(t1 - previous) > tolerance) return false;
+                int cap = (int)Math.Min((long)budget, end - first);
+                var px = new double[cap]; var py = new double[cap];
+                int count; double rate;
+                if (!session.Store.TrySnapshotSynchronizedPairThrough(snap, xp, yp, end, end - first, cap,
+                    maps[xp], maps[yp], px, py, out count, out rate) || rate != _activeSampleRate) return false;
+                for (int i = 0; i < count; i++)
+                {
+                    px[i] = (px[i] - position[xp]) / vdiv[xp]; py[i] = (py[i] - position[yp]) / vdiv[yp];
+                    // Any missing/nonfinite value may differ from mirror's
+                    // hold-last behavior. Fall back, rather than invent parity.
+                    if (double.IsNaN(px[i]) || double.IsInfinity(px[i]) || double.IsNaN(py[i]) || double.IsInfinity(py[i])) return false;
+                }
+                if (session.RejectedFrames != 0 || session.CompatibilityRejectedFrames != 0 || session.FaultCount != 0
+                    || session.SampleIndexEstimated || !_chanCfg[xch].IsUnchangedPassthroughSettings(settings[xp])
+                    || !_chanCfg[ych].IsUnchangedPassthroughSettings(settings[yp])) return false;
+                if (count != cap) { Array.Resize(ref px, count); Array.Resize(ref py, count); }
+                xs = px; ys = py; return true;
+            }
+            catch (Exception ex)
+            {
+                _planarDirectSettings = null;
+                Log.Warn("Direct planar X-Y disabled after error; using mirror: " + ex.Message);
+                return false;
+            }
+        }
+
         private void RenderXy()
         {
             if (!_triggerMode) RefreshRollingDisplayWindow();
             if (_runPlanarLive && HasDeviceIndexIntegrityAnomaly())
             {
+                _planarDirectXyActive = false;
                 ScopeChart.ClearLiveXyData(0);
                 if (DisplayHint != null) DisplayHint.Text = "X-Y unavailable: planar sample index is estimated or ingress is incomplete.";
                 return;
@@ -20223,7 +20320,9 @@ namespace Enf.OcsFFT.App.Views
             }
             double[] px, py;
             long xyWindow = Math.Max(2, (long)_displayWindowSamples);
-            bool drew = ScopeChart.TrySnapshotXyPair(xch, ych, xyWindow, budget, out px, out py);
+            bool directXy = TrySnapshotDirectPlanarXy(xch, ych, xyWindow, budget, out px, out py);
+            _planarDirectXyActive = directXy;
+            bool drew = directXy || ScopeChart.TrySnapshotXyPair(xch, ych, xyWindow, budget, out px, out py);
             // R282at-B54 (the witness video's frozen pair): the census
             // carries the call's own numbers — xyw= the window used, xyg=
             // the chart's guard bits (4=uniform, 8=linear, 32=span,
@@ -20232,7 +20331,7 @@ namespace Enf.OcsFFT.App.Views
             // static path and an exact-port simulation yield n=window
             // there, so the next session's line names the guard itself.
             _xyCensusWindow = xyWindow;
-            _xyCensusGuard = ScopeChart.LastXyGuardBits;
+            _xyCensusGuard = directXy ? 512 : ScopeChart.LastXyGuardBits;
             _xyCensusN = drew && px != null ? px.Length : 0;
             if (!drew)
             {

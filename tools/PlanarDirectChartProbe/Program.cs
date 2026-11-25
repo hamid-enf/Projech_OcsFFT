@@ -102,9 +102,11 @@ internal static class Program
             && chart.Value(0, 0) == before && chart.Invalidations == invalidations;
         Console.WriteLine((ok ? "PASS" : "FAIL") + ": extracted chart handoff, channel mapping, gap handling, copy ownership, frozen grid; fake WPF state only");
         bool gate = GateTests.Run();
-        bool baseline = GateTests.RunConcurrent(false);
-        bool concurrent = GateTests.RunConcurrent(true);
-        return ok && gate && baseline && concurrent ? 0 : 1;
+        bool xy = XyTests.Run();
+        bool baseline = GateTests.RunConcurrent(0);
+        bool concurrent = GateTests.RunConcurrent(1);
+        bool concurrentXy = GateTests.RunConcurrent(2);
+        return ok && gate && xy && baseline && concurrent && concurrentXy ? 0 : 1;
     }
     private static void Append(PlanarAcquisitionStore store, int start, int count)
     {

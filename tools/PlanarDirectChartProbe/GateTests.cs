@@ -11,6 +11,9 @@ namespace Enf.OcsFFT.App.Controls
     {
         public const int LineCount = 7;
         public readonly ChartHarness Inner = new ChartHarness();
+        public readonly XyChartHarness Xy = new XyChartHarness();
+        public bool TryGetDirectPlanarXyWindow(int x, int y, long window, out long first, out long end, out double last, out double previous)
+        { return Xy.TryGetDirectPlanarXyWindow(x, y, window, out first, out end, out last, out previous); }
         public long StreamBackwardChunkDrops() { return 0; }
         public bool TryGetDirectPlanarPass(int mask, out long end, out double last, out double previous)
         { return Inner.TryGetDirectPlanarPass(mask, out end, out last, out previous); }
@@ -50,6 +53,9 @@ internal sealed class ScopeGateHarness
     private double XPosSeconds(int channel) { return Pos[channel]; }
     private static string CombineStopAccountingHint(string a, string b) { return a + b; }
     public bool Render(double span) { return TryRenderDirectPlanarWindow(span); }
+    public bool IntegrityAnomaly() { return HasDeviceIndexIntegrityAnomaly(); }
+    public bool DirectXy(int x, int y, long window, int budget, out double[] xs, out double[] ys)
+    { return TrySnapshotDirectPlanarXy(x, y, window, budget, out xs, out ys); }
     public void SetState(bool active) { SetPlanarDirectDisplayState(active); }
     public bool NeedsRefresh() { return DirectPlanarStateNeedsRefresh(); }
     // INSERT_GATE_METHODS
@@ -110,7 +116,7 @@ internal static class GateTests
         Console.WriteLine((ok ? "PASS" : "FAIL") + ": extracted Scope gate activation, fallback, uncertain axis, history, channel skew/mode/settings; fake UI only");
         return ok;
     }
-    public static bool RunConcurrent(bool direct)
+    public static bool RunConcurrent(int mode)
     {
         const double rate = 2000000;
         var device = new SyntheticCounterDevice(SampleCodeFormat.Int16, SyntheticWaveformKind.MonotonicCounter, true);
@@ -156,7 +162,33 @@ internal static class GateTests
             }
             double now = clock.Elapsed.TotalSeconds;
             peakDebt = Math.Max(peakDebt, device.PacedBacklogSamples);
-            if (direct && now >= nextDraw && next[0] > 4 && next[1] > 4)
+            if (mode == 2 && now >= nextDraw && next[0] > 4 && next[1] > 4)
+            {
+                nextDraw = now + 1.0 / 30.0; attempts++;
+                long xstart = Math.Max(0, next[0] - 1048576), ystart = Math.Max(0, next[1] - 1048576);
+                long end = Math.Min(next[0], next[1]);
+                long first = Math.Max(Math.Max(xstart, ystart), end - 200000);
+                gate.ScopeChart.Xy.SetPair(session.Store.TimeAxis, xstart, next[0], ystart, next[1], 1.0 / rate);
+                double[] xs, ys; long t0 = Stopwatch.GetTimestamp();
+                bool rendered = gate.DirectXy(0, 1, 200000, 4096, out xs, out ys);
+                long duration = Stopwatch.GetTimestamp() - t0;
+                renderTicks += duration; maxRenderTicks = Math.Max(maxRenderTicks, duration);
+                if (rendered)
+                {
+                    frames++;
+                    long length = end - first; long cap = Math.Min(4096, length);
+                    long stride = 1 + (length - 1) / cap;
+                    for (int i = 0; i < xs.Length; i += 32)
+                    {
+                        long g = first + i * stride;
+                        double x = (SyntheticCounterDevice.ExpectedCounterInt16(g, 0) * (1.65 / 32768.0) - gate._planarDirectPosition[0]) / gate._planarDirectVdiv[0];
+                        double y = (SyntheticCounterDevice.ExpectedCounterInt16(g, 1) * (1.65 / 32768.0) - gate._planarDirectPosition[1]) / gate._planarDirectVdiv[1];
+                        if (g >= end || Math.Abs(xs[i] - x) > 1e-12 || Math.Abs(ys[i] - y) > 1e-12) mismatches++;
+                        chartChecks += 2;
+                    }
+                }
+            }
+            else if (mode == 1 && now >= nextDraw && next[0] > 4 && next[1] > 4)
             {
                 nextDraw = now + 1.0 / 30.0; attempts++;
                 long end = Math.Max(next[0], next[1]);
@@ -218,14 +250,14 @@ internal static class GateTests
         double finalDebt = device.PacedBacklogSamples;
         long produced = session.Store.TotalAppendedSamplesPerChannel;
         device.Stop(); bool stopped = pump.StopAndWait(5000);
-        ok = ok && stopped && (!direct || (frames > 0 && chartChecks > 0)) && mismatches == 0
+        ok = ok && stopped && (mode == 0 || (frames > 0 && chartChecks > 0)) && mismatches == 0
             && session.FaultCount == 0 && session.RejectedFrames == 0 && session.CompatibilityRejectedFrames == 0;
         for (int ch = 0; ch < 2; ch++) ok = ok && taps[ch].OverflowDroppedSamples == 0
             && stages[ch].OverflowDroppedSamples == 0 && stages[ch].LiveWindowDropped == 0 && !stages[ch].PumpFaulted;
         Console.WriteLine("{0}: synthetic 2 MS/s/ch, {1}, {2:F3} s: observed {3:F3} MS/s/ch; peak/final source debt {4:F0}/{5:F0}; {6}/{7} frames, {8} drain values, {9} chart values checked, {10} mismatches",
-            ok ? "PASS" : "FAIL", direct ? "compatibility pump + extracted direct handoff" : "compatibility pump only (no mirror rendering)", elapsed,
+            ok ? "PASS" : "FAIL", mode == 1 ? "compatibility pump + extracted direct chart" : mode == 2 ? "compatibility pump + extracted direct XY" : "compatibility pump only (no mirror rendering)", elapsed,
             produced / elapsed / 1e6, peakDebt, finalDebt, frames, attempts, values, chartChecks, mismatches);
-        if (direct) Console.WriteLine("  gate+frame+array copy avg {0:F3} ms, max {1:F3} ms (includes scheduling, point and envelope); fake chart anchors, no WPF/device/disk",
+        if (mode != 0) Console.WriteLine("  gate+snapshot+copy avg {0:F3} ms, max {1:F3} ms (scheduling included); fake mirror anchors, no WPF/device/disk",
             1000.0 * renderTicks / Stopwatch.Frequency / Math.Max(attempts, 1), 1000.0 * maxRenderTicks / Stopwatch.Frequency);
         session.Dispose(); for (int ch = 0; ch < 2; ch++) { stages[ch].Dispose(); taps[ch].Dispose(); }
         pump.Dispose(); device.Dispose(); return ok;

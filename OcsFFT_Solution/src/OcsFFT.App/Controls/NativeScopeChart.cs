@@ -2205,6 +2205,42 @@ namespace Enf.OcsFFT.App.Controls
             }
         }
 
+        /// <summary>Freeze a conservative common mirror window for the
+        /// optional planar X-Y reader. A locally introduced mirror gap is
+        /// not necessarily present in the planar ledger, so only one-epoch,
+        /// same-axis, unskewed pairs can use this observation.</summary>
+        public bool TryGetDirectPlanarXyWindow(int xLine, int yLine, long windowSamples,
+            out long firstIndex, out long endExclusive, out double lastTime, out double previousTime)
+        {
+            firstIndex = endExclusive = 0; lastTime = previousTime = double.NaN;
+            if (xLine == yLine || xLine < 0 || yLine < 0 || xLine >= LineCount || yLine >= LineCount || windowSamples < 2)
+                return false;
+            int first = Math.Min(xLine, yLine), second = Math.Max(xLine, yLine);
+            lock (_mirrorGates[first]) lock (_mirrorGates[second])
+            {
+                if (!_gridUniform[xLine] || !_gridUniform[yLine] || _gridLinear[xLine] || _gridLinear[yLine]
+                    || _mirrorY[xLine] == null || _mirrorY[yLine] == null
+                    || _mirrorEpochs[xLine].Count != 1 || _mirrorEpochs[yLine].Count != 1
+                    || _lineSkewSeconds[xLine] != 0 || _lineSkewSeconds[yLine] != 0
+                    || !object.ReferenceEquals(_lineTimeAxes[xLine], _lineTimeAxes[yLine])) return false;
+                double xDx = _gridDx[xLine], yDx = _gridDx[yLine];
+                if (!(xDx > 0) || !(yDx > 0) || double.IsInfinity(xDx) || double.IsInfinity(yDx)
+                    || Math.Abs(xDx - yDx) > Math.Min(xDx, yDx) * 1e-6) return false;
+                long lo, end;
+                if (!Enf.OcsFFT.Core.Signals.StreamDrain.TryCommonPairWindow(_mirrorStart[xLine], _gridTotal[xLine],
+                    _mirrorStart[yLine], _gridTotal[yLine], windowSamples, out lo, out end)) return false;
+                lo = Math.Max(lo, Math.Max(_mirrorEpochs[xLine][0].Start, _mirrorEpochs[yLine][0].Start));
+                if (end - lo < 2) return false;
+                var axis = _lineTimeAxes[xLine].GetSnapshot();
+                if (axis.Count != 1) return false;
+                double last = axis.SecondsAt(end - 1), previous = axis.SecondsAt(end - 2);
+                if (double.IsNaN(last) || double.IsInfinity(last) || double.IsNaN(previous)
+                    || double.IsInfinity(previous) || !(last > previous)) return false;
+                firstIndex = lo; endExclusive = end; lastTime = last; previousTime = previous;
+                return true;
+            }
+        }
+
         public bool TrySnapshotXyPair(int xLine, int yLine, long windowSamples, int budget, out double[] xs, out double[] ys)
         {
             double ignoredRate;

@@ -65,12 +65,24 @@ def main():
     if vertical_guards(scope.replace('if (_running) _planarDirectSettings = null;', '', 2)):
         raise ValueError('vertical-retirement mutation survived')
     print('PASS: opt-in wiring and fallback static guards, with negative controls (not WPF)', flush=True)
-    gate_methods = '\n'.join(method(scope, s) for s in ('private bool TryRenderDirectPlanarWindow(', 'private void SetPlanarDirectDisplayState(', 'private bool DirectPlanarStateNeedsRefresh('))
+    gate_methods = '\n'.join(method(scope, s) for s in ('private bool TryRenderDirectPlanarWindow(', 'private void SetPlanarDirectDisplayState(', 'private bool DirectPlanarStateNeedsRefresh(', 'private bool TrySnapshotDirectPlanarXy(', 'private bool HasDeviceIndexIntegrityAnomaly('))
     gate_source = out / 'scope_gate_harness.cs'
     gate_source.write_text((ROOT / 'tools/PlanarDirectChartProbe/GateTests.cs').read_text().replace('// INSERT_GATE_METHODS', gate_methods))
+    xy_source = out / 'xy_harness.cs'
+    xy_source.write_text((ROOT / 'tools/PlanarDirectChartProbe/XyTests.cs').read_text().replace(
+        '// INSERT_XY_CHART_METHOD', method(chart, 'public bool TryGetDirectPlanarXyWindow(')))
+    xy_render = method(scope, 'private void RenderXy(')
+    def xy_wiring(text):
+        return ('bool directXy = TrySnapshotDirectPlanarXy(' in text
+                and 'directXy || ScopeChart.TrySnapshotXyPair(' in text
+                and text.index('HasDeviceIndexIntegrityAnomaly()') < text.index('TrySnapshotDirectPlanarXy(')
+                and 'if (!drew)' in text and 'ScopeChart.ClearLiveXyData(0)' in text)
+    if not xy_wiring(xy_render): raise ValueError('direct XY integrity/fallback wiring missing')
+    if xy_wiring(xy_render.replace('directXy || ScopeChart.TrySnapshotXyPair(', 'ScopeChart.TrySnapshotXyPair(', 1)):
+        raise ValueError('direct XY fallback mutation survived')
     dll = out / 'PlanarDirectChartProbe.dll'
     refs = ['-r:' + str(x) for x in sorted(runtime.glob('*.dll'))] + ['-r:' + str(pathlib.Path(a.core).resolve())]
-    subprocess.run([a.dotnet, a.csc, '-nologo', '-langversion:7.3', '-target:exe', '-out:' + str(dll)] + refs + [str(src), str(gate_source)], check=True)
+    subprocess.run([a.dotnet, a.csc, '-nologo', '-langversion:7.3', '-target:exe', '-out:' + str(dll)] + refs + [str(src), str(gate_source), str(xy_source)], check=True)
     (out / 'PlanarDirectChartProbe.runtimeconfig.json').write_text(json.dumps({'runtimeOptions': {'tfm': 'netcoreapp3.1', 'framework': {'name': 'Microsoft.NETCore.App', 'version': runtime.name}}}))
     core = pathlib.Path(a.core).resolve()
     if core.parent != out:
