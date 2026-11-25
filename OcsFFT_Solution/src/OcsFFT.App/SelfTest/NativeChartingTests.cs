@@ -96,9 +96,48 @@ namespace Enf.OcsFFT.App
             SharedAdcMirrorPhase();
             UniformStaticBuckets();
             AutoSweepBounds();
+            SharedTimeAxisCursor();
             LiveFftSnapshotOwnership();
             NativeHeatmapFacade();
             MeasuredAuditInputs();
+        }
+
+        private static void SharedTimeAxisCursor()
+        {
+            var axis = new Enf.OcsFFT.Core.Signals.SharedTimeAxis();
+            axis.Seed(1000, 0.001);
+            axis.Break(2000, 0.002);
+            axis.Break(4000, 0.0005);
+            Enf.OcsFFT.Core.Signals.SharedTimeAxisSnapshot snapshot = axis.GetSnapshot();
+
+            int hint = -1;
+            bool ascending = true;
+            for (long index = 1000; index <= 6000; index++)
+            {
+                if (snapshot.SecondsAt(index) != snapshot.SecondsAt(index, ref hint))
+                {
+                    ascending = false;
+                    break;
+                }
+            }
+
+            // Reuse a cursor after a backwards seek and then cross both
+            // breakpoints again. A stale hint must fall back to the exact
+            // segment lookup rather than extrapolating the wrong rate.
+            long[] probes = { 6000, 4000, 3999, 2000, 1999, 1000, 999, 2000, 4000, 6000 };
+            bool nonMonotonic = true;
+            for (int i = 0; i < probes.Length; i++)
+            {
+                long index = probes[i];
+                if (snapshot.SecondsAt(index) != snapshot.SecondsAt(index, ref hint))
+                {
+                    nonMonotonic = false;
+                    break;
+                }
+            }
+
+            CoreSelfTest.Check(ascending && nonMonotonic,
+                "shared time-axis cursor is bit-identical across rate breakpoints and backwards seeks");
         }
 
         private static void UniformStaticBuckets()
