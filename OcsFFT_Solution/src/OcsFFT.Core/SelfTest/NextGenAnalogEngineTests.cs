@@ -35,6 +35,7 @@ namespace Enf.OcsFFT.Core
             CheckSessionDisposeInFlight();
             CheckSessionFaultContainment();
             CheckPlanarCompatibilityTaps();
+            CheckPlanarCompatibilityOversizedFrame();
             CheckPlanarCompatibilityTriggered();
             CheckMixedWidthCompatibility();
             CheckNormalizedByteRecording();
@@ -1180,6 +1181,35 @@ namespace Enf.OcsFFT.Core
                 && uncertain.CompatibilityRejectedFrames == 0 && tap.PlanarIngressIncomplete && tap.IndexIntegrityAnomaly;
             uncertain.Dispose(); tap.Dispose();
             SelfTest.Check(ok, "planar-backed device taps match direct calibrated samples and preserve shared clock and wire gaps; uncertain indices remain visible and marked");
+        }
+
+        private static void CheckPlanarCompatibilityOversizedFrame()
+        {
+            // A raw frame may fit the store but exceed the bounded legacy
+            // copy. It must not reach the tap or be silently called complete.
+            var source = new FrameTestDevice();
+            var session = new PlanarLiveSession(source, SampleCodeFormat.Int16, new int[] { 0, 1 }, 262144, null);
+            var tap = new DeviceStreamSource(source, "CH1", 1000, 32, session);
+            long offered = 0; var starts = new List<long>();
+            tap.SetRecordSink(delegate(long first, double[] data, int count) { starts.Add(first); offered += count; });
+            int tooLarge = PlanarAcquisitionStore.MaxSynchronizedDisplayPoints + 1;
+            var prefix = Frame(0, 2, 1000); prefix.ChannelIds = new string[] { "CH1", "CH2" }; source.Emit(prefix);
+            var large = Frame(2, tooLarge, 1000); large.ChannelIds = new string[] { "CH1", "CH2" }; source.Emit(large);
+            var suffix = Frame(2L + tooLarge, 2, 1000); suffix.ChannelIds = new string[] { "CH1", "CH2" }; source.Emit(suffix);
+            long startA, startB;
+            double[] a = tap.GenerateWireSegment(32, out startA);
+            double[] b = tap.GenerateWireSegment(32, out startB);
+            double rawFirst, rawLast;
+            bool retained = session.Store.TryReadRawSample(0, 2, out rawFirst) && rawFirst == 2
+                && session.Store.TryReadRawSample(1, 1L + tooLarge, out rawLast)
+                && rawLast == (short)(1001 + tooLarge);
+            bool ok = retained && session.Store.TotalAppendedSamplesPerChannel == (long)tooLarge + 4
+                && session.RejectedFrames == 0 && session.CompatibilityRejectedFrames == 1 && session.FaultCount == 0
+                && tap.PlanarIngressIncomplete && tap.GapCount == 1 && tap.GapSamples == tooLarge
+                && offered == 4 && starts.Count == 2 && starts[0] == 0 && starts[1] == 2L + tooLarge
+                && startA == 0 && a.Length == 2 && startB == 2L + tooLarge && b.Length == 2;
+            tap.SetRecordSink(null); tap.Dispose(); session.Dispose();
+            SelfTest.Check(ok, "oversized planar compatibility frame is refused and its missing tap/record span remains visible");
         }
 
         private static void CheckPlanarCompatibilityTriggered()

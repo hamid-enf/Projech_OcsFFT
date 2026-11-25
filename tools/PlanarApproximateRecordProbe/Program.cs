@@ -15,11 +15,13 @@ internal static class Program
     private static int Main(string[] args)
     {
         double rate, seconds;
-        if (args.Length != 3 || !double.TryParse(args[0], NumberStyles.Float, CultureInfo.InvariantCulture, out rate)
+        int stallMs = 0;
+        if ((args.Length != 3 && args.Length != 4) || !double.TryParse(args[0], NumberStyles.Float, CultureInfo.InvariantCulture, out rate)
             || !double.TryParse(args[1], NumberStyles.Float, CultureInfo.InvariantCulture, out seconds)
-            || !(rate >= 1) || double.IsInfinity(rate) || !(seconds >= 2 && seconds <= 3600))
+            || !(rate >= 1) || double.IsInfinity(rate) || !(seconds >= 2 && seconds <= 3600)
+            || (args.Length == 4 && (!int.TryParse(args[3], out stallMs) || stallMs < 0 || stallMs > 1000)))
         {
-            Console.Error.WriteLine("Usage: dotnet run --project tools/PlanarApproximateRecordProbe -c Release -- <samples/s/channel> <seconds 2..3600> <new-file>");
+            Console.Error.WriteLine("Usage: dotnet run --project tools/PlanarApproximateRecordProbe -c Release -- <samples/s/channel> <seconds 2..3600> <new-file> [first-frame-stall-ms 0..1000]");
             return 2;
         }
         if (File.Exists(args[2])) { Console.Error.WriteLine("Refusing to overwrite existing file."); return 2; }
@@ -49,7 +51,41 @@ internal static class Program
         double[][] buffer = { new double[4096], new double[4096] };
         int gc0 = GC.CollectionCount(0), gc1 = GC.CollectionCount(1), gc2 = GC.CollectionCount(2);
         double peakDebt = 0;
+        // SyntheticCounterDevice emits synchronously on one producer thread;
+        // this observer is subscribed after the session and sees its counters
+        // after each frame. Keep only bounded details and do not retain buffers.
+        long frames = 0, oversized = 0, rejectedOversized = 0, rejectedOther = 0;
+        int maximumFrame = 0, detailsCount = 0;
+        long previousRejected = 0;
+        long[] rejectedStarts = new long[8];
+        int[] rejectedSizes = new int[8];
+        double[] rejectedSeconds = new double[8];
         var clock = Stopwatch.StartNew();
+        device.PlanarDataAvailable += delegate(object sender, PlanarFrameEventArgs e)
+        {
+            int count = e.Group.SampleCount;
+            frames++;
+            if (count > maximumFrame) maximumFrame = count;
+            bool large = count > PlanarAcquisitionStore.MaxSynchronizedDisplayPoints;
+            if (large) oversized++;
+            long rejected = session.CompatibilityRejectedFrames;
+            if (rejected > previousRejected)
+            {
+                if (large) rejectedOversized++; else rejectedOther++;
+                if (detailsCount < rejectedStarts.Length)
+                {
+                    rejectedStarts[detailsCount] = e.Group.FirstSampleIndex;
+                    rejectedSizes[detailsCount] = count;
+                    rejectedSeconds[detailsCount] = clock.Elapsed.TotalSeconds;
+                    detailsCount++;
+                }
+            }
+            previousRejected = rejected;
+            // Opt-in fault injection: deliberately delay the producer after
+            // its first frame. The next accumulated burst may exceed the copy
+            // limit. This is not a model of UDP or board scheduling.
+            if (frames == 1 && stallMs > 0) Thread.Sleep(stallMs);
+        };
         pump.Start(); device.Start();
         while (clock.Elapsed.TotalSeconds < seconds)
         {
@@ -92,6 +128,12 @@ internal static class Program
             taps[0].OverflowDroppedSamples, taps[1].OverflowDroppedSamples, stages[0].OverflowDroppedSamples,
             stages[1].OverflowDroppedSamples, stages[0].LiveWindowDropped, stages[1].LiveWindowDropped,
             session.RejectedFrames, session.CompatibilityRejectedFrames, session.FaultCount);
+        Console.WriteLine("frames={0}, max size={1}, over copy limit {2}={3}; rejected oversized/other={4}/{5}; injected producer stall={6}ms",
+            frames, maximumFrame, PlanarAcquisitionStore.MaxSynchronizedDisplayPoints, oversized,
+            rejectedOversized, rejectedOther, stallMs);
+        for (int i = 0; i < detailsCount; i++)
+            Console.WriteLine("compatibility rejection {0}: t={1:F3}s first={2} count/ch={3}",
+                i + 1, rejectedSeconds[i], rejectedStarts[i], rejectedSizes[i]);
         Console.WriteLine("peak/final paced debt {0:F0}/{1:F0}; GC gen0/1/2 {2}/{3}/{4}", peakDebt, finalDebt,
             GC.CollectionCount(0) - gc0, GC.CollectionCount(1) - gc1, GC.CollectionCount(2) - gc2);
         Console.WriteLine("disk written/read={0}/{1} dropped={2} faults={3} holes={4}", recorder.WrittenSamples, recordedSamples, recorder.DroppedSamples, recorder.WriteFaults, recorder.Holes);

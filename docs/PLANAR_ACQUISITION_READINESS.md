@@ -843,8 +843,10 @@ respectively. These remain lexical checks, not proof of runtime teardown.
 ### Compatibility allocation experiment (not shipped)
 
 The hardware report at census R282.682 is not a complete capture: at two
-channels and 3 MS/s/channel it recorded 929 dseq gap events, estimated indices,
-and an `INCOMPLETE` ENFDEEP2 verdict. Board drop counters and the host queue's
+channels and 3 MS/s/channel it recorded 929 missing dseq positions at accepted
+forward jumps, estimated indices, and an `INCOMPLETE` ENFDEEP2 verdict. This is
+not the number of gap events or a count of lost physical samples; rejected or
+late datagrams can also contribute. Board drop counters and the host queue's
 zero drops do not prove packets reached the host receive boundary; this report
 alone does not locate the missing traffic. Neither a successful file read nor
 STOP/EOS confirms the missing physical samples or an intact tail.
@@ -869,3 +871,34 @@ one rejection and two jumps, and a second passed. These short, noisy runs do not
 establish a causal regression or a sustained rate improvement. Investigate the
 rejection sizes, frame timing and callback/ownership contract before considering
 such a change; do not reuse public event arrays without an explicit contract.
+
+#### Oversized synthetic frames and network diagnosis
+
+The paced synthetic generator can combine the accumulated sample debt after a
+stall into one frame of up to 262,144 samples. The compatibility bridge accepts
+at most 65,536 samples per frame, even when the larger raw frame fits in the
+planar store. A new core test verifies that an oversized Int16 frame is
+retained in the store but refused by the compatibility bridge; the later tap
+and exact sink see the corresponding gap and `PlanarIngressIncomplete` remains
+true. This is existing behavior, not a fix for large frames.
+
+The synthetic disk probe now reports the maximum incoming frame size and the
+first eight compatibility rejection sizes and positions. On Linux/CoreCLR 3.1,
+three sequential six-second runs at 3 MS/s/channel without an injected stall
+had one clean pass and two failures: each failing run had one oversized frame
+(127,539 and 65,662 samples respectively) and one bridge rejection. The tap
+and recorder omitted precisely that frame in each of these runs. An explicit
+60 ms synthetic producer stall generated a 245,594-sample frame and one
+rejection. Another concurrent build/probe run exited 139; the cause is not
+known and it is not counted as a pass or a rate measurement. Observing frame
+sizes and running this probe also adds work; these results do not establish
+why earlier uninstrumented runs rejected frames, nor do they diagnose the real
+board's much smaller datagrams. A zero sampled paced-debt reading after a burst
+does not show that an oversized catch-up burst did not occur.
+
+For the real board, host queue drops and socket errors cover only selected
+boundaries; the socket receive buffer read-back is a capacity, not an OS drop
+counter. The per-run high-water mark and maximum dispatch callback are
+run-wide, not necessarily simultaneous with a particular dseq jump. See
+`tools/PlanarApproximateRecordProbe/README.md` for the synthetic repro and
+`docs/UDP_RECEIVE_DIAGNOSTICS.md` for optional Windows counter snapshots.
