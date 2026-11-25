@@ -189,7 +189,7 @@ namespace Enf.OcsFFT.Transport
             // EOS is the last datagram: without a later dseq there is no
             // passive way to discover that it was lost. Probe the next
             // sequence after STOP ACK on a separate command worker. First
-            // check published EOS WITHOUT holding the reorder gate.
+            // check parser-accepted EOS WITHOUT holding the reorder gate.
             EnfEndOfSession observed = ParsedEndOfSession;
             if (observed != null && observed.Sid == sid) return;
             lock (_repairGate)
