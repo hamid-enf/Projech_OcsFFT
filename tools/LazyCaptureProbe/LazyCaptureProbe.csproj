@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net472</TargetFramework>
+    <LangVersion>7.3</LangVersion>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../OcsFFT_Solution/src/OcsFFT.Core/OcsFFT.Core.csproj" />
+    <!-- Capture-section self-tests locate these next to the runner. -->
+    <Content Include="../../OcsFFT_Solution/src/OcsFFT.Core/SelfTest/GoldenCaptures/**/*">
+      <Link>GoldenCaptures/%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+</Project>

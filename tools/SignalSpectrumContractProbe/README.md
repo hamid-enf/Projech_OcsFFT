@@ -1,0 +1,7 @@
+# Spectrum, route and levels contract — R282.511
+
+The actual spectrum synthesizer is compared with an analytic line oracle, including coherent and non-coherent repeated-table boundaries: compare the hypothetical **next** sample to sample zero, not the final stored sample. Frequencies are intentionally not quantized to FFT bins. Nonfinite frequency/amplitude/phase and overflow of the summed amplitude bound are rejected; rate division and phase reduction avoid overflowing intermediate operations for large finite inputs. This does not implement anti-aliasing or prove an analog DAC waveform.
+
+PWM samples are numeric 0/1; Pulse high/low are configurable, with 0/1 as defaults. Board DAC route planning no longer changes the B checkbox or silently rebuilds the recipe; each requested route is validated before the worker starts, and an IQ recipe can supply B without an extra ChannelB recipe. The UI explains that a repeated non-coherent spectrum can jump at the seam. Source/XML guards are not WPF execution, and the planner's pin values are not actual measurements.
+
+Using the same prerequisites and syntax as the [pair probe](../SignalPairIntegrityProbe/README.md), run `run_linux.py` and `run_mutations.py` with a new output directory each, and `python3 tools/SignalSpectrumContractProbe/test_wiring.py`. The preceding Core yielded **8/7**, then R511 **15/0**; 8/8 named compiled mutants and 5/5 negative wiring controls were caught. Planner routing and PWM/Pulse were already correct in the Core control; the UI no longer overrides routing implicitly.

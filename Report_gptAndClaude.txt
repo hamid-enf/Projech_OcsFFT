@@ -1,0 +1,641 @@
+
+
+
+
+دامنه
+
+خوانده و ممیزی شد: STFT (StftAnalyzer، StftStreamer، مسیر live اسپکتروگرام)، FftEngine، WindowFunctions، SpectrumAnalyzer، تپ FFT، ScopeTapHub، DeepRing، مسیر drain و mirror رولینگ، RenderStreamWindow، RunningMeasurements، تایمرهای Time/Div، مقدار زیر کرسر.
+خوانده نشد: مسیر تریگر، XY/فسفر/overview، DeepMeasure، recorder، mask، بیشتر ۱۳٬۲۴۰ خط اسکوپ، FftaNative، ARB و ۱۶ ماژول بخش ۴.۲. لاگ ۱۴:۴۱ داخل zip نبود، پس اعداد P-A را فقط از متن پرامپت می‌شناسم.
+
+P0
+
+P0-1: dmax هزینهٔ drain نیست
+
+شاهد: dmax از TakeDrawMaxMs() می‌آید (SimpleLineChart.xaml.cs:2925, 2969, 3001، census در OscilloscopeWindow.xaml.cs:9637). یعنی فاصلهٔ Rendering تا Rendered. در لاگ P-A هم dmax=940 تقریباً برابر fgap=1053 است.
+علت: ترد UI حدود ۱s بلاک است و tmax=1.4، pmax=0، tick=2.9 نشان می‌دهند بلاک بیرون از فازهای اندازه‌گیری‌شدهٔ tick اتفاق می‌افتد. drain را رد کردم: CopyIn یک memcpy است، DeepRing O(n) است و ثبت پنجرهٔ RunningMeasurements O(1)/نمونه. کاندیدا: رندر native سایتچارت روی HD 530 یا قحطی Dispatcher (فرضیه).
+ناسازگاری: ser=100.0k/ch با سقف 8192 bucket (OscilloscopeWindow.xaml.cs:7968، یعنی حداکثر حدود ۱۶k نقطه) نمی‌خواند.
+راه‌حل: واژه‌نامهٔ پرامپت اصلاح شود. heartbeat در Background با اندازه‌گیری تأخیر اضافه شود. spanBudget/stride/buckets در census چاپ شود.
+
+P0-2: STFT live با تغییر run یا نرخ گیج می‌شود
+
+شاهد: _liveFs فقط در شروع ست می‌شود (SpectrogramWindow.xaml.cs:407). شاخهٔ RunId جدید (:492–495) نه Reset() دارد، نه پاک‌کردن ردیف‌ها، نه fs جدید. _bufCount و FramesEmitted ادامه می‌یابند (StftStreamer.cs:255, 260، Reset در :266–269). SetStreamRate نرخ را بدون تغییر RunId عوض می‌کند (ScopeTapHub.cs:307–314) و AnnounceAcquiredRate در هر چانک صدا زده می‌شود (OscilloscopeWindow.xaml.cs:5406–5410, 7600).
+اثر: نیمه‌فریم قدیمی به run جدید می‌چسبد، محور waterfall از صفر شروع نمی‌شود و بعد از تغییر نرخ محور فرکانس و زمان با fs کهنه برچسب می‌خورد. شاخهٔ RunId مطمئن است؛ تغییر نرخ بدون RunId محتمل است (اینکه اسکوپ هنگام تغییر mode ران را restart می‌کند یا نه را نخواندم).
+راه‌حل: در هر دو حالت streamer جدید با fs تازه بساز، ردیف‌ها را پاک کن و BeginStream را دوباره صدا بزن.
+P1
+
+P1-3: drop نمونه streamer را flush نمی‌کند.
+
+شاهد: SpectrogramWindow.xaml.cs:509 فقط _liveDropped را جمع می‌کند. ReadNew هم بی‌صدا از oldest می‌پرد و شمارش نمی‌کند (ScopeTapHub.cs:105–106).
+اثر: فریمی که از وسط شکاف رد شود spike پهن‌باند می‌سازد و محور زمان فشرده می‌شود.
+راه‌حل: StftStreamer.Gap(dropped) با _bufCount=0 و dropped/hop ردیف خالی.
+
+P1-4: تپ FFT/STFT از wire hole خبر ندارد.
+
+شاهد: FeedChunk (ScopeTapHub.cs:329) پیش از منطق hole صدا زده می‌شود (حدود OscilloscopeWindow.xaml.cs:7595). mirror شکاف را NaN می‌کند، تپ نه.
+اثر: بلوک FFT یا فریم STFT روی hole دوخته می‌شود و splatter و spur کاذب می‌سازد (با P-E مرتبط).
+راه‌حل: فقط متادیتا، نه مسیر داده‌ای موازی: GapSeq و اندیس آخرین gap در تپ. SnapshotLatest طول «پس از آخرین gap» را برگرداند و STFT از Gap() استفاده کند.
+
+P1-5: _liveBusy پس از exception برای همیشه true می‌ماند.
+
+شاهد: Task.Run در SpectrogramWindow.xaml.cs:516–539 بدون try/finally.
+راه‌حل: try/finally که flag را در Dispatcher ریست کند. احتمال وقوع پایین است.
+
+P1-6: بافر ۱۰۰ms و تایمر UI نمونه می‌ریزند.
+
+شاهد: :419 (fs·0.1+4096)، تایمر :462–468، شرط drop :509.
+اثر: با stall ۵۰۰ms (P-A) در 100 kS/s حدود ۳۶k نمونه از ۵۰k ریخته می‌شود.
+راه‌حل: حلقهٔ خواندن در خود Task تا رسیدن به Written، بافر ≥ ۱ ثانیه.
+
+P1-7: xyg=1 احتمالاً از clamp کمبو می‌آید.
+
+شاهد: معنی بیت در OscilloscopeWindow.xaml.cs:7379–7383 (۱ یعنی «همان خط»). clampهای SelectedXy*Channel حدود :10012–10020.
+علت: وقتی SelectedIndex=-1 شود هر دو کمبو ۰ می‌شوند. سقف بالا فقط روی Y است. ItemsSource کمبوها را نخواندم.
+راه‌حل: برای <0 آخرین مقدار معتبر برگردد؛ یک helper مشترک بنویس.
+
+R3-1: deskew زنده روی mirror اثر درست ندارد.
+
+شاهد: OscilloscopeWindow.xaml.cs:2226–2227 (نوشتن _chanSkew)، :7724 (feed). SimpleLineChart.xaml.cs:3603 (تلورانس 0.5·dx) و :3617–3627 (backward-drop).
+اثر: تغییر زیر نیم‌نمونه (کمتر از ۵ µs در 100 kS/s و ۰٫۵ µs در 1 MS/s) هیچ اثری ندارد. تغییر مثبت بزرگ‌تر NaN-seam جعلی می‌سازد. تغییر منفی بزرگ‌تر چانک‌ها را به‌اندازهٔ |δ| ثانیه دور می‌ریزد. متن نامعتبر (مثل «−») یک لحظه skew را صفر می‌کند.
+راه‌حل: _lineSkew[line] جدا در چارت که هنگام خواندن اضافه شود، یا پرچم RebaseNext برای epoch عمدی. اثر روی بنچ باید تأیید شود.
+
+R3-2: /D و /2 با truncation.
+
+شاهد: OscilloscopeWindow.xaml.cs:7720–7721, 7755–7756.
+اثر: پس از hole با D>1 یا HighRes، اندیس تا یک نمونه خطا می‌گیرد و می‌تواند epoch جعلی یا backward-drop بسازد (محتمل).
+راه‌حل: گرد کردن به‌جای truncation، یا چاپ wireStart % D در دیاگ.
+
+R8-1: چهار فیلد در snapshot نیستند.
+
+شاهد: DrainInputs (:293–302) فقط Vdiv، Position، XOffset، Visible، Math، XyX/XyY و DisplayMode را دارد. _decimFactor، _acquireMode، _activeSampleRate، _sincFactor ساده‌اند (:453, :501, :639, :661) و مستقیم خوانده می‌شوند (:7720–7721).
+اثر: هنگام تغییر mode/نرخ، یک چانک با D جدید و نرخ قدیم (یا برعکس) تفسیر می‌شود و به epoch جعلی یا drop می‌رسد. روی x64 خطر اصلی tearing بین فیلدهاست.
+راه‌حل: چهار مقدار را در DrainInputs بگذار (همان قانون ۲ بخش B).
+
+R4-1: bucketها به لبهٔ متحرک پنجره چسبیده‌اند.
+
+شاهد: SimpleLineChart.xaml.cs:819, 838 (b=(xv−left)/bucketSpan) و :860–865 (X در لبهٔ چپ bucket).
+اثر: با هر rewrite مرزها جابه‌جا می‌شوند و پوش min/max می‌لرزد (R71 حفظ می‌شود). X جفت تا نصف bucket (حدود ۳۰ µs در ۵۰۰ms) جابه‌جاست.
+راه‌حل: شبکهٔ مطلق: bBase=floor(left/bucketSpan)، b=floor(xv/bucketSpan)−bBase. golden تست‌ها باید به‌روز شوند.
+
+R4-2: فولد نمونه‌به‌نمونه روی UI.
+
+شاهد: :834–848 (یک تقسیم اعشاری برای هر نمونه) و مسیر sinc :803–830. pmax تا ۲۱٫۹ms از متن پرامپت.
+راه‌حل: با شبکهٔ مطلق هر bucket دقیقاً stride نمونه است؛ از Vector<double> برای Min/Max استفاده کن (برآورد ۴ تا ۸ برابر، اندازه‌گیری نشده). فولد (:745–867) فقط به snapshot دست می‌زند، پس می‌شود روی worker اجرا شود و فقط Append روی UI بماند (ریسک B8).
+
+R5-1: فرکانس از میانهٔ فاصلهٔ صحیح نمونه.
+
+شاهد: RunningMeasurements.cs:696–717 (خط :715)، :726–757، عبورها :837–845 بدون درون‌یابی زیرنمونه.
+اثر: دورهٔ ۱۰٫۴ نمونه‌ای میانهٔ ۱۰ می‌دهد (خطای ≈۳٫۸٪)؛ برای ۳۳ kHz در 100 kS/s خطا ده‌ها درصد.
+راه‌حل: (k−1)/(آخرین_عبور−اولین_عبور) روی عبورهای هم‌پنجره، یا میانهٔ فاصله‌های چنددوره‌ای.
+
+R5-2: پنجرهٔ آمار سقف ۱M نمونه دارد.
+
+شاهد: RunningMeasurements.cs:236, 495.
+اثر: در 1 MS/s فقط ۱ ثانیه (در 100 kS/s ده ثانیه) و بدون نشانه برای کاربر. پنجرهٔ نمایش 10×Time/Div است (OscilloscopeWindow.xaml.cs:1788).
+راه‌حل: سقف را با حالت segment بالا ببر (حافظه حدود ۴MB برای 10⁸ نمونه) یا طول واقعی را در readout بنویس.
+
+R7-1: THD با دامنهٔ bin خام.
+
+شاهد: SpectrumAnalyzer.cs:643 (مخرج peak خام از :552–559)، هارمونیک تک‌bin در :634–641، تصحیح فقط برای Parabolic در FundamentalAmplitude (:615–620).
+اثر: scalloping (Hann تا ۱٫۴ dB، مستطیلی تا ۳٫۹ dB) صورت و مخرج را متفاوت می‌زند و THD تا حدود ±۱۵٪ نسبی جابه‌جا می‌شود (برآورد جدولی).
+راه‌حل: توان را روی ±ENBW جمع کن (EnbwBins موجود است) یا دامنهٔ درون‌یابی‌شده را برای هر دو به کار ببر.
+
+R6-1: کرسر همیشه خطی است.
+
+شاهد: SimpleLineChart.xaml.cs:3755.
+اثر: با sinc روشن، مقدار کرسر روی قلهٔ بین‌نمونه‌ای با خط رسم‌شده نمی‌خواند.
+راه‌حل: همان SincReconstruct یا تغییر نام به «raw (linear)».
+P2 (خلاصه)
+P2-8: StftAnalyzer.cs:118 همیشه CG پنجرهٔ نام‌دار را می‌گیرد حتی با customWindow (:125–129)، ولی streamer میانگین را می‌گیرد (StftStreamer.cs:119–125). دامنهٔ batch با customWindow غلط است و با streamer «bit-identical» نیست. در SpectrogramWindow کالر پیدا نکردم.
+P2-9: CellDb با Math.Floor برای bin (StftAnalyzer.cs:236–237) به‌جای round؛ مثلاً ۱۹۵۰ Hz با bw=976.56 به bin 1 می‌رود نه 2. زمان فریم به شروع فریم نگاشت می‌شود (:197)؛ داده N/2 بعد از برچسب است.
+P2-10: UpdateWindow در هر keystroke کل پنجره را روی UI می‌سازد (SpectrogramWindow.xaml.cs:1134 ← StftStreamer.cs:177–181). debounce ۱۵۰ms پیشنهاد می‌شود.
+P2-11: RealForward (FftEngine.cs:81) هیچ کالر غیرتستی ندارد؛ STFT/FFT از Forward با im=0 استفاده می‌کنند (StftAnalyzer.cs:180). مسیر real-FFT حدود ۲× محاسبه کمتر دارد (ریسک: golden).
+R3-3: حلقهٔ % زیر gate در SimpleLineChart.xaml.cs:3657. دو Array.Copy کافی است.
+R4-3: new double[pts] هنگام تغییر pts (:747–752، LOH برای pts≥۱۰٫۶k). در حالت پایدار قانون اپسیلون جلویش را می‌گیرد.
+R4-4: BeginStreamRenderPass همهٔ gateها را تا پایان فولد نگه می‌دارد (:550–579، OscilloscopeWindow.xaml.cs:8040–8075) در حالی که snapshot زیر gate کپی می‌شود. نیاز به بازبینی B16 دارد.
+R5-3: SetRecordWindow با تغییر Time/Div کل تاریخچه را پاک می‌کند (RunningMeasurements.cs:497–506)، پس Vpp/Mean/RMS تا W ثانیه ناقص‌اند.
+R5-4: مجموع‌های لغزان با جمع/تفریق (:895–898)؛ باقی‌ماندهٔ گرد کردن بعد از گذار kV حدود µV (برآورد).
+R7-2: NoiseFloorDb میانهٔ dB است (SpectrumAnalyzer.cs:655–661)، حدود ۱٫۶ dB زیر میانگین توان؛ sort هر فریم.
+R7-3 تا R7-5 (در مسیر زنده نیستند): FftPeakDetector.Detect، FftHarmonics.Extract و FftMetrics در تولید فراخوانی ندارند. حذف قله به ترتیب bin است نه دامنه (FftPeakDetector.cs:146–156)، قلهٔ Nyquist هرگز local-max نیست (:85)، هارمونیک بدون گیت نویز است (FftHarmonics.cs:117–131).
+R8-2: OnWindowClosed (:13190–13207) تایمرهای settle/dwell/rearm را متوقف نمی‌کند، و _deviceTeardown.Wait(5000) (:13198) تا ۵ ثانیه UI را قفل می‌کند.
+R8-3: _streamTimer و تایمر FFT هر دو Normalاند (:1264)؛ می‌توانند رندر را گرسنه کنند (فرضیه، اثبات‌نشده).
+تبرئه شد
+
+DeepRing؛ حساب ReadNew؛ فرمول فریم 1+(L−N)/hop (StftAnalyzer.cs:116)؛ مقیاس DC/Nyquist (:187، SpectrumAnalyzer.cs:537–539)؛ پنجره‌های کسینوسی دوره‌ای با ضرایب static؛ hop در streamer؛ خطای twiddle حدود −۲۰۴ dB؛ snapshot و کپی ring (SimpleLineChart.xaml.cs:726–741)؛ منطق Schmitt (RunningMeasurements.cs:830–858)؛ TryGetSample؛ ترتیب قفل صعودی.
+
+جدول ۱۲ مورد (فقط آنچه خواندم)
+A: درست، قابل‌بهبود (R4-1).
+B: سقف 8192 تأیید شد؛ ثابت‌های 8 و 10 تجربی‌اند.
+C: درست (:8002–8005).
+D: تجربی ولی نسبی بودنش منطقی است (:7982).
+E: ثابت؛ تطبیقی بهتر است (مقدار ۳۵۰ را تأیید نکردم).
+F: فرضیه؛ وقتی stride≥2 احتمالاً هزینه بی‌فایده است.
+J: قابل‌بهبود (R3-2).
+K: با deskew زنده ناسازگار (R3-1).
+G، H، I، L: خوانده نشد.
+ترتیب پیشنهادی برای ایجنت
+
+۱. ابزار P0-1 و گرفتن لاگ تازه.
+۲. STFT: P0-2، P1-3، P1-5، P1-6.
+۳. R3-1 و R8-1 با رعایت wire-clock و B16.
+۴. R5-1، R5-2، R7-1 (تست‌های ریاضی ساده).
+۵. R4-1 و R4-2 و سپس ایده‌ها.
+
+
+
+
+
+
+
+
+
+
+
+
+# ENF OcsFFT — گزارش ممیزی ایستا و بستهٔ تحویل به ایجنت
+
+**شناسه گزارش:** ENF-OcsFFT-AUDIT-2026-10-11-01  
+**شاخه بررسی‌شده:** `arena/01a0aa09-projech-ocsfft`  
+**مخزن:** `hamid-enf/Projech_OcsFFT`  
+**نوع بررسی:** Read-only static audit؛ بدون تغییر فایل، branch یا commit  
+**وضعیت:** گزارش مرحله‌ای؛ برای اعلام «ممیزی کامل» کافی نیست  
+**مخاطب:** ایجنت توسعه‌ای که روی branch جداگانه کار می‌کند
+
+---
+
+## 1. خلاصه اجرایی
+
+این سند برای ادغام شواهد فعلی در چرخهٔ دیباگ پروژه تهیه شده است. هدف آن بازگزارش تاریخچهٔ راندها نیست؛ هدف این است که ایجنت بتواند یافته‌های قابل‌ردیابی را از فرضیه‌ها جدا کند، موارد پرریسک را اولویت دهد و آزمایش‌های لازم برای FPS، تأخیر نمایش و صحت اندازه‌گیری را اجرا کند.
+
+### نتیجهٔ اصلی
+
+- **ممیزی کامل انجام نشده است.** کل ۱۳هزار خط اسیلوسکوپ، ۳٫۸هزار خط نمودار، همهٔ پنجره‌های آنالوگ، مسیرهای transport و تمام تست‌ها هنوز به‌صورت خط‌به‌خط ممیزی نشده‌اند.
+- کدهای اصلی چند مسیر مهم، از جمله `OscilloscopeWindow`, `SimpleLineChart`, `ScopeTapHub`, `StftAnalyzer`, `StftStreamer`, `SpectrumAnalyzer` و `SpectrogramWindow`، به‌صورت هدفمند بررسی شده‌اند.
+- build، static checks، تست‌های خودکار و بنچ سخت‌افزاری در این ممیزی اجرا نشده‌اند؛ بنابراین نتایج performance که فقط در prompt آمده‌اند، **گزارش‌شده توسط صاحب پروژه** هستند، نه اندازه‌گیری مستقل این ممیزی.
+- چند ایراد با شواهد مستقیم کد دیده شده‌اند؛ به‌ویژه در lifecycle ضبط، ترتیب teardown، مدیریت نشست STFT زنده و کالیبراسیون پنجرهٔ سفارشی در تحلیل دسته‌ای STFT.
+- هیچ پچ یا تغییری در مخزن اعمال نشده است.
+
+### تصمیم عملی
+
+پیش از دست‌کاری بهینه‌سازی‌های رندر، ابتدا lifecycle و دادهٔ معتبر را تثبیت کنید. سپس با census زمان هر مرحله، منشأ FPS پایین را بین drain، tap/FFT، آماده‌سازی داده، `SetData`/رندر و UI جدا کنید. از روی `fps` به‌تنهایی نمی‌توان bottleneck را تعیین کرد.
+
+---
+
+## 2. قواعد شواهد و درجه اطمینان
+
+| برچسب | معنی | اقدام |
+|---|---|---|
+| **CONFIRMED** | مکانیزم ایراد مستقیماً در کد دیده می‌شود؛ اثر runtime هنوز ممکن است به interleaving یا ورودی وابسته باشد | تست بازتولید و سپس اصلاح محدود |
+| **LIKELY** | کد مسیر ریسک را نشان می‌دهد، اما اثر نهایی به زمان‌بندی/شرایط اجرا وابسته است | instrument و تست هدفمند |
+| **HYPOTHESIS** | توضیح محتمل برای گزارش بنچ؛ شاهد کافی در کد/لاگ موجود نیست | قبل از پچ، census لازم |
+| **IMPROVEMENT** | الزاماً باگ نیست؛ پیشنهاد برای کیفیت، کارایی یا شفافیت اندازه‌گیری | benchmark و پذیرش کمی |
+| **NOT AUDITED** | فایل/مسیر هنوز به‌صورت کافی بررسی نشده | ادعای سلامت ممنوع |
+
+### شدت
+
+- **P0:** خطر جدی برای صحت داده، کرش، deadlock یا تخریب وضعیت نشست.
+- **P1:** اندازه‌گیری/نمایش نادرست، از دست رفتن داده یا رفتار زندهٔ نامعتبر.
+- **P2:** افت کارایی، خوانش مبهم یا ضعف بازیابی.
+- **P3:** قابلیت استفاده، مستندسازی یا بهبود غیرمسدودکننده.
+
+در این گزارش «P0» به معنای شدت بالقوه است؛ تا زمانی که بازتولید نشده، severity نهایی را با نتیجهٔ تست تثبیت کنید.
+
+---
+
+## 3. یافته‌های اولویت‌دار
+
+### F-01 — [P1, CONFIRMED] ترتیب توقف Drain و Pump ناسازگار با قرارداد teardown
+
+**شاهد:**  
+`OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs:5580–5610` و `5636–5650` (شماره‌ها در این شاخه؛ تأیید نهایی روی checkout محلی لازم است).
+
+**مکانیزم:**  
+`StopRunDevice()` مسیر `DetachPump()` را اجرا می‌کند و سپس teardown پس‌زمینه را راه می‌اندازد. در `TeardownDevice()` نخ drain با `Join(2000)` منتظر می‌ماند. کامنت خود کد می‌گوید Drain باید پیش از بسته‌شدن border و پیش از `DetachPump` متوقف شود، اما `DetachPump()` زودتر فراخوانی می‌شود. Drain ممکن است در حال خواندن `PumpedSampleSource` باشد، در حالی که staging/pump dispose شده است.
+
+**ریسک:** استثنای intermittent، از دست رفتن نمونه، یا رفتار متفاوت در Stop/Run سریع. بدون تست هم‌زمانی نمی‌توان گفت هر اجرا خراب می‌شود.
+
+**راه‌حل پیشنهادی:**  
+1. تعریف lifecycle یگانه و صریح: منع pull جدید → علامت لغو/generation → پایان drain واقعی → توقف pump → dispose staging/taps → توقف و بستن device.  
+2. اگر Join timeout خورد، **مرجع نخ را پاک نکنید** و اجازهٔ ایجاد drain دوم ندهید.  
+3. تست‌های Stop هنگام pull، Stop هنگام FFT tap، Stop/Run سریع و Stop هنگام staging backlog.
+
+### F-02 — [P1, CONFIRMED] timeout نخ Drain بدون بررسی نتیجه و پاک‌کردن مرجع
+
+**شاهد:**  
+`OscilloscopeWindow.xaml.cs`, حوالی `TeardownDevice()`، بخش `drainThread.Join(2000); _drainWorker = null;` (در snapshot بررسی‌شده حدود 5640–5650).
+
+**مکانیزم:**  
+`Thread.Join(timeout)` ممکن است `false` برگرداند. کد بعد از timeout، بدون بررسی خروج واقعی نخ، `_drainWorker` را null می‌کند. اجرای بعدی دیگر نمی‌تواند نخ قبلی را از همان فیلد پیدا کند و ممکن است worker جدیدی ایجاد کند، در حالی که worker قبلی هنوز در حال اجراست.
+
+**راه‌حل پیشنهادی:**  
+- نتیجهٔ `Join` را بررسی کنید؛ مرجع worker فقط بعد از تأیید پایان واقعی پاک شود.
+- timeout باید به حالت خطای صریح/عدم اجازهٔ Run جدید منجر شود، نه به وانمودکردن اینکه نخ خاتمه یافته.
+- generation token لازم است، اما جایگزین پایان واقعی نخ نیست.
+
+### F-03 — [P1, CONFIRMED] Race در ضبط: catch ممکن است به recorder اشتباه یا null دسترسی پیدا کند
+
+**شاهد:**  
+`OscilloscopeWindow.xaml.cs`, `ProcessAcquiredChunk()`، حدود 7600–7630؛ `FinalizeRecording()` و `FinalizeRecordingCore()` حدود 9226–9259.
+
+**مکانیزم:**  
+worker از `_recorder` برای `Append()` استفاده می‌کند؛ اگر Append استثنا بدهد، داخل catch دوباره `DeepRecorder failed = _recorder` می‌خواند و سپس `_recorder = null` می‌کند. در سمت دیگر، UI در `FinalizeRecording()` مرجع را null می‌کند و recorder را می‌بندد. بنابراین `failed` الزاماً همان instance‌ای نیست که Append آن شکست خورده؛ ممکن است null یا یک ضبط تازه باشد. `FinalizeRecordingCore()` هم `rec.SamplesWritten` را پیش از null-check می‌خواند.
+
+**راه‌حل پیشنهادی:**  
+- هنگام ورود به عملیات ضبط، مرجع recorder را در local capture کنید و همان instance را تا پایان عملیات استفاده کنید.
+- disarm فقط وقتی انجام شود که `ReferenceEquals(_recorder, capturedRecorder)` برقرار باشد.
+- finalization idempotent و null-safe باشد.
+- تست interleaving: Append throws + Stop، Append throws + شروع ضبط جدید، Stop هم‌زمان با Append.
+
+### F-04 — [P1, CONFIRMED] STFT دسته‌ای، بهرهٔ پنجرهٔ سفارشی را از پنجرهٔ نام‌گذاری‌شده می‌گیرد
+
+**شاهد:**  
+[`StftAnalyzer.cs`](https://github.com/hamid-enf/Projech_OcsFFT/blob/arena/01a0aa09-projech-ocsfft/OcsFFT_Solution/src/OcsFFT.Core/Fft/StftAnalyzer.cs), خطوط 118–130 و 181–190.
+
+**مکانیزم:**  
+`cg` با `WindowFunctions.CoherentGain(window, ...)` محاسبه می‌شود؛ پس از آن، اگر `customWindow != null` باشد، ضرایب `w[]` از آرایهٔ سفارشی پر می‌شوند. دامنهٔ هر bin سپس بر همان `cg` قبلی تقسیم می‌شود. اگر میانگین ضرایب پنجرهٔ سفارشی با پنجرهٔ انتخابی فرق کند، دامنه و dB سوگیری پیدا می‌کند.
+
+**نکته:** `StftStreamer` مسیر متفاوتی دارد: در سازنده، coherent gain پنجرهٔ سفارشی را از میانگین خود ضرایب محاسبه می‌کند (`StftStreamer.cs`, حدود 119–132). پس اصلاح باید دو مسیر را هم‌رفتار کند.
+
+**راه‌حل پیشنهادی:** یک ساختار immutable شامل ضرایب پنجره و coherent gain بسازید و در batch و streaming از همان سازنده/قانون استفاده کنید. آزمون: سینوس coherent و off-bin با پنجرهٔ named و custom معادل؛ دامنهٔ مرجع باید در tolerance تعریف‌شده باقی بماند.
+
+### F-05 — [P1, LIKELY] نشست STFT زنده با RunId جدید، streamer و محورهای قدیمی را حفظ می‌کند
+
+**شاهد:**  
+[`SpectrogramWindow.xaml.cs`](https://github.com/hamid-enf/Projech_OcsFFT/blob/arena/01a0aa09-projech-ocsfft/OcsFFT_Solution/src/OcsFFT.App/Views/SpectrogramWindow.xaml.cs), خطوط 489–498؛ ساخت streamer در حدود 407–415.
+
+**مکانیزم:**  
+وقتی `header.RunId != _liveRunId`، فقط RunId، drop counter و `_liveReadPosition` به‌روزرسانی می‌شوند. `_liveFs`، `_liveStreamer`، `_liveRows` و پیکربندی محور در این بلوک بازسازی نمی‌شوند. در مقابل، `ScopeTapHub.RunStarted()` نرخ جدید را در header منتشر و حلقه‌ها را پاک می‌کند (`ScopeTapHub.cs`, حدود 278–289).
+
+**اثر محتمل:** اگر نرخ نمونه‌برداری، FFT size، hop یا کانال‌ها بین Runها تغییر کند، محاسبه/محور ممکن است به تنظیمات قبلی متکی بماند. حتی با نرخ برابر، تاریخچهٔ نمایش باید مرز نشست را رعایت کند.
+
+**راه‌حل پیشنهادی:** session-generation صریح؛ با تغییر RunId، یا Stop/Reset کامل و بازسازی streamer/axes، یا توقف خودکار live view و درخواست start مجدد. نباید صرفاً cursor را جابه‌جا کرد.
+
+### F-06 — [P1, CONFIRMED] استثنای `StftStreamer.Feed` می‌تواند `_liveBusy` را گیر بیندازد
+
+**شاهد:**  
+`SpectrogramWindow.xaml.cs:516–543`.
+
+**مکانیزم:**  
+`_liveBusy = true` پیش از `Task.Run` تنظیم می‌شود. اگر `streamer.Feed()` یا محاسبهٔ `frameMax` استثنا بدهد، callback UI اجرا نمی‌شود و تنها reset موجود در callback موفق، `_liveBusy = false` را انجام نمی‌دهد. در نتیجه timerهای بعدی در شرط `if (_liveBusy) return;` متوقف می‌شوند.
+
+**راه‌حل پیشنهادی:**  
+- مسیر worker با try/catch/finally کامل شود؛ reset busy در `finally` با marshal صحیح انجام شود.
+- خطا به census/diagnostic برسد و worker از دست نرود.
+- `Task` ذخیره یا مشاهده شود؛ exception نباید unobserved بماند.
+
+### F-07 — [P1, LIKELY] callback قدیمی STFT می‌تواند بعد از restart وارد نشست جدید شود
+
+**شاهد:**  
+`SpectrogramWindow.xaml.cs:516–543` و `StopLive()`/شروع live در همان فایل.
+
+**مکانیزم:**  
+callback تنها `_liveRunning` را بررسی می‌کند. Stop منتظر worker نمی‌ماند. اگر worker قدیمی پس از Stop، بعد از شروع مجدد callback کند، `_liveRunning` ممکن است دوباره true شده باشد و ردیف‌های نشست قدیمی پذیرفته شوند.
+
+**راه‌حل پیشنهادی:** generation/session ID را هنگام schedule کردن task capture کنید و در callback با generation فعلی مقایسه کنید. bool به‌تنهایی برای تشخیص callback منقضی‌شده کافی نیست.
+
+### F-08 — [P1, CONFIRMED] A1 و THD در FFT با قلهٔ خام سنجیده می‌شوند، نه همواره با دامنهٔ lobe-fit
+
+**شاهد:**  
+`OcsFFT_Solution/src/OcsFFT.Core/Fft/SpectrumAnalyzer.cs`, حدود خطوط 567–597 و 643؛ `FftAnalyzerWindow.xaml.cs`, نمایش `FundamentalAmplitude` و marker.
+
+**مکانیزم:**  
+`LobeFitAmplitude` ذخیره می‌شود، اما `FundamentalAmplitude` در مسیر عمومی ابتدا از `peak` می‌آید و THD مخرجش `peak` است. برای پنجره/تون off-bin، قلهٔ bin می‌تواند scalloping داشته باشد. در برخی مسیرها marker از lobe-fit استفاده می‌کند، در حالی که پنل A1 و THD از قلهٔ خام/مقدار دیگری استفاده می‌کنند.
+
+**راه‌حل پیشنهادی:**  
+قرارداد دامنه را برای هر estimator تعریف کنید: raw-bin amplitude، parabolic corrected amplitude یا window-matched lobe-fit. سپس A1، هارمونیک‌ها، THD و marker را به همان قرارداد متصل کنید؛ اگر estimator قادر به تخمین دامنه نیست، UI باید صادقانه raw-bin را برچسب بزند.
+
+### F-09 — [P1, CONFIRMED AS DESIGN LIMIT] نشانگرهای دستی FFT خوانش nearest-bin دارند
+
+**شاهد:**  
+`OcsFFT_Solution/src/OcsFFT.Core/Fft/SpectrumMarkers.cs:259–270`.
+
+**مکانیزم:**  
+فرکانس نشانگر به `round(f / BinWidthHz)` تبدیل می‌شود و `SnappedHz`, `Db`, `Amplitude` از bin خام خوانده می‌شوند. این الزاماً باگ نیست؛ کامنت API صریحاً «nearest bin» را بیان می‌کند. اما اگر محصول انتظار خوانش refined در نزدیکی قله دارد، باید قرارداد تغییر کند.
+
+**راه‌حل پیشنهادی:** دو حالت مجزا در UI: `Bin` (خوانش واقعی bin) و `Peak-refined` (فقط وقتی peak detector معتبر و قله در محدودهٔ مناسب وجود دارد). مقدار refined نباید بی‌صدا جایگزین اندازه‌گیری bin شود.
+
+### F-10 — [P2, CONFIRMED] `StftStreamer.Feed` در هر فراخوانی و هر فریم allocation دارد
+
+**شاهد:**  
+`OcsFFT_Solution/src/OcsFFT.Core/Fft/StftStreamer.cs:205`, `239`, `242`.
+
+**مکانیزم:**  
+هر `Feed()` یک `List<double[]>` می‌سازد؛ هر فریم هم یک آرایهٔ `double[bins]` می‌سازد. در نرخ بالا و hop کوچک، این کار allocation و فشار GC را افزایش می‌دهد. `Ffta` و FFT اصلی شاید سهم بزرگ‌تری داشته باشند؛ از روی کد به‌تنهایی نمی‌توان گفت عامل افت FPS بنچ همین است.
+
+**راه‌حل پیشنهادی:**  
+اول شمارش `frames/feed`, bytes allocated, Gen0/1/2 و duration را ثبت کنید. سپس API کم‌allocation پیشنهاد دهید: frame sink/callback، pooled rows یا ring ثابت برای heatmap. مالکیت بافرها باید شفاف باشد؛ آرایهٔ pooled نباید پیش از مصرف UI دوباره استفاده شود.
+
+---
+
+## 4. FPS و افت نمایش: چه چیزی می‌دانیم و چه چیزی هنوز فرضیه است؟
+
+### 4.1 آنچه از کد تأیید می‌شود
+
+1. `OnStreamTick()` اکنون به‌عنوان نیمهٔ UI توصیف شده و drain از مسیر `RunDrainTick` روی worker اجرا می‌شود (`OscilloscopeWindow.xaml.cs`, حدود 5975 به بعد). پس فرض قدیمی «کل drain حتماً روی UI است» برای این snapshot درست نیست.
+2. `OnStreamTick()` همچنان `PublishDrainInputs`, XY/persistence، cursorها، readout و overlayها را انجام می‌دهد. readout/analysis به‌طور تطبیقی محدود شده است؛ cadence پایین‌تر می‌تواند نتیجهٔ کندی را کاهش دهد، اما صحت پنجرهٔ آماری باید جداگانه سنجیده شود.
+3. `ProcessAcquiredChunk()` شامل decimation، کانفیگ کانال، acquisition mode، recorder، tap hub و مسیرهای بعدی است (`OscilloscopeWindow.xaml.cs`, حدود 7541 به بعد). هزینه باید per-stage اندازه‌گیری شود.
+4. `ScopeTapHub.FeedChunk()` هنگام وجود subscriber داده را در ring کپی می‌کند؛ FFT/STFT فعال هزینهٔ واقعی مسیر داده را تغییر می‌دهد (`ScopeTapHub.cs`, حدود 329 به بعد).
+5. STFT زنده یک worker جدا دارد، اما هر Feed فریم‌ها و row arrayها را تخصیص می‌دهد (`StftStreamer.cs:205,239`). پس هم‌زمانی FFT/STFT می‌تواند بار CPU/GC اضافه کند، ولی سهم آن باید اندازه‌گیری شود.
+6. `RenderStreamWindow()` snapshot حلقه و epochها را زیر قفل می‌گیرد و fold را بیرون قفل انجام می‌دهد؛ خود کد توضیح می‌دهد fold زیر قفل حدود 76 ms هزینه داشت و به همین دلیل رد شد (`SimpleLineChart.xaml.cs:619` به بعد). عدد 76 ms یک ادعای کامنت/تاریخچهٔ پروژه است و در این ممیزی دوباره benchmark نشده است.
+
+### 4.2 گزارش P-A در پرامپت: `dmax=323..940ms`, `pmax=0`, `upd=0`, `fft=1`
+
+**وضعیت: HYPOTHESIS — لاگ خام و build همان run بررسی نشده‌اند.**
+
+تفسیر اولیه:
+- اگر `pmax=0` و `upd=0` واقعاً به معنی نبودن هزینهٔ pin/rewrite در همان بازه باشد، باید زمان‌بندی را به حلقهٔ drain و پیش‌پردازش هر چانک محدود کرد.
+- فعال بودن FFT می‌تواند هزینهٔ `ScopeTapHub.FeedChunk` و مصرف‌کننده‌های downstream را اضافه کند؛ ولی اینکه پنجرهٔ 500ms/1s باعث رشد `dmax` شده، هنوز ثابت نشده.
+- فرضیه‌های قابل آزمایش: تعداد نمونهٔ مؤثر پردازش‌شده در هر دور؛ هزینهٔ `RunningMeasurements`/DeepMeasure؛ retention و resize؛ هزینهٔ tap copy و FFT؛ هزینهٔ پردازش کانفیگ/decimator؛ GC allocation از consumerها.
+- از این گزارش نمی‌توان نتیجه گرفت که «FFT علت اصلی است» یا «UI علت نیست». `pmax=0` فقط همان مسیر pin را تبرئه می‌کند، نه تمام UI و نه تمام کد drain.
+
+**Instrument پیشنهادی:** در همان worker، timestampهای جداگانه برای `pull`, `decimator`, `channel transform`, `acquire mode`, `recorder`, `tap copy`, `measurement`, `deep ring`, `mirror append`, `render handoff`؛ شمارندهٔ `samplesIn/samplesOut` و تعداد فریم FFT/STFT؛ allocation bytes و GC counts. خروجی باید به ازای کانال و به‌صورت max/p95/p99 باشد، نه فقط average.
+
+### 4.3 تست performance با کنترل متغیرها
+
+هر آزمایش حداقل 60 ثانیه، با یک تنظیم ثابت، پس از warm-up؛ هر ردیف سه بار تکرار شود:
+
+| آزمون | نرخ/پنجره | FFT/STFT | هدف |
+|---|---|---|---|
+| B0 | 2ch/100k، 20ms | هر دو خاموش | baseline مسیر scope |
+| B1 | همان | FFT روشن | سهم FFT |
+| B2 | همان | STFT روشن | سهم STFT |
+| B3 | همان | FFT+STFT روشن | رقابت CPU/GC |
+| B4 | 2ch/100k، 500ms و 1s | خاموش | هزینهٔ span/retention |
+| B5 | همان پنجره‌ها | FFT روشن | interaction پنجره × FFT |
+| B6 | 2ch/1M، پنجره 20ms | خاموش/روشن جداگانه | مقایسه با گزارش قبلی |
+| B7 | 24h، نرخ متوسط و بالا | تمام قابلیت‌های مورد استفاده | leak، رشد ring، پایداری |
+
+برای هر run ثبت شود: FPS median/p10، `fmax/g95/g99`, `dmax`, `tmax`, `rmax`, `pmax`, `upd/rwr`, `ser`, `mir`, `xe`, `cov`, `bw`, `ep`, `fftms`, `gen0/1/2`, managed/private memory و backlog. هر متریک باید تعریف دقیق و owner مشخص داشته باشد.
+
+---
+
+## 5. جدول راستی‌آزمایی ۱۲ بهینه‌سازی A–L
+
+این جدول **ارزیابی مهندسی اولیه** است؛ اعداد بنچ داخل prompt بدون فایل لاگ خام به‌عنوان شواهد مستقل تأیید نشده‌اند.
+
+| مورد | ارزیابی | نتیجهٔ فنی / خطر | پیشنهاد |
+|---|---|---|---|
+| **A. Min/max pair (R71)** | **درست برای حفظ اکسترمم‌ها** | برای اسیلوسکوپ، min/max در هر باکت گذرای باریک را بهتر از LTTB حفظ می‌کند. LTTB بیشتر شکل بصری را نگه می‌دارد اما تضمین حفظ همهٔ peakها ندارد. Min/max به‌تنهایی ترتیب زمانی min و max درون باکت را باید حفظ کند، وگرنه ممکن است خط اتصال مصنوعی بسازد. | Min/max با ترتیب زمانی اصلی؛ آزمون impulse، narrow pulse، sine و clipped signal. LTTB فقط برای overview/تاریخچهٔ کم‌اهمیت، نه جایگزین مسیر صادق acquisition. |
+| **B. Span `min(W/8, max(pullInterval, W/10))`** | **تجربی؛ نیازمند sweep** | ثابت‌های 8 و 10 از خود فرمول به‌تنهایی توجیه فیزیکی ندارند. محدودکردن span هزینهٔ بازنویسی را کم می‌کند، اما اگر پنجرهٔ بزرگ هنوز `dmax` بالا دارد، باید بررسی شود که fold budget و زمان نمونه‌برداری از mirror با هم سازگارند. | benchmark روی W=20/100/500/1000/5000ms و چند نرخ؛ ثبت تعداد نقاط copy/fold و مدت هر مرحله. بهینه‌سازی باید با error bound و coverage همراه باشد. |
+| **C. Generation + quantum coalescing** | **معماری معقول** | coalescing از صف شدن renderهای منقضی جلوگیری می‌کند؛ اما داده/anchor قدیمی باید به‌طور قابل‌اندازه‌گیری نشان داده شود. | `srs`، generation، publish timestamp و render timestamp را با یک تعریف واحد ثبت کنید؛ تست flood، توقف UI و تغییر span. |
+| **D. 12.5% identity-span epsilon** | **فرضیهٔ مهندسی/تجربی** | درصد ثابت به مقیاس span وابسته است؛ در بازه‌های بسیار کوچک یا بزرگ ممکن است حساسیت نامناسب شود. | tolerance مبتنی بر `dx`, پیکسل/عرض plot و یک حد مطلق؛ sweep روی zoom و sample rate. فقط با شواهد flutter/false echo تغییر کند. |
+| **E. 350ms knob dwell** | **قابل‌بهبود** | dwell جلوگیری از storm می‌کند، ولی برای کنترل ابزار اندازه‌گیری ممکن است تأخیر پاسخ را بالا ببرد. | trailing-edge debounce برای ورودی متنی/پنجره، اعمال فوری برای کنترل Stop/Run و کنترل‌های ایمنی؛ latency را با interaction test اندازه بگیرید. |
+| **F. Sinc reconstruction display-only** | **درست با محدودیت** | sinc می‌تواند نمایش بین‌نمونه‌ای را نرم‌تر کند، اما دادهٔ خام/اندازه‌گیری را نباید تغییر دهد. هزینه با factor و epoch/window رشد می‌کند. | sinc فقط در zoomهای دارای فضای پیکسلی کافی؛ min/max raw برای نمای کلی. اندازه‌گیری از mirror خام/معتبر باشد. |
+| **G. Hold-last برای non-finite** | **پرخطر اگر به measurement نشت کند** | برای جلوگیری از خط عمودی/شکسته در renderer ممکن است مفید باشد، اما hold-last سیگنال را از نظر زمانی جعل می‌کند و می‌تواند FFT، RMS و crossing را منحرف کند. | در مسیر اندازه‌گیری non-finite را mask/drop و gap را ثبت کنید؛ hold-last فقط در adapter نمایش، با marker/شمارندهٔ کیفیت. تست NaN/Inf و مقایسهٔ قبل/بعد. |
+| **H. Phosphor dual budget 256 windows / 131072 samples** | **به‌عنوان سقف محافظ خوب؛ کافی‌بودن اثبات نشده** | سقف تعداد پنجره و تعداد نمونه دو نوع هزینه را مهار می‌کند، ولی کافی‌بودن برای نرخ‌ها و history متفاوت باید اندازه‌گیری شود. | ثبت backlog age و drop؛ budget را بر اساس زمان CPU و deadline تنظیم کنید، نه فقط شمارش ثابت. |
+| **I. FIFO رندر 2.10M و depth 4×budget** | **قابل‌قبول مشروط** | buffer بزرگ می‌تواند burst را جذب کند، اما حافظهٔ native/managed، LOH و هزینهٔ کپی/clear را زیاد می‌کند؛ 2.1M به‌تنهایی تضمین FPS نیست. | محاسبهٔ بایت واقعی برای تعداد کانال‌ها و نوع نمونه، اندازه‌گیری peak memory/GC، و stress test 24h. ظرفیت باید از پنجره، نرخ و latency مجاز مشتق شود. |
+| **J. Wire clock `/D`, HighRes `/2`** | **اصل درست؛ مرزها نیازمند تست** | زمان باید از index مطلق acquisition مشتق شود، نه شمارش chunkهای دریافت. decimation و HighRes ratio باید دقیق و بدون drift اعمال شوند. | آزمون chunk-size تصادفی، gap، duplicate، decimation carry، wrap/overflow و نرخ‌های تغییرکرده؛ cross-channel phase/time alignment. |
+| **K. Epoch tolerance = 0.5×dx** | **قاعدهٔ معقول برای گردکردن؛ نه مطلق** | نیم‌نمونه threshold می‌تواند rounding را نادیده بگیرد، اما در mixed-rate epochs باید خطای timestamp و uncertainty لحاظ شود. | مقایسه با timestamp uncertainty/clock domain و `dx` هر epoch؛ تست rate-switch و gaps با residual histogram. |
+| **L. Readout throttle 15Hz** | **سودمند؛ باید متریک‌محور بماند** | کم‌کردن churn رشته/WPF معمولاً درست است، اما نرخ ثابت ممکن است با هزینهٔ واقعی هر readout تناسب نداشته باشد. | throttling تطبیقی با زمان مصرف و حداقل cadence قابل‌قبول؛ user-driven readout فوری باقی بماند. ثبت staleness واقعی در UI. |
+
+---
+
+## 6. بررسی مفهومی FFT/STFT و دقت اندازه‌گیری
+
+### 6.1 STFT: دامنه، hop و زمان
+
+- در `StftAnalyzer.cs` تعداد فریم‌ها با `1 + floor((L-N)/hop)` محاسبه می‌شود؛ این با تعریف فریم‌های کامل سازگار است. نمونه‌های باقی‌مانده که برای یک فریم کامل کافی نیستند کنار گذاشته می‌شوند؛ این رفتار باید در UI/مستندات روشن باشد.
+- در `StftStreamer.cs` هر فریم پس از رسیدن به N نمونه محاسبه می‌شود و دقیقاً `hop` نمونه حذف می‌شود. این الگو برای overlap صحیح است.
+- `FrameStartSeconds` در تحلیل batch برابر `start / sampleRateHz` است؛ در live mode زمان به `FramesEmitted × hop / fs` نسبت داده می‌شود. این زمان نسبت به آغاز نشست است، نه لزوماً ساعت wire مطلق. اگر UI باید با scope cursors هم‌زمان شود، لازم است زمان آغاز stream و absolute sample index به header/frame metadata افزوده شود.
+- Custom window در `StftStreamer` coherent gain خود را محاسبه می‌کند؛ batch analyzer مطابق آن نیست (F-04).
+- تخصیص per-frame در streamer (F-10) به‌عنوان ریسک GC ثبت شده، نه علت قطعی افت FPS.
+
+### 6.2 FFT: bin، interpolated frequency و amplitude
+
+برای مثال نمونه‌برداری `fs=10 kS/s`, `N=4096`:
+- \(\Delta f = fs/N \approx 2.44140625\,Hz\)
+- تون 50Hz روی bin برابر \(50/\Delta f = 20.48\) می‌افتد؛ بنابراین nearest-bin به‌تنهایی 50Hz دقیق نمی‌دهد.
+- خوانش marker nearest-bin درست است اگر قرارداد «bin خام» باشد؛ نباید به‌عنوان frequency estimate دقیق معرفی شود.
+- برای THD، انتخاب یک bin نزدیک هارمونیک در سیگنال off-bin می‌تواند توان هارمونیک را کم‌برآورد کند. گزینهٔ بهتر، تخمین دامنهٔ پنجره‌متناسب یا جمع‌کردن توان در ناحیهٔ main-lobe با جبران ENBW است؛ اما الگوریتم باید در برابر noise، toneهای نزدیک و Nyquist آزموده شود.
+- برای SNR/SINAD/ENOB باید توان سیگنال، هارمونیک‌ها و نویز با قانون یکسان و جبران پنجرهٔ مناسب محاسبه شوند. هر ادعای دقت نیازمند آزمون‌های synthetic با سطح/فرکانس معلوم و noise معلوم است.
+
+### 6.3 ماتریس آزمون مرجع پیشنهادی
+
+| تست | ورودی | انتظار |
+|---|---|---|
+| FFT coherent sine | تون دقیق روی bin، دامنه معلوم | frequency/bin و amplitude در tolerance مرجع |
+| FFT off-bin sweep | جابه‌جایی تون از bin تا نیم-bin | خطای amplitude/frequency گزارش‌شده به‌صورت curve |
+| Window equivalence | Rect/Hann/Flat-top و custom معادل | دامنهٔ تصحیح‌شده هم‌خوان؛ ENBW و noise floor مستند |
+| Harmonics | بنیادی + H2/H3/H8 با دامنه معلوم | THD در tolerance تعریف‌شده؛ عدم سقوط به skirt bin |
+| DC/Nyquist | DC-only، تون نزدیک Nyquist | رفتار مرزی پایدار و بدون دوبرابرکردن نادرست |
+| Noise-only | نویز سفید با variance معلوم | noise power/SNR با تغییر window طبق ENBW اصلاح شود |
+| STFT batch vs streaming | همان سیگنال با chunk sizes تصادفی | ردیف‌ها و frame timestamps هم‌خوان |
+| Live restart | تغییر fs/N/hop در RunId جدید | بدون row/axis/frame متعلق به نشست قبلی |
+
+---
+
+## 7. معماری mirror و رندر
+
+### 7.1 مواردی که در کد دیده شد
+
+- `RenderStreamWindow()` در `SimpleLineChart.xaml.cs` داده و epochها را زیر `_mirrorGates[line]` snapshot می‌کند و fold را بیرون قفل انجام می‌دهد؛ SciChart update پس از بخش snapshot انجام می‌شود. این الگو خطر نگه‌داشتن قفل هنگام fold یا فراخوانی چارت را کاهش می‌دهد.
+- `MirrorAppendLocked()` و `PruneEpochs()` تحت قرارداد قفل خط اجرا می‌شوند؛ `PruneEpochs()` هنگام force-evict، head را همراه start/count حرکت می‌دهد. این نکته برای جلوگیری از برچسب‌گذاری اشتباه sample index مهم است.
+- هیچ پیشنهاد این گزارش نباید مسیر حقیقت موازی کنار mirror بسازد. FFT/STFT tap می‌تواند consumer مستقلی باشد، اما مرجع time-series scope و نمایش باید mirror/epoch و wire-clock باقی بماند.
+- هنوز تمام reader/writerهای mirror، همهٔ gateها، XY/persistence، overview/nav و eventهای محور به‌صورت جامع ممیزی نشده‌اند؛ بنابراین «mirror کاملاً race-free است» نتیجهٔ مجاز این گزارش نیست.
+
+### 7.2 اولویت بهینه‌سازی FPS
+
+1. **Census per-stage قبل از پچ:** هزینهٔ drain، transform، recorder، tap، measurements، deep buffer، mirror append، fold/copy، SciChart update، XY، persistence، readout و overlays جداگانه.
+2. **کاهش allocation در STFT:** فقط پس از ثبت allocation/GC؛ از pool بدون قرارداد مالکیت استفاده نکنید.
+3. **Rendering coalescing:** دادهٔ جدیدتر جایگزین render درخواست‌شدهٔ قدیمی شود؛ اما dropped renderها و staleness اندازه‌گیری شوند.
+4. **نمایش با بودجهٔ پیکسلی:** تعداد نقاط render از عرض واقعی plot و scale مشتق شود؛ raw mirror تغییر نکند.
+5. **ثابت‌ماندن محور در steady-state:** فقط وقتی viewport دنبال‌کنندهٔ live edge است و کاربر pan/zoom نکرده؛ قانون echo/auto-range حفظ شود.
+6. **Heatmap downsampling:** برای STFT/heatmap کاهش رزولوشن باید spatial/display-only باشد؛ دامنه/فرکانس دادهٔ اندازه‌گیری تغییر نکند.
+7. **پایداری طولانی:** 24h run با حافظه، event handlers، taskهای زنده، row count، ring capacity، GC و تعداد subscriberهای tap.
+
+### 7.3 ترکیب Min/Max و LTTB
+
+برای scope live، پیشنهاد اصلی جایگزینی Min/Max با LTTB نیست. راه کم‌ریسک‌تر:
+- live trace: Min/Max با ترتیب زمانی حفظ‌شده و ضمانت نگه‌داشتن extrema؛
+- overview/history کم‌اهمیت: LTTB یا MinMaxLTTB برای حفظ شکل کلی در zoom-out؛
+- اندازه‌گیری، FFT، trigger و cursors: از دادهٔ خام/مرجع، نه از نقاط LTTB؛
+- هیچ downsampling نمایش نباید نمونه‌ها را به منبع acquisition یا recorder برگرداند.
+
+---
+
+## 8. XY، startup freeze، wire gaps و محور
+
+موارد P-B تا P-F در prompt، بدون لاگ خام قابل محکوم‌کردن قطعی نیستند.
+
+### P-B — `xyg=1` / خط تکراری
+
+**وضعیت: HYPOTHESIS.** بررسی باید `SelectedXyXChannel`, `SelectedXyYChannel`, `TrySnapshotXyPair`, زمان reflow کمبوها و clamp کردن `SelectedIndex` را در یک interleaving بازتولید کند. اگر هر دو index موقتاً صفر می‌شوند، این می‌تواند جفت یکسان بسازد؛ ولی یک مقدار census به‌تنهایی علت را ثابت نمی‌کند. Instrument: indexهای خام combo، مقدار clamp‌شده، event/reflow generation، X/Y source identity و شمارندهٔ duplicate pair در همان tick.
+
+### P-C — فریز startup برابر 1.8–2.7s
+
+**وضعیت: HYPOTHESIS.** باید event timeline از process start تا first window render/first composition frame جمع شود. اندازه‌گیری جداگانه: static initialization، load XAML، ساخت SciChart، device enumeration، فایل/config load، dispatcher queue و first GPU layout. بدون stack trace/ETW یا timestampهای دقیق، نسبت‌دادن آن به SciChart یا iGPU HD 530 زودهنگام است.
+
+### P-D — رسم کسری از پنجره از مبدأ داده
+
+**وضعیت: نیازمندی باز.** تعریف کنید 10–50% پوشش باید از «ابتدای دادهٔ واقعی» شروع شود، نه از آخرین viewport یا از بازهٔ render. آزمون با chunkهای کوچک، gap/epoch و پنجرهٔ در حال رشد انجام شود.
+
+### P-E — `wire=31g`, garbage datagram و 180 sample unaccounted
+
+**وضعیت: HYPOTHESIS.** برای تشخیص host/link/driver، این شمارنده‌ها باید هم‌زمان با sequence number، datagram length, receive timestamp, parser rejection reason, socket drop counters, device-emitted count و UI/drain backlog ثبت شوند. فشار UI ممکن است مصرف را عقب بیندازد، اما لزوماً علت UDP loss نیست.
+
+### P-F — `xo=16..128ms`, `xdrift=4ms`
+
+**وضعیت: HYPOTHESIS.** `xo` باید دقیقاً تعریف شود: محور خارج از انتظار، تأخیر دنبال‌کننده یا فاصلهٔ viewport تا newest sample. با `xNewest`, requested window edge, render completion و per-channel anchor timestamp مقایسه شود. در mixed-rate epochs، clock/epoch uncertainty هم ثبت شود.
+
+---
+
+## 9. ماژول‌های آنالوگ خارج از هسته: اولویت و طرح اتصال زنده
+
+این جدول «ممیزی خط‌به‌خط» نیست؛ یک برنامهٔ معماری کم‌ریسک برای فایل‌هایی است که در prompt به‌عنوان کم‌ممیزی/دست‌نخورده معرفی شده‌اند. ابتدا قرارداد ورودی، واحدها و تست‌های Core هر ماژول را بررسی کنید.
+
+| ماژول | سیاست پیشنهادی فعلی | شرط اتصال زنده |
+|---|---|---|
+| **Scalogram / CWT** | ابتدا فایل‌محور؛ محاسبهٔ سنگین worker | فقط اگر کاربر live scalogram واقعی می‌خواهد؛ windowed ring و decimation مخصوص display، نه مسیر موازی scope |
+| **Eye & Jitter** | capture/segment-first | نیازمند clock recovery/threshold/hysteresis و تعریف jitter uncertainty؛ اتصال زنده پس از تست مرجع |
+| **Power Analyzer** | فایل‌محور برای گزارش تکرارپذیر؛ live summary اختیاری | هم‌زمانی ولتاژ/جریان و sample rate معلوم؛ تعریف power factor، RMS و bandwidth |
+| **Power Profiler** | می‌تواند live consumer باشد | decimated time buckets برای UI، raw accumulator برای اعداد؛ هیچ update-per-sample روی UI |
+| **Polyphase Analyzer** | فایل‌محور/بلاک‌محور | ترتیب فازها، sample alignment و فرکانس بنیادی معتبر؛ ابتدا آزمون phase sequence |
+| **Motor Analyzer** | بلاک‌محور؛ live فقط بعد از تعریف ورودی‌ها | نیازمند قرارداد کانال ولتاژ/جریان، مقیاس/حسگر، line frequency و سه‌فاز بودن |
+| **Audio Analyzer** | live اختیاری + فایل‌محور | window/hop و sample rate صریح؛ FFT و audio metrics باید consumer باشند نه owner acquisition |
+| **Signal Lab** | ابزار مولد/پیش‌نمایش و فایل‌محور | live output فقط از API امن generator/transport؛ preview نباید مسیر دستگاه را کنترل کند |
+| **Correlation** | فایل/دو بافر هم‌طول در ابتدا | live فقط با timestamp/sample index مشترک و تأخیر قابل‌اندازه‌گیری |
+| **FRA/Bode** | فعلاً sweep/file-driven | live اتصال مستقیم به wire کافی نیست؛ تحریک معلوم، reference/response و settling باید مدیریت شود |
+| **Impedance** | فایل/آزمایش کنترل‌شده | نیازمند excitation معلوم، calibration و phase alignment |
+| **Modulation** | فایل‌محور در فاز اول | live بعد از تعریف symbol rate, carrier recovery و buffer/latency |
+| **Measurement Suite / DMM** | live summary مناسب است | accumulators مستقل از پنجرهٔ نمایش؛ reset/window semantics و uncertainty مشخص |
+| **Mixed Signal** | live consumer محتمل | آنالوگ و دیجیتال باید با timestamp مشترک/clock domain مستند align شوند |
+| **Lab Player** | فایل‌محور | replay clock باید با pause/seek/rate-change generation داشته باشد |
+| **Test Sequence** | کنترل‌گر، نه مصرف‌کنندهٔ خام live | هر step باید timeout، cancellation، interlock و ثبت نتیجه داشته باشد |
+| **Script Lab** | فایل/بلاک‌محور با sandbox | هیچ اسکریپتی نباید در UI thread اجرا شود یا device lifecycle را دور بزند |
+
+### قرارداد اتصال زندهٔ کم‌ریسک
+
+1. `ScopeTapHub` یا consumer API رسمی را به‌عنوان read-only subscription نگه دارید؛ هر consumer باید `RunId`, channel, fs, resolution, mode و timestamp/index را دریافت کند.
+2. دادهٔ live را به worker-owned bounded ring بدهید؛ consumer کند باید drop/overrun را آشکار ثبت کند، نه اینکه acquisition را block کند.
+3. برای هر پنجره، session-generation و cancellation لازم است؛ callback یک نشست قدیمی نباید به UI نشست جدید بنویسد.
+4. واحدها و calibration باید در metadata باشند؛ «double[]» به‌تنهایی قرارداد ابزار اندازه‌گیری نیست.
+5. از `ScopeTapHub` مسیر acquisition دوم نسازید و mirror را به منبع دادهٔ chart/XY/cursor تبدیل نکنید؛ tap فقط مصرف‌کنندهٔ downstream باشد.
+6. فقط ماژول‌هایی را زنده کنید که ارزش کاربردی روشن دارند. FRA/impedance/test sequence نیازمند orchestration و تحریک معلوم‌اند و صرفاً با subscription به waveform به analyzer معتبر تبدیل نمی‌شوند.
+
+---
+
+## 10. ARB/AWG
+
+فایل و سند موجود: `App/Views/ArbWaveEditorWindow.xaml.cs` و `docs/AWG_AUDIT_R282l.md`.
+
+در این مرحله فقط سند audit قبلی شناسایی شده؛ **ممیزی تازهٔ ریاضی مولدها، rounding DAC، loop seam، buffer upload و glitch-free DMA انجام نشده است.** بنابراین از این گزارش هیچ حکم «AWG سالم است» برداشت نشود.
+
+چک‌لیست لازم:
+- round/clip به دامنه و resolution واقعی DAC؛ overflow و NaN/Inf؛
+- تعداد نقاط، update rate و timer/PSC/ARR با فرکانس خروجی؛
+- seam بین آخرین و اولین نمونه در حالت loop؛ بررسی value discontinuity و slope discontinuity؛
+- double-buffer/circular DMA، half/full-transfer boundary، underrun و تغییر waveform وسط اجرا؛
+- اختلاف preview در PC با quantized samples واقعاً ارسال‌شده؛
+- CRC/version/length در protocol و پاسخ تأیید دستگاه؛
+- تست 1-point، 2-point، طول فرد/زوج، طول حداکثری، sine/triangle/square/arbitrary، دامنهٔ full-scale و loop طولانی.
+
+---
+
+## 11. وضعیت پوشش ماژول‌ها
+
+| بخش | وضعیت در این گزارش | نتیجه |
+|---|---|---|
+| `OscilloscopeWindow.xaml.cs` | بررسی هدفمند lifecycle، `ProcessAcquiredChunk`, drain/UI split و recorder | چند ریسک تأییدشده؛ کل فایل خط‌به‌خط تمام نشده |
+| `SimpleLineChart.xaml.cs` | بررسی هدفمند mirror locks، render snapshot، epoch prune | الگوی snapshot/fold خارج قفل دیده شد؛ ممیزی همهٔ reader/writerها کامل نیست |
+| `ScopeTapHub.cs` | بررسی header/ring/FeedChunk | مسیرهای اصلی مشاهده شد؛ thread-safety تمام consumerها کامل نیست |
+| `SpectrumAnalyzer.cs` | بررسی دامنهٔ بنیادی/هارمونیک/THD | ناسازگاری amplitude-law نیازمند اصلاح/تست |
+| `SpectrumMarkers.cs` | `Read()` بررسی شد | nearest-bin به‌عنوان قرارداد فعلی؛ نیاز به تصمیم محصول |
+| `StftAnalyzer.cs` | محاسبهٔ batch و window normalization بررسی شد | custom-window coherent gain ایراد دارد |
+| `StftStreamer.cs` | frame scheduler، window gain و allocation بررسی شد | allocation-per-frame؛ تست batch-vs-streaming لازم |
+| `SpectrogramWindow.xaml.cs` | run-id, busy, worker callback بررسی شد | lifecycle/session-generation و exception recovery مشکل‌دار |
+| `FftAnalyzerWindow.xaml.cs` | نقاط انتخاب‌شده و callback/نمایش بررسی شد | بررسی کامل فایل انجام نشده |
+| `WindowFunctions.cs`, `FftPeakDetector.cs`, `FftHarmonics.cs`, `FftMetrics.cs`, `FftaNative.cs` | امضاها و بخشی از الگوریتم‌ها/interop بررسی شد | ممیزی ریاضی و ABI کامل نشده |
+| ARB editor | سند audit قبلی پیدا شد؛ کد به‌طور کامل بررسی نشده | باز |
+| 16 ماژول بخش 4.2 | فهرست/مسیرها شناسایی شدند؛ مرور خط‌به‌خط انجام نشده | **NOT AUDITED** |
+| UDP/transport/device driver | این گزارش فقط زمینهٔ کلی دارد | **NOT AUDITED** |
+| تست‌ها، static checks، build | اجرا نشده | **NOT RUN** |
+| بنچ واقعی، event log، crash dump | ارائه/اجرا نشده | **NOT VERIFIED** |
+
+---
+
+## 12. مواردی که فعلاً نباید دوباره به‌عنوان باگ جدید ثبت شوند
+
+این‌ها فقط «قرارداد/فرضیهٔ موجود در پروژه» هستند؛ در این ممیزی کامل دوباره اثبات نشده‌اند:
+
+- **Min/Max برای حفظ extrema** از نظر هدف scope منطقی است؛ LTTB جایگزین هم‌ارز آن نیست.
+- **Mirror/epoch** باید منبع حقیقت نمایش scope بماند؛ مسیر موازی داده برای حل FPS پذیرفته نیست.
+- **Wire-clock و acquisition-mode rate** باید از sample index و نسبت خروجی واقعی mode پیروی کنند؛ نه از شمارش chunkهای دریافت‌شده.
+- **Nearest-bin marker** با قرارداد کد فعلی باگ قطعی نیست؛ مشکل فقط زمانی است که UI آن را peak-refined معرفی کند.
+- **Readout throttle** به‌خودی‌خود باگ نیست؛ باید staleness و هزینهٔ واقعی آن اندازه‌گیری شود.
+- **STFT custom-window gain** در batch analyzer با streamer یکسان نیست؛ این مورد جدید در این گزارش باقی می‌ماند.
+- ادعاهای بنچ دربارهٔ `fps`, `dmax`, `xyg`, `wire` و startup freeze، تا وقتی log raw در همان commit بررسی نشده، باید با برچسب REPORTED/HYPOTHESIS بمانند.
+
+---
+
+## 13. تست‌های پذیرش لازم پیش از merge هر patch
+
+### Lifecycle / concurrency
+- Stop در حالی که drain داخل هر مرحله است؛
+- Stop هم‌زمان با `Append()` ضبط؛
+- Stop/Run سریع؛
+- Join timeout و تلاش برای شروع Run جدید؛
+- device teardown در حالی که tap/FFT/STFT فعال است؛
+- callback STFT متعلق به Run قبلی پس از Run جدید؛
+- exception عمدی از `StftStreamer.Feed`.
+
+### Data integrity / timing
+- chunk sizes تصادفی و مرزهای chunk تصادفی؛
+- gap/duplicate/out-of-order wire packet؛
+- تغییر fs، decimation و acquisition mode بین runها؛
+- هم‌زمانی چند کانال و اندازه‌گیری deskew؛
+- مقایسهٔ sample index با محور time در تمام epochها؛
+- coverage/NaN seams پس از eviction و reanchor.
+
+### Measurement correctness
+- سیگنال مرجع با دامنه/فرکانس/phase معلوم؛
+- off-bin sine sweep؛
+- tone + harmonics معلوم؛
+- noise-only و DC-offset؛
+- batch FFT/STFT در برابر live streaming با همان نمونه‌ها؛
+- custom window در برابر named window معادل؛
+- آزمون‌های dBm/dBV/dBFS با impedance/reference صریح.
+
+### Performance / stability
+- هر حالت حداقل 60s، سه بار؛
+- baseline، FFT-only، STFT-only، هر دو؛
+- span 20/100/500/1000ms؛
+- rates 100k و 1M با تعداد کانال ثابت؛
+- 24h soak؛
+- حافظهٔ private/managed، LOH، Gen0/1/2، allocation bytes، backlog age و dropped counts.
+
+---
+
+## 14. دستور کار پیشنهادی برای ایجنت
+
+**قانون: فقط روی branch خود ایجنت؛ هیچ cherry-pick یا merge مستقیم به branch ممیزی‌شده بدون تأیید.**
+
+1. ابتدا F-01 تا F-07 را با تست بازتولید یا unit test محک بزند؛ اول lifecycle و session correctness.
+2. F-04 و F-08 را با تست مرجع DSP اصلاح کند؛ قبل/بعد باید دامنه، THD، ENOB و axis outputs قابل مقایسه باشند.
+3. برای P-A تا P-F لاگ خام را در همان build و با تعریف متریک‌ها attach کند؛ بدون آن، پچ performance مبتنی بر حدس ممنوع.
+4. سپس allocation/cost census را اجرا و فقط bottleneck اثبات‌شده را بهینه کند.
+5. برای هر یافته در PR بنویسد: شاهد کد، تست شکست قبل از fix، تست سبز بعد از fix، اثر performance و قانون‌های R71/mirror/wire-clock/FIFO-ONCE که باید حفظ شوند.
+6. تغییرات `.cs`/`.xaml` با encoding موجود مخزن حفظ شوند؛ هیچ فایل یا comment تاریخی صرفاً برای تمیزکاری حذف نشود.
+7. پس از patch، فرمان‌های پروژه طبق وضعیت واقعی branch اجرا شوند؛ نتایج و نسخهٔ SDK/runtime به گزارش PR پیوست شوند.
+
+### Top-3 blockers
+
+1. **Lifecycle race بین drain/pump/teardown و timeoutی که worker را از دید چرخهٔ عمر خارج می‌کند.**
+2. **Race ضبط که مرجع instance را در catch دوباره از فیلد مشترک می‌خواند.**
+3. **STFT live session/exception recovery و تفاوت calibration پنجرهٔ custom بین batch و streaming.**
+
+---
+
+## 15. مرجع فایل‌های بررسی‌شده
+
+- [OscilloscopeWindow.xaml.cs](https://github.com/hamid-enf/Projech_OcsFFT/blob/arena/01a0aa09-projech-ocsfft/OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs)
+- [SimpleLineChart.xaml.cs](https://github.com/hamid-enf/Projech_OcsFFT/blob/arena/01a0aa09-projech-ocsfft/OcsFFT_Solution/src/OcsFFT.Charting/Views/SimpleLineChart.xaml.cs)
+- [ScopeTapHub.cs](https://github.com/hamid-enf/Projech_OcsFFT/blob/arena/01a0aa09-projech-ocsfft/OcsFFT_Solution/src/OcsFFT.App/Services/ScopeTapHub.cs)
+- [SpectrumAnalyzer.cs](https://github.com/hamid-enf/Projech_OcsFFT/blob/arena/01a0aa09-projech-ocsfft/OcsFFT_Solution/src/OcsFFT.Core/Fft/SpectrumAnalyzer.cs)
+- [SpectrumMarkers.cs](https://github.com/hamid-enf/Projech_OcsFFT/blob/arena/01a0aa09-projech-ocsfft/OcsFFT_Solution/src/OcsFFT.Core/Fft/SpectrumMarkers.cs)
+- [StftAnalyzer.cs](https://github.com/hamid-enf/Projech_OcsFFT/blob/arena/01a0aa09-projech-ocsfft/OcsFFT_Solution/src/OcsFFT.Core/Fft/StftAnalyzer.cs)
+- [StftStreamer.cs](https://github.com/hamid-enf/Projech_OcsFFT/blob/arena/01a0aa09-projech-ocsfft/OcsFFT_Solution/src/OcsFFT.Core/Fft/StftStreamer.cs)
+- [SpectrogramWindow.xaml.cs](https://github.com/hamid-enf/Projech_OcsFFT/blob/arena/01a0aa09-projech-ocsfft/OcsFFT_Solution/src/OcsFFT.App/Views/SpectrogramWindow.xaml.cs)
+- `docs/BUG_INVENTORY_R271.md`, `docs/BUG_HUNT_R252.md`, `docs/DEBUG_BRIEF_R282AT.md`, `docs/AWG_AUDIT_R282l.md`, `docs/DEAD_CODE_R280.md`, `docs/DEAD_CODE_R282u.md` (اسناد تاریخی؛ یافته‌هایشان باید با کد فعلی دوباره محک بخورد).
+
+---
+
+**وضعیت نهایی گزارش:** برای تحویل به ایجنت به‌عنوان «ممیزی ایستا و فهرست کارهای قابل‌پیگیری» مناسب است؛ برای ادعای «تمام باگ‌های پروژه پیدا شده‌اند»، «FPS root cause اثبات شده» یا «build/test سبز است» مناسب نیست.

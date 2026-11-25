@@ -1,0 +1,4396 @@
+{
+ "schema": 1,
+ "library": "FFT_lib (FFTA)",
+ "generated_by": "libs/FFT_lib/tools/build_library_graph.py",
+ "counts": {
+  "headers": 44,
+  "sources": 41,
+  "examples": 17,
+  "public_functions": 261,
+  "public_structs": 101
+ },
+ "laws": [
+  "No heap in the library. No malloc/calloc/realloc/free in src/.",
+  "No mutable globals. All state is caller-owned.",
+  "Every public header includes ffta_status.h itself.",
+  "ffta_types.h does not pull in <stddef.h>; include it yourself.",
+  "FFTA_Status has exactly 8 values.",
+  "Library sources build clean under -std=c99 -Wall -Wextra -Werror.",
+  "Examples and /tmp harnesses use -std=gnu99 (they want M_PI).",
+  "Every new .c must be added to BOTH source lists in firmware/enf/tests/run.sh (around lines 73 and 111).",
+  "FFTA_DefaultConfig does not memset; assign every new field."
+ ],
+ "known_inconsistencies": [
+  "ffta_stft exports the STFT_ prefix (STFT_Init, STFT_Config, STFT_Engine), not FFTA_. Every other module uses FFTA_. A grep for FFTA_ misses the whole STFT surface.",
+  "STFT signals a ready frame with (FFTA_Status)100, a value outside the 8-value enum. Deliberate, but it means a switch over FFTA_Status is not exhaustive for STFT calls.",
+  "backends/cmsis/ffta_backend_cmsis_cfft_f32.template.c is an unimplemented template, not a backend."
+ ],
+ "modules": {
+  "fft_analyzer": {
+   "header": "include/fft_analyzer.h",
+   "sources": [
+    "src/fft_analyzer.c"
+   ],
+   "source": "src/fft_analyzer.c",
+   "purpose": "the full pipeline object: config -> window -> FFT -> peaks -> metrics in one call chain",
+   "caller_owned_memory": "",
+   "includes": [
+    "ffta_config.h",
+    "ffta_fft.h",
+    "ffta_profiler.h",
+    "ffta_status.h",
+    "ffta_types.h"
+   ],
+   "function_count": 10,
+   "functions": [
+    {
+     "name": "FFTA_InitF32",
+     "returns": "FFTA_Status",
+     "args": "FFTA_Context* ctx, const FFTA_Config* cfg, const FFTA_WorkBuffersF32* work"
+    },
+    {
+     "name": "FFTA_PrintBuildInfo",
+     "returns": "void",
+     "args": "void"
+    },
+    {
+     "name": "FFTA_ResetF32",
+     "returns": "FFTA_Status",
+     "args": "FFTA_Context* ctx"
+    },
+    {
+     "name": "FFTA_ProcessF32",
+     "returns": "FFTA_Status",
+     "args": "FFTA_Context* ctx, const float* input, uint32_t length, FFTA_Result* result"
+    },
+    {
+     "name": "FFTA_InverseF32",
+     "returns": "FFTA_Status",
+     "args": "FFTA_Context* ctx, FFTA_Complex32* spectrumInput, uint32_t spectrumLength, float* timeOutput, uint32_t outputLength, bool enforceRealOutputConstraints"
+    },
+    {
+     "name": "FFTA_ApplyMaskF32",
+     "returns": "FFTA_Status",
+     "args": "FFTA_Complex32* spectrum, const float* mask, uint32_t length"
+    },
+    {
+     "name": "FFTA_GetMagnitudeF32",
+     "returns": "const float*",
+     "args": "const FFTA_Context* ctx"
+    },
+    {
+     "name": "FFTA_GetPhaseF32",
+     "returns": "const float*",
+     "args": "const FFTA_Context* ctx"
+    },
+    {
+     "name": "FFTA_GetSpectrumF32",
+     "returns": "const FFTA_Complex32*",
+     "args": "const FFTA_Context* ctx"
+    },
+    {
+     "name": "FFTA_GetSpectrumLengthF32",
+     "returns": "uint32_t",
+     "args": "const FFTA_Context* ctx"
+    }
+   ],
+   "structs": [
+    "FFTA_Context"
+   ],
+   "defines": [],
+   "calls_modules": [
+    "ffta_backend_cmsis",
+    "ffta_config",
+    "ffta_fft",
+    "ffta_harmonic",
+    "ffta_ifft",
+    "ffta_interpolation",
+    "ffta_mask",
+    "ffta_math",
+    "ffta_metrics",
+    "ffta_noise",
+    "ffta_peak",
+    "ffta_preprocess",
+    "ffta_profiler",
+    "ffta_spectrum",
+    "ffta_window"
+   ]
+  },
+  "ffta_average": {
+   "header": "include/ffta_average.h",
+   "sources": [
+    "src/ffta_average.c"
+   ],
+   "source": "src/ffta_average.c",
+   "purpose": "spectrum averaging: linear, exponential, peak-hold",
+   "caller_owned_memory": "",
+   "includes": [
+    "ffta_status.h",
+    "ffta_types.h"
+   ],
+   "function_count": 3,
+   "functions": [
+    {
+     "name": "FFTA_AveragerInitF32",
+     "returns": "FFTA_Status",
+     "args": "FFTA_AveragerF32* avg, const FFTA_AveragingConfig* cfg, float* stateBuffer, uint32_t length"
+    },
+    {
+     "name": "FFTA_AveragerResetF32",
+     "returns": "FFTA_Status",
+     "args": "FFTA_AveragerF32* avg"
+    },
+    {
+     "name": "FFTA_AveragerProcessF32",
+     "returns": "FFTA_Status",
+     "args": "FFTA_AveragerF32* avg, const float* input, float* output, uint32_t length"
+    }
+   ],
+   "structs": [
+    "FFTA_AveragerF32"
+   ],
+   "defines": [
+    "FFTA_AVERAGE_H"
+   ],
+   "calls_modules": []
+  },
+  "ffta_backend_cmsis": {
+   "header": "include/ffta_backend_cmsis.h",
+   "sources": [],
+   "source": null,
+   "purpose": "CMSIS backend declarations; the .c is an unimplemented template - see UNFINISHED U-4",
+   "caller_owned_memory": "",
+   "includes": [
+    "ffta_fft.h",
+    "ffta_status.h"
+   ],
+   "function_count": 1,
+   "functions": [
+    {
+     "name": "FFTA_BackendCmsisRfftF32_InitWithState",
+     "returns": "FFTA_Status",
+     "args": "FFTA_FftBackendF32* backend, const FFTA_Config* cfg, FFTA_CmsisRfftF32State* state, float* packedBuffer, uint32_t packedLength"
+    }
+   ],
+   "structs": [
+    "FFTA_CmsisRfftF32State"
+   ],
+   "defines": [
+    "FFTA_BACKEND_CMSIS_H",
+    "FFTA_CMSIS_RFFT_F32_STATE_BYTES"
+   ],
+   "calls_modules": []
+  },
+  "ffta_config": {
+   "header": "include/ffta_config.h",
+   "sources": [
+    "src/ffta_config.c"
+   ],
+   "source": "src/ffta_config.c",
+   "purpose": "FFTA_Config defaults and validation",
+   "caller_owned_memory": "",
+   "includes": [
+    "ffta_status.h",
+    "ffta_types.h"
+   ],
+   "function_count": 2,
+   "functions": [
+    {
+     "name": "FFTA_DefaultConfig",
+     "returns": "FFTA_Config",
+     "args": "uint32_t fftSize, float samplingFrequency"
+    },
+    {
+     "name": "FFTA_ValidateConfig",
+     "returns": "FFTA_Status",
+     "args": "const FFTA_Config* cfg"
+    }
+   ],
+   "structs": [
+    "FFTA_Config",
+    "FFTA_WindowConfig",
+    "FFTA_WindowInfo"
+   ],
+   "defines": [
+    "FFTA_CONFIG_H"
+   ],
+   "calls_modules": [
+    "ffta_math"
+   ]
+  },
+  "ffta_cwt": {
+   "header": "include/ffta_cwt.h",
+   "sources": [
+    "src/ffta_cwt.c"
+   ],
+   "source": "src/ffta_cwt.c",
+   "purpose": "continuous wavelet transform, Morlet scalogram",
+   "caller_owned_memory": "FFTA_CwtWorkFloats(n, octaves, voices)",
+   "includes": [
+    "ffta_status.h",
+    "ffta_types.h"
+   ],
+   "function_count": 9,
+   "functions": [
+    {
+     "name": "FFTA_CwtScaleCount",
+     "returns": "uint32_t",
+     "args": "uint32_t octaves, uint32_t voices"
+    },
+    {
+     "name": "FFTA_CwtKernelHalf",
+     "returns": "uint32_t",
+     "args": "float scaleSamples"
+    },
+    {
+     "name": "FFTA_CwtTransformLength",
+     "returns": "uint32_t",
+     "args": "uint32_t samples, uint32_t octaves, uint32_t voices"
+    },
+    {
+     "name": "FFTA_CwtWorkComplex",
+     "returns": "uint32_t",
+     "args": "uint32_t samples, uint32_t octaves, uint32_t voices"
+    },
+    {
+     "name": "FFTA_CwtMinimumSamples",
+     "returns": "uint32_t",
+     "args": "uint32_t octaves, uint32_t voices"
+    },
+    {
+     "name": "FFTA_CwtScaleFrequencyHz",
+     "returns": "float",
+     "args": "float scaleSamples, float sampleRateHz"
+    },
+    {
+     "name": "FFTA_CwtAnalyzeF32",
+     "returns": "FFTA_Status",
+     "args": "const float* samples, uint32_t n, const FFTA_CwtConfig* cfg, FFTA_CwtResult* out, FFTA_Complex32* work, uint32_t workLength"
+    },
+    {
+     "name": "FFTA_CwtRidgeF32",
+     "returns": "FFTA_Status",
+     "args": "const FFTA_CwtResult* r, bool excludeCoi, float* ridgeHz, float* ridgeMagnitude"
+    },
+    {
+     "name": "FFTA_CwtScaleEnergyF32",
+     "returns": "FFTA_Status",
+     "args": "const FFTA_CwtResult* r, float* energy"
+    }
+   ],
+   "structs": [
+    "FFTA_CwtConfig",
+    "FFTA_CwtResult"
+   ],
+   "defines": [
+    "FFTA_CWT_H",
+    "FFTA_CWT_MAX_OCTAVES",
+    "FFTA_CWT_MAX_VOICES",
+    "FFTA_CWT_MIN_SAMPLES",
+    "FFTA_CWT_OMEGA0"
+   ],
+   "calls_modules": [
+    "ffta_fft",
+    "ffta_ifft"
+   ]
+  },
+  "ffta_detect": {
+   "header": "include/ffta_detect.h",
+   "sources": [
+    "src/ffta_detect.c"
+   ],
+   "source": "src/ffta_detect.c",
+   "purpose": "CA/OS-CFAR detection, FMCW radar geometry",
+   "caller_owned_memory": "none - CFAR allocates nothing",
+   "includes": [
+    "ffta_status.h",
+    "ffta_types.h"
+   ],
+   "function_count": 7,
+   "functions": [
+    {
+     "name": "FFTA_CfarDefaults",
+     "returns": "FFTA_CfarConfig",
+     "args": "void"
+    },
+    {
+     "name": "FFTA_CfarAlpha",
+     "returns": "float",
+     "args": "uint32_t referenceCells, float falseAlarmRate"
+    },
+    {
+     "name": "FFTA_CfarDetect1dF32",
+     "returns": "FFTA_Status",
+     "args": "const float* cells, uint32_t count, const FFTA_CfarConfig* cfg, FFTA_Detection* out, uint32_t maxDetections, FFTA_DetectionReport* report"
+    },
+    {
+     "name": "FFTA_CfarDetect2dF32",
+     "returns": "FFTA_Status",
+     "args": "const float* map, uint32_t rows, uint32_t cols, const FFTA_CfarConfig* cfg, FFTA_Detection2d* out, uint32_t maxDetections, FFTA_DetectionReport* report"
+    },
+    {
+     "name": "FFTA_FmcwGeometryOf",
+     "returns": "FFTA_Status",
+     "args": "const FFTA_FmcwConfig* cfg, FFTA_FmcwGeometry* out"
+    },
+    {
+     "name": "FFTA_FmcwRangeOfBin",
+     "returns": "float",
+     "args": "const FFTA_FmcwConfig* cfg, uint32_t rangeBin"
+    },
+    {
+     "name": "FFTA_FmcwVelocityOfBin",
+     "returns": "float",
+     "args": "const FFTA_FmcwConfig* cfg, uint32_t dopplerBin"
+    }
+   ],
+   "structs": [
+    "FFTA_CfarConfig",
+    "FFTA_CfarKind",
+    "FFTA_Detection",
+    "FFTA_Detection2d",
+    "FFTA_DetectionReport",
+    "FFTA_FmcwConfig",
+    "FFTA_FmcwGeometry"
+   ],
+   "defines": [
+    "FFTA_DETECT_H"
+   ],
+   "calls_modules": []
+  },
+  "ffta_distortion": {
+   "header": "include/ffta_distortion.h",
+   "sources": [
+    "src/ffta_distortion.c"
+   ],
+   "source": "src/ffta_distortion.c",
+   "purpose": "THD, THD+N, two-tone IMD, SINAD",
+   "caller_owned_memory": "",
+   "includes": [
+    "ffta_status.h",
+    "ffta_types.h"
+   ],
+   "function_count": 2,
+   "functions": [
+    {
+     "name": "FFTA_ThdPlusNF32",
+     "returns": "FFTA_Status",
+     "args": "const FFTA_Complex32* spectrum, uint32_t bins, uint32_t fftSize, float sampleRate, uint32_t guardBins, FFTA_ThdPlusNResult* out"
+    },
+    {
+     "name": "FFTA_ImdTwoToneF32",
+     "returns": "FFTA_Status",
+     "args": "const FFTA_Complex32* spectrum, uint32_t bins, uint32_t fftSize, float sampleRate, uint32_t guardBins, uint32_t minSeparationBins, FFTA_ImdResult* out"
+    }
+   ],
+   "structs": [
+    "FFTA_ImdResult",
+    "FFTA_ThdPlusNResult"
+   ],
+   "defines": [
+    "FFTA_DISTORTION_H"
+   ],
+   "calls_modules": []
+  },
+  "ffta_drive": {
+   "header": "include/ffta_drive.h",
+   "sources": [
+    "src/ffta_drive.c"
+   ],
+   "source": "src/ffta_drive.c",
+   "purpose": "MCSA, rectifier ripple, DC-link, converter faults",
+   "caller_owned_memory": "",
+   "includes": [
+    "ffta_status.h",
+    "ffta_types.h"
+   ],
+   "function_count": 6,
+   "functions": [
+    {
+     "name": "FFTA_MotorSynchronousRpm",
+     "returns": "float",
+     "args": "float lineHz, uint32_t poles"
+    },
+    {
+     "name": "FFTA_MotorSlip",
+     "returns": "float",
+     "args": "float synchronousRpm, float actualRpm"
+    },
+    {
+     "name": "FFTA_RotorBarScanF32",
+     "returns": "FFTA_Status",
+     "args": "const float* amplitude, uint32_t bins, uint32_t fftSize, float sampleRate, float lineHz, float slip, uint32_t searchBins, FFTA_RotorBarReport* out"
+    },
+    {
+     "name": "FFTA_RotorConditionName",
+     "returns": "const char*",
+     "args": "FFTA_RotorCondition c"
+    },
+    {
+     "name": "FFTA_RectifierAnalyzeF32",
+     "returns": "FFTA_Status",
+     "args": "const float* amplitude, uint32_t bins, uint32_t fftSize, float sampleRate, float lineHz, FFTA_RectifierReport* out"
+    },
+    {
+     "name": "FFTA_ConverterRippleF32",
+     "returns": "FFTA_Status",
+     "args": "const float* amplitude, uint32_t bins, uint32_t fftSize, float sampleRate, float expectedSwitchingHz, float searchSpanHz, FFTA_ConverterRipple* out"
+    }
+   ],
+   "structs": [
+    "FFTA_ConverterRipple",
+    "FFTA_RectifierReport",
+    "FFTA_RotorBarReport",
+    "FFTA_RotorCondition"
+   ],
+   "defines": [
+    "FFTA_DRIVE_H",
+    "FFTA_MCSA_MIN_SIDEBAND_BINS"
+   ],
+   "calls_modules": []
+  },
+  "ffta_easy": {
+   "header": "include/ffta_easy.h",
+   "sources": [
+    "src/ffta_easy.c"
+   ],
+   "source": "src/ffta_easy.c",
+   "purpose": "one-call spectrum for callers who want no setup",
+   "caller_owned_memory": "FFTA_EasyArenaBytes(maxLength)",
+   "includes": [
+    "ffta_config.h",
+    "ffta_distortion.h",
+    "ffta_fir.h",
+    "ffta_iir.h",
+    "ffta_power.h",
+    "ffta_psd.h",
+    "ffta_status.h",
+    "ffta_types.h",
+    "ffta_window.h"
+   ],
+   "function_count": 15,
+   "functions": [
+    {
+     "name": "FFTA_EasyRequiredBytes",
+     "returns": "size_t",
+     "args": "uint32_t fftSize"
+    },
+    {
+     "name": "FFTA_EasyInit",
+     "returns": "FFTA_Status",
+     "args": "FFTA_Easy* s, uint32_t fftSize, float sampleRate, void* memory, size_t memoryBytes"
+    },
+    {
+     "name": "FFTA_EasySetWindow",
+     "returns": "FFTA_Status",
+     "args": "FFTA_Easy* s, FFTA_WindowType type"
+    },
+    {
+     "name": "FFTA_EasySetWindowForGoal",
+     "returns": "FFTA_Status",
+     "args": "FFTA_Easy* s, FFTA_WindowGoal goal"
+    },
+    {
+     "name": "FFTA_EasySpectrum",
+     "returns": "FFTA_Status",
+     "args": "FFTA_Easy* s, const float* input, uint32_t length, float* peakHz, float* peakAmplitude"
+    },
+    {
+     "name": "FFTA_EasyNoiseDensity",
+     "returns": "FFTA_Status",
+     "args": "FFTA_Easy* s, const float* input, uint32_t length, float* psdOut, FFTA_PsdResult* info"
+    },
+    {
+     "name": "FFTA_EasyRipple",
+     "returns": "FFTA_Status",
+     "args": "FFTA_Easy* s, const float* input, uint32_t length, FFTA_RippleResult* out"
+    },
+    {
+     "name": "FFTA_EasyPowerQuality",
+     "returns": "FFTA_Status",
+     "args": "FFTA_Easy* s, const float* input, uint32_t length, float lineHz, FFTA_HarmonicStandard standard, FFTA_PowerQuality* out"
+    },
+    {
+     "name": "FFTA_EasyEnvelope",
+     "returns": "FFTA_Status",
+     "args": "FFTA_Easy* s, const float* input, uint32_t length, float bandLowHz, float bandHighHz, float* envelopeSpectrum, FFTA_EnvelopeReport* out"
+    },
+    {
+     "name": "FFTA_EasyDistortion",
+     "returns": "FFTA_Status",
+     "args": "FFTA_Easy* s, const float* input, uint32_t length, FFTA_ThdPlusNResult* out"
+    },
+    {
+     "name": "FFTA_EasyImd",
+     "returns": "FFTA_Status",
+     "args": "FFTA_Easy* s, const float* input, uint32_t length, FFTA_ImdResult* out"
+    },
+    {
+     "name": "FFTA_EasyFilter",
+     "returns": "FFTA_Status",
+     "args": "FFTA_Easy* s, const float* in, float* out, uint32_t length, FFTA_EasyFilterKind kind, float f1Hz, float f2Hz"
+    },
+    {
+     "name": "FFTA_EasyFilterCausal",
+     "returns": "FFTA_Status",
+     "args": "FFTA_Easy* s, const float* in, float* out, uint32_t length, FFTA_EasyFilterKind kind, float f1Hz, float f2Hz, FFTA_BiquadCascade* state"
+    },
+    {
+     "name": "FFTA_EasyDescribePower",
+     "returns": "int",
+     "args": "const FFTA_PowerQuality* q, char* buffer, size_t bufferSize"
+    },
+    {
+     "name": "FFTA_NoiseKindName",
+     "returns": "const char*",
+     "args": "FFTA_NoiseKind kind"
+    }
+   ],
+   "structs": [
+    "FFTA_Easy",
+    "FFTA_EasyFilterKind",
+    "FFTA_EnvelopeReport",
+    "FFTA_PowerQuality"
+   ],
+   "defines": [
+    "FFTA_EASY_H"
+   ],
+   "calls_modules": [
+    "ffta_distortion",
+    "ffta_fft",
+    "ffta_fir",
+    "ffta_iir",
+    "ffta_math",
+    "ffta_power",
+    "ffta_psd",
+    "ffta_window"
+   ]
+  },
+  "ffta_emc": {
+   "header": "include/ffta_emc.h",
+   "sources": [
+    "src/ffta_emc.c"
+   ],
+   "source": "src/ffta_emc.c",
+   "purpose": "CISPR quasi-peak/average detectors, limit lines",
+   "caller_owned_memory": "",
+   "includes": [
+    "ffta_status.h",
+    "ffta_types.h"
+   ],
+   "function_count": 15,
+   "functions": [
+    {
+     "name": "FFTA_DbuVRmsFromDbVPeak",
+     "returns": "float",
+     "args": "float dbVPeak, float correctionDb"
+    },
+    {
+     "name": "FFTA_DbuVRmsFromAmplitude",
+     "returns": "float",
+     "args": "float amplitudePeak, float correctionDb"
+    },
+    {
+     "name": "FFTA_CisprBandTimes",
+     "returns": "FFTA_Status",
+     "args": "FFTA_CisprBand band, float* chargeMs, float* dischargeMs"
+    },
+    {
+     "name": "FFTA_CisprInit",
+     "returns": "FFTA_Status",
+     "args": "FFTA_CisprDetector* d, FFTA_CisprBand band, float* qpStorage, float* avgStorage, float* peakStorage, uint32_t bins"
+    },
+    {
+     "name": "FFTA_CisprSetTimes",
+     "returns": "FFTA_Status",
+     "args": "FFTA_CisprDetector* d, float chargeMs, float dischargeMs, float averageMs"
+    },
+    {
+     "name": "FFTA_CisprFeedLinear",
+     "returns": "FFTA_Status",
+     "args": "FFTA_CisprDetector* d, const float* envelope, uint32_t bins, float dtSeconds"
+    },
+    {
+     "name": "FFTA_CisprFeedDb",
+     "returns": "FFTA_Status",
+     "args": "FFTA_CisprDetector* d, const float* db, uint32_t bins, float dtSeconds"
+    },
+    {
+     "name": "FFTA_CisprReset",
+     "returns": "void",
+     "args": "FFTA_CisprDetector* d"
+    },
+    {
+     "name": "FFTA_CisprTraceDb",
+     "returns": "FFTA_Status",
+     "args": "const FFTA_CisprDetector* d, int kind, float* outDb, uint32_t bins, float floorDb"
+    },
+    {
+     "name": "FFTA_LimitLineSet",
+     "returns": "FFTA_Status",
+     "args": "FFTA_LimitLine* line, const float* mhz, const float* dbuv, uint32_t count"
+    },
+    {
+     "name": "FFTA_LimitLineCispr32ClassBQp",
+     "returns": "FFTA_Status",
+     "args": "FFTA_LimitLine* line"
+    },
+    {
+     "name": "FFTA_LimitLineCispr32ClassBAverage",
+     "returns": "FFTA_Status",
+     "args": "FFTA_LimitLine* line"
+    },
+    {
+     "name": "FFTA_LimitLineCispr32ClassAQp",
+     "returns": "FFTA_Status",
+     "args": "FFTA_LimitLine* line"
+    },
+    {
+     "name": "FFTA_LimitLineValueAtMhz",
+     "returns": "bool",
+     "args": "const FFTA_LimitLine* line, float mhz, float* limitDbuv"
+    },
+    {
+     "name": "FFTA_LimitLineEvaluate",
+     "returns": "FFTA_Status",
+     "args": "const FFTA_LimitLine* line, const float* frequenciesHz, const float* dbuv, uint32_t bins, FFTA_LimitVerdict* verdict"
+    }
+   ],
+   "structs": [
+    "FFTA_CisprBand",
+    "FFTA_CisprDetector",
+    "FFTA_LimitLine",
+    "FFTA_LimitVerdict"
+   ],
+   "defines": [
+    "FFTA_CISPR_AVERAGE_MS",
+    "FFTA_CISPR_A_CHARGE_MS",
+    "FFTA_CISPR_A_DISCHARGE_MS",
+    "FFTA_CISPR_BCD_CHARGE_MS",
+    "FFTA_CISPR_BCD_DISCHARGE_MS",
+    "FFTA_CISPR_B_CHARGE_MS",
+    "FFTA_CISPR_B_DISCHARGE_MS",
+    "FFTA_CISPR_CD_CHARGE_MS",
+    "FFTA_CISPR_CD_DISCHARGE_MS",
+    "FFTA_EMC_H",
+    "FFTA_LIMIT_MAX_POINTS",
+    "FFTA_PEAK_TO_RMS_DB"
+   ],
+   "calls_modules": []
+  },
+  "ffta_export": {
+   "header": "include/ffta_export.h",
+   "sources": [
+    "src/ffta_export.c"
+   ],
+   "source": "src/ffta_export.c",
+   "purpose": "CSV/text emission through a caller write-callback",
+   "caller_owned_memory": "",
+   "includes": [
+    "ffta_status.h",
+    "ffta_types.h"
+   ],
+   "function_count": 2,
+   "functions": [
+    {
+     "name": "FFTA_ExportResultJson",
+     "returns": "FFTA_Status",
+     "args": "const FFTA_Result* result, FFTA_WriteCallback write, void* user"
+    },
+    {
+     "name": "FFTA_ExportMagnitudeCsv",
+     "returns": "FFTA_Status",
+     "args": "const float* frequencyHz, const float* magnitude, const float* phase, uint32_t length, FFTA_WriteCallback write, void* user"
+    }
+   ],
+   "structs": [],
+   "defines": [
+    "FFTA_EXPORT_H"
+   ],
+   "calls_modules": []
+  },
+  "ffta_features": {
+   "header": "include/ffta_features.h",
+   "sources": [
+    "src/ffta_features.c"
+   ],
+   "source": "src/ffta_features.c",
+   "purpose": "spectral descriptors, mel bank, DCT-II, MFCC",
+   "caller_owned_memory": "none beyond the caller's output arrays",
+   "includes": [
+    "ffta_status.h",
+    "ffta_types.h"
+   ],
+   "function_count": 7,
+   "functions": [
+    {
+     "name": "FFTA_SpectralFeaturesF32",
+     "returns": "FFTA_Status",
+     "args": "const float* amplitude, uint32_t bins, uint32_t fftSize, float sampleRate, float rolloffPercent, FFTA_SpectralFeatures* out"
+    },
+    {
+     "name": "FFTA_SpectralFluxF32",
+     "returns": "FFTA_Status",
+     "args": "const float* amplitude, float* previous, uint32_t bins, bool rectify, float* out"
+    },
+    {
+     "name": "FFTA_HzToMel",
+     "returns": "float",
+     "args": "float hz"
+    },
+    {
+     "name": "FFTA_MelToHz",
+     "returns": "float",
+     "args": "float mel"
+    },
+    {
+     "name": "FFTA_MelFilterBankF32",
+     "returns": "FFTA_Status",
+     "args": "const float* amplitude, uint32_t bins, uint32_t fftSize, float sampleRate, float lowHz, float highHz, uint32_t filterCount, float* energies"
+    },
+    {
+     "name": "FFTA_Dct2F32",
+     "returns": "FFTA_Status",
+     "args": "const float* input, uint32_t inputLength, float* output, uint32_t outputLength"
+    },
+    {
+     "name": "FFTA_MfccF32",
+     "returns": "FFTA_Status",
+     "args": "const float* amplitude, uint32_t bins, uint32_t fftSize, float sampleRate, float lowHz, float highHz, uint32_t filterCount, float* coefficients, uint32_t coeffCount, float lifter"
+    }
+   ],
+   "structs": [
+    "FFTA_SpectralFeatures"
+   ],
+   "defines": [
+    "FFTA_FEATURES_H",
+    "FFTA_MEL_MAX_FILTERS"
+   ],
+   "calls_modules": []
+  },
+  "ffta_fft": {
+   "header": "include/ffta_fft.h",
+   "sources": [
+    "src/ffta_fft_complex.c",
+    "src/ffta_fft_ref_f32.c"
+   ],
+   "source": "src/ffta_fft_complex.c",
+   "purpose": "forward transforms, real and complex",
+   "caller_owned_memory": "",
+   "includes": [
+    "ffta_config.h",
+    "ffta_status.h",
+    "ffta_types.h"
+   ],
+   "function_count": 4,
+   "functions": [
+    {
+     "name": "FFTA_BackendReferenceF32_Init",
+     "returns": "FFTA_Status",
+     "args": "FFTA_FftBackendF32* backend, const FFTA_Config* cfg"
+    },
+    {
+     "name": "FFTA_FftComplexF32",
+     "returns": "FFTA_Status",
+     "args": "FFTA_Complex32* data, uint32_t n"
+    },
+    {
+     "name": "FFTA_ForwardRealF32",
+     "returns": "FFTA_Status",
+     "args": "const float* timeInput, FFTA_Complex32* spectrumOut, uint32_t length, float* scratch"
+    },
+    {
+     "name": "FFTA_RealCepstrumF32",
+     "returns": "FFTA_Status",
+     "args": "const float* timeInput, float* cepstrum, uint32_t length, FFTA_Complex32* work"
+    }
+   ],
+   "structs": [
+    "FFTA_FftBackendF32"
+   ],
+   "defines": [
+    "FFTA_FFT_H"
+   ],
+   "calls_modules": [
+    "ffta_config",
+    "ffta_ifft",
+    "ffta_math"
+   ]
+  },
+  "ffta_fft2": {
+   "header": "include/ffta_fft2.h",
+   "sources": [
+    "src/ffta_fft2.c"
+   ],
+   "source": "src/ffta_fft2.c",
+   "purpose": "2-D transforms, shift, radial profile",
+   "caller_owned_memory": "FFTA_Fft2Bytes(w, h) + max(w,h) complex scratch",
+   "includes": [
+    "ffta_status.h",
+    "ffta_types.h"
+   ],
+   "function_count": 10,
+   "functions": [
+    {
+     "name": "FFTA_Fft2Bytes",
+     "returns": "size_t",
+     "args": "uint32_t width, uint32_t height"
+    },
+    {
+     "name": "FFTA_Fft2ForwardF32",
+     "returns": "FFTA_Status",
+     "args": "FFTA_Complex32* image, uint32_t width, uint32_t height, FFTA_Complex32* scratch"
+    },
+    {
+     "name": "FFTA_Fft2InverseF32",
+     "returns": "FFTA_Status",
+     "args": "FFTA_Complex32* image, uint32_t width, uint32_t height, FFTA_Complex32* scratch"
+    },
+    {
+     "name": "FFTA_Fft2LoadRealF32",
+     "returns": "FFTA_Status",
+     "args": "const float* real, FFTA_Complex32* image, uint32_t width, uint32_t height"
+    },
+    {
+     "name": "FFTA_Fft2MagnitudeF32",
+     "returns": "FFTA_Status",
+     "args": "const FFTA_Complex32* image, uint32_t width, uint32_t height, float* magnitude"
+    },
+    {
+     "name": "FFTA_Fft2ShiftF32",
+     "returns": "FFTA_Status",
+     "args": "FFTA_Complex32* image, uint32_t width, uint32_t height"
+    },
+    {
+     "name": "FFTA_Fft2ShiftRealF32",
+     "returns": "FFTA_Status",
+     "args": "float* data, uint32_t width, uint32_t height"
+    },
+    {
+     "name": "FFTA_Fft2FrequencyU",
+     "returns": "float",
+     "args": "uint32_t bin, uint32_t size, float samplePitch"
+    },
+    {
+     "name": "FFTA_Fft2MultiplyF32",
+     "returns": "FFTA_Status",
+     "args": "FFTA_Complex32* a, const FFTA_Complex32* b, uint32_t width, uint32_t height"
+    },
+    {
+     "name": "FFTA_Fft2RadialProfileF32",
+     "returns": "FFTA_Status",
+     "args": "const FFTA_Complex32* image, uint32_t width, uint32_t height, float* profile, uint32_t bands"
+    }
+   ],
+   "structs": [],
+   "defines": [
+    "FFTA_FFT2_H"
+   ],
+   "calls_modules": [
+    "ffta_fft",
+    "ffta_ifft",
+    "ffta_math"
+   ]
+  },
+  "ffta_fft_fixed": {
+   "header": "include/ffta_fft_fixed.h",
+   "sources": [
+    "src/ffta_fft_fixed.c"
+   ],
+   "source": "src/ffta_fft_fixed.c",
+   "purpose": "Q15/Q31 fixed-point transform path",
+   "caller_owned_memory": "",
+   "includes": [
+    "ffta_status.h"
+   ],
+   "function_count": 4,
+   "functions": [
+    {
+     "name": "FFTA_FixedFftQ15WorkspaceU16",
+     "returns": "uint32_t",
+     "args": "uint32_t length"
+    },
+    {
+     "name": "FFTA_FixedFftQ31WorkspaceU32",
+     "returns": "uint32_t",
+     "args": "uint32_t length"
+    },
+    {
+     "name": "FFTA_FixedFftQ15",
+     "returns": "FFTA_Status",
+     "args": "const int16_t* timeInput, uint32_t length, int16_t* outRe, int16_t* outIm, int16_t* workspace, uint32_t workspaceU16"
+    },
+    {
+     "name": "FFTA_FixedFftQ31",
+     "returns": "FFTA_Status",
+     "args": "const int32_t* timeInput, uint32_t length, int32_t* outRe, int32_t* outIm, int32_t* workspace, uint32_t workspaceU32"
+    }
+   ],
+   "structs": [],
+   "defines": [
+    "FFTA_FFT_FIXED_H"
+   ],
+   "calls_modules": [
+    "ffta_fixed_point"
+   ]
+  },
+  "ffta_filter": {
+   "header": "include/ffta_filter.h",
+   "sources": [
+    "src/ffta_filter.c"
+   ],
+   "source": "src/ffta_filter.c",
+   "purpose": "low/high/band pass and notch applied IN the spectrum",
+   "caller_owned_memory": "",
+   "includes": [
+    "ffta_mask.h",
+    "ffta_status.h"
+   ],
+   "function_count": 5,
+   "functions": [
+    {
+     "name": "FFTA_FilterLowPassF32",
+     "returns": "FFTA_Status",
+     "args": "FFTA_Complex32* spectrum, float* scratchMask, uint32_t fftSize, float fs, float cutoffHz, float transitionHz, FFTA_MaskShape shape"
+    },
+    {
+     "name": "FFTA_FilterHighPassF32",
+     "returns": "FFTA_Status",
+     "args": "FFTA_Complex32* spectrum, float* scratchMask, uint32_t fftSize, float fs, float cutoffHz, float transitionHz, FFTA_MaskShape shape"
+    },
+    {
+     "name": "FFTA_FilterBandPassF32",
+     "returns": "FFTA_Status",
+     "args": "FFTA_Complex32* spectrum, float* scratchMask, uint32_t fftSize, float fs, float lowHz, float highHz, float transitionHz, FFTA_MaskShape shape"
+    },
+    {
+     "name": "FFTA_FilterBandStopF32",
+     "returns": "FFTA_Status",
+     "args": "FFTA_Complex32* spectrum, float* scratchMask, uint32_t fftSize, float fs, float lowHz, float highHz, float transitionHz, FFTA_MaskShape shape"
+    },
+    {
+     "name": "FFTA_FilterNotchF32",
+     "returns": "FFTA_Status",
+     "args": "FFTA_Complex32* spectrum, float* scratchMask, uint32_t fftSize, float fs, float centerHz, float bandwidthHz, float transitionHz, FFTA_MaskShape shape"
+    }
+   ],
+   "structs": [],
+   "defines": [
+    "FFTA_FILTER_H"
+   ],
+   "calls_modules": [
+    "ffta_mask",
+    "ffta_spectrum"
+   ]
+  },
+  "ffta_fir": {
+   "header": "include/ffta_fir.h",
+   "sources": [
+    "src/ffta_fir.c"
+   ],
+   "source": "src/ffta_fir.c",
+   "purpose": "FIR design by windowing, tap estimation",
+   "caller_owned_memory": "caller-owned taps + delay line",
+   "includes": [
+    "ffta_config.h",
+    "ffta_status.h",
+    "ffta_types.h"
+   ],
+   "function_count": 11,
+   "functions": [
+    {
+     "name": "FFTA_FirDesign",
+     "returns": "FFTA_Status",
+     "args": "FFTA_Fir* fir, FFTA_FirKind kind, float sampleRate, float cutoff1Hz, float cutoff2Hz, FFTA_WindowType window, const FFTA_WindowConfig* windowCfg"
+    },
+    {
+     "name": "FFTA_FirEstimateTaps",
+     "returns": "uint32_t",
+     "args": "float sampleRate, float transitionHz, float stopbandDb"
+    },
+    {
+     "name": "FFTA_FirReset",
+     "returns": "void",
+     "args": "FFTA_Fir* fir"
+    },
+    {
+     "name": "FFTA_FirProcessSample",
+     "returns": "float",
+     "args": "FFTA_Fir* fir, float x"
+    },
+    {
+     "name": "FFTA_FirProcessBlock",
+     "returns": "FFTA_Status",
+     "args": "FFTA_Fir* fir, const float* in, float* out, uint32_t length"
+    },
+    {
+     "name": "FFTA_FirMagnitudeDb",
+     "returns": "float",
+     "args": "const FFTA_Fir* fir, float freqHz"
+    },
+    {
+     "name": "FFTA_EnvelopeF32",
+     "returns": "FFTA_Status",
+     "args": "const float* in, float* envelope, uint32_t length, FFTA_Complex32* scratchSpectrum, float* scratchTime"
+    },
+    {
+     "name": "FFTA_EnvelopeDemodulateF32",
+     "returns": "FFTA_Status",
+     "args": "const float* in, float* envelope, uint32_t length, float sampleRate, float bandLowHz, float bandHighHz, FFTA_Complex32* scratchSpectrum, float* scratchTime"
+    },
+    {
+     "name": "FFTA_Decimate",
+     "returns": "FFTA_Status",
+     "args": "const float* in, uint32_t length, uint32_t factor, float* out, uint32_t* outLength, FFTA_Fir* antiAlias"
+    },
+    {
+     "name": "FFTA_OverlapAddInit",
+     "returns": "FFTA_Status",
+     "args": "FFTA_OverlapAdd* ola, const float* coeff, uint32_t taps, uint32_t blockSize, float* overlapBuffer"
+    },
+    {
+     "name": "FFTA_OverlapAddProcess",
+     "returns": "FFTA_Status",
+     "args": "FFTA_OverlapAdd* ola, const float* in, float* out, uint32_t length"
+    }
+   ],
+   "structs": [
+    "FFTA_Fir",
+    "FFTA_FirKind",
+    "FFTA_OverlapAdd"
+   ],
+   "defines": [
+    "FFTA_FIR_H",
+    "FFTA_MAX_FIR_TAPS"
+   ],
+   "calls_modules": [
+    "ffta_fft",
+    "ffta_ifft",
+    "ffta_math",
+    "ffta_window"
+   ]
+  },
+  "ffta_fixed_point": {
+   "header": "include/ffta_fixed_point.h",
+   "sources": [
+    "src/ffta_fixed_point.c"
+   ],
+   "source": "src/ffta_fixed_point.c",
+   "purpose": "fixed-point scalar helpers",
+   "caller_owned_memory": "",
+   "includes": [
+    "ffta_status.h"
+   ],
+   "function_count": 14,
+   "functions": [
+    {
+     "name": "FFTA_F32ToQ15",
+     "returns": "int16_t",
+     "args": "float x"
+    },
+    {
+     "name": "FFTA_Q15ToF32",
+     "returns": "float",
+     "args": "int16_t x"
+    },
+    {
+     "name": "FFTA_F32ToQ31",
+     "returns": "int32_t",
+     "args": "float x"
+    },
+    {
+     "name": "FFTA_Q31ToF32",
+     "returns": "float",
+     "args": "int32_t x"
+    },
+    {
+     "name": "FFTA_Q15Mul",
+     "returns": "int16_t",
+     "args": "int16_t a, int16_t b"
+    },
+    {
+     "name": "FFTA_Q31Mul",
+     "returns": "int32_t",
+     "args": "int32_t a, int32_t b"
+    },
+    {
+     "name": "FFTA_Q15Shift",
+     "returns": "int16_t",
+     "args": "int16_t x, int8_t shift"
+    },
+    {
+     "name": "FFTA_Q31Shift",
+     "returns": "int32_t",
+     "args": "int32_t x, int8_t shift"
+    },
+    {
+     "name": "FFTA_Q15DotProductQ30",
+     "returns": "FFTA_Status",
+     "args": "const int16_t* a, const int16_t* b, uint32_t length, int64_t* resultQ30"
+    },
+    {
+     "name": "FFTA_Q31DotProductQ62",
+     "returns": "FFTA_Status",
+     "args": "const int32_t* a, const int32_t* b, uint32_t length, int64_t* resultQ62"
+    },
+    {
+     "name": "FFTA_F32ArrayToQ15",
+     "returns": "FFTA_Status",
+     "args": "const float* input, int16_t* output, uint32_t length"
+    },
+    {
+     "name": "FFTA_Q15ArrayToF32",
+     "returns": "FFTA_Status",
+     "args": "const int16_t* input, float* output, uint32_t length"
+    },
+    {
+     "name": "FFTA_F32ArrayToQ31",
+     "returns": "FFTA_Status",
+     "args": "const float* input, int32_t* output, uint32_t length"
+    },
+    {
+     "name": "FFTA_Q31ArrayToF32",
+     "returns": "FFTA_Status",
+     "args": "const int32_t* input, float* output, uint32_t length"
+    }
+   ],
+   "structs": [],
+   "defines": [
+    "FFTA_FIXED_POINT_H",
+    "FFTA_Q15_MAX",
+    "FFTA_Q15_MIN",
+    "FFTA_Q31_MAX",
+    "FFTA_Q31_MIN"
+   ],
+   "calls_modules": []
+  },
+  "ffta_grid": {
+   "header": "include/ffta_grid.h",
+   "sources": [
+    "src/ffta_grid.c"
+   ],
+   "source": "src/ffta_grid.c",
+   "purpose": "IEC 61000-4-7 grouping, IEEE 1459, symmetrical comps",
+   "caller_owned_memory": "",
+   "includes": [
+    "ffta_status.h",
+    "ffta_types.h"
+   ],
+   "function_count": 7,
+   "functions": [
+    {
+     "name": "FFTA_IecCyclesForLine",
+     "returns": "uint32_t",
+     "args": "float nominalLineHz"
+    },
+    {
+     "name": "FFTA_IecWindowSamples",
+     "returns": "uint32_t",
+     "args": "float sampleRate, float nominalLineHz"
+    },
+    {
+     "name": "FFTA_IecHarmonicGroupsF32",
+     "returns": "FFTA_Status",
+     "args": "const float* rmsMagnitude, uint32_t bins, uint32_t cycles, float binWidthHz, FFTA_IecHarmonic* out, uint32_t maxOrders, FFTA_IecSummary* summary"
+    },
+    {
+     "name": "FFTA_PowerQuantitiesF32",
+     "returns": "FFTA_Status",
+     "args": "const FFTA_Complex32* v, const FFTA_Complex32* i, uint32_t bins, uint32_t fundamentalBin, FFTA_PowerQuantities* out"
+    },
+    {
+     "name": "FFTA_SequenceComponentsF32",
+     "returns": "FFTA_Status",
+     "args": "FFTA_Complex32 a, FFTA_Complex32 b, FFTA_Complex32 c, FFTA_SequenceComponents* out"
+    },
+    {
+     "name": "FFTA_UnbalanceNemaPct",
+     "returns": "float",
+     "args": "float va, float vb, float vc"
+    },
+    {
+     "name": "FFTA_UnbalanceIecFromMagnitudesPct",
+     "returns": "float",
+     "args": "float vab, float vbc, float vca"
+    }
+   ],
+   "structs": [
+    "FFTA_IecHarmonic",
+    "FFTA_IecSummary",
+    "FFTA_PowerQuantities",
+    "FFTA_SequenceComponents"
+   ],
+   "defines": [
+    "FFTA_GRID_H",
+    "FFTA_IEC_CYCLES_50HZ",
+    "FFTA_IEC_CYCLES_60HZ",
+    "FFTA_IEC_MAX_ORDER"
+   ],
+   "calls_modules": []
+  },
+  "ffta_harmonic": {
+   "header": "include/ffta_harmonic.h",
+   "sources": [
+    "src/ffta_harmonic.c"
+   ],
+   "source": "src/ffta_harmonic.c",
+   "purpose": "harmonic series location, aliasing/fold-back frequency",
+   "caller_owned_memory": "",
+   "includes": [
+    "ffta_status.h",
+    "ffta_types.h"
+   ],
+   "function_count": 2,
+   "functions": [
+    {
+     "name": "FFTA_AliasFrequencyF32",
+     "returns": "float",
+     "args": "float frequency, float samplingFrequency"
+    },
+    {
+     "name": "FFTA_HarmonicExtractF32",
+     "returns": "FFTA_Status",
+     "args": "const float* magnitude, const float* phase, uint32_t spectrumLength, uint32_t fftSize, float samplingFrequency, float fundamentalFrequency, const FFTA_HarmonicConfig* cfg, FFTA_Harmonic* harmonics, uint32_t* harmonicCountInOut"
+    }
+   ],
+   "structs": [],
+   "defines": [
+    "FFTA_HARMONIC_H"
+   ],
+   "calls_modules": [
+    "ffta_spectrum"
+   ]
+  },
+  "ffta_ifft": {
+   "header": "include/ffta_ifft.h",
+   "sources": [
+    "src/ffta_fft_complex.c",
+    "src/ffta_ifft.c"
+   ],
+   "source": "src/ffta_fft_complex.c",
+   "purpose": "inverse transforms; real reconstruction",
+   "caller_owned_memory": "",
+   "includes": [
+    "ffta_fft.h",
+    "ffta_mask.h",
+    "ffta_status.h"
+   ],
+   "function_count": 3,
+   "functions": [
+    {
+     "name": "FFTA_IFFTRealF32",
+     "returns": "FFTA_Status",
+     "args": "FFTA_FftBackendF32* backend, FFTA_Complex32* oneSidedSpectrum, uint32_t spectrumLength, uint32_t fftSize, float* timeOutput, uint32_t outputLength, bool enforceRealOutputConstraints"
+    },
+    {
+     "name": "FFTA_InverseComplexF32",
+     "returns": "FFTA_Status",
+     "args": "FFTA_Complex32* data, uint32_t n"
+    },
+    {
+     "name": "FFTA_InverseRealFromComplexF32",
+     "returns": "FFTA_Status",
+     "args": "FFTA_Complex32* spectrum, float* timeOutput, uint32_t length"
+    }
+   ],
+   "structs": [],
+   "defines": [
+    "FFTA_IFFT_H"
+   ],
+   "calls_modules": [
+    "ffta_mask",
+    "ffta_math",
+    "ffta_spectrum"
+   ]
+  },
+  "ffta_iir": {
+   "header": "include/ffta_iir.h",
+   "sources": [
+    "src/ffta_iir.c"
+   ],
+   "source": "src/ffta_iir.c",
+   "purpose": "Butterworth/Chebyshev I-II/Bessel IIR design + biquads",
+   "caller_owned_memory": "FFTA_BiquadCascade (248 B), caller-owned",
+   "includes": [
+    "ffta_status.h"
+   ],
+   "function_count": 18,
+   "functions": [
+    {
+     "name": "FFTA_IirDesign",
+     "returns": "FFTA_Status",
+     "args": "const FFTA_IirSpec* spec, FFTA_BiquadCascade* out"
+    },
+    {
+     "name": "FFTA_BiquadLowPass",
+     "returns": "FFTA_Status",
+     "args": "FFTA_BiquadCascade* c, float fs, float fc, float q"
+    },
+    {
+     "name": "FFTA_BiquadHighPass",
+     "returns": "FFTA_Status",
+     "args": "FFTA_BiquadCascade* c, float fs, float fc, float q"
+    },
+    {
+     "name": "FFTA_BiquadBandPass",
+     "returns": "FFTA_Status",
+     "args": "FFTA_BiquadCascade* c, float fs, float fc, float q"
+    },
+    {
+     "name": "FFTA_BiquadNotch",
+     "returns": "FFTA_Status",
+     "args": "FFTA_BiquadCascade* c, float fs, float fc, float q"
+    },
+    {
+     "name": "FFTA_BiquadAllPass",
+     "returns": "FFTA_Status",
+     "args": "FFTA_BiquadCascade* c, float fs, float fc, float q"
+    },
+    {
+     "name": "FFTA_BiquadPeakingEq",
+     "returns": "FFTA_Status",
+     "args": "FFTA_BiquadCascade* c, float fs, float fc, float q, float gainDb"
+    },
+    {
+     "name": "FFTA_BiquadLowShelf",
+     "returns": "FFTA_Status",
+     "args": "FFTA_BiquadCascade* c, float fs, float fc, float q, float gainDb"
+    },
+    {
+     "name": "FFTA_BiquadHighShelf",
+     "returns": "FFTA_Status",
+     "args": "FFTA_BiquadCascade* c, float fs, float fc, float q, float gainDb"
+    },
+    {
+     "name": "FFTA_BiquadDcBlocker",
+     "returns": "FFTA_Status",
+     "args": "FFTA_BiquadCascade* c, float fs, float fcHz"
+    },
+    {
+     "name": "FFTA_IirMainsNotch",
+     "returns": "FFTA_Status",
+     "args": "FFTA_BiquadCascade* c, float fs, float mainsHz, uint32_t harmonics, float q"
+    },
+    {
+     "name": "FFTA_IirAWeighting",
+     "returns": "FFTA_Status",
+     "args": "FFTA_BiquadCascade* c, float fs"
+    },
+    {
+     "name": "FFTA_BiquadReset",
+     "returns": "void",
+     "args": "FFTA_BiquadCascade* c"
+    },
+    {
+     "name": "FFTA_BiquadProcessSample",
+     "returns": "float",
+     "args": "FFTA_BiquadCascade* c, float x"
+    },
+    {
+     "name": "FFTA_BiquadProcessBlock",
+     "returns": "FFTA_Status",
+     "args": "FFTA_BiquadCascade* c, const float* in, float* out, uint32_t length"
+    },
+    {
+     "name": "FFTA_BiquadProcessBlockZeroPhase",
+     "returns": "FFTA_Status",
+     "args": "FFTA_BiquadCascade* c, const float* in, float* out, uint32_t length"
+    },
+    {
+     "name": "FFTA_BiquadMagnitudeDb",
+     "returns": "float",
+     "args": "const FFTA_BiquadCascade* c, float freqHz"
+    },
+    {
+     "name": "FFTA_BiquadGroupDelaySamples",
+     "returns": "float",
+     "args": "const FFTA_BiquadCascade* c, float freqHz"
+    }
+   ],
+   "structs": [
+    "FFTA_Biquad",
+    "FFTA_BiquadCascade",
+    "FFTA_IirFamily",
+    "FFTA_IirResponse",
+    "FFTA_IirSpec"
+   ],
+   "defines": [
+    "FFTA_IIR_H",
+    "FFTA_MAX_BIQUAD_STAGES"
+   ],
+   "calls_modules": []
+  },
+  "ffta_interpolation": {
+   "header": "include/ffta_interpolation.h",
+   "sources": [
+    "src/ffta_interpolation.c"
+   ],
+   "source": "src/ffta_interpolation.c",
+   "purpose": "sub-bin peak refinement (parabolic, Gaussian)",
+   "caller_owned_memory": "",
+   "includes": [
+    "ffta_status.h",
+    "ffta_types.h"
+   ],
+   "function_count": 2,
+   "functions": [
+    {
+     "name": "FFTA_InterpolatePeakF32",
+     "returns": "FFTA_Status",
+     "args": "const FFTA_Complex32* spectrum, const float* magnitude, uint32_t spectrumLength, uint32_t fftSize, float samplingFrequency, const FFTA_InterpolationConfig* cfg, FFTA_Peak* peak"
+    },
+    {
+     "name": "FFTA_InterpolatePeaksF32",
+     "returns": "FFTA_Status",
+     "args": "const FFTA_Complex32* spectrum, const float* magnitude, uint32_t spectrumLength, uint32_t fftSize, float samplingFrequency, const FFTA_InterpolationConfig* cfg, FFTA_Peak* peaks, uint32_t peakCount"
+    }
+   ],
+   "structs": [],
+   "defines": [
+    "FFTA_INTERPOLATION_H"
+   ],
+   "calls_modules": [
+    "ffta_spectrum"
+   ]
+  },
+  "ffta_machine": {
+   "header": "include/ffta_machine.h",
+   "sources": [
+    "src/ffta_machine.c"
+   ],
+   "source": "src/ffta_machine.c",
+   "purpose": "bearing/gear/cepstrum rotating-machine diagnosis",
+   "caller_owned_memory": "",
+   "includes": [
+    "ffta_status.h",
+    "ffta_types.h"
+   ],
+   "function_count": 8,
+   "functions": [
+    {
+     "name": "FFTA_BearingFrequenciesF32",
+     "returns": "FFTA_Status",
+     "args": "const FFTA_BearingGeometry* geom, float shaftRpm, FFTA_BearingFrequencies* out"
+    },
+    {
+     "name": "FFTA_VelocityRmsMmPerSec",
+     "returns": "FFTA_Status",
+     "args": "const float* accelAmplitude, uint32_t bins, uint32_t fftSize, float sampleRate, float bandLowHz, float bandHighHz, float* outMmPerSec"
+    },
+    {
+     "name": "FFTA_Iso20816Zone",
+     "returns": "FFTA_IsoZone",
+     "args": "float velocityRmsMmPerSec, FFTA_IsoMachineGroup group, FFTA_IsoMounting mounting"
+    },
+    {
+     "name": "FFTA_IsoZoneName",
+     "returns": "const char*",
+     "args": "FFTA_IsoZone zone"
+    },
+    {
+     "name": "FFTA_Iso20816ZoneLimit",
+     "returns": "float",
+     "args": "FFTA_IsoZone zone, FFTA_IsoMachineGroup group, FFTA_IsoMounting mounting"
+    },
+    {
+     "name": "FFTA_TimeIndicatorsF32",
+     "returns": "FFTA_Status",
+     "args": "const float* samples, uint32_t n, FFTA_TimeIndicators* out"
+    },
+    {
+     "name": "FFTA_MachineDiagnoseF32",
+     "returns": "FFTA_Status",
+     "args": "const float* amplitude, uint32_t bins, uint32_t fftSize, float sampleRate, float shaftRpm, FFTA_MachineReport* out"
+    },
+    {
+     "name": "FFTA_MachineFaultName",
+     "returns": "const char*",
+     "args": "FFTA_MachineFault fault"
+    }
+   ],
+   "structs": [
+    "FFTA_BearingFrequencies",
+    "FFTA_BearingGeometry",
+    "FFTA_IsoMachineGroup",
+    "FFTA_IsoMounting",
+    "FFTA_IsoZone",
+    "FFTA_MachineFault",
+    "FFTA_MachineReport",
+    "FFTA_TimeIndicators"
+   ],
+   "defines": [
+    "FFTA_MACHINE_H"
+   ],
+   "calls_modules": []
+  },
+  "ffta_mask": {
+   "header": "include/ffta_mask.h",
+   "sources": [
+    "src/ffta_mask.c"
+   ],
+   "source": "src/ffta_mask.c",
+   "purpose": "per-bin gain masks; the mechanism behind spectral filtering",
+   "caller_owned_memory": "",
+   "includes": [
+    "ffta_status.h",
+    "ffta_types.h"
+   ],
+   "function_count": 13,
+   "functions": [
+    {
+     "name": "FFTA_CreateUnityMaskF32",
+     "returns": "FFTA_Status",
+     "args": "float* mask, uint32_t length"
+    },
+    {
+     "name": "FFTA_CreateDeleteBinsMaskF32",
+     "returns": "FFTA_Status",
+     "args": "float* mask, uint32_t length, const uint32_t* bins, uint32_t binCount, uint32_t widthBins"
+    },
+    {
+     "name": "FFTA_CreateExtractBinsMaskF32",
+     "returns": "FFTA_Status",
+     "args": "float* mask, uint32_t length, const uint32_t* bins, uint32_t binCount, uint32_t widthBins"
+    },
+    {
+     "name": "FFTA_CreateLowPassMaskF32",
+     "returns": "FFTA_Status",
+     "args": "float* mask, uint32_t fftSize, float fs, float cutoffHz, float transitionHz, FFTA_MaskShape shape"
+    },
+    {
+     "name": "FFTA_CreateHighPassMaskF32",
+     "returns": "FFTA_Status",
+     "args": "float* mask, uint32_t fftSize, float fs, float cutoffHz, float transitionHz, FFTA_MaskShape shape"
+    },
+    {
+     "name": "FFTA_CreateBandPassMaskF32",
+     "returns": "FFTA_Status",
+     "args": "float* mask, uint32_t fftSize, float fs, float lowHz, float highHz, float transitionHz, FFTA_MaskShape shape"
+    },
+    {
+     "name": "FFTA_CreateBandStopMaskF32",
+     "returns": "FFTA_Status",
+     "args": "float* mask, uint32_t fftSize, float fs, float lowHz, float highHz, float transitionHz, FFTA_MaskShape shape"
+    },
+    {
+     "name": "FFTA_CreateNotchMaskF32",
+     "returns": "FFTA_Status",
+     "args": "float* mask, uint32_t fftSize, float fs, float centerHz, float bandwidthHz, float transitionHz, FFTA_MaskShape shape"
+    },
+    {
+     "name": "FFTA_CreateGaussianNotchMaskF32",
+     "returns": "FFTA_Status",
+     "args": "float* mask, uint32_t fftSize, float fs, float centerHz, float sigmaHz, float depth"
+    },
+    {
+     "name": "FFTA_CreateMultiNotchMaskF32",
+     "returns": "FFTA_Status",
+     "args": "float* mask, uint32_t fftSize, float fs, const float* centersHz, const float* bandwidthsHz, uint32_t notchCount, float transitionHz, FFTA_MaskShape shape"
+    },
+    {
+     "name": "FFTA_ApplyRealMaskF32",
+     "returns": "FFTA_Status",
+     "args": "FFTA_Complex32* spectrum, const float* mask, uint32_t length"
+    },
+    {
+     "name": "FFTA_ApplyRealMaskCopyF32",
+     "returns": "FFTA_Status",
+     "args": "const FFTA_Complex32* input, const float* mask, FFTA_Complex32* output, uint32_t length"
+    },
+    {
+     "name": "FFTA_EnforceOneSidedRealIfftF32",
+     "returns": "FFTA_Status",
+     "args": "FFTA_Complex32* spectrum, uint32_t spectrumLength, uint32_t fftSize"
+    }
+   ],
+   "structs": [],
+   "defines": [
+    "FFTA_MASK_H"
+   ],
+   "calls_modules": [
+    "ffta_spectrum"
+   ]
+  },
+  "ffta_math": {
+   "header": "include/ffta_math.h",
+   "sources": [
+    "src/ffta_fft_complex.c",
+    "src/ffta_math.c"
+   ],
+   "source": "src/ffta_fft_complex.c",
+   "purpose": "PI, Bessel I0, power-of-two, bin<->Hz helpers",
+   "caller_owned_memory": "",
+   "includes": [
+    "ffta_types.h"
+   ],
+   "function_count": 4,
+   "functions": [
+    {
+     "name": "FFTA_IsPowerOfTwo",
+     "returns": "bool",
+     "args": "uint32_t n"
+    },
+    {
+     "name": "FFTA_BesselI0F32",
+     "returns": "float",
+     "args": "float x"
+    },
+    {
+     "name": "FFTA_ComplexMagF32",
+     "returns": "float",
+     "args": "FFTA_Complex32 x"
+    },
+    {
+     "name": "FFTA_ComplexPhaseF32",
+     "returns": "float",
+     "args": "FFTA_Complex32 x"
+    }
+   ],
+   "structs": [],
+   "defines": [
+    "FFTA_MATH_H",
+    "FFTA_PI_F"
+   ],
+   "calls_modules": []
+  },
+  "ffta_memory": {
+   "header": "include/ffta_memory.h",
+   "sources": [
+    "src/ffta_memory.c"
+   ],
+   "source": "src/ffta_memory.c",
+   "purpose": "work-buffer layout helper for the analyzer pipeline",
+   "caller_owned_memory": "",
+   "includes": [
+    "ffta_status.h"
+   ],
+   "function_count": 1,
+   "functions": [
+    {
+     "name": "FFTA_GetMemoryPlanF32",
+     "returns": "FFTA_Status",
+     "args": "uint32_t fftSize, uint8_t includeMask, FFTA_MemoryPlanF32* plan"
+    }
+   ],
+   "structs": [
+    "FFTA_MemoryPlanF32"
+   ],
+   "defines": [
+    "FFTA_MEMORY_H"
+   ],
+   "calls_modules": [
+    "ffta_math",
+    "ffta_spectrum"
+   ]
+  },
+  "ffta_metrics": {
+   "header": "include/ffta_metrics.h",
+   "sources": [
+    "src/ffta_metrics.c"
+   ],
+   "source": "src/ffta_metrics.c",
+   "purpose": "crest factor, RMS, peak-to-peak over time samples",
+   "caller_owned_memory": "",
+   "includes": [
+    "ffta_status.h",
+    "ffta_types.h"
+   ],
+   "function_count": 2,
+   "functions": [
+    {
+     "name": "FFTA_CrestFactorF32",
+     "returns": "float",
+     "args": "const float* samples, uint32_t length"
+    },
+    {
+     "name": "FFTA_ComputeMetricsF32",
+     "returns": "FFTA_Status",
+     "args": "const float* timeSamples, uint32_t timeLength, const float* magnitude, uint32_t spectrumLength, const FFTA_MetricsConfig* cfg, FFTA_Result* result"
+    }
+   ],
+   "structs": [],
+   "defines": [
+    "FFTA_METRICS_H"
+   ],
+   "calls_modules": []
+  },
+  "ffta_noise": {
+   "header": "include/ffta_noise.h",
+   "sources": [
+    "src/ffta_noise.c"
+   ],
+   "source": "src/ffta_noise.c",
+   "purpose": "noise floor estimation (mean, median, percentile)",
+   "caller_owned_memory": "",
+   "includes": [
+    "ffta_status.h"
+   ],
+   "function_count": 1,
+   "functions": [
+    {
+     "name": "FFTA_EstimateNoiseFloorMeanF32",
+     "returns": "FFTA_Status",
+     "args": "const float* magnitude, uint32_t length, const bool* excludeMask, float* noiseFloor"
+    }
+   ],
+   "structs": [],
+   "defines": [
+    "FFTA_NOISE_H"
+   ],
+   "calls_modules": []
+  },
+  "ffta_octave": {
+   "header": "include/ffta_octave.h",
+   "sources": [
+    "src/ffta_octave.c"
+   ],
+   "source": "src/ffta_octave.c",
+   "purpose": "IEC 61260-1 fractional octaves, A/C weighting",
+   "caller_owned_memory": "none beyond the caller's band array",
+   "includes": [
+    "ffta_status.h",
+    "ffta_types.h"
+   ],
+   "function_count": 8,
+   "functions": [
+    {
+     "name": "FFTA_OctaveCenterHz",
+     "returns": "float",
+     "args": "FFTA_OctaveFraction fraction, int32_t index"
+    },
+    {
+     "name": "FFTA_OctaveBandEdges",
+     "returns": "FFTA_Status",
+     "args": "FFTA_OctaveFraction fraction, int32_t index, float* lowerHz, float* upperHz"
+    },
+    {
+     "name": "FFTA_OctaveNominalHz",
+     "returns": "float",
+     "args": "FFTA_OctaveFraction fraction, int32_t index"
+    },
+    {
+     "name": "FFTA_OctaveIndexForHz",
+     "returns": "int32_t",
+     "args": "FFTA_OctaveFraction fraction, float hz"
+    },
+    {
+     "name": "FFTA_OctaveQ",
+     "returns": "float",
+     "args": "FFTA_OctaveFraction fraction"
+    },
+    {
+     "name": "FFTA_OctaveAnalyzeF32",
+     "returns": "FFTA_Status",
+     "args": "const float* amplitude, uint32_t bins, uint32_t fftSize, float sampleRate, FFTA_OctaveFraction fraction, int32_t firstIndex, float referenceLevel, FFTA_OctaveBand* out, uint32_t maxBands, FFTA_OctaveSummary* summary"
+    },
+    {
+     "name": "FFTA_AWeightingDb",
+     "returns": "float",
+     "args": "float hz"
+    },
+    {
+     "name": "FFTA_CWeightingDb",
+     "returns": "float",
+     "args": "float hz"
+    }
+   ],
+   "structs": [
+    "FFTA_OctaveBand",
+    "FFTA_OctaveFraction",
+    "FFTA_OctaveSummary"
+   ],
+   "defines": [
+    "FFTA_OCTAVE_H",
+    "FFTA_OCTAVE_RATIO_G",
+    "FFTA_OCTAVE_REF_HZ"
+   ],
+   "calls_modules": []
+  },
+  "ffta_opt": {
+   "header": "include/ffta_opt.h",
+   "sources": [],
+   "source": null,
+   "purpose": "compile-time switches for STM32/CMSIS builds (no code)",
+   "caller_owned_memory": "",
+   "includes": [],
+   "function_count": 0,
+   "functions": [],
+   "structs": [],
+   "defines": [
+    "FFTA_ALWAYS_INLINE",
+    "FFTA_ENABLE_LOOP_UNROLL_HINTS",
+    "FFTA_ENABLE_STAGE_PROFILING",
+    "FFTA_HAS_ARM_DSP_INTRINSICS",
+    "FFTA_OPT_H",
+    "FFTA_RESTRICT",
+    "FFTA_USE_ARM_INTRINSICS",
+    "FFTA_USE_CMSIS_FAST_ATAN2",
+    "FFTA_USE_CMSIS_VECTOR_OPS",
+    "FFTA_USE_FAST_F32_ACCUM"
+   ],
+   "calls_modules": []
+  },
+  "ffta_peak": {
+   "header": "include/ffta_peak.h",
+   "sources": [
+    "src/ffta_peak.c"
+   ],
+   "source": "src/ffta_peak.c",
+   "purpose": "peak detection, sorting, prominence",
+   "caller_owned_memory": "",
+   "includes": [
+    "ffta_status.h",
+    "ffta_types.h"
+   ],
+   "function_count": 1,
+   "functions": [
+    {
+     "name": "FFTA_PeakDetectF32",
+     "returns": "FFTA_Status",
+     "args": "const float* magnitude, const float* phase, uint32_t spectrumLength, uint32_t fftSize, float samplingFrequency, const FFTA_PeakConfig* cfg, float noiseFloor, FFTA_Peak* peaks, uint32_t* peakCountInOut"
+    }
+   ],
+   "structs": [],
+   "defines": [
+    "FFTA_PEAK_H"
+   ],
+   "calls_modules": [
+    "ffta_spectrum"
+   ]
+  },
+  "ffta_power": {
+   "header": "include/ffta_power.h",
+   "sources": [
+    "src/ffta_power.c"
+   ],
+   "source": "src/ffta_power.c",
+   "purpose": "amplitude/power/dB conversion and normalisation",
+   "caller_owned_memory": "",
+   "includes": [
+    "ffta_status.h",
+    "ffta_types.h"
+   ],
+   "function_count": 5,
+   "functions": [
+    {
+     "name": "FFTA_AnalyzeRipple",
+     "returns": "FFTA_Status",
+     "args": "const float* timeSamples, uint32_t timeLength, const float* magnitude, uint32_t spectrumLength, uint32_t fftSize, float sampleRate, float minRippleHz, FFTA_RippleResult* out"
+    },
+    {
+     "name": "FFTA_FindSwitching",
+     "returns": "FFTA_Status",
+     "args": "const float* magnitude, uint32_t spectrumLength, uint32_t fftSize, float sampleRate, float minHz, float maxHz, FFTA_SwitchingResult* out"
+    },
+    {
+     "name": "FFTA_AnalyzeSidebands",
+     "returns": "FFTA_Status",
+     "args": "const float* magnitude, uint32_t spectrumLength, uint32_t fftSize, float sampleRate, float carrierHz, float searchSpanHz, FFTA_SidebandResult* out"
+    },
+    {
+     "name": "FFTA_CheckHarmonicLimits",
+     "returns": "FFTA_Status",
+     "args": "const float* magnitude, uint32_t spectrumLength, uint32_t fftSize, float sampleRate, float lineHz, uint32_t maxOrder, FFTA_HarmonicStandard standard, FFTA_HarmonicCompliance* out"
+    },
+    {
+     "name": "FFTA_ClassifyNoise",
+     "returns": "FFTA_Status",
+     "args": "const float* magnitude, uint32_t spectrumLength, uint32_t fftSize, float sampleRate, float mainsHz, float switchingHz, float thresholdDbc, FFTA_NoiseSource* sources, uint32_t* countInOut"
+    }
+   ],
+   "structs": [
+    "FFTA_HarmonicCompliance",
+    "FFTA_HarmonicStandard",
+    "FFTA_HarmonicVerdict",
+    "FFTA_NoiseKind",
+    "FFTA_NoiseSource",
+    "FFTA_RippleResult",
+    "FFTA_SidebandResult",
+    "FFTA_SwitchingResult"
+   ],
+   "defines": [
+    "FFTA_MAX_LINE_HARMONICS",
+    "FFTA_POWER_H"
+   ],
+   "calls_modules": []
+  },
+  "ffta_preprocess": {
+   "header": "include/ffta_preprocess.h",
+   "sources": [
+    "src/ffta_preprocess.c"
+   ],
+   "source": "src/ffta_preprocess.c",
+   "purpose": "copy, detrend, DC removal, scaling before transform",
+   "caller_owned_memory": "",
+   "includes": [
+    "ffta_status.h"
+   ],
+   "function_count": 3,
+   "functions": [
+    {
+     "name": "FFTA_CopyF32",
+     "returns": "FFTA_Status",
+     "args": "const float* input, float* output, uint32_t length"
+    },
+    {
+     "name": "FFTA_RemoveDcF32",
+     "returns": "FFTA_Status",
+     "args": "float* samples, uint32_t length, float* removedMean"
+    },
+    {
+     "name": "FFTA_DetrendLinearF32",
+     "returns": "FFTA_Status",
+     "args": "float* samples, uint32_t length, float* slope, float* intercept"
+    }
+   ],
+   "structs": [],
+   "defines": [
+    "FFTA_PREPROCESS_H"
+   ],
+   "calls_modules": []
+  },
+  "ffta_profiler": {
+   "header": "include/ffta_profiler.h",
+   "sources": [
+    "src/ffta_profiler.c"
+   ],
+   "source": "src/ffta_profiler.c",
+   "purpose": "per-stage timing of the pipeline",
+   "caller_owned_memory": "",
+   "includes": [],
+   "function_count": 9,
+   "functions": [
+    {
+     "name": "FFTA_ProfilerInit",
+     "returns": "void",
+     "args": "void"
+    },
+    {
+     "name": "FFTA_ProfilerGetCycles",
+     "returns": "uint32_t",
+     "args": "void"
+    },
+    {
+     "name": "FFTA_ProfilerElapsed",
+     "returns": "uint32_t",
+     "args": "uint32_t startCycles, uint32_t endCycles"
+    },
+    {
+     "name": "FFTA_ProfilerTicks64",
+     "returns": "uint64_t",
+     "args": "void"
+    },
+    {
+     "name": "FFTA_ProfilerDelta64",
+     "returns": "uint64_t",
+     "args": "uint64_t startTicks, uint64_t endTicks"
+    },
+    {
+     "name": "FFTA_TickEpochInit",
+     "returns": "void",
+     "args": "FFTA_TickEpoch* epoch"
+    },
+    {
+     "name": "FFTA_TickEpochExtend",
+     "returns": "uint64_t",
+     "args": "FFTA_TickEpoch* epoch, uint32_t rawCounter"
+    },
+    {
+     "name": "FFTA_ProfilerTicks64Epoch",
+     "returns": "uint64_t",
+     "args": "FFTA_TickEpoch* epoch"
+    },
+    {
+     "name": "FFTA_PrintStageProfile",
+     "returns": "void",
+     "args": "const FFTA_StageProfile* profile, uint32_t ticksPerUs"
+    }
+   ],
+   "structs": [
+    "FFTA_StageProfile",
+    "FFTA_TickEpoch"
+   ],
+   "defines": [
+    "FFTA_PROFILER_H"
+   ],
+   "calls_modules": []
+  },
+  "ffta_psd": {
+   "header": "include/ffta_psd.h",
+   "sources": [
+    "src/ffta_psd.c"
+   ],
+   "source": "src/ffta_psd.c",
+   "purpose": "Welch PSD, averaging, one-sided scaling",
+   "caller_owned_memory": "segments * fftSize complex + window",
+   "includes": [
+    "ffta_config.h",
+    "ffta_status.h",
+    "ffta_types.h"
+   ],
+   "function_count": 6,
+   "functions": [
+    {
+     "name": "FFTA_WelchPsdF32",
+     "returns": "FFTA_Status",
+     "args": "const float* input, uint32_t inputLength, const FFTA_PsdConfig* cfg, float* psd, FFTA_PsdResult* result, float* scratchTime, float* scratchWindow, FFTA_Complex32* scratchSpectrum"
+    },
+    {
+     "name": "FFTA_BandPowerF32",
+     "returns": "float",
+     "args": "const float* psd, uint32_t bins, float binWidthHz, float lowHz, float highHz, FFTA_PsdScaling scaling"
+    },
+    {
+     "name": "FFTA_BandRmsF32",
+     "returns": "float",
+     "args": "const float* psd, uint32_t bins, float binWidthHz, float lowHz, float highHz, FFTA_PsdScaling scaling"
+    },
+    {
+     "name": "FFTA_OccupiedBandwidthF32",
+     "returns": "FFTA_Status",
+     "args": "const float* psd, uint32_t bins, float binWidthHz, float fraction, float* lowHz, float* highHz"
+    },
+    {
+     "name": "FFTA_AcprF32",
+     "returns": "float",
+     "args": "const float* psd, uint32_t bins, float binWidthHz, float centerHz, float channelWidthHz, float offsetHz"
+    },
+    {
+     "name": "FFTA_DensityToDbmPerHz",
+     "returns": "float",
+     "args": "float v2PerHz, float impedanceOhms"
+    }
+   ],
+   "structs": [
+    "FFTA_PsdConfig",
+    "FFTA_PsdResult",
+    "FFTA_PsdScaling"
+   ],
+   "defines": [
+    "FFTA_PSD_H"
+   ],
+   "calls_modules": [
+    "ffta_fft",
+    "ffta_math",
+    "ffta_window"
+   ]
+  },
+  "ffta_spectrum": {
+   "header": "include/ffta_spectrum.h",
+   "sources": [
+    "src/ffta_spectrum.c"
+   ],
+   "source": "src/ffta_spectrum.c",
+   "purpose": "magnitude, phase, power from a complex spectrum",
+   "caller_owned_memory": "",
+   "includes": [
+    "ffta_status.h",
+    "ffta_types.h"
+   ],
+   "function_count": 5,
+   "functions": [
+    {
+     "name": "FFTA_ComputeMagnitudeF32",
+     "returns": "FFTA_Status",
+     "args": "const FFTA_Complex32* spectrum, float* magnitude, uint32_t length"
+    },
+    {
+     "name": "FFTA_ComputePhaseF32",
+     "returns": "FFTA_Status",
+     "args": "const FFTA_Complex32* spectrum, float* phase, uint32_t length"
+    },
+    {
+     "name": "FFTA_NormalizeOneSidedAmplitudeF32",
+     "returns": "FFTA_Status",
+     "args": "float* magnitude, uint32_t fftSize, float coherentGain, FFTA_AmplitudeUnit unit"
+    },
+    {
+     "name": "FFTA_OneSidedLength",
+     "returns": "uint32_t",
+     "args": "uint32_t fftSize"
+    },
+    {
+     "name": "FFTA_BinToFrequency",
+     "returns": "float",
+     "args": "uint32_t binIndex, uint32_t fftSize, float samplingFrequency"
+    }
+   ],
+   "structs": [],
+   "defines": [
+    "FFTA_SPECTRUM_H"
+   ],
+   "calls_modules": [
+    "ffta_math"
+   ]
+  },
+  "ffta_spectrum_edit": {
+   "header": "include/ffta_spectrum_edit.h",
+   "sources": [
+    "src/ffta_spectrum_edit.c"
+   ],
+   "source": "src/ffta_spectrum_edit.c",
+   "purpose": "delete, zero or replace bin ranges",
+   "caller_owned_memory": "",
+   "includes": [
+    "ffta_mask.h",
+    "ffta_status.h"
+   ],
+   "function_count": 4,
+   "functions": [
+    {
+     "name": "FFTA_DeleteBinsF32",
+     "returns": "FFTA_Status",
+     "args": "FFTA_Complex32* spectrum, uint32_t spectrumLength, const uint32_t* bins, uint32_t binCount, uint32_t widthBins"
+    },
+    {
+     "name": "FFTA_ExtractBinsF32",
+     "returns": "FFTA_Status",
+     "args": "const FFTA_Complex32* input, FFTA_Complex32* output, uint32_t spectrumLength, const uint32_t* bins, uint32_t binCount, uint32_t widthBins"
+    },
+    {
+     "name": "FFTA_ChangeBinAmplitudeF32",
+     "returns": "FFTA_Status",
+     "args": "FFTA_Complex32* spectrum, uint32_t spectrumLength, uint32_t binIndex, float gain"
+    },
+    {
+     "name": "FFTA_ChangeBinPhaseF32",
+     "returns": "FFTA_Status",
+     "args": "FFTA_Complex32* spectrum, uint32_t spectrumLength, uint32_t binIndex, float phaseRad"
+    }
+   ],
+   "structs": [],
+   "defines": [
+    "FFTA_SPECTRUM_EDIT_H"
+   ],
+   "calls_modules": []
+  },
+  "ffta_status": {
+   "header": "include/ffta_status.h",
+   "sources": [],
+   "source": null,
+   "purpose": "the 8 FFTA_Status values every call returns",
+   "caller_owned_memory": "",
+   "includes": [],
+   "function_count": 0,
+   "functions": [],
+   "structs": [
+    "FFTA_Status"
+   ],
+   "defines": [
+    "FFTA_STATUS_H"
+   ],
+   "calls_modules": []
+  },
+  "ffta_stft": {
+   "header": "include/ffta_stft.h",
+   "sources": [
+    "src/ffta_stft.c"
+   ],
+   "source": "src/ffta_stft.c",
+   "purpose": "framing, hop, overlap; FFTA_STFT_FRAME_READY",
+   "caller_owned_memory": "frame + window + fftSize complex",
+   "includes": [
+    "ffta_backend_cmsis.h",
+    "ffta_fft.h",
+    "ffta_status.h",
+    "ffta_types.h"
+   ],
+   "function_count": 10,
+   "functions": [
+    {
+     "name": "STFT_Init",
+     "returns": "FFTA_Status",
+     "args": "STFT_Engine* engine, const STFT_Config* cfg, const STFT_Buffers* bufs"
+    },
+    {
+     "name": "STFT_Reset",
+     "returns": "void",
+     "args": "STFT_Engine* engine"
+    },
+    {
+     "name": "STFT_ProcessSample",
+     "returns": "FFTA_Status",
+     "args": "STFT_Engine* engine, float sample"
+    },
+    {
+     "name": "STFT_ProcessBlock",
+     "returns": "FFTA_Status",
+     "args": "STFT_Engine* engine, const float* samples, uint32_t length"
+    },
+    {
+     "name": "STFT_ProcessFrame",
+     "returns": "FFTA_Status",
+     "args": "STFT_Engine* engine, const float* frame"
+    },
+    {
+     "name": "STFT_GetSpectrum",
+     "returns": "FFTA_Status",
+     "args": "const STFT_Engine* engine, float* magnitudeOut, float* phaseOut, uint64_t* frameIndexOut"
+    },
+    {
+     "name": "STFT_GetSpectrogram",
+     "returns": "uint32_t",
+     "args": "const STFT_Engine* engine, float* out, uint32_t maxRows"
+    },
+    {
+     "name": "STFT_GetLatestRow",
+     "returns": "FFTA_Status",
+     "args": "const STFT_Engine* engine, float* rowOut"
+    },
+    {
+     "name": "STFT_MagToDb",
+     "returns": "void",
+     "args": "const float* mag, float* dbOut, uint32_t n, float ref, float floorDb"
+    },
+    {
+     "name": "STFT_MagToDbU8",
+     "returns": "void",
+     "args": "const float* mag, uint8_t* rowOut, uint32_t n, float ref, float floorDb, float spanDb"
+    }
+   ],
+   "structs": [
+    "STFT_Buffers",
+    "STFT_Config",
+    "STFT_Engine"
+   ],
+   "defines": [
+    "FFTA_STFT_H",
+    "STFT_FRAME_READY"
+   ],
+   "calls_modules": [
+    "ffta_backend_cmsis",
+    "ffta_config",
+    "ffta_fft",
+    "ffta_preprocess",
+    "ffta_spectrum",
+    "ffta_window"
+   ]
+  },
+  "ffta_tone": {
+   "header": "include/ffta_tone.h",
+   "sources": [
+    "src/ffta_tone.c"
+   ],
+   "source": "src/ffta_tone.c",
+   "purpose": "Goertzel, DTMF, chirp-Z zoom",
+   "caller_owned_memory": "FFTA_ZoomWorkComplex(length, points) complex",
+   "includes": [
+    "ffta_status.h",
+    "ffta_types.h"
+   ],
+   "function_count": 6,
+   "functions": [
+    {
+     "name": "FFTA_GoertzelF32",
+     "returns": "FFTA_Status",
+     "args": "const float* samples, uint32_t blockLength, float sampleRate, float targetHz, FFTA_GoertzelResult* out"
+    },
+    {
+     "name": "FFTA_GoertzelIdealLength",
+     "returns": "uint32_t",
+     "args": "float sampleRate, float targetHz, uint32_t minLength, uint32_t maxLength"
+    },
+    {
+     "name": "FFTA_GoertzelMultiF32",
+     "returns": "FFTA_Status",
+     "args": "const float* samples, uint32_t blockLength, float sampleRate, const float* targetsHz, uint32_t count, FFTA_GoertzelResult* out"
+    },
+    {
+     "name": "FFTA_DtmfDetectF32",
+     "returns": "FFTA_Status",
+     "args": "const float* samples, uint32_t blockLength, float sampleRate, float minSnrDb, FFTA_DtmfResult* out"
+    },
+    {
+     "name": "FFTA_ZoomWorkComplex",
+     "returns": "uint32_t",
+     "args": "uint32_t length, uint32_t points"
+    },
+    {
+     "name": "FFTA_ZoomSpectrumF32",
+     "returns": "FFTA_Status",
+     "args": "const float* samples, uint32_t length, float sampleRate, float startHz, float stopHz, uint32_t points, FFTA_Complex32* work, FFTA_Complex32* out, FFTA_ZoomResult* summary"
+    }
+   ],
+   "structs": [
+    "FFTA_DtmfResult",
+    "FFTA_GoertzelResult",
+    "FFTA_ZoomResult"
+   ],
+   "defines": [
+    "FFTA_DTMF_COLS",
+    "FFTA_DTMF_ROWS",
+    "FFTA_TONE_H"
+   ],
+   "calls_modules": [
+    "ffta_fft",
+    "ffta_ifft"
+   ]
+  },
+  "ffta_types": {
+   "header": "include/ffta_types.h",
+   "sources": [],
+   "source": null,
+   "purpose": "shared scalar and complex types; no code",
+   "caller_owned_memory": "",
+   "includes": [],
+   "function_count": 0,
+   "functions": [],
+   "structs": [
+    "FFTA_AmplitudeUnit",
+    "FFTA_AveragingConfig",
+    "FFTA_AveragingMethod",
+    "FFTA_BackendKind",
+    "FFTA_Complex32",
+    "FFTA_FftSourceKind",
+    "FFTA_Harmonic",
+    "FFTA_HarmonicConfig",
+    "FFTA_InterpolationConfig",
+    "FFTA_InterpolationMethod",
+    "FFTA_MaskShape",
+    "FFTA_MetricsConfig",
+    "FFTA_Peak",
+    "FFTA_PeakConfig",
+    "FFTA_PeakMethod",
+    "FFTA_Precision",
+    "FFTA_Result",
+    "FFTA_SpectrumKind",
+    "FFTA_WindowType",
+    "FFTA_WorkBuffersF32"
+   ],
+   "defines": [
+    "FFTA_LIB_VERSION",
+    "FFTA_MAX_HARMONICS",
+    "FFTA_MAX_PEAKS",
+    "FFTA_TYPES_H"
+   ],
+   "calls_modules": []
+  },
+  "ffta_window": {
+   "header": "include/ffta_window.h",
+   "sources": [
+    "src/ffta_window.c"
+   ],
+   "source": "src/ffta_window.c",
+   "purpose": "44 window functions, ENBW, coherent gain",
+   "caller_owned_memory": "",
+   "includes": [
+    "ffta_config.h",
+    "ffta_status.h"
+   ],
+   "function_count": 6,
+   "functions": [
+    {
+     "name": "FFTA_CreateWindowF32",
+     "returns": "FFTA_Status",
+     "args": "const FFTA_WindowConfig* cfg, float* window, uint32_t length, float* coherentGain, float* enbwBins"
+    },
+    {
+     "name": "FFTA_WindowInfoOf",
+     "returns": "const FFTA_WindowInfo*",
+     "args": "FFTA_WindowType type"
+    },
+    {
+     "name": "FFTA_WindowName",
+     "returns": "const char*",
+     "args": "FFTA_WindowType type"
+    },
+    {
+     "name": "FFTA_WindowEnbwBins",
+     "returns": "float",
+     "args": "FFTA_WindowType type"
+    },
+    {
+     "name": "FFTA_RecommendWindow",
+     "returns": "FFTA_WindowType",
+     "args": "FFTA_WindowGoal goal"
+    },
+    {
+     "name": "FFTA_ApplyWindowF32",
+     "returns": "FFTA_Status",
+     "args": "float* samples, const float* window, uint32_t length"
+    }
+   ],
+   "structs": [
+    "FFTA_WindowGoal"
+   ],
+   "defines": [
+    "FFTA_WINDOW_H"
+   ],
+   "calls_modules": [
+    "ffta_math"
+   ]
+  },
+  "ffta_xspectrum": {
+   "header": "include/ffta_xspectrum.h",
+   "sources": [
+    "src/ffta_xspectrum.c"
+   ],
+   "source": "src/ffta_xspectrum.c",
+   "purpose": "two-channel: cross-spectrum, FRF, coherence, delay",
+   "caller_owned_memory": "bins floats x2 + bins complex; corr 2*fftSize complex",
+   "includes": [
+    "ffta_status.h",
+    "ffta_types.h"
+   ],
+   "function_count": 10,
+   "functions": [
+    {
+     "name": "FFTA_XSpectrumInit",
+     "returns": "FFTA_Status",
+     "args": "FFTA_XSpectrum* acc, float* gxxStorage, float* gyyStorage, FFTA_Complex32* gxyStorage, uint32_t bins"
+    },
+    {
+     "name": "FFTA_XSpectrumReset",
+     "returns": "FFTA_Status",
+     "args": "FFTA_XSpectrum* acc"
+    },
+    {
+     "name": "FFTA_XSpectrumAccumulate",
+     "returns": "FFTA_Status",
+     "args": "FFTA_XSpectrum* acc, const FFTA_Complex32* x, const FFTA_Complex32* y"
+    },
+    {
+     "name": "FFTA_FrfBinF32",
+     "returns": "FFTA_Status",
+     "args": "const FFTA_XSpectrum* acc, uint32_t bin, FFTA_FrfEstimator est, FFTA_FrfBin* out"
+    },
+    {
+     "name": "FFTA_FrfF32",
+     "returns": "FFTA_Status",
+     "args": "const FFTA_XSpectrum* acc, FFTA_FrfEstimator est, FFTA_Complex32* h, float* magnitude, float* phaseRad, float* coherence"
+    },
+    {
+     "name": "FFTA_CoherenceBinF32",
+     "returns": "FFTA_Status",
+     "args": "const FFTA_XSpectrum* acc, uint32_t bin, float* out"
+    },
+    {
+     "name": "FFTA_CoherenceReportF32",
+     "returns": "FFTA_Status",
+     "args": "const FFTA_XSpectrum* acc, uint32_t firstBin, uint32_t lastBin, float threshold, FFTA_CoherenceReport* out"
+    },
+    {
+     "name": "FFTA_CrossCorrelateF32",
+     "returns": "FFTA_Status",
+     "args": "const float* a, const float* b, uint32_t length, uint32_t fftSize, FFTA_Complex32* work, float* out, uint32_t maxLag, bool normalize"
+    },
+    {
+     "name": "FFTA_AutoCorrelateF32",
+     "returns": "FFTA_Status",
+     "args": "const float* a, uint32_t length, uint32_t fftSize, FFTA_Complex32* work, float* out, uint32_t maxLag, bool normalize"
+    },
+    {
+     "name": "FFTA_DelayEstimateF32",
+     "returns": "FFTA_Status",
+     "args": "const float* r, uint32_t maxLag, float sampleRate, FFTA_DelayEstimate* out"
+    }
+   ],
+   "structs": [
+    "FFTA_CoherenceReport",
+    "FFTA_DelayEstimate",
+    "FFTA_FrfBin",
+    "FFTA_FrfEstimator",
+    "FFTA_XSpectrum"
+   ],
+   "defines": [
+    "FFTA_XSPECTRUM_H"
+   ],
+   "calls_modules": [
+    "ffta_fft",
+    "ffta_ifft",
+    "ffta_math"
+   ]
+  }
+ },
+ "call_graph": {
+  "FFTA_AWeightingDb": {
+   "module": "ffta_octave",
+   "defined_in": "src/ffta_octave.c",
+   "calls": []
+  },
+  "FFTA_AcprF32": {
+   "module": "ffta_psd",
+   "defined_in": "src/ffta_psd.c",
+   "calls": []
+  },
+  "FFTA_AliasFrequencyF32": {
+   "module": "ffta_harmonic",
+   "defined_in": "src/ffta_harmonic.c",
+   "calls": []
+  },
+  "FFTA_AnalyzeRipple": {
+   "module": "ffta_power",
+   "defined_in": "src/ffta_power.c",
+   "calls": []
+  },
+  "FFTA_AnalyzeSidebands": {
+   "module": "ffta_power",
+   "defined_in": "src/ffta_power.c",
+   "calls": []
+  },
+  "FFTA_ApplyMaskF32": {
+   "module": "fft_analyzer",
+   "defined_in": "src/fft_analyzer.c",
+   "calls": [
+    "FFTA_ApplyRealMaskF32"
+   ]
+  },
+  "FFTA_ApplyRealMaskCopyF32": {
+   "module": "ffta_mask",
+   "defined_in": "src/ffta_mask.c",
+   "calls": []
+  },
+  "FFTA_ApplyRealMaskF32": {
+   "module": "ffta_mask",
+   "defined_in": "src/ffta_mask.c",
+   "calls": []
+  },
+  "FFTA_ApplyWindowF32": {
+   "module": "ffta_window",
+   "defined_in": "src/ffta_window.c",
+   "calls": []
+  },
+  "FFTA_AutoCorrelateF32": {
+   "module": "ffta_xspectrum",
+   "defined_in": "src/ffta_xspectrum.c",
+   "calls": [
+    "FFTA_FftComplexF32",
+    "FFTA_InverseComplexF32",
+    "FFTA_IsPowerOfTwo"
+   ]
+  },
+  "FFTA_AveragerInitF32": {
+   "module": "ffta_average",
+   "defined_in": "src/ffta_average.c",
+   "calls": [
+    "FFTA_AveragerResetF32"
+   ]
+  },
+  "FFTA_AveragerProcessF32": {
+   "module": "ffta_average",
+   "defined_in": "src/ffta_average.c",
+   "calls": []
+  },
+  "FFTA_AveragerResetF32": {
+   "module": "ffta_average",
+   "defined_in": "src/ffta_average.c",
+   "calls": []
+  },
+  "FFTA_BackendReferenceF32_Init": {
+   "module": "ffta_fft",
+   "defined_in": "src/ffta_fft_ref_f32.c",
+   "calls": [
+    "FFTA_ValidateConfig"
+   ]
+  },
+  "FFTA_BandPowerF32": {
+   "module": "ffta_psd",
+   "defined_in": "src/ffta_psd.c",
+   "calls": []
+  },
+  "FFTA_BandRmsF32": {
+   "module": "ffta_psd",
+   "defined_in": "src/ffta_psd.c",
+   "calls": []
+  },
+  "FFTA_BearingFrequenciesF32": {
+   "module": "ffta_machine",
+   "defined_in": "src/ffta_machine.c",
+   "calls": []
+  },
+  "FFTA_BesselI0F32": {
+   "module": "ffta_math",
+   "defined_in": "src/ffta_math.c",
+   "calls": []
+  },
+  "FFTA_BinToFrequency": {
+   "module": "ffta_spectrum",
+   "defined_in": "src/ffta_spectrum.c",
+   "calls": []
+  },
+  "FFTA_BiquadAllPass": {
+   "module": "ffta_iir",
+   "defined_in": "src/ffta_iir.c",
+   "calls": []
+  },
+  "FFTA_BiquadBandPass": {
+   "module": "ffta_iir",
+   "defined_in": "src/ffta_iir.c",
+   "calls": []
+  },
+  "FFTA_BiquadDcBlocker": {
+   "module": "ffta_iir",
+   "defined_in": "src/ffta_iir.c",
+   "calls": []
+  },
+  "FFTA_BiquadGroupDelaySamples": {
+   "module": "ffta_iir",
+   "defined_in": "src/ffta_iir.c",
+   "calls": []
+  },
+  "FFTA_BiquadHighPass": {
+   "module": "ffta_iir",
+   "defined_in": "src/ffta_iir.c",
+   "calls": []
+  },
+  "FFTA_BiquadHighShelf": {
+   "module": "ffta_iir",
+   "defined_in": "src/ffta_iir.c",
+   "calls": []
+  },
+  "FFTA_BiquadLowPass": {
+   "module": "ffta_iir",
+   "defined_in": "src/ffta_iir.c",
+   "calls": []
+  },
+  "FFTA_BiquadLowShelf": {
+   "module": "ffta_iir",
+   "defined_in": "src/ffta_iir.c",
+   "calls": []
+  },
+  "FFTA_BiquadMagnitudeDb": {
+   "module": "ffta_iir",
+   "defined_in": "src/ffta_iir.c",
+   "calls": []
+  },
+  "FFTA_BiquadNotch": {
+   "module": "ffta_iir",
+   "defined_in": "src/ffta_iir.c",
+   "calls": []
+  },
+  "FFTA_BiquadPeakingEq": {
+   "module": "ffta_iir",
+   "defined_in": "src/ffta_iir.c",
+   "calls": []
+  },
+  "FFTA_BiquadProcessBlock": {
+   "module": "ffta_iir",
+   "defined_in": "src/ffta_iir.c",
+   "calls": [
+    "FFTA_BiquadProcessSample"
+   ]
+  },
+  "FFTA_BiquadProcessBlockZeroPhase": {
+   "module": "ffta_iir",
+   "defined_in": "src/ffta_iir.c",
+   "calls": [
+    "FFTA_BiquadProcessSample",
+    "FFTA_BiquadReset"
+   ]
+  },
+  "FFTA_BiquadProcessSample": {
+   "module": "ffta_iir",
+   "defined_in": "src/ffta_iir.c",
+   "calls": []
+  },
+  "FFTA_BiquadReset": {
+   "module": "ffta_iir",
+   "defined_in": "src/ffta_iir.c",
+   "calls": []
+  },
+  "FFTA_CWeightingDb": {
+   "module": "ffta_octave",
+   "defined_in": "src/ffta_octave.c",
+   "calls": []
+  },
+  "FFTA_CfarAlpha": {
+   "module": "ffta_detect",
+   "defined_in": "src/ffta_detect.c",
+   "calls": []
+  },
+  "FFTA_CfarDefaults": {
+   "module": "ffta_detect",
+   "defined_in": "src/ffta_detect.c",
+   "calls": []
+  },
+  "FFTA_CfarDetect1dF32": {
+   "module": "ffta_detect",
+   "defined_in": "src/ffta_detect.c",
+   "calls": [
+    "FFTA_CfarAlpha"
+   ]
+  },
+  "FFTA_CfarDetect2dF32": {
+   "module": "ffta_detect",
+   "defined_in": "src/ffta_detect.c",
+   "calls": [
+    "FFTA_CfarAlpha"
+   ]
+  },
+  "FFTA_ChangeBinAmplitudeF32": {
+   "module": "ffta_spectrum_edit",
+   "defined_in": "src/ffta_spectrum_edit.c",
+   "calls": []
+  },
+  "FFTA_ChangeBinPhaseF32": {
+   "module": "ffta_spectrum_edit",
+   "defined_in": "src/ffta_spectrum_edit.c",
+   "calls": []
+  },
+  "FFTA_CheckHarmonicLimits": {
+   "module": "ffta_power",
+   "defined_in": "src/ffta_power.c",
+   "calls": []
+  },
+  "FFTA_CisprBandTimes": {
+   "module": "ffta_emc",
+   "defined_in": "src/ffta_emc.c",
+   "calls": []
+  },
+  "FFTA_CisprFeedDb": {
+   "module": "ffta_emc",
+   "defined_in": "src/ffta_emc.c",
+   "calls": []
+  },
+  "FFTA_CisprFeedLinear": {
+   "module": "ffta_emc",
+   "defined_in": "src/ffta_emc.c",
+   "calls": []
+  },
+  "FFTA_CisprInit": {
+   "module": "ffta_emc",
+   "defined_in": "src/ffta_emc.c",
+   "calls": [
+    "FFTA_CisprBandTimes"
+   ]
+  },
+  "FFTA_CisprReset": {
+   "module": "ffta_emc",
+   "defined_in": "src/ffta_emc.c",
+   "calls": []
+  },
+  "FFTA_CisprSetTimes": {
+   "module": "ffta_emc",
+   "defined_in": "src/ffta_emc.c",
+   "calls": []
+  },
+  "FFTA_CisprTraceDb": {
+   "module": "ffta_emc",
+   "defined_in": "src/ffta_emc.c",
+   "calls": []
+  },
+  "FFTA_ClassifyNoise": {
+   "module": "ffta_power",
+   "defined_in": "src/ffta_power.c",
+   "calls": []
+  },
+  "FFTA_CoherenceBinF32": {
+   "module": "ffta_xspectrum",
+   "defined_in": "src/ffta_xspectrum.c",
+   "calls": []
+  },
+  "FFTA_CoherenceReportF32": {
+   "module": "ffta_xspectrum",
+   "defined_in": "src/ffta_xspectrum.c",
+   "calls": [
+    "FFTA_CoherenceBinF32"
+   ]
+  },
+  "FFTA_ComplexMagF32": {
+   "module": "ffta_math",
+   "defined_in": "src/ffta_math.c",
+   "calls": []
+  },
+  "FFTA_ComplexPhaseF32": {
+   "module": "ffta_math",
+   "defined_in": "src/ffta_math.c",
+   "calls": []
+  },
+  "FFTA_ComputeMagnitudeF32": {
+   "module": "ffta_spectrum",
+   "defined_in": "src/ffta_spectrum.c",
+   "calls": [
+    "FFTA_ComplexMagF32"
+   ]
+  },
+  "FFTA_ComputeMetricsF32": {
+   "module": "ffta_metrics",
+   "defined_in": "src/ffta_metrics.c",
+   "calls": [
+    "FFTA_CrestFactorF32"
+   ]
+  },
+  "FFTA_ComputePhaseF32": {
+   "module": "ffta_spectrum",
+   "defined_in": "src/ffta_spectrum.c",
+   "calls": [
+    "FFTA_ComplexPhaseF32"
+   ]
+  },
+  "FFTA_ConverterRippleF32": {
+   "module": "ffta_drive",
+   "defined_in": "src/ffta_drive.c",
+   "calls": []
+  },
+  "FFTA_CopyF32": {
+   "module": "ffta_preprocess",
+   "defined_in": "src/ffta_preprocess.c",
+   "calls": []
+  },
+  "FFTA_CreateBandPassMaskF32": {
+   "module": "ffta_mask",
+   "defined_in": "src/ffta_mask.c",
+   "calls": [
+    "FFTA_BinToFrequency",
+    "FFTA_OneSidedLength"
+   ]
+  },
+  "FFTA_CreateBandStopMaskF32": {
+   "module": "ffta_mask",
+   "defined_in": "src/ffta_mask.c",
+   "calls": [
+    "FFTA_CreateBandPassMaskF32",
+    "FFTA_OneSidedLength"
+   ]
+  },
+  "FFTA_CreateDeleteBinsMaskF32": {
+   "module": "ffta_mask",
+   "defined_in": "src/ffta_mask.c",
+   "calls": [
+    "FFTA_CreateUnityMaskF32"
+   ]
+  },
+  "FFTA_CreateExtractBinsMaskF32": {
+   "module": "ffta_mask",
+   "defined_in": "src/ffta_mask.c",
+   "calls": []
+  },
+  "FFTA_CreateGaussianNotchMaskF32": {
+   "module": "ffta_mask",
+   "defined_in": "src/ffta_mask.c",
+   "calls": [
+    "FFTA_BinToFrequency",
+    "FFTA_OneSidedLength"
+   ]
+  },
+  "FFTA_CreateHighPassMaskF32": {
+   "module": "ffta_mask",
+   "defined_in": "src/ffta_mask.c",
+   "calls": [
+    "FFTA_BinToFrequency",
+    "FFTA_OneSidedLength"
+   ]
+  },
+  "FFTA_CreateLowPassMaskF32": {
+   "module": "ffta_mask",
+   "defined_in": "src/ffta_mask.c",
+   "calls": [
+    "FFTA_BinToFrequency",
+    "FFTA_OneSidedLength"
+   ]
+  },
+  "FFTA_CreateMultiNotchMaskF32": {
+   "module": "ffta_mask",
+   "defined_in": "src/ffta_mask.c",
+   "calls": [
+    "FFTA_BinToFrequency",
+    "FFTA_CreateUnityMaskF32",
+    "FFTA_OneSidedLength"
+   ]
+  },
+  "FFTA_CreateNotchMaskF32": {
+   "module": "ffta_mask",
+   "defined_in": "src/ffta_mask.c",
+   "calls": [
+    "FFTA_CreateBandStopMaskF32"
+   ]
+  },
+  "FFTA_CreateUnityMaskF32": {
+   "module": "ffta_mask",
+   "defined_in": "src/ffta_mask.c",
+   "calls": []
+  },
+  "FFTA_CreateWindowF32": {
+   "module": "ffta_window",
+   "defined_in": "src/ffta_window.c",
+   "calls": [
+    "FFTA_BesselI0F32"
+   ]
+  },
+  "FFTA_CrestFactorF32": {
+   "module": "ffta_metrics",
+   "defined_in": "src/ffta_metrics.c",
+   "calls": []
+  },
+  "FFTA_CrossCorrelateF32": {
+   "module": "ffta_xspectrum",
+   "defined_in": "src/ffta_xspectrum.c",
+   "calls": [
+    "FFTA_FftComplexF32",
+    "FFTA_InverseComplexF32",
+    "FFTA_IsPowerOfTwo"
+   ]
+  },
+  "FFTA_CwtAnalyzeF32": {
+   "module": "ffta_cwt",
+   "defined_in": "src/ffta_cwt.c",
+   "calls": [
+    "FFTA_CwtKernelHalf",
+    "FFTA_CwtScaleCount",
+    "FFTA_CwtScaleFrequencyHz",
+    "FFTA_CwtTransformLength",
+    "FFTA_FftComplexF32",
+    "FFTA_InverseComplexF32"
+   ]
+  },
+  "FFTA_CwtKernelHalf": {
+   "module": "ffta_cwt",
+   "defined_in": "src/ffta_cwt.c",
+   "calls": []
+  },
+  "FFTA_CwtMinimumSamples": {
+   "module": "ffta_cwt",
+   "defined_in": "src/ffta_cwt.c",
+   "calls": [
+    "FFTA_CwtKernelHalf",
+    "FFTA_CwtScaleCount"
+   ]
+  },
+  "FFTA_CwtRidgeF32": {
+   "module": "ffta_cwt",
+   "defined_in": "src/ffta_cwt.c",
+   "calls": []
+  },
+  "FFTA_CwtScaleCount": {
+   "module": "ffta_cwt",
+   "defined_in": "src/ffta_cwt.c",
+   "calls": []
+  },
+  "FFTA_CwtScaleEnergyF32": {
+   "module": "ffta_cwt",
+   "defined_in": "src/ffta_cwt.c",
+   "calls": []
+  },
+  "FFTA_CwtScaleFrequencyHz": {
+   "module": "ffta_cwt",
+   "defined_in": "src/ffta_cwt.c",
+   "calls": []
+  },
+  "FFTA_CwtTransformLength": {
+   "module": "ffta_cwt",
+   "defined_in": "src/ffta_cwt.c",
+   "calls": [
+    "FFTA_CwtKernelHalf",
+    "FFTA_CwtScaleCount"
+   ]
+  },
+  "FFTA_CwtWorkComplex": {
+   "module": "ffta_cwt",
+   "defined_in": "src/ffta_cwt.c",
+   "calls": [
+    "FFTA_CwtTransformLength"
+   ]
+  },
+  "FFTA_DbuVRmsFromAmplitude": {
+   "module": "ffta_emc",
+   "defined_in": "src/ffta_emc.c",
+   "calls": [
+    "FFTA_DbuVRmsFromDbVPeak"
+   ]
+  },
+  "FFTA_DbuVRmsFromDbVPeak": {
+   "module": "ffta_emc",
+   "defined_in": "src/ffta_emc.c",
+   "calls": []
+  },
+  "FFTA_Dct2F32": {
+   "module": "ffta_features",
+   "defined_in": "src/ffta_features.c",
+   "calls": []
+  },
+  "FFTA_Decimate": {
+   "module": "ffta_fir",
+   "defined_in": "src/ffta_fir.c",
+   "calls": [
+    "FFTA_FirProcessSample"
+   ]
+  },
+  "FFTA_DefaultConfig": {
+   "module": "ffta_config",
+   "defined_in": "src/ffta_config.c",
+   "calls": []
+  },
+  "FFTA_DelayEstimateF32": {
+   "module": "ffta_xspectrum",
+   "defined_in": "src/ffta_xspectrum.c",
+   "calls": []
+  },
+  "FFTA_DeleteBinsF32": {
+   "module": "ffta_spectrum_edit",
+   "defined_in": "src/ffta_spectrum_edit.c",
+   "calls": []
+  },
+  "FFTA_DensityToDbmPerHz": {
+   "module": "ffta_psd",
+   "defined_in": "src/ffta_psd.c",
+   "calls": []
+  },
+  "FFTA_DetrendLinearF32": {
+   "module": "ffta_preprocess",
+   "defined_in": "src/ffta_preprocess.c",
+   "calls": []
+  },
+  "FFTA_DtmfDetectF32": {
+   "module": "ffta_tone",
+   "defined_in": "src/ffta_tone.c",
+   "calls": [
+    "FFTA_GoertzelMultiF32"
+   ]
+  },
+  "FFTA_EasyDescribePower": {
+   "module": "ffta_easy",
+   "defined_in": "src/ffta_easy.c",
+   "calls": []
+  },
+  "FFTA_EasyDistortion": {
+   "module": "ffta_easy",
+   "defined_in": "src/ffta_easy.c",
+   "calls": [
+    "FFTA_ForwardRealF32",
+    "FFTA_ThdPlusNF32",
+    "FFTA_WindowEnbwBins"
+   ]
+  },
+  "FFTA_EasyEnvelope": {
+   "module": "ffta_easy",
+   "defined_in": "src/ffta_easy.c",
+   "calls": [
+    "FFTA_EnvelopeDemodulateF32",
+    "FFTA_ForwardRealF32",
+    "FFTA_RealCepstrumF32"
+   ]
+  },
+  "FFTA_EasyFilter": {
+   "module": "ffta_easy",
+   "defined_in": "src/ffta_easy.c",
+   "calls": [
+    "FFTA_BiquadDcBlocker",
+    "FFTA_BiquadNotch",
+    "FFTA_BiquadProcessBlockZeroPhase",
+    "FFTA_IirAWeighting",
+    "FFTA_IirDesign",
+    "FFTA_IirMainsNotch"
+   ]
+  },
+  "FFTA_EasyFilterCausal": {
+   "module": "ffta_easy",
+   "defined_in": "src/ffta_easy.c",
+   "calls": [
+    "FFTA_BiquadDcBlocker",
+    "FFTA_BiquadNotch",
+    "FFTA_BiquadProcessBlock",
+    "FFTA_IirAWeighting",
+    "FFTA_IirDesign",
+    "FFTA_IirMainsNotch"
+   ]
+  },
+  "FFTA_EasyImd": {
+   "module": "ffta_easy",
+   "defined_in": "src/ffta_easy.c",
+   "calls": [
+    "FFTA_ForwardRealF32",
+    "FFTA_ImdTwoToneF32",
+    "FFTA_WindowEnbwBins"
+   ]
+  },
+  "FFTA_EasyInit": {
+   "module": "ffta_easy",
+   "defined_in": "src/ffta_easy.c",
+   "calls": [
+    "FFTA_CreateWindowF32",
+    "FFTA_EasyRequiredBytes",
+    "FFTA_IsPowerOfTwo"
+   ]
+  },
+  "FFTA_EasyNoiseDensity": {
+   "module": "ffta_easy",
+   "defined_in": "src/ffta_easy.c",
+   "calls": [
+    "FFTA_WelchPsdF32"
+   ]
+  },
+  "FFTA_EasyPowerQuality": {
+   "module": "ffta_easy",
+   "defined_in": "src/ffta_easy.c",
+   "calls": [
+    "FFTA_AnalyzeRipple",
+    "FFTA_AnalyzeSidebands",
+    "FFTA_CheckHarmonicLimits",
+    "FFTA_ClassifyNoise",
+    "FFTA_FindSwitching",
+    "FFTA_ForwardRealF32"
+   ]
+  },
+  "FFTA_EasyRequiredBytes": {
+   "module": "ffta_easy",
+   "defined_in": "src/ffta_easy.c",
+   "calls": []
+  },
+  "FFTA_EasyRipple": {
+   "module": "ffta_easy",
+   "defined_in": "src/ffta_easy.c",
+   "calls": [
+    "FFTA_AnalyzeRipple",
+    "FFTA_ForwardRealF32"
+   ]
+  },
+  "FFTA_EasySetWindow": {
+   "module": "ffta_easy",
+   "defined_in": "src/ffta_easy.c",
+   "calls": [
+    "FFTA_CreateWindowF32"
+   ]
+  },
+  "FFTA_EasySetWindowForGoal": {
+   "module": "ffta_easy",
+   "defined_in": "src/ffta_easy.c",
+   "calls": [
+    "FFTA_EasySetWindow",
+    "FFTA_RecommendWindow"
+   ]
+  },
+  "FFTA_EasySpectrum": {
+   "module": "ffta_easy",
+   "defined_in": "src/ffta_easy.c",
+   "calls": [
+    "FFTA_ForwardRealF32"
+   ]
+  },
+  "FFTA_EnforceOneSidedRealIfftF32": {
+   "module": "ffta_mask",
+   "defined_in": "src/ffta_mask.c",
+   "calls": [
+    "FFTA_OneSidedLength"
+   ]
+  },
+  "FFTA_EnvelopeDemodulateF32": {
+   "module": "ffta_fir",
+   "defined_in": "src/ffta_fir.c",
+   "calls": [
+    "FFTA_ForwardRealF32",
+    "FFTA_InverseComplexF32",
+    "FFTA_IsPowerOfTwo"
+   ]
+  },
+  "FFTA_EnvelopeF32": {
+   "module": "ffta_fir",
+   "defined_in": "src/ffta_fir.c",
+   "calls": [
+    "FFTA_ForwardRealF32",
+    "FFTA_InverseComplexF32",
+    "FFTA_IsPowerOfTwo"
+   ]
+  },
+  "FFTA_EstimateNoiseFloorMeanF32": {
+   "module": "ffta_noise",
+   "defined_in": "src/ffta_noise.c",
+   "calls": []
+  },
+  "FFTA_ExportMagnitudeCsv": {
+   "module": "ffta_export",
+   "defined_in": "src/ffta_export.c",
+   "calls": []
+  },
+  "FFTA_ExportResultJson": {
+   "module": "ffta_export",
+   "defined_in": "src/ffta_export.c",
+   "calls": []
+  },
+  "FFTA_ExtractBinsF32": {
+   "module": "ffta_spectrum_edit",
+   "defined_in": "src/ffta_spectrum_edit.c",
+   "calls": []
+  },
+  "FFTA_F32ArrayToQ15": {
+   "module": "ffta_fixed_point",
+   "defined_in": "src/ffta_fixed_point.c",
+   "calls": [
+    "FFTA_F32ToQ15"
+   ]
+  },
+  "FFTA_F32ArrayToQ31": {
+   "module": "ffta_fixed_point",
+   "defined_in": "src/ffta_fixed_point.c",
+   "calls": [
+    "FFTA_F32ToQ31"
+   ]
+  },
+  "FFTA_F32ToQ15": {
+   "module": "ffta_fixed_point",
+   "defined_in": "src/ffta_fixed_point.c",
+   "calls": []
+  },
+  "FFTA_F32ToQ31": {
+   "module": "ffta_fixed_point",
+   "defined_in": "src/ffta_fixed_point.c",
+   "calls": []
+  },
+  "FFTA_Fft2Bytes": {
+   "module": "ffta_fft2",
+   "defined_in": "src/ffta_fft2.c",
+   "calls": []
+  },
+  "FFTA_Fft2ForwardF32": {
+   "module": "ffta_fft2",
+   "defined_in": "src/ffta_fft2.c",
+   "calls": [
+    "FFTA_FftComplexF32",
+    "FFTA_InverseComplexF32",
+    "FFTA_IsPowerOfTwo"
+   ]
+  },
+  "FFTA_Fft2FrequencyU": {
+   "module": "ffta_fft2",
+   "defined_in": "src/ffta_fft2.c",
+   "calls": []
+  },
+  "FFTA_Fft2InverseF32": {
+   "module": "ffta_fft2",
+   "defined_in": "src/ffta_fft2.c",
+   "calls": [
+    "FFTA_FftComplexF32",
+    "FFTA_InverseComplexF32",
+    "FFTA_IsPowerOfTwo"
+   ]
+  },
+  "FFTA_Fft2LoadRealF32": {
+   "module": "ffta_fft2",
+   "defined_in": "src/ffta_fft2.c",
+   "calls": []
+  },
+  "FFTA_Fft2MagnitudeF32": {
+   "module": "ffta_fft2",
+   "defined_in": "src/ffta_fft2.c",
+   "calls": []
+  },
+  "FFTA_Fft2MultiplyF32": {
+   "module": "ffta_fft2",
+   "defined_in": "src/ffta_fft2.c",
+   "calls": []
+  },
+  "FFTA_Fft2RadialProfileF32": {
+   "module": "ffta_fft2",
+   "defined_in": "src/ffta_fft2.c",
+   "calls": []
+  },
+  "FFTA_Fft2ShiftF32": {
+   "module": "ffta_fft2",
+   "defined_in": "src/ffta_fft2.c",
+   "calls": []
+  },
+  "FFTA_Fft2ShiftRealF32": {
+   "module": "ffta_fft2",
+   "defined_in": "src/ffta_fft2.c",
+   "calls": []
+  },
+  "FFTA_FftComplexF32": {
+   "module": "ffta_fft",
+   "defined_in": "src/ffta_fft_complex.c",
+   "calls": [
+    "FFTA_IsPowerOfTwo"
+   ]
+  },
+  "FFTA_FilterBandPassF32": {
+   "module": "ffta_filter",
+   "defined_in": "src/ffta_filter.c",
+   "calls": [
+    "FFTA_ApplyRealMaskF32",
+    "FFTA_CreateBandPassMaskF32",
+    "FFTA_OneSidedLength"
+   ]
+  },
+  "FFTA_FilterBandStopF32": {
+   "module": "ffta_filter",
+   "defined_in": "src/ffta_filter.c",
+   "calls": [
+    "FFTA_ApplyRealMaskF32",
+    "FFTA_CreateBandStopMaskF32",
+    "FFTA_OneSidedLength"
+   ]
+  },
+  "FFTA_FilterHighPassF32": {
+   "module": "ffta_filter",
+   "defined_in": "src/ffta_filter.c",
+   "calls": [
+    "FFTA_ApplyRealMaskF32",
+    "FFTA_CreateHighPassMaskF32",
+    "FFTA_OneSidedLength"
+   ]
+  },
+  "FFTA_FilterLowPassF32": {
+   "module": "ffta_filter",
+   "defined_in": "src/ffta_filter.c",
+   "calls": [
+    "FFTA_ApplyRealMaskF32",
+    "FFTA_CreateLowPassMaskF32",
+    "FFTA_OneSidedLength"
+   ]
+  },
+  "FFTA_FilterNotchF32": {
+   "module": "ffta_filter",
+   "defined_in": "src/ffta_filter.c",
+   "calls": [
+    "FFTA_ApplyRealMaskF32",
+    "FFTA_CreateNotchMaskF32",
+    "FFTA_OneSidedLength"
+   ]
+  },
+  "FFTA_FindSwitching": {
+   "module": "ffta_power",
+   "defined_in": "src/ffta_power.c",
+   "calls": []
+  },
+  "FFTA_FirDesign": {
+   "module": "ffta_fir",
+   "defined_in": "src/ffta_fir.c",
+   "calls": [
+    "FFTA_CreateWindowF32",
+    "FFTA_FirReset"
+   ]
+  },
+  "FFTA_FirEstimateTaps": {
+   "module": "ffta_fir",
+   "defined_in": "src/ffta_fir.c",
+   "calls": []
+  },
+  "FFTA_FirMagnitudeDb": {
+   "module": "ffta_fir",
+   "defined_in": "src/ffta_fir.c",
+   "calls": []
+  },
+  "FFTA_FirProcessBlock": {
+   "module": "ffta_fir",
+   "defined_in": "src/ffta_fir.c",
+   "calls": []
+  },
+  "FFTA_FirProcessSample": {
+   "module": "ffta_fir",
+   "defined_in": "src/ffta_fir.c",
+   "calls": []
+  },
+  "FFTA_FirReset": {
+   "module": "ffta_fir",
+   "defined_in": "src/ffta_fir.c",
+   "calls": []
+  },
+  "FFTA_FixedFftQ15": {
+   "module": "ffta_fft_fixed",
+   "defined_in": "src/ffta_fft_fixed.c",
+   "calls": [
+    "FFTA_F32ToQ15"
+   ]
+  },
+  "FFTA_FixedFftQ15WorkspaceU16": {
+   "module": "ffta_fft_fixed",
+   "defined_in": "src/ffta_fft_fixed.c",
+   "calls": []
+  },
+  "FFTA_FixedFftQ31": {
+   "module": "ffta_fft_fixed",
+   "defined_in": "src/ffta_fft_fixed.c",
+   "calls": [
+    "FFTA_F32ToQ31"
+   ]
+  },
+  "FFTA_FixedFftQ31WorkspaceU32": {
+   "module": "ffta_fft_fixed",
+   "defined_in": "src/ffta_fft_fixed.c",
+   "calls": []
+  },
+  "FFTA_FmcwGeometryOf": {
+   "module": "ffta_detect",
+   "defined_in": "src/ffta_detect.c",
+   "calls": []
+  },
+  "FFTA_FmcwRangeOfBin": {
+   "module": "ffta_detect",
+   "defined_in": "src/ffta_detect.c",
+   "calls": []
+  },
+  "FFTA_FmcwVelocityOfBin": {
+   "module": "ffta_detect",
+   "defined_in": "src/ffta_detect.c",
+   "calls": []
+  },
+  "FFTA_ForwardRealF32": {
+   "module": "ffta_fft",
+   "defined_in": "src/ffta_fft_complex.c",
+   "calls": [
+    "FFTA_FftComplexF32",
+    "FFTA_IsPowerOfTwo"
+   ]
+  },
+  "FFTA_FrfBinF32": {
+   "module": "ffta_xspectrum",
+   "defined_in": "src/ffta_xspectrum.c",
+   "calls": [
+    "FFTA_CoherenceBinF32"
+   ]
+  },
+  "FFTA_FrfF32": {
+   "module": "ffta_xspectrum",
+   "defined_in": "src/ffta_xspectrum.c",
+   "calls": [
+    "FFTA_FrfBinF32"
+   ]
+  },
+  "FFTA_GetMagnitudeF32": {
+   "module": "fft_analyzer",
+   "defined_in": "src/fft_analyzer.c",
+   "calls": []
+  },
+  "FFTA_GetMemoryPlanF32": {
+   "module": "ffta_memory",
+   "defined_in": "src/ffta_memory.c",
+   "calls": [
+    "FFTA_IsPowerOfTwo",
+    "FFTA_OneSidedLength"
+   ]
+  },
+  "FFTA_GetPhaseF32": {
+   "module": "fft_analyzer",
+   "defined_in": "src/fft_analyzer.c",
+   "calls": []
+  },
+  "FFTA_GetSpectrumF32": {
+   "module": "fft_analyzer",
+   "defined_in": "src/fft_analyzer.c",
+   "calls": []
+  },
+  "FFTA_GetSpectrumLengthF32": {
+   "module": "fft_analyzer",
+   "defined_in": "src/fft_analyzer.c",
+   "calls": [
+    "FFTA_OneSidedLength"
+   ]
+  },
+  "FFTA_GoertzelF32": {
+   "module": "ffta_tone",
+   "defined_in": "src/ffta_tone.c",
+   "calls": []
+  },
+  "FFTA_GoertzelIdealLength": {
+   "module": "ffta_tone",
+   "defined_in": "src/ffta_tone.c",
+   "calls": []
+  },
+  "FFTA_GoertzelMultiF32": {
+   "module": "ffta_tone",
+   "defined_in": "src/ffta_tone.c",
+   "calls": [
+    "FFTA_GoertzelF32"
+   ]
+  },
+  "FFTA_HarmonicExtractF32": {
+   "module": "ffta_harmonic",
+   "defined_in": "src/ffta_harmonic.c",
+   "calls": [
+    "FFTA_AliasFrequencyF32",
+    "FFTA_BinToFrequency"
+   ]
+  },
+  "FFTA_HzToMel": {
+   "module": "ffta_features",
+   "defined_in": "src/ffta_features.c",
+   "calls": []
+  },
+  "FFTA_IFFTRealF32": {
+   "module": "ffta_ifft",
+   "defined_in": "src/ffta_ifft.c",
+   "calls": [
+    "FFTA_EnforceOneSidedRealIfftF32",
+    "FFTA_OneSidedLength"
+   ]
+  },
+  "FFTA_IecCyclesForLine": {
+   "module": "ffta_grid",
+   "defined_in": "src/ffta_grid.c",
+   "calls": []
+  },
+  "FFTA_IecHarmonicGroupsF32": {
+   "module": "ffta_grid",
+   "defined_in": "src/ffta_grid.c",
+   "calls": []
+  },
+  "FFTA_IecWindowSamples": {
+   "module": "ffta_grid",
+   "defined_in": "src/ffta_grid.c",
+   "calls": [
+    "FFTA_IecCyclesForLine"
+   ]
+  },
+  "FFTA_IirAWeighting": {
+   "module": "ffta_iir",
+   "defined_in": "src/ffta_iir.c",
+   "calls": [
+    "FFTA_BiquadMagnitudeDb"
+   ]
+  },
+  "FFTA_IirDesign": {
+   "module": "ffta_iir",
+   "defined_in": "src/ffta_iir.c",
+   "calls": []
+  },
+  "FFTA_IirMainsNotch": {
+   "module": "ffta_iir",
+   "defined_in": "src/ffta_iir.c",
+   "calls": []
+  },
+  "FFTA_ImdTwoToneF32": {
+   "module": "ffta_distortion",
+   "defined_in": "src/ffta_distortion.c",
+   "calls": []
+  },
+  "FFTA_InitF32": {
+   "module": "fft_analyzer",
+   "defined_in": "src/fft_analyzer.c",
+   "calls": [
+    "FFTA_BackendCmsisRfftF32_InitWithState",
+    "FFTA_BackendReferenceF32_Init",
+    "FFTA_CreateWindowF32",
+    "FFTA_OneSidedLength",
+    "FFTA_ValidateConfig"
+   ]
+  },
+  "FFTA_InterpolatePeakF32": {
+   "module": "ffta_interpolation",
+   "defined_in": "src/ffta_interpolation.c",
+   "calls": [
+    "FFTA_BinToFrequency"
+   ]
+  },
+  "FFTA_InterpolatePeaksF32": {
+   "module": "ffta_interpolation",
+   "defined_in": "src/ffta_interpolation.c",
+   "calls": [
+    "FFTA_InterpolatePeakF32"
+   ]
+  },
+  "FFTA_InverseComplexF32": {
+   "module": "ffta_ifft",
+   "defined_in": "src/ffta_fft_complex.c",
+   "calls": [
+    "FFTA_IsPowerOfTwo"
+   ]
+  },
+  "FFTA_InverseF32": {
+   "module": "fft_analyzer",
+   "defined_in": "src/fft_analyzer.c",
+   "calls": [
+    "FFTA_IFFTRealF32"
+   ]
+  },
+  "FFTA_InverseRealFromComplexF32": {
+   "module": "ffta_ifft",
+   "defined_in": "src/ffta_fft_complex.c",
+   "calls": [
+    "FFTA_InverseComplexF32"
+   ]
+  },
+  "FFTA_IsPowerOfTwo": {
+   "module": "ffta_math",
+   "defined_in": "src/ffta_math.c",
+   "calls": []
+  },
+  "FFTA_Iso20816Zone": {
+   "module": "ffta_machine",
+   "defined_in": "src/ffta_machine.c",
+   "calls": []
+  },
+  "FFTA_Iso20816ZoneLimit": {
+   "module": "ffta_machine",
+   "defined_in": "src/ffta_machine.c",
+   "calls": []
+  },
+  "FFTA_IsoZoneName": {
+   "module": "ffta_machine",
+   "defined_in": "src/ffta_machine.c",
+   "calls": []
+  },
+  "FFTA_LimitLineCispr32ClassAQp": {
+   "module": "ffta_emc",
+   "defined_in": "src/ffta_emc.c",
+   "calls": [
+    "FFTA_LimitLineSet"
+   ]
+  },
+  "FFTA_LimitLineCispr32ClassBAverage": {
+   "module": "ffta_emc",
+   "defined_in": "src/ffta_emc.c",
+   "calls": [
+    "FFTA_LimitLineSet"
+   ]
+  },
+  "FFTA_LimitLineCispr32ClassBQp": {
+   "module": "ffta_emc",
+   "defined_in": "src/ffta_emc.c",
+   "calls": [
+    "FFTA_LimitLineSet"
+   ]
+  },
+  "FFTA_LimitLineEvaluate": {
+   "module": "ffta_emc",
+   "defined_in": "src/ffta_emc.c",
+   "calls": [
+    "FFTA_LimitLineValueAtMhz"
+   ]
+  },
+  "FFTA_LimitLineSet": {
+   "module": "ffta_emc",
+   "defined_in": "src/ffta_emc.c",
+   "calls": []
+  },
+  "FFTA_LimitLineValueAtMhz": {
+   "module": "ffta_emc",
+   "defined_in": "src/ffta_emc.c",
+   "calls": []
+  },
+  "FFTA_MachineDiagnoseF32": {
+   "module": "ffta_machine",
+   "defined_in": "src/ffta_machine.c",
+   "calls": []
+  },
+  "FFTA_MachineFaultName": {
+   "module": "ffta_machine",
+   "defined_in": "src/ffta_machine.c",
+   "calls": []
+  },
+  "FFTA_MelFilterBankF32": {
+   "module": "ffta_features",
+   "defined_in": "src/ffta_features.c",
+   "calls": [
+    "FFTA_HzToMel",
+    "FFTA_MelToHz"
+   ]
+  },
+  "FFTA_MelToHz": {
+   "module": "ffta_features",
+   "defined_in": "src/ffta_features.c",
+   "calls": []
+  },
+  "FFTA_MfccF32": {
+   "module": "ffta_features",
+   "defined_in": "src/ffta_features.c",
+   "calls": [
+    "FFTA_Dct2F32",
+    "FFTA_MelFilterBankF32"
+   ]
+  },
+  "FFTA_MotorSlip": {
+   "module": "ffta_drive",
+   "defined_in": "src/ffta_drive.c",
+   "calls": []
+  },
+  "FFTA_MotorSynchronousRpm": {
+   "module": "ffta_drive",
+   "defined_in": "src/ffta_drive.c",
+   "calls": []
+  },
+  "FFTA_NoiseKindName": {
+   "module": "ffta_easy",
+   "defined_in": "src/ffta_easy.c",
+   "calls": []
+  },
+  "FFTA_NormalizeOneSidedAmplitudeF32": {
+   "module": "ffta_spectrum",
+   "defined_in": "src/ffta_spectrum.c",
+   "calls": [
+    "FFTA_OneSidedLength"
+   ]
+  },
+  "FFTA_OccupiedBandwidthF32": {
+   "module": "ffta_psd",
+   "defined_in": "src/ffta_psd.c",
+   "calls": []
+  },
+  "FFTA_OctaveAnalyzeF32": {
+   "module": "ffta_octave",
+   "defined_in": "src/ffta_octave.c",
+   "calls": [
+    "FFTA_AWeightingDb",
+    "FFTA_OctaveBandEdges",
+    "FFTA_OctaveNominalHz"
+   ]
+  },
+  "FFTA_OctaveBandEdges": {
+   "module": "ffta_octave",
+   "defined_in": "src/ffta_octave.c",
+   "calls": []
+  },
+  "FFTA_OctaveCenterHz": {
+   "module": "ffta_octave",
+   "defined_in": "src/ffta_octave.c",
+   "calls": []
+  },
+  "FFTA_OctaveIndexForHz": {
+   "module": "ffta_octave",
+   "defined_in": "src/ffta_octave.c",
+   "calls": []
+  },
+  "FFTA_OctaveNominalHz": {
+   "module": "ffta_octave",
+   "defined_in": "src/ffta_octave.c",
+   "calls": []
+  },
+  "FFTA_OctaveQ": {
+   "module": "ffta_octave",
+   "defined_in": "src/ffta_octave.c",
+   "calls": []
+  },
+  "FFTA_OneSidedLength": {
+   "module": "ffta_spectrum",
+   "defined_in": "src/ffta_spectrum.c",
+   "calls": []
+  },
+  "FFTA_OverlapAddInit": {
+   "module": "ffta_fir",
+   "defined_in": "src/ffta_fir.c",
+   "calls": []
+  },
+  "FFTA_OverlapAddProcess": {
+   "module": "ffta_fir",
+   "defined_in": "src/ffta_fir.c",
+   "calls": []
+  },
+  "FFTA_PeakDetectF32": {
+   "module": "ffta_peak",
+   "defined_in": "src/ffta_peak.c",
+   "calls": [
+    "FFTA_BinToFrequency"
+   ]
+  },
+  "FFTA_PowerQuantitiesF32": {
+   "module": "ffta_grid",
+   "defined_in": "src/ffta_grid.c",
+   "calls": []
+  },
+  "FFTA_PrintBuildInfo": {
+   "module": "fft_analyzer",
+   "defined_in": "src/fft_analyzer.c",
+   "calls": []
+  },
+  "FFTA_PrintStageProfile": {
+   "module": "ffta_profiler",
+   "defined_in": "src/ffta_profiler.c",
+   "calls": []
+  },
+  "FFTA_ProcessF32": {
+   "module": "fft_analyzer",
+   "defined_in": "src/fft_analyzer.c",
+   "calls": [
+    "FFTA_ApplyWindowF32",
+    "FFTA_BinToFrequency",
+    "FFTA_ComplexPhaseF32",
+    "FFTA_ComputeMagnitudeF32",
+    "FFTA_ComputeMetricsF32",
+    "FFTA_ComputePhaseF32",
+    "FFTA_CopyF32",
+    "FFTA_DetrendLinearF32",
+    "FFTA_EstimateNoiseFloorMeanF32",
+    "FFTA_HarmonicExtractF32",
+    "FFTA_InterpolatePeaksF32",
+    "FFTA_NormalizeOneSidedAmplitudeF32",
+    "FFTA_OneSidedLength",
+    "FFTA_PeakDetectF32",
+    "FFTA_ProfilerDelta64",
+    "FFTA_ProfilerTicks64",
+    "FFTA_RemoveDcF32"
+   ]
+  },
+  "FFTA_ProfilerDelta64": {
+   "module": "ffta_profiler",
+   "defined_in": "src/ffta_profiler.c",
+   "calls": [
+    "FFTA_ProfilerElapsed"
+   ]
+  },
+  "FFTA_ProfilerElapsed": {
+   "module": "ffta_profiler",
+   "defined_in": "src/ffta_profiler.c",
+   "calls": []
+  },
+  "FFTA_ProfilerGetCycles": {
+   "module": "ffta_profiler",
+   "defined_in": "src/ffta_profiler.c",
+   "calls": []
+  },
+  "FFTA_ProfilerInit": {
+   "module": "ffta_profiler",
+   "defined_in": "src/ffta_profiler.c",
+   "calls": []
+  },
+  "FFTA_ProfilerTicks64": {
+   "module": "ffta_profiler",
+   "defined_in": "src/ffta_profiler.c",
+   "calls": []
+  },
+  "FFTA_ProfilerTicks64Epoch": {
+   "module": "ffta_profiler",
+   "defined_in": "src/ffta_profiler.c",
+   "calls": [
+    "FFTA_ProfilerTicks64",
+    "FFTA_TickEpochExtend"
+   ]
+  },
+  "FFTA_Q15ArrayToF32": {
+   "module": "ffta_fixed_point",
+   "defined_in": "src/ffta_fixed_point.c",
+   "calls": [
+    "FFTA_Q15ToF32"
+   ]
+  },
+  "FFTA_Q15DotProductQ30": {
+   "module": "ffta_fixed_point",
+   "defined_in": "src/ffta_fixed_point.c",
+   "calls": []
+  },
+  "FFTA_Q15Mul": {
+   "module": "ffta_fixed_point",
+   "defined_in": "src/ffta_fixed_point.c",
+   "calls": []
+  },
+  "FFTA_Q15Shift": {
+   "module": "ffta_fixed_point",
+   "defined_in": "src/ffta_fixed_point.c",
+   "calls": []
+  },
+  "FFTA_Q15ToF32": {
+   "module": "ffta_fixed_point",
+   "defined_in": "src/ffta_fixed_point.c",
+   "calls": []
+  },
+  "FFTA_Q31ArrayToF32": {
+   "module": "ffta_fixed_point",
+   "defined_in": "src/ffta_fixed_point.c",
+   "calls": [
+    "FFTA_Q31ToF32"
+   ]
+  },
+  "FFTA_Q31DotProductQ62": {
+   "module": "ffta_fixed_point",
+   "defined_in": "src/ffta_fixed_point.c",
+   "calls": []
+  },
+  "FFTA_Q31Mul": {
+   "module": "ffta_fixed_point",
+   "defined_in": "src/ffta_fixed_point.c",
+   "calls": []
+  },
+  "FFTA_Q31Shift": {
+   "module": "ffta_fixed_point",
+   "defined_in": "src/ffta_fixed_point.c",
+   "calls": []
+  },
+  "FFTA_Q31ToF32": {
+   "module": "ffta_fixed_point",
+   "defined_in": "src/ffta_fixed_point.c",
+   "calls": []
+  },
+  "FFTA_RealCepstrumF32": {
+   "module": "ffta_fft",
+   "defined_in": "src/ffta_fft_complex.c",
+   "calls": [
+    "FFTA_ForwardRealF32",
+    "FFTA_InverseComplexF32",
+    "FFTA_IsPowerOfTwo"
+   ]
+  },
+  "FFTA_RecommendWindow": {
+   "module": "ffta_window",
+   "defined_in": "src/ffta_window.c",
+   "calls": []
+  },
+  "FFTA_RectifierAnalyzeF32": {
+   "module": "ffta_drive",
+   "defined_in": "src/ffta_drive.c",
+   "calls": []
+  },
+  "FFTA_RemoveDcF32": {
+   "module": "ffta_preprocess",
+   "defined_in": "src/ffta_preprocess.c",
+   "calls": []
+  },
+  "FFTA_ResetF32": {
+   "module": "fft_analyzer",
+   "defined_in": "src/fft_analyzer.c",
+   "calls": [
+    "FFTA_OneSidedLength"
+   ]
+  },
+  "FFTA_RotorBarScanF32": {
+   "module": "ffta_drive",
+   "defined_in": "src/ffta_drive.c",
+   "calls": []
+  },
+  "FFTA_RotorConditionName": {
+   "module": "ffta_drive",
+   "defined_in": "src/ffta_drive.c",
+   "calls": []
+  },
+  "FFTA_SequenceComponentsF32": {
+   "module": "ffta_grid",
+   "defined_in": "src/ffta_grid.c",
+   "calls": []
+  },
+  "FFTA_SpectralFeaturesF32": {
+   "module": "ffta_features",
+   "defined_in": "src/ffta_features.c",
+   "calls": []
+  },
+  "FFTA_SpectralFluxF32": {
+   "module": "ffta_features",
+   "defined_in": "src/ffta_features.c",
+   "calls": []
+  },
+  "FFTA_ThdPlusNF32": {
+   "module": "ffta_distortion",
+   "defined_in": "src/ffta_distortion.c",
+   "calls": []
+  },
+  "FFTA_TickEpochExtend": {
+   "module": "ffta_profiler",
+   "defined_in": "src/ffta_profiler.c",
+   "calls": []
+  },
+  "FFTA_TickEpochInit": {
+   "module": "ffta_profiler",
+   "defined_in": "src/ffta_profiler.c",
+   "calls": []
+  },
+  "FFTA_TimeIndicatorsF32": {
+   "module": "ffta_machine",
+   "defined_in": "src/ffta_machine.c",
+   "calls": []
+  },
+  "FFTA_UnbalanceIecFromMagnitudesPct": {
+   "module": "ffta_grid",
+   "defined_in": "src/ffta_grid.c",
+   "calls": []
+  },
+  "FFTA_UnbalanceNemaPct": {
+   "module": "ffta_grid",
+   "defined_in": "src/ffta_grid.c",
+   "calls": []
+  },
+  "FFTA_ValidateConfig": {
+   "module": "ffta_config",
+   "defined_in": "src/ffta_config.c",
+   "calls": [
+    "FFTA_IsPowerOfTwo"
+   ]
+  },
+  "FFTA_VelocityRmsMmPerSec": {
+   "module": "ffta_machine",
+   "defined_in": "src/ffta_machine.c",
+   "calls": []
+  },
+  "FFTA_WelchPsdF32": {
+   "module": "ffta_psd",
+   "defined_in": "src/ffta_psd.c",
+   "calls": [
+    "FFTA_CreateWindowF32",
+    "FFTA_ForwardRealF32",
+    "FFTA_IsPowerOfTwo"
+   ]
+  },
+  "FFTA_WindowEnbwBins": {
+   "module": "ffta_window",
+   "defined_in": "src/ffta_window.c",
+   "calls": [
+    "FFTA_WindowInfoOf"
+   ]
+  },
+  "FFTA_WindowInfoOf": {
+   "module": "ffta_window",
+   "defined_in": "src/ffta_window.c",
+   "calls": []
+  },
+  "FFTA_WindowName": {
+   "module": "ffta_window",
+   "defined_in": "src/ffta_window.c",
+   "calls": [
+    "FFTA_WindowInfoOf"
+   ]
+  },
+  "FFTA_XSpectrumAccumulate": {
+   "module": "ffta_xspectrum",
+   "defined_in": "src/ffta_xspectrum.c",
+   "calls": []
+  },
+  "FFTA_XSpectrumInit": {
+   "module": "ffta_xspectrum",
+   "defined_in": "src/ffta_xspectrum.c",
+   "calls": [
+    "FFTA_XSpectrumReset"
+   ]
+  },
+  "FFTA_XSpectrumReset": {
+   "module": "ffta_xspectrum",
+   "defined_in": "src/ffta_xspectrum.c",
+   "calls": []
+  },
+  "FFTA_ZoomSpectrumF32": {
+   "module": "ffta_tone",
+   "defined_in": "src/ffta_tone.c",
+   "calls": [
+    "FFTA_FftComplexF32",
+    "FFTA_InverseComplexF32",
+    "FFTA_ZoomWorkComplex"
+   ]
+  },
+  "FFTA_ZoomWorkComplex": {
+   "module": "ffta_tone",
+   "defined_in": "src/ffta_tone.c",
+   "calls": []
+  },
+  "STFT_GetLatestRow": {
+   "module": "ffta_stft",
+   "defined_in": "src/ffta_stft.c",
+   "calls": []
+  },
+  "STFT_GetSpectrogram": {
+   "module": "ffta_stft",
+   "defined_in": "src/ffta_stft.c",
+   "calls": []
+  },
+  "STFT_GetSpectrum": {
+   "module": "ffta_stft",
+   "defined_in": "src/ffta_stft.c",
+   "calls": []
+  },
+  "STFT_Init": {
+   "module": "ffta_stft",
+   "defined_in": "src/ffta_stft.c",
+   "calls": [
+    "FFTA_BackendCmsisRfftF32_InitWithState",
+    "FFTA_BackendReferenceF32_Init",
+    "FFTA_CreateWindowF32",
+    "FFTA_DefaultConfig"
+   ]
+  },
+  "STFT_MagToDb": {
+   "module": "ffta_stft",
+   "defined_in": "src/ffta_stft.c",
+   "calls": []
+  },
+  "STFT_MagToDbU8": {
+   "module": "ffta_stft",
+   "defined_in": "src/ffta_stft.c",
+   "calls": []
+  },
+  "STFT_ProcessBlock": {
+   "module": "ffta_stft",
+   "defined_in": "src/ffta_stft.c",
+   "calls": [
+    "STFT_ProcessSample"
+   ]
+  },
+  "STFT_ProcessFrame": {
+   "module": "ffta_stft",
+   "defined_in": "src/ffta_stft.c",
+   "calls": [
+    "FFTA_ApplyWindowF32",
+    "FFTA_ComputeMagnitudeF32",
+    "FFTA_ComputePhaseF32",
+    "FFTA_RemoveDcF32"
+   ]
+  },
+  "STFT_ProcessSample": {
+   "module": "ffta_stft",
+   "defined_in": "src/ffta_stft.c",
+   "calls": [
+    "FFTA_ApplyWindowF32",
+    "FFTA_ComputeMagnitudeF32",
+    "FFTA_ComputePhaseF32",
+    "FFTA_RemoveDcF32"
+   ]
+  },
+  "STFT_Reset": {
+   "module": "ffta_stft",
+   "defined_in": "src/ffta_stft.c",
+   "calls": []
+  }
+ },
+ "function_index": {
+  "FFTA_AWeightingDb": "ffta_octave",
+  "FFTA_AcprF32": "ffta_psd",
+  "FFTA_AliasFrequencyF32": "ffta_harmonic",
+  "FFTA_AnalyzeRipple": "ffta_power",
+  "FFTA_AnalyzeSidebands": "ffta_power",
+  "FFTA_ApplyMaskF32": "fft_analyzer",
+  "FFTA_ApplyRealMaskCopyF32": "ffta_mask",
+  "FFTA_ApplyRealMaskF32": "ffta_mask",
+  "FFTA_ApplyWindowF32": "ffta_window",
+  "FFTA_AutoCorrelateF32": "ffta_xspectrum",
+  "FFTA_AveragerInitF32": "ffta_average",
+  "FFTA_AveragerProcessF32": "ffta_average",
+  "FFTA_AveragerResetF32": "ffta_average",
+  "FFTA_BackendCmsisRfftF32_InitWithState": "ffta_backend_cmsis",
+  "FFTA_BackendReferenceF32_Init": "ffta_fft",
+  "FFTA_BandPowerF32": "ffta_psd",
+  "FFTA_BandRmsF32": "ffta_psd",
+  "FFTA_BearingFrequenciesF32": "ffta_machine",
+  "FFTA_BesselI0F32": "ffta_math",
+  "FFTA_BinToFrequency": "ffta_spectrum",
+  "FFTA_BiquadAllPass": "ffta_iir",
+  "FFTA_BiquadBandPass": "ffta_iir",
+  "FFTA_BiquadDcBlocker": "ffta_iir",
+  "FFTA_BiquadGroupDelaySamples": "ffta_iir",
+  "FFTA_BiquadHighPass": "ffta_iir",
+  "FFTA_BiquadHighShelf": "ffta_iir",
+  "FFTA_BiquadLowPass": "ffta_iir",
+  "FFTA_BiquadLowShelf": "ffta_iir",
+  "FFTA_BiquadMagnitudeDb": "ffta_iir",
+  "FFTA_BiquadNotch": "ffta_iir",
+  "FFTA_BiquadPeakingEq": "ffta_iir",
+  "FFTA_BiquadProcessBlock": "ffta_iir",
+  "FFTA_BiquadProcessBlockZeroPhase": "ffta_iir",
+  "FFTA_BiquadProcessSample": "ffta_iir",
+  "FFTA_BiquadReset": "ffta_iir",
+  "FFTA_CWeightingDb": "ffta_octave",
+  "FFTA_CfarAlpha": "ffta_detect",
+  "FFTA_CfarDefaults": "ffta_detect",
+  "FFTA_CfarDetect1dF32": "ffta_detect",
+  "FFTA_CfarDetect2dF32": "ffta_detect",
+  "FFTA_ChangeBinAmplitudeF32": "ffta_spectrum_edit",
+  "FFTA_ChangeBinPhaseF32": "ffta_spectrum_edit",
+  "FFTA_CheckHarmonicLimits": "ffta_power",
+  "FFTA_CisprBandTimes": "ffta_emc",
+  "FFTA_CisprFeedDb": "ffta_emc",
+  "FFTA_CisprFeedLinear": "ffta_emc",
+  "FFTA_CisprInit": "ffta_emc",
+  "FFTA_CisprReset": "ffta_emc",
+  "FFTA_CisprSetTimes": "ffta_emc",
+  "FFTA_CisprTraceDb": "ffta_emc",
+  "FFTA_ClassifyNoise": "ffta_power",
+  "FFTA_CoherenceBinF32": "ffta_xspectrum",
+  "FFTA_CoherenceReportF32": "ffta_xspectrum",
+  "FFTA_ComplexMagF32": "ffta_math",
+  "FFTA_ComplexPhaseF32": "ffta_math",
+  "FFTA_ComputeMagnitudeF32": "ffta_spectrum",
+  "FFTA_ComputeMetricsF32": "ffta_metrics",
+  "FFTA_ComputePhaseF32": "ffta_spectrum",
+  "FFTA_ConverterRippleF32": "ffta_drive",
+  "FFTA_CopyF32": "ffta_preprocess",
+  "FFTA_CreateBandPassMaskF32": "ffta_mask",
+  "FFTA_CreateBandStopMaskF32": "ffta_mask",
+  "FFTA_CreateDeleteBinsMaskF32": "ffta_mask",
+  "FFTA_CreateExtractBinsMaskF32": "ffta_mask",
+  "FFTA_CreateGaussianNotchMaskF32": "ffta_mask",
+  "FFTA_CreateHighPassMaskF32": "ffta_mask",
+  "FFTA_CreateLowPassMaskF32": "ffta_mask",
+  "FFTA_CreateMultiNotchMaskF32": "ffta_mask",
+  "FFTA_CreateNotchMaskF32": "ffta_mask",
+  "FFTA_CreateUnityMaskF32": "ffta_mask",
+  "FFTA_CreateWindowF32": "ffta_window",
+  "FFTA_CrestFactorF32": "ffta_metrics",
+  "FFTA_CrossCorrelateF32": "ffta_xspectrum",
+  "FFTA_CwtAnalyzeF32": "ffta_cwt",
+  "FFTA_CwtKernelHalf": "ffta_cwt",
+  "FFTA_CwtMinimumSamples": "ffta_cwt",
+  "FFTA_CwtRidgeF32": "ffta_cwt",
+  "FFTA_CwtScaleCount": "ffta_cwt",
+  "FFTA_CwtScaleEnergyF32": "ffta_cwt",
+  "FFTA_CwtScaleFrequencyHz": "ffta_cwt",
+  "FFTA_CwtTransformLength": "ffta_cwt",
+  "FFTA_CwtWorkComplex": "ffta_cwt",
+  "FFTA_DbuVRmsFromAmplitude": "ffta_emc",
+  "FFTA_DbuVRmsFromDbVPeak": "ffta_emc",
+  "FFTA_Dct2F32": "ffta_features",
+  "FFTA_Decimate": "ffta_fir",
+  "FFTA_DefaultConfig": "ffta_config",
+  "FFTA_DelayEstimateF32": "ffta_xspectrum",
+  "FFTA_DeleteBinsF32": "ffta_spectrum_edit",
+  "FFTA_DensityToDbmPerHz": "ffta_psd",
+  "FFTA_DetrendLinearF32": "ffta_preprocess",
+  "FFTA_DtmfDetectF32": "ffta_tone",
+  "FFTA_EasyDescribePower": "ffta_easy",
+  "FFTA_EasyDistortion": "ffta_easy",
+  "FFTA_EasyEnvelope": "ffta_easy",
+  "FFTA_EasyFilter": "ffta_easy",
+  "FFTA_EasyFilterCausal": "ffta_easy",
+  "FFTA_EasyImd": "ffta_easy",
+  "FFTA_EasyInit": "ffta_easy",
+  "FFTA_EasyNoiseDensity": "ffta_easy",
+  "FFTA_EasyPowerQuality": "ffta_easy",
+  "FFTA_EasyRequiredBytes": "ffta_easy",
+  "FFTA_EasyRipple": "ffta_easy",
+  "FFTA_EasySetWindow": "ffta_easy",
+  "FFTA_EasySetWindowForGoal": "ffta_easy",
+  "FFTA_EasySpectrum": "ffta_easy",
+  "FFTA_EnforceOneSidedRealIfftF32": "ffta_mask",
+  "FFTA_EnvelopeDemodulateF32": "ffta_fir",
+  "FFTA_EnvelopeF32": "ffta_fir",
+  "FFTA_EstimateNoiseFloorMeanF32": "ffta_noise",
+  "FFTA_ExportMagnitudeCsv": "ffta_export",
+  "FFTA_ExportResultJson": "ffta_export",
+  "FFTA_ExtractBinsF32": "ffta_spectrum_edit",
+  "FFTA_F32ArrayToQ15": "ffta_fixed_point",
+  "FFTA_F32ArrayToQ31": "ffta_fixed_point",
+  "FFTA_F32ToQ15": "ffta_fixed_point",
+  "FFTA_F32ToQ31": "ffta_fixed_point",
+  "FFTA_Fft2Bytes": "ffta_fft2",
+  "FFTA_Fft2ForwardF32": "ffta_fft2",
+  "FFTA_Fft2FrequencyU": "ffta_fft2",
+  "FFTA_Fft2InverseF32": "ffta_fft2",
+  "FFTA_Fft2LoadRealF32": "ffta_fft2",
+  "FFTA_Fft2MagnitudeF32": "ffta_fft2",
+  "FFTA_Fft2MultiplyF32": "ffta_fft2",
+  "FFTA_Fft2RadialProfileF32": "ffta_fft2",
+  "FFTA_Fft2ShiftF32": "ffta_fft2",
+  "FFTA_Fft2ShiftRealF32": "ffta_fft2",
+  "FFTA_FftComplexF32": "ffta_fft",
+  "FFTA_FilterBandPassF32": "ffta_filter",
+  "FFTA_FilterBandStopF32": "ffta_filter",
+  "FFTA_FilterHighPassF32": "ffta_filter",
+  "FFTA_FilterLowPassF32": "ffta_filter",
+  "FFTA_FilterNotchF32": "ffta_filter",
+  "FFTA_FindSwitching": "ffta_power",
+  "FFTA_FirDesign": "ffta_fir",
+  "FFTA_FirEstimateTaps": "ffta_fir",
+  "FFTA_FirMagnitudeDb": "ffta_fir",
+  "FFTA_FirProcessBlock": "ffta_fir",
+  "FFTA_FirProcessSample": "ffta_fir",
+  "FFTA_FirReset": "ffta_fir",
+  "FFTA_FixedFftQ15": "ffta_fft_fixed",
+  "FFTA_FixedFftQ15WorkspaceU16": "ffta_fft_fixed",
+  "FFTA_FixedFftQ31": "ffta_fft_fixed",
+  "FFTA_FixedFftQ31WorkspaceU32": "ffta_fft_fixed",
+  "FFTA_FmcwGeometryOf": "ffta_detect",
+  "FFTA_FmcwRangeOfBin": "ffta_detect",
+  "FFTA_FmcwVelocityOfBin": "ffta_detect",
+  "FFTA_ForwardRealF32": "ffta_fft",
+  "FFTA_FrfBinF32": "ffta_xspectrum",
+  "FFTA_FrfF32": "ffta_xspectrum",
+  "FFTA_GetMagnitudeF32": "fft_analyzer",
+  "FFTA_GetMemoryPlanF32": "ffta_memory",
+  "FFTA_GetPhaseF32": "fft_analyzer",
+  "FFTA_GetSpectrumF32": "fft_analyzer",
+  "FFTA_GetSpectrumLengthF32": "fft_analyzer",
+  "FFTA_GoertzelF32": "ffta_tone",
+  "FFTA_GoertzelIdealLength": "ffta_tone",
+  "FFTA_GoertzelMultiF32": "ffta_tone",
+  "FFTA_HarmonicExtractF32": "ffta_harmonic",
+  "FFTA_HzToMel": "ffta_features",
+  "FFTA_IFFTRealF32": "ffta_ifft",
+  "FFTA_IecCyclesForLine": "ffta_grid",
+  "FFTA_IecHarmonicGroupsF32": "ffta_grid",
+  "FFTA_IecWindowSamples": "ffta_grid",
+  "FFTA_IirAWeighting": "ffta_iir",
+  "FFTA_IirDesign": "ffta_iir",
+  "FFTA_IirMainsNotch": "ffta_iir",
+  "FFTA_ImdTwoToneF32": "ffta_distortion",
+  "FFTA_InitF32": "fft_analyzer",
+  "FFTA_InterpolatePeakF32": "ffta_interpolation",
+  "FFTA_InterpolatePeaksF32": "ffta_interpolation",
+  "FFTA_InverseComplexF32": "ffta_ifft",
+  "FFTA_InverseF32": "fft_analyzer",
+  "FFTA_InverseRealFromComplexF32": "ffta_ifft",
+  "FFTA_IsPowerOfTwo": "ffta_math",
+  "FFTA_Iso20816Zone": "ffta_machine",
+  "FFTA_Iso20816ZoneLimit": "ffta_machine",
+  "FFTA_IsoZoneName": "ffta_machine",
+  "FFTA_LimitLineCispr32ClassAQp": "ffta_emc",
+  "FFTA_LimitLineCispr32ClassBAverage": "ffta_emc",
+  "FFTA_LimitLineCispr32ClassBQp": "ffta_emc",
+  "FFTA_LimitLineEvaluate": "ffta_emc",
+  "FFTA_LimitLineSet": "ffta_emc",
+  "FFTA_LimitLineValueAtMhz": "ffta_emc",
+  "FFTA_MachineDiagnoseF32": "ffta_machine",
+  "FFTA_MachineFaultName": "ffta_machine",
+  "FFTA_MelFilterBankF32": "ffta_features",
+  "FFTA_MelToHz": "ffta_features",
+  "FFTA_MfccF32": "ffta_features",
+  "FFTA_MotorSlip": "ffta_drive",
+  "FFTA_MotorSynchronousRpm": "ffta_drive",
+  "FFTA_NoiseKindName": "ffta_easy",
+  "FFTA_NormalizeOneSidedAmplitudeF32": "ffta_spectrum",
+  "FFTA_OccupiedBandwidthF32": "ffta_psd",
+  "FFTA_OctaveAnalyzeF32": "ffta_octave",
+  "FFTA_OctaveBandEdges": "ffta_octave",
+  "FFTA_OctaveCenterHz": "ffta_octave",
+  "FFTA_OctaveIndexForHz": "ffta_octave",
+  "FFTA_OctaveNominalHz": "ffta_octave",
+  "FFTA_OctaveQ": "ffta_octave",
+  "FFTA_OneSidedLength": "ffta_spectrum",
+  "FFTA_OverlapAddInit": "ffta_fir",
+  "FFTA_OverlapAddProcess": "ffta_fir",
+  "FFTA_PeakDetectF32": "ffta_peak",
+  "FFTA_PowerQuantitiesF32": "ffta_grid",
+  "FFTA_PrintBuildInfo": "fft_analyzer",
+  "FFTA_PrintStageProfile": "ffta_profiler",
+  "FFTA_ProcessF32": "fft_analyzer",
+  "FFTA_ProfilerDelta64": "ffta_profiler",
+  "FFTA_ProfilerElapsed": "ffta_profiler",
+  "FFTA_ProfilerGetCycles": "ffta_profiler",
+  "FFTA_ProfilerInit": "ffta_profiler",
+  "FFTA_ProfilerTicks64": "ffta_profiler",
+  "FFTA_ProfilerTicks64Epoch": "ffta_profiler",
+  "FFTA_Q15ArrayToF32": "ffta_fixed_point",
+  "FFTA_Q15DotProductQ30": "ffta_fixed_point",
+  "FFTA_Q15Mul": "ffta_fixed_point",
+  "FFTA_Q15Shift": "ffta_fixed_point",
+  "FFTA_Q15ToF32": "ffta_fixed_point",
+  "FFTA_Q31ArrayToF32": "ffta_fixed_point",
+  "FFTA_Q31DotProductQ62": "ffta_fixed_point",
+  "FFTA_Q31Mul": "ffta_fixed_point",
+  "FFTA_Q31Shift": "ffta_fixed_point",
+  "FFTA_Q31ToF32": "ffta_fixed_point",
+  "FFTA_RealCepstrumF32": "ffta_fft",
+  "FFTA_RecommendWindow": "ffta_window",
+  "FFTA_RectifierAnalyzeF32": "ffta_drive",
+  "FFTA_RemoveDcF32": "ffta_preprocess",
+  "FFTA_ResetF32": "fft_analyzer",
+  "FFTA_RotorBarScanF32": "ffta_drive",
+  "FFTA_RotorConditionName": "ffta_drive",
+  "FFTA_SequenceComponentsF32": "ffta_grid",
+  "FFTA_SpectralFeaturesF32": "ffta_features",
+  "FFTA_SpectralFluxF32": "ffta_features",
+  "FFTA_ThdPlusNF32": "ffta_distortion",
+  "FFTA_TickEpochExtend": "ffta_profiler",
+  "FFTA_TickEpochInit": "ffta_profiler",
+  "FFTA_TimeIndicatorsF32": "ffta_machine",
+  "FFTA_UnbalanceIecFromMagnitudesPct": "ffta_grid",
+  "FFTA_UnbalanceNemaPct": "ffta_grid",
+  "FFTA_ValidateConfig": "ffta_config",
+  "FFTA_VelocityRmsMmPerSec": "ffta_machine",
+  "FFTA_WelchPsdF32": "ffta_psd",
+  "FFTA_WindowEnbwBins": "ffta_window",
+  "FFTA_WindowInfoOf": "ffta_window",
+  "FFTA_WindowName": "ffta_window",
+  "FFTA_XSpectrumAccumulate": "ffta_xspectrum",
+  "FFTA_XSpectrumInit": "ffta_xspectrum",
+  "FFTA_XSpectrumReset": "ffta_xspectrum",
+  "FFTA_ZoomSpectrumF32": "ffta_tone",
+  "FFTA_ZoomWorkComplex": "ffta_tone",
+  "STFT_GetLatestRow": "ffta_stft",
+  "STFT_GetSpectrogram": "ffta_stft",
+  "STFT_GetSpectrum": "ffta_stft",
+  "STFT_Init": "ffta_stft",
+  "STFT_MagToDb": "ffta_stft",
+  "STFT_MagToDbU8": "ffta_stft",
+  "STFT_ProcessBlock": "ffta_stft",
+  "STFT_ProcessFrame": "ffta_stft",
+  "STFT_ProcessSample": "ffta_stft",
+  "STFT_Reset": "ffta_stft"
+ },
+ "examples": [
+  "acoustics_usage.c",
+  "basic_usage.c",
+  "capability_tour.c",
+  "cwt_usage.c",
+  "distortion_usage.c",
+  "emc_usage.c",
+  "export_usage.c",
+  "host_cmsis_link_check.c",
+  "image2d_usage.c",
+  "machine_usage.c",
+  "optimized_analysis.c",
+  "power_usage.c",
+  "radar_usage.c",
+  "spectrum_edit_usage.c",
+  "stft_usage.c",
+  "tone_usage.c",
+  "twochannel_usage.c"
+ ]
+}

@@ -1,0 +1,1546 @@
+# OcsFFT — Audit Report: Lab Expansion Hub, Tab 5 (LX-30 Robotics) & Tab 6 (LX-06 Visual DSP Pipeline)
+
+**Repository:** `hamid-enf/Projech_OcsFFT`
+**Branch audited:** `arena/3445f9b0-projech-ocsfft` (HEAD `0d739e95ebf9e8c5dd6f67d4bcc5efb034df8110` of `arena/5dc8dd3f-projech-ocsfft`)
+**Audit mode:** READ-ONLY deep audit — no file was modified.
+**Audited files:**
+- `OcsFFT_Solution/src/OcsFFT.Core/Robotics/KinematicsEngine.cs`
+- `OcsFFT_Solution/src/OcsFFT.Core/Robotics/TrajectoryGenerator.cs`
+- `OcsFFT_Solution/src/OcsFFT.Core/Robotics/PidControlAndTuning.cs`
+- `OcsFFT_Solution/src/OcsFFT.Core/Robotics/RobotSafetyAndTelemetry.cs`
+- `OcsFFT_Solution/src/OcsFFT.App/Robotics/WpfRobotRenderers.cs`
+- `OcsFFT_Solution/src/OcsFFT.Core/Pipeline/PipelineGraph.cs`
+- `OcsFFT_Solution/src/OcsFFT.App/Views/LabExpansionHubWindow.xaml` (645 lines)
+- `OcsFFT_Solution/src/OcsFFT.App/Views/LabExpansionHubWindow.xaml.cs` (3,004 lines)
+- `OcsFFT_Solution/src/OcsFFT.App/MainWindow.xaml` (207 lines)
+- `OcsFFT_Solution/src/OcsFFT.App/MainWindow.xaml.cs` (1,882 lines)
+- `OcsFFT_Solution/src/OcsFFT.App/Themes/Dark.xaml`, `Light.xaml`
+
+---
+
+## 1. Executive Score & Gap Summary
+
+| Area | Score | Verdict |
+|------|-------|---------|
+| Robotics core math (FK/IK, Jacobian, DLS IK, trapezoidal + 7-seg S-curve, velocity-form PID w/ anti-windup, 2nd-order plant RK4, Ziegler–Nichols tuners, step metrics, JSON/CSV telemetry, E-Stop + joint/velocity limits, `MaxCurrentA = 0.0` hardware interlock) | **8.5 / 10** | Excellent, well-engineered, zero-NuGet. |
+| Robotics *integration* in Tab 5 (animation loop, 3-Link DH, 3D renderer, Z-N tuning UX) | **3.5 / 10** | Core exists but is NOT wired into the animation; the "Play Path" is open-loop kinematic teleport. |
+| Visual DSP Pipeline (Tab 6) | **2.5 / 10** | Skeleton only: 4 node types, single-port, batch one-shot execution, no live streaming, no wire delete, no resize redraw, no undo/pan/zoom, hardcoded dark colors. |
+| Hub UX (themes, resize, DPI, layout ergonomics) | **3.0 / 10** | 5 canvases lack `SizeChanged`; hardcoded `#0B1220/#0F172A/#1E293B` canvas backgrounds break the Light theme; cramped fixed 1280×840 shell. |
+| **Overall flagship-readiness (vs OscilloscopeWindow / LogicAnalyzerWindow)** | **~4 / 10** | Core is flagship-grade; the Hub surface is a static demo shell. |
+
+**Headline:** The robotics *engine* (Core/Robotics) is real and correct; the Tab 5 *UI loop* does not use it — `OnRobotAnimTick` teleports IK-computed joint angles straight onto the arm instead of running per-joint closed-loop `PidController` + `SecondOrderPlant` with tracking error vs reference. Tab 6 is a 4-node batch graph with no streaming, no wire deletion, and no resize/zoom/undo. Both tabs fall well short of the "OscilloscopeWindow / LogicAnalyzerWindow" flagship bar the rest of the app reaches.
+
+---
+
+## 2. Web Research Benchmarks & Takeaways (with URLs)
+
+Mandatory real-world benchmarks consulted before judging:
+
+| # | Benchmark | URL | Takeaway applied to this audit |
+|---|-----------|-----|-------------------------------|
+| A | Peter Corke Robotics Toolbox (Python) — Trajectories: `jtraj` (joint space), `ctraj` (Cartesian), quintic/trapezoidal profiles; returns q, qd, qdd per step, plottable & animatable | https://petercorke.github.io/robotics-toolbox-python/arm_trajectory.html | Confirms a flagship lab must stream **position+velocity+acceleration** per joint and drive a *closed-loop* controller, not teleport positions. |
+| B | Peter Corke Robotics Toolbox (MATLAB) `SerialLink`: `islimit` (joint limits), `jacob0`/`jacobe`, `maniplty` (manipulability ellipsoid), `vellipse`/`fellipse`, `ikcon` (IK with joint limits) | https://github.com/petercorke/robotics-toolbox-matlab/blob/master/@SerialLink/SerialLink.md | Sets the bar for singularity/manipulability visualization and joint-limit enforcement that Tab 5 lacks in 3D/DH mode. |
+| C | GNU Radio Companion tutorial — Signal Source → Scope Sink → FFT Sink → Audio Sink; Add/Multiply operator blocks; Low Pass Filter; Throttle; delete connections; drag/drop canvas | https://cs.wmich.edu/alfuqaha/Fall11/cs6570/lectures/grc_tutorial1.pdf | Defines the missing Tab 6 node set: BandPass/HighPass/Notch, FFT, Math Add/Multiply, Gain, Noise, Threshold Trigger, Audio Sink, CSV File Sink, live probe-on-any-wire, canvas undo/pan/zoom. |
+| D | CoppeliaSim / Webots / Gazebo quantitative mobile-robot simulator comparison | https://arxiv.org/pdf/2204.06433 (and co-simulation paper https://www.researchgate.net/publication/390742528_...) | 3D robot labs are judged by real-time 3D orbit/pan/zoom camera + trajectory visualization — Tab 6's `Viewport3D` has yaw-only camera, no zoom/pitch, empty `DrawTrajectory`. |
+| E | Trapezoidal vs S-curve (7-segment) motion profiles — position/velocity/acceleration/jerk plots; S-curve adds bounded jerk, triangular fallback for short moves | https://www.firgelliauto.com/blogs/calculators/trajectory-planning-point-to-point-calculator ; https://siliconwit.com/education/robotics/trajectory-planning-motion-control/ | Confirms the Core's `TrapezoidalProfile` + `SCurveProfile` are correct, but Tab 6's plot only compares velocity profiles — no joint-space tracking-error overlay vs reference. |
+
+---
+
+## 3. Verified Bugs, Broken Interactions & Design Limitations (`path:line`)
+
+### 3.1 Tab 5 (LX-30) — Robotics 2D/3D Simulator
+
+**BUG T5-1 (Critical): `OnRobotAnimTick` is open-loop kinematic teleport — no closed-loop PID + plant per joint.**
+- `LabExpansionHubWindow.xaml.cs:2442-2480` — `OnRobotAnimTick` reads `_animTrajs[0/1].Position[_animStep]` and directly executes `r.UpdateJoints(_curJointsRad)` + `r.Invalidate()`. It never constructs/invokes a `PidController` (`Update(setpoint, measurement, dt)`), never steps a `SecondOrderPlant` (`Step(u, dt)`), computes no per-joint tracking error vs reference, and logs no `RobotFrame.PidError`/`PidOutput`/`JointVelocities`/`JointCurrents` (the `_robotLogFrames` entries at :2468-2479 omit `PidError`, `PidOutput`, `JointVelocities`, `JointCurrents` entirely).
+- `LabExpansionHubWindow.xaml.cs:2410-2431` — `OnPlayRobotTrajectory` does Cartesian waypoints → IK (`CartesianTrajectory.Generate2Link`) → direct angle teleport. There is no closed-loop path following at all.
+- `PidController` and `SecondOrderPlant` are only exercised in the isolated `RunPidStepSimulationAndPlot` plot (`LabExpansionHubWindow.xaml.cs:2496-2515`), which drives a scalar setpoint = 1.0 and is **disconnected from the arm animation**.
+- **Contrast with benchmark:** Peter Corke `jtraj` supplies q/qd/qdd to a robot model whose closed-loop controller produces torques; the lab should show tracking error vs reference per joint (cite A).
+- **Fix spec:** Section 5.1 — per-joint `PidController` + `SecondOrderPlant` inside `OnRobotAnimTick`, setpoint = trajectory position, measurement = plant output, error + output logged into `RobotTelemetryLog`, plotted on `PidStepPlotCanvas` as tracking error vs reference.
+
+**BUG T5-2: `3-Link DH` mode draws static 2D lines only — no Viewport3D, no Play Path, no `RobotTelemetryLog`.**
+- `LabExpansionHubWindow.xaml.cs:2289-2360` — `DrawThreeLinkDh2D` clears `Robot2DCanvas`, draws 3 static colored links + one red target dot, runs `NLinkKinematics.NumericalIk` once. There is no animation of the 3-link chain along `_animTrajs`, no `Viewport3D` rendering, no `Play Path` for DH, and no `RobotTelemetryLog` frames recorded during DH moves.
+- No joint-angle labels or `StatusBadge` are set for the DH solve (see T5-4).
+- **Fix spec:** Section 5.2 — extend `Play Path` to 3-Link DH (iterate `_animTraps` per joint), log frames to `RobotTelemetryLog`, add optional `Viewport3D` DH rendering.
+
+**BUG T5-3: `Viewport3DRobotRenderer` has no zoom/pitch, no 3D target sphere, no 3D trajectory ribbon, empty `DrawWorkspace`.**
+- `WpfRobotRenderers.cs:214-269` — Camera exposes only `SetCameraYawDeg` (`_cameraYawDeg`, :222). `UpdateCamera()` hardcodes `dist = 0.95`, `camZ = 0.85` (:244-245) → **no zoom, no pitch/tilt, no orbit/pan** camera. Contrast benchmark D (interactive 3D orbit/pan/zoom is table stakes).
+- `DrawTrajectory(IReadOnlyList<Point2D> path) { }` is an empty no-op at `WpfRobotRenderers.cs:268` → **no 3D trajectory ribbon** in the 3D view.
+- The Cartesian target is drawn as two flat coplanar boxes at `z = 0.04` (`WpfRobotRenderers.cs:277-279`), not a 3D target sphere; no depth cueing.
+- `DrawWorkspace` is empty (`WpfRobotRenderers.cs` — interface method has no 3D implementation) → no 3D reachable-workspace boundary in the viewport.
+- **Fix spec:** Section 5.3 — add camera Zoom + Pitch sliders, `DrawTrajectory` 3D ribbon (tube/path), target sphere, 3D workspace floor grid + reachability shell.
+
+**BUG T5-4: `DrawThreeLinkDh2D` missing `StatusBadge` and joint-angle labels.**
+- `LabExpansionHubWindow.xaml.cs:2289` — the DH solve sets `RobotOutput` (residual mm only) but never sets `_robot2D.StatusBadge` nor per-joint angle labels (q1/q2/q3 in deg), unlike the 2-link path at :2277-2278 which populates the badge. Inconsistent UX; user cannot read DH joint angles on screen.
+
+**BUG T5-5: `OnRunZieglerNichols` fits a hardcoded synthetic plant instead of user-chosen parameters or measured step data.**
+- `LabExpansionHubWindow.xaml.cs:2517-2545` — hardcodes `yOpen[i] = t < 0.25 ? 0.0 : 2.0 * (1.0 - Math.Exp(-(t - 0.25) / 0.8))` (:2522-2524): fixed delay 0.25 s, fixed tau 0.8 s, fixed gain 2.0. No input for plant `wn`, `zeta`, `delay`; no way to feed a measured open-loop step response captured from ScopeTapHub/live scope; no open-loop recording step before tuning.
+- **Fix spec:** Section 5.4 — let user enter wn/zeta/delay (or record a live step from the scope), fit `ZnParams` from *that* curve, then apply gains and re-run the closed-loop step plot.
+
+**BUG T5-6: Animation ignores per-joint velocity limits during playback (uses `dt = 0.02` fixed, safety checked against current = null).**
+- `LabExpansionHubWindow.xaml.cs:2453-2456` — `CheckJointCommand(deg, null, 0.02)` passes `currentDeg = null`, so the velocity-limit branch of `RobotSafetyProfile.CheckJointCommand` (`RobotSafetyAndTelemetry.cs:121-132`) is skipped; velocity-limit enforcement is dead during animation.
+
+### 3.2 Tab 6 (LX-06) — Visual Pipeline Studio
+
+**LIMITATION T6-1: Only 4 node types exist.**
+- `PipelineGraph.cs:51-131` — `SignalSourceNode` ("Source"), `LowPassFilterNode` ("LowPassFilter"), `FeatureExtractNode` ("FeatureExtractor"), `ChartSinkNode` ("ChartSink") are the *entire* node catalogue. Missing per benchmark C: BandPass, HighPass, Notch, FFT, Math (Add/Subtract/Multiply/Compare), Gain, Noise source, Threshold Trigger, BusHealth, Audio Sink, CSV File Sink.
+
+**LIMITATION T6-2: Single input / single output ports only — no Add/Subtract/Compare possible.**
+- `PipelineGraph.cs:38-40` — `InputPorts` returns `new[] { "in" }`, `OutputPorts` returns `new[] { "out" }`; no multi-port nodes can be modeled. `PipelineEdge.SourcePort`/`TargetPort` exist but are always `"out"`/`"in"` (fixed strings, :14-16).
+
+**LIMITATION T6-3: No wire deletion.**
+- `LabExpansionHubWindow.xaml.cs:2473-2483` — `OnDeleteSelectedPipeNode` removes *nodes* and their incident edges, but there is no UI to delete an individual wire/edge. The canvas draws edges but keeps no selected-edge state.
+
+**LIMITATION T6-4: No live continuous streaming mode from `ScopeTapHub`; pipeline is batch one-shot.**
+- `LabExpansionHubWindow.xaml.cs:2484-2515` — `OnRunPipeline` runs `_pipeline.ExecuteAsync(CancellationToken.None)` once on a static synthetic signal (`PopulateSourceNodeSignal` at :2352-2369). `ScopeTapHub` (`OcsFFT_Solution/src/OcsFFT.App/Services/ScopeTapHub.cs`) exists with live per-channel rings (`Subscribe`, `FeedChunk`, `SnapshotLatest`) but the pipeline canvas never taps it. No live probe on any wire, no streaming tick execution.
+
+**LIMITATION T6-5: No `SizeChanged`/resize redraw for `PipelineWaveCanvas` and `PipelineFftCanvas`.**
+- `LabExpansionHubWindow.xaml:633,636` — `PipelineWaveCanvas` and `PipelineFftCanvas` have no `SizeChanged` handler (contrast `PowerPlotCanvas:133`, `PolarPlotCanvas:282`, `FreqPlotCanvas:285`, `Robot2DCanvas:529`, `PidStepPlotCanvas:537` which all handle resize). The waveform/FFT panes do not redraw when the Tab 6 pane is resized.
+
+**LIMITATION T6-6: No undo/redo, no pan/zoom on the pipeline canvas.**
+- `LabExpansionHubWindow.xaml.cs` — no command stack, no canvas transform/scale for pan/zoom; node drag only (`OnPipelineCanvasMouseMove` at :2419-2431 moves nodes by raw pixel delta).
+
+**LIMITATION T6-7: Hardcoded dark canvas backgrounds ignore the Light theme.**
+- `LabExpansionHubWindow.xaml:622` `PipelineCanvas Background="#0F172A"`, `:633` `PipelineWaveCanvas Background="#0B1220"`, `:636` `PipelineFftCanvas Background="#0B1220"`; plus palette borders `#1E293B` at :554-575. These hardcoded hexes do not re-resolve when `MainWindow.SetTheme` swaps `Dark.xaml` ↔ `Light.xaml` (`MainWindow.xaml.cs:718-732`). Verified: `Dark.xaml` and `Light.xaml` define **identical** `x:Key` sets (`Brush.Surface`, `Brush.SurfaceAlt`, …), so switching to `{DynamicResource Brush.Surface...}` would make the Hub theme-correct.
+
+### 3.3 Whole `LabExpansionHubWindow` UX
+
+**UX-1: Missing `SizeChanged` on 5 canvases (static layout breaks on resize/DPI).**
+- `LabExpansionHubWindow.xaml:136` `WiringPreviewCanvas`, `:334` `AiScatterCanvas`, `:337` `AiDriftCanvas`, `:633` `PipelineWaveCanvas`, `:636` `PipelineFftCanvas` — none has a `SizeChanged` handler, so nothing redraws when the window is scaled or moved between DPI monitors. `WindowStyle` sets `UseLayoutRounding="True"` (`Dark.xaml:105`) but the canvases use fixed fallback sizes (480×380, 240×230, 520×210, 740×420) with no DPI-aware scale factor.
+
+**UX-2: Theme-incompatible hardcoded colors across the Hub (see T6-7).**
+- Canvases `#0B1220`/`#0F172A`, palette `#1E293B`, `EStopButton Background="#DC2626"` (`:509`) — all bypass `Brush.Window`/`Brush.Surface`/`Brush.Error`, so Light theme shows dark canvas islands.
+
+**UX-3: Window layout ergonomics.**
+- Fixed `Width="1280" Height="840"` (`LabExpansionHubWindow.xaml:4`), `MinWidth="1020" MinHeight="680"`; left scroll panes fixed 270–400 px; the robot 3D `Viewport3D` (`:533`) shares a Grid cell with `Robot2DCanvas` via `Visibility` toggling (`LabExpansionHubWindow.xaml.cs:2110-2114`) but the 3D viewport has no size/redraw hook when toggled visible. No save/restore of Hub window layout; no docking/undocking of Tab 5/6 panes (contrast DetachableHost pattern used elsewhere in the app).
+
+**UX-4 (behavior): Tab switch only refreshes Tab 4/5/6 partially.**
+- `LabExpansionHubWindow.xaml.cs:2102-2108` — `OnMainTabChanged` refreshes robot preview/PID only when entering Tab 4, and redraws the pipeline canvas only when entering Tab 5; other tabs' canvases never get a resize/refresh pass on entry.
+
+### 3.4 Confirmed good practices (not bugs — for balance)
+- `RobotSafetyAndTelemetry.cs:64-67` — `MaxCurrentA = 0.0` hardware interlock correctly locked until a physical driver exists; E-Stop/limit/velocity checks at :101-132.
+- `RobotSafetyAndTelemetry.cs:223-268` — `RobotTelemetryLog` JSON/CSV round-trip is complete and correct.
+- `KinematicsEngine.cs` — 2-link FK/IK + Jacobian + singularity + reachability + workspace boundary; `NLinkKinematics` n-link FK + Damped Least Squares IK — solid.
+- `TrajectoryGenerator.cs` — trapezoidal w/ triangular fallback, 7-segment S-curve, Cartesian waypoint generator — correct and complete.
+- `PidControlAndTuning.cs` — velocity-form PID, filtered derivative-on-measurement, anti-windup clamp, ZN PI/PID tuners, `StepMetrics`, `SecondOrderPlant` RK4 — all correct; simply **not wired into Tab 5 animation**.
+- `PipelineGraph.cs:173-212` — DFS topological sort with cycle detection and JSON round-trip — well implemented; the model is sound, just under-populated.
+- `ScopeTapHub.cs` — live per-channel rings with subscriber-gated zero-copy feeds — the streaming substrate Tab 6 should consume but doesn't.
+
+---
+
+## 4. Master-Prompt Missing Features & "Static Demo vs. Real Closed-Loop / Streaming" Audit
+
+| Feature | Current state (static demo) | Required state (real instrument) | Source gap |
+|---------|----------------------------|----------------------------------|------------|
+| Tab 5 path playback | Open-loop IK angle teleport (`OnRobotAnimTick :2442`) | Per-joint closed-loop: `PidController.Update(setpoint=q_traj, measurement=plant.Y, dt)` → `SecondOrderPlant.Step(u, dt)` → log tracking error vs reference per joint | `PidController` + `SecondOrderPlant` exist in Core but are only used in the isolated scalar step plot (:2496) |
+| Tab 5 tracking error plot | None during animation; `PidStepPlotCanvas` plots only a synthetic setpoint=1.0 step (:2496) | Live overlay: reference trajectory vs measured plant output + error, per joint, exported with `RobotTelemetryLog` | Missing wiring |
+| Tab 5 3-Link DH | Static one-shot `NumericalIk`, 2D lines only (`DrawThreeLinkDh2D :2289`) | Animated DH path following + optional `Viewport3D` DH + telemetry log frames | Missing |
+| Tab 5 3D camera | Yaw-only, fixed dist/camZ (`WpfRobotRenderers.cs:222-245`) | Zoom + pitch sliders, orbit/pan/zoom | Missing |
+| Tab 5 3D target/trajectory | Flat coplanar boxes at z=0.04; `DrawTrajectory` empty (:268) | 3D target sphere, 3D trajectory ribbon/tube | Missing |
+| Tab 5 Ziegler–Nichols | Hardcoded synthetic `yOpen` (:2522-2524) | User-entered wn/zeta/delay OR measured open-loop step captured from live scope | Missing |
+| Tab 6 node catalogue | Source / LowPassFilter / FeatureExtractor / ChartSink only (`PipelineGraph.cs:51-131`) | BandPass, HighPass, Notch, FFT, Math Add/Multiply/Compare, Gain, Noise, Threshold Trigger, BusHealth, Audio Sink, CSV File Sink | Missing |
+| Tab 6 port model | Single in/out (`PipelineGraph.cs:38-40`) | Multi-port → Add/Subtract/Compare nodes | Missing |
+| Tab 6 wire editing | Add wires only; no edge delete (`:2473-2483`) | Select & delete individual wires | Missing |
+| Tab 6 execution | One-shot batch on synthetic dual-tone (`:2484-2515`) | Continuous live streaming tick from `ScopeTapHub`, live probe on any wire | `ScopeTapHub` exists but is unconsumed |
+| Tab 6 canvas | No resize redraw (`:633,:636`), no pan/zoom/undo | `PipelineWaveCanvas`/`PipelineFftCanvas` `SizeChanged` redraw; pan/zoom; undo/redo | Missing |
+| Hub theme | Hardcoded `#0B1220/#0F172A/#1E293B` islands | `{DynamicResource Brush.Surface...}` respecting Light/Dark | `Dark.xaml`/`Light.xaml` keys already identical — trivial to fix |
+| Hub resize | 5 canvases lack `SizeChanged` | Redraw all canvases on resize; DPI-aware scale | Missing |
+
+**Verdict:** Tab 5 and Tab 6 are *static demo shells*. The math core (Core/Robotics, Core/Pipeline, Core/Signals, Services/ScopeTapHub) is real, but the Hub does not assemble it into closed-loop robot control or live streaming DSP. To reach the flagship bar of `OscilloscopeWindow`/`LogicAnalyzerWindow`, Tab 5 must become a real closed-loop PID lab and Tab 6 a live streaming visual pipeline studio.
+
+---
+
+## 5. Concrete Implementation Spec
+
+### 5.1 Tab 5 — Real closed-loop robot animation (replace open-loop teleport)
+
+**File:** `LabExpansionHubWindow.xaml.cs`, `OnRobotAnimTick` (`:2442-2480`)
+
+Add per-joint closed-loop state (per joint j):
+```csharp
+PidController[] _animPid = new PidController[2];   // one per joint
+SecondOrderPlant[] _animPlant = new SecondOrderPlant[2]; // plant per joint
+```
+On `OnPlayRobotTrajectory` (`:2410`): reset each `PidController` (`Kp/Ki/Kd` from sliders, `UMin/UMax` from safety) and each `SecondOrderPlant` to the starting joint angle.
+
+In `OnRobotAnimTick` per step i:
+```csharp
+double qRef1 = _animTrajs[0].Position[i], qRef2 = _animTrajs[1].Position[i];
+double dt = _animTrajs[0].Time[i] - (i>0 ? _animTrajs[0].Time[i-1] : 0);
+double u1 = pid1.Update(qRef1, plant1.Y, dt); double y1 = plant1.Step(u1, dt);
+double u2 = pid2.Update(qRef2, plant2.Y, dt); double y2 = plant2.Step(u2, dt);
+r.UpdateJoints(new[]{y1, y2});
+```
+Log `RobotFrame` with `PidError = {qRef-y}`, `PidOutput = {u}`, `JointVelocities` from trajectory, `JointCurrents` (0 per `MaxCurrentA = 0.0` interlock), `CartesianPos` via FK. Plot reference vs measured + error on `PidStepPlotCanvas` per joint (two traces + error trace). Safety check passes `currentDeg` (previous commanded) so velocity-limit enforcement is active (`RobotSafetyAndTelemetry.cs:121-132`).
+
+### 5.2 Tab 5 — 3-Link DH: animation + Viewport3D + labels
+
+- Extend `Play Path` (`:2410`) to accept a `ThreeLinkDhCheck` mode: generate per-joint DH trajectories (`DhLink[]` with `NumericalIk` per waypoint) and animate them in the same closed-loop tick loop; record `RobotTelemetryLog` frames (`:2468-2479` extended with DH joint 3).
+- `DrawThreeLinkDh2D` (`:2289`): set `_robot2D.StatusBadge` with q1/q2/q3 in deg and joint labels; keep residual-mm line.
+- Add `Viewport3D` DH rendering option in `WpfRobotRenderers.cs` (`Viewport3DRobotRenderer`): accept n-link angles/lengths and draw 3 links + end-effector sphere.
+
+### 5.3 Tab 5 — 3D renderer upgrades (`WpfRobotRenderers.cs`)
+
+- `Viewport3DRobotRenderer` (`:214`): add `SetCameraZoom(double)` and `SetCameraPitch(double)`; `UpdateCamera()` (`:241`) computes cam position from yaw/pitch/dist instead of hardcoded `dist = 0.95, camZ = 0.85`. Wire to `CameraYawSlider` plus new Zoom/Pitch sliders in XAML (`LabExpansionHubWindow.xaml:474-475` area).
+- Implement `DrawTrajectory` (`:268`): build a 3D ribbon/tube (thin `Box` segments or `MeshGeometry3D` path) through the FK-sampled path, color-coded by time, at `z = armZ + small offset`.
+- Target: replace flat boxes with a 3D sphere (`Sphere`/`MeshGeometry3D` with `DiffuseMaterial`) at `(x, y, armZ)` plus a vertical post to floor (keep post for depth cue).
+- Implement `DrawWorkspace`: draw the reachable-workspace boundary as a 3D ring on the floor grid (outer + inner rings from `KinematicsEngine2Link.SampleWorkspaceBoundary`).
+
+### 5.4 Tab 5 — Ziegler–Nichols with real plant parameters
+
+`OnRunZieglerNichols` (`:2517`): replace hardcoded `yOpen` with:
+1. User inputs: `wn`, `zeta`, `delay` (textboxes) OR a "Record open-loop step from live scope" button feeding `ScopeTapHub` data into `ZieglerNichols.FitReactionCurve`.
+2. Fit `ZnParams` from the measured/chosen curve, then `PidTuning(zn.L, zn.T, zn.StaticGainK)` and apply sliders; re-run `RunPidStepSimulationAndPlot` and overlay the closed-loop response.
+
+### 5.5 Tab 6 — New node types (`PipelineGraph.cs`)
+
+Add these `PipelineNode` subclasses (each with `ExecuteAsync`, `SerializeConfig`, `FromJson` support):
+| Node | Kind | Ports | Function |
+|------|------|-------|----------|
+| `BandPassFilterNode` | BandPassFilter | 1 in / 1 out | `ClassicFilterDesign.Butterworth(order, fc, fs, BandPass, fcHigh)` |
+| `HighPassFilterNode` | HighPassFilter | 1/1 | Butterworth HighPass |
+| `NotchFilterNode` | Notch | 1/1 | Notch at f0 with Q |
+| `FFTNode` | FFT | 1 in / 1 out (magnitude spectrum) | `FftEngine.RealForward` → magnitude dB |
+| `MathAddNode` | MathAdd | 2 in / 1 out | element-wise add (multi-port) |
+| `MathMultiplyNode` | MathMultiply | 2 in / 1 out | element-wise multiply (gain/modulator) |
+| `GainNode` | Gain | 1/1 | y = gain * x + offset |
+| `NoiseSourceNode` | NoiseSource | 0 in / 1 out | AWGN / uniform noise source |
+| `ThresholdTriggerNode` | ThresholdTrigger | 1 in / 1 out (bool→0/1) | level trigger with hysteresis |
+| `BusHealthNode` | BusHealth | 1/1 | CAN-bus style feature extract + verdict |
+| `AudioSinkNode` | AudioSink | 1 in / 0 out | `WaveOut` playback (like `WaveInMicrophone` counterpart) |
+| `CsvFileSinkNode` | CsvFileSink | 1 in / 0 out | write samples to CSV |
+
+Extend `PipelineNode.InputPorts`/`OutputPorts` to be overridable per node (`MathAddNode` returns `new[]{"in1","in2"}`). `PipelineGraph.ExecuteAsync` must gather **all** in-edge inputs per node (currently `break`s after the first edge — `LabExpansionHubWindow.xaml.cs`-side execution at `:2117-2123` takes only the first source; fix to collect per-port input arrays).
+
+`PipelineGraph.FromJson` (`:290-326`): add `else if` branches for each new kind so JSON round-trip survives.
+
+### 5.6 Tab 6 — Live streaming & wire editing
+
+- Consume `ScopeTapHub.Subscribe()` (`ScopeTapHub.cs`): a "Live" toggle on Tab 6 feeds `ScopeTapHub.Channels[ch].SnapshotLatest(...)` into the Source node continuously on a `DispatcherTimer` tick (execution mode = streaming), with a live probe tooltip on any wire showing latest RMS/peak/freq.
+- Wire deletion: track hovered/selected edge; `Delete` key removes the edge; redraw bezier.
+- Undo/redo: command stack for add-node/delete-node/add-wire/move-node.
+- Pan/zoom: `ScaleTransform` + `TranslateTransform` on `PipelineCanvas`; mouse-wheel zoom, right-drag pan.
+- `SizeChanged` handlers on `PipelineWaveCanvas` (`:633`) and `PipelineFftCanvas` (`:636`) calling the existing FFT/waveform redraw (and on `WiringPreviewCanvas:136`, `AiScatterCanvas:334`, `AiDriftCanvas:337`).
+
+### 5.7 Tab 6 — Theme & resize fixes
+
+- Replace hardcoded `Background="#0F172A"` (`:622`), `#0B1220$ (`:633,:636`), `#1E293B` (`:554-575`) with `{DynamicResource Brush.Surface}` / `{DynamicResource Brush.SurfaceAlt}` / `{DynamicResource Brush.Border}`. `Dark.xaml` and `Light.xaml` share identical keys (verified), so Light theme will then render correctly. `MainWindow.SetTheme` (`MainWindow.xaml.cs:718`) already re-merges dictionaries.
+- Add `SizeChanged="OnRobotCanvasSizeChanged"`-style handlers for the 5 missing canvases and call the corresponding redraw (`UpdateRobotPreview` for robot; pipeline redraw for wave/fft; PCA/drift redraw for Tab 3; wiring redraw for Tab 1).
+
+### 5.8 Hub-wide UX polish
+
+- DPI/scaling: compute canvas scale factors from `PresentationSource.FromVisual(canvas).CompositionTarget.TransformToDevice` instead of fixed 480/380/520 fallbacks; honor `UseLayoutRounding`.
+- Layout: make left panes proportional (`Width="*"` with min widths) instead of fixed 270–400 px; remember window size/position across sessions (MainWindow already persists geometry — reuse `ApplyWindowGeometry`/`PersistEverything` pattern for the Hub).
+- `OnMainTabChanged` (`:2102`): refresh canvas redraws on *every* tab entry, not just 4/5.
+- Add keyboard shortcuts: Delete = remove selected node/wire; Ctrl+Z/Y = undo/redo; wheel = zoom on pipeline canvas.
+
+---
+
+## Sign-off
+
+Audit performed read-only on branch `arena/3445f9b0-projech-ocsfft` at `0d739e9`. No source files were modified. The report above is the complete deliverable; implementation of Section 5 is the next step if the team wishes to bring Tabs 5 & 6 to flagship parity with `OscilloscopeWindow`/`LogicAnalyzerWindow`.
+
+
+# Read-only audit — Tabs 3 & 4
+
+## 1. Executive score & gap summary
+
+**Overall: 3/10 as a production instrument copilot and dataset-driven ML workbench.** There are useful offline primitives—PCA, Mahalanobis distance, k-NN, logistic regression, ROC/AUC helpers, EWMA/CUSUM, a bilingual parser, rule definitions, and a ScopeTapHub integration. But the user-facing workflow is mostly a seeded demonstration: live data can populate a test vector, while training, drift plots, and wizard gates rely on synthetic or default values. The copilot has one global Apply action, but several intents cannot be applied and previews do not show exact before/after values.
+
+| Area | Score | Summary |
+|---|---:|---|
+| Analytics primitives | 5/10 | Useful building blocks, but PCA residuals do not affect its verdict; evaluation has edge cases; model provenance/export is incomplete. |
+| Dataset-to-model workflow | 1/10 | Training is synthetic, binary, and fixed to three features; no labeled-capture or CSV workflow, model save/load, or production evaluation plots. |
+| Copilot action correctness | 3/10 | There is a human Apply gate, but `SetTimeDivision` and `Measure` are no-ops, `StartRun` is filtered out, and some actions can target the wrong setting. |
+| Safety, context & UX | 3/10 | Some safety infrastructure exists, but scope state is guessed or defaulted, key persistence is not wired into the UI, and the “conversation” is one replaced TextBox. |
+
+## 2. Web research benchmarks & takeaways
+
+These sources are workflow benchmarks, not evidence that every named vendor offers the exact oscilloscope-specific feature set in the prompt.
+
+- **Edge Impulse’s dataset workflow** supports recording or uploading samples, applying labels, splitting training and test data, and checking classifications against live samples. That is a useful model for the missing capture → label → validate path here. [1](https://docs.edgeimpulse.com/docs/tutorials/end-to-end-tutorials/sensor-fusion) [2](https://docs.edgeimpulse.com/projects/expert-network/federated-learning-raspberry-pi)
+- **MATLAB Predictive Maintenance** describes extracting and ranking condition indicators from measured or simulated data, and its classifier assessment workflow includes held-out/cross-validated confusion matrices, ROC, and precision-recall curves. Those are appropriate expectations for a workbench, especially where faults are imbalanced. [3](https://ch.mathworks.com/help/predmaint/index.html) [4](https://www.mathworks.com/help/stats/assess-classifier-performance.html)
+- **Streaming SPC practice** is stateful: fit a baseline from normal data, process windows/batches, maintain control limits, and apply control rules over time. A newly generated, fixed 30-point series is a demo, not a live drift monitor. [5](https://www.mathworks.com/help/predmaint/ref/timeseriesspcad.html) [6](https://www.mathworks.com/help/predmaint/ug/industrial-process-anomaly-detection-using-statistical-process-control.html)
+- **PCA diagnostics** distinguish score-space Hotelling’s T² from behavior in the discarded/reconstruction space; both matter when a low-dimensional projection is used for anomaly detection. [7](https://www.mathworks.com/help/stats/pca.html)
+- **Instrument control should keep the engineer in the loop.** Keysight’s documented workflow resolves commands using instrument-specific definitions, previews the commands and their effects, and requires explicit approval before execution. That is a stronger benchmark than displaying an action name and dispatching a bulk set of actions. [8](https://helpfiles.keysight.com/kmsic/English/keysight_mcp_for_instrument_control/Content/workflow.html) [9](https://helpfiles.keysight.com/kmsic/English/keysight_mcp_for_instrument_control/Content/overview.html)
+- **Secrets at rest:** Microsoft documents DPAPI `ProtectedData` for protecting secrets such as keys, scoped to the current user or machine. Merely exposing a DPAPI helper is not equivalent to persisting the UI-entered key through it. [10](https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.protecteddata?view=windowsdesktop-10.0)
+
+## 3. Verified bugs, security/BiDi issues & missing handlers
+
+### High: Tab 3 produces demo results, not dataset-backed model results
+
+- **Training data is seeded synthetic data.** `OnRunOfflineAi` creates its own `Random(2026)` dataset with just two labels, `healthy` and `fault`; the live-scope button fills a separate test vector, not the training set. The displayed CV therefore measures separation in the generated data, not instrument performance. (`LabExpansionHubWindow.xaml.cs:1762-1795`; live feature extraction at `1745-1759`.)
+- **The requested four classes are absent.** Training labels are only `healthy`/`fault`, and the logistic model returns `fault`/`nominal`; there is no `Bearing`, `Ripple`, or `Clipping` class workflow. (`LabExpansionHubWindow.xaml.cs:1774-1785`; `LogisticRegressionModel.cs:164-179`.)
+- **The demo runs automatically at window load.** Opening the window invokes offline AI and drift simulation immediately, which risks making synthetic plots/results look like connected-instrument analysis. (`LabExpansionHubWindow.xaml.cs:131-142`.)
+- **EWMA is static, seeded, and uses fixed baseline constants.** Each invocation generates 30 points from `Random(99)`, then checks them against fixed `mu0=3.30` and `sigma=0.03`; there is no consecutive live-capture state. The XAML labels this as a simulation. (`LabExpansionHubWindow.xaml.cs:1889-1914`; `LabExpansionHubWindow.xaml:304-314`.)
+- **Malformed vectors silently become zeros.** `ParseCsv3` initializes a zero vector and leaves any missing or unparseable field at zero. A typo or short input can therefore produce a plausible-looking inference instead of an input error. (`LabExpansionHubWindow.xaml.cs:1924-1934`.)
+- **The plots/results do not show the promised evaluation set.** The UI has PCA and EWMA canvases and a text output; it displays CV accuracy/AUC, but not a ROC curve, PR curve, confusion matrix visualization, or a feature-importance ranking. (`LabExpansionHubWindow.xaml:333-343`; `LabExpansionHubWindow.xaml.cs:1804-1822`.) The core evaluator exposes ROC points/AUC but no PR-curve implementation in the audited `ModelEvaluator.cs` section (`114-164`).
+- **PCA calculates reconstruction error but does not use it to decide the verdict.** `PredictVector` classifies on T² thresholds; reconstruction error is only appended to the note. There is no SPE/Q-residual threshold or decision boundary/ellipse. (`PcaModel.cs:184-204`.) The model fits covariance on centered raw columns, despite also computing per-feature standard deviations; with mixed units/scales this can let a large-scale feature dominate the PCA directions. (`PcaModel.cs:41-76`.)
+- **CV can report invalid AUC for folds containing one class.** The evaluator requires only `n >= kFolds`, not at least one sample of each class in every test fold. `Roc` converts a missing class’s denominator to zero, producing a numeric curve/AUC rather than reporting that the fold’s AUC is undefined. (`ModelEvaluator.cs:38-58`, `114-143`.)
+- **The SHA-256 fingerprint does not identify supervised training labels.** `ComputeMatrixSha256` hashes dimensions and feature values only; the classifiers attach that hash to their model cards. Changing labels while keeping the same feature matrix leaves the fingerprint unchanged. (`AnalyticsModels.cs:73-94`; `KnnModel.cs:98-109`; `LogisticRegressionModel.cs:126-134`.)
+- **Model JSON is not model export/import.** `ModelCard.ToJson()` serializes card metadata, not fitted PCA components, classifier parameters, or a loadable model; the Tab 3 XAML has no save/load controls. (`AnalyticsModels.cs:24-51`; `LabExpansionHubWindow.xaml:303-314`.)
+- **The logistic model regularizes raw features while calculating unused scaling statistics.** It computes `Mean` and `Std`, but the fit uses raw `x` and applies the same L2 penalty to each raw coefficient. With heterogeneous feature scales this changes the effective regularization by feature and can make fitting less well conditioned. (`LogisticRegressionModel.cs:42-60`, `79-83`, `117-135`.)
+
+### High: Copilot actions can silently do nothing or change the wrong setting
+
+- **`SetTimeDivision` is recognized and allowed but not applied.** The parser defines the intent and SafetyFilter whitelists it, but `OnAssistantActionRequested` has no corresponding case. The Apply path still dispatches the action and reports it as sent. (`IntentParser.cs:15-28`, `121-132`; `AssistantBridge.cs:80-92`, `149-160`; `OscilloscopeWindow.xaml.cs:20073-20161`; `LabExpansionHubWindow.xaml.cs:2071-2096`.)
+- **`Measure` is recognized and whitelisted but not handled by the scope callback.** (`IntentParser.cs:88-104`; `AssistantBridge.cs:88-90`; `OscilloscopeWindow.xaml.cs:20073-20161`.)
+- **`StartRun` is parsed and has a callback, but SafetyFilter rejects it.** `StartRun` is missing from `AllowedActions`; therefore the deterministic provider’s proposed start action is marked rejected before the UI can apply it. (`IntentParser.cs:51-65`; `AssistantBridge.cs:80-92`, `120-126`; `OscilloscopeWindow.xaml.cs:20145-20148`.)
+- **Current channels use A/div, but the assistant action is V/div-specific.** Scope channel labels and readouts adapt to channel units, including `"A"` (`OscilloscopeWindow.xaml.cs:1940-1947`, `2029-2041`), while the assistant parser describes and parses V/div (`IntentParser.cs:107-118`) and the callback always maps its numeric value to `_vdiv` (`OscilloscopeWindow.xaml.cs:20080-20097`). There is no unit check or conversion, so a voltage request can be applied to an A/div control.
+- **A GND coupling request is applied as DC.** The parser can produce `"GND"` (`IntentParser.cs:149-157`); the callback treats only `"AC"` specially and selects index zero for every other value (`OscilloscopeWindow.xaml.cs:20132-20143`). It can silently turn GND into DC.
+- **Trigger-level actions ignore the parsed channel.** The parser includes a channel parameter when it finds one, but the callback only writes the level text box and does not select or verify that trigger channel. (`IntentParser.cs:170-176`; `OscilloscopeWindow.xaml.cs:20114-20121`.)
+- **Action dispatch is broadcast, not targeted.** Each open scope window subscribes to the static event, and `DispatchAssistantAction` invokes the multicast handler. An action can consequently reach every subscribed scope window rather than a selected target. (`OscilloscopeWindow.xaml.cs:1747`; `ScopeTapHub.cs:1655-1665`.)
+- **The action preview is not a before/after preview.** The UI lists action kind/risk/explanation, then a single Apply button dispatches every accepted action. It does not show current values, the actual resulting value after control quantization, or an individual confirmation per action. (`LabExpansionHubWindow.xaml.cs:2057-2067`, `2071-2096`; `LabExpansionHubWindow.xaml:378-380`, `415-420`.) This is a gap—not an absence of all confirmation: the user does have a bulk Apply gate.
+- **No SCPI preview or command provenance is shown.** Tab 4 presents intent/action text, not a validated instrument-specific command sequence. The Keysight workflow benchmark explicitly previews what each command does and requires approval of the reviewed sequence. [8](https://helpfiles.keysight.com/kmsic/English/keysight_mcp_for_instrument_control/Content/workflow.html)
+
+### High: Rule and wizard outputs overstate what was actually observed
+
+- **Live scope state guesses V/div from waveform amplitude.** `BuildCurrentScopeState` uses `maxAbs * 0.35` rather than reading the front-panel vertical scale, and does not populate `ClippedFraction`. (`LabExpansionHubWindow.xaml.cs:1970-2000`.) The channel state’s default `ClippedFraction` is zero (`RuleEngine.cs:30-45`), so live R01 clipping evaluation is not based on measured clipping.
+- **Most rule inputs are left at generic defaults.** The builder fills sample rate, sample count, running state, features, and a subset of channel metadata; it does not set, among other fields, link utilization, time/div, trigger level/channel, gap count, SNR, or health verdict. Those fields exist in `ScopeState` and are read by rules, so multiple findings reflect defaults rather than instrument telemetry. (`LabExpansionHubWindow.xaml.cs:1979-2000`; `RuleEngine.cs:47-72`; rules including `R04`, `R08`, `R09`, `R22`, `R23` at `169-179`, `215-239`, `320-323`.)
+- **The no-live-scope fallback is explicitly synthetic but still feeds the rule engine.** It supplies 92% link utilization and 1% clipping, which can create alerts unrelated to a real scope. (`LabExpansionHubWindow.xaml.cs:2001-2010`.)
+- **Wizard gates are synthetic rather than live verification.** `OnWizardNext` constructs a new state with fixed 1024 samples and zero clipping; it uses the battery-voltage text box and divider checkbox, not a verified capture or physical divider sensor. (`LabExpansionHubWindow.xaml.cs:2105-2119`.) The circuit wizard requires live fields such as running/sample rate/stream gaps and verdict (`LabWizard.cs:87-107`), while the battery wizard’s capture step can pass on the fabricated 1024 samples (`LabWizard.cs:123-133`). These gates should not be presented as verification of hardware safety or acquisition quality.
+
+### Security, key handling, and conversation UX
+
+- **The UI says “DPAPI encrypted locally,” but does not persist the key through the vault.** The UI constructs `HttpLlmProvider` directly from the password box (`LabExpansionHubWindow.xaml.cs:2041-2045`; XAML label at `LabExpansionHubWindow.xaml:384-390`). `ApiKeyVault` exists, but its protection is conditional: outside `NET472`, protect/unprotect return the plaintext bytes (`AssistantBridge.cs:177-207`). That is a misleading security promise for builds that use the non-NET472 target.
+- **The entered endpoint is not restricted to HTTPS, yet receives the bearer key.** The endpoint is used to create a request and the API key is attached as an Authorization header without a visible HTTPS or host allowlist check. A user-configured plaintext HTTP endpoint could receive the key in transit. (`AssistantBridge.cs:319-332`.)
+- **Prompt-injection armor is narrow and not connected to real device text in this UI.** `BuildSafePayloadJson` Base64-encodes only `UntrustedDeviceString`; `LabContext`, `FeatureSummary`, and `UserQuestion` remain ordinary payload fields. The current UI supplies the constant `"DEV_ID_01"` rather than an observed USB/device string. (`AssistantBridge.cs:291-304`; `LabExpansionHubWindow.xaml.cs:2033-2039`.) JSON serialization is not a prompt-injection boundary. The HTTP result is also displayed as raw response JSON/text rather than parsed into a validated conversational message (`AssistantBridge.cs:342-355`).
+- **This is not multi-turn chat or mixed-direction rendering.** The XAML uses a single TextBox (`LabExpansionHubWindow.xaml:415-420`); each run replaces its contents (`LabExpansionHubWindow.xaml.cs:2066-2067`). The entire prompt/output control switches FlowDirection based on the selected language, despite the generated lines mixing Persian and English (`LabExpansionHubWindow.xaml.cs:1939-1949`, `2053-2067`). That leaves no per-message or per-run bidi isolation and does not meet the requested distinct RTL/LTR bubble behavior.
+- **Rule alerts have no remediation controls.** Rules carry suggestion strings, but the UI inserts plain alert strings into a ListBox; there is no “Fix it now” button/action binding to a specific finding. (`RuleEngine.cs:75-92`; `LabExpansionHubWindow.xaml.cs:2020-2031`; `LabExpansionHubWindow.xaml:419-420`.)
+
+## 4. Master-prompt gaps & static/fake-data audit
+
+The requested direction is substantially broader than what the current tabs implement:
+
+- **Dataset acquisition and labeling:** Tab 3 extracts three features from a live snapshot into a vector, but does not record a labeled capture, manage a dataset, or import CSV. Training still uses generated samples. (`LabExpansionHubWindow.xaml.cs:1745-1795`; XAML controls at `LabExpansionHubWindow.xaml:303-314`.)
+- **Class and evaluation workflow:** Current demo has two classes, not Healthy/Bearing/Ripple/Clipping; no per-class confusion matrix, ROC/PR plots, threshold/operating-point selection, or feature importance. The core CV result has only binary aggregate metrics (`ModelEvaluator.cs:20-26`, `28-112`).
+- **Anomaly diagnostics:** PCA exposes T² and a reconstruction-error number, but there is no calibrated SPE/Q threshold, joint T²/SPE decision, or normal-region ellipse visualization. (`PcaModel.cs:150-204`; `LabExpansionHubWindow.xaml.cs:1825-1887`.)
+- **Reproducible deployable models:** The SHA-256 is over feature values only, not labels; there is no serialized fitted-model format or import/load path, nor schema/version validation of a loaded model. (`AnalyticsModels.cs:73-94`; classifier cards at `KnnModel.cs:98-109` and `LogisticRegressionModel.cs:126-134`.)
+- **True streaming drift:** EWMA/CUSUM helpers exist in the core, but the Tab 3 button runs a newly generated fixed array. There is no ongoing live feature window, warm-up/baseline fit, persistence across captures, or alert history. (`ModelEvaluator.cs:192-231`; `LabExpansionHubWindow.xaml.cs:1889-1914`.)
+- **Safe copilot workflow:** Missing exact action diffs, per-action approval and target-scope selection; action handlers are incomplete; the rules list is not connected to remediation actions; the external LLM control has no implemented key persistence. (`LabExpansionHubWindow.xaml.cs:2041-2096`; `OscilloscopeWindow.xaml.cs:20073-20161`.)
+- **Safety and truthful state:** Rule checks need authoritative front-panel settings and acquisition telemetry. Current inferred/default values and synthetic wizard state should be replaced by explicit “unknown/not available” values rather than treated as measurements. (`LabExpansionHubWindow.xaml.cs:1964-2010`, `2105-2119`.)
+- **Provenance:** Model cards should fingerprint the complete labeled dataset plus schema/units/preprocessing and record split/validation settings; the existing fingerprint does not cover labels. (`AnalyticsModels.cs:73-94`.)
+
+## 5. Concrete implementation spec for the next round
+
+### Tab 3 — dataset-driven ML workbench
+
+1. **Capture and import**
+   - Add “Record capture” from `ScopeTapHub` with channel, duration/depth, sample rate, run ID, timestamp, units, and front-end configuration captured as metadata.
+   - Add label selection (`Healthy`, `Bearing`, `Ripple`, `Clipping`), editable labels, notes, and capture-level train/validation/test assignment.
+   - Add CSV import with explicit column mapping, unit/schema validation, finite-value checks, missing-data policy, and a preview before commit.
+   - Keep synthetic data as an explicitly labeled **demo dataset**, never as default training data.
+
+2. **Dataset and feature management**
+   - Persist raw capture plus extracted features and metadata; record preprocessing and feature definitions.
+   - Show per-class counts, class imbalance, missing/invalid captures, and train/test leakage warnings.
+   - Add feature ranking on training data only, with documented score/method and per-class or fault-vs-healthy selection.
+
+3. **Training and evaluation**
+   - Support the four requested labels; retain one-class anomaly detection as a separately named mode.
+   - Fit preprocessing only on the training partition and reuse it for validation/test/live inference.
+   - Enforce stratification requirements; reject or clearly mark folds that cannot produce valid per-class metrics.
+   - Show held-out confusion matrix, per-class precision/recall/F1, ROC and PR curves, and operating points. Separate validation from final test results.
+   - Calibrate and label confidence/threshold semantics; do not present unlike model scores as comparable probabilities.
+
+4. **PCA/anomaly monitoring**
+   - Make standardization/scaling a documented setting and persist it with the model.
+   - Compute T² and SPE/Q-residual, fit limits from a baseline partition, show both statistics and control limits, and report which statistic triggered.
+   - Render the PCA score view with clearly labeled training classes and a baseline region; keep T² and SPE decisions visible separately.
+
+5. **Model artifact and provenance**
+   - Save/load a versioned artifact containing model parameters, preprocessing, feature names/units, class mapping, thresholds/calibration, training-data hash **including labels**, validation metrics, creation time, and compatibility metadata.
+   - Validate artifact schema and feature/unit compatibility on load; reject incompatible or corrupted artifacts.
+   - Provide a readable model card plus artifact SHA-256, and test export/import round trips.
+
+6. **Real-time streaming EWMA/CUSUM**
+   - Consume consecutive feature windows from the live tap, not a demo array.
+   - Require an explicit baseline capture or selected healthy dataset; expose warm-up, lambda, limits, and reset behavior.
+   - Track run/capture boundaries and stream gaps; reset or mark drift state invalid on discontinuity or changed unit/configuration.
+   - Plot observations, EWMA/CUSUM, UCL/LCL, alert timestamps, and consecutive-capture context.
+
+### Tab 4 — safe instrument copilot
+
+1. **Authoritative scope state**
+   - Read scale/division, timebase, channel quantity/units, coupling, trigger, acquisition rate/count, clipping, gaps, and active target from the owning scope—not waveform-amplitude estimates or generic defaults.
+   - Represent unknown state explicitly; disable rules/actions that require missing telemetry.
+   - Add tests for each rule’s input source, threshold, and expected output.
+
+2. **Structured action planning**
+   - Resolve each intent to a typed command/action with target scope, parameter units, current value, proposed value, allowable range, risk, and source.
+   - Add the missing `SetTimeDivision` and `Measure` handlers; reconcile `StartRun` with the safety whitelist; reject unsupported coupling values; validate channel indices and trigger target.
+   - Convert between requested and actual stepped control values before showing the preview.
+   - Route actions to one selected scope window and revalidate state/limits immediately before dispatch.
+
+3. **Human approval and audit**
+   - Show a per-action **Before → After** diff and, when applicable, the exact validated SCPI/driver operation and target instrument.
+   - Provide individual Approve/Reject controls; never dispatch a batch whose contents changed after preview.
+   - Preserve the review, approval, target, exact applied value/command, result/error, and timestamp in an audit trail.
+   - Make each RuleEngine finding show its evidence, suggested fix, risk, and a linked “Fix it now” action that opens the same confirmation preview.
+
+4. **Conversation and localization**
+   - Replace the single output TextBox with a transcript of messages, separate user/assistant bubbles, and per-message LTR/RTL direction.
+   - Use Unicode bidi isolation for embedded technical tokens, channel names, units, and command strings; preserve prior turns rather than replacing the transcript.
+   - Clearly label offline vs external responses and distinguish advisory text from executable structured actions.
+
+5. **Secrets and untrusted input**
+   - Persist/retrieve keys through DPAPI on supported Windows targets; remove the plaintext fallback for a key-vault path and fail closed when secure protection is unavailable.
+   - Require HTTPS and an approved endpoint policy before sending an Authorization header; show what data will leave the machine and record consent.
+   - Treat device/USB/SCPI output and imported text as untrusted data with explicit prompt boundaries; do not rely on Base64 alone as the security control.
+   - Parse and bound external response size/schema; keep LLM output advisory unless a separately validated action plan is explicitly created and approved.
+
+**Bottom line:** the core contains useful prototype components, but Tab 3 is not yet a real ML workbench and Tab 4 is not yet a trustworthy, target-specific hardware copilot. The highest-priority fixes are to stop presenting synthetic/default state as live evidence, complete and validate action routing, and make training/evaluation use persisted labeled captures.
+
+
+
+
+I'll start by exploring the repository structure and confirming the branch state, then read every target file before judging anything.Repo confirmed at `0d739e9` with a clean working tree. Now let me read the audit targets.All target files exist. Let me read the Audio core files with line numbers.Let me read the truncated middle section of `LoudnessMeter.cs` and then `WaveInMicrophone.cs`.Now the RF-Lite and spectrum files.Now the Signals (filter) core files.Now the critical UI code — the Tab 2 handlers. Let me read lines 1150–1760 carefully.Now let me read the Tab 2 XAML section in full (lines 147–295).Now let me compare against `FftAnalyzerWindow.xaml.cs` to see what already exists elsewhere (leakage/fragmentation evidence).No .NET SDK here, so I'll verify the numerical claims by re-implementing the exact algorithms in Python, and run the mandatory web research in parallel.No .NET SDK, so I'll verify the numerics by re-implementing the exact algorithms in pure Python, and continue the mandatory web research in parallel.Confirmed a serious True-Peak defect. Let me now verify the filter-design math numerically by faithfully replicating `BuildFromAnalogPrototype` + `ZpkToSos`.Now the crucial filter-design numerics — faithful port of `BuildFromAnalogPrototype` + `ZpkToSos`:Core filter design math checks out (good). Now let me verify the "never called" suspicions and cross-window feature fragmentation.Good — dBFS scaling is actually correct (I won't claim that). Now let me verify the ACPR false reading and the SOLT error model.Final verification batch before writing the report:I have everything I need — all numerics verified against pure-Python re-implementations of the exact code paths (no .NET SDK in the sandbox, so I could not build; every claim below is either a direct read of `path:line` or a numeric result from a faithful port of those lines).
+
+---
+
+# READ-ONLY DEEP AUDIT — Tab 2 "Audio, RF Smith/TDR & Filter Studio"
+**Branch** `arena/5dc8dd3f-projech-ocsfft` @ `0d739e9` · working tree clean · **no file was modified** (this report is chat-only; nothing written to disk).
+
+---
+
+## 1. Executive Score & Gap Summary
+
+| Area | Files | Score | Verdict |
+|---|---|---|---|
+| Audio metering core | `LoudnessMeter.cs`, `WaveInMicrophone.cs` | **5.5 / 10** | K-weighting + dual gating + LRA are *textbook correct*. The **True-Peak polyphase FIR is wrong** and the capture path is a frozen 2 s batch, not a meter. |
+| RF-Lite core | `TouchstoneFile.cs`, `RfMetrics.cs`, `Deembedding.cs`, `SpectrumMetrics.cs` | **6.0 / 10** | ABCD/renormalize/Passivity are sound. `[Two-Port Data Order]` is silently ignored (a **data-corruption** bug), TDR carries a hand-tuned fudge constant, and ~40 % of the public API is never called. |
+| Filter / linear-systems core | `ClassicFilterDesign.cs` + 5 siblings | **7.5 / 10** | I verified Butterworth/Cheby I/Cheby II/Bessel LP+HP+BP against analytic expectations — **all pass, including the bilinear pre-warp**. Deficiencies are in SOS scaling, quantization semantics, and the missing FIR/elliptic path. |
+| Tab 2 UI | `LabExpansionHubWindow.xaml` + `.xaml.cs` | **3.5 / 10** | Three one-shot buttons feeding two shared canvases. No streaming, no markers, no hover, no zoom, no log axis, a **synthetic fixture** for de-embedding, and a resize handler that **silently deletes the audio plot**. |
+| **Weighted overall** | | **≈ 5.5 / 10** | A competent *deep-core / shallow-shell* build. The engines are mostly right; the workbench does not exist. |
+
+**The three sentences that matter:**
+1. `LoudnessMeter` advertises "ITU-R BS.1770-5 Annex 2 polyphase True-Peak" (`LoudnessMeter.cs:11,39`) but ships **one correct phase out of four** — measured overshoot up to **+0.94 dB** on a unity sine, and **38 % of start phases fail the repo's own 0.15 dB self-test** (`LabExpansionPhaseCTests.cs:41`).
+2. `OnRunDeembedding` fabricates its fixture inline (`theta = 0.08·f_MHz`, `S21 = 0.91∠−θ`) and applies the *same* matrix to both ports — there is no way to load a real fixture `.s2p` and no SOLT acquisition anywhere in the app.
+3. `OnCaptureMicAudio` waits `Task.Delay(2000)` behind a disabled button, then plots a single snapshot. There is **no live LUFS bar, no waveform, no RTA, no level feedback, and no cancel**. Calling it a "Mic meter" is not defensible.
+
+---
+
+## 2. Web Research Benchmarks & Takeaways
+
+### 2.1 Audio metering & RTA
+| Benchmark | Requirement found | Source | Gap in this branch |
+|---|---|---|---|
+| EBU Tech 3341 "EBU Mode" | Momentary = 0.4 s window, ungated; short-term = 3 s, ungated, **≥10 Hz update for live meters**; integrated gated, **≥1 Hz update**; gating blocks ≥50 % overlap; LRA windows ≥66 % overlap | [EBU R128 / Tech 3341 extract](https://www.rosseladvertising.be/sites/default/files/techspecs/TV/ebu_recommendation.pdf) | Windows and overlaps are implemented (`LoudnessMeter.cs:104-105,128,185`) — but nothing calls the analyzer more than once per button press, so the update-rate requirement is structurally unmeetable in the UI. |
+| EBU R128 v4 / Tech 3342 | LRA 10th→95th percentile of *abs-gated* short-term, rel-gate −20 LU; LRA not recommended for programmes < 1 min | [EBU R128 v4.0](https://tech.ebu.ch/files/live/sites/tech/files/shared/r/r128v4_0.pdf) | Math is right (`LoudnessMeter.cs:333-362`). But a **2 s mic capture** can never fill a 3 s short-term window (`:178,183`), so `ShortTermMaxLufs` is silently aliased to `MomentaryMaxLufs` (`:205`) while the UI prints it as "Short-Term Max" (`LabExpansionHubWindow.xaml.cs:1262`). |
+| True-peak, ITU-R BS.1770 Annex 2 | 4× oversampled, 12-tap/phase polyphase interpolator; each phase must have **unity DC gain** and the interpolation must recover sub-sample peaks | [BS.1770 algorithms (EBU R128 annexes)](https://tech.ebu.ch/docs/r/r128-2014.pdf) | **Fails.** See §3.1. |
+| WinMM vs WASAPI latency | Shared-mode WASAPI device period ≈10 ms (20 ms round-trip); AudioClient3 from Win10 reaches **2.67 ms @48 k**; WinMM needs "a magnitude higher buffer size for glitch-free" | [Nirbheek: low-latency audio on Windows](https://blog.nirbheek.in/2018/03/low-latency-audio-on-windows-with.html), [r/programming WinMM vs WASAPI thread](https://www.reddit.com/r/programming/comments/t2ymaf/tutorial_realtime_audio_on_windows_in_c_with_winmm/) | The 8×480-frame native queue = **80 ms** before the ring (`WaveInMicrophone.cs:24,165`), plus a 50 ms `WaitOne` slack (`:262`). An RTA-fed meter wants ≤20 ms. |
+| WASAPI shared mode | Always float; exclusive mode lets you query the real mix format | [same](https://blog.nirbheek.in/2018/03/low-latency-audio-on-windows-with.html) | `WaveInMicrophone` only ever requests **PCM16 / mono-or-stereo / the caller's fs** with no format negotiation (`:143-152`). A 44.1 kHz or float mix device simply fails `waveInOpen`. |
+
+### 2.2 VNA / RF-Lite
+| Benchmark | Feature | Source | Gap |
+|---|---|---|---|
+| NanoVNA-Saver | Smith + LogMag + Phase + **VSWR** charts for **S11 *and* S21**; **markers** showing impedance, VSWR, Q, equivalent L/C; **active + reference trace**; in-app calibration | [NanoVNA-Saver README](https://github.com/NanoVNA-Saver/nanovna-saver) | Tab 2 draws **S11 only**, no markers, no VSWR chart, no reference trace, no calibration plane. |
+| NanoVNA-F V2 manual | Trace formats: LOGMAG, PHASE, DELAY, SMITH **R+jX**, SMITH **R+L/C**, SWR, Q FACTOR, POLAR, LINEAR, REAL/IMAG/RESISTANCE/REACTANCE | [NanoVNA-F V2 user guide](https://static.dxengineering.com/global/images/instructions/nce-nanovna-f-v2.pdf) | One format: a cyan S11 polyline. |
+| TDR modes | Three distinct modes: **LOW PASS IMPULSE**, **LOW PASS STEP**, **BANDPASS**; plus WINDOW (min/normal/max) and **VELOCITY FACTOR** | [same](https://www.wimo.com/media/akeneo_connector/media_files/N/a/NanoVNA_F_V2_Portable_Vector_Network_Analyzer_User_Guide_V2.0_1d57.pdf) | **Step mode only.** vf, window and zero-pad are hardcoded (`LabExpansionHubWindow.xaml.cs:1321,1455`). |
+| Low-pass mode precondition | "the start frequency **must be set to 50 kHz**" for low-pass TDR/step | [NanoVNA user guide](https://nanovna.rf.pl/Manuals/NanoVNA-User-Guide-English-reformat-Dec_9-19.pdf) | Nothing enforces or warns; `InterpolateS11` clamps the lowest point into the DC slot (`RfMetrics.cs:336`), which *is* the baseline. |
+| Keysight Smith markers | Marker readout **R + jX**, plus X rendered as equivalent **C or L**; upper half inductive / lower half capacitive; **Smith(G+jB)** admits an admittance overlay | [Keysight N52xxB data formats](https://helpfiles.keysight.com/csg/N52xxB/S1_Settings/Data_Format.htm), [Keysight 8753 Smith impedance](https://docs.keysight.com/kkbopen/8753-how-can-i-measure-impedance-using-the-smith-chart-588266882.html) | No marker, no R+jX, no equiv L/C, no G+jB grid. Header claims a frequency colour ramp (`:1524`) that the renderer does not implement (only two endpoint dots, `:1542-1553`). |
+| Touchstone 2.0/2.1 spec | `[Version]`, `[Number of Ports]`, **`[Two-Port Data Order]` required for 2-port** (`21_12` default, `12_21` legal), `[Number of Frequencies]`, `[Matrix Format]`, `[Reference]`, `[Mixed-Mode Order]`, `[Begin/End Information]`, `[Network Data]` | [IBIS Touchstone 2.0](https://ibis.org/interconnect_wip/touchstone_spec2_draft12_markup.pdf), [IBIS Touchstone 2.1](https://ibis.org/touchstone_ver2.1/touchstone_ver2_1.pdf) | `[Two-Port Data Order]` **unhandled and silently ignored** → `12_21` files get S12/S21 swapped. Writer emits `[Version] 2.0` without the mandatory `[Two-Port Data Order]` yet *with* the 2.1-only `[Network Data]`. See §3.9. |
+
+### 2.3 Filter & control lab
+| Benchmark | Feature | Source | Gap |
+|---|---|---|---|
+| MATLAB `filterDesigner` / Design Filter | Coupled **Magnitude & phase**, **Group delay** (not magnitude alone); impulse, step, phase delay, pole-zero, filter info; model-order restrictions auto-adjust | [MATLAB Design Filter](https://www.mathworks.com/help/signal/ref/designfilter.html) | Tab 2 plots **magnitude only** on a **linear** axis. `GroupDelay()` exists in core and is never drawn. |
+| MATLAB SOS analysis | `scale`, `scalecheck`, `reorder`, `cumsec`, `noisepsd` for fixed-point | [MATLAB filter analysis methods](https://mathworks.com/help/dsp/ref/table-of-analysis-methods-for-filter-system-objects.html) | No SOS scaling, no reordering choice, no round-off-noise PSD. |
+| PyFDA | Editable/quantizable **poles & zeros**; fixpoint word format `QX`/`QY`; overflow (wrap/saturate) and quantization (round/floor/fix) selectable; **fixpoint sim in time *and* frequency** | [PyFDA docs v0.9.5](https://pyfda.readthedocs.io/_/downloads/en/latest/pdf/) | No P/Z editing, no Q-format control, no overflow mode, and the "Q15" verification actually runs **Q13** (§3.14). |
+| Pole-zero placement reference | LP/HP/BP/comb designed *by moving poles/zeros*, each analysed with **PZ + magnitude + passband zoom + unwrapped phase + group delay + impulse** | [Dsp-Filter-Design repo](https://github.com/manar774/Dsp-Filter-Design) | The Z-plane is a **static read-only** picture (`:1650-1701`); no drag, no coupling to the Bode plot. |
+
+**Net research verdict:** the *engine layer* is roughly at the level of a good reference implementation for Butterworth/Chebyshev/Bessel and BS.1770 gating. The *interaction layer* is at roughly 10 % of any of the six reference tools above.
+
+---
+
+## 3. Verified Bugs & Hardcoded/Fake Paths
+
+### 3.1 🔴 CRITICAL — True-Peak polyphase set is wrong (4 of 4 phases suspect)
+`OcsFFT_Solution/src/OcsFFT.Core/Audio/LoudnessMeter.cs:40-46`
+
+Only phase 0 tap[0] (`0.0017089843750`) and phase 2 (the unit delta) match the ITU 4×12 set. A correct interpolator has **unity DC gain in every phase**; this table gives:
+
+```
+repo phase sums : 0.999512 | 0.937988 | 1.000000 | 0.937988
+canonical set   : 1.001587 | 1.000000 | 1.000000 | 1.000000
+```
+
+Measured effect (faithful port of `:226-257`, "worst start phase" over 16 phases):
+
+| Test tone | Sample peak | Reported TruePeak | Error |
+|---|---|---|---|
+| 997 Hz, amp 1.0 | 1.000000 | 1.001709 | **+0.01 dB** ✓ |
+| 1 000 Hz, amp 1.0 | 1.000000 | 1.079992 | **+0.67 dB** ✗ |
+| 7 999 Hz, amp 1.0 | 0.998227 | 1.114647 | **+0.94 dB** ✗ |
+
+Scaled to the **repo's own self-test signal** (997 Hz, −20 dBFS, `LabExpansionPhaseCTests.cs:32-42`) over 64 start phases:
+```
+min +0.062 dB   max +0.660 dB   (assertion tolerance = 0.15 dB)
+phase 0 → +0.062 dB  → the test passes
+38 % of phases would fail
+```
+This is a *false pass*: the self-test happens to launch the sine at phase 0. EBU R128 requires **−1 dBTP** with **±0.3 dB** tolerance ([EBU R128 v4](https://tech.ebu.ch/files/live/sites/tech/files/shared/r/r128v4_0.pdf)); this implementation can read ~1 dB high or 0.9 dB low depending on phase — it cannot certify a programme's true peak.
+
+Secondary defect in the same function: **`LoudnessMeter.cs:246`** uses a fixed centre offset `idx = i - 5 + k` for all 12 taps and all 4 phases. The phases of the Annex-2 set have *different* effective group delays; a single offset for all of them bakes in a phase-dependent amplitude error even after the taps are corrected.
+
+### 3.2 🔴 HIGH — Mic capture freezes for 2 s with zero live feedback
+`LabExpansionHubWindow.xaml.cs:1180-1214`
+```csharp
+MicCaptureBtn.IsEnabled = false;                 // 1188
+MicStatusText.Text = "Recording 2.0 s ...";      // 1189
+using (var mic = new WaveInMicrophone(48000, 1)) // 1192
+  await Task.Delay(2000);                        // 1199  ← nothing on screen changes
+  double[] captured = mic.ReadLatest(96000);     // 1200  ← single snapshot
+```
+- No `DispatcherTimer`, no incremental `ReadLatest`, no peak/LUFS display during capture.
+- No cancel path; the button is dead for 2 000 ms.
+- No progress indication beyond a static string.
+- `RunAudioPipelineAndPlot` is called **once**, after the fact (`:1203`).
+- Label hardcodes "@ 48 kHz" (`:1201,1203`) rather than `mic.SampleRateHz`.
+
+### 3.3 🔴 HIGH — Audio plot is destroyed by every window resize
+`LabExpansionHubWindow.xaml.cs:1301-1308` + `:1251` + `:139`
+
+`Loaded` unconditionally runs `OnRunRfTouchstone(null, null)` (`:139`), so `_lastRfNet` is **always** non-null. The audio path sets `RightFreqGroup.Header = "Audio FFT Spectrum (dBFS)"` (`:1251`) — which does **not** contain `"Bode"` (`:1304`) and `LeftPolarGroup.Header = "Audio Waveform (Tail)"` (`:1250`) — which does **not** contain `"Pole"` (`:1295`). Result: any resize of an audio analysis immediately repaints the **RF** S-params/TDR/Smith content (`:1306-1307`, `:1298`). The audio result is unrecoverable (no `_lastAudio*` field exists).
+
+Root cause: **view state is stored in `GroupBox.Header` strings**, compared with `.Contains(...)` (`:1295,1304`). This is the single most fragile construct in the file.
+
+### 3.4 🔴 HIGH — ACPR is a fabricated number, and it measures the wrong thing
+`LabExpansionHubWindow.xaml.cs:1248`
+```csharp
+double acprDb = SpectrumMetrics.AcprDb(psd, fx, 440.0, 200.0, 200.0, 400.0);
+```
+- `centerHz = 440`, `mainBw = 200`, `adjBw = 200`, `offset = 400` are **constants independent of the signal**, the sample rate, the FFT size and the source.
+- On the app's *own* synthetic signal (`:1173-1174`, 440 Hz + 880 Hz harmonic) the upper adjacent band **[740, 940] Hz contains the 880 Hz harmonic** → the metric reports a *harmonic* as adjacent-channel leakage. The real harmonic spacing is 440 Hz, not 400 Hz, so even the band placement is wrong.
+- On a real mic capture at any other pitch, both adjacent bands are empty → `AcprDb` returns `-∞` (`SpectrumMetrics.cs:83`), and the UI prints "N/A".
+- Conceptually ACPR is an **RF channel** metric; on a 0…fs/2 audio baseband PSD there is no "adjacent channel".
+
+Verified output for the exact call:
+```
+P_main = 23.4375   P_lower = 0   P_upper = 0   → -inf
+```
+
+### 3.5 🟠 HIGH — "Channel Power (50 Ω)" on an audio signal
+`LabExpansionHubWindow.xaml.cs:1247,1268`
+```csharp
+double chPwrDbm = SpectrumMetrics.ChannelPowerDbm(psd, fx, 100.0, fs * 0.45, 50.0);
+...
++ "Channel Power (50Ω): " + chPwrDbm ... + " dBm"
+```
+`psd` here is built from a *normalized* magnitude (`:1242-1243`, `mag = |X|/(N·0.25)`, i.e. already dBFS-referenced), then `ChannelPowerDbm` divides by 50 Ω and adds 30 dB (`SpectrumMetrics.cs:32-34`). The result is a dimensionless number wearing a dBm label. For a microphone there is no 50 Ω reference — the correct metric is **band level in dBFS** or **dB SPL** after a calibration.
+
+### 3.6 🟠 HIGH — De-embedding uses a synthetic fixture; the DUT result is thrown away
+`LabExpansionHubWindow.xaml.cs:1380-1398`
+```csharp
+double theta  = 0.08 * (net.FreqHz[i] / 1e6);                       // 1380
+var s21Fix    = Complex.FromPolarCoordinates(0.91, -theta);          // 1381
+var s11Fix    = Complex.FromPolarCoordinates(0.06, -0.5 * theta);    // 1382
+var fix = { {s11Fix, s21Fix}, {s21Fix, s11Fix} };                    // 1383-1387
+Complex[,] dut = Deembedding.RemoveFixtures(meas, fix, fix, 50.0);   // 1388  ← same fix both sides
+ilAfter[i] = ...dut[1,0].Magnitude...                                // 1390
+...
+DrawSmithChart(PolarPlotCanvas, net);                                // 1398  ← plots the MEASURED net
+```
+- The fixture is an inline closed-form stub; it is **identical on left and right**; there is no file input, no per-port fixture, no length/delay model.
+- `dut` never leaves the loop. The Smith chart still shows the **measured** S11, never the de-embedded one. No export, no re-plot, no comparison trace.
+- `Deembedding.ApplySolt1Port` (`Deembedding.cs:72`) — the entire **1-port SOLT** half of LX-13.5 — is called **only** from `LabExpansionPhaseCTests.cs:163`. `grep` across the app returns zero callers.
+
+### 3.7 🟠 HIGH — SOLT error model is mis-named, and no SOL solve exists
+`OcsFFT_Solution/src/OcsFFT.Core/Rf/Deembedding.cs:71-78`
+```csharp
+public static Complex ApplySolt1Port(Complex sMeas, Complex eDirectivity,
+                                     Complex eSourceMatch, Complex eTracking)
+{
+    Complex num = sMeas - eDirectivity;
+    Complex den = eTracking + eSourceMatch * num;   // ← eTracking is used as eR (reflection tracking)
+```
+The standard 1-port inverse is `(Sm − eD) / (eR + eS·(Sm − eD))`, where `eR` is the **reflection tracking** term. The parameter is named `eTracking`, which in the 12-term model denotes `e_t` — a different quantity that is *not* the divisor. The doc comment (`:71`) repeats `E_T`.
+Additionally there is **no SOL(‑T) calibration solver** anywhere: no standard data structure, no `Open/Short/Load` inputs, no least-squares fit of `eD/eS/eR` from measured standards. The caller must already know the error terms — which the UI has no way to supply.
+
+I verified the formula itself is algebraically correct when the term is fed correctly (`Ed=.05, Er=1.1, Es=.1, Sa=0.5 → recovers 0.5000`), so this is a **naming/documentation + missing-feature** defect, not a math defect.
+
+### 3.8 🟠 HIGH — `StoAbcd` aborts the whole sweep on one deep stop-band point
+`OcsFFT_Solution/src/OcsFFT.Core/Rf/Deembedding.cs:20`
+```csharp
+if (s21.Magnitude < 1e-18) throw new ArgumentException("S21 is zero; ABCD conversion is singular.");
+```
+A real filter fixture has S21 ≈ 1e-6…1e-12 in the stop band. The per-point loop in the UI (`:1372-1394`) has no try/catch per point, so a single deep stop-band bin aborts the entire de-embedding and the user sees `"De-embedding error: ..."` (`:1405`). No per-frequency failure policy, no interpolation across failed bins.
+
+### 3.9 🔴 HIGH — Touchstone `[Two-Port Data Order]` silently ignored → S12/S21 swapped
+`OcsFFT_Solution/src/OcsFFT.Core/Rf/TouchstoneFile.cs:89-122` handles only `[Number of Ports]`, `[Reference]`, `[Matrix Format]`, `[End]`. Everything else falls through to `continue` at `:121`. Then `:177-184` **hardcodes** the 21_12 order:
+```csharp
+if (ports == 2 && matrixFormat == "FULL") {
+    sMat[f, 0, 0] = ...;   // S11
+    sMat[f, 1, 0] = ...;   // S21
+    sMat[f, 0, 1] = ...;   // S12
+    sMat[f, 1, 1] = ...;   // S22
+```
+A perfectly legal file declaring `[Two-Port Data Order] 12_21` ([IBIS 2.0 spec](https://ibis.org/interconnect_wip/touchstone_spec2_draft12_markup.pdf): *"Use of the [Two-Port Data Order] keyword with the argument 12_21 permits the alternate order"*) is parsed with **S12 and S21 transposed** and **no error**. That silently corrupts insertion loss, `CheckReciprocity` (`RfMetrics.cs:151`) and any de-embedding.
+
+Also, the **writer** (`:244-289`) emits `[Version] 2.0` + `[Number of Ports]` but **omits the mandatory `[Two-Port Data Order]`** for a 2-port file, while emitting the **2.1-only** `[Network Data]` keyword (`:264`). The round-trip self-test (`LabExpansionPhaseCTests.cs:86-90`) passes only because the reader is equally lax.
+
+`Renormalize` (`:293`) has **zero** callers — z0 renormalization is unreachable.
+
+### 3.10 🟠 HIGH — TDR: dead window-gain variable, fudged baseline, DC-clamped extrapolation
+`OcsFFT_Solution/src/OcsFFT.Core/Rf/RfMetrics.cs`
+- **`:201,213,221`** — `winSum` is accumulated twice and **never read**. The window's coherent gain is therefore never compensated, so the absolute step level depends on the Kaiser β (`:195`). Confirmed by `grep`: the only three occurrences are the declaration and the two `+=`.
+- **`:241`** — `preStart = Math.Max(outLen, nFft - nFft/4)` with `outLen = nFft/2` (`:234`) is *always* `0.75·nFft`; the `Math.Max` is dead. The "pre-step baseline" is the sum of the last quarter of the impulse record — a hand-tuned constant with no derivation in the comments beyond an assertion.
+- **`:184`** — `df = (f[last] − f[0]) / (fCount − 1)` assumes a **uniform** grid. Multi-segment (NanoVNA-Saver's headline feature) or log-spaced Touchstone data produces a wrong time base.
+- **`:336`** — `InterpolateS11` clamps `fTarget < f[0]` to `S[0]`. In low-pass mode this injects the lowest measured point as the **DC** value — exactly the point that sets the step's zero level. I reproduced the pipeline on a 50 cm / 75 Ω line: with a 1 MHz start it still lands at 73.2 Ω (close), but the *phase* of the extrapolated baseline is arbitrary (`S11(1 MHz) = 0.0001 + 0.0066j` used as `S11(DC)`, whose true value is real). Any DUT with strong low-frequency behaviour will be biased.
+- **Mode coverage:** `:169` is explicitly *"Low-pass windowed IFFT TDR"*. There is **no band-pass impulse mode** and **no low-pass impulse mode**, both of which are standard on every consumer VNA ([NanoVNA-F V2](https://static.dxengineering.com/global/images/instructions/nce-nanovna-f-v2.pdf)).
+
+### 3.11 🟠 HIGH — Smith chart: no interaction whatsoever, S11 only, misleading legend
+`LabExpansionHubWindow.xaml.cs:1476-1556`
+- `grep` for `MouseMove|MouseWheel|MouseDown|Drag` against `PolarPlotCanvas`/`FreqPlotCanvas` returns **nothing** — neither canvas has a single input handler. No hover, no marker, no zoom, no pan.
+- No readout of `f`, `Z = R + jX`, `Γ`, `|Γ|`, `∠Γ`, `VSWR`, `Q`, or equivalent L/C — the exact marker set every reference tool ships ([Keysight 8753](https://docs.keysight.com/kkbopen/8753-how-can-i-measure-impedance-using-the-smith-chart-588266882.html), [NanoVNA-Saver](https://github.com/NanoVNA-Saver/nanovna-saver)).
+- Only **S11** is drawn (`:1537` `net.S[i, 0, 0]`). No S21/S12/S22 selector.
+- No constant-**conductance** arcs (admittance grid), no **VSWR circle**.
+- Legend at `:1524` says `"Green=fMin -> Red=fMax"`, but only the two endpoint dots are coloured (`:1542-1553`); the trace is one uniform cyan polyline. The legend is a lie.
+- Grid is fixed at r ∈ {0, 0.5, 1, 2} (`:1486`) and X ∈ {±0.5, ±1, ±2} (`:1506`) with no labels and no `|Γ|` scale.
+
+### 3.12 🟠 MEDIUM — Filter UI silently rewrites the user's specification
+`LabExpansionHubWindow.xaml.cs:1568-1575`
+```csharp
+if (!int.TryParse(FilterOrderBox.Text, ...) || order < 1) order = 4;   // 1568
+order = Math.Min(10, order);                                          // 1569 ← silent clamp (core allows 16)
+if (... fc <= 1) fc = 1500.0;                                         // 1570
+if (... fcHigh <= fc) fcHigh = fc * 2.5;                              // 1571 ← silent override
+if (... fs <= 10) fs = 20000.0;                                       // 1572
+if (fc >= fs * 0.49) fc = fs * 0.45;                                  // 1574 ← silent move
+if (fcHigh >= fs * 0.49) fcHigh = fs * 0.48;                          // 1575
+```
+Six silent substitutions, no message, and the Bode title then interleaves the **raw text box strings** (`:1645` `"fc=" + FilterFcBox.Text`), so the caption can disagree with the design actually plotted.
+`Math.Min(10, order)` also masks a *core* limit: `ClassicFilterDesign.cs:227` restricts Bessel to order ≤ 8, so order 9–10 + Bessel throws and lands in the generic `"Filter design error"` path (`:1590-1593`) instead of being prevented in the UI.
+
+### 3.13 🟠 MEDIUM — Chebyshev II's cutoff means something different, with no UI affordance
+`LabExpansionHubWindow.xaml.cs:1586`
+```csharp
+else if (fam == 2) sos = ClassicFilterDesign.ChebyshevII(order, fc, fs, 40.0, pass, fcHigh);
+```
+`ClassicFilterDesign.cs:186` declares that parameter as **`stopHz`**. So for Cheby II the box labelled **"fc / fLow (Hz)"** (`xaml:227`) is the *stop-band edge*, not a passband corner. Verified: at `fc = 1500` the response is **exactly −40.000 dB** — while Butterworth at the same 1500 is −3.010 dB. Same text box, different physical meaning per family; the passband edge is not specifiable at all.
+
+### 3.14 🔴 HIGH — "Q15 SQNR" is actually Q13, and export uses a *different* quantizer
+`LabExpansionHubWindow.xaml.cs:1611,1635` versus `:1628`
+
+```
+:1611  double[] q = ClassicFilterDesign.QuantizeCoefficients(flat, 16);
+:1635  + "Q15 SQNR: " + vr.SqnrDb ...
+```
+`QuantizeCoefficients` (`ClassicFilterDesign.cs:238-266`) auto-sizes the integer part from the data, so for Butterworth LP n=4 / fc=1500 / fs=20 k:
+```
+flat SOS = [0.00178261, 0.00356522, 0.00178261, 1, -1.51824, 0.703963,
+            1, 2, 1, 1, -1.25544, 0.409014]
+max|coeff| = 2.0  → intBits = 2  → fracBits = 13   ← this is Q13, not Q15
+SQNR = 40.34 dB, max|err| = 9.64e-3
+```
+Meanwhile the *export* path uses the real `FixedPointFormat.Q15` (`FilterCoefficientExporter.cs:38`, wired at `:1628`) — a completely different quantizer, and only for the Xilinx `.coe` target. For all other targets `FpFormat = null` (`:1628`), so the C/Python export is **float**. Net: the number on screen is labelled Q15, computed as Q13, and not the format that gets exported.
+
+`ClassicFilterDesign.QuantizeCoefficients` and `FilterCoefficientExporter.QuantizeToIntegers` are two competing quantizers; the latter has **zero** app callers (`grep`).
+
+### 3.15 🟠 MEDIUM — Verification is self-referential and never sees a real signal
+`LabExpansionHubWindow.xaml.cs:1602-1618`
+```csharp
+var testSig = new double[2048];                       // 1602
+for (...) testSig[i] = Math.Sin(2π(fc*0.35)i/fs)
+                    + 0.7*Math.Sin(2π min(fs*0.42, fc*2.5) i/fs);   // 1604-1605
+double[] yRef = FilterVerifier.RunReference(sos, testSig);         // 1607
+... quantize ...
+double[] yQ15 = FilterVerifier.RunReference(sosQ15, testSig);      // 1616
+FilterVerificationResult vr = FilterVerifier.Compare(yRef, yQ15, fs);  // 1618
+```
+The DUT is *its own* float SOS compared against *its own* quantized SOS. Nothing tests an external implementation, an imported capture, or the live `ScopeTapHub` stream — even though `TryReadLiveScope` is available and is used just 400 lines earlier (`:1178`).
+
+### 3.16 🟠 MEDIUM — `GroupDelayErrorSamples` uses an unnormalized correlation
+`OcsFFT_Solution/src/OcsFFT.Core/Signals/FilterVerifier.cs:148-161`
+```csharp
+for (int lag = -maxLag; lag <= maxLag; lag++) {
+    double sum = 0.0;
+    for (int i = 0; i < n; i++) { int j = i + lag; if (j>=0 && j<n) sum += referenceOutput[i]*targetOutput[j]; }
+    if (sum > bestCorr) { bestCorr = sum; bestLag = lag; }
+}
+```
+The overlap length shrinks near the edges, so `sum` is not compensated — lags away from 0 are systematically penalized by the shorter window, but the *comparison* across lags is biased. The metric is then reported as a group-delay error at `:211` and drives a FAIL verdict at `:179-184`.
+
+Related: `FilterVerifier.cs:107-108` computes `sqnr = 20log10(rmsRef/rmse)` and `snr = 10log10(Σref²/Σerr²)` — algebraically **the same number**. Both are surfaced.
+
+### 3.17 🟠 MEDIUM — `PlotSosBode`: linear axis, 256 points, magnitude only
+`LabExpansionHubWindow.xaml.cs:1641-1648`
+```csharp
+SosFrequencyResponse resp = sos.FrequencyResponse(256);   // 1644
+DrawXyPlot(c, "Bode Magnitude (...)", "Hz", "Mag (dB)",
+           resp.FrequenciesHz, resp.MagnitudeDb, ...);     // 1645-1647
+```
+- **256 points** over 0…fs/2 → at fs = 20 kHz that is **39.2 Hz/bin**; the 0…1500 Hz passband occupies **38 of 256 points**.
+- **Linear** x-axis: `DrawXyPlot` maps x linearly (`:351`), so a 20 Hz–20 kHz audio filter is unreadable.
+- **Magnitude only.** `SosFilter.GroupDelay()` (`ClassicFilterDesign.cs:106`) and `PoleZeroSystem.GroupDelay()` (`PoleZeroSystem.cs:29`) are never plotted anywhere in Tab 2.
+- No phase, no impulse, no step, no zoom, no cursor, no −3 dB/-60 dB readout beyond one dashed line (`:1647`).
+
+### 3.18 🟠 MEDIUM — Pole-zero lab is hardcoded; group-delay label prints seconds as samples
+`LabExpansionHubWindow.xaml.cs:1421-1425,1426,1437-1447`
+```csharp
+var pz = new PoleZeroSystem { Gain = 0.28 };                    // 1421
+pz.Poles.Add(new Complex(0.76,  0.38)); pz.Poles.Add(new Complex(0.76, -0.38));  // 1422-1423
+pz.Zeros.Add(new Complex(-0.9, 0.0));                            // 1424
+double[] gd = pz.GroupDelay(256, fs);                            // 1426
+...
+double gdMax = 0; for (...) if (gd[i] > gdMax) gdMax = gd[i];    // 1437-1438
++ " | Peak GroupDelay=" + gdMax.ToString("0.00") + " samples";   // 1447
+```
+`PoleZeroSystem.GroupDelay` returns **seconds** (`PoleZeroSystem.cs:51`: `gd[i] = tauSamples / fsHz`). Verified for exactly these poles/zeros at fs = 20 kHz:
+```
+peak = 3.408647e-04  s
+formatted with "0.00" → "0.00"   (the label says "samples")
+```
+So the readout is **always literally `0.00 samples`** — a compound unit bug *and* format bug. (In samples it would be 6.82.)
+
+The RLC half is equally fixed: `R=12 Ω, L=1.5 mH, C=2.2 µF`, fs = 20 kHz, n = 400, step input only (`:1411,1418`). No editable values, no impulse, no analog Bode, no cross-check against the digital pole-zero above it.
+
+### 3.19 🟡 LOW–MEDIUM — WaveInMicrophone: no gap accounting, race on dispose, no DC/format handling
+`OcsFFT_Solution/src/OcsFFT.Core/Audio/WaveInMicrophone.cs`
+- **`:24,165`** — 8 × 480 frames = **80 ms** native latency before the ring; `PumpLoop` adds up to 50 ms of `WaitOne` slack (`:262`).
+- **`:285-314`** — when the 480 000-sample ring (`:107`, 10 s @48 k) wraps, old samples are overwritten with **no gap counter** — contrast `ScopeTapChannel.NoteGap` in `Services/ScopeTapHub.cs:198`, which the rest of the app relies on. `TotalFramesCaptured` (`:312`) counts *fed* frames, so the caller cannot tell whether `ReadLatest(96000)` returned contiguous audio.
+- **`:324-328, 331-351`** — `Dispose` does `_pumpThread.Join(500)` and then frees `_headerPtrs[i]`; if the join times out the pump thread may still be inside `Marshal.PtrToStructure(_headerPtrs[i])` (`:268`) → **use-after-free** of unmanaged memory.
+- **`:143-152`** — hard PCM16/mono-or-stereo at the caller's rate, `WAVE_MAPPER`; **no format negotiation, no device enumeration, no 24-bit/float support**. LSB = −90.3 dBFS, so nothing below that is measurable, while the spectrum code floors at −140 dBFS (`LabExpansionHubWindow.xaml.cs:1244`).
+- **No DC blocker** anywhere between `PushPcm16Bytes` and `AnalyzeMono`. Codec DC offset appears as a bin-0 spike in the "dBFS" plot and biases the K-weighted band energy.
+- No anti-alias caveat: a device running at 44.1 kHz internal with SRC to 48 k, or a 48 k device with a poor decimation filter, aliases HF content straight into the audio band — unmentioned in `ClockSyncNote` (`:22`).
+
+### 3.20 🟡 LOW — YIN runs full-buffer on the UI thread
+`LabExpansionHubWindow.xaml.cs:1219` → `LoudnessMeter.cs:259-331`
+`EstimatePitchYinHz` computes `d[τ]` for `τ ≤ maxTau = ceil(fs/50) = 960` over `w = n − maxTau` — for a 96 000-sample capture that is **≈91 M multiply-adds**, synchronously inside a `Click` handler (and again over the whole 4×12 true-peak convolution at `:95,238-255`, ≈48 MAC/sample). The UI blocks. There is no framing, no pitch track, no confidence/voicing output, no note naming, no RTA overlay.
+
+### 3.21 🟡 LOW — Unreachable / dead paths in Tab 2
+| Symbol | Status |
+|---|---|
+| `FilterPassType.BandStop` (`ClassicFilterDesign.cs:21`) | Works (verified, 4 sections), but `FilterPassCombo` has only 3 items (`xaml:208-212`) → **unreachable** |
+| `Deembedding.ApplySolt1Port` | Called only from `LabExpansionPhaseCTests.cs:163` |
+| `TouchstoneParser.Renormalize` | **0** callers |
+| `FilterCoefficientExporter.QuantizeToIntegers` | **0** callers |
+| `FixedPointFormat.Q31` (`FilterCoefficientExporter.cs:39`) | **0** callers |
+| `RfMetrics.SimulateLowpassFilter` / `SimulateTransmissionLine` | Test-only |
+| `FirDesign.LowPass` / `HighPass` / `Remez` | Only in `FilterDesignerWindow`; **no FIR in Tab 2**, and **no Remez anywhere in the repo** |
+
+### 3.22 🟡 LOW — No persistence, no import/export of the audio or RF state
+- None of the Tab 2 inputs (order, fc, fs, family, export target, Touchstone text, vf) are saved or restored. Compare Tab 1, which has `OnSaveBaselineJson` / `OnLoadBaselineJson` (`:905,:925`).
+- The 2 s mic capture is discarded on window close; there is **no WAV/CSV import or export** in Tab 2 (`grep "\.wav"` hits only `ArbWaveEditorWindow` and `OscilloscopeWindow`).
+- The de-embedded S-params are never written out — no `.s2p` export at all.
+
+### 3.23 🟡 LOW — What is actually **correct** (calibration of this audit)
+So the report is not read as uniformly hostile, these were numerically verified and **pass**:
+- K-weighting shelf + RLB high-pass: exact 48 kHz coefficients (`LoudnessMeter.cs:385-388`) and a correct bilinear re-design with pre-warp for arbitrary fs (`:392-418`). My check reproduces the repo's own claim that 48 k and 44.1 k agree within 0.15 LU.
+- Dual gating (−70 LKFS absolute, −10 LU relative) and LRA (−20 LU rel, 10th/95th percentile) — `:145-175`, `:333-362`.
+- `BuildFromAnalogPrototype` pre-warp and LP/HP/BP/BS transforms (`ClassicFilterDesign.cs:284-406`) — verified: Butter LP n=4 −3.010 dB at fc, −26.16 dB at 2fc; HP correct; **BP order N yields exactly N sections** (4 → 4, not 2N) as MATLAB does; Cheby I DC = −0.500 dB exactly; Cheby II = −40.000 dB at the stop edge; Bessel correct.
+- `ChebyshevI` even-order gain correction `kGain /= √(1+ε²)` (`:181`) — correct.
+- The dBFS scaling in `RunAudioPipelineAndPlot` — I verified it: a −12.041 dBFS tone displays as −12.045 dBFS (±0.004 dB) with `mag = |X|/(N·0.25)` and the hand-rolled Hann. The `0.25` is exactly Hann's coherent gain, so this is right.
+- `Deembedding.StoAbcd` / `AbcdToS` / `RemoveFixtures` / `Invert2x2` (`:16-100`) — algebraically correct ABCD↔S at arbitrary z0.
+- `TouchstoneParser` MA/DB/RI conversion, `LOWER`/`UPPER` matrix expansion, and per-port `[Reference]` (`:185-232`) — correct apart from §3.9.
+- `SpectrumMetrics.OccupiedBandwidth` 99 % crossing by interpolation (`:38-68`) — correct.
+
+---
+
+## 4. Master-Prompt Missing Features & UX Friction
+
+Tab 2 covers roughly **6 of the ~70** capabilities a real Audio + RF + Filter workbench needs. Concretely, of the user-facing capabilities implied by the master prompt, the following are entirely absent:
+
+### 4.1 Audio (0 of 8 interactive capabilities present)
+| Missing | Why it matters |
+|---|---|
+| Real-time streaming RTA fed by a `DispatcherTimer`/WASAPI render thread | The whole point of a meter; today it is one snapshot |
+| Live LUFS bar meter (M / S / I) with −23 LUFS target, ±1 LU tolerance band, peak-hold, and a **loudness radar** | `LoudnessMeter` produces the numbers; nothing draws them |
+| Numeric + bar history strip (momentary/short-term over the last 60 s) | Recoverable from `MomentaryLufs[]`/`ShortTermLufs[]` (`LoudnessResult:28-29`) — arrays exist and are never charted |
+| 1/3-octave RTA bars with A/C/Z weighting | `OctaveAnalysis` **already exists** (`Core/Audio/AudioAnalysis.cs:152-175`, supports fraction 1 and 3) and is used only by the separate `AudioAnalyzerWindow` |
+| Spectrogram / waterfall with log-frequency axis | `SpectrogramWindow` exists as a *different* window; Tab 2 has none |
+| YIN pitch tracker display (trail, confidence, note) | Only a single number in a text box |
+| True-peak meter with inter-sample over indicator | And the underlying filter is broken (§3.1) |
+| WAV/CSV import–export of the capture, device/format selection, DC-block, A/C weighting, calibration offset | No file I/O, no device picker, no DC removal |
+
+### 4.2 RF-Lite (1 of 12 present)
+| Missing | Notes |
+|---|---|
+| Interactive Smith chart: hover/marker showing `f, Z=R+jX, Γ, \|Γ\|, ∠Γ, VSWR, Q, equiv L/C` | §3.11 |
+| S11 / S21 / S12 / S22 trace selector, per-port return loss & VSWR | S11 only |
+| Constant-G/B admittance grid + **VSWR circle** + `\|Γ\|` radial scale | Neither present |
+| Zoom / pan / autoscale / rectangular zoom box | No input handlers at all |
+| **Logarithmic frequency axis** for RL/IL/phase/group-delay | Linear only |
+| **Real `.s2p` fixture manager** (load left + right + DUT separately, list, preview, z0, port count) | Synthetic stub only |
+| **SOLT/TRL calibration wizard** (Open/Short/Load acquisition → `eD,eS,eR` solve) | No SOL solver exists (§3.7) |
+| TDR **mode** selector (low-pass step / low-pass impulse / band-pass impulse) | Step only |
+| **Velocity factor** + dielectric-constant control, m/ft units, cable-preset list | Hardcoded 0.66 |
+| TDR window selector (min/normal/max) + zero-pad factor | Hardcoded `Kaiser, β=6, pad=2` |
+| Group delay / phase / `\|S21\|` in dB per port with markers | Absent |
+| Touchstone 1.0/2.0 **RI/MA/DB + `[Two-Port Data Order]`** correct, `.s2p` export of the de-embedded DUT | §3.9 + no export |
+| Passivity/reciprocity/unitarity per-frequency **plot** with the violation index | Boolean only, printed as a word |
+
+### 4.3 Filter & control lab (2 of 14 present)
+| Missing | Notes |
+|---|---|
+| Coupled **Magnitude + Phase + Group Delay + Impulse + Step** in one linked view | Magnitude only |
+| Log-frequency axis | Linear only |
+| **Interactive Z-plane**: drag poles/zeros, live update of all responses, conjugate mirroring, stability guard | Static render |
+| FIR: windowed (Rect/Hann/Hamming/BH/FlatTop) **and Remez/equiripple** | No FIR in Tab 2; no Remez in the repo |
+| IIR **Elliptic/Cauer** | Not implemented at all (`grep` empty) |
+| Editable ripple / attenuation / prototypical-delay / Q | Hardcoded 0.5 dB, 40 dB |
+| **BandStop** reachable from UI | Unreachable |
+| **SOS ordering & scaling** control (`up/down`, `nearest`, `keep_odd`; `scale`/`reorder`) with a peak-gain-per-section readout | Fixed pairing, all gain on section 0 |
+| **Q15/Q31 overlay**: float vs quantized magnitude/phase/GD on the same axes, with SQNR and a *correct* Q-format readout | Q13 masquerading as Q15, and no overlay |
+| Fixed-point **overflow** (wrap vs saturate) and quantization (round/floor/fix) modes | Not exposed |
+| **Live filtering of `ScopeTapHub`** / imported signal through the designed filter, before/after + error residual | FilterVerifier runs on a synthetic two-tone only |
+| Filter coefficient **import** (b/a, SOS, `.coe` round-trip into the plotter) | `ParseCoeIntegers` exists but is never wired |
+| Bode/EQ **measurement cursor** (−3 dB, −60 dB, ripple, stop-band edge, group-delay peak) | One dashed −3 dB line |
+| Compare A vs B designs side by side | Absent |
+
+### 4.4 Cross-cutting UX friction
+1. **One screen, three labs, two canvases.** `PolarPlotCanvas` is simultaneously the waveform tail, the Smith chart, and the Z-plane (`:1256, 1325, 1431, 1599`); `FreqPlotCanvas` is the audio FFT, the TDR, the IL curve, the RLC step **and** the Bode plot. You cannot compare an audio RTA with a Bode response.
+2. **Header strings as state** (`:1295, 1304`) → the resize bug in §3.3 and unpredictable redraws.
+3. **No sub-tabs.** A single `ScrollViewer` (`xaml:154`) stacks three GroupBoxes in a 360 px column; the plot row is pinned to 260 px (`xaml:272`) with a **265 px** Smith column (`xaml:277`) — a Smith chart at 265 px is unreadable.
+4. **No unit discipline.** dBFS vs dBm vs dBSPL, seconds vs samples (§3.18), `fc` vs `stopHz` (§3.13), `eTracking` vs `eR` (§3.7).
+5. **Silent coercion everywhere** (§3.12) with no validation surface, no red-border, no tooltip explaining the substituted value.
+6. **Not localizable**: every Tab 2 string is hardcoded English in XAML, while the app ships `Strings/Strings.xaml` + `Loc.cs` used elsewhere.
+7. **No empty-state guidance**: press "De-embed Fixture" with a 1-port file and the only feedback is one line of text (`:1362`).
+8. **No undo, no history, no export of results** — the `AudioRfOutput` textbox is the only artefact and it is not saveable.
+
+---
+
+## 5. Concrete Implementation Spec for the Next Round
+
+### 5.0 Fix-first list (blocking; do these before any feature work)
+
+| ID | File | Change | Acceptance |
+|---|---|---|---|
+| **F-1** | `LoudnessMeter.cs:40-46,246` | Replace `TruePeakPhases` with the ITU-R BS.1770-4/5 Annex-2 4×12 set (both `h[4][12]` and `h[4][12]` reversed halves), and compute the per-phase delay offset instead of the fixed `-5`. | Unity-DC-gain per phase within 1e-6; 997 Hz and 7 997 Hz unity sines read `0.00 ± 0.05 dB` across **all 64 start phases**. Add a phase sweep to `LabExpansionPhaseCTests.cs:41`. |
+| **F-2** | `TouchstoneFile.cs:89-122,177-184` | Parse `[Two-Port Data Order]`; honour `12_21`; add `[Number of Frequencies]`, `[Begin/End Information]` (skip), `[Version]` validation, `[Mixed-Mode Order]` (reject with a clear message). Writer: emit `[Two-Port Data Order] 21_12` for 2-port and drop `[Network Data]`. | Round-trip test: write→parse→write is byte-stable; a `12_21` fixture parses with `S[1,0]`/`S[0,1]` matching the declared order; `CheckReciprocity` unchanged. |
+| **F-3** | `Deembedding.cs:72` + new `SoltCalibration` | Rename third parameter to `eReflectionTracking`; add `SoltCalibration.Solve(open, short, load, thru?) → (eD, eS, eR)` least-squares over frequency with a per-point standard-data structure. | Synthetic error box injected into a known DUT is recovered to <0.01 in Γ over 200 points; self-test added. |
+| **F-4** | `Deembedding.cs:20` | Replace the throw with a per-point result: skip + interpolate across singular bins, return a `FailedIndices` list. | A filter fixture with −80 dB stop band de-embeds end-to-end; failures counted and reported. |
+| **F-5** | `RfMetrics.cs:201,213,221,241` | Use `winSum` to normalize the impulse (`x *= 2/winSum`); derive the pre-step baseline from the first lobe's negative-time half instead of the hardcoded `0.75·nFft`; validate a uniform grid and throw/warn on non-uniform. | Known 75 Ω line in 50 Ω reads 75.0 ± 1 Ω; 50 Ω termination reads 50.0 ± 0.5 Ω across Kaiser β ∈ {2,6,10}. |
+| **F-6** | `LabExpansionHubWindow.xaml.cs:1611,1635` | Use `FixedPointFormat.Q15/Q31` + `FilterCoefficientExporter.QuantizeToIntegers` for the verification, and print the *actual* Q format (`Q1.15` / `Q2.13`) computed from `FractionalBits`. Delete `ClassicFilterDesign.QuantizeCoefficients` or make it a thin wrapper. | Label and quantization agree; exporter and verifier use the same code path; the exported C header uses `int16_t` for Q15 targets. |
+| **F-7** | `LabExpansionHubWindow.xaml.cs:1248,1247` | Remove `AcprDb` and the 50 Ω `ChannelPowerDbm` from the audio panel; replace with **band level (dBFS) in a user-chosen band** and the 1/3-octave band table. Keep ACPR for a *future* RF panel where `centerHz` comes from the peak of the actual spectrum. | No audio panel number is labelled dBm; ACPR only appears in an RF context with a signal-derived centre. |
+| **F-8** | `LabExpansionHubWindow.xaml.cs:1295,1304` | Reintroduce a `Tab2PlotKind` enum field (per canvas) instead of string-matching `GroupBox.Header`; add `_lastAudio` state so resize re-renders the correct plot. | Resize after every lab preserves the plot; add a UI test/self-check enumerating the 6 states × 2 canvases. |
+| **F-9** | `LabExpansionHubWindow.xaml.cs:1447` | Convert `GroupDelay` seconds → samples (or label seconds) and format `0.000`. Add a unit suffix chosen from a combo (s / ms / samples). | The readout matches `gdMax` in the chosen unit. |
+| **F-10** | `WaveInMicrophone.cs:285-314,324-351` | Add a `GapSamples`/`Overruns` counter set on ring wrap; make `Dispose` cancel the pump deterministically (event + join with a real timeout, then re-check `_headerPtrs` before free); add a 1st-order DC blocker before the ring. | Overrun is observable; no use-after-free under a 1 000-cycle open/close stress; DC offset < −60 dBFS after blocking. |
+
+### 5.1 New Tab 2 information architecture
+Split the single tab into **three sub-tabs** (`AudioMeterTab`, `RfVnaTab`, `FilterLabTab`) sharing a 3-pane layout: **left = parameters (320 px)**, **centre = stacked linked plots**, **right = results/export (collapsible)**. Keep `AudioRfOutput` as a *docked log*, not the only output.
+
+```
+Tab 2  Audio, RF & Filter Workbench
+├── 2A  AUDIO METER & RTA            (LX-12)
+├── 2B  VNA / SMITH / TDR            (LX-13)
+└── 2C  FILTER & LINEAR SYSTEMS      (LX-05)
+```
+
+### 5.2 Sub-tab 2A — Audio Meter & RTA (spec)
+
+**Engine additions (`Core/Audio`)**
+```csharp
+sealed class LoudnessMeterStream        // stateful, block-fed
+{
+    void Push(ReadOnlySpan<double> block, double fs);   // ring + incremental K-weight
+    LoudnessMeterSnapshot Snapshot { get; }             // M, S, I, LRA, TP, TP-peak-hold
+    double[] MomentaryHistory { get; }                  // last 600 points @10 Hz = 60 s
+    double[] ShortTermHistory { get; }
+}
+```
+- Feed path: `WaveInMicrophone` (or WASAPI later) → `LoudnessMeterStream.Push` on a **background thread**; UI samples `Snapshot` on a `DispatcherTimer` at **20 Hz** (EBU Tech 3341 asks ≥10 Hz for short-term, ≥1 Hz for integrated).
+- K-weighting state must carry across blocks (two biquads, 4 doubles) so the filter does not restart every frame. True-peak keeps an inter-sample **peak-hold with a decay** (e.g. −20 dB/s) and a **TP-over** latch at −1 dBTP (EBU R128).
+- RTA: reuse `OctaveAnalysis` (`Core/Audio/AudioAnalysis.cs:152`) at `fraction = 3`, plus A/C weighting. Bars on a **log axis**, 1/3-octave labels 20 Hz…20 kHz, 30 bars.
+
+**UI control inventory (exact)**
+| Control | Type | Behaviour |
+|---|---|---|
+| `AudioSourceCombo` | ComboBox | Sound-card device list (`waveInGetNumDevs`+`waveInGetDevCaps`), plus "Live Scope tap", plus "Synthetic" |
+| `AudioFormatText` | Label | Negotiated device format, e.g. `48 000 Hz · 16-bit · mono` (or the fallback used) |
+| `MicArmBtn` / `MicStopBtn` | Toggle/Button | **Open once**, stream continuously, never destroy/recreate per press |
+| `LufsMomentaryBar` / `LufsShortBar` / `LufsIntegratedBar` | Custom `MeterBar` | Horizontal, −60…0 LUFS, **green ≤ −23, amber −23…−18, red > −18**, numeric + tick at −23, peak-hold cap |
+| `LoudnessHistoryCanvas` | Canvas | 60 s scrolling trace of M (thin) and S (thick) + I (bold flat line) |
+| `LraReadout` | Label | `LRA 6.4 LU (EBU 3342)` with "not meaningful < 60 s" warning until 60 s of audio |
+| `TruePeakBar` | MeterBar | dBTP, red latch at −1 dBTP, `OVR` badge |
+| `RtaCanvas` | Canvas | 30 × 1/3-octave bars + peak-hold caps; weights A/C/Z via `WeightingCombo` |
+| `RtaFractionCombo` | ComboBox | 1/1, 1/3 octave |
+| `SpectrogramCanvas` | Canvas | Scrolling waterfall, log-f axis, 0…20 kHz, 60 s history |
+| `PitchCanvas` | Canvas | YIN F0 trail + confidence shading + note name; **framed** (`FrameSamples` = 2 048, hop 256) |
+| `AudioFileBtn` (Load/Save) | Button | `.wav` (float32 + PCM16/24) and `.csv` |
+| `DcBlockCheck`, `AdcCalDbfsBox` | CheckBox / TextBox | DC blocker on/off; per-channel dBFS calibration offset for dBSPL conversion |
+
+**Threading contract:** audio I/O and `LoudnessMeterStream.Push` never touch the UI; the UI timer only reads immutable snapshots. YIN runs framed on the same worker.
+
+### 5.3 Sub-tab 2B — VNA / Smith / TDR (spec)
+
+**Engine additions (`Core/Rf`)**
+```csharp
+sealed class FixtureSet        { SParameterSet Left, Right; string PathLeft, PathRight; double Z0; }
+sealed class SoltStandards     { SParameterSet Open, Short, Load; double Z0; }
+sealed class SoltCalibration   { static (Complex eD, Complex eS, Complex eR)[] Solve(SoltStandards s); }
+enum TdrMode { LowPassStep, LowPassImpulse, BandPassImpulse }
+sealed class TdrOptions        { TdrMode Mode; double VelocityFactor; WindowKind Window; double KaiserBeta; int ZeroPad; double StartHz; }
+```
+- `RfMetrics.ComputeTdr(sp, TdrOptions)` returning time/impulse/step/impedance **and** a `BaselineGamma` diagnostic.
+- `RfMetrics.InterpolateS11` gains an explicit `dcExtrapolation` policy (`Zero`, `LowestMeasured`, `HoldRealPart`) so the DC choice is visible in the UI, not hidden.
+
+**UI control inventory**
+| Panel | Control | Behaviour |
+|---|---|---|
+| **File manager** | `FixtureList` (`ListView`) | Drag-drop + browse; columns: file, ports, points, f-span, z0, passivity, reciprocity; load as DUT / Left fixture / Right fixture |
+| | `TouchstonePasteBox` | Kept, but secondary |
+| **Calibration** | `SoltWizard` (`Button` → 3-step) | "Connect OPEN → Measure", "SHORT → Measure", "LOAD → Measure" → `Solve` → show `\|eD\| dB`, `eS`, `eR` vs frequency |
+| **Trace setup** | `TraceSelector` (S11/S21/S12/S22), `TraceFormat` (LogMag / Phase / GroupDelay / VSWR / Smith R+jX / Smith G+jB) | Multi-trace table (up to 4), each with colour + visibility |
+| | `RefTraceToggle` | Show the reference/calibration trace |
+| **Smith canvas** | `MouseMove` → marker | Readout strip: `f = 1.234 GHz  Z = 62.3 + j18.4 Ω  Γ = 0.221∠18.4°  VSWR = 1.57  Q = 6.2  X → 3.31 nH` |
+| | | Constant-R circles {0.2,0.5,1,2,5}, constant-X arcs {±0.2,±0.5,±1,±2,±5}, **admittance grid on toggle**, **VSWR circle through the marker** |
+| | `MouseWheel` / drag | Zoom (±0.01…1.0 full-scale) and pan; double-click = reset |
+| **Frequency canvas** | `FreqAxisCombo` | Linear / **Log** |
+| | `FreqAxisCanvas` MouseMove | Crosshair + two cursors Δf, ΔdB, Δdelay |
+| **TDR panel** | `TdrModeCombo` | Low-pass step / low-pass impulse / band-pass impulse |
+| | `VelocityFactorBox` + `DielectricBox` + `CableCombo` | vf 0.30–1.00, εr = 1/vf², presets RG58 (0.66), RG213 (0.66), RG405 (0.70), air (1.00) |
+| | `LengthUnitCombo` | m / ft / ns |
+| | `TdrWindowCombo` | Min / Normal / Max (+ β slider) |
+| | `TdrStartHzBox` + warning | If start > 50 kHz and mode is low-pass → **amber banner**: "Low-pass TDR expects a 50 kHz start; the DC point will be extrapolated." |
+| **Compare** | `SimulateModelBtn` | Wires the dormant `RfMetrics.SimulateLowpassFilter` / `SimulateTransmissionLine` as a reference trace (finally gives them a caller) |
+| **Export** | `ExportDutS2pBtn`, `ExportDutS1pBtn`, `ExportPlotPngBtn`, `ExportMetricsCsvBtn` | The **de-embedded** result is exportable — closes the §3.6 hole |
+
+**De-embedding workflow (replaces `OnRunDeembedding`):**
+1. DUT ← `FixtureList` or paste. 2. Left fixture ← file. 3. Right fixture ← file (can be "= Left"). 4. Optional SOLT correction checkbox → runs `SoltCalibration.Solve` on the acquired standards. 5. `Run` → shows **Measured vs De-embedded** on the *same* Smith chart (two traces + legend) and on the frequency canvas (IL, RL, GD for both). 6. Table of per-frequency `|S21|_meas → |S21|_dut`, plus the count of singular bins skipped (F-4).
+
+### 5.4 Sub-tab 2C — Filter & Linear Systems (spec)
+
+**Layout — four linked panes** (all redrawn from one `FilterModel` on every change):
+```
+┌──────────────┬────────────────────────────┬───────────────┐
+│ SPEC         │  Magnitude (dB)  [log f]   │  Z-PLANE      │
+│ family       ├────────────────────────────┤  (draggable)  │
+│ pass LP/HP/  │  Phase (deg, unwrapped)    │               │
+│   BP/BS      ├────────────────────────────┤───────────────┤
+│ order, fc,   │  Group delay (s | samples) │  IMPULSE      │
+│ fHigh, fs    ├────────────────────────────┤  STEP         │
+│ ripple/attn  │  Impulse | Step            │  (stacked)    │
+│ FIR taps/win │                            │               │
+│ Q-format     │  Float (cyan) vs Q1.15     │               │
+│              │  (amber) overlay everywhere│               │
+└──────────────┴────────────────────────────┴───────────────┘
+```
+
+**Engine additions (`Core/Signals`)**
+```csharp
+sealed class FilterSpec { FilterPassType Pass; FilterFamily Family; int Order;
+                          double Fc, FcHigh, Fs, RippleDb, AttenDb; int FirTaps;
+                          WindowKind Window; bool FirRemez; }
+enum FilterFamily { Butterworth, ChebyshevI, ChebyshevII, Elliptic, Bessel, FirWindowed, FirRemez }
+
+static class EllipticDesign { static (Complex[] z, Complex[] p, double k) Prototype(int n, double rpDb, double rsDb); }
+static class FirDesign { double[] Remez(int taps, double fPass, double fStop, double fs, double weight); }
+
+sealed class SosScaler {            // scipy/MATLAB 'scale' equivalent
+    static SosFilter Normalize(SosFilter sos, SosScaleMode mode);  // None | UnitPeak | L2 | LInf
+    static SosFilter Reorder(SosFilter sos, SosPairing pairing);   // Nearest | KeepOdd | Manual
+}
+
+sealed class PoleZeroEditor {       // drag support
+    bool TryMovePole(int index, Complex newZ, out string why);     // rejects |z|>=1, breaks conjugates
+    bool TryMoveZero(int index, Complex newZ, out string why);
+    SosFilter ToSos();
+}
+```
+Plus `FilterVerifier.VerifyAgainstSource(SosFilter designed, double[] liveSignal, double fs)` implementing the F-16 path, and a **normalized** lag search (`sum / overlapLength`) plus a proper cross-correlation coefficient.
+
+**UI control inventory**
+| Group | Controls |
+|---|---|
+| **Spec** | `FamilyCombo` (7 incl. Elliptic + 2 FIR), `PassCombo` (**4** incl. BandStop), `OrderBox`, `FcBox`, `FcHighBox` (auto-enabled only for BP/BS), `FsBox`, `RippleDbBox` (Cheby I / Elliptic), `AttenDbBox` (Cheby II / Elliptic), `FirTapsBox` + `WindowCombo` + `RemezToggle` |
+| | **Validation surface**: each box shows its own red border + inline reason; **never** silently substitute (F-§3.12) |
+| **Z-plane** | `PoleZeroCanvas` with `MouseLeftDown/Move/Up`: drag any pole/zero; conjugate auto-mirrors; dragging \|z\| ≥ 1 turns the marker red and shows "unstable — |z| = 1.004"; unit circle + damping-ratio lines + natural-frequency arcs; **click → "Add pole / Add zero" rubber-band** |
+| **Plot stack** | `MagnitudeCanvas`, `PhaseCanvas`, `GroupDelayCanvas`, `TimeResponseCanvas` — all driven by one `FrequencyResponse` of ≥2048 log-spaced points; shared crosshair cursor showing `f, \|H\|dB, ∠H, τg` |
+| | `FreqAxisCombo` (log default), `XRangeFrom/To`, `ZoomToPassbandBtn` |
+| | **Float vs fixed overlay**: `QuantizeCombo` (Float / Q1.15 / Q1.31 / Q(m.n) custom), `OverflowCombo` (Wrap / Saturate), `RoundCombo` (Round / Floor / Fix), and the amber fixed-point trace drawn on **every** canvas. |
+| **SOS table** | `SosGrid` (read-only DataGrid: section #, b0..a2, peak gain, poles, zeros) + `ScaleModeCombo` (None/UnitPeak/L2) + `ReorderCombo` + a per-section peak-gain column so the user *sees* the dynamic-range problem |
+| **Verification** | `VerifySourceCombo`: Synthetic two-tone (keep) / **Live Scope tap** (`ScopeTapHub`) / **Imported file** / **WAV**; runs `sos.Apply` (float) vs `FixedPointSos.Apply` (integer, with wrap/saturate) and shows: SQNR, max abs error, correlation, lag (normalized), error-FFT spectrum, and the **time-domain before/after/error** triple |
+| **Export** | `ExportC`, `ExportCmsisDsp` (with the correct `NUM_SECTIONS`, not `TAP_NUM`), `ExportCoe`, `ExportPython`, `ExportSosCsv`, plus **`ImportCoe`** wired to the dormant `ParseCoeIntegers` |
+| **Analog/control** | `RlcPanel`: editable R/L/C, `DriveCombo` (step/impulse/sine), `FsBox`, `NBox`; live ω₀, ζ, Q, overshoot/rise/settling from `LinearSystem2.MeasureStep`; `CompareToDigitalBtn` overlays the analog step on the digital pole-zero filter's step |
+
+### 5.5 Acceptance criteria for the round
+1. **F-1 through F-10 all closed**, each with a self-test in `Core/SelfTest`.
+2. **True-peak**: 64-phase sweep of 997 Hz and 7 997 Hz unity sines — all readings within ±0.05 dB.
+3. **Touchstone**: `12_21` fixture round-trips and `CheckReciprocity` agrees; a file written by `Write` is accepted by an external checker (e.g. `scikit-rf`'s `Network` reader) without warnings.
+4. **De-embedding**: real 2× `.s2p` fixtures + SOLT standards load from disk; the de-embedded DUT is plotted on the Smith chart and exported as `.s2p`.
+5. **Audio**: continuous ≥20 Hz UI update for ≥10 min without GC-driven stalls; RMS of the UI thread work per frame < 2 ms; momentary/short-term/integrated all update live; no capture-length cliff (2 s must still show an honest "S not yet valid" state instead of aliasing).
+6. **Filter**: every one of the 7 families × 4 pass types designs on first press with no user-visible exception; Bode/Phase/GD overlay on a log axis at ≥2 048 points; dragging a pole beyond \|z\|=1 is refused with a reason.
+7. **No silent coercion**: scripted UI test types out-of-range values into every box and asserts a visible error and an unchanged design.
+8. **Resize invariance**: every lab's plot survives 20 random resizes; script asserts the canvas content kind via the new `Tab2PlotKind` field.
+
+---
+
+### Closing judgement
+The Core layer is the work of someone who knows the standards — the K-weighting, the gating, the bilinear pre-warp, the ABCD algebra and the SOS pairing are all genuinely correct, which is why this audit could be precise: the failures are *localised and fixable*, not architectural. The UI layer, by contrast, is a demo harness: three buttons, one shared canvas pair, a `Task.Delay(2000)`, a synthetic fixture and a header string used as a state machine. **Two blocking correctness bugs (F-1 True-Peak, F-2 `[Two-Port Data Order]`) make measurements untrustworthy today; everything else is missing capability.** Fix those two first, then build 2A/2B/2C as specified — the engine plumbing to support them largely already exists and is simply unreferenced.
+
+
+
+
+
+
+Deep Read-Only Architectural & Bug Audit — Projech_OcsFFT
+Branch / Commit audited: arena/db0e9c3d-projech-ocsfft @ 0d739e95ebf9e8c5dd6f67d4bcc5efb034df8110
+Audit mode: Strictly read-only (git status clean; zero files modified or created)
+Scope: STM32H743 ENF C99 firmware & linker scripts (firmware/enf/), host protocol & transport (OcsFFT.Transport), live tap & event buses (ScopeTapHub, CrossWindowEventBus), metrology/units/SCPI/DSP/features/health/education/audio/assistant engines (OcsFFT.Core), and WPF instrument & lab integration (OcsFFT.App).
+1. Executive Summary & Benchmark Comparison
+Severity Scorecard
+Layer	Critical	High	Medium	Low	Headline Risk
+1. Firmware, DMA/Cache & Linkers	2	4	4	1	Non-32B-aligned D-Cache invalidation on ADC rings; D1 stack/DMA layout & unguarded D2 fixed addresses; adc_tc_laps ISR clear race; dropped samples hidden from on-board decoder
+2. Transport & ScopeTapHub	1	3	3	1	RefreshSiliconVref() kills active streams with InvalidOperationException; ParseLogicEcho skips CRC-16; unit changes miss provenance signature & re-label stale samples
+3. Core Units, SCPI, DSP, Health & Safety	4	9	6	2	.ToString("0.1") literal-digit corruption; EvaluateBusHealth always Unknown with baseline; LabTemplate JSON drops safety/gating/wiring; BaselineJson drops GoldenVectors; LabReport HTML XSS; DC leakage breaks spectral/Hilbert features; IEEE 488.2 *STB? wrong ESB bit; HttpLlmProvider cleartext/schema/safety defects; WaveInMicrophone buffer-order transposition
+4. WPF App & Lab Integration	4	8	4	—	99 corrupted numeric format strings across LabExpansionHubWindow; AutoSweep mutates _lastAutoSweepChunk in-place breaking TriggerFeasibility; custom 3–4-run golden baseline guaranteed Unknown; ScopeScpiInstrument omits IScpiUnitProvider; pervasive stale "V" in Scope/FFT/DMM/cursors; major LX labs run hardcoded synthetic data
+Total	11	24	17	4	
+External Standards & Industry Benchmark Alignment
+STM32H7 DMA & L1 D-Cache Coherency: Per ST AN4839, DMA buffers in write-back cacheable SRAM on Cortex-M7 must either live in MPU non-cacheable/shared regions or enforce 32-byte cache-line-aligned software clean/invalidate boundaries before CPU reads so adjacent cache lines are neither corrupted nor left stale 1 2 3. While the Logic Analyzer path was hardened to align invalidations (enf_stm32_port.c:2893), the ADC ring path (adc_invalidate_span) still passes arbitrary 2-byte sample offsets directly to SCB_InvalidateDCache_by_Addr.
+Multi-Instrument Bench Integration: Commercial USB mixed-signal platforms such as Digilent WaveForms (Analog Discovery 2/3, ADP2230) couple Oscilloscope, Wavegen/AWG, Impedance Analyzer, Curve Tracer, Network Analyzer, Spectrum Analyzer, and Protocol Analyzer directly to live hardware sweeps and shared capture timelines 1 2 3. In Projech_OcsFFT, core engines exist in OcsFFT.Core, but half of LabExpansionHubWindow (Diode I-V Tracer, Regulator Lab, Impedance RLC Fit, Battery Pulse DCIR, CAN Bus Health, Cross-Window Jump, De-embedding, EWMA Drift) is disconnected from BoardSession/EnfDevice and executes hardcoded synthetic formulas even when hardware is attached.
+Current-Shunt Metrology & IEEE 488.2 / SCPI: Bench scopes and power probes (e.g., Rohde & Schwarz RT-ZVC, Keysight/Tektronix SCPI instruments) propagate channel units (V/A) uniformly across vertical scales, triggers, cursors, DMM, automated measurements, spectrum reference levels, and IEEE 488.2 status/query paths 1 2 3. OcsFFT stops halfway: switching CH1/CH2 to Current (A) leaves cursors, DMM, FFT measurements, hardware FFT parity, preset files, and live SCPI ACQ:CHAN#:UNIT? reporting Volts, while *STB? encodes ESB on bit 4 (16) instead of IEEE 488.2 bit 5 (32).
+Statistical Fault Diagnosis & Hilbert Demodulation: Standard Ledoit-Wolf covariance shrinkage shrinks toward 
+μ
+I
+μI with 
+μ
+=
+tr
+⁡
+(
+Σ
+)
+/
+p
+μ=tr(Σ)/p 1 3, which requires feature standardization when combining features spanning 6+ orders of magnitude (e.g., Hz vs. V), and Hilbert envelope fault analysis removes DC/carrier offsets and guards finite-difference edge artifacts 1 2. HealthEvaluator runs unstandardized shrinkage and fails to persist GoldenVectors, while SpectralFeatures and HilbertFeatures omit DC removal and IncludeHilbert is never enabled anywhere in OcsFFT.App.
+Broadcast Audio Loudness: ITU-R BS.1770-5 / EBU R128 define K-weighted 400 ms momentary and 3 s short-term blocks, dual gating (−70 LUFS absolute, −10 LU relative), LRA, 4× true-peak metering, and independent per-channel mean-square summation for stereo 1 2 3. LoudnessMeter implements the core math, but WaveInMicrophone sums stereo voltage (0.5*(L+R)) before metering and reorders concurrent DMA audio buffers.
+2. Firmware, STM32H743 Port, DMA/Cache & Linker Audit (firmware/enf/)
+Critical
+[FW-01] Linker memory-map hazards in RAM_D1 and RAM_D2 — firmware/enf/STM32H743IITX_FLASH_ENF_READY.ld:28-30,174-197,211-221, firmware/enf/enf_stm32_port.c:509,533,1548
+.dma_buffer_d1 (NOLOAD) (:211-215, hosting pat_buf, enf_stm32_port.c:1548) is placed in RAM_D1 after ._user_heap_stack (:190-197). If _estack sits at the top of RAM_D1 (0x24080000), downward main-stack growth advances directly toward .dma_buffer_d1 rather than being isolated in DTCMRAM (0x20000000, 128 KB, which sits unused by stack).
+In RAM_D2 (0x30000000, 144 KB, :29), enf_stm32_port.c:509,533 carves fixed raw addresses for lwIP heap (0x30006000) and ADC rings (ENF_ADC_RING_PTR1 at 0x3000C000..0x30023FFF) with no linker section reservation or ASSERT preventing .Rx_PoolSection (:174-178) or .dma_buffer (:217-221) from colliding with those hardcoded pointers.
+[FW-02] Non-32-byte-aligned SCB_InvalidateDCache_by_Addr on ADC DMA rings — firmware/enf/enf_stm32_port.c:661-678
+adc_invalidate_span passes (uint32_t *)(ring + from) with byte count 2u * (to - from) directly into SCB_InvalidateDCache_by_Addr (:668-669, :671-675). On Cortex-M7 (32-byte D-Cache lines), arbitrary uint16_t index from is only 2-byte aligned, which both risks under-invalidating the trailing cache line when (addr % 32) + size > 32 * ceil(size/32) in older CMSIS implementations and silently discards dirty bytes sharing boundary cache lines (violating ST AN4839 1). Contrast with LA's explicitly aligned invalidation at :2893.
+High
+[FW-03] Non-atomic read-then-clear race on adc_tc_laps[i] loses full-ring DMA wraps — firmware/enf/enf_stm32_port.c:614-620,1150-1151
+Main-loop status polling reads uint32_t tc = adc_tc_laps[i]; and then executes adc_tc_laps[i] = 0u; (:1150-1151) without masking IRQs or using a monotonic wrap counter (tc_now - tc_prev). If the DMA Transfer-Complete ISR (:619-620) fires between the load and the zero store, an entire ENF_ADC_RING lap is silently erased, under-reporting sample loss and corrupting the 64-bit sample index.
+[FW-04] ENF_CMD_DECODE_READ hides sample gaps from on-board protocol decoders — firmware/enf/enf_ctl.c:1465-1482
+When logic_stream_read reports dropped_samples != 0u, :1465-1467 advances dev->logic_written += dropped_samples; but never notifies dev->decode (no decoder reset, no gap/discontinuity marker, no timestamp advance inside dev->decode, and dropped_samples is not added to dev->decode_dropped). The subsequent ENF_DecodeFeed loop (:1468-1471) stitches pre-gap bits directly onto post-gap bits across UART/SPI/I2C/CAN frames, synthesizing phantom valid frames with shifted sample timestamps.
+[FW-05] On-board FFT engine ignores DMA ring overruns and per-channel calibration gain — firmware/enf/enf_fft_engine.c:228-246
+ENF_FFT_Run pulls [cursor - n, cursor) (:228-233) without verifying that n fits inside the un-overwritten ring window or checking dma_overruns/gap state, so an overrun splice produces bogus THD/SNR/ENOB/SFDR figures as if contiguous. It also converts codes using only dev->cfg.vref_uv (:230-232), ignoring per-channel front-end calibration (gain_num/gain_den/offset).
+[FW-06] port_logic_quiesce miscomputes remaining samples in push mode & leaves pacing edge risks — firmware/enf/enf_stm32_port.c:3635-3665, firmware/enf/enf_logic.c:492-525
+port_logic_quiesce computes avail_h and avail_d relative to la_stream_rpos (:3652-3657); verify synchronization with push-mode drain and ensure TIM4 counter/DMA requests (UDE/CC1DE) are deterministically halted before final wpos latch so residual timer edges do not desynchronize Port H and Port D cursors or trigger false TIM4->CR1 & TIM_CR1_CEN busy refusals (:3043).
+Medium / Low
+[FW-07] Redundant 3× static .ram_d3 scan buffers in enf_ctl.c — firmware/enf/enf_ctl.c:1035,1114,1392: words_scan, stream_scan, and decode_scan each independently allocate uint16_t[ENF_LOGIC_BLOCK_SCAN_MAX] in the scarce 64 KB RAM_D3 (STM32H743IITX_FLASH_ENF_READY.ld:31), despite control commands running strictly sequentially on one core (3 × 16 KB = 48 KB consumed where one shared 16 KB buffer suffices).
+[FW-08] port_engine_start unconditionally arms all 3 ADCs regardless of channel mask — firmware/enf/enf_stm32_port.c:1032-1043: even when only CH1 (channels == 0x01) is selected, all 3 ADC+DMA engines run simultaneously, tripling D2 SRAM/AHB DMA bus contention and failing the entire capture if an unused ADC fails to arm.
+[FW-09] ENF_CMD_START link-budget guard ignores packed-RAW compression — firmware/enf/enf_ctl.c:564-571: ENF_StreamAggregateBps prices ENF_TM_RAW at unpacked 16-bit rate even when the host requests packed RAW (12-bit/8-bit), prematurely rejecting valid high-rate configurations with ENF_START_SUB_LINK_BUDGET.
+[FW-10] port_vref_measure_uv leaves ADC_CCR_VREFEN permanently enabled — firmware/enf/enf_stm32_port.c:4747,4770: ADC3_COMMON->CCR |= ADC_CCR_VREFEN; is never cleared after sampling VREFINT, adding continuous static bias current and internal reference buffer coupling.
+[FW-11] Low — Dead/unwired ENF_CMD_SET_TRIGGER & host-test gap on DECODE_READ overrun — firmware/enf/enf_ctl.c:677-688, firmware/enf/tests/test_host.c: SET_TRIGGER stores config state not exercised on active stream cutover, and the 9,398-line test_host.c lacks a regression test injecting dropped_samples > 0 during ENF_CMD_DECODE_READ (which would immediately catch FW-04).
+3. Host Transport, Wire Protocol & Live Tap Audit (OcsFFT.Transport & ScopeTapHub)
+Critical
+[TR-01] EnfDevice.RefreshSiliconVref() deterministically crashes and kills any active stream — OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.cs:833-858,1929-1950,2086
+When called while _state == DeviceState.Streaming (:842) and the board omits VREFINT while busy (MeasuredVrefVolts <= 0.0, :845), RefreshSiliconVref calls Stop() (:847, which transitions _state to Idle, not Armed), queries GET_INFO, and in finally calls Start() (:856). Start() requires _state == DeviceState.Armed and throws InvalidOperationException every single time, leaving the stream dead. Even if re-armed first, calling parameterless Start() (:1929 → Start(false)) silently drops preferPackedRaw (:1949), and the Stop → GET_INFO → Start sequence omits BeginCommandBatch().
+High
+[TR-02] ParseLogicEcho skips firmware's 2-byte CRC-16 without verifying it, and SetLogic omits full echo verification — OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.Logic.cs:92-135,1356-1380
+ParseLogicEcho notes that firmware prefixes a 2-byte CRC-16 (:1359-1362) and jumps straight to int at = 2; without computing EnfProtocol.Crc16 (unlike SET_ACQ_CONFIG / SET_PWM / SET_DAC). SetLogic also fails to verify echoed trigger mask/value, pre-trigger depth, and lane mask against requested values.
+[TR-03] ScopeTapHub unit updates do not enter Provenance.Signature and re-label historical ring samples — OcsFFT_Solution/src/OcsFFT.App/Services/ScopeTapHub.cs:825,866,1202-1235, OcsFFT_Solution/src/OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs:1259-1266
+Flipping a channel between "V" and "A" via SetChannelUnits / TrySetChannelUnits replaces ScopeTapRunHeader.Units without changing Provenance.Signature, incrementing RateEpoch, flushing ring buffers, or raising a notification. Consequently:
+FftAnalyzerWindow.PullLiveSnapshot (:1259-1266) never detects a session change, so live masks, averages, and blocks straddle unscaled Volts (1.0 V) and scaled Amperes (0.2 A) in the same FFT window.
+Switching units while stopped (OscilloscopeWindow.xaml.cs:2025-2026) stamps "A" onto already-recorded "V" samples sitting in ScopeTapHub.Channels[ch], causing LabExpansionHubWindow.OnRunCurrentHealth (:498-503) to skip V / R_shunt conversion and misread raw Volts directly as Amperes.
+[TR-04] SetDacWaveform performs multi-frame chunked uploads without BeginCommandBatch() — OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.cs:1487-1553,3124
+Unlike other multi-step operations (:1781), chunked DAC table uploads send multiple CmdSetDac frames without leasing the wire via BeginCommandBatch(), allowing concurrent poll/stats/UI commands on another thread to interleave mid-upload or corrupt partial waveform state.
+Medium / Low
+[TR-05] Non-atomic counter increments in UDP receive thread — OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.cs:131,172,292,372: _receiveErrors++ and _foreignDatagrams++ (including a torn 64-bit long read on _foreignDatagrams) execute without Interlocked/Volatile.
+[TR-06] Missing OS UDP socket-discard telemetry — OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.cs (corroborated by docs/MASTER_PROMPT_REAUDIT_2026-11-04.md:83): IPGlobalProperties.GetUdpIPv4Statistics().IncomingDatagramsDiscarded is still uncollected, leaving kernel buffer drops indistinguishable from wire loss during soak tests.
+[TR-07] Fire-and-forget DispatchAssistantAction with zero delivery status or exception isolation — OcsFFT_Solution/src/OcsFFT.App/Services/ScopeTapHub.cs:1658-1666: returns void (callers report "[SENT TO SCOPE]" even with zero subscribers), and one throwing subscriber aborts remaining multicast listeners.
+[TR-08] Low — ScopeTapRunHeader defaults Units to 3 channels while ChannelCatalog.AnalogInputCount == 2 — OcsFFT_Solution/src/OcsFFT.App/Services/ScopeTapHub.cs:866 vs. OcsFFT_Solution/src/OcsFFT.Core/Channels/ChannelCatalog.cs:44.
+4. Core Metrology, Units, SCPI, DSP, Health, Safety, Audio & Assistant Audit (OcsFFT.Core)
+Critical
+[CR-01] BusHealthMetrics.EvaluateBusHealth ALWAYS returns Unknown when given a golden baseline, plus format/culture bug — OcsFFT_Solution/src/OcsFFT.Core/Health/BusHealthMetrics.cs:57-96, HealthEvaluator.cs:104-135
+ExtractBusFeatures(stats) (:57) never populates FeatureSet.SamplesUsed (leaves it 0). When goldenBaseline != null, EvaluateBusHealth delegates to HealthEvaluator.Evaluate, whose quality gate rejects SamplesUsed (0) < MinSampleCount (64) every single time (low-sample-count(0<64)).
+Line 95 formats (errRate * 100.0).ToString("0.1"): (a) omits CultureInfo.InvariantCulture (emits comma decimals on de-DE systems), and (b) in .NET custom format strings "0.1" prints the literal digit '1' after the decimal separator (1.2% → "1.1%", 6.8% → "7.1%"). The same literal-digit bug hits OcsFFT.Core/Power/CurrentAnalysis.cs:472 and OcsFFT.Core/Signals/FilterVerifier.cs:168,175,189.
+[CR-02] LabTemplate JSON serialization silently discards Capabilities, SafetyProfile, and Wiring — OcsFFT_Solution/src/OcsFFT.Core/Education/LabTemplate.cs:90-95,223-350
+ToJson() and FromJson() serialize neither Capabilities (LX-04 hardware gate), nor SafetyProfile (LX-07 overvoltage/divider/fuse gate), nor Wiring (LX-04 schematic card). Every .enflab saved to or loaded from disk loses all hardware gating and high-voltage safety warnings.
+[CR-03] HTML injection / stored XSS in LabReport.BuildHtml & dropped extras.Features section — OcsFFT_Solution/src/OcsFFT.Core/Education/LabReport.cs:41-45,128,175-188
+Line 128 concatenates raw step.Unit directly into HTML without Esc(...) (+ (string.IsNullOrEmpty(step.Unit) ? "" : " " + step.Unit)), allowing an untrusted .enflab template to inject arbitrary <script>/markup into exported grading reports. Additionally, although :42 documents rendering FeatureSet summary from LabReportExtras, extras.Features is never rendered anywhere in BuildHtml.
+[CR-04] BaselineJson drops GoldenVectors, permanently breaking Mahalanobis distance after save/load — OcsFFT_Solution/src/OcsFFT.Core/Health/BaselineJson.cs:16-120, HealthEvaluator.cs:256,273
+BaselineJson.Serialize/Deserialize persists only univariate Stats (median/MAD/min/max), discarding Baseline.GoldenVectors. Any reloaded .json baseline returns NaN for shrinkage Mahalanobis distance even when EnableMahalanobis = true.
+High
+[CR-05] SpectralFeatures & HilbertFeatures omit DC removal and corrupt frequency/THD/envelope on unipolar 0–3.3 V ADC signals — OcsFFT_Solution/src/OcsFFT.Core/Features/SpectralFeatures.cs:43-212, HilbertFeatures.cs:70-132
+SpectralFeatures applies a Hann window directly to raw samples without subtracting the mean. On STM32 unipolar 0..3.3 V captures (e.g., 1.65 V DC + 50 mV ripple), the Hann mainlobe spills massive DC energy into bin 1 (and bin 2), hijacking dominant_freq, biasing spectral_centroid/spectral_entropy, and inflating/corrupting thd_pct (:198 also uses integer peakIdx * h without rounding interpolated f0 and double-counts skirt bins when peakIdx == 1).
+HilbertFeatures runs FFT + zero-padding without DC removal (generating severe Gibbs edge ringing across the envelope), states "Trim 1 sample edge on each end" (:109) without adequately excluding FFT boundary transients, and averages inst_freq unweighted even where envelope amplitude 
+≈
+0
+≈0 (random phase noise spikes inst_freq_mean/inst_freq_std toward 
+±
+f
+s
+/
+2
+±f 
+s
+​
+ /2).
+Both files guard if (fs <= 0.0) which evaluates false when sampleRateHz is double.NaN, letting NaN propagate into every bin frequency.
+[CR-06] FeatureExtractor silently compacts out NaN samples, warping the time axis, plus 
+O
+(
+N
+2
+)
+O(N 
+2
+ ) UI-freeze hazard — OcsFFT_Solution/src/OcsFFT.Core/Features/FeatureExtractor.cs:14-66, TimeDomainFeatures.cs:273,289
+Removing interior NaN/gap markers compacts disjoint waveform segments into one contiguous array, altering effective 
+Δ
+t
+Δt, injecting step discontinuities, and corrupting ZCR, Hjorth mobility/complexity, autocorrelation period, FFT frequencies, and Hilbert phase.
+EstimateAutocorrPeriod (TimeDomainFeatures.cs:289) uses a direct nested 
+O
+(
+N
+2
+)
+O(N 
+2
+ ) lag loop instead of Wiener–Khinchin FFT (
+O
+(
+N
+log
+⁡
+N
+)
+O(NlogN)), stalling the UI thread on deep buffers.
+[CR-07] HealthEvaluator multivariate, unit, sample-rate, and evidence-ranking flaws — OcsFFT_Solution/src/OcsFFT.Core/Health/HealthEvaluator.cs:19-103,113-148,222-295, HealthModels.cs:89
+ComputeShrinkageMahalanobis (:273) applies shrinkage toward avgDiag * I on raw unstandardized features 1; a single kHz frequency feature (
+σ
+2
+∼
+10
+6
+σ 
+2
+ ∼10 
+6
+ ) sets avgDiag so large that mV/mA amplitude dimensions (
+σ
+2
+∼
+10
+−
+4
+σ 
+2
+ ∼10 
+−4
+ ) are completely blinded, and MahalanobisDistance never influences Verdict.Status anyway (plus defaults to off).
+Evaluate never verifies sample.ChannelUnit == baseline.ChannelUnit or compatible SampleRateHz (comparing an "A" capture against a "V" baseline happily produces a numeric verdict).
+The undersampling gate (:142) rejects valid captures whenever fs < 10 * dominant_freq (refusing Nyquist-valid signals between 
+2
+f
+0
+2f 
+0
+​
+  and 
+10
+f
+0
+10f 
+0
+​
+ , e.g., a 250 kHz tone at 2 MS/s).
+Evidence sorting (:240) orders solely by |RobustZ|, burying features that failed hard AbsoluteMin/AbsoluteMax limits when their RobustZ is small; BuildBaseline (:19) counts null runs in GoldenRunCount and ignores per-feature valid stat.Count < MinGoldenRuns.
+[CR-08] ScpiEngine violates IEEE 488.2 *STB? bit assignment and Infinity encoding, and lacks write/current SCPI commands — OcsFFT_Solution/src/OcsFFT.Core/Automation/ScpiEngine.cs:364-374,476-482,690-694
+*STB? (:368,372) comments "ESB (bit 5 -> 16)" and executes if (_esr != 0) stb |= 16;. 1 << 5 is 32, not 16 — bit 4 (16) is IEEE 488.2 MAV (Message Available), confusing VISA/SCPI controllers polling *STB? 2.
+FormatNumber (:690-694) maps NaN to 9.91E+37 (NotMeasurable) but leaves ±Infinity to emit "Infinity"/"-Infinity" instead of SCPI 9.9E+37/-9.9E+37.
+Only read-only ACQuire:CHANnel#:UNIT? exists (:476); there is no setter (CHANnel#:UNITs V|A or shunt/gain config) for automated ATE scripts.
+[CR-09] ScopeChannel state-desync & lock-bypass bugs — OcsFFT_Solution/src/OcsFFT.Core/Signals/ScopeChannel.cs:72,237,289,369,404-430,586
+Legacy Configure(...) (:417) overwrites _scale/_offset without resetting _quantity, leaving Unit == "A" attached to a 1.0 V/V Voltage front end.
+ChannelFrontEndState (:72) omits Unit, hardcodes "V" in offset descriptions, and treats scale=1, offset=0, unit="A" (e.g., 0.02 Ω × 50 V/V) as "pin volts" passthrough.
+RawFromVolts (:237), SnapshotFrontEnd (:289), and Prime (:586) read mutable front-end fields outside _frontEndConfigGate; ConfigureQuantity (:369) bumps the front-end revision even on identical parameters, causing unnecessary tap invalidations.
+[CR-10] ChannelQuantity validation, bipolar-clipping, and ADC-resolution defects — OcsFFT_Solution/src/OcsFFT.Core/Units/ChannelQuantity.cs:49,113-225
+Mutable public fields allow callers to set both ShuntOhms < 0 and AmpGain < 0 (passing ShuntOhms * AmpGain > 0), ShuntOhms * AmpGain overflowing to +Inf (ToScale() == 0), or AmpOffsetVolts = NaN; CalibrateTwoPoint (:208) does not reject NaN ShuntOhms.
+EvaluateCurrentSetup (:154) hardcodes 16-bit ADC LSB (adcSpanVolts / 65536.0, misleading on 12-/14-/8-bit modes), ignores AmpOffsetVolts >= adcSpanVolts (zero/negative headroom), and misses negative/bidirectional current clipping against 0 V.
+[CR-11] HttpLlmProvider, ApiKeyVault, and SafetyFilter security & protocol bugs — OcsFFT_Solution/src/OcsFFT.Core/Assistant/AssistantBridge.cs:140-195,294-356
+HttpLlmProvider.AskAsync (:324-331) does not enforce https://, permitting Authorization: Bearer <apiKey> to be transmitted in cleartext over http:// or sent to arbitrary LAN/loopback SSRF targets, and reads unbounded response bodies (ReadToEndAsync, :345).
+BuildSafePayloadJson (:294-305) posts a custom flat JSON object (lab_context, feature_summary, question) rather than OpenAI /v1/chat/completions (messages: [...]), failing with HTTP 400 against standard endpoints despite defaulting ModelName = "gpt-4o-mini" (:282), and dumps raw unparsed JSON on HTTP 200 (:348).
+ApiKeyVault.ProtectKeyBytes (:181-189) silently returns plaintext UTF-8 key bytes under #else (net10.0 builds).
+SafetyFilter.Validate (:140-166) checks bounds for SetSampleRate, SetChannelVDiv, and SetTimeDivision, but omits parameter validation for SetTriggerLevel and channel indices, allowing NaN/Infinity/1e6 V through at RiskLevel.Low.
+[CR-12] WaveInMicrophone transposes audio buffers under jitter and violates BS.1770 stereo summation — OcsFFT_Solution/src/OcsFFT.Core/Audio/WaveInMicrophone.cs:284-300,318-321
+PumpLoop scans for (int i = 0; i < BufferCount; i++) from index 0 on every wake (:284) instead of advancing a ring cursor _nextBufferIndex. Whenever driver playback wraps from buffer 7 to buffer 0 within one wake interval, buffer 0 is ingested before buffer 7, reordering 10 ms PCM blocks and injecting phase discontinuities into THD, YIN pitch, and 4× True-Peak.
+Stereo mode (:318-320) averages sample amplitudes 0.5 * (sl + sr) before writing to the ring, causing anti-phase cancellation instead of summing independent K-weighted channel energies per ITU-R BS.1770-5 1 2.
+[CR-13] TriggerFeasibility hardcodes " V", omits Timeout timing check, and mis-diagnoses Rise/Fall — OcsFFT_Solution/src/OcsFFT.Core/Signals/TriggerFeasibility.cs:16,60-130
+All diagnostic strings hardcode " V" even on "A" channels; comment at :102 lists Timeout(5) for sub-sample timing checks but the implementation skips type 5; Rise/Fall (7, 8) only checks overlap with [lower, upper] rather than verifying full traversal across both thresholds.
+Medium / Low
+[CR-14] ChannelUnits.SpectrumDbUnit("A") returns "dBA" — OcsFFT_Solution/src/OcsFFT.Core/Units/ChannelUnits.cs:35: "dBA" universally denotes IEC 61672 A-weighted sound pressure level; electrical current spectra should be labeled "dB (re 1 A)" or "dBA_rms (re 1 A)" explicitly.
+[CR-15] LabGating.Check silently bypasses sample-rate requirement when dev.MaxSampleRateHz <= 0 — OcsFFT_Solution/src/OcsFFT.Core/Education/LabExpansion.cs:82-84: an uninitialized/unknown device capability passes a 2 MS/s gate instead of refusing.
+[CR-16] Missing double.IsInfinity guards in LabTemplate.Validate and LabSafetyProfile.Validate — OcsFFT_Solution/src/OcsFFT.Core/Education/LabTemplate.cs:97, LabExpansion.cs:130: checks double.IsNaN without rejecting ±Infinity on tolerances/voltages.
+[CR-17] LowPassFilterNode throws on invalid CutoffHz <= 0 / NaN or bad Order and drops Metadata/unit — OcsFFT_Solution/src/OcsFFT.Core/Pipeline/PipelineGraph.cs:97-105: Math.Min(NaN, fs * 0.45) passes NaN into ClassicFilterDesign.Butterworth, and NodeData carries no engineering unit field.
+[CR-18] WaveInMicrophone.TryOpen ignores waveInPrepareHeader/waveInAddBuffer error codes & risks native UAF after 500 ms join timeout — OcsFFT_Solution/src/OcsFFT.Core/Audio/WaveInMicrophone.cs:183-184,335-360: if _pumpThread.Join(500) times out, CleanupNativeHandles() frees _headerPtrs and unpins _dataHandles while PumpLoop may still call Marshal.PtrToStructure.
+[CR-19] Low — Unused Core APIs with zero production callers: ChannelQuantity.CalibrateTwoPoint (ChannelQuantity.cs:208), EducationalRecipes (LabExpansion.cs:339), FeatureOptions.IncludeHilbert = true (FeatureExtractor.cs:63), LabReportExtras (LabReport.cs:44), and ApiKeyVault (AssistantBridge.cs:177) are called only in SelfTest (or nowhere at all).
+5. WPF Application Integration, Synthetic-vs-Live Gap Matrix & Remediation Plan (OcsFFT.App)
+Critical App Bugs
+[APP-01] 99 broken .ToString("0.1".."0.5") numeric format strings corrupt nearly EVERY measurement displayed in LabExpansionHubWindow — OcsFFT_Solution/src/OcsFFT.App/Views/LabExpansionHubWindow.xaml.cs:538-565,634-638,684-690,742-756,795-809,1003-1009,1261-1269,1335-1345,1392-1393,1433-1443 (99 occurrences in this file + 5 in OcsFFT.Core = 104 total)
+The author wrote Python/C-style precision specifiers "0.1", "0.2", "0.3", "0.4", "0.5" instead of .NET "F1".."F5" (or "0.0".."0.00000"). In .NET custom numeric formatting, digits 1–9 are literal characters: the runtime rounds the value to the nearest integer (0) and appends literal .2/.3/.4/.5!
+Concrete runtime corruption examples:
+DCIR = 0.08 Ω (:560,564) prints "0.4"; MeanAmps = 0.25 A (:543) prints "0.4"; Vf = 0.68 V (:634) prints "1.4 V"; Ideality n = 1.85 (:635) prints "2.3"; BusLoadPct = 68.5% (:795) prints "69.1%"; ErrorRate = 1.20% (:797) prints "1.2 %" (masked by coincidence in casual viewing!); tTarget = 4.80 ms (:809) prints "5.2 ms"; RobustZ = 0.05 (:1009) prints "0.2".
+Every readout across Power/Shunt, Battery, Diode, Regulator, RLC Impedance, CAN Bus Health, Golden Health Verdict, Audio LUFS/LRA/TruePeak/YIN/OBW/ACPR, RF Touchstone/De-embedding, Step Response, Offline AI, and Robotics is displaying falsified decimal digits.
+[APP-02] OscilloscopeWindow.AutoSweep mutates _lastAutoSweepChunk in place, comparing scaled/inverted display units against raw pin-volt trigger thresholds — OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs:4439,4444,4545-4549
+Line 4439 assigns if (ch == _trigChannel) _lastAutoSweepChunk = chunk;, and line 4444 immediately calls chunk = _chanCfg[ch].Process(chunk);, which transforms chunk in place into displayed units (probe gain, external scale/offset, current shunt A, AC coupling, invert). Line 4545 then calls TriggerFeasibility.Diagnose(_lastAutoSweepChunk, ..., RawTrigLevel(), OrientedLevel(_trigLower), OrientedLevel(_trigUpper), _trigHyst, ..., _shDataLevel) — mixing conditioned display samples (e.g., 0..33 V on 10× probe or 0..0.66 A in Current mode) with raw pin-volt thresholds (0..3.3 V) and unscaled display _trigHyst/_shDataLevel, generating bogus trigger-infeasibility warnings on every non-1×, AC, inverted, offset, or Current channel.
+[APP-03] Custom Golden Baseline workflow in LabExpansionHubWindow instructs users to capture 3 runs, then deterministically fails with Unknown — OcsFFT_Solution/src/OcsFFT.App/Views/LabExpansionHubWindow.xaml.cs:895-902,983-984 vs. OcsFFT.Core/Health/HealthModels.cs:89
+OnCaptureGoldenSample builds _customBaseline at _capturedGolden.Count >= 3 and tells the operator "Custom baseline updated and ready for Health Verdict!" (:895-902). Clicking Evaluate (:984) calls HealthEvaluator.Evaluate(baseline, fsTest) with default MinGoldenRuns = 5, refusing evaluation with insufficient-baseline(3<5) on runs 3 and 4. Both handlers also drop unit from TryReadLiveScope (:882,:983) and omit DataQualityContext (wire gaps/clipping).
+[APP-04] ScopeScpiInstrument does not implement IScpiUnitProvider — live SCPI ACQ:CHAN#:UNIT? ALWAYS returns "V" — OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs:9055 vs. OcsFFT.Core/Automation/ScpiEngine.cs:202,480-481
+IScpiUnitProvider is implemented only inside unit-test mock LabExpansionPhaseATests.cs:25. Over both the SCPI Console and SCPI TCP server, _instrument as IScpiUnitProvider is always null, returning "V" even when a scope channel is actively measuring "A".
+High App Bugs
+[APP-05] Incomplete Current ("A") engineering-unit propagation across OscilloscopeWindow — OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs:1991-2020,5791,7271,7488,16905-16915,18603-18606,18802-18823
+OnQuantityChanged (:1993-2001) hardcodes 0.1 Ω × 50 V/V (0.2 A/V), retains existing _chanCfg[ch].Probe (so an active 10X probe setting silently multiplies current readings by 10×!), and wipes custom Ch1ExtScale/Ch1ExtOffset (:2013-2014) on toggle.
+Cursors (UpdateCursorReadout, :18802-18803, :18823), DMM face (UpdateDmmPanel, :16905-16915, hardcoded Vdc/Vac/Vrms/Vpp ... V), off-screen trigger notice (:5791, KnobFormat.Engineering(vdiv, "V")), and AutoSet notice (:18603-18606) all print "V" on "A" channels.
+Preset/session persistence (:7271, :7488) saves ch1.scale without ch1.quantity, so reloading a Current session restores scale = 0.2 in Voltage mode (V).
+[APP-06] Pervasive stale "V" units and invalid physics assumptions in FftAnalyzerWindow & sibling tap windows — OcsFFT_Solution/src/OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs:394,888,900,2538,3496,3514-3519
+SpectrumChart Y-axis label reads liveUnit only once in the constructor (:394) and never refreshes on channel change, live unit toggle, or offline file load; conversely, the frequency-domain lower chart (:2538) stamps _liveChannel's live unit onto offline file captures.
+FormatMeasurements (:3496, :3514-3519) unconditionally prints "dB re 1 V — samples are volts" and " V" for A1, RMS, DC, and Vpp; Hardware FFT Parity (:888, :900) compares raw on-board pin Volts (r.RmsV) directly against software-scaled Amperes; EMC CISPR mode interprets Ampere spectra as dBVpk → dBµV.
+MeasurementSuiteWindow, MixedSignalWindow, SpectrogramWindow, EyeJitterWindow, ArbWaveEditorWindow, and SignalLabWindow never query ScopeTapHub.Current.UnitOf(ch).
+[APP-07] LabPlayerWindow fails to enforce capability/safety gates, hardcodes hasCurrentModule: false, and omits wiring & report extras — OcsFFT_Solution/src/OcsFFT.App/Views/LabPlayerWindow.xaml.cs:92-101,372
+Line 92 hardcodes hasCurrentModule: false, appends a text note if LabGating.Check fails without disabling Run/Submit, never records or gates on SafetyConsentRecord (merely appends warning text at :98-100), never renders lab.Wiring, and invokes LabReport.BuildHtml (:372) without LabReportExtras.
+[APP-08] CanAnalyzerWindow and MainWindow have zero integration with BusHealthMetrics, CrossWindowEventBus, or AssistantActionRequested — CanAnalyzerWindow.xaml.cs, MainWindow.xaml.cs, LogicAnalyzerWindow.xaml.cs:619
+CanAnalyzerWindow never computes CanSessionStats/BusHealthMetrics and neither sends nor receives CrossWindowEventBus navigation events; clicking a decoded row in LogicAnalyzerWindow never broadcasts to OscilloscopeWindow; MainWindow does not auto-open/focus target windows on CrossWindowEventBus.NavigateTo or handle OpenLab assistant actions when OscilloscopeWindow is closed.
+[APP-09] LabExpansionHubWindow.TryReadLiveScope ignores wire gaps, acquisition provenance, and dead sample rates — OcsFFT_Solution/src/OcsFFT.App/Views/LabExpansionHubWindow.xaml.cs:195-218
+Reads ch.SnapshotLatest(_liveReadBuf) across wire-loss discontinuities without checking LastWireGapSamples/GapSeq, accepts PeakDetect/Envelope decimated waveforms into metrology/THD/health without checking header.Provenance, and substitutes a fabricated 100000.0 Hz if header.SampleRateHz <= 0 (:212).
+[APP-10] LabExpansionHubWindow.OnRunCurrentHealth mis-scales external CSA voltage, ignores live CH2 voltage, and fakes Battery DCIR — OcsFFT_Solution/src/OcsFFT.App/Views/LabExpansionHubWindow.xaml.cs:498-503,519-525,560-566
+Divides "V" captures by shunt only (samples[i] /= shunt, ignoring external amplifier gain), passes voltageSamples: null and hardcoded SupplyVolts = 3.3, ShuntRatedWatts = 0.5, BatteryCapacityMah = 1200.0 (ignoring battV and live CH2), and computes Battery DCIR from literal constants new[] { battV, battV }, new[] { battV - 0.12, ... }, 1.5 (always 0.08 Ω).
+[APP-11] Guided Lab Wizard & SimData Export hardcode fake state/sample rate — OcsFFT_Solution/src/OcsFFT.App/Views/LabExpansionHubWindow.xaml.cs:865,2109-2116
+OnWizardNext (:2109-2116) hardcodes CaptureSampleCount = 1024 and ClippedFraction = 0.0, bypassing live-capture and clipping gates even with no scope running; OnExportSimData (:865) stamps SampleRateHz = 20000.0 onto exported captures regardless of actual acquisition rate.
+[APP-12] Assistant Audit Trail misattributes offline actions to HttpLlmProvider — OcsFFT_Solution/src/OcsFFT.App/Views/LabExpansionHubWindow.xaml.cs:2074-2093: logs ProviderName = "HttpLlmProvider" whenever LlmConsentCheck is checked even when offline fallback generated the action, and records "[SENT TO SCOPE]" even when no OscilloscopeWindow is subscribed.
+Synthetic Demo vs. Live Hardware Coverage Matrix (LabExpansionHubWindow & LX Modules)
+Lab / Feature (LX ID)	UI Handler (LabExpansionHubWindow.xaml.cs)	Real Hardware / File Input?	Actual Runtime Behavior
+Current & Inrush (LX-10)	OnRunCurrentHealth (:479)	Partial (TryReadLiveScope)	Reads 1 scope channel; silently falls back to synthetic inrush; ignores amp gain, CH2 voltage, wire gaps
+Battery DCIR / OCV (LX-11.4)	OnRunCurrentHealth (:560)	No — 100% fake	Always computes 0.12 V / 1.5 A = 0.08 Ω regardless of live scope
+Diode / Zener I-V Tracer (LX-11.2)	OnRunDiodeTracer (:571)	No — 100% synthetic	Evaluates hardcoded Shockley + 5.1 V Zener loop; never sweeps board DAC or reads CH1/CH2
+LDO / DC-DC Regulator (LX-11.3)	OnRunRegulatorLab (:641)	No — 100% synthetic	Evaluates hardcoded arrays; never taps Vin/Vout on CH1/CH2
+RLC Impedance / ESR (LX-11.1)	OnRunImpedanceFit (:694)	No — 100% synthetic	Generates synthetic RLC curve; disconnected from DAC/Bode sweep
+CAN / Protocol Bus Health (LX-14.3)	OnRunBusHealth (:759)	No — 100% hardcoded	Fixed TotalFrames=12000, ErrorFrames=144 + fake sine/spike plot; disconnected from CanAnalyzerWindow & EnfDevice.Decode
+Cross-Window Sync (LX-14.2)	OnCrossWindowJump (:802)	No — hardcoded stub	Always jumps to t = 4.80 ms, sample = 480; not wired to LA/CAN event tables
+Golden Health (LX-02/03)	OnCaptureGoldenSample / OnRunGoldenHealth (:875,:947)	Partial (broken at 3–4 runs)	Live tap or synthetic fallback; fails with 3<5 gate; drops GoldenVectors on JSON save; drops units & quality; no Hilbert
+Audio LUFS / Pitch / OBW (LX-12/13.3)	OnRunAudioAnalysis / Mic (:1156,:1192)	Yes (Tap + WaveInMicrophone)	Real tap & 2 s mic capture, but corrupted by "0.1"/"0.2"/"0.3" format bug & WaveInMicrophone buffer ordering
+RF Touchstone / Smith (LX-13.1/13.2)	OnLoadTouchstoneFile / OnRunRfTouchstone (:1272,:1310)	File + Synthetic	Loads .s1p/.s2p files; De-embedding (:1355) and RLC/GroupDelay (:1409) are synthetic only
+Filter Design & Verify (LX-06)	OnRunFilterVerify / OnSaveFilterCode (:1564,:1728)	Offline design tool	Real filter synthesis + C/header export; verification sweep is synthetic
+Statistical AI & Drift (LX-20)	OnSampleLiveAiVector / OnRunOfflineAi (:1745,:1762)	Partial	Can sample live feature vectors; OnRunEwmaDrift (:1889) and OnRunAiHonestyTest (:1916) are synthetic
+Bilingual Assistant (LX-21/22)	OnQuickAssistantCmd / OnApplyProposedActions (:1952,:2071)	Partial	Live rules + regex intents dispatch to open Scope; HttpLlmProvider schema/HTTPS broken; Wizard (:2105) uses fake state
+Robotics Lab (LX-30)	Tab 5 (:2144-2590)	Simulation only	Pure kinematic/trajectory/PID simulator + CSV telemetry export (corrupted format strings)
+Node Pipeline (LX-06.1)	OnPipelineCanvasDrop (:2615)	Partial	Source node can snapshot live scope once on drop; no continuous live execution
+Master Prompt Backlog	docs/MASTER_PROMPT_REAUDIT_2026-11-04.md	43 partial + 42 untracked	TriggerFeasibility (F6-4) was added since Nov 4 (with APP-02/CR-13 bugs); OS UDP discard counter (B13-STR-4/F9-4) and tools/*.py (F8) remain missing
+Prioritized Remediation Roadmap
+P0 — Immediate Metrology & Crash Fixes (Day 1–2):
+Replace all 104 .ToString("0.1".."0.5") format strings across LabExpansionHubWindow.xaml.cs (99) and OcsFFT.Core (5) with "F1".."F5" + CultureInfo.InvariantCulture (APP-01, CR-01).
+Fix EnfDevice.RefreshSiliconVref to re-arm and preserve preferPackedRaw inside BeginCommandBatch() (TR-01).
+Clone raw trigger chunk before _chanCfg[ch].Process(chunk) (or evaluate TriggerFeasibility consistently in display units with ChannelUnit(ch)) (APP-02, CR-13).
+Escape step.Unit with Esc(...) in LabReport.BuildHtml and render extras.Features (CR-03).
+Fix BusHealthMetrics.ExtractBusFeatures (SamplesUsed), align LabExpansionHubWindow golden-run threshold with HealthEvalOptions.MinGoldenRuns, and persist GoldenVectors in BaselineJson (CR-01, CR-04, APP-03).
+P1 — Firmware DMA/Cache & Linker Hardening (Day 3–5):
+32-byte-align adc_invalidate_span (or move ADC rings to an MPU non-cacheable region), move _estack to DTCMRAM or place .dma_buffer_d1 safely with linker ASSERTs, and reserve explicit (NOLOAD) linker sections for 0x30006000 lwIP heap and 0x3000C000..0x30023FFF ADC rings (FW-01, FW-02).
+Convert adc_tc_laps[i] to a free-running monotonic ISR counter diffed in main loop (FW-03).
+Propagate dropped_samples into ENF_DecodeEngine (reset partial frame state, advance sample clock, increment drop count) and add a test_host.c overrun regression test (FW-04, FW-11).
+Guard ENF_FFT_Run against ring overruns, apply channel calibration, clear ADC_CCR_VREFEN, and coalesce the three .ram_d3 scan buffers (FW-05, FW-07, FW-10).
+P2 — End-to-End Units, SCPI, Transport & DSP Integrity (Week 2):
+Fold Units into AcquisitionProvenance.Signature, flush/epoch on unit change, implement IScpiUnitProvider on ScopeScpiInstrument, fix *STB? ESB bit (32) and Infinity (±9.9E+37), add CHANnel#:UNITs setter, save ch#.quantity in presets, and propagate UnitOf(ch) across Scope cursors/DMM, FftAnalyzerWindow (axis, measurements, HW parity, CISPR guard), and MSO/Suite windows (TR-03, CR-08..10, APP-04..06).
+Verify CRC-16 and full echo fields in EnfDevice.Logic.cs, wrap SetDacWaveform in BeginCommandBatch(), make UDP counters Interlocked, and add OS UDP discard counters (TR-02, TR-04..06).
+Subtract DC before windowing/Hilbert in SpectralFeatures/HilbertFeatures, guard NaN fs and gap compaction, switch autocorrelation to FFT, standardize features before Ledoit-Wolf shrinkage, check unit/sample-rate compatibility in HealthEvaluator, and fix WaveInMicrophone circular buffer index + stereo channels (CR-05..07, CR-12).
+P3 — Safety Gates, Assistant Hardening & Live Hardware Lab Wiring (Week 3):
+Serialize Capabilities, SafetyProfile, and Wiring in LabTemplate, enforce blocking capability & safety-consent gates in LabPlayerWindow, and enforce https://, OpenAI messages schema, response-size caps, trigger-level bounds in SafetyFilter, and explicit non-Windows key-protection policy in AssistantBridge (CR-02, CR-11, CR-15..16, APP-07, APP-12).
+Connect Diode I-V, Regulator, Impedance, and Battery DCIR labs to live BoardSession DAC sweeps + dual-channel ScopeTapHub snapshots (with gap/provenance guards), wire CanAnalyzerWindow and LogicAnalyzerWindow decode tables into BusHealthMetrics and CrossWindowEventBus, and explicitly badge synthetic/simulation fallback modes so simulated output can never be mistaken for live bench data (APP-08..11).
+
+
+
+# TAB1_AUDIT_R719 — LabExpansionHub Tab 1 (Power, Health & Components) — Deep Read-Only Audit
+> **خلاصه (فارسی):** ممیزی read-only روی Tab 1 («Power, Health & Components (LX-01..11)») در شاخهٔ `arena/7e2eaad3-projech-ocsfft` @ `0d739e9` (تاریخ 2026-11-17). **نتیجهٔ اصلی:** ریاضیِ Core تقریباً درست است، اما سیمکشیِ UI تقریباً کاملاً صوری است — از ۵ دکمهٔ Tab 1، سه‌تا از literal ساخته میشوند و دو مسیر «زنده» هم یکی uncalibrated است و دیگری کف تفکیک ۸ mA دارد. امتیاز کلی **۲٫۵/۱۰** و ماتریس قابلیت **۳/۳۲ = ۹٫۴٪** (تأیید ادعای «~۵٪»). هیچ فایلی در ریپو تغییر نکرده است.
+---
+## 0. Method & Scope
+- **Read-only.** No repository file was modified. This report is the only artifact.
+- **No .NET toolchain in the sandbox** (`which dotnet mono csc` → exit 127), so every numeric claim below was reproduced in Python against the exact source formulas and is flagged as needing confirmation against a live build.
+- **Web research was mandatory** before judging instrument behaviour (§2, with URLs).
+- **Every finding is anchored as `path:line`.** Paths are relative to `OcsFFT_Solution/src/`.
+**Scope — 12 target files:**
+| File | Lines | Role |
+|---|---|---|
+| `OcsFFT.Core/Power/CurrentAnalysis.cs` | 558 | Current / inrush / burden / GUM |
+| `OcsFFT.Core/Power/RegulatorMetrics.cs` | 124 | Line/load reg, PSRR, startup |
+| `OcsFFT.Core/Health/DiodeMetrics.cs` | 194 | Shockley fit, leakage, Zener |
+| `OcsFFT.Core/Health/ImpedanceMetrics.cs` | 353 | Divider Z, RLC fit, SRF |
+| `OcsFFT.Core/Health/BatteryMetrics.cs` | 92 | DCIR, OCV, SoC |
+| `OcsFFT.Core/Signals/SimDataImporter.cs` | 260 | LTspice/CSV auto-detect |
+| `OcsFFT.Core/Signals/SimDataExporter.cs` | 255 | 9 export formats |
+| `OcsFFT.App/Views/LabExpansionHubWindow.xaml` | 644 | Tab 1 layout |
+| `OcsFFT.App/Views/LabExpansionHubWindow.xaml.cs` | 3003 | Tab 1 handlers, plotter, safety gates |
+**Reference (what "done right" looks like in this same repo):**
+`ImpedanceAnalyzerWindow.xaml.cs` (476 L), `FraAnalyzerWindow.xaml.cs` (304 L), `MeasurementSuiteWindow.xaml.cs` (2536 L), `Services/ScopeTapHub.cs` (1667 L), `Services/HardwareSweepRunner.cs`, `Services/BoardSession.cs`.
+---
+## 1. Executive Score & Gap Summary
+### 1.1 Scores
+| Layer | Pass 1 | Pass 2 | Verdict |
+|---|---|---|---|
+| Core math | 6.5 | 5.5 | Otsu, `FindCapacitance`, `ZenerVoltage`, `ReverseLeakageMean`, `ComputeZ` |
+| Core ↔ UI wiring honesty | 1.5 | 1.0 | 3 of 5 buttons build from literals; quality gate bypassed |
+| Chart UX | 2.0 | 1.5 | No cursor / zoom / log / Nyquist / calibration |
+| Feature breadth | 1.5 | 1.5 | 9 whole engines with 0 Tab-1 references |
+| Calibration / uncertainty | 3.0 | 3.0 | GUM RSS exists; no Type-A `s/√n`, no Welch–Satterthwaite k |
+| Export | 2.0 | 2.0 | `ExportMulti` drops channels 2..N in 4 of 9 formats |
+| Safety | 4.0 | 4.0 | Gate is theatre: 1 real checkbox vs 2 items, warnings never shown |
+| **Overall acceptance** | **3.0** | **2.5** | |
+### 1.2 Capability matrix — 3/32 = 9.4 %
+| Capability | Tab 1 | AD3 | Tek 370 | Bode 100 | PPK2 / Joulescope |
+|---|:---:|:---:|:---:|:---:|:---:|
+| Live dual CH1+CH2 acquisition | ✗ | ✓ | ✓ | ✓ | ✓ |
+| AWG / DAC stimulus control | ✗ | ✓ | ✓ | ✓ | ✓ |
+| Log-scale Bode | ✗ | ✓ | — | ✓ | — |
+| Nyquist / Cole–Cole | ✗ | ✓ | — | ✓ | — |
+| Log I–V (diode) | ✗ | ✓ | ✓ | — | — |
+| Cursors / zoom / pan | ✗ | ✓ | ✓ | ✓ | ✓ |
+| Open / Short / Load calibration | ✗ | ✓ | — | ✓ | — |
+| Multi-run golden-baseline mgmt | ✗ | — | — | — | ✓ |
+| HTML / Markdown / CSV test reports | ✗ | ✓ | ✓ | ✓ | ✓ |
+| GUM uncertainty budget | ~ | — | — | — | ~ |
+| **Total** | **3/32** | **72 %** | **69 %** | **63 %** | **63 %** |
+### 1.3 Headline findings
+1. **The math is mostly right; the plumbing is mostly fake.** Almost every base formula is correct (trapezoid, LSQ, Levenberg–Marquardt, Otsu, GUM-RSS, sine-fit, Touchstone, envelope pyramid) and is used *correctly elsewhere in this same repo*. Tab 1 simply does not use them.
+2. **3 of 5 buttons are literals.** Regulator (line/load reg + PSRR), DCIR, and the CAN burst stats are hard-coded numbers printed every run.
+3. **The 2 "live" paths cannot see the signal they claim to measure.** One is uncalibrated; the other has an **8.057 mA/LSB** resolution floor, which makes MCU sleep-current profiling (µA–mA) unobservable.
+4. **A correct quality gate exists and is bypassed.** `HealthEvaluator.Evaluate` refuses to score clipped / gapped / undersampled data — and Tab 1 calls it without the quality context, so it can never fire.
+---
+## 2. Web Research Benchmarks & Takeaways (with URLs)
+### 2.1 GUM / JCGM-100 uncertainty budgets
+- **U = k·u_c**, k = 2 ≈ 95 % — but **Student-t k (e.g. 1.77) when one Type-A term dominates**; a fixed k = 2 overstates coverage.
+- Standard budget: `cert/k + half-LSB/√3 + drift/√3 + s/√n` → **RSS**.
+- **Welch–Satterthwaite** for effective degrees of freedom ν_eff.
+- **ISO/IEC 17025 §7.8.4** governs how the result is reported (U, k, ν_eff, coverage).
+- *Implication for Tab 1:* `CurrentAnalysis.cs:500–503` does RSS but has no Type-A `s/√n` term and no ν_eff — so the printed U is a lower bound, not a budget.
+Sources:
+- UKAS M3003 (The Expression of Uncertainty in Measurement) — `ukas.com` (PDF)
+- `microprecision.com` — measurement-uncertainty explainer
+- `pcsprecision.com.au` — calibration-uncertainty guide
+### 2.2 Shunt burden, self-heating, and power profilers
+- **Joulescope JS220 / JS320 / JS110:** auto-ranged shunts (**6–7 ranges, 1 µs switching, ≤20–25 mV burden at 1 A**, 1111 Ω max) so range changes don't break the trace; **0.5 nA–10 A**, 2 Msps simultaneous V+I, computes P/E/Q.
+- **Nordic PPK2:** **200 nA–1 A over 5 ranges**, 100 kS/s, 8 digital markers, source/amp mode; the DUT sees **4.17 V vs 0.83 V depending on range**; both instant and windowed average are needed.
+- *Implication for Tab 1:* the current model assumes `AmpGain = 50` (`CurrentAnalysis.cs:41`) but the live path has **no amplifier at all** (`LabExpansionHubWindow.xaml.cs:500`) — a 50× understatement of uncertainty, and a 4.5-decade resolution gap vs the bench instruments.
+Sources:
+- `download.joulescope.com/products/JS220/...User's%20Guide.pdf`
+- `download.joulescope.com/.../JS320-K000/users_guide/...v1_3.pdf`
+- `joulescope.com`
+- `farnell.com/datasheets/3449681.pdf` (Nordic PPK2)
+- `haraldkreuzer.net` (PPK2 field notes)
+### 2.4 Curve tracer — Digilent AD2/AD3, Tek 370, ADI
+- **Analog Discovery 2/3:** scope is **single-ended**; differential current via **`(C1−C2)/R`**; analog I/O is **shared**, so Tracer / Scope / Wavegen / Network are **mutually exclusive**; ±5 V, 14-bit, 32 kSa.
+- **ADI curve-tracer note:** stair-step from CSV into the AWG; beta at peak Ic; **Vbe step-offset trim so Ib = 0 coincides with Ic = 0**.
+- **Tektronix 370:** 1-2-5 steps 50 mV–2 V, 1/10 steps/div, **pulsed step mode to limit dissipation**, steps at zero collector volts, and a published **capability envelope** (500 mA @≤10 V … 10 mA @40 V) rather than one current cap.
+- **Shockley model:** extract `Vf, n, Is, Rs`; plot **log I–V**; Zener knee from the reverse branch.
+- *Implication for Tab 1:* `DiodeMetrics.cs` fits Shockley but the UI never draws log I–V, never steps a family, and never applies the `(C1−C2)/R` differential law.
+Sources:
+- `instructables.com` — AD2 curve tracer
+- `digilent.com/reference/.../analog-discovery-3/start`
+- Analog Discovery 3 reference manual (PDF, via testequity)
+- `ez.analog.com/.../SA1122/...` (ADI curve-tracer note)
+- `w140.com/tekwiki/wiki/370`
+- Tek 370 manual `.../070-6064-00.pdf`; 370B service manual via tequipment
+### 2.5 Bode 100 / impedance analyzer
+- **O/S/L calibration moves the reference plane to the DUT.** Short delay default **50 ps** (0 s to subtract short L); Open C assumed 0; Load 50 Ω / 100 Ω; **Thru vs OSL are mutually exclusive**; **<0.1 dB / <0.5° after cal**.
+- Dual **|Z| + Phase Bode**, **Nyquist / Cole–Cole**, **ESR**, **SRF**, **Q**, **tan δ**, series vs parallel RLC.
+- *Implication for Tab 1:* `ImpedanceMetrics.cs` has the RLC fit and SRF interpolation, but the UI draws a **linear** |Z| vs index plot with no phase, no Nyquist, no O/S/L fixture, and a **reciprocal** divider law (§3.2).
+Source:
+- `picotest.com/.../Bode-100-User-Manual-ENU10060508.pdf`
+### 2.6 PSRR swept injection
+- **10 Hz–10 MHz log sweep, 401+ pts, −10 dBm, 10 dB attenuator, RBW 100 Hz**, **full-range cal including OUTPUT+CH1+CH2**, injector **15 Hz–5 MHz @≤3.25 V drop**, ripple ≤200 mVpp, **load applied only after Vout settles**.
+- *Implication for Tab 1:* PSRR is a **literal 22.87 dB** (`LabExpansionHubWindow.xaml.cs:666–669`) — no injection, no sweep, no calibration, no load-settle interlock.
+Sources:
+- Omicron `App_Note_PSRR_2_0.pdf`, `J2120A_Spec_Sheet.pdf`
+- Renesas `cm-408-...slg5100x-pmics`
+### 2.7 DCIR / battery pulse (IEC 61960) and coulomb counting
+- **DCIR = ΔV/ΔI**; **R0** from the instantaneous drop + **Rp** from the first seconds; **IEC 61960 = 10 s @0.2C then 1 s @1C**; comparable **only at fixed SoC / T / pulse**; **ACIR 1 kHz = ohmic only**; **30–60 min rest before OCV**.
+- OCV hysteresis and the **SoC-locked invariant**: a DCIR number is meaningless unless SoC, temperature and pulse shape are recorded with it.
+- *Implication for Tab 1:* DCIR is a **literal 0.0800 Ω** from a hard-coded −0.12 V / 1.5 A (`LabExpansionHubWindow.xaml.cs:561`) — no pulse, no SoC, no temperature, no rest.
+Sources:
+- NI `direct-current-internal-resistance.html`
+- `iestbattery.com/battery-dcir-testing-methods/`
+- `maccor.com/.../pulse-testing-for-battery-research.html`
+---
+## 3. Verified Bugs / Edge Cases / Fake-Synthetic Paths (path:line)
+### 3.1 🔴 CRITICAL — feature-name mismatch kills peak / min / p2p
+`CurrentAnalysis.cs:173,174,175` reads `"abs_peak"`, `"min"`, `"peak_to_peak"`. `TimeDomainFeatures.cs:64–68` emits `"mean"`, `"std"`, `"rms"`, `"peak"`, `"p2p"`. `FeatureSet` is exact-match only (`FeatureModels.cs:60–61` `StringComparer.Ordinal`; `FeatureExtractor.cs:42–60` `Add`/`TryGet`, `AddInvalid` for non-finite).
+**Consequence:** `PeakAmps`, `MinAmps`, `PeakToPeakAmps` are **permanently NaN**, and the burden ≥5 % warnings at `CurrentAnalysis.cs:462` and `:465` are **dead** (NaN comparisons are false). The only correct usage in the whole repo is `LabExpansionHubWindow.xaml.cs:1757` (`"p2p"`).
+### 3.2 🔴 CRITICAL — `ComputeZ` implements the reciprocal law
+`ImpedanceMetrics.cs:43` implements `Rref·(V1/V2 − 1)` = **`Rref²/Z`**. Reproduced in Python: **200 Ω for a true 50 Ω** (Rref = 100 Ω), **4545 Ω for a true 2.2 Ω**. The test fixture `LabExpansionPhaseBTests.cs:109–111` encodes the same wrong topology, so **the test locks the bug in**. `RecommendRref:79–80` additionally clamps to [10 Ω, 10 kΩ].
+### 3.3 🔴 CRITICAL — regulator results are literals
+`LabExpansionHubWindow.xaml.cs:666–669`: line regulation **0.4000 %/V**, load regulation **0.4841 %**, PSRR **22.87 dB** — identical on every run. `RegulatorMetrics.LineRegulationPct` / `LoadRegulationPct` / `PsrrDb` exist and are correct; they are never called from Tab 1.
+### 3.4 🔴 CRITICAL — DCIR is a literal
+`LabExpansionHubWindow.xaml.cs:561`: DCIR ≡ **0.0800 Ω**, derived from a hard-coded −0.12 V / 1.5 A. No pulse, no SoC, no temperature, no rest (§2.7).
+### 3.5 🔴 CRITICAL — diode leakage is negative; Zener knee is wrong
+- `DiodeMetrics.cs:158`: reverse leakage = **−2510 µA** (correct value **0.000 µA**). The sign and magnitude are both wrong — the mean is taken over a band that includes forward conduction.
+- `DiodeMetrics.cs:171`: Zener knee **5.2123 V** vs the true **5.0887 V** knee. The scan direction is wrong (it walks the wrong way along the reverse branch).
+- `DiodeMetrics.cs:97–98`: `hiI = max(loI*10, maxI*0.4)` biases the fit window and there is **no R² gate**, so a bad fit is reported as a good one.
+- `ThermalVoltageAt25C` = **300.00 K** (k·T/q = 0.02585199 V) instead of 298.15 K (0.025693 V) — a 0.6 % systematic on every `n` and `Is`.
+- `DiodeMetrics.cs:47` vs `:48`: reference inconsistency between the two thermal-voltage paths.
+### 3.6 🟠 HIGH — `StartupMetrics` hides undershoot
+`RegulatorMetrics.StartupMetrics:82–123`:
+- `:101` `Math.Max(0, …)` **hides undershoot** — a startup that dips below the band reports 0 % undershoot.
+- `:100` the tolerance band is centred on `vNominal`, **not on `FinalSteadyVolts`**, so a regulator that settles 3 % low is judged against the wrong centre.
+- `:107–113` `Settled` is a **last-excursion test**, not a true settle (it does not require the signal to stay in-band for a dwell time).
+### 3.7 🟠 HIGH — impedance fit: dead phase, marker mismatch, off-resonance Q
+`OnRunImpedanceFit` (`LabExpansionHubWindow.xaml.cs`):
+- `:712` / `:721` — `zPhase` is computed and then **never used** (dead).
+- The plot marker is an **argmin over the sampled grid** while the printed SRF comes from `FindSrfHz` interpolation — **10 700 Hz vs 10 709 Hz** on the same run.
+- `:756` — `Q@100 Hz = 154` is reported **off-resonance** (Q is only meaningful at SRF).
+- `:469–477` — a canvas resize **drops the guides/markers** (they are not re-drawn).
+### 3.8 🟠 HIGH — `SimDataImporter.AutoDetect` mis-detects and is untested
+- `SimDataImporter.cs:75` — `minC == maxC && minC > bestCols` leaves the default `" "` delimiter on ragged LTspice files.
+- `SimDataImporter.cs:88–92` — sets `XColumn = 0, YColumn = 1` with **no column picker**, so a 3-column file silently drops a channel.
+- `WarningLines` is populated and **never read** by any UI.
+- `LabExpansionPhaseCTests.cs:245–251` — coverage is only `HexColumn` + `ImportVivadoFirOutput`; **`AutoDetect` is untested**.
+### 3.9 🟠 HIGH — the safety gate is theatre
+- `battVolts` is read and **never used**.
+- `:461` — `CheckedItems = Count` (the count of items, not the count of *checked* items).
+- `LabExpansionHubWindow.xaml:63` — `DividerFuseCheck` is **`IsChecked="True"` by default**, i.e. the >3.3 V fuse warning is pre-consented.
+- Only **1 real checkbox** exists vs **2 items** in `LabExpansion.cs:155–170`.
+- `MandatoryWarnings` is computed and **never shown**.
+### 3.10 🟡 MEDIUM — export hard-codes fs and mixes units
+`LabExpansionHubWindow.xaml.cs:863–869` writes `fs = 20000` regardless of the actual capture, and the payload may be A, mA, Ω, V or % depending on which button ran last (§6.7).
+### 3.11 🟡 MEDIUM — 15 dead results and 9 dead engines
+**Computed and discarded:** `States`, `Burden.Warnings`, `OffsetDrift`, `Inrush.Note`, `RequiresExternalBuffer`, `FindTanDeltaAtIndex`, `SohProxyPct`, `IsRested`, … (15 total).
+**Whole engines with 0 Tab-1 references:** `PowerProfiler`, `PowerCompare`, `BatteryLife`, `SwitchingPowerAnalysis`, `EfficiencyAnalysis`, `PowerCompliance`, `SwitchingEventDetection`, `PowerProfileTrace`, `PowerCaptureGuard`. (`PowerCaptureGuard` is used by `PolyPhaseAnalyzerWindow`, `PowerAnalyzerWindow`, `PowerProfilerWindow`, `SwitchingEventDetection`, `SwitchingPowerAnalysis`, `AcPowerCancellationTests` — **0 uses in LabExpansionHub**.)
+### 3.12 ✅ Verified correct (stated explicitly)
+- Trapezoid charge / energy — `CurrentAnalysis.cs:163`, `:167`
+- C/3.6 → mAh `:195`, J/3.6 → mWh `:197` (both conversions verified correct)
+- Tau fit `−1/slope` + 90→10 % window + R² gate — `:264`, `:282`, `:288`
+- 1.4826·MAD — `:225`
+- Otsu — `:381–397` (but see §6.5 for the two residual errors)
+- GUM RSS — `:500–503`
+- `LineRegulationPct` / `LoadRegulationPct` / `PsrrDb` — correct, just unused
+- `FitRlcSeries` Levenberg–Marquardt — converges in 5 iterations to **2.200 Ω / 47.000 µH / 4.7000 µF** from a 38.38 µH start
+- `FindSrfHz` interpolation — correct
+- `SimDataExporter` 9 formats + two's-complement masking — correct (but see §6.6)
+- `FraAnalyzer` 3-parameter sine fit — `:155–156`
+- `HardwareSweepRunner` lockstep flush — `:150–170`
+- `ImpedanceDivider` ill-conditioning refusal — `:52`
+---
+## 4. Detailed Gap Analysis vs Real Instruments & Master Prompts
+### 4.1 Why Tab 1 is ~5–9 % of a real lab
+The master-prompt expectation for a "power, health & components" tab is a bench instrument: dual-channel live acquisition, stimulus control, calibrated fixtures, log/Nyquist plots, cursors, baselines, and engineering reports. Tab 1 has **none of these wired** — it has the *math* for several of them, in other files, unused.
+### 4.2 Missing capabilities (each with the existing-but-unused asset)
+| Missing capability | Asset that already exists | Where |
+|---|---|---|
+| Dual-channel live CH1+CH2 from `ScopeTapHub` | `SnapshotLatestForMeasurement` pair read | `ScopeTapHub.cs:533`; pattern at `MeasurementSuiteWindow.xaml.cs:335–366` |
+| AWG / DAC stimulus control | `SetDacWaveform`, `SetDacStop`, `SetDacSync` | `ScopeTapHub.cs:1487`, `:1556`, `:1584` |
+| Log-scale Bode / Nyquist / log I–V | `SimpleLineChart.SetAxisStyle`, `SetParametricData` | `SimpleLineChart` L3077, L910 |
+| Cursors / zoom / pan | `SetCursors`, `SetRegionMarkers`, `SetPointMarkers`, `SetHorizontalGuides`, `EnableMouseDragPan` | L3250, L2838, L2621, L2924, L3867 |
+| Open / Short / Load calibration | `CalTable` | L207/298/308/484/503 |
+| Multi-run golden-baseline mgmt | `HealthEvaluator.BuildBaseline`, `BaselineJson` | `HealthEvaluator.cs:19`, `BaselineJson.cs:16` |
+| HTML / Markdown / CSV test reports | `HtmlReport.FromRun` | L36 |
+| Engineering tick labels | `AxisTickStyle` / `EngineeringLabelProvider` | `EngineeringLabelProvider.cs:34–52` |
+Tab 1 instead uses its own `DrawXyPlot` (linear, no cursors, no log, no pan/zoom) and a single-channel `SelectedScopeChannelIndex()` — **9 uses, 0 `Channels[1]` reads in Tab 1**.
+### 4.3 The reference windows that do it right
+`ImpedanceAnalyzerWindow.xaml.cs` (476 L), `FraAnalyzerWindow.xaml.cs` (304 L) and `MeasurementSuiteWindow.xaml.cs` (2536 L) already implement log-decade axes, pan/zoom and calibrated hardware sweeps. Tab 1 re-implements a weaker subset instead of reusing them.
+---
+## 5. Concrete Implementation Spec (P0–P9)
+### P0 — Fix the math (1 day, pure math, no UI risk)
+1. `CurrentAnalysis.cs:173,174,175` — read `"peak"`, `"p2p"` (and add `"min"` to `TimeDomainFeatures.cs:64–68`, or read the correct key).
+2. `ImpedanceMetrics.cs:43` — `Z = Rref·V2/(V1−V2)`; fix the fixture `LabExpansionPhaseBTests.cs:109–111` to match.
+3. `DiodeMetrics.cs:158` — restrict the leakage band to the reverse branch; `:171` — scan the Zener knee in the correct direction; add an R² gate at `:97–98`; set `ThermalVoltageAt25C` to 298.15 K.
+4. `RegulatorMetrics.StartupMetrics` — report signed undershoot (`:101`), centre the band on `FinalSteadyVolts` (`:100`), require a dwell for `Settled` (`:107–113`).
+5. `CurrentAnalysis.cs:373/:398/:401` — Otsu de-quantisation and hysteresis (§6.5).
+### P1 — Replace the plotter
+Delete `DrawXyPlot`; adopt `SimpleLineChart` (`SetAxisStyle`, `SetParametricData`, `SetCursors`, `SetRegionMarkers`, `SetPointMarkers`, `SetHorizontalGuides`, `EnableMouseDragPan`). Add log-frequency and log-magnitude axis styles and a Nyquist (parametric) mode.
+### P2 — `ComponentCaptureSession`
+Wrap `HardwareSweepRunner.RunCalibratedSweep`; read the CH1+CH2 pair via `ScopeTapHub.SnapshotLatestForMeasurement` (`ScopeTapHub.cs:533`, pattern at `MeasurementSuiteWindow.xaml.cs:335–366`); apply `CalTable.ApplyAdcInPlace`. Every Tab-1 run becomes a calibrated, dual-channel capture with a provenance header.
+### P3 — Curve tracer
+Differential current `I = (Ch1 − Ch2)/R`; stepped families; pulsed stepping to limit dissipation (Tek 370 model, §2.4); a buffer banner when `RequiresExternalBuffer` is set (today the engine warns and the UI discards it); log I–V plot.
+### P4 — O/S/L fixture store
+`Z = Zstd·(H − Hopen)/(Hshort − H)`; log Bode + Nyquist; ESR / SRF / Q / tan δ; series vs parallel RLC selection.
+### P5 — PSRR sweep via `FraAnalyzer`
+Log sweep 10 Hz–10 MHz, 401+ pts, −10 dBm, 10 dB attenuator, RBW 100 Hz, full-range cal including OUTPUT+CH1+CH2, load applied only after Vout settles (§2.6).
+### P6 — GUM v2
+Add the Type-A `s/√n` term, Welch–Satterthwaite k, and INL / Vref / tempco terms; report U, k, ν_eff per ISO/IEC 17025 §7.8.4.
+### P7 — `RunRecord` + comparison + HTML report
+Persist every run (conditions, fs, units, calibration label); a comparison DataGrid across runs; `HtmlReport.FromRun` (L36) for the engineering test report.
+### P8 — Real safety checklist
+Wire `MandatoryWarnings` to the UI; make `DividerFuseCheck` unchecked by default (`xaml:63`); use `battVolts`; count *checked* items (`:461`).
+### P9 — Importer column picker
+Expose `XColumn`/`YColumn` and the delimiter in the UI; surface `WarningLines`; add `AutoDetect` tests.
+**Definition of Done:** ≥ **24/32** on the capability matrix (§1.2), with every printed number traceable to a calibrated capture.
+---
+## 6. Pass 2 — New Findings (numeric edges & lost data paths)
+### 6.1 🔴 CRITICAL — the live CH1+shunt path cannot see 200 nA–5 mA
+The GUM model assumes **AmpGain = 50** (`CurrentAnalysis.cs:41`), but the live UI path has **no amplifier** — raw voltage is divided directly (`LabExpansionHubWindow.xaml.cs:500`). Computed resolution:
+| Chain | 1 LSB | Minimum resolvable current |
+|---|---|---|
+| 12-bit, fs 3.3 V, R = 0.1 Ω (**current UI path**) | 0.8057 mV | **8.057 mA** |
+| 16-bit, R = 0.1 Ω | 0.0504 mV | **0.504 mA** |
+| 12-bit with 50× amp (GUM model) | — | **0.161 mA** |
+Consequences:
+1. **`InrushMinDeltaAmps = 5.0e-3` (`CurrentAnalysis.cs:35`) is below one LSB** — exactly **0.621 LSB**. Even with an ideal signal, the inrush threshold sits inside ADC quantisation noise.
+2. **`StateSplit` is meaningless on the real path.** The hysteresis on the tool's own capture is **0.0587 A** — **39 % of the 0.150 A sleep level**. No state can be reported between **0.464 A and 0.582 A**.
+3. **Direct contradiction with the benchmarks:** PPK2 reaches **200 nA** and Joulescope **0.5 nA** (§2.2). The current 8 mA floor is **4.5 decades** away, and nothing says so.
+**Design fix:**
+- Read the unit from the channel's configured units (`ScopeTapHub.SetChannelUnits` → `UnitOf()`, `ScopeTapHub.cs:1202`, `:826`) and stop dividing by the shunt when the unit is already `A` (today `LEH:498–502` guesses with a string compare).
+- **Display the resolution floor live:** `Resolution: 8.06 mA/LSB (12-bit, 0.1 Ω, no amp)`, and if `InrushMinDelta < 2 LSB` show a red banner: *"inrush threshold is below two ADC counts; result is not valid"*.
+- Make `AmpGain` either come from calibration or be 1 — not a default 50 that understates uncertainty 50×.
+### 6.2 🔴 CRITICAL — the `HealthEvaluator` quality gate never runs
+`HealthEvaluator.Evaluate` has a complete quality gate: stream gaps, clipping/rail, low SNR, low sample count, **undersampling** (`HealthEvaluator.cs:113–154`). If any flag is set, the verdict becomes `Unknown` and **no score is published** (`:147–154`) — exactly the right behaviour.
+But `LabExpansionHubWindow.xaml.cs:984` calls it as:
+```csharp
+Verdict v = HealthEvaluator.Evaluate(baseline, fsTest);   // no quality, no options
+```
+So `quality` is always the default `new HealthQualityContext()` (`HealthEvaluator.cs:109`): all counters zero, `SnrDb = NaN`, `MinSamples = 64` (`HealthModels.cs:76–85`). **The gate can never fire.** In the same file the author already knows where this data comes from — `ScopeTapHub.FrontEndOf(chIdx)` is called at `:1973`, and `ScopeChannel` exposes `GapSeq` / `LastWireGapSamples` / `LateFeedSamplesRefused` (`ScopeTapHub.cs:232`, `:240`, `:283`). None of it reaches `Evaluate`.
+**Consequence:** a clipped capture, or one with 2 wire gaps, or `fs = 20 kHz` on a 1 kHz tone (`fs < 10·domFreq` → undersampled flag), gets a **Pass** and is drawn green (`LEH:997`).
+**Fix (5 lines):**
+```csharp
+var q = new HealthQualityContext {
+    StreamGapCount = ch.GapSeq,
+    StreamLostSamples = ch.LastWireGapSamples + ch.LateFeedSamplesRefused,
+    ClippedFraction = MeasureClippedFraction(testSig, 3.3),   // |v| >= 0.99*fs
+    RailSaturated = maxAbs >= 0.995 * 3.3,
+    SnrDb = dspSnr, MinSamples = 256
+};
+Verdict v = HealthEvaluator.Evaluate(baseline, fsTest, q, options);
+```
+And distinguish `Unknown` ("validation refused") from `Fail` — today `:997` makes only `Pass` green and everything else red, so `Unknown` and `Fail` share a colour.
+### 6.3 🟠 HIGH — five Tab-1 handlers are not exception-safe
+None of `OnRunCurrentHealth` / `OnRunDiodeTracer` / `OnRunRegulatorLab` / `OnRunImpedanceFit` / `OnRunBusHealth` has a try/catch (the only `catch` in the Tab-1 range is at `:841`, and it belongs to import). Real throw paths exist:
+| Throw | Location | Real trigger |
+|---|---|---|
+| `ArgumentOutOfRangeException("sampleRateHz")` | `CurrentAnalysis.cs:135` | Header with `SampleRateHz = 0` |
+| `ArgumentException("Need at least 4 samples.")` | `CurrentAnalysis.cs:134` | 1–3 sample snapshot |
+| `ArgumentException("Non-finite current sample…")` | `CurrentAnalysis.cs:145` | NaN in the ring |
+| `ArgumentException("Need at least 2 matching Vin/Vout points.")` | `RegulatorMetrics.cs:34` | — |
+| `ArgumentOutOfRangeException("vOut")` | `DiodeMetrics.cs` (`Validate`) | Short array |
+`App.xaml.cs:372–377` catches them, logs, and writes a `CrashWatch` report — but the **previous `CurrentHealthOutput` is never cleared**, so the tool sits in an unknown state; and if 5 faults land in 10 s the storm gate (`App.xaml.cs:393–398`) **stops the active run**. One bad header can put the whole scope to sleep.
+**Fix:** wrap each of the five handlers in `try { … } catch (Exception ex) { CurrentHealthOutput.Text = "تحلیل رد شد: " + ex.Message + "\nهیچ عددی منتشر نشد."; return; }` and **clear the previous verdict** so a stale result cannot survive.
+### 6.4 🟠 HIGH — `BuildBaseline` double-counts golden runs
+`LEH:896` and `:964` call `BuildBaseline` without `conditions`, so `BaselineConditions.SampleRateHz = 0` and `ChannelUnit = "V"` (`HealthModels.cs:40–46`). `BaselineJson` **persists** these (`BaselineJson.cs:48–52`) but `Deserialize` never validates them — a baseline with fs = 0 loads as valid, and `fs_test ≠ fs_baseline` is never checked. Comparing z-scores across two sample rates is meaningless.
+Worse: **`GoldenRunCount` is the list length, not the number of valid runs** (`HealthEvaluator.cs:30` = `goldenRuns.Count`, while `:34` and `:42` skip `null` entries with `continue`). Meanwhile `MinGoldenRuns = 5` (`HealthModels.cs:89`) and the UI builds a baseline with **3** samples at `:895` and announces "ready for Health Verdict" at `:900` — so a 3-sample baseline is built with a success message, and every subsequent verdict returns `insufficient-baseline(3<5)` → `Unknown`.
+### 6.5 🟡 MEDIUM — Otsu has two simultaneous errors
+`CurrentAnalysis.cs:381–397`:
+1. **Bins and threshold use different divisors.** Bins are computed with `(bins − 1)` (`:373`: `floor((v−min)/span * (bins−1))`) but the threshold is reconstructed with `/bins` (`:398`: `min + (bestSplit + 0.5)/bins * span`). Computed threshold-position error: **−0.454 % to +0.554 % of span** for `s = 20` and `s = 10`. With span = 1.1734 A that is **±6.5 mA** — the same order as `InrushMinDeltaAmps`.
+2. **Hysteresis is relative to the full span, not to the level.** `:401`: `hyst = 0.05 * span`. Because `span` is set by the inrush peak (1.17 A vs a 0.15 A sleep level), hysteresis becomes **39 % of the sleep level**. Correct: `hyst = 0.05 * (highMean − lowMean)`, or hysteresis relative to the distance between the two modes.
+**Fix:** `min + (bestSplit − 0.5)/(bins − 1) * span` for the lower edge of bin `bestSplit`, and hysteresis from the mode distance.
+### 6.6 🟡 MEDIUM — `SimDataExporter.ExportMulti` silently drops channels 2..N
+`SimDataExporter.cs:95, 114, 125, 134, 147` all use `channels[0]` — in `VhdlArray`, `VerilogMemory`, `CHeaderArray`, `HexColumn`. But the signature is `ExportMulti(double[][] channels, …)` (`:62`) and it validates that all channels have identical length (`:69–73`) — i.e. **it accepts the multi-channel contract and violates it in 4 of 9 formats**. For the CH1+CH2 path proposed in §5.2 this is a real trap: the user passes two channels, gets a VHDL file with one array, and no error or warning.
+**Fix:** either `throw ArgumentException("VHDL/Verilog/C-header/hex export is single-channel; …")` when `chCount > 1`, or inject the channel name into the symbol.
+### 6.7 🟡 MEDIUM — the export path does not know what it is exporting
+`OnExportSimData` (`LEH:847–873`) works on `_lastPowerY`, which in turn is: amps (`:534`), milliamps (`:626`), ohms (`:738`), volts (regulator, `:676`), or CAN error % (`:787`). One click can write "14 |Z| samples in ohms" with a 20 kS/s time axis into a file named `ocsfft_waveform.csv`. No `quantity`, no `unit`, no real `fs`.
+**Minimum fix:** keep a `PowerPlotKind { Amps, MilliAmps, Ohms, Volts, Percent }` next to `_lastPowerTitle` (fields at `:83–84`), set it in each `DrawXyPlot`, and write a header on export: `# quantity=z_mag unit=ohm n=14 fs=n/a (frequency sweep)`.
+---
+## 7. Final Verdict
+| Layer | Pass 1 | Pass 2 | Verdict |
+|---|---|---|---|
+| Core math | 6.5 | 5.5 | Otsu, `FindCapacitance`, `ZenerVoltage`, `ReverseLeakageMean`, `ComputeZ` |
+| Core ↔ UI wiring | 1.5 | 1.0 | 3 of 5 buttons from literals; quality gate bypassed |
+| Measurement experience | 2.0 | 1.5 | No cursor / zoom / log / Nyquist / calibration |
+| **Overall acceptance** | **3.0** | **2.5** | |
+**Two closing sentences:**
+1. **The problem is not math, it is plumbing.** Almost every base formula is correct and is used correctly elsewhere in this repo. Tab 1 simply does not use them.
+2. **The tool simulates more than it measures.** Of 5 buttons, 3 build from literals; of the 2 "live" paths, one is uncalibrated and one has an 8 mA resolution floor — which makes MCU low-power profiling unobservable. Until these two are fixed, every number Tab 1 prints should be labelled **"demo"**.
+---
+*End of report. Read-only audit — no repository file was modified. Branch `arena/7e2eaad3-projech-ocsfft` @ `0d739e9` left untouched.*
+
+
+
+
+                   
+
+
+
+
+
+
+
+
+

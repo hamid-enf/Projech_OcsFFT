@@ -1,0 +1,47 @@
+<!-- =====================================================================
+     Enf.OcsFFT · App / Views / DashboardWindow.xaml
+     ·····································································
+     R164 (Epoch 4.7, gap C2): the SERIAL DASHBOARD — name=value frames
+     from the console's RX stream as live charts on the workbench chart
+     stack (the Serial Studio gap). The window is a VIEW of the shared
+     SerialTapHub.Dashboard engine (fed from the same tap as the scope's
+     serial-tap channels); it owns no parser of its own. Channels map to
+     the chart's 7 lines in FIRST-SEEN order; the X axis is the sample
+     index (one frame per x unit).
+     ===================================================================== -->
+<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.DashboardWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting"
+        Title="Serial Dashboard — name=value frames"
+        Width="840" Height="540"
+        WindowStartupLocation="CenterOwner"
+        Style="{DynamicResource WindowStyle}">
+    <Grid Margin="10">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <TextBlock Grid.Row="0" TextWrapping="Wrap" Margin="0,0,0,8"
+                   Foreground="{DynamicResource Brush.TextDim}"
+                   Text="Live from the console RX stream — one frame per line, comma-separated name=value pairs (e.g. temp=23.5,hum=55). Channels map to chart lines 1..7 in first-seen order; X = the sample index." />
+        <charting:SimpleLineChart x:Name="Chart" Grid.Row="1" MinHeight="220" />
+            <charting:ZoomToolbar x:Name="ChartZoomBar" Grid.Row="1"
+                                  HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,8,8,0" />
+        <ListBox x:Name="ChannelList" Grid.Row="2" Height="110" Margin="0,8,0,0"
+                 FontFamily="Consolas" FontSize="11" />
+        <Grid Grid.Row="3" Margin="0,8,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Name="CounterText" VerticalAlignment="Center"
+                       Foreground="{DynamicResource Brush.TextDim}" Text="no frames yet" />
+            <Button Grid.Column="1" Content="IEEE 1451 Telemetry Demo (AD)" MinWidth="175" Margin="0,0,8,0" Click="OnRunTelemetryDemoAd" />
+            <Button Grid.Column="2" Content="Clear" MinWidth="76" Click="OnClear" />
+        </Grid>
+    </Grid>
+</Window>

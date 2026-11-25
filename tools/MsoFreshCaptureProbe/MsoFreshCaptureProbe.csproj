@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net472</TargetFramework>
+    <LangVersion>7.3</LangVersion>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../OcsFFT_Solution/src/OcsFFT.Core/OcsFFT.Core.csproj" />
+    <ProjectReference Include="../../OcsFFT_Solution/src/OcsFFT.Transport/OcsFFT.Transport.csproj" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.App/Services/ScopeTapHub.cs" Link="ScopeTapHub.cs" />
+  </ItemGroup>
+</Project>

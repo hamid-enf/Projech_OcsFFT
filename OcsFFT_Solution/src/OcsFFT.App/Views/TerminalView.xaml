@@ -1,0 +1,72 @@
+﻿<UserControl x:Class="Enf.OcsFFT.App.Views.TerminalView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Terminal toolbar -->
+        <Border Grid.Row="0" Background="{DynamicResource Brush.Surface}"
+                BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,0,0,1" Padding="8,4">
+            <DockPanel LastChildFill="False">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <Button Content="Copy" Click="OnCopy" ToolTip="Copy the selection (Ctrl+C)" />
+                    <Button Content="Copy all" Margin="4,0,0,0" Click="OnCopyAll" ToolTip="Copy the whole session text" />
+                    <Button Content="Clear" Margin="4,0,0,0" Click="OnClear" ToolTip="Clear the terminal (Ctrl+L)" />
+                    <Button Content="Save…" Margin="4,0,0,0" Click="OnSaveMenu" ToolTip="Save the session">
+                        <Button.ContextMenu>
+                            <ContextMenu>
+                                <MenuItem Header="Text (.txt)…" Click="OnSaveTxt" />
+                                <MenuItem Header="CSV (timestamp, direction, text, hex)…" Click="OnSaveCsv" />
+                                <MenuItem Header="Raw binary (.bin)…" Click="OnSaveBin" />
+                            </ContextMenu>
+                        </Button.ContextMenu>
+                    </Button>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="View" Style="{StaticResource HeaderLabel}" />
+                    <ComboBox x:Name="ModeCombo" MinWidth="110" VerticalAlignment="Center"
+                              SelectionChanged="OnModeComboChanged"
+                              ToolTip="How received bytes are rendered">
+                        <ComboBoxItem Content="ASCII / Text" Tag="ascii" />
+                        <ComboBoxItem Content="Hex" Tag="hex" />
+                        <ComboBoxItem Content="Hex + ASCII" Tag="both" />
+                    </ComboBox>
+                    <CheckBox x:Name="TimestampCheck" Content="Timestamps" Margin="10,0,0,0"
+                              Checked="OnTimestampChanged" Unchecked="OnTimestampChanged"
+                              ToolTip="Prefix every line with its arrival time" />
+                    <CheckBox x:Name="AutoScrollCheck" Content="Auto-scroll" Margin="10,0,0,0"
+                              Checked="OnAutoScrollChanged" Unchecked="OnAutoScrollChanged"
+                              ToolTip="Follow new output; pauses automatically when you scroll up" />
+                    <TextBlock x:Name="BufferLabel" Margin="14,0,0,0" VerticalAlignment="Center"
+                               Foreground="{DynamicResource Brush.TextFaint}" FontSize="11" Text="" />
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- Terminal surface -->
+        <Border Grid.Row="1" Background="{DynamicResource Brush.Input.Background}"
+                BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,0,1,0">
+            <RichTextBox x:Name="Output"
+                         IsReadOnly="True"
+                         IsUndoEnabled="False"
+                         IsDocumentEnabled="False"
+                         VerticalScrollBarVisibility="Auto"
+                         HorizontalScrollBarVisibility="Auto"
+                         FontFamily="Consolas"
+                         FontSize="12"
+                         ContextMenuOpening="OnContextMenuOpening">
+                <RichTextBox.ContextMenu>
+                    <ContextMenu>
+                        <MenuItem Header="Copy" Click="OnCopy" InputGestureText="Ctrl+C" />
+                        <MenuItem Header="Select all" Click="OnSelectAll" InputGestureText="Ctrl+A" />
+                        <Separator />
+                        <MenuItem Header="Clear terminal" Click="OnClear" InputGestureText="Ctrl+L" />
+                    </ContextMenu>
+                </RichTextBox.ContextMenu>
+            </RichTextBox>
+        </Border>
+    </Grid>
+</UserControl>

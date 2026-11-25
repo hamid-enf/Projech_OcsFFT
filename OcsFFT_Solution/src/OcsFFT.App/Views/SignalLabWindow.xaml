@@ -1,0 +1,1560 @@
+<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.SignalLabWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:Enf.OcsFFT.App.Controls"
+        Title="Signal Lab — Dual-Channel Waveform Studio · Math · STM32H743 PA4/PA5 DAC"
+        Width="1360" Height="800" MinWidth="1020" MinHeight="620"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="True"
+        Style="{DynamicResource WindowStyle}">
+    <Grid Margin="10">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- R71 / R179: clean top header — Left Signal Editor toggle + dock controls on the left,
+             Right Hardware DAC / Capture Dock toggle on the right. -->
+        <DockPanel Grid.Row="0" Margin="0,0,0,8" LastChildFill="False">
+            <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+                <Button x:Name="EditorPanelToggle" MinWidth="112" MinHeight="30" Click="OnToggleEditorPanel"
+                        Content="&#10005; Signal Editor" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}"
+                        ToolTip="Show / hide the Signal 1 &amp; Signal 2 synthesis studio panel." />
+                <TextBlock Text="Dock:" VerticalAlignment="Center" Margin="10,0,4,0"
+                           Foreground="{DynamicResource Brush.TextDim}" />
+                <Button x:Name="EditorDockLeftButton" MinWidth="34" MinHeight="30" Click="OnDockEditorLeft"
+                        Content="&#9664;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}" ToolTip="Dock the editor panel LEFT" />
+                <Button x:Name="EditorDockRightButton" MinWidth="34" MinHeight="30" Margin="3,0,0,0" Click="OnDockEditorRight"
+                        Content="&#9654;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}" ToolTip="Dock the editor panel RIGHT" />
+                <Button x:Name="EditorDockTopButton" MinWidth="34" MinHeight="30" Margin="3,0,0,0" Click="OnDockEditorTop"
+                        Content="&#9650;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}" ToolTip="Dock the editor panel TOP" />
+                <Button x:Name="EditorDockBottomButton" MinWidth="34" MinHeight="30" Margin="3,0,0,0" Click="OnDockEditorBottom"
+                        Content="&#9660;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}" ToolTip="Dock the editor panel BOTTOM" />
+            </StackPanel>
+            <Button DockPanel.Dock="Right" x:Name="OutputDockToggle" MinWidth="148" MinHeight="30" Click="OnToggleOutputDock"
+                    Content="&#10005; Output &amp; Capture" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}"
+                    ToolTip="Show / hide the right-side STM32H743 DAC Output, Capture/File &amp; Audio Audition dock." />
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
+                <CheckBox x:Name="Aa3TwinCheck" Content="Offline Twin" IsChecked="True" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource Brush.Text}" />
+                <CheckBox x:Name="Aa3FaultCheck" Content="Fault" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource Brush.Text}" />
+                <Button Content="IEEE 1241 Lab Twin (AA3)" MinHeight="30" Padding="9,0" Click="OnRunSigLabAa3Twin"
+                        Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+            </StackPanel>
+        </DockPanel>
+
+        <!-- Outer 3-column workspace: [5x5 Editor+Preview (*)] [Splitter] [Right Output & Capture Dock (328)] -->
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition x:Name="RightStudioSplitCol" Width="Auto" />
+                <ColumnDefinition x:Name="RightStudioCol" Width="328" />
+            </Grid.ColumnDefinitions>
+
+        <!-- ==================== R71: 5x5 dock grid ====================
+             [dockL][splitL][FILL][splitR][dockR] x [dockT][splitT][FILL][splitB][dockB];
+             the preview chart is ALWAYS the centre cell; the editor docks to any side. -->
+        <Grid Grid.Column="0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition x:Name="DockLeftCol" Width="356" />
+                <ColumnDefinition x:Name="DockLeftSplitCol" Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition x:Name="DockRightSplitCol" Width="0" />
+                <ColumnDefinition x:Name="DockRightCol" Width="0" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition x:Name="DockTopRow" Height="0" />
+                <RowDefinition x:Name="DockTopSplitRow" Height="0" />
+                <RowDefinition Height="*" />
+                <RowDefinition x:Name="DockBottomSplitRow" Height="0" />
+                <RowDefinition x:Name="DockBottomRow" Height="0" />
+            </Grid.RowDefinitions>
+
+        <!-- ==================== LEFT: editor (dockable) ==================== -->
+        <Border x:Name="EditorPanel" Grid.Row="2" Grid.Column="0"
+                Background="#FF232329" BorderBrush="#FF3A3A42" BorderThickness="1"
+                CornerRadius="3" Visibility="Visible">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="6">
+
+                <GroupBox Header="PRESET LIBRARY">
+                    <StackPanel>
+                        <!-- R76 (stage 7.2): RECIPE CHIPS — one click loads a
+                             preset (was: open combo, pick, press Load). The
+                             chips are built from the preset catalogue, so
+                             they can never drift from it. -->
+                        <WrapPanel x:Name="PresetChipPanel" />
+                        <TextBlock x:Name="PresetDescription" FontSize="11" Margin="0,6,0,0" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                    </StackPanel>
+                </GroupBox>
+
+                <GroupBox Header="SIGNAL DEFINITION &amp; DUAL-CHANNEL SWITCHBOARD" Margin="0,10,0,0">
+                    <StackPanel>
+                        <!-- R181: Cohesive, symmetrical 2x2 Instrument Dual-Channel Switchboard
+                             (eliminates uneven button widths and ragged wrapping; zero ToggleButtons). -->
+                        <Border Background="#FF161820" BorderBrush="#FF2E3342" BorderThickness="1"
+                                CornerRadius="5" Padding="8,7" Margin="0,0,0,10">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,7">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Ellipse Width="7" Height="7" Fill="#FF7AC820" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                    <TextBlock x:Name="BoardDacCapabilityBadge" Grid.Column="1"
+                                               Text="Studio Mode (Dual CH1+CH2 synthesis)"
+                                               FontFamily="Consolas" FontSize="10.5"
+                                               VerticalAlignment="Center" TextWrapping="Wrap"
+                                               Foreground="#FF9EE050" />
+                                    <Button x:Name="RefreshBoardCapsButton" Grid.Column="2"
+                                            Content="&#8635; Sync HW" MinWidth="66" Height="22" Margin="6,0,0,0"
+                                            Padding="7,1" FontSize="10.5"
+                                            Background="#FF222632" Foreground="#FFD4D8E4" BorderBrush="#FF383E4E"
+                                            Click="OnRefreshBoardDacCaps"
+                                            ToolTip="Query the connected board's hardware DAC channel count and pin map (GET_INFO 0x43/0x44)." />
+                                </Grid>
+
+                                <StackPanel x:Name="EditingSelectorPanel" Visibility="Visible">
+                                    <!-- Row 1: Symmetrical 50/50 Segmented Channel Editor Tabs -->
+                                    <UniformGrid Columns="2">
+                                        <Button x:Name="EditChAButton" Content="&#9679; CH1 · Signal 1" Height="30"
+                                                Margin="0,0,3,0" FontWeight="SemiBold" FontSize="11.5"
+                                                Click="OnEditChA"
+                                                Background="#FF2B221A" Foreground="#FFFFA94D"
+                                                BorderBrush="#FFFF8A1F" BorderThickness="1"
+                                                ToolTip="Select Channel 1 (Signal 1 / AO1) for parameter editing below." />
+                                        <Button x:Name="EditChBButton" Content="&#9675; CH2 · Signal 2" Height="30"
+                                                Margin="3,0,0,0" FontWeight="SemiBold" FontSize="11.5"
+                                                Click="OnEditChB"
+                                                Background="#FF1C1F28" Foreground="#FF9BA3B4"
+                                                BorderBrush="#FF323746" BorderThickness="1"
+                                                ToolTip="Activate and select Channel 2 (Signal 2 / AO2) for independent synthesis." />
+                                    </UniformGrid>
+
+                                    <!-- Row 2: Symmetrical 50/50 CH2 Output State & Clone Utility Bar -->
+                                    <UniformGrid Columns="2" Margin="0,5,0,0">
+                                        <Button x:Name="ChanBPowerButton" Content="CH2 Output: OFF" Height="26"
+                                                Margin="0,0,3,0" FontSize="11"
+                                                Click="OnToggleChanBPower"
+                                                Background="#FF1C1F28" Foreground="#FF9BA3B4"
+                                                BorderBrush="#FF323746" BorderThickness="1"
+                                                ToolTip="Enable or disable Channel 2 (Signal 2) synthesis and dual-channel math." />
+                                        <Button x:Name="TopCopyCh1Button" Content="Clone CH1 &#8594; CH2" Height="26"
+                                                Margin="3,0,0,0" FontSize="11"
+                                                Click="OnCopyCh1ToCh2"
+                                                Background="#FF202430" Foreground="#FFD4D8E4"
+                                                BorderBrush="#FF363C4D" BorderThickness="1"
+                                                ToolTip="Clone Channel 1's complete recipe into Channel 2 and activate CH2." />
+                                    </UniformGrid>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="130" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Label Content="Kind" />
+                            <ComboBox Grid.Column="1" x:Name="KindCombo" SelectionChanged="OnKindChanged">
+                                <ComboBoxItem Content="Tones (sine/square/…)" IsSelected="True" />
+                                <ComboBoxItem Content="Sweep (chirp)" />
+                                <ComboBoxItem Content="Arbitrary (table)" />
+                                <ComboBoxItem Content="AM (amplitude mod.)" />
+                                <ComboBoxItem Content="FM (frequency mod.)" />
+                                <ComboBoxItem Content="PWM (digital 0/1)" />
+                                <ComboBoxItem Content="PM (phase mod.)" />
+                                <ComboBoxItem Content="FSK (2-frequency)" />
+                                <ComboBoxItem Content="BPSK (phase key)" />
+                                <ComboBoxItem Content="ASK (amplitude key)" />
+                                <ComboBoxItem Content="Sum (carrier + signal)" />
+                                <ComboBoxItem Content="Sequence (steps)" />
+                                <ComboBoxItem Content="Burst (N-cycle gate)" />
+                                <ComboBoxItem Content="Pulse (edges)" />
+                                <ComboBoxItem Content="Arb library (presets + formula)" />
+                                <ComboBoxItem Content="PRBS (PN3..PN32)" />
+                                <ComboBoxItem Content="Noise (bandwidth)" />
+                                <ComboBoxItem Content="Harmonic editor" />
+                                <ComboBoxItem Content="DSB-SC (suppressed carrier)" />
+                                <ComboBoxItem Content="Multi-FSK (3/4/N tones)" />
+                                <ComboBoxItem Content="QPSK (4-quadrant)" />
+                                <ComboBoxItem Content="IQ (I on AO1, Q on AO2)" />
+                            </ComboBox>
+                        </Grid>
+
+                        <Grid Margin="0,8,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="130" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Label Content="Sample rate (Hz)" />
+                            <TextBox Grid.Column="1" x:Name="SampleRateBox" Text="48000" TextChanged="OnParameterTextChanged" />
+                            <!-- R183: collapsed oscilloscope 10 GS/s preset ladder that cluttered SampleRateBox -->
+                            <ComboBox Grid.Column="2" x:Name="RatePresetCombo" Visibility="Collapsed"
+                                      SelectedIndex="-1" SelectionChanged="OnRatePresetChanged">
+                                <ComboBoxItem Content="preset…" IsEnabled="False" />
+                                <ComboBoxItem Content="1 MS/s" />
+                                <ComboBoxItem Content="2.5 MS/s" />
+                                <ComboBoxItem Content="5 MS/s" />
+                                <ComboBoxItem Content="10 MS/s" />
+                                <ComboBoxItem Content="25 MS/s" />
+                                <ComboBoxItem Content="50 MS/s" />
+                                <ComboBoxItem Content="100 MS/s" />
+                                <ComboBoxItem Content="250 MS/s" />
+                                <ComboBoxItem Content="500 MS/s" />
+                                <ComboBoxItem Content="1 GS/s" />
+                                <ComboBoxItem Content="2.5 GS/s" />
+                                <ComboBoxItem Content="5 GS/s" />
+                                <ComboBoxItem Content="10 GS/s" />
+                            </ComboBox>
+                        </Grid>
+
+                        <!-- =========== R183: Universal Multi-Kind Signal Layer Mixer =========== -->
+                        <Border x:Name="SignalLayerMixerBorder" Margin="0,10,0,2" Padding="8,7"
+                                Background="#FF171A23" BorderBrush="#FF2E384D" BorderThickness="1" CornerRadius="4">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,5">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="MULTI-LAYER SIGNAL STACK (MIX ANY KINDS)"
+                                               FontSize="10.5" FontWeight="Bold" Foreground="#FF7DD3FC"
+                                               VerticalAlignment="Center" />
+                                    <Button x:Name="ClearLayersBtn" Grid.Column="1" Content="Clear Stack"
+                                            Height="21" Padding="6,0" FontSize="10"
+                                            Click="OnClearSignalLayers"
+                                            ToolTip="Remove all stacked overlay layers on this channel and return to Layer 0 (Base)." />
+                                </Grid>
+
+                                <TextBlock x:Name="EditingLayerStatusText" FontSize="10.5" Margin="0,0,0,5"
+                                           FontFamily="Consolas" Foreground="#FFDCE4F2" TextWrapping="Wrap"
+                                           Text="Editing: Base Layer (L0) — layers sum linearly: y(t) = L0 + Σ Gain·Lk (uncheck L0 to mute Base)." />
+
+                                <StackPanel x:Name="LayerStackListPanel" Margin="0,0,0,5" />
+
+                                <TextBlock Text="New overlay layer kind to stack (+ Add Layer):"
+                                           FontSize="10" Foreground="{DynamicResource Brush.TextDim}" Margin="0,1,0,3" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <ComboBox x:Name="AddLayerKindCombo" Grid.Column="0" Height="25" FontSize="11" SelectedIndex="0"
+                                              ToolTip="Choose any Signal Lab waveform kind to stack onto the active channel.">
+                                        <ComboBoxItem Content="Tones (Sine/Sq/Tri/Saw)" />
+                                        <ComboBoxItem Content="Sweep (Chirp)" />
+                                        <ComboBoxItem Content="AM (Amplitude Mod.)" />
+                                        <ComboBoxItem Content="FM (Frequency Mod.)" />
+                                        <ComboBoxItem Content="ASK (Amplitude Shift Key)" />
+                                        <ComboBoxItem Content="FSK (2-Frequency Key)" />
+                                        <ComboBoxItem Content="PM (Phase Mod.)" />
+                                        <ComboBoxItem Content="BPSK (Binary Phase Key)" />
+                                        <ComboBoxItem Content="QPSK (4-Quadrant Key)" />
+                                        <ComboBoxItem Content="DSB-SC (Suppressed Carrier)" />
+                                        <ComboBoxItem Content="Multi-FSK (N-Tone Key)" />
+                                        <ComboBoxItem Content="Pulse (Precision Edges)" />
+                                        <ComboBoxItem Content="Burst (N-Cycle Gate)" />
+                                        <ComboBoxItem Content="Harmonic Series" />
+                                        <ComboBoxItem Content="Arb Library / Formula" />
+                                        <ComboBoxItem Content="PRBS (PN3..PN32)" />
+                                        <ComboBoxItem Content="Noise (Band-Limited)" />
+                                        <ComboBoxItem Content="PWM (Digital 0/1)" />
+                                    </ComboBox>
+                                    <Button x:Name="AddLayerBtn" Grid.Column="1" Content="+ Add Layer"
+                                            Height="25" MinWidth="82" Margin="5,0,0,0" Padding="7,1"
+                                            FontSize="10.8" FontWeight="SemiBold"
+                                            Background="#FF1D3549" Foreground="#FF7EE8FA" BorderBrush="#FF2E6385"
+                                            Click="OnAddSignalLayer"
+                                            ToolTip="Add a new signal layer of the selected kind onto this channel and open its full parameters." />
+                                    <Button x:Name="CloneBaseLayerBtn" Grid.Column="2" Content="+ Copy"
+                                            Height="25" MinWidth="52" Margin="4,0,0,0" Padding="6,1" FontSize="10.5"
+                                            Click="OnCloneCurrentLayer"
+                                            ToolTip="Duplicate the currently edited signal definition as another stacked layer." />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- =========== Tones panel =========== -->
+                        <StackPanel x:Name="TonesPanel" Margin="0,10,0,0">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="DC offset" />
+                                <TextBox Grid.Column="1" x:Name="DcBox" Text="0" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Noise RMS" />
+                                <TextBox Grid.Column="1" x:Name="NoiseBox" Text="0" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                    <Label Content="Noise seed" />
+                                    <TextBox Grid.Column="1" x:Name="SeedBox" Text="1" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+
+                            <!-- R282at-B24 / R183: Channel Fault Injection tucked cleanly inside a collapsed Expander -->
+                            <Expander Header="CHANNEL IMPERFECTIONS (FAULT INJECTION)" Margin="0,10,0,2" IsExpanded="False">
+                                <StackPanel Margin="0,4,0,2">
+                                    <Grid Margin="0,2,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="130" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Label Content="Extra noise &#963; (V)" />
+                                        <TextBox Grid.Column="1" x:Name="ImperNoiseBox" Text="0" TextChanged="OnParameterTextChanged" />
+                                    </Grid>
+                                    <Grid Margin="0,6,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="130" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Label Content="Droop (%/s)" />
+                                        <TextBox Grid.Column="1" x:Name="ImperDroopBox" Text="0" TextChanged="OnParameterTextChanged" />
+                                    </Grid>
+                                    <Grid Margin="0,6,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="130" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Label Content="Runt every N pulses" />
+                                        <TextBox Grid.Column="1" x:Name="ImperRuntBox" Text="0" TextChanged="OnParameterTextChanged" />
+                                    </Grid>
+                                    <Grid Margin="0,6,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="130" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Label Content="Runt amplitude (0..1)" />
+                                        <TextBox Grid.Column="1" x:Name="ImperRuntFracBox" Text="0.4" TextChanged="OnParameterTextChanged" />
+                                    </Grid>
+                                </StackPanel>
+                            </Expander>
+
+                            <TextBlock Text="TONES" Margin="0,12,0,4" FontSize="11"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <ItemsControl x:Name="ToneList">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid Margin="0,0,0,4">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="84" />
+                                                <ColumnDefinition Width="60" />
+                                                <ColumnDefinition Width="52" />
+                                                <ColumnDefinition Width="76" />
+                                                <ColumnDefinition Width="44" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox Grid.Column="0" Text="{Binding FrequencyText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                     ToolTip="Frequency (Hz)" TextChanged="OnParameterTextChanged" />
+                                            <TextBox Grid.Column="1" Margin="4,0,0,0" Text="{Binding AmplitudeText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                     ToolTip="Amplitude" TextChanged="OnParameterTextChanged" />
+                                            <TextBox Grid.Column="2" Margin="4,0,0,0" Text="{Binding PhaseText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                     ToolTip="Phase (°)" TextChanged="OnParameterTextChanged" />
+                                            <ComboBox Grid.Column="3" Margin="4,0,0,0" SelectedIndex="{Binding ShapeIndex, Mode=TwoWay}"
+                                                      ToolTip="Square, triangle and saw are point-sampled without anti-aliasing; harmonics can fold into the output. Tone triangle starts at −amplitude at phase 0." SelectionChanged="OnParameterSelectionChanged">
+                                                <ComboBoxItem Content="sine" />
+                                                <ComboBoxItem Content="square" />
+                                                <ComboBoxItem Content="triangle" />
+                                                <ComboBoxItem Content="saw" />
+                                            </ComboBox>
+                                            <TextBox Grid.Column="4" Margin="4,0,0,0" Text="{Binding DutyText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                     ToolTip="Duty (square): an asymmetric duty adds DC; no automatic DC compensation. Edge placement is limited to the sample grid." TextChanged="OnParameterTextChanged" />
+                                            <Button Grid.Column="5" Content="✕" Margin="4,0,0,0" Click="OnRemoveTone"
+                                                    ToolTip="Remove tone" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <Button Content="+ Add tone" HorizontalAlignment="Left" Margin="0,4,0,0" Click="OnAddTone" />
+                        </StackPanel>
+
+                        <!-- =========== Sweep panel =========== -->
+                        <StackPanel x:Name="SweepPanel" Visibility="Collapsed" Margin="0,10,0,0">
+                            <Grid x:Name="SweepStartRow">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <!-- R220: the label flips to "Carrier (Hz)" when the
+                                     target is amplitude-only (the frequency is held). -->
+                                <Label x:Name="SweepStartLabel" Content="Start (Hz)" />
+                                <TextBox Grid.Column="1" x:Name="SweepStartBox" Text="100" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                            <Grid x:Name="SweepEndRow" Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="End (Hz)" />
+                                <TextBox Grid.Column="1" x:Name="SweepEndBox" Text="1000" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                            <Grid x:Name="SweepPeriodRow" Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Period (s)" />
+                                <TextBox Grid.Column="1" x:Name="SweepPeriodBox" Text="0.1" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Mode" />
+                                <!-- R220 (SL-4): Linear / Exponential / Step / List —
+                                     the Siglent sweep-type canon. -->
+                                <ComboBox Grid.Column="1" x:Name="SweepModeCombo" SelectionChanged="OnParameterSelectionChanged">
+                                    <ComboBoxItem Content="Linear" IsSelected="True" />
+                                    <ComboBoxItem Content="Exponential" />
+                                    <ComboBoxItem Content="Step" />
+                                    <ComboBoxItem Content="List (points)" />
+                                </ComboBox>
+                            </Grid>
+                            <!-- R220 (SL-4): WHAT the sweep sweeps — frequency (the
+                                 classic), amplitude (fixed carrier, gliding level),
+                                 or both (Freq &amp; Ampl). -->
+                            <Grid x:Name="SweepTargetRow" Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Sweeps" />
+                                <ComboBox Grid.Column="1" x:Name="SweepTargetCombo" SelectionChanged="OnParameterSelectionChanged"
+                                          ToolTip="Frequency: the classic glide. Amplitude: a fixed carrier whose LEVEL glides (linear in volts). Freq &amp; Ampl: both at once.">
+                                    <ComboBoxItem Content="Frequency" IsSelected="True" />
+                                    <ComboBoxItem Content="Amplitude" />
+                                    <ComboBoxItem Content="Freq &amp; Ampl" />
+                                </ComboBox>
+                            </Grid>
+                            <Grid x:Name="SweepAmplRow" Visibility="Collapsed" Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Amplitude (V)" />
+                                <TextBox Grid.Column="1" x:Name="SweepAmplStartBox" Text="1" TextChanged="OnParameterTextChanged"
+                                         ToolTip="The level at the sweep start (volts, linear glide; 0 &lt; V ≤ 10 per the ±10 V arch)." />
+                                <Label Grid.Column="2" Content="→" HorizontalAlignment="Center" />
+                                <TextBox Grid.Column="3" Margin="6,0,0,0" x:Name="SweepAmplEndBox" Text="1" TextChanged="OnParameterTextChanged"
+                                         ToolTip="The level at the sweep end (volts)." />
+                            </Grid>
+                            <Grid x:Name="SweepStepRow" Visibility="Collapsed" Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Steps" />
+                                <TextBox Grid.Column="1" x:Name="SweepStepCountBox" Text="10" TextChanged="OnParameterTextChanged"
+                                         ToolTip="The number of steps from start to end (endpoints included, linearly spaced). A step sweep needs at least 2." />
+                            </Grid>
+                            <Grid x:Name="SweepListRow" Visibility="Collapsed" Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="List (Hz)" />
+                                <TextBox Grid.Column="1" x:Name="SweepListBox" Text="100, 200, 400"
+                                         TextChanged="OnParameterTextChanged"
+                                         ToolTip="Frequencies separated by comma, semicolon or whitespace. Use a decimal point; commas separate values." />
+                            </Grid>
+                            <Grid x:Name="SweepDwellRow" Visibility="Collapsed" Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Dwell / step (s)" />
+                                <TextBox Grid.Column="1" x:Name="SweepDwellBox" Text="0.05"
+                                         TextChanged="OnParameterTextChanged" ToolTip="Dwell per point (s)" />
+                            </Grid>
+                            <CheckBox x:Name="SweepZeroPhaseCheck"
+                                      Content="Start sweep at phase 0 (off: legacy one-step-ahead)"
+                                      IsChecked="False" Margin="0,8,0,0"
+                                      Checked="OnChannelBOptionChanged" Unchecked="OnChannelBOptionChanged"
+                                      ToolTip="On: first carrier sample uses phase 0, like a zero-phase sine. Off: preserve the historical advance-first sweep origin. Phase remains continuous across sweep cycles." />
+                            <CheckBox x:Name="SweepBidirectionalCheck"
+                                      Content="Seamless Up-Down sweep (triangle return — zero wrap jump)"
+                                      IsChecked="True" Margin="0,8,0,0"
+                                      Checked="OnChannelBOptionChanged" Unchecked="OnChannelBOptionChanged"
+                                      ToolTip="Sweeps start → end on [0..T/2] and end → start on [T/2..T] so frequency and amplitude return continuously to their initial values at loop wrap." />
+                        </StackPanel>
+
+                        <!-- =========== Arbitrary panel =========== -->
+                        <StackPanel x:Name="ArbPanel" Visibility="Collapsed" Margin="0,10,0,0">
+                            <TextBlock Text="SAMPLE TABLE — one value per line (or comma/space separated)"
+                                       FontSize="11" Foreground="{DynamicResource Brush.TextDim}"
+                                       TextWrapping="Wrap" Margin="0,0,0,4" />
+                            <TextBox x:Name="ArbTableBox" TextWrapping="Wrap" AcceptsReturn="True"
+                                     Height="140" VerticalScrollBarVisibility="Auto"
+                                     FontFamily="Consolas" FontSize="11"
+                                     Text="0&#xA;0.5&#xA;1&#xA;0.5" TextChanged="OnParameterTextChanged"
+                                     ToolTip="Values separated by comma, semicolon or whitespace. Use a decimal point; commas separate values. Invalid entries are rejected, not skipped." />
+                            <TextBlock x:Name="ArbCountText" FontSize="11" Margin="0,4,0,0"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                        </StackPanel>
+
+                        <!-- =========== AM / FM panel =========== -->
+                        <StackPanel x:Name="ModPanel" Visibility="Collapsed" Margin="0,10,0,0">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Carrier (Hz)" />
+                                <TextBox Grid.Column="1" x:Name="CarrierBox" Text="1000" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Carrier amp" />
+                                <TextBox Grid.Column="1" x:Name="CarrierAmpBox" Text="1" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                            <Grid x:Name="DepthRow" Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Depth (AM/ASK)" />
+                                <TextBox Grid.Column="1" x:Name="DepthBox" Text="0.5" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                            <Grid x:Name="DeviationRow" Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Deviation (FM Hz)" />
+                                <TextBox Grid.Column="1" x:Name="DeviationBox" Text="100" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                            <!-- R222 (SL-7): the Multi-FSK tone table (3FSK/4FSK...). -->
+                            <Grid x:Name="FskTonesRow" Visibility="Collapsed" Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="FSK tones (Hz)" />
+                                <TextBox Grid.Column="1" x:Name="FskTonesBox" Text="500, 1000, 2000"
+                                         TextChanged="OnParameterTextChanged"
+                                         ToolTip="The tone table uses comma, semicolon or whitespace separators (level 0 = lowest). Use a decimal point; commas separate values. At least 2; use FSK for 2." />
+                            </Grid>
+                            <Grid x:Name="MarkRow" Visibility="Collapsed" Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Mark (FSK Hz)" />
+                                <TextBox Grid.Column="1" x:Name="MarkBox" Text="1000" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                            <Grid x:Name="PhaseDevRow" Visibility="Collapsed" Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Phase dev (PM &#176;)" />
+                                <TextBox Grid.Column="1" x:Name="PhaseDevBox" Text="90" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                            <Grid x:Name="SumWeightRow" Visibility="Collapsed" Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Sum weight" />
+                                <TextBox Grid.Column="1" x:Name="SumWeightBox" Text="0.5" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Mod. freq (Hz)" />
+                                <TextBox Grid.Column="1" x:Name="ModFreqBox" Text="10" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Mod. amplitude" />
+                                <TextBox Grid.Column="1" x:Name="ModAmpBox" Text="1" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                            <TextBlock Text="Modulator = sine tone (v1)" FontSize="11" Margin="0,6,0,0"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                        </StackPanel>
+
+                        <!-- =========== PWM panel =========== -->
+                        <StackPanel x:Name="PwmPanel" Visibility="Collapsed" Margin="0,10,0,0"
+                                    ToolTip="PWM samples are unipolar digital 0 or 1, not a bipolar -1 to 1 waveform. DAC routing, offset, calibration and clipping can change the final codes; pin output is not measured here.">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Frequency (Hz)" />
+                                <TextBox Grid.Column="1" x:Name="PwmFreqBox" Text="1000" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Duty (0..1)" />
+                                <TextBox Grid.Column="1" x:Name="PwmDutyBox" Text="0.5" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                        </StackPanel>
+
+                        <!-- =========== Sequence panel (R159) =========== -->
+                        <StackPanel x:Name="SeqPanel" Visibility="Collapsed" Margin="0,10,0,0">
+                            <TextBlock Text="STEPS — one per line: duration_s, repeats, tone_hz (v1: tone steps; the recipe layer carries ANY sub-recipe)"
+                                       FontSize="11" Foreground="{DynamicResource Brush.TextDim}"
+                                       TextWrapping="Wrap" Margin="0,0,0,4" />
+                            <TextBox x:Name="SeqStepsBox" TextWrapping="Wrap" AcceptsReturn="True"
+                                     ToolTip="Each positive duration is converted to samples by truncating duration times sample rate. At least one sample is required; non-finite or out-of-range durations are rejected. Repeats within a step continue the source phase; a new step, jump or Reset restarts its source. A short source ends that step early. Trigger hold repeats the last output and counts those samples."
+                                     Height="110" VerticalScrollBarVisibility="Auto"
+                                     FontFamily="Consolas" FontSize="11"
+                                     Text="0.05, 1, 1000&#xA;0.05, 1, 2000" TextChanged="OnParameterTextChanged" />
+                            <!-- R222 (SL-5, the Keysight canon): the advance law + the
+                                 per-step flags (duration_s, repeats, tone_hz, sync, marker
+                                 — sync/marker are S or - / M or -). -->
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Advance" />
+                                <ComboBox Grid.Column="1" x:Name="SeqAdvanceCombo" SelectionChanged="OnParameterSelectionChanged"
+                                          ToolTip="Auto: the sequence loops free-running (the classic). Trigger: each step boundary WAITS — the output holds the last sample until you press the Advance button (the software trigger).">
+                                    <ComboBoxItem Content="Auto (free-run loop)" IsSelected="True" />
+                                    <ComboBoxItem Content="Trigger (advance on button)" />
+                                </ComboBox>
+                            </Grid>
+                            <TextBlock x:Name="SeqLiveText" FontSize="11" Margin="0,6,0,0" FontFamily="Consolas"
+                                       Foreground="{DynamicResource Brush.TextDim}" Text="step -" />
+                        </StackPanel>
+
+                        <!-- =========== Burst panel (R159) =========== -->
+                        <StackPanel x:Name="BurstPanel" Visibility="Collapsed" Margin="0,10,0,0">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Signal (Hz)" />
+                                <TextBox Grid.Column="1" x:Name="BurstFreqBox" Text="1000" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Amplitude" />
+                                <TextBox Grid.Column="1" x:Name="BurstAmpBox" Text="1" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Burst length (s)" />
+                                <TextBox Grid.Column="1" x:Name="BurstDurBox" Text="0.05" TextChanged="OnParameterTextChanged"
+                                         ToolTip="Duration times sample rate is truncated to whole samples. At least one sample is required; non-finite or out-of-range values are rejected." />
+                            </Grid>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Period (s)" />
+                                <TextBox Grid.Column="1" x:Name="BurstPeriodBox" Text="0.2" TextChanged="OnParameterTextChanged"
+                                         ToolTip="Period times sample rate is truncated to whole samples; it must be finite, representable and no shorter than the burst length." />
+                            </Grid>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Burst count" />
+                                <TextBox Grid.Column="1" x:Name="BurstCountBox" Text="5" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Idle level" />
+                                <TextBox Grid.Column="1" x:Name="BurstIdleBox" Text="0" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                        </StackPanel>
+
+                        <!-- =========== Pulse panel (R160) =========== -->
+                        <StackPanel x:Name="PulsePanel" Visibility="Collapsed" Margin="0,10,0,0"
+                                    ToolTip="Pulse high and low are adjustable; their defaults are 1 and 0. These authored levels are not a measurement of the DAC pin.">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Period (s)" />
+                                <TextBox Grid.Column="1" x:Name="PulsePeriodBox" Text="0.01" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Width (s, 50%)" />
+                                <TextBox Grid.Column="1" x:Name="PulseWidthBox" Text="0.003" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Delay (s)" />
+                                <TextBox Grid.Column="1" x:Name="PulseDelayBox" Text="0" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Rise (s)" />
+                                <TextBox Grid.Column="1" x:Name="PulseRiseBox" Text="0.001" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Fall (s)" />
+                                <TextBox Grid.Column="1" x:Name="PulseFallBox" Text="0.001" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="High level" />
+                                <TextBox Grid.Column="1" x:Name="PulseHighBox" Text="1" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Low level" />
+                                <TextBox Grid.Column="1" x:Name="PulseLowBox" Text="0" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                        </StackPanel>
+
+                        <!-- =========== Arb library panel (R160) =========== -->
+                        <StackPanel x:Name="LibraryPanel" Visibility="Collapsed" Margin="0,10,0,0">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Preset" />
+                                <ComboBox Grid.Column="1" x:Name="LibraryPresetCombo" SelectionChanged="OnLibraryPresetChanged">
+                                    <ComboBoxItem Content="Sinc" IsSelected="True" />
+                                    <ComboBoxItem Content="Gaussian" />
+                                    <ComboBoxItem Content="Lorentz" />
+                                    <ComboBoxItem Content="Exp Rise" />
+                                    <ComboBoxItem Content="Exp Decay" />
+                                    <ComboBoxItem Content="Haversine" />
+                                    <ComboBoxItem Content="Cardiac" />
+                                    <ComboBoxItem Content="Expression (formula)" />
+                                </ComboBox>
+                            </Grid>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Points" />
+                                <TextBox Grid.Column="1" x:Name="LibraryPointsBox" Text="128" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                            <TextBlock Text="FORMULA over the phase t in [0,1) - every preset's formula is editable; any formula is a new waveform (the library IS the formula, not a closed list)"
+                                       FontSize="11" Foreground="{DynamicResource Brush.TextDim}"
+                                       TextWrapping="Wrap" Margin="0,6,0,4" />
+                            <TextBox x:Name="LibraryExpressionBox" TextWrapping="Wrap" AcceptsReturn="True"
+                                     Height="60" VerticalScrollBarVisibility="Auto"
+                                     FontFamily="Consolas" FontSize="11"
+                                     Text="sinc(10*pi*(t-0.5))" TextChanged="OnParameterTextChanged" />
+                        </StackPanel>
+
+                        <!-- =========== PRBS panel (R163) =========== -->
+                        <StackPanel x:Name="PrbsPanel" Visibility="Collapsed" Margin="0,10,0,0">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="PN order" />
+                                <ComboBox Grid.Column="1" x:Name="PrbsOrderCombo" />
+                            </Grid>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Bit rate (Hz)" />
+                                <TextBox Grid.Column="1" x:Name="PrbsRateBox" Text="9600" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Seed" />
+                                <TextBox Grid.Column="1" x:Name="PrbsSeedBox" Text="127" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                        </StackPanel>
+
+                        <!-- =========== Noise panel (R163) =========== -->
+                        <StackPanel x:Name="NoisePanel" Visibility="Collapsed" Margin="0,10,0,0">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="RMS" />
+                                <TextBox Grid.Column="1" x:Name="NoiseRmsBox" Text="0.1" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                            <CheckBox x:Name="NoiseNormalizeCheck" Margin="0,6,0,0" IsChecked="True"
+                                      Content="Target output RMS (statistical)"
+                                      ToolTip="On: stationary expected output RMS. Short or narrow-band windows vary. Off: legacy input white-noise RMS before filtering."
+                                      Checked="OnNoiseRmsModeChanged" Unchecked="OnNoiseRmsModeChanged" />
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Bandwidth (Hz)" />
+                                <TextBox Grid.Column="1" x:Name="NoiseCutoffBox" Text="24000" TextChanged="OnParameterTextChanged"
+                                         ToolTip="One-pole cutoff. At or above Nyquist (fs/2) the noise is WHITE - no filtering." />
+                            </Grid>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Seed" />
+                                <TextBox Grid.Column="1" x:Name="NoiseSeedBox" Text="42" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                        </StackPanel>
+
+                        <!-- =========== Harmonic panel (R163) =========== -->
+                        <StackPanel x:Name="HarmonicPanel" Visibility="Collapsed" Margin="0,10,0,0">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Fundamental (Hz)" />
+                                <TextBox Grid.Column="1" x:Name="HarmFundBox" Text="100" TextChanged="OnParameterTextChanged" />
+                            </Grid>
+                            <TextBlock Text="HARMONICS - one per line: amplitude, phase_deg (line k = harmonic k; the recipe rides the Tones engine)"
+                                       FontSize="11" Foreground="{DynamicResource Brush.TextDim}"
+                                       TextWrapping="Wrap" Margin="0,6,0,4" />
+                            <TextBox x:Name="HarmLinesBox" TextWrapping="Wrap" AcceptsReturn="True"
+                                     Height="110" VerticalScrollBarVisibility="Auto"
+                                     FontFamily="Consolas" FontSize="11"
+                                     Text="1, 0&#xA;0.5, 90" TextChanged="OnParameterTextChanged" />
+                        </StackPanel>
+
+                        <!-- =========== IQ panel (R222, SL-10) =========== -->
+                        <StackPanel x:Name="IqPanel" Visibility="Collapsed" Margin="0,10,0,0">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Constellation" />
+                                <ComboBox Grid.Column="1" x:Name="IqOrderCombo" SelectionChanged="OnParameterSelectionChanged"
+                                          ToolTip="The ideal grid (unit average power): order 4 = the QPSK grid, 16 / 64 = square QAM. I rides AO1, Q rides AO2 — enable Channel B is NOT needed; the pair is inherent. The XY view shows the constellation.">
+                                    <ComboBoxItem Content="Order 4 (QPSK grid)" />
+                                    <ComboBoxItem Content="Order 16 (16-QAM)" IsSelected="True" />
+                                    <ComboBoxItem Content="Order 64 (64-QAM)" />
+                                </ComboBox>
+                            </Grid>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Peak per axis (V)" />
+                                <TextBox Grid.Column="1" x:Name="IqAmpBox" Text="1" TextChanged="OnParameterTextChanged"
+                                         ToolTip="The constellation is scaled so the largest |I| or |Q| equals this (the per-axis peak, ≤ 10 V per the ±10 V arch)." />
+                            </Grid>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="130" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Symbol rate (Hz)" />
+                                <TextBox Grid.Column="1" x:Name="IqSymbolRateBox" Text="1000" TextChanged="OnParameterTextChanged"
+                                         ToolTip="Symbols per second (at most half the sample rate). The symbols come from a seeded PRBS — deterministic." />
+                            </Grid>
+                            <TextBlock FontSize="11" Margin="0,6,0,0" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource Brush.TextDim}"
+                                       Text="IQ: I on AO1, Q on AO2 (a coherent pair by construction). Watch the XY view — it draws the constellation." />
+                        </StackPanel>
+
+                        <!-- =========== Spectrum shaper (R222, SL-12) =========== -->
+                        <GroupBox Header="SPECTRUM SHAPER (draw a target spectrum)" Margin="0,12,0,0">
+                            <StackPanel>
+                                <TextBlock FontSize="11" TextWrapping="Wrap" Margin="0,0,0,4"
+                                           Foreground="{DynamicResource Brush.TextDim}"
+                                           Text="Spectral lines — one per line: freq_hz, amplitude, phase_deg. Frequencies are not snapped to FFT bins. A repeating table is phase-coherent only when each line completes an integer number of cycles in N / sample rate; otherwise it may jump at the loop seam. Loaded into the Arbitrary editor (editable, live preview); this is not a DAC pin measurement." />
+                                <TextBox x:Name="SpecLinesBox" TextWrapping="Wrap" AcceptsReturn="True"
+                                         Height="72" VerticalScrollBarVisibility="Auto"
+                                         FontFamily="Consolas" FontSize="11"
+                                         Text="1000, 1, 0&#xA;2000, 0.5, 90" />
+                                <WrapPanel Margin="0,6,0,0">
+                                    <TextBlock Text="Length:" VerticalAlignment="Center" Margin="0,0,5,0"
+                                               Foreground="{DynamicResource Brush.TextDim}" />
+                                    <TextBox x:Name="SpecLengthBox" Width="70" Text="4096" />
+                                    <Button Content="Synthesize → arb" MinWidth="112" Margin="10,0,0,0" Click="OnSynthesizeSpectrum"
+                                            ToolTip="Build the waveform without snapping frequencies to FFT bins. Repetition may jump at the seam unless every line completes an integer number of cycles in the table." />
+                                </WrapPanel>
+                            </StackPanel>
+                        </GroupBox>
+
+                        <!-- =========== Quick builds (R222, SL-14 · R183 spacious 2-row layout + Multi-Kind Stack preset) =========== -->
+                        <GroupBox Header="QUICK BUILDS" Margin="0,12,0,0">
+                            <StackPanel>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="12" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="Carrier (Hz):" VerticalAlignment="Center" Margin="0,0,6,0"
+                                               Foreground="{DynamicResource Brush.TextDim}" />
+                                    <TextBox Grid.Column="1" x:Name="CnCarrierBox" Height="25" VerticalContentAlignment="Center" Text="1000" />
+                                    <TextBlock Grid.Column="3" Text="SNR (dB):" VerticalAlignment="Center" Margin="0,0,6,0"
+                                               Foreground="{DynamicResource Brush.TextDim}" />
+                                    <TextBox Grid.Column="4" x:Name="CnSnrBox" Height="25" VerticalContentAlignment="Center" Text="20" />
+                                </Grid>
+                                <UniformGrid Columns="2" Margin="0,8,0,0">
+                                    <Button Content="Carrier + noise" Height="27" Margin="0,0,4,0" Padding="8,2"
+                                            Click="OnBuildCarrierNoise"
+                                            ToolTip="One click: a sine carrier plus white noise weighted to hit the entered carrier-to-noise ratio (exact IEEE 20·log10 RMS ratio)." />
+                                    <Button x:Name="QuickStackFmAskBtn" Content="Stack FM + ASK" Height="27" Margin="4,0,0,0" Padding="8,2"
+                                            Click="OnQuickStackFmAsk"
+                                            Background="#FF1C2D3D" Foreground="#FF7EE8FA" BorderBrush="#FF2E5973"
+                                            ToolTip="One click: build an IEEE-continuous FM + ASK composite multi-layer stack on the active channel." />
+                                </UniformGrid>
+                            </StackPanel>
+                        </GroupBox>
+
+                        <!-- =========== Channel B · Dual Signal & Math Studio (R165 / R219 / R179 / R180) =========== -->
+                        <GroupBox Header="DUAL-CHANNEL MATH &amp; COUPLING (CH1 ∘ CH2)" Margin="0,12,0,0">
+                            <StackPanel x:Name="ChannelBPanel">
+                                <!-- Backing CheckBox kept hidden for state/self-test parity; top Switchboard owns activation -->
+                                <CheckBox x:Name="ChanBEnable" Content="Enable Signal 2 (CH B)" Visibility="Collapsed"
+                                          Checked="OnChannelBOptionChanged" Unchecked="OnChannelBOptionChanged" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="ChanBStatusPillText" Text="CH2 status: Inactive (click CH2 · Signal 2 at top to activate)"
+                                               FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"
+                                               Foreground="{DynamicResource Brush.TextDim}" TextWrapping="Wrap" />
+                                    <Button x:Name="ChanBCopyButton" Grid.Column="1" Content="Copy CH1 → CH2"
+                                            MinWidth="112" Click="OnCopyCh1ToCh2" />
+                                </Grid>
+                                <TextBlock FontSize="11" Margin="0,5,0,0" TextWrapping="Wrap"
+                                           Foreground="{DynamicResource Brush.TextDim}"
+                                           Text="Signal 2 is a full independent generator — switch “Editing: CH A / CH B” above to design Signal 2, then combine CH1 &amp; CH2 with any math law below:" />
+                                <Grid Margin="0,8,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="122" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Label Content="Math operation" />
+                                    <ComboBox Grid.Column="1" x:Name="MathOperationCombo" SelectionChanged="OnMathOperationChanged"
+                                              ToolTip="Math uses paired A/B samples only. AM has fixed 0.5 per numeric unit of B; if B is in volts, this is 0.5 per volt. Soft clip uses a fixed numeric scale of 3 (3 V only for voltage inputs), not a DAC rail. Multiply uses raw values without automatic normalization.">
+                                        <ComboBoxItem Content="A + B (Additive Sum)" IsSelected="True" />
+                                        <ComboBoxItem Content="A − B (Differential)" />
+                                        <ComboBoxItem Content="A × B (Ring Mod / Mixer)" />
+                                        <ComboBoxItem Content="A × (1 + 0.5·B) (AM Envelope)" />
+                                        <ComboBoxItem Content="max(A, B) (Peak Envelope)" />
+                                        <ComboBoxItem Content="3·tanh((A+B)/3) (Soft Clip)" />
+                                    </ComboBox>
+                                </Grid>
+                                <Grid Margin="0,6,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="122" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Label Content="Track CH1 ×" />
+                                    <TextBox Grid.Column="1" x:Name="ChanBTrackBox" Text="0" TextChanged="OnParameterTextChanged"
+                                             ToolTip="B's first tone frequency := A's first tone frequency x this ratio (0 = off; needs Tones on both channels)." />
+                                </Grid>
+                                <Grid Margin="0,6,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="122" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Label Content="Mutual AM depth" />
+                                    <TextBox Grid.Column="1" x:Name="ChanBAmBox" Text="0" TextChanged="OnParameterTextChanged"
+                                             ToolTip="b_out[i] = b[i] * (1 + depth * a[i]) - Signal 1 modulates Signal 2 sample by sample (0 = off)." />
+                                </Grid>
+                                <CheckBox x:Name="ChanBSumCheck" Content="Include Math/Sum overlay in Both view &amp; Record" Margin="0,6,0,0"
+                                          Checked="OnChannelBOptionChanged" Unchecked="OnChannelBOptionChanged" />
+                            </StackPanel>
+                        </GroupBox>
+
+                        <!-- =========== State store (R222, SL-11) =========== -->
+                        <GroupBox Header="STATE STORE (SAVE / RECALL LAB)" Margin="0,10,0,0">
+                            <StackPanel>
+                                <WrapPanel>
+                                    <Button Content="Save state…" MinWidth="96" Click="OnSaveState"
+                                            ToolTip="Save the current A/B recipes + DAC assignment + load to a .enfcap state file." />
+                                    <Button Content="Recall state…" MinWidth="104" Margin="8,0,0,0" Click="OnRecallState"
+                                            ToolTip="Restore recipes, DAC assignment, and load from a state file." />
+                                </WrapPanel>
+                            </StackPanel>
+                        </GroupBox>
+
+                    </StackPanel>
+                </GroupBox>
+
+                <TextBlock x:Name="ValidationText" TextWrapping="Wrap" Margin="2,8,0,4" FontSize="11.5" />
+
+            </StackPanel>
+        </ScrollViewer>
+        </Border>
+        <GridSplitter x:Name="EditorSplitter" Grid.Row="2" Grid.Column="1" Width="4" Margin="2,0,2,0"
+                      HorizontalAlignment="Center" VerticalAlignment="Stretch"
+                      Background="#FF3A3A42" />
+
+        <!-- ==================== CENTRE: Waveform & XY Studio ==================== -->
+        <Grid Grid.Row="2" Grid.Column="2">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- R221 / R179: clean 2-row control header ABOVE the chart (zero chart overlay clutter). -->
+            <Border Grid.Row="0" Margin="0,0,0,6" Padding="8,6"
+                    Background="#FF232329" BorderBrush="#FF3A3A42" BorderThickness="1" CornerRadius="3">
+                <StackPanel>
+                    <WrapPanel x:Name="TransportBar">
+                        <Button Content="Preview" MinWidth="78" Height="27" Click="OnPreview"
+                                FontWeight="SemiBold" ToolTip="Synthesize and inspect the selected chart view immediately." />
+                        <Button Content="Native YT…" MinWidth="90" Height="27" Margin="6,0,0,0" Click="OnNativeTimePreview"
+                                ToolTip="Open a separate experimental copy of the last successful YT recipe preview, not current edits; no live, playback, capture or device data." />
+                        <Button x:Name="PlayButton" Content="&#9654; Play" MinWidth="72" Height="27" Margin="6,0,0,0" Click="OnPlay"
+                                ToolTip="Continuous real-time stream on the chart (and PC speaker if ticked)." />
+                        <Button Content="Clear" MinWidth="58" Height="27" Margin="6,0,0,0" Click="OnClearChart" />
+
+                        <Rectangle Width="1" Height="18" Margin="10,0,8,0" VerticalAlignment="Center" Fill="{DynamicResource Brush.Border}" />
+                        <TextBlock Text="Timed:" VerticalAlignment="Center" Margin="0,0,4,0" FontSize="11.5"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                        <TextBox x:Name="TimedPlayBox" Width="44" Height="26" VerticalContentAlignment="Center" Text="10"
+                                 ToolTip="Exact signal-time duration to stream (samples = duration × sample rate)." />
+                        <ComboBox x:Name="TimedPlayUnit" Width="52" Height="26" Margin="4,0,0,0"
+                                  ToolTip="Time unit for Timed Play.">
+                            <ComboBoxItem Content="s" />
+                            <ComboBoxItem Content="ms" IsSelected="True" />
+                            <ComboBoxItem Content="µs" />
+                            <ComboBoxItem Content="ns" />
+                        </ComboBox>
+                        <Button x:Name="TimedPlayButton" Content="Play for" MinWidth="68" Height="27" Margin="5,0,0,0"
+                                Click="OnPlayTimed"
+                                ToolTip="Run exact sample-counted simulation for the specified signal duration and frame it cleanly." />
+
+                        <Rectangle Width="1" Height="18" Margin="10,0,8,0" VerticalAlignment="Center" Fill="{DynamicResource Brush.Border}" />
+                        <TextBlock Text="Display:" VerticalAlignment="Center" Margin="0,0,5,0" FontSize="11.5"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                        <ComboBox x:Name="ChartViewCombo" Width="168" Height="26" SelectionChanged="OnChartViewModeChanged"
+                                  ToolTip="Real-time view selector — switches immediately without re-running Play: Signal 1, Signal 2, Math/Result, Both (CH1+CH2), or All 3 (CH1+CH2+Math).">
+                            <ComboBoxItem Content="Signal 1 (CH A)" IsSelected="True" />
+                            <ComboBoxItem Content="Signal 2 (CH B)" />
+                            <ComboBoxItem Content="Math / Result" />
+                            <ComboBoxItem Content="Both (CH1 + CH2)" />
+                            <ComboBoxItem Content="All 3 (CH1 + CH2 + Math)" />
+                        </ComboBox>
+
+                        <Button x:Name="YtButton" Content="YT" MinWidth="36" Height="27" Margin="8,0,0,0" Click="OnYtToggle"
+                                Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}"
+                                BorderBrush="{DynamicResource Brush.Border}"
+                                ToolTip="Time-domain view: amplitude (V) vs time (s)." />
+                        <Button x:Name="XyButton" Content="XY" MinWidth="36" Height="27" Margin="3,0,0,0"
+                                Click="OnXyToggle"
+                                Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}"
+                                BorderBrush="{DynamicResource Brush.Border}"
+                                ToolTip="Lissajous / Constellation view: Signal 1 on X, Signal 2 on Y (volts on both axes)." />
+
+                        <TextBlock Text="V/div:" VerticalAlignment="Center" Margin="10,0,4,0" FontSize="11.5"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                        <ComboBox x:Name="VdivCombo" Width="86" Height="26" SelectionChanged="OnVdivChanged"
+                                  ToolTip="Vertical sensitivity (8 divisions, zero-centred; 'auto' fits the signal).">
+                            <ComboBoxItem Content="auto" IsSelected="True" />
+                            <ComboBoxItem Content="1 mV/div" />
+                            <ComboBoxItem Content="2 mV/div" />
+                            <ComboBoxItem Content="5 mV/div" />
+                            <ComboBoxItem Content="10 mV/div" />
+                            <ComboBoxItem Content="20 mV/div" />
+                            <ComboBoxItem Content="50 mV/div" />
+                            <ComboBoxItem Content="100 mV/div" />
+                            <ComboBoxItem Content="200 mV/div" />
+                            <ComboBoxItem Content="500 mV/div" />
+                            <ComboBoxItem Content="1 V/div" />
+                            <ComboBoxItem Content="2 V/div" />
+                            <ComboBoxItem Content="5 V/div" />
+                            <ComboBoxItem Content="10 V/div" />
+                            <ComboBoxItem Content="20 V/div" />
+                            <ComboBoxItem Content="50 V/div" />
+                        </ComboBox>
+
+                        <CheckBox x:Name="SignalLabOverviewCheck" Content="Overview" IsChecked="False"
+                                  VerticalAlignment="Center" Margin="10,0,0,0"
+                                  Checked="OnSignalLabOverviewToggled" Unchecked="OnSignalLabOverviewToggled"
+                                  ToolTip="Show or hide the bottom Capture Overview minimap (off by default to maximize waveform canvas)." />
+                    </WrapPanel>
+
+                    <!-- Row 2: Live Trim + Sequence Step + Periodic Continuity Seam Guard -->
+                    <WrapPanel Margin="0,6,0,0">
+                        <TextBlock Text="Live Trim:" VerticalAlignment="Center" Margin="0,0,5,0" FontSize="11"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                        <TextBlock Text="×f" VerticalAlignment="Center" Margin="0,0,3,0" FontSize="11"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                        <TextBox x:Name="LiveFreqBox" Width="46" Height="24" VerticalContentAlignment="Center" Text="1.00"
+                                 ToolTip="Frequency multiplier (e.g. 1.05 = +5% frequency; works live during Play or updates current Tones recipe in Preview)." />
+                        <TextBlock Text="×Amp" VerticalAlignment="Center" Margin="6,0,3,0" FontSize="11"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                        <TextBox x:Name="LiveAmpBox" Width="46" Height="24" VerticalContentAlignment="Center" Text="1.00"
+                                 ToolTip="Amplitude multiplier (e.g. 0.5 = half amplitude)." />
+                        <TextBlock Text="+φ°" VerticalAlignment="Center" Margin="6,0,3,0" FontSize="11"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                        <TextBox x:Name="LivePhaseBox" Width="42" Height="24" VerticalContentAlignment="Center" Text="0"
+                                 ToolTip="Phase offset added in degrees." />
+                        <Button Content="Apply Live" MinWidth="72" Height="25" Margin="6,0,0,0" Click="OnLiveKnobsApply"
+                                ToolTip="Nudge Tone 1 live while playing (phase-continuous on both single and dual-channel streams) or apply directly to the active Tones recipe." />
+
+                        <Rectangle Width="1" Height="16" Margin="10,0,8,0" VerticalAlignment="Center" Fill="{DynamicResource Brush.Border}" />
+                        <Button x:Name="SeqAdvanceButton" Content="Seq Step &#9654;|" MinWidth="82" Height="25"
+                                Click="OnSeqAdvance" IsEnabled="False"
+                                ToolTip="Manual step trigger when playing a Sequence recipe in Trigger-Advance mode." />
+
+                        <Rectangle Width="1" Height="16" Margin="10,0,8,0" VerticalAlignment="Center" Fill="{DynamicResource Brush.Border}" />
+                        <CheckBox x:Name="SeamlessLoopCheck" Content="Seamless Cycle Continuity" IsChecked="True"
+                                  VerticalAlignment="Center"
+                                  Checked="OnSeamlessCheckChanged" Unchecked="OnSeamlessCheckChanged"
+                                  ToolTip="Automatically eliminates end-to-start voltage jumps on continuous periodic waveforms (Hermite phase closure / crossfade) so circular DAC playback and looped previews never click or glitch." />
+                        <TextBlock x:Name="ContinuityBadgeText" VerticalAlignment="Center" Margin="10,0,0,0"
+                                   FontFamily="Consolas" FontSize="11" Foreground="#FF7AC820"
+                                   Text="seam ρ = —" />
+                    </WrapPanel>
+                </StackPanel>
+            </Border>
+
+            <ScrollViewer x:Name="ChartScroll" Grid.Row="1"
+                          VerticalScrollBarVisibility="Auto">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition x:Name="PreviewRow" Height="Auto"
+                                       MinHeight="320" />
+                    </Grid.RowDefinitions>
+
+                    <Grid Grid.Row="0" x:Name="PreviewArea">
+                        <controls:NativeScopeChart x:Name="PreviewChart" />
+                        <controls:NativeScopeChart x:Name="XyChart" Visibility="Collapsed" />
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,8,8,0">
+                            <Button Content="Fit" MinWidth="36" Height="22" Padding="6,0" FontSize="11" Click="OnPreviewFit" ToolTip="Fit chart to data (or double-click)." />
+                            <Button Content="+" MinWidth="24" Height="22" Padding="4,0" Margin="3,0,0,0" FontSize="11" Click="OnPreviewZoomIn" ToolTip="Zoom in." />
+                            <Button Content="−" MinWidth="24" Height="22" Padding="4,0" Margin="3,0,0,0" FontSize="11" Click="OnPreviewZoomOut" ToolTip="Zoom out." />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Top"
+                                    Margin="8,8,0,0" IsHitTestVisible="False">
+                            <Border x:Name="LegendAo1" CornerRadius="2" Padding="7,1" Margin="0,0,6,0"
+                                    Background="#29FF7A00" BorderBrush="#FFFF7A00" BorderThickness="1"
+                                    Visibility="Collapsed">
+                                <TextBlock Text="Signal 1 (CH A)" FontSize="11" FontWeight="SemiBold" Foreground="#FFFF7A00" />
+                            </Border>
+                            <Border x:Name="LegendAo2" CornerRadius="2" Padding="7,1" Margin="0,0,6,0"
+                                    Background="#2900C8D8" BorderBrush="#FF00C8D8" BorderThickness="1"
+                                    Visibility="Collapsed">
+                                <TextBlock Text="Signal 2 (CH B)" FontSize="11" FontWeight="SemiBold" Foreground="#FF00C8D8" />
+                            </Border>
+                            <Border x:Name="LegendSum" CornerRadius="2" Padding="7,1"
+                                    Background="#297AC820" BorderBrush="#FF7AC820" BorderThickness="1"
+                                    Visibility="Collapsed">
+                                <TextBlock x:Name="LegendSumText" Text="Math (A+B)" FontSize="11" FontWeight="SemiBold" Foreground="#FF7AC820" />
+                            </Border>
+                        </StackPanel>
+                    </Grid>
+                </Grid>
+            </ScrollViewer>
+
+            <!-- Status bar fixed at bottom of centre column -->
+            <StackPanel Grid.Row="2" Margin="0,6,0,0">
+                <TextBlock x:Name="PreviewStatus" FontSize="11"
+                           Foreground="{DynamicResource Brush.TextDim}" TextWrapping="Wrap" />
+                <TextBlock x:Name="StatusLine" Margin="0,2,0,0" FontFamily="Consolas" FontSize="11.5" />
+            </StackPanel>
+        </Grid>
+        </Grid>
+
+        <!-- ==================== RIGHT DOCK: STM32H743 DAC Output · Capture/File · Speaker ==================== -->
+        <GridSplitter x:Name="OutputDockSplitter" Grid.Column="1" Width="4" Margin="4,0,4,0"
+                      HorizontalAlignment="Center" VerticalAlignment="Stretch"
+                      Background="#FF3A3A42" />
+        <Border x:Name="OutputDockPanel" Grid.Column="2"
+                Background="#FF232329" BorderBrush="#FF3A3A42" BorderThickness="1"
+                CornerRadius="3" Visibility="Visible">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel Margin="8">
+
+                    <GroupBox Header="STM32H743 HARDWARE DAC (PA4 / PA5)">
+                        <StackPanel>
+                            <Grid Margin="0,2,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="92" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <TextBlock Grid.Row="0" Grid.Column="0" Text="DAC1 (PA4) ←" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource Brush.TextDim}" />
+                                <ComboBox Grid.Row="0" Grid.Column="1" x:Name="Ao1SourceCombo" Margin="0,0,0,6"
+                                          SelectionChanged="OnOutputAssignmentChanged">
+                                    <ComboBoxItem Content="Channel A (Signal 1)" IsSelected="True" />
+                                    <ComboBoxItem Content="Channel B (Signal 2)" />
+                                    <ComboBoxItem Content="Math / Result (A + B)" />
+                                    <ComboBoxItem Content="Off (silent)" />
+                                </ComboBox>
+                                <TextBlock Grid.Row="1" Grid.Column="0" Text="DAC2 (PA5) ←" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource Brush.TextDim}" />
+                                <ComboBox Grid.Row="1" Grid.Column="1" x:Name="Ao2SourceCombo"
+                                          SelectionChanged="OnOutputAssignmentChanged">
+                                    <ComboBoxItem Content="Channel B (Signal 2)" IsSelected="True" />
+                                    <ComboBoxItem Content="Channel A (Signal 1)" />
+                                    <ComboBoxItem Content="Math / Result (A + B)" />
+                                    <ComboBoxItem Content="Off (silent)" />
+                                </ComboBox>
+                            </Grid>
+
+                            <!-- R183: display-only load impedance readout has zero effect on waveform or STM32 DAC codes; collapsed -->
+                            <Grid Visibility="Collapsed" Margin="0,8,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="92" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="Load model:" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource Brush.TextDim}" />
+                                <ComboBox Grid.Column="1" x:Name="OutputLoadCombo" SelectionChanged="OnOutputLoadChanged"
+                                          ToolTip="Termination load for Vpp and dBm readout.">
+                                    <ComboBoxItem Content="Hi-Z (open)" IsSelected="True" />
+                                    <ComboBoxItem Content="50 Ω" />
+                                    <ComboBoxItem Content="Custom Ω" />
+                                </ComboBox>
+                                <TextBox Grid.Column="2" x:Name="OutputLoadOhmsBox" Width="54" Margin="6,0,0,0" Text="50"
+                                         Visibility="Collapsed" TextChanged="OnParameterTextChanged"
+                                         ToolTip="Custom load impedance in ohms." />
+                            </Grid>
+                            <TextBlock x:Name="OutputLevelText" Visibility="Collapsed" FontSize="11" Margin="0,5,0,0"
+                                       TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextDim}"
+                                       Text="Level: build a recipe to see Vpp + dBm." />
+
+                            <WrapPanel Margin="0,8,0,0">
+                                <TextBlock Text="Vref:" VerticalAlignment="Center" Margin="0,0,4,0"
+                                           Foreground="{DynamicResource Brush.TextDim}" />
+                                <TextBox x:Name="BoardDacVrefBox" Width="46" Text="3.3"
+                                         ToolTip="STM32H743 DAC Vref+ in volts (default 3.3 V)." />
+                                <TextBlock Text="V" VerticalAlignment="Center" Margin="3,0,10,0"
+                                           Foreground="{DynamicResource Brush.TextDim}" />
+                                <TextBlock Text="Table:" VerticalAlignment="Center" Margin="0,0,4,0"
+                                           Foreground="{DynamicResource Brush.TextDim}" />
+                                <ComboBox x:Name="BoardDacPointsCombo" Width="106"
+                                          ToolTip="Circular DMA points per period: Auto (H743) optimizes (N, K, PSC, ARR) across 0.1 Hz..62.5 kHz within 1 MS/s.">
+                                    <ComboBoxItem Content="Auto (H743)" IsSelected="True" />
+                                    <ComboBoxItem Content="250 pts" />
+                                    <ComboBoxItem Content="500 pts" />
+                                    <ComboBoxItem Content="1000 pts" />
+                                    <ComboBoxItem Content="2000 pts" />
+                                    <ComboBoxItem Content="4096 pts" />
+                                </ComboBox>
+                            </WrapPanel>
+                            <!-- R700 (his buffer order, default ON): the DAC's output
+                                 buffer is a switch, not a side effect of the sample rate.
+                                 ON = MODE=000 (buffered, the characterised path), OFF =
+                                 MODE=010 (raw R_DAC ~13k, ~1.7 us settle, high-Z load). -->
+                            <CheckBox x:Name="BoardDacBufferCheck" Content="DAC output buffer ON (default, MODE=000)"
+                                      IsChecked="True" Margin="0,6,0,0"
+                                      Checked="OnBoardDacBufferChanged" Unchecked="OnBoardDacBufferChanged"
+                                      ToolTip="R700: the internal DAC output buffer is the switch, not the rate. ON (default) = MODE 000, the buffered path (RL &gt;= 5 k, CL &lt;= 50 pF) the DAC is characterised at. OFF = MODE 010, the raw R_DAC ~13 k path: full 0..Vref swing but ~1.7 us full-scale settling — use it only with a high-Z load or an external buffer. A running channel switches over at once, keeping its table and phase." />
+                            <CheckBox x:Name="BoardDacCenterCheck" Content="Center bipolar wave at +Vref/2 (+1.65 V)"
+                                      IsChecked="True" Margin="0,6,0,0"
+                                      ToolTip="Biases bipolar waveforms by +Vref/2 so negative half-cycles output cleanly inside 0..3.3 V." />
+                            <WrapPanel Margin="0,4,0,0">
+                                <CheckBox x:Name="BoardDacZohCompCheck" Content="ZOH sinc pre-comp"
+                                          IsChecked="False" Margin="0,0,10,0"
+                                          ToolTip="Apply frequency-domain 1/sinc(f/fs) zero-order-hold amplitude pre-compensation (best for smooth/sine tones)." />
+                                <CheckBox x:Name="BoardDacAn4566Check" Content="AN4566 linear span (0.2..Vref-0.2 V)"
+                                          IsChecked="False"
+                                          ToolTip="Fit output voltage inside STM32H743 DAC output buffer linear range (~0.2 V from rails per AN4566) to avoid peak saturation." />
+                            </WrapPanel>
+
+                            <UniformGrid Columns="2" Margin="0,8,0,0">
+                                <Button x:Name="SendAo1DacButton" Content="&#8594; DAC1 (PA4)" Height="28" Margin="0,0,3,0"
+                                        Click="OnSendAo1BoardDac" FontWeight="SemiBold"
+                                        ToolTip="Upload seamless circular table to STM32H743 DAC1 (PA4 / TIM6)." />
+                                <Button x:Name="SendAo2DacButton" Content="&#8594; DAC2 (PA5)" Height="28" Margin="3,0,0,0"
+                                        Click="OnSendAo2BoardDac" FontWeight="SemiBold"
+                                        ToolTip="Upload seamless circular table to STM32H743 DAC2 (PA5 / TIM7)." />
+                            </UniformGrid>
+                            <Button x:Name="SendBothSyncDacButton" Content="&#9889; Upload Both (PA4 + PA5) &amp; Phase-Sync"
+                                    Height="29" Margin="0,5,0,0" Click="OnSendBothBoardDac" FontWeight="SemiBold"
+                                    ToolTip="Upload AO1 → PA4 and AO2 → PA5, then phase-align TIM6 &amp; TIM7 simultaneously (SET_DAC_SYNC)." />
+                            <UniformGrid Columns="2" Margin="0,5,0,0">
+                                <Button x:Name="StopAo1DacButton" Content="&#9632; Stop PA4" Height="26" Margin="0,0,3,0"
+                                        Click="OnStopAo1BoardDac" ToolTip="Stop STM32H743 DAC1 (PA4)." />
+                                <Button x:Name="StopAo2DacButton" Content="&#9632; Stop PA5" Height="26" Margin="3,0,0,0"
+                                        Click="OnStopAo2BoardDac" ToolTip="Stop STM32H743 DAC2 (PA5)." />
+                            </UniformGrid>
+
+                            <TextBlock x:Name="OutputAssignmentText" Visibility="Collapsed" FontSize="10.5" Margin="0,6,0,0"
+                                       TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextDim}"
+                                       Text="AO1 (PA4) ← Channel A · AO2 (PA5) ← Channel B — nothing pretends to send automatically; click a DAC button above to program silicon." />
+                            <TextBlock x:Name="BoardDacCalBadge" FontSize="10.5" FontFamily="Consolas" Margin="0,4,0,0"
+                                       Foreground="{DynamicResource Brush.TextDim}"
+                                       Text="Metro: UNCAL · 3.300V NOM" />
+                            <TextBlock x:Name="BoardDacStatusText" FontSize="11" Margin="0,6,0,0"
+                                       TextWrapping="Wrap" Foreground="{DynamicResource Brush.Text}"
+                                       Text="Board DAC ready — select Signal 1, Signal 2, or Math/Result per pin and upload." />
+                        </StackPanel>
+                    </GroupBox>
+
+                    <GroupBox Header="ARBITRARY POINT EDITOR HAND-OFF" Margin="0,10,0,0">
+                        <StackPanel>
+                            <TextBlock FontSize="10.5" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextDim}"
+                                       Text="Signal Lab authors live parametric, modulated &amp; multi-layer math signals. Send a seamless cycle to Arb Wave Editor for sample-by-sample freehand pen, anchor, or CSV surgery." />
+                            <UniformGrid Columns="2" Margin="0,7,0,0">
+                                <Button x:Name="SendToArbEditorButton" Content="&#9998; Edit Wave" Height="27" Margin="0,0,3,0"
+                                        Click="OnSendToArbEditor" FontWeight="SemiBold"
+                                        ToolTip="Synthesize one seamless circular period of the active Signal Lab channel and open it in Arb Wave Editor." />
+                                <Button x:Name="SendPairToArbEditorButton" Content="&#8646; Edit Pair (A+B)" Height="27" Margin="3,0,0,0"
+                                        Click="OnSendPairToArbEditor"
+                                        ToolTip="Synthesize seamless circular periods of Signal 1 (A) and Signal 2 (B) into Arb Wave Editor." />
+                            </UniformGrid>
+                        </StackPanel>
+                    </GroupBox>
+
+                    <GroupBox Header="VIVADO / MATLAB / SIM DATA EXPORT" Margin="0,10,0,0">
+                        <StackPanel>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="74" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+
+                                <TextBlock Grid.Row="0" Grid.Column="0" Text="Source:" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextDim}" />
+                                <ComboBox Grid.Row="0" Grid.Column="1" x:Name="SimExportSourceCombo" Margin="0,0,0,4" SelectedIndex="0">
+                                    <ComboBoxItem Content="CH1 (Signal 1)" />
+                                    <ComboBoxItem Content="CH2 (Signal 2)" />
+                                    <ComboBoxItem Content="CH1 + CH2 (2 columns)" />
+                                    <ComboBoxItem Content="Math / Result" />
+                                    <ComboBoxItem Content="I/Q Packed XFFT (CH1=I, CH2=Q)" />
+                                </ComboBox>
+
+                                <TextBlock Grid.Row="1" Grid.Column="0" Text="Samples (N):" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextDim}" />
+                                <TextBox Grid.Row="1" Grid.Column="1" x:Name="SimExportCountBox" Text="1024" Margin="0,0,0,4"
+                                         ToolTip="Number of samples to synthesize &amp; export (e.g. 1024, 2048, 4096)." />
+
+                                <TextBlock Grid.Row="2" Grid.Column="0" Text="Format:" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextDim}" />
+                                <ComboBox Grid.Row="2" Grid.Column="1" x:Name="SimExportFormatCombo" Margin="0,0,0,4" SelectedIndex="0">
+                                    <ComboBoxItem Content="TXT (Plain Column)" />
+                                    <ComboBoxItem Content="CSV (Index/Time + Value)" />
+                                    <ComboBoxItem Content="Vivado Hex ($readmemh)" />
+                                    <ComboBoxItem Content="Vivado Bin ($readmemb)" />
+                                    <ComboBoxItem Content="Vivado .coe (BRAM vector)" />
+                                    <ComboBoxItem Content="Vivado XFFT Packed Hex" />
+                                    <ComboBoxItem Content="VHDL Constant Array" />
+                                    <ComboBoxItem Content="C Header Array (.h)" />
+                                    <ComboBoxItem Content="MATLAB / NumPy ASCII" />
+                                </ComboBox>
+
+                                <TextBlock Grid.Row="3" Grid.Column="0" Text="Delimiter:" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextDim}" />
+                                <ComboBox Grid.Row="3" Grid.Column="1" x:Name="SimExportDelimCombo" Margin="0,0,0,4" SelectedIndex="0">
+                                    <ComboBoxItem Content="Comma (,)" />
+                                    <ComboBoxItem Content="Space ( )" />
+                                    <ComboBoxItem Content="Tab (\t)" />
+                                    <ComboBoxItem Content="Semicolon (;)" />
+                                    <ComboBoxItem Content="Pipe (|)" />
+                                </ComboBox>
+
+                                <TextBlock Grid.Row="4" Grid.Column="0" Text="Num mode:" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextDim}" />
+                                <ComboBox Grid.Row="4" Grid.Column="1" x:Name="SimExportNumCombo" SelectedIndex="0">
+                                    <ComboBoxItem Content="Float (double)" />
+                                    <ComboBoxItem Content="Signed Decimal Int" />
+                                    <ComboBoxItem Content="Q-Fixed Float" />
+                                    <ComboBoxItem Content="Hex (2's comp)" />
+                                    <ComboBoxItem Content="Binary (2's comp)" />
+                                </ComboBox>
+                            </Grid>
+
+                            <WrapPanel Margin="0,5,0,0">
+                                <TextBlock Text="Word:" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextDim}" Margin="0,0,4,0" />
+                                <TextBox x:Name="SimExportWordBitsBox" Width="36" Text="16" Margin="0,0,8,0" />
+                                <TextBlock Text="Frac:" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextDim}" Margin="0,0,4,0" />
+                                <TextBox x:Name="SimExportFracBitsBox" Width="36" Text="15" Margin="0,0,8,0" />
+                                <CheckBox x:Name="SimExportHeaderCheck" Content="Header" IsChecked="True" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                <CheckBox x:Name="SimExportTimeCheck" Content="Time X" IsChecked="False" VerticalAlignment="Center" />
+                            </WrapPanel>
+
+                            <UniformGrid Columns="2" Margin="0,7,0,0">
+                                <Button Content="Export File…" Height="27" Margin="0,0,3,0" Click="OnExportSimData" FontWeight="SemiBold"
+                                        ToolTip="Synthesize N samples and save in the selected standard format for Vivado/MATLAB." />
+                                <Button Content="Copy Text" Height="27" Margin="3,0,0,0" Click="OnCopySimData"
+                                        ToolTip="Copy the formatted vector directly to the clipboard." />
+                            </UniformGrid>
+                            <Button Content="&#8594; Send Signal to DSP Lab" Height="27" Margin="0,5,0,0" Click="OnSendToDspLab" FontWeight="SemiBold"
+                                    ToolTip="Send the active Signal Lab waveform directly to DSP Lab as testbench / Vivado reference stimulus." />
+                            <TextBlock x:Name="SimExportStatusText" FontSize="10.5" Margin="0,5,0,0" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource Brush.TextDim}"
+                                       Text="Ready to export standard vectors (.txt, .csv, .mem, .coe, .vhd, .h)." />
+                        </StackPanel>
+                    </GroupBox>
+
+                    <GroupBox Header="RECORD &amp; CAPTURE FILE (.ENFCAP)" Margin="0,10,0,0">
+                        <StackPanel>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="96" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Label Content="Duration (s)" />
+                                <TextBox Grid.Column="1" x:Name="DurationBox" Text="1" />
+                            </Grid>
+                            <UniformGrid Columns="2" Margin="0,8,0,0">
+                                <Button x:Name="RecordButton" Content="&#9679; Record" Height="27" Margin="0,0,3,0" Click="OnRecord" />
+                                <Button x:Name="SaveButton" Content="Save .enfcap…" Height="27" Margin="3,0,0,0"
+                                        IsEnabled="False" Click="OnSaveCapture" />
+                            </UniformGrid>
+                            <TextBlock x:Name="RecordStatus" FontSize="11" Margin="0,6,0,0" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+
+                            <Rectangle Height="1" Margin="0,8" Fill="{DynamicResource Brush.Border}" />
+                            <UniformGrid Columns="2">
+                                <Button Content="Open .enfcap…" Height="27" Margin="0,0,3,0" Click="OnOpenCapture" />
+                                <Button x:Name="LoadPreviewButton" Content="Show in preview" Height="27" Margin="3,0,0,0"
+                                        IsEnabled="False" Click="OnShowLoaded" />
+                            </UniformGrid>
+                            <Button Content="Browse large .enflog · epochs / zoom / cut / PC play…" Height="28" Margin="0,5,0,0"
+                                    Click="OnBrowseScopeSession" ToolTip="Bounded viewport, exact selections; no DAC output."/>
+                            <UniformGrid Columns="2" Margin="0,5,0,0">
+                                <Button x:Name="LoadToEditorButton" Content="To editor" Height="27" Margin="0,0,3,0"
+                                        Click="OnCaptureToEditor" IsEnabled="False"
+                                        ToolTip="Load the capture into the Signal Lab editor (parametric recipe or Arbitrary table)." />
+                                <Button x:Name="LoadPlayButton" Content="Play as AWG" Height="27" Margin="3,0,0,0"
+                                        IsEnabled="False" Click="OnPlayLoadedCapture"
+                                        ToolTip="Stream the loaded capture directly." />
+                            </UniformGrid>
+                            <TextBlock x:Name="LoadedInfo" FontSize="11" Margin="0,6,0,0" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                        </StackPanel>
+                    </GroupBox>
+
+                    <Expander Header="PC SPEAKER AUDITION (WINMM)" Margin="0,10,0,0" IsExpanded="False">
+                        <StackPanel Margin="2,6,0,0">
+                            <WrapPanel>
+                                <CheckBox x:Name="SpeakerACheck" Content="AO1 → Left" VerticalAlignment="Center" />
+                                <CheckBox x:Name="SpeakerBCheck" Content="AO2 → Right" Margin="12,0,0,0" VerticalAlignment="Center" />
+                            </WrapPanel>
+                            <WrapPanel Margin="0,6,0,0">
+                                <TextBlock Text="Level:" VerticalAlignment="Center" Margin="0,0,5,0"
+                                           Foreground="{DynamicResource Brush.TextDim}" />
+                                <TextBox x:Name="SpeakerLevelBox" Width="46" Text="100"
+                                         TextChanged="OnSpeakerLevelChanged"
+                                         ToolTip="Speaker audition level 0..400 % (applies live while playing)." />
+                                <TextBlock Text="%" VerticalAlignment="Center" Margin="3,0,10,0"
+                                           Foreground="{DynamicResource Brush.TextDim}" />
+                                <ComboBox x:Name="SpeakerDeviceCombo" Width="168"
+                                          ToolTip="Windows audio output device." />
+                            </WrapPanel>
+                            <TextBlock x:Name="SpeakerStatus" FontSize="11" Margin="0,6,0,0"
+                                       TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextDim}"
+                                       Text="Tick AO1/AO2 and press Play to audition through PC audio." />
+                        </StackPanel>
+                    </Expander>
+
+                    <!-- R183: text-only capture notes have zero effect on signal generation; collapsed -->
+                    <Expander Header="CAPTURE ANNOTATIONS" Visibility="Collapsed" Margin="0,10,0,0" IsExpanded="False">
+                        <StackPanel Margin="2,6,0,0">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="64" />
+                                    <ColumnDefinition Width="58" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Point (s):" VerticalAlignment="Center" />
+                                <TextBox Grid.Column="1" x:Name="AnnPointBox" />
+                                <TextBox Grid.Column="2" x:Name="AnnLabelBox" Margin="4,0,4,0" ToolTip="Annotation label" />
+                                <Button Grid.Column="3" Content="+ Pt" MinWidth="46" Click="OnAddPointAnn" />
+                            </Grid>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="64" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Span (s):" VerticalAlignment="Center" />
+                                <TextBox Grid.Column="1" x:Name="AnnStartBox" />
+                                <TextBlock Grid.Column="2" Text=".." Margin="4,0" VerticalAlignment="Center" />
+                                <TextBox Grid.Column="3" x:Name="AnnEndBox" Margin="0,0,4,0" />
+                                <Button Grid.Column="4" Content="+ Span" MinWidth="54" Click="OnAddRegionAnn" />
+                            </Grid>
+                            <ListBox x:Name="AnnList" Height="84" Margin="0,8,0,0" FontSize="11" />
+                            <UniformGrid Columns="2" Margin="0,6,0,0">
+                                <Button Content="Remove selected" Margin="0,0,3,0" Click="OnRemoveAnn" />
+                                <Button Content="Clear all" Margin="3,0,0,0" Click="OnClearAnn" />
+                            </UniformGrid>
+                            <TextBlock x:Name="AnnHint" FontSize="11" Margin="0,6,0,0" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource Brush.TextDim}"
+                                       Text="Record or open a capture first — annotations attach to a capture." />
+                        </StackPanel>
+                    </Expander>
+
+                </StackPanel>
+            </ScrollViewer>
+        </Border>
+        </Grid>
+
+    </Grid>
+</Window>

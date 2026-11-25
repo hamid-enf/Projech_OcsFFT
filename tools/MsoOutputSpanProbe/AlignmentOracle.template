@@ -1,0 +1,39 @@
+using System;
+using System.Globalization;
+using System.Text;
+using Enf.OcsFFT.Core.Signals;
+
+// End-to-end synthetic planner + guarded alignment. The Python driver checks
+// exact index/floor semantics independently. This is not a hardware test.
+internal static class Program
+{
+    private static int Main()
+    {
+        string line;
+        while ((line = Console.ReadLine()) != null)
+        {
+            string[] fields = line.Split(' ');
+            int wordsCount = int.Parse(fields[0], CultureInfo.InvariantCulture);
+            int analogCount = int.Parse(fields[1], CultureInfo.InvariantCulture);
+            double digital = BitConverter.Int64BitsToDouble(Convert.ToInt64(fields[2], 16));
+            double analog = BitConverter.Int64BitsToDouble(Convert.ToInt64(fields[3], 16));
+            uint[] words = new uint[wordsCount];
+            double[] row = new double[analogCount];
+            for (int i = 0; i < words.Length; i++) words[i] = (uint)i;
+            for (int i = 0; i < row.Length; i++) row[i] = 1.0 + i * 0.125;
+            int limit; bool capped; string reason, note;
+            if (!MsoOutputSpanPlanner.TryPlanSingleShot(wordsCount, digital, analog,
+                out limit, out capped, out reason)) throw new InvalidOperationException(reason);
+            MixedCapture view;
+            if (!MsoLiveAlignmentGuard.TryAlign(new[] { row }, analog, words, digital, 16, limit,
+                out view, out note, out reason)) throw new InvalidOperationException(reason);
+            var output = new StringBuilder();
+            output.Append("R ").Append(view.SampleCount.ToString(CultureInfo.InvariantCulture));
+            for (int i = 0; i < view.SampleCount; i++)
+                output.Append(' ').Append(view.Words[i].ToString(CultureInfo.InvariantCulture))
+                    .Append(':').Append(view.Analog[0][i].ToString("R", CultureInfo.InvariantCulture));
+            Console.WriteLine(output.ToString());
+        }
+        return 0;
+    }
+}

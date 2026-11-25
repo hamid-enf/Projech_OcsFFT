@@ -1,0 +1,143 @@
+        // CAP-M10..M12 use the real hub and ring, but synthetic producer data.
+        Start(); ScopeTapHub.FeedChunk(0, Row(100, 16), null);
+        ScopeTapHub.SetStreamRate(2000);
+        ok = Snapshot(32, out rows, out rate, out reason);
+        Check(!ok && rows == null && Has(reason, "provenance"),
+            "CAP-M10 changed rate cannot claim the old tail before the next feed");
+        ScopeTapHub.FeedChunk(0, Row(300, 6), null);
+        ok = Snapshot(32, out rows, out rate, out reason);
+        Check(ok && rate == 2000 && rows[0].Length == 6 && rows[0][0] == 300 && rows[0][5] == 305,
+            "CAP-M10 the new rate epoch returns only the new observed feed");
+        ScopeTapHub.RunStopped();
+        ok = Snapshot(32, out rows, out rate, out reason);
+        Check(ok && rows[0].Length == 6 && rows[0][0] == 300,
+            "CAP-M10 Stop retains the latest compatible observed epoch");
+
+        ScopeTapHub.RunStarted(2, 1000, "rolling", 16, AcquisitionProvenance.AssumedRaw(1000, 1000));
+        ScopeTapHub.FeedChunk(0, Row(400, 16), null);
+        ScopeTapHub.SetStreamRate(1000);
+        ok = Snapshot(16, out rows, out rate, out reason);
+        Check(ok && rows[0][0] == 400, "CAP-M10 identical metadata announcement retains the feed epoch");
+        ScopeTapHub.SetStreamRate(2000); ScopeTapHub.SetStreamRate(1000);
+        ok = Snapshot(16, out rows, out rate, out reason);
+        Check(!ok && Has(reason, "provenance"),
+            "CAP-M10 A-to-B-to-A metadata transitions do not revive old samples");
+        ScopeTapHub.FeedChunk(0, Row(500, 4), null);
+        ok = Snapshot(16, out rows, out rate, out reason);
+        Check(ok && rows[0].Length == 4 && rows[0][0] == 500,
+            "CAP-M10 restored metadata requires and selects a new feed");
+
+        Start(); ScopeTapHub.FeedChunk(0, Row(600, 16), null);
+        ScopeTapHub.SetProvenance(new AcquisitionProvenance(0, 1000, 1000, WireFamily.Raw,
+            1, AcquireMode.HighRes, 16, 1, 0));
+        ok = Snapshot(32, out rows, out rate, out reason);
+        Check(!ok && Has(reason, "provenance"), "CAP-M10 a representation change cuts the old tail");
+        ScopeTapHub.FeedChunk(0, Row(700, 8), null);
+        ok = Snapshot(32, out rows, out rate, out reason);
+        Check(ok && rows[0].Length == 8 && rows[0][0] == 700,
+            "CAP-M10 representation changes select only newly stamped samples");
+
+        Start(); ScopeTapHub.FeedChunk(0, Row(800, 8), null);
+        ScopeTapHub.NoteGap(0, 3); ScopeTapHub.FeedChunk(0, Row(900, 4), null);
+        ScopeTapHub.SetStreamRate(2000); ScopeTapHub.FeedChunk(0, Row(1000, 6), null);
+        ok = Snapshot(32, out rows, out rate, out reason);
+        Check(ok && rows[0].Length == 6 && rows[0][0] == 1000,
+            "CAP-M10 epoch boundary and observed gap both constrain the real tail");
+        Start(); ScopeTapHub.FeedChunk(0, Row(1100, 8), null);
+        ScopeTapHub.Channels[0].CopyIn(Row(1200, 8));
+        ok = Snapshot(32, out rows, out rate, out reason);
+        Check(!ok && Has(reason, "provenance"), "CAP-M10 direct unstamped feed is not assigned hub provenance");
+        ScopeTapHub.FeedChunk(0, Row(1300, 4), null);
+        ok = Snapshot(32, out rows, out rate, out reason);
+        Check(ok && rows[0].Length == 4 && rows[0][0] == 1300,
+            "CAP-M10 valid feed after an unstamped feed starts a fresh MSO tail");
+
+        Start(); ScopeTapHub.FeedChunk(0, Row(1400, 16), null); ScopeTapHub.FeedChunk(1, Row(1500, 16), null);
+        MethodInfo clearMethod = typeof(ScopeTapChannel).GetMethod("Clear", BindingFlags.Instance | BindingFlags.NonPublic);
+        object[] clearArgs = clearMethod.GetParameters().Length == 1
+            ? new object[] { ScopeTapHub.Current.RunId + 1 } : new object[0];
+        clearMethod.Invoke(ScopeTapHub.Channels[0], clearArgs);
+        ok = Snapshot(16, out rows, out rate, out reason);
+        Check(!ok && Has(reason, "provenance"),
+            "CAP-M10 a partially cleared ring is not published with the old header");
+        ScopeTapHub.FeedChunk(0, Row(1600, 16), null);
+        Check(ScopeTapHub.Channels[0].Written == 0,
+            "CAP-M10 an old-header feed cannot land in the newly stamped ring");
+
+        ScopeTapProducer triggerOwner;
+        ScopeTapHub.RunStarted(2, 1000, "triggered", 16, AcquisitionProvenance.Default, out triggerOwner);
+        object triggerA = new object(), triggerB = new object();
+        ScopeTapHub.TryFeedTriggeredWindow(true, triggerOwner, triggerA, 0, Row(1700, 16), null);
+        ScopeTapHub.TryFeedTriggeredWindow(true, triggerOwner, triggerA, 1, Row(1800, 16), null);
+        ScopeTapHub.TryFeedTriggeredWindow(true, triggerOwner, triggerB, 0, Row(1900, 16), null);
+        ScopeTapHub.TryFeedTriggeredWindow(true, triggerOwner, triggerB, 1, Row(2000, 16), null);
+        ok = Snapshot(32, out rows, out rate, out reason);
+        Check(ok && rows.Length == 2 && rows[0].Length == 16 && rows[1].Length == 16
+            && rows[0][0] == 1900 && rows[1][0] == 2000,
+            "CAP-M12 two triggered windows are not sewn into one continuous MSO tail");
+        ScopeTapHub.TryRunStopped(triggerOwner);
+        ok = Snapshot(32, out rows, out rate, out reason);
+        Check(ok && rows[0].Length == 16 && rows[0][0] == 1900,
+            "CAP-M12 the stopped triggered view keeps only the newest window");
+        ScopeTapHub.RunStarted(2, 1000, "triggered", 16, AcquisitionProvenance.Default, out triggerOwner);
+        triggerA = new object(); triggerB = new object();
+        ScopeTapHub.TryFeedTriggeredWindow(true, triggerOwner, triggerA, 0, Row(2100, 16), null);
+        ScopeTapHub.TryFeedTriggeredWindow(true, triggerOwner, triggerA, 1, Row(2200, 16), null);
+        ScopeTapHub.TryFeedTriggeredWindow(true, triggerOwner, triggerB, 0, Row(2300, 16), null);
+        ok = Snapshot(16, out rows, out rate, out reason);
+        Check(!ok && (Has(reason, "position") || Has(reason, "different triggered windows")),
+            "CAP-M11 a channel one triggered window ahead is refused");
+
+        // Equal positions alone did not identify the event: each channel can
+        // have exactly one different triggered window with identical length.
+        ScopeTapHub.RunStarted(2, 1000, "triggered", 16, AcquisitionProvenance.Default, out triggerOwner);
+        triggerA = new object(); triggerB = new object();
+        ScopeTapHub.TryFeedTriggeredWindow(true, triggerOwner, triggerA, 0, Row(2400, 16), null);
+        ScopeTapHub.TryFeedTriggeredWindow(true, triggerOwner, triggerB, 1, Row(2500, 16), null);
+        ok = Snapshot(16, out rows, out rate, out reason);
+        Check(!ok && rows == null && Has(reason, "different triggered windows"),
+            "CAP-M18 same-position channels from different logical windows are refused");
+        object triggerC = new object();
+        ScopeTapHub.TryFeedTriggeredWindow(true, triggerOwner, triggerC, 0, Row(2600, 16), null);
+        ScopeTapHub.TryFeedTriggeredWindow(true, triggerOwner, triggerC, 1, Row(2700, 16), null);
+        ok = Snapshot(16, out rows, out rate, out reason);
+        Check(ok && rows.Length == 2 && rows[0][0] == 2600 && rows[1][0] == 2700,
+            "CAP-M18 a later shared logical window publishes the correct latest rows");
+
+        // Give the reader a known baseline before allowing the writer to run.
+        ScopeTapHub.RunStarted(2, 1000, "rolling", 16, AcquisitionProvenance.Default);
+        ScopeTapHub.FeedChunk(0, Row(10, 16), null); ScopeTapHub.FeedChunk(1, Row(110, 16), null);
+        Exception stressError = null;
+        int stressAccepted = 0, stressBad = 0;
+        var stressStart = new System.Threading.ManualResetEvent(false);
+        var stressWriter = new System.Threading.Thread(delegate()
+        {
+            try
+            {
+                stressStart.WaitOne();
+                for (int si = 0; si < 3000; si++)
+                {
+                    double sf = (si & 1) == 0 ? 1000 : 2000;
+                    double tag = sf == 1000 ? 10 : 20;
+                    ScopeTapHub.RunStarted(2, sf, "rolling", 16, AcquisitionProvenance.Default);
+                    ScopeTapHub.FeedChunk(0, Row(tag, 16), null);
+                    ScopeTapHub.FeedChunk(1, Row(tag + 100, 16), null);
+                    System.Threading.Thread.Yield();
+                }
+            }
+            catch (Exception ex) { stressError = ex; }
+        });
+        stressWriter.Start(); stressStart.Set();
+        for (int si = 0; si < 10000 && stressWriter.IsAlive; si++)
+        {
+            ok = Snapshot(16, out rows, out rate, out reason);
+            if (!ok) continue;
+            stressAccepted++;
+            double tag = rate == 1000 ? 10 : rate == 2000 ? 20 : -999;
+            if (rows == null || rows.Length < 1 || rows[0].Length != 16 || rows[0][0] != tag
+                || rows[0][15] != tag + 15 || (rows.Length > 1 && (rows[1][0] != tag + 100
+                || rows[1][15] != tag + 115))) stressBad++;
+        }
+        stressWriter.Join(); stressStart.Dispose();
+        Check(stressError == null && stressAccepted > 0 && stressBad == 0,
+            "CAP-M10 synthetic concurrent run changes never mix the tagged test epochs");

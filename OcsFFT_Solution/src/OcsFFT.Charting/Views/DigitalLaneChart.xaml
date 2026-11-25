@@ -1,0 +1,109 @@
+﻿<UserControl x:Class="Enf.OcsFFT.Charting.Views.DigitalLaneChart"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:s="http://schemas.abtsoftware.co.uk/scichart">
+    <!-- Logic-lane chart for the digital output view (D0..D15).
+
+         Sixteen fixed lane series declared in XAML on purpose (same rules
+         as SimpleLineChart: colours go through the XAML type converter,
+         and code-behind never sets a SciChart visual property). Lane k
+         draws its low level at y = (15-k)*8 and high at +4 (the R238 4x
+         geometry), so D0 is the TOP lane and lanes never overlap. The Y
+         axis is pinned to the fixed sixteen-slot field (set from code via
+         the verified DoubleRange type, clamped by VisibleRangeLimit) so
+         lane positions stay stable no matter which lanes stream; it draws
+         no labels because the lane names live in the LANE RAIL.
+         R239: right-drag pans the lanes — the drag is handled in
+         code-behind (OnLanePanDown/Move/Up) because the stock pan
+         modifier clamped against DATA extents and pinned the view dead.
+
+         Data conversion is edge-preserving by construction: only level
+         transitions plus one anchor per chunk end become points, so a
+         rendered edge is always a real transition sample; nothing is
+         interpolated or dropped silently.
+
+         R66: the CAPTURE OVERVIEW strip under the chart — the whole
+         retained capture (all lanes, compressed) with the live viewport
+         window. Drag the window to pan, drag its edges to resize,
+         double-click to fit. -->
+    <!-- D-7 (his verdict: the rail was glued to the signal, not TRACKING
+         it, and the overview strip is redundant once the chart pans by
+         mouse): the root is two COLUMNS — the rail (its own column, never
+         overlaid) and the chart cell; no overview row. -->
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+
+        <!-- R237 (ENF: "signals must be clear and transparent — every
+             signal"): THE LANE RAIL — a left column ON the chart itself:
+             per lane a COLOUR CHIP (the series colour), the lane NAME and
+             the LIVE LEVEL badge (0/1). It survives the lane panel being
+             docked away or collapsed (the names used to live only there)
+             and dims with a hidden lane. Hit-testing is off: the rail
+             never eats a zoom or a pan. -->
+        <!-- D-4 + D-7 (his Logic-2 order): the rail IS the channel panel —
+             its OWN column beside the chart (never overlaid; the chart's
+             marks can never fall under it), hit-testable: drag a row to
+             REORDER the stack, drag the row's bottom edge to RESIZE the
+             channel (4..24), the decoder badges ride their lanes, the live
+             level badge stays, and the rows TRACK the Y view (visible
+             channels only, heights proportional to their on-screen share).
+             -->
+        <Border x:Name="LaneRail" Grid.Column="0" Width="96"
+                Background="#E5141418" BorderBrush="#FF3A3A42" BorderThickness="0,0,1,0"
+                IsHitTestVisible="True">
+            <Grid x:Name="LaneRailGrid" />
+        </Border>
+        <!-- D-7: the chart cell (the hover canvas + box ride INSIDE it, in
+             chart-relative coordinates). -->
+        <Grid x:Name="ChartCell" Grid.Column="1" ClipToBounds="True">
+            <s:SciChartSurface Grid.Column="1" x:Name="Chart"
+                               Background="#FF1E1E22"
+                               s:VisualXcceleratorEngine.IsEnabled="True"
+                               s:VisualXcceleratorEngine.DowngradeWithoutException="True"
+                               s:VisualXcceleratorEngine.AvoidBlacklistedGpu="True">
+                <s:SciChartSurface.XAxis>
+                    <s:NumericAxis TickTextBrush="#FFD8D8DC" AutoRange="Always" />
+                </s:SciChartSurface.XAxis>
+                <s:SciChartSurface.YAxis>
+                    <s:NumericAxis TickTextBrush="#FFD8D8DC" AutoRange="Never" DrawLabels="False" />
+                </s:SciChartSurface.YAxis>
+                <s:SciChartSurface.RenderableSeries>
+                    <s:FastLineRenderableSeries x:Name="Lane0" Stroke="#FFFF7A00" StrokeThickness="2" IsDigitalLine="True" />
+                    <s:FastLineRenderableSeries x:Name="Lane1" Stroke="#FF00C8D8" StrokeThickness="2" IsDigitalLine="True" />
+                    <s:FastLineRenderableSeries x:Name="Lane2" Stroke="#FF7AC820" StrokeThickness="2" IsDigitalLine="True" />
+                    <s:FastLineRenderableSeries x:Name="Lane3" Stroke="#FFFF3DA8" StrokeThickness="2" IsDigitalLine="True" />
+                    <s:FastLineRenderableSeries x:Name="Lane4" Stroke="#FFFFD25A" StrokeThickness="2" IsDigitalLine="True" />
+                    <s:FastLineRenderableSeries x:Name="Lane5" Stroke="#FF6E9BFF" StrokeThickness="2" IsDigitalLine="True" />
+                    <s:FastLineRenderableSeries x:Name="Lane6" Stroke="#FFB06BE8" StrokeThickness="2" IsDigitalLine="True" />
+                    <s:FastLineRenderableSeries x:Name="Lane7" Stroke="#FF50E5C0" StrokeThickness="2" IsDigitalLine="True" />
+                    <s:FastLineRenderableSeries x:Name="Lane8" Stroke="#FFFF9E6E" StrokeThickness="2" IsDigitalLine="True" />
+                    <s:FastLineRenderableSeries x:Name="Lane9" Stroke="#FFB8C0D0" StrokeThickness="2" IsDigitalLine="True" />
+                    <!-- R72: lanes 10..15 — the bus grew to the 16-line bench standard. -->
+                    <s:FastLineRenderableSeries x:Name="Lane10" Stroke="#FFC8E04E" StrokeThickness="2" IsDigitalLine="True" />
+                    <s:FastLineRenderableSeries x:Name="Lane11" Stroke="#FF4EA8E0" StrokeThickness="2" IsDigitalLine="True" />
+                    <s:FastLineRenderableSeries x:Name="Lane12" Stroke="#FFE04E8A" StrokeThickness="2" IsDigitalLine="True" />
+                    <s:FastLineRenderableSeries x:Name="Lane13" Stroke="#FF8AE04E" StrokeThickness="2" IsDigitalLine="True" />
+                    <s:FastLineRenderableSeries x:Name="Lane14" Stroke="#FFB04EE0" StrokeThickness="2" IsDigitalLine="True" />
+                    <s:FastLineRenderableSeries x:Name="Lane15" Stroke="#FFE0D24E" StrokeThickness="2" IsDigitalLine="True" />
+                </s:SciChartSurface.RenderableSeries>
+                <s:SciChartSurface.ChartModifier>
+                    <s:ModifierGroup>
+                        <s:MouseWheelZoomModifier />
+                        <!-- R239: the right-drag LANE PAN lives in code-behind
+                             (OnLanePanDown/Move/Up) — the stock pan modifier
+                             clamped against the data extents and pinned the
+                             view dead; see the class header. D-4 (his order:
+                             relaxed browsing): LEFT-drag is the TIME PAN in
+                             code-behind (OnTimePanDown/Move/Up) — the
+                             rubber-band zoom retired; the wheel and the toolbar
+                             own the zoom. -->
+                    </s:ModifierGroup>
+                </s:SciChartSurface.ChartModifier>
+            </s:SciChartSurface>
+        </Grid>
+    </Grid>
+</UserControl>

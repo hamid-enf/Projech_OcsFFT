@@ -1,0 +1,584 @@
+سند دیباگ جامع — کرش بخش اسیلوسکوپ پروژه OcsFFT
+
+نسخهٔ بررسی‌شده: Build R282 · پلتفرم: .NET Framework 4.7.2 / WPF / SciChart 8.0.0.27737 (VisualXccelerator, DirectX 11)
+ماهیت بررسی: فقط دیباگ و مستندسازی — هیچ تغییری در کد اعمال نشده است.
+منابع مدرک: فایل لاگ کرش Pasted Content_1791572555736.txt (۱۰۶ خط، بازهٔ 22:24:29 تا 22:26:17) + خوانش مستقیم سورس‌کد پروژه (ارجاع دقیق file:line در تمام سند)
+مخاطب سند: ایجنت/توسعه‌دهنده‌ای که قرار است اصلاحات را پیاده‌سازی کند.
+فهرست مطالب
+
+    خلاصهٔ اجرایی
+    پدیده‌شناسی کرش — شواهد لاگ
+    طبقه‌بندی کرش: مرگ native خاموش
+    معماری مسیرهای درگیر (نقشهٔ کد)
+    فرضیه‌های رتبه‌بندی‌شدهٔ ریشه‌ای
+    چرا هیچ dump یا exception‌ای نداریم؟
+    پچ‌های پیشنهادی (طرح — اعمال نشده)
+    راهبرد تست و جمع‌آوری شواهد قطعی
+    اولویت‌بندی و نقشهٔ راه (P0–P3)
+    پیوست الف — فایل‌ها و نمونه‌های کلیدی سورس
+    پیوست ب — خطوط حیاتی لاگ (verbatim)
+    پیوست ج — واژه‌نامهٔ شاخص‌های census
+
+۱. خلاصهٔ اجرایی
+۱.۱ علائم
+
+     بخش اسیلوسکوپ پروژه چند ثانیه تا چند ده ثانیه پس از شروع استریم (و معمولاً پس از تعامل کاربر) کرش می‌کند.
+     کرش از نوع مرگ ناگهانی و بی‌صدا کل پروسه است: پنجره ناپدید می‌شود، بدون پیام خطای .NET، بدون خطا در فایل لاگ، و بدون تولید dump.
+     گزارش کاربر (نقل مستقیم در کامنت سورس): «یهو پرید رفت» بعد از تغییر تایم‌بیس — این عبارت به‌صورت verbatim در کامنت OscilloscopeWindow.xaml.cs:1644 ثبت شده است.
+
+۱.۲ گزارهٔ مرکزی این سند
+
+لاگِ ارائه‌شده نشان می‌دهد پروسه دقیقاً وسط نوشتن خط گزارش ثانیه‌ای census (در xs=0m، بدون newline پایانی) مرده است. با توجه به اینکه logger از File.AppendAllText (باز-نوشتن-بستن per line) استفاده می‌کند، قطعِ وسطِ خط یعنی مرگِ لحظه‌ایِ سطح-پروسه در همان لحظه — نه یک exception مدیریت‌شده، نه stack overflow قابل‌گرفت، و نه خروج نرم. UI thread در لحظهٔ مرگ مشغول نوشتن لاگ بود؛ پس قاتل روی thread دیگری بوده (نامزدها: thread رندر native سیکارت، thread جمع‌آوری GC، یا worker درین).
+
+سه سرنخ زمانی مهم در همان لاگ:
+زمان
+	
+رویداد
+	
+فاصله تا مرگ
+22:26:12.788 → 22:26:12.959	۵ تغییر Timebase در ۱۷۱ms (mirror: 131kS → 231kS → 1.16MS → بازگشت به 131kS؛ پرش حافظهٔ پروسه 391→428MB)	~۴.۹ ثانیه قبل
+22:26:13.490	census t=12s با rmax=66.5ms (جهش از ~1ms به 66.5 — بازسازی mirror بعد از resize)	~۴.۳ ثانیه قبل
+22:26:15.293	automation peer ask #1000 for the chart — suppressed — یعنی UIA walk شمارهٔ ۱۰۰۰ فقط در ~۱۵ ثانیهٔ run (میانگین ~۶۶ walk/ثانیه)	~۲.۵ ثانیه قبل
+22:26:17.820	خط census t=16s ناقص رها می‌شود و پروسه می‌میرد	لحظهٔ مرگ
+ 
+ 
+۱.۳ جمع‌بندی فرضیه‌ها (رتبه‌بندی شواهد)
+رتبه
+	
+فرضیه
+	
+قوت شواهد
+	
+خلاصه
+H1	توفان UI Automation + خرابی GC heap در همسایگی AutomationPeer	بسیار قوی (مستقیم)	تحلیل dump قبلی پروژه (B30-a، نقل‌شده در کامنت SimpleLineChart.xaml.cs:1300-1316) دقیقاً خرابی heap را در آرایه‌های AutomationPeer دیده: object header صفرشده + آرایهٔ مرده [64] و آرایهٔ زندهٔ [128] با children مشترک. mitigation فعلی (return null در OnCreateAutomationPeer) فقط peer خودِ SimpleLineChart را حذف کرده و peer خودِ SciChartSurface (که یک Control است) هنوز از مسیرهای غیردرختی (element-from-point) ساخته می‌شود. لاگ ما ثابت می‌کند walkها ادامه دارند (ask #1000).
+H2	کلاس R104c — state کش‌شدهٔ رزیمپلر native سیکارت که از آرایه‌هایش زنده‌تر می‌ماند (swap سری‌ها mid-run)	متوسط (تاریخی قوی، مسیر فعلی باریک)	این کلاس کرش در کامنت SimpleLineChart.xaml.cs:1161-1181 مستند و «مُرده» اعلام شده (قانون FIFO-ONCE). اما مسیر swap باقیمانده وجود دارد: RestartStreamKeepingSeries در ناهمخوانی FifoCapacity هنوز سری نو می‌سازد (:1207-1212)، fallback EnsureStreamSeries (:1001-1003) و ClearLine/جابه‌جایی modeها.
+H3	توفان تغییر Timebase (resize mirror) به‌عنوان کاشتنِ خرابی (نه قاتل مستقیم)	متوسط (correlation تاریخی + لاگ فعلی)	توسعه‌دهنده خودش نوشته «مرگ‌ها در retargetهای پنجرهٔ بزرگ خوشه می‌کردند» (:1659-1662). در لاگ ما، ۵ knob در ۱۷۱ms با grow/shrink تهاجمی mirror + spike رندر rmax=66.5ms و مرگ ~۵ ثانیه بعد. سازوکار گیت‌ها race مستقیم را بعید می‌کند، اما خرابی heap کاشته‌شده می‌تواند دیرتر (در GC یا رندر بعدی) منفجر شود — با H1 هم‌پوشان.
+H4	مسیر GPU/DirectX 11 (VisualXccelerator + Intel HD)	ضعیف برای این کلاس مرگ	تست‌های A/B قبلی خود پروژه (کامنت ChartingBoot.cs:97-99, 120-136) مسیر GPU را برای «stall» مقصر دانسته‌اند نه کرش؛ در لاگ ما fps=20-21 و fmax=84ms کاملاً سالم است. TDR/device-removed محتمل نیست چون هیچ freeze یا recovery در لاگ نیست.
+ 
+ 
+
+توصیهٔ P0 فوری (بند ۷): (الف) فعال‌سازی WER LocalDumps برای گرفتن dump واقعی از مرگ بعدی؛ (ب) تکمیل suppression مسیر UIA روی خود SciChartSurface + شناسایی UIA client خارجی. این دو، کم‌هزینه‌ترین اقداماتی هستند که «قاتل» را در دفعات بعد با نام مشخص می‌کنند.
+۲. پدیده‌شناسی کرش — شواهد لاگ
+۲.۱ مدرک فیزیکی مرگ: خط ناقص
+
+آخرین خط فایل لاگ (خط ۱۰۶) این است — دقت کنید که جمله ناتمام است و newline پایانی ندارد:
+text
+ 
+  
+ 
+ 
+22:26:17.820 [INFO ] census build=R282 t=16s cint=1.06s cfg=2ch/100k/100ms mode=roll adc=16b/8.5c/RAW fps=21 fmax=85ms g50=47/g95=61/g99=85ms gN=5 fgap=272ms upd=44 rnd=22 pin=22 rwr=44 dmax=17.7ms tick=0.6ms tmax=1.4ms dms=0.7/1.4ms rmax=1.0ms smax=8.7ms ovmax=0.0ms pull=99k/99kS/s cap=255kS/s meas=2.80V/-0.055/0.978/50Hz/49.8%,2.91V/0.862/1.570/1000Hz/30.0% lock=0 S adv=12.5ms xdrift=0ms xs=0m
+ 
+ 
+
+خط دقیقاً در xs=0m قطع شده — درست وسط فیلد xs= که طبق فرمت باید xs=0ms کامل می‌شد (همانند خطوط قبلی). نکات فنی این مدرک:
+
+     Logger پروژه File.AppendAllText(...) است (src/OcsFFT.Core/Logging.cs:69) یعنی هر خط، فایل باز، نوشته و بسته می‌شود (flush-per-line — همان چیزی که کامنت OscilloscopeWindow.xaml.cs:1648 «the logger already writes flush-per-line» می‌نامد).
+     نصفِ رشته نوشته شده و نصف دیگر هرگز به دیسک نرسیده. چون AppendAllText بافر داخلی را در چند write-syscall می‌نویسد، پروسه بین دو syscall مرده است. این یعنی: مرگِ آنیِ سطح-پروسه (کل threadها یکجا)، نه خاتمهٔ تدریجی.
+     مهم‌تر: خط census روی UI thread ساخته و نوشته می‌شود (داخل drain/render tick که روی dispatcher اجرا می‌شود). یعنی در لحظهٔ مرگ، UI thread سالم و مشغول کار عادی (لاگ) بوده — پس نقطهٔ ضعف روی thread دیگری بوده است.
+
+۲.۲ تایم‌لاین کامل سشن (استخراج دقیق از لاگ)
+text
+ 
+  
+ 
+ 
+22:24:29.882  startup، build R282، PRO (dev-unlocked)
+22:24:30.065  SciChart renderer — GPU (VisualXccelerator)
+22:24:30.754  SciChart engine backend — GPU (DirectX 11)
+22:24:30.755  force-wait for GPU — on
+22:24:30.757  anti-aliasing — fullscreen off · series smoothing off
+22:24:30.758  chart frame cap — unlimited
+22:24:30.974  ScopeDiag — ARMED (ring buffer دیاگنوستیک)
+22:24:31.026  Performance profile: Frame tick 8ms · 60 FPS @ 1M pts · worker AboveNormal
+22:24:31.026  Hardware: 8 logical processors · 31.9 GB RAM
+22:24:31.326  UI freeze 1587→1886ms (startup، trail خالی)
+22:24:39..41  ScopeDiag disarm/arm (self-testها در جریان)
+22:24:58.722  config testهای خراب (intentional در self-test: "this is not json")
+22:25:00.306  SCPI server test: Fake-01، *IDN?، ACQuire:RUN → pass
+22:25:16.888  Run 1 start: 2ch/100k · win 2ms · mirror 131.1kS/ch · fifo 2.10Mpts · budget 4800/tick
+22:25:18..30  census سالم: fps 18-24 · dmax 5-13ms · rmax<3.5ms
+22:25:31.809  Timebase knob → 500µs/div (win 5ms)
+22:25:32.570  Timebase knob → 1ms/div  (win 10ms)
+22:25:33.175  Timebase knob → 2ms/div  (win 20ms)
+22:25:34.370  Timebase knob → 5ms/div  (win 50ms)
+22:25:38.011  Timebase knob → 10ms/div (win 100ms)   ← ۵ تغییر در ۶.۲s
+22:25:47..55  دو UI freeze دیگر (1866 و 2184ms)
+22:26:01.267  Run 2 start (تکرار همان پیکربندی 2ch/100k/win 2ms)
+22:26:02..12  census سالم
+22:26:12.788  Timebase knob → 2ms/div   (win 20ms · mirror≤131.1kS)
+22:26:12.799  Timebase knob → 20ms/div  (win 200ms · mirror≤131.1kS)
+22:26:12.805  Timebase knob → 200ms/div (win 2s · mirror≤231.1kS)
+22:26:12.813  Timebase knob → 1s/div    (win 10s · mirror≤1.16MS)
+22:26:12.959  Timebase knob → 10ms/div  (win 100ms · mirror≤131.1kS) ← ۵ تغییر در ۱۷۱ms
+              (در همین ۱۷۱ms: mem 391/150MB → 428/186MB)
+22:26:13.490  census t=12s: rmax=66.5ms ← spike بازسازی/رندر بعد از resize
+22:26:14.627  census t=13s: rmax=1.0ms (بهبود ظاهری)
+22:26:15.293  automation peer ask #1000 — suppressed
+22:26:15.703  census t=14s: کاملاً سالم (gN=7)
+22:26:16.762  census t=15s: کاملاً سالم
+22:26:17.820  census t=16s → قطع در «xs=0m» → مرگ پروسه
+ 
+ 
+۲.۳ لحظهٔ مرگ همه‌چیز «سالم» به‌نظر می‌رسید — و این خودش سرنخ است
+
+آخرین censuses کامل هیچ سنجه‌ای از بحران نشان نمی‌دهند:
+
+     fps=20-21، fmax=76-85ms، dmax=8.5-17.7ms (رندر ارزان)
+     mem=436/186MB (پایدار، بدون نشت — کل run بین 411 تا 436MB نوسان داشت)
+     gen0=3-4/s · gen1=0-1/s · gen2=0 (GC کاملاً عادی)
+     pull=99-101k/101kS/s (درین بدون افت)، ovf=0، drop=0، lag=0.0s
+     mir=100% (mirror کامل)، ser=11.3k/ch · vis=10.0k/ch
+
+تفسیر: کرش از «فشار» رخ نداده است؛ در حالت پایدارِ بارِ کاریِ عادی رخ داده. این الگو با «برخورد GC/رندر native با خرابیِ از قبل کاشته‌شده در heap» سازگار است، نه با بحران منابع. خرابی heap معمولاً ثانیه‌ها تا دقیقه‌ها بعد از لحظهٔ آسیب و در نقطه‌ای بی‌ربط (معمولاً داخل خودِ GC که heap را walk می‌کند یا داخل کد native که به buffer اشاره می‌کند) منفجر می‌شود.
+۲.۴ شواهد منفی — چه چیزهایی رخ «نداد» (و چه چیزی را رد می‌کند)
+رخ نداد
+	
+نتیجه
+هیچ خط ERROR/FATAL در انتهای لاگ	exception مدیریت‌شده‌ای وجود نداشته؛ هندلرهای App.xaml.cs:279-321 (DispatcherUnhandledException / DomainUnhandledException / UnobservedTask) هرگز fire نشدند
+هیچ ScopeDiag FAULT DUMP در لاگ	ScopeDiag.FaultDump (ScopeDiag.cs:212-237) فقط از مسیر catch صدا زده می‌شود؛ یعنی مرگ از بالای سرِ همهٔ catchها گذشته است
+OOM / staging-fallback / سقف حافظه	حافظهٔ پردازه 436MB از 31.9GB است — کاملاً بی‌دردسر
+stack overflow قابل‌مشاهده	فریز طولانیِ پیش از مرگ نداریم؛ UI thread تا لحظهٔ آخر در حال تولید census بود
+پیام WER / crash dialog	با توجه به تجربهٔ تکرارشوندهٔ کاربر، مرگِ fast و بی‌dump است (بند ۶ تحلیل کامل)
+ 
+ 
+۳. طبقه‌بندی کرش: مرگ native خاموش
+۳.۱ تعریف و مدرک
+
+«مرگ native خاموش» یعنی: پروسه بدون عبور از هیچ هندلر مدیریت‌شده‌ای، توسط لایهٔ native/runtime/OS خاتمه می‌یابد. مدرک‌های این طبقه‌بندی در این پرونده:
+
+    قطع وسط خط لاگ (§۲.۱) — فقط با مرگ آنیِ پروسه ممکن است.
+
+    کامنت خودِ توسعه‌دهنده — OscilloscopeWindow.xaml.cs:1644-1648:
+
+         
+
+        // R282aj (the crash fence — his «یهو پرید رفت» after a timebase change: the process died natively, ZERO managed trace, so the knob's every rung change now lands in the log — the next death names its last act; the logger already writes flush-per-line)
+
+    یعنی توسعه‌دهنده قبلاً همین کلاس مرگ را دیده و برایش «crash fence» لاگی ساخته (همان خطوط Timebase knob -> ... که در لاگ ما نقش آخرین اقدامات قبل از مرگ را دارند).
+
+    کامنت SimpleLineChart.xaml.cs:1300-1316 (دربارهٔ dump قبلی B30-a) صراحتاً از «corruption boundary» و آرایه‌های مردهٔ AutomationPeer حرف می‌زند — یعنی حداقل یک dump قبلی، خرابی heap را نشان داده است.
+
+    آرایش هندلرها — App.xaml.cs:33-37: DispatcherUnhandledException + AppDomain.UnhandledException + TaskScheduler.UnobservedTaskException هر سه نصب‌اند و هیچ‌کدام fire نشده‌اند. CorruptedStateException و FirstChanceException هم اصلاً hook نشده‌اند (greps روی کل سورس). یک Access Violation در کد native در NET4.x به‌صورت CSE «نگرفتی‌نیازدار» به catchهای معمولی حتی نمی‌رسد مگر [HandleProcessCorruptedStateExceptions] صریح باشد — که نیست.
+
+۳.۲ کدام thread قاتل بوده؟ (استدلال حذفی)
+
+پروسه در لحظهٔ مرگ این threadهای فعال را داشت:
+Thread
+	
+نقش
+	
+وضعیت در لحظهٔ مرگ
+UI (dispatcher)	render tick، بازنویسی سری‌ها از mirror، نوشتن census	مشغول نوشتن census (t=16s) — این thread خودش قاتل نبود چون خطِ در حال نوشتنش قطع شد، نه اینکه بعد از اتمامش قطع شود
+Drain worker (AboveNormal)	RunDrainTick → pull از staging، ExecuteMirrorGrowAsks، append به mirror ring	فعال با cadence 100kS/s — نامزد
+SciChart VisualXccelerator render/D3D threadها	رندر native با DirectX 11	فعال با ~۲۱fps — نامزد
+GC threadها (پس‌زمینه)	walk/compact کردن heap (gen0=4/s)	فعال — نامزد برجسته: اگر object header خراب شده باشد، خودِ GC اولین قربانی است و AV داخل clr.dll = مرگ آنیِ بی‌هندلر پروسه
+UIA/RPC (از client خارجی)	پاسخ به WM_GETOBJECT → ساخت AutomationPeer روی UI thread	~۶۶ ask/s ثبت‌شده — نامزد علتِ کاشتِ خرابی
+ 
+ 
+
+نتیجه‌گیری: هر سازوکاری که بتواند (الف) heap را خراب کند یا (ب) در کد native به حافظهٔ نامعتبر دست بزند و (ج) روی thread غیر از UI اجرا شود، با همهٔ شواهد سازگار است. سه فرضیهٔ H1/H2/H3 دقیقاً همین ویژگی را دارند (بند ۵).
+۳.۳ چرا «مرگ خاموش» با exception معمولی فرق دارد و چرا مهم است
+
+در WPF/NET4.x این مسیرها بدون ردپا پروسه را می‌کشند:
+
+     Access Violation در کد native (SciChart/DirectX/درایور) — بدون legacyCorruptedStateExceptionsPolicy هیچ managed handler نمی‌گیردش.
+     خرابی heap که GC می‌خواند — AV داخل خودِ clr.dll؛ خروج فوری.
+     Environment.FailFast / __fastfail در کتابخانه native — خروج بدون unwinding (بدون flush، بدون handler).
+     Device lost / driver bug در D3D11 در برخی درایورها به hard-crash منجر می‌شود (به‌جای device-removed exception).
+
+به همین دلیل، راهبرد «لاگ بیشتر» به تنهایی هرگز این کلاس کرش را حل نمی‌کند؛ باید dump سطح native گرفت (بند ۸). توسعه‌دهنده این را قبلاً فهمیده — طراحی ScopeDiag (بند ۶) دقیقاً برای «مرگ خاموش» ساخته شده و لاگ ما نشان می‌دهد این طراحی کار می‌کند: trail تا لحظهٔ مرگ حفظ شده است.
+۴. معماری مسیرهای درگیر (نقشهٔ کد)
+۴.۱ خط لولهٔ داده (از سیم تا پیکسل)
+text
+ 
+  
+ 
+ 
+USB/Serial transport (rx≈585 datagram / 415 kB/s)
+      │
+      ▼
+StreamPump  (src/OcsFFT.Core/Devices/StreamPump.cs)
+   staging buffers (1024k samples/ch، رشد پویا: «staging grew 8→32» در لاگ)
+      │  (drain worker: RunDrainTick، budget 4800/tick)
+      ▼
+MIRROR RING — حافظهٔ حقیقت  (SimpleLineChart.xaml.cs)
+   _mirrorY[line]  آرایهٔ double با capacity داینامیک (131.1kS → 231.1kS → 1.16MS)
+   epoch table (List<MirrorEpoch>) برای holeها و تغییر نرخ
+   قوانین: anti-backward (B20)، anti-hole (R280→R282ac)، grow-in-place (R282aj)
+      │  (render tick روی UI thread: RenderRollingLiveView → RenderStreamWindow)
+      ▼
+SciChart XyDataSeries (FIFO ثابت 2.10Mpts — قانون FIFO-ONCE)
+   + UserDefinedDistributionCalculator { IsSortedAscending=true, ContainsNaN=true }
+      │
+      ▼
+VisualXccelerator / D3D11 native render (fps≈21، dmax≈8-18ms)
+ 
+ 
+
+اعداد واقعی این run از لاگ: cfg=2ch/100k/100ms · adc=16b/8.5c/RAW · fifo=2.10 Mpts fixed · budget 4800/tick · pull≈101kS/s · ser=11.3k/ch · vis=10.0k/ch · mir=100%
+۴.۲ threadها و مالکیت‌ها (برای تحلیل race)
+ساختار داده
+	
+نویسنده
+	
+خواننده
+	
+گیت
+staging (StreamPump)	transport rx	drain worker	داخلی StreamPump
+mirror ring + epochs	drain worker (FeedStreamMirror → MirrorAppendLocked، SimpleLineChart.xaml.cs:3308+)	render (UI) در RenderStreamWindow:602، census، overview	lock(_mirrorGates[line]) — قانون MIRROR GATE LAW (کامنت :581-590): snapshot یکپارچه زیر gate، fold بیرون gate، هرگز gate روی فراخوانی SciChart
+mirror capacity	UI (knob) فقط «ask» پست می‌کند (GrowStreamMirrorCapacity:1071-1088، Volatile.Write)	—	executor = خود نویسندهٔ ring: drain worker در سرِ هر tick (OscilloscopeWindow.xaml.cs:5927) یا UI وقتی worker نیست (:7976)؛ کپی seam زیر همان gate (ApplyMirrorGrowAsks:1108-1159)
+XyDataSeries	فقط UI thread (rewrite از mirror)	SciChart native render	single-threaded by construction
+census/لاگ	UI thread	—	File.AppendAllText
+ 
+ 
+۴.۳ مسیر تغییر Timebase (صحنهٔ جرمِ H3)
+
+SdivSlider.ValueChanged → OnTimebaseKnobChanged() (OscilloscopeWindow.xaml.cs:1596-1701):
+
+    _rollingWindowSeconds = 10 × s/div؛
+    اگر rolling و در حال اجرا: EnsureRollingRetention() (:7971-7983) → GrowStreamMirrorCapacity(RollingMirrorTarget()) — فقط پستِ ask (Volatile.Write)؛
+    لاگ «crash fence» با وضعیت حافظه (:1654-1665) — چون «مرگ‌ها در retargetهای پنجرهٔ بزرگ خوشه می‌کردند» (کامنت :1659-1662)؛
+    worker در tick بعدی ask را اجرا می‌کند: ApplyMirrorGrowAsks → new double[newCapacity] (تا 1.16M×8B ≈ 9.3MB/کانال، روی LOH) + کپی seam + swap reference زیر gate.
+
+در لاگ ما این مسیر ۵ بار در ۱۷۱ms اجرا شده — یعنی ۲ channel × چند grow/shrink پشت‌سرهم، تخصیص‌های بزرگ LOH پشت‌سرهم (توضیح جهش mem از 391→428MB)، و spike رندر rmax=66.5ms در ثانیهٔ بعد.
+۴.۴ مسیر UIA (صحنهٔ جرمِ H1)
+
+     هر UIA walk خارجی → WM_GETOBJECT → WPF → OnCreateAutomationPeer() روی UI thread.
+     پیاده‌سازی فعلی (SimpleLineChart.xaml.cs:1317-1326): شمارندهٔ Interlocked + return null (peer عنصر chart حذف شد).
+     اما کامنت خود کد (:1300-1316) اعتراف می‌کند: «a child Control — the chart's own surface — can still fabricate its own peer through non-tree routes such as element-from-point». یعنی SciChartSurface (فرزند، مشتق از Control) peer خودش را هنوز می‌سازد و walk آن شمرده نمی‌شود.
+     شاخص لاگ: automation peer ask #1000 در ~۱۵ ثانیه ≈ ۶۶ ask در ثانیه به‌طور پیوسته — یک UIA client واقعی روی سیستم فعال است (screen reader / ابزار ریموت / سرویس لمس-قلم / هر ابزار UIA).
+
+۵. فرضیه‌های رتبه‌بندی‌شدهٔ ریشه‌ای
+
+     
+
+    روش ارزیابی: هر فرضیه باید با همهٔ شواهد سازگار باشد: (۱) مرگ خاموش native بدون exception؛ (۲) UI thread در لحظهٔ مرگ مشغول لاگ بود؛ (۳) censusها تا لحظهٔ مرگ سالم؛ (۴) هم‌بستگی زمانی با توفان knob و UIA ask؛ (۵) تاریخچهٔ مستندِ خود پروژه.
+
+H1 — توفان UI Automation و خرابی GC heap در همسایگی AutomationPeer
+
+قوت شواهد: بسیار قوی — تنها فرضیه با مدرک مستقیم سطح-dump
+
+مدرک ۱ — تحلیل dump قبلی (B30-a)، نقل verbatim از کامنت SimpleLineChart.xaml.cs:1300-1316:
+
+     
+
+    // R282at-B14 (the B30-a dump verdict): the chart's automation peer is SUPPRESSED — return null and the UIA tree walk prunes this element's subtree (R282at-B20 honesty: a child Control — the chart's own surface — can still fabricate its own peer through non-tree routes such as element-from-point; the detector below counts THIS element's asks, not the surface's). The dump put the corruption boundary inside the automation neighborhood (a dead AutomationPeer[64], then 24 zeroed bytes where an object head should be, then a live MARKED AutomationPeer[128] carrying the SAME children — a UIA walk rebuilding children lists 64->128 DURING the run, in gen0, while the bench churned). WPF builds peers ONLY when an automation client asks — so every ask this counter logs is a live UIA walk of our tree: the detector and the mitigation in one.
+
+ترجمهٔ فنی این مدرک: در heap یک آرایهٔ AutomationPeer[64] مُرده، بلافاصله بعدش ۲۴ بایت صفر در جایی که object header باید باشد، و بعد یک آرایهٔ زندهٔ AutomationPeer[128] با همان children. این امضای کلاسیک خرابی GC heap است (header صفرشده یعنی چیزی روی حافظهٔ object نوشته/بافر را overrun کرده، یا بازسازی 64→128 حین walk با GC هم‌زمان دچار شرایط مسابقه در سطح native شده).
+
+مدرک ۲ — mitigation فعلی ناقص است و لاگ ما ثابت می‌کند walkها ادامه دارند:
+
+     SimpleLineChart.xaml.cs:1317-1326 فقط return null برای peer خودِ SimpleLineChart؛
+     طبق اعترافِ کامنت بالا، SciChartSurface (فرزند Control) peer خودش را از مسیر element-from-point می‌سازد — شمرده نمی‌شود و suppress هم نمی‌شود؛
+     لاگ: automation peer ask #1000 for the chart — suppressed در ۲۲:۲۶:۱۵.۲۹۳ — حدود ۶۶ ask/ثانیه، ۲.۵ ثانیه قبل از مرگ. (توجه: شمارندهٔ #1000 فقط askهای خودِ عنصر chart است؛ walkهای surface اضافه‌اند.)
+
+مدرک ۳ — سازگاری کامل با کلاس مرگ: UIA walk → ساخت/رشد آرایه‌های peer در gen0 → هم‌زمانی با GC (gen0=4/s) → اگر rebuild آرایه children حین walk مسابقهٔ native داشته باشد یا به حافظهٔ در حال compact شدن اشاره کند → AV در UI thread یا corruption که بعداً GC را می‌کشد → مرگ خاموش. با «census سالم تا لحظهٔ مرگ» کاملاً سازگار.
+
+سؤال باز: چه چیزی ۶۶ بار در ثانیه UIA walk می‌زند؟ نامزدها: Narrator/سرویس accessibility، ابزار ریموت (TeamViewer/AnyDesk)، IME خاص، درایور touch/pen، یا ابزار تست خودکار. شناسایی این client بخشی از پچ P0 است (بند ۷.۱ و ۸).
+
+ارزیابی منصفانه: دقیق‌ترین مدرک dump موجود همین است؛ اما dump قدیمی است (قبل از mitigation) و باید با dump تازه تأیید شود. به همین دلیل P0 اول «گرفتن dump سیستماتیک» است.
+H2 — کلاس R104c: state رزیمپلر native سیکارت که از آرایه‌هایش زنده‌تر می‌ماند (swap سری mid-run)
+
+قوت شواهد: متوسط — تاریخچهٔ قوی مستند، اما مسیرهای زندهٔ فعلی باریک‌اند
+
+مدرک ۱ — تعریف کلاس، نقل verbatim از SimpleLineChart.xaml.cs:1161-1172:
+
+     
+
+    /// R282at-B13 (the mitigation round, agent 3's verdict): FIFO-ONCE — the scope's live render series start at the fixed 2.10 Mpts ceiling and NEVER retarget mid-run. The R104c swap class (a fresh XyDataSeries per growing rung while the stateful native-backed resampler's cached geometry — FifoSize, LastFifoStartIndex, RenderableSeriesHash — outlives the arrays it describes) is dead, and so is the retarget's LOH storm: a 33.5 MB fresh allocation per line per growing rung...
+
+یعنی قبلاً باگ شناخته‌شده‌ای وجود داشته: تعویض XyDataSeries حین run در حالی که رزیمپلر native سیکارت geometry کش‌شدهٔ سری قبلی (FifoSize, LastFifoStartIndex, RenderableSeriesHash) را نگه می‌داشته — اشارهٔ native به آرایه‌های مرده = دقیقاً کلاس مرگ خاموش native.
+
+مدرک ۲ — مسیرهای swap که هنوز در کد زنده‌اند (جست‌وجوی systematic):
+محل
+	
+شرط
+	
+ریسک
+RestartStreamKeepingSeries :1190-1231	اگر series.FifoCapacity != RenderFifoMaxCapacity → new XyDataSeries + attach (:1207-1212) mid-run	این دقیقاً «swap shape»ای است که کلاس R104c نام می‌برد؛ کامنت :1178-1189 می‌گوید برای بازگشت X-Y/Persistence→Y-T اضافه شده. اگر سری به هر دلیلی (مثلاً run قبلی با seed متفاوت) در سقف ثابت نباشد، swap خام انجام می‌شود.
+EnsureStreamSeries :980-1008	سری null باشد → new XyDataSeries { FifoCapacity = _renderFifoSeed }	فقط fallback؛ سری null یعنی ClearLine/حالت قبلی. با رندر هم‌زمان SciChart خطرناک نیست اگر روی UI thread باشد (هست).
+ClearLine :1284-1291، ClearAll :1336-1347	DataSeries = null	اگر حین رندر active فراخوان شود؛ روی UI thread است اما رندر native در پرواز ممکن است reference قبلی را هنوز داشته باشد — همان شکل «state native که از آرایه زنده‌تر می‌ماند».
+ 
+ 
+
+مدرک ۳ — هم‌بستگی با لاگ ما: مستقیم نیست. در run دومِ لاگ، جابه‌جایی mode یا clear نداریم. اما «۵ knob در ۱۷۱ms» مسیر EnsureRollingRetention را فعال کرد که کامنتش (:7978-7982) می‌گوید render FIFO retarget از مسیر زنده حذف شده — پس از این لاگ نمی‌توان R104c را تأیید یا رد کرد؛ فقط dump می‌تواند.
+
+نتیجه: به‌عنوان فرضیهٔ دوم نگه داشته می‌شود؛ مسیر RestartStreamKeepingSeries:1207 مهم‌ترین باقیماندهٔ زندهٔ آن است.
+H3 — توفان تغییر Timebase / resize تهاجمی mirror (کاشتنِ خرابی، نه قاتل مستقیم)
+
+قوت شواهد: متوسط — هم‌بستگی قوی، سازوکار مستقیم بعید
+
+مدرک ۱ — لاگ: پنج تغییر knob در ۱۷۱ms (22:26:12.788 → 12.959) با پروفایل mirror: 131.1kS → 231.1kS → 1.16MS → 131.1kS؛ جهش حافظهٔ پروسه 391→428MB در همان لحظه؛ spike rmax=66.5ms در ثانیهٔ بعد (t=12s؛ rmax در ثانیه‌های دیگر ~1ms)؛ مرگ ۴.۹ ثانیه بعد.
+
+مدرک ۲ — تاریخچهٔ مستند پروژه: کامنت OscilloscopeWindow.xaml.cs:1659-1662:
+
+     
+
+    // R282at-B10: the retarget's own memory state — the deaths clustered at the big-window retargets, and this line is the last act the log keeps when the process dies natively (flush-per-line)
+
+و کامنت :1635-1639 می‌گوید mid-run knob grow «IN PLACE» انجام می‌شود و retarget render FIFO با «R104c-armored swap» انجام می‌شد (که بعداً حذف شد).
+
+مدرک ۳ — چرا race مستقیم بعید است (بررسی معماری):
+
+     grow فقط از طریق «ask» (Volatile.Write در GrowStreamMirrorCapacity:1086) و executor تنها یکی است: drain worker در سرِ tick (OscilloscopeWindow.xaml.cs:5927) یا UI وقتی worker نیست (:7974-7977) — «Never both» (:1080-1083)؛
+     کپی seam و swap زیر lock(_mirrorGates[line]) با re-check داخل gate (ApplyMirrorGrowAsks:1126-1157)؛
+     خوانندهٔ render طبق MIRROR GATE LAW (RenderStreamWindow:602-680) یک snapshot یکپارچه زیر gate برمی‌دارد و fold/Append بیرون gate؛
+     ۱۵ سایت lock روی _mirrorGates در کل فایل — انضباط گیت واقعاً اجرا شده است.
+
+مدرک ۴ — اما چرا همچنان مشکوک (سازوکار غیرمستقیم):
+
+    توفان تخصیص LOH: ۵ retarget در ۱۷۱ms یعنی آرایه‌های ۲ تا ۹.۳MB×۲ کانال که چند بار پشت‌سرهم allocate/free می‌شوند — LOH fragmentation و فشار GC (توجه: آرایه‌های mirror قاعدتاً pinned نیستند، اما SciChart/رزیمپلر native خودش آرایه‌ها را pin می‌کند).
+    آرایهٔ ۱.16MS با shrink بعدی: mirror بعد از shrink به 131kS برمی‌گردد اما ApplyMirrorGrowAsks فقط grow دارد (old.Length >= newCapacity → continue یعنی shrink اجرا نمی‌شود؛ فقط _mirrorCapTarget پایین می‌آید و shrink واقعی در ری‌استارت بعدی ring رخ می‌دهد — MirrorAppendLocked:3322 با _mirrorCapTarget آرایهٔ نو می‌سازد). یعنی در این ۱۷۱ms هم grow و هم realloc-در-restart داریم — دو مسیر تخصیص مختلف هم‌زمان با رندر.
+    هم‌بستگی تاریخی مرگ با retarget بزرگ — سه بار مستقل (کامنت‌های R282aj و R282at-B10) — را نمی‌توان با شانس توضیح داد.
+
+سناریوی ترکیبی پیشنهادی (H1∩H3): توفان knob → تخصیص/جابه‌جایی‌های سنگین LOH + فشار gen0 → هم‌زمانی با UIA walkهای مکرر که آرایه‌های peer را 64→128 بازمی‌سازند → اگر یکی از این دو سازوکار به حافظهٔ دیگری آسیب بزند (خارج از انضباط گیت — مثلاً در لایهٔ native سیکارت یا در WPF peer builder) → خرابی کاشته می‌شود → چند ثانیه بعد GC (gen0=4/s) یا رندر native به آن برخورد می‌کند → مرگ خاموش در حالی که همهٔ سنجه‌ها سالم‌اند. این سناریو با تمام ۵ قید شواهد سازگار است.
+H4 — مسیر GPU / DirectX 11 (VisualXccelerator روی iGPU)
+
+قوت شواهد: ضعیف برای «مرگ خاموش»؛ قوی فقط برای «stall» (که مشکل فعلی نیست)
+
+     تست A/B خود پروژه (کامنت ChartingBoot.cs:93-99): رندر software روی ماشین برد «SLOWER» بود — یعنی stallها GPU-side بودند؛ اما کلاس مرگ ثبت‌شده در dumpها automation-neighborhood بوده نه GPU.
+     در لاگ ما: fps=20-21، fmax=84ms، dmax<18ms — رندر کاملاً سالم؛ هیچ الگوی TDR (فریز چندثانیه‌ای + بازیابی) قبل از مرگ نیست.
+     force-wait for GPU — on (ChartingBoot.cs:142-145) خطر انتظارِ طولانی دارد نه کرش.
+     ارزیابی: تا وقتی dump نشان ندهد !analyze به ماژول درایور اشاره می‌کند (igd10iumd64 و امثالهم)، این فرضیه اولویت ندارد؛ اما در A/B دیباگ (بند ۸.۵) یک بازوی «software renderer» ارزان قابل‌آزمون است.
+
+فرضیه‌های بررسی‌شده و کنار گذاشته‌شده
+فرضیه
+	
+چرا رد شد
+OutOfMemory	mem=436/186MB از 31.9GB؛ هیچ staging-fallback/سقفی در لاگ
+StackOverflow در کد managed	UI thread تا لحظهٔ مرگ census می‌نوشت؛ فریز پیش از مرگ نداشتیم؛ SO معمولاً در handler هم ردپا می‌گذارد
+Exception مدیریت‌نشده در thread background	هندلر OnDomainUnhandledException (App.xaml.cs:294-313) نصب است و ردپایی (لاگ ERROR / پیام) باقی نمی‌گذاشت
+کرش سریال/درایور USB	transport تا لحظهٔ مرگ سالم بود (rx=583dg/418 kB/s، ovf=0)؛ خطای native در read فقط exception می‌دهد نه مرگ پروسه
+نشت GCHandle/pinned	grep کل سورس: استفادهٔ pinned/GCHandle محدود به مسیرهای استاتیک است؛ census نشان‌دهندهٔ رشد پیوستهٔ حافظه نیست (431→436MB نوسان عادی)
+Parallel/PLINQ غیرقابل‌کنترل	grep: استفادهٔ Parallel فقط در مسیرهای فرعی (پردازش FFT آفلاین)، نه در حلقهٔ رندر/درین زندهٔ rolling
+ 
+ 
+۶. چرا هیچ dump یا exceptionای نداریم؟
+۶.۱ آنچه پروژه هم‌اکنون دارد (و در لاگ کار کرد)
+
+ScopeDiag (src/OcsFFT.Core/Diagnostics/ScopeDiag.cs، ۲۳۹ خط) — طراحی هوشمندانه برای «مرگ خاموش»:
+
+     ring lock-free پیش‌تخصیص‌یافته (۲۶۲,۱۴۴ entry، بدون تخصیص در mark) (:73-135)؛
+     census هر ثانیه: IntervalSummary (:140-171) مجموع markها و ۳ سایت پرتکرار + دلتای GC را در خودِ خط census می‌نویسد — «the trail a silent native death leaves in the LOG itself»؛
+     FaultDump (:212-237) فقط از مسیرهای catch (هندلرهای UI/domain و catch laws B21) — که در مرگ native اصلاً اجرا نمی‌شوند.
+
+لاگ ما ثابت می‌کند این معماری درست کار می‌کند: trail تا نیم‌ثانیهٔ آخر سالم preserved شده (t=16s در حال نوشتن). مشکل ScopeDiag عدم‌توانایی گرفتن dump در لحظهٔ AV است — که اصلاً وظیفهٔ آن نیست.
+۶.۲ چرا Windows Error Reporting هم dump نمی‌دهد؟
+
+     به‌صورت پیش‌فرض WER روی کرش‌های نرم‌افزاری home کاربر فقط گزارش ارسال می‌کند و dump کامل در C:\ProgramData\Microsoft\Windows\WER\ReportArchive فقط mini است و اغلب پاک می‌شود؛
+     اگر کرش از نوع heap corruption باشد، WER گزارش APPCRASH با exception code c0000005 (Access Violation) یا c0000374 (Heap Corruption) تولید می‌کند — این گزارش‌ها وجود خودشان سرنخ هستند؛ باید Event Viewer → Windows Logs → Application بررسی شود (بند ۸.۱)؛
+     راه‌حل قطعی: فعال‌سازی WER LocalDumps (تنظیم رجیستری، بدون تغییر کد پروژه!) تا Windows در اولین کرش بعد، full dump در مسیر مشخصی ذخیره کند. این دقیقاً همان «crash fence» سطح OS است — بند ۷.۲.
+
+۶.۳ چرا هندلرهای managed کافی نیستند (خلاصهٔ فنی)
+
+در NET4.x سه سد وجود دارد: (۱) Access Violation و CSEها بدون [HandleProcessCorruptedStateExceptions]/legacyCorruptedStateExceptionsPolicy به catch نمی‌رسند؛ (۲) AV داخل خودِ GC/clr.dll اصلاً به لایهٔ managed برمی‌گردد؛ (۳) __fastfail خروج آنی بدون unwinding دارد. نتیجه: برای این کلاس مرگ، تنها ابزار = dump native + debugger (WinDbg/cdb/Procdump).
+۷. پچ‌های پیشنهادی (طرح — اعمال نشده)
+
+     
+
+    طبق دستور کاربر، هیچ‌کدام اعمال نشده. هر پچ: محل دقیق، شکل تغییر، دلیل، ریسک و هزینه.
+
+۷.۱ P0-الف — تکمیل mitigation مسیر UIA (بستن H1)
+
+محل: src/OcsFFT.Charting/Views/SimpleLineChart.xaml.cs (سازندهٔ SimpleLineChart، جایی که SciChartSurface ساخته/attach می‌شود) + OscilloscopeWindow.xaml (بخش تعریف chart).
+
+ایده (سه لایه، به ترتیب تهاجم):
+
+    سطح XAML (کم‌تهاجم‌ترین): AutomationProperties.Name/ربط UIA واقعی به chart نداریم؛ به‌جایش روی کل پنجرهٔ اسیلوسکوپ جریان UIA را بی‌اثر کنید: در OscilloscopeWindow یک OnCreateAutomationPeer override با return null (یا base فقط وقتی accessibility لازم است). این walkهای سطح پنجره را هرس می‌کند اما فرزندان Control همچنان peer می‌سازند — پس به‌تنهایی کافی نیست.
+    سطح surface (مهم‌ترین): از آنجا که SciChartSurface مشتق Control است و خودش peer می‌سازد، مسیر قطعی: attach یک Behavior/attached-property که AutomationPeer سطح surface را null کند. دو راه در دسترس بدون تغییر سورس سیکارت:
+         subclass سبک از SciChartSurface که OnCreateAutomationPeer را override و null برمی‌گرداند و در XAML به‌جای SciChartSurface استفاده شود (تغییر محدود به چند خط XAML در OscilloscopeWindow.xaml و کلاس ~۲۰ خطی جدید)؛
+         یا (پیش‌پرده) تنظیم AutomationProperties به شکلی که WPF عنصر را raw نگه دارد — این فقط کاهش است نه حذف.
+        توصیهٔ من: راه subclass. شمارندهٔ ask فعلی (:1319-1324) باید روی subclass هم تکرار شود تا اثر پچ قابل‌اندازه‌گیری بماند.
+    سطح محیط (تشخیصی): لاگ‌گذاری هویت UIA client فعال (نام پروسهٔ درخواست‌دهنده از WM_GETOBJECT مستقیماً در دسترس نیست؛ اما با AutomationInteropProvider/ETW یا ابزار Inspect.exe قابل‌شناسایی است — بند ۸.۳). حداقل: خط لاگ موقع arm شدن ScopeDiag که «UIA client فعال/غیرفعال» را بگوید.
+
+دلیل: H1 تنها فرضیه با مدرک dump مستقیم است و mitigation فعلی به‌صراحت (کامنت :1300-1316) ناقص است.
+ریسک: accessibility چارت از دست می‌رود — برای یک ابزار آزمایشگاهی قابل‌قبول است (خود کد همین استدلال را دارد: «an instrument chart's plot area has no accessibility semantics worth a crashing process»).
+هزینه: کم (یک کلاس کوچک + یک replace در XAML + تست).
+۷.۲ P0-ب — فعال‌سازی WER LocalDumps (بدون تغییر کد پروژه)
+
+محل: رجیستری ویندوز ماشین تست — نه سورس.
+text
+ 
+  
+ 
+ 
+Windows Registry Editor Version 5.00
+[HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\OcsFFT.App.exe]
+"DumpFolder"="C:\\OcsFFT-Dumps"
+"DumpCount"=dword:0000000a
+"DumpType"=dword:00000002
+ 
+ 
+
+(DumpType=2 = full dump؛ برای هر exe نام dll اصلی/نام پروسه.) با این، اولین کرش بعد → C:\OcsFFT-Dumps\*.dmp کامل با stack تمام threadها.
+دلیل: تک‌پچی که همه فرضیه‌ها را قاطی می‌کند — این حداقلِ لازم قبل از هر تغییری در کد است.
+هزینه: صفر؛ ریسک: فقط حجم دیسک (~صدها MB در crashهای متوالی — DumpCount=10 سقف می‌گذارد).
+۷.۳ P1-الف — بستن آخرین مسیرهای swap سری (بستن H2)
+
+محل: SimpleLineChart.xaml.cs:1190-1231 (RestartStreamKeepingSeries).
+
+ایده: شاخهٔ else که new XyDataSeries می‌سازد (:1205-1213) حذف/بی‌اثر شود: اگر series != null ولی FifoCapacity != RenderFifoMaxCapacity، به‌جای ساخت سری جدید، Clear + تداوم سری موجود یا در بدترین حالت restart رسمی run (stop→start که مسیر مجاز construction است). کامنت خود کلاس (R282at-B20) دلیل حیات این شاخه را «بازگشت X-Y/Persistence→Y-T» می‌گوید — همان مسیری که باید قانون FIFO-ONCE را کامل رعایت کند نه استثنای swap.
+
+دلیل: این شاخه دقیقاً «swap shape»ای است که کلاس R104c نام می‌برد (:1178-1189 خودش اعتراف می‌کند شکلِ swap را دارد و فقط capacity را honor می‌کند).
+ریسک: کم؛ رفتار mode-return باید تست شود (از دست رفتن scrollback در همان یک مسیر).
+هزینه: کم (حذف شاخه + تست دستی mode switch).
+۷.۴ P1-ب — ضدتوفان برای knob (کاهش H3)
+
+محل: OscilloscopeWindow.xaml.cs:1596 (OnTimebaseKnobChanged) + :7971 (EnsureRollingRetention).
+
+ایده: همان الگویی که خود پروژه برای trigger دارد — debounce. knob حین drag فقط UI readout را به‌روز کند (UpdateTimebaseReadout + _rollingWindowSeconds)؛ فشار به mirror (ask + grow) با تاخیرِ ~۲۰۰-۳۰۰ms بعد از آخرین تغییر مقدار (یک DispatcherTimerِ idle) اعمال شود. الگوی آماده در همان فایل: _rearmTimer در شاخهٔ segmented (:1626-1629).
+
+دلیل: ۵ retarget پشت‌سرهم در ۱۷۱ms هیچ ارزش کاربردی ندارد (کاربر در حال drag است و هر runگ میانی عملاً دیده نمی‌شود) اما هر بار: ask→grow→کپی seam→رندر rebuild (rmax=66.5ms و جهش ۳۷MB). حذف توفان یعنی حذف بزرگ‌ترین منبع آشوب حافظه/رندر.
+ریسک: تاخیر محسوس ~۲۵۰ms در اعمال retention حین drag سریع — بی‌اثر از نظر تجربه.
+هزینه: کم (یک timer + جابه‌جایی فراخوانی).
+۷.۵ P2 — پچ‌های پشتیبان
+پچ
+	
+محل
+	
+ایده
+	
+دلیل
+clamp قوی smax/rmax	render tick	در census پایش rmax موجود است؛ آستانهٔ اخطار (مثلاً >40ms سه ثانیهٔ پیاپی → لاگ WARN با snapshot وضعیت)	شاخص زودهنگام برای آشوب رندر بعد از resize
+اسکریپت A/B رندر	config performance.render_backend (مسیر ChartingBoot.ApplyRendererPreference:102)	یک ران طولانی با softwareRender=true برای تمایز H4 از بقیه	اگر با software هم کرش کرد → H4 تقریباً مردود؛ اگر فقط GPU کرش می‌کند → H4 تقویت
+GCSettings.LargeObjectHeapCompaction بعد از هر تغییر window بزرگ	بعد از ApplyMirrorGrowAsks	LOH fragmentation بعد از توفان shrink/grow را جمع کند	کاهش آنچه H3 کاشته می‌شود (فقط ماساژ، نه علاج)
+ثبت exception code در OnDomainUnhandledException	App.xaml.cs:294	چاپ ex.HResult/ErrorCode	اگر روزی CSE به اینجا رسید، کد آن در لاگ باشد
+ 
+ 
+۸. راهبرد تست و جمع‌آوری شواهد قطعی
+
+ترتیب اجرا از ارزان به گران:
+۸.۱ براینده — Event Viewer (قبل از هر چیز)
+
+در ویندوز تست: Event Viewer → Windows Logs → Application → فیلتر Source=Application Error, Windows Error Reporting برای OcsFFT.App.exe. هر کرش قبلی یک رویداد APPCRASH با Exception Code دارد:
+
+     c0000005 = Access Violation (به عرضهٔ نام ماژول خطادار توجه کنید — stack هم در رویداد هست)؛
+     c0000374 = Heap Corruption (تقریباً حکم H1)؛
+     80000003/c0000094 و… = contexts دیگر.
+
+این دادهٔ موجود، رایگان و فوری است و می‌تواند همین امروز فرضیه برتر را تأیید کند.
+۸.۲ ثبت خودکار — WER LocalDumps + Procdump (P0-ب را فعال کنید)
+
+     بعد از فعال‌سازی ۷.۲، سناریوی تکرار (بند ۸.۴) را اجرا کنید؛ dump در C:\OcsFFT-Dumps می‌نشیند.
+     برای گرفتن dump حتی بدون WER: procdump -ma -e 1 -x C:\OcsFFT-Dumps OcsFFT.App.exe (اولین-chance exception + full dump).
+     تحلیل اولیه: windbg -z dump.dmp → !analyze -v → ماژول خطادار (FAILURE_BUCKET_ID) و stack. اگر stack به clr.dll!WKS::gc یا PresentationFramework!System.Windows.Automation / UIAutomationCore خورد → H1 تأیید عملی. اگر به SciChart.Drawing.*D3D11* خورد → H4.
+
+۸.۳ شناسایی UIA client (برای H1)
+
+     اجرای Inspect.exe (Windows SDK) یا Accessibility Insights روی سیستم تست هنگام run: clientهای فعال قابل مشاهده‌اند؛
+     Task Manager → Details → شناسایی پروسه‌های UIA قوی: Narrator.exe, AtBroker.exe, mesinput, ctfmon, TeamViewer*, AnyDesk, ScreenReaderها؛
+     تست قطعی A/B: غیرفعال کردن موقت آن client (یا سرویس TabletInput/TouchKeyboard) و اجرای سناریوی تکرار — اگر کرش متوقف شد، علت شناسایی شده است (همراه ادامه ثبت automation peer ask #N در لاگ به‌عنوان شاخص: اگر ask تعدادش به ~۰ رسید، A/B معتبر بوده).
+
+۸.۴ سناریوی تکرار (repro harness — بدون تغییر کد)
+
+از لاگ، دستورالعمل دقیق تکرار:
+
+    Run rolling با Fake-01 یا همان دستگاه: 2ch/100k · win 2ms؛
+    ~۱۱ ثانیه صبر (run 2 حدود ۱۱s از start تا توفان دوام داشت)؛
+    درگ سریع و رفت‌وبرگشتی knob تایم‌بیس: 2ms → 20ms → 200ms → 1s → 10ms در کمتر از ۲۰۰ms (پنج runگ بالا و پایین — این دقیقاً پروفایل ۲۲:۲۶:۱۲.۷۸۸–۹۵۹ است)؛
+    ادامهٔ run بدون تعامل؛
+    در صورت عدم کرش تا ۶۰ ثانیه، تکرار مرحلهٔ ۳ (تاریخچه نشان می‌دهد مرگ بین چند ثانیه تا ده‌ها ثانیه رخ می‌دهد)؛
+    هر بار: لاگ + (پس از ۷.۲) dump را نگه دارید.
+
+۸.۵ آزمون‌های تفکیک فرضیه (هرکدام یک متغیر)
+آزمون
+	
+متغیر
+	
+نتیجه‌ای که فرضیه را می‌کُشد/تأیید می‌کند
+A/B-UIA (۸.۳)	وجود UIA client	کرش ادامه یافت → H1 ضعیف؛ کرش قطع شد → H1 قطعی
+A/B-renderer: performance.render_software=true	موتور رندر (config موجود: ChartingBoot.ApplyRendererPreference)	کرش ادامه یافت → H4 مردود؛ قطع شد → H4 قوی
+A/B-knob: اعمال تغییرات knob با فاصلهٔ ۲ ثانیه‌ای (بدون drag تهاجمی)	توفان retarget	کرش ادامه یافت → H3 ضعیف؛ قطع شد → H3 تقویت (به‌عنوان کاشنده)
+GC stress: complus_gcstress / اجرای با gcServer؟	رفتار GC	تغییر الگوی مرگ (زمان/فرکانس) → وزن GC در انفجار
+AppVerifier (avrf) روی exe: Heaps plugin	خرابی heap زودتر کشف می‌شود	اگر AppVerifier کرش را «زودتر و با stack گناهکار» می‌گیرد → مدرک level-dump جدید
+ 
+ 
+۸.۶ چیزی که نباید انجام شود (هشدار به ایجنت بعدی)
+
+     نگیرید legacyCorruptedStateExceptionsPolicy=1 را به‌عنوان «رفع» — فقط symptom را به exception قابل‌گرفتن تبدیل می‌کند و رفتار runtime را در کل پروسه خطرناک می‌کند (خطر پایداری بیشتر). فقط برای جلسهٔ کوتاه دیباگ قابل‌قبول است.
+     لاگ بیشتر در مسیر کرش کمکی نمی‌کند (اثبات‌شده در §۲.۱: لاگِ flush-per-line تا لحظهٔ مرگ سالم بود و چیزی نگفت — قاتل از مسیر لاگ نمی‌گذرد).
+     throttle نکردن UIA از داخل managed (مثل swallow کردن WM_GETOBJECT با hook پنجره) — پرریسک و نادرست؛ ریشه (client + peer surface) باید بسته شود.
+
+۹. اولویت‌بندی و نقشهٔ راه (P0–P3)
+اولویت
+	
+اقدام
+	
+بند
+	
+خروجی مورد انتظار
+	
+تلاش
+P0-۱	Event Viewer: جمع‌آوری Exception Codeهای کرش‌های گذشته	۸.۱	کد c0000005/c0000374 + ماژول → جهت‌گیری فوری فرضیه‌ها	~۱۵ دقیقه
+P0-۲	فعال‌سازی WER LocalDumps + پروتکل repro ۸.۴	۷.۲/۸.۲	full dump از مرگ بعدی	~۱۵ دقیقه
+P0-۳	تحلیل dump با !analyze -v + نگاشت به H1/H2/H3/H4	۸.۲	نام ماژول/stack قاتل	~۱ ساعت
+P1-۱	پچ ۷.۱: subclass سطح surface + شمارندهٔ ask روی آن	۷.۱	حذف کامل مسیر UIA + سنجهٔ اثر	~نیم روز
+P1-۲	A/B-UIA و A/B-renderer (۸.۳/۸.۵)	—	حکم قطعی H1/H4	~نیم روز
+P1-۳	پچ ۷.۳: حذف شاخهٔ swap در RestartStreamKeepingSeries	۷.۳	بستن آخرین مسیر R104c	~۲ ساعت
+P1-۴	پچ ۷.۴: debounce knob (۲۵۰ms)	۷.۴	حذف توفان retarget	~۲ ساعت
+P2	۷.۵ (آستانهٔ rmax، A/B رسمی، LOH compaction، HResult در لاگ)	۷.۵	سخت‌سازی تشخیصی	پراکنده
+P3	بعد از رفع: بازبینی تنظیمات performance (frame cap unlimited vs MaxFrameRate) برای بار GPU در بلندمدت	ChartingBoot.cs:34-44	بهبود پایداری عمومی	اختیاری
+ 
+ 
+
+قاعدهٔ تصمیم: اگر Event Viewer/dump جدید نشان داد c0000374 یا stack در automation/UIA → فقط P1-۱ و P1-۴ را اعمال کنید (H1+H3). اگر stack در SciChart.Drawing → مسیر H2/H4 → P1-۳ + بازوی software-renderer را جلو ببرید. تا قبل از dump، هیچ refactoring بزرگ معماری داده انجام نشود — معماری فعلی (گیت‌ها/ask/executor) سالم است و مشکل در لایهٔ WPF/سیکارت/native است، نه در منطق داده.
+پیوست الف — فایل‌ها و نمونه‌های کلیدی سورس
+فایل
+	
+خطوط
+	
+نقش در پرونده
+src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs	۱۲,۸۵۹	هندلر knob :1596-1701 (crash fence :1644-1665)، drain worker RunDrainTick :5920-5949، executor grow :5927، RenderRollingLiveView :7598-7719، RollingMirrorTarget :7952-7964، EnsureRollingRetention :7971-7983، census :9300+
+src/OcsFFT.Charting/Views/SimpleLineChart.xaml.cs	۳,۵۶۶	mirror ring :3271-3389+، MIRROR GATE LAW :576-680، EnsureStreamSeries :980-1008، GrowStreamMirrorCapacity :1071-1088، ApplyMirrorGrowAsks :1108-1159، FIFO-ONCE/R104c :1161-1176، RestartStreamKeepingSeries :1190-1231، peer suppression + سند dump B30-a :1300-1326
+src/OcsFFT.Charting/ChartingBoot.cs	۲۳۱	بوت سیکارت، انتخاب backend D3D9/11 :137-180، نرم‌افزار vs GPU :102-118، FrameCap :34-44
+src/OcsFFT.App/App.xaml.cs	۳۴۷	هندلرهای exception :279-321، heartbeat/freeze watchdog :323-331
+src/OcsFFT.Core/Diagnostics/ScopeDiag.cs	۲۳۹	ring، census summary، FaultDump (تحلیل بند ۶)
+src/OcsFFT.Core/Logging.cs	~۱۰۰	File.AppendAllText per line :69 — پایهٔ استدلال قطعِ خط
+src/OcsFFT.Core/Devices/StreamPump.cs	—	staging + رشد پویا («staging grew» در لاگ)؛ مالک drain worker
+ 
+ 
+پیوست ب — خطوط حیاتی لاگ (verbatim)
+text
+ 
+  
+ 
+ 
+22:26:12.788 [INFO ] Timebase knob -> 2 ms/div (window 20 ms · mirror<=131.1 kS/ch · render fifo=2.10 Mpts fixed · mem=391/150MB · proc=x64)
+22:26:12.799 [INFO ] Timebase knob -> 20 ms/div (window 200 ms · mirror<=131.1 kS/ch · render fifo=2.10 Mpts fixed · mem=391/150MB · proc=x64)
+22:26:12.805 [INFO ] Timebase knob -> 200 ms/div (window 2 s · mirror<=231.1 kS/ch · render fifo=2.10 Mpts fixed · mem=391/150MB · proc=x64)
+22:26:12.813 [INFO ] Timebase knob -> 1 s/div (window 10 s · mirror<=1.16 MS/ch · render fifo=2.10 Mpts fixed · mem=391/150MB · proc=x64)
+22:26:12.959 [INFO ] Timebase knob -> 10 ms/div (window 100 ms · mirror<=131.1 kS/ch · render fifo=2.10 Mpts fixed · mem=428/186MB · proc=x64)
+22:26:13.490 [INFO ] census build=R282 t=12s ... rmax=66.5ms ... mem=428/186MB
+22:26:15.293 [INFO ] automation peer ask #1000 for the chart — suppressed (R282at-B14: the UIA walk detector)
+22:26:15.703 [INFO ] census build=R282 t=14s ... gN=7 ... mem=436/186MB
+22:26:16.762 [INFO ] census build=R282 t=15s ... mem=436/186MB
+22:26:17.820 [INFO ] census build=R282 t=16s cint=1.06s cfg=2ch/100k/100ms mode=roll ... adv=12.5ms xdrift=0ms xs=0m   ← خط ناتمام؛ مرگ پروسه
+ 
+ 
+پیوست ج — واژه‌نامهٔ شاخص‌های census (برای خواندن لاگ‌های بعدی)
+شاخص
+	
+معنا
+	
+مقدار سالم در این run
+fps/fmax/g50/g95/g99	نرخ فریم و فاصله‌های فریم (ms)	20-24 / 50-85ms
+upd/rnd/pin/rwr	به‌روزرسانی/رندر/pin/rewrite در بازه	~48/24/24/48
+dmax	بیشینهٔ زمان رندر chart (ms)	6-18
+rmax	بیشینهٔ زمان rewrite سری (ms)	~1 (به‌جز 66.5 بعد از توفان knob)
+pull	نرخ درین از staging	99-101 kS/s
+mir	پوشش mirror نسبت به پنجره	100%
+ser/vis	نقاط سری/نقاط قابل‌رؤیت هر کانال	11.3k/10.0k
+gen0/1/2	تعداد GC در بازه	3-4 / 0-1 / 0
+mem	PrivateBytes/ManagedHeap (MB)	431-436 / 186-189
+gN/fgap	تعداد/بیشینهٔ gap فریم	2-7 / 272ms
+cint	فاصلهٔ واقعی دو census	~1.05s
+
+
+
+
+
+
+
+
+

@@ -1,0 +1,300 @@
+// Headless extraction of the actual two WPF file-open handlers and the eye
+// source selection / measurement channel methods. Fake widgets/dialogs are
+// used; this executable is not a WPF or Windows build, nor a hardware test.
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using Microsoft.Win32;
+using Enf.OcsFFT.Core;
+using Enf.OcsFFT.Core.Capture;
+using Enf.OcsFFT.Core.Signals;
+using Enf.OcsFFT.Core.Units;
+
+namespace System.Windows
+{
+    public class RoutedEventArgs : EventArgs { }
+    public enum Visibility { Visible, Collapsed }
+    public enum MessageBoxButton { OK }
+    public enum MessageBoxImage { Warning, Error }
+    public class Application { public static Application Current; }
+    public static class MessageBox
+    {
+        public static string LastText;
+        public static void Show(object owner, string text, string title, MessageBoxButton buttons, MessageBoxImage image)
+        { LastText = text; }
+    }
+}
+namespace System.Windows.Controls
+{
+    public class SelectionChangedEventArgs : EventArgs { }
+    public class ComboBoxItem { public object Content; }
+}
+namespace Microsoft.Win32
+{
+    public sealed class OpenFileDialog
+    {
+        public static string NextFile;
+        public string Title, Filter, FileName;
+        public bool? ShowDialog(object owner) { FileName = NextFile; return NextFile != null; }
+    }
+}
+namespace Enf.OcsFFT.Transport
+{
+    public sealed class EnfDevice
+    {
+        public sealed class EnfLogicCapture { public uint[] Words; public int ActualRateHz; }
+        public EnfLogicCapture CaptureRecord(int rate, int depth, int a, int b, int c, int delay, int group)
+        { return new EnfLogicCapture(); }
+    }
+}
+public sealed class App : Application { public AppConfig Config; }
+public sealed class AppConfig { public EnfBoardSettings EnfBoard; }
+public static class BoardSession
+{
+    public static Enf.OcsFFT.Transport.EnfDevice Device;
+    public static Enf.OcsFFT.Transport.EnfDevice EnsureOpen(EnfBoardSettings settings)
+    { return new Enf.OcsFFT.Transport.EnfDevice(); }
+}
+public sealed class ScopeTapRunHeader { public double SampleRateHz; }
+public sealed class FakeRing { public int SnapshotLatest(double[] samples) { return 0; } }
+public static class ScopeTapHub
+{
+    public static ScopeTapRunHeader Current;
+    public static FakeRing[] Channels = { new FakeRing(), new FakeRing(), new FakeRing(), new FakeRing() };
+}
+public sealed class FakeText
+{
+    private string _text = "";
+    public bool FailNextWrite;
+    public string Text
+    {
+        get { return _text; }
+        set
+        {
+            if (FailNextWrite) { FailNextWrite = false; throw new InvalidOperationException("synthetic widget failure"); }
+            _text = value;
+        }
+    }
+}
+public sealed class FakeCombo
+{
+    public int SelectedIndex;
+    public List<object> Items = new List<object>();
+    public Visibility Visibility;
+}
+
+public sealed class EyeStub
+{
+    public double[] _samples;
+    public double _fs;
+    public string _sourceLabel = "demo PRBS";
+    // The post-fix handler keeps file state separate from demo/live state.
+    public double[] _fileSamples;
+    public double _fileSampleRateHz;
+    public string _fileSourceLabel;
+    public FakeText HintText = new FakeText();
+    public FakeText BitRateBox = new FakeText { Text = "1000000" };
+    public FakeText JitterBox = new FakeText { Text = "2" };
+    public FakeText SlewBox = new FakeText { Text = "4" };
+    public FakeCombo SourceCombo = new FakeCombo { SelectedIndex = 1 };
+    public FakeCombo ChannelLaneCombo = new FakeCombo();
+    %EYE_OPEN%
+    %EYE_ACQUIRE%
+    %EYE_FORMAT%
+    %EYE_PARSE%
+    public void Open(string name)
+    {
+        MessageBox.LastText = null;
+        Microsoft.Win32.OpenFileDialog.NextFile = name;
+        OnOpenCapture(null, new RoutedEventArgs());
+    }
+    public bool Acquire(out string error) { return AcquireSelectedSource(out error); }
+}
+
+public sealed class MeasurementStub
+{
+    private const double DemoFs = 48000.0;
+    private const int SrcEnfcap = 4;
+    public double[] _rawSamples, _samples;
+    public double _sampleRateHz;
+    public string _sourceLabel = "initial source";
+    public UnifiedCapture _loadedUnified;
+    public string _loadedFileName = "capture.enfcap";
+    public bool _suppressEnfcapChannelChange;
+    public FakeText StatusText = new FakeText();
+    public FakeCombo EnfcapChannelCombo = new FakeCombo();
+    public FakeCombo SourceCombo = new FakeCombo();
+    public int RenderCount;
+    public bool FailRender;
+    private void StopLiveMeasure() { }
+    private void ResetAllStatAccumulators() { }
+    private void RenderFullCapture(bool fitWaveform)
+    {
+        RenderCount++;
+        if (FailRender) throw new InvalidOperationException("synthetic render failure");
+    }
+    %MEASUREMENT_OPEN%
+    %MEASUREMENT_CHANNEL_CHANGED%
+    %MEASUREMENT_CHANNEL_LOAD%
+    public void Open(string name)
+    {
+        MessageBox.LastText = null;
+        Microsoft.Win32.OpenFileDialog.NextFile = name;
+        OnOpenEnfcap(null, new RoutedEventArgs());
+    }
+    public void SelectChannel(int index)
+    {
+        EnfcapChannelCombo.SelectedIndex = index;
+        OnEnfcapChannelChanged(null, new SelectionChangedEventArgs());
+    }
+}
+
+public static class Program
+{
+    private static int passed, failed;
+    private static void Check(bool ok, string name)
+    {
+        Console.WriteLine((ok ? "PASS " : "FAIL ") + name);
+        if (ok) passed++; else failed++;
+    }
+    private static CaptureData V1()
+    {
+        var samples = new double[32];
+        for (int i = 0; i < samples.Length; i++) samples[i] = i * 0.125;
+        return new CaptureData { Samples = samples, SampleRateHz = 1000,
+            CreatedUtc = DateTime.UtcNow, SourceType = "synthetic/window-stub" };
+    }
+    private static UnifiedCapture V2()
+    {
+        var capture = new UnifiedCapture { CreatedUtc = DateTime.UtcNow, SourceType = "synthetic/window-stub" };
+        capture.Analog.Add(new AnalogChannel { Name = "CH1", Samples = V1().Samples, SampleRateHz = 1000 });
+        capture.Analog.Add(new AnalogChannel { Name = "CH2", Samples = V1().Samples, SampleRateHz = 2000, ProbeScale = 2 });
+        capture.Digital.Add(new DigitalGroup { Name = "LA", Words = new uint[32], LaneCount = 16, SampleRateHz = 1000 });
+        return capture;
+    }
+    private static bool Same(byte[] a, byte[] b)
+    {
+        if (a.Length != b.Length) return false;
+        for (int i = 0; i < a.Length; i++) if (a[i] != b[i]) return false;
+        return true;
+    }
+    public static int Main()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "enf-analysis-window-stub-" + Guid.NewGuid().ToString("N"));
+        if (Directory.Exists(dir) || File.Exists(dir)) throw new IOException("fixture directory already exists");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            string clean = Path.Combine(dir, "clean-v1.enfcap");
+            CaptureFile.Save(clean, V1());
+            string shortPath = Path.Combine(dir, "short-v1.enfcap");
+            CaptureData shortCapture = V1(); shortCapture.Samples = new double[8]; CaptureFile.Save(shortPath, shortCapture);
+            string gap = Path.Combine(dir, "gap-v1.enfcap");
+            CaptureData lost = V1(); lost.Gaps = new[] { new CaptureGap(13, 7) }; lost.GapsTotalMissing = 7;
+            CaptureFile.Save(gap, lost);
+            byte[] gapOriginal = File.ReadAllBytes(gap);
+            string interrupted = Path.Combine(dir, "interrupted-v1.enfcap");
+            CaptureData stopped = V1(); stopped.Interrupted = true; CaptureFile.Save(interrupted, stopped);
+            string provenance = Path.Combine(dir, "provenance-v1.enfcap");
+            CaptureData raw = V1(); raw.Provenance = AcquisitionProvenance.AssumedRaw(1000, 1000);
+            CaptureFile.Save(provenance, raw);
+            string multi = Path.Combine(dir, "multi-v2.enfcap");
+            CaptureFile.SaveUnified(multi, V2());
+            string digitalOnly = Path.Combine(dir, "digital-only-v2.enfcap");
+            UnifiedCapture noAnalog = V2(); noAnalog.Analog.Clear(); CaptureFile.SaveUnified(digitalOnly, noAnalog);
+            string unowned = Path.Combine(dir, "unowned-v2.enfcap");
+            UnifiedCapture ambiguous = V2(); ambiguous.SourceParams["gaps"] = new object[0];
+            CaptureFile.SaveUnified(unowned, ambiguous);
+            string segmented = Path.Combine(dir, "segmented-v3.enfcap");
+            UnifiedCapture seam = V2(); seam.Digital[0].SegmentStarts = new[] { 13 };
+            CaptureFile.SaveUnified(segmented, seam);
+            string corrupt = Path.Combine(dir, "corrupt-v2.enfcap");
+            byte[] bad = File.ReadAllBytes(multi); bad[bad.Length - 1] ^= 0x01; File.WriteAllBytes(corrupt, bad);
+
+            var eye = new EyeStub();
+            eye.Open(clean);
+            Check(eye._samples != null && eye._samples.Length == 32 && eye._fs == 1000
+                && eye._sourceLabel.Contains("clean-v1") && eye.HintText.Text.Contains("unverified"),
+                "eye open publishes the accepted file and its honest label before analysis");
+            string error;
+            Check(eye.Acquire(out error) && eye._samples.Length == 32 && eye._samples[13] == 13 * 0.125,
+                "eye opens exact clean analog samples");
+            Check(eye._sourceLabel.Contains("unverified"), "eye labels unverified continuity");
+            eye.Open(null);
+            Check(eye.Acquire(out error) && eye._samples.Length == 32, "cancelling the file dialog keeps the accepted file");
+            eye.HintText.FailNextWrite = true;
+            eye.Open(clean);
+            Check(MessageBox.LastText != null && !eye.Acquire(out error),
+                "eye invalidates the file slot even if the UI fails after accepting samples");
+            eye.Open(clean);
+            eye.Open(shortPath);
+            Check(!eye.Acquire(out error) && eye.HintText.Text.IndexOf("previous", StringComparison.OrdinalIgnoreCase) >= 0,
+                "eye refuses a short file without silently using old samples");
+            eye.Open(clean);
+            eye.Open(digitalOnly);
+            Check(!eye.Acquire(out error) && eye.HintText.Text.IndexOf("previous", StringComparison.OrdinalIgnoreCase) >= 0,
+                "eye refuses a digital-only file without silently using old samples");
+            eye.Open(clean);
+            eye.SourceCombo.SelectedIndex = 0;
+            bool demo = eye.Acquire(out error);
+            eye.SourceCombo.SelectedIndex = 1;
+            Check(demo && eye.Acquire(out error) && eye._samples.Length == 32 && eye._samples[13] == 13 * 0.125,
+                "eye returns to the loaded file, not the last demo buffer");
+            eye.Open(gap);
+            Check(MessageBox.LastText != null && MessageBox.LastText.IndexOf("gap", StringComparison.OrdinalIgnoreCase) >= 0,
+                "eye reports a v1 gap rather than accepting it");
+            Check(!eye.Acquire(out error) && error != null && error.IndexOf("open", StringComparison.OrdinalIgnoreCase) >= 0,
+                "eye cannot build from a stale or rejected file after a failed open");
+            eye.Open(multi);
+            Check(eye.Acquire(out error) && eye._samples.Length == 32 && eye._fs == 1000,
+                "eye accepts the continuous v2 first channel");
+            foreach (string path in new[] { interrupted, provenance, unowned, segmented, corrupt })
+            {
+                eye.Open(path);
+                Check(MessageBox.LastText != null && !eye.Acquire(out error),
+                    "eye rejects unsupported or damaged " + Path.GetFileName(path));
+            }
+
+            var measurement = new MeasurementStub();
+            measurement.Open(multi);
+            Check(measurement._loadedUnified != null && measurement._samples[13] == 13 * 0.125
+                && measurement._sampleRateHz == 1000, "measurement accepts clean multi-channel v2");
+            measurement.SelectChannel(1);
+            Check(measurement._samples[13] == 13 * 0.25 && measurement._sampleRateHz == 2000,
+                "measurement channel change retains scaling and rate");
+            Check(measurement._sourceLabel.Contains("unverified"), "measurement labels unverified continuity");
+            UnifiedCapture previous = measurement._loadedUnified;
+            double[] previousSamples = measurement._samples;
+            int renders = measurement.RenderCount;
+            foreach (string path in new[] { digitalOnly, shortPath, gap, interrupted, provenance, unowned, segmented, corrupt })
+            {
+                measurement.Open(path);
+                Check(MessageBox.LastText != null && object.ReferenceEquals(previous, measurement._loadedUnified)
+                    && object.ReferenceEquals(previousSamples, measurement._samples) && measurement.RenderCount == renders,
+                    "measurement rejects without rendering or replacing the prior source: " + Path.GetFileName(path));
+                Check(measurement.StatusText.Text.IndexOf("previous", StringComparison.OrdinalIgnoreCase) >= 0,
+                    "measurement makes the retained prior result explicit: " + Path.GetFileName(path));
+            }
+            measurement.FailRender = true;
+            measurement.Open(clean);
+            Check(MessageBox.LastText != null && measurement.StatusText.Text.IndexOf("incomplete", StringComparison.OrdinalIgnoreCase) >= 0,
+                "measurement reports a post-accept render failure without claiming the previous source was retained");
+            measurement.FailRender = false;
+            measurement.Open(clean);
+            Check(measurement._loadedUnified != null && measurement._samples[13] == 13 * 0.125,
+                "measurement opens a clean v1 after a rejection");
+            Check(Same(gapOriginal, File.ReadAllBytes(gap)), "opening or rejecting never changes the original gap file");
+            Console.WriteLine("Extracted eye/measurement handler stubs: {0} passed, {1} failed", passed, failed);
+            return failed == 0 ? 0 : 1;
+        }
+        finally
+        {
+            try { Directory.Delete(dir, true); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+    }
+}

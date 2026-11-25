@@ -1,0 +1,4151 @@
+﻿// =====================================================================
+// ENF OcsFFT — App / Controls / NativeScopeChart.cs
+// ---------------------------------------------------------------------
+// 100% SciChart-free native high-FPS Oscilloscope chart control built atop
+// Enf.OcsFFT.Charting.Native / WPF DrawingContext.
+// Eliminates SciChart bottlenecks:
+//   * Zero X-array allocation on uniform Y-T (SetLineData / RenderStreamWindow)
+//   * Zero Clear()+Append() copy or C++ resampler marshal per frame
+//   * In-place reusable min/max envelope bucket buffers per line
+//   * Cached DrawingGroup trace layer + lightweight interactive overlay
+//   * Full mirror ring + wire-clock epoch model, X-Y, cursors, guides,
+//     mask regions, point markers, and IZoomableChart / IVerticalPanChart.
+// Compatible with .NET Framework 4.7.2 & .NET 10 (C# 7.3).
+// =====================================================================
+
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using Enf.OcsFFT.Core.Signals;
+using System.Threading;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+using Enf.OcsFFT.Charting.Views;
+
+namespace Enf.OcsFFT.App.Controls
+{
+    public sealed class NativeScopeChart : Grid, IZoomableChart, IVerticalPanChart
+    {
+        public const int LineCount = 7;
+        public const int StreamMirrorCapacity = 131072;
+        public const int MirrorMaxCapacity = 8 * 1024 * 1024;
+        public const int RenderFifoMaxCapacity = 8 * 1024 * 1024;
+        private const int DefaultMaxStreamPoints = RenderFifoMaxCapacity;
+        private const double ZoomStepFactor = 0.75;
+
+        private sealed class PlotSurface : FrameworkElement
+        {
+            private readonly NativeScopeChart _owner;
+            public PlotSurface(NativeScopeChart owner) { _owner = owner; ClipToBounds = true; Focusable = true; }
+            protected override void OnRender(DrawingContext dc) { _owner.RenderPlot(dc, ActualWidth, ActualHeight); }
+        }
+
+        private sealed class OverviewSurface : FrameworkElement
+        {
+            private readonly NativeScopeChart _owner;
+            public OverviewSurface(NativeScopeChart owner) { _owner = owner; ClipToBounds = true; }
+            protected override void OnRender(DrawingContext dc) { _owner.RenderOverview(dc, ActualWidth, ActualHeight); }
+        }
+
+        private struct MirrorEpoch
+        {
+            public long Start;
+            public double X0;
+            public double Dx;
+        }
+
+        private enum LineKind
+        {
+            None = 0,
+            UniformStatic = 1,
+            Parametric = 2,
+            RollingEnvelope = 3
+        }
+
+        private sealed class LineRenderState
+        {
+            public LineKind Kind;
+            public bool Visible = true;
+
+            // UniformStatic (zero X-array)
+            public double[] StaticY;
+            public double StaticX0;
+            public double StaticDx;
+            public OverviewSummary StaticOverview; // exact bounded summary, built once per owned snapshot
+
+            // Parametric / CaptureTrace / CaptureSparse
+            public double[] ParamX;
+            public double[] ParamY;
+            public bool TimeAxisSkew; // capture/file time axis, not XY volts or generic parametric X
+            // The parametric overview is folded lazily, on the UI thread,
+            // only while the strip is actually painted. X-Y publishes a
+            // fresh pair every frame; building 320 bins per publish would
+            // add avoidable per-frame work to a preview that is usually
+            // hidden. These refs identify the pair the cache belongs to.
+            public double[] OverviewSourceX, OverviewSourceY;
+
+            // RollingEnvelope (reusable per-line bucket arrays; zero allocation per frame)
+            public double[] BucketX;
+            public double[] BucketMin;
+            public double[] BucketMax;
+            public bool[] BucketHas;
+            // A non-finite code inside an otherwise populated pixel must
+            // still break the line; extrema alone cannot represent a gap.
+            public bool[] BucketGap;
+            public int BucketCount;
+            public double BucketLeftX;
+            public double BucketRightX;
+        }
+
+        internal sealed class OverviewSummary
+        {
+            public double[] Index, Min, Max;
+            public bool[] Has, Gap;
+            /// <summary>Uniform and rolling summaries blank a mixed bin
+            /// entirely (the bin IS the pixel, and an unknown hole inside
+            /// it must not be bridged). A capture/sparse time axis is
+            /// different: its NaN is a mandatory break of a source array
+            /// whose remaining points in that bin are real, so the bin is
+            /// still painted and only the path is cut before it.</summary>
+            public bool GapCutsPath;
+            /// <summary>An X-Y curve may legitimately leave a column
+            /// empty (a steep or sparse loop). Those columns are absent,
+            /// not missing data, so they must not shred the polyline.</summary>
+            public bool EmptyKeepsPath;
+            public int Count { get { return Index.Length; } }
+        }
+
+        // Exact extrema plus a gap bit per column. A sample-count stride
+        // aliases tones and can leap over a single missing code in the
+        // navigation thumbnail even when the main trace is gap-aware.
+        internal static OverviewSummary BuildUniformOverview(double[] samples)
+        {
+            if (samples == null) throw new ArgumentNullException("samples");
+            int buckets = Math.Min(320, samples.Length);
+            var result = new OverviewSummary {
+                Index = new double[buckets], Min = new double[buckets], Max = new double[buckets],
+                Has = new bool[buckets], Gap = new bool[buckets]
+            };
+            result.GapCutsPath = false; // a mixed uniform bin is the pixel: blank it
+            for (int b = 0; b < buckets; b++)
+            {
+                int begin = (int)((long)b * samples.Length / buckets);
+                int end = (int)((long)(b + 1) * samples.Length / buckets) - 1;
+                result.Index[b] = 0.5 * ((double)begin + end);
+                result.Has[b] = TryUniformBucketExtrema(samples, begin, end,
+                    out result.Min[b], out result.Max[b], out result.Gap[b]);
+                if (result.Gap[b]) result.Has[b] = false;
+            }
+            return result;
+        }
+
+        private static OverviewSummary EmptyOverview()
+        {
+            return new OverviewSummary {
+                Index = new double[0], Min = new double[0], Max = new double[0],
+                Has = new bool[0], Gap = new bool[0]
+            };
+        }
+
+        /// <summary>Total by contract: this runs inside SetParametricData on
+        /// the UI thread, so an unusable pair yields no thumbnail rather
+        /// than an exception escaping into another window's event handler.</summary>
+        internal static OverviewSummary BuildTimeAxisOverview(double[] xs, double[] ys)
+        {
+            int n = xs == null || ys == null ? 0 : Math.Min(xs.Length, ys.Length);
+            if (n == 0) return EmptyOverview();
+            double left = double.PositiveInfinity, right = double.NegativeInfinity;
+            for (int i = 0; i < n; i++)
+            {
+                double x = xs[i];
+                if (double.IsNaN(x) || double.IsInfinity(x)) continue;
+                if (x < left) left = x;
+                if (x > right) right = x;
+            }
+            if (!(right >= left)) return EmptyOverview();
+            double span = right - left;
+            int buckets = span == 0 ? 1 : Math.Min(320, n);
+            var result = new OverviewSummary {
+                Index = new double[buckets], Min = new double[buckets], Max = new double[buckets],
+                Has = new bool[buckets], Gap = new bool[buckets], GapCutsPath = true
+            };
+            for (int b = 0; b < buckets; b++)
+                result.Index[b] = left + (b + 0.5) * span / buckets;
+            for (int i = 0; i < n; i++)
+            {
+                double x = xs[i], y = ys[i];
+                if (double.IsNaN(x) || double.IsInfinity(x)) continue;
+                int bin = span == 0 ? 0 : (int)((x - left) / span * buckets);
+                if (bin >= buckets) bin = buckets - 1;
+                // A NaN is a mandatory break of the SOURCE array, not of
+                // this bin: capture projections put a NaN exactly at an
+                // edge seam, sharing its bin with the bucket's real
+                // extrema. Suppressing that bin would erase a whole
+                // pixel column of a seam-heavy file. Horizontal bridging
+                // is already impossible wherever no sample falls in a
+                // bin, because the bin stays empty and breaks the path.
+                if (double.IsNaN(y) || double.IsInfinity(y)) { result.Gap[bin] = true; continue; }
+                if (!result.Has[bin])
+                { result.Has[bin] = true; result.Min[bin] = result.Max[bin] = y; }
+                else
+                { if (y < result.Min[bin]) result.Min[bin] = y;
+                  if (y > result.Max[bin]) result.Max[bin] = y; }
+            }
+            return result;
+        }
+
+        /// <summary>Exact per-column extrema for an X-Y (non-monotone)
+        /// curve. A stride over array positions can step over a narrow
+        /// peak or a NaN; folding every point into its column cannot.</summary>
+        internal static OverviewSummary BuildXyOverview(double[] xs, double[] ys)
+        {
+            int n = xs == null || ys == null ? 0 : Math.Min(xs.Length, ys.Length);
+            if (n == 0) return EmptyOverview();
+            double left = double.PositiveInfinity, right = double.NegativeInfinity;
+            for (int i = 0; i < n; i++)
+            {
+                double x = xs[i];
+                if (double.IsNaN(x) || double.IsInfinity(x)) continue;
+                if (x < left) left = x;
+                if (x > right) right = x;
+            }
+            // Callers are other windows' charts, not the scope's own
+            // validated file reader: an X-Y set with no finite X simply
+            // has no thumbnail, and must never throw on their UI thread.
+            if (!(right >= left)) return EmptyOverview();
+            double span = right - left;
+            int buckets = span == 0 ? 1 : Math.Min(320, n);
+            var result = new OverviewSummary {
+                Index = new double[buckets], Min = new double[buckets], Max = new double[buckets],
+                Has = new bool[buckets], Gap = new bool[buckets],
+                GapCutsPath = true, EmptyKeepsPath = true
+            };
+            for (int b = 0; b < buckets; b++)
+                result.Index[b] = left + (b + 0.5) * span / buckets;
+            for (int i = 0; i < n; i++)
+            {
+                double x = xs[i], y = ys[i];
+                if (double.IsNaN(x) || double.IsInfinity(x)) continue;
+                int bin = span == 0 ? 0 : (int)((x - left) / span * buckets);
+                if (bin >= buckets) bin = buckets - 1;
+                if (double.IsNaN(y) || double.IsInfinity(y)) { result.Gap[bin] = true; continue; }
+                if (!result.Has[bin])
+                { result.Has[bin] = true; result.Min[bin] = result.Max[bin] = y; }
+                else
+                { if (y < result.Min[bin]) result.Min[bin] = y;
+                  if (y > result.Max[bin]) result.Max[bin] = y; }
+            }
+            return result;
+        }
+
+        private sealed class PointMarkerGroup
+        {
+            public double[] Times;
+            public string[] Labels;
+        }
+
+        private static readonly Color[] PaletteColors =
+        {
+            Color.FromRgb(255, 165, 56),   // 0: CH1 Orange
+            Color.FromRgb(64, 224, 138),   // 1: CH2 Green
+            Color.FromRgb(0, 210, 224),    // 2: CH3 Cyan
+            Color.FromRgb(242, 201, 76),   // 3: CH4 Yellow
+            Color.FromRgb(154, 166, 188),  // 4: Ref Gray (dash-dot)
+            Color.FromRgb(179, 136, 255),  // 5: Math Violet
+            Color.FromRgb(255, 110, 168)   // 6: Trend / RefA Pink
+        };
+
+        private static readonly Pen[] LinePens;
+        private static readonly Brush[] LineBrushes;
+        private static readonly Brush BgBrush = Freeze(new SolidColorBrush(Color.FromRgb(13, 18, 26)));
+        private static readonly Brush SurfaceBrush = Freeze(new SolidColorBrush(Color.FromRgb(22, 26, 34)));
+        private static readonly Pen BorderPen = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromRgb(64, 78, 96))), 1.0));
+        private static readonly Pen GridPen = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromArgb(44, 130, 160, 195))), 1.0));
+        private static readonly Pen ZeroPen = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromArgb(85, 165, 190, 218))), 1.0));
+        private static readonly Pen CursorXPen = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromRgb(255, 214, 102))), 1.3) { DashStyle = DashStyles.Dash });
+        private static readonly Pen CursorYPen = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromRgb(120, 230, 255))), 1.3) { DashStyle = DashStyles.Dash });
+        private static readonly Pen GuidePen = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromArgb(190, 255, 196, 86))), 1.1) { DashStyle = DashStyles.Dash });
+        private static readonly Brush GuideTextBrush = Freeze(new SolidColorBrush(Color.FromRgb(255, 210, 120)));
+        private static readonly Brush RegionFillBrush = Freeze(new SolidColorBrush(Color.FromArgb(48, 224, 92, 92)));
+        private static readonly Pen RegionBorderPen = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromArgb(145, 235, 110, 110))), 1.0));
+        private static readonly Brush MarkerBrush = Freeze(new SolidColorBrush(Color.FromRgb(255, 108, 108)));
+        private static readonly Pen MarkerLinePen = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromArgb(145, 255, 108, 108))), 1.0) { DashStyle = DashStyles.Dash });
+        private static readonly Brush TextBrush = Freeze(new SolidColorBrush(Color.FromRgb(196, 208, 224)));
+        private static readonly Brush DimBrush = Freeze(new SolidColorBrush(Color.FromRgb(136, 150, 170)));
+        private static readonly Brush OverviewWindowFill = Freeze(new SolidColorBrush(Color.FromArgb(46, 76, 180, 255)));
+        private static readonly Pen OverviewWindowPen = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromRgb(105, 202, 255))), 1.4));
+        private static readonly Brush OverviewScrimBrush = Freeze(new SolidColorBrush(Color.FromArgb(118, 6, 9, 15)));
+        private static readonly Brush OverviewHandleBrush = Freeze(new SolidColorBrush(Color.FromRgb(120, 212, 255)));
+        private static readonly Brush ZoomBoxFill = Freeze(new SolidColorBrush(Color.FromArgb(40, 76, 180, 255)));
+        private static readonly Pen ZoomBoxPen = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromRgb(110, 205, 255))), 1.2) { DashStyle = DashStyles.Dash });
+        private static readonly Typeface UiFont = new Typeface("Segoe UI");
+        private static readonly Typeface MonoFont = new Typeface("Consolas");
+
+        static NativeScopeChart()
+        {
+            LinePens = new Pen[LineCount];
+            LineBrushes = new Brush[LineCount];
+            for (int i = 0; i < LineCount; i++)
+            {
+                var b = Freeze(new SolidColorBrush(PaletteColors[i]));
+                LineBrushes[i] = b;
+                var p = new Pen(b, i == 4 ? 1.3 : 1.5);
+                if (i == 4) p.DashStyle = DashStyles.DashDot;
+                LinePens[i] = FreezePen(p);
+            }
+        }
+
+        private readonly PlotSurface _plotSurface;
+        private readonly Border _overviewHost;
+        private readonly OverviewSurface _overviewSurface;
+        private readonly DispatcherTimer _overviewTimer;
+
+        private readonly LineRenderState[] _renderLines = new LineRenderState[LineCount];
+        private readonly Pen[] _customLinePens = new Pen[LineCount];
+        private readonly object[] _mirrorGates = new object[LineCount];
+        private readonly double[][] _mirrorY = new double[LineCount][];
+        // Exact per-64-slot extrema, invalidated on EVERY ring write. A
+        // sparse stride aliases periodic tones (e.g. period divides stride)
+        // and can show a flat line where a full-scale wave exists. Lazily
+        // rebuilding changed tiles makes a long-window fold bounded by
+        // tiles plus at most 64 edge samples per bucket.
+        private const int MirrorTileSize = 64;
+        private readonly double[][] _mirrorTileMin = new double[LineCount][];
+        private readonly double[][] _mirrorTileMax = new double[LineCount][];
+        private readonly bool[][] _mirrorTileHas = new bool[LineCount][];
+        private readonly bool[][] _mirrorTileGap = new bool[LineCount][];
+        private readonly bool[][] _mirrorTileDirty = new bool[LineCount][];
+        private readonly bool[] _sharedStaticMirror = new bool[LineCount];
+        /// <summary>Opt-in for immutable, UI-owned finite captures. Readout and
+        /// rendering share the source array; stream/clear detaches before any
+        /// ring write. The caller must not mutate a published array.</summary>
+        public bool ShareStaticSamplesWithoutCopy { get; set; }
+        private readonly long[] _mirrorHead = new long[LineCount];
+        private readonly long[] _mirrorStart = new long[LineCount];
+        private readonly long[] _gridTotal = new long[LineCount];
+        private readonly long[] _gridFifoCap = new long[LineCount];
+        private readonly double[] _gridDx = new double[LineCount];
+        private readonly bool[] _gridUniform = new bool[LineCount];
+        private readonly bool[] _gridLinear = new bool[LineCount];
+        private readonly List<MirrorEpoch>[] _mirrorEpochs = new List<MirrorEpoch>[LineCount];
+        // R755 (Round 1 of the shared-axis rewrite): ONE TIME AXIS.
+        //
+        // Every mirror line used to own an X0 chain (_mirrorEpochs[line]),
+        // so each line's X was arithmetically correct ON ITS OWN and free to
+        // disagree with its siblings. It did: one lost 4096-sample datagram
+        // on one channel produced a permanent 4.096 ms offset (reproduced in
+        // the R755 self-test), and the user's run carried 16.4 ms that never
+        // healed until Stop/Run.
+        //
+        // The axis below is a FUNCTION of the device sample index. Two lines
+        // reading the same index therefore get bit-identical X by
+        // construction -- they cannot diverge, because there is nothing per
+        // line to diverge. A channel missing samples does not move; it has no
+        // sample at those indices, and the existing epoch/tile gap machinery
+        // draws an honest hole.
+        //
+        // The per-line epoch list is KEPT for the wall-clock/deskew epoch
+        // bookkeeping the renderer still reads (pruning, oldest-index
+        // bounds), but it is no longer the source of X.
+        private readonly Enf.OcsFFT.Core.Signals.SharedTimeAxis[] _lineTimeAxes =
+            new Enf.OcsFFT.Core.Signals.SharedTimeAxis[LineCount];
+        private readonly object[] _lineClockDomains = new object[LineCount];
+        private readonly object _clockDomainGate = new object();
+        private readonly long[] _streamPosition = new long[LineCount];
+        private readonly double[] _lineSkewSeconds = new double[LineCount];
+        // The UI knob is only deskew. The mirror feed's EFFECTIVE offset
+        // also includes the acquisition group's centre (HighRes/average).
+        // Treating them as the same scalar shifts every epoch backwards at
+        // each UI snapshot and forwards at each feed, causing jitter/drift.
+        private readonly double[] _lineUserSkewSeconds = new double[LineCount];
+        private readonly int[] _lineSincFactor = new int[LineCount];
+        private readonly double[] _lastDrawnCoverage = new double[LineCount];
+        private readonly double[] _lastDrawnLatestX = new double[LineCount];
+        private readonly double[] _lastDrawnSpanSec = new double[LineCount];
+        private readonly double[] _staticMinX = new double[LineCount];
+        private readonly double[] _staticMaxX = new double[LineCount];
+        private readonly double[] _staticMinY = new double[LineCount];
+        private readonly double[] _staticMaxY = new double[LineCount];
+        private readonly bool[] _staticHasBounds = new bool[LineCount];
+
+        private volatile bool _streaming;
+        private int _fifoCapacity = DefaultMaxStreamPoints;
+        private int _pendingGrowCapacity;
+        private long _backwardChunkDrops;
+
+        private bool _streamPassEverRan;
+        private double _passMinAnchor = double.PositiveInfinity;
+        private double _passMaxAnchor = double.NegativeInfinity;
+        private double _lastPassAnchorSpreadSeconds;
+        // Rolling ENF ADC channels share one physical sample grid. Snapshot
+        // their newest X together; render every participating line against
+        // the SAME right edge. A lagging line ends in an honest blank, not a
+        // private, shifted window that makes two frequencies look out of sync.
+        private int _passRequestedMask;
+        private int _passSharedMask;
+        private int _lastPassSharedMask;
+        private readonly double[] _passSharedRight = new double[LineCount];
+        private readonly Enf.OcsFFT.Core.Signals.SharedTimeAxisSnapshot[] _passAxisSnapshots =
+            new Enf.OcsFFT.Core.Signals.SharedTimeAxisSnapshot[LineCount];
+        private readonly long[] _passGridTotal = new long[LineCount];
+        private readonly double[] _passLineSkewSeconds = new double[LineCount];
+        private bool _passActive;
+
+        // Axis & viewport state
+        private string _xTitle = "Time (s)";
+        private string _yTitle = "Level (div)";
+        private Enf.OcsFFT.Charting.Views.AxisTickStyle _xTickStyle = Enf.OcsFFT.Charting.Views.AxisTickStyle.Si;
+        private Enf.OcsFFT.Charting.Views.AxisTickStyle _yTickStyle = Enf.OcsFFT.Charting.Views.AxisTickStyle.Plain;
+        private double _xMin = 0.0, _xMax = 0.002;
+        private double _yMin = -4.0, _yMax = 4.0;
+        private double _lastPushedXMin = 0.0, _lastPushedXMax = 0.002;
+        private bool _autoRangeX = false, _autoRangeY = false;
+        private bool _userZoomed = false;
+
+        // Overlays
+        private double[] _guideYs = new double[0];
+        private string[] _guideLabels = new string[0];
+        private bool[] _guideLabelAbove = new bool[0];
+        private bool _showTrigTimeGuide;
+        private double _trigTimeGuideX;
+        private string _trigTimeGuideLabel = string.Empty;
+        private double[] _regionStarts = new double[0];
+        private double[] _regionEnds = new double[0];
+        private string[] _regionLabels = new string[0];
+        // R667: WHO SET THIS REGION FAMILY. Point markers have carried an
+        // owner string since they were introduced; regions did not, so
+        // ClearRegionMarkers() was all-or-nothing and the scope's mask had
+        // no way to clear its own bands without erasing every other
+        // window's regions. The owner is opaque to the chart and empty for
+        // the legacy unnamed callers (which keep the old replace/clear
+        // semantics).
+        private string _regionOwner = string.Empty;
+        private readonly Dictionary<string, PointMarkerGroup> _pointMarkers = new Dictionary<string, PointMarkerGroup>(StringComparer.Ordinal);
+
+        // Cursors
+        private bool _showVertCursors, _showHorizCursors;
+        private double _cursorA, _cursorB, _cursorC, _cursorD;
+        private int _dragCursor; // 0=none, 1=A, 2=B, 3=C, 4=D
+
+        // Mouse pan, smooth 2D drag-zoom (SimpleLineChart / NativeChartSurface parity) & box zoom
+        private bool _panning;
+        private bool _dragZooming;
+        private int _dragZoomAxisMask; // 1=X, 2=Y, 3=both
+        private Point _panStartPt;
+        private double _panStartXMin, _panStartXMax, _panStartYMin, _panStartYMax;
+        private double _dragZoomAnchorX, _dragZoomAnchorY;
+        private bool _boxZooming;
+        private Point _boxStartPt, _boxCurrentPt;
+        private bool _editMode;
+        private bool _freehandDrawing;
+        private double[] _xyTrailX;
+        private double[] _xyTrailY;
+        private int _xyTrailCap;
+        private int _xyTrailCount;
+        private int _xyTrailHead;
+
+        public bool AutoStickyZoom { get; set; }
+        public bool EnableMouseDragPan { get; set; }
+
+        private enum OverviewDragKind
+        {
+            None = 0,
+            Pan = 1,
+            ResizeLeft = 2,
+            ResizeRight = 3,
+        }
+        private OverviewDragKind _ovDragKind;
+        private double _ovGrabX;
+        private double _ovGrabXMin, _ovGrabXMax;
+
+        // Scene cache
+        private DrawingGroup _cachedTraceScene;
+        private bool _sceneDirty = true;
+        private double _cachedW, _cachedH;
+
+        // Telemetry counters
+        private int _appendCount;
+        private int _renderCount;
+        private double _drawMaxMs;
+        private double _overviewMaxMs;
+        private bool _overviewVisible = false;
+
+        public int LastXyGuardBits;
+
+        public event EventHandler CursorMoved;
+        public event EventHandler UserViewChanged;
+        public event EventHandler ViewFit;
+        public event EventHandler<Enf.OcsFFT.Charting.Views.SimpleLineChart.FreehandEditEventArgs> FreehandEdit;
+
+        public NativeScopeChart()
+        {
+            AutoStickyZoom = true;
+            EnableMouseDragPan = true;
+            RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+            for (int i = 0; i < LineCount; i++)
+            {
+                _renderLines[i] = new LineRenderState();
+                _mirrorGates[i] = new object();
+                _mirrorEpochs[i] = new List<MirrorEpoch>(8);
+                _lineTimeAxes[i] = new Enf.OcsFFT.Core.Signals.SharedTimeAxis();
+                _lineClockDomains[i] = new object();
+                _lineSincFactor[i] = 1;
+            }
+
+            _plotSurface = new PlotSurface(this);
+            _plotSurface.MouseLeftButtonDown += OnPlotMouseDown;
+            _plotSurface.MouseRightButtonDown += OnPlotRightDown;
+            _plotSurface.MouseMove += OnPlotMouseMove;
+            _plotSurface.MouseLeftButtonUp += OnPlotMouseUp;
+            _plotSurface.MouseRightButtonUp += OnPlotRightUp;
+            _plotSurface.MouseWheel += OnPlotMouseWheel;
+            Grid.SetRow(_plotSurface, 0);
+            Children.Add(_plotSurface);
+
+            _overviewSurface = new OverviewSurface(this);
+            _overviewSurface.MouseLeftButtonDown += OnOverviewMouseDown;
+            _overviewSurface.MouseMove += OnOverviewMouseMove;
+            _overviewSurface.MouseLeftButtonUp += OnOverviewMouseUp;
+            _overviewSurface.MouseWheel += OnOverviewMouseWheel;
+            var ovGrid = new Grid();
+            ovGrid.Children.Add(_overviewSurface);
+            var ovLabel = new TextBlock
+            {
+                Text = "CAPTURE OVERVIEW  (drag window to pan · drag edges to zoom · 2x click to fit)",
+                FontSize = 9,
+                Foreground = DimBrush,
+                Margin = new Thickness(6, 2, 0, 0),
+                IsHitTestVisible = false
+            };
+            ovGrid.Children.Add(ovLabel);
+            _overviewHost = new Border
+            {
+                Height = 76,
+                Margin = new Thickness(0, 4, 0, 0),
+                Background = SurfaceBrush,
+                BorderBrush = new SolidColorBrush(Color.FromRgb(58, 58, 66)),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(3),
+                ClipToBounds = true,
+                Visibility = Visibility.Collapsed,
+                Child = ovGrid
+            };
+            Grid.SetRow(_overviewHost, 1);
+            Children.Add(_overviewHost);
+
+            _overviewTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+            _overviewTimer.Tick += OnOverviewTick;
+            Loaded += delegate
+            {
+                if (_overviewVisible) _overviewTimer.Start();
+            };
+            Unloaded += delegate
+            {
+                _overviewTimer.Stop();
+            };
+        }
+
+        public bool IsOverviewVisible
+        {
+            get { return _overviewVisible; }
+            set
+            {
+                _overviewVisible = value;
+                _overviewHost.Visibility = value ? Visibility.Visible : Visibility.Collapsed;
+                if (value)
+                {
+                    if (IsLoaded) _overviewTimer.Start();
+                    _overviewSurface.InvalidateVisual();
+                }
+                else
+                {
+                    _overviewTimer.Stop();
+                }
+            }
+        }
+
+        private void OnOverviewTick(object sender, EventArgs e)
+        {
+            if (!_overviewVisible || Visibility != Visibility.Visible) return;
+            long t0 = Stopwatch.GetTimestamp();
+            _overviewSurface.InvalidateVisual();
+            double ms = 1000.0 * (Stopwatch.GetTimestamp() - t0) / Stopwatch.Frequency;
+            if (ms > _overviewMaxMs) _overviewMaxMs = ms;
+        }
+
+        private void InvalidateTraces()
+        {
+            _sceneDirty = true;
+            _plotSurface.InvalidateVisual();
+        }
+
+        private void InvalidateOverlays()
+        {
+            _plotSurface.InvalidateVisual();
+        }
+
+        // =====================================================================
+        // Axis & Line configuration API
+        // =====================================================================
+
+        public void SetAxisStyle(string xTitle, string yTitle, Enf.OcsFFT.Charting.Views.AxisTickStyle xTicks, Enf.OcsFFT.Charting.Views.AxisTickStyle yTicks)
+        {
+            if (xTitle != null) _xTitle = xTitle;
+            if (yTitle != null) _yTitle = yTitle;
+            _xTickStyle = xTicks;
+            _yTickStyle = yTicks;
+            InvalidateOverlays();
+        }
+
+        public void SetAxisAutoRange(bool xAxis, bool yAxis)
+        {
+            _autoRangeX = xAxis;
+            _autoRangeY = yAxis;
+            if (xAxis || yAxis) FitDataBounds(xAxis, yAxis);
+            InvalidateTraces();
+        }
+
+        public void SetXRange(double min, double max)
+        {
+            if (double.IsNaN(min) || double.IsNaN(max) || double.IsInfinity(min) || double.IsInfinity(max)) return;
+            if (max <= min) max = min + 1e-9;
+            _xMin = min;
+            _xMax = max;
+            _lastPushedXMin = min;
+            _lastPushedXMax = max;
+            _userZoomed = false;
+            InvalidateTraces();
+            if (_overviewVisible) _overviewSurface.InvalidateVisual();
+        }
+
+        public void SetYRange(double min, double max)
+        {
+            if (double.IsNaN(min) || double.IsNaN(max) || double.IsInfinity(min) || double.IsInfinity(max)) return;
+            if (max <= min) max = min + 1e-6;
+            _yMin = min;
+            _yMax = max;
+            _userZoomed = false;
+            InvalidateTraces();
+        }
+
+        public bool TryGetVisibleXRange(out double min, out double max)
+        {
+            min = _xMin;
+            max = _xMax;
+            return max > min && !double.IsNaN(min) && !double.IsNaN(max);
+        }
+
+        public bool TryGetVisibleYRange(out double min, out double max)
+        {
+            min = _yMin;
+            max = _yMax;
+            return max > min && !double.IsNaN(min) && !double.IsNaN(max);
+        }
+
+        public bool XViewMatchesPush()
+        {
+            if (_userZoomed) return false;
+            double span = Math.Max(1e-12, _lastPushedXMax - _lastPushedXMin);
+            return Math.Abs(_xMin - _lastPushedXMin) <= span * 1e-6
+                && Math.Abs(_xMax - _lastPushedXMax) <= span * 1e-6;
+        }
+
+        public void SetLineVisible(int line, bool visible)
+        {
+            CheckLine(line);
+            _renderLines[line].Visible = visible;
+            InvalidateTraces();
+        }
+
+        public void SetLineStroke(int line, byte r, byte g, byte b, double thickness, double[] dash)
+        {
+            CheckLine(line);
+            var brush = Freeze(new SolidColorBrush(Color.FromRgb(r, g, b)));
+            var pen = new Pen(brush, Math.Max(0.5, thickness));
+            if (dash != null && dash.Length > 0)
+            {
+                pen.DashStyle = new DashStyle(dash, 0.0);
+            }
+            _customLinePens[line] = FreezePen(pen);
+            InvalidateTraces();
+        }
+
+        private Pen GetLinePen(int line)
+        {
+            return _customLinePens[line] ?? LinePens[line];
+        }
+
+        public void ClearMarkers()
+        {
+            ClearPointMarkers();
+            ClearRegionMarkers();
+        }
+
+        public void SetEditMode(bool enabled)
+        {
+            _editMode = enabled;
+            if (!enabled && _freehandDrawing)
+            {
+                _freehandDrawing = false;
+                _plotSurface.ReleaseMouseCapture();
+            }
+            _plotSurface.Cursor = enabled ? Cursors.Pen : Cursors.Arrow;
+        }
+
+        public void BeginStream(int fifoCapacity)
+        {
+            ClearAll();
+            BeginFixedFifoStream(fifoCapacity);
+        }
+
+        public void BeginTrail(int capacity)
+        {
+            BeginXyTrail(capacity);
+        }
+
+        public void AppendTrail(double[] xs, double[] ys)
+        {
+            AppendXyTrail(xs, ys);
+        }
+
+        public void AppendStream(int line, double[] samples, double sampleRateHz)
+        {
+            AppendStream(line, samples, sampleRateHz, 0.0);
+        }
+
+        public void AppendStream(int line, double[] samples, double sampleRateHz, double tSkewSeconds)
+        {
+            CheckLine(line);
+            if (samples == null || samples.Length == 0) return;
+            FeedStreamMirror(line, samples, sampleRateHz, tSkewSeconds);
+
+            double span = 0.0;
+            lock (_mirrorGates[line])
+            {
+                if (!_gridUniform[line] || _gridTotal[line] < 2) return;
+                long total = _gridTotal[line];
+                long fifo = _gridFifoCap[line] > 0 ? _gridFifoCap[line] : total;
+                long minStart = Math.Max(_mirrorStart[line], total - fifo);
+                long visCount = Math.Max(2L, total - minStart);
+                double dx = _gridDx[line] > 0 ? _gridDx[line] : (1.0 / Math.Max(1.0, sampleRateHz));
+                span = (visCount - 1L) * dx;
+            }
+            if (span <= 0.0) return;
+            BeginStreamRenderPass();
+            RenderStreamWindow(line, span, 0.0, 2048, 1);
+            EndStreamRenderPass();
+            if (_autoRangeY && !_userZoomed) FitDataBounds(false, true);
+        }
+
+        public void BeginXyTrail(int capacity)
+        {
+            int cap = Math.Max(64, Math.Min(20000, capacity));
+            _xyTrailCap = cap;
+            _xyTrailX = new double[cap];
+            _xyTrailY = new double[cap];
+            _xyTrailCount = 0;
+            _xyTrailHead = 0;
+        }
+
+        public void AppendXyTrail(double[] xs, double[] ys)
+        {
+            if (xs == null || ys == null) return;
+            int n = Math.Min(xs.Length, ys.Length);
+            if (n <= 0) return;
+            if (_xyTrailX == null || _xyTrailCap < 64) BeginXyTrail(2048);
+
+            for (int i = 0; i < n; i++)
+            {
+                int slot = (_xyTrailHead + _xyTrailCount) % _xyTrailCap;
+                if (_xyTrailCount < _xyTrailCap)
+                {
+                    _xyTrailX[slot] = xs[i];
+                    _xyTrailY[slot] = ys[i];
+                    _xyTrailCount++;
+                }
+                else
+                {
+                    _xyTrailX[_xyTrailHead] = xs[i];
+                    _xyTrailY[_xyTrailHead] = ys[i];
+                    _xyTrailHead = (_xyTrailHead + 1) % _xyTrailCap;
+                }
+            }
+
+            double[] outX = new double[_xyTrailCount];
+            double[] outY = new double[_xyTrailCount];
+            for (int i = 0; i < _xyTrailCount; i++)
+            {
+                int idx = (_xyTrailHead + i) % _xyTrailCap;
+                outX[i] = _xyTrailX[idx];
+                outY[i] = _xyTrailY[idx];
+            }
+            SetParametricData(0, outX, outY);
+        }
+
+        public void SetLineSkew(int line, double tSkewSeconds)
+        {
+            CheckLine(line);
+            if (double.IsNaN(tSkewSeconds) || double.IsInfinity(tSkewSeconds)) return;
+            double shift;
+            lock (_mirrorGates[line])
+            {
+                shift = tSkewSeconds - _lineUserSkewSeconds[line];
+                if (shift == 0) return;
+                _lineUserSkewSeconds[line] = tSkewSeconds;
+                _lineSkewSeconds[line] += shift; // preserve the feed's group-centre offset
+                List<MirrorEpoch> epochs = _mirrorEpochs[line];
+                for (int i = 0; i < epochs.Count; i++)
+                {
+                    MirrorEpoch ep = epochs[i];
+                    ep.X0 += shift;
+                    epochs[i] = ep; // struct: persist the shifted historical X0
+                }
+                // A live span is cached between pulls. Shift its currently
+                // painted coordinates too, or the badge/mirror moves while
+                // the trace itself stays at its former X until the next
+                // expensive rewrite (the apparent per-channel phase jump).
+                LineRenderState lr = _renderLines[line];
+                if (lr.Kind == LineKind.RollingEnvelope && lr.BucketX != null)
+                {
+                    for (int i = 0; i < lr.BucketCount; i++) lr.BucketX[i] += shift;
+                    lr.BucketLeftX += shift;
+                    lr.BucketRightX += shift;
+                }
+                else if (lr.Kind == LineKind.UniformStatic && lr.StaticY != null)
+                {
+                    // The knob can change while a triggered/file window is
+                    // frozen. Pixels, bounds and cursor epochs must move as
+                    // ONE view, rather than only the mirror moving.
+                    lr.StaticX0 += shift;
+                    if (_staticHasBounds[line])
+                    {
+                        _staticMinX[line] += shift;
+                        _staticMaxX[line] += shift;
+                    }
+                }
+                else if (lr.Kind == LineKind.Parametric && lr.TimeAxisSkew && lr.ParamX != null)
+                {
+                    // Gap-aware and sparse file views have X arrays, not a
+                    // uniform X0; move only genuine time-axis projections.
+                    for (int i = 0; i < lr.ParamX.Length; i++)
+                        if (!double.IsNaN(lr.ParamX[i])) lr.ParamX[i] += shift;
+                    // The overview is folded from this very array lazily;
+                    // dropping it makes the next paint re-bin the shifted
+                    // X instead of shifting a stale summary twice.
+                    lr.StaticOverview = null;
+                    lr.OverviewSourceX = null;
+                    lr.OverviewSourceY = null;
+                    if (_staticHasBounds[line])
+                    {
+                        _staticMinX[line] += shift;
+                        _staticMaxX[line] += shift;
+                    }
+                }
+            }
+            InvalidateTraces();
+        }
+
+        public void ClearLine(int line)
+        {
+            CheckLine(line);
+            var lr = _renderLines[line];
+            lr.Kind = LineKind.None;
+            lr.StaticY = null;
+            lr.StaticOverview = null;
+            lr.OverviewSourceX = null;
+            lr.OverviewSourceY = null;
+            lr.ParamX = null;
+            lr.ParamY = null;
+            lr.BucketCount = 0;
+            _staticHasBounds[line] = false;
+            _lastDrawnCoverage[line] = 0;
+            _lastDrawnLatestX[line] = 0;
+            _lastDrawnSpanSec[line] = 0;
+            InvalidateMirror(line);
+            InvalidateTraces();
+        }
+
+        public void ClearAll()
+        {
+            _streaming = false;
+            for (int i = 0; i < LineCount; i++)
+            {
+                var lr = _renderLines[i];
+                lr.Kind = LineKind.None;
+                lr.StaticY = null;
+                lr.StaticOverview = null;
+                lr.OverviewSourceX = null;
+                lr.OverviewSourceY = null;
+                lr.ParamX = null;
+                lr.ParamY = null;
+                lr.BucketCount = 0;
+                _staticHasBounds[i] = false;
+                _lastDrawnCoverage[i] = 0;
+                InvalidateMirror(i);
+            }
+            _pointMarkers.Clear();
+            ClearRegionMarkers();
+            InvalidateTraces();
+        }
+
+        // =====================================================================
+        // Static / Triggered / Capture / X-Y Data API (zero X-array allocation)
+        // =====================================================================
+
+        /// <summary>R742: when false, a dense static trace draws every
+        /// sample instead of one exact min/max pair per pixel column.
+        /// Default TRUE: the column IS the widest thing the screen can show,
+        /// so the envelope hides nothing a pixel could have carried, while it
+        /// keeps single-sample spikes a stride or a mean would bury.
+        /// Recorded data is untouched by this flag in either state.</summary>
+        public bool PixelEnvelopeEnabled { get; set; } = true;
+
+        public void SetLineData(int line, double[] samples, double sampleRateHz, int maxPoints)
+        {
+            SetLineData(line, samples, sampleRateHz, 0.0, maxPoints);
+        }
+
+        public void SetLineData(int line, double[] samples, double sampleRateHz, double t0Seconds, int maxPoints)
+        {
+            CheckLine(line);
+            if (samples == null) throw new ArgumentNullException("samples");
+            if (double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz) || sampleRateHz <= 0.0)
+                throw new ArgumentOutOfRangeException("sampleRateHz");
+            if (double.IsNaN(t0Seconds) || double.IsInfinity(t0Seconds)) t0Seconds = 0.0;
+
+            _streaming = false;
+            double dx = 1.0 / sampleRateHz;
+            // Triggered/static callers pass trigger origin + X-position;
+            // rolling feeds carry deskew separately. Apply the current
+            // knob also to this static trace's origin, including its very
+            // first publication after a run with no rolling feed.
+            double staticX0 = t0Seconds + _lineUserSkewSeconds[line];
+            // The scope's Transform reuses its per-channel scratch array.
+            // A static trace must not change behind the chart's cached
+            // geometry or diverge from the cursor mirror when that scratch
+            // is rewritten for Zoom/Math/a different view. Default mode
+            // leases ONE exact-length copy to both pixels and the mirror;
+            // explicit opt-in still borrows an immutable caller array.
+            double[] retained = ShareStaticSamplesWithoutCopy ? samples : (double[])samples.Clone();
+            var lr = _renderLines[line];
+            lr.Kind = LineKind.UniformStatic;
+            lr.StaticY = retained;
+            lr.StaticOverview = BuildUniformOverview(retained);
+            lr.StaticX0 = staticX0;
+            lr.StaticDx = dx;
+            lr.ParamX = null;
+            lr.ParamY = null;
+            lr.BucketCount = 0;
+
+            // The mirror sees precisely the same immutable view as pixels.
+            // Treat even an owned retained copy as shared so the next live
+            // feed detaches before writing into the static chart's array.
+            lock (_mirrorGates[line])
+            {
+                int n = retained.Length;
+                _mirrorY[line] = retained;
+                _sharedStaticMirror[line] = true;
+                _mirrorHead[line] = 0;
+                _mirrorStart[line] = 0;
+                _gridTotal[line] = n;
+                _gridFifoCap[line] = n;
+                _gridDx[line] = dx;
+                _gridUniform[line] = n > 0;
+                _gridLinear[line] = false;
+                _mirrorEpochs[line].Clear();
+                if (n > 0) _mirrorEpochs[line].Add(new MirrorEpoch { Start = 0, X0 = staticX0, Dx = dx });
+            }
+
+            UpdateBoundsForUniform(line, retained, staticX0, dx);
+            if (_autoRangeX || _autoRangeY) FitDataBounds(_autoRangeX, _autoRangeY);
+            _lastDrawnCoverage[line] = retained.Length > 0 ? 1.0 : 0.0;
+            InvalidateTraces();
+        }
+
+        public int SetCaptureTraceData(int line, double[] samples, double sampleRateHz,
+            double t0Seconds, int maxBuckets, int[] seams)
+        {
+            CheckLine(line);
+            int bucketBudget = Math.Max(1, Math.Min(maxBuckets,
+                Enf.OcsFFT.Core.Capture.CaptureTraceProjection.MaxBuckets));
+            var points = Enf.OcsFFT.Core.Capture.CaptureTraceProjection.Create(
+                samples, seams, sampleRateHz, t0Seconds, bucketBudget);
+            InstallParametric(line, points.X, points.Y, true);
+            return points.HiddenBuckets;
+        }
+
+        public int CaptureSparseBucketBudget(int requested)
+        {
+            if (requested < 1) throw new ArgumentOutOfRangeException("requested");
+            return Math.Min(requested, Enf.OcsFFT.Core.Capture.CaptureTraceProjection.MaxBuckets);
+        }
+
+        public void SetCaptureSparseData(int line, double[] xs, double[] ys)
+        {
+            CheckLine(line);
+            if (xs == null) throw new ArgumentNullException("xs");
+            if (ys == null) throw new ArgumentNullException("ys");
+            if (xs.Length != ys.Length) throw new ArgumentException("Sparse point arrays must have equal lengths.");
+            int maximum = Enf.OcsFFT.Core.Capture.CaptureTraceProjection.MaxBuckets * 2;
+            if (xs.Length > maximum) throw new ArgumentException("Sparse points exceed the safe chart budget.");
+
+            double[] safeY = ys;
+            double previous = double.NegativeInfinity;
+            for (int i = 0; i < xs.Length; i++)
+            {
+                if (double.IsNaN(xs[i]) || double.IsInfinity(xs[i]) || xs[i] < previous)
+                    throw new ArgumentException("Sparse X coordinates must be finite and sorted.");
+                previous = xs[i];
+                if (double.IsInfinity(ys[i]))
+                {
+                    if (object.ReferenceEquals(safeY, ys)) safeY = (double[])ys.Clone();
+                    safeY[i] = double.NaN;
+                }
+            }
+            InstallParametric(line, xs, safeY, true);
+        }
+
+        public void SetParametricData(int line, double[] xs, double[] ys)
+        {
+            SetParametricDataCore(line, xs, ys, true);
+        }
+
+        /// <summary>Present an X-Y frame while the two input mirrors remain
+        /// the live acquisition owners. The curve is not a time mirror.</summary>
+        public void SetLiveXyData(int line, double[] xs, double[] ys)
+        {
+            SetParametricDataCore(line, xs, ys, false);
+        }
+
+        /// <summary>Clear only a previously drawn X-Y curve, retaining its
+        /// acquisition mirrors so a later aligned pair can recover.</summary>
+        public void ClearLiveXyData(int line)
+        {
+            CheckLine(line);
+            var lr = _renderLines[line];
+            if (lr.Kind != LineKind.Parametric) return;
+            lr.Kind = LineKind.None;
+            lr.ParamX = null;
+            lr.ParamY = null;
+            lr.StaticOverview = null;
+            lr.OverviewSourceX = null;
+            lr.OverviewSourceY = null;
+            _staticHasBounds[line] = false;
+            _lastDrawnCoverage[line] = 0;
+            InvalidateTraces();
+        }
+
+        private void SetParametricDataCore(int line, double[] xs, double[] ys, bool retireMirror)
+        {
+            CheckLine(line);
+            if (xs == null || ys == null) return;
+            var lr = _renderLines[line];
+            // Replacing a uniform line (notably scope CH1 with an X-Y or
+            // file preview) must retire its old sample-index mirror. The
+            // parametric X values are not a uniform ADC grid; a cursor or
+            // phase snapshot must not read the previous capture behind the
+            // newly drawn line. Do not set _streaming=false here: line 6's
+            // live reference/mask overlay shares a rolling chart.
+            if (retireMirror) InvalidateMirror(line);
+            lr.Kind = LineKind.Parametric;
+            lr.TimeAxisSkew = false; // XY/generic parametric X has no time origin
+            lr.StaticY = null;
+            lr.StaticOverview = null; // folded on demand from this pair
+            lr.BucketCount = 0;
+            lr.ParamX = xs;
+            lr.ParamY = ys;
+            lr.OverviewSourceX = null;
+            lr.OverviewSourceY = null;
+            _lastDrawnCoverage[line] = 0; // not a live envelope anymore
+            UpdateBoundsForParametric(line, xs, ys);
+            if (_autoRangeX || _autoRangeY) FitDataBounds(_autoRangeX, _autoRangeY);
+            InvalidateTraces();
+        }
+
+        private void InstallParametric(int line, double[] xs, double[] ys, bool timeAxis = false)
+        {
+            _streaming = false;
+            var lr = _renderLines[line];
+            lr.Kind = LineKind.Parametric;
+            lr.TimeAxisSkew = timeAxis;
+            lr.StaticY = null; // release an old large uniform capture
+            lr.StaticOverview = null;
+            lr.BucketCount = 0;
+            // These projections are sampled at file/capture time, before the
+            // user's deskew. Own X so a knob update cannot mutate the caller's
+            // sparse index array (nor double-apply deskew on the next draw).
+            double[] displayX = xs;
+            if (timeAxis)
+            {
+                displayX = (double[])xs.Clone();
+                double skew = _lineUserSkewSeconds[line];
+                for (int i = 0; i < displayX.Length; i++)
+                    if (!double.IsNaN(displayX[i])) displayX[i] += skew;
+            }
+            lr.ParamX = displayX;
+            lr.ParamY = ys;
+            lr.StaticOverview = null; // folded on demand from this pair
+            lr.OverviewSourceX = null;
+            lr.OverviewSourceY = null;
+            InvalidateMirror(line);
+            _lastDrawnCoverage[line] = 0;
+            UpdateBoundsForParametric(line, displayX, ys);
+            if (_autoRangeX || _autoRangeY) FitDataBounds(_autoRangeX, _autoRangeY);
+            InvalidateTraces();
+        }
+
+        // =====================================================================
+        // Streaming Mirror & Wire-Clock Epoch Model (Rolling Y-T + Live X-Y)
+        // =====================================================================
+
+        public int MaxStreamPoints()
+        {
+            return _fifoCapacity;
+        }
+
+        /// <summary>Assign a line to a physical clock domain. Lines passed the
+        /// same identity object share one sample-index-to-time function. Null
+        /// means unknown/private and therefore never joins another line.</summary>
+        public void SetLineClockDomain(int line, object clockIdentity)
+        {
+            CheckLine(line);
+            object key = clockIdentity ?? new object();
+            lock (_clockDomainGate)
+            {
+                lock (_mirrorGates[line])
+                {
+                    if (_gridUniform[line] || _gridTotal[line] > _mirrorStart[line])
+                        throw new InvalidOperationException("A line clock domain cannot change after samples have been fed.");
+                }
+                Enf.OcsFFT.Core.Signals.SharedTimeAxis axis = null;
+                for (int i = 0; i < LineCount; i++)
+                {
+                    if (i != line && object.ReferenceEquals(_lineClockDomains[i], key))
+                    {
+                        axis = _lineTimeAxes[i];
+                        break;
+                    }
+                }
+                _lineClockDomains[line] = key;
+                _lineTimeAxes[line] = axis ?? new Enf.OcsFFT.Core.Signals.SharedTimeAxis();
+            }
+        }
+
+        public void BeginFixedFifoStream(int fifoCapacity)
+        {
+            int cap = Math.Max(64, Math.Min(MirrorMaxCapacity, fifoCapacity));
+            _fifoCapacity = cap;
+            _streaming = true;
+            _streamPassEverRan = false;
+            _backwardChunkDrops = 0;
+            // A new run resets each distinct physical clock domain once.
+            var resetAxes = new HashSet<Enf.OcsFFT.Core.Signals.SharedTimeAxis>();
+            for (int i = 0; i < LineCount; i++)
+                if (resetAxes.Add(_lineTimeAxes[i])) _lineTimeAxes[i].Reset();
+            _lastPassSharedMask = 0;
+            _passRequestedMask = 0;
+            _passSharedMask = 0;
+            _passActive = false;
+            for (int i = 0; i < LineCount; i++)
+            {
+                _streamPosition[i] = 0;
+                InvalidateMirror(i);
+                // A new run cannot paint the previous run's cached span
+                // while it waits for its first packet. Keep scratch arrays
+                // allocated (FIFO-ONCE), retire only their valid content.
+                LineRenderState lr = _renderLines[i];
+                lr.Kind = LineKind.None;
+                lr.BucketCount = 0;
+                lr.ParamX = null;
+                lr.ParamY = null;
+                lr.StaticY = null;
+                lr.StaticOverview = null;
+                _lastDrawnCoverage[i] = 0;
+                lock (_mirrorGates[i])
+                {
+                    _gridFifoCap[i] = cap;
+                }
+            }
+            InvalidateTraces();
+        }
+
+        public void RestartStreamKeepingSeries(int fifoCapacity)
+        {
+            int cap = Math.Max(64, Math.Min(MirrorMaxCapacity, fifoCapacity));
+            _fifoCapacity = cap;
+            _streaming = true;
+            for (int i = 0; i < LineCount; i++)
+            {
+                lock (_mirrorGates[i])
+                {
+                    _gridFifoCap[i] = cap;
+                }
+            }
+        }
+
+        public void EndStream()
+        {
+            _streaming = false;
+            InvalidateTraces();
+        }
+
+        public void GrowStreamMirrorCapacity(int newCapacity)
+        {
+            int cap = Math.Max(64, Math.Min(MirrorMaxCapacity, newCapacity));
+            Interlocked.Exchange(ref _pendingGrowCapacity, cap);
+        }
+
+        public void ExecuteMirrorGrowAsks()
+        {
+            int ask = Interlocked.Exchange(ref _pendingGrowCapacity, 0);
+            if (ask <= 0) return;
+            _fifoCapacity = Math.Max(_fifoCapacity, ask);
+            for (int i = 0; i < LineCount; i++)
+            {
+                lock (_mirrorGates[i])
+                {
+                    _gridFifoCap[i] = _fifoCapacity;
+                }
+            }
+        }
+
+        public void FeedStreamMirror(int line, double[] samples, double sampleRateHz, double tSkewSeconds)
+        {
+            FeedStreamMirror(line, samples, sampleRateHz, tSkewSeconds, _streamPosition[line]);
+        }
+
+        public void FeedStreamMirror(int line, double[] samples, double sampleRateHz,
+            double tSkewSeconds, long wireStartIndex)
+        {
+            CheckLine(line);
+            if (samples == null || samples.Length == 0) return;
+            if (double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz) || sampleRateHz <= 0.0)
+                throw new ArgumentOutOfRangeException("sampleRateHz");
+            if (double.IsNaN(tSkewSeconds) || double.IsInfinity(tSkewSeconds)) tSkewSeconds = 0.0;
+
+            double dx = 1.0 / sampleRateHz;
+            double chunkX0 = wireStartIndex * dx + tSkewSeconds;
+            int n = samples.Length;
+
+            lock (_mirrorGates[line])
+            {
+                int cap = Math.Max(256, Math.Min(MirrorMaxCapacity, _fifoCapacity));
+                // A finite capture may be borrowed read-only. Starting a
+                // stream must allocate its own writable ring, not overwrite
+                // the waveform which the measurement engine still owns.
+                if (_sharedStaticMirror[line])
+                {
+                    _sharedStaticMirror[line] = false;
+                    _mirrorY[line] = null;
+                    _gridUniform[line] = false;
+                    _gridTotal[line] = 0;
+                    _mirrorStart[line] = _mirrorHead[line] = 0;
+                    _mirrorEpochs[line].Clear();
+                }
+                double[] ring = _mirrorY[line];
+                if (ring == null || ring.Length < cap)
+                {
+                    int newCap = Math.Max(cap, ring == null ? 4096 : ring.Length * 2);
+                    if (newCap > MirrorMaxCapacity) newCap = MirrorMaxCapacity;
+                    var next = new double[newCap];
+                    if (ring != null && _gridTotal[line] > _mirrorStart[line])
+                    {
+                        long held = _gridTotal[line] - _mirrorStart[line];
+                        if (held > newCap) held = newCap;
+                        long copyStart = _gridTotal[line] - held;
+                        for (long k = 0; k < held; k++)
+                        {
+                            long idx = copyStart + k;
+                            int oldSlot = (int)((_mirrorHead[line] + (idx - _mirrorStart[line])) % ring.Length);
+                            next[k] = ring[oldSlot];
+                        }
+                        _mirrorHead[line] = 0;
+                        _mirrorStart[line] = copyStart;
+                    }
+                    else
+                    {
+                        _mirrorHead[line] = 0;
+                        _mirrorStart[line] = wireStartIndex;
+                        _gridTotal[line] = wireStartIndex;
+                    }
+                    ring = next;
+                    _mirrorY[line] = ring;
+                    _mirrorTileDirty[line] = null; // slots were re-seated
+                }
+
+                // Update only this line's physical clock domain. Sibling
+                // channels share the same axis object; independent timers do not.
+                Enf.OcsFFT.Core.Signals.SharedTimeAxis axis = _lineTimeAxes[line];
+                if (!axis.IsSeeded) axis.Seed(wireStartIndex, dx);
+                else if (wireStartIndex >= axis.FirstIndex) axis.Break(wireStartIndex, dx);
+
+                List<MirrorEpoch> epochs = _mirrorEpochs[line];
+                if (!_gridUniform[line] || _gridTotal[line] == 0 || epochs.Count == 0)
+                {
+                    _mirrorHead[line] = 0;
+                    _mirrorStart[line] = wireStartIndex;
+                    _gridTotal[line] = wireStartIndex;
+                    epochs.Clear();
+                    epochs.Add(new MirrorEpoch { Start = wireStartIndex, X0 = chunkX0, Dx = dx });
+                }
+                else
+                {
+                    MirrorEpoch last = epochs[epochs.Count - 1];
+                    long gap = wireStartIndex - _gridTotal[line];
+                    // Time may move backwards at a rate/deskew change even
+                    // when the ADC index has moved FORWARDS. Only an actual
+                    // wire-index overlap is a duplicate. Otherwise the old
+                    // time comparison silently dropped good chunks until
+                    // their new wall-time caught the previous rate's X.
+                    if (gap < 0)
+                    {
+                        Interlocked.Increment(ref _backwardChunkDrops);
+                        return;
+                    }
+                    double expectedX0 = last.X0 + (_gridTotal[line] - last.Start) * last.Dx;
+                    double skewChange = tSkewSeconds - _lineSkewSeconds[line];
+                    // One run's sample index has no single seconds/index
+                    // conversion after a rate change. Integrate the old
+                    // epoch, then advance a missing gap at the NEW rate;
+                    // do not recompute the entire run as index/newRate.
+                    //
+                    // R753: I REPLACED THIS WITH 'chunkX0 = wireStartIndex*dx
+                    // + tSkew' ON THE THEORY THAT IT WAS THE RACE'S ROOT, AND
+                    // THE THEORY WAS WRONG. I wrote a self-test for it, ran
+                    // the arithmetic, and the test failed against BOTH laws:
+                    // an accumulator fed exactly the same increments as the
+                    // wire index cannot differ from that index, and the
+                    // reported log agrees (at t=93 the tap differs by 5,154
+                    // samples and the mirror's own dx says the glass differs
+                    // by 5,154 -- zero error). The line was never drifting.
+                    // Reverted rather than shipped with a green check beside
+                    // an inert change. The real defect was upstream, in
+                    // EmitWireIndex (see StreamPump).
+                    chunkX0 = expectedX0 + gap * dx + skewChange;
+                    if (gap > 0 || Math.Abs(dx - last.Dx) > dx * 1e-6 || skewChange != 0.0)
+                    {
+                        if (gap > 0)
+                        {
+                            // Fill short or clamp long gaps into NaN breaks
+                            if (gap < ring.Length)
+                            {
+                                AppendToRingLocked(line, ring, double.NaN, (int)gap);
+                            }
+                            else
+                            {
+                                _mirrorHead[line] = 0;
+                                _mirrorStart[line] = wireStartIndex;
+                                _gridTotal[line] = wireStartIndex;
+                                epochs.Clear();
+                            }
+                        }
+                        epochs.Add(new MirrorEpoch { Start = wireStartIndex, X0 = chunkX0, Dx = dx });
+                        if (epochs.Count > 256) epochs.RemoveAt(0);
+                    }
+                }
+
+                // Append samples into ring
+                int ringLen = ring.Length;
+                int offset = 0;
+                if (n >= ringLen)
+                {
+                    offset = n - ringLen;
+                    Array.Copy(samples, offset, ring, 0, ringLen);
+                    MarkMirrorTilesDirtyLocked(line, 0, ringLen, ringLen);
+                    _mirrorHead[line] = 0;
+                    _mirrorStart[line] = wireStartIndex + offset;
+                    _gridTotal[line] = wireStartIndex + n;
+                }
+                else
+                {
+                    long held = _gridTotal[line] - _mirrorStart[line];
+                    long overflow = held + n - ringLen;
+                    if (overflow > 0)
+                    {
+                        _mirrorHead[line] = (_mirrorHead[line] + overflow) % ringLen;
+                        _mirrorStart[line] += overflow;
+                    }
+                    int tail = (int)((_mirrorHead[line] + (_gridTotal[line] - _mirrorStart[line])) % ringLen);
+                    int firstPart = Math.Min(n, ringLen - tail);
+                    Array.Copy(samples, 0, ring, tail, firstPart);
+                    MarkMirrorTilesDirtyLocked(line, tail, firstPart, ringLen);
+                    if (firstPart < n)
+                    {
+                        Array.Copy(samples, firstPart, ring, 0, n - firstPart);
+                        MarkMirrorTilesDirtyLocked(line, 0, n - firstPart, ringLen);
+                    }
+                    _gridTotal[line] += n;
+                }
+
+                // Prune epochs wholly older than _mirrorStart
+                while (epochs.Count > 1 && epochs[1].Start <= _mirrorStart[line])
+                {
+                    epochs.RemoveAt(0);
+                }
+
+                _gridFifoCap[line] = cap;
+                _gridDx[line] = dx;
+                _gridUniform[line] = true;
+                _gridLinear[line] = false;
+                _lineSkewSeconds[line] = tSkewSeconds;
+                _streamPosition[line] = wireStartIndex + n;
+            }
+        }
+
+        private void AppendToRingLocked(int line, double[] ring, double fillVal, int count)
+        {
+            int ringLen = ring.Length;
+            long held = _gridTotal[line] - _mirrorStart[line];
+            long overflow = held + count - ringLen;
+            if (overflow > 0)
+            {
+                _mirrorHead[line] = (_mirrorHead[line] + overflow) % ringLen;
+                _mirrorStart[line] += overflow;
+            }
+            int tail = (int)((_mirrorHead[line] + (_gridTotal[line] - _mirrorStart[line])) % ringLen);
+            for (int i = 0; i < count; i++)
+            {
+                ring[(tail + i) % ringLen] = fillVal;
+            }
+            MarkMirrorTilesDirtyLocked(line, tail, Math.Min(count, ringLen - tail), ringLen);
+            if (count > ringLen - tail)
+                MarkMirrorTilesDirtyLocked(line, 0, count - (ringLen - tail), ringLen);
+            _gridTotal[line] += count;
+        }
+
+        // All three helpers run under the mirror's gate. Slot-aligned tiles
+        // are reusable across epochs and frames; a partially covered tile
+        // is scanned directly, so no sample is silently skipped.
+        private void MarkMirrorTilesDirtyLocked(int line, int startSlot, int count, int ringLen)
+        {
+            bool[] dirty = _mirrorTileDirty[line];
+            if (dirty == null || count <= 0 || dirty.Length != (ringLen + MirrorTileSize - 1) / MirrorTileSize) return;
+            for (int t = startSlot / MirrorTileSize;
+                 t <= (startSlot + count - 1) / MirrorTileSize; t++) dirty[t] = true;
+        }
+
+        private void ReadMirrorTileLocked(int line, double[] ring, int tile,
+            out bool has, out double min, out double max)
+        {
+            int tiles = (ring.Length + MirrorTileSize - 1) / MirrorTileSize;
+            if (_mirrorTileDirty[line] == null || _mirrorTileDirty[line].Length != tiles)
+            {
+                _mirrorTileMin[line] = new double[tiles];
+                _mirrorTileMax[line] = new double[tiles];
+                _mirrorTileHas[line] = new bool[tiles];
+                _mirrorTileGap[line] = new bool[tiles];
+                _mirrorTileDirty[line] = new bool[tiles];
+                for (int i = 0; i < tiles; i++) _mirrorTileDirty[line][i] = true;
+            }
+            if (_mirrorTileDirty[line][tile])
+            {
+                int begin = tile * MirrorTileSize;
+                double low = double.PositiveInfinity, high = double.NegativeInfinity;
+                bool gap = false;
+                for (int i = begin; i < begin + MirrorTileSize; i++)
+                {
+                    double value = ring[i];
+                    if (double.IsNaN(value) || double.IsInfinity(value))
+                    {
+                        gap = true;
+                        continue;
+                    }
+                    if (value < low) low = value;
+                    if (value > high) high = value;
+                }
+                _mirrorTileMin[line][tile] = low;
+                _mirrorTileMax[line][tile] = high;
+                _mirrorTileHas[line][tile] = low <= high;
+                _mirrorTileGap[line][tile] = gap;
+                _mirrorTileDirty[line][tile] = false;
+            }
+            has = _mirrorTileHas[line][tile];
+            min = _mirrorTileMin[line][tile];
+            max = _mirrorTileMax[line][tile];
+        }
+
+        private static void AddMirrorBucket(int b, double left, double invSpan,
+            double low, double high, double[] bx, double[] bmin, double[] bmax,
+            bool[] bhas, ref int filled)
+        {
+            if (low > high) return;
+            if (!bhas[b])
+            {
+                bhas[b] = true;
+                bx[b] = left + (b + 0.5) / invSpan;
+                bmin[b] = low;
+                bmax[b] = high;
+                filled++;
+            }
+            else
+            {
+                if (low < bmin[b]) bmin[b] = low;
+                if (high > bmax[b]) bmax[b] = high;
+            }
+        }
+
+        private void FoldMirrorRangeLocked(int line, double[] ring, long g0, long g1,
+            MirrorEpoch ep, Enf.OcsFFT.Core.Signals.SharedTimeAxisSnapshot axisSnapshot,
+            double lineSkewSeconds, double left, double invSpan, int bucketCount,
+            double[] bx, double[] bmin, double[] bmax, bool[] bhas,
+            bool[] bgap, ref int filled)
+        {
+            int axisSegmentHint = -1;
+            long g = g0;
+            while (g <= g1)
+            {
+                int slot = (int)((_mirrorHead[line] + (g - _mirrorStart[line])) % ring.Length);
+                int untilTileEnd = Math.Min(MirrorTileSize - slot % MirrorTileSize, ring.Length - slot);
+                double x = MirrorXLocked(line, g, axisSnapshot, lineSkewSeconds, ref axisSegmentHint);
+                int b = (int)((x - left) * invSpan);
+                if (b < 0) b = 0;
+                if (b >= bucketCount) b = bucketCount - 1;
+                if (slot % MirrorTileSize == 0 && untilTileEnd == MirrorTileSize
+                    && g1 - g >= MirrorTileSize - 1)
+                {
+                    double xLast = MirrorXLocked(line, g + MirrorTileSize - 1, axisSnapshot, lineSkewSeconds, ref axisSegmentHint);
+                    int bLast = (int)((xLast - left) * invSpan);
+                    if (bLast < 0) bLast = 0;
+                    if (bLast >= bucketCount) bLast = bucketCount - 1;
+                    if (bLast == b)
+                    {
+                        bool has; double low, high;
+                        ReadMirrorTileLocked(line, ring, slot / MirrorTileSize,
+                            out has, out low, out high);
+                        if (_mirrorTileGap[line][slot / MirrorTileSize]) bgap[b] = true;
+                        if (has) AddMirrorBucket(b, left, invSpan, low, high,
+                            bx, bmin, bmax, bhas, ref filled);
+                        g += MirrorTileSize;
+                        continue;
+                    }
+                }
+                int n = (int)Math.Min(g1 - g + 1, (long)untilTileEnd);
+                for (int j = 0; j < n; j++)
+                {
+                    double y = ring[slot + j];
+                    double px = MirrorXLocked(line, g + j, axisSnapshot, lineSkewSeconds, ref axisSegmentHint);
+                    int bin = (int)((px - left) * invSpan);
+                    if (bin < 0) bin = 0;
+                    if (bin >= bucketCount) bin = bucketCount - 1;
+                    if (double.IsNaN(y) || double.IsInfinity(y))
+                    {
+                        bgap[bin] = true;
+                        continue;
+                    }
+                    AddMirrorBucket(bin, left, invSpan, y, y,
+                        bx, bmin, bmax, bhas, ref filled);
+                }
+                g += n;
+            }
+        }
+
+        public void BeginStreamRenderPass()
+        {
+            _passRequestedMask = 0;
+            _passSharedMask = 0;
+            _passMinAnchor = double.PositiveInfinity;
+            _passMaxAnchor = double.NegativeInfinity;
+            // Freeze all line heads and one immutable axis snapshot per clock
+            // domain while all mirror writers are excluded. New samples belong
+            // to the next pass, never half-way through this one.
+            for (int i = 0; i < LineCount; i++) Monitor.Enter(_mirrorGates[i]);
+            try
+            {
+                for (int i = 0; i < LineCount; i++)
+                {
+                    Enf.OcsFFT.Core.Signals.SharedTimeAxis axis = _lineTimeAxes[i];
+                    Enf.OcsFFT.Core.Signals.SharedTimeAxisSnapshot snapshot = null;
+                    // LineCount is fixed and small; a bounded reference scan
+                    // avoids allocating a Dictionary on every render frame.
+                    for (int prior = 0; prior < i; prior++)
+                    {
+                        if (object.ReferenceEquals(_lineTimeAxes[prior], axis))
+                        {
+                            snapshot = _passAxisSnapshots[prior];
+                            break;
+                        }
+                    }
+                    if (snapshot == null) snapshot = axis.GetSnapshot();
+                    _passAxisSnapshots[i] = snapshot;
+                    _passGridTotal[i] = _gridTotal[i];
+                    _passLineSkewSeconds[i] = _lineSkewSeconds[i];
+                }
+                _passActive = true;
+            }
+            finally
+            {
+                for (int i = LineCount - 1; i >= 0; i--) Monitor.Exit(_mirrorGates[i]);
+            }
+        }
+
+        /// <summary>Take one snapshot of the latest valid edge in each clock
+        /// domain. A requested line without a valid head is excluded from the
+        /// drawable mask and is blanked during this pass, never privately shifted.</summary>
+        public void BeginStreamRenderPass(int sharedAdcMask)
+        {
+            BeginStreamRenderPass();
+            _passRequestedMask = sharedAdcMask;
+            if (sharedAdcMask == 0) return;
+            for (int i = 0; i < LineCount; i++) Monitor.Enter(_mirrorGates[i]);
+            try
+            {
+                int visitedMask = 0;
+                for (int i = 0; i < LineCount; i++)
+                {
+                    int bit = 1 << i;
+                    if ((sharedAdcMask & bit) == 0 || (visitedMask & bit) != 0) continue;
+                    Enf.OcsFFT.Core.Signals.SharedTimeAxis axis = _lineTimeAxes[i];
+                    int validMask = 0;
+                    double right = double.NegativeInfinity;
+                    for (int j = i; j < LineCount; j++)
+                    {
+                        int jBit = 1 << j;
+                        if ((sharedAdcMask & jBit) == 0 || !object.ReferenceEquals(_lineTimeAxes[j], axis)) continue;
+                        visitedMask |= jBit;
+                        long passTotal = _passGridTotal[j];
+                        if (!_gridUniform[j] || passTotal < 2 || passTotal - 1 < _mirrorStart[j]
+                            || _mirrorEpochs[j] == null || _mirrorEpochs[j].Count == 0) continue;
+                        double x = MirrorXLocked(j, passTotal - 1, _passAxisSnapshots[j], _passLineSkewSeconds[j]);
+                        if (double.IsNaN(x) || double.IsInfinity(x)) continue;
+                        if (x > right) right = x;
+                        validMask |= jBit;
+                    }
+                    if (validMask == 0 || double.IsInfinity(right)) continue;
+                    for (int j = 0; j < LineCount; j++)
+                    {
+                        int jBit = 1 << j;
+                        if ((validMask & jBit) == 0) continue;
+                        _passSharedRight[j] = right;
+                        _passSharedMask |= jBit;
+                    }
+                }
+            }
+            finally
+            {
+                for (int i = LineCount - 1; i >= 0; i--) Monitor.Exit(_mirrorGates[i]);
+            }
+        }
+
+        private void RetireEmptyStreamLine(int line)
+        {
+            LineRenderState lr = _renderLines[line];
+            lr.Kind = LineKind.None;
+            lr.BucketCount = 0;
+            lr.ParamX = null;
+            lr.ParamY = null;
+            lr.StaticY = null;
+            lr.StaticOverview = null;
+            _lastDrawnCoverage[line] = 0.0;
+            _lastDrawnLatestX[line] = double.NaN;
+            _lastDrawnSpanSec[line] = 0.0;
+            InvalidateTraces();
+        }
+
+        public void RenderStreamWindow(int line, double windowSeconds, double endOffsetSeconds, int budget, int sincFactor)
+        {
+            Interlocked.Increment(ref _appendCount);
+            CheckLine(line);
+            _lineSincFactor[line] = Math.Max(1, Math.Min(8, sincFactor));
+            if (windowSeconds <= 0) return;
+            int lineBit = 1 << line;
+            if ((_passRequestedMask & lineBit) != 0 && (_passSharedMask & lineBit) == 0)
+            {
+                RetireEmptyStreamLine(line);
+                return;
+            }
+
+            Enf.OcsFFT.Core.Signals.SharedTimeAxisSnapshot axisSnapshot = _passActive
+                ? _passAxisSnapshots[line] : _lineTimeAxes[line].GetSnapshot();
+            double lineSkewSeconds = _passActive ? _passLineSkewSeconds[line] : _lineSkewSeconds[line];
+            int maxBuckets = Math.Max(64, Math.Min(budget > 0 ? budget / 2 : 1600, 2048));
+            var lr = _renderLines[line];
+            if (lr.BucketX == null || lr.BucketX.Length < maxBuckets)
+            {
+                lr.BucketX = new double[maxBuckets];
+                lr.BucketMin = new double[maxBuckets];
+                lr.BucketMax = new double[maxBuckets];
+                lr.BucketHas = new bool[maxBuckets];
+                lr.BucketGap = new bool[maxBuckets];
+            }
+
+            double latestX = 0.0;
+            // R760: the window edge this line ACTUALLY painted (the shared
+            // anchor when the lock engaged, its own head otherwise). Hoisted
+            // out of the mirror-lock block so the pass-spread meter below can
+            // record what was drawn instead of the per-line head the renderer
+            // discarded.
+            double drawnRightEdge = 0.0;
+            double bucketLeftX = 0.0, bucketRightX = 0.0;
+            int outCount = 0;
+            int filledBuckets = 0;
+            bool continuousPoints = false;
+
+            lock (_mirrorGates[line])
+            {
+                long total = _passActive ? _passGridTotal[line] : _gridTotal[line];
+                if (!_gridUniform[line] || total < 2 || total - 1 < _mirrorStart[line]) { RetireEmptyStreamLine(line); return; }
+                double[] ring = _mirrorY[line];
+                if (ring == null || ring.Length < 2) { RetireEmptyStreamLine(line); return; }
+                int ringLen = ring.Length;
+                List<MirrorEpoch> eps = _mirrorEpochs[line];
+                int epCount = eps.Count;
+                if (epCount == 0) { RetireEmptyStreamLine(line); return; }
+                latestX = MirrorXLocked(line, total - 1, axisSnapshot, lineSkewSeconds);
+                if (double.IsNaN(latestX) || double.IsInfinity(latestX)) { RetireEmptyStreamLine(line); return; }
+                double passRight = (_passSharedMask & (1 << line)) != 0 ? _passSharedRight[line] : latestX;
+                double rightEdge = passRight - endOffsetSeconds;
+                drawnRightEdge = rightEdge;   // R760: hoisted out of the lock
+                double leftEdge = rightEdge - windowSeconds;
+                if (rightEdge <= leftEdge) { RetireEmptyStreamLine(line); return; }
+                bucketLeftX = leftEdge;
+                bucketRightX = rightEdge;
+
+                long fifo = _gridFifoCap[line] > 0 ? _gridFifoCap[line] : total;
+                long minStart = Math.Max(_mirrorStart[line], total - fifo);
+
+                // Count total samples in [leftEdge, rightEdge] across active epochs
+                long totalWindowSamples = 0;
+                for (int ei = 0; ei < epCount; ei++)
+                {
+                    MirrorEpoch ep = eps[ei];
+                    if (ep.Dx <= 0) continue;
+                    long epStart = Math.Max(ep.Start, minStart);
+                    long epEnd = Math.Min((ei + 1 < epCount ? eps[ei + 1].Start : total) - 1, total - 1);
+                    if (epEnd < epStart) continue;
+
+                    long g0, g1;
+                    if (!TryGetMirrorIndexRangeLocked(line, ep, leftEdge, rightEdge, true, axisSnapshot, lineSkewSeconds, out g0, out g1)) continue;
+                    if (g0 < epStart) g0 = epStart;
+                    if (g1 > epEnd) g1 = epEnd;
+                    if (g1 >= g0) totalWindowSamples += (g1 - g0 + 1L);
+                }
+
+                if (totalWindowSamples <= maxBuckets && totalWindowSamples >= 2)
+                {
+                    // Low Time/div or zoomed-in: emit exact point-to-point samples (never hides trace!)
+                    continuousPoints = true;
+                    outCount = 0;
+                    for (int ei = 0; ei < epCount && outCount < maxBuckets; ei++)
+                    {
+                        MirrorEpoch ep = eps[ei];
+                        if (ep.Dx <= 0) continue;
+                        long epStart = Math.Max(ep.Start, minStart);
+                        long epEnd = Math.Min((ei + 1 < epCount ? eps[ei + 1].Start : total) - 1, total - 1);
+                        if (epEnd < epStart) continue;
+
+                        long g0, g1;
+                        if (!TryGetMirrorIndexRangeLocked(line, ep, leftEdge, rightEdge, true, axisSnapshot, lineSkewSeconds, out g0, out g1)) continue;
+                        if (g0 < epStart) g0 = epStart;
+                        if (g1 > epEnd) g1 = epEnd;
+                        if (g1 < g0) continue;
+
+                        for (long g = g0; g <= g1 && outCount < maxBuckets; g++)
+                        {
+                            int slot = (int)((_mirrorHead[line] + (g - _mirrorStart[line])) % ringLen);
+                            double y = ring[slot];
+                            double x = MirrorXLocked(line, g, axisSnapshot, lineSkewSeconds);
+                            lr.BucketX[outCount] = x;
+                            lr.BucketMin[outCount] = y;
+                            lr.BucketMax[outCount] = y;
+                            lr.BucketHas[outCount] = !double.IsNaN(y) && !double.IsInfinity(y);
+                            if (lr.BucketHas[outCount]) filledBuckets++;
+                            outCount++;
+                        }
+                    }
+                }
+                else
+                {
+                    // Long windows: exact extrema from dirty-on-write ring
+                    // tiles, never sparse picks that alias a periodic tone.
+                    outCount = maxBuckets;
+                    Array.Clear(lr.BucketHas, 0, maxBuckets);
+                    Array.Clear(lr.BucketGap, 0, maxBuckets);
+                    double invSpan = maxBuckets / windowSeconds;
+
+                    for (int ei = 0; ei < epCount; ei++)
+                    {
+                        MirrorEpoch ep = eps[ei];
+                        if (ep.Dx <= 0) continue;
+                        long epStart = Math.Max(ep.Start, minStart);
+                        long epEnd = Math.Min((ei + 1 < epCount ? eps[ei + 1].Start : total) - 1, total - 1);
+                        if (epEnd < epStart) continue;
+
+                        long g0, g1;
+                        if (!TryGetMirrorIndexRangeLocked(line, ep, leftEdge, rightEdge, false, axisSnapshot, lineSkewSeconds, out g0, out g1)) continue;
+                        if (g0 < epStart) g0 = epStart;
+                        if (g1 > epEnd) g1 = epEnd;
+                        if (g1 < g0) continue;
+
+                        FoldMirrorRangeLocked(line, ring, g0, g1, ep, axisSnapshot, lineSkewSeconds,
+                            leftEdge, invSpan, maxBuckets, lr.BucketX,
+                            lr.BucketMin, lr.BucketMax, lr.BucketHas,
+                            lr.BucketGap, ref filledBuckets);
+                    }
+                    // A single missing code can share a wide pixel with
+                    // valid samples. Remove that pixel rather than draw a
+                    // continuous min/max bridge over an unknown interval.
+                    for (int b = 0; b < maxBuckets; b++)
+                    {
+                        if (!lr.BucketGap[b] || !lr.BucketHas[b]) continue;
+                        lr.BucketHas[b] = false;
+                        filledBuckets--;
+                    }
+                }
+            }
+
+            // R760: THE PASS-SPREAD METER MUST TRACK WHAT THE PASS DREW.
+            //
+            // It used to record `latestX`, the PER-LINE epoch-derived head
+            // (line 1609). But when the shared lock is engaged the renderer
+            // DISCARDS latestX and draws from _passSharedRight (line 1611).
+            // So xs= measured a number the glass never used: two channels
+            // with diverging epoch ledgers reported xs=44ms while both were
+            // drawn from one identical anchor -- a permanent false alarm that
+            // could never read 0 on a run with any ledger divergence, which
+            // is exactly why the R282at-B16 comment's "now ~0 by
+            // construction" never held in the field.
+            //
+            // Recording `rightEdge` instead answers the question the field
+            // is named for: how far apart are the window edges the pass
+            // ACTUALLY painted? On a shared pass it reads 0 by construction.
+            // A non-zero value now means one genuine thing -- the lock
+            // disengaged and the lines fell back to their private heads.
+            if (drawnRightEdge < _passMinAnchor) _passMinAnchor = drawnRightEdge;
+            if (drawnRightEdge > _passMaxAnchor) _passMaxAnchor = drawnRightEdge;
+
+            _lastDrawnLatestX[line] = latestX;
+            _lastDrawnSpanSec[line] = windowSeconds;
+            lr.BucketCount = outCount;
+            lr.BucketLeftX = bucketLeftX;
+            lr.BucketRightX = bucketRightX;
+            lr.Kind = LineKind.RollingEnvelope;
+            lr.StaticY = null;
+            lr.StaticOverview = null;
+
+            if (continuousPoints && outCount > 0)
+            {
+                _lastDrawnCoverage[line] = (double)filledBuckets / outCount;
+            }
+            else
+            {
+                _lastDrawnCoverage[line] = maxBuckets > 0 ? (double)filledBuckets / maxBuckets : 0.0;
+            }
+            InvalidateTraces();
+        }
+
+        public void EndStreamRenderPass()
+        {
+            _lastPassSharedMask = _passSharedMask;
+            _passSharedMask = 0;
+            _passRequestedMask = 0;
+            _passActive = false;
+            _streamPassEverRan = true;
+            if (!double.IsInfinity(_passMinAnchor) && !double.IsInfinity(_passMaxAnchor) && _passMaxAnchor >= _passMinAnchor)
+            {
+                _lastPassAnchorSpreadSeconds = _passMaxAnchor - _passMinAnchor;
+            }
+        }
+
+        public void RebuildStreamFromMirror(int line)
+        {
+            CheckLine(line);
+            if (!_streaming) return;
+            InvalidateTraces();
+        }
+
+        public double StreamPassAnchorSpreadSeconds() { return _lastPassAnchorSpreadSeconds; }
+        public bool StreamPassEverRan() { return _streamPassEverRan; }
+
+        /// <summary>R760: WHICH LINES THE LAST PASS ACTUALLY SHARED.
+        ///
+        /// BeginStreamRenderPass(i) engages the shared anchor only when TWO
+        /// or more lines produced a valid head; a single bad line leaves
+        /// _passSharedMask at 0 and every line then falls back to its own
+        /// private latestX (RenderStreamWindow:1611) -- silently, because the
+        /// `if` that would say so is the one being skipped. That fallback is
+        /// the very offset the pass was built to remove.
+        ///
+        /// The census reads xdrift from TryGetDrawnWindow, which is a
+        /// PER-LINE head, so a non-zero xdrift cannot distinguish "the lock
+        /// was off" from "the lock was on and the meter looked past it".
+        /// Printing this mask next to xdrift distinguishes them in one line.
+        /// </summary>
+        public int StreamPassSharedMask() { return _lastPassSharedMask; }
+        /// <summary>R753: the mirror's OWN seconds-per-sample for this line —
+        /// the rate the samples actually arrived at, not the dial's. The
+        /// census used _activeSampleRate (the dial, 5.00 MS/s) to convert a
+        /// sample-count skew into milliseconds while the stream was landing
+        /// at ~1.0 MS/s, so every skew it printed was inflated fivefold and
+        /// the verdict read WIRE/DRAIN when the wire was in fact agreeing
+        /// with the glass. A witness must be measured with the ruler the
+        /// thing itself uses.</summary>
+        public double StreamSecondsPerSample(int line)
+        {
+            CheckLine(line);
+            lock (_mirrorGates[line])
+            {
+                double dx = _gridDx[line];
+                return dx > 0 && !double.IsNaN(dx) && !double.IsInfinity(dx) ? dx : 0.0;
+            }
+        }
+
+        public bool TryGetStreamSampleTimeSeconds(int line, long wireIndex, out double seconds)
+        {
+            seconds = 0.0;
+            CheckLine(line);
+            lock (_mirrorGates[line])
+            {
+                double ignored;
+                if (!TryGetSampleLocked(line, wireIndex, out ignored)) return false;
+                Enf.OcsFFT.Core.Signals.SharedTimeAxisSnapshot axisSnapshot = _lineTimeAxes[line].GetSnapshot();
+                double lineSkewSeconds = _lineSkewSeconds[line];
+                seconds = MirrorXLocked(line, wireIndex, axisSnapshot, lineSkewSeconds);
+                return !double.IsNaN(seconds) && !double.IsInfinity(seconds);
+            }
+        }
+
+        /// <summary>R753: is the line actually ON THE GLASS? This is the
+        /// chart's own answer (_renderLines[line].Visible, which SetLineVisible
+        /// and the stall law write), never the user's channel-enable toggle.
+        /// The census witness needs the former: a line the stall law removed
+        /// is off the glass while the user still has the channel enabled.</summary>
+        public bool StreamLineVisible(int line)
+        {
+            CheckLine(line);
+            return _renderLines[line].Visible;
+        }
+
+        public int StreamEpochCount(int line) { CheckLine(line); lock (_mirrorGates[line]) { return _mirrorEpochs[line].Count; } }
+        public long StreamBackwardChunkDrops() { return Interlocked.Read(ref _backwardChunkDrops); }
+
+        public long StreamMirrorHeld(int line)
+        {
+            CheckLine(line);
+            lock (_mirrorGates[line])
+            {
+                return Math.Max(0, _gridTotal[line] - _mirrorStart[line]);
+            }
+        }
+
+        public double StreamOldestX(int line)
+        {
+            CheckLine(line);
+            lock (_mirrorGates[line])
+            {
+                if (!_gridUniform[line] || _gridTotal[line] <= _mirrorStart[line]) return 0.0;
+                long oldest = _mirrorStart[line];
+                if (_gridFifoCap[line] > 0)
+                    oldest = Math.Max(oldest, _gridTotal[line] - _gridFifoCap[line]);
+                // If the epoch ledger's oldest entries were capped, older
+                // held codes have no trustworthy X mapping: report only the
+                // oldest actually drawable time, never a fabricated rate.
+                if (_mirrorEpochs[line].Count > 0)
+                    oldest = Math.Max(oldest, _mirrorEpochs[line][0].Start);
+                Enf.OcsFFT.Core.Signals.SharedTimeAxisSnapshot axisSnapshot = _lineTimeAxes[line].GetSnapshot();
+                double lineSkewSeconds = _lineSkewSeconds[line];
+                return MirrorXLocked(line, oldest, axisSnapshot, lineSkewSeconds);
+            }
+        }
+
+        /// <summary>Read the last live fold's actual extrema (not a
+        /// re-scan of the input); used by the chart's anti-alias regression.</summary>
+        public bool TryGetRenderedEnvelopeExtrema(int line, out double min, out double max)
+        {
+            min = double.PositiveInfinity;
+            max = double.NegativeInfinity;
+            CheckLine(line);
+            LineRenderState lr = _renderLines[line];
+            if (lr.Kind != LineKind.RollingEnvelope || lr.BucketHas == null) return false;
+            for (int i = 0; i < lr.BucketCount; i++)
+            {
+                if (!lr.BucketHas[i]) continue;
+                if (lr.BucketMin[i] < min) min = lr.BucketMin[i];
+                if (lr.BucketMax[i] > max) max = lr.BucketMax[i];
+            }
+            return min <= max;
+        }
+
+        /// <summary>Rightmost actually populated live-render bucket.
+        /// Unlike TryGetDrawnWindow (mirror head), this is the cached
+        /// renderer's output. Envelope resolution bounds its X accuracy
+        /// to one bucket; an empty trace returns false, not an old head.</summary>
+        public bool TryGetRenderedTailX(int line, out double x)
+        {
+            x = 0;
+            CheckLine(line);
+            LineRenderState lr = _renderLines[line];
+            if (lr.Kind != LineKind.RollingEnvelope || lr.BucketHas == null
+                || lr.BucketX == null) return false;
+            for (int i = lr.BucketCount - 1; i >= 0; i--)
+            {
+                if (!lr.BucketHas[i]) continue;
+                x = lr.BucketX[i];
+                return !double.IsNaN(x) && !double.IsInfinity(x);
+            }
+            return false;
+        }
+
+        public bool TryGetDrawnCoverage(int line, out double fraction)
+        {
+            fraction = (line >= 0 && line < LineCount) ? _lastDrawnCoverage[line] : 0.0;
+            return line >= 0 && line < LineCount;
+        }
+
+        public bool TryGetDrawnWindow(int line, out double latestX, out double visibleSpanSeconds)
+        {
+            latestX = 0.0;
+            visibleSpanSeconds = 0.0;
+            CheckLine(line);
+            lock (_mirrorGates[line])
+            {
+                if (!_gridUniform[line] || _gridTotal[line] < 2) return false;
+                long total = _gridTotal[line];
+                if (_mirrorEpochs[line].Count == 0) return false;
+                long first = _mirrorStart[line];
+                if (_gridFifoCap[line] > 0)
+                    first = Math.Max(first, total - _gridFifoCap[line]);
+                first = Math.Max(first, _mirrorEpochs[line][0].Start);
+                if (first >= total - 1) return false;
+                Enf.OcsFFT.Core.Signals.SharedTimeAxisSnapshot axisSnapshot = _lineTimeAxes[line].GetSnapshot();
+                double lineSkewSeconds = _lineSkewSeconds[line];
+                latestX = MirrorXLocked(line, total - 1, axisSnapshot, lineSkewSeconds);
+                visibleSpanSeconds = latestX - MirrorXLocked(line, first, axisSnapshot, lineSkewSeconds);
+                return !double.IsNaN(visibleSpanSeconds)
+                    && !double.IsInfinity(visibleSpanSeconds) && visibleSpanSeconds > 0;
+            }
+        }
+
+        public bool TryGetDrawnValueAt(int line, double t, out double value)
+        {
+            value = 0.0;
+            CheckLine(line);
+            lock (_mirrorGates[line])
+            {
+                if (!_gridUniform[line]) return false;
+                long total = _gridTotal[line];
+                if (total == 0) return false;
+                long visibleLo = _gridFifoCap[line] > 0 ? total - Math.Min(total, _gridFifoCap[line]) : 0;
+                if (visibleLo < _mirrorStart[line]) visibleLo = _mirrorStart[line];
+                Enf.OcsFFT.Core.Signals.SharedTimeAxisSnapshot axisSnapshot = _lineTimeAxes[line].GetSnapshot();
+                double lineSkewSeconds = _lineSkewSeconds[line];
+                double pos;
+                if (!TryGetMirrorFractionalIndexLocked(line, t, axisSnapshot, lineSkewSeconds, out pos) || !IsFiniteIndex(pos)
+                    || pos < visibleLo || pos > total - 1) return false;
+                long i0 = (long)Math.Floor(pos);
+                if (i0 < visibleLo) i0 = visibleLo;
+                long i1 = Math.Min(i0 + 1, total - 1);
+                double frac = pos - i0;
+                double y0, y1;
+                if (!TryGetSampleLocked(line, i0, out y0) || double.IsNaN(y0) || double.IsInfinity(y0)) return false;
+                if (i1 == i0 || frac <= 0) { value = y0; return true; }
+                if (!TryGetSampleLocked(line, i1, out y1) || double.IsNaN(y1) || double.IsInfinity(y1)) return false;
+                value = y0 + frac * (y1 - y0);
+                return !double.IsNaN(value) && !double.IsInfinity(value);
+            }
+        }
+
+        public void ReadXyGridState(int xLine, int yLine, out long totalX, out long totalY, out long startX, out long startY)
+        {
+            totalX = 0; totalY = 0; startX = 0; startY = 0;
+            if (xLine < 0 || yLine < 0 || xLine >= LineCount || yLine >= LineCount) return;
+            int first = Math.Min(xLine, yLine);
+            int second = Math.Max(xLine, yLine);
+            lock (_mirrorGates[first]) lock (_mirrorGates[second])
+            {
+                totalX = _gridTotal[xLine];
+                totalY = _gridTotal[yLine];
+                startX = _mirrorStart[xLine];
+                startY = _mirrorStart[yLine];
+            }
+        }
+
+        public bool TrySnapshotXyPair(int xLine, int yLine, long windowSamples, int budget, out double[] xs, out double[] ys)
+        {
+            double ignoredRate;
+            return SnapshotXyPair(xLine, yLine, windowSamples, budget,
+                out xs, out ys, out ignoredRate, false);
+        }
+
+        /// <summary>Phase-only snapshot: one clean shared rate epoch, with
+        /// its actual sample rate. CH2 may still be on an older epoch while
+        /// CH1 has advanced to a new rate; current UI rate is not evidence
+        /// of the older samples' spacing.</summary>
+        public bool TrySnapshotPhasePair(int xLine, int yLine, long windowSamples, int budget,
+            out double[] xs, out double[] ys, out double sampleRateHz)
+        {
+            return SnapshotXyPair(xLine, yLine, windowSamples, budget,
+                out xs, out ys, out sampleRateHz, true);
+        }
+
+        private bool SnapshotXyPair(int xLine, int yLine, long windowSamples, int budget,
+            out double[] xs, out double[] ys, out double sampleRateHz, bool phase)
+        {
+            xs = null;
+            ys = null;
+            sampleRateHz = 0;
+            if (xLine == yLine || xLine < 0 || yLine < 0 || xLine >= LineCount || yLine >= LineCount)
+            {
+                LastXyGuardBits = xLine == yLine ? 1 : 2;
+                return false;
+            }
+            int first = Math.Min(xLine, yLine);
+            int second = Math.Max(xLine, yLine);
+            lock (_mirrorGates[first]) lock (_mirrorGates[second])
+            {
+                if (!_gridUniform[xLine] || !_gridUniform[yLine]) { LastXyGuardBits = 4; return false; }
+                if (_gridLinear[xLine] || _gridLinear[yLine]) { LastXyGuardBits = 8; return false; }
+                // Identical integer indices mean identical time only when
+                // both mirrors are on the SAME effective output grid.
+                double xDx = _gridDx[xLine], yDx = _gridDx[yLine];
+                if (!(xDx > 0) || !(yDx > 0)
+                    || (!phase && Math.Abs(xDx - yDx) > Math.Min(xDx, yDx) * 1e-6))
+                { LastXyGuardBits = 256; return false; }
+                long xTotal = _gridTotal[xLine];
+                long yTotal = _gridTotal[yLine];
+                if (xTotal < 2 || yTotal < 2) { LastXyGuardBits = 16; return false; }
+
+                long xStart = _mirrorStart[xLine];
+                long yStart = _mirrorStart[yLine];
+                long lo, end;
+                // Both mirror gates are held: take the newest SHARED index
+                // range. Previously the faster channel's head chose lo,
+                // so when CH2 lagged by >= windowSamples the phase chip
+                // said "no aligned grid" even though both retained an
+                // entire older paired window. This never moves a sample.
+                if (!Enf.OcsFFT.Core.Signals.StreamDrain.TryCommonPairWindow(
+                    xStart, xTotal, yStart, yTotal, windowSamples, out lo, out end))
+                { LastXyGuardBits = 32; return false; }
+                long hi = end - 1;
+                {
+                    // Look up the epochs CONTAINING the common head, not
+                    // either channel's newest (which can be far ahead).
+                    // Never fit a sine across a rate or deskew seam.
+                    MirrorEpoch epX = new MirrorEpoch(), epY = new MirrorEpoch();
+                    bool foundX = false, foundY = false;
+                    List<MirrorEpoch> xEpochs = _mirrorEpochs[xLine];
+                    List<MirrorEpoch> yEpochs = _mirrorEpochs[yLine];
+                    for (int i = xEpochs.Count - 1; i >= 0; i--)
+                        if (xEpochs[i].Start <= hi) { epX = xEpochs[i]; foundX = true; break; }
+                    for (int i = yEpochs.Count - 1; i >= 0; i--)
+                        if (yEpochs[i].Start <= hi) { epY = yEpochs[i]; foundY = true; break; }
+                    if (!foundX || !foundY || !(epX.Dx > 0) || !(epY.Dx > 0)
+                        || Math.Abs(epX.Dx - epY.Dx) > Math.Min(epX.Dx, epY.Dx) * 1e-6)
+                    { LastXyGuardBits = 256; return false; }
+                    lo = Math.Max(lo, Math.Max(epX.Start, epY.Start));
+                    if (hi - lo < 1) { LastXyGuardBits = 32; return false; }
+                    if (phase) sampleRateHz = 1.0 / epX.Dx;
+                }
+
+                double[] ringX = _mirrorY[xLine];
+                double[] ringY = _mirrorY[yLine];
+                if (ringX == null || ringY == null) { LastXyGuardBits = 64; return false; }
+
+                long n = hi - lo + 1;
+                int cap = Math.Max(2, budget);
+                long stride = Math.Max(1L, (n + cap - 1) / cap);
+                int drawn = (int)((n + stride - 1) / stride);
+
+                double[] outX = new double[drawn];
+                double[] outY = new double[drawn];
+                int capX = ringX.Length, capY = ringY.Length;
+                long headX = _mirrorHead[xLine], headY = _mirrorHead[yLine];
+                int w = 0;
+                for (long i = lo; i <= hi; i += stride)
+                {
+                    double xv = ringX[(int)((headX + (i - xStart)) % capX)];
+                    double yv = ringY[(int)((headY + (i - yStart)) % capY)];
+                    // A strided point must not bridge a missing sample that
+                    // fell between two retained points. Retire the endpoint
+                    // of that segment rather than fabricating continuity.
+                    long segmentStart = w == 0 ? i : i - stride + 1;
+                    if (XyRangeHasGapLocked(xLine, ringX, xStart, headX, segmentStart, i)
+                        || XyRangeHasGapLocked(yLine, ringY, yStart, headY, segmentStart, i))
+                    {
+                        outX[w] = double.NaN;
+                        outY[w] = double.NaN;
+                    }
+                    else
+                    {
+                        outX[w] = xv;
+                        outY[w] = yv;
+                    }
+                    w++;
+                }
+                xs = outX;
+                ys = outY;
+                LastXyGuardBits = 128;
+                return w >= 2;
+            }
+        }
+
+        // Caller holds the corresponding mirror gate. Full tiles reuse the
+        // cached gap census; edge fragments scan at most one tile apiece.
+        private bool XyRangeHasGapLocked(int line, double[] ring, long start, long head, long from, long to)
+        {
+            while (from <= to)
+            {
+                int slot = (int)((head + (from - start)) % ring.Length);
+                int available = Math.Min(MirrorTileSize - slot % MirrorTileSize, ring.Length - slot);
+                int count = (int)Math.Min((long)available, to - from + 1);
+                if (slot % MirrorTileSize == 0 && count == MirrorTileSize)
+                {
+                    bool has; double min, max;
+                    ReadMirrorTileLocked(line, ring, slot / MirrorTileSize, out has, out min, out max);
+                    if (_mirrorTileGap[line][slot / MirrorTileSize]) return true;
+                }
+                else
+                {
+                    for (int j = 0; j < count; j++)
+                        if (double.IsNaN(ring[slot + j]) || double.IsInfinity(ring[slot + j])) return true;
+                }
+                from += count;
+            }
+            return false;
+        }
+
+        // =====================================================================
+        // Overlays: Cursors, Horizontal Guides, Regions, Point Markers
+        // =====================================================================
+
+        public void SetCursors(bool vertical, bool horizontal, double timeA, double timeB, double voltageC, double voltageD)
+        {
+            _showVertCursors = vertical;
+            _showHorizCursors = horizontal;
+            _cursorA = timeA;
+            _cursorB = timeB;
+            _cursorC = voltageC;
+            _cursorD = voltageD;
+            InvalidateOverlays();
+        }
+
+        public void MoveCursors(double timeA, double timeB, double voltageC, double voltageD)
+        {
+            _cursorA = timeA;
+            _cursorB = timeB;
+            _cursorC = voltageC;
+            _cursorD = voltageD;
+            InvalidateOverlays();
+        }
+
+        public void GetCursorPositions(out double timeA, out double timeB, out double voltageC, out double voltageD)
+        {
+            timeA = _cursorA;
+            timeB = _cursorB;
+            voltageC = _cursorC;
+            voltageD = _cursorD;
+        }
+
+        public void SetHorizontalGuides(double[] ys, string[] labels, bool[] labelAbove)
+        {
+            if (ys == null || labels == null || labelAbove == null) throw new ArgumentNullException("ys");
+            if (ys.Length != labels.Length || ys.Length != labelAbove.Length)
+                throw new ArgumentException("ys/labels/labelAbove must have equal length.");
+            _guideYs = (double[])ys.Clone();
+            _guideLabels = (string[])labels.Clone();
+            _guideLabelAbove = (bool[])labelAbove.Clone();
+            InvalidateOverlays();
+        }
+
+        public void ClearHorizontalGuides()
+        {
+            if (_guideYs.Length == 0) return;
+            _guideYs = new double[0];
+            _guideLabels = new string[0];
+            _guideLabelAbove = new bool[0];
+            InvalidateOverlays();
+        }
+
+        public void SetTriggerTimeGuide(bool visible, double xSeconds, string label)
+        {
+            bool changed = _showTrigTimeGuide != visible
+                || (visible && (Math.Abs(_trigTimeGuideX - xSeconds) > 1e-12 || !string.Equals(_trigTimeGuideLabel, label ?? string.Empty, StringComparison.Ordinal)));
+            _showTrigTimeGuide = visible;
+            _trigTimeGuideX = xSeconds;
+            _trigTimeGuideLabel = label ?? string.Empty;
+            if (changed) InvalidateOverlays();
+        }
+
+        public void SetPointMarkers(double[] times, string[] labels)
+        {
+            SetPointMarkers("default", times, labels);
+        }
+
+        public void SetPointMarkers(string owner, double[] times, string[] labels)
+        {
+            if (string.IsNullOrEmpty(owner)) owner = "default";
+            if (times == null || labels == null || times.Length == 0)
+            {
+                _pointMarkers.Remove(owner);
+            }
+            else
+            {
+                _pointMarkers[owner] = new PointMarkerGroup
+                {
+                    Times = (double[])times.Clone(),
+                    Labels = (string[])labels.Clone()
+                };
+            }
+            InvalidateOverlays();
+        }
+
+        public void ClearPointMarkers()
+        {
+            _pointMarkers.Clear();
+            InvalidateOverlays();
+        }
+
+        public void ClearPointMarkers(string owner)
+        {
+            if (string.IsNullOrEmpty(owner)) owner = "default";
+            _pointMarkers.Remove(owner);
+            InvalidateOverlays();
+        }
+
+        public void SetRegionMarkers(double[] starts, double[] ends, string[] labels)
+        {
+            _regionStarts = starts != null ? (double[])starts.Clone() : new double[0];
+            _regionEnds = ends != null ? (double[])ends.Clone() : new double[0];
+            _regionLabels = labels != null ? (string[])labels.Clone() : new string[0];
+            _regionOwner = string.Empty;   // R667: an unnamed set is nobody's family
+            InvalidateOverlays();
+        }
+
+        public void ClearRegionMarkers()
+        {
+            _regionStarts = new double[0];
+            _regionEnds = new double[0];
+            _regionLabels = new string[0];
+            _regionOwner = string.Empty;
+            InvalidateOverlays();
+        }
+
+        /// <summary>R667: the owner-tagged region family — the shape point
+        /// markers have had all along. Setting a different owner REPLACES
+        /// the family (one region owner at a time, exactly like the unnamed
+        /// API), and clearing by name removes the regions only when that
+        /// name still owns them.</summary>
+        public void SetRegionMarkers(string owner, double[] starts, double[] ends, string[] labels)
+        {
+            SetRegionMarkers(starts, ends, labels);
+            _regionOwner = owner ?? string.Empty;
+        }
+
+        public void ClearRegionMarkers(string owner)
+        {
+            if (!string.Equals(_regionOwner, owner ?? string.Empty, StringComparison.Ordinal)) return;
+            ClearRegionMarkers();
+        }
+
+        /// <summary>R667: which owner the drawn region family belongs to
+        /// (empty when unnamed).</summary>
+        public string RegionOwner
+        {
+            get { return _regionOwner; }
+        }
+
+        // =====================================================================
+        // IZoomableChart & IVerticalPanChart
+        // =====================================================================
+
+        public void ZoomIn()
+        {
+            double cx = 0.5 * (_xMin + _xMax);
+            double half = 0.5 * (_xMax - _xMin) * ZoomStepFactor;
+            if (half < 1e-12) half = 1e-12;
+            _xMin = cx - half;
+            _xMax = cx + half;
+            _userZoomed = true;
+            InvalidateTraces();
+            NotifyUserViewChanged();
+        }
+
+        public void ZoomOut()
+        {
+            double cx = 0.5 * (_xMin + _xMax);
+            double half = 0.5 * (_xMax - _xMin) / ZoomStepFactor;
+            _xMin = cx - half;
+            _xMax = cx + half;
+            _userZoomed = true;
+            InvalidateTraces();
+            NotifyUserViewChanged();
+        }
+
+        public void ZoomExtents()
+        {
+            _userZoomed = false;
+            FitDataBounds(true, _autoRangeY);
+            InvalidateTraces();
+            if (_overviewVisible) _overviewSurface.InvalidateVisual();
+            EventHandler fit = ViewFit;
+            if (fit != null) fit(this, EventArgs.Empty);
+        }
+
+        public void PanX(double fractionOfWidth)
+        {
+            double delta = (_xMax - _xMin) * fractionOfWidth;
+            _xMin += delta;
+            _xMax += delta;
+            _userZoomed = true;
+            InvalidateTraces();
+            NotifyUserViewChanged();
+        }
+
+        public void PanY(double fractionOfHeight)
+        {
+            double delta = (_yMax - _yMin) * fractionOfHeight;
+            _yMin += delta;
+            _yMax += delta;
+            _userZoomed = true;
+            InvalidateTraces();
+            NotifyUserViewChanged();
+        }
+
+        public void JumpStart()
+        {
+            double dMin, dMax;
+            if (!TryGetFullXSpan(out dMin, out dMax)) return;
+            double span = _xMax - _xMin;
+            _xMin = dMin;
+            _xMax = dMin + span;
+            _userZoomed = true;
+            InvalidateTraces();
+            NotifyUserViewChanged();
+        }
+
+        public void JumpEnd()
+        {
+            double dMin, dMax;
+            if (!TryGetFullXSpan(out dMin, out dMax)) return;
+            double span = _xMax - _xMin;
+            _xMax = dMax;
+            _xMin = dMax - span;
+            _userZoomed = true;
+            InvalidateTraces();
+            NotifyUserViewChanged();
+        }
+
+        // =====================================================================
+        // Telemetry Counters
+        // =====================================================================
+
+        public int TakeAppendCount() { return Interlocked.Exchange(ref _appendCount, 0); }
+        public int TakeRenderCount() { return Interlocked.Exchange(ref _renderCount, 0); }
+
+        public double TakeDrawMaxMs()
+        {
+            double v = _drawMaxMs;
+            _drawMaxMs = 0.0;
+            return v;
+        }
+
+        public double TakeOverviewEnvelopeMaxMs()
+        {
+            double v = _overviewMaxMs;
+            _overviewMaxMs = 0.0;
+            return v;
+        }
+
+        public string LeiCensusLine()
+        {
+            return "native=on (zero-x / in-place envelope)";
+        }
+
+        // =====================================================================
+        // Rendering (Cached Trace Scene + Live Overlay)
+        // =====================================================================
+
+        private Rect PlotRect(double w, double h)
+        {
+            double left = 54.0, right = 14.0, top = 12.0, bottom = 36.0;
+            double pw = w - left - right;
+            double ph = h - top - bottom;
+            return (pw < 20 || ph < 20) ? Rect.Empty : new Rect(left, top, pw, ph);
+        }
+
+        private void RenderPlot(DrawingContext dc, double width, double height)
+        {
+            long t0 = Stopwatch.GetTimestamp();
+            if (width <= 2 || height <= 2) return;
+
+            dc.DrawRectangle(SurfaceBrush, null, new Rect(0, 0, width, height));
+            Rect plot = PlotRect(width, height);
+            if (plot.IsEmpty) return;
+
+            dc.DrawRectangle(BgBrush, null, plot);
+
+            // 10x8 graticule
+            for (int i = 1; i < 10; i++)
+            {
+                double gx = plot.Left + plot.Width * (i / 10.0);
+                dc.DrawLine(GridPen, new Point(gx, plot.Top), new Point(gx, plot.Bottom));
+            }
+            for (int j = 1; j < 8; j++)
+            {
+                double gy = plot.Top + plot.Height * (j / 8.0);
+                dc.DrawLine(GridPen, new Point(plot.Left, gy), new Point(plot.Right, gy));
+            }
+            if (_yMin < 0 && _yMax > 0)
+            {
+                double zy = YToScreen(0.0, plot);
+                dc.DrawLine(ZeroPen, new Point(plot.Left, zy), new Point(plot.Right, zy));
+            }
+            if (_xMin < 0 && _xMax > 0)
+            {
+                double zx = XToScreen(0.0, plot);
+                dc.DrawLine(ZeroPen, new Point(zx, plot.Top), new Point(zx, plot.Bottom));
+            }
+
+            // Region markers (under traces)
+            DrawRegionMarkers(dc, plot);
+
+            // Cached trace DrawingGroup
+            if (_sceneDirty || _cachedTraceScene == null || Math.Abs(_cachedW - width) > 0.5 || Math.Abs(_cachedH - height) > 0.5)
+            {
+                _cachedTraceScene = BuildTraceScene(plot);
+                _cachedW = width;
+                _cachedH = height;
+                _sceneDirty = false;
+            }
+            if (_cachedTraceScene != null)
+            {
+                dc.PushClip(new RectangleGeometry(plot));
+                dc.DrawDrawing(_cachedTraceScene);
+                dc.Pop();
+            }
+
+            // Horizontal guides, point markers, cursors
+            DrawGuidesAndMarkers(dc, plot);
+            DrawCursors(dc, plot);
+
+            dc.DrawRectangle(null, BorderPen, plot);
+            DrawAxes(dc, plot, width, height);
+
+            Interlocked.Increment(ref _renderCount);
+            double ms = 1000.0 * (Stopwatch.GetTimestamp() - t0) / Stopwatch.Frequency;
+            if (ms > _drawMaxMs) _drawMaxMs = ms;
+        }
+
+        private DrawingGroup BuildTraceScene(Rect plot)
+        {
+            var dg = new DrawingGroup();
+            using (DrawingContext dc = dg.Open())
+            {
+                for (int line = 0; line < LineCount; line++)
+                {
+                    LineRenderState lr = _renderLines[line];
+                    if (!lr.Visible || lr.Kind == LineKind.None) continue;
+
+                    Pen pen = GetLinePen(line);
+                    if (lr.Kind == LineKind.UniformStatic)
+                    {
+                        DrawUniformLine(dc, plot, pen, lr.StaticY, lr.StaticX0, lr.StaticDx);
+                    }
+                    else if (lr.Kind == LineKind.RollingEnvelope)
+                    {
+                        DrawEnvelopeLine(dc, plot, pen, lr, line);
+                    }
+                    else if (lr.Kind == LineKind.Parametric)
+                    {
+                        DrawParametricLine(dc, plot, pen, lr.ParamX, lr.ParamY);
+                    }
+                }
+            }
+            dg.Freeze();
+            return dg;
+        }
+
+        /// <summary>Exact static-pixel extrema. Never stride over a narrow
+        /// peak or an invalid sample: a mixed bucket is left blank so the
+        /// pen cannot connect across a missing code. Called only when the
+        /// static trace scene is rebuilt, not on every overlay repaint.</summary>
+        /// <summary>R742: the body moved to Core.Signals.PixelEnvelope so the
+        /// self-test can check the rule the screen actually obeys. This stays
+        /// as the call site the renderer already uses -- one law, one place.</summary>
+        internal static bool TryUniformBucketExtrema(double[] y, int first, int last,
+            out double min, out double max, out bool gap)
+        {
+            return PixelEnvelope.TryExtrema(y, first, last, out min, out max, out gap);
+        }
+
+        internal static bool TryUniformVisibleIndices(double viewMin, double viewMax,
+            double x0, double dx, int count, out int first, out int last)
+        {
+            first = last = 0;
+            if (count <= 0 || !(dx > 0) || double.IsNaN(dx) || double.IsInfinity(dx)
+                || double.IsNaN(viewMin) || double.IsNaN(viewMax) || viewMax < viewMin
+                || double.IsNaN(x0) || double.IsInfinity(x0)) return false;
+            // Clamp in double before narrowing to int. A huge pan/ZoomExtents
+            // union can put the other line billions of samples away: casting
+            // infinity or a >Int32 index to int first wraps to Int32.MinValue
+            // and erroneously blanks a line that IS inside the viewport.
+            double lo = Math.Floor((viewMin - x0) / dx) - 1;
+            double hi = Math.Ceiling((viewMax - x0) / dx) + 1;
+            if (hi < 0 || lo >= count) return false;
+            first = lo <= 0 ? 0 : lo >= count - 1 ? count - 1 : (int)lo;
+            last = hi >= count - 1 ? count - 1 : hi <= 0 ? 0 : (int)hi;
+            return last >= first;
+        }
+
+        private void DrawUniformLine(DrawingContext dc, Rect plot, Pen pen, double[] y, double x0, double dx)
+        {
+            if (y == null || y.Length == 0 || dx <= 0) return;
+            int n = y.Length;
+            int iStart, iEnd;
+            if (!TryUniformVisibleIndices(_xMin, _xMax, x0, dx, n,
+                out iStart, out iEnd)) return;
+
+            int visible = iEnd - iStart + 1;
+            int maxCols = Math.Max(64, (int)Math.Ceiling(plot.Width) * 2);
+
+            var geom = new StreamGeometry();
+            using (StreamGeometryContext ctx = geom.Open())
+            {
+                if (visible <= maxCols)
+                {
+                    bool open = false;
+                    for (int i = iStart; i <= iEnd; i++)
+                    {
+                        double v = y[i];
+                        if (double.IsNaN(v) || double.IsInfinity(v)) { open = false; continue; }
+                        Point pt = new Point(XToScreen(x0 + i * dx, plot), YToScreen(v, plot));
+                        if (!open) { ctx.BeginFigure(pt, false, false); open = true; }
+                        else ctx.LineTo(pt, true, false);
+                    }
+                }
+                else if (!PixelEnvelopeEnabled)
+                {
+                    // R742: the owner asked for a real off switch. Drawing
+                    // every sample is slower and draws the same pixels, but
+                    // it is what the checkbox says it does -- so do exactly
+                    // that rather than quietly ignoring it.
+                    bool open = false;
+                    double lastPx = double.NaN;
+                    for (int i = iStart; i <= iEnd; i++)
+                    {
+                        double v = y[i];
+                        if (double.IsNaN(v) || double.IsInfinity(v)) { open = false; continue; }
+                        double sx = XToScreen(x0 + i * dx, plot);
+                        if (sx == lastPx && open) continue;   // same column, later samples: no new pixel to paint
+                        lastPx = sx;
+                        Point pt = new Point(sx, YToScreen(v, plot));
+                        if (!open) { ctx.BeginFigure(pt, false, false); open = true; }
+                        else ctx.LineTo(pt, true, false);
+                    }
+                }
+                else
+                {
+                    // R742h: the split is BucketSpan's, not a local
+                    // `(int)(c * step)` expression. That expression computed
+                    // bHi as (int)((c+1)*step)-1 and then clamped to iEnd --
+                    // which leaves the LAST bHi at (int)(visible)-1, so for
+                    // any visible/cols that is not exact, the tail sample
+                    // fell outside every bucket and was never drawn. Measured:
+                    // visible=201, cols=100 lost sample 200; visible=100000,
+                    // cols=37 lost one. A dropped tail sample is exactly the
+                    // glitch this whole feature exists to show, so the bucket
+                    // law lives in Core (tested, with the tail given to the
+                    // last column) and the chart obeys it.
+                    int cols = Math.Max(32, (int)Math.Ceiling(plot.Width));
+                    bool open = false;
+                    for (int c = 0; c < cols; c++)
+                    {
+                        int bLo, bHi;
+                        PixelEnvelope.BucketSpan(iStart, iEnd, cols, c, out bLo, out bHi);
+                        double minV, maxV;
+                        bool gap;
+                        bool any = TryUniformBucketExtrema(y, bLo, bHi,
+                            out minV, out maxV, out gap);
+                        if (!any) { open = false; continue; }
+                        // R742h: a mixed column is DRAWN and the pen is
+                        // lifted before it, per PixelEnvelope's contract.
+                        // The old code dropped the column entirely, which
+                        // contradicted the documented rule and hid real
+                        // finite samples that shared a column with a hole.
+                        if (gap) open = false;
+                        double px = XToScreen(x0 + 0.5 * (bLo + bHi) * dx, plot);
+                        Point pMin = new Point(px, YToScreen(minV, plot));
+                        Point pMax = new Point(px, YToScreen(maxV, plot));
+                        if (!open) { ctx.BeginFigure(pMin, false, false); open = true; }
+                        else ctx.LineTo(pMin, true, false);
+                        if (Math.Abs(pMax.Y - pMin.Y) > 0.35) ctx.LineTo(pMax, true, false);
+                        if (gap) open = false;
+                    }
+                }
+            }
+            geom.Freeze();
+            dc.DrawGeometry(null, pen, geom);
+        }
+
+        private void DrawEnvelopeLine(DrawingContext dc, Rect plot, Pen pen, LineRenderState lr, int line)
+        {
+            double viewSpan = _xMax - _xMin;
+            double cachedSpan = lr.BucketRightX - lr.BucketLeftX;
+            bool cacheMatchesView = lr.BucketCount > 0 && lr.BucketX != null
+                && cachedSpan > 0.0 && viewSpan > 0.0
+                && Math.Abs(viewSpan - cachedSpan) <= cachedSpan * 0.06
+                && _xMin >= lr.BucketLeftX - cachedSpan * 0.03
+                && _xMax <= lr.BucketRightX + cachedSpan * 0.03;
+
+            if (!cacheMatchesView && viewSpan > 0.0)
+            {
+                if (DrawEnvelopeFromMirror(dc, plot, pen, line)) return;
+            }
+
+            int n = lr.BucketCount;
+            if (n <= 0 || lr.BucketX == null) return;
+            var geom = new StreamGeometry();
+            using (StreamGeometryContext ctx = geom.Open())
+            {
+                bool open = false;
+                for (int b = 0; b < n; b++)
+                {
+                    if (!lr.BucketHas[b])
+                    {
+                        open = false; // even one empty bucket is missing data
+                        continue;
+                    }
+                    double px = XToScreen(lr.BucketX[b], plot);
+                    Point pMin = new Point(px, YToScreen(lr.BucketMin[b], plot));
+                    Point pMax = new Point(px, YToScreen(lr.BucketMax[b], plot));
+                    if (!open) { ctx.BeginFigure(pMin, false, false); open = true; }
+                    else ctx.LineTo(pMin, true, false);
+                    if (Math.Abs(pMax.Y - pMin.Y) > 0.35) ctx.LineTo(pMax, true, false);
+                }
+            }
+            geom.Freeze();
+            dc.DrawGeometry(null, pen, geom);
+        }
+
+        private bool DrawEnvelopeFromMirror(DrawingContext dc, Rect plot, Pen pen, int line)
+        {
+            double left = _xMin;
+            double right = _xMax;
+            double span = right - left;
+            if (span <= 0.0) return false;
+
+            Enf.OcsFFT.Core.Signals.SharedTimeAxisSnapshot axisSnapshot;
+            double lineSkewSeconds;
+            int maxBuckets = Math.Max(128, Math.Min(2048, (int)Math.Ceiling(plot.Width) * 2));
+            double[] bx = null;
+            double[] bmin = null;
+            double[] bmax = null;
+            bool[] bhas = null;
+            bool[] bgap = null;
+            double[] ptX = null;
+            double[] ptY = null;
+            int count = 0;
+            bool pointMode = false;
+
+            lock (_mirrorGates[line])
+            {
+                axisSnapshot = _lineTimeAxes[line].GetSnapshot();
+                lineSkewSeconds = _lineSkewSeconds[line];
+                if (!_gridUniform[line] || _gridTotal[line] < 2) return false;
+                long total = _gridTotal[line];
+                double[] ring = _mirrorY[line];
+                if (ring == null || ring.Length < 2) return false;
+                int ringLen = ring.Length;
+                List<MirrorEpoch> eps = _mirrorEpochs[line];
+                int epCount = eps.Count;
+                if (epCount == 0) return false;
+
+                long fifo = _gridFifoCap[line] > 0 ? _gridFifoCap[line] : total;
+                long minStart = Math.Max(_mirrorStart[line], total - fifo);
+
+                long totalSamples = 0;
+                for (int ei = 0; ei < epCount; ei++)
+                {
+                    MirrorEpoch ep = eps[ei];
+                    if (ep.Dx <= 0) continue;
+                    long epStart = Math.Max(ep.Start, minStart);
+                    long epEnd = Math.Min((ei + 1 < epCount ? eps[ei + 1].Start : total) - 1, total - 1);
+                    if (epEnd < epStart) continue;
+                    long g0, g1;
+                    if (!TryGetMirrorIndexRangeLocked(line, ep, left, right, true, axisSnapshot, lineSkewSeconds, out g0, out g1)) continue;
+                    if (g0 < epStart) g0 = epStart;
+                    if (g1 > epEnd) g1 = epEnd;
+                    if (g1 >= g0) totalSamples += (g1 - g0 + 1L);
+                }
+
+                if (totalSamples < 2) return false;
+
+                if (totalSamples <= maxBuckets)
+                {
+                    pointMode = true;
+                    ptX = new double[totalSamples];
+                    ptY = new double[totalSamples];
+                    int axisSegmentHint = -1;
+                    for (int ei = 0; ei < epCount && count < totalSamples; ei++)
+                    {
+                        MirrorEpoch ep = eps[ei];
+                        if (ep.Dx <= 0) continue;
+                        long epStart = Math.Max(ep.Start, minStart);
+                        long epEnd = Math.Min((ei + 1 < epCount ? eps[ei + 1].Start : total) - 1, total - 1);
+                        if (epEnd < epStart) continue;
+                        long g0, g1;
+                        if (!TryGetMirrorIndexRangeLocked(line, ep, left, right, true, axisSnapshot, lineSkewSeconds, out g0, out g1)) continue;
+                        if (g0 < epStart) g0 = epStart;
+                        if (g1 > epEnd) g1 = epEnd;
+                        if (g1 < g0) continue;
+                        for (long g = g0; g <= g1 && count < totalSamples; g++)
+                        {
+                            int slot = (int)((_mirrorHead[line] + (g - _mirrorStart[line])) % ringLen);
+                            ptX[count] = MirrorXLocked(line, g, axisSnapshot, lineSkewSeconds, ref axisSegmentHint);
+                            ptY[count] = ring[slot];
+                            count++;
+                        }
+                    }
+                }
+                else
+                {
+                    bx = new double[maxBuckets];
+                    bmin = new double[maxBuckets];
+                    bmax = new double[maxBuckets];
+                    bhas = new bool[maxBuckets];
+                    bgap = new bool[maxBuckets];
+                    count = maxBuckets;
+                    double invSpan = maxBuckets / span;
+                    int filled = 0;
+
+                    for (int ei = 0; ei < epCount; ei++)
+                    {
+                        MirrorEpoch ep = eps[ei];
+                        if (ep.Dx <= 0) continue;
+                        long epStart = Math.Max(ep.Start, minStart);
+                        long epEnd = Math.Min((ei + 1 < epCount ? eps[ei + 1].Start : total) - 1, total - 1);
+                        if (epEnd < epStart) continue;
+                        long g0, g1;
+                        if (!TryGetMirrorIndexRangeLocked(line, ep, left, right, false, axisSnapshot, lineSkewSeconds, out g0, out g1)) continue;
+                        if (g0 < epStart) g0 = epStart;
+                        if (g1 > epEnd) g1 = epEnd;
+                        if (g1 < g0) continue;
+                        FoldMirrorRangeLocked(line, ring, g0, g1, ep, axisSnapshot, lineSkewSeconds,
+                            left, invSpan, maxBuckets, bx, bmin, bmax,
+                            bhas, bgap, ref filled);
+                    }
+                    for (int b = 0; b < maxBuckets; b++)
+                        if (bgap[b]) bhas[b] = false;
+                }
+            }
+
+            if (count < 2) return false;
+            var geom = new StreamGeometry();
+            using (StreamGeometryContext ctx = geom.Open())
+            {
+                bool open = false;
+                if (pointMode)
+                {
+                    for (int i = 0; i < count; i++)
+                    {
+                        double y = ptY[i];
+                        if (double.IsNaN(y) || double.IsInfinity(y)) { open = false; continue; }
+                        Point pt = new Point(XToScreen(ptX[i], plot), YToScreen(y, plot));
+                        if (!open) { ctx.BeginFigure(pt, false, false); open = true; }
+                        else ctx.LineTo(pt, true, false);
+                    }
+                }
+                else
+                {
+                    for (int b = 0; b < count; b++)
+                    {
+                        if (!bhas[b])
+                        {
+                            open = false;
+                            continue;
+                        }
+                        double px = XToScreen(bx[b], plot);
+                        Point pMin = new Point(px, YToScreen(bmin[b], plot));
+                        Point pMax = new Point(px, YToScreen(bmax[b], plot));
+                        if (!open) { ctx.BeginFigure(pMin, false, false); open = true; }
+                        else ctx.LineTo(pMin, true, false);
+                        if (Math.Abs(pMax.Y - pMin.Y) > 0.35) ctx.LineTo(pMax, true, false);
+                    }
+                }
+            }
+            geom.Freeze();
+            dc.DrawGeometry(null, pen, geom);
+            return true;
+        }
+
+        private void DrawParametricLine(DrawingContext dc, Rect plot, Pen pen, double[] xs, double[] ys)
+        {
+            if (xs == null || ys == null) return;
+            int n = Math.Min(xs.Length, ys.Length);
+            if (n < 2) return;
+            var geom = new StreamGeometry();
+            using (StreamGeometryContext ctx = geom.Open())
+            {
+                bool open = false;
+                for (int i = 0; i < n; i++)
+                {
+                    double x = xs[i], y = ys[i];
+                    if (double.IsNaN(x) || double.IsInfinity(x) || double.IsNaN(y) || double.IsInfinity(y))
+                    {
+                        open = false;
+                        continue;
+                    }
+                    Point pt = new Point(XToScreen(x, plot), YToScreen(y, plot));
+                    if (!open) { ctx.BeginFigure(pt, false, false); open = true; }
+                    else ctx.LineTo(pt, true, false);
+                }
+            }
+            geom.Freeze();
+            dc.DrawGeometry(null, pen, geom);
+        }
+
+        private void DrawRegionMarkers(DrawingContext dc, Rect plot)
+        {
+            int count = Math.Min(_regionStarts.Length, _regionEnds.Length);
+            if (count <= 0) return;
+            dc.PushClip(new RectangleGeometry(plot));
+            for (int i = 0; i < count; i++)
+            {
+                double x0 = XToScreen(_regionStarts[i], plot);
+                double x1 = XToScreen(_regionEnds[i], plot);
+                if (x1 < x0) { double tmp = x0; x0 = x1; x1 = tmp; }
+                double w = Math.Max(2.0, x1 - x0);
+                var rect = new Rect(x0, plot.Top, w, plot.Height);
+                dc.DrawRectangle(RegionFillBrush, RegionBorderPen, rect);
+                if (i < _regionLabels.Length && !string.IsNullOrEmpty(_regionLabels[i]))
+                {
+                    var ft = MakeText(_regionLabels[i], 9.5, MarkerBrush, true);
+                    dc.DrawText(ft, new Point(Math.Max(plot.Left + 2, x0 + 3), plot.Top + 3));
+                }
+            }
+            dc.Pop();
+        }
+
+        private void DrawGuidesAndMarkers(DrawingContext dc, Rect plot)
+        {
+            dc.PushClip(new RectangleGeometry(plot));
+            if (_showTrigTimeGuide && _trigTimeGuideX >= _xMin && _trigTimeGuideX <= _xMax)
+            {
+                double tx = XToScreen(_trigTimeGuideX, plot);
+                dc.DrawLine(GuidePen, new Point(tx, plot.Top), new Point(tx, plot.Bottom));
+                if (!string.IsNullOrEmpty(_trigTimeGuideLabel))
+                {
+                    var ft = MakeText(_trigTimeGuideLabel, 9.5, GuideTextBrush, true);
+                    double lx = Math.Min(plot.Right - ft.Width - 4, Math.Max(plot.Left + 4, tx + 4));
+                    dc.DrawText(ft, new Point(lx, plot.Top + 3));
+                }
+            }
+            for (int i = 0; i < _guideYs.Length; i++)
+            {
+                double gy = YToScreen(_guideYs[i], plot);
+                dc.DrawLine(GuidePen, new Point(plot.Left, gy), new Point(plot.Right, gy));
+                if (i < _guideLabels.Length && !string.IsNullOrEmpty(_guideLabels[i]))
+                {
+                    var ft = MakeText(_guideLabels[i], 9.5, GuideTextBrush, true);
+                    bool above = i < _guideLabelAbove.Length && _guideLabelAbove[i];
+                    double ty = above ? Math.Max(plot.Top + 2, gy - ft.Height - 2) : Math.Min(plot.Bottom - ft.Height - 2, gy + 2);
+                    dc.DrawText(ft, new Point(plot.Left + 6, ty));
+                }
+            }
+
+            FormattedText defaultDownArrow = null;
+            foreach (PointMarkerGroup grp in _pointMarkers.Values)
+            {
+                if (grp.Times == null) continue;
+                double lastDrawnMx = double.NegativeInfinity;
+                for (int i = 0; i < grp.Times.Length; i++)
+                {
+                    double mx = XToScreen(grp.Times[i], plot);
+                    if (mx < plot.Left - 8 || mx > plot.Right + 8) continue;
+                    // Pixel-dedupe (~4 px minimum spacing) so thousands of triggers
+                    // in a wide capture stay crystal-clear and sub-millisecond to render.
+                    if (mx >= lastDrawnMx && mx - lastDrawnMx < 4.0) continue;
+                    lastDrawnMx = mx;
+                    dc.DrawLine(MarkerLinePen, new Point(mx, plot.Top), new Point(mx, plot.Bottom));
+                    string lbl = (grp.Labels != null && i < grp.Labels.Length && !string.IsNullOrEmpty(grp.Labels[i]))
+                        ? grp.Labels[i] : "\u25BC";
+                    FormattedText ft;
+                    if (lbl == "\u25B2" || lbl == "\u25BC")
+                    {
+                        if (defaultDownArrow == null) defaultDownArrow = MakeText("\u25BC", 10.5, MarkerBrush, true);
+                        ft = defaultDownArrow;
+                    }
+                    else
+                    {
+                        ft = MakeText(lbl, 10.5, MarkerBrush, true);
+                    }
+                    dc.DrawText(ft, new Point(mx - ft.Width * 0.5, plot.Top + 1.0));
+                }
+            }
+            dc.Pop();
+        }
+
+        private void DrawCursors(DrawingContext dc, Rect plot)
+        {
+            dc.PushClip(new RectangleGeometry(plot));
+            if (_showVertCursors)
+            {
+                double ax = XToScreen(_cursorA, plot);
+                double bx = XToScreen(_cursorB, plot);
+                dc.DrawLine(CursorXPen, new Point(ax, plot.Top), new Point(ax, plot.Bottom));
+                dc.DrawLine(CursorXPen, new Point(bx, plot.Top), new Point(bx, plot.Bottom));
+                dc.DrawText(MakeText("A", 10, CursorXPen.Brush, true), new Point(ax + 3, plot.Top + 2));
+                dc.DrawText(MakeText("B", 10, CursorXPen.Brush, true), new Point(bx + 3, plot.Top + 2));
+            }
+            if (_showHorizCursors)
+            {
+                double cy = YToScreen(_cursorC, plot);
+                double dy = YToScreen(_cursorD, plot);
+                dc.DrawLine(CursorYPen, new Point(plot.Left, cy), new Point(plot.Right, cy));
+                dc.DrawLine(CursorYPen, new Point(plot.Left, dy), new Point(plot.Right, dy));
+                dc.DrawText(MakeText("C", 10, CursorYPen.Brush, true), new Point(plot.Right - 14, cy - 14));
+                dc.DrawText(MakeText("D", 10, CursorYPen.Brush, true), new Point(plot.Right - 14, dy - 14));
+            }
+            if (_boxZooming)
+            {
+                double bx0 = Math.Max(plot.Left, Math.Min(_boxStartPt.X, _boxCurrentPt.X));
+                double bx1 = Math.Min(plot.Right, Math.Max(_boxStartPt.X, _boxCurrentPt.X));
+                double by0 = Math.Max(plot.Top, Math.Min(_boxStartPt.Y, _boxCurrentPt.Y));
+                double by1 = Math.Min(plot.Bottom, Math.Max(_boxStartPt.Y, _boxCurrentPt.Y));
+                if (bx1 - bx0 > 2 && by1 - by0 > 2)
+                {
+                    var zRect = new Rect(bx0, by0, bx1 - bx0, by1 - by0);
+                    dc.DrawRectangle(ZoomBoxFill, ZoomBoxPen, zRect);
+                    double zxSpan = Math.Abs(ScreenToX(bx1, plot) - ScreenToX(bx0, plot));
+                    var zLbl = MakeText("Zoom " + FormatTick(zxSpan, _xTickStyle), 10, OverviewHandleBrush, true);
+                    dc.DrawText(zLbl, new Point(bx0 + 4, Math.Max(plot.Top + 2, by0 - 15)));
+                }
+            }
+            dc.Pop();
+        }
+
+        private void DrawAxes(DrawingContext dc, Rect plot, double width, double height)
+        {
+            for (int i = 0; i <= 5; i++)
+            {
+                double frac = i / 5.0;
+                double xv = _xMin + (_xMax - _xMin) * frac;
+                var ft = MakeText(FormatTick(xv, _xTickStyle), 9.5, DimBrush, true);
+                double tx = Math.Max(plot.Left, Math.Min(plot.Right - ft.Width, plot.Left + frac * plot.Width - ft.Width * 0.5));
+                dc.DrawText(ft, new Point(tx, plot.Bottom + 3));
+            }
+            for (int j = 0; j <= 4; j++)
+            {
+                double frac = j / 4.0;
+                double yv = _yMin + (_yMax - _yMin) * frac;
+                var ft = MakeText(FormatTick(yv, _yTickStyle), 9.5, DimBrush, true);
+                double ty = plot.Bottom - frac * plot.Height - ft.Height * 0.5;
+                dc.DrawText(ft, new Point(Math.Max(2, plot.Left - ft.Width - 5), ty));
+            }
+
+            if (!string.IsNullOrEmpty(_xTitle))
+            {
+                var ftx = MakeText(_xTitle, 10, TextBrush, false);
+                dc.DrawText(ftx, new Point(plot.Left + (plot.Width - ftx.Width) * 0.5, height - ftx.Height - 1));
+            }
+            if (!string.IsNullOrEmpty(_yTitle))
+            {
+                var fty = MakeText(_yTitle, 10, TextBrush, false);
+                dc.PushTransform(new RotateTransform(-90, 12, plot.Top + plot.Height * 0.5));
+                dc.DrawText(fty, new Point(12 - fty.Width * 0.5, plot.Top + plot.Height * 0.5 - fty.Height * 0.5));
+                dc.Pop();
+            }
+        }
+
+        private Rect OverviewPlotRect(double width, double height)
+        {
+            return new Rect(6, 14, Math.Max(16, width - 12), Math.Max(16, height - 20));
+        }
+
+        private void GetOverviewXBounds(out double dMin, out double dMax)
+        {
+            if (!TryGetFullXSpan(out dMin, out dMax))
+            {
+                dMin = _xMin;
+                dMax = _xMax;
+            }
+            if (dMax <= dMin) dMax = dMin + 1e-6;
+        }
+
+        private void DrawOverviewBuckets(DrawingContext dc, Rect r, Pen pen,
+            OverviewSummary buckets, bool uniform, double x0, double dx,
+            double dMin, double xSpan, double ySpan)
+        {
+            var geom = new StreamGeometry();
+            using (StreamGeometryContext ctx = geom.Open())
+            {
+                bool open = false;
+                for (int b = 0; b < buckets.Count; b++)
+                {
+                    if (!buckets.Has[b])
+                    {
+                        if (!buckets.EmptyKeepsPath) open = false;
+                        continue;
+                    }
+                    if (buckets.Gap[b] && !buckets.GapCutsPath) { open = false; continue; }
+                    double xv = uniform ? x0 + buckets.Index[b] * dx : buckets.Index[b];
+                    if (double.IsNaN(xv) || double.IsInfinity(xv)) { open = false; continue; }
+                    double sx = r.Left + ((xv - dMin) / xSpan) * r.Width;
+                    double lowY = r.Bottom - ((buckets.Min[b] - _yMin) / ySpan) * r.Height;
+                    double highY = r.Bottom - ((buckets.Max[b] - _yMin) / ySpan) * r.Height;
+                    lowY = Math.Max(r.Top, Math.Min(r.Bottom, lowY));
+                    highY = Math.Max(r.Top, Math.Min(r.Bottom, highY));
+                    var low = new Point(sx, lowY);
+                    if (!open) { ctx.BeginFigure(low, false, false); open = true; }
+                    else ctx.LineTo(low, true, false);
+                    if (Math.Abs(highY - lowY) > 0.35)
+                        ctx.LineTo(new Point(sx, highY), true, false);
+                    if (buckets.Gap[b]) open = false; // a NaN sits inside: cut after, never bridge
+                }
+            }
+            geom.Freeze();
+            dc.DrawGeometry(null, pen, geom);
+        }
+
+        internal OverviewSummary BuildRollingOverview(int line, double dMin, double xSpan, int requestedCols)
+        {
+            CheckLine(line);
+            lock (_mirrorGates[line])
+            {
+                double[] ring = _mirrorY[line];
+                if (!_gridUniform[line] || ring == null || ring.Length < 2
+                    || _mirrorEpochs[line].Count == 0 || !(xSpan > 0)
+                    || double.IsInfinity(xSpan)) return null;
+                long total = _gridTotal[line];
+                long fifo = _gridFifoCap[line] > 0 ? _gridFifoCap[line] : total;
+                long lo = Math.Max(Math.Max(_mirrorStart[line], total - fifo),
+                    _mirrorEpochs[line][0].Start);
+                long hi = total - 1;
+                if (hi <= lo) return null;
+                int cols = Math.Max(32, Math.Min(320, requestedCols));
+                var summary = new OverviewSummary {
+                    Index = new double[cols], Min = new double[cols], Max = new double[cols],
+                    Has = new bool[cols], Gap = new bool[cols]
+                };
+                int filled = 0;
+                double invSpan = cols / xSpan;
+                for (int b = 0; b < cols; b++) summary.Index[b] = dMin + (b + 0.5) / invSpan;
+                Enf.OcsFFT.Core.Signals.SharedTimeAxisSnapshot axisSnapshot = _lineTimeAxes[line].GetSnapshot();
+                double lineSkewSeconds = _lineSkewSeconds[line];
+                List<MirrorEpoch> epochs = _mirrorEpochs[line];
+                for (int e = 0; e < epochs.Count; e++)
+                {
+                    MirrorEpoch ep = epochs[e];
+                    if (!(ep.Dx > 0)) continue;
+                    long first = Math.Max(lo, ep.Start);
+                    long last = Math.Min(hi, (e + 1 < epochs.Count ? epochs[e + 1].Start : total) - 1);
+                    if (last < first) continue;
+                    FoldMirrorRangeLocked(line, ring, first, last, ep, axisSnapshot, lineSkewSeconds, dMin, invSpan, cols,
+                        summary.Index, summary.Min, summary.Max, summary.Has, summary.Gap,
+                        ref filled);
+                }
+                for (int b = 0; b < cols; b++)
+                    if (summary.Gap[b]) summary.Has[b] = false;
+                return summary;
+            }
+        }
+
+        private void DrawRollingOverview(DrawingContext dc, Rect r, int line,
+            double dMin, double xSpan, double ySpan)
+        {
+            OverviewSummary summary = BuildRollingOverview(line, dMin, xSpan, (int)r.Width);
+            if (summary != null)
+                DrawOverviewBuckets(dc, r, GetLinePen(line), summary, false, 0, 0,
+                    dMin, xSpan, ySpan);
+        }
+
+        private OverviewSummary ParametricOverview(int line)
+        {
+            LineRenderState lr = _renderLines[line];
+            if (lr.ParamX == null || lr.ParamY == null || lr.ParamX.Length == 0) return null;
+            if (lr.StaticOverview != null
+                && object.ReferenceEquals(lr.OverviewSourceX, lr.ParamX)
+                && object.ReferenceEquals(lr.OverviewSourceY, lr.ParamY)) return lr.StaticOverview;
+            lr.StaticOverview = lr.TimeAxisSkew
+                ? BuildTimeAxisOverview(lr.ParamX, lr.ParamY)
+                : BuildXyOverview(lr.ParamX, lr.ParamY);
+            lr.OverviewSourceX = lr.ParamX;
+            lr.OverviewSourceY = lr.ParamY;
+            return lr.StaticOverview;
+        }
+
+        private void RenderOverview(DrawingContext dc, double width, double height)
+        {
+            if (width <= 2 || height <= 2) return;
+            dc.DrawRectangle(BgBrush, null, new Rect(0, 0, width, height));
+            Rect r = OverviewPlotRect(width, height);
+
+            // Subtle baseline at Y=0 or vertical center
+            double zeroY = r.Bottom - ((0.0 - _yMin) / Math.Max(1e-9, _yMax - _yMin)) * r.Height;
+            if (zeroY >= r.Top && zeroY <= r.Bottom)
+            {
+                dc.DrawLine(ZeroPen, new Point(r.Left, zeroY), new Point(r.Right, zeroY));
+            }
+
+            double dMin, dMax;
+            GetOverviewXBounds(out dMin, out dMax);
+            double xSpanFull = dMax - dMin;
+            double ySpanFull = Math.Max(1e-9, _yMax - _yMin);
+
+            // Draw overview envelope across all visible lines (Rolling mirror, Static uniform, or Sparse/Parametric)
+            for (int line = 0; line < LineCount; line++)
+            {
+                LineRenderState lr = _renderLines[line];
+                if (!lr.Visible) continue;
+
+                if (lr.Kind == LineKind.RollingEnvelope)
+                {
+                    // The same dirty-on-write tiles as the main renderer:
+                    // no sparse samples that can alias a periodic tone or
+                    // leap over a missing code in the overview.
+                    DrawRollingOverview(dc, r, line, dMin, xSpanFull, ySpanFull);
+                }
+                else if (lr.Kind == LineKind.UniformStatic && lr.StaticOverview != null
+                    && lr.StaticOverview.Count > 1 && lr.StaticDx > 0)
+                {
+                    // This summary was built once from every retained code
+                    // at publication, not scanned again on each 250 ms tick.
+                    DrawOverviewBuckets(dc, r, GetLinePen(line), lr.StaticOverview,
+                        true, lr.StaticX0, lr.StaticDx, dMin, xSpanFull, ySpanFull);
+                }
+                else if (lr.Kind == LineKind.Parametric && ParametricOverview(line) != null
+                    && lr.StaticOverview.Count > 1)
+                {
+                    // Capture/sparse bin by their true time X (a missing
+                    // interval stays empty); X-Y has no sorted axis but
+                    // still has columns, so a narrow peak or NaN cannot
+                    // hide between stride picks either way.
+                    DrawOverviewBuckets(dc, r, GetLinePen(line), lr.StaticOverview,
+                        false, 0, 0, dMin, xSpanFull, ySpanFull);
+                }
+            }
+
+            // Viewport highlight + dimmed outer scrims + left/right drag handles
+            double vx0 = r.Left + Math.Max(0.0, Math.Min(1.0, (_xMin - dMin) / xSpanFull)) * r.Width;
+            double vx1 = r.Left + Math.Max(0.0, Math.Min(1.0, (_xMax - dMin) / xSpanFull)) * r.Width;
+            if (vx1 < vx0 + 6.0)
+            {
+                double mid = 0.5 * (vx0 + vx1);
+                vx0 = Math.Max(r.Left, mid - 3.0);
+                vx1 = Math.Min(r.Right, mid + 3.0);
+            }
+
+            if (vx0 > r.Left)
+            {
+                dc.DrawRectangle(OverviewScrimBrush, null, new Rect(r.Left, r.Top, vx0 - r.Left, r.Height));
+            }
+            if (vx1 < r.Right)
+            {
+                dc.DrawRectangle(OverviewScrimBrush, null, new Rect(vx1, r.Top, r.Right - vx1, r.Height));
+            }
+
+            var winRect = new Rect(vx0, r.Top, Math.Max(4.0, vx1 - vx0), r.Height);
+            dc.DrawRectangle(OverviewWindowFill, OverviewWindowPen, winRect);
+
+            // Left & right resize grip handles
+            double gripH = Math.Min(22.0, Math.Max(10.0, r.Height * 0.45));
+            double gripY = r.Top + (r.Height - gripH) * 0.5;
+            dc.DrawRoundedRectangle(OverviewHandleBrush, null, new Rect(vx0 - 2.0, gripY, 4.0, gripH), 1.5, 1.5);
+            dc.DrawRoundedRectangle(OverviewHandleBrush, null, new Rect(vx1 - 2.0, gripY, 4.0, gripH), 1.5, 1.5);
+
+            // Window span readout top-right
+            var spanLabel = MakeText("View: " + FormatTick(_xMax - _xMin, _xTickStyle), 9, TextBrush, true);
+            dc.DrawText(spanLabel, new Point(Math.Max(6, width - spanLabel.Width - 8), 2));
+        }
+
+        // =====================================================================
+        // Interactive Overview Mouse Navigation (Pan, Resize-Zoom, Jump, Wheel)
+        // =====================================================================
+
+        private double OverviewScreenToX(double sx, Rect r, double dMin, double dMax)
+        {
+            double frac = (sx - r.Left) / Math.Max(1.0, r.Width);
+            if (frac < 0.0) frac = 0.0;
+            if (frac > 1.0) frac = 1.0;
+            return dMin + frac * (dMax - dMin);
+        }
+
+        private void OnOverviewMouseDown(object sender, MouseButtonEventArgs e)
+        {
+            Rect r = OverviewPlotRect(_overviewSurface.ActualWidth, _overviewSurface.ActualHeight);
+            if (r.IsEmpty) return;
+
+            if (e.ClickCount >= 2)
+            {
+                ZoomExtents();
+                e.Handled = true;
+                return;
+            }
+
+            double dMin, dMax;
+            GetOverviewXBounds(out dMin, out dMax);
+            double spanFull = dMax - dMin;
+            double mx = e.GetPosition(_overviewSurface).X;
+            double xClick = OverviewScreenToX(mx, r, dMin, dMax);
+
+            double vx0 = r.Left + Math.Max(0.0, Math.Min(1.0, (_xMin - dMin) / spanFull)) * r.Width;
+            double vx1 = r.Left + Math.Max(0.0, Math.Min(1.0, (_xMax - dMin) / spanFull)) * r.Width;
+
+            if (Math.Abs(mx - vx0) <= 8.0)
+            {
+                _ovDragKind = OverviewDragKind.ResizeLeft;
+            }
+            else if (Math.Abs(mx - vx1) <= 8.0)
+            {
+                _ovDragKind = OverviewDragKind.ResizeRight;
+            }
+            else if (mx >= vx0 && mx <= vx1)
+            {
+                _ovDragKind = OverviewDragKind.Pan;
+            }
+            else
+            {
+                // Jump viewport centered on clicked point, then continue panning
+                double curW = Math.Max(1e-12, _xMax - _xMin);
+                double nextMin = Math.Max(dMin, Math.Min(dMax - curW, xClick - 0.5 * curW));
+                _xMin = nextMin;
+                _xMax = nextMin + curW;
+                _userZoomed = true;
+                _ovDragKind = OverviewDragKind.Pan;
+                InvalidateTraces();
+                NotifyUserViewChanged();
+            }
+
+            _ovGrabX = xClick;
+            _ovGrabXMin = _xMin;
+            _ovGrabXMax = _xMax;
+            _overviewSurface.CaptureMouse();
+            e.Handled = true;
+        }
+
+        private void OnOverviewMouseMove(object sender, MouseEventArgs e)
+        {
+            Rect r = OverviewPlotRect(_overviewSurface.ActualWidth, _overviewSurface.ActualHeight);
+            if (r.IsEmpty) return;
+
+            double dMin, dMax;
+            GetOverviewXBounds(out dMin, out dMax);
+            double spanFull = dMax - dMin;
+            double mx = e.GetPosition(_overviewSurface).X;
+
+            if (_ovDragKind == OverviewDragKind.None)
+            {
+                double vx0 = r.Left + Math.Max(0.0, Math.Min(1.0, (_xMin - dMin) / spanFull)) * r.Width;
+                double vx1 = r.Left + Math.Max(0.0, Math.Min(1.0, (_xMax - dMin) / spanFull)) * r.Width;
+                if (Math.Abs(mx - vx0) <= 8.0 || Math.Abs(mx - vx1) <= 8.0)
+                    _overviewSurface.Cursor = Cursors.SizeWE;
+                else if (mx >= vx0 && mx <= vx1)
+                    _overviewSurface.Cursor = Cursors.SizeAll;
+                else
+                    _overviewSurface.Cursor = Cursors.Hand;
+                return;
+            }
+            if (e.LeftButton != MouseButtonState.Pressed)
+            {
+                _ovDragKind = OverviewDragKind.None;
+                _overviewSurface.ReleaseMouseCapture();
+                return;
+            }
+
+            double xCur = OverviewScreenToX(mx, r, dMin, dMax);
+            double minWindow = Math.Max(1e-9, spanFull * 1e-4);
+
+            if (_ovDragKind == OverviewDragKind.Pan)
+            {
+                double w = Math.Max(minWindow, _ovGrabXMax - _ovGrabXMin);
+                double delta = xCur - _ovGrabX;
+                double nextMin = _ovGrabXMin + delta;
+                if (nextMin < dMin) nextMin = dMin;
+                if (nextMin + w > dMax) nextMin = Math.Max(dMin, dMax - w);
+                _xMin = nextMin;
+                _xMax = nextMin + w;
+            }
+            else if (_ovDragKind == OverviewDragKind.ResizeLeft)
+            {
+                double nextMin = Math.Max(dMin, Math.Min(_ovGrabXMax - minWindow, xCur));
+                _xMin = nextMin;
+                _xMax = _ovGrabXMax;
+            }
+            else if (_ovDragKind == OverviewDragKind.ResizeRight)
+            {
+                double nextMax = Math.Min(dMax, Math.Max(_ovGrabXMin + minWindow, xCur));
+                _xMin = _ovGrabXMin;
+                _xMax = nextMax;
+            }
+
+            _userZoomed = true;
+            InvalidateTraces();
+            NotifyUserViewChanged();
+            e.Handled = true;
+        }
+
+        private void OnOverviewMouseUp(object sender, MouseButtonEventArgs e)
+        {
+            if (_ovDragKind == OverviewDragKind.None) return;
+            _ovDragKind = OverviewDragKind.None;
+            _overviewSurface.ReleaseMouseCapture();
+            e.Handled = true;
+        }
+
+        private void OnOverviewMouseWheel(object sender, MouseWheelEventArgs e)
+        {
+            Rect r = OverviewPlotRect(_overviewSurface.ActualWidth, _overviewSurface.ActualHeight);
+            if (r.IsEmpty) return;
+
+            double dMin, dMax;
+            GetOverviewXBounds(out dMin, out dMax);
+            double xAnchor = OverviewScreenToX(e.GetPosition(_overviewSurface).X, r, dMin, dMax);
+            double factor = e.Delta > 0 ? 0.78 : 1.28;
+            double nextMin = xAnchor - (xAnchor - _xMin) * factor;
+            double nextMax = xAnchor + (_xMax - xAnchor) * factor;
+
+            if (e.Delta < 0)
+            {
+                if (nextMin < dMin) nextMin = dMin;
+                if (nextMax > dMax) nextMax = dMax;
+            }
+            if (nextMax - nextMin < Math.Max(1e-9, (dMax - dMin) * 1e-4)) return;
+
+            _xMin = nextMin;
+            _xMax = nextMax;
+            _userZoomed = true;
+            InvalidateTraces();
+            NotifyUserViewChanged();
+            e.Handled = true;
+        }
+
+        // =====================================================================
+        // Mouse Zoom / Pan / Drag-Zoom / Cursor Interaction
+        // (Matches NativeChartSurface / SimpleLineChart / Logic standard:
+        //  Left-drag = Pan; Right-drag or Ctrl+Left-drag = smooth 2D Zoom;
+        //  Left-drag on X/Y axis margin = 1D Zoom; Shift+Left-drag = Box Zoom)
+        // =====================================================================
+
+        private void StartDragZoom(Point pt, Rect plot, int axisMask)
+        {
+            _dragZooming = true;
+            _dragZoomAxisMask = axisMask;
+            _panStartPt = pt;
+            _panStartXMin = _xMin; _panStartXMax = _xMax;
+            _panStartYMin = _yMin; _panStartYMax = _yMax;
+            double cx = Math.Max(plot.Left, Math.Min(plot.Right, pt.X));
+            double cy = Math.Max(plot.Top, Math.Min(plot.Bottom, pt.Y));
+            _dragZoomAnchorX = ScreenToX(cx, plot);
+            _dragZoomAnchorY = ScreenToY(cy, plot);
+            _plotSurface.CaptureMouse();
+        }
+
+        private void RaiseFreehand(Point pt, Rect plot, bool isStart)
+        {
+            var handler = FreehandEdit;
+            if (handler == null) return;
+            double cx = Math.Max(plot.Left, Math.Min(plot.Right, pt.X));
+            double cy = Math.Max(plot.Top, Math.Min(plot.Bottom, pt.Y));
+            double t = ScreenToX(cx, plot);
+            double v = ScreenToY(cy, plot);
+            handler(this, new Enf.OcsFFT.Charting.Views.SimpleLineChart.FreehandEditEventArgs
+            {
+                TimeSec = t,
+                Value = v,
+                IsStrokeStart = isStart
+            });
+        }
+
+        private void OnPlotMouseDown(object sender, MouseButtonEventArgs e)
+        {
+            Rect plot = PlotRect(_plotSurface.ActualWidth, _plotSurface.ActualHeight);
+            if (plot.IsEmpty) return;
+            Point pt = e.GetPosition(_plotSurface);
+
+            if (_editMode && plot.Contains(pt) && !Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) && !Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
+            {
+                _freehandDrawing = true;
+                _plotSurface.CaptureMouse();
+                RaiseFreehand(pt, plot, true);
+                e.Handled = true;
+                return;
+            }
+
+            if (e.ClickCount == 2)
+            {
+                ZoomExtents();
+                e.Handled = true;
+                return;
+            }
+
+            if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) && plot.Contains(pt))
+            {
+                _boxZooming = true;
+                _boxStartPt = pt;
+                _boxCurrentPt = pt;
+                _plotSurface.CaptureMouse();
+                e.Handled = true;
+                return;
+            }
+
+            // Hit-test cursors first
+            if (_showVertCursors)
+            {
+                double ax = XToScreen(_cursorA, plot);
+                double bx = XToScreen(_cursorB, plot);
+                if (Math.Abs(pt.X - ax) <= 8) { _dragCursor = 1; _plotSurface.CaptureMouse(); e.Handled = true; return; }
+                if (Math.Abs(pt.X - bx) <= 8) { _dragCursor = 2; _plotSurface.CaptureMouse(); e.Handled = true; return; }
+            }
+            if (_showHorizCursors)
+            {
+                double cy = YToScreen(_cursorC, plot);
+                double dy = YToScreen(_cursorD, plot);
+                if (Math.Abs(pt.Y - cy) <= 8) { _dragCursor = 3; _plotSurface.CaptureMouse(); e.Handled = true; return; }
+                if (Math.Abs(pt.Y - dy) <= 8) { _dragCursor = 4; _plotSurface.CaptureMouse(); e.Handled = true; return; }
+            }
+
+            // Ctrl + Left-drag inside plot => smooth 2D drag zoom around anchor
+            if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control) && plot.Contains(pt))
+            {
+                StartDragZoom(pt, plot, 3);
+                e.Handled = true;
+                return;
+            }
+
+            // Left-drag on X axis margin => smooth 1D X zoom
+            if (pt.Y > plot.Bottom && pt.X >= plot.Left && pt.X <= plot.Right)
+            {
+                StartDragZoom(pt, plot, 1);
+                e.Handled = true;
+                return;
+            }
+
+            // Left-drag on Y axis margin => smooth 1D Y zoom
+            if (pt.X < plot.Left && pt.Y >= plot.Top && pt.Y <= plot.Bottom)
+            {
+                StartDragZoom(pt, plot, 2);
+                e.Handled = true;
+                return;
+            }
+
+            if (plot.Contains(pt))
+            {
+                _panning = true;
+                _panStartPt = pt;
+                _panStartXMin = _xMin; _panStartXMax = _xMax;
+                _panStartYMin = _yMin; _panStartYMax = _yMax;
+                _plotSurface.CaptureMouse();
+            }
+        }
+
+        private void OnPlotRightDown(object sender, MouseButtonEventArgs e)
+        {
+            Rect plot = PlotRect(_plotSurface.ActualWidth, _plotSurface.ActualHeight);
+            if (plot.IsEmpty) return;
+            Point pt = e.GetPosition(_plotSurface);
+            if (!plot.Contains(pt)) return;
+
+            StartDragZoom(pt, plot, 3);
+            e.Handled = true;
+        }
+
+        private void OnPlotMouseMove(object sender, MouseEventArgs e)
+        {
+            Rect plot = PlotRect(_plotSurface.ActualWidth, _plotSurface.ActualHeight);
+            if (plot.IsEmpty) return;
+            Point pt = e.GetPosition(_plotSurface);
+
+            if (_freehandDrawing)
+            {
+                if (e.LeftButton != MouseButtonState.Pressed)
+                {
+                    _freehandDrawing = false;
+                    _plotSurface.ReleaseMouseCapture();
+                    return;
+                }
+                RaiseFreehand(pt, plot, false);
+                e.Handled = true;
+                return;
+            }
+
+            if (_boxZooming)
+            {
+                if (e.LeftButton != MouseButtonState.Pressed)
+                {
+                    _boxZooming = false;
+                    _plotSurface.ReleaseMouseCapture();
+                    InvalidateOverlays();
+                    return;
+                }
+                _boxCurrentPt = pt;
+                InvalidateOverlays();
+                return;
+            }
+
+            if (_dragZooming)
+            {
+                if (e.RightButton != MouseButtonState.Pressed && e.LeftButton != MouseButtonState.Pressed)
+                {
+                    _dragZooming = false;
+                    _plotSurface.ReleaseMouseCapture();
+                    return;
+                }
+                double dx = pt.X - _panStartPt.X;
+                double dy = pt.Y - _panStartPt.Y;
+                if ((_dragZoomAxisMask & 1) != 0)
+                {
+                    double factorX = Math.Exp(-dx / 240.0);
+                    if (factorX < 0.005) factorX = 0.005;
+                    if (factorX > 200.0) factorX = 200.0;
+                    _xMin = _dragZoomAnchorX - (_dragZoomAnchorX - _panStartXMin) * factorX;
+                    _xMax = _dragZoomAnchorX + (_panStartXMax - _dragZoomAnchorX) * factorX;
+                }
+                if ((_dragZoomAxisMask & 2) != 0)
+                {
+                    double factorY = Math.Exp(dy / 240.0);
+                    if (factorY < 0.005) factorY = 0.005;
+                    if (factorY > 200.0) factorY = 200.0;
+                    _yMin = _dragZoomAnchorY - (_dragZoomAnchorY - _panStartYMin) * factorY;
+                    _yMax = _dragZoomAnchorY + (_panStartYMax - _dragZoomAnchorY) * factorY;
+                }
+                _userZoomed = true;
+                InvalidateTraces();
+                NotifyUserViewChanged();
+                return;
+            }
+
+            if (_dragCursor != 0)
+            {
+                if (e.LeftButton != MouseButtonState.Pressed)
+                {
+                    _dragCursor = 0;
+                    _plotSurface.ReleaseMouseCapture();
+                    return;
+                }
+                if (_dragCursor == 1) _cursorA = ScreenToX(pt.X, plot);
+                else if (_dragCursor == 2) _cursorB = ScreenToX(pt.X, plot);
+                else if (_dragCursor == 3) _cursorC = ScreenToY(pt.Y, plot);
+                else if (_dragCursor == 4) _cursorD = ScreenToY(pt.Y, plot);
+                InvalidateOverlays();
+                EventHandler cm = CursorMoved;
+                if (cm != null) cm(this, EventArgs.Empty);
+                return;
+            }
+
+            if (_panning)
+            {
+                if (e.LeftButton != MouseButtonState.Pressed)
+                {
+                    _panning = false;
+                    _plotSurface.ReleaseMouseCapture();
+                    return;
+                }
+                double dxFrac = (pt.X - _panStartPt.X) / plot.Width;
+                double dyFrac = (pt.Y - _panStartPt.Y) / plot.Height;
+                double xSpan = _panStartXMax - _panStartXMin;
+                double ySpan = _panStartYMax - _panStartYMin;
+                _xMin = _panStartXMin - dxFrac * xSpan;
+                _xMax = _panStartXMax - dxFrac * xSpan;
+                _yMin = _panStartYMin + dyFrac * ySpan;
+                _yMax = _panStartYMax + dyFrac * ySpan;
+                _userZoomed = true;
+                InvalidateTraces();
+                NotifyUserViewChanged();
+                return;
+            }
+
+            if (_showVertCursors)
+            {
+                double ax = XToScreen(_cursorA, plot);
+                double bx = XToScreen(_cursorB, plot);
+                if (Math.Abs(pt.X - ax) <= 8 || Math.Abs(pt.X - bx) <= 8)
+                {
+                    _plotSurface.Cursor = Cursors.SizeWE;
+                    return;
+                }
+            }
+            if (_showHorizCursors)
+            {
+                double cy = YToScreen(_cursorC, plot);
+                double dy = YToScreen(_cursorD, plot);
+                if (Math.Abs(pt.Y - cy) <= 8 || Math.Abs(pt.Y - dy) <= 8)
+                {
+                    _plotSurface.Cursor = Cursors.SizeNS;
+                    return;
+                }
+            }
+            if (pt.Y > plot.Bottom && pt.X >= plot.Left && pt.X <= plot.Right)
+            {
+                _plotSurface.Cursor = Cursors.SizeWE;
+                return;
+            }
+            if (pt.X < plot.Left && pt.Y >= plot.Top && pt.Y <= plot.Bottom)
+            {
+                _plotSurface.Cursor = Cursors.SizeNS;
+                return;
+            }
+            _plotSurface.Cursor = _editMode
+                ? Cursors.Pen
+                : (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)
+                    ? Cursors.Cross
+                    : (Keyboard.Modifiers.HasFlag(ModifierKeys.Control) ? Cursors.SizeNESW : Cursors.Arrow));
+        }
+
+        private void OnPlotMouseUp(object sender, MouseButtonEventArgs e)
+        {
+            if (_freehandDrawing)
+            {
+                _freehandDrawing = false;
+                _plotSurface.ReleaseMouseCapture();
+                e.Handled = true;
+                return;
+            }
+            if (_boxZooming)
+            {
+                FinishBoxZoom(false);
+                e.Handled = true;
+                return;
+            }
+            if (_dragZooming)
+            {
+                _dragZooming = false;
+                _plotSurface.ReleaseMouseCapture();
+                e.Handled = true;
+                return;
+            }
+            if (_dragCursor != 0 || _panning)
+            {
+                _dragCursor = 0;
+                _panning = false;
+                _plotSurface.ReleaseMouseCapture();
+            }
+        }
+
+        private void OnPlotRightUp(object sender, MouseButtonEventArgs e)
+        {
+            if (_dragZooming)
+            {
+                _dragZooming = false;
+                _plotSurface.ReleaseMouseCapture();
+                e.Handled = true;
+            }
+        }
+
+        private void FinishBoxZoom(bool zoomOutOnClick)
+        {
+            Rect plot = PlotRect(_plotSurface.ActualWidth, _plotSurface.ActualHeight);
+            _boxZooming = false;
+            _plotSurface.ReleaseMouseCapture();
+
+            double dx = Math.Abs(_boxCurrentPt.X - _boxStartPt.X);
+            double dy = Math.Abs(_boxCurrentPt.Y - _boxStartPt.Y);
+            if (dx >= 6.0 && dy >= 6.0 && !plot.IsEmpty)
+            {
+                double sx0 = Math.Max(plot.Left, Math.Min(_boxStartPt.X, _boxCurrentPt.X));
+                double sx1 = Math.Min(plot.Right, Math.Max(_boxStartPt.X, _boxCurrentPt.X));
+                double sy0 = Math.Max(plot.Top, Math.Min(_boxStartPt.Y, _boxCurrentPt.Y));
+                double sy1 = Math.Min(plot.Bottom, Math.Max(_boxStartPt.Y, _boxCurrentPt.Y));
+
+                double nx0 = ScreenToX(sx0, plot);
+                double nx1 = ScreenToX(sx1, plot);
+                double ny1 = ScreenToY(sy0, plot);
+                double ny0 = ScreenToY(sy1, plot);
+                if (nx1 > nx0 && ny1 > ny0)
+                {
+                    _xMin = nx0; _xMax = nx1;
+                    _yMin = ny0; _yMax = ny1;
+                    _userZoomed = true;
+                    InvalidateTraces();
+                    NotifyUserViewChanged();
+                    return;
+                }
+            }
+            else if (zoomOutOnClick && !plot.IsEmpty)
+            {
+                // Single right-click without drag steps out cleanly around click point
+                double ax = ScreenToX(_boxStartPt.X, plot);
+                double ay = ScreenToY(_boxStartPt.Y, plot);
+                _xMin = ax - (ax - _xMin) / ZoomStepFactor;
+                _xMax = ax + (_xMax - ax) / ZoomStepFactor;
+                _yMin = ay - (ay - _yMin) / ZoomStepFactor;
+                _yMax = ay + (_yMax - ay) / ZoomStepFactor;
+                _userZoomed = true;
+                InvalidateTraces();
+                NotifyUserViewChanged();
+                return;
+            }
+            InvalidateOverlays();
+        }
+
+        private void OnPlotMouseWheel(object sender, MouseWheelEventArgs e)
+        {
+            Rect plot = PlotRect(_plotSurface.ActualWidth, _plotSurface.ActualHeight);
+            if (plot.IsEmpty) return;
+            Point pt = e.GetPosition(_plotSurface);
+            double factor = e.Delta > 0 ? 0.80 : 1.25;
+            bool zoomY = Keyboard.Modifiers.HasFlag(ModifierKeys.Control) || Keyboard.Modifiers.HasFlag(ModifierKeys.Alt);
+            bool zoomX = !Keyboard.Modifiers.HasFlag(ModifierKeys.Control) || Keyboard.Modifiers.HasFlag(ModifierKeys.Alt);
+
+            if (zoomX)
+            {
+                double anchor = ScreenToX(pt.X, plot);
+                _xMin = anchor - (anchor - _xMin) * factor;
+                _xMax = anchor + (_xMax - anchor) * factor;
+            }
+            if (zoomY)
+            {
+                double anchor = ScreenToY(pt.Y, plot);
+                _yMin = anchor - (anchor - _yMin) * factor;
+                _yMax = anchor + (_yMax - anchor) * factor;
+            }
+            _userZoomed = true;
+            InvalidateTraces();
+            NotifyUserViewChanged();
+            e.Handled = true;
+        }
+
+        // =====================================================================
+        // Helpers
+        // =====================================================================
+
+        private void NotifyUserViewChanged()
+        {
+            if (_overviewVisible) _overviewSurface.InvalidateVisual();
+            EventHandler h = UserViewChanged;
+            if (h != null) h(this, EventArgs.Empty);
+        }
+
+        private double XToScreen(double x, Rect plot)
+        {
+            double span = _xMax - _xMin;
+            return span > 0 ? plot.Left + ((x - _xMin) / span) * plot.Width : plot.Left;
+        }
+
+        private double YToScreen(double y, Rect plot)
+        {
+            double span = _yMax - _yMin;
+            return span > 0 ? plot.Bottom - ((y - _yMin) / span) * plot.Height : plot.Bottom;
+        }
+
+        private double ScreenToX(double sx, Rect plot)
+        {
+            double frac = (sx - plot.Left) / Math.Max(1.0, plot.Width);
+            return _xMin + frac * (_xMax - _xMin);
+        }
+
+        private double ScreenToY(double sy, Rect plot)
+        {
+            double frac = (plot.Bottom - sy) / Math.Max(1.0, plot.Height);
+            return _yMin + frac * (_yMax - _yMin);
+        }
+
+        private void InvalidateMirror(int line)
+        {
+            lock (_mirrorGates[line])
+            {
+                if (_sharedStaticMirror[line])
+                {
+                    _mirrorY[line] = null;
+                    _sharedStaticMirror[line] = false;
+                }
+                _gridUniform[line] = false;
+                _gridLinear[line] = false;
+                _gridTotal[line] = 0;
+                _mirrorStart[line] = 0;
+                _mirrorHead[line] = 0;
+                _mirrorEpochs[line].Clear();
+                _mirrorTileDirty[line] = null;
+            }
+        }
+
+        private bool TryGetMirrorIndexRangeLocked(int line, MirrorEpoch ep, double leftSeconds, double rightSeconds,
+            bool pad, Enf.OcsFFT.Core.Signals.SharedTimeAxisSnapshot axisSnapshot,
+            double lineSkewSeconds, out long first, out long last)
+        {
+            first = 0; last = -1;
+            if (ep.Dx <= 0 || double.IsNaN(leftSeconds) || double.IsNaN(rightSeconds)
+                || double.IsInfinity(leftSeconds) || double.IsInfinity(rightSeconds) || rightSeconds < leftSeconds) return false;
+            if (axisSnapshot != null && axisSnapshot.IsSeeded)
+            {
+                double axisLeft = leftSeconds - lineSkewSeconds;
+                double axisRight = rightSeconds - lineSkewSeconds;
+                if (!axisSnapshot.TryGetIndexAtOrBeforeSeconds(axisLeft, out first)
+                    || !axisSnapshot.TryGetIndexAtOrAfterSeconds(axisRight, out last)) return false;
+            }
+            else
+            {
+                double lo = ep.Start + (leftSeconds - ep.X0) / ep.Dx;
+                double hi = ep.Start + (rightSeconds - ep.X0) / ep.Dx;
+                if (!IsFiniteIndex(lo) || !IsFiniteIndex(hi)) return false;
+                first = (long)Math.Floor(lo); last = (long)Math.Ceiling(hi);
+            }
+            if (pad) { if (first > long.MinValue) first--; if (last < long.MaxValue) last++; }
+            return last >= first;
+        }
+
+        private static bool IsFiniteIndex(double value)
+        {
+            return !double.IsNaN(value) && !double.IsInfinity(value)
+                && value >= (double)long.MinValue && value < 9223372036854775808.0;
+        }
+
+        private bool TryGetMirrorFractionalIndexLocked(int line, double seconds,
+            Enf.OcsFFT.Core.Signals.SharedTimeAxisSnapshot axisSnapshot,
+            double lineSkewSeconds, out double position)
+        {
+            position = 0.0;
+            if (axisSnapshot != null && axisSnapshot.IsSeeded)
+                return axisSnapshot.TryGetFractionalIndex(seconds - lineSkewSeconds, out position);
+            List<MirrorEpoch> epochs = _mirrorEpochs[line];
+            long total = _gridTotal[line];
+            for (int ei = epochs.Count - 1; ei >= 0; ei--)
+            {
+                MirrorEpoch ep = epochs[ei];
+                if (ep.Dx <= 0 || seconds < ep.X0) continue;
+                long eLast = Math.Min((ei + 1 < epochs.Count ? epochs[ei + 1].Start : total) - 1, total - 1);
+                if (eLast < ep.Start) continue;
+                double xLast = ep.X0 + (eLast - ep.Start) * ep.Dx;
+                if (seconds > xLast) return false;
+                position = ep.Start + (seconds - ep.X0) / ep.Dx;
+                return !double.IsNaN(position) && !double.IsInfinity(position);
+            }
+            return false;
+        }
+
+        private double MirrorXLocked(int line, long index)
+        {
+            return MirrorXLocked(line, index, _lineTimeAxes[line].GetSnapshot());
+        }
+
+        private double MirrorXLocked(int line, long index,
+            Enf.OcsFFT.Core.Signals.SharedTimeAxisSnapshot axisSnapshot)
+        {
+            return MirrorXLocked(line, index, axisSnapshot, _lineSkewSeconds[line]);
+        }
+
+        private double MirrorXLocked(int line, long index,
+            Enf.OcsFFT.Core.Signals.SharedTimeAxisSnapshot axisSnapshot, double lineSkewSeconds)
+        {
+            // X is a pure function of sample index and the line's physical
+            // clock-domain snapshot. Synchronized channels share that snapshot;
+            // independently paced channels never do.
+            //
+            // THE OFFSET APPLIED HERE IS `_lineSkewSeconds`, NOT
+            // `_lineUserSkewSeconds`. That distinction is not cosmetic:
+            // `_lineUserSkewSeconds` is only the UI KNOB, while
+            // `_lineSkewSeconds` is knob + the acquisition-GROUP CENTRE
+            // (HighRes/average) that the feed carries in `tSkewSeconds` and
+            // writes at the end of FeedStreamMirror. Applying only the knob
+            // silently dropped the group-centre correction -- the trace sat
+            // 0.2 ms (at 1 kHz) left of where the feed said it was, which is
+            // exactly what the R595/C38 "repeated UI deskew snapshots
+            // preserve the acquisition-group centre" case caught.
+            //
+            // The offset is still applied AFTER the axis, so an operator knob
+            // can move a trace deliberately without ever entering the shared
+            // mapping.
+            double axisSeconds;
+            if (axisSnapshot != null && axisSnapshot.IsSeeded)
+            {
+                axisSeconds = axisSnapshot.SecondsAt(index);
+                if (!double.IsNaN(axisSeconds) && !double.IsInfinity(axisSeconds))
+                    return Enf.OcsFFT.Core.Signals.SharedTimeAxis.ApplyUserOffset(axisSeconds, lineSkewSeconds);
+            }
+            // Not yet seeded (a static/borrowed capture, or the first chunk
+            // before Seed): fall back to the line's own uniform grid so a
+            // frozen view still draws. This is the ONLY remaining per-line
+            // path and it is unreachable for a live multi-channel streaming
+            // run, which always seeds the axis in FeedStreamMirror.
+            List<MirrorEpoch> eps = _mirrorEpochs[line];
+            for (int i = eps.Count - 1; i >= 0; i--)
+            {
+                if (index >= eps[i].Start)
+                {
+                    return eps[i].X0 + (index - eps[i].Start) * eps[i].Dx;
+                }
+            }
+            return index * _gridDx[line] + lineSkewSeconds;
+        }
+
+        // Streaming envelope folds walk indices in ascending order. Carrying
+        // the immutable axis segment cursor avoids a binary search for every
+        // tile edge (and every sample in a boundary tile) without changing
+        // the shared clock-domain mapping or applying per-line skew early.
+        private double MirrorXLocked(int line, long index,
+            Enf.OcsFFT.Core.Signals.SharedTimeAxisSnapshot axisSnapshot,
+            double lineSkewSeconds, ref int axisSegmentHint)
+        {
+            if (axisSnapshot != null)
+            {
+                double axisSeconds = axisSnapshot.SecondsAt(index, ref axisSegmentHint);
+                if (!double.IsNaN(axisSeconds) && !double.IsInfinity(axisSeconds))
+                    return Enf.OcsFFT.Core.Signals.SharedTimeAxis.ApplyUserOffset(
+                        axisSeconds, lineSkewSeconds);
+            }
+            return MirrorXLocked(line, index, axisSnapshot, lineSkewSeconds);
+        }
+
+        private bool TryGetSampleLocked(int line, long index, out double value)
+        {
+            value = 0.0;
+            double[] ring = _mirrorY[line];
+            if (ring == null || index < _mirrorStart[line] || index >= _gridTotal[line]) return false;
+            int slot = (int)((_mirrorHead[line] + (index - _mirrorStart[line])) % ring.Length);
+            value = ring[slot];
+            return true;
+        }
+
+        private void UpdateBoundsForUniform(int line, double[] y, double x0, double dx)
+        {
+            if (y == null || y.Length == 0) { _staticHasBounds[line] = false; return; }
+            _staticMinX[line] = x0;
+            _staticMaxX[line] = x0 + (y.Length - 1) * dx;
+            double lo = double.PositiveInfinity, hi = double.NegativeInfinity;
+            for (int i = 0; i < y.Length; i++)
+            {
+                double v = y[i];
+                if (double.IsNaN(v) || double.IsInfinity(v)) continue;
+                if (v < lo) lo = v;
+                if (v > hi) hi = v;
+            }
+            if (hi >= lo)
+            {
+                _staticMinY[line] = lo;
+                _staticMaxY[line] = hi;
+                _staticHasBounds[line] = true;
+            }
+            else
+            {
+                _staticHasBounds[line] = false;
+            }
+        }
+
+        private void UpdateBoundsForParametric(int line, double[] xs, double[] ys)
+        {
+            int n = Math.Min(xs.Length, ys.Length);
+            double xLo = double.PositiveInfinity, xHi = double.NegativeInfinity;
+            double yLo = double.PositiveInfinity, yHi = double.NegativeInfinity;
+            for (int i = 0; i < n; i++)
+            {
+                double x = xs[i], y = ys[i];
+                if (double.IsNaN(x) || double.IsInfinity(x) || double.IsNaN(y) || double.IsInfinity(y)) continue;
+                if (x < xLo) xLo = x; if (x > xHi) xHi = x;
+                if (y < yLo) yLo = y; if (y > yHi) yHi = y;
+            }
+            if (xHi >= xLo && yHi >= yLo)
+            {
+                _staticMinX[line] = xLo; _staticMaxX[line] = xHi;
+                _staticMinY[line] = yLo; _staticMaxY[line] = yHi;
+                _staticHasBounds[line] = true;
+            }
+            else
+            {
+                _staticHasBounds[line] = false;
+            }
+        }
+
+        private bool TryGetFullXSpan(out double minX, out double maxX)
+        {
+            minX = double.PositiveInfinity;
+            maxX = double.NegativeInfinity;
+            for (int i = 0; i < LineCount; i++)
+            {
+                if (!_renderLines[i].Visible) continue;
+                if (_renderLines[i].Kind == LineKind.RollingEnvelope)
+                {
+                    lock (_mirrorGates[i])
+                    {
+                        if (_gridUniform[i] && _gridTotal[i] > _mirrorStart[i] + 1)
+                        {
+                            long fifo = _gridFifoCap[i] > 0 ? _gridFifoCap[i] : _gridTotal[i];
+                            long loIdx = Math.Max(_mirrorStart[i], _gridTotal[i] - fifo);
+                            // The epoch ledger is bounded. Once its oldest
+                            // entries are pruned, the earlier ring codes no
+                            // longer have a trustworthy X mapping; Fit and
+                            // overview must not use MirrorXLocked's fallback
+                            // (absolute index * newest dx) for those codes.
+                            if (_mirrorEpochs[i].Count == 0) continue;
+                            loIdx = Math.Max(loIdx, _mirrorEpochs[i][0].Start);
+                            if (loIdx >= _gridTotal[i] - 1) continue;
+                            Enf.OcsFFT.Core.Signals.SharedTimeAxisSnapshot axisSnapshot = _lineTimeAxes[i].GetSnapshot();
+                            double lineSkewSeconds = _lineSkewSeconds[i];
+                            double x0 = MirrorXLocked(i, loIdx, axisSnapshot, lineSkewSeconds);
+                            double x1 = MirrorXLocked(i, _gridTotal[i] - 1, axisSnapshot, lineSkewSeconds);
+                            if (x0 < minX) minX = x0;
+                            if (x1 > maxX) maxX = x1;
+                        }
+                    }
+                }
+                else if (_staticHasBounds[i])
+                {
+                    if (_staticMinX[i] < minX) minX = _staticMinX[i];
+                    if (_staticMaxX[i] > maxX) maxX = _staticMaxX[i];
+                }
+            }
+            return maxX > minX && !double.IsInfinity(minX) && !double.IsInfinity(maxX);
+        }
+
+        private void FitDataBounds(bool fitX, bool fitY)
+        {
+            if (fitX)
+            {
+                double x0, x1;
+                if (TryGetFullXSpan(out x0, out x1)) { _xMin = x0; _xMax = x1; }
+            }
+            if (fitY)
+            {
+                double y0 = double.PositiveInfinity, y1 = double.NegativeInfinity;
+                for (int i = 0; i < LineCount; i++)
+                {
+                    if (!_renderLines[i].Visible) continue;
+                    var lr = _renderLines[i];
+                    if (lr.Kind == LineKind.RollingEnvelope && lr.BucketHas != null)
+                    {
+                        for (int b = 0; b < lr.BucketCount; b++)
+                        {
+                            if (!lr.BucketHas[b]) continue;
+                            if (lr.BucketMin[b] < y0) y0 = lr.BucketMin[b];
+                            if (lr.BucketMax[b] > y1) y1 = lr.BucketMax[b];
+                        }
+                    }
+                    else if (_staticHasBounds[i])
+                    {
+                        if (_staticMinY[i] < y0) y0 = _staticMinY[i];
+                        if (_staticMaxY[i] > y1) y1 = _staticMaxY[i];
+                    }
+                }
+                if (y1 >= y0 && !double.IsInfinity(y0))
+                {
+                    double pad = Math.Max(1e-6, (y1 - y0) * 0.12);
+                    _yMin = y0 - pad;
+                    _yMax = y1 + pad;
+                }
+            }
+        }
+
+        private static string FormatTick(double v, Enf.OcsFFT.Charting.Views.AxisTickStyle style)
+        {
+            if (Math.Abs(v) < 1e-15) return "0";
+            if (style == Enf.OcsFFT.Charting.Views.AxisTickStyle.Plain) return v.ToString("0.##", CultureInfo.InvariantCulture);
+            double abs = Math.Abs(v);
+            if (abs >= 1e6) return (v / 1e6).ToString("0.##", CultureInfo.InvariantCulture) + "M";
+            if (abs >= 1e3) return (v / 1e3).ToString("0.##", CultureInfo.InvariantCulture) + "k";
+            if (abs >= 1.0) return v.ToString("0.##", CultureInfo.InvariantCulture);
+            if (abs >= 1e-3) return (v * 1e3).ToString("0.##", CultureInfo.InvariantCulture) + "m";
+            if (abs >= 1e-6) return (v * 1e6).ToString("0.##", CultureInfo.InvariantCulture) + "µ";
+            if (abs >= 1e-9) return (v * 1e9).ToString("0.##", CultureInfo.InvariantCulture) + "n";
+            return v.ToString("0.##E+0", CultureInfo.InvariantCulture);
+        }
+
+        private FormattedText MakeText(string text, double size, Brush brush, bool mono)
+        {
+            double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+            return new FormattedText(text ?? "", CultureInfo.InvariantCulture,
+                FlowDirection.LeftToRight, mono ? MonoFont : UiFont, size, brush, dpi);
+        }
+
+        private void CheckLine(int line)
+        {
+            if (line < 0 || line >= LineCount)
+                throw new ArgumentOutOfRangeException("line", "Line index must be 0.." + (LineCount - 1) + ".");
+        }
+
+        private static Brush Freeze(SolidColorBrush b) { b.Freeze(); return b; }
+        private static Pen FreezePen(Pen p) { p.Freeze(); return p; }
+    }
+}

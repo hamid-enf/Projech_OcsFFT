@@ -1,0 +1,40 @@
+﻿<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=mscorlib">
+    <!-- The single string table (R110: English-only product — fa-IR
+         retired by ENF directive). Keys are the Str.* contract; the static
+         check enforces that every reference resolves and that NO second
+         string dictionary ships.
+         Pilot surface: the Logic Analyzer window (the R99 timeline home). -->
+    <sys:String x:Key="Str.LaTitle">Logic Analyzer — D0..D9 (phase 6 · stage 6.2)</sys:String>
+    <sys:String x:Key="Str.Capture">CAPTURE</sys:String>
+    <sys:String x:Key="Str.MeasurementDecode">MEASUREMENT · DECODE</sys:String>
+    <sys:String x:Key="Str.CaptureButton">Capture</sys:String>
+    <sys:String x:Key="Str.Clear">Clear</sys:String>
+    <sys:String x:Key="Str.Decode">Decode</sys:String>
+    <sys:String x:Key="Str.Export">Export…</sys:String>
+    <sys:String x:Key="Str.Source">Source:</sys:String>
+    <sys:String x:Key="Str.Depth">Depth:</sys:String>
+    <sys:String x:Key="Str.Decoder">Decoder:</sys:String>
+    <sys:String x:Key="Str.Lane">lane:</sys:String>
+    <sys:String x:Key="Str.Filter">filter:</sys:String>
+    <sys:String x:Key="Str.MarkersAb">markers A/B</sys:String>
+    <sys:String x:Key="Str.EventTimeline">EVENT TIMELINE</sys:String>
+    <sys:String x:Key="Str.MathStats">MATH · STATISTICS</sys:String>
+    <sys:String x:Key="Str.MathFormula">Math channel (CH1..CH4, t/n/fs):</sys:String>
+    <sys:String x:Key="Str.MathApply">Apply</sys:String>
+    <sys:String x:Key="Str.MathOff">Off</sys:String>
+    <sys:String x:Key="Str.FilterLabel">Filter:</sys:String>
+    <sys:String x:Key="Str.FilterPreset">Preset &#8594;</sys:String>
+    <sys:String x:Key="Str.MathHint">The math trace is computed on raw volts and drawn on line 5 at CH1's V/div; formula errors show in the status line.</sys:String>
+    <sys:String x:Key="Str.Statistics">STATISTICS — A/B gate</sys:String>
+    <sys:String x:Key="Str.StatsHint">Statistics use enabled A/B time cursors, otherwise each channel’s full window. Rolling long windows may use a sampled subset. Known gaps and non-tail rolling views can make these statistics unavailable.</sys:String>
+    <sys:String x:Key="Str.Segmented">Segmented (sequence mode)</sys:String>
+    <sys:String x:Key="Str.SegHint">Run collects N trigger-aligned segments (same pre/post as the window) into the history, then stops. A segment cut short by Stop is kept and marked partial.</sys:String>
+    <sys:String x:Key="Str.HistoryBox">HISTORY · CAPTURES</sys:String>
+    <sys:String x:Key="Str.HistoryLoad">Load</sys:String>
+    <sys:String x:Key="Str.HistoryClear">Clear</sys:String>
+    <sys:String x:Key="Str.HistoryHint">Every triggered capture and every collected segment lands here — newest first, bounded ring, drops counted and never silent. Select an entry to load it into the view (stop the acquisition first). Channels that are disabled now are skipped on load. Rolling mode is continuous and is not recorded.</sys:String>
+<sys:String x:Key="Str.SessionSave">Save session…</sys:String>
+    <sys:String x:Key="Str.SessionOpen">Open session…</sys:String>
+</ResourceDictionary>

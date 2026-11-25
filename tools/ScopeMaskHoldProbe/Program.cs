@@ -1,0 +1,2 @@
+using System;using Enf.OcsFFT.Core.Signals;
+class Program{static int Main(){var settings=new MaskActionSettings{LogEvent=true};var p=new MaskActionPolicy();p.Feed(true,settings);p.Feed(true,settings);Console.WriteLine("same single PASS window fed twice: total verdicts={0}, should be 1",p.TotalVerdicts);if(p.TotalVerdicts!=2)return 1;p.Reset();p.Feed(false,settings);p.Feed(false,settings);Console.WriteLine("same single FAIL window fed twice: failed verdicts={0}, episodes={1}, should be 1 and 1",p.FailVerdicts,p.FailEpisodes);return p.FailVerdicts==2&&p.FailEpisodes==1?0:2;}}

@@ -1,0 +1,148 @@
+<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.ModulationAnalyzerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting"
+        Title="ENF Instrument Studio — Modulation — EVM · MER · BER · CCDF"
+        Width="1060" Height="700" MinWidth="760" MinHeight="520"
+        WindowStartupLocation="CenterOwner"
+        Style="{DynamicResource WindowStyle}">
+    <!-- R200 (the scan's B9): THE MODULATION ANALYZER — the UI face of
+         Core/Signals/ModulationMath (mirror_r200.py 17/17). A known-
+         pattern square-QAM demo (the reference labels ride the same
+         stream, so BER is reference-aided — never blind), the
+         constellation scatter (line 0 = the received symbols, line 1 =
+         the ideal grid), the CCDF power tail, and the EVM/MER readout.
+         HONEST SCOPE: baseband I/Q per symbol — no equalizer, no
+         carrier/clock recovery, no coding (a real capture needs those
+         upstream). -->
+    <DockPanel>
+        <Grid DockPanel.Dock="Top" Margin="10,10,10,4">
+            <WrapPanel>
+                <TextBlock Text="order:" VerticalAlignment="Center" />
+                <ComboBox x:Name="OrderCombo" MinWidth="90" Margin="6,0,0,0" SelectedIndex="0"
+                          ToolTip="The square-QAM grid: 4 (QPSK), 16 or 64 — unit average power, Gray labels.">
+                    <ComboBoxItem Content="QPSK (4)" />
+                    <ComboBoxItem Content="16-QAM" />
+                    <ComboBoxItem Content="64-QAM" />
+                </ComboBox>
+                <TextBlock Text="symbols:" Margin="12,0,6,0" VerticalAlignment="Center" />
+                <TextBox x:Name="SymbolsBox" MinWidth="64" Text="2000" VerticalAlignment="Center"
+                         ToolTip="The demo symbol count (a known pattern, so the BER is reference-aided)." />
+                <TextBlock Text="SNR dB:" Margin="12,0,6,0" VerticalAlignment="Center" />
+                <TextBox x:Name="SnrBox" MinWidth="56" Text="20" VerticalAlignment="Center"
+                         ToolTip="The demo channel: sigma = 10^(-SNR/20) on the unit-power constellation." />
+                <Button x:Name="ComputeButton" Content="Compute" MinWidth="100" Margin="14,0,0,0"
+                        Click="OnCompute" IsDefault="True"
+                        ToolTip="Generate the known-pattern demo stream at the SNR, add the Gaussian channel, decide, and read the quality." />
+                <Button Content="Save CSV…" MinWidth="100" Margin="8,0,0,0"
+                        Click="OnSaveCsv"
+                        ToolTip="Export the stream (symbol_index, i, q, reference_label, decided_label) as CSV with a BOM." />
+            </WrapPanel>
+        </Grid>
+        <!-- R205 (the B9 continuation): the PSK/APSK families beside the
+             square-QAM engine — the same quality contract (unit average
+             power, EVM/MER, Gray-label reference-aided BER). The APSK
+             rings follow the DVB-S2-style geometry with per-ring Gray
+             labels (one seam on the 12-rings, stated); the DVB bit
+             table is a later epoch. HONEST SCOPE: baseband I/Q per
+             symbol — no equalizer, no carrier/clock recovery, no
+             coding. -->
+        <Grid DockPanel.Dock="Top" Margin="10,4,10,4">
+            <WrapPanel>
+                <TextBlock Text="PSK / APSK (R205):" VerticalAlignment="Center" />
+                <ComboBox x:Name="PskSchemeCombo" MinWidth="120" Margin="6,0,0,0" SelectedIndex="0"
+                          ToolTip="The PSK circles (a full cyclic Gray) or the APSK rings (4+12, 4+12+16) — unit average power.">
+                    <ComboBoxItem Content="QPSK (4)" />
+                    <ComboBoxItem Content="8-PSK" />
+                    <ComboBoxItem Content="16-PSK" />
+                    <ComboBoxItem Content="32-PSK" />
+                    <ComboBoxItem Content="16-APSK" />
+                    <ComboBoxItem Content="32-APSK" />
+                </ComboBox>
+                <TextBlock Text="γ1:" Margin="12,0,6,0" VerticalAlignment="Center"
+                           ToolTip="The outer/inner ring radius ratio (APSK only; must be &gt; 1)." />
+                <TextBox x:Name="ApskGamma1Box" MinWidth="44" Text="3.0" VerticalAlignment="Center" />
+                <TextBlock Text="γ2:" Margin="8,0,6,0" VerticalAlignment="Center"
+                           ToolTip="The third-ring ratio (32-APSK only)." />
+                <TextBox x:Name="ApskGamma2Box" MinWidth="44" Text="3.2" VerticalAlignment="Center" />
+                <TextBlock Text="symbols:" Margin="12,0,6,0" VerticalAlignment="Center" />
+                <TextBox x:Name="PskSymbolsBox" MinWidth="64" Text="2000" VerticalAlignment="Center" />
+                <TextBlock Text="SNR dB:" Margin="12,0,6,0" VerticalAlignment="Center" />
+                <TextBox x:Name="PskSnrBox" MinWidth="56" Text="20" VerticalAlignment="Center" />
+                <Button Content="Compute PSK/APSK" MinWidth="130" Margin="14,0,0,0"
+                        Click="OnComputePskApsk"
+                        ToolTip="Generate the known-pattern demo stream at the SNR (the same Gaussian channel as the QAM row), decide, and read the quality." />
+                <Button Content="Line Codes PSD · IQ IRR (Y3)" MinWidth="175" Margin="8,0,0,0"
+                        Click="OnRunLineCodesY3" />
+                <Button Content="TIMS 8-TP BER Bench" MinWidth="140" Margin="8,0,0,0"
+                        Click="OnRunTimsBenchY3" />
+                <Button Content="OFDM 3GPP · PAPR · Costas (AC2)" MinWidth="175" Margin="8,0,0,0"
+                        Click="OnRunModAc2Ofdm" />
+            </WrapPanel>
+        </Grid>
+
+        <Border DockPanel.Dock="Bottom" Background="{DynamicResource Brush.Surface}"
+                BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,1,0,0" Padding="10,6">
+            <TextBlock x:Name="HintText" TextWrapping="Wrap" FontSize="11.5"
+                       Foreground="{DynamicResource Brush.Text}" />
+        </Border>
+        <Grid Margin="10,4,10,10">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="2*" />
+            </Grid.RowDefinitions>
+            <TextBlock x:Name="ReadoutText" FontFamily="Consolas" FontSize="12"
+                       Foreground="{DynamicResource Brush.Text}" Text="no analysis yet — press Compute." />
+            <Grid Grid.Row="1" Margin="0,8,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="8" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <TextBlock Text="Constellation — orange: received · cyan: ideal grid" Margin="0,0,0,4"
+                               Foreground="{DynamicResource Brush.TextDim}" />
+                    <Grid Grid.Row="1">
+                        <charting:SimpleLineChart x:Name="ConstellationChart" MinHeight="240" />
+                        <charting:ZoomToolbar x:Name="ConstellationZoomBar"
+                                              HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,8,8,0" />
+                    </Grid>
+                </Grid>
+                <Grid Grid.Column="2">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <TextBlock Text="CCDF — the instantaneous-power tail" Margin="0,0,0,4"
+                               Foreground="{DynamicResource Brush.TextDim}" />
+                    <Grid Grid.Row="1">
+                        <charting:SimpleLineChart x:Name="CcdfChart" MinHeight="240" />
+                        <charting:ZoomToolbar x:Name="CcdfZoomBar"
+                                              HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,8,8,0" />
+                    </Grid>
+                </Grid>
+            </Grid>
+            <GridSplitter Grid.Row="2" Height="6" Margin="0,8,0,0" HorizontalAlignment="Stretch"
+                          Background="{DynamicResource Brush.Border}" />
+            <Grid Grid.Row="3" Margin="0,8,0,0">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <TextBlock Text="The error vectors over time — |e| per symbol (the EVM is their rms)" Margin="0,0,0,4"
+                           Foreground="{DynamicResource Brush.TextDim}" />
+                <Grid Grid.Row="1">
+                    <charting:SimpleLineChart x:Name="ErrorChart" MinHeight="120" />
+                    <charting:ZoomToolbar x:Name="ErrorZoomBar"
+                                          HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,8,8,0" />
+                </Grid>
+            </Grid>
+        </Grid>
+    </DockPanel>
+</Window>

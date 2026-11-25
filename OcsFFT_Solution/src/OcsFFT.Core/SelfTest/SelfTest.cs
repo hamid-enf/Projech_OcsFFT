@@ -1,0 +1,795 @@
+﻿// =====================================================================
+// ENF OcsFFT — Core / SelfTest / SelfTest.cs
+// ---------------------------------------------------------------------------
+// The in-app self-test runner. The core test suite lives inside the Core
+// library so the application itself can run it (Tools -> Run self-test):
+// industrial self-diagnostics, per the ENF brief ("a Test button that runs
+// the tests so we can watch the behaviour"). The console test exe wraps
+// the same suite and adds licensing/transport integration tests.
+//
+// Output goes through an Action<string> so both console and UI consumers
+// receive the same live stream; results are also accumulated in a
+// SelfTestResult (counts + failure labels).
+// =====================================================================
+
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Text;
+
+namespace Enf.OcsFFT.Core
+{
+    /// <summary>Outcome of a self-test run.</summary>
+    public sealed class SelfTestResult
+    {
+        public int Passed;
+        public int Failed;
+        public List<string> Failures = new List<string>();
+
+        /// <summary>R213: null = the master run; otherwise the section
+        /// whose cases executed (the others were skipped).</summary>
+        public string SectionFilter;
+
+        /// <summary>Cases skipped by the section filter.</summary>
+        public int SkippedCases;
+
+        /// <summary>The workbench sections the run registered (core).</summary>
+        public List<string> SectionsSeen = new List<string>();
+
+        public bool AllPassed
+        {
+            get { return Failed == 0; }
+        }
+    }
+
+    public static class SelfTest
+    {
+        private static Action<string> _log;
+        private static int _passed;
+        private static int _failed;
+        private static List<string> _failures;
+
+        // R116d (ENF directive): the run-end FAILURES block — only the
+        // failing lines (with their sections and details) so a human can
+        // paste THAT back instead of the whole 1200-line log.
+        private static string _section = "";
+        private static string _failureBlockSection;
+        private static List<string> _failureLines;
+
+        // R213 (the targeted run): every case declares its workbench
+        // section; a filtered run executes only that section's cases.
+        // The Sections array is the canonical menu (the meta case pins
+        // that a run's seen-sections sequence equals it exactly).
+        public static readonly string[] Sections = new string[]
+        {
+            "Signal Lab", "Oscilloscope", "FFT & spectrum",
+            "Logic analyzer & decoders", "CAN bus", "Power & machines",
+            "Audio & acoustics", "RF, modulation & FRA", "Automation",
+            "Console & serial", "Capture & session", "Platform & system"
+        };
+
+        private static string _area = "";
+        private static string _sectionFilter;
+        private static int _skippedCases;
+        private static int _coreSkippedCases;
+        private static int _coreCasesSeen;
+        private static List<string> _sectionsSeen = new List<string>();
+        private static Dictionary<string, int> _casesPerSection =
+            new Dictionary<string, int>();
+        private static List<KeyValuePair<string, long>> _caseTimings =
+            new List<KeyValuePair<string, long>>();
+
+        // R113 (E2.2): sections registered from OTHER assemblies (the App
+        // composes them — Core itself never references those projects).
+        // Registered by name: re-registering replaces, never duplicates.
+        // R213: an external declares its workbench section too.
+        private sealed class ExternalCase
+        {
+            public readonly string Name;
+            public readonly string Section;
+            public readonly Action Run;
+
+            public ExternalCase(string name, string section, Action run)
+            {
+                Name = name;
+                Section = section;
+                Run = run;
+            }
+        }
+
+        private static readonly object ExternalGate = new object();
+        private static readonly List<ExternalCase> Externals = new List<ExternalCase>();
+
+        public static void RegisterExternal(string name, string section, Action run)
+        {
+            if (string.IsNullOrEmpty(name) || string.IsNullOrEmpty(section) || run == null)
+            {
+                throw new ArgumentException(
+                    "External self-test sections need a name, a section and a body.");
+            }
+            lock (ExternalGate)
+            {
+                for (int i = 0; i < Externals.Count; i++)
+                {
+                    if (Externals[i].Name == name)
+                    {
+                        Externals[i] = new ExternalCase(name, section, run);
+                        return;
+                    }
+                }
+                Externals.Add(new ExternalCase(name, section, run));
+            }
+        }
+
+        /// <summary>
+        /// Run the core self-test suite. Log lines stream to
+        /// <paramref name="log"/> (a null delegate is fine).
+        /// R213: <paramref name="sectionFilter"/> = null runs the MASTER
+        /// suite (the acceptance gate); a section name runs only that
+        /// section's cases (the targeted run).
+        /// </summary>
+        public static SelfTestResult RunAll(Action<string> log, string sectionFilter = null)
+        {
+            _log = log ?? delegate(string s) { };
+            _passed = 0;
+            _failed = 0;
+            _failures = new List<string>();
+            _section = "";
+            _failureBlockSection = null;
+            _failureLines = new List<string>();
+            _area = "";
+            _sectionFilter = sectionFilter;
+            _skippedCases = 0;
+            _coreSkippedCases = 0;
+            _coreCasesSeen = 0;
+            _sectionsSeen = new List<string>();
+            _casesPerSection = new Dictionary<string, int>();
+            _caseTimings = new List<KeyValuePair<string, long>>();
+
+            _log("ENF Instrument Studio — core self-test");
+            _log("build " + BuildInfo.Tag);
+            if (sectionFilter != null)
+            {
+                _log("section filter: '" + sectionFilter +
+                    "' — the targeted run (R213); the master run is the All-sections pass");
+            }
+            _log(new string('=', 60));
+
+            // R213: a filter that matches no section would silently run
+            // ZERO checks — that must never look like a pass. Unknown
+            // filter = loud failure with the valid menu.
+            if (sectionFilter != null && Array.IndexOf(Sections, sectionFilter) < 0)
+            {
+                Fail("Unknown section filter '" + sectionFilter + "'",
+                    "valid sections: " + string.Join(", ", Sections));
+                var empty = new SelfTestResult
+                {
+                    Passed = _passed,
+                    Failed = _failed,
+                    Failures = _failures,
+                    SectionFilter = sectionFilter
+                };
+                _log(new string('=', 60));
+                _log("Core self-test — Passed: " + _passed + "   Failed: " + _failed);
+                return empty;
+            }
+
+            // Each case class runs in its own guard: one crashing case must
+            // never hide the results of the sections after it (round-17
+            // lesson -- one uncaught .enfcap failure silenced a third of
+            // the suite, including sections that had never run before).
+            //
+            // R213 (ENF directive — the targeted run): every case declares
+            // its WORKBENCH SECTION; a filtered run executes only the
+            // active section's cases. The full master run (filter null)
+            // stays the acceptance gate for the console runner and the
+            // section-close cards.
+            Area("Signal Lab");
+            RunCase("Signals/SignalGenerator", SignalGeneratorTests.Run);
+            RunCase("Signals/shapes", SignalSourceTests.Run);
+            RunCase("Channels/recipes", DigitalAndRecipeTests.Run);
+            RunCase("Arb editor", ArbWaveTests.Run);
+            RunCase("Signal Lab v2", SignalLabV2Tests.Run);
+            RunCase("Synthetic full-rate MSO sideband integrity", MsoSidebandIntegrityTests.Run);
+            RunCase("AM/DSB sidebands at Nyquist (R541)", AmSidebandNyquistTests.Run);
+            RunCase("Signal Lab math contract (R544)", SignalLabMathContractTests.Run);
+            RunCase("Sweep phase origin and decimal period (R545)", SweepPhaseOriginTests.Run);
+            RunCase("Filtered noise RMS, fixed seed and window (R547)", FilteredNoiseRmsTests.Run);
+            RunCase("Numeric boundary guards (R548)", NumericGuardContractTests.Run);
+            RunCase("Loop seam law and table grid (R549)", LoopSeamLawTests.Run);
+            RunCase("Amplitude glide and filter guards (R550)", AmplitudeGlideAndFilterGuardTests.Run);
+            RunCase("Seam grid, best length and cycle guards (R552/R553)", SeamGridAndCycleGuardTests.Run);
+            RunCase("Display formatters (R554)", StatsFormatTests.Run);
+            RunCase("Sweep constructor guards (R555)", SweepConstructorGuardTests.Run);
+            RunCase("Rate counter and output rack (R557)", RateCounterAndOutputRackTests.Run);
+            RunCase("Signal Lab math battery (R559)", MathOpBatteryTests.Run);
+            RunCase("Sweep battery (R560)", SweepBatteryTests.Run);
+            RunCase("Seam and grid battery (R561)", SeamGridBatteryTests.Run);
+            RunCase("Noise and filter battery (R562)", NoiseFilterBatteryTests.Run);
+            RunCase("Format, counter and rack battery (R563)", FormatRackBatteryTests.Run);
+            RunCase("Bulk contract battery (R564-R568)", BulkContractBatteryTests.Run);
+            RunCase("DC offset default and samples (R571)", DcOffsetContractTests.Run);
+            RunCase("Live budget and rate ceiling (R572)", LiveBudgetAndRateCeilingTests.Run);
+            RunCase("Spectral line coherence (R573)", SpectrumSynthesizerCoherenceTests.Run);
+            RunCase("Frame decoder accounting (R574)", FrameDecoderAccountingTests.Run);
+            RunCase("Logic preset rates and export mask (R575)", LogicPresetLawTests.Run);
+            RunCase("Pattern plan truth (R579)", PatternTruthLawTests.Run);
+            RunCase("Deep measurement, masks and block compaction (R582)", DeepMaskBlockTests.Run);
+            RunCase("Five fronts: cursors, table ops, patterns, continuation (R584)", FiveFrontBatteryTests.Run);
+            RunCase("Live ingest triple buffer (R588)", LiveIngestBufferTests.Run);
+            RunCase("Recorder write pump: pumped == direct (R667/B5)", RecorderWritePumpTests.Run);
+            RunCase("Raw ADC journal: bit-exact signed codes (8-16 bit)", RawAdcJournalTests.Run);
+            RunCase("Raw ADC capture: asynchronous ordered writer and refusal", RawAdcCapturePumpTests.Run);
+            RunCase("Conditioned metric provenance (R646/MM-01, MM-06)", ConditionedMetricTests.Run);
+            RunCase("Seam-safe decoded rows (R646/A-PC-06, B-7)", SeamSafeRowsTests.Run);
+            RunCase("Runs that crossed a capture gap (R651/A-PC-09)", SeamRunsTests.Run);
+            RunCase("Loop grid, period and seam spur (R647/SL-09, SL-17, SL-04)", LoopGridTests.Run);
+            RunCase("Carrier lock on a long record (R647/MS-03, MS-11)", PeelerLockTests.Run);
+            RunCase("Lock quality and the manufactured midpoint (R648/MS-07)", LockQualityTests.Run);
+            RunCase("Squaring-loop lock quality (R649/MS-07)", CostasQualityTests.Run);
+            RunCase("FM discriminator lock quality (R650/MS-07)", FmQualityTests.Run);
+            RunCase("DeepRing loss accounting (R589)", DeepRingLossTests.Run);
+            RunCase("Lossless capture (R742)", LosslessCaptureTests.Run);
+            RunCase("Decimation group geometry (R591)", DecimationGeometryTests.Run);
+            RunCase("Triggered decimation below the board floor (R593/C04)", TriggeredDecimationTests.Run);
+            RunCase("Signal modulation family + list sweep (E4.7)", ModulationFamilyTests.Run);
+            RunCase("Sequence + burst - the playlist engine (E4.7)", SequenceBurstTests.Run);
+            RunCase("Pulse + the arb library (E4.7)", PulseLibraryTests.Run);
+            RunCase("PRBS + bandwidth noise + the harmonic editor (E4.7)", PrbsNoiseHarmonicTests.Run);
+            RunCase("Dual-channel coherent output (E4.7)", DualChannelTests.Run);
+            RunCase("Capture to AWG one-click replay (E4.7)", CaptureToRecipeTests.Run);
+            RunCase("The digital pattern output - 16-lane instrument (E4.7)", PatternOutTests.Run);
+            RunCase("The filter formula language (R185)", FilterFormulaTests.Run);
+            RunCase("Filter design - windowed FIR, RBJ biquads, b/a (R193)", FilterDesignTests.Run);
+            RunCase("DSP Lab - RC/RL/RLC HIL, Vivado Export & Verification, XFFT", DspLabTests.Run);
+            RunCase("The output rack (R212/SL-1)", OutputRackTests.Run);
+            RunCase("The speaker playback engine (R216/SL-2)", SpeakerPlaybackTests.Run);
+            Area("Oscilloscope");
+            RunCase("Quick phase common-frequency sine fit", ScopeQuickPhaseTests.Run);
+            RunCase("Scope", ScopeViewTests.Run);
+            RunCase("Trigger", TriggerTests.Run);
+            RunCase("Advanced triggers", AdvancedTriggerTests.Run);
+            RunCase("Digital triggers", DigitalTriggerTests.Run);
+            RunCase("Cursor math", CursorMathTests.Run);
+            RunCase("Display modes", DisplayModeTests.Run);
+            RunCase("DeepMeasure", DeepMeasureTests.Run);
+            RunCase("Deep memory", DeepMemoryTests.Run);
+            RunCase("Scope export", ScopeExportTests.Run);
+            RunCase("Math engine (E1.3)", MathEngineTests.Run);
+            RunCase("ERES offline block means and known discontinuities", EresFilterTests.Run);
+            RunCase("Measurements (E1.4)", MeasurementTests.Run);
+            RunCase("Waveform rules — trigger & search (E4.7)", WaveformRulesTests.Run);
+            RunCase("Scope triggers - streams, combo & zones (E4.7)", ScopeTriggerTests.Run);
+            RunCase("Zone trigger edge-case integrity (TRIG-Z38..Z45)", ZoneTriggerSafetyTests.Run);
+            RunCase("Search & Mark - events on the timeline (E4.7)", SearchAndMarkTests.Run);
+            RunCase("The mixed-signal view - one timebase (E4.7)", MixedSignalTests.Run);
+            RunCase("The measurement suite - thresholds, histograms, logging (E4.7)", MeasurementSuiteTests.Run);
+            RunCase("The S1 completion - rise/fall-time + delay-by-events (E4.7)", S1CompletionTests.Run);
+            RunCase("The trigger proof pack - the reference waveform + the golden fire table (E4.7)", TriggerProofTests.Run);
+            RunCase("Trigger feasibility diagnostics (F6)", TriggerFeasibilityTests.Run);
+            RunCase("Parts Vault — electronics inventory, SI parser, resistor bands & BOM", PartsVaultTests.Run);
+            RunCase("The trigger coupling - noise/HF reject (R180)", TriggerCouplingTests.Run);
+            RunCase("The mask actions (R186)", MaskActionTests.Run);
+            RunCase("The small debt ledger, closed - the mask log rides the session (R190)", DebtLedgerTests.Run);
+            RunCase("The measurement trend - per-cycle values vs index (R191)", TrendSeriesTests.Run);
+            RunCase("The DMM face - the always-on meter (R192)", DmmAnalysisTests.Run);
+            RunCase("The disk logger - long-duration CSV with rotation (R192)", DiskLoggerTests.Run);
+            RunCase("The mask library + run statistics (R194)", MaskLibraryTests.Run);
+            Area("FFT & spectrum");
+            RunCase("FFT", FftTests.Run);
+            RunCase("Welch PSD and known discontinuities", WelchPsdTests.Run);
+            RunCase("FFT editor", FftEditorTests.Run);
+            RunCase("FFTA native", FftaNativeTests.Run);
+            RunCase("STFT", FftStftTests.Run);
+            RunCase("STFT streaming", StftStreamerTests.Run);
+            RunCase("The acquisition provenance + spectrum eligibility (GPT-F05)", ProvenanceEligibilityTests.Run);
+            RunCase("The teardown state machine (GPT-F06)", TeardownChainTests.Run);
+            RunCase("The append point cap (GPT-F13)", AppendPointCapTests.Run);
+            RunCase("The finite rate guards (GPT-F10)", NumericGuardTests.Run);
+            RunCase("The custom window validation (GPT-F11)", StftWindowValidationTests.Run);
+            RunCase("The metrics status law (GPT-F12)", FftMetricsStatusTests.Run);
+            RunCase("The front-end provenance law (GPT-F14)", FrontEndProvenanceTests.Run);
+            RunCase("The lock meter (GPT-F15)", LockMeterTests.Run);
+            RunCase("The FFT/SFFT software parity (R240)", FftParityTests.Run);
+            RunCase("The FFT full-parity closing set (R241)", FftFullParityTests.Run);
+            RunCase("The board FFT readout guard (R711 / audit v2-5 C1)", BoardFftDcPocketTests.Run);
+            RunCase("The live decode window bound (R712 / audit v2-3 C1)", LiveWindowBoundTests.Run);
+            RunCase("Counted-warning ownership and the UART frame drop (R713 / audit v2-2 M-1, M-2)", CountedOwnershipTests.Run);
+            RunCase("What the product says it drew, measured and refused (R714/R715 / audit v2 C/M1, C/M3, C/M4, E/M8)", ReportedBudgetTests.Run);
+            RunCase("FFT export", FftExportTests.Run);
+            RunCase("Spectrum markers - prominence, deltas, hold (E4.7)", SpectrumMarkerTests.Run);
+            RunCase("The EMC pack - CISPR detectors, limit lines, channel math (E4.7)", EmcPackTests.Run);
+            RunCase("The average-hold trace function - the F-row closure (E4.7)", AverageHoldTests.Run);
+            RunCase("The spectrum presets - IP3, SNR, -3 dB width (R194)", SpectrumPresetsTests.Run);
+            RunCase("The distortion suite - THD+N, SINAD, SFDR, IMD (R195)", DistortionMetricsTests.Run);
+            RunCase("The Morlet scalogram (R196)", CwtTests.Run);
+            RunCase("The spectrum mask (R197)", SpectrumMaskTests.Run);
+            Area("Logic analyzer & decoders");
+            RunCase("Logic analyzer", LogicAnalyzerTests.Run);
+            RunCase("Agent v14 new LA regressions", AgentV14NewLogicTests.Run);
+            RunCase("Logic Analyzer board profile and stored width", LogicBoardProfileTests.Run);
+            RunCase("Gap length and the elapsed export axis (R647/B05)", GapAxisTests.Run);
+            RunCase("UART decoder", UartTests.Run);
+            RunCase("I2C decoder", I2cTests.Run);
+            RunCase("SPI decoder", SpiTests.Run);
+            RunCase("Pattern trigger", LogicTriggerTests.Run);
+            RunCase("Deep-record decode planner (R603)", DeepDecodeTests.Run);
+            RunCase("Digital wire: packed lanes and board decoders (R604)", DigitalWireTests.Run);
+            RunCase("Decoder fleet on the board (R605)", DecoderFleetTests.Run);
+            RunCase("Decode transport envelope (R606)", DecodeTransportTests.Run);
+            RunCase("Hardening/decoder fuzz", DecoderFuzzTests.Run);
+            RunCase("Protocols/search + auto-detect (E2.5)", ProtocolTests.Run);
+            RunCase("LA adoption - lane rules + measurements (E4.7)", LaneRulesTests.Run);
+            RunCase("Decoder wave 1 - Modbus + parallel bus (E4.7)", ModbusTests.Run);
+            RunCase("Decoder wave 1 - LIN + 1-Wire (E4.7)", LinOneWireTests.Run);
+            RunCase("Decoder wave 2 - I2S + Manchester + SMBus (E4.7)", DecoderWave2Tests.Run);
+            RunCase("Trigger-on-decode + console checksums (E4.7)", TriggerDecodeChecksumTests.Run);
+            RunCase("The LA session container (L9/R180)", LaSessionFileTests.Run);
+            RunCase("The decoder tail wave 1 - PS/2 + NEC-IR (R188)", DecoderTailTests.Run);
+            RunCase("The decoder tail wave 2 - DMX512 + JTAG (R189)", DecoderTail2Tests.Run);
+            RunCase("The I2C/SPI packet builders - the round trips (R196)", PacketPatternTests.Run);
+            Area("CAN bus");
+            RunCase("Can/DBC + decode (E4.3)", CanTests.Run);
+            RunCase("Can/DBC 64-bit and bounds", Can64Tests.Run);
+            RunCase("Can/DBC standard multiplexing", CanMultiplexTests.Run);
+            RunCase("Can/Event DB bridge (E4.3)", CanEventBridgeTests.Run);
+            RunCase("CAN from lanes - the wire-level bridge (E4.7)", CanWireTests.Run);
+            RunCase("CAN FD from lanes - the two-rate wire decoder (R192)", CanFdWireDecoderTests.Run);
+            Area("Power & machines");
+            RunCase("Power/AC analysis (E4.1)", PowerAnalysisTests.Run);
+            RunCase("Power/three-phase + Clarke-Park (E4.1)", PolyPhaseTests.Run);
+            RunCase("Power/efficiency (E4.1)", EfficiencyTests.Run);
+            RunCase("Power/Class C+D (E4.1)", PowerClassCDTests.Run);
+            RunCase("Motor/tach + orders (E4.2)", MotorTests.Run);
+            RunCase("Motor/order waterfall (E4.2)", MotorWaterfallTests.Run);
+            RunCase("The rainflow cycle count (R195)", RainflowTests.Run);
+            RunCase("Power/compliance gate (E4.1)", PowerComplianceTests.Run);
+            RunCase("Power/IoT profiler (E3.6)", PowerProfilerTests.Run);
+            RunCase("Power/manual switching-window integration", SwitchingPowerTests.Run);
+            RunCase("Power/AC cooperative cancellation", AcPowerCancellationTests.Run);
+            RunCase("Power/profiler cooperative cancellation and bounded trace", ProfilerCancellationTests.Run);
+            Area("Audio & acoustics");
+            RunCase("Audio/weighting + octave (E4.5)", AudioTests.Run);
+            RunCase("The WAV container - write + read (R193)", WavFileTests.Run);
+            RunCase("The room-acoustics metrics - Schroeder (R197)", RoomAcousticsTests.Run);
+            RunCase("The stepped-distortion campaign (R201)", SteppedDistortionTests.Run);
+            RunCase("The speech transmission index (R202)", SpeechIntelligibilityTests.Run);
+            RunCase("The Thiele-Small identification (R203)", ThieleSmallTests.Run);
+            RunCase("The Rub & Buzz detector (R204)", RubAndBuzzTests.Run);
+            Area("RF, modulation & FRA");
+            RunCase("The eye diagram + TIE jitter (S8/R183)", JitterAnalysisTests.Run);
+            RunCase("The FRA / Bode analyzer - the sine fit, gain and phase (R191)", FraAnalyzerTests.Run);
+            RunCase("Correlation, coherence and cepstrum (R193)", CorrelationMathTests.Run);
+            RunCase("The jitter decomposition - RJ/PJ split (R195)", JitterDecompositionTests.Run);
+            RunCase("The impedance math - RLC, V/I, the model readout (R196)", ImpedanceTests.Run);
+            RunCase("LCR divider transfer, conditioning and numeric range", ImpedanceDividerTests.Run);
+            RunCase("One-port Touchstone export from impedance", TouchstoneOnePortTests.Run);
+            RunCase("The digital modulation analysis (R200)", ModulationMathTests.Run);
+            RunCase("The PSK/APSK modulation families (R205)", PskApskTests.Run);
+            Area("Automation");
+            RunCase("Automation/SCPI engine (E2.4)", ScpiTests.Run);
+            RunCase("Pass/fail engine (E3.1)", PassFailTests.Run);
+            RunCase("Automation/test sequences (E3.2)", SequenceTests.Run);
+            RunCase("Automation/HTML report (E3.3)", ReportTests.Run);
+            RunCase("Automation/Python notebook (E3.4)", PythonNotebookTests.Run);
+#if NET10_0_OR_GREATER
+            RunCase("The script host - C# scripting over SCPI (E3.7)", delegate
+            {
+                SelfTest.Section("The script host - C# scripting over SCPI (E3.7)");
+                SelfTest.Check(true, "SKIPPED on net10.0 - the in-box CodeDom compiler does not exist on .NET; the Script Lab feature-flags off in migration stage A (docs/MIGRATION_NET10.md)");
+            });
+#else
+            RunCase("The script host - C# scripting over SCPI (E3.7)", ScriptHostTests.Run);
+#endif
+            RunCase("The send/expect wire steps - the C-row closure (E4.7)", SendExpectTests.Run);
+            RunCase("The expect-macros - captured responses as named values (C3/E4.7)", ExpectMacroTests.Run);
+            RunCase("The run-until campaign engine (R206)", RunUntilTests.Run);
+            RunCase("The mask run-until campaign (R207)", MaskRunCampaignTests.Run);
+            Area("Console & serial");
+            RunCase("Codec", CodecTests.Run);
+            RunCase("Send history", HistoryTests.Run);
+            RunCase("RxAggregator", AggregatorTests.Run);
+            RunCase("TerminalBuffer", BufferTests.Run);
+            RunCase("TerminalRenderer", RendererTests.Run);
+            RunCase("CommandButton", CommandButtonTests.Run);
+            RunCase("Profiles", ProfileTests.Run);
+            RunCase("Serial tap", SerialTapTests.Run);
+            RunCase("The frame dashboard - name=value channels (E4.7)", FrameDashboardTests.Run);
+            RunCase("The XMODEM file transfer over the console (C4/E4.7)", XmodemTests.Run);
+            Area("Capture & session");
+            RunCase("Capture", CaptureTests.Run);
+            RunCase("Analog capture gap metadata", CaptureGapLedgerTests.Run);
+            RunCase("Lazy capture reader integrity", LazyCaptureIntegrityTests.Run);
+            RunCase("Capture trigger seam integrity", FileTriggerIntegrityTests.Run);
+            RunCase("Capture reference read integrity", ReferenceReadIntegrityTests.Run);
+            RunCase("Capture snapshot read integrity", CaptureSnapshotIntegrityTests.Run);
+            RunCase("Reference lifecycle read integrity", ReferenceLifecycleIntegrityTests.Run);
+            RunCase("Capture seam-preserving trace projection", CaptureTraceProjectionTests.Run);
+            RunCase("Capture verified sparse envelope", CaptureSparseEnvelopeTests.Run);
+            RunCase("Capture pyramid safety", PyramidCaptureTests.Run);
+            RunCase("Capture pyramid lifecycle", PyramidSlotTests.Run);
+            RunCase("Capture pyramid query cancellation", PyramidQueryTests.Run);
+            RunCase("Capture pyramid snapshot integrity", PyramidIntegrityTests.Run);
+            RunCase("Capture file zoom selection", CaptureZoomRangeTests.Run);
+            RunCase("CAP-R1 replay integrity", FileReplayIntegrityTests.Run);
+            RunCase("CAP-A1 direct analysis integrity", AnalysisCaptureIntegrityTests.Run);
+            RunCase("CAP-M1 MSO file integrity", MsoFileIntegrityTests.Run);
+            RunCase("CAP-M2 MSO export integrity", MsoExportIntegrityTests.Run);
+            RunCase("CAP-M3 MSO numeric integrity", MsoNumericIntegrityTests.Run);
+            RunCase("CAP-M4 MSO timebase integrity", MsoTimebaseIntegrityTests.Run);
+            RunCase("Synthetic MSO domain and decoder index integrity", DerivedDomainAndTriggerIntegrityTests.Run);
+            RunCase("CAP-M5 MSO tap integrity", MsoTapIntegrityTests.Run);
+            RunCase("CAP-M6 Live MSO numeric integrity", MsoLiveNumericIntegrityTests.Run);
+            RunCase("CAP-M7 MSO depth planning", MsoDepthIntegrityTests.Run);
+            RunCase("CAP-M8 MSO single-shot output span", MsoOutputSpanIntegrityTests.Run);
+            RunCase("CAP-M9 MSO fresh request planning", MsoFreshCaptureIntegrityTests.Run);
+            RunCase("CaptureRecorder", CaptureRecorderTests.Run);
+            RunCase("Data/unified capture v2", UnifiedCaptureTests.Run);
+            RunCase("Data/event database (E1.2)", EventDatabaseTests.Run);
+            RunCase("Data/event timeline (E1.2)", TimelineModelTests.Run);
+            RunCase("Data/history store (E1.5)", HistoryStoreTests.Run);
+            RunCase("Data/segmented acquisition (E1.5)", SegmentedCollectorTests.Run);
+            RunCase("Data/session container (E1.6)", SessionFileTests.Run);
+            RunCase("Data/golden capture corpus (A2)", GoldenCorpusTests.Run);
+            RunCase("Exports/MATLAB mat (E3.5)", MatExportTests.Run);
+            RunCase("Scope session multi-stream logger", ScopeSessionLogTests.Run);
+            RunCase("Scope logger durability/dual-channel/FFT audit", ScopeSessionAuditTests.Run);
+            RunCase("Exports/VCD (E3.5)", VcdExportTests.Run);
+            Area("Platform & system");
+            RunCase("Enums", EnumTests.Run);
+            RunCase("ConfigStore", ConfigTests.Run);
+            RunCase("Stats", StatsTests.Run);
+            RunCase("Performance", PerformanceTests.Run);
+            RunCase("Workbench shell", WorkbenchTests.Run);
+            RunCase("UX foundation", UxFoundationTests.Run);
+            RunCase("Navigation model", NavigationModelTests.Run);
+            RunCase("Streams/EnvelopePyramid (snapshot index)", EnvelopePyramidTests.Run);
+            // R682 (F1): the live envelope index left its package and entered
+            // the product this round. Its 25 reference laws run here, beside
+            // the pyramid, exactly where the integration spec asked.
+            RunCase("Streams/LiveEnvelopeIndex (render-cost law)", LiveEnvelopeIndexTests.Run);
+            // R682 (F8 / X1): the flight recorder is the only instrument that
+            // can describe a NATIVE death, because it writes before the fault
+            // rather than after it. Its laws run here; the App installs it.
+            RunCase("Diagnostics/FlightRecorder (the black box)", FlightRecorderTests.Run);
+            RunCase("Streams/FrameCodec", FrameCodecTests.Run);
+            RunCase("Streams/StreamSimulator", StreamSimulatorTests.Run);
+            RunCase("Hardening/soak", SoakTests.Run);
+            RunCase("Hardening/error-proofing", ErrorProofingTests.Run);
+            RunCase("Hardening/responsiveness", ResponsivenessTests.Run);
+            RunCase("Hardening/accuracy audit", AccuracyTests.Run);
+            RunCase("Devices/acquisition border (E2.1)", DeviceBackendTests.Run);
+            RunCase("Devices/stream bridge (R115)", DeviceBridgeTests.Run);
+            RunCase("Devices/stream pump (R251m)", StreamPumpTests.Run);
+            RunCase("Devices/ADC sampling-time table (R278)", AdcSampleTimeTests.Run);
+            RunCase("Automation/SCPI over TCP (R282at-B24)", ScpiTcpTests.Run);
+            RunCase("Signal Lab/fault injection (R282at-B24)", FaultInjectionTests.Run);
+            RunCase("Oscilloscope/setup & hold trigger (R282at-B24)", SetupHoldTests.Run);
+            RunCase("Education/lab template + grader (E4.4)", EducationTests.Run);
+            RunCase("Education/lab report card (E4.4)", LabReportTests.Run);
+            RunCase("Lab Expansion/Phase A (LX-01..04, LX-07)", LabExpansionPhaseATests.Run);
+            RunCase("Lab Expansion/Phase B (LX-10..11)", LabExpansionPhaseBTests.Run);
+            RunCase("Lab Expansion/Phase C (LX-12, LX-13, LX-05)", LabExpansionPhaseCTests.Run);
+            RunCase("Lab Expansion/Phase D (LX-20..22)", LabExpansionPhaseDTests.Run);
+            RunCase("Lab Expansion/Phase E & F (LX-30, LX-06, LX-14)", LabExpansionPhaseEFTests.Run);
+            RunCase("The dock layout store (R180)", DockLayoutTests.Run);
+            RunCase("The multi-monitor containment math (R181)", ScreenMathTests.Run);
+            RunCase("The engineering unit formatter (R198)", EngineeringFormatTests.Run);
+            RunCase("The test-section map (R213)", TestSectionMapTests.Run);
+
+            // R113 (E2.2): the registered external sections (Licensing's
+            // policy suite, the transport wire device) run under the same
+            // per-case crash guard. R213: they declare their section too —
+            // the filter applies to them exactly as to the core cases.
+            List<ExternalCase> externals;
+            lock (ExternalGate)
+            {
+                externals = new List<ExternalCase>(Externals);
+            }
+            foreach (ExternalCase external in externals)
+            {
+                RunExternal(external.Name, external.Section, external.Run);
+            }
+
+            var result = new SelfTestResult
+            {
+                Passed = _passed,
+                Failed = _failed,
+                Failures = _failures,
+                SectionFilter = _sectionFilter,
+                SkippedCases = _skippedCases,
+                SectionsSeen = new List<string>(_sectionsSeen)
+            };
+            _log(new string('=', 60));
+            _log("Core self-test — Passed: " + _passed + "   Failed: " + _failed);
+            if (_sectionFilter != null)
+            {
+                _log("Section '" + _sectionFilter + "' — " +
+                    (_coreCasesSeen - _coreSkippedCases) + " of " + _coreCasesSeen +
+                    " core cases ran; skipped: " + _coreSkippedCases + " core + " +
+                    (_skippedCases - _coreSkippedCases) + " external" +
+                    " (the master run executes them all).");
+            }
+
+            // R213: the timing block — the slowest cases of THIS run.
+            // Measured data for any performance work, never a guess.
+            if (_caseTimings.Count > 0)
+            {
+                List<KeyValuePair<string, long>> slowest =
+                    new List<KeyValuePair<string, long>>(_caseTimings);
+                slowest.Sort(delegate(KeyValuePair<string, long> a, KeyValuePair<string, long> b)
+                {
+                    return b.Value.CompareTo(a.Value);
+                });
+                int shown = Math.Min(5, slowest.Count);
+                StringBuilder timing = new StringBuilder();
+                for (int i = 0; i < shown; i++)
+                {
+                    if (i > 0) timing.Append(" · ");
+                    timing.Append(slowest[i].Key).Append(" ").Append(slowest[i].Value).Append(" ms");
+                }
+                _log("Slowest cases: " + timing);
+            }
+            if (_failed > 0)
+            {
+                // R116d: the compact paste-back block (ENF directive — the
+                // full log costs more tokens than the answer needs).
+                _log(new string('=', 60));
+                _log("FAILURES (" + _failed + ") — copy this block back instead of the whole log");
+                foreach (string line in _failureLines) _log(line);
+                _log(new string('=', 60));
+            }
+            return result;
+        }
+
+        // ------------------------------------------------------------------
+        // Per-case isolation: one crashing case class must never hide the
+        // results of the sections after it.
+        // ------------------------------------------------------------------
+        private static void RunCase(string name, Action run)
+        {
+            // R213: registration ALWAYS happens (the section map is the
+            // inventory); execution follows the filter. A sectionless
+            // case fails loudly — it could never be filtered correctly.
+            if (_area.Length == 0)
+            {
+                Fail("UNCAUGHT — sectionless case: " + name,
+                    "every case must declare its workbench section (R213)");
+                return;
+            }
+            _coreCasesSeen++;
+            RegisterSection(_area);
+            if (_sectionFilter != null && _area != _sectionFilter)
+            {
+                _skippedCases++;
+                _coreSkippedCases++;
+                return;
+            }
+            Stopwatch watch = Stopwatch.StartNew();
+            try
+            {
+                run();
+            }
+            catch (Exception ex)
+            {
+                Fail("UNCAUGHT in " + name, ex.ToString());
+            }
+            finally
+            {
+                watch.Stop();
+                _caseTimings.Add(
+                    new KeyValuePair<string, long>(name, watch.ElapsedMilliseconds));
+            }
+        }
+
+        private static void RegisterSection(string area)
+        {
+            if (!_sectionsSeen.Contains(area)) _sectionsSeen.Add(area);
+            int count;
+            _casesPerSection.TryGetValue(area, out count);
+            _casesPerSection[area] = count + 1;
+        }
+
+        /// <summary>An external case: the same crash guard and filter, but
+        /// never part of the pinned CORE section map (hosts vary).</summary>
+        private static void RunExternal(string name, string section, Action run)
+        {
+            if (_sectionFilter != null && section != _sectionFilter)
+            {
+                _skippedCases++;
+                return;
+            }
+            Stopwatch watch = Stopwatch.StartNew();
+            try
+            {
+                run();
+            }
+            catch (Exception ex)
+            {
+                Fail("UNCAUGHT in " + name, ex.ToString());
+            }
+            finally
+            {
+                watch.Stop();
+                _caseTimings.Add(
+                    new KeyValuePair<string, long>(name, watch.ElapsedMilliseconds));
+            }
+        }
+
+        /// <summary>R213: declares the workbench section for the cases that
+        /// follow — the targeted run's filter key.</summary>
+        private static void Area(string name)
+        {
+            _area = name;
+        }
+
+        internal static List<string> SectionsSeenSnapshot()
+        {
+            return new List<string>(_sectionsSeen);
+        }
+
+        internal static string SectionFilterSnapshot()
+        {
+            return _sectionFilter;
+        }
+
+        internal static Dictionary<string, int> CasesPerSectionSnapshot()
+        {
+            return new Dictionary<string, int>(_casesPerSection);
+        }
+
+        // ------------------------------------------------------------------
+        // Assert helpers (same semantics as the former console Program)
+        // ------------------------------------------------------------------
+        public static void Check(bool condition, string name, string detail = null)
+        {
+            if (condition)
+            {
+                _passed++;
+                _log("  [PASS] " + name);
+            }
+            else
+            {
+                _failed++;
+                _failures.Add(name);
+                string line = "  [FAIL] " + name + (detail == null ? "" : " — " + detail);
+                _log(line);
+                RememberFailure(line);
+            }
+        }
+
+        public static void CheckEqual<T>(T expected, T actual, string name)
+        {
+            bool equal = EqualityComparer<T>.Default.Equals(expected, actual);
+            Check(equal, name, equal ? null : "expected <" + expected + "> got <" + actual + ">");
+        }
+
+        public static void CheckThrows<TException>(Action action, string name) where TException : Exception
+        {
+            try
+            {
+                action();
+                Check(false, name, "no exception thrown");
+            }
+            catch (TException)
+            {
+                Check(true, name);
+            }
+            catch (Exception ex)
+            {
+                Check(false, name, "wrong exception: " + ex.GetType().Name);
+            }
+        }
+
+        /// <summary>R57 (the bench compile-fix round): the BOOLEAN twin of
+        /// CheckThrows — for a guard FAMILY reported as ONE Check (the
+        /// && chain). Void cannot ride an operator: CheckThrows stays a
+        /// statement, this answers whether the guard threw, and the one
+        /// Check at the head of the chain carries the family's message.
+        /// The wrong-exception case returns false too (the family's Check
+        /// fails — the twin never swallows a wrong guard silently).</summary>
+        public static bool Throws<TException>(Action action) where TException : Exception
+        {
+            try
+            {
+                action();
+                return false;
+            }
+            catch (TException)
+            {
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        public static void Fail(string name, string detail)
+        {
+            _failed++;
+            _failures.Add(name);
+            string line = "  [FAIL] " + name + " — " + detail;
+            _log(line);
+            RememberFailure(line);
+        }
+
+        public static void Section(string title)
+        {
+            _section = title ?? "";
+            _log("");
+            _log("— " + title);
+        }
+
+        /// <summary>R116d: collect the failure line for the run-end block,
+        /// prefixed by its section header the first time it appears.</summary>
+        private static void RememberFailure(string line)
+        {
+            if (_failureBlockSection != _section)
+            {
+                _failureLines.Add("— " + _section);
+                _failureBlockSection = _section;
+            }
+            _failureLines.Add(line);
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // R213: THE TEST-SECTION MAP — the meta case pinning the targeted
+    // run's own integrity. It runs LAST (after every core case has
+    // registered): the seen-sections sequence must equal the canonical
+    // Sections array exactly, and every section carries at least one
+    // case. Structural pins — no magic counts that drift when cases are
+    // added.
+    // ------------------------------------------------------------------
+    internal static class TestSectionMapTests
+    {
+        public static void Run()
+        {
+            string filter = SelfTest.SectionFilterSnapshot();
+            List<string> seen = SelfTest.SectionsSeenSnapshot();
+            Dictionary<string, int> perSection = SelfTest.CasesPerSectionSnapshot();
+
+            if (filter == null)
+            {
+                // MASTER run: the seen sequence must equal the canonical
+                // array exactly, and every section carries cases.
+                bool order = seen.Count == SelfTest.Sections.Length;
+                if (order)
+                {
+                    for (int i = 0; i < seen.Count; i++)
+                    {
+                        if (seen[i] != SelfTest.Sections[i]) { order = false; break; }
+                    }
+                }
+                SelfTest.Check(order,
+                    "the run's section sequence equals the canonical Sections array");
+
+                bool populated = perSection.Count == SelfTest.Sections.Length;
+                for (int i = 0; populated && i < SelfTest.Sections.Length; i++)
+                {
+                    int count;
+                    if (!perSection.TryGetValue(SelfTest.Sections[i], out count) || count < 1)
+                    {
+                        populated = false;
+                    }
+                }
+                SelfTest.Check(populated,
+                    "every workbench section carries at least one case");
+            }
+            else
+            {
+                // TARGETED run: exactly the active section registered, and
+                // it carries at least one case (this very case included).
+                bool focused = seen.Count == 1 && seen[0] == filter;
+                SelfTest.Check(focused,
+                    "the targeted run registered exactly the section '" + filter + "'");
+
+                int count;
+                bool populated = perSection.TryGetValue(filter, out count) && count >= 1;
+                SelfTest.Check(populated,
+                    "the targeted section '" + filter + "' carried at least one case");
+            }
+        }
+    }
+}

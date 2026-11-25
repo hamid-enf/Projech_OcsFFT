@@ -1,0 +1,216 @@
+﻿<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Dialogs.SettingsDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Settings"
+        Width="580" Height="620"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Style="{DynamicResource WindowStyle}">
+    <DockPanel Margin="12">
+
+        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+            <Button Content="OK" Style="{StaticResource PrimaryButton}" MinWidth="92" Click="OnOk" />
+            <Button Content="Cancel" MinWidth="92" Margin="8,0,0,0" IsCancel="True" Click="OnCancel" />
+        </StackPanel>
+
+        <TabControl x:Name="Tabs">
+
+            <!-- ===================== Terminal ===================== -->
+            <TabItem Header="Terminal">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="2">
+                        <TextBlock Text="DISPLAY" Style="{StaticResource HeaderLabel}" Margin="0,4,0,8" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="200" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <Label Grid.Row="0" Content="Buffer size" />
+                            <ComboBox Grid.Row="0" x:Name="BufferCombo" HorizontalAlignment="Left" MinWidth="140"
+                                      ToolTip="How much captured data is kept in memory" />
+
+                            <Label Grid.Row="1" Content="Text encoding" />
+                            <ComboBox Grid.Row="1" x:Name="EncodingCombo" HorizontalAlignment="Left" MinWidth="140"
+                                      ToolTip="Decoding applied to received bytes" />
+
+                            <Label Grid.Row="2" Content="Hex bytes per line" />
+                            <TextBox Grid.Row="2" x:Name="HexPerLineBox" HorizontalAlignment="Left" Width="70" />
+
+                            <Label Grid.Row="3" Content="Terminal font size" />
+                            <TextBox Grid.Row="3" x:Name="TerminalFontBox" HorizontalAlignment="Left" Width="70" />
+
+                            <Label Grid.Row="4" Content="Timestamps" />
+                            <CheckBox Grid.Row="4" x:Name="TimestampCheck" VerticalAlignment="Center" />
+                        </Grid>
+
+                        <Separator Margin="0,14,0,10" />
+                        <TextBlock Text="BEHAVIOUR" Style="{StaticResource HeaderLabel}" Margin="0,0,0,8" />
+                        <StackPanel>
+                            <CheckBox x:Name="AutoScrollCheck" Content="Auto-scroll (pauses when you scroll up)" />
+                            <CheckBox x:Name="EchoCheck" Content="Echo transmitted text" Margin="0,8,0,0" />
+                        </StackPanel>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- ===================== Commands ===================== -->
+            <TabItem Header="Commands">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <Grid Margin="2">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="200" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <Label Grid.Row="0" Content="Button columns" />
+                        <ComboBox Grid.Row="0" x:Name="ColumnsCombo" HorizontalAlignment="Left" MinWidth="70" />
+
+                        <Label Grid.Row="1" Content="History limit" />
+                        <TextBox Grid.Row="1" x:Name="HistoryLimitBox" HorizontalAlignment="Left" Width="70" />
+
+                        <Label Grid.Row="2" Content="Confirm delete" />
+                        <CheckBox Grid.Row="2" x:Name="ConfirmDeleteCheck" VerticalAlignment="Center" />
+
+                        <Label Grid.Row="3" Content="Flash on send" />
+                        <CheckBox Grid.Row="3" x:Name="FlashCheck" VerticalAlignment="Center" />
+                    </Grid>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- ===================== Appearance ===================== -->
+            <TabItem Header="Appearance">
+                <Grid Margin="2">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="200" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <Label Grid.Row="0" Content="Theme" />
+                    <ComboBox Grid.Row="0" x:Name="ThemeCombo" HorizontalAlignment="Left" MinWidth="140">
+                        <ComboBoxItem Content="Dark" />
+                        <ComboBoxItem Content="Light" />
+                    </ComboBox>
+
+                    <Label Grid.Row="1" Content="UI font size" />
+                    <TextBox Grid.Row="1" x:Name="FontBox" HorizontalAlignment="Left" Width="70" />
+
+                    <!-- R84 (stage 7.6): touch mode — larger hit targets. -->
+                    <Label Grid.Row="2" Content="Touch mode" />
+                    <CheckBox Grid.Row="2" Grid.Column="1" x:Name="TouchCheck" VerticalAlignment="Center"
+                              Content="Larger hit targets for fingers — buttons, boxes and combos grow to 40 px" />
+
+                </Grid>
+            </TabItem>
+
+            <!-- ===================== Performance ===================== -->
+            <TabItem Header="Performance">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="2">
+
+                        <GroupBox Header="DETECTED HARDWARE">
+                            <TextBlock x:Name="HardwareText" TextWrapping="Wrap" FontSize="11.5" />
+                        </GroupBox>
+
+                        <GroupBox Header="PERFORMANCE PROFILE" Margin="0,10,0,0">
+                            <StackPanel>
+                                <TextBlock TextWrapping="Wrap" FontSize="11.5" Margin="0,0,0,10"
+                                           Foreground="{DynamicResource Brush.TextDim}"
+                                           Text="Controls how much machine power ENF Instrument Studio dedicates to rendering and data pumping. Auto picks a safe profile from the detected hardware; the manual tiers let you tune for a specific PC — from fanless industrial boxes to high-end workstations." />
+                                <RadioButton x:Name="PerfAuto" GroupName="Perf" Content="Auto (recommended)"
+                                             Margin="0,0,0,6" Checked="OnPerfChanged" />
+                                <RadioButton x:Name="PerfLow" GroupName="Perf" Content="Low — low-power / old PCs"
+                                             Margin="0,0,0,6" Checked="OnPerfChanged" />
+                                <RadioButton x:Name="PerfBalanced" GroupName="Perf" Content="Balanced — typical desktop"
+                                             Margin="0,0,0,6" Checked="OnPerfChanged" />
+                                <RadioButton x:Name="PerfHigh" GroupName="Perf" Content="High — strong multi-core"
+                                             Margin="0,0,0,6" Checked="OnPerfChanged" />
+                                <RadioButton x:Name="PerfMaximum" GroupName="Perf" Content="Maximum — workstation (manual only)"
+                                             Margin="0,0,0,10" Checked="OnPerfChanged" />
+                                <Border Background="{DynamicResource Brush.SurfaceAlt}"
+                                        BorderBrush="{DynamicResource Brush.Border}"
+                                        BorderThickness="1" CornerRadius="4" Padding="10,7">
+                                    <TextBlock x:Name="PerfDescription" TextWrapping="Wrap" FontSize="11.5" />
+                                </Border>
+                            </StackPanel>
+                        </GroupBox>
+
+                        <GroupBox Header="CHART RENDERER" Margin="0,10,0,0">
+                            <StackPanel>
+                                <CheckBox x:Name="SoftwareRenderCheck" VerticalAlignment="Center" Margin="0,0,0,6"
+                                          Content="Software renderer (GPU / VisualXccelerator off) — takes effect after restart"
+                                          ToolTip="The A/B switch for a marginal GPU: SciChart's HighQuality software renderer draws the charts on the CPU with consistent frame times. The startup log line 'SciChart renderer —' names the active mode." />
+                                <TextBlock Text="DirectX backend (GPU renderer):" Margin="0,4,0,2" />
+                                <ComboBox x:Name="RenderDirectXCombo" MinWidth="160" HorizontalAlignment="Left"
+                                          ToolTip="R251k: the engine A/B. The R251-j census proved the stall is the chart draw itself (dmax up to 506 ms); this picks the GPU backend — the Intel HD 530's D3D11 driver path is the prime suspect. Takes effect after restart; the startup log line 'SciChart engine backend —' names the actual mode.">
+                                    <ComboBoxItem Content="Auto-detect (default)" />
+                                    <ComboBoxItem Content="DirectX 9c" />
+                                    <ComboBoxItem Content="DirectX 11" />
+                                </ComboBox>
+                                <CheckBox x:Name="ForceGpuWaitCheck" VerticalAlignment="Center" Margin="0,8,0,6"
+                                          Content="Force wait for GPU (deterministic frame submission)"
+                                          ToolTip="The engine's documented lever for drivers that report GPU idle wrongly — a classic Intel iGPU stutter class. Slower per frame in exchange for determinism; the census's dmax decides whether this machine needs it. Takes effect after restart." />
+                                <TextBlock Text="Chart frame cap:" Margin="0,8,0,2" />
+                                <ComboBox x:Name="FrameCapCombo" MinWidth="160" HorizontalAlignment="Left"
+                                          ToolTip="R251l: caps the chart's redraw rate (SciChart's official MaxFrameRate). The R251-k A/B proved the ~500 ms draw stalls are backend-independent while the normal draw is nearly free — 30 FPS (a normal DSO refresh) halves the stall opportunities and the GPU load. Takes effect after restart; the startup log line 'SciChart chart frame cap —' names the active cap.">
+                                    <ComboBoxItem Content="Unlimited (default)" />
+                                    <ComboBoxItem Content="60 FPS" />
+                                    <ComboBoxItem Content="30 FPS" />
+                                    <ComboBoxItem Content="20 FPS" />
+                                </ComboBox>
+                                <TextBlock Text="Anti-aliasing:" Margin="0,8,0,2" />
+                                <CheckBox x:Name="FullscreenAaCheck" VerticalAlignment="Center" Margin="0,2,0,2"
+                                          Content="Fullscreen anti-aliasing (MSAA)"
+                                          ToolTip="R251n (the sharpness tax): the GPU multi-samples every pixel of the whole render target. On the HD 530 this multiplies the fragment load of every frame. Off = the DSO look, crisp thin traces. Takes effect after restart; the startup log line 'SciChart anti-aliasing —' names the engine's actual mode." />
+                                <CheckBox x:Name="SeriesAaCheck" VerticalAlignment="Center" Margin="0,2,0,6"
+                                          Content="Series anti-aliasing (line smoothing)"
+                                          ToolTip="R251n: the per-series line smoothing. Off = crisp, slightly jagged traces — exactly what a real DSO paints. Takes effect after restart." />
+                                <TextBlock TextWrapping="Wrap" FontSize="11.5"
+                                           Foreground="{DynamicResource Brush.TextDim}"
+                                           Text="The R251-j verdict: with the chart visible the draw itself ran up to 506 ms (dmax) while every app phase stayed small; with the chart hidden the app sat at 55-60 FPS instantly. These switches attack the draw path itself — try DirectX 9c first." />
+                            </StackPanel>
+                        </GroupBox>
+
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- ===================== Licensing ===================== -->
+            <TabItem Header="Licensing">
+                <StackPanel Margin="2">
+                    <GroupBox Header="LICENSING (FOUNDATION)">
+                        <StackPanel>
+                            <CheckBox x:Name="DevUnlockCheck"
+                                      Content="Development: unlock all features locally"
+                                      ToolTip="license.dev_unlock_all — must be OFF in release builds" />
+                            <TextBlock TextWrapping="Wrap" Margin="0,8,0,0" FontSize="11"
+                                       Foreground="{DynamicResource Brush.TextDim}"
+                                       Text="The commercial activation model (online / offline / hybrid) is being designed. This switch only affects the current machine and is stored in config.json." />
+                            <TextBlock x:Name="EditionInfo" Margin="0,10,0,0" FontSize="11.5" FontWeight="SemiBold" />
+                        </StackPanel>
+                    </GroupBox>
+                </StackPanel>
+            </TabItem>
+
+        </TabControl>
+    </DockPanel>
+</Window>

@@ -1,0 +1,18 @@
+VERSION ""
+
+NS_ :
+
+BS_:
+
+BU_: EEC SRC
+
+BO_ 2364539904 EEC1: 8 EEC
+ SG_ EngineTorque : 0|8@1+ (0.5,0) [0|100] "%" SRC
+ SG_ EngineSpeed : 24|16@1+ (0.125,0) [0|8031.875] "rpm" SRC
+ SG_ EngineState : 16|4@1+ (1,0) [0|15] "" SRC
+
+BO_ 123 MSGB: 8 SRC
+ SG_ BigEndianSig : 7|16@0+ (0.1,-10) [-100|100] "m/s" EEC
+ SG_ SignedSig : 40|16@1- (0.01,0) [-327.68|327.67] "deg" EEC
+
+VAL_ 2364539904 EngineState 0 "Off" 1 "Run" 15 "Fault" ;

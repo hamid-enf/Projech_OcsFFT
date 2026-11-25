@@ -1,0 +1,26 @@
+﻿<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Dialogs.KeyboardMapWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Keyboard map"
+        Width="560" SizeToContent="Height"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        Style="{DynamicResource WindowStyle}">
+    <!-- R181 (the free-SKU polish): the keyboard-first operation map —
+         one honest place that lists every shortcut the app ships. The
+         rows are built in code-behind from a single table, so the map
+         and the implementation live in the same round's review. -->
+    <StackPanel Margin="22">
+        <TextBlock Text="Keyboard map" FontSize="20" FontWeight="Bold"
+                   Foreground="{DynamicResource Brush.Accent}" />
+        <TextBlock Text="Keyboard-first operation — the hands stay on the keys."
+                   FontSize="12" Margin="0,4,0,12"
+                   Foreground="{DynamicResource Brush.TextDim}" />
+        <ScrollViewer MaxHeight="420" VerticalScrollBarVisibility="Auto">
+            <StackPanel x:Name="Rows" />
+        </ScrollViewer>
+        <Button Content="Close" HorizontalAlignment="Right" MinWidth="90" Margin="0,16,0,0"
+                IsCancel="True" Click="OnClose" />
+    </StackPanel>
+</Window>

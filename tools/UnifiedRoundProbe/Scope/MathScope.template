@@ -1,0 +1,41 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using Enf.OcsFFT.Core.Capture;
+using Enf.OcsFFT.Core.Signals;
+
+namespace LazyCaptureProbe
+{
+    // The two methods and notice aggregator below are extracted from the
+    // real Scope window. All controls are doubles; no WPF runs here.
+    internal sealed class MathScopeHarness
+    {
+        internal sealed class ChartDouble
+        {
+            internal int Draws, Clears;
+            internal double[] Last;
+            public void ClearLine(int line) { if (line == 5) { Clears++; Last = null; } }
+            public void SetLineData(int line, double[] values, double fs, double t0, int limit)
+            { if (line == 5) { Draws++; Last = values; } }
+        }
+        internal readonly ChartDouble ScopeChart = new ChartDouble();
+        internal readonly FakeProfile _profile = new FakeProfile();
+        internal readonly FakeText ConfigHint = new FakeText(), CaptureTraceHint = new FakeText();
+        internal string _mathFormula = "CH1 * 2", _mathTraceNote, _fileTraceNote, _refDisplayNote, _zoomTraceNote;
+        internal bool _running, _triggerMode, _deepWindowFullRate, _zoomOn;
+        internal readonly double[][] _deepWindow = new double[2][];
+        internal CaptureData _loadedCapture;
+        internal double[] _deepWindowFileSamples;
+        internal double _deepWindowFileRate, _activeSampleRate, _lastWindowT0, FakeMathVdiv = 1, FakeMathPosition;
+        internal long _deepWindowFileStart, _loadedBigCount;
+        internal string _loadedBigPath;
+        internal Action AfterEvaluation;
+        private bool IsLazyFileCapture { get { return _loadedBigPath != null && _loadedCapture != null && _loadedCapture.Samples == null; } }
+        private double MathVdivOf() { return FakeMathVdiv; }
+        private double MathPositionOf() { return FakeMathPosition; }
+        private double MathXPosSeconds() { return 0; }
+        internal void Draw() { DrawMath(); }
+        internal void RefreshNotice() { UpdateTraceNotices(); }
+%METHODS%
+    }
+}

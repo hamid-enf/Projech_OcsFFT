@@ -1,0 +1,126 @@
+<!-- =====================================================================
+     Enf.OcsFFT · App / Views / PatternOutWindow.xaml
+     ·····································································
+     R169 (Epoch 4.7, gap G12): THE DIGITAL PATTERN OUTPUT — the 16-lane
+     PatternGenerator as a first-class instrument, and THE 2.6 BRIDGE
+     REHEARSAL: serial-stream playback is the digital sibling of the H7's
+     DAC arbitrary-playback role.
+
+     R169c (ENF's catches): (1) the hex words now REACT INSTANTLY —
+     loading any table (Enter / Set table / quick fill / Frame as UART)
+     draws one full pass in the chart immediately, before Run; (2) short
+     labels with generous spacing (the long inline hints moved to
+     ToolTips) — no more cramped, overlapping rows.
+     ===================================================================== -->
+<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.PatternOutWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting"
+        Title="Pattern Out — 16-lane digital output"
+        Width="1020" Height="680"
+        WindowStartupLocation="CenterOwner"
+        Style="{DynamicResource WindowStyle}">
+    <Grid Margin="12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- the hex word table row -->
+        <Grid Grid.Row="0" Margin="0,0,0,12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="Hex words:" VerticalAlignment="Center" />
+            <TextBox x:Name="HexBox" Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center"
+                     Text="0001 0002 0004 0008"
+                     ToolTip="Each word is ONE time step of the 16-bit bus (bit k = lane Dk).&#10;Enter or Set table applies it — the chart previews one full pass instantly." />
+            <Button x:Name="SetTableButton" Grid.Column="2" Content="Set table" MinWidth="88" Margin="12,0,0,0" Click="OnSetTable" />
+            <Button x:Name="WalkingButton" Grid.Column="3" Content="Walking one 16" MinWidth="116" Margin="10,0,0,0" Click="OnWalkingOne" />
+            <Button x:Name="CounterButton" Grid.Column="4" Content="Counter 16" MinWidth="96" Margin="10,0,0,0" Click="OnCounter" />
+            <Button Grid.Column="5" Content="74HC163 / FSM 101 (AC1)" MinWidth="148" Margin="10,0,0,0" Click="OnLoadPatternAc1Counter" />
+        </Grid>
+
+        <!-- the serial row -->
+        <Grid Grid.Row="1" Margin="0,0,0,12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="Serial text:" VerticalAlignment="Center" />
+            <TextBox x:Name="SerialTextBox" Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center" Text="ENF"
+                     ToolTip="Enter or Frame as UART turns the text into the UART wire (start bit, LSB-first data, stop bit).&#10;The exact words our own Logic Analyzer + UART decoder decode back." />
+            <TextBlock Grid.Column="2" Text="Samples/bit:" VerticalAlignment="Center" Margin="16,0,0,0" />
+            <TextBox x:Name="SpbBox" Grid.Column="3" Width="56" Margin="8,0,0,0" VerticalAlignment="Center" Text="10" />
+            <Button x:Name="FrameButton" Grid.Column="4" Content="Frame as UART" MinWidth="116" Margin="12,0,0,0" Click="OnFrameAsUart" />
+        </Grid>
+
+        <!-- R196 (B7): the protocol packet row — the I2C/SPI builders.
+             The bytes are hex ("A0 12 34"); the I2C first byte is the
+             ADDRESS byte (7-bit address << 1 | R/W). The builders emit
+             lane words the SAME decoders the Logic Analyzer runs decode
+             back — the round trips are pinned in the self-tests. -->
+        <Grid Grid.Row="2" Margin="0,0,0,12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="I2C bytes:" VerticalAlignment="Center"
+                       ToolTip="Hex, the FIRST byte is the address byte (7-bit address &lt;&lt; 1 | R/W), e.g. A0 = 0x50 write. Built on SCL = D0, SDA = D1; the ACK slot is driven low (an acknowledging slave)." />
+            <TextBox x:Name="I2cBytesBox" Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center" Text="A0 12 34"
+                     FontFamily="Consolas"
+                     ToolTip="Hex, the FIRST byte is the address byte (7-bit address &lt;&lt; 1 | R/W), e.g. A0 = 0x50 write. Built on SCL = D0, SDA = D1; the ACK slot is driven low (an acknowledging slave)." />
+            <Button Grid.Column="2" Content="Frame as I2C" MinWidth="104" Margin="12,0,0,0" Click="OnFrameAsI2c" />
+            <TextBlock Grid.Column="3" Text="SPI bytes:" VerticalAlignment="Center" Margin="16,0,0,0"
+                       ToolTip="Hex data bytes, MSB first, mode 0 (CPOL 0, CPHA 0). Built on SCLK = D0, MOSI = D1, CS = D2 (active low)." />
+            <TextBox x:Name="SpiBytesBox" Grid.Column="4" Margin="10,0,0,0" VerticalAlignment="Center" Text="DE AD" Width="90"
+                     FontFamily="Consolas"
+                     ToolTip="Hex data bytes, MSB first, mode 0 (CPOL 0, CPHA 0). Built on SCLK = D0, MOSI = D1, CS = D2 (active low)." />
+            <Button Grid.Column="5" Content="Frame as SPI" MinWidth="104" Margin="12,0,0,0" Click="OnFrameAsSpi" />
+        </Grid>
+
+        <!-- the play row -->
+        <Grid Grid.Row="3" Margin="0,0,0,12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="Word rate (Hz):" VerticalAlignment="Center"
+                       ToolTip="Bus words per second — the output timebase (the digital sibling of the AWG sample rate).&#10;For a UART-framed table: baud = word rate / samples per bit.&#10;Enter applies a new rate mid-run (an honest restart)." />
+            <TextBox x:Name="RateBox" Grid.Column="1" Width="110" Margin="10,0,0,0" VerticalAlignment="Center" Text="1000000" />
+            <CheckBox x:Name="LoopCheck" Grid.Column="2" Content="Loop" IsChecked="True" Margin="18,0,0,0" VerticalAlignment="Center" />
+            <Button x:Name="RunButton" Grid.Column="3" Content="Run" MinWidth="96" Margin="18,0,0,0" Click="OnRunStop" />
+            <TextBlock Grid.Column="4" Text="Enter applies · a loaded table previews instantly in the chart"
+                       Margin="18,0,0,0" VerticalAlignment="Center"
+                       Foreground="{DynamicResource Brush.TextFaint}" />
+        </Grid>
+
+        <!-- the lanes -->
+        <charting:DigitalLaneChart x:Name="LaneChart" Grid.Row="4" MinHeight="220" />
+
+        <!-- the status -->
+        <TextBlock x:Name="StatusText" Grid.Row="5" Margin="0,10,0,0"
+                   Foreground="{DynamicResource Brush.TextDim}"
+                   Text="no table loaded — set a hex table, quick-fill one, or frame serial text as UART" />
+    </Grid>
+</Window>

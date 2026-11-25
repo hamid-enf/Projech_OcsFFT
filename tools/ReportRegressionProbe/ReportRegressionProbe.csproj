@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>7.3</LangVersion>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <!-- The fake UI fixture has its own Main and is compiled separately. -->
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Program.cs" />
+    <Compile Include="SequenceSupport.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/NumericGuard.cs" Link="Core/NumericGuard.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Signals/SignalGenerator.cs" Link="Core/SignalGenerator.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Signals/PrbsGenerator.cs" Link="Core/PrbsGenerator.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Signals/ModulationMath.cs" Link="Core/ModulationMath.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Signals/IqSignal.cs" Link="Core/IqSignal.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Signals/FaultInjection.cs" Link="Core/FaultInjection.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Signals/ArbEditStack.cs" Link="Core/ArbEditStack.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Signals/SequenceSource.cs" Link="Core/SequenceSource.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Signals/ExpressionEvaluator.cs" Link="Core/ExpressionEvaluator.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Signals/SignalTableParser.cs" Link="Core/SignalTableParser.cs" />
+  </ItemGroup>
+</Project>

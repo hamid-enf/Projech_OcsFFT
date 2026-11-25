@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net472</TargetFramework><LangVersion>7.3</LangVersion></PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../OcsFFT_Solution/src/OcsFFT.Core/OcsFFT.Core.csproj" />
+    <Compile Include="../../../OcsFFT_Solution/src/OcsFFT.App/Services/ScopeTapHub.cs" Link="ScopeTapHub.cs" />
+    <Compile Include="../../MsoLiveRetryPerfProbe/Methods.generated.cs" Link="Methods.generated.cs" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,41 @@
+﻿<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Dialogs.ProfileDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Profiles"
+        Width="560" Height="420"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Style="{DynamicResource WindowStyle}">
+    <DockPanel Margin="12">
+        <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,8"
+                   Foreground="{DynamicResource Brush.TextDim}"
+                   Text="Each profile owns its command buttons, serial settings and send history. Switching profiles swaps the whole working context." />
+
+        <StackPanel DockPanel.Dock="Right" Margin="10,0,0,0" Width="120">
+            <Button Content="New…" Click="OnNew" />
+            <Button Content="Rename…" Margin="0,6,0,0" Click="OnRename" />
+            <Button Content="Duplicate" Margin="0,6,0,0" Click="OnDuplicate" />
+            <Button Content="Delete" Margin="0,6,0,0" Click="OnDelete" />
+            <Separator />
+            <Button Content="Set active" Click="OnSetActive" />
+            <Button Content="Close" Margin="0,6,0,0" IsCancel="True" Click="OnClose" />
+        </StackPanel>
+
+        <ListBox x:Name="ProfileList"
+                 HorizontalContentAlignment="Stretch"
+                 SelectionMode="Single"
+                 MouseDoubleClick="OnListDoubleClick">
+            <ListBox.ItemTemplate>
+                <DataTemplate>
+                    <StackPanel Margin="2">
+                        <TextBlock Text="{Binding Path=Name}" FontWeight="SemiBold" />
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="{Binding Path=SubTitle}" FontSize="11"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                        </StackPanel>
+                    </StackPanel>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+    </DockPanel>
+</Window>

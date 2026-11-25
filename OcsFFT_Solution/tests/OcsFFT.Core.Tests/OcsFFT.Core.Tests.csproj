@@ -1,0 +1,25 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net472</TargetFramework>
+    <RootNamespace>Enf.OcsFFT.Core.Tests</RootNamespace>
+    <AssemblyName>Enf.OcsFFT.Core.Tests</AssemblyName>
+    <LangVersion>7.3</LangVersion>
+    <Deterministic>true</Deterministic>
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+    <Company>ENF</Company>
+    <Product>ENF Instrument Studio</Product>
+    <Copyright>Copyright © ENF 2026</Copyright>
+    <Version>0.1.0</Version>
+    <AssemblyTitle>ENF Instrument Studio — core test suite</AssemblyTitle>
+    <Description>Dependency-free console test runner for the non-UI layers of ENF Instrument Studio (mirrors the spirit of the 411-test Python suite). Run the built exe; exit code 0 = all green.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\OcsFFT.Core\OcsFFT.Core.csproj" />
+    <ProjectReference Include="..\..\src\OcsFFT.Transport\OcsFFT.Transport.csproj" />
+    <ProjectReference Include="..\..\src\OcsFFT.Licensing\OcsFFT.Licensing.csproj" />
+  </ItemGroup>
+
+</Project>

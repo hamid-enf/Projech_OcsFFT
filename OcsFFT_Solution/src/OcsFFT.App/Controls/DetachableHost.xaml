@@ -1,0 +1,21 @@
+﻿<UserControl x:Class="Enf.OcsFFT.App.Controls.DetachableHost"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Stage 7.0: the detachable chart host (the WaveForms separate-window
+         pattern). The detach grip moves the hosted content into its own
+         resizable window; closing that window docks it back. State machine:
+         Core DetachModel (guarded, mirror70-verified). -->
+    <Grid>
+        <ContentPresenter x:Name="HostSlot" />
+        <Button x:Name="DetachButton" Width="44" Height="34" Margin="6,6,0,0"
+                HorizontalAlignment="Left" VerticalAlignment="Top" Panel.ZIndex="2"
+                Click="OnDetach" Content="⤢" FontSize="14"
+                Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}"
+                BorderBrush="{DynamicResource Brush.Border}"
+                ToolTip="Detach the chart into its own window (close it to redock)" />
+        <TextBlock x:Name="DetachedHint" Visibility="Collapsed" HorizontalAlignment="Center"
+                   VerticalAlignment="Center" FontSize="12" Margin="20,0,20,0" TextWrapping="Wrap"
+                   Foreground="{DynamicResource Brush.TextDim}"
+                   Text="Chart detached — close the floating window to dock it back here." />
+    </Grid>
+</UserControl>

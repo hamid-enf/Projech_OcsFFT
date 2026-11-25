@@ -1,0 +1,2042 @@
+﻿<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.OscilloscopeWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting"
+        xmlns:controls="clr-namespace:Enf.OcsFFT.App.Controls"
+        Title="ENF Instrument Studio — Oscilloscope"
+        Width="1240" Height="800" MinWidth="1024" MinHeight="640"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="True"
+        Style="{DynamicResource WindowStyle}">
+    <!-- Phase 4 analog instrument. Stage 2 adds the real-scope controls:
+         rolling vs TRIGGERED acquisition (edge trigger on one channel,
+         windows cut from every channel's real stream, aligned), manual
+         timebase (s/div, 10-division window) and per-channel vertical
+         scale (V/div + position, 8-division graticule), plus .enfcap
+         replay into this view. Sources remain declared synthetic test
+         signals until the hardware transport exists (Phase 7, last).
+
+         Chart line colours are fixed in SimpleLineChart (CH1 orange,
+         CH2 cyan — the R253 two-channel law)). Source config edits while
+         running restart acquisition (probe-rewire semantics); V/div and
+         position apply live. -->
+    <DockPanel Margin="10">
+
+        <!-- ======================= Command strip (compact grouped toolbar) ======================= -->
+        <Border DockPanel.Dock="Top" Margin="0,0,0,6" Padding="6,4"
+                Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}"
+                BorderThickness="1" CornerRadius="4">
+            <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Button x:Name="OptionsPanelToggle" MinWidth="92" MinHeight="28" Padding="8,2" Click="OnToggleOptionsPanel"
+                        Content="&#9776; Options" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}"
+                        ToolTip="Show / hide the options panel (channels · trigger · measurements). The chart keeps the whole window." />
+                <Button x:Name="AcqPanelToggle" MinWidth="104" MinHeight="28" Padding="8,2" Margin="5,0,0,0" Click="OnToggleAcqPanel"
+                        Content="&#9881; Horizontal &#9662;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}"
+                        ToolTip="Show / hide the acquisition deck (timebase knob, run controls, display mode)." />
+                <!-- R68: dock the options panel to any of the four sides -->
+                <TextBlock Text="Dock:" VerticalAlignment="Center" Margin="8,0,3,0" FontSize="11"
+                           Foreground="{DynamicResource Brush.TextDim}" />
+                <Button x:Name="DockLeftButton" MinWidth="28" MinHeight="28" Padding="4,2" Click="OnDockPanelLeft"
+                        Content="&#9664;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}"
+                        ToolTip="Dock the options panel LEFT." />
+                <Button x:Name="DockRightButton" MinWidth="28" MinHeight="28" Padding="4,2" Margin="2,0,0,0" Click="OnDockPanelRight"
+                        Content="&#9654;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}"
+                        ToolTip="Dock the options panel RIGHT." />
+                <Button x:Name="DockTopButton" MinWidth="28" MinHeight="28" Padding="4,2" Margin="2,0,0,0" Click="OnDockPanelTop"
+                        Content="&#9650;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}"
+                        ToolTip="Dock the options panel TOP." />
+                <Button x:Name="DockBottomButton" MinWidth="28" MinHeight="28" Padding="4,2" Margin="2,0,0,0" Click="OnDockPanelBottom"
+                        Content="&#9660;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}"
+                        ToolTip="Dock the options panel BOTTOM." />
+
+                <Border Width="1" Height="20" Background="{DynamicResource Brush.Border}" Margin="8,0" VerticalAlignment="Center" />
+
+                <ToggleButton x:Name="QuickMuteRenderToggle" MinHeight="28" Padding="10,2" Click="OnQuickMuteRenderToggle"
+                              IsChecked="True" FontWeight="SemiBold" FontSize="11.5"
+                              ToolTip="Toggle chart rendering ON/OFF (Data-Only Mode when unchecked/OFF): keeps acquisition, ScopeTapHub streams, recording, and measurements active while hiding Y-T / X-Y / Persistence / Zoom rendering to save FPS.">
+                    <TextBlock x:Name="QuickMuteRenderLabel" Text="Chart Render: ON" />
+                </ToggleButton>
+                <Button x:Name="CalJumpButton" MinHeight="28" Padding="8,2" Margin="6,0,0,0" Click="OnJumpToCalibration"
+                        Content="UNCAL · 3.300V NOM" FontFamily="Consolas" FontSize="11" FontWeight="SemiBold"
+                        Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}"
+                        ToolTip="Hardware Metrology Calibration status — click to open the VREFINT / 2-Point / .enfcal Calibration Studio." />
+
+                <Border Width="1" Height="20" Background="{DynamicResource Brush.Border}" Margin="8,0" VerticalAlignment="Center" />
+
+                <CheckBox x:Name="Aa3TwinCheck" Content="Offline Twin" IsChecked="True" VerticalAlignment="Center" Foreground="{DynamicResource Brush.Text}" FontSize="11" />
+                <CheckBox x:Name="Aa3FaultCheck" Content="Fault" VerticalAlignment="Center" Margin="6,0,0,0" Foreground="{DynamicResource Brush.Text}" FontSize="11" />
+                <Button Content="IEEE 181 Twin (AA3)" MinHeight="28" Padding="8,2" Margin="6,0,0,0" Click="OnRunOscAa3Twin"
+                        Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" FontSize="11" />
+                <Button Content="10X Probe Comp (AB3)" MinHeight="28" Padding="8,2" Margin="4,0,0,0" Click="OnRunOscAb3ProbeComp" FontSize="11" />
+            </WrapPanel>
+        </Border>
+
+        <!-- ======================= Acquisition deck (collapsible, compact layout) ======================= -->
+        <GroupBox x:Name="AcqPanel" DockPanel.Dock="Top" Header="HORIZONTAL / ACQUISITION" Padding="6,4">
+            <DockPanel>
+                <!-- Left column: s/div + Display + Recorder -->
+                <Border DockPanel.Dock="Left" Margin="0,0,10,0" VerticalAlignment="Top"
+                        Background="#AA232329" BorderBrush="#FF3A3A42" BorderThickness="1"
+                        CornerRadius="6" Padding="12,6,12,8">
+                    <StackPanel Width="220">
+                        <StackPanel>
+                            <TextBlock Text="TIME / DIV · 10 divisions" FontSize="11" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <TextBlock x:Name="SdivReadout" Text="200 µs/div" FontSize="11"
+                                       FontFamily="Consolas" TextWrapping="Wrap" Margin="0,3,0,0"
+                                       Foreground="{DynamicResource Brush.Text}" />
+                        </StackPanel>
+                        <Slider x:Name="SdivSlider" Minimum="0" Maximum="21" Value="10"
+                                IsSnapToTickEnabled="True" TickFrequency="1" TickPlacement="BottomRight"
+                                Margin="0,5,0,0" ToolTip="1-2-5 ladder: 100 ns/div to 1 s/div. Below the sample resolution the readout reports the real 2-sample floor; no synthetic ADC bandwidth is implied." />
+                        <TextBlock Text="DISPLAY &amp; RENDER" FontSize="10.5" Margin="0,6,0,2"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                        <UniformGrid Columns="2">
+                            <Button x:Name="TrendButton" Content="Trend Vpp" Margin="0,0,3,3" Padding="4,2" FontSize="11" Click="OnTrendToggle"
+                                    ToolTip="Vpp over the last 512 triggered records or rolling drain ticks, on a separate observation-index chart for the first active channel." />
+                            <Button x:Name="RefAButton" Content="Ref A" Margin="3,0,0,3" Padding="4,2" FontSize="11" Click="OnRefACycle"
+                                    ToolTip="Cycle: off -> store+show the frozen window -> live minus reference (the sample-aligned difference). Line 6." />
+                            <Button x:Name="ZoomButton" Content="Zoom A–B" Margin="0,0,3,3" Padding="4,2" FontSize="11" Click="OnZoomToggle"
+                                    ToolTip="The magnified A-B cursor span (or the window's centre quarter) at FULL sample rate from the deep buffer." />
+                            <CheckBox x:Name="AutoScaleCheck" Content="Auto Y" IsChecked="False"
+                                      Margin="3,2,0,3" VerticalAlignment="Center" FontSize="11"
+                                      Checked="OnAutoScaleChanged" Unchecked="OnAutoScaleChanged"
+                                      ToolTip="Hand the Y axis to the chart: it follows the data instead of the fixed 8-division graticule." />
+                            <CheckBox x:Name="OverviewCheck" Content="Overview" IsChecked="False" Margin="0,2,3,0"
+                                      VerticalAlignment="Center" FontSize="11" Checked="OnOverviewToggled" Unchecked="OnOverviewToggled"
+                                      ToolTip="The mini capture-overview strip under the chart (default OFF for max FPS). Check to show it." />
+                            <CheckBox x:Name="ChartRenderCheck" Content="Chart render" IsChecked="True" Margin="3,2,0,0"
+                                      VerticalAlignment="Center" FontSize="11" Checked="OnChartRenderToggled" Unchecked="OnChartRenderToggled"
+                                      ToolTip="Enable/disable chart rendering (default ON). Uncheck for Data-Only mode: acquisition, ScopeTapHub streams, recording, and measurements stay active while chart FPS overhead is eliminated." />
+                        </UniformGrid>
+                    </StackPanel>
+                </Border>
+                <!-- Right deck: compact stacked rows -->
+                <StackPanel Margin="0">
+                    <!-- Row 1: Run / Acquisition / Detect / Sinc -->
+                    <WrapPanel Orientation="Horizontal" Margin="0,0,0,4">
+                        <Button x:Name="RunButton" Content="Run" MinWidth="74" Padding="8,2" Click="OnRunStop"
+                                ToolTip="Run / Stop — shortcut: Space" />
+                        <Button x:Name="SingleButton" Content="Single" MinWidth="58" Padding="6,2" Margin="4,0,0,0" Click="OnSingle"
+                                ToolTip="Single acquisition — shortcut: S" />
+                        <Button Content="Clear" MinWidth="52" Padding="6,2" Margin="4,0,0,0" Click="OnClear" />
+                        <Button x:Name="HoldButton" Content="Hold" MinWidth="52" Padding="6,2" Margin="4,0,0,0" Click="OnDisplayHold"
+                                ToolTip="Freeze the display while acquisition continues into the record." />
+                        <Button x:Name="AutoSetButton" Content="Auto-set" MinWidth="66" Padding="6,2" Margin="4,0,0,0"
+                                VerticalAlignment="Center" Click="OnAutoSet"
+                                ToolTip="Fit V/div + position of every enabled channel to its live values. Shortcut: A" />
+                        <Button x:Name="FullAutoSetButton" Content="Full auto-set" MinWidth="84" Padding="6,2" Margin="4,0,0,0"
+                                VerticalAlignment="Center" Click="OnFullAutoSet"
+                                ToolTip="Bench AUTOSET: V/div, position, TIME/DIV and 50% trigger level." />
+                        <TextBlock Text="Mode:" VerticalAlignment="Center" Margin="10,0,4,0" FontSize="11" Foreground="{DynamicResource Brush.TextDim}" />
+                        <ComboBox x:Name="ModeCombo" MinWidth="136" SelectedIndex="0" SelectionChanged="OnAcquisitionConfigChanged" FontSize="11">
+                            <ComboBoxItem Content="Rolling (free run)" />
+                            <ComboBoxItem Content="Triggered" />
+                            <ComboBoxItem Content="Triggered (auto)" />
+                        </ComboBox>
+                        <TextBlock Text="Detect:" VerticalAlignment="Center" Margin="8,0,4,0" FontSize="11"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                        <ComboBox x:Name="DetectCombo" MinWidth="92" SelectedIndex="0" SelectionChanged="OnDetectModeChanged" FontSize="11"
+                              ToolTip="Sample, Peak detect, Hi-Res, Average (EMA), or Envelope.">
+                            <ComboBoxItem Content="Sample" />
+                            <ComboBoxItem Content="Peak detect" />
+                            <ComboBoxItem Content="Hi-Res" />
+                            <ComboBoxItem Content="Average" />
+                            <ComboBoxItem Content="Envelope" />
+                        </ComboBox>
+                        <TextBox x:Name="AvgCountBox" Width="40" Margin="4,0,0,0" Text="16" TextChanged="OnDetectModeChanged" FontSize="11"
+                             ToolTip="Average/Envelope N (2..512)." />
+                        <TextBlock Text="Sinc:" VerticalAlignment="Center" Margin="8,0,4,0" FontSize="11"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                        <ComboBox x:Name="SincCombo" MinWidth="50" SelectedIndex="0" SelectionChanged="OnSincChanged" FontSize="11"
+                                  IsEnabled="False" ToolTip="Unavailable: the native chart does not implement sinc reconstruction.">
+                            <ComboBoxItem Content="Off" />
+                            <ComboBoxItem Content="×2" />
+                            <ComboBoxItem Content="×4" />
+                            <ComboBoxItem Content="×8" />
+                        </ComboBox>
+                    </WrapPanel>
+
+                    <!-- Row 2: ADC / Wire XFER / Memory / Display Mode -->
+                    <Border Background="#55232329" BorderBrush="#FF3A3A42" BorderThickness="1" CornerRadius="4" Padding="6,3" Margin="0,0,0,4">
+                        <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="ADC:" VerticalAlignment="Center" Margin="0,0,4,0" FontSize="11"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <ComboBox x:Name="AdcResolutionCombo" MinWidth="66" SelectedIndex="4" SelectionChanged="OnAdcResolutionChanged" FontSize="11"
+                                      ToolTip="ADC resolution (8/10/12/14/16 bits). Once the STM32 board is connected, Advanced ADC · SMP (Auto / Manual) appears immediately below this row.">
+                                <ComboBoxItem Content="8 bit" />
+                                <ComboBoxItem Content="10 bit" />
+                                <ComboBoxItem Content="12 bit" />
+                                <ComboBoxItem Content="14 bit" />
+                                <ComboBoxItem Content="16 bit" />
+                            </ComboBox>
+                            <Border x:Name="AdcPendingBadge" Visibility="Collapsed" VerticalAlignment="Center"
+                                    Margin="5,0,0,0" Padding="4,1" CornerRadius="3"
+                                    BorderBrush="{DynamicResource Brush.Warning}" BorderThickness="1"
+                                    ToolTip="Queued — applies next RUN.">
+                                <TextBlock Text="queued" FontSize="10" Foreground="{DynamicResource Brush.Warning}" />
+                            </Border>
+                            <TextBlock Text="XFER:" VerticalAlignment="Center" Margin="8,0,4,0" FontSize="11"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <ComboBox x:Name="TransferModeCombo" MinWidth="78" SelectedIndex="0" SelectionChanged="OnTransferModeChanged" FontSize="11"
+                                      ToolTip="Wire transfer mode: RAW, MINMAX, AVG, SKIP, RMS, SUM.">
+                                <ComboBoxItem Content="RAW" />
+                                <ComboBoxItem Content="MINMAX" />
+                                <ComboBoxItem Content="AVG" />
+                                <ComboBoxItem Content="SKIP" />
+                                <ComboBoxItem Content="RMS" />
+                                <ComboBoxItem Content="SUM" />
+                            </ComboBox>
+                            <TextBlock Text="K:" VerticalAlignment="Center" Margin="6,0,3,0" FontSize="11"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <ComboBox x:Name="TransferKCombo" MinWidth="50" SelectedIndex="0" IsEnabled="False" SelectionChanged="OnTransferKChanged" FontSize="11"
+                                      ToolTip="Aggregation ratio K.">
+                                <ComboBoxItem Content="&#247;2" />
+                                <ComboBoxItem Content="&#247;4" />
+                                <ComboBoxItem Content="&#247;8" />
+                                <ComboBoxItem Content="&#247;16" />
+                                <ComboBoxItem Content="&#247;32" />
+                                <ComboBoxItem Content="&#247;64" />
+                            </ComboBox>
+                            <CheckBox x:Name="PackedRawCheck" Content="Packed RAW" FontSize="11"
+                                      IsChecked="False" Margin="8,0,0,0" VerticalAlignment="Center"
+                                      Checked="OnPackedRawChanged" Unchecked="OnPackedRawChanged"
+                                      ToolTip="Requests experimental packed RAW (10/12/14-bit bit-packed stream) at the next Scope START." />
+                            <TextBlock x:Name="PackedRawStatusText" Text="wire: idle" Margin="6,0,0,0" FontSize="10.5"
+                                       VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextDim}" />
+                            <Border x:Name="TransferPendingBadge" Visibility="Collapsed" VerticalAlignment="Center"
+                                    Margin="5,0,0,0" Padding="4,1" CornerRadius="3"
+                                    BorderBrush="{DynamicResource Brush.Warning}" BorderThickness="1"
+                                    ToolTip="XFER/K queued — applies next RUN.">
+                                <TextBlock Text="queued" FontSize="10" Foreground="{DynamicResource Brush.Warning}" />
+                            </Border>
+
+                            <TextBlock Text="Mem:" VerticalAlignment="Center" Margin="10,0,4,0" FontSize="11"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <ComboBox x:Name="MemoryCombo" MinWidth="62" SelectedIndex="1" SelectionChanged="OnMemoryChanged" FontSize="11"
+                                      ToolTip="Deep buffer memory depth per channel.">
+                                <ComboBoxItem Content="100 k" />
+                                <ComboBoxItem Content="1 M" />
+                                <ComboBoxItem Content="5 M" />
+                            </ComboBox>
+                            <TextBlock Text="Display:" VerticalAlignment="Center" Margin="8,0,4,0" FontWeight="SemiBold" FontSize="11" />
+                            <ComboBox x:Name="DisplayCombo" MinWidth="104" SelectedIndex="0" SelectionChanged="OnDisplayModeChanged" FontSize="11">
+                                <ComboBoxItem Content="Y-T (normal)" />
+                                <ComboBoxItem Content="X-Y" />
+                                <ComboBoxItem Content="Persistence" />
+                            </ComboBox>
+                            <ComboBox x:Name="XyXCombo" MinWidth="58" Margin="4,0,0,0" SelectedIndex="0" Visibility="Collapsed" SelectionChanged="OnDisplayModeChanged" FontSize="11">
+                                <ComboBoxItem Content="CH1 →" /><ComboBoxItem Content="CH2 →" />
+                            </ComboBox>
+                            <ComboBox x:Name="XyYCombo" MinWidth="56" Margin="3,0,0,0" SelectedIndex="1" Visibility="Collapsed" SelectionChanged="OnDisplayModeChanged" FontSize="11">
+                                <ComboBoxItem Content="CH1" /><ComboBoxItem Content="CH2" />
+                            </ComboBox>
+                            <ComboBox x:Name="PersistDecayCombo" MinWidth="98" Margin="4,0,0,0" SelectedIndex="1" Visibility="Collapsed" SelectionChanged="OnDisplayModeChanged" FontSize="11">
+                                <ComboBoxItem Content="Decay: short" />
+                                <ComboBoxItem Content="Decay: long" />
+                                <ComboBoxItem Content="Infinite" />
+                            </ComboBox>
+                        </WrapPanel>
+                    </Border>
+
+                    <!-- STM32H743-only advanced acquisition aperture. This drawer is
+                         collapsed until an identified H743 session exists; Auto is
+                         the default and the manual ladder never applies to FPGA. -->
+                    <Expander x:Name="ExpertSampleTimeExpander" Header="Advanced ADC · SMP (Auto / Manual)"
+                              Visibility="Collapsed" IsExpanded="False" Margin="0,0,0,4">
+                        <StackPanel Margin="8,4,8,8">
+                            <CheckBox x:Name="AdcSampleAutoCheck" Content="Auto · follow raw sample rate and resolution"
+                                      IsChecked="True" Click="OnAdcSampleAutoChanged"
+                                      ToolTip="Choose the longest aperture meeting conversion headroom and aperture bandwidth at the raw ADC rate. Source impedance is unknown: high-impedance inputs may need a longer manual aperture and lower sample rate." />
+                            <WrapPanel Margin="0,6,0,0">
+                                <TextBlock Text="Manual sampling aperture:" VerticalAlignment="Center" Margin="0,0,5,0" />
+                                <ComboBox x:Name="AdcSampleTimeCombo" MinWidth="96" SelectedIndex="2" IsEnabled="False"
+                                          SelectionChanged="OnAdcSampleTimeChanged" FontSize="11"
+                                          ToolTip="STM32H743 ADC SMP register, in ADC-clock cycles; not the interval between acquired samples.">
+                                    <ComboBoxItem Content="1.5 c" />
+                                    <ComboBoxItem Content="2.5 c" />
+                                    <ComboBoxItem Content="8.5 c" />
+                                    <ComboBoxItem Content="16.5 c" />
+                                    <ComboBoxItem Content="32.5 c" />
+                                    <ComboBoxItem Content="64.5 c" />
+                                    <ComboBoxItem Content="387.5 c" />
+                                    <ComboBoxItem Content="810.5 c" />
+                                </ComboBox>
+                            </WrapPanel>
+                            <TextBlock x:Name="AdcSampleTimeStatusText" Margin="0,5,0,0" FontSize="10.5"
+                                       TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextDim}" />
+                        </StackPanel>
+                    </Expander>
+
+                    <!-- Row 3: Rate dial -->
+                    <Grid Margin="2,0,0,4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="0.34*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Rate:" VerticalAlignment="Center" Grid.Column="0" FontSize="11"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                        <Slider x:Name="RateDecadeSlider" Grid.Column="1" Margin="6,0,0,0" Minimum="0" Maximum="10"
+                                IsSnapToTickEnabled="True" TickFrequency="1" Value="6"
+                                ValueChanged="OnRateDialChanged" VerticalAlignment="Center"
+                                ToolTip="DECADE stair: 10^0 .. 10^10 Hz." />
+                        <TextBlock Text="×" VerticalAlignment="Center" Margin="6,0,6,0" Grid.Column="2"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                        <Slider x:Name="RateMantissaSlider" Grid.Column="3" Minimum="1" Maximum="9.9"
+                                IsSnapToTickEnabled="True" TickFrequency="0.1" Value="1.0"
+                                ValueChanged="OnRateDialChanged" VerticalAlignment="Center"
+                                ToolTip="MANTISSA knob: ×1.0 .. ×9.9." />
+                        <TextBlock x:Name="RateReadout" Text="1.00 MS/s" FontFamily="Consolas" FontSize="11.5"
+                                   MinWidth="82" Margin="8,0,0,0" VerticalAlignment="Center" Grid.Column="4"
+                                   Foreground="{DynamicResource Brush.Text}" />
+                    </Grid>
+
+                    <!-- Row 4: Cursors + Live Readout + Collapsible Files & Hints -->
+                    <WrapPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="2,0,0,0">
+                        <CheckBox x:Name="CursorsVerticalCheck" Content="Cursors A/B (t)" FontSize="11"
+                                  Checked="OnCursorsChanged" Unchecked="OnCursorsChanged" VerticalAlignment="Center" />
+                        <CheckBox x:Name="CursorsHorizontalCheck" Content="Cursors C/D (V)" Margin="10,0,0,0" FontSize="11"
+                                  Checked="OnCursorsChanged" Unchecked="OnCursorsChanged" VerticalAlignment="Center" />
+                        <TextBlock x:Name="CursorReadoutText" Margin="12,0,0,0" FontFamily="Consolas" FontSize="11"
+                                   VerticalAlignment="Center" TextWrapping="Wrap" />
+                    </WrapPanel>
+
+                    <TextBlock x:Name="StatsReadoutText" Margin="2,2,0,0" FontFamily="Consolas" FontSize="10.5"
+                               TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextDim}"
+                               Text="Vpp over acquisitions: mean ± sigma [min..max] n=… + histogram" />
+                    <TextBlock x:Name="CaptureTraceHint" FontSize="11" TextWrapping="Wrap" Visibility="Collapsed" Margin="2,2,0,0"
+                               Foreground="{DynamicResource Brush.Warning}" />
+
+                    <WrapPanel Orientation="Horizontal" Margin="0,2,0,0">
+                        <Expander Header="Files &amp; session ▾" IsExpanded="False" Margin="0,0,12,0" FontSize="11">
+                            <StackPanel>
+                                <WrapPanel Margin="8,4,0,0">
+                                    <Button Content="Open .enfcap…" MinWidth="96" Click="OnOpenCapture" />
+                                    <Button Content="ERES opened file…" MinWidth="120" Margin="5,0,0,0" Click="OnEresFile"
+                                            ToolTip="Analyze a bounded prefix of the opened single-channel capture." />
+                                    <Button Content="Export…" MinWidth="72" Margin="8,0,0,0" Click="OnExportData"
+                                            ToolTip="Export the current data as CSV or JSON." />
+                                    <Button x:Name="RefButton" Content="Ref…" MinWidth="56" Margin="5,0,0,0" Click="OnReferenceFile"
+                                            ToolTip="Overlay a saved .enfcap as the gray dashed reference trace." />
+                                    <Button Content="{DynamicResource Str.SessionSave}" MinWidth="96" Margin="8,0,0,0" Click="OnSaveSession" />
+                                    <Button Content="{DynamicResource Str.SessionOpen}" MinWidth="96" Margin="5,0,0,0" Click="OnOpenSession" />
+                                    <TextBlock x:Name="GoSampleLabel" Text="Go to sample:" VerticalAlignment="Center"
+                                               Margin="8,0,4,0" Visibility="Collapsed" />
+                                    <TextBox x:Name="GoSampleBox" Width="88" Visibility="Collapsed" Text="0"
+                                             KeyDown="OnGoSampleKey" />
+                                    <Button x:Name="GoSampleButton" Content="Go" MinWidth="42" Margin="4,0,0,0"
+                                            Visibility="Collapsed" Click="OnGoSample" />
+                                </WrapPanel>
+                                <TextBlock Text="Window = 10 × timebase; grid = 8 × 10 divisions; trigger centred."
+                                           TextWrapping="Wrap" Margin="8,4,0,0" FontSize="10.5"
+                                           Foreground="{DynamicResource Brush.TextDim}" />
+                            </StackPanel>
+                        </Expander>
+                        <Expander Header="Hints &amp; diagnostics ▾" IsExpanded="False" FontSize="11">
+                            <StackPanel Margin="8,3,0,0">
+                                <TextBlock x:Name="DisplayHint" TextWrapping="Wrap" FontSize="10.5"
+                                           Text="X-Y plots the Y channel against the X channel (Lissajous). Persistence paints hit counts, phosphor-style."
+                                           Foreground="{DynamicResource Brush.TextDim}" />
+                                <TextBlock x:Name="ConfigHint" Margin="0,2,0,0" FontSize="10.5" TextWrapping="Wrap"
+                                           Foreground="{DynamicResource Brush.TextDim}" />
+                            </StackPanel>
+                        </Expander>
+                    </WrapPanel>
+                </StackPanel>
+            </DockPanel>
+        </GroupBox>
+
+        <!-- ======================= R67: status bar (always visible, was inside MEASUREMENTS) ======================= -->
+        <!-- R272e (his «اینارو من ندیدم: math= و mspread= و lock=» — ROOT): the
+     status line is 300+ characters and this TextBlock had NO wrapping
+     so WPF clipped everything past the window edge: the tail
+     (lock=, box=, buf=, and the R272b math=/mspread= instruments)
+     was physically invisible. Wrap it: the whole line shows. -->
+        <Grid DockPanel.Dock="Bottom" Margin="0,6,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Name="StatusText" Grid.Column="0" FontFamily="Consolas" FontSize="11.5" Margin="0,2,8,0" TextWrapping="Wrap" />
+            <CheckBox x:Name="FooterStatusCheck" Grid.Column="1" Content="Status" IsChecked="True" FontSize="10"
+                      VerticalAlignment="Top" Margin="0,2,2,0" Opacity="0.72"
+                      Foreground="{DynamicResource Brush.TextDim}"
+                      Checked="OnFooterStatusToggled" Unchecked="OnFooterStatusToggled"
+                      ToolTip="Compute and show the bottom live status readout. Uncheck to eliminate status formatting overhead." />
+        </Grid>
+
+        <!-- ======================= R67: fill = tabbed options panel + splitter + chart ======================= -->
+        <!-- R68: 5x5 dock grid [dockL][splitL][FILL][splitR][dockR] x
+             [dockT][splitT][FILL][splitB][dockB]. The chart ALWAYS lives in
+             the centre cell (the R67 bug: no Grid.Column -> it fell into the
+             panel's column and overlapped it). SetOptionsDock re-positions
+             the options panel + splitter to any of the four sides. -->
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition x:Name="DockLeftCol" Width="0" />
+                <ColumnDefinition x:Name="DockLeftSplitCol" Width="0" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition x:Name="DockRightSplitCol" Width="Auto" />
+                <ColumnDefinition x:Name="DockRightCol" Width="380" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition x:Name="DockTopRow" Height="0" />
+                <RowDefinition x:Name="DockTopSplitRow" Height="0" />
+                <RowDefinition Height="*" />
+                <RowDefinition x:Name="DockBottomSplitRow" Height="0" />
+                <RowDefinition x:Name="DockBottomRow" Height="0" />
+            </Grid.RowDefinitions>
+
+            <!-- Options panel: CH 1-4 / TRIGGER / MEASURE tabs, resizable via the
+                 splitter, hidden by default (the chart owns the window). -->
+            <Border x:Name="OptionsPanel" Grid.Row="2" Grid.Column="4" Margin="0,10,0,0"
+                    Background="#FF232329" BorderBrush="#FF3A3A42" BorderThickness="1"
+                    CornerRadius="3" Visibility="Visible">
+                <DockPanel>
+                    <!-- R75: themed tab strip + the panel DRAG HANDLE (stage
+                         7.1: drag the header over the chart to re-dock the
+                         panel on the side nearest the drop; the active tab
+                         carries an accent underline). -->
+                    <Border x:Name="OptionsHeader" DockPanel.Dock="Top" Margin="6,6,6,4" CornerRadius="3"
+                            Background="#FF2A2A31" BorderBrush="#FF3A3A42" BorderThickness="1"
+                            Cursor="SizeAll"
+                            MouseLeftButtonDown="OnOptionsHeaderDown"
+                            MouseMove="OnOptionsHeaderMove"
+                            MouseLeftButtonUp="OnOptionsHeaderUp"
+                            ToolTip="Drag to re-dock. Scroll tabs horizontally at narrow widths; DATA LOGGER is right of FFT.">
+                        <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#x2261;" FontSize="14" Margin="6,0,4,0" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <Border x:Name="TabChannelsUnderline" BorderThickness="0,0,0,2" BorderBrush="Transparent"
+                                    Margin="0,4,2,4">
+                                <Button x:Name="TabChannelsButton" MinHeight="26" MinWidth="50" Padding="5,0" Click="OnSelectTabChannels"
+                                        Content="CH 1-4" Background="Transparent" BorderThickness="0"
+                                        Foreground="{DynamicResource Brush.Text}" />
+                            </Border>
+                            <Border x:Name="TabTriggerUnderline" BorderThickness="0,0,0,2" BorderBrush="Transparent"
+                                    Margin="0,4,2,4">
+                                <Button x:Name="TabTriggerButton" MinHeight="26" MinWidth="56" Padding="5,0" Click="OnSelectTabTrigger"
+                                        Content="TRIGGER" Background="Transparent" BorderThickness="0"
+                                        Foreground="{DynamicResource Brush.Text}" />
+                            </Border>
+                            <Border x:Name="TabMeasureUnderline" BorderThickness="0,0,0,2" BorderBrush="Transparent"
+                                    Margin="0,4,2,4">
+                                <Button x:Name="TabMeasureButton" MinHeight="26" MinWidth="60" Padding="5,0" Click="OnSelectTabMeasure"
+                                        Content="MEASURE" Background="Transparent" BorderThickness="0"
+                                        Foreground="{DynamicResource Brush.Text}" />
+                            </Border>
+                            <Border x:Name="TabHistoryUnderline" BorderThickness="0,0,0,2" BorderBrush="Transparent"
+                                    Margin="0,4,2,4">
+                                <Button x:Name="TabHistoryButton" MinHeight="26" MinWidth="56" Padding="5,0" Click="OnSelectTabHistory"
+                                        Content="HISTORY" Background="Transparent" BorderThickness="0"
+                                        Foreground="{DynamicResource Brush.Text}" />
+                            </Border>
+                            <Border x:Name="TabFftUnderline" BorderThickness="0,0,0,2" BorderBrush="Transparent"
+                                    Margin="0,4,4,4">
+                                <Button x:Name="TabFftButton" MinHeight="26" MinWidth="38" Padding="6,0" Click="OnSelectTabFft"
+                                        Content="FFT" Background="Transparent" BorderThickness="0"
+                                        Foreground="{DynamicResource Brush.Text}" />
+                            </Border>
+                            <Border x:Name="TabLoggerUnderline" BorderThickness="0,0,0,2" BorderBrush="Transparent" Margin="0,4,2,4">
+                                <Button x:Name="TabLoggerButton" MinHeight="26" MinWidth="60" Padding="5,0" Click="OnSelectTabLogger"
+                                        Content="LOGGER" Background="Transparent" BorderThickness="0"
+                                        Foreground="{DynamicResource Brush.Text}" />
+                            </Border>
+                        </StackPanel>
+                        </ScrollViewer>
+                    </Border>
+                    <Grid>
+                        <ScrollViewer x:Name="ChannelsTab" VerticalScrollBarVisibility="Auto" Margin="6,0,6,6">
+                            <StackPanel>
+                <GroupBox Header="CH1">
+                    <StackPanel>
+                        <CheckBox x:Name="Ch1Enable" Content="Enabled" IsChecked="True"
+                                  Checked="OnEnableToggled" Unchecked="OnEnableToggled" />
+                        <!-- R259: the channel's OWN front end — coupling, probe,
+                             invert, BW limit and deskew live UNDER the channel
+                             (the shared top bar is retired). -->
+                        <WrapPanel Margin="0,6,0,0">
+                            <ComboBox x:Name="Ch1Coupling" MinWidth="52" SelectedIndex="0" SelectionChanged="OnChannelConfigChanged"
+                                  ToolTip="This channel's input coupling. DC: everything passes. AC: the input capacitor blocks the DC component (the classic 10 Hz corner — a 1 V step drains away). GND: the front end is grounded — the trace is exactly 0 V while the capacitor drains.">
+                                <ComboBoxItem Content="DC" />
+                                <ComboBoxItem Content="AC" />
+                                <ComboBoxItem Content="GND" />
+                            </ComboBox>
+                            <ComboBox x:Name="Ch1Probe" MinWidth="54" SelectedIndex="0" Margin="6,0,0,0" SelectionChanged="OnChannelConfigChanged"
+                                  ToolTip="This channel's probe attenuation (1X/10X/100X/1000X): the probe divides the tip voltage on its way to the BNC — the channel multiplies it back, so every readout carries the TIP voltage.">
+                                <ComboBoxItem Content="1X" />
+                                <ComboBoxItem Content="10X" />
+                                <ComboBoxItem Content="100X" />
+                                <ComboBoxItem Content="1000X" />
+                            </ComboBox>
+                            <CheckBox x:Name="Ch1Invert" Content="Inv" Margin="6,0,0,0" Checked="OnChannelConfigChanged" Unchecked="OnChannelConfigChanged"
+                                  ToolTip="Negate this channel's displayed (and measured) volts — the front-end amplifier's invert stage, LAST in the chain." VerticalAlignment="Center" />
+                            <CheckBox x:Name="Ch1Bw" Content="BW 20M" Margin="6,0,0,0" Checked="OnChannelConfigChanged" Unchecked="OnChannelConfigChanged"
+                                  ToolTip="This channel's 20 MHz bandwidth limiter — a one-pole front-end filter (DC passes exactly; -3 dB at 20 MHz)." VerticalAlignment="Center" />
+                            <TextBlock Text="skew ns" VerticalAlignment="Center" Margin="6,0,4,0" FontSize="11"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <TextBox x:Name="Ch1Skew" Width="48" Text="0" TextChanged="OnChannelConfigChanged"
+                                     ToolTip="This channel's deskew (ns): the calibration offset shifts THIS channel's time grid only — the classic channel-to-channel skew calibration." />
+                            <!-- R267 (his high-voltage front end: «سیگنال‌های
+                                 ورودی ما حداکثر 1000 وولته … تقسیم ولتاژ بزنم
+                                 و بعد حتی شیفت ولتاژی ایجاد کنم و بعد
+                                 نمونه‌برداری کنم … ADC ما که نمی‌تونه منفی
+                                 اندازه‌گیری کنه … Offset خیلی دقیقی باید
+                                 داشته باشیم»): the EXTERNAL scale + offset —
+                                 the divider and the bias the signal crossed
+                                 BEFORE the BNC. The channel recovers the
+                                 true voltage: v = raw × probe × scale +
+                                 offset. His 1000 V behind a ÷200 divider
+                                 biased up for the unipolar ADC: scale 200,
+                                 offset the bias in recovered volts (e.g.
+                                 −330). Full double precision — the
+                                 milli-volt and milli-amp digits included. -->
+                            <ComboBox x:Name="Ch1QuantityCombo" Width="82" Margin="8,0,0,0" SelectedIndex="0"
+                                      SelectionChanged="OnChannelQuantityChanged"
+                                      ToolTip="LX-01: Channel physical quantity. Voltage (V) keeps pin volts/divider behavior unchanged; Current (A) configures shunt+amplifier scaling without double-scaling device pin volts.">
+                                <ComboBoxItem Content="V" />
+                                <ComboBoxItem Content="A (Shunt)" />
+                            </ComboBox>
+                            <TextBlock Text="×" VerticalAlignment="Center" Margin="8,0,2,0" FontSize="11"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <TextBox x:Name="Ch1ExtScale" Width="64" Text="1" TextChanged="OnChannelConfigChanged"
+                                     ToolTip="The EXTERNAL scale (the divider / amplifier recovery, ×): the channel reports v = raw × probe × scale + offset. A ÷200 divider on a 1000 V rail: scale 200. Any positive number, full precision." />
+                            <TextBlock x:Name="Ch1OffsetUnitLabel" Text="off V" VerticalAlignment="Center" Margin="4,0,2,0" FontSize="11"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <TextBox x:Name="Ch1ExtOffset" Width="72" Text="0" TextChanged="OnChannelConfigChanged"
+                                     ToolTip="The EXTERNAL offset (the bias recovery, volts or amps): subtract the front-end bias here. Full precision — the milli-digits survive." />
+                        </WrapPanel>
+
+                        
+                        
+                        
+                        
+                        
+                        
+                        <DockPanel Margin="0,6,0,0">
+                            <Grid DockPanel.Dock="Top">
+                                <TextBlock x:Name="Ch1VdivLabel" Text="V/div" FontSize="11"
+                                           Foreground="{DynamicResource Brush.TextDim}" />
+                                <TextBlock x:Name="Ch1VdivReadout" Text="500 mV" FontSize="11"
+                                           FontFamily="Consolas" HorizontalAlignment="Right"
+                                           Foreground="{DynamicResource Brush.Text}" />
+                            </Grid>
+                            <!-- R69: FULL-WIDTH V/div slider (1-2-5 ladder, snap-to-tick). -->
+                            <Slider x:Name="Ch1Vdiv" Minimum="0" Maximum="20" Value="8"
+                                    IsSnapToTickEnabled="True" TickFrequency="1" TickPlacement="BottomRight"
+                                    Margin="0,4,0,0" />
+                            </DockPanel>
+                        <DockPanel Margin="0,6,0,0">
+                            <Grid DockPanel.Dock="Top">
+                                <TextBlock Text="Pos Y (div)" FontSize="11"
+                                           Foreground="{DynamicResource Brush.TextDim}" />
+                                <TextBlock x:Name="Ch1PositionReadout" Text="0.00 div" FontSize="11"
+                                           FontFamily="Consolas" HorizontalAlignment="Right"
+                                           Foreground="{DynamicResource Brush.Text}" />
+                            </Grid>
+                            <!-- R69: FULL-WIDTH position slider. R268 (his pair
+                                 verdict: «پوزیشن Y رو اضافه نکردی»): the Y half
+                                 of the position PAIR now speaks DIVISIONS like
+                                 Pos X — ±5 div at 0.1 steps, converted to volts
+                                 at the channel's current V/div (the old ±5 V
+                                 slider was a volts offset he never read as the
+                                 pair's Y). -->
+                            <Slider x:Name="Ch1Position" Minimum="-5" Maximum="5" Value="0"
+                                    IsSnapToTickEnabled="True" TickFrequency="0.1" TickPlacement="BottomRight" SmallChange="0.1" LargeChange="0.5"
+                                    ToolTip="This channel's vertical position, in DIVISIONS of its own V/div (the volts it means are printed beside it). The ground reference sits at -position, so changing V/div expands the trace about that line instead of moving it. R664: the knob is live in every regime now — rolling re-transforms on the next tick, and a TRIGGERED run (or a stopped triggered window, or a Single that will never capture again) re-draws the window already on screen; it used to move only the readout until the next capture landed." Margin="0,4,0,0" />
+                            </DockPanel>
+                        <!-- R267 (his two-selector order — the real scopes'
+                             position pair: «دو تا سلکتور دارند که مثلاً
+                             سیگنال رو ... به چپ یا راست یا بالا یا پایین،
+                             برای اینکه مثلاً دو تا سیگنال رو روی هم قرار
+                             بده»): the channel's HORIZONTAL position, in
+                             divisions (±5 div of the current s/div), live in
+                             BOTH regimes — rolling (the trace re-anchors on
+                             its own mirror, mid-run) and triggered (the
+                             window's t0 shifts). Pairs with the vertical
+                             Position above it. -->
+                        <DockPanel Margin="0,6,0,0">
+                            <Grid DockPanel.Dock="Top">
+                                <TextBlock Text="Pos X (div)" FontSize="11"
+                                           Foreground="{DynamicResource Brush.TextDim}" />
+                                <TextBlock x:Name="Ch1XPosReadout" Text="0.00 div" FontSize="11"
+                                           FontFamily="Consolas" HorizontalAlignment="Right"
+                                           Foreground="{DynamicResource Brush.Text}" />
+                            </Grid>
+                            <Slider x:Name="Ch1XPos" Minimum="-5" Maximum="5" Value="0"
+                                    IsSnapToTickEnabled="True" TickFrequency="0.1" TickPlacement="BottomRight"
+                                    Margin="0,4,0,0" />
+                        </DockPanel>
+                    </StackPanel>
+                </GroupBox>
+
+                <GroupBox Header="CH2" Margin="0,10,0,0">
+                    <StackPanel>
+                        <CheckBox x:Name="Ch2Enable" Content="Enabled" IsChecked="True"
+                                  Checked="OnEnableToggled" Unchecked="OnEnableToggled" />
+                        <!-- R259: the channel's OWN front end — coupling, probe,
+                             invert, BW limit and deskew live UNDER the channel
+                             (the shared top bar is retired). -->
+                        <WrapPanel Margin="0,6,0,0">
+                            <ComboBox x:Name="Ch2Coupling" MinWidth="52" SelectedIndex="0" SelectionChanged="OnChannelConfigChanged"
+                                  ToolTip="This channel's input coupling. DC: everything passes. AC: the input capacitor blocks the DC component (the classic 10 Hz corner — a 1 V step drains away). GND: the front end is grounded — the trace is exactly 0 V while the capacitor drains.">
+                                <ComboBoxItem Content="DC" />
+                                <ComboBoxItem Content="AC" />
+                                <ComboBoxItem Content="GND" />
+                            </ComboBox>
+                            <ComboBox x:Name="Ch2Probe" MinWidth="54" SelectedIndex="0" Margin="6,0,0,0" SelectionChanged="OnChannelConfigChanged"
+                                  ToolTip="This channel's probe attenuation (1X/10X/100X/1000X): the probe divides the tip voltage on its way to the BNC — the channel multiplies it back, so every readout carries the TIP voltage.">
+                                <ComboBoxItem Content="1X" />
+                                <ComboBoxItem Content="10X" />
+                                <ComboBoxItem Content="100X" />
+                                <ComboBoxItem Content="1000X" />
+                            </ComboBox>
+                            <CheckBox x:Name="Ch2Invert" Content="Inv" Margin="6,0,0,0" Checked="OnChannelConfigChanged" Unchecked="OnChannelConfigChanged"
+                                  ToolTip="Negate this channel's displayed (and measured) volts — the front-end amplifier's invert stage, LAST in the chain." VerticalAlignment="Center" />
+                            <CheckBox x:Name="Ch2Bw" Content="BW 20M" Margin="6,0,0,0" Checked="OnChannelConfigChanged" Unchecked="OnChannelConfigChanged"
+                                  ToolTip="This channel's 20 MHz bandwidth limiter — a one-pole front-end filter (DC passes exactly; -3 dB at 20 MHz)." VerticalAlignment="Center" />
+                            <TextBlock Text="skew ns" VerticalAlignment="Center" Margin="6,0,4,0" FontSize="11"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <TextBox x:Name="Ch2Skew" Width="48" Text="0" TextChanged="OnChannelConfigChanged"
+                                     ToolTip="This channel's deskew (ns): the calibration offset shifts THIS channel's time grid only — the classic channel-to-channel skew calibration." />
+                            <!-- R267 (his high-voltage front end: «سیگنال‌های
+                                 ورودی ما حداکثر 1000 وولته … تقسیم ولتاژ بزنم
+                                 و بعد حتی شیفت ولتاژی ایجاد کنم و بعد
+                                 نمونه‌برداری کنم … ADC ما که نمی‌تونه منفی
+                                 اندازه‌گیری کنه … Offset خیلی دقیقی باید
+                                 داشته باشیم»): the EXTERNAL scale + offset —
+                                 the divider and the bias the signal crossed
+                                 BEFORE the BNC. The channel recovers the
+                                 true voltage: v = raw × probe × scale +
+                                 offset. His 1000 V behind a ÷200 divider
+                                 biased up for the unipolar ADC: scale 200,
+                                 offset the bias in recovered volts (e.g.
+                                 −330). Full double precision — the
+                                 milli-volt and milli-amp digits included. -->
+                            <ComboBox x:Name="Ch2QuantityCombo" Width="82" Margin="8,0,0,0" SelectedIndex="0"
+                                      SelectionChanged="OnChannelQuantityChanged"
+                                      ToolTip="LX-01: Channel physical quantity. Voltage (V) keeps pin volts/divider behavior unchanged; Current (A) configures shunt+amplifier scaling without double-scaling device pin volts.">
+                                <ComboBoxItem Content="V" />
+                                <ComboBoxItem Content="A (Shunt)" />
+                            </ComboBox>
+                            <TextBlock Text="×" VerticalAlignment="Center" Margin="8,0,2,0" FontSize="11"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <TextBox x:Name="Ch2ExtScale" Width="64" Text="1" TextChanged="OnChannelConfigChanged"
+                                     ToolTip="The EXTERNAL scale (the divider / amplifier recovery, ×): the channel reports v = raw × probe × scale + offset. A ÷200 divider on a 1000 V rail: scale 200. Any positive number, full precision." />
+                            <TextBlock x:Name="Ch2OffsetUnitLabel" Text="off V" VerticalAlignment="Center" Margin="4,0,2,0" FontSize="11"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <TextBox x:Name="Ch2ExtOffset" Width="72" Text="0" TextChanged="OnChannelConfigChanged"
+                                     ToolTip="The EXTERNAL offset (the bias recovery, volts or amps): subtract the front-end bias here. Full precision — the milli-digits survive." />
+                        </WrapPanel>
+
+                        
+                        
+                        
+                        
+                        
+                        
+                        <DockPanel Margin="0,6,0,0">
+                            <Grid DockPanel.Dock="Top">
+                                <TextBlock x:Name="Ch2VdivLabel" Text="V/div" FontSize="11"
+                                           Foreground="{DynamicResource Brush.TextDim}" />
+                                <TextBlock x:Name="Ch2VdivReadout" Text="500 mV" FontSize="11"
+                                           FontFamily="Consolas" HorizontalAlignment="Right"
+                                           Foreground="{DynamicResource Brush.Text}" />
+                            </Grid>
+                            <!-- R69: FULL-WIDTH V/div slider (1-2-5 ladder, snap-to-tick). -->
+                            <Slider x:Name="Ch2Vdiv" Minimum="0" Maximum="20" Value="8"
+                                    IsSnapToTickEnabled="True" TickFrequency="1" TickPlacement="BottomRight"
+                                    Margin="0,4,0,0" />
+                            </DockPanel>
+                        <DockPanel Margin="0,6,0,0">
+                            <Grid DockPanel.Dock="Top">
+                                <TextBlock Text="Pos Y (div)" FontSize="11"
+                                           Foreground="{DynamicResource Brush.TextDim}" />
+                                <TextBlock x:Name="Ch2PositionReadout" Text="0.00 div" FontSize="11"
+                                           FontFamily="Consolas" HorizontalAlignment="Right"
+                                           Foreground="{DynamicResource Brush.Text}" />
+                            </Grid>
+                            <!-- R69: FULL-WIDTH position slider. R268 (his pair
+                                 verdict: «پوزیشن Y رو اضافه نکردی»): the Y half
+                                 of the position PAIR now speaks DIVISIONS like
+                                 Pos X — ±5 div at 0.1 steps, converted to volts
+                                 at the channel's current V/div (the old ±5 V
+                                 slider was a volts offset he never read as the
+                                 pair's Y). -->
+                            <Slider x:Name="Ch2Position" Minimum="-5" Maximum="5" Value="0"
+                                    IsSnapToTickEnabled="True" TickFrequency="0.1" TickPlacement="BottomRight" SmallChange="0.1" LargeChange="0.5"
+                                    ToolTip="This channel's vertical position, in DIVISIONS of its own V/div (the volts it means are printed beside it). The ground reference sits at -position, so changing V/div expands the trace about that line instead of moving it. R664: the knob is live in every regime now — rolling re-transforms on the next tick, and a TRIGGERED run (or a stopped triggered window, or a Single that will never capture again) re-draws the window already on screen; it used to move only the readout until the next capture landed." Margin="0,4,0,0" />
+                            </DockPanel>
+                        <!-- R267: the channel's HORIZONTAL position (see CH1). -->
+                        <DockPanel Margin="0,6,0,0">
+                            <Grid DockPanel.Dock="Top">
+                                <TextBlock Text="Pos X (div)" FontSize="11"
+                                           Foreground="{DynamicResource Brush.TextDim}" />
+                                <TextBlock x:Name="Ch2XPosReadout" Text="0.00 div" FontSize="11"
+                                           FontFamily="Consolas" HorizontalAlignment="Right"
+                                           Foreground="{DynamicResource Brush.Text}" />
+                            </Grid>
+                            <Slider x:Name="Ch2XPos" Minimum="-5" Maximum="5" Value="0"
+                                    IsSnapToTickEnabled="True" TickFrequency="0.1" TickPlacement="BottomRight"
+                                    Margin="0,4,0,0" />
+                        </DockPanel>
+                    </StackPanel>
+                </GroupBox>
+
+                <GroupBox Header="PHASE · CH1 / CH2" Margin="0,10,0,0">
+                    <StackPanel Margin="5,3">
+                        <CheckBox x:Name="QuickPhaseCheck" Content="Show quick phase" IsChecked="True"
+                                  Checked="OnQuickPhaseSettingChanged" Unchecked="OnQuickPhaseSettingChanged"
+                                  ToolTip="Default on with both channels enabled. Auto: steady phase for a verified common tone; moving phase at the paired window midpoint plus Δf for two distinct narrowband tones. No acquisition or Measurement Suite changes." />
+                        <WrapPanel Margin="0,4,0,0">
+                            <TextBlock Text="relative phase:" VerticalAlignment="Center" Margin="0,0,6,0" />
+                            <ComboBox x:Name="QuickPhaseOrder" MinWidth="142" SelectedIndex="0"
+                                      SelectionChanged="OnQuickPhaseSettingChanged"
+                                      ToolTip="A relative to B means phase(A) minus phase(B), wrapped to [-180°, +180°]. Positive means A leads B for a rising sinusoid. Reversing the order reverses the sign.">
+                                <ComboBoxItem Content="CH1 relative to CH2" />
+                                <ComboBoxItem Content="CH2 relative to CH1" />
+                            </ComboBox>
+                        </WrapPanel>
+                        <TextBlock Text="AUTO: common tone → steady Δφ; distinct tones → Δφ at window midpoint + Δf. DC, broadband, gaps or poor fit → —. Display X-position/deskew not applied."
+                                   TextWrapping="Wrap" FontSize="10" Margin="0,4,0,0" Foreground="{DynamicResource Brush.TextDim}" />
+                    </StackPanel>
+                </GroupBox>
+
+                <!-- R184 (Phase 2 Step 2.1): End-to-End Hardware Calibration Studio
+                     (STM32H743 silicon VREFINT 1.212 V rail readout, live 2-point ADC
+                     channel solver, PA4/PA5 DAC output pre-compensation, and .enfcal
+                     integrity-checked certificate import/export). -->
+                <Expander x:Name="HardwareCalibrationExpander" Header="HARDWARE CALIBRATION · VREFINT &amp; .ENFCAL"
+                          Margin="0,10,0,0" IsExpanded="False">
+                    <StackPanel Margin="4,6,4,4">
+                        <TextBlock x:Name="CalProvenanceText" Text="Uncalibrated (Vref nominal 3.3000 V)"
+                                   FontFamily="Consolas" FontSize="11" FontWeight="SemiBold"
+                                   TextWrapping="Wrap" Foreground="{DynamicResource Brush.Text}" />
+
+                        <Border Margin="0,6,0,0" Padding="6" BorderThickness="1" CornerRadius="3"
+                                BorderBrush="{DynamicResource Brush.Border}" Background="{DynamicResource Brush.Surface}">
+                            <StackPanel>
+                                <TextBlock Text="1 · SILICON VREFINT RAIL (ADC3_INP19 · 0x1FF1E860)" FontSize="10.5"
+                                           FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextDim}" />
+                                <Grid Margin="0,5,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="64" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Nominal Vref (V):" VerticalAlignment="Center" Margin="0,0,6,0" FontSize="11" />
+                                    <TextBox Grid.Column="1" x:Name="CalNominalVrefBox" Text="3.3000" FontFamily="Consolas" />
+                                    <Button Grid.Column="2" x:Name="CalProbeVrefButton" Content="Probe VREFINT"
+                                            MinHeight="26" Margin="6,0,0,0" Click="OnProbeSiliconVref"
+                                            ToolTip="Query STM32H743 factory-trimmed 1.212 V internal reference (GET_INFO tag 0x48) to measure exact VDDA." />
+                                </Grid>
+                                <CheckBox x:Name="CalAutoVrefCheck" Content="Use measured silicon VREFINT VDDA rail"
+                                          IsChecked="True" Margin="0,5,0,0" FontSize="11" />
+                                <TextBlock x:Name="CalVrefReadoutText" Text="VDDA measured: — (connect board or load .enfcal)"
+                                           Margin="0,4,0,0" FontSize="10.5" FontFamily="Consolas"
+                                           TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextDim}" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Margin="0,6,0,0" Padding="6" BorderThickness="1" CornerRadius="3"
+                                BorderBrush="{DynamicResource Brush.Border}" Background="{DynamicResource Brush.Surface}">
+                            <StackPanel>
+                                <TextBlock Text="2 · 2-POINT ADC CHANNEL WIZARD (CH1..CH3)" FontSize="10.5"
+                                           FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextDim}" />
+                                <Grid Margin="0,5,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="78" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="58" />
+                                    </Grid.ColumnDefinitions>
+                                    <ComboBox x:Name="CalChannelCombo">
+                                        <ComboBoxItem Content="CH1 (PF7)" />
+                                        <ComboBoxItem Content="CH2 (PA6)" />
+                                        <ComboBoxItem Content="CH3 (PA3)" />
+                                    </ComboBox>
+                                    <TextBlock Grid.Column="1" Text="Probe trim:" VerticalAlignment="Center"
+                                               HorizontalAlignment="Right" Margin="6,0,4,0" FontSize="11" />
+                                    <TextBox Grid.Column="2" x:Name="CalProbeTrimBox" Text="1.0" FontFamily="Consolas"
+                                             ToolTip="Fine probe attenuation trim (e.g. 1.000 for 1X or 10.02 for trimmed 10X)." />
+                                </Grid>
+                                <Grid Margin="0,5,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="CalMeasLowBox" Text="0.1000" FontFamily="Consolas"
+                                             ToolTip="Measured pin voltage at Low reference point (V)." />
+                                    <Button Grid.Column="1" Content="Read Low" MinHeight="24" Padding="6,0" Margin="4,0"
+                                            Click="OnReadCalLowLive" ToolTip="Average current live scope window into Measured Low (V)." />
+                                    <TextBox Grid.Column="2" x:Name="CalDmmLowBox" Text="0.1000" FontFamily="Consolas"
+                                             ToolTip="External DMM true voltage at Low reference point (V)." />
+                                </Grid>
+                                <Grid Margin="0,4,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="CalMeasHighBox" Text="3.0000" FontFamily="Consolas"
+                                             ToolTip="Measured pin voltage at High reference point (V)." />
+                                    <Button Grid.Column="1" Content="Read High" MinHeight="24" Padding="6,0" Margin="4,0"
+                                            Click="OnReadCalHighLive" ToolTip="Average current live scope window into Measured High (V)." />
+                                    <TextBox Grid.Column="2" x:Name="CalDmmHighBox" Text="3.0000" FontFamily="Consolas"
+                                             ToolTip="External DMM true voltage at High reference point (V)." />
+                                </Grid>
+                                <Button Content="Solve &amp; Apply 2-Point Channel Trim" MinHeight="26" Margin="0,5,0,0"
+                                        Click="OnSolveApplyChannelCal" FontWeight="SemiBold" />
+                                <TextBlock x:Name="CalAdcTrimSummaryText" Text="CH1: Gain 1.00000 · Offset +0.00 mV · Probe 1.000x"
+                                           Margin="0,4,0,0" FontSize="10.5" FontFamily="Consolas"
+                                           TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextDim}" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Margin="0,6,0,0" Padding="6" BorderThickness="1" CornerRadius="3"
+                                BorderBrush="{DynamicResource Brush.Border}" Background="{DynamicResource Brush.Surface}">
+                            <StackPanel>
+                                <TextBlock Text="3 · DAC OUTPUT PRE-COMPENSATION (PA4 / PA5)" FontSize="10.5"
+                                           FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextDim}" />
+                                <Grid Margin="0,4,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="62" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Pin" FontSize="10" Foreground="{DynamicResource Brush.TextDim}" />
+                                    <TextBlock Grid.Column="1" Text="Gain Trim (×)" FontSize="10" Margin="4,0,2,0" Foreground="{DynamicResource Brush.TextDim}" />
+                                    <TextBlock Grid.Column="2" Text="Offset (V)" FontSize="10" Margin="2,0,0,0" Foreground="{DynamicResource Brush.TextDim}" />
+                                </Grid>
+                                <Grid Margin="0,2,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="62" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="PA4 DAC1" VerticalAlignment="Center" FontSize="11" FontFamily="Consolas" />
+                                    <TextBox Grid.Column="1" x:Name="CalDac1GainBox" Text="1.0000" Margin="4,0,2,0" FontFamily="Consolas"
+                                             ToolTip="PA4 (DAC1_OUT1) physical gain trim (1.0000 = nominal)." />
+                                    <TextBox Grid.Column="2" x:Name="CalDac1OffsetBox" Text="0.0000" Margin="2,0,0,0" FontFamily="Consolas"
+                                             ToolTip="PA4 (DAC1_OUT1) physical offset trim in Volts (0.0000 = nominal)." />
+                                </Grid>
+                                <Grid Margin="0,4,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="62" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="PA5 DAC2" VerticalAlignment="Center" FontSize="11" FontFamily="Consolas" />
+                                    <TextBox Grid.Column="1" x:Name="CalDac2GainBox" Text="1.0000" Margin="4,0,2,0" FontFamily="Consolas"
+                                             ToolTip="PA5 (DAC1_OUT2) physical gain trim (1.0000 = nominal)." />
+                                    <TextBox Grid.Column="2" x:Name="CalDac2OffsetBox" Text="0.0000" Margin="2,0,0,0" FontFamily="Consolas"
+                                             ToolTip="PA5 (DAC1_OUT2) physical offset trim in Volts (0.0000 = nominal)." />
+                                </Grid>
+                                <UniformGrid Columns="2" Margin="0,5,0,0">
+                                    <Button x:Name="CalDrivePa4Button" Content="Drive PA4 Ref (1 kHz)" MinHeight="24" Margin="0,0,2,0"
+                                            Click="OnDrivePa4CalRef"
+                                            ToolTip="Commands a 1 kHz, 2 Vpp sine on PA4 (DAC1). Actual output, timing and voltage require independent verification." />
+                                    <Button x:Name="CalAutoTrimDacButton" Content="Auto-Trim PA4 → CH1" MinHeight="24" Margin="2,0,0,0"
+                                            Click="OnAutoTrimPa4FromCh1"
+                                            ToolTip="With PA4 -> PF7 (CH1) and the reference commanded, estimates a tentative trim from a rolling window after confirmation. Window history, wiring and physical accuracy are not verified." />
+                                </UniformGrid>
+                                <Button Content="Apply DAC Output Trims (Live Re-Push)" MinHeight="26" Margin="0,5,0,0"
+                                        FontWeight="SemiBold" Click="OnApplyDacCal" />
+                            </StackPanel>
+                        </Border>
+
+                        <UniformGrid Columns="3" Margin="0,6,0,0">
+                            <Button Content="Import .enfcal…" MinHeight="27" Margin="0,0,2,0" Click="OnImportEnfCal" />
+                            <Button Content="Export .enfcal…" MinHeight="27" Margin="2,0,2,0" Click="OnExportEnfCal" />
+                            <Button Content="Reset Nominal" MinHeight="27" Margin="2,0,0,0" Click="OnResetNominalCal" />
+                        </UniformGrid>
+                        <Border x:Name="CalStudioStatusBorder" Margin="0,6,0,0" Padding="6,4" CornerRadius="3"
+                                BorderThickness="1" BorderBrush="{DynamicResource Brush.Border}" Background="{DynamicResource Brush.Surface}">
+                            <TextBlock x:Name="CalStudioStatusText" Text="Ready — nominal 3.3000 V or silicon VREFINT / .enfcal."
+                                       FontSize="10.5" FontFamily="Consolas" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource Brush.Text}" />
+                        </Border>
+                    </StackPanel>
+                </Expander>
+
+                <!-- R185: Tucked-away Expert Silicon Clocking drawer — defaults all 3 ADCs
+                     (ADC1, ADC2, ADC3) to synchronous Shared TIM6_TRGO (0.0 ns inter-channel
+                     skew, freeing TIM8 & TIM3), while letting bench engineers explicitly unlock
+                     Independent Per-ADC Timers (TIM6 / TIM8 / TIM3) on demand. -->
+                <Expander x:Name="ExpertAdcPacingExpander" Header="EXPERT SILICON CLOCKING · ADC PACING"
+                          Margin="0,8,0,0" IsExpanded="False">
+                    <Border Padding="6" Margin="2,4,2,2" BorderThickness="1" CornerRadius="3"
+                            BorderBrush="{DynamicResource Brush.Border}" Background="{DynamicResource Brush.Surface}">
+                        <StackPanel>
+                            <CheckBox x:Name="ExpertAdcPacingUnlockCheck"
+                                      Content="Unlock Expert Per-ADC Timer Override"
+                                      IsChecked="False" FontSize="11"
+                                      Click="OnExpertAdcPacingUnlockClicked"
+                                      ToolTip="Safety guard: keep unchecked for standard zero-skew synchronous Shared TIM6_TRGO pacing across CH1..CH3." />
+                            <ComboBox x:Name="ExpertAdcPacingCombo" Margin="0,6,0,0" SelectedIndex="0" IsEnabled="False"
+                                      SelectionChanged="OnExpertAdcPacingChanged">
+                                <ComboBoxItem Content="Shared TIM6_TRGO · 0.0 ns Skew (Default · Frees TIM8/TIM3)" />
+                                <ComboBoxItem Content="Independent Timers · TIM6 / TIM8 / TIM3 (Expert Lab Mode)" />
+                            </ComboBox>
+                            <TextBlock x:Name="ExpertAdcPacingStatusText"
+                                       Text="ACTIVE: Shared TIM6_TRGO synchronous master clock (ADC1+ADC2+ADC3 sample on identical edge · TIM8 &amp; TIM3 freed)."
+                                       Margin="0,5,0,0" FontSize="10.5" FontFamily="Consolas" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                        </StackPanel>
+                    </Border>
+                </Expander>
+
+                <!-- R104 (E1.3/E1.4 UI): the MATH channel + the gated STATISTICS
+                     panel. Math runs on the R100 engine over RAW volts (CH1..CH2
+                     identifiers, t/n/fs) and is drawn on line 5 at CH1's V/div;
+                     statistics run on the R101 engine over the A/B cursor gate. -->
+                <GroupBox Header="{DynamicResource Str.MathStats}" Margin="0,10,0,0">
+                    <StackPanel Margin="4">
+                        <TextBlock Text="{DynamicResource Str.MathFormula}" FontSize="11"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                        <TextBox x:Name="MathFormulaBox" Text="CH1 + CH2" Margin="0,4,0,0"
+                                 FontFamily="Consolas" />
+                        <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                            <Button Content="{DynamicResource Str.MathApply}"
+                                    MinWidth="76" MinHeight="30" Click="OnMathApply" />
+                            <Button Content="{DynamicResource Str.MathOff}"
+                                    MinWidth="60" MinHeight="30" Margin="6,0,0,0" Click="OnMathOff" />
+                        </StackPanel>
+
+                        <!-- R261 (ENF's ask: «برای اون حالت ریاضیش گفتم اسلایدر
+                             ولت بزاریم»): the math trace's OWN vertical controls.
+                             Its amplitude can be anything (CH1*CH2, integrals,
+                             filters) and it used to borrow CH1's V/div with no
+                             position of its own — a big result climbed off the
+                             screen with no way to scale it back. -->
+                        <DockPanel Margin="0,6,0,0">
+                            <Grid DockPanel.Dock="Top">
+                                <TextBlock Text="Math V/div" FontSize="11"
+                                           Foreground="{DynamicResource Brush.TextDim}" />
+                                <TextBlock x:Name="MathVdivReadout" Text="500 mV" FontSize="11"
+                                           FontFamily="Consolas" HorizontalAlignment="Right"
+                                           Foreground="{DynamicResource Brush.Text}" />
+                            </Grid>
+                            <Slider x:Name="MathVdiv" Minimum="0" Maximum="20" Value="8"
+                                    IsSnapToTickEnabled="True" TickFrequency="1" TickPlacement="BottomRight"
+                                    ToolTip="The MATH trace's own vertical scale (the 1-2-5 ladder) — it no longer borrows CH1's."
+                                    Margin="0,4,0,0" />
+                        </DockPanel>
+                        <DockPanel Margin="0,6,0,0">
+                            <Grid DockPanel.Dock="Top">
+                                <TextBlock Text="Math Pos Y (div)" FontSize="11"
+                                           Foreground="{DynamicResource Brush.TextDim}" />
+                                <TextBlock x:Name="MathPositionReadout" Text="0.00 div" FontSize="11"
+                                           FontFamily="Consolas" HorizontalAlignment="Right"
+                                           Foreground="{DynamicResource Brush.Text}" />
+                            </Grid>
+                            <Slider x:Name="MathPosition" Minimum="-5" Maximum="5" Value="0"
+                                    IsSnapToTickEnabled="True" TickFrequency="0.1" TickPlacement="BottomRight" SmallChange="0.1" LargeChange="0.5"
+                                    ToolTip="The MATH trace's own vertical position — divisions, converted to volts at its own V/div."
+                                    Margin="0,4,0,0" />
+                        </DockPanel>
+                        <!-- R268 (his order: «این پوزیشن X و Y رو برای سیگنال
+                             مچسماتیک هم در نظر بگیر، اونجا هم به درد می‌خوره»):
+                             the math trace's HORIZONTAL position — the same
+                             ±5 div pair law as the channels: rolling re-anchors
+                             the line mid-run, the triggered/static windows shift
+                             their t0. The math alignment itself (BUG-016) never
+                             sees it — the offset rides the display only. -->
+                        <DockPanel Margin="0,6,0,0">
+                            <Grid DockPanel.Dock="Top">
+                                <TextBlock Text="Math Pos X (div)" FontSize="11"
+                                           Foreground="{DynamicResource Brush.TextDim}" />
+                                <TextBlock x:Name="MathXPosReadout" Text="0.00 div" FontSize="11"
+                                           FontFamily="Consolas" HorizontalAlignment="Right"
+                                           Foreground="{DynamicResource Brush.Text}" />
+                            </Grid>
+                            <Slider x:Name="MathXPos" Minimum="-5" Maximum="5" Value="0"
+                                    IsSnapToTickEnabled="True" TickFrequency="0.1" TickPlacement="BottomRight"
+                                    Margin="0,4,0,0" />
+                        </DockPanel>
+                        <!-- R185: DSP filter presets — compose the formula into the
+                             box (transparent: the text stays editable) and apply.
+                             The formula language accepts lp/hp/movavg/bandpass/
+                             envmax/envmin with a channel first argument. -->
+                        <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                            <TextBlock Text="{DynamicResource Str.FilterLabel}" FontSize="11"
+                                       VerticalAlignment="Center"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <ComboBox x:Name="FilterPresetCombo" MinWidth="96" Margin="6,0,0,0" SelectedIndex="0"
+                                      ToolTip="Moving average uses partial edges; even windows lean half a sample left. Low/high-pass are causal one-pole filters with startup transient and phase shift. Band-pass cascades those one-pole stages (6 dB/octave per side); it is not zero-phase or Butterworth. R664: these kernels are STATELESS between calls, and rolling mode used to evaluate the formula once per drain tick — a restart 125 times a second. Measured: lp(CH1,16) at 500 kS/s has a 9.95 ms pole against an 8 ms tick, so the trace was a 125 Hz sawtooth reaching 1.000 V where the law says 16.0 mV. Each tick now re-feeds the settled history ahead of its samples (five time constants, N-1 for the windowed families) and discards that output, so the rolling trace matches the triggered one. A pole slower than about half a second is capped — the warm-up cannot be paid every tick.">
+                                <ComboBoxItem Content="None" />
+                                <ComboBoxItem Content="Moving avg" />
+                                <ComboBoxItem Content="Low-pass" />
+                                <ComboBoxItem Content="High-pass" />
+                                <ComboBoxItem Content="Band-pass" />
+                                <ComboBoxItem Content="Envelope max" />
+                                <ComboBoxItem Content="Envelope min" />
+                            </ComboBox>
+                            <!-- R190 (the R187 debt ledger): the preset's channel —
+                                 was a hardcoded CH1 (the R185 "cheap form"). -->
+                            <ComboBox x:Name="FilterChannelCombo" MinWidth="60" Margin="6,0,0,0" SelectedIndex="0"
+                                      ToolTip="The channel the preset composes into the formula (CH1..CH2 — the composed text stays editable).">
+                                <ComboBoxItem Content="CH1" />
+                                <ComboBoxItem Content="CH2" />
+                                                            </ComboBox>
+                            <TextBox x:Name="FilterParamBox" Width="96" Margin="6,0,0,0" Text="16"
+                                     ToolTip="The preset's parameter, and ITS UNIT CHANGES WITH THE PRESET: N in SAMPLES for moving avg and envelope, fc in HERTZ for low/high-pass, 'lo, hi' in hertz for band-pass. The default 16 therefore means a 16-sample window under Moving avg but a 16 Hz corner under Low-pass — at 500 kS/s that is a 9.95 ms time constant, about 5 000 samples wide (and 25 000 samples before it is settled)." />
+                            <Button Content="{DynamicResource Str.FilterPreset}"
+                                    MinWidth="76" MinHeight="30" Margin="6,0,0,0" Click="OnFilterPreset"
+                                    ToolTip="Compose the filter formula into the math box (the selected channel — edit the text for anything else) and apply it." />
+                        </StackPanel>
+                        <TextBlock Text="{DynamicResource Str.MathHint}" FontSize="10.5"
+                                   TextWrapping="Wrap" Margin="0,6,0,0"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                        <Separator Margin="0,8,0,6" />
+                        <TextBlock Text="{DynamicResource Str.Statistics}" FontSize="11" FontWeight="SemiBold" />
+                        <TextBlock x:Name="StatsGateText" Text="gate —" FontFamily="Consolas"
+                                   FontSize="10.5" Margin="0,4,0,2" />
+                        <StackPanel x:Name="StatsRows" />
+                        <TextBlock Text="{DynamicResource Str.StatsHint}" FontSize="10.5"
+                                   TextWrapping="Wrap" Margin="0,6,0,0"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                    </StackPanel>
+                </GroupBox>
+
+                <!-- R123 (E3.1 UI): the pass/fail WAVEFORM MASK — the R119
+                     engine, drawn on the MAIN chart (R72): upper/lower
+                     envelope lines, shaded segment bands and fail markers.
+                     Segment times are seconds from the TRIGGER point; the
+                     mask judges the window in DISPLAY units. -->
+                <GroupBox Header="WAVEFORM MASK — pass/fail (E3.1)" Margin="0,10,0,0">
+                    <StackPanel Margin="4">
+                        <StackPanel Orientation="Horizontal">
+                            <CheckBox x:Name="MaskCheck" Content="enable" VerticalAlignment="Center"
+                                      Checked="OnMaskChanged" Unchecked="OnMaskChanged"
+                                      ToolTip="Evaluate triggered voltage windows; current channels are unavailable because mask logs and captures do not preserve their units. Segment times are seconds from the trigger point." />
+                            <TextBlock Text="channel:" Margin="12,0,6,0" VerticalAlignment="Center" FontSize="11"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <ComboBox x:Name="MaskChannelCombo" MinWidth="68" SelectedIndex="0" SelectionChanged="OnMaskChanged">
+                                <ComboBoxItem Content="CH1" />
+                                <ComboBoxItem Content="CH2" />
+                                                            </ComboBox>
+                        </StackPanel>
+                        <TextBlock FontSize="10.5" TextWrapping="Wrap" Margin="0,6,0,0"
+                                   Foreground="{DynamicResource Brush.TextDim}"
+                                   Text="A segment is an allowed pocket: between start and end (seconds from the TRIGGER point, t=0) the signal must stay within min..max. Samples outside every segment are not judged. One segment per line: start, end, min, max (n/u/m/k suffixes; # comments). Example: 0, 100u, -0.1, 0.1 — for the first 100 µs after the trigger the signal must stay within ±0.1." />
+                        <!-- R194 (the scan's A10): the PARAMETRIC MASK LIBRARY —
+                             automatic mask creation from a reference shape:
+                             sine / triangle / square (the square's edges are
+                             GAPS — counted, never judged), a tolerance
+                             fraction of the amplitude, segments per period.
+                             Build fills the segment editor below with plain
+                             auditable text — the engine and actions are the
+                             existing R119/R186 ones, unchanged. -->
+                        <WrapPanel Margin="0,4,0,0">
+                            <TextBlock Text="Library:" VerticalAlignment="Center" FontSize="11"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <ComboBox x:Name="MaskLibCombo" MinWidth="80" SelectedIndex="0" Margin="6,0,0,0">
+                                <ComboBoxItem Content="sine" />
+                                <ComboBoxItem Content="triangle" />
+                                <ComboBoxItem Content="square" />
+                            </ComboBox>
+                            <TextBlock Text="freq Hz:" Margin="10,0,6,0" VerticalAlignment="Center" FontSize="11"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <TextBox x:Name="MaskLibFreqBox" Width="58" Text="1000" />
+                            <TextBlock Text="cycles:" Margin="10,0,6,0" VerticalAlignment="Center" FontSize="11"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <TextBox x:Name="MaskLibCyclesBox" Width="34" Text="3" />
+                            <TextBlock Text="amp:" Margin="10,0,6,0" VerticalAlignment="Center" FontSize="11"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <TextBox x:Name="MaskLibAmpBox" Width="44" Text="0.8" />
+                            <TextBlock Text="tol %:" Margin="10,0,6,0" VerticalAlignment="Center" FontSize="11"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <TextBox x:Name="MaskLibTolBox" Width="40" Text="5" />
+                            <TextBlock Text="segments:" Margin="10,0,6,0" VerticalAlignment="Center" FontSize="11"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <TextBox x:Name="MaskLibSegBox" Width="36" Text="16" />
+                            <TextBlock Text="edge %:" Margin="10,0,6,0" VerticalAlignment="Center" FontSize="11"
+                                       Foreground="{DynamicResource Brush.TextDim}"
+                                       ToolTip="Square only: fraction of a period excluded on each side of a transition; greater than 0 and less than 25%. Gaps are counted, never judged." />
+                            <TextBox x:Name="MaskLibEdgeBox" Width="36" Text="10" />
+                            <Button Content="Build" MinHeight="24" Padding="8,1"
+                                    Margin="8,0,0,0" Click="OnMaskLibBuild"
+                                    ToolTip="Generate the mask segments from the reference shape and fill the editor below — plain text you can still hand-tune." />
+                        </WrapPanel>
+                        <TextBox x:Name="MaskSegmentsBox" Margin="0,4,0,0" Height="64" FontFamily="Consolas"
+                                 FontSize="11.5" AcceptsReturn="True" Text="-200u, 800u, -4.0, 4.0"
+                                 TextChanged="OnMaskSegmentsChanged"
+                                 VerticalScrollBarVisibility="Auto" />
+                        <TextBlock x:Name="MaskStatusText" Text="mask off" FontFamily="Consolas" FontSize="10.5"
+                                   TextWrapping="Wrap" Margin="0,6,0,0" />
+                        <!-- R194 (the scan's A10): the RUN STATISTICS — the
+                             sigma-style quality over the run's verdicts.
+                             Zero fails reads the RULE OF THREE (3/N), never
+                             a lying 0. -->
+                        <TextBlock x:Name="MaskRunStatsText" Text="no verdicts yet" FontFamily="Consolas"
+                                   FontSize="10.5" TextWrapping="Wrap" Margin="0,4,0,0"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                        <!-- R186 (the scan's Tier-1 item 2): the on-fail ACTIONS — the
+                             verdict engine is R119/R123's; this row is the RESPONSE.
+                             Each action is opt-in and read LIVE at every verdict. -->
+                        <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                            <TextBlock Text="On fail:" VerticalAlignment="Center" FontSize="11"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <CheckBox x:Name="MaskActionStopCheck" Content="Stop run" Margin="10,0,0,0"
+                                      VerticalAlignment="Center"
+                                      ToolTip="Stop the acquisition the moment a window FAILs. Fires once per fail episode — a continuous FAIL does not re-trigger (a PASS resets the edge)." />
+                            <CheckBox x:Name="MaskActionSaveCheck" Content="Save capture" Margin="10,0,0,0"
+                                      VerticalAlignment="Center"
+                                      ToolTip="Auto-save the failing window's conditioned display samples as a .enfcap in the app's mask-fails folder (the status line shows the full path). No dialog — it must never block the run." />
+                            <CheckBox x:Name="MaskActionLogCheck" Content="Log event" Margin="10,0,0,0"
+                                      VerticalAlignment="Center" IsChecked="True"
+                                      ToolTip="Append the event to the in-app mask log (the feed below, exportable as CSV)." />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                            <Button Content="Save log CSV…" MinHeight="24" Padding="8,1"
+                                    Margin="0,0,6,0" Click="OnMaskSaveLog"
+                                    ToolTip="Export the mask event log as CSV (index, timestamp, fail counts, first failure, actions, saved file)." />
+                            <Button Content="Clear" MinHeight="24" Padding="8,1"
+                                    Click="OnMaskClearLog"
+                                    ToolTip="Clear the in-app mask event log (an already-exported CSV is not touched)." />
+                        </StackPanel>
+                        <TextBlock x:Name="MaskActionLogText" Text="no mask events yet" FontFamily="Consolas"
+                                   FontSize="10.5" TextWrapping="Wrap" Margin="0,4,0,0"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                    </StackPanel>
+                </GroupBox>
+
+                <!-- R742: capture and display reduction. The owner asked for
+                     one place for these, off the bottom of the channel
+                     settings, with the reduction ON by default and a real
+                     off switch. -->
+                <GroupBox Header="CAPTURE &amp; DISPLAY">
+                    <StackPanel>
+                        <TextBlock Text="Lossless capture" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource Brush.Accent}" Margin="0,0,0,2" />
+                        <WrapPanel>
+                            <CheckBox x:Name="LosslessCaptureCheck" Content="Keep every sample"
+                                      IsChecked="False" VerticalAlignment="Center"
+                                      Checked="OnLosslessCaptureChanged" Unchecked="OnLosslessCaptureChanged"
+                                      ToolTip="Off by default because it retains samples in RAM (up to the configured budget). Enable explicitly when a bounded in-memory capture is required." />
+                            <TextBlock Text="Budget:" VerticalAlignment="Center" Margin="12,0,4,0" />
+                            <TextBox x:Name="LosslessBudgetBox" Width="62" Text="1.0"
+                                     VerticalAlignment="Center"
+                                     LostFocus="OnLosslessBudgetChanged" KeyDown="OnLosslessBudgetKey"
+                                     ToolTip="How much RAM the lossless store may hold, in GiB. Default 1.0. Clamped to 80% of this machine's physical memory so the store can never be the reason the app fails to allocate." />
+                            <TextBlock Text="GiB" VerticalAlignment="Center" Margin="4,0,0,0" />
+                            <CheckBox x:Name="LosslessDiskCheck" Content="Also write to disk"
+                                      Margin="14,0,0,0" VerticalAlignment="Center"
+                                      Checked="OnLosslessCaptureChanged" Unchecked="OnLosslessCaptureChanged"
+                                      ToolTip="Write the same samples to a .bin beside the app so the record outlives RAM. A stalled or full volume is counted, never a crash — the samples are already safe in RAM." />
+                        </WrapPanel>
+                        <TextBlock x:Name="LosslessStatusText" Text="capture idle"
+                                   FontFamily="Consolas" FontSize="10.5" TextWrapping="Wrap"
+                                   Margin="0,4,0,0"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                        <WrapPanel Margin="0,5,0,0">
+                            <Button x:Name="LosslessExportCsvButton" Content="Save capture CSV…"
+                                    MinHeight="24" Padding="8,1" Margin="0,0,6,0"
+                                    Click="OnLosslessExportCsv"
+                                    ToolTip="Write the captured samples as CSV, with a comment line carrying the sample rate, channel count and start time, so the file explains itself." />
+                            <Button x:Name="LosslessExportBinButton" Content="Save capture .bin…"
+                                    MinHeight="24" Padding="8,1" Margin="0,0,6,0"
+                                    Click="OnLosslessExportBin"
+                                    ToolTip="Write the samples in the same raw format the automatic disk leg uses: a 64-byte header (rate, channels, start time, count), then little-endian doubles. Re-openable from this panel." />
+                            <Button x:Name="LosslessOpenButton" Content="Open capture…"
+                                    MinHeight="24" Padding="8,1"
+                                    Click="OnLosslessOpen"
+                                    ToolTip="Load a capture file from the automatic disk leg or a manual save straight back into the scope." />
+                        </WrapPanel>
+                    </StackPanel>
+                </GroupBox>
+
+                <GroupBox Header="DISPLAY REDUCTION">
+                    <StackPanel>
+                        <CheckBox x:Name="MinMaxCheck" Content="Min/Max peak detect when zoomed out"
+                                  IsChecked="True"
+                                  Checked="OnMinMaxChanged" Unchecked="OnMinMaxChanged"
+                                  ToolTip="Reduce to one min/max pair per horizontal pixel. ONE PIXEL PER COLUMN is the most the screen can show, so this hides nothing visible — and it keeps spikes a mean would bury. Turn it off to draw raw samples at every zoom level." />
+                        <TextBlock x:Name="MinMaxStatusText" Text="reduction on — factor follows the span"
+                                   FontFamily="Consolas" FontSize="10.5" TextWrapping="Wrap"
+                                   Margin="0,4,0,0"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                        <TextBlock Text="The lossless store records RAW samples regardless of this setting; this only changes what is drawn."
+                                   FontSize="10" TextWrapping="Wrap" Margin="0,3,0,0"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                    </StackPanel>
+                </GroupBox>
+                            </StackPanel>
+                        </ScrollViewer>
+                        <ScrollViewer x:Name="TriggerTab" VerticalScrollBarVisibility="Auto"
+                                      Margin="6,0,6,6" Visibility="Collapsed">
+                            <StackPanel Margin="0,4,0,6">
+                                <!-- 1. SOURCE & FAMILY CARD -->
+                                <GroupBox Header="TRIGGER SOURCE &amp; FAMILY" Padding="8,6">
+                                    <StackPanel>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="64" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="62" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="Family:" VerticalAlignment="Center" FontWeight="SemiBold" />
+                                            <ComboBox Grid.Column="1" x:Name="TrigTypeCombo" SelectedIndex="0" SelectionChanged="OnTrigTypeChanged"
+                                                      Margin="0,0,6,0"
+                                                      ToolTip="Select the trigger family (12 real-time + search engines).">
+                                                <ComboBoxItem Content="Edge" />
+                                                <ComboBoxItem Content="Pulse width" />
+                                                <ComboBoxItem Content="Window" />
+                                                <ComboBoxItem Content="Runt" />
+                                                <ComboBoxItem Content="Glitch" />
+                                                <ComboBoxItem Content="Timeout" />
+                                                <ComboBoxItem Content="Nth edge" />
+                                                <ComboBoxItem Content="Rise time" />
+                                                <ComboBoxItem Content="Fall time" />
+                                                <ComboBoxItem Content="A→B (time)" />
+                                                <ComboBoxItem Content="A→N×B (events)" />
+                                                <ComboBoxItem Content="Setup &amp; hold" />
+                                            </ComboBox>
+                                            <ComboBox Grid.Column="2" x:Name="TrigChannelCombo" SelectedIndex="0" SelectionChanged="OnAcquisitionConfigChanged"
+                                                      Margin="0,0,6,0"
+                                                      ToolTip="Trigger source channel. Level guides are drawn directly on the chart.">
+                                                <ComboBoxItem Content="CH1" />
+                                                <ComboBoxItem Content="CH2" />
+                                            </ComboBox>
+                                            <Button Grid.Column="3" x:Name="FitTriggerButton" Content="Fit to signal"
+                                                    Padding="8,3" FontSize="11" Click="OnFitTriggerFromSignal"
+                                                    ToolTip="Compute realistic threshold and timing parameters from the active channel's live/frozen waveform." />
+                                        </Grid>
+
+                                        <Grid Margin="0,8,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="64" />
+                                                <ColumnDefinition Width="74" />
+                                                <ColumnDefinition Width="20" />
+                                                <ColumnDefinition Width="52" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" x:Name="TrigLevelLabel" Text="Level:" VerticalAlignment="Center" />
+                                            <TextBox Grid.Column="1" x:Name="TrigLevelBox" Text="0" TextChanged="OnAcquisitionConfigChanged" />
+                                            <TextBlock Grid.Column="2" x:Name="TrigLevelUnit" Text="V" VerticalAlignment="Center" Margin="4,0,0,0"
+                                                       Foreground="{DynamicResource Brush.TextDim}" />
+                                            <TextBlock Grid.Column="3" Text="Slope:" VerticalAlignment="Center" Margin="6,0,0,0"
+                                                       Foreground="{DynamicResource Brush.TextDim}" />
+                                            <ComboBox Grid.Column="4" x:Name="TrigEdgeCombo" SelectedIndex="0" SelectionChanged="OnAcquisitionConfigChanged">
+                                                <ComboBoxItem Content="Rising" />
+                                                <ComboBoxItem Content="Falling" />
+                                                <ComboBoxItem Content="Both" />
+                                            </ComboBox>
+                                        </Grid>
+
+                                        <Grid Margin="0,6,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="64" />
+                                                <ColumnDefinition Width="90" />
+                                                <ColumnDefinition Width="52" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="52" />
+                                                <ColumnDefinition Width="16" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" x:Name="TrigCouplingLabel" Text="Coupling:" VerticalAlignment="Center" />
+                                            <ComboBox Grid.Column="1" x:Name="TrigCouplingCombo" SelectedIndex="0" SelectionChanged="OnAcquisitionConfigChanged"
+                                                      Margin="0,0,4,0"
+                                                      ToolTip="Edge family coupling: DC, AC (causal 10 Hz high-pass), Noise reject (hysteresis V), HF reject (sustained samples).">
+                                                <ComboBoxItem Content="DC" />
+                                                <ComboBoxItem Content="AC" />
+                                                <ComboBoxItem Content="Noise rej" />
+                                                <ComboBoxItem Content="HF rej" />
+                                            </ComboBox>
+                                            <TextBox Grid.Column="2" x:Name="TrigRejectBox" Text="0.05" TextChanged="OnAcquisitionConfigChanged" />
+                                            <TextBlock Grid.Column="3" x:Name="TrigRejectUnit" Text="V" VerticalAlignment="Center" Margin="4,0,8,0"
+                                                       Foreground="{DynamicResource Brush.TextDim}" />
+                                            <TextBlock Grid.Column="4" Text="Hyst:" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,4,0"
+                                                       Foreground="{DynamicResource Brush.TextDim}" />
+                                            <TextBox Grid.Column="5" x:Name="TrigHystBox" Text="0" TextChanged="OnAcquisitionConfigChanged"
+                                                     ToolTip="Schmitt hysteresis band in Volts for non-Edge trigger families." />
+                                            <TextBlock Grid.Column="6" x:Name="TrigHystUnit" Text="V" VerticalAlignment="Center" Margin="4,0,0,0"
+                                                       Foreground="{DynamicResource Brush.TextDim}" />
+                                        </Grid>
+
+                                        <Border Background="#16FFFFFF" BorderBrush="{DynamicResource Brush.Border}"
+                                                BorderThickness="1" CornerRadius="3" Padding="6,4" Margin="0,8,0,0">
+                                            <TextBlock x:Name="TriggerSignalStatsText" FontFamily="Consolas" FontSize="10.5"
+                                                       TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextDim}"
+                                                       Text="Signal stats: waiting for active waveform..." />
+                                        </Border>
+                                    </StackPanel>
+                                </GroupBox>
+
+                                <!-- 2. ALGORITHM PARAMETERS CARD -->
+                                <GroupBox Header="ALGORITHM PARAMETERS" Padding="8,6" Margin="0,8,0,0">
+                                    <StackPanel>
+                                        <!-- Pulse width (1) -->
+                                        <Grid x:Name="PulseTrigPanel" Visibility="Collapsed" Margin="0,2,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="64" />
+                                                <ColumnDefinition Width="100" />
+                                                <ColumnDefinition Width="68" />
+                                                <ColumnDefinition Width="16" />
+                                                <ColumnDefinition Width="68" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="Pulse:" VerticalAlignment="Center"
+                                                       ToolTip="Pulse width that ENDS on the selected polarity/edge." />
+                                            <ComboBox Grid.Column="1" x:Name="PulseCondCombo" SelectedIndex="0" SelectionChanged="OnAcquisitionConfigChanged"
+                                                      Margin="0,0,6,0">
+                                                <ComboBoxItem Content="&lt;" />
+                                                <ComboBoxItem Content="&gt;" />
+                                                <ComboBoxItem Content="in range" />
+                                                <ComboBoxItem Content="out of range" />
+                                            </ComboBox>
+                                            <TextBox Grid.Column="2" x:Name="PulseMinBox" Text="0.0001" TextChanged="OnAcquisitionConfigChanged" />
+                                            <TextBlock Grid.Column="3" x:Name="PulseMaxLabel" Text=".." VerticalAlignment="Center" HorizontalAlignment="Center" Visibility="Collapsed" />
+                                            <TextBox Grid.Column="4" x:Name="PulseMaxBox" Text="0.001" Visibility="Collapsed" TextChanged="OnAcquisitionConfigChanged" />
+                                            <TextBlock Grid.Column="5" Text="s" VerticalAlignment="Center" Margin="4,0,0,0" Foreground="{DynamicResource Brush.TextDim}" />
+                                        </Grid>
+
+                                        <!-- Window (2), Runt (3), Rise/Fall shared bounds (7, 8) -->
+                                        <Grid x:Name="BandTrigPanel" Visibility="Collapsed" Margin="0,2,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="64" />
+                                                <ColumnDefinition Width="68" />
+                                                <ColumnDefinition Width="52" />
+                                                <ColumnDefinition Width="68" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="Lower V:" VerticalAlignment="Center" />
+                                            <TextBox Grid.Column="1" x:Name="TrigLowerBox" Text="0.1" TextChanged="OnAcquisitionConfigChanged" />
+                                            <TextBlock Grid.Column="2" Text="Upper V:" VerticalAlignment="Center" Margin="8,0,4,0" />
+                                            <TextBox Grid.Column="3" x:Name="TrigUpperBox" Text="0.7" TextChanged="OnAcquisitionConfigChanged" />
+                                            <TextBlock Grid.Column="4" x:Name="WindowEventLabel" Text="On:" VerticalAlignment="Center" Margin="8,0,4,0" Visibility="Collapsed" />
+                                            <ComboBox Grid.Column="5" x:Name="WindowEventCombo" SelectedIndex="0" Visibility="Collapsed" SelectionChanged="OnAcquisitionConfigChanged">
+                                                <ComboBoxItem Content="Enter" />
+                                                <ComboBoxItem Content="Exit" />
+                                            </ComboBox>
+                                            <ComboBox Grid.Column="5" x:Name="RuntDirCombo" SelectedIndex="0" Visibility="Collapsed" SelectionChanged="OnAcquisitionConfigChanged">
+                                                <ComboBoxItem Content="Positive" />
+                                                <ComboBoxItem Content="Negative" />
+                                            </ComboBox>
+                                        </Grid>
+
+                                        <!-- Glitch (4) -->
+                                        <Grid x:Name="GlitchTrigPanel" Visibility="Collapsed" Margin="0,2,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="64" />
+                                                <ColumnDefinition Width="96" />
+                                                <ColumnDefinition Width="26" />
+                                                <ColumnDefinition Width="74" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="Glitch:" VerticalAlignment="Center" />
+                                            <ComboBox Grid.Column="1" x:Name="GlitchPolarityCombo" SelectedIndex="2" SelectionChanged="OnAcquisitionConfigChanged">
+                                                <ComboBoxItem Content="Positive" />
+                                                <ComboBoxItem Content="Negative" />
+                                                <ComboBoxItem Content="Either" />
+                                            </ComboBox>
+                                            <TextBlock Grid.Column="2" Text="≤" VerticalAlignment="Center" HorizontalAlignment="Center" />
+                                            <TextBox Grid.Column="3" x:Name="GlitchMaxBox" Text="0.0001" TextChanged="OnAcquisitionConfigChanged" />
+                                            <TextBlock Grid.Column="4" Text="s" VerticalAlignment="Center" Margin="4,0,0,0" Foreground="{DynamicResource Brush.TextDim}" />
+                                        </Grid>
+
+                                        <!-- Timeout (5) -->
+                                        <Grid x:Name="TimeoutTrigPanel" Visibility="Collapsed" Margin="0,2,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="64" />
+                                                <ColumnDefinition Width="78" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="Idle ≥" VerticalAlignment="Center" />
+                                            <TextBox Grid.Column="1" x:Name="TimeoutBox" Text="0.001" TextChanged="OnAcquisitionConfigChanged" />
+                                            <TextBlock Grid.Column="2" Text="s (no crossing)" VerticalAlignment="Center" Margin="6,0,0,0" Foreground="{DynamicResource Brush.TextDim}" />
+                                        </Grid>
+
+                                        <!-- Nth edge (6) -->
+                                        <Grid x:Name="NthTrigPanel" Visibility="Collapsed" Margin="0,2,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="64" />
+                                                <ColumnDefinition Width="64" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="Nth N:" VerticalAlignment="Center" />
+                                            <TextBox Grid.Column="1" x:Name="NthCountBox" Text="2" TextChanged="OnAcquisitionConfigChanged" />
+                                            <TextBlock Grid.Column="2" Text="(fire on every Nth crossing)" VerticalAlignment="Center" Margin="6,0,0,0"
+                                                       Foreground="{DynamicResource Brush.TextDim}" />
+                                        </Grid>
+
+                                        <!-- Rise / Fall time (7, 8) -->
+                                        <Grid x:Name="RiseFallTrigPanel" Visibility="Collapsed" Margin="0,6,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="64" />
+                                                <ColumnDefinition Width="72" />
+                                                <ColumnDefinition Width="18" />
+                                                <ColumnDefinition Width="72" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="Span (s):" VerticalAlignment="Center" />
+                                            <TextBox Grid.Column="1" x:Name="RfMinBox" Text="0" TextChanged="OnAcquisitionConfigChanged" />
+                                            <TextBlock Grid.Column="2" Text=".." VerticalAlignment="Center" HorizontalAlignment="Center" />
+                                            <TextBox Grid.Column="3" x:Name="RfMaxBox" Text="0.0005" TextChanged="OnAcquisitionConfigChanged" />
+                                            <TextBlock Grid.Column="4" Text="s (inclusive)" VerticalAlignment="Center" Margin="6,0,0,0"
+                                                       Foreground="{DynamicResource Brush.TextDim}" />
+                                        </Grid>
+
+                                        <!-- A->B / A->NxB (9, 10) -->
+                                        <Grid x:Name="ComboTrigPanel" Visibility="Collapsed" Margin="0,2,0,0">
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
+                                            </Grid.RowDefinitions>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="64" />
+                                                <ColumnDefinition Width="68" />
+                                                <ColumnDefinition Width="22" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Row="0" Grid.Column="0" Text="Event A:" VerticalAlignment="Center" />
+                                            <TextBox Grid.Row="0" Grid.Column="1" x:Name="CmbLevelABox" Text="0.5" TextChanged="OnAcquisitionConfigChanged" />
+                                            <TextBlock Grid.Row="0" Grid.Column="2" Text="V" VerticalAlignment="Center" Margin="4,0,0,0" Foreground="{DynamicResource Brush.TextDim}" />
+                                            <ComboBox Grid.Row="0" Grid.Column="3" x:Name="CmbEdgeACombo" SelectedIndex="0" SelectionChanged="OnAcquisitionConfigChanged">
+                                                <ComboBoxItem Content="Rising" />
+                                                <ComboBoxItem Content="Falling" />
+                                            </ComboBox>
+
+                                            <TextBlock Grid.Row="1" Grid.Column="0" Text="Event B:" VerticalAlignment="Center" Margin="0,6,0,0" />
+                                            <TextBox Grid.Row="1" Grid.Column="1" x:Name="CmbLevelBBox" Text="0.5" Margin="0,6,0,0" TextChanged="OnAcquisitionConfigChanged" />
+                                            <TextBlock Grid.Row="1" Grid.Column="2" Text="V" VerticalAlignment="Center" Margin="4,6,0,0" Foreground="{DynamicResource Brush.TextDim}" />
+                                            <ComboBox Grid.Row="1" Grid.Column="3" x:Name="CmbEdgeBCombo" SelectedIndex="1" Margin="0,6,0,0" SelectionChanged="OnAcquisitionConfigChanged">
+                                                <ComboBoxItem Content="Rising" />
+                                                <ComboBoxItem Content="Falling" />
+                                            </ComboBox>
+                                        </Grid>
+                                        <Grid x:Name="ComboWindowPanel" Visibility="Collapsed" Margin="0,6,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="64" />
+                                                <ColumnDefinition Width="72" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="Window:" VerticalAlignment="Center" />
+                                            <TextBox Grid.Column="1" x:Name="CmbWindowBox" Text="" TextChanged="OnAcquisitionConfigChanged" />
+                                            <TextBlock Grid.Column="2" Text="s (empty = unbounded)" VerticalAlignment="Center" Margin="6,0,0,0"
+                                                       Foreground="{DynamicResource Brush.TextDim}" />
+                                        </Grid>
+                                        <Grid x:Name="ComboEventsPanel" Visibility="Collapsed" Margin="0,6,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="64" />
+                                                <ColumnDefinition Width="64" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="Count N:" VerticalAlignment="Center" />
+                                            <TextBox Grid.Column="1" x:Name="CmbEventsBox" Text="2" TextChanged="OnAcquisitionConfigChanged" />
+                                            <TextBlock Grid.Column="2" Text="× B events after A" VerticalAlignment="Center" Margin="6,0,0,0" Foreground="{DynamicResource Brush.TextDim}" />
+                                        </Grid>
+
+                                        <!-- Setup & hold (11) -->
+                                        <Grid x:Name="SetupHoldTrigPanel" Visibility="Collapsed" Margin="0,2,0,0">
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
+                                            </Grid.RowDefinitions>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="64" />
+                                                <ColumnDefinition Width="72" />
+                                                <ColumnDefinition Width="52" />
+                                                <ColumnDefinition Width="68" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Row="0" Grid.Column="0" Text="Data ch:" VerticalAlignment="Center" />
+                                            <ComboBox Grid.Row="0" Grid.Column="1" x:Name="ShDataChannelCombo" SelectedIndex="1" SelectionChanged="OnAcquisitionConfigChanged">
+                                                <ComboBoxItem Content="CH1" />
+                                                <ComboBoxItem Content="CH2" />
+                                            </ComboBox>
+                                            <TextBlock Grid.Row="0" Grid.Column="2" Text="Level:" VerticalAlignment="Center" Margin="8,0,4,0" />
+                                            <TextBox Grid.Row="0" Grid.Column="3" x:Name="ShDataLevelBox" Text="0.5" TextChanged="OnAcquisitionConfigChanged" />
+                                            <TextBlock Grid.Row="0" Grid.Column="4" Text="V" VerticalAlignment="Center" Margin="4,0,0,0" Foreground="{DynamicResource Brush.TextDim}" />
+
+                                            <TextBlock Grid.Row="1" Grid.Column="0" Text="Setup:" VerticalAlignment="Center" Margin="0,6,0,0" />
+                                            <TextBox Grid.Row="1" Grid.Column="1" x:Name="ShSetupBox" Text="0.00001" Margin="0,6,0,0" TextChanged="OnAcquisitionConfigChanged" />
+                                            <TextBlock Grid.Row="1" Grid.Column="2" Text="s · Hold:" VerticalAlignment="Center" Margin="6,6,4,0" Foreground="{DynamicResource Brush.TextDim}" />
+                                            <TextBox Grid.Row="1" Grid.Column="3" x:Name="ShHoldBox" Text="0.00001" Margin="0,6,0,0" TextChanged="OnAcquisitionConfigChanged" />
+                                            <TextBlock Grid.Row="1" Grid.Column="4" Text="s" VerticalAlignment="Center" Margin="4,6,0,0" Foreground="{DynamicResource Brush.TextDim}" />
+                                        </Grid>
+
+                                        <!-- Holdoff (shared across families 1, 3..11) -->
+                                        <Grid x:Name="HoldoffTrigPanel" Visibility="Collapsed" Margin="0,6,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="64" />
+                                                <ColumnDefinition Width="72" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="Holdoff:" VerticalAlignment="Center" />
+                                            <TextBox Grid.Column="1" x:Name="TrigHoldoffBox" Text="0" TextChanged="OnAcquisitionConfigChanged" />
+                                            <TextBlock Grid.Column="2" Text="s (suppress re-arm after fire)" VerticalAlignment="Center" Margin="6,0,0,0"
+                                                       Foreground="{DynamicResource Brush.TextDim}" />
+                                        </Grid>
+
+                                        <TextBlock x:Name="TriggerParamHintText" FontFamily="Consolas" FontSize="10.5"
+                                                   TextWrapping="Wrap" Margin="0,6,0,0"
+                                                   Foreground="{DynamicResource Brush.TextDim}"
+                                                   Text="Edge mode: fires on every crossing at Level." />
+                                    </StackPanel>
+                                </GroupBox>
+
+                                <!-- 3. SEARCH & MARK ALL CARD -->
+                                <GroupBox Header="SEARCH &amp; MARK ALL" Padding="8,6" Margin="0,8,0,0">
+                                    <StackPanel>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <Button Grid.Column="0" x:Name="SearchMarkAllButton" Content="Mark all" MinWidth="82" Padding="10,4"
+                                                    FontWeight="SemiBold" Click="OnSearchMarkAll"
+                                                    ToolTip="Finds and marks every match of the current trigger algorithm on the trace. Stays sticky/live across incoming triggered captures until Clear marks is clicked." />
+                                            <Button Grid.Column="1" Content="Clear marks" MinWidth="82" Padding="10,4" Margin="6,0,0,0"
+                                                    Click="OnSearchClearMarks" />
+                                            <Border Grid.Column="3" x:Name="SearchLiveBadge" Visibility="Collapsed"
+                                                    Background="#263CE07A" BorderBrush="#FF3CE07A" BorderThickness="1"
+                                                    CornerRadius="3" Padding="6,2" VerticalAlignment="Center">
+                                                <TextBlock Text="● LIVE SEARCH" FontSize="10" FontWeight="Bold" Foreground="#FF3CE07A" />
+                                            </Border>
+                                        </Grid>
+
+                                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                            <CheckBox x:Name="ZoneQualifyCheck" Content="Zone-qualify matches" VerticalAlignment="Center"
+                                                      Checked="OnZoneQualifyChanged" Unchecked="OnZoneQualifyChanged" />
+                                            <ComboBox x:Name="ZoneCondCombo" MinWidth="108" Margin="10,0,0,0" SelectedIndex="0"
+                                                      SelectionChanged="OnSearchCriteriaChanged">
+                                                <ComboBoxItem Content="Must enter" />
+                                                <ComboBoxItem Content="Must stay out" />
+                                            </ComboBox>
+                                        </StackPanel>
+
+                                        <Grid x:Name="ZoneRow" Margin="0,6,0,0" IsEnabled="False">
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
+                                            </Grid.RowDefinitions>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="64" />
+                                                <ColumnDefinition Width="66" />
+                                                <ColumnDefinition Width="18" />
+                                                <ColumnDefinition Width="66" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Row="0" Grid.Column="0" Text="Window:" VerticalAlignment="Center" />
+                                            <TextBox Grid.Row="0" Grid.Column="1" x:Name="ZoneStartBox" Text="0" TextChanged="OnSearchCriteriaChanged" />
+                                            <TextBlock Grid.Row="0" Grid.Column="2" Text=".." VerticalAlignment="Center" HorizontalAlignment="Center" />
+                                            <TextBox Grid.Row="0" Grid.Column="3" x:Name="ZoneEndBox" Text="0.001" TextChanged="OnSearchCriteriaChanged" />
+                                            <TextBlock Grid.Row="0" Grid.Column="4" Text="s after fire" VerticalAlignment="Center" Margin="6,0,0,0" Foreground="{DynamicResource Brush.TextDim}" />
+
+                                            <TextBlock Grid.Row="1" Grid.Column="0" Text="Voltage:" VerticalAlignment="Center" Margin="0,6,0,0" />
+                                            <TextBox Grid.Row="1" Grid.Column="1" x:Name="ZoneMinBox" Text="0" Margin="0,6,0,0" TextChanged="OnSearchCriteriaChanged" />
+                                            <TextBlock Grid.Row="1" Grid.Column="2" Text=".." VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,6,0,0" />
+                                            <TextBox Grid.Row="1" Grid.Column="3" x:Name="ZoneMaxBox" Text="10" Margin="0,6,0,0" TextChanged="OnSearchCriteriaChanged" />
+                                            <TextBlock Grid.Row="1" Grid.Column="4" Text="V (display volts)" VerticalAlignment="Center" Margin="6,6,0,0" Foreground="{DynamicResource Brush.TextDim}" />
+                                        </Grid>
+
+                                        <Border Background="#16FFFFFF" BorderBrush="{DynamicResource Brush.Border}"
+                                                BorderThickness="1" CornerRadius="3" Padding="6,5" Margin="0,8,0,0">
+                                            <TextBlock x:Name="SearchStatusText" TextWrapping="Wrap" FontSize="10.5"
+                                                       Foreground="{DynamicResource Brush.TextDim}"
+                                                       Text="Ready — click Mark all to mark every trigger match on the active trace." />
+                                        </Border>
+                                    </StackPanel>
+                                </GroupBox>
+
+                                <!-- 4. SEGMENTED ACQUISITION -->
+                                <GroupBox Header="SEGMENTED CAPTURE" Padding="8,6" Margin="0,8,0,0">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal">
+                                            <CheckBox x:Name="SegmentedCheck" VerticalAlignment="Center" IsChecked="False"
+                                                      Content="{DynamicResource Str.Segmented}" />
+                                            <TextBlock Text="N:" VerticalAlignment="Center" Margin="14,0,6,0" />
+                                            <TextBox x:Name="SegmentCountBox" Width="48" Text="8" />
+                                            <TextBlock Text="segments" VerticalAlignment="Center" Margin="6,0,0,0"
+                                                       Foreground="{DynamicResource Brush.TextDim}" />
+                                        </StackPanel>
+                                        <TextBlock Text="{DynamicResource Str.SegHint}" TextWrapping="Wrap" FontSize="10.5"
+                                                   Margin="0,6,0,0" Foreground="{DynamicResource Brush.TextDim}" />
+                                    </StackPanel>
+                                </GroupBox>
+                            </StackPanel>
+                        </ScrollViewer>
+                        <ScrollViewer x:Name="MeasureTab" VerticalScrollBarVisibility="Auto"
+                                      Margin="6,0,6,6" Visibility="Collapsed">
+                            <StackPanel>
+                <Grid x:Name="MeasurementGrid" Margin="0,6,0,0" />
+
+                <!-- Stage 4.6: DeepMeasure — per-cycle statistics over the
+                     whole data (rolling buffer since Run / last triggered
+                     window / full opened capture). -->
+                <!-- R282h (his scroll verdict — «این اسکرول رو من فقط برای
+                     همون مباحث پایینش میخواستم نه ما چیزای بالاش نباید
+                     اسکرول بخوره … چنل یک و چنل دو خیلی از هم فاصله گرفته»):
+                     the R282g tab-wide horizontal scroll is GONE — it gave
+                     the star columns an unbounded width and stretched CH1
+                     and CH2 apart. The scroll now lives ONLY on the
+                     DeepMeasure block at the bottom (its 8-column table is
+                     the one wide thing); the measurement table above keeps
+                     the panel's own width, and the wrapping texts stay
+                     outside so they still wrap. -->
+                <ScrollViewer HorizontalScrollBarVisibility="Auto"
+                              VerticalScrollBarVisibility="Disabled">
+                    <!-- R282h fix (his compiler's MC3089 — the one-child law
+                         I named in the plan and then dropped): the header
+                         row AND the table are ONE StackPanel's children,
+                         the ScrollViewer owns only that panel. -->
+                    <StackPanel>
+                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                    <TextBlock Text="DeepMeasure:" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    <ComboBox x:Name="DeepChannelCombo" MinWidth="60" Margin="8,0,0,0" SelectedIndex="0">
+                        <ComboBoxItem Content="CH1" /><ComboBoxItem Content="CH2" />
+                    </ComboBox>
+                    <Button Content="Analyze" MinWidth="80" Margin="8,0,0,0" Click="OnDeepMeasure" />
+                </StackPanel>
+                <!-- R282w (his order: «پیش فرضش میخوام بیشتر بشه مثلا 12 تا
+                     20 تا ردیف نشون بده مینیمومش اونقدر باشه»): the old
+                     140 px cap showed ~6 rows; the table now stands 12 rows
+                     tall and scrolls from 20. -->
+                <ListView x:Name="DeepMeasureList" MinHeight="280" MaxHeight="470" Margin="0,6,0,0"
+                          FontFamily="Consolas" FontSize="11"
+                          ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                    <ListView.View>
+                        <GridView>
+                            <GridViewColumn Header="#" Width="46" DisplayMemberBinding="{Binding N}" />
+                            <GridViewColumn Header="frequency" Width="92" DisplayMemberBinding="{Binding Freq}" />
+                            <GridViewColumn Header="period" Width="82" DisplayMemberBinding="{Binding Period}" />
+                            <GridViewColumn Header="duty" Width="62" DisplayMemberBinding="{Binding Duty}" />
+                            <GridViewColumn Header="rise" Width="82" DisplayMemberBinding="{Binding Rise}" />
+                            <GridViewColumn Header="fall" Width="82" DisplayMemberBinding="{Binding Fall}" />
+                            <GridViewColumn Header="Vpp" Width="72" DisplayMemberBinding="{Binding Vpp}" />
+                            <GridViewColumn Header="mean" Width="72" DisplayMemberBinding="{Binding Mean}" />
+                        </GridView>
+                    </ListView.View>
+                </ListView>
+                    </StackPanel>
+                </ScrollViewer>
+                <!-- R282h: the wrapping summary lives UNDER the scrolled
+                     block — inside the horizontal viewer it would measure
+                     at infinite width and never wrap. -->
+                <TextBlock x:Name="DeepMeasureSummary" Margin="0,4,0,0"
+                           FontFamily="Consolas" FontSize="11.5" TextWrapping="Wrap" />
+
+                <TextBlock Text="Rolling: measured on the live stream since Run. Triggered/file: measured on the shown window. ~ means linearly interpolated observed mid-level crossings; * means a legacy stamp/anchor estimate when crossings are unavailable. Values depend on the sampled waveform; no declared seam is crossed."
+                           TextWrapping="Wrap" FontSize="11" Margin="0,6,0,0"
+                           Foreground="{DynamicResource Brush.TextDim}" />
+                            </StackPanel>
+                        </ScrollViewer>
+                        <!-- R106 (E1.5): HISTORY — the capture browser over the
+                             HistoryStore ring (newest first; drops counted). -->
+                        <ScrollViewer x:Name="TabHistory" VerticalScrollBarVisibility="Auto"
+                                      Margin="6,0,6,6" Visibility="Collapsed">
+                            <StackPanel>
+                <GroupBox Header="{DynamicResource Str.HistoryBox}" Margin="0,6,0,0">
+                    <StackPanel>
+                <TextBlock x:Name="HistorySummaryText" FontFamily="Consolas" FontSize="11.5" Margin="0,2,0,0" />
+                <ListView x:Name="HistoryList" MaxHeight="260" Margin="0,6,0,0"
+                          FontFamily="Consolas" FontSize="11"
+                          SelectionChanged="OnHistorySelectionChanged"
+                          ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                    <ListView.View>
+                        <GridView>
+                            <GridViewColumn Header="#" Width="40" DisplayMemberBinding="{Binding Id}" />
+                            <GridViewColumn Header="time" Width="70" DisplayMemberBinding="{Binding Time}" />
+                            <GridViewColumn Header="rate" Width="86" DisplayMemberBinding="{Binding Rate}" />
+                            <GridViewColumn Header="samples" Width="72" DisplayMemberBinding="{Binding Samples}" />
+                            <GridViewColumn Header="label" Width="130" DisplayMemberBinding="{Binding Label}" />
+                        </GridView>
+                    </ListView.View>
+                </ListView>
+                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                    <Button Content="{DynamicResource Str.HistoryLoad}" MinWidth="84" Click="OnHistoryLoadClick" />
+                    <Button Content="{DynamicResource Str.HistoryClear}" MinWidth="84" Margin="8,0,0,0" Click="OnHistoryClearClick" />
+                </StackPanel>
+                <TextBlock Text="{DynamicResource Str.HistoryHint}" TextWrapping="Wrap" FontSize="10.5"
+                           Margin="0,6,0,0" Foreground="{DynamicResource Brush.TextDim}" />
+                    </StackPanel>
+                </GroupBox>
+                            </StackPanel>
+                        </ScrollViewer>
+                        <!-- Integrated Live FFT (CH1 & CH2) — computes full FFT parameters
+                             without opening extra windows or forcing chart rendering, and
+                             synchronizes bidirectionally in real time with FftAnalyzerWindow. -->
+                        <ScrollViewer x:Name="TabFft" VerticalScrollBarVisibility="Auto"
+                                      Margin="6,0,6,6" Visibility="Collapsed">
+                            <StackPanel>
+                                <GroupBox Header="LIVE FFT ENGINE (CH1 &amp; CH2)">
+                                    <StackPanel>
+                                        <CheckBox x:Name="FftScopeEnableCheck"
+                                                  Content="Enable live FFT computation"
+                                                  IsChecked="False"
+                                                  Checked="OnScopeFftControlChanged" Unchecked="OnScopeFftControlChanged"
+                                                  ToolTip="Compute full FFT metrics on CH1 &amp; CH2 continuously directly inside the scope (no extra window needed)." />
+                                        <CheckBox x:Name="FftScopeRenderCheck"
+                                                  Content="Render FFT chart (untick for compute-only)"
+                                                  IsChecked="False" Margin="0,5,0,0"
+                                                  Checked="OnScopeFftControlChanged" Unchecked="OnScopeFftControlChanged"
+                                                  ToolTip="Pause chart rendering in both this tab and FFT Analyzer while full FFT metrics keep updating at zero chart cost." />
+                                        <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                                            <TextBlock Text="Channels:" VerticalAlignment="Center"
+                                                       Foreground="{DynamicResource Brush.TextDim}" />
+                                            <CheckBox x:Name="FftScopeCh1Check" Content="CH1" IsChecked="True" Margin="8,0,0,0"
+                                                      Foreground="#FFFF7A00" FontWeight="SemiBold"
+                                                      Checked="OnScopeFftControlChanged" Unchecked="OnScopeFftControlChanged" />
+                                            <CheckBox x:Name="FftScopeCh2Check" Content="CH2" IsChecked="True" Margin="12,0,0,0"
+                                                      Foreground="#FF00C8D8" FontWeight="SemiBold"
+                                                      Checked="OnScopeFftControlChanged" Unchecked="OnScopeFftControlChanged" />
+                                        </StackPanel>
+                                        <Button x:Name="OpenFftAnalyzerButton" Content="Open Full FFT Analyzer…"
+                                                MinHeight="28" Margin="0,8,0,0" Click="OnOpenFftAnalyzerFromScopeClick"
+                                                ToolTip="Open (or focus) the full FFT Analyzer inheriting the live state, parameters, and render toggle." />
+                                        <TextBlock x:Name="FftScopeStatusText" Text="Live FFT: off"
+                                                   Margin="0,6,0,0" FontSize="11" TextWrapping="Wrap"
+                                                   Foreground="{DynamicResource Brush.TextDim}" />
+                                    </StackPanel>
+                                </GroupBox>
+
+                                <GroupBox Header="PARAMETERS (SYNCED WITH FFT ANALYZER)" Margin="0,8,0,0">
+                                    <StackPanel>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="96" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="Window:" VerticalAlignment="Center"
+                                                       Foreground="{DynamicResource Brush.TextDim}" />
+                                            <ComboBox Grid.Column="1" x:Name="FftScopeWindowCombo" SelectedIndex="1"
+                                                      SelectionChanged="OnScopeFftControlChanged">
+                                                <ComboBoxItem Content="Rectangular" />
+                                                <ComboBoxItem Content="Hann" />
+                                                <ComboBoxItem Content="Hamming" />
+                                                <ComboBoxItem Content="Blackman" />
+                                                <ComboBoxItem Content="Blackman-Harris" />
+                                                <ComboBoxItem Content="FlatTop" />
+                                                <ComboBoxItem Content="Kaiser" />
+                                                <ComboBoxItem Content="Gaussian" />
+                                            </ComboBox>
+                                        </Grid>
+                                        <Grid Margin="0,6,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="96" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="Block N:" VerticalAlignment="Center"
+                                                       Foreground="{DynamicResource Brush.TextDim}" />
+                                            <ComboBox Grid.Column="1" x:Name="FftScopeBlockCombo" SelectedIndex="3"
+                                                      SelectionChanged="OnScopeFftControlChanged">
+                                                <ComboBoxItem Content="512" />
+                                                <ComboBoxItem Content="1024" />
+                                                <ComboBoxItem Content="2048" />
+                                                <ComboBoxItem Content="4096" />
+                                                <ComboBoxItem Content="8192" />
+                                                <ComboBoxItem Content="16384" />
+                                                <ComboBoxItem Content="32768" />
+                                                <ComboBoxItem Content="65536" />
+                                                <ComboBoxItem Content="131072" />
+                                                <ComboBoxItem Content="262144" />
+                                            </ComboBox>
+                                        </Grid>
+                                        <Grid Margin="0,6,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="96" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="Interpolation:" VerticalAlignment="Center"
+                                                       Foreground="{DynamicResource Brush.TextDim}" />
+                                            <ComboBox Grid.Column="1" x:Name="FftScopeInterpCombo" SelectedIndex="4"
+                                                      SelectionChanged="OnScopeFftControlChanged">
+                                                <ComboBoxItem Content="None (raw bin)" />
+                                                <ComboBoxItem Content="Parabolic" />
+                                                <ComboBoxItem Content="Jacobsen" />
+                                                <ComboBoxItem Content="Quinn-2" />
+                                                <ComboBoxItem Content="Window-matched" />
+                                            </ComboBox>
+                                        </Grid>
+                                        <WrapPanel Margin="0,6,0,0">
+                                            <CheckBox x:Name="FftScopeRemoveDcCheck" Content="Remove DC" IsChecked="False"
+                                                      Margin="0,2,14,0"
+                                                      Checked="OnScopeFftControlChanged" Unchecked="OnScopeFftControlChanged" />
+                                            <CheckBox x:Name="FftScopeDetrendCheck" Content="Detrend" IsChecked="False"
+                                                      Margin="0,2,0,0"
+                                                      Checked="OnScopeFftControlChanged" Unchecked="OnScopeFftControlChanged" />
+                                        </WrapPanel>
+                                    </StackPanel>
+                                </GroupBox>
+
+                                <GroupBox Header="LIVE PARAMETERS (CH1 &amp; CH2)" Margin="0,8,0,0">
+                                    <StackPanel>
+                                        <Border Background="#1FFFFFFF" BorderBrush="#FF664218" BorderThickness="1"
+                                                CornerRadius="4" Padding="7,5">
+                                            <StackPanel>
+                                                <TextBlock Text="CH1 SPECTRUM" FontSize="10.5" FontWeight="Bold" Foreground="#FFFF7A00" />
+                                                <TextBlock x:Name="FftScopeCh1MetricsText" Text="—"
+                                                           FontFamily="Consolas" FontSize="11" TextWrapping="Wrap" Margin="0,3,0,0"
+                                                           Foreground="{DynamicResource Brush.Text}" />
+                                            </StackPanel>
+                                        </Border>
+                                        <Border Background="#1FFFFFFF" BorderBrush="#FF1B5B66" BorderThickness="1"
+                                                CornerRadius="4" Padding="7,5" Margin="0,6,0,0">
+                                            <StackPanel>
+                                                <TextBlock Text="CH2 SPECTRUM" FontSize="10.5" FontWeight="Bold" Foreground="#FF00C8D8" />
+                                                <TextBlock x:Name="FftScopeCh2MetricsText" Text="—"
+                                                           FontFamily="Consolas" FontSize="11" TextWrapping="Wrap" Margin="0,3,0,0"
+                                                           Foreground="{DynamicResource Brush.Text}" />
+                                            </StackPanel>
+                                        </Border>
+                                    </StackPanel>
+                                </GroupBox>
+
+                                <GroupBox Header="MINI SPECTRUM PREVIEW" Margin="0,8,0,0">
+                                    <StackPanel>
+                                        <Grid Margin="0,0,0,6">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="72" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="Show:" VerticalAlignment="Center"
+                                                       Foreground="{DynamicResource Brush.TextDim}" />
+                                            <ComboBox Grid.Column="1" x:Name="FftScopePreviewChannelCombo" SelectedIndex="2"
+                                                      SelectionChanged="OnScopeFftPreviewFilterChanged">
+                                                <ComboBoxItem Content="CH1 only" />
+                                                <ComboBoxItem Content="CH2 only" />
+                                                <ComboBoxItem Content="CH1 + CH2 overlay" />
+                                            </ComboBox>
+                                        </Grid>
+                                        <Grid Height="210">
+                                            <controls:NativeFftChart x:Name="ScopeFftPreviewChart" />
+                                            <Border x:Name="ScopeFftRenderPausedBanner" Visibility="Collapsed"
+                                                    Background="#FF181A20" BorderBrush="{DynamicResource Brush.Border}"
+                                                    BorderThickness="1" CornerRadius="4" Padding="10">
+                                                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                                                    <TextBlock Text="CHART RENDER OFF" FontWeight="Bold" FontSize="12"
+                                                               HorizontalAlignment="Center" Foreground="{DynamicResource Brush.Accent}" />
+                                                    <TextBlock Text="Computing full CH1 &amp; CH2 FFT metrics in background with zero chart render cost."
+                                                               TextWrapping="Wrap" TextAlignment="Center" FontSize="11" Margin="0,4,0,0"
+                                                               Foreground="{DynamicResource Brush.TextDim}" />
+                                                </StackPanel>
+                                            </Border>
+                                        </Grid>
+                                    </StackPanel>
+                                </GroupBox>
+                            </StackPanel>
+                        </ScrollViewer>
+                        <ScrollViewer x:Name="TabLogger" VerticalScrollBarVisibility="Auto" Margin="6,0,6,6" Visibility="Collapsed">
+                            <StackPanel>
+                                <TextBlock Text="DATA LOGGER" FontSize="13" FontWeight="Bold" Margin="5,5,0,3"/>
+                                <TextBlock Text="Full-precision scope-domain values (V or A), never Ethernet payload or chart-decimated points. Selections are independent per channel."
+                                           TextWrapping="Wrap" FontSize="11" Margin="5,0,5,8" Foreground="{DynamicResource Brush.TextDim}"/>
+                                <GroupBox Header="CH1 · source &amp; analysis" Margin="0,0,0,6">
+                                    <StackPanel Margin="6">
+                                        <WrapPanel>
+                                            <CheckBox x:Name="Log1Wave" Content="Acquired waveform" IsChecked="True" Margin="0,0,12,4"/>
+                                            <CheckBox x:Name="Log1Input" Content="Scope input" Margin="0,0,0,4"/>
+                                        </WrapPanel>
+                                        <Expander Header="Measurements · pick each value" Margin="0,3,0,0"><WrapPanel x:Name="Log1Metrics" Margin="4,5,0,2"/></Expander>
+                                        <Expander Header="FFT · bins and individual metrics" Margin="0,3,0,0">
+                                            <StackPanel Margin="4,5,0,2">
+                                                <CheckBox x:Name="Log1Fft" Content="Full dB spectrum (all bins)" Margin="0,0,0,4"/>
+                                                <WrapPanel x:Name="Log1FftMetrics"/>
+                                            </StackPanel>
+                                        </Expander>
+                                    </StackPanel>
+                                </GroupBox>
+                                <GroupBox Header="CH2 · source &amp; analysis" Margin="0,0,0,6">
+                                    <StackPanel Margin="6">
+                                        <WrapPanel>
+                                            <CheckBox x:Name="Log2Wave" Content="Acquired waveform" IsChecked="True" Margin="0,0,12,4"/>
+                                            <CheckBox x:Name="Log2Input" Content="Scope input" Margin="0,0,0,4"/>
+                                        </WrapPanel>
+                                        <Expander Header="Measurements · pick each value" Margin="0,3,0,0"><WrapPanel x:Name="Log2Metrics" Margin="4,5,0,2"/></Expander>
+                                        <Expander Header="FFT · bins and individual metrics" Margin="0,3,0,0">
+                                            <StackPanel Margin="4,5,0,2">
+                                                <CheckBox x:Name="Log2Fft" Content="Full dB spectrum (all bins)" Margin="0,0,0,4"/>
+                                                <WrapPanel x:Name="Log2FftMetrics"/>
+                                            </StackPanel>
+                                        </Expander>
+                                    </StackPanel>
+                                </GroupBox>
+                                <GroupBox Header="RECORDING · native session only" Margin="0,0,0,6">
+                                    <StackPanel Margin="6">
+                                        <WrapPanel>
+                                            <TextBox x:Name="LogPath" Width="215" MinWidth="170" Margin="0,0,5,5"/>
+                                            <Button Content="Browse…" Click="OnLogBrowse" Padding="7,3" Margin="0,0,5,5"/>
+                                            <Button x:Name="LogToggle" Content="Start recording" Click="OnLogToggle" Padding="8,3" Margin="0,0,0,5"/>
+                                        </WrapPanel>
+                                        <TextBlock Text="Start/Stop writes only one full-precision .enflog. No CSV, Excel or MAT work runs at Stop. Convert a sealed session separately below."
+                                                   FontSize="10.5" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextDim}"/>
+                                    </StackPanel>
+                                </GroupBox>
+                                <GroupBox Header="RAW ADC CODE ARCHIVE · experimental" Margin="0,0,0,6">
+                                    <StackPanel Margin="6">
+                                        <CheckBox x:Name="RawArchiveEnable" Content="Archive original ADC codes on the next ENF Run" IsChecked="False" Margin="0,0,0,4"
+                                                  ToolTip="RAW transfer only. Stores signed 8–16-bit ADC codes before calibration/min-max. The writer is separate from chart rendering. This does NOT yet certify a lossless UDP/STOP tail."/>
+                                        <WrapPanel>
+                                            <TextBlock Text="Existing folder:" VerticalAlignment="Center" Margin="0,0,5,4"/>
+                                            <TextBox x:Name="RawArchiveDirectory" Width="280" Margin="0,0,5,4"
+                                                     ToolTip="Enter an existing directory. Each Run creates a unique subfolder and one .enfraw file per channel; allow sufficient disk space."/>
+                                        </WrapPanel>
+                                        <TextBlock x:Name="RawArchiveStatus" Text="Off · optional. A verified file prefix is not proof of an intact UDP link or physical STOP tail."
+                                                   TextWrapping="Wrap" FontSize="10.5" Foreground="{DynamicResource Brush.TextDim}"/>
+                                    </StackPanel>
+                                </GroupBox>
+                                <GroupBox Header="REPLAY &amp; RECOVERY" Margin="0,0,0,6">
+                                    <StackPanel Margin="6">
+                                        <WrapPanel>
+                                            <TextBlock Text="Preview:" VerticalAlignment="Center" Margin="0,0,5,5"/>
+                                            <ComboBox x:Name="LogReplayChannel" Width="86" SelectedIndex="2" Margin="0,0,5,5"
+                                                      ToolTip="Preview CH1, CH2 or both together (first contiguous prefix of each).">
+                                                <ComboBoxItem Content="CH1"/><ComboBoxItem Content="CH2"/><ComboBoxItem Content="CH1 + CH2"/>
+                                            </ComboBox>
+                                            <Button x:Name="LogOpenButton" Content="Open session…" Click="OnLogOpen" Padding="7,3" Margin="0,0,5,5"/>
+                                            <Button Content="Browse full session…" Click="OnLogBrowseFull" Padding="7,3" Margin="0,0,5,5"
+                                                    ToolTip="File-backed epoch selection, bounded zoom, PC visual play, exact cut and editor handoff."/>
+                                            <Button x:Name="LogRecoverButton" Content="Recover interrupted…" Click="OnLogRecover" Padding="7,3" Margin="0,0,0,5"
+                                                    ToolTip="Copy checksum-verified frames to a NEW .enflog without changing the original; unknown tail is never invented."/>
+                                        </WrapPanel>
+                                    </StackPanel>
+                                </GroupBox>
+                                <GroupBox Header="OFFLINE FORMAT CONVERTER · one file per job" Margin="0,0,0,6">
+                                    <StackPanel Margin="6">
+                                        <TextBlock Text="Source: a sealed .enflog (or a separately recovered .enflog). Conversion runs on a worker; recording and scope controls stay independent."
+                                                   TextWrapping="Wrap" FontSize="10.5" Foreground="{DynamicResource Brush.TextDim}" Margin="0,0,0,4"/>
+                                        <WrapPanel>
+                                            <TextBlock Text="Input:" Width="48" VerticalAlignment="Center" Margin="0,0,0,5"/>
+                                            <TextBox x:Name="LogConvertSourcePath" Width="225" Margin="0,0,5,5"/>
+                                            <Button x:Name="LogConvertBrowseSource" Content="Browse…" Click="OnLogConvertBrowseSource" Padding="7,3" Margin="0,0,0,5"/>
+                                        </WrapPanel>
+                                        <WrapPanel>
+                                            <TextBlock Text="Format:" Width="48" VerticalAlignment="Center" Margin="0,0,0,5"/>
+                                            <ComboBox x:Name="LogConvertFormat" Width="172" SelectedIndex="0" Margin="0,0,5,5">
+                                                <ComboBoxItem Content="CSV · Excel-friendly view"/>
+                                                <ComboBoxItem Content="XLSX · Excel-friendly view"/>
+                                                <ComboBoxItem Content="CSV · full (large)"/>
+                                                <ComboBoxItem Content="XLSX · full (very large)"/>
+                                                <ComboBoxItem Content="MAT · full precision"/>
+                                                <ComboBoxItem Content="CSV.gz · full (compact)"/>
+                                            </ComboBox>
+                                            <TextBlock Text="Output:" VerticalAlignment="Center" Margin="0,0,5,5"/>
+                                            <TextBox x:Name="LogConvertDestinationPath" Width="177" Margin="0,0,5,5"/>
+                                            <Button x:Name="LogConvertBrowseDestination" Content="Browse…" Click="OnLogConvertBrowseDestination" Padding="7,3" Margin="0,0,0,5"/>
+                                        </WrapPanel>
+                                        <WrapPanel>
+                                            <Button x:Name="LogConvertToggle" Content="Start conversion" Click="OnLogConvertToggle" Padding="9,3" Margin="0,0,6,5"/>
+                                            <TextBlock Text="Default View is LOSSY: for every sample choose CSV · full, XLSX · full, or CSV.gz · full. CSV.gz opens directly in Python, but unzip for Excel. Excel cannot show more than 1,048,576 rows per sheet; import plain CSV with comma delimiter. Native .enflog stays exact."
+                                                       Width="340" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="10.5" Foreground="{DynamicResource Brush.TextDim}"/>
+                                        </WrapPanel>
+                                        <TextBlock x:Name="LogConvertStatus" Text="Idle · select a completed native session, one format, and a new output path."
+                                                   TextWrapping="Wrap" Margin="0,3,0,0" FontSize="11" Foreground="{DynamicResource Brush.TextDim}"/>
+                                    </StackPanel>
+                                </GroupBox>
+                                <TextBlock x:Name="LogStatus" Text="Idle · choose streams and a native recording path." TextWrapping="Wrap" Margin="5,5,5,4" FontSize="11" Foreground="{DynamicResource Brush.TextDim}"/>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Grid>
+                </DockPanel>
+            </Border>
+
+            <GridSplitter x:Name="OptionsSplitter" Grid.Row="2" Grid.Column="3" Width="4" Margin="2,10,2,0"
+                          HorizontalAlignment="Center" VerticalAlignment="Stretch"
+                          Background="#FF3A3A42" Visibility="Visible" />
+
+            <!-- Chart (always the CENTRE cell; R68 fixes the missing Grid.Column) -->
+            <Grid Grid.Row="2" Grid.Column="2">
+            <!-- Stage 4.5: Y-T/X-Y use the line chart; Persistence swaps in
+                 the heatmap (phosphor-style hit histogram).
+                 R181 (the free-SKU polish): the waveform detaches into its
+                 own window for the second monitor (the R79 namescope lesson:
+                 the chart is created in code-behind and handed to the host).
+                 Persistence mode redocks it (the phosphor view owns the
+                 main window). -->
+            <controls:DetachableHost x:Name="WaveformHost"
+                 WindowTitle="Oscilloscope — waveform" HostId="scope/waveform" />
+            <controls:NativeScopeHeatmap x:Name="ScopeHeatmap" Visibility="Collapsed" />
+            <Border x:Name="ChartRenderPausedBanner" Visibility="Collapsed"
+                    Background="#FF1B1C22" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="6" Padding="24">
+                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="540">
+                    <TextBlock Text="CHART RENDER HIDDEN — DATA-ONLY MODE" FontSize="15" FontWeight="Bold"
+                               Foreground="{DynamicResource Brush.Accent}" HorizontalAlignment="Center" />
+                    <TextBlock Text="Oscilloscope acquisition, trigger, ScopeTapHub live streams, disk recorder, and measurements continue running at full speed with zero chart FPS cost."
+                               TextWrapping="Wrap" TextAlignment="Center" Margin="0,8,0,0" FontSize="12"
+                               Foreground="{DynamicResource Brush.Text}" />
+                    <TextBlock x:Name="ChartRenderPausedInfoText" Text="Rate: — · Mode: — · Tap subscribers: —"
+                               TextWrapping="Wrap" TextAlignment="Center" Margin="0,8,0,14" FontFamily="Consolas" FontSize="11.5"
+                               Foreground="{DynamicResource Brush.TextDim}" />
+                    <Button Content="Resume Chart Render" MinWidth="160" MinHeight="32" HorizontalAlignment="Center"
+                            Click="OnResumeChartRenderClick"
+                            Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                </StackPanel>
+            </Border>
+            <!-- R66: full navigation toolbar, overlaid top-right. -->
+            <charting:ZoomToolbar x:Name="ScopeZoomBar" HorizontalAlignment="Right"
+                                  VerticalAlignment="Top" Margin="0,8,8,0" />
+            <!-- R236: the A-B ZOOM window — the magnified cursor span at FULL
+                 sample rate from the deep buffer (sub-interval detail the
+                 main view's decimation hides). -->
+            <Border x:Name="ZoomPanel" Visibility="Collapsed" HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                    Margin="8,0,8,10" Background="#CC232329" BorderBrush="#FF3A3A42" BorderThickness="1"
+                    CornerRadius="4" Padding="4">
+                <StackPanel>
+                    <Grid>
+                        <TextBlock Text="ZOOM A–B — current window" FontSize="11"
+                                   Foreground="{DynamicResource Brush.TextDim}" Margin="4,2,4,3" />
+                        <Button Content="✕" Width="20" Height="18" HorizontalAlignment="Right"
+                                Click="OnZoomToggle" ToolTip="Close the zoom window" />
+                    </Grid>
+                    <CheckBox x:Name="ZoomPyramidPreviewCheck" Content="Pyramid preview (full file only)"
+                              IsChecked="False" Checked="OnPyramidZoomPreviewChanged" Unchecked="OnPyramidZoomPreviewChanged"
+                              ToolTip="Optional display-only preview; reserves up to 48 MiB of extra element payload (not a total RAM cap), and may hide mixed gap buckets. Measurements are unchanged." />
+                    <controls:NativeScopeChart x:Name="ScopeZoomChart" Width="380" Height="140" />
+                </StackPanel>
+            </Border>
+            <!-- Trend values have their own index and physical-unit axes;
+                 they cannot be plotted as waveform seconds/divisions. -->
+            <Border x:Name="ScopeTrendPanel" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                    Margin="8,0,8,10" Background="#CC232329" BorderBrush="#FF3A3A42" BorderThickness="1"
+                    CornerRadius="4" Padding="4">
+                <StackPanel>
+                    <TextBlock x:Name="ScopeTrendTitle" Text="Vpp trend — observation index" FontSize="11"
+                               Foreground="{DynamicResource Brush.TextDim}" Margin="4,2,4,3" />
+                    <controls:NativeScopeChart x:Name="ScopeTrendChart" Width="360" Height="140" />
+                </StackPanel>
+            </Border>
+            <!-- R75: quick-measure chips (stage 7.1) — live Vpp + frequency
+                 per channel, one glance from the waveform; click a chip to
+                 open the full MEASURE tab. -->
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Left"
+                        VerticalAlignment="Top" Margin="8,46,0,0">
+                <Border x:Name="QuickChip1" CornerRadius="3" Background="#CC232329" BorderBrush="#FF3A3A42"
+                        BorderThickness="1" Padding="8,3" Margin="0,0,6,0" Cursor="Hand"
+                        MouseLeftButtonUp="OnQuickMeasureClick" Visibility="Collapsed">
+                    <TextBlock x:Name="QuickCh1Text" FontFamily="Consolas" FontSize="11" Foreground="#FFFF7A00" />
+                </Border>
+                <Border x:Name="QuickChip2" CornerRadius="3" Background="#CC232329" BorderBrush="#FF3A3A42"
+                        BorderThickness="1" Padding="8,3" Margin="0,0,6,0" Cursor="Hand"
+                        MouseLeftButtonUp="OnQuickMeasureClick" Visibility="Collapsed">
+                    <TextBlock x:Name="QuickCh2Text" FontFamily="Consolas" FontSize="11" Foreground="#FF00C8D8" />
+                </Border>
+                <Border x:Name="QuickPhaseChip" CornerRadius="3" Background="#CC232329" BorderBrush="#FF3A3A42"
+                        BorderThickness="1" Padding="8,3" Margin="0,0,6,0" Visibility="Collapsed">
+                    <TextBlock x:Name="QuickPhaseText" FontFamily="Consolas" FontSize="11"
+                               TextWrapping="Wrap" MaxWidth="450"
+                               Foreground="{DynamicResource Brush.Text}" Text="Δφ —" />
+                </Border>
+            </StackPanel>
+            <!-- R66: LIVE / ZOOMED state — click to resume the live window. -->
+            <Button x:Name="ViewModeBadge" HorizontalAlignment="Left" VerticalAlignment="Top"
+                    Margin="8,8,0,0" MinWidth="96" MinHeight="32" Click="OnResumeLive"
+                    Content="● LIVE" FontSize="12" FontWeight="SemiBold"
+                    Background="{DynamicResource Brush.Surface}"
+                    Foreground="{DynamicResource Brush.Success}"
+                    BorderBrush="{DynamicResource Brush.Border}"
+                    ToolTip="The view follows the live acquisition. Zoom or pan to inspect the captured buffer; click here to resume live." />
+        </Grid>
+        </Grid>
+
+    </DockPanel>
+</Window>

@@ -1,0 +1,17 @@
+# ENF OcsFFT — the Python side of the evidence chain.
+#
+# R595: these were UNDECLARED until now, and the cost showed up as a
+# mystery. A fresh checkout ran tools/static_checks.py and 25 checks
+# failed with nothing but "mirror_rNNN must run clean" and an empty
+# detail line. Every one of them was a mirror doing `import numpy`
+# inside a subprocess whose traceback the battery swallowed. Nothing was
+# wrong with the repository at all.
+#
+# Install before running the battery or the mirror corpus:
+#     python -m pip install -r tools/requirements.txt
+#
+# The stdlib carries most of the 287 mirrors; only the numeric ones
+# below need a wheel.
+
+numpy          # ~35 mirrors: FFT, window, noise-floor and STFT laws
+matplotlib     # ~7 mirrors: the ones that render a figure as evidence

@@ -1,0 +1,125 @@
+<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.FraAnalyzerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting"
+        xmlns:controls="clr-namespace:Enf.OcsFFT.App.Controls"
+        Title="ENF Instrument Studio — FRA / Bode Analyzer (Simulated &amp; Calibrated STM32H743)"
+        Width="1060" Height="740" MinWidth="740" MinHeight="520"
+        WindowStartupLocation="CenterOwner"
+        Style="{DynamicResource WindowStyle}">
+    <!-- R191 (A1) + R185: FRA / Bode analyzer — supports both deterministic
+         reference models and live calibrated STM32H743 hardware sweeps
+         (PA4 DAC1 stimulus -> PF7 CH1 V_in & PA6 CH2 V_out under Shared TIM6_TRGO). -->
+    <DockPanel>
+        <Grid DockPanel.Dock="Top" Margin="10,10,10,4">
+            <WrapPanel VerticalAlignment="Center">
+                <TextBlock Text="DUT:" VerticalAlignment="Center" />
+                <ComboBox x:Name="DutCombo" MinWidth="220" Margin="6,0,0,4" SelectedIndex="0"
+                          ToolTip="Select a reference model OR Live STM32H743 Hardware (wire PA4 -> PF7 CH1 &amp; DUT input; wire DUT output -> PA6 CH2).">
+                    <ComboBoxItem Content="RC low-pass (fc = 1 kHz)" />
+                    <ComboBoxItem Content="Attenuator ×0.5" />
+                    <ComboBoxItem Content="Gain ×2" />
+                    <ComboBoxItem Content="Inverter ×−2.5" />
+                    <ComboBoxItem Content="STM32H743 Hardware (PA4→CH1 / DUT→CH2)" />
+                </ComboBox>
+                <TextBlock Text="Fmin:" VerticalAlignment="Center" Margin="12,0,4,4" />
+                <TextBox x:Name="FminBox" Width="56" Margin="0,0,0,4" Text="100"
+                         ToolTip="Sweep start frequency in Hz." />
+                <TextBlock Text="Fmax:" VerticalAlignment="Center" Margin="8,0,4,4" />
+                <TextBox x:Name="FmaxBox" Width="64" Margin="0,0,0,4" Text="20000"
+                         ToolTip="Sweep stop frequency in Hz (up to 50 kHz at fs = 200 kS/s)." />
+                <TextBlock Text="Steps:" VerticalAlignment="Center" Margin="8,0,4,4" />
+                <TextBox x:Name="StepsBox" Width="40" Margin="0,0,0,4" Text="15"
+                         ToolTip="Logarithmic frequency steps across [Fmin .. Fmax]." />
+                <TextBlock Text="Vpk:" VerticalAlignment="Center" Margin="8,0,4,4" />
+                <TextBox x:Name="AmpBox" Width="44" Margin="0,0,0,4" Text="0.80"
+                         ToolTip="PA4 DAC1 peak sine amplitude in Volts around 1.65 V mid-rail (0.05..1.40 V)." />
+                <Button x:Name="RunButton" Content="Run sweep" MinWidth="104" Margin="12,0,0,4"
+                        Click="OnRunSweep" IsDefault="True" FontWeight="SemiBold"
+                        ToolTip="Run Bode sweep and fit 3-parameter sine gain + phase at every step." />
+                <Button Content="Save CSV…" MinWidth="92" Margin="6,0,0,4"
+                        Click="OnSaveCsv"
+                        ToolTip="Export the Bode table (freq Hz, gain dB, phase deg) as CSV with UTF-8 BOM." />
+                <CheckBox x:Name="FraTwinSwitch" Content="Offline Physics Twin" IsChecked="True" Margin="10,0,0,4" VerticalAlignment="Center" />
+                <CheckBox x:Name="FraFaultModeCheck" Content="Course Fault Mode" IsChecked="False" Margin="8,0,0,4" VerticalAlignment="Center" />
+                <Button Content="Routh · Nyquist · Analog PID (Y3)" MinWidth="195" Margin="8,0,0,4"
+                        Click="OnRunFraY3" />
+                <Button Content="History Diff" MinWidth="90" Margin="6,0,0,4"
+                        Click="OnRunFraDiffY3" />
+                <Button Content="Type-III FRA + Noise (AC3)" MinWidth="150" Margin="6,0,0,4"
+                        Click="OnRunFraAc3NoiseLoop" />
+            </WrapPanel>
+        </Grid>
+        <Border DockPanel.Dock="Right" Width="230" Margin="0,4,10,10" Background="{DynamicResource Brush.Surface}"
+                BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="6">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <TextBlock Text="IEEE 315 DUT Schematic Fixture" FontSize="11" FontWeight="SemiBold"
+                           Foreground="{DynamicResource Brush.Accent}" Margin="0,0,0,4" />
+                <controls:NativeCircuitCanvas x:Name="FraDutCanvas" Grid.Row="1" />
+            </Grid>
+        </Border>
+        <Border DockPanel.Dock="Bottom" Background="{DynamicResource Brush.Surface}"
+                BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,1,0,0" Padding="10,6">
+            <TextBlock x:Name="HintText" TextWrapping="Wrap" FontSize="11.5"
+                       Foreground="{DynamicResource Brush.Text}" />
+        </Border>
+        <Grid Margin="10,4,10,10">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <TextBlock Text="Gain (dB) vs frequency (log decade)" Margin="0,0,0,4"
+                           Foreground="{DynamicResource Brush.TextDim}" />
+                <charting:SimpleLineChart x:Name="GainChart" Grid.Row="1" MinHeight="110" />
+                <!-- R198: the scope's navigation toolbar -->
+                <charting:ZoomToolbar x:Name="GainZoomBar" Grid.Row="1"
+                                      HorizontalAlignment="Right" VerticalAlignment="Top"
+                                      Margin="0,8,8,0" />
+            </Grid>
+            <Grid Grid.Row="1" Margin="0,8,0,0">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <TextBlock Text="Phase (deg) vs frequency (log decade)" Margin="0,0,0,4"
+                           Foreground="{DynamicResource Brush.TextDim}" />
+                <charting:SimpleLineChart x:Name="PhaseChart" Grid.Row="1" MinHeight="110" />
+                <!-- R198: the scope's navigation toolbar -->
+                <charting:ZoomToolbar x:Name="PhaseZoomBar" Grid.Row="1"
+                                      HorizontalAlignment="Right" VerticalAlignment="Top"
+                                      Margin="0,8,8,0" />
+            </Grid>
+            <GroupBox Grid.Row="2" Margin="0,8,0,0"
+                      Header="Bode table — fitted gain &amp; phase at every frequency step">
+                <Grid Margin="4">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <TextBlock x:Name="SweepText" Margin="0,0,0,4"
+                               Foreground="{DynamicResource Brush.TextDim}" Text="no sweep yet" />
+                    <ListView x:Name="BodeList" Grid.Row="1" Height="150" Margin="2"
+                              FontFamily="Consolas">
+                        <ListView.View>
+                            <GridView>
+                                <GridViewColumn Header="freq" Width="100" DisplayMemberBinding="{Binding Freq}" />
+                                <GridViewColumn Header="gain (dB)" Width="115" DisplayMemberBinding="{Binding Gain}" />
+                                <GridViewColumn Header="phase (deg)" Width="115" DisplayMemberBinding="{Binding Phase}" />
+                            </GridView>
+                        </ListView.View>
+                    </ListView>
+                </Grid>
+            </GroupBox>
+        </Grid>
+    </DockPanel>
+</Window>

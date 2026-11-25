@@ -1,0 +1,160 @@
+<!-- GENERATED FILE - DO NOT EDIT BY HAND.
+     Produced by tools/build_project_graph.py (v1.0.0).
+     Regenerate:  python3 tools/build_project_graph.py
+     The battery check `check_r708_project_graph_fresh` fails if this
+     file stops matching the tree. Edit the generator, not the output. -->
+
+# Interfaces, ABI and File Formats
+
+Everything that crosses a boundary. Change anything on this page and
+you have changed a contract that something on the other side believes.
+
+## 1. ENF-CTL command table
+
+Declared in `firmware/enf/enf.h`. Opcode order, which is also the order they were added.
+
+| Opcode | Command | Notes |
+|---|---|---|
+| 0x01 | `ENF_CMD_PING` | commands */ |
+| 0x02 | `ENF_CMD_GET_INFO` |  |
+| 0x03 | `ENF_CMD_GET_STATUS` |  |
+| 0x04 | `ENF_CMD_GET_CONFIG` |  |
+| 0x10 | `ENF_CMD_SET_ACQ_CONFIG` |  |
+| 0x11 | `ENF_CMD_START` |  |
+| 0x12 | `ENF_CMD_STOP` |  |
+| 0x13 | `ENF_CMD_SET_TRIGGER` |  |
+| 0x15 | `ENF_CMD_SET_NET` |  |
+| 0x16 | `ENF_CMD_SET_FFT_CONFIG` | R280: the on-board FFT channel (his FFTA library). Legal while STREAMING - the analyzer's live config changes must reach the board without Stop/Run (h |
+| 0x17 | `ENF_CMD_SET_DAC` | ---- R282m: the AWG (his «هر دو دک» order) — SET_DAC 0x17 ------------ The HOST plans the integers (the C# Core DacClock: N points, PSC, ARR — the exa |
+| 0x18 | `ENF_CMD_SET_DAC_DATA` | the DATA plane: the wire's TLV length is ONE byte (255 max), so the table rides a BINARY frame, not a TLV — [channel u8][pad u8 = 0] [count u16 LE][co |
+| 0x19 | `ENF_CMD_SET_PWM` | ---- R148: the PWM outputs (his «اول بریم روی بخش خروجی ها») ---------- SET_PWM is DAC-shaped by law: the HOST solves the integers (the C# Core PwmClo |
+| 0x1A | `ENF_CMD_SET_PWM_PATTERN` | ---- R151: SET_PWM_PATTERN (docs/PWM_PATTERN_DESIGN.md) ---------------- Variable-duty PWM: a per-period CCR table the timer's update-DMA plays foreve |
+| 0x1B | `ENF_CMD_SET_PWM_PATTERN_DATA` |  |
+| 0x1C | `ENF_CMD_SET_LOGIC` | R160: the LOGIC CAPTURE plane (the Logic Analyzer's real source). SET_LOGIC   (0x1C) config TLVs: rate/depth/trigger/pre -> echo LOGIC_ARM   (0x1D) st |
+| 0x1D | `ENF_CMD_LOGIC_ARM` |  |
+| 0x1E | `ENF_CMD_LOGIC_STOP` |  |
+| 0x1F | `ENF_CMD_LOGIC_BLOCK` |  |
+| 0x20 | `ENF_CMD_LOGIC_MAXPERF` | R174.12: [enable u8] hardware Max-Performance mode — stops competing ADC, DAC/AWG, boot TestTones (DMA1), and PWM/Pattern (DMA2 + SDRAM) engines so th |
+| 0x21 | `ENF_CMD_LOGIC_STREAM_ARM` | R185: continuous circular-DMA Logic Analyzer Live streaming: LOGIC_STREAM_ARM  (0x21) start TIM4 + DMA2 in DMA_CIRCULAR mode -> echo LOGIC_STREAM_READ |
+| 0x22 | `ENF_CMD_LOGIC_STREAM_READ` |  |
+| 0x23 | `ENF_CMD_PWM_SYNC_START` | R189: synchronous multi-timer PWM pattern release ([mask u8] -> [started_mask u8]). Releases held timers (armed via ENF_TAG_PAT_HOLD = 1) back-to-back |
+| 0x24 | `ENF_CMD_DECODE_CAPS` | -> [protoMask u16][slots u8][ver u8] |
+| 0x25 | `ENF_CMD_DECODE_CONFIG` | <- N x 22-byte slot records |
+| 0x26 | `ENF_CMD_DECODE_READ` | -> the R606 decode reply envelope |
+| 0x27 | `ENF_CMD_ENCODER_CAPS` | -> [ver u8][maxPoints u16][maxChunkWords u16][features u16] |
+| 0x28 | `ENF_CMD_GET_PROFILE` | R682 (B28 / B30): GET_PROFILE — the board's OWN cycle table. Both rows stalled on the same thing: the only timing numbers anyone could produce were ho |
+
+## 2. Profile slots
+
+The board's own cycle table. **Decoded BY INDEX on the host** - the
+index is the ABI, the name is a comment.
+
+| Index | Name |
+|---:|---|
+| 0 | `ENF_PROF_ADC_DMA_ISR` |
+| 1 | `ENF_PROF_PACK` |
+| 1 | `ENF_PROF_WIRE_VER` |
+| 2 | `ENF_PROF_STREAM_SEND` |
+| 3 | `ENF_PROF_FFT` |
+| 4 | `ENF_PROF_DAC_REFILL` |
+| 5 | `ENF_PROF_PWM_UPDATE` |
+| 6 | `ENF_PROF_HDR_BYTES` |
+| 6 | `ENF_PROF_LOGIC_ISR` |
+| 7 | `ENF_PROF_CTL_DISPATCH` |
+| 8 | `ENF_PROF_BRACKET_OVERHEAD` |
+| 9 | `ENF_PROF_STREAM_COPY` |
+| 10 | `ENF_PROF_LOGIC_PUMP` |
+| 11 | `ENF_PROF_SITES` |
+| 18 | `ENF_PROF_REC_BYTES` |
+
+## 3. Limits and thresholds, extracted from source
+
+These are the numbers that have drifted before. Each is read out of the
+file named beside it every time this page is generated.
+
+| Constant | Value | Unit | Site | Governs |
+|---|---|---|---|---|
+| `ENF_MTU_PAYLOAD` | **1472** | bytes | `firmware/enf/enf.h:47` | UDP payload ceiling - one datagram, never fragmented |
+| `ENF_LOGIC_STREAM_MAX_PAIRS` | **340u** | pairs | `firmware/enf/enf.h:923` | LA stream slice, firmware side |
+| `ENF_LOGIC_BLOCK_MAX_PAIRS` | **240u** | pairs | `firmware/enf/enf.h:921` | LA block reply |
+| `ENF_LOGIC_STREAM_READ_MAX_PAIRS` | **236u** | pairs | `firmware/enf/enf.h:940` | LA stream read reply |
+| `ENF_LOGIC_BLOCK_SCAN_MAX` | **8192u** | samples | `firmware/enf/enf.h:968` | bounded scan inside one block |
+| `ENF_LOGIC_POLL_MAX_BLOCKS` | **64u** | blocks | `firmware/enf/enf.h:967` | poll-mode drain budget |
+| `LA_DIRECT_MAX_RATE` | **2000000u** | samples/second | `firmware/enf/enf_stm32_port.c:3191` | MODE SWITCH: at or below -> direct path; strictly above -> FIFO path + hold-back |
+| `LogicLaws.MinRateHz` | **1000** | Hz | `OcsFFT_Solution/src/OcsFFT.Core/Signals/LogicLaws.cs:20` | slowest legal LA rate |
+| `LogicLaws.StandardMinRateHz` | **10000** | Hz | `OcsFFT_Solution/src/OcsFFT.Core/Signals/LogicLaws.cs:21` | slowest rate in standard mode |
+| `LogicLaws.MaxRateHz` | **10000000** | Hz | `OcsFFT_Solution/src/OcsFFT.Core/Signals/LogicLaws.cs:22` | fastest LA rate in standard mode |
+| `LogicLaws.MaxPerfRateHz` | **20000000** | Hz | `OcsFFT_Solution/src/OcsFFT.Core/Signals/LogicLaws.cs:23` | fastest LA rate in Max-Performance mode |
+| `LogicLaws.TimerClockHz` | **240000000** | Hz | `OcsFFT_Solution/src/OcsFFT.Core/Signals/LogicLaws.cs:24` | the timer clock every LA divisor is solved against |
+| `LogicLaws.MaxDepth` | **262144** | samples | `OcsFFT_Solution/src/OcsFFT.Core/Signals/LogicLaws.cs:27` | above this the acquisition switches to streaming |
+| `LogicLaws.GroupLanes` | **13** | lanes | `OcsFFT_Solution/src/OcsFFT.Core/Signals/LogicLaws.cs:92` | lanes in one capture group |
+| `LogicLaws.StreamSliceMaxSamples` | **8192** | samples | `OcsFFT_Solution/src/OcsFFT.Core/Signals/LogicLaws.cs:764` | host-side stream slice |
+| `AutoResumeMaxSamples` | **2000000** | samples | `OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs:10111` | a COUNT of samples - NOT the firmware's 2 MS/s rate switch |
+| `LiveChartMaxTailSamples` | **1L << 20** | samples | `OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs:488` | live chart tail window |
+| `LaSessionFile.MaxLaWords` | **50 * 1000 * 1000** | words | `OcsFFT_Solution/src/OcsFFT.Core/Capture/LaSessionFile.cs:73` | refusal ceiling for a session payload |
+| `LaSessionFile.MaxHeaderBytes` | **8L * 1024 * 1024** | bytes | `OcsFFT_Solution/src/OcsFFT.Core/Capture/LaSessionFile.cs:74` | refusal ceiling for a session header |
+| `LaSessionFile.PayloadChunkBytes` | **64 * 1024** | bytes | `OcsFFT_Solution/src/OcsFFT.Core/Capture/LaSessionFile.cs:543` | streaming chunk size |
+
+> Two constants in this table are both 2,000,000 and they are **different
+> quantities**: one is samples per second in the firmware, one is a count
+> of samples in the host UI. Conflating them has already cost time.
+
+## 4. Cross-checks between the two sides
+
+Facts that exist on BOTH sides of a boundary and must agree. This
+is the only place in the repository that compares a host constant
+with a hardware one.
+
+| Check | Verdict | Detail |
+|---|---|---|
+| host TimerClockHz == Cube timer clock | ok | host 240,000,000 Hz vs Cube 240,000,000 Hz (agree) |
+| preset LA rates divide the timer clock exactly | ok | 1/2/5/10/20 MS-s: all exact |
+| LA_DIRECT_MAX_RATE vs AutoResumeMaxSamples | **HAZARD** | both are 2,000,000 but one is samples PER SECOND (firmware mode switch) and one is a COUNT of samples (host UI). One second of capture at any rate above the first crosses both at once. |
+| LogicLaws.MaxRateHz vs LA_DIRECT_MAX_RATE | **INFO** | host offers up to 10,000,000 S/s; firmware leaves the direct path strictly above 2,000,000 S/s |
+| LogicLaws.MaxPerfRateHz vs LA_DIRECT_MAX_RATE | **INFO** | host offers up to 20,000,000 S/s; firmware leaves the direct path strictly above 2,000,000 S/s |
+| STREAM_READ_MAX_PAIRS <= BLOCK_MAX_PAIRS | ok | 236 <= 240 |
+| one LA stream slice fits one datagram | ok | 1399 B of frame+payload vs 1472 B payload ceiling |
+| MaxDepth / StreamSliceMaxSamples | ok | 262,144 samples = 32 slices of 8,192 |
+
+`HAZARD` and `INFO` are not failures - they are shapes a reader
+must know about. `MISMATCH`, `VIOLATION` and `OVERFLOW` are.
+
+## 5. On-disk formats
+
+### ENF logic-analyzer session (`.enfla`)
+
+Writer: `OcsFFT_Solution/src/OcsFFT.Core/Capture/LaSessionFile.cs`
+
+| Symbol | Value |
+|---|---|
+| `Magic` | `"ENFLAS01"` |
+| `SchemaVersion` | `1` |
+| `SegmentedSchemaVersion` | `2` |
+
+### ENF unified capture (`.enfcap`)
+
+Writer: `OcsFFT_Solution/src/OcsFFT.Core/Capture/CaptureFile.Unified.cs`
+
+| Symbol | Value |
+|---|---|
+| `UnifiedSchemaVersion` | `2` |
+| `MaxUnifiedPayloadBytes` | `1024L * 1024 * 1024` |
+
+### ENF capture (legacy) (`.enfcap`)
+
+Writer: `OcsFFT_Solution/src/OcsFFT.Core/Capture/CaptureFile.cs`
+
+| Symbol | Value |
+|---|---|
+| `Magic` | `"ENFCAP1"` |
+| `SchemaVersion` | `1` |
+
+### Independent readers
+
+A second implementation is the only thing that keeps a format honest:
+
+- `sdk/python/README.md`
+- `sdk/python/enf/__init__.py`
+- `sdk/python/enf/__main__.py`
+- `sdk/python/enf/reader.py`
+- `sdk/python/test_reader.py`

@@ -1,0 +1,487 @@
+# OcsFFT Oscilloscope — Crash Investigation Report
+
+**Build analysed:** R282 / R282at-B22 (log) · source = `OcsFFT_Solution - Copy.zip`
+**Scope:** Oscilloscope (rolling mode), process dies after seconds to tens of seconds
+**Mode of work:** read-only static review + log forensics. **No source file was modified.**
+**Structure:** Part I (sections 0-10) = crash investigation. **Part II (section 11 onward) = clean-sheet reference architecture** for a scope/logic-analyzer that stays stable from a few Hz to hundreds of MHz.
+**Audience:** the agent that will work on the project. Every claim carries a confidence tag:
+`[PROVEN]` (directly visible in the log/source) · `[STRONG]` · `[PLAUSIBLE]` · `[SPECULATIVE]`.
+
+---
+
+## 0. خلاصه فارسی (برای حمید)
+
+1. **کرش native هست، نه exception مدیریت‌شده.** در هر دو کرش لاگ، آخرین خط `Timebase knob -> …` است و بعدش هیچ ERROR / FAULT DUMP / Unhandled / «exited cleanly» نیست. لاگر هر خط رو فوراً روی دیسک می‌نویسه، پس انتهای لاگ قابل اعتماده. [PROVEN]
+2. **هر دو مرگ ≤ ~۱ ثانیه بعد از چرخوندن knob زمان رخ دادن** (2 مرگ از 45 رویداد knob). یعنی مرگ احتمالاً یک race/وضعیت خاص در مسیر رندر بعد از تغییر Time/Div است، نه یک rung مشخص و نه فشار بار. [PROVEN برای الگو؛ علت: STRONG/PLAUSIBLE]
+3. **مظنون اول: لایه‌ی native گرافیک (SciChart v8 + D3D11 VisualXccelerator + درایور GPU).** در کد هیچ unsafe/P-Invoke‌ای در مسیر اسکوپ نیست؛ تنها کد native در مسیر SciChart/SharpDX/D3D11 است. طبق کامنت‌های خود پروژه ماشین تست یک **Intel HD 530 با 128MB VRAM** است. [STRONG، ثابت‌نشده]
+4. **ارزان‌ترین آزمایش بدون تغییر کد:** Settings → Performance → تیک **Software render** (یا `render_directx = d3d9`، یا `render_force_gpu_wait = false`) و همان تست چرخاندن knob. اگر کرش رفت، مسئله GPU/درایور/مسیر native است.
+5. **مدرک ناقص است:** بدون Event Viewer (ماژول خطا) یا minidump نمی‌شه علت رو قطعی کرد. بخش ۸ دقیقاً می‌گه چی لازمه.
+6. **ابزار دیباگ فعلی ناقصه:** حلقه‌ی ScopeDiag فقط در RAM است و با مرگ native از بین می‌ره؛ در اجرای کرش دوم هم اصلاً غیرفعال بود (`disarmed` در 22:25:51). [PROVEN]
+7. یک موجود مشکوک بیرونی: **~63 درخواست UIA در ثانیه** به chart. یعنی یک UI-Automation client بیرونی به برنامه وصل است (screen reader، overlay، ابزار اتوماسیون، ضبط صفحه…). dump قبلی خود پروژه هم کنار AutomationPeer فساد heap نشان داده. [PROVEN برای وجود client؛ ارتباط با کرش: PLAUSIBLE]
+
+---
+
+## 1. Executive summary (EN)
+
+| # | Statement | Confidence |
+|---|-----------|-----------|
+| 1 | Both deaths in the supplied log are **silent**: last line is a `Timebase knob` line; no managed fault path fired. | PROVEN |
+| 2 | Both deaths occur **within ≤ ~1 s after a knob step**; 2 deaths among 45 knob events → per-event probabilistic (race / state alignment), not rung-specific. | PROVEN (pattern) |
+| 3 | The deaths were **not** mirror-grow events (mirror target stayed at its 131,072 floor; `ApplyMirrorGrowAsks` is a no-op there). The trigger lives in the **render/axis side of the knob**. | PROVEN (arithmetic below) |
+| 4 | Managed-side concurrency around the knob is carefully built; I found **no managed defect that could explain a native death**. | STRONG |
+| 5 | Prime suspect: **native fault in SciChart v8 / SharpDX / D3D11 (Intel iGPU driver)**, reached through the per-frame `Clear()+Append()` rewrite of FIFO series with NaN pairs. | STRONG (unproven) |
+| 6 | Secondary suspect: **external UIA client** walking the WPF tree (63 asks/s) — the project's own dump showed heap damage adjacent to `AutomationPeer[]`. | PLAUSIBLE |
+| 7 | The existing instrumentation cannot capture a native death (RAM-only ring, disarmed in the crash run, no dump, no sentinel). **Fix the instrumentation first** — it converts every future crash into a diagnosis. | PROVEN |
+
+**Recommended order:** (A) collect Event Viewer module + WER dump → (B) zero-code A/B via existing Settings switches → (C) add crash sentinel + persistent trace → (D) bisect with a knob-stress harness → (E) only then change the render path.
+
+---
+
+## 2. Evidence base and limits
+
+**Inputs:** the zip (src only; no `docs/`, no `libs/`), one log covering 22:24:29 → 22:27:04 (two process starts).
+**Not available to me:** Windows, .NET Framework, the SciChart DLLs (`libs/SciChart` is outside the zip), a crash dump, Event Viewer data, the GPU model. I could not compile or run anything. `src/OcsFFT.App/OcsFFT.App.rar` (≈10 KB) could not be opened here — worth a look by the agent.
+**Important caveat:** statements about SciChart internals (stateful native resampler, FIFO geometry cache) come **from the project's own comments** (`SimpleLineChart.xaml.cs` ~1161-1172, ~1300-1316), not from inspecting the DLL. Treat them as claims to verify.
+**Working copy:** unzipped under `/home/claude/work`; the upload is untouched.
+
+---
+
+## 3. Crash signature from the log `[PROVEN]`
+
+### 3.1 Timeline
+
+| Session | Start | Run | Last census | **Last log line** | Next expected census | Next process start |
+|---|---|---|---|---|---|---|
+| S1 | 22:24:29.882 | rolling 100 kS/s from 22:25:16.888 (first `Run start` in S1 is 22:25:16) | 22:25:37.857 (t=21 s, fps 22, tick 0.2 ms) | **22:25:38.011** `Timebase knob -> 10 ms/div (window 100 ms … mem=414/151MB)` | ≈ 22:25:38.9 (never written) | 22:25:46.484 |
+| S2 run 1 | 22:25:46.484 | rolling 100 kS/s 22:26:01.267 → stopped 22:26:52.371 (user changed dial to 1 MS/s; `run stop: Configuration changed` is an orderly stop logged at ERROR level) | — | survived 35 knob events | — | — |
+| S2 run 2 | — | rolling **1 MS/s** from 22:26:53.286 | 22:27:04.338 (t=11 s, fps 13, tick 13 ms) | **22:27:04.675** `Timebase knob -> 5 ms/div (window 50 ms … mem=857/599MB)` | ≈ 22:27:05.3 (never written) | none in log |
+
+Notes:
+- S2's end is *inferred* (the log simply stops mid-run), consistent with the reported behaviour. S1's end is certain (a new start follows with no clean-exit line).
+- Neither session ever wrote `OcsFFT exited cleanly.` (App.xaml.cs OnExit), `Unhandled UI exception`, `Unhandled non-UI exception`, `Drain tick fault`, or a `ScopeDiag FAULT DUMP` for a fault.
+
+### 3.2 Why this means "native"
+- `Core/Logging.cs Write()` uses `File.AppendAllText` per line (synchronous). The log tail is therefore reliable.
+- Managed catch paths all log: `App.xaml.cs` ~279-307 (Dispatcher + AppDomain handlers, both call `ScopeDiag.FaultDump`), `OscilloscopeWindow.xaml.cs` ~6779 (drain-tick catch + 10-strike orderly stop), `UnobservedTaskException`.
+- None fired ⇒ the process ended by an **access violation / fast-fail / external kill** that the CLR cannot surface to managed code. The author reached the same conclusion in the knob handler comment (R282aj, `OscilloscopeWindow.xaml.cs` ~1631: «the process died natively, ZERO managed trace»).
+
+### 3.3 Statistics of knob events
+- Survived: S1 4 events · S2 run 1 **35** events (incl. a burst of 8 events in 0.5 s at 22:26:47.1-.54 and 4 events in 25 ms at 22:26:12.788-.813) · S2 run 2 4 events.
+- Died: 2. → ≈ 2/45 per event. A deterministic rung bug would have killed far more. This is the signature of a **race or a rare state alignment**.
+- Not load-driven: S1 died while healthy (fps 22, g99 52 ms, tick 0.3 ms); S2 died while degraded (fps 13, tick 13 ms, 1 MS/s).
+- Both deaths are 5th knob event *of that run* — noted, probably coincidence (S2 run 1 survived 35).
+- Not a mirror-grow death: S1 window = 100 ms × 100 kS/s = 10 k samples; S2 window = 50 ms × 1 MS/s = 50 k samples; `RollingMirrorTarget()` (`OscilloscopeWindow.xaml.cs` 7952) floors at `StreamMirrorCapacity = 131072`; the log prints `mirror<=131.1 kS/ch` at both deaths; the ring is never shrunk, so `ApplyMirrorGrowAsks` (`SimpleLineChart.xaml.cs` ~1101) returns at `old.Length >= newCapacity`. The earlier theory "deaths cluster at big-window retargets" does **not** explain these two.
+
+---
+
+## 4. Secondary observations from the log
+
+### 4.1 Instrumentation state `[PROVEN]`
+- `ScopeDiag` armed at start in both sessions (marker file `diag.trace`), then **disarmed** at 22:24:39.827 (S1, re-armed 22:24:41) and **22:25:51.660 (S2, never re-armed)**. S2 census rows carry no `diag=` field ⇒ **the crash run in S2 had no trace at all**.
+- Even when armed, the ring is RAM-only (`Core/Diagnostics/ScopeDiag.cs`: `Entry[1<<18]`, `FaultDump` only on managed faults). The census prints just the top-3 sites per second, so the single `SiteKnob` mark practically never reaches the log.
+
+### 4.2 UIA activity `[PROVEN]` / link to crash `[PLAUSIBLE]`
+`SimpleLineChart.OnCreateAutomationPeer` (~1317) logs asks #1, #10, #100, then every 1000th and returns null.
+
+| Session | Interval | Asks | Rate |
+|---|---|---|---|
+| S1 | #100 22:25:17.161 → #1000 22:25:30.278 | 900 in 13.1 s | **≈ 69/s** |
+| S2 | #100 22:26:01.350 → #1000 22:26:15.293 | 900 in 13.9 s | ≈ 65/s |
+| S2 | #1000 → #2000 22:26:30.629 | 1000 in 15.3 s | ≈ 65/s |
+| S2 | #2000 → #3000 22:26:46.670 | 1000 in 16.0 s | ≈ 62/s |
+
+- The rate tracks the series-rewrite rate (`upd≈44-52/s`), i.e. WPF raises automation events as the chart changes **because a UIA client is subscribed**.
+- Ask #1 coincides with the first user zoom/pan in both sessions (S1 22:25:09.870 → #1 22:25:10.010; S2 22:25:54.506 → #1 22:25:54.669).
+- The project's own B30-a dump (comment ~1300-1316) reported heap damage next to a dead `AutomationPeer[64]` and a live `AutomationPeer[128]`. Managed code cannot corrupt the managed heap by itself, so the peers are more likely **victims** of a native writer than the cause — but an active UIA client is still a live risk factor and a noisy variable.
+- Note the suppression only covers the chart *container*; the file's own comment says the child `SciChartSurface` can still fabricate peers.
+
+### 4.3 UI freezes `[PROVEN]`
+- Startup: 1.6 s / 1.9 s (S1 22:24:31.3; S2 22:25:47.9), trail empty (init cost).
+- **First zoom/pan while idle: 1795 ms (S1) and 1810 ms (S2)** — nearly identical, so deterministic. Trail: `beat → beat → beat → frame@38322 → frame-end → view@38545 …` (a ~1.1 s gap with neither beat nor frame, then `view` mark). Worth profiling on its own (candidate: first-use of zoom path / SetLineData on an idle record / UIA client reacting to the first interaction).
+
+### 4.3b Load profile at 1 MS/s (S2 run 2) `[PROVEN]`
+- fps 31 → 6-8, `tick` 20-36 ms vs 16 ms cadence, `rx ≈ 4.1 MB/s`, `wire gap burst` 1→5 dseq gaps/s (host receive path under stall per the log's own message), `cap≈3.0 MS/s`.
+- Managed heap climbed 299 → 599 MB in ~11 s (private 659 → 857 MB) with `gen2=0-2/s`. Not an OOM (x64, 31.9 GB RAM). Likely LOH churn from per-rung scratch growth (`view.EnsureSamples(nSnap)`, `_epochRun`, mirror ring `new double[newCapacity]`). Low relevance to the death, but it does mean **big LOH allocations happen during the knob window**.
+
+### 4.4 Log hygiene (minor)
+- An orderly stop is written as `[ERROR] ScopeDiag FAULT DUMP — run stop: Configuration changed` (22:26:52.371) — misleading when grepping for crashes.
+- The self-test writes into the production log (`Config read failed … ocsfft-tests-…`, `Self-test: passed 2866, failed 0`).
+- The log never prints the **GPU adapter name / driver version**.
+
+---
+
+## 5. Hypotheses (ranked)
+
+### H1 — Native fault in SciChart v8 / SharpDX / D3D11 GPU path  `[STRONG, unproven]`
+**For**
+1. Silent death with zero managed trace (§3).
+2. No `unsafe`, `stackalloc`, or `fixed` anywhere; P/Invoke only for `winmm` (audio), `kernel32` memory status, and `FftaNative` (FFT; census shows `fft=0` during the runs). The only native code on the scope path is SciChart/SharpDX/Direct3D.
+3. Project comments say the dev machine is an **Intel HD 530, 128 MB VRAM**, whose D3D11 driver was already the "prime suspect" for earlier stalls (`ChartingBoot.cs`, `Settings.cs` 270-300, `App.xaml.cs` 150-190). Log confirms `GPU (DirectX 11)`, `force-wait for GPU — on`, `frame cap — unlimited`. *(Verify the adapter on the crashing machine — the log doesn't name it.)*
+4. The author's own notes describe a **stateful native-backed resampler** whose cached geometry (`FifoSize`, `LastFifoStartIndex`, `RenderableSeriesHash`) "outlives the arrays it describes" (`BeginFixedFifoStream` doc, ~1161-1172).
+5. The rewrite pattern is exactly the stress such a cache would dislike (`RenderStreamWindow`, `SimpleLineChart.xaml.cs` 576-838):
+   - every pass: `series.Clear(); series.Append(x, y)` inside `SuspendUpdates()`;
+   - **FIFO series with capacity 2,097,152** (`RenderFifoMaxCapacity`), although each pass appends ≤ 16,384 points (`spanBudget` capped at 8192 → `pts = 2·buckets`, `OscilloscopeWindow.xaml.cs` 7724), so the FIFO wrap/ring semantics are never used — pure overhead and exposure;
+   - point count **changes with every knob step** (bucket count follows the window);
+   - X has duplicated values (min/max pair share one X) while the distribution is declared `IsSortedAscending=true, IsEvenlySpaced=false, ContainsNaN=true` (`ApplyStreamDistributionLaw`, ~1027); empty buckets are real `NaN` pairs. The `ContainsNaN` declaration was flipped from false to true in R282at-B13 after an audit — evidence that the NaN/native-kernel selection path has already been a concern.
+6. The knob also changes the **axis VisibleRange/ticks** (pin in `RenderRollingLiveView`, 7598-7830, driven from `CompositionTarget.Rendering`) in the same frame as the new geometry.
+
+**Against / unknowns**
+- `Clear()+Append()` in `SuspendUpdates` is supported usage and runs ~50×/s × 2 lines for minutes without dying; the trigger is therefore a rare alignment, not the pattern alone.
+- No dump, no faulting module, no adapter name.
+
+**Falsify / confirm:** §8 A-1…A-3, B-1…B-4.
+
+### H2 — Aliasing of the reused scratch arrays  `[SPECULATIVE]`
+`RenderStreamWindow` hands the **same** `_windowX[line]`/`_windowY[line]` arrays to `series.Append(x, y)` on every pass (they are reallocated only when `pts` changes). If any SciChart path keeps a reference or reads them asynchronously (rather than copying), the next pass mutates data a native consumer still holds. Cheap to rule out: allocate fresh arrays per pass in an experiment (≈ 256 KB per pass).
+
+### H3 — External UIA client / WPF automation peers  `[PLAUSIBLE]`
+See §4.2. A UIA client marshals calls into the UI thread through WPF's providers; with the chart rewriting at ~50 Hz it can hit the tree mid-update. The B30-a dump pointed the same way. Test by removing the client (§8 A-4) and/or removing the peer tree at window level (§8 B-6).
+
+### H4 — GPU driver / TDR / device removal  `[PLAUSIBLE]`
+Intel HD 530 + D3D11 + `force-wait` + unlimited frame cap. A TDR reset normally surfaces as a managed `SharpDXException` (would have been logged), but an in-driver fault does not. **System log → Display 4101 / DXGI** around 22:25:38 and 22:27:05 would show it.
+
+### H5 — CLR-detected GC-heap corruption (the fast-fail form of H1/H3)  `[PLAUSIBLE]`
+If a native writer damaged managed memory, the CLR may kill the process at the next GC with no managed handler (Event Viewer would show `.NET Runtime 1023/1026` or `Application Error 1000` with **`clr.dll`** as faulting module). That matches the dump finding and would explain why victims look random (peers, arrays). The Event Viewer entry discriminates H5 from H1/H4 immediately.
+
+### H6 — Memory exhaustion / LOH fragmentation  `[unlikely]`
+x64 process, 31.9 GB RAM, peak ~860 MB private. Not an OOM. (`StreamPump` already has an OOM fallback.)
+
+### H7 — Managed race at the knob  `[unlikely]`
+Reviewed and found sound (see §6). If anything survived there it would throw (and be logged), not kill the process.
+
+---
+
+## 6. Things I checked and found OK (don't re-audit)
+
+- **Cross-thread handoff of the knob** — `_recordWindowPending` (long) is written before the `volatile bool _recordWindowPendingValid`, the worker reads the flag first; x64 ⇒ safe (`OscilloscopeWindow.xaml.cs` 237-238, 1687-1688, 6016-6022). `_running`, `_triggerMode`, `_drainWorker`, `_drainStatsPublished` are volatile.
+- **Worker thread never touches SciChart objects.** By grep, in `RunDrainTick` (5920-6600) the chart calls are only `ScopeChart.ExecuteMirrorGrowAsks()` and `FeedStreamMirror(...)` (mirror arrays under per-line leaf gates). Series `Clear/Append` happen on the UI thread inside the render pass.
+- **Mirror grow** copies under the line gate, ring-seam copies correct (`ApplyMirrorGrowAsks`).
+- **Render snapshot** takes the sample view under the gate, folds outside, no gate over any SciChart call (documented law; matches code).
+- **Exception policy:** drain loop has a catch with named fault dump and a 10-strike orderly stop; UI/AppDomain/Task handlers exist.
+- **Process is x64** (`proc=x64` in every knob line); no `Prefer32Bit`.
+- **FIFO capacity vs append size:** max append (≤ 16,384 pts) ≪ FIFO capacity (2,097,152) — no wrap in the rewrite path.
+- **Dead-machinery census** is already done by the author (R271, R280) — don't redo.
+
+---
+
+## 7. Code-level findings (no behaviour proven broken; ordered by value)
+
+| ID | Where | Finding | Type |
+|---|---|---|---|
+| D1 | `Core/Diagnostics/ScopeDiag.cs` | Trace ring is RAM-only; a native death loses it. The knob mark is invisible in the log. | Diagnostics gap |
+| D2 | `MainWindow.xaml.cs` 75-86, 821-838 | Trace armed only by marker file / menu; it was off during the S2 crash. No visible indicator, no auto-arm. | Diagnostics gap |
+| D3 | `App.xaml.cs` 279-307 | No minidump, no WER LocalDumps, handler shows a blocking `MessageBox` from a corrupted process; no "previous session ended abnormally" sentinel. | Diagnostics gap |
+| D4 | startup log | Adapter name/driver/SciChart version/Windows build not logged. | Diagnostics gap |
+| C1 | `SimpleLineChart.xaml.cs` 576-838, 1161-1172, 2263-2271 | FIFO series (2.1 Mpts ×2 doubles ≈ 32 MB/line) used as a plain replace-buffer: always `Clear()` then ≤16k points. | Exposure / overhead |
+| C2 | same, `ApplyStreamDistributionLaw` ~1027 | `IsSortedAscending=true` with duplicate X per bucket pair + `ContainsNaN=true` + real NaNs. Declaration matches data, but it is the narrowest, least-travelled kernel path. | Exposure |
+| C3 | same, ~700-712 | Reused `_windowX/_windowY` passed to `Append` (H2). | Verify |
+| C4 | `OscilloscopeWindow.xaml.cs` 1146, 8008-8036 | Series/axis work inside `CompositionTarget.Rendering`; the B8 "dam" exists because the callback was observed **re-entering**. Re-entrancy during render-time mutation is a classic fragility. | Exposure |
+| C5 | same, 1596-1698 | Knob handler mutates view state, posts grow ask + record window, and the next frame applies new geometry + new axis range: the exact window in which both deaths occurred. | Locus |
+| C6 | `SimpleLineChart.xaml.cs` ~1317 | UIA suppression covers only the container; the surface can still create peers (author's own caveat). | Exposure |
+| U1 | log | 1.8 s UI freeze at first zoom/pan, reproducible. | Responsiveness |
+| U2 | log | 1 MS/s: tick 20-36 ms, fps 6-8, dseq gaps. | Performance |
+| L1 | `ScopeDiag.FaultDump` caller at run stop | Orderly stop logged as ERROR FAULT DUMP. | Hygiene |
+
+---
+
+## 8. Plan for the other agent
+
+### Phase A — Collect facts (≈30 min, no code)
+| # | Action | Reads as |
+|---|---|---|
+| A-1 | Event Viewer → Windows Logs → **Application**, 2026-10-10 around 22:25:38 and 22:27:05: entries 1000 / 1026 / 1023. Record **Faulting module, exception code, offset**. | `clr.dll` → H5 · `SciChart.*`/`SharpDX`/`d3d11.dll` → H1 · `igd*`/`ig9*`/`nv*`/`amd*` (UMD) → H4 · `UIAutomation*` → H3 |
+| A-2 | Event Viewer → **System**: Display **4101**, DXGI, Kernel-Power at the same times. | TDR → H4 |
+| A-3 | `dxdiag`: GPU model, driver version/date, Windows build; dual-GPU? Which adapter does the app run on? | confirms/denies HD 530 |
+| A-4 | Identify the UIA client: close screen readers, voice/overlay tools, touch keyboard, PowerToys, screen recorders/sharers, AutoHotkey, remote-desktop, AI/computer-use agents, antivirus UI; re-run and read `automation peer ask` counters (they should stop growing). | H3 |
+| A-5 | Enable **WER LocalDumps** for `OcsFFT.App.exe` (`HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\OcsFFT.App.exe`, `DumpType=2`, `DumpFolder=…`) or run under `procdump -ma -e`. Keep one dump per crash. | Stack of the dying thread, `!analyze -v`, `!threads`, SOS `!verifyheap` |
+| A-6 | Ask: does it also die in **Triggered/Single** mode? with the **chart hidden/minimised**? with **no knob touches** for 3 min? | Triggered path draws via `SetLineData` (no FIFO append state) — if it never dies, the rolling FIFO path is implicated |
+
+### Phase B — Zero-code A/B using switches that already exist
+Run each arm with the same scripted/manual knob sweep (≥ 30 steps, mixed bursts and slow steps), count steps-to-death over ≥ 5 repetitions per arm.
+
+| # | Arm | How | If crash disappears |
+|---|---|---|---|
+| B-1 | **Software renderer** | Settings → Performance → *Software render* (config `software_render=true`, effective at startup) | GPU/driver path (H1/H4) |
+| B-2 | **D3D9 backend** | config `render_directx="d3d9"` | D3D11 path/driver |
+| B-3 | **Force-wait off** | config `render_force_gpu_wait=false` | the wait path |
+| B-4 | **MSAA off** | config `render_fullscreen_aa=false` (and series AA) | driver AA path |
+| B-5 | **No UIA client** | A-4 | H3 |
+| B-6 | **Updated GPU driver** (Intel graphics for HD 530 is legacy — verify the newest available) | install, retest | driver bug |
+
+### Phase C — Instrumentation (build once, keeps paying)
+1. **Crash sentinel:** write `running.lock` (pid, start time, build) at start, delete on clean exit; on next start, log "previous session ended abnormally" plus the **last 50 log lines**.
+2. **Persistent trace:** back the `ScopeDiag` ring with a `MemoryMappedFile` (survives process death, readable post-mortem) **or** write the rare high-value marks synchronously to the log: knob step, mirror grow, stream start, **render geometry** (`pts, buckets, stride, FIFO count, series point count, axis range, thread id`) — they are low-frequency, the logger already flushes per line.
+3. **Auto-arm** the trace when a `--crashhunt` flag / marker exists, show state in the window title, never silently disarm; log the reason for every arm/disarm.
+4. **Startup identity line:** adapter name, driver version/date, VRAM, Windows build, SciChart assembly version, GC mode.
+5. **Minidump on managed fatal** (`MiniDumpWriteDump` via DbgHelp) in addition to A-5.
+6. Re-label orderly stops (not `ERROR … FAULT DUMP`).
+
+### Phase D — Reproduction harness
+The app already hosts a loopback **SCPI server** (`127.0.0.1:8620`, `Core/Automation/ScpiEngine.cs`; commands run on the UI owner thread). It currently exposes `ACQuire:*` but **no timebase command**. Add one (or a hidden `--stress-knob` mode) that steps the s/div slider on a randomized schedule (50 ms-3 s, with bursts) and records time-to-death per configuration. This turns "crashes sometimes" into a number the A/B arms can be compared on.
+
+### Phase E — Candidate mitigations (only after A/B points somewhere)
+Listed as **ideas to test, not conclusions**:
+1. Drop FIFO for the rolling render series (the rewrite always clears; ≤ 16 k points) — or reuse the triggered path's replace-whole-data call if the triggered path proves stable (A-6).
+2. Set the stream renderable series' **resampling mode to none** (data is already min/max-folded to ≤ 16 k points). *Verify the property/enum on the shipped v8 DLL first.* If the crash vanishes, the native resampler is the culprit.
+3. Remove NaN from the stream (draw holes by splitting into separate series or by repeating the edge value) and re-declare `ContainsNaN=false` — validates the NaN kernel path.
+4. Pass **fresh arrays** to `Append` (H2).
+5. Move the rewrite out of `CompositionTarget.Rendering` (a `DispatcherTimer`/`DispatcherPriority.Render`-queued rewrite) and debounce the knob: coalesce axis-range change + series rewrite into one pass **after** the knob settles (~50-100 ms).
+6. Remove the automation tree at window level (`OnCreateAutomationPeer` returning null on the scope window) if H3 is confirmed.
+7. If the Intel driver is confirmed: ship defaults that avoid the faulting path (software render or D3D9) and say so in the settings hint.
+
+---
+
+## 9. Information still needed from Hamid
+1. Event Viewer entry details (A-1) for both crashes — the single most valuable item.
+2. GPU model + driver version; whether the machine is the "board machine" with Intel HD 530.
+3. Results of B-1 (software render) over a few knob sweeps.
+4. Whether the crash occurs without touching the knob, in Triggered/Single mode, and with the chart hidden.
+5. List of other apps running (for the UIA client).
+6. Any existing dump from the B30-a investigation (the agent should compare faulting stacks across dumps).
+
+---
+
+## 10. Appendix — key references
+
+| Topic | Location |
+|---|---|
+| Knob handler | `src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs` 1596-1698 |
+| Mirror target / retention | same, 7952 `RollingMirrorTarget`, 7971 `EnsureRollingRetention` |
+| Render-per-frame hook | same, 1146 subscription, 7598 `RenderRollingLiveView`, 8008 `OnCompositionFrame` |
+| Series budget cap | same, 7711-7724 (`spanBudget ≤ 8192`) |
+| Stream start | same, 2936 `BeginFixedFifoStream`, 9810 `RestartStreamKeepingSeries` |
+| Drain worker | same, 5920 `RunDrainTick`, 6741 `DrainWorkerLoop`, 6827 spawn |
+| Series rewrite | `src/OcsFFT.Charting/Views/SimpleLineChart.xaml.cs` 576-838 `RenderStreamWindow` |
+| Distribution law | same, ~1027 `ApplyStreamDistributionLaw` |
+| FIFO-once law | same, ~1161-1172 `BeginFixedFifoStream` |
+| Mirror grow | same, ~1060-1160 |
+| Capacities | same, 2263-2271 (`131072` / `4 Mi` / `2 Mi`) |
+| UIA suppression | same, ~1296-1326 |
+| Renderer / engine switches | `OcsFFT.Charting/ChartingBoot.cs` (`ApplyRendererPreference`, `ApplyEngineTuning`), `OcsFFT.Core/Settings.cs` 270-375, `OcsFFT.App/App.xaml.cs` 150-200 |
+| Trace hub | `OcsFFT.Core/Diagnostics/ScopeDiag.cs`; marker arming `MainWindow.xaml.cs` 75-86 / 821-838 |
+| Logger | `OcsFFT.Core/Logging.cs` |
+| Fault handlers | `OcsFFT.App/App.xaml.cs` 279-320 |
+| Native interop inventory | `Audio/WaveOutSpeaker.cs`, `Performance.cs`, `Fft/FftaNative.cs` only |
+
+
+---
+---
+
+# PART II — Clean-sheet reference architecture (Hz → hundreds of MHz)
+
+> **Status of this part:** my design opinion, not something I built or measured. Numbers are order-of-magnitude engineering estimates; items marked **[VERIFY]** must be checked against real parts/DLLs before commitment. Part I's evidence (a per-frame series rewrite whose geometry changes with the knob, on a native GPU path) is the main reason for several choices below.
+
+## 11. خلاصه فارسی بخش دوم
+
+1. **راز پایداری از ۱ هرتز تا صدها مگاهرتز این است که هزینه‌ی رندر به نرخ نمونه‌برداری بستگی نداشته باشد.** داده در یک «هرم min/max» (مثل mipmap) ذخیره می‌شود؛ هر فریم فقط ≈ ۲×(تعداد پیکسل) نقطه از سطح مناسب هرم خوانده و رسم می‌شود. knob زمان فقط «viewport» را عوض می‌کند، نه داده یا اندازه‌ی بافر.
+2. **هیچ بافر GPU یا series در زمان اجرا ساخته/تغییر اندازه نمی‌دهد.** بافر رأس‌ها یک بار با اندازه‌ی ثابت ساخته می‌شود؛ تغییر time/div فقط محتوای همان بافر را عوض می‌کند. این دقیقاً کلاس باگی را حذف می‌کند که الان در لحظه‌ی knob می‌بینیم.
+3. **موتور (دریافت + هرم + DSP) و رندر در دو process جدا** با shared memory. اگر رندر/درایور GPU بمیرد، داده و acquisition زنده می‌مانند و UI دوباره بالا می‌آید. این مستقیماً مشکل «پرید رفت» را از «فاجعه» به «ریستارت ۲ ثانیه‌ای» تبدیل می‌کند.
+4. **صدها مگاهرتز مسئله‌ی آنالوگ + ADC + حافظه است، نه فقط نرم‌افزار.** با STM32H7 سقف پهنای باند حدود ۱ مگاهرتز است. برای ۱۰۰–۳۰۰ مگاهرتز باید FPGA + ADC با چندصد MS/s تا GS/s با حافظه‌ی capture (DDR) و trigger سخت‌افزاری باشد؛ لینک USB/Ethernet فقط «رکوردهای ثبت‌شده» را می‌برد، نه جریان پیوسته.
+5. **مرز «سخت‌افزار محاسبه نمی‌کند» باید دقیق تعریف شود:** trigger، timestamp، حافظه‌ی حلقوی pre/post-trigger فیزیکاً باید روی سخت‌افزار باشند. حتی «min/max decimate» اختیاری است و تصمیمش با خودت (بخش ۱۴).
+
+## 12. Design goals and non-goals
+
+**Goals**
+1. Render cost per frame **O(pixels)**, independent of sample rate, record length and timebase.
+2. **Zero allocation / zero reallocation** on the hot path and on every UI gesture (knob, zoom, pan, run/stop).
+3. **Crash-tolerant by construction:** a renderer/driver fault must not lose data or acquisition; every death leaves a diagnosable trace.
+4. **Explicit data integrity:** sequence numbers, gap accounting, drop counters — never silent.
+5. One architecture, three physical tiers (STM32 → FPGA streaming → FPGA capture), selected by capability negotiation rather than by forks of the code.
+6. Software owns all computation (measurements, FFT, math, decoders) — as the project already requires.
+
+**Non-goals / honest limits**
+- Software cannot create bandwidth the front end and ADC do not have. "Hundreds of MHz" requires the analog path (input network, attenuators, protection, buffer amp), ADC and capture memory to exist (§14).
+- A host PC cannot ingest continuous GS/s streams over USB/Ethernet; at those rates the product is a **triggered/segmented** instrument (like every bench scope).
+
+## 13. Core idea: viewport query over an immutable min/max pyramid
+
+### 13.1 Data model
+- **Level 0:** raw ADC codes (`int16`/`int8`) in fixed-size **chunks** (e.g. 1-4 MiB) allocated from a pool; never `double[]`. Calibration (gain, offset, ADC bits) is metadata; conversion to volts happens at the edges (GPU shader / measurement code).
+- **Level k ≥ 1:** per block of `B^k` raw samples store `(min, max)` (B = 16 is a good start). Built **incrementally at ingest** in the ingest worker, per completed chunk. Memory overhead: `2/B · 1/(1 − 1/B)` ≈ **13 %** for B=16 (min+max per 16 samples, geometric sum).
+- **Time axis:** integer sample index + an **epoch table** `(startIndex, t0_ticks, dt_rational)` (the project already has epochs; keep them). Never store X as `double[]`. Convert to seconds only for labels.
+- **Gaps are first-class:** a chunk header carries `dseq`, `firstIndex`, `lostCount`; a gap is an epoch boundary + a "hole" flag the renderer draws as a hole.
+
+### 13.2 Viewport query (the only thing the UI asks)
+```
+Query(viewport = {tLeft, tRight, pixelWidth, channels}) -> fixed-size vertex block
+  samplesPerPixel = (tRight - tLeft) / dt / pixelWidth
+  if samplesPerPixel >= B   : pick level k = floor(log_B(samplesPerPixel)) ; read ≈ pixelWidth..B·pixelWidth min/max pairs ; fold remaining by max/min
+  if 1 <= samplesPerPixel<B  : read raw, fold into pixel columns (min/max per column)
+  if samplesPerPixel < 1     : read raw + interpolate (windowed-sinc / cubic) -> exactly pixelWidth*oversample points
+Output: 2 · pixelWidth values per channel (min,max per pixel column) — ALWAYS the same size for a given window width.
+```
+Consequences: at 3840 px × 2 ch the per-frame payload is ≈ 15 k values whether the signal is 10 Hz or 300 MHz, 1 s or 1 hour. **The timebase knob only changes `tLeft/tRight`.** No series is cleared, resized or recreated; no point-count change; no FIFO.
+
+### 13.3 Level selection with hysteresis
+Choose level with a ±25 % hysteresis band so a slow zoom doesn't flip levels every frame; crossfade is unnecessary because every level yields the same envelope (it is exact min/max, not a resample).
+
+### 13.4 Why this is the stability lever
+The current failure mode (Part I) lives in "per-frame geometry that depends on the knob, handed to a native stateful resampler". The pyramid design removes that dependency entirely: **the renderer only ever sees one fixed-size buffer whose count never changes.**
+
+## 14. Rate regimes and the hardware boundary
+
+### 14.1 Capability tiers
+| Tier | Front-end / ADC | Realistic analog BW | Link | Mode | Notes |
+|---|---|---|---|---|---|
+| T1 | STM32H743 internal ADC (≈ 3.6 MS/s class at 16-bit; **[VERIFY]** per ADC mode/ interleave) | ≲ 1 MHz | USB FS/HS, UDP | continuous streaming + roll | what you have today; the pyramid makes the host cost trivial |
+| T2 | FPGA + external ADC ≈ 50-250 MS/s | ≈ 10-80 MHz | USB3 (FT601/FX3 class) or GbE | continuous streaming up to link rate; triggered above | the Zynq board you use is a candidate but **[VERIFY]** its Ethernet speed (I believe 10/100) and pinout; plan on onboard DDR capture + block transfer |
+| T3 | FPGA + ≥ 1 GS/s ADC (LVDS/JESD-class) | ≈ 100-300+ MHz | DDR3 capture RAM, then USB3/GbE/10GbE/PCIe | **triggered / segmented only**, + ETS for repetitive signals | requires proper RF-grade analog front end |
+
+Rough practical link ceilings (**[VERIFY]**): USB2 HS ≈ 35-40 MB/s · GbE ≈ 110-118 MB/s · USB3 ≈ 350-400 MB/s · 10GbE ≈ 1.1 GB/s. A 1 GS/s × 8-bit stream is 1 GB/s ⇒ cannot be continuously streamed over anything but 10GbE/PCIe, hence capture RAM.
+
+### 14.2 The hardware primitives that physics forces onto the board
+Your rule "hardware only samples, sends and controls" is right as a principle. These are the minimum primitives that are *physically* unavoidable at high rate; each is a **timing/storage** function, not measurement math:
+1. **Sampling clock + sample counter + timestamp** (hardware time base, drift-free).
+2. **Trigger detector** (edge/level/hysteresis; later pulse-width) — a software trigger cannot respond at 100 MHz.
+3. **Pre/post-trigger ring in capture RAM** (segmented memory for fast re-arm).
+4. **Sub-sample trigger position** (a time-to-digital fraction or interpolation info per record) so the host can place the trigger with sub-sample accuracy (no jitter).
+5. **Analog control** (gain steps, offset DAC, coupling, bandwidth limit, probe-attenuation relay) + a calibration table.
+Optional (your decision; each *is* data reduction, not measurement): **peak-detect (min/max) decimation** for slow timebases when the link is the bottleneck, and **boxcar averaging/oversampling** for ENOB at slow rates. Recommendation: implement as **optional modes**, default OFF, so the host pyramid stays the source of truth when the link allows.
+
+### 14.3 Auto-rate policy (host decides, board obeys)
+- Required sample rate for a window: `fs ≥ max(K · f_max_of_interest, samplesPerScreen_target / windowSeconds)` with K ≈ 5-10 for time-domain fidelity (interpolation fills the rest).
+- Clamp to `min(ADC max, linkCapacity / (bytesPerSample · channels))` in streaming tiers; above the clamp switch to **triggered/segmented** and tell the user why in the UI (no silent downgrade).
+- Slow signals (mHz-Hz): lower `fs` + hardware oversampling, or keep `fs` and let the pyramid carry the history; both are valid, the profile decides.
+
+### 14.4 Equivalent-time sampling (ETS) for repetitive RF
+For repetitive signals beyond real-time bandwidth, ETS (sequential/random interleaved) reconstructs effective rates of tens of GS/s. It needs a precise trigger-to-sample delay measurement (TDC) in hardware, and the host merges records into the pyramid at fractional time positions. Treat as a tier-3 extension; keep the data model ready (per-record `trigFraction`).
+
+## 15. Process and thread architecture
+
+### 15.1 Two processes (crash isolation)
+```
+ +-----------------------------+        shared memory (memory-mapped ring + pyramid)       +----------------------+
+ |  ENGINE process  (headless) | ===== immutable chunk descriptors, seqlock'd viewport ===> |  VIEW process (UI)   |
+ |  transport, ingest, pyramid |                                                            |  input, layout, GPU  |
+ |  DSP/measure/FFT/decode     | <==== commands (control pipe: run/stop/knob/trigger) ===== |  renderer            |
+ |  recorder, SCPI server      |                                                            |  (may die/restart)   |
+ +-----------------------------+                                                            +----------------------+
+        ^ supervisor restarts VIEW within ~2 s; ENGINE state and data survive a VIEW death
+```
+- A GPU/driver/UIA fault kills only the VIEW. The ENGINE keeps acquiring; the new VIEW re-attaches to the same shared memory and continues.
+- The SCPI/automation server lives in the ENGINE (no UI dependency).
+- Cost: IPC design effort. Mitigation: the shared structures are append-only/immutable chunks, so the protocol is tiny (a few counters + a command pipe).
+
+### 15.2 Threads inside the ENGINE
+| Thread | Role | Rules |
+|---|---|---|
+| Transport RX (1 per link, high priority, optionally core-pinned) | overlapped/async reads into **pre-posted** buffers (several outstanding transfers) | no allocation, no locks; hands buffers via SPSC ring |
+| Ingest | validate framing/CRC, check `dseq`, write chunks, build pyramid levels, publish chunk descriptor | **single writer** of the store |
+| DSP pool | measurements, FFT, math channels, decoders, running statistics | read-only on published chunks; results published as immutable snapshots |
+| Command | serializes all control changes (knob, trigger, mode) | the *only* mutator of acquisition state (see §16) |
+| Recorder / IO | disk logging, exports | bounded queue, drops counted |
+
+Principles: **single writer per structure**, **immutable published snapshots** (readers never lock), bounded queues everywhere, **explicit back-pressure** (credit-based flow control to the board; if the host lags, drop whole chunks *and count them*).
+
+### 15.3 Memory
+- Chunk pool allocated once at start (size from the memory-depth setting); evict oldest chunks ring-style. **No `new` on the hot path**; in .NET use unmanaged slabs + `Span<T>` (or write the engine in Rust/C++).
+- Records > RAM: spill older chunks (and their pyramid) to a memory-mapped file; the query path is identical.
+
+## 16. Command / epoch model (how the knob becomes harmless)
+All user intents are **commands** executed by one serialized state machine:
+```
+IDLE -> ARMED -> TRIGGERED/RUNNING -> STOPPED  (explicit states, explicit transitions)
+Knob/zoom/pan  = viewport commands (no state-machine change, no data change)
+Rate/trigger/channels = reconfiguration commands -> new ACQ EPOCH (version number)
+```
+- Each chunk and each published snapshot carries the **acquisition epoch id**; a viewport query asks for "epoch ≥ N", so a reconfiguration can never mix geometries.
+- The VIEW applies a new viewport **at a frame boundary** (latest-wins, coalesced). Rapid knob spinning (8 steps in 0.5 s as in your log) collapses to ≤ 1 viewport change per frame.
+- No cross-thread "pending" fields between knob and worker: the knob posts a command; the worker applies it at its tick head. (Your code already does this in spirit — `_recordWindowPending`; the new model makes it universal.)
+
+## 17. Rendering
+
+### 17.1 Principles
+- **Own a small renderer** (D3D11 or D3D12/Vulkan via a thin binding), or isolate the vendor chart in the VIEW process only. A general-purpose chart control is the wrong tool for a real-time scope hot path; its internals (resampler caches, FIFO geometry) are what you cannot control.
+- **Fixed-size GPU buffers** created once per surface size; per frame `Map(DISCARD)`/ring-buffer update with `2·pixelWidth` min/max pairs per channel. Resize only on window resize (rare, user-driven).
+- Draw each pixel column's envelope as a **vertical span (quad/line pair)** — exactly what a min/max envelope is — plus a polyline for the "mid" trace when samples/pixel < 1.
+- **Never block on the GPU** (no force-wait). Use fences / frame-latency waitable swap chain; if the GPU is late, **skip rendering, never queue**.
+- Cap presentation to the display refresh; decouple data cadence from frame cadence (render the latest published snapshot).
+
+### 17.2 Interpolation when samples/pixel < 1 (the 100-300 MHz case at 1 GS/s ≈ 3-10 samples per cycle)
+- Windowed-sinc / polyphase FIR upsampling (×4…×16) on the host SIMD or in a compute shader; per-epoch (never across a hole). The project already has a sinc path (the census carries a `sinc` field); move that idea to the pyramid query output stage.
+
+### 17.3 Persistence / "digital phosphor"
+Accumulate hits into a GPU **histogram texture** (compute shader atomics) with decay; colour-map at present. Allows tens of thousands of segmented waveforms per second to be visualised at constant GPU cost.
+
+### 17.4 UI discipline
+- UI thread does input and layout only; no data walking, no measurement math.
+- Labels/ticks computed from the viewport (integer-exact grid), cached per viewport.
+- Cursors/annotations live in a separate overlay layer (cheap to redraw).
+
+## 18. DSP and measurements
+- Operate on **chunk views** (spans over raw codes) with SIMD (`System.Numerics.Vector<T>`/AVX2, or native): min/max/mean/RMS/Vpp, edge finding, frequency/duty with hysteresis, FFT (own SIMD radix or a vetted library), window functions (keep the existing golden/self-test coverage).
+- Running measurements use a **sliding window over the pyramid + raw tail**, not per-sample state that leaks across run modes (a known bug class for stateful measurements).
+- Math channels: evaluate on chunk-aligned blocks, publish as another pyramid-backed channel (same query path).
+- Decoders (I2C/SPI/UART/CAN…): run on a worker over raw chunks (needs the raw level); results are an **event stream with timestamps**, drawn as an overlay.
+
+## 19. Trigger
+- **High rate:** hardware trigger → record arrives with `trigFraction`. Host never "searches" for a trigger in a 1 GS/s stream.
+- **Low/mid rate:** software trigger on the ingest thread with **linear/sinc interpolation for sub-sample trigger time** (jitter-free display), pre-trigger from the ring, holdoff, auto/normal/single.
+- Advanced triggers (pulse width, runt, pattern, sequence) belong in hardware at T3 and in software at T1/T2 — one interface (`ITriggerEngine`), two implementations selected by capability.
+
+## 20. Protocol and transport
+- Framing: `magic | version | type | acqEpoch | dseq | firstSampleIndex | count | trigFraction? | payload | CRC`. Reuse the existing `EnfProtocol`/`EnfDevice` layer as the base; extend it rather than replace it.
+- **Capability negotiation** on connect: ADC bits, channels, max rate per mode, memory depth, trigger features, link type. The host selects the tier behaviour from this, not from compile-time switches.
+- **Credit-based flow control:** the board only sends when the host grants credits; at T3 the board holds records in DDR until requested.
+- **Time sync:** the board's sample counter is the single time base; the host maps counter → seconds with the epoch table. Never trust PC clocks for sample time.
+- Receive path: Winsock RIO or overlapped IO / WinUSB async with ≥ 4 outstanding transfers, large socket buffers, jumbo frames at GbE+.
+
+## 21. Language and technology choices (decision matrix)
+| Option | Pros | Cons |
+|---|---|---|
+| **A. Engine in Rust or C++, VIEW in Avalonia/WPF/Qt with a custom D3D renderer** | deterministic memory, no GC pauses, SIMD, clean process isolation | biggest rewrite; two toolchains |
+| **B. Stay .NET (8+) but unmanaged slabs + `Span<T>` + SIMD for the engine; custom renderer (Vortice/Silk.NET); VIEW separate process** | reuses most of your C# (transport, decoders, measurements), smaller migration | GC must be tamed by discipline; need a renderer binding |
+| **C. Keep SciChart but behind the viewport-query contract and in the VIEW process** | cheapest, immediate crash isolation | still trusts a native black box on the hot path; only valid if the Part I A/B (software render, no-resampler) shows it is stable |
+
+My recommendation: **B first** (it preserves your investment), designed so the engine core could be moved to native later without changing the contracts; adopt **C only as a transitional renderer** if A/B in Part I clears it.
+
+## 22. Reliability engineering (so "stable" is measurable)
+1. **Crash-only design:** the VIEW can die at any time; startup always attaches to the live ENGINE state.
+2. **Sentinel + persistent trace:** `running.lock`, memory-mapped trace ring, WER dumps registered (Part I, Phase C).
+3. **Invariants enforced in code:** buffers never resized post-start; `pointCount` of GPU buffers constant; chunk indices monotonic per epoch; every drop counted. Violations are logged with the numbers.
+4. **Test pyramid:**
+   - deterministic **simulation source** (sine, square, chirp, noise, glitch trains) at 1 Hz → 500 MHz virtual rates;
+   - **golden captures** (you already have the harness) for pyramid/query exactness: the envelope from any level must equal the brute-force min/max of raw (property test, randomized windows);
+   - **knob/zoom fuzzer** (random bursts 1 ms-3 s) running for hours with crash/leak/latency assertions;
+   - **soak tests** at max link rate with injected drops/reorders/garbage datagrams;
+   - **fault injection:** kill the VIEW, stall the GPU, drop the link; assert ENGINE survives and data stays consistent.
+5. **Budgets as tests:** per-frame query ≤ 1 ms, UI frame ≤ 8 ms, ingest latency, steady-state allocation = 0 (assert via GC counters/EventSource).
+6. **Telemetry line** (like your census) kept, but add `epoch`, `level`, `samplesPerPixel`, `bufferCount` (must stay constant), `adapter`, `driver`.
+
+## 23. Cost model — why this scales from 1 Hz to hundreds of MHz
+| Quantity | Value | Depends on sample rate? |
+|---|---|---|
+| Pyramid build per incoming sample | ≈ 1 compare-pair per level step (amortised ≈ 1.07 ops/sample) | linear in rate, SIMD-able, off the UI thread |
+| Viewport query | O(pixelWidth · B) worst case | **no** |
+| GPU upload per frame | 2 · pixelWidth · channels values | **no** |
+| Memory | raw + ≈ 13 % pyramid | linear in record length only |
+| Knob/zoom cost | one new viewport → one query | **no** |
+
+The only rate-dependent cost is ingest (linear, off-thread, bounded by link) — the part you can budget and test.
+
+## 24. Migration path from the current codebase (strangler pattern)
+Keep: the existing transport layer (EnfProtocol/EnfDevice), decoders, measurement math, golden captures (if present), SCPI engine, licensing, self-test harness.
+Replace/introduce, in this order (each step shippable):
+1. **Instrumentation + A/B from Part I** (find out whether the current renderer is the culprit).
+2. **`IStore` + pyramid** behind the existing mirror: build levels at `FeedStreamMirror`; add `Query(viewport)`; unit-test exactness against brute force.
+3. **Viewport-driven render path** behind a feature flag: a single fixed-size series (or custom renderer) updated from `Query`; keep the old path for A/B.
+4. **Move the engine to its own process** (transport, ingest, store, DSP, SCPI) with shared memory; the current window becomes the VIEW.
+5. **Own renderer** (D3D11 compute + fixed buffers) replacing the chart on the scope path; keep SciChart for the spectral/analysis windows if desired.
+6. **Capability negotiation + tier-2/3 firmware/FPGA** (capture RAM, hardware trigger, timestamps), then ETS.
+Each step has an exit test: the knob fuzzer must run N hours with zero deaths before the next step starts.
+
+## 25. What I would deliberately NOT do (lessons from Part I)
+- No per-frame `Clear()+Append()` of a series whose point count follows the timebase.
+- No FIFO series used as a replace-buffer; no swapping/recreating render series mid-run.
+- No `double[]` as the sample store; no per-pass scratch reallocation on the UI thread.
+- No rendering work inside `CompositionTarget.Rendering` that mutates visuals re-entrantly.
+- No "force-wait for GPU" blocking the UI thread; no unlimited frame cap.
+- No reliance on a UIA tree for an instrument canvas (expose a single accessible summary instead of a live tree).
+- No silent downgrade of rate/mode; every limit is shown to the user with its reason.
+
+## 26. Decisions I need from you
+1. **Hardware boundary:** accept the minimal primitives in §14.2 (trigger, timestamp, capture RAM, sub-sample trigger fraction, analog control)? And is optional peak-detect decimation allowed?
+2. **Target tier/BW:** is "hundreds of MHz" a real product requirement (needs T3 hardware and a proper analog front end), or the long-term vision with T1/T2 first?
+3. **Technology:** option A, B or C in §21? (I recommend B with a path to A.)
+4. **Process split:** are you willing to run engine and UI as two processes (biggest crash-resilience win)?
+5. **Link choice** for T2/T3: USB3, GbE/10GbE or PCIe?

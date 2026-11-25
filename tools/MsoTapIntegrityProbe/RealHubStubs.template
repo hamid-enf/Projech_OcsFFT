@@ -1,0 +1,113 @@
+// Actual ScopeTapHub/ScopeTapChannel plus extracted production snapshot method.
+// Feeds are synthetic; no WPF, physical board, shared clock or atomicity proof.
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using Enf.OcsFFT.App.Services;
+using Enf.OcsFFT.Core.Signals;
+
+// ScopeTapHub stores this type but this probe never opens or uses a device.
+namespace Enf.OcsFFT.Transport { public sealed class EnfDevice { } }
+
+internal static class WindowSnapshot
+{
+    %SNAPSHOT%
+}
+internal static class Program
+{
+    private static int passed, failed;
+    private static readonly MethodInfo SnapshotMethod = typeof(WindowSnapshot).GetMethod(
+        "TrySnapshotScopeTap", BindingFlags.NonPublic | BindingFlags.Static);
+    private static void Check(bool value, string name)
+    {
+        if (value) passed++;
+        else { failed++; Console.WriteLine("FAIL " + name); }
+    }
+    private static double[] Row(double first, int count)
+    {
+        var values = new double[count];
+        for (int i = 0; i < count; i++) values[i] = first + i;
+        return values;
+    }
+    private static void Start()
+    {
+        ScopeTapHub.RunStarted(ScopeTapHub.Channels.Length, 1000.0, "rolling", 16, AcquisitionProvenance.Default);
+    }
+    private static bool Snapshot(int depth, out double[][] rows, out double rate, out string reason)
+    {
+        // Reflection also permits an audit of the old three-argument method.
+        bool extended = SnapshotMethod.GetParameters().Length == 4;
+        object[] args = extended ? new object[] { depth, null, 0.0, null }
+                                 : new object[] { depth, null, 0.0 };
+        bool ok = (bool)SnapshotMethod.Invoke(null, args);
+        rows = (double[][])args[1]; rate = (double)args[2];
+        reason = extended ? (string)args[3] : null;
+        return ok;
+    }
+    private static bool Has(string text, string value)
+    {
+        return text != null && text.IndexOf(value, StringComparison.OrdinalIgnoreCase) >= 0;
+    }
+    private static void Main()
+    {
+        double[][] rows; double rate; string reason; bool ok;
+        Check(ScopeTapHub.Channels.Length == 2, "real hub currently has two physical slots");
+        Start(); ok = Snapshot(32, out rows, out rate, out reason);
+        Check(!ok && rows == null && rate == 0.0 && reason == null, "new real rings are empty, not refused");
+
+        Start(); ScopeTapHub.FeedChunk(1, Row(200, 16), null);
+        ok = Snapshot(32, out rows, out rate, out reason);
+        Check(!ok && rows == null && Has(reason, "CH1") && Has(reason, "sparse"),
+            "real CH2-only ring is refused rather than relabeled CH1");
+
+        Start(); ScopeTapHub.FeedChunk(0, Row(0, 100), null); ScopeTapHub.FeedChunk(1, Row(200, 20), null);
+        ok = Snapshot(128, out rows, out rate, out reason);
+        Check(!ok && rows == null && Has(reason, "length"),
+            "real snapshots of 100 and 20 samples are refused");
+
+        Start(); ScopeTapHub.FeedChunk(0, Row(100, 24), null); ScopeTapHub.FeedChunk(1, Row(200, 24), null);
+        ok = Snapshot(16, out rows, out rate, out reason);
+        Check(ok && reason == null && rate == 1000.0 && rows.Length == 2
+            && rows[0].Length == 16 && rows[1].Length == 16,
+            "real equal-size newest tails are accepted");
+        Check(ok && rows[0][0] == 108 && rows[0][15] == 123 && rows[1][0] == 208 && rows[1][15] == 223,
+            "real ring tails retain CH1/CH2 order and sample values");
+
+        Start(); ScopeTapHub.FeedChunk(0, Row(100, 8), null); ScopeTapHub.FeedChunk(1, Row(200, 8), null);
+        ScopeTapHub.NoteGap(1, 3); ScopeTapHub.FeedChunk(0, Row(108, 4), null); ScopeTapHub.FeedChunk(1, Row(208, 4), null);
+        ok = Snapshot(16, out rows, out rate, out reason);
+        Check(!ok && rows == null && Has(reason, "length"),
+            "real post-gap shorter CH2 tail is refused");
+
+        Start(); ScopeTapHub.FeedChunk(0, Row(100, 8), null); ScopeTapHub.FeedChunk(1, Row(200, 8), null);
+        ScopeTapHub.NoteGap(0, 3); ScopeTapHub.NoteGap(1, 3);
+        ScopeTapHub.FeedChunk(0, Row(108, 4), null); ScopeTapHub.FeedChunk(1, Row(208, 4), null);
+        ok = Snapshot(16, out rows, out rate, out reason);
+        Check(ok && rows.Length == 2 && rows[0].Length == 4 && rows[1].Length == 4
+            && rows[0][0] == 108 && rows[1][0] == 208, "equal post-gap tails retain real values");
+
+        Start(); ScopeTapHub.FeedChunk(0, Row(100, 8), null); ScopeTapHub.NoteGap(0, 3);
+        ScopeTapHub.FeedChunk(1, Row(200, 16), null);
+        ok = Snapshot(16, out rows, out rate, out reason);
+        Check(!ok && rows == null && Has(reason, "CH1"),
+            "real CH1 gap with no post-gap data cannot promote CH2 to CH1");
+        Start(); ScopeTapHub.FeedChunk(0, Row(100, 16), null); ok = Snapshot(16, out rows, out rate, out reason);
+        Check(ok && rows.Length == 1 && rows[0][0] == 100, "real trailing empty channels allow CH1");
+        Start(); ok = Snapshot(16, out rows, out rate, out reason);
+        Check(!ok && rows == null && reason == null, "RunStarted clears previously populated rings");
+
+        // CAP-M10/M11 now reject both formerly documented counterexamples.
+        // Equal counters/header stamps still do not prove physical synchronization.
+        Start(); ScopeTapHub.FeedChunk(0, Row(100, 32), null); ScopeTapHub.FeedChunk(1, Row(200, 16), null);
+        ok = Snapshot(16, out rows, out rate, out reason);
+        Check(!ok && rows == null && Has(reason, "position"),
+            "equal tail lengths with unequal real feed positions are refused");
+        Start(); ScopeTapHub.FeedChunk(0, Row(500, 16), null); ScopeTapHub.SetStreamRate(2000.0);
+        ok = Snapshot(16, out rows, out rate, out reason);
+        Check(!ok && rows == null && Has(reason, "provenance"),
+            "a new rate header cannot relabel the previous real feed tail");
+
+        Console.WriteLine("CAP-M5 real hub, synthetic feeds: " + passed + " passed, " + failed + " failed (no hardware or WPF)");
+        if (failed != 0) Environment.Exit(1);
+    }
+}

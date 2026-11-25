@@ -1,0 +1,222 @@
+// =====================================================================
+// ENF OcsFFT — Core / Signals / TriggerFeasibility.cs
+// ---------------------------------------------------------------------------
+// F6: Pure diagnostic helper explaining why a configured trigger has not fired
+// given an observed sample block (e.g., from an AUTO sweep or live preview).
+// Returns null when no concrete infeasibility is detected.
+// =====================================================================
+
+using System;
+using System.Globalization;
+
+namespace Enf.OcsFFT.Core.Signals
+{
+    public static class TriggerFeasibility
+    {
+        public static string Diagnose(
+            double[] samples,
+            double sampleRateHz,
+            int triggerType,
+            double level,
+            double lower,
+            double upper,
+            double hysteresis,
+            double pulseMinSec,
+            double pulseMaxSec,
+            int clockChannel,
+            int dataChannel,
+            double[] pairedSamples = null,
+            double dataLevel = 0.0)
+        {
+            if (samples == null || samples.Length == 0)
+            {
+                return "No samples arrived yet on CH" + (clockChannel + 1).ToString(CultureInfo.InvariantCulture) + ".";
+            }
+            if (!(sampleRateHz > 0.0) || double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz))
+            {
+                return "Invalid sample rate.";
+            }
+
+            double min = double.PositiveInfinity;
+            double max = double.NegativeInfinity;
+            int finite = 0;
+            for (int i = 0; i < samples.Length; i++)
+            {
+                double v = samples[i];
+                if (double.IsNaN(v) || double.IsInfinity(v)) continue;
+                if (v < min) min = v;
+                if (v > max) max = v;
+                finite++;
+            }
+            if (finite == 0)
+            {
+                return "All observed samples on CH" + (clockChannel + 1).ToString(CultureInfo.InvariantCulture)
+                    + " are non-finite.";
+            }
+
+            double hyst = Math.Abs(hysteresis);
+            double samplePeriod = 1.0 / sampleRateHz;
+
+            // Timeout detects the absence of a crossing: a quiet waveform
+            // can satisfy it even if its level lies outside the observed span.
+            bool usesSingleLevel = triggerType == 0 || triggerType == 1 || triggerType == 4
+                || triggerType == 6 || triggerType == 11;
+            if (usesSingleLevel)
+            {
+                if (level > max + hyst)
+                {
+                    return string.Format(CultureInfo.InvariantCulture,
+                        "Trigger level {0:+0.###;-0.###} V is above CH{1} observed peak ({2:+0.###;-0.###} V).",
+                        level, clockChannel + 1, max);
+                }
+                if (level < min - hyst)
+                {
+                    return string.Format(CultureInfo.InvariantCulture,
+                        "Trigger level {0:+0.###;-0.###} V is below CH{1} observed minimum ({2:+0.###;-0.###} V).",
+                        level, clockChannel + 1, min);
+                }
+                if (hyst > 0.0 && (triggerType == 0
+                    ? (min > level - hyst && max < level + hyst)
+                    : !((min < level && max >= level + hyst)
+                        || (max >= level && min <= level - hyst))))
+                {
+                    return string.Format(CultureInfo.InvariantCulture,
+                        "CH{0} observed span [{1:+0.###;-0.###}, {2:+0.###;-0.###}] V cannot overcome hysteresis band ({3:0.###} V) around {4:+0.###;-0.###} V.",
+                        clockChannel + 1, min, max, hyst, level);
+                }
+            }
+
+            // Window(2), Runt(3), Rise/Fall(7, 8)
+            if (triggerType == 2 || triggerType == 3 || triggerType == 7 || triggerType == 8)
+            {
+                if (lower > upper)
+                {
+                    return string.Format(CultureInfo.InvariantCulture,
+                        "Lower threshold ({0:+0.###;-0.###} V) exceeds upper threshold ({1:+0.###;-0.###} V).",
+                        lower, upper);
+                }
+                if (max < lower || min > upper)
+                {
+                    return string.Format(CultureInfo.InvariantCulture,
+                        "CH{0} span [{1:+0.###;-0.###}, {2:+0.###;-0.###}] V never enters band [{3:+0.###;-0.###}, {4:+0.###;-0.###}] V.",
+                        clockChannel + 1, min, max, lower, upper);
+                }
+                if (triggerType == 3 && max >= upper && min <= lower)
+                {
+                    // Check whether any partial-amplitude Runt pulse actually exists in the observed block
+                    bool highLow = samples[0] >= lower;
+                    bool runtOpen = false;
+                    bool runtReached = false;
+                    bool foundRunt = false;
+                    double loArm = lower + hyst;
+                    double loDisarm = lower - hyst;
+                    for (int i = 1; i < samples.Length; i++)
+                    {
+                        double v = samples[i];
+                        if (double.IsNaN(v) || double.IsInfinity(v)) continue;
+                        if (!highLow && v >= loArm)
+                        {
+                            highLow = true;
+                            runtOpen = true;
+                            runtReached = v >= upper;
+                        }
+                        else if (highLow && v <= loDisarm)
+                        {
+                            highLow = false;
+                            if (runtOpen && !runtReached) { foundRunt = true; break; }
+                            runtOpen = false;
+                        }
+                        else if (runtOpen && !runtReached && v >= upper)
+                        {
+                            runtReached = true;
+                        }
+                    }
+                    if (!foundRunt)
+                    {
+                        bool highHigh = samples[0] >= upper;
+                        bool negOpen = false;
+                        bool negTooDeep = false;
+                        double hiArm = upper - hyst;
+                        for (int i = 1; i < samples.Length; i++)
+                        {
+                            double v = samples[i];
+                            if (double.IsNaN(v) || double.IsInfinity(v)) continue;
+                            if (highHigh && v <= hiArm)
+                            {
+                                highHigh = false;
+                                negOpen = true;
+                                negTooDeep = v <= lower;
+                            }
+                            else if (!highHigh && v >= upper + hyst)
+                            {
+                                highHigh = true;
+                                if (negOpen && !negTooDeep) { foundRunt = true; break; }
+                                negOpen = false;
+                            }
+                            else if (negOpen && !negTooDeep && v <= lower)
+                            {
+                                negTooDeep = true;
+                            }
+                        }
+                    }
+                    if (!foundRunt)
+                    {
+                        return string.Format(CultureInfo.InvariantCulture,
+                            "No Runt pulse seen in observed CH{0} window (every pulse crosses both {1:+0.###;-0.###} V and {2:+0.###;-0.###} V).",
+                            clockChannel + 1, lower, upper);
+                    }
+                }
+            }
+
+            // Rise/fall edges use fractional interpolation; a sub-sample
+            // interval can be valid. Pulse bounds can also describe an
+            // outside/greater-than condition, and Timeout has no upper bound.
+            // The diagnostic lacks that mode, so do not assert impossibility.
+            if (triggerType == 4 && pulseMaxSec > 0.0)
+            {
+                // The rule engine admits widths within its numerical
+                // boundary tolerance, including a one-sample pulse.
+                double tolerance = 1e-9 * Math.Max(1e-12, pulseMaxSec);
+                if (pulseMaxSec + tolerance < samplePeriod)
+                {
+                    return string.Format(CultureInfo.InvariantCulture,
+                        "Glitch limit ({0:0.###} us) is shorter than one sample period ({1:0.###} us).",
+                        pulseMaxSec * 1e6, samplePeriod * 1e6);
+                }
+                // Crossing confirmation may lag the stamped level crossing,
+                // and the configured polarity is not supplied here. Do not
+                // infer the shortest glitch from confirmation sample indices.
+            }
+
+            // Setup & Hold (11)
+            if (triggerType == 11)
+            {
+                if (dataChannel == clockChannel)
+                {
+                    return "Setup & Hold requires distinct Clock and Data channels.";
+                }
+                if (pairedSamples != null && pairedSamples.Length > 0)
+                {
+                    double dMin = double.PositiveInfinity, dMax = double.NegativeInfinity;
+                    int dFinite = 0;
+                    for (int i = 0; i < pairedSamples.Length; i++)
+                    {
+                        double v = pairedSamples[i];
+                        if (double.IsNaN(v) || double.IsInfinity(v)) continue;
+                        if (v < dMin) dMin = v;
+                        if (v > dMax) dMax = v;
+                        dFinite++;
+                    }
+                    if (dFinite > 0 && (dataLevel > dMax + hyst || dataLevel < dMin - hyst))
+                    {
+                        return string.Format(CultureInfo.InvariantCulture,
+                            "Setup & Hold data threshold ({0:+0.###;-0.###} V) is outside CH{1} range [{2:+0.###;-0.###}, {3:+0.###;-0.###}] V.",
+                            dataLevel, dataChannel + 1, dMin, dMax);
+                    }
+                }
+            }
+
+            return null;
+        }
+    }
+}

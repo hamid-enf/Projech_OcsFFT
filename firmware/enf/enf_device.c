@@ -1,0 +1,393 @@
+/*
+ * enf_device.c — ENF_Init + ENF_Poll: the main-loop heartbeat.
+ *
+ * ENF_Poll runs in thread context (never IRQ): it drains the command
+ * plane through the port, dispatches complete frames, then services the
+ * session — the P0 pattern source catch-up and the ~100 ms STATS
+ * cadence. The ADC engine (P1) replaces the catch-up block through the
+ * same shape.
+ */
+
+#include "enf_internal.h"
+
+static void on_frame(ENF_Device *dev, uint8_t cmd, uint8_t seq,
+                     const uint8_t *payload, uint16_t len)
+{
+    ENF_CtlDispatch(dev, cmd, seq, payload, len);
+}
+
+void ENF_Init(ENF_Device *dev, const ENF_Port *port, const char *fw_version)
+{
+    const char *s = fw_version ? fw_version : "enf-hw 0.1.0-p0";
+    uint16_t i = 0;
+
+    memset(dev, 0, sizeof(*dev));
+    dev->port = port;
+    while (s[i] && i < ENF_FW_LEN - 1) {
+        dev->fw_version[i] = s[i];
+        i++;
+    }
+    dev->fw_version[i] = 0;
+
+    ENF_ConfigDefaults(&dev->cfg);
+    /* R280: the on-board FFT's defaults — DISABLED (his opt-in rule), the
+     * FFTA Hann window, N=4096 (the C# engine's own fast-path ceiling),
+     * no DC removal, CH1. Sticky like cfg until SET_FFT_CONFIG says else. */
+    dev->fft.enable = 0u;
+    dev->fft.window = 1u;             /* FFTA_WINDOW_HANN */
+    dev->fft.size = 4096u;
+    dev->fft.remove_dc = 0u;
+    dev->fft.channel = 0u;
+    dev->fft_seq = 0u;
+    /* R160: the logic capture's defaults — 1 MS/s, 10 k samples, no trigger.
+     * Sticky like cfg until SET_LOGIC says else. */
+    ENF_LogicInitDeviceDefaults(dev);
+    dev->logic_armed = 0u;
+    dev->logic_triggered = 0u;
+    dev->logic_written = 0u;
+    dev->logic_first = 0u;
+    dev->logic_block_seq = 0u;
+    dev->sample_fn = ENF_P0Sample;
+    /* P1 (R246): an engine-bearing port swaps the sample source through
+     * the same hook — the packer and the protocol stay untouched. */
+    if ((port->engine_status != NULL || port->engine_status64 != NULL)
+        && port->engine_sample != NULL) {
+        dev->sample_fn = port->engine_sample;
+    }
+
+    /* R682: ENF_Init has just zeroed and rebuilt the device. Hardware-owned
+     * profiler state must be seeded NOW, never before this memset (which
+     * used to erase the DWT divisor and its 64-sample bracket calibration). */
+    if (port->profiler_init != NULL) {
+        port->profiler_init(port->ctx, dev);
+    }
+
+    /* UDP destination default (HW_PROTOCOLS §2): 192.168.137.1:50000 */
+    dev->dest_ip = ((uint32_t)192 << 24) | ((uint32_t)168 << 16) |
+                   ((uint32_t)137 << 8) | (uint32_t)1;    /* big-endian */
+    dev->dest_port = 50000;
+}
+
+void ENF_CtlFeed(ENF_Device *dev, const uint8_t *data, uint16_t len)
+{
+    ENF_CtlParse(&dev->parser, data, len, on_frame, dev);
+}
+
+/* ---- A-FW-04 (R661): the exact paced step ----------------------------
+ * How many samples the paced source produced since the previous poll.
+ * Three properties the old estimate did not have:
+ *
+ *   EXACT   the microsecond remainder is carried, so N polls of 1.5
+ *           sample-times produce exactly the same count as one poll of
+ *           1.5N - no rounding is thrown away, and none is invented.
+ *   BOUNDED a single step may not exceed ENF_P0_STEP_MAX_US. A larger
+ *           one is a clock fault; it is counted and clamped, never
+ *           converted into a backlog of imaginary samples.
+ *   SIGNED  a clock that moves backwards contributes ZERO and says so,
+ *           rather than being clamped into silence.
+ *
+ * Returns the sample count; *fault is set when the step was refused.
+ * The arithmetic cannot overflow: step_us <= 1e6 and rate <= 20e6, so
+ * the product is at most 2e13, comfortably inside u64. The old absolute
+ * estimate had to split the multiply before performing it, because
+ * elapsed_us * rate overflowed after about 107 days at 2 MS/s; bounding
+ * the STEP removes that hazard at the source rather than working around
+ * it, so the split is gone with the estimate it protected. */
+static uint64_t p0_step(ENF_Device *dev, uint64_t now, uint8_t *fault)
+{
+    uint64_t step_us, units;
+    uint32_t rate = dev->cfg.rate;
+
+    *fault = 0u;
+    if (rate == 0u) {
+        dev->p0_last_us = now;
+        return 0u;
+    }
+    if (now < dev->p0_last_us) {
+        /* The clock went backwards. Production is not negative, so this
+         * contributes nothing - but it is recorded, because a timer that
+         * runs backwards is a fact the host is entitled to know. */
+        if (dev->p0_clock_backsteps != UINT32_MAX) dev->p0_clock_backsteps++;
+        dev->p0_last_us = now;
+        return 0u;
+    }
+    step_us = now - dev->p0_last_us;
+    if (step_us > (uint64_t)ENF_P0_STEP_MAX_US) {
+        if (dev->p0_clock_jumps != UINT32_MAX) dev->p0_clock_jumps++;
+        step_us = (uint64_t)ENF_P0_STEP_MAX_US;
+        *fault = 1u;
+    }
+    dev->p0_last_us = now;
+    units = step_us * (uint64_t)rate + dev->p0_carry_us;
+    dev->p0_carry_us = units % 1000000ull;
+    return units / 1000000ull;
+}
+
+uint32_t ENF_AdcPollGapMaxUs(const ENF_Device *dev)
+{
+    return (dev == NULL) ? 0u : dev->adc_poll_gap_max_us;
+}
+
+uint32_t ENF_AdcStageHighWater(const ENF_Device *dev)
+{
+    return (dev == NULL) ? 0u : dev->adc_stage_high_water;
+}
+
+#if !defined(ENF_PROF_DISABLE)
+static void profile_poll_end(ENF_Device *dev, uint8_t enabled, uint32_t start)
+{
+    if (enabled != 0u) {
+        uint32_t end = dev->port->profiler_cycle_count(dev->port->ctx);
+        ENF_ProfAdd(&dev->prof, ENF_PROF_ENF_POLL, end - start);
+    }
+}
+#endif
+
+void ENF_Poll(ENF_Device *dev)
+{
+    uint8_t rbuf[512];
+    uint16_t n;
+#if !defined(ENF_PROF_DISABLE)
+    uint8_t profile_poll = 0u;
+    uint32_t profile_start = 0u;
+
+    if (dev->prof_cyc_per_us != 0u && dev->port->profiler_cycle_count != NULL) {
+        profile_poll = 1u;
+        profile_start = dev->port->profiler_cycle_count(dev->port->ctx);
+    }
+#endif
+
+    /* 1. the command plane (serial, receive-only) */
+    do {
+        n = dev->port->uart_rx(dev->port->ctx, rbuf, (uint16_t)sizeof(rbuf));
+        if (n) {
+            ENF_CtlFeed(dev, rbuf, n);
+        }
+    } while (n == (uint16_t)sizeof(rbuf));
+
+    /* 2. the session (P0: pattern-source catch-up; P1: the ADC engine) */
+    if (dev->streaming) {
+        uint64_t now = dev->port->now_us(dev->port->ctx);
+        if (dev->pack_pos > dev->produced) {
+            /* START resets both; a poisoned cursor must not underflow. */
+            dev->pack_pos = dev->produced;
+        }
+        if (dev->port->engine_status64 != NULL || dev->port->engine_status != NULL) {
+            uint64_t lost = 0u, w, common;
+            /* B2: track worst poll-to-poll gap during active ADC streaming. */
+            if (now != 0ull && dev->adc_poll_last_us != 0ull && now > dev->adc_poll_last_us) {
+                uint64_t gap = now - dev->adc_poll_last_us;
+                uint32_t gap32 = (gap > 0xFFFFFFFFull) ? 0xFFFFFFFFu : (uint32_t)gap;
+                if (gap32 > dev->adc_poll_gap_max_us) {
+                    dev->adc_poll_gap_max_us = gap32;
+                }
+            }
+            dev->adc_poll_last_us = now;
+            if (dev->port->engine_status64 != NULL) {
+                w = dev->port->engine_status64(dev->port->ctx, dev->pack_pos, &lost);
+                /* A broken or stale port must not move an epoch backwards. */
+                if (w < dev->produced) { w = dev->produced; lost = 0u; }
+            } else {
+                uint32_t lost32 = 0u;
+                uint32_t w32 = dev->port->engine_status(dev->port->ctx,
+                                                        (uint32_t)dev->pack_pos, &lost32);
+                uint32_t delta = w32 - (uint32_t)dev->produced;
+                /* Best effort for old ports: unwrap only a forward movement
+                 * smaller than half the u32 domain. A legacy loss callback
+                 * still cannot prove correct ring-lap accounting at wrap. */
+                if (delta <= 0x7FFFFFFFu && dev->produced <= UINT64_MAX - delta) {
+                    w = dev->produced + delta;
+                    lost = lost32;
+                } else {
+                    w = dev->produced;
+                    lost = 0u;
+                }
+            }
+            /* The fastest channel may lap beyond the slowest W. Account
+             * only the common produced grid; report the rest on a later poll. */
+            common = (w > dev->pack_pos) ? w - dev->pack_pos : 0u;
+            if (lost > common) lost = common;
+            if (lost != 0u) {
+                dev->dropped += lost;
+                dev->dma_overruns += lost;
+                dev->pack_pos += lost;
+                if (!dev->overflow_evented) {
+                    dev->overflow_evented = 1;
+                    (void)ENF_EmitOverflowEvent(dev);
+                }
+            }
+            dev->produced = w;
+            if (dev->replay_enabled && !dev->adc_capacity_stopped
+                && dev->port->engine_freeze64 != NULL
+                && dev->port->engine_retention_samples != NULL) {
+                uint32_t cap = dev->port->engine_retention_samples(dev->port->ctx);
+                /* The ADC is unpausable without creating a new physical
+                 * acquisition boundary. Stop it BEFORE the stage laps;
+                 * draining a frozen prefix can then take as long as the
+                 * link needs. This is an explicit early end of Run, not
+                 * an invented continuous capture at an impossible rate. */
+                if (cap >= 4096u && dev->produced - dev->pack_pos >= 3u * (uint64_t)(cap / 4u)) {
+                    uint64_t frozen = 0u, frozen_lost = 0u, live_common;
+                    if (dev->port->engine_freeze64(dev->port->ctx, dev->pack_pos,
+                                                   &frozen, &frozen_lost) != 0
+                        || frozen < dev->produced) {
+                        dev->engine_freeze_fault = 1u;
+                        dev->streaming = 0u;
+                        dev->eos_pending = 0u;
+#if !defined(ENF_PROF_DISABLE)
+                        profile_poll_end(dev, profile_poll, profile_start);
+#endif
+                        return; /* physical state unknown: STOP must retry */
+                    }
+                    live_common = frozen > dev->pack_pos ? frozen - dev->pack_pos : 0u;
+                    if (frozen_lost > live_common) frozen_lost = live_common;
+                    if (frozen_lost != 0u) {
+                        dev->pack_pos += frozen_lost;
+                        dev->dropped += frozen_lost;
+                        dev->dma_overruns += frozen_lost;
+                        if (!dev->overflow_evented) {
+                            dev->overflow_evented = 1u;
+                            (void)ENF_EmitOverflowEvent(dev);
+                        }
+                    }
+                    dev->produced = frozen;
+                    dev->adc_capacity_stopped = 1u;
+                }
+            }
+            if (dev->produced > dev->pack_pos) {
+                uint64_t pending = dev->produced - dev->pack_pos;
+                uint32_t hw = (pending > 0xFFFFFFFFull) ? 0xFFFFFFFFu : (uint32_t)pending;
+                if (hw > dev->adc_stage_high_water) {
+                    dev->adc_stage_high_water = hw;
+                }
+            }
+            {
+                uint16_t k = (dev->cfg.transfer != ENF_TM_RAW) ? dev->cfg.k : 1;
+                uint64_t avail;
+                /* After a lap, discard only the produced part of the
+                 * partial K window; keep the original, wide grid origin. */
+                if (k > 1u && dev->pack_pos < dev->produced) {
+                    uint32_t rem = (uint32_t)(dev->pack_pos % k);
+                    if (rem != 0u) {
+                        uint32_t skip = (uint32_t)k - rem;
+                        uint64_t present = dev->produced - dev->pack_pos;
+                        if (skip > present) skip = (uint32_t)present;
+                        dev->pack_pos += skip;
+                        dev->dropped += skip;
+                    }
+                }
+                avail = dev->produced - dev->pack_pos;
+                avail = (avail / k) * k;
+                if (avail > ENF_POLL_BATCH_MAX)
+                    avail = (ENF_POLL_BATCH_MAX / k) * k;
+                if (avail != 0u) {
+                    uint64_t before = dev->pack_pos;
+                    ENF_StreamDataBatch(dev, before, avail,
+                                        dev->adc_capacity_stopped ? 1u : 0u);
+                    /* The old two-batch ceiling could service at most 4096
+                     * grid samples per poll, even if 1.5 ms of this poll's
+                     * UART-safe time remained. At 2-3 MS/s a 2 ms poll
+                     * would fall behind FOREVER with spare time available.
+                     * Allow up to three MORE bounded batches, checking the
+                     * elapsed guard before EACH one. Keep the 2048-sample
+                     * packer/MTU contract, finite work cap and TX refusal
+                     * stop; do not mistake this opportunity for a link-
+                     * capacity guarantee. The packer holds small tails. */
+                    {
+                        unsigned extra;
+                        for (extra = 0u; extra < 3u; extra++) {
+                            uint64_t remaining, cursor;
+                            if (!dev->streaming || dev->pack_pos <= before
+                                || dev->produced - dev->pack_pos < 512u
+                                || dev->port->now_us(dev->port->ctx) - now >= 1500ull)
+                                break;
+                            remaining = dev->produced - dev->pack_pos;
+                            if (remaining > ENF_POLL_BATCH_MAX) remaining = ENF_POLL_BATCH_MAX;
+                            remaining = (remaining / k) * k;
+                            if (remaining == 0u) break;
+                            cursor = dev->pack_pos;
+                            ENF_StreamDataBatch(dev, cursor, remaining,
+                                                dev->adc_capacity_stopped ? 1u : 0u);
+                            if (dev->pack_pos <= cursor) break;
+                            before = cursor;
+                        }
+                    }
+                }
+            }
+        } else {
+            /* A-FW-04 (R661): an EXACT counter, not a re-derived estimate. */
+            uint8_t clock_fault = 0u;
+            uint64_t step = p0_step(dev, now, &clock_fault);
+            uint64_t target = (step > UINT64_MAX - dev->produced)
+                              ? UINT64_MAX : dev->produced + step;
+            if (clock_fault && !dev->overflow_evented) {
+                dev->overflow_evented = 1;
+                (void)ENF_EmitOverflowEvent(dev);
+            }
+            if (target > dev->produced) {
+                uint16_t k = (dev->cfg.transfer != ENF_TM_RAW) ? dev->cfg.k : 1;
+                uint64_t backlog = ((target - dev->pack_pos) / k) * k;
+                if (backlog > ENF_POLL_BATCH_MAX) {
+                    uint64_t cut = backlog - (ENF_POLL_BATCH_MAX / k) * k;
+                    dev->dropped += cut;
+                    dev->pack_pos += cut;
+                    if (!dev->overflow_evented) {
+                        dev->overflow_evented = 1;
+                        (void)ENF_EmitOverflowEvent(dev);
+                    }
+                }
+                dev->produced = target;
+                {
+                    uint64_t attempt = dev->produced - dev->pack_pos;
+                    attempt = (attempt / k) * k;
+                    if (attempt) ENF_StreamDataBatch(dev, dev->pack_pos, attempt, 0);
+                }
+            }
+        }
+        /* R280: the on-board FFT engine — one tick per poll, through the
+         * PORT's hook (the P1f engine pattern: the library stays FFTA-
+         * free; the port owns the compute). The tick itself is gated
+         * (enabled + a full NEW window of the configured channel), so a
+         * port without the hook or a disabled config costs one branch. */
+        if (dev->port->fft_poll != NULL) {
+            dev->port->fft_poll(dev->port->ctx, dev);
+        }
+
+        /* Frozen high-water acquisition: continue draining the original
+         * multi-channel grid without moving the physical source. Once all
+         * produced codes have been sent, publish an EOS with the explicit
+         * capacity-stop event; a later user STOP reads these same finals. */
+        if (dev->adc_capacity_stopped && dev->pack_pos == dev->produced) {
+            dev->streaming = 0u;
+            dev->packed_raw = 0u;
+            dev->eos_pending = 1u;
+        }
+        /* STATS cadence ~100 ms */
+        if ((now - dev->last_stats_us) >= ENF_STATS_PERIOD_US) {
+            dev->last_stats_us = now;
+            (void)ENF_EmitStats(dev);
+        }
+    }
+
+    /* STOP ACK may have succeeded while the EOS UDP send met transient
+     * backpressure. Retry the exact terminal marker with the old SID and
+     * dseq; never start a new acquisition before it is accepted by TX. */
+    if (dev->eos_pending && !dev->streaming) {
+        if (ENF_EmitEndOfSession(dev) == 0) dev->eos_pending = 0u;
+    }
+
+    /* 3. R186: autonomous Double-Buffer -> SDRAM RLE Logic Analyzer UDP push */
+    if (dev->logic_armed && dev->logic_push_mode) {
+        ENF_LogicStreamPoll(dev, 0u);
+    }
+
+    /* 4. R189: reap completed DMA_NORMAL finite PWM/encoder bursts */
+    ENF_PwmPoll(dev);
+
+    /* R682 diagnostic: total cost of this ENF_Poll invocation (the caller's
+     * outer Cube/LwIP work is excluded). Per-stage rows identify where its
+     * time was spent. */
+#if !defined(ENF_PROF_DISABLE)
+    profile_poll_end(dev, profile_poll, profile_start);
+#endif
+}

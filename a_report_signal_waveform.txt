@@ -1,0 +1,3072 @@
+# Signal Lab + Waveform Editor — Read-Only Debug Audit
+
+**Repository:** `hamid-enf/Projech_OcsFFT` (ENF OcsFFT · WPF / .NET Framework 4.7.2)
+**Branch:** `arena/c0acd1de-projech-ocsfft`
+**Base commit:** `22ae39fcfb646b2d92e7b97a12c6dfbb833cf463`
+**Scope:** the **Waveform Editor** panel (`ArbWaveEditorWindow.*`) and the **Signal Lab** panel
+(`SignalLabWindow.*`) plus the `OcsFFT.Core/Signals` helpers those two panels call.
+**Mode:** strictly read-only. **No source file was created, edited, moved or deleted** — the only
+file written by this audit is this report. Verified with `git status` (see §9).
+**Hardware:** excluded by instruction. Findings that involve the DAC register map, the board
+transport, or the speaker device are *not* reported as defects; the few software findings that sit
+near that border are labelled `[compute-only]` and stand on their own arithmetic.
+
+---
+
+## 1. Executive summary
+
+| | |
+|---|---|
+| Files read end-to-end | 38 C# files (≈ 16 200 LOC) + the two XAML trees, handler-wiring level |
+| **Verified defects reported** | **80** (`F-01` … `F-80`) |
+| Explicitly cleared, with counter-evidence | **45** (`C-01` … `C-45`) |
+| Defects by severity | Critical **0** · High **6** · Medium **33** · Low **41** |
+| Areas with the highest defect density | Signal Lab live-playback pacing (`LivePlayPump` ↔ `OnPlayTick`), Signal Lab ⇄ Waveform Editor hand-off, preview state retention, WAV/CSV import |
+| Target of 1000 | **not reachable in this scope** — see §8. Claiming it would require inventing findings; this report contains only what was proven. |
+
+### The six High findings in one line each
+
+* **F-01** The live-play drain delivers **1024 samples per tick no matter what the clock asked for**
+  (384 / 768 / 1584 / 2400 depending on the performance profile), and the tick next to it counts a
+  *fake* underrun whenever the request is not a whole multiple of that block. The drawn and audible
+  stream therefore runs **0.85× to 2.7× off real time** with a status bar that reports the opposite
+  direction. This is the exact class of bug the `LivePlayPump` was written to eliminate (its own
+  header, `LivePlayPump.cs:20-31`, describes it and then reintroduces it in the block-granularity
+  rule).
+* **F-02** After any UI stall longer than 250 ms (a modal dialog, a MessageBox, a debugger break, a
+  GC pause) `ComputeStreamTickPoints` **throws the elapsed time away** (`elapsed = 0.016`) without
+  recording debt — the same "forget the debt" it was created to kill, moved one branch over.
+* **F-03** `LivePlayPump.Stop()` can return while the producer thread is still inside a generator
+  call; the block it then enqueues lands **after** the accounting has been taken and after the ring
+  was drained, so `Generated == Drained + Dropped + Queued` — the class's own stated invariant —
+  is false and the next `Accounting()` line is wrong.
+* **F-04** A single-channel recipe previewed after a paired playback leaves the **old pair** in
+  `_retainedPlayA/_retainedPlayB`; the XY toggle draws it **without any freshness guard**, so the
+  Lissajous of a signal that is no longer loaded is presented as the current one, with a status line
+  asserting "CH1 on X vs CH2 on Y — N samples".
+* **F-77** In the Waveform Editor, selecting a channel reloads its six output-law controls with no
+  re-entrancy guard, and each control's `TextChanged` handler writes **all five** law fields into the
+  newly selected channel — reading the siblings that have not been refreshed yet. Picking B therefore
+  copies A's offset, invert and output range onto B, silently and without an undo entry; walking back and
+  forth merges the two laws. Three ordinary paths (the channel buttons, the XY build, opening a session)
+  and the public dual-waveform handoff all run through it.
+
+* **F-34** A scale/offset/range box accepts `1e999`: `.NET Framework` parses it to `+∞`, `ArbTableOps`
+  throws on the infinity, and the throw leaves a `TextChanged` handler — the global fault handler turns
+  a typing typo into a modal fault dialog (and, at the storm threshold, into a stopped run) while
+  `RenderAll` has already cleared the scope and never redraws it.
+
+---
+
+## 2. Method and verification standard
+
+1. **Full reads.** Every file in §3 was read completely (not grepped into conclusions). The two
+   window classes (`SignalLabWindow.xaml.cs`, 5 036 LOC; `ArbWaveEditorWindow.xaml.cs`, 2 991 LOC)
+   were read from line 1 to the last line.
+2. **Cross-checked wiring.** Both XAML trees were parsed with a namespace-aware `ElementTree` walk
+   and every `Click`/`Checked`/`TextChanged`/`SelectionChanged` handler was matched against a real
+   method (`C-05`); every `x:Name` referenced from code and every combo's item count was reconciled.
+3. **Arithmetic re-derivation.** Every numeric claim in this report was recomputed by hand or by a
+   short script — pacing arithmetic (§F-01), the Lissajous heart divisor (`C-02`), the
+   PRBS maximal-mask claim (`C-01`, exhaustive cycle enumeration), the DAC code-span arithmetic
+   (`F-05`), the phase-origin offset (`F-22`).
+4. **No build available.** WPF/.NET Framework 4.7.2 cannot be compiled or executed in this sandbox
+   (Linux, no MSBuild, no Windows desktop stack). Verification is therefore **static + algebraic**,
+   which is sufficient for every finding below because each is a closed-form inconsistency between
+   two places in the source (a promise and its implementation, or two implementations of one law).
+   Findings that would need a runtime to *prove* are **not** in this report; they are listed in §7.
+5. **Falsification pass.** Each candidate was attacked before it was accepted; twelve candidates did
+   not survive and are documented in §6 so the same ground is not re-ploughed.
+
+---
+
+## 3. Files in scope, read status
+
+| File | LOC | Status |
+|---|---:|---|
+| `OcsFFT.App/Views/SignalLabWindow.xaml.cs` | 5 036 | read 1 → 5 036 |
+| `OcsFFT.App/Views/SignalLabWindow.RecipePreview.cs` | 186 | read in full |
+| `OcsFFT.App/Views/SignalLabWindow.NativeTime.cs` | 76 | read in full |
+| `OcsFFT.App/Views/ArbWaveEditorWindow.xaml.cs` | 2 991 | read in full |
+| `OcsFFT.App/Views/ArbWaveEditorWindow.NativeTime.cs` | 40 | read in full |
+| `OcsFFT.App/Views/SignalLabWindow.xaml` | 1 560 | wiring + item counts verified |
+| `OcsFFT.App/Views/ArbWaveEditorWindow.xaml` | 567 | wiring + item counts verified |
+| `OcsFFT.Core/Signals/SignalRecipe.cs` | 1 675 | read in full (model, dict round-trip, `Validate`, `SignalFactory`) |
+| `OcsFFT.Core/Signals/LivePlayPump.cs` | 314 | read in full |
+| `OcsFFT.Core/Signals/WaveImport.cs` | 331 | read in full |
+| `OcsFFT.Core/Signals/ExpressionEvaluator.cs` | 745 | read (API, AST, functions, parser) |
+| `OcsFFT.Core/Signals/WaveformLibrary.cs` | 134 | read in full |
+| `OcsFFT.Core/Signals/SignalGenerator.cs` | 343 | read in full |
+| `OcsFFT.Core/Signals/PointWave.cs` | 258 | read in full |
+| `OcsFFT.Core/Signals/PulseSource.cs` · `PrbsGenerator.cs` · `ListSweepGenerator.cs` · `SumSignal.cs` · `ArbitrarySignal.cs` | 127 · 121 · 129 · 81 · 81 | read in full |
+| `OcsFFT.Core/Signals/SweepGenerator.cs` | 224 | read in full |
+| `OcsFFT.Core/Signals/ArbEditStack.cs` | 143 | read in full |
+| `OcsFFT.Core/Signals/SignalLevelBound.cs` | 358 | read in full (`Plain`, `NextUp`/`Add`/`Multiply`, `TryPanelBound`, `TrySineRms`, `AliasOf`, `TryComponentLines`, `TrySidebandFold`, `TryEffectiveRms`) |
+| `OcsFFT.Core/Signals/DacClock.cs` | 769 | read in full (`DacClockPlan`, `Solve`/`SolveCore`, the factor fallback, `TryFactor16`, `Quantize12`, `EncodeCodes`, `ZohGain`, `SelectPoints`, `KMaxFor`) |
+| `OcsFFT.Core/Signals/ParametricXyArt.cs` | 164 | read in full |
+| `OcsFFT.Core/Signals/ArbTableOps.cs` | 320 | read in full (`Reverse`/`Rotate`/`NormalizeToPeak`/`Resample*`/`Apply*`/`CombineLoop`/`Smooth*`/`GapFill`/`AutoTimeCursors`/`DbmInto`) |
+| `OcsFFT.Core/Signals/ArbEditorSession.cs` | 138 | read in full (DTO, `ToCapture`, `FromCapture`) |
+| `OcsFFT.Core/Signals/FilteredSource.cs` | 135 | read in full |
+| `OcsFFT.Core/Signals/FaultInjection.cs` | 229 | read in full (droop → runt → noise chain, calibration, `SeedRuntLevels`) |
+| `OcsFFT.Core/Signals/LoopSeam.cs` | 1 300 | `SeamRatio`/`IsSeamless`, first-return cut, `CloseLoop`, `Crossfade`, `CombineHarmonically` neighbours |
+| `OcsFFT.Core/Signals/SignalLabDacPlanner.cs` | 1 202 | rate resolvers `880–1201`, seam enforcement `318–372`, `PlanWithMath` `465–900` (`SynthesizeEditorTable`, `FormatSummary` included) |
+| `OcsFFT.Core/Signals/SequenceSource.cs` | 533 | `Burst` (both overloads), step validation, `LengthOf`/`ExactSamples` grid |
+| `OcsFFT.Core/Signals/ModulatedSignal.cs` | 380 | mode definitions, ctor guards, `Generate` for all 9 modes |
+| `OcsFFT.Core/Signals/IqSignal.cs` | 250 | read in full (grid scaling, LCG symbols, twin-view cache protocol) |
+| `OcsFFT.Core/Signals/ModulationMath.cs` | — | header + `IdealI`/`IdealQ`/`IdealPoints` (the constellation `IqSignal` consumes) |
+| `OcsFFT.Core/Signals/DualChannelSource.cs` | — | the array-ownership contract note, 56–60 |
+| `OcsFFT.Core/Signals/SignalPresets.cs` | 196 | read in full |
+| `OcsFFT.Core/Audio/SpeakerEngine.cs` | — | `WriteChunk` 260–337, `AppendFrame` 445–458 |
+| `OcsFFT.Charting/Views/SimpleLineChart.xaml.cs` | — | the `SetLineData` overloads 494–530 (the finite-rate gate and the `t0` origin that the editor passes) |
+| `OcsFFT.Core/Signals/PhaseZ3OfflineBenchAndScpiEngine.cs` | — | `GenerateStandardArbWaveform` 60–66 (the length/rate clamps the two loaders rely on) |
+| `OcsFFT.App/App.xaml.cs` | — | the global `DispatcherUnhandledException` handler 372–400 (fault modal, storm counter, `stopActiveRun`) |
+
+---
+
+## 4. Findings
+
+Severity key — **High**: the user's signal/timebase is wrong with no honest signal that it is wrong.
+**Medium**: a control, a saved state, a hand-off, or an error path is wrong or silently lossy.
+**Low**: an inconsistency, an unreachable/dead branch, a documentation-vs-code contradiction, or a
+defect reachable only through imported data.
+
+---
+
+### F-01 · Signal Lab · live playback — the drain delivers a whole 1024-sample block regardless of the clock's request
+
+**Severity: High** · `LivePlayPump.cs:221-239`, `SignalLabWindow.xaml.cs:1782-1800`, `1815-1840`
+
+Evidence (`LivePlayPump.Drain`):
+
+```csharp
+while (got < wanted && _ring.Count > 0)
+{
+    LivePlayBlock head = _ring.Peek();
+    int len = head.Length;
+    // Whole blocks only: splitting a block would split the
+    // pair's two channels out of step with each other.
+    if (got + len > wanted && got > 0) break;     // ← got == 0 falls through
+    _ring.Dequeue();  _queuedSamples -= len;  _drained += len;
+    got += len;  taken.Add(head);
+}
+shortfall = wanted - got;
+if (shortfall > 0) { _underruns++; _underrunSamples += shortfall; }
+```
+
+The producer always builds `DefaultChunkSamples = 1024` (`LivePlayPump.cs:106`, used at
+`SignalLabWindow.xaml.cs:1626-1627`). The consumer asks for what the clock owed
+(`ComputeStreamTickPoints`, line 1534: `elapsed * fs`), and the timer interval is
+`_profile.FrameIntervalMs` (`SignalLabWindow.xaml.cs:207-210`), which is exactly **50 / 33 / 16 / 8 ms**
+(`Core/Performance.cs:176,187,198,209`).
+
+At the default 48 kHz recipe, per profile:
+
+| Profile | Clock owed | Drain returns | shortfall | counted as underrun | effect |
+|---|---:|---:|---:|---|---|
+| Balanced 50 ms | 2 400 | **2 048** (2 blocks, then break) | 352 | **yes** | stream runs at 2048/2400 = **0.853×** |
+| 33 ms | 1 584 | **1 024** | 560 | **yes** | **0.646×** |
+| 16 ms | 768 | **1 024** (block > wanted, got == 0) | −256 | no | **1.33×** |
+| Max perf 8 ms | 384 | **1 024** | −640 | no | **2.67×** |
+
+The consumer accepts whatever came and paces on it:
+
+```csharp
+List<LivePlayBlock> taken = _playPump.Drain(requested, out shortfall);
+int total = 0; for (...) total += taken[i].Length;      // may exceed `requested`
+...
+var a = new double[total]; ... both = new double[][] { a, b };
+```
+
+…and `ComputeStreamTickPoints` never learns about the difference: the carry is
+`Math.Max(0.0, exact - pts)` (line 1554), a **credit** of `got - wanted` is discarded, and the debt
+branch only fires above 4096.
+
+**Why it is a defect.** Two pacing laws are now in force at once: the clock's (`elapsed·fs`, capped
+at 4096) and the ring's (integer multiples of 1024). Nothing reconciles them, so
+
+* the drawn samples per wall-clock second are `1024 / FrameInterval`, i.e. 20 kS/s … 128 kS/s for a
+  48 kS/s recipe;
+* the samples pushed to the speaker per second equally exceed the device rate, and
+  `SpeakerEngine.AppendFrame` (`SpeakerEngine.cs:445-458`) is **drop-oldest**, so the audible stream
+  sheds frames (`_overruns++`) instead of playing the recipe;
+* when the drain under-delivers, the shortfall is booked as `UnderrunSamples`, which `StopPlay`
+  prints as *"the generator never produced in time"* (`SignalLabWindow.xaml.cs:1906-1921`) — a false
+  attribution: the generator was ahead, the ring was full (the pump's own `ProducerStalls` says so).
+
+**Fix.** Make the drain honour its contract. `PendingBuffer.Take` already carries a per-segment
+`Offset`, so a partial block costs no copy of the untouched tail:
+
+```csharp
+// LivePlayPump.Drain — allow the head block to be split, keep the tail queued
+while (got < wanted && _ring.Count > 0)
+{
+    LivePlayBlock head = _ring.Peek();
+    int len = head.Length;
+    int take = Math.Min(len, wanted - got);
+    if (take == len) { _ring.Dequeue(); }
+    else
+    {
+        // tail stays in the ring; both channels are cut at the same index,
+        // so the pair stays in step (the comment's real requirement)
+        _ring.Dequeue();
+        _ringTail.Enqueue(new LivePlayBlock {
+            A = head.A != null ? Slice(head.A, take) : null,
+            B = head.B != null ? Slice(head.B, take) : null });
+    }
+    _queuedSamples -= take; _drained += take; got += take;
+    taken.Add(take == len ? head : SliceBlock(head, 0, take));
+}
+shortfall = wanted - got;   // now genuine: the ring really was short
+```
+
+and, in the consumer, assert `total == requested` (log `PacingDebtSamples` if it ever is not) instead
+of pacing on `total`.
+
+---
+
+### F-02 · Signal Lab · live playback — a >250 ms stall resets the clock and forgets the samples it owed
+
+**Severity: High** · `SignalLabWindow.xaml.cs:1531-1536`
+
+```csharp
+double elapsed = _playClock.Elapsed.TotalSeconds;
+_playClock.Restart();
+if (elapsed <= 0.0 || elapsed > 0.25) elapsed = 0.016;   // ← the stalled time is discarded
+double exact = elapsed * sampleRateHz + _playSampleCarry;
+```
+
+A 300 ms stall at 192 kS/s owes 60 000 samples. The branch that *is* measured
+(`pts > 4096`, lines 1537-1551) only runs when the elapsed time reaches it; above 250 ms the elapsed
+time never reaches it, because it has already been replaced by 16 ms. So the largest stalls — the
+ones that matter most — are the only ones that produce **no** debt, no debt counter and no status-bar
+line. `LivePlayPump`'s header (`LivePlayPump.cs:20-31`) names this exact failure as the reason the
+class exists.
+
+**Fix.** Delete the upper bound; the honest path already exists one branch below:
+
+```csharp
+if (elapsed <= 0.0) elapsed = 0.016;   // the very first tick only
+// no upper guard: a 300 ms stall now reaches the `pts > 4096` branch below,
+// which clamps the tick and books the difference through NotePacingDebt
+```
+
+This is a *one-token* fix (`|| elapsed > 0.25`), it needs no new accounting, and it makes the
+debt counter cover exactly the stalls that matter. Do **not** additionally call `NotePacingDebt`
+here — the clamp branch below would then count the same samples twice.
+
+---
+
+### F-03 · Signal Lab · live playback — `Stop()` returns before the producer does, so a late block lands after the accounting
+
+**Severity: High** (accounting integrity / invariant) · `LivePlayPump.cs:162-207`, `255-275`
+
+```csharp
+while (_running)
+{
+    ...
+    block = _generate(_chunkSamples);        // may take milliseconds (a heavy recipe)
+    ...
+    lock (_gate) { _ring.Enqueue(block); _queuedSamples += len; _generated += len; }   // no re-check of _running
+}
+
+public void Stop()
+{
+    _running = false;
+    ...
+    if (producer != null && producer.IsAlive) producer.Join(250);   // bounded, then give up
+    lock (_gate) { while (_ring.Count > 0) { ... _dropped += block.Length; _queuedSamples -= ...; } }
+}
+```
+
+If `_generate` outlives 250 ms (a wide table, a big layer stack, a slow machine), the producer
+enqueues **after** `Stop` has drained the ring. Result: `_queuedSamples > 0` while the pump is
+"stopped", `Accounting()` later adds *"N still queued"* to a stream that no longer exists, and the
+header's law `Generated == Drained + Dropped + Queued` is only recoverable by reading the ring again.
+`SignalLabWindow.StopPlay` takes its snapshot at exactly this moment (`xaml.cs:1893-1897`).
+
+**Fix.** Re-check the flag inside the lock before publishing, and make the join unconditional for the
+accounting tail:
+
+```csharp
+lock (_gate)
+{
+    if (!_running) { _dropped += len; return; }   // generated but never owed to anyone
+    _ring.Enqueue(block); _queuedSamples += len; _generated += len;
+}
+```
+plus, in `Stop()`, join with a *long* timeout and, if the thread is still alive, mark the pump
+`_abandoned = true` and have the producer drop its block instead of enqueueing (as above), so the
+accounting closes deterministically.
+
+---
+
+### F-04 · Signal Lab · preview — a stale pair is drawn as the current Lissajous
+
+**Severity: High** (misleading measurement display) · `SignalLabWindow.RecipePreview.cs:154-177`,
+`SignalLabWindow.xaml.cs:2967-2999`
+
+The pair branch resets the retained frame; the single-channel branch does not:
+
+```csharp
+// pair branch (lines 138-143)
+_retainedPlayA.Clear(); _retainedPlayB.Clear();
+_retainedPlayA.AddRange(chA); _retainedPlayB.AddRange(chB);
+
+// single-channel branch (lines 154-177) — no touching of _retainedPlay* at all
+PreviewChart.SetLineData(0, samples, recipe.SampleRateHz, ...);
+```
+
+The XY toggle reads those buffers **without** the `_previewShows == "played"` guard that the YT
+toggle uses (line 2555):
+
+```csharp
+if (_retainedPlayA.Count > 0)
+{
+    if (_retainedPlayB.Count == _retainedPlayA.Count)
+    {
+        XyChart.SetParametricData(0, _retainedPlayA.ToArray(), _retainedPlayB.ToArray());
+        PreviewStatus.Text = "XY Lissajous (CH1 on X vs CH2 on Y) — " + _retainedPlayA.Count + " samples";
+        return;                                    // ← reports the OLD pair as current
+    }
+}
+```
+
+**Reproduction (by inspection).** Play a paired recipe → stop → switch Signal 2 off → edit the recipe
+→ **Preview** (single branch) → press **XY**. The Lissajous drawn is the pair from before the edit, and
+the status line claims it is the current CH1/CH2 relationship. Nothing on screen is stale-marked.
+
+**Why the YT path is safe and the XY path is not.** `RenderRecipePreview` stamps the current preview
+with `_previewShows = "recipe"` (`SignalLabWindow.RecipePreview.cs:28`), and the YT toggle tests that
+token before replaying the retained frame (`_previewShows == "played"`, `xaml.cs:2555`). The XY
+toggle tests nothing (lines 2980-2999) — it is the only reader of `_retainedPlay*` without a
+freshness check.
+
+**Fix.** Clear (or overwrite with `chA` + a null B) the retained buffers in the single-channel branch:
+
+```csharp
+_retainedPlayA.Clear(); _retainedPlayB.Clear();
+_retainedPlayA.AddRange(samples);
+_retainedPlayRateHz = recipe.SampleRateHz;
+```
+and add `&& _previewShows == "played"` to the stopped-XY branch so a preview can never be presented
+as a played frame.
+
+---
+
+### F-05 · Waveform Editor · Compute readout — pin volts are decoded with 4095 as the container while the encode law is `2^bits` `[compute-only]`
+
+**Severity: Medium** · `ArbWaveEditorWindow.xaml.cs:1758-1763`, `1843-1849`
+
+```csharp
+/// THE LAW WAS ALWAYS code = volts/Vref × 2^bits (Vref is the
+/// DIVISOR of the volt→code map and the pin's CEILING …)
+private static string BuildPinVoltsNote(int codeMin, int codeMax, double vref)
+{
+    double lo = codeMin / 4095.0 * vref;      // ← 4095, not 2^bits (4096)
+    double hi = codeMax / 4095.0 * vref;
+    ...
+    + ((codeMax - codeMin) * 100.0 / 4095.0)   // ← "% of the Vref ceiling"
+```
+
+The encoder it describes is `DacClock.EncodeCodes` (`DacClock.cs:549-552`):
+
+```csharp
+double code = Math.Round(v / vref * levels);     // levels = 1 << bits
+if (code < 0) … else if (code > levels - 1) …
+```
+
+so `code = v/vref · 2^bits` exactly as the comment says. The inverse used for display is `/4095`.
+The two differ by `4096/4095 = 1.000244`, i.e. **+0.024 %**: 1 LSB at full scale, 0.8 mV on a 3.3 V
+reference, and it also makes the "`% of the Vref ceiling`" figure wrong by the same factor. The same
+`/4095` is used for the `!` rail-warning decision (`lo < 0.2`, `hi > vref-0.2`), so a table that sits
+exactly on the buffer edge flips the warning.
+
+**Fix.**
+
+```csharp
+double fullScale = Math.Pow(2.0, ReadDacBits());   // 4096 / 1024 / 256
+double lo = codeMin / fullScale * vref;
+double hi = codeMax / fullScale * vref;
+... ((codeMax - codeMin) * 100.0 / (fullScale - 1.0))   // code span vs the top reachable code
+```
+(and pass `bits` into `BuildPinVoltsNote` — the two call sites at lines 1587 and 1923 already have it
+in scope).
+
+---
+
+### F-06 · Waveform Editor — the Signal Lab hand-offs never synchronise the sample-rate box
+
+**Severity: Medium** · `ArbWaveEditorWindow.xaml.cs:2711-2733`, `2736-2771` (compare `419-$437`)
+
+`LoadExternalWave` sets `_chA.Fs = sampleRateHz` and resets scale/offset/invert/range-fit, but never
+writes `SampleRateBox`. `LoadExternalPair` does the same for both channels. The older FFT-editor
+entry point in the same class does it correctly:
+
+```csharp
+// line 427 / 431 — LoadExternalDualWaveform
+SampleRateBox.Text = fs.ToString("0.###", CultureInfo.InvariantCulture);
+```
+
+Consequence: after *Signal Lab → Arb Editor*, the rate box shows the previous rate while the chart's
+annotations use `_chA.Fs`. The next `OnGenerate`/`OnBuildFromPoints` calls `TryGetSettings`, which
+reads the **box** (line 443), and re-times the table the user just received — a silent sample-rate
+change of an externally supplied waveform, with no notice.
+
+**Fix.** After the table is installed in both methods:
+
+```csharp
+if (SampleRateBox != null) SampleRateBox.Text = sampleRateHz.ToString("0.###", CultureInfo.InvariantCulture);
+```
+and, for the pair, show both rates in the hint when `fsA != fsB`.
+
+---
+
+### F-07 · Waveform Editor — `LoadExternalPair` validates two rates but only one of them properly
+
+**Severity: Medium** · `ArbWaveEditorWindow.xaml.cs:2738-2741`
+
+```csharp
+if (fsA <= 0 || double.IsNaN(fsA) || fsB <= 0 || double.IsNaN(fsB))
+    throw new ArgumentOutOfRangeException(nameof(fsA));   // ← always names fsA
+```
+
+Two defects in one line: (a) `double.IsInfinity` is missing for both rates, although the sibling
+`LoadExternalWave` checks it (line 2714) — an infinite rate passes and then poisons every derived time
+span; (b) an invalid `fsB` throws with `ParamName = "fsA"`, so the caller's diagnostic names the wrong
+argument.
+
+**Fix.**
+
+```csharp
+if (!(fsA > 0) || double.IsInfinity(fsA)) throw new ArgumentOutOfRangeException(nameof(fsA));
+if (!(fsB > 0) || double.IsInfinity(fsB)) throw new ArgumentOutOfRangeException(nameof(fsB));
+```
+
+---
+
+### F-08 · Signal Lab — the Arb-Editor hand-off throws away the plan's clip and seam verdict
+
+**Severity: Medium** · `SignalLabWindow.xaml.cs:4759-4769`, `4772-4798`, `SignalLabDacPlanner.cs:781-795`
+
+`SynthesizeEditorTable` builds a full `SignalLabDacPlan` (clip count, seam ρ, trim verdict, clock
+error) and returns only the volt table:
+
+```csharp
+SignalLabDacPlan plan = PlanWithMath(...);
+if (!plan.Ok || plan.PinVolts == null || plan.PinVolts.Length == 0) { error = plan.Refusal; return null; }
+loopHz = plan.TargetLoopHz; sampleRateHz = plan.EffectivePoints * plan.TargetLoopHz;
+return plan.PinVolts;                       // ← Summary, ClippedCount, PostSeamRatio dropped
+```
+
+Both callers then report success unconditionally — *"Opened N-pt seamless period in Arb Wave Editor"*
+— even when `plan.ClippedCount > 0` (the table the user is about to edit cannot be played at the
+requested amplitude) or when the seam enforcement failed (`SeamlessClosed == false`). The panel's own
+readout is careful about exactly this (`FormatSummary`, lines 805-810), which makes the hand-off the
+one place where the honesty stops.
+
+**Fix.** Return the verdict alongside the table (an `out string summary`), and append it to the
+status text and to the editor's source note:
+
+```csharp
+editor.LoadExternalWave(table, fsHz, note + " · " + summary);
+UpdateStatus("Opened … · " + summary);
+```
+
+---
+
+### F-09 · Signal Lab — the pair hand-off can hand two different rates and lengths to a single-rate editor, silently
+
+**Severity: Medium** · `SignalLabWindow.xaml.cs:4774-4795`, `ArbWaveEditorWindow.xaml.cs:2736-2771`
+
+`tableA`/`tableB` are synthesised independently (`fsA`/`loopA`, `fsB`/`loopB`); nothing requires
+`fsA == fsB` or equal lengths, and `LoadExternalPair` accepts both happily while the editor has one
+rate concept (the box, shared) and two tables. The hint reports only the sample **counts**
+(`"A (n smp) + B (m smp)"`) — neither rate is ever shown, so a channel-B table at half the rate of
+channel A is indistinguishable on screen from a matched pair.
+
+**Fix.** In the hand-off, require the two synthesis results to share a rate (or report both), and in
+`LoadExternalPair` put both rates in the hint and, when they differ, say so explicitly:
+
+```csharp
+HintText.Text = … + "A: " + fsA.ToString("0.###") + " Hz, B: " + fsB.ToString("0.###") + " Hz"
+    + (fsA != fsB ? " — the two channels are NOT time-aligned at a common sample rate." : "");
+```
+
+---
+
+### F-10 · Signal Lab — `OnSendToDspLab` is the only hand-off with no exception boundary, and it silently replaces a bad count
+
+**Severity: Medium** · `SignalLabWindow.xaml.cs:4985-5013`
+
+```csharp
+int count;
+if (!int.TryParse(SimExportCountBox.Text.Trim(), …, out count) || count < 16 || count > 262144)
+{
+    count = 1024;                       // ← the user's number is discarded, no message
+}
+double[] ch1; double[] ch2 = null;
+if (…) { DualChannelSource dual = SignalFactory.CreatePair(recipe); … }   // ← no try/catch
+else   { ch1 = SignalFactory.Create(recipe).Generate(count); }            // ← no try/catch
+```
+
+Everything around it does refuse loudly: `TryBuildSimExportText` returns a status string,
+`OnSendToArbEditor` checks `synthErr`. Here a parse failure is papered over, and any exception from
+`CreatePair`/`Generate` (a `PairFault`, a `FaultInjection`-driven short read, an `InvalidOperation`
+from a source that returned an oversized chunk) escapes a WPF `Click` handler — an unhandled
+exception on the dispatcher, i.e. process termination.
+
+**Fix.**
+
+```csharp
+if (!int.TryParse(..., out count) || count < 16 || count > 262144)
+{
+    SimExportStatusText.Text = "Samples (N) must be an integer between 16 and 262,144.";
+    return;
+}
+try { … existing synthesis … }
+catch (Exception ex) { SimExportStatusText.Text = "DSP Lab hand-off failed: " + ex.Message; return; }
+```
+
+---
+
+### F-11 · Signal Lab — export and copy have no error boundary (I/O and clipboard)
+
+**Severity: Medium** · `SignalLabWindow.xaml.cs:4967`, `4980`
+
+```csharp
+File.WriteAllText(dlg.FileName, text, new UTF8Encoding(false));   // IOException / UnauthorizedAccess
+Clipboard.SetText(text);                                          // COMException when the clipboard is held
+```
+
+Both are one-liners inside `Click` handlers with no `try`. The clipboard case is the common one: any
+other process holding the clipboard for a moment ("clipboard in use") throws `COMException` and takes
+the window — and the process — down mid-session. The rest of this file is carefully guarded
+(`OnExportSimData`'s synthesis path has its own `catch`, line 4885), which makes the omission an
+oversight rather than a policy.
+
+**Fix.**
+
+```csharp
+try { File.WriteAllText(...); }
+catch (Exception ex) { SimExportStatusText.Text = "Save failed: " + ex.Message; return; }
+
+// and for the clipboard
+try { Clipboard.SetText(text); }
+catch (Exception ex) { SimExportStatusText.Text = "Clipboard unavailable (" + ex.Message + ") — text could not be copied."; return; }
+```
+
+---
+
+### F-12 · Signal Lab — the export silently replaces the format the user chose
+
+**Severity: Low** · `SignalLabWindow.xaml.cs:4921-4925`
+
+```csharp
+if (srcIdx == 4 && fmt != SimExportFileFormat.CsvMultiColumn && fmt != SimExportFileFormat.VhdlArray
+    && fmt != SimExportFileFormat.CHeaderArray)
+{
+    fmt = SimExportFileFormat.VivadoXfftPackedHex;
+    suggestedExt = ".mem";
+}
+```
+
+Choosing *Plain column* with the IQ (packed-XFFT) source produces a `.mem` packed-hex file. The status
+line does echo the achieved format, so it is not hidden — but the file dialog's default name and
+extension change under the user after they pressed the button, and a "plain column" request is never
+honoured nor refused.
+
+**Fix.** Refuse instead of substituting:
+
+```csharp
+if (srcIdx == 4 && (fmt == SimExportFileFormat.PlainColumn || fmt == SimExportFileFormat.CsvTwoColumn))
+{
+    statusSummary = "The IQ (XFFT) source needs a dual-column, VHDL array or C-header format — choose one of those.";
+    return false;
+}
+```
+
+---
+
+### F-13 · Signal Lab — the V/div "auto" rung silently drops the horizontal zoom that the pinned rungs preserve
+
+**Severity: Low** · `SignalLabWindow.xaml.cs:4680-4691`
+
+```csharp
+int index = VdivCombo.SelectedIndex;
+if (index <= 0) { PreviewChart.SetAxisAutoRange(true, true); return; }   // ← X auto-range re-enabled too
+double vdiv = VdivLadder[index - 1];
+PreviewChart.SetAxisAutoRange(true, false);                            // ← Y only, X untouched
+PreviewChart.SetYRange(-4.0 * vdiv, 4.0 * vdiv);
+```
+
+Selecting a rung pins Y and leaves the user's X zoom alone; returning to "auto" resets **both** axes.
+A user who zoomed into a burst and then flips V/div back to auto loses the zoom with no undo.
+`VdivLadder` (15 rungs) and the combo (16 items: `auto` + 15, verified) are otherwise consistent — see
+`C-08`.
+
+**Fix.** `PreviewChart.SetAxisAutoRange(false, true);` in the `index <= 0` branch (X untouched, Y auto).
+
+---
+
+### F-14 · Signal Lab — the continuity badge describes CH A while the math trace is drawn
+
+**Severity: Low** · `SignalLabWindow.RecipePreview.cs:66-87`
+
+```csharp
+mathTrace = SignalLabDacPlanner.EnforcePeriodicContinuity(mathTrace, recipe.SampleRateHz, loopA, false);
+
+UpdateContinuityBadge(
+    viewMode == 1 ? chB : (viewMode == 2 ? mathTrace : chA),
+    recipe.SampleRateHz,
+    viewMode == 1 ? loopB : loopA,
+    viewMode == 1 ? IsIntentionallyDiscontinuous(recipe.ChannelB) : IsIntentionallyDiscontinuous(recipe));
+```
+
+For `viewMode == 2` the badge is computed over `mathTrace` but with **`loopA`** as the period and
+**CH A's** discontinuity flag. The enforcement above (line 67) is correctly gated on *both* channels'
+flags; only the badge is not. So a Math view of "CH A (sine, 1 kHz) ∘ CH B (10 kHz PRBS)" is measured
+against CH A's 1-sample-period grid.
+
+**Fix.** Select the period and the flag from the content actually drawn:
+
+```csharp
+int viewLoop = viewMode == 1 ? loopB : (viewMode == 2 ? Math.Max(loopA, loopB) : loopA);
+bool viewStep = viewMode == 1 ? IsIntentionallyDiscontinuous(recipe.ChannelB)
+              : viewMode == 2 ? (IsIntentionallyDiscontinuous(recipe) || IsIntentionallyDiscontinuous(recipe.ChannelB))
+              : IsIntentionallyDiscontinuous(recipe);
+```
+
+---
+
+### F-15 · Signal Lab — `Validate` and `FromDict` recurse without a depth cap
+
+**Severity: Medium** (uncatchable `StackOverflowException`) · `SignalRecipe.cs:1086-1108` (channel B),
+`1130-1160` (layers), `1290-1330` (steps), `780-830` (FromDict)
+
+```csharp
+if (ChannelB != null) { … string channelBError = ChannelB.Validate(); … }
+…
+foreach (SignalLayerRecipe layer in Layers) { … layer.Recipe.Validate() … }
+…
+foreach (SequenceStepRecipe step in Steps) { … step.Recipe … }
+```
+
+Every level is a normal recursive call with no depth parameter and no visited set. `SignalRecipe` is
+loaded from a profile/session dictionary (`FromDict`, itself recursive at lines 780-830), so a crafted
+or corrupted file with thousands of nested `layers[].recipe` levels overflows the stack inside
+`Validate()`. On .NET Framework a `StackOverflowException` cannot be caught — the process dies, and
+the user loses the session rather than seeing an error message. Contrast `ExpressionEvaluator`, which
+deliberately caps parser depth at 64 for exactly this reason (`ExpressionEvaluator.cs:497-505`).
+
+**Fix.** Thread a depth through the validation (and the deserialiser), refusing past a documented cap
+(4 is plenty for the UI's own nesting; 16 is generous):
+
+```csharp
+public string Validate() { return Validate(0); }
+private string Validate(int depth)
+{
+    if (depth > MaxNestingDepth) return "Recipe nesting deeper than " + MaxNestingDepth + " levels.";
+    … ChannelB.Validate(depth + 1) … layer.Recipe.Validate(depth + 1) … step.Recipe.Validate(depth + 1) …
+}
+```
+and the same guard in `FromDict` (`SignalRecipe.FromDict(raw, depth)`), since the overflow can also
+happen before validation runs.
+
+---
+
+### F-16 · Core/Signals — `WaveformLibrary.Formula` knows 11 shapes, `IsPreset` knows 7, and the recipe path only ever sees 7
+
+**Severity: Medium** (dead capability + misleading refusal) · `WaveformLibrary.cs:55-63`, `112-140`,
+`SignalRecipe.cs:1356-1362`
+
+```csharp
+public static bool IsPreset(string name) { return Array.IndexOf(Presets, name) >= 0; }   // 7 names
+…
+case "Dual Tone": return "0.5*sin(2*pi*3*t)+0.5*sin(2*pi*7*t)";
+case "Chirp":     return "sin(2*pi*(t+3*t^2))";
+case "Pulse Train": …
+case "ECG":       …
+case "PAL Bars":  return "1-floor((t-floor(t))*8)/7";
+```
+
+and the recipe's library validation:
+
+```csharp
+double[] table = WaveformLibrary.IsPreset(recipe.LibraryName)
+    ? WaveformLibrary.Build(recipe.LibraryName, recipe.LibraryPoints)
+    : WaveformLibrary.BuildExpression(recipe.LibraryExpression, recipe.LibraryPoints);
+```
+
+…guarded upstream by `if (!IsPreset(LibraryName) && LibraryName != ExpressionKind) return "Unknown library entry …"`
+(line 1356). So the five "family pack" formulas, which the header advertises as part of one engine
+(`WaveformLibrary.cs:4-16, 60-66`), are **unreachable through every recipe/profile/UI path**: setting
+`LibraryName = "Chirp"` is refused as an unknown entry, and `Formula("Chirp")` is only callable from
+code that never validates. `Build("Chirp", n)` works, but `SignalFactory.Create` can never route to it.
+
+**Fix.** One list, used everywhere:
+
+```csharp
+public static readonly string[] Presets = { "Sinc", …, "Cardiac", "Dual Tone", "Chirp", "Pulse Train", "ECG", "PAL Bars" };
+```
+(the library combo in the Signal Lab is populated from `Presets`, so the five packs then appear in the
+UI as the header promises), or — if they are intentionally not user-selectable — delete the five
+`case` labels and the R222/R225 comments so the code stops claiming a capability it cannot deliver.
+
+---
+
+### F-17 · Core/Signals — `ExpressionEvaluator.Sample` bypasses the limits `Compile` enforces
+
+**Severity: Low** (inconsistent API contract, DoS surface) · `ExpressionEvaluator.cs:77-86` vs `206-215`
+
+```csharp
+public static CompiledExpression Compile(string expression, params string[] variableNames)
+{
+    if (expression.Length > 512) throw new FormatException("Formula exceeds 512 characters.");
+    List<Token> tokens = Tokenize(expression);
+    if (tokens.Count > 256) throw new FormatException("Formula exceeds 255 tokens.");
+    …
+}
+
+public static double[] Sample(string expression, double sampleRateHz, int count)
+{
+    List<Token> tokens = Tokenize(expression);
+    Node root = new Parser(tokens).ParseRoot();       // ← no length/token cap
+    …
+}
+```
+
+`Sample` is the path the Waveform Editor's expression box and `WaveformLibrary.BuildExpression` use.
+A 40 000-token formula is therefore accepted by the authoring path, evaluated `count` times (up to
+1 000 000 points, `WaveformLibrary.MaxPoints`), and rejected only by the XY-orbit path. The 512/256
+caps exist to bound work per formula; half the public surface does not apply them.
+
+**Fix.** Factor a private `ParseChecked(string)` that applies both caps and returns the `Node`, and
+call it from `Compile`, `Evaluate` and `Sample`.
+
+---
+
+### F-18 · Core/Signals — `WaveImport` refuses `WAVE_FORMAT_EXTENSIBLE`, i.e. most real 24-bit and every >2-channel WAV
+
+**Severity: Medium** (import is a primary entry point of the Waveform Editor) ·
+`WaveImport.cs:114-140`
+
+```csharp
+if (fmtFormat == 1)      { … PCM sizes 8/16/24/32 … }
+else if (fmtFormat == 3) { … IEEE float 32/64 … }
+else throw new ArgumentException("Unsupported WAV audio format " + fmtFormat
+        + " (only PCM = 1 and IEEE float = 3 are supported).");
+```
+
+`WAVE_FORMAT_EXTENSIBLE` is `0xFFFE`, and it is what Windows, Audacity, Reaper, ffmpeg and every DAW
+writes for 24-bit PCM, for anything above 2 channels, and for any file with a channel mask — i.e. the
+majority of 24-bit material and effectively all multichannel material. The file's own header
+advertises "PCM (8/16/24-bit)" and "the stereo split (L/R)" (`WaveImport.cs:6-11`, `64-66`), both of
+which in practice arrive as `0xFFFE`. The parser also reads only the first 16 bytes of the `fmt `
+chunk, so the sub-format is discarded even though it is present for a 40-byte chunk.
+
+**Fix.** Accept `0xFFFE`, read the extension, and dispatch on the SubFormat GUID's first two bytes:
+
+```csharp
+int subFormat = -1;
+if (fmtFormat == 0xFFFE)
+{
+    if (size < 40) throw new ArgumentException("WAVE_FORMAT_EXTENSIBLE header is shorter than 40 bytes.");
+    subFormat = ReadInt16(bytes, pos + 24);          // wValidBitsPerSample, dwChannelMask, then the GUID
+    if (subFormat != 1 && subFormat != 3)
+        throw new ArgumentException("Unsupported WAVE_FORMAT_EXTENSIBLE sub-format " + subFormat + ".");
+}
+int effectiveFormat = fmtFormat == 0xFFFE ? subFormat : fmtFormat;
+```
+(and report `fmtBits` from `wBitsPerSample`, using `wValidBitsPerSample` only to warn).
+
+---
+
+### F-19 · Core/Signals — a zero-frame WAV is accepted and produces a table that the rest of the stack forbids
+
+**Severity: Low** · `WaveImport.cs:126-155`, `ArbitrarySignal.cs:30`
+
+```csharp
+int frames = dataSize / frameSize;                        // 0 is legal here
+channels = new double[fmtChannels][];
+for (int c = 0; c < fmtChannels; c++) channels[c] = new double[frames];
+```
+
+A `data` chunk of length 0 (truncated export, an empty recorder take) yields `Samples.Length == 0`
+with no error. Downstream, `ArbitrarySignal`'s constructor explicitly refuses an empty table
+(`throw new ArgumentException("Arbitrary table must contain at least one sample.")`), and
+`WaveformLibrary` refuses fewer than 2 points — so the "valid parse" is a state the rest of the
+Subsystem treats as impossible, and the importing panel gets an empty chart with no explanation.
+
+**Fix.** `if (frames == 0) throw new ArgumentException("WAV file contains no audio frames (its data chunk is empty).");`
+
+---
+
+### F-20 · Core/Signals — the CSV reader accepts an overflowing literal as ±∞, while the expression sampler refuses non-finite values
+
+**Severity: Low** · `WaveImport.cs:264-300` (and `IsNumber`, `318-322`)
+
+```csharp
+if (!double.TryParse(cols[0], NumberStyles.Float, CultureInfo.InvariantCulture, out value))
+    throw …
+values.Add(value);                        // no finiteness check
+```
+
+On .NET Framework `double.TryParse("1e999", NumberStyles.Float, Invariant)` returns **true** with
+`+∞`. The value is then stored in the table, where it is later clamped and counted by the DAC encoder
+or clipped by the chart, and the file's "no invented data" contract silently gains a value that was
+never in the file. `ExpressionEvaluator.Sample` takes the opposite (correct) position:
+`if (double.IsNaN(value) || double.IsInfinity(value)) throw …` (`ExpressionEvaluator.cs:217-220`).
+`IsNumber` (used for the one-line header tolerance) has the same hole: a line of `1e999` counts as
+"numeric", so it is treated as data.
+
+**Fix.** After each successful parse in both branches, and in `IsNumber`:
+```csharp
+if (double.IsNaN(value) || double.IsInfinity(value))
+    throw new ArgumentException("Line " + (i + 1) + ": value \"" + cols[0] + "\" is not a finite number.");
+```
+
+---
+
+### F-21 · Core/Signals — the CSV reader only understands `\n` line endings
+
+**Severity: Low** · `WaveImport.cs:291-297`
+
+```csharp
+string[] lines = text.Replace("\r\n", "\n").Split('\n');
+```
+
+A classic-Mac file (`\r` only — and some instrument loggers still emit it) is one single "line"
+containing embedded `\r`. `line.Trim()` removes the outer ones only, so the parse yields either one
+enormous token (refused, but with a message quoting the whole file) or a bogus value. Every other
+branch of the parser is careful about culture and separators; the line-ending assumption is the one
+gap.
+
+**Fix.** `string[] lines = text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');`
+
+---
+
+### F-22 · Core/Signals — `SumSignal` advances the carrier phase before emitting, so its first sample is one carrier step late
+
+**Severity: Low** (phase origin inconsistency; up to 144° at 0.4·fs) · `SumSignal.cs:70-76`
+
+```csharp
+for (int i = 0; i < m.Length; i++)
+{
+    _phase += twoPi * _carrierHz / SampleRateHz;      // advance first…
+    if (_phase >= twoPi) _phase -= twoPi * Math.Floor(_phase / twoPi);
+    chunk[i] = _amplitude * Math.Sin(_phase) + _weight * m[i];   // …then emit
+}
+```
+
+`SignalGenerator` (the Tones engine) emits `sin(0 + phaseDeg)` for sample 0 (`SignalGenerator.cs:267-274`);
+`SumSignal` emits `sin(2πf/fs)`. The two therefore disagree about where the carrier starts for the
+same declared carrier, by one sample of phase — negligible at 1 kHz/48 kS/s (0.13 rad) but 2.5 rad
+(144°) at 0.4·fs. The sweep engine solved the same question explicitly with a `zeroPhase` flag
+(`SweepGenerator.cs:44`, `173-176`, "false preserves the advance-first legacy origin"), and
+`SignalRecipe.SweepZeroPhase` propagates it; `SumSignal` has no such option and is reached from the
+Sum kind.
+
+**Fix.** Emit before advancing (matching `SignalGenerator`), or add the same `zeroPhase` constructor
+parameter the sweep family has and default it to `true` from `SignalFactory.CreateInner`:
+
+```csharp
+chunk[i] = _amplitude * Math.Sin(_phase) + _weight * m[i];
+_phase += twoPi * _carrierHz / SampleRateHz;
+if (_phase >= twoPi) _phase -= twoPi * Math.Floor(_phase / twoPi);
+```
+
+---
+
+### F-23 · Core/Signals — `SweepGenerator` silently treats every non-Linear mode as exponential
+
+**Severity: Low** (latent API defect; the recipe path routes List/Step correctly today) ·
+`SweepGenerator.cs:158-170`
+
+```csharp
+double f;
+if (_mode == SweepMode.Linear) f = _startHz + (_endHz - _startHz) * frac;
+else
+{
+    double ratio = _endHz / _startHz;
+    f = … _startHz * Math.Pow(ratio, frac);
+}
+```
+
+The enum has four members (`Linear`, `Exponential`, `Step`, `List` — lines 22-35). Any of the last two
+handed to this class is presented as an exponential sweep with no error and no note. `CreateInner`
+routes them to `ListSweepGenerator` first (`SignalRecipe.cs:1474-1481`, `1481-1512`), so no in-tree
+caller hits it today; a public constructor that accepts an enum it cannot honour is still a defect,
+because the next caller will.
+
+**Fix.**
+
+```csharp
+switch (_mode)
+{
+    case SweepMode.Linear:      f = _startHz + (_endHz - _startHz) * frac; break;
+    case SweepMode.Exponential: f = …Math.Pow…; break;
+    default: throw new ArgumentException("SweepGenerator serves Linear/Exponential only — "
+        + _mode + " is a ListSweepGenerator mode.");
+}
+```
+
+---
+
+### F-24 · Core/Signals — validation of real-valued parameters is written so that NaN passes
+
+**Severity: Low** (reachable through imported data, not through the text boxes) ·
+`PulseSource.cs:55-70`, `SignalRecipe.cs:1343-1348`, `1388`
+
+```csharp
+if (periodSec <= 0) throw …          // NaN: false, passes
+if (widthSec  <= 0) throw …          // NaN: false, passes
+if (delaySec  <  0) throw …          // NaN: false, passes
+…
+if (t.Duty <= 0 || t.Duty >= 1) return "Square duty must be between 0 and 1 (exclusive).";   // NaN passes
+```
+
+With a NaN period, `_periodSamples` is NaN, `u = index - NaN` is NaN, every comparison in `SampleAt`
+is false and the source returns `_low` forever — a silently constant output for a "valid" recipe.
+The codebase already has the right primitive and uses it elsewhere in the same files
+(`NumericGuard.PositiveFinite(sampleRateHz, …)`, `PulseSource.cs:54`; `SumSignal.cs:39`), so this is
+an inconsistency in application rather than a missing idea.
+
+**Fix.** Use the negative form of the comparison, which is NaN-safe:
+```csharp
+if (!(periodSec > 0)) throw new ArgumentOutOfRangeException("periodSec", "The pulse period must be positive and finite.");
+if (!(t.Duty > 0) || !(t.Duty < 1)) return "Square duty must be between 0 and 1 (exclusive).";
+```
+applied to `periodSec`, `widthSec`, `delaySec`, `riseSec`, `fallSec`, and every `<= 0` / `>= 1` check in
+`SignalRecipe.Validate`.
+
+---
+
+### F-25 · Core/Signals — the prefetch block size is a sample count, so the prefetch *depth in time* depends on the recipe's rate
+
+**Severity: Low** · `LivePlayPump.cs:100-107`, `SignalLabWindow.xaml.cs:1626`
+
+`DefaultChunkSamples = 1024`, `DefaultMaxQueuedSamples = 4096`, fixed for every recipe. The header
+justifies them at 48 kS/s ("~85 ms … ~21 ms at 192 kS/s", lines 103-105). `SignalRecipe.Validate`
+accepts **any** positive finite `SampleRateHz` (line 1088), so at a 1 kS/s recipe the prefetch is
+**4.1 s** of audio: the first drain cannot be satisfied until 1 s of signal exists, and `Stop()`'s
+250 ms join is guaranteed to time out on a slow recipe (see F-03). Conversely at 1 MS/s the whole ring
+is 4 ms — under one scheduler quantum, which the class's own doc says is not enough to ride a hiccup.
+
+**Fix.** Derive the block size from the rate, bounded:
+```csharp
+int chunk = (int)Math.Max(LivePlayPump.MinChunkSamples,
+                          Math.Min(8192, Math.Round(sampleRateHz * 0.02)));   // ~20 ms
+_playPump = new LivePlayPump(gen, chunk, 4 * chunk);
+```
+
+---
+
+### F-26 · Waveform Editor — a Signal-Lab pair arrives with no time-base statement at all
+
+**Severity: Low** · `ArbWaveEditorWindow.xaml.cs:2764-2771`
+
+`LoadExternalPair` writes a hint with two sample **counts** and no rate, and does not call
+`SampleRateBox` (F-06). Since the two tables can have different lengths *and* rates (F-09), the user
+gets two traces whose horizontal scale is not stated anywhere in the editor, on a chart whose axis
+labels come from the shared rate box.
+
+**Fix.** Same as F-06/F-09: write the rate(s) into the hint and into `SampleRateBox` (or, when the two
+differ, refuse the pair with an explanatory message and offer the single-channel hand-off instead).
+
+---
+
+### F-27 · Signal Lab — `OnSendToArbEditor` reports success before the editor has accepted the table
+
+**Severity: Low** · `SignalLabWindow.xaml.cs:4765-4769`, `ArbWaveEditorWindow.xaml.cs:2711-2714`
+
+```csharp
+editor.LoadExternalWave(table, fsHz, …);   // can throw (ArgumentException / ArgumentOutOfRange)
+editor.Show();
+UpdateStatus("Opened … seamless period in Arb Wave Editor.");   // ← unconditional
+```
+`LoadExternalWave` throws for an empty table or a non-positive/non-finite rate. If it does, the
+`UpdateStatus` is never reached and the exception escapes the handler (no `try` in either hand-off);
+if it succeeds, the message asserts a "seamless period" that F-08 shows was never checked.
+
+**Fix.** Wrap the call, and build the message from the plan verdict:
+```csharp
+try { editor.LoadExternalWave(table, fsHz, note); }
+catch (Exception ex) { UpdateStatus("Arb Editor hand-off failed — " + ex.Message); return; }
+```
+
+---
+
+### F-28 · Signal Lab — the Arb-Editor window is acquired by enumeration, so its Owner and profile go stale
+
+**Severity: Low** (ownership/lifetime) · `SignalLabWindow.xaml.cs:4723-4740`
+
+```csharp
+foreach (Window w in Application.Current.Windows)
+{
+    var existing = w as ArbWaveEditorWindow;
+    if (existing != null && existing.IsLoaded) return existing;
+}
+return new ArbWaveEditorWindow(_profile) { Owner = this.Owner ?? this };
+```
+
+The reused window keeps whatever `Owner` it was first created with, and its `_profile` is the one
+from the first caller. A hand-off raised from a *second* Signal Lab instance therefore shows an editor
+owned by the first one (it can be hidden behind the wrong window, and closing the second Signal Lab
+does not take the editor with it, while the first one does), and an editor opened under one rendering
+profile keeps using it after the caller's profile changed. Neither fact is visible anywhere in the UI.
+
+**Fix.** Keep a single `ArbWaveEditorWindow` field on the Signal Lab window (create on first use,
+re-show thereafter, null it on `Closed`), and update `Owner` and the profile on reuse:
+
+```csharp
+private ArbWaveEditorWindow _arbEditor;
+private ArbWaveEditorWindow AcquireArbEditorWindow()
+{
+    if (_arbEditor == null || !_arbEditor.IsLoaded)
+    {
+        _arbEditor = new ArbWaveEditorWindow(_profile) { Owner = this.Owner ?? this };
+        _arbEditor.Closed += delegate { _arbEditor = null; };
+    }
+    else { _arbEditor.Owner = this.Owner ?? this; }
+    return _arbEditor;
+}
+```
+
+---
+
+### F-29 · Signal Lab — the "partial tick" status is printed for a healthy ring
+
+**Severity: Low** · `SignalLabWindow.xaml.cs:1673-1675`, `1790-1795`
+
+```csharp
+if (both[0].Length < pointsPerTick)
+    UpdateStatus("partial paired tick: " + both[0].Length + " of " + pointsPerTick
+        + " · " + _playPump.Accounting() + ".");
+```
+
+Given F-01, `pointsPerTick` is essentially never a whole multiple of 1024, so this branch fires on
+almost every tick and overwrites the operator's status line with a "partial" warning that describes
+the drain's granularity, not a fault. The genuinely interesting word in that line — `Accounting()` —
+never gets read because the line is replaced 60 times a second.
+
+**Fix.** Fix F-01 and then gate the message on a real shortfall (`shortfall > 0 && _playPump.Queued == 0`),
+or rate-limit it (once per second) so the status bar stays usable.
+
+---
+
+### F-30 · Waveform Editor — `LoadExternalWave`/`LoadExternalPair` do not clear the channel's `PointsText`, so a later "Build from points" resurrects the previous document's anchors
+
+**Severity: Low** · `ArbWaveEditorWindow.xaml.cs:2715-2723`, `2745-2752`, `52`
+
+`ChannelState.PointsText` (line 52) is a persistent per-channel string holding the last anchor list.
+Both hand-offs overwrite `Table`, `Fs`, `ScaleText`, `OffsetText`, `Invert`, `RangeFit` and
+`SourceNote` — everything except the anchor text. Pressing **Build from points** afterwards replaces
+the freshly imported Signal Lab table with the anchors from an unrelated waveform, with no warning
+(the hint still says "Loaded … from Signal Lab").
+
+**Fix.** Either clear it (`_chA.PointsText = "";`) or, better, mark the channel as "table supplied
+externally" and have `OnBuildFromPoints` ask before discarding an imported table (the same
+confirmation the undo stack makes possible).
+
+---
+
+### F-31 · Signal Lab — the sim-export dialog's default extension can disagree with the file the export writes
+
+**Severity: Low** · `SignalLabWindow.xaml.cs:4952-4966`, `4914-4926`
+
+`suggestedExt` is chosen from the format combo, then possibly rewritten by the IQ branch (F-12), and
+the `SaveFileDialog` uses it for `DefaultExt`/`FileName` while the filter list is built from the same
+variable. Because the rewrite happens after the filter string is conceptually derived (and because
+`Filter` is generated from `ext` only, not from the full supported set), a user who picks "CSV" and
+the IQ source gets a dialog whose default name is `signal_stimulus.mem` and whose first filter entry
+is `*.mem` — the requested `.csv` is not among the offered types any more.
+
+**Fix.** Build the filter from the *supported* set (all formats), keep `DefaultExt = suggestedExt`,
+and let F-12's refusal handle the incompatible choice explicitly.
+
+---
+
+### F-32 · Core/Signals — `LivePlayPump.Accounting()` never prints the invariant the class promises
+
+**Severity: Low** (documentation vs code) · `LivePlayPump.cs:44-47`, `281-311`
+
+The header states *"Generated == Drained + Dropped + Queued, always, and the window prints it"*
+(lines 45-47). `Accounting()` prints generated, drawn, queued and discarded, but never the
+reconciliation, so the operator cannot see whether the law holds (and after F-03 it does not).
+
+**Fix.** Append
+```csharp
+long residual = gen - (drn + drp + q);
+if (residual != 0) s += " · ACCOUNTING ERROR: " + residual + " sample(s) unaccounted";
+```
+
+---
+
+### F-33 · Signal Lab — the `XY` toggle enables CH B on the way in and never mentions it on the way out
+
+**Severity: Low** · `SignalLabWindow.xaml.cs:2969-2981`, `4612-4626`
+
+`OnXyToggle` calls `EnableChannelBSilently()` before switching to XY. Switching back to YT,
+`SetDisplayMode(false)`, leaves CH B enabled. The user's recipe has silently gained a second channel
+(which changes `Describe()`, the DAC route selection at line 4750, and the pair hand-off), and the
+only clue is the CH B panel becoming enabled. Enabling is necessary for the XY view to be meaningful;
+leaving it enabled afterwards is not.
+
+**Fix.** Remember the pre-toggle state (`_chanBWasEnabledBeforeXy`) and restore it in
+`SetDisplayMode(false)`, or state in the status line that CH B was enabled for the XY view and remains
+enabled.
+
+---
+
+### F-34 · Waveform Editor — an infinite literal typed into the output-law boxes throws out of a `TextChanged` handler (scope blanked, fault dialog, storm stop)
+
+**Severity: High** · `ArbWaveEditorWindow.xaml:300`, `308`, `328` → `ArbWaveEditorWindow.xaml.cs:1135-1152`, `1168-1190`, `2491-2497` · `ArbTableOps.cs:134-145`, `161-188`
+
+`ScaleBox`, `OffsetBox` and `RangeMaxBox` all fire `TextChanged="OnChannelParameterChanged"`
+(xaml:300, 308, 328). That handler stashes the text and calls `RenderAll()` unconditionally
+(xaml.cs:1151). `RenderAll` calls `Effective(ch)` (1168-1190), which parses the text with
+`TryParseDouble` and, when the parse succeeds, hands the value to the engine:
+
+```csharp
+double scale, offset;
+if (!TryParseDouble(ch.ScaleText, out scale)) scale = 1;
+if (!TryParseDouble(ch.OffsetText, out offset)) offset = 0;
+return ArbTableOps.ApplyChannel(ch.Table, scale, offset, ch.Invert);   // 1187-1189
+```
+
+`double.TryParse("1e999", NumberStyles.Float, CultureInfo.InvariantCulture, …)` **succeeds on
+.NET Framework with `+∞`** (overflow returns `true` and a signed infinity; it does not clamp and does
+not fail). `ApplyChannel` then refuses what the parse produced:
+
+```csharp
+if (double.IsNaN(scale) || double.IsInfinity(scale))
+    throw new ArgumentOutOfRangeException("scale", "The channel scale must be finite.");   // 137-138
+```
+
+`Effective` has no `try`, `RenderAll` has no `try`, and `OnChannelParameterChanged` has no `try`, so
+the exception leaves a WPF `TextChanged` handler. The same literal in `RangeMaxBox` reaches
+`ApplyRange`, whose `IsInfinity` guard (164-170) throws identically, because `rmax > rmin` is already
+true for `max = +∞` and `min = -1` (the guard at 1181 therefore does **not** short-circuit it).
+
+**Why this is a defect, not a corner case.** The value is reachable with three keystrokes of ordinary
+typing (`1e999`) or one paste, in a box the user is *invited* to type in, and the trigger is
+"any finite-looking text that parses to a non-finite double". Two consequences follow, both visible:
+(a) `App.OnDispatcherUnhandledException` (`App.xaml.cs:372-400`) catches it, writes a crash report and
+raises a **modal fault dialog** — per keystroke, and the fault-storm counter
+(`FaultStormStopThreshold`) escalates to `stopActiveRun = true`, i.e. a typing typo can stop the
+running capture; (b) `RenderAll` has already executed `ScopeChart.ClearAll()` /
+`ClearHorizontalGuides()` (2496-2497) when the throw happens inside `RenderSingleChannelView`, so the
+scope is left **cleared and never redrawn** — a blank chart that only recovers when the text is
+edited back to something finite.
+
+**Fix.** One guard where the parse is accepted, not a second parse at the throw site:
+```csharp
+if (!TryParseDouble(ch.ScaleText, out scale) || double.IsInfinity(scale)) scale = 1;
+if (!TryParseDouble(ch.OffsetText, out offset) || double.IsInfinity(offset)) offset = 0;
+// and in the RangeFit branch: require finite rmin/rmax as well as rmax > rmin (1179-1181)
+```
+The readout already has a "range UNREADABLE … the scale law carries the output" path
+(`OutputLawNote`, 1207); the non-finite case belongs on the same path instead of in an exception.
+
+---
+
+### F-35 · Waveform Editor — every "build" wipes the channel's undo *and* redo history instead of pushing a snapshot
+
+**Severity: Medium** · `ArbWaveEditorWindow.xaml.cs:363-366`, `399-405`, `261-267`
+
+```csharp
+private void BuiltTable(double[] table, double fs, string source)
+{
+    UndoStack.Clear();   // a fresh build is a new authoring, not an edit
+    Active.Table = table;
+```
+
+`BuiltTable` is the single landing point for *every* authoring action in the editor: Generate from
+points, the Library form, XY-art, the standard waveforms (`LoadStandardArbZ3`), the AC2 wavelet load,
+and both Signal-Lab hand-offs. It does not call `PushUndo` (261-267, which exists precisely for this);
+it clears the stack. The tracked-channel branch does the same to B (`_undoB.Clear()`, 401).
+
+**Why this is a defect.** The channel's history is *destroyed*, not advanced, so the operation is
+unrecoverable — and it takes the **redo** future with it, not just the undo past. `ArbEditStack`'s own
+header states the law this breaks ("every destructive table edit … pushes a snapshot first, so the
+editor behaves like a real editor: nothing is ever one slip away from lost") and four other paths in
+the same file honour it (`PushUndo` at 1281 for the seam cut, 1347 for the crossfade, and both
+`LoadExternalWave`/`LoadExternalPair`). The consequence is concrete: a table the user drew by hand,
+replaced by one click on "Generate" (a length typo, the wrong library entry), cannot be recovered by
+`Ctrl+Z`; the status line invites `Ctrl+Z` and `OnUndo` then reports "Nothing to undo on channel A"
+(285-286). The two-channel case is worse: a tracked build clears **A's** history and **B's**
+simultaneously, so the undo of the previous B is also gone.
+
+**Fix.** `PushUndo("build: " + source);` (and `PushUndoOn(_chB, _undoB, …)` in the tracked branch)
+before the assignment, and drop the comment: a build *is* an edit of the channel's document.
+
+---
+
+### F-36 · Waveform Editor — the sample-rate box accepts `+∞` while the same field is refused on every import path
+
+**Severity: Medium** · `ArbWaveEditorWindow.xaml.cs:337-352` vs `2711-2735`
+
+```csharp
+if (!TryParseDouble(SampleRateBox.Text, out fs) || fs <= 0)
+{
+    HintText.Text = "Sample rate must be a positive number.";
+    return false;
+}
+```
+
+`fs = +∞` passes (`1e999`, or 400 digits of 9). The resulting table is stamped `Active.Fs = fs`
+(367) and `_chB.Fs = fs` (403). The editor's *import* path tests the same field the other way —
+`LoadExternalWave` refuses `double.IsInfinity(sampleRateHz)` before it touches the channel (2714-2716)
+— so the two doors disagree about what a sample rate is. Downstream the infinite rate is not inert:
+`LoopSeam.FoldFrequency` calls `NumericGuard.PositiveFinite(sampleRateHz, …)` (LoopSeam.cs:111), and
+every timeline computation divides by `fs`, so the chart's time axis collapses to zero width and the
+seam readout throws instead of reporting. `SignalLabDacPlanner` and `DacClock` likewise require a
+finite rate.
+
+**Fix.** `|| fs <= 0 || double.IsInfinity(fs)` in `TryGetSettings`, matching 2714.
+
+---
+
+### F-37 · Waveform Editor — Seam Snap refuses every cut on tables shorter than 256 points, where the engine and the hardware path both accept 16
+
+**Severity: Medium** · `ArbWaveEditorWindow.xaml.cs:1258-1259` vs `1390-1405`, `LoopSeam.cs` first-return gate (`n ≥ 16`)
+
+```csharp
+double[] cut = LoopSeam.CutToFirstReturn(table, Math.Min(256, table.Length), table.Length, out fr);
+```
+
+The third argument is the scan cap; the second is the **minimum cut length the cut may return**, and
+`OnSeamSnap` pins it to `256`. `CutToFirstReturn`'s own floor is 16 samples, and the hardware planner
+in the same file passes its own `maxCap` (1390-1405), so a 96-point table whose true first return sits
+at sample 40 is:
+* cut correctly by the hardware path (the DAC gets a 40-point LUT),
+* refused by the Snap button — the user sees "the return is not identifiable (fewer than ~2.5 cycles
+  in the table; record a longer table)" or "the content is not stationary enough", i.e. a *diagnosis
+  about the signal* for what is really a policy of the button.
+
+Since a 256-point minimum forces ≥ 256/N points per cycle, the button also silently degrades the
+frequency resolution it advertises for short tables: a 300-point 10 kHz table at 1 MS/s can only be
+cut at ~10 kHz if a return exists at ≥ 256 samples, and the long-table path (period windows,
+`n > 8192`) is never reached for anything under 8 192 points.
+
+**Fix.** Use the engine's floor (`16`, or `Math.Min(16, table.Length)`) for the minimum and keep 256
+only as a *scan* hint, or pass the same cap the hardware path uses so both buttons agree.
+
+---
+
+### F-38 · Waveform Editor — the refusal message can print a strength value that contradicts the threshold it claims
+
+**Severity: Low** · `ArbWaveEditorWindow.xaml.cs:1262-1267` vs `LoopSeam.CutToFirstReturn`
+
+```csharp
++ (fr.Period <= 0 || fr.Strength <= 0
+    ? " — the return is not identifiable (fewer than ~2.5 cycles in the table; record a longer table)"
+    : " — the content is not stationary enough (strength " + fr.Strength.ToString("0.00") + " < 0.75)")
+```
+
+The engine refuses a cut for (at least) three different reasons: no period found (`Period <= 0`), a
+period found but `Strength < 0.75`, and — the approximate branch — a period with `Strength ≥ 0.75`
+whose best candidate still fails the residual gate (`bestScore > 0.25 · (vmax − vmin)`). All three
+arrive as `cut == null`. The message has only two branches, so the third prints
+
+> "the content is not stationary enough (strength 0.94 < 0.75)"
+
+which is self-contradicting and points the user at the wrong repair (recording longer / more
+stationary content will not help; a shorter table or a crossfade will). `fr.Strength` is printed
+unconditionally in that branch, so the contradiction is user-visible, not implied.
+
+**Fix.** Add the third branch keyed on `fr.Strength >= 0.75` and say what actually happened
+("a periodic candidate exists but its wrap residual exceeds 25 % of the table's span — the content is
+not *repeating* closely enough; crossfade instead"), and clamp the printed comparison to the branch
+that owns it.
+
+---
+
+### F-39 · Signal Lab / DAC planner — the discontinuity predicate names three library entries that do not exist, and never looks at an authored expression, so a stepped expression is bent by the closure
+
+**Severity: Medium** · `SignalLabDacPlanner.cs:308-314` (case), `240-256` (callers), `320-372` (what happens when it returns `false`) · `WaveformLibrary` presets
+
+```csharp
+case SignalRecipeKind.Library:
+    string name = r.LibraryName ?? "";
+    return string.Equals(name, "Step", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(name, "Staircase", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(name, "Ramp", StringComparison.OrdinalIgnoreCase);
+```
+
+`WaveformLibrary.Presets` is a fixed set of seven names (F-16 enumerates them); none of
+`Step`/`Staircase`/`Ramp` is in it, so the three comparisons can never be true for a library recipe —
+the branch is dead code that reads as protection. Meanwhile the `Library` kind's actual content is an
+**authored expression** (`LibraryExpressionBox` → `r.LibraryExpression`), and an expression like
+`p<0.5?0:1`, `floor(p*8)/8` or `round(p*4)` is exactly the deliberately-discontinuous waveform this
+predicate exists to protect. It returns `false`, so:
+* `EnforcePeriodicContinuity` runs on it and the fallback crossfade **ramps the first and last
+  `len/12` samples** (356-365) — the steps at both edges are replaced by a straight line;
+* `ApplyZohSincPrecompensation` is also applied (679-683), i.e. the steps get a sinc pre-emphasis
+  designed for band-limited content, producing pre/post-ringing the author never asked for.
+
+The same predicate correctly protects `Pulse`, `Prbs`, `Pwm`, square/sawtooth `Tones` and `Sequence`,
+so the omission is not a philosophy ("we always close") — it is a gap in one case label.
+
+**Fix.** Key the case on the *content*: compile the expression and test whether it is piecewise
+constant/ramp (or simply let the user mark "keep sharp edges", defaulting to `true` for `Library`);
+delete the three dead name comparisons.
+
+---
+
+### F-40 · Core/Signals — `EnforcePeriodicContinuity` reports `closed = true` whenever it ran `CloseLoop`, even when the fallback crossfade left the seam open
+
+**Severity: Medium** · `SignalLabDacPlanner.cs:331-372`, surfaced as `SignalLabDacPlan.SeamlessClosed`
+
+```csharp
+double[] adjusted = LoopSeam.CloseLoop(samples, samples.Length, out closureRep);
+closed = true;                                            // 352
+if (adjusted == null || !LoopSeam.IsSeamless(adjusted))
+{
+    …
+    adjusted = LoopSeam.Crossfade(basis, fade);
+    postRatio = LoopSeam.SeamRatio(adjusted);
+    note = "seamless crossfade closed";                   // 362
+}
+```
+
+`closed` is assigned once and never re-derived. In the fallback branch the note asserts a closure and
+`postRatio` is *computed* — but nothing compares it with `IsSeamless`, and `closed` stays `true` even
+if `Crossfade` did not reach ρ ≤ 1. The caller stores it verbatim
+(`result.SeamlessClosed = closed`, 883-885), and the note is composed from the same unchecked
+assumption ("seamless crossfade closed", 362; "ZOH-comp" appended at 683). A boolean that means "we
+called the closure routine" is being presented as "the seam is closed".
+
+**Fix.** `closed = LoopSeam.IsSeamless(adjusted);` after the branch, and build `note` from the verdict
+(`"crossfaded, ρ " + postRatio + (closed ? " ✓" : " — STILL OPEN")`).
+
+---
+
+### F-41 · Signal Lab — the Arb-Editor hand-off prints "seamless period" without ever checking the seam
+
+**Severity: Low** · `SignalLabWindow.xaml.cs:4769`, `4756-4759`
+
+```csharp
+double[] table = SignalLabDacPlanner.SynthesizeEditorTable(recipe, route, SelectedMathOp(), pts, seamless, out fsHz, out loopHz, out synthErr);
+…
+UpdateStatus("Opened " + table.Length.ToString("N0") + "-pt seamless period in Arb Wave Editor.");
+```
+
+The sentence is unconditional. `SynthesizeEditorTable` returns the table after
+`EnforcePeriodicContinuity`, which (a) refuses to close at all for the deliberately discontinuous
+kinds — a `Prbs`, `Pulse`, `Pwm` or `Sequence` recipe is passed through with
+`note = "sharp-edge waveform preserved"` — and (b) may fail to close even for smooth content (F-40).
+So "seamless period" is a claim the code does not check, and for a PRBS it is literally the opposite
+of the design: the table is deliberately *not* closed. `SeamlessLoopCheck` is also honoured away in
+the message (`seamless == false` still prints "seamless period").
+
+**Fix.** `LoopSeam.IsSeamless(table)` in the sentence, and name the mode that was actually applied
+(the plan already carries `ContinuityNote`, which no window reads — see F-40's caller).
+
+---
+
+### F-42 · Core/Signals — the seam verdict certifies a non-finite table as seamless, and the range law turns one `∞` sample into an all-`NaN` table
+
+**Severity: Medium** · `LoopSeam.cs:81-100`, `ArbTableOps.cs:161-188`, `ArbWaveEditorWindow.xaml.cs:1176-1185`
+
+```csharp
+double maxStep = 0;
+for (int i = 0; i < table.Length - 1; i++) { double d = Math.Abs(table[i+1]-table[i]); if (d > maxStep) maxStep = d; }
+if (maxStep <= 0) return Math.Abs(table[0]-table[table.Length-1]) > 0 ? double.PositiveInfinity : 0;
+return Math.Abs(table[0]-table[table.Length-1]) / maxStep;
+```
+
+* One `±∞` sample ⇒ `maxStep = +∞` ⇒ `ρ = |Δ| / ∞ = 0` ⇒ `IsSeamless` returns **true** (96-100).
+* All samples `NaN` ⇒ every `d > maxStep` comparison is false ⇒ `maxStep` stays `0`, and the
+  `> 0` test at 91 is false for `NaN` ⇒ **returns `0`** ⇒ seamless again.
+
+Nothing in the editor's chain filters non-finite samples before this verdict: `Effective` (1168-1190)
+hands the table to `ApplyChannel`/`ApplyRange` unchanged, and `ApplyRange` *amplifies* the damage — with
+`tmax = +∞`, `a = (max-min)/(∞-tmin) = 0` (178-180), so every ordinary sample maps to `min` and the
+infinite one evaluates `a*∞ = NaN`. A table poisoned by one infinite CSV literal (F-20 is the import
+door) therefore becomes an all-DC-plus-NaN table whose seam readout says **"ρ 0.00 ✓ seamless"**, whose
+`SNAP`/`CROSSFADE` report success, and whose DAC encode then clamps `NaN` non-deterministically
+(`Math.Round(NaN)` → `NaN`, every comparison false → the clamp at `EncodeCodes` picks an endpoint).
+
+**Fix.** Refuse non-finite input at both ends: `SeamRatio` should return `+∞` when any sample is
+non-finite (a poisoned table is the least seamless thing there is), and `ApplyChannel`/`ApplyRange`
+should reject a non-finite *table* the way they already reject a non-finite *parameter* (137-140).
+
+---
+
+### F-43 · Core/Signals — `CombineHarmonically` returns `lo` when it finds no common rate, i.e. it answers "this closes" for a pair that does not
+
+**Severity: Medium** · `SignalLabDacPlanner.cs:1184-1201`, call sites `896`, `934`, `959`, `989`, `1087`, `1096`, `1116`
+
+```csharp
+for (int k = 1; k <= 512; k++)
+{
+    double f0 = lo / k;
+    double m = hi / f0;
+    if (Math.Abs(m - Math.Round(m)) <= 1e-4 && m <= (MaxTablePoints / 8.0)) return f0;
+}
+return lo;      // 1201 — no common rate found
+```
+
+The function's name, its call sites and the loop rate they build all imply "the period at which both
+components are whole". The fallback silently returns the *lower* frequency, which is a period at which
+the higher component is generally **not** whole: `CombineHarmonically(1000, 1000.7)` → no `k ≤ 512`
+gives an integer ratio within `1e-4` → returns `1000`, so the plan's loop is 1 kHz while the second
+tone completes 1.0007 cycles per loop. Every caller treats the result as exact: `loopHz` becomes the
+LUT period (`ResolveSingleRecipeRates`, 896/959), `carrierPeriodHz` becomes the FSK/sum carrier period
+(1087), and `SolveOptimalPointCount` sizes the table for it. The mismatch then lands in
+`EnforcePeriodicContinuity`, which either bends the table (F-40) or, for the discontinuous kinds,
+hands the DAC a table that does not repeat. There is no note, no flag and no readout distinguishing
+"found the true common rate" from "gave up".
+
+**Fix.** Return a sentinel signalling failure (or an `out bool exact`) and let the caller decide:
+refuse the plan with "no common loop rate under N/8 points — reduce the frequency ratio", or
+explicitly round the higher component (`FoldFrequency`) and say so.
+
+---
+
+### F-44 · Signal Lab / DAC planner — the runt pattern divides the loop rate by N but nothing requires the table to hold a whole number of pulses
+
+**Severity: Low** · `SignalLabDacPlanner.cs:999-1004`, `522-527`, `384-406`
+
+```csharp
+if (r != null && r.RuntEveryNPulses > 1 && loopHz > 0.0)
+{
+    if (loopHz > maxFreqHz) maxFreqHz = loopHz;
+    loopHz = loopHz / r.RuntEveryNPulses;
+}
+```
+
+Dividing the loop rate by N is the right *intent* (N pulses per table, so the runt lands in the same
+place every wrap). But the pulse count per table is then `effectivePoints / N`, and the point solver
+(`SolveOptimalPointCount`, 384-406) picks from a fixed ladder
+`{4096, 2048, 2000, 1024, 1000, 512, 500, 256, 250, 200, 128, 120, 100, 80, 64, 50, 48, 40, 32, 24, 20, 16}`
+on a settling/score basis — with no divisibility constraint on N. For `N = 3` at 4096 points the table
+holds 1365.33 pulses; for `N = 7` at 2048, 292.57. The final pulse is then cut mid-shape and the wrap
+discontinuity is handed to `EnforcePeriodicContinuity`, which either bends the table or (for
+`Pulse`) is skipped because the kind is "intentionally discontinuous" — leaving a LUT whose pulse
+train gains a fraction-of-a-pulse glitch every wrap, and whose runt position (index `k·N` inside the
+table) shifts by the fractional remainder on every regeneration.
+
+**Fix.** Require `effectivePoints % N == 0` in the candidate filter (or round `effectivePoints` down to
+the nearest multiple of N after the solver).
+
+---
+
+### F-45 · Signal Lab / DAC planner — the `Pulse` kind's bandwidth is declared to be its repetition rate, so the edge time never enters the sample-rate decision
+
+**Severity: Medium** · `SignalLabDacPlanner.cs:1014-1017`, consumed at `398`, `535-551`
+
+```csharp
+case SignalRecipeKind.Pulse:
+    loopHz = r.PulsePeriodSec > 0 ? (1.0 / r.PulsePeriodSec) : 1000.0;
+    maxFreqHz = loopHz;
+    return;
+```
+
+The whole solver is built on "the synthesis rate must exceed `2.12 × maxFreqHz`" (398, 535-551). For
+every other kind `maxFreqHz` names the *fastest feature in the waveform* (highest tone, highest
+harmonic `fundamental × count`, highest sweep endpoint, PRBS bit rate, modulated carrier + deviation).
+For `Pulse` it is set to the repetition rate, and the recipe's `PulseRiseSec` / `PulseFallSec` /
+`PulseWidthSec` (SignalRecipe.cs:522-525) — the only quantities that set a pulse's bandwidth — are
+never read. A 1 kHz pulse with 100 ns edges has its first spectral null at `1/tr = 10 MHz`; the plan
+believes 1 kHz and permits `fs ≈ 2.12 kS/s`, i.e. **0.002 samples per edge**. In practice the auto
+solver usually picks a large table, which masks the error; it surfaces exactly where it matters:
+whenever `maxAllowedFs` caps the points (`specCap`, 535-543), when the user pins a small
+`requestedPoints` with `autoPoints = false` (527), or on the 1 MS/s buffered-DAC path — and there the
+edge becomes a one-sample step with no warning, while the plan still reports the request as met.
+
+**Fix.** `maxFreqHz = Math.Max(loopHz, 0.35 / Math.Max(tr, 1e-12))` (and the same for the fall time),
+so the band test sees the edge. The same table entry should be used by `SolveOptimalPointCount`'s
+`2.12 ×` rule.
+
+### F-46 · Waveform Editor — a saved session silently loses the output-range law (`RangeFit` / min / max), and the recall message says the settings came back
+
+**Severity: Medium** · `ArbEditorSession.cs:22-31`, `69-85` · `ArbWaveEditorWindow.xaml.cs:2827-2842`, `2934-2944`, `2925-2928`
+
+`ArbEditorChannelData` carries exactly nine fields (table, fs, scale, offset, invert, points,
+expression, length, source note) — 9 of the 17 members `ChannelState` declares and `ToCapture` persists exactly those nine (71-85). But the channel
+state that owns the output has **three more members** since R282ak — `RangeFit`, `RangeMinText`,
+`RangeMaxText` — which decide which of the two output laws is in force (`Effective`, 1176-1189).
+`OnSaveSession` builds the DTO without them (2829-2841) and `LoadChannelData` restores only the nine
+(2934-2944). The class's own header promises "save/recall the whole editor (both tables + both
+channels' arithmetic + the authored sources)"; the range fit *is* channel arithmetic — it is the
+branch that overrides scale/offset — and it is the one member that does not survive.
+
+Concretely: set "Fit output range: min 0 .. max 1.5", save, reopen → the toggle is off, the boxes read
+`-1`/`1`, and the output silently reverts to the ×scale/+offset law, i.e. **the amplitude the user
+pinned is gone**, while the recall hint states "the settings and the authored sources came back too"
+(2925-2928). The cursors are lost the same way, but they are view state; the range law is not.
+
+**Fix.** Add `RangeFit`, `RangeMinText`, `RangeMaxText` to `ArbEditorChannelData` and to the
+`a_*`/`b_*` dictionary (defaulting to `false`/`-1`/`1` so old files still load), then restore them in
+`LoadChannelData` + refresh the two boxes and the toggle.
+
+---
+
+### F-47 · Waveform Editor — recalling a session throws away both undo stacks, so the recall is the one load that cannot be undone
+
+**Severity: Low** · `ArbWaveEditorWindow.xaml.cs:2918-2919`
+
+```csharp
+_undoA.Clear(); _undoB.Clear();
+```
+
+Every other way a table can be replaced in this window pushes a snapshot first: the seam cut (1281),
+the crossfade (1347), the ops, and both Signal-Lab hand-offs. `OnOpenSession` clears both stacks
+*after* overwriting both channels, so the document that was open before the recall is unrecoverable —
+the exact case a user hits when they open the wrong `.enfcap` (or a session they expected to *merge*
+with what they had). The redo future is cleared with it.
+
+**Fix.** `PushUndoOn(_chA, _undoA, "open session")` / `PushUndoOn(_chB, _undoB, …)` before
+`LoadChannelData` overwrites the channels, and delete the two `Clear()` calls.
+
+---
+
+### F-48 · Waveform Editor — the restored length box can disagree with the restored table
+
+**Severity: Low** · `ArbEditorSession.cs:76`, `121-122` · `ArbWaveEditorWindow.xaml.cs:2943`
+
+`LengthText` is persisted verbatim from the length box at save time and restored verbatim
+(`target.LengthText = data.LengthText`) — but the *table* comes back from the capture's `Samples`
+(`ArbEditorSession.cs:114`). The two are independent: the length box is free text, and any state where
+the user typed a length without rebuilding, or built from points and then edited the box, is saved as
+such. After the recall the panel therefore shows `Length: 4096` over a 1024-sample table, and the next
+operation that reads `LengthBox` (`TryGetSettings` → resample/rotate/generate) silently acts on 4096.
+Every other restore path in the editor normalises this pair (`BuiltTable` sets
+`Active.LengthText = table.Length` and writes the box, 368-369; `LoadExternalWave` writes the box).
+
+**Fix.** In `LoadChannelData`, use `data.Table.Length` for `LengthText` (keep the saved string only if
+it parses to the same value), and refresh `LengthBox` in `OnOpenSession` after the load.
+
+---
+
+### F-49 · Waveform Editor — the standard-waveform loaders substitute 100 kS/s for any rate the box calls too low, and never write the substitution back
+
+**Severity: Low** · `ArbWaveEditorWindow.xaml.cs:2967-2978`, `2980-2990`
+
+```csharp
+double fs = 100000.0;
+TryParseDouble(SampleRateBox.Text, out fs);
+if (fs < 1000.0) fs = 100000.0;
+…
+BuiltTable(useSincComp ? res.SincCompensatedVolts : res.WaveformVolts, fs, res.Summary);
+```
+
+`BuiltTable` stamps `Active.Fs = fs` (367) but does **not** touch `SampleRateBox`. After a load with
+the box reading `500`, the table is at 100 kS/s and the box still says `500` — the same class of
+sample-rate/box divergence already reported for the Signal Lab hand-off (F-06), here produced by the
+editor itself and with a 200× factor. The hint text does not mention the substitution either, so the
+only trace is the ARB log line.
+
+**Fix.** Write the resolved rate back (`SampleRateBox.Text = fs.ToString(…, InvariantCulture)`) and say
+so in the hint ("rate raised to 100 kS/s — the standard table needs it"), or refuse with a message
+instead of substituting.
+
+---
+
+### F-50 · Core/Signals — `FilteredSource` and `FaultInjectionSource` write into the array the inner source returned, which the ring's own contract says the producer may reuse
+
+**Severity: Low** (latent — no in-tree producer reuses its buffer today) · `FilteredSource.cs:108-135` · `FaultInjection.cs:117-140` · `DualChannelSource.cs:56-60`
+
+```csharp
+double[] x = _inner.Generate(count);
+…
+for (int i = 0; i < x.Length; i++) { … x[i] = _last; }   // FilteredSource.cs:128
+return x;
+```
+
+`DualChannelSource` documents the hazard it is defending against in so many words: *"Output arrays may
+be reused by a custom source on the next call. … Sources must not overwrite another channel's array
+while the same GeneratePair call is in progress"* (56-60). A wrapper that edits its child's returned
+array in place is the other half of that hazard: if the child hands out a cached/scratch buffer (a
+legitimate optimisation the comment explicitly anticipates), the filter's output *becomes* the child's
+state, and the next `Generate` re-filters already-filtered data. `FaultInjectionSource.Generate` does
+the same (`block[i] = v`, 136). Both are safe only because every producer in tree allocates fresh
+arrays per call — a precondition neither class states and the contract above does not guarantee.
+
+**Fix.** Copy once at the boundary (`double[] work = (double[])x.Clone();`) or document and assert the
+ownership precondition (`if (ReferenceEquals(x, _lastSeen) …`). The clone is the cheap, honest option —
+this wrapper already allocates nothing else per tick.
+
+---
+
+### F-51 · Core/Signals — `FilteredSource` keeps a cutoff field it never reads, and its XML comment hangs over the wrong member
+
+**Severity: Low** · `FilteredSource.cs:40`, `84`, `87-88`
+
+```csharp
+private readonly double _cutoffHz;    // 40
+…
+_cutoffHz = cutoffHz;                 // 84
+…
+/// <summary>The configured cutoff in Hz.</summary>     // 87 — no member follows
+/// <summary>True when the cutoff covers the full band …</summary>
+public bool IsPassthrough { get { return _alpha == 1.0; } }
+```
+
+`_cutoffHz` is assigned in the constructor and read nowhere in the file (the class exposes
+`SampleRateHz`, `SamplesEmitted`, `IsPassthrough` and `Generate`; there is no `CutoffHz` property). The
+orphaned `<summary>` is the fossil of that property. Functionnaly harmless, but it is the one place in
+this file where a reader can conclude the wrapper knows its own cutoff, and it costs a field in a class
+whose other fields are all live.
+
+**Fix.** Delete `_cutoffHz` and the orphaned comment, or add
+`public double CutoffHz { get { return _cutoffHz; } }` (the panel's cutoff readout would then have a
+single source of truth).
+
+---
+
+### F-52 · Core/Signals — the runt imperfection is accepted for every kind, including the kinds its own detector cannot serve
+
+**Severity: Low** · `SignalRecipe.cs:1092-1094` · `FaultInjection.cs:148-200` (the detector), header 40-60
+
+`Validate` checks only the *fraction*:
+```csharp
+if (RuntEveryNPulses > 0 && (RuntAmplitudeFraction < 0 || RuntAmplitudeFraction > 1))
+    return "Imperfection runt fraction must be within 0..1.";
+```
+
+The engine's detector is a two-level state machine: it calls a "high pulse" any run above
+`mid + 0.1·span`, and ends it when the signal falls below `mid − 0.1·span` (168-200). On a
+`Tones` sine, a `Noise` source, a `Sweep`, or an `Am`/`Fm`/`Pm` carrier, every cycle therefore
+registers as a pulse and the runt becomes a periodic **notch on a smooth wave** — not a runt on a
+pulse, which is what the field's name and its doc comment ("every N-th high pulse at the fraction")
+promise. Nothing refuses it: the same `Validate` that protects the IQ kind from an inapplicable effect
+(1101-1104, "Imperfections are not available on the IQ kind") lets the runt through on all of these.
+
+**Fix.** Extend the same guard: refuse `RuntEveryNPulses > 0` unless the (resolved) base kind is
+`Pulse`/`Pwm`/`Prbs`/`Sequence`/`Tones`-with-square, with the message naming the kinds it works on.
+
+---
+
+### F-53 · Signal Lab / DAC planner — the spec cap can silently undercut the "≥ 16 points per pulse" floor the runt pattern needs
+
+**Severity: Low** · `SignalLabDacPlanner.cs:522-527` vs `535-543`
+
+```csharp
+int runtFloor = (recipe.RuntEveryNPulses > 1) ? Math.Min(MaxTablePoints, recipe.RuntEveryNPulses * 16) : 16;
+int effectivePoints = autoPoints ? SolveOptimalPointCount(timclkHz, loopHz, maxFreqHz, runtFloor)
+                                 : Math.Max(requestedPoints, runtFloor);
+…
+int specCap = (int)Math.Floor(maxAllowedFs / loopHz);
+if (specCap < 16) specCap = 16;
+if (specCap < effectivePoints) effectivePoints = specCap;
+```
+
+The comment above `runtFloor` states the intent — *"multi-pulse runt patterns have >= 16 pts/pulse"* —
+and the first two lines implement it. The cap three lines later re-derives `effectivePoints` from the
+sample-rate ceiling alone and is floored at **16 total points**, not `runtFloor`. With
+`RuntEveryNPulses = 100` (`runtFloor = 1600`) and a loop that caps at 400 points, the table keeps 4
+points per pulse: the runt fraction (a *fraction of the pulse excursion*) collapses to a sub-sample
+notch and the plan still reports success. The invariant the comment asserts is not the invariant the
+code enforces.
+
+**Fix.** `if (specCap < 16) specCap = 16;` → `if (specCap < runtFloor) { result.Refusal = "… the runt pattern needs N×16 points but the rate ceiling allows S"; return result; }`.
+
+---
+
+### F-54 · Signal Lab — the same recipe's runt pattern is calibrated from two different windows, so the preview is not the table the DAC gets
+
+**Severity: Medium** · `FaultInjection.cs:148-175` (preview path) vs `SignalLabDacPlanner.cs:610-630` (plan path) · `FaultInjection.cs:100-116`
+
+The detector learns its two levels from the **first 64 samples it ever sees**:
+```csharp
+if (!_calibrated) {
+    if (v < _seenMin) _seenMin = v;  if (v > _seenMax) _seenMax = v;
+    _calibrateCount++;
+    if (_calibrateCount >= 64 && _seenMax > _seenMin) _calibrated = true; else return v;
+}
+```
+For a 1 kHz sine at 48 kS/s, samples 0…63 span only phase 0…0.083 turn, i.e. `0 … +0.5A`: the detector
+locks with `min = 0, max = 0.5A` (mid `0.25A`, band `0.05A`) instead of the true `±A` (mid `0`, band
+`0.2A`). "High" is then everything above `0.3A` rather than above `0.1A`, so the pulse windows — and
+therefore *which* samples the runt squashes — differ from the true-level case.
+
+The DAC plan deliberately avoids that by **seeding** the detector from a separate full-length probe of
+the same recipe with the fault disabled (`SignalLabDacPlanner.cs:613-628`): the plan's levels are the
+table's global min/max. So the two consumers of one recipe compute *different fault geometry*:
+the preview, the sim export, the DSP-Lab send and the live playback all use `SignalFactory.Create`
+with no seeding (the only `SeedRuntLevels` call site in the tree is the planner's, 627), while the DAC
+table is seeded from the global span. A user who tunes the runt by eye in the preview and then plans
+the DAC gets a different waveform from the one they approved — the preview's whole purpose.
+
+**Fix.** Seed the detector in `SignalFactory.Create` (or in the preview path) from the same
+recipe-level probe, or make the calibration window a fixed, documented, recipe-length-independent
+span computed from the known extrema of the base kind.
+
+---
+
+### F-55 · Signal Lab — asking for "CH B" on the DSP-Lab send silently sends channel A
+
+**Severity: Low** · `SignalLabWindow.xaml.cs:5003-5012`
+
+```csharp
+int srcIdx = SimExportSourceCombo != null ? SimExportSourceCombo.SelectedIndex : 0;
+if ((recipe.ChannelB != null || recipe.Kind == SignalRecipeKind.Iq)
+    && (srcIdx == 1 || srcIdx == 2 || srcIdx == 3 || srcIdx == 4))
+{ … }
+else
+    ch1 = SignalFactory.Create(recipe).Generate(count);
+```
+
+With CH B disabled (`recipe.ChannelB == null`) the combo still offers "CH B"; selecting it takes the
+`else` branch and sends **channel A's** samples. The status line then reads "Sent N samples @ fs to
+DSP Lab" with no channel named (5018-5021), so nothing distinguishes the two cases. The export path
+(`TryBuildSimExportText`) at least reports the source it used; this one does not.
+
+**Fix.** Refuse with a message when `srcIdx` names a channel the recipe does not have (the same
+"no silent substitution" rule the rest of the panel follows), and name the channel in the status line.
+
+---
+
+### F-56 · Signal Lab — the DSP-Lab send silently replaces an out-of-range point count with 1024
+
+**Severity: Low** · `SignalLabWindow.xaml.cs:4992-4999`
+
+```csharp
+if (!int.TryParse(SimExportCountBox.Text.Trim(), …) || count < 16 || count > 262144)
+    count = 1024;
+```
+
+The same `SimExportCountBox` feeds the export path, which **refuses** with a message for the same
+input (`TryBuildSimExportText` → `SimExportStatusText`), so one box has two policies. A user who types
+`262145` (or an empty box) gets a 1024-point stimulus to the DSP Lab with a status line that says
+"Sent 1,024 samples" — presenting the substitution as success. Clamping to the nearest valid value
+would at least be monotone; substituting the default is a different signal than the one requested.
+
+**Fix.** `SimExportStatusText.Text = "Count must be 16..262144 (got \"" + box + "\")."; return;`
+matching the export path.
+
+---
+
+### F-57 · Signal Lab / DAC planner — every PRBS order above 7 is treated as a 64-bit sequence, so the DAC loops a truncated PN fragment
+
+**Severity: Medium** · `SignalLabDacPlanner.cs:1121-1126` vs `PrbsGenerator` (true period `2^n − 1`) · `SignalRecipe.cs:1305-1311`
+
+```csharp
+case SignalRecipeKind.Prbs:
+    double bitRate = r.PrbsBitRateHz > 0 ? r.PrbsBitRateHz : 1000.0;
+    int seqBits = r.PrbsOrder <= 7 ? ((1 << Math.Max(2, r.PrbsOrder)) - 1) : 64;
+    loopHz = bitRate / seqBits;
+    maxFreqHz = bitRate;
+```
+
+For `PrbsOrder ≤ 7` the loop length is the generator's true period (`127` for PN7). For every order
+≥ 8 the literal `64` replaces `(1 << order) − 1`: PN8 is **255** bits, PN16 is 65 535, PN25 is
+33 554 431, and in each case the loop rate is computed as `bitRate / 64`, i.e. the LUT is sized to hold
+64 bits and repeats them forever. The errors are not small: ×3.98 for PN8, ×1024 for PN16, ×524 288 for
+PN25. `Validate` accepts orders 3…32 (1305-1311, excluding 26/27), so the recipe really can ask for
+PN8..PN25, and the generator really does produce the full `2^n−1` period.
+
+The plan's DAC output is therefore a 64-bit window of the requested sequence, looping — a *different
+signal* from the one the recipe names: a PN8 LUT has 64 of the 255 states, so it misses 75 % of the
+state space and its spectral line spacing (which is what a PRBS is used for) is wrong by 3.98×. The
+kind is exempt from seam enforcement (`IsSingleDiscontinuous` returns `true` for `Prbs`), so nothing
+downstream flags the mismatch either.
+
+**Fix.** `int seqBits = (1 << order) - 1;` for every accepted order and let the point-count solver size
+the table (`seqBits` up to 2^25 needs ≥ 1 pt/bit at the top orders — refuse with a clear message when
+`effectivePoints < seqBits` instead of truncating silently).
+
+---
+
+### F-58 · Signal Lab / DAC planner — the crossfade fallback's window is `max(4, len/12)`; the `len/4` term can never win, so a short table loses up to a quarter of its period to a linear ramp
+
+**Severity: Low** · `SignalLabDacPlanner.cs:356-365`
+
+```csharp
+int fade = Math.Max(4, Math.Min(basis.Length / 4, basis.Length / 12));
+adjusted = LoopSeam.Crossfade(basis, fade);
+```
+
+For every length ≥ 1, `len/12 ≤ len/4`, so the inner `Min` always returns `len/12` and the expression
+reduces to `Math.Max(4, len/12)`. The `len/4` term is dead — the guard's evident intent (a window
+bounded away from a quarter of the table) is not what runs. The consequence is at the short end, which
+`SolveOptimalPointCount` genuinely produces (16 and 20-point tables are in its ladder, 389): for
+`len = 16` the window is 4, i.e. **25 % of the period** is replaced by a linear crossfade of the ends;
+for `len = 20`, 20 %. `LoopSeam.Crossfade` (1107-1112) accepts it because it only requires
+`window < len`. The "seamless" table the plan uploads is then a quarter ramp for those hardware-driven
+point counts, and `postRatio` is computed *after* the ramp, so the readout certifies the ramp.
+
+**Fix.** Make the intent explicit: `int fade = basis.Length >= 48 ? basis.Length / 12 : Math.Max(2, basis.Length / 8);`
+(or refuse the closure below the length where a 12 % window is meaningful and say so).
+
+---
+
+### F-59 · Waveform Editor / Core — the time-cursor period finder never tests the wrap edge, so the canonical phase-zero single-cycle table reports "no period" and the cursors land one sample short
+
+**Severity: Medium** · `ArbTableOps.cs:318-352`, `ArbWaveEditorWindow.xaml.cs:2214-2219`, `2227-2270`
+
+```csharp
+for (int i = 1; i < n; i++)
+{
+    if (table[i - 1] < mid && table[i] >= mid) { … }      // 333-348
+}
+sample1 = 0; sample2 = n - 1; return false;               // 349-351
+```
+
+The doc above the function says the two crossings are *"the first two rising midline crossings of the
+table"* and that the class models a **loop**; the crossing rule is `x[i-1] < mid ≤ x[i]`. The scan runs
+`i = 1 … n-1`, so the pair `(table[n-1] → table[0])` — the wrap edge, which is a real edge of a
+circular table — is never tested.
+
+Take the most common table in this editor: one cycle of a sine built at phase 0 (`sin(2πf·t)`,
+`t = i/fs`). Its samples are `sin(2πi/n)`, so `mid = 0`, `table[0] = 0` exactly, and the rising
+crossings are at **i = 0 and i = n** — i.e. both of them sit on the wrap. The scan requires
+`table[i-1] < 0` at `i = 1`, which is `0 < 0` → false, so it finds **zero** crossings, returns
+`(0, n−1)` with `found = false`:
+
+* `ApplyCursors` (2214-2219) **ignores the returned bool**: it places cursor A at sample 0 and cursor B
+  at sample `n−1`, marks `CursorsPlaced = true`, and the readout then measures
+  `f = fs/(n−1)` instead of `fs/n` — at 1024 points/48 kS/s that is 46.92 Hz where the table's true
+  loop is 46.875 Hz (0.1 %), at 64 points 761.9 Hz instead of 750 Hz (1.6 %), and the number is
+  presented in exactly the same format as a measured period.
+* Rotating the same table by one sample (`Rotate(t, 1)`) makes the crossings interior again and the
+  function starts working — so the failure depends on *phase*, not on the signal, which is the tell
+  that the wrap edge is missing rather than the shape being unsuitable.
+
+**Fix.** Test the wrap pair as well: start the loop at `i = 0` with `table[n-1]` as the previous
+sample (modulo indexing), or append `(table[n-1], table[0])` as a candidate crossing; and in
+`ApplyCursors`, honour `found == false` by leaving `CursorsPlaced` false (or the readout marking the
+span as the table length, not a measured period).
+
+---
+
+### F-60 · Waveform Editor — the math op reads the *output* law and stores the result as the *raw* table, so the channel arithmetic is applied twice
+
+**Severity: Medium** · `ArbWaveEditorWindow.xaml.cs:975-981`, `1168-1190`, `570-586` · `ArbTableOps.cs:4-13`
+
+```csharp
+double[] a = Effective(_chA);          // 975  = sign·scale·table + offset
+double[] b = Effective(_chB);          // 976
+…
+double[] result = ArbTableOps.CombineLoop(a, _chA.Fs, b, _chB.Fs, op, …);
+target.Table = result;                 // 981
+target.Fs = _chA.Fs;
+```
+
+`Effective` returns the channel's **output** volts (`ApplyChannel`/`ApplyRange`, 1183-1189). The result
+is then written into `target.Table`, which is the **raw** domain the output law is applied to on the
+next render. With the default scale 1 / offset 0 the two domains coincide and nothing shows; with any
+scale ≠ 1 the channel is transformed twice:
+
+```
+effective_A = s·A + o          (before)
+result      = effective_A + effective_B = s·A + o + s_B·B + o_B   → stored as A's table
+rendered_A  = s·result + o     = s²·A + s·o + s·s_B·B + s·o_B + o  (after)
+```
+
+so asking for A + B with A at ×2 renders 4·A + 2·B — the amplitude of the very channel that owns the
+scale. `ArbTableOps`' own header draws the line this design crosses ("TABLE — these ops …; CHANNEL —
+the output controls … never touching the stored table", 4-13). The same domain crossing exists in the
+export/import pair: `OnExportCsv` writes `Effective(Active)` (570-572) — labelled "the channel's OUTPUT
+table" — and `OnImportCsv` feeds the file back through `BuiltTable`, which stores it as the *raw*
+table while the scale/offset boxes are untouched, so one export→import round trip multiplies the
+displayed amplitude by `s` again.
+
+**Fix.** Compute the math from the raw tables (`_chA.Table`, `_chB.Table`) and let the target channel's
+own law apply once — or, if the user really means to bake the output law in, zero the target's
+scale/offset/range as part of the same undoable step and say so.
+
+---
+
+### F-61 · Waveform Editor — Swap A/B moves nine hand-listed fields and leaves the rest of the channel state behind
+
+**Severity: Medium** · `ArbWaveEditorWindow.xaml.cs:2337-2358`, `47-86`, `1176-1189`
+
+`OnSwapChannels` swaps `Table`, `Fs`, `SourceNote`, `PointsText`, `ExpressionText`, `LengthText`,
+`ScaleText`, `OffsetText`, `Invert` — and nothing else. `ChannelState` (47-86) declares 17 members;
+the ones left in place are:
+
+| left behind | consequence after a swap |
+|---|---|
+| `RangeFit`, `RangeMinText`, `RangeMaxText` | the *other* output law stays with the channel while the scale/offset law moved — `Effective` then applies a range fit to a table that was authored for scale/offset (and vice versa) |
+| `PinNote`, `PinVoltsNote` | the readout asserts "PIN: …" numbers computed from the table that is now on the *other* channel |
+| `TableMin/TableMax/TableSpanKnown` | recomputed on the next render, but the range fit already used them |
+| `CursorTimeA/B`, `CursorVoltC/D`, `CursorsPlaced` | the measured cursors stay at sample positions of the table that left; `ApplyCursors` clamps them to the new table's end, so the readout reports a clipped, meaningless span instead of re-measuring |
+
+The scale/offset pair being swapped while the *other* output law is not is the internal
+contradiction: the two branches of `Effective` (1183 vs 1189) are treated as different kinds of state
+by the same handler.
+
+**Fix.** Swap the whole `ChannelState` object (exchange `_chA`/`_chB` references, they are the two
+instances the window owns) instead of enumerating fields — or at minimum include the three
+range-fit members and clear `CursorsPlaced`/`PinNote` on both sides.
+
+---
+
+### F-62 · Waveform Editor — the readout's dBm is the *sine* law applied to every waveform (3.01 dB low on a square, 10·log10(1/2d) on a pulse)
+
+**Severity: Medium** · `ArbWaveEditorWindow.xaml.cs:2453-2481` · `ArbTableOps.cs:298-306`
+
+```csharp
+double rms = Math.Sqrt(sumSquares / effective.Length);
+double peak = Math.Max(Math.Abs(min), Math.Abs(max));
+…
++ ArbTableOps.DbmInto(peak, 50).ToString("0.##") + " dBm@50Ω"
+```
+
+`DbmInto` computes `10·log10(peak²/2/R/1 mW)` — the power of a **sine** of that peak, as its own doc
+says ("a sine of the table's PEAK into the load … no crest-factor invention"). The readout prints it
+unqualified as the channel's power, for every table the editor can hold. The true delivered power is
+`rms²/R`, and the two agree only for a sine:
+
+| waveform (peak 1 V) | printed | true (into 50 Ω) | error |
+|---|---|---|---|
+| sine | 10.00 dBm | 10.00 dBm | 0 |
+| square | 10.00 dBm | 13.01 dBm | **−3.01 dB** |
+| 25 % pulse | 10.00 dBm | 16.02 dBm | **−6.02 dB** |
+| DC (1 V) | 10.00 dBm | 13.01 dBm | −3.01 dB |
+
+The read line *already computes* the exact `rms` three characters earlier, so the honest number is
+one expression away, and every non-sinusoidal table (pulse, PRBS, ramp, XY orbit) is misreported.
+
+**Fix.** `+ (10.0 * Math.Log10(rms * rms / 50.0 / 0.001)).ToString("0.##") + " dBm@50Ω (rms)"` and keep
+`DbmInto` for the places that genuinely mean a sine.
+
+---
+
+### F-63 · Waveform Editor — the freehand pen's range-fit inverse re-derives its scale from the table it is itself modifying, mid-stroke
+
+**Severity: Low** · `ArbWaveEditorWindow.xaml.cs:1085-1100`, `2437-2451`, `1109-1113`
+
+```csharp
+if (Active.RangeFit && … && Active.TableSpanKnown)
+{
+    double a = (rmax - rmin) / (Active.TableMax - Active.TableMin);   // 1089
+    double b = rmin - a * Active.TableMin;
+    double shown = Active.Invert ? (rmin + rmax - e.Value) : e.Value;
+    value = a != 0 ? (shown - b) / a : e.Value;
+}
+…
+Active.Table = ArbTableOps.GapFill(…, value);   // 1109
+_drawLastIndex = index;
+RenderAll();                                     // 1113 → UpdateCachedSpan recomputes TableMin/Max
+```
+
+`a` is derived from the table's *current* span, and `RenderAll()` recomputes that span after **every**
+mouse-move event (`UpdateCachedSpan` is unconditional, 2437-2451). As long as the pen stays inside the
+current span nothing changes; the moment a stroke goes past the top (or below the bottom) the new
+sample becomes the new `TableMax`, `a` shrinks, and the *same screen height* now maps to a smaller
+volts value for the rest of the stroke. The visible effect: dragging a straight horizontal line that
+overshoots the top and comes back produces a step at the overshoot — the trace is not the line the
+pointer drew. Freezing the law at stroke start is the standard fix (`IsStrokeStart` already exists and
+is where `PushUndo` happens, 1107-1109).
+
+**Fix.** Cache `a`, `b`, `TableMin`, `TableMax` in the stroke-start branch and use the cached values
+for the whole stroke.
+
+---
+
+### F-64 · Waveform Editor — the CSV import is refused when the *length* box is invalid, a field the import does not use
+
+**Severity: Low** · `ArbWaveEditorWindow.xaml.cs:540-568`, `337-352`
+
+```csharp
+double fs;
+int length;
+if (!TryGetSettings(out fs, out length)) return;   // 554 — comment says "fs needed for the preview time axis"
+double[] table = WaveImport.FromCsv(File.ReadAllText(dialog.FileName));
+```
+
+`TryGetSettings` validates **both** the rate and the length (`length <= 0 || length > 16M` refuses with
+"Length must be 1..16777216 samples"). `length` is then never read — a CSV import takes its length from
+the file, and `BuiltTable` writes the box from the table (368-369). So a user whose length box still
+holds `0` (or an empty string after a failed entry) cannot import a perfectly good CSV, and the only
+message is about a length they are not using. The same call blocks the library load (`OnLoadLibrary`,
+which *does* use `length`) correctly — the two callers have opposite requirements.
+
+**Fix.** Parse the rate only for the CSV path (a small `TryGetSampleRate(out fs)` helper), or pass a
+flag to `TryGetSettings` saying whether the length is required.
+
+---
+
+### F-65 · Waveform Editor — Normalize pushes an undo snapshot before an operation that is allowed to fail
+
+**Severity: Low** · `ArbWaveEditorWindow.xaml.cs:622-640` · `ArbTableOps.cs:58-75`
+
+```csharp
+try
+{
+    PushUndo("normalize");                                 // 626
+    Active.Table = ArbTableOps.NormalizeToPeak(Active.Table, peak);   // 627 — throws for an all-zero table
+```
+
+`NormalizeToPeak` refuses an all-zero table ("An all-zero table has no peak") and a non-positive peak.
+The snapshot has already been taken, so a failed Normalize leaves an entry on the undo stack whose
+restore is *identical* to the current state: the user presses `Ctrl+Z`, the readout does not change,
+and a real edit is now one press further away. Every other op in this file pushes after the engine call
+returns (`OnOpResample` 664-666) or inside a branch that cannot throw.
+
+**Fix.** Move `PushUndo` after a successful `NormalizeToPeak` (matching `OnOpResample`), or compute into
+a local first.
+
+---
+
+### F-66 · Waveform Editor — the Overlay cursor readout prints a measurement for the channel whose cursors were never drawn
+
+**Severity: Low** · `ArbWaveEditorWindow.xaml.cs:2241-2248`, `2526`, `2200-2231`
+
+```csharp
+ApplyCursors(_view == ViewMode.ChB ? _chB : (_view == ViewMode.ChA ? _chA : Active));   // 2526 — the only call
+…
+string a = DescribeCursors("A", _chA);      // 2244 — both channels, always
+string b = DescribeCursors("B", _chB);
+```
+
+In Overlay view the single `ApplyCursors` call places (and draws) only **Active**'s cursors, while
+`UpdateCursorReadout` describes both channels. The non-active channel's `CursorsPlaced` is still false,
+so its `CursorTimeA/B` are `0` and its line reads
+
+> `A: Δt 0 s (0→0 smp) · f — · C 0 V · D 0 V`
+
+next to the other channel's real numbers — a measurement with no cursors on the chart, and no
+indication that the two lines are not the same kind of thing.
+
+**Fix.** Print the channel line only when `ch.CursorsPlaced` (or draw both channels' cursors in the
+overlay), and place cursors for both channels in the Overlay branch.
+
+---
+
+### F-67 · Signal Lab — the recorder's source does not follow the selected view: "Both CH1+CH2" / "All 3" record channel A only, and the CH-B sum switch overrides an explicit "Signal 2"
+
+**Severity: Medium** · `SignalLabWindow.xaml.cs:2086-2099`, `3133-3148` (view indices)
+
+```csharp
+if (recipe.ChannelB != null && (recordViewMode == 2 || recipe.ChannelBSumEnabled))
+    source = SignalFactory.CreatePair(recipe).MathView(recordMathOp);
+else if (recipe.ChannelB != null && recordViewMode == 1)
+    source = SignalFactory.Create(recipe.ChannelB);
+else
+    source = SignalFactory.Create(recipe);        // channel A
+```
+
+`ViewModeLabel` (3139-3148) defines the five views: 0 "Signal 1", 1 "Signal 2", 2 "Math / Result",
+3 "Both CH1+CH2", 4 "All 3 CH1+CH2+Math". Consequences of the branch order:
+
+* view **3** and **4** take the `else` branch → the capture contains **channel A only**, while the chart
+  the user is looking at shows two or three traces; the status line reports success.
+* view **1** ("Signal 2") is overridden whenever `ChannelBSumEnabled` is on (the `||` in the first
+  condition), so the recording is the **math result** while the user asked for B — the very definition
+  of a silent substitution.
+* views 0/1 with the sum switch on record `MathView(recordMathOp)` — i.e. whatever op is selected in
+  the math combo (`A×B`, `max(A,B)`, the soft clip…), not the sum the switch is labelled after.
+
+**Fix.** Make the mapping explicit and total: 0 → A, 1 → B, 2 → math, 3 → refuse ("a capture is
+single-channel — pick Signal 1, Signal 2 or Math"), 4 → same refusal; and drop `ChannelBSumEnabled`
+from the selection rule (it is a *display* choice).
+
+---
+
+### F-68 · Signal Lab — a saved recording's provenance always describes channel A's recipe, whatever was recorded
+
+**Severity: Low** · `SignalLabWindow.xaml.cs:2069-2075`, `2166-2175`
+
+```csharp
+var buffer = new CaptureBuffer(…, recipe.SampleRateHz, recipe.Describe(), recipe.ToDict());   // 2069
+…
+SourceType = "recipe/" + _recordedRecipe.Kind.ConfigValue(),
+SourceParams = _recordedRecipe.ToDict(),
+```
+
+`recipe` is the pair root (channel A's definition). When the recorded stream was channel B
+(view 1) or the math result (view 2), the capture's `SourceParams`, `Describe()` label and
+`SourceType` all still claim "channel A, kind = <A's kind>". Reopening the file therefore reconstructs
+a recipe that does not describe the samples it carries — and for the math case the recorded data is
+`A×B` while the metadata says `Tones`. The author was careful about exactly this class of problem for
+annotations two lines later ("annotations travel with their own capture only"), so the omission is a
+gap rather than a policy.
+
+**Fix.** Carry the recorded source's own description: extend the `SourceType` with the view
+(`"recipe/<kind>+math:<op>"` / `"+chB"`) and store the view + op in `SourceParams`, or save
+`recordedRecipe` = the recipe actually fed to the recorder.
+
+---
+
+### F-69 · Signal Lab — the built-in presets are shared mutable statics and the editor aliases them, so editing a loaded preset rewrites the library
+
+**Severity: Medium** · `SignalLabWindow.xaml.cs:331-334`, `373`, `1028-1036`, `382-393`, `976` · `SignalPresets.cs:68-183`
+
+`SignalPresets.All` is a `static readonly SignalPreset[]` whose `Recipe` objects are created once per
+process. `LoadPreset` hands the object straight to the form:
+
+```csharp
+SignalPreset preset = SignalPresets.All[index];   // 332
+ApplyRecipeToForm(preset.Recipe);                 // 334
+…
+_recipeA = recipe;                                // 373 — the preset itself, no clone
+```
+
+In the same function the CH-B stash is explicitly cloned ("as a deep copy, so the two stashes can
+never alias one object", 386-393) and `CloneRecipe` exists for it — the A side skips exactly that
+protection. `_recipeA` is then **written through** by the pair-editing path:
+
+* `BuildRecipe`'s CH-B branch calls `PropagateChannelSampleRate(_recipeA, edited.SampleRateHz)`
+  (1034, seen in F-35’s neighbour branch) → writes `_recipeA.SampleRateHz` (and recurses into `Modulator`/`Steps`, 990-1004) — i.e.
+  **the preset's sample rate is replaced by whatever is in the box**;
+* the same branch does `pair.ChannelB = _ recipeB` (1036) with `pair = _recipeA` → **the preset
+  permanently gains a second channel**;
+* `CommitPanelsIntoChannel` can hand the preset's own layer list to the fresh panels
+  (`panels.Layers = root.Layers`, 976) and later handlers mutate that list in place
+  (`root.Layers.Add`, 3721; `root.Layers.RemoveAt`, 4019).
+
+After one such edit, the preset is a different signal for the rest of the session: clicking the same
+chip later loads the mutated recipe (with a B channel the preset never had, or a changed rate), and
+any other window that loads presets sees the same corrupted object. `ApplyRecipeToForm`'s own
+`ChanBEnable.IsChecked = recipe.ChannelB != null` (348) is what makes the corruption visible as a
+surprise second channel.
+
+**Fix.** `CloneRecipe(preset.Recipe)` at the `LoadPreset`/`ApplyRecipeToForm` boundary (one line,
+using the helper already in the file), so `_recipeA` never *is* a library object.
+
+---
+
+### F-70 · Signal Lab — the continuity badge prints "seam ρ = 0.00 ✓" when the ratio is not a number
+
+**Severity: Low** · `SignalLabWindow.xaml.cs` `UpdateContinuityBadge` (3277-3303)
+
+```csharp
+double ratio = LoopSeam.SeamRatio(samples);
+if (double.IsNaN(ratio) || double.IsInfinity(ratio))
+{
+    ContinuityBadgeText.Text = "seam ρ = 0.00 \u2713";
+    ContinuityBadgeText.Foreground = <green>;
+    return;
+}
+```
+
+"Could not compute" is rendered as "perfect". `SeamRatio` returns NaN for any table containing a NaN
+sample (every `>` comparison in its max-step scan is false, so the step term stays 0 and `0/0` or a
+NaN numerator propagates), and a NaN table is reachable through the poisoned-import path reported as
+F-42. The badge is the one place in the panel that decides the seam's colour, so this is the display
+that turns a broken table into a green tick — and it will keep doing so after `SeamRatio` itself is
+fixed, because the branch is unconditional.
+
+**Fix.** `ContinuityBadgeText.Text = "seam ρ = n/a"; Foreground = amber;` in that branch.
+
+---
+
+### F-71 · Core/Signals — `Pulse` is the one kind with no Nyquist gate, so a repetition rate above `fs/2` is accepted and aliases
+
+**Severity: Medium** · `SignalRecipe.cs` `Validate` Pulse branch (≈1345-1352) vs the gates every other kind has · `PulseSource.cs:105-125`
+
+`Validate`'s pulse branch checks the width, the delay, the edge budget and the fit
+(`period ≥ delay + width + (rise+fall)/2`) — but never compares the repetition rate with Nyquist.
+By contrast: tones refuse `FrequencyHz >= nyquist`, PWM refuses `PwmFrequencyHz >= nyquist`, sweeps
+refuse both endpoints at/above Nyquist, FSK refuses a mark at/above `fs/2`, and the modulation family
+refuses a carrier at Nyquist. So a `Pulse` recipe with `PulsePeriodSec = 1e-7` at
+`SampleRateHz = 48 000` (a 10 MHz repetition rate, 67× the sample rate) passes validation and reaches
+`PulseSource`:
+
+```csharp
+_periodSamples = periodSec * sampleRateHz;     // 4.8e-3 samples
+double u = index - _delaySamples;
+u = u - Math.Floor(u / _periodSamples) * _periodSamples;   // wraps 208 times per sample
+```
+
+Each sample lands at a *quasi-random* phase of the pulse (the fractional part of
+`index/4.8e-3`), so the output is an aliased mess rather than a pulse train — and the plan/preview
+report it as a normal pulse recipe. The same hole exists just below Nyquist: nothing requires
+`_periodSamples ≥ 1`, which is the condition for the shape to exist at all in a sampled system.
+
+**Fix.** In `Validate`: `if (!(PulsePeriodSec > 0) || 1.0 / PulsePeriodSec >= SampleRateHz / 2) return "The pulse repetition rate must be below Nyquist (…)";` and, in `PulseSource`'s constructor,
+refuse `_periodSamples < 1`.
+
+---
+
+### F-72 · Waveform Editor — in Overlay the pencil writes into the edited channel at the *other* channel's time base
+
+**Severity: Low** · `ArbWaveEditorWindow.xaml.cs:1062`, `1072`, `2593-2622`
+
+```csharp
+bool canDraw = _drawMode && (_view == ViewMode.ChA || _view == ViewMode.ChB || _view == ViewMode.Overlay);   // 1062
+…
+int index = (int)Math.Round(e.TimeSec * Active.Fs);    // 1072 — Active, not the channel under the pointer
+```
+
+`RenderOverlayView` draws `Effective(_chA)` at `_chA.Fs` and `Effective(_chB)` at `_chB.Fs` on one
+axis (2603-2617), so the chart's horizontal coordinate is a single time axis covering both traces, and
+Overlay is explicitly drawable. The pen converts that time to a sample index with `Active.Fs` — the
+*edited* channel, which need not be the channel whose trace the pointer is over, and need not even be
+the one whose rate spans the axis. With A at 48 kS/s and B at 96 kS/s, painting along B's trace writes
+at half the index the pointer is over (`t·48k` instead of `t·96k`), i.e. the stroke lands compressed
+into the left half of A's table. Nothing in the stroke path reports which channel it wrote to.
+
+**Fix.** Restrict the pen to the single-channel views (the honest v1), or map `TimeSec` through the
+channel selected by the pointer's trace and name that channel in the status line.
+
+---
+
+### F-73 · Core/Signals — the "exact" plan label is one float equality, so a perfect integer divider is reported as `approx` with a phantom 1e-13 Hz error
+
+**Severity: Medium** · `DacClock.cs:196`, `247-248`, `252` · consumers `ArbWaveEditorWindow.xaml.cs:1310/1505/1593/1619/1964/1974`, `FftAnalyzerWindow.xaml.cs:6264`, `DacClock.cs:682-709`
+
+```csharp
+double ratio  = cycles / (double)loopLength;      // 196
+…
+double bestFs = timclkHz / bestD;                 // 247
+double bestF  = bestFs * ratio;                   // 248 — a reciprocal PRODUCT, not a division
+// "Exact" is reserved for a zero numerical frequency error.      (249-251)
+plan.Path = bestF == targetHz ? "exact" : "approx";               // 252
+```
+
+The comment states the right intent — `997 Hz` is the counterexample it was written for — but the test
+does not measure the intent. `targetHz` is the frequency the user asked for; `bestF` is that frequency
+rebuilt from the chosen divider through `ratio = cycles/loopLength`, which is inexact in binary
+whenever `loopLength` is not a power of two. The equality therefore asks "did two different roundings
+of the same real number land on the same double", not "is the divider exact".
+
+The mechanism is not hypothetical — the reciprocal multiplication is *structurally* 1 ULP off for a
+perfect divider. Re-implementing the shipped expressions in IEEE-754 double at a 240 MHz timer clock:
+
+| loopLength | cycles | target | `dIdeal` | `bestD` | `Fs` | `bestF` | label | `ErrorHz` |
+|---:|---:|---:|---:|---:|---:|---|---|---:|
+| 2 400 | 1 | 1 000 Hz | **100 exactly** | 100 | 2 400 000 | 1000.0000000000001 | **approx** | 1.14e-13 |
+| 4 800 | 1 | 1 000 Hz | **200 exactly** | 200 | 2 400 000 | 1000.0000000000001 | **approx** | 1.14e-13 |
+| 2 400 | 2 | 2 000 Hz | **100 exactly** | 100 | 2 400 000 | 2000.0000000000002 | **approx** | 2.27e-13 |
+| 4 800 | 3 | 3 000 Hz | **300 exactly** | 300 | 2 400 000 | 3000.0 | exact | 0 |
+
+Every one of the first three is an *integer divider on an exact sample clock* — the best case the
+hardware can possibly achieve — and three of four are labelled `approx`. The fourth survives only
+because `2.4e6 · (3.0/4800)` happens to round back onto `3000.0`; it is a coincidence of the particular
+numerator, not a property of the test. For contrast, genuinely inexact dividers do exist and are
+labelled correctly: 4 096 samples @ 1 kHz → 993.114 Hz, 1 024 → 1 001.603 Hz, 6 400 → 986.842 Hz,
+65 536 → 915.527 Hz.
+
+**What the false label does.**
+
+1. **The editor prints the phantom residual.** `ArbWaveEditorWindow` renders it as text at `1310`,
+   `1505`, `1593`, `1619`, `1964`, `1974` (`plan.Path == "exact" ? "EXACT" : … + plan.ErrorHz`), so a
+   perfect divider is shown to the user as "APPROX · error 1.14e-13 Hz". A user chasing a 0 ppm plan
+   has no way to tell that the residual is the audit's rounding, not the clock's.
+2. **The live clock badge lies.** `ScopeTapHub.ReportAwgLive(ch, Fout, plan.Path == "exact")` is fed
+   from five sites — `SignalLabWindow.xaml.cs:4558`, `4563`, `FftAnalyzerWindow.xaml.cs:6465`, `6476`,
+   `OscilloscopeWindow.xaml.cs:24400`, `DspLabWindow.xaml.cs:985`, `DspLabWindow.AudioLab.cs:955` — so
+   the "EXACT" indicator on the scope/DSP labs is false for exactly the plans that deserve it.
+3. **One consumer branches on it.** `FftAnalyzerWindow.xaml.cs:6264`:
+   `if (cut != null && fr.Path != "exact" && cut.Length < 256 && work.Length >= 512)` — the plan is
+   treated as approximate and an extra length fix-up is applied. This is behaviour, not a caption.
+4. **`SelectPoints`' exactness logic is dead code.** In `DacClock.SelectPoints` every use of the label
+   keys off `"exact"`: the promotions at `682` and `703`
+   (`candidate.Path == "exact" && best.Path != "exact"`) never fire, and the early breaks at `686`,
+   `707`, `709` (`if (best.Path == "exact") break;`) never terminate a loop early. The search still
+   covers the candidates, so this costs time rather than correctness — but it is the same wrong bit
+   suppressing the planner's own optimisation.
+
+**Fix.** Decide the label from the divider arithmetic, not from a rebuilt frequency — for example
+`bool exactDivider = dIdeal == Math.Round(dIdeal);` (equivalently
+`(long)timclkHz * cycles % (long)loopLength == 0`), or keep the equality but allow the round-trip:
+`Math.Abs(bestF - targetHz) <= 8 * Math.Abs(targetHz) * 2.220446049250313e-16`. Report `ErrorHz` as the
+quantity the label is based on so the two can never disagree again.
+
+---
+
+### F-74 · Core/Signals — `dc_offset` is persisted for all 22 kinds but applied by 2; 20 kinds drop it in silence
+
+**Severity: Low** · `SignalRecipe.cs:632` / `786` (dict), `1479/1505/1512/1520/1525/1671` (readers), `Validate` · `SignalLabWindow.xaml:281/288`, `xaml.cs:2473`
+
+`DcOffset` is a field of every `SignalRecipe`, written to the dictionary unconditionally (`632`) and
+restored unconditionally (`786`), and never refused by `Validate` for any kind. `SignalFactory.CreateInner`
+reads it at exactly six places — five inside `case SignalRecipeKind.Sweep` (`1479`, `1505`, `1512`,
+`1520`, `1525`) and the Tones default (`1671`, `new SignalGenerator(fs, tones, NoiseRms, DcOffset, Seed)`).
+Every other kind builds an engine with no DC input at all:
+
+| kind family | constructor | DC input |
+|---|---|---|
+| Am · Fm · Pm · Fsk · Bpsk · Ask · Sum · DsbSc · MultiFsk · Qpsk | `ModulatedSignal.*` | none — the ctor (`ModulatedSignal.cs:92-118`) takes carrier, amplitude, modulator, depth only |
+| Pulse | `PulseSource` | none |
+| Library · Arbitrary | `new ArbitrarySignal(table, fs, true)` | none |
+| Prbs · Pwm · Sequence · Burst · Iq | `PrbsGenerator` / `PwmGenerator` / `SequenceSource` / `IqSignal` | none |
+| NoiseBand | `new SignalGenerator(fs, new Tone[0], NoiseRms, 0, Seed)` (`1630`) | **explicitly 0** |
+| Harmonic | recursive Tones recipe (`1643-1656`) | not copied |
+
+The UI cannot create the state — `DcBox` lives inside `TonesPanel` (`SignalLabWindow.xaml:281`, `288`)
+and that panel is collapsed for every non-Tones kind (`xaml.cs:2473`) — so the reachable routes are the
+dictionary ones: a preset, a saved session, a `SignalLabDacPlanner` recipe or any future importer. A
+file holding `{ "kind": "fm", "dc_offset": 1.0 }` loads, validates, renders *with no offset*, and is
+re-saved with `dc_offset: 1.0` still in it. The same is true of `Describe()` (`986-1010`), which lists
+carrier/depth/rate and never mentions the offset, so nothing in the UI or the text says the value was
+ignored.
+
+**Fix.** Refuse it where it is not implemented —
+`if (DcOffset != 0.0 && Kind != SignalRecipeKind.Tones && Kind != SignalRecipeKind.Sweep) return "The DC offset is not implemented for this kind.";`
+— or apply it in one shared wrapper so every kind honours the persisted field.
+
+---
+
+### F-75 · Core/Signals — `Validate()` returns null for `NaN`/`∞` on four kinds; `Create()` then either throws or emits a NaN stream
+
+**Severity: Medium** · `SignalRecipe.cs:1265`, `1341-1352`, `1377-1385`, `1324-1339` vs `1216`/`1249` · `IqSignal.cs:60`, `PulseSource.cs:74-75` · `SignalLabWindow.xaml.cs:1215-1224`, `3982`
+
+The panel's whole contract with the engine is "`Validate()` clean ⇒ `Create()` will not throw". The
+finiteness discipline is applied per branch, and four kinds skip it — with two different outcomes:
+
+| kind | field | `Validate` | engine | outcome |
+|---|---|---|---|---|
+| Tones | `ToneRecipe.Amplitude` | unchecked — loop at `1377-1385` tests frequency and duty only | `SignalGenerator` | every sample `NaN` |
+| Harmonic | `HarmonicAmps[k]` | unchecked — `1324-1339` tests parallel length, count, `f0`, highest-vs-Nyquist | copied into `ToneRecipe.Amplitude` (`1654`) | every sample `NaN` |
+| Pulse | `PulseHighLevel` / `PulseLowLevel` | unchecked — `1341-1352` tests timing only | `PulseSource` stores them raw (`74-75`) | every sample `NaN` |
+| Iq | `CarrierAmplitude` | sign only: `if (CarrierAmplitude <= 0)` (`1265`) — `NaN <= 0` is false, `+∞ <= 0` is false | `IqSignal` ctor `NumericGuard.PositiveFinite(peakAmplitude)` (`60`) | **throws** `ArgumentOutOfRangeException` |
+
+The contrast inside the same switch is what makes this a defect rather than a policy: the modulation
+branches use `!IsFiniteModulationValue(CarrierAmplitude)` (`1216`, `1249`), and `ModulatedSignal`'s
+constructor repeats the guard (`91-96`). The IQ branch is the one that trusts `<= 0`, and its own
+constructor is the one that throws.
+
+Reachability. `Parse` (`1215-1224`) is `double.TryParse(text, NumberStyles.Float, InvariantCulture, …)`
+— and that accepts the `NaN`/`Infinity` tokens. This repository records the behaviour itself at
+`OscilloscopeWindow.xaml.cs:23877` ("`double.TryParse` happily parses \"NaN\" and \"Infinity\"") and
+guards against it for the layer-gain box *in this very file* at `3982`
+(`… out gv) && !double.IsNaN(gv) && !double.IsInfinity(gv)`). Every other numeric box on the Signal Lab
+panel routes through `Parse` with no such guard, so the non-finite value reaches the recipe, and
+`Validate` returns null.
+
+**Impact.** `UpdateValidation` (`1235-1254`) prints `✓ <Describe()>` for a recipe that will throw or
+draw a flat NaN trace; `OnPlay` (`1317-1325`) validates and then calls `StartPlay` with no `try`, so
+the exception surfaces from inside the playback path; `SignalFactory.CreatePair` validates at
+`1404-1406` and constructs `IqSignal` at `1409-1411` three lines later, so the one call that promises
+to refuse bad recipes is the call that throws. The Pulse/Tones/Harmonic cases are worse in a quieter
+way: nothing throws, and the NaN buffer is then treated as a real table by everything downstream
+(preview, export, `Effective`).
+
+**Fix.** One policy for both sides. Either give `Validate` the same `NumericGuard` coverage the
+constructors have, or reject non-finite values where they enter the model — `Parse` returning an error
+for `NaN`/`±∞` (the pattern at `3982`) is the smallest change that closes all four rows at once.
+
+---
+
+### F-76 · Signal Lab — layer identity is positional, so after a delete the next layer reuses a surviving name *and* a live seed
+
+**Severity: Medium** · `SignalLabWindow.xaml.cs:3713-3718`, `3563`, `3657-3658`, `3731-3758`, `4019-4024`
+
+```csharp
+SignalRecipe layerRec = CreateDefaultLayerRecipe(kind, root.SampleRateHz, root.Layers.Count + 1);   // 3713
+var layer = new SignalLayerRecipe {
+    Name = "L" + (root.Layers.Count + 1).ToString(...) + " " + kind.Label(),                       // 3716
+    … };
+…
+r.Seed = 1 + ordinal;                                                                              // 3563
+```
+
+Both the display name and the seed are derived from `Layers.Count`, which is a *position*, not an
+identity. The delete button removes by index and shifts only the edit slot
+(`4019` `root.Layers.RemoveAt(idx)`; `4020-4023`), so the count no longer identifies anything:
+
+```
+start     ["L1 Tones", "L2 Noise band"]        seeds 2, 3
+delete    L1                                   → ["L2 Noise band"]           count 1
+add       Noise band                           → ["L2 Noise band", "L2 Noise band"]  seeds 3, 2
+```
+
+Two consequences, one cosmetic and one not:
+
+* **The names collide.** Two different layers are both called "L2 Noise band", and the confirmation
+  line (`3723-3725`) reads "Stacked Layer L2 (Noise band)" for the *second* one. The list, the delete
+  button and the status line all identify layers by a label that is no longer unique.
+* **The seeds collide, and that changes the signal.** `CreateDefaultLayerRecipe` gives a NoiseBand
+  layer `NoiseRms = 0.15` (`3657-3658`) and the seed above; `CreateInner` builds it as
+  `new SignalGenerator(fs, new Tone[0], NoiseRms, 0, recipe.Seed)` (`1630`), which is deterministic in
+  `Seed`. Two layers with equal seeds therefore generate the **identical** noise sample for sample, and
+  `LayeredSampleSource` sums them to exactly `2 ×` one noise. The whole purpose of stacking noise
+  layers is two independent noises — the reuse delivers a coherent doubling instead, and nothing in the
+  UI says the second layer is a copy of the first. (`OnCloneCurrentLayer`, `3731-3758`, repeats both
+  the name and the seed formula, so it collides the same way.)
+
+**Fix.** Keep a monotonic layer id (or `Seed = 1 + max(existing seeds)` / `Name = "L" + (max index + 1)`),
+and re-label the survivors when a layer is removed. Seed uniqueness inside one recipe is what makes
+the layers independent.
+
+---
+
+### F-77 · Waveform Editor — every channel switch re-enters the output-law handler with the *old* values, so selecting a channel silently replaces its output law with the other channel's
+
+**Severity: High** · `ArbWaveEditorWindow.xaml.cs:192-207`, `1135-1151`; `.xaml:300`, `308`, `311-312`, `321`, `323`, `328`; entry points `225-226`, `411-432`, `887`, `2920`
+
+`SetEditingChannel` switches the active channel and then refreshes the controls one at a time:
+
+```csharp
+private void SetEditingChannel(bool b)
+{
+    _editingB = b;                                   // 194 — Active is now the NEW channel
+    …
+    ScaleBox.Text      = Active.ScaleText;           // 202  ┐ each of these is wired to
+    OffsetBox.Text     = Active.OffsetText;          // 203  │ TextChanged="OnChannelParameterChanged"
+    InvertToggle.IsChecked  = Active.Invert;         // 204  │ (.xaml:300/308/311/321/323/328)
+    RangeFitToggle.IsChecked = Active.RangeFit;      // 205  │
+    RangeMinBox.Text   = Active.RangeMinText;        // 206  │
+    RangeMaxBox.Text   = Active.RangeMaxText;        // 207  ┘
+```
+
+and the handler writes **all five** output-law fields from whichever controls currently hold text:
+
+```csharp
+private void OnChannelParameterChanged(object sender, RoutedEventArgs e)
+{
+    Active.ScaleText    = ScaleBox.Text;             // 1138
+    Active.OffsetText   = OffsetBox.Text;            // 1139
+    Active.Invert       = InvertToggle.IsChecked == true;      // 1140
+    Active.RangeFit     = RangeFitToggle.IsChecked == true;    // 1146
+    Active.RangeMinText = RangeMinBox.Text;          // 1147
+    Active.RangeMaxText = RangeMaxBox.Text;          // 1148
+    …
+    if (Active.Table != null && Active.Table.Length > 0) RenderAll();   // 1151
+}
+```
+
+There is no re-entrancy guard: `grep` for `_loading`/`_suppress`/`_stashing` in the file returns nothing. So the first assignment in the load sequence that actually changes a box raises `TextChanged` **while the later boxes still hold the previous channel's text**, and the handler copies those stale values into the newly active channel. WPF suppresses `TextChanged` for an identical string, so the damage is precise: every field refreshed *after* the first differing one receives the previous channel's value.
+
+Worked example — A has `offset 0.5 V`, B has `offset 0 V`, both otherwise default:
+
+1. `202` `ScaleBox.Text = "1"` — unchanged, no event.
+2. `203` `OffsetBox.Text = "0"` ≠ the box's `"0.5"` → `TextChanged` fires →
+   `B.OffsetText = "0"` ✓, but `B.Invert = A.Invert`, `B.RangeFit = A.RangeFit`,
+   `B.RangeMinText = A.RangeMinText`, `B.RangeMaxText = A.RangeMaxText` ✗, then `RenderAll()`.
+3. `204` `InvertToggle.IsChecked = Active.Invert` — `Active.Invert` **is already A's value**, and the
+   toggle already shows it → no change, no event. B keeps A's invert.
+4. `205-207` the same for the range pair: `Active.RangeMinText` was overwritten in step 2, so the
+   boxes are re-assigned the values they already show.
+
+Result: B's authored offset, invert and range fit are gone, replaced by A's, with no message and no
+undo entry. The direction is one-way per switch (A is the source), so a second switch back to A copies
+B's *now-corrupted* law into A. Two channels walked back and forth converge on one merged law.
+
+The feature is not an edge case — three ordinary paths call it:
+`OnEditChA`/`OnEditChB` (`225-226`, the two channel buttons), `OnBuildXyArt` (`887`
+`SetEditingChannel(false)`), `OnOpenSession` (`2920`), plus the public handoff
+`LoadExternalDualWaveform` (`411-432`) which other windows call, and each call can also corrupt the
+*loaded* state: at `2920` the boxes still hold the pre-load session's values, so the freshly loaded
+channel can be overwritten by whatever the window last displayed.
+
+**Fix.** One guard around the whole load — set a `_loadingFields` flag in `SetEditingChannel` and return
+early from `OnChannelParameterChanged` while it is set — and make the handler write only the field
+whose control raised the event (pass the control, or use one handler per box).
+
+---
+
+### F-78 · Waveform Editor — the shared number parser accepts `NaN`/`±∞`, so a non-finite rate or output law is stored silently (and a non-finite range min throws out of `RenderAll`)
+
+**Severity: Medium** · `ArbWaveEditorWindow.xaml.cs:2950-2954`, `337-352`, `1176-1184`, `1135-1151` · `ArbTableOps.ApplyRange` · `SimpleLineChart.xaml.cs:508-514`
+
+```csharp
+private static bool TryParseDouble(string text, out double value)          // 2950
+{
+    return double.TryParse((text ?? "").Trim(), NumberStyles.Float,
+        CultureInfo.InvariantCulture, out value);                          // no IsNaN / IsInfinity test
+}
+```
+
+`double.TryParse` accepts the `NaN` and `Infinity` tokens (the repository says so itself at
+`OscilloscopeWindow.xaml.cs:23877`), and this helper — the one every numeric box in the editor uses
+except the layer-gain box, which does guard (`3982`) — passes them through. `TryGetSettings` then
+validates the rate with a sign test only:
+
+```csharp
+if (!TryParseDouble(SampleRateBox.Text, out fs) || fs <= 0)                 // 341 — NaN <= 0 is false
+    { HintText.Text = "Sample rate must be a positive number."; return false; }
+```
+
+Two proven consequences.
+
+**(a) A non-finite sample rate becomes a stored channel state.** `fs = NaN` passes `341`, and every
+loader that funnels through `BuiltTable` — Build-from-points (`449`), CSV import (`556/562`), library
+(`948-949`) — writes `Active.Fs = NaN` (`367`). The channel then reports `loop NaN s · f NaN Hz` and
+the pen/cursor maths (`maxAt / ch.Fs`, `(eff.Length - 1) / ch.Fs` at `2211`) are all NaN. Nothing in the
+UI reports it: the validation badge describes the *recipe*, not the editor's rate.
+
+**(b) A non-finite range edge throws out of a `TextChanged` handler.** `RangeMinBox`/`RangeMaxBox` are
+wired to `OnChannelParameterChanged` (`xaml:323-330`), which calls `RenderAll` (`1151`), which calls
+`Effective` (`1176`), which calls `ArbTableOps.ApplyRange` whenever `rmax > rmin`:
+
+```csharp
+if (Ch.RangeFit) { … if (TryParseDouble(ch.RangeMinText, out rmin)
+    && TryParseDouble(ch.RangeMaxText, out rmax) && rmax > rmin)
+        return ArbTableOps.ApplyRange(ch.Table, rmin, rmax, ch.Invert);   // 1183
+```
+
+`ApplyRange` refuses non-finite bounds by **throwing** (`"The output range must be finite numbers."`).
+Typing `-1e999` into the range-min box (which parses to `-∞`, and `rmax > -∞` is true) therefore raises
+`ArgumentOutOfRangeException` from inside the keystroke handler. The app has a global
+`DispatcherUnhandledException` handler (`App.xaml.cs:34`, `372-400`), so the symptom is a
+fault-modal + a `CrashWatch.WriteReport` file per keystroke, and the storm counter — five faults in
+ten seconds — sets `stopActiveRun`, i.e. typing a bad exponent in a range box can stop the user's live
+playback.
+
+The same non-finite rate reaching `RenderAll` is fatal too, because the chart control has its own finite
+gate that throws (`SimpleLineChart.xaml.cs:508-514`) — that path is F-81.
+
+**Precedent in the same file and in four sibling labs:** `SignalLabWindow.xaml.cs:3982`,
+`DspLabWindow.CurriculumAndAdvanced.cs:2984`, `RfLabWindow.Advanced.cs:1848`,
+`RoboticsLabWindow.Advanced.cs:1989`, `Controls/EngineeringNumericInput.cs:72` all read
+`… && !double.IsNaN(v) && !double.IsInfinity(v)`. The waveform editor's shared helper is the one that
+does not.
+
+**Fix.** Put the finite test in `TryParseDouble` (one line, all boxes at once) and keep the `fs <= 0`
+message as the second gate. `Parse`/`ParseTable` in the Signal Lab have the same hole (F-75).
+
+---
+
+### F-79 · Waveform Editor — a two-channel load leaves `Track` armed, and the next ordinary build mirrors A over B (losing the imported right channel / the handed-off CH2)
+
+**Severity: Medium** · `ArbWaveEditorWindow.xaml.cs:503-525`, `397-405`, `884-886`, `411-432`
+
+The stereo WAV import writes L into the edited channel and R into the other one, with its own undo entry
+per channel (`503-525`). It does not touch `TrackToggle`. `BuiltTable` then mirrors on every ordinary
+build:
+
+```csharp
+if (TrackToggle.IsChecked == true && !_editingB)          // 397
+{
+    double[] tracked = (double[])table.Clone();
+    _undoB.Clear(); // B was replaced outside its edit history   // 401
+    _chB.Table = tracked;                                       // 402
+    _chB.Fs = fs;  _chB.SourceNote = source + " (tracked)";      // 403-404
+}
+```
+
+So with Track on (the default for "B mirrors A"), importing a stereo file shows a correct L/R pair until
+the next points/expression/library build — which silently replaces R with A, after clearing B's undo
+stack (`401`), so the imported R is not even recoverable with undo. The import's own hint text
+(`523-525`) promises "undo each channel separately to restore its previous table", which stops being
+true the moment A is rebuilt.
+
+The same file already contains the correct treatment for exactly this situation, one screen away:
+
+```csharp
+// Tracking duplicates A into B on the next ordinary build;
+// disable it visibly instead of silently losing Y.
+if (TrackToggle.IsChecked == true) TrackToggle.IsChecked = false;     // 884-886
+```
+
+`OnBuildXyArt` disables Track when it writes a *pair*, because it knows the next build would eat the Y
+channel. The stereo import and the dual handoff `LoadExternalDualWaveform` (`411-432`, which builds B
+and then A through the same `BuiltTable`) both write a pair and both leave Track armed — for the
+handoff the loss is immediate: `SetEditingChannel(false); BuiltTable(chA)` (`430-432`) runs with
+`!_editingB` and Track on, so B is replaced by A inside the same call.
+
+**Fix.** Disable Track (visibly, like `886`) — or better, have `BuiltTable` skip the mirror when the
+build was invoked by a pair-writing path — in both call sites.
+
+---
+
+### F-80 · Waveform Editor — the XY view pairs samples from two channels that may be running at different sample rates, and the readout warns only about lengths
+
+**Severity: Low** · `ArbWaveEditorWindow.xaml.cs:2665-2691`, `45-51` · `ArbTableOps.XyPairs` · `ArbTableOps.CombineLoop:218-220`
+
+Per-channel sample rate is this editor's canon — `ChannelState` documents it at `45-46` ("A and B are
+fully independent (per-channel fs is the canon — the SUM asks for one clock, honestly)"), and the SUM
+enforces that canon by refusing to combine two clocks at all:
+
+```csharp
+if (Math.Abs(fsA - fsB) > 0.0000001 * Math.Max(fsA, fsB))
+    throw new ArgumentException("The combine needs ONE clock - set both channels to the same sample rate (…)");   // ArbTableOps 218-220
+```
+
+The XY view is the other consumer that implicitly needs one clock, and it has no such check:
+
+```csharp
+ArbTableOps.XyPairs(a, b, out xs, out ys);      // 2677 — pairs sample k of A with sample k of B
+…
++ (a.Length != b.Length
+    ? " · lengths differ — real trace drifts; resample to stabilize"
+    : " · no paired-shape frequency metadata");  // 2688-2690
+```
+
+`XyPairs` copies `min(a.Length, b.Length)` samples of each and pairs them by index. With A at 48 kS/s
+and B at 96 kS/s (a perfectly legal editor state — the rate box is per channel and `SetEditingChannel`
+loads it per channel, `198-199`) index `k` is a different *instant* in each channel: the Lissajous
+shows a phase relationship that no pair of DACs can produce, since the hardware clocks both channels
+from one sample clock. The readout's only warning fires when the *lengths* differ, so two equal-length
+tables at 48 k and 96 k are drawn with no note at all — and equal lengths with different rates is the
+easy case to hit (both channels default to 1024 points).
+
+**Fix.** Refuse or warn on `_chA.Fs != _chB.Fs` in `RenderXyView` exactly as `CombineLoop` refuses it,
+or resample B to A's rate before pairing and say so in the readout.
+
+---
+
+## 5. Defect map (one line per finding)
+
+| ID | Area | Severity | One-line |
+|---|---|---|---|
+| F-01 | Signal Lab · playback | High | Drain returns 1024 samples regardless of the clock's request; fake underruns |
+| F-02 | Signal Lab · playback | High | >250 ms stall resets the clock and forgets the debt |
+| F-03 | Signal Lab · playback | High | `Stop()` join times out; late block breaks the accounting invariant |
+| F-04 | Signal Lab · preview | High | Stale pair drawn as the current Lissajous |
+| F-05 | Waveform Editor · compute | Medium | Pin volts decoded with /4095 vs the /2^bits encode law |
+| F-06 | Waveform Editor · hand-off | Medium | Sample-rate box not synchronised by either Signal Lab load |
+| F-07 | Waveform Editor · hand-off | Medium | `LoadExternalPair` misses ∞ rates and names `fsA` for an `fsB` fault |
+| F-08 | Signal Lab · hand-off | Medium | Plan clip/seam verdict discarded; success claimed unconditionally |
+| F-09 | Signal Lab · hand-off | Medium | Pair may carry two rates/lengths into a one-rate editor, unreported |
+| F-10 | Signal Lab · DSP Lab hand-off | Medium | Only hand-off with no `try`; bad count silently replaced |
+| F-11 | Signal Lab · export | Medium | Unguarded `File.WriteAllText` and `Clipboard.SetText` |
+| F-12 | Signal Lab · export | Low | Chosen format silently substituted |
+| F-13 | Signal Lab · V/div | Low | "auto" rung drops the X zoom the rungs preserve |
+| F-14 | Signal Lab · preview | Low | Continuity badge measured on CH A's period/flag for the math trace |
+| F-15 | Core · recipe | Medium | Unbounded recursion in `Validate`/`FromDict` → `StackOverflow` |
+| F-16 | Core · library | Medium | `Formula` knows 11 presets, `IsPreset` 7 — five unreachable |
+| F-17 | Core · evaluator | Low | `Sample` bypasses `Compile`'s 512-char/256-token caps |
+| F-18 | Core · WAV import | Medium | `WAVE_FORMAT_EXTENSIBLE` refused (most 24-bit/multichannel files) |
+| F-19 | Core · WAV import | Low | Zero-frame WAV accepted → a table the rest of the stack forbids |
+| F-20 | Core · CSV import | Low | Overflowing literals stored as ±∞ |
+| F-21 | Core · CSV import | Low | `\r`-only line endings not split |
+| F-22 | Core · engine | Low | `SumSignal` advances carrier phase before the first sample |
+| F-23 | Core · engine | Low | `SweepGenerator` treats Step/List as exponential |
+| F-24 | Core · validation | Low | `<= 0` / `>= 1` checks let NaN through |
+| F-25 | Core · playback | Low | Prefetch depth is a sample count, not a time |
+| F-26 | Waveform Editor · hand-off | Low | Pair arrives with no time-base statement |
+| F-27 | Signal Lab · hand-off | Low | Success message printed before the editor accepts |
+| F-28 | Signal Lab · window mgmt | Low | Editor acquired by window enumeration; stale Owner/profile on reuse |
+| F-29 | Signal Lab · status | Low | "partial tick" printed for a healthy ring |
+| F-30 | Waveform Editor · state | Low | `PointsText` survives an external load and can resurrect old anchors |
+| F-31 | Signal Lab · export | Low | Dialog default extension/filter can exclude the requested format |
+| F-32 | Core · playback | Low | `Accounting()` does not print the promised invariant |
+| F-33 | Signal Lab · XY | Low | XY enables CH B permanently without saying so |
+| F-34 | Waveform Editor · input | High | `1e999` in a scale/offset/range box throws out of `TextChanged`; scope blanked |
+| F-35 | Waveform Editor · history | Medium | Every build clears undo *and* redo instead of pushing a snapshot |
+| F-36 | Waveform Editor · input | Medium | Sample-rate box accepts `+∞` that the import paths refuse |
+| F-37 | Waveform Editor · seam | Medium | Snap's 256-point minimum refuses cuts the engine (16) and the hardware path accept |
+| F-38 | Waveform Editor · seam | Low | Refusal message can print a strength that contradicts its own "< 0.75" |
+| F-39 | Signal Lab · plan | Medium | Discontinuity predicate names 3 non-existent library presets and ignores expressions |
+| F-40 | Core · plan | Medium | `closed = true` set whenever `CloseLoop` ran, even when the seam stayed open |
+| F-41 | Signal Lab · hand-off | Low | "seamless period" printed with no seam check (false for PRBS/pulse) |
+| F-42 | Core · seam verdict | Medium | `SeamRatio` calls a non-finite table seamless; `ApplyRange` turns one `∞` into all-`NaN` |
+| F-43 | Core · plan | Medium | `CombineHarmonically` returns `lo` on failure: a rate at which the other component does not close |
+| F-44 | Signal Lab · plan | Low | Runt loop rate divided by N, but no point count is required to be a multiple of N |
+| F-45 | Signal Lab · plan | Medium | `Pulse` bandwidth declared = repetition rate; edge times never enter the sample rate |
+| F-46 | Waveform Editor · session | Medium | Session save/recall drops `RangeFit`/min/max (9 of 17 channel members persisted) |
+| F-47 | Waveform Editor · session | Low | Session recall clears both undo stacks — the recall cannot be undone |
+| F-48 | Waveform Editor · session | Low | Restored length box can disagree with the restored table |
+| F-49 | Waveform Editor · loaders | Low | Standard-waveform loaders substitute 100 kS/s and never write the box |
+| F-50 | Core · wrappers | Low | `FilteredSource`/`FaultInjectionSource` write into the producer's array (latent) |
+| F-51 | Core · wrappers | Low | `FilteredSource._cutoffHz` dead, its `<summary>` orphaned |
+| F-52 | Core · validation | Low | Runt accepted on kinds the two-level detector cannot serve |
+| F-53 | Signal Lab · plan | Low | Spec cap can undercut the "16 points per pulse" runt floor |
+| F-54 | Signal Lab · preview | Medium | Runt calibrated from first 64 samples in preview, from a full probe in the DAC plan |
+| F-55 | Signal Lab · DSP send | Low | "CH B" selected with B disabled silently sends channel A |
+| F-56 | Signal Lab · DSP send | Low | Out-of-range point count silently becomes 1024 (export path refuses) |
+| F-57 | Signal Lab · plan | Medium | PRBS orders > 7 treated as 64 bits; the DAC loops a truncated PN fragment |
+| F-58 | Signal Lab · plan | Low | Crossfade window `max(4, len/12)` — `len/4` unreachable; 25 % of a 16-pt table ramped |
+| F-59 | Waveform Editor · cursors | Medium | Period finder never tests the wrap edge; phase-zero single cycle → wrong placement, ignored `found` |
+| F-60 | Waveform Editor · math | Medium | Math reads the output law and stores the result raw → the channel law applies twice |
+| F-61 | Waveform Editor · swap | Medium | Swap A/B moves 9 of 17 channel members; range law, pin notes, cursors stay behind |
+| F-62 | Waveform Editor · readout | Medium | dBm uses the sine law on every waveform (3.01 dB low on a square) |
+| F-63 | Waveform Editor · pen | Low | Range-fit inverse re-derived mid-stroke from the table the pen is editing |
+| F-64 | Waveform Editor · import | Low | CSV import refused when the unused length box is invalid |
+| F-65 | Waveform Editor · undo | Low | Normalize pushes a snapshot before an operation that can refuse |
+| F-66 | Waveform Editor · cursors | Low | Overlay readout prints an unplaced `0→0` measurement for the non-active channel |
+| F-67 | Signal Lab · record | Medium | Recorder ignores the view (CH1+CH2 → A only); the sum switch overrides "Signal 2" |
+| F-68 | Signal Lab · record | Low | Saved capture's provenance always describes channel A |
+| F-69 | Signal Lab · presets | Medium | Presets are shared statics and `_recipeA` aliases them; edits rewrite the library |
+| F-70 | Signal Lab · badge | Low | Continuity badge prints "ρ = 0.00 ✓" for a NaN ratio |
+| F-71 | Core · validation | Medium | `Pulse` has no Nyquist gate — a repetition rate above `fs/2` is accepted and aliases |
+| F-72 | Waveform Editor · pen | Low | Overlay pencil maps the pointer through the edited channel's rate, not the drawn one |
+| F-73 | Core · DAC clock | Medium | "exact" plan label is a float equality — a perfect divider reports `approx` with a 1e-13 Hz phantom error |
+| F-74 | Core · recipe model | Low | `dc_offset` is persisted for 22 kinds and applied by 2 — 20 kinds drop it silently |
+| F-75 | Core · validation | Medium | `Validate` passes `NaN`/`∞` on four kinds: IQ throws, Tones/Harmonic/Pulse emit all-NaN |
+| F-76 | Signal Lab · layers | Medium | After a delete the next layer reuses a surviving name and a live seed — two "L2"s, two identical noises |
+| F-77 | Waveform Editor · channel state | High | Switching channels re-enters the output-law handler with the old values — the selected channel's law is replaced by the other's |
+| F-78 | Waveform Editor · parsing | Medium | The shared number parser accepts `NaN`/`±∞`: silent NaN rate/law, and a non-finite range min throws out of `RenderAll` |
+| F-79 | Waveform Editor · Track | Medium | A pair load (stereo WAV, dual handoff) leaves Track armed; the next build mirrors A over B |
+| F-80 | Waveform Editor · XY view | Low | XY pairs samples across two sample rates and warns only about lengths |
+
+---
+
+## 6. CLEARED — NOT A DEFECT (with counter-evidence)
+
+These were investigated as suspected defects and are **not** bugs. They are recorded so they are not
+re-opened.
+
+**C-01 · `PrbsGenerator` maximal-mask table.** Suspicion: a wrong tap for some PN order would make the
+sequence short-cycling. Verification: the exact transition implemented at `PrbsGenerator.cs:110-114`
+(`lsb = s & 1; s >>= 1; if (lsb) s ^= mask;`) was run to the end of its cycle for every order whose
+cycle is enumerable:
+
+```
+PN3..PN25: cycle length == 2^n − 1 for every order   (7, 15, 31, …, 33 554 431)
+```
+i.e. maximal, with the seeds and masks as shipped. PN28–PN32 were **not** enumerable in this session
+(2^28 … 2^32 steps); their constants are unverified here and are *not* claimed as correct or
+incorrect.
+
+**C-02 · `ParametricXyArt.Build` heart shape (shape 0) "clips silently".** The divisor `14.5` in the
+y expression is exactly the analytic minimum of `13cos t − 5cos 2t − 2cos 3t − cos 4t + 2.5` at
+`t = π`, so `y ∈ [−1, +0.86]` — inside the ±1 the chart expects. The comment's stale "x∈[−16,16]"
+prose is documentation rot, not a runtime defect.
+
+**C-03 · `PointWave.MonotoneSlopes` endpoint index `h[n-3]`.** `n == 2` returns early and `n >= 3`
+guarantees index `n-3 ≥ 0`; the mirrored `EndpointSlope` and the Fritsch–Carlson weights were
+re-derived symbolically and match the standard formulation exactly (`PointWave.cs`, `MonotoneSlopes`).
+
+**C-04 · `SignalRecipe` dictionary round-trip.** `ToDict`/`FromDict` are symmetric for every scalar,
+array and flag field including `harmonic_amps`/`harmonic_phases_deg`, `sweep_list_hz`, `steps`,
+`layers`, `base_enabled`, `noise_normalize_output_rms`, `sweep_zero_phase`, and the three
+imperfection fields (`imperfection_noise_sigma_v`, `imperfection_droop_pct_per_s`,
+`imperfection_runt_every` — lines 627-629 ↔ 781-783). No field is lost.
+
+**C-05 · XAML → handler wiring.** All 61 `Click`/`Checked`/`TextChanged` handlers in
+`ArbWaveEditorWindow.xaml` and all 73 in `SignalLabWindow.xaml` resolve to real methods (namespace-aware
+`ElementTree` walk + method inventory). No missing handler, no orphaned `Click`.
+
+**C-06 · `VdivLadder` bounds.** `VdivCombo` has 16 items (`auto` + 15 rungs; verified by counting
+`ComboBoxItem` children) and `VdivLadder` has 15 entries, indexed `index - 1` for `index ≥ 1` — no
+out-of-range path. (The behaviour of the `auto` branch is a separate, real issue: F-13.)
+
+**C-07 · `BuildPinVoltsNote`'s rail warning is not a clipping claim.** It says "may clip" and cites
+AN4566; the numbers it prints are ideal code-equivalents, and the function's doc says so explicitly.
+(F-05 is about the *divisor*, not about the warning's honesty.)
+
+**C-08 · DAC encode/decode half-LSB suspicion.** `EncodeCodes` maps `code = round(v/vref·2^bits)`
+clamped to `2^bits − 1`, which is the standard unipolar transfer function (LSB = Vref/2^bits, full
+scale = Vref·(1 − 2^-bits)). The plan's forward model divides by `4096.0` — the same law, not a
+half-LSB bug. Verified against `SignalLabDacPlanner.cs:727-730` and `DacClock.cs:549-552`.
+
+**C-09 · `SignalRecipe.ToDict` dropped `layers`' per-layer gain.** Present and symmetric; a disabled
+layer is skipped by `Create` by design (it is still serialised).
+
+**C-10 · `ArbEditStack` capacity accounting.** `Push` evicts the oldest at capacity; `Undo`/`Redo`
+move entries between `_past`/`_future` with the invariant `pastCount + futureCount ≤ Capacity`, so
+`_past[_pastCount++]` in `Redo` cannot overflow the array. No off-by-one.
+
+**C-11 · The nine `x:Name` elements that appear unreferenced** (`ChannelBPanel`,
+`SignalLayerMixerBorder`, `PreviewArea`, `TransportBar`, …) exist for layout and styling hooks; the
+rest of the earlier 12-name list were false positives from template bindings. Not defects.
+
+**C-12 · `SignalLevelBound.TryPanelBound` refusing PRBS/noise.** The panel bound is documented as a
+*conservative* bound for plain sources only and returns `false` (which the UI renders as "unbounded")
+for everything else — an honest refusal, not a missing case.
+
+**C-13 · `ModulatedSignal` PM "Nyquist" guard.** Suspicion: the guard
+`Math.Abs(_carrierHz/SampleRateHz + (offset - previousOffset)/(2π)) >= 0.5` (≈ line 300) measures the
+wrong step. Verification: `Generate` advances `phase` with `Advance(frequency, SampleRateHz, 2π)` and
+*then* emits `sin(phase + offset)` (see F-22 for the origin consequence), so the observed phase step
+between two outputs is exactly `2π·f/fs + Δoffset` — the quantity the guard tests, in cycles. The
+guard is consistent with the arithmetic it guards.
+
+**C-14 · `ParametricXyArt` asymmetric bounds.** Suspicion: `BuildPreset` validates `|x| ≤ 1.000001` but
+not `|y|`, letting a `y > 1` curve reach the DAC. Refuted: the same test is applied to both arrays
+(`ParametricXyArt.cs:80-82` preset, `140-143` custom), and `ValidateGeometry` (147-155) additionally
+rejects non-finite/negative width/height and `count < 64·turns`.
+
+**C-15 · `OnSeamCrossfade` can pass an out-of-range window.** Refuted: the handler validates
+`window < 1 || window >= Active.Table.Length` and prints the legal range before calling
+`LoopSeam.Crossfade` (`ArbWaveEditorWindow.xaml.cs:1340-1345`), and `Crossfade` refuses the same range
+itself (`LoopSeam.cs:1110-1112`) — so no unhandled `ArgumentOutOfRange` from the button.
+
+**C-16 · `Burst` with `BurstCount = 1` builds an illegal jump.** Refuted: `Burst` emits
+`SequenceStep.Jump(0, burstCount - 1)` = `Jump(0, 0)`, and the sequence validator accepts
+`JumpTimes >= 0` ("0 = an immediate no-op fall-through", `SequenceSource.cs:276-277`). The layout is
+then one burst followed by the terminal `Wait(long.MaxValue)` — correct single-shot behaviour.
+
+**C-17 · FSK loop rate uses the mark but not the space.** Refuted: `SignalLabDacPlanner.cs:1086-1100`
+sets `carrierPeriodHz = CombineHarmonically(CarrierHz, MarkHz)` (the space *is* `CarrierHz`),
+`hiCarrier = max(CarrierHz, MarkHz)` and then `loopHz = CombineHarmonically(carrierPeriodHz, modLoop)`
+when the carrier/modulator ratio stays ≤ `MaxTablePoints/8`. Both FSK tones are covered.
+
+**C-18 · IQ loop rate ignores the carrier (withdrawn hypothesis).** This was written down as a
+candidate defect and then **retracted**: `CreatePair` constructs
+`new IqSignal(recipe.SampleRateHz, recipe.IqOrder, recipe.SymbolRateHz, recipe.Seed,
+recipe.CarrierAmplitude)` (`SignalRecipe.cs:1403-1410`) — no frequency argument at all. The pair is
+baseband I/Q, so `loopHz = SymbolRateHz/16` and `maxFreqHz = SymbolRateHz` (planner 1115-1120) are the
+correct band limits. Recorded so the suspicion is not re-opened.
+
+**C-19 · `ComboIndexFromOrder`'s PN7 fallback.** Suspicion: an order with no combo item (26/27) is
+silently rewritten to PN7 on save. Refuted: `Validate` refuses exactly those orders
+(`SignalRecipe.cs:1305-1306`, `PrbsOrder < 3 || > 32 || == 26 || == 27`), so a recipe carrying one can
+never reach the combo; the fallback is defence in depth.
+
+**C-20 · `PlanWithMath` advances the fault source before generating the table.** Refuted: the runt
+level probe runs on a **separate** source (`SignalRecipe.FromDict(synthRecipe.ToDict())` with
+`RuntEveryNPulses = 0`, `SignalLabDacPlanner.cs:613-620`), and the real `single` is first touched at
+line 631. Nothing is consumed twice. (The *calibration* divergence this probe creates on purpose is
+reported as F-54.)
+
+**C-21 · `FilteredSource`/`FaultInjectionSource` timing depends on the chunk size.** Refuted: both use
+`(_emitted + i)/fs` with `_emitted += block.Length` after the loop (`FaultInjection.cs:117-140`) or a
+per-sample one-pole state (`FilteredSource.cs:108-135`), so the output for a given sample index is
+independent of how the stream was cut into blocks. (The array-ownership hazard is a separate, latent
+issue: F-50.)
+
+**C-22 · `KindCombo` ↔ `KindToIndex`.** The combo holds exactly 22 items (Tones, Sweep, Arbitrary, AM,
+FM, PWM, PM, FSK, BPSK, ASK, Sum, Sequence, Burst, Pulse, Lib, PRBS, Noise, Harmonic, DSB-SC,
+Multi-FSK, QPSK, IQ — `SignalLabWindow.xaml:159-181`) and `KindToIndex` (`xaml.cs:595-621`) maps those
+kinds to exactly 0…21 in the same order. No off-by-one, no missing kind.
+
+**C-23 · `AddLayerKindCombo` ↔ `LayerPickerKindFromIndex`.** 18 items (`xaml:245-264`) vs 18 cases
+(`xaml.cs:3534-3557`): Tones, Sweep, AM, FM, ASK, FSK, PM, BPSK, QPSK, DSB-SC, Multi-FSK, Pulse, Burst,
+Harmonic, Library, PRBS, Noise, PWM — same order, `default → Tones`. Exact inverse.
+
+**C-24 · `MathOperationCombo` ↔ `SelectedMathOp` ↔ `ComputeMath`.** Six items (Add, Sub, Mul, AM,
+max, soft clip — `xaml:994-1002`), six cases (`xaml.cs:3154-3162`) and six implementations
+(`SignalLabDacPlanner.cs:215-235`) agree item for item; the AM law `a·(1+0.5b)` and the soft clip
+`3·tanh((a+b)/3)` match their item text exactly.
+
+**C-25 · Panel ↔ recipe mapping symmetry.** Every control that `LoadChannelIntoFields` writes (63 of
+them, `xaml.cs:395-594`) is read back by `BuildPanelsRecipe` (63 reads, `754-956`), and vice versa —
+checked by extracting both field sets mechanically. No UI parameter is lost on the way into the recipe
+or left stale on the way out.
+
+**C-26 · `RouteFromLabel` / `RouteFromComboIndex` with the two AO combos.** The DAC-2 combo lists
+Channel B first (`xaml:1253-1259`) while `RouteFromComboIndex` maps index 0 → `ChannelA`
+(`SignalLabDacPlanner.cs:150-159`); that would be a wrong-channel upload — but it is unreachable:
+`SelectedRouteForCombo` resolves the *label* first (`RouteFromLabel`, 163-174), which is exact for all
+four shipped item texts ("Channel A…", "Channel B…", "Math / Result (A + B)", "Off (silent)"), and the
+index fallback only runs for a label that contains neither "Channel A/B", "Math", "Result", "sum" nor
+"Off". The misleading index helper is dead code, not a live defect.
+
+**C-27 · The zero-tone `Tones` recipe (the "White noise RMS 0.1" preset).** `Tones(48000, 0, 0.1, 42)`
+creates a `Tones` recipe with an empty tone list. `Validate` says so in as many words ("Zero tones is
+legitimate: DC offset + optional noise", `SignalRecipe.cs:1377-1379`) and `CreateInner` builds
+`SignalGenerator` with an empty `Tone[]`, which emits DC + noise. The preset is valid.
+
+**C-28 · `CreateDefaultLayerRecipe`'s defaults pass `Validate` for all 18 layer kinds.** Checked the
+tight cases: `LibraryName = "Sinc"` is a real preset (`WaveformLibrary.cs:40-43`); the Multi-FSK tone
+array `{0.5c, c, min(0.4fs,1.5c), min(0.44fs,2c)}` is strictly increasing for every `c ≤ 0.12fs` and
+every tone is below Nyquist; the Pulse default satisfies `width ≥ (rise+fall)/2` and
+`period ≥ delay+width+(rise+fall)/2` (25 % width, 2 %+2 % edges); PWM duty 0.5; PRBS seed 127 fits PN7.
+
+**C-29 · `FaultInjectionSource.ApplyRunt`'s falling-edge condition can never deadlock.** Suspicion: a
+suppressed pulse that no longer falls below `mid − band` would leave `_inHigh` stuck, making the runt
+permanent. Refuted arithmetically: `mid − band = 0.4·min + 0.6·max > min` for any `max > min` (169-171),
+and the learned `min`/`max` are the signal's own extrema, so every real low level is below the reset
+threshold. (The calibration and kind-selection problems are F-52/F-54.)
+
+**C-30 · `DacClock.Solve`'s gate arithmetic.** `dIdeal = (timclk/target)·(cycles/loopLength)` refuses
+`< 1` (above the loop ceiling) and `> 2^31−8` (below the timer's reach), refuses `loopLength < 16` and
+`> NdtrMax`, and refuses non-finite/non-positive target, clock or `cycles` (122-167). The bounds are the
+timer's own, and the refusal messages carry the ceiling they computed. No off-by-one found.
+
+**C-31 · `CreateInner`'s Step sweep divides by `n−1`.** `frac = i/(n−1)` would be NaN for `n = 1`, but
+`Validate` refuses `SweepStepCount < 2` (`SignalRecipe.cs:1191`), so `n ≥ 2` on every path that reaches
+the factory.
+
+**C-32 · `OnBuildXyArt` leaves the length box stale.** Suspicion raised and refuted: the handler sets
+`_chA.LengthText = _chB.LengthText = n` and then calls `SetEditingChannel(false)`, which reloads
+`LengthBox.Text` from the active channel (`xaml.cs:200`) — the box does follow the new table.
+
+**C-33 · `Validate`'s Harmonic branch is safe against a short phase list.** Suspicion: `CreateInner`
+indexes `HarmonicPhasesDeg[k]` over `HarmonicAmps.Length` (`1654-1655`), which would throw
+`IndexOutOfRangeException` for a recipe whose two arrays differ. Refuted: the branch refuses nulls and
+requires `HarmonicAmps.Length == HarmonicPhasesDeg.Length` before anything else
+(`SignalRecipe.cs:1326-1328`), and `SignalFactory.Create` calls `Validate` first (`1432-1434`). A
+dict-loaded recipe with mismatched arrays is refused with a plain-language message, not a crash. (The
+*amplitude finiteness* gap in the same branch is real and is F-75.)
+
+**C-34 · The sequence parser's 48 kHz placeholder never reaches the engine.** `ParseSequenceSteps`
+builds each step's tone recipe at a hard-coded `SampleRateHz = 48000` (`SignalLabWindow.xaml.cs:1186`,
+comment "overwritten by the caller's rate"). Traced: `BuildPanelsRecipe` writes the real rate onto every
+step immediately after parsing (`865`), and `Validate` independently refuses a step whose rate differs
+from the sequence's (`SignalRecipe.cs:1282`) and recurses into that step's own `Validate` (`1286`). No
+48 kHz step can be built through the panel or through a dictionary.
+
+**C-35 · `SignalLevelBound.TryEffectiveRms`'s closed forms all match the engines.** Re-derived each
+expression against the generator it describes: Tones `√(Dc² + sine²)` (`323`) — the DC is inside the
+root; Am `A²/2·(1 + d²·E[m²])` (`345`) — correct for a zero-mean modulator, since `TrySineRms` returns
+the RMS whose square *is* `E[m²]`; DsbSc `A²·E[m²]/2` (`347`, "the modulator IS the depth") — matches
+`x = A·m·cos` whose mean square is `A²E[m²]/2`; Sum `A²/2 + w²E[m²]` (`349`) — carrier and modulator
+are independent; Fm/Pm `|A|/√2` (`329`) — constant envelope, and the engine takes no DC for those
+modes so the omission is right. The two refusals are honest absences rather than guesses: a modulator
+carrying its own DC is refused outright (`340`, "stays unknown instead of being silently mis-modelled")
+and a multi-tone modulator fails `TrySineRms`, so a two-tone AM reports "unknown" rather than a wrong
+number. Nothing to fix here.
+
+**C-36 · `IqSignal`'s twin-view cache protocol is sound.** Suspicion: the `_lastI`/`_lastQ` cache could
+hand one view a block the other already consumed, or alias the same array into both channels. Traced
+`View.Generate` (`182-235`): the cached half is only returned when `_pendingSide` equals the *twin's*
+side and the lengths match (`216-218`), the cached array is the half that view has never been handed
+(the producer returned its own half at `233`), and every mismatch is refused rather than papered over —
+different histories (`202`, `212`), a twin that has not consumed its block (`207`), and a different
+block length (`210`). `ResetEngine` clears the cache and both counters, so either view can reset the
+pair. No defect found.
+
+**C-37 · `OnMathApply`'s `target.Fs = _chA.Fs` is safe.** The line (`ArbWaveEditorWindow.xaml.cs:980`)
+looks like it could stamp one channel's rate onto a result built from two, but `ArbTableOps.CombineLoop`
+refuses the call outright when the rates differ by more than `1e-7` relative
+(`ArbTableOps.cs:218-220`, "The combine needs ONE clock"), so the assignment can only ever write the
+rate both channels already share. `OnMathApply` also pushes undo *before* replacing the table (`978`)
+and reports the result length in the hint line.
+
+**C-38 · The 16 M sample cap on the math combine is honest, not silent truncation.** Suspicion: a
+capped result would look like a complete beat period. Refuted: `CombineLoop` returns
+`truncated = lcm > maxSamples` (`224`), the caller passes it through (`977`) and the hint line prints
+"capped at 16M — honest truncation" (`990`); the overlay preview reports the same flag (`2654`). The cap
+is also a hard ceiling on an LCM that could otherwise be enormous for coprime lengths.
+
+**C-39 · `OnBuildXyArt` does not refresh the Points box — considered and not a defect.** After an XY
+build the anchor editor still shows the previous anchor list while the table holds the parametric
+figure, and `CaptureFields` (`356`) writes that text back into `PointsText`. The reason this is not
+reported: the panel states the table's provenance explicitly — `SourceNote` is overwritten with
+"XY Art · shape · X/Y" (`882-883`) and the hint line names the figure, the rate and the turns/s (`890-893`)
+— and "Build from points" is a user's explicit request to interpolate the anchors shown. The points box
+is an input editor, not a readout of the table (`C-32` covers the length box, which does follow). A
+display-only inconsistency with a label that names the truth is not a defect at this audit's bar.
+
+**C-40 · `ArbTableOps.GapFill` handles the stroke start and a backward drag correctly.** Suspicion (carried
+over from an earlier batch): the pencil calls `GapFill(table, _drawLastIndex, _drawLastValue, index, value)`
+with `_drawLastIndex = -1` at the start of every stroke (`ArbWaveEditorWindow.xaml.cs:1107-1109`) and the
+sweep may run right-to-left. Refuted by reading the kernel: `hasPrev = previousIndex >= 0 && previousIndex < n`
+makes the first call a single-sample write (`!hasPrev` → `result[index] = value`), so the previous stroke's
+`_drawLastValue` is never used, and the fill normalises with `lo/hi` and swaps the value pair for a backwards
+drag (`vLo`/`vHi`), giving a straight line in either direction. No defect.
+
+**C-41 · The table kernels' arithmetic edge cases are all guarded.** `Rotate` normalises a negative count
+(`shift = samples % n; if (shift < 0) shift += n;`) and `int.MinValue % n` cannot overflow; `ApplyRange`
+returns the identity clone for a constant table (`if (!(tmax > tmin))`) and refuses non-finite bounds and
+`max <= min`; `Resample` and `ResamplePeriodic` both special-case a one-sample target and a one-sample
+source (`newLength == 1` → `table[0]`; `table.Length == 1` → a constant run). Checked while hunting a
+divide-by-zero or an out-of-range index in the resample path; none exists.
+
+**C-42 · The layer-row buttons do not share a captured index.** Suspicion: the ✕/Edit buttons are created in
+a loop with `delegate { … idx … }`, the classic "every button acts on the last row" trap. Refuted:
+`SignalLabWindow.xaml.cs:3913-3916` copies the loop variable into a per-iteration local
+(`for (int i = 0; ...) { int idx = i; ... }`) before any closure captures it, and the closures read `idx`
+(`4001`, `4019`), so each row binds to its own index. The delete closure also re-reads the live `root`
+(`3916` is a local of the same method, refreshed by each `RefreshLayerStackUi` call), so it deletes from
+the recipe that is on screen.
+
+**C-43 · The Signal Lab panel edits cannot contaminate the other channel (the F-77 pattern is specific to
+the waveform editor).** `OnParameterTextChanged` (`SignalLabWindow.xaml.cs:2725-2731`) only recomputes the
+validation badge and the level readout — it never commits into a recipe, so loading a channel's fields into
+the panels raises no state write. The commit path is explicit and index-aware: `CommitPanelsIntoChannel`
+writes the panels into `root.Layers[layerIdx].Recipe` when a layer is being edited and into the root
+otherwise, preserving `BaseEnabled` and the layer list. Checked specifically because F-77's mechanism is
+re-entrancy through `TextChanged`.
+
+**C-44 · Combo↔kind mappings and numeric culture are clean in this pass.** `SelectedKind` (`659-686`) maps
+all 22 `KindCombo` indices, `LayerPickerIndexFromKind` (`688-712`) all 18 `AddLayerKindCombo` indices, and
+the reverse maps agree (`KindToIndex`, and the round-trip of the panels was verified 63/63 in an earlier
+batch). A culture sweep of both windows found every numeric `ToString`/`TryParse` carrying
+`CultureInfo.InvariantCulture` except five label-only sites (`SignalLabWindow.xaml.cs:1909`, `1915`, `2130`,
+`2214`, `2215`), which format text for the status bar and are never re-parsed — so a comma-decimal locale
+cannot break a round-trip.
+
+**C-45 · The dashed "ghost" line is drawn at `t0 = L/fs`, not stretched across the window.** Suspicion: the
+five-argument `SetLineData(1, ghost, ch.Fs, effective.Length / ch.Fs, maxPoints)`
+(`ArbWaveEditorWindow.xaml.cs:2549-2550`) looked like a wrong window length. Reading the chart's overload
+(`SimpleLineChart.xaml.cs:506`) shows the fourth argument is `t0Seconds`, an axis *origin*: the 64-sample
+head is drawn starting one full loop after the trace, i.e. as the continuation the loop would produce
+("what comes next"), and the auto-range grows by 64 samples. That is a coherent seam preview, not a
+stretched line; with a manual s/div window it is simply clipped, which is what a fixed window is for. No
+defect proven, so it is recorded here rather than in §4.
+
+---
+
+## 7. Not verified — needs a runtime or a build (deliberately **not** reported as defects)
+
+Listed so the reader knows the boundary of this audit, and so a follow-up session has a starting set.
+None of these is claimed as a bug.
+
+* **`LoopSeam.CutToFirstReturn`** — the `bestScore` comparison mixes a normalized correlation with a
+  sample-count penalty; whether that ordering is intended needs the design note, not more reading.
+* **`CloseLoop` at a reported rate `≠ 1`** — the refined path returns a length the caller then divides
+  by `report.Rate`; the two roundings are not obviously the same real number.
+* **`ClosureAtRate`'s phase anchoring** — reads correct, but which sample is "the closure point" is a
+  convention the tests pin; a wrong convention would pass a phase check and still click.
+* **`SnapToWholeCycles`' 16-sample floor** — the floor is documented for the timer, not for the table;
+  a 16-sample table can satisfy it and still be shorter than one cycle of the requested tone.
+* **`ArbTableOps.GapFill` with a backward drag** — the forward case is exact; the backward case relies
+  on the caller having swapped the endpoints, which `ArbWaveEditorWindow` does not visibly do.
+* **`_xyPairStage` after a closed/failed upload** — the stage machine resets on `catch`, but a window
+  closed between the A and B uploads leaves it at 1; needs a live run to see whether the reopen clears it.
+* **`OnBoardDacBufferChanged`'s close ordering** — reading says the unload can race the buffer swap;
+  proving it needs the board.
+* **Per-channel output-law change while a pair is mid-upload** — `XyUploadStillMatches` compares the law
+  text, so a law change mid-pair should abort; the abort is only observed by the hint line.
+* **`WaveImport`'s chunked read at a `long` byte offset** — arithmetic is fine on paper; a >2 GB file is
+  the only way to see it.
+* **A NaN reaching `LibraryExpression`** — `BuildExpression` is not guarded, but the expression parser
+  refuses what it cannot evaluate; the NaN path needs a fuzz run.
+
+1. **`DualChannelSource.GeneratePair` retained-sample bookkeeping under a dry/short source** — the
+   pending-buffer/offset machinery and the fault path need a scripted source to exercise.
+2. **`ModulatedSignal.*` (AM/FM/PM/FSK/BPSK/ASK/DSB-SC/MultiFSK/QPSK)** — the mode definitions and
+   `Generate` are now read in full (see C-13, and F-22 for the shared phase-origin behaviour); what
+   remains unverified is the *modulation-index* law (AM depth vs. sideband levels, FM deviation vs.
+   Carson bandwidth) against a reference implementation — that needs a spectrum, not a reading.
+3. **`IqSignal` constellation/orthonormality** and the IQ pair's bypass of the single-channel wrap.
+4. **`FilteredSource` one-pole filter + RMS normalisation** — the exact gain law was not derived.
+5. **`SequenceSource`'s `ExactSamples` drift handling** (R647) — needs a long-run numeric test.
+6. **`SpeakerEngine` resampler** (`WriteChunk` ratio ≠ 1 path, `FilterBlock`, `InterpBlock`) —
+   re-derived nominally but not proven against a reference resampler.
+7. **`LoopSeam.cs` (1 304 LOC)** — `SeamRatio`, `IsSeamless`, the first-return cut, `CloseLoop`,
+   `ClosureAtRate`, `Crossfade` and `CombineHarmonically` are now read (F-37, F-42, F-58 and C-15 come
+   from them). Still unproven without a runtime: (a) `CloseLoop`'s "refined" integer path when
+   `report.Rate ≠ 1` — whether the returned table's length and the reported rate stay consistent;
+   (b) `ClosureAtRate`'s phase anchoring of `src[0]` when resampling by a non-unit ratio;
+   (c) `SnapToWholeCycles`'s interaction with the exact-return ceiling at the 16-sample floor.
+8. **`ResolveHardwareLoop` resamples after the exact cut** (`ArbWaveEditorWindow.xaml.cs:1389-1405`):
+   `CutToFirstReturn` establishes the exact wrap and `ArbTableOps.ResamplePeriodic` then resamples the
+   result to the DAC LUT size. If the LUT size is not a multiple of the cut length, the exactness the
+   cut just established is destroyed by the resample. Whether the *UI path that reaches this handler*
+   can select such a LUT size was not traced; recorded here rather than reported as a defect.
+9. **`SignalPresets`, `WaveformRules` (627 LOC), `ArbTableOps` edge radii** — partially read.
+10. **PRBS PN28–PN32** — see C-01.
+11. **Performance claims** (allocation counts, LOH, GC) — cannot be measured here.
+
+---
+
+## 8. On the 1000-bug target
+
+The target was aspirational and the instruction was to stop when certain no further bugs remain. This
+report therefore states its evidence boundary plainly.
+
+* **In-scope size:** ≈ 8 100 LOC of C# in the two panels plus ≈ 6 000 LOC of the `Core/Signals`
+  helpers they actually reach, and ≈ 2 100 LOC of XAML. (The `Core/Signals` folder is 83 500 LOC
+  overall, but the overwhelming majority of it belongs to the Logic Analyzer, DSP, protocol, FFT and
+  other panels — out of scope by instruction.)
+* **Yield here:** 80 verified defects in ≈ 21 900 LOC of read material — about **1 defect per 274
+  LOC** in the two panels' own code. That rate is high for a codebase that is already heavily
+  audited (the source is dense with R-numbered audit fixes), and it is concentrated: 6 of the 80 are
+  High, and 4 of those 6 sit in three interactions (the live-play pump and its consumer, the stale
+  preview pair, and the output-law text boxes).
+* **A 1000-item report from this scope would require** either (a) reporting style, naming and comment
+  inconsistencies as bugs, (b) reporting the same root cause once per call site, or (c) speculating
+  about runtime behaviour that cannot be measured in a read-only, build-less environment. All three
+  would violate the "every bug must be fully verified" rule, so none was done.
+* **If a larger count is genuinely wanted**, the honest path is a second phase with a Windows build:
+  unit tests against the documented laws, a fuzz harness on `WaveImport`/`SignalRecipe.FromDict`/
+  `ExpressionEvaluator.Sample`, and a scripted `LivePlayPump` soak at each `FrameIntervalMs` profile.
+  §7 is the backlog that phase should start from, and F-01…F-04 are the tests that would fail first.
+
+---
+
+## 9. Read-only evidence
+
+```
+$ git status --porcelain
+?? docs/audit/SIGNAL_LAB_WAVEFORM_EDITOR_AUDIT.md      # this report only
+```
+
+No file under `src/` was modified. Every fix in §4 is written as a proposed patch in the report body;
+none was applied.
+
+---
+
+## 10. Verification commands used (repeatable)
+
+```bash
+# the two panels
+sed -n '1531,1556p' OcsFFT_Solution/src/OcsFFT.App/Views/SignalLabWindow.xaml.cs      # F-02
+sed -n '1620,1640p;1670,1700p;1760,1845p;1885,1930p' …/SignalLabWindow.xaml.cs        # F-01/F-03/F-29
+sed -n '2955,3000p' …/SignalLabWindow.xaml.cs                                         # F-04
+sed -n '221,240p;255,275p' OcsFFT_Solution/src/OcsFFT.Core/Signals/LivePlayPump.cs    # F-01/F-03
+sed -n '1758,1765p;1840,1850p' …/ArbWaveEditorWindow.xaml.cs                          # F-05
+sed -n '2705,2775p' …/ArbWaveEditorWindow.xaml.cs                                     # F-06/F-07/F-30
+
+# PRBS maximality (C-01) — exhaustive cycle enumeration of the shipped transition
+python3 - <<'PY'
+masks={3:0x6,4:0xC,5:0x14,6:0x30,7:0x60,8:0xB8,9:0x110,10:0x240,11:0x500,12:0x829,13:0x100D,
+14:0x2015,15:0x6000,16:0xB400,17:0x12000,18:0x20400,19:0x40031,20:0x80004,21:0x140000,
+22:0x300000,23:0x420000,24:0xE10000,25:0x1200000}
+for n,m in sorted(masks.items()):
+    s=(1<<n)-1; st=s; c=0
+    while True:
+        lsb=st&1; st>>=1
+        if lsb: st^=m
+        c+=1
+        if st==s: break
+    print(n, c==(1<<n)-1 and "MAXIMAL" or "SHORT")
+PY
+```
+
+*End of report.*

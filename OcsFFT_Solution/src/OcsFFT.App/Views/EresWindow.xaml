@@ -1,0 +1,56 @@
+<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.EresWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting"
+        Title="ENF Instrument Studio — ERES (file snapshot)"
+        Width="1120" Height="720" MinWidth="760" MinHeight="500"
+        WindowStartupLocation="CenterOwner" Style="{DynamicResource WindowStyle}">
+    <DockPanel>
+        <Border DockPanel.Dock="Top" Padding="10,8" Background="{DynamicResource Brush.Surface}"
+                BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,0,0,1">
+            <StackPanel>
+                <TextBlock x:Name="SourceText" TextWrapping="Wrap" Foreground="{DynamicResource Brush.Text}" />
+                <TextBlock Text="Complete block means only. The filter restarts at every reported seam; unfinished tails are discarded."
+                           TextWrapping="Wrap" Margin="0,3,0,4" Foreground="{DynamicResource Brush.TextDim}" />
+                <WrapPanel Margin="0,4,0,0">
+                    <TextBlock Text="Block length:" VerticalAlignment="Center" Margin="0,0,5,0" />
+                    <ComboBox x:Name="FactorCombo" MinWidth="190" Margin="0,0,10,0" />
+                    <Button x:Name="ComputeButton" Content="Compute ERES" MinWidth="106" Click="OnCompute" />
+                    <Button x:Name="CancelButton" Content="Cancel" MinWidth="75" Margin="8,0,0,0"
+                            IsEnabled="False" Click="OnCancel" />
+                    <Button x:Name="SaveButton" Content="Save full CSV…" MinWidth="112" Margin="8,0,0,0"
+                            IsEnabled="False" Click="OnSaveCsv" ToolTip="Creates a new file; existing files cannot be overwritten." />
+                </WrapPanel>
+                <WrapPanel x:Name="RunPanel" Margin="0,6,0,0" IsEnabled="False">
+                    <TextBlock Text="Output run:" VerticalAlignment="Center" Margin="0,0,5,0" />
+                    <TextBox x:Name="RunBox" Width="65" Text="1" ToolTip="One-based index among the runs with at least one complete block." />
+                    <Button Content="Show run" MinWidth="80" Margin="6,0,0,0" Click="OnShowRun" />
+                    <CheckBox x:Name="Aa3TwinCheck" Content="Offline Twin" IsChecked="True" VerticalAlignment="Center" Margin="10,0,0,0" />
+                    <CheckBox x:Name="Aa3FaultCheck" Content="Noise Floor Fault" VerticalAlignment="Center" Margin="6,0,0,0" />
+                    <Button Content="IEEE 1241 ERES Gain Twin (AA3)" MinHeight="24" Padding="8,0" Margin="8,0,0,0" Click="OnRunEresAa3Twin"
+                            Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                    <TextBlock x:Name="RunText" Margin="8,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap" />
+                </WrapPanel>
+            </StackPanel>
+        </Border>
+        <Border DockPanel.Dock="Bottom" Padding="10,6" Background="{DynamicResource Brush.Surface}"
+                BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,1,0,0">
+            <TextBlock x:Name="HintText" TextWrapping="Wrap" Foreground="{DynamicResource Brush.Text}" />
+        </Border>
+        <Grid Margin="10,8,10,10">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <TextBlock Text="One run at a time; x = retained input-sample index, NOT wall time across gaps. Large runs use a display envelope; CSV keeps every block."
+                       TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextDim}" />
+            <charting:SimpleLineChart x:Name="EresChart" Grid.Row="1" MinHeight="180" Margin="0,4,0,0" />
+            <charting:ZoomToolbar x:Name="EresZoomBar" Grid.Row="1" HorizontalAlignment="Right"
+                                  VerticalAlignment="Top" Margin="0,12,8,0" />
+            <TextBlock x:Name="StatsText" Grid.Row="2" TextWrapping="Wrap" Margin="0,6,0,0"
+                       FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource Brush.TextDim}"
+                       Text="No ERES result yet." />
+        </Grid>
+    </DockPanel>
+</Window>

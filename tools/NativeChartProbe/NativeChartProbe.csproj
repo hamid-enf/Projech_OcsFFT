@@ -1,0 +1,60 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>7.3</LangVersion>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeTrace.cs" Link="NativeTrace.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeViewport.cs" Link="NativeViewport.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeGestureMath.cs" Link="NativeGestureMath.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeDigitalEdges.cs" Link="NativeDigitalEdges.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeProjection.cs" Link="NativeProjection.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeChartDocument.cs" Link="NativeChartDocument.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeDocumentProjection.cs" Link="NativeDocumentProjection.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeAxisTicks.cs" Link="NativeAxisTicks.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeTimeTicks.cs" Link="NativeTimeTicks.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeFrequencyTicks.cs" Link="NativeFrequencyTicks.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeSpectrumBars.cs" Link="NativeSpectrumBars.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeFilterResponse.cs" Link="NativeFilterResponse.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeSpectrumSlice.cs" Link="NativeSpectrumSlice.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeTimeSnapshot.cs" Link="NativeTimeSnapshot.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeMsoSlice.cs" Link="NativeMsoSlice.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeLogicSlice.cs" Link="NativeLogicSlice.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeLogicDensity.cs" Link="NativeLogicDensity.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeHeatmap.cs" Link="NativeHeatmap.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeProtocolGuides.cs" Link="NativeProtocolGuides.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeMesh3D.cs" Link="NativeMesh3D.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeRobotModel.cs" Link="NativeRobotModel.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeAnnotations.cs" Link="NativeAnnotations.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativePoints.cs" Link="NativePoints.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeXy.cs" Link="NativeXy.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativePersistence.cs" Link="NativePersistence.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeEditor.cs" Link="NativeEditor.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeDenseAnalog.cs" Link="NativeDenseAnalog.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeDenseProjection.cs" Link="NativeDenseProjection.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.App/Views/ChartLabSamples.cs" Link="ChartLabSamples.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.App/Views/ChartLabAnalysis.cs" Link="ChartLabAnalysis.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.App/Views/ChartLabProtocol.cs" Link="ChartLabProtocol.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Channels/ChannelCatalog.cs" Link="Core/ChannelCatalog.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Signals/ProtocolEncoderEngine.cs" Link="Core/ProtocolEncoderEngine.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Signals/FilterDesign.cs" Link="Core/FilterDesign.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Signals/PwmClockSolver.cs" Link="Core/PwmClockSolver.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Signals/PwmPatterns.cs" Link="Core/PwmPatterns.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Signals/ProtocolPatterns.cs" Link="Core/ProtocolPatterns.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Signals/LogicAnalyzer.cs" Link="Core/LogicAnalyzer.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Signals/LogicFilter.cs" Link="Core/LogicFilter.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/*.cs" Link="Core/Decoders/%(Filename)%(Extension)" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/NumericGuard.cs" Link="Core/NumericGuard.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Fft/FftEngine.cs" Link="Core/FftEngine.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Fft/WindowFunctions.cs" Link="Core/WindowFunctions.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Fft/PeakInterpolation.cs" Link="Core/PeakInterpolation.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Fft/SpectrumPreprocess.cs" Link="Core/SpectrumPreprocess.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Fft/SpectrumAnalyzer.cs" Link="Core/SpectrumAnalyzer.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Fft/StftAnalyzer.cs" Link="Core/StftAnalyzer.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Fft/StftStreamer.cs" Link="Core/StftStreamer.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Workbench.cs" Link="Workbench.cs" />
+  </ItemGroup>
+</Project>

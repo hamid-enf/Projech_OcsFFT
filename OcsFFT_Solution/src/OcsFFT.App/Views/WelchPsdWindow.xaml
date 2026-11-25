@@ -1,0 +1,66 @@
+<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.WelchPsdWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting"
+        Title="ENF Instrument Studio — Welch PSD (file snapshot)"
+        Width="1120" Height="720" MinWidth="760" MinHeight="500"
+        WindowStartupLocation="CenterOwner" Style="{DynamicResource WindowStyle}">
+    <DockPanel>
+        <Border DockPanel.Dock="Top" Padding="10,8" Background="{DynamicResource Brush.Surface}"
+                BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,0,0,1">
+            <StackPanel>
+                <TextBlock x:Name="SourceText" TextWrapping="Wrap" Foreground="{DynamicResource Brush.Text}" />
+                <TextBlock Text="Gate indices are [start, end) on RETAINED samples, not wall time across gaps. Frames restart at each reported seam."
+                           TextWrapping="Wrap" Margin="0,3,0,4" Foreground="{DynamicResource Brush.TextDim}" />
+                <WrapPanel x:Name="SettingsPanel">
+                    <TextBlock Text="Frame N:" VerticalAlignment="Center" Margin="0,4,4,0" />
+                    <ComboBox x:Name="FrameCombo" MinWidth="90" Margin="0,4,12,0" />
+                    <TextBlock Text="Overlap:" VerticalAlignment="Center" Margin="0,4,4,0" />
+                    <ComboBox x:Name="OverlapCombo" MinWidth="84" Margin="0,4,12,0" />
+                    <TextBlock Text="Window:" VerticalAlignment="Center" Margin="0,4,4,0" />
+                    <ComboBox x:Name="WindowCombo" MinWidth="130" Margin="0,4,8,0" />
+                    <TextBlock x:Name="ParamLabel" Text="parameter:" VerticalAlignment="Center" Margin="0,4,4,0" />
+                    <TextBox x:Name="ParamBox" Width="62" Margin="0,4,12,0"
+                             ToolTip="Kaiser beta (0–30) or Gaussian sigma (0.01–1), using a decimal point." />
+                    <CheckBox x:Name="RemoveMeanCheck" Content="Remove mean per frame" IsChecked="False"
+                              VerticalAlignment="Center" Margin="0,4,12,0"
+                              ToolTip="Subtract each unwindowed frame's mean before applying its window. This is not front-end or coupling compensation." />
+                    <TextBlock Text="Gate start:" VerticalAlignment="Center" Margin="0,4,4,0" />
+                    <TextBox x:Name="GateStartBox" Width="78" Margin="0,4,8,0" />
+                    <TextBlock Text="end (exclusive):" VerticalAlignment="Center" Margin="0,4,4,0" />
+                    <TextBox x:Name="GateEndBox" Width="78" Margin="0,4,8,0" />
+                </WrapPanel>
+                <WrapPanel Margin="0,6,0,0">
+                    <Button x:Name="ComputeButton" Content="Compute PSD" MinWidth="104" Click="OnCompute" />
+                    <Button x:Name="CancelButton" Content="Cancel" MinWidth="80" Margin="8,0,0,0"
+                            IsEnabled="False" Click="OnCancel" />
+                    <Button x:Name="SaveButton" Content="Save full CSV…" MinWidth="112" Margin="8,0,0,0"
+                            IsEnabled="False" Click="OnSaveCsv" ToolTip="Creates a new file; existing files cannot be overwritten." />
+                    <CheckBox x:Name="WelchTwinCheck" Content="Offline Twin" IsChecked="True" Margin="12,0,0,0" VerticalAlignment="Center" />
+                    <CheckBox x:Name="WelchFaultCheck" Content="Course Fault" IsChecked="False" Margin="8,0,0,0" VerticalAlignment="Center" />
+                    <Button Content="IEEE Spectral Audit (Z3)" MinWidth="140" Margin="8,0,0,0" Click="OnRunWelchAuditZ3" />
+                    <Button Content="Multitaper DPSS · SCD (AC2)" MinWidth="165" Margin="8,0,0,0" Click="OnRunWelchAc2Dpss" />
+                </WrapPanel>
+            </StackPanel>
+        </Border>
+        <Border DockPanel.Dock="Bottom" Padding="10,6" Background="{DynamicResource Brush.Surface}"
+                BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,1,0,0">
+            <TextBlock x:Name="HintText" TextWrapping="Wrap" Foreground="{DynamicResource Brush.Text}" />
+        </Border>
+        <Grid Margin="10,8,10,10">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <TextBlock Text="One-sided density · dB chart is display-only, floored at −300 dB · CSV keeps all linear bins including zero"
+                       TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextDim}" />
+            <charting:SimpleLineChart x:Name="PsdChart" Grid.Row="1" MinHeight="180" Margin="0,4,0,0" />
+            <charting:ZoomToolbar x:Name="PsdZoomBar" Grid.Row="1" HorizontalAlignment="Right"
+                                  VerticalAlignment="Top" Margin="0,12,8,0" />
+            <TextBlock x:Name="StatsText" Grid.Row="2" TextWrapping="Wrap" Margin="0,6,0,0"
+                       FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource Brush.TextDim}"
+                       Text="No PSD computed yet." />
+        </Grid>
+    </DockPanel>
+</Window>

@@ -1,0 +1,221 @@
+<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.DigitalScopeWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting"
+        Title="Digital Output — hardware PWM rack (ENF board)"
+        Width="1280" Height="800" MinWidth="1024" MinHeight="640"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="True"
+        Style="{DynamicResource WindowStyle}">
+    <!-- R148 (his order: «تستی و شبیه‌سازها رو حذف کن»): this instrument
+         drives the BOARD's HARDWARE PWM outputs (SET_PWM 0x19) — the rack
+         is built from the board's own v2 descriptor (GET_INFO tag 0x42),
+         never from an assumed pin map. No board (or a pre-R148 flash):
+         the rack shows the ASSUMED EWB-NANO-FULL V6 table with Apply
+         locked — designing and previewing still work, nothing reaches a
+         wire. The chart is the DigitalLaneChart façade showing the
+         PREVIEW rendered from the exact PSC/ARR/CCR integers that will
+         play; the text readout under each output shows the board's own
+         echoed integers after an apply (the request is never displayed
+         as the truth). -->
+    <DockPanel Margin="10">
+
+        <!-- ======================= Hardware command row ======================= -->
+        <GroupBox DockPanel.Dock="Top" Header="PWM OUTPUTS — HARDWARE (STM32H743 TIMERS)">
+          <StackPanel>
+            <WrapPanel>
+                <Button x:Name="ApplyAllButton" Content="Apply all" MinWidth="88"
+                        Click="OnApplyAll"
+                        ToolTip="Send every output's plan to the board (SET_PWM): enabled outputs RUN with the solved PSC/ARR/CCR, disabled ones park. Each echo is verified; the readout under an output shows what the board says it runs." />
+                <Button x:Name="StopAllButton" Content="Stop all" MinWidth="80" Margin="8,0,0,0"
+                        Click="OnStopAll"
+                        ToolTip="Park every output (each pin returns to its idle level; a timer keeps running only while one of its outputs runs)." />
+                <!-- R158: the rack survives the window (a text file he can read) -->
+                <Button x:Name="SaveRackButton" Content="Save rack…" MinWidth="96" Margin="8,0,0,0" Click="OnSaveRack"
+                        ToolTip="Write the whole rack — every row's duty, inversion, enable and pattern (shape, table, formula or UART text) — to a .rack text file that finds the same pins on the next board." />
+                <Button x:Name="PlanButton" Content="Plan…" MinWidth="72" Margin="4,0,0,0" Click="OnExportPlan"
+                        ToolTip="Export the COMPUTED plan as text: every timer's PSC/ARR (with the real frequency and its error) and every pin's duty, CCR, polarity, inversion, pattern size and dead time — the same numbers Apply sends. Also copied to the clipboard." />
+                <Button x:Name="CopyPlanButton" Content="Copy" MinWidth="58" Margin="4,0,0,0" Click="OnCopyPlan"
+                        ToolTip="Copy the computed plan to the clipboard (no dialog)." />
+                <Button x:Name="OpenRackButton" Content="Open rack…" MinWidth="96" Margin="4,0,0,0" Click="OnOpenRack"
+                        ToolTip="Load a .rack file. Rows are matched by TIMER + CHANNEL + POLARITY; a row this board does not have is reported and skipped, and a file this build does not understand is refused whole." />
+                <TextBlock Text="Board COM:" VerticalAlignment="Center" Margin="8,0,4,0" />
+                <TextBox x:Name="BoardPortBox" Width="72" VerticalAlignment="Center"
+                         ToolTip="Board command port, separate from the terminal. Enter the COM name from Windows Device Manager, then press Use port. When this port appears, automatic opening sends the existing STOP and SET_NET handshake; it does not start an output." />
+                <Button x:Name="BoardPortUseButton" Content="Use port" Margin="4,0,0,0" Click="OnUseBoardPort"
+                        ToolTip="Update the app's shared board COM port. An active session is never replaced automatically." />
+                <Button x:Name="RefreshButton" Content="Refresh board" MinWidth="102" Margin="8,0,0,0"
+                        Click="OnRefreshBoard"
+                        ToolTip="Open or retry the shared board session, then use its PWM descriptor. This does not apply outputs." />
+
+                <TextBlock Text="Preview:" VerticalAlignment="Center" Margin="18,0,6,0" />
+                <ComboBox x:Name="PeriodsCombo" MinWidth="108" SelectedIndex="1" SelectionChanged="OnPeriodsChanged"
+                          ToolTip="How many full repeats of the slowest signal the drawing shows at once. 1 = one single cycle, big and clear (best for checking dead-time and edge timing). More periods = a wider view, good for checking how channels line up. This changes ONLY the drawing — never what goes to the board.">
+                    <ComboBoxItem Content="1 period" />
+                    <ComboBoxItem Content="2 periods" />
+                    <ComboBoxItem Content="4 periods" />
+                    <ComboBoxItem Content="8 periods" />
+                    <ComboBoxItem Content="16 periods" />
+                </ComboBox>
+                <CheckBox x:Name="Aa3TwinCheck" Content="Offline Twin" IsChecked="True" VerticalAlignment="Center" Margin="10,0,0,0" />
+                <CheckBox x:Name="Aa3FaultCheck" Content="Fault" VerticalAlignment="Center" Margin="6,0,0,0" />
+                <Button Content="IEEE 181 PWM Twin (AA3)" MinHeight="26" Padding="8,0" Margin="8,0,0,0" Click="OnRunDsoAa3Twin"
+                        Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+
+                <CheckBox x:Name="MarkerCheck" Content="Markers A/B" VerticalAlignment="Center" Margin="18,0,0,0"
+                          Checked="OnMarkersChanged" Unchecked="OnMarkersChanged"
+                          ToolTip="Two draggable time markers over the preview (the Logic Analyzer's measure idiom): Δt and 1/Δt read out below." />
+                <TextBlock x:Name="MarkerText" VerticalAlignment="Center" Margin="10,0,0,0"
+                           FontFamily="Consolas" FontSize="11.5"
+                           Foreground="{DynamicResource Brush.Text}" />
+                <TextBlock x:Name="PreviewFacts" Margin="10,0,0,0" VerticalAlignment="Center"
+                           FontFamily="Consolas" FontSize="10.5"
+                           Foreground="{DynamicResource Brush.TextDim}"
+                           ToolTip="Exactly what the preview drew: repeats x design unit = window, the span, the integer sample step and the point count." />
+                <TextBlock x:Name="PreviewNote" Margin="10,0,0,0" VerticalAlignment="Center"
+                           FontSize="10.5" TextWrapping="Wrap" MaxWidth="620"
+                           Foreground="{DynamicResource Brush.Warning}" Visibility="Collapsed" />
+            </WrapPanel>
+
+            <TextBlock x:Name="BoardText" Margin="0,6,0,0" FontFamily="Consolas" FontSize="11.5"
+                       Foreground="{DynamicResource Brush.Text}" />
+            <TextBlock x:Name="HintText" Margin="0,2,0,0"
+                       FontSize="11" TextWrapping="Wrap"
+                       Foreground="{DynamicResource Brush.TextDim}" />
+          </StackPanel>
+        </GroupBox>
+
+        <!-- R69: the rack panel docks to any side; the chart owns the rest. -->
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,8">
+            <Button x:Name="LanesPanelToggle" MinWidth="106" MinHeight="34" Click="OnToggleLanesPanel"
+                    Content="&#9776; Rack" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}"
+                    ToolTip="Show / hide the PWM rack panel." />
+            <TextBlock Text="Dock:" VerticalAlignment="Center" Margin="12,0,4,0"
+                       Foreground="{DynamicResource Brush.TextDim}" />
+            <Button x:Name="LanesDockLeftButton" MinWidth="38" MinHeight="34" Click="OnDockLanesLeft"
+                    Content="&#9664;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}" ToolTip="Dock the rack panel LEFT" />
+            <Button x:Name="LanesDockRightButton" MinWidth="38" MinHeight="34" Margin="3,0,0,0" Click="OnDockLanesRight"
+                    Content="&#9654;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}" ToolTip="Dock the rack panel RIGHT" />
+            <Button x:Name="LanesDockTopButton" MinWidth="38" MinHeight="34" Margin="3,0,0,0" Click="OnDockLanesTop"
+                    Content="&#9650;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}" ToolTip="Dock the rack panel TOP" />
+            <Button x:Name="LanesDockBottomButton" MinWidth="38" MinHeight="34" Margin="3,0,0,0" Click="OnDockLanesBottom"
+                    Content="&#9660;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}" ToolTip="Dock the rack panel BOTTOM" />
+        </StackPanel>
+
+        <!-- ======================= Status ======================= -->
+        <GroupBox DockPanel.Dock="Bottom" Header="STATUS" Margin="0,10,0,0">
+            <StackPanel>
+                <TextBlock x:Name="StatusText" FontFamily="Consolas" FontSize="11.5" />
+                <TextBlock TextWrapping="Wrap" FontSize="11" Margin="0,6,0,0"
+                           Foreground="{DynamicResource Brush.TextDim}"
+                           Text="The preview is rendered from the exact register integers that will play (PSC/ARR/CCR + the DTG byte), at the timer clock — what it shows is what the pins do, and the oscilloscope's ADC channels (PF7/PA6/PA3) let you verify any output with a jumper wire. A timer's frequency is SHARED by its outputs (one PSC/ARR); each output owns its duty and polarity. Outputs power up parked; Apply all runs the enabled ones." />
+            </StackPanel>
+        </GroupBox>
+
+        <!-- ======================= R69: rack panel + chart in a 5x5 dock grid =======================
+             [dockL][splitL][FILL][splitR][dockR] x [dockT][splitT][FILL][splitB][dockB];
+             the chart is ALWAYS the centre cell; the rack editors dock to any side. -->
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition x:Name="DockLeftCol" Width="392" />   <!-- R156: the dock hosts the motor tabs too -->
+                <ColumnDefinition x:Name="DockLeftSplitCol" Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition x:Name="DockRightSplitCol" Width="0" />
+                <ColumnDefinition x:Name="DockRightCol" Width="0" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition x:Name="DockTopRow" Height="0" />
+                <RowDefinition x:Name="DockTopSplitRow" Height="0" />
+                <RowDefinition Height="*" />
+                <RowDefinition x:Name="DockBottomSplitRow" Height="0" />
+                <RowDefinition x:Name="DockBottomRow" Height="0" />
+            </Grid.RowDefinitions>
+
+            <!-- The PWM rack (timer groups + output rows built in code
+                 from the board's descriptor), dockable + resizable -->
+            <!-- R156 (his order: the top expander was the wrong home): the LEFT
+                 dock is a NOTEBOOK — the timers keep their tab, and servo / DC /
+                 stepper get their own tabs beside it, the way the scope's right
+                 dock stacks its tools. Nothing opens above the chart any more. -->
+            <Border x:Name="LanesPanel" Grid.Row="2" Grid.Column="0" Margin="0,10,0,0"
+                    Background="#FF232329" BorderBrush="#FF3A3A42" BorderThickness="1"
+                    CornerRadius="3" Visibility="Visible">
+                <DockPanel>
+                    <Border DockPanel.Dock="Bottom" BorderThickness="0,1,0,0" BorderBrush="#FF3A3A42">
+                        <StackPanel Margin="6,5,6,6">
+                            <TextBlock x:Name="MotorHeader" FontFamily="Consolas" FontSize="11"
+                                       TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextDim}"
+                                       Text="MOTORS — outputs are shared with the rack; a claimed pin shows as locked" />
+                            <TextBox x:Name="DryRunBox" Visibility="Collapsed" IsReadOnly="True"
+                                     FontFamily="Consolas" FontSize="11" Margin="0,4,0,0" MaxHeight="118"
+                                     Background="{DynamicResource Brush.Surface}"
+                                     Foreground="{DynamicResource Brush.Text}"
+                                     BorderBrush="{DynamicResource Brush.Border}"
+                                     TextWrapping="Wrap" AcceptsReturn="True"
+                                     VerticalScrollBarVisibility="Auto"
+                                     ToolTip="The dry-run plan: every PSC/ARR/CCR the board WOULD receive, the real frequency it would play, and the pattern table's pulse count. Computed with no board and no wire." />
+                        </StackPanel>
+                    </Border>
+                    <TabControl x:Name="LaneDock" Margin="0" SelectionChanged="OnLaneDockSelectionChanged">
+                        <TabItem Header="Rack">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                <StackPanel x:Name="LanePanel" Margin="6" />
+                            </ScrollViewer>
+                        </TabItem>
+                        <TabItem Header="Servo" ToolTip="Up to five servos on the rack's PWM outputs: 50 Hz frame, 500–2500 µs, the duty is the angle — no DMA needed.">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                <ContentControl x:Name="MotorServoHost" Margin="6,4,6,6" />
+                            </ScrollViewer>
+                        </TabItem>
+                        <TabItem Header="DC" ToolTip="DC motor: PWM duty + a DIR pin, an S-curve ramp, an honest stall-current estimate (Vs / R / Kv).">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                <ContentControl x:Name="MotorDcHost" Margin="6,4,6,6" />
+                            </ScrollViewer>
+                        </TabItem>
+                        <TabItem Header="Stepper" ToolTip="Stepper: STEP/DIR on a driver, or 4/5-wire host-clocked phases (the honest 400 step/s ceiling).">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                <ContentControl x:Name="MotorStepperHost" Margin="6,4,6,6" />
+                            </ScrollViewer>
+                        </TabItem>
+                        <TabItem Header="Encoders" ToolTip="Hardware Timer + DMA Protocol Encoders (UART, Modbus, LIN, 1-Wire, NEC IR, Manchester, CAN, I2C, SMBus, SPI, I2S) with 1x / Nx / ∞ repeat modes and 64-command TX queue.">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                <ContentControl x:Name="ProtocolEncoderHost" Margin="6,4,6,6" />
+                            </ScrollViewer>
+                        </TabItem>
+                    </TabControl>
+                </DockPanel>
+            </Border>
+            <GridSplitter x:Name="LanesSplitter" Grid.Row="2" Grid.Column="1" Width="4" Margin="2,10,2,0"
+                          HorizontalAlignment="Center" VerticalAlignment="Stretch"
+                          Background="#FF3A3A42" />
+
+            <!-- ======================= Preview chart (always the centre cell) ======================= -->
+            <Grid Grid.Row="2" Grid.Column="2">
+                <!-- Rack/motor preview keeps its own retained capture and view. -->
+                <!-- R677: OUR ENGINE, NOT THE VENDOR'S. The rack, servo,
+                     DC and stepper previews all land on this one chart,
+                     and it is not a real-time surface, which is why the
+                     owner named it as the first window of the new phase.
+                     NativeDigitalLaneChart is API-compatible over the 24
+                     members this window calls, so the code-behind below
+                     is untouched; the centre dashed loop marks and the
+                     END-OF-DATA marker he named by hand are engine
+                     geometry now (NativeLaneMarks) rather than retained
+                     SciChart annotations. -->
+                <charting:NativeDigitalLaneChart x:Name="LaneChart" />
+                <!-- R66/R238: Rack chart navigation (the Y view scrolls). -->
+                <charting:ZoomToolbar x:Name="LaneZoomBar" HorizontalAlignment="Right"
+                                      VerticalAlignment="Top" Margin="0,8,8,0"
+                                      VerticalPanEnabled="True" />
+
+                <!-- Encoder preview owns a separate chart: protocol guides,
+                     compact lanes and its zoom can never overwrite Rack data. -->
+                <charting:NativeDigitalLaneChart x:Name="EncoderChart" Visibility="Collapsed" />
+                <charting:ZoomToolbar x:Name="EncoderZoomBar" HorizontalAlignment="Right"
+                                      VerticalAlignment="Top" Margin="0,8,8,0"
+                                      VerticalPanEnabled="True" Visibility="Collapsed" />
+            </Grid>
+        </Grid>
+
+    </DockPanel>
+</Window>

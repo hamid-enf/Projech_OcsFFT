@@ -1,0 +1,290 @@
+# =====================================================================
+# ENF OcsFFT — CI: build of record + Core self-test
+# =====================================================================
+# WHY THIS EXISTS (R588)
+#   The agent sandbox has no C# compiler. For ~50 rounds that meant every
+#   self-test witness was written BLIND, its expected value guessed, and
+#   the owner's bench was the first compiler the code ever met. Runs came
+#   back 6283/8, 6288/3, 6289/2, 6325/2, 6336/2 — and the round after each
+#   was spent repairing the agent's own wrong witnesses, not the product.
+#   This workflow moves the compiler into the loop.
+#
+#   It supersedes tools/ci/console-selftest.yml (R279), which was never
+#   activated and is pinned to a long-dead branch. Differences:
+#     * builds the WHOLE solution (the WPF App included — where ENF's
+#       real build breaks have come from), not only the test project
+#     * adds a 1x-cost Linux leg: static battery + firmware C + mirrors
+#     * pins numpy/scipy — their absence is what made static_checks.py
+#       report 4 FALSE failures in earlier sessions ("542/543", "538/543")
+#     * publishes verdicts to ci/* branches so they are readable with a
+#       plain `git fetch`, with no Actions UI and no Actions API token
+#
+# ---------------------------------------------------------------------
+# ACTIVATION — one time, by the repo owner (the agent token is not
+# allowed to write .github/workflows/):
+#
+#     git pull
+#     mkdir -p .github/workflows
+#     cp tools/ci/build-and-selftest.yml .github/workflows/
+#     git add .github/workflows/build-and-selftest.yml
+#     git commit -m "ci: activate build + self-test"
+#     git push
+#
+# After that, every push self-verifies. Read the verdict with:
+#     git fetch origin ci/selftest && git show origin/ci/selftest:report/summary.md
+#     git fetch origin ci/static   && git show origin/ci/static:report/summary.md
+#
+# COST (private repo): Windows runners bill at a 2x minute multiplier;
+# the Linux leg is 1x and catches static/firmware/mirror regressions on
+# its own. `concurrency` cancels superseded runs so a branch never pays
+# twice for a head that already moved.
+# =====================================================================
+
+name: build-and-selftest
+
+on:
+  push:
+  workflow_dispatch:
+    inputs:
+      net10:
+        description: 'Also build the net10.0-windows leg (EnableNet10=true)'
+        type: boolean
+        default: false
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write     # the ci/* report branches
+
+jobs:
+  # -------------------------------------------------------------------
+  # The compiler of record.
+  # -------------------------------------------------------------------
+  windows-build-and-selftest:
+    name: Windows — solution build + Core self-test
+    runs-on: windows-latest
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+          # net472 targeting packs ship with the windows-latest image.
+
+      - name: Build solution (net472)
+        id: build
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          dotnet build OcsFFT_Solution\OcsFFT.sln -c Debug `
+            -p:ContinuousIntegrationBuild=true -v minimal `
+            2>&1 | Tee-Object -FilePath build-log.txt
+          exit $LASTEXITCODE
+
+      - name: Run Core self-test
+        id: suite
+        if: steps.build.outcome == 'success'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          dotnet run --project OcsFFT_Solution\tests\OcsFFT.Core.Tests `
+            -c Debug --no-build 2>&1 | Tee-Object -FilePath console-log.txt
+          exit $LASTEXITCODE
+
+      - name: Publish the verdict to ci/selftest
+        if: always()
+        shell: pwsh
+        env:
+          BUILD_OUTCOME: ${{ steps.build.outcome }}
+          SUITE_OUTCOME: ${{ steps.suite.outcome }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $report = @("# Build + self-test verdict", "")
+          $report += "- commit: ``$env:GITHUB_SHA``"
+          $report += "- branch: ``$env:GITHUB_REF_NAME``"
+          $report += "- run: #$env:GITHUB_RUN_NUMBER"
+          $report += "- build: **$env:BUILD_OUTCOME**"
+          $report += "- self-test: **$env:SUITE_OUTCOME**"
+          $report += ""
+
+          if (Test-Path build-log.txt) {
+            $errs = Select-String -Path build-log.txt -Pattern 'error [A-Z]+\d+' |
+                    ForEach-Object { $_.Line.Trim() } | Select-Object -Unique
+            if ($errs) {
+              $report += "## Compiler errors"; $report += ""; $report += '```'
+              $report += $errs; $report += '```'; $report += ""
+            }
+          }
+
+          if (Test-Path console-log.txt) {
+            # R589: the self-test writes through Console.Write with NO newlines,
+            # so the whole run arrives as ONE enormous line. Run #1's line-based
+            # parsing therefore swallowed the entire log into "build tag:" and
+            # printed "none - Failed: 0" while a real failure sat buried in it.
+            # Parse the RAW text with regexes instead -- newline-independent.
+            $raw = Get-Content console-log.txt -Raw
+
+            $tag = ""
+            $m = [regex]::Match($raw, 'ENF OcsFFT[^\r\n]{0,120}?build R[0-9.]+[^\r\n]{0,40}')
+            if ($m.Success) { $tag = $m.Value.Trim() }
+
+            $counts = [regex]::Matches($raw, 'Passed:\s*(\d+)\s+Failed:\s*(\d+)')
+            $core = ""; $final = ""
+            if ($counts.Count -ge 1) { $core  = $counts[0].Value }
+            if ($counts.Count -ge 1) { $final = $counts[$counts.Count - 1].Value }
+            $failTotal = -1
+            if ($counts.Count -ge 1) { $failTotal = [int]$counts[$counts.Count - 1].Groups[2].Value }
+
+            $report += "## Self-test"; $report += ""
+            $report += "- build tag: ``$tag``"
+            $report += "- core:         ``$core``"
+            $report += "- runner total: ``$final``"
+            $report += ""
+
+            # Every [FAIL] with the text that follows it, wherever it sits.
+            $fails = [regex]::Matches($raw, '\[FAIL\](?:(?!\[PASS\]|\[FAIL\]).){0,400}',
+                      [System.Text.RegularExpressions.RegexOptions]::Singleline)
+            $report += "## FAILURES (the block to paste back)"; $report += ""
+            $report += '```'
+            if ($fails.Count -gt 0) {
+              foreach ($f in $fails) { $report += ($f.Value -replace '\s+', ' ').Trim() }
+            } elseif ($failTotal -eq 0) {
+              $report += "none - Failed: 0"
+            } else {
+              $report += "Failed: $failTotal reported, but no [FAIL] marker was found - read console-log.txt"
+            }
+            $report += '```'
+            $report += ""
+            $report += "_(full untruncated log: report/console-log.txt on this branch)_"
+          } else {
+            $report += "_No self-test log — the build did not get that far._"
+          }
+
+          Set-Content -Path summary.md -Value ($report -join "`n")
+
+          git config user.name  "ci-build-selftest"
+          git config user.email "actions@users.noreply.github.com"
+          git switch --orphan ci/selftest
+          New-Item -ItemType Directory -Force report | Out-Null
+          Copy-Item summary.md report\summary.md
+          if (Test-Path console-log.txt) { Copy-Item console-log.txt report\console-log.txt }
+          if (Test-Path build-log.txt)   { Copy-Item build-log.txt   report\build-log.txt }
+          git add report
+          git commit -m "build=$env:BUILD_OUTCOME selftest=$env:SUITE_OUTCOME @ $env:GITHUB_SHA"
+          git push origin HEAD:ci/selftest --force
+
+      - name: Fail honestly
+        if: steps.build.outcome != 'success' || steps.suite.outcome != 'success'
+        run: exit 1
+
+  # -------------------------------------------------------------------
+  # Opt-in: the net10.0-windows dual build (doubles the Windows minutes).
+  # -------------------------------------------------------------------
+  windows-net10:
+    name: Windows — net10.0 dual build (opt-in)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.net10 }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - name: Build solution (net472 + net10.0-windows)
+        run: >
+          dotnet build OcsFFT_Solution\OcsFFT.sln -c Debug
+          -p:EnableNet10=true -p:ContinuousIntegrationBuild=true -v minimal
+
+  # -------------------------------------------------------------------
+  # The cheap leg (1x): everything that needs no C# compiler.
+  # -------------------------------------------------------------------
+  linux-static-and-firmware:
+    name: Linux — static battery + firmware C
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install mirror dependencies
+        # R588: mirror_r274 / r277 / r278 import NumPy+SciPy. Without them
+        # static_checks.py reports 4 FALSE failures — that is exactly what
+        # the "542/543" and "538/543" runs of earlier sessions really were.
+        run: python -m pip install --quiet numpy scipy
+
+      - name: Static checks battery
+        id: static
+        continue-on-error: true
+        run: python tools/static_checks.py 2>&1 | tee static-log.txt
+
+      - name: Checkout verifier
+        id: verify
+        continue-on-error: true
+        run: python tools/verify_checkout.py 2>&1 | tee verify-log.txt
+
+      - name: Ledger consistency
+        id: ledger
+        continue-on-error: true
+        run: python tools/ledger_check.py 2>&1 | tee ledger-log.txt
+
+      - name: Firmware C tests (host + port stub)
+        id: firmware
+        continue-on-error: true
+        run: sh firmware/enf/tests/run.sh 2>&1 | tee firmware-log.txt
+
+      - name: Publish the verdict to ci/static
+        if: always()
+        env:
+          S: ${{ steps.static.outcome }}
+          V: ${{ steps.verify.outcome }}
+          L: ${{ steps.ledger.outcome }}
+          F: ${{ steps.firmware.outcome }}
+        run: |
+          set -e
+          {
+            echo "# Static + firmware verdict"
+            echo
+            echo "- commit: \`$GITHUB_SHA\`"
+            echo "- branch: \`$GITHUB_REF_NAME\`"
+            echo "- run: #$GITHUB_RUN_NUMBER"
+            echo
+            echo "| check | outcome | result |"
+            echo "|---|---|---|"
+            echo "| static_checks.py | $S | $(grep -E '^RESULT:' static-log.txt   | tail -1) |"
+            echo "| verify_checkout.py | $V | $(grep -E '^VERDICT:' verify-log.txt | tail -1) |"
+            echo "| ledger_check.py | $L | $(head -1 ledger-log.txt | tr '|' '/') |"
+            echo "| firmware C | $F | $(grep -E '[0-9]+/[0-9]+' firmware-log.txt | tail -1) |"
+            echo
+            if grep -q '^\[FAIL\]' static-log.txt 2>/dev/null; then
+              echo "## Static failures"; echo; echo '```'
+              grep -A2 '^\[FAIL\]' static-log.txt; echo '```'
+            fi
+          } > summary.md
+
+          git config user.name  "ci-static"
+          git config user.email "actions@users.noreply.github.com"
+          git switch --orphan ci/static
+          mkdir -p report
+          cp summary.md report/summary.md
+          for f in static-log.txt verify-log.txt ledger-log.txt firmware-log.txt; do
+            [ -f "$f" ] && cp "$f" report/ || true
+          done
+          git add report
+          git commit -m "static=$S verify=$V ledger=$L firmware=$F @ $GITHUB_SHA"
+          git push origin HEAD:ci/static --force
+
+      - name: Fail honestly
+        if: steps.static.outcome != 'success' || steps.verify.outcome != 'success' || steps.ledger.outcome != 'success' || steps.firmware.outcome != 'success'
+        run: exit 1

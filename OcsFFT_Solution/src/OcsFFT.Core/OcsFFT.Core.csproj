@@ -1,0 +1,56 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- R282at-B38 (migration stage A, default-OFF by design): the net10.0
+         pilot is EXPLICIT — `dotnet build -p:EnableNet10=true` — so the
+         everyday VS flow (net472 only, zero package restores) is untouched.
+         Stage B flips the default. -->
+    <TargetFrameworks Condition="'$(EnableNet10)' == 'true'">net472;net10.0</TargetFrameworks>
+    <TargetFrameworks Condition="'$(EnableNet10)' != 'true'">net472</TargetFrameworks>
+    <RootNamespace>Enf.OcsFFT.Core</RootNamespace>
+    <AssemblyName>Enf.OcsFFT.Core</AssemblyName>
+    <LangVersion>7.3</LangVersion>
+    <Deterministic>true</Deterministic>
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+    <Company>ENF</Company>
+    <Product>ENF Instrument Studio</Product>
+    <Copyright>Copyright © ENF 2026</Copyright>
+    <Version>0.1.0</Version>
+    <AssemblyTitle>ENF Instrument Studio — Core (models, codec, buffers, config)</AssemblyTitle>
+    <Description>Layered core of the ENF Instrument Studio serial console / oscilloscope / FFT analyzer. No WPF, no serial hardware — fully unit-testable.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- JavaScriptSerializer (built into .NET Framework) — zero NuGet dependencies by design. -->
+    <Reference Include="System.Web.Extensions" Condition="'$(TargetFramework)' == 'net472'" />
+    <!-- Exact clock-grid boundaries use the framework's in-box BigInteger. -->
+    <Reference Include="System.Numerics" Condition="'$(TargetFramework)' == 'net472'" />
+    <!-- XLSX offline exporter uses the Framework ZIP/XML APIs, no NuGet dependency. -->
+    <Reference Include="System.IO.Compression" Condition="'$(TargetFramework)' == 'net472'" />
+    <Reference Include="System.IO.Compression.FileSystem" Condition="'$(TargetFramework)' == 'net472'" />
+    <Reference Include="System.Xml" Condition="'$(TargetFramework)' == 'net472'" />
+    <!-- R282at-B34: the host identity line's WMI sweep (the Claude report's
+         D4 — the startup log names the GPU/driver it runs on). -->
+    <Reference Include="System.Management" Condition="'$(TargetFramework)' == 'net472'" />
+    <!-- R282at-B38: on net10.0 the WMI sweep rides the System.Management
+         package (in-box only on Framework; the zero-NuGet law was a net472
+         law — docs/MIGRATION_NET10.md). -->
+    <PackageReference Include="System.Management" Version="9.0.0" Condition="'$(TargetFramework)' == 'net10.0'" />
+    <!-- R178 (E3.7): CSharpCodeProvider — the in-box runtime compiler the
+         Script Lab uses (C# 5). Still zero NuGet: this is a framework
+         assembly (GAC). -->
+    <Reference Include="Microsoft.CSharp" Condition="'$(TargetFramework)' == 'net472'" />   <!-- net10: dynamic binding ships in the shared framework -->
+    <!-- LX-22: DPAPI ProtectedData for local API key encryption (in-box net472). -->
+    <Reference Include="System.Security" Condition="'$(TargetFramework)' == 'net472'" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- R111 (A2): the golden capture corpus — data fixtures riding the build
+         output (flattened into GoldenCaptures/); the self-test also knows how
+         to find the source-tree copy when run from bin. -->
+    <Content Include="SelfTest\GoldenCaptures\**\*.*"
+             CopyToOutputDirectory="PreserveNewest"
+             Link="GoldenCaptures\%(Filename)%(Extension)" />
+  </ItemGroup>
+
+</Project>

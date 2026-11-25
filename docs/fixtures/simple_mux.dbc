@@ -1,0 +1,10 @@
+VERSION ""
+NS_ :
+BS_:
+BU_: E
+BO_ 16 SimpleMux: 3 E
+ SG_ First m1 : 8|8@1+ (1,0) [0|255] "" E
+ SG_ Second m2 : 8|8@1+ (1,0) [0|255] "" E
+ SG_ Common : 16|8@1+ (1,0) [0|255] "" E
+ SG_ Mode M : 0|4@1+ (1,0) [0|15] "" E
+VAL_ 16 First 42 "forty-two" ;

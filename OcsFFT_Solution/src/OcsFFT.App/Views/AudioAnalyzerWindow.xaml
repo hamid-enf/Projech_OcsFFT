@@ -1,0 +1,277 @@
+<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.AudioAnalyzerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting"
+        Title="Audio Analyzer — octave bands · A/C/Z weighting"
+        Width="1040" Height="660" MinWidth="900" MinHeight="560"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="True"
+        Style="{DynamicResource WindowStyle}">
+    <!-- R149 (E4.5, the Audio pack UI): the sound-meter workbench — load a
+         channel (.enfcap), pick the band set (1/1 or 1/3 octave, IEC 61260
+         base-10) and the weighting (Z/A/C, IEC 61672-1), read the band
+         bars. The Y axis is dB re 1 V RMS — an ELECTRICAL reference; an
+         acoustic dB(SPL) needs a microphone calibration (a settings pane
+         later, not a hidden constant). Out-of-band energy (DC · Nyquist ·
+         beyond-range) draws as a gray bar and reads in the READOUT —
+         reported, never dropped; the energy check shows the Parseval
+         identity live (in-band² + out-of-band² = the capture's RMS²). -->
+    <DockPanel Margin="10">
+
+        <TextBlock x:Name="StatusText" DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,8"
+                   Text="Load a sound channel (.enfcap), then Analyze — the octave bands render as bars." />
+
+        <GroupBox DockPanel.Dock="Top" Header="SOUND CHANNEL — the capture to analyze">
+            <StackPanel Orientation="Horizontal" Margin="4">
+                <Button Content="Load channel…" MinWidth="104" MinHeight="26" VerticalAlignment="Center" Click="OnLoadChannel"
+                        ToolTip="ENF capture (*.enfcap). Levels read in the capture's own unit (volts for an electrical tap)." />
+                <CheckBox x:Name="AudTwinCheck" Content="Offline Twin" IsChecked="True" Margin="10,0,0,0" VerticalAlignment="Center" />
+                <CheckBox x:Name="AudFaultCheck" Content="Course Fault" IsChecked="False" Margin="6,0,0,0" VerticalAlignment="Center" />
+                <Button Content="INA128 DRL + Bearing BPFO (Z3)" MinHeight="26" Padding="8,2" Margin="8,0,0,0" VerticalAlignment="Center" Click="OnRunAudioBiomedZ3" />
+                <Button Content="ECG Pan-Tompkins · BS.1770 (AB2)" MinHeight="26" Padding="8,2" Margin="6,0,0,0" VerticalAlignment="Center" Click="OnRunAudAb2Biomed" />
+                <TextBlock x:Name="SourceStat" VerticalAlignment="Center" Margin="10,0,0,0" FontSize="11"
+                           Foreground="{DynamicResource Brush.TextDim}" Text="—" />
+            </StackPanel>
+        </GroupBox>
+
+        <!-- The layout fix (R202b): with five Top-docked tool panels the
+             stack ate ~550 px of a 660 px window — the tail panels fell
+             off-screen and the results area was crushed. The tool panels
+             now scroll AS ONE STACK: every panel keeps its natural
+             height (nothing shrinks), and the results area keeps the
+             rest. The sound-channel loader stays pinned above it. -->
+        <ScrollViewer DockPanel.Dock="Top" MaxHeight="300" VerticalScrollBarVisibility="Auto">
+            <StackPanel>
+        <GroupBox Margin="0,8,0,0"
+                  Header="ANALYSIS — IEC 61260 base-10 fractional octaves (CPB) · weighting IEC 61672-1">
+            <StackPanel Orientation="Horizontal" Margin="4">
+                <TextBlock Text="bands:" VerticalAlignment="Center" FontSize="11"
+                           Foreground="{DynamicResource Brush.TextDim}" />
+                <ComboBox x:Name="FractionCombo" MinWidth="100" Margin="6,0,0,0" VerticalAlignment="Center"
+                          SelectedIndex="0" SelectionChanged="OnFractionChanged">
+                    <ComboBoxItem Content="1/1 octave" />
+                    <ComboBoxItem Content="1/3 octave" />
+                </ComboBox>
+                <TextBlock Text="weighting:" VerticalAlignment="Center" Margin="14,0,6,0" FontSize="11"
+                           Foreground="{DynamicResource Brush.TextDim}" />
+                <ComboBox x:Name="WeightingCombo" MinWidth="150" VerticalAlignment="Center"
+                          SelectedIndex="0" SelectionChanged="OnWeightingChanged">
+                    <ComboBoxItem Content="Z — flat" />
+                    <ComboBoxItem Content="A — IEC 61672-1" />
+                    <ComboBoxItem Content="C — IEC 61672-1" />
+                </ComboBox>
+                <TextBlock Text="range (Hz):" VerticalAlignment="Center" Margin="14,0,6,0" FontSize="11"
+                           Foreground="{DynamicResource Brush.TextDim}" />
+                <TextBox x:Name="MinBox" MinWidth="52" Text="20" VerticalAlignment="Center" />
+                <TextBlock Text="…" VerticalAlignment="Center" Margin="4,0,4,0"
+                           Foreground="{DynamicResource Brush.TextDim}" />
+                <TextBox x:Name="MaxBox" MinWidth="64" Text="20000" VerticalAlignment="Center" />
+                <Button x:Name="AnalyzeButton" Content="Analyze" MinWidth="96" MinHeight="26" Margin="14,0,0,0"
+                        VerticalAlignment="Center" Click="OnAnalyze"
+                        ToolTip="One FFT block — the largest power-of-two prefix of the capture; any remainder is reported in the status line, never silently dropped." />
+            </StackPanel>
+        </GroupBox>
+
+        <!-- R197 (the scan's B6): THE ROOM-ACOUSTICS METRICS — the
+             Schroeder family off an impulse response (REW/ARTA's
+             classic set): the backward energy integral, EDT, T30,
+             D/C50 and D/C80. An unreached fitting range is an HONEST
+             ABSENCE (—, never a clamped reading); zero late energy
+             reads an honest infinity. The demos are the self-test
+             constructions verbatim. -->
+        <GroupBox Margin="0,8,0,0"
+                  Header="ROOM ACOUSTICS (R197) — Schroeder · RT60/EDT · C50/C80">
+            <StackPanel Margin="4">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="impulse response:" VerticalAlignment="Center" FontSize="11"
+                               Foreground="{DynamicResource Brush.TextDim}" />
+                    <ComboBox x:Name="AcousticsDemoCombo" MinWidth="230" Margin="8,0,0,0" VerticalAlignment="Center"
+                              SelectedIndex="0"
+                              ToolTip="The demo impulse responses (the self-test constructions verbatim): the noise-free exponential (the closed-form anchor), the delta, the flat box.">
+                        <ComboBoxItem Content="Exponential decay τ = 50 ms" />
+                        <ComboBoxItem Content="Delta at 2.1 ms (direct only)" />
+                        <ComboBoxItem Content="Flat box — 100 samples" />
+                    </ComboBox>
+                    <Button Content="Compute acoustics" MinWidth="120" MinHeight="26" Margin="12,0,0,0"
+                            VerticalAlignment="Center" Click="OnComputeAcoustics"
+                            ToolTip="The Schroeder backward energy integral; EDT (6× the first -10 dB), T30 (2× the -5..-35 dB span), D/C50 and D/C80." />
+                </StackPanel>
+                <TextBlock x:Name="AcousticsText" FontFamily="Consolas" FontSize="11"
+                           TextWrapping="Wrap" Margin="0,6,0,0"
+                           Text="no acoustics yet — pick an impulse response and Compute." />
+            </StackPanel>
+        </GroupBox>
+
+        <!-- R201 (the B5 completion): THE STEPPED-DISTORTION CAMPAIGN —
+             THD vs frequency and vs level (the REW/ARTA stepped-sine
+             suite). The demo DUT is a memoryless cubic + a one-pole
+             lowpass; the measurement is the coherent lock-in (exact
+             Fourier sums, no window). A step whose harmonics all sit
+             above the Nyquist rate reads THD = — (an honest absence). -->
+        <GroupBox Margin="0,8,0,0"
+                  Header="DISTORTION SWEEP (R201) — stepped-sine THD vs frequency · level">
+            <StackPanel Margin="4">
+                <WrapPanel>
+                    <TextBlock Text="campaign:" VerticalAlignment="Center" FontSize="11" />
+                    <ComboBox x:Name="SweepModeCombo" MinWidth="330" Margin="8,0,0,0"
+                              VerticalAlignment="Center" SelectedIndex="0"
+                              ToolTip="The stepped-sine campaign over the demo DUT (a memoryless cubic a2=0.005 · a3=0.02 through a one-pole 5 kHz lowpass).">
+                        <ComboBoxItem Content="THD vs frequency — 41 log steps, 100 Hz .. 20 kHz @ 1.0 V" />
+                        <ComboBoxItem Content="THD vs level — 10 steps, 0.1 .. 1.0 V @ 1 kHz" />
+                    </ComboBox>
+                    <Button x:Name="RunSweepButton" Content="Run sweep" MinWidth="100"
+                            Margin="12,0,0,0" VerticalAlignment="Center"
+                            Click="OnRunDistortionSweep"
+                            ToolTip="Synthesize each step, pass the demo DUT, and measure the coherent lock-in THD (the settle prefix is sliced away)." />
+                    <Button Content="Save CSV…" MinWidth="100" Margin="8,0,0,0"
+                            VerticalAlignment="Center" Click="OnSaveDistortionCsv"
+                            ToolTip="Export every step (freq, level, DC, H1..H3, harmonics measured, THD %) as CSV with a BOM." />
+                </WrapPanel>
+                <Grid Margin="0,6,0,0">
+                    <charting:SimpleLineChart x:Name="SweepChart" Height="200" />
+                    <charting:ZoomToolbar x:Name="SweepZoomBar"
+                                          HorizontalAlignment="Right" VerticalAlignment="Top"
+                                          Margin="0,8,8,0" />
+                </Grid>
+                <TextBlock x:Name="SweepStatusText" FontFamily="Consolas" FontSize="10.5"
+                           TextWrapping="Wrap" Margin="0,6,0,0"
+                           Foreground="{DynamicResource Brush.TextDim}"
+                           Text="no sweep yet — pick a campaign and Run sweep." />
+            </StackPanel>
+        </GroupBox>
+
+        <!-- R204 (the B6 tail's last piece): THE RUB & BUZZ FAULT
+             DETECTOR — the production-line face (SoundCheck/Klippel):
+             the stepped sine, the harmonics at and above the 7th
+             referenced to H1. The clean driver shows an honest zero;
+             the buzz (a loose part) is the x^7 term; the rub (a coil
+             scrape) is deterministic noise gated at high excursion.
+             The steps whose 7th harmonic sits above the Nyquist rate
+             read — (an honest absence, never a faked number). HONEST
+             SCOPE: the demo DUTs are computed models; a real line
+             needs a real microphone and a limit file. -->
+        <GroupBox Margin="0,8,0,0"
+                  Header="RUB &amp; BUZZ (R204) — high-order harmonics (≥ 7th) vs frequency · the fault detector">
+            <StackPanel Margin="4">
+                <WrapPanel>
+                    <TextBlock Text="DUT:" VerticalAlignment="Center" FontSize="11"
+                               Foreground="{DynamicResource Brush.TextDim}" />
+                    <ComboBox x:Name="RbDutCombo" MinWidth="330" Margin="8,0,0,0"
+                              VerticalAlignment="Center" SelectedIndex="0"
+                              ToolTip="The demo DUTs (computed models): the buzz = a loose part (y = x + 10·x⁷ — exactly H1/H3/H5/H7), the clean = the R201 healthy cubic (no high harmonics: an honest zero), the rub = deterministic noise gated above 0.5 V (the coil scrape at high excursion).">
+                        <ComboBoxItem Content="Buzz — loose part (y = x + 10·x⁷)" />
+                        <ComboBoxItem Content="Clean woofer — the R201 cubic (honest zero)" />
+                        <ComboBoxItem Content="Rub — coil scrape (noise gated above 0.5 V)" />
+                    </ComboBox>
+                    <Button x:Name="RbRunButton" Content="Run R&amp;B" MinWidth="100"
+                            Margin="12,0,0,0" VerticalAlignment="Center"
+                            Click="OnRunRubBuzz"
+                            ToolTip="21 log steps 100 Hz .. 5 kHz @ 0.8 V, harmonics to the 24th (Nyquist-bounded): high ratio = sqrt(Σ Hk², k ≥ 7)/H1." />
+                </WrapPanel>
+                <Grid Margin="0,6,0,0">
+                    <charting:SimpleLineChart x:Name="RbChart" Height="180" />
+                    <charting:ZoomToolbar x:Name="RbZoomBar"
+                                          HorizontalAlignment="Right" VerticalAlignment="Top"
+                                          Margin="0,8,8,0" />
+                </Grid>
+                <TextBlock x:Name="RbStatusText" FontFamily="Consolas" FontSize="10.5"
+                           TextWrapping="Wrap" Margin="0,6,0,0"
+                           Foreground="{DynamicResource Brush.TextDim}"
+                           Text="no fault scan yet — pick a DUT and Run R&amp;B." />
+            </StackPanel>
+        </GroupBox>
+
+        <!-- R202 (the B6 tail): THE SPEECH TRANSMISSION INDEX — the
+             classical IEC 60268-16 modulation method over the MTF
+             (7 octave bands x 14 modulation frequencies). HONEST
+             SCOPE: the classical unweighted form; STIPA, the sex
+             weightings and the auditory-masking model are later
+             epochs. The demos are exact constructions. -->
+        <GroupBox Margin="0,8,0,0"
+                  Header="SPEECH INTELLIGIBILITY (R202) — STI · the classical modulation method">
+            <StackPanel Margin="4">
+                <WrapPanel>
+                    <TextBlock Text="channel:" VerticalAlignment="Center" FontSize="11" />
+                    <ComboBox x:Name="StiDemoCombo" MinWidth="240" Margin="8,0,0,0"
+                              VerticalAlignment="Center" SelectedIndex="0"
+                              ToolTip="The demo modulation transfer functions (exact constructions — a measured MTF needs the modulation transfer measurement, a later epoch).">
+                        <ComboBoxItem Content="Perfect channel — m = 0.99" />
+                        <ComboBoxItem Content="Uniform SNR +6 dB" />
+                        <ComboBoxItem Content="Uniform SNR 0 dB" />
+                        <ComboBoxItem Content="Uniform SNR −9 dB" />
+                        <ComboBoxItem Content="Dead channel — m → 0" />
+                        <ComboBoxItem Content="One broken band (4 kHz dead)" />
+                    </ComboBox>
+                    <Button x:Name="StiComputeButton" Content="Compute STI" MinWidth="100"
+                            Margin="12,0,0,0" VerticalAlignment="Center"
+                            Click="OnComputeSti"
+                            ToolTip="snr_eff = 10·log10(m/(1−m)); ti = (snr_eff+15)/30 clipped to [0,1]; the band index = the mean of 14 tis; STI = the mean of 7 bands." />
+                </WrapPanel>
+                <TextBlock x:Name="StiText" FontFamily="Consolas" FontSize="11"
+                           TextWrapping="Wrap" Margin="0,6,0,0"
+                           Text="no STI yet — pick a channel and Compute STI." />
+            </StackPanel>
+        </GroupBox>
+            </StackPanel>
+        </ScrollViewer>
+
+        <Grid Margin="0,8,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="352" MinWidth="300" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" MinWidth="380" />
+            </Grid.ColumnDefinitions>
+
+            <DockPanel Grid.Column="0">
+                <GroupBox DockPanel.Dock="Top" Header="READOUT — the energy books">
+                    <Grid Margin="6,4,6,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="112" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <TextBlock Text="in-band total" VerticalAlignment="Center" FontSize="11" />
+                        <TextBlock Grid.Column="1" x:Name="InBandValue" Text="—" FontFamily="Consolas"
+                                   VerticalAlignment="Center" TextWrapping="Wrap" />
+                        <TextBlock Grid.Row="1" Text="out of band" VerticalAlignment="Center" FontSize="11" />
+                        <TextBlock Grid.Row="1" Grid.Column="1" x:Name="OutOfBandValue" Text="—" FontFamily="Consolas"
+                                   VerticalAlignment="Center" TextWrapping="Wrap"
+                                   ToolTip="DC · Nyquist · beyond the requested range — reported, never dropped." />
+                        <TextBlock Grid.Row="2" Text="bands" VerticalAlignment="Center" FontSize="11" />
+                        <TextBlock Grid.Row="2" Grid.Column="1" x:Name="BandsValue" Text="—" FontFamily="Consolas"
+                                   VerticalAlignment="Center" TextWrapping="Wrap" />
+                        <TextBlock Grid.Row="3" Text="energy check" VerticalAlignment="Center" FontSize="11" />
+                        <TextBlock Grid.Row="3" Grid.Column="1" x:Name="EnergyCheckValue" Text="—" FontFamily="Consolas"
+                                   VerticalAlignment="Center" TextWrapping="Wrap"
+                                   ToolTip="in-band RMS² + out-of-band RMS² must equal the capture's own RMS² (Parseval) — the no-silent-loss promise, shown live." />
+                    </Grid>
+                </GroupBox>
+                <GroupBox Margin="0,8,0,0" Header="BANDS — exact base-10 centers">
+                    <ListView x:Name="BandList" Margin="2" FontFamily="Consolas">
+                        <ListView.View>
+                            <GridView>
+                                <GridViewColumn Header="band" Width="52" DisplayMemberBinding="{Binding Band}" />
+                                <GridViewColumn Header="range (Hz)" Width="106" DisplayMemberBinding="{Binding Range}" />
+                                <GridViewColumn Header="RMS" Width="78" DisplayMemberBinding="{Binding Rms}" />
+                                <GridViewColumn Header="weighted" Width="78" DisplayMemberBinding="{Binding Weighted}" />
+                            </GridView>
+                        </ListView.View>
+                    </ListView>
+                </GroupBox>
+            </DockPanel>
+
+            <GridSplitter Grid.Column="1" Width="6" Margin="2,0,2,0" HorizontalAlignment="Center"
+                          VerticalAlignment="Stretch" Background="{DynamicResource Brush.Border}" />
+
+            <GroupBox Grid.Column="2"
+                      Header="OCTAVE BANDS — dB re 1 V RMS (solid = selected weighting · gray tick = unweighted · gray bar = out of band)">
+                <Border BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" SnapsToDevicePixels="True">
+                    <Canvas x:Name="BandCanvas" SizeChanged="OnCanvasSizeChanged" />
+                </Border>
+            </GroupBox>
+        </Grid>
+    </DockPanel>
+</Window>

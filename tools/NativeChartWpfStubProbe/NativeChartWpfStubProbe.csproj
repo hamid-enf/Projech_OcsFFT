@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>7.3</LangVersion>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/*.cs" Link="Native/%(Filename)%(Extension)" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs" Link="BuildInfo.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.App/Views/ChartLabSamples.cs" Link="ChartLabSamples.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.App/Views/ChartLabAnalysis.cs" Link="ChartLabAnalysis.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.App/Views/ChartLabProtocol.cs" Link="ChartLabProtocol.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Channels/ChannelCatalog.cs" Link="Core/ChannelCatalog.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Signals/ProtocolEncoderEngine.cs" Link="Core/ProtocolEncoderEngine.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Signals/FilterDesign.cs" Link="Core/FilterDesign.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Signals/PwmClockSolver.cs" Link="Core/PwmClockSolver.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Signals/PwmPatterns.cs" Link="Core/PwmPatterns.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Signals/ProtocolPatterns.cs" Link="Core/ProtocolPatterns.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Signals/LogicAnalyzer.cs" Link="Core/LogicAnalyzer.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Signals/LogicFilter.cs" Link="Core/LogicFilter.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/*.cs" Link="Core/Decoders/%(Filename)%(Extension)" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/NumericGuard.cs" Link="Core/NumericGuard.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Fft/FftEngine.cs" Link="Core/FftEngine.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Fft/WindowFunctions.cs" Link="Core/WindowFunctions.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Fft/PeakInterpolation.cs" Link="Core/PeakInterpolation.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Fft/SpectrumPreprocess.cs" Link="Core/SpectrumPreprocess.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Fft/SpectrumAnalyzer.cs" Link="Core/SpectrumAnalyzer.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Fft/StftAnalyzer.cs" Link="Core/StftAnalyzer.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Fft/StftStreamer.cs" Link="Core/StftStreamer.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.App/Views/NativeChartLabWindow.cs" Link="NativeChartLabWindow.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.App/Views/NativeFilterPreviewWindow.cs" Link="NativeFilterPreviewWindow.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.App/Views/NativeTimePreviewWindow.cs" Link="NativeTimePreviewWindow.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.App/Views/NativeDigitalPreviewWindow.cs" Link="NativeDigitalPreviewWindow.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.App/Views/NativeSpectrumPreviewWindow.cs" Link="NativeSpectrumPreviewWindow.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.App/Views/FftAnalyzerWindow.NativeSpectrum.cs" Link="FftAnalyzerWindow.NativeSpectrum.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.App/Views/ArbWaveEditorWindow.NativeTime.cs" Link="ArbWaveEditorWindow.NativeTime.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.App/Views/MixedSignalWindow.NativeTime.cs" Link="MixedSignalWindow.NativeTime.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.NativePreview.cs" Link="LogicAnalyzerWindow.NativePreview.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.App/Views/SignalLabWindow.NativeTime.cs" Link="SignalLabWindow.NativeTime.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.App/Views/SignalLabWindow.RecipePreview.cs" Link="SignalLabWindow.RecipePreview.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.App/Views/FilterDesignerWindow.xaml.cs" Link="FilterDesignerWindow.xaml.cs" />
+  </ItemGroup>
+</Project>

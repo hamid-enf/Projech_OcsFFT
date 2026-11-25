@@ -1,0 +1,51 @@
+{
+  "name": "RLC resonance",
+  "description": "Series RLC at resonance: measure and compute.",
+  "steps": [
+    {
+      "kind": "instruction",
+      "prompt": "Build the series RLC circuit (R = 1 k, L = 10 m, C = 1 u).",
+      "points": 0
+    },
+    {
+      "kind": "question",
+      "prompt": "At resonance, VL and VC are:",
+      "points": 10,
+      "choices": [
+        "in phase",
+        "180 deg out of phase",
+        "equal magnitude, opposite phase"
+      ],
+      "correct": 2
+    },
+    {
+      "kind": "question",
+      "prompt": "The power factor at resonance is:",
+      "points": 10,
+      "choices": [
+        "0",
+        "0.5",
+        "1.0"
+      ],
+      "correct": 2
+    },
+    {
+      "kind": "measurement",
+      "prompt": "Measure Vrms across R at resonance.",
+      "points": 20,
+      "expected": 0.707,
+      "tolerance": 1,
+      "unit": "V",
+      "hint": "Scope input coupling: DC."
+    },
+    {
+      "kind": "measurement",
+      "prompt": "Compute the reactive power Q.",
+      "points": 20,
+      "expected": 433.01,
+      "tolerance": 0.5,
+      "unit": "VAR",
+      "hint": "Q = V x I x sin(phi)."
+    }
+  ]
+}

@@ -1,0 +1,395 @@
+<!-- =====================================================================
+     Enf.OcsFFT · App / Views / MixedSignalWindow.xaml
+     ·····································································
+     R167 / R177 / R179 / R180: UNIFIED MIXED-SIGNAL OSCILLOSCOPE (MSO) —
+     Single unified Analog + Digital + Math surface (MsoUnifiedChart),
+     Oscilloscope-style scrollable Right Signal Dock (per-channel Show/Hide,
+     V/div, Y Pos, X Pos; default CH1, CH2 + D0..D2 ON), draggable X1/X2 &
+     Y1/Y2 cursors, dynamic multi-expression Cross-Domain Math (+ Add Math)
+     with live delta analytics and board-profiled Deep Multi-Burst MSO.
+     ===================================================================== -->
+<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.MixedSignalWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting"
+        Title="Mixed Signal Oscilloscope (MSO) — Unified Analog + Logic Analyzer + Cross-Domain Math"
+        Width="1360" Height="820" MinWidth="1020" MinHeight="620"
+        WindowStartupLocation="CenterOwner"
+        Closed="OnWindowClosed"
+        Style="{DynamicResource WindowStyle}">
+    <Grid Margin="8">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- ==================== TOP: Segmented 4-Pod Studio MSO Acquisition Deck ==================== -->
+        <Border Grid.Row="0" Margin="0,0,0,6" Padding="8,6"
+                Background="#FF181B22" BorderBrush="#FF303544" BorderThickness="1" CornerRadius="5">
+            <StackPanel>
+                <WrapPanel VerticalAlignment="Center">
+                    <!-- Pod 1: Input Source & LA Clock -->
+                    <Border Background="#FF20242E" BorderBrush="#FF323848" BorderThickness="1"
+                            CornerRadius="4" Padding="7,3" Margin="0,0,7,3">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="SOURCE" FontSize="9.5" FontWeight="Bold" VerticalAlignment="Center"
+                                       Margin="0,0,5,0" Foreground="#FF8C96AA" />
+                            <ComboBox x:Name="SourceCombo" Width="204" Height="25" Margin="0,0,8,0"
+                                      SelectionChanged="OnSourceSelectionChanged"
+                                      ToolTip="Select board LA + Scope Tap capture, Scope Tap only, .enfcap file, or coherent synthetic demo.">
+                                <ComboBoxItem Content="Board LA + Scope Tap (Live MSO)" IsSelected="True" />
+                                <ComboBoxItem Content="Scope Tap Only (Analog)" />
+                                <ComboBoxItem Content=".enfcap Capture File (v1–v3)" />
+                                <ComboBoxItem Content="Synthetic Demo (777 Hz coherent)" />
+                            </ComboBox>
+                            <Rectangle Width="1" Height="16" Margin="0,0,7,0" VerticalAlignment="Center" Fill="#FF363C4D" />
+                            <TextBlock Text="LA Fs" FontSize="9.5" FontWeight="Bold" VerticalAlignment="Center"
+                                       Margin="0,0,5,0" Foreground="#FF8C96AA" />
+                            <ComboBox x:Name="LaRateCombo" Width="88" Height="25"
+                                      SelectionChanged="OnRateOrDepthChanged"
+                                      ToolTip="STM32H743 TIM4 Logic Analyzer exact integer-divisor rate (240 MHz / N).">
+                                <ComboBoxItem Content="10 MS/s" />
+                                <ComboBoxItem Content="5 MS/s" />
+                                <ComboBoxItem Content="2 MS/s" />
+                                <ComboBoxItem Content="1 MS/s" IsSelected="True" />
+                                <ComboBoxItem Content="500 kS/s" />
+                                <ComboBoxItem Content="250 kS/s" />
+                                <ComboBoxItem Content="100 kS/s" />
+                                <ComboBoxItem Content="50 kS/s" />
+                                <ComboBoxItem Content="20 kS/s" />
+                                <ComboBoxItem Content="10 kS/s" />
+                            </ComboBox>
+                            <CheckBox x:Name="Aa3TwinCheck" Content="Twin" IsChecked="True" VerticalAlignment="Center" Margin="8,0,0,0" Foreground="{DynamicResource Brush.Text}" />
+                            <CheckBox x:Name="Aa3FaultCheck" Content="Fault" VerticalAlignment="Center" Margin="5,0,0,0" Foreground="{DynamicResource Brush.Text}" />
+                            <Button Content="Mixed Twin (AA3)" Height="24" Padding="8,0" Margin="6,0,0,0" Click="OnRunMsoAa3Twin"
+                                    Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                            <Button Content="TTL/CMOS VTC + Hazard (AB3)" Height="24" Padding="8,0" Margin="5,0,0,0" Click="OnRunMsoAb3Logic" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Pod 2: Memory Depth & Readout -->
+                    <Border Background="#FF20242E" BorderBrush="#FF323848" BorderThickness="1"
+                            CornerRadius="4" Padding="7,3" Margin="0,0,7,3">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="DEPTH" FontSize="9.5" FontWeight="Bold" VerticalAlignment="Center"
+                                       Margin="0,0,5,0" Foreground="#FF8C96AA" />
+                            <ComboBox x:Name="DepthModeCombo" Width="100" Height="25" Margin="0,0,4,0"
+                                      SelectionChanged="OnDepthModeChanged"
+                                      ToolTip="Configure depth by sample count or duration. The current STM32 Port H single-shot limit is 65,504 samples; beyond the board-reported limit, Deep Host Multi-Burst records separate bursts in PC RAM.">
+                                <ComboBoxItem Content="Samples" IsSelected="True" />
+                                <ComboBoxItem Content="Duration (s)" />
+                                <ComboBoxItem Content="Duration (ms)" />
+                            </ComboBox>
+                            <TextBox x:Name="DepthBox" Width="70" Height="25" VerticalContentAlignment="Center"
+                                     Margin="0,0,6,0" Text="24576" TextChanged="OnDepthTextChanged"
+                                     ToolTip="Requested sample count (16..4,000,000) or duration in s / ms." />
+                            <Border Background="#FF142330" BorderBrush="#FF264862" BorderThickness="1"
+                                    CornerRadius="3" Padding="6,2" VerticalAlignment="Center">
+                                <TextBlock x:Name="DepthSummaryText" VerticalAlignment="Center"
+                                           FontFamily="Consolas" FontSize="10.5" Foreground="#FF38BDF8"
+                                           Text="= 24,576 pts · 24.58 ms" />
+                            </Border>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Pod 3: Trigger / Run & Scaling -->
+                    <Border Background="#FF20242E" BorderBrush="#FF323848" BorderThickness="1"
+                            CornerRadius="4" Padding="7,3" Margin="0,0,7,3">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button x:Name="CaptureButton" Content="Single" MinWidth="66" Height="25" FontWeight="SemiBold"
+                                    Click="OnCapture" ToolTip="Acquire one aligned Analog + Digital MSO capture." />
+                            <Button x:Name="LiveMsoButton" Content="&#9679; Live" MinWidth="68" Height="25" Margin="5,0,0,0"
+                                    FontWeight="SemiBold" Click="OnToggleLiveMso"
+                                    Background="#FF192B22" Foreground="#FF8CE99A" BorderBrush="#FF3B7A4B"
+                                    ToolTip="Continuously acquire and update aligned MSO frames." />
+                            <Rectangle Width="1" Height="16" Margin="7,0,7,0" VerticalAlignment="Center" Fill="#FF363C4D" />
+                            <Button Content="Fit" MinWidth="46" Height="25" Click="OnExtents"
+                                    ToolTip="Fit full record with vertical headroom (or double-click chart)." />
+                            <Button Content="Auto V/div" MinWidth="76" Height="25" Margin="4,0,0,0" Click="OnAutoScaleAnalog"
+                                    ToolTip="Auto-scale visible Analog and Math V/div with comfortable vertical margin." />
+                            <Button Content="Native 2D · analog slice" MinWidth="135" Height="25" Margin="4,0,0,0"
+                                    Click="OnNativeMsoAnalogPreviewClicked"
+                                    ToolTip="Open an experimental copy of the visible MSO aligned analog samples (2–8192). Zoom first if needed; no digital/math, multi-burst timing, live updates or source replacement." />
+                            <Button Content="Native 2D · digital slice" MinWidth="135" Height="25" Margin="4,0,0,0"
+                                    Click="OnNativeMsoDigitalPreviewClicked"
+                                    ToolTip="Open an experimental copy of the visible MSO aligned digital samples (2–8192), limited to available board lanes. No analog/math/decode, multi-burst timing, live updates or source replacement." />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Pod 4: File I/O -->
+                    <Border Background="#FF20242E" BorderBrush="#FF323848" BorderThickness="1"
+                            CornerRadius="4" Padding="6,3" Margin="0,0,0,3">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button x:Name="OpenFileButton" Content="Open…" MinWidth="60" Height="25"
+                                    Click="OnOpenEnfcap" ToolTip="Open a derived, potentially cropped MSO view. Known gaps and unsupported timing or lane widths are refused; continuity is unverified." />
+                            <Button x:Name="SaveFileButton" Content="Save…" MinWidth="58" Height="25" Margin="4,0,0,0"
+                                    IsEnabled="False" Click="OnSaveEnfcap"
+                                    ToolTip="Export the aligned MSO view to a new .enfcap v2 file, not a lossless source copy. Stop Live first; multi-burst views cannot be exported because their boundaries cannot be preserved." />
+                        </StackPanel>
+                    </Border>
+                </WrapPanel>
+
+                <TextBlock x:Name="StatusText" Margin="2,3,0,0" FontSize="11" TextWrapping="Wrap"
+                           Foreground="{DynamicResource Brush.TextDim}"
+                           Text="Ready — Left-drag = 2D Pan (Time + Vertical) · Right-drag = 2D Zoom In/Out · Wheel = Zoom · Shift+Drag = Box Zoom · Double-Click = Fit." />
+                <TextBlock x:Name="MsoFreshnessText" Margin="2,3,0,0" FontSize="10.5" TextWrapping="Wrap"
+                           Foreground="#FFFFC96B" Text="Live stopped; no successfully applied view yet." />
+                <TextBlock x:Name="MsoSnapshotTelemetryText" Margin="2,2,0,0" FontSize="10" TextWrapping="Wrap"
+                           Foreground="{DynamicResource Brush.TextDim}" Text="Scope Tap attempts: no observations yet." />
+            </StackPanel>
+        </Border>
+
+        <!-- ==================== CENTER + RIGHT DOCK ==================== -->
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition x:Name="RightDockSplitterCol" Width="6" />
+                <ColumnDefinition x:Name="RightDockCol" Width="388" MinWidth="300" MaxWidth="560" />
+            </Grid.ColumnDefinitions>
+
+            <!-- Unified Single-Screen MSO Surface + Quick Re-open Dock Edge Tab -->
+            <Grid Grid.Column="0">
+                <Border BorderBrush="#FF323642" BorderThickness="1" CornerRadius="4" ClipToBounds="True">
+                    <charting:NativeMsoUnifiedChart x:Name="MsoChart" />
+                </Border>
+                <Button x:Name="FloatingExpandDockButton" Content="&#9666; Signal Dock"
+                        Visibility="Collapsed"
+                        HorizontalAlignment="Right" VerticalAlignment="Top"
+                        Margin="0,10,10,0" Padding="9,4" Height="26" FontSize="11" FontWeight="SemiBold"
+                        Background="#E01B202C" Foreground="#FF66EAF5" BorderBrush="#FF2B6878"
+                        Click="OnToggleRightDock"
+                        ToolTip="Re-open the right-hand MSO Signal, Math &amp; Cursor Inspector Dock." />
+            </Grid>
+
+            <GridSplitter x:Name="RightDockSplitter" Grid.Column="1" Width="6"
+                          HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                          Background="#FF2B2E38" ShowsPreview="False" />
+
+            <!-- Oscilloscope-Style Scrollable Right Signal, Math & Cursor Dock -->
+            <Border x:Name="RightDockBorder" Grid.Column="2"
+                    Background="#FF1E2028" BorderBrush="#FF363A46" BorderThickness="1" CornerRadius="4">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <!-- Dock Section Filter Bar -->
+                    <Border Grid.Row="0" Background="#FF171920" BorderBrush="#FF2E323E" BorderThickness="0,0,0,1" Padding="7,5">
+                        <WrapPanel>
+                            <Button x:Name="DockFilterAllBtn" Content="All" MinWidth="44" Height="24" Click="OnDockFilterAll" />
+                            <Button x:Name="DockFilterChBtn" Content="Channels" MinWidth="68" Height="24" Margin="4,0,0,0" Click="OnDockFilterChannels" />
+                            <Button x:Name="DockFilterMathBtn" Content="Math" MinWidth="54" Height="24" Margin="4,0,0,0" Click="OnDockFilterMath" />
+                            <Button x:Name="DockFilterCurBtn" Content="Cursors" MinWidth="62" Height="24" Margin="4,0,0,0" Click="OnDockFilterCursors" />
+                        </WrapPanel>
+                    </Border>
+
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel Margin="7">
+
+                            <!-- ========== 1. CURSORS (X1/X2 Time & Y1/Y2 Voltage) ========== -->
+                            <GroupBox x:Name="CursorsDockSection" Header="OSCILLOSCOPE CURSORS (X &amp; Y)" Margin="0,0,0,8">
+                                <StackPanel>
+                                    <WrapPanel VerticalAlignment="Center" Margin="0,2,0,4">
+                                        <CheckBox x:Name="EnableXCursorsCheck" Content="X1 / X2 (Time)"
+                                                  Checked="OnCursorCheckChanged" Unchecked="OnCursorCheckChanged"
+                                                  Margin="0,0,12,0" VerticalAlignment="Center" />
+                                        <CheckBox x:Name="EnableYCursorsCheck" Content="Y1 / Y2 (Volts)"
+                                                  Checked="OnCursorCheckChanged" Unchecked="OnCursorCheckChanged"
+                                                  VerticalAlignment="Center" />
+                                    </WrapPanel>
+                                    <Grid Margin="0,2,0,4">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="Y Ref:" VerticalAlignment="Center" Margin="0,0,6,0"
+                                                   Foreground="{DynamicResource Brush.TextDim}" FontSize="11" />
+                                        <ComboBox x:Name="CursorRefCombo" Grid.Column="1" Height="23"
+                                                  SelectionChanged="OnCursorRefChanged" />
+                                        <Button Grid.Column="2" Content="Center" MinWidth="54" Height="23" Margin="6,0,0,0"
+                                                Click="OnResetCursorsToView"
+                                                ToolTip="Snap enabled X/Y cursors into the current viewport." />
+                                    </Grid>
+                                    <Border Background="#FF14161D" BorderBrush="#FF2D3240" BorderThickness="1"
+                                            CornerRadius="3" Padding="6,4">
+                                        <TextBlock x:Name="CursorDockReadout" FontFamily="Consolas" FontSize="10.5"
+                                                   Foreground="#FFDCE2F0" TextWrapping="Wrap"
+                                                   Text="Enable X1/X2 or Y1/Y2 above, then drag markers directly on the MSO chart." />
+                                    </Border>
+                                </StackPanel>
+                            </GroupBox>
+
+                            <!-- ========== 1B. R182: AXIS STEP (µV / mV / V / div) & MIDLINE OVERLAY STUDIO ========== -->
+                            <GroupBox x:Name="VerticalAlignmentSection" Header="AXIS STEP &amp; MIDLINE ALIGNMENT" Margin="0,0,0,8">
+                                <StackPanel>
+                                    <WrapPanel VerticalAlignment="Center" Margin="0,1,0,5">
+                                        <TextBlock Text="Step:" FontSize="10.5" VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource Brush.TextDim}" Margin="0,0,4,0" />
+                                        <ComboBox x:Name="StepValueCombo" Width="78" Height="24" Padding="5,1,3,1" FontSize="11"
+                                                  IsEditable="True" Text="0.1"
+                                                  ToolTip="Fine step magnitude for Offset (Y) and Scale (V/div) −/+ buttons (type any value, e.g. 0.01, 0.05, 2.5).">
+                                            <ComboBoxItem Content="0.01" />
+                                            <ComboBoxItem Content="0.02" />
+                                            <ComboBoxItem Content="0.05" />
+                                            <ComboBoxItem Content="0.1" IsSelected="True" />
+                                            <ComboBoxItem Content="0.25" />
+                                            <ComboBoxItem Content="0.5" />
+                                            <ComboBoxItem Content="1" />
+                                            <ComboBoxItem Content="2" />
+                                            <ComboBoxItem Content="5" />
+                                            <ComboBoxItem Content="10" />
+                                            <ComboBoxItem Content="50" />
+                                            <ComboBoxItem Content="100" />
+                                        </ComboBox>
+                                        <TextBlock Text="Unit:" FontSize="10.5" VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource Brush.TextDim}" Margin="7,0,4,0" />
+                                        <ComboBox x:Name="StepUnitCombo" Width="64" Height="24" Padding="5,1,3,1" FontSize="11"
+                                                  SelectedIndex="0"
+                                                  ToolTip="Engineering axis step unit: graticule divisions (div) or practical voltage units (µV, mV, V).">
+                                            <ComboBoxItem Content="div" IsSelected="True" />
+                                            <ComboBoxItem Content="µV" />
+                                            <ComboBoxItem Content="mV" />
+                                            <ComboBoxItem Content="V" />
+                                        </ComboBox>
+                                        <Button Content="0.01" Height="22" Padding="5,0" Margin="5,0,0,0" FontSize="10"
+                                                Click="OnQuickStep001" ToolTip="Set fine 0.01 step." />
+                                        <Button Content="0.1" Height="22" Padding="5,0" Margin="3,0,0,0" FontSize="10"
+                                                Click="OnQuickStep01" ToolTip="Set 0.1 step." />
+                                    </WrapPanel>
+
+                                    <WrapPanel VerticalAlignment="Center">
+                                        <Button x:Name="SnapMidlinesButton" Content="Snap Midlines" Height="22" Padding="7,1"
+                                                FontSize="10.5" FontWeight="SemiBold" Click="OnSnapMidlines"
+                                                Background="#FF1B2B38" Foreground="#FF7EE8FA" BorderBrush="#FF2E5973"
+                                                ToolTip="Align all visible Mid-enabled signals so their (Max + Min)/2 dashed center lines sit directly on top of each other." />
+                                        <Button Content="All Mid" Height="22" Padding="6,1" Margin="4,0,0,0" FontSize="10.5"
+                                                Click="OnEnableVisibleMidlines"
+                                                ToolTip="Show dashed (Max + Min)/2 midline guides on all currently visible signals." />
+                                        <Button Content="Clear Mid" Height="22" Padding="6,1" Margin="4,0,0,0" FontSize="10.5"
+                                                Click="OnClearAllMidlines"
+                                                ToolTip="Hide all dashed midline guides." />
+                                    </WrapPanel>
+                                </StackPanel>
+                            </GroupBox>
+
+                            <!-- ========== 2. DYNAMIC CROSS-DOMAIN MATH & SIGNAL PEELER STUDIO ========== -->
+                            <GroupBox x:Name="MathDockSection" Header="MATH &amp; INVERSE SIGNAL PEELER STUDIO" Margin="0,0,0,8">
+                                <StackPanel>
+                                    <TextBlock FontSize="10.5" TextWrapping="Wrap" Margin="0,0,0,5"
+                                               Foreground="{DynamicResource Brush.TextDim}"
+                                               Text="Combine Analog/Digital/Math OR peel/filter/decode composite AM/FM/PSK/Tone layers with automatic phase lock:" />
+                                    <WrapPanel Margin="0,0,0,6">
+                                        <Button x:Name="AddMathButton" Content="+ Add Math"
+                                                MinWidth="78" Height="24" Margin="0,0,4,3" FontSize="10.5" FontWeight="SemiBold"
+                                                Click="OnAddMathChannel"
+                                                ToolTip="Add a cross-domain algebra/gate/calculus Math channel (M1..M6)." />
+                                        <Button x:Name="AddPeelerButton" Content="+ Peel / Decode"
+                                                MinWidth="96" Height="24" Margin="0,0,4,3" FontSize="10.5" FontWeight="SemiBold"
+                                                Background="#FF192B22" Foreground="#FF8CE99A" BorderBrush="#FF3B7A4B"
+                                                Click="OnAddPeelerChannel"
+                                                ToolTip="Add an auto-guided Signal Peeler, Zero-Phase Filter (filtfilt 0°), or AM/FM/BPSK/ASK Decoder stage (auto-detects Fc &amp; Fm/Baud and chains CH1 -> M1 -> M2 -> M3)." />
+                                        <Button x:Name="ClearStagesButton" Content="Clear Stages"
+                                                MinWidth="76" Height="24" Margin="0,0,4,3" FontSize="10.5"
+                                                Click="OnClearAllMathStages"
+                                                ToolTip="Remove all Math &amp; Peeler stages (M1..M6) and cleanly restore the original channel view." />
+                                        <Button x:Name="DemoPeelerButton" Content="Demo: AM+FM+BPSK"
+                                                MinWidth="112" Height="24" Margin="0,0,0,3" FontSize="10.5" FontWeight="SemiBold"
+                                                Background="#FF192430" Foreground="#FF7EE8FA" BorderBrush="#FF2B5B70"
+                                                Click="OnLoadPeelerCompositeDemo"
+                                                ToolTip="Synthesize a 3-layer composite (AM 28.35 kHz + FM 52 kHz + BPSK 12.12 kHz with unknown phases) and peel + Costas-decode it step by step across M1..M3!" />
+                                    </WrapPanel>
+                                    <StackPanel x:Name="MathCardsPanel" />
+                                </StackPanel>
+                            </GroupBox>
+
+                            <!-- ========== 3. ANALOG & DIGITAL SIGNAL RACK ========== -->
+                            <GroupBox x:Name="ChannelsDockSection" Header="CHANNELS · V/div · Y POS · X SKEW">
+                                <StackPanel>
+                                    <WrapPanel Margin="0,0,0,6">
+                                        <Button Content="Default (2A+3D)" MinWidth="92" Height="22" FontSize="10.5"
+                                                Click="OnPresetDefaultChannels"
+                                                ToolTip="Show CH1, CH2, and D0..D2 cleanly spaced; hide remaining channels." />
+                                        <Button x:Name="MsoPortHPresetBtn" Content="Port H (7p)" MinWidth="66" Height="22" FontSize="10.5" Margin="4,0,0,0"
+                                                Click="OnPresetPortH"
+                                                ToolTip="Enable D0..D6 (Port H — 1-byte atomic DMA, 0 ns skew, 65,504-sample single-shot depth)." />
+                                        <Button x:Name="MsoPortDPresetBtn" Content="Port D" Visibility="Collapsed" MinWidth="50" Height="22" FontSize="10.5" Margin="4,0,0,0"
+                                                Click="OnPresetPortD"
+                                                ToolTip="Enable secondary group lanes on multi-port / FPGA hardware." />
+                                        <Button Content="Auto Stack" MinWidth="66" Height="22" FontSize="10.5" Margin="4,0,0,0"
+                                                Click="OnAutoStackVisibleChannels"
+                                                ToolTip="Evenly distribute all currently visible channels across the vertical graticule." />
+                                    </WrapPanel>
+
+                                    <TextBlock Text="ANALOG INPUTS (Scope Tap / File)" FontSize="10.5" FontWeight="SemiBold"
+                                               Foreground="#FFFFD23F" Margin="0,2,0,3" />
+                                    <StackPanel x:Name="AnalogChannelRowsPanel" />
+
+                                    <TextBlock x:Name="MsoDigitalLanesHeader"
+                                               Text="DIGITAL LANES (STM32H743 7-Pin Port H · PH8, PH9, PH11..PH15 · 65,504 pts)"
+                                               FontSize="10.5" FontWeight="SemiBold"
+                                               Foreground="#FF38BDF8" Margin="0,8,0,3" TextWrapping="Wrap" />
+                                    <StackPanel x:Name="DigitalChannelRowsPanel" />
+                                </StackPanel>
+                            </GroupBox>
+
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- ==================== BOTTOM: Cross-Domain Strobe Bar + Dedicated Workspace View Pod ==================== -->
+        <Border Grid.Row="2" Margin="0,6,0,0" Padding="8,5"
+                Background="#FF181B22" BorderBrush="#FF303544" BorderThickness="1" CornerRadius="5">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <WrapPanel Grid.Column="0" VerticalAlignment="Center">
+                    <TextBlock Text="Cross-Domain Timing:" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <TextBlock Text="Analog:" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextDim}" />
+                    <ComboBox x:Name="CorrAnalogCombo" Width="70" Height="23" Margin="4,0,8,0"
+                              SelectionChanged="OnCorrelationSelectionChanged">
+                        <ComboBoxItem Content="CH1" IsSelected="True" />
+                        <ComboBoxItem Content="CH2" />
+                        <ComboBoxItem Content="CH3" />
+                        <ComboBoxItem Content="CH4" />
+                    </ComboBox>
+                    <TextBlock Text="Digital:" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextDim}" />
+                    <ComboBox x:Name="CorrLaneCombo" Width="108" Height="23" Margin="4,0,6,0"
+                              SelectionChanged="OnCorrelationSelectionChanged" />
+                    <ComboBox x:Name="CorrEdgeCombo" Width="88" Height="23" Margin="0,0,10,0"
+                              SelectionChanged="OnCorrelationSelectionChanged">
+                        <ComboBoxItem Content="Rising &#8593;" IsSelected="True" />
+                        <ComboBoxItem Content="Falling &#8595;" />
+                    </ComboBox>
+                    <TextBlock x:Name="CorrelationText" VerticalAlignment="Center" FontFamily="Consolas" FontSize="11"
+                               TextWrapping="Wrap" Foreground="{DynamicResource Brush.Text}"
+                               Text="Capture or open a record to measure cross-domain Δt (Analog↑ → Digital edge) and sampled Analog V @ Digital strobe." />
+                </WrapPanel>
+
+                <!-- Dedicated Workspace View Pod (relocated cleanly from top command bar) -->
+                <Border Grid.Column="1" Background="#FF20242E" BorderBrush="#FF323848" BorderThickness="1"
+                        CornerRadius="4" Padding="8,3" Margin="10,0,0,0" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <CheckBox x:Name="CaptureOverviewCheck" Content="Minimap" IsChecked="False"
+                                  VerticalAlignment="Center" FontSize="11"
+                                  Checked="OnOverviewToggled" Unchecked="OnOverviewToggled"
+                                  ToolTip="Show or hide the bottom Capture Overview minimap (off by default)." />
+                        <Rectangle Width="1" Height="15" Margin="9,0,8,0" VerticalAlignment="Center" Fill="#FF363C4D" />
+                        <Button x:Name="ToggleRightDockButton" Content="Signal Dock &#9656;" MinWidth="102" Height="24"
+                                Padding="8,1" FontSize="11" FontWeight="SemiBold"
+                                Background="#FF192430" Foreground="#FF7EE8FA" BorderBrush="#FF2B5B70"
+                                Click="OnToggleRightDock"
+                                ToolTip="Collapse or expand the right-hand MSO Signal, Math &amp; Cursor Inspector Dock." />
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

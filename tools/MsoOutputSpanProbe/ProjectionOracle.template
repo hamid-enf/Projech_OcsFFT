@@ -1,0 +1,25 @@
+using System;
+using System.Globalization;
+using Enf.OcsFFT.Core.Signals;
+
+// Inputs and rates come from a separate Python integer-ratio oracle. This
+// exercises the Core planner, not WPF, hardware or a physical time origin.
+internal static class Program
+{
+    private static int Main()
+    {
+        string line;
+        while ((line = Console.ReadLine()) != null)
+        {
+            string[] fields = line.Split(' ');
+            int words = int.Parse(fields[0], CultureInfo.InvariantCulture);
+            double digital = BitConverter.Int64BitsToDouble(Convert.ToInt64(fields[1], 16));
+            double analog = BitConverter.Int64BitsToDouble(Convert.ToInt64(fields[2], 16));
+            int actual; bool capped; string reason;
+            bool ok = MsoOutputSpanPlanner.TryPlanSingleShot(words, digital, analog,
+                out actual, out capped, out reason);
+            Console.WriteLine("R {0} {1} {2}", ok ? 1 : 0, actual, capped ? 1 : 0);
+        }
+        return 0;
+    }
+}

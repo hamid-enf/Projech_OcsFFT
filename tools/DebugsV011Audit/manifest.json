@@ -1,0 +1,476 @@
+[
+  {
+    "session": "analog",
+    "path": "OcsFFT_Debug_Package/00_MASTER_WORK_ORDER.md",
+    "bytes": 49660,
+    "sha256": "4cdd2fc87e9aff79fed7424d2aa7663a2d7ef38cd95c7e75e308bd05be8fb74a"
+  },
+  {
+    "session": "analog",
+    "path": "OcsFFT_Debug_Package/INDEX.md",
+    "bytes": 6641,
+    "sha256": "3d5f400abe66f4fcbd70058f87de199bdab1f81ab8757c07e1d78209364f4387"
+  },
+  {
+    "session": "analog",
+    "path": "OcsFFT_Debug_Package/README.txt",
+    "bytes": 784,
+    "sha256": "b1319efd642f64fa913c6ed150c2a08876a6966d55acf79c355ee364e8a6a60e"
+  },
+  {
+    "session": "analog",
+    "path": "OcsFFT_Debug_Package/01_Reports/01_Round5_Scope_Debug_Report.md",
+    "bytes": 28036,
+    "sha256": "08d65a81dd95fc7b6aebb5fd34bf8b9f6e39fe9d58ffc19db5640121629bb56d"
+  },
+  {
+    "session": "analog",
+    "path": "OcsFFT_Debug_Package/01_Reports/02_Round5b_SearchMark_and_Streaming_Integrity.md",
+    "bytes": 15529,
+    "sha256": "c9ead6c7144ef8a730db8e4829d58ecfbe93a1e26056514059666ab47c62e0b7"
+  },
+  {
+    "session": "analog",
+    "path": "OcsFFT_Debug_Package/01_Reports/03_Render_Cost_Reduction_Live_Envelope_Index.md",
+    "bytes": 15867,
+    "sha256": "0c9e7cb51f8eb2b22ccacfc262564a260dd056df4d003504c64ef543e8575ced"
+  },
+  {
+    "session": "analog",
+    "path": "OcsFFT_Debug_Package/01_Reports/04_LEI_Global_Impact_Audit_and_GPU_CustomEngine.md",
+    "bytes": 17799,
+    "sha256": "cbc9c25ce4841279de4385e47945bdc8ce8f0c0d120c4438ae0a85d2bc328def"
+  },
+  {
+    "session": "analog",
+    "path": "OcsFFT_Debug_Package/01_Reports/05_Round7_RunStop_and_Crash_Surface.md",
+    "bytes": 8311,
+    "sha256": "24c8014e50255835ea876cd429d0b9d041654b1cbc803d895cdcf1f098991b57"
+  },
+  {
+    "session": "analog",
+    "path": "OcsFFT_Debug_Package/02_LEI_Live_Envelope_Index/LEI_Integration_Spec.md",
+    "bytes": 13179,
+    "sha256": "7c64c5e0d60c2f409bcfda07b25dcddf3d46528846e657241886f49305028de5"
+  },
+  {
+    "session": "analog",
+    "path": "OcsFFT_Debug_Package/02_LEI_Live_Envelope_Index/LiveEnvelopeIndex.cs",
+    "bytes": 22519,
+    "sha256": "53418406fcb9ea168f8e0fe4fe3aa04e28f32d70e3b4e92a8f8c9c2b807eb81e"
+  },
+  {
+    "session": "analog",
+    "path": "OcsFFT_Debug_Package/02_LEI_Live_Envelope_Index/LiveEnvelopeIndexTests.cs",
+    "bytes": 37892,
+    "sha256": "9d97834aad31d57769192209d1b097fa2055d8c955b6dc1798c60888af96ed27"
+  },
+  {
+    "session": "analog",
+    "path": "OcsFFT_Debug_Package/02_LEI_Live_Envelope_Index/harness/Bench.cs",
+    "bytes": 4220,
+    "sha256": "4e04d899ae5129271171f153c4e48e2105203bc16d3aa25c5b64030a294b24f0"
+  },
+  {
+    "session": "analog",
+    "path": "OcsFFT_Debug_Package/02_LEI_Live_Envelope_Index/harness/Stub.cs",
+    "bytes": 1023,
+    "sha256": "216286619fc26316a5f3fc007d2db27acb46c4f7812978a4649406e560510c69"
+  },
+  {
+    "session": "analog",
+    "path": "OcsFFT_Debug_Package/02_LEI_Live_Envelope_Index/harness/bench_log.txt",
+    "bytes": 975,
+    "sha256": "108d2166a680bd3418f9027be303434374500b534d4fdbb6117a147c5d26ccc7"
+  },
+  {
+    "session": "analog",
+    "path": "OcsFFT_Debug_Package/02_LEI_Live_Envelope_Index/harness/build.sh",
+    "bytes": 334,
+    "sha256": "1cdda088dc20c157d12306c4893afe4b5dbb7e89a2cc20585887d6ac5c321bae"
+  },
+  {
+    "session": "analog",
+    "path": "OcsFFT_Debug_Package/02_LEI_Live_Envelope_Index/harness/test_run_log.txt",
+    "bytes": 2340,
+    "sha256": "3b224fa4c113774bd705fa60493ae3a4f852fb301372b4aeb27f57b62b72cf0d"
+  },
+  {
+    "session": "analog",
+    "path": "OcsFFT_Debug_Package/03_StartRace_EnfDevice_Fix/EnfDevice.cs",
+    "bytes": 146612,
+    "sha256": "7ab468562cd02b5dab99bfff1d4ac91ce571d245c4d5f247bd1789e73c276a38"
+  },
+  {
+    "session": "analog",
+    "path": "OcsFFT_Debug_Package/03_StartRace_EnfDevice_Fix/EnfDevice_R285.patch",
+    "bytes": 10606,
+    "sha256": "76380b4a11ad45c1f2a9d57fcf2b2ab9cd0f76cbdc1af7a7790d86367b2509e3"
+  },
+  {
+    "session": "analog",
+    "path": "OcsFFT_Debug_Package/03_StartRace_EnfDevice_Fix/EnfStartRaceSelfTest.cs",
+    "bytes": 21412,
+    "sha256": "cd11d639329d1fce9503fba683573709da2806103d17bc2786e56354b362e0f5"
+  },
+  {
+    "session": "analog",
+    "path": "OcsFFT_Debug_Package/03_StartRace_EnfDevice_Fix/START_Race_Report.md",
+    "bytes": 7178,
+    "sha256": "eb206454107a72ae35a98839e4f4bb63f7f7fdf83b8f7ea9ca7fd0d3272c35e1"
+  },
+  {
+    "session": "analog",
+    "path": "OcsFFT_Debug_Package/03_StartRace_EnfDevice_Fix/harness/EarlyDatagramRace_legacy_vs_fixed.cs",
+    "bytes": 21320,
+    "sha256": "19b161bd35b7aef02f91a196c8d7f19135bd8e842c40ae3d8f52ae3bc58c3618"
+  },
+  {
+    "session": "analog",
+    "path": "OcsFFT_Debug_Package/03_StartRace_EnfDevice_Fix/harness/I2sDecoder_hoisted.cs",
+    "bytes": 10881,
+    "sha256": "66d30c67ee85b0d52ccc1f5a8320d721be1539ab9718687a77ced4879a4be799"
+  },
+  {
+    "session": "analog",
+    "path": "OcsFFT_Debug_Package/03_StartRace_EnfDevice_Fix/harness/RunRaceSuite.cs",
+    "bytes": 915,
+    "sha256": "9fab733d12403c83c340f4839b386e2efa78ec83f9d259e3c7590d1d4d3e027f"
+  },
+  {
+    "session": "analog",
+    "path": "OcsFFT_Debug_Package/03_StartRace_EnfDevice_Fix/harness/build_mono.sh",
+    "bytes": 1006,
+    "sha256": "fffdafc1d8912bb2f0865e18042c031628dde37ad6c07e320179cfc78d695134"
+  },
+  {
+    "session": "analog",
+    "path": "OcsFFT_Debug_Package/03_StartRace_EnfDevice_Fix/harness/mut.sh",
+    "bytes": 1457,
+    "sha256": "c4a6fb48a069fbea2f03bb7ee663be8e17da0c353e8300aa201285bcf3c8da91"
+  },
+  {
+    "session": "analog",
+    "path": "OcsFFT_Debug_Package/04_Crash_FlightRecorder_and_Stress/CRASH_Report_FFT_Live_Scope_Restart.md",
+    "bytes": 10259,
+    "sha256": "ca583bd1503ae31a314fdc5166b6f7f50a3ac5934537fd2aad8658ce30887b72"
+  },
+  {
+    "session": "analog",
+    "path": "OcsFFT_Debug_Package/04_Crash_FlightRecorder_and_Stress/FlightRecorder.cs",
+    "bytes": 11509,
+    "sha256": "cc6ea56f8c5dc045a8958c22ccff4e961c183b5f403b2082034164af9bc65a48"
+  },
+  {
+    "session": "analog",
+    "path": "OcsFFT_Debug_Package/04_Crash_FlightRecorder_and_Stress/FlightRecorderTests.cs",
+    "bytes": 6087,
+    "sha256": "4eec84637acd7bdd598f551d226f2815dd6bfd5aff3ea285791cdaee36483ba1"
+  },
+  {
+    "session": "analog",
+    "path": "OcsFFT_Debug_Package/04_Crash_FlightRecorder_and_Stress/harness/FlightMain.cs",
+    "bytes": 2362,
+    "sha256": "81d7523e1f6226a05ab22fcba13082960a3bafe2a892ae306583dd19dee03652"
+  },
+  {
+    "session": "analog",
+    "path": "OcsFFT_Debug_Package/04_Crash_FlightRecorder_and_Stress/harness/MarkBench.cs",
+    "bytes": 647,
+    "sha256": "0a3def5bb81dc3c9d108d8f1256fdfb381a30525e7243944f3485526653ce1e8"
+  },
+  {
+    "session": "analog",
+    "path": "OcsFFT_Debug_Package/04_Crash_FlightRecorder_and_Stress/harness/SelfTestStub.cs",
+    "bytes": 495,
+    "sha256": "374e857a9a134f88c87f1efa9e89cb958bba6a8c5d775ce7aeb4911f50182b52"
+  },
+  {
+    "session": "analog",
+    "path": "OcsFFT_Debug_Package/04_Crash_FlightRecorder_and_Stress/harness/build.sh",
+    "bytes": 446,
+    "sha256": "a2d0b5fb7ed837cc1b85ec1a6cc6ec833dcbf8763dd1cb9a653590c91f402e06"
+  },
+  {
+    "session": "analog",
+    "path": "OcsFFT_Debug_Package/04_Crash_FlightRecorder_and_Stress/tools/flight_dump.py",
+    "bytes": 1502,
+    "sha256": "2a812033a4108e051ac7b95c959f3e157a706a24cf6bb21d751baf6a9daddd2c"
+  },
+  {
+    "session": "analog",
+    "path": "OcsFFT_Debug_Package/04_Crash_FlightRecorder_and_Stress/tools/mock_scpi_server.py",
+    "bytes": 1453,
+    "sha256": "834b1d1d0dc0cd700719a34c80414a23ca8d3ac0a246c6b2cd002b3d3c93babd"
+  },
+  {
+    "session": "analog",
+    "path": "OcsFFT_Debug_Package/04_Crash_FlightRecorder_and_Stress/tools/scpi_stress.py",
+    "bytes": 6733,
+    "sha256": "2183545ea7d19c1bb0df860ec6f96662f5406e2c9d8655667d4e69f3f2e9ccf5"
+  },
+  {
+    "session": "analog",
+    "path": "OcsFFT_Debug_Package/05_Drain_Path_and_Recorder/Drain_Path_Report.md",
+    "bytes": 8129,
+    "sha256": "c7c322884979a9528415fc7d677e895d9bd682c159817bc0f9bf87bb444ceeba"
+  },
+  {
+    "session": "analog",
+    "path": "OcsFFT_Debug_Package/05_Drain_Path_and_Recorder/RecBench.cs",
+    "bytes": 1829,
+    "sha256": "425ee290586d7ea5538bf7ebd889a28417a7ee83147d93d9819aed4324c592ab"
+  },
+  {
+    "session": "analog",
+    "path": "OcsFFT_Debug_Package/05_Drain_Path_and_Recorder/RecPatchTest.cs",
+    "bytes": 3452,
+    "sha256": "25ecb082be48a57dcf36f9581842f6f650563ff3531a586d1df89d8fd9caf479"
+  },
+  {
+    "session": "mixed",
+    "path": "ocsfft_review/README_summary.md",
+    "bytes": 3180,
+    "sha256": "b1bcf046428c3cc00221bd3cba2e4169fc66a324d82e6a99e3a185be0f6ffc58"
+  },
+  {
+    "session": "mixed",
+    "path": "ocsfft_review/report1_mixed_signal_measurement_suite.md",
+    "bytes": 25695,
+    "sha256": "411fc0ae731da4ada55e2b060183e34742251ee4be64aa45b8eb4a1b6093cf87"
+  },
+  {
+    "session": "mixed",
+    "path": "ocsfft_review/report2_supplement_and_signal_lab.md",
+    "bytes": 34064,
+    "sha256": "fda59312beffc615bd108aca149dfc04210088be461fe55d2226c949db9dd7c2"
+  },
+  {
+    "session": "mixed",
+    "path": "ocsfft_review/verification_code/prbs_fixed_masks_check.c",
+    "bytes": 408,
+    "sha256": "37b398d1b3b95afb1a5816df8eb9e7200164a3826be72e32078e2ead60a6613b"
+  },
+  {
+    "session": "mixed",
+    "path": "ocsfft_review/verification_code/prbs_period_check.c",
+    "bytes": 673,
+    "sha256": "80a6f0d117a3cec7ec8177094b9355ef4167ee4bd1bf20429c09fa8ea959c7aa"
+  },
+  {
+    "session": "mixed",
+    "path": "ocsfft_review/verification_code/sine_bimodal_check.py",
+    "bytes": 685,
+    "sha256": "f7c711182815430782852510a533ceae878cd8d9d15db00e33533cfda839973c"
+  },
+  {
+    "session": "digital",
+    "path": "OcsFFT_Debug_Package/00_FINAL_SUMMARY_fa.md",
+    "bytes": 18724,
+    "sha256": "24e67d02f1ea5fdf22df591c91e6d5ed35a3d39ab9949068f1416952d92723e6"
+  },
+  {
+    "session": "digital",
+    "path": "OcsFFT_Debug_Package/AGENT_WORK_ORDER.md",
+    "bytes": 23246,
+    "sha256": "e10fcab2c23067d0626d20829fb474653c858f954917bdb61bec0b4d8bb4f1d6"
+  },
+  {
+    "session": "digital",
+    "path": "OcsFFT_Debug_Package/LA_DO_Debug_Report_fa.md",
+    "bytes": 46324,
+    "sha256": "36f0a67b571dd94a41d380ec9452df1e3ab878582295b3444fdca1c6d25e00be"
+  },
+  {
+    "session": "digital",
+    "path": "OcsFFT_Debug_Package/LA_Round2_ZeroLoss_Decoders_Guide_fa.md",
+    "bytes": 34877,
+    "sha256": "8626a613b01c4f2b1655fd19595c2692d07d0874719666b3e139e7fef984c72f"
+  },
+  {
+    "session": "digital",
+    "path": "OcsFFT_Debug_Package/LA_Round3_HW_Decode_ADC_Guide_fa.md",
+    "bytes": 42953,
+    "sha256": "c621697d74003a20f07ae3a61d60d502d364b4f1870748fb215d78239e48d8df"
+  },
+  {
+    "session": "digital",
+    "path": "OcsFFT_Debug_Package/LA_Round4_XFER_HWDecodeRulebook_Bottlenecks_fa.md",
+    "bytes": 34064,
+    "sha256": "97001fd0e31d2e4a83105f2737bec1b76c05a456416cfcf41c29089176dafbe0"
+  },
+  {
+    "session": "digital",
+    "path": "OcsFFT_Debug_Package/LA_Round5_SDRAM_Tuning_fa.md",
+    "bytes": 17211,
+    "sha256": "48cc0fe1b19e0a780c5b47f3e8d45fbc7748fd7f1c3948b9421ddb684aa0bafc"
+  },
+  {
+    "session": "digital",
+    "path": "OcsFFT_Debug_Package/LA_Round6_HW_Offload_Master_Spec_fa.md",
+    "bytes": 29515,
+    "sha256": "01e45f1499e1d0e0b86691e8c167871d19515832b619869fd4dfd42600bd1109"
+  },
+  {
+    "session": "digital",
+    "path": "OcsFFT_Debug_Package/LA_Round7_Vectors_Wire_Twin_fa.md",
+    "bytes": 11413,
+    "sha256": "0b35322c27050c56d0d468a0ada48fff938fc4caf5ef93f211fd6dff9bd08647"
+  },
+  {
+    "session": "digital",
+    "path": "OcsFFT_Debug_Package/MEMORY_progress.md",
+    "bytes": 41979,
+    "sha256": "3bd310d2de88929c267b259d5651d4a9834c06e0f7f6bb1a98c32770732b68f7"
+  },
+  {
+    "session": "digital",
+    "path": "OcsFFT_Debug_Package/backlog.csv",
+    "bytes": 6350,
+    "sha256": "b5c5337d2149aa7f741d0d6465f3a589cf5126cf7dbc4e04cb17a2b73cd9e743"
+  },
+  {
+    "session": "digital",
+    "path": "OcsFFT_Debug_Package/golden/WIRE_FORMAT_TABLES.md",
+    "bytes": 10714,
+    "sha256": "0ce58bf5f6f5cd28100bcd480dea5684189fe051b4b84a05e1bc344410323497"
+  },
+  {
+    "session": "digital",
+    "path": "OcsFFT_Debug_Package/golden/make_golden_vectors.py",
+    "bytes": 18782,
+    "sha256": "af02858c45f1a91c9c79b863c83174c4e7bd7dd03420986867c34738143c93d6"
+  },
+  {
+    "session": "digital",
+    "path": "OcsFFT_Debug_Package/golden/make_golden_vectors_part2.py",
+    "bytes": 25574,
+    "sha256": "1cc29ac12e08855caf418793875f574d123b446e5a207af960f1ec14442abb30"
+  },
+  {
+    "session": "digital",
+    "path": "OcsFFT_Debug_Package/golden/vectors.json",
+    "bytes": 27088,
+    "sha256": "691a9201729eefd7e67baad06d9298fefb0961f4788bacc1e806d0048443503e"
+  },
+  {
+    "session": "digital",
+    "path": "OcsFFT_Debug_Package/golden/vectors_all.json",
+    "bytes": 56664,
+    "sha256": "2d2458b2244fff3ba55b49765349940e2fec0d627b9ee28c2fcf77e47149ffc5"
+  },
+  {
+    "session": "digital",
+    "path": "OcsFFT_Debug_Package/golden/wire_ref.py",
+    "bytes": 24130,
+    "sha256": "21a51794752994dae4331eb491bb421744a583ea1b4f57f9e85ce4c445a69ea7"
+  },
+  {
+    "session": "digital",
+    "path": "OcsFFT_Debug_Package/twin/MEASURED_REDUCTION.md",
+    "bytes": 2229,
+    "sha256": "4ea60bd64101813fd8d0384b4be00bbad963fafe40b97730879ae629a0c3831b"
+  },
+  {
+    "session": "digital",
+    "path": "OcsFFT_Debug_Package/twin/README_fa.md",
+    "bytes": 2781,
+    "sha256": "9d0d10fd46b31eb1fb8ed6b8c12297e1ac15220a323d40ca66c06b2711657efa"
+  },
+  {
+    "session": "digital",
+    "path": "OcsFFT_Debug_Package/twin/build.sh",
+    "bytes": 787,
+    "sha256": "f7a79cda41f72739cdb92f47c14f13ecb2c7885fc78de552785758c3f4065c4a"
+  },
+  {
+    "session": "digital",
+    "path": "OcsFFT_Debug_Package/twin/enf_dec.h",
+    "bytes": 15109,
+    "sha256": "52de55b754a4be92ffcf8508a37d313f106fc3592cdb9842dadb6751b1667bad"
+  },
+  {
+    "session": "digital",
+    "path": "OcsFFT_Debug_Package/twin/enf_dec_can.c",
+    "bytes": 8929,
+    "sha256": "59de4b5e1a2bdb932e79ea4e6ab844d729ad903bbec3a60bf625d436ede3133c"
+  },
+  {
+    "session": "digital",
+    "path": "OcsFFT_Debug_Package/twin/enf_dec_crc.c",
+    "bytes": 1778,
+    "sha256": "3338624e9b348d76844989b0a9d7ef144a97ec1c26fdb5af3ff3828bee2574df"
+  },
+  {
+    "session": "digital",
+    "path": "OcsFFT_Debug_Package/twin/enf_dec_edge.c",
+    "bytes": 1973,
+    "sha256": "8dc55deed7b43f9ec7355f703cec9bd8cb0d9fe4ef1f274b21cbca70648fda75"
+  },
+  {
+    "session": "digital",
+    "path": "OcsFFT_Debug_Package/twin/enf_dec_i2c.c",
+    "bytes": 3195,
+    "sha256": "18e70ee3ca0dbbbebb0adbe24f347a9202daeaceea25e5d6136cb2a47048c0dc"
+  },
+  {
+    "session": "digital",
+    "path": "OcsFFT_Debug_Package/twin/enf_dec_proto.c",
+    "bytes": 13887,
+    "sha256": "47ad299ce8d2aa6474cc82186bbddd73a519ce35b95f47cb221fb8b17fb0be2c"
+  },
+  {
+    "session": "digital",
+    "path": "OcsFFT_Debug_Package/twin/enf_dec_serial.c",
+    "bytes": 10990,
+    "sha256": "0984000a449c37f96067d87ac557d4ac1eed6c251d07aa910c088979bbce7aa4"
+  },
+  {
+    "session": "digital",
+    "path": "OcsFFT_Debug_Package/twin/enf_dec_spi.c",
+    "bytes": 3390,
+    "sha256": "a29e1b44c3011a3bcc5136c0379278c43d02e29a5ab0cad7650d39f6b122feab"
+  },
+  {
+    "session": "digital",
+    "path": "OcsFFT_Debug_Package/twin/enf_dec_uart.c",
+    "bytes": 2624,
+    "sha256": "087cf77e16b2df7d87504917aae6f7e3de19484ea1de52f364fcecc5082c0d4a"
+  },
+  {
+    "session": "digital",
+    "path": "OcsFFT_Debug_Package/twin/enf_wire.c",
+    "bytes": 6023,
+    "sha256": "6096f5b6c22b2bcb70c566e2ac258e4c186589b45835f81e72ff27e5f9e2e392"
+  },
+  {
+    "session": "digital",
+    "path": "OcsFFT_Debug_Package/twin/enf_wire.h",
+    "bytes": 1006,
+    "sha256": "43cfd042be27d74dc3ad453ce99d453b9c7ab28568498e91479483aa167e1792"
+  },
+  {
+    "session": "digital",
+    "path": "OcsFFT_Debug_Package/twin/export_twin_vectors.py",
+    "bytes": 4179,
+    "sha256": "b01fe5087375ff4612d0ddd3a094c10e17b75e99c5a1b77eec4ecfaa07ce8b65"
+  },
+  {
+    "session": "digital",
+    "path": "OcsFFT_Debug_Package/twin/twin_test.c",
+    "bytes": 19573,
+    "sha256": "078a02d2181f9b96ee07939d45c89ae6116424fa27d70d25853a353f53229cc1"
+  },
+  {
+    "session": "digital",
+    "path": "OcsFFT_Debug_Package/twin/vectors_twin.txt",
+    "bytes": 10469,
+    "sha256": "35b54ead141842131fbcf1d0d8e6f467f9f4fb8e6d9fe08215360c30e30f7462"
+  },
+  {
+    "session": "digital",
+    "path": "OcsFFT_Debug_Package/twin/verify_wire.py",
+    "bytes": 7481,
+    "sha256": "eaa56939595b5fb6e22f07ad216c57c6c1e0abced61735598449f62cabc92a0a"
+  }
+]

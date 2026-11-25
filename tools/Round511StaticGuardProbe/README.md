@@ -1,0 +1,3 @@
+# R511 guard regressions
+
+Use `run_linux.py --dotnet ... --csc ... --refs ... --out <new scratch>` with the Linux reference environment in the [playbook](../../docs/AGENT_BUILD_AND_TEST_PLAYBOOK_2026-10-30.md). Seven isolated switch fixtures are independently compiled with Roslyn and checked by the product guard: genuine CS0136/CS0128 are still rejected while equality, return assignment and scoped locals are not misidentified. Ten negative controls delete the precise pin-truth warning and the four current Measurement input/full/gated-analysis markers; both the static guard and checkout verifier must detect those changes. The stale-checkout fixture is exercised too. These checks do not replace a full static run or Windows compilation.

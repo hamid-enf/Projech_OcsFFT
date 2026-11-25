@@ -1,0 +1,530 @@
+F-1 — The worker publishes the anchor at tick tail; there is no coded three-frame publish delay
+File: OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs:6521–6535
+
+long pullNow = System.Diagnostics.Stopwatch.GetTimestamp();
+double pullInterval = (pullNow - _drainPullTimestamp)
+if (pullInterval < TickIntervalMs / 1000.0) pullInterval = TickIntervalMs / 1000.0;
+if (pullInterval > 3.0 * TickIntervalMs / 1000.0) pullInterval = 3.0 * TickIntervalMs / 1000.0;
+_drainPullTimestamp = pullNow;
+
+File: OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs:6647–6669
+
+lock (_drainPublishGate)
+pub.PullTimestamp = _drainPullTimestamp;
+pub.PullIntervalSeconds = _drainPullIntervalSeconds;
+_drainStatsPublished = pub; // the volatile release — every field above is stable
+
+File: OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs:7064–7067
+
+get { return Math.Max(16.0, _profile.FrameIntervalMs); }
+
+The bench profile is 8 ms, therefore the scope cadence is:
+
+text
+
+T = max(16, 8) = 16 ms
+3T = 48 ms
+The code clamps the reported pull interval to 16–48 ms, but that is a clamp on the value used by the advance law; it is not proof that every pull is 48 ms old. There is also no timestamp at the exact mirror-feed landing point. _drainPullTimestamp is written after the drain work and then published.
+
+Verdict: the worker-publish path can expose a three-tick-sized interval, but the source does not establish a fixed 48 ms worker-to-UI age. The 48 ms number is a permitted cadence/lookahead bound, not a hidden SciChart frame.
+
+F-2 — Background dispatch is nominally 16 ms, but its actual lateness is not measured here
+File: OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs:1045–1050
+
+_streamTimer = new DispatcherTimer(DispatcherPriority.Background)
+Interval = TimeSpan.FromMilliseconds(TickIntervalMs)
+_streamTimer.Tick += OnStreamTick;
+
+File: OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs:5676–5682
+
+private void OnStreamTick(object sender, EventArgs e)
+PublishDrainInputs();
+RenderRollingLiveView(true);
+
+File: OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs:7659–7670
+
+_fps.Frame();
+if (_running) RenderRollingLiveView(false);
+
+The nominal Background timer period is 16 ms, or 62.5 callbacks/s. A healthy composition rate of 63 FPS is 15.87 ms/frame; 60 FPS is 16.67 ms/frame.
+
+However, the timer has no due-time timestamp and no callback-lateness metric. The FpsMeter only measures composition-to-composition gaps:
+
+File: OcsFFT_Solution/src/OcsFFT.Charting/FpsMeter.cs:127–143
+
+public void Frame()
+double gapMs = 1000.0 * (now - _lastFrameTicks) / Stopwatch.Frequency;
+
+For example, census line 54 reports:
+
+fps=63 fmax=22ms ... xq=-47..1ms ...
+
+and line 140 reports:
+
+fps=60 fmax=29ms ... xq=-50..17ms ...
+
+Those fmax values are composition gaps, not Background-timer dispatch latency.
+
+Verdict: a nominal 16 ms dispatch quantum exists, but a fixed Background delay cannot be derived from fmax, fps, or this source. It is not valid to assign one of the three alleged 16 ms terms to a measured dispatcher delay.
+
+F-3 — The series rewrite occurs before the xq sample and before the pin
+File: OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs:7447–7478
+
+bool spanRefresh = seriesRewrite || !spanFresh;
+if (spanRefresh)
+{
+ScopeChart.RenderStreamWindow(ch, spanWidth,
+_liveViewOffsetSeconds, spanBudget,
+_sincFactor);
+}
+// R67/R282f: the axis pins to the SAME right edge — the quake
+// sampler reads it before the re-pin, per frame now
+
+File: OcsFFT.Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs:7480–7488
+
+if (TryGetLiveEdgeX(out latestX))
+{
+double qA, qB;
+if (ScopeChart.TryGetVisibleXRange(out qA, out qB) && qB > qA)
+{
+double lagMs = 1000.0 * (qB - latestX);
+
+File: OcsFFT_Solution/src/OcsFFT.Charting/Views/SimpleLineChart.xaml.cs:776–778
+
+series.Clear();
+series.Append(x, y);
+
+The same RenderRollingLiveView pass therefore performs:
+
+text
+
+series rewrite
+→ read current axis range and live edge for xq
+→ calculate pin target
+→ SetXRange
+The observed line 54 has pin=59 against fps=63, so the axis is being pinned on almost every composition frame, while rwr=10 shows that the series rewrite is not occurring at the full composition rate in that second.
+
+Verdict: the xq sample is provably a pre-pin observation. A pass can record a stale qB, then successfully correct the axis later in that same pass. That alone makes the reported minimum an observation-order artifact; it does not mean the model stayed stale until a later SciChart frame.
+
+F-4 — SetXRange and TryGetVisibleXRange operate on the axis model, not rendered pixels
+File: OcsFFT_Solution/src/OcsFFT.Charting/Views/SimpleLineChart.xaml.cs:1552–1562
+
+public void SetXRange(double min, double max)
+{
+if (max <= min) throw new ArgumentOutOfRangeException("max");
+PushXRange(min, max);
+}
+
+File: OcsFFT_Solution/src/OcsFFT.Charting/Views/SimpleLineChart.xaml.cs:2299–2312
+
+axis.AutoRange = AutoRange.Never;
+axis.VisibleRange = new SciChart.Data.Model.DoubleRange(min, max);
+_axisXMin = min;
+_axisXMax = max;
+
+File: OcsFFT_Solution/src/OcsFFT.Charting/Views/SimpleLineChart.xaml.cs:1903–1913
+
+var axis = Chart.XAxis;
+if (axis == null || axis.VisibleRange == null) return false;
+min = Convert.ToDouble(axis.VisibleRange.Min);
+max = Convert.ToDouble(axis.VisibleRange.Max);
+
+The xq sampler reads the same VisibleRange model property that SetXRange writes. The source contains no RenderedRange, pixel-range, or render-completion readback in this path. OnChartRendered only measures the interval from the composition start to the chart’s rendered event:
+
+File: OcsFFT_Solution/src/OcsFFT.Charting/Views/SimpleLineChart.xaml.cs:2535–2541
+
+double ms = 1000.0 * (System.Diagnostics.Stopwatch.GetTimestamp() - _frameStartTicks)
+if (ms > _drawMaxMs) _drawMaxMs = ms;
+
+Verdict: there is no defensible extra “SciChart applies the range one frame later” term in the xq arithmetic. The rasterized pixels may become visible on a subsequent render, but TryGetVisibleXRange reads the requested/coerced axis model from the caller’s UI pass.
+
+F-5 — The pin guard can defer large-window pins, but it does not explain the small-window floor
+File: OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs:7383–7402
+
+DrainStats liveStats = _drainStatsPublished;
+double sincePull = ...;
+double lookahead = liveStats.PullIntervalSeconds > 0
+? liveStats.PullIntervalSeconds : TickIntervalMs / 1000.0;
+double subTickAdvance = Math.Min(sincePull, lookahead);
+double advCap = windowWidthNow / 8.0;
+
+File: OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs:7544–7559
+
+double pinFloorMotion = followWidth / 10.0;
+bool floorActive = pinFloorMotion >= 3.0 * Math.Max(0.048, lookahead);
+bool cadencePin = sincePinMs >= 15.625
+&& (!floorActive || Math.Abs(right - _lastPinnedRight) >= pinFloorMotion);
+bool pinNeeded = ...
+if (pinNeeded)
+{
+ScopeChart.SetXRange(right - followWidth, right);
+}
+
+With T=16 ms, the largest code-level lookahead is 48 ms, so the label floor becomes active when:
+
+text
+
+followWidth / 10 >= 3 × 48 ms
+followWidth >= 1.44 s
+That can explain delayed cadence for multi-second windows. It cannot explain a universal floor at 2 ms, 10 ms, or 200 ms windows, where followWidth/10 is below that threshold and the 15.625 ms cadence guard permits a pin approximately every frame.
+
+Verdict: the label-stability floor is a large-window behavior, not the common owner of the −47..−50 ms readings at every rung.
+
+F-6 — The three-frame magnitude matches the census, but the proposed three-stage explanation is wrong
+The relevant arithmetic is visible in the healthy census rows:
+
+File: docs/logs/bench-2026-10-06-r282at-B4-213lines.log:54
+
+fps=63 fmax=22ms ... pin=59 rwr=10 ... adv=1ms ... xq=-47..1ms ...
+
+At 63 FPS:
+
+text
+
+one frame = 1000 / 63 = 15.87 ms
+three frames = 47.62 ms ≈ 47 ms
+File: docs/logs/bench-2026-10-06-r282at-B4-213lines.log:140
+
+fps=60 fmax=29ms ... pin=48 rwr=30 ... adv=14ms ... xq=-50..17ms ...
+
+At 60 FPS:
+
+text
+
+one frame = 1000 / 60 = 16.67 ms
+three frames = 50.00 ms ≈ 50 ms
+The same pattern appears at 10 kS/s and 200 ms:
+
+File: docs/logs/bench-2026-10-06-r282at-B4-213lines.log:176
+
+fps=54 fmax=25ms ... pin=53 rwr=2 ... adv=16ms ... xq=-46..5ms ...
+
+The important equation is the pre-pin observation:
+
+text
+
+xq_sample = old_axis_right − new_live_edge
+          = prior_lead − live_edge_jump
+If the mirror edge advances by approximately three frame intervals, then:
+
+text
+
+prior lead − live edge jump ≈ 0..1 ms − 47..48 ms
+                         ≈ −47..−48 ms
+At 60 FPS, the same arithmetic yields approximately −50 ms. The negative value is recorded before the same pass executes SetXRange.
+
+The fmax values of 22 ms and 29 ms are less than three frame intervals, so the floor is not one composition stall. The rows also show pin≈fps, so this is not evidence that the axis never pins.
+
+Verdict: the observed magnitude is consistent with a three-frame-sized live-edge/publish jump exposed by the pre-pin sampler. The hypothesis “16 ms Background dispatch + 16 ms SciChart apply + 16 ms sampler ordering” is rejected: the SciChart-apply term is not present in the xq path, and the actual worker-generation interval is not logged per sample. What is confirmed is the sampler’s one-pass stale read; the exact upstream reason for each ~3T live-edge jump is not uniquely measurable from the current census.
+
+F-7 — The fix must be generation-coalesced, not a per-frame pin or worker dispatch storm
+File: OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs:7511–7524
+
+// every no-op pin would schedule a render, and a render-scheduled pass
+// re-fires this hook — the self-sustaining storm that ate
+// his UI thread in the R282ah bench (rnd up to 831 inside
+// one starved counter window).
+// ... a pull or a span refresh lands immediately (spanRefresh).
+
+File: OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs:7662–7670
+
+// the frame hook owns ONLY the viewport pin
+// the R282ah bench's per-frame full rewrite put the draw pipeline at ~49%
+// of this thread and starved the data tick to 0.6/s
+if (_running) RenderRollingLiveView(false);
+
+The cheapest safe law is:
+
+Publish a monotonic pull generation together with the existing published anchor.
+Let the composition hook consume the newest unseen generation once.
+On that one composition pass, pin from the current mirror edge.
+Record xq after that pin, or compare against the locally calculated pin target.
+Keep the existing quarter-sample epsilon and cadence guard for generations that have already been consumed.
+Coalesce multiple worker publications to the newest generation; do not enqueue one BeginInvoke per worker pull and do not force a render on every composition frame.
+Keep the full series rewrite on the existing UI tick; do not move it into the composition callback.
+This gives one model pin on the first composition pass after a published pull, without adding a worker-to-UI dispatch storm or recreating R282ah’s full-rewrite/per-frame-invalidation loop.
+
+The persistent reported floor is therefore owned primarily by the pre-pin xq sampler: it reads the previous axis-model right edge while TryGetLiveEdgeX already sees a newer mirror edge, and a roughly three-frame-sized worker/publish jump makes that single sample land at −47..−50 ms. The floor is not owned by a separate SciChart-application frame. The fix law is a coalesced pull-generation pin in the existing composition hook, followed by the xq read, while retaining the no-op/cadence protections and leaving series rewrites on the existing tick path.
+
+Read-only audit
+Scope: No files were edited and no build or tests were run. The supplied checkout is arena/1ff00932-projech-ocsfft at c25724c5392c2321ceafcc0808bdfbbc0a02da6e; the requested 010d9c2 revision does not resolve locally. Findings below apply to the supplied checkout and B4 log.
+
+F-1 — The live axis width is set by the time/div dial, not calculated from _activeSampleRate
+Evidence
+
+OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs:107:
+return SdivSecondsAtIndex((int)Math.Round(SdivSlider.Value));
+
+.../OscilloscopeWindow.xaml.cs:1503–1513:
+private void OnTimebaseKnobChanged()
+
+_rollingWindowSeconds = 10.0 * TimebaseSeconds;
+
+_liveViewWidthSeconds = double.NaN;
+
+.../OscilloscopeWindow.xaml.cs:7423–7428:
+double redrawWidth = !double.IsNaN(_liveViewWidthSeconds)
+
+? _liveViewWidthSeconds : _rollingWindowSeconds;
+
+.../OscilloscopeWindow.xaml.cs:7555:
+ScopeChart.SetXRange(right - followWidth, right);
+
+The callback is named OnTimebaseKnobChanged in this checkout. In normal live rolling mode, W = 10 × seconds/div; a 200 ms/div setting gives 10 × 0.200 s = 2.000 s. The knob also clears the custom live-view width, returning the chart to the dial’s width. _activeSampleRate controls sample spacing, not this width law.
+
+Verdict: The source implements the expected dial-to-window-width relationship. A custom zoom can override the width until the timebase knob resets it.
+
+F-2 — The “1 kS/s” rung in B4 is 925 S/s, not 1,000 S/s
+Evidence
+
+.../OscilloscopeWindow.xaml.cs:4723–4735:
+_decimFactor = 1;
+
+_decimFactor = (int)Math.Ceiling(3700.0 / fs);
+
+fs = 3700.0;
+
+.../OscilloscopeWindow.xaml.cs:5064–5075:
+_activeSampleRate = _decimFactor > 1 ? boardEffGrid / _decimFactor : boardEffGrid;
+
+_activeSampleRate = _decimFactor > 1 ? 3700.0 / _decimFactor : fs;
+
+B4 .../bench-2026-10-06-r282at-B4-213lines.log:98:
+dial 1.0 k · grid 925 ... decim 4
+
+B4 .../bench-2026-10-06-r282at-B4-213lines.log:105 includes:
+cfg=2ch/1k/2000ms
+
+pull=4k/4kS/s
+
+ser=3.8 k/ch
+
+vis=1.9 k/ch
+
+For nominal 1,000 S/s, ceil(3700/1000) = 4; the requested 3,700 S/s grid divided by four gives 925 S/s, or dx = 1/925 ≈ 1.081081 ms. By comparison, the nominal D=1 cases are 100,000 S/s → dx = 10 µs, and 10,000 S/s → dx = 100 µs.
+
+The pull figure is a measured count of raw samples drained per second, and the logger formats rates in kS/s with zero decimal places (.../OscilloscopeWindow.xaml.cs:6033, 8706–8713). Thus pull=4k is not proof of an exact 4,000 S/s board clock; the run-start line reports grid 925. If the board’s effective grid were actually 4,000 S/s, D=4 would yield 1,000 S/s—but B4 does not establish that.
+
+Verdict: The requested 1 kS/s / 1 ms calculation does not describe this B4 run. Its effective rate is 925 S/s and its spacing is about 1.081 ms. The axis width remains governed separately by F-1.
+
+F-3 — Decimation and acquisition modes determine the fed rate; the decimated wireStart is normalized too
+Evidence
+
+.../OscilloscopeWindow.xaml.cs:5174–5195:
+int outLen = (_carryCount + chunk.Length) / factor;
+
+if (count == factor)
+
+result[ri++] = sum / factor;
+
+.../OscilloscopeWindow.xaml.cs:7133–7152:
+double rate = _activeSampleRate;
+
+rate *= 0.5;
+
+chunk = _envelopes[ch].Process(chunk);
+
+.../OscilloscopeWindow.xaml.cs:7241, 7257–7268:
+bool haveWireStart = TryGetWireStart(ch, generated, out wireStart);
+
+if (_decimFactor > 1) wireStart /= _decimFactor;
+
+if (_acquireMode == AcquireMode.HighRes) wireStart /= 2;
+
+ScopeChart.FeedStreamMirror(ch, view, rate, xOffset, wireStart);
+
+The helper at .../OscilloscopeWindow.xaml.cs:5097–5099 returns:
+return _acquireMode == AcquireMode.HighRes ? gridRateHz * 0.5 : gridRateHz;
+
+After decimation, the stream rate is the effective grid divided by D. Sample, Average, PeakDetect and Envelope keep that rate; HighRes halves it. At the three nominal rungs:
+
+Effective grid after decimation	Sample / Average / PeakDetect / Envelope	HighRes
+100 kS/s	100 kS/s	50 kS/s
+10 kS/s	10 kS/s	5 kS/s
+925 S/s (B4’s low rung)	925 S/s	462.5 S/s
+PeakDetect and Envelope emit two extrema per pair, preserving the point count and rate; HighRes emits one averaged point per pair. The decimator carries partial groups across calls and averages each complete group of D raw samples. Its caller starts with the raw generated count, then divides wireStart by D; HighRes divides it by two again. For the nominal 3,700 S/s low-rate grid, for example, (raw index / 4) / 925 preserves the raw stream’s time spacing; in HighRes, (raw index / 8) / 462.5 does likewise, subject to integer/floor rounding at chunk boundaries.
+
+There is a documentation inconsistency worth flagging: OcsFFT_Solution/src/OcsFFT.Core/Signals/ScopeAcquisition.cs:48–51, 87–95 says the PeakDetect/Envelope interval rate halves. The implemented chart-feed logic above leaves rate unchanged for those modes, consistent with their two output points per pair.
+
+Verdict: The stream mirror is fed the post-decimation, post-mode output rate, not the raw pull rate. Both decimation and HighRes normalize the starting index so that the output grid advances in time at that rate.
+
+F-4 — Mirror coordinates use that fed rate; the rolling axis is then pinned to the dial width
+Evidence
+
+OcsFFT_Solution/src/OcsFFT.Charting/Views/SimpleLineChart.xaml.cs:497–512:
+double t0 = wireStartIndex / sampleRateHz + tSkewSeconds;
+
+MirrorAppend(line, samples, t0, 1.0 / sampleRateHz);
+
+.../SimpleLineChart.xaml.cs:3103–3115 stores _gridDx = dx and creates an epoch with Dx = dx.
+.../SimpleLineChart.xaml.cs:746–751 folds samples using:
+double xv = ep.X0 + (g - ep.Start) * ep.Dx;
+
+The axis range is set with:
+ScopeChart.SetXRange(right - followWidth, right);
+(OscilloscopeWindow.xaml.cs:7555)
+
+Thus, the mirror uses dx = 1 / fed rate: nominally 10 µs at 100 kS/s, 100 µs at 10 kS/s, and about 1.081 ms at B4’s 925 S/s. The visible rolling range is separately right - W to right. At 200 ms/div, it is a 2-second axis range even though the low-rate stream has fewer samples within it.
+
+One HighRes endpoint nuance: the right edge uses latestX + 1/_activeSampleRate (.../OscilloscopeWindow.xaml.cs:7509–7510), while HighRes output spacing is 2/_activeSampleRate. That leaves a half-output-sample tail from the newest point to the right edge. It is a small endpoint-margin difference, not a timebase-scale change.
+
+Verdict: The mirror’s x coordinates are based on the fed output rate, and the rolling viewport width is set independently from that rate. The cited code supports true-time sample spacing; it does not support inferring a width error from a lagging edge measurement.
+
+F-5 — B4 xw matches the configured window at whole-millisecond precision; seven sub-ms entries round to zero
+Evidence
+
+The census obtains xw from the current visible x-range (.../OscilloscopeWindow.xaml.cs:8775–8776) and formats it with "F0" at :8983–8986. The configured width is logged separately at :8884–8888, with up to two decimal places. The following cfg window → xw pairs are exact field excerpts from the B4 log, in milliseconds.
+
+100 kS/s: lines 13–14 2→2; 16 1→1; 21–23 50→50; 30 5→5; 33 1→1; 36 .02→0; 43–45 .01→0; 48 .05→0*; 53–64 10→10; 166 500→500; 171 2→2; 176–177 200→200.
+10 kS/s: line 69 10→10; 76, 94 and 159–161 500→500; 79–81 and 154 5000→5000; 85, 91 and 156 2000→2000; 88 10000→10000.
+1 kS/s dial rung: lines 99–101 500→500; 103 1000→1000; 105–111 2000→2000; 120 .05→0*; 128–129 10→10; 133 100→100; 140 20000→20000; 143 100000→100000; 147 10000→10000; 149 5000→5000.
+1 MS/s, outside the three requested rates: line 182 200→200; 186–188 5000→5000; 190–191 100000→100000; 198 .05→0*; 205 20→20; 210 500→500.
+Across all 71 census records, the full-millisecond entries match at the logger’s precision. The seven starred entries are the apparent sub-millisecond mismatches: the configured widths are .01, .02 or .05 ms, while xw is rounded to 0ms. They are evidence of insufficient xw display precision, not evidence that the actual range is zero.
+
+Coverage limits: B4 has no 100 kS/s / 2 s census. Its 100 kS/s lines 176–177 say cfg=2ch/100k/200ms and xw=200ms, which is 20 ms/div—not 200 ms/div. The 2 s entries are at 10 kS/s and the 1 kS/s dial rung. Also, mode=roll identifies the rolling/trigger regime; adc=10b/1.5c/RAW identifies board ADC/transfer settings. The census token is built from ADC bits, sample time and transfer mode (.../OscilloscopeWindow.xaml.cs:4855–4860), not the scope’s Sample/HighRes/PeakDetect/Envelope acquisition mode. B4 therefore does not provide per-acquisition-mode bench coverage.
+
+Verdict: No whole-millisecond xw mismatch appears in the B4 census. The sub-ms cases are rounded away, and the log cannot directly validate the requested 100 kS/s / 2 s case or separate acquisition modes.
+
+F-6 — xq and adv are lag/advance telemetry, not the axis width
+Evidence
+
+.../OscilloscopeWindow.xaml.cs:7480–7488 samples the current range before the later pin:
+if (ScopeChart.TryGetVisibleXRange(out qA, out qB) && qB > qA)
+
+double lagMs = 1000.0 * (qB - latestX);
+
+.../OscilloscopeWindow.xaml.cs:8983–8986 logs accumulated xq extrema and the separately measured xw.
+B4 line 108 contains cfg=2ch/1k/2000ms, xq=-103..17ms, and xw=2000ms; line 156 contains cfg=2ch/10k/2000ms, xq=-82..15ms, and xw=2000ms. A negative xq means the sampled pre-repin right edge was behind the newest sample; it does not mean the axis width was negative or different from 2 s.
+The source caps the instantaneous advance at one eighth of the then-current width (.../OscilloscopeWindow.xaml.cs:7392–7403):
+double advCap = windowWidthNow / 8.0;
+
+But the maximum is rotated on the UI census second (.../OscilloscopeWindow.xaml.cs:5741–5744), not on a timebase change. B4 line 120 reports cfg=2ch/1k/0.05ms, xw=0ms, adv=16ms; the preceding lines 114–119 change widths during that census interval. At a current 0.05 ms width, the instantaneous cap is 0.05/8 = 0.00625 ms = 6.25 µs. The logged 16 ms is a maximum accumulated across earlier widths in the same second, not evidence of a 16 ms cap violation at the final rung. xq extrema are also accumulated between census rotations.
+There is a documented label-stability pin floor: pinFloorMotion = followWidth / 10.0, and the floor activates only if that motion is at least three times max(48 ms, lookahead) (.../OscilloscopeWindow.xaml.cs:7530–7551). That is a possible source of delayed repins at sufficiently wide windows; it is not a width formula. At 0.05 ms, the floor is necessarily inactive, and the mixed-second B4 extrema cannot establish which rung produced each xq or adv value.
+
+Verdict: xw answers “how wide is the visible axis?”; xq answers “where was its right edge relative to the newest sample when sampled, before repinning?”; adv is a per-second maximum advance. They must not be treated as interchangeable measurements. The source documents a pin-floor mechanism, but the census alone does not attribute every lag extreme to it.
+
+F-7 — The 200 ms/div, 50 Hz trace is dense because the window contains 100 cycles
+At 200 ms/div, the ten-division width is 2 s. The ideal 8192-bucket estimate is:
+
+2 s / 8192 ≈ 244.14 µs/bucket
+10 ms half-cycle / 244.14 µs ≈ 40.96 buckets
+The live renderer folds a span wider than the viewport: spanWidth = redrawWidth + 3 × TickIntervalMs + 1/sampleRate (.../OscilloscopeWindow.xaml.cs:7423–7428), with TickIntervalMs >= 16 ms (:7064–7066). At the 16 ms floor, the 100 kS/s case folds about 2.04801 s; SimpleLineChart.xaml.cs:585–603 gives stride 26 and about 7,877 buckets, or 260 µs/bucket—about 38.46 buckets per 10 ms half-cycle. At 10 kS/s the corresponding stride is 3, about 300 µs per bucket and 33.3 buckets per half-cycle; at 925 S/s it is stride 1, about 1.081 ms per bucket and 9.25 buckets per half-cycle. The fold emits a min/max pair per bucket (:603), so these calculations do not imply erasing a 50 Hz tone.
+
+A 2 s window contains 50 × 2 = 100 cycles—ten cycles per division. B4’s 10 kS/s / 2 s record reports ser=13.7 k/ch, vis=20.0 k/ch (line 156); the 1 kS/s rung’s 2 s record reports ser=3.8 k/ch, vis=1.9 k/ch (line 105), consistent with an effective grid near 925 S/s. The 100 kS/s / 2 s bucket calculation is source-derived because B4 has no census at that combination.
+
+Verdict: A very dense 50 Hz trace at 200 ms/div is expected: the full viewport contains 100 cycles. The min/max bucket density is not evidence of a compressed time axis.
+
+Final verdict: The live drawn width is the dial’s 10 × seconds/div width at the cited rates and acquisition modes; decimation and HighRes change the sample spacing, with the stream index normalized to match. The important correction is that B4’s “1 kS/s” rung reports a 925 S/s grid, so its point spacing is about 1.081 ms—not 1 ms—even though its 2 s axis width matches the dial. HighRes has a half-output-sample right-edge margin, not a different time scale. B4’s whole-millisecond xw fields match, but sub-ms widths round to zero, 100 kS/s / 2 s is not in the log, and acquisition mode is not recorded there. Apparent backward edge lag belongs to pre-repin xq telemetry, not to the measured axis width; the log does not justify assigning every lag extreme to one mechanism.
+
+
+
+
+
+
+
+
+F-LIST
+Part 1 — the one-frame xq maxima (+9.9 s, +34.1 s, +14.2 s …)
+F-1 — what xq actually is, and where it is sampled. OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs:7477-7489
+
+text
+
+7477:            // R67/R282f: the axis pins to the SAME right edge — the quake
+7478:            // sampler reads it before the re-pin, per frame now
+7485:                    double lagMs = 1000.0 * (qB - latestX);
+7487:                    if (lagMs > _axisLagMaxMs) lagMs→_axisLagMaxMs
+and the pin that fixes it, later in the same pass: :7509-7510 double right = latestX + 1.0 / _activeSampleRate - liveOffset; → :7555 ScopeChart.SetXRange(right - followWidth, right);. The code states the ordering itself ("reads it before the re-pin"). Latched min/max are printed at :8983-8986 and zeroed at :9077-9079. Verdict: xq is a pre-pin sample of the axis, so any stale axis is recorded before it is corrected — one sample, one frame, latched for the whole census window.
+
+F-2 — latestX is the mirror's newest sample, never the series'. OscFFT.Charting/Views/SimpleLineChart.xaml.cs:3290-3306
+
+text
+
+3299:                if (!_gridUniform[line]) return false;
+3300:                long total = _gridTotal[line];
+3301:                if (total < 2) return false;
+3305:                latestX = MirrorX(line, total - 1);   // R282ac: the newest sample's own epoch
+TryGetLiveEdgeX (OscilloscopeWindow:6792-6806) takes the max over channels: 6803: if (!any || latest > latestX) latestX = latest;. Verdict: the three suspects in the working theory are all series-side and cannot move latestX — RebuildStreamFromMirror (SimpleLineChart:424-428, var series = EnsureStreamSeries(line); series.Clear();), EnsureStreamSeries' retarget (:943 series = new XyDataSeries<double,double> { FifoCapacity = _renderFifoSeed };, whose only grid write is :946-947 _gridFifoCap[line] = … = the span, not latestX), and BeginStream's fresh series (:322-333). None writes _gridX0/_gridDx/_gridTotal/_gridUniform.
+
+F-3 — the axis cannot "pin against a momentarily-empty drawn window". The pin lives inside the sampler's own guard: :7480 if (TryGetLiveEdgeX(out latestX)) … :7553 if (pinNeeded) … :7555 SetXRange. BeginStream zeroes every line's grid (SimpleLineChart:335-337 _gridUniform[i] = false; _gridTotal[i] = 0;) → TryGetDrawnWindow returns false → TryGetLiveEdgeX returns false → neither the sample nor the pin runs. Verdict: KILLED as stated. An empty window freezes the axis; it never pins it.
+
+F-4 — nothing resets the axis at run start. OscilloscopeWindow:2830 ScopeChart.BeginStream(RollingMirrorTarget(), RollingRenderFifoTarget()); → :2833 ApplyGraticule(); → :1404 _viewLocked = false; + :1408 ScopeChart.SetAxisAutoRange(DisplayMode == 1, AutoScaleY); → SimpleLineChart:1546-1549 AutoRange xMode = xAxis ? AutoRange.Always : AutoRange.Never; ((NumericAxis)Chart.XAxis).AutoRange = xMode; — AutoRange only, VisibleRange untouched. The run-start reset block zeroes the pin guard, not the range: :2910-2917 _pullSpanWidthSeconds = double.NaN; … _lastPinnedRight = double.NaN;. The only writer of the range is SimpleLineChart:2299-2306 (axis.AutoRange = AutoRange.Never; axis.VisibleRange = new DoubleRange(min, max);) — no data clamping. Verdict: qB entering a new run = the previous run's last pushed right edge.
+
+F-5 — the new run's grid starts at ~0. SimpleLineChart:510 double t0 = wireStartIndex / sampleRateHz + tSkewSeconds; → :3100-3112 restarts the ring with _gridX0[line] = x0. Verdict: latestX on the first drawable frame = the age of the first pull, in seconds.
+
+F-6 — THE ARITHMETIC (6/6 in the B4 log). X_end(pred) = produced / decim / grid from the ENF board finals lines, vs the next run's first-row xq max:
+
+first census row of run	cfg	xq max	predecessor produced/decim/grid	residual
+12:50:49.887 t=2s	2ch/10k/10ms	34145 ms	3 420 559/1/100 000 = 34.2056 s	61 ms = 3.8 ticks
+12:51:08.600 t=2s	2ch/1k/500ms	14208 ms	142 870/1/10 000 = 14.287 s	79 ms = 4.9 ticks
+12:51:31.628 t=1s	2ch/10k/5000ms	21837 ms	81 212/4/925 = 21.949 s	112 ms = 7.0 ticks
+12:51:39.054 t=1s	2ch/100k/500ms	6483 ms	65 405/1/10 000 = 6.5405 s	58 ms = 3.6 ticks
+12:51:50.269 t=2s	2ch/1000k/200ms	7691 ms	773 380/1/100 000 = 7.7338 s	43 ms = 2.7 ticks
+12:50:14.186 t=1s	2ch/100k/2ms	9888 ms	no predecessor — the operator's frozen pre-run viewport (12:50:00.655 View: frozen (user zoom/pan), _viewLocked = true at :922)	112 ms if that edge was 10.000 s
+Residuals 43-112 ms = 2.7-7.0 worker ticks (16 ms, :7066 get { return Math.Max(16.0, _profile.FrameIntervalMs); }) — exactly the age of the new run's first pull. Across all 10 logs: 44/45 runs take their per-run xq maximum on their FIRST census row, and 9/9 session-first runs spike at 9888-9997 ms regardless of the rate/window that follows. Mid-run knob turns in B4 cap out at xq max = 17 ms. Verdict: CONFIRMED — a stale qB (previous run's pushed range) against a re-zeroed grid. The theory's other half ("TryGetLiveEdgeX still returns the OTHER channel's older edge") is KILLED by the residual: latestX was 43-112 ms (fresh-run scale), not X_end (old-run scale); a max-over-channels can only be dragged old if every drawable channel is old, and BeginStream zeroes all 7 lines before the worker is spawned (:2931 SpawnDrainWorker();).
+
+F-7 — the exact interleaving, pass by pass. Pass 0 (UI, inside Start): BeginStream zeroes lines 0-6 → both channels' TryGetDrawnWindow false; ApplyGraticule clears _viewLocked but leaves the range at [X_end−W_prev, X_end+1/fs+adv_prev]; _fps.Reset() (:2840); worker spawned. Passes 1..k (composition, ~60/s): :7480 false → no sample, no pin; the old viewport is on screen (k = 2.7-7 frames = 43-112 ms — the only visible part of this artifact). Pass k+1 (first frame after the first FeedStreamMirror): ch0 drawable with latestX ≈ 0.043-0.112 s, ch1 either drawable with a similar fresh X or skipped (return false, it can never contribute an old value) → :7485 lagMs = 1000×(34.2056 − 0.061) = 34145 → latched; then the same pass pins: pinNeeded is true because _lastPinnedRight = NaN (Math.Abs(right−NaN) < pinEps is false) and spanRefresh = seriesRewrite || !spanFresh is true (_pullSpanWidthSeconds = NaN) → :7555 SetXRange. Pass k+2…: lagMs = 1/fs + adv ≤ 0.01 + W/8 ms → the row's remaining samples are −48…+17 ms. Verdict: exactly one poisoned sample per run start; the stale viewport is corrected before/within the frame that renders it.
+
+F-8 — the render contract cannot see it. :8791-8848 runs once per census second (long after the corrective pin) and its three tests (:8825 sick = !drawnOk, :8827 liveEdgeX - chLatest > 0.75 * followWidth, :8832 chLatest < drawnAxisMin) all read the mirror. heal=0 in all six spike rows. Verdict: consistent — the artifact is invisible to the contract by construction.
+
+Part 2 — the remaining gap spikes
+F-9 — what fmax and dmax bracket. fmax = the worst gap between CompositionTarget.Rendering callbacks (FpsMeter.cs:128-136, fed by OscilloscopeWindow:7659-7661 OnCompositionFrame → _fps.Frame();). dmax = SimpleLineChart:2530-2541 OnFrameStartForDraw (Rendering stamp) → OnChartRendered (SciChart Rendered). Verdict: fmax ⊃ dmax plus everything between frames — including everything after Rendered (render thread / compositor / GPU present, with the log's own SciChart engine force-wait for GPU — on and chart frame cap — unlimited). dmax is not a bound on the frame.
+
+F-10 — the t=20s row (12:50:33.277, 2ch/100k/10ms) eliminated line by line. fmax=182ms gN=2 dmax=9.5 tick=1.0 tmax=1.7 dms=0.8/1.7 rmax=0.3 smax=2.4 ovmax=0.0 rwr=2 upd=2 pin=58 rnd=59 heal=0 gen0=6 gen1=1 gen2=1 pull=100k/100kS/s cap=255kS/s drop=0 ovf=0 rx=580dg/412.9kB/s lag=0.0s xq=-207..1ms.
+
+The UI tick half is exonerated arithmetically: rwr=2 = one rewrite pass = one OnStreamTick (:5676-5681, 2 visible channels × 1 RenderStreamWindow each, :7455/:7458), and tick= is an EMA (:5727 _tickMs = 0.9*_tickMs + 0.1*ms) printed 1.0 with the previous row at 0.9 → T = (1.0 − 0.81)/0.1 ≈ 1.9 ms. For a single 182 ms tick to wash back to 1.0 you would need ≈28 further cheap ticks, i.e. rwr ≈ 56, not 2.
+smax=2.4 covers the whole status refresh including the census string and its disk write: :9117-9121 times UpdateStatusInner(), and UpdateGcRates() is called inside it (:9162), which ends in :9069 Log.Info(census); → OcsFFT.Core/Logging.cs:59-69 lock (Gate) { … File.AppendAllText(_currentFile, line + Environment.NewLine, Encoding.UTF8); } (open+write+close per line, under a process-global lock shared with worker threads). 2.4 ms ⇒ the synchronous log write is not the 182 ms here.
+rmax=0.3 (readout), ovmax=0.0 (overview envelope, SimpleLineChart:2487-2491), dmax=9.5 (chart draw) — all exonerated.
+Worker/machine exonerated: tmax=1.7 ms, dms=0.8/1.7, tk=63 ticks/s, pull=100k/100kS/s = 100 % of arrival against cap=255k, drop=0, ovf=0, lag=0.0s, rx=580dg/412.9 kB/s.
+Sum of the worst of every instrumented UI phase: 9.5 + 2.4 + 1.9 + 0.3 + 0.0 = 14.1 ms of 182 ms → 167.9 ms (92 %) unowned by any instrument. Verdict: the 182 ms is real UI-side stall outside every meter.
+F-11 — the same row proves the stall was UI-thread, not machine-wide. xq min = −207 ms. At a pin, xq = 1/fs + adv ≤ 0.01 + 1.25 ms (:7400 advCap = windowWidthNow / 8.0 = 1.25 ms at W=10 ms, and the row prints adv=1ms). The mirror then advances while no pin runs: −207 = 1.26 − Δ_data → Δ_data ≈ 208 ms of data advance against a 182 ms frame gap; the 26 ms slack is the pin's own cadence floor (:7546 sincePinMs >= 15.625) plus frame phase. The worker kept feeding (Δ_data), the pin path did not run. Verdict: the thread that owns both the sampler and the pin stalled ~208 ms.
+
+F-12 — GC does not discriminate. B4: 18/71 rows have gen2≥1/s (median fmax 42 ms) vs 53/71 with gen2=0 (median 50 ms); B4's four largest gaps (fmax 500/466/395/369 ms at 1000k/5000-100000 ms) all read gen2=0/s. Corpus (2249 rows): corr(fmax, dmax) = 0.027, corr(fmax, tick) = 0.657, corr(fmax, rmax) = 0.217; of 1473 rows with fmax ≥ 100 ms, 1243 have tick ≥ 0.6·fmax, 20 have rmax ≥ 0.6·fmax, 13 have dmax ≥ 0.6·fmax, and 91 (6 %) have every phase < 0.3·fmax — exactly one of which is in B4: the t=20s row. Verdict: the draw is exonerated corpus-wide (r = 0.027); the UI tick owns the bulk; GC gen2 is chronic and non-discriminating; a 182 ms one-off GC pause cannot be excluded because no pause instrument exists (counts only, :8634-8636).
+
+F-13 — the big-window gaps in B4 are still the readout + the rewrite, inside OnStreamTick. 12:51:52.934 t=5s 1000k/5000ms: fmax=369 tick=103.7 rmax=239.9 dmax=9.8; t=6s: fmax=395 tick=167.8 rmax=250.4 dmax=8.5; t=8s: fmax=500 tick=208.5 rmax=239.0; t=9s: fmax=466 tick=230.9 rmax=236.2. Arithmetic: 239.9 + 103.7 + 9.8 = 353 ≈ 369. B3's throttle (:5712-5720 int due = (int)Math.Ceiling(3.0 * readMs); if (due < 66) due = 66; if (due > 2000) due = 2000;) cut the readout's frequency, not its cost — the partB log still shows rmax=268-306 ms at the 20 s window. Verdict: at the big rungs the gap owner is named and instrumented; it is not the native draw.
+
+F-14 — the freeze family (2-15 s) is NOT a UI-thread block during runs. All four B4 windows, with the UI thread's own work timestamped inside them:
+
+declared window	declared	inside it
+12:50:20.394→22.422	2028 ms	4 knob handlers (21.786/21.811/21.856/22.051) + census 22.120 fps=52 fmax=45ms rnd=126
+12:50:48.793→52.490	3697 ms	census 49.887 fps=57 fmax=43ms rnd=171 + 3 knobs (51.267/51.407/51.494)
+12:51:40.510→43.591	3081 ms	5 knobs + census 42.335 fps=52 fmax=44ms rnd=166
+12:51:57.496→12:52:00.675	3179 ms	10 knobs + censuses 59.232 fps=51 fmax=71ms and 00.434 fps=49 fmax=53ms
+Worst measured frame gap inside any declared freeze = 71 ms vs 2028-3697 ms declared (29-52×). The knob lines are UI-thread handler executions (:1554-1560 Log.Info("Timebase knob -> "…)), and the census lines come from the Background-priority _statusTimer (:1052, :7840-7843) — so equal- and higher-priority dispatcher work ran throughout. The heartbeat is App.xaml.cs:83-88 _uiHeartbeatTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) }; … Start(); (default priority, i.e. the same Background class the code elsewhere names as starvable — :1045, and its own history at :7322-7323 "the Background-priority data tick — the ONLY puller — collapsed 13.7→0.6/s"), monitored from outside (UiFreezeWatchdog.cs:82-104, correct arithmetic). Verdict: the during-run freeze numbers measure the heartbeat timer's own non-delivery, not unresponsiveness. The pre-run freezes are the genuine class — e.g. bench-…-r282ar-317lines.log: window 15:56:30.452→34.676 (4100 ms) contains nine UI-thread log lines of App.OnStartup, including the 1109 ms bracket 15:56:31.015 SciChart renderer — → 15:56:32.124 SciChart engine backend — (= App.xaml.cs:153-179, ApplyRendererPreference/ApplyEngineTuning; 662 ms in B4, 849 ms in B3), and a second window 15:56:43.0→47.75 (4709 ms) with zero log lines = the uninstrumented window/chart construction. The freeze family is two classes, and only the startup one is a real block; neither is the rolling render/drain path.
+
+F-15 — the UI thread's remaining work, by cost class (B4 medians over 55 steady rows / max).
+
+Composition-frame pin path :7659-7671 → RenderRollingLiveView(false): TryGetLiveEdgeX (2 gate takes), TryGetVisibleXRange, LiveHistorySpanSeconds (2 more gate takes, :6818-6831), UpdateViewBadge, PushXRange → RedrawOverviewRect per pin (SimpleLineChart:2339, :2712-2737). Runs ~fps×/s (37-71/s). NO INSTRUMENT AT ALL.
+OnStreamTick (:5676-5745): rewrite + SlideRollingCursors + readout + second rotation. tick= median 1.2 ms, p95 225.2, max 231.3 — but it is an EMA, not a max (:5727), so a single 300 ms tick prints as +30 ms. The UI half has no tmax equivalent.
+Readout rmax: median 0.7, p95 239.1, max 250.4 ms.
+Status/census smax (incl. the census string + File.AppendAllText): median 2.9, max 13.3 ms.
+Chart draw dmax (Rendering→Rendered only): median 10.1, max 21.2 ms.
+Overview envelope ovmax: 0.0 in every B4 row.
+Heal rebuild RebuildStreamFromMirror (:7356-7365, "~2 MB/event" :8840): counted only as heal= (0 in 68/71 B4 rows, 2 in 3); its cost hides inside tick's EMA.
+Knob handler (:1505-1595): EnsureRollingRetention() → grow asks executed by the worker (:5763, seam copy "<= ~8 ms at the 4M rung", SimpleLineChart:1065-1076, new double[newCapacity] up to MirrorMaxCapacity = 4*1024*1024 × LineCount = 7 = 224 MB of LOH) + RetargetRenderFifo → the next rewrite builds a fresh XyDataSeries per line with FifoCapacity up to RenderFifoMaxCapacity = 2*1024*1024 (:2087-2095, :943) — i.e. the knob's real bill lands in class 2, diluted 10× by the EMA. NO INSTRUMENT.
+GC pause: counts only. 10. Everything after Rendered: uninstrumented by construction (F-9).
+Part 3 — rwr/pin/upd sanity at the swept rungs
+F-16 — upd and rwr are the same event. upd = SimpleLineChart:543 Interlocked.Increment(ref _appendCount); at the head of RenderStreamWindow; rwr = :7458/:7470 _seriesRewriteCount++; in the caller. Equal in 2130/2130 corpus rows and 55/55 B4 rows; RenderStreamWindow has exactly two call sites (:7455, :7467), both inside RenderRollingLiveView, whose only callers are :5681 (tick, true) and :7670 (frame, false). Verdict: no hidden second rewrite path — no storm source exists.
+
+F-17 — no rewrite storms; the rewrite is starved instead. B4 (55 steady rows): UI rewrite ticks/s = rwr/2/window median 9.1/s vs worker pulls/s (tk= = stats.DmsCount, :9029) median 57.5/s → ratio median 0.17, p95 0.46, max 0.54, zero rows > 1.05 (part-B corpus: 0/144). The "rwr up to 58/s at 2 s windows" rows are 2ch/1k/2000ms rwr=56/58/56/54/66/68/66 = 28-34 ticks/s against tk=61-63 pulls/s. Verdict: rwr never exceeds the pull rate; it runs at 17 % of it. The disease is starvation, not storm.
+
+F-18 — the rewrite is documented as pull-owned but is timer-owned. Doc: :7329-7330 "the SERIES REWRITE becomes PULL-OWNED — the frame rewrites nothing". Code: the rewrite rides :5681 RenderRollingLiveView(true); inside OnStreamTick, driven by :1045 _streamTimer = new DispatcherTimer(DispatcherPriority.Background) at :1048 Interval = TickIntervalMs = max(16, 8) = 16 ms ⇒ nominal 62.5/s. Since part B moved the pull to the worker (:6623-6633, ThreadPriority.AboveNormal, "the pull outranks the render under load"), the pull and the rewrite are on different schedules: measured 57.5 pulls/s vs 9.1 rewrites/s. Rewrite interval Δ = 2·window/rwr: B4 median 110 ms, p95 1000 ms, max 1442 ms (part-B corpus: median 95, p95 1277, max 1500 ms).
+
+F-19 — Δ breaks the span's own budget, and the census cannot see it. The span is :7426-7428 double slideMax = 3.0 * TickIntervalMs / 1000.0; double spanWidth = redrawWidth + slideMax + 1/fs; ⇒ 48 ms of slide budget; its right end is the mirror's newest at rewrite time (SimpleLineChart:589-591 double xNewest = …; right = xNewest - Math.Max(0.0, endOffsetSeconds); left = right - Math.Max(0.0, windowSeconds);), while the axis' right edge is the mirror's newest now (:7509) with no data clamping (SimpleLineChart:2305-2306). So the viewport overhangs the drawn span by Δ, not by the one sample the law budgets. Δ > 48 ms in 38/55 B4 rows (102/144 part-B); Δ > W in 23/49 B4 rows with W > 0. Worst: the t=20s row itself — W=10 ms, rwr=2 over a 1.44 s window ⇒ Δ = 1442 ms = 144 × the window ⇒ the visible band [right−10 ms, right] lies 1.43 s to the right of the series' last point: zero points in view. That row's own fields read adv=1ms xdrift=0ms xe=0/0ms heal=0 xq=-207..1ms ser=11.6 k/ch — and ser=11.6 k = 2 × (58 ms × 100 kS/s) confirms the series holds exactly the 58 ms span. Every one of xq (:7485), xe (:6929-6945), xdrift (:7001-7018) and the heal contract (:8823-8834) reads the mirror, so no field can name series-vs-axis staleness.
+
+F-20 — the mirror proof that "covers" the span assumes Δ = 0. tools/mirrors/mirror_r282ai.py:143-145 x_new = 100.0 … span_hi = x_new - offset, and :146-149 for since in (0.0, 0.001, … 0.250): r = right_edge(x_new, rate, offset, lookahead, since) — right_edge (:130-133) is built from the same x_new, so the M2a cover check ("worst overhang 1.000 samples") has no rewrite-to-frame term at all. The B4 fix that came out of that model caps the wrong term: :7393-7401 "the blank was 17ms/W … the advance is capped at an EIGHTH of the window" → advCap = windowWidthNow / 8.0, i.e. ≤ 12.5 % of W (≤ 1.25 ms at W=10 ms, and B4 prints adv=1ms), while the actual blank is Δ = 88-1442 ms at the same rung. Verdict: B4's acceptance test ("the signal visible at EVERY rung; adv ≤ W/8 and ≤ 17 ms") passes on adv and still fails on screen — the operator's own boundary «زیر 200ms/div هیچی دیده نمی‌شه» is where Δ ≈ W (B4: W ≲ 100-350 ms fully blank, ≥ 10 % blank at every rung below the 2 s window).
+
+F-21 — pin sanity: no starvation. pin/s ÷ fps: B4 median 0.76, p5 0.37, min 0.33, 0 rows < 0.2 (part-B corpus: median 0.57, only 4/144 below 0.2, all in the 1000k/1-20 ms rows where fps itself fell to 15-36). The shortfall at the big rungs is the designed label-stability floor, :7544-7547 double pinFloorMotion = followWidth / 10.0; bool floorActive = pinFloorMotion >= 3.0 * Math.Max(0.048, lookahead); bool cadencePin = sincePinMs >= 15.625 && (!floorActive || …), with the tick's unconditional escape :7548-7551 … && (spanRefresh || cadencePin || …). pin ≈ rnd in every B4 row (58/59, 82/85, 26/25) ⇒ each pin buys exactly one chart render, no storm. Verdict: PASS on both counts the question asked (no rwr >> pull, no pin << fps); FAIL on the unasked one — rwr is 6× below the pull rate.
+
+VERDICT
+The xq artifact class is a census-sampler artifact at the run boundary, one sample per run, not a display fault and not a channel mix-up: the sampler reads the axis before the pin inside the same pass (OscilloscopeWindow:7477-7489 vs :7555), and at a run start the axis still holds the previous run's pushed range (nothing resets VisibleRange; ApplyGraticule→SetAxisAutoRange touches AutoRange only, SimpleLineChart:1546-1549) while BeginStream has re-zeroed the mirror grid (:335-337) — six-for-six in the B4 log the maximum equals the predecessor's produced/decim/grid within 43-112 ms (34145↔34.2056 s, 14208↔14.287 s, 21837↔21.949 s, 6483↔6.5405 s, 7691↔7.7338 s, 9888↔the operator's ≈10 s frozen pre-run viewport), 44/45 runs across all ten logs peak on their first census row, and the "other channel's older edge" half of the theory dies on that residual (latestX was fresh-run scale, and a max-over-channels can only be dragged old by a drawable old channel, which BeginStream makes impossible); the visible residue is the 43-112 ms hold of the old viewport before the first feed, worth one line of fix (reset the range, or suppress the sample until the first pin of the run) and nothing more. The gap owner by elimination: for the big-window family it is still OnStreamTick — fmax 369/395/466/500 ≈ rmax 239.9/250.4/236.2/239.0 + tick 103.7/167.8/230.9/208.5 + dmax 8.5-12.8 (the B3 throttle cut the readout's frequency, not its 240 ms cost); for the t=20s 182 ms row no instrumented phase owns it — dmax 9.5 + smax 2.4 (which already includes the census string and Logging.cs:69's synchronous File.AppendAllText) + rmax 0.3 + ovmax 0.0 + one tick ≈1.9 ms (forced by the EMA arithmetic on tick=1.0withrwr=2) = 14.1 ms, i.e. 92 % unowned — while the worker stayed healthy (tmax 1.7, tk 63, pull100 % of arrival) and the same row'sxqmin of −207 ms proves the stall sat on the thread that owns both the sampler and the pin; gen2 is exonerated as a discriminator (18/71 B4 rows carrygen2≥1at a *lower* medianfmax, 42 vs 50 ms, and the four worst gaps have gen2=0), the draw is exonerated corpus-wide (corr(fmax,dmax)=0.027vscorr(fmax,tick)=0.657, 13/1473 vs 1243/1473), leaving exactly three quotable uninstrumented owners — the composition-frame pin path (:7659-7671, no timer anywhere), the post-Rendered render-thread/GPU span (dmaxstops atSimpleLineChart:2535-2541while the log declaresforce-wait for GPU — onandframe cap — unlimited, and rndreaches 171/s), and a GC pause (counts only) — and the freeze family is **not** a UI block at all during runs: inside all four B4 windows the UI logged 3-10 knob handlers plus a Background-priority census while the frame meter readfps 49-57, fmax 43-71 ms, rnd 58-171 (29-52× smaller than the declared 2028-3697 ms), so the watchdog's default-priority 250 ms heartbeat (App.xaml.cs:83-88) is the instrument at fault, with only the pre-run freezes genuine (App.OnStartup's synchronous span, 662-1109 ms of it bracketed by App.xaml.cs:159/178, plus an unlogged 4.7 s of window/chart construction). **What is worth a fix round, ahead of the native-render hunt:** the rewrite's cadence — bind the span refresh to the worker's publish (or post it at Render/Send priority from the pull) instead of the Background _streamTimer (:1045, :5681), because Δ (median 110 ms, p95 1000 ms, max 1442 ms against a 48 ms span budget at :7426-7428, and Δ > W in 23/49 rows) is the mechanism behind «زیر 200ms/div هیچی دیده نمی‌شه», while the B4 advCap = W/8 fix caps a ≤1.25 ms term the mirror model (mirror_r282ai.py:143-149, Δ≡0 by construction) never contained; three cheap instruments come with it — a UI-half tick **max** (the EMA at :5727hides every one-off), a pin-path timer (the only uninstrumented per-frame UI work), and a census field for *series* right edge minus axis right edge (todayxq/xe/xdrift/healall read the mirror and are structurally blind to it) — plus a heartbeat timer at Send/Normal priority so the freeze family stops reporting 3 s "freezes" during 57 fps. The FEEE/native-render anatomy indocs/DESIGN_R282AT.md:343-370 still owns the crash class and the post-Rendered` territory; nothing above claims it.
+
+
+
+
+
+
+
+
+
+
+

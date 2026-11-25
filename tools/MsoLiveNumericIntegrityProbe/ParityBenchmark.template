@@ -1,0 +1,81 @@
+using System;
+using System.Diagnostics;
+using Enf.OcsFFT.Core.Signals;
+internal static class Program
+{
+    private static long samples;
+    private static bool Equal(MixedCapture a, MixedCapture b)
+    {
+        if (a.SampleCount != b.SampleCount || a.LaneCount != b.LaneCount || a.AnalogChannelCount != b.AnalogChannelCount
+            || BitConverter.DoubleToInt64Bits(a.SampleRateHz) != BitConverter.DoubleToInt64Bits(b.SampleRateHz)) return false;
+        for (int i = 0; i < a.SampleCount; i++)
+        {
+            if (a.Words[i] != b.Words[i]) return false;
+            for (int c = 0; c < a.AnalogChannelCount; c++)
+            {
+                samples++;
+                if (BitConverter.DoubleToInt64Bits(a.Analog[c][i]) != BitConverter.DoubleToInt64Bits(b.Analog[c][i])) return false;
+            }
+        }
+        return true;
+    }
+    private static void Parity()
+    {
+        var rng = new Random(20261028); double[] rates = { 100, 1000, 1500, 2000, 1e6, 2e6 };
+        int pass = 0;
+        for (int trial = 0; trial < 12000; trial++)
+        {
+            int mode = trial % 3, channels = 1 + rng.Next(2), na = 16 + rng.Next(185), nd = 16 + rng.Next(185);
+            double af = rates[rng.Next(rates.Length)], df = rates[rng.Next(rates.Length)];
+            double[][] rows = mode == 2 ? null : new double[channels][];
+            if (rows != null)
+                for (int c = 0; c < channels; c++)
+                {
+                    rows[c] = new double[na];
+                    for (int i = 0; i < na; i++) rows[c][i] = (rng.NextDouble() * 2 - 1) * (trial % 37 == 0 ? 1e150 : 100);
+                }
+            uint[] words = mode == 0 ? null : new uint[nd];
+            if (words != null) for (int i = 0; i < nd; i++) words[i] = (uint)rng.Next(65536);
+            int lanes = 1 + rng.Next(16), max = 16 + rng.Next(185);
+            string oldNote, note, reason; MixedCapture candidate;
+            var direct = MixedCapture.AlignStreams(rows, af, words, df, lanes, max, out oldNote);
+            bool ok = MsoLiveAlignmentGuard.TryAlign(rows, af, words, df, lanes, max, out candidate, out note, out reason);
+            if (!ok || reason != null || note != oldNote || !Equal(direct, candidate))
+                throw new Exception("parity failure at " + trial + " " + reason);
+            pass++;
+        }
+        Console.WriteLine("Parity: " + pass + "/12000 cases; " + samples + " bit-exact aligned analog samples; seed 20261028");
+    }
+    private static double Measure(double[][] rows, uint[] words, double af, double df, int n, bool guarded)
+    {
+        string note, reason; MixedCapture value;
+        var sw = Stopwatch.StartNew();
+        if (guarded)
+        {
+            if (!MsoLiveAlignmentGuard.TryAlign(rows, af, words, df, 16, n, out value, out note, out reason)) throw new Exception(reason);
+        }
+        else value = MixedCapture.AlignStreams(rows, af, words, df, 16, n, out note);
+        sw.Stop(); GC.KeepAlive(value); return sw.Elapsed.TotalMilliseconds;
+    }
+    private static void Bench(int n, bool mixed)
+    {
+        var rows = new[] { new double[n], new double[n] }; uint[] words = mixed ? new uint[n] : null;
+        for (int i = 0; i < n; i++) { rows[0][i] = Math.Sin(i * 0.01); rows[1][i] = Math.Cos(i * 0.02); if (mixed) words[i] = (uint)(i & 0xffff); }
+        double af = 1000000, df = mixed ? 2000000 : 0;
+        for (int i = 0; i < 3; i++) { Measure(rows, words, af, df, n, false); Measure(rows, words, af, df, n, true); }
+        double[] baseline = new double[9], guarded = new double[9];
+        for (int i = 0; i < 9; i++)
+        {
+            GC.Collect(); GC.WaitForPendingFinalizers();
+            if ((i & 1) == 0) { baseline[i] = Measure(rows, words, af, df, n, false); guarded[i] = Measure(rows, words, af, df, n, true); }
+            else { guarded[i] = Measure(rows, words, af, df, n, true); baseline[i] = Measure(rows, words, af, df, n, false); }
+        }
+        Array.Sort(baseline); Array.Sort(guarded);
+        Console.WriteLine("Bench synthetic " + (mixed ? "mixed 1M/2M" : "scope-only") + " n=" + n
+            + " median ms direct=" + baseline[4].ToString("F3") + " guarded=" + guarded[4].ToString("F3"));
+    }
+    private static void Main()
+    {
+        Parity(); Bench(49152, false); Bench(49152, true); Bench(524288, false); Bench(524288, true);
+    }
+}

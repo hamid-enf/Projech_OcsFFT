@@ -1,0 +1,37 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- R282at-B38 (migration stage A, default-OFF): see Core's csproj. -->
+    <TargetFrameworks Condition="'$(EnableNet10)' == 'true'">net472;net10.0</TargetFrameworks>
+    <TargetFrameworks Condition="'$(EnableNet10)' != 'true'">net472</TargetFrameworks>
+    <RootNamespace>Enf.OcsFFT.Transport</RootNamespace>
+    <AssemblyName>Enf.OcsFFT.Transport</AssemblyName>
+    <LangVersion>7.3</LangVersion>
+    <Deterministic>true</Deterministic>
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+    <Company>ENF</Company>
+    <Product>ENF Instrument Studio</Product>
+    <Copyright>Copyright © ENF 2026</Copyright>
+    <Version>0.1.0</Version>
+    <AssemblyTitle>ENF Instrument Studio — Transport (serial/USB layer)</AssemblyTitle>
+    <Description>Hardware I/O boundary of ENF Instrument Studio. ITransport abstraction over System.IO.Ports (serial/USB) plus a loopback transport for tests. Ethernet transport arrives in a later phase behind the same interface.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- SerialPort lives in System.dll on .NET Framework; WMI descriptions need System.Management. -->
+    <Reference Include="System.Management" Condition="'$(TargetFramework)' == 'net472'" />
+    <PackageReference Include="System.Management" Version="9.0.0" Condition="'$(TargetFramework)' == 'net10.0'" />
+    <!-- R282at-B39: SerialPort/Parity/StopBits/Handshake are in-box on the
+         Framework but live in the System.IO.Ports package on modern .NET
+         (his B48 run: 4x CS1069 "forwarded to assembly System.IO.Ports").
+         Every member we use (ctor, IsOpen, BaudRate, BytesToRead, Dtr/Rts,
+         Read/Write, Discard buffers, the three enums, GetPortNames) ships
+         in the package unchanged. -->
+    <PackageReference Include="System.IO.Ports" Version="9.0.0" Condition="'$(TargetFramework)' == 'net10.0'" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\OcsFFT.Core\OcsFFT.Core.csproj" />
+  </ItemGroup>
+
+</Project>

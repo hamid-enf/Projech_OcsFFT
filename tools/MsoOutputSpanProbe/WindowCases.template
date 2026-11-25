@@ -1,0 +1,116 @@
+        // CAP-M8 checks a single-shot relative output grid with synthetic
+        // controls and board responses. It does not prove physical sync.
+        w = NewWindow(); ScopeTapHub.SetRows(Row(100, 64)); ScopeTapHub.Current.SampleRateHz = 2000;
+        w.Run(false); Check(w.Wait(), "CAP-M8 stable fast-tap worker completes");
+        bool digitalWordsMatch = w._capture.SampleCount == 32;
+        for (int i = 0; digitalWordsMatch && i < w._capture.SampleCount; i++)
+            digitalWordsMatch = w._capture.Words[i] == (uint)((i / 2) & 1);
+        Check(w.RenderCount == 1 && w._capture.SampleRateHz == 2000 && digitalWordsMatch
+            && ScopeTapHub.Channels[0].LastRequestSize == 32 && Unverified(w),
+            "CAP-M8 stable twice-rate tap retains 16 digital words on 32 output ticks");
+
+        w = NewWindow(); ScopeTapHub.SetRows(Row(100, 64)); ScopeTapHub.Current.SampleRateHz = 1500;
+        w.Run(false); Check(w.Wait(), "CAP-M8 three-halves worker completes");
+        digitalWordsMatch = w._capture.SampleCount == 24;
+        for (int i = 0; digitalWordsMatch && i < w._capture.SampleCount; i++)
+            digitalWordsMatch = w._capture.Words[i] == (uint)(((i * 2) / 3) & 1);
+        Check(w.RenderCount == 1 && w._capture.SampleRateHz == 1500 && digitalWordsMatch,
+            "CAP-M8 rational rate retains the selected digital duration without guessed bit boundaries");
+
+        w = NewWindow(); ScopeTapHub.SetRows(Row(100, 64)); ScopeTapHub.Current.SampleRateHz = 500;
+        w.Run(false); Check(w.Wait(), "CAP-M8 slower-tap worker completes");
+        Check(w.RenderCount == 1 && w._capture.SampleCount == 16 && w._capture.SampleRateHz == 1000
+            && w._capture.Words[15] == 1 && Unverified(w),
+            "CAP-M8 slower tap leaves the faster digital grid unchanged");
+
+        w = NewWindow(); ScopeTapHub.SetRows(Row(100, 200)); ScopeTapHub.Current.SampleRateHz = 10000;
+        BoardSession.Device.ReturnWords = 3;
+        w.Run(false); Check(w.Wait(), "CAP-M8 partial-shot worker completes");
+        Check(w.RenderCount == 1 && w._capture.SampleCount == 30 && w._capture.SampleRateHz == 10000
+            && w._capture.Words[29] == 0 && !Contains(w._sourceNote, "aligned view shorter")
+            && Contains(w._sourceNote, "board LA returned 3 of 16 requested words"),
+            "CAP-M8 a short returned shot uses its actual three words, not the requested 16");
+
+        w = NewWindow(); ScopeTapHub.SetRows(Row(100, 20)); ScopeTapHub.Current.SampleRateHz = 2000;
+        w.Run(false); Check(w.Wait(), "CAP-M8 limited-tap worker completes");
+        Check(w.RenderCount == 1 && w._capture.SampleCount == 20
+            && Contains(w._sourceNote, "aligned view shorter"),
+            "CAP-M8 insufficient tap history is disclosed without inventing samples");
+
+        w = NewWindow(); ScopeTapHub.SetRows(Row(100, 64));
+        BoardSession.Device.OnCapture = delegate { ScopeTapHub.Current = new ScopeTapRunHeader { SampleRateHz = 2000 }; };
+        w.Run(false); Check(w.Wait(), "CAP-M8 changed-tap-rate worker completes");
+        Check(w.RenderCount == 1 && ScopeTapHub.Channels[0].LastRequestSize == 32
+            && w._capture.SampleCount == 32 && w._capture.SampleRateHz == 2000
+            && !Contains(w._sourceNote, "aligned view shorter"),
+            "CAP-M9 replans against the changed fresh tap rate");
+
+        w = NewWindow(); ScopeTapHub.SetRows(Row(100, 100)); ScopeTapHub.Current.SampleRateHz = 2000;
+        BoardSession.Device.ReturnRate = 500;
+        w.Run(false); Check(w.Wait(), "CAP-M8 actual-board-rate worker completes");
+        Check(w.RenderCount == 1 && w._capture.SampleRateHz == 2000 && w._capture.SampleCount == 64
+            && !Contains(w._sourceNote, "aligned view shorter")
+            && ScopeTapHub.Channels[0].LastRequestSize == 64,
+            "CAP-M9 replans the fresh tap request using the returned board rate");
+
+        w = NewWindow(); ScopeTapHub.SetRows(Row(100, 64)); ScopeTapHub.Current.SampleRateHz = 2e12;
+        w.Run(false); Check(w.Wait(), "CAP-M8 large-ratio worker completes");
+        Check(w.RenderCount == 1 && w._capture.SampleCount == 64
+            && Contains(w._sourceNote, "aligned grid capped") && Contains(w._sourceNote, "aligned view shorter")
+            && ScopeTapHub.Channels[0].LastRequestSize == ScopeTapChannel.RingCapacity,
+            "CAP-M8 output cap and smaller available tap history are separately disclosed");
+
+        w = NewWindow(); previous = w._capture; ScopeTapHub.SetRows(Row(100, 32)); ScopeTapHub.Current.SampleRateHz = 2000;
+        BoardSession.Device.OnCapture = delegate {
+            ScopeTapHub.SetRows(Row(300, 32)); ScopeTapHub.Current.SampleRateHz = 2000;
+            ScopeTapHub.Channels[0].Data[31] = double.MaxValue;
+        };
+        w.Run(false); Check(w.Wait(), "CAP-M8 expanded-grid extreme worker completes");
+        Check(Preserved(w, previous) && Contains(w.StatusText.Text, "safe RMS"),
+            "CAP-M8 a newly included unsafe sample is rejected before publication");
+
+        w = NewWindow(); ScopeTapHub.SetRows(Row(100, 64));
+        ScopeTapHub.Current.SampleRateHz = BitConverter.Int64BitsToDouble(BitConverter.DoubleToInt64Bits(1000.0) + 1);
+        w.Run(false); Check(w.Wait(), "CAP-M8 fractional-tick worker completes");
+        Check(w.RenderCount == 1 && w._capture.SampleCount == 16 && ScopeTapHub.Channels[0].LastRequestSize == 17
+            && !Contains(w._sourceNote, "aligned view shorter"),
+            "CAP-M8 floor policy does not mistake a fractional tick for insufficient history");
+
+        w = NewWindow(); ScopeTapHub.SetRows(Row(100, 64)); ScopeTapHub.Current.SampleRateHz = 2000;
+        BoardSession.Device.ReturnRate = 0;
+        w.Run(false); Check(w.Wait(), "CAP-M8 requested-rate fallback worker completes");
+        Check(w.RenderCount == 1 && w._capture.SampleCount == 32 && Unverified(w),
+            "CAP-M8 nonpositive synthetic return uses existing requested-rate fallback without proving it");
+
+        w = NewWindow(); previous = w._capture; ScopeTapHub.SetRows(Row(100, 64)); ScopeTapHub.Current.SampleRateHz = 2000;
+        BoardSession.Device.ReturnRate = double.PositiveInfinity;
+        w.Run(false); Check(w.Wait(), "CAP-M8 invalid synthetic board rate worker completes");
+        Check(Preserved(w, previous) && Contains(w.StatusText.Text, "rate") && Contains(w.StatusText.Text, "previous"),
+            "CAP-M8 invalid selected rate leaves the previous view untouched");
+
+        w = NewWindow(1); ScopeTapHub.SetRows(Row(100, 64)); ScopeTapHub.Current.SampleRateHz = 2000;
+        w.Run(false);
+        Check(w.RenderCount == 1 && w._capture.SampleCount == 16 && w._capture.SampleRateHz == 2000
+            && !Contains(w._sourceNote, "aligned grid capped") && !Contains(w._sourceNote, "aligned view shorter"),
+            "CAP-M8 scope-only behavior is not changed by mixed-shot planning");
+
+        w = NewWindow(); ScopeTapHub.SetRows(); ScopeTapHub.Current.RunId = 0; ScopeTapHub.Current.SampleRateHz = 0;
+        w.Run(false); Check(w.Wait(), "CAP-M8 digital-only worker completes");
+        Check(w.RenderCount == 1 && w._capture.SampleCount == 16 && Contains(w._sourceNote, "monitor")
+            && !Contains(w._sourceNote, "aligned grid capped") && !Contains(w._sourceNote, "aligned view shorter"),
+            "CAP-M8 digital-only behavior is not changed by mixed-shot planning");
+
+        w = NewWindow(); ScopeTapHub.SetRows(Row(100, 64)); ScopeTapHub.Current.SampleRateHz = 1000;
+        w.Run(false); Check(w.Wait(), "CAP-M8 equal-rate worker completes");
+        Check(w.RenderCount == 1 && w._capture.SampleCount == 16 && w._capture.Words[15] == 1
+            && !Contains(w._sourceNote, "aligned grid capped") && !Contains(w._sourceNote, "aligned view shorter")
+            && !Contains(w._sourceNote, "board LA returned"),
+            "CAP-M8 equal-rate capture is unchanged and does not claim a cap");
+
+        // CAP-M13 deliberately replaces the earlier unresolved mixed-burst behavior.
+        w = NewWindow(); previous = w._capture; ScopeTapHub.SetRows(Row(100, 64)); ScopeTapHub.Current.SampleRateHz = 2000;
+        BoardSession.Device.MaxDepth = 8;
+        w.Run(false); Check(w.Wait(), "CAP-M13 mixed multiburst worker completes");
+        Check(Preserved(w, previous) && Contains(w.StatusText.Text, "multi-burst")
+            && Contains(w.StatusText.Text, "seam"),
+            "CAP-M13 refuses an unrepresentable mixed-grid seam");

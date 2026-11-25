@@ -1,0 +1,394 @@
+# LA / Decoder audit — working findings (raw)
+
+## F-01  [UI↔decoder] OneWireSlotBox / OneWireResetBox never harvest or re-decode
+File: OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs
+- BuildPanelConfig reads OneWireSlotBox.Text / OneWireResetBox.Text (L9268-9269)
+- ApplyOptionsToPanels writes them (L9529-9530)
+- BUT the constructor's "page is live" wiring block (L669-698) registers
+  OnPageSettingText for BaudBox, LinLengthBox, SpiBitsBox, I2sBitsBox,
+  NecToleranceBox, DmxBaudBox, ParallelWidthBox, FdArbBox, FdDataBox
+  -- OneWireSlotBox and OneWireResetBox are MISSING.
+- Consequence: editing the 1-Wire slot/reset values writes nothing into the
+  selected instance and schedules no decode. The value silently takes effect
+  the NEXT time any other action harvests (or on a manual Decode press), so
+  the page summary and the tab title lie until then; and a user who edits
+  them and waits sees "nothing happened".
+- Fix: add
+    OneWireSlotBox.TextChanged += OnPageSettingText;
+    OneWireResetBox.TextChanged += OnPageSettingText;
+  in the ctor next to the other boxes.
+
+---
+
+## F-02  [CLEARED — NOT A DEFECT] ParallelFormatCombo / ParallelEnableCombo
+Earlier suspicion that these never reach DecoderConfig is FALSE. Verified:
+- wired: L683-684 `OnPageSettingSelected`
+- read:   L9304-9306 in BuildPanelConfig
+- restored: L9577-9578 in ApplyOptionsToPanels
+Recorded so the origin agent does not chase it.
+
+## F-03  [CLEARED — NOT A DEFECT] Uart/Spi/Parallel/Manchester/Lin/Modbus
+do not call AssignUnknownRowLanes. They pass a lane explicitly to every
+`new DecoderRow(...)` (UartDecoder L174/L189/L194, SpiDecoder L886,
+ParallelBusDecoder L308/L315, ManchesterDecoder L306 via EmitBurst,
+LinDecoder L366..L450, ModbusDecoder L300..L349), so no row is left with
+Lane = -1. No lane-placement loss.
+
+## F-04  [CLEARED — NOT A DEFECT] decoders never cast by BuildPanelConfig
+The four fleet decoders never cast (Activity, I2C, PS/2, JTAG) declare
+ZERO option constants and read no config.Option(...) — they are
+pin-only by design. ModbusAscii IS cast (L9241) via a combined
+`modbusRtu != null || modbusAscii != null` guard. Option coverage is
+complete.
+
+## F-05  [CLEARED — mirror bug, not a product bug] mirror_r655_bit_cell_coverage
+RED law: "LIN: table=Derived source=None". The PRODUCT is correct —
+LinDecoder.cs L397 calls UartBytes.AddBitAnnotationsAtSamplesPerBit(...),
+the documented sibling of AddBitAnnotations
+(UartBytes.cs L512-515 comment: "shared by UART, Modbus and LIN").
+The mirror's DERIVED_CALL regex is `UartBytes\.AddBitAnnotations\s*\(`,
+which cannot match the longer name. Stale-mirror false positive #3 this
+session (with r621 and r622). Fix belongs in tools/mirrors, not the product.
+
+## F-06  [CLEARED — NOT A DEFECT] decode-window merge field coverage
+DecoderResult has 7 content channels; the PlannerMerge copies all of
+them: Rows/Annotations/BitAnnotations (L7238-7262), Warnings,
+CountedWarnings (summed by Identity), MeasuredWarnings (extreme),
+RetractableWarnings + MeasurementEvidence (L7208-7214, L7294-7301).
+Rows preserve OwnedLaneMask and Diagnostic on every rebuild
+(L7238-7243, L8105-8110, AssignUnknownRowLanes L256-259).
+
+## F-07  [DEFECT — low severity, genuinely dead code] 17 option controls
+are double-subscribed to ScheduleAutoDecode
+File: OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs
+- L669-698: the real wiring — every option control -> OnPageSettingText /
+  OnPageSettingSelected / OnPageSettingChanged. That handler begins
+  `if (_loadingEditor) return;` (L6907) and otherwise calls
+  HarvestEditor(); RebuildDecoderTabs(); RefreshPageSummary();
+  ScheduleAutoDecode();  (L6919-6922).
+- L882-899: a SECOND block re-subscribes the SAME 17 controls
+  (BaudBox, DataBitsCombo, StopBitsCombo, ParityCombo, CpolCombo,
+  CphaCombo, BitOrderCombo, I2sFormatCombo, I2sBitsBox,
+  ManchesterConventionCombo, ManchesterStartCombo, SmbusPecCheck
+  Checked+Unchecked, NecToleranceBox, NecActiveLevelCombo, DmxBaudBox,
+  FdArbBox, FdDataBox) to `delegate { ScheduleAutoDecode(); }`.
+- I CONSIDERED AND REJECTED the stronger claim that this bypasses the
+  _loadingEditor guard. It does not: ScheduleAutoDecode re-checks the
+  guard itself (L6937 `if (_loadingEditor || ...) return;`), and every
+  assignment in ApplyOptionsToPanels happens inside LoadEditor's
+  `_loadingEditor = true` block (L9481-9505), while PaintDecoderTabs and
+  RefreshDecoderGuideSupport — which run after the finally — touch no
+  option control. So during a page load both handlers correctly no-op.
+- Therefore the real consequence is only this: every user edit calls
+  ScheduleAutoDecode() twice. It is IDEMPOTENT (Stop then Start the same
+  200 ms DispatcherTimer, L6937-6939), so there is no user-visible bug.
+  This is two sources of truth for one behaviour and a maintenance trap,
+  not a live defect.
+- Fix: delete the block at L882-899 (keep L669-698). Dropping it also
+  removes the only reason SmbusPecCheck has two Checked/Unchecked pairs.
+
+## F-08  [DEFECT — medium] Parallel bus WIDTH default is 7 in the UI but 8
+in the decoder, and it is untested
+File: OcsFFT.App/Views/LogicAnalyzerWindow.xaml:847
+  <TextBox x:Name="ParallelWidthBox" ... Text="7" />
+vs OcsFFT.Core/Signals/Decoders/ParallelBusDecoder.cs:42-43,106
+  /// Option: bus width 1..16 (default "8").
+  string widthText = config.Option(WidthOption, "8").Trim();
+and the decoder header (L6): "width 1..16, bit 0 = LSB".
+- Consequence, measured: an 8-lane bus carrying 0xA5 decodes as 0x25 with
+  width=7 (bit 7 masked out by `mask = (1<<width)-1`, L171). No warning is
+  raised. OwnedLaneMask becomes 0x7F, so D7 gets no bit-cell guide and no
+  ignore-filter coverage. The user sees a confidently wrong value.
+- Why it survives: there is NO Parallel demo preset (cases 4..18 cover
+  UART/I2C/SPI/Modbus/LIN/1-Wire/CAN/I2S/Manchester/SMBus/PS2/NEC/DMX/
+  JTAG/CANFD but not Parallel), and DecoderFleetTests asserts only the
+  CATALOGUE, never an option VALUE — so width is never exercised.
+- Fix: Text="8" in the XAML (one character). Then add a Parallel demo
+  preset and one fleet test that asserts the panel default equals the
+  decoder default for EVERY option box.
+- GENERALISED FINDING: the UI default and the decoder default are two
+  independent literals in two files, and nothing compares them. Every
+  other box happens to agree (audited: baud 9600, data-bits 8 (index 3),
+  stop-bits 1 (index 0), parity none, cpol/cpha 0, bit-order msb,
+  cs-polarity low, SPI bits 8, I2S format i2s/word-bits 16, parallel
+  edge rising/format hex/enable high, Manchester ieee8023/mid,
+  1-Wire slot 70/reset 480, SMBus PEC off, NEC tolerance 25/active low,
+  DMX 250000, LIN length auto/checksum classic, CAN FD 125000/500000
+  — note CAN FD's decoder default is 500000/2000000, see F-09).
+
+## F-09  [DEFECT — medium/low, CORRECTED] CAN FD panel defaults are not
+the decoder's defaults, and are not the industry-typical FD rates
+File: LogicAnalyzerWindow.xaml:941,945
+  FdArbBox  Text="125000"
+  FdDataBox Text="500000"
+vs CanFdWireDecoder.cs:141-144 (doc comments) and L340/L351
+  bitrate     default "500000"
+  databitrate default "2000000"
+HONEST SCOPE — what is NOT wrong:
+- The CAN FD demo preset (case 18, L4028-4042) deliberately sets
+  125000/500000, and its stimulus is built at those rates (BRS 125k->500k,
+  8 -> 2 samples/bit at 1 MS/s). Demo and panel agree, so the demo works.
+- The decoder's own "500000"/"2000000" fallbacks are effectively
+  unreachable from the UI, because BuildPanelConfig ALWAYS writes both
+  keys (L9322-9326). So this is not a broken wire.
+What IS wrong:
+- A user who selects "CAN FD" and leaves the boxes alone, then captures a
+  REAL CAN FD bus, gets 125 kbit/s arbitration. The overwhelmingly common
+  real-world FD configuration is 500 kbit/s arbitration + 2 Mbit/s data.
+  Decoding that bus at 125k/500k yields garbage rows with no warning —
+  the decoder only validates "positive whole number", never plausibility
+  against the capture rate.
+- The panel default silently contradicts the documented default that a
+  reader of CanFdWireDecoder.cs would assume.
+- There is NO type-switch reset for the FD boxes. OnDecoderChanged resets
+  BaudBox for CAN/Manchester/LIN/serial and the 1-Wire boxes
+  (L6809-6820), but FdArbBox/FdDataBox are never touched — so switching
+  type into CAN FD inherits whatever the previous page left there.
+Fix (any one, preferably all three):
+  1. Text="500000" / Text="2000000" for a realistic default; OR keep
+     125000/500000 but relabel the panel so the demo rate is explicit.
+  2. Add `if (selected is CanFdWireDecoder) { FdArbBox.Text="500000";
+     FdDataBox.Text="2000000"; }` to the type-switch reset — then make
+     the demo preset re-apply its own 125000/500000 after selecting.
+  3. Add a plausibility check in CanFdWireDecoder: if
+     capture.SampleRateHz / arbitration < 4, warn loudly (the demo runs
+     at exactly 2 samples/bit in the data phase, which is the floor).
+
+## F-10  [DEFECT — low/medium] three separate ScheduleAutoDecode resets,
+and no default-restore for the FD/LIN/DMX boxes on a type switch
+Already partly covered by F-07/F-09; recorded separately because it is a
+different mechanism:
+OnDecoderChanged resets the SHARED BaudBox on a type switch (L6809-6820)
+and resets the 1-Wire boxes, but NEVER resets FdArbBox / FdDataBox /
+DmxBaudBox / SpiBitsBox / I2sBitsBox / NecToleranceBox. Because
+ApplyOptionsToPanels falls back to the box's CURRENT text for those
+(`config.Option(..., FdArbBox.Text)` L9597-9599, `SpiBitsBox.Text` L9566),
+a stale value from a previous page can be inherited by a fresh instance.
+Severity: only reachable via AddDecoder (clones the config, so consistent)
+or session restore (explicit values), so this is latent, not observed.
+
+## F-11  [DEFECT — low/medium] the 1-Wire boxes ignore the config they are
+given and paint a hard-coded default, violating the law stated in the
+comment directly above them
+File: OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs:9523-9530
+  // R87 (S17b4-02): the LIN options restore (a missing key keeps
+  // the panel's current value — the LoadEditor law).
+  OneWireSlotBox.Text  = config.Option(OneWireDecoder.SlotOption, "70");
+  OneWireResetBox.Text = config.Option(OneWireDecoder.ResetOption, "480");
+  LinLengthBox.Text    = config.Option(LinDecoder.LengthOption, LinLengthBox.Text);
+Compare the seven boxes that follow the law by falling back to THEMSELVES:
+  SpiBitsBox.Text  = config.Option(SpiDecoder.BitsOption,      SpiBitsBox.Text);   L9566
+  I2sBitsBox.Text  = config.Option(I2sDecoder.WordBitsOption,  I2sBitsBox.Text);   L9569
+  NecToleranceBox  = config.Option(NecIrDecoder.ToleranceOption, NecToleranceBox.Text);
+  ParallelWidthBox = config.Option(ParallelBusDecoder.WidthOption, ParallelWidthBox.Text);
+  DmxBaudBox / FdArbBox / FdDataBox — same pattern.
+WHY THE DIFFERENCE IS REAL AND NOT COSMETIC:
+- If the key IS present, both forms behave identically — Option() returns
+  the stored string, so a 1-Wire instance that already saved "200" gets
+  "200" back either way. I checked this and it is true; an earlier draft
+  of this finding over-claimed "the typed value is discarded", and that
+  is WRONG for an instance that already harvested.
+- The divergence is the MISSING-key case, which is exactly the
+  load-before-first-harvest path: a brand-new DecoderInstanceCfg (ctor
+  L660, AddDecoder L9728, the never-empty guard L9769) has no
+  "slot-us"/"reset-us" key. Every other box keeps whatever is on screen;
+  these two jump to the hard-coded 70/480. So with a fresh instance the
+  panel and the user's intent can disagree on first paint, and
+  ApplyOptionsToPanels writes that disagreement into the visible page.
+- Combined with F-01 the pair is self-reinforcing: the box is not wired
+  (F-01), so the user's edit is never harvested; and the box is
+  re-defaulted on a missing key (F-11), so the panel keeps re-asserting
+  70/480. The two must be fixed together or the dead box becomes a
+  lying box.
+- Fix (with F-01's two subscriptions):
+    OneWireSlotBox.Text  = config.Option(OneWireDecoder.SlotOption,  OneWireSlotBox.Text);
+    OneWireResetBox.Text = config.Option(OneWireDecoder.ResetOption, OneWireResetBox.Text);
+  This is exactly the pattern the other seven boxes use, and it makes
+  the comment above them true.
+
+## F-12  [DEFECT — low, perf] ParallelBus bit-cell planning truncates at
+8192 cells SILENTLY, so a wide unclocked bus under-reports
+File: OcsFFT.Core/Signals/Decoders/ParallelBusDecoder.cs:243-260
+  if (clk != null && result.BitAnnotations.Count < MaxAnnotations) {
+      for (lane...) { ... if (!TryAdd(...) && result.CountsSample(i)) omittedGuides++; }
+  }
+  else if (clk != null && result.CountsSample(i)) omittedGuides += width;
+- The `for` loop is only entered while `BitAnnotations.Count < MaxAnnotations`
+  (8192). Once the cap is reached the loop stops being entered at all, so
+  the per-lane refusals stop being counted: the `else if` branch cannot
+  run (clk is not null), and no other `omittedGuides` increment happens.
+  The result is that after the cap, a wide bus loses `width` cells per
+  strobe with NO counted warning, while JTAG — which counts every refusal
+  at the call site (JtagDecoder L309-320) — reports its omissions honestly.
+- Consequence: the count is a genuine undercount — the same class of
+  error R713/B-MIN-4 exists to forbid elsewhere in this file. Note the
+  irony that ObservedClockBitGuide.TryAdd DOES return false when the cap
+  is hit (ObservedClockBitGuide.cs:22), so the per-lane refusals WOULD
+  be counted correctly if the loop were entered; it is precisely the
+  `BitAnnotations.Count < MaxAnnotations` guard in the `if` that stops
+  the counting.
+- Fix: drop the guard from the `if` and let TryAdd police the cap:
+    if (clk != null) {
+        for (int lane = 0; lane < width; lane++)
+            if (!ObservedClockBitGuide.TryAdd(...) && result.CountsSample(i))
+                omittedGuides++;
+    }
+  TryAdd already refuses at the cap, so every refused cell is counted.
+  (An early `if (BitAnnotations.Count >= MaxAnnotations)` exit for the
+  whole strobe would also work, but then add `width` to omittedGuides —
+  which is exactly what the `else if` does, and that is why the current
+  shape looks deceptively correct.)
+
+
+
+# Logic Analyzer software audit
+**21 November 2026 · `hamid-enf/Projech_OcsFFT` · `arena/30ec9966-projech-ocsfft`**  
+**Revision:** `775576404c2453950b04d965dd4de21abd17bbb0` — *Fix v14 logic analyzer regressions and document remaining gaps*
+## Verdict
+The analyzer can preserve a seam **when one reaches the record**. The most serious problems are the paths that lose or misinterpret the evidence before it gets there. In a fake-board test, Deep Capture returned all **65,536 requested words as a continuous record despite a missing poll block**. Another finite capture returned words carrying a **2 MHz** block header but labelled them **1 MHz**. Lost ARM replies left the fake board armed without a STOP request. Separately, the real decoded-gate batch code accepted both a parity-error byte and a frame that the full input rejects. These are data-integrity failures, not display polish or measurements of hardware behavior.
+**Fix first:** make acquisition ownership, rate and continuity authoritative at receive/ingest, then make decoded match and file publication consume that evidence. A longer decoder guard, a larger ring, or a clearer warning cannot repair a record already spliced together upstream.
+| Priority | Finding | Strongest evidence |
+|---|---|---|
+| P1 | [A1. Missing, replayed and malformed poll blocks reach capture consumers](#a1-poll-continuity) | Real transport, fake board; Deep Capture returned success |
+| P1 | [A2. Lost ARM or failed STOP can leave acquisition state unknown; UI ownership is not exclusive](#a2-acquisition-ownership) | Real transport fault injection; UI call paths traced |
+| P1 | [A3. Capture rate can disagree with the data](#a3-rate-and-lane-provenance) | Real finite transport; Live latch issue traced |
+| P1 | [A4. Ingest allocation cap and gap ledger are incorrect](#a4-ingest-budget-and-gap-accounting) | Real ingest and ring helpers |
+| P1 | [A5. Stop-on-loss depends on the view and can rotate the record](#a5-loss-policy-and-trigger-hold) | Source-proven ordering, not WPF execution |
+| P1 | [D1–D2. Gate/search use display text as evidence and can accept clipped frames](#d1-matching-diagnostics-and-display-text) | Real decoder → gate batch → matcher, synthetic raw samples |
+| P1 | [T1. A retained-tail index can masquerade as elapsed time](#t1-time-origin-and-seams) | Real ring and export-axis helpers; session round trip |
+| P2 | [D3–D4. Gate Stop, decoder results and coverage have lifecycle/identity defects](#d3-gate-lifecycle-and-raw-publication) | Source tracing; actual one-window dispatch path executed |
+| P2/P3 | [V1–V2, T2. Native view, measurements, demos and persistence contracts](#v1-native-chart-navigator-and-measurements) | Real projection/export/demo helpers plus source tracing |
+**Evidence labels:** **R** = executed current product code against synthetic inputs or a fake wire peer. **S** = control flow/data contract established from source; the WPF interaction was not run. **L** = deliberate/documented limit, not in itself a regression. **U** = open risk, not counted as a reproduced defect. Prior audits were used as leads; findings here are against this revision, not claims about which commit introduced them.
+## Scope and data flow
+Source references below are under `OcsFFT_Solution/src/`. The files with the most cross-layer wiring are:
+- **UI / XAML:** `OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs` and `LogicAnalyzerWindow.xaml`.
+- **Gate / Guides / Preview:** `OcsFFT.App/Views/LogicAnalyzerWindow.DecodedGate.cs`, `.FrozenGuides.cs`, `.NativePreview.cs`.
+- **Wire:** `OcsFFT.Transport/EnfDevice.Logic.cs`, with `EnfDevice.cs`, `EnfProtocol.cs`, and fake peers in `EnfDeviceSelfTest.cs`.
+- **Chart:** `OcsFFT.Charting/Views/NativeLogicAnalyzerChart.cs` and `.FrozenGuides.cs`; `RecordNavigator.cs` and `TimelineStrip.cs`. Projection helpers are in `OcsFFT.Charting.Native/NativeLogicSlice.cs` and `NativeLogicDensity.cs`.
+- **Core:** `OcsFFT.Core/Capture/` (record/ingest, events, gates, files and exporters) and `OcsFFT.Core/Signals/` (laws, words/blocks, filtering, trigger, measurements, planner, decoder fleet and implementations).
+| Area reviewed | Route and intended contract |
+|---|---|
+| Setup and input | XAML compact Capture/Live and setup deck → source, port/group, depth, rate, lane mask, glitch widths and trigger qualifiers. `LogicLaws` selects limits; `SET_LOGIC` validates the echo and sends the lane mask. STM32 Port H and advertised profiles are distinguished; a stored wide file is not proof of attached wide hardware. 40 MS/s normal and exact 48 MS/s Max-Perf are software request limits, **not qualified throughput**. Port D/H+D are disabled for the standard profile. |
+| Finite / trigger | `OnCapture` → generated source or `StartAsyncBoardCapture` → `CaptureRecord`, `CaptureDeepStreamRecord` (host assembly above board depth), or `CaptureTriggeredRecord`. The pattern-triggered stream uses a **host** collector with pre/post samples; the unsupported-stream fallback is one finite snapshot, not continuous triggering. Normal no-hit retains the prior record; Auto can return an untriggered tail. |
+| Live / freeze | `StartLive` + `LiveLoop` → autonomous push, stream poll, or legacy finite bursts → `LiveIngestBuffer` → `LiveRecord`. Follow/pan, refresh, and decode cadence are presentation policy. Explicit seams describe loss or independent bursts. Stop snapshots a bounded tail for `PublishCapture`; deep freeze depth and ring retention are different limits. |
+| Presentation and measurements | `PublishCapture` retains input separately, applies `LogicFilter` with seams, builds `LogicCapture`, chart, rail, navigator, measurement and event views. `NativeLogicAnalyzerChart` is the primary renderer; the optional Native snapshot is a separate read-only view. Navigator is an activity overview; timing cards and per-lane statistics consume sample data, not pixels. |
+| Decoders and events | Editor snapshots options and pin mappings; `RunDecodersCore` creates bounded `DecodePassJob`s. `InvokeDecoder` includes Parallel's lane mask and SPI's Live guide path. `DecodePlanned` owns window-local output, relocates times, and aggregates warnings; `SeamSafeRows` rejects crossing spans. `DecodeEvents` builds the event database and pattern search; table/timeline/atlas are distinct products. |
+| Decoded interval | Gate uses **one selected decoder** and Start/optional End; known seams reset pattern runs. Ignore is separate presentation logic; scanner sees original decoded values. The chart normally shows the retained raw trace with an overlay; only the selected interval is offered for `.enfla` Record. This is not a pre-acquisition trigger. |
+| Save/reopen | `.enfla` v1/v2 retain words, rate, lane extent, config and (v2) explicit seams and unfiltered/displayed distinction. Raw CSV/VCD export the **displayed/filtered capture** for selected lanes; decoded CSV exports filtered rows from the current published result. The last-session slot intentionally skips deep captures above its courtesy limit; it is not a backup. |
+This is a source and synthetic-execution audit of these paths. It is **not** a line-by-line certification of every decoder or the whole application, a Windows build, or an audit of actual firmware behavior. The XAML was reviewed for handler contracts, duplicated entry points, menus, visibility, export wording and view controls; layout, accessibility, threading under the real dispatcher and actual pixels were not tested.
+## Acquisition, handoff and loss
+### A1. Poll continuity
+**P1 · R/S — A counted poll gap can be published as a real edge or continuous record.**
+`Wire:895–935` observes the 16-bit block sequence and updates diagnostic counters, but the return contract primarily exposes words, firmware `dropped`, rate and packing. An OK poll body shorter than the loss-prefix size can behave like no data. The sequence check does not cause an ordered continuity outcome. Executed `ReadLogicStreamSlice` with RLE replies (`First=0`, two words each, rate 1 MHz, zero reported drops):
+| Reply | Words returned | Cumulative sequence evidence |
+|---|---|---|
+| seq 10 | `1,1` | no gap |
+| seq 12 | `2,2` | 1 event, 1 missing block |
+| duplicate seq 12 | `2,2` again | no new gap, replay still appended by a plain caller |
+| late seq 11 | `3,3` | 2 events, **65,535** missing blocks (modular arithmetic misclassifies late data) |
+| OK body of 3 bytes | empty | no invalid-reply outcome |
+Two 32,768-word poll blocks, seq 32 and 34 (values 5 and 6), then satisfied `CaptureDeepStreamRecord(... depth: 65536)` and produced its *host-assembled continuous stream* note. The transition between them is not a verified sampled edge. `CaptureTriggeredRecord` also consumes poll words plus `dropped`, not the sequence outcome (`Wire:1043–1075, 1215–1246`); `UI:4966–5039` stages a seam based on `firstSlice` and reported sample loss, not the skipped sequence. The false trigger and Live rendering consequences follow from source; the fake run directly exercised Deep Capture.
+**Fix:** return a typed slice outcome and attach continuity to the data before expanding or appending it. Distinguish valid no-data, explicit dropped samples, unknown hole, rejected duplicate/late or corrupt reply, and an intentional new stream epoch. Correctly accept 65535→0 wrap, do not infer sample count from a block count, and do not depend on poll `First` being an absolute counter without a wire contract. Deep finite assembly must refuse a discontinuity; the trigger collector must not compare pre-gap to post-gap levels. Keep separate poll and push sequence rules, with tests for reset and reorder.
+**Related push recovery · R/S:** With the push queue active, inject 16,385 one-word events into the 16,384-entry queue. The prefix drains; overflow says one rejected event and *“the stream RESUMES after this seam”*. The next seq 16385 throws *“did not start at zero”* (`Wire:670–759`). `UI:4799–4807` makes dequeue exceptions terminal even in Continue. Prefix preservation works; recovery as advertised does not. Either retain an honest terminal, incomplete-prefix outcome or implement and test an explicit rebase with an unknown opening seam. Proceeding without a verified origin is not resuming continuity.
+### A2. Acquisition ownership
+**P1 · R — A timeout is not proof an ARM failed to execute.** The fake peer recorded ARM as executed and withheld both replies. Each of ordinary `CaptureRecord`, triggered Capture, and Deep Capture threw `TimeoutException`, with **no STOP sent before the operation returned**. This is not just a null-return case: `SendCommand` throws on timeout (`EnfDevice.cs:3399ff`); the `!TryArmLogicStream(...)` cleanup body in Deep Capture is therefore bypassed. The stream Stop `finally` begins only after arm success. `PullOnce` has the same exposure before its first STOP (`Wire:250–259, 1024–1032, 1152–1170, 1475–1499`; Live: `UI:4762–4765, 5061–5074, 5112–5115`).
+When the peer instead replies ARM BUSY, then refuses STOP, both finite and stream helpers send a **second ARM** anyway in the fault script (`Wire:604–625, 1483–1495`). `LogicStopUnconfirmedException` exists and several normal exits correctly propagate it; swallowed STOP errors and exceptions before cleanup fall outside that protect­ion. The simulated board state is not a measurement of DMA or pins.
+**P1 · S — Capture and Live share state and the board but not a common lease.** `OnCapture` handles finite cancel/busy and gate scan, but never refuses active/stopping Live. Both Capture buttons can call it; Space calls it directly (`XAML:31–35, 223–226`; `UI:3150–3163, 3782–3853, 4044–4073`). Starting Live clears the prior record but does not disable Capture (`UI:4675–4726`). A Capture can therefore run `SET_LOGIC`/ARM/STOP while another owner is reading Live, or publish a synthetic document into that Live state. A FIFO for individual commands is not a lease through Configure→ARM→STOP. Conversely the finite worker disables Live, then re-enables it **before** awaiting the optional finite gate scan. `StartLive` does not check `_finiteGateScanBusy` or invalidate that scan generation; a delayed finite continuation can publish during Live (`UI:3588–3598, 3761–3765, 4559–4599`; `Gate:492–534, 546–587`). Connection continuations also need the same entry guard, not separate pending booleans and button state.
+**P2 · S — Timed Stop/Close preserves thread ownership but lacks a completion route.** Keep the existing invariant: never flush or release a ring while its producer can still write. `StopLive` waits 600 ms then 2.4 s on the dispatcher. On timeout it removes the timer and keeps the worker, requiring another Stop; a normal worker exit has no completion postback (`UI:5116–5140, 5864–5925`). The error handler can also overwrite the “still stopping” status with “frozen”. On Close, an in-flight finite job keeps `_boardCaptureBusy`/the hold, and its later callback returns early on `_analyzerClosed`; a timed-out Live worker likewise precludes release at Close (`UI:3588–3594, 10761–10784`). The window-local `_logicStopUnconfirmed` is not a device lease. This explains how cleanup can be stranded; behavior on physical disconnect/reopen was not tested. Preserve conservative Max-Perf holds when OFF is not confirmed, but settle them after confirmed completion even when the initiating view is gone.
+**Fix:** one per-device acquisition owner with explicit `Opening → Configuring → Arming → Receiving → Stopping → Idle/StopUnconfirmed` transitions and immutable run IDs. Acquire before any board command; cancellation/acknowledgement recovery outlives the window. After any possibly-executed ARM, attempt cleanup and report both errors. Fail closed until STOP is confirmed, even for command retries and new windows. Retain the ability to Cancel; never replace ownership checks with `IsEnabled` alone. Finite decode/save after release still needs its own document generation.
+### A3. Rate and lane provenance
+**P1 · R/S — Rates checked for internal block consistency are not necessarily the rates published.** A fake 16-word finite block reports 2 MHz following a 1 MHz configuration echo; `CaptureRecord` returns those words labelled 1 MHz. `PullOnce` records `observedRecordRate` and compares later blocks to it; the method returns only words, and `CaptureRecord`/`PullLogicLiveFrame` publish the configuration rate (`Wire:979–995, 1372–1390, 1500–1550`). Either reject the conflict or use a documented trustworthy actual rate for the entire record. A wrong rate changes trigger times, bit timing, filter widths, measurements and exports together. For Live, `_liveActualRateLatch` is last-writer-wins and is read once per drain, not attached to individual staged blocks (`UI:4908–4910, 5007–5009, 5535–5551`). A rate switch can reinterpret retained samples under the new rate, and a transient switch can escape a comparison against a later latch. The single finite mismatch was executed; multi-rate Live behavior is a source finding.
+**S/U — Presentation lane edits also affect acquisition input.** `ReadLaneSetup` writes a pending RLE mask; push/poll call `SetLogic` mid-run without tagging a new lane validity epoch (`UI:1926–1972, 4755–4758, 4786–4792, 4946–4951`). The frozen/tail record has no per-interval lane mask. A previously omitted lane cannot be described as a measured low when re-enabled; check sparse packed/RLE paths and absent vs not-transmitted vs measured-zero. The legacy burst loop does not consume the same pending mask path (`UI:5080–5108`). Whether a particular board truncates a lane or rejects a sticky-mask update is unverified. Capture lane validity and display visibility should be separate settings. Glitch-width-only edits should not need a board mask request.
+### A4. Ingest budget and gap accounting
+**P1 · R — The “hard budget” limits queued payload, not owned memory.** `LiveIngestBuffer.PublishFill` compares `_pendingSamples × 4 + one block`, with no bound on the count of allocated arrays if many ready blocks are partial (`LiveIngestBuffer.cs:487–518`). Ten one-word seam writes and a flush with budget 128 B, block size 16 words and two preallocated blocks gave **11 arrays, 704 sample-data bytes, 10 pending samples**. This excludes object overhead; it is an accounting counterexample, not an estimate of peak RAM at normal rates. Real short bursts/seams and a delayed consumer are the route.
+**P1 · R — The hole size can be silently understated.** Fill both 16-word slots; reject a four-word write preceded by a known seven-word incoming gap; drain and resume. The recovery seam carries `4`, not `11`. An incoming gap is not merged into `_pendingMissing` on every refusal path (`LiveIngestBuffer.cs:369–429, 466–475`). `Unknown` also doubles as “no count accumulated yet”; a measured suffix of an unknown hole cannot make the whole hole known. Separate `NoGap`, `Known(n)` and `Unknown` and retain those states across staging, refusal and recovery.
+**P2 · R/S — STOP loses a recoverable partial fill.** With 16 ready words and four staged words under the same 128 B budget, the first `Flush()` fails but leaves the four words in the producer's fill slot. Drain and retry, and all four emit. The UI calls Flush once before draining, counts the remaining words refused, then drains only ready blocks (`UI:5908–5925`). After confirmed producer exit, drain ready data, then publish the final fill without requiring an unnecessary replacement, or drain/retry. Charge every allocated block (free, fill, ready and consumer-owned) to one actual bound and keep payload and allocation diagnostics separate.
+### A5. Loss policy and trigger Hold
+**P1 · S — “Stop on loss / host ring full” is not reliable.** XAML promises Stop on reported loss or reaching the ring budget (`XAML:1048–1059`). The push `dropped` branch checks the option; poll `dropped` and ingest refusal are counted but do not take that branch. `LiveRecord.Append` can rotate before the UI checks `DroppedSamples`. That check is also **after** the panned/history (`!_liveFollow`) early return (`UI:4833–4841, 4971–5028, 5170–5185, 8071–8089`). Panning must not change retention policy. View-independent, producer-side acceptance should stop before evicting the retained prefix under Stop, and should explicitly say which incoming samples were refused. Continue may rotate intentionally; it still must report discontinuity. Zero loss counters are not proof of complete capture.
+**P2 · S — Hold can mark a different trigger than the one that stopped Live.** In Hold on T, `LogicTrigger.Find` picks the first hit in the current filtered tail; after `StopLive(true)`, `FindLast` over the frozen capture picks the marker. A repeat pattern or later accepted block changes the hit; Stop timeout can also yield a “frozen” hint before publication (`UI:5296–5326`). The behavior is coupled to repaint/follow and cropped filter context. Cache the triggering absolute sample, rate/epoch, pattern version, pre-window and source (raw vs filtered). Translate that sample into the final snapshot, or report it was not retained. Do not rediscover it by a second scan. Test Normal, Auto, Hold and monitor-only separately; an app-side Hold should not be sold as hardware timing.
+## Decoder and gate integrity
+### D1. Matching diagnostics and display text
+**P1 · R — Text Start/End and pattern search can match bytes taken from diagnostic prose.** `DecodeEvents.FromDecoderResult` maps rows to events but does not carry a typed payload/validity distinction. `ProtocolMatcher.ParseLabelByte` scans for the first `0xNN` anywhere, excluding certain uncertainty/non-byte prefixes, not all invalid observations (`DecodeEvents.cs:68–147`; `ProtocolMatcher.cs:247–257, 615–648`). Numeric gate conditions already reject some error prose; Text uses the different byte rule. Tests built raw samples, ran the actual `Gate.DecodeGateBatch` helper (extracted verbatim, no window) and fed real events to `DecodedIntervalGate`:
+- **UART, 96 kS/s, 9600 baud, even parity:** send `0x48` with the parity bit flipped. The row `0x48 'H' — parity error (want 0, got 1)` **starts Text H**. A valid following row does not make its preceding parity error a verified byte.
+- **Modbus ASCII, same rate and framing:** send `:H\r\n`. The event `ASCII frame: non-hex byte 0x48 'H'` **starts Text H**. This is a real producer, not an artificial `CaptureEvent` label. A CRC/LRC or function value embedded in another label presents the same architectural ambiguity; the observed ASCII counterexample is sufficient.
+- **Modbus RTU wire validity:** `01 03 00 00 00 01 84 0A` at 9600 8E1, parity flipped on `03`. UART reports a parity error; RTU emits `8 bytes · CRC OK` and no parity warning. `ModbusDecoder.cs:252–263` intentionally leaves parity-failed bytes for CRC judgment; CRC of the payload cannot validate the parity bit. Keep the checksum verdict, but expose parity independently and make the frame ineligible for verified matching. The ASCII lane also tests stop bits without propagating parity (`:471–512`, source).
+**P2 · R/S — Numeric ignore applies to labels outside byte rows.** `DecodedValueIgnoreFilter.Apply` can remove a guide labelled `0b1` for `Decimal:1` without removing any row; overlapping mapped spans can also mask other guides. `0x01ZZ` is accepted as `0x01` by the numeric hex rule in a synthetic label; a real decoder producer of that malformed token was **not** established. Use one typed input (`Value`, `BitWidth`, `Validity`, `Start`, `EndExclusive`, `DecoderId`, `Lane`, `Stream`, `FrameId`) for matching, ignoring, navigation and export. Diagnostic/annotation labels should never be parsed as payload.
+**P2 · R — Endpoint metadata is lost on one event merge path.** For an initially unsorted event list, `DecodeEvents.AddTo` falls back to reconstructing events and copies `Lane` and `FrameGroup`, not `EndIsExclusive` (`:167–225`). The same UART event was exclusive from `FromDecoderResult` but not after fallback insertion. Direct gate batches use the former, so this is **not** evidence that this fallback corrupts every gate. Replace the row-kind endpoint whitelist with explicit sample interval semantics and preserve metadata on both insertion paths.
+### D2. Stateless guard/context can certify the wrong frame
+**P1 · R — A window cut is not a real record boundary.** `Gate:237–257, 352–398, 515–545` chooses bounded owned+guard slices, decodes each as a fresh capture, and keeps rows whose start belongs to that slice. The end check cannot distinguish a completed frame from a decoder accepting an artificial record boundary. `SeamSafeRows` can catch a span crossing a seam **inside** the slice, not a false alignment after an omitted boundary. Both counterexamples used the finite batching rules and actual helper code:
+1. **Manchester alignment after a gap:** 8 kS/s, 1 kb/s (4 samples per half bit), seam at index 700; an `H`-shaped bit sequence starts at 1100. Batch ownership is 1,024 samples; guard is 128. Whole-capture decode and the first batch report no verified byte. The second slice starts at 896, omits the seam and treats the first mid-bit transition as a fresh alignment. It returns `0x48 'H'`, and Text H starts. `ManchesterDecoder.cs:151–187, 212–278` explicitly withholds output after the first real gap when it can see it.
+2. **RTU right context:** 1 MS/s, 100 kbaud, 8E1, owned `[0,50000)`, guard 28,272, cut at 78,272. Put a CRC-consistent 256-byte prefix at sample 49,900 (address `01`, function `48`, 252 zero bytes, then two CRC bytes). Add **one extra** UART character after 1,000 idle samples, sooner than the required 1,750-sample separator. The owned+guard slice closes at 256 bytes and reports *CRC OK*; the full record reports *RTU frame exceeds 256 bytes (257 bytes)*. The prefix event starts Text H by matching the printed function code, and the full result does not. `ModbusDecoder.cs:267–307, 343–376` allows a slice end to stand for a record end; the frame guard budgets one character of margin, not proof of trailing RTU silence.
+A duration-based guard is useful for bounding memory. It is **not** a certificate of starting state, complete ownership, or observed right boundary. Carry decoder state/checkpoints within each continuous run, or return a typed “not certified: boundary/phase unavailable” interval for unsupported cases. Do not count it as a proven no-match. Require an observed idle, CS, reset, or other protocol-specific boundary where appropriate, including the checks at final Stop. An explicit reset at a real gap and a cut made purely for work scheduling are not interchangeable. Apply the same rule in ordinary deep decode; its planner also creates fresh `LogicCapture` slices.
+### D3. Gate lifecycle and raw publication
+**P2 · S — Stop can skip an uninitialized gate or block the dispatcher.** `_gate` is created on a Live tick after raw samples arrive. A user can Stop before that tick initializes it; `DrainStoppedGate` returns immediately on `_gate == null` even after the final ingest drain gives it data. The window can say *No decoded Start* without scanning those samples (`Gate:317–330, 629–631, 679–741`). On the initialized path, `FinishDecodedGate` waits up to ten seconds for the pending task, then uses synchronous `GetAwaiter().GetResult()` for further batches. Run a cancellable final scan against a frozen snapshot off-thread; publish raw first and keep state/status distinct for skipped, incomplete, failed and no-match scans.
+**P2 · S — Completed-match extraction can fail before raw is published.** While `_gateTask` runs, the ring can rotate. When it completes, `AdvanceDecodedGate` calls Stop for `Complete` **before** checking retained bounds; final draining can also advance the oldest sample. `DrainStoppedGate` skips its loop for a complete gate. `FinishDecodedGate` copies the raw tail and then tries the optional selected slice **before** `PublishCapture` (`Gate:267–311, 644–671, 756–807`). `LiveRecord.SliceAbsolute` must refuse an evicted start (`:644–651`). Thus a paused matcher, wrapped ring and complete event batch can fail the save extraction and suppress otherwise safe raw publication. This interleaving is source-established; not a measured frequency of normal Windows usage. Snapshot raw independently and allow only a successful range copy plus checksum write to be called saved. Finite already publishes raw before optional interval extraction.
+**P2 · S — Settings used to find a match can differ from settings used to display/save it.** Finite latches a config/pin map and Start/End before acquisition, but clones `_laneMinSamples` at scan start, then `PublishCapture` rereads the mutable lane controls at the actual rate. Decoder edit guards cover `_boardCaptureBusy`, not the subsequent `_finiteGateScanBusy` await; save uses the current session configuration (`UI:1926–1972, 3796–3849, 4193–4197, 6905–6922`; `Gate:202–204, 469–485, 517–587`). Live latches filter thresholds before the first actual-rate samples and the live chart can reread controls (`UI:4568, 4644, 4676, 4687`). Capture an immutable mask and filter **time widths** with decoder config; convert at the accepted rate once, then use the same version for match, guides and `.enfla` provenance. Otherwise edit means cancel/restart, not a mixed result. `DecodedIntervalGate.Gap()` clears sequences but leaves an already-open interval alive: decide explicitly whether a file may be *complete between matches* yet contain unknown holes. Do not promise an unbroken Record based only on its endpoints and retention limits.
+### D4. Window execution, ownership and coverage
+**P2 · R — The final one-window sweep can decode the entire capture.** With 4,097 two-word runs (8,194 samples), the default 4,096-window limit leaves a final plan owning `[8192,8194)`. The extracted actual `DecodePlanned` calls an instrumented decoder with all **8,194** words because `plan.Count <= 1` bypasses `SliceCapture` and ownership (`UI:7068–7085`). It reports one window. On larger input this can duplicate rows/guides, exceed expected work and contaminate the final sweep. Do not confuse “one window” with “whole capture”; obey even a single window's exact owned range. For a zero-window plan, do no planned work.
+**P2 · S — Planned, executed, verified and stored coverage are conflated.** The plan/session advances using `CoveredEndSample` even when jobs were off-lane, threw, stopped on decoder `Error`, or omitted rows (`UI:7120–7153, 7365–7397, 8638–8660, 8879–8907`). The atlas advances a scan cursor with failure/cap caveats, not independent success per decoder (`Guides:62–113, 239–271`). Track actual completed owned intervals by stable instance/input version and separate bytes unavailable, rows omitted and guides beyond budget. Do not describe 100% planned input as 100% successful, searchable evidence.
+**P2 · S — Result generations don't include all relevant edits.** `ApplyDecodePass` receives snapshots of configs, but the completion guard compares generation, record, Live state and session version, not options, mapping, mask, or a stable decoder ID (`UI:8470–8486, 8511–8577`). Editor/remove handlers can enqueue a new decode without invalidating the current one. Results keyed to positional `BandTrack` can temporarily reappear in the wrong tab, chart overlays, timeline/search or exports after reordering/removal (`UI:6905–6939, 8759–8814, 9752–9782`). Remove timer/decode publication ownership on Close too. Key results and click targets by stable IDs plus version; discard stale completions before any UI mutation. Pattern and timeline clicks currently resolve visible rows primarily by time (`UI:6125–6144, 10197–10213`), so coincident SPI MOSI/MISO or decoder instances can select the wrong row. “Go to decode match” does perform more config checks (`UI:11058–11069`); extend that protection to all products of a pass.
+**L — Table and guides are independently bounded.** Activity scans a prefix for large inputs; frozen results keep the earliest 16,384 rows per instance after decoding; ordinary bands are capped; the 500,000-item frozen guide atlas retains separate per-instance word/bit/error quotas. Stock deep/Live window budgets and the high-rate throttle are intentional. Zoom cannot recover rows or guides never retained. The atlas can accumulate over sweeps while the row table, timeline and search rebuild from the latest pass. A click on older atlas evidence may have no row in the current table. Make that scope explicit or page the validated index. This is separate from the false coverage above.
+### Decoder family review notes
+All 18 UI entries were mapped to the common dispatch/row/annotation/event path (`UI:273–278, 7004–7010`; `Core/Signals/BitGuideCoverage.cs`). The list below distinguishes traced paths and checks from full protocol conformance:
+| Family | Evidence and boundary to preserve |
+|---|---|
+| Activity; Parallel | Activity is non-protocol and cannot be the gate source. Parallel passes lane availability/width, handles bus spans and sampled strobes. Quick independent parallel probe covers seam splits, 3,000 generated cases and the 4,096-span cap, not its long storm run. |
+| UART; Modbus RTU/ASCII; LIN; DMX | Shared UART sampling or serial framing paths. Guides labelled **derived**, not measured bit edges. More than a frame-length guard can be needed for idle/synchronization. UART accepts **2 samples/bit**, but two back-to-back ideal `0xFF` 8N1 frames at exactly 2 yielded one row; at 3 and 8 both decoded. `UartBytes.cs:213–218, 371–426`: post-stop resume can jump over the next start. Test exact-minimum back-to-back cases in each UART-based client or refuse that minimum honestly. LIN and DMX protocol-specific conformance not established. |
+| I²C; SMBus; SPI | Clock-related guides depend on observed sample edges. I²C address/data rows can share a stream; SPI separates MOSI/MISO and observed CS frame identity. No-CS or already-active SPI alignment is explicitly uncertain; don't “fix” it by inventing bytes. The native/SPI pure probe checks all four modes plus seams. Search needs typed stream/instance ownership for simultaneous rows. |
+| PS/2; I²S; JTAG | Their slot/clock/TAP boundaries, mappings and row kinds go to the same adapter. PS/2 golden vector matched; inserted seams withheld verified post-gap bytes. The probe’s one failure is an expectation about an added `ERR` point, not a crossing byte (see test ledger). No independent conformance claim for I²S or JTAG. |
+| Manchester; 1-Wire; NEC-IR | Real seam/phase/reset/pulse evidence matters; no verified bit-cell layout is promised for these entries. Corrected-polarity Manchester seam controls pass, but stateless gate slicing can erase the reason for withholding values (D2). |
+| CAN; CAN FD | Frame/errors with bounded wire timing, stuffing and for FD in-frame rate changes; no verified bit-grid claim. Not a conformance or bus-load test. Check event types before treating any `0xNN` in a frame summary as application payload. |
+## Native chart, measurement, demo and file contracts
+### V1. Native chart, navigator and measurements
+**P2 · R/S — A permitted deep zoom can show no samples.** The chart allows a span equal to one sample period, but the exact adapter requires **two sample timestamps inside** the range. At 1 Hz, words `[0,1,1,0]`, viewport `[0.5,1.5]`, `NativeLogicSlice.FromVisibleWords` throws *at least two visible capture samples* (`NativeLogicSlice.cs:74–89`; `Chart:234–247, 407–425`). Draw the known in-segment level at fractional edges using witnessed neighbors, or clamp to a usable span and explain it. Do not extend a level through a seam or fabricate an edge. Test first/last points, seam-adjacent singletons, dense/sparse switches, live-tail margins and resizing. Pure native tests establish seam breaks and honest density; no screenshot result is claimed.
+**P2 · S — Ignore masks do not consistently govern hover.** Mouse move tests `_decodedSkips` and promises the raw interval is withheld, but `DrawHoverRun` queries raw runs and draws their spans without the same skip test; `ShowCapture` refreshes hover directly (`Chart:201–218, 562–595, 650–660, 1053–1075`). Clips, hit tests, labels, hover and measurement scopes need one policy. Do not change the original samples or use a display mask to decide Gate Start/End. Frozen guide viewport filtering, typing measured vs derived, and gap rejection are good safeguards; ensure hover/click uses the same visible-guide policy.
+**P2 · S — Stats, trace, decode and gate can filter different views of identical samples.** Proven Core fixture at threshold 3: raw `0000110000`; full-filter then slice `[4,10)` gives `000000`; slice then filter gives `110000`. The algorithm seeds each segment with its first sample and resolves pulses using future samples, so a crop is not a reset. The Live chart uses a framed tail (`UI:5193–5265`); automatic lane stats and each measurement card use a separate newest contiguous tail (`:6182–6205, 6446–6506`); decoder uses a different bounded context (`:8293–8348`); Gate and frozen publication use still other cuts. Use shared state or a versioned filtered snapshot with explicit left/right support. Label the last unresolved pulse provisional, and reset only at actual seams. A live card can say a moment is no longer held when it is only outside the **measurement tail**. `WindowStats` counts whole intersecting buckets then divides by exact viewport duration (`UI:983–1008`), which is an estimate, especially at a deep zoom; label it or use exact boundary queries. Do not conflate lane whole-record statistics, viewport estimates, and A/B region measurements.
+**P2 · S, performance not benchmarked.** The primary renderer coalesces Live refresh and uses off-thread exact/density projection for larger windows. However, full-record filter, edge/index/navigator and lane-stat work remain in finite publication (`UI:4193–4243, 1242–1271`), and navigator deferred work is a dispatcher post rather than background computation. The optional snapshot's first edge-preserving scan is synchronous before density falls back to `Task.Run` (`Preview:37–63`). Frozen atlas rebuild/sort and export scans add more costs. Profile those paths on Windows before promising responsiveness at 50M words. Offload immutable snapshots; don't schedule a full scan per pan or layer.
+### V2. Synthetic demos and self-check
+**P3 · R/S.** At 1 MS/s and depth 10,000, the actual UART demo generator pads past its idle bits with zero (`UI:11355–11387`). Words 349→350 change from `3` to `0`; decoder output is ENF and OCS **plus a BREAK on each lane**. Keep both lines idle-high for padding; assert the full expected row/diagnostic list, not just presence of the labelled bytes. The source menu selects rates/decoder mappings for protocol demos; those are not bench records and user's remaining decoder options may affect results. `OnCheckDecoders` is a limited UART/I²C/SPI round trip. Its exception string has no `[FAIL]`, so the subsequent text-based verdict can log “all agree” and show a success header while the dialog says it could not run (`UI:11112–11134`). Use a structured pass/fail/error outcome. No claim that all 18 decoders were independently verified by that button.
+### T1. Time origin and seams
+**P1 · R/S — Retained index and elapsed acquisition sample are different quantities.** In `LiveRecord`, append ten words, then a measured gap of seven, then ten words; take the newest five. The retained start is 15, projected internal seam list is empty, and `LogicGap.AxisIsElapsed` approves the exported axis. The elapsed start is **22** samples, not 15. `OldestAbsoluteSample`/`NewestAbsoluteSampleExclusive` track append/eviction indices, and `ProjectBurstGaps` exposes only interior gaps (`LiveRecord.cs:133–147, 271–343`; `UI:5948–5985`). The same issue arises when a leading known hole is no longer in the tail, and when an earlier **unknown** gap makes any later run's origin uncertifiable. Do not make time become known by slicing out the evidence of its uncertainty.
+Keep two coordinates: retained word index (with explicit breaks) and optional elapsed acquisition position, with prefix-known/unknown gap history and actual rate epoch. Preserve both through filters, Live zoom, Stop, selected slices and exports. Live timeline is another place to check the distinction: rows are offset into Live record time (`UI:8347, 8725`), then `RebuildTimeline` wraps window-local `SegmentStarts` via `UnifiedCapture.FromLogic` without that offset (`UI:6087–6098, 8907`; `UnifiedCapture.cs:505–518`). When a Live decode slice includes a seam and has nonzero origin, the database's seam timestamp and shifted rows can disagree; this is source-identified, not a WPF search reproduction.
+### T2. Persistence and exporter contracts
+**P2 · R/L — `.enfla` v1/v2 deliberately do not save typed elapsed origin or gap lengths.** The round trip preserved words and seam index 3, but `LaSessionDocument` has neither start-sample confidence nor gap counts; replay explicitly sets start to zero and gaps to null (`LaSessionFile.cs:45–73`; `UI:10244–10261, 10375–10385`). The gated selected file writes its start in textual config and discards typed lengths from the slice (`Gate:469–485, 765–769`). This is a product limitation, not a corrupted v2 checksum. A reopen can change the export time contract even though words and seam locations match. Preserve compatibility with old files (unknown stays unknown), and add typed versioned provenance for future files: rate/clock epochs, retained vs elapsed origin, seam reasons and measured gap sizes, lane validity, selected interval and settings identity.
+**P2 · R/S — CSV/VCD labels don't match the implemented axis.** Actual CSV stride-2 fixture: six words `[0,1,0,1,0,1]`, 1 MHz, measured gap size 10 before index 3, `StartSampleIndex=30`. Rows at retained indices `0,2,4,5` carry **30, 32, 44, 45 µs**. The header calls it “uniform grid” and a later comment correctly says elapsed. VCD also supports measured elapsed holes; the XAML and UI success/status text say durations are not saved or that the axis is compressed (`XAML:408–421`; `UI:10986–11014, 11137–11168`). Say **uniform stride in retained indices** vs **uniform time** and label any end sample inserted by the exporter. For VCD make clear when `x` spans a known interval and when it is only an unknown-duration placeholder. Report whether samples were filtered instead of implying these exports duplicate the raw acquisition.
+**P2 · S, memory/time not profiled.** Load streams and checksums; save still constructs one full word+seam payload (`LaSessionFile.cs:115–153`). It is 200 MB extra for 50M words without seams and can approach another 200 MB for seam indices in an extreme record; any raw, filtered and selected arrays are additional. Load can hold a seam byte buffer and decoded indices concurrently. The window invokes open/save/selected-save synchronously; even the asynchronous finite matcher doesn't make its extraction and write asynchronous. Stream the checksum/payload in bounded buffers and publish file success only after replacement; test cancellation, checksum/length errors, insufficient memory/disk, and preservation of the previously active record and existing file. This is not proof of a measured OOM or stall on a real workload.
+## Validation ledger
+All execution was local/offline from the product's point of view: synthetic samples, a fake transport, or checked-in vectors. No board, COM port, GPIO, network device, firmware flash, or electrical setup was used. The available sandbox had no supported Windows/.NET Framework WPF build environment. Executed C# was compiled in scratch with Roslyn (C# 7.3), hosted on CoreCLR **3.1.23**, with a compatibility preprocessor symbol selecting the modern Core branch and unused platform shims for DPAPI/serial. This is not a .NET Framework 4.7.2, WPF, or .NET 10 build. Native pure tests do not run `OnRender`; extracted Gate/planner/demo methods are explicitly **not** a full window test.
+| Check | Result / interpretation |
+|---|---|
+| Core `SelfTest.RunAll`, **Logic analyzer & decoders** | **801 passed, 0 failed**. Selected section, not whole application. |
+| Core **Capture & session** | **1,351 passed, 0 failed** after correcting `AppContext.BaseDirectory` for the embedded host and pointing it to the bundled golden corpus. Initial 1,338/1 was the host's empty base directory and missed checks, not a product failure to silently discard. |
+| Fake wire: `LogicBlockIntegrityProbe`, `LogicRecordIntegrityProbe`, `LogicPushLossProbe`, `LogicPushQueueProbe` | **18/18, 23/23, 8/8, 7/7**. Existing cases pass; A1/A2/A3 exercise different traces. |
+| `NativeChartProbe/LogicSliceTests.cs` (only Logic Slice and SPI Native Edge Integration) | **29/29**. Pure adapters and comparison to synthetic edges; no WPF visuals. |
+| `LogicGapExportProbe`, `DecodeEventIntegrityProbe` | **16/16, 21/21**. These cases don't cover every cropped origin or label interpretation. |
+| `ParallelSeamProbe --quick` | **6/6** including the independent seam matrix. Not the large-storm run. |
+| `ManchesterSeamProbe` | **4/10 as checked in**. It generates the old inverse IEEE polarity; changing only the fixture's polarity in scratch to match the current R661 convention gave **10/10**. This is a stale oracle, not evidence that product phase recovery is generally correct (D2 still fails). |
+| `Ps2SeamProbe`, checked-in report vector | **6/7**. Instrumented failure: four post-gap bytes all had `[uncertain: frame alignment]` and were not matchable; a `ps2-desync` `ERR` **point** at 536 failed the test's “every annotation must have [uncertain:]” predicate. Update the assertion to distinguish error points from verified spans. |
+| `LogicLongRunCompactProbe` | Aborts in the old forged single-block fixture: claims 131,100 samples; current wire validation rejects >65,535. Remaining cases did not execute. This is not a passed compaction suite or a finding that legal prefix compaction fails. |
+| XAML XML + named handler check | 555 elements, 192 distinct named elements, 81 `On*` event attribute occurrences resolved in the controller sources. Not XAML/BAML compilation or resource/binding verification. |
+| `DecodedGateProbe` + `NativeChartProbe` targeted Python source guards | **39/39**. Guard the code shape, not interaction. `mirror_r713_counted_ownership.py` was **108/109**; B5 assumes one Modbus adoption in a file containing two decoder entry points. No runtime failure shown by that count. |
+| Full `tools/static_checks.py` attempt | Timed out at 600 s; `27/73` was partial output, **not** a suite score. An early `_displayIgnore` complaint missed the partial class; other unfinished checks not credited as pass or product regressions. |
+### Reproduce without hardware
+The numeric stimuli and expected observations are in A1–A5, D1–D4 and T1–T2 so the tests can be rebuilt without relying on scratch. For transport, use `FakeEnfBoard`/`DirectDatagramSource` with `EnfDevice`: intercept only the relevant logical command, use a valid control reply/stream envelope, and let the unmodified parser and receive queue do the work. In the lost-ACK test, inspect the command list **before disposal** so cleanup from teardown cannot make an operation appear safe. For the gate, exercise the unmodified `GateScanGuard` and `DecodeGateBatch`, not a reimplementation of the matcher in Python. Feed both entire and identically sampled cropped input; compare typed values/timing and require a diagnostic to stay visible but not become a match.
+If the same sandbox is retained, scratch is under `/tmp/ocs-la-audit-KRV2`: `new_wire.py`/`NewWireCases.cs`, `arm_cases.py`/`ArmCases.cs`, `audit_probe.py`/`Probe.cs`, `more_core.py`/`MoreCore.cs`, `gate_cases.py`/`GateCasesBody.cs`, `decoder_cases.py`/`DecoderCases.cs`, `native_pure.py`, and test/export logs. These are audit fixtures, not repo edits or durable prerequisites. The reflection host uses `PYTHONPATH=$d/pylibs`, `DOTNET_ROOT=$d/pylibs/dotnetcore2/bin`, `LD_LIBRARY_PATH=$d/openssl-OpenSSL_1_1_1w`, `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1`, and `HOME=$d/home` with `d` set to that directory. The 39 source guards can be rerun in the checkout with:
+```sh
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest \
+  tools.DecodedGateProbe.test_live_wiring \
+  tools.DecodedGateProbe.test_v14_new_logic_wiring \
+  tools.NativeChartProbe.test_logic_integration \
+  tools.NativeChartProbe.test_frozen_decoder_guides \
+  tools.NativeChartProbe.test_v14_closure_guards -v
+```
+## Remediation order and release checks
+1. **Receive integrity and owner first.** Reproduce missed/late/duplicate/wrapped poll sequence, invalid OK reply, push queue recovery, lost ARM ACK followed by STOP refusal and confirmed STOP retry. Require no silent splice, wrong-rate capture, or second ARM during uncertainty. Include finite, deep, triggered and both Live streams. Verify that stronger guards don't turn explicit “unsupported” fallback into a fabricated capture.
+2. **Bound retention before UI policy.** Small-budget adversarial tests with one-word seams, ordered known/unknown loss, draining and final staged data. Test Stop without follow and while rendering/decoding is blocked. In Stop policy the preserved prefix must remain intact; in Continue each resumed segment has correct origin/uncertainty and loss totals. Assert allocated memory and logical word counts independently.
+3. **Carry timing evidence through files and views.** Test empty/evicted leading gaps, known before/inside a crop, unknown after a known gap, a legacy burst tail, and actual-rate conflict. The trace, trigger marker, navigation and measurements must share a coordinate contract. `.enfla` reopen followed by CSV/VCD should preserve any promised timing or explicitly state what was not saved. Corruption and file-write failure must not replace valid raw data.
+4. **Use typed, contextual decoder results.** Put valid/invalid UART and RTU/ASCII fixtures plus Manchester after a seam on both sides of artificial boundaries; compare whole, split, and stopped decode. Test 2-sample/bit UART directly. Add true/false Start/End, exclusive endpoints, stable frame/source/lane/instance identity and simultaneous rows; diagnostic hex must never close a verified interval. Make cap coverage truthful per instance, including final one-window plans, errors, intentionally skipped ranges and hidden rows. Update stale test oracles separately from changing product behavior.
+5. **Run a Windows software-only integration pass with controlled scheduling.** Block fake board commands, a decoder task and a gate slice copy at known points. Try Live→Capture (quick and Space), Capture→Live during finite scan, Stop twice, close with a worker or an uncertain STOP, reopen, edit filter/pins, remove tabs, replace document and file-write failure. Require eventual completion without stranded hold, correct raw fallback, and no stale publication. Check at fractional/seam zoom, dense/clean transitions, Ignore hover/click, navigator, multi-instance search, measurements, and responsiveness at representative deep sizes. Use actual WPF test results before claiming those interactions are fixed.
+**Out of scope / still open:** Windows XAML/resource/layout performance and race timing; hardware/firmware, serial transport under load, Port D/physical lane mapping, achievable sample rates and timestamp accuracy; deep soak and memory measurements; comprehensive protocol standard conformance; full static suite. No product files were changed, and no commit, push or PR was made.
+
+
+
+
+

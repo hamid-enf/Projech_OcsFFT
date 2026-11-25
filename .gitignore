@@ -1,0 +1,68 @@
+# =====================================================================
+# ENF OcsFFT — .gitignore
+# =====================================================================
+
+# --- Visual Studio / MSBuild ---
+.vs/
+bin/
+obj/
+x64/
+x86/
+[Bb]uild/
+[Bb]inaries/
+*.user
+*.suo
+*.userprefs
+*.cache
+*.binlog
+*.log           # build logs (runtime logs live in %APPDATA%, see below)
+TestResults/
+[Dd]ebug/
+[Rr]elease/
+_PackageCache/
+
+# --- Rider / VS Code ---
+.idea/
+.vscode/
+
+# --- NuGet (we intentionally use zero NuGet packages in Phase 1) ---
+packages/
+*.nupkg
+project.lock.json
+
+# --- Archives: extracted once, kept in git history (commit adb46fd).
+#     Do NOT re-add zip/rar files; store extracted sources under libs/ instead.
+*.zip
+*.rar
+*.7z
+*.tar.gz
+
+# --- OS junk ---
+Thumbs.db
+.DS_Store
+desktop.ini
+
+# --- Native FFTA bridge outputs (built locally by build-ffta-dll.bat) ---
+libs/FFT_lib/Enf.Ffta.dll
+libs/FFT_lib/*.obj
+libs/FFT_lib/*.lib
+libs/FFT_lib/*.exp
+
+# --- App-generated runtime data (never belongs in the repo) ---
+*.quarantine-*.json
+config.json.bak
+
+# Python tooling (static_checks cache)
+__pycache__/
+*.pyc
+
+# --- Firmware (R242): the extracted CubeMX template + our library ---
+# ENF's template uploads (root *.rar) are the source record; the
+# EXTRACTED working tree under firmware/ stays local (he re-uploads it),
+# but OUR library firmware/enf/ is tracked.
+firmware/*
+!firmware/enf/
+# The CubeMX configuration source of truth is tracked too (just the
+# .ioc + its regen README; the generated CubeIDE tree stays on bench).
+!firmware/cube/
+!firmware/cube/**

@@ -1,0 +1,23 @@
+// Deterministic ordinary-input parity; not a timing or hardware benchmark.
+using System;
+using System.Globalization;
+using Enf.OcsFFT.Core.Signals;
+class Program {
+ static int Main() {
+  var random=new Random(20261028); int checkedCases=0,roundTrips=0;
+  double[] rates={3700,10000,48000,1000000,10000000,100000000};
+  for(int i=0;i<100000;i++) {
+   int mode=i%3; double fs=rates[random.Next(rates.Length)];
+   double raw = mode==0 ? 16+random.NextDouble()*(4000000-16) : Math.Pow(10,-7+random.NextDouble()*10);
+   string text=raw.ToString("R",CultureInfo.InvariantCulture); double value=double.Parse(text,NumberStyles.Float,CultureInfo.InvariantCulture);
+   int old=mode==0?(int)Math.Round(value):MixedCorrelationMath.SamplesForDuration(mode==1?value:value*1e-3,fs,16,4000000);
+   int actual;string reason; bool ok=MsoDepthPlanner.TryParse(text,mode,fs,out actual,out reason);
+   if(!ok||actual!=old){Console.WriteLine("FAIL parity case "+i+" "+reason);return 1;} checkedCases++;
+   int depth=16+random.Next(4000000-16+1); string formatted; int again;
+   if(!MsoDepthPlanner.TryFormat(depth,mode,fs,out formatted,out reason)||!MsoDepthPlanner.TryParse(formatted,mode,fs,out again,out reason)||again!=depth) {
+    Console.WriteLine("FAIL round trip "+i+" "+formatted+" "+reason);return 1;
+   } roundTrips++;
+  }
+  Console.WriteLine("Depth parity: {0}/{0} ordinary pre-existing depths; {1}/{1} unit round trips; seed 20261028",checkedCases,roundTrips);return 0;
+ }
+}

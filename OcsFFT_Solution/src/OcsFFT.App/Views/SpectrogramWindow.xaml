@@ -1,0 +1,320 @@
+<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.SpectrogramWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:Enf.OcsFFT.App.Controls"
+        Title="ENF Instrument Studio — STFT Spectrogram"
+        Width="1200" Height="760" MinWidth="900" MinHeight="560"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="True"
+        Style="{DynamicResource WindowStyle}">
+    <!-- Phase 5 stage 5.4: the STFT spectrogram — time-frequency heatmap over
+         the FFTA-aligned host engine (frame k covers [k·hop, k·hop+N), the
+         classic FFTA scheduler). Sources: a declared demo chirp (200 Hz ->
+         15 kHz linear over 1 s @ 48 kS/s) or a .enfcap capture. Every cell
+         is a real measured single-sided CG-compensated amplitude in dB;
+         nothing is smoothed or invented. R71: the source deck moved into a
+         dockable panel (the scope/FFT pattern) with VERTICAL rows — the
+         heatmap owns the window. -->
+    <DockPanel Margin="10">
+
+        <!-- R71: the options deck docks to any side; the heatmap owns the rest. -->
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,8">
+            <Button x:Name="OptionsPanelToggle" MinWidth="112" MinHeight="34" Click="OnToggleOptionsPanel"
+                    Content="&#9776; Options" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}"
+                    ToolTip="Show / hide the options panel." />
+            <TextBlock Text="Dock:" VerticalAlignment="Center" Margin="12,0,4,0"
+                       Foreground="{DynamicResource Brush.TextDim}" />
+            <Button x:Name="OptionsDockLeftButton" MinWidth="38" MinHeight="34" Click="OnDockOptionsLeft"
+                    Content="&#9664;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}" ToolTip="Dock the options panel LEFT" />
+            <Button x:Name="OptionsDockRightButton" MinWidth="38" MinHeight="34" Margin="3,0,0,0" Click="OnDockOptionsRight"
+                    Content="&#9654;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}" ToolTip="Dock the options panel RIGHT" />
+            <Button x:Name="OptionsDockTopButton" MinWidth="38" MinHeight="34" Margin="3,0,0,0" Click="OnDockOptionsTop"
+                    Content="&#9650;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}" ToolTip="Dock the options panel TOP" />
+            <Button x:Name="OptionsDockBottomButton" MinWidth="38" MinHeight="34" Margin="3,0,0,0" Click="OnDockOptionsBottom"
+                    Content="&#9660;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}" ToolTip="Dock the options panel BOTTOM" />
+            <CheckBox x:Name="Aa3TwinCheck" Content="Offline Twin" IsChecked="True" VerticalAlignment="Center" Margin="10,0,0,0" Foreground="{DynamicResource Brush.Text}" />
+            <CheckBox x:Name="Aa3FaultCheck" Content="Chirp/Leakage" VerticalAlignment="Center" Margin="6,0,0,0" Foreground="{DynamicResource Brush.Text}" />
+            <Button Content="IEEE STFT / Gabor Twin (AA3)" MinHeight="34" Padding="10,0" Margin="8,0,0,0" Click="OnRunSpecgramAa3Twin"
+                    Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+        </StackPanel>
+
+        <!-- ======================= Readout (stays bottom) ======================= -->
+        <GroupBox DockPanel.Dock="Bottom" Header="SPECTROGRAM" Margin="0,10,0,0">
+            <StackPanel>
+                <TextBlock x:Name="MeasureText" FontFamily="Consolas" FontSize="11.5" TextWrapping="Wrap"
+                           Text="pick a source, then Analyze" />
+                <TextBlock x:Name="MarkerText" FontFamily="Consolas" FontSize="11.5" Margin="0,4,0,0"
+                           Foreground="{DynamicResource Brush.TextDim}"
+                           Text="markers: t = — · f = — · level = —" />
+            </StackPanel>
+        </GroupBox>
+
+        <!-- ======================= R71: 5x5 dock grid =======================
+             [dockL][splitL][FILL][splitR][dockR] x [dockT][splitT][FILL][splitB][dockB];
+             the heatmap is ALWAYS the centre cell; the options deck docks to any side. -->
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition x:Name="DockLeftCol" Width="0" />
+                <ColumnDefinition x:Name="DockLeftSplitCol" Width="0" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition x:Name="DockRightSplitCol" Width="Auto" />
+                <ColumnDefinition x:Name="DockRightCol" Width="320" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition x:Name="DockTopRow" Height="0" />
+                <RowDefinition x:Name="DockTopSplitRow" Height="0" />
+                <RowDefinition Height="*" />
+                <RowDefinition x:Name="DockBottomSplitRow" Height="0" />
+                <RowDefinition x:Name="DockBottomRow" Height="0" />
+            </Grid.RowDefinitions>
+
+            <!-- Option deck (scrollable), dockable + resizable; R71: VERTICAL rows -->
+            <Border x:Name="OptionsPanel" Grid.Row="2" Grid.Column="4"
+                    Background="#FF232329" BorderBrush="#FF3A3A42" BorderThickness="1"
+                    CornerRadius="3" Visibility="Visible">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="8">
+                        <GroupBox Header="SOURCE / ANALYSIS">
+                            <StackPanel>
+                                <!-- R257 (the live law): the demo chirp is RETIRED —
+                                     the sources are the scope's live tap and a recorded
+                                     .enfcap. -->
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Content="Open .enfcap…" MinWidth="104" Click="OnOpenCapture" />
+                                </StackPanel>
+                                <!-- R258 (ENF's "a checkbox fell on the others" verdict):
+                                     the R240 insert put the β/σ row AND the Remove-DC
+                                     checkbox in the SAME cell as the window combo (three
+                                     elements, no Grid.Row — they rendered on top of each
+                                     other). Proper rows now: one element per cell. -->
+                                <Grid Margin="0,8,0,0">
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="88" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Window:" VerticalAlignment="Center" Grid.Row="0" />
+                                    <ComboBox Grid.Row="0" Grid.Column="1" x:Name="WindowCombo" SelectedIndex="1"
+                                              SelectionChanged="OnWindowChanged">
+                                        <ComboBoxItem Content="Rect (none)" />
+                                        <ComboBoxItem Content="Hann" />
+                                        <ComboBoxItem Content="Hamming" />
+                                        <ComboBoxItem Content="Blackman-Harris" />
+                                        <ComboBoxItem Content="Flat-Top" />
+                                        <ComboBoxItem Content="Blackman (3-term)" />
+                                        <ComboBoxItem Content="Kaiser (β)" />
+                                        <ComboBoxItem Content="Gaussian (σ)" />
+                                    </ComboBox>
+                                    <!-- R240: the parametric windows + FFTA's per-frame
+                                         removeDc + the N/8 hop (87.5% overlap). -->
+                                    <StackPanel Orientation="Horizontal" Grid.Row="1" Grid.Column="1" Margin="0,6,0,0">
+                                        <TextBlock Text="β:" VerticalAlignment="Center" />
+                                        <TextBox x:Name="KaiserBetaBox" Width="44" Margin="4,0,0,0" Text="8.6" TextChanged="OnWindowParamChanged"
+                                                 ToolTip="The Kaiser window's beta (FFTA's common range 5..14)." />
+                                        <TextBlock Text="σ:" VerticalAlignment="Center" Margin="8,0,4,0" />
+                                        <TextBox x:Name="GaussianSigmaBox" Width="44" Text="0.5" TextChanged="OnWindowParamChanged"
+                                                 ToolTip="The Gaussian window's sigma (FFTA's typical range 0.3..0.5)." />
+                                    </StackPanel>
+                                    <CheckBox x:Name="RemoveDcCheck" Content="Remove DC per frame"
+                                              Grid.Row="2" Grid.Column="1" Margin="0,6,0,0"
+                                              Checked="OnRemoveDcChanged" Unchecked="OnRemoveDcChanged"
+                                              ToolTip="FFTA's cfg.removeDc: subtract each frame's mean BEFORE the window (default OFF — DC is displayed, never silently removed). R282h: turns LIVE — the very next frame of a running waterfall already obeys it (the frame grid N/hop/window still needs a restart)." />
+                                </Grid>
+                                <Grid Margin="0,6,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="88" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="N:" VerticalAlignment="Center" />
+                                    <ComboBox Grid.Column="1" x:Name="SizeCombo" SelectedIndex="1">
+                                        <ComboBoxItem Content="256" />
+                                        <ComboBoxItem Content="1024" />
+                                        <ComboBoxItem Content="4096" />
+                                    </ComboBox>
+                                </Grid>
+                                <Grid Margin="0,6,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="88" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Hop:" VerticalAlignment="Center" />
+                                    <ComboBox Grid.Column="1" x:Name="HopCombo" SelectedIndex="0">
+                                        <ComboBoxItem Content="N/8" />
+                                        <ComboBoxItem Content="N/4" />
+                                        <ComboBoxItem Content="N/2" />
+                                        <ComboBoxItem Content="N" />
+                                    </ComboBox>
+                                </Grid>
+                                <!-- R282h (his remove-DC verdict — «احساس
+                                     میکنم تغییرش معکوس اعمال میشه»): the
+                                     color law said out loud. WITHOUT remove-DC
+                                     a DC offset owns the loudest bin, the
+                                     auto ceiling rides IT, and everything
+                                     else fades into the palette (the 50 Hz
+                                     line survives, the noise near 0 vanishes).
+                                     WITH remove-DC the ceiling drops to the
+                                     signal's own level and the low-frequency
+                                     residue near 0 becomes a FAINT visible
+                                     band — the tick was never inverted; the
+                                     CEILING was the story. The manual ceiling
+                                     box pins the palette so both states read
+                                     honestly, and both knobs now turn LIVE
+                                     (they were frozen during a live run). -->
+                                <Grid Margin="0,6,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="88" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="floor (dB):" VerticalAlignment="Center" />
+                                    <TextBox Grid.Column="1" x:Name="FloorBox" TextChanged="OnColorRangeChanged">-110</TextBox>
+                                </Grid>
+                                <Grid Margin="0,6,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="88" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="ceiling (dB):" VerticalAlignment="Center" />
+                                    <TextBox Grid.Column="1" x:Name="CeilingBox" TextChanged="OnColorRangeChanged"
+                                             ToolTip="The color scale's top (dB). Empty = AUTO (the loudest bin + 6 dB, monotone) — with a DC offset and remove-DC off, the DC bin OWNS the auto ceiling and dims the whole waterfall. Type a number to pin it, live or not." />
+                                </Grid>
+                                <!-- R261 (ENF's asks: «توی پنجرهٔ STFT هم نمایشی
+                                     فرکانس رو محدود کنیم مثل FFT — از صفر تا
+                                     چه فرکانسی» + «عمق»): the frequency band
+                                     boxes (held through every live refresh)
+                                     and the history-depth selector. -->
+                                <Grid Margin="0,6,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="88" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="freq span:" VerticalAlignment="Center" />
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                        <TextBox x:Name="SpanFromBox" Width="52" Text="0"
+                                                 ToolTip="The waterfall's LOWEST displayed frequency (Hz, clamped to >= 0)." />
+                                        <TextBlock Text=".." VerticalAlignment="Center" Margin="4,0,4,0" />
+                                        <TextBox x:Name="SpanToBox" Width="62" Text=""
+                                                 ToolTip="The waterfall's HIGHEST displayed frequency (Hz, clamped to fs/2). Empty = the full band." />
+                                        <Button Content="Set" MinWidth="44" Margin="6,0,0,0" Click="OnSpanSet"
+                                                ToolTip="Apply the frequency band — it HOLDS through every live refresh (Fit hands it back)." />
+                                        <Button Content="Fit" MinWidth="44" Margin="6,0,0,0" Click="OnSpanFit"
+                                                ToolTip="Hand both axes back to the auto ranges (also clears a manual zoom)." />
+                                    </StackPanel>
+                                </Grid>
+                                <Grid Margin="0,6,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="88" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="depth:" VerticalAlignment="Center" />
+                                    <ComboBox Grid.Column="1" x:Name="DepthCombo" SelectedIndex="0" SelectionChanged="OnDepthChanged"
+                                              ToolTip="How many frames the live waterfall keeps (the visible history). Applies immediately, live or not.">
+                                        <ComboBoxItem Content="300 frames" />
+                                        <ComboBoxItem Content="600 frames" />
+                                        <ComboBoxItem Content="1200 frames" />
+                                        <ComboBoxItem Content="2400 frames" />
+                                        <ComboBoxItem Content="4800 frames" />
+                                    </ComboBox>
+                                </Grid>
+                                <!-- R259a (ENF's ask: the standard display modes
+                                     for the FFT/STFT): the SLICE chart gets the
+                                     same Trace / Bars / Bars+peak treatment as
+                                     the FFT spectrum. -->
+                                <Grid Margin="0,6,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="88" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="display:" VerticalAlignment="Center" />
+                                    <ComboBox Grid.Column="1" x:Name="SliceDisplayCombo" MinWidth="150" SelectedIndex="0"
+                                              SelectionChanged="OnSliceDisplayChanged"
+                                              ToolTip="The slice chart's display mode: Trace = the line; Bars = the slice's band as 48 bar-graph bars (each bar reads its bucket's loudest bin); Bars + peak = the bars with the per-bar maximum since the mode started.">
+                                        <ComboBoxItem Content="Trace (line)" />
+                                        <ComboBoxItem Content="Bars" />
+                                        <ComboBoxItem Content="Bars + peak hold" />
+                                    </ComboBox>
+                                </Grid>
+                                <!-- R81 (stage 7.5): colormap chips — one click swaps the
+                                     palette (series + legend together); the active map carries
+                                     the accent border. -->
+                                <TextBlock Text="Colormap:" Margin="0,8,0,2" />
+                                <WrapPanel x:Name="ColormapChipPanel" />
+                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                    <Button x:Name="AnalyzeButton" Content="Analyze" MinWidth="88" Click="OnAnalyze" />
+                                    <Button x:Name="ExportButton" Content="Export…" MinWidth="80" Margin="8,0,0,0"
+                                            IsEnabled="False" Click="OnExport" />
+                                </StackPanel>
+                                <!-- Stage 5.7 / R257: live waterfall + draggable markers. -->
+                                <StackPanel Orientation="Horizontal">
+                                    <Button x:Name="LiveButton" Content="Run live" MinWidth="104" Margin="0,8,0,0" Click="OnLiveToggle"
+                                            ToolTip="The live waterfall on the scope's LIVE stream (through the tap hub — start a run on the oscilloscope first; rolling or triggered)." />
+                                    <ComboBox x:Name="LiveChannelCombo" MinWidth="72" Margin="8,8,0,0" VerticalAlignment="Center"
+                                              ToolTip="The live tap's channel." />
+                                </StackPanel>
+                                <CheckBox x:Name="MarkerCheck" Content="markers" VerticalAlignment="Center" Margin="0,8,0,0"
+                                          IsChecked="True" Checked="OnMarkersChanged" Unchecked="OnMarkersChanged"
+                                          ToolTip="Draggable time (amber) and frequency (cyan) markers with a live dB readout at their intersection." />
+                                <TextBlock Text="live: the oscilloscope's live stream, one STFT frame per hop — start a run on the scope (rolling or triggered) and press Run live."
+                                           FontSize="11" Margin="0,8,0,0" TextWrapping="Wrap"
+                                           Foreground="{DynamicResource Brush.TextDim}" />
+                                <TextBlock x:Name="HintText" Margin="0,6,0,0" FontSize="11" TextWrapping="Wrap"
+                                           Foreground="{DynamicResource Brush.TextDim}" />
+                            </StackPanel>
+                        </GroupBox>
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+            <GridSplitter x:Name="OptionsSplitter" Grid.Row="2" Grid.Column="3" Width="4" Margin="2,0,2,0"
+                          HorizontalAlignment="Center" VerticalAlignment="Stretch"
+                          Background="#FF3A3A42" />
+
+            <!-- ======================= Heatmap + zoom-linked slice (centre cell) =======================
+                 R81 (stage 7.5): the SPECTRUM SLICE under the heatmap — the
+                 instantaneous spectrum at the amber time marker's column.
+                 Drag the marker, the slice follows; the slice's frequency
+                 axis is LINKED to the heatmap's visible Y range (zoom the
+                 heatmap, the slice follows); the slice's dB axis = the
+                 colormap range, so the legend doubles as its Y key. -->
+            <Grid Grid.Row="2" Grid.Column="2" Margin="0,10,10,10">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="3*" MinHeight="180" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="2*" MinHeight="120" />
+                </Grid.RowDefinitions>
+                <Grid Grid.Row="0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*" MinHeight="110" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition x:Name="HeatRow2" Height="0" />
+                    </Grid.RowDefinitions>
+                    <Grid Grid.Row="0">
+                        <controls:NativeSpectrogramChart x:Name="SpectrogramChart" />
+                        <Border x:Name="HeatLabel1" Visibility="Collapsed" HorizontalAlignment="Left" VerticalAlignment="Top"
+                                Margin="58,8,0,0" Padding="5,1" CornerRadius="3" Background="#CC1B1B22" BorderBrush="#FFFF7A00" BorderThickness="1">
+                            <TextBlock Text="CH1" FontSize="10" FontWeight="Bold" Foreground="#FFFF7A00" />
+                        </Border>
+                    </Grid>
+                    <GridSplitter x:Name="DualHeatSplitter" Grid.Row="1" Height="5" HorizontalAlignment="Stretch"
+                                  Background="#33FFFFFF" Visibility="Collapsed" />
+                    <Grid Grid.Row="2" x:Name="HeatPane2" Visibility="Collapsed">
+                        <controls:NativeSpectrogramChart x:Name="SpectrogramChart2" />
+                        <Border x:Name="HeatLabel2" Visibility="Collapsed" HorizontalAlignment="Left" VerticalAlignment="Top"
+                                Margin="58,8,0,0" Padding="5,1" CornerRadius="3" Background="#CC1B1B22" BorderBrush="#FF00C8D8" BorderThickness="1">
+                            <TextBlock Text="CH2" FontSize="10" FontWeight="Bold" Foreground="#FF00C8D8" />
+                        </Border>
+                    </Grid>
+                </Grid>
+                <GridSplitter Grid.Row="1" Height="7" HorizontalAlignment="Stretch" Background="#33FFFFFF" />
+                <GroupBox Grid.Row="2" Header="SPECTRUM SLICE @ the amber time marker — drag it · the frequency axis follows the heatmap zoom">
+                    <Grid>
+                        <controls:NativeFftChart x:Name="SliceChart" />
+                    </Grid>
+                </GroupBox>
+            </Grid>
+        </Grid>
+
+    </DockPanel>
+</Window>

@@ -1,0 +1,229 @@
+14:37:05.493 [INFO ] OcsFFT starting. build R282. Edition: PRO (dev-unlocked) · source: dev
+14:37:05.501 [INFO ] SciChart runtime licence — source: file: D:\Projech_OcsFFT\git4\libs\SciChart\RuntimeLicense.txt | length: 652 | sha256: b6546ed7fb19dbd5
+14:37:05.768 [INFO ] SciChart renderer — GPU (VisualXccelerator).
+14:37:06.851 [INFO ] SciChart engine backend — GPU (DirectX 11).
+14:37:06.852 [INFO ] SciChart engine force-wait for GPU — on.
+14:37:06.854 [INFO ] SciChart anti-aliasing — fullscreen off · series smoothing off.
+14:37:06.857 [INFO ] SciChart chart frame cap — unlimited.
+14:37:06.940 [WARN ] UI freeze detected — no UI heartbeat for 1670 ms.
+14:37:08.268 [INFO ] Performance profile applied: Frame tick 8 ms · console drain 1.00 MB/frame · charts 60 FPS @ 1 M points · worker AboveNormal
+14:37:08.270 [INFO ] Hardware: 8 logical processors · 31.9 GB RAM
+14:37:09.475 [WARN ] UI freeze ended — unresponsive for 4060 ms.
+14:37:22.764 [INFO ] Self-test: passed 435, failed 0 [section Oscilloscope]
+14:38:46.099 [WARN ] Config read failed for C:\Users\HAMSHAHRI\AppData\Local\Temp\ocsfft-tests-dc88f641\config.json: Invalid object passed in, ':' or '}' expected. (8): { this is not json !!!
+14:38:46.147 [WARN ] Config read failed for C:\Users\HAMSHAHRI\AppData\Local\Temp\ocsfft-tests-dc88f641\config.json: Invalid object passed in, ':' or '}' expected. (10): { broken again
+14:39:02.864 [INFO ] Stream pump — staging grew: 8 -> 32 samples/ch (undrained 0; ceiling-dropped 0; R282g).
+14:39:02.866 [INFO ] Stream pump — staging grew: 8 -> 16 samples/ch (undrained 0; ceiling-dropped 0; R282g).
+14:39:05.695 [INFO ] Self-test: passed 2847, failed 0
+14:39:15.485 [INFO ] View: frozen (user zoom/pan) — the capture is held for inspection; press Fit or the LIVE badge to resume.
+14:39:15.522 [WARN ] UI freeze detected — no UI heartbeat for 1613 ms.
+14:39:16.524 [WARN ] UI freeze ended — unresponsive for 2448 ms.
+14:39:29.165 [INFO ] Stream pump — engaged: 2 channel(s), staging 1024k samples/ch ahead of the UI thread (R251m).
+14:39:29.172 [INFO ] Run start (rolling): 2 ch · dial 100.0 k · grid 100.0 k adc=10b/1.5c/RAW · win 2 ms · mirror 131.1 kS/ch · fifo 10.0 kpts · budget 4800/tick
+14:39:31.167 [INFO ] Timebase knob -> 2 ms/div (window 20 ms · mirror<=131.1 kS/ch · render fifo=13.6 kpts)
+14:39:31.239 [INFO ] Timebase knob -> 10 ms/div (window 100 ms · mirror<=131.1 kS/ch · render fifo=29.6 kpts)
+14:39:31.264 [INFO ] Timebase knob -> 20 ms/div (window 200 ms · mirror<=131.1 kS/ch · render fifo=49.6 kpts)
+14:39:32.450 [INFO ] Timebase knob -> 2 ms/div (window 20 ms · mirror<=131.1 kS/ch · render fifo=13.6 kpts)
+14:39:33.040 [INFO ] Timebase knob -> 1 ms/div (window 10 ms · mirror<=131.1 kS/ch · render fifo=11.6 kpts)
+14:39:45.069 [WARN ] UI freeze detected — no UI heartbeat for 1606 ms.
+14:39:46.070 [WARN ] UI freeze ended — unresponsive for 2512 ms.
+14:39:48.568 [INFO ] Timebase knob -> 2 ms/div (window 20 ms · mirror<=131.1 kS/ch · render fifo=13.6 kpts)
+14:39:48.594 [INFO ] Timebase knob -> 5 ms/div (window 50 ms · mirror<=131.1 kS/ch · render fifo=19.6 kpts)
+14:39:49.068 [INFO ] census build=R282 t=20s cfg=2ch/100k/50ms mode=roll adc=10b/1.5c/RAW fps=49 fmax=30ms g50=20/g95=26/g99=30ms gN=0 upd=1824 rnd=919 pin=862 rwr=1824 dmax=243.8ms tick=-1.0ms tmax=1.8ms dms=0.8/1.8ms rmax=0.0ms smax=0.0ms ovmax=1.3ms pull=100k/100kS/s cap=255kS/s meas=2.77V/0.008/0.976/50Hz/50.0%,2.90V/0.860/1.567/1000Hz/30.0% lock=0 S adv=0ms xdrift=0ms utk=0ms pmax=0.0ms srs=0ms xq=0..16ms xw=50ms box=0.5 etk=18ms duty=0.12 buf=1.5 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms ep=1/1 sinc=0 fft=0 drop=0 S/s wire=0g rx=0dg/0 B/s ovf=0 ser=9.8 k/ch vis=5.0 k/ch mir=100% gen0=5/s gen1=1/s gen2=0/s
+14:40:25.170 [INFO ] Timebase knob -> 10 ms/div (window 100 ms · mirror<=131.1 kS/ch · render fifo=29.6 kpts)
+14:40:25.754 [INFO ] Timebase knob -> 20 ms/div (window 200 ms · mirror<=131.1 kS/ch · render fifo=49.6 kpts)
+14:40:26.861 [INFO ] Timebase knob -> 500 ms/div (window 5 s · mirror<=530.1 kS/ch · render fifo=1.01 Mpts)
+14:40:29.857 [INFO ] Timebase knob -> 5 s/div (window 50 s · mirror<=4.19 MS/ch · render fifo=2.00 Mpts)
+14:40:31.833 [INFO ] Timebase knob -> 10 s/div (window 100 s · mirror<=4.19 MS/ch · render fifo=2.00 Mpts)
+14:40:36.392 [INFO ] Timebase knob -> 500 ms/div (window 5 s · mirror<=530.1 kS/ch · render fifo=1.01 Mpts)
+14:40:36.468 [INFO ] Timebase knob -> 20 ms/div (window 200 ms · mirror<=131.1 kS/ch · render fifo=49.6 kpts)
+14:40:37.651 [INFO ] Timebase knob -> 2 ms/div (window 20 ms · mirror<=131.1 kS/ch · render fifo=13.6 kpts)
+14:40:38.278 [INFO ] Timebase knob -> 200 µs/div (window 2 ms · mirror<=131.1 kS/ch · render fifo=10.0 kpts)
+14:40:38.850 [INFO ] Timebase knob -> 2 ms/div (window 20 ms · mirror<=131.1 kS/ch · render fifo=13.6 kpts)
+14:40:39.493 [INFO ] Timebase knob -> 5 ms/div (window 50 ms · mirror<=131.1 kS/ch · render fifo=19.6 kpts)
+14:40:39.540 [INFO ] Timebase knob -> 10 ms/div (window 100 ms · mirror<=131.1 kS/ch · render fifo=29.6 kpts)
+14:40:40.715 [INFO ] Timebase knob -> 2 s/div (window 20 s · mirror<=2.11 MS/ch · render fifo=2.00 Mpts)
+14:40:41.617 [INFO ] Timebase knob -> 10 ms/div (window 100 ms · mirror<=131.1 kS/ch · render fifo=29.6 kpts)
+14:40:41.669 [INFO ] Timebase knob -> 5 ms/div (window 50 ms · mirror<=131.1 kS/ch · render fifo=19.6 kpts)
+14:40:42.272 [INFO ] Timebase knob -> 2 ms/div (window 20 ms · mirror<=131.1 kS/ch · render fifo=13.6 kpts)
+14:40:49.348 [INFO ] Timebase knob -> 500 µs/div (window 5 ms · mirror<=131.1 kS/ch · render fifo=10.6 kpts)
+14:40:51.689 [INFO ] Timebase knob -> 200 ms/div (window 2 s · mirror<=215.1 kS/ch · render fifo=409.6 kpts)
+14:40:51.747 [INFO ] Timebase knob -> 500 ms/div (window 5 s · mirror<=530.1 kS/ch · render fifo=1.01 Mpts)
+14:40:52.453 [INFO ] Timebase knob -> 200 ms/div (window 2 s · mirror<=215.1 kS/ch · render fifo=409.6 kpts)
+14:40:53.115 [INFO ] Timebase knob -> 50 ms/div (window 500 ms · mirror<=131.1 kS/ch · render fifo=109.6 kpts)
+14:40:53.745 [INFO ] Timebase knob -> 20 ms/div (window 200 ms · mirror<=131.1 kS/ch · render fifo=49.6 kpts)
+14:41:13.141 [INFO ] Stream pump — stopped: moved 20,787,542 sample(s), 342 staged undrained, 0 overflow-dropped.
+14:41:13.397 [INFO ] ENF board finals — produced 10398627, sent 10398627, dropped 0 (finals valid); wire: 0 dseq gap(s), 1 garbage datagram(s), 0 overflow event(s), 0 sample(s) unaccounted, 10398627 sample(s) emitted
+14:41:21.181 [INFO ] Stream pump — engaged: 2 channel(s), staging 1024k samples/ch ahead of the UI thread (R251m).
+14:41:21.186 [INFO ] Run start (rolling): 2 ch · dial 100.0 k · grid 100.0 k adc=10b/1.5c/RAW · win 200 ms · mirror 131.1 kS/ch · fifo 49.6 kpts · budget 4800/tick
+14:41:30.340 [INFO ] Timebase knob -> 5 ms/div (window 50 ms · mirror<=131.1 kS/ch · render fifo=19.6 kpts)
+14:41:31.500 [INFO ] Timebase knob -> 2 ms/div (window 20 ms · mirror<=131.1 kS/ch · render fifo=13.6 kpts)
+14:41:32.031 [INFO ] Timebase knob -> 1 ms/div (window 10 ms · mirror<=131.1 kS/ch · render fifo=11.6 kpts)
+14:41:33.695 [INFO ] Timebase knob -> 200 ms/div (window 2 s · mirror<=215.1 kS/ch · render fifo=409.6 kpts)
+14:42:12.929 [INFO ] OcsFFT starting. build R282. Edition: PRO (dev-unlocked) · source: dev
+14:42:12.941 [INFO ] SciChart runtime licence — source: file: D:\Projech_OcsFFT\git4\libs\SciChart\RuntimeLicense.txt | length: 652 | sha256: b6546ed7fb19dbd5
+14:42:13.250 [INFO ] SciChart renderer — GPU (VisualXccelerator).
+14:42:14.329 [WARN ] UI freeze detected — no UI heartbeat for 1655 ms.
+14:42:14.496 [INFO ] SciChart engine backend — GPU (DirectX 11).
+14:42:14.498 [INFO ] SciChart engine force-wait for GPU — on.
+14:42:14.501 [INFO ] SciChart anti-aliasing — fullscreen off · series smoothing off.
+14:42:14.503 [INFO ] SciChart chart frame cap — unlimited.
+14:42:16.534 [INFO ] Performance profile applied: Frame tick 8 ms · console drain 1.00 MB/frame · charts 60 FPS @ 1 M points · worker AboveNormal
+14:42:16.538 [INFO ] Hardware: 8 logical processors · 31.9 GB RAM
+14:42:17.472 [WARN ] UI freeze ended — unresponsive for 4562 ms.
+14:42:24.642 [INFO ] OcsFFT exited cleanly.
+14:42:30.048 [INFO ] OcsFFT starting. build R282. Edition: PRO (dev-unlocked) · source: dev
+14:42:30.057 [INFO ] SciChart runtime licence — source: file: D:\Projech_OcsFFT\git4\libs\SciChart\RuntimeLicense.txt | length: 652 | sha256: b6546ed7fb19dbd5
+14:42:30.241 [INFO ] SciChart renderer — GPU (VisualXccelerator).
+14:42:30.958 [INFO ] SciChart engine backend — GPU (DirectX 11).
+14:42:30.960 [INFO ] SciChart engine force-wait for GPU — on.
+14:42:30.963 [INFO ] SciChart anti-aliasing — fullscreen off · series smoothing off.
+14:42:30.964 [INFO ] SciChart chart frame cap — unlimited.
+14:42:31.223 [INFO ] Performance profile applied: Frame tick 8 ms · console drain 1.00 MB/frame · charts 60 FPS @ 1 M points · worker AboveNormal
+14:42:31.226 [INFO ] Hardware: 8 logical processors · 31.9 GB RAM
+14:42:31.510 [WARN ] UI freeze detected — no UI heartbeat for 1612 ms.
+14:42:32.012 [WARN ] UI freeze ended — unresponsive for 1929 ms.
+14:42:34.634 [INFO ] View: frozen (user zoom/pan) — the capture is held for inspection; press Fit or the LIVE badge to resume.
+14:42:35.070 [WARN ] UI freeze detected — no UI heartbeat for 1744 ms.
+14:42:35.578 [WARN ] UI freeze ended — unresponsive for 1999 ms.
+14:42:48.043 [INFO ] Stream pump — engaged: 2 channel(s), staging 1024k samples/ch ahead of the UI thread (R251m).
+14:42:48.048 [INFO ] Run start (rolling): 2 ch · dial 100.0 k · grid 100.0 k adc=10b/1.5c/RAW · win 2 ms · mirror 131.1 kS/ch · fifo 10.0 kpts · budget 4800/tick
+14:42:49.637 [INFO ] Timebase knob -> 1 ms/div (window 10 ms · mirror<=131.1 kS/ch · render fifo=11.6 kpts)
+14:42:49.882 [INFO ] Timebase knob -> 2 ms/div (window 20 ms · mirror<=131.1 kS/ch · render fifo=13.6 kpts)
+14:42:49.906 [INFO ] Timebase knob -> 50 ms/div (window 500 ms · mirror<=131.1 kS/ch · render fifo=109.6 kpts)
+14:42:49.936 [INFO ] Timebase knob -> 100 ms/div (window 1 s · mirror<=131.1 kS/ch · render fifo=209.6 kpts)
+14:42:49.976 [INFO ] Timebase knob -> 1 s/div (window 10 s · mirror<=1.06 MS/ch · render fifo=2.01 Mpts)
+14:42:50.037 [INFO ] Timebase knob -> 5 s/div (window 50 s · mirror<=4.19 MS/ch · render fifo=2.00 Mpts)
+14:42:50.644 [INFO ] Timebase knob -> 1 ms/div (window 10 ms · mirror<=131.1 kS/ch · render fifo=11.6 kpts)
+14:42:51.203 [INFO ] Timebase knob -> 10 µs/div (window 100 µs · mirror<=131.1 kS/ch · render fifo=9.6 kpts)
+14:42:51.207 [INFO ] Timebase knob -> 1 µs/div (window 10 µs · mirror<=131.1 kS/ch · render fifo=9.6 kpts)
+14:42:51.798 [INFO ] Timebase knob -> 50 ms/div (window 500 ms · mirror<=131.1 kS/ch · render fifo=109.6 kpts)
+14:42:53.053 [INFO ] Timebase knob -> 5 ms/div (window 50 ms · mirror<=131.1 kS/ch · render fifo=19.6 kpts)
+14:42:53.100 [INFO ] Timebase knob -> 2 ms/div (window 20 ms · mirror<=131.1 kS/ch · render fifo=13.6 kpts)
+14:42:53.691 [INFO ] Timebase knob -> 5 ms/div (window 50 ms · mirror<=131.1 kS/ch · render fifo=19.6 kpts)
+14:42:54.319 [INFO ] Timebase knob -> 10 ms/div (window 100 ms · mirror<=131.1 kS/ch · render fifo=29.6 kpts)
+14:43:18.349 [INFO ] Timebase knob -> 2 ms/div (window 20 ms · mirror<=131.1 kS/ch · render fifo=13.6 kpts)
+14:43:19.504 [INFO ] Timebase knob -> 1 ms/div (window 10 ms · mirror<=131.1 kS/ch · render fifo=11.6 kpts)
+14:43:19.563 [INFO ] Timebase knob -> 500 µs/div (window 5 ms · mirror<=131.1 kS/ch · render fifo=10.6 kpts)
+14:43:21.300 [INFO ] Timebase knob -> 100 µs/div (window 1 ms · mirror<=131.1 kS/ch · render fifo=9.8 kpts)
+14:43:23.608 [INFO ] Timebase knob -> 50 µs/div (window 500 µs · mirror<=131.1 kS/ch · render fifo=9.7 kpts)
+14:43:24.210 [INFO ] Timebase knob -> 20 µs/div (window 200 µs · mirror<=131.1 kS/ch · render fifo=9.6 kpts)
+14:43:26.536 [INFO ] Timebase knob -> 500 µs/div (window 5 ms · mirror<=131.1 kS/ch · render fifo=10.6 kpts)
+14:43:27.167 [INFO ] Timebase knob -> 1 ms/div (window 10 ms · mirror<=131.1 kS/ch · render fifo=11.6 kpts)
+14:43:27.215 [INFO ] Timebase knob -> 2 ms/div (window 20 ms · mirror<=131.1 kS/ch · render fifo=13.6 kpts)
+14:43:27.263 [INFO ] Timebase knob -> 10 ms/div (window 100 ms · mirror<=131.1 kS/ch · render fifo=29.6 kpts)
+14:43:27.850 [INFO ] Timebase knob -> 100 ms/div (window 1 s · mirror<=131.1 kS/ch · render fifo=209.6 kpts)
+14:43:28.488 [INFO ] Timebase knob -> 10 s/div (window 100 s · mirror<=4.19 MS/ch · render fifo=2.00 Mpts)
+14:43:29.687 [INFO ] Timebase knob -> 1 s/div (window 10 s · mirror<=1.06 MS/ch · render fifo=2.01 Mpts)
+14:43:29.786 [INFO ] Timebase knob -> 500 ms/div (window 5 s · mirror<=530.1 kS/ch · render fifo=1.01 Mpts)
+14:43:30.472 [INFO ] Timebase knob -> 100 ms/div (window 1 s · mirror<=131.1 kS/ch · render fifo=209.6 kpts)
+14:43:30.523 [INFO ] Timebase knob -> 50 ms/div (window 500 ms · mirror<=131.1 kS/ch · render fifo=109.6 kpts)
+14:43:31.174 [INFO ] Timebase knob -> 10 s/div (window 100 s · mirror<=4.19 MS/ch · render fifo=2.00 Mpts)
+14:43:42.787 [INFO ] Timebase knob -> 20 ms/div (window 200 ms · mirror<=131.1 kS/ch · render fifo=49.6 kpts)
+14:43:42.852 [INFO ] Timebase knob -> 10 ms/div (window 100 ms · mirror<=131.1 kS/ch · render fifo=29.6 kpts)
+14:43:43.479 [INFO ] Timebase knob -> 5 ms/div (window 50 ms · mirror<=131.1 kS/ch · render fifo=19.6 kpts)
+14:43:44.095 [INFO ] Timebase knob -> 20 ms/div (window 200 ms · mirror<=131.1 kS/ch · render fifo=49.6 kpts)
+14:43:44.141 [INFO ] Timebase knob -> 50 ms/div (window 500 ms · mirror<=131.1 kS/ch · render fifo=109.6 kpts)
+14:43:44.729 [INFO ] Timebase knob -> 100 ms/div (window 1 s · mirror<=131.1 kS/ch · render fifo=209.6 kpts)
+14:43:44.782 [INFO ] Timebase knob -> 200 ms/div (window 2 s · mirror<=215.1 kS/ch · render fifo=409.6 kpts)
+14:43:47.191 [INFO ] Timebase knob -> 10 ms/div (window 100 ms · mirror<=131.1 kS/ch · render fifo=29.6 kpts)
+14:43:47.832 [INFO ] Timebase knob -> 5 ms/div (window 50 ms · mirror<=131.1 kS/ch · render fifo=19.6 kpts)
+14:44:09.733 [INFO ] Stream pump — stopped: moved 16,338,044 sample(s), 2,044 staged undrained, 0 overflow-dropped.
+14:44:09.991 [INFO ] ENF board finals — produced 8170120, sent 8170120, dropped 0 (finals valid); wire: 0 dseq gap(s), 1 garbage datagram(s), 0 overflow event(s), 0 sample(s) unaccounted, 8170120 sample(s) emitted
+14:44:10.784 [INFO ] Stream pump — engaged: 2 channel(s), staging 1024k samples/ch ahead of the UI thread (R251m).
+14:44:10.786 [INFO ] Run start (rolling): 2 ch · dial 1.00 M · grid 1.00 M adc=10b/1.5c/RAW · win 50 ms · mirror 131.1 kS/ch · fifo 196.0 kpts · budget 48000/tick
+14:44:15.835 [INFO ] Timebase knob -> 20 ms/div (window 200 ms · mirror<=260.5 kS/ch · render fifo=496.0 kpts)
+14:44:15.896 [INFO ] Timebase knob -> 50 ms/div (window 500 ms · mirror<=575.5 kS/ch · render fifo=1.10 Mpts)
+14:44:17.682 [INFO ] Timebase knob -> 200 ms/div (window 2 s · mirror<=2.15 MS/ch · render fifo=2.05 Mpts)
+14:44:19.107 [INFO ] Timebase knob -> 10 ms/div (window 100 ms · mirror<=155.5 kS/ch · render fifo=296.0 kpts)
+14:44:19.162 [INFO ] Timebase knob -> 5 ms/div (window 50 ms · mirror<=131.1 kS/ch · render fifo=196.0 kpts)
+14:44:19.790 [INFO ] Timebase knob -> 2 ms/div (window 20 ms · mirror<=131.1 kS/ch · render fifo=136.0 kpts)
+14:44:20.435 [INFO ] Timebase knob -> 100 µs/div (window 1 ms · mirror<=131.1 kS/ch · render fifo=98.0 kpts)
+14:44:21.046 [INFO ] Timebase knob -> 200 µs/div (window 2 ms · mirror<=131.1 kS/ch · render fifo=100.0 kpts)
+14:44:21.096 [INFO ] Timebase knob -> 500 µs/div (window 5 ms · mirror<=131.1 kS/ch · render fifo=106.0 kpts)
+14:44:21.150 [INFO ] Timebase knob -> 5 ms/div (window 50 ms · mirror<=131.1 kS/ch · render fifo=196.0 kpts)
+14:44:21.723 [INFO ] Timebase knob -> 50 ms/div (window 500 ms · mirror<=575.5 kS/ch · render fifo=1.10 Mpts)
+14:44:25.408 [INFO ] Timebase knob -> 20 ms/div (window 200 ms · mirror<=260.5 kS/ch · render fifo=496.0 kpts)
+14:44:34.730 [INFO ] Timebase knob -> 200 ms/div (window 2 s · mirror<=2.15 MS/ch · render fifo=2.05 Mpts)
+14:44:34.889 [INFO ] Timebase knob -> 500 ms/div (window 5 s · mirror<=4.19 MS/ch · render fifo=2.02 Mpts)
+14:44:36.559 [INFO ] Timebase knob -> 100 ms/div (window 1 s · mirror<=1.10 MS/ch · render fifo=2.10 Mpts)
+14:44:37.297 [INFO ] Timebase knob -> 50 ms/div (window 500 ms · mirror<=575.5 kS/ch · render fifo=1.10 Mpts)
+14:44:37.970 [INFO ] Timebase knob -> 20 ms/div (window 200 ms · mirror<=260.5 kS/ch · render fifo=496.0 kpts)
+14:44:40.384 [INFO ] Timebase knob -> 5 ms/div (window 50 ms · mirror<=131.1 kS/ch · render fifo=196.0 kpts)
+14:44:41.016 [INFO ] Timebase knob -> 2 ms/div (window 20 ms · mirror<=131.1 kS/ch · render fifo=136.0 kpts)
+14:44:41.663 [INFO ] Timebase knob -> 1 ms/div (window 10 ms · mirror<=131.1 kS/ch · render fifo=116.0 kpts)
+14:44:42.299 [INFO ] Timebase knob -> 10 ms/div (window 100 ms · mirror<=155.5 kS/ch · render fifo=296.0 kpts)
+14:44:42.925 [INFO ] Timebase knob -> 200 ms/div (window 2 s · mirror<=2.15 MS/ch · render fifo=2.05 Mpts)
+14:44:43.080 [INFO ] Timebase knob -> 5 s/div (window 50 s · mirror<=4.19 MS/ch · render fifo=2.00 Mpts)
+14:44:43.836 [INFO ] Timebase knob -> 500 µs/div (window 5 ms · mirror<=131.1 kS/ch · render fifo=106.0 kpts)
+14:44:44.227 [INFO ] census build=R282 t=33s cfg=2ch/1000k/5ms mode=roll adc=10b/1.5c/RAW fps=7 fmax=256ms g50=155/g95=256/g99=256ms gN=6 upd=4624 rnd=2323 pin=2311 rwr=4624 dmax=262.2ms tick=-1.0ms tmax=31.0ms dms=7.4/31.0ms rmax=0.0ms smax=0.0ms ovmax=1.3ms pull=985k/985kS/s cap=3037kS/s meas=0.47V/1.242/1.248/0Hz/0.0%,3.01V/-0.001/1.348/1000Hz/30.0% lock=0 S adv=0ms xdrift=0ms utk=0ms pmax=0.0ms srs=0ms xq=-31..23ms xw=5ms box=0.5 etk=31ms duty=1.92 buf=15.6 k lag=0.0s heal=0 tk=62 yld=0 boxs=0 xe=0/0ms ep=1/1 sinc=0 fft=0 drop=0 S/s wire=46g rx=0dg/0 B/s ovf=0 ser=15.1 k/ch vis=5.0 k/ch mir=100% gen0=9/s gen1=0/s gen2=0/s
+14:44:44.807 [INFO ] Timebase knob -> 2 ms/div (window 20 ms · mirror<=131.1 kS/ch · render fifo=136.0 kpts)
+14:44:44.862 [INFO ] Timebase knob -> 5 ms/div (window 50 ms · mirror<=131.1 kS/ch · render fifo=196.0 kpts)
+14:44:44.913 [INFO ] Timebase knob -> 10 ms/div (window 100 ms · mirror<=155.5 kS/ch · render fifo=296.0 kpts)
+14:44:59.768 [INFO ] FFT live start CH1 block=4096 intervalMs=250 src=rolling@1.00 MS/s
+14:45:09.879 [INFO ] Stream pump — stopped: moved 117,177,456 sample(s), 31,856 staged undrained, 0 overflow-dropped.
+14:45:10.141 [INFO ] ENF board finals — produced 59100395, sent 59100395, dropped 0 (finals valid); wire: 46 dseq gap(s), 1 garbage datagram(s), 0 overflow event(s), 500856 sample(s) unaccounted, 58599539 sample(s) emitted
+14:45:10.472 [INFO ] Stream pump — engaged: 2 channel(s), staging 1024k samples/ch ahead of the UI thread (R251m).
+14:45:10.474 [INFO ] Run start (rolling): 2 ch · dial 1.00 M · grid 1.00 M adc=10b/1.5c/RAW · win 100 ms · mirror 155.5 kS/ch · fifo 296.0 kpts · budget 48000/tick
+14:45:16.823 [INFO ] FFT live stop frames=0 skipped=0
+14:45:18.017 [INFO ] FFT live start CH1 block=4096 intervalMs=250 src=rolling@1.00 MS/s
+14:45:23.226 [INFO ] FFT live stop frames=0 skipped=0
+14:45:25.805 [INFO ] FFT live start CH2 block=4096 intervalMs=250 src=rolling@1.00 MS/s
+14:45:29.270 [INFO ] FFT live stop frames=0 skipped=0
+14:45:32.390 [INFO ] FFT live start CH1 block=4096 intervalMs=250 src=rolling@1.00 MS/s
+14:45:44.675 [INFO ] FFT live stop frames=0 skipped=0
+14:45:45.325 [INFO ] FFT live start CH1 block=4096 intervalMs=250 src=rolling@1.00 MS/s
+14:45:49.615 [INFO ] FFT live stop frames=0 skipped=0
+14:46:01.145 [INFO ] ARB build ch=A fs=48000 len=1024 src=expression table -1..1 V · out: x1 +0 V
+14:46:18.721 [INFO ] ARB compute ch=A f*=1000 S=48 K=1 PSC=49 ARR=99 fs=48000 f=1000 EXACT Vref=3.3 bits=12 codes=807..3289 dc=+1.65 clipped=0 · out: x1 +0 V · pin 0.650..2.650 V (2.000 Vpp · mid 1.650 V · 61% of the 3.3 V ceiling)
+14:46:21.301 [INFO ] ARB send ch=A N=48 PSC=49 ARR=99 fs=48000 f=1000 EXACT Vref=3.3 bits=12 codes=807..3289 dc=+1.65 clipped=0 · out: x1 +0 V · pin 0.650..2.650 V (2.000 Vpp · mid 1.650 V · 61% of the 3.3 V ceiling)
+14:46:21.343 [INFO ] ARB dac ch=A Board: DAC A (PA4) RUNNING — the board's own echo: N=48 PSC=49 ARR=99 stored 48/48 · PSC=49 ARR=99 → fs 48 kHz, f 1000 Hz EXACT · DC +1.65 V · K=1/loop · codes 807..3289 (61% FS, 12-bit wire, Vref 3.3 V) · pin 0.650..2.650 V (2.000 Vpp · mid 1.650 V · 61% of the 3.3 V ceiling) · ZOH ×0.9993 — nothing clipped
+14:46:27.669 [INFO ] Timebase knob -> 2 ms/div (window 20 ms · mirror<=131.1 kS/ch · render fifo=136.0 kpts)
+14:46:37.607 [INFO ] ARB compute ch=A f*=10000 S=48 K=1 PSC=19 ARR=24 fs=480000 f=10000 EXACT Vref=3.3 bits=12 codes=807..3289 dc=+1.65 clipped=0 · out: x1 +0 V · pin 0.650..2.650 V (2.000 Vpp · mid 1.650 V · 61% of the 3.3 V ceiling)
+14:46:38.820 [INFO ] ARB send ch=A N=48 PSC=19 ARR=24 fs=480000 f=10000 EXACT Vref=3.3 bits=12 codes=807..3289 dc=+1.65 clipped=0 · out: x1 +0 V · pin 0.650..2.650 V (2.000 Vpp · mid 1.650 V · 61% of the 3.3 V ceiling)
+14:46:38.854 [INFO ] ARB dac ch=A Board: DAC A (PA4) RUNNING — the board's own echo: N=48 PSC=19 ARR=24 stored 48/48 · PSC=19 ARR=24 → fs 480 kHz, f 10000 Hz EXACT · DC +1.65 V · K=1/loop · codes 807..3289 (61% FS, 12-bit wire, Vref 3.3 V) · pin 0.650..2.650 V (2.000 Vpp · mid 1.650 V · 61% of the 3.3 V ceiling) · ZOH ×0.9993 — nothing clipped
+14:46:44.677 [INFO ] Timebase knob -> 500 µs/div (window 5 ms · mirror<=131.1 kS/ch · render fifo=106.0 kpts)
+14:46:44.947 [INFO ] Timebase knob -> 200 µs/div (window 2 ms · mirror<=131.1 kS/ch · render fifo=100.0 kpts)
+14:46:45.787 [INFO ] Timebase knob -> 100 µs/div (window 1 ms · mirror<=131.1 kS/ch · render fifo=98.0 kpts)
+14:46:46.496 [INFO ] census build=R282 t=96s cfg=2ch/1000k/1ms mode=roll adc=10b/1.5c/RAW fps=39 fmax=37ms g50=25/g95=29/g99=37ms gN=0 upd=6682 rnd=3358 pin=3357 rwr=6682 dmax=16.3ms tick=-1.0ms tmax=27.0ms dms=8.2/27.0ms rmax=0.0ms smax=0.0ms ovmax=0.0ms pull=999k/999kS/s cap=3057kS/s meas=2.01V/0.000/0.706/10000Hz/52.0%,3.02V/0.001/1.354/1000Hz/30.0% lock=0 S adv=0ms xdrift=0ms utk=0ms pmax=0.0ms srs=0ms xq=-34..13ms xw=1ms box=0.5 etk=27ms duty=1.70 buf=13.6 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms ep=1/1 sinc=0 fft=0 drop=0 S/s wire=6g rx=0dg/0 B/s ovf=0 ser=16.3 k/ch vis=1.0 k/ch mir=100% gen0=11/s gen1=0/s gen2=0/s
+14:46:47.672 [INFO ] census build=R282 t=97s cfg=2ch/1000k/1ms mode=roll adc=10b/1.5c/RAW fps=42 fmax=37ms g50=23/g95=28/g99=37ms gN=0 upd=94 rnd=47 pin=48 rwr=94 dmax=10.7ms tick=19.4ms tmax=21.6ms dms=8.0/21.6ms rmax=0.0ms smax=0.0ms ovmax=0.0ms pull=982k/982kS/s cap=2977kS/s meas=2.01V/0.000/0.706/10000Hz/52.0%,3.01V/-0.001/1.347/1000Hz/30.0% lock=0 S adv=0ms xdrift=4ms utk=0ms pmax=0.0ms srs=0ms xq=-29..0ms xw=1ms box=0.5 etk=22ms duty=1.36 buf=7.7 k lag=0.0s heal=1 tk=63 yld=0 boxs=0 xe=4/0ms ep=1/1 sinc=0 fft=0 drop=0 S/s wire=6g rx=5635dg/4.16 MB/s ovf=0 ser=16.3 k/ch vis=1.0 k/ch mir=100% gen0=12/s gen1=0/s gen2=0/s
+14:46:48.740 [INFO ] census build=R282 t=98s cfg=2ch/1000k/1ms mode=roll adc=10b/1.5c/RAW fps=45 fmax=46ms g50=23/g95=34/g99=46ms gN=0 upd=90 rnd=39 pin=41 rwr=90 dmax=10.7ms tick=12.9ms tmax=26.3ms dms=8.6/26.3ms rmax=11.6ms smax=3.9ms ovmax=0.0ms pull=987k/987kS/s cap=3118kS/s meas=2.01V/0.000/0.706/10000Hz/52.0%,3.01V/0.000/1.351/1000Hz/30.0% lock=0 S adv=13ms xdrift=0ms utk=19ms pmax=22.8ms srs=41ms xq=-33..0ms xw=1ms box=0.5 etk=26ms duty=1.66 buf=2.7 k lag=0.0s heal=0 tk=63 yld=0 boxs=0 xe=0/0ms ep=1/1 sinc=0 fft=0 drop=0 S/s wire=6g rx=5609dg/4.14 MB/s ovf=0 ser=16.3 k/ch vis=1.0 k/ch mir=100% gen0=12/s gen1=1/s gen2=1/s
+14:46:48.819 [INFO ] Timebase knob -> 50 µs/div (window 500 µs · mirror<=131.1 kS/ch · render fifo=97.0 kpts)
+14:46:49.043 [INFO ] Timebase knob -> 20 µs/div (window 200 µs · mirror<=131.1 kS/ch · render fifo=96.4 kpts)
+14:46:50.020 [INFO ] census build=R282 t=100s cfg=2ch/1000k/0.2ms mode=roll adc=10b/1.5c/RAW fps=44 fmax=34ms g50=24/g95=27/g99=34ms gN=0 upd=104 rnd=50 pin=51 rwr=104 dmax=10.1ms tick=11.2ms tmax=26.2ms dms=8.0/26.2ms rmax=0.4ms smax=3.5ms ovmax=0.0ms pull=1.02M/1.02MS/s cap=3027kS/s meas=2.01V/0.001/0.706/10000Hz/52.0%,0.02V/-0.887/0.887/0Hz/0.0% lock=0 S adv=0ms xdrift=0ms utk=7ms pmax=10.3ms srs=33ms xq=-33..0ms xw=0ms box=0.5 etk=26ms duty=1.65 buf=10.4 k lag=0.0s heal=0 tk=63 yld=1 boxs=0 xe=0/4ms ep=1/1 sinc=0 fft=0 drop=0 S/s wire=6g rx=5647dg/4.17 MB/s ovf=0 ser=16.1 k/ch vis=200 /ch mir=100% gen0=11/s gen1=0/s gen2=0/s
+14:46:50.673 [INFO ] Timebase knob -> 50 µs/div (window 500 µs · mirror<=131.1 kS/ch · render fifo=97.0 kpts)
+14:46:50.870 [INFO ] Timebase knob -> 100 µs/div (window 1 ms · mirror<=131.1 kS/ch · render fifo=98.0 kpts)
+14:46:51.110 [INFO ] Timebase knob -> 500 µs/div (window 5 ms · mirror<=131.1 kS/ch · render fifo=106.0 kpts)
+14:46:51.255 [INFO ] census build=R282 t=101s cfg=2ch/1000k/5ms mode=roll adc=10b/1.5c/RAW fps=45 fmax=30ms g50=23/g95=28/g99=30ms gN=0 upd=96 rnd=48 pin=48 rwr=96 dmax=13.9ms tick=10.7ms tmax=20.5ms dms=7.7/20.5ms rmax=0.4ms smax=3.5ms ovmax=0.0ms pull=1.00M/1.00MS/s cap=2947kS/s meas=2.01V/0.000/0.706/10000Hz/52.0%,3.02V/0.000/1.349/1000Hz/30.0% lock=0 S adv=0ms xdrift=4ms utk=7ms pmax=10.3ms srs=33ms xq=-37..1ms xw=5ms box=0.5 etk=20ms duty=1.29 buf=5.5 k lag=0.0s heal=1 tk=63 yld=0 boxs=0 xe=4/0ms ep=1/1 sinc=0 fft=0 drop=0 S/s wire=6g rx=5584dg/4.15 MB/s ovf=0 ser=15.1 k/ch vis=5.0 k/ch mir=100% gen0=11/s gen1=2/s gen2=1/s
+14:46:52.537 [INFO ] Timebase knob -> 1 ms/div (window 10 ms · mirror<=131.1 kS/ch · render fifo=116.0 kpts)
+14:46:52.579 [INFO ] Timebase knob -> 2 ms/div (window 20 ms · mirror<=131.1 kS/ch · render fifo=136.0 kpts)
+14:46:53.734 [INFO ] Timebase knob -> 1 ms/div (window 10 ms · mirror<=131.1 kS/ch · render fifo=116.0 kpts)
+14:46:54.336 [INFO ] Timebase knob -> 20 µs/div (window 200 µs · mirror<=131.1 kS/ch · render fifo=96.4 kpts)
+14:46:55.025 [INFO ] Timebase knob -> 5 ms/div (window 50 ms · mirror<=131.1 kS/ch · render fifo=196.0 kpts)
+14:46:55.062 [INFO ] Timebase knob -> 10 ms/div (window 100 ms · mirror<=155.5 kS/ch · render fifo=296.0 kpts)
+14:46:55.630 [INFO ] Timebase knob -> 20 ms/div (window 200 ms · mirror<=260.5 kS/ch · render fifo=496.0 kpts)
+14:46:57.406 [INFO ] Timebase knob -> 200 ms/div (window 2 s · mirror<=2.15 MS/ch · render fifo=2.05 Mpts)
+14:46:58.087 [INFO ] Timebase knob -> 100 µs/div (window 1 ms · mirror<=131.1 kS/ch · render fifo=98.0 kpts)
+14:47:00.434 [INFO ] Timebase knob -> 50 µs/div (window 500 µs · mirror<=131.1 kS/ch · render fifo=97.0 kpts)
+14:47:00.996 [INFO ] Timebase knob -> 200 µs/div (window 2 ms · mirror<=131.1 kS/ch · render fifo=100.0 kpts)
+14:47:01.628 [INFO ] Timebase knob -> 500 µs/div (window 5 ms · mirror<=131.1 kS/ch · render fifo=106.0 kpts)
+14:47:02.255 [INFO ] Timebase knob -> 1 ms/div (window 10 ms · mirror<=131.1 kS/ch · render fifo=116.0 kpts)
+14:47:04.610 [INFO ] Timebase knob -> 5 ms/div (window 50 ms · mirror<=131.1 kS/ch · render fifo=196.0 kpts)
+14:47:06.398 [INFO ] Timebase knob -> 10 ms/div (window 100 ms · mirror<=155.5 kS/ch · render fifo=296.0 kpts)
+14:47:11.583 [INFO ] ARB compute ch=A f*=100000 S=48 K=1 PSC=4 ARR=9 fs=4800000 f=100000 EXACT Vref=3.3 bits=12 codes=807..3289 dc=+1.65 clipped=0 · out: x1 +0 V · pin 0.650..2.650 V (2.000 Vpp · mid 1.650 V · 61% of the 3.3 V ceiling)
+14:47:16.675 [INFO ] Timebase knob -> 5 ms/div (window 50 ms · mirror<=131.1 kS/ch · render fifo=196.0 kpts)
+14:47:17.262 [INFO ] Timebase knob -> 200 µs/div (window 2 ms · mirror<=131.1 kS/ch · render fifo=100.0 kpts)
+14:47:18.460 [INFO ] Timebase knob -> 100 µs/div (window 1 ms · mirror<=131.1 kS/ch · render fifo=98.0 kpts)
+14:47:19.084 [INFO ] Timebase knob -> 50 µs/div (window 500 µs · mirror<=131.1 kS/ch · render fifo=97.0 kpts)
+14:47:20.268 [INFO ] Timebase knob -> 5 µs/div (window 50 µs · mirror<=131.1 kS/ch · render fifo=96.1 kpts)
+14:47:22.016 [INFO ] Timebase knob -> 1 µs/div (window 10 µs · mirror<=131.1 kS/ch · render fifo=96.0 kpts)
+14:47:23.221 [INFO ] Timebase knob -> 50 µs/div (window 500 µs · mirror<=131.1 kS/ch · render fifo=97.0 kpts)
+14:47:23.272 [INFO ] Timebase knob -> 200 µs/div (window 2 ms · mirror<=131.1 kS/ch · render fifo=100.0 kpts)
+14:47:23.320 [INFO ] Timebase knob -> 500 µs/div (window 5 ms · mirror<=131.1 kS/ch · render fifo=106.0 kpts)
+14:47:23.378 [INFO ] Timebase knob -> 1 ms/div (window 10 ms · mirror<=131.1 kS/ch · render fifo=116.0 kpts)
+14:47:24.591 [INFO ] Timebase knob -> 10 ms/div (window 100 ms · mirror<=155.5 kS/ch · render fifo=296.0 kpts)
+14:47:25.784 [INFO ] Timebase knob -> 50 ms/div (window 500 ms · mirror<=575.5 kS/ch · render fifo=1.10 Mpts)
+14:47:26.476 [INFO ] Timebase knob -> 1 s/div (window 10 s · mirror<=4.19 MS/ch · render fifo=2.01 Mpts)
+14:47:26.634 [INFO ] Timebase knob -> 2 s/div (window 20 s · mirror<=4.19 MS/ch · render fifo=2.00 Mpts)
+14:47:28.415 [INFO ] Timebase knob -> 50 ms/div (window 500 ms · mirror<=575.5 kS/ch · render fifo=1.10 Mpts)
+14:47:29.669 [INFO ] Timebase knob -> 5 ms/div (window 50 ms · mirror<=131.1 kS/ch · render fifo=196.0 kpts)

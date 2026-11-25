@@ -1,0 +1,1290 @@
+<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.LogicAnalyzerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting"
+        xmlns:controls="clr-namespace:Enf.OcsFFT.App.Controls"
+        Title="{DynamicResource Str.LaTitle}"
+        Width="1250" Height="780" MinWidth="960" MinHeight="600"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="True"
+        Style="{DynamicResource WindowStyle}">
+    <!-- Phase 6 stage 6.1: the LOGIC ANALYZER — finite digital captures from
+         the synthetic pattern sources (protocol-independent), edge-based
+         timing measurements (draggable A/B markers snapped to lane edges)
+         and the decoder extension point (Activity decoder now; UART/I²C/SPI
+         in 6.2+). Phase 7 replaces the synthetic sources with hardware. -->
+    <DockPanel Margin="6,4,6,4">
+
+        <!-- ======================= Capture + Global Quick Command Strip (R180) ======================= -->
+        <!-- R69 / R180: CapturePanel opens COLLAPSED so the digital chart owns maximum vertical space,
+             while Capture, ● Live / ■ Stop, ⏭ End, ⤢ Fit, Sample Rate, Port SRAM optimizer, and ⚡ 48M Max-Perf
+             remain permanently one click away in this compact top strip. -->
+        <Grid DockPanel.Dock="Top" Margin="0,0,0,4">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button x:Name="CapturePanelToggle" MinWidth="104" MinHeight="28" Padding="8,2" Click="OnToggleCapturePanel"
+                        Content="&#9881; Capture &#9652;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}"
+                        ToolTip="Show / hide the detailed capture, trigger, and memory options deck." />
+                <Button x:Name="QuickCaptureButton" Content="&#9654; Capture" MinWidth="82" MinHeight="28" Padding="8,2" Margin="6,0,0,0"
+                        Click="OnCapture"
+                        ToolTip="Take one finite digital capture (Space)." />
+                <Button x:Name="QuickLiveButton" Content="&#9679; Live" MinWidth="76" MinHeight="28" Padding="8,2" Margin="4,0,0,0"
+                        Click="OnToggleLive"
+                        ToolTip="Start / Stop continuous host-ring live logic capture." />
+                <Button x:Name="QuickEndButton" Content="&#9197; End" MinWidth="60" MinHeight="28" Padding="6,2" Margin="4,0,0,0"
+                        Click="OnJumpToRecordEnd"
+                        ToolTip="Jump viewport immediately to the latest tail of the record (and resume live follow if running)." />
+                <Button x:Name="QuickFitButton" Content="&#10530; Fit" MinWidth="56" MinHeight="28" Padding="6,2" Margin="4,0,0,0"
+                        Click="OnQuickFitClick"
+                        ToolTip="Fit full captured time span and visible lanes into view (Left-drag = Pan, Right-drag = Zoom, Double-Click = Fit)." />
+
+                <Rectangle Width="1" Height="18" Margin="8,0,8,0" VerticalAlignment="Center" Fill="{DynamicResource Brush.Border}" />
+
+                <TextBlock Text="Rate" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="{DynamicResource Brush.TextDim}" FontSize="11" />
+                <ComboBox x:Name="QuickRateCombo" Width="134" SelectedIndex="0" VerticalAlignment="Center"
+                          ToolTip="Quick sample-rate preset (synchronized with the Capture deck). 20/24/30/40 MS/s run normally; only 48 MS/s activates Max-Performance hardware quiesce.">
+                    <ComboBoxItem Content="1 MS/s" />
+                    <ComboBoxItem Content="2 MS/s" />
+                    <ComboBoxItem Content="5 MS/s" />
+                    <ComboBoxItem Content="10 MS/s" />
+                    <ComboBoxItem Content="20 MS/s" ToolTip="Normal LA rate; does not require Max-Performance. Check board sampling, gaps and link throughput." />
+                    <ComboBoxItem Content="24 MS/s" ToolTip="Normal LA rate; does not require Max-Performance. Check board sampling, gaps and link throughput." />
+                    <ComboBoxItem Content="30 MS/s" ToolTip="Normal LA rate; does not require Max-Performance. Check board sampling, gaps and link throughput." />
+                    <ComboBoxItem Content="40 MS/s" ToolTip="Normal LA rate; does not require Max-Performance. Check board sampling, gaps and link throughput." />
+                    <ComboBoxItem Content="48 MS/s (Experimental Max Perf)" />
+                    <ComboBoxItem Content="500 kS/s" />
+                    <ComboBoxItem Content="200 kS/s" />
+                    <ComboBoxItem Content="100 kS/s" />
+                    <ComboBoxItem Content="50 kS/s" />
+                    <ComboBoxItem Content="20 kS/s" />
+                    <ComboBoxItem Content="10 kS/s" />
+                    <ComboBoxItem Content="1 kS/s" />
+                </ComboBox>
+
+                <CheckBox x:Name="QuickMaxPerfCheck" Content="&#9889; 48M Max-Perf (experimental)" VerticalAlignment="Center" Margin="8,0,0,0"
+                          FontWeight="SemiBold"
+                          Checked="OnQuickMaxPerfChanged" Unchecked="OnQuickMaxPerfChanged"
+                          ToolTip="Hardware + software Max-Performance LA mode: quiesces competing ADC/DAC/PWM DMA engines on STM32H743 to unlock experimental 48 MS/s capture (TIM4 / 5; board throughput unverified)." />
+
+                <TextBlock x:Name="QuickLiveStatusText" VerticalAlignment="Center" Margin="10,0,6,0"
+                           FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource Brush.TextDim}"
+                           Text="ready" />
+            </WrapPanel>
+            <!-- D-2 (his order: the menus live UNDER the scroll, the chart owns
+                 the window): the fold toggle — the decoder stack, the option
+                 panels and the data tables hide behind it. -->
+            <Button x:Name="DecodePanelToggle" Grid.Column="1" MinWidth="108" MinHeight="28" Padding="8,2" HorizontalAlignment="Right" VerticalAlignment="Center" Click="OnToggleDecodePanel"
+                    Content="&#9881; Decoders &#9654;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}"
+                    ToolTip="Show / hide the decoder panel (the dock on the right — drag its splitter to size it)." />
+        </Grid>
+
+        <!-- R189: Always-visible Per-Channel Visibility & Hardware RLE Mask Bar + Quick Trigger Bar -->
+        <Border x:Name="QuickChannelBar" DockPanel.Dock="Top" Margin="0,0,0,4" Padding="6,3"
+                Background="#181C26" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="3">
+            <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock Text="Ch:" VerticalAlignment="Center" Margin="0,0,5,0" FontSize="11" FontWeight="SemiBold"
+                           Foreground="{DynamicResource Brush.TextDim}"
+                           ToolTip="Show or hide the first seven available inputs; use the Lanes page for any remaining inputs. Selected lanes drive display, decode and export; supported firmware may also mask them during RLE streaming." />
+                <StackPanel x:Name="QuickChannelStrip" Orientation="Horizontal" VerticalAlignment="Center" />
+                <Rectangle Width="1" Height="16" Margin="6,0,6,0" VerticalAlignment="Center" Fill="{DynamicResource Brush.Border}" />
+                <Button x:Name="QuickPreset1Btn" Content="1ch" MinWidth="34" Height="22" Padding="5,0" Margin="0,0,3,0" FontSize="10.5"
+                        Click="OnQuickPreset1Ch" ToolTip="Show only D0 (single-wire UART / 1-Wire / NEC-IR / PWM)." />
+                <Button x:Name="QuickPreset2Btn" Content="2ch" MinWidth="34" Height="22" Padding="5,0" Margin="0,0,3,0" FontSize="10.5"
+                        Click="OnQuickPreset2Ch" ToolTip="Show only D0..D1 (2-wire I2C / SMBus / UART TX+RX)." />
+                <Button x:Name="QuickPreset3Btn" Content="3ch" MinWidth="34" Height="22" Padding="5,0" Margin="0,0,3,0" FontSize="10.5"
+                        Click="OnQuickPreset3Ch" ToolTip="Show only D0..D2 (3-wire SPI / I2S)." />
+                <Button x:Name="QuickPresetActiveBtn" Content="Active" MinWidth="46" Height="22" Padding="6,0" Margin="0,0,3,0" FontSize="10.5"
+                        Click="OnQuickPresetActive" ToolTip="Keep ONLY channels that actually transitioned in the current/live capture (instantly hides flat idle lines)." />
+                <Button x:Name="QuickPresetAllBtn" Content="All 7" MinWidth="42" Height="22" Padding="6,0" FontSize="10.5"
+                        Click="OnQuickPresetAll7" ToolTip="Enable the first seven available inputs (D0..D6; Port H on STM32H743)." />
+
+                <Rectangle Width="1" Height="16" Margin="8,0,8,0" VerticalAlignment="Center" Fill="{DynamicResource Brush.Border}" />
+                <Button x:Name="QuickTriggerToggleBtn" Content="Trig: OFF" MinWidth="88" Height="22" Padding="7,0" Margin="0,0,4,0"
+                        FontFamily="Consolas" FontSize="10.5" Click="OnQuickTriggerToggle"
+                        ToolTip="Enable / disable hardware-streamed pattern &amp; edge trigger (X / 0 / 1 / ↑ / ↓ / ↕ across D0..D6)." />
+                <Button x:Name="QuickTriggerSetupBtn" Content="&#9881; Trig Setup" MinWidth="78" Height="22" Padding="6,0" Margin="0,0,4,0"
+                        FontSize="10.5" Click="OnOpenTriggerSetup"
+                        ToolTip="Expand the Capture &amp; Trigger configuration bar (D0..D6 levels/edges, Pre-trigger samples, Auto/Normal mode, and Live Trigger mode)." />
+                <Button x:Name="QuickTriggerClearBtn" Content="All X" MinWidth="40" Height="22" Padding="5,0"
+                        FontSize="10.5" Click="OnClearTriggerQualifiers"
+                        ToolTip="Reset all D0..D6 trigger qualifiers to X (don't care) and clear the T marker." />
+            </WrapPanel>
+        </Border>
+        <!-- R170b (his verdict: «این پنل بالا زیادی شلوغ‌پلوغ به‌هم‌ریخته شده …
+             ترتمیز و حرفه‌ای بچین»): the deck is THREE rows, each with ONE
+             job — where the samples come from, when they start, and what you
+             do with them afterwards. The instrument controls (Capture, Live,
+             board) sit FIRST, the post-processing tools behind a labelled
+             divider, and every element keeps its name, its handler and its
+             tooltip (the wiring did not change; only the layout did). -->
+        <GroupBox x:Name="CapturePanel" DockPanel.Dock="Top" Header="{DynamicResource Str.Capture}" Visibility="Collapsed">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <!-- ROW 1 — SOURCE: what is sampled, how deep, how much memory. -->
+                <WrapPanel Grid.Row="0">
+                    <TextBlock Text="{DynamicResource Str.Source}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                    <!-- R170 (his order, verbatim: «سورس پیش‌فرض روی بورد نیست»):
+                         the analyzer opens on the REAL source — the board's
+                         own logic engine — not on a synthetic generator. -->
+                    <ComboBox x:Name="SourceCombo" MinWidth="220" SelectedIndex="19">
+                        <ComboBoxItem Content="Counter 0..1023" />
+                        <ComboBoxItem Content="Walking one" />
+                        <ComboBoxItem Content="Random (seeded)" />
+                        <ComboBoxItem Content="Per-line PWM" />
+                        <ComboBoxItem Content="UART demo ('ENF' D0 / 'OCS' D1)" />
+                        <ComboBoxItem Content="I²C demo (0x50 W/R, SCL D0 · SDA D1)" />
+                        <ComboBoxItem Content="SPI demo ('EN' D1 · 0x2A D2, mode 0)" />
+                        <ComboBoxItem Content="Modbus RTU demo (query + response, D0)" />
+                        <ComboBoxItem Content="LIN demo (frame id 0x10, D0)" />
+                        <ComboBoxItem Content="1-Wire demo (read ROM, DS18B20, D0)" />
+                        <ComboBoxItem Content="CAN demo (frame 0x123, 8 bytes, D0)" />
+                        <ComboBoxItem Content="I²S demo (stereo words, SCK D0 · WS D1 · SD D2)" />
+                        <ComboBoxItem Content="Manchester demo ('ENF' on D0, 100 kbit/s)" />
+                        <ComboBoxItem Content="SMBus demo (Write Byte + Read Word with PEC)" />
+                        <ComboBoxItem Content="PS/2 demo ('ENF' make codes, CLK D0 · DAT D1)" />
+                        <ComboBoxItem Content="NEC-IR demo (button + repeats + extended, D0)" />
+                        <ComboBoxItem Content="DMX512 demo (SC + 8-slot chase, D0)" />
+                        <ComboBoxItem Content="JTAG demo (IR 0x02, then a 32-bit DR, TCK D0)" />
+                        <ComboBoxItem Content="CAN FD demo (BRS 125k→500k, 12 bytes, D0)" />
+                        <!-- R160: the REAL source — the board's logic engine.
+                             No board / no engine = a named refusal, never a fake
+                             capture. -->
+                        <ComboBoxItem Content="Board capture — live, the logic engine" />
+                    </ComboBox>
+                    <!-- Hardware-group information is a read-only capture
+                         detail, not a live command. Keep it with Source. -->
+                    <ComboBox x:Name="QuickPortModeCombo" Width="168" SelectedIndex="0" IsEnabled="False" Margin="8,0,0,0" VerticalAlignment="Center"
+                              ToolTip="Hardware Digital Capture Mode: STM32H743 exposes 7 Port H inputs (PH8,PH9,PH11..PH15) via 1-byte atomic GPIOH-&gt;IDR[15:8] DMA (65,504 samples/burst, 0 ns skew). Port D is retired/disabled on STM32H743; other boards use all advertised groups because lane-to-group mapping is not supplied.">
+                        <ComboBoxItem Content="Port H Only (7p · PH8,9,11..15)" />
+                        <ComboBoxItem Content="Port H 1-Byte (65.5k)" />
+                        <ComboBoxItem Content="Multi-Port H+D (Disabled)" IsEnabled="False" Visibility="Collapsed" />
+                        <ComboBoxItem Content="Port D Only (Disabled)" IsEnabled="False" Visibility="Collapsed" />
+                    </ComboBox>
+
+                    <TextBlock Text="{DynamicResource Str.Depth}" VerticalAlignment="Center" Margin="16,0,6,0" />
+                    <ComboBox x:Name="DepthCombo" MinWidth="96" SelectedIndex="2"
+                              SelectionChanged="OnDepthChanged"
+                              ToolTip="Requested Capture depth is stored on the PC. Even 100,000 exceeds the STM32 Port H single-shot ring (65,504) and uses continuous HOST streaming. The complete requested interval is returned only if the stream arrives without reported loss; unsupported firmware, gaps or stalls refuse rather than silently clamp. Live uses a separate host ring/memory policy. At 48 MS/s 10/20/50 M cover 0.208/0.417/1.042 s if delivery is lossless.">
+                        <ComboBoxItem Content="1,000" />
+                        <ComboBoxItem Content="10,000" />
+                        <ComboBoxItem Content="100,000" />
+                        <ComboBoxItem Content="1,000,000" />
+                        <ComboBoxItem Content="5,000,000" />
+                        <ComboBoxItem Content="10,000,000 (host Live/trigger)" />
+                        <ComboBoxItem Content="20,000,000 (host Live/trigger)" />
+                        <ComboBoxItem Content="50,000,000 (host Live/trigger)" />
+                    </ComboBox>
+
+                    <!-- R157: the honest arithmetic BEFORE the capture —
+                         samples, memory and the record's duration at 1 MS/s -->
+                    <TextBlock x:Name="DepthReadout" VerticalAlignment="Center" Margin="10,0,0,0" FontSize="11"
+                               Foreground="{DynamicResource Brush.TextDim}" Text="100,000 samples · 0.4 MiB · 100 ms at 1 MS/s" />
+                    <TextBlock x:Name="CaptureFacts" Margin="10,0,0,0" VerticalAlignment="Center"
+                               FontFamily="Consolas" FontSize="10.5"
+                               Foreground="{DynamicResource Brush.TextDim}"
+                               ToolTip="samples returned / depth requested (and the board's own budget), the rate and the record's duration" />
+
+                    <!-- R170 (his second order: «کپچر باید ریل‌تایم باشه … حافظه
+                         داشته باشه … 100 مگابایت، 1 گیگابایت، 10 گیگابایت،
+                         100 گیگابایت»): the host-side record's budget. One
+                         sample is one uint (4 B), so the budget IS the depth:
+                         100 MB = 26.2 M samples. The memory lives on the PC —
+                         the board's SRAM cannot hold minutes of 14 lanes. -->
+                    <Rectangle Width="1" Height="18" Margin="16,0,10,0" VerticalAlignment="Center"
+                               Fill="{DynamicResource Brush.Border}" />
+                    <TextBlock Text="memory:" VerticalAlignment="Center" Margin="0,0,6,0" FontSize="11"
+                               Foreground="{DynamicResource Brush.TextDim}"
+                               ToolTip="The host-side record budget for a live capture (4 bytes per sample). When it fills, the OLDEST samples rotate out — counted, never silent." />
+                    <ComboBox x:Name="BudgetCombo" MinWidth="96" SelectedIndex="0"
+                              ToolTip="Minimum Live record budget: 100 MiB, 1 GiB, 10 GiB or 100 GiB of PC memory (4 bytes per sample). If the selected host depth needs more, the actual ring budget rises automatically (50 M needs 200 MB). No capacity can recover missing board/link samples.">
+                        <ComboBoxItem Content="100 MB" />
+                        <ComboBoxItem Content="1 GB" />
+                        <ComboBoxItem Content="10 GB" />
+                        <ComboBoxItem Content="100 GB" />
+                    </ComboBox>
+                </WrapPanel>
+
+                <!-- ROW 2 — THE INSTRUMENT: capture, live, and the board itself
+                     (his first order: «اینم یک بخش مستقل برای خودش»). -->
+                <WrapPanel Grid.Row="1" Margin="0,8,0,0">
+                    <TextBlock Text="ACQUIRE" Margin="0,0,10,0" VerticalAlignment="Center" FontWeight="Bold" FontSize="10"
+                               Foreground="{DynamicResource Brush.TextDim}" />
+                    <Button x:Name="CaptureButton" Content="{DynamicResource Str.CaptureButton}" MinWidth="96" Click="OnCapture"
+                            FontWeight="SemiBold" ToolTip="Ordinary finite untriggered board capture: STM32 Port H maximum 65,504 samples. For selected 1/5/10/20/50 M depth, use host-assembled continuous streaming; unsupported firmware, gap or stall fails closed. Captured data still requires independent physical-rate and loss checks." />
+                    <Button x:Name="LiveButton" Content="&#9679; Live" MinWidth="84" Margin="8,0,0,0"
+                            Click="OnToggleLive"
+                            ToolTip="Continuous capture: keeps pulling records from the board into the host-side ring at the chosen memory budget. Press again to stop and freeze the record for decoding, markers and the navigator." />
+                    <TextBlock Text="Board COM:" VerticalAlignment="Center" Margin="8,0,4,0" />
+                    <TextBox x:Name="BoardPortBox" Width="72" VerticalAlignment="Center"
+                             ToolTip="Board command port, separate from the terminal. Enter the COM name from Windows Device Manager, then press Use port. When this port appears, automatic opening sends the existing STOP and SET_NET handshake; it does not start a capture." />
+                    <Button x:Name="BoardPortUseButton" Content="Use port" Margin="4,0,0,0" Click="OnUseBoardPort"
+                            ToolTip="Update the app's shared board COM port. An active session is never replaced automatically." />
+                    <Button x:Name="BoardButton" Content="Connect board" MinWidth="112" Margin="8,0,0,0"
+                            Click="OnConnectBoard"
+                            ToolTip="Open or explicitly retry the shared ENF board session. Opening uses a STOP handshake but does not start a capture." />
+                    <TextBlock x:Name="LiveText" VerticalAlignment="Center" Margin="12,0,0,0" FontSize="11"
+                               FontFamily="Consolas" Foreground="{DynamicResource Brush.TextDim}" Text="" />
+                    <!-- R174.10 (his order: «حداکثر پرفورمنس لاجیک آنالایزر … باید بخش ADC
+                         یا دک غیر فعال بشه که اونا سرباری براش نشن … به شرطی که واقعا
+                         سربار ایجاد کنه»): the board's CPU is the shared resource. Ticking
+                         this puts the rate at the window maximum and HOLDS DOWN the
+                         instruments that really share that CPU (the oscilloscope's ADC,
+                         the DAC, CAN-out) — the rail shows them held, and their captures
+                         are refused by name while it is ticked. A section that does not
+                         touch the board is never touched. -->
+                    <CheckBox x:Name="MaxPerfCheck" Content="Max-performance LA (48 MS/s experimental · HW+SW quiesce)" VerticalAlignment="Center"
+                              Margin="12,0,0,0" Checked="OnMaxPerfChecked" Unchecked="OnMaxPerfUnchecked"
+                              ToolTip="Dedicated high-speed Logic Analyzer mode: holds down Oscilloscope (ADC), Digital Output (PWM/Pattern), and Arbitrary Waveform Generator (DAC) in software AND sends CmdLogicMaxPerf (0x20) to quiesce ADC streaming, DAC/AWG, boot 20 kHz TestTones (DMA1), and PWM Pattern DMA2 transfers in silicon — unlocking the experimental 48 MS/s STM32H743 request ceiling (board throughput unverified) (TIM4 240 MHz / 5)." />
+
+                </WrapPanel>
+
+                <!-- ROW 2 — TRIGGER QUALIFIERS (R189): the 7 real STM32H743 Port H inputs
+                     (D0..D6 = PH8, PH9, PH11..PH15; Port D is completely retired/disabled). -->
+                <Border Grid.Row="2" Margin="0,8,0,0" Padding="8,6" CornerRadius="4"
+                        BorderThickness="1" BorderBrush="{DynamicResource Brush.Border}" Background="#18202C">
+                  <StackPanel>
+                  <WrapPanel>
+                    <TextBlock Text="TRIGGER" VerticalAlignment="Center" Margin="0,0,10,0"
+                               FontSize="10" FontWeight="Bold" Foreground="{DynamicResource Brush.TextDim}" />
+                    <CheckBox x:Name="TriggerCheck" Content="trigger" VerticalAlignment="Center"
+                              ToolTip="Arm digital pattern &amp; edge trigger across Port H (D0..D6). X = don't care, 0/1 = levels, ↑/↓/↕ = rising/falling/either edge (combinational AND across qualified channels)." />
+                    <TextBlock Text="D0..D6:" Margin="10,0,6,0" VerticalAlignment="Center" FontSize="10.5" FontWeight="SemiBold"
+                               Foreground="{DynamicResource Brush.TextDim}" />
+                    <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled"
+                                  MaxHeight="30" VerticalAlignment="Center"
+                                  ToolTip="7 real Port H hardware inputs (D0..D6 = PH8, PH9, PH11..PH15): X = don't care, 0 = Low, 1 = High, ↑ = Rising, ↓ = Falling, ↕ = Either edge.">
+                        <StackPanel x:Name="TriggerLanes" Orientation="Horizontal" VerticalAlignment="Center" />
+                    </ScrollViewer>
+                    <TextBlock Text="mode:" Margin="10,0,4,0" VerticalAlignment="Center" FontSize="11"
+                               Foreground="{DynamicResource Brush.TextDim}" />
+                    <ComboBox x:Name="TriggerModeCombo" MinWidth="82" SelectedIndex="0" VerticalAlignment="Center"
+                              ToolTip="Auto = display free-running signal if trigger does not fire before timeout; Normal = wait strictly for trigger match and keep previous capture if timeout expires.">
+                        <ComboBoxItem Content="Auto" />
+                        <ComboBoxItem Content="Normal" />
+                    </ComboBox>
+                    <TextBlock Text="wait:" Margin="8,0,4,0" VerticalAlignment="Center" FontSize="11"
+                               Foreground="{DynamicResource Brush.TextDim}" />
+                    <ComboBox x:Name="TriggerTimeoutCombo" MinWidth="68" SelectedIndex="1" VerticalAlignment="Center"
+                              ToolTip="Maximum time Capture waits for a trigger match before rolling over (Auto) or stopping cleanly (Normal).">
+                        <ComboBoxItem Content="250 ms" />
+                        <ComboBoxItem Content="1 s" />
+                        <ComboBoxItem Content="3 s" />
+                        <ComboBoxItem Content="10 s" />
+                    </ComboBox>
+                    <TextBlock Text="live:" Margin="8,0,4,0" VerticalAlignment="Center" FontSize="11"
+                               Foreground="{DynamicResource Brush.TextDim}" />
+                    <ComboBox x:Name="LiveTriggerModeCombo" MinWidth="92" SelectedIndex="0" VerticalAlignment="Center"
+                              ToolTip="Behavior of ● Live when trigger is ticked: Align on T = stabilize repeating frames on the latest trigger match; Hold on T = single-shot auto-freeze ● Live the instant the trigger fires; Free Run = scroll normally.">
+                        <ComboBoxItem Content="Align on T" />
+                        <ComboBoxItem Content="Hold on T" />
+                        <ComboBoxItem Content="Free Run" />
+                    </ComboBox>
+                    <TextBlock Text="pre:" Margin="10,0,4,0" VerticalAlignment="Center" FontSize="11"
+                               Foreground="{DynamicResource Brush.TextDim}" />
+                    <TextBox x:Name="TriggerPreBox" MinWidth="54" Text="256" VerticalAlignment="Center"
+                             ToolTip="Pre-trigger history kept BEFORE the trigger match: enter sample count (e.g. 256) or percentage of depth (e.g. 25%)." />
+                    <Button x:Name="TriggerClearButton" Content="All X" MinWidth="44" Padding="6,1" Margin="6,0,0,0"
+                            Click="OnClearTriggerQualifiers" VerticalAlignment="Center"
+                            ToolTip="Reset all D0..D6 trigger qualifiers to X." />
+                    <TextBlock x:Name="TriggerText" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="11"
+                               FontFamily="Consolas" Foreground="{DynamicResource Brush.TextDim}" Text="untriggered" />
+                  </WrapPanel>
+                  <WrapPanel Margin="0,5,0,0">
+                    <CheckBox x:Name="DecodedGateCheck" Content="Decoded display filter" VerticalAlignment="Center" Margin="0,0,8,0"
+                              ToolTip="Select one decoder instance for Start/End. All retained raw traces stay visible; a framed region marks the match. Record still saves only the selected interval." />
+                    <TextBlock Text="decoder:" VerticalAlignment="Center" />
+                    <ComboBox x:Name="GateInstanceCombo" Width="142" Margin="3,0,8,0"
+                              ToolTip="Choose the exact decoder instance and mapped lanes whose decoded values control Start/End. This choice is latched for a run." />
+                    <TextBlock Text="start:" VerticalAlignment="Center" />
+                    <ComboBox x:Name="GateStartFormat" SelectedIndex="0" Width="76" Margin="3,0,2,0">
+                        <ComboBoxItem Content="Text"/><ComboBoxItem Content="Decimal"/><ComboBoxItem Content="Hex"/>
+                    </ComboBox>
+                    <TextBox x:Name="GateStartBox" Width="105" Margin="2,0,8,0" ToolTip="Required: character/string, unsigned decimal number, or hexadecimal number 0xNN. Applied only to the selected decoder instance." />
+                    <TextBlock Text="end (optional):" VerticalAlignment="Center" />
+                    <ComboBox x:Name="GateEndFormat" SelectedIndex="0" Width="76" Margin="3,0,2,0">
+                        <ComboBoxItem Content="Text"/><ComboBoxItem Content="Decimal"/><ComboBoxItem Content="Hex"/>
+                    </ComboBox>
+                    <TextBox x:Name="GateEndBox" Width="105" Margin="2,0,8,0" ToolTip="First match strictly after start closes the interval. Leave empty for display until manual Stop." />
+                    <CheckBox x:Name="GateRecordCheck" Content="Record .enfla" VerticalAlignment="Center" Margin="2,0,5,0"
+                              Checked="OnGateRecordChanged" Unchecked="OnGateRecordChanged"
+                              ToolTip="Optional. Choose a file path before starting Live; automatically saves on end, asks on manual Stop. Display-only needs no file." />
+                    <Button x:Name="GateChooseFileButton" Content="Choose file..." Click="OnChooseGateFile" IsEnabled="False" Margin="0,0,6,0" />
+                    <TextBlock x:Name="GateFileText" VerticalAlignment="Center" Text="Display only — no file needed" FontSize="10" />
+                    <TextBlock x:Name="GateStatusText" VerticalAlignment="Center" Margin="10,0,0,0" FontSize="10" Text="" />
+                  </WrapPanel>
+                  <WrapPanel Margin="0,4,0,0">
+                    <TextBlock Text="Skip decoded values (table + chart):" VerticalAlignment="Center" Margin="0,0,7,0" />
+                    <TextBox x:Name="GateIgnoreBox" Width="310" Height="54" AcceptsReturn="True"
+                             TextWrapping="NoWrap" VerticalScrollBarVisibility="Auto" FontFamily="Consolas"
+                             ToolTip="One value per line: Text:A, Decimal:65, Hex:0x41. A skipped frame is omitted from decoded results and blanked on its mapped chart lanes. The original raw samples remain in memory and in an optional Record; the scanner still reads them to identify values and Start/End." />
+                    <TextBlock Text="Skipped frames blanked on mapped lanes; original raw retained" VerticalAlignment="Center" Margin="8,0,0,0" FontSize="10" />
+                  </WrapPanel>
+                  </StackPanel>
+                </Border>
+
+                <!-- ROW 3 — OSCILLOSCOPE-STYLE DUAL-SELECTOR + DUAL-SLIDER SAMPLE RATE BAR (R174.12):
+                     Two selectors (RateCombo presets + RateBox exact Hz) paired with two sliders
+                     (RateDecadeSlider 10^4..10^7 + RateMantissaSlider x1.0..x9.9), backed by the
+                     exact 240 MHz TIM4 integer-divisor clock law. Sliders move freely without
+                     snapping back, while board capture/Live strictly refuses execution above the
+                     experimental STM32H743 Max-Perf ceiling (40 MS/s normal, 48 MS/s in Max-Performance). -->
+                <Grid Grid.Row="3" Margin="0,8,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="0.34*" MinWidth="110" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" MinWidth="180" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
+                        <TextBlock Text="sample rate:" Margin="0,0,6,0" VerticalAlignment="Center" FontSize="11"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                        <!-- R174.11: SelectionChanged wired in constructor AFTER InitializeComponent -->
+                        <ComboBox x:Name="RateCombo" MinWidth="112" SelectedIndex="0"
+                                  ToolTip="TIM4 integer dividers of the 240 MHz clock (10 kS/s .. 40 MS/s normal, experimental TIM4 / 5 in Max-Performance). TIM4 / 7 and / 4 are retired after an inconsistent board result; 48 MS/s board throughput is unverified.">
+                            <ComboBoxItem Content="1 MS/s" />
+                            <ComboBoxItem Content="2 MS/s" />
+                            <ComboBoxItem Content="5 MS/s" />
+                            <ComboBoxItem Content="10 MS/s" />
+                            <ComboBoxItem Content="20 MS/s" ToolTip="Normal LA rate; does not require Max-Performance. Check board sampling, gaps and link throughput." />
+                            <ComboBoxItem Content="24 MS/s" ToolTip="Normal LA rate; does not require Max-Performance. Check board sampling, gaps and link throughput." />
+                            <ComboBoxItem Content="30 MS/s" ToolTip="Normal LA rate; does not require Max-Performance. Check board sampling, gaps and link throughput." />
+                            <ComboBoxItem Content="40 MS/s" ToolTip="Normal LA rate; does not require Max-Performance. Check board sampling, gaps and link throughput." />
+                            <ComboBoxItem Content="48 MS/s (Experimental Max Perf)" />
+                            <ComboBoxItem Content="500 kS/s" />
+                            <ComboBoxItem Content="200 kS/s" />
+                            <ComboBoxItem Content="100 kS/s" />
+                            <ComboBoxItem Content="50 kS/s" />
+                            <ComboBoxItem Content="20 kS/s" />
+                            <ComboBoxItem Content="10 kS/s" />
+                            <ComboBoxItem Content="1 kS/s" />
+                        </ComboBox>
+                        <TextBox x:Name="RateBox" MinWidth="84" Margin="6,0,0,0" Text="1000000" VerticalAlignment="Center"
+                                 ToolTip="Exact sample rate (Hz) — synced with presets and dual sliders, quantized to exact 240 MHz TIM4 integer divisors on board capture." />
+                        <TextBlock x:Name="RateRangeText" Margin="8,0,0,0" VerticalAlignment="Center" FontSize="9.5"
+                                   FontFamily="Consolas" Foreground="{DynamicResource Brush.TextDim}" Text="" />
+                    </StackPanel>
+                    <Slider Grid.Column="1" x:Name="RateDecadeSlider"
+                            Minimum="4" Maximum="7" Value="6"
+                            TickFrequency="1" IsSnapToTickEnabled="True" SmallChange="1" LargeChange="1"
+                            VerticalAlignment="Center"
+                            ToolTip="Decade selector: 10 kS/s (10^4) · 100 kS/s (10^5) · 1 MS/s (10^6) · 10 MS/s (10^7). Combined with the mantissa slider beside it." />
+                    <TextBlock Grid.Column="2" Text="&#xD7;" Margin="6,0,6,0" VerticalAlignment="Center"
+                               FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource Brush.TextDim}" />
+                    <Slider Grid.Column="3" x:Name="RateMantissaSlider"
+                            Minimum="1.0" Maximum="9.9" Value="1.0"
+                            TickFrequency="0.1" IsSnapToTickEnabled="True" SmallChange="0.1" LargeChange="1.0"
+                            VerticalAlignment="Center"
+                            ToolTip="Fine multiplier (x1.0 .. x9.9 in 0.1 steps). Moves freely across the decade; if dialed above the STM32H7 Max-Perf experimental ceiling (40 MS/s normal / 48 MS/s Max-Perf), board capture is blocked until lowered." />
+                    <TextBlock Grid.Column="4" x:Name="RateDialVerdict" Margin="10,0,0,0" VerticalAlignment="Center"
+                               FontFamily="Consolas" FontSize="10"
+                               Foreground="{DynamicResource Brush.TextDim}" Text="TIM4 exact: 1.000 MHz (÷240)" />
+                </Grid>
+
+                <!-- ROW 4 — TOOLS: everything you do to a record you already
+                     have. They used to sit in the same wrap as Capture, which
+                     is exactly the clutter he named. -->
+                <WrapPanel Grid.Row="4" Margin="0,10,0,0">
+                    <TextBlock Text="RECORD TOOLS" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,8,0" FontSize="11"
+                               Foreground="{DynamicResource Brush.TextDim}" />
+                    <Button x:Name="ClearButton" Content="{DynamicResource Str.Clear}" MinWidth="66" Click="OnClear" />
+                    <Button x:Name="FitButton" Content="Fit" MinWidth="52" Margin="6,0,0,0" Click="OnFitRecord"
+                            ToolTip="Fit the whole record (F2). Home/End jump to either end; ←/→ pan, +/− zoom." />
+                    <Button x:Name="LiveEndButton" Content="End" MinWidth="52" Margin="4,0,0,0" Click="OnGoToRecordEnd"
+                            ToolTip="Jump the view to the END of the record (where the newest sample is)." />
+                    <Button x:Name="DetectButton" Content="Detect protocol" MinWidth="120" Margin="8,0,0,0" Click="OnDetectProtocol"
+                            ToolTip="Guess the protocol and the lanes from the capture itself (PWM · I2C · SPI · UART, ranked by evidence) and configure the decoder accordingly — pin map, and the baud for UART. No recognition below the evidence gates: an unknown capture returns nothing rather than a fabricated guess." />
+                    <Button x:Name="RecordCsvButton" Content="Record CSV…" MinWidth="108" Margin="6,0,0,0" Click="OnExportRecordCsv"
+                            ToolTip="Export displayed/filtered capture as CSV (selected lanes). Measured gap lengths are recorded in comments and the time column uses elapsed acquisition time only when the entire origin and every visible gap are known. Otherwise time is retained. Hold Shift for uniform stride in retained sample indices (not uniform elapsed time)." />
+                    <Button x:Name="ExportVcdButton" Content="VCD…" MinWidth="72" Margin="6,0,0,0" Click="OnExportVcd"
+                            ToolTip="Export displayed/filtered capture as VCD. Known gap lengths use elapsed acquisition time and X spans the measured hole; if the origin or a gap is unknown, X is a symbolic placeholder on the retained-sample axis. Some viewers ignore comments." />
+                    <Button x:Name="ArmDecodeButton" Content="Go to decode match" MinWidth="132" Margin="6,0,0,0" Click="OnGoToDecodeMatch"
+                            ToolTip="Post-capture arm: decode the record with the ACTIVE decoder and jump the view to the first row matching the decode filter (leave the filter empty for the first row of any kind). The record is already in memory, so nothing is lost — this is not a hardware trigger and does not pretend to be one." />
+                    <Button x:Name="CheckDecodersButton" Content="Check decoders" MinWidth="116" Margin="6,0,0,0" Click="OnCheckDecoders"
+                            ToolTip="Self-check with no hardware: the generators build a UART/I2C/SPI frame, the decoders in this window read it back, and the two are compared byte for byte. Run this after any decoder change, and before trusting a bench capture." />
+                    <Rectangle Width="1" Height="18" Margin="10,0,6,0" VerticalAlignment="Center"
+                               Fill="{DynamicResource Brush.Border}" />
+                    <Button x:Name="SaveSessionButton" Content="Save session…" MinWidth="104" Click="OnSaveLaSession"
+                            ToolTip="Save .enfla with the original unfiltered words when available, or displayed/unknown-origin words otherwise. The v2 format records known gap boundaries, not their missing duration." />
+                    <Button x:Name="OpenSessionButton" Content="Open session…" MinWidth="104" Margin="6,0,0,0" Click="OnOpenLaSession"
+                            ToolTip="Load a checksum-verified .enfla session. V2 restores known gap boundaries; older v1 files have none. A wider stored record is retained without enabling unwired pins." />
+                </WrapPanel>
+                <!-- Comparison and research actions are intentionally not in
+                     the always-visible acquisition strip. No handler or
+                     capability is removed; the lab drawer is closed by default. -->
+                <Expander Grid.Row="5" Header="Advanced · native comparison and research tools"
+                          IsExpanded="False" Margin="0,6,0,2">
+                    <WrapPanel Margin="8,4,8,5">
+                        <Button x:Name="NativeLogicPreviewButton" Content="Native snapshot" MinHeight="28" Padding="8,2" Margin="0,0,5,0"
+                                Click="OnOpenNativeLogicPreview"
+                                ToolTip="Read-only native comparison of the visible filtered record. Exact traces retain every edge and seam up to 8192 points; dense spans show an ambiguous edge/seam overview with clickable exact detail. Stop Live first; the product chart is unchanged." />
+                        <Button Content="Offline UART/SI (Z3)" MinHeight="28" Padding="8,2" Margin="0,0,5,0" Click="OnRunOfflineSiProtocolZ3" />
+                        <Button Content="I2C PullUp · FSM 101 (AC3)" MinHeight="28" Padding="8,2" Click="OnRunLogicAc3I2cFsm" />
+                    </WrapPanel>
+                </Expander>
+            </Grid>
+        </GroupBox>
+        <!-- D-3 (his catch — THE TEXT WALL WAS THE BUILD TAG): the status line
+             carries the round Id; the thousand-word Tag paragraph lives in the
+             session provenance and the self-test header, never in a UI hint
+             (nine windows carried the wall; check #256 bans the class). -->
+        <!-- R707 (his catch, the SECOND kind of wall): D-3 killed a STATIC
+             wall and the status line then grew a LIVE one. RunDecodersCore
+             snapshots HintBase from HintText.Text, ApplyDecodePass writes
+             HintBase + the pass summary back into it, and the auto-decode
+             timer runs every 200 ms — so each pass re-read the previous
+             pass's output as its own preamble and the line grew by about
+             3 575 characters a second, forever. One minute of Live is
+             ~215 000 characters and ~1 950 wrapped lines, re-measured by
+             WPF on the UI thread at 5 Hz: the chart gets pushed off the
+             window and the duty gate R609 exists to protect is spent on
+             text layout.
+
+             Three things changed. The accumulation is cut at the root (the
+             applier's own output is never mistaken for a base again). The
+             caveats move into a drawer that is SHUT by default, keeping a
+             visible count in the headline — they are not deleted, because
+             a decoder that qualifies its answer is doing the one thing this
+             product insists on. And HintText gains a CEILING: whatever any
+             of the 147 assignments in this window puts there, the layout
+             below it cannot move again. -->
+        <DockPanel DockPanel.Dock="Top" Margin="0,3,0,0">
+            <Button x:Name="HintNotesButton" DockPanel.Dock="Right" Margin="6,0,0,0"
+                    Padding="7,0" FontSize="10" MinWidth="86" VerticalAlignment="Top"
+                    Visibility="Collapsed" Click="OnToggleHintNotesR707"
+                    ToolTip="Show or hide the notes for the most recent decode pass — the decoders' own caveats, the capture-state note and the spike census. Nothing here is discarded or shortened; it is kept out of the status line so it cannot push the chart down the window." />
+            <ScrollViewer x:Name="HintScroll" MaxHeight="32" Focusable="False"
+                          VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <TextBlock x:Name="HintText" FontSize="11" TextWrapping="Wrap"
+                           Foreground="{DynamicResource Brush.TextDim}" />
+            </ScrollViewer>
+        </DockPanel>
+        <ScrollViewer x:Name="HintNotesScroll" DockPanel.Dock="Top" Margin="0,2,0,0"
+                      MaxHeight="128" Visibility="Collapsed" Focusable="False"
+                      VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <TextBlock x:Name="HintNotesText" FontSize="11" TextWrapping="Wrap"
+                       Foreground="{DynamicResource Brush.TextDim}" />
+        </ScrollViewer>
+        <TextBlock x:Name="DecodeChartDensityText" DockPanel.Dock="Top" Visibility="Collapsed"
+                   Margin="1,2,1,0" FontSize="10.5" TextWrapping="Wrap"
+                   Foreground="#FFFBBF77"
+                   ToolTip="Decoder density counts observed band starts per lane and time cell. Red means at least one error start in that cell. This is not a waveform or a continuous word span; zoom to see exact bands." />
+
+        <!-- D-3 (his order: «دیکودر رو بیاریم سمت راست صفحه» — the scope's right-dock pattern):
+             the toolbar keeps only the row that READS the chart (the A/B
+             markers + the lane readout); the decoder stack lives on the
+             right panel, beside the chart, never under it. -->
+        <StackPanel DockPanel.Dock="Top" Margin="0,4,0,0" Orientation="Horizontal">
+            <CheckBox x:Name="MarkerCheck" Content="{DynamicResource Str.MarkersAb}" VerticalAlignment="Center"
+                      Checked="OnMarkersChanged" Unchecked="OnMarkersChanged"
+                      ToolTip="Draggable time markers (amber/cyan). Positions snap to the nearest edge of the selected lane." />
+            <TextBlock Text="{DynamicResource Str.Lane}" VerticalAlignment="Center" Margin="14,0,6,0" />
+            <ComboBox x:Name="LaneCombo" MinWidth="64" SelectedIndex="0" SelectionChanged="OnLaneChanged" />
+            <TextBlock x:Name="MarkerText" VerticalAlignment="Center" Margin="14,0,0,0"
+                       FontFamily="Consolas" FontSize="11.5" Text="A @ — · B @ — · Δt = — · 1/Δt = —" />
+            <!-- R171.1 (his order: the two bottom decks are OPTIONAL — «چارت
+                 ماکسیموم بشه»): each strip hides on its own; nothing is lost,
+                 the chart simply takes the height. -->
+            <Rectangle Width="1" Height="18" Margin="16,0,10,0" VerticalAlignment="Center"
+                       Fill="{DynamicResource Brush.Border}" />
+            <CheckBox x:Name="NavigatorCheck" Content="navigator" VerticalAlignment="Center"
+                      Checked="OnToggleDecks" Unchecked="OnToggleDecks"
+                      ToolTip="Show / hide the RECORD NAVIGATOR strip (the whole capture, the live window as a glass). Hiding it gives the chart the height." />
+            <CheckBox x:Name="TimelineCheck" Content="event timeline" VerticalAlignment="Center" Margin="12,0,0,0"
+                      Checked="OnToggleDecks" Unchecked="OnToggleDecks"
+                      ToolTip="Show / hide the EVENT TIMELINE strip (decode events and annotations over the view). Hiding it gives the chart the height." />
+            <Rectangle Width="1" Height="18" Margin="14,0,10,0" VerticalAlignment="Center"
+                       Fill="{DynamicResource Brush.Border}" />
+            <Button x:Name="QuickGlitchButton" Content="Glitch: Off" Height="22" Padding="8,1"
+                    VerticalAlignment="Center" Click="OnOpenGlitchWorkspace"
+                    Background="#FF1C2736" Foreground="#FF7DD3FC" BorderBrush="#FF2E4D6B"
+                    ToolTip="Open the host-side minimum-pulse filter and lane setup studio." />
+        </StackPanel>
+
+        <!-- ======================= Lanes + event timeline (R99) ======================= -->
+        <!-- D-3 (his order: the decoder panel goes to the RIGHT of the page,
+             the scope's own options-dock pattern — not a fold under the
+             chart): chart | splitter | decoder dock. The chart keeps the
+             tall lane rail (right-drag pans the sixteen lanes); the dock
+             carries the decoder stack, the pin map, the option panels and
+             the data tables (tabbed) — visible by default, collapsible,
+             300..640 px wide. -->
+        <Grid Margin="0,4,4,4">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <!-- R171.1 (his verdict: «پنل رو که می‌بندم چارت کشیده نمی‌شه»):
+                 the dock width is a NAME now, so closing the panel sets the
+                 column to 0 and the chart takes every pixel — a hidden panel
+                 on an Auto/Auto-oversized column left the dock-width hole. The
+                 MinWidth is lifted while closed and restored on open. -->
+            <ColumnDefinition x:Name="DecodeColumn" Width="360" MinWidth="300" MaxWidth="640" />
+            </Grid.ColumnDefinitions>
+            <Grid Grid.Column="0">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Grid Grid.Row="0">
+                    <!-- R117 (his order: the detach feature leaves the
+                         analyzer — the R181 DetachableHost is gone; the
+                         chart is created in code-behind (the R79
+                         namescope lesson) and lives in this grid. -->
+                    <Grid x:Name="LaneHost" />
+                    <!-- D-2: the lane pan rides the toolbar again (the R66 'X axis
+                         only' note predates the R238/R239 scrollable lane rail). -->
+                    <charting:ZoomToolbar x:Name="LaneZoomBar" HorizontalAlignment="Right"
+                                          Visibility="Collapsed" IsHitTestVisible="False"
+                                          VerticalAlignment="Top" Margin="0,8,8,0"
+                                          VerticalPanEnabled="True" />
+                </Grid>
+                <!-- R99 (Epoch 1.2): the EVENT TIMELINE — this window's EventDatabase
+                     (decode events + annotations) over the chart's visible span;
+                     click selects/zooms the event. Density shows culled events too. -->
+                <StackPanel x:Name="BottomDeck" Grid.Row="1" Margin="0,8,0,0">
+                    <!-- R157 (his order: «عمق رکورد … کنترلش خیلی راحت باشه»):
+                         the WHOLE record in one strip — density profile plus the
+                         live view window. Click to go, drag to pan, drag an edge
+                         to zoom, wheel to zoom, double-click to fit. Works at any
+                         depth: the strip carries one int per pixel column. -->
+                    <!-- R171.1 (his order: «این دو بخش پایین آپشنال باشن تا چارت
+                         ماکسیموم بشه»): the navigator and the event timeline are
+                         TWO optional decks now — each hides on its own, and the
+                         Auto row collapses to nothing so the chart grows into
+                         the freed height. -->
+                    <StackPanel x:Name="NavigatorDeck">
+                    <DockPanel Margin="2,0,0,3">
+                        <TextBlock x:Name="WindowStats" DockPanel.Dock="Right" FontSize="10"
+                                   FontFamily="Consolas" Foreground="{DynamicResource Brush.Text}"
+                                   Text="" ToolTip="The visible window's own arithmetic: its span, how many samples it holds, the lane transitions inside it and the edge rate. Bucketed at 1/4096 of the record, so a 5 M-sample capture stays instant." />
+                        <TextBlock x:Name="RecordNavHeader" FontSize="10"
+                                   Foreground="{DynamicResource Brush.TextDim}"
+                                   Text="RECORD NAVIGATOR — whole capture · drag the glass to move, its edges to zoom, double-click to fit" />
+                    </DockPanel>
+                    <charting:RecordNavigator x:Name="RecordNav" Height="46" Margin="0,0,0,6" />
+                    </StackPanel>
+                    <StackPanel x:Name="TimelineDeck">
+                    <TextBlock x:Name="TimelineHeaderText" Text="{DynamicResource Str.EventTimeline}" FontSize="10" Margin="2,0,0,3"
+                               Foreground="{DynamicResource Brush.TextDim}" />
+                    <charting:TimelineStrip x:Name="TimelineStrip" Height="52" />
+                    </StackPanel>
+                </StackPanel>
+            </Grid>
+            <GridSplitter x:Name="DecodeSplitter" Grid.Column="1" Width="7" Margin="4,0,4,0"
+                          VerticalAlignment="Stretch" HorizontalAlignment="Center"
+                          ResizeDirection="Columns" ResizeBehavior="PreviousAndNext"
+                          ShowsPreview="False" Background="{DynamicResource Brush.Border}"
+                          ToolTip="Drag to size the decoder panel." />
+            <GroupBox x:Name="DecodePanel" Grid.Column="2" Header="{DynamicResource Str.MeasurementDecode}">
+                <DockPanel LastChildFill="True">
+                    <!-- Sticky execution verdict. The settings and results scroll,
+                         but the requested/actual route does not disappear. -->
+                    <Border DockPanel.Dock="Top" Margin="0,2,0,3" Padding="7,4" CornerRadius="5"
+                            Background="#FF16272D" BorderBrush="#FF347B8A" BorderThickness="1">
+                        <StackPanel>
+                            <TextBlock Text="DECODE SOURCE" FontSize="10" FontWeight="Bold"
+                                       Foreground="#FF7DD3FC" Margin="0,0,0,3" />
+                            <WrapPanel>
+                                <TextBlock Text="Request" Width="56" VerticalAlignment="Center" FontSize="10" />
+                                <ComboBox x:Name="DecodeSourceCombo" MinWidth="174" SelectedIndex="0"
+                                          SelectionChanged="OnDecodeSourceChanged"
+                                          ToolTip="All current LA rows come from the HOST raw capture. BOARD is a protocol-neutral future route and is not active here; no separate decoded-only session is offered. Rebuilt clock is not implemented.">
+                                    <ComboBoxItem Content="Host · raw chart" />
+                                    <ComboBoxItem Content="Board · unavailable (all decoders)" />
+                                    <ComboBoxItem Content="Rebuilt clock · not implemented" />
+                                </ComboBox>
+                            </WrapPanel>
+                            <TextBlock x:Name="DecodeExecutionText" Margin="0,3,0,0" FontSize="10.5"
+                                       FontWeight="SemiBold" Foreground="#FF34D399" TextWrapping="Wrap"
+                                       Text="ACTUAL: HOST · stored/raw capture · PC decode" />
+                            <TextBlock x:Name="DecodeRouteNote" Margin="0,3,0,0" FontSize="10.5"
+                                       Foreground="{DynamicResource Brush.TextDim}" TextWrapping="Wrap"
+                                       Text="No board decoder is configured or read by this LA window." />
+                        </StackPanel>
+                    </Border>
+                <!-- Settings and results share one scroll area beneath the sticky card. -->
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <!-- Three focused workspaces; the source card stays outside them. -->
+                    <Border x:Name="DockWorkspaceBar" Grid.Row="0" Margin="0,0,0,4" Padding="3"
+                            Background="#FF171922" BorderBrush="#FF32374A" BorderThickness="1" CornerRadius="5">
+                        <UniformGrid Columns="3">
+                            <Button x:Name="DockModeDecodeBtn" Content="Protocol Decode" Height="25" Margin="0,0,2,0"
+                                    FontSize="11" FontWeight="SemiBold" Click="OnSelectDockModeDecode"
+                                    ToolTip="Focus on multi-instance protocol decoders, pin maps, and decoded frame stream." />
+                            <Button x:Name="DockModeGlitchBtn" Content="Glitch &amp; Pins" Height="25" Margin="1,0,1,0"
+                                    FontSize="11" FontWeight="SemiBold" Click="OnSelectDockModeGlitch"
+                                    ToolTip="Enable available lanes and configure their host-side minimum-pulse filter. The current STM32 profile uses PH8, PH9, and PH11..PH15 only." />
+                            <Button x:Name="DockModeMeasureBtn" Content="Timing &amp; Stats" Height="25" Margin="2,0,0,0"
+                                    FontSize="11" FontWeight="SemiBold" Click="OnSelectDockModeMeasure"
+                                    ToolTip="Full-height per-lane frequency/duty/pulse table and interactive glass measurement cards." />
+                        </UniformGrid>
+                    </Border>
+
+                    <!-- D-5 (his order: «دکمه add decoder بیاد، بگذاره چه دیکدری
+                         میخوای ... یک مینی پنلی باز بشه جلوم که روی کدوم پینها
+                         تنظیمش کنیم و دیگه بره تو اونجا خودش مخفی بشه»): the ADD
+                         button + the decoder LIST live on top; the editor (type +
+                         pins + options) opens as a mini panel and hides again. -->
+                    <WrapPanel x:Name="DecodeAddRow" Grid.Row="1" Margin="0,4,0,0">
+                        <Button x:Name="AddDecoderButton" Content="&#xFF0B; Add decoder" MinWidth="110" Click="OnAddDecoder"
+                                ToolTip="Add a decoder: it gets its OWN PAGE in the tabs below — set its type, pins and options once, on its page; they stay set there. Every decoder decodes on every capture and every change." />
+                        <TextBlock Text="Selected decoder:" Margin="10,0,2,0" VerticalAlignment="Center" FontSize="10"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                        <CheckBox x:Name="DecoderWordSpansCheck" Content="Word spans" IsChecked="True"
+                                  Margin="5,0" VerticalAlignment="Center" FontSize="10"
+                                  ToolTip="Show this decoder instance's decoded word/frame labels on its mapped lanes. Other instances are unchanged." />
+                        <CheckBox x:Name="DecoderBitGridCheck" Content="Dashed bit grid" IsChecked="True"
+                                  Margin="5,0" VerticalAlignment="Center" FontSize="10"
+                                  ToolTip="Show this instance's decoder-provided bit-cell boundaries. Zoom for detail; missing boundaries are not guessed." />
+                        <CheckBox x:Name="DecoderBitValuesCheck" Content="0/1 bit values" IsChecked="True"
+                                  Margin="5,0" VerticalAlignment="Center" FontSize="10"
+                                  ToolTip="Show this instance's bit values where that decoder supplies cell timing. Unsupported protocols keep word/frame labels only; dense views may omit bands until zoomed." />
+                        <TextBlock x:Name="DecoderGuideSupportText" TextWrapping="Wrap" Margin="8,0,0,0" FontSize="10" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                    </WrapPanel>
+                <!-- R123 (his correction of the R117 reading: «هر دیکدر صفحهٔ خودش
+                     را در سرتایتل پنل راست بسازد» — like the scope's CH 1-4 /
+                     TRIGGER / MEASURE tabs): ONE DECODER, ONE PAGE. The strip
+                     holds one underline tab per instance (built in code,
+                     RebuildDecoderTabs); the editor below IS the selected
+                     decoder's page — its type, pins and options live there,
+                     set once and staying set; clicking a tab views them as
+                     they are. The R117 separate windows are retired. -->
+                <Border x:Name="DecodeTabsBorder" Grid.Row="2" Margin="0,2,0,0" BorderThickness="0,0,0,1"
+                        BorderBrush="{DynamicResource Brush.TextDim}">
+                    <WrapPanel x:Name="DecoderTabs" Orientation="Horizontal" />
+                </Border>
+                    <!-- R123: THE SELECTED DECODER'S PAGE (the D-5 mini editor's
+                         heir): always bound to the tab above — type + pins +
+                         options + this decoder's own summary at the foot.
+                         Changes are LIVE (written to the instance at once);
+                         there is no Done and nothing is ever asked twice. -->
+                    <Expander x:Name="DecoderSettingsExpander" Grid.Row="3" Margin="0,6,0,0"
+                              Header="Decoder settings · pin map and protocol options"
+                              IsExpanded="False"
+                              ToolTip="Expand to edit the selected decoder. The decoder keeps running while settings are collapsed.">
+                    <GroupBox x:Name="DecoderEditor" Header="decoder" Margin="0,4,0,0">
+                        <!-- R117 -> R124: the editor NEVER EATS THE RESULTS
+                             became THE PANEL SCROLLS (his newer order) —
+                             the page shows its FULL height and the panel's
+                             own outer ScrollViewer carries the overflow,
+                             so a tall page scrolls instead of squeezing
+                             the results tabs away. -->
+                        <StackPanel>
+                    <WrapPanel Margin="0,6,0,0">
+                        <TextBlock Text="{DynamicResource Str.Decoder}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                        <ComboBox x:Name="DecoderCombo" MinWidth="104" SelectionChanged="OnDecoderChanged" />
+                        <Button x:Name="DecodeButton" Content="{DynamicResource Str.Decode}" MinWidth="64" Margin="6,0,0,0" Click="OnDecode"
+                                IsEnabled="False" ToolTip="Re-run the decode now (it also runs on every capture and on every change)." />
+                        <Button x:Name="RemoveDecoderButton" Content="&#xD7; remove" MinWidth="66" Margin="6,0,0,0" Click="OnRemoveDecoder"
+                                ToolTip="Remove this decoder from the stack (one always stays alive)." />
+                                            </WrapPanel>
+                <!-- A role and its selector are one card, never independent
+                     WrapPanel children that can split across dock rows. The
+                     outer scroll owns height; two equal columns fit 300px. -->
+                <StackPanel Margin="0,9,0,3">
+                    <TextBlock Text="PIN MAP  ·  role → input lane" FontSize="10" FontWeight="SemiBold"
+                               Foreground="{DynamicResource Brush.TextDim}" Margin="2,0,0,5" />
+                    <UniformGrid x:Name="PinMapPanel" Columns="2" />
+                    <TextBlock x:Name="DecodeHint" TextWrapping="Wrap" Margin="3,5,3,0" FontSize="10"
+                               Foreground="{DynamicResource Brush.TextDim}"
+                               Text="* = required · choose any active input for each role." />
+                </StackPanel>
+                    <StackPanel>
+                <!-- UART options (stage 6.2) — visible only when UART is selected.
+                     SelectedIndex is set here for the option combos only: they
+                     carry NO handlers, so nothing fires during InitializeComponent
+                     (the R59b rule). DecoderCombo's index is set in the ctor. -->
+                <WrapPanel x:Name="UartOptionsPanel" Margin="0,6,0,0" Visibility="Collapsed">
+                    <!-- D-7 (his order: the editor options go COLUMNAR —
+                         label above control, two cells per row: no long
+                         horizontal strip to widen the panel). -->
+                    <StackPanel Width="104" Margin="0,0,10,6">
+                        <TextBlock x:Name="BaudLabel" Text="baud" FontSize="10.5" Margin="0,0,0,2" Foreground="{DynamicResource Brush.TextDim}" />
+                        <TextBox x:Name="BaudBox" MinWidth="72" Text="9600" />
+                    </StackPanel>
+                    <StackPanel Width="104" Margin="0,0,10,6">
+                        <TextBlock Text="data bits" FontSize="10.5" Margin="0,0,0,2" Foreground="{DynamicResource Brush.TextDim}" />
+                        <ComboBox x:Name="DataBitsCombo" MinWidth="54" SelectedIndex="3">
+                            <ComboBoxItem Content="5" />
+                            <ComboBoxItem Content="6" />
+                            <ComboBoxItem Content="7" />
+                            <ComboBoxItem Content="8" />
+                        </ComboBox>
+                    </StackPanel>
+                    <StackPanel Width="104" Margin="0,0,10,6">
+                        <TextBlock Text="stop bits" FontSize="10.5" Margin="0,0,0,2" Foreground="{DynamicResource Brush.TextDim}" />
+                        <ComboBox x:Name="StopBitsCombo" MinWidth="48" SelectedIndex="0">
+                            <ComboBoxItem Content="1" />
+                            <ComboBoxItem Content="2" />
+                        </ComboBox>
+                    </StackPanel>
+                    <StackPanel Width="104" Margin="0,0,10,6">
+                        <TextBlock Text="parity" FontSize="10.5" Margin="0,0,0,2" Foreground="{DynamicResource Brush.TextDim}" />
+                        <ComboBox x:Name="ParityCombo" MinWidth="72" SelectedIndex="0">
+                            <ComboBoxItem Content="none" />
+                            <ComboBoxItem Content="even" />
+                            <ComboBoxItem Content="odd" />
+                        </ComboBox>
+                    </StackPanel>
+                </WrapPanel>
+                <!-- R87 (S17b4-02, his V2 report): the LIN options — the
+                     decoder always owned them; the UI door opens now.
+                     length: auto (the frame itself says — the whole window)
+                     or a fixed 0..8; checksum: classic (LIN 1.x, data only)
+                     or enhanced (LIN 2.x, PID folded in). -->
+                <WrapPanel x:Name="LinOptionsPanel" Margin="0,6,0,0" Visibility="Collapsed">
+                    <StackPanel Width="104" Margin="0,0,10,6">
+                        <TextBlock Text="length" FontSize="10.5" Margin="0,0,0,2" Foreground="{DynamicResource Brush.TextDim}" />
+                        <TextBox x:Name="LinLengthBox" MinWidth="72" Text="auto" />
+                    </StackPanel>
+                    <StackPanel Width="112" Margin="0,0,10,6">
+                        <TextBlock Text="checksum" FontSize="10.5" Margin="0,0,0,2" Foreground="{DynamicResource Brush.TextDim}" />
+                        <ComboBox x:Name="LinChecksumCombo" MinWidth="96" SelectedIndex="0">
+                            <ComboBoxItem Content="classic (1.x)" />
+                            <ComboBoxItem Content="enhanced (2.x)" />
+                        </ComboBox>
+                    </StackPanel>
+                </WrapPanel>
+                <!-- One-Wire timings: standard/overdrive share the same decoder. -->
+                <WrapPanel x:Name="OneWireOptionsPanel" Margin="0,6,0,0" Visibility="Collapsed">
+                    <StackPanel Width="112" Margin="0,0,10,6">
+                        <TextBlock Text="slot (µs)" FontSize="10.5" Foreground="{DynamicResource Brush.TextDim}" />
+                        <TextBox x:Name="OneWireSlotBox" MinWidth="72" Text="70" />
+                    </StackPanel>
+                    <StackPanel Width="112" Margin="0,0,10,6">
+                        <TextBlock Text="reset (µs)" FontSize="10.5" Foreground="{DynamicResource Brush.TextDim}" />
+                        <TextBox x:Name="OneWireResetBox" MinWidth="72" Text="480" />
+                    </StackPanel>
+                </WrapPanel>
+                <!-- SPI options (stage 6.4) — visible only when SPI is selected.
+                     No handlers on these combos: nothing fires during
+                     InitializeComponent (the R59b rule). -->
+                <WrapPanel x:Name="SpiOptionsPanel" Margin="0,6,0,0" Visibility="Collapsed">
+                    <!-- D-7: columnar (label above control). -->
+                    <StackPanel Width="104" Margin="0,0,10,6">
+                        <TextBlock Text="CPOL" FontSize="10.5" Margin="0,0,0,2" Foreground="{DynamicResource Brush.TextDim}" />
+                        <ComboBox x:Name="CpolCombo" MinWidth="48" SelectedIndex="0">
+                            <ComboBoxItem Content="0" />
+                            <ComboBoxItem Content="1" />
+                        </ComboBox>
+                    </StackPanel>
+                    <StackPanel Width="104" Margin="0,0,10,6">
+                        <TextBlock Text="CPHA" FontSize="10.5" Margin="0,0,0,2" Foreground="{DynamicResource Brush.TextDim}" />
+                        <ComboBox x:Name="CphaCombo" MinWidth="48" SelectedIndex="0">
+                            <ComboBoxItem Content="0" />
+                            <ComboBoxItem Content="1" />
+                        </ComboBox>
+                    </StackPanel>
+                    <StackPanel Width="104" Margin="0,0,10,6">
+                        <TextBlock Text="bit order" FontSize="10.5" Margin="0,0,0,2" Foreground="{DynamicResource Brush.TextDim}" />
+                        <ComboBox x:Name="BitOrderCombo" MinWidth="64" SelectedIndex="0">
+                            <ComboBoxItem Content="msb" />
+                            <ComboBoxItem Content="lsb" />
+                        </ComboBox>
+                    </StackPanel>
+                    <!-- R104 (S17b-03, his V2 audit): the CS polarity and the
+                         word size — a 12/16/24-bit sensor used to be
+                         UNREADABLE behind the hard-wired active-low/8-bit
+                         shape. D-7: columnar (label above control). -->
+                    <StackPanel Width="112" Margin="0,0,10,6">
+                        <TextBlock Text="CS" FontSize="10.5" Margin="0,0,0,2" Foreground="{DynamicResource Brush.TextDim}" />
+                        <ComboBox x:Name="SpiCsPolarityCombo" MinWidth="96" SelectedIndex="0">
+                            <ComboBoxItem Content="active-low" />
+                            <ComboBoxItem Content="active-high" />
+                        </ComboBox>
+                    </StackPanel>
+                    <StackPanel Width="104" Margin="0,0,10,6">
+                        <TextBlock Text="word bits" FontSize="10.5" Margin="0,0,0,2" Foreground="{DynamicResource Brush.TextDim}" />
+                        <TextBox x:Name="SpiBitsBox" MinWidth="72" Text="8" />
+                    </StackPanel>
+                </WrapPanel>
+                <!-- I2S options (R177, decoder wave 2) — visible only when
+                     I2S is selected. No handlers on these combos: nothing
+                     fires during InitializeComponent (the R59b rule). -->
+                <StackPanel x:Name="I2sOptionsPanel" Margin="0,6,0,0" Visibility="Collapsed">
+                    <WrapPanel>
+                    <StackPanel Width="130" Margin="0,0,10,6">
+<TextBlock Text="format" FontSize="10.5" Margin="0,0,0,2" Foreground="{DynamicResource Brush.TextDim}" />
+<ComboBox x:Name="I2sFormatCombo" MinWidth="96" SelectedIndex="0">
+                            <ComboBoxItem Content="I2S (Philips)" />
+                            <ComboBoxItem Content="Left-justified" />
+                        </ComboBox>
+</StackPanel>
+                    <StackPanel Width="104" Margin="0,0,10,6">
+<TextBlock Text="word bits" FontSize="10.5" Margin="0,0,0,2" Foreground="{DynamicResource Brush.TextDim}" />
+<TextBox x:Name="I2sBitsBox" MinWidth="48" Text="16" />
+</StackPanel>
+                    </WrapPanel>
+                </StackPanel>
+                <!-- Optional pins are mapped in the decoder pin map. The
+                     current board profile limits active lanes; the engine
+                     still supports up to 16 software lanes. -->
+                <StackPanel x:Name="ParallelOptionsPanel" Margin="0,6,0,0" Visibility="Collapsed">
+                    <WrapPanel>
+                        <StackPanel Width="90" Margin="0,0,10,6">
+                            <TextBlock Text="width (1–16)" FontSize="10.5" Margin="0,0,0,2" Foreground="{DynamicResource Brush.TextDim}" />
+                            <TextBox x:Name="ParallelWidthBox" Width="48" HorizontalAlignment="Left" Text="8"
+                                     ToolTip="Consecutive enabled lanes from mapped d0. Optional clk and en must also be enabled." />
+                        </StackPanel>
+                        <StackPanel Width="100" Margin="0,0,10,6">
+                            <TextBlock Text="clock edge" FontSize="10.5" Margin="0,0,0,2" Foreground="{DynamicResource Brush.TextDim}" />
+                            <ComboBox x:Name="ParallelEdgeCombo" SelectedIndex="0" ToolTip="Used only when clk is mapped.">
+                                <ComboBoxItem Content="Rising" /><ComboBoxItem Content="Falling" />
+                            </ComboBox>
+                        </StackPanel>
+                        <StackPanel Width="90" Margin="0,0,10,6">
+                            <TextBlock Text="format" FontSize="10.5" Margin="0,0,0,2" Foreground="{DynamicResource Brush.TextDim}" />
+                            <ComboBox x:Name="ParallelFormatCombo" SelectedIndex="0">
+                                <ComboBoxItem Content="Hex" /><ComboBoxItem Content="Decimal" /><ComboBoxItem Content="Binary" />
+                            </ComboBox>
+                        </StackPanel>
+                        <StackPanel Width="112" Margin="0,0,10,6">
+                            <TextBlock Text="enable active" FontSize="10.5" Margin="0,0,0,2" Foreground="{DynamicResource Brush.TextDim}" />
+                            <ComboBox x:Name="ParallelEnableCombo" SelectedIndex="0" ToolTip="Used only when en is mapped in the pin map.">
+                                <ComboBoxItem Content="High" /><ComboBoxItem Content="Low" />
+                            </ComboBox>
+                        </StackPanel>
+                    </WrapPanel>
+                    <TextBlock Text="Optional en gates bus samples. Same-sample en/clock changes are omitted; data/clock changes are marked uncertain. Clocked spans hold the last sampled value."
+                               FontSize="10.5" Foreground="{DynamicResource Brush.TextDim}" TextWrapping="Wrap" />
+                </StackPanel>
+                <!-- Manchester options (R193): polarity convention + explicit
+                     first-edge phase for captures that begin at a bit boundary. -->
+                <StackPanel x:Name="ManchesterOptionsPanel" Margin="0,6,0,0" Visibility="Collapsed">
+                    <WrapPanel>
+                    <StackPanel Width="140" Margin="0,0,10,6">
+<TextBlock Text="convention" FontSize="10.5" Margin="0,0,0,2" Foreground="{DynamicResource Brush.TextDim}" />
+<ComboBox x:Name="ManchesterConventionCombo" MinWidth="110" SelectedIndex="0">
+                            <ComboBoxItem Content="IEEE 802.3" />
+                            <ComboBoxItem Content="G.E. Thomas" />
+                        </ComboBox>
+</StackPanel>
+                    <StackPanel Width="170" Margin="0,0,10,6">
+<TextBlock Text="first edge after idle" FontSize="10.5" Margin="0,0,0,2" Foreground="{DynamicResource Brush.TextDim}" />
+<ComboBox x:Name="ManchesterStartCombo" MinWidth="150" SelectedIndex="0">
+                            <ComboBoxItem Content="is mid-bit (default)" />
+                            <ComboBoxItem Content="is frame boundary" />
+                        </ComboBox>
+</StackPanel>
+                    </WrapPanel>
+                    <TextBlock Text="IEEE 802.3: 0 = falling mid-bit, 1 = rising (G.E. Thomas is inverse). Choose frame boundary when the first edge starts the first half-bit; baud comes from the baud box." VerticalAlignment="Center"
+                               Margin="0,2,0,0" FontSize="10.5" Foreground="{DynamicResource Brush.TextDim}" />
+                </StackPanel>
+                <!-- SMBus options (R177) — the PEC toggle; the wiring is the
+                     I2C one (SCL lane + SDA +1). -->
+                <StackPanel x:Name="SmbusOptionsPanel" Margin="0,6,0,0" Visibility="Collapsed">
+                    <CheckBox x:Name="SmbusPecCheck" Content="verify PEC (CRC-8)" VerticalAlignment="Center" />
+                </StackPanel>
+                <!-- R193: NEC-IR timing tolerance and active pulse polarity. -->
+                <StackPanel x:Name="NecOptionsPanel" Margin="0,6,0,0" Visibility="Collapsed">
+                    <WrapPanel>
+                    <StackPanel Width="104" Margin="0,0,10,6">
+<TextBlock Text="tolerance %" FontSize="10.5" Margin="0,0,0,2" Foreground="{DynamicResource Brush.TextDim}" />
+<TextBox x:Name="NecToleranceBox" MinWidth="48" Text="25" />
+</StackPanel>
+                    <StackPanel Width="150" Margin="0,0,10,6">
+<TextBlock Text="active pulse level" FontSize="10.5" Margin="0,0,0,2" Foreground="{DynamicResource Brush.TextDim}" />
+<ComboBox x:Name="NecActiveLevelCombo" MinWidth="130" SelectedIndex="0">
+                            <ComboBoxItem Content="Low (IR receiver default)" />
+                            <ComboBoxItem Content="High (inverted signal)" />
+                        </ComboBox>
+</StackPanel>
+                    </WrapPanel>
+                </StackPanel>
+                <WrapPanel x:Name="Ps2OptionsPanel" Margin="0,6,0,0" Visibility="Collapsed">
+                    <TextBlock Text="CLK = lane · DAT = +1 (device → host frames; 10–16.7 kHz clock)" VerticalAlignment="Center"
+                               FontSize="11" Foreground="{DynamicResource Brush.TextDim}" />
+                </WrapPanel>
+                <!-- R189: DMX512's baud (the bus is 250 kbaud 8N2 by spec; the
+                     box exists for the nonstandard LED-pixel rates). -->
+                <StackPanel x:Name="DmxOptionsPanel" Margin="0,6,0,0" Visibility="Collapsed">
+                    <WrapPanel>
+                    <StackPanel Width="104" Margin="0,0,10,6">
+<TextBlock Text="baud" FontSize="10.5" Margin="0,0,0,2" Foreground="{DynamicResource Brush.TextDim}" />
+<TextBox x:Name="DmxBaudBox" MinWidth="72" Text="250000" />
+</StackPanel>
+                    </WrapPanel>
+                </StackPanel>
+                <WrapPanel x:Name="JtagOptionsPanel" Margin="0,6,0,0" Visibility="Collapsed">
+                    <TextBlock Text="TCK = lane · TMS/TDI/TDO = +1/+2/+3 (the 16-state TAP walk; a capture mid-stream resyncs on 5×TMS=1)" VerticalAlignment="Center"
+                               FontSize="11" Foreground="{DynamicResource Brush.TextDim}" />
+                </WrapPanel>
+                <!-- R192: CAN FD's two rates — the arbitration rate (the baud
+                     box's CAN twin) and the data rate the BRS bit switches
+                     to. FDF dominant = a classic frame: the decoder says so
+                     and points at the CAN decoder. -->
+                <StackPanel x:Name="CanFdOptionsPanel" Margin="0,6,0,0" Visibility="Collapsed">
+                    <WrapPanel>
+                    <StackPanel Width="104" Margin="0,0,10,6">
+<TextBlock Text="arb rate" FontSize="10.5" Margin="0,0,0,2" Foreground="{DynamicResource Brush.TextDim}" />
+<TextBox x:Name="FdArbBox" MinWidth="72" Text="500000" />
+</StackPanel>
+                    <StackPanel Width="104" Margin="0,0,10,6">
+<TextBlock Text="data rate" FontSize="10.5" Margin="0,0,0,2" Foreground="{DynamicResource Brush.TextDim}" />
+<TextBox x:Name="FdDataBox" MinWidth="72" Text="2000000" />
+</StackPanel>
+                    </WrapPanel>
+                </StackPanel>
+                    </StackPanel>
+                <!-- R123: this decoder's own summary (the retired
+                     per-decoder window's content, minus the window): its pins,
+                     its status, the edge ledger of its own lanes. -->
+                <Border Margin="0,8,0,2" Padding="6,4" BorderThickness="0,1,0,0"
+                        BorderBrush="{DynamicResource Brush.TextDim}">
+                    <TextBlock x:Name="PageSummaryText" TextWrapping="Wrap" FontSize="11"
+                               FontFamily="Consolas" Foreground="{DynamicResource Brush.TextDim}"
+                               Text="—" />
+                </Border>
+                        </StackPanel>
+                    </GroupBox>
+                    </Expander>
+                <!-- R80 (stage 7.4): search/filter + export + table<->chart sync.
+                     Typing filters the rows live (kind or text, case-insensitive);
+                     clicking a row zooms the chart to that frame; clicking an
+                     inline band selects its row; Export writes every row that
+                     matches the filter (not just the visible page). -->
+                <!-- ==================================================================
+                     R610 - THE DECODE STRIP, REBUILT.
+
+                     What was wrong: ten unrelated control groups lived in ONE
+                     flat WrapPanel. A WrapPanel breaks between CHILDREN, so at
+                     most window widths it broke between a label and the combo
+                     it labels - "decode span:" on one line, its value on the
+                     next - and the two long monospace readouts at the end
+                     shoved everything around every time a number changed.
+
+                     The fix is structural, not cosmetic:
+                       1. THREE BANDS by purpose, not one queue.
+                            rows you read  /  how live decodes  /  what it cost
+                       2. Every label+control is ONE horizontal StackPanel, so
+                          the wrap algorithm treats the pair as an atom and can
+                          never split it.
+                       3. The two status readouts get their own band at the
+                          bottom, where growing text pushes nothing.
+
+                     The name DecodeFilterRow stays: SetWorkspaceMode toggles
+                     its Visibility.
+                     ================================================================== -->
+                <StackPanel x:Name="DecodeFilterRow" Grid.Row="4" Margin="0,6,0,2">
+
+                    <!-- BAND 1 - the rows themselves: find them, search them, export them. -->
+                    <WrapPanel>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,14,4">
+                            <TextBlock Text="{DynamicResource Str.Filter}" VerticalAlignment="Center" />
+                            <TextBox x:Name="DecodeFilterBox" MinWidth="150" Margin="6,0,0,0" VerticalAlignment="Center"
+                                     TextChanged="OnDecodeFilterChanged"
+                                     ToolTip="Filter rows by kind or text (case-insensitive). Empty = all rows." />
+                            <TextBlock x:Name="DecodeCountText" VerticalAlignment="Center" Margin="10,0,0,0"
+                                       FontSize="11" FontFamily="Consolas"
+                                       Foreground="{DynamicResource Brush.TextDim}" Text="0 rows" />
+                        </StackPanel>
+
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,14,4">
+                            <TextBlock Text="Pattern" VerticalAlignment="Center" FontSize="11"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <TextBox x:Name="PatternBox" MinWidth="110" Margin="6,0,0,0" VerticalAlignment="Center"
+                                     KeyDown="OnPatternKeyDown"
+                                     ToolTip="Byte-sequence search over the decoded streams - hex (45 4E 46) or text (ENF). Enter / Find jumps through the matches." />
+                            <Button x:Name="PatternFindButton" Content="Find" MinWidth="64" Margin="6,0,0,0" Click="OnFindPattern" />
+                            <TextBlock x:Name="SearchStatus" VerticalAlignment="Center" Margin="10,0,0,0"
+                                       FontSize="11" FontFamily="Consolas"
+                                       Foreground="{DynamicResource Brush.TextDim}" Text="" />
+                        </StackPanel>
+
+                        <Button x:Name="ExportDecodeButton" Content="{DynamicResource Str.Export}" MinWidth="80"
+                                Margin="0,0,0,4" VerticalAlignment="Center"
+                                Click="OnExportDecode" IsEnabled="False"
+                                ToolTip="Export the rows matching the current filter to CSV (all of them, not just the visible page)." />
+                    </WrapPanel>
+
+                    <!-- BAND 2 - the three settings that decide what a live decode
+                         pass actually does. They belong together because they trade
+                         against each other: a wider span costs time, the policy says
+                         what happens when the budget runs out, and the source decides
+                         whether the link or this PC is the limit. -->
+                    <Border Margin="0,6,0,0" Padding="9,7" CornerRadius="5"
+                            Background="#FF191D28" BorderBrush="#FF2F3B52" BorderThickness="1">
+                        <StackPanel>
+                            <TextBlock Text="LIVE DECODE" FontSize="10" FontWeight="Bold" Margin="0,0,0,6"
+                                       Foreground="#FF7DD3FC" />
+                            <WrapPanel>
+                                <!-- R603 - the deep-record decode menu. -->
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,20,4">
+                                    <TextBlock Text="span" VerticalAlignment="Center" FontSize="11" Width="42"
+                                               Foreground="{DynamicResource Brush.TextDim}"
+                                               ToolTip="How many of the NEWEST live samples one decode pass reads. A frozen capture is never restricted here - its depth is already the depth you asked for." />
+                                    <ComboBox x:Name="DecodeSpanCombo" MinWidth="128" SelectedIndex="2"
+                                              VerticalAlignment="Center" SelectionChanged="OnDecodeSpanChanged"
+                                              ToolTip="Live decode span. Every pass re-reads this many samples; at 40+ MS/s even whole record is limited to the newest 5 ms. Stop may freeze up to the selected host depth (maximum 50 M, high RAM cost); decode of a large frozen record can be slow. Gaps are never joined.">
+                                        <ComboBoxItem Content="newest 250 k" />
+                                        <ComboBoxItem Content="newest 1 M" />
+                                        <ComboBoxItem Content="newest 8 M" />
+                                        <ComboBoxItem Content="newest 64 M" />
+                                        <ComboBoxItem Content="whole record" />
+                                    </ComboBox>
+                                </StackPanel>
+
+                                <!-- R603/R610 - the loss policy. R610: it now governs
+                                     BOTH kinds of loss, which is why the wording changed
+                                     from "when memory fills" to "on sample loss". -->
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,20,4">
+                                    <TextBlock Text="on loss" VerticalAlignment="Center" FontSize="11" Width="52"
+                                               Foreground="{DynamicResource Brush.TextDim}"
+                                               ToolTip="What live does when samples are lost - either because the host memory budget filled, or because the board's push stream overran." />
+                                    <ComboBox x:Name="DataLossPolicyCombo" MinWidth="168" SelectedIndex="0"
+                                              VerticalAlignment="Center" SelectionChanged="OnDataLossPolicyChanged"
+                                              ToolTip="Continue: rotate the oldest host samples when memory fills; reported stream loss is counted and gaps marked. Stop: stop when host retention fills or a loss is reported. At 100 MiB that is about 26.2 million samples, just 0.55 s at 48 MS/s; it may stop before a live decoder completes. Neither mode can recover missing board/link samples. The status names the actual stop reason.">
+                                        <ComboBoxItem Content="continue, mark the seam" />
+                                        <ComboBoxItem Content="stop on loss / host ring full" />
+                                    </ComboBox>
+                                </StackPanel>
+
+                                <!-- R655 (R-04/B-6) - WHICH VIEW. Three views over one
+                                     capture, not three windows: switching never restarts
+                                     the acquisition, and each view carries the same
+                                     provenance word as the other two. -->
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,20,4">
+                                    <TextBlock Text="view" VerticalAlignment="Center" FontSize="11" Width="48"
+                                               Foreground="{DynamicResource Brush.TextDim}"
+                                               ToolTip="Which of the three views over this capture is on screen." />
+                                    <ComboBox x:Name="DecodeViewCombo" MinWidth="150" SelectedIndex="1"
+                                              VerticalAlignment="Center" SelectionChanged="OnDecodeViewChanged"
+                                              ToolTip="Raw: the lane waveforms. Decoded: the decoder's rows. Timing: the observed transitions and the intervals between them, measured edge to edge - never a word's duration divided by its bit count. Switching between them NEVER restarts the capture, and all three print the same provenance.">
+                                        <ComboBoxItem Content="raw lanes" />
+                                        <ComboBoxItem Content="decoded rows" />
+                                        <ComboBoxItem Content="timing" />
+                                    </ComboBox>
+                                </StackPanel>
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- BAND 3 - what it actually cost. Its own band because these
+                         two strings GROW, and anything sharing a line with them gets
+                         shoved sideways every time a number changes. -->
+                    <WrapPanel Margin="0,6,0,0">
+                        <TextBlock x:Name="WireBudgetText" VerticalAlignment="Center" Margin="0,0,16,0"
+                                   FontSize="11" FontFamily="Consolas" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource Brush.TextDim}" Text="wire: idle"
+                                   ToolTip="Theoretical packed payload for requested lanes. Current push and supporting poll firmware choose RLE or packed per block; an older poll may use RLE only. A packed poll reply is labelled observed only when actually parsed. This is not measured link throughput." />
+                        <TextBlock x:Name="DecodeCoverageText" VerticalAlignment="Center"
+                                   FontSize="11" FontFamily="Consolas" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource Brush.TextDim}" Text="no decode yet"
+                                   ToolTip="How much of the record the last decode pass actually covered, and what that pass cost." />
+                        <!-- R655 (B-5/B15/R-04/B-6): the provenance sentence. What the
+                             view on screen is allowed to claim, which end of the wire
+                             actually produced it, and - when the request was refused -
+                             what was asked for and why it could not be served. -->
+                        <TextBlock x:Name="FrozenDecoderStatusText" VerticalAlignment="Center" Margin="12,0,0,0"
+                                   FontSize="11" FontFamily="Consolas" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource Brush.TextDim}" Text=""
+                                   ToolTip="After Stop: explicit decoder-owned frame/bit boundaries, error events, coverage and any missing/capped guides. Nothing is inferred across a raw gap." />
+                        <TextBlock x:Name="DecodeViewText" VerticalAlignment="Center" Margin="16,0,0,0"
+                                   FontSize="11" FontFamily="Consolas" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource Brush.TextDim}" Text="view: decoded rows · host"
+                                   ToolTip="What this view is showing, where it came from, and whether any of it is a drawing rather than a measurement." />
+                    </WrapPanel>
+                </StackPanel>
+                    <TabControl x:Name="DecodeResultsTabs" Grid.Row="5" Margin="0,8,0,0" Height="320">
+                        <TabItem Header="Decode rows">
+<ListView x:Name="DecodeList" Grid.Column="0" FontSize="11.5" ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                              SelectionChanged="OnDecodeRowSelected">
+                        <ListView.View>
+                            <GridView>
+                                <GridViewColumn Header="decoder · source" Width="150"
+                                                DisplayMemberBinding="{Binding Source}" />
+                                <GridViewColumn Header="kind" Width="64"
+                                                DisplayMemberBinding="{Binding Kind}" />
+                                <GridViewColumn Header="decoded value / detail" Width="360"
+                                                DisplayMemberBinding="{Binding Text}" />
+                                <GridViewColumn Header="start (s)" Width="80"
+                                                DisplayMemberBinding="{Binding Start}" />
+                                <GridViewColumn Header="dur (s)" Width="70"
+                                                DisplayMemberBinding="{Binding Dur}" />
+                            </GridView>
+                        </ListView.View>
+                    </ListView>
+                        </TabItem>
+                        <TabItem Header="Measurements">
+                            <!-- D-6 (his Logic-2 spec: «add measurement بزنم و بعد از یک
+                                 جای تایمی رو انتخاب کنم روی هر کدوم از سیگنال‌ها ... پنجره
+                                 شیشه شفاف و مستطیلی روی سیگنالش می‌کشه»): the glass regions —
+                                 add one, drag/resize it ON the chart, each card reads its
+                                 lane inside its region (f · duty · edges · T1/T0 min/mean/max). -->
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                            <StackPanel>
+                                <Button x:Name="AddMeasurementButton" Content="&#xFF0B; Add measurement" MinWidth="130" Margin="4,8,0,4"
+                                        HorizontalAlignment="Left" Click="OnAddMeasurement"
+                                        ToolTip="Add a glass region on the chart (over the middle of the current view); drag it or its edges to move/resize; the card reads the selected lane inside it." />
+                                <StackPanel x:Name="MeasureCards" Margin="4,4,4,4" />
+                                <TextBlock Text="Each card: pick its lane; the region is the glass box on the chart — drag to move, drag the edges to resize."
+                                           FontSize="10.5" TextWrapping="Wrap" Margin="4,6,4,4"
+                                           Foreground="{DynamicResource Brush.TextDim}" />
+                            </StackPanel>
+                            </ScrollViewer>
+                        </TabItem>
+                        <TabItem Header="Lanes">
+                            <!-- R174.2 (his order: «برای هر لِین تیک فعال/غیرفعال و
+                                 یک فیلتر نویز بذار … روی فلان ورودی اگر داده توی
+                                 اون محدوده بود دیگه تشخیصش نده»): ONE ROW PER LANE —
+                                 its MCU pin, whether the analyzer reads it, and its
+                                 own glitch width in µs (0 = off, the default).
+                                 The rows are built in code (BuildLaneSetup), the
+                                 same shape the trigger strip uses. -->
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                <StackPanel Margin="4,6,4,8">
+                                    <!-- R182: Host-side per-lane minimum-pulse filter -->
+                                    <Border Padding="8,7" Margin="0,0,0,8" Background="#FF191D28"
+                                            BorderBrush="#FF2F3B52" BorderThickness="1" CornerRadius="5">
+                                        <StackPanel>
+                                            <TextBlock Text="HOST-SIDE MINIMUM-PULSE FILTER"
+                                                       FontSize="10.5" FontWeight="Bold" Foreground="#FF7DD3FC" />
+                                            <TextBlock Text="After acquisition, suppress pulses shorter than the quantized width. Surviving edges retain their recorded sample positions; 0 is off:"
+                                                       FontSize="10" TextWrapping="Wrap" Margin="0,2,0,6"
+                                                       Foreground="{DynamicResource Brush.TextDim}" />
+                                            <WrapPanel Margin="0,0,0,5">
+                                                <TextBlock Text="Target:" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,5,0"
+                                                           Foreground="{DynamicResource Brush.TextDim}" />
+                                                <ComboBox x:Name="GlitchTargetCombo" Width="168" Height="23" FontSize="10.5" SelectedIndex="0">
+                                                    <ComboBoxItem Content="All Active Pins (Port H · 7p)" />
+                                                    <ComboBoxItem Content="Port H Only (D0..D6 · PH)" />
+                                                    <ComboBoxItem Content="Port D (Disabled)" IsEnabled="False" Visibility="Collapsed" />
+                                                </ComboBox>
+                                                <TextBox x:Name="GlitchCustomUsBox" Width="54" Height="23" Margin="6,0,4,0"
+                                                         VerticalContentAlignment="Center" FontFamily="Consolas" FontSize="11" Text="1.0"
+                                                         ToolTip="Custom minimum pulse width in microseconds (µs)." />
+                                                <TextBlock Text="µs" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,5,0"
+                                                           Foreground="{DynamicResource Brush.TextDim}" />
+                                                <Button Content="Apply" Height="23" Padding="8,1" FontSize="10.5" FontWeight="SemiBold"
+                                                        Click="OnApplyCustomGlitchPreset" />
+                                            </WrapPanel>
+                                            <WrapPanel>
+                                                <Button Content="Off (0)" Height="22" Padding="6,1" Margin="0,0,4,3" FontSize="10.5"
+                                                        Tag="0" Click="OnGlitchPresetClick" />
+                                                <Button Content="100 ns" Height="22" Padding="6,1" Margin="0,0,4,3" FontSize="10.5"
+                                                        Tag="0.1" Click="OnGlitchPresetClick" />
+                                                <Button Content="500 ns" Height="22" Padding="6,1" Margin="0,0,4,3" FontSize="10.5"
+                                                        Tag="0.5" Click="OnGlitchPresetClick" />
+                                                <Button Content="1 µs" Height="22" Padding="6,1" Margin="0,0,4,3" FontSize="10.5"
+                                                        Tag="1" Click="OnGlitchPresetClick" />
+                                                <Button Content="5 µs" Height="22" Padding="6,1" Margin="0,0,4,3" FontSize="10.5"
+                                                        Tag="5" Click="OnGlitchPresetClick" />
+                                                <Button Content="10 µs" Height="22" Padding="6,1" Margin="0,0,0,3" FontSize="10.5"
+                                                        Tag="10" Click="OnGlitchPresetClick" />
+                                            </WrapPanel>
+                                            <TextBlock x:Name="LaneFilterText" Margin="0,4,0,0" TextWrapping="Wrap"
+                                                       FontFamily="Consolas" FontSize="10.5"
+                                                       Foreground="#FF93C5FD" Text="no filter on any lane" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border Background="#FF141822" BorderBrush="#FF2A3648" BorderThickness="1"
+                                            CornerRadius="4" Padding="8,6" Margin="0,0,0,7">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <Ellipse Width="7" Height="7" Fill="#FF38BDF8" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                            <TextBlock x:Name="BoardLaCapabilityBadge" Grid.Column="1"
+                                                       Text="HW Profile: STM32H743 · 7 Digital Inputs (Port H: PH8, PH9, PH11..PH15) · 1-Byte DMA · 65,504 pts"
+                                                       FontFamily="Consolas" FontSize="10.2"
+                                                       VerticalAlignment="Center" TextWrapping="Wrap"
+                                                       Foreground="#FF7DD3FC" />
+                                            <Button x:Name="SyncBoardLaCapsButton" Grid.Column="2"
+                                                    Content="&#8635; Sync HW" MinWidth="64" Height="22" Margin="6,0,0,0"
+                                                    Padding="6,1" FontSize="10.2"
+                                                    Click="OnSyncBoardLaCaps"
+                                                    ToolTip="Auto-detect connected board digital input count, pin names, and capture group topology via GET_INFO (tags 0x45/0x46/0x47)." />
+                                        </Grid>
+                                    </Border>
+
+                                    <WrapPanel Margin="0,0,0,6">
+                                        <Button x:Name="LaneAllOnButton" Content="All 7 On" MinWidth="68" Margin="0,0,5,3" Click="OnLaneAllOn"
+                                                ToolTip="Enable all active digital lanes detected on the connected board (7 Port H pins on STM32H743; up to 16 on a supported future board)." />
+                                        <Button x:Name="PortHOnlyButton" Content="Port H (7p)" MinWidth="68" Margin="0,0,5,3" Click="OnPortHOnlyOn"
+                                                Foreground="#FF38BDF8"
+                                                ToolTip="Enable Port H atomic 1-byte DMA pins (D0..D6: PH8, PH9, PH11..PH15 — 0 ns skew, 65,504 pts)." />
+                                        <Button x:Name="PortDOnlyButton" Content="Port D" MinWidth="56" Margin="0,0,5,3" Click="OnPortDOnlyOn"
+                                                Visibility="Collapsed" Foreground="#FFF59E0B"
+                                                ToolTip="Enable secondary group lanes when supported by multi-port / FPGA hardware." />
+                                        <Button x:Name="LaneAllOffButton" Content="All Off" MinWidth="56" Margin="0,0,5,3" Click="OnLaneAllOff"
+                                                ToolTip="Disable all lanes." />
+                                        <Button x:Name="LaneClearFilterButton" Content="Clear Glitch" MinWidth="74" Margin="0,0,0,3" Click="OnLaneClearFilter"
+                                                ToolTip="Reset every lane's glitch filter back to 0 µs (off)." />
+                                    </WrapPanel>
+                                    <StackPanel x:Name="LaneSetupList" />
+                                </StackPanel>
+                            </ScrollViewer>
+                        </TabItem>
+                        <TabItem Header="Lane stats">
+<!-- R174.5 (his order: «اینا را هم بایستی وقت داده بشن با داده واقعی»):
+                         the per-lane MEASUREMENT table — real units (a µs/ms/s cell,
+                         never a bare sample count), only the lanes the Lanes page
+                         reads. A number that cannot be measured says n/a. -->
+                    <DockPanel>
+                        <WrapPanel DockPanel.Dock="Top" Margin="0,6,0,4">
+                            <Button x:Name="MeasureLanesButton" Content="&#x25B6; Measure lanes" MinWidth="120" Click="OnMeasureLanes"
+                                    ToolTip="Measure every lane the Lanes page reads, over the whole record: edges, frequency, duty, the high/low pulse widths (min / mean / max) and the rise-to-rise period. Real units; a value that cannot be measured reads n/a." />
+                            <Button x:Name="SaveMeasurementsButton" Content="Save CSV" MinWidth="82" Margin="6,0,0,0" Click="OnSaveMeasurements"
+                                    ToolTip="Write the same table as CSV — one row per lane, seconds everywhere, n/a where a pulse is missing." />
+                            <TextBlock x:Name="MeasureStatus" Margin="10,0,0,0" VerticalAlignment="Center"
+                                       FontSize="10.5" FontFamily="Consolas"
+                                       Foreground="{DynamicResource Brush.TextDim}" Text="" />
+                        </WrapPanel>
+<ListView x:Name="StatsList" FontSize="11.5" ScrollViewer.HorizontalScrollBarVisibility="Auto">
+                        <ListView.View>
+                            <GridView>
+                                <GridViewColumn Header="lane" Width="104"
+                                                DisplayMemberBinding="{Binding Lane}" />
+                                <GridViewColumn Header="edges" Width="52"
+                                                DisplayMemberBinding="{Binding Edges}" />
+                                <GridViewColumn Header="f" Width="74"
+                                                DisplayMemberBinding="{Binding Frequency}" />
+                                <GridViewColumn Header="duty" Width="66"
+                                                DisplayMemberBinding="{Binding Duty}" />
+                                <GridViewColumn Header="high min/mean/max" Width="136"
+                                                DisplayMemberBinding="{Binding High}" />
+                                <GridViewColumn Header="low min/mean/max" Width="136"
+                                                DisplayMemberBinding="{Binding Low}" />
+                                <GridViewColumn Header="period mean" Width="86"
+                                                DisplayMemberBinding="{Binding Period}" />
+                            </GridView>
+                        </ListView.View>
+                    </ListView>
+                    </DockPanel>
+                        </TabItem>
+                        <TabItem Header="IEEE 91 Gate Board (AC1)">
+                            <controls:NativeDigitalGateCanvas x:Name="LogicBoardAc1" Mode="MooreFsm101" MinHeight="240" />
+                        </TabItem>
+                    </TabControl>
+                </Grid>
+                </ScrollViewer>
+                </DockPanel>
+            </GroupBox>
+        </Grid>
+
+    </DockPanel>
+</Window>
