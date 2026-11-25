@@ -922,6 +922,11 @@ namespace Enf.OcsFFT.Transport
         private readonly IEnfDatagramSource _stream;
         private readonly EnfDeviceOptions _options;
         private readonly object _gate = new object();
+        private readonly object _rawBufferPoolGate = new object();
+        private readonly Dictionary<int, Stack<short[]>> _rawBufferPool =
+            new Dictionary<int, Stack<short[]>>();
+        private long _rawBufferPoolSamples;
+        private const int MaxRawBufferPoolSamples = 1 << 20; // 2 MiB of signed 16-bit codes
         // R282: the command plane's serializer — two threads may now
         // command the same board (the UI's Configure/Stop and the FFT
         // window's best-effort parity disable, which moved OFF the UI
@@ -3961,7 +3966,7 @@ namespace Enf.OcsFFT.Transport
                             var rawChannels = new short[sessionChannelBytes.Length][];
                             for (int i = 0; i < sessionChannelBytes.Length; i++)
                             {
-                                rawChannels[i] = new short[count];
+                                rawChannels[i] = RentRawBuffer(count);
                                 ChannelSamples(sessionChannelBytes[i])
                                     .CopyTo(before[i], rawChannels[i], 0, count);
                             }
@@ -4039,7 +4044,8 @@ namespace Enf.OcsFFT.Transport
             {
                 foreach (PendingFrame frame in frames)
                 {
-                    EmitFrame(frame);
+                    try { EmitFrame(frame); }
+                    finally { ReturnRawFrameBuffers(frame); }
                 }
             }
             if (runIntegrityFault != null)
@@ -4245,7 +4251,57 @@ namespace Enf.OcsFFT.Transport
         engineering = profileSlope * dutVolts + profileOffset;
     }
 
-    private void EmitFrame(PendingFrame pending)
+    // RAW frame arrays are borrowed until EmitFrame's synchronous
+        // callbacks finish. Pool only after every observer and conversion
+        // has returned; this reduces per-datagram array churn without
+        // extending the borrowed lifetime or changing wire/frame order.
+        private short[] RentRawBuffer(int length)
+        {
+            lock (_rawBufferPoolGate)
+            {
+                Stack<short[]> buffers;
+                if (_rawBufferPool.TryGetValue(length, out buffers) && buffers.Count > 0)
+                {
+                    _rawBufferPoolSamples -= length;
+                    return buffers.Pop();
+                }
+            }
+            return new short[length];
+        }
+
+        private void ReturnRawFrameBuffers(PendingFrame frame)
+        {
+            short[][] channels = frame.RawChannels;
+            if (channels == null) return;
+            for (int i = 0; i < channels.Length; i++)
+            {
+                short[] buffer = channels[i];
+                if (buffer == null || buffer.Length == 0
+                    || buffer.Length > MaxRawBufferPoolSamples) continue;
+                lock (_rawBufferPoolGate)
+                {
+                    if (buffer.Length > MaxRawBufferPoolSamples - _rawBufferPoolSamples)
+                        continue;
+                    try
+                    {
+                        Stack<short[]> buffers;
+                        if (!_rawBufferPool.TryGetValue(buffer.Length, out buffers))
+                        {
+                            buffers = new Stack<short[]>();
+                            _rawBufferPool.Add(buffer.Length, buffers);
+                        }
+                        buffers.Push(buffer);
+                        _rawBufferPoolSamples += buffer.Length;
+                    }
+                    catch (OutOfMemoryException)
+                    {
+                        // An optional cache must never fault live acquisition.
+                    }
+                }
+            }
+        }
+
+        private void EmitFrame(PendingFrame pending)
         {
             long emitFrameStartTicks = Volatile.Read(ref _hostProfileActive) != 0
                 ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
