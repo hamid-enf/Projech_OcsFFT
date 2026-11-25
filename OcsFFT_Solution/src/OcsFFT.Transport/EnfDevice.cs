@@ -3532,15 +3532,14 @@ namespace Enf.OcsFFT.Transport
             string indexFaultMessage = null;
             long pendingGapAxis = 0;
             long parseFrameElapsedTicks = 0;
+            long gateWaitElapsedTicks = 0;
             bool pendingGapMeasured = false, pendingGapQuantized = false, pendingGapSaturated = false;
             long gateWaitStartTicks = Volatile.Read(ref _hostProfileActive) != 0
                 ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
             lock (_gate)
             {
                 if (gateWaitStartTicks != 0)
-                    RecordHostTiming(ref _hostGateWaitCount, ref _hostGateWaitTicks,
-                        ref _hostGateWaitMaxTicks,
-                        System.Diagnostics.Stopwatch.GetTimestamp() - gateWaitStartTicks);
+                    gateWaitElapsedTicks = System.Diagnostics.Stopwatch.GetTimestamp() - gateWaitStartTicks;
                 // Start after acquiring _gate so lock-wait time is not charged
                 // to the parser/frame-build stage.
                 long parseFrameStartTicks = Volatile.Read(ref _hostProfileActive) != 0
@@ -3955,6 +3954,9 @@ namespace Enf.OcsFFT.Transport
                     parseFrameElapsedTicks = System.Diagnostics.Stopwatch.GetTimestamp()
                         - parseFrameStartTicks;
             }
+            if (gateWaitElapsedTicks > 0)
+                RecordHostTiming(ref _hostGateWaitCount, ref _hostGateWaitTicks,
+                    ref _hostGateWaitMaxTicks, gateWaitElapsedTicks);
             if (parseFrameElapsedTicks > 0)
                 RecordHostTiming(ref _hostParseBuildCount, ref _hostParseBuildTicks,
                     ref _hostParseBuildMaxTicks, parseFrameElapsedTicks);
