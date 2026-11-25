@@ -2931,7 +2931,8 @@ namespace Enf.OcsFFT.Transport
         {
             while (true)
             {
-                byte[] packet;
+                byte[] packet = null;
+                bool replayComplete = false;
                 lock (_gate)
                 {
                     if (_startupCancelled || _state != DeviceState.Streaming)
@@ -2943,10 +2944,21 @@ namespace Enf.OcsFFT.Transport
                         if (_startupOverflow)
                             throw new InvalidOperationException("START buffer overflow: " + _startupUnbuffered
                                 + " datagram(s) were not retained; the run is incomplete. A best-effort STOP will be requested; board state is unconfirmed.");
-                        return;
+                        replayComplete = true;
                     }
-                    packet = _startupPackets.Dequeue();
-                    _startupBytes -= packet.Length;
+                    else
+                    {
+                        packet = _startupPackets.Dequeue();
+                        _startupBytes -= packet.Length;
+                    }
+                }
+                if (replayComplete)
+                {
+                    // Preserve the old START contract: buffered prefix frames
+                    // and their callbacks are complete before Start returns.
+                    // A queue fence avoids draining future live traffic.
+                    WaitForFrameOutputFence(5000);
+                    return;
                 }
                 // No gate is held across callbacks. New arrivals remain in
                 // the FIFO, while their control responses can still pass.
@@ -3608,6 +3620,25 @@ namespace Enf.OcsFFT.Transport
                 Enf.OcsFFT.Core.Log.Warn("ENF frame-output worker did not stop within 5 s; it remains a background worker.");
         }
 
+        private void WaitForFrameOutputFence(int timeoutMs)
+        {
+            if (!_useFrameOutputQueue) return;
+            if (timeoutMs < 0) timeoutMs = 0;
+            var fence = new FrameOutputFence();
+            DeliverFrameOutputBatch(new FrameOutputBatch { Fence = fence });
+            System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
+            lock (_frameOutputGate)
+            {
+                while (!fence.Completed)
+                {
+                    long remaining = timeoutMs - clock.ElapsedMilliseconds;
+                    if (remaining <= 0)
+                        throw new TimeoutException("The ordered frame-output worker did not reach the START replay fence.");
+                    Monitor.Wait(_frameOutputGate, (int)Math.Min(10L, remaining));
+                }
+            }
+        }
+
         private bool WaitForFramePipelineIdle(int timeoutMs)
         {
             if (!_useFrameOutputQueue) return true;
@@ -3712,6 +3743,7 @@ namespace Enf.OcsFFT.Transport
                                 System.Diagnostics.Stopwatch.GetTimestamp() - outputStart);
                         lock (_frameOutputGate)
                         {
+                            if (batch.Fence != null) batch.Fence.Completed = true;
                             _frameOutputInFlight = false;
                             Monitor.PulseAll(_frameOutputGate);
                         }
@@ -5897,8 +5929,14 @@ namespace Enf.OcsFFT.Transport
             return pushed;
         }
 
+        private sealed class FrameOutputFence
+        {
+            public bool Completed;
+        }
+
         private struct FrameOutputBatch
         {
+            public FrameOutputFence Fence;
             public PendingFrame Frame;
             public bool HasFrame;
             public string RunIntegrityFault;
