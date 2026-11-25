@@ -10661,8 +10661,8 @@ namespace Enf.OcsFFT.App.Views
                             if (!Enf.OcsFFT.App.Services.FirewallGate
                                 .LaunchElevatedRuleAdd(link.UdpListenPort, link.SourceIp))   // R86: the rule carries the board's address
                             {
-                                ConfigHint.Text = "The firewall elevation was declined — "
-                                    + "the rule was not added.";
+                                ConfigHint.Text = "The firewall helper could not start or elevation was declined; "
+                                    + "no rule was added. Launch the app executable directly and retry.";
                             }
                             else
                             {
@@ -14614,7 +14614,7 @@ namespace Enf.OcsFFT.App.Views
             // the two spreads are computed in different units and only the tap's
             // conversion needs a rate.
             double drawnMin = double.MaxValue, drawnMax = double.MinValue;
-            int shown = 0;
+            int shown = 0, tapCount = 0, drawnCount = 0;
             for (int ch = 0; ch < _sources.Length; ch++)
             {
                 if (_sources[ch] == null) continue;
@@ -14641,6 +14641,7 @@ namespace Enf.OcsFFT.App.Views
                 }
                 if (tap >= 0 && onGlass)
                 {
+                    tapCount++;
                     if (tap < tapMin) tapMin = tap;
                     if (tap > tapMax) tapMax = tap;
                 }
@@ -14651,6 +14652,7 @@ namespace Enf.OcsFFT.App.Views
                     ? drawnX : double.NaN;
                 if (!double.IsNaN(drawn) && onGlass)
                 {
+                    drawnCount++;
                     if (drawn < drawnMin) drawnMin = drawn;
                     if (drawn > drawnMax) drawnMax = drawn;
                 }
@@ -14689,9 +14691,12 @@ namespace Enf.OcsFFT.App.Views
             sb.Append(" | tapSpread=").Append(tapSpreadMs.ToString("F3", CultureInfo.InvariantCulture)).Append("ms")
               .Append(" drawSpread=").Append(drawnSpreadMs.ToString("F3", CultureInfo.InvariantCulture)).Append("ms")
               .Append(" verdict=").Append(
-                  tapSpreadMs > 0.5 ? "WIRE/DRAIN"           // the skew exists before the mirror
+                  tapCount < 2 || drawnCount < 2 ? "insufficient-visible-data"
+                  : tapSpreadMs > 0.5 ? "WIRE/DRAIN"         // the skew exists before the mirror
                   : drawnSpreadMs > 1.0 ? "MIRROR/RENDER"    // the wire agrees; the glass does not
                   : "aligned");
+            if (_runPlanarLive && HasDeviceIndexIntegrityAnomaly())
+                sb.Append(" (estimated/uncertain grid; not physical alignment proof)");
             return sb.ToString();
         }
 

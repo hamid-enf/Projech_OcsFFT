@@ -23,6 +23,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
 
@@ -74,6 +75,30 @@ namespace Enf.OcsFFT.App.Services
             return false;
         }
 
+        // A .NET entry assembly's Location is normally a DLL, not the
+        // executable receiving packets. Do not scope a rule to dotnet.exe:
+        // that would authorize unrelated managed applications on this port.
+        internal static string ResolveApplicationPath(string processPath, string entryAssemblyName)
+        {
+            if (string.IsNullOrWhiteSpace(processPath) || string.IsNullOrWhiteSpace(entryAssemblyName)) return null;
+            if (!string.Equals(Path.GetExtension(processPath), ".exe", StringComparison.OrdinalIgnoreCase)) return null;
+            if (!string.Equals(Path.GetFileNameWithoutExtension(processPath), entryAssemblyName,
+                StringComparison.OrdinalIgnoreCase)) return null;
+            return processPath;
+        }
+
+        private static string CurrentApplicationPath()
+        {
+            try
+            {
+                Assembly entry = Assembly.GetEntryAssembly();
+                if (entry == null) return null;
+                using (Process process = Process.GetCurrentProcess())
+                    return ResolveApplicationPath(process.MainModule.FileName, entry.GetName().Name);
+            }
+            catch { return null; }
+        }
+
         /// <summary>Is our inbound UDP port allowed by an enabled rule?
         /// true = covered, false = definitely not, null = cannot query
         /// (non-Windows, the COM API missing, access denied). NEVER
@@ -82,6 +107,8 @@ namespace Enf.OcsFFT.App.Services
         {
             try
             {
+                string applicationPath = CurrentApplicationPath();
+                if (applicationPath == null) return null;
                 Type policyType = Type.GetTypeFromProgID("HNetCfg.FwPolicy2");
                 if (policyType == null) return null;
                 object policy = Activator.CreateInstance(policyType);
@@ -98,7 +125,7 @@ namespace Enf.OcsFFT.App.Services
                         if ((int)GetProp(rule, "Protocol") != 17) continue;
                         string app = GetProp(rule, "ApplicationName") as string;
                         if (!string.IsNullOrEmpty(app)
-                            && !string.Equals(app, Assembly.GetEntryAssembly().Location,
+                            && !string.Equals(app, applicationPath,
                                 StringComparison.OrdinalIgnoreCase))
                         {
                             continue;   // some other app's private rule
@@ -146,6 +173,9 @@ namespace Enf.OcsFFT.App.Services
             {
                 return "'" + remoteAddresses + "' is not an IP address — the rule is refused.";
             }
+            string applicationPath = CurrentApplicationPath();
+            if (applicationPath == null)
+                return "the application is not running as its own executable; launch the app's .exe, not dotnet.exe. No broader rule was added.";
             try
             {
                 Type ruleType = Type.GetTypeFromProgID("HNetCfg.FWRule");
@@ -170,8 +200,7 @@ namespace Enf.OcsFFT.App.Services
                 // binary (ApplicationName) and only the board's host
                 // (RemoteAddresses). The firewall never again opens the
                 // port to every app on every host.
-                SetProp(rule, "ApplicationName",
-                    Assembly.GetEntryAssembly().Location);
+                SetProp(rule, "ApplicationName", applicationPath);
                 SetProp(rule, "RemoteAddresses", remote);
                 // NET_FW_PROFILE_ALL = 0x7FFFFFFF — every profile STAYS
                 // (the bench's ICS adapter 192.168.137.x is classified
@@ -200,7 +229,8 @@ namespace Enf.OcsFFT.App.Services
         {
             try
             {
-                string exe = Assembly.GetEntryAssembly().Location;
+                string exe = CurrentApplicationPath();
+                if (exe == null) return false;
                 var info = new ProcessStartInfo
                 {
                     FileName = exe,

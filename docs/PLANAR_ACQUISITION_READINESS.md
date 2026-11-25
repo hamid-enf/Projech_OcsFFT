@@ -467,3 +467,36 @@ distinguish contention from time spent while holding the lock; neither proves
 what runs on the CPU or captures bridge, scheduler, rendering or network cost.
 Compare equivalent Release runs with profiling disabled and enabled. The planar
 compatibility bridge and estimated-index recording limitations remain in force.
+
+### Subsequent Windows Release observations
+
+In the user's two 2 MS/s/channel Release runs with a 4,000-sample window,
+both showed several seconds of drain backlog before recovering to around
+2 MS/s/channel. The profiled run peaked at about 1.3 million buffered samples
+and recovered by the fifth census; the unprofiled run peaked at about 3.45
+million and recovered by the ninth. Both stopped with zero reported display
+ring overflow; their stop snapshots still reported 40,985 and 25,144 staged
+samples undrained, respectively. These are two short, variable runs, not an
+A/B proof of profiler overhead or a sustained-throughput guarantee.
+
+For 545 sampled chunks/channel, the profiled run reported measurement lock
+wait of 0.08 and 0.07 ms, versus lock-held elapsed time of 230.26 and
+225.34 ms. Lock contention is not a significant contributor in those sampled
+chunks; the held time includes scheduling and is not CPU time. The reason for
+the initial slowdown and later recovery remains unproven. The runs reported
+50 and 28 wire sequence gaps, respectively, while board drop and host UDP queue
+drop counters were zero; those counters do not identify where packets went
+missing. Both runs had estimated indices and produced zero recorded samples,
+with an INCOMPLETE verdict. They do not validate exact time alignment or the
+recording path. The direct pyramid/chart integration is still outstanding.
+
+The first run initially failed to open the board; a later attempt in the same
+session succeeded. The failed attempt also exposed a separate firewall helper
+bug: .NET's entry assembly location is a DLL, which cannot be relaunched with
+UAC as an executable. The helper now uses the current application executable
+for both elevation and application-scoped firewall rules, and refuses to scope
+the rule to a shared `dotnet.exe` host. `tools/FirewallGateProbe` checks the
+identity policy only; actual Windows UAC and firewall COM behavior remain
+untested here. Existing rules referencing the DLL may need review by the user;
+none are silently deleted. Skew witness output now labels insufficient visible
+data and makes clear when planar grid alignment is uncertain.
