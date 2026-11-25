@@ -2780,6 +2780,7 @@ namespace Enf.OcsFFT.App.Controls
                     pointMode = true;
                     ptX = new double[totalSamples];
                     ptY = new double[totalSamples];
+                    int axisSegmentHint = -1;
                     for (int ei = 0; ei < epCount && count < totalSamples; ei++)
                     {
                         MirrorEpoch ep = eps[ei];
@@ -2795,7 +2796,7 @@ namespace Enf.OcsFFT.App.Controls
                         for (long g = g0; g <= g1 && count < totalSamples; g++)
                         {
                             int slot = (int)((_mirrorHead[line] + (g - _mirrorStart[line])) % ringLen);
-                            ptX[count] = MirrorXLocked(line, g, axisSnapshot, lineSkewSeconds);
+                            ptX[count] = MirrorXLocked(line, g, axisSnapshot, lineSkewSeconds, ref axisSegmentHint);
                             ptY[count] = ring[slot];
                             count++;
                         }
