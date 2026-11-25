@@ -4349,7 +4349,7 @@ namespace Enf.OcsFFT.Transport
                 int minEngineeringSample = -1;
                 int maxEngineeringSample = -1;
                 int worstEngineeringSample = -1;
-                bool codeNonFinite = false;
+                bool codeOutOfRange = length > 0 && !sumDivisorValid;
                 bool conversionNonFinite = !coefficientsValid || !profileValid || !sumDivisorValid;
                 for (int i = 0; i < length; i++)
                 {
@@ -4358,12 +4358,21 @@ namespace Enf.OcsFFT.Transport
                     double code = sums != null
                         ? (sumDivisorValid ? sums[i] / (double)pending.SumK : double.NaN)
                         : pending.RawI8 ? raw[i] * 256.0 : raw[i];
+
+                    // A raw code is stored in Int16, so it is necessarily
+                    // finite and within the legal ADC-code range. SUM is
+                    // different: its mean can be outside that range and is
+                    // checked without any per-sample diagnostic bookkeeping.
+                    if (sums != null && sumDivisorValid
+                        && (code < legalCodeMin || code > legalCodeMax))
+                        codeOutOfRange = true;
+
                     double engineering;
                     if (coefficientsValid && profileValid && sumDivisorValid)
                     {
                         // Keep the exact conversion order used by
                         // ConvertSampleCodeToEngineering, but calculate only
-                        // the value needed by the hot path. The intermediate
+                        // the value needed by the hot path. Intermediate
                         // raw/pin/DUT values are reconstructed only when an
                         // anomalous frame is actually logged.
                         engineering = profileSlope
@@ -4375,17 +4384,6 @@ namespace Enf.OcsFFT.Transport
                         engineering = double.NaN;
                     }
                     analog[i] = engineering;
-
-                    if (double.IsNaN(code) || double.IsInfinity(code))
-                        codeNonFinite = true;
-                    double codeMagnitude = double.IsNaN(code) || double.IsInfinity(code)
-                        ? double.PositiveInfinity : Math.Abs(code);
-                    if (codeMagnitude > worstCodeMagnitude)
-                    {
-                        worstCodeMagnitude = codeMagnitude;
-                        worstCode = code;
-                        worstCodeSample = i;
-                    }
 
                     if (double.IsNaN(engineering) || double.IsInfinity(engineering))
                     {
@@ -4438,8 +4436,6 @@ namespace Enf.OcsFFT.Transport
                 double engineeringTolerance = expectedRangeValid
                     ? Math.Max(1.0e-6, (expectedEngHigh - expectedEngLow) * 1.0e-6)
                     : 0.0;
-                bool codeOutOfRange = codeNonFinite || (length > 0
-                    && (worstCode < legalCodeMin || worstCode > legalCodeMax));
                 bool engineeringOutOfRange = length > 0 && expectedRangeValid
                     && worstEngineeringDeviation > engineeringTolerance;
                 bool invalidConversion = length > 0 && conversionNonFinite;
@@ -4448,9 +4444,34 @@ namespace Enf.OcsFFT.Transport
                     long overruns = Interlocked.Increment(ref _voltRangeOverruns);
                     if (overruns == 1 || overruns % 100 == 0)
                     {
-                        // The detailed provenance is intentionally cold-path:
-                        // rebuild it for at most two samples, not every sample
-                        // in every normal frame.
+                        // The max-absolute code is used only in the
+                        // diagnostic text. Find it in a second pass only for
+                        // anomalous frames; normal raw frames avoid Abs and
+                        // the associated branch for every sample.
+                        if (length > 0)
+                        {
+                            if (!sumDivisorValid)
+                            {
+                                worstCode = double.NaN;
+                                worstCodeSample = 0;
+                            }
+                            else
+                            {
+                                for (int i = 0; i < length; i++)
+                                {
+                                    double code = sums != null
+                                        ? sums[i] / (double)pending.SumK
+                                        : pending.RawI8 ? raw[i] * 256.0 : raw[i];
+                                    double magnitude = Math.Abs(code);
+                                    if (magnitude > worstCodeMagnitude)
+                                    {
+                                        worstCodeMagnitude = magnitude;
+                                        worstCode = code;
+                                        worstCodeSample = i;
+                                    }
+                                }
+                            }
+                        }
                         if (worstCodeSample >= 0)
                         {
                             double ignoredEngineering;
