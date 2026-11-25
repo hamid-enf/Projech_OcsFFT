@@ -2046,15 +2046,12 @@ namespace Enf.OcsFFT.Core
             double fairDebtCeiling = fairPipelineSamplesPerMs * 1000.0 * StreamDrain.DebtTimeBoxFraction;
             SelfTest.Check(fairBaseCeiling < 1.5e6 && fairDebtCeiling > 1.5e6,
                 "the fair share: at the measured 2.8k samples/ms the 0.5 box caps the drain BELOW 3 x 500 kS/s of arrival (1.4 M/s vs 1.5 M/s — the deficit that bled the wall) and the 0.8 debt box lifts it ABOVE it (2.24 M/s) — the debt engagement is what makes the regime sustainable");
-            // --- R766: THE CEILING IS SHARED, NOT PER CHANNEL. The bench
-            //     log that produced this round read pull= 1.26-1.59 M per
-            //     channel on EVERY 2-channel run and 1.99-2.45 M on the
-            //     1-channel runs, and the 1-channel runs completed while the
-            //     2-channel runs could not. `pipeline x 1000 x box` is a
-            //     TOTAL: one drain worker pulls serially, so two channels
-            //     split it. Nothing in Core expressed that division before
-            //     this check, so nothing could refuse a configuration the
-            //     arithmetic had already lost.
+            // --- R766 (reassessed): this is arithmetic coverage for an
+            //     EMPIRICAL estimate, not proof of a hard service ceiling.
+            //     The worker's measured interval, current lockstep behavior,
+            //     and backlog must be checked before any run-start rejection.
+            //     In particular, tick-wide progress must not be reused as
+            //     the round pass's one-rotation lockstep group signal.
             SelfTest.Check(StreamDrain.DrainPipelineSamplesPerMs == 2800.0,
                 "the ceiling law: the drain pipeline is the measured 2.8k samples/ms (one number, one home — it lived only inside this battery before R766)");
             SelfTest.Check(Math.Abs(StreamDrain.ChannelsServableAt(1300000.0, StreamDrain.DebtTimeBoxFraction) - 1.7231) < 0.001,
@@ -2071,6 +2068,29 @@ namespace Enf.OcsFFT.Core
             catch (ArgumentOutOfRangeException) { servableThrew = true; }
             SelfTest.Check(servableThrew,
                 "the ceiling law: a non-positive rate is refused honestly, never answered with an infinity");
+            // R766 regression: a fair-pass pull belongs to the whole tick,
+            // but must NOT make the round pass's box-exemption appear pending.
+            // Only a sibling pull in the current round-robin rotation counts.
+            var lockstepGroup = new System.Collections.Generic.List<int> { 0, 1 };
+            bool[] lockstepMembers = { true, true };
+            bool[] fairPassProgress = { true, true };
+            bool[] rotationProgress = { false, false };
+            SelfTest.Check(!StreamDrain.HasLockstepSiblingProgress(
+                    lockstepGroup, lockstepMembers, rotationProgress, 0),
+                "the lockstep box exemption ignores progress inherited from the fair pass");
+            SelfTest.Check(!StreamDrain.HasLockstepSiblingProgress(
+                    lockstepGroup, lockstepMembers, rotationProgress, 1),
+                "a fresh round rotation begins with no sibling progress");
+            rotationProgress[0] = true;
+            SelfTest.Check(StreamDrain.HasLockstepSiblingProgress(
+                    lockstepGroup, lockstepMembers, rotationProgress, 1)
+                    && !StreamDrain.HasLockstepSiblingProgress(
+                        lockstepGroup, lockstepMembers, rotationProgress, 0),
+                "one pull opens the box exemption only for its not-yet-served lockstep sibling");
+            Array.Clear(rotationProgress, 0, rotationProgress.Length);
+            SelfTest.Check(!StreamDrain.HasLockstepSiblingProgress(
+                    lockstepGroup, lockstepMembers, rotationProgress, 1),
+                "the one-slice group exemption expires at the next round rotation");
             // THE STARVATION COUNTERFACTUAL — the drain loop itself, both
             // laws, one model: three channels, a box that fits only five
             // slice-pulls per tick, budgets of five slices per channel.
