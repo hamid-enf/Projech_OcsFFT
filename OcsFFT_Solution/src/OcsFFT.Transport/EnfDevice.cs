@@ -1430,6 +1430,8 @@ namespace Enf.OcsFFT.Transport
             }
         }
 
+        // Serializes event subscription changes and snapshot publication.
+        private readonly object _dataHandlerGate = new object();
         private EventHandler<DeviceDataEventArgs> _dataHandlers;
         private volatile EventHandler<DeviceDataEventArgs>[] _dataHandlerSnapshot = new EventHandler<DeviceDataEventArgs>[0];
         private long _dataHandlerFaults;
