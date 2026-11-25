@@ -99,6 +99,9 @@ namespace Enf.OcsFFT.App.Controls
             public int BucketCount;
             public double BucketLeftX;
             public double BucketRightX;
+            // A planar frame must never be replaced by a mirror fallback while
+            // the viewport is between refreshes.
+            public bool BucketDirectPlanar;
         }
 
         internal sealed class OverviewSummary
@@ -392,6 +395,7 @@ namespace Enf.OcsFFT.App.Controls
         private readonly Enf.OcsFFT.Core.Signals.SharedTimeAxisSnapshot[] _passAxisSnapshots =
             new Enf.OcsFFT.Core.Signals.SharedTimeAxisSnapshot[LineCount];
         private readonly long[] _passGridTotal = new long[LineCount];
+        private readonly long[] _passGridFirst = new long[LineCount];
         private readonly double[] _passLineSkewSeconds = new double[LineCount];
         private bool _passActive;
 
@@ -1574,6 +1578,10 @@ namespace Enf.OcsFFT.App.Controls
                     if (snapshot == null) snapshot = axis.GetSnapshot();
                     _passAxisSnapshots[i] = snapshot;
                     _passGridTotal[i] = _gridTotal[i];
+                    long fifo = _gridFifoCap[i] > 0 ? _gridFifoCap[i] : _gridTotal[i];
+                    long first = Math.Max(_mirrorStart[i], _gridTotal[i] - fifo);
+                    if (_mirrorEpochs[i].Count > 0) first = Math.Max(first, _mirrorEpochs[i][0].Start);
+                    _passGridFirst[i] = first;
                     _passLineSkewSeconds[i] = _lineSkewSeconds[i];
                 }
                 _passActive = true;
@@ -1637,6 +1645,7 @@ namespace Enf.OcsFFT.App.Controls
             LineRenderState lr = _renderLines[line];
             lr.Kind = LineKind.None;
             lr.BucketCount = 0;
+            lr.BucketDirectPlanar = false;
             lr.ParamX = null;
             lr.ParamY = null;
             lr.StaticY = null;
@@ -1647,10 +1656,118 @@ namespace Enf.OcsFFT.App.Controls
             InvalidateTraces();
         }
 
+        /// <summary>Return a frozen shared-grid mirror anchor. A lagging
+        /// channel may have an earlier end; its missing tail will be blanked
+        /// when the frame is copied. Independent axes are never combined.</summary>
+        public bool TryGetDirectPlanarPass(int mask, out long endExclusive, out double lastTime, out double previousTime)
+        {
+            endExclusive = 0; lastTime = previousTime = double.NaN;
+            if (!_passActive || mask == 0 || (mask & ~_passSharedMask) != 0) return false;
+            Enf.OcsFFT.Core.Signals.SharedTimeAxisSnapshot commonAxis = null;
+            double commonRight = double.NaN;
+            for (int line = 0; line < LineCount; line++)
+            {
+                if ((mask & (1 << line)) == 0) continue;
+                var axis = _passAxisSnapshots[line];
+                long end = _passGridTotal[line];
+                if (axis == null || axis.Count != 1 || end < 2 || _passGridFirst[line] >= end
+                    || _passLineSkewSeconds[line] != 0.0) return false;
+                double right = _passSharedRight[line];
+                if (double.IsNaN(right) || double.IsInfinity(right)) return false;
+                if (commonAxis == null) { commonAxis = axis; commonRight = right; }
+                else if (!object.ReferenceEquals(commonAxis, axis) || commonRight != right) return false;
+                if (end > endExclusive) endExclusive = end;
+            }
+            if (commonAxis == null) return false;
+            lastTime = commonAxis.SecondsAt(endExclusive - 1);
+            previousTime = commonAxis.SecondsAt(endExclusive - 2);
+            return lastTime == commonRight && previousTime < lastTime;
+        }
+
+        /// <summary>Copy an already validated synchronized planar frame into
+        /// chart-owned reusable arrays. Caller validates channel mapping,
+        /// conditioning and clock parity before calling; the builder's arrays
+        /// may be reused immediately after return. UI thread only.</summary>
+        public bool TryApplyDirectPlanarFrame(Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder frame,
+            int[] scopeLinesByPlane, int visibleMask, double left, double right)
+        {
+            if (!_passActive || frame == null || scopeLinesByPlane == null || frame.Count < 1
+                || !(right > left) || double.IsNaN(left) || double.IsInfinity(left)
+                || double.IsNaN(right) || double.IsInfinity(right)
+                || (visibleMask & ~_passSharedMask) != 0 || visibleMask == 0) return false;
+            bool points = frame.Mode == Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder.FrameMode.Points;
+            bool envelope = frame.Mode == Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder.FrameMode.Envelope;
+            if (!points && !envelope) return false;
+            int covered = 0;
+            for (int p = 0; p < scopeLinesByPlane.Length; p++)
+            {
+                int line = scopeLinesByPlane[p];
+                if (line < 0 || line >= LineCount || p >= frame.Values.Length) return false;
+                int bit = 1 << line;
+                if ((visibleMask & bit) == 0) continue;
+                if ((covered & bit) != 0) return false;
+                covered |= bit;
+            }
+            if (covered != visibleMask) return false;
+            for (int p = 0; p < scopeLinesByPlane.Length; p++)
+            {
+                int line = scopeLinesByPlane[p];
+                if ((visibleMask & (1 << line)) == 0) continue;
+                var lr = _renderLines[line];
+                if (lr.BucketX == null || lr.BucketX.Length < frame.Count)
+                {
+                    lr.BucketX = new double[frame.Count]; lr.BucketMin = new double[frame.Count];
+                    lr.BucketMax = new double[frame.Count]; lr.BucketHas = new bool[frame.Count];
+                    lr.BucketGap = new bool[frame.Count];
+                }
+                int filled = 0;
+                for (int i = 0; i < frame.Count; i++)
+                {
+                    if (points)
+                    {
+                        double y = frame.Values[p][i];
+                        lr.BucketX[i] = frame.Times[i]; lr.BucketMin[i] = lr.BucketMax[i] = y;
+                        long g = frame.FirstIndex + i;
+                        lr.BucketHas[i] = g >= _passGridFirst[line] && g < _passGridTotal[line]
+                            && !double.IsNaN(y) && !double.IsInfinity(y);
+                        lr.BucketGap[i] = !lr.BucketHas[i];
+                    }
+                    else
+                    {
+                        lr.BucketX[i] = frame.BucketX[p][i]; lr.BucketMin[i] = frame.BucketMin[p][i];
+                        lr.BucketMax[i] = frame.BucketMax[p][i];
+                        double step = (right - left) / frame.Count;
+                        double t0 = left + i * step;
+                        long first, after;
+                        bool withinMirror = _passAxisSnapshots[line].TryGetIndexAtOrAfterSeconds(t0, out first)
+                            && _passAxisSnapshots[line].TryGetIndexAtOrAfterSeconds(t0 + step, out after)
+                            && first >= _passGridFirst[line] && after <= _passGridTotal[line];
+                        // A bucket straddling a mirror boundary is suppressed;
+                        // its planar extrema may include values absent there.
+                        lr.BucketHas[i] = withinMirror && frame.BucketHas[p][i];
+                        lr.BucketGap[i] = !withinMirror || frame.BucketGap[p][i];
+                    }
+                    if (lr.BucketHas[i]) filled++;
+                }
+                _lineSincFactor[line] = 1;
+                lr.BucketCount = frame.Count; lr.BucketLeftX = left; lr.BucketRightX = right;
+                lr.Kind = LineKind.RollingEnvelope; lr.BucketDirectPlanar = true;
+                lr.StaticY = null; lr.StaticOverview = null;
+                _lastDrawnLatestX[line] = _passSharedRight[line]; _lastDrawnSpanSec[line] = right - left;
+                _lastDrawnCoverage[line] = (double)filled / frame.Count;
+                Interlocked.Increment(ref _appendCount);
+            }
+            if (right < _passMinAnchor) _passMinAnchor = right;
+            if (right > _passMaxAnchor) _passMaxAnchor = right;
+            InvalidateTraces();
+            return true;
+        }
+
         public void RenderStreamWindow(int line, double windowSeconds, double endOffsetSeconds, int budget, int sincFactor)
         {
             Interlocked.Increment(ref _appendCount);
             CheckLine(line);
+            _renderLines[line].BucketDirectPlanar = false;
             _lineSincFactor[line] = Math.Max(1, Math.Min(8, sincFactor));
             if (windowSeconds <= 0) return;
             int lineBit = 1 << line;
@@ -2692,7 +2809,7 @@ namespace Enf.OcsFFT.App.Controls
                 && _xMin >= lr.BucketLeftX - cachedSpan * 0.03
                 && _xMax <= lr.BucketRightX + cachedSpan * 0.03;
 
-            if (!cacheMatchesView && viewSpan > 0.0)
+            if (!lr.BucketDirectPlanar && !cacheMatchesView && viewSpan > 0.0)
             {
                 if (DrawEnvelopeFromMirror(dc, plot, pen, line)) return;
             }

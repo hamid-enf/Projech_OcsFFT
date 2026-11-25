@@ -574,7 +574,7 @@ The synchronized envelope fold reuses the locked publication boundary and gap
 ledger across buckets instead of repeatedly reacquiring the same writer lock
 and re-reading the ledger. A scalar oracle covers gaps, a clock-rate seam,
 deskew and negative calibration slope. The lock still blocks ingress, and the
-Scope does not yet call this direct renderer. The fault/seed check is additional
+Scope can use this fold in the limited direct-chart experiment described below. The fault/seed check is additional
 defense: the existing generation invalidation already refused old snapshots.
 
 One short Linux/CoreCLR 3.1 comparison (not Windows or hardware) of the
@@ -590,14 +590,14 @@ rejection or fault. These are single runs under Linux, some overlapped with
 other tests; they do not certify tail latency, WPF or physical acquisition.
 See `tools/PlanarRenderContentionProbe` for scope and invocation.
 
-Direct chart integration, conditioned AC/BW parity, full retained-history
+Complete direct chart integration, conditioned AC/BW parity, full retained-history
 navigation, cursor, X/Y, analysis, recording ownership, lifecycle and Windows
-validation remain open. The current flag remains a compatibility-copy path.
+validation remain open. The live bridge still copies to the compatibility path.
 
 ### Direct display-frame preparation
 
-`PlanarDisplayFrameBuilder` prepares bounded synchronized frames for a future
-chart integration. It freezes hardware maps and a publication boundary under
+`PlanarDisplayFrameBuilder` prepares bounded synchronized frames for the limited
+chart experiment described below. It freezes hardware maps and a publication boundary under
 one lock, rejects stale/evicted/faulted ranges, and preserves index uncertainty
 on the returned snapshot. Small windows copy individual timestamped samples;
 large windows use the synchronized pyramid fold, suppressing a bucket with an
@@ -611,9 +611,9 @@ timing certification. The writer lock remains held during copy/fold.
 Core tests exercise sample/gap behavior, calibration, negative slopes, rate
 seams, time precision, retention, reconfiguration and concurrent ingestion.
 `tools/PlanarDisplayFrameProbe` measures and checks sampled synthetic frames
-under concurrent ingest. The new frame builder is **not wired into the Scope
-chart**. Existing live display/analysis still use the compatibility bridge;
-its performance or feature completeness has not been established by this work.
+under concurrent ingest. The frame builder can be opted into for the rolling chart under strict guards;
+other consumers continue to use the compatibility bridge. Its performance and
+feature completeness have not been established by this work.
 
 Linux/CoreCLR 3.1 synthetic checks at 2 MS/s/channel produced 885 envelope
 frames in a 30-second run (0 rejected, 112,852 sampled bucket values checked,
@@ -621,3 +621,53 @@ frames in a 30-second run (0 rejected, 112,852 sampled bucket values checked,
 separate 15-second 0.5 ms window run produced 441 point frames (881,954 values
 checked, 0 mismatches, 0 rejected). These runs do not measure chart painting,
 the compatibility bridge, a physical board, Windows or disk.
+
+
+### Experimental direct rolling chart (opt-in, incomplete)
+
+Set **both** `OCSFFT_PLANAR_LIVE=1` and `OCSFFT_PLANAR_DIRECT=1` before
+launching the application. With neither or only the direct flag, the ordinary
+path is unchanged. The direct chart can only activate for a live shared-clock
+ENF rolling run in RAW/Sample mode, with host decimation disabled, no sinc,
+math trace, per-channel X offset or deskew, and unchanged numeric passthrough
+front-end settings (DC, full bandwidth, no inversion, 1x probe, unit scale and
+zero offset). Ineligible startup settings or a later front-end/mode edit can
+keep it disabled for the rest of that run. Other guards check the source and
+plane mapping, frozen mirror/planar axis, rate, retained window and reported
+rejections, drops and faults. No data is drawn beyond a channel's frozen mirror
+head; boundary-straddling envelope buckets are suppressed. If a guard or build
+fails the regular mirror renderer is used for that refresh. An estimated axis
+is allowed but remains estimated, not a physical synchronization guarantee.
+At startup or with a window outside the bounded planar retention (1,048,576
+samples/channel), fallback is normal. The status line reports direct chart or
+mirror fallback; a log entry records the first transition to each state.
+
+The chart copies the frame into chart-owned buffers. The compatibility bridge,
+taps, pump, ScopeChannel conditioning, cursors, measurements, XY, analysis and
+recording remain in place; they are **not direct planar consumers**. This is not
+a full migration, and direct chart and mirror can differ in bucket boundaries
+and rendering. In particular, stateful AC/BW filters and non-passthrough
+transformations are not implemented on the direct path. It does not remove the
+bridge/drain bottleneck. Copy/fold still holds the store writer lock and may
+interfere with real network ingest. Neither speedup, lack of loss, physical
+alignment, nor Windows correctness is established.
+
+`tools/PlanarDirectChartProbe` compiles extracted production handoff/gating
+methods against fake chart/UI state and runs a synthetic counter with the
+compatibility pump. It does not compile or paint WPF. One sequential Linux
+CoreCLR 3.1 run at 2 MS/s/channel for 8 s each measured 2.000 MS/s/channel
+with the pump alone and with the direct gate (the baseline has **no mirror
+renderer**). Direct mode produced 234/236 frames, checked 31,993,894 drained
+values and 18,578 sampled chart values with zero mismatches and no reported
+pipeline drops/faults; gate/frame/copy averaged 1.038 ms and peaked at 3.943 ms.
+These are mixed point/envelope wall times, not a lock-wait distribution or a
+realistic comparison to the old chart. Two startup refusals are included.
+The paced synthetic source, fake anchors, lack of painting, network and disk,
+short run and scheduling preclude an end-to-end or tail-latency conclusion.
+
+The Linux substitute build and a later core test run passed 757/0; an earlier
+run failed the concurrent frame/eviction self-test (756/1), with an immediate
+retry passing. A separate diagnostic build ran the targeted test 100 times
+without reproducing it. Its cause is not established; treat it as an unresolved
+intermittent failure, not a clean stress result. Actual .NET 10 Windows/WPF
+semantic build, app interaction, and board validation were not available here.

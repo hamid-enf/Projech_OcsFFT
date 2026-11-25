@@ -174,6 +174,14 @@ namespace Enf.OcsFFT.App.Views
         private Enf.OcsFFT.Core.Acquisition.PlanarLiveSession _runPlanarShadow;
         private bool _runPlanarLive;
         private bool _planarShadowWarningShown;
+        // Optional direct time-domain chart experiment; all other consumers
+        // continue to use the compatibility pipeline.
+        private bool _planarDirectRequested, _planarDirectActive;
+        private bool _planarDirectReportedActive, _planarDirectReportedFallback;
+        private int _planarDirectLastVisibleMask;
+        private long[] _planarDirectSettings;
+        private int[] _planarDirectLines;
+        private Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder _planarDirectBuilder;
         private bool _autoPausedByMaxPerf;
         // R255-b (the stop-path freeze law): the CURRENT run's device
         // teardown task — device.Stop (a wire roundtrip with retries), the
@@ -3455,6 +3463,7 @@ namespace Enf.OcsFFT.App.Views
             // keystroke which changes neither the geometry nor N is no
             // longer a geometry change.
             bool acquireModeMoved = wantMode != _acquireMode;
+            if (_running && acquireModeMoved) _planarDirectSettings = null;
             _acquireMode = wantMode;
             // R664 (the option-audit round, row "Average count"): THE BOX
             // IS READ ON EVERY KEYSTROKE (TextChanged), so typing "128"
@@ -11028,7 +11037,7 @@ namespace Enf.OcsFFT.App.Views
                                                 board, shadowFormat, scopePlanes, 1048576L, null, channelIds,
                                                 livePlanar && board.TransferMode == Enf.OcsFFT.Transport.EnfProtocol.TmRaw);
                                             Log.Info(livePlanar
-                                                ? "Experimental planar-backed live subscribed before START; existing consumers use calibrated store copies, not direct pyramid rendering."
+                                                ? "Experimental planar-backed live subscribed before START; compatibility consumers use calibrated store copies."
                                                 : "Planar shadow subscribed before START (diagnostic only; legacy chart, analysis and recording remain active; additional ingest load). Capacity 1048576 samples/channel.");
                                         }
                                     }
@@ -11039,6 +11048,25 @@ namespace Enf.OcsFFT.App.Views
                                             DeviceStreamSource.DefaultCapacity, livePlanar ? startingPlanar : null));
                                     }
                                     DeviceStreamSource[] frozenTaps = startingTaps.ToArray();
+                                    bool directRequested = livePlanar && !forTriggered
+                                        && string.Equals(Environment.GetEnvironmentVariable("OCSFFT_PLANAR_DIRECT"), "1", StringComparison.Ordinal);
+                                    long[] directSettings = null;
+                                    int[] directLines = null;
+                                    if (directRequested && _runXferFamily == Enf.OcsFFT.Core.Signals.WireFamily.Raw
+                                        && _decimFactor == 1 && _acquireMode == AcquireMode.Sample)
+                                    {
+                                        directLines = enfChannels.ToArray();
+                                        directSettings = new long[directLines.Length];
+                                        for (int p = 0; p < directLines.Length; p++)
+                                        {
+                                            int c = directLines[p];
+                                            if (_chanCfg == null || c < 0 || c >= _chanCfg.Length || _chanCfg[c] == null
+                                                || !_chanCfg[c].TryCapturePassthroughSettings(out directSettings[p]))
+                                            { directSettings = null; break; }
+                                        }
+                                    }
+                                    var directBuilder = directSettings == null ? null
+                                        : new Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder(startingPlanar.Store, 2048, 2048);
                                     startingArchive = ArmRawArchive(board, boardChannels, reqBits,
                                         boardEffGrid, board.TransferMode); // subscribed BEFORE START's replay
                                     board.Start(packedRawRequested);
@@ -11064,6 +11092,21 @@ namespace Enf.OcsFFT.App.Views
                                     startingArchive = null;
                                     _runPlanarShadow = startingPlanar;
                                     _runPlanarLive = livePlanar;
+                                    _planarDirectRequested = directRequested;
+                                    _planarDirectActive = false;
+                                    _planarDirectReportedActive = _planarDirectReportedFallback = false;
+                                    _planarDirectLastVisibleMask = 0;
+                                    _planarDirectSettings = directSettings;
+                                    _planarDirectLines = directLines;
+                                    _planarDirectBuilder = directBuilder;
+                                    if (directRequested)
+                                    {
+                                        Log.Warn("Experimental direct planar chart requested. Only unchanged passthrough RAW Sample mode is eligible; "
+                                            + "legacy drain, cursors, measurements, analysis and recording remain active. "
+                                            + "Fallback to the mirror applies when guards fail. No performance or physical alignment guarantee.");
+                                        if (ConfigHint != null) ConfigHint.Text = CombineStopAccountingHint(ConfigHint.Text,
+                                            "Experimental direct chart requested; unsupported settings use mirror. Other consumers still use the compatibility path.");
+                                    }
                                     _planarShadowWarningShown = false;
                                     startingPlanar = null;
                                     startingTaps.Clear(); // ownership passed to the run
@@ -11583,6 +11626,8 @@ namespace Enf.OcsFFT.App.Views
             Enf.OcsFFT.Core.Acquisition.PlanarLiveSession planarShadow = _runPlanarShadow;
             _runPlanarShadow = null; // subscriber lives until STOP/EOS on the teardown worker
             _runPlanarLive = false;
+            _planarDirectRequested = _planarDirectActive = false;
+            _planarDirectSettings = null; _planarDirectLines = null; _planarDirectBuilder = null;
             ScopeRawArchive rawArchive = _runRawArchive;
             _runRawArchive = null;   // its subscriber remains until device.Stop completes on teardown worker
             DeviceStreamSource[] taps = _runDeviceTaps.ToArray();
@@ -15270,6 +15315,145 @@ namespace Enf.OcsFFT.App.Views
         /// split's own numbers (pin= the viewport pins, rwr= the
         /// rewrites). Stopped/triggered paths untouched (his law: the
         /// trigger is perfect).</summary>
+        private bool TryRenderDirectPlanarWindow(double spanWidth)
+        {
+            var session = _runPlanarShadow;
+            var settings = _planarDirectSettings;
+            var lines = _planarDirectLines;
+            var builder = _planarDirectBuilder;
+            if (!_planarDirectRequested || !_runPlanarLive || session == null || settings == null
+                || lines == null || builder == null || !object.ReferenceEquals(builder.Store, session.Store)
+                || _runDevice == null || !session.IsForDevice(_runDevice) || lines.Length != session.PlaneCount
+                || settings.Length != lines.Length || _triggerMode || _acquireMode != AcquireMode.Sample
+                || _decimFactor != 1 || _runXferFamily != Enf.OcsFFT.Core.Signals.WireFamily.Raw
+                || _sincFactor > 1 || _mathFormula != null || !(_activeSampleRate > 0)
+                || session.RejectedFrames != 0 || session.CompatibilityRejectedFrames != 0 || session.FaultCount != 0
+                || ScopeChart.StreamBackwardChunkDrops() != 0)
+                return false;
+            var taps = _runDeviceTapsFrozen;
+            var stages = _runPumpStagesFrozen;
+            for (int i = 0; taps != null && i < taps.Length; i++)
+                if (taps[i] != null && (taps[i].OverflowDroppedSamples != 0 || taps[i].InvalidIndexFrames != 0
+                    || taps[i].DuplicatesSkipped != 0)) return false;
+            for (int i = 0; stages != null && i < stages.Length; i++)
+                if (stages[i] != null && (stages[i].OverflowDroppedSamples != 0
+                    || stages[i].LiveWindowDropped != 0 || stages[i].PumpFaulted)) return false;
+            int visibleMask = 0;
+            for (int p = 0; p < lines.Length; p++)
+            {
+                int ch = lines[p];
+                if (session.GetScopeChannelForPlane(p) != ch) return false;
+                if (_chanCfg == null || ch < 0 || ch >= _chanCfg.Length || _chanCfg[ch] == null
+                    || !_chanCfg[ch].IsUnchangedPassthroughSettings(settings[p]))
+                { _planarDirectSettings = null; return false; }
+                if (_sources == null || ch >= _sources.Length || _sources[ch] == null) return false;
+                var stage = _sources[ch] as PumpedSampleSource;
+                var tap = _sources[ch] as DeviceStreamSource;
+                if ((stage == null || !stage.IsFromDevice(_runDevice))
+                    && (tap == null || !tap.IsFromDevice(_runDevice))) return false;
+                if (_chanVisible != null && ch < _chanVisible.Length && !_chanVisible[ch]) continue;
+                if (XPosSeconds(ch) != 0 || _chanSkew == null || ch >= _chanSkew.Length || _chanSkew[ch] != 0) return false;
+                visibleMask |= 1 << ch;
+            }
+            // Do not replace other sources with unrelated planar channels.
+            for (int ch = 0; _sources != null && ch < _sources.Length; ch++)
+            {
+                if (_sources[ch] == null || (_chanVisible != null && ch < _chanVisible.Length && !_chanVisible[ch])) continue;
+                if (ch >= Enf.OcsFFT.App.Controls.NativeScopeChart.LineCount || (visibleMask & (1 << ch)) == 0) return false;
+            }
+            long end; double last, previous;
+            if (!ScopeChart.TryGetDirectPlanarPass(visibleMask, out end, out last, out previous)) return false;
+            double right = last - _liveViewOffsetSeconds + 0.5 / _activeSampleRate;
+            double left = right - spanWidth;
+            try
+            {
+                if (!builder.TryBuild(left, right) || builder.Count == 0 || builder.BeforeRetainedRange
+                    || builder.AfterPublishedRange || builder.EndIndexExclusive > end) return false;
+                var snapshot = builder.Snapshot;
+                if (snapshot.TimeAxis == null || snapshot.TimeAxis.Count != 1
+                    || snapshot.SampleRateHz != _activeSampleRate || end > snapshot.PublishedG || end - 2 < snapshot.FirstValidG)
+                    return false;
+                double tolerance = 0.125 / _activeSampleRate;
+                double planarLast = snapshot.TimeAxis.SecondsAt(end - 1);
+                double planarPrevious = snapshot.TimeAxis.SecondsAt(end - 2);
+                if (double.IsNaN(planarLast) || double.IsInfinity(planarLast)
+                    || double.IsNaN(planarPrevious) || double.IsInfinity(planarPrevious)
+                    || Math.Abs(planarLast - last) > tolerance || Math.Abs(planarPrevious - previous) > tolerance) return false;
+                // A settings edit during the fold must not be published.
+                for (int p = 0; p < lines.Length; p++)
+                    if (!_chanCfg[lines[p]].IsUnchangedPassthroughSettings(settings[p]))
+                    { _planarDirectSettings = null; return false; }
+                if (!ScopeChart.TryApplyDirectPlanarFrame(builder, lines, visibleMask, left, right)) return false;
+                _planarDirectLastVisibleMask = visibleMask;
+                for (int p = 0; p < lines.Length; p++) if ((visibleMask & (1 << lines[p])) != 0) _seriesRewriteCount++;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                _planarDirectSettings = null;
+                Log.Warn("Direct planar chart disabled after error; using mirror: " + ex.Message);
+                return false;
+            }
+        }
+
+        private void SetPlanarDirectDisplayState(bool active)
+        {
+            if (!_planarDirectRequested || _planarDirectActive == active) return;
+            _planarDirectActive = active;
+            string message = active
+                ? "Experimental direct planar chart active; cursors, measurements, analysis and recording still use compatibility data."
+                : "Experimental direct planar chart unavailable for this frame; using the compatibility mirror.";
+            // Equal-grid availability may change every pass. Report each
+            // transition kind at most once per run rather than flooding logs
+            // and growing ConfigHint indefinitely while it oscillates.
+            bool reported = active ? _planarDirectReportedActive : _planarDirectReportedFallback;
+            if (!reported)
+            {
+                if (active) _planarDirectReportedActive = true; else _planarDirectReportedFallback = true;
+                Log.Warn(message);
+            }
+        }
+
+        private bool DirectPlanarStateNeedsRefresh()
+        {
+            if (!_planarDirectActive) return false;
+            if (!_runPlanarLive || _planarDirectSettings == null || _planarDirectLines == null
+                || _triggerMode || _acquireMode != AcquireMode.Sample || _decimFactor != 1
+                || _sincFactor > 1 || _mathFormula != null || _runPlanarShadow == null
+                || _runPlanarShadow.RejectedFrames != 0 || _runPlanarShadow.CompatibilityRejectedFrames != 0
+                || _runPlanarShadow.FaultCount != 0 || ScopeChart.StreamBackwardChunkDrops() != 0) return true;
+            int visibleMask = 0;
+            for (int p = 0; p < _planarDirectLines.Length; p++)
+            {
+                int ch = _planarDirectLines[p];
+                if (_chanCfg == null || ch < 0 || ch >= _chanCfg.Length || _chanCfg[ch] == null
+                    || p >= _planarDirectSettings.Length || !_chanCfg[ch].IsUnchangedPassthroughSettings(_planarDirectSettings[p])
+                    || _sources == null || ch >= _sources.Length || _sources[ch] == null) return true;
+                var stage = _sources[ch] as PumpedSampleSource;
+                var tap = _sources[ch] as DeviceStreamSource;
+                if ((stage == null || !stage.IsFromDevice(_runDevice)) && (tap == null || !tap.IsFromDevice(_runDevice))) return true;
+                if (_chanVisible != null && ch < _chanVisible.Length && !_chanVisible[ch]) continue;
+                if (ch >= Enf.OcsFFT.App.Controls.NativeScopeChart.LineCount || XPosSeconds(ch) != 0
+                    || _chanSkew == null || ch >= _chanSkew.Length || _chanSkew[ch] != 0) return true;
+                visibleMask |= 1 << ch;
+            }
+            for (int ch = 0; _sources != null && ch < _sources.Length; ch++)
+            {
+                if (_sources[ch] == null || (_chanVisible != null && ch < _chanVisible.Length && !_chanVisible[ch])) continue;
+                if (ch >= Enf.OcsFFT.App.Controls.NativeScopeChart.LineCount || (visibleMask & (1 << ch)) == 0) return true;
+            }
+            if (visibleMask != _planarDirectLastVisibleMask) return true;
+            var taps = _runDeviceTapsFrozen;
+            for (int i = 0; taps != null && i < taps.Length; i++)
+                if (taps[i] != null && (taps[i].OverflowDroppedSamples != 0
+                    || taps[i].InvalidIndexFrames != 0 || taps[i].DuplicatesSkipped != 0)) return true;
+            var stages = _runPumpStagesFrozen;
+            for (int i = 0; stages != null && i < stages.Length; i++)
+                if (stages[i] != null && (stages[i].OverflowDroppedSamples != 0
+                    || stages[i].LiveWindowDropped != 0 || stages[i].PumpFaulted)) return true;
+            return false;
+        }
+
         private void RenderRollingLiveView(bool seriesRewrite)
         {
             if (IsChartRenderMuted) return;
@@ -15457,11 +15641,12 @@ namespace Enf.OcsFFT.App.Views
             bool rewriteDue = newPull && (_lastSpanRewriteTimestamp == 0
                 || (rewriteNow - _lastSpanRewriteTimestamp) / (double)System.Diagnostics.Stopwatch.Frequency
                     >= rewriteQuantum);
-            bool spanRefresh = seriesRewrite || !spanFresh || rewriteDue;   // this frame rewrites the series
+            bool directNeedsRefresh = DirectPlanarStateNeedsRefresh();
+            bool spanRefresh = seriesRewrite || !spanFresh || rewriteDue || directNeedsRefresh;   // this frame rewrites the series
             // R282at-B47 (the rate arm): slow caps the series rewrite at 1x/s —
             // the wire, drain, fold cadence and censuses stay untouched; only
             // the SciChart handoff frequency drops. First rewrite passes free.
-            if (spanRefresh && ChartSinkSlow && _lastSlowSinkRewrite != 0
+            if (spanRefresh && !directNeedsRefresh && ChartSinkSlow && _lastSlowSinkRewrite != 0
                 && (rewriteNow - _lastSlowSinkRewrite) / (double)System.Diagnostics.Stopwatch.Frequency < 1.0)
             {
                 spanRefresh = false;
@@ -15517,15 +15702,20 @@ namespace Enf.OcsFFT.App.Views
                 {
                     if (!ChartSinkOff)
                     {
-                        for (int ch = 0; ch < _sources.Length; ch++)
+                        bool planarDrawn = TryRenderDirectPlanarWindow(spanWidth);
+                        SetPlanarDirectDisplayState(planarDrawn);
+                        if (!planarDrawn)
                         {
-                            if (_sources[ch] == null) continue;
-                            if (_chanVisible != null && ch < _chanVisible.Length
-                                && !_chanVisible[ch]) continue;
-                            ScopeChart.RenderStreamWindow(ch, spanWidth,
-                                _liveViewOffsetSeconds - XPosSeconds(ch), spanBudget,   // R282at-B17: the X-position rides the window (a positive position draws the line's window that much NEWER — the trace shifts right, an honest blank ahead of the live edge; the deskew already rides the data's own t0)
-                                _sincFactor);
-                            _seriesRewriteCount++;
+                            for (int ch = 0; ch < _sources.Length; ch++)
+                            {
+                                if (_sources[ch] == null) continue;
+                                if (_chanVisible != null && ch < _chanVisible.Length
+                                    && !_chanVisible[ch]) continue;
+                                ScopeChart.RenderStreamWindow(ch, spanWidth,
+                                    _liveViewOffsetSeconds - XPosSeconds(ch), spanBudget,
+                                    _sincFactor);
+                                _seriesRewriteCount++;
+                            }
                         }
                         // R282at A3: the math line rides the SAME rewrite law —
                         // the mirror feed lands on the drain tick, the window on
@@ -19191,6 +19381,9 @@ namespace Enf.OcsFFT.App.Views
         private string RunStateSegment()
         {
             string suffix = "";
+            if (_planarDirectRequested)
+                suffix += _planarDirectActive ? "  |  EXPERIMENTAL DIRECT CHART (other consumers use mirror)"
+                    : "  |  DIRECT CHART FALLBACK: mirror";
             if (_displayHold)
             {
                 suffix += "  |  HOLD (display frozen, acquisition running)";

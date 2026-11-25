@@ -24,6 +24,7 @@ namespace Enf.OcsFFT.Core
             CheckSynchronizedFoldOracle();
             CheckPlanarDisplayFrameBuilder();
             CheckConcurrentPlanarDisplayFrames();
+            CheckDirectDisplaySettings();
             CheckSynchronizedDisplayPoints();
             CheckConcurrentDisplayPoints();
             CheckSynchronizedPairSnapshot();
@@ -432,6 +433,26 @@ namespace Enf.OcsFFT.Core
             bool joined = writer.Join(10000);
             SelfTest.Check(ok && joined && error == null && checkedFrames > 0,
                 "direct point frames reject retired calibration snapshots and remain channel-coherent during eviction");
+        }
+
+        private static void CheckDirectDisplaySettings()
+        {
+            var channel = new ScopeChannel(); long revision;
+            bool ok = channel.TryCapturePassthroughSettings(out revision)
+                && channel.IsUnchangedPassthroughSettings(revision);
+            channel.SetSampleRate(2000000);
+            channel.SetCalibrationProvenance(true, "test");
+            ok = ok && channel.IsUnchangedPassthroughSettings(revision);
+            channel.Configure(10, ChannelCoupling.DC, false, false);
+            ok = ok && !channel.IsUnchangedPassthroughSettings(revision)
+                && !channel.TryCapturePassthroughSettings(out revision);
+            channel.Configure(1, ChannelCoupling.DC, false, false);
+            long restored = 0;
+            ok = ok && channel.TryCapturePassthroughSettings(out restored) && restored != revision;
+            channel.Configure(1, ChannelCoupling.AC, false, false);
+            channel.Configure(1, ChannelCoupling.DC, false, false);
+            ok = ok && !channel.IsUnchangedPassthroughSettings(restored);
+            SelfTest.Check(ok, "direct display settings freeze passthrough and detect even reverted value-changing edits");
         }
 
         private static void CheckSynchronizedDisplayPoints()

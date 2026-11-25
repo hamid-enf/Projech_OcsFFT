@@ -206,6 +206,9 @@ namespace Enf.OcsFFT.Core.Signals
         // claiming that one label describes the resulting chunk.
         private readonly object _frontEndConfigGate = new object();
         private long _frontEndRevision;
+        // Tracks only settings that change sample values, not sample-rate or
+        // calibration labels. Saturation disables this optional observation.
+        private long _displaySettingsRevision;
 
         // the AC high-pass: y[n] = a * (y[n-1] + x[n] - x[n-1]),
         // a = e^(-2*pi*fc*dt) — the exact pole (the DC-blocker form)
@@ -314,6 +317,35 @@ namespace Enf.OcsFFT.Core.Signals
             return true;
         }
 
+        /// <summary>Freeze a strictly numeric passthrough configuration for
+        /// an optional direct-display run. Any later settings edit makes that
+        /// run ineligible, even if the settings are subsequently restored.</summary>
+        public bool TryCapturePassthroughSettings(out long revision)
+        {
+            lock (_frontEndConfigGate)
+            {
+                revision = _displaySettingsRevision;
+                return revision != long.MaxValue && IsPassthroughLocked();
+            }
+        }
+
+        public bool IsUnchangedPassthroughSettings(long revision)
+        {
+            lock (_frontEndConfigGate)
+                return revision != long.MaxValue && revision == _displaySettingsRevision && IsPassthroughLocked();
+        }
+
+        private bool IsPassthroughLocked()
+        {
+            return _coupling == ChannelCoupling.DC && !_bwLimit && !_invert
+                && _probe == 1.0 && _scale == 1.0 && _offset == 0.0;
+        }
+
+        private void NoteDisplaySettingsChangedLocked()
+        {
+            if (_displaySettingsRevision < long.MaxValue) _displaySettingsRevision++;
+        }
+
         /// <summary>R184: true when the ADC feed driving this channel carries active metrology calibration.</summary>
         public bool IsCalibrated { get { return _isCalibrated; } }
 
@@ -386,6 +418,7 @@ namespace Enf.OcsFFT.Core.Signals
                 Interlocked.Increment(ref _frontEndRevision);
                 try
                 {
+                    NoteDisplaySettingsChangedLocked();
                     _quantity = copy;
                     _probe = probe;
                     _scale = scale;
@@ -436,6 +469,7 @@ namespace Enf.OcsFFT.Core.Signals
                 Interlocked.Increment(ref _frontEndRevision);
                 try
                 {
+                    NoteDisplaySettingsChangedLocked();
                     _probe = probe;
                     _scale = scale;
                     _offset = offset;

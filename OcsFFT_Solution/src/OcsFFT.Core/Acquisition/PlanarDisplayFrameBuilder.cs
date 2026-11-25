@@ -3,7 +3,7 @@ using System;
 namespace Enf.OcsFFT.Core.Acquisition
 {
     /// <summary>
-    /// Reusable, bounded frame preparation for a future direct planar chart.
+    /// Reusable, bounded frame preparation for an experimental direct planar chart.
     /// One publication boundary and hardware calibration serve all channels.
     /// Point mode preserves individual sample times and NaN gaps; envelope
     /// mode uses exact pyramid extrema and clears pixels containing gaps.
@@ -22,6 +22,7 @@ namespace Enf.OcsFFT.Core.Acquisition
         private readonly int[] _filled;
 
         // Arrays are borrowed until the next Build call; one owner/thread.
+        public PlanarAcquisitionStore Store { get { return _store; } }
         public FrameMode Mode { get; private set; }
         public int Count { get; private set; }
         public PlanarStoreSnapshot Snapshot { get; private set; }
