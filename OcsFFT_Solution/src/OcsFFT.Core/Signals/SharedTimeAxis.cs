@@ -93,14 +93,41 @@ namespace Enf.OcsFFT.Core.Signals
 
         public double SecondsAt(long index)
         {
-            if (_breaks.Length == 0) return double.NaN;
-            int lo = 0, hi = _breaks.Length - 1;
+            int segmentHint = -1;
+            return SecondsAt(index, ref segmentHint);
+        }
+
+        /// <summary>
+        /// Resolve a monotonically walked index using a caller-owned segment
+        /// cursor. The normal case stays inside the hinted piecewise-linear
+        /// segment and is O(1); a binary search is performed only when the
+        /// caller crosses a breakpoint or moves outside the hinted segment.
+        /// The returned value is bit-for-bit the same expression as
+        /// SecondsAt(long), and the immutable snapshot makes the cursor safe
+        /// for the lifetime of a render pass.
+        /// </summary>
+        public double SecondsAt(long index, ref int segmentHint)
+        {
+            int count = _breaks.Length;
+            if (count == 0) return double.NaN;
+
+            int hint = segmentHint;
+            if (hint >= 0 && hint < count
+                && _breaks[hint].StartIndex <= index
+                && (hint == count - 1 || index < _breaks[hint + 1].StartIndex))
+            {
+                TimeAxisBreak hinted = _breaks[hint];
+                return hinted.StartSeconds + (index - hinted.StartIndex) * hinted.SecondsPerSample;
+            }
+
+            int lo = 0, hi = count - 1;
             while (lo < hi)
             {
                 int mid = lo + ((hi - lo + 1) >> 1);
                 if (_breaks[mid].StartIndex <= index) lo = mid;
                 else hi = mid - 1;
             }
+            segmentHint = lo;
             TimeAxisBreak seg = _breaks[lo];
             return seg.StartSeconds + (index - seg.StartIndex) * seg.SecondsPerSample;
         }
