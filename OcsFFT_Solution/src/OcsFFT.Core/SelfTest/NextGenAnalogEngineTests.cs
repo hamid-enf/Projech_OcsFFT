@@ -41,6 +41,7 @@ namespace Enf.OcsFFT.Core
             CheckNormalizedByteRecording();
             CheckPlanarCompatibilityConditioning();
             CheckPlanarCompatibilityRecording();
+            CheckRecordingStartBoundary();
             CheckPlanarRecordingRejectedTail();
             CheckPlanarEstimatedBufferedReplay();
             CheckLegacyEstimatedRecording();
@@ -1416,6 +1417,70 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(ok, "planar-backed compatibility recorder replays calibrated multichannel samples and indexed gaps");
         }
 
+        private static void CheckRecordingStartBoundary()
+        {
+            // Deterministic tiny rings model a START callback that publishes
+            // more data than the display prefix can retain. Attaching the
+            // recorder first is necessary; replay cannot reconstruct eviction.
+            bool ok = true;
+            for (int planar = 0; planar < 2; planar++)
+            for (int late = 0; late < 2; late++)
+            {
+                string path = Path.Combine(Path.GetTempPath(), "enf-start-boundary-" + Guid.NewGuid().ToString("N") + ".enfdeep");
+                try
+                {
+                    var device = new FrameTestDevice();
+                    var session = planar != 0 ? new PlanarLiveSession(device, SampleCodeFormat.Int16, new int[] { 0, 1 }, 65536, null) : null;
+                    var taps = new DeviceStreamSource[] {
+                        new DeviceStreamSource(device, "CH1", 1000, 4, session),
+                        new DeviceStreamSource(device, "CH2", 1000, 4, session)
+                    };
+                    var recorder = new DeepRecordStream(path, 2, 1000, 1024, true);
+                    Action attach = delegate
+                    {
+                        for (int ch = 0; ch < taps.Length; ch++) taps[ch].SetApproximateRecordSink(recorder, ch);
+                    };
+                    Action<long, int> emit = delegate(long first, int count)
+                    {
+                        var frame = Frame(first, count, 1000);
+                        frame.ChannelIds = new string[] { "CH1", "CH2" };
+                        frame.SampleIndexEstimated = true;
+                        if (planar != 0) device.Emit(frame);
+                        else device.EmitLegacyPair(first, count, true);
+                    };
+                    if (late == 0) attach();
+                    emit(0, 6); // emitted inside a hypothetical START, before it returns
+                    if (late != 0) attach();
+                    emit(6, 2);
+                    for (int ch = 0; ch < taps.Length; ch++) taps[ch].SetRecordSink(null);
+                    bool closed = recorder.Close();
+                    long[] next = { late == 0 ? 0 : 2, late == 0 ? 0 : 2 };
+                    long read = DeepRecordStream.ReadApproximateChunks(path, delegate(int ch, long first, double[] data, int count)
+                    {
+                        if (ch < 0 || ch >= 2 || first != next[ch]) { ok = false; return; }
+                        for (int i = 0; i < count; i++)
+                            if (data[i] != first + i + 1000 * ch) ok = false;
+                        next[ch] += count;
+                    });
+                    long expectedPerChannel = late == 0 ? 8 : 6;
+                    ok = ok && closed && read == expectedPerChannel * 2 && recorder.WrittenSamples == read
+                        && recorder.DroppedSamples == 0 && recorder.WriteFaults == 0 && recorder.Holes == 0
+                        && next[0] == 8 && next[1] == 8;
+                    for (int ch = 0; ch < taps.Length; ch++)
+                    {
+                        ok = ok && taps[ch].RecordOfferedSamples == expectedPerChannel
+                            && taps[ch].RecordPreAttachOverflowDropped == (late == 0 ? 0 : 2)
+                            && taps[ch].OverflowDroppedSamples == 4 && taps[ch].RecordSinkFaults == 0;
+                        taps[ch].Dispose();
+                    }
+                    if (session != null) { ok = ok && session.FaultCount == 0 && session.RejectedFrames == 0; session.Dispose(); }
+                    recorder.Dispose(); device.Dispose();
+                }
+                finally { try { if (File.Exists(path)) File.Delete(path); } catch (IOException) { ok = false; } }
+            }
+            SelfTest.Check(ok, "early recording attachment retains a startup burst for legacy and planar taps; late attachment exposes evicted prefix");
+        }
+
         private static void CheckPlanarRecordingRejectedTail()
         {
             string path = Path.Combine(Path.GetTempPath(), "enf-planar-tail-" + Guid.NewGuid().ToString("N") + ".enfdeep");
@@ -2033,6 +2098,19 @@ namespace Enf.OcsFFT.Core
             {
                 EventHandler<PlanarFrameEventArgs> handler = PlanarDataAvailable;
                 if (handler != null) handler(this, new PlanarFrameEventArgs(frame));
+            }
+            public void EmitLegacyPair(long start, int count, bool estimated)
+            {
+                var frame = new DeviceFrame { FirstSampleIndex = start, SampleRateHz = 1000,
+                    SampleIndexEstimated = estimated };
+                for (int ch = 0; ch < 2; ch++)
+                {
+                    double[] values = new double[count];
+                    for (int i = 0; i < count; i++) values[i] = start + i + 1000 * ch;
+                    frame.Channels.Add(new DeviceChannelData { ChannelId = "CH" + (ch + 1), Analog = values, Unit = "V" });
+                }
+                EventHandler<DeviceDataEventArgs> handler = DataAvailable;
+                if (handler != null) handler(this, new DeviceDataEventArgs(frame));
             }
             public void EmitLegacy(long start, bool estimated, params double[] values)
             {
