@@ -14972,7 +14972,7 @@ namespace Enf.OcsFFT.App.Views
             // R236: the per-tick measurement accumulator — Reset once per
             // channel per tick (the slice law), every slice adds, the Vpp
             // is read after the channel's last slice.
-            _tickMeas[ch].Add(chunk);
+            _tickMeas[ch].AddExtremaOnly(chunk);
             _fps.AddPoints(generated);
             return chunk;
         }
