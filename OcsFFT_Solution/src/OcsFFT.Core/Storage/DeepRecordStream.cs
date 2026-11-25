@@ -115,6 +115,11 @@ namespace Enf.OcsFFT.Core.Storage
         /// never be read via the exact-index API. The entire file is marked
         /// uncertain, including any prefix that might have been exact.</summary>
         public DeepRecordStream(string path, int channels, double sampleRateHz, int queueSamples, bool approximateIndices)
+            : this(path, channels, sampleRateHz, queueSamples, approximateIndices, false) { }
+
+        /// <summary>When requireNewFile is true, refuse an existing path rather
+        /// than overwriting it. Useful for a recorder prepared before START.</summary>
+        public DeepRecordStream(string path, int channels, double sampleRateHz, int queueSamples, bool approximateIndices, bool requireNewFile)
         {
             _approximateIndices = approximateIndices;
             if (string.IsNullOrEmpty(path)) throw new ArgumentNullException("path");
@@ -152,14 +157,23 @@ namespace Enf.OcsFFT.Core.Storage
             _pendingFor = new long[channels];
             for (int c = 0; c < channels; c++) _expectedIndex[c] = long.MinValue;
 
-            _stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.Read,
-                1 << 16, FileOptions.SequentialScan);
-            WriteHeader();
-            _acceptedFileBytes = HeaderBytes;
-            _thread = new Thread(WriterLoop);
-            _thread.IsBackground = true;
-            _thread.Name = "OcsFFT.DeepRecordStream";
-            _thread.Start();
+            _stream = new FileStream(path, requireNewFile ? FileMode.CreateNew : FileMode.Create,
+                FileAccess.Write, FileShare.Read, 1 << 16, FileOptions.SequentialScan);
+            try
+            {
+                WriteHeader();
+                _acceptedFileBytes = HeaderBytes;
+                _thread = new Thread(WriterLoop);
+                _thread.IsBackground = true;
+                _thread.Name = "OcsFFT.DeepRecordStream";
+                _thread.Start();
+            }
+            catch
+            {
+                _stream.Dispose();
+                _stream = null;
+                throw;
+            }
         }
 
         public string Path { get { return _path; } }

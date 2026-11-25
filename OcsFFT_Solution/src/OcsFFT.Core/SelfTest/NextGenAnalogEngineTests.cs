@@ -42,6 +42,7 @@ namespace Enf.OcsFFT.Core
             CheckPlanarCompatibilityConditioning();
             CheckPlanarCompatibilityRecording();
             CheckRecordingStartBoundary();
+            CheckEarlyRecordRollback();
             CheckPlanarRecordingRejectedTail();
             CheckPlanarEstimatedBufferedReplay();
             CheckLegacyEstimatedRecording();
@@ -1436,10 +1437,7 @@ namespace Enf.OcsFFT.Core
                         new DeviceStreamSource(device, "CH2", 1000, 4, session)
                     };
                     var recorder = new DeepRecordStream(path, 2, 1000, 1024, true);
-                    Action attach = delegate
-                    {
-                        for (int ch = 0; ch < taps.Length; ch++) taps[ch].SetApproximateRecordSink(recorder, ch);
-                    };
+                    Action attach = delegate { EarlyRecordAttachment.AttachApproximate(taps, recorder); };
                     Action<long, int> emit = delegate(long first, int count)
                     {
                         var frame = Frame(first, count, 1000);
@@ -1450,7 +1448,10 @@ namespace Enf.OcsFFT.Core
                     };
                     if (late == 0) attach();
                     emit(0, 6); // emitted inside a hypothetical START, before it returns
-                    if (late != 0) attach();
+                    // Deliberately model the old late-attachment path; the
+                    // early helper correctly refuses taps that saw a frame.
+                    if (late != 0)
+                        for (int ch = 0; ch < taps.Length; ch++) taps[ch].SetApproximateRecordSink(recorder, ch);
                     emit(6, 2);
                     for (int ch = 0; ch < taps.Length; ch++) taps[ch].SetRecordSink(null);
                     bool closed = recorder.Close();
@@ -1479,6 +1480,46 @@ namespace Enf.OcsFFT.Core
                 finally { try { if (File.Exists(path)) File.Delete(path); } catch (IOException) { ok = false; } }
             }
             SelfTest.Check(ok, "early recording attachment retains a startup burst for legacy and planar taps; late attachment exposes evicted prefix");
+        }
+
+        private static void CheckEarlyRecordRollback()
+        {
+            string path = Path.Combine(Path.GetTempPath(), "enf-prestart-" + Guid.NewGuid().ToString("N") + ".enfdeep");
+            string collision = path + ".existing";
+            bool ok = true;
+            try
+            {
+                File.WriteAllBytes(collision, new byte[] { 1, 2, 3, 4 });
+                bool refusedCollision = false;
+                try { using (var never = new DeepRecordStream(collision, 1, 1000, 64, true, true)) { } }
+                catch (IOException) { refusedCollision = true; }
+                byte[] original = File.ReadAllBytes(collision);
+                ok = refusedCollision && original.Length == 4 && original[0] == 1 && original[3] == 4;
+                var device = new FrameTestDevice();
+                var a = new DeviceStreamSource(device, "CH1", 1000, 32);
+                var b = new DeviceStreamSource(device, "CH2", 1000, 32);
+                var recorder = new DeepRecordStream(path, 2, 1000, 1024, true, true);
+                long existing = 0;
+                b.SetRecordSink(delegate(long first, double[] data, int n) { existing += n; });
+                bool refused = false, duplicate = false;
+                try { EarlyRecordAttachment.AttachApproximate(new[] { a, b }, recorder); }
+                catch (InvalidOperationException) { refused = true; }
+                try { EarlyRecordAttachment.AttachApproximate(new[] { a, a }, recorder); }
+                catch (ArgumentException) { duplicate = true; }
+                device.EmitLegacyPair(0, 2, false);
+                bool refusedLate = false;
+                try { EarlyRecordAttachment.AttachApproximate(new[] { a, b }, recorder); }
+                catch (InvalidOperationException) { refusedLate = true; }
+                ok = ok && refused && duplicate && refusedLate && existing == 2 && a.RecordOfferedSamples == 0
+                    && b.RecordOfferedSamples == 2 && recorder.Close() && recorder.WrittenSamples == 0;
+                a.Dispose(); b.Dispose(); recorder.Dispose(); device.Dispose();
+            }
+            finally
+            {
+                try { if (File.Exists(path)) File.Delete(path); if (File.Exists(collision)) File.Delete(collision); }
+                catch (IOException) { ok = false; }
+            }
+            SelfTest.Check(ok, "prestart attachment rollback preserves another sink and new-file mode refuses an existing recording");
         }
 
         private static void CheckPlanarRecordingRejectedTail()

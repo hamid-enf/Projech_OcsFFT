@@ -79,3 +79,32 @@ Tests need real START replay and failure injection with both legacy and planar
 paths, as well as the existing synthetic fixture, before changing the WPF
 lifecycle. Until then `pre_record_ring_overflow` remains a real limitation;
 this document and test do not fix it.
+
+## Preparation and expanded fake-transport tests
+
+The core now has `EarlyRecordAttachment.AttachApproximate` for an ordered set
+of **fresh** taps and an ENFDEEP2 writer. The caller must guarantee that no
+producer or concurrent sink mutation runs during attachment. The helper checks
+that no frame has arrived and rolls back previously installed sinks on an
+attachment error; it cannot undo replay or a concurrent producer, and the
+caller still owns and must retire the writer. A new `DeepRecordStream`
+constructor option uses `FileMode.CreateNew` so a collision cannot overwrite
+an existing record. If construction fails after a file was opened, the handle
+is closed; a partial file may remain and must not be treated as a capture.
+
+`CheckEarlyStartRecording` exercises the actual ENF host START buffering with
+a fake board and a real temporary ENFDEEP2 file, separately for legacy and
+planar taps and accepted and refused START ACKs. It verifies the replayed data,
+channel order, counters and file readback. Moving the fixture's attachment
+until after START made both accepted-ACK variants fail; refused-ACK variants
+still passed. A second test covers an existing sink during multi-tap
+attachment, duplicate and non-fresh taps, and file-name collision without
+overwriting. These tests do not run the WPF ownership or retirement code, a
+physical device or actual network/disk stress.
+
+**Status: not yet integrated in Scope.** The application still attaches the
+recorder after START, so the reported startup overflow remains possible. The
+new helper and collision guard are preparation, not a production fix. Before
+wiring them in, test actual Scope ownership transfer and failure/timeout paths,
+including in-flight callbacks, pump failure and restart/close races. A partial
+file from an unsuccessful START must never be presented as a complete run.

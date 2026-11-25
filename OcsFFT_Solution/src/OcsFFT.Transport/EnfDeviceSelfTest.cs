@@ -427,6 +427,82 @@ namespace Enf.OcsFFT.Transport
             }
         }
 
+        /// <summary>Real ENF START transaction with a fake board; no WPF or hardware.</summary>
+        public static void CheckEarlyStartRecording()
+        {
+            for (int planar = 0; planar < 2; planar++)
+            for (int fail = 0; fail < 2; fail++)
+            {
+                string path = Path.Combine(Path.GetTempPath(), "enf-early-start-" + Guid.NewGuid().ToString("N") + ".enfdeep");
+                bool ok = true;
+                try
+                {
+                    var fake = new FakeEnfBoard();
+                    if (fail != 0) fake.AcqStartStatus = EnfProtocol.StBusy;
+                    using (var dev = new EnfDevice(fake, fake.Source, null))
+                    {
+                        dev.Open();
+                        var req = new AcquisitionRequest { SampleRateHz = 1000000, ResolutionBits = 16 };
+                        req.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                        req.Channels.Add(new ChannelRequest { ChannelId = "CH2" });
+                        dev.Configure(req, EnfProtocol.TmRaw, 1);
+                        var session = planar == 0 ? null : new PlanarLiveSession(dev, SampleCodeFormat.Int16,
+                            new int[] { 0, 1 }, 65536, null, new string[] { "CH1", "CH2" });
+                        var taps = new DeviceStreamSource[] {
+                            new DeviceStreamSource(dev, "CH1", 1000000, 2, session),
+                            new DeviceStreamSource(dev, "CH2", 1000000, 2, session)
+                        };
+                        var rec = new Enf.OcsFFT.Core.Storage.DeepRecordStream(path, 2, 1000000, 1024, true, true);
+                        EarlyRecordAttachment.AttachApproximate(taps, rec);
+                        fake.BeforeStartAck = delegate
+                        {
+                            fake.PushData(MultiChannelDatagram(0, I16Data(100, 200, 300, 400),
+                                I16Data(500, 600, 700, 800)));
+                        };
+                        bool threw = false;
+                        try { dev.Start(); } catch (InvalidOperationException) { threw = true; }
+                        if (fail == 0)
+                        {
+                            WaitFor(delegate { return taps[0].FramesReceived == 1 && taps[1].FramesReceived == 1; }, 5000);
+                            ok = !threw && dev.StartupBufferedDatagrams >= 1 && dev.StartupReplayedDatagrams >= 1
+                                && taps[0].FramesReceived == 1 && taps[1].FramesReceived == 1;
+                            dev.Stop();
+                        }
+                        else ok = threw && dev.State != DeviceState.Streaming && taps[0].FramesReceived == 0 && taps[1].FramesReceived == 0;
+                        foreach (var tap in taps) tap.SetRecordSink(null);
+                        bool closed = rec.Close();
+                        long[] next = { 0, 0 };
+                        long read = Enf.OcsFFT.Core.Storage.DeepRecordStream.ReadApproximateChunks(path,
+                            delegate(int ch, long first, double[] values, int count)
+                            {
+                                if (ch < 0 || ch >= 2 || first != next[ch]) { ok = false; return; }
+                                for (int i = 0; i < count; i++)
+                                {
+                                    double raw = 100.0 * (1 + first + i + 4 * ch);
+                                    double expected = (raw + 32768.0) / 65535.0 * 3.3;
+                                    if (Math.Abs(values[i] - expected) > 1e-12) ok = false;
+                                }
+                                next[ch] += count;
+                            });
+                        long expectedCount = fail == 0 ? 8 : 0;
+                        ok = ok && closed && read == expectedCount && rec.WrittenSamples == expectedCount
+                            && rec.DroppedSamples == 0 && rec.WriteFaults == 0;
+                        foreach (var tap in taps)
+                        {
+                            ok = ok && tap.RecordOfferedSamples == expectedCount / 2
+                                && tap.RecordPreAttachOverflowDropped == 0 && tap.RecordSinkFaults == 0
+                                && tap.OverflowDroppedSamples == (fail == 0 ? 2 : 0);
+                            tap.Dispose();
+                        }
+                        if (session != null) { ok = ok && session.FaultCount == 0 && session.RejectedFrames == 0; session.Dispose(); }
+                        rec.Dispose();
+                    }
+                }
+                finally { try { if (File.Exists(path)) File.Delete(path); } catch (IOException) { ok = false; } }
+                SelfTest.Check(ok, "early record covers actual ENF START buffering and failed ACK, planar=" + planar + " refused=" + fail);
+            }
+        }
+
         /// <summary>Fake-transport parity and legacy-conversion bypass; not a physical-board test.</summary>
         public static void CheckPlanarFrameParity()
         {
@@ -1548,6 +1624,7 @@ namespace Enf.OcsFFT.Transport
             CheckB3LinkBudgetAndStartFault();
             CheckR760DialRateGuard();
             CheckB1StartupBuffering();
+            CheckEarlyStartRecording();
             CheckPlanarFrameParity();
             CheckRawAdcArchiveHandoff();
             CheckArchiveStopMarker();
