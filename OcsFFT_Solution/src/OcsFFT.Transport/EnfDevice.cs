@@ -1563,10 +1563,12 @@ namespace Enf.OcsFFT.Transport
         /// <summary>R281 (his order: print the board's wire traffic in the
         /// serial console, in its own color — the console's serial link and
         /// the scope's UDP link are TWO units): one line per datagram that
-        /// ARRIVES (the UDP pump thread) and one per command that RIDES the
-        /// wire. Raised ONLY while subscribed — an off tap is one
-        /// cached empty-array check per datagram. Each subscribed observer is
-        /// isolated so a broken trace sink cannot suppress the next one.</summary>
+        /// ARRIVES and one per command that RIDES the wire. On UDP, datagram
+        /// lines are delivered by the ordered frame-output worker so a slow
+        /// console cannot block the parser. Raised ONLY while subscribed —
+        /// an off tap is one cached empty-array check per datagram. Each
+        /// subscribed observer is isolated so a broken trace sink cannot
+        /// suppress the next one.</summary>
         public event Action<string> WireLine
         {
             add { lock (_wireHandlerGate) { _wireHandlers += value; RefreshWireHandlers(); } }
@@ -3775,6 +3777,17 @@ namespace Enf.OcsFFT.Transport
 
         private void ProcessFrameOutputBatch(FrameOutputBatch batch)
         {
+            Action<string>[] wireTap = batch.WireTap;
+            if (wireTap != null && wireTap.Length != 0)
+            {
+                if (batch.IngressWireLine != null) PublishWireLine(wireTap, batch.IngressWireLine);
+                if (batch.MalformedWireLine != null) PublishWireLine(wireTap, batch.MalformedWireLine);
+                if (batch.AmbiguousWireLine != null) PublishWireLine(wireTap, batch.AmbiguousWireLine);
+                if (batch.TimestampWireLine != null) PublishWireLine(wireTap, batch.TimestampWireLine);
+                if (batch.FractionalGapWireLine != null) PublishWireLine(wireTap, batch.FractionalGapWireLine);
+            }
+            if (batch.IndexFaultMessage != null) PublishError(batch.IndexFaultMessage, null);
+
             if (batch.HasFrame)
             {
                 try { EmitFrame(batch.Frame); }
@@ -3898,13 +3911,12 @@ namespace Enf.OcsFFT.Transport
             // only for this call; the parser reads by index and copies
             // its payloads out (never retains), the tap reads by index
             // — nothing here outlives the buffer.
-            // R281: the wire tap — one line per arriving datagram, only
-            // while subscribed (the guard is the cost law)
+            // R281: build wire text only while subscribed. Publication is
+            // deferred with this datagram's output batch so a slow console
+            // cannot stall the ordered UDP parser.
             Action<string>[] wireTap = _wireHandlerSnapshot;
-            if (wireTap.Length != 0 && !replay)
-            {
-                PublishWireLine(wireTap, DescribeDatagram(dgram, length));
-            }
+            string ingressWireLine = wireTap.Length != 0 && !replay
+                ? DescribeDatagram(dgram, length) : null;
 
             PendingFrame pendingFrame = default(PendingFrame);
             bool hasPendingFrame = false;
@@ -4372,18 +4384,22 @@ namespace Enf.OcsFFT.Transport
                     Monitor.PulseAll(_respGate);
                 }
             }
-            if (malformedWireLine != null && wireTap.Length != 0) PublishWireLine(wireTap, malformedWireLine);
-            if (ambiguousWireLine != null && wireTap.Length != 0) PublishWireLine(wireTap, ambiguousWireLine);
-            if (timestampWireLine != null && wireTap.Length != 0) PublishWireLine(wireTap, timestampWireLine);
-            if (fractionalGapWireLine != null && wireTap.Length != 0) PublishWireLine(wireTap, fractionalGapWireLine);
-            if (indexFaultMessage != null) PublishError(indexFaultMessage, null);
             bool hasFrameOutput = hasPendingFrame
                 || runIntegrityFault != null || fftEvents != null
-                || eos != null || gapWireLine != null;
+                || eos != null || gapWireLine != null
+                || ingressWireLine != null || malformedWireLine != null
+                || ambiguousWireLine != null || timestampWireLine != null
+                || fractionalGapWireLine != null || indexFaultMessage != null;
             if (hasFrameOutput)
             {
                 DeliverFrameOutputBatch(new FrameOutputBatch
                 {
+                    IngressWireLine = ingressWireLine,
+                    MalformedWireLine = malformedWireLine,
+                    AmbiguousWireLine = ambiguousWireLine,
+                    TimestampWireLine = timestampWireLine,
+                    FractionalGapWireLine = fractionalGapWireLine,
+                    IndexFaultMessage = indexFaultMessage,
                     Frame = pendingFrame,
                     HasFrame = hasPendingFrame,
                     RunIntegrityFault = runIntegrityFault,
@@ -5937,6 +5953,12 @@ namespace Enf.OcsFFT.Transport
         private struct FrameOutputBatch
         {
             public FrameOutputFence Fence;
+            public string IngressWireLine;
+            public string MalformedWireLine;
+            public string AmbiguousWireLine;
+            public string TimestampWireLine;
+            public string FractionalGapWireLine;
+            public string IndexFaultMessage;
             public PendingFrame Frame;
             public bool HasFrame;
             public string RunIntegrityFault;
