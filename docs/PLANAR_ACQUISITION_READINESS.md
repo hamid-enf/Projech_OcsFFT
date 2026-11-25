@@ -557,3 +557,39 @@ observed. The file remains uncertain and the host counters do not prove
 physical completeness. The display initially lagged and then recovered;
 96,138 samples remained in the display staging snapshot at Stop. This is one
 short run, not a throughput or losslessness guarantee.
+
+### Byte-width ingress and synchronized-fold work
+
+Mixed-width planar live expands Int8 frames directly into Int16 store pages,
+rather than allocating a normalized short array for every incoming plane. The
+preflight still rejects out-of-range or non-aligned short representations
+before publication. Raw session recording keeps the source encoding and
+calibration; the existing tap-backed Scope recorder remains unchanged.
+Byte-plane precedence, both short representations, malformed input, tap values,
+raw approximate recording, fake ENF legacy-voltage parity and estimated index
+provenance have dedicated tests. No new completeness or physical alignment
+claim is implied.
+
+The synchronized envelope fold reuses the locked publication boundary and gap
+ledger across buckets instead of repeatedly reacquiring the same writer lock
+and re-reading the ledger. A scalar oracle covers gaps, a clock-rate seam,
+deskew and negative calibration slope. The lock still blocks ingress, and the
+Scope does not yet call this direct renderer. The fault/seed check is additional
+defense: the existing generation invalidation already refused old snapshots.
+
+One short Linux/CoreCLR 3.1 comparison (not Windows or hardware) of the
+synthetic two-channel 2 MS/s compatibility pipeline over 10 s saw 98 versus
+77 generation-zero collections before/after the byte-ingress change. Both
+delivered and checked about 20 million samples/channel with zero mismatches or
+reported drops; this is not an end-to-end performance claim. A subsequent
+30-second Int8 run checked 59,962,904 samples/channel without reported drops
+or mismatches. A separate 15-second direct-fold-only concurrent synthetic run
+at 2 MS/s/channel, 0.25 s window and 2,048 buckets/channel reported 443 folds,
+1.890 ms mean and 5.073 ms maximum wall time, no rejected folds and no session
+rejection or fault. These are single runs under Linux, some overlapped with
+other tests; they do not certify tail latency, WPF or physical acquisition.
+See `tools/PlanarRenderContentionProbe` for scope and invocation.
+
+Direct chart integration, conditioned AC/BW parity, full retained-history
+navigation, cursor, X/Y, analysis, recording ownership, lifecycle and Windows
+validation remain open. The current flag remains a compatibility-copy path.

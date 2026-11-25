@@ -297,6 +297,39 @@ namespace Enf.OcsFFT.Core.Acquisition
         /// </summary>
         public bool AppendFrameGroup(PlanarFrameGroup group)
         {
+            return AppendFrameGroupCore(group, false);
+        }
+
+        // The session's mixed-width compatibility mode stores byte codes as
+        // left-aligned Int16 directly into pages, without allocating a second
+        // set of per-frame planes. The borrowed input remains read-only.
+        internal bool AppendNormalizedByteFrame(PlanarFrameGroup group)
+        {
+            if (_format != SampleCodeFormat.Int16 || group == null || group.Format != SampleCodeFormat.Int8
+                || group.SampleCount < 1 || group.SampleCount > MaxSynchronizedDisplayPoints
+                || group.LinearMaps == null || group.LinearMaps.Length < _channelCount) return false;
+            int n = group.SampleCount;
+            for (int ch = 0; ch < _channelCount; ch++)
+            {
+                sbyte[] narrow = group.Int8Planes != null && ch < group.Int8Planes.Length ? group.Int8Planes[ch] : null;
+                short[] wide = group.Int16Planes != null && ch < group.Int16Planes.Length ? group.Int16Planes[ch] : null;
+                if (narrow != null) { if (narrow.Length < n) return false; continue; }
+                if (wide == null || wide.Length < n) return false;
+                for (int i = 0; i < n; i++)
+                {
+                    int value = wide[i];
+                    if (group.Int16ContainsSignedByteCodes)
+                    {
+                        if (value < sbyte.MinValue || value > sbyte.MaxValue) return false;
+                    }
+                    else if ((value & 255) != 0) return false;
+                }
+            }
+            return AppendFrameGroupCore(group, true);
+        }
+
+        private bool AppendFrameGroupCore(PlanarFrameGroup group, bool normalizeByte)
+        {
             if (group == null || group.SampleCount <= 0)
             {
                 return false;
@@ -307,7 +340,7 @@ namespace Enf.OcsFFT.Core.Acquisition
             }
             int n = group.SampleCount;
             long startG = group.FirstSampleIndex;
-            if (startG < 0 || startG > long.MaxValue - n || group.Format != _format || !HasCompletePlanes(group, n))
+            if (startG < 0 || startG > long.MaxValue - n || (!normalizeByte && (group.Format != _format || !HasCompletePlanes(group, n))))
             {
                 return false;
             }
@@ -401,7 +434,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                         bool changed = false;
                         for (int ch = 0; ch < mapCount; ch++)
                         {
-                            ChannelLinearMap map = MapForStoredCodes(group, ch, group.LinearMaps[ch]);
+                            ChannelLinearMap map = MapForStoredCodes(group, ch, group.LinearMaps[ch], normalizeByte);
                             if (wasSeeded && !SameMap(_hardwareMaps[ch], map)) changed = true;
                             _hardwareMaps[ch] = map;
                         }
@@ -425,7 +458,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                         _gapLedger.PruneBefore(newFirstValid);
                     }
 
-                    WritePlanesAndPyramidsLocked(group, startG, n);
+                    WritePlanesAndPyramidsLocked(group, startG, n, normalizeByte);
                     Action injection = TestBeforePublication;
                     if (injection != null) injection();
 
@@ -459,11 +492,15 @@ namespace Enf.OcsFFT.Core.Acquisition
                 && a.ResolutionBits == b.ResolutionBits && string.Equals(a.Unit, b.Unit, StringComparison.Ordinal);
         }
 
-        private static ChannelLinearMap MapForStoredCodes(PlanarFrameGroup group, int channel, ChannelLinearMap map)
+        private static ChannelLinearMap MapForStoredCodes(PlanarFrameGroup group, int channel, ChannelLinearMap map, bool normalizeByte)
         {
             bool has8 = group.Int8Planes != null && channel < group.Int8Planes.Length && group.Int8Planes[channel] != null;
             bool has16 = group.Int16Planes != null && channel < group.Int16Planes.Length && group.Int16Planes[channel] != null;
-            if (group.Format == SampleCodeFormat.Int8 && !has8 && has16 && !group.Int16ContainsSignedByteCodes)
+            if (normalizeByte)
+            {
+                if (has8 || group.Int16ContainsSignedByteCodes) map.Slope /= 256.0;
+            }
+            else if (group.Format == SampleCodeFormat.Int8 && !has8 && has16 && !group.Int16ContainsSignedByteCodes)
                 map.Slope *= 256.0;
             else if (group.Format == SampleCodeFormat.Int16 && !has16 && has8)
                 map.Slope /= 256.0;
@@ -875,7 +912,15 @@ namespace Enf.OcsFFT.Core.Acquisition
             long published;
             double sr;
             GetPublishedSpan(out firstValid, out published, out sr);
+            return QueryExactRangeKnownLocked(channel, g0, g1, gaps, firstValid, published);
+        }
 
+        // Call only under _writeGate. A render pass can reuse these immutable
+        // boundaries for every bucket instead of reacquiring the same lock and
+        // snapshot thousands of times. The public query keeps its own checks.
+        private PyramidAggregate QueryExactRangeKnownLocked(int channel, long g0, long g1,
+            GapLedgerSnapshot gaps, long firstValid, long published)
+        {
             PyramidAggregate agg = PyramidAggregate.Empty(false);
             if (g0 < firstValid)
             {
@@ -992,8 +1037,12 @@ namespace Enf.OcsFFT.Core.Acquisition
             }
             Array.Clear(bucketHas, 0, bucketCount);
             Array.Clear(bucketGap, 0, bucketCount);
+            if (channel < 0 || channel >= _channelCount) return 0;
 
             GapLedgerSnapshot gaps = _gapLedger.GetSnapshot();
+            long firstValid, published;
+            double ignoredRate;
+            GetPublishedSpan(out firstValid, out published, out ignoredRate);
             int filled = 0;
             double dtBucket = windowSeconds / bucketCount;
             int segHint = -1;
@@ -1035,7 +1084,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                     continue;
                 }
 
-                PyramidAggregate agg = QueryExactRange(channel, bg0, bg1, gaps);
+                PyramidAggregate agg = QueryExactRangeKnownLocked(channel, bg0, bg1, gaps, firstValid, published);
                 if (agg.HasGap)
                 {
                     bucketGap[b] = true;
@@ -1200,7 +1249,8 @@ namespace Enf.OcsFFT.Core.Acquisition
                     Array.Clear(has[ch], 0, bucketCount);
                     Array.Clear(gap[ch], 0, bucketCount);
                 }
-                if (!object.ReferenceEquals(snapshot.Owner, this) || snapshot.Generation != _generation || !snapshot.IsSeeded
+                if (!object.ReferenceEquals(snapshot.Owner, this) || snapshot.Generation != _generation
+                    || !snapshot.IsSeeded || !_seeded || _writeFault != null
                     || snapshot.TimeAxis == null || !snapshot.TimeAxis.IsSeeded
                     || windowStartG < snapshot.FirstValidG || windowStartG < _firstValidG
                     || windowEndG >= snapshot.PublishedG || windowEndG >= _publishedG) return false;
@@ -1277,7 +1327,7 @@ namespace Enf.OcsFFT.Core.Acquisition
             }
         }
 
-        private void WritePlanesAndPyramidsLocked(PlanarFrameGroup group, long startG, int totalSamples)
+        private void WritePlanesAndPyramidsLocked(PlanarFrameGroup group, long startG, int totalSamples, bool normalizeByte)
         {
             int srcPos = 0;
             long curG = startG;
@@ -1321,7 +1371,17 @@ namespace Enf.OcsFFT.Core.Acquisition
                     for (int ch = 0; ch < _channelCount; ch++)
                     {
                         short[] dstPage = _i16Pages[ch][pageSlot];
-                        if (group.Int16Planes != null && ch < group.Int16Planes.Length && group.Int16Planes[ch] != null)
+                        if (normalizeByte && group.Int8Planes != null && ch < group.Int8Planes.Length && group.Int8Planes[ch] != null)
+                        {
+                            sbyte[] src8 = group.Int8Planes[ch];
+                            for (int i = 0; i < chunk; i++) dstPage[pageOff + i] = (short)(src8[srcPos + i] << 8);
+                        }
+                        else if (normalizeByte && group.Int16ContainsSignedByteCodes)
+                        {
+                            short[] src16 = group.Int16Planes[ch];
+                            for (int i = 0; i < chunk; i++) dstPage[pageOff + i] = (short)(src16[srcPos + i] << 8);
+                        }
+                        else if (group.Int16Planes != null && ch < group.Int16Planes.Length && group.Int16Planes[ch] != null)
                         {
                             Array.Copy(group.Int16Planes[ch], srcPos, dstPage, pageOff, chunk);
                         }

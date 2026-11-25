@@ -12,15 +12,17 @@ internal static class Program
     private static int Main(string[] args)
     {
         double rate, seconds;
-        if (args.Length != 2 || !double.TryParse(args[0], NumberStyles.Float, CultureInfo.InvariantCulture, out rate)
+        if ((args.Length != 2 && args.Length != 3) || !double.TryParse(args[0], NumberStyles.Float, CultureInfo.InvariantCulture, out rate)
             || !double.TryParse(args[1], NumberStyles.Float, CultureInfo.InvariantCulture, out seconds)
-            || !(rate >= 1) || double.IsInfinity(rate) || !(seconds >= 2 && seconds <= 3600))
+            || !(rate >= 1) || double.IsInfinity(rate) || !(seconds >= 2 && seconds <= 3600)
+            || (args.Length == 3 && args[2] != "8" && args[2] != "16"))
         {
-            Console.Error.WriteLine("Usage: dotnet run --project tools/PlanarLiveBridgeProbe -c Release -- <samples/s/channel> <seconds 2..3600>");
+            Console.Error.WriteLine("Usage: dotnet run --project tools/PlanarLiveBridgeProbe -c Release -- <samples/s/channel> <seconds 2..3600> [8|16]");
             return 2;
         }
         const int channels = 2;
-        var device = new SyntheticCounterDevice(SampleCodeFormat.Int16, SyntheticWaveformKind.MonotonicCounter, true);
+        bool byteCodes = args.Length == 3 && args[2] == "8";
+        var device = new SyntheticCounterDevice(byteCodes ? SampleCodeFormat.Int8 : SampleCodeFormat.Int16, SyntheticWaveformKind.MonotonicCounter, true);
         device.Open();
         var request = new AcquisitionRequest { SampleRateHz = rate };
         request.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
@@ -49,7 +51,7 @@ internal static class Program
         pump.Start(); device.Start();
         while (clock.Elapsed.TotalSeconds < seconds)
         {
-            Drain(stages, buffer, next, checkedSamples, ref mismatches, ref jumps);
+            Drain(stages, buffer, next, checkedSamples, ref mismatches, ref jumps, byteCodes);
             double debt = device.PacedBacklogSamples; if (debt > peakDebt) peakDebt = debt;
             Thread.Sleep(1);
         }
@@ -60,13 +62,13 @@ internal static class Program
         var drainClock = Stopwatch.StartNew();
         while (drainClock.Elapsed.TotalSeconds < 5)
         {
-            Drain(stages, buffer, next, checkedSamples, ref mismatches, ref jumps);
+            Drain(stages, buffer, next, checkedSamples, ref mismatches, ref jumps, byteCodes);
             if (taps[0].BufferedCount == 0 && taps[1].BufferedCount == 0
                 && stages[0].BufferedCount == 0 && stages[1].BufferedCount == 0) break;
             Thread.Sleep(1);
         }
         bool pumpStopped = pump.StopAndWait(5000);
-        Drain(stages, buffer, next, checkedSamples, ref mismatches, ref jumps);
+        Drain(stages, buffer, next, checkedSamples, ref mismatches, ref jumps, byteCodes);
         long appended = session.Store.TotalAppendedSamplesPerChannel;
         bool ok = pumpStopped && device.LastFault == null && session.FaultCount == 0 && session.RejectedFrames == 0
             && session.CompatibilityRejectedFrames == 0 && session.Store.Gaps.TotalMissingSamples == 0
@@ -76,8 +78,8 @@ internal static class Program
             ok = ok && checkedSamples[ch] == appended && sinkCount[ch] == appended
                 && taps[ch].OverflowDroppedSamples == 0 && stages[ch].OverflowDroppedSamples == 0
                 && stages[ch].LiveWindowDropped == 0 && !stages[ch].PumpFaulted && taps[ch].RecordSinkFaults == 0;
-        Console.WriteLine("{0}; Int16, two channels; elapsed {1:F3} s; requested {2:F3}, observed {3:F3} MS/s/channel",
-            System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription, elapsed, rate / 1e6, publishedAtObservation / elapsed / 1e6);
+        Console.WriteLine("{0}; {1}, two channels; elapsed {2:F3} s; requested {3:F3}, observed {4:F3} MS/s/channel",
+            System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription, byteCodes ? "Int8" : "Int16", elapsed, rate / 1e6, publishedAtObservation / elapsed / 1e6);
         Console.WriteLine("appended/ch {0}, drained {1}/{2}, ingress sink {3}/{4}, mismatches {5}, wire jumps {6}",
             appended, checkedSamples[0], checkedSamples[1], sinkCount[0], sinkCount[1], mismatches, jumps);
         Console.WriteLine("tap drops {0}/{1}, stage drops {2}/{3}, live-window drops {4}/{5}, rejections {6}, bridge rejections {7}, faults {8}",
@@ -92,7 +94,7 @@ internal static class Program
         return ok ? 0 : 1;
     }
     private static void Drain(PumpedSampleSource[] stages, double[][] buffers, long[] next, long[] checks,
-        ref long mismatches, ref long jumps)
+        ref long mismatches, ref long jumps, bool byteCodes)
     {
         for (int ch = 0; ch < stages.Length; ch++)
         {
@@ -104,7 +106,8 @@ internal static class Program
                 if (start != next[ch]) jumps++;
                 for (int i = 0; i < n; i++)
                 {
-                    double expected = SyntheticCounterDevice.ExpectedCounterInt16(start + i, ch) * (1.65 / 32768.0);
+                    double expected = byteCodes ? SyntheticCounterDevice.ExpectedCounterInt8(start + i, ch) * (1.65 / 128.0)
+                        : SyntheticCounterDevice.ExpectedCounterInt16(start + i, ch) * (1.65 / 32768.0);
                     if (Math.Abs(buffers[ch][i] - expected) > 1e-12) mismatches++;
                 }
                 next[ch] = start + n; checks[ch] += n;

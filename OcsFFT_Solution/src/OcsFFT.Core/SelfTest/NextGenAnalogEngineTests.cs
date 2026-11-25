@@ -21,6 +21,7 @@ namespace Enf.OcsFFT.Core
             CheckRetentionAndCalibration();
             CheckConcurrentSnapshots();
             CheckSynchronizedFolds();
+            CheckSynchronizedFoldOracle();
             CheckSynchronizedDisplayPoints();
             CheckConcurrentDisplayPoints();
             CheckSynchronizedPairSnapshot();
@@ -32,6 +33,7 @@ namespace Enf.OcsFFT.Core
             CheckPlanarCompatibilityTaps();
             CheckPlanarCompatibilityTriggered();
             CheckMixedWidthCompatibility();
+            CheckNormalizedByteRecording();
             CheckPlanarCompatibilityConditioning();
             CheckPlanarCompatibilityRecording();
             CheckPlanarRecordingRejectedTail();
@@ -268,6 +270,65 @@ namespace Enf.OcsFFT.Core
                 count, x, min, max, has, gap, filled);
             ok = ok && low && filled[0] > 0 && filled[1] > 0;
             SelfTest.Check(ok, "synchronized multi-channel folds reject evicted snapshots and publish one sample at 1 Hz");
+        }
+
+        private static void CheckSynchronizedFoldOracle()
+        {
+            // Compare the direct multi-channel pyramid fold against an
+            // independent per-sample scan, including an index hole, a clock
+            // rate seam, skew and a negative calibration slope.
+            var store = new PlanarAcquisitionStore(2, SampleCodeFormat.Int16, 65536, null);
+            store.AppendFrameGroup(Frame(0, 300, 1000));
+            store.AppendFrameGroup(Frame(320, 230, 1000));
+            store.AppendFrameGroup(Frame(550, 450, 2000));
+            var snap = store.CaptureSnapshot();
+            const int count = 53;
+            double[][] x = { new double[count], new double[count] };
+            double[][] min = { new double[count], new double[count] };
+            double[][] max = { new double[count], new double[count] };
+            bool[][] has = { new bool[count], new bool[count] };
+            bool[][] gap = { new bool[count], new bool[count] };
+            int[] filled = new int[2];
+            var maps = new ChannelLinearMap[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) };
+            maps[1].Slope = -2.0; maps[1].Intercept = 3.0;
+            double[] skew = { 0.0, 0.00015 };
+            var random = new Random(84219);
+            bool ok = true;
+            for (int test = 0; test < 100 && ok; test++)
+            {
+                double left = -0.1 + random.NextDouble() * 0.8;
+                double width = 0.001 + random.NextDouble() * 0.8;
+                if (!store.TryFoldSynchronizedDisplayBuckets(snap, 0, 999, left, width, maps, skew,
+                    count, x, min, max, has, gap, filled)) { ok = false; break; }
+                for (int ch = 0; ch < 2 && ok; ch++)
+                {
+                    int found = 0;
+                    for (int b = 0; b < count && ok; b++)
+                    {
+                        double t0 = left + b * (width / count);
+                        double t1 = t0 + width / count;
+                        long a = 0, after = 0;
+                        bool resolvable = snap.TimeAxis.TryGetIndexAtOrAfterSeconds(t0 - skew[ch], out a)
+                            && snap.TimeAxis.TryGetIndexAtOrAfterSeconds(t1 - skew[ch], out after);
+                        if (!resolvable) { ok = !has[ch][b] && !gap[ch][b]; continue; }
+                        long first = Math.Max(0, a), last = Math.Min(999, after - 1);
+                        bool missing = false, valid = false;
+                        double lo = double.PositiveInfinity, hi = double.NegativeInfinity;
+                        for (long g = first; g <= last; g++)
+                        {
+                            double raw;
+                            if (!store.TryReadRawSample(ch, g, out raw)) { missing = true; continue; }
+                            double y = maps[ch].MapValue(raw);
+                            lo = Math.Min(lo, y); hi = Math.Max(hi, y); valid = true;
+                        }
+                        bool expected = valid && !missing;
+                        ok = has[ch][b] == expected && gap[ch][b] == missing;
+                        if (expected) { found++; ok = ok && min[ch][b] == lo && max[ch][b] == hi; }
+                    }
+                    ok = ok && filled[ch] == found;
+                }
+            }
+            SelfTest.Check(ok, "direct synchronized envelopes match scalar samples through holes, clock seams, skew and inverted calibration");
         }
 
         private static void CheckSynchronizedDisplayPoints()
@@ -575,7 +636,17 @@ namespace Enf.OcsFFT.Core
             var after = store.CaptureSnapshot();
             double[] pair = new double[2];
             double[] copy = new double[1];
-            bool safe = failed && store.IsFaulted && store.LastWriteFault != null && !after.IsSeeded
+            double[][] fx = { new double[2], new double[2] };
+            double[][] fmin = { new double[2], new double[2] };
+            double[][] fmax = { new double[2], new double[2] };
+            bool[][] fhas = { new bool[] { true, true }, new bool[] { true, true } };
+            bool[][] fgap = { new bool[2], new bool[2] };
+            int[] filled = { 2, 2 };
+            var maps = new ChannelLinearMap[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) };
+            bool foldRefused = !store.TryFoldSynchronizedDisplayBuckets(old, 0, 63, 0, 0.064, maps, null,
+                2, fx, fmin, fmax, fhas, fgap, filled)
+                && filled[0] == 0 && filled[1] == 0 && !fhas[0][0] && !fhas[1][1];
+            bool safe = foldRefused && failed && store.IsFaulted && store.LastWriteFault != null && !after.IsSeeded
                 && !store.TryReadSynchronizedRaw(old, 0, pair)
                 && !store.QueryExactRange(0, 0, 63, null).HasValid
                 && store.CopyCalibratedWindow(0, 0, 1, ChannelLinearMap.Identity(16), copy, 0) == 0
@@ -880,6 +951,53 @@ namespace Enf.OcsFFT.Core
                 && tap.PlanarIngressIncomplete && tap.IndexIntegrityAnomaly;
             session.Dispose(); tap.Dispose();
             SelfTest.Check(ok, "mixed 8/16-bit frames normalize losslessly and malformed byte codes remain gaps");
+        }
+
+        private static void CheckNormalizedByteRecording()
+        {
+            string path = Path.Combine(Path.GetTempPath(), "enf-byte-normalized-" + Guid.NewGuid().ToString("N") + ".enfdeep");
+            bool ok = true;
+            try
+            {
+                var device = new FrameTestDevice();
+                var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new int[] { 0 }, 65536, null,
+                    new string[] { "CH1" }, true);
+                var tap = new DeviceStreamSource(device, "CH1", 1000, 64, session);
+                var rec = new DeepRecordStream(path, 1, 1000, 100, true);
+                session.AttachDeepRecorder(rec, null);
+                var map = ChannelLinearMap.Identity(8); map.Slope = 0.25; map.Intercept = 2;
+                var frame = new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = 4, SampleRateHz = 1000,
+                    SampleIndexEstimated = true, Format = SampleCodeFormat.Int8, ChannelIds = new string[] { "CH1" },
+                    LinearMaps = new ChannelLinearMap[] { map },
+                    Int8Planes = new sbyte[][] { new sbyte[] { -128, -1, 0, 127 } },
+                    Int16Planes = new short[][] { new short[] { 99, 99, 99, 99 } } };
+                device.Emit(frame); // narrow plane has precedence over a simultaneous wide plane
+                frame.FirstSampleIndex = 4; frame.Int8Planes = null; frame.Int16ContainsSignedByteCodes = true;
+                frame.Int16Planes = new short[][] { new short[] { -128, -1, 0, 127 } }; device.Emit(frame);
+                frame.FirstSampleIndex = 8; frame.Int16ContainsSignedByteCodes = false;
+                frame.Int16Planes = new short[][] { new short[] { -32768, -256, 0, 32512 } };
+                map.Slope /= 256; frame.LinearMaps[0] = map; device.Emit(frame);
+                frame.FirstSampleIndex = 12; frame.Int16Planes = new short[][] { new short[] { -32767, -256, 0, 32512 } };
+                device.Emit(frame); // non-byte-aligned wide code must be rejected before any write
+                long first;
+                double[] samples = tap.GenerateWireSegment(32, out first);
+                session.Dispose();
+                ok = rec.Close() && rec.WrittenSamples == 12 && rec.Holes == 0 && first == 0 && samples.Length == 12
+                    && session.IngestedFrames == 3 && session.RejectedFrames == 1 && session.FaultCount == 0
+                    && session.Store.CalibrationTransitions == 0;
+                double[] expected = { -30, 1.75, 2, 33.75 };
+                for (int i = 0; i < samples.Length; i++) ok = ok && samples[i] == expected[i % 4];
+                long read = 0;
+                DeepRecordStream.ReadApproximateChunks(path, delegate(int ch, long start, double[] values, int count)
+                {
+                    if (ch != 0 || start != read) ok = false;
+                    for (int i = 0; i < count; i++) { if (values[i] != expected[(int)(read % 4)]) ok = false; read++; }
+                });
+                ok = ok && read == 12;
+                tap.Dispose(); rec.Dispose(); device.Dispose();
+            }
+            finally { try { if (File.Exists(path)) File.Delete(path); } catch (IOException) { ok = false; } }
+            SelfTest.Check(ok, "byte normalization writes store pages directly and keeps tap and raw recorder calibration and precedence");
         }
 
         private static bool SamplesMatch(double[] a, double[] b)

@@ -71,7 +71,7 @@ namespace Enf.OcsFFT.Core.Acquisition
         /// <summary>Optional compatibility normalization for devices that can
         /// switch between signed-byte and signed-word wire packets in one run.
         /// Int8 codes are left-aligned into Int16 without loss and their map is
-        /// adjusted. This is not a raw-byte archive and costs a copy.</summary>
+        /// adjusted. Byte codes are expanded directly into the store pages.</summary>
         public PlanarLiveSession(IPlanarAcquisitionDevice device, SampleCodeFormat format,
             int[] scopeChannelsByPlane, long retentionSamplesPerChannel, SharedTimeAxis sharedTimeAxis,
             string[] channelIdsByPlane, bool normalizeIntegerWidth)
@@ -287,15 +287,6 @@ namespace Enf.OcsFFT.Core.Acquisition
                             }
                         }
                     }
-                    if (_normalizeIntegerWidth && grp.Format == SampleCodeFormat.Int8)
-                    {
-                        grp = NormalizeInt8Frame(grp);
-                        if (grp == null)
-                        {
-                            Interlocked.Increment(ref _rejectedFrames);
-                            return;
-                        }
-                    }
                     if (_store.IsFaulted)
                     {
                         // The first write exception is already captured. A
@@ -304,7 +295,9 @@ namespace Enf.OcsFFT.Core.Acquisition
                         Interlocked.Increment(ref _rejectedFrames);
                         return;
                     }
-                    if (!_store.AppendFrameGroup(grp))
+                    bool appended = _normalizeIntegerWidth && grp.Format == SampleCodeFormat.Int8
+                        ? _store.AppendNormalizedByteFrame(grp) : _store.AppendFrameGroup(grp);
+                    if (!appended)
                     {
                         Interlocked.Increment(ref _rejectedFrames);
                         return;
@@ -336,43 +329,6 @@ namespace Enf.OcsFFT.Core.Acquisition
                     Interlocked.Increment(ref _faultCount);
                 }
             }
-        }
-
-        private PlanarFrameGroup NormalizeInt8Frame(PlanarFrameGroup source)
-        {
-            int n = source.SampleCount;
-            if (n < 1 || n > PlanarAcquisitionStore.MaxSynchronizedDisplayPoints
-                || source.LinearMaps == null || source.LinearMaps.Length < PlaneCount) return null;
-            var planes = new short[PlaneCount][];
-            var maps = new ChannelLinearMap[PlaneCount];
-            for (int p = 0; p < PlaneCount; p++)
-            {
-                sbyte[] narrow = source.Int8Planes != null && p < source.Int8Planes.Length ? source.Int8Planes[p] : null;
-                short[] wide = source.Int16Planes != null && p < source.Int16Planes.Length ? source.Int16Planes[p] : null;
-                if (narrow != null && narrow.Length < n) return null;
-                if (narrow == null && (wide == null || wide.Length < n)) return null;
-                planes[p] = new short[n];
-                bool byteCodes = narrow != null || source.Int16ContainsSignedByteCodes;
-                for (int i = 0; i < n; i++)
-                {
-                    int value = narrow != null ? narrow[i] : wide[i];
-                    if (byteCodes)
-                    {
-                        if (value < sbyte.MinValue || value > sbyte.MaxValue) return null;
-                        planes[p][i] = (short)(value * 256);
-                    }
-                    else
-                    {
-                        if ((value & 255) != 0) return null;
-                        planes[p][i] = (short)value;
-                    }
-                }
-                maps[p] = source.LinearMaps[p];
-                if (byteCodes) maps[p].Slope /= 256.0;
-            }
-            return new PlanarFrameGroup { FirstSampleIndex = source.FirstSampleIndex,
-                SampleCount = n, SampleRateHz = source.SampleRateHz, SampleIndexEstimated = source.SampleIndexEstimated,
-                Format = SampleCodeFormat.Int16, ChannelIds = source.ChannelIds, LinearMaps = maps, Int16Planes = planes };
         }
 
         // The existing Scope processing pipeline needs engineering-unit

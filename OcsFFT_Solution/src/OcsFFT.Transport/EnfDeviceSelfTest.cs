@@ -503,6 +503,12 @@ namespace Enf.OcsFFT.Transport
                 var live = new PlanarLiveSession(dev, SampleCodeFormat.Int16, new int[] { 0, 1 }, 65536, null,
                     new string[] { "CH1", "CH2" }, true);
                 var tap = new DeviceStreamSource(dev, "CH1", 2000000, 1024, live);
+                var legacyHighRate = new List<DeviceFrame>();
+                EventHandler<DeviceDataEventArgs> legacyHighRateHandler = delegate(object sender, DeviceDataEventArgs e)
+                {
+                    lock (legacyHighRate) legacyHighRate.Add(e.Frame);
+                };
+                dev.DataAvailable += legacyHighRateHandler;
                 var tap2 = new DeviceStreamSource(dev, "CH2", 2000000, 1024, live);
                 string approximatePath = Path.Combine(Path.GetTempPath(), "enf-fake-approx-" + Guid.NewGuid().ToString("N") + ".enfdeep");
                 var approximateRecord = new Enf.OcsFFT.Core.Storage.DeepRecordStream(approximatePath, 2, 2000000, 1024, true);
@@ -518,14 +524,27 @@ namespace Enf.OcsFFT.Transport
                 for (ushort i = 0; i < 3; i++)
                     highRateBoard.PushData(EnfTestBytes.Concat(EnfProtocol.StreamHeader(1, flags, i),
                         EnfTestBytes.U32((uint)(1000000 + 2 * i)), new byte[4], EnfProtocol.Chunk(0, data), EnfProtocol.Chunk(1, data)));
-                WaitFor(delegate { return tap.FramesReceived >= 3 && tap2.FramesReceived >= 3; }, 5000);
+                WaitFor(delegate { lock (legacyHighRate) return tap.FramesReceived >= 3 && tap2.FramesReceived >= 3 && legacyHighRate.Count >= 3; }, 5000);
                 long start, start2; double[] displayed = tap.GenerateWireSegment(20, out start);
                 double[] displayed2 = tap2.GenerateWireSegment(20, out start2);
                 bool ok = start == 0 && start2 == 0 && displayed.Length == 12 && displayed2.Length == 12
                     && tap2.EstimatedIndexFrames == 2 && live.SampleIndexEstimated
                     && live.CompatibilityRejectedFrames == 0 && tap.EstimatedIndexFrames == 2
                     && tap.IndexIntegrityAnomaly && recorded == 4 && tap.RecordUnindexedSamples == 8;
-                dev.Stop(); live.Dispose(); tap.Dispose(); tap2.Dispose();
+                lock (legacyHighRate)
+                {
+                    ok = ok && legacyHighRate.Count == 3;
+                    for (int f = 0; f < legacyHighRate.Count && f < 3 && ok; f++)
+                    {
+                        var legacyFrame = legacyHighRate[f];
+                        ok = legacyFrame.Channels.Count == 2 && legacyFrame.Channels[0].Analog.Length == 4
+                            && legacyFrame.Channels[1].Analog.Length == 4;
+                        for (int i = 0; i < 4 && ok; i++)
+                            ok = Math.Abs(displayed[f * 4 + i] - legacyFrame.Channels[0].Analog[i]) < 1e-12
+                                && Math.Abs(displayed2[f * 4 + i] - legacyFrame.Channels[1].Analog[i]) < 1e-12;
+                    }
+                }
+                dev.Stop(); dev.DataAvailable -= legacyHighRateHandler; live.Dispose(); tap.Dispose(); tap2.Dispose();
                 approximateTap1.SetRecordSink(null); approximateTap2.SetRecordSink(null);
                 bool approximateOk = approximateTap1.RecordOfferedSamples == 12 && approximateTap2.RecordOfferedSamples == 12
                     && approximateTap1.RecordUnindexedSamples == 0 && approximateTap2.RecordUnindexedSamples == 0
@@ -534,6 +553,11 @@ namespace Enf.OcsFFT.Transport
                 long saved = Enf.OcsFFT.Core.Storage.DeepRecordStream.ReadApproximateChunks(approximatePath,
                     delegate(int ch, long index, double[] values, int count)
                     {
+                        long offset = ch == 0 ? n0 : n1;
+                        double[] reference = ch == 0 ? displayed : displayed2;
+                        if (ch < 0 || ch > 1 || offset + count > reference.Length) approximateOk = false;
+                        else for (int i = 0; i < count; i++)
+                            if (Math.Abs(values[i] - reference[(int)offset + i]) > 1e-12) approximateOk = false;
                         if (ch == 0) n0 += count; else if (ch == 1) n1 += count; else approximateOk = false;
                     });
                 bool exactRefused = false;
