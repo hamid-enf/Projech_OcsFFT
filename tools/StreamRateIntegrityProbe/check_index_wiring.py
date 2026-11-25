@@ -32,7 +32,7 @@ def check(scope, core, pump):
                      'invalidIndexFrames == 0', 'invalidIndexSamples == 0',
                      'gapSamples == 0', 'may overlap gap counts')
     return (all(x in stop for x in required_stop)
-            and 'TeardownDevice(device, previous, stopTask, pump, stages, taps, drainExit, teardownGeneration);' in handoff
+            and 'TeardownDevice(device, previous, stopTask, pump, stages, taps, rawArchive, recorder, planarShadow, drainExit, teardownGeneration);' in handoff
             and 'SummarizeStreamAccounting(stages, taps)' in teardown
             and 'direct.IndexIntegrityAnomaly' in pre
             and 'pumped.IndexIntegrityAnomaly' in pre
@@ -77,13 +77,20 @@ def main():
         ('estimated frames make anomaly', core, '_estimatedIndexFrames > 0 || _estimatedIndexFramesSaturated'),
         ('no double-count claim', scope, 'may overlap gap counts'),
         ('background summary is live', scope, 'SummarizeStreamAccounting(stages, taps)'),
-        ('stop hands off to teardown', scope, 'TeardownDevice(device, previous, stopTask, pump, stages, taps, drainExit, teardownGeneration);'),
+        ('stop hands off to teardown', scope, 'TeardownDevice(device, previous, stopTask, pump, stages, taps, rawArchive, recorder, planarShadow, drainExit, teardownGeneration);'),
         ('pump propagation', pump, 'IndexIntegrityAnomaly { get { return _tap.IndexIntegrityAnomaly; } }'),
     ]
+    # Several counters are also consumed by deep-record accounting. Mutate
+    # the stop summary specifically, rather than a similarly named use in a
+    # different method. Every control must still target exactly one token.
+    summary_controls = {'rejected samples', 'gap saturation', 'estimated index frames',
+                        'estimated index saturation'}
     for label, text, anchor in controls:
-        if text.count(anchor) != 1:
+        target = (extract_method(scope, 'private static string SummarizeStreamAccounting(')
+                  if label in summary_controls else text)
+        if target.count(anchor) != 1 or text.count(target) != 1:
             raise RuntimeError('ambiguous negative control: ' + label)
-        mutated = text.replace(anchor, '/* removed */', 1)
+        mutated = text.replace(target, target.replace(anchor, '/* removed */', 1), 1)
         args = (mutated if text is scope else scope,
                 mutated if text is core else core,
                 mutated if text is pump else pump)

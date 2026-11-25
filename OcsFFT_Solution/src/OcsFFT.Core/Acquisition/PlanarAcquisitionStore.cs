@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Threading;
 using Enf.OcsFFT.Core.Signals;
 
@@ -1178,15 +1178,21 @@ namespace Enf.OcsFFT.Core.Acquisition
             }
             lock (_writeGate)
             {
-                for (int ch = 0; ch < _channelCount; ch++)
-                {
-                    maps[ch] = ChannelLinearMap.Invalid("V");
-                    for (int i = 0; i < count; i++) values[ch][i] = double.NaN;
-                }
                 if (!object.ReferenceEquals(snapshot.Owner, this) || snapshot.Generation != _generation
                     || !snapshot.IsSeeded || !_seeded || _writeFault != null
                     || startG < snapshot.FirstValidG || startG < _firstValidG
-                    || startG + count > snapshot.PublishedG || startG + count > _publishedG) return false;
+                    || startG + count > snapshot.PublishedG || startG + count > _publishedG)
+                {
+                    for (int ch = 0; ch < _channelCount; ch++)
+                    {
+                        maps[ch] = ChannelLinearMap.Invalid("V");
+                        for (int i = 0; i < count; i++) values[ch][i] = double.NaN;
+                    }
+                    return false;
+                }
+                // The copy writes every output position, including NaN for
+                // gaps and invalid data. Clear only on refusal; clearing here
+                // would write the entire successful frame twice under the gate.
                 for (int ch = 0; ch < _channelCount; ch++)
                 {
                     maps[ch] = _hardwareMaps[ch];

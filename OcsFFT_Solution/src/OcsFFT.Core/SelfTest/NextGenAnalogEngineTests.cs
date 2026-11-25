@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Collections.Generic;
 using System.Runtime.Intrinsics.X86;
@@ -26,6 +26,7 @@ namespace Enf.OcsFFT.Core
             CheckConcurrentPlanarDisplayFrames();
             CheckDirectDisplaySettings();
             CheckSynchronizedDisplayPoints();
+            CheckSynchronizedHardwareFrameCopy();
             CheckConcurrentDisplayPoints();
             CheckSynchronizedPairSnapshot();
             CheckPlanarCursor();
@@ -112,6 +113,43 @@ namespace Enf.OcsFFT.Core
                 Format = SampleCodeFormat.Int16,
                 Int16Planes = planes
             };
+        }
+
+        private static void CheckSynchronizedHardwareFrameCopy()
+        {
+            var store = new PlanarAcquisitionStore(2, SampleCodeFormat.Float64, 65536, null);
+            var map0 = ChannelLinearMap.Identity(16); map0.Slope = 2; map0.Intercept = 1;
+            var invalid = ChannelLinearMap.Invalid("V");
+            var maps = new ChannelLinearMap[] { map0, invalid };
+            bool ok = store.AppendFrameGroup(new PlanarFrameGroup {
+                FirstSampleIndex = 0, SampleCount = 3, SampleRateHz = 1000,
+                Format = SampleCodeFormat.Float64, LinearMaps = maps,
+                Float64Planes = new double[][] { new double[] { 1, double.NaN, double.PositiveInfinity }, new double[] { 7, 8, 9 } }
+            });
+            ok = store.AppendFrameGroup(new PlanarFrameGroup {
+                FirstSampleIndex = 5, SampleCount = 2, SampleRateHz = 1000,
+                Format = SampleCodeFormat.Float64, LinearMaps = maps,
+                Float64Planes = new double[][] { new double[] { 4, -3 }, new double[] { 1, 2 } }
+            }) && ok;
+            var snap = store.CaptureSnapshot();
+            var resultMaps = new ChannelLinearMap[2];
+            var values = new double[][] { new double[8], new double[8] };
+            for (int ch = 0; ch < 2; ch++)
+                for (int i = 0; i < 8; i++) values[ch][i] = 12345;
+            ok = store.TryCopySynchronizedHardwareFrame(snap, 0, 7, resultMaps, values) && ok;
+            ok = ok && resultMaps[0].IsValid && !resultMaps[1].IsValid
+                && values[0][0] == 3 && values[0][5] == 9 && values[0][6] == -5;
+            for (int i = 1; i < 5; i++) ok = ok && double.IsNaN(values[0][i]);
+            for (int i = 0; i < 7; i++) ok = ok && double.IsNaN(values[1][i]);
+            ok = ok && values[0][7] == 12345 && values[1][7] == 12345;
+            store.Reset(true);
+            ok = !store.TryCopySynchronizedHardwareFrame(snap, 0, 7, resultMaps, values) && ok;
+            for (int ch = 0; ch < 2; ch++)
+            {
+                ok = ok && !resultMaps[ch].IsValid && values[ch][7] == 12345;
+                for (int i = 0; i < 7; i++) ok = ok && double.IsNaN(values[ch][i]);
+            }
+            SelfTest.Check(ok, "hardware frame copy overwrites all positions, preserves gaps and clears stale outputs");
         }
 
         private static void CheckFrozenRenderBoundary()

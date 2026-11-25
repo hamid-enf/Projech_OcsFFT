@@ -727,9 +727,12 @@ network or board, and writer-lock contention limit the result. It is not a
 comparison to mirror rendering or an end-to-end throughput claim.
 
 The separate `tools/StreamRateIntegrityProbe/check_index_wiring.py` lexical
-probe currently reports incomplete wiring both at this change's parent and in
-the working tree; this pre-existing failure was not diagnosed here. The new
-extracted guard test is not a substitute for that probe or a Windows test.
+probe previously reported incomplete wiring because its teardown call anchor
+predated the recorder and planar arguments. Some negative-control anchors also
+became ambiguous when record accounting added other uses of the same counters.
+The updated probe checks the current call and targets those mutations inside the
+stop summary: it passes with 22/22 negative controls detected. This is a
+lexical check, not a Windows runtime or device test.
 
 ### Experimental direct time cursor (same two opt-in flags)
 
@@ -754,3 +757,20 @@ matched); cursor gate/read elapsed mean 0.015 ms and maximum 1.299 ms. These
 include scheduling and writer-lock contention but use fake mirror/UI state and
 no WPF, network, disk or board. Core cursor/pair tests also refuse a faulted
 store. This does not establish latency bounds or end-to-end correctness.
+
+### Compatibility-copy microbenchmark
+
+The compatibility bridge remains in use. Its synchronized hardware-frame copy
+now initializes output buffers to NaN only when the snapshot is refused; the
+successful copy already writes every position, including gap/invalid NaNs. A
+core test exercises calibrated samples, a gap, nonfinite input, an invalid
+channel map, untouched buffer tails and clearing on stale snapshots.
+
+On Linux/CoreCLR 3.1, an isolated, uncontended Int16 two-channel copy of 356
+samples per channel, eight alternating runs per revision, had median combined
+throughput of 155.39 MS/s before and 171.20 MS/s after. See
+`tools/PlanarHardwareCopyBenchmark`. This does not include ingestion, allocation,
+other consumers, WPF, network, recording or hardware, and does not demonstrate
+an end-to-end improvement. A separate experiment replacing the measurement
+window's modulo operations did not improve the 4,000-sample median (68.98
+versus 67.13 MS/s, six alternating runs); that experiment was discarded.
