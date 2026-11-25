@@ -774,3 +774,32 @@ other consumers, WPF, network, recording or hardware, and does not demonstrate
 an end-to-end improvement. A separate experiment replacing the measurement
 window's modulo operations did not improve the 4,000-sample median (68.98
 versus 67.13 MS/s, six alternating runs); that experiment was discarded.
+
+### Experimental measurement boundary and timing guards
+
+`PlanarWindowMeasurements` is not wired into the live Scope readouts. It uses a
+separately defined edge/conditioning law, and must not replace the legacy meter
+until parity and lifecycle/mode coverage are established. Its new
+`TryMeasureWindow` API accepts an explicit frozen store boundary and an exact
+retained range. It checks the range before and after the multi-step read and
+refuses a foreign, reset, evicted, calibration-retired or faulted view. The
+caller must still supply a stable, correct display map, and success does not pin
+pages for future reads or certify estimated wire indices. A deterministic test
+forces a reset on a second thread after calculation but before the final check.
+
+The experimental timing extractor now scans the complete bounded tail and keeps
+recent crossings instead of stopping at the first 256. It refuses an old
+oscillation when the last detected rising edge is more than three mean periods
+behind the end. The bounded long-window pyramid descent also refuses stale
+edges, but can still conservatively return unavailable after its 32-crossing
+limit. This is not legacy-meter timing parity. In focused synthetic fixtures,
+the old code reported 10 Hz and 50% duty for both a 1,000-sample and a
+70,000-sample window whose early pulse had stopped; the new code returns
+unavailable. A waveform changing from period 4 to period 20 samples formerly
+returned 250 Hz from the early section and now returns 50 Hz at 1 kS/s.
+
+Scanning the full tail costs more in some cases. One uncontended Linux/CoreCLR
+3.1 microbenchmark over a 65,536-sample square wave measured mean wall time per
+measurement of 0.590 ms before and 1.025 ms after at four samples per period;
+these are single runs, not latency bounds, a WPF test or evidence of a live
+throughput gain. The compatibility drain and existing readouts are unchanged.

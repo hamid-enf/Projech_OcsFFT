@@ -317,6 +317,21 @@ namespace Enf.OcsFFT.Core.Acquisition
             }
         }
 
+        // Checks a specific part of a frozen boundary after a multi-step read.
+        // Pages are not pinned: a successful check is an observation at this
+        // instant, and does not keep them alive for a later read.
+        internal bool IsSnapshotRangeStillRetained(PlanarStoreSnapshot snapshot, long startG, long endG)
+        {
+            lock (_writeGate)
+            {
+                return startG >= 0 && endG >= startG
+                    && object.ReferenceEquals(snapshot.Owner, this) && snapshot.Generation == _generation
+                    && snapshot.IsSeeded && _seeded && _writeFault == null
+                    && startG >= snapshot.FirstValidG && startG >= _firstValidG
+                    && endG < snapshot.PublishedG && endG < _publishedG;
+            }
+        }
+
         /// <summary>
         /// Append a lockstep multi-channel PlanarFrameGroup onto the shared 64-bit timeline G.
         /// Updates raw planar pages, records wire holes as intervals, updates multi-level SIMD

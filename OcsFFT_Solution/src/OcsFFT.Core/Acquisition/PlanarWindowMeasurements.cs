@@ -44,13 +44,54 @@ namespace Enf.OcsFFT.Core.Acquisition
             ChannelLinearMap displayMap,
             bool bwLimitEnabled)
         {
-            PlanarMeasurementSnapshot snap = CreateEmpty();
             if (store == null || !displayMap.IsValid || planeChannel < 0 || planeChannel >= store.ChannelCount || windowEndG < windowStartG)
-            {
-                return snap;
-            }
-
+                return CreateEmpty();
             PlanarStoreSnapshot boundary = store.CaptureSnapshot();
+            if (windowStartG < boundary.FirstValidG) windowStartG = boundary.FirstValidG;
+            if (windowEndG >= boundary.PublishedG) windowEndG = boundary.PublishedG - 1L;
+            PlanarMeasurementSnapshot result;
+            return TryMeasureWindow(store, boundary, planeChannel, windowStartG, windowEndG,
+                displayMap, bwLimitEnabled, out result) ? result : CreateEmpty();
+        }
+
+        /// <summary>
+        /// Measure a fully retained range in a caller's frozen boundary. Pages
+        /// are not pinned: if reset, eviction, calibration retirement or a
+        /// write fault occurs during the multi-step measurement, refuse the
+        /// result. The caller owns the stability and provenance of displayMap.
+        /// A successful result is not a guarantee of later retention, exact
+        /// wire indices, legacy-meter parity or UI suitability.
+        /// </summary>
+        public static bool TryMeasureWindow(PlanarAcquisitionStore store, PlanarStoreSnapshot boundary,
+            int planeChannel, long windowStartG, long windowEndG, ChannelLinearMap displayMap,
+            bool bwLimitEnabled, out PlanarMeasurementSnapshot result)
+        {
+            return TryMeasureWindowCore(store, boundary, planeChannel, windowStartG, windowEndG,
+                displayMap, bwLimitEnabled, null, out result);
+        }
+
+        // Test seam forces a reset/eviction between the multi-step read and
+        // the final check; production callers always pass null.
+        internal static bool TryMeasureWindowCore(PlanarAcquisitionStore store, PlanarStoreSnapshot boundary,
+            int planeChannel, long windowStartG, long windowEndG, ChannelLinearMap displayMap,
+            bool bwLimitEnabled, Action beforeFinalValidation, out PlanarMeasurementSnapshot result)
+        {
+            result = CreateEmpty();
+            if (store == null || !displayMap.IsValid || planeChannel < 0 || planeChannel >= store.ChannelCount
+                || !store.IsSnapshotRangeStillRetained(boundary, windowStartG, windowEndG)) return false;
+            PlanarMeasurementSnapshot measured = MeasureWindowAtBoundary(store, boundary, planeChannel,
+                windowStartG, windowEndG, displayMap, bwLimitEnabled);
+            if (beforeFinalValidation != null) beforeFinalValidation();
+            if (!store.IsSnapshotRangeStillRetained(boundary, windowStartG, windowEndG)) return false;
+            result = measured;
+            return true;
+        }
+
+        private static PlanarMeasurementSnapshot MeasureWindowAtBoundary(PlanarAcquisitionStore store,
+            PlanarStoreSnapshot boundary, int planeChannel, long windowStartG, long windowEndG,
+            ChannelLinearMap displayMap, bool bwLimitEnabled)
+        {
+            PlanarMeasurementSnapshot snap = CreateEmpty();
             long firstValid = boundary.FirstValidG;
             long published = boundary.PublishedG;
             double fs = boundary.SampleRateHz;
@@ -274,13 +315,19 @@ namespace Enf.OcsFFT.Core.Acquisition
                 {
                     // Walk back to exact mid crossing in this monotonic transition
                     double cross = FindBackwardsMidCrossing(y, i, mid, true);
+                    // Keep recent edges, not the first 256 in the slice. A
+                    // high-frequency prefix must not hide a changed or stopped
+                    // signal at the live end of the window.
+                    if (rising.Count == MaxTrackedCrossings)
+                        rising.RemoveRange(0, MaxTrackedCrossings / 2);
                     rising.Add(cross);
                     state = 1;
-                    if (rising.Count >= MaxTrackedCrossings) break;
                 }
                 else if (state == 1 && cur <= armLow)
                 {
                     double cross = FindBackwardsMidCrossing(y, i, mid, false);
+                    if (falling.Count == MaxTrackedCrossings)
+                        falling.RemoveRange(0, MaxTrackedCrossings / 2);
                     falling.Add(cross);
                     state = -1;
                 }
@@ -299,6 +346,10 @@ namespace Enf.OcsFFT.Core.Acquisition
             }
 
             double avgPeriodSamples = totalSamplesSpan / cycles;
+            // Do not keep reporting an old oscillation after the input goes
+            // flat. As with the legacy live meter, require a recent edge.
+            if (y.Length - 1 - rising[rising.Count - 1] > 3.0 * avgPeriodSamples)
+                return false;
             snap.PeriodSeconds = avgPeriodSamples / fs;
             snap.FrequencyHz = fs / avgPeriodSamples;
 
@@ -481,6 +532,10 @@ namespace Enf.OcsFFT.Core.Acquisition
                 curB0++;
             }
 
+            // Reaching the bounded edge cap before the end leaves later
+            // edges and nonfinite samples unexamined. Such a partial scan
+            // cannot establish a current period or a continuous tail.
+            if (curB0 <= endB0) return;
             if (risingG.Count >= 2)
             {
                 double spanSamples = risingG[risingG.Count - 1] - risingG[0];
@@ -488,6 +543,11 @@ namespace Enf.OcsFFT.Core.Acquisition
                 if (spanSamples > 0.0)
                 {
                     double periodSamples = spanSamples / cyc;
+                    // The bounded descent can stop after 32 old crossings.
+                    // Refuse stale results rather than report an early burst
+                    // as if it still described the end of the window.
+                    if (windowEndG - risingG[risingG.Count - 1] > 3.0 * periodSamples)
+                        return;
                     snap.PeriodSeconds = periodSamples / fs;
                     snap.FrequencyHz = fs / periodSamples;
 

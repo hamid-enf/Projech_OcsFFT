@@ -56,6 +56,8 @@ namespace Enf.OcsFFT.Core
             CheckLargeGapRange();
             CheckGapCapacity();
             CheckMeasurementHonesty();
+            CheckPlanarMeasurementBoundaries();
+            CheckPlanarMeasurementTimingFreshness();
             CheckDeepRecordRoundTrip();
             CheckConcurrentRecorderClose();
             CheckSessionRecordFormats();
@@ -1027,6 +1029,105 @@ namespace Enf.OcsFFT.Core
             PlanarMeasurementSnapshot mixed = PlanarWindowMeasurements.MeasureWindow(mixedRate, 0, 0, 199, map, true);
             bw = bw && mixed.ConditionedWindowUnavailable && double.IsNaN(mixed.Rms);
             SelfTest.Check(bw, "BW-limited moments use conditioned samples or explicitly report unavailable long and mixed-rate windows");
+        }
+
+        private static void CheckPlanarMeasurementBoundaries()
+        {
+            var store = new PlanarAcquisitionStore(1, SampleCodeFormat.Int16, 65536, null);
+            var map = ChannelLinearMap.Identity(16);
+            bool ok = store.AppendFrameGroup(PulseFrame(0, 300, 1000));
+            var boundary = store.CaptureSnapshot();
+            store.AppendFrameGroup(PulseFrame(300, 300, 2000));
+            PlanarMeasurementSnapshot result;
+            ok = PlanarWindowMeasurements.TryMeasureWindow(store, boundary, 0, 0, 299, map, false, out result)
+                && result.HasData && result.ValidSamples == 300 && result.SampleRateHz == 1000
+                && Math.Abs(result.FrequencyHz - 10) < 0.001 && ok;
+            ok = !PlanarWindowMeasurements.TryMeasureWindow(store, boundary, 0, 0, 300, map, false, out result)
+                && !result.HasData && double.IsNaN(result.FrequencyHz) && ok;
+            var other = new PlanarAcquisitionStore(1, SampleCodeFormat.Int16, 65536, null);
+            other.AppendFrameGroup(PulseFrame(0, 300, 1000));
+            ok = !PlanarWindowMeasurements.TryMeasureWindow(other, boundary, 0, 0, 299, map, false, out result)
+                && !result.HasData && ok;
+            store.AppendFrameGroup(PulseFrame(600, 131072, 2000));
+            ok = !PlanarWindowMeasurements.TryMeasureWindow(store, boundary, 0, 0, 299, map, false, out result)
+                && !result.HasData && ok;
+            var beforeMapChange = store.CaptureSnapshot();
+            long mappedStart = beforeMapChange.PublishedG - 300;
+            var changedMap = map; changedMap.Slope = 2;
+            store.SetHardwareMap(0, changedMap);
+            ok = !PlanarWindowMeasurements.TryMeasureWindow(store, beforeMapChange, 0, mappedStart,
+                mappedStart + 299, map, false, out result) && !result.HasData && ok;
+            store.AppendFrameGroup(PulseFrame(beforeMapChange.PublishedG, 300, 2000));
+            var beforeReset = store.CaptureSnapshot();
+            long start = beforeReset.PublishedG - 300;
+            store.Reset(true);
+            store.AppendFrameGroup(PulseFrame(start, 300, 2000));
+            ok = !PlanarWindowMeasurements.TryMeasureWindow(store, beforeReset, 0, start, start + 299, map, false, out result)
+                && !result.HasData && ok;
+            var beforeFault = store.CaptureSnapshot();
+            store.TestBeforePublication = delegate { throw new InvalidOperationException("injected"); };
+            try { store.AppendFrameGroup(PulseFrame(start + 300, 1, 2000)); }
+            catch (InvalidOperationException) { }
+            store.TestBeforePublication = null;
+            ok = !PlanarWindowMeasurements.TryMeasureWindow(store, beforeFault, 0, start, start + 299, map, false, out result)
+                && !result.HasData && ok;
+            var racing = new PlanarAcquisitionStore(1, SampleCodeFormat.Int16, 65536, null);
+            racing.AppendFrameGroup(PulseFrame(0, 300, 1000));
+            var racingBoundary = racing.CaptureSnapshot();
+            bool writerDone = false;
+            Exception writerFault = null;
+            using (var readFinished = new ManualResetEvent(false))
+            using (var resetFinished = new ManualResetEvent(false))
+            {
+                var writer = new Thread(delegate()
+                {
+                    try
+                    {
+                        if (!readFinished.WaitOne(5000)) throw new InvalidOperationException("measurement test timed out");
+                        racing.Reset(true);
+                        racing.AppendFrameGroup(PulseFrame(0, 300, 2000));
+                    }
+                    catch (Exception ex) { writerFault = ex; }
+                    finally { resetFinished.Set(); }
+                });
+                writer.IsBackground = true;
+                writer.Start();
+                bool accepted = PlanarWindowMeasurements.TryMeasureWindowCore(racing, racingBoundary, 0, 0, 299,
+                    map, false, delegate { readFinished.Set(); writerDone = resetFinished.WaitOne(5000); }, out result);
+                bool joined = writer.Join(5000);
+                ok = ok && writerDone && joined && writerFault == null && !accepted
+                    && !result.HasData && double.IsNaN(result.FrequencyHz);
+            }
+            SelfTest.Check(ok, "planar measurement boundary rejects foreign, out-of-range, evicted, reset and faulted views, including reset during read");
+        }
+
+        private static void CheckPlanarMeasurementTimingFreshness()
+        {
+            var map = ChannelLinearMap.Identity(16);
+            var store = new PlanarAcquisitionStore(1, SampleCodeFormat.Int16, 131072, null);
+            var frame = PulseFrame(0, 1000, 1000);
+            for (int i = 350; i < frame.SampleCount; i++) frame.Int16Planes[0][i] = 1000;
+            store.AppendFrameGroup(frame);
+            var stopped = PlanarWindowMeasurements.MeasureWindow(store, 0, 0, 999, map, false);
+            bool ok = stopped.HasData && double.IsNaN(stopped.FrequencyHz) && double.IsNaN(stopped.DutyCyclePercent);
+            store.Reset(true);
+            frame = PulseFrame(0, 70000, 1000);
+            for (int i = 350; i < frame.SampleCount; i++) frame.Int16Planes[0][i] = 1000;
+            store.AppendFrameGroup(frame);
+            var stoppedLong = PlanarWindowMeasurements.MeasureWindow(store, 0, 0, 69999, map, false);
+            ok = ok && stoppedLong.HasData && double.IsNaN(stoppedLong.FrequencyHz)
+                && double.IsNaN(stoppedLong.DutyCyclePercent);
+            store.Reset(true);
+            frame = PulseFrame(0, 8192, 1000);
+            for (int i = 0; i < frame.SampleCount; i++)
+            {
+                int period = i < 1200 ? 4 : 20;
+                frame.Int16Planes[0][i] = (short)(i % period < period / 2 ? -1000 : 1000);
+            }
+            store.AppendFrameGroup(frame);
+            var changed = PlanarWindowMeasurements.MeasureWindow(store, 0, 0, 8191, map, false);
+            ok = ok && changed.HasData && Math.Abs(changed.FrequencyHz - 50) < 0.01;
+            SelfTest.Check(ok, "planar timing follows recent cycles and refuses stale short and long bursts");
         }
 
         private static void CheckPlanarCompatibilityTaps()
