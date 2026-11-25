@@ -926,6 +926,21 @@ namespace Enf.OcsFFT.Transport
         private readonly Dictionary<int, Stack<short[]>> _rawBufferPool =
             new Dictionary<int, Stack<short[]>>();
         private long _rawBufferPoolSamples;
+
+        // R283: keep ordered parsing off the conversion/callback execution path.
+        // The production UDP dispatcher is the sole normal producer; one
+        // consumer preserves frame, fault, FFT and EOS ordering.
+        private const int FrameOutputQueueCapacity = 8192;
+        private readonly bool _useFrameOutputQueue;
+        private readonly object _frameOutputGate = new object();
+        private readonly Queue<FrameOutputBatch> _frameOutputQueue =
+            new Queue<FrameOutputBatch>(FrameOutputQueueCapacity);
+        private Thread _frameOutputThread;
+        private bool _frameOutputStopRequested;
+        private bool _frameOutputInFlight;
+        private long _frameOutputQueueHighWater;
+        private long _hostFrameOutputCount, _hostFrameOutputTicks, _hostFrameOutputMaxTicks;
+        private long _hostFrameQueueWaitCount, _hostFrameQueueWaitTicks, _hostFrameQueueWaitMaxTicks;
         private const int MaxRawBufferPoolSamples = 1 << 20; // 2 MiB of signed 16-bit codes
         // R282: the command plane's serializer — two threads may now
         // command the same board (the UI's Configure/Stop and the FFT
@@ -1072,9 +1087,17 @@ namespace Enf.OcsFFT.Transport
         // the live SID until the optional archive caller observes the marker
         // (or a bounded timeout); notify only AFTER frame callbacks return.
         private EnfEndOfSession _publishedEndOfSession;
+        private EnfEndOfSession _parsedEndOfSession;
         public EnfEndOfSession LastEndOfSession
         {
             get { lock (_gate) return _publishedEndOfSession; }
+        }
+        // The reorder/recovery plane needs to know that the parser accepted
+        // EOS immediately; public LastEndOfSession remains a delivery fence
+        // and is published only after all preceding frame callbacks complete.
+        internal EnfEndOfSession ParsedEndOfSession
+        {
+            get { lock (_gate) return _parsedEndOfSession; }
         }
         // START has no known SID until its UDP control response is parsed.
         // Retain bounded, owned datagram copies until then and during ordered
@@ -1135,6 +1158,7 @@ namespace Enf.OcsFFT.Transport
             if (streamPlane == null) throw new ArgumentNullException("streamPlane");
             _command = commandPlane;
             _stream = streamPlane;
+            _useFrameOutputQueue = streamPlane is UdpDatagramSource;
             _options = options ?? new EnfDeviceOptions();
         }
 
@@ -1591,6 +1615,10 @@ namespace Enf.OcsFFT.Transport
             lock (_gate) { _datagramsReceived = 0; _bytesReceived = 0; }   // armed before the socket exists
             try
             {
+                // R283: the output consumer must be alive before the UDP
+                // dispatcher can deliver the first parsed sample frame.
+                StartFrameOutputWorker();
+
                 // R31/V2 S1-13: Start lives INSIDE the try — a bind
                 // failure must reach the catch's cleanup (stream stop +
                 // command close). The old shape ran Start before the try:
@@ -2738,6 +2766,7 @@ namespace Enf.OcsFFT.Transport
                 // START is attempted, an older response cannot describe it.
                 LastFinals = default(EnfSessionFinals); // START epoch
                 _publishedEndOfSession = null;
+                _parsedEndOfSession = null;
                 _lastPreferPackedRaw = preferPackedRaw;
                 _packedRawActive = false;
                 if (preferPackedRaw && _config != null && _config.Transfer == EnfProtocol.TmRaw)
@@ -3108,6 +3137,14 @@ namespace Enf.OcsFFT.Transport
                     if (_state == DeviceState.Streaming || _state == DeviceState.Armed)
                         _state = DeviceState.Idle;
                 }
+                // Recovery/replay is retired before the output barrier so no
+                // late repair can enqueue a frame after the archive verdict.
+                StopOrderedRecovery();
+                if (!WaitForFramePipelineIdle(5000))
+                {
+                    lock (_gate) { _wireAxisEstimated = true; }
+                    Enf.OcsFFT.Core.Log.Warn("ENF frame-output pipeline did not drain within 5 s after STOP; host delivery is unconfirmed.");
+                }
                 if (LastFinals.WideValid)
                 {
                     ulong txDrop = LastFinals.Dropped64 >= LastFinals.DmaOverruns64
@@ -3243,6 +3280,9 @@ namespace Enf.OcsFFT.Transport
                     // a dead link at close is not worth masking the state over
                 }
                 _stream.Stop();
+                StopOrderedRecovery();
+                if (!WaitForFramePipelineIdle(5000))
+                    Enf.OcsFFT.Core.Log.Warn("ENF frame-output pipeline did not drain within 5 s during Close; queued host output remains unconfirmed.");
                 UdpDatagramSource ingressDiagnostics = _stream as UdpDatagramSource;
                 if (ingressDiagnostics != null)
                 {
@@ -3294,7 +3334,11 @@ namespace Enf.OcsFFT.Transport
             }
         }
 
-        public void Dispose() { Close(); }
+        public void Dispose()
+        {
+            Close();
+            StopFrameOutputWorker();
+        }
 
         // ------------------------------------------------------------------
         // The stream plane
@@ -3423,6 +3467,13 @@ namespace Enf.OcsFFT.Transport
             Interlocked.Exchange(ref _hostEmitFrameMaxTicks, 0);
             Interlocked.Exchange(ref _hostFramesEmitted, 0);
             Interlocked.Exchange(ref _hostSamplesPerChannel, 0);
+            Interlocked.Exchange(ref _hostFrameOutputCount, 0);
+            Interlocked.Exchange(ref _hostFrameOutputTicks, 0);
+            Interlocked.Exchange(ref _hostFrameOutputMaxTicks, 0);
+            Interlocked.Exchange(ref _hostFrameQueueWaitCount, 0);
+            Interlocked.Exchange(ref _hostFrameQueueWaitTicks, 0);
+            Interlocked.Exchange(ref _hostFrameQueueWaitMaxTicks, 0);
+            Interlocked.Exchange(ref _frameOutputQueueHighWater, 0);
             Volatile.Write(ref _hostProfileActive, 1);
         }
 
@@ -3488,7 +3539,16 @@ namespace Enf.OcsFFT.Transport
                 + "; " + FormatHostTiming("device_stream_source_OnFrame",
                     Interlocked.Read(ref _hostTapCallbackCount),
                     Interlocked.Read(ref _hostTapCallbackTicks),
-                    Interlocked.Read(ref _hostTapCallbackMaxTicks));
+                    Interlocked.Read(ref _hostTapCallbackMaxTicks))
+                + "; " + FormatHostTiming("frame_output",
+                    Interlocked.Read(ref _hostFrameOutputCount),
+                    Interlocked.Read(ref _hostFrameOutputTicks),
+                    Interlocked.Read(ref _hostFrameOutputMaxTicks))
+                + "; " + FormatHostTiming("frame_queue_wait",
+                    Interlocked.Read(ref _hostFrameQueueWaitCount),
+                    Interlocked.Read(ref _hostFrameQueueWaitTicks),
+                    Interlocked.Read(ref _hostFrameQueueWaitMaxTicks))
+                + "; frame_queue_high=" + Interlocked.Read(ref _frameOutputQueueHighWater);
         }
 
         private static void ClearStartupParserOutputs(EnfStreamParser parser)
@@ -3503,6 +3563,255 @@ namespace Enf.OcsFFT.Transport
             parser.SumWindows.Clear();
             parser.SumWindowsByChannel.Clear();
             parser.Samples.Clear();
+        }
+
+        private void StartFrameOutputWorker()
+        {
+            if (!_useFrameOutputQueue) return;
+            lock (_frameOutputGate)
+            {
+                if (_frameOutputThread != null && _frameOutputThread.IsAlive)
+                {
+                    _frameOutputStopRequested = false;
+                    Monitor.PulseAll(_frameOutputGate);
+                    return;
+                }
+                _frameOutputStopRequested = false;
+                Thread worker = new Thread(FrameOutputLoop);
+                worker.IsBackground = true;
+                worker.Name = "ENF frame output";
+                _frameOutputThread = worker;
+                worker.Start();
+            }
+        }
+
+        private void StopFrameOutputWorker()
+        {
+            if (!_useFrameOutputQueue) return;
+            if (!WaitForFramePipelineIdle(5000))
+            {
+                Enf.OcsFFT.Core.Log.Warn("ENF frame-output worker was kept alive because ingress/output did not reach an idle fence.");
+                return;
+            }
+            Thread worker;
+            lock (_frameOutputGate)
+            {
+                worker = _frameOutputThread;
+                if (worker == null) return;
+                _frameOutputStopRequested = true;
+                Monitor.PulseAll(_frameOutputGate);
+            }
+            if (worker != Thread.CurrentThread && !worker.Join(5000))
+                Enf.OcsFFT.Core.Log.Warn("ENF frame-output worker did not stop within 5 s; it remains a background worker.");
+        }
+
+        private bool WaitForFramePipelineIdle(int timeoutMs)
+        {
+            if (!_useFrameOutputQueue) return true;
+            if (timeoutMs < 0) timeoutMs = 0;
+            System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
+            UdpDatagramSource ingress = _stream as UdpDatagramSource;
+            while (true)
+            {
+                bool ingressIdle = ingress == null || ingress.DispatchQueueDepth == 0;
+                lock (_frameOutputGate)
+                {
+                    bool outputIdle = _frameOutputQueue.Count == 0 && !_frameOutputInFlight;
+                    if (ingressIdle && outputIdle
+                        && (ingress == null || ingress.DispatchQueueDepth == 0))
+                        return true;
+                    long remaining = timeoutMs - clock.ElapsedMilliseconds;
+                    if (remaining <= 0) return false;
+                    Monitor.Wait(_frameOutputGate, (int)Math.Min(10L, remaining));
+                }
+            }
+        }
+
+        private void DeliverFrameOutputBatch(FrameOutputBatch batch)
+        {
+            if (!_useFrameOutputQueue)
+            {
+                ProcessFrameOutputBatch(batch);
+                return;
+            }
+
+            long waitStart = 0;
+            bool waited = false;
+            lock (_frameOutputGate)
+            {
+                while (_frameOutputQueue.Count >= FrameOutputQueueCapacity
+                    && !_frameOutputStopRequested
+                    && _frameOutputThread != null && _frameOutputThread.IsAlive)
+                {
+                    if (!waited)
+                    {
+                        waitStart = System.Diagnostics.Stopwatch.GetTimestamp();
+                        waited = true;
+                    }
+                    Monitor.Wait(_frameOutputGate);
+                }
+
+                if (_frameOutputStopRequested || _frameOutputThread == null
+                    || !_frameOutputThread.IsAlive)
+                {
+                    if (batch.Frames != null)
+                    {
+                        foreach (PendingFrame frame in batch.Frames)
+                            ReturnRawFrameBuffers(frame);
+                    }
+                    throw new InvalidOperationException("ENF frame-output worker is not accepting batches.");
+                }
+
+                _frameOutputQueue.Enqueue(batch);
+                long depth = _frameOutputQueue.Count;
+                long prior = Interlocked.Read(ref _frameOutputQueueHighWater);
+                if (depth > prior) Interlocked.Exchange(ref _frameOutputQueueHighWater, depth);
+                Monitor.PulseAll(_frameOutputGate);
+            }
+
+            if (waited)
+            {
+                long elapsed = System.Diagnostics.Stopwatch.GetTimestamp() - waitStart;
+                RecordHostTiming(ref _hostFrameQueueWaitCount, ref _hostFrameQueueWaitTicks,
+                    ref _hostFrameQueueWaitMaxTicks, elapsed);
+            }
+        }
+
+        private void FrameOutputLoop()
+        {
+            try
+            {
+                while (true)
+                {
+                    FrameOutputBatch batch;
+                    lock (_frameOutputGate)
+                    {
+                        while (_frameOutputQueue.Count == 0 && !_frameOutputStopRequested)
+                            Monitor.Wait(_frameOutputGate);
+                        if (_frameOutputQueue.Count == 0 && _frameOutputStopRequested)
+                            break;
+                        batch = _frameOutputQueue.Dequeue();
+                        _frameOutputInFlight = true;
+                        Monitor.PulseAll(_frameOutputGate);
+                    }
+
+                    long outputStart = Volatile.Read(ref _hostProfileActive) != 0
+                        ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+                    try
+                    {
+                        ProcessFrameOutputBatch(batch);
+                    }
+                    catch (Exception ex)
+                    {
+                        RecordFrameOutputFault(ex);
+                    }
+                    finally
+                    {
+                        if (outputStart != 0)
+                            RecordHostTiming(ref _hostFrameOutputCount, ref _hostFrameOutputTicks,
+                                ref _hostFrameOutputMaxTicks,
+                                System.Diagnostics.Stopwatch.GetTimestamp() - outputStart);
+                        lock (_frameOutputGate)
+                        {
+                            _frameOutputInFlight = false;
+                            Monitor.PulseAll(_frameOutputGate);
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                RecordFrameOutputFault(ex);
+            }
+            finally
+            {
+                lock (_frameOutputGate)
+                {
+                    if (object.ReferenceEquals(_frameOutputThread, Thread.CurrentThread))
+                        _frameOutputThread = null;
+                    _frameOutputInFlight = false;
+                    Monitor.PulseAll(_frameOutputGate);
+                }
+            }
+        }
+
+        private void RecordFrameOutputFault(Exception ex)
+        {
+            lock (_gate) { _wireAxisEstimated = true; }
+            FireError("ENF host frame-output stage failed; delivery continuity is unknown. " + ex.Message, ex);
+            Enf.OcsFFT.Core.Log.Error("ENF frame-output stage fault; acquisition integrity is unconfirmed.", ex);
+        }
+
+        private void ProcessFrameOutputBatch(FrameOutputBatch batch)
+        {
+            if (batch.Frames != null)
+            {
+                foreach (PendingFrame frame in batch.Frames)
+                {
+                    try { EmitFrame(frame); }
+                    catch (Exception ex) { RecordFrameOutputFault(ex); }
+                    finally { ReturnRawFrameBuffers(frame); }
+                }
+            }
+
+            if (batch.RunIntegrityFault != null)
+            {
+                Action<string> observer = RunIntegrityFaultObserved;
+                if (observer != null)
+                {
+                    foreach (Action<string> callback in observer.GetInvocationList())
+                    {
+                        try { callback(batch.RunIntegrityFault); }
+                        catch (Exception ex)
+                        {
+                            Enf.OcsFFT.Core.Log.Error("Run-integrity observer fault; the run remains incomplete.", ex);
+                        }
+                    }
+                }
+            }
+            if (batch.FftEvents != null)
+            {
+                EventHandler<EnfFftResultsEventArgs> fftHandler = FftResultsReceived;
+                if (fftHandler != null)
+                {
+                    foreach (EnfFftResults fft in batch.FftEvents)
+                    {
+                        try { fftHandler(this, new EnfFftResultsEventArgs(fft)); }
+                        catch (Exception ex)
+                        {
+                            FireError("FftResultsReceived consumer failed: " + ex.Message, ex);
+                        }
+                    }
+                }
+            }
+            if (batch.HasEndOfSession)
+            {
+                EnfEndOfSession eos = batch.EndOfSession;
+                Action<EnfEndOfSession> eosHandler = EndOfSessionReceived;
+                if (eosHandler != null)
+                {
+                    try { eosHandler(eos); }
+                    catch (Exception ex)
+                    {
+                        FireError("EndOfSessionReceived consumer failed: " + ex.Message, ex);
+                    }
+                }
+                if (batch.EndOfSessionForLiveSid)
+                {
+                    lock (_gate)
+                    {
+                        if (_sid == eos.Sid && _state == DeviceState.Streaming)
+                        {
+                            _publishedEndOfSession = eos;
+                            Monitor.PulseAll(_gate);
+                        }
+                    }
+                }
+                if (batch.WireTap != null && batch.WireTap.Length != 0)
+                    PublishWireLine(batch.WireTap, batch.EndOfSessionWireLine);
+            }
+            if (batch.GapWireLine != null && batch.WireTap != null && batch.WireTap.Length != 0)
+                PublishWireLine(batch.WireTap, batch.GapWireLine);
         }
 
         private void OnDatagram(byte[] dgram, int length)
@@ -3760,6 +4069,7 @@ namespace Enf.OcsFFT.Transport
                     if (_parser.EndOfSession != null)
                     {
                         eos = _parser.EndOfSession;
+                        _parsedEndOfSession = eos;
                         _parser.EndOfSession = null;
                         eosForLiveSid = live && eos.Sid == _sid;
                         if (eosForLiveSid && eos.CapacityStopped && !_runIntegrityFaultAnnounced)
@@ -4042,82 +4352,23 @@ namespace Enf.OcsFFT.Transport
             if (timestampWireLine != null && wireTap.Length != 0) PublishWireLine(wireTap, timestampWireLine);
             if (fractionalGapWireLine != null && wireTap.Length != 0) PublishWireLine(wireTap, fractionalGapWireLine);
             if (indexFaultMessage != null) PublishError(indexFaultMessage, null);
-            if (frames != null)
+            bool hasFrameOutput = (frames != null && frames.Count != 0)
+                || runIntegrityFault != null || fftEvents != null
+                || eos != null || gapWireLine != null;
+            if (hasFrameOutput)
             {
-                foreach (PendingFrame frame in frames)
+                DeliverFrameOutputBatch(new FrameOutputBatch
                 {
-                    try { EmitFrame(frame); }
-                    finally { ReturnRawFrameBuffers(frame); }
-                }
-            }
-            if (runIntegrityFault != null)
-            {
-                Action<string> observer = RunIntegrityFaultObserved;
-                if (observer != null)
-                {
-                    foreach (Action<string> callback in observer.GetInvocationList())
-                    {
-                        try { callback(runIntegrityFault); }
-                        catch (Exception ex)
-                        {
-                            Enf.OcsFFT.Core.Log.Error("Run-integrity observer fault; the run remains incomplete.", ex);
-                        }
-                    }
-                }
-            }
-            if (fftEvents != null)
-            {
-                EventHandler<EnfFftResultsEventArgs> fftHandler = FftResultsReceived;
-                if (fftHandler != null)
-                {
-                    foreach (EnfFftResults fft in fftEvents)
-                    {
-                        try { fftHandler(this, new EnfFftResultsEventArgs(fft)); }
-                        catch (Exception ex)
-                        {
-                            FireError("FftResultsReceived consumer failed: "
-                                + ex.Message, ex);
-                        }
-                    }
-                }
-            }
-            if (eos != null)
-            {
-                // GPT-F03: surface the board's session truth — the event
-                // beside the frames, and the reconcile line on the wire
-                // (the old shape never read the chunk at all).
-                Action<EnfEndOfSession> eosHandler = EndOfSessionReceived;
-                if (eosHandler != null)
-                {
-                    try { eosHandler(eos); }
-                    catch (Exception ex)
-                    {
-                        FireError("EndOfSessionReceived consumer failed: "
-                            + ex.Message, ex);
-                    }
-                }
-                // STOP may now retire the live SID. Publish only after all
-                // callbacks for this accepted marker (and preceding frames
-                // in this datagram) have returned. Never treat a prior SID's
-                // stray EOS as this run's terminal boundary.
-                if (eosForLiveSid)
-                {
-                    lock (_gate)
-                    {
-                        if (_sid == eos.Sid && _state == DeviceState.Streaming)
-                        {
-                            _publishedEndOfSession = eos;
-                            Monitor.PulseAll(_gate);
-                        }
-                    }
-                }
-                if (wireTap.Length != 0) PublishWireLine(wireTap, eosWireLine);
-            }
-            if (gapWireLine != null && wireTap.Length != 0)
-            {
-                // GPT-F01: the hole's naming — one line per hole, the same
-                // wire the console already reads.
-                PublishWireLine(wireTap, gapWireLine);
+                    Frames = frames,
+                    RunIntegrityFault = runIntegrityFault,
+                    FftEvents = fftEvents,
+                    EndOfSession = eos,
+                    HasEndOfSession = eos != null,
+                    EndOfSessionForLiveSid = eosForLiveSid,
+                    EndOfSessionWireLine = eosWireLine,
+                    GapWireLine = gapWireLine,
+                    WireTap = wireTap
+                });
             }
         }
 
@@ -5650,6 +5901,19 @@ namespace Enf.OcsFFT.Transport
                 _reapplyingDacCal = false;
             }
             return pushed;
+        }
+
+        private struct FrameOutputBatch
+        {
+            public List<PendingFrame> Frames;
+            public string RunIntegrityFault;
+            public List<EnfFftResults> FftEvents;
+            public EnfEndOfSession EndOfSession;
+            public bool HasEndOfSession;
+            public bool EndOfSessionForLiveSid;
+            public string EndOfSessionWireLine;
+            public string GapWireLine;
+            public Action<string>[] WireTap;
         }
 
         private struct PendingFrame
