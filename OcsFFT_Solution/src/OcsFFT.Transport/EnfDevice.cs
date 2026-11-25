@@ -1378,7 +1378,53 @@ namespace Enf.OcsFFT.Transport
             }
         }
 
-        private readonly object _dataHandlerGate = new object();
+        // Reuse is allowed only for the internal DeviceStreamSource callbacks:
+        // they synchronously copy each channel into their own rings/recorders.
+        // Any other subscriber keeps the original owned-per-event arrays.
+        private int _tapFrameWorkspaceBusy;
+        private LiveTapFrameWorkspace _tapFrameWorkspace;
+
+        private sealed class LiveTapFrameWorkspace
+        {
+            private DeviceChannelData[] _channels = new DeviceChannelData[0];
+            private double[][] _analog = new double[0][];
+            public readonly DeviceFrame Frame;
+            public readonly DeviceDataEventArgs Args;
+
+            public LiveTapFrameWorkspace()
+            {
+                Frame = new DeviceFrame();
+                Args = new DeviceDataEventArgs(Frame);
+            }
+
+            public void Prepare(DeviceChannel[] channels, long firstSampleIndex,
+                bool sampleIndexEstimated, double sampleRateHz)
+            {
+                if (_channels.Length != channels.Length)
+                {
+                    _channels = new DeviceChannelData[channels.Length];
+                    _analog = new double[channels.Length][];
+                }
+                Frame.FirstSampleIndex = firstSampleIndex;
+                Frame.SampleIndexEstimated = sampleIndexEstimated;
+                Frame.SampleRateHz = sampleRateHz;
+                Frame.Channels.Clear();
+            }
+
+            public DeviceChannelData GetChannel(int index)
+            {
+                if (_channels[index] == null) _channels[index] = new DeviceChannelData();
+                return _channels[index];
+            }
+
+            public double[] GetAnalog(int index, int length)
+            {
+                if (_analog[index] == null || _analog[index].Length != length)
+                    _analog[index] = new double[length];
+                return _analog[index];
+            }
+        }
+
         private EventHandler<DeviceDataEventArgs> _dataHandlers;
         private volatile EventHandler<DeviceDataEventArgs>[] _dataHandlerSnapshot = new EventHandler<DeviceDataEventArgs>[0];
         private long _dataHandlerFaults;
@@ -4205,28 +4251,58 @@ namespace Enf.OcsFFT.Transport
                 ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
             AcquisitionRequest request = _request;
             if (request == null || pending.Channels == null) return;
-            var deviceFrame = new DeviceFrame
+            EventHandler<DeviceDataEventArgs>[] handlers = _dataHandlerSnapshot;
+            bool tapOnly = handlers.Length > 0;
+            for (int i = 0; i < handlers.Length && tapOnly; i++)
             {
-                FirstSampleIndex = pending.FirstSampleIndex,
-                SampleIndexEstimated = pending.SampleIndexEstimated,
-                // R19/V2 S2-01 (the wire-grid law, the audit's P1): the
-                // frame's own grid is the EFFECTIVE stream — the resolved
-                // echo rate for RAW, rate/K for AVG/RMS/SUM/SKIP, 2*rate/K
-                // for MINMAX (both extremes join the stream). The old
-                // request-rate stamp made every _sources[ch].SampleRateHz
-                // reader (EdgeStreamTrigger, BuildAdvancedTrigger, the
-                // history entries, the session saves, SignalLab playback)
-                // lie by K — or K/2 — in the aggregated modes, and by the
-                // ladder delta off-ladder (110 kHz asked, 109 991 actual).
-                // EffectiveSampleRateHz is the echo-verified property set
-                // at Configure — the SAME law the taps' provenance header
-                // already carries (GPT-F05); the ternary's fall-back only
-                // covers a frame emitted before any Configure (loopback
-                // harnesses).
-                SampleRateHz = EffectiveSampleRateHz > 0
-                    ? EffectiveSampleRateHz
-                    : request.SampleRateHz
-            };
+                tapOnly = handlers[i].Method.Name == "OnFrame"
+                    && handlers[i].Target is DeviceStreamSource;
+            }
+            bool reuseWorkspace = tapOnly
+                && Interlocked.CompareExchange(ref _tapFrameWorkspaceBusy, 1, 0) == 0;
+            try
+            {
+                LiveTapFrameWorkspace workspace = null;
+                if (reuseWorkspace)
+                {
+                    workspace = _tapFrameWorkspace;
+                    if (workspace == null)
+                    {
+                        workspace = new LiveTapFrameWorkspace();
+                        _tapFrameWorkspace = workspace;
+                    }
+                }
+                EmitFrameCore(pending, request, handlers, workspace, emitFrameStartTicks);
+            }
+            finally
+            {
+                if (reuseWorkspace) Volatile.Write(ref _tapFrameWorkspaceBusy, 0);
+            }
+        }
+
+        private void EmitFrameCore(PendingFrame pending, AcquisitionRequest request,
+            EventHandler<DeviceDataEventArgs>[] handlers, LiveTapFrameWorkspace workspace,
+            long emitFrameStartTicks)
+        {
+            double frameSampleRateHz = EffectiveSampleRateHz > 0
+                ? EffectiveSampleRateHz : request.SampleRateHz;
+            DeviceFrame deviceFrame;
+            if (workspace != null)
+            {
+                workspace.Prepare(pending.Channels, pending.FirstSampleIndex,
+                    pending.SampleIndexEstimated, frameSampleRateHz);
+                deviceFrame = workspace.Frame;
+            }
+            else
+            {
+                deviceFrame = new DeviceFrame
+                {
+                    FirstSampleIndex = pending.FirstSampleIndex,
+                    SampleIndexEstimated = pending.SampleIndexEstimated,
+                    // The frame's own grid is the effective stream rate.
+                    SampleRateHz = frameSampleRateHz
+                };
+            }
             // The optional archival handoff observes the ORIGINAL signed
             // codes, before volts, trim, engineering units, acquire-mode
             // processing or any chart min/max. SUM/SKIP/AVG/MINMAX are not
@@ -4270,7 +4346,9 @@ namespace Enf.OcsFFT.Transport
                 int[] sums = pending.SumChannels != null ? pending.SumChannels[c] : null;
                 short[] raw = sums == null ? pending.RawChannels[c] : null;
                 int length = sums != null ? sums.Length : raw.Length;
-                double[] analog = new double[length];
+                double[] analog = workspace == null
+                    ? new double[length]
+                    : workspace.GetAnalog(c, length);
                 SensorProfile profile = channel.Profile;
 
                 // Freeze every mutable conversion coefficient once per frame.
@@ -4536,12 +4614,14 @@ namespace Enf.OcsFFT.Transport
                             + (invalidConversion ? "INVALID_COEFFICIENT_OR_NONFINITE" : ""));
                     }
                 }
-                deviceFrame.Channels.Add(new DeviceChannelData
-                {
-                    ChannelId = channel.Id,
-                    Unit = profileUnit,
-                    Analog = analog
-                });
+                DeviceChannelData channelData = workspace == null
+                    ? new DeviceChannelData() : workspace.GetChannel(c);
+                channelData.ChannelId = channel.Id;
+                channelData.Unit = profileUnit;
+                channelData.LaneCount = 0;
+                channelData.Analog = analog;
+                channelData.Digital = null;
+                deviceFrame.Channels.Add(channelData);
             }
             if (conversionStartTicks != 0)
             {
@@ -4552,10 +4632,10 @@ namespace Enf.OcsFFT.Transport
                 if (deviceFrame.Channels.Count > 0 && deviceFrame.Channels[0].Analog != null)
                     Interlocked.Add(ref _hostSamplesPerChannel, deviceFrame.Channels[0].Analog.Length);
             }
-            EventHandler<DeviceDataEventArgs>[] handlers = _dataHandlerSnapshot;
             if (handlers.Length != 0)
             {
-                var args = new DeviceDataEventArgs(deviceFrame);
+                DeviceDataEventArgs args = workspace == null
+                    ? new DeviceDataEventArgs(deviceFrame) : workspace.Args;
                 Exception first = null;
                 for (int i = 0; i < handlers.Length; i++)
                 {
