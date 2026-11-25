@@ -3694,7 +3694,8 @@ namespace Enf.OcsFFT.Transport
                 bool ingressIdle = ingress == null || ingress.DispatchQueueDepth == 0;
                 lock (_frameOutputGate)
                 {
-                    bool outputIdle = _frameOutputQueue.Count == 0 && !_frameOutputInFlight;
+                    bool outputIdle = _frameOutputQueue.Count == 0
+                        && !_frameOutputInFlight && _frameOutputOutstandingBytes == 0;
                     if (ingressIdle && outputIdle
                         && (ingress == null || ingress.DispatchQueueDepth == 0))
                         return true;
