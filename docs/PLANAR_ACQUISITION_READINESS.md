@@ -902,3 +902,33 @@ counter. The per-run high-water mark and maximum dispatch callback are
 run-wide, not necessarily simultaneous with a particular dseq jump. See
 `tools/PlanarApproximateRecordProbe/README.md` for the synthetic repro and
 `docs/UDP_RECEIVE_DIAGNOSTICS.md` for optional Windows counter snapshots.
+
+### Subsequent 3 MS/s/channel hardware report
+
+The later R282.682 run (62.03 s) reported 3,433 dseq positions skipped at
+accepted forward jumps; all were reported in the first five census intervals.
+The user changed the timebase during that period, so the initial display load,
+startup, and the timebase changes are confounded. They do not prove causation.
+The previous 53.37 s run reported 929 skipped positions; different durations
+and settings make these two runs insufficient for a controlled comparison.
+
+The later run reported board produced=sent=187,433,485, dropped=0, and host
+UDP rx=queued=dispatched=477,245, qdrop=0, rxerr=0; parser garbage=0. The
+host receive-buffer capacity was 16,777,216 bytes. Those counters do not show
+whether every sent packet was delivered to the socket. The planar session
+reported rejected=0, compatibility-rejected=0 and faults=0, so the oversized
+synthetic compatibility failure above was not observed in this report. Axis
+positions were estimated; the ENFDEEP2 file contained 372,187,126 channel
+samples and was explicitly INCOMPLETE, even with recorder drops/faults and
+accounting delta at zero, and STOP/EOS observed. The 66 tap/record holes and
+2,679,712 tap gap samples are derived on the uncertain grid, not an
+independent physical-loss measurement. Neither the recorder nor UI confirms
+the missing physical tail.
+
+The Scope's per-census wire warning previously called its count "gap(s) this
+second" and listed a host stall or link as the cause. The parser actually
+sums skipped dseq positions on accepted forward jumps, not gap events; census
+intervals can also exceed one second. The warning now states these limits and
+keeps the origin and physical sample loss unknown. Its wording does not alter
+sequence accounting. The test in `tools/WireGapWarningProbe` is a structural
+check, not a WPF or network runtime test.

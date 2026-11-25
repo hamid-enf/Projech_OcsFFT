@@ -19290,14 +19290,15 @@ namespace Enf.OcsFFT.App.Views
                         // must be on the record when it dies)
                         + " mem=" + (Enf.OcsFFT.Core.ProcessMemory.PrivateBytes() >> 20).ToString(CultureInfo.InvariantCulture)
                         + "/" + (Enf.OcsFFT.Core.ProcessMemory.ManagedHeapBytes() >> 20).ToString(CultureInfo.InvariantCulture) + "MB";
-                    // R282at-B8 (agent 3's wire): a second that GAINED dseq
-                    // gaps says so at WARN — the census row counts, the WARN
-                    // is the prominence (his B7 run: 28 gaps clustered in
-                    // two stalled seconds, ~12,045 samples/ch each)
+                    // The parser sums skipped sequence positions, not the
+                    // number of gap events or physical samples. A census
+                    // interval can be longer than one second; its own cint
+                    // appears in the following row. Do not attribute the
+                    // sequence anomaly to a particular loss boundary.
                     if (wireGaps > _censusWireGapBase)
                     {
                         Log.Warn("wire gap burst — " + (wireGaps - _censusWireGapBase).ToString(CultureInfo.InvariantCulture)
-                            + " new dseq gap(s) this second (the host receive path under a stall, or the link; the census row carries the second's own fmax)");
+                            + " dseq position(s) skipped at accepted forward jumps during the census interval; cause and physical sample loss unknown (late or rejected datagrams may contribute)");
                     }
                     _censusWireGapBase = wireGaps;
                     // R282: the rx= bases advance with the second (the
