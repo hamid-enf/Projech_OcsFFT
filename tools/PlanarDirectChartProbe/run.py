@@ -65,12 +65,15 @@ def main():
     if vertical_guards(scope.replace('if (_running) _planarDirectSettings = null;', '', 2)):
         raise ValueError('vertical-retirement mutation survived')
     print('PASS: opt-in wiring and fallback static guards, with negative controls (not WPF)', flush=True)
-    gate_methods = '\n'.join(method(scope, s) for s in ('private bool TryRenderDirectPlanarWindow(', 'private void SetPlanarDirectDisplayState(', 'private bool DirectPlanarStateNeedsRefresh(', 'private bool TrySnapshotDirectPlanarXy(', 'private bool HasDeviceIndexIntegrityAnomaly('))
+    gate_methods = '\n'.join(method(scope, s) for s in ('private bool TryRenderDirectPlanarWindow(', 'private void SetPlanarDirectDisplayState(', 'private bool DirectPlanarStateNeedsRefresh(', 'private bool TrySnapshotDirectPlanarXy(', 'private bool HasDeviceIndexIntegrityAnomaly(', 'private bool TryGetDirectPlanarCursorValue(', 'private bool TryGetLiveCursorValue('))
     gate_source = out / 'scope_gate_harness.cs'
     gate_source.write_text((ROOT / 'tools/PlanarDirectChartProbe/GateTests.cs').read_text().replace('// INSERT_GATE_METHODS', gate_methods))
     xy_source = out / 'xy_harness.cs'
     xy_source.write_text((ROOT / 'tools/PlanarDirectChartProbe/XyTests.cs').read_text().replace(
-        '// INSERT_XY_CHART_METHOD', method(chart, 'public bool TryGetDirectPlanarXyWindow(')))
+        '// INSERT_XY_CHART_METHOD', method(chart, 'public bool TryGetDirectPlanarXyWindow(') + '\n' + method(chart, 'public bool TryGetDirectPlanarCursorEndpoints(')))
+    cursor_readout = method(scope, 'private void UpdateCursorReadout(')
+    if 'TryGetLiveCursorValue(ch, _cursorTimeA' not in cursor_readout or 'TryGetLiveCursorValue(ch, _cursorTimeB' not in cursor_readout:
+        raise ValueError('direct cursor readout wiring missing')
     xy_render = method(scope, 'private void RenderXy(')
     def xy_wiring(text):
         return ('bool directXy = TrySnapshotDirectPlanarXy(' in text

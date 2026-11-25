@@ -11116,7 +11116,7 @@ namespace Enf.OcsFFT.App.Views
                                     if (directRequested)
                                     {
                                         Log.Warn("Experimental direct planar chart requested. Only unchanged passthrough RAW Sample mode is eligible; "
-                                            + "legacy drain, cursors, measurements, analysis and recording remain active. "
+                                            + "legacy drain, cursor fallback, measurements, analysis and recording remain active. "
                                             + "Fallback to the mirror applies when guards fail. No performance or physical alignment guarantee.");
                                         if (ConfigHint != null) ConfigHint.Text = CombineStopAccountingHint(ConfigHint.Text,
                                             "Experimental direct chart requested; unsupported settings use mirror. Other consumers still use the compatibility path.");
@@ -15420,7 +15420,7 @@ namespace Enf.OcsFFT.App.Views
             if (!_planarDirectRequested || _planarDirectActive == active) return;
             _planarDirectActive = active;
             string message = active
-                ? "Experimental direct planar chart active; cursors, measurements, analysis and recording still use compatibility data."
+                ? "Experimental direct planar chart active; exact-index cursor reads may use planar data; measurements, analysis and recording use compatibility data."
                 : "Experimental direct planar chart unavailable for this frame; using the compatibility mirror.";
             // Equal-grid availability may change every pass. Report each
             // transition kind at most once per run rather than flooding logs
@@ -19409,7 +19409,7 @@ namespace Enf.OcsFFT.App.Views
             string suffix = "";
             if (_planarDirectRequested)
                 suffix += DisplayMode == 1 && _planarDirectXyActive ? "  |  EXPERIMENTAL DIRECT X-Y (other consumers use compatibility data)"
-                    : DisplayMode == 0 && _planarDirectActive ? "  |  EXPERIMENTAL DIRECT CHART (other consumers use mirror)"
+                    : DisplayMode == 0 && _planarDirectActive ? "  |  EXPERIMENTAL DIRECT CHART (cursor may use planar; other consumers use compatibility data)"
                     : "  |  DIRECT CHART/X-Y FALLBACK: mirror";
             if (_displayHold)
             {
@@ -23866,6 +23866,62 @@ namespace Enf.OcsFFT.App.Views
             if (userMove) RefreshFileZoom();
         }
 
+        // Optional direct cursor read, bounded by the mirror's actual live
+        // endpoints. On any uncertainty use the existing mirror readout.
+        private bool TryGetDirectPlanarCursorValue(int ch, double time, out double value)
+        {
+            value = 0;
+            var session = _runPlanarShadow; var settings = _planarDirectSettings;
+            var lines = _planarDirectLines; var vdiv = _planarDirectVdiv; var position = _planarDirectPosition;
+            if (!_running || _triggerMode || DisplayMode != 0 || !_planarDirectActive || !_runPlanarLive
+                || session == null || settings == null || lines == null || vdiv == null || position == null
+                || lines.Length != session.PlaneCount || settings.Length != lines.Length
+                || vdiv.Length != lines.Length || position.Length != lines.Length
+                || _runDevice == null || !session.IsForDevice(_runDevice) || HasDeviceIndexIntegrityAnomaly()
+                || DirectPlanarStateNeedsRefresh() || _runXferFamily != Enf.OcsFFT.Core.Signals.WireFamily.Raw
+                || !(_activeSampleRate > 0) || _chanCfg == null || ch < 0 || ch >= _chanCfg.Length
+                || ch >= Enf.OcsFFT.App.Controls.NativeScopeChart.LineCount
+                || (_planarDirectLastVisibleMask & (1 << ch)) == 0) return false;
+            int p = session.GetPlaneForScopeChannel(ch);
+            if (p < 0 || p >= lines.Length || lines[p] != ch || _chanCfg[ch] == null
+                || !_chanCfg[ch].IsUnchangedPassthroughSettings(settings[p])) return false;
+            long i0, i1; double t0, t1;
+            if (!ScopeChart.TryGetDirectPlanarCursorEndpoints(ch, time, out i0, out i1, out t0, out t1)) return false;
+            try
+            {
+                var maps = new Enf.OcsFFT.Core.Acquisition.ChannelLinearMap[session.PlaneCount];
+                var snap = session.Store.CaptureSnapshotWithHardwareMaps(maps);
+                if (snap.SampleIndexEstimated || snap.TimeAxis == null || snap.TimeAxis.Count != 1
+                    || snap.SampleRateHz != _activeSampleRate || i0 < snap.FirstValidG || i1 >= snap.PublishedG
+                    || !maps[p].IsValid || !(vdiv[p] > 0) || double.IsInfinity(vdiv[p])) return false;
+                double low = (maps[p].MapValue(short.MinValue) - position[p]) / vdiv[p];
+                double high = (maps[p].MapValue(short.MaxValue) - position[p]) / vdiv[p];
+                if (double.IsNaN(low) || double.IsInfinity(low) || double.IsNaN(high) || double.IsInfinity(high)) return false;
+                double expected0 = snap.TimeAxis.SecondsAt(i0), expected1 = snap.TimeAxis.SecondsAt(i1);
+                double tol = 0.125 / _activeSampleRate;
+                if (double.IsNaN(expected0) || double.IsInfinity(expected0) || double.IsNaN(expected1)
+                    || double.IsInfinity(expected1) || Math.Abs(expected0 - t0) > tol || Math.Abs(expected1 - t1) > tol) return false;
+                double engineering;
+                if (!session.Store.TryReadCalibratedAtTime(snap, p, time, 0, maps[p], out engineering)
+                    || HasDeviceIndexIntegrityAnomaly() || !_chanCfg[ch].IsUnchangedPassthroughSettings(settings[p])) return false;
+                double result = (engineering - position[p]) / vdiv[p];
+                if (double.IsNaN(result) || double.IsInfinity(result)) return false;
+                value = result; return true;
+            }
+            catch (Exception ex)
+            {
+                _planarDirectSettings = null;
+                Log.Warn("Direct planar cursor disabled after error; using mirror: " + ex.Message);
+                return false;
+            }
+        }
+
+        private bool TryGetLiveCursorValue(int ch, double time, out double value)
+        {
+            return TryGetDirectPlanarCursorValue(ch, time, out value)
+                || ScopeChart.TryGetDrawnValueAt(ch, time, out value);
+        }
+
         private void UpdateCursorReadout()
         {
             // R745w: this method walks _enable[] bare. It is not reachable
@@ -23904,8 +23960,8 @@ namespace Enf.OcsFFT.App.Views
                 {
                     if (_enable[ch].IsChecked != true) continue;
                     double atAValue, atBValue;
-                    bool hasA = ScopeChart.TryGetDrawnValueAt(ch, _cursorTimeA, out atAValue);
-                    bool hasB = ScopeChart.TryGetDrawnValueAt(ch, _cursorTimeB, out atBValue);
+                    bool hasA = TryGetLiveCursorValue(ch, _cursorTimeA, out atAValue);
+                    bool hasB = TryGetLiveCursorValue(ch, _cursorTimeB, out atBValue);
                     // R663 (the option-audit round): THE CHART'S Y SPACE IS
                     // DIVISIONS. Transform writes (raw − position) / Vdiv
                     // into the mirror this reads, and the readout printed

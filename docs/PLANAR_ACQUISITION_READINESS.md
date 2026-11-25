@@ -612,7 +612,8 @@ Core tests exercise sample/gap behavior, calibration, negative slopes, rate
 seams, time precision, retention, reconfiguration and concurrent ingestion.
 `tools/PlanarDisplayFrameProbe` measures and checks sampled synthetic frames
 under concurrent ingest. The frame builder can be opted into for the rolling chart under strict guards;
-other consumers continue to use the compatibility bridge. Its performance and
+limited XY and cursor integrations are described below, while most consumers
+continue to use the compatibility bridge. Its performance and
 feature completeness have not been established by this work.
 
 Linux/CoreCLR 3.1 synthetic checks at 2 MS/s/channel produced 885 envelope
@@ -648,9 +649,9 @@ samples/channel), fallback is normal. The status line reports direct chart or
 mirror fallback; a log entry records the first transition to each state.
 
 The chart copies the frame into chart-owned buffers. The compatibility bridge,
-taps, pump, ScopeChannel conditioning, cursors, measurements, analysis and
-recording remain in place; they are **not direct planar consumers**. A separate
-limited XY direct read is described below and still depends on the mirror's
+taps, pump, ScopeChannel conditioning, measurements, analysis and recording
+remain in place; those are **not direct planar consumers**. Limited XY and
+cursor direct reads are described below and still depend on the mirror's
 consumed boundaries. This is not
 a full migration, and direct chart and mirror can differ in bucket boundaries
 and rendering. In particular, stateful AC/BW filters and non-passthrough
@@ -729,3 +730,27 @@ The separate `tools/StreamRateIntegrityProbe/check_index_wiring.py` lexical
 probe currently reports incomplete wiring both at this change's parent and in
 the working tree; this pre-existing failure was not diagnosed here. The new
 extracted guard test is not a substitute for that probe or a Windows test.
+
+### Experimental direct time cursor (same two opt-in flags)
+
+When the direct rolling chart is active and the axis has exact indices, the
+A/B voltage readout may read calibrated planar values and interpolate between
+adjacent samples. The chart first freezes the mirror's actual endpoints,
+validates finite samples and a single continuous clock epoch, and refuses
+unseen indices. The planar reader requires the same retained endpoints,
+matching clock/rate/calibration, unchanged passthrough and vertical settings,
+and a healthy, exact-index session. Values are converted to chart divisions;
+the existing readout converts them back to engineering units. On any refusal,
+including rounded edge-time ambiguity, the original mirror cursor is used. The
+board report's estimated index therefore means mirror cursor fallback, not a
+verified physical time or a direct-cursor speedup. The mirror and compatibility
+drain remain necessary; this is not a direct-only cursor or complete migration.
+
+A deterministic extracted-method fixture checked 1,000 interpolation times:
+970 direct results agreed with the oracle; 30 conservative refusals used the
+fake mirror fallback. A separate 8-second synthetic 2 MS/s/channel pump and
+rolling direct-chart run made 470/470 direct cursor reads (sampled values
+matched); cursor gate/read elapsed mean 0.015 ms and maximum 1.299 ms. These
+include scheduling and writer-lock contention but use fake mirror/UI state and
+no WPF, network, disk or board. Core cursor/pair tests also refuse a faulted
+store. This does not establish latency bounds or end-to-end correctness.

@@ -804,7 +804,11 @@ namespace Enf.OcsFFT.Core
             bool foldRefused = !store.TryFoldSynchronizedDisplayBuckets(old, 0, 63, 0, 0.064, maps, null,
                 2, fx, fmin, fmax, fhas, fgap, filled)
                 && filled[0] == 0 && filled[1] == 0 && !fhas[0][0] && !fhas[1][1];
+            double cursorValue, pairRate; int pairCount;
+            double[] xs = new double[2], ys = new double[2];
             bool safe = foldRefused && failed && store.IsFaulted && store.LastWriteFault != null && !after.IsSeeded
+                && !store.TryReadCalibratedAtTime(old, 0, 0, 0, maps[0], out cursorValue)
+                && !store.TrySnapshotSynchronizedPairThrough(old, 0, 1, 2, 2, 2, maps[0], maps[1], xs, ys, out pairCount, out pairRate)
                 && !store.TryReadSynchronizedRaw(old, 0, pair)
                 && !store.QueryExactRange(0, 0, 63, null).HasValid
                 && store.CopyCalibratedWindow(0, 0, 1, ChannelLinearMap.Identity(16), copy, 0) == 0

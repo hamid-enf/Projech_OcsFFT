@@ -569,7 +569,7 @@ namespace Enf.OcsFFT.Core.Acquisition
             lock (_writeGate)
             {
                 if (!object.ReferenceEquals(snapshot.Owner, this) || snapshot.Generation != _generation
-                    || !snapshot.IsSeeded || snapshot.SampleIndexEstimated || _sampleIndexEstimated
+                    || !snapshot.IsSeeded || !_seeded || _writeFault != null || snapshot.SampleIndexEstimated || _sampleIndexEstimated
                     || snapshot.TimeAxis == null || !snapshot.TimeAxis.IsSeeded
                     || snapshot.PublishedG > _publishedG || snapshot.PublishedG <= snapshot.FirstValidG)
                     return false;

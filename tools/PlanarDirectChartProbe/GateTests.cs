@@ -15,6 +15,9 @@ namespace Enf.OcsFFT.App.Controls
         public bool TryGetDirectPlanarXyWindow(int x, int y, long window, out long first, out long end, out double last, out double previous)
         { return Xy.TryGetDirectPlanarXyWindow(x, y, window, out first, out end, out last, out previous); }
         public long StreamBackwardChunkDrops() { return 0; }
+        public bool TryGetDirectPlanarCursorEndpoints(int line, double time, out long first, out long second, out double t0, out double t1)
+        { return Xy.TryGetDirectPlanarCursorEndpoints(line, time, out first, out second, out t0, out t1); }
+        public bool TryGetDrawnValueAt(int line, double time, out double value) { value = 456; return true; }
         public bool TryGetDirectPlanarPass(int mask, out long end, out double last, out double previous)
         { return Inner.TryGetDirectPlanarPass(mask, out end, out last, out previous); }
         public bool TryApplyDirectPlanarFrame(PlanarDisplayFrameBuilder frame, int[] lines, double[] vdiv, double[] position, int mask, double left, double right)
@@ -33,6 +36,8 @@ internal sealed class ScopeGateHarness
     public double[] _vdiv = { 0.5, 2.0 }, _position = { 1.0, -2.0 };
     private double VdivOf(int ch) { return _vdiv[ch]; }
     private double PositionOf(int ch) { return _position[ch]; }
+    public bool _running;
+    public int DisplayMode = 0;
     public bool _planarDirectRequested = true, _runPlanarLive = true, _triggerMode = false, _planarDirectActive;
     public bool _planarDirectReportedActive, _planarDirectReportedFallback;
     public int _planarDirectLastVisibleMask;
@@ -53,6 +58,8 @@ internal sealed class ScopeGateHarness
     private double XPosSeconds(int channel) { return Pos[channel]; }
     private static string CombineStopAccountingHint(string a, string b) { return a + b; }
     public bool Render(double span) { return TryRenderDirectPlanarWindow(span); }
+    public bool DirectCursor(int ch, double time, out double value) { return TryGetDirectPlanarCursorValue(ch, time, out value); }
+    public bool LiveCursor(int ch, double time, out double value) { return TryGetLiveCursorValue(ch, time, out value); }
     public bool IntegrityAnomaly() { return HasDeviceIndexIntegrityAnomaly(); }
     public bool DirectXy(int x, int y, long window, int budget, out double[] xs, out double[] ys)
     { return TrySnapshotDirectPlanarXy(x, y, window, budget, out xs, out ys); }
@@ -141,7 +148,8 @@ internal static class GateTests
             && gate._chanCfg[1].TryCapturePassthroughSettings(out gate._planarDirectSettings[1]);
         long[] next = { 0, 0 }; double[][] buffers = { new double[4096], new double[4096] };
         long values = 0, mismatches = 0, frames = 0, attempts = 0, chartChecks = 0;
-        long renderTicks = 0, maxRenderTicks = 0; double peakDebt = 0;
+        long renderTicks = 0, maxRenderTicks = 0, cursorTicks = 0, maxCursorTicks = 0;
+        long cursorAttempts = 0, cursorReads = 0; double peakDebt = 0;
         pump.Start(); device.Start(); var clock = Stopwatch.StartNew(); double nextDraw = 0;
         while (clock.Elapsed.TotalSeconds < 8)
         {
@@ -203,6 +211,30 @@ internal static class GateTests
                 if (rendered)
                 {
                     frames++;
+                    long common = Math.Min(next[0], next[1]);
+                    if (common > 512)
+                    {
+                        gate._running = true; gate._planarDirectActive = true;
+                        gate.ScopeChart.Xy.SetPair(session.Store.TimeAxis, Math.Max(0, next[0] - 1048576), next[0],
+                            Math.Max(0, next[1] - 1048576), next[1], 1.0 / rate);
+                        long g = common - 256;
+                        double when = snap.TimeAxis.SecondsAt(g) + .25 / rate;
+                        for (int ch = 0; ch < 2; ch++)
+                        {
+                            double val; cursorAttempts++; long cursorStart = Stopwatch.GetTimestamp();
+                            bool got = gate.DirectCursor(ch, when, out val);
+                            long cursorElapsed = Stopwatch.GetTimestamp() - cursorStart;
+                            cursorTicks += cursorElapsed; maxCursorTicks = Math.Max(maxCursorTicks, cursorElapsed);
+                            if (got)
+                            {
+                                double a = SyntheticCounterDevice.ExpectedCounterInt16(g, ch) * (1.65 / 32768.0);
+                                double b = SyntheticCounterDevice.ExpectedCounterInt16(g + 1, ch) * (1.65 / 32768.0);
+                                double expected = (a + .25 * (b - a) - gate._planarDirectPosition[ch]) / gate._planarDirectVdiv[ch];
+                                if (Math.Abs(expected - val) > 1e-6) mismatches++;
+                                cursorReads++;
+                            }
+                        }
+                    }
                     var builder = gate._planarDirectBuilder;
                     if (builder.Mode == PlanarDisplayFrameBuilder.FrameMode.Points) for (int i = 0; i < builder.Count; i += 64)
                     {
@@ -250,7 +282,7 @@ internal static class GateTests
         double finalDebt = device.PacedBacklogSamples;
         long produced = session.Store.TotalAppendedSamplesPerChannel;
         device.Stop(); bool stopped = pump.StopAndWait(5000);
-        ok = ok && stopped && (mode == 0 || (frames > 0 && chartChecks > 0)) && mismatches == 0
+        ok = ok && stopped && (mode == 0 || (frames > 0 && chartChecks > 0)) && (mode != 1 || cursorReads > 0) && mismatches == 0
             && session.FaultCount == 0 && session.RejectedFrames == 0 && session.CompatibilityRejectedFrames == 0;
         for (int ch = 0; ch < 2; ch++) ok = ok && taps[ch].OverflowDroppedSamples == 0
             && stages[ch].OverflowDroppedSamples == 0 && stages[ch].LiveWindowDropped == 0 && !stages[ch].PumpFaulted;
@@ -259,6 +291,9 @@ internal static class GateTests
             produced / elapsed / 1e6, peakDebt, finalDebt, frames, attempts, values, chartChecks, mismatches);
         if (mode != 0) Console.WriteLine("  gate+snapshot+copy avg {0:F3} ms, max {1:F3} ms (scheduling included); fake mirror anchors, no WPF/device/disk",
             1000.0 * renderTicks / Stopwatch.Frequency / Math.Max(attempts, 1), 1000.0 * maxRenderTicks / Stopwatch.Frequency);
+        if (mode == 1) Console.WriteLine("  cursor direct {0}/{1}, avg {2:F3} ms, max {3:F3} ms (scheduling included; no WPF)",
+            cursorReads, cursorAttempts, 1000.0 * cursorTicks / Stopwatch.Frequency / Math.Max(cursorAttempts, 1),
+            1000.0 * maxCursorTicks / Stopwatch.Frequency);
         session.Dispose(); for (int ch = 0; ch < 2; ch++) { stages[ch].Dispose(); taps[ch].Dispose(); }
         pump.Dispose(); device.Dispose(); return ok;
     }

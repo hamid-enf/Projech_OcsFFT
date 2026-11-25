@@ -2161,6 +2161,36 @@ namespace Enf.OcsFFT.App.Controls
             }
         }
 
+        /// <summary>Freeze the mirror's two actual cursor endpoints for an
+        /// optional planar read. No value is extrapolated outside the mirror,
+        /// and multiple mirror epochs are refused until gap ledgers match.</summary>
+        public bool TryGetDirectPlanarCursorEndpoints(int line, double time,
+            out long first, out long second, out double firstTime, out double secondTime)
+        {
+            first = second = 0; firstTime = secondTime = double.NaN;
+            if (line < 0 || line >= LineCount || double.IsNaN(time) || double.IsInfinity(time)) return false;
+            lock (_mirrorGates[line])
+            {
+                if (!_gridUniform[line] || _gridLinear[line] || _mirrorEpochs[line].Count != 1
+                    || _lineSkewSeconds[line] != 0 || _gridTotal[line] < 2) return false;
+                long total = _gridTotal[line];
+                long visibleLo = _gridFifoCap[line] > 0 ? total - Math.Min(total, _gridFifoCap[line]) : 0;
+                visibleLo = Math.Max(visibleLo, Math.Max(_mirrorStart[line], _mirrorEpochs[line][0].Start));
+                var axis = _lineTimeAxes[line].GetSnapshot();
+                double pos;
+                if (axis.Count != 1 || !TryGetMirrorFractionalIndexLocked(line, time, axis, 0, out pos)
+                    || !IsFiniteIndex(pos) || pos < visibleLo || pos > total - 1 || pos >= 9007199254740992.0) return false;
+                long i0 = (long)Math.Floor(pos), i1 = Math.Min(i0 + 1, total - 1);
+                double y0, y1;
+                if (!TryGetSampleLocked(line, i0, out y0) || double.IsNaN(y0) || double.IsInfinity(y0)
+                    || !TryGetSampleLocked(line, i1, out y1) || double.IsNaN(y1) || double.IsInfinity(y1)) return false;
+                double t0 = axis.SecondsAt(i0), t1 = axis.SecondsAt(i1);
+                if (double.IsNaN(t0) || double.IsInfinity(t0) || double.IsNaN(t1) || double.IsInfinity(t1)
+                    || (i0 != i1 && !(t1 > t0))) return false;
+                first = i0; second = i1; firstTime = t0; secondTime = t1; return true;
+            }
+        }
+
         public bool TryGetDrawnValueAt(int line, double t, out double value)
         {
             value = 0.0;

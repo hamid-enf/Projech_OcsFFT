@@ -8,11 +8,13 @@ real mirror writes or the full application. Fake anchors advance from drained
 indices. The pump-only baseline has no chart rendering, so its numbers are not
 an old-versus-new renderer comparison. It samples the copied chart values,
 checks every drained value, exercises non-default per-channel V/div and
-position in points/envelopes and X-Y, lagging channel heads, uncertainty and
-fallback, and overflow refusal. It reports scheduling-inclusive gate/build/copy
+position in points/envelopes, X-Y and cursor interpolation, lagging channel
+heads, uncertainty and fallback, and overflow refusal. It reports scheduling-inclusive gate/build/copy
 wall time and synthetic source debt; these do not establish network loss,
 physical timing or tail latency. It alternates 0.5 ms point windows and 0.1 s
 envelope windows; startup/history fallback can make some frames unavailable.
+The direct-chart run also measures sampled direct cursor reads after the frame;
+its cursor gate uses fake mirror endpoint metadata, not real WPF mirror writes.
 
 Example with a locally installed SDK and matching Core assembly (replace paths
 with your own SDK/runtime/build outputs):
