@@ -15870,10 +15870,21 @@ namespace Enf.OcsFFT.App.Views
             _logPreviewGeneration++;
             var dialog = new Microsoft.Win32.OpenFileDialog
             {
-                Filter = "ENF capture (*.enfcap)|*.enfcap|All files|*.*"
+                Filter = "ENF captures (*.enfcap;*.enfdeep)|*.enfcap;*.enfdeep|ENF capture (*.enfcap)|*.enfcap|Approximate deep record (*.enfdeep)|*.enfdeep|All files|*.*"
             };
             if (dialog.ShowDialog(this) != true) return;
 
+            if (string.Equals(Path.GetExtension(dialog.FileName), ".enfdeep", StringComparison.OrdinalIgnoreCase))
+            {
+                if (_running)
+                {
+                    ConfigHint.Text = "Stop acquisition before opening a deep-record preview.";
+                    return;
+                }
+                var preview = new ApproximateRecordPreviewWindow(dialog.FileName) { Owner = this };
+                preview.Show();
+                return;
+            }
             if (_running)
             {
                 Stop(null);

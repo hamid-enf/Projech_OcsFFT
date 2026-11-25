@@ -37,9 +37,8 @@ explicit `ReadApproximateChunks` API refuses ENFDEEP1. The file header says
 capture completeness is unverified. Gaps and their sizes remain estimates;
 rejected frames, sink faults, STOP/EOS and physical source losses still require
 separate accounting. The close log must be retained; successful file close does
-not prove completeness. Old builds and existing UI importers do not support
-ENFDEEP2. This is a conservative archive path, not an offline analysis or XY
-integration.
+not prove completeness. Old builds do not support ENFDEEP2. This is a
+conservative archive path, not an offline analysis or XY integration.
 
 To count samples (without exporting), or explicitly export the uncertain data
 to a **new** CSV, from the repository root:
@@ -533,3 +532,28 @@ requires a fresh output filename. It is not WPF, ENF transport, Windows,
 physical hardware, or sustained disk validation, and the whole file is still
 marked uncertain. Offline UI playback, direct pyramid rendering, persistent
 full ingress/STOP/EOS provenance, and physical verification remain open.
+
+### Approximate recording preview
+
+The Scope's Open Capture dialog now accepts `.enfdeep` and opens an isolated,
+display-only ENFDEEP2 tail preview. It scans on a worker and keeps only the
+last 65,536 received samples per recorded channel. Channels are dense file
+ordinals, not guaranteed physical channel IDs. It draws disconnected
+per-segment min/max strokes; gaps smaller than a pixel may be invisible. It
+does not install the file as the Scope's capture, and exposes no cursor,
+trigger, X/Y or analysis. Its index/time alignment and capture completeness
+remain unverified. An ENFDEEP1 file is refused by this particular preview.
+The scanner refuses overlaps, unsupported channel counts and malformed
+indices and can cancel when closed; it does not certify a closing trailer.
+File-size/timestamp checks detect some concurrent modifications, not all.
+On Linux/CoreCLR 3.1 a 19,988,638-sample synthetic file scanned in 1.12 s
+with both retained tails correct. The WPF window was syntax-parsed only: no
+Windows WPF build, UI interaction or real-board file preview was available.
+
+In the user's 27-second Windows report, ENFDEEP2 wrote 108,017,012 channel
+samples, matching the reported offered and planar-ingested counts; writer
+drops/faults and reported wire sequence gaps were zero. STOP and EOS were
+observed. The file remains uncertain and the host counters do not prove
+physical completeness. The display initially lagged and then recovered;
+96,138 samples remained in the display staging snapshot at Stop. This is one
+short run, not a throughput or losslessness guarantee.

@@ -37,6 +37,7 @@ namespace Enf.OcsFFT.Core
             CheckPlanarRecordingRejectedTail();
             CheckPlanarEstimatedBufferedReplay();
             CheckApproximateRecordingRoundTrip();
+            CheckApproximateRecordTail();
             CheckApproximateRawPlanarRecorder();
             CheckPlanarCompatibilityFaults();
             CheckDrainStageProfiler();
@@ -1066,6 +1067,40 @@ namespace Enf.OcsFFT.Core
                 catch (IOException) { ok = false; }
             }
             SelfTest.Check(ok, "approximate recording retains a late uncertain prefix and gap; exact readers fail closed");
+        }
+
+        private static void CheckApproximateRecordTail()
+        {
+            string path = Path.Combine(Path.GetTempPath(), "enf-tail-preview-" + Guid.NewGuid().ToString("N") + ".enfdeep");
+            bool ok = true;
+            try
+            {
+                var rec = new DeepRecordStream(path, 2, 1000, 100, true);
+                rec.Append(0, 0, new double[] { 0, 1, 2 }, 3);
+                rec.Append(1, 0, new double[] { 10, 11 }, 2);
+                rec.Append(0, 6, new double[] { 6, 7, 8, 9 }, 4);
+                rec.Append(1, 2, new double[] { 12, 13, 14, 15 }, 4);
+                ok = rec.Close();
+                var tail = ApproximateRecordTail.Load(path, 5, CancellationToken.None);
+                ok = ok && tail.TotalSamples == 13 && tail.Channels.Length == 2 && tail.Channels[0].TotalSamples == 7
+                    && tail.Channels[0].Segments.Length == 2 && tail.Channels[0].Segments[0].StartIndex == 2
+                    && tail.Channels[0].Segments[0].Count == 1 && tail.Channels[0].Segments[0].Values[tail.Channels[0].Segments[0].Offset] == 2
+                    && tail.Channels[0].Segments[1].StartIndex == 6 && tail.Channels[0].Segments[1].Count == 4
+                    && tail.Channels[1].TotalSamples == 6 && tail.Channels[1].Segments[0].StartIndex == 1;
+                var canceled = new CancellationTokenSource(); canceled.Cancel();
+                bool refused = false;
+                try { ApproximateRecordTail.Load(path, 5, canceled.Token); } catch (OperationCanceledException) { refused = true; }
+                ok = ok && refused; canceled.Dispose(); rec.Dispose();
+                // A deliberately overlapping file must not be drawn as a
+                // continuous timeline, even though its bytes can be read.
+                rec = new DeepRecordStream(path, 1, 1000, 100, true);
+                rec.Append(0, 5, new double[] { 1, 2 }, 2); rec.Append(0, 6, new double[] { 3 }, 1); rec.Close();
+                refused = false;
+                try { ApproximateRecordTail.Load(path, 5, CancellationToken.None); } catch (InvalidDataException) { refused = true; }
+                ok = ok && refused; rec.Dispose();
+            }
+            finally { try { if (File.Exists(path)) File.Delete(path); } catch (IOException) { ok = false; } }
+            SelfTest.Check(ok, "approximate file preview keeps a bounded gap-preserving suffix and refuses overlap or cancellation");
         }
 
         private static void CheckApproximateRawPlanarRecorder()
