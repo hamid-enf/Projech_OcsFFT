@@ -205,6 +205,7 @@ namespace Enf.OcsFFT.Core.Devices
 
         public long LiveWindowDropped { get { lock (_gate) { return _liveWindowDropped; } } }
         public double LiveWindowSeconds { get { lock (_gate) { return _liveWindowSeconds; } } }
+        public int StagingCapacity { get { lock (_gate) { return _staging.Length; } } }
 
         /// <summary>The rate this staging is actually receiving, inferred from
         /// the tap's announced grid. Used ONLY to convert the live window from
@@ -221,6 +222,18 @@ namespace Enf.OcsFFT.Core.Devices
         /// capacity. The tap keeps its own accounting (gaps, duplicates,
         /// wire honesty); the staging adds only its own overflow count.</summary>
         public PumpedSampleSource(DeviceStreamSource tap, int stagingCapacity)
+            : this(tap, stagingCapacity, 0.0)
+        {
+        }
+
+        /// <summary>
+        /// The run owner may know the acquisition grid before the first frame
+        /// reaches DeviceStreamSource. Use that rate to pre-size staging at
+        /// construction; the tap's announced rate is only a fallback because
+        /// the pump is attached before the first sample is normally delivered.
+        /// </summary>
+        public PumpedSampleSource(DeviceStreamSource tap, int stagingCapacity,
+            double expectedSampleRateHz)
         {
             if (tap == null) throw new ArgumentNullException("tap");
             if (stagingCapacity < 1)
@@ -231,12 +244,12 @@ namespace Enf.OcsFFT.Core.Devices
             _tap = tap;
 
             // R283: avoid resize/copy stalls on the pump thread during a
-            // normal acquisition. The live window is expressed in seconds,
-            // so size the initial ring from the tap's configured rate. Keep
-            // the caller's requested capacity as a floor, and leave the
-            // existing growth path available for later rate/window changes.
+            // normal acquisition. The live window is expressed in seconds.
             int initialCapacity = stagingCapacity;
-            double initialRate = tap.SampleRateHz;
+            double initialRate = expectedSampleRateHz;
+            if (double.IsNaN(initialRate) || double.IsInfinity(initialRate)
+                || initialRate <= 0.0)
+                initialRate = tap.SampleRateHz;
             if (!double.IsNaN(initialRate) && !double.IsInfinity(initialRate)
                 && initialRate > 0.0)
             {
