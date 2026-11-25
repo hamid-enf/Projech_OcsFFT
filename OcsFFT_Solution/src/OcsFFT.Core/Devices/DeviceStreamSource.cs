@@ -208,7 +208,7 @@ namespace Enf.OcsFFT.Core.Devices
         private void ReplayBufferedToRecordSinkLocked(Action<long, double[], int> sink)
         {
             if (_appended <= _drained) return;
-            if (!_emitWireArmed)
+            if (!_emitWireArmed || (_planarSession != null && _planarSession.SampleIndexEstimated))
             {
                 // The buffered prefix cannot be assigned a truthful shared
                 // device index. Do not invent one or silently omit it from the
@@ -523,7 +523,15 @@ namespace Enf.OcsFFT.Core.Devices
 
                 // R283: the accepted original frame reaches the deep recorder
                 // BEFORE any display-ring size/truncation/eviction decision.
-                OfferRecordLocked(_recordSink, first, data.Analog, total);
+                if (_planarSession != null && frame.SampleIndexEstimated)
+                {
+                    // ENFDEEP1 cannot describe estimated positions. Keep the
+                    // samples available for display, but never serialize a
+                    // guessed index as exact. Count the omitted record data.
+                    if (_recordSink != null)
+                        AddRecordCount(ref _recordUnindexedSamples, total, ref _recordUnindexedSaturated);
+                }
+                else OfferRecordLocked(_recordSink, first, data.Analog, total);
 
                 // Only accepted frames may change timing metadata. Keep the
                 // raw samples even if a rate is missing; expose the anomaly so

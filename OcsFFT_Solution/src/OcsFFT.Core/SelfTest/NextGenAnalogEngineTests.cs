@@ -34,6 +34,7 @@ namespace Enf.OcsFFT.Core
             CheckPlanarCompatibilityConditioning();
             CheckPlanarCompatibilityRecording();
             CheckPlanarRecordingRejectedTail();
+            CheckPlanarEstimatedBufferedReplay();
             CheckPlanarCompatibilityFaults();
             CheckFaultContainmentAndClockCapacity();
             CheckHighRateFilterWarmup();
@@ -792,10 +793,12 @@ namespace Enf.OcsFFT.Core
             source.Emit(frame);
             frame.FirstSampleIndex = 1; frame.SampleIndexEstimated = true; source.Emit(frame);
             frame.FirstSampleIndex = 2; frame.SampleIndexEstimated = false; source.Emit(frame);
-            ok = ok && tap.FramesReceived == 1 && uncertain.SampleIndexEstimated
-                && uncertain.CompatibilityRejectedFrames == 2 && tap.PlanarIngressIncomplete && tap.IndexIntegrityAnomaly;
+            long uncertainStart; double[] uncertainSamples = tap.GenerateWireSegment(3, out uncertainStart);
+            ok = ok && tap.FramesReceived == 3 && uncertainStart == 0 && uncertainSamples.Length == 3
+                && tap.EstimatedIndexFrames == 2 && uncertain.SampleIndexEstimated
+                && uncertain.CompatibilityRejectedFrames == 0 && tap.PlanarIngressIncomplete && tap.IndexIntegrityAnomaly;
             uncertain.Dispose(); tap.Dispose();
-            SelfTest.Check(ok, "planar-backed device taps match direct calibrated samples and preserve shared clock and wire gaps; uncertain indices are withheld");
+            SelfTest.Check(ok, "planar-backed device taps match direct calibrated samples and preserve shared clock and wire gaps; uncertain indices remain visible and marked");
         }
 
         private static void CheckPlanarCompatibilityTriggered()
@@ -973,14 +976,38 @@ namespace Enf.OcsFFT.Core
                 frame.FirstSampleIndex = 2; frame.SampleIndexEstimated = true; device.Emit(frame);
                 session.Dispose(); tap.SetRecordSink(null);
                 ok = tap.PlanarIngressIncomplete && tap.IndexIntegrityAnomaly
-                    && session.CompatibilityRejectedFrames == 1 && tap.RecordOfferedSamples == 2 && rec.Close();
+                    && session.CompatibilityRejectedFrames == 0 && tap.RecordOfferedSamples == 2
+                    && tap.RecordUnindexedSamples == 2 && rec.Close();
+                long displayStart; double[] displayed = tap.GenerateWireSegment(4, out displayStart);
+                ok = ok && displayStart == 0 && displayed.Length == 4 && tap.EstimatedIndexFrames == 1;
                 long read = DeepRecordStream.ReadAllChunks(path, delegate(int ch, long first, double[] values, int count)
                 { if (ch != 0 || first != 0 || count != 2) ok = false; });
                 ok = ok && read == 2 && tap.PlanarIngressIncomplete;
                 tap.Dispose(); rec.Dispose();
             }
             finally { try { if (File.Exists(path)) File.Delete(path); } catch (IOException) { ok = false; } }
-            SelfTest.Check(ok, "estimated final planar frame leaves recording incomplete despite clean file close and no later wire gap");
+            SelfTest.Check(ok, "estimated final planar frame displays but is withheld from exact-index recording and marks it incomplete");
+        }
+
+        private static void CheckPlanarEstimatedBufferedReplay()
+        {
+            var source = new FrameTestDevice();
+            var session = new PlanarLiveSession(source, SampleCodeFormat.Int16, new int[] { 0 }, 65536, null);
+            var tap = new DeviceStreamSource(source, "CH1", 1000, 64, session);
+            var frame = new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = 2, SampleRateHz = 1000,
+                Format = SampleCodeFormat.Int16, ChannelIds = new string[] { "CH1" },
+                Int16Planes = new short[][] { new short[] { 3, 4 } } };
+            source.Emit(frame);
+            frame.FirstSampleIndex = 2; frame.SampleIndexEstimated = true; source.Emit(frame);
+            long recorded = 0;
+            tap.SetRecordSink(delegate(long first, double[] samples, int count) { recorded += count; });
+            frame.FirstSampleIndex = 4; frame.SampleIndexEstimated = false; source.Emit(frame);
+            long firstIndex; double[] display = tap.GenerateWireSegment(10, out firstIndex);
+            bool ok = recorded == 0 && tap.RecordOfferedSamples == 0 && tap.RecordUnindexedSamples == 6
+                && firstIndex == 0 && display.Length == 6 && tap.EstimatedIndexFrames == 2
+                && tap.PlanarIngressIncomplete;
+            session.Dispose(); tap.Dispose();
+            SelfTest.Check(ok, "late record attachment never replays buffered estimated planar indices as exact");
         }
 
         private static void CheckPlanarCompatibilityFaults()

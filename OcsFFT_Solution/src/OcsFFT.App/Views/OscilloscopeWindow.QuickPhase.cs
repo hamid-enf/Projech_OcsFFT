@@ -140,6 +140,14 @@ namespace Enf.OcsFFT.App.Views
                 QuickPhaseText.ToolTip = null;
                 return;
             }
+            if (_runPlanarLive && HasDeviceIndexIntegrityAnomaly())
+            {
+                _quickPhaseEpoch++;
+                _quickPhaseHasValue = false;
+                QuickPhaseText.Text = "Δφ — (planar sample index estimated or ingress incomplete)";
+                QuickPhaseText.ToolTip = null;
+                return;
+            }
             if (_triggerMode && !_quickPhaseVerifiedWirePair)
             {
                 _quickPhaseEpoch++;
@@ -236,6 +244,13 @@ namespace Enf.OcsFFT.App.Views
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
                     _quickPhaseBusy = false;
+                    if (_runPlanarLive && HasDeviceIndexIntegrityAnomaly())
+                    {
+                        _quickPhaseHasValue = false;
+                        QuickPhaseText.Text = "Δφ — (planar sample index estimated or ingress incomplete)";
+                        QuickPhaseText.ToolTip = null;
+                        return;
+                    }
                     if (!QuickPhaseCanPublish(epoch, _quickPhaseEpoch, _displayHold)
                         || QuickPhaseCheck.IsChecked != true
                         || Ch1Enable.IsChecked != true || Ch2Enable.IsChecked != true) return;

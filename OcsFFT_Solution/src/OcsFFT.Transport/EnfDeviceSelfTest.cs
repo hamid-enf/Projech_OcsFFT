@@ -488,6 +488,40 @@ namespace Enf.OcsFFT.Transport
                     planarTap.Dispose();
                 }
             }
+            // At rates above 1 MS/s, microsecond timestamps alone can
+            // constrain several possible sample gaps. Reproduce the actual
+            // planar path: Scope must keep displaying the estimated frames,
+            // while the exact-index recorder must not label them as exact.
+            var highRateBoard = new FakeEnfBoard();
+            using (var dev = new EnfDevice(highRateBoard, highRateBoard.Source, null))
+            {
+                dev.Open();
+                var req = new AcquisitionRequest { SampleRateHz = 2000000, ResolutionBits = 8, SampleTimeCyclesX10 = 25 };
+                req.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                req.Channels.Add(new ChannelRequest { ChannelId = "CH2" });
+                dev.Configure(req, EnfProtocol.TmRaw, 1);
+                var live = new PlanarLiveSession(dev, SampleCodeFormat.Int16, new int[] { 0, 1 }, 65536, null,
+                    new string[] { "CH1", "CH2" }, true);
+                var tap = new DeviceStreamSource(dev, "CH1", 2000000, 1024, live);
+                var tap2 = new DeviceStreamSource(dev, "CH2", 2000000, 1024, live);
+                long recorded = 0;
+                tap.SetRecordSink(delegate(long first, double[] values, int count) { Interlocked.Add(ref recorded, count); });
+                dev.Start();
+                ushort flags = (ushort)(1 | (EnfProtocol.FmtI8 << 1));
+                byte[] data = new byte[] { 128, 0, 127, 5 };
+                for (ushort i = 0; i < 3; i++)
+                    highRateBoard.PushData(EnfTestBytes.Concat(EnfProtocol.StreamHeader(1, flags, i),
+                        EnfTestBytes.U32((uint)(1000000 + 2 * i)), new byte[4], EnfProtocol.Chunk(0, data), EnfProtocol.Chunk(1, data)));
+                WaitFor(delegate { return tap.FramesReceived >= 3 && tap2.FramesReceived >= 3; }, 5000);
+                long start, start2; double[] displayed = tap.GenerateWireSegment(20, out start);
+                double[] displayed2 = tap2.GenerateWireSegment(20, out start2);
+                bool ok = start == 0 && start2 == 0 && displayed.Length == 12 && displayed2.Length == 12
+                    && tap2.EstimatedIndexFrames == 2 && live.SampleIndexEstimated
+                    && live.CompatibilityRejectedFrames == 0 && tap.EstimatedIndexFrames == 2
+                    && tap.IndexIntegrityAnomaly && recorded == 4 && tap.RecordUnindexedSamples == 8;
+                dev.Stop(); live.Dispose(); tap.Dispose(); tap2.Dispose();
+                SelfTest.Check(ok, "planar two-channel 2 MS/s fake wire keeps estimated timestamps visible but excludes them from exact-index recording");
+            }
             // RAW format is per datagram, not implied by the requested ADC
             // resolution. Verify both widths in one normalized live session.
             var mixedBoard = new FakeEnfBoard();

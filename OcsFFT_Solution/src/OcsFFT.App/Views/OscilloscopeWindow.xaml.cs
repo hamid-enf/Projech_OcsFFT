@@ -8265,7 +8265,8 @@ namespace Enf.OcsFFT.App.Views
             // copied. A newer real trigger (or history replay) revokes the
             // older fit even if both have the same run and settings.
             _quickPhaseEpoch++;
-            _quickPhaseVerifiedWirePair = requireRunning && result.Triggered && result.VerifiedWirePair;
+            _quickPhaseVerifiedWirePair = requireRunning && result.Triggered && result.VerifiedWirePair
+                && (!_runPlanarLive || !HasDeviceIndexIntegrityAnomaly());
             if (!_displayHold && QuickPhaseCheck != null && QuickPhaseCheck.IsChecked == true
                 && QuickPhaseText != null)
             {
@@ -11633,8 +11634,10 @@ namespace Enf.OcsFFT.App.Views
             long gapSamples = 0, dropped = 0, duplicates = 0, invalidRateFrames = 0, rateChanges = 0;
             long invalidIndexFrames = 0, invalidIndexSamples = 0, estimatedIndexFrames = 0;
             bool gapsAtLeast = false, gapSamplesAtLeast = false, invalidIndexAtLeast = false, estimatedIndexAtLeast = false;
+            bool planarIngressIncomplete = false;
             foreach (DeviceStreamSource tap in taps)
             {
+                planarIngressIncomplete |= tap.PlanarIngressIncomplete;
                 int tapGaps = tap.GapCount;
                 if (gaps > int.MaxValue - tapGaps) { gaps = int.MaxValue; gapsAtLeast = true; }
                 else gaps += tapGaps;
@@ -11668,7 +11671,7 @@ namespace Enf.OcsFFT.App.Views
             if (gaps == 0 && gapSamples == 0 && dropped == 0 && duplicates == 0 && invalidRateFrames == 0 && rateChanges == 0
                 && invalidIndexFrames == 0 && invalidIndexSamples == 0 && estimatedIndexFrames == 0
                 && !gapsAtLeast && !gapSamplesAtLeast && !invalidIndexAtLeast && !estimatedIndexAtLeast
-                && !accountingSaturated)
+                && !accountingSaturated && !planarIngressIncomplete)
             {
                 if (stages.Length == 0 && taps.Length == 0)
                 {
@@ -11684,9 +11687,8 @@ namespace Enf.OcsFFT.App.Views
                     + " stage(s) and " + taps.Length.ToString(CultureInfo.InvariantCulture)
                     + " tap(s), with " + pumpStaged.ToString("#,0", CultureInfo.InvariantCulture)
                     + " staged undrained at retirement. "
-                    + "This is a HOST-SIDE account taken before the device STOP: it certifies that "
-                    + "nothing was lost between the wire and this window, NOT that the board sent "
-                    + "everything it digitized. The physical tail remains uncertified.";
+                    + "This is a HOST-SIDE counter snapshot, not proof that the board or network delivered every sample; "
+                    + "staged undrained data and the physical tail are not certified.";
             }
             return "Device stream accounting — " + (gapsAtLeast ? "at least " : "") + gaps + " gap(s) / "
                 + (gapSamplesAtLeast ? "at least " : "") + gapSamples
@@ -11698,6 +11700,7 @@ namespace Enf.OcsFFT.App.Views
                 + (estimatedIndexAtLeast ? "at least " : "") + estimatedIndexFrames
                 + " channel-frame(s) with estimated indices (not a loss count). "
                 + (accountingSaturated ? "One or more accounting totals are lower bounds (counter saturation). " : "")
+                + (planarIngressIncomplete ? "Planar ingress rejected or estimated data or faulted; tap counters alone cannot prove delivery. " : "")
                 + "Timing across anomalies is unverified (the ENF wire verdict is in the log).";
         }
 
@@ -16283,7 +16286,9 @@ namespace Enf.OcsFFT.App.Views
             {
                 _planarShadowWarningShown = true;
                 string warning = _runPlanarLive
-                    ? "Planar-backed live data incomplete (rejection, fault or estimated index); display/recording may have gaps or stop. See the log."
+                    ? (shadow.SampleIndexEstimated
+                        ? "Planar index estimated: time display is approximate; exact-index recording omits uncertain samples, and X-Y/phase are unavailable. See the log."
+                        : "Planar live ingress incomplete (rejection or fault); display and recordings may have gaps. See the log.")
                     : "Planar diagnostic is incomplete (rejected frame, fault or estimated index); legacy display remains active. See the log.";
                 Log.Warn(warning + " rejected=" + shadow.RejectedFrames.ToString(CultureInfo.InvariantCulture)
                     + " compatibility-rejected=" + shadow.CompatibilityRejectedFrames.ToString(CultureInfo.InvariantCulture)
@@ -19923,6 +19928,12 @@ namespace Enf.OcsFFT.App.Views
         private void RenderXy()
         {
             if (!_triggerMode) RefreshRollingDisplayWindow();
+            if (_runPlanarLive && HasDeviceIndexIntegrityAnomaly())
+            {
+                ScopeChart.ClearLiveXyData(0);
+                if (DisplayHint != null) DisplayHint.Text = "X-Y unavailable: planar sample index is estimated or ingress is incomplete.";
+                return;
+            }
             // Rendering is presentation, never a capture clock. At 6 MS/s
             // and 1 ms/div the 60k-sample window need not be allocated and
             // re-painted 60 times/s. Leave mirrors/acquisition untouched;

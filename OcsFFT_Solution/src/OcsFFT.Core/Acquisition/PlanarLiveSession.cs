@@ -384,9 +384,10 @@ namespace Enf.OcsFFT.Core.Acquisition
         {
             EventHandler<DeviceDataEventArgs> handlers = CalibratedDataAvailable;
             if (handlers == null) return;
-            // The existing indexed deep-record path cannot represent an
-            // estimated wire index. Do not feed it a falsely exact frame.
-            if (_sessionIndexEstimated || grp.SampleCount > PlanarAcquisitionStore.MaxSynchronizedDisplayPoints)
+            // Display can continue with an explicitly estimated axis. The
+            // downstream tap carries that flag and withholds uncertain samples
+            // from exact-index DeepRecord; uncertainty must not freeze Scope.
+            if (grp.SampleCount > PlanarAcquisitionStore.MaxSynchronizedDisplayPoints)
             {
                 Interlocked.Increment(ref _compatibilityRejectedFrames);
                 return;
