@@ -3642,12 +3642,25 @@ namespace Enf.OcsFFT.Transport
         private void StopFrameOutputWorker()
         {
             if (!_useFrameOutputQueue) return;
+            Thread worker;
+            lock (_frameOutputGate)
+            {
+                worker = _frameOutputThread;
+                if (worker == null) return;
+                if (object.ReferenceEquals(Thread.CurrentThread, worker))
+                {
+                    // A callback may dispose its own device. Request exit after
+                    // the current batch and the already-owned queue prefix.
+                    _frameOutputStopRequested = true;
+                    Monitor.PulseAll(_frameOutputGate);
+                    return;
+                }
+            }
             if (!WaitForFramePipelineIdle(5000))
             {
                 Enf.OcsFFT.Core.Log.Warn("ENF frame-output worker was kept alive because ingress/output did not reach an idle fence.");
                 return;
             }
-            Thread worker;
             lock (_frameOutputGate)
             {
                 worker = _frameOutputThread;
@@ -3655,7 +3668,7 @@ namespace Enf.OcsFFT.Transport
                 _frameOutputStopRequested = true;
                 Monitor.PulseAll(_frameOutputGate);
             }
-            if (worker != Thread.CurrentThread && !worker.Join(5000))
+            if (!worker.Join(5000))
                 Enf.OcsFFT.Core.Log.Warn("ENF frame-output worker did not stop within 5 s; it remains a background worker.");
         }
 
@@ -4145,8 +4158,8 @@ namespace Enf.OcsFFT.Transport
                     // GPT-F03: consume the session's own truth — the board's
                     // EOS (the FIRMWARE's shape: chunk len 8, SID from the
                     // datagram header). Read and CLEARED under the lock: a
-                    // stale EOS never re-fires; the event and the reconcile
-                    // line ride below, beside the frames (the pump thread).
+                    // stale EOS never re-fires; the event and reconcile line
+                    // ride the ordered output batch after preceding frames.
                     if (_parser.EndOfSession != null)
                     {
                         eos = _parser.EndOfSession;
