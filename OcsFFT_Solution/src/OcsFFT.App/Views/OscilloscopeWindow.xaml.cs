@@ -11328,8 +11328,11 @@ namespace Enf.OcsFFT.App.Views
             {
                 DeviceStreamSource tap = _sources[ch] as DeviceStreamSource;
                 if (tap == null) continue;
+                double expectedRawRate = _activeSampleRate > 0.0
+                    && !double.IsNaN(_activeSampleRate) && !double.IsInfinity(_activeSampleRate)
+                    ? _activeSampleRate * Math.Max(1, _decimFactor) : 0.0;
                 PumpedSampleSource stage = new PumpedSampleSource(tap,
-                    PumpedSampleSource.DefaultStagingCapacity);
+                    PumpedSampleSource.DefaultStagingCapacity, expectedRawRate);
                 // R756 (Round 2): the LIVE WINDOW. The staging is bounded in
                 // SECONDS of signal, not samples, so the visible lag is the
                 // same at 1 kS/s and at 3 MS/s. 2 s is the latency budget: a
@@ -11362,10 +11365,12 @@ namespace Enf.OcsFFT.App.Views
             if (wrapped == 0) return;
             _runPump = pump;
             pump.Start();
+            int stagingCapacity = _runPumpStages.Count > 0
+                ? _runPumpStages[0].StagingCapacity
+                : PumpedSampleSource.DefaultStagingCapacity;
             Log.Info("Stream pump — engaged: " + wrapped.ToString(CultureInfo.InvariantCulture)
-                + " channel(s), staging "
-                + (PumpedSampleSource.DefaultStagingCapacity / 1024).ToString(CultureInfo.InvariantCulture)
-                + "k samples/ch ahead of the UI thread (R251m).");
+                + " channel(s), staging " + (stagingCapacity / 1024).ToString(CultureInfo.InvariantCulture)
+                + "k samples/ch (rate-sized for the 2 s live window, where capacity permits).");
         }
 
         /// <summary>R251m: stop the pump thread and account the staging
