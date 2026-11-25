@@ -11523,19 +11523,26 @@ def check_r282at_part_b_worker():
     if ".Join(" in stop or "Join(2000)" in stop:
         problems.append("Stop must NEVER join the drain — the join is TeardownDevice's own (the UI path never waits)")
     teardown = scope.split("private void TeardownDevice(")[1].split("\n        private void ")[0]
-    # AMENDED (E-1, the audit's F-01; GPT-F06 evolution): the join is
-    # CHECKED (now the worker's ANNOUNCED exit, waited bounded inside the
-    # machine's drain stage), and the whole disposal bundle (pump ->
-    # stages -> taps) rides the teardown AFTER it — nothing the drain read
-    # dies before the drain is gone.
+    # R283: the drain remains the first borrower to retire, but the pump,
+    # stages and taps must stay alive until the device's STOP/EOS barrier
+    # has completed. Resource disposal follows that barrier on this worker.
     if "delegate { return drainExit == null || drainExit.Wait(2000); }" not in teardown:
         problems.append("TeardownDevice must CHECK the drain exit's wait (an unconditional null erased stuck workers — the F-02 class)")
-    if teardown.find('new Enf.OcsFFT.Core.Streams.TeardownChain.Stage("drain"') > teardown.find("device.Stop();"):
-        problems.append("the drain stage must precede device.Stop() — a retiree never pulls from a closed border")
-    if "DisposePumpBundle(pump, stages);" not in teardown:
-        problems.append("the deferred pump/stage disposal must ride the teardown (the E-1 order)")
-    if not (teardown.find('new Enf.OcsFFT.Core.Streams.TeardownChain.Stage("drain"') < teardown.find("DisposePumpBundle(pump, stages);") < teardown.find("device.Stop();")):
-        problems.append("the E-1 order: drain stage -> pump bundle -> device stop")
+    i_drain = teardown.find('new Enf.OcsFFT.Core.Streams.TeardownChain.Stage("drain"')
+    i_device = teardown.find('new Enf.OcsFFT.Core.Streams.TeardownChain.Stage("device"')
+    i_resources = teardown.find('new Enf.OcsFFT.Core.Streams.TeardownChain.Stage("resources"')
+    device_stage = teardown[i_device:i_resources] if 0 <= i_device < i_resources else ""
+    resources = teardown[i_resources:] if i_resources >= 0 else ""
+    i_bundle = resources.find("DisposePumpBundle(pump, stages);")
+    i_detach = resources.find("tap.SetRecordSink(null)")
+    i_close = resources.find("CloseRunRecorder(recorder,")
+    i_tap_dispose = resources.find("tap.Dispose();")
+    if "DisposePumpBundle(pump, stages);" not in resources:
+        problems.append("the deferred pump/stage disposal must ride the resources stage")
+    if "StopAndObserveTail(1500, out deviceStopConfirmed)" not in device_stage:
+        problems.append("the device stage must keep tap callbacks live through STOP/EOS")
+    if not (0 <= i_drain < i_device < i_resources and 0 <= i_bundle < i_detach < i_close < i_tap_dispose):
+        problems.append("R283 order: drain -> STOP/EOS -> resources -> pump disposal -> sink detach -> recorder close -> tap dispose")
 
     # StartTriggered never inherits the drain (the mode-switch seam, belt)
     st = scope.split("private void StartTriggered(bool single)")[1].split("\n        private void ")[0]
@@ -15878,10 +15885,20 @@ def check_e1_teardown_lifecycle():
         problems.append("the verified-exit arm must still clear the field")
     if "drain worker did not exit within 2 s" not in teardown:
         problems.append("a retained (timed-out) drain must be NAMED, never silent — F-02")
-    # the disposal order inside the teardown: drain stage -> bundle -> taps -> device stop
-    if not (teardown.find('new Enf.OcsFFT.Core.Streams.TeardownChain.Stage("drain"') < teardown.find("DisposePumpBundle(pump, stages);")
-            < teardown.find("device.Stop();")):
-        problems.append("the E-1 order: drain stage -> pump bundle -> device stop (nothing the drain read dies first)")
+    # R283: preserve the tap subscribers through the device STOP/EOS barrier;
+    # only the later resources stage may detach the ingress sink and close it.
+    i_drain = teardown.find('new Enf.OcsFFT.Core.Streams.TeardownChain.Stage("drain"')
+    i_device = teardown.find('new Enf.OcsFFT.Core.Streams.TeardownChain.Stage("device"')
+    i_resources = teardown.find('new Enf.OcsFFT.Core.Streams.TeardownChain.Stage("resources"')
+    device_stage = teardown[i_device:i_resources] if 0 <= i_device < i_resources else ""
+    resources = teardown[i_resources:] if i_resources >= 0 else ""
+    if not ("StopAndObserveTail(1500, out deviceStopConfirmed)" in device_stage
+            and 0 <= i_drain < i_device < i_resources
+            and 0 <= resources.find("DisposePumpBundle(pump, stages);")
+                < resources.find("tap.SetRecordSink(null)")
+                < resources.find("CloseRunRecorder(recorder,")
+                < resources.find("tap.Dispose();")):
+        problems.append("R283 order: drain -> STOP/EOS -> pump bundle -> ingress sink detach -> recorder close -> tap disposal")
     if "private static void DisposePumpBundle(StreamPump pump, PumpedSampleSource[] stages)" not in scope:
         problems.append("the deferred disposal helper must exist (the one bundle, two call sites)")
 
@@ -17384,16 +17401,17 @@ def check_gpt_f06_teardown_chain():
             or "_startBusyRefusal = !doomed;" not in scope:
         problems.append("the run gate's FAULTED arm must end its condition at FaultedStopping — a neutering '&& false'/'|| true' disarms it (GPT-F06, the R100 spelling: pre-spawn boardChain -> doomed -> the busy verdict alone re-asks the defer law)")
 
-    # the stage ORDER: drain < trigger < resources < previous < device
+    # R283 stage order: the device STOP/EOS barrier precedes resource retirement.
     teardown = scope.split("private void TeardownDevice(")[1].split("\n        private static bool WaitNoThrow")[0]
     i_drain = teardown.find('new Enf.OcsFFT.Core.Streams.TeardownChain.Stage("drain"')
     i_trig = teardown.find('new Enf.OcsFFT.Core.Streams.TeardownChain.Stage("trigger"')
-    i_res = teardown.find('new Enf.OcsFFT.Core.Streams.TeardownChain.Stage("resources"')
+    i_pump = teardown.find('new Enf.OcsFFT.Core.Streams.TeardownChain.Stage("pump"')
     i_prev = teardown.find('new Enf.OcsFFT.Core.Streams.TeardownChain.Stage("previous"')
     i_dev = teardown.find('new Enf.OcsFFT.Core.Streams.TeardownChain.Stage("device"')
-    if not (0 <= i_drain < i_trig < i_res < i_prev < i_dev):
-        problems.append("the stage order must be drain -> trigger -> resources -> previous -> device (found %d/%d/%d/%d/%d)"
-                        % (i_drain, i_trig, i_res, i_prev, i_dev))
+    i_res = teardown.find('new Enf.OcsFFT.Core.Streams.TeardownChain.Stage("resources"')
+    if not (0 <= i_drain < i_trig < i_pump < i_prev < i_dev < i_res):
+        problems.append("the stage order must be drain -> trigger -> pump -> previous -> device STOP/EOS -> resources (found %d/%d/%d/%d/%d/%d)"
+                        % (i_drain, i_trig, i_pump, i_prev, i_dev, i_res))
     for banned in ("try { triggerTask.Wait(1500); }", "try { previous.Wait(8000); }"):
         if banned in teardown:
             problems.append("the old swallow shape is back: %r (GPT-F06: the waits ride the machine's stages now)" % banned)
