@@ -111,6 +111,11 @@ namespace Enf.OcsFFT.Core.Storage
 
         private readonly object _gate = new object();
         private readonly Queue<Chunk> _queue = new Queue<Chunk>();
+        private readonly Dictionary<int, Stack<double[]>> _freePayloads =
+            new Dictionary<int, Stack<double[]>>();
+        private long _freePayloadSamples;
+        private const int MaxFreePayloadSamples = 1 << 20; // 8 MiB at float64
+        private byte[] _writeBuffer = new byte[1 << 16];
         private readonly int _queueCapSamples;
         private readonly long _maxFileBytes;
         private long _acceptedFileBytes;
@@ -275,28 +280,40 @@ namespace Enf.OcsFFT.Core.Storage
                 }
             }
 
-            double[] copy = new double[count];
-            Array.Copy(samples, 0, copy, 0, count);
+            double[] copy;
+            lock (_gate) { copy = RentPayloadLocked(count); }
+            try
+            {
+                Array.Copy(samples, 0, copy, 0, count);
+            }
+            catch
+            {
+                lock (_gate) { ReturnPayloadLocked(copy); }
+                throw;
+            }
 
             lock (_gate)
             {
                 // A second check closes the race with another channel filling
                 // the queue or reaching the disk budget while this copy was
-                // being made.
+                // being made. A refused copy returns to the bounded pool.
                 if (_closed || _faulted || _spaceLimitReached)
                 {
                     _droppedSamples += count;
+                    ReturnPayloadLocked(copy);
                     return false;
                 }
                 if (_queuedSamples + count > _queueCapSamples)
                 {
                     _droppedSamples += count;
+                    ReturnPayloadLocked(copy);
                     return false;
                 }
                 if (_acceptedFileBytes > _maxFileBytes - frameBytes)
                 {
                     _spaceLimitReached = true;
                     _droppedSamples += count;
+                    ReturnPayloadLocked(copy);
                     return false;
                 }
 
@@ -353,7 +370,12 @@ namespace Enf.OcsFFT.Core.Storage
                     // second, which is the difference between recording and
                     // not. The chunk is converted once and written once.
                     WriteChunk(chunk);
-                    lock (_gate) { _writtenSamples += chunk.Count; _writtenByChannel[chunk.Channel] += chunk.Count; }
+                    lock (_gate)
+                    {
+                        _writtenSamples += chunk.Count;
+                        _writtenByChannel[chunk.Channel] += chunk.Count;
+                        ReturnPayloadLocked(chunk.Payload);
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -366,12 +388,14 @@ namespace Enf.OcsFFT.Core.Storage
                         // and let scope acquisition continue without a storm
                         // of repeated IOExceptions.
                         _droppedSamples += chunk.Count;
+                        ReturnPayloadLocked(chunk.Payload);
                         while (_queue.Count > 0)
                         {
                             Chunk pending = _queue.Dequeue();
                             _queuedSamples -= pending.Count;
                             _pendingFor[pending.Channel] -= pending.Count;
                             _droppedSamples += pending.Count;
+                            ReturnPayloadLocked(pending.Payload);
                         }
                         _stop = true;
                         Monitor.PulseAll(_gate);
@@ -396,7 +420,10 @@ namespace Enf.OcsFFT.Core.Storage
         private void WriteChunk(Chunk chunk)
         {
             int frame = ChunkHeaderBytes + chunk.Count * BytesPerSample;
-            byte[] buf = new byte[frame];
+            // One writer owns this scratch buffer. FileStream.Write is
+            // synchronous, so these bytes are no longer borrowed on return.
+            if (frame > _writeBuffer.Length) Array.Resize(ref _writeBuffer, frame);
+            byte[] buf = _writeBuffer;
             buf[0] = (byte)(chunk.Channel & 0xFF);
             buf[1] = (byte)((chunk.Channel >> 8) & 0xFF);
             buf[2] = 0; buf[3] = 0;   // reserved
@@ -408,9 +435,8 @@ namespace Enf.OcsFFT.Core.Storage
             // ONE memcpy for the payload (BlockCopy is a runtime memcpy; the
             // hand-rolled 8-byte store loop it replaces cost 8 stores per
             // sample = 160M stores/s at 10 MS/s on two channels). This copies
-            // the little-endian in-memory layout directly, which is the layout
-            // of every Windows machine this application runs on; the header
-            // says "f64(LE)" so the file states the assumption it makes.
+            // the little-endian in-memory layout directly. The reusable
+            // writer buffer avoids a byte[] allocation for every chunk.
             Buffer.BlockCopy(chunk.Payload, 0, buf, ChunkHeaderBytes, chunk.Count * BytesPerSample);
             _stream.Write(buf, 0, frame);
 
@@ -424,6 +450,43 @@ namespace Enf.OcsFFT.Core.Storage
                 _stream.Flush();
                 _lastFlushMs = now;
             }
+        }
+
+        // Caller owns _gate. Buffers are keyed by exact chunk length so
+        // Append never borrows storage that the writer still owns. Retention
+        // is independently bounded from the queued sample budget.
+        private double[] RentPayloadLocked(int count)
+        {
+            Stack<double[]> buffers;
+            if (_freePayloads.TryGetValue(count, out buffers) && buffers.Count > 0)
+            {
+                _freePayloadSamples -= count;
+                return buffers.Pop();
+            }
+            return new double[count];
+        }
+
+        // Caller owns _gate. The writer returns payload only after the file
+        // write has completed; excess or unusually-sized arrays are left for GC.
+        private void ReturnPayloadLocked(double[] payload)
+        {
+            if (payload == null || payload.Length == 0) return;
+            int poolLimit = Math.Min(_queueCapSamples, MaxFreePayloadSamples);
+            if (payload.Length > poolLimit - _freePayloadSamples) return;
+            Stack<double[]> buffers;
+            if (!_freePayloads.TryGetValue(payload.Length, out buffers))
+            {
+                buffers = new Stack<double[]>();
+                _freePayloads.Add(payload.Length, buffers);
+            }
+            buffers.Push(payload);
+            _freePayloadSamples += payload.Length;
+        }
+
+        private void ClearPayloadPoolLocked()
+        {
+            _freePayloads.Clear();
+            _freePayloadSamples = 0;
         }
 
         // ------------------------------------------------------------------
@@ -499,6 +562,7 @@ namespace Enf.OcsFFT.Core.Storage
                 try { if (_stream != null) _stream.Dispose(); }
                 catch (Exception ex) { lock (_gate) { MarkWriteFaultLocked(ex); } }
                 _stream = null;
+                lock (_gate) { ClearPayloadPoolLocked(); }
             }
             return !_faulted && _writeFaults == 0;
         }
