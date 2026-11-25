@@ -504,6 +504,12 @@ namespace Enf.OcsFFT.Transport
                     new string[] { "CH1", "CH2" }, true);
                 var tap = new DeviceStreamSource(dev, "CH1", 2000000, 1024, live);
                 var tap2 = new DeviceStreamSource(dev, "CH2", 2000000, 1024, live);
+                string approximatePath = Path.Combine(Path.GetTempPath(), "enf-fake-approx-" + Guid.NewGuid().ToString("N") + ".enfdeep");
+                var approximateRecord = new Enf.OcsFFT.Core.Storage.DeepRecordStream(approximatePath, 2, 2000000, 1024, true);
+                var approximateTap1 = new DeviceStreamSource(dev, "CH1", 2000000, 1024, live);
+                var approximateTap2 = new DeviceStreamSource(dev, "CH2", 2000000, 1024, live);
+                approximateTap1.SetApproximateRecordSink(approximateRecord, 0);
+                approximateTap2.SetApproximateRecordSink(approximateRecord, 1);
                 long recorded = 0;
                 tap.SetRecordSink(delegate(long first, double[] values, int count) { Interlocked.Add(ref recorded, count); });
                 dev.Start();
@@ -520,7 +526,24 @@ namespace Enf.OcsFFT.Transport
                     && live.CompatibilityRejectedFrames == 0 && tap.EstimatedIndexFrames == 2
                     && tap.IndexIntegrityAnomaly && recorded == 4 && tap.RecordUnindexedSamples == 8;
                 dev.Stop(); live.Dispose(); tap.Dispose(); tap2.Dispose();
+                approximateTap1.SetRecordSink(null); approximateTap2.SetRecordSink(null);
+                bool approximateOk = approximateTap1.RecordOfferedSamples == 12 && approximateTap2.RecordOfferedSamples == 12
+                    && approximateTap1.RecordUnindexedSamples == 0 && approximateTap2.RecordUnindexedSamples == 0
+                    && approximateTap1.PlanarIngressIncomplete && approximateRecord.Close();
+                long n0 = 0, n1 = 0;
+                long saved = Enf.OcsFFT.Core.Storage.DeepRecordStream.ReadApproximateChunks(approximatePath,
+                    delegate(int ch, long index, double[] values, int count)
+                    {
+                        if (ch == 0) n0 += count; else if (ch == 1) n1 += count; else approximateOk = false;
+                    });
+                bool exactRefused = false;
+                try { Enf.OcsFFT.Core.Storage.DeepRecordStream.ReadAllChunks(approximatePath, null); }
+                catch (InvalidDataException) { exactRefused = true; }
+                approximateOk = approximateOk && saved == 24 && n0 == 12 && n1 == 12 && exactRefused;
+                approximateTap1.Dispose(); approximateTap2.Dispose(); approximateRecord.Dispose();
+                try { File.Delete(approximatePath); } catch (IOException) { approximateOk = false; }
                 SelfTest.Check(ok, "planar two-channel 2 MS/s fake wire keeps estimated timestamps visible but excludes them from exact-index recording");
+                SelfTest.Check(approximateOk, "fake ENF two-channel estimated frames persist as ENFDEEP2 and exact readers refuse them");
             }
             // RAW format is per datagram, not implied by the requested ADC
             // resolution. Verify both widths in one normalized live session.

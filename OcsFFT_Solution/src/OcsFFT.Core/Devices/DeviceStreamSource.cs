@@ -79,6 +79,7 @@ namespace Enf.OcsFFT.Core.Devices
         // ring can evict samples. It is separate from the legacy R742 RAM/disk
         // capture store and carries the original device index.
         private Action<long, double[], int> _recordSink;
+        private bool _recordAcceptsEstimated;
         private long _recordOfferedSamples;
         private long _recordSinkFaults;
         private long _recordUnindexedSamples;
@@ -176,6 +177,7 @@ namespace Enf.OcsFFT.Core.Devices
                 if (sink == null)
                 {
                     _recordSink = null;
+                    _recordAcceptsEstimated = false;
                     return;
                 }
                 if (_disposed) throw new ObjectDisposedException("DeviceStreamSource");
@@ -192,6 +194,32 @@ namespace Enf.OcsFFT.Core.Devices
             }
         }
 
+        /// <summary>Attach a recorder that declares the ENTIRE file's index
+        /// grid uncertain. Exact-index sinks still reject estimated frames.</summary>
+        public void SetApproximateRecordSink(Enf.OcsFFT.Core.Storage.DeepRecordStream recorder, int channel)
+        {
+            if (recorder == null) throw new ArgumentNullException("recorder");
+            if (!recorder.ApproximateIndices) throw new ArgumentException("Approximate-index recorder required.", "recorder");
+            if (channel < 0 || channel >= recorder.Channels) throw new ArgumentOutOfRangeException("channel");
+            Action<long, double[], int> sink = delegate(long first, double[] values, int count)
+            {
+                recorder.Append(channel, first, values, count);
+            };
+            lock (_gate)
+            {
+                if (_disposed) throw new ObjectDisposedException("DeviceStreamSource");
+                if (_recordSink != null) throw new InvalidOperationException("A deep-record sink is already attached to this device tap.");
+                _recordPreAttachOverflowDropped = _overflowDropped;
+                _recordAcceptsEstimated = true;
+                try
+                {
+                    ReplayBufferedToRecordSinkLocked(sink);
+                    _recordSink = sink;
+                }
+                catch { _recordAcceptsEstimated = false; throw; }
+            }
+        }
+
         public long RecordOfferedSamples { get { lock (_gate) { return _recordOfferedSamples; } } }
         public long RecordSinkFaults { get { lock (_gate) { return _recordSinkFaults; } } }
         public long RecordUnindexedSamples { get { lock (_gate) { return _recordUnindexedSamples; } } }
@@ -202,13 +230,14 @@ namespace Enf.OcsFFT.Core.Devices
         }
 
         // Caller owns _gate. This is a one-time startup replay: retain the
-        // exact bytes and device indices in the display ring, splitting at
+        // retained values and supplied device indices in the display ring,
+        // including uncertain indices only for an ENFDEEP2 sink, splitting at
         // every recorded wire boundary. It must not call GenerateIntoSegments,
         // because that would steal the initial waveform from the scope.
         private void ReplayBufferedToRecordSinkLocked(Action<long, double[], int> sink)
         {
             if (_appended <= _drained) return;
-            if (!_emitWireArmed || (_planarSession != null && _planarSession.SampleIndexEstimated))
+            if (!_emitWireArmed || (!_recordAcceptsEstimated && _planarSession != null && _planarSession.SampleIndexEstimated))
             {
                 // The buffered prefix cannot be assigned a truthful shared
                 // device index. Do not invent one or silently omit it from the
@@ -523,7 +552,7 @@ namespace Enf.OcsFFT.Core.Devices
 
                 // R283: the accepted original frame reaches the deep recorder
                 // BEFORE any display-ring size/truncation/eviction decision.
-                if (_planarSession != null && frame.SampleIndexEstimated)
+                if (_planarSession != null && frame.SampleIndexEstimated && !_recordAcceptsEstimated)
                 {
                     // ENFDEEP1 cannot describe estimated positions. Keep the
                     // samples available for display, but never serialize a

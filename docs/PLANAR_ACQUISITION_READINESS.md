@@ -26,19 +26,36 @@ shadow if both flags are set. Unset the flag to use the established path.
 Rolling and triggered runs, host processing/decimation and aggregate transfer
 modes are wired, but full end-to-end feature compatibility is **not verified**.
 Multiple channels with independent ADC timers are refused in live mode. RAW
-mixed-width 8/16-bit codes are normalized to Int16; SUM uses Float64. Frames with estimated indices remain available to the time-domain display,
-with the uncertainty flag carried through to taps and UI. Because ENFDEEP1
-cannot represent that flag, the planar-backed tap withholds estimated frames
-from exact-index DeepRecord; if recording attaches after uncertainty appeared,
-it conservatively withholds the buffered prefix as well. Frames with more
-than 65,536 samples or unsuccessful synchronized copies are withheld from the
-compatibility taps. Rejected frames, index uncertainty and callback faults latch
-an incomplete status for the entire run,
-including a missing final frame. It is surfaced in the stop hint and the
-DeepRecord close verdict even when a later gap cannot expose it. The existing
-record file does not encode this ingress verdict, so the close log must be
-retained; a successful file close by itself does not prove completeness. Other
-capture/export paths also require independent integrity review.
+mixed-width 8/16-bit codes are normalized to Int16; SUM uses Float64. Frames
+with estimated indices remain available to the time-domain display, with the
+uncertainty flag carried through to taps and UI. Rolling planar-live deep
+recording now uses **ENFDEEP2**, whose entire index grid is explicitly marked
+estimated or unknown, even if some prefix was exact. Estimated frames and the
+buffered prefix can therefore be written rather than discarded; the file is
+never presented as exact. Exact-index `ReadAllChunks` refuses ENFDEEP2, and the
+explicit `ReadApproximateChunks` API refuses ENFDEEP1. The file header says
+capture completeness is unverified. Gaps and their sizes remain estimates;
+rejected frames, sink faults, STOP/EOS and physical source losses still require
+separate accounting. The close log must be retained; successful file close does
+not prove completeness. Old builds and existing UI importers do not support
+ENFDEEP2. This is a conservative archive path, not an offline analysis or XY
+integration.
+
+To count samples (without exporting), or explicitly export the uncertain data
+to a **new** CSV, from the repository root:
+
+```powershell
+dotnet run --project tools/ApproximateRecordExport -c Release -- "C:\path\to\record.enfdeep"
+dotnet run --project tools/ApproximateRecordExport -c Release -- "C:\path\to\record.enfdeep" "C:\path\to\new.csv"
+```
+
+Every CSV row uses an `estimated_index`; the first line warns that indices,
+gaps and completeness are unverified. CSV may be very large. Read success is
+not a completeness check, including for a file missing its closing tail. The
+output is created only if it does not already exist; on errors it may be
+partial. Frames over 65,536 samples or unsuccessful synchronized copies are
+still withheld from compatibility taps. The planar warning and stop verdict
+remain conservative. Other capture/export paths require independent review.
 
 In the user's Windows board report (`report.txt`, 2026-11-25), live mode was
 confirmed active. At 2 MS/s the session ingested 76,622 frames, but the earlier
@@ -59,8 +76,9 @@ running, but **does not demonstrate an acceptable live display**. At 2 MS/s,
 167,567 planar frames were ingested with zero compatibility rejections, while
 the per-channel drain was around 1.4–1.5 MS/s in several census rows, the
 backlog grew, and stop accounting reported 4,476,120 display-path
-overflow-dropped samples across the taps. The corresponding DeepRecord file
-contained zero samples because all delivered frames were flagged estimated.
+overflow-dropped samples across the taps. That earlier DeepRecord file
+contained zero samples because all delivered frames were flagged estimated; the
+new ENFDEEP2 path above was added afterward and is not covered by that report.
 At 3 MS/s the report shows 15,711,067 display-path overflow-dropped samples
 and 1,100 wire sequence gaps, with no device-reported drops in that run.
 These are separate counters and must not be combined into a unique loss total.
@@ -74,8 +92,7 @@ samples one in 16 processing chunks per channel and writes a `Planar drain
 sampled wall-time` line when the drain worker exits at Stop. The seven stage
 figures are sums for sampled chunks only, not the entire run; they include
 lock waits and OS scheduling and are **not CPU time**. The profiler adds
-measurement overhead. It does not fix the drain, eliminate backlog, make
-estimated-index recording possible, or measure WPF presentation itself.
+measurement overhead. It does not fix the drain, eliminate backlog, or measure WPF presentation itself.
 Collect a baseline without this extra flag when comparing performance. Disable
 it using `Remove-Item Env:OCSFFT_DRAIN_PROFILE` in PowerShell.
 
@@ -500,3 +517,19 @@ identity policy only; actual Windows UAC and firewall COM behavior remain
 untested here. Existing rules referencing the DLL may need review by the user;
 none are silently deleted. Skew witness output now labels insufficient visible
 data and makes clear when planar grid alignment is uncertain.
+
+### Approximate-index recording validation
+
+A CoreCLR 3.1/Linux end-to-end **synthetic** test ran the store, compatibility
+taps, pump, asynchronous disk writer and ENFDEEP2 reader for five seconds at
+2 MS/s/channel, two channels. It wrote and read 19,988,638 samples with zero
+reported writer drops, faults, holes or sample mismatches in the pump. The
+source in this soak supplies exact synthetic indices; separate deterministic
+tests exercise estimated frames, a gap, late attachment, refusal by exact
+readers and replay. A fake ENF wire test sends two-channel 2 MS/s packets
+whose timestamps cause estimated indices and verifies the real ENFDEEP2 disk
+writer and explicit reader. The probe is `tools/PlanarApproximateRecordProbe` and
+requires a fresh output filename. It is not WPF, ENF transport, Windows,
+physical hardware, or sustained disk validation, and the whole file is still
+marked uncertain. Offline UI playback, direct pyramid rendering, persistent
+full ingress/STOP/EOS provenance, and physical verification remain open.

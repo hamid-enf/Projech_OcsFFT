@@ -315,10 +315,10 @@ namespace Enf.OcsFFT.Core.Acquisition
                     Interlocked.Increment(ref _ingestedFrames);
                     if (_recorder != null && grp.SampleCount > 0)
                     {
-                        if (_store.SampleIndexEstimated)
+                        if (_store.SampleIndexEstimated && !_recorder.ApproximateIndices)
                         {
-                            // The record format lacks an estimated-index flag.
-                            // Do not serialize uncertain positions as exact.
+                            // ENFDEEP1 cannot carry uncertain positions.
+                            // ENFDEEP2 marks the entire grid uncertain.
                             for (int p = 0; p < PlaneCount; p++)
                             {
                                 if (_recorderChannelByPlane != null && _recorderChannelByPlane[p] < 0) continue;

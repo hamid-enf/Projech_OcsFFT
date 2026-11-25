@@ -197,6 +197,11 @@ namespace Enf.OcsFFT.Core.Devices
             _tap.SetRecordSink(sink);
         }
 
+        public void SetApproximateRecordSink(Enf.OcsFFT.Core.Storage.DeepRecordStream recorder, int channel)
+        {
+            _tap.SetApproximateRecordSink(recorder, channel);
+        }
+
         public long RecordOffered { get { return _tap.RecordOfferedSamples; } }
         public long RecordSinkFaults { get { return _tap.RecordSinkFaults; } }
         public long RecordUnindexedSamples { get { return _tap.RecordUnindexedSamples; } }

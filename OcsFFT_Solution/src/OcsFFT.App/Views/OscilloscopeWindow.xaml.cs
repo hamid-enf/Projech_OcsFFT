@@ -343,6 +343,7 @@ namespace Enf.OcsFFT.App.Views
                 else if (delta > 0 || recordAccountingSaturated) verdict = "INCOMPLETE (receive/record accounting mismatch or saturated counters)";
                 else if (!deviceStopConfirmed) verdict = "INCOMPLETE (device STOP unconfirmed; physical tail unknown)";
                 else if (tailMarkerRequired && !tailMarkerObserved) verdict = "INCOMPLETE (END_OF_SESSION marker not observed; physical tail unverified)";
+                else if (rec.ApproximateIndices) verdict = "UNVERIFIED (ENFDEEP2 indices and gaps are uncertain; host counts do not certify physical completeness)";
                 else if (estimatedIndexFrames > 0) verdict = tailMarkerRequired
                     ? "CONTENT COMPLETE (sample index estimated; END_OF_SESSION marker observed)"
                     : "CONTENT COMPLETE (sample index estimated; STOP acknowledged; END_OF_SESSION not required)";
@@ -6179,12 +6180,14 @@ namespace Enf.OcsFFT.App.Views
                         "record-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".enfdeep");
                     double recRate = _activeSampleRate > 0 ? _activeSampleRate : 1.0;
                     _runDeepRecorder = new Enf.OcsFFT.Core.Storage.DeepRecordStream(
-                        recPath, recChannels, recRate, Enf.OcsFFT.Core.Storage.DeepRecordStream.DefaultQueueSamples);
+                        recPath, recChannels, recRate, Enf.OcsFFT.Core.Storage.DeepRecordStream.DefaultQueueSamples,
+                        _runPlanarLive);
                     Log.Info("Deep record — opened: " + recPath
                         + " · " + recChannels.ToString(CultureInfo.InvariantCulture) + " ch"
                         + " @ " + FormatRate(recRate)
                         + " · needs " + (Enf.OcsFFT.Core.Storage.DeepRecordStream.BytesPerSecond(recRate, recChannels) / 1.0e6).ToString("F1", CultureInfo.InvariantCulture)
-                        + " MB/s · file cap " + FormatBytes(_runDeepRecorder.MaxFileBytes)
+                        + " MB/s" + (_runDeepRecorder.ApproximateIndices ? " · ENFDEEP2 estimated/uncertain indices" : "")
+                        + " · file cap " + FormatBytes(_runDeepRecorder.MaxFileBytes)
                         + " (512 MiB disk reserve) (R757).");
                 }
             }
@@ -11469,10 +11472,13 @@ namespace Enf.OcsFFT.App.Views
                 {
                     int recorderChannel = _recorderChannelOf[ch];
                     Enf.OcsFFT.Core.Storage.DeepRecordStream recorderForChannel = _runDeepRecorder;
-                    stage.SetRecordSink(delegate(long wireStart, double[] values, int count)
-                    {
-                        recorderForChannel.Append(recorderChannel, wireStart, values, count);
-                    });
+                    if (recorderForChannel.ApproximateIndices)
+                        stage.SetApproximateRecordSink(recorderForChannel, recorderChannel);
+                    else
+                        stage.SetRecordSink(delegate(long wireStart, double[] values, int count)
+                        {
+                            recorderForChannel.Append(recorderChannel, wireStart, values, count);
+                        });
                 }
                 _sources[ch] = stage;
                 _runPumpStages.Add(stage);
@@ -16316,7 +16322,7 @@ namespace Enf.OcsFFT.App.Views
                 _planarShadowWarningShown = true;
                 string warning = _runPlanarLive
                     ? (shadow.SampleIndexEstimated
-                        ? "Planar index estimated: time display is approximate; exact-index recording omits uncertain samples, and X-Y/phase are unavailable. See the log."
+                        ? "Planar index estimated: time display is approximate; recorded indices are uncertain, and X-Y/phase are unavailable. See the log."
                         : "Planar live ingress incomplete (rejection or fault); display and recordings may have gaps. See the log.")
                     : "Planar diagnostic is incomplete (rejected frame, fault or estimated index); legacy display remains active. See the log.";
                 Log.Warn(warning + " rejected=" + shadow.RejectedFrames.ToString(CultureInfo.InvariantCulture)

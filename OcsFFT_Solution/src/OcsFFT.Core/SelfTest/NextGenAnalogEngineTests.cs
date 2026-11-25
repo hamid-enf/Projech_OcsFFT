@@ -36,6 +36,8 @@ namespace Enf.OcsFFT.Core
             CheckPlanarCompatibilityRecording();
             CheckPlanarRecordingRejectedTail();
             CheckPlanarEstimatedBufferedReplay();
+            CheckApproximateRecordingRoundTrip();
+            CheckApproximateRawPlanarRecorder();
             CheckPlanarCompatibilityFaults();
             CheckDrainStageProfiler();
             CheckSegmentExtremaOracle();
@@ -1013,6 +1015,86 @@ namespace Enf.OcsFFT.Core
                 && tap.PlanarIngressIncomplete;
             session.Dispose(); tap.Dispose();
             SelfTest.Check(ok, "late record attachment never replays buffered estimated planar indices as exact");
+        }
+
+        private static void CheckApproximateRecordingRoundTrip()
+        {
+            string path = Path.Combine(Path.GetTempPath(), "enf-approx-" + Guid.NewGuid().ToString("N") + ".enfdeep");
+            string exactPath = Path.Combine(Path.GetTempPath(), "enf-exact-" + Guid.NewGuid().ToString("N") + ".enfdeep");
+            bool ok = true;
+            try
+            {
+                var device = new FrameTestDevice();
+                var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new int[] { 0 }, 65536, null);
+                var tap = new DeviceStreamSource(device, "CH1", 1000, 64, session);
+                var exact = new DeepRecordStream(exactPath, 1, 1000, 100);
+                bool wrongRecorderRefused = false;
+                try { tap.SetApproximateRecordSink(exact, 0); }
+                catch (ArgumentException) { wrongRecorderRefused = true; }
+                var frame = new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = 2, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new string[] { "CH1" },
+                    Int16Planes = new short[][] { new short[] { 3, 4 } } };
+                device.Emit(frame);
+                frame.FirstSampleIndex = 2; frame.SampleIndexEstimated = true; device.Emit(frame);
+                var rec = new DeepRecordStream(path, 1, 1000, 100, true);
+                tap.SetApproximateRecordSink(rec, 0); // late attach, replay uncertain prefix
+                frame.FirstSampleIndex = 7; device.Emit(frame); // estimated hole
+                tap.SetRecordSink(null); session.Dispose();
+                ok = wrongRecorderRefused && tap.RecordOfferedSamples == 6 && tap.RecordUnindexedSamples == 0
+                    && tap.PlanarIngressIncomplete && rec.Close() && rec.WrittenSamples == 6 && rec.Holes == 1;
+                long total = 0; bool foundGap = false; double sum = 0;
+                long read = DeepRecordStream.ReadApproximateChunks(path, delegate(int ch, long first, double[] values, int count)
+                {
+                    if (ch != 0) ok = false;
+                    if (first == 7) foundGap = true;
+                    total += count;
+                    for (int i = 0; i < count; i++) sum += values[i];
+                });
+                bool exactReadRefused = false, approximateReadRefused = false;
+                try { DeepRecordStream.ReadAllChunks(path, null); } catch (InvalidDataException) { exactReadRefused = true; }
+                exact.Close();
+                try { DeepRecordStream.ReadApproximateChunks(exactPath, null); } catch (InvalidDataException) { approximateReadRefused = true; }
+                string header = System.Text.Encoding.ASCII.GetString(File.ReadAllBytes(path), 0, DeepRecordStream.HeaderBytes);
+                ok = ok && rec.ApproximateIndices && read == 6 && total == 6 && sum == 21 && foundGap
+                    && exactReadRefused && approximateReadRefused && header.Contains("ENFDEEP2")
+                    && header.Contains("estimated_or_unknown") && header.Contains("completeness unverified");
+                tap.Dispose(); rec.Dispose(); exact.Dispose();
+            }
+            finally
+            {
+                try { if (File.Exists(path)) File.Delete(path); if (File.Exists(exactPath)) File.Delete(exactPath); }
+                catch (IOException) { ok = false; }
+            }
+            SelfTest.Check(ok, "approximate recording retains a late uncertain prefix and gap; exact readers fail closed");
+        }
+
+        private static void CheckApproximateRawPlanarRecorder()
+        {
+            string path = Path.Combine(Path.GetTempPath(), "enf-raw-approx-" + Guid.NewGuid().ToString("N") + ".enfdeep");
+            bool ok = true;
+            try
+            {
+                var device = new FrameTestDevice();
+                var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new int[] { 0, 1 }, 65536, null);
+                var rec = new DeepRecordStream(path, 2, 1000, 100, true);
+                session.AttachDeepRecorder(rec, null);
+                var frame = Frame(0, 4, 1000); frame.ChannelIds = new string[] { "CH1", "CH2" };
+                frame.SampleIndexEstimated = true; device.Emit(frame);
+                frame.FirstSampleIndex = 6; device.Emit(frame);
+                session.Dispose();
+                ok = rec.Close() && rec.WrittenSamples == 16 && rec.Holes == 2
+                    && session.RecorderUnindexedChunks == 0 && session.RecorderRejectedChunks == 0;
+                long n0 = 0, n1 = 0; bool gap = false;
+                long total = DeepRecordStream.ReadApproximateChunks(path, delegate(int ch, long first, double[] values, int count)
+                {
+                    if (ch == 0) n0 += count; else if (ch == 1) n1 += count; else ok = false;
+                    if (first == 6) gap = true;
+                });
+                ok = ok && total == 16 && n0 == 8 && n1 == 8 && gap;
+                rec.Dispose();
+            }
+            finally { try { if (File.Exists(path)) File.Delete(path); } catch (IOException) { ok = false; } }
+            SelfTest.Check(ok, "raw planar ENFDEEP2 accepts estimated frames on both channels without using the exact reader");
         }
 
         private static void CheckPlanarCompatibilityFaults()

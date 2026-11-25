@@ -28,6 +28,11 @@ namespace Enf.OcsFFT.Core.Storage
     public sealed class DeepRecordStream : IDisposable
     {
         public const string Magic = "ENFDEEP1";
+        // Whole-file uncertainty: older readers refuse this magic rather
+        // than interpreting estimated grid positions as exact wire indices.
+        public const string ApproximateMagic = "ENFDEEP2";
+        private readonly bool _approximateIndices;
+        public bool ApproximateIndices { get { return _approximateIndices; } }
 
         /// <summary>Bytes per recorded float64 sample (legacy codec 0).</summary>
         public const int BytesPerSample = 8;
@@ -104,7 +109,14 @@ namespace Enf.OcsFFT.Core.Storage
         private readonly List<long[]> _holeLedger = new List<long[]>();
 
         public DeepRecordStream(string path, int channels, double sampleRateHz, int queueSamples)
+            : this(path, channels, sampleRateHz, queueSamples, false) { }
+
+        /// <summary>Approximate-index files are versioned separately and must
+        /// never be read via the exact-index API. The entire file is marked
+        /// uncertain, including any prefix that might have been exact.</summary>
+        public DeepRecordStream(string path, int channels, double sampleRateHz, int queueSamples, bool approximateIndices)
         {
+            _approximateIndices = approximateIndices;
             if (string.IsNullOrEmpty(path)) throw new ArgumentNullException("path");
             if (channels < 1 || channels > 65536) throw new ArgumentOutOfRangeException("channels");
             if (!(sampleRateHz > 0) || double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz))
@@ -572,6 +584,19 @@ namespace Enf.OcsFFT.Core.Storage
         /// </summary>
         public static long ReadAllChunks(string path, Action<int, long, double[], int> onChunk)
         {
+            return ReadChunks(path, onChunk, false);
+        }
+
+        /// <summary>Read an ENFDEEP2 file, explicitly accepting that all
+        /// positions and gap sizes are estimated/uncertain. A successful read
+        /// does not certify completeness or physical alignment.</summary>
+        public static long ReadApproximateChunks(string path, Action<int, long, double[], int> onChunk)
+        {
+            return ReadChunks(path, onChunk, true);
+        }
+
+        private static long ReadChunks(string path, Action<int, long, double[], int> onChunk, bool approximate)
+        {
             if (string.IsNullOrEmpty(path)) throw new ArgumentNullException("path");
             long totalSamples = 0L;
             using (FileStream fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
@@ -580,9 +605,10 @@ namespace Enf.OcsFFT.Core.Storage
                 byte[] hdr = new byte[HeaderBytes];
                 ReadExact(fs, hdr, HeaderBytes);
                 string magicCheck = Encoding.ASCII.GetString(hdr, 0, Magic.Length);
-                if (!string.Equals(magicCheck, Magic, StringComparison.Ordinal))
+                string expectedMagic = approximate ? ApproximateMagic : Magic;
+                if (!string.Equals(magicCheck, expectedMagic, StringComparison.Ordinal))
                 {
-                    throw new InvalidDataException("Invalid ENFDEEP1 magic.");
+                    throw new InvalidDataException("Unexpected deep-record format; approximate and exact indices require separate APIs.");
                 }
 
                 byte[] chdr = new byte[ChunkHeaderBytes];
@@ -597,7 +623,7 @@ namespace Enf.OcsFFT.Core.Storage
                     // Check if we reached "ENFDEEP1.end"
                     if (chdr[0] == (byte)'E' && chdr[1] == (byte)'N' && chdr[2] == (byte)'F'
                         && chdr[3] == (byte)'D' && chdr[4] == (byte)'E' && chdr[5] == (byte)'E'
-                        && chdr[6] == (byte)'P' && chdr[7] == (byte)'1' && chdr[8] == (byte)'.')
+                        && chdr[6] == (byte)'P' && chdr[7] == (byte)(approximate ? '2' : '1') && chdr[8] == (byte)'.')
                     {
                         break;
                     }
@@ -779,12 +805,15 @@ namespace Enf.OcsFFT.Core.Storage
         private void WriteHeader()
         {
             StringBuilder sb = new StringBuilder();
-            sb.Append(Magic).Append('\n');
+            sb.Append(_approximateIndices ? ApproximateMagic : Magic).Append('\n');
             sb.Append("channels ").Append(_channels.ToString(CultureInfo.InvariantCulture)).Append('\n');
             sb.Append("rate ").Append(_sampleRateHz.ToString("R", CultureInfo.InvariantCulture)).Append('\n');
             sb.Append("bps ").Append(BytesPerSample.ToString(CultureInfo.InvariantCulture)).Append('\n');
             sb.Append("frame ").Append(ChunkHeaderBytes.ToString(CultureInfo.InvariantCulture)).Append('\n');
-            sb.Append("layout chunked; each chunk carries ch:u16 codec:u16 count:u32 wireStart:i64 then payload(f64|i8|i16 LE); wireStart is the SHARED device sample index\n");
+            sb.Append(_approximateIndices
+                ? "index_precision estimated_or_unknown; ALL positions and gaps are uncertain; capture completeness unverified\n"
+                : "index_precision exact_as_supplied; not a completeness verdict\n");
+            sb.Append("layout chunked; each chunk carries ch:u16 codec:u16 count:u32 wireStart:i64 then payload(f64|i8|i16 LE)\n");
             byte[] bytes = Encoding.ASCII.GetBytes(sb.ToString());
             if (bytes.Length > HeaderBytes) throw new InvalidOperationException("header overflow");
             _stream.Write(bytes, 0, bytes.Length);
@@ -840,7 +869,7 @@ namespace Enf.OcsFFT.Core.Storage
                 if (canWriteEnd)
                 {
                     StringBuilder sb = new StringBuilder();
-                    sb.Append(Magic).Append(".end\n");
+                    sb.Append(_approximateIndices ? ApproximateMagic : Magic).Append(".end\n");
                     sb.Append("samples ").Append(_writtenSamples.ToString(CultureInfo.InvariantCulture)).Append('\n');
                     sb.Append("dropped ").Append(_droppedSamples.ToString(CultureInfo.InvariantCulture)).Append('\n');
                     sb.Append("holes ").Append(_holes.ToString(CultureInfo.InvariantCulture)).Append('\n');
