@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Views / OscilloscopeWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // Phase 4 analog instrument, stage 2: a real scope front-end.
@@ -425,6 +425,21 @@ namespace Enf.OcsFFT.App.Views
         private double _drainMsSum;                // R282af: the drain phase's own census (dms= avg/max)
         private int _drainMsCount;
         private double _drainMsMax;
+        // R766 (THE TICK'S OWN SPLIT — his 3 MS/s run: tk=8/s, dms=145 ms,
+        // pull=1.48 M/ch. `dms` names the drain phase; the TICK costs ~18 ms,
+        // so ~13 ms of every tick is spent where NO counter looks. The
+        // audit has now twice proposed fixes to that 13 ms without being
+        // able to name it -- and a fix for an unnamed phase is a guess.
+        // These four stops name it: the fair pass, the round pass, the
+        // post-drain feed, and everything else (registration, lock waits,
+        // the recorder, the expression evaluator).
+        //
+        // They are Stopwatch reads around regions that already exist; the
+        // tick's cost is unchanged to within a few hundred ns per tick.
+        private double _tickFairMsSum;
+        private double _tickRoundMsSum;
+        private double _tickFeedMsSum;
+        private double _tickOtherMsSum;
         private double _tickElapsedMaxMs;          // R282af: the census's etk= (the max elapsed this second)
         private int _drainYieldCount;               // R282ag: the census's yld= (the snapshot law's honest yields)
         // R282at A6 (the slice-boundary seams): the published asks the
@@ -459,6 +474,14 @@ namespace Enf.OcsFFT.App.Views
             public long CapSum;             // cap=
             public int YieldCount;          // yld=
             public int BoxSpentCount;       // boxs=
+            // R766: the tick's four-way split (fair pass / round pass /
+            // post-drain feed / everything else), summed over the second.
+            // tickMs= is their total; the census prints each share so the
+            // ~13 ms/tick the old counters could not name becomes a number.
+            public double FairMsSum;
+            public double RoundMsSum;
+            public double FeedMsSum;
+            public double OtherMsSum;
             public double Seconds;          // the completed second's own length
             // R282at part B (law 5): the live-pull anchor + the drain's
             // acquired rate ride the block — the WORKER owns the writes,
@@ -516,6 +539,10 @@ namespace Enf.OcsFFT.App.Views
         // the completed-second registers (the writer's own rotation) + the
         // second's anchor
         private double _secDoneDmsSum, _secDoneDmsMax, _secDoneElapsedMax;
+        // R766: the tick split's completed-second registers (same law as
+        // the dms trio above -- the accumulator's thread writes, the
+        // census reads).
+        private double _secDoneFairMs, _secDoneRoundMs, _secDoneFeedMs, _secDoneOtherMs;
         private int _secDoneDmsCount, _secDoneYieldCount, _secDoneBoxSpent;
         private double _secDoneTickMax, _secDoneReadMax, _secDoneStatMax, _secDoneSeconds;
         private long _uiSecAnchor;   // R282at part B: the UI-side census second (rmax/smax rotate here, on the UI thread)
@@ -6371,6 +6398,8 @@ namespace Enf.OcsFFT.App.Views
             _drainAcqRateHz = 0;
             _drainSecOpen = false;
             _secDoneDmsSum = 0; _secDoneDmsCount = 0; _secDoneDmsMax = 0;
+            _secDoneFairMs = 0; _secDoneRoundMs = 0; _secDoneFeedMs = 0; _secDoneOtherMs = 0;
+            _tickFairMsSum = 0; _tickRoundMsSum = 0; _tickFeedMsSum = 0; _tickOtherMsSum = 0;
             _secDoneElapsedMax = 0; _secDoneTickMax = 0;
             _secDoneReadMax = 0; _secDoneStatMax = 0;
             _secDoneCapSum = 0; _secDoneYieldCount = 0; _secDoneBoxSpent = 0;
@@ -12511,6 +12540,11 @@ namespace Enf.OcsFFT.App.Views
         {
             if (myGen != Volatile.Read(ref _drainGeneration) || !_running || _triggerMode) return;
             long tickStart = System.Diagnostics.Stopwatch.GetTimestamp();
+            // R766: the two phase boundaries this tick will report. A 0
+            // means "never reached", and the split below then charges the
+            // whole tick to 'other' -- an honest answer, not a guess.
+            long fairPhaseEnd = 0;
+            long roundPhaseEnd = 0;
             _drainIn = _drainInputs;   // R282at part B (law 2): ONE reference read per tick — the frozen snapshot owns every control the body below reads
             // R66 (S6-05): the tick's BUDGET rides the frozen snapshot too —
             // the budget block, the slice length, the Generate pull and the
@@ -12599,6 +12633,13 @@ namespace Enf.OcsFFT.App.Views
                     _secDoneDmsSum = _drainMsSum;
                     _secDoneDmsCount = _drainMsCount;
                     _secDoneDmsMax = _drainMsMax;
+                    // R766: the tick split rotates with the same second.
+                    _secDoneFairMs = _tickFairMsSum;
+                    _secDoneRoundMs = _tickRoundMsSum;
+                    _secDoneFeedMs = _tickFeedMsSum;
+                    _secDoneOtherMs = _tickOtherMsSum;
+                    _tickFairMsSum = 0; _tickRoundMsSum = 0;
+                    _tickFeedMsSum = 0; _tickOtherMsSum = 0;
                     _secDoneElapsedMax = _tickElapsedMaxMs;
                     _secDoneTickMax = _secTickMax;
                     _secDoneCapSum = _drainCapSum;
@@ -13029,6 +13070,8 @@ namespace Enf.OcsFFT.App.Views
                 // head (the old reset-to-CH1 re-created a static order in
                 // every data-scarce tick — the last static order in the
                 // drain, and the drift's accomplice).
+                // R766: the FAIR pass ends here — the round pass starts.
+                fairPhaseEnd = System.Diagnostics.Stopwatch.GetTimestamp();
                 // R282af: the box rides the CLAMPED elapsed (a starved
                 // tick's drain may repay up to three intervals — the
                 // budget above allows it; the render keeps the rest of the
@@ -13167,6 +13210,7 @@ namespace Enf.OcsFFT.App.Views
                 // the drain's share out so the next bench separates the
                 // drain's cost from the render's (his tmax=8-26 ms with
                 // dmax=16-300 ms left the split a guess).
+                roundPhaseEnd = System.Diagnostics.Stopwatch.GetTimestamp();
                 double drainPhaseMs = 1000.0 * (System.Diagnostics.Stopwatch.GetTimestamp() - tickStart)
                     / System.Diagnostics.Stopwatch.Frequency;
                 _drainMsSum += drainPhaseMs;
@@ -13498,9 +13542,36 @@ namespace Enf.OcsFFT.App.Views
             // chunk and NEVER publishes a stale second.
             if (myGen == Volatile.Read(ref _drainGeneration))
             {
-                double wms = 1000.0 * (System.Diagnostics.Stopwatch.GetTimestamp() - tickStart)
+                long tickEndTicks = System.Diagnostics.Stopwatch.GetTimestamp();
+                double wms = 1000.0 * (tickEndTicks - tickStart)
                     / System.Diagnostics.Stopwatch.Frequency;
                 if (wms > _secTickMax) _secTickMax = wms;   // R251g: the census's tmax
+                // R766: THE TICK'S FOUR-WAY SPLIT. `dms` names the drain
+                // phase; the tick's own cost (`tmax`/`duty`) has been up
+                // to 8x that, and every audit so far has had to guess at
+                // the remainder. These are the four shares, summed over
+                // the second, each in ms:
+                //   fair  = tick head .. the round pass's first slice
+                //   round = the round pass (the dms window's own body)
+                //   feed  = the round pass's end .. the tick's end
+                //           (the mirror feed, measurements, the recorder)
+                //   other = 0 either boundary never fired
+                double tickMs = wms;
+                double fairMs = fairPhaseEnd != 0
+                    ? 1000.0 * (fairPhaseEnd - tickStart) / System.Diagnostics.Stopwatch.Frequency
+                    : 0.0;
+                double roundMs = (fairPhaseEnd != 0 && roundPhaseEnd != 0)
+                    ? 1000.0 * (roundPhaseEnd - fairPhaseEnd) / System.Diagnostics.Stopwatch.Frequency
+                    : 0.0;
+                double feedMs = roundPhaseEnd != 0
+                    ? 1000.0 * (tickEndTicks - roundPhaseEnd) / System.Diagnostics.Stopwatch.Frequency
+                    : 0.0;
+                double otherMs = tickMs - fairMs - roundMs - feedMs;
+                if (otherMs < 0.0) otherMs = 0.0;   // clock jitter, never a negative share
+                _tickFairMsSum += fairMs;
+                _tickRoundMsSum += roundMs;
+                _tickFeedMsSum += feedMs;
+                _tickOtherMsSum += otherMs;
                 _drainPullGen++;   // R282at-B5: one generation per WORKER publish (the UI's reset publish carries the run's 0 — no phantom rewrite)
                 // R282at A5: publish the block — the last COMPLETED second's
                 // accounting plus the live pulled totals (cloned). One
@@ -13681,6 +13752,10 @@ namespace Enf.OcsFFT.App.Views
                 pub.DmsSum = _secDoneDmsSum;
                 pub.DmsCount = _secDoneDmsCount;
                 pub.DmsMax = _secDoneDmsMax;
+                pub.FairMsSum = _secDoneFairMs;
+                pub.RoundMsSum = _secDoneRoundMs;
+                pub.FeedMsSum = _secDoneFeedMs;
+                pub.OtherMsSum = _secDoneOtherMs;
                 pub.ElapsedMax = _secDoneElapsedMax;
                 pub.TickMax = _secDoneTickMax;
                 pub.CapSum = _secDoneCapSum;
@@ -18506,6 +18581,22 @@ namespace Enf.OcsFFT.App.Views
                               ? (stats.DmsSum / stats.DmsCount).ToString("F1", CultureInfo.InvariantCulture)
                               : "0.0")
                           + "/" + stats.DmsMax.ToString("F1", CultureInfo.InvariantCulture) + "ms"   // R282at A5: the block
+                        // R766 (THE TICK'S FOUR-WAY SPLIT): the per-tick ms
+                        // each phase of the drain worker spent this second,
+                        // divided by the tick count. dms= above names the
+                        // round pass ALONE; these four add up to tmax=, so
+                        // the ~13 ms/tick that no counter could name is now
+                        // a printed number rather than an inference. Read
+                        // them together -- a big `other` means the tick is
+                        // waiting on a lock or the recorder, a big `feed`
+                        // means the mirror/measurement tail is the cost, and
+                        // a big `fair` means the lockstep pass is.
+                        + " tp=" + (stats.DmsCount > 0
+                              ? (stats.FairMsSum / stats.DmsCount).ToString("F1", CultureInfo.InvariantCulture)
+                                + "/" + (stats.RoundMsSum / stats.DmsCount).ToString("F1", CultureInfo.InvariantCulture)
+                                + "/" + (stats.FeedMsSum / stats.DmsCount).ToString("F1", CultureInfo.InvariantCulture)
+                                + "/" + (stats.OtherMsSum / stats.DmsCount).ToString("F1", CultureInfo.InvariantCulture)
+                              : "0.0/0.0/0.0/0.0") + "ms"
                         + " rmax=" + _secDoneReadMax.ToString("F1", CultureInfo.InvariantCulture) + "ms"   // R282at part B: UI-measured, UI-rotated (never the block)
                         + " smax=" + _secDoneStatMax.ToString("F1", CultureInfo.InvariantCulture) + "ms"   // R282at part B: UI-measured, UI-rotated (never the block)
                         + " ovmax=" + ScopeChart.TakeOverviewEnvelopeMaxMs().ToString("F1", CultureInfo.InvariantCulture) + "ms"

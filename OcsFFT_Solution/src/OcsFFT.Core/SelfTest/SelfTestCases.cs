@@ -2046,6 +2046,31 @@ namespace Enf.OcsFFT.Core
             double fairDebtCeiling = fairPipelineSamplesPerMs * 1000.0 * StreamDrain.DebtTimeBoxFraction;
             SelfTest.Check(fairBaseCeiling < 1.5e6 && fairDebtCeiling > 1.5e6,
                 "the fair share: at the measured 2.8k samples/ms the 0.5 box caps the drain BELOW 3 x 500 kS/s of arrival (1.4 M/s vs 1.5 M/s — the deficit that bled the wall) and the 0.8 debt box lifts it ABOVE it (2.24 M/s) — the debt engagement is what makes the regime sustainable");
+            // --- R766: THE CEILING IS SHARED, NOT PER CHANNEL. The bench
+            //     log that produced this round read pull= 1.26-1.59 M per
+            //     channel on EVERY 2-channel run and 1.99-2.45 M on the
+            //     1-channel runs, and the 1-channel runs completed while the
+            //     2-channel runs could not. `pipeline x 1000 x box` is a
+            //     TOTAL: one drain worker pulls serially, so two channels
+            //     split it. Nothing in Core expressed that division before
+            //     this check, so nothing could refuse a configuration the
+            //     arithmetic had already lost.
+            SelfTest.Check(StreamDrain.DrainPipelineSamplesPerMs == 2800.0,
+                "the ceiling law: the drain pipeline is the measured 2.8k samples/ms (one number, one home — it lived only inside this battery before R766)");
+            SelfTest.Check(Math.Abs(StreamDrain.ChannelsServableAt(1300000.0, StreamDrain.DebtTimeBoxFraction) - 1.7231) < 0.001,
+                "the ceiling law: at 1.3 MS/s the debt box serves only 1.72 channels — so TWO channels at 1.3 MS/s is a deficit by arithmetic, not by luck (this is the exact configuration the bench ran)");
+            SelfTest.Check(StreamDrain.ChannelsServableAt(3000000.0, StreamDrain.DebtTimeBoxFraction) < 0.75,
+                "the ceiling law: at 3.0 MS/s the debt box serves 0.75 of ONE channel — a second channel there is 2.7x past the ceiling");
+            SelfTest.Check(StreamDrain.ChannelsServableAt(500000.0, StreamDrain.DebtTimeBoxFraction) > 4.4,
+                "the ceiling law: at 500 kS/s the debt box still serves four channels — the law does not forbid the supported regimes");
+            SelfTest.Check(StreamDrain.ChannelsServableAt(500000.0, StreamDrain.BaseTimeBoxFraction)
+                    < StreamDrain.ChannelsServableAt(500000.0, StreamDrain.DebtTimeBoxFraction),
+                "the ceiling law: the debt box strictly widens the servable channel count — the deepening pays where it is engaged");
+            bool servableThrew = false;
+            try { StreamDrain.ChannelsServableAt(0.0, 0.8); }
+            catch (ArgumentOutOfRangeException) { servableThrew = true; }
+            SelfTest.Check(servableThrew,
+                "the ceiling law: a non-positive rate is refused honestly, never answered with an infinity");
             // THE STARVATION COUNTERFACTUAL — the drain loop itself, both
             // laws, one model: three channels, a box that fits only five
             // slice-pulls per tick, budgets of five slices per channel.

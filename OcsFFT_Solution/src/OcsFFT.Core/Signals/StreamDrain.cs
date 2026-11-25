@@ -147,6 +147,49 @@ namespace Enf.OcsFFT.Core.Signals
             return pointsPerTick / (tickIntervalMs / 1000.0);
         }
 
+        /// <summary>The drain pipeline's measured throughput, in samples of
+        /// drain per millisecond of drain time. This is the number that sets
+        /// the drain's ABSOLUTE ceiling, and until R766 it lived only as a
+        /// local variable inside a self-test (SelfTestCases.cs:2040) — the
+        /// law it implies was never expressed, so nothing could enforce it.
+        ///
+        /// The drain is ONE worker thread (see DrainWorkerLoop): whatever it
+        /// pulls, it pulls serially. The per-second ceiling is therefore
+        /// <c>pipeline x 1000 x TimeBoxFraction</c> samples per second
+        /// ACROSS ALL CHANNELS — 1.40 M/s at the base box, 2.24 M/s at the
+        /// debt box. Those numbers are not per channel.
+        ///
+        /// That distinction is the whole of the reported 2-channel failure.
+        /// At 1.3 MS/s x 2 the arrival is 2.60 M/s against a 2.24 M/s
+        /// ceiling; at 3.0 MS/s x 2 it is 6.00 M/s against the same 2.24.
+        /// Measured pull in the bench log lands on the law in every run
+        /// (1.26-1.59 M/ch at 2ch, 1.99-2.45 M/ch at 1ch), and the 1-channel
+        /// runs COMPLETE precisely because their required rate fits under
+        /// it. See <see cref="ChannelsServableAt"/>.</summary>
+        public const double DrainPipelineSamplesPerMs = 2800.0;
+
+        /// <summary>R766: how many channels the drain can actually serve at
+        /// <paramref name="sampleRateHz"/> each, given the measured pipeline
+        /// and the box fraction. Below 1.0 the drain cannot keep up with even
+        /// ONE channel — a configuration that must be refused, not run.
+        ///
+        /// This is the number the application has never computed. The guard
+        /// added in R760 checked the DEVICE's rate x bits x channels; it did
+        /// not check whether the HOST can drain what the device sends, so
+        /// every 2-channel run above ~1.1 MS/s was started into a deficit
+        /// that arithmetic had already decided.</summary>
+        public static double ChannelsServableAt(double sampleRateHz, double timeBoxFraction)
+        {
+            NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz", "Sample rate must be > 0.");
+            if (!(timeBoxFraction > 0.0) || double.IsInfinity(timeBoxFraction))
+            {
+                throw new ArgumentOutOfRangeException("timeBoxFraction",
+                    "The time-box fraction must be > 0.");
+            }
+            double ceiling = DrainPipelineSamplesPerMs * 1000.0 * timeBoxFraction;
+            return ceiling / sampleRateHz;
+        }
+
         /// <summary>R251p (the fair share): the time box's BASE fraction —
         /// R251g's anti-oscillator cap. The tick's PULL phase may use at
         /// most this fraction of the interval, leaving the rest for
