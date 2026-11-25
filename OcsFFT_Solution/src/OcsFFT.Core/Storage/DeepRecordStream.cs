@@ -203,8 +203,15 @@ namespace Enf.OcsFFT.Core.Storage
         public string WriteError { get { lock (_gate) { return _writeError; } } }
         public bool IsRecording { get { lock (_gate) { return !_closed && !_faulted && !_spaceLimitReached; } } }
 
-        /// <summary>Seconds of signal actually on disk.</summary>
+        /// <summary>Aggregate channel-seconds stored on disk. For a two-channel
+        /// run this is twice the wall-clock duration by design.</summary>
         public double RecordedSeconds { get { return WrittenSamples / _sampleRateHz; } }
+
+        /// <summary>Wall-clock duration represented by the sum of all channels.</summary>
+        public double WallDurationSeconds
+        {
+            get { return WrittenSamples / (_sampleRateHz * _channels); }
+        }
 
         /// <summary>Bytes per second this layer must sustain. The number an
         /// SSD spec sheet talks about.</summary>

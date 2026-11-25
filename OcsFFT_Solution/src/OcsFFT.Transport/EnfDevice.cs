@@ -157,6 +157,19 @@ namespace Enf.OcsFFT.Transport
         private long _queueWaitSamples;
         private long _queueWaitMaxMicroseconds;
 
+        // Per-Run ingress diagnostics. All fields below, except the monotonic
+        // baselines, are protected by _dispatchGate. Lifetime counters remain
+        // intact; these fields bracket one START..STOP epoch.
+        private bool _runDiagnosticsActive;
+        private long _runReceivedStart, _runBytesStart, _runPinnedStart;
+        private long _runQueuedStart, _runDispatchedStart;
+        private long _runQueueDroppedStart, _runQueueDroppedBytesStart;
+        private long _runOversizeStart, _runForeignStart;
+        private int _runReceiveErrorsStart, _runQueueDepthStart;
+        private int _runQueueHighWatermark, _runQueueHighWaterBytes;
+        private long _runQueueWaitTotalTicks, _runQueueWaitSamples;
+        private long _runQueueWaitMaxMicroseconds;
+
         private readonly object _datagramHandlerGate = new object();
         private Action<byte[], int> _datagramHandlers;
         private volatile Action<byte[], int>[] _datagramHandlerSnapshot = new Action<byte[], int>[0];
@@ -244,6 +257,89 @@ namespace Enf.OcsFFT.Transport
                 if (samples <= 0 || ticks <= 0) return 0;
                 return (long)((ticks * 1000000.0 / System.Diagnostics.Stopwatch.Frequency) / samples);
             }
+        }
+
+        /// <summary>Open a fresh START..STOP diagnostic window without
+        /// resetting lifetime counters. Call immediately before sending START.</summary>
+        internal void BeginAcquisitionDiagnostics()
+        {
+            lock (_dispatchGate)
+            {
+                if (_runDiagnosticsActive)
+                    throw new InvalidOperationException("UDP acquisition diagnostics are already active.");
+
+                _runReceivedStart = Interlocked.Read(ref _receivedDatagrams);
+                _runBytesStart = Interlocked.Read(ref _receivedBytes);
+                _runPinnedStart = Interlocked.Read(ref _pinnedDatagrams);
+                _runQueuedStart = Interlocked.Read(ref _queuedDatagrams);
+                _runDispatchedStart = Interlocked.Read(ref _dispatchedDatagrams);
+                _runQueueDroppedStart = Interlocked.Read(ref _queueDroppedDatagrams);
+                _runQueueDroppedBytesStart = Interlocked.Read(ref _queueDroppedBytes);
+                _runOversizeStart = Interlocked.Read(ref _oversizeDatagrams);
+                _runForeignStart = Interlocked.Read(ref _foreignDatagrams);
+                _runReceiveErrorsStart = Volatile.Read(ref _receiveErrors);
+
+                _runQueueDepthStart = _dispatchCount;
+                _runQueueHighWatermark = _dispatchCount;
+                _runQueueHighWaterBytes = _dispatchQueuedBytes;
+                _runQueueWaitTotalTicks = 0;
+                _runQueueWaitSamples = 0;
+                _runQueueWaitMaxMicroseconds = 0;
+                _runDiagnosticsActive = true;
+            }
+        }
+
+        /// <summary>Close the current START..STOP diagnostic window and return
+        /// one immutable line. qdrop means a pinned board packet was read from
+        /// the socket but rejected before the parser; qdepth includes the
+        /// callback currently in flight.</summary>
+        internal string EndAcquisitionDiagnostics(string reason)
+        {
+            lock (_dispatchGate)
+            {
+                if (!_runDiagnosticsActive) return null;
+                _runDiagnosticsActive = false;
+
+                long received = Interlocked.Read(ref _receivedDatagrams);
+                long bytes = Interlocked.Read(ref _receivedBytes);
+                long pinned = Interlocked.Read(ref _pinnedDatagrams);
+                long queued = Interlocked.Read(ref _queuedDatagrams);
+                long dispatched = Interlocked.Read(ref _dispatchedDatagrams);
+                long dropped = Interlocked.Read(ref _queueDroppedDatagrams);
+                long droppedBytes = Interlocked.Read(ref _queueDroppedBytes);
+                long oversize = Interlocked.Read(ref _oversizeDatagrams);
+                long foreign = Interlocked.Read(ref _foreignDatagrams);
+                int receiveErrors = Volatile.Read(ref _receiveErrors);
+
+                long waitMeanUs = _runQueueWaitSamples > 0 && _runQueueWaitTotalTicks > 0
+                    ? (long)((_runQueueWaitTotalTicks * 1000000.0
+                        / System.Diagnostics.Stopwatch.Frequency) / _runQueueWaitSamples)
+                    : 0;
+
+                return "UDP run ingress — " + (reason ?? "end")
+                    + " qcap=" + _dispatchQueueCapacity
+                    + " rcvbuf=" + ReceiveBufferBytes + " B"
+                    + " rx=" + RunCounterDelta(received, _runReceivedStart) + "dg/"
+                    + RunCounterDelta(bytes, _runBytesStart) + "B"
+                    + " pinned=" + RunCounterDelta(pinned, _runPinnedStart)
+                    + " foreign=" + RunCounterDelta(foreign, _runForeignStart)
+                    + " queued=" + RunCounterDelta(queued, _runQueuedStart)
+                    + " dispatched=" + RunCounterDelta(dispatched, _runDispatchedStart)
+                    + " qdrop=" + RunCounterDelta(dropped, _runQueueDroppedStart) + "dg/"
+                    + RunCounterDelta(droppedBytes, _runQueueDroppedBytesStart) + "B"
+                    + " oversize=" + RunCounterDelta(oversize, _runOversizeStart)
+                    + " rxerr=" + Math.Max(0, receiveErrors - _runReceiveErrorsStart)
+                    + " qdepth=" + _runQueueDepthStart + "->" + _dispatchCount
+                    + " qhigh=" + _runQueueHighWatermark + "dg/"
+                    + _runQueueHighWaterBytes + "B"
+                    + " qwait=max" + _runQueueWaitMaxMicroseconds
+                    + "us/mean" + waitMeanUs + "us";
+            }
+        }
+
+        private static long RunCounterDelta(long value, long baseline)
+        {
+            return value >= baseline ? value - baseline : 0;
         }
 
         /// <summary>R86: how many datagrams arrived from a sender that is not
@@ -533,6 +629,13 @@ namespace Enf.OcsFFT.Transport
                     _dispatchQueueHighWatermark = _dispatchCount;
                 if (_dispatchQueuedBytes > _dispatchQueueHighWaterBytes)
                     _dispatchQueueHighWaterBytes = _dispatchQueuedBytes;
+                if (_runDiagnosticsActive)
+                {
+                    if (_dispatchCount > _runQueueHighWatermark)
+                        _runQueueHighWatermark = _dispatchCount;
+                    if (_dispatchQueuedBytes > _runQueueHighWaterBytes)
+                        _runQueueHighWaterBytes = _dispatchQueuedBytes;
+                }
                 Interlocked.Increment(ref _queuedDatagrams);
                 Monitor.Pulse(_dispatchGate);
                 return true;
@@ -593,6 +696,17 @@ namespace Enf.OcsFFT.Transport
                     Interlocked.Add(ref _queueWaitTotalTicks, waitTicks);
                     EnfFaultCounters.Increment(ref _queueWaitSamples);
                     UpdateMaximum(ref _queueWaitMaxMicroseconds, waitUs);
+                    lock (_dispatchGate)
+                    {
+                        if (_runDiagnosticsActive)
+                        {
+                            _runQueueWaitTotalTicks = _runQueueWaitTotalTicks > long.MaxValue - waitTicks
+                                ? long.MaxValue : _runQueueWaitTotalTicks + waitTicks;
+                            if (_runQueueWaitSamples < long.MaxValue) _runQueueWaitSamples++;
+                            if (waitUs > _runQueueWaitMaxMicroseconds)
+                                _runQueueWaitMaxMicroseconds = waitUs;
+                        }
+                    }
 
                     byte[] packet = _dispatchBuffers[slot];
                     Action<byte[], int>[] handlers = _dispatchHandlers[slot];
@@ -2557,6 +2671,8 @@ namespace Enf.OcsFFT.Transport
                 _startupBuffering = true;
             }
             bool startSent = false;
+            bool ingressDiagnosticsStarted = false;
+            UdpDatagramSource ingressDiagnostics = _stream as UdpDatagramSource;
             try
             {
                 if (recoverUnconfirmedStop) RecoverUnconfirmedAdcStop();
@@ -2572,6 +2688,11 @@ namespace Enf.OcsFFT.Transport
                 byte[] startPayload = packed
                     ? new byte[] { (byte)'P', (byte)'K', EnfProtocol.PackedRawVersion, packedBits }
                     : null;
+                if (ingressDiagnostics != null)
+                {
+                    ingressDiagnostics.BeginAcquisitionDiagnostics();
+                    ingressDiagnosticsStarted = true;
+                }
                 startSent = true;
                 EnfCtlResponse response = SendCommand(EnfProtocol.CmdStart, startPayload,
                     _options.CommandTimeoutMs, 2);
@@ -2665,6 +2786,12 @@ namespace Enf.OcsFFT.Transport
                     }
                     catch (Exception) { }
                     lock (_gate) { _logicAdcStopUnconfirmed = !confirmed; }
+                }
+                if (ingressDiagnosticsStarted)
+                {
+                    string ingressLine = ingressDiagnostics.EndAcquisitionDiagnostics("START-FAILED");
+                    if (!string.IsNullOrEmpty(ingressLine))
+                        Enf.OcsFFT.Core.Log.Warn(ingressLine);
                 }
                 throw;
             }
@@ -2965,8 +3092,18 @@ namespace Enf.OcsFFT.Transport
             {
                 // Keep the lifecycle lease through state/final publication;
                 // no new Open/Configure/START may overtake its cleanup.
-                StopOrderedRecovery();
-                lock (_gate) { _stopping = false; }
+                try { StopOrderedRecovery(); }
+                finally
+                {
+                    UdpDatagramSource ingressDiagnostics = _stream as UdpDatagramSource;
+                    if (ingressDiagnostics != null)
+                    {
+                        string ingressLine = ingressDiagnostics.EndAcquisitionDiagnostics("STOP");
+                        if (!string.IsNullOrEmpty(ingressLine))
+                            Enf.OcsFFT.Core.Log.Info(ingressLine);
+                    }
+                    lock (_gate) { _stopping = false; }
+                }
             }
         }
 
@@ -2992,6 +3129,13 @@ namespace Enf.OcsFFT.Transport
                     // a dead link at close is not worth masking the state over
                 }
                 _stream.Stop();
+                UdpDatagramSource ingressDiagnostics = _stream as UdpDatagramSource;
+                if (ingressDiagnostics != null)
+                {
+                    string ingressLine = ingressDiagnostics.EndAcquisitionDiagnostics("CLOSE");
+                    if (!string.IsNullOrEmpty(ingressLine))
+                        Enf.OcsFFT.Core.Log.Warn(ingressLine);
+                }
                 lock (_gate)
                 {
                     _request = null;

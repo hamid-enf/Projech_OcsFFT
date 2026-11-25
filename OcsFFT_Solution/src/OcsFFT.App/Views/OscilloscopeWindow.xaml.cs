@@ -253,7 +253,10 @@ namespace Enf.OcsFFT.App.Views
         /// <summary>R757: close this run's record and report what it holds.
         /// Closing is where the file's own closing ledger is written, so the
         /// record can prove its own discontinuities without a sidecar.</summary>
-        private void CloseRunRecorder(Enf.OcsFFT.Core.Storage.DeepRecordStream rec)
+        private void CloseRunRecorder(Enf.OcsFFT.Core.Storage.DeepRecordStream rec,
+            long pumpMovedSamples, long tapOverflowDropped, long tapBufferedUndrained,
+            long tapGapSamples, long tapInvalidIndexSamples, long tapDuplicatesSkipped,
+            long estimatedIndexFrames, bool upstreamCountersSaturated)
         {
             if (rec == null) return;
             try
@@ -261,18 +264,53 @@ namespace Enf.OcsFFT.App.Views
                 bool clean = rec.Close();
                 long dropped = rec.DroppedSamples;
                 long faults = rec.WriteFaults;
-                bool complete = clean && dropped == 0 && faults == 0;
-                string outcome = complete ? "COMPLETE"
-                    : faults > 0 ? "INCOMPLETE (disk write fault)"
-                    : rec.SpaceLimitReached ? "INCOMPLETE (disk reserve reached)"
-                    : "INCOMPLETE (record queue dropped samples)";
+                long holes = rec.Holes;
+                long written = rec.WrittenSamples;
+                long recordAccounted = written > long.MaxValue - dropped
+                    ? long.MaxValue : written + dropped;
+                long pumpRecordDifference = recordAccounted >= pumpMovedSamples
+                    ? recordAccounted - pumpMovedSamples : pumpMovedSamples - recordAccounted;
+
+                string outcome;
+                if (faults > 0 || !clean)
+                    outcome = "INCOMPLETE (disk write fault)";
+                else if (rec.SpaceLimitReached)
+                    outcome = "INCOMPLETE (disk reserve reached)";
+                else if (dropped > 0)
+                    outcome = "INCOMPLETE (deep-record queue refused samples)";
+                else if (tapOverflowDropped > 0)
+                    outcome = "INCOMPLETE (DeviceStreamSource ring overflow before recorder)";
+                else if (tapBufferedUndrained > 0)
+                    outcome = "INCOMPLETE (samples remained in tap ring at pump retirement)";
+                else if (holes > 0 || tapGapSamples > 0)
+                    outcome = "INCOMPLETE (wire/index gaps)";
+                else if (tapInvalidIndexSamples > 0)
+                    outcome = "INCOMPLETE (samples had invalid source indices)";
+                else if (tapDuplicatesSkipped > 0)
+                    outcome = "INCOMPLETE (overlapping source frames were skipped)";
+                else if (pumpRecordDifference > 0 || upstreamCountersSaturated)
+                    outcome = "INCOMPLETE (pump/record accounting mismatch or saturated counters)";
+                else if (estimatedIndexFrames > 0)
+                    outcome = "CONTENT COMPLETE (sample index estimated; physical tail unverified)";
+                else
+                    outcome = "CONTENT COMPLETE (host-delivered path; physical tail unverified)";
+
                 string writeError = rec.WriteError;
                 Log.Info("Deep record — closed: " + rec.Path
-                    + " · " + rec.WrittenSamples.ToString(CultureInfo.InvariantCulture) + " samples"
-                    + " · " + rec.RecordedSeconds.ToString("F2", CultureInfo.InvariantCulture) + " s"
-                    + " · holes " + rec.Holes.ToString(CultureInfo.InvariantCulture)
+                    + " · " + written.ToString(CultureInfo.InvariantCulture) + " samples"
+                    + " · wall " + rec.WallDurationSeconds.ToString("F2", CultureInfo.InvariantCulture) + " s"
+                    + " · channel-seconds " + rec.RecordedSeconds.ToString("F2", CultureInfo.InvariantCulture) + " s"
+                    + " · holes " + holes.ToString(CultureInfo.InvariantCulture)
                     + " · dropped " + dropped.ToString(CultureInfo.InvariantCulture)
                     + " · faults " + faults.ToString(CultureInfo.InvariantCulture)
+                    + " · pump_moved=" + pumpMovedSamples.ToString(CultureInfo.InvariantCulture)
+                    + " · pump_record_delta=" + pumpRecordDifference.ToString(CultureInfo.InvariantCulture)
+                    + " · tap_overflow=" + tapOverflowDropped.ToString(CultureInfo.InvariantCulture)
+                    + " · tap_buffered=" + tapBufferedUndrained.ToString(CultureInfo.InvariantCulture)
+                    + " · tap_gap_samples=" + tapGapSamples.ToString(CultureInfo.InvariantCulture)
+                    + " · tap_invalid_index=" + tapInvalidIndexSamples.ToString(CultureInfo.InvariantCulture)
+                    + " · tap_duplicates=" + tapDuplicatesSkipped.ToString(CultureInfo.InvariantCulture)
+                    + " · estimated_index_frames=" + estimatedIndexFrames.ToString(CultureInfo.InvariantCulture)
                     + " · " + outcome
                     + (string.IsNullOrEmpty(writeError) ? "" : " · " + writeError)
                     + " (R757).");
@@ -11615,11 +11653,47 @@ namespace Enf.OcsFFT.App.Views
                             catch (Exception ex) { Log.Error("Could not post the stream accounting hint.", ex); }
                         }
                         DisposePumpBundle(pump, stages);
-                        // The stream pump is now verified stopped, so no more
-                        // record-sink appends can race Close(). File I/O and
-                        // the writer Join stay on this teardown worker, never
-                        // on the WPF/UI thread.
-                        CloseRunRecorder(recorder);
+                        // The stream pump is now verified stopped. Compare its
+                        // delivered total with the writer's written+refused total,
+                        // and inspect the upstream tap ring before disposing it.
+                        // The DeepRecord sink sits BEFORE the staging ring, but
+                        // AFTER DeviceStreamSource's own ring; tap overflow must
+                        // therefore invalidate the file's completeness verdict.
+                        long pumpMovedForRecord = 0;
+                        long tapOverflowDropped = 0, tapBufferedUndrained = 0;
+                        long tapGapSamples = 0, tapInvalidIndexSamples = 0;
+                        long tapDuplicatesSkipped = 0, estimatedIndexFrames = 0;
+                        bool upstreamCountersSaturated = false;
+                        foreach (PumpedSampleSource stage in stages)
+                        {
+                            pumpMovedForRecord = AddIndexAccounting(pumpMovedForRecord,
+                                stage.PumpedSamples, ref upstreamCountersSaturated);
+                            upstreamCountersSaturated |= stage.AccountingSaturated;
+                        }
+                        foreach (DeviceStreamSource tap in taps)
+                        {
+                            tapOverflowDropped = AddIndexAccounting(tapOverflowDropped,
+                                tap.OverflowDroppedSamples, ref upstreamCountersSaturated);
+                            tapBufferedUndrained = AddIndexAccounting(tapBufferedUndrained,
+                                tap.BufferedCount, ref upstreamCountersSaturated);
+                            tapGapSamples = AddIndexAccounting(tapGapSamples,
+                                tap.GapSamples, ref upstreamCountersSaturated);
+                            tapInvalidIndexSamples = AddIndexAccounting(tapInvalidIndexSamples,
+                                tap.InvalidIndexSamples, ref upstreamCountersSaturated);
+                            tapDuplicatesSkipped = AddIndexAccounting(tapDuplicatesSkipped,
+                                tap.DuplicatesSkipped, ref upstreamCountersSaturated);
+                            estimatedIndexFrames = AddIndexAccounting(estimatedIndexFrames,
+                                tap.EstimatedIndexFrames, ref upstreamCountersSaturated);
+                            upstreamCountersSaturated |= tap.GapSamplesSaturated
+                                || tap.InvalidIndexCountersSaturated
+                                || tap.EstimatedIndexFramesSaturated;
+                        }
+                        // File I/O and writer Join stay on this teardown worker,
+                        // never on the WPF/UI thread.
+                        CloseRunRecorder(recorder, pumpMovedForRecord,
+                            tapOverflowDropped, tapBufferedUndrained, tapGapSamples,
+                            tapInvalidIndexSamples, tapDuplicatesSkipped,
+                            estimatedIndexFrames, upstreamCountersSaturated);
                         foreach (DeviceStreamSource tap in taps)
                         {
                             tap.Dispose();

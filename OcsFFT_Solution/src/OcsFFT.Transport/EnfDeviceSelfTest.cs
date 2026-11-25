@@ -1075,6 +1075,7 @@ namespace Enf.OcsFFT.Transport
                 };
 
                 source.Start();
+                source.BeginAcquisitionDiagnostics();
                 using (var sender = new UdpClient(AddressFamily.InterNetwork))
                 {
                     var target = new IPEndPoint(IPAddress.Loopback, overflowPort);
@@ -1091,6 +1092,7 @@ namespace Enf.OcsFFT.Transport
                     long dropped = source.QueueDroppedDatagrams;
                     releaseCallback.Set();
                     source.Stop();
+                    string runDiagnostics = source.EndAcquisitionDiagnostics("SELFTEST");
 
                     int[] retained;
                     lock (overflowSeenGate) retained = overflowSeen.ToArray();
@@ -1101,8 +1103,12 @@ namespace Enf.OcsFFT.Transport
                         && source.DispatchQueueDepth == 0
                         && source.DispatchedDatagrams == 8
                         && source.ReceivedDatagrams == overflowPackets
-                        && retainedOrder,
-                        "R1 UDP ingress: queue saturation is bounded, counted, and the retained FIFO prefix drains in order",
+                        && retainedOrder
+                        && runDiagnostics != null
+                        && runDiagnostics.Contains("rx=128dg/")
+                        && runDiagnostics.Contains("qdrop=120dg/")
+                        && runDiagnostics.Contains("qhigh=8dg/"),
+                        "R1 UDP ingress: queue saturation is bounded, counted, and the per-run ingress snapshot agrees",
                         "received=" + source.ReceivedDatagrams
                             + " dispatched=" + source.DispatchedDatagrams
                             + " retained=" + retained.Length
