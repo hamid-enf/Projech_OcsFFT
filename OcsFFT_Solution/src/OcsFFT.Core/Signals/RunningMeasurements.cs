@@ -1066,7 +1066,7 @@ namespace Enf.OcsFFT.Core.Signals
         /// same slice. This fast path is intentionally limited to the
         /// non-windowed scratch meter used by RecordAcquisitionVpp.
         /// </summary>
-        internal void AddExtremaOnly(double[] samples)
+        public void AddExtremaOnly(double[] samples)
         {
             if (samples == null) throw new ArgumentNullException("samples");
             lock (_gate)
