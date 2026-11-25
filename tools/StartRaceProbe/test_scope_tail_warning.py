@@ -65,7 +65,7 @@ class ScopeTailWarning(unittest.TestCase):
 
     def test_tap_must_remain_attached_until_end_marker_wait(self):
         text = SCOPE.read_text(encoding='utf-8-sig')
-        old = 'StopAndObserveTail(1500)'
+        old = 'StopAndObserveTail(1500, out deviceStopConfirmed)'
         self.assertIn(old, text)
         self.assertTrue(problems(text.replace(old, 'Stop()', 1)))
 
