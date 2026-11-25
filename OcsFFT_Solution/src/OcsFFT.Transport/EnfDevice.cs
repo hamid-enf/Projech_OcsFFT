@@ -2978,7 +2978,7 @@ namespace Enf.OcsFFT.Transport
                 }
                 // No gate is held across callbacks. New arrivals remain in
                 // the FIFO, while their control responses can still pass.
-                OnOrderedSessionDatagram(packet, packet.Length, true);
+                OnOrderedSessionDatagram(packet, packet.Length, true, true);
                 lock (_gate) { _startupReplayed++; }
             }
         }
