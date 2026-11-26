@@ -253,9 +253,9 @@ namespace Enf.OcsFFT.App.Controls
 
         private static readonly Color[] PaletteColors =
         {
-            Color.FromRgb(255, 165, 56),   // 0: CH1 Orange
-            Color.FromRgb(64, 224, 138),   // 1: CH2 Green
-            Color.FromRgb(0, 210, 224),    // 2: CH3 Cyan
+            Color.FromRgb(255, 165, 56),   // 0: CH1 Orange — warm, high contrast on #0D121A
+            Color.FromRgb(64, 224, 138),   // 1: CH2 Green — spring, distinct from orange
+            Color.FromRgb(0, 212, 255),    // 2: CH3 Cyan — vivid sky (boosted 210→212, 224→255 for 3-phase pop on dark Bg)
             Color.FromRgb(242, 201, 76),   // 3: CH4 Yellow
             Color.FromRgb(154, 166, 188),  // 4: Ref Gray (dash-dot)
             Color.FromRgb(179, 136, 255),  // 5: Math Violet
