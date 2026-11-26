@@ -789,3 +789,42 @@ query is blocked. This does not test a Windows WPF render or a physical board.
 The portable Core probe passed 226/0 including five C fixtures, with three
 additional 221/0 runs without fixtures; 89 intentional mutants were detected.
 These results are not an end-to-end capacity or completion percentage.
+
+### Independent bounded streaming edge monitor
+
+The experimental scope adds an optional **Stream edge monitor**, separate from
+the display's stateless edge search. At Start it snapshots the existing trigger
+channel/direction/level/hysteresis controls and an unsigned holdoff in samples;
+subsequent view-trigger edits do not reconfigure the monitor. Configuration is
+validated against the negotiated mask and signed code width (including replay).
+Its sequential detached worker carries hysteretic edge state across frame
+boundaries; explicit gaps, missing/unavailable ranges, sequence discontinuities,
+rate epochs and unprocessed suffixes reset it. A confirmed event records the
+original threshold-crossing integer G. Holdoff is measured between accepted
+crossing positions and remains in effect across gaps. The history is bounded
+to the most recent 64 events, overwriting older ones with a counter.
+
+The scope reports events, latest event G, examined samples, budget-skipped
+samples, unavailable grid, explicit gap samples, overwritten history and worker
+errors. It samples at most the first 65536 codes of each data frame, not a
+wall-clock time box. Its UI status snapshot is nonblocking; it may say busy.
+The worker has its own bounded full-frame copy buffer and can skip when the raw
+ring is overwritten, without retaining slots while computing. It still competes
+for CPU/memory bandwidth and its failure or a slow drain can prevent successful
+session finalization, including recording. Recorded loss and monitor loss are
+independent. Counters describe delivered frames only; unknown tails remain
+unknown. This monitor neither positions the display nor reserves capture data,
+implements hardware trigger, or promises complete event coverage or timing.
+
+Portable Core tests cover both widths, sparse CH2, large G, rising/falling,
+hysteresis/glitches, cross-frame edges, randomized fragmented zero-hysteresis
+oracle, holdoff, explicit and unavailable gaps, skipped sequences/epochs,
+budget truncation, ring overwrite and a nonblocking busy snapshot, plus a paced
+synthetic detached session. With five C fixtures the Core run passed 237/0.
+The mutation suite detected 101/101 deliberate mutants, including eight for
+this monitor. The fake-WPF quick test exercises start-time configuration,
+synthetic operation, status, stop and read-only replay from both beginning and
+selected G. One concurrent run alongside mutation compilation failed the
+existing combined scope lifecycle check; four subsequent standalone runs
+passed. The timing-sensitive failure has not been isolated. This is not a
+Windows/WPF run or physical board validation; no throughput claim follows.

@@ -28,8 +28,8 @@ namespace Enf.OcsFFT.App.Views
         private readonly double[] _rawSlope2={1,1},_rawSlope3={1,1,1},_rawZero2={0,0},_rawZero3={0,0,0},
             _rawDiv2=new double[2],_rawDiv3=new double[3],_rawPosition2=new double[2],_rawPosition3=new double[3];
         private readonly ComboBox _mode=new ComboBox(),_format=new ComboBox(),_math=new ComboBox(),_channels=new ComboBox(),_spanUnit=new ComboBox(),_triggerChannel=new ComboBox(),_triggerDirection=new ComboBox(),_triggerSearch=new ComboBox();
-        private readonly TextBox _address=new TextBox(),_port=new TextBox(),_rate=new TextBox(),_history=new TextBox(),_span=new TextBox(),_cursorA=new TextBox(),_cursorB=new TextBox(),_triggerLevel=new TextBox(),_triggerHysteresis=new TextBox(),_triggerPosition=new TextBox(),_replayStartG=new TextBox();
-        private readonly CheckBox _record=new CheckBox(),_protectRecord=new CheckBox(),_shadowEnable=new CheckBox(),_freeze=new CheckBox(),_fftEnable=new CheckBox(),_cycleEnable=new CheckBox(),_xyEnable=new CheckBox(),_phaseEnable=new CheckBox(),_cursorEnable=new CheckBox(),_triggerEnable=new CheckBox();
+        private readonly TextBox _address=new TextBox(),_port=new TextBox(),_rate=new TextBox(),_history=new TextBox(),_span=new TextBox(),_cursorA=new TextBox(),_cursorB=new TextBox(),_triggerLevel=new TextBox(),_triggerHysteresis=new TextBox(),_triggerPosition=new TextBox(),_replayStartG=new TextBox(),_monitorHoldoff=new TextBox();
+        private readonly CheckBox _record=new CheckBox(),_protectRecord=new CheckBox(),_shadowEnable=new CheckBox(),_freeze=new CheckBox(),_fftEnable=new CheckBox(),_cycleEnable=new CheckBox(),_xyEnable=new CheckBox(),_phaseEnable=new CheckBox(),_cursorEnable=new CheckBox(),_triggerEnable=new CheckBox(),_triggerMonitorEnable=new CheckBox();
         private readonly TextBox[] _channelScale={new TextBox(),new TextBox(),new TextBox()},_channelPosition={new TextBox(),new TextBox(),new TextBox()};
         private readonly CheckBox[] _channelVisible={new CheckBox(),new CheckBox(),new CheckBox()};
         private ulong _frozenFirst,_frozenEnd;
@@ -50,7 +50,9 @@ namespace Enf.OcsFFT.App.Views
             public RawAcquisitionSessionV2 Acquisition;
             public RawReducedStoreV2 Reduced;
             public RawReducedDisplayV2 Display;
-            public RawDetachedConsumerV2 ReducerWorker;
+            public RawDetachedConsumerV2 ReducerWorker,TriggerMonitorWorker;
+            public RawStreamingTriggerV2 TriggerMonitor;
+            public MonitorSettings TriggerMonitorSettings;
             public PacedPeriodicFrameSourceV2 Synthetic;
             public Stopwatch MetricsClock;
             public double MetricsAt;
@@ -68,6 +70,19 @@ namespace Enf.OcsFFT.App.Views
             public RawSampleWindowV2[] TriggerSamples;
             public RawFftAnalyzerV2 Fft;
             public double[] XyX=new double[1024],XyY=new double[1024],MathX=new double[1024],MathY=new double[1024];
+        }
+        private sealed class MonitorSettings
+        {
+            public int Channel,Level,Hysteresis;
+            public RawTriggerDirectionV2 Direction;
+            public ulong Holdoff;
+        }
+        private static void AddTriggerMonitor(Session state,MonitorSettings settings)
+        {
+            if(settings==null)return;
+            state.TriggerMonitorSettings=settings;
+            state.TriggerMonitor=new RawStreamingTriggerV2(state.Acquisition.Descriptor,settings.Channel,settings.Level,settings.Hysteresis,settings.Direction,65536,64,settings.Holdoff);
+            state.TriggerMonitorWorker=state.Acquisition.AddConsumer(state.TriggerMonitor,RawConsumerModeV2.Sequential);
         }
         private sealed class FrameResult
         {
@@ -135,6 +150,9 @@ namespace Enf.OcsFFT.App.Views
             controls.Children.Add(new TextBlock {Text=" search samples ",VerticalAlignment=VerticalAlignment.Center});
             foreach(string n in new[]{"1024","4096","16384","65536"})_triggerSearch.Items.Add(n);
             _triggerSearch.SelectedIndex=0;_triggerSearch.Width=65;controls.Children.Add(_triggerSearch);
+            _triggerMonitorEnable.Content="  Stream edge monitor (trigger settings at Start)";_triggerMonitorEnable.VerticalAlignment=VerticalAlignment.Center;controls.Children.Add(_triggerMonitorEnable);
+            controls.Children.Add(new TextBlock {Text=" holdoff samples ",VerticalAlignment=VerticalAlignment.Center});
+            _monitorHoldoff.Text="0";_monitorHoldoff.Width=60;controls.Children.Add(_monitorHoldoff);
             _phaseEnable.Content="  Phase CH1 vs CH0 (zero edges)";_phaseEnable.VerticalAlignment=VerticalAlignment.Center;controls.Children.Add(_phaseEnable);
             _cursorEnable.Content="  Numeric cursors A/B (‰)";_cursorEnable.VerticalAlignment=VerticalAlignment.Center;controls.Children.Add(_cursorEnable);
             _cursorA.Text="250";_cursorA.Width=36;controls.Children.Add(_cursorA);
@@ -162,7 +180,7 @@ namespace Enf.OcsFFT.App.Views
             _timer=new DispatcherTimer {Interval=TimeSpan.FromMilliseconds(34)};_timer.Tick+=OnTick;
             Closing+=OnClosing;
         }
-        private static Session Create(bool tcp, IPAddress address,int port,ulong rate,byte width,int channels,string path,bool protectRecord,bool shadow)
+        private static Session Create(bool tcp, IPAddress address,int port,ulong rate,byte width,int channels,string path,bool protectRecord,bool shadow,MonitorSettings monitor)
         {
             var state=new Session();
             try
@@ -199,6 +217,7 @@ namespace Enf.OcsFFT.App.Views
                 for(int ch=0;ch<channels;ch++)state.TriggerSamples[ch]=new RawSampleWindowV2(state.Acquisition.Store,state.Acquisition.Descriptor,1u<<ch,65536);
                 state.Fft=new RawFftAnalyzerV2(1024);
                 state.ReducerWorker=state.Acquisition.AddConsumer(state.Reduced,RawConsumerModeV2.Sequential);
+                AddTriggerMonitor(state,monitor);
                 if(path!=null)
                 {
                     state.File=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.Read,65536,FileOptions.Asynchronous | FileOptions.SequentialScan);
@@ -215,7 +234,7 @@ namespace Enf.OcsFFT.App.Views
                 throw;
             }
         }
-        private static Session CreateReplay(string path,bool shadow,ulong? startG,CancellationToken cancellation,RawRecordingScanProgressV2 progress)
+        private static Session CreateReplay(string path,bool shadow,ulong? startG,CancellationToken cancellation,RawRecordingScanProgressV2 progress,MonitorSettings monitor)
         {
             var state=new Session();
             try
@@ -241,6 +260,7 @@ namespace Enf.OcsFFT.App.Views
                 for(int ch=0;ch<channels;ch++)state.TriggerSamples[ch]=new RawSampleWindowV2(state.Acquisition.Store,d,1u<<ch,65536);
                 state.Fft=new RawFftAnalyzerV2(1024);
                 state.ReducerWorker=state.Acquisition.AddConsumer(state.Reduced,RawConsumerModeV2.Sequential);
+                AddTriggerMonitor(state,monitor);
                 state.Playback.BindConsumer(state.ReducerWorker);
                 cancellation.ThrowIfCancellationRequested();
                 state.MetricsClock=Stopwatch.StartNew();state.Acquisition.Start();
@@ -289,7 +309,7 @@ namespace Enf.OcsFFT.App.Views
             // Format, negotiated mask and recording cannot change during a
             // session. History and analysis controls remain live-adjustable.
             _mode.IsEnabled=enabled;_format.IsEnabled=enabled;_channels.IsEnabled=enabled;
-            _address.IsEnabled=enabled;_port.IsEnabled=enabled;_rate.IsEnabled=enabled;_replayStartG.IsEnabled=enabled;_record.IsEnabled=enabled;_protectRecord.IsEnabled=enabled;_shadowEnable.IsEnabled=enabled;
+            _address.IsEnabled=enabled;_port.IsEnabled=enabled;_rate.IsEnabled=enabled;_replayStartG.IsEnabled=enabled;_record.IsEnabled=enabled;_protectRecord.IsEnabled=enabled;_shadowEnable.IsEnabled=enabled;_triggerMonitorEnable.IsEnabled=enabled;_monitorHoldoff.IsEnabled=enabled;
         }
         private async void OnStart(object sender,RoutedEventArgs e)
         {
@@ -300,6 +320,15 @@ namespace Enf.OcsFFT.App.Views
                 (tcp && (!IPAddress.TryParse(_address.Text,out address) || !int.TryParse(_port.Text,out port) || port<1 || port>65535))))
             { _status.Text="Invalid rate or TCP endpoint. Requested rate: 1–10,000,000,000 samples/s/channel (not a capacity guarantee).";return; }
             bool protectRecord=_protectRecord.IsChecked==true,shadow=_shadowEnable.IsChecked==true;
+            MonitorSettings monitor=null;
+            if(_triggerMonitorEnable.IsChecked==true)
+            {
+                int level,hysteresis;ulong holdoff;int channel=_triggerChannel.SelectedIndex,dir=_triggerDirection.SelectedIndex;
+                if(channel<0 || channel>2 || dir<0 || dir>1 || !int.TryParse(_triggerLevel.Text,out level) || !int.TryParse(_triggerHysteresis.Text,out hysteresis) ||
+                    hysteresis<0 || !ulong.TryParse(_monitorHoldoff.Text,out holdoff))
+                {_status.Text="Invalid stream monitor: choose channel/direction, integer level and nonnegative hysteresis and holdoff.";return;}
+                monitor=new MonitorSettings {Channel=channel,Direction=(RawTriggerDirectionV2)dir,Level=level,Hysteresis=hysteresis,Holdoff=holdoff};
+            }
             string path=null,replayPath=null;ulong? replayStartG=null;
             if(replay)
             {
@@ -321,7 +350,7 @@ namespace Enf.OcsFFT.App.Views
             _status.Text=replay?"Opening read-only; start G uses a linear scan. Stop cancels between record reads (blocked I/O may delay cancellation).":"Warming up and measuring isolated store, block and parallel-pyramid stages, then preparing ENF2 session…";
             try
             {
-                _session=await Task.Run(()=>replay?CreateReplay(replayPath,shadow,replayStartG,scanToken,scanProgress):Create(tcp,address,port,rate,width,channels,path,protectRecord,shadow));
+                _session=await Task.Run(()=>replay?CreateReplay(replayPath,shadow,replayStartG,scanToken,scanProgress,monitor):Create(tcp,address,port,rate,width,channels,path,protectRecord,shadow,monitor));
                 cancelAfterStart=replay && scanToken.IsCancellationRequested;
                 if(replay)
                 {
@@ -553,6 +582,7 @@ namespace Enf.OcsFFT.App.Views
                 string error=s.Acquisition.Failure!=null ? " · ingest error: "+s.Acquisition.Failure.Message : "";
                 if(s.ReducerWorker.Failure!=null)error+=" · reducer error: "+s.ReducerWorker.Failure.Message;
                 if(s.Recorder!=null && s.Recorder.Failure!=null)error+=" · recorder error: "+s.Recorder.Failure.Message;
+                if(s.TriggerMonitorWorker!=null && s.TriggerMonitorWorker.Failure!=null)error+=" · stream trigger monitor error: "+s.TriggerMonitorWorker.Failure.Message;
                 RawLedgerSnapshotV2 ledger;string ledgerText=s.Acquisition.LiveLedger.TryRead(out ledger)
                     ? " · ingested data "+ledger.Data+" · observed G gaps "+(ledger.ImplicitGap+ledger.ExplicitGap)+" · missing seq "+ledger.MissingSequences+" · observed grid conserved "+(ledger.GridConserved?"yes":"NO")
                     : " · ledger snapshot busy";
@@ -614,6 +644,18 @@ namespace Enf.OcsFFT.App.Views
                     if(shadowSnapshot.Failure!=null)shadowText+=" · SHADOW ERROR: "+shadowSnapshot.Failure.Message;
                     shadowText+=" (bounded sampled statistics, not full-run integrity)";
                 }
+                string monitorText=" · stream edge monitor off";
+                if(s.TriggerMonitor!=null)
+                {
+                    RawStreamingTriggerSnapshotV2 t;var cfg=s.TriggerMonitorSettings;
+                    monitorText=" · independent stream monitor CH"+cfg.Channel+" "+cfg.Direction+" level "+cfg.Level+" ±"+cfg.Hysteresis+" holdoff "+cfg.Holdoff+" samples (settings captured at Start): ";
+                    if(!s.TriggerMonitor.TryGetSnapshot(out t))monitorText+="snapshot busy";
+                    else {
+                        monitorText+="events "+t.Events+", recent history overwritten "+t.Overwritten+", examined "+t.Observed+", budget skipped "+t.BudgetSkipped+", unavailable "+t.Unavailable+", explicit gap "+t.ExplicitGap;
+                        if(t.HasEvent)monitorText+=", latest event G "+t.LastEvent;
+                        monitorText+=" (not a capture trigger or full-stream coverage)";
+                    }
+                }
                 string replayText="";
                 if(s.Playback!=null)
                 {
@@ -631,7 +673,7 @@ namespace Enf.OcsFFT.App.Views
                 }
                 _status.Text="EXPERIMENTAL · "+(s.Playback!=null?"ENFRAW3 read-only replay (source provenance unverified)":s.Tcp?"TCP peer identity unverified (may be synthetic)":"periodic synthetic render load, not ADC")+" · "+s.Acquisition.State+replayText+ledgerText+" · produced unknown · reduced frames "+s.Reduced.ReducedFrames+
                     " · reducer unavailable grid samples "+s.Reduced.UnavailableGridSamples+" · store evictions "+s.Acquisition.Store.EvictedSegments+
-                    consumerText+recordText+shadowText+(frozen?" · FROZEN VIEW (acquisition continues; retention can expire)":" · live view")+
+                    consumerText+recordText+shadowText+monitorText+(frozen?" · FROZEN VIEW (acquisition continues; retention can expire)":" · live view")+
                     " · source tail unverified · "+s.Channels+" channels · "+(s.Width==1?"int8":"int16")+" raw codes / "+(s.Width==1?"32":"8192")+" base codes/div (channel scale/position affect display only; math uses base scale)"+
                     (result.Ok ? " · visible G ["+result.First+", "+result.End+") · requested history offset "+offsetMs+" ms · actual offset "+(result.LiveEnd-result.End)+" samples/ch" : (result.HistoryUnavailable ? (frozen?" · frozen history expired or offset outside captured interval":" · requested history no longer retained") : (result.TriggerUnavailable ? " · software trigger unavailable: no confirmed edge or insufficient/evicted/gapped search window" : " · no display window")))+
                     (result.WindowCapped ? " · requested window capped at 2147483647 samples" : "")+

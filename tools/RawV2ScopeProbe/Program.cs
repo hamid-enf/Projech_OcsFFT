@@ -18,7 +18,7 @@ static class Program
         }
         int port=tcp?((IPEndPoint)listener.LocalEndpoint).Port:0;
         var create=typeof(RawV2ScopeWindow).GetMethod("Create",BindingFlags.NonPublic|BindingFlags.Static);
-        object state=create.Invoke(null,new object[]{tcp,tcp?IPAddress.Loopback:null,port,100000UL,width,channels,null,false,false});
+        object state=create.Invoke(null,new object[]{tcp,tcp?IPAddress.Loopback:null,port,100000UL,width,channels,null,false,false,null});
         var type=state.GetType();
         var acq=(RawAcquisitionSessionV2)type.GetField("Acquisition").GetValue(state);
         var reduced=(RawReducedStoreV2)type.GetField("Reduced").GetValue(state);
@@ -160,7 +160,7 @@ static class Program
     {
         var flags=BindingFlags.NonPublic|BindingFlags.Instance;
         var create=typeof(RawV2ScopeWindow).GetMethod("Create",BindingFlags.NonPublic|BindingFlags.Static);
-        object state=create.Invoke(null,new object[]{false,null,0,target,(byte)1,channels,null,false,false});var type=state.GetType();
+        object state=create.Invoke(null,new object[]{false,null,0,target,(byte)1,channels,null,false,false,null});var type=state.GetType();
         var acq=(RawAcquisitionSessionV2)type.GetField("Acquisition").GetValue(state);
         var reduced=(RawReducedStoreV2)type.GetField("Reduced").GetValue(state);
         var source=(PacedPeriodicFrameSourceV2)type.GetField("Synthetic").GetValue(state);
@@ -212,18 +212,23 @@ static class Program
             byte[] original=System.IO.File.ReadAllBytes(path);
             var flags=BindingFlags.NonPublic|BindingFlags.Instance;
             var scan=new RawRecordingScanProgressV2();
-            state=typeof(RawV2ScopeWindow).GetMethod("CreateReplay",BindingFlags.NonPublic|BindingFlags.Static).Invoke(null,new object[]{path,true,seek?(ulong?)777:null,CancellationToken.None,scan});
+            var mt=typeof(RawV2ScopeWindow).GetNestedType("MonitorSettings",BindingFlags.NonPublic);var config=Activator.CreateInstance(mt);
+            mt.GetField("Channel").SetValue(config,2);mt.GetField("Direction").SetValue(config,RawTriggerDirectionV2.Rising);
+            state=typeof(RawV2ScopeWindow).GetMethod("CreateReplay",BindingFlags.NonPublic|BindingFlags.Static).Invoke(null,new object[]{path,true,seek?(ulong?)777:null,CancellationToken.None,scan,config});
             var type=state.GetType();var acq=(RawAcquisitionSessionV2)type.GetField("Acquisition").GetValue(state);
             var playback=(RawRecordingPlaybackV2)type.GetField("Playback").GetValue(state);
             var reduced=(RawReducedStoreV2)type.GetField("Reduced").GetValue(state);
             bool ended=SpinWait.SpinUntil(()=>acq.State!=RawSessionStateV2.Running,3000);
+            var monitor=(RawStreamingTriggerV2)type.GetField("TriggerMonitor").GetValue(state);
+            var monitorWorker=(RawDetachedConsumerV2)type.GetField("TriggerMonitorWorker").GetValue(state);
+            bool monitored=SpinWait.SpinUntil(()=>monitor.GetSnapshot().Observed==(seek?1536UL:2048UL),3000) && monitorWorker.Failure==null && monitor.GetSnapshot().Unavailable==0;
             var shadow=(RawShadowVerifierV2)type.GetField("Shadow").GetValue(state);
             bool checkedRaw=SpinWait.SpinUntil(()=>shadow.GetSnapshot().Matched>0,5000) && shadow.GetSnapshot().Mismatched==0;
             var window=new RawV2ScopeWindow();typeof(RawV2ScopeWindow).GetField("_session",flags).SetValue(window,state);
             var chart=(NativeScopeChart)typeof(RawV2ScopeWindow).GetField("_chart",flags).GetValue(window);
             typeof(RawV2ScopeWindow).GetMethod("OnTick",flags).Invoke(window,new object[]{null,EventArgs.Empty});
             var text=(System.Windows.Controls.TextBlock)typeof(RawV2ScopeWindow).GetField("_status",flags).GetValue(window);
-            bool painted=SpinWait.SpinUntil(()=>Volatile.Read(ref chart.ApplyCalls)>0 && text.Text.Contains("ENFRAW3 read-only replay") && text.Text.Contains("file footer read") && text.Text.Contains("sampled raw/reducer checks matched/mismatch/unavailable") && (!seek || text.Text.Contains("linear start requested G 777, frame [512, 1024) seq 1")),3000);
+            bool painted=SpinWait.SpinUntil(()=>Volatile.Read(ref chart.ApplyCalls)>0 && text.Text.Contains("ENFRAW3 read-only replay") && text.Text.Contains("file footer read") && text.Text.Contains("sampled raw/reducer checks matched/mismatch/unavailable") && text.Text.Contains("independent stream monitor CH2 Rising") && (!seek || text.Text.Contains("linear start requested G 777, frame [512, 1024) seq 1")),3000);
             bool tickDone=SpinWait.SpinUntil(()=>!(bool)typeof(RawV2ScopeWindow).GetField("_rendering",flags).GetValue(window),3000);
             var snapshot=playback.GetSnapshot();
             var raw=new RawSampleWindowV2(acq.Store,acq.Descriptor,7,64);
@@ -240,7 +245,7 @@ static class Program
             var stop=(System.Threading.Tasks.Task)typeof(RawV2ScopeWindow).GetMethod("StopAndMaybeClose",flags).Invoke(window,null);
             bool stopped=stop.Wait(5000) && typeof(RawV2ScopeWindow).GetField("_session",flags).GetValue(window)==null;
             if(stopped)state=null;byte[] after=System.IO.File.ReadAllBytes(path);
-            return ended && checkedRaw && painted && tickDone && valid && stopped && original.AsSpan().SequenceEqual(after);
+            return ended && monitored && checkedRaw && painted && tickDone && valid && stopped && original.AsSpan().SequenceEqual(after);
         }
         finally
         {
@@ -264,7 +269,7 @@ static class Program
         object state=null;
         try {
             var create=typeof(RawV2ScopeWindow).GetMethod("Create",BindingFlags.NonPublic|BindingFlags.Static);
-            state=create.Invoke(null,new object[]{false,null,0,100000UL,(byte)2,3,path,true,true});
+            state=create.Invoke(null,new object[]{false,null,0,100000UL,(byte)2,3,path,true,true,null});
             var type=state.GetType();var acq=(RawAcquisitionSessionV2)type.GetField("Acquisition").GetValue(state);
             var rec=(RawRecorderV2)type.GetField("Recorder").GetValue(state);
             bool ready=SpinWait.SpinUntil(()=>rec.GetSnapshot().WrittenFrames>=3,5000);
@@ -299,7 +304,7 @@ static class Program
         object state=null;
         try {
             var flags=BindingFlags.NonPublic|BindingFlags.Instance;
-            state=typeof(RawV2ScopeWindow).GetMethod("Create",BindingFlags.NonPublic|BindingFlags.Static).Invoke(null,new object[]{false,null,0,100000UL,(byte)1,3,path,false,false});
+            state=typeof(RawV2ScopeWindow).GetMethod("Create",BindingFlags.NonPublic|BindingFlags.Static).Invoke(null,new object[]{false,null,0,100000UL,(byte)1,3,path,false,false,null});
             var type=state.GetType();var acq=(RawAcquisitionSessionV2)type.GetField("Acquisition").GetValue(state);
             var reduced=(RawReducedStoreV2)type.GetField("Reduced").GetValue(state);var rec=(RawRecorderV2)type.GetField("Recorder").GetValue(state);
             bool ready=SpinWait.SpinUntil(()=>reduced.ReducedFrames>=6,5000);
@@ -363,11 +368,40 @@ static class Program
             return e.Cancel && cts.IsCancellationRequested && (bool)typeof(RawV2ScopeWindow).GetField("_closeRequested",flags).GetValue(window);
         }
     }
+    static bool StreamMonitorStart()
+    {
+        var flags=BindingFlags.NonPublic|BindingFlags.Instance;var win=new RawV2ScopeWindow();var t=typeof(RawV2ScopeWindow);
+        var enabled=(System.Windows.Controls.CheckBox)t.GetField("_triggerMonitorEnable",flags).GetValue(win);
+        var hold=(System.Windows.Controls.TextBox)t.GetField("_monitorHoldoff",flags).GetValue(win);
+        var rate=(System.Windows.Controls.TextBox)t.GetField("_rate",flags).GetValue(win);
+        var level=(System.Windows.Controls.TextBox)t.GetField("_triggerLevel",flags).GetValue(win);
+        var hysteresis=(System.Windows.Controls.TextBox)t.GetField("_triggerHysteresis",flags).GetValue(win);
+        var channel=(System.Windows.Controls.ComboBox)t.GetField("_triggerChannel",flags).GetValue(win);
+        var direction=(System.Windows.Controls.ComboBox)t.GetField("_triggerDirection",flags).GetValue(win);
+        var status=(System.Windows.Controls.TextBlock)t.GetField("_status",flags).GetValue(win);
+        enabled.IsChecked=true;hold.Text="-1";t.GetMethod("OnStart",flags).Invoke(win,new object[]{null,new System.Windows.RoutedEventArgs()});
+        bool invalid=status.Text.Contains("Invalid stream monitor") && t.GetField("_session",flags).GetValue(win)==null;
+        hold.Text="40";rate.Text="100000";level.Text="17";hysteresis.Text="2";channel.SelectedIndex=1;direction.SelectedIndex=1;
+        t.GetMethod("OnStart",flags).Invoke(win,new object[]{null,new System.Windows.RoutedEventArgs()});
+        bool started=SpinWait.SpinUntil(()=>t.GetField("_session",flags).GetValue(win)!=null && !(bool)t.GetField("_connecting",flags).GetValue(win),15000);
+        if(!started)return false;
+        object state=t.GetField("_session",flags).GetValue(win);var st=state.GetType();
+        var monitor=(RawStreamingTriggerV2)st.GetField("TriggerMonitor").GetValue(state);
+        var worker=(RawDetachedConsumerV2)st.GetField("TriggerMonitorWorker").GetValue(state);
+        bool frozen=!enabled.IsEnabled && !hold.IsEnabled;
+        bool seen=SpinWait.SpinUntil(()=>monitor.GetSnapshot().Events>0,4000);
+        level.Text="-50";channel.SelectedIndex=0;direction.SelectedIndex=0;
+        t.GetMethod("OnTick",flags).Invoke(win,new object[]{null,EventArgs.Empty});
+        bool shown=SpinWait.SpinUntil(()=>status.Text.Contains("independent stream monitor CH1 Falling level 17 ±2 holdoff 40") && status.Text.Contains("budget skipped") && status.Text.Contains("not a capture trigger"),4000);
+        var stop=(System.Threading.Tasks.Task)t.GetMethod("StopAndMaybeClose",flags).Invoke(win,null);
+        bool stopped=stop.Wait(10000) && t.GetField("_session",flags).GetValue(win)==null;
+        return invalid && started && frozen && seen && shown && stopped && worker.Failure==null && enabled.IsEnabled && hold.IsEnabled;
+    }
     static bool StopWaitsForQuery()
     {
         var flags=BindingFlags.NonPublic|BindingFlags.Instance;
         var create=typeof(RawV2ScopeWindow).GetMethod("Create",BindingFlags.NonPublic|BindingFlags.Static);
-        object state=create.Invoke(null,new object[]{false,null,0,100000UL,(byte)1,2,null,false,false});
+        object state=create.Invoke(null,new object[]{false,null,0,100000UL,(byte)1,2,null,false,false,null});
         var window=new RawV2ScopeWindow();typeof(RawV2ScopeWindow).GetField("_session",flags).SetValue(window,state);
         var config=typeof(RawV2ScopeWindow).GetMethod("SetConfigurationEnabled",flags);
         var channelsBox=(System.Windows.Controls.ComboBox)typeof(RawV2ScopeWindow).GetField("_channels",flags).GetValue(window);
@@ -393,6 +427,8 @@ static class Program
         if(args.Length==1 && args[0]=="--quick")
         {
             bool ok=StopWaitsForQuery() && Exercise(1,false,3) && Exercise(2,false,3);
+            bool streamMonitor=StreamMonitorStart();
+            Console.WriteLine((streamMonitor?"PASS":"FAIL")+" independent configured stream trigger, status and start/stop (fake WPF)");
             bool replay=ReplayRealFile(1) && ReplayRealFile(2);
             bool seek=ReplayRealFile(1,true) && ReplayRealFile(2,true) && CancelOpenScan();
             Console.WriteLine((seek?"PASS":"FAIL")+" replay from selected G, frame-boundary status and cancellation (fake WPF; temporary files)");
@@ -402,7 +438,7 @@ static class Program
             Console.WriteLine((protectedFile?"PASS":"FAIL")+" protected scope recording and sampled shadow check to temporary disk file (fake WPF, synthetic)");
             Console.WriteLine((ok?"PASS":"FAIL")+" scope recorder, configurable trigger and guide lifecycle (fake WPF, low-rate synthetic)");
             Console.WriteLine((replay?"PASS":"FAIL")+" read-only ENFRAW3 disk replay and shadow check (fake WPF; temporary file, not hardware)");
-            return ok&&replay&&seek&&protectedFile&&view?0:1;
+            return ok&&replay&&seek&&protectedFile&&view&&streamMonitor?0:1;
         }
         bool stopSafe=StopWaitsForQuery();
         Console.WriteLine((stopSafe?"PASS":"FAIL")+" stop waits for an in-flight display query before disposing stores");

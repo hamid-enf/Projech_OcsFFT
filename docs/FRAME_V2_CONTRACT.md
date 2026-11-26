@@ -288,3 +288,31 @@ byte identity, absence of upstream loss or a complete run. It briefly pins raw
 for copies and takes a reduced-slot lock; it is not a hard-deadline worker and
 may contend with the reducer. The owner must stop and join it before disposing
 either store, and retain both on a stop timeout.
+
+## Independent streaming edge monitor (experimental)
+
+`RawStreamingTriggerV2` is an optional synchronous callback for a detached
+sequential consumer, not the stateless view-trigger search. One negotiated
+channel is decoded as signed planar codes. It carries arming and pending
+crossing across consecutive, contiguous, same-epoch frames; the crossing G is
+reported only when hysteresis confirms it. An unconfirmed crossing is discarded
+on re-arming. Zero hysteresis uses a strict arming side. Explicit gaps,
+unavailable grid samples, skipped sequences, epoch changes and an unexamined
+frame suffix all reset the edge state, so they cannot manufacture a crossing.
+Holdoff is an integer G difference between accepted crossing positions; it
+continues across gaps and suppresses events, not sample processing.
+
+The monitor inspects at most its configured number of samples from each data
+frame's prefix, counting the remaining suffix as budget-skipped. A detached
+consumer has its own preallocated full-frame buffer and may lose retained frames
+when it falls behind; unavailable is not attributed exclusively to eviction or
+source loss. Explicit gap count, unavailable count, inspected count and budget
+skipped count are disjoint for delivered frames. A fixed-size circular history
+retains the newest accepted crossing positions, with an overwrite counter; it
+is a snapshot history, not a reliable delivery queue. UI snapshot acquisition is
+nonblocking and may report busy. Event counts and coverage do not include an
+unobserved tail. Scanning, frame copying and store contention have no hard
+wall-clock time guarantee. The detector does not pin pre/post-trigger samples,
+initiate capture or control hardware; event history does not imply those samples
+remain retained. Worker faults can prevent a successful session drain, and
+cancellation/abort follows the existing session lifecycle.

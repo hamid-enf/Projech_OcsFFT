@@ -1876,6 +1876,97 @@ internal static class Program
         }
         Check("retained int16 multi-frame pixels match raw counter codes",ok);
     }
+    private static void TriggerFeed(RawStreamingTriggerV2 monitor,byte width,ulong seq,ulong first,ulong missingStart,short[] values,byte flags=0,ulong epoch=0)
+    {
+        byte[] packet=Packet(seq,first,(uint)values.Length,mask:5,bytes:width,flags:flags,num:1024,epoch:epoch);
+        if(flags==0)for(int i=0;i<values.Length;i++) {
+            int pos=72+(values.Length+i)*width;
+            if(width==1)packet[pos]=unchecked((byte)values[i]);else BinaryPrimitives.WriteInt16LittleEndian(packet.AsSpan(pos,2),values[i]);
+        }
+        FrameV2 f;ReadOnlyMemory<byte> payload;
+        if(!FrameV2.TryParseFrame(packet,packet.Length,out f,out payload))throw new Exception("Bad trigger fixture");
+        monitor.Consume(f,default(FrameContinuityResult),missingStart,first-missingStart,payload.Span);
+    }
+    private static void StreamingTriggerTests()
+    {
+        const ulong g=9007199254741123UL;bool cross=true,gaps=true,budget=true,fall=true,hold=true,invalid=true;
+        for(byte width=1;width<=2;width++) {
+            var desc=new FrameSessionDescriptorV2(new FrameRequestV2(5,width,512,1024,1),1,0,g,0);
+            var m=new RawStreamingTriggerV2(desc,2,0,2,RawTriggerDirectionV2.Rising,64,2);
+            TriggerFeed(m,width,0,g,g,new short[]{-3,-1,0});
+            TriggerFeed(m,width,1,g+3,g+3,new short[]{1,3,-3,0,3,-3,0,3});
+            ulong[] events=new ulong[4];int n=m.CopyRecent(events);var snap=m.GetSnapshot();
+            cross &= n==2 && events[0]==g+6 && events[1]==g+9 && snap.Events==3 && snap.Overwritten==1 && snap.LastEvent==g+9 && snap.Observed==11;
+            var small=new ulong[1];cross &= m.CopyRecent(small)==1 && small[0]==g+9 && m.CopyRecent(new ulong[0])==0;
+            var glitch=new RawStreamingTriggerV2(desc,2,0,2,RawTriggerDirectionV2.Rising,64,4);
+            TriggerFeed(glitch,width,0,g,g,new short[]{-3,0,-3,-1,-3,0,3});
+            cross &= glitch.CopyRecent(events)==1 && events[0]==g+5;
+            var h=new RawStreamingTriggerV2(desc,2,0,0,RawTriggerDirectionV2.Rising,64,4,4);
+            TriggerFeed(h,width,0,g,g,new short[]{-1,1,-1,1,-1,1,-1,1});n=h.CopyRecent(events);
+            hold &= n==2 && events[0]==g+1 && events[1]==g+5 && h.GetSnapshot().Events==2;
+            var f=new RawStreamingTriggerV2(desc,2,0,2,RawTriggerDirectionV2.Falling,64,4);
+            TriggerFeed(f,width,0,g,g,new short[]{3,1,0});TriggerFeed(f,width,1,g+3,g+3,new short[]{-1,-3});
+            fall &= f.CopyRecent(events)==1 && events[0]==g+2;
+            var k=new RawStreamingTriggerV2(desc,2,0,0,RawTriggerDirectionV2.Rising,3,4);
+            TriggerFeed(k,width,0,g,g,new short[]{-1,-1,-1,-1});TriggerFeed(k,width,1,g+4,g+4,new short[]{1,-1,1});
+            budget &= k.CopyRecent(events)==1 && events[0]==g+6 && k.GetSnapshot().BudgetSkipped==1 && k.GetSnapshot().Observed==6;
+            var x=new RawStreamingTriggerV2(desc,2,0,0,RawTriggerDirectionV2.Rising,64,4);
+            TriggerFeed(x,width,0,g,g,new short[]{-1});
+            TriggerFeed(x,width,1,g+1,g+1,new short[]{0,0},1);
+            TriggerFeed(x,width,2,g+3,g+3,new short[]{1,-1});
+            TriggerFeed(x,width,4,g+7,g+5,new short[]{1,-1});
+            TriggerFeed(x,width,5,g+9,g+9,new short[]{1,-1},epoch:1);
+            TriggerFeed(x,width,7,g+11,g+11,new short[]{1,-1},epoch:1);
+            TriggerFeed(x,width,8,g+13,g+13,new short[]{1},epoch:0);
+            var xs=x.GetSnapshot();gaps &= xs.Events==0 && xs.ExplicitGap==2 && xs.Unavailable==2 && xs.LastEnd==g+14;
+            try {new RawStreamingTriggerV2(desc,1,0,0,RawTriggerDirectionV2.Rising,1,1);invalid=false;}catch(ArgumentException){}
+            try {new RawStreamingTriggerV2(desc,2,0,0,RawTriggerDirectionV2.Rising,0,1);invalid=false;}catch(ArgumentException){}
+            try {new RawStreamingTriggerV2(desc,2,0,0,RawTriggerDirectionV2.Rising,1,0);invalid=false;}catch(ArgumentException){}
+            try {TriggerFeed(x,width,9,g+13,g+13,new short[]{1});invalid=false;}catch(InvalidDataException){}
+        }
+        Check("stream trigger preserves cross-frame hysteresis and bounded newest event history (int8/int16 sparse channel)",cross);
+        Check("stream trigger holdoff and falling crossing use integer G",hold && fall);
+        Check("stream trigger resets on source gaps, skipped sequences and epoch changes",gaps);
+        Check("stream trigger marks budget-skipped suffix and cannot bridge it",budget);
+        Check("stream trigger rejects invalid settings and regressing input",invalid);
+        bool randomized=true;var rng=new Random(3721);
+        for(byte width=1;width<=2;width++) foreach(var dir in new[]{RawTriggerDirectionV2.Rising,RawTriggerDirectionV2.Falling}) for(int trial=0;trial<80;trial++) {
+            var desc=new FrameSessionDescriptorV2(new FrameRequestV2(5,width,512,1024,1),1,0,g,0);
+            var m=new RawStreamingTriggerV2(desc,2,0,0,dir,64,128);short[] values=new short[127];
+            for(int i=0;i<values.Length;i++)values[i]=(short)rng.Next(-2,3);
+            var expected=new System.Collections.Generic.List<ulong>();bool armed=false;
+            for(int i=0;i<values.Length;i++) {
+                if(!armed) {if(dir==RawTriggerDirectionV2.Rising?values[i]<0:values[i]>0)armed=true;}
+                else if(dir==RawTriggerDirectionV2.Rising?values[i]>=0:values[i]<=0) {expected.Add(g+(ulong)i);armed=false;}
+            }
+            int off=0;ulong seq=0;while(off<values.Length) {int n=Math.Min(rng.Next(1,21),values.Length-off);var fragment=new short[n];Array.Copy(values,off,fragment,0,n);TriggerFeed(m,width,seq++,g+(ulong)off,g+(ulong)off,fragment);off+=n;}
+            var actual=new ulong[128];int copied=m.CopyRecent(actual);randomized &= copied==expected.Count;
+            for(int i=0;i<copied && i<expected.Count;i++)randomized &= actual[i]==expected[i];
+        }
+        Check("stream trigger randomized cross-frame events match independent zero-hysteresis oracle",randomized);
+        {
+            var desc=new FrameSessionDescriptorV2(new FrameRequestV2(5,1,512,1024,1),1,0,g,0);
+            var m=new RawStreamingTriggerV2(desc,2,0,0,RawTriggerDirectionV2.Rising,64,4);
+            object gate=typeof(RawStreamingTriggerV2).GetField("_gate",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance).GetValue(m);
+            using(var entered=new ManualResetEvent(false)) using(var release=new ManualResetEvent(false)) {
+                var task=Task.Run(()=>{lock(gate){entered.Set();release.WaitOne();}});bool locked=entered.WaitOne(3000);
+                RawStreamingTriggerSnapshotV2 snapshot;bool busy=!m.TryGetSnapshot(out snapshot) && !snapshot.HasFrame;
+                release.Set();bool done=task.Wait(3000);bool available=m.TryGetSnapshot(out snapshot);
+                Check("stream trigger UI snapshot fails fast while worker lock is held",locked && busy && done && available);
+            }
+        }
+        bool workerOk=true;
+        using(var source=new PacedPeriodicFrameSourceV2(8192,128,1,8192,2)) {
+            var desc=new FrameSessionDescriptorV2(new FrameRequestV2(3,1,328,8192,1),1,0,0,0);
+            using(var session=RawAcquisitionSessionV2.FromSource(source,desc,8,256,source.Stop)) {
+                var m=new RawStreamingTriggerV2(desc,0,0,0,RawTriggerDirectionV2.Rising,128,8);
+                var worker=session.AddConsumer(m,RawConsumerModeV2.Sequential);session.Start();
+                bool ended=SpinWait.SpinUntil(()=>session.State!=RawSessionStateV2.Running,5000);bool stopped=session.StopAndDrain(5000);var snap=m.GetSnapshot();
+                workerOk=ended && stopped && worker.Failure==null && session.Failure==null && snap.Observed==8192 && snap.Unavailable==0 && snap.BudgetSkipped==0 && snap.Events>0 && snap.LastEnd==8192;
+            }
+        }
+        Check("detached sequential trigger monitor receives paced source without affecting session drain",workerOk);
+    }
     private static void ConfigurableTriggerTests()
     {
         const ulong origin=9007199254741123UL;
@@ -2204,7 +2295,7 @@ internal static class Program
     }
     private static int Main(string[] args)
     {
-        CodecTests(); LedgerTests(); PropertyTests(); StreamTests(); SegmentTests(); ReducerTests(); EnvelopeIndexTests(); CursorTests(); PipelineTests(); SyntheticSourceTests(); DirectPipelineTests(); IngressTests(); LoopbackTest(); DirectLoopbackTest(); NegotiationTests(); RecorderTests(); RecorderOwnedTransferTests(); WindowQueryTests(); DetachedConsumerTests(); SequentialRecoveryTests(); ConsumerIsolationProgressTests(); ConsumerProgressTests(); OldestScanBusyTests(); SessionRunnerTests(); DisplayFrameTests(); DatagramSourceTests(); UdpLoopbackTests(); RawRenderTimingTests(); CapacityTests(); AcquisitionSessionTests(); PersistentReductionTests(); ParallelReductionTests(); ConcurrentReducedStoreTests(); BufferTransferTests(); OwnedBufferAllocationTests(); ThreeChannelCounterPipelineTests(); PacedSourceTests(); TcpComposedSessionTests(); LiveLedgerTests(); RecordingSourceTests(); RecordingPlaybackTests(); RecordingSeekTests(); ProtectedRetentionTests(); ShadowVerifierTests(); SourceMaximumTests(); Reduction16Tests(); SampleWindowFftTests(); HistoryWindowTests(); PeriodicSourceTests(); MultichannelPeriodicSourceTests(); ConfigurableTriggerTests(); RawCycleTests(); PhaseAndNumericCursorTests();
+        CodecTests(); LedgerTests(); PropertyTests(); StreamTests(); SegmentTests(); ReducerTests(); EnvelopeIndexTests(); CursorTests(); PipelineTests(); SyntheticSourceTests(); DirectPipelineTests(); IngressTests(); LoopbackTest(); DirectLoopbackTest(); NegotiationTests(); RecorderTests(); RecorderOwnedTransferTests(); WindowQueryTests(); DetachedConsumerTests(); SequentialRecoveryTests(); ConsumerIsolationProgressTests(); ConsumerProgressTests(); OldestScanBusyTests(); SessionRunnerTests(); DisplayFrameTests(); DatagramSourceTests(); UdpLoopbackTests(); RawRenderTimingTests(); CapacityTests(); AcquisitionSessionTests(); PersistentReductionTests(); ParallelReductionTests(); ConcurrentReducedStoreTests(); BufferTransferTests(); OwnedBufferAllocationTests(); ThreeChannelCounterPipelineTests(); PacedSourceTests(); TcpComposedSessionTests(); LiveLedgerTests(); RecordingSourceTests(); RecordingPlaybackTests(); RecordingSeekTests(); ProtectedRetentionTests(); ShadowVerifierTests(); SourceMaximumTests(); Reduction16Tests(); SampleWindowFftTests(); HistoryWindowTests(); PeriodicSourceTests(); MultichannelPeriodicSourceTests(); ConfigurableTriggerTests(); StreamingTriggerTests(); RawCycleTests(); PhaseAndNumericCursorTests();
         if (args.Length > 0)
         {
             FrameV2 frame; ReadOnlyMemory<byte> payload, plane;
