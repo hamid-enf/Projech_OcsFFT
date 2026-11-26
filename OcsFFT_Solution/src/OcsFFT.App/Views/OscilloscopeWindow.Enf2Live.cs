@@ -203,7 +203,7 @@ namespace Enf.OcsFFT.App.Views
                 // Capacity self-check (M1) — already runs at App startup; repeat bounded for this session
                 try
                 {
-                    long linkBytes = (long)(rate * enabledCount * width);
+                    long linkBytes = (long)(rate * (ulong)enabledCount * width);
                     var cap = RawCapacityBenchmarkV2.Run(segmentBytes, 400, width);
                     Log.Info(cap.Describe(linkBytes));
                 }
