@@ -15,6 +15,8 @@ using System.Windows;
 using System.Windows.Threading;
 using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Acquisition.V2;
+using Enf.OcsFFT.Core.Calibration;
+using Enf.OcsFFT.Core.Signals;
 
 namespace Enf.OcsFFT.App.Views
 {
@@ -569,14 +571,14 @@ namespace Enf.OcsFFT.App.Views
                             var adc = cal != null ? cal.FindAdcByIndex(trigCh) : null;
                             double gain = adc != null ? adc.GainTrim * adcProbeTrimFix(adc) : 1.0;
                             double off = adc != null ? adc.OffsetVolts * adcProbeTrimFix(adc) : 0.0;
-                            double slope = baseVoltsPerCode * gain;
-                            double zero = isInt8 ? (128.0 / 255.0 * vref * gain + off) : (32768.0 / 65535.0 * vref * gain + off);
+                            double trigSlope = baseVoltsPerCode * gain;
+                            double trigZero = isInt8 ? (128.0 / 255.0 * vref * gain + off) : (32768.0 / 65535.0 * vref * gain + off);
                             // _trigLevel is in volts (PositionOf style) — convert
                             double levelVolts = _trigLevel;
                             // If slope is near zero, fallback to 0
-                            if (slope != 0 && !double.IsNaN(slope) && !double.IsInfinity(slope))
+                            if (trigSlope != 0 && !double.IsNaN(trigSlope) && !double.IsInfinity(trigSlope))
                             {
-                                trigLevelCodes = (int)Math.Round((levelVolts - zero) / slope);
+                                trigLevelCodes = (int)Math.Round((levelVolts - trigZero) / trigSlope);
                                 int maxCode = isInt8 ? 127 : 32767;
                                 int minCode = isInt8 ? -128 : -32768;
                                 if (trigLevelCodes > maxCode) trigLevelCodes = maxCode;
@@ -584,7 +586,7 @@ namespace Enf.OcsFFT.App.Views
                                 // Hysteresis in volts -> codes
                                 double hystVolts = _trigHyst;
                                 if (!double.IsNaN(hystVolts) && !double.IsInfinity(hystVolts) && hystVolts >= 0)
-                                    trigHystCodes = (int)Math.Round(hystVolts / Math.Abs(slope));
+                                    trigHystCodes = (int)Math.Round(hystVolts / Math.Abs(trigSlope));
                             }
                             haveTrig = true;
                         }

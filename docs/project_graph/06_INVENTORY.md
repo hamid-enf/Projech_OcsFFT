@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (126 files, 143,488 lines)
+### OcsFFT.App (126 files, 143,490 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -113,7 +113,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/NativeLogicDensityWindow.cs | 227 | NativeLogicDensitySurface, NativeLogicDensityWindow |
 | OcsFFT.App/Views/NativeSpectrumPreviewWindow.cs | 93 | NativeSpectrumPreviewWindow |
 | OcsFFT.App/Views/NativeTimePreviewWindow.cs | 132 | NativeTimePreviewWindow |
-| OcsFFT.App/Views/OscilloscopeWindow.Enf2Live.cs | 860 | OscilloscopeWindow |
+| OcsFFT.App/Views/OscilloscopeWindow.Enf2Live.cs | 862 | OscilloscopeWindow |
 | OcsFFT.App/Views/OscilloscopeWindow.LiveFft.cs | 826 | OscilloscopeWindow |
 | OcsFFT.App/Views/OscilloscopeWindow.QuickPhase.cs | 318 | OscilloscopeWindow |
 | OcsFFT.App/Views/OscilloscopeWindow.RawArchive.cs | 339 | OscilloscopeWindow |
