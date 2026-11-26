@@ -1267,6 +1267,72 @@ internal static class Program
         Check("raw frequency/duty uses complete contiguous threshold cycles for int8/int16",good);
         Check("synchronized raw XY projection preserves both signed channel codes",xyGood);
     }
+    private static void PhaseAndNumericCursorTests()
+    {
+        const int per=256,n=1024;const ulong origin=9007199254741123UL;
+        bool phase=true,cursor=true,gaps=true,math=true;
+        for(byte width=1;width<=2;width++)
+        foreach(int delay in new[]{0,32,-32,64,1000,1001,1002})
+        {
+            var request=new FrameRequestV2(3,width,(uint)(72+per*2*width),1024,1);
+            var descriptor=new FrameSessionDescriptorV2(request,1,0,origin,0);var ledger=descriptor.CreateLedger();
+            using(var store=new RawSegmentStoreV2(4,per*2*width))
+            {
+                FrameV2 f;ReadOnlyMemory<byte> payload;FrameContinuityResult c;
+                for(int seq=0;seq<4;seq++) {
+                    var b=Packet((ulong)seq,origin+(ulong)(seq*per),per,bytes:width,num:1024);
+                    for(int i=0;i<per;i++) {
+                        int g=seq*per+i,amp=width==1?100:30000;short x=(short)(g%128<32?amp:-amp);
+                        short y=(short)(delay==1000?0:(delay==1001 ? (g%96<32?amp:-amp) : (delay==1002 ? ((g%256<32 || (g%256>=100 && g%256<132))?amp:-amp) : ((((g-delay)%128+128)%128)<32?amp:-amp))));
+                        if(width==1){b[72+i]=unchecked((byte)x);b[72+per+i]=unchecked((byte)y);}
+                        else {BinaryPrimitives.WriteInt16LittleEndian(b.AsSpan(72+i*2,2),x);BinaryPrimitives.WriteInt16LittleEndian(b.AsSpan(72+(per+i)*2,2),y);}
+                    }
+                    phase=phase && FrameV2.TryParseFrame(b,b.Length,out f,out payload) && ledger.TryAccept(f,out c) && store.TryPublish(f,c,payload.Span)==SegmentPublishResult.Published;
+                }
+                var w=new RawSampleWindowV2(store,descriptor,3,n);double degrees;
+                phase=phase && w.TryRead(0,3,origin,origin+n);
+                bool found=RawPhaseAnalysisV2.TryMeasure(w,0,1,0,out degrees);
+                double expected=delay==64?-180:delay*360.0/128;
+                phase=phase && (delay>=1000 ? !found && double.IsNaN(degrees) : found && Math.Abs(degrees-expected)<1e-9);
+                ulong edge;bool triggered=RawEdgeTriggerV2.TryFindLatest(w,0,0,out edge);
+                phase=phase && triggered && edge==origin+896 && !RawEdgeTriggerV2.TryFindLatest(w,0,double.NaN,out edge) && edge==0;
+                if(delay==1000)phase=phase && !RawEdgeTriggerV2.TryFindLatest(w,1,0,out edge);
+                phase=phase && !RawPhaseAnalysisV2.TryMeasure(w,0,0,0,out degrees) && !RawPhaseAnalysisV2.TryMeasure(w,0,1,double.NaN,out degrees);
+                double[] xs=new double[n],ys=new double[n];int amp2=width==1?100:30000;
+                foreach(var op in new[]{RawMathOperationV2.Add,RawMathOperationV2.Subtract}) {
+                    math=math && RawMathProjectionV2.TryBuild(w,origin-3,op,32,xs,ys);
+                    for(int i=0;i<n;i++) {
+                        int x=i%128<32?amp2:-amp2;
+                        int y=delay==1000?0:(delay==1001 ? (i%96<32?amp2:-amp2) : (delay==1002 ? ((i%256<32 || (i%256>=100 && i%256<132))?amp2:-amp2) : ((((i-delay)%128+128)%128)<32?amp2:-amp2)));
+                        if(xs[i]!=(i+3)/1024.0 || ys[i]!=(op==RawMathOperationV2.Add?x+y:x-y)/32.0){math=false;break;}
+                    }
+                }
+                math=math && !RawMathProjectionV2.TryBuild(w,origin+1,RawMathOperationV2.Add,32,xs,ys) &&
+                    !RawMathProjectionV2.TryBuild(w,origin,RawMathOperationV2.Add,double.Epsilon,xs,ys) &&
+                    !RawMathProjectionV2.TryBuild(w,origin,RawMathOperationV2.Add,32,xs,xs);
+                RawCursorResultV2 r;
+                int ya=delay==1000?0:(delay==1001 || delay==1002?amp2:((((4-delay)%128+128)%128)<32?amp2:-amp2));
+                int yb=delay==1000?0:(delay==1001?(259%96<32?amp2:-amp2):(delay==1002?amp2:((((259-delay)%128+128)%128)<32?amp2:-amp2)));
+                cursor=cursor && RawCursorReadoutV2.TryRead(w,0,3,origin+4,origin+259,out r) && r.A==origin+4 && r.B==origin+259 && r.A0==amp2 && r.A1==ya && r.B0==amp2 && r.B1==yb && Math.Abs(r.DeltaSeconds-255.0/1024)<1e-15;
+                cursor=cursor && !RawCursorReadoutV2.TryRead(w,0,3,origin+259,origin+4,out r) && !RawCursorReadoutV2.TryRead(w,0,3,origin+1,ulong.MaxValue,out r) && r.A==0;
+            }
+        }
+        {
+            var req=new FrameRequestV2(3,1,584,1024,1);var desc=new FrameSessionDescriptorV2(req,1,0,origin,0);var ledger=desc.CreateLedger();
+            using(var store=new RawSegmentStoreV2(3,512)) {
+                FrameV2 f;ReadOnlyMemory<byte> p;FrameContinuityResult c;
+                for(int i=0;i<3;i++) {var b=Packet((ulong)i,origin+(ulong)(i*256),256,bytes:1,flags:(byte)(i==1?1:0),num:1024);
+                    gaps=gaps && FrameV2.TryParseFrame(b,584,out f,out p) && ledger.TryAccept(f,out c) && store.TryPublish(f,c,p.Span)==SegmentPublishResult.Published;}
+                var w=new RawSampleWindowV2(store,desc,3,768);RawCursorResultV2 r;
+                ulong edge;
+                gaps=gaps && RawCursorReadoutV2.TryRead(w,0,2,origin+4,origin+520,out r) && !RawCursorReadoutV2.TryRead(w,0,2,origin+4,origin+300,out r) && !w.TryRead(0,2,origin,origin+768) && !RawEdgeTriggerV2.TryFindLatest(w,0,0,out edge);
+            }
+        }
+        Check("phase/trigger use synchronized rising edges, wrap and reject DC/mismatched/unstable cycles (int8/int16, large G)",phase);
+        Check("aligned raw math projection preserves large G, arithmetic and time (int8/int16)",math);
+        Check("numeric cursors preserve large integer G and endpoint codes (int8/int16)",cursor);
+        Check("numeric cursors reject gapped endpoints without claiming intermediate continuity",gaps);
+    }
     private static void PeriodicSourceTests()
     {
         bool ok=true;
@@ -1385,7 +1451,7 @@ internal static class Program
     }
     private static int Main(string[] args)
     {
-        CodecTests(); LedgerTests(); PropertyTests(); StreamTests(); SegmentTests(); ReducerTests(); EnvelopeIndexTests(); CursorTests(); PipelineTests(); SyntheticSourceTests(); DirectPipelineTests(); IngressTests(); LoopbackTest(); DirectLoopbackTest(); NegotiationTests(); RecorderTests(); WindowQueryTests(); DetachedConsumerTests(); SequentialRecoveryTests(); OldestScanBusyTests(); SessionRunnerTests(); DisplayFrameTests(); DatagramSourceTests(); UdpLoopbackTests(); CapacityTests(); AcquisitionSessionTests(); PersistentReductionTests(); ParallelReductionTests(); ConcurrentReducedStoreTests(); PacedSourceTests(); TcpComposedSessionTests(); LiveLedgerTests(); RecordingSourceTests(); SourceMaximumTests(); Reduction16Tests(); SampleWindowFftTests(); HistoryWindowTests(); PeriodicSourceTests(); RawCycleTests();
+        CodecTests(); LedgerTests(); PropertyTests(); StreamTests(); SegmentTests(); ReducerTests(); EnvelopeIndexTests(); CursorTests(); PipelineTests(); SyntheticSourceTests(); DirectPipelineTests(); IngressTests(); LoopbackTest(); DirectLoopbackTest(); NegotiationTests(); RecorderTests(); WindowQueryTests(); DetachedConsumerTests(); SequentialRecoveryTests(); OldestScanBusyTests(); SessionRunnerTests(); DisplayFrameTests(); DatagramSourceTests(); UdpLoopbackTests(); CapacityTests(); AcquisitionSessionTests(); PersistentReductionTests(); ParallelReductionTests(); ConcurrentReducedStoreTests(); PacedSourceTests(); TcpComposedSessionTests(); LiveLedgerTests(); RecordingSourceTests(); SourceMaximumTests(); Reduction16Tests(); SampleWindowFftTests(); HistoryWindowTests(); PeriodicSourceTests(); RawCycleTests(); PhaseAndNumericCursorTests();
         if (args.Length > 0)
         {
             FrameV2 frame; ReadOnlyMemory<byte> payload, plane;

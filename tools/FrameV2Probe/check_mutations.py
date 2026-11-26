@@ -69,6 +69,12 @@ mutants = [
     ('swap synchronized XY channels', 'RawXyProjectionV2.cs', 'xs[i]=xv/divisor;ys[i]=yv/divisor;', 'xs[i]=yv/divisor;ys[i]=xv/divisor;'),
     ('hide in-progress slot from oldest scan', 'RawSegmentStoreV2.cs', 'if(state<0 || state==int.MaxValue)return SegmentReadResult.Busy;', 'if(state<0 || state==int.MaxValue)return SegmentReadResult.NotRetained;'),
     ('do not recover irrelevant evicted prefix', 'RawSampleWindowV2.cs', 'if(_store.TryFindOldestSequence(firstSequence,out retained)!=SegmentReadResult.Read || retained>lastSequence)return false;', 'retained=firstSequence;'),
+    ('reverse phase sign', 'RawPhaseAnalysisV2.cs', '(b.First-a.First)/period', '(a.First-b.First)/period'),
+    ('accept mismatched phase periods', 'RawPhaseAnalysisV2.cs', 'Math.Abs(pa-pb)>0.02*Math.Max(pa,pb)', 'false'),
+    ('accept unstable phase periods', 'RawPhaseAnalysisV2.cs', 'a.MaxPeriod-a.MinPeriod>0.05*pa || b.MaxPeriod-b.MinPeriod>0.05*pb', 'false'),
+    ('trigger finds earliest instead of latest', 'RawEdgeTriggerV2.cs', 'for(int i=window.Count-1;i>=1;i--)', 'for(int i=1;i<window.Count;i++)'),
+    ('numeric cursor reads wrong second channel', 'RawCursorReadoutV2.cs', 'Value(w,0),Value(w,1),', 'Value(w,0),Value(w,0),'),
+    ('raw addition becomes subtraction', 'RawMathProjectionV2.cs', 'av+bv:av-bv', 'av-bv:av-bv'),
 ]
 with tempfile.TemporaryDirectory(prefix='enf-v2-mutants-') as d:
     temp=Path(d)

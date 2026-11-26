@@ -382,3 +382,46 @@ arrays are reused; this does not establish zero allocation for the full UI.
 The experimental scope now waits for any in-flight display/analysis query
 before disposing its stores on Stop or close. A gated fake-WPF test verifies
 the ordering; real WPF dispatcher behavior remains unverified on Windows.
+
+### Additional bounded experimental analysis (not feature-complete)
+
+- The viewer can search the 1024 contiguous CH0 samples immediately before the
+  center of the chosen view for the latest zero-level rising edge, and center
+  the view on that integer-G sample. If coverage or a crossing is missing it
+  clears the plot. This is a software search, not a hardware trigger: there is
+  no hysteresis, holdoff, event queue or guarantee of observing other edges.
+- Optional CH1-versus-CH0 phase uses interpolated rising zero crossings in the
+  final 1024 contiguous samples. It requires at least two complete periods per
+  channel and rejects mismatched/unstable periods. Positive degrees mean CH1
+  rises later; the result is wrapped to [-180, 180). It is not calibrated or a
+  broadband/noise-resistant phase measurement.
+- Numeric A/B cursors are positions in per mille of the selected visible grid.
+  Each raw endpoint is independently validated; a gap between the endpoints
+  is not assessed. They report integer G, delta time, both codes and the sum
+  and difference at A. There are no interactive cursor lines yet.
+- Optional CH0+CH1 / CH0-CH1 curves use aligned raw data and show **only the
+  final 1024 samples** of the visible window. They are hidden in XY mode and
+  are not a full-history math pyramid or calibrated voltage. The curve is
+  cleared on missing input.
+- Status now identifies runtime, OS, process architecture, logical processor
+  count, and explicitly reports when the requested view exceeds its
+  2,147,483,647-sample cap. Retained history may be shorter still. None of
+  these fields is a measured CPU model, throughput guarantee, or R24 verdict.
+
+Portable tests cover both raw widths, large integer G, gap rejection, edge
+selection, periodic phase sign/wrap and mismatch, cursor endpoints, and exact
+pointwise add/subtract. Fake-WPF tests exercise control wiring and plot
+handoff, including trigger and XY/math switching. Real Windows/WPF and the
+complete trigger, math, cursor and phase product features remain unverified
+and incomplete; acquisition consumers are not yet independently budgeted for
+all of these functions.
+
+Latest short fake-WPF load run after these changes requested 10/50/100/200
+MS/s/channel; measured ingest was 10.00/50.07/99.99/199.98 respectively.
+Reducer unavailable samples were zero at the first three targets, but
+14,155,776 at 200 MS/s/channel in this run. At the 10 GS/s/channel request,
+measured ingest was 1,392.24 MS/s/channel, with 4,797,759,488 reducer
+unavailable samples and substantial pacing debt. These numbers are a short,
+machine-specific synthetic observation, not sustained throughput or real WPF
+rendering. The fake load probe reports overload rather than treating a target
+rate as a test assertion; passing the probe does not mean capacity passed.

@@ -58,3 +58,11 @@ on complete cycles; the 1024 raw samples must lie inside the visible window.
 A gated stop test holds a display query open and verifies that Stop waits for
 it before disposing the acquisition and reducer. This tests lifecycle ordering
 with stubs, not a Windows dispatcher or real rendering.
+
+The experimental view also provides a bounded recent CH0 rising-zero trigger,
+zero-edge phase estimate, numeric raw-code A/B cursor readouts, and CH0±CH1
+curve over the final 1024 samples. These are deliberately limited: trigger
+search is only 1024 contiguous samples near the view center; numeric cursors
+have no draggable lines and do not check intervening gaps; math does not cover
+the entire visible history; phase requires stable complete cycles. The tests
+exercise fake-WPF wiring, not real render fidelity or real hardware.

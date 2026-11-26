@@ -46,13 +46,49 @@ static class Program
         var text=(System.Windows.Controls.TextBlock)typeof(RawV2ScopeWindow).GetField("_status",flags).GetValue(window);
         var fftChart=(NativeFftChart)typeof(RawV2ScopeWindow).GetField("_fftChart",flags).GetValue(window);
         bool fftVisible=text.Text.Contains("FFT CH0 peak") && text.Text.Contains("CH0 zero-cross") && fftChart.SetCalls>0 && fftChart.LastData.Length==513;
+        var phase=(System.Windows.Controls.CheckBox)typeof(RawV2ScopeWindow).GetField("_phaseEnable",flags).GetValue(window);
+        var cursors=(System.Windows.Controls.CheckBox)typeof(RawV2ScopeWindow).GetField("_cursorEnable",flags).GetValue(window);
+        phase.IsChecked=true;cursors.IsChecked=true;
+        var math=(System.Windows.Controls.ComboBox)typeof(RawV2ScopeWindow).GetField("_math",flags).GetValue(window);math.SelectedIndex=1;
+        ((System.Windows.Controls.TextBox)typeof(RawV2ScopeWindow).GetField("_cursorA",flags).GetValue(window)).Text="900";
+        ((System.Windows.Controls.TextBox)typeof(RawV2ScopeWindow).GetField("_cursorB",flags).GetValue(window)).Text="950";
+        typeof(RawV2ScopeWindow).GetMethod("OnTick",flags).Invoke(window,new object[]{null,EventArgs.Empty});
+        bool extras=SpinWait.SpinUntil(()=>text.Text.Contains("numeric cursors G") && text.Text.Contains("zero-edge phase") && text.Text.Contains("math CH0+CH1") && chart.MathCalls>0 && chart.MathVisible,3000) &&
+            SpinWait.SpinUntil(()=>!(bool)typeof(RawV2ScopeWindow).GetField("_rendering",flags).GetValue(window),3000);
+        phase.IsChecked=false;cursors.IsChecked=false;
+        math.SelectedIndex=2;int mathBefore=chart.MathCalls;
+        typeof(RawV2ScopeWindow).GetMethod("OnTick",flags).Invoke(window,new object[]{null,EventArgs.Empty});
+        bool mathMinus=SpinWait.SpinUntil(()=>chart.MathCalls>mathBefore && text.Text.Contains("math CH0-CH1"),3000) &&
+            SpinWait.SpinUntil(()=>!(bool)typeof(RawV2ScopeWindow).GetField("_rendering",flags).GetValue(window),3000);
+        cursors.IsChecked=true;
+        ((System.Windows.Controls.TextBox)typeof(RawV2ScopeWindow).GetField("_cursorA",flags).GetValue(window)).Text="990";
+        typeof(RawV2ScopeWindow).GetMethod("OnTick",flags).Invoke(window,new object[]{null,EventArgs.Empty});
+        bool invalidCursor=text.Text.Contains("Numeric cursor positions must be ordered") && !chart.MathVisible;
+        cursors.IsChecked=false;
         var xy=(System.Windows.Controls.CheckBox)typeof(RawV2ScopeWindow).GetField("_xyEnable",flags).GetValue(window);
         xy.IsChecked=true;typeof(RawV2ScopeWindow).GetMethod("OnTick",flags).Invoke(window,new object[]{null,EventArgs.Empty});
         bool xyDrawn=SpinWait.SpinUntil(()=>Volatile.Read(ref chart.XyCalls)>0,3000) &&
-            SpinWait.SpinUntil(()=>!(bool)typeof(RawV2ScopeWindow).GetField("_rendering",flags).GetValue(window),3000) && text.Text.Contains("XY CH0/CH1");
-        xy.IsChecked=false;
+            SpinWait.SpinUntil(()=>!(bool)typeof(RawV2ScopeWindow).GetField("_rendering",flags).GetValue(window),3000) && text.Text.Contains("XY CH0/CH1") && text.Text.Contains("math hidden in XY mode") && !chart.MathVisible;
+        xy.IsChecked=false;math.SelectedIndex=0;
         var history=(System.Windows.Controls.TextBox)typeof(RawV2ScopeWindow).GetField("_history",flags).GetValue(window);
         var span=(System.Windows.Controls.TextBox)typeof(RawV2ScopeWindow).GetField("_span",flags).GetValue(window);
+        bool triggerOk=true;
+        if(!tcp)
+        {
+            bool enough=SpinWait.SpinUntil(()=>{FrameV2 latest;return reduced.TryGetLatest(out latest) && latest.FirstSample>=20000;},5000);
+            var trigger=(System.Windows.Controls.CheckBox)typeof(RawV2ScopeWindow).GetField("_triggerEnable",flags).GetValue(window);
+            trigger.IsChecked=true;span.Text="50";int oldCalls=chart.ApplyCalls;
+            typeof(RawV2ScopeWindow).GetMethod("OnTick",flags).Invoke(window,new object[]{null,EventArgs.Empty});
+            bool placed=SpinWait.SpinUntil(()=>Volatile.Read(ref chart.ApplyCalls)>oldCalls && text.Text.Contains("rising-zero trigger G"),3000) &&
+                SpinWait.SpinUntil(()=>!(bool)typeof(RawV2ScopeWindow).GetField("_rendering",flags).GetValue(window),3000);
+            ulong edge=chart.LastAnchor+(ulong)chart.LastSpan/2;
+            bool isEdge=edge>0 && PacedPeriodicFrameSourceV2.ExpectedCode(edge-1,0,width)<0 && PacedPeriodicFrameSourceV2.ExpectedCode(edge,0,width)>=0;
+            span.Text="10";int clears=chart.ClearCalls;
+            typeof(RawV2ScopeWindow).GetMethod("OnTick",flags).Invoke(window,new object[]{null,EventArgs.Empty});
+            bool closed=SpinWait.SpinUntil(()=>text.Text.Contains("trigger unavailable") && chart.ClearCalls>clears,3000) &&
+                SpinWait.SpinUntil(()=>!(bool)typeof(RawV2ScopeWindow).GetField("_rendering",flags).GetValue(window),3000);
+            trigger.IsChecked=false;triggerOk=enough && placed && isEdge && closed;
+        }
         span.Text="10";int beforeCalls=chart.ApplyCalls;
         typeof(RawV2ScopeWindow).GetMethod("OnTick",flags).Invoke(window,new object[]{null,EventArgs.Empty});
         bool zoomed=SpinWait.SpinUntil(()=>Volatile.Read(ref chart.ApplyCalls)>beforeCalls,3000) &&
@@ -65,7 +101,7 @@ static class Program
         typeof(RawV2ScopeWindow).GetField("_session",flags).SetValue(window,null);
         bool stopped=acq.StopAndDrain(3000);bool safe=stopped || acq.Abort(3000);acq.Dispose();reduced.Dispose();if(synth!=null)synth.Dispose();
         bool peerDone=true;if(tcp){peerDone=peer.Join(7000) && peerError==null && sent>0;listener.Stop();}
-        return built && rawOk && painted && renderFinished && fftVisible && xyDrawn && zoomed && unavailable && historyDone && invalid && safe && peerDone && reduced.UnavailableGridSamples==0;
+        return built && rawOk && painted && renderFinished && fftVisible && extras && mathMinus && invalidCursor && triggerOk && xyDrawn && zoomed && unavailable && historyDone && invalid && safe && peerDone && reduced.UnavailableGridSamples==0;
     }
     static bool ExerciseLoad(ulong target)
     {
@@ -85,7 +121,8 @@ static class Program
         double seconds=watch.Elapsed.TotalSeconds;snap=acq.LiveLedger.TryRead(out after)&&snap;
         bool rendered=SpinWait.SpinUntil(()=>!(bool)typeof(RawV2ScopeWindow).GetField("_rendering",flags).GetValue(window),3000) && chart.ApplyCalls>0;
         var status=(System.Windows.Controls.TextBlock)typeof(RawV2ScopeWindow).GetField("_status",flags).GetValue(window);
-        bool metrics=status.Text.Contains("measured ingest") && status.Text.Contains("WPF plot") && status.Text.Contains("synthetic pacing debt") && status.Text.Contains("reducer lag");
+        bool metrics=status.Text.Contains("measured ingest") && status.Text.Contains("WPF plot") && status.Text.Contains("synthetic pacing debt") && status.Text.Contains("reducer lag") &&
+            status.Text.Contains("Runtime:") && status.Text.Contains("logical processors:") && (target<10000000000UL || status.Text.Contains("requested window capped"));
         double debt=source.PaceDebtSamples;
         typeof(RawV2ScopeWindow).GetField("_session",flags).SetValue(window,null);
         bool stopped=acq.StopAndDrain(5000),safe=stopped || acq.Abort(5000);acq.Dispose();reduced.Dispose();source.Dispose();
