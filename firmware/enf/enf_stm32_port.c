@@ -30,6 +30,19 @@
 #include "lwip/pbuf.h"
 #if defined(ENF_ADC_STAGE_USE_MDMA)
 #include "mdma.h"               /* CubeMX-generated MDMA channel handles */
+/* Board default mapping — so you don't have to touch IDE Defined symbols.
+ * CubeMX generated hmdma_mdma_channel1..3_sw_0 for this .ioc; Channel0 stays reserved.
+ * If you use different handle names, define the three macros yourself before this header
+ * (e.g. via -D or in mdma.h User Code) and these defaults won't override. */
+#ifndef ENF_ADC_MDMA_HANDLE_CH1
+#define ENF_ADC_MDMA_HANDLE_CH1 hmdma_mdma_channel1_sw_0
+#endif
+#ifndef ENF_ADC_MDMA_HANDLE_CH2
+#define ENF_ADC_MDMA_HANDLE_CH2 hmdma_mdma_channel2_sw_0
+#endif
+#ifndef ENF_ADC_MDMA_HANDLE_CH3
+#define ENF_ADC_MDMA_HANDLE_CH3 hmdma_mdma_channel3_sw_0
+#endif
 #endif
 #include <stdio.h>               /* the boot DBG self-report (R244g: debug
                                    * TEXT is allowed; protocol bytes never

@@ -42,7 +42,7 @@
       "label": "Embedded firmware (C99)",
       "files": 76,
       "text_files": 73,
-      "lines": 39216,
+      "lines": 39229,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -10148,7 +10148,7 @@
       },
       {
         "path": "firmware/enf/enf_stm32_port.c",
-        "lines": 6239,
+        "lines": 6252,
         "kind": "translation unit",
         "is_test": false,
         "functions": 140,
@@ -10744,7 +10744,7 @@
       "label": "LA_DIRECT_MAX_RATE",
       "value": "2000000u",
       "unit": "samples/second",
-      "site": "firmware/enf/enf_stm32_port.c:4408",
+      "site": "firmware/enf/enf_stm32_port.c:4421",
       "status": "ok",
       "governs": "MODE SWITCH: at or below -> direct path; strictly above -> FIFO path + hold-back"
     },
@@ -12264,7 +12264,7 @@
         "kind": "firmware_unit",
         "label": "enf_stm32_port.c",
         "functions": 140,
-        "lines": 6239,
+        "lines": 6252,
         "path": "firmware/enf/enf_stm32_port.c"
       },
       {
@@ -13965,5 +13965,5 @@
     "nodes": 158,
     "edges": 171
   },
-  "content_hash": "725b80d9da0411d5b4477727df3b5672d9e757b2d68288659fc792d53f6f5803"
+  "content_hash": "212b0a5873e5a10d866937af75144b02b2a9b0593926ec5a23129c03b09240cb"
 }
