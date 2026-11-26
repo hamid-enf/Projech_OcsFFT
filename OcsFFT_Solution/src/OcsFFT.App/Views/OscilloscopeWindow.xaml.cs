@@ -5990,7 +5990,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (_running && _idleZeroChannelRun)
                 {
-                    ConfigHint.Text = "Enable CH1 or CH2 before pressing Single.";
+                    ConfigHint.Text = "Enable CH1, CH2 or CH3 before pressing Single.";
                     return;
                 }
                 if (_running)
@@ -6003,7 +6003,7 @@ namespace Enf.OcsFFT.App.Views
                 {
                     if (CountEnabledChannels() == 0)
                     {
-                        ConfigHint.Text = "Enable CH1 or CH2 before pressing Single.";
+                        ConfigHint.Text = "Enable CH1, CH2 or CH3 before pressing Single.";
                         return;
                     }
                     SingleStep("rolling: arming one window (StartRolling)");
@@ -6031,7 +6031,7 @@ namespace Enf.OcsFFT.App.Views
             // the teardown completes (the hint says so while it waits).
             if (CountEnabledChannels() == 0)
             {
-                ConfigHint.Text = "Enable CH1 or CH2 before pressing Single.";
+                ConfigHint.Text = "Enable CH1, CH2 or CH3 before pressing Single.";
                 return;
             }
             if (_running)
@@ -6172,7 +6172,7 @@ namespace Enf.OcsFFT.App.Views
             RunButton.Content = "Stop";
             SyncChannelVisibility();
             UpdateSampleTimeHint();
-            ConfigHint.Text = "Running (0 channels enabled — no data collected or streamed). Tick CH1 and/or CH2 to start acquisition.";
+            ConfigHint.Text = "Running (0 channels enabled — no data collected or streamed). Tick CH1, CH2 and/or CH3 to start acquisition.";
             UpdateStatus();
         }
 
@@ -6209,7 +6209,7 @@ namespace Enf.OcsFFT.App.Views
             UpdateSearchLiveBadge();
             InvalidateSearchForNewWindow();
             EnterZeroChannelIdleRun(_triggerMode);
-            ConfigHint.Text = "All channels unchecked — board stopped (0 data collected or streamed). Tick CH1 and/or CH2 to resume.";
+            ConfigHint.Text = "All channels unchecked — board stopped (0 data collected or streamed). Tick CH1, CH2 and/or CH3 to resume.";
         }
 
         // Ingress records are written before host decimation. Refuse invalid
@@ -7099,7 +7099,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (single)
                 {
-                    ConfigHint.Text = "Enable CH1 or CH2 before pressing Single.";
+                    ConfigHint.Text = "Enable CH1, CH2 or CH3 before pressing Single.";
                 }
                 else
                 {
@@ -24427,7 +24427,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (_idleZeroChannelRun)
                 {
-                    ConfigHint.Text = "Running (0 channels enabled — no data collected or streamed). Tick CH1 and/or CH2 to start acquisition.";
+                    ConfigHint.Text = "Running (0 channels enabled — no data collected or streamed). Tick CH1, CH2 and/or CH3 to start acquisition.";
                 }
                 else
                 {
@@ -26478,7 +26478,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (_idleZeroChannelRun)
                 {
-                    ConfigHint.Text = "Configuration updated (idle — 0 channels enabled, no data sent). Tick CH1 and/or CH2 to start acquisition.";
+                    ConfigHint.Text = "Configuration updated (idle — 0 channels enabled, no data sent). Tick CH1, CH2 and/or CH3 to start acquisition.";
                     return;
                 }
                 Stop("Configuration changed \u2014 press Run (or Single) to restart acquisition.");

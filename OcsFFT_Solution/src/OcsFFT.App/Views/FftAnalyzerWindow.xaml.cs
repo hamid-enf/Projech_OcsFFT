@@ -1094,6 +1094,7 @@ namespace Enf.OcsFFT.App.Views
             _lastMeasureCh2 = null;
             _liveLastWritten[0] = 0;
             _liveLastWritten[1] = 0;
+                _liveLastWritten[2] = 0;
             _liveHasFreshData = false;
             _liveFrameCount = 0;
             _liveSkippedTicks = 0;
@@ -1372,6 +1373,7 @@ namespace Enf.OcsFFT.App.Views
                 _liveSourceSign = header.Provenance.Signature;
                 _liveLastWritten[0] = 0;
                 _liveLastWritten[1] = 0;
+                _liveLastWritten[2] = 0;
                 if (cursorWasArmed)
                 {
                     _liveBlock = null;
@@ -6736,6 +6738,7 @@ namespace Enf.OcsFFT.App.Views
             ScopeTapHub.LiveFftBlockSamples = BlockSizes[_blockIndex];
             _liveLastWritten[0] = 0;
             _liveLastWritten[1] = 0;
+                _liveLastWritten[2] = 0;
             HighlightSelectorChips();
             if (!_syncingFromScopeHub) PushAnalyzerConfigToScopeHub(null);
             if (_liveRunning) PullLiveSnapshot();
