@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (125 files, 142,533 lines)
+### OcsFFT.App (125 files, 142,540 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -117,7 +117,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/OscilloscopeWindow.QuickPhase.cs | 318 | OscilloscopeWindow |
 | OcsFFT.App/Views/OscilloscopeWindow.RawArchive.cs | 339 | OscilloscopeWindow |
 | OcsFFT.App/Views/OscilloscopeWindow.ScopeLogger.cs | 629 | OscilloscopeWindow |
-| OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | 28,749 | AveragingDecimator, OscilloscopeWindow |
+| OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | 28,756 | AveragingDecimator, OscilloscopeWindow |
 | OcsFFT.App/Views/PartsVaultWindow.xaml.cs | 733 | PartsVaultWindow |
 | OcsFFT.App/Views/PatternOutWindow.xaml.cs | 431 | PatternOutWindow |
 | OcsFFT.App/Views/PolyPhaseAnalyzerWindow.xaml.cs | 320 | PolyPhaseAnalyzerWindow |
@@ -216,7 +216,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (632 files, 271,322 lines)
+### OcsFFT.Core (632 files, 271,363 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -228,7 +228,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Acquisition/PlanarDisplayFrameBuilder.cs | 119 | FrameMode, PlanarDisplayFrameBuilder |
 | OcsFFT.Core/Acquisition/PlanarLiveSession.cs | 455 | PlanarLiveSession |
 | OcsFFT.Core/Acquisition/PlanarWindowMeasurements.cs | 597 | PlanarMeasurementSnapshot, PlanarWindowMeasurements |
-| OcsFFT.Core/Acquisition/SimdEnvelopePyramid.cs | 826 | PyramidAggregate, SimdEnvelopePyramid |
+| OcsFFT.Core/Acquisition/SimdEnvelopePyramid.cs | 831 | PyramidAggregate, SimdEnvelopePyramid |
 | OcsFFT.Core/Acquisition/SyntheticCounterDevice.cs | 659 | SyntheticCounterDevice, SyntheticWaveformKind |
 | OcsFFT.Core/Acquisition/V2/DatagramFrameSourceV2.cs | 112 | DatagramFrameSourceV2, DatagramReadStatusV2, IDatagramReceiverV2 |
 | OcsFFT.Core/Acquisition/V2/DirectFrameStreamPipelineV2.cs | 72 | DirectFrameStreamPipelineV2 |
@@ -241,8 +241,8 @@ here it is not tracked by git.
 | OcsFFT.Core/Acquisition/V2/PacedPeriodicFrameSourceV2.cs | 119 | PacedPeriodicFrameSourceV2 |
 | OcsFFT.Core/Acquisition/V2/PacedSyntheticFrameSourceV2.cs | 45 | PacedSyntheticFrameSourceV2 |
 | OcsFFT.Core/Acquisition/V2/RawAcquisitionSessionV2.cs | 179 | RawAcquisitionSessionV2 |
-| OcsFFT.Core/Acquisition/V2/RawBlockReducerV2.cs | 82 | RawBlockReducerV2, RawBlockStatsV2, RawReduceResultV2 |
-| OcsFFT.Core/Acquisition/V2/RawCapacityBenchmarkV2.cs | 80 | RawCapacityBenchmarkV2, RawCapacityResultV2 |
+| OcsFFT.Core/Acquisition/V2/RawBlockReducerV2.cs | 111 | RawBlockReducerV2, RawBlockStatsV2, RawReduceResultV2 |
+| OcsFFT.Core/Acquisition/V2/RawCapacityBenchmarkV2.cs | 87 | RawCapacityBenchmarkV2, RawCapacityResultV2 |
 | OcsFFT.Core/Acquisition/V2/RawConsumerCursorV2.cs | 95 | IRawCursorConsumerV2, RawConsumerCursorV2 |
 | OcsFFT.Core/Acquisition/V2/RawConsumerProgressV2.cs | 117 | RawConsumerProgressSnapshotV2, RawConsumerProgressV2, RawConsumerSkipRangeV2 |
 | OcsFFT.Core/Acquisition/V2/RawCursorReadoutV2.cs | 38 | RawCursorReadoutV2, RawCursorResultV2 |

@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics.X86;
 using Enf.OcsFFT.Core.Acquisition;
@@ -21,10 +22,16 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
     /// Caller owns output storage. This is a reducer primitive, not a complete
     /// multilevel pyramid, scheduler, cursor or display; per-frame blocks are
     /// not globally aligned when frame boundaries are not multiples of 64.
+    /// AVX2 is the ceiling on the target i7-6820HQ (no AVX-512); the scalar
+    /// path is bit-exact for verification. Hot loops are AggressiveOptimization
+    /// and TieredPGO-disabled at startup for steady-state throughput.
     /// </summary>
     public static class RawBlockReducerV2
     {
         public const int BlockSize = 64;
+        /// <summary>True when the AVX2 64-sample kernels will be used on this CPU.</summary>
+        public static bool IsAvx2Accelerated { get { return Avx2.IsSupported && Sse41.IsSupported; } }
+        [MethodImpl(MethodImplOptions.AggressiveOptimization)]
         public static RawReduceResultV2 Reduce(FrameV2 frame, ReadOnlySpan<byte> payload,
             int channel, Span<RawBlockStatsV2> output, out int written, bool forceScalar = false)
         {
@@ -77,6 +84,28 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
             }
             written=blocks;
             return RawReduceResultV2.Reduced;
+        }
+        /// <summary>Batch all channels of one frame into preallocated per-channel block arrays.
+        /// Returns false on invalid input; caller owns output. Scalar and AVX2 remain bit-exact;
+        /// the method is AggressiveOptimization and avoids per-sample allocations.</summary>
+        [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+        public static bool TryReduceAll(FrameV2 frame, ReadOnlySpan<byte> payload, RawBlockStatsV2[][] perChannelBlocks, Span<int> writtenPerChannel, bool forceScalar = false)
+        {
+            if (perChannelBlocks == null || writtenPerChannel.Length == 0) return false;
+            int chCount = 0; for (int c = 0; c < 32; c++) if ((frame.ChannelMask & (1u << c)) != 0) chCount++;
+            if (perChannelBlocks.Length < chCount || writtenPerChannel.Length < chCount) return false;
+            int idx = 0;
+            for (int ch = 0; ch < 32; ch++) if ((frame.ChannelMask & (1u << ch)) != 0)
+            {
+                var dst = perChannelBlocks[idx];
+                if (dst == null) return false;
+                Span<RawBlockStatsV2> span = dst;
+                int written;
+                if (Reduce(frame, payload, ch, span, out written, forceScalar) != RawReduceResultV2.Reduced) return false;
+                writtenPerChannel[idx] = written;
+                idx++;
+            }
+            return true;
         }
     }
 }

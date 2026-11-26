@@ -1,2 +1,4 @@
 # The Windows debugger helper is intentionally stored with CRLF line endings.
 tools/diagnostics/analyze-dump.bat whitespace=cr-at-eol
+# Cube-generated IOC files are CRLF on Windows; ignore CR at EOL for diff checks.
+*.ioc whitespace=cr-at-eol

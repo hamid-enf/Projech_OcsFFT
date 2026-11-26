@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 926,
       "text_files": 916,
-      "lines": 488338,
+      "lines": 488394,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -42,7 +42,7 @@
       "label": "Embedded firmware (C99)",
       "files": 76,
       "text_files": 73,
-      "lines": 39138,
+      "lines": 39216,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -306,7 +306,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 125,
-        "cs_lines": 142533,
+        "cs_lines": 142540,
         "xaml_files": 54,
         "xaml_lines": 21342,
         "namespaces": [
@@ -1187,7 +1187,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
-            "lines": 28749,
+            "lines": 28756,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "AveragingDecimator",
@@ -2079,7 +2079,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 632,
-        "cs_lines": 271322,
+        "cs_lines": 271363,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -2196,7 +2196,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/SimdEnvelopePyramid.cs",
-            "lines": 826,
+            "lines": 831,
             "namespace": "Enf.OcsFFT.Core.Acquisition",
             "public_types": [
               "PyramidAggregate",
@@ -2307,7 +2307,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/V2/RawBlockReducerV2.cs",
-            "lines": 82,
+            "lines": 111,
             "namespace": "Enf.OcsFFT.Core.Acquisition.V2",
             "public_types": [
               "RawBlockReducerV2",
@@ -2317,7 +2317,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/V2/RawCapacityBenchmarkV2.cs",
-            "lines": 80,
+            "lines": 87,
             "namespace": "Enf.OcsFFT.Core.Acquisition.V2",
             "public_types": [
               "RawCapacityBenchmarkV2",
@@ -12465,7 +12465,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 125,
-        "cs_lines": 142533,
+        "cs_lines": 142540,
         "lang_version": [
           "latest"
         ],
@@ -12510,7 +12510,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 632,
-        "cs_lines": 271322,
+        "cs_lines": 271363,
         "lang_version": [
           "latest"
         ],
@@ -12598,7 +12598,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Acquisition",
         "files": 57,
-        "lines": 9872,
+        "lines": 9913,
         "public_types": 111
       },
       {
@@ -12838,7 +12838,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 74,
-        "lines": 116229,
+        "lines": 116236,
         "public_types": 84
       },
       {
@@ -13956,5 +13956,5 @@
     "nodes": 158,
     "edges": 171
   },
-  "content_hash": "b7919902706bfba1de2e933ba3929d6691f4a0918ceba22c32e1a09894ef9d42"
+  "content_hash": "30f7da5e29918506faaaba4aca9f857ed4ea7912fd7e3a5285af8af5f3b7f77a"
 }

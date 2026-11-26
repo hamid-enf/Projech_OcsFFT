@@ -11094,6 +11094,13 @@ namespace Enf.OcsFFT.App.Views
                                     bool shadowRequested = string.Equals(Environment.GetEnvironmentVariable("OCSFFT_PLANAR_SHADOW"), "1", StringComparison.Ordinal);
                                     if (livePlanar && _expertIndependentAdcTimers && boardChannels.Count > 1)
                                         throw new InvalidOperationException("Experimental planar live cannot combine independent ADC clocks; choose shared timing, one channel, or unset OCSFFT_PLANAR_LIVE.");
+                                    // R24 M5: legacy ENF/UDP path capped at ~2 MS/s/ch; ENF2 is the unbounded path. Warn, do not silently drop.
+                                    if (!livePlanar && !shadowRequested && !double.IsNaN(boardEffGrid) && boardEffGrid > 2000000.0)
+                                    {
+                                        Log.Warn(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                                            "Legacy Scope path: requested {0:F2} MS/s/ch exceeds ~2 MS/s legacy ceiling (boardEffGrid={1:F0} Hz); expect drops above ~1–2 MS/s. Use the ENF2 raw window (View → ENF2 raw scope — experimental) with RawAcquisitionSessionV2 for higher raw rates or set OCSFFT_PLANAR_LIVE=1 for the experimental planar ingest (R24 M5).",
+                                            boardEffGrid / 1000000.0, boardEffGrid));
+                                    }
                                     if (livePlanar || shadowRequested)
                                     {
                                         if (!livePlanar && (forTriggered || board.TransferMode != Enf.OcsFFT.Transport.EnfProtocol.TmRaw

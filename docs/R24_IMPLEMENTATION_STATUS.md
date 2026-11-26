@@ -7,6 +7,12 @@ R24 mandates are preserved in [R24_SPEC_ARCHIVED_FA.txt](R24_SPEC_ARCHIVED_FA.tx
 board run log. Read [ACQUISITION_HANDOFF_FA.md](ACQUISITION_HANDOFF_FA.md) first
 for the current board path, new evidence, priorities and validation boundaries.
 
+**2026-11-26 incremental (this branch `arena/ee7f588a-projech-ocsfft`):**
+- Firmware Cube: reserved 3 additional MDMA channels (1..3) in `firmware/cube/projeh_ocs_fft.ioc` for the optional ADC-stage SDRAM path (`ENF_ADC_STAGE_USE_MDMA`). Each is SW-triggered, block-transfer, HIGH priority, little-endian, half-word inc/size, RIGHT alignment, 32 B burst 4 beats — the exact mask `check_r682` validates. Channel0 remains reserved for the owner's SDRAM/stream path. MDMA_MODE=1 is now achievable on the next Cube generation; previously the board reported MDMA_MODE=0 (compiled out) / 2 (unavailable) and fell back to CPU `ADC_STAGE_COPY` 316 µs mean.
+- Host legacy cap (R24 M5): `OscilloscopeWindow.xaml.cs` now warns when the legacy ENF/UDP+DeviceStreamSource+StreamPump path is asked for >2.0 MS/s/ch (boardEffGrid). The warning names the ENF2 raw window (`RawAcquisitionSessionV2` over EN2N/TCP, or `OCSFFT_PLANAR_LIVE=1`) as the unbounded path. The old path remains for ≤1–2 MS/s compatibility but is no longer silent above it.
+- SIMD/AVX2 (R24 M6, i7-6820HQ = AVX2 ceiling, no AVX-512): `SimdEnvelopePyramid.FoldBlock64*` and `RawBlockReducerV2.Reduce` are now `[AggressiveOptimization]`; `RawBlockReducerV2` exposes `IsAvx2Accelerated` and `TryReduceAll` batch helper. `RawCapacityBenchmarkV2` reports `avx2=on/off` and `reducer_8GBps=pass/below_target`; the kernel target is ≥8 GB/s/core. `OcsFFT.Core/App` csproj set `TieredPGO=false`, `TieredCompilationQuickJitForLoops=false`, `PublishReadyToRun=true` for steady-state from second 0 (R24 M11).
+- Verified: `firmware/enf/tests/run.sh` 380/380, `run_mdma_host.sh` 79/79, `run_frame_v2_*` 19/6/21/22 pass, mutants rejected; `tools/build_project_graph.py --check` clean after `*.ioc` cr-at-eol fix. No dotnet build in sandbox; static_checks still shows pre-existing BOM/type-use failures (not new).
+
 **Current summary:** the existing hardware Scope uses the legacy ENFS/UDP and
 compatibility path, including the experimental older planar-backed opt-in when
 selected. The separate ENF2 window and its firmware helpers do not connect the

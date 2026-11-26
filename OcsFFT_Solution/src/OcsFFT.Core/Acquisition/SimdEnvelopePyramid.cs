@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
@@ -658,6 +659,7 @@ namespace Enf.OcsFFT.Core.Acquisition
         // Safe AVX2 / Scalar Block-64 Kernels (Bit-Exact Integer Arithmetic)
         // =====================================================================
 
+        [MethodImpl(MethodImplOptions.AggressiveOptimization)]
         public static void FoldBlock64Int8Avx2(
             ReadOnlySpan<sbyte> block64,
             out short min,
@@ -703,6 +705,7 @@ namespace Enf.OcsFFT.Core.Acquisition
             sumSq = (ulong)(uint)HorizontalSumInt32(sq32);
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveOptimization)]
         public static void FoldBlock64Int8Scalar(
             ReadOnlySpan<sbyte> block64,
             out short min,
@@ -728,6 +731,7 @@ namespace Enf.OcsFFT.Core.Acquisition
             sumSq = sq;
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveOptimization)]
         public static void FoldBlock64Int16Avx2(
             ReadOnlySpan<short> block64,
             out short min,
@@ -779,6 +783,7 @@ namespace Enf.OcsFFT.Core.Acquisition
             sumSq = u128.GetElement(0) + u128.GetElement(1);
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveOptimization)]
         public static void FoldBlock64Int16Scalar(
             ReadOnlySpan<short> block64,
             out short min,
