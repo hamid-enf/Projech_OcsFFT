@@ -60,6 +60,8 @@ mutants = [
     ('omit FFT amplitude scaling', 'RawFftAnalyzerV2.cs', 'double scale=(k==0 || k==n/2)?1.0/n:2.0/n;', 'double scale=1.0;'),
     ('omit parallel channel partitions', 'RawReducedStoreV2.cs', 'ch+=_workerCount)', 'ch+=_workerCount*2)'),
     ('ignore history offset', 'RawHistoryWindowV2.cs', 'end=liveEnd-offsetSamples;', 'end=liveEnd;'),
+    ('periodic source corrupts second channel tail', 'PacedPeriodicFrameSourceV2.cs', '_payload.AsSpan(checked((int)_frameSamples*_width),planeBytes).CopyTo(_payload.AsSpan(planeBytes,planeBytes));', '_payload.AsSpan(checked((int)_frameSamples*_width),planeBytes).CopyTo(_payload.AsSpan(0,planeBytes));'),
+    ('hide periodic pacing debt', 'PacedPeriodicFrameSourceV2.cs', 'return Math.Max(0,expected-Volatile.Read(ref _completed));', 'return 0;'),
 ]
 with tempfile.TemporaryDirectory(prefix='enf-v2-mutants-') as d:
     temp=Path(d)

@@ -1141,6 +1141,62 @@ internal static class Program
         }
         Check("retained int16 multi-frame pixels match raw counter codes",ok);
     }
+    private static void PeriodicSourceTests()
+    {
+        bool ok=true;
+        for(byte width=1;width<=2;width++)
+        using(var source=new PacedPeriodicFrameSourceV2(2UL*512+137,512,width,10000000))
+        {
+            FrameV2 f;ReadOnlyMemory<byte> p,plane;ulong g=0;int frames=0;
+            while(source.ReadNext(out f,out p))
+            {
+                ok=ok && f.Sequence==(ulong)frames && f.FirstSample==g && f.ChannelMask==3 && f.BytesPerSample==width;
+                for(int ch=0;ch<2;ch++)
+                {
+                    if(!f.TryGetPlane(p,ch,out plane)){ok=false;break;}
+                    for(int i=0;i<f.Count;i++)
+                    {
+                        short value=width==1?unchecked((sbyte)plane.Span[i]):BinaryPrimitives.ReadInt16LittleEndian(plane.Span.Slice(i*2,2));
+                        if(value!=PacedPeriodicFrameSourceV2.ExpectedCode(g+(ulong)i,ch,width)){ok=false;break;}
+                    }
+                }
+                g+=f.Count;frames++;
+            }
+            ok=ok && frames==3 && g==2UL*512+137;
+        }
+        for(byte width=1;width<=2;width++)
+        using(var source=new PacedPeriodicFrameSourceV2(1025,7,width,10000000))
+        {
+            FrameV2 f;ReadOnlyMemory<byte> p,plane;ulong g=0;
+            while(source.ReadNext(out f,out p))
+            {
+                ok=ok && f.FirstSample==g;
+                for(int ch=0;ch<2;ch++)
+                {
+                    if(!f.TryGetPlane(p,ch,out plane)){ok=false;break;}
+                    for(int i=0;i<f.Count;i++)
+                    {
+                        short value=width==1?unchecked((sbyte)plane.Span[i]):BinaryPrimitives.ReadInt16LittleEndian(plane.Span.Slice(i*2,2));
+                        if(value!=PacedPeriodicFrameSourceV2.ExpectedCode(g+(ulong)i,ch,width)){ok=false;break;}
+                    }
+                }
+                g+=f.Count;
+            }
+            ok=ok && g==1025;
+        }
+        using(var source=new PacedPeriodicFrameSourceV2(1024,512,1,1))
+        {
+            FrameV2 f;ReadOnlyMemory<byte> p;source.ReadNext(out f,out p);
+            var thread=new Thread(()=>{FrameV2 x;ReadOnlyMemory<byte> y;source.ReadNext(out x,out y);});thread.Start();Thread.Sleep(20);
+            bool blocked=thread.IsAlive;source.Stop();ok=ok && blocked && thread.Join(1000);
+        }
+        using(var source=new PacedPeriodicFrameSourceV2(100000,512,1,100000))
+        {
+            FrameV2 f;ReadOnlyMemory<byte> p;source.ReadNext(out f,out p);Thread.Sleep(50);
+            ok=ok && source.PaceDebtSamples>500;
+        }
+        Check("periodic render-load source preserves grouped frames, both widths, tail and interrupt",ok);
+    }
     private static void HistoryWindowTests()
     {
         ulong first,end,origin=(1UL<<60)+123;
@@ -1200,7 +1256,7 @@ internal static class Program
     }
     private static int Main(string[] args)
     {
-        CodecTests(); LedgerTests(); PropertyTests(); StreamTests(); SegmentTests(); ReducerTests(); EnvelopeIndexTests(); CursorTests(); PipelineTests(); SyntheticSourceTests(); DirectPipelineTests(); IngressTests(); LoopbackTest(); DirectLoopbackTest(); NegotiationTests(); RecorderTests(); WindowQueryTests(); DetachedConsumerTests(); SessionRunnerTests(); DisplayFrameTests(); DatagramSourceTests(); UdpLoopbackTests(); CapacityTests(); AcquisitionSessionTests(); PersistentReductionTests(); ParallelReductionTests(); PacedSourceTests(); TcpComposedSessionTests(); LiveLedgerTests(); RecordingSourceTests(); SourceMaximumTests(); Reduction16Tests(); SampleWindowFftTests(); HistoryWindowTests();
+        CodecTests(); LedgerTests(); PropertyTests(); StreamTests(); SegmentTests(); ReducerTests(); EnvelopeIndexTests(); CursorTests(); PipelineTests(); SyntheticSourceTests(); DirectPipelineTests(); IngressTests(); LoopbackTest(); DirectLoopbackTest(); NegotiationTests(); RecorderTests(); WindowQueryTests(); DetachedConsumerTests(); SessionRunnerTests(); DisplayFrameTests(); DatagramSourceTests(); UdpLoopbackTests(); CapacityTests(); AcquisitionSessionTests(); PersistentReductionTests(); ParallelReductionTests(); PacedSourceTests(); TcpComposedSessionTests(); LiveLedgerTests(); RecordingSourceTests(); SourceMaximumTests(); Reduction16Tests(); SampleWindowFftTests(); HistoryWindowTests(); PeriodicSourceTests();
         if (args.Length > 0)
         {
             FrameV2 frame; ReadOnlyMemory<byte> payload, plane;

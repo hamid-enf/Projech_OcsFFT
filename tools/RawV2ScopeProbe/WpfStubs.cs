@@ -5,6 +5,7 @@ namespace System.Windows
 {
     public class RoutedEventArgs : EventArgs {}
     public enum VerticalAlignment { Center }
+    public static class Clipboard {public static void SetText(string text){}}
     public struct Thickness { public Thickness(double all){} public Thickness(double l,double t,double r,double b){} }
     public class Window
     {
@@ -42,7 +43,7 @@ namespace Enf.OcsFFT.App.Controls
     {
         public const int LineCount=7;
         public int ApplyCalls,ClearCalls;public int LastCount;public double LastDiv;
-        public void SetYRange(double a,double b){}public void SetXRange(double a,double b){}
+        public void SetYRange(double a,double b){}public void SetXRange(double a,double b){}public int TakeRenderCount(){return 0;}public double TakeDrawMaxMs(){return 0;}
         public void SetLineStroke(int line,byte r,byte g,byte b,double thickness,double[] dash){}
         public void SetLineVisible(int line,bool visible){}public void ClearLine(int line){System.Threading.Interlocked.Increment(ref ClearCalls);}
         public bool TryApplyRawDisplayFrame(IRawDisplayFrameV2 frame,int[] lines,double[] slope,double[] offset,double[] div,double[] pos,ulong anchor,double time,double dt)

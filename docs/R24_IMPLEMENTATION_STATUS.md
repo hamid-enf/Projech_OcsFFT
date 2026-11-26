@@ -307,3 +307,31 @@ zero-copy TCP payload ownership or hardware-side signed encoding. A genuine
 ADC-to-ENF2 peer must resolve those points with the actual board sources and
 measured behavior before the adapter can be wired safely. The synthetic TCP
 peer is not that integration.
+
+### Direct renderer load test, without TCP or an ADC
+
+The ENF2 raw scope's default mode now feeds the **same `NativeScopeChart`
+control** directly from a paced, in-process, prebuilt periodic int8/int16
+source through the native store and retained reducer. No TCP peer is needed.
+Frames adapt to the requested rate (up to 1 MiB raw per frame), reducing
+per-frame scheduling overhead; the source does not hash every sample in the
+hot path. Short frames use block copies from prebuilt tiles. This waveform is
+periodic, not G-coded, so it is unsuitable as an integrity witness; the
+separate counter source and correctness tests remain available.
+
+The screen distinguishes requested rate from observed ingest MS/s/channel,
+synthetic pacing debt, reducer lag and unavailable samples, visible missing
+coverage, WPF `OnRender` calls per second, maximum plot CPU time and latest
+query time. A fixed 800-pixel envelope is built at most once per 33 ms; UI
+work can be coalesced when it takes longer. `Copy status` puts the displayed
+metrics on the clipboard. WPF render counts are paint calls, not a measured
+GPU presentation FPS; draw CPU max excludes GPU/compositor work. The retained
+window is bounded by the 32 slots, not guaranteed to span 0.5 seconds at high
+rates. No archive file is created unless explicitly requested.
+
+The Linux fake-WPF load probe drives the actual session, reducer, queries and
+chart handoff, and reports measured ingestion and unavailable counts at 10,
+50, 100, 200, 1000 and 10000 MS/s/ch; these figures are **not** actual WPF rendering or
+hardware tests. Only a run of this window on the user's Windows machine can
+measure its real WPF plot. No result here establishes the 10 GS/s or R24
+capacity gates, retires the legacy acquisition path, or validates a board.

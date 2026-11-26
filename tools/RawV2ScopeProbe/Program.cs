@@ -23,7 +23,7 @@ static class Program
         var acq=(RawAcquisitionSessionV2)type.GetField("Acquisition").GetValue(state);
         var reduced=(RawReducedStoreV2)type.GetField("Reduced").GetValue(state);
         var display=(RawReducedDisplayV2)type.GetField("Display").GetValue(state);
-        var synth=(PacedSyntheticFrameSourceV2)type.GetField("Synthetic").GetValue(state);
+        var synth=(PacedPeriodicFrameSourceV2)type.GetField("Synthetic").GetValue(state);
         bool ready=SpinWait.SpinUntil(()=>reduced.ReducedFrames>=2,3000);FrameV2 f;
         bool built=ready && reduced.TryGetLatest(out f) && f.BytesPerSample==width && reduced.TryBuild(display,f.Sequence,f.Sequence,f.FirstSample,f.FirstSample+f.Count,800) && display.Count==800;
         bool rawOk=true;
@@ -56,11 +56,38 @@ static class Program
         bool peerDone=true;if(tcp){peerDone=peer.Join(7000) && peerError==null && sent>0;listener.Stop();}
         return built && rawOk && painted && renderFinished && fftVisible && unavailable && historyDone && invalid && safe && peerDone && reduced.UnavailableGridSamples==0;
     }
+    static bool ExerciseLoad(ulong target)
+    {
+        var flags=BindingFlags.NonPublic|BindingFlags.Instance;
+        var create=typeof(RawV2ScopeWindow).GetMethod("Create",BindingFlags.NonPublic|BindingFlags.Static);
+        object state=create.Invoke(null,new object[]{false,null,0,target,(byte)1,null});var type=state.GetType();
+        var acq=(RawAcquisitionSessionV2)type.GetField("Acquisition").GetValue(state);
+        var reduced=(RawReducedStoreV2)type.GetField("Reduced").GetValue(state);
+        var source=(PacedPeriodicFrameSourceV2)type.GetField("Synthetic").GetValue(state);
+        var worker=(RawDetachedConsumerV2)type.GetField("ReducerWorker").GetValue(state);
+        var window=new RawV2ScopeWindow();typeof(RawV2ScopeWindow).GetField("_session",flags).SetValue(window,state);
+        var chart=(NativeScopeChart)typeof(RawV2ScopeWindow).GetField("_chart",flags).GetValue(window);
+        var tick=typeof(RawV2ScopeWindow).GetMethod("OnTick",flags);
+        bool ready=SpinWait.SpinUntil(()=>reduced.ReducedFrames>1,3000);Thread.Sleep(1000);
+        RawLedgerSnapshotV2 before,after;bool snap=acq.LiveLedger.TryRead(out before);var watch=System.Diagnostics.Stopwatch.StartNew();
+        while(watch.ElapsedMilliseconds<3000){tick.Invoke(window,new object[]{null,EventArgs.Empty});Thread.Sleep(100);}
+        double seconds=watch.Elapsed.TotalSeconds;snap=acq.LiveLedger.TryRead(out after)&&snap;
+        bool rendered=SpinWait.SpinUntil(()=>!(bool)typeof(RawV2ScopeWindow).GetField("_rendering",flags).GetValue(window),3000) && chart.ApplyCalls>0;
+        var status=(System.Windows.Controls.TextBlock)typeof(RawV2ScopeWindow).GetField("_status",flags).GetValue(window);
+        bool metrics=status.Text.Contains("measured ingest") && status.Text.Contains("WPF plot") && status.Text.Contains("synthetic pacing debt") && status.Text.Contains("reducer lag");
+        double debt=source.PaceDebtSamples;
+        typeof(RawV2ScopeWindow).GetField("_session",flags).SetValue(window,null);
+        bool stopped=acq.StopAndDrain(5000),safe=stopped || acq.Abort(5000);acq.Dispose();reduced.Dispose();source.Dispose();
+        double msps=snap?(after.Data-before.Data)/seconds/1000000.0:0;
+        Console.WriteLine("LOAD target="+target+" samples/s/ch; measured="+msps.ToString("F2",System.Globalization.CultureInfo.InvariantCulture)+" MS/s/ch; unavailable="+reduced.UnavailableGridSamples+"; pacing debt="+debt.ToString("F0",System.Globalization.CultureInfo.InvariantCulture)+" samples; fake-WPF handoffs="+chart.ApplyCalls+"; actual WPF render UNMEASURED");
+        return ready && snap && after.GridConserved && rendered && metrics && safe && acq.Failure==null && worker.Failure==null;
+    }
     static int Main()
     {
         bool eight=Exercise(1),sixteen=Exercise(2),tcp8=Exercise(1,true),tcp16=Exercise(2,true);
+        bool load10=ExerciseLoad(10000000),load50=ExerciseLoad(50000000),load100=ExerciseLoad(100000000),load200=ExerciseLoad(200000000),load1000=ExerciseLoad(1000000000),load10000=ExerciseLoad(10000000000UL);
         Console.WriteLine((eight&&sixteen?"PASS":"FAIL")+" actual scope composition int8/int16 synthetic → store → reducer → pixel output (fake WPF, no files)");
         Console.WriteLine((tcp8&&tcp16?"PASS":"FAIL")+" TCP synthetic EN2N peer → actual scope session → raw store and display (loopback, fake WPF)");
-        return eight&&sixteen&&tcp8&&tcp16?0:1;
+        return eight&&sixteen&&tcp8&&tcp16&&load10&&load50&&load100&&load200&&load1000&&load10000?0:1;
     }
 }

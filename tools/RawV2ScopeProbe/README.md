@@ -25,3 +25,28 @@ sockets into the actual window session for both sample widths, checking raw
 counter codes and display. Its WPF side is still stubbed. Separately,
 `tools/Enf2SyntheticPeer/run_linux.py` executes the actual peer as a subprocess
 and checks handshake, frame bytes and rejection of an excessive rate.
+
+The load runs request 10, 50, 100, 200, 1000 and 10000 MS/s/channel from the prebuilt
+periodic source and report observed ingest and reducer unavailability while
+invoking real window ticks. The fake chart performs no WPF drawing, so these
+runs do not measure rendering FPS or GPU performance. Requested rates are not
+asserted as guarantees; examine the observed rate and missing counts.
+
+## Run the actual renderer on Windows
+
+From the `OcsFFT_Solution` directory (not this Linux probe):
+
+```powershell
+dotnet run --project .\src\OcsFFT.App\OcsFFT.App.csproj -c Release
+```
+
+Open **ENF2 raw scope — experimental**, leave the default **Renderer load:
+synthetic (no TCP)** selected, set **Samples/s/ch** to e.g. `10000000` and
+press **Start**. After warmup, observe the measured ingest, WPF plot renders/s,
+plot CPU max, query time, synthetic pace debt, reducer lag/unavailability and
+visible missing samples. `Copy status` copies the displayed values. Try
+`50000000` or `100000000` if the earlier run keeps up. Actual performance is
+machine-specific; requested numbers are not proof of achieved throughput.
+This directly exercises the application's `NativeScopeChart` control, but
+the ENF2 workbench and synthetic pipeline are not the legacy main scope's
+entire acquisition path. No TCP, ADC or recording is involved by default.
