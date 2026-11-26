@@ -97,6 +97,10 @@ mutants = [
     ('record wrong payload after transfer', 'RawRecorderV2.cs', 'slot.Payload=owned;owned=previous;', 'slot.Payload=previous;owned=previous;'),
     ('clear recorder frame header', 'RawRecorderV2.cs', 'Array.Clear(target,0,56);', 'Array.Clear(target,0,target.Length);'),
     ('skip playback reducer backpressure', 'RawRecordingPlaybackV2.cs', 'if(_hasLast)\n            {\n                while(true)', 'if(false)\n            {\n                while(true)'),
+    ('shadow ignores sum squares', 'RawShadowVerifierV2.cs', ' || bucket.SumSquares!=squares', ''),
+    ('shadow treats partial bucket as matching', 'RawShadowVerifierV2.cs', 'if(bucket.Count!=b-a) return new RawShadowComparisonV2(RawShadowResultV2.Unavailable,raw.GetChannel(c),p);', 'if(false) return new RawShadowComparisonV2(RawShadowResultV2.Unavailable,raw.GetChannel(c),p);'),
+    ('shadow skips wide aggregate', 'RawShadowVerifierV2.cs', 'if(result.Result==RawShadowResultV2.Match)\n                        {\n                            // A single wider bucket', 'if(false)\n                        {\n                            // A single wider bucket'),
+    ('shadow ignores channel ordering', 'RawShadowVerifierV2.cs', 'display.Channels[c]!=raw.GetChannel(c) || ', ''),
     ('hide valid playback footer', 'RawRecordingPlaybackV2.cs', 'if(!has){_footer=true;_tail=m;}', 'if(!has){_footer=false;_tail=m;}'),
 ]
 with tempfile.TemporaryDirectory(prefix='enf-v2-mutants-') as d:

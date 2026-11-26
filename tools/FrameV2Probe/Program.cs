@@ -1620,6 +1620,116 @@ internal static class Program
             }
         }
     }
+    private static void ShadowVerifierTests()
+    {
+        bool comparisons=true;
+        const ulong origin=9007199254741123UL;
+        foreach(uint mask in new uint[]{3,7,0x80000005}) for(byte width=1;width<=2;width++)
+        {
+            const int n=301;int channels=mask==3?2:3;int capacity=n*channels*width;
+            var desc=new FrameSessionDescriptorV2(new FrameRequestV2(mask,width,(uint)(72+capacity),3000000,1),1,0,origin,0);
+            byte[] packet=Packet(0,origin,n,mask:mask,bytes:width);FrameV2 frame;ReadOnlyMemory<byte> payload;
+            if(!FrameV2.TryParseFrame(packet,packet.Length,out frame,out payload))throw new Exception("shadow fixture");
+            using(var store=new RawSegmentStoreV2(2,capacity)) using(var reduced=new RawReducedStoreV2(desc,2,capacity,n,channels))
+            {
+                var continuity=default(FrameContinuityResult);
+                comparisons &= store.TryPublish(frame,continuity,payload.Span)==SegmentPublishResult.Published;
+                reduced.Consume(frame,continuity,origin,0,payload.Span);
+                var raw=new RawSampleWindowV2(store,desc,mask,211);var display=new RawReducedDisplayV2(mask,17);
+                comparisons &= raw.TryRead(0,0,origin+37,origin+248) && reduced.TryBuild(display,0,0,origin+37,origin+248,17);
+                comparisons &= RawShadowFoldV2.Compare(raw,display).Result==RawShadowResultV2.Match;
+                var orig=display.Buckets[channels-1][3];var bad=orig;bad.Sum++;
+                display.Buckets[channels-1][3]=bad;var mismatch=RawShadowFoldV2.Compare(raw,display);
+                comparisons &= mismatch.Result==RawShadowResultV2.Mismatch && mismatch.Channel==display.Channels[channels-1] && mismatch.Bucket==3;
+                bad=orig;bad.Min++;display.Buckets[channels-1][3]=bad;
+                comparisons &= RawShadowFoldV2.Compare(raw,display).Result==RawShadowResultV2.Mismatch;
+                bad=orig;bad.Max--;display.Buckets[channels-1][3]=bad;
+                comparisons &= RawShadowFoldV2.Compare(raw,display).Result==RawShadowResultV2.Mismatch;
+                bad=orig;bad.SumSquares++;display.Buckets[channels-1][3]=bad;
+                comparisons &= RawShadowFoldV2.Compare(raw,display).Result==RawShadowResultV2.Mismatch;
+                bad=orig;bad.Count--;display.Buckets[channels-1][3]=bad;
+                comparisons &= RawShadowFoldV2.Compare(raw,display).Result==RawShadowResultV2.Unavailable;
+                bad=orig;bad.First++;display.Buckets[channels-1][3]=bad;
+                comparisons &= RawShadowFoldV2.Compare(raw,display).Result==RawShadowResultV2.Mismatch;
+                display.Buckets[channels-1][3]=orig;display.Channels[0]=31;
+                comparisons &= RawShadowFoldV2.Compare(raw,display).Result==RawShadowResultV2.Mismatch;
+            }
+        }
+        Check("independent shadow fold checks all channels and statistics, gaps and anchors",comparisons);
+        {
+            const int count=4096;var desc=new FrameSessionDescriptorV2(new FrameRequestV2(3,1,72+count*2,3000000,1),1,0,origin,0);
+            using(var store=new RawSegmentStoreV2(2,count*2)) using(var reduced=new RawReducedStoreV2(desc,2,count*2,count)) {
+                byte[] packet=Packet(0,origin,count);FrameV2 f;ReadOnlyMemory<byte> data;FrameV2.TryParseFrame(packet,packet.Length,out f,out data);
+                store.TryPublish(f,default(FrameContinuityResult),data.Span);reduced.Consume(f,default(FrameContinuityResult),origin,0,data.Span);
+                var raw=new RawSampleWindowV2(store,desc,3,count);var whole=new RawReducedDisplayV2(3,1);
+                bool good=raw.TryRead(0,0,origin,origin+count) && reduced.TryBuild(whole,0,0,origin,origin+count,1) && RawShadowFoldV2.Compare(raw,whole).Result==RawShadowResultV2.Match;
+                var bucket=whole.Buckets[1][0];bucket.Sum++;whole.Buckets[1][0]=bucket;
+                good &= RawShadowFoldV2.Compare(raw,whole).Result==RawShadowResultV2.Mismatch;
+                Check("shadow fold checks full 4096-sample pyramid aggregate",good);
+            }
+        }
+        {
+            // Deliberately corrupt only an internal parent block after build.
+            // Fine 64-sample buckets still match; the whole-window query must
+            // independently detect the faulty aggregation level.
+            const int count=4096;var desc=new FrameSessionDescriptorV2(new FrameRequestV2(3,1,72+count*2,3000000,1),1,0,origin,0);
+            using(var store=new RawSegmentStoreV2(2,count*2)) using(var reduced=new RawReducedStoreV2(desc,2,count*2,count)) {
+                byte[] packet=Packet(0,origin,count);FrameV2 f;ReadOnlyMemory<byte> data;FrameV2.TryParseFrame(packet,packet.Length,out f,out data);
+                store.TryPublish(f,default(FrameContinuityResult),data.Span);reduced.Consume(f,default(FrameContinuityResult),origin,0,data.Span);
+                var flags=System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.Public;
+                var slots=(Array)typeof(RawReducedStoreV2).GetField("_slots",flags).GetValue(reduced);object slot=slots.GetValue(0);
+                var indexes=(RawEnvelopeIndexV2[])slot.GetType().GetField("Index",flags).GetValue(slot);
+                var levels=(RawBlockStatsV2[][])typeof(RawEnvelopeIndexV2).GetField("_levels",flags).GetValue(indexes[0]);
+                var corrupted=levels[2][0];corrupted.Sum++;levels[2][0]=corrupted;
+                using(var shadow=new RawShadowVerifierV2(store,reduced,desc,count,64,10)) {
+                    bool detected=SpinWait.SpinUntil(()=>shadow.GetSnapshot().Attempts>0,3000);var result=shadow.GetSnapshot();
+                    Check("shadow monitor detects corrupt pyramid parent even when fine buckets match",detected && result.Mismatched==1 && result.FirstMismatchChannel==0 && result.FirstMismatchBucket==-2 && result.MatchedSamplesPerChannel==0 && shadow.Stop(3000));
+                }
+            }
+        }
+        var descriptor=new FrameSessionDescriptorV2(new FrameRequestV2(3,1,104,3000000,1),1,0,origin,0);
+        using(var store=new RawSegmentStoreV2(4,32)) using(var reduced=new RawReducedStoreV2(descriptor,4,32,16,2))
+        {
+            Action<ulong,bool,bool,bool> publish=(seq,gap,rawPresent,corrupt)=> {
+                byte[] b=Packet(seq,origin+seq*4,4,flags:(byte)(gap?1:0));FrameV2 f;ReadOnlyMemory<byte> data;
+                if(!FrameV2.TryParseFrame(b,104,out f,out data))throw new Exception("shadow monitor fixture");
+                var continuity=default(FrameContinuityResult);
+                if(rawPresent) {
+                    byte[] raw=(byte[])b.Clone();if(corrupt)for(int i=72;i<raw.Length;i++)raw[i]=(byte)(raw[i]+1);
+                    FrameV2 rawFrame;ReadOnlyMemory<byte> rp;FrameV2.TryParseFrame(raw,104,out rawFrame,out rp);
+                    if(store.TryPublish(rawFrame,continuity,rp.Span)!=SegmentPublishResult.Published)throw new Exception("shadow store publish");
+                }
+                reduced.Consume(f,continuity,origin+seq*4,0,data.Span);
+            };
+            publish(0,false,true,false);
+            using(var shadow=new RawShadowVerifierV2(store,reduced,descriptor,16,4,10))
+            {
+                bool match=SpinWait.SpinUntil(()=>shadow.GetSnapshot().Matched==1,3000);
+                bool idle=SpinWait.SpinUntil(()=>shadow.GetSnapshot().IdlePolls>0,3000);
+                publish(1,true,true,false);
+                bool gap=SpinWait.SpinUntil(()=>shadow.GetSnapshot().Unavailable==1,3000);
+                publish(2,false,false,false);
+                bool evicted=SpinWait.SpinUntil(()=>shadow.GetSnapshot().Unavailable==2,3000);
+                publish(3,false,true,true);
+                bool bad=SpinWait.SpinUntil(()=>shadow.GetSnapshot().Mismatched==1,3000);
+                publish(4,false,true,false);
+                bool recovered=SpinWait.SpinUntil(()=>shadow.GetSnapshot().Matched==2,3000);
+                bool stopped=shadow.Stop(3000);var result=shadow.GetSnapshot();
+                Check("shadow monitor reports match, explicit gap, missing raw, mismatch and recovery without double count",match && idle && gap && evicted && bad && recovered && stopped && result.Failure==null &&
+                    result.Attempts==5 && result.Matched==2 && result.Mismatched==1 && result.Unavailable==2 && result.FirstMismatchSequence==3 && result.FirstMismatchChannel==0 && result.FirstMismatchBucket==0 &&
+                    result.LastSequence==4 && result.LastFirst==origin+16 && result.LastEnd==origin+20 && result.MatchedSamplesPerChannel==8 && result.LastResult==RawShadowResultV2.Match);
+            }
+        }
+        {
+            var store=new RawSegmentStoreV2(2,32);var reduced=new RawReducedStoreV2(descriptor,2,32,16);
+            using(var shadow=new RawShadowVerifierV2(store,reduced,descriptor,16,4,10))
+            {
+                reduced.Dispose();bool fault=SpinWait.SpinUntil(()=>shadow.GetSnapshot().Failure is ObjectDisposedException,3000);
+                Check("shadow worker reports unexpected store faults",fault && shadow.Stop(3000));
+            }
+            store.Dispose();
+        }
+    }
     private static void RecordingSourceTests()
     {
         var request=new FrameRequestV2(3,1,256,3000000,1);var descriptor=new FrameSessionDescriptorV2(request,1,0,0,0);
@@ -1905,7 +2015,7 @@ internal static class Program
     }
     private static int Main(string[] args)
     {
-        CodecTests(); LedgerTests(); PropertyTests(); StreamTests(); SegmentTests(); ReducerTests(); EnvelopeIndexTests(); CursorTests(); PipelineTests(); SyntheticSourceTests(); DirectPipelineTests(); IngressTests(); LoopbackTest(); DirectLoopbackTest(); NegotiationTests(); RecorderTests(); RecorderOwnedTransferTests(); WindowQueryTests(); DetachedConsumerTests(); SequentialRecoveryTests(); ConsumerIsolationProgressTests(); ConsumerProgressTests(); OldestScanBusyTests(); SessionRunnerTests(); DisplayFrameTests(); DatagramSourceTests(); UdpLoopbackTests(); RawRenderTimingTests(); CapacityTests(); AcquisitionSessionTests(); PersistentReductionTests(); ParallelReductionTests(); ConcurrentReducedStoreTests(); BufferTransferTests(); OwnedBufferAllocationTests(); ThreeChannelCounterPipelineTests(); PacedSourceTests(); TcpComposedSessionTests(); LiveLedgerTests(); RecordingSourceTests(); RecordingPlaybackTests(); ProtectedRetentionTests(); SourceMaximumTests(); Reduction16Tests(); SampleWindowFftTests(); HistoryWindowTests(); PeriodicSourceTests(); MultichannelPeriodicSourceTests(); RawCycleTests(); PhaseAndNumericCursorTests();
+        CodecTests(); LedgerTests(); PropertyTests(); StreamTests(); SegmentTests(); ReducerTests(); EnvelopeIndexTests(); CursorTests(); PipelineTests(); SyntheticSourceTests(); DirectPipelineTests(); IngressTests(); LoopbackTest(); DirectLoopbackTest(); NegotiationTests(); RecorderTests(); RecorderOwnedTransferTests(); WindowQueryTests(); DetachedConsumerTests(); SequentialRecoveryTests(); ConsumerIsolationProgressTests(); ConsumerProgressTests(); OldestScanBusyTests(); SessionRunnerTests(); DisplayFrameTests(); DatagramSourceTests(); UdpLoopbackTests(); RawRenderTimingTests(); CapacityTests(); AcquisitionSessionTests(); PersistentReductionTests(); ParallelReductionTests(); ConcurrentReducedStoreTests(); BufferTransferTests(); OwnedBufferAllocationTests(); ThreeChannelCounterPipelineTests(); PacedSourceTests(); TcpComposedSessionTests(); LiveLedgerTests(); RecordingSourceTests(); RecordingPlaybackTests(); ProtectedRetentionTests(); ShadowVerifierTests(); SourceMaximumTests(); Reduction16Tests(); SampleWindowFftTests(); HistoryWindowTests(); PeriodicSourceTests(); MultichannelPeriodicSourceTests(); RawCycleTests(); PhaseAndNumericCursorTests();
         if (args.Length > 0)
         {
             FrameV2 frame; ReadOnlyMemory<byte> payload, plane;

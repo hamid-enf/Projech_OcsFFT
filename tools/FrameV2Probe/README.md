@@ -34,3 +34,9 @@ remain unverified.
 ENFRAW3 playback tests cover an independently blocked sequential consumer,
 interruptible sample-grid pacing, explicit file loss metadata, valid footer and
 truncation. These are correctness checks, not a disk or device throughput test.
+
+
+The opt-in independent shadow checker tests sampled raw statistics against
+fine and whole-window pyramid queries. Tests deliberately corrupt the pyramid
+parent, inject missing/gap data, and check lifecycle and sparse channel masks.
+The sampling is not full-run verification or byte-level integrity.

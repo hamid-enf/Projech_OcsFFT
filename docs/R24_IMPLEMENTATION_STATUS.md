@@ -660,3 +660,41 @@ low-rate tests, not real WPF rendering, real-board input or disk capacity tests.
 The portable run passed 217/0 including five C fixtures, with three further
 212/0 runs without fixtures; 78 intentional mutants were detected. None is an
 R24 acceptance or a measured percentage of work remaining.
+
+
+### Sampled independent reducer shadow-check
+
+The experimental ENF2 scope now offers **Shadow-check reducer (sampled)**,
+configured before Start for live synthetic/TCP or read-only replay. An optional
+below-normal worker polls once per second, selects at most 4096 samples at the
+end of the latest reduced frame, copies all negotiated raw channels into its own
+bounded window, and compares an independent scalar min/max/sum/sum-of-squares
+fold against both up to 64 fine buckets and a single whole-window bucket. The
+latter can exercise higher pyramid levels when aligned. No FFT/display/recorder
+worker is lockstep with this checker. Raw pins last only for the bounded copy;
+reduced queries take the normal per-slot lock and can contend with the reducer,
+so no hard timing deadline or zero performance impact is promised.
+
+The status reports matched/mismatched/unavailable *windows*, idle polls,
+statistics-matched samples per channel, the last G/sequence/result/duration,
+and the first mismatching channel and bucket (or whole-window aggregate).
+A gap, raw eviction, incomplete reduced coverage or unsuccessful query is
+unavailable, never a match. Each observed latest sequence is attempted at most
+once: intermediate frames and unsampled parts are not checked, and idle polling
+does not add matches. Equal statistics are not byte equality or a checksum;
+this is not I5's full-run shadow comparison, a source witness, a rendering
+validation, or certification of acquisition, recording and hardware. The worker
+reports faults separately; shutdown waits for it before either store is disposed.
+If a reduced-slot query is stalled, stop may time out and must be retried.
+
+Portable tests cover signed int8/int16, sparse/three-channel masks, large integer
+G, missing raw and explicit gaps, mismatch persistence, channel/bucket anchors,
+all four statistics, fault and shutdown. A parent pyramid sum is deliberately
+corrupted after reduction to verify that the whole-window check detects a fault
+not seen in fine buckets. The fake-WPF quick probe enables this checker during
+both temporary-disk recording and read-only replay. This is not a Windows WPF
+render test or a real-board test; throughput and end-to-end guarantees remain
+unverified. The portable Core run passed 222/0 with five C fixtures; three
+preceding runs passed 217/0 without fixtures. The final mutation run detected
+82/82 deliberate mutants (including four for the shadow checker). These are
+not evidence of a measurable percentage of the remaining project.

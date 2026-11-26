@@ -261,3 +261,19 @@ stream and must stop/join before disposal. The file footer and tail are reported
 only after successful parsing, never as proof of physical source completeness.
 There is no checksum, authenticated source, random access, full-history storage
 or promise that every reduced frame appears on screen.
+
+
+## Optional sampled shadow verification
+
+`RawShadowVerifierV2` is an opt-in observer of an existing raw store and
+reduced store; it owns a separate bounded raw window and query outputs. At a
+configurable interval it samples only the newest reduced frame (at most once per
+sequence), independently folds signed raw codes, and compares synchronized
+fine buckets plus one wide aggregate. Gaps, missing/evicted raw and incomplete
+reduced coverage are reported as unavailable rather than silently passed.
+Mismatches retain the first channel/bucket; `-2` denotes the wide aggregate.
+Its counters describe sampled windows only. A statistics match does not prove
+byte identity, absence of upstream loss or a complete run. It briefly pins raw
+for copies and takes a reduced-slot lock; it is not a hard-deadline worker and
+may contend with the reducer. The owner must stop and join it before disposing
+either store, and retain both on a stop timeout.
