@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (126 files, 143,624 lines)
+### OcsFFT.App (126 files, 143,634 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -118,7 +118,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/OscilloscopeWindow.QuickPhase.cs | 319 | OscilloscopeWindow |
 | OcsFFT.App/Views/OscilloscopeWindow.RawArchive.cs | 339 | OscilloscopeWindow |
 | OcsFFT.App/Views/OscilloscopeWindow.ScopeLogger.cs | 629 | OscilloscopeWindow |
-| OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | 28,919 | AveragingDecimator, OscilloscopeWindow |
+| OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | 28,929 | AveragingDecimator, OscilloscopeWindow |
 | OcsFFT.App/Views/PartsVaultWindow.xaml.cs | 733 | PartsVaultWindow |
 | OcsFFT.App/Views/PatternOutWindow.xaml.cs | 431 | PatternOutWindow |
 | OcsFFT.App/Views/PolyPhaseAnalyzerWindow.xaml.cs | 320 | PolyPhaseAnalyzerWindow |

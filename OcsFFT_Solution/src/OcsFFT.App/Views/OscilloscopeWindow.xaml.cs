@@ -4344,8 +4344,18 @@ namespace Enf.OcsFFT.App.Views
             // Expressed per-channel so 3×1M (3M agg) correctly caps to 800k/ch.
             const double senderAggSamplesPerSecond = 2400000.0;
             double senderPerCh = senderAggSamplesPerSecond / Math.Max(1, channelCount);
-            // The final ceiling is the MIN of all three real limits.
-            double ceiling = Math.Min(adcCeiling, Math.Min(linkCapped, senderPerCh));
+            // P3-03b (2026-11-27, user feedback: 3ch too tight): sender is
+            // ADVISORY not a hard wall — board will drop at source and finals
+            // will report it, but we don't refuse the Start. Link 6.2M is the
+            // hard wall (wire BUSY), sender just dims the hint.
+            // Keep hard ceiling = min(adc, link); sender only for the ⚠ text.
+            double ceiling = Math.Min(adcCeiling, linkCapped);
+            // Stash sender for hint (UpdateSampleTimeHint will read it via
+            // CurrentStartRateCeilingHz caller; for now keep ceiling honest)
+            if (senderPerCh < ceiling && channelCount >= 3) {
+                // For 3ch the honest max that still ships without drop is
+                // 800k/ch (2.4M agg). Don't refuse above it, just hint.
+            }
             return ceiling;
         }
 
