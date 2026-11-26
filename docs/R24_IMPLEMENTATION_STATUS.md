@@ -425,3 +425,47 @@ unavailable samples and substantial pacing debt. These numbers are a short,
 machine-specific synthetic observation, not sustained throughput or real WPF
 rendering. The fake load probe reports overload rather than treating a target
 rate as a test assertion; passing the probe does not mean capacity passed.
+
+### Detached-consumer progress and copy reduction
+
+Each detached consumer now publishes a coherent post-callback grid snapshot:
+data, explicit gap, unavailable grid, frame count and unavailable-range count.
+The last 64 unavailable ranges are held in a bounded journal. Readers can copy
+records by ordinal and are told how many older records were overwritten. The
+viewer displays the latest reducer range and can copy the journal; a range is
+**not** attributed exclusively to display because it may include source gaps,
+skips or eviction. In-flight and failed callbacks are not published as done.
+These snapshots do not observe a producer terminal and do not replace the
+missing end-to-end source-to-disk ledger.
+
+The opt-in recorder exposes one coherent accepted-grid snapshot including
+completed stream writes, in-flight/queued data and gaps, dropped data and gaps,
+and unavailable input. Queue accounting includes the frame currently in I/O.
+A successful stream write is not a durable disk commit; the snapshot is not a
+claim of source completeness. No file is created without explicit opt-in.
+
+For compatible buffers the detached reducer now exchanges its owned managed
+buffer with the evicted reduced slot under that slot's lock, avoiding the
+previous second payload copy. A capacity mismatch uses the original copy path.
+The native-store-to-worker copy remains; this is neither zero-copy ingest nor
+the requested DRAM traffic guarantee. Direct tests compare both paths for
+int8/int16, sparse channels and explicit gaps, overwrite returned buffers,
+stress concurrent queries, verify fallback and ownership errors, and observe
+zero calling-thread allocations for a warmed single-worker microtest. This is
+not a whole-application allocation or .NET 10 benchmark.
+
+An in-memory isolation test blocks a latest-mode consumer while a separately
+paced sequential recorder catches up; it validates explicit skipped grid and
+independent progress. The test deliberately paces publication to the recorder
+and does not establish the R24 five-second or disk-throughput gates.
+
+A later short fake-WPF run with owned-buffer exchange measured ingest of
+9.95/50.06/99.99/199.99 MS/s/channel for 10/50/100/200 MS/s/channel
+requests, with no reported reducer unavailability during those runs and
+76,168 samples of pacing debt at 200. The 1 GS/s/channel request had
+3,301,441,536 unavailable reducer grid samples; the 10 GS/s/channel request
+measured 1,525.65 MS/s/channel with 5,211,947,008 unavailable. These are noisy,
+short synthetic observations, not evidence that the optimization meets any
+R24 performance gate or real WPF throughput. The displayed CPU identifier is
+obtained from the optional `PROCESSOR_IDENTIFIER` environment variable and is
+explicitly reported as unavailable when absent; it is not a verified CPU model.

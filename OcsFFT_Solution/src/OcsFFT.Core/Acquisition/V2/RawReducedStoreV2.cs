@@ -32,7 +32,9 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
     }
     /// <summary>Bounded retained frame-local 64x16 SIMD pyramids, built by a
     /// detached sequential consumer, never by the producer. Each slot owns a
-    /// raw copy for exact sub-block edges and one reusable index per channel.
+    /// raw payload for exact sub-block edges and one reusable index per channel.
+    /// A compatible detached worker transfers its preallocated buffer in lieu
+    /// of a second payload copy; an incompatible producer uses the copy path.
     /// Queries pin one reduced slot at a time, not the native ingest store.
     /// Each read is generation-consistent; a slot evicted between visits is
     /// represented as missing coverage. A slow query can delay reuse of its
@@ -41,12 +43,12 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
     /// parallel, with ordered publication after all channels complete. Call
     /// Dispose after stopping the detached consumer. This is not a global
     /// multi-frame pyramid or a zero-copy store pyramid.</summary>
-    public sealed class RawReducedStoreV2 : IRawDetachedConsumerV2, IDisposable
+    public sealed class RawReducedStoreV2 : IRawDetachedBufferConsumerV2, IDisposable
     {
         private sealed class Slot
         {
             public readonly object Gate=new object();
-            public readonly byte[] Payload;
+            public byte[] Payload;
             public readonly RawEnvelopeIndexV2[] Index;
             public FrameV2 Frame;
             public bool Valid;
@@ -158,7 +160,18 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
                 if(_done!=null)_done.Dispose();
             }
         }
+        public bool AcceptsBufferCapacity(int capacity) {return capacity==_slots[0].Payload.Length;}
+        public void ConsumeOwned(FrameV2 frame,FrameContinuityResult continuity,ulong unavailableStart,ulong unavailableCount,ref byte[] buffer,int payloadLength)
+        {
+            if(buffer==null || !AcceptsBufferCapacity(buffer.Length) || payloadLength<0 || payloadLength>buffer.Length)
+                throw new ArgumentException("Invalid owned reducer buffer.");
+            ConsumeCore(frame,continuity,unavailableStart,unavailableCount,new ReadOnlySpan<byte>(buffer,0,payloadLength),ref buffer);
+        }
         public void Consume(FrameV2 frame,FrameContinuityResult continuity,ulong unavailableStart,ulong unavailableCount,ReadOnlySpan<byte> payload)
+        {
+            byte[] noTransfer=null;ConsumeCore(frame,continuity,unavailableStart,unavailableCount,payload,ref noTransfer);
+        }
+        private void ConsumeCore(FrameV2 frame,FrameContinuityResult continuity,ulong unavailableStart,ulong unavailableCount,ReadOnlySpan<byte> payload,ref byte[] owned)
         {
             if(frame.StreamId!=_stream || frame.ChannelMask!=_mask || frame.BytesPerSample!=_width || frame.RateNumerator!=_rateNum ||
                 frame.RateDenominator!=_rateDen || frame.RateEpoch!=_epoch || (!frame.IsGap && frame.Count>(uint)_maxSamples) ||
@@ -180,7 +193,9 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
                 lock(slot.Gate)
                 {
                     if(slot.Valid) { if(_evictions==long.MaxValue)throw new OverflowException(); Interlocked.Increment(ref _evictions); }
-                    slot.Valid=false;payload.CopyTo(slot.Payload);
+                    slot.Valid=false;
+                    if(owned!=null) {byte[] previous=slot.Payload;slot.Payload=owned;owned=previous;}
+                    else payload.CopyTo(slot.Payload);
                     if(!frame.IsGap)BuildParallel(slot,frame,payload.Length);
                     slot.Frame=frame;slot.Valid=true;
                     // A reader cannot observe this slot's new generation until

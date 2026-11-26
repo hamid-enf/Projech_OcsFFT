@@ -5,7 +5,7 @@ namespace System.Windows
 {
     public class RoutedEventArgs : EventArgs {}
     public enum VerticalAlignment { Center }
-    public static class Clipboard {public static void SetText(string text){}}
+    public static class Clipboard {public static string LastText;public static void SetText(string text){LastText=text;}}
     public struct Thickness { public Thickness(double all){} public Thickness(double l,double t,double r,double b){} }
     public class Window
     {

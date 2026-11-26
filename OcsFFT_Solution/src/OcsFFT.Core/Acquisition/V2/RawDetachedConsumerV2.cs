@@ -11,12 +11,26 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
             ulong unavailableStart, ulong unavailableCount, ReadOnlySpan<byte> payload);
     }
 
+    /// <summary>Optional ownership-transfer optimization. The worker owns one
+    /// full-capacity byte array copied from the raw store. On return the
+    /// consumer must replace it with a distinct, exclusively-owned array of
+    /// equal capacity; it owns the old array and the worker owns the new one.
+    /// Neither party may retain aliases across the handoff. On a thrown
+    /// exception the worker is faulted and never reuses the array. Never pass
+    /// pooled, shared or externally visible memory to this interface.</summary>
+    public interface IRawDetachedBufferConsumerV2 : IRawDetachedConsumerV2
+    {
+        bool AcceptsBufferCapacity(int capacity);
+        void ConsumeOwned(FrameV2 frame,FrameContinuityResult continuity,ulong unavailableStart,ulong unavailableCount,ref byte[] buffer,int payloadLength);
+    }
+
     public enum RawConsumerModeV2 { Latest, Sequential }
 
     /// <summary>Bounded independent consumer. The segment pin lasts only for
     /// one block copy into this worker's preallocated buffer. Slow user work
     /// cannot hold a store slot and does not prevent the publisher or other
-    /// workers advancing. This extra copy is deliberate; measure its cost.
+    /// workers advancing. The raw-store copy is deliberate; a compatible
+    /// reducer can exchange its owned buffer rather than copying a second time.
     /// Unavailable includes eviction and source gaps and is not attributed to
     /// display alone. Explicit wire gaps are delivered separately as frames.
     /// Sequential mode recovers the oldest still-retained frame after eviction;
@@ -29,7 +43,8 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
         private readonly RawConsumerCursorV2 _cursor;
         private readonly IRawDetachedConsumerV2 _consumer;
         private readonly RawConsumerModeV2 _mode;
-        private readonly byte[] _buffer;
+        private byte[] _buffer;
+        private readonly IRawDetachedBufferConsumerV2 _bufferConsumer;
         private readonly AutoResetEvent _signal;
         private readonly Thread _thread;
         private FrameV2 _frame;
@@ -42,6 +57,9 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
         private bool _hasDelivered;
         public bool TryGetLastDeliveredSequence(out ulong sequence)
         { bool has=Volatile.Read(ref _hasDelivered); sequence=has ? Volatile.Read(ref _lastDeliveredSequence) : 0; return has; }
+        /// <summary>Coherent post-callback progress and bounded unavailable-range journal.</summary>
+        public RawConsumerProgressV2 Progress { get; private set; }
+        public bool UsesOwnedBufferTransfer { get {return _bufferConsumer!=null;} }
         public long DeliveredFrames { get { return Interlocked.Read(ref _delivered); } }
         public long UnavailableSamples { get { return Interlocked.Read(ref _unavailable); } }
         public Exception Failure { get { return Volatile.Read(ref _failure); } }
@@ -53,6 +71,9 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
             if(consumer==null) throw new ArgumentNullException("consumer");
             if(mode!=RawConsumerModeV2.Latest && mode!=RawConsumerModeV2.Sequential) throw new ArgumentOutOfRangeException("mode");
             _store=store; _consumer=consumer; _mode=mode; _buffer=new byte[store.SegmentCapacityBytes];
+            var transfer=consumer as IRawDetachedBufferConsumerV2;
+            _bufferConsumer=transfer!=null && transfer.AcceptsBufferCapacity(_buffer.Length) ? transfer : null;
+            Progress=new RawConsumerProgressV2(firstSequence,firstSample);
             _cursor=new RawConsumerCursorV2(streamId,mask,width,firstSequence,firstSample,this);
             _signal=new AutoResetEvent(false);
             _thread=new Thread(Run) { IsBackground=true, Name="ENF2 detached consumer", Priority=ThreadPriority.BelowNormal };
@@ -89,7 +110,15 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
                     }
                     if(result==SegmentReadResult.Read)
                     {
-                        _consumer.Consume(_frame,_continuity,_missingStart,_missingCount,new ReadOnlySpan<byte>(_buffer,0,_payloadLength));
+                        if(_bufferConsumer!=null)
+                        {
+                            byte[] previous=_buffer;
+                            _bufferConsumer.ConsumeOwned(_frame,_continuity,_missingStart,_missingCount,ref _buffer,_payloadLength);
+                            if(_buffer==null || ReferenceEquals(previous,_buffer) || _buffer.Length!=_store.SegmentCapacityBytes)
+                                throw new InvalidOperationException("Invalid detached buffer ownership transfer.");
+                        }
+                        else _consumer.Consume(_frame,_continuity,_missingStart,_missingCount,new ReadOnlySpan<byte>(_buffer,0,_payloadLength));
+                        Progress.Publish(_frame,_missingStart,_missingCount);
                         if(_missingCount>(ulong)long.MaxValue || Interlocked.Read(ref _unavailable)>long.MaxValue-(long)_missingCount)
                             throw new OverflowException("Consumer unavailable count overflow.");
                         Interlocked.Add(ref _unavailable,(long)_missingCount);

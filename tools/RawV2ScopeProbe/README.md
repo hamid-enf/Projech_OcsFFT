@@ -66,3 +66,11 @@ search is only 1024 contiguous samples near the view center; numeric cursors
 have no draggable lines and do not check intervening gaps; math does not cover
 the entire visible history; phase requires stable complete cycles. The tests
 exercise fake-WPF wiring, not real render fidelity or real hardware.
+
+`Copy reducer ranges` copies the bounded reducer-unavailable journal and the
+number of overwritten journal records to the clipboard. A range may represent
+an upstream gap, an eviction, or consumer skipping; it is not a display-only
+loss classification. The status also reports coherent reducer and, when
+explicitly enabled, recorder grid accounting. Stream writes are not disk
+persistence. A compatible reducer uses managed buffer exchange to avoid one
+copy after the native-store handoff; the native-store copy remains.

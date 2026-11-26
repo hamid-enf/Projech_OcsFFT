@@ -5,6 +5,27 @@ using System.Threading;
 
 namespace Enf.OcsFFT.Core.Acquisition.V2
 {
+    public readonly struct RawRecorderSnapshotV2
+    {
+        public readonly ulong First,Next,WrittenData,WrittenGap,QueuedData,QueuedGap,DroppedData,DroppedGap,Unavailable,WrittenFrames;
+        public readonly int QueueFrames;
+        public readonly bool Closing,Failed;
+        public RawRecorderSnapshotV2(ulong first,ulong next,ulong writtenData,ulong writtenGap,ulong queuedData,ulong queuedGap,
+            ulong droppedData,ulong droppedGap,ulong unavailable,ulong writtenFrames,int queueFrames,bool closing,bool failed)
+        {First=first;Next=next;WrittenData=writtenData;WrittenGap=writtenGap;QueuedData=queuedData;QueuedGap=queuedGap;
+         DroppedData=droppedData;DroppedGap=droppedGap;Unavailable=unavailable;WrittenFrames=writtenFrames;QueueFrames=queueFrames;Closing=closing;Failed=failed;}
+        private static bool Add(ref ulong total,ulong n) {if(total>ulong.MaxValue-n)return false;total+=n;return true;}
+        public bool GridConserved
+        {
+            get {
+                if(Next<First)return false;
+                ulong total=WrittenData;
+                if(!Add(ref total,WrittenGap) || !Add(ref total,QueuedData) || !Add(ref total,QueuedGap) ||
+                    !Add(ref total,DroppedData) || !Add(ref total,DroppedGap) || !Add(ref total,Unavailable))return false;
+                return total==Next-First;
+            }
+        }
+    }
     /// <summary>
     /// Explicitly opted-in, bounded, independent raw recorder consumer. The
     /// caller supplies an already-open writable stream; this class never chooses
@@ -43,7 +64,7 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
         private bool _closing, _joined;
         private Exception _failure;
         private ulong _nextInput, _pendingFrom, _pendingDroppedData, _pendingDroppedGap, _pendingUnavailable;
-        private ulong _droppedData, _droppedGap, _unavailable, _writtenData, _writtenGap, _writtenFrames;
+        private ulong _droppedData, _droppedGap, _unavailable, _writtenData, _writtenGap, _writtenFrames, _queuedData, _queuedGap;
 
         public RawRecorderV2(Stream output, FrameSessionDescriptorV2 session, int queueSlots)
         {
@@ -69,6 +90,14 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
         public ulong WrittenGapSamples { get { lock(_gate) return _writtenGap; } }
         public ulong WrittenFrames { get { lock(_gate) return _writtenFrames; } }
         public Exception Failure { get { lock(_gate) return _failure; } }
+        /// <summary>One coherent view of accepted grid, completed stream writes,
+        /// queue (including active I/O), and drops. Completed writes are not a
+        /// durability guarantee and the source tail remains unverified.</summary>
+        public RawRecorderSnapshotV2 GetSnapshot()
+        {
+            lock(_gate) return new RawRecorderSnapshotV2(_session.FirstSample,_nextInput,_writtenData,_writtenGap,_queuedData,_queuedGap,
+                _droppedData,_droppedGap,_unavailable,_writtenFrames,_count,_closing,_failure!=null);
+        }
         private static void Prefix(byte[] target, bool footer, int frameBytes, ulong start, ulong end, ulong data, ulong gaps, ulong unavailable)
         {
             Array.Clear(target,0,target.Length);
@@ -118,6 +147,7 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
                 payload.CopyTo(slot.Bytes.AsSpan(FrameV2.HeaderSize));
                 Prefix(slot.Prefix,false,frame.FrameBytes,_pendingFrom,frame.FirstSample,_pendingDroppedData,_pendingDroppedGap,pendingUnavailable);
                 slot.Length=frame.FrameBytes; slot.Samples=frame.Count; slot.Gap=frame.IsGap;
+                if(frame.IsGap)_queuedGap=checked(_queuedGap+frame.Count);else _queuedData=checked(_queuedData+frame.Count);
                 _pendingFrom=end; _pendingDroppedData=0; _pendingDroppedGap=0; _pendingUnavailable=0;
                 _unavailable=newUnavailable; _nextInput=end; _count++;
                 _signal.Set();
@@ -145,7 +175,8 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
                     {
                         Write(slot.Prefix,slot.Prefix.Length); Write(slot.Bytes,slot.Length);
                         lock(_gate) {
-                            if(slot.Gap) _writtenGap=checked(_writtenGap+slot.Samples); else _writtenData=checked(_writtenData+slot.Samples);
+                            if(slot.Gap) {_writtenGap=checked(_writtenGap+slot.Samples);_queuedGap-=slot.Samples;}
+                            else {_writtenData=checked(_writtenData+slot.Samples);_queuedData-=slot.Samples;}
                             _writtenFrames=checked(_writtenFrames+1); _head=(_head+1)%_slots.Length; _count--;
                         }
                     }

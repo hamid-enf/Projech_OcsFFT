@@ -75,6 +75,15 @@ mutants = [
     ('trigger finds earliest instead of latest', 'RawEdgeTriggerV2.cs', 'for(int i=window.Count-1;i>=1;i--)', 'for(int i=1;i<window.Count;i++)'),
     ('numeric cursor reads wrong second channel', 'RawCursorReadoutV2.cs', 'Value(w,0),Value(w,1),', 'Value(w,0),Value(w,0),'),
     ('raw addition becomes subtraction', 'RawMathProjectionV2.cs', 'av+bv:av-bv', 'av-bv:av-bv'),
+    ('omit detached consumer progress', 'RawDetachedConsumerV2.cs', 'Progress.Publish(_frame,_missingStart,_missingCount);', ';'),
+    ('erase consumer unavailable count', 'RawConsumerProgressV2.cs', 'Volatile.Write(ref _unavailable,_unavailable+unavailableCount);', 'Volatile.Write(ref _unavailable,_unavailable);'),
+    ('hide overwritten skip records', 'RawConsumerProgressV2.cs', 'ulong lost=start!=0 && start<oldest ? oldest-start : 0;', 'ulong lost=0;'),
+    ('omit recorder queue accounting', 'RawRecorderV2.cs', 'else _queuedData=checked(_queuedData+frame.Count);', 'else _queuedData=_queuedData;'),
+    ('retain completed recorder data in queue', 'RawRecorderV2.cs', '_queuedData-=slot.Samples;', '_queuedData-=0;'),
+    ('omit recorder written gap accounting', 'RawRecorderV2.cs', '_writtenGap=checked(_writtenGap+slot.Samples);', '_writtenGap=_writtenGap;'),
+    ('keep stale reduced slot on buffer transfer', 'RawReducedStoreV2.cs', 'slot.Payload=owned;owned=previous;', 'slot.Payload=previous;owned=previous;'),
+    ('disable reducer buffer exchange', 'RawDetachedConsumerV2.cs', '_bufferConsumer=transfer!=null && transfer.AcceptsBufferCapacity(_buffer.Length) ? transfer : null;', '_bufferConsumer=null;'),
+    ('return transferred buffer back to worker', 'RawReducedStoreV2.cs', 'slot.Payload=owned;owned=previous;', 'slot.Payload=owned;owned=owned;'),
 ]
 with tempfile.TemporaryDirectory(prefix='enf-v2-mutants-') as d:
     temp=Path(d)

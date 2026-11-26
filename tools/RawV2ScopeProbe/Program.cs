@@ -24,7 +24,8 @@ static class Program
         var reduced=(RawReducedStoreV2)type.GetField("Reduced").GetValue(state);
         var display=(RawReducedDisplayV2)type.GetField("Display").GetValue(state);
         var synth=(PacedPeriodicFrameSourceV2)type.GetField("Synthetic").GetValue(state);
-        bool ready=SpinWait.SpinUntil(()=>reduced.ReducedFrames>=2,3000);FrameV2 f;
+        var reducerWorker=(RawDetachedConsumerV2)type.GetField("ReducerWorker").GetValue(state);
+        bool ready=reducerWorker.UsesOwnedBufferTransfer && SpinWait.SpinUntil(()=>reduced.ReducedFrames>=2,3000);FrameV2 f;
         bool built=ready && reduced.TryGetLatest(out f) && f.BytesPerSample==width && reduced.TryBuild(display,f.Sequence,f.Sequence,f.FirstSample,f.FirstSample+f.Count,800) && display.Count==800;
         bool rawOk=true;
         if(tcp && ready && reduced.TryGetLatest(out f)) {
@@ -46,6 +47,23 @@ static class Program
         var text=(System.Windows.Controls.TextBlock)typeof(RawV2ScopeWindow).GetField("_status",flags).GetValue(window);
         var fftChart=(NativeFftChart)typeof(RawV2ScopeWindow).GetField("_fftChart",flags).GetValue(window);
         bool fftVisible=text.Text.Contains("FFT CH0 peak") && text.Text.Contains("CH0 zero-cross") && fftChart.SetCalls>0 && fftChart.LastData.Length==513;
+        typeof(RawV2ScopeWindow).GetMethod("OnCopyReducerRanges",flags).Invoke(window,new object[]{null,new System.Windows.RoutedEventArgs()});
+        string copied=System.Windows.Clipboard.LastText;
+        bool observability=text.Text.Contains("reducer grid conserved yes") && text.Text.Contains("unavailable ranges") && copied!=null && copied.Contains("older journal records overwritten:") && copied.Contains("Source tail unknown");
+        bool recorderStatus=true;
+        if(!tcp)
+        {
+            using(var memory=new System.IO.MemoryStream()) using(var rec=new RawRecorderV2(memory,acq.Descriptor,2))
+            {
+                var sourceForRecord=new SyntheticFrameSourceV2(1,0,0,4,4,3,width,100000,1);FrameV2 rf;ReadOnlyMemory<byte> rp;
+                bool sample=sourceForRecord.ReadNext(out rf,out rp);if(sample)rec.Consume(rf,default(FrameContinuityResult),0,0,rp.Span);
+                typeof(RawV2ScopeWindow).GetNestedType("Session",BindingFlags.NonPublic).GetField("Recorder").SetValue(state,rec);
+                typeof(RawV2ScopeWindow).GetMethod("OnTick",flags).Invoke(window,new object[]{null,EventArgs.Empty});
+                recorderStatus=sample && SpinWait.SpinUntil(()=>text.Text.Contains("recorder observed grid conserved yes") && text.Text.Contains("not disk durability"),3000) &&
+                    SpinWait.SpinUntil(()=>!(bool)typeof(RawV2ScopeWindow).GetField("_rendering",flags).GetValue(window),3000);
+                typeof(RawV2ScopeWindow).GetNestedType("Session",BindingFlags.NonPublic).GetField("Recorder").SetValue(state,null);rec.Finish();
+            }
+        }
         var phase=(System.Windows.Controls.CheckBox)typeof(RawV2ScopeWindow).GetField("_phaseEnable",flags).GetValue(window);
         var cursors=(System.Windows.Controls.CheckBox)typeof(RawV2ScopeWindow).GetField("_cursorEnable",flags).GetValue(window);
         phase.IsChecked=true;cursors.IsChecked=true;
@@ -101,7 +119,7 @@ static class Program
         typeof(RawV2ScopeWindow).GetField("_session",flags).SetValue(window,null);
         bool stopped=acq.StopAndDrain(3000);bool safe=stopped || acq.Abort(3000);acq.Dispose();reduced.Dispose();if(synth!=null)synth.Dispose();
         bool peerDone=true;if(tcp){peerDone=peer.Join(7000) && peerError==null && sent>0;listener.Stop();}
-        return built && rawOk && painted && renderFinished && fftVisible && extras && mathMinus && invalidCursor && triggerOk && xyDrawn && zoomed && unavailable && historyDone && invalid && safe && peerDone && reduced.UnavailableGridSamples==0;
+        return built && rawOk && painted && renderFinished && fftVisible && observability && recorderStatus && extras && mathMinus && invalidCursor && triggerOk && xyDrawn && zoomed && unavailable && historyDone && invalid && safe && peerDone && reduced.UnavailableGridSamples==0;
     }
     static bool ExerciseLoad(ulong target)
     {
@@ -122,7 +140,7 @@ static class Program
         bool rendered=SpinWait.SpinUntil(()=>!(bool)typeof(RawV2ScopeWindow).GetField("_rendering",flags).GetValue(window),3000) && chart.ApplyCalls>0;
         var status=(System.Windows.Controls.TextBlock)typeof(RawV2ScopeWindow).GetField("_status",flags).GetValue(window);
         bool metrics=status.Text.Contains("measured ingest") && status.Text.Contains("WPF plot") && status.Text.Contains("synthetic pacing debt") && status.Text.Contains("reducer lag") &&
-            status.Text.Contains("Runtime:") && status.Text.Contains("logical processors:") && (target<10000000000UL || status.Text.Contains("requested window capped"));
+            status.Text.Contains("Runtime:") && status.Text.Contains("logical processors:") && status.Text.Contains("CPU identifier:") && status.Text.Contains("reducer grid conserved yes") && status.Text.Contains("unavailable ranges") && status.Text.Contains("owned buffer exchange") && (target<10000000000UL || status.Text.Contains("requested window capped"));
         double debt=source.PaceDebtSamples;
         typeof(RawV2ScopeWindow).GetField("_session",flags).SetValue(window,null);
         bool stopped=acq.StopAndDrain(5000),safe=stopped || acq.Abort(5000);acq.Dispose();reduced.Dispose();source.Dispose();

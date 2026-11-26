@@ -667,6 +667,8 @@ internal static class Program
         offer(Packet(0,0,4),0,0); offer(Packet(1,4,4),4,0);
         offer(Packet(2,8,4),8,0); offer(Packet(3,12,3,flags:1),12,0);
         Check("bounded recorder drops only recording and counts data and gaps",recorder.DroppedDataSamples==4 && recorder.DroppedGapSamples==3 && recorder.WrittenFrames==0);
+        RawRecorderSnapshotV2 pending=recorder.GetSnapshot();
+        Check("recorder snapshot conserves blocked queue, dropped data and dropped gaps",pending.GridConserved && pending.Next==15 && pending.WrittenData==0 && pending.QueueFrames==2 && pending.QueuedData==8 && pending.QueuedGap==0 && pending.DroppedData==4 && pending.DroppedGap==3 && !pending.Failed);
         stream.Gate.Set(); bool drained=SpinWait.SpinUntil(()=>recorder.WrittenFrames==2,3000);
         offer(Packet(4,18,2),15,3); recorder.Finish();
         byte[] archive=stream.ToArray(); int pos=80; bool ok=drained && recorder.Failure==null && recorder.WrittenFrames==3
@@ -690,6 +692,8 @@ internal static class Program
             && BinaryPrimitives.ReadUInt64LittleEndian(archive.AsSpan(pos+8,8))==20
             && BinaryPrimitives.ReadUInt64LittleEndian(archive.AsSpan(pos+16,8))==20;
         Check("recording preserves raw frames and exact bounded-loss metadata",ok);
+        RawRecorderSnapshotV2 final=recorder.GetSnapshot();
+        Check("recorder snapshot conserves completed writes, loss and unavailable input",final.GridConserved && final.Next==20 && final.WrittenData==10 && final.WrittenGap==0 && final.QueueFrames==0 && final.QueuedData==0 && final.DroppedData==4 && final.DroppedGap==3 && final.Unavailable==3 && final.Closing && !final.Failed);
         using(var input=new MemoryStream(archive)) {
             var reader=new RawRecordingReaderV2(input,256); RawRecordingMissingV2 missing; int n=0; bool replay=true;
             while(reader.ReadNext(out f,out payload,out missing)) {
@@ -728,6 +732,12 @@ internal static class Program
         try {badRec.Dispose();} catch(IOException) { }
         Check("recorder write failure is explicit and never reported as successful",failed && badRec.Failure!=null && badRec.WrittenFrames==0);
         broken.Dispose();
+        using(var gapOut=new MemoryStream()) using(var gapRecorder=new RawRecorderV2(gapOut,session,2)) {
+            FrameV2.TryParseFrame(Packet(0,0,4),256,out f,out payload);gapRecorder.Consume(f,c,0,0,payload.Span);
+            FrameV2.TryParseFrame(Packet(1,4,3,flags:1),256,out f,out payload);gapRecorder.Consume(f,c,4,0,payload.Span);
+            gapRecorder.Finish();RawRecorderSnapshotV2 g=gapRecorder.GetSnapshot();
+            Check("recorder snapshot distinguishes written explicit gaps",g.GridConserved && g.WrittenData==4 && g.WrittenGap==3 && g.QueuedGap==0 && g.QueueFrames==0);
+        }
         var invalidOutput=new GatedWriteStream(); var invalidRec=new RawRecorderV2(invalidOutput,session,2);
         FrameV2.TryParseFrame(Packet(0,0,4,num:2,epoch:1),256,out f,out payload); bool rejected=false;
         try {invalidRec.Consume(f,c,0,0,payload.Span);} catch(InvalidDataException) {rejected=true;}
@@ -820,11 +830,16 @@ internal static class Program
             {
                 FrameV2 f;ReadOnlyMemory<byte> p;FrameContinuityResult c=default(FrameContinuityResult);
                 FrameV2.TryParseFrame(Packet(0,0,4),256,out f,out p);store.TryPublish(f,c,p.Span);worker.NotifyPublished();
-                bool entered=sink.Entered.WaitOne(3000);
+                bool entered=sink.Entered.WaitOne(3000);RawConsumerProgressSnapshotV2 before;
+                bool beforeCommit=worker.Progress.TryRead(out before) && before.Frames==0 && before.Next==0 && before.GridConserved;
                 for(ulong seq=1;seq<=10;seq++) {FrameV2.TryParseFrame(Packet(seq,seq*4,4),256,out f,out p);store.TryPublish(f,c,p.Span);}
                 sink.Release.Set();worker.NotifyPublished();bool reached=SpinWait.SpinUntil(()=>worker.DeliveredFrames>=5 || worker.Failure!=null,3000);
                 bool expected;lock(sink.Seen)expected=sink.Seen.Count==5 && sink.Seen[0]==0 && sink.Seen[1]==7 && sink.Seen[2]==8 && sink.Seen[3]==9 && sink.Seen[4]==10;
                 Check("sequential consumer resumes at oldest retained frame, not latest",entered && reached && expected && worker.UnavailableSamples==24 && worker.Failure==null);
+                RawConsumerProgressSnapshotV2 after;var ranges=new RawConsumerSkipRangeV2[4];int count;ulong overwritten,total;
+                bool journal=worker.Progress.TryRead(out after) && after.GridConserved && after.Frames==5 && after.Data==20 && after.Unavailable==24 && after.Next==44 && after.SkipRanges==1 && after.LastSkip.First==4 && after.LastSkip.End==28 &&
+                    worker.Progress.TryCopyRanges(0,ranges,out count,out overwritten,out total) && count==1 && overwritten==0 && total==1 && ranges[0].Ordinal==1 && ranges[0].First==4 && ranges[0].End==28;
+                Check("consumer progress commits only after callback and records exact retained skip",beforeCommit && journal);
             }
         }
         using(var store=new RawSegmentStoreV2(4,32))
@@ -834,6 +849,81 @@ internal static class Program
             Check("oldest retained scan handles sparse sequences",store.TryFindOldestSequence(1,out seq)==SegmentReadResult.Read && seq==2 &&
                 store.TryFindOldestSequence(3,out seq)==SegmentReadResult.Read && seq==100 && store.TryFindOldestSequence(1000,out seq)==SegmentReadResult.NotRetained);
         }
+    }
+    private sealed class ThrowingDetachedConsumer : IRawDetachedConsumerV2
+    {
+        public void Consume(FrameV2 f,FrameContinuityResult c,ulong start,ulong count,ReadOnlySpan<byte> payload)
+        {throw new InvalidOperationException("injected consumer failure");}
+    }
+    private static void ConsumerIsolationProgressTests()
+    {
+        var request=new FrameRequestV2(3,1,104,3000000,1);var descriptor=new FrameSessionDescriptorV2(request,1,0,0,0);
+        using(var store=new RawSegmentStoreV2(8,32)) using(var stream=new MemoryStream()) using(var recorder=new RawRecorderV2(stream,descriptor,128))
+        {
+            var blocked=new DetachedTestConsumer();
+            using(var display=new RawDetachedConsumerV2(store,1,3,1,0,0,blocked,RawConsumerModeV2.Latest))
+            using(var recording=new RawDetachedConsumerV2(store,1,3,1,0,0,recorder,RawConsumerModeV2.Sequential))
+            {
+                bool ok=Publish(store,0)==SegmentPublishResult.Published;display.NotifyPublished();recording.NotifyPublished();
+                ok=blocked.Entered.WaitOne(3000) && ok;
+                for(ulong seq=1;seq<=64 && ok;seq++) {
+                    ok=Publish(store,seq)==SegmentPublishResult.Published;display.NotifyPublished();recording.NotifyPublished();
+                    ulong target=seq;ok=SpinWait.SpinUntil(()=>{ulong n;return (recording.TryGetLastDeliveredSequence(out n) && n>=target) || recording.Failure!=null;},3000) && recording.Failure==null && ok;
+                }
+                blocked.Release.Set();display.NotifyPublished();bool caught=SpinWait.SpinUntil(()=>display.DeliveredFrames>=2 || display.Failure!=null,3000);
+                bool stopped=display.Stop(3000) && recording.Stop(3000);recorder.Finish();
+                RawConsumerProgressSnapshotV2 d,r;RawRecorderSnapshotV2 file=recorder.GetSnapshot();
+                ok=ok && caught && stopped && display.Failure==null && recording.Failure==null &&
+                    display.Progress.TryRead(out d) && d.GridConserved && d.Data==8 && d.Unavailable==252 && d.LastSkip.First==4 && d.LastSkip.End==256 &&
+                    recording.Progress.TryRead(out r) && r.GridConserved && r.Data==260 && r.Unavailable==0 && r.SkipRanges==0 &&
+                    file.GridConserved && file.WrittenData==260 && file.DroppedData==0 && file.Unavailable==0 && file.QueueFrames==0;
+                Check("blocked latest display skips explicitly while sequential memory recorder keeps up",ok);
+            }
+        }
+        using(var store=new RawSegmentStoreV2(4,32)) using(var worker=new RawDetachedConsumerV2(store,1,3,1,0,0,new ThrowingDetachedConsumer()))
+        {
+            bool published=Publish(store,0)==SegmentPublishResult.Published;worker.NotifyPublished();
+            bool failed=SpinWait.SpinUntil(()=>worker.Failure!=null,3000);RawConsumerProgressSnapshotV2 s;
+            Check("failed consumer callback does not commit progress",published && failed && worker.Progress.TryRead(out s) && s.GridConserved && s.Frames==0 && s.Next==0);
+        }
+    }
+    private static void ConsumerProgressTests()
+    {
+        const ulong origin=9007199254741123UL;
+        var progress=new RawConsumerProgressV2(0,origin,4);bool ok=true;ulong next=origin,data=0,gap=0,unavailable=0;
+        FrameV2 frame=default(FrameV2);ReadOnlyMemory<byte> payload;
+        for(ulong seq=0;seq<10;seq++) {
+            ulong miss=seq+1;bool isGap=seq%3==0;
+            ok=ok && FrameV2.TryParseFrame(Packet(seq,next+miss,2,flags:(byte)(isGap?1:0)),256,out frame,out payload);
+            progress.Publish(frame,next,miss);next+=miss+2;unavailable+=miss;if(isGap)gap+=2;else data+=2;
+        }
+        RawConsumerProgressSnapshotV2 s;var ranges=new RawConsumerSkipRangeV2[2];int written;ulong overwritten,total;
+        ok=ok && progress.TryRead(out s) && s.GridConserved && s.First==origin && s.Next==next && s.Frames==10 && s.Data==data && s.ExplicitGap==gap && s.Unavailable==unavailable && s.SkipRanges==10 && s.LastSkip.Ordinal==10 && s.LastSkip.End==next-2;
+        ok=ok && progress.TryCopyRanges(0,ranges,out written,out overwritten,out total) && written==2 && overwritten==6 && total==10 && ranges[0].Ordinal==7 && ranges[1].Ordinal==8;
+        ok=ok && progress.TryCopyRanges(8,ranges,out written,out overwritten,out total) && written==2 && overwritten==0 && total==10 && ranges[0].Ordinal==9 && ranges[1].Ordinal==10;
+        ok=ok && progress.TryCopyRanges(10,ranges,out written,out overwritten,out total) && written==0 && overwritten==0 && total==10 && !progress.TryCopyRanges(11,ranges,out written,out overwritten,out total);
+        FrameV2.TryParseFrame(Packet(10,next,2),256,out frame,out payload);bool rejected=false;
+        try {progress.Publish(frame,next-1,0);}catch(InvalidDataException){rejected=true;}
+        ok=ok && rejected && progress.TryRead(out s) && s.Next==next && s.GridConserved;
+        Check("consumer progress conserves grid and bounded journal reports overwritten ranges",ok);
+
+        var concurrent=new RawConsumerProgressV2(0,origin,16);Exception error=null;const int iterations=20000;
+        var thread=new Thread(delegate() {
+            try {for(ulong seq=0;seq<iterations;seq++) {FrameV2 f;ReadOnlyMemory<byte> p;ulong start=origin+seq*3;
+                if(!FrameV2.TryParseFrame(Packet(seq,start+1,2,flags:(byte)(seq%2==0?1:0)),256,out f,out p))throw new Exception("bad fixture");
+                concurrent.Publish(f,start,1);
+            }} catch(Exception e){error=e;}
+        });thread.Start();bool consistent=true;long reads=0;var copy=new RawConsumerSkipRangeV2[16];
+        do {
+            if(concurrent.TryRead(out s)) {reads++;if(!s.GridConserved || s.Next!=origin+3*s.Frames || s.SkipRanges!=s.Frames ||
+                (s.SkipRanges!=0 && (s.LastSkip.Ordinal!=s.SkipRanges || s.LastSkip.End>s.Next || s.LastSkip.End-s.LastSkip.First!=1)))consistent=false;}
+            if(concurrent.TryCopyRanges(0,copy,out written,out overwritten,out total)) {
+                ulong first=total>16?total-15:1;if(overwritten!=(total>16?total-16:0))consistent=false;
+                for(int i=0;i<written;i++)if(copy[i].Ordinal!=first+(ulong)i || copy[i].First!=origin+(copy[i].Ordinal-1)*3 || copy[i].End!=copy[i].First+1)consistent=false;
+            }
+        } while(thread.IsAlive);
+        bool joined=thread.Join(3000);bool done=concurrent.TryRead(out s) && s.Frames==iterations && s.GridConserved && s.Unavailable==iterations;
+        Check("consumer progress and bounded range journal stay coherent under concurrent reads",joined && error==null && consistent && reads>0 && done);
     }
     private static void OldestScanBusyTests()
     {
@@ -1083,6 +1173,7 @@ internal static class Program
             using(var serial=new RawReducedStoreV2(desc,4,per*channels*width,per,1))
             {
                 var ledger=desc.CreateLedger();var a=new RawReducedDisplayV2(mask,64);var b=new RawReducedDisplayV2(mask,64);
+                byte[] exchange=new byte[per*channels*width];
                 for(int seq=0;seq<frames && good;seq++)
                 {
                     bool gap=seq%17==4;var bytes=Packet((ulong)seq,(ulong)(seq*per),per,mask,width,gap?(byte)1:(byte)0,num:50000);
@@ -1094,7 +1185,11 @@ internal static class Program
                     }
                     FrameV2 f;ReadOnlyMemory<byte> p;FrameContinuityResult c;
                     if(!FrameV2.TryParseFrame(bytes,bytes.Length,out f,out p) || !ledger.TryAccept(f,out c)){good=false;break;}
-                    parallel.Consume(f,c,f.FirstSample,0,p.Span);serial.Consume(f,c,f.FirstSample,0,p.Span);
+                    p.Span.CopyTo(exchange);byte[] previous=exchange;
+                    parallel.ConsumeOwned(f,c,f.FirstSample,0,ref exchange,p.Length);
+                    good=good && !ReferenceEquals(previous,exchange) && exchange.Length==per*channels*width;
+                    Array.Fill(exchange,(byte)0xA5);
+                    serial.Consume(f,c,f.FirstSample,0,p.Span);
                     ulong first=seq>=3?(ulong)(seq-3):0,grid=first*per,end=(ulong)(seq+1)*per;
                     if(!parallel.TryBuild(a,first,(ulong)seq,grid,end,64) || !serial.TryBuild(b,first,(ulong)seq,grid,end,64)){good=false;break;}
                     for(int ch=0;ch<channels && good;ch++)for(int i=0;i<a.Count;i++)
@@ -1106,9 +1201,11 @@ internal static class Program
                 good=good && parallel.ReducedFrames==frames && parallel.EvictedFrames==frames-4;
             }
         }
-        Check("persistent parallel channel reducers match serial across sparse masks, gaps, widths and slot reuse",good);
+        Check("owned-buffer parallel reducers match copied serial across sparse masks, gaps, widths and slot reuse",good);
     }
     private static void ConcurrentReducedStoreTests()
+    {ConcurrentReducedStoreCase(false);ConcurrentReducedStoreCase(true);}
+    private static void ConcurrentReducedStoreCase(bool transfer)
     {
         const int per=64,n=4000,slots=8;
         var desc=new FrameSessionDescriptorV2(new FrameRequestV2(3,1,72+per*2,3000000,1),1,0,0,0);
@@ -1118,7 +1215,10 @@ internal static class Program
             var writer=new Thread(()=>{try {
                 var source=new SyntheticFrameSourceV2(1,0,0,(ulong)(n*per),per,3,1,3000000,1);var ledger=desc.CreateLedger();
                 FrameV2 f;ReadOnlyMemory<byte> payload;FrameContinuityResult c;
-                while(source.ReadNext(out f,out payload)) {if(!ledger.TryAccept(f,out c))throw new Exception("ledger");reduced.Consume(f,c,f.FirstSample,0,payload.Span);Thread.Yield();}
+                byte[] owned=new byte[per*2];
+                while(source.ReadNext(out f,out payload)) {if(!ledger.TryAccept(f,out c))throw new Exception("ledger");
+                    if(transfer) {payload.Span.CopyTo(owned);byte[] old=owned;reduced.ConsumeOwned(f,c,f.FirstSample,0,ref owned,payload.Length);if(ReferenceEquals(old,owned))throw new Exception("buffer not transferred");Array.Fill(owned,(byte)0x5A);}
+                    else reduced.Consume(f,c,f.FirstSample,0,payload.Span);Thread.Yield();}
             } catch(Exception ex){Interlocked.CompareExchange(ref error,ex,null);}finally{done.Set();}});
             ThreadStart action=delegate {try {
                 var output=new RawReducedDisplayV2(3,32);int tail=0;
@@ -1139,8 +1239,56 @@ internal static class Program
             }catch(Exception ex){Interlocked.CompareExchange(ref error,ex,null);}};
             var a=new Thread(action);var bThread=new Thread(action);writer.Start();a.Start();bThread.Start();
             bool joined=writer.Join(15000) && a.Join(15000) && bThread.Join(15000);
-            Check("concurrent readers and reducer never mix reduced slot generations",joined && error==null && checks>=100 && reduced.ReducedFrames==n);
+            Check("concurrent readers and "+(transfer?"transferred-buffer":"copied")+" reducer never mix reduced slot generations",joined && error==null && checks>=100 && reduced.ReducedFrames==n);
             done.Dispose();
+        }
+    }
+    private sealed class InvalidBufferConsumer : IRawDetachedBufferConsumerV2
+    {
+        public bool AcceptsBufferCapacity(int capacity) {return true;}
+        public void ConsumeOwned(FrameV2 f,FrameContinuityResult c,ulong start,ulong missing,ref byte[] buffer,int length) { }
+        public void Consume(FrameV2 f,FrameContinuityResult c,ulong start,ulong missing,ReadOnlySpan<byte> payload) {throw new Exception("wrong path");}
+    }
+    private static void BufferTransferTests()
+    {
+        var desc=new FrameSessionDescriptorV2(new FrameRequestV2(3,1,200,3000000,1),1,0,0,0);
+        using(var reduced=new RawReducedStoreV2(desc,4,256,64,2)) using(var store=new RawSegmentStoreV2(4,128))
+        using(var worker=new RawDetachedConsumerV2(store,1,3,1,0,0,reduced,RawConsumerModeV2.Sequential))
+        {
+            bool copyFallback=!worker.UsesOwnedBufferTransfer && Publish(store,0)==SegmentPublishResult.Published;worker.NotifyPublished();
+            bool done=SpinWait.SpinUntil(()=>worker.DeliveredFrames==1 || worker.Failure!=null,3000);worker.Stop(3000);
+            var display=new RawReducedDisplayV2(3,4);
+            Check("incompatible detached buffer capacities fall back to copied reduction",copyFallback && done && worker.Failure==null && reduced.TryBuild(display,0,0,0,4,4) && display.Count==4);
+        }
+        using(var reduced=new RawReducedStoreV2(desc,4,128,64,1))
+        {
+            byte[] wrong=new byte[127];bool rejected=false;FrameV2 f;ReadOnlyMemory<byte> p;
+            FrameV2.TryParseFrame(Packet(0,0,4),200,out f,out p);
+            try {reduced.ConsumeOwned(f,default(FrameContinuityResult),0,0,ref wrong,8);}catch(ArgumentException){rejected=true;}
+            Check("owned reducer rejects wrong-size buffer before publication",rejected && reduced.ReducedFrames==0 && wrong.Length==127);
+        }
+        using(var store=new RawSegmentStoreV2(4,128)) using(var worker=new RawDetachedConsumerV2(store,1,3,1,0,0,new InvalidBufferConsumer()))
+        {
+            bool transfer=worker.UsesOwnedBufferTransfer && Publish(store,0)==SegmentPublishResult.Published;worker.NotifyPublished();
+            bool failed=SpinWait.SpinUntil(()=>worker.Failure!=null,3000);RawConsumerProgressSnapshotV2 p;
+            Check("invalid buffer ownership handoff faults without committing progress",transfer && failed && worker.Failure is InvalidOperationException && worker.Progress.TryRead(out p) && p.Frames==0);
+        }
+    }
+    private static void OwnedBufferAllocationTests()
+    {
+        const int warm=200,measured=1000,per=64;
+        var desc=new FrameSessionDescriptorV2(new FrameRequestV2(3,1,72+per*2,3000000,1),1,0,0,0);
+        var frames=new FrameV2[warm+measured];ReadOnlyMemory<byte> ignored;
+        for(int i=0;i<frames.Length;i++)FrameV2.TryParseFrame(Packet((ulong)i,(ulong)(i*per),per),72+per*2,out frames[i],out ignored);
+        var data=new byte[per*2];for(int i=0;i<data.Length;i++)data[i]=(byte)i;
+        using(var reducer=new RawReducedStoreV2(desc,4,data.Length,per,1))
+        {
+            byte[] owned=new byte[data.Length];FrameContinuityResult c=default(FrameContinuityResult);
+            for(int i=0;i<warm;i++){data.AsSpan().CopyTo(owned);reducer.ConsumeOwned(frames[i],c,frames[i].FirstSample,0,ref owned,data.Length);}
+            long before=GC.GetAllocatedBytesForCurrentThread();
+            for(int i=warm;i<frames.Length;i++){data.AsSpan().CopyTo(owned);reducer.ConsumeOwned(frames[i],c,frames[i].FirstSample,0,ref owned,data.Length);}
+            long allocated=GC.GetAllocatedBytesForCurrentThread()-before;
+            Check("warmed owned-buffer single-worker reduction allocates zero on the calling thread",allocated==0 && reducer.ReducedFrames==frames.Length);
         }
     }
     private static void PacedSourceTests()
@@ -1170,7 +1318,7 @@ internal static class Program
                 var recorder=session.AddRecorder(data,16);session.Start();
                 bool ended=SpinWait.SpinUntil(()=>session.State!=RawSessionStateV2.Running,3000);bool drained=session.StopAndDrain(3000);
                 if(drained)session.FinishRecorders();var display=new RawReducedDisplayV2(3,5);
-                ok=ended && drained && worker.Failure==null && recorder.Failure==null && reduced.ReducedFrames==5 &&
+                ok=ended && drained && worker.UsesOwnedBufferTransfer && worker.Failure==null && recorder.Failure==null && reduced.ReducedFrames==5 &&
                     reduced.TryBuild(display,0,4,0,160,5) && display.Buckets[0][2].HasGap && !display.Buckets[0][2].HasData &&
                     session.Ledger.DataSamples==128 && session.Ledger.ExplicitGapSamples==32 && !session.Ledger.Finished;
                 if(ok) {var reader=new RawRecordingReaderV2(new MemoryStream(data.ToArray()),200);FrameV2 f;ReadOnlyMemory<byte> payload;RawRecordingMissingV2 missing;int n=0;
@@ -1451,7 +1599,7 @@ internal static class Program
     }
     private static int Main(string[] args)
     {
-        CodecTests(); LedgerTests(); PropertyTests(); StreamTests(); SegmentTests(); ReducerTests(); EnvelopeIndexTests(); CursorTests(); PipelineTests(); SyntheticSourceTests(); DirectPipelineTests(); IngressTests(); LoopbackTest(); DirectLoopbackTest(); NegotiationTests(); RecorderTests(); WindowQueryTests(); DetachedConsumerTests(); SequentialRecoveryTests(); OldestScanBusyTests(); SessionRunnerTests(); DisplayFrameTests(); DatagramSourceTests(); UdpLoopbackTests(); CapacityTests(); AcquisitionSessionTests(); PersistentReductionTests(); ParallelReductionTests(); ConcurrentReducedStoreTests(); PacedSourceTests(); TcpComposedSessionTests(); LiveLedgerTests(); RecordingSourceTests(); SourceMaximumTests(); Reduction16Tests(); SampleWindowFftTests(); HistoryWindowTests(); PeriodicSourceTests(); RawCycleTests(); PhaseAndNumericCursorTests();
+        CodecTests(); LedgerTests(); PropertyTests(); StreamTests(); SegmentTests(); ReducerTests(); EnvelopeIndexTests(); CursorTests(); PipelineTests(); SyntheticSourceTests(); DirectPipelineTests(); IngressTests(); LoopbackTest(); DirectLoopbackTest(); NegotiationTests(); RecorderTests(); WindowQueryTests(); DetachedConsumerTests(); SequentialRecoveryTests(); ConsumerIsolationProgressTests(); ConsumerProgressTests(); OldestScanBusyTests(); SessionRunnerTests(); DisplayFrameTests(); DatagramSourceTests(); UdpLoopbackTests(); CapacityTests(); AcquisitionSessionTests(); PersistentReductionTests(); ParallelReductionTests(); ConcurrentReducedStoreTests(); BufferTransferTests(); OwnedBufferAllocationTests(); PacedSourceTests(); TcpComposedSessionTests(); LiveLedgerTests(); RecordingSourceTests(); SourceMaximumTests(); Reduction16Tests(); SampleWindowFftTests(); HistoryWindowTests(); PeriodicSourceTests(); RawCycleTests(); PhaseAndNumericCursorTests();
         if (args.Length > 0)
         {
             FrameV2 frame; ReadOnlyMemory<byte> payload, plane;

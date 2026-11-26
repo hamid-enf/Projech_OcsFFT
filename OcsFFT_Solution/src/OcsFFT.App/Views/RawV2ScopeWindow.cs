@@ -28,7 +28,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly ComboBox _mode=new ComboBox(),_format=new ComboBox(),_math=new ComboBox();
         private readonly TextBox _address=new TextBox(),_port=new TextBox(),_rate=new TextBox(),_history=new TextBox(),_span=new TextBox(),_cursorA=new TextBox(),_cursorB=new TextBox();
         private readonly CheckBox _record=new CheckBox(),_fftEnable=new CheckBox(),_cycleEnable=new CheckBox(),_xyEnable=new CheckBox(),_phaseEnable=new CheckBox(),_cursorEnable=new CheckBox(),_triggerEnable=new CheckBox();
-        private readonly Button _start=new Button(),_stop=new Button(),_copy=new Button();
+        private readonly Button _start=new Button(),_stop=new Button(),_copy=new Button(),_copyLoss=new Button();
         private readonly TextBlock _status=new TextBlock();
         private readonly DispatcherTimer _timer;
         private Session _session;
@@ -106,6 +106,8 @@ namespace Enf.OcsFFT.App.Views
             _copy.Content="Copy status";_copy.Margin=new Thickness(6,0,0,0);_copy.Padding=new Thickness(8,2,8,2);
             _copy.Click+=delegate {try {Clipboard.SetText(_status.Text ?? "");}catch(Exception ex) {_status.Text+=" · clipboard unavailable: "+ex.Message;}};
             controls.Children.Add(_copy);
+            _copyLoss.Content="Copy reducer ranges";_copyLoss.Margin=new Thickness(6,0,0,0);_copyLoss.Padding=new Thickness(8,2,8,2);
+            _copyLoss.Click+=OnCopyReducerRanges;controls.Children.Add(_copyLoss);
             _status.TextWrapping=TextWrapping.Wrap;_status.Margin=new Thickness(0,8,0,0);
             _status.Text="Experimental ENF2 only · TCP requires an EN2N peer; current board firmware does not provide one. No recording unless selected. Raw codes, not volts.";
             DockPanel.SetDock(_status,Dock.Bottom);root.Children.Add(_status);
@@ -130,7 +132,8 @@ namespace Enf.OcsFFT.App.Views
                 int segmentBytes=tcp?TcpSegmentBytes:SyntheticSegmentBytes,segments=tcp?TcpSegments:SyntheticSegments;
                 state.Capacity=RawCapacityBenchmarkV2.Run(segmentBytes,1000,width).Describe(checked((long)rate*2*width))+
                     "\nRuntime: "+System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription+" · OS: "+System.Runtime.InteropServices.RuntimeInformation.OSDescription+
-                    " · process: "+System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture+" · logical processors: "+Environment.ProcessorCount;
+                    " · process: "+System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture+" · logical processors: "+Environment.ProcessorCount+
+                    " · CPU identifier: "+(Environment.GetEnvironmentVariable("PROCESSOR_IDENTIFIER") ?? "unavailable");
                 var request=new FrameRequestV2(3,width,(uint)(segmentBytes+FrameV2.HeaderSize),rate,1);
                 if(tcp)state.Acquisition=RawAcquisitionSessionV2.ConnectTcp(address,port,request,segments,segmentBytes,5000);
                 else
@@ -161,6 +164,25 @@ namespace Enf.OcsFFT.App.Views
                 try {if(state.Acquisition!=null)state.Acquisition.Dispose();} finally {if(state.Reduced!=null)state.Reduced.Dispose();if(state.Synthetic!=null)state.Synthetic.Dispose();if(state.File!=null)state.File.Dispose();}
                 throw;
             }
+        }
+        private void OnCopyReducerRanges(object sender,RoutedEventArgs e)
+        {
+            Session s=_session;
+            if(s==null || _stopping) {_status.Text="No active reducer journal to copy.";return;}
+            try
+            {
+                var ranges=new RawConsumerSkipRangeV2[s.ReducerWorker.Progress.RangeCapacity];
+                int count;ulong overwritten,total;
+                if(!s.ReducerWorker.Progress.TryCopyRanges(0,ranges,out count,out overwritten,out total))
+                { _status.Text="Reducer journal busy; try Copy reducer ranges again.";return; }
+                var text=new System.Text.StringBuilder();
+                text.AppendLine("ENF2 reducer unavailable ranges on common sample grid (not classified by cause)");
+                text.Append("Total ranges: ").Append(total).Append("; older journal records overwritten: ").Append(overwritten).AppendLine();
+                for(int i=0;i<count;i++)text.Append('#').Append(ranges[i].Ordinal).Append(" [").Append(ranges[i].First).Append(", ").Append(ranges[i].End).AppendLine(")");
+                text.AppendLine("Source tail unknown; this journal does not prove recording or physical acquisition completeness.");
+                Clipboard.SetText(text.ToString());
+            }
+            catch(Exception ex) {_status.Text="Could not copy reducer ranges: "+ex.Message;}
         }
         private async void OnStart(object sender,RoutedEventArgs e)
         {
@@ -356,9 +378,26 @@ namespace Enf.OcsFFT.App.Views
                         s.MetricsData=ledger.Data;s.MetricsAt=now;
                     }
                 }
+                RawConsumerProgressSnapshotV2 consumer;
+                string consumerText;
+                if(s.ReducerWorker.Progress.TryRead(out consumer))
+                {
+                    consumerText=" · reducer transfer "+(s.ReducerWorker.UsesOwnedBufferTransfer?"owned buffer exchange":"payload copy")+" · reducer grid data/ch "+consumer.Data+" / explicit gap "+consumer.ExplicitGap+" / unavailable "+consumer.Unavailable+
+                        " · unavailable ranges "+consumer.SkipRanges+" (source gap or eviction/skip) · reducer grid conserved "+(consumer.GridConserved?"yes":"NO");
+                    if(consumer.SkipRanges!=0)consumerText+=" · latest unavailable ["+consumer.LastSkip.First+", "+consumer.LastSkip.End+")";
+                }
+                else consumerText=" · reducer progress snapshot busy";
+                string recordText=" · recording off";
+                if(s.Recorder!=null)
+                {
+                    RawRecorderSnapshotV2 r=s.Recorder.GetSnapshot();
+                    recordText=" · recorder stream-written data/gap per ch "+r.WrittenData+"/"+r.WrittenGap+" · queued data/gap "+r.QueuedData+"/"+r.QueuedGap+
+                        " · record dropped data/gap "+r.DroppedData+"/"+r.DroppedGap+" · record unavailable "+r.Unavailable+
+                        " · recorder observed grid conserved "+(r.GridConserved?"yes":"NO")+" (not disk durability)";
+                }
                 _status.Text="EXPERIMENTAL · "+(s.Tcp?"TCP peer identity unverified (may be synthetic)":"periodic synthetic render load, not ADC")+" · "+s.Acquisition.State+ledgerText+" · produced unknown · reduced frames "+s.Reduced.ReducedFrames+
                     " · reducer unavailable grid samples "+s.Reduced.UnavailableGridSamples+" · store evictions "+s.Acquisition.Store.EvictedSegments+
-                    (s.Recorder!=null ? " · record data dropped "+s.Recorder.DroppedDataSamples+" · record gap dropped "+s.Recorder.DroppedGapSamples+" · record unavailable "+s.Recorder.UnavailableSamples : " · recording off")+
+                    consumerText+recordText+
                     " · source tail unverified · raw codes / "+(s.Width==1?"32":"8192")+
                     (result.Ok ? " · visible G ["+result.First+", "+result.End+") · requested history offset "+offsetMs+" ms · actual offset "+(result.LiveEnd-result.End)+" samples/ch" : (result.HistoryUnavailable ? " · requested history no longer retained" : (result.TriggerUnavailable ? " · recent CH0 rising-zero trigger unavailable (1024-sample search)" : " · no display window")))+
                     (result.WindowCapped ? " · requested window capped at 2147483647 samples" : "")+
