@@ -19,3 +19,9 @@ real WPF chart or validate throughput.
 
 The probe also selects unavailable history and invalid input and checks that
 the native chart stubs are cleared rather than displaying stale samples.
+
+The probe exercises the standalone synthetic TCP peer via real loopback
+sockets into the actual window session for both sample widths, checking raw
+counter codes and display. Its WPF side is still stubbed. Separately,
+`tools/Enf2SyntheticPeer/run_linux.py` executes the actual peer as a subprocess
+and checks handshake, frame bytes and rejection of an excessive rate.

@@ -41,6 +41,7 @@ namespace Enf.OcsFFT.App.Views
             public FileStream File;
             public string Capacity;
             public byte Width;
+            public bool Tcp;
             public RawSampleWindowV2 Samples;
             public RawFftAnalyzerV2 Fft;
         }
@@ -95,7 +96,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 // Bounded warmup/microbenchmark on the worker before START.
                 // It does not certify TCP, rendering, recorder or the system.
-                state.Width=width;
+                state.Width=width;state.Tcp=tcp;
                 state.Capacity=RawCapacityBenchmarkV2.Run(SegmentBytes,1000,width).Describe(checked((long)rate*2*width));
                 var request=new FrameRequestV2(3,width,SegmentBytes+FrameV2.HeaderSize,rate,1);
                 if(tcp)state.Acquisition=RawAcquisitionSessionV2.ConnectTcp(address,port,request,Segments,SegmentBytes,5000);
@@ -240,7 +241,7 @@ namespace Enf.OcsFFT.App.Views
                 RawLedgerSnapshotV2 ledger;string ledgerText=s.Acquisition.LiveLedger.TryRead(out ledger)
                     ? " · ingested data "+ledger.Data+" · observed G gaps "+(ledger.ImplicitGap+ledger.ExplicitGap)+" · missing seq "+ledger.MissingSequences+" · observed grid conserved "+(ledger.GridConserved?"yes":"NO")
                     : " · ledger snapshot busy";
-                _status.Text="EXPERIMENTAL · "+s.Acquisition.State+ledgerText+" · produced unknown · reduced frames "+s.Reduced.ReducedFrames+
+                _status.Text="EXPERIMENTAL · "+(s.Tcp?"TCP peer identity unverified (may be synthetic)":"synthetic source, not ADC")+" · "+s.Acquisition.State+ledgerText+" · produced unknown · reduced frames "+s.Reduced.ReducedFrames+
                     " · reducer unavailable grid samples "+s.Reduced.UnavailableGridSamples+" · store evictions "+s.Acquisition.Store.EvictedSegments+
                     (s.Recorder!=null ? " · record data dropped "+s.Recorder.DroppedDataSamples+" · record gap dropped "+s.Recorder.DroppedGapSamples+" · record unavailable "+s.Recorder.UnavailableSamples : " · recording off")+
                     " · source tail unverified · raw codes / "+(s.Width==1?"32":"8192")+

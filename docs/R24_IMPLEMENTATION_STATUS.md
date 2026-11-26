@@ -286,3 +286,24 @@ FFT refuses incomplete raw windows. Concurrent eviction can still occur after
 the bounds snapshot; the existing query marks missing buckets rather than
 fabricating values. Tests include large 64-bit grid indices and fake-WPF
 unavailable-history behavior; this is not full product navigation.
+
+### Runnable TCP connection test (synthetic, not the board)
+
+`tools/Enf2SyntheticPeer` is a standalone loopback-only EN2N/ENF2 TCP server
+for the experimental window. It supplies deterministic counter-coded int8 or
+int16 data at up to 1 MS/s/ch and creates no files. It enables a real socket
+connection from the GUI for a software integration check; it does not use or
+simulate an ADC or claim the R24 performance gates. TCP peer identity is not
+authenticated, so the window labels all TCP sources unverified. The peer has
+no terminal witness and handles client disconnect by ending its one session.
+
+The checked-in Cube `.ioc` describes only MDMA Channel0; it is reserved and
+cannot be reassigned. The actual generated Cube `mdma.c`, interrupt routing,
+Ethernet driver and lwIP configuration are not in this repository. Existing
+board ADC buffers are unsigned, right-aligned halfwords, while ENF2 currently
+specifies signed raw samples; the board status path also documents clock-based
+lap inference. These facts are not proof of exact physical G, immutable
+zero-copy TCP payload ownership or hardware-side signed encoding. A genuine
+ADC-to-ENF2 peer must resolve those points with the actual board sources and
+measured behavior before the adapter can be wired safely. The synthetic TCP
+peer is not that integration.

@@ -12,7 +12,7 @@ with tempfile.TemporaryDirectory(prefix='raw-window-') as d:
  cmd=[str(a.dotnet),str(a.csc),'-nologo','-nostdlib+','-unsafe','-langversion:7.3','-target:exe','-out:'+str(exe)]
  cmd+=['-r:'+str(r) for r in refs if r.name!='mscorlib.dll']
  cmd += [str(p) for p in sorted((root/'OcsFFT_Solution/src/OcsFFT.Core/Acquisition/V2').glob('*.cs'))]
- cmd += [str(root/x) for x in ('OcsFFT_Solution/src/OcsFFT.Core/Acquisition/SimdEnvelopePyramid.cs','OcsFFT_Solution/src/OcsFFT.Core/Fft/FftEngine.cs','OcsFFT_Solution/src/OcsFFT.App/Views/RawV2ScopeWindow.cs','tools/FrameV2Probe/NativeMemoryNet31Shim.cs.txt','tools/FrameV2Probe/PyramidDependenciesNet31Shim.cs.txt','tools/RawV2ScopeProbe/WpfStubs.cs','tools/RawV2ScopeProbe/Program.cs')]
+ cmd += [str(root/x) for x in ('OcsFFT_Solution/src/OcsFFT.Core/Acquisition/SimdEnvelopePyramid.cs','OcsFFT_Solution/src/OcsFFT.Core/Fft/FftEngine.cs','OcsFFT_Solution/src/OcsFFT.App/Views/RawV2ScopeWindow.cs','tools/FrameV2Probe/NativeMemoryNet31Shim.cs.txt','tools/FrameV2Probe/PyramidDependenciesNet31Shim.cs.txt','tools/RawV2ScopeProbe/WpfStubs.cs','tools/Enf2SyntheticPeer/SyntheticTcpPeer.cs','tools/RawV2ScopeProbe/Program.cs')]
  subprocess.run(cmd,check=True)
  (d/'probe.runtimeconfig.json').write_text(json.dumps({'runtimeOptions':{'tfm':'netcoreapp3.1','framework':{'name':'Microsoft.NETCore.App','version':'3.1.2'}}}))
  subprocess.run([str(a.dotnet),str(exe)],check=True)
