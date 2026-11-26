@@ -7,13 +7,13 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
 {
     public readonly struct RawRecorderSnapshotV2
     {
-        public readonly ulong First,Next,WrittenData,WrittenGap,QueuedData,QueuedGap,DroppedData,DroppedGap,Unavailable,WrittenFrames;
+        public readonly ulong First,Next,WrittenData,WrittenGap,QueuedData,QueuedGap,DroppedData,DroppedGap,Unavailable,WrittenFrames,OwnedEnqueued,CopiedEnqueued;
         public readonly int QueueFrames;
         public readonly bool Closing,Failed;
         public RawRecorderSnapshotV2(ulong first,ulong next,ulong writtenData,ulong writtenGap,ulong queuedData,ulong queuedGap,
-            ulong droppedData,ulong droppedGap,ulong unavailable,ulong writtenFrames,int queueFrames,bool closing,bool failed)
+            ulong droppedData,ulong droppedGap,ulong unavailable,ulong writtenFrames,ulong ownedEnqueued,ulong copiedEnqueued,int queueFrames,bool closing,bool failed)
         {First=first;Next=next;WrittenData=writtenData;WrittenGap=writtenGap;QueuedData=queuedData;QueuedGap=queuedGap;
-         DroppedData=droppedData;DroppedGap=droppedGap;Unavailable=unavailable;WrittenFrames=writtenFrames;QueueFrames=queueFrames;Closing=closing;Failed=failed;}
+         DroppedData=droppedData;DroppedGap=droppedGap;Unavailable=unavailable;WrittenFrames=writtenFrames;OwnedEnqueued=ownedEnqueued;CopiedEnqueued=copiedEnqueued;QueueFrames=queueFrames;Closing=closing;Failed=failed;}
         private static bool Add(ref ulong total,ulong n) {if(total>ulong.MaxValue-n)return false;total+=n;return true;}
         public bool GridConserved
         {
@@ -31,8 +31,10 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
     /// caller supplies an already-open writable stream; this class never chooses
     /// a path or creates a file. It writes raw ENF2 frames and separately
     /// accounts unavailable input, dropped data and dropped explicit-gap frames.
-    /// A short producer lock and copy into fixed preallocated buffers are used;
-    /// this is not a zero-copy ingest, disk throughput or crash-durability claim.
+    /// A compatible detached worker exchanges a preallocated payload buffer
+    /// with each queue slot; other callers copy into the bounded queue. The raw
+    /// store-to-worker copy remains. This is not a zero-copy ingest, disk
+    /// throughput or crash-durability claim.
     ///
     /// One cursor thread calls Consume, one private writer owns the stream.
     /// Full buffers drop *recording only*, never block acquisition; exact loss
@@ -41,19 +43,25 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
     /// No footer asserts physical source completeness. Dispose does not close the
     /// caller's stream. Format and recovery limitations: FRAME_V2_CONTRACT.md.
     /// </summary>
-    public sealed class RawRecorderV2 : IRawCursorConsumerV2, IRawDetachedConsumerV2, IDisposable
+    public sealed class RawRecorderV2 : IRawCursorConsumerV2, IRawDetachedBufferConsumerV2, IDisposable
     {
         private sealed class Slot
         {
-            public readonly byte[] Bytes;
-            public readonly byte[] Prefix=new byte[56];
-            public int Length;
+            // Prefix and header are contiguous on disk; payload remains a
+            // separately owned buffer so the worker can exchange it with us.
+            public readonly byte[] Control=new byte[56+FrameV2.HeaderSize];
+            public byte[] Payload;
+            public int PayloadLength;
             public uint Samples;
             public bool Gap;
-            public Slot(int capacity) { Bytes=new byte[capacity]; }
+            public Slot(int capacity) { Payload=new byte[capacity]; }
         }
         private readonly object _gate=new object();
         private readonly Slot[] _slots;
+        // Full-queue exchanges still must return a distinct owned buffer to the
+        // detached worker, even though the incoming frame is counted as lost.
+        private byte[] _discardBuffer;
+        private readonly int _payloadCapacity;
         private readonly AutoResetEvent _signal;
         private readonly Thread _writer;
         private readonly Stream _stream;
@@ -64,9 +72,9 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
         private bool _closing, _joined;
         private Exception _failure;
         private ulong _nextInput, _pendingFrom, _pendingDroppedData, _pendingDroppedGap, _pendingUnavailable;
-        private ulong _droppedData, _droppedGap, _unavailable, _writtenData, _writtenGap, _writtenFrames, _queuedData, _queuedGap;
+        private ulong _droppedData, _droppedGap, _unavailable, _writtenData, _writtenGap, _writtenFrames, _queuedData, _queuedGap, _ownedEnqueued, _copiedEnqueued;
 
-        public RawRecorderV2(Stream output, FrameSessionDescriptorV2 session, int queueSlots)
+        public RawRecorderV2(Stream output, FrameSessionDescriptorV2 session, int queueSlots, int payloadCapacity=0)
         {
             if(output==null) throw new ArgumentNullException("output");
             if(!output.CanWrite) throw new ArgumentException("Output must be writable.","output");
@@ -78,7 +86,12 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
             if(!FrameNegotiationV2.TryWriteResponse(_archiveHeader.AsSpan(8,72),session.Request,session.StreamId,session.FirstSequence,session.FirstSample,session.RateEpoch))
                 throw new ArgumentException("Invalid descriptor.","session");
             _stream=output; _session=session; _inputLedger=session.CreateLedger(); _nextInput=session.FirstSample; _pendingFrom=session.FirstSample;
-            _slots=new Slot[queueSlots]; for(int i=0;i<queueSlots;i++) _slots[i]=new Slot((int)session.Request.MaxFrameBytes);
+            int minimum=(int)session.Request.MaxFrameBytes-FrameV2.HeaderSize;
+            if(payloadCapacity==0)payloadCapacity=minimum;
+            if(payloadCapacity<minimum)throw new ArgumentOutOfRangeException("payloadCapacity");
+            _payloadCapacity=payloadCapacity;
+            _slots=new Slot[queueSlots]; for(int i=0;i<queueSlots;i++) _slots[i]=new Slot(payloadCapacity);
+            _discardBuffer=new byte[payloadCapacity];
             _signal=new AutoResetEvent(false);
             _writer=new Thread(WriterLoop) { IsBackground=true, Name="ENF2 raw recorder" };
             try { _writer.Start(); } catch { _signal.Dispose(); throw; }
@@ -96,11 +109,11 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
         public RawRecorderSnapshotV2 GetSnapshot()
         {
             lock(_gate) return new RawRecorderSnapshotV2(_session.FirstSample,_nextInput,_writtenData,_writtenGap,_queuedData,_queuedGap,
-                _droppedData,_droppedGap,_unavailable,_writtenFrames,_count,_closing,_failure!=null);
+                _droppedData,_droppedGap,_unavailable,_writtenFrames,_ownedEnqueued,_copiedEnqueued,_count,_closing,_failure!=null);
         }
         private static void Prefix(byte[] target, bool footer, int frameBytes, ulong start, ulong end, ulong data, ulong gaps, ulong unavailable)
         {
-            Array.Clear(target,0,target.Length);
+            Array.Clear(target,0,56);
             target[0]=(byte)'R'; target[1]=(byte)'3'; target[2]=(byte)(footer?'E':'F'); target[3]=(byte)(footer?'N':'R');
             BinaryPrimitives.WriteUInt32LittleEndian(target.AsSpan(4), (uint)frameBytes);
             BinaryPrimitives.WriteUInt64LittleEndian(target.AsSpan(8),start);
@@ -109,15 +122,25 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
             BinaryPrimitives.WriteUInt64LittleEndian(target.AsSpan(32),gaps);
             BinaryPrimitives.WriteUInt64LittleEndian(target.AsSpan(40),unavailable);
         }
+        public bool AcceptsBufferCapacity(int capacity) {return capacity==_payloadCapacity;}
+        public void ConsumeOwned(FrameV2 frame,FrameContinuityResult continuity,ulong unavailableStart,ulong unavailableCount,ref byte[] buffer,int payloadLength)
+        {
+            try
+            {
+                if(buffer==null || !AcceptsBufferCapacity(buffer.Length) || payloadLength<0 || payloadLength>buffer.Length)
+                    throw new ArgumentException("Invalid owned recorder buffer.");
+                ConsumeCore(frame,unavailableStart,unavailableCount,new ReadOnlySpan<byte>(buffer,0,payloadLength),ref buffer);
+            }
+            catch(Exception ex) {Fail(ex);throw;}
+        }
         public void Consume(FrameV2 frame, FrameContinuityResult continuity, ulong unavailableStart, ulong unavailableCount, ReadOnlySpan<byte> payload)
         {
-            try { ConsumeCore(frame,unavailableStart,unavailableCount,payload); }
-            catch(Exception ex) {
-                lock(_gate) { if(!_closing) { _failure=ex; _closing=true; _signal.Set(); } }
-                throw;
-            }
+            try {byte[] noTransfer=null;ConsumeCore(frame,unavailableStart,unavailableCount,payload,ref noTransfer);}
+            catch(Exception ex) {Fail(ex);throw;}
         }
-        private void ConsumeCore(FrameV2 frame, ulong unavailableStart, ulong unavailableCount, ReadOnlySpan<byte> payload)
+        private void Fail(Exception ex)
+        {lock(_gate) {if(!_closing) {_failure=ex;_closing=true;_signal.Set();}}}
+        private void ConsumeCore(FrameV2 frame, ulong unavailableStart, ulong unavailableCount, ReadOnlySpan<byte> payload,ref byte[] owned)
         {
             lock(_gate)
             {
@@ -140,13 +163,15 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
                     if(frame.IsGap) { _droppedGap=checked(_droppedGap+frame.Count); _pendingDroppedGap=checked(_pendingDroppedGap+frame.Count); }
                     else { _droppedData=checked(_droppedData+frame.Count); _pendingDroppedData=checked(_pendingDroppedData+frame.Count); }
                     _pendingUnavailable=pendingUnavailable; _unavailable=newUnavailable; _nextInput=end;
+                    if(owned!=null) {byte[] previous=_discardBuffer;_discardBuffer=owned;owned=previous;}
                     return;
                 }
                 Slot slot=_slots[(_head+_count)%_slots.Length];
-                if(!frame.TryWriteHeader(slot.Bytes.AsSpan(0,FrameV2.HeaderSize))) throw new InvalidDataException("Invalid frame header.");
-                payload.CopyTo(slot.Bytes.AsSpan(FrameV2.HeaderSize));
-                Prefix(slot.Prefix,false,frame.FrameBytes,_pendingFrom,frame.FirstSample,_pendingDroppedData,_pendingDroppedGap,pendingUnavailable);
-                slot.Length=frame.FrameBytes; slot.Samples=frame.Count; slot.Gap=frame.IsGap;
+                if(!frame.TryWriteHeader(slot.Control.AsSpan(56,FrameV2.HeaderSize))) throw new InvalidDataException("Invalid frame header.");
+                if(owned!=null) { _ownedEnqueued=checked(_ownedEnqueued+1);byte[] previous=slot.Payload;slot.Payload=owned;owned=previous;}
+                else { _copiedEnqueued=checked(_copiedEnqueued+1);payload.CopyTo(slot.Payload); }
+                Prefix(slot.Control,false,frame.FrameBytes,_pendingFrom,frame.FirstSample,_pendingDroppedData,_pendingDroppedGap,pendingUnavailable);
+                slot.PayloadLength=payload.Length; slot.Samples=frame.Count; slot.Gap=frame.IsGap;
                 if(frame.IsGap)_queuedGap=checked(_queuedGap+frame.Count);else _queuedData=checked(_queuedData+frame.Count);
                 _pendingFrom=end; _pendingDroppedData=0; _pendingDroppedGap=0; _pendingUnavailable=0;
                 _unavailable=newUnavailable; _nextInput=end; _count++;
@@ -173,7 +198,8 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
                     }
                     if(slot!=null)
                     {
-                        Write(slot.Prefix,slot.Prefix.Length); Write(slot.Bytes,slot.Length);
+                        Write(slot.Control,slot.Control.Length);
+                        if(slot.PayloadLength!=0)Write(slot.Payload,slot.PayloadLength);
                         lock(_gate) {
                             if(slot.Gap) {_writtenGap=checked(_writtenGap+slot.Samples);_queuedGap-=slot.Samples;}
                             else {_writtenData=checked(_writtenData+slot.Samples);_queuedData-=slot.Samples;}

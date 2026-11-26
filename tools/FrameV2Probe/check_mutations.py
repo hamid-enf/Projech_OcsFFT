@@ -91,6 +91,9 @@ mutants = [
     ('omit superseded render handoffs', 'RawRenderTimingV2.cs', 'if(_pending)_superseded++;', 'if(_pending){}'),
     ('omit cancellation accounting', 'RawRenderTimingV2.cs', '_pending=false;_cancelled++;', '_pending=false;'),
     ('accept reversed render clock', 'RawRenderTimingV2.cs', 'timestamp<_acceptedAt || _acceptedAt<0', 'false'),
+    ('retain dropped recorder buffer', 'RawRecorderV2.cs', 'byte[] previous=_discardBuffer;_discardBuffer=owned;owned=previous;', 'byte[] previous=_discardBuffer;_discardBuffer=owned;owned=owned;'),
+    ('record wrong payload after transfer', 'RawRecorderV2.cs', 'slot.Payload=owned;owned=previous;', 'slot.Payload=previous;owned=previous;'),
+    ('clear recorder frame header', 'RawRecorderV2.cs', 'Array.Clear(target,0,56);', 'Array.Clear(target,0,target.Length);'),
 ]
 with tempfile.TemporaryDirectory(prefix='enf-v2-mutants-') as d:
     temp=Path(d)

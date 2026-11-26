@@ -23,3 +23,10 @@ multi-frame 16-bit FFT tone using the project's real FFT implementation. The
 optional `--c-lwip-fixture` (after the four existing C fixtures) decodes the
 wire from the fake-lwIP adapter test. This is host-only interop, not a
 firmware, Ethernet DMA or WPF test.
+
+The opt-in recorder can now exchange its detached worker's preallocated buffer
+with a bounded output slot. Tests exercise blocked-writer queue pressure, spare
+buffer exchanges on drops, raw payload replay, gaps, both widths and the copy
+fallback. This avoids a second payload copy in the compatible recorder path;
+physical input, Windows, actual disk throughput and sustained lossless recording
+remain unverified.

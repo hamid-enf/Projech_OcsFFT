@@ -78,7 +78,7 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
         public RawRecorderV2 AddRecorder(Stream output, int queueSlots)
         {
             if(_started || _closed) throw new InvalidOperationException("Add recorders before starting the session.");
-            var recorder=new RawRecorderV2(output,Descriptor,queueSlots);
+            var recorder=new RawRecorderV2(output,Descriptor,queueSlots,Store.SegmentCapacityBytes);
             try {AddConsumer(recorder,RawConsumerModeV2.Sequential);_recorders.Add(recorder);return recorder;}
             catch {recorder.Dispose();throw;}
         }

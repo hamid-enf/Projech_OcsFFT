@@ -115,3 +115,9 @@ an individual-frame display guarantee, composition/GPU present time or
 ADC-to-screen latency. Fake-WPF tests must show zero callbacks and unavailable
 timing; `tools/NativePlotTimingProbe` executes the actual callback method against
 fake drawing to test instrumentation control flow, not real WPF rendering.
+
+For a low-rate wiring check without the high-rate load runs or TCP peer, pass
+`--quick` to `run_linux.py`. This still uses fake WPF and synthetic data, not a
+Windows render or hardware test. The experimental status reports recorder
+`owned/copied frames` actually enqueued; queue-full dropped frames do not count
+as enqueued, and a successful stream write is not proof of disk durability.

@@ -567,3 +567,26 @@ projection. The methods and XAML were checked under Linux, with extracted
 formatter and Y-fit methods; there was no .NET 10/WPF build, real UI, hardware,
 or visual-parity validation in this environment. A Windows build and inspection
 of these windows, including FRA/LCR with real inputs, remain required.
+
+### Recorder buffer ownership handoff
+
+The opt-in ENF2 scope recorder now accepts the detached sequential worker's
+preallocated payload buffer by ownership exchange. `RawAcquisitionSessionV2`
+allocates queue slots and one spare at the native segment capacity, so a
+compatible worker transfers its buffer into an available slot and receives the
+slot's previous buffer. If the bounded queue is full, the frame is still counted
+as a recording drop and the worker exchanges with the spare; it must never reuse
+a buffer retained by the writer. Incompatible capacities use the copy path.
+Prefix and ENF2 header share one output buffer and payload is written separately;
+the ENFRAW3 wire format is unchanged. Scope status reports owned/copied
+*enqueued frame counts*, not disk durability or throughput. A blocked writer,
+queue overflow, explicit gap, reuse, replay, both widths, fallback and a composed
+native-store worker were checked; Core probe 210/0 with C fixtures and 74
+mutations were detected before the final additional fallback assertion.
+
+This removes one payload copy from the recorder queue path; it does not remove
+store-to-detached-worker copying, guarantee losslessness during stalls, prove
+real disk speed, implement encryption, migrate the legacy scope, connect the
+board, or satisfy the R24 2 GB/s one-hour recording gate. Only the experimental
+ENF2 scope uses this session; actual WPF, real storage and physical input remain
+unverified. The extra spare increases bounded recorder memory by one segment.

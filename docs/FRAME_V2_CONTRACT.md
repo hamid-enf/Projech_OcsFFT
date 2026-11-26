@@ -123,13 +123,18 @@ ownership, clock semantics and independent verification.
 
 `RawRecorderV2` is an independent cursor consumer: the caller must explicitly
 provide an already-open writable stream and set the bounded queue capacity.
-It never selects or creates a path. The producer copies a frame into one of the
-preallocated queue slots under a short lock; a private writer thread issues
-asynchronous stream writes and flushes on `Finish`. This is not an allocation-
-free, lock-free, zero-copy or measured NVMe throughput claim. A full queue
-never blocks the acquisition or other cursors: it drops recording data and counts
-it. There is no production/UI integration or encryption. Disk failure is
-reported and prevents a valid footer; the caller must not report it as success.
+It never selects or creates a path. When used through a compatible detached
+worker, the worker first copies the native segment into its preallocated buffer,
+then exchanges that buffer with a preallocated recorder queue slot under a short
+lock. Other callers use a copy fallback. On a full queue the recorder exchanges
+with a dedicated spare buffer so the worker can continue and dropped samples
+remain accounted. A private writer thread writes prefix/header and payload in
+order and flushes on `Finish`; the on-disk format is unchanged. This is not a
+zero-copy ingest, lock-free, allocation-free whole-system or measured NVMe
+throughput claim. A full queue drops recording data and counts it; acquisition
+and other cursors are independent. Recording is opt-in in the experimental
+ENF2 scope, not the legacy production scope, and there is no encryption. Disk
+failure is reported and prevents a valid footer; never report it as success.
 The caller owns the stream and must finish/stop the recorder before disposing it.
 `Finish` can block on a stalled stream and must not run on the ingest/UI thread.
 A stream write/flush completing does not prove persistence on stable media.

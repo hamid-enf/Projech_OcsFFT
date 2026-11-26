@@ -423,6 +423,7 @@ namespace Enf.OcsFFT.App.Views
                 {
                     RawRecorderSnapshotV2 r=s.Recorder.GetSnapshot();
                     recordText=" · recorder stream-written data/gap per ch "+r.WrittenData+"/"+r.WrittenGap+" · queued data/gap "+r.QueuedData+"/"+r.QueuedGap+
+                        " · recorder enqueued owned/copied frames "+r.OwnedEnqueued+"/"+r.CopiedEnqueued+
                         " · record dropped data/gap "+r.DroppedData+"/"+r.DroppedGap+" · record unavailable "+r.Unavailable+
                         " · recorder observed grid conserved "+(r.GridConserved?"yes":"NO")+" (not disk durability)";
                 }

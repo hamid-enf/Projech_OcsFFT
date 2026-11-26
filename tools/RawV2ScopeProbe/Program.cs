@@ -68,7 +68,7 @@ static class Program
                 bool sample=sourceForRecord.ReadNext(out rf,out rp);if(sample)rec.Consume(rf,default(FrameContinuityResult),0,0,rp.Span);
                 typeof(RawV2ScopeWindow).GetNestedType("Session",BindingFlags.NonPublic).GetField("Recorder").SetValue(state,rec);
                 typeof(RawV2ScopeWindow).GetMethod("OnTick",flags).Invoke(window,new object[]{null,EventArgs.Empty});
-                recorderStatus=sample && SpinWait.SpinUntil(()=>text.Text.Contains("recorder observed grid conserved yes") && text.Text.Contains("not disk durability"),3000) &&
+                recorderStatus=sample && SpinWait.SpinUntil(()=>text.Text.Contains("recorder observed grid conserved yes") && text.Text.Contains("recorder enqueued owned/copied frames") && text.Text.Contains("not disk durability"),3000) &&
                     SpinWait.SpinUntil(()=>!(bool)typeof(RawV2ScopeWindow).GetField("_rendering",flags).GetValue(window),3000);
                 typeof(RawV2ScopeWindow).GetNestedType("Session",BindingFlags.NonPublic).GetField("Recorder").SetValue(state,null);rec.Finish();
             }
@@ -191,8 +191,14 @@ static class Program
         bool finished=stop.Wait(10000) && typeof(RawV2ScopeWindow).GetField("_session",flags).GetValue(window)==null;
         return waited && finished && disabled && channelsBox.IsEnabled && formatBox.IsEnabled && recordBox.IsEnabled;
     }
-    static int Main()
+    static int Main(string[] args)
     {
+        if(args.Length==1 && args[0]=="--quick")
+        {
+            bool ok=StopWaitsForQuery() && Exercise(1,false,3) && Exercise(2,false,3);
+            Console.WriteLine((ok?"PASS":"FAIL")+" scope recorder status and lifecycle (fake WPF, low-rate synthetic; no files)");
+            return ok?0:1;
+        }
         bool stopSafe=StopWaitsForQuery();
         Console.WriteLine((stopSafe?"PASS":"FAIL")+" stop waits for an in-flight display query before disposing stores");
         bool eight=Exercise(1),sixteen=Exercise(2),three8=Exercise(1,false,3),three16=Exercise(2,false,3),tcp8=Exercise(1,true),tcp16=Exercise(2,true);
