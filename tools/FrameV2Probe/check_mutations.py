@@ -32,6 +32,14 @@ mutants = [
     ('stream trigger chooses wrong channel plane', 'RawStreamingTriggerV2.cs', '_planeIndex=index;', '_planeIndex=0;'),
     ('stream trigger keeps unconfirmed glitch', 'RawStreamingTriggerV2.cs', 'else if(_pending && arm)_pending=false;', 'else if(false)_pending=false;'),
     ('stream trigger reports confirmation not crossing', 'RawStreamingTriggerV2.cs', '_candidate=frame.FirstSample+(ulong)i;_pending=true;', '_candidate=frame.FirstSample+(ulong)i+1;_pending=true;'),
+    ('FFT bridges explicit gaps', 'RawStreamingFftV2.cs', 'if(frame.IsGap) {_gap=checked(_gap+frame.Count);_count=0;_write=0;_ready=false;return;}', 'if(frame.IsGap) {_gap=checked(_gap+frame.Count);return;}'),
+    ('FFT bridges unavailable and epoch boundaries', 'RawStreamingFftV2.cs', '{_count=0;_write=0;_ready=false;}', '{/* no reset */}'),
+    ('FFT chooses frame prefix instead of suffix', 'RawStreamingFftV2.cs', 'int start=checked((int)((ulong)frame.Count-(ulong)n));', 'int start=0;'),
+    ('FFT ignores throttle', 'RawStreamingFftV2.cs', 'if(_hasComputed && now-_lastCompute<_periodTicks)', 'if(false)'),
+    ('FFT miscounts skipped prefix', 'RawStreamingFftV2.cs', '_skipped=checked(_skipped+(ulong)start);', '_skipped=0;'),
+    ('FFT rolling ring fails to advance', 'RawStreamingFftV2.cs', '_write=(_write+n)%_length;', '_write=0;'),
+    ('FFT assigns incorrect window origin', 'RawStreamingFftV2.cs', '_resultFirst=_end-(ulong)_length;', '_resultFirst=_end;'),
+    ('FFT selects wrong channel plane', 'RawStreamingFftV2.cs', '_planeIndex*planeBytes+start*_width', '0*planeBytes+start*_width'),
     ('accept unknown flag', 'FrameV2.cs', '(flags != 0 && flags != GapFlag)', 'false'),
     ('accept bad payload size', 'FrameV2.cs', 'expected != payload || ', ''),
     ('accept nonzero reserved', 'FrameV2.cs', 'BinaryPrimitives.ReadUInt32LittleEndian(data.Slice(68, 4)) != 0 ||', 'false ||'),
@@ -70,7 +78,7 @@ mutants = [
     ('omit visible missing coverage', 'RawDisplayMeasurementsV2.cs', 'missing+=absent;', 'missing+=0;'),
     ('allow raw gaps as sample data', 'RawSampleWindowV2.cs', 'frame.FirstSample>_next || frame.IsGap', 'frame.FirstSample>_next'),
     ('reuse failed raw window', 'RawSampleWindowV2.cs', '_count=0;', '_count=_count;'),
-    ('decode int16 as int8', 'RawFftAnalyzerV2.cs', 'window.BytesPerSample==1 ?', 'true ?'),
+    ('decode int16 as int8', 'RawFftAnalyzerV2.cs', 'width==1 ?', 'true ?'),
     ('omit FFT amplitude scaling', 'RawFftAnalyzerV2.cs', 'double scale=(k==0 || k==n/2)?1.0/n:2.0/n;', 'double scale=1.0;'),
     ('omit parallel channel partitions', 'RawReducedStoreV2.cs', 'ch+=_workerCount)', 'ch+=_workerCount*2)'),
     ('ignore history offset', 'RawHistoryWindowV2.cs', 'end=liveEnd-offsetSamples;', 'end=liveEnd;'),
@@ -139,7 +147,10 @@ with tempfile.TemporaryDirectory(prefix='enf-v2-mutants-') as d:
         subprocess.run(command,check=True,cwd=root,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
         (temp/'probe.runtimeconfig.json').write_text(json.dumps({'runtimeOptions':{'tfm':'netcoreapp3.1',
             'framework':{'name':'Microsoft.NETCore.App','version':'3.1.2'}}}))
-        result=subprocess.run([str(a.dotnet),str(exe)],cwd=root,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=30)
+        try:
+            result=subprocess.run([str(a.dotnet),str(exe)],cwd=root,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=75)
+        except subprocess.TimeoutExpired as ex:
+            raise RuntimeError('probe timed out for '+name+'; this is not a detected mutant') from ex
         if (result.returncode == 0) != (filename is None):
             raise RuntimeError('unexpected result for '+name+'\n'+result.stdout)
         print('PASS '+name+(' (control)' if filename is None else ' (mutant detected)'))

@@ -8,7 +8,7 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
     /// Uses the project's FFT with a rectangular window and peak-amplitude
     /// normalization. No calibration, ENOB or physical clock claim. Buffers
     /// are reused; output is borrowed until the next call. Run off ingest/UI.
-    /// Gaps and unavailable frames must be rejected by RawSampleWindowV2.</summary>
+    /// The caller must reject gaps and unavailable data before analysis.</summary>
     public sealed class RawFftAnalyzerV2
     {
         private readonly double[] _samples,_re,_im,_zr,_zi,_magnitude;
@@ -24,9 +24,18 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
         {
             peakBin=0;peakHz=double.NaN;
             if(window==null || window.Count!=Length || channelIndex<0 || channelIndex>=window.ChannelCount)return false;
-            ReadOnlySpan<byte> plane=window.GetPlane(channelIndex);int n=Length;
+            return TryAnalyzePlane(window.GetPlane(channelIndex),window.BytesPerSample,window.RateNumerator,window.RateDenominator,out peakBin,out peakHz);
+        }
+        /// <summary>Analyze one caller-validated, contiguous signed planar raw
+        /// window. The caller must prove sample continuity and epoch; this
+        /// overload cannot infer them from bytes. Output is borrowed until the
+        /// next call, and this analyzer must have a single owner.</summary>
+        public bool TryAnalyzePlane(ReadOnlySpan<byte> plane,byte width,ulong rateNumerator,ulong rateDenominator,out int peakBin,out double peakHz)
+        {
+            peakBin=0;peakHz=double.NaN;int n=Length;
+            if((width!=1 && width!=2) || rateNumerator==0 || rateDenominator==0 || plane.Length!=n*width)return false;
             for(int i=0;i<n;i++)
-                _samples[i]=window.BytesPerSample==1 ? unchecked((sbyte)plane[i]) : BinaryPrimitives.ReadInt16LittleEndian(plane.Slice(i*2,2));
+                _samples[i]=width==1 ? unchecked((sbyte)plane[i]) : BinaryPrimitives.ReadInt16LittleEndian(plane.Slice(i*2,2));
             FftEngine.RealForward(_samples,_re,_im,_zr,_zi);
             double peak=-1;
             for(int k=0;k<_magnitude.Length;k++)
@@ -38,7 +47,7 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
                 if(k>0 && value>peak){peak=value;peakBin=k;}
             }
             if(peak==0) {peakBin=0;return true;} // no non-DC peak; leave frequency NaN
-            peakHz=(double)peakBin*window.RateNumerator/(window.RateDenominator*(double)n);
+            peakHz=(double)peakBin*rateNumerator/(rateDenominator*(double)n);
             return true;
         }
     }

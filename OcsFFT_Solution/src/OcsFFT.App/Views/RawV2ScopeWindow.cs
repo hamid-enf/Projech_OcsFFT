@@ -29,7 +29,7 @@ namespace Enf.OcsFFT.App.Views
             _rawDiv2=new double[2],_rawDiv3=new double[3],_rawPosition2=new double[2],_rawPosition3=new double[3];
         private readonly ComboBox _mode=new ComboBox(),_format=new ComboBox(),_math=new ComboBox(),_channels=new ComboBox(),_spanUnit=new ComboBox(),_triggerChannel=new ComboBox(),_triggerDirection=new ComboBox(),_triggerSearch=new ComboBox();
         private readonly TextBox _address=new TextBox(),_port=new TextBox(),_rate=new TextBox(),_history=new TextBox(),_span=new TextBox(),_cursorA=new TextBox(),_cursorB=new TextBox(),_triggerLevel=new TextBox(),_triggerHysteresis=new TextBox(),_triggerPosition=new TextBox(),_replayStartG=new TextBox(),_monitorHoldoff=new TextBox();
-        private readonly CheckBox _record=new CheckBox(),_protectRecord=new CheckBox(),_shadowEnable=new CheckBox(),_freeze=new CheckBox(),_fftEnable=new CheckBox(),_cycleEnable=new CheckBox(),_xyEnable=new CheckBox(),_phaseEnable=new CheckBox(),_cursorEnable=new CheckBox(),_triggerEnable=new CheckBox(),_triggerMonitorEnable=new CheckBox();
+        private readonly CheckBox _record=new CheckBox(),_protectRecord=new CheckBox(),_shadowEnable=new CheckBox(),_freeze=new CheckBox(),_fftEnable=new CheckBox(),_cycleEnable=new CheckBox(),_xyEnable=new CheckBox(),_phaseEnable=new CheckBox(),_cursorEnable=new CheckBox(),_triggerEnable=new CheckBox(),_triggerMonitorEnable=new CheckBox(),_liveFftEnable=new CheckBox();
         private readonly TextBox[] _channelScale={new TextBox(),new TextBox(),new TextBox()},_channelPosition={new TextBox(),new TextBox(),new TextBox()};
         private readonly CheckBox[] _channelVisible={new CheckBox(),new CheckBox(),new CheckBox()};
         private ulong _frozenFirst,_frozenEnd;
@@ -50,7 +50,8 @@ namespace Enf.OcsFFT.App.Views
             public RawAcquisitionSessionV2 Acquisition;
             public RawReducedStoreV2 Reduced;
             public RawReducedDisplayV2 Display;
-            public RawDetachedConsumerV2 ReducerWorker,TriggerMonitorWorker;
+            public RawDetachedConsumerV2 ReducerWorker,TriggerMonitorWorker,LiveFftWorker;
+            public RawStreamingFftV2 LiveFft;
             public RawStreamingTriggerV2 TriggerMonitor;
             public MonitorSettings TriggerMonitorSettings;
             public PacedPeriodicFrameSourceV2 Synthetic;
@@ -134,6 +135,7 @@ namespace Enf.OcsFFT.App.Views
                 _channelPosition[ch].Text="0";_channelPosition[ch].Width=38;controls.Children.Add(_channelPosition[ch]);
             }
             _fftEnable.Content="  FFT CH0 (1024)";_fftEnable.VerticalAlignment=VerticalAlignment.Center;controls.Children.Add(_fftEnable);
+            _liveFftEnable.Content="  Independent live FFT (select before Start)";_liveFftEnable.VerticalAlignment=VerticalAlignment.Center;controls.Children.Add(_liveFftEnable);
             _cycleEnable.Content="  Freq/duty CH0 (zero)";_cycleEnable.VerticalAlignment=VerticalAlignment.Center;controls.Children.Add(_cycleEnable);
             _xyEnable.Content="  XY CH0/CH1";_xyEnable.VerticalAlignment=VerticalAlignment.Center;controls.Children.Add(_xyEnable);
             controls.Children.Add(new TextBlock {Text="  Math (last 1024) ",VerticalAlignment=VerticalAlignment.Center});
@@ -180,7 +182,7 @@ namespace Enf.OcsFFT.App.Views
             _timer=new DispatcherTimer {Interval=TimeSpan.FromMilliseconds(34)};_timer.Tick+=OnTick;
             Closing+=OnClosing;
         }
-        private static Session Create(bool tcp, IPAddress address,int port,ulong rate,byte width,int channels,string path,bool protectRecord,bool shadow,MonitorSettings monitor)
+        private static Session Create(bool tcp, IPAddress address,int port,ulong rate,byte width,int channels,string path,bool protectRecord,bool shadow,MonitorSettings monitor,bool liveFft)
         {
             var state=new Session();
             try
@@ -218,6 +220,7 @@ namespace Enf.OcsFFT.App.Views
                 state.Fft=new RawFftAnalyzerV2(1024);
                 state.ReducerWorker=state.Acquisition.AddConsumer(state.Reduced,RawConsumerModeV2.Sequential);
                 AddTriggerMonitor(state,monitor);
+                if(liveFft) {state.LiveFft=new RawStreamingFftV2(state.Acquisition.Descriptor,0,1024,50);state.LiveFftWorker=state.Acquisition.AddConsumer(state.LiveFft,RawConsumerModeV2.Sequential);}
                 if(path!=null)
                 {
                     state.File=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.Read,65536,FileOptions.Asynchronous | FileOptions.SequentialScan);
@@ -234,7 +237,7 @@ namespace Enf.OcsFFT.App.Views
                 throw;
             }
         }
-        private static Session CreateReplay(string path,bool shadow,ulong? startG,CancellationToken cancellation,RawRecordingScanProgressV2 progress,MonitorSettings monitor)
+        private static Session CreateReplay(string path,bool shadow,ulong? startG,CancellationToken cancellation,RawRecordingScanProgressV2 progress,MonitorSettings monitor,bool liveFft)
         {
             var state=new Session();
             try
@@ -261,6 +264,7 @@ namespace Enf.OcsFFT.App.Views
                 state.Fft=new RawFftAnalyzerV2(1024);
                 state.ReducerWorker=state.Acquisition.AddConsumer(state.Reduced,RawConsumerModeV2.Sequential);
                 AddTriggerMonitor(state,monitor);
+                if(liveFft) {state.LiveFft=new RawStreamingFftV2(state.Acquisition.Descriptor,0,1024,50);state.LiveFftWorker=state.Acquisition.AddConsumer(state.LiveFft,RawConsumerModeV2.Sequential);}
                 state.Playback.BindConsumer(state.ReducerWorker);
                 cancellation.ThrowIfCancellationRequested();
                 state.MetricsClock=Stopwatch.StartNew();state.Acquisition.Start();
@@ -309,7 +313,7 @@ namespace Enf.OcsFFT.App.Views
             // Format, negotiated mask and recording cannot change during a
             // session. History and analysis controls remain live-adjustable.
             _mode.IsEnabled=enabled;_format.IsEnabled=enabled;_channels.IsEnabled=enabled;
-            _address.IsEnabled=enabled;_port.IsEnabled=enabled;_rate.IsEnabled=enabled;_replayStartG.IsEnabled=enabled;_record.IsEnabled=enabled;_protectRecord.IsEnabled=enabled;_shadowEnable.IsEnabled=enabled;_triggerMonitorEnable.IsEnabled=enabled;_monitorHoldoff.IsEnabled=enabled;
+            _address.IsEnabled=enabled;_port.IsEnabled=enabled;_rate.IsEnabled=enabled;_replayStartG.IsEnabled=enabled;_record.IsEnabled=enabled;_protectRecord.IsEnabled=enabled;_shadowEnable.IsEnabled=enabled;_triggerMonitorEnable.IsEnabled=enabled;_monitorHoldoff.IsEnabled=enabled;_liveFftEnable.IsEnabled=enabled;
         }
         private async void OnStart(object sender,RoutedEventArgs e)
         {
@@ -319,7 +323,7 @@ namespace Enf.OcsFFT.App.Views
             if(!replay && (!ulong.TryParse(_rate.Text,out rate) || rate<1 || rate>10000000000UL ||
                 (tcp && (!IPAddress.TryParse(_address.Text,out address) || !int.TryParse(_port.Text,out port) || port<1 || port>65535))))
             { _status.Text="Invalid rate or TCP endpoint. Requested rate: 1–10,000,000,000 samples/s/channel (not a capacity guarantee).";return; }
-            bool protectRecord=_protectRecord.IsChecked==true,shadow=_shadowEnable.IsChecked==true;
+            bool protectRecord=_protectRecord.IsChecked==true,shadow=_shadowEnable.IsChecked==true,liveFft=_liveFftEnable.IsChecked==true;
             MonitorSettings monitor=null;
             if(_triggerMonitorEnable.IsChecked==true)
             {
@@ -350,7 +354,7 @@ namespace Enf.OcsFFT.App.Views
             _status.Text=replay?"Opening read-only; start G uses a linear scan. Stop cancels between record reads (blocked I/O may delay cancellation).":"Warming up and measuring isolated store, block and parallel-pyramid stages, then preparing ENF2 session…";
             try
             {
-                _session=await Task.Run(()=>replay?CreateReplay(replayPath,shadow,replayStartG,scanToken,scanProgress,monitor):Create(tcp,address,port,rate,width,channels,path,protectRecord,shadow,monitor));
+                _session=await Task.Run(()=>replay?CreateReplay(replayPath,shadow,replayStartG,scanToken,scanProgress,monitor,liveFft):Create(tcp,address,port,rate,width,channels,path,protectRecord,shadow,monitor,liveFft));
                 cancelAfterStart=replay && scanToken.IsCancellationRequested;
                 if(replay)
                 {
@@ -498,9 +502,9 @@ namespace Enf.OcsFFT.App.Views
                     ok=ok && RawDisplayMeasurementsV2.TrySummarize(s.Display,0,out m0) && RawDisplayMeasurementsV2.TrySummarize(s.Display,1,out m1);
                     if(s.Channels==3)ok=ok && RawDisplayMeasurementsV2.TrySummarize(s.Display,2,out m2);
                     int peak=0;double peakHz=double.NaN,peakCodes=double.NaN;
-                    bool samplesOk=(fftEnabled || cycleEnabled || xyEnabled || phaseEnabled || (mathMode>0 && !xyEnabled)) && end-first>=1024 && end>=s.Acquisition.Descriptor.FirstSample && end-s.Acquisition.Descriptor.FirstSample>=1024 &&
+                    bool samplesOk=((fftEnabled && s.LiveFft==null) || cycleEnabled || xyEnabled || phaseEnabled || (mathMode>0 && !xyEnabled)) && end-first>=1024 && end>=s.Acquisition.Descriptor.FirstSample && end-s.Acquisition.Descriptor.FirstSample>=1024 &&
                         s.Samples.TryRead(firstSeq,f.Sequence,end-1024,end);
-                    bool fftOk=fftEnabled && samplesOk && s.Fft.TryAnalyze(s.Samples,0,out peak,out peakHz);
+                    bool fftOk=fftEnabled && s.LiveFft==null && samplesOk && s.Fft.TryAnalyze(s.Samples,0,out peak,out peakHz);
                     RawCycleMeasurementV2 cycle=default(RawCycleMeasurementV2);
                     bool cycleOk=cycleEnabled && samplesOk && RawSignalAnalysisV2.TryMeasure(s.Samples,0,0,out cycle);
                     bool xyOk=xyEnabled && samplesOk && RawXyProjectionV2.TryBuild(s.Samples,0,1,d0,p0,d1,p1,s.XyX,s.XyY);
@@ -571,9 +575,20 @@ namespace Enf.OcsFFT.App.Views
                     _chart.SetLineVisible(3,true);_chart.SetLiveXyData(3,_mathPlotX,_mathPlotY);
                 }
                 else { _chart.ClearLine(3);_chart.SetLineVisible(3,false); }
+                // The FFT visibility toggle may have changed while the query ran.
+                // Never restore a spectrum the user just hid.
+                fftEnabled=_fftEnable.IsChecked==true;
                 // The analyzer's array is worker-owned and reused; the chart retains
                 // this separate UI-owned array after SetLineData returns.
-                if(fftEnabled && result.FftOk)
+                RawStreamingFftSnapshotV2 liveSpectrum=default(RawStreamingFftSnapshotV2);
+                bool liveCopied=s.LiveFft!=null && s.LiveFft.TryCopy(_fftPlot,out liveSpectrum);
+                bool liveReady=liveCopied && liveSpectrum.Ready && s.LiveFftWorker.Failure==null;
+                if(fftEnabled && liveReady)
+                {
+                    double binHz=(double)liveSpectrum.RateNumerator/(liveSpectrum.RateDenominator*1024.0);
+                    _fftChart.SetLineData(0,_fftPlot,1.0/binHz,_fftPlot.Length);
+                }
+                else if(fftEnabled && s.LiveFft==null && result.FftOk)
                 {
                     Array.Copy(result.Spectrum,_fftPlot,_fftPlot.Length);
                     _fftChart.SetLineData(0,_fftPlot,1.0/result.BinHz,_fftPlot.Length);
@@ -583,6 +598,7 @@ namespace Enf.OcsFFT.App.Views
                 if(s.ReducerWorker.Failure!=null)error+=" · reducer error: "+s.ReducerWorker.Failure.Message;
                 if(s.Recorder!=null && s.Recorder.Failure!=null)error+=" · recorder error: "+s.Recorder.Failure.Message;
                 if(s.TriggerMonitorWorker!=null && s.TriggerMonitorWorker.Failure!=null)error+=" · stream trigger monitor error: "+s.TriggerMonitorWorker.Failure.Message;
+                if(s.LiveFftWorker!=null && s.LiveFftWorker.Failure!=null)error+=" · live FFT worker error: "+s.LiveFftWorker.Failure.Message;
                 RawLedgerSnapshotV2 ledger;string ledgerText=s.Acquisition.LiveLedger.TryRead(out ledger)
                     ? " · ingested data "+ledger.Data+" · observed G gaps "+(ledger.ImplicitGap+ledger.ExplicitGap)+" · missing seq "+ledger.MissingSequences+" · observed grid conserved "+(ledger.GridConserved?"yes":"NO")
                     : " · ledger snapshot busy";
@@ -685,7 +701,13 @@ namespace Enf.OcsFFT.App.Views
                     (result.Ok && s.Channels==3 ? string.Format(System.Globalization.CultureInfo.InvariantCulture,
                         " · CH2 mean {0:F2}, RMS {1:F2}, pk-pk {2}, missing {3}",result.Ch2.Mean,result.Ch2.Rms,
                         result.Ch2.Count==0?0:result.Ch2.Max-result.Ch2.Min,result.Ch2.Missing) : "")+
-                    (fftEnabled ? (result.FftOk ? (double.IsNaN(result.PeakHz) ? " · FFT CH0: no non-DC peak" : string.Format(System.Globalization.CultureInfo.InvariantCulture," · FFT CH0 peak {0:F2} Hz, {1:F2} raw-code amplitude (rectangular)",result.PeakHz,result.PeakCodes)) : " · FFT unavailable: insufficient/evicted/gapped window") : " · FFT off")+
+                    (s.LiveFft!=null ? (!liveCopied ? " · independent live FFT snapshot busy" :
+                        " · independent live FFT CH0 (not view/freeze): transforms "+liveSpectrum.Transforms+", throttled frames "+liveSpectrum.ThrottledFrames+
+                        ", copied CH0 samples "+liveSpectrum.Observed+", skipped frame prefixes "+liveSpectrum.SkippedPrefix+", unavailable "+liveSpectrum.Unavailable+", explicit gap "+liveSpectrum.ExplicitGap+", observed grid conserved "+(liveSpectrum.GridConserved?"yes":"NO")+
+                        (liveReady ? " · FFT G ["+liveSpectrum.First+", "+liveSpectrum.End+") latest worker end "+liveSpectrum.LastEnd+
+                            (double.IsNaN(liveSpectrum.PeakHz)?"; no non-DC peak":string.Format(System.Globalization.CultureInfo.InvariantCulture,"; peak {0:F2} Hz, {1:F2} raw-code amplitude",liveSpectrum.PeakHz,liveSpectrum.PeakCodes)) : " · no valid live spectrum")+
+                        (fftEnabled ? " · live FFT chart enabled" : " · live FFT chart hidden; worker running")) :
+                     (fftEnabled ? (result.FftOk ? (double.IsNaN(result.PeakHz) ? " · FFT CH0: no non-DC peak" : string.Format(System.Globalization.CultureInfo.InvariantCulture," · FFT CH0 peak {0:F2} Hz, {1:F2} raw-code amplitude (rectangular)",result.PeakHz,result.PeakCodes)) : " · FFT unavailable: insufficient/evicted/gapped window") : " · FFT off"))+
                     (xyEnabled ? (result.XyOk ? " · XY CH0/CH1: 1024 synchronized raw points (uses channel scale/position; visibility ignored)" : " · XY unavailable: incomplete visible raw window") : "")+
                     (cycleEnabled ? (result.CycleOk ? (result.Cycle.CompleteCycles==0 ? " · CH0: no complete threshold cycles" : string.Format(System.Globalization.CultureInfo.InvariantCulture,
                         " · CH0 zero-cross {0:F2} Hz, duty {1:F1}% ({2} complete cycles)",result.Cycle.FrequencyHz,result.Cycle.DutyPercent,result.Cycle.CompleteCycles)) : " · CH0 frequency/duty unavailable: incomplete raw window") : "")+

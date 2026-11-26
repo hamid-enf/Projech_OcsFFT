@@ -1685,9 +1685,10 @@ internal static class Program
             using(var slow=new GatedWriteStream()) using(var fast=new MemoryStream())
             using(var session=RawAcquisitionSessionV2.FromSource(new FrameStreamReaderV2(new FragmentStream(wire,7),new byte[104]),desc,2,32)) {
                 var a=session.AddRecorder(fast,2,true);var b=session.AddRecorder(slow,2,true);session.Start();
-                bool blocked=SpinWait.SpinUntil(()=>b.GetSnapshot().QueueWaits>0,5000);
+                SpinWait.SpinUntil(()=>b.GetSnapshot().QueueWaits>0 || session.State!=RawSessionStateV2.Running,5000);
+                bool blocked=b.GetSnapshot().QueueWaits>0;
                 long refusals=session.Store.RetentionRefusals;
-                blocked &= SpinWait.SpinUntil(()=>session.Store.RetentionRefusals>refusals,5000);
+                if(blocked)blocked=SpinWait.SpinUntil(()=>session.Store.RetentionRefusals>refusals,5000);
                 long before=session.Store.PublishedSegments;Thread.Sleep(30);
                 bool held=blocked && session.Store.PublishedSegments==before && session.State==RawSessionStateV2.Running && b.GetSnapshot().DroppedData==0;
                 slow.Gate.Set();bool ended=SpinWait.SpinUntil(()=>session.State!=RawSessionStateV2.Running,5000);
@@ -1707,7 +1708,8 @@ internal static class Program
             var desc=new FrameSessionDescriptorV2(new FrameRequestV2(3,1,104,3000000,1),1,0,0,0);
             var slow=new GatedWriteStream();var session=RawAcquisitionSessionV2.FromSource(new FrameStreamReaderV2(new FragmentStream(RetentionWire(20,1),8),new byte[104]),desc,2,32);
             var rec=session.AddRecorder(slow,2,true);session.Start();
-            bool blocked=SpinWait.SpinUntil(()=>rec.GetSnapshot().QueueWaits>0 && session.Store.RetentionRefusals>0,5000);
+            SpinWait.SpinUntil(()=>(rec.GetSnapshot().QueueWaits>0 && session.Store.RetentionRefusals>0) || session.State!=RawSessionStateV2.Running,5000);
+            bool blocked=rec.GetSnapshot().QueueWaits>0 && session.Store.RetentionRefusals>0;
             bool timedOut=!session.Abort(100) && rec.Failure!=null && !session.StopAndDrain(100);
             slow.Gate.Set();bool stopped=session.Abort(5000);bool rejectFinish=false;try {session.FinishRecorders();} catch(InvalidOperationException) {rejectFinish=true;}
             try {session.Dispose();} catch(IOException) {} byte[] partial=slow.ToArray();slow.Dispose();
@@ -1966,6 +1968,119 @@ internal static class Program
             }
         }
         Check("detached sequential trigger monitor receives paced source without affecting session drain",workerOk);
+    }
+    private static void FftFeed(RawStreamingFftV2 fft,byte width,ulong seq,ulong first,ulong missingStart,int count,byte flags=0,ulong epoch=0,ulong rate=1024)
+    {
+        byte[] p=Packet(seq,first,(uint)count,mask:5,bytes:width,flags:flags,num:rate,epoch:epoch);
+        if(flags==0) for(int i=0;i<count;i++) {
+            int value=((first+(ulong)i)%4==0?1:(first+(ulong)i)%4==2?-1:0)*(width==1?50:10000);
+            int pos=72+(count+i)*width;
+            if(width==1)p[pos]=unchecked((byte)value);else BinaryPrimitives.WriteInt16LittleEndian(p.AsSpan(pos,2),(short)value);
+        }
+        FrameV2 f;ReadOnlyMemory<byte> payload;if(!FrameV2.TryParseFrame(p,p.Length,out f,out payload))throw new Exception("Bad FFT fixture");
+        fft.Consume(f,default(FrameContinuityResult),missingStart,first-missingStart,payload.Span);
+    }
+    private static void StreamingFftTests()
+    {
+        const ulong g=9007199254741124UL;bool windows=true,reset=true,skips=true,throttle=true,invalid=true;
+        for(byte width=1;width<=2;width++) {
+            var desc=new FrameSessionDescriptorV2(new FrameRequestV2(5,width,512,1024,1),1,0,g,0);
+            var fft=new RawStreamingFftV2(desc,2,16,0);var bins=new double[9];RawStreamingFftSnapshotV2 s;
+            FftFeed(fft,width,0,g,g,3);FftFeed(fft,width,1,g+3,g+3,5);
+            windows &= fft.TryCopy(bins,out s) && !s.Ready && s.Observed==8;
+            FftFeed(fft,width,2,g+8,g+8,8);
+            windows &= fft.TryCopy(bins,out s) && s.Ready && s.First==g && s.End==g+16 && s.Sequence==2 && s.PeakBin==4 &&
+                Math.Abs(s.PeakHz-256)<1e-9 && Math.Abs(s.PeakCodes-(width==1?50:10000))<1e-7 && Math.Abs(bins[4]-s.PeakCodes)<1e-7 && s.RateEpoch==0 && s.GridConserved;
+            FftFeed(fft,width,3,g+16,g+16,1);
+            windows &= fft.TryCopy(bins,out s) && s.Ready && s.First==g+1 && s.End==g+17 && s.Transforms==2 && Math.Abs(bins[4]-(width==1?50:10000))<1e-7;
+            FftFeed(fft,width,4,g+17,g+17,2,1);
+            reset &= fft.TryCopy(bins,out s) && !s.Ready && s.ExplicitGap==2 && s.LastEnd==g+19;
+            FftFeed(fft,width,5,g+19,g+19,8);reset &= fft.TryCopy(bins,out s) && !s.Ready;
+            FftFeed(fft,width,7,g+29,g+27,8);reset &= fft.TryCopy(bins,out s) && !s.Ready && s.Unavailable==2 && s.GridConserved;
+            FftFeed(fft,width,8,g+37,g+37,8);reset &= fft.TryCopy(bins,out s) && s.Ready && s.First==g+29 && s.End==g+45;
+            FftFeed(fft,width,9,g+45,g+45,8,epoch:1);reset &= fft.TryCopy(bins,out s) && !s.Ready;
+            FftFeed(fft,width,11,g+53,g+53,8,epoch:1);reset &= fft.TryCopy(bins,out s) && !s.Ready;
+            FftFeed(fft,width,12,g+61,g+61,8,epoch:1);reset &= fft.TryCopy(bins,out s) && s.Ready && s.First==g+53 && s.RateEpoch==1;
+            FftFeed(fft,width,13,g+69,g+69,8,epoch:1,rate:2048);reset &= fft.TryCopy(bins,out s) && !s.Ready;
+            FftFeed(fft,width,14,g+77,g+77,8,epoch:1,rate:2048);reset &= fft.TryCopy(bins,out s) && s.Ready && s.First==g+69 && s.RateNumerator==2048 && Math.Abs(s.PeakHz-512)<1e-9;
+            var suffix=new RawStreamingFftV2(desc,2,16,0);byte[] large=Packet(0,g,32,mask:5,bytes:width,num:1024);
+            for(int i=0;i<32;i++) {int pos=72+(32+i)*width;short v=(short)(i<16?50:0);if(width==1)large[pos]=(byte)v;else BinaryPrimitives.WriteInt16LittleEndian(large.AsSpan(pos,2),v);}
+            FrameV2 sf;ReadOnlyMemory<byte> sp;FrameV2.TryParseFrame(large,large.Length,out sf,out sp);suffix.Consume(sf,default(FrameContinuityResult),g,0,sp.Span);
+            skips &= suffix.TryCopy(bins,out s) && s.Ready && s.First==g+16 && s.PeakBin==0 && double.IsNaN(s.PeakHz) && double.IsNaN(s.PeakCodes) && bins[0]==0;
+            var fast=new RawStreamingFftV2(desc,2,16,60000);
+            FftFeed(fast,width,0,g,g,32);skips &= fast.TryCopy(bins,out s) && s.Ready && s.First==g+16 && s.SkippedPrefix==16 && s.Observed==16 && s.GridConserved;
+            FftFeed(fast,width,1,g+32,g+32,32);throttle &= fast.TryCopy(bins,out s) && s.Ready && s.End==g+32 && s.LastEnd==g+64 && s.ThrottledFrames==1 && s.SkippedPrefix==32;
+            FftFeed(fast,width,2,g+64,g+64,2,1);throttle &= fast.TryCopy(bins,out s) && !s.Ready;
+            FftFeed(fast,width,3,g+66,g+66,32);throttle &= fast.TryCopy(bins,out s) && !s.Ready && s.ThrottledFrames==2 && s.GridConserved;
+            try {fft.TryCopy(new double[8],out s);invalid=false;}catch(ArgumentException){}
+            try {new RawStreamingFftV2(desc,1,16,0);invalid=false;}catch(ArgumentException){}
+            try {new RawStreamingFftV2(desc,2,15,0);invalid=false;}catch(ArgumentException){}
+            try {FftFeed(fft,width,15,g+60,g+60,1);invalid=false;}catch(InvalidDataException){}
+        }
+        Check("independent FFT builds contiguous cross-frame windows, rolling order and signed sparse channels",windows);
+        Check("independent FFT invalidates on gaps, unavailability, sequence and rate epoch boundaries",reset);
+        Check("independent FFT counts intentionally skipped large-frame prefix",skips);
+        Check("independent FFT throttle preserves exact historical G and clears on gap",throttle);
+        Check("independent FFT rejects invalid settings, output and regressing input",invalid);
+        bool oracle=true;var rng=new Random(17731);
+        for(byte width=1;width<=2;width++)for(int trial=0;trial<30;trial++) {
+            const int n=64;var fft=new RawFftAnalyzerV2(n);var raw=new byte[n*width];var values=new double[n];
+            for(int j=0;j<n;j++){short v=(short)rng.Next(width==1?-128:-32768,width==1?128:32768);values[j]=v;if(width==1)raw[j]=unchecked((byte)v);else BinaryPrimitives.WriteInt16LittleEndian(raw.AsSpan(2*j,2),v);}
+            int peak;double hz;oracle &= fft.TryAnalyzePlane(raw,width,4096,1,out peak,out hz);
+            for(int k=0;k<=n/2;k++) {double re=0,im=0;for(int j=0;j<n;j++){double a=2*Math.PI*j*k/n;re+=values[j]*Math.Cos(a);im-=values[j]*Math.Sin(a);}
+                double want=Math.Sqrt(re*re+im*im)*(k==0 || k==n/2?1.0/n:2.0/n);oracle &= Math.Abs(fft.Magnitudes[k]-want)<1e-7;}
+            oracle &= !fft.TryAnalyzePlane(raw,0,4096,1,out peak,out hz) && !fft.TryAnalyzePlane(raw,width,0,1,out peak,out hz) && !fft.TryAnalyzePlane(raw.AsSpan(0,raw.Length-1),width,4096,1,out peak,out hz);
+        }
+        Check("raw planar FFT magnitudes agree with independent DFT for signed int8/int16",oracle);
+        {
+            var desc=new FrameSessionDescriptorV2(new FrameRequestV2(5,1,512,1024,1),1,0,g,0);var fft=new RawStreamingFftV2(desc,2,16,0);
+            object gate=typeof(RawStreamingFftV2).GetField("_gate",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance).GetValue(fft);
+            using(var entered=new ManualResetEvent(false)) using(var release=new ManualResetEvent(false)) {
+                var task=Task.Run(()=>{lock(gate){entered.Set();release.WaitOne();}});bool locked=entered.WaitOne(3000);RawStreamingFftSnapshotV2 snap;
+                bool busy=!fft.TryCopy(new double[9],out snap) && !snap.Ready;release.Set();bool done=task.Wait(3000);
+                Check("independent FFT snapshot is nonblocking when worker is busy",locked && busy && done && fft.TryCopy(new double[9],out snap));
+            }
+        }
+        using(var source=new PacedPeriodicFrameSourceV2(8192,128,1,8192,2)) {
+            var desc=new FrameSessionDescriptorV2(new FrameRequestV2(3,1,328,8192,1),1,0,0,0);
+            using(var session=RawAcquisitionSessionV2.FromSource(source,desc,8,256,source.Stop)) {
+                var fft=new RawStreamingFftV2(desc,0,1024,50);var worker=session.AddConsumer(fft,RawConsumerModeV2.Sequential);session.Start();
+                bool ended=SpinWait.SpinUntil(()=>session.State!=RawSessionStateV2.Running,5000);bool stopped=session.StopAndDrain(5000);RawStreamingFftSnapshotV2 snap;
+                bool ok=fft.TryCopy(new double[513],out snap) && snap.Ready && snap.LastEnd==8192 && snap.Transforms>0 && snap.Unavailable==0 && snap.SkippedPrefix==0;
+                Check("independent sequential FFT worker participates in bounded session drain",ended && stopped && ok && worker.Failure==null && session.Failure==null);
+            }
+        }
+    }
+    private static void StreamingFftIsolationTest()
+    {
+        using(var source=new PacedPeriodicFrameSourceV2(4096,128,1,4096,2)) using(var archive=new MemoryStream()) {
+            var desc=new FrameSessionDescriptorV2(new FrameRequestV2(3,1,328,4096,1),1,0,0,0);
+            using(var session=RawAcquisitionSessionV2.FromSource(source,desc,8,256,source.Stop)) {
+                var fft=new RawStreamingFftV2(desc,0,1024,50);var worker=session.AddConsumer(fft,RawConsumerModeV2.Sequential);
+                var recorder=session.AddRecorder(archive,16);
+                object gate=typeof(RawStreamingFftV2).GetField("_gate",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance).GetValue(fft);
+                using(var entered=new ManualResetEvent(false)) using(var release=new ManualResetEvent(false)) {
+                    var blocker=Task.Run(()=>{lock(gate){entered.Set();release.WaitOne();}});bool locked=entered.WaitOne(3000);
+                    bool ended=false,recorded=false,drainBlocked=false;
+                    try {
+                        session.Start();ended=SpinWait.SpinUntil(()=>session.State==RawSessionStateV2.SourceEnded,6000);
+                        recorded=SpinWait.SpinUntil(()=>recorder.GetSnapshot().WrittenData==4096,3000);
+                        drainBlocked=!session.StopAndDrain(25);
+                    } finally {release.Set();}
+                    bool unblocked=blocker.Wait(3000),drained=session.StopAndDrain(5000);if(drained)session.FinishRecorders();
+                    RawStreamingFftSnapshotV2 snap;bool got=fft.TryCopy(new double[513],out snap);int count=0;bool file=true;
+                    using(var input=new MemoryStream(archive.ToArray())) {
+                        var reader=new RawRecordingReaderV2(input,328);FrameV2 f;ReadOnlyMemory<byte> payload;RawRecordingMissingV2 missing;
+                        while(reader.ReadNext(out f,out payload,out missing)) {count++;file &= missing.Start==missing.End && f.FirstSample==(ulong)((count-1)*128);}
+                        file &= reader.Ended && reader.Tail.Start==4096 && reader.Tail.End==4096;
+                    }
+                    var rs=recorder.GetSnapshot();
+                    Check("stalled FFT worker does not stall paced ingest or independent recorder; its skipped grid is explicit",
+                        locked && ended && recorded && drainBlocked && unblocked && drained && got && snap.GridConserved && snap.Unavailable>0 && worker.Failure==null && session.Failure==null &&
+                        rs.WrittenData==4096 && rs.DroppedData==0 && rs.Unavailable==0 && file && count==32);
+                }
+            }
+        }
     }
     private static void ConfigurableTriggerTests()
     {
@@ -2295,7 +2410,7 @@ internal static class Program
     }
     private static int Main(string[] args)
     {
-        CodecTests(); LedgerTests(); PropertyTests(); StreamTests(); SegmentTests(); ReducerTests(); EnvelopeIndexTests(); CursorTests(); PipelineTests(); SyntheticSourceTests(); DirectPipelineTests(); IngressTests(); LoopbackTest(); DirectLoopbackTest(); NegotiationTests(); RecorderTests(); RecorderOwnedTransferTests(); WindowQueryTests(); DetachedConsumerTests(); SequentialRecoveryTests(); ConsumerIsolationProgressTests(); ConsumerProgressTests(); OldestScanBusyTests(); SessionRunnerTests(); DisplayFrameTests(); DatagramSourceTests(); UdpLoopbackTests(); RawRenderTimingTests(); CapacityTests(); AcquisitionSessionTests(); PersistentReductionTests(); ParallelReductionTests(); ConcurrentReducedStoreTests(); BufferTransferTests(); OwnedBufferAllocationTests(); ThreeChannelCounterPipelineTests(); PacedSourceTests(); TcpComposedSessionTests(); LiveLedgerTests(); RecordingSourceTests(); RecordingPlaybackTests(); RecordingSeekTests(); ProtectedRetentionTests(); ShadowVerifierTests(); SourceMaximumTests(); Reduction16Tests(); SampleWindowFftTests(); HistoryWindowTests(); PeriodicSourceTests(); MultichannelPeriodicSourceTests(); ConfigurableTriggerTests(); StreamingTriggerTests(); RawCycleTests(); PhaseAndNumericCursorTests();
+        CodecTests(); LedgerTests(); PropertyTests(); StreamTests(); SegmentTests(); ReducerTests(); EnvelopeIndexTests(); CursorTests(); PipelineTests(); SyntheticSourceTests(); DirectPipelineTests(); IngressTests(); LoopbackTest(); DirectLoopbackTest(); NegotiationTests(); RecorderTests(); RecorderOwnedTransferTests(); WindowQueryTests(); DetachedConsumerTests(); SequentialRecoveryTests(); ConsumerIsolationProgressTests(); ConsumerProgressTests(); OldestScanBusyTests(); SessionRunnerTests(); DisplayFrameTests(); DatagramSourceTests(); UdpLoopbackTests(); RawRenderTimingTests(); CapacityTests(); AcquisitionSessionTests(); PersistentReductionTests(); ParallelReductionTests(); ConcurrentReducedStoreTests(); BufferTransferTests(); OwnedBufferAllocationTests(); ThreeChannelCounterPipelineTests(); PacedSourceTests(); TcpComposedSessionTests(); LiveLedgerTests(); RecordingSourceTests(); RecordingPlaybackTests(); RecordingSeekTests(); ProtectedRetentionTests(); ShadowVerifierTests(); SourceMaximumTests(); Reduction16Tests(); SampleWindowFftTests(); HistoryWindowTests(); PeriodicSourceTests(); MultichannelPeriodicSourceTests(); ConfigurableTriggerTests(); StreamingTriggerTests(); StreamingFftTests(); StreamingFftIsolationTest(); RawCycleTests(); PhaseAndNumericCursorTests();
         if (args.Length > 0)
         {
             FrameV2 frame; ReadOnlyMemory<byte> payload, plane;

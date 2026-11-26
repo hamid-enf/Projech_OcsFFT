@@ -18,7 +18,7 @@ static class Program
         }
         int port=tcp?((IPEndPoint)listener.LocalEndpoint).Port:0;
         var create=typeof(RawV2ScopeWindow).GetMethod("Create",BindingFlags.NonPublic|BindingFlags.Static);
-        object state=create.Invoke(null,new object[]{tcp,tcp?IPAddress.Loopback:null,port,100000UL,width,channels,null,false,false,null});
+        object state=create.Invoke(null,new object[]{tcp,tcp?IPAddress.Loopback:null,port,100000UL,width,channels,null,false,false,null,false});
         var type=state.GetType();
         var acq=(RawAcquisitionSessionV2)type.GetField("Acquisition").GetValue(state);
         var reduced=(RawReducedStoreV2)type.GetField("Reduced").GetValue(state);
@@ -160,7 +160,7 @@ static class Program
     {
         var flags=BindingFlags.NonPublic|BindingFlags.Instance;
         var create=typeof(RawV2ScopeWindow).GetMethod("Create",BindingFlags.NonPublic|BindingFlags.Static);
-        object state=create.Invoke(null,new object[]{false,null,0,target,(byte)1,channels,null,false,false,null});var type=state.GetType();
+        object state=create.Invoke(null,new object[]{false,null,0,target,(byte)1,channels,null,false,false,null,false});var type=state.GetType();
         var acq=(RawAcquisitionSessionV2)type.GetField("Acquisition").GetValue(state);
         var reduced=(RawReducedStoreV2)type.GetField("Reduced").GetValue(state);
         var source=(PacedPeriodicFrameSourceV2)type.GetField("Synthetic").GetValue(state);
@@ -214,21 +214,27 @@ static class Program
             var scan=new RawRecordingScanProgressV2();
             var mt=typeof(RawV2ScopeWindow).GetNestedType("MonitorSettings",BindingFlags.NonPublic);var config=Activator.CreateInstance(mt);
             mt.GetField("Channel").SetValue(config,2);mt.GetField("Direction").SetValue(config,RawTriggerDirectionV2.Rising);
-            state=typeof(RawV2ScopeWindow).GetMethod("CreateReplay",BindingFlags.NonPublic|BindingFlags.Static).Invoke(null,new object[]{path,true,seek?(ulong?)777:null,CancellationToken.None,scan,config});
+            state=typeof(RawV2ScopeWindow).GetMethod("CreateReplay",BindingFlags.NonPublic|BindingFlags.Static).Invoke(null,new object[]{path,true,seek?(ulong?)777:null,CancellationToken.None,scan,config,true});
             var type=state.GetType();var acq=(RawAcquisitionSessionV2)type.GetField("Acquisition").GetValue(state);
             var playback=(RawRecordingPlaybackV2)type.GetField("Playback").GetValue(state);
             var reduced=(RawReducedStoreV2)type.GetField("Reduced").GetValue(state);
             bool ended=SpinWait.SpinUntil(()=>acq.State!=RawSessionStateV2.Running,3000);
             var monitor=(RawStreamingTriggerV2)type.GetField("TriggerMonitor").GetValue(state);
             var monitorWorker=(RawDetachedConsumerV2)type.GetField("TriggerMonitorWorker").GetValue(state);
-            bool monitored=SpinWait.SpinUntil(()=>monitor.GetSnapshot().Observed==(seek?1536UL:2048UL),3000) && monitorWorker.Failure==null && monitor.GetSnapshot().Unavailable==0;
+            var liveFft=(RawStreamingFftV2)type.GetField("LiveFft").GetValue(state);
+            var fftWorker=(RawDetachedConsumerV2)type.GetField("LiveFftWorker").GetValue(state);
+            var bins=new double[513];RawStreamingFftSnapshotV2 fs=default(RawStreamingFftSnapshotV2);
+            bool monitored=SpinWait.SpinUntil(()=>monitor.GetSnapshot().Observed==(seek?1536UL:2048UL) && liveFft.TryCopy(bins,out fs) && fs.LastEnd==2048,3000) && monitorWorker.Failure==null && monitor.GetSnapshot().Unavailable==0 &&
+                fftWorker.Failure==null && fs.Ready && fs.First>= (seek?512UL:0UL) && fs.End<=2048 && fs.GridConserved;
             var shadow=(RawShadowVerifierV2)type.GetField("Shadow").GetValue(state);
             bool checkedRaw=SpinWait.SpinUntil(()=>shadow.GetSnapshot().Matched>0,5000) && shadow.GetSnapshot().Mismatched==0;
             var window=new RawV2ScopeWindow();typeof(RawV2ScopeWindow).GetField("_session",flags).SetValue(window,state);
             var chart=(NativeScopeChart)typeof(RawV2ScopeWindow).GetField("_chart",flags).GetValue(window);
+            ((System.Windows.Controls.CheckBox)typeof(RawV2ScopeWindow).GetField("_fftEnable",flags).GetValue(window)).IsChecked=true;
             typeof(RawV2ScopeWindow).GetMethod("OnTick",flags).Invoke(window,new object[]{null,EventArgs.Empty});
             var text=(System.Windows.Controls.TextBlock)typeof(RawV2ScopeWindow).GetField("_status",flags).GetValue(window);
-            bool painted=SpinWait.SpinUntil(()=>Volatile.Read(ref chart.ApplyCalls)>0 && text.Text.Contains("ENFRAW3 read-only replay") && text.Text.Contains("file footer read") && text.Text.Contains("sampled raw/reducer checks matched/mismatch/unavailable") && text.Text.Contains("independent stream monitor CH2 Rising") && (!seek || text.Text.Contains("linear start requested G 777, frame [512, 1024) seq 1")),3000);
+            var fftChart=(NativeFftChart)typeof(RawV2ScopeWindow).GetField("_fftChart",flags).GetValue(window);
+            bool painted=SpinWait.SpinUntil(()=>Volatile.Read(ref chart.ApplyCalls)>0 && fftChart.SetCalls>0 && fftChart.LastData!=null && fftChart.LastData.Length==513 && text.Text.Contains("ENFRAW3 read-only replay") && text.Text.Contains("file footer read") && text.Text.Contains("sampled raw/reducer checks matched/mismatch/unavailable") && text.Text.Contains("independent stream monitor CH2 Rising") && text.Text.Contains("independent live FFT CH0 (not view/freeze)") && text.Text.Contains("observed grid conserved yes") && (!seek || text.Text.Contains("linear start requested G 777, frame [512, 1024) seq 1")),3000);
             bool tickDone=SpinWait.SpinUntil(()=>!(bool)typeof(RawV2ScopeWindow).GetField("_rendering",flags).GetValue(window),3000);
             var snapshot=playback.GetSnapshot();
             var raw=new RawSampleWindowV2(acq.Store,acq.Descriptor,7,64);
@@ -269,7 +275,7 @@ static class Program
         object state=null;
         try {
             var create=typeof(RawV2ScopeWindow).GetMethod("Create",BindingFlags.NonPublic|BindingFlags.Static);
-            state=create.Invoke(null,new object[]{false,null,0,100000UL,(byte)2,3,path,true,true,null});
+            state=create.Invoke(null,new object[]{false,null,0,100000UL,(byte)2,3,path,true,true,null,false});
             var type=state.GetType();var acq=(RawAcquisitionSessionV2)type.GetField("Acquisition").GetValue(state);
             var rec=(RawRecorderV2)type.GetField("Recorder").GetValue(state);
             bool ready=SpinWait.SpinUntil(()=>rec.GetSnapshot().WrittenFrames>=3,5000);
@@ -304,7 +310,7 @@ static class Program
         object state=null;
         try {
             var flags=BindingFlags.NonPublic|BindingFlags.Instance;
-            state=typeof(RawV2ScopeWindow).GetMethod("Create",BindingFlags.NonPublic|BindingFlags.Static).Invoke(null,new object[]{false,null,0,100000UL,(byte)1,3,path,false,false,null});
+            state=typeof(RawV2ScopeWindow).GetMethod("Create",BindingFlags.NonPublic|BindingFlags.Static).Invoke(null,new object[]{false,null,0,100000UL,(byte)1,3,path,false,false,null,false});
             var type=state.GetType();var acq=(RawAcquisitionSessionV2)type.GetField("Acquisition").GetValue(state);
             var reduced=(RawReducedStoreV2)type.GetField("Reduced").GetValue(state);var rec=(RawRecorderV2)type.GetField("Recorder").GetValue(state);
             bool ready=SpinWait.SpinUntil(()=>reduced.ReducedFrames>=6,5000);
@@ -372,6 +378,9 @@ static class Program
     {
         var flags=BindingFlags.NonPublic|BindingFlags.Instance;var win=new RawV2ScopeWindow();var t=typeof(RawV2ScopeWindow);
         var enabled=(System.Windows.Controls.CheckBox)t.GetField("_triggerMonitorEnable",flags).GetValue(win);
+        var liveEnabled=(System.Windows.Controls.CheckBox)t.GetField("_liveFftEnable",flags).GetValue(win);
+        var fftEnabled=(System.Windows.Controls.CheckBox)t.GetField("_fftEnable",flags).GetValue(win);
+        var freeze=(System.Windows.Controls.CheckBox)t.GetField("_freeze",flags).GetValue(win);
         var hold=(System.Windows.Controls.TextBox)t.GetField("_monitorHoldoff",flags).GetValue(win);
         var rate=(System.Windows.Controls.TextBox)t.GetField("_rate",flags).GetValue(win);
         var level=(System.Windows.Controls.TextBox)t.GetField("_triggerLevel",flags).GetValue(win);
@@ -379,7 +388,7 @@ static class Program
         var channel=(System.Windows.Controls.ComboBox)t.GetField("_triggerChannel",flags).GetValue(win);
         var direction=(System.Windows.Controls.ComboBox)t.GetField("_triggerDirection",flags).GetValue(win);
         var status=(System.Windows.Controls.TextBlock)t.GetField("_status",flags).GetValue(win);
-        enabled.IsChecked=true;hold.Text="-1";t.GetMethod("OnStart",flags).Invoke(win,new object[]{null,new System.Windows.RoutedEventArgs()});
+        enabled.IsChecked=true;liveEnabled.IsChecked=true;fftEnabled.IsChecked=true;hold.Text="-1";t.GetMethod("OnStart",flags).Invoke(win,new object[]{null,new System.Windows.RoutedEventArgs()});
         bool invalid=status.Text.Contains("Invalid stream monitor") && t.GetField("_session",flags).GetValue(win)==null;
         hold.Text="40";rate.Text="100000";level.Text="17";hysteresis.Text="2";channel.SelectedIndex=1;direction.SelectedIndex=1;
         t.GetMethod("OnStart",flags).Invoke(win,new object[]{null,new System.Windows.RoutedEventArgs()});
@@ -388,20 +397,36 @@ static class Program
         object state=t.GetField("_session",flags).GetValue(win);var st=state.GetType();
         var monitor=(RawStreamingTriggerV2)st.GetField("TriggerMonitor").GetValue(state);
         var worker=(RawDetachedConsumerV2)st.GetField("TriggerMonitorWorker").GetValue(state);
-        bool frozen=!enabled.IsEnabled && !hold.IsEnabled;
-        bool seen=SpinWait.SpinUntil(()=>monitor.GetSnapshot().Events>0,4000);
+        var liveFft=(RawStreamingFftV2)st.GetField("LiveFft").GetValue(state);
+        var fftWorker=(RawDetachedConsumerV2)st.GetField("LiveFftWorker").GetValue(state);
+        var bins=new double[513];RawStreamingFftSnapshotV2 fs=default(RawStreamingFftSnapshotV2);
+        bool frozen=!enabled.IsEnabled && !hold.IsEnabled && !liveEnabled.IsEnabled;
+        bool seen=SpinWait.SpinUntil(()=>monitor.GetSnapshot().Events>0 && liveFft.TryCopy(bins,out fs) && fs.Ready,4000);
+        freeze.IsChecked=true;
         level.Text="-50";channel.SelectedIndex=0;direction.SelectedIndex=0;
         t.GetMethod("OnTick",flags).Invoke(win,new object[]{null,EventArgs.Empty});
-        bool shown=SpinWait.SpinUntil(()=>status.Text.Contains("independent stream monitor CH1 Falling level 17 ±2 holdoff 40") && status.Text.Contains("budget skipped") && status.Text.Contains("not a capture trigger"),4000);
+        var chart=(NativeFftChart)t.GetField("_fftChart",flags).GetValue(win);
+        bool shown=SpinWait.SpinUntil(()=>status.Text.Contains("independent stream monitor CH1 Falling level 17 ±2 holdoff 40") && status.Text.Contains("budget skipped") && status.Text.Contains("not a capture trigger") && status.Text.Contains("independent live FFT CH0 (not view/freeze)") && status.Text.Contains("live FFT chart enabled") && status.Text.Contains("observed grid conserved yes"),4000) && chart.LastData!=null;
+        bool finished=SpinWait.SpinUntil(()=>!(bool)t.GetField("_rendering",flags).GetValue(win),4000);
+        object gate=typeof(RawStreamingFftV2).GetField("_gate",flags).GetValue(liveFft);bool busy=false;
+        using(var entered=new ManualResetEvent(false)) using(var release=new ManualResetEvent(false)) {
+            var blocker=System.Threading.Tasks.Task.Run(()=>{lock(gate){entered.Set();release.WaitOne();}});
+            bool locked=entered.WaitOne(4000);
+            try {
+                t.GetMethod("OnTick",flags).Invoke(win,new object[]{null,EventArgs.Empty});
+                busy=locked && SpinWait.SpinUntil(()=>status.Text.Contains("independent live FFT snapshot busy"),4000) && chart.LastData==null;
+            } finally {release.Set();}
+            blocker.Wait(4000);
+        }
         var stop=(System.Threading.Tasks.Task)t.GetMethod("StopAndMaybeClose",flags).Invoke(win,null);
         bool stopped=stop.Wait(10000) && t.GetField("_session",flags).GetValue(win)==null;
-        return invalid && started && frozen && seen && shown && stopped && worker.Failure==null && enabled.IsEnabled && hold.IsEnabled;
+        return invalid && started && frozen && seen && shown && finished && busy && stopped && worker.Failure==null && fftWorker.Failure==null && fs.GridConserved && enabled.IsEnabled && hold.IsEnabled && liveEnabled.IsEnabled;
     }
     static bool StopWaitsForQuery()
     {
         var flags=BindingFlags.NonPublic|BindingFlags.Instance;
         var create=typeof(RawV2ScopeWindow).GetMethod("Create",BindingFlags.NonPublic|BindingFlags.Static);
-        object state=create.Invoke(null,new object[]{false,null,0,100000UL,(byte)1,2,null,false,false,null});
+        object state=create.Invoke(null,new object[]{false,null,0,100000UL,(byte)1,2,null,false,false,null,false});
         var window=new RawV2ScopeWindow();typeof(RawV2ScopeWindow).GetField("_session",flags).SetValue(window,state);
         var config=typeof(RawV2ScopeWindow).GetMethod("SetConfigurationEnabled",flags);
         var channelsBox=(System.Windows.Controls.ComboBox)typeof(RawV2ScopeWindow).GetField("_channels",flags).GetValue(window);
@@ -428,7 +453,7 @@ static class Program
         {
             bool ok=StopWaitsForQuery() && Exercise(1,false,3) && Exercise(2,false,3);
             bool streamMonitor=StreamMonitorStart();
-            Console.WriteLine((streamMonitor?"PASS":"FAIL")+" independent configured stream trigger, status and start/stop (fake WPF)");
+            Console.WriteLine((streamMonitor?"PASS":"FAIL")+" independent configured stream trigger and live FFT, frozen view, status and start/stop (fake WPF)");
             bool replay=ReplayRealFile(1) && ReplayRealFile(2);
             bool seek=ReplayRealFile(1,true) && ReplayRealFile(2,true) && CancelOpenScan();
             Console.WriteLine((seek?"PASS":"FAIL")+" replay from selected G, frame-boundary status and cancellation (fake WPF; temporary files)");

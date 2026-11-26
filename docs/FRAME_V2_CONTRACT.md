@@ -316,3 +316,35 @@ wall-clock time guarantee. The detector does not pin pre/post-trigger samples,
 initiate capture or control hardware; event history does not imply those samples
 remain retained. Worker faults can prevent a successful session drain, and
 cancellation/abort follows the existing session lifecycle.
+
+## Independent sampled live FFT (experimental)
+
+`RawStreamingFftV2` is a detached sequential-consumer callback with private,
+preallocated byte buffers and one `RawFftAnalyzerV2`. It selects one negotiated
+raw channel, maintains a rolling N-sample contiguous suffix across frames, and
+per data frame copies at most its last N codes. Earlier codes in a larger frame
+are counted as intentionally skipped prefixes. Its worker retains no borrowed
+payload. Gaps, unavailable grid, sequence discontinuity or rate/epoch change
+clear the rolling window and invalidate the previous result; no FFT bridges
+these boundaries. Throttling may leave a complete new window without a result,
+including at EOF, if no later frame arrives after the period expires. Prefix
+skipping clears the rolling buffer but not a previously completed result: the
+result is a historical snapshot, not necessarily the current stream end.
+
+At most one transform is computed per delivered frame and no sooner than the
+configured monotonic minimum interval since the preceding transform. This is
+not a hard CPU-time limit, regular sampling schedule, full-stream FFT coverage,
+or a source-terminal witness. Rectangular-window magnitudes use the existing
+peak-amplitude normalization; frequency uses the result's rate, not timestamps
+or calibration. A caller-owned destination receives a nonblocking coherent
+snapshot and bins on success. `Ready=false` has no spectrum, and a busy read
+must not use old output as new. Snapshot `First`/`End` and `LastEnd` expose
+analysis age; copied sample counters plus unavailable and explicit gaps conserve the
+observed grid from the session origin, not any unseen source tail.
+
+The detached worker may fall behind and skip evicted frames. It still copies a
+full frame into its own preallocated buffer before the bounded FFT callback;
+its processing competes for CPU and memory bandwidth and is not zero-copy. A
+slow or failed worker can prevent a successful session drain. Stop/abort must
+join the worker before disposing the store; this does not change source or
+recorder loss and durability guarantees.

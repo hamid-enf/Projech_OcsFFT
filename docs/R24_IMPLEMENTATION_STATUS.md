@@ -828,3 +828,46 @@ selected G. One concurrent run alongside mutation compilation failed the
 existing combined scope lifecycle check; four subsequent standalone runs
 passed. The timing-sensitive failure has not been isolated. This is not a
 Windows/WPF run or physical board validation; no throughput claim follows.
+
+### Independent sampled live FFT
+
+The experimental ENF2 scope has an opt-in **Independent live FFT** selection
+before Start. Its separate sequential detached consumer runs for the session
+whether the FFT chart is visible or not. The existing **FFT CH0** checkbox
+controls the chart. Without independent mode it retains the prior view-window
+FFT behavior; with independent mode it instead shows a sampled live CH0 FFT,
+which deliberately ignores freeze/history, view position and the display
+trigger. Status labels its exact G interval and latest worker end, transform
+and throttle counts, copied/skipped/unavailable/explicit-gap samples,
+observed-grid conservation and worker errors. A busy nonblocking snapshot or
+invalid result clears the chart rather than presenting stale bins as current.
+
+The live worker keeps a contiguous rolling 1024-sample signed raw window and
+computes at most one rectangular FFT per frame and once per 50 ms. For a frame
+larger than 1024 it samples the final 1024 and accounts the skipped prefix;
+for short frames it can assemble a window across contiguous frames. Gaps,
+unavailability, sequence discontinuity or rate/epoch changes invalidate the
+result and clear partial data. Deliberate prefix skips retain the previously
+computed historical result with its original G until a newer transform; the
+reported latest worker end makes age visible. After an invalidation, a complete
+window arriving during the throttle interval may remain unavailable at EOF
+because there is no separate FFT timer. A frozen view does not pin this data.
+The interval throttles frequency of transforms, not duration, and neither this
+worker nor its full-frame detached copy guarantees timing, zero allocation in
+the complete app, losslessness, or coverage of every possible FFT window.
+
+Portable tests compare signed int8/int16 FFT bins against an independent DFT,
+exercise sparse channels, large G, rolling fragments, gaps, epoch/rate changes,
+throttling, prefix accounting, nonblocking snapshots and session shutdown. A
+paced synthetic isolation test holds the FFT worker while ingest and a separate
+in-memory recorder progress; the FFT then reports its own missing grid. It does
+not demonstrate a five-second acceptance run or real disk/hardware throughput.
+The fake-WPF quick probe covers synthetic and read-only file playback, selected
+replay G, frozen-view independence, start/stop and busy-snapshot clearing; it is
+not a Windows/WPF run. Core passed 246/0 with five C fixtures, plus three
+241/0 repeats without fixtures. The mutation suite detected 109/109 mutants,
+including eight FFT-worker mutants. An earlier mutation run timed out on an
+existing deliberately broken protected-recorder mutant; the test now stops
+waiting for a blocked state if its source already ended, and the mutation
+watchdog reports timeouts as errors rather than detected mutants. The complete
+suite then passed with a longer watchdog.
