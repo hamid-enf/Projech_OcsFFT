@@ -21,6 +21,7 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
         private readonly ulong _end,_rate;
         private readonly uint _frameSamples;
         private readonly byte _width;
+        private readonly int _channels;
         private ulong _next,_sequence,_completed;
         private long _startTicks;
         private int _disposed;
@@ -37,25 +38,25 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
         }
         public static short ExpectedCode(ulong index,int channel,byte width)
         {
-            if(channel<0 || channel>1 || (width!=1 && width!=2))throw new ArgumentOutOfRangeException();
-            int phase=(int)((index+(ulong)(channel*128))%Period);
+            if(channel<0 || channel>=32 || (width!=1 && width!=2))throw new ArgumentOutOfRangeException();
+            int phase=(int)((index+(ulong)(channel*128+(channel/4)*17))%Period);
             int triangular=phase<256 ? phase : 511-phase;
             int code=(triangular*240/255)-120;
             return width==1 ? (short)code : (short)(code*240);
         }
-        public PacedPeriodicFrameSourceV2(ulong sampleCount,uint frameSamples,byte width,ulong rate)
+        public PacedPeriodicFrameSourceV2(ulong sampleCount,uint frameSamples,byte width,ulong rate,int channels=2)
         {
-            if(sampleCount==0 || frameSamples==0 || (frameSamples>=Period && frameSamples%Period!=0) || (width!=1 && width!=2) || rate==0 ||
-                (ulong)frameSamples*2u*width>int.MaxValue-FrameV2.HeaderSize)throw new ArgumentException("Invalid periodic synthetic source configuration.");
-            _end=sampleCount;_frameSamples=frameSamples;_width=width;_rate=rate;_stop=new ManualResetEvent(false);
-            _header=new byte[FrameV2.HeaderSize];_payload=new byte[checked((int)frameSamples*2*width)];
+            if(channels<1 || channels>32 || sampleCount==0 || frameSamples==0 || (frameSamples>=Period && frameSamples%Period!=0) || (width!=1 && width!=2) || rate==0 ||
+                (ulong)frameSamples*(uint)channels*width>int.MaxValue-FrameV2.HeaderSize)throw new ArgumentException("Invalid periodic synthetic source configuration.");
+            _end=sampleCount;_frameSamples=frameSamples;_width=width;_rate=rate;_channels=channels;_stop=new ManualResetEvent(false);
+            _header=new byte[FrameV2.HeaderSize];_payload=new byte[checked((int)frameSamples*channels*width)];
             _header[0]=(byte)'E';_header[1]=(byte)'N';_header[2]=(byte)'F';_header[3]=(byte)'2';
             _header[4]=2;_header[6]=width;_header[7]=FrameV2.HeaderSize;
             BinaryPrimitives.WriteUInt64LittleEndian(_header.AsSpan(8),1);
-            BinaryPrimitives.WriteUInt32LittleEndian(_header.AsSpan(36),3);
+            BinaryPrimitives.WriteUInt32LittleEndian(_header.AsSpan(36),channels==32 ? uint.MaxValue : (1u<<channels)-1u);
             BinaryPrimitives.WriteUInt64LittleEndian(_header.AsSpan(40),rate);
             BinaryPrimitives.WriteUInt64LittleEndian(_header.AsSpan(48),1);
-            for(int ch=0;ch<2;ch++)for(int i=0;i<(int)frameSamples;i++)
+            for(int ch=0;ch<channels;ch++)for(int i=0;i<(int)frameSamples;i++)
             {
                 short v=ExpectedCode((ulong)i,ch,width);int off=checked((ch*(int)frameSamples+i)*width);
                 if(width==1)_payload[off]=unchecked((byte)v);
@@ -66,8 +67,8 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
             // loop per frame. Full-size frames remain completely reusable.
             if(frameSamples<Period)
             {
-                _shortTiles=new byte[2][];
-                for(int ch=0;ch<2;ch++)
+                _shortTiles=new byte[channels][];
+                for(int ch=0;ch<channels;ch++)
                 {
                     _shortTiles[ch]=new byte[Period*2*width];
                     for(int i=0;i<Period*2;i++)
@@ -94,15 +95,16 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
             }
             if(_stop.WaitOne(0))return false;
             uint count=(uint)Math.Min((ulong)_frameSamples,_end-_next);
-            int planeBytes=checked((int)count*_width),length=checked(planeBytes*2);
+            int planeBytes=checked((int)count*_width),length=checked(planeBytes*_channels);
             if(_shortTiles!=null)
             {
                 int phase=(int)(_next%Period)*_width;
-                _shortTiles[0].AsSpan(phase,planeBytes).CopyTo(_payload.AsSpan(0,planeBytes));
-                _shortTiles[1].AsSpan(phase,planeBytes).CopyTo(_payload.AsSpan(planeBytes,planeBytes));
+                for(int ch=0;ch<_channels;ch++)
+                    _shortTiles[ch].AsSpan(phase,planeBytes).CopyTo(_payload.AsSpan(ch*planeBytes,planeBytes));
             }
             else if(count!=_frameSamples)
-                _payload.AsSpan(checked((int)_frameSamples*_width),planeBytes).CopyTo(_payload.AsSpan(planeBytes,planeBytes));
+                for(int ch=1;ch<_channels;ch++)
+                    _payload.AsSpan(checked(ch*(int)_frameSamples*_width),planeBytes).CopyTo(_payload.AsSpan(ch*planeBytes,planeBytes));
             BinaryPrimitives.WriteUInt64LittleEndian(_header.AsSpan(16),_sequence);
             BinaryPrimitives.WriteUInt64LittleEndian(_header.AsSpan(24),_next);
             BinaryPrimitives.WriteUInt32LittleEndian(_header.AsSpan(32),count);

@@ -2,7 +2,7 @@
 
 `run_linux.py` compiles the real experimental ENF2 window and V2 core with
 minimal WPF stubs and .NET Core 3.1 test shims, then creates the actual synthetic
-composition for 8- and 16-bit codes. It waits for the detached reducer, invokes
+composition for 8- and 16-bit codes, including two and three channels. It waits for the detached reducer, invokes
 the window's actual tick method and checks that pixel data reaches the stub
 native chart. It also checks menu wiring and explicit new-file opt-in guards.
 It is not a WPF or Windows build, render fidelity test, hardware session, or
@@ -74,3 +74,13 @@ loss classification. The status also reports coherent reducer and, when
 explicitly enabled, recorder grid accounting. Stream writes are not disk
 persistence. A compatible reducer uses managed buffer exchange to avoid one
 copy after the native-store handoff; the native-store copy remains.
+
+The experimental workbench has a **Channels** selector for two or three
+channels, including local renderer load and a matching EN2N channel-mask
+request. CH2 is rendered only in time mode; XY, phase, trigger and math use
+CH0/CH1. The bundled synthetic TCP peer accepts only two channels. The load
+probe includes a roughly 10-second, three-channel 100 MS/s/channel synthetic
+run and an ingest-to-fake-chart grid-lag proxy. The proxy divides sampled G
+lag by the requested rate; polling delay, pacing debt and skipped data limit
+its interpretation. No actual WPF latency, GPU presentation, ADC or
+lossless sustained operation is proven by the probe.

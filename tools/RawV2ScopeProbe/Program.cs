@@ -9,7 +9,7 @@ using Enf.OcsFFT.App.Views;
 using Enf.OcsFFT.App.Controls;
 static class Program
 {
-    static bool Exercise(byte width,bool tcp=false)
+    static bool Exercise(byte width,bool tcp=false,int channels=2)
     {
         TcpListener listener=null;Thread peer=null;Exception peerError=null;long sent=0;
         if(tcp) {
@@ -18,7 +18,7 @@ static class Program
         }
         int port=tcp?((IPEndPoint)listener.LocalEndpoint).Port:0;
         var create=typeof(RawV2ScopeWindow).GetMethod("Create",BindingFlags.NonPublic|BindingFlags.Static);
-        object state=create.Invoke(null,new object[]{tcp,tcp?IPAddress.Loopback:null,port,100000UL,width,null});
+        object state=create.Invoke(null,new object[]{tcp,tcp?IPAddress.Loopback:null,port,100000UL,width,channels,null});
         var type=state.GetType();
         var acq=(RawAcquisitionSessionV2)type.GetField("Acquisition").GetValue(state);
         var reduced=(RawReducedStoreV2)type.GetField("Reduced").GetValue(state);
@@ -36,14 +36,23 @@ static class Program
                 if(value!=SyntheticFrameSourceV2.ExpectedCode(f.FirstSample+(ulong)i,ch,width)){rawOk=false;break;}
             }
         }
+        if(!tcp && channels==3 && ready && reduced.TryGetLatest(out f)) {
+            var raw3=new RawSampleWindowV2(acq.Store,acq.Descriptor,7,64);
+            rawOk=raw3.TryRead(f.Sequence,f.Sequence,f.FirstSample,f.FirstSample+64);
+            for(int ch=0;ch<3 && rawOk;ch++)for(int i=0;i<64;i++) {
+                var plane=raw3.GetPlane(ch);short code=width==1?unchecked((sbyte)plane[i]):System.Buffers.Binary.BinaryPrimitives.ReadInt16LittleEndian(plane.Slice(i*2,2));
+                if(code!=PacedPeriodicFrameSourceV2.ExpectedCode(f.FirstSample+(ulong)i,ch,width)){rawOk=false;break;}
+            }
+        }
         var window=new RawV2ScopeWindow();var flags=BindingFlags.NonPublic|BindingFlags.Instance;
         typeof(RawV2ScopeWindow).GetField("_session",flags).SetValue(window,state);
         ((System.Windows.Controls.CheckBox)typeof(RawV2ScopeWindow).GetField("_fftEnable",flags).GetValue(window)).IsChecked=true;
         ((System.Windows.Controls.CheckBox)typeof(RawV2ScopeWindow).GetField("_cycleEnable",flags).GetValue(window)).IsChecked=true;
         var chart=(NativeScopeChart)typeof(RawV2ScopeWindow).GetField("_chart",flags).GetValue(window);
         typeof(RawV2ScopeWindow).GetMethod("OnTick",flags).Invoke(window,new object[]{null,EventArgs.Empty});
-        bool painted=SpinWait.SpinUntil(()=>Volatile.Read(ref chart.ApplyCalls)>0,3000) && chart.LastCount>0 && chart.LastDiv==(width==1?32.0:8192.0);
+        bool painted=SpinWait.SpinUntil(()=>Volatile.Read(ref chart.ApplyCalls)>0,3000) && chart.LastCount>0 && chart.LastDiv==(width==1?32.0:8192.0) && chart.LastChannels==channels;
         bool renderFinished=SpinWait.SpinUntil(()=>!(bool)typeof(RawV2ScopeWindow).GetField("_rendering",flags).GetValue(window),3000);
+        bool thirdVisible=chart.Ch2Visible==(channels==3);
         var text=(System.Windows.Controls.TextBlock)typeof(RawV2ScopeWindow).GetField("_status",flags).GetValue(window);
         var fftChart=(NativeFftChart)typeof(RawV2ScopeWindow).GetField("_fftChart",flags).GetValue(window);
         bool fftVisible=text.Text.Contains("FFT CH0 peak") && text.Text.Contains("CH0 zero-cross") && fftChart.SetCalls>0 && fftChart.LastData.Length==513;
@@ -55,7 +64,7 @@ static class Program
         {
             using(var memory=new System.IO.MemoryStream()) using(var rec=new RawRecorderV2(memory,acq.Descriptor,2))
             {
-                var sourceForRecord=new SyntheticFrameSourceV2(1,0,0,4,4,3,width,100000,1);FrameV2 rf;ReadOnlyMemory<byte> rp;
+                var sourceForRecord=new SyntheticFrameSourceV2(1,0,0,4,4,channels==3?7u:3u,width,100000,1);FrameV2 rf;ReadOnlyMemory<byte> rp;
                 bool sample=sourceForRecord.ReadNext(out rf,out rp);if(sample)rec.Consume(rf,default(FrameContinuityResult),0,0,rp.Span);
                 typeof(RawV2ScopeWindow).GetNestedType("Session",BindingFlags.NonPublic).GetField("Recorder").SetValue(state,rec);
                 typeof(RawV2ScopeWindow).GetMethod("OnTick",flags).Invoke(window,new object[]{null,EventArgs.Empty});
@@ -81,12 +90,12 @@ static class Program
         cursors.IsChecked=true;
         ((System.Windows.Controls.TextBox)typeof(RawV2ScopeWindow).GetField("_cursorA",flags).GetValue(window)).Text="990";
         typeof(RawV2ScopeWindow).GetMethod("OnTick",flags).Invoke(window,new object[]{null,EventArgs.Empty});
-        bool invalidCursor=text.Text.Contains("Numeric cursor positions must be ordered") && !chart.MathVisible;
+        bool invalidCursor=text.Text.Contains("Numeric cursor positions must be ordered") && !chart.MathVisible && !chart.Ch2Visible;
         cursors.IsChecked=false;
         var xy=(System.Windows.Controls.CheckBox)typeof(RawV2ScopeWindow).GetField("_xyEnable",flags).GetValue(window);
         xy.IsChecked=true;typeof(RawV2ScopeWindow).GetMethod("OnTick",flags).Invoke(window,new object[]{null,EventArgs.Empty});
         bool xyDrawn=SpinWait.SpinUntil(()=>Volatile.Read(ref chart.XyCalls)>0,3000) &&
-            SpinWait.SpinUntil(()=>!(bool)typeof(RawV2ScopeWindow).GetField("_rendering",flags).GetValue(window),3000) && text.Text.Contains("XY CH0/CH1") && text.Text.Contains("math hidden in XY mode") && !chart.MathVisible;
+            SpinWait.SpinUntil(()=>!(bool)typeof(RawV2ScopeWindow).GetField("_rendering",flags).GetValue(window),3000) && text.Text.Contains("XY CH0/CH1") && text.Text.Contains("math hidden in XY mode") && !chart.MathVisible && !chart.Ch2Visible;
         xy.IsChecked=false;math.SelectedIndex=0;
         var history=(System.Windows.Controls.TextBox)typeof(RawV2ScopeWindow).GetField("_history",flags).GetValue(window);
         var span=(System.Windows.Controls.TextBox)typeof(RawV2ScopeWindow).GetField("_span",flags).GetValue(window);
@@ -110,7 +119,7 @@ static class Program
         span.Text="10";int beforeCalls=chart.ApplyCalls;
         typeof(RawV2ScopeWindow).GetMethod("OnTick",flags).Invoke(window,new object[]{null,EventArgs.Empty});
         bool zoomed=SpinWait.SpinUntil(()=>Volatile.Read(ref chart.ApplyCalls)>beforeCalls,3000) &&
-            SpinWait.SpinUntil(()=>!(bool)typeof(RawV2ScopeWindow).GetField("_rendering",flags).GetValue(window),3000) && chart.LastSpan<=1000;
+            SpinWait.SpinUntil(()=>!(bool)typeof(RawV2ScopeWindow).GetField("_rendering",flags).GetValue(window),3000) && chart.LastSpan<=1000 && chart.Ch2Visible==(channels==3);
         history.Text="86400000";typeof(RawV2ScopeWindow).GetMethod("OnTick",flags).Invoke(window,new object[]{null,EventArgs.Empty});
         bool unavailable=SpinWait.SpinUntil(()=>text.Text.Contains("requested history no longer retained"),3000) && chart.ClearCalls>=2 && fftChart.LastData==null;
         bool historyDone=SpinWait.SpinUntil(()=>!(bool)typeof(RawV2ScopeWindow).GetField("_rendering",flags).GetValue(window),3000);
@@ -119,13 +128,13 @@ static class Program
         typeof(RawV2ScopeWindow).GetField("_session",flags).SetValue(window,null);
         bool stopped=acq.StopAndDrain(3000);bool safe=stopped || acq.Abort(3000);acq.Dispose();reduced.Dispose();if(synth!=null)synth.Dispose();
         bool peerDone=true;if(tcp){peerDone=peer.Join(7000) && peerError==null && sent>0;listener.Stop();}
-        return built && rawOk && painted && renderFinished && fftVisible && observability && recorderStatus && extras && mathMinus && invalidCursor && triggerOk && xyDrawn && zoomed && unavailable && historyDone && invalid && safe && peerDone && reduced.UnavailableGridSamples==0;
+        return built && rawOk && painted && renderFinished && thirdVisible && fftVisible && observability && recorderStatus && extras && mathMinus && invalidCursor && triggerOk && xyDrawn && zoomed && unavailable && historyDone && invalid && safe && peerDone && reduced.UnavailableGridSamples==0;
     }
-    static bool ExerciseLoad(ulong target)
+    static bool ExerciseLoad(ulong target,int channels=2)
     {
         var flags=BindingFlags.NonPublic|BindingFlags.Instance;
         var create=typeof(RawV2ScopeWindow).GetMethod("Create",BindingFlags.NonPublic|BindingFlags.Static);
-        object state=create.Invoke(null,new object[]{false,null,0,target,(byte)1,null});var type=state.GetType();
+        object state=create.Invoke(null,new object[]{false,null,0,target,(byte)1,channels,null});var type=state.GetType();
         var acq=(RawAcquisitionSessionV2)type.GetField("Acquisition").GetValue(state);
         var reduced=(RawReducedStoreV2)type.GetField("Reduced").GetValue(state);
         var source=(PacedPeriodicFrameSourceV2)type.GetField("Synthetic").GetValue(state);
@@ -135,25 +144,41 @@ static class Program
         var tick=typeof(RawV2ScopeWindow).GetMethod("OnTick",flags);
         bool ready=SpinWait.SpinUntil(()=>reduced.ReducedFrames>1,3000);Thread.Sleep(1000);
         RawLedgerSnapshotV2 before,after;bool snap=acq.LiveLedger.TryRead(out before);var watch=System.Diagnostics.Stopwatch.StartNew();
-        while(watch.ElapsedMilliseconds<3000){tick.Invoke(window,new object[]{null,EventArgs.Empty});Thread.Sleep(100);}
+        ulong maxLag=0;int lagSamples=0;
+        long measureMilliseconds=channels==3?10000:3000;
+        while(watch.ElapsedMilliseconds<measureMilliseconds)
+        {
+            tick.Invoke(window,new object[]{null,EventArgs.Empty});Thread.Sleep(100);
+            RawLedgerSnapshotV2 now;
+            if(Volatile.Read(ref chart.ApplyCalls)>0 && chart.LastSpan>0 && acq.LiveLedger.TryRead(out now)) {
+                ulong end=chart.LastAnchor+(ulong)chart.LastSpan;
+                if(now.Next>=end) {ulong lag=now.Next-end;if(lag>maxLag)maxLag=lag;lagSamples++;}
+            }
+        }
         double seconds=watch.Elapsed.TotalSeconds;snap=acq.LiveLedger.TryRead(out after)&&snap;
-        bool rendered=SpinWait.SpinUntil(()=>!(bool)typeof(RawV2ScopeWindow).GetField("_rendering",flags).GetValue(window),3000) && chart.ApplyCalls>0;
+        bool rendered=SpinWait.SpinUntil(()=>!(bool)typeof(RawV2ScopeWindow).GetField("_rendering",flags).GetValue(window),3000) && chart.ApplyCalls>0 && chart.LastChannels==channels;
         var status=(System.Windows.Controls.TextBlock)typeof(RawV2ScopeWindow).GetField("_status",flags).GetValue(window);
         bool metrics=status.Text.Contains("measured ingest") && status.Text.Contains("WPF plot") && status.Text.Contains("synthetic pacing debt") && status.Text.Contains("reducer lag") &&
-            status.Text.Contains("Runtime:") && status.Text.Contains("logical processors:") && status.Text.Contains("CPU identifier:") && status.Text.Contains("reducer grid conserved yes") && status.Text.Contains("unavailable ranges") && status.Text.Contains("owned buffer exchange") && (target<10000000000UL || status.Text.Contains("requested window capped"));
+            status.Text.Contains("Runtime:") && status.Text.Contains("logical processors:") && status.Text.Contains("CPU identifier:") && status.Text.Contains("reducer grid conserved yes") && status.Text.Contains("unavailable ranges") && status.Text.Contains("owned buffer exchange") && (channels==2 || status.Text.Contains("CH2 mean")) && (target<10000000000UL || status.Text.Contains("requested window capped"));
         double debt=source.PaceDebtSamples;
         typeof(RawV2ScopeWindow).GetField("_session",flags).SetValue(window,null);
         bool stopped=acq.StopAndDrain(5000),safe=stopped || acq.Abort(5000);acq.Dispose();reduced.Dispose();source.Dispose();
         double msps=snap?(after.Data-before.Data)/seconds/1000000.0:0;
-        Console.WriteLine("LOAD target="+target+" samples/s/ch; measured="+msps.ToString("F2",System.Globalization.CultureInfo.InvariantCulture)+" MS/s/ch; unavailable="+reduced.UnavailableGridSamples+"; pacing debt="+debt.ToString("F0",System.Globalization.CultureInfo.InvariantCulture)+" samples; fake-WPF handoffs="+chart.ApplyCalls+"; actual WPF render UNMEASURED");
-        return ready && snap && after.GridConserved && rendered && metrics && safe && acq.Failure==null && worker.Failure==null;
+        Console.WriteLine("LOAD channels="+channels+" target="+target+" samples/s/ch; window="+seconds.ToString("F2",System.Globalization.CultureInfo.InvariantCulture)+" s; measured="+msps.ToString("F2",System.Globalization.CultureInfo.InvariantCulture)+" MS/s/ch; unavailable="+reduced.UnavailableGridSamples+"; pacing debt="+debt.ToString("F0",System.Globalization.CultureInfo.InvariantCulture)+" samples; fake-WPF handoffs="+chart.ApplyCalls+
+            "; max ingest-to-fake-chart grid lag proxy="+(1000.0*maxLag/target).ToString("F2",System.Globalization.CultureInfo.InvariantCulture)+" ms ("+lagSamples+" observations); actual WPF render UNMEASURED");
+        return ready && snap && after.GridConserved && rendered && metrics && lagSamples>0 && safe && acq.Failure==null && worker.Failure==null;
     }
     static bool StopWaitsForQuery()
     {
         var flags=BindingFlags.NonPublic|BindingFlags.Instance;
         var create=typeof(RawV2ScopeWindow).GetMethod("Create",BindingFlags.NonPublic|BindingFlags.Static);
-        object state=create.Invoke(null,new object[]{false,null,0,100000UL,(byte)1,null});
+        object state=create.Invoke(null,new object[]{false,null,0,100000UL,(byte)1,2,null});
         var window=new RawV2ScopeWindow();typeof(RawV2ScopeWindow).GetField("_session",flags).SetValue(window,state);
+        var config=typeof(RawV2ScopeWindow).GetMethod("SetConfigurationEnabled",flags);
+        var channelsBox=(System.Windows.Controls.ComboBox)typeof(RawV2ScopeWindow).GetField("_channels",flags).GetValue(window);
+        var formatBox=(System.Windows.Controls.ComboBox)typeof(RawV2ScopeWindow).GetField("_format",flags).GetValue(window);
+        var recordBox=(System.Windows.Controls.CheckBox)typeof(RawV2ScopeWindow).GetField("_record",flags).GetValue(window);
+        config.Invoke(window,new object[]{false});bool disabled=!channelsBox.IsEnabled && !formatBox.IsEnabled && !recordBox.IsEnabled;
         var frameType=typeof(RawV2ScopeWindow).GetNestedType("FrameResult",BindingFlags.NonPublic);
         var tcsType=typeof(System.Threading.Tasks.TaskCompletionSource<>).MakeGenericType(frameType);
         var gate=Activator.CreateInstance(tcsType);
@@ -163,16 +188,17 @@ static class Program
         bool waited=!stop.IsCompleted;
         tcsType.GetMethod("SetResult").Invoke(gate,new object[]{null});
         bool finished=stop.Wait(10000) && typeof(RawV2ScopeWindow).GetField("_session",flags).GetValue(window)==null;
-        return waited && finished;
+        return waited && finished && disabled && channelsBox.IsEnabled && formatBox.IsEnabled && recordBox.IsEnabled;
     }
     static int Main()
     {
         bool stopSafe=StopWaitsForQuery();
         Console.WriteLine((stopSafe?"PASS":"FAIL")+" stop waits for an in-flight display query before disposing stores");
-        bool eight=Exercise(1),sixteen=Exercise(2),tcp8=Exercise(1,true),tcp16=Exercise(2,true);
+        bool eight=Exercise(1),sixteen=Exercise(2),three8=Exercise(1,false,3),three16=Exercise(2,false,3),tcp8=Exercise(1,true),tcp16=Exercise(2,true);
+        bool load3x100=ExerciseLoad(100000000,3);
         bool load10=ExerciseLoad(10000000),load50=ExerciseLoad(50000000),load100=ExerciseLoad(100000000),load200=ExerciseLoad(200000000),load1000=ExerciseLoad(1000000000),load10000=ExerciseLoad(10000000000UL);
-        Console.WriteLine((eight&&sixteen?"PASS":"FAIL")+" actual scope composition int8/int16 synthetic → store → reducer → pixel output (fake WPF, no files)");
+        Console.WriteLine((eight&&sixteen&&three8&&three16?"PASS":"FAIL")+" actual scope composition 2/3 channel int8/int16 synthetic → store → reducer → pixel output (fake WPF, no files)");
         Console.WriteLine((tcp8&&tcp16?"PASS":"FAIL")+" TCP synthetic EN2N peer → actual scope session → raw store and display (loopback, fake WPF)");
-        return stopSafe&&eight&&sixteen&&tcp8&&tcp16&&load10&&load50&&load100&&load200&&load1000&&load10000?0:1;
+        return stopSafe&&eight&&sixteen&&three8&&three16&&tcp8&&tcp16&&load3x100&&load10&&load50&&load100&&load200&&load1000&&load10000?0:1;
     }
 }

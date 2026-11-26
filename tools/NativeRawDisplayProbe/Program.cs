@@ -56,7 +56,16 @@ static class Program
         bad &= !h.TryApplyRawDisplayFrame(frame,lines,slope,offset,div,position,100,0,.5) && h.Invalidations==1;
         div[0]=2; lines[0]=0;
         bad &= !h.TryApplyRawDisplayFrame(frame,lines,slope,offset,div,position,100,0,.5) && h.Invalidations==1;
+        var three=new RawDisplayFrameV2 {Count=2,Channels=new[]{0,1,2},Buckets=new RawDisplayBucketV2[3][]};
+        for(int ch=0;ch<3;ch++)three.Buckets[ch]=new[]{
+            new RawDisplayBucketV2 {First=1000,End=1004,Count=4,Min=(short)(-10-ch),Max=(short)(10+ch)},
+            new RawDisplayBucketV2 {First=1004,End=1008,Count=ch==2?0:4,Min=(short)(-5-ch),Max=(short)(5+ch)}};
+        var h3=new Harness();int[] lines3={0,1,2};double[] slope3={1,1,1},zero3={0,0,0},div3={1,1,1};
+        bool third=h3.TryApplyRawDisplayFrame(three,lines3,slope3,zero3,div3,zero3,1000,0,0.25) &&
+            h3.Min(2,0)==-12 && h3.Max(2,0)==12 && h3.X(0,0)==h3.X(1,0) && h3.X(1,0)==h3.X(2,0) &&
+            h3.X(0,1)==h3.X(2,1) && !h3.Has(2,1) && h3.Gap(2,1);
         Console.WriteLine((ok&&bad?"PASS":"FAIL")+" raw multi-channel native chart handoff/calibration/gaps/transactionality (fake WPF)");
-        return ok&&bad?0:1;
+        Console.WriteLine((third?"PASS":"FAIL")+" aligned CH0/CH1/CH2 handoff, time anchor and explicit gap (fake WPF)");
+        return ok&&bad&&third?0:1;
     }
 }

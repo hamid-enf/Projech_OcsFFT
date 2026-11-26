@@ -60,7 +60,7 @@ mutants = [
     ('omit FFT amplitude scaling', 'RawFftAnalyzerV2.cs', 'double scale=(k==0 || k==n/2)?1.0/n:2.0/n;', 'double scale=1.0;'),
     ('omit parallel channel partitions', 'RawReducedStoreV2.cs', 'ch+=_workerCount)', 'ch+=_workerCount*2)'),
     ('ignore history offset', 'RawHistoryWindowV2.cs', 'end=liveEnd-offsetSamples;', 'end=liveEnd;'),
-    ('periodic source corrupts second channel tail', 'PacedPeriodicFrameSourceV2.cs', '_payload.AsSpan(checked((int)_frameSamples*_width),planeBytes).CopyTo(_payload.AsSpan(planeBytes,planeBytes));', '_payload.AsSpan(checked((int)_frameSamples*_width),planeBytes).CopyTo(_payload.AsSpan(0,planeBytes));'),
+    ('periodic source corrupts channel tails', 'PacedPeriodicFrameSourceV2.cs', '_payload.AsSpan(checked(ch*(int)_frameSamples*_width),planeBytes).CopyTo(_payload.AsSpan(ch*planeBytes,planeBytes));', '_payload.AsSpan(checked(ch*(int)_frameSamples*_width),planeBytes).CopyTo(_payload.AsSpan((ch-1)*planeBytes,planeBytes));'),
     ('hide periodic pacing debt', 'PacedPeriodicFrameSourceV2.cs', 'return Math.Max(0,expected-Volatile.Read(ref _completed));', 'return 0;'),
     ('sequential skip to latest', 'RawDetachedConsumerV2.cs', 'result=_cursor.TryAdvanceEarliestRetained(_store);', 'result=_cursor.TryAdvanceLatest(_store);'),
     ('select newest on oldest scan', 'RawSegmentStoreV2.cs', 'slot.Frame.Sequence<sequence', 'slot.Frame.Sequence>sequence'),
@@ -84,6 +84,8 @@ mutants = [
     ('keep stale reduced slot on buffer transfer', 'RawReducedStoreV2.cs', 'slot.Payload=owned;owned=previous;', 'slot.Payload=previous;owned=previous;'),
     ('disable reducer buffer exchange', 'RawDetachedConsumerV2.cs', '_bufferConsumer=transfer!=null && transfer.AcceptsBufferCapacity(_buffer.Length) ? transfer : null;', '_bufferConsumer=null;'),
     ('return transferred buffer back to worker', 'RawReducedStoreV2.cs', 'slot.Payload=owned;owned=previous;', 'slot.Payload=owned;owned=owned;'),
+    ('lose all-channel mask at 32 planes', 'PacedPeriodicFrameSourceV2.cs', 'channels==32 ? uint.MaxValue : (1u<<channels)-1u', '(1u<<channels)-1u'),
+    ('omit last short-frame plane', 'PacedPeriodicFrameSourceV2.cs', 'for(int ch=0;ch<_channels;ch++)', 'for(int ch=0;ch<_channels-1;ch++)'),
 ]
 with tempfile.TemporaryDirectory(prefix='enf-v2-mutants-') as d:
     temp=Path(d)

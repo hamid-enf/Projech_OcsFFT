@@ -21,9 +21,9 @@ namespace System.Windows.Controls
     public enum Dock { Top,Bottom }
     public class DockPanel {public Thickness Margin;public UIElementCollection Children=new UIElementCollection();public static void SetDock(object o,Dock d){}}
     public class WrapPanel {public Thickness Margin;public UIElementCollection Children=new UIElementCollection();}
-    public class ComboBox {public List<object> Items=new List<object>();public int SelectedIndex;public double Width;}
-    public class TextBox {public string Text;public double Width;}
-    public class CheckBox {public object Content;public VerticalAlignment VerticalAlignment;public bool? IsChecked;}
+    public class ComboBox {public List<object> Items=new List<object>();public int SelectedIndex;public double Width;public bool IsEnabled=true;}
+    public class TextBox {public string Text;public double Width;public bool IsEnabled=true;}
+    public class CheckBox {public object Content;public VerticalAlignment VerticalAlignment;public bool? IsChecked;public bool IsEnabled=true;}
     public class Button {public object Content;public Thickness Margin,Padding;public bool IsEnabled;public event EventHandler<RoutedEventArgs> Click;}
     public enum TextWrapping { Wrap }
     public class TextBlock {public string Text;public Thickness Margin;public TextWrapping TextWrapping;public VerticalAlignment VerticalAlignment;}
@@ -42,12 +42,12 @@ namespace Enf.OcsFFT.App.Controls
     public sealed class NativeScopeChart
     {
         public const int LineCount=7;
-        public int ApplyCalls,ClearCalls,XyCalls,MathCalls;public bool MathVisible;public int LastCount;public long LastSpan;public double LastDiv;public ulong LastAnchor;
-        public void SetYRange(double a,double b){}public void SetXRange(double a,double b){}public void SetAxisStyle(string x,string y,Enf.OcsFFT.Charting.Views.AxisTickStyle a,Enf.OcsFFT.Charting.Views.AxisTickStyle b){}public void SetLiveXyData(int line,double[] x,double[] y){if(line==2)System.Threading.Interlocked.Increment(ref MathCalls);else System.Threading.Interlocked.Increment(ref XyCalls);}public int TakeRenderCount(){return 0;}public double TakeDrawMaxMs(){return 0;}
+        public int ApplyCalls,ClearCalls,XyCalls,MathCalls;public bool MathVisible,Ch2Visible;public int LastChannels,LastCount;public long LastSpan;public double LastDiv;public ulong LastAnchor;
+        public void SetYRange(double a,double b){}public void SetXRange(double a,double b){}public void SetAxisStyle(string x,string y,Enf.OcsFFT.Charting.Views.AxisTickStyle a,Enf.OcsFFT.Charting.Views.AxisTickStyle b){}public void SetLiveXyData(int line,double[] x,double[] y){if(line==3)System.Threading.Interlocked.Increment(ref MathCalls);else System.Threading.Interlocked.Increment(ref XyCalls);}public int TakeRenderCount(){return 0;}public double TakeDrawMaxMs(){return 0;}
         public void SetLineStroke(int line,byte r,byte g,byte b,double thickness,double[] dash){}
-        public void SetLineVisible(int line,bool visible){if(line==2)MathVisible=visible;}public void ClearLine(int line){System.Threading.Interlocked.Increment(ref ClearCalls);}
+        public void SetLineVisible(int line,bool visible){if(line==3)MathVisible=visible;if(line==2)Ch2Visible=visible;}public void ClearLine(int line){System.Threading.Interlocked.Increment(ref ClearCalls);}
         public bool TryApplyRawDisplayFrame(IRawDisplayFrameV2 frame,int[] lines,double[] slope,double[] offset,double[] div,double[] pos,ulong anchor,double time,double dt)
-        {LastCount=frame.Count;LastDiv=div[0];LastAnchor=anchor;LastSpan=(long)(frame.Buckets[0][frame.Count-1].End-frame.Buckets[0][0].First);System.Threading.Interlocked.Increment(ref ApplyCalls);return true;}
+        {LastChannels=lines.Length;LastCount=frame.Count;LastDiv=div[0];LastAnchor=anchor;LastSpan=(long)(frame.Buckets[0][frame.Count-1].End-frame.Buckets[0][0].First);System.Threading.Interlocked.Increment(ref ApplyCalls);return true;}
     }
 }
 

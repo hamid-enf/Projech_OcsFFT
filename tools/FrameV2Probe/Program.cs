@@ -1291,6 +1291,41 @@ internal static class Program
             Check("warmed owned-buffer single-worker reduction allocates zero on the calling thread",allocated==0 && reducer.ReducedFrames==frames.Length);
         }
     }
+    private static void ThreeChannelCounterPipelineTests()
+    {
+        const int per=129,frames=200,channels=3;bool ok=true;
+        for(byte width=1;width<=2;width++)
+        {
+            int capacity=per*channels*width;
+            var desc=new FrameSessionDescriptorV2(new FrameRequestV2(7,width,(uint)(72+capacity),3000000,1),1,0,0,0);
+            var source=new SyntheticFrameSourceV2(1,0,0,(ulong)(frames*per),per,7,width,3000000,1);
+            var ledger=desc.CreateLedger();
+            using(var store=new RawSegmentStoreV2(8,capacity)) using(var reduced=new RawReducedStoreV2(desc,8,capacity,per,3))
+            using(var worker=new RawDetachedConsumerV2(store,1,7,width,0,0,reduced,RawConsumerModeV2.Sequential))
+            {
+                var pipe=new RawFramePipelineV2(new OrderedFrameIngressV2(source,ledger),store);
+                var output=new RawReducedDisplayV2(7,37);
+                for(ulong seq=0;seq<frames && ok;seq++)
+                {
+                    if(pipe.Step()!=RawPipelineStepV2.Published) {ok=false;break;}
+                    worker.NotifyPublished();ulong target=seq;
+                    if(!SpinWait.SpinUntil(()=>{ulong n;return (worker.TryGetLastDeliveredSequence(out n) && n>=target) || worker.Failure!=null;},3000) || worker.Failure!=null){ok=false;break;}
+                    ulong first=seq*per,end=first+per;
+                    if(!reduced.TryBuild(output,seq,seq,first,end,37)){ok=false;break;}
+                    for(int ch=0;ch<channels && ok;ch++)for(int pixel=0;pixel<output.Count;pixel++)
+                    {
+                        var bucket=output.Buckets[ch][pixel];short min=short.MaxValue,max=short.MinValue;long sum=0;ulong squares=0;
+                        for(ulong g=bucket.First;g<bucket.End;g++) {short v=SyntheticFrameSourceV2.ExpectedCode(g,ch,width);if(v<min)min=v;if(v>max)max=v;sum+=v;squares+=(ulong)((long)v*v);}
+                        if(bucket.HasGap || (ulong)bucket.Count!=bucket.End-bucket.First || bucket.Min!=min || bucket.Max!=max || bucket.Sum!=sum || bucket.SumSquares!=squares){ok=false;break;}
+                    }
+                }
+                RawConsumerProgressSnapshotV2 progress;
+                ok=ok && pipe.Step()==RawPipelineStepV2.SourceEnded && !ledger.Finished && ledger.DataSamples==(ulong)(frames*per) &&
+                    worker.Progress.TryRead(out progress) && progress.GridConserved && progress.Data==(ulong)(frames*per) && progress.Unavailable==0 && progress.SkipRanges==0 && worker.UsesOwnedBufferTransfer;
+            }
+        }
+        Check("worker-paced three-channel counter frames retain exact grid and bucket moments for both widths",ok);
+    }
     private static void PacedSourceTests()
     {
         using(var source=new PacedSyntheticFrameSourceV2(1,0,0,200,100,3,1,100,1)) {
@@ -1481,6 +1516,34 @@ internal static class Program
         Check("numeric cursors preserve large integer G and endpoint codes (int8/int16)",cursor);
         Check("numeric cursors reject gapped endpoints without claiming intermediate continuity",gaps);
     }
+    private static void MultichannelPeriodicSourceTests()
+    {
+        bool good=true;
+        foreach(int channels in new[]{1,2,3,5,32}) for(byte width=1;width<=2;width++) foreach(uint frameSize in new uint[]{7,512})
+        using(var source=new PacedPeriodicFrameSourceV2(1153,frameSize,width,10000000,channels))
+        {
+            ulong g=0;FrameV2 frame;ReadOnlyMemory<byte> payload,plane;uint mask=channels==32?uint.MaxValue:(1u<<channels)-1;
+            while(source.ReadNext(out frame,out payload))
+            {
+                good=good && frame.FirstSample==g && frame.ChannelMask==mask && payload.Length==(int)(frame.Count*(uint)channels*width);
+                for(int ch=0;ch<channels;ch++) {
+                    if(!frame.TryGetPlane(payload,ch,out plane)){good=false;break;}
+                    for(int i=0;i<frame.Count;i++) {
+                        int phase=(int)((g+(ulong)i+(ulong)(ch*128+(ch/4)*17))%512);
+                        int triangular=phase<256?phase:511-phase;short expected=(short)((triangular*240/255-120)*(width==1?1:240));
+                        short actual=width==1?unchecked((sbyte)plane.Span[i]):BinaryPrimitives.ReadInt16LittleEndian(plane.Span.Slice(i*2,2));
+                        if(actual!=expected){good=false;break;}
+                    }
+                }
+                g+=frame.Count;
+            }
+            good=good && g==1153;
+        }
+        bool invalid0=false,invalid33=false;
+        try {new PacedPeriodicFrameSourceV2(1,1,1,1,0);}catch(ArgumentException){invalid0=true;}
+        try {new PacedPeriodicFrameSourceV2(1,1,1,1,33);}catch(ArgumentException){invalid33=true;}
+        Check("periodic source preserves 1/2/3/5/32 aligned planes, short frames and compact tails for both widths",good && invalid0 && invalid33);
+    }
     private static void PeriodicSourceTests()
     {
         bool ok=true;
@@ -1599,7 +1662,7 @@ internal static class Program
     }
     private static int Main(string[] args)
     {
-        CodecTests(); LedgerTests(); PropertyTests(); StreamTests(); SegmentTests(); ReducerTests(); EnvelopeIndexTests(); CursorTests(); PipelineTests(); SyntheticSourceTests(); DirectPipelineTests(); IngressTests(); LoopbackTest(); DirectLoopbackTest(); NegotiationTests(); RecorderTests(); WindowQueryTests(); DetachedConsumerTests(); SequentialRecoveryTests(); ConsumerIsolationProgressTests(); ConsumerProgressTests(); OldestScanBusyTests(); SessionRunnerTests(); DisplayFrameTests(); DatagramSourceTests(); UdpLoopbackTests(); CapacityTests(); AcquisitionSessionTests(); PersistentReductionTests(); ParallelReductionTests(); ConcurrentReducedStoreTests(); BufferTransferTests(); OwnedBufferAllocationTests(); PacedSourceTests(); TcpComposedSessionTests(); LiveLedgerTests(); RecordingSourceTests(); SourceMaximumTests(); Reduction16Tests(); SampleWindowFftTests(); HistoryWindowTests(); PeriodicSourceTests(); RawCycleTests(); PhaseAndNumericCursorTests();
+        CodecTests(); LedgerTests(); PropertyTests(); StreamTests(); SegmentTests(); ReducerTests(); EnvelopeIndexTests(); CursorTests(); PipelineTests(); SyntheticSourceTests(); DirectPipelineTests(); IngressTests(); LoopbackTest(); DirectLoopbackTest(); NegotiationTests(); RecorderTests(); WindowQueryTests(); DetachedConsumerTests(); SequentialRecoveryTests(); ConsumerIsolationProgressTests(); ConsumerProgressTests(); OldestScanBusyTests(); SessionRunnerTests(); DisplayFrameTests(); DatagramSourceTests(); UdpLoopbackTests(); CapacityTests(); AcquisitionSessionTests(); PersistentReductionTests(); ParallelReductionTests(); ConcurrentReducedStoreTests(); BufferTransferTests(); OwnedBufferAllocationTests(); ThreeChannelCounterPipelineTests(); PacedSourceTests(); TcpComposedSessionTests(); LiveLedgerTests(); RecordingSourceTests(); SourceMaximumTests(); Reduction16Tests(); SampleWindowFftTests(); HistoryWindowTests(); PeriodicSourceTests(); MultichannelPeriodicSourceTests(); RawCycleTests(); PhaseAndNumericCursorTests();
         if (args.Length > 0)
         {
             FrameV2 frame; ReadOnlyMemory<byte> payload, plane;

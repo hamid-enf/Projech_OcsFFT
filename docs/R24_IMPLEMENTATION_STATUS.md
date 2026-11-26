@@ -469,3 +469,34 @@ short synthetic observations, not evidence that the optimization meets any
 R24 performance gate or real WPF throughput. The displayed CPU identifier is
 obtained from the optional `PROCESSOR_IDENTIFIER` environment variable and is
 explicitly reported as unavailable when absent; it is not a verified CPU model.
+
+### Three-channel synthetic scope
+
+The experimental window now selects two or three channels. The EN2N request,
+raw store, reducer, native chart handoff, capacity comparison and visible
+measurements use the selected channel count; CH2 is hidden when XY is active
+and restored for the time plot. XY, phase, trigger and math remain CH0/CH1
+operations. TCP peers must negotiate the requested mask; the existing synthetic
+TCP peer still supports only two channels. This is not board support or a
+migration of the legacy main scope.
+
+The prebuilt periodic render-load source supports 1–32 contiguous channels,
+both widths and final/short frames; the periodic waveform is not a unique
+counter integrity witness. Tests check all planes and lengths, including mask
+32 and compacted final frames. The fake-WPF load tool also exercises three
+channels at a requested 100 MS/s/channel for approximately ten seconds. Its
+G-lag proxy compares an ingest snapshot with the most recent fake-chart handoff
+at the requested sample rate; it includes polling delay and can be misleading
+when pacing debt or loss is present. It is not physical end-to-end latency or
+real WPF rendering and does not certify R24 P4 or 10 GS/s acceptance.
+
+Latest three-channel fake-WPF run requested 100 MS/s/channel for 10.02 s:
+observed ingest was 99.99 MS/s/channel, reducer unavailable was zero, and the
+synthetic pacing debt was zero at the end. The largest sampled ingest-to-fake-
+chart G-lag proxy was 118.72 ms over 100 observations. The fake chart performs
+no WPF drawing; this does not establish real render latency, source-counter
+integrity at that rate, or the P4 gate. A separate **worker-paced**, smaller
+three-channel counter test checks every channel's exact bucket moments for
+both formats, but is not a throughput test. At the 10 GS/s/channel request in
+the same run, measured two-channel ingest was 1,475.55 MS/s/channel with
+5,111,808,000 reducer grid samples unavailable and substantial pacing debt.
