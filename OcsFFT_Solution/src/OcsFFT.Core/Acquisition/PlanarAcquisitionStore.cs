@@ -456,14 +456,19 @@ namespace Enf.OcsFFT.Core.Acquisition
                             // The ledger has a bounded number of intervals. Never
                             // discard an old hole while its samples remain readable:
                             // conservatively retire the prefix through that hole.
-                            GapLedgerSnapshot retainedGaps = _gapLedger.GetSnapshot();
-                            if (retainedGaps.Count >= GapLedger.MaxRetainedIntervals)
+                            if (_gapLedger.RetainedIntervalCount >= GapLedger.MaxRetainedIntervals)
                             {
-                                long retainedFrom = retainedGaps[0].EndG;
-                                if (retainedFrom > _firstValidG)
+                                GapLedgerSnapshot retainedGaps = _gapLedger.GetSnapshot();
+                                // Gaps is externally visible; check again if a
+                                // concurrent external Reset changed the count.
+                                if (retainedGaps.Count >= GapLedger.MaxRetainedIntervals)
                                 {
-                                    Volatile.Write(ref _firstValidG, retainedFrom);
-                                    _gapLedger.PruneBefore(retainedFrom);
+                                    long retainedFrom = retainedGaps[0].EndG;
+                                    if (retainedFrom > _firstValidG)
+                                    {
+                                        Volatile.Write(ref _firstValidG, retainedFrom);
+                                        _gapLedger.PruneBefore(retainedFrom);
+                                    }
                                 }
                             }
                             _gapLedger.RecordGap(prevEnd, startG);

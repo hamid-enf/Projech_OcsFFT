@@ -152,6 +152,10 @@ namespace Enf.OcsFFT.Core.Acquisition
         private readonly object _gate = new object();
         private readonly List<GapInterval> _intervals = new List<GapInterval>();
         private GapLedgerSnapshot _snapshot = GapLedgerSnapshot.Empty;
+        // Construct immutable snapshots only when requested. In a gappy live
+        // stream a prune and a record can happen in the same store write;
+        // publishing both eagerly copies the entire retained ledger twice.
+        private bool _snapshotDirty;
         private long _totalGapEvents;
         private long _totalMissingSamples;
 
@@ -178,6 +182,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                 _totalGapEvents = 0L;
                 _totalMissingSamples = 0L;
                 _snapshot = GapLedgerSnapshot.Empty;
+                _snapshotDirty = false;
             }
         }
 
@@ -221,7 +226,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                     iv.EndG = endG;
                     _intervals.Add(iv);
                 }
-                PublishSnapshotLocked();
+                _snapshotDirty = true;
             }
         }
 
@@ -248,7 +253,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                     head.StartG = firstValidG;
                     _intervals[0] = head;
                 }
-                PublishSnapshotLocked();
+                _snapshotDirty = true;
             }
         }
 
@@ -256,6 +261,11 @@ namespace Enf.OcsFFT.Core.Acquisition
         {
             lock (_gate)
             {
+                if (_snapshotDirty)
+                {
+                    PublishSnapshotLocked();
+                    _snapshotDirty = false;
+                }
                 return _snapshot;
             }
         }

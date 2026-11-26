@@ -59,6 +59,7 @@ namespace Enf.OcsFFT.Core
             CheckRandomGapRanges();
             CheckLargeGapRange();
             CheckGapCapacity();
+            CheckGapSnapshotPublication();
             CheckMeasurementHonesty();
             CheckPlanarMeasurementBoundaries();
             CheckPlanarMeasurementTimingFreshness();
@@ -2364,6 +2365,31 @@ namespace Enf.OcsFFT.Core
             bool ok = aggregate.HasGap && aggregate.ValidCount == 64 && aggregate.SumRaw == -64000
                 && hole.HasGap && !hole.HasValid && hole.ValidCount == 0;
             SelfTest.Check(ok, "aggregate skips a large gap without scanning absent pyramid buckets");
+        }
+
+        private static void CheckGapSnapshotPublication()
+        {
+            var ledger = new GapLedger();
+            ledger.RecordGap(10, 20);
+            GapLedgerSnapshot first = ledger.GetSnapshot();
+            bool ok = object.ReferenceEquals(first, ledger.GetSnapshot()) && first.Count == 1
+                && first.TotalGapEvents == 1 && first.TotalMissingSamples == 10;
+            ledger.PruneBefore(20);
+            ledger.RecordGap(30, 35);
+            ledger.RecordGap(40, 45);
+            GapLedgerSnapshot second = ledger.GetSnapshot();
+            ok = ok && first.Count == 1 && first[0].StartG == 10 && first[0].EndG == 20
+                && first.TotalGapEvents == 1 && first.TotalMissingSamples == 10
+                && second.Count == 2 && second[0].StartG == 30 && second[1].EndG == 45
+                && second.TotalGapEvents == 3 && second.TotalMissingSamples == 20;
+            ledger.Reset();
+            GapLedgerSnapshot reset = ledger.GetSnapshot();
+            ok = ok && reset.Count == 0 && reset.TotalGapEvents == 0 && second.Count == 2;
+            ledger.RecordGap(50, 52);
+            GapLedgerSnapshot afterReset = ledger.GetSnapshot();
+            ok = ok && afterReset.Count == 1 && afterReset[0].StartG == 50
+                && afterReset.TotalGapEvents == 1 && afterReset.TotalMissingSamples == 2;
+            SelfTest.Check(ok, "lazy gap snapshots preserve immutable prior versions, prune, totals and reset");
         }
 
         private static void CheckGapCapacity()
