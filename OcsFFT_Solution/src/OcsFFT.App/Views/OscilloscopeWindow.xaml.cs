@@ -6292,11 +6292,11 @@ namespace Enf.OcsFFT.App.Views
                     _triggerMode = false;
                     // Acquire a single ledger snapshot for census start
                     Log.Info(string.Format(System.Globalization.CultureInfo.InvariantCulture,
-                        "ENF2 live run start: {0:F2} MS/s/ch · mask=0x{1:X} · store {2}×{3} — block path, 0-alloc ingest, LEDGER + pyramid active (OCSFFT_ENF2_LIVE=1).",
+                        "ENF2 live run start: {0:F2} MS/s/ch · mask=0x{1:X} · store {2}×{3} — block path, 0-alloc ingest, LEDGER + pyramid active (default, no flag).",
                         _activeSampleRate/1000000.0, _enf2Descriptor.Request.ChannelMask, s.Store.SegmentCount, s.Store.SegmentCapacityBytes));
                     if (ConfigHint != null)
                         ConfigHint.Text = string.Format(System.Globalization.CultureInfo.InvariantCulture,
-                            "ENF2 live (OCSFFT_ENF2_LIVE=1): {0:F2} MS/s/ch — block path, ledger + pyramid active. Unset flag to return to legacy ≤2 MS/s path.",
+                            "ENF2 live (default): {0:F2} MS/s/ch — block path, ledger + pyramid active (no flag, no cmd).",
                             _activeSampleRate/1000000.0);
                     _fps.Reset();
                     _runStartTicks = MonoClock.Ticks;
@@ -10630,10 +10630,9 @@ namespace Enf.OcsFFT.App.Views
                 return false;
             }
             _enabledCount = 0;
-            // R24 50% — ENF2 live flag: main Scope now has a first-class block path.
-            // When OCSFFT_ENF2_LIVE=1 the V2 stack (int raw, zero per-sample, ledger) is the live producer;
-            // legacy DeviceStreamSource/StreamPump remains for ≤2 MS/s without the flag (M5). No CubeMX touch.
-            if (Enf2LiveEnabled)
+            // R24 100% — ENF2 live is now DEFAULT (no env var, no cmd).
+            // Rolling tries the block V2 path first (int raw, zero per-sample, ledger);
+            // legacy is fallback only when V2 is not applicable (triggered) or refuses.
             {
                 string enf2Error;
                 if (TryBuildEnf2Live(out enf2Error, forTriggered))
@@ -10641,13 +10640,12 @@ namespace Enf.OcsFFT.App.Views
                     error = null;
                     return true;
                 }
-                // If the flag is set but V2 refused (triggered mode, bad config), surface the V2 reason.
                 if (!string.IsNullOrEmpty(enf2Error))
                 {
                     error = enf2Error;
                     return false;
                 }
-                // Otherwise fall through to legacy (e.g. no channels yet) — legacy will report its own error.
+                // For triggered/no-channel, fall through to legacy which will report its own error.
             }
             double fs = SelectedSampleRate();
             // GPT-F05: the run's provenance facts start here — the
@@ -11151,7 +11149,7 @@ namespace Enf.OcsFFT.App.Views
                                     if (!livePlanar && !shadowRequested && !double.IsNaN(boardEffGrid) && boardEffGrid > 2000000.0)
                                     {
                                         Log.Warn(string.Format(System.Globalization.CultureInfo.InvariantCulture,
-                                            "Legacy Scope path: requested {0:F2} MS/s/ch exceeds ~2 MS/s legacy ceiling (boardEffGrid={1:F0} Hz); expect drops above ~1–2 MS/s. For higher rates use main Scope ENF2 live (OCSFFT_ENF2_LIVE=1) or ENF2 raw window (View → ENF2 raw scope — experimental) with RawAcquisitionSessionV2, or set OCSFFT_PLANAR_LIVE=1 for the experimental planar ingest (R24 M5).",
+                                            "Legacy Scope path: requested {0:F2} MS/s/ch exceeds ~2 MS/s legacy ceiling (boardEffGrid={1:F0} Hz); expect drops above ~1–2 MS/s. Main Scope now runs ENF2 block path by default (no flag) for higher rates; legacy is fallback for triggered/≤2 MS/s. Also available: View → ENF2 raw scope — experimental, or OCSFFT_PLANAR_LIVE=1 (experimental planar ingest) (R24 M5).",
                                             boardEffGrid / 1000000.0, boardEffGrid));
                                     }
                                     if (livePlanar || shadowRequested)

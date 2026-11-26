@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 927,
       "text_files": 917,
-      "lines": 488775,
+      "lines": 488832,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -242,7 +242,7 @@
     {
       "id": "root",
       "label": "Repository root",
-      "files": 46,
+      "files": 47,
       "text_files": 34,
       "lines": 46829,
       "lines_excluded_self": 0,
@@ -253,7 +253,7 @@
         },
         {
           "ext": "zip",
-          "files": 6
+          "files": 7
         },
         {
           "ext": "(none)",
@@ -306,7 +306,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 126,
-        "cs_lines": 142921,
+        "cs_lines": 142978,
         "xaml_files": 54,
         "xaml_lines": 21342,
         "namespaces": [
@@ -1155,7 +1155,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.Enf2Live.cs",
-            "lines": 297,
+            "lines": 356,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "OscilloscopeWindow"
@@ -1195,7 +1195,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
-            "lines": 28816,
+            "lines": 28814,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "AveragingDecimator",
@@ -12474,7 +12474,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 126,
-        "cs_lines": 142921,
+        "cs_lines": 142978,
         "lang_version": [
           "latest"
         ],
@@ -12847,7 +12847,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 75,
-        "lines": 116593,
+        "lines": 116650,
         "public_types": 85
       },
       {
@@ -13961,9 +13961,9 @@
     ]
   },
   "totals": {
-    "tracked_files": 4178,
+    "tracked_files": 4179,
     "nodes": 158,
     "edges": 171
   },
-  "content_hash": "6ebb3274e6b311b39bcaf90366c5149cdb1aac95b02648213f7c63bf27952879"
+  "content_hash": "d84866eac545f0a496b6695d76e15aa898eef7eb40937a973adb4069c8762db5"
 }

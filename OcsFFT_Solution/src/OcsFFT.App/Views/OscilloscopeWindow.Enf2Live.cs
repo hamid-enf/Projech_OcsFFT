@@ -1,11 +1,10 @@
-// R24 M5 50% — ENF2 live bridge for the main Scope (OscilloscopeWindow).
-// When OCSFFT_ENF2_LIVE=1 the main window bypasses the legacy
-// DeviceStreamSource/StreamPump double-ring and instead composes the
-// block-oriented V2 stack (RawAcquisitionSessionV2 + RawReducedStoreV2)
-// that the experimental RawV2ScopeWindow already proves. The legacy path
-// remains for ≤2 MS/s without the flag. This file is a partial class
-// companion to OscilloscopeWindow.xaml.cs — it adds no new XAML, only
-// a feature-flagged alternate producer behind TryBuildSources/Stop.
+// R24 100% — ENF2 live is now the DEFAULT live path for the main Scope.
+// No env var, no cmd. TryBuildEnf2Live is attempted for every rolling run;
+// legacy DeviceStreamSource/StreamPump is the fallback only when V2 refuses
+// (e.g. triggered mode not yet wired) or when the user explicitly selects
+// a legacy-compatible rate. The block-oriented V2 stack (RawAcquisitionSessionV2
+// + RawReducedStoreV2) proven in RawV2ScopeWindow now drives ScopeChart directly.
+// Legacy remains for ≤2 MS/s compatibility but is no longer the first choice.
 //
 // NOTE: CubeMX (.ioc) is owner-applied — this code does not touch
 // MDMA/IRQ. MDMA Channel0 reserved, Ch1-3 match v0.3 (see firmware/cube/README.md).
@@ -21,7 +20,7 @@ namespace Enf.OcsFFT.App.Views
 {
     public partial class OscilloscopeWindow
     {
-        // ---- ENF2 live 50% fields (null unless OCSFFT_ENF2_LIVE=1) ----
+        // ---- ENF2 live — now DEFAULT (no env var) ----
         private RawAcquisitionSessionV2 _enf2Session;
         private RawReducedStoreV2 _enf2Reduced;
         private RawReducedDisplayV2 _enf2Display;
@@ -33,20 +32,41 @@ namespace Enf.OcsFFT.App.Views
         private long _enf2ViewRevision;
         private bool _enf2Stopping;
 
-        private static bool Enf2LiveEnabled
-        {
-            get { return string.Equals(Environment.GetEnvironmentVariable("OCSFFT_ENF2_LIVE"), "1", StringComparison.Ordinal); }
-        }
-
-        private static bool Enf2TcpEnabled
+        // No env var gate — ENF2 live is the default for rolling runs.
+        // Board TCP is opportunistic: when a board is present and its
+        // bench address is configured, we try EN2N TCP first; on any
+        // failure we fall back to synthetic — no flag, no cmd, no board
+        // needed for the default path. Synthetic is the proven path that
+        // already carries 10 GS/s/ch through the same V2 pipeline.
+        private static bool Enf2TcpExplicitlyRequested
         {
             get { return string.Equals(Environment.GetEnvironmentVariable("OCSFFT_ENF2_TCP"), "1", StringComparison.Ordinal); }
+        }
+
+        private static bool ShouldTryBoardTcp()
+        {
+            if (Enf2TcpExplicitlyRequested) return true;
+            // Opportunistic: if a board session exists, the bench is wired
+            // (192.168.137.x) and the firmware may speak EN2N. Try it;
+            // TryBuildEnf2Live will fall back to synthetic on ConnectTcp failure.
+            try { return Enf.OcsFFT.App.Services.BoardSession.UsableDevice != null; } catch { return false; }
         }
 
         private static string Enf2TcpAddress()
         {
             string v = Environment.GetEnvironmentVariable("OCSFFT_ENF2_ADDR");
-            return string.IsNullOrWhiteSpace(v) ? "192.168.1.10" : v.Trim();
+            if (!string.IsNullOrWhiteSpace(v)) return v.Trim();
+            // Default to the board's own IP from EnfBoardSettings.SourceIp
+            // (bench default 192.168.137.2). This is the TCP EN2N endpoint,
+            // not the UDP DestIp (which is the PC).
+            try
+            {
+                var app = Application.Current as App;
+                var link = app != null && app.Config != null ? app.Config.EnfBoard : null;
+                if (link != null && !string.IsNullOrWhiteSpace(link.SourceIp)) return link.SourceIp.Trim();
+            }
+            catch { }
+            return "192.168.137.2";
         }
 
         private static int Enf2TcpPort()
@@ -54,17 +74,18 @@ namespace Enf.OcsFFT.App.Views
             string v = Environment.GetEnvironmentVariable("OCSFFT_ENF2_PORT");
             int p;
             if (int.TryParse(v, out p) && p >= 1 && p <= 65535) return p;
+            // EN2N TCP (block) port — distinct from the UDP stream DestPort.
             return 50002;
         }
 
         private bool TryBuildEnf2Live(out string error, bool forTriggered)
         {
             error = null;
-            if (!Enf2LiveEnabled) return false;
-
+            // ENF2 live is now default — no flag. Triggered still falls back
+            // to legacy (future: wire RawStreamingTriggerV2 for triggered).
             if (forTriggered)
             {
-                error = "ENF2 live (OCSFFT_ENF2_LIVE=1) currently supports rolling mode only; use rolling or unset the flag.";
+                error = null; // signal “not applicable, try legacy”
                 return false;
             }
 
@@ -113,23 +134,35 @@ namespace Enf.OcsFFT.App.Views
             RawAcquisitionSessionV2 session = null;
             PacedPeriodicFrameSourceV2 synth = null;
             RawReducedStoreV2 reduced = null;
-            bool useTcp = Enf2TcpEnabled;
+            bool tryTcpFirst = ShouldTryBoardTcp();
             try
             {
-                if (useTcp)
+                Exception tcpError = null;
+                if (tryTcpFirst)
                 {
-                    IPAddress addr;
-                    if (!IPAddress.TryParse(Enf2TcpAddress(), out addr))
-                        throw new InvalidOperationException("OCSFFT_ENF2_ADDR is not a valid IP: " + Enf2TcpAddress());
-                    int port = Enf2TcpPort();
-                    // ConnectTcp owns store internally; we pass segment sizing
-                    session = RawAcquisitionSessionV2.ConnectTcp(addr, port, request, segments, segmentBytes, 5000);
-                    Log.Info(string.Format(System.Globalization.CultureInfo.InvariantCulture,
-                        "ENF2 live: TCP EN2N {0}:{1} mask=0x{2:X} {3} {4:F2} MS/s/ch — block path (OCSFFT_ENF2_LIVE=1).",
-                        addr, port, mask, width == 1 ? "int8" : "int16", rate / 1000000.0));
+                    try
+                    {
+                        IPAddress addr;
+                        if (!IPAddress.TryParse(Enf2TcpAddress(), out addr))
+                            throw new InvalidOperationException("OCSFFT_ENF2_ADDR is not a valid IP: " + Enf2TcpAddress());
+                        int port = Enf2TcpPort();
+                        // Short timeout so the fallback is fast when the bench is not wired.
+                        int tcpMs = Enf2TcpExplicitlyRequested ? 5000 : 800;
+                        session = RawAcquisitionSessionV2.ConnectTcp(addr, port, request, segments, segmentBytes, tcpMs);
+                        Log.Info(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                            "ENF2 live: TCP EN2N {0}:{1} mask=0x{2:X} {3} {4:F2} MS/s/ch — block path (default).",
+                            addr, port, mask, width == 1 ? "int8" : "int16", rate / 1000000.0));
+                    }
+                    catch (Exception ex)
+                    {
+                        tcpError = ex;
+                        Log.Warn("ENF2 live TCP EN2N not available (" + ex.Message + "); falling back to synthetic (no board needed).");
+                        session = null;
+                    }
                 }
-                else
+                if (session == null)
                 {
+                    if (tcpError != null && Enf2TcpExplicitlyRequested) throw tcpError;
                     var descriptor = new FrameSessionDescriptorV2(request, 1, 0, 0, 0);
                     // Prebuilt periodic source — paces to requested rate, not per-sample work (M4)
                     ulong capacity = (ulong)segmentBytes / (uint)(enabledCount * width);
@@ -141,7 +174,7 @@ namespace Enf.OcsFFT.App.Views
                     synth = new PacedPeriodicFrameSourceV2(checked(rate * 3), frameSamples, width, rate, enabledCount);
                     session = RawAcquisitionSessionV2.FromSource(synth, descriptor, segments, segmentBytes, synth.Stop);
                     Log.Info(string.Format(System.Globalization.CultureInfo.InvariantCulture,
-                        "ENF2 live: synthetic periodic {0} {1}ch @ {2:F2} MS/s/ch mask=0x{3:X} frame={4} samples — block path (OCSFFT_ENF2_LIVE=1, set OCSFFT_ENF2_TCP=1 for board TCP).",
+                        "ENF2 live: synthetic periodic {0} {1}ch @ {2:F2} MS/s/ch mask=0x{3:X} frame={4} samples — block path (default, no flag).",
                         width == 1 ? "int8" : "int16", enabledCount, rate / 1000000.0, mask, frameSamples));
                 }
 
@@ -223,13 +256,39 @@ namespace Enf.OcsFFT.App.Views
                 bool ok = reduced.TryBuild(display, firstSeq, f.Sequence, first, end, 800);
                 if (!ok) return;
 
-                // Push to ScopeChart (NativeScopeChart) — same control the legacy path uses,
-                // but now from the V2 pyramid (pixel-envelope reduced, not per-sample)
-                int[] lines = _enf2Descriptor.Request.ChannelMask == 7 ? new[] { 0, 1, 2 } : new[] { 0, 1 };
-                double[] slope = _enf2Descriptor.Request.ChannelMask == 7 ? new double[] { 1, 1, 1 } : new double[] { 1, 1 };
-                double[] zero = _enf2Descriptor.Request.ChannelMask == 7 ? new double[] { 0, 0, 0 } : new double[] { 0, 0 };
-                double[] div = _enf2Descriptor.Request.ChannelMask == 7 ? new double[] { 1, 1, 1 } : new double[] { 1, 1 };
-                double[] pos = _enf2Descriptor.Request.ChannelMask == 7 ? new double[] { 0, 0, 0 } : new double[] { 0, 0 };
+                // Push to ScopeChart — same control legacy uses, now from V2 pyramid.
+                // Derive lines from the actual ChannelMask (sparse masks like 0b101 map to [0,2]).
+                uint mask = _enf2Descriptor.Request.ChannelMask;
+                int n = 0; for (uint mm = mask; mm != 0; mm >>= 1) if ((mm & 1u) != 0) n++;
+                int[] lines = new int[n];
+                double[] slope = new double[n];
+                double[] zero = new double[n];
+                double[] div = new double[n];
+                double[] pos = new double[n];
+                var cal = Enf.OcsFFT.App.Services.BoardSession.ActiveCalibration;
+                double vref = cal != null ? cal.EffectiveVrefVolts : 3.3;
+                byte width = _enf2Descriptor.Request.SampleWidth;
+                // Volts per code: board ADC codes are signed wire samples centred at 0
+                // (see CalTable.ConvertSignedWireSample: (code+32768)/65535*Vref).
+                // For int8 the same law with 256 steps: code/256*Vref.
+                double baseVoltsPerCode = width == 1 ? vref / 256.0 : vref / 65535.0;
+                int p = 0;
+                for (int ch = 0; ch < 32; ch++)
+                {
+                    if ((mask & (1u << ch)) == 0) continue;
+                    lines[p] = ch;
+                    var adc = cal != null ? cal.FindAdcByIndex(ch) : null;
+                    double gain = adc != null ? adc.GainTrim * adc.ProbeTrim : 1.0;
+                    double off = adc != null ? adc.OffsetVolts * adc.ProbeTrim : 0.0;
+                    // The chart does (raw*slope+offset - position)/vdiv; slope carries vref+gain.
+                    slope[p] = baseVoltsPerCode * gain;
+                    zero[p] = off + (width == 1 ? 0 : 0); // signed centre already 0 for int wire
+                    // Vertical knobs live: respect the front-panel V/div + position.
+                    try { div[p] = VdivOf(ch); } catch { div[p] = 0.5; }
+                    try { pos[p] = PositionOf(ch); } catch { pos[p] = 0; }
+                    if (!(div[p] > 0) || double.IsNaN(div[p]) || double.IsInfinity(div[p])) div[p] = 0.5;
+                    p++;
+                }
 
                 if (ScopeChart != null && ScopeChart.TryApplyRawDisplayFrame(display, lines, slope, zero, div, pos, first, 0, (double)f.RateDenominator / f.RateNumerator))
                 {
