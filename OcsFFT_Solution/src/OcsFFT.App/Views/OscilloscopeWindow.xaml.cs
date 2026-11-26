@@ -7112,6 +7112,37 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             SyncChannelVisibility();   // R255-a: the lines mirror the checkboxes that built this run
+            // R-همه V2 triggered: if TryBuildSources built a V2 session (simulator), start it directly — legacy TriggerLoop is bypassed
+            if (HasEnf2LiveSession)
+            {
+                var sV2 = _enf2Session;
+                var dispTimerV2 = _enf2DisplayTimer;
+                try
+                {
+                    for (int ch = 0; ch < _sources.Length; ch++) try { ScopeChart.ClearLine(ch); } catch { }
+                    sV2.Start();
+                    if (dispTimerV2 != null) dispTimerV2.Start();
+                    _running = true;
+                    _triggerMode = true;
+                    _singleShot = single;
+                    _autoMode = ModeCombo.SelectedIndex == 2 && !single;
+                    long winV2 = WindowSamples(_activeSampleRate);
+                    if (_activeSampleRate > 0) ScopeChart.SetXRange(- (winV2/2)/_activeSampleRate, (winV2/2)/_activeSampleRate);
+                    Log.Info(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                        "ENF2 SYNTHETIC triggered run start: {0:F2} MS/s/ch · mask=0x{1:X} · win {2}S · {3} — SYNTHETIC simulator.",
+                        _activeSampleRate/1000000.0, _enf2Descriptor.Request.ChannelMask, winV2, single ? "Single" : "Continuous"));
+                    if (ConfigHint != null) ConfigHint.Text = string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                        "ENF2 SYNTHETIC triggered ({0}): {1:F2} MS/s/ch — SYNTHETIC.", single ? "Single" : "Continuous", _activeSampleRate/1000000.0);
+                    _fps.Reset(); _runStartTicks = MonoClock.Ticks; ReportWorkbenchBusy(); UpdateStatus();
+                }
+                catch (Exception ex)
+                {
+                    Log.Warn("ENF2 triggered start failed: " + ex.Message);
+                    try { StopEnf2Live(); } catch { }
+                    ConfigHint.Text = "ENF2 triggered start failed: " + ex.Message;
+                }
+                return;
+            }
             if (_mathFormula != null) MathTickEnsure();   // R255-a: the static math path (DrawMath) needs no tick buffers, but a later switch to rolling must not stall
 
             _autoMode = ModeCombo.SelectedIndex == 2 && !single;   // R236: AUTO = trigger priority, free-run fallback

@@ -340,6 +340,7 @@ namespace Enf.OcsFFT.App.Views
                         int xi = xch, yi = ych;
                         if (xi >= enabledCount || yi >= enabledCount)
                         {
+                            Log.Warn(string.Format(System.Globalization.CultureInfo.InvariantCulture, "ENF2 XY: channel {0}/{1} not in enabled mask 0x{2:X}", xch, ych, mask));
                             ScopeChart.ClearLiveXyData(0);
                             return;
                         }
@@ -354,6 +355,7 @@ namespace Enf.OcsFFT.App.Views
                         if (xyFirst < earliest) xyFirst = earliest;
                         if (!_enf2RawWindow.TryRead(firstSeq, f.Sequence, xyFirst, xyEnd))
                         {
+                            Log.Warn(string.Format(System.Globalization.CultureInfo.InvariantCulture, "ENF2 XY TryRead failed: [{0},{1}) seq {2}->{3}", xyFirst, xyEnd, firstSeq, f.Sequence));
                             ScopeChart.ClearLiveXyData(0);
                             return;
                         }
@@ -433,6 +435,7 @@ namespace Enf.OcsFFT.App.Views
                             Array.Copy(_enf2XyYs, ysOut, count);
                         }
                         ScopeChart.SetLiveXyData(0, xsOut, ysOut);
+                        try { ScopeChart.SetLineVisible(0, true); ScopeChart.SetAxisAutoRange(true, true); } catch { }
                         _xyCensusWindow = (long)count;
                         _xyCensusGuard = 512;
                         _xyCensusN = xsOut.Length;
