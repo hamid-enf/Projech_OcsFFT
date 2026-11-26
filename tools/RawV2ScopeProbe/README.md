@@ -50,3 +50,11 @@ machine-specific; requested numbers are not proof of achieved throughput.
 This directly exercises the application's `NativeScopeChart` control, but
 the ENF2 workbench and synthetic pipeline are not the legacy main scope's
 entire acquisition path. No TCP, ADC or recording is involved by default.
+
+The fake-WPF probe also toggles synchronized raw XY and verifies a 10 ms
+visible window. Frequency and duty are optional zero-crossing estimates based
+on complete cycles; the 1024 raw samples must lie inside the visible window.
+
+A gated stop test holds a display query open and verifies that Stop waits for
+it before disposing the acquisition and reducer. This tests lifecycle ordering
+with stubs, not a Windows dispatcher or real rendering.

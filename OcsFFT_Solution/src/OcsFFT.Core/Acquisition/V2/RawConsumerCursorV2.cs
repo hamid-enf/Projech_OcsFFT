@@ -56,6 +56,17 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
             if(!store.TryGetLatestSequence(out sequence) || sequence<_nextSequence) return SegmentReadResult.NotRetained;
             return TryAdvanceTo(store,sequence);
         }
+        /// <summary>Best-effort sequential recovery: visit the earliest
+        /// currently retained frame at or after the cursor, not the latest.
+        /// The scan is bounded by the store slot count. Busy/eviction races
+        /// leave the cursor unchanged; skipped grid remains explicit.</summary>
+        public SegmentReadResult TryAdvanceEarliestRetained(RawSegmentStoreV2 store)
+        {
+            if(store==null)throw new ArgumentNullException("store");
+            if(_faulted || _exhausted || _inVisit)throw new InvalidOperationException("Cursor is faulted, exhausted or already in use.");
+            ulong sequence;var result=store.TryFindOldestSequence(_nextSequence,out sequence);
+            return result==SegmentReadResult.Read ? TryAdvanceTo(store,sequence) : result;
+        }
         public SegmentReadResult TryAdvanceTo(RawSegmentStoreV2 store, ulong sequence)
         {
             if (store == null) throw new ArgumentNullException("store");

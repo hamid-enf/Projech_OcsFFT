@@ -795,6 +795,65 @@ internal static class Program
             if(frame.Sequence==0) { Entered.Set(); Release.WaitOne(); }
         }
     }
+    private sealed class GatedReadStream : MemoryStream
+    {
+        public readonly ManualResetEvent Entered=new ManualResetEvent(false),Release=new ManualResetEvent(false);
+        public GatedReadStream(byte[] bytes) : base(bytes) {}
+        public override int Read(Span<byte> output) {Entered.Set();Release.WaitOne();return base.Read(output);}
+    }
+    private sealed class SequentialRecoveryConsumer : IRawDetachedConsumerV2
+    {
+        public readonly ManualResetEvent Entered=new ManualResetEvent(false),Release=new ManualResetEvent(false);
+        public readonly System.Collections.Generic.List<ulong> Seen=new System.Collections.Generic.List<ulong>();
+        public void Consume(FrameV2 frame,FrameContinuityResult c,ulong start,ulong count,ReadOnlySpan<byte> payload)
+        {
+            lock(Seen) Seen.Add(frame.Sequence);
+            if(frame.Sequence==0) {Entered.Set();Release.WaitOne();}
+        }
+    }
+    private static void SequentialRecoveryTests()
+    {
+        using(var store=new RawSegmentStoreV2(4,32))
+        {
+            var sink=new SequentialRecoveryConsumer();
+            using(var worker=new RawDetachedConsumerV2(store,1,3,1,0,0,sink,RawConsumerModeV2.Sequential))
+            {
+                FrameV2 f;ReadOnlyMemory<byte> p;FrameContinuityResult c=default(FrameContinuityResult);
+                FrameV2.TryParseFrame(Packet(0,0,4),256,out f,out p);store.TryPublish(f,c,p.Span);worker.NotifyPublished();
+                bool entered=sink.Entered.WaitOne(3000);
+                for(ulong seq=1;seq<=10;seq++) {FrameV2.TryParseFrame(Packet(seq,seq*4,4),256,out f,out p);store.TryPublish(f,c,p.Span);}
+                sink.Release.Set();worker.NotifyPublished();bool reached=SpinWait.SpinUntil(()=>worker.DeliveredFrames>=5 || worker.Failure!=null,3000);
+                bool expected;lock(sink.Seen)expected=sink.Seen.Count==5 && sink.Seen[0]==0 && sink.Seen[1]==7 && sink.Seen[2]==8 && sink.Seen[3]==9 && sink.Seen[4]==10;
+                Check("sequential consumer resumes at oldest retained frame, not latest",entered && reached && expected && worker.UnavailableSamples==24 && worker.Failure==null);
+            }
+        }
+        using(var store=new RawSegmentStoreV2(4,32))
+        {
+            FrameV2 f;ReadOnlyMemory<byte> p;var c=default(FrameContinuityResult);ulong seq;
+            foreach(ulong n in new ulong[]{2,100,999}){FrameV2.TryParseFrame(Packet(n,n*4,4),256,out f,out p);store.TryPublish(f,c,p.Span);}
+            Check("oldest retained scan handles sparse sequences",store.TryFindOldestSequence(1,out seq)==SegmentReadResult.Read && seq==2 &&
+                store.TryFindOldestSequence(3,out seq)==SegmentReadResult.Read && seq==100 && store.TryFindOldestSequence(1000,out seq)==SegmentReadResult.NotRetained);
+        }
+    }
+    private static void OldestScanBusyTests()
+    {
+        using(var store=new RawSegmentStoreV2(4,32))
+        {
+            var ledger=new FrameContinuityV2(1,3,1,0,0);FrameV2 f;ReadOnlyMemory<byte> p;FrameContinuityResult c;
+            for(ulong i=0;i<4;i++){FrameV2.TryParseFrame(Packet(i,i*4,4),256,out f,out p);ledger.TryAccept(f,out c);store.TryPublish(f,c,p.Span);}
+            FrameV2.TryParseFrame(Packet(4,16,4),256,out f,out p);byte[] body=p.ToArray();
+            using(var blocked=new GatedReadStream(body))
+            {
+                SegmentPublishResult status=SegmentPublishResult.Disposed;FrameV2 frame=f;
+                var thread=new Thread(()=>{FrameContinuityResult cc;status=store.TryReadAndPublish(frame,blocked,ledger,out cc);});thread.Start();
+                bool entered=blocked.Entered.WaitOne(3000);ulong seq;
+                bool busy=store.TryFindOldestSequence(1,out seq)==SegmentReadResult.Busy;
+                blocked.Release.Set();bool joined=thread.Join(3000);
+                bool found=store.TryFindOldestSequence(1,out seq)==SegmentReadResult.Read && seq==1;
+                Check("oldest scan refuses to guess while a slot is being published",entered && busy && joined && status==SegmentPublishResult.Published && found);
+            }
+        }
+    }
     private static void DetachedConsumerTests()
     {
         using(var store=new RawSegmentStoreV2(4,32)) {
@@ -1049,6 +1108,41 @@ internal static class Program
         }
         Check("persistent parallel channel reducers match serial across sparse masks, gaps, widths and slot reuse",good);
     }
+    private static void ConcurrentReducedStoreTests()
+    {
+        const int per=64,n=4000,slots=8;
+        var desc=new FrameSessionDescriptorV2(new FrameRequestV2(3,1,72+per*2,3000000,1),1,0,0,0);
+        using(var reduced=new RawReducedStoreV2(desc,slots,per*2,per,2))
+        {
+            var done=new ManualResetEvent(false);Exception error=null;int checks=0;
+            var writer=new Thread(()=>{try {
+                var source=new SyntheticFrameSourceV2(1,0,0,(ulong)(n*per),per,3,1,3000000,1);var ledger=desc.CreateLedger();
+                FrameV2 f;ReadOnlyMemory<byte> payload;FrameContinuityResult c;
+                while(source.ReadNext(out f,out payload)) {if(!ledger.TryAccept(f,out c))throw new Exception("ledger");reduced.Consume(f,c,f.FirstSample,0,payload.Span);Thread.Yield();}
+            } catch(Exception ex){Interlocked.CompareExchange(ref error,ex,null);}finally{done.Set();}});
+            ThreadStart action=delegate {try {
+                var output=new RawReducedDisplayV2(3,32);int tail=0;
+                while(!done.WaitOne(0) || tail++<100)
+                {
+                    FrameV2 f;ulong seq,first,end;
+                    if(!reduced.TryGetLatestWindow(per*slots,out f,out seq,out first,out end)) {Thread.Yield();continue;}
+                    if(!reduced.TryBuild(output,seq,f.Sequence,first,end,32))continue;
+                    for(int ch=0;ch<2;ch++)for(int p=0;p<output.Count;p++)
+                    {
+                        var b=output.Buckets[ch][p];if((ulong)b.Count!=b.End-b.First)continue;
+                        short min=short.MaxValue,max=short.MinValue;long sum=0;ulong squares=0;
+                        for(ulong g=b.First;g<b.End;g++){short x=SyntheticFrameSourceV2.ExpectedCode(g,ch,1);if(x<min)min=x;if(x>max)max=x;sum+=x;squares+=(ulong)((long)x*x);}
+                        if(b.Min!=min || b.Max!=max || b.Sum!=sum || b.SumSquares!=squares)throw new Exception("mixed reduced slot generations");
+                    }
+                    Interlocked.Increment(ref checks);
+                }
+            }catch(Exception ex){Interlocked.CompareExchange(ref error,ex,null);}};
+            var a=new Thread(action);var bThread=new Thread(action);writer.Start();a.Start();bThread.Start();
+            bool joined=writer.Join(15000) && a.Join(15000) && bThread.Join(15000);
+            Check("concurrent readers and reducer never mix reduced slot generations",joined && error==null && checks>=100 && reduced.ReducedFrames==n);
+            done.Dispose();
+        }
+    }
     private static void PacedSourceTests()
     {
         using(var source=new PacedSyntheticFrameSourceV2(1,0,0,200,100,3,1,100,1)) {
@@ -1140,6 +1234,38 @@ internal static class Program
             if(b.HasGap || b.Count!=(int)(b.End-b.First) || b.Min!=min || b.Max!=max || b.Sum!=sum || b.SumSquares!=squares){ok=false;break;}
         }
         Check("retained int16 multi-frame pixels match raw counter codes",ok);
+    }
+    private static void RawCycleTests()
+    {
+        const int per=256,n=1024;bool good=true,xyGood=true;
+        for(byte width=1;width<=2;width++)
+        {
+            var request=new FrameRequestV2(3,width,(uint)(72+per*2*width),1024,1);
+            var descriptor=new FrameSessionDescriptorV2(request,1,0,0,0);var ledger=descriptor.CreateLedger();
+            using(var store=new RawSegmentStoreV2(4,per*2*width))
+            {
+                FrameV2 f;ReadOnlyMemory<byte> payload;FrameContinuityResult c;
+                for(int seq=0;seq<4;seq++) {
+                    var b=Packet((ulong)seq,(ulong)(seq*per),per,bytes:width,num:1024);
+                    for(int i=0;i<per;i++) {
+                        short value=(short)(((seq*per+i)%128)<32?100:-100);
+                        if(width==1){b[72+i]=unchecked((byte)value);b[72+per+i]=0;}
+                        else {BinaryPrimitives.WriteInt16LittleEndian(b.AsSpan(72+i*2,2),value);BinaryPrimitives.WriteInt16LittleEndian(b.AsSpan(72+(per+i)*2,2),0);}
+                    }
+                    FrameV2.TryParseFrame(b,b.Length,out f,out payload);ledger.TryAccept(f,out c);store.TryPublish(f,c,payload.Span);
+                }
+                var w=new RawSampleWindowV2(store,descriptor,3,n);RawCycleMeasurementV2 m;
+                good=good && w.TryRead(0,3,0,n) && RawSignalAnalysisV2.TryMeasure(w,0,0,out m) && m.CompleteCycles==6 && Math.Abs(m.FrequencyHz-8)<1e-10 && Math.Abs(m.DutyPercent-25)<1e-10;
+                good=good && RawSignalAnalysisV2.TryMeasure(w,1,0,out m) && m.CompleteCycles==0 && double.IsNaN(m.FrequencyHz) && double.IsNaN(m.DutyPercent);
+                var x=new double[n];var y=new double[n];
+                xyGood=xyGood && RawXyProjectionV2.TryBuild(w,0,1,32,x,y);
+                for(int i=0;i<n;i++) if(x[i]!=((i%128)<32?100.0/32:-100.0/32) || y[i]!=0){xyGood=false;break;}
+                xyGood=xyGood && !RawXyProjectionV2.TryBuild(w,0,1,0,x,y) && !RawXyProjectionV2.TryBuild(w,0,1,double.Epsilon,x,y) && !RawXyProjectionV2.TryBuild(w,0,0,32,x,y) && !RawXyProjectionV2.TryBuild(w,0,1,32,x,x);
+                good=good && !RawSignalAnalysisV2.TryMeasure(w,1,double.NaN,out m) && !w.TryRead(0,3,0,n+1) && !RawSignalAnalysisV2.TryMeasure(w,0,0,out m);
+            }
+        }
+        Check("raw frequency/duty uses complete contiguous threshold cycles for int8/int16",good);
+        Check("synchronized raw XY projection preserves both signed channel codes",xyGood);
     }
     private static void PeriodicSourceTests()
     {
@@ -1233,6 +1359,9 @@ internal static class Program
             Check("oversized window invalidates old result",!partial.TryRead(0,3,0,301) && partial.Count==0 && partial.GetPlane(0).IsEmpty);
             var newer=Packet(4,1024,per,bytes:2,num:1024);FrameV2.TryParseFrame(newer,per*4+72,out f,out p);ledger.TryAccept(f,out c);store.TryPublish(f,c,p.Span);
             Check("eviction rejects incomplete FFT input",!w.TryRead(0,3,0,n) && w.Count==0 && !fft.TryAnalyze(w,0,out peak,out hz));
+            var latest=Packet(5,1280,per,bytes:2,num:1024);FrameV2.TryParseFrame(latest,per*4+72,out f,out p);ledger.TryAccept(f,out c);store.TryPublish(f,c,p.Span);
+            var retainedWindow=new RawSampleWindowV2(store,descriptor,3,32);
+            Check("raw window ignores eviction strictly before requested samples",retainedWindow.TryRead(1,4,1024,1056) && retainedWindow.First==1024 && retainedWindow.Count==32);
         }
         using(var store=new RawSegmentStoreV2(4,per*2)) {
             var req8=new FrameRequestV2(3,1,per*2+72,1024,1);var desc8=new FrameSessionDescriptorV2(req8,1,0,0,0);var ledger8=desc8.CreateLedger();
@@ -1256,7 +1385,7 @@ internal static class Program
     }
     private static int Main(string[] args)
     {
-        CodecTests(); LedgerTests(); PropertyTests(); StreamTests(); SegmentTests(); ReducerTests(); EnvelopeIndexTests(); CursorTests(); PipelineTests(); SyntheticSourceTests(); DirectPipelineTests(); IngressTests(); LoopbackTest(); DirectLoopbackTest(); NegotiationTests(); RecorderTests(); WindowQueryTests(); DetachedConsumerTests(); SessionRunnerTests(); DisplayFrameTests(); DatagramSourceTests(); UdpLoopbackTests(); CapacityTests(); AcquisitionSessionTests(); PersistentReductionTests(); ParallelReductionTests(); PacedSourceTests(); TcpComposedSessionTests(); LiveLedgerTests(); RecordingSourceTests(); SourceMaximumTests(); Reduction16Tests(); SampleWindowFftTests(); HistoryWindowTests(); PeriodicSourceTests();
+        CodecTests(); LedgerTests(); PropertyTests(); StreamTests(); SegmentTests(); ReducerTests(); EnvelopeIndexTests(); CursorTests(); PipelineTests(); SyntheticSourceTests(); DirectPipelineTests(); IngressTests(); LoopbackTest(); DirectLoopbackTest(); NegotiationTests(); RecorderTests(); WindowQueryTests(); DetachedConsumerTests(); SequentialRecoveryTests(); OldestScanBusyTests(); SessionRunnerTests(); DisplayFrameTests(); DatagramSourceTests(); UdpLoopbackTests(); CapacityTests(); AcquisitionSessionTests(); PersistentReductionTests(); ParallelReductionTests(); ConcurrentReducedStoreTests(); PacedSourceTests(); TcpComposedSessionTests(); LiveLedgerTests(); RecordingSourceTests(); SourceMaximumTests(); Reduction16Tests(); SampleWindowFftTests(); HistoryWindowTests(); PeriodicSourceTests(); RawCycleTests();
         if (args.Length > 0)
         {
             FrameV2 frame; ReadOnlyMemory<byte> payload, plane;

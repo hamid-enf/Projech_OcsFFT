@@ -67,6 +67,38 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
             return true;
         }
 
+        /// <summary>Find the oldest currently retained sequence >= minimum.
+        /// The result is a hint, not a reservation: it can be evicted before
+        /// TryVisit. A concurrent writer in any slot returns Busy rather than
+        /// silently skipping a potentially earlier frame. Scanning the slots,
+        /// rather than a numerical sequence window, also handles sparse frame
+        /// sequences. Never called from a store visitor.</summary>
+        public SegmentReadResult TryFindOldestSequence(ulong minimum,out ulong sequence)
+        {
+            sequence=0;if(!Enter())return SegmentReadResult.Disposed;
+            try
+            {
+                bool found=false;
+                foreach(Slot slot in _slots)
+                {
+                    while(true)
+                    {
+                        int state=Volatile.Read(ref slot.State);
+                        if(state<0 || state==int.MaxValue)return SegmentReadResult.Busy;
+                        if(Interlocked.CompareExchange(ref slot.State,state+1,state)==state)break;
+                    }
+                    try
+                    {
+                        if(slot.Valid && slot.Frame.Sequence>=minimum && (!found || slot.Frame.Sequence<sequence))
+                        {sequence=slot.Frame.Sequence;found=true;}
+                    }
+                    finally {Interlocked.Decrement(ref slot.State);}
+                }
+                return found?SegmentReadResult.Read:SegmentReadResult.NotRetained;
+            }
+            finally {Exit();}
+        }
+
         public RawSegmentStoreV2(int segmentCount, int capacityBytes)
         {
             if (segmentCount < 2) throw new ArgumentOutOfRangeException("segmentCount");

@@ -19,7 +19,9 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
     /// workers advancing. This extra copy is deliberate; measure its cost.
     /// Unavailable includes eviction and source gaps and is not attributed to
     /// display alone. Explicit wire gaps are delivered separately as frames.
-    /// NotifyPublished may be called by the single publisher; notifications
+    /// Sequential mode recovers the oldest still-retained frame after eviction;
+    /// Latest mode deliberately skips to the newest. NotifyPublished may be
+    /// called by the single publisher; notifications
     /// coalesce. This worker does not provide lossless recorder retention.</summary>
     public sealed class RawDetachedConsumerV2 : IRawCursorConsumerV2, IDisposable
     {
@@ -82,9 +84,8 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
                     else
                     {
                         result=_cursor.TryAdvanceTo(_store,_cursor.NextSequence);
-                        ulong latest;
-                        if(result==SegmentReadResult.NotRetained && _store.TryGetLatestSequence(out latest) && latest>_cursor.NextSequence)
-                            result=_cursor.TryAdvanceLatest(_store);
+                        if(result==SegmentReadResult.NotRetained)
+                            result=_cursor.TryAdvanceEarliestRetained(_store);
                     }
                     if(result==SegmentReadResult.Read)
                     {

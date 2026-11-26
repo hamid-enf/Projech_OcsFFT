@@ -33,9 +33,10 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
     /// <summary>Bounded retained frame-local 64x16 SIMD pyramids, built by a
     /// detached sequential consumer, never by the producer. Each slot owns a
     /// raw copy for exact sub-block edges and one reusable index per channel.
-    /// A query takes a private consumer lock while reducing into its output;
-    /// it never pins the ingest store, but may delay this reducer and therefore
-    /// cause explicitly reported cursor unavailability if it falls behind.
+    /// Queries pin one reduced slot at a time, not the native ingest store.
+    /// Each read is generation-consistent; a slot evicted between visits is
+    /// represented as missing coverage. A slow query can delay reuse of its
+    /// currently pinned slot, and the reducer can fall behind.
     /// Optional persistent worker threads build independent channel pyramids in
     /// parallel, with ordered publication after all channels complete. Call
     /// Dispose after stopping the detached consumer. This is not a global
@@ -44,6 +45,7 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
     {
         private sealed class Slot
         {
+            public readonly object Gate=new object();
             public readonly byte[] Payload;
             public readonly RawEnvelopeIndexV2[] Index;
             public FrameV2 Frame;
@@ -54,7 +56,7 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
                 for(int i=0;i<channels;i++)Index[i]=new RawEnvelopeIndexV2(samples);
             }
         }
-        private readonly object _gate=new object();
+        private readonly object _gate=new object(),_writerGate=new object();
         private readonly Slot[] _slots;
         private readonly int[] _channels;
         private readonly ulong _stream,_rateNum,_rateDen,_epoch;
@@ -146,9 +148,10 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
         private void EnsureOpen() {if(_disposed)throw new ObjectDisposedException("RawReducedStoreV2");}
         public void Dispose()
         {
-            lock(_gate)
+            lock(_writerGate)
             {
-                if(_disposed)return;_disposed=true;_shutdown=true;
+                lock(_gate) {if(_disposed)return;_disposed=true;}
+                _shutdown=true;
                 for(int i=0;i<_starts.Length;i++)_starts[i].Set();
                 for(int i=0;i<_threads.Length;i++)_threads[i].Join();
                 for(int i=0;i<_starts.Length;i++)_starts[i].Dispose();
@@ -162,20 +165,34 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
                 payload.Length!=(int)frame.PayloadBytes || payload.Length>_slots[0].Payload.Length ||
                 unavailableStart>ulong.MaxValue-unavailableCount || unavailableStart+unavailableCount!=frame.FirstSample || unavailableCount>(ulong)long.MaxValue)
                 throw new InvalidDataException("Invalid reduced frame.");
-            lock(_gate)
+            // Serialize producers and shutdown, but never hold the metadata gate
+            // while doing a block copy, reduction, or waiting for a reader.
+            lock(_writerGate)
             {
-                EnsureOpen();
-                if(_sequenceExhausted || frame.Sequence<_nextSequence || unavailableStart!=_nextGrid)
-                    throw new InvalidDataException("Regressing or unaccounted reduced frame.");
-                if(_unavailable>long.MaxValue-(long)unavailableCount || _frames==long.MaxValue)throw new OverflowException();
+                lock(_gate)
+                {
+                    EnsureOpen();
+                    if(_sequenceExhausted || frame.Sequence<_nextSequence || unavailableStart!=_nextGrid)
+                        throw new InvalidDataException("Regressing or unaccounted reduced frame.");
+                    if(_unavailable>long.MaxValue-(long)unavailableCount || _frames==long.MaxValue)throw new OverflowException();
+                }
                 Slot slot=_slots[(int)(frame.Sequence%(ulong)_slots.Length)];
-                if(slot.Valid) { if(_evictions==long.MaxValue)throw new OverflowException(); Interlocked.Increment(ref _evictions); }
-                slot.Valid=false;payload.CopyTo(slot.Payload);
-                if(!frame.IsGap)BuildParallel(slot,frame,payload.Length);
-                slot.Frame=frame;slot.Valid=true;_latest=frame;_hasLatest=true;
-                _nextGrid=frame.FirstSample+frame.Count;_sequenceExhausted=frame.Sequence==ulong.MaxValue;
-                _nextSequence=_sequenceExhausted ? ulong.MaxValue : frame.Sequence+1;
-                Interlocked.Add(ref _unavailable,(long)unavailableCount);Interlocked.Increment(ref _frames);
+                lock(slot.Gate)
+                {
+                    if(slot.Valid) { if(_evictions==long.MaxValue)throw new OverflowException(); Interlocked.Increment(ref _evictions); }
+                    slot.Valid=false;payload.CopyTo(slot.Payload);
+                    if(!frame.IsGap)BuildParallel(slot,frame,payload.Length);
+                    slot.Frame=frame;slot.Valid=true;
+                    // A reader cannot observe this slot's new generation until
+                    // its index and metadata have both been committed.
+                    lock(_gate)
+                    {
+                        _latest=frame;_hasLatest=true;
+                        _nextGrid=frame.FirstSample+frame.Count;_sequenceExhausted=frame.Sequence==ulong.MaxValue;
+                        _nextSequence=_sequenceExhausted ? ulong.MaxValue : frame.Sequence+1;
+                        Interlocked.Add(ref _unavailable,(long)unavailableCount);Interlocked.Increment(ref _frames);
+                    }
+                }
             }
         }
         public bool TryGetLatest(out FrameV2 frame)
@@ -191,20 +208,24 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
             lock(_gate)
             {
                 EnsureOpen();if(!_hasLatest)return false;
-                latest=_latest;end=latest.FirstSample+latest.Count;
-                ulong earliest=latest.Sequence>=(ulong)(_slots.Length-1) ? latest.Sequence-(ulong)(_slots.Length-1) : 0;
-                bool found=false;
-                for(ulong sequence=earliest;;sequence++)
-                {
-                    Slot slot=_slots[(int)(sequence%(ulong)_slots.Length)];
-                    if(slot.Valid && slot.Frame.Sequence==sequence)
-                    {firstSequence=sequence;first=slot.Frame.FirstSample;found=true;break;}
-                    if(sequence==latest.Sequence)break;
-                }
-                if(!found || first>=end)return false;
-                if(end-first>maxSamples)first=end-maxSamples;
-                return true;
+                latest=_latest;
             }
+            end=latest.FirstSample+latest.Count;
+            ulong earliest=latest.Sequence>=(ulong)(_slots.Length-1) ? latest.Sequence-(ulong)(_slots.Length-1) : 0;
+            bool found=false;
+            for(ulong sequence=earliest;;sequence++)
+            {
+                Slot slot=_slots[(int)(sequence%(ulong)_slots.Length)];
+                lock(slot.Gate)
+                {
+                    if(slot.Valid && slot.Frame.Sequence==sequence)
+                    {firstSequence=sequence;first=slot.Frame.FirstSample;found=true;}
+                }
+                if(found || sequence==latest.Sequence)break;
+            }
+            if(!found || first>=end)return false;
+            if(end-first>maxSamples)first=end-maxSamples;
+            return true;
         }
         /// <summary>Query a bounded sequence range on one time grid. Missing,
         /// skipped, explicit-gap or evicted data leave missing bucket coverage.
@@ -217,15 +238,15 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
             for(int ch=0;ch<_channels.Length;ch++)
                 if(output.Channels[ch]!=_channels[ch] || output.Buckets[ch]==null || pixels>output.Buckets[ch].Length)return false;
             int samples=(int)(end-first);pixels=Math.Min(pixels,samples);
-            lock(_gate)
+            lock(_gate) {EnsureOpen();}
             {
-                EnsureOpen();
                 for(int ch=0;ch<_channels.Length;ch++)for(int i=0;i<pixels;i++)
                     output.Buckets[ch][i]=new RawDisplayBucketV2 {First=first+(ulong)((long)samples*i/pixels),End=first+(ulong)((long)samples*(i+1)/pixels)};
                 ulong prevEnd=0;bool havePrev=false;
                 for(ulong seq=firstSeq;;seq++)
                 {
                     Slot slot=_slots[(int)(seq%(ulong)_slots.Length)];
+                    lock(slot.Gate)
                     if(slot.Valid && slot.Frame.Sequence==seq)
                     {
                         FrameV2 f=slot.Frame;ulong frameEnd=f.FirstSample+f.Count;

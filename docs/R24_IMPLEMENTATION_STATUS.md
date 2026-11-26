@@ -198,8 +198,8 @@ This **does not replace** the existing Scope path, migrate its consumers, remove
 SciChart from the solution, or make the board speak EN2N. The old product path
 is still present; the requested single-path transition is incomplete. The
 reducer uses a detached coordinator and now optionally persistent channel workers,
-with an extra bounded raw copy and a consumer lock, not the requested global
-zero-copy parallel pyramid. Its consumer can fall
+with an extra bounded raw copy and per-slot query locking, not the requested
+global zero-copy parallel pyramid. Its consumer can fall
 behind and report unavailable samples. No ENFRAW3 encryption/checksum, rate
 changes across a view, production START/STOP terminal protocol or physical
 producer accounting are provided. The native WPF window has not been built or
@@ -235,8 +235,9 @@ peak-amplitude normalization. The experimental ENF2 window has an opt-in
 1024-sample CH0 spectrum in `NativeFftChart`, computed off the UI thread;
 its graph owns a separate 513-double buffer. The result is in raw codes, not
 calibrated voltage, and the frequency axis assumes the negotiated rate. No
-averaging, spectral window selection, calibrated measurements, navigation,
-XY/trigger pipeline or performance guarantee is implied.
+averaging, spectral window selection, calibrated measurements, trigger
+pipeline or performance guarantee is implied. Later increments add bounded
+history navigation and a basic synchronized XY mode.
 
 `enf_frame_v2_lwip` is an **optional** raw-lwIP established-PCB adapter. It
 accumulates the bounded EN2N request and uses capability and ownership hooks
@@ -322,7 +323,7 @@ separate counter source and correctness tests remain available.
 The screen distinguishes requested rate from observed ingest MS/s/channel,
 synthetic pacing debt, reducer lag and unavailable samples, visible missing
 coverage, WPF `OnRender` calls per second, maximum plot CPU time and latest
-query time. A fixed 800-pixel envelope is built at most once per 33 ms; UI
+query time. A fixed 800-pixel envelope is built at most once per 34 ms; UI
 work can be coalesced when it takes longer. `Copy status` puts the displayed
 metrics on the clipboard. WPF render counts are paint calls, not a measured
 GPU presentation FPS; draw CPU max excludes GPU/compositor work. The retained
@@ -335,3 +336,49 @@ chart handoff, and reports measured ingestion and unavailable counts at 10,
 hardware tests. Only a run of this window on the user's Windows machine can
 measure its real WPF plot. No result here establishes the 10 GS/s or R24
 capacity gates, retires the legacy acquisition path, or validates a board.
+
+### Continued host reduction, navigation and analysis
+
+Reduction now serializes publishers separately and pins only one reduced slot
+per query, rather than holding a global query lock across all pixels and
+frames. Each slot's payload and index remain generation-consistent. A slot
+may be evicted between visits; that interval is missing, not synthesized.
+Sequential detached consumers resume at the **oldest** retained frame after
+eviction instead of unnecessarily skipping to the latest; the slot scan is
+bounded, handles sparse sequence numbers, and returns Busy if a writer makes
+the oldest ambiguous. Latest-mode consumers retain their deliberate skip
+behavior. Ingest, recording and each consumer still have bounded buffers and
+can independently lose or skip; these changes do not guarantee losslessness.
+
+The experimental viewer now has a 1–500 ms visible window selector and
+optional 1024-sample CH0 zero-threshold frequency/duty and synchronized
+CH0/CH1 XY display. Raw 8/16-bit codes from both channels must be contiguous
+and in the selected visible interval. Frequency/duty uses only complete
+rising-to-rising cycles with linear edge interpolation; no complete cycle or
+unavailable data is reported as such. It is a simple threshold estimator,
+not a calibrated or noise-robust instrument. XY uses the native chart and
+UI-owned arrays, is scaled in raw divisions, and clears on missing coverage.
+FFT, XY and cycle analysis are bounded at 1024 samples and the display timer
+is no faster than 34 ms. This is not full trigger, math, cursor, phase, or
+legacy scope migration. Windows/.NET 10 WPF remains untested in this sandbox.
+
+Portable tests compare parallel and serial reducers, stress concurrent queries
+against deterministic raw codes during 4000 publications, verify sparse
+sequence recovery and busy-slot refusal, and exercise XY and cycle metrics for
+both widths. Fake-WPF tests invoke the real view callbacks. These tests do not
+measure real WPF rendering or establish R24 performance. In a short two-CPU
+Linux fake-WPF run the requested 1 GS/s/channel missed billions of samples at
+the reducer and 10 GS/s/channel also built a large synthetic pacing debt;
+therefore neither the 10 GS/s gate nor the 1.5× end-to-end capacity gate is
+met. Recorder, board and network hardware were not involved in those runs.
+
+Raw FFT, cycle and XY windows can start after an already-evicted leading
+sequence: the reader first finds an actual retained frame and checks its G,
+then still rejects any hole, busy slot or eviction that intersects the requested
+window. This avoids rejecting valid recent samples solely because an older
+sequence hint expired. The native-chart handoff's small calibration/line
+arrays are reused; this does not establish zero allocation for the full UI.
+
+The experimental scope now waits for any in-flight display/analysis query
+before disposing its stores on Stop or close. A gated fake-WPF test verifies
+the ordering; real WPF dispatcher behavior remains unverified on Windows.

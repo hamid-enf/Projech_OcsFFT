@@ -38,14 +38,25 @@ static class Program
         var window=new RawV2ScopeWindow();var flags=BindingFlags.NonPublic|BindingFlags.Instance;
         typeof(RawV2ScopeWindow).GetField("_session",flags).SetValue(window,state);
         ((System.Windows.Controls.CheckBox)typeof(RawV2ScopeWindow).GetField("_fftEnable",flags).GetValue(window)).IsChecked=true;
+        ((System.Windows.Controls.CheckBox)typeof(RawV2ScopeWindow).GetField("_cycleEnable",flags).GetValue(window)).IsChecked=true;
         var chart=(NativeScopeChart)typeof(RawV2ScopeWindow).GetField("_chart",flags).GetValue(window);
         typeof(RawV2ScopeWindow).GetMethod("OnTick",flags).Invoke(window,new object[]{null,EventArgs.Empty});
         bool painted=SpinWait.SpinUntil(()=>Volatile.Read(ref chart.ApplyCalls)>0,3000) && chart.LastCount>0 && chart.LastDiv==(width==1?32.0:8192.0);
         bool renderFinished=SpinWait.SpinUntil(()=>!(bool)typeof(RawV2ScopeWindow).GetField("_rendering",flags).GetValue(window),3000);
         var text=(System.Windows.Controls.TextBlock)typeof(RawV2ScopeWindow).GetField("_status",flags).GetValue(window);
         var fftChart=(NativeFftChart)typeof(RawV2ScopeWindow).GetField("_fftChart",flags).GetValue(window);
-        bool fftVisible=text.Text.Contains("FFT CH0 peak") && fftChart.SetCalls>0 && fftChart.LastData.Length==513;
+        bool fftVisible=text.Text.Contains("FFT CH0 peak") && text.Text.Contains("CH0 zero-cross") && fftChart.SetCalls>0 && fftChart.LastData.Length==513;
+        var xy=(System.Windows.Controls.CheckBox)typeof(RawV2ScopeWindow).GetField("_xyEnable",flags).GetValue(window);
+        xy.IsChecked=true;typeof(RawV2ScopeWindow).GetMethod("OnTick",flags).Invoke(window,new object[]{null,EventArgs.Empty});
+        bool xyDrawn=SpinWait.SpinUntil(()=>Volatile.Read(ref chart.XyCalls)>0,3000) &&
+            SpinWait.SpinUntil(()=>!(bool)typeof(RawV2ScopeWindow).GetField("_rendering",flags).GetValue(window),3000) && text.Text.Contains("XY CH0/CH1");
+        xy.IsChecked=false;
         var history=(System.Windows.Controls.TextBox)typeof(RawV2ScopeWindow).GetField("_history",flags).GetValue(window);
+        var span=(System.Windows.Controls.TextBox)typeof(RawV2ScopeWindow).GetField("_span",flags).GetValue(window);
+        span.Text="10";int beforeCalls=chart.ApplyCalls;
+        typeof(RawV2ScopeWindow).GetMethod("OnTick",flags).Invoke(window,new object[]{null,EventArgs.Empty});
+        bool zoomed=SpinWait.SpinUntil(()=>Volatile.Read(ref chart.ApplyCalls)>beforeCalls,3000) &&
+            SpinWait.SpinUntil(()=>!(bool)typeof(RawV2ScopeWindow).GetField("_rendering",flags).GetValue(window),3000) && chart.LastSpan<=1000;
         history.Text="86400000";typeof(RawV2ScopeWindow).GetMethod("OnTick",flags).Invoke(window,new object[]{null,EventArgs.Empty});
         bool unavailable=SpinWait.SpinUntil(()=>text.Text.Contains("requested history no longer retained"),3000) && chart.ClearCalls>=2 && fftChart.LastData==null;
         bool historyDone=SpinWait.SpinUntil(()=>!(bool)typeof(RawV2ScopeWindow).GetField("_rendering",flags).GetValue(window),3000);
@@ -54,7 +65,7 @@ static class Program
         typeof(RawV2ScopeWindow).GetField("_session",flags).SetValue(window,null);
         bool stopped=acq.StopAndDrain(3000);bool safe=stopped || acq.Abort(3000);acq.Dispose();reduced.Dispose();if(synth!=null)synth.Dispose();
         bool peerDone=true;if(tcp){peerDone=peer.Join(7000) && peerError==null && sent>0;listener.Stop();}
-        return built && rawOk && painted && renderFinished && fftVisible && unavailable && historyDone && invalid && safe && peerDone && reduced.UnavailableGridSamples==0;
+        return built && rawOk && painted && renderFinished && fftVisible && xyDrawn && zoomed && unavailable && historyDone && invalid && safe && peerDone && reduced.UnavailableGridSamples==0;
     }
     static bool ExerciseLoad(ulong target)
     {
@@ -82,12 +93,31 @@ static class Program
         Console.WriteLine("LOAD target="+target+" samples/s/ch; measured="+msps.ToString("F2",System.Globalization.CultureInfo.InvariantCulture)+" MS/s/ch; unavailable="+reduced.UnavailableGridSamples+"; pacing debt="+debt.ToString("F0",System.Globalization.CultureInfo.InvariantCulture)+" samples; fake-WPF handoffs="+chart.ApplyCalls+"; actual WPF render UNMEASURED");
         return ready && snap && after.GridConserved && rendered && metrics && safe && acq.Failure==null && worker.Failure==null;
     }
+    static bool StopWaitsForQuery()
+    {
+        var flags=BindingFlags.NonPublic|BindingFlags.Instance;
+        var create=typeof(RawV2ScopeWindow).GetMethod("Create",BindingFlags.NonPublic|BindingFlags.Static);
+        object state=create.Invoke(null,new object[]{false,null,0,100000UL,(byte)1,null});
+        var window=new RawV2ScopeWindow();typeof(RawV2ScopeWindow).GetField("_session",flags).SetValue(window,state);
+        var frameType=typeof(RawV2ScopeWindow).GetNestedType("FrameResult",BindingFlags.NonPublic);
+        var tcsType=typeof(System.Threading.Tasks.TaskCompletionSource<>).MakeGenericType(frameType);
+        var gate=Activator.CreateInstance(tcsType);
+        var pending=tcsType.GetProperty("Task").GetValue(gate);
+        typeof(RawV2ScopeWindow).GetField("_queryTask",flags).SetValue(window,pending);
+        var stop=(System.Threading.Tasks.Task)typeof(RawV2ScopeWindow).GetMethod("StopAndMaybeClose",flags).Invoke(window,null);
+        bool waited=!stop.IsCompleted;
+        tcsType.GetMethod("SetResult").Invoke(gate,new object[]{null});
+        bool finished=stop.Wait(10000) && typeof(RawV2ScopeWindow).GetField("_session",flags).GetValue(window)==null;
+        return waited && finished;
+    }
     static int Main()
     {
+        bool stopSafe=StopWaitsForQuery();
+        Console.WriteLine((stopSafe?"PASS":"FAIL")+" stop waits for an in-flight display query before disposing stores");
         bool eight=Exercise(1),sixteen=Exercise(2),tcp8=Exercise(1,true),tcp16=Exercise(2,true);
         bool load10=ExerciseLoad(10000000),load50=ExerciseLoad(50000000),load100=ExerciseLoad(100000000),load200=ExerciseLoad(200000000),load1000=ExerciseLoad(1000000000),load10000=ExerciseLoad(10000000000UL);
         Console.WriteLine((eight&&sixteen?"PASS":"FAIL")+" actual scope composition int8/int16 synthetic → store → reducer → pixel output (fake WPF, no files)");
         Console.WriteLine((tcp8&&tcp16?"PASS":"FAIL")+" TCP synthetic EN2N peer → actual scope session → raw store and display (loopback, fake WPF)");
-        return eight&&sixteen&&tcp8&&tcp16&&load10&&load50&&load100&&load200&&load1000&&load10000?0:1;
+        return stopSafe&&eight&&sixteen&&tcp8&&tcp16&&load10&&load50&&load100&&load200&&load1000&&load10000?0:1;
     }
 }

@@ -5,7 +5,7 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
     /// <summary>Preallocated short raw window for FFT/trigger/XY consumers.
     /// Each plane remains signed int8 or little-endian int16; conversion is
     /// deferred to the consumer. A single thread owns this object. TryRead
-    /// fails closed on a hole, gap, eviction, busy slot or changed epoch, and
+    /// fails closed on a hole, gap, relevant eviction, busy slot or changed epoch, and
     /// invalidates the output: no zeros or guessed samples are introduced.
     /// A sequence range may include retained frames preceding the requested G.
     /// Each native pin covers block copies only, not downstream processing.</summary>
@@ -43,10 +43,16 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
             _count=0;
             if(lastSequence<firstSequence || lastSequence-firstSequence>=(ulong)_store.SegmentCount || end<=first ||
                 end-first>(ulong)(_buffer.Length/(_channels.Length*_width)))return false;
+            // The caller's first sequence is a retention hint, not necessarily
+            // the frame containing 'first'. Old earlier frames can have been
+            // evicted without invalidating the requested interval. Start with
+            // the oldest actual retained frame and let its G prove coverage.
+            ulong retained;
+            if(_store.TryFindOldestSequence(firstSequence,out retained)!=SegmentReadResult.Read || retained>lastSequence)return false;
             _active=true;_valid=true;_hasPrevious=false;_next=first;_end=end;_planeBytes=checked((int)(end-first)*_width);
             try
             {
-                for(ulong seq=firstSequence;;seq++)
+                for(ulong seq=retained;;seq++)
                 {
                     _expectedSeq=seq;
                     if(_store.TryVisit(seq,this)!=SegmentReadResult.Read || !_valid)return false;

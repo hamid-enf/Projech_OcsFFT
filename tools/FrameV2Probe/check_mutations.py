@@ -62,6 +62,13 @@ mutants = [
     ('ignore history offset', 'RawHistoryWindowV2.cs', 'end=liveEnd-offsetSamples;', 'end=liveEnd;'),
     ('periodic source corrupts second channel tail', 'PacedPeriodicFrameSourceV2.cs', '_payload.AsSpan(checked((int)_frameSamples*_width),planeBytes).CopyTo(_payload.AsSpan(planeBytes,planeBytes));', '_payload.AsSpan(checked((int)_frameSamples*_width),planeBytes).CopyTo(_payload.AsSpan(0,planeBytes));'),
     ('hide periodic pacing debt', 'PacedPeriodicFrameSourceV2.cs', 'return Math.Max(0,expected-Volatile.Read(ref _completed));', 'return 0;'),
+    ('sequential skip to latest', 'RawDetachedConsumerV2.cs', 'result=_cursor.TryAdvanceEarliestRetained(_store);', 'result=_cursor.TryAdvanceLatest(_store);'),
+    ('select newest on oldest scan', 'RawSegmentStoreV2.cs', 'slot.Frame.Sequence<sequence', 'slot.Frame.Sequence>sequence'),
+    ('misreport frequency', 'RawSignalAnalysisV2.cs', 'cycles*rate/span,100.0*allHigh/span', 'cycles*rate,100.0*allHigh/span'),
+    ('misreport duty', 'RawSignalAnalysisV2.cs', '100.0*allHigh/span', '0.0'),
+    ('swap synchronized XY channels', 'RawXyProjectionV2.cs', 'xs[i]=xv/divisor;ys[i]=yv/divisor;', 'xs[i]=yv/divisor;ys[i]=xv/divisor;'),
+    ('hide in-progress slot from oldest scan', 'RawSegmentStoreV2.cs', 'if(state<0 || state==int.MaxValue)return SegmentReadResult.Busy;', 'if(state<0 || state==int.MaxValue)return SegmentReadResult.NotRetained;'),
+    ('do not recover irrelevant evicted prefix', 'RawSampleWindowV2.cs', 'if(_store.TryFindOldestSequence(firstSequence,out retained)!=SegmentReadResult.Read || retained>lastSequence)return false;', 'retained=firstSequence;'),
 ]
 with tempfile.TemporaryDirectory(prefix='enf-v2-mutants-') as d:
     temp=Path(d)

@@ -42,12 +42,12 @@ namespace Enf.OcsFFT.App.Controls
     public sealed class NativeScopeChart
     {
         public const int LineCount=7;
-        public int ApplyCalls,ClearCalls;public int LastCount;public double LastDiv;
-        public void SetYRange(double a,double b){}public void SetXRange(double a,double b){}public int TakeRenderCount(){return 0;}public double TakeDrawMaxMs(){return 0;}
+        public int ApplyCalls,ClearCalls,XyCalls;public int LastCount;public long LastSpan;public double LastDiv;
+        public void SetYRange(double a,double b){}public void SetXRange(double a,double b){}public void SetAxisStyle(string x,string y,Enf.OcsFFT.Charting.Views.AxisTickStyle a,Enf.OcsFFT.Charting.Views.AxisTickStyle b){}public void SetLiveXyData(int line,double[] x,double[] y){System.Threading.Interlocked.Increment(ref XyCalls);}public int TakeRenderCount(){return 0;}public double TakeDrawMaxMs(){return 0;}
         public void SetLineStroke(int line,byte r,byte g,byte b,double thickness,double[] dash){}
         public void SetLineVisible(int line,bool visible){}public void ClearLine(int line){System.Threading.Interlocked.Increment(ref ClearCalls);}
         public bool TryApplyRawDisplayFrame(IRawDisplayFrameV2 frame,int[] lines,double[] slope,double[] offset,double[] div,double[] pos,ulong anchor,double time,double dt)
-        {LastCount=frame.Count;LastDiv=div[0];System.Threading.Interlocked.Increment(ref ApplyCalls);return true;}
+        {LastCount=frame.Count;LastDiv=div[0];LastSpan=(long)(frame.Buckets[0][frame.Count-1].End-frame.Buckets[0][0].First);System.Threading.Interlocked.Increment(ref ApplyCalls);return true;}
     }
 }
 
