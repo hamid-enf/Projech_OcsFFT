@@ -162,6 +162,30 @@ namespace Enf.OcsFFT.App
                 NativeChartingTests.Run);
             Log.Info("OcsFFT starting. build " + Enf.OcsFFT.Core.BuildInfo.Id
                 + ". " + LicenseManager.Describe());   // R251i: the traceable build
+            // R24 M1: self-benchmark at startup (2-3s synthetic, memory-rate). CAPACITY line.
+            try
+            {
+                var capTask = System.Threading.Tasks.Task.Run(delegate {
+                    try
+                    {
+                        var cap = Enf.OcsFFT.Core.Acquisition.V2.RawCapacityBenchmarkV2.Run(2*1024*1024, 1200, 1);
+                        long linkBaseline = 6L * 1024 * 1024;
+                        string line = cap.Describe(linkBaseline);
+                        Log.Info(line);
+                        Log.Info(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                            "R24 CAPACITY host runtime={0} cpus={1} avx2={2} ingest_GBps={3:F3} reducer_GBps={4:F3} alloc_ingest={5} alloc_reduce={6}",
+                            cap.Runtime, cap.ProcessorCount, cap.Avx2 ? "on" : "off", cap.IngestAndStoreGbps, cap.ReducerGbps, cap.IngestAllocatedBytes, cap.ReducerAllocatedBytes));
+                        if (cap.ReducerGbps < 8.0)
+                            Log.Warn(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                                "R24 CAPACITY WARNING: reducer {0:F3} GB/s < 8 GB/s/core target (AVX2 ceiling i7-6820HQ). Display may drop resolution, but ingest/record must not silently drop.", cap.ReducerGbps));
+                        if (cap.IngestAllocatedBytes != 0 || cap.ReducerAllocatedBytes != 0)
+                            Log.Warn("R24 CAPACITY WARNING: benchmark allocated; steady-state must be 0 alloc/s (R24 M3).");
+                    }
+                    catch (Exception ex) { Log.Warn("R24 CAPACITY benchmark skipped: " + ex.Message); }
+                });
+                _ = capTask;
+            }
+            catch (Exception ex) { Log.Warn("R24 CAPACITY benchmark not started: " + ex.Message); }
 
             // Defer SciChart and GPU initialization until a chart that
             // actually uses it is constructed. Snapshot restart-bound settings

@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 926,
       "text_files": 916,
-      "lines": 488394,
+      "lines": 488418,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -196,7 +196,7 @@
       "label": "Engineering documentation",
       "files": 435,
       "text_files": 418,
-      "lines": 114773,
+      "lines": 114779,
       "lines_excluded_self": 10,
       "top_extensions": [
         {
@@ -306,7 +306,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 125,
-        "cs_lines": 142540,
+        "cs_lines": 142564,
         "xaml_files": 54,
         "xaml_lines": 21342,
         "namespaces": [
@@ -325,7 +325,7 @@
         "files": [
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/App.xaml.cs",
-            "lines": 456,
+            "lines": 480,
             "namespace": "Enf.OcsFFT.App",
             "public_types": [
               "App"
@@ -12465,7 +12465,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 125,
-        "cs_lines": 142540,
+        "cs_lines": 142564,
         "lang_version": [
           "latest"
         ],
@@ -12798,7 +12798,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / (root)",
         "files": 5,
-        "lines": 2704,
+        "lines": 2728,
         "public_types": 5
       },
       {
@@ -13956,5 +13956,5 @@
     "nodes": 158,
     "edges": 171
   },
-  "content_hash": "30f7da5e29918506faaaba4aca9f857ed4ea7912fd7e3a5285af8af5f3b7f77a"
+  "content_hash": "2ef7def4b4007b34143d00870ce8bd149e5ec866b39a26c1ac1d9e83f6375efa"
 }
