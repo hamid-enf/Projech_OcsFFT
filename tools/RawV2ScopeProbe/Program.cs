@@ -195,7 +195,7 @@ static class Program
             "; max ingest-to-fake-chart grid lag proxy="+(1000.0*maxLag/target).ToString("F2",System.Globalization.CultureInfo.InvariantCulture)+" ms ("+lagSamples+" observations); actual WPF render UNMEASURED");
         return ready && snap && after.GridConserved && rendered && metrics && lagSamples>0 && safe && acq.Failure==null && worker.Failure==null;
     }
-    static bool ReplayRealFile(byte width)
+    static bool ReplayRealFile(byte width,bool seek=false)
     {
         string path=System.IO.Path.GetTempFileName();object state=null;
         try
@@ -211,7 +211,8 @@ static class Program
             }
             byte[] original=System.IO.File.ReadAllBytes(path);
             var flags=BindingFlags.NonPublic|BindingFlags.Instance;
-            state=typeof(RawV2ScopeWindow).GetMethod("CreateReplay",BindingFlags.NonPublic|BindingFlags.Static).Invoke(null,new object[]{path,true});
+            var scan=new RawRecordingScanProgressV2();
+            state=typeof(RawV2ScopeWindow).GetMethod("CreateReplay",BindingFlags.NonPublic|BindingFlags.Static).Invoke(null,new object[]{path,true,seek?(ulong?)777:null,CancellationToken.None,scan});
             var type=state.GetType();var acq=(RawAcquisitionSessionV2)type.GetField("Acquisition").GetValue(state);
             var playback=(RawRecordingPlaybackV2)type.GetField("Playback").GetValue(state);
             var reduced=(RawReducedStoreV2)type.GetField("Reduced").GetValue(state);
@@ -222,17 +223,20 @@ static class Program
             var chart=(NativeScopeChart)typeof(RawV2ScopeWindow).GetField("_chart",flags).GetValue(window);
             typeof(RawV2ScopeWindow).GetMethod("OnTick",flags).Invoke(window,new object[]{null,EventArgs.Empty});
             var text=(System.Windows.Controls.TextBlock)typeof(RawV2ScopeWindow).GetField("_status",flags).GetValue(window);
-            bool painted=SpinWait.SpinUntil(()=>Volatile.Read(ref chart.ApplyCalls)>0 && text.Text.Contains("ENFRAW3 read-only replay") && text.Text.Contains("file footer read") && text.Text.Contains("sampled raw/reducer checks matched/mismatch/unavailable"),3000);
+            bool painted=SpinWait.SpinUntil(()=>Volatile.Read(ref chart.ApplyCalls)>0 && text.Text.Contains("ENFRAW3 read-only replay") && text.Text.Contains("file footer read") && text.Text.Contains("sampled raw/reducer checks matched/mismatch/unavailable") && (!seek || text.Text.Contains("linear start requested G 777, frame [512, 1024) seq 1")),3000);
             bool tickDone=SpinWait.SpinUntil(()=>!(bool)typeof(RawV2ScopeWindow).GetField("_rendering",flags).GetValue(window),3000);
             var snapshot=playback.GetSnapshot();
             var raw=new RawSampleWindowV2(acq.Store,acq.Descriptor,7,64);
-            bool codes=raw.TryRead(0,3,0,64);
+            ulong first=seek?512UL:0UL,firstSeq=seek?1UL:0UL;
+            bool codes=raw.TryRead(firstSeq,3,first,first+64);
             for(int ch=0;ch<3 && codes;ch++)for(int i=0;i<64;i++)
             {
                 var plane=raw.GetPlane(ch);short code=width==1?unchecked((sbyte)plane[i]):System.Buffers.Binary.BinaryPrimitives.ReadInt16LittleEndian(plane.Slice(i*2,2));
-                if(code!=SyntheticFrameSourceV2.ExpectedCode((ulong)i,ch,width)){codes=false;break;}
+                if(code!=SyntheticFrameSourceV2.ExpectedCode(first+(ulong)i,ch,width)){codes=false;break;}
             }
-            bool valid=ended && acq.State==RawSessionStateV2.SourceEnded && acq.Failure==null && reduced.UnavailableGridSamples==0 && snapshot.FooterRead && snapshot.Unavailable==0 && chart.LastChannels==3 && codes;
+            bool valid=ended && acq.State==RawSessionStateV2.SourceEnded && acq.Failure==null && reduced.UnavailableGridSamples==0 && snapshot.FooterRead && snapshot.Unavailable==0 && chart.LastChannels==3 && codes &&
+                acq.Descriptor.FirstSample==first && acq.Descriptor.FirstSequence==firstSeq && acq.Ledger.DataSamples==(seek?1536UL:2048UL) && acq.Ledger.ImplicitGapSamples==0 &&
+                (!seek || (playback.SeekInfo.HasValue && playback.SeekInfo.Value.RequestedG==777 && playback.SeekInfo.Value.EarlierFrames==1 && scan.GetSnapshot().HasFrame && scan.GetSnapshot().Frames==2 && scan.GetSnapshot().LastEnd==1024));
             var stop=(System.Threading.Tasks.Task)typeof(RawV2ScopeWindow).GetMethod("StopAndMaybeClose",flags).Invoke(window,null);
             bool stopped=stop.Wait(5000) && typeof(RawV2ScopeWindow).GetField("_session",flags).GetValue(window)==null;
             if(stopped)state=null;byte[] after=System.IO.File.ReadAllBytes(path);
@@ -343,6 +347,22 @@ static class Program
             System.IO.File.Delete(path);
         }
     }
+    static bool CancelOpenScan()
+    {
+        var flags=BindingFlags.NonPublic|BindingFlags.Instance;var window=new RawV2ScopeWindow();
+        var connecting=typeof(RawV2ScopeWindow).GetField("_connecting",flags);var tokenField=typeof(RawV2ScopeWindow).GetField("_scanCancellation",flags);
+        var status=(System.Windows.Controls.TextBlock)typeof(RawV2ScopeWindow).GetField("_status",flags).GetValue(window);
+        using(var cts=new CancellationTokenSource()) {
+            connecting.SetValue(window,true);tokenField.SetValue(window,cts);
+            typeof(RawV2ScopeWindow).GetMethod("OnStop",flags).Invoke(window,new object[]{null,new System.Windows.RoutedEventArgs()});
+            if(!cts.IsCancellationRequested || !status.Text.Contains("Cancelling replay scan"))return false;
+        }
+        using(var cts=new CancellationTokenSource()) {
+            tokenField.SetValue(window,cts);var e=new System.ComponentModel.CancelEventArgs();
+            typeof(RawV2ScopeWindow).GetMethod("OnClosing",flags).Invoke(window,new object[]{null,e});
+            return e.Cancel && cts.IsCancellationRequested && (bool)typeof(RawV2ScopeWindow).GetField("_closeRequested",flags).GetValue(window);
+        }
+    }
     static bool StopWaitsForQuery()
     {
         var flags=BindingFlags.NonPublic|BindingFlags.Instance;
@@ -354,8 +374,9 @@ static class Program
         var formatBox=(System.Windows.Controls.ComboBox)typeof(RawV2ScopeWindow).GetField("_format",flags).GetValue(window);
         var recordBox=(System.Windows.Controls.CheckBox)typeof(RawV2ScopeWindow).GetField("_record",flags).GetValue(window);
         var protectBox=(System.Windows.Controls.CheckBox)typeof(RawV2ScopeWindow).GetField("_protectRecord",flags).GetValue(window);
+        var replayStart=(System.Windows.Controls.TextBox)typeof(RawV2ScopeWindow).GetField("_replayStartG",flags).GetValue(window);
         var shadowBox=(System.Windows.Controls.CheckBox)typeof(RawV2ScopeWindow).GetField("_shadowEnable",flags).GetValue(window);
-        config.Invoke(window,new object[]{false});bool disabled=!channelsBox.IsEnabled && !formatBox.IsEnabled && !recordBox.IsEnabled && !protectBox.IsEnabled && !shadowBox.IsEnabled;
+        config.Invoke(window,new object[]{false});bool disabled=!channelsBox.IsEnabled && !formatBox.IsEnabled && !recordBox.IsEnabled && !protectBox.IsEnabled && !shadowBox.IsEnabled && !replayStart.IsEnabled;
         var frameType=typeof(RawV2ScopeWindow).GetNestedType("FrameResult",BindingFlags.NonPublic);
         var tcsType=typeof(System.Threading.Tasks.TaskCompletionSource<>).MakeGenericType(frameType);
         var gate=Activator.CreateInstance(tcsType);
@@ -365,7 +386,7 @@ static class Program
         bool waited=!stop.IsCompleted;
         tcsType.GetMethod("SetResult").Invoke(gate,new object[]{null});
         bool finished=stop.Wait(10000) && typeof(RawV2ScopeWindow).GetField("_session",flags).GetValue(window)==null;
-        return waited && finished && disabled && channelsBox.IsEnabled && formatBox.IsEnabled && recordBox.IsEnabled && protectBox.IsEnabled && shadowBox.IsEnabled;
+        return waited && finished && disabled && channelsBox.IsEnabled && formatBox.IsEnabled && recordBox.IsEnabled && protectBox.IsEnabled && shadowBox.IsEnabled && replayStart.IsEnabled;
     }
     static int Main(string[] args)
     {
@@ -373,13 +394,15 @@ static class Program
         {
             bool ok=StopWaitsForQuery() && Exercise(1,false,3) && Exercise(2,false,3);
             bool replay=ReplayRealFile(1) && ReplayRealFile(2);
+            bool seek=ReplayRealFile(1,true) && ReplayRealFile(2,true) && CancelOpenScan();
+            Console.WriteLine((seek?"PASS":"FAIL")+" replay from selected G, frame-boundary status and cancellation (fake WPF; temporary files)");
             bool protectedFile=ProtectedRecordingFile();
             bool view=ViewControls();
             Console.WriteLine((view?"PASS":"FAIL")+" fine timebase, channel scaling/XY and retention-aware frozen view (fake WPF, synthetic recording)");
             Console.WriteLine((protectedFile?"PASS":"FAIL")+" protected scope recording and sampled shadow check to temporary disk file (fake WPF, synthetic)");
             Console.WriteLine((ok?"PASS":"FAIL")+" scope recorder, configurable trigger and guide lifecycle (fake WPF, low-rate synthetic)");
             Console.WriteLine((replay?"PASS":"FAIL")+" read-only ENFRAW3 disk replay and shadow check (fake WPF; temporary file, not hardware)");
-            return ok&&replay&&protectedFile&&view?0:1;
+            return ok&&replay&&seek&&protectedFile&&view?0:1;
         }
         bool stopSafe=StopWaitsForQuery();
         Console.WriteLine((stopSafe?"PASS":"FAIL")+" stop waits for an in-flight display query before disposing stores");

@@ -1549,6 +1549,111 @@ internal static class Program
             Check("truncated file replay faults instead of reporting a footer",fault && aborted);
         }
     }
+    private sealed class CancelDuringReadStream : MemoryStream
+    {
+        private readonly CancellationTokenSource _cancel;private readonly long _cancelAt;
+        public CancelDuringReadStream(byte[] bytes,CancellationTokenSource cancel,long cancelAt):base(bytes){_cancel=cancel;_cancelAt=cancelAt;}
+        public override int Read(byte[] b,int off,int count) {int n=base.Read(b,off,count);if(Position>=_cancelAt)_cancel.Cancel();return n;}
+    }
+    private sealed class BlockingScanStream : MemoryStream
+    {
+        public readonly ManualResetEvent Entered=new ManualResetEvent(false),Release=new ManualResetEvent(false);
+        private bool _blocked;
+        public BlockingScanStream(byte[] bytes):base(bytes) {}
+        public override int Read(byte[] b,int off,int count)
+        {
+            if(Position>=80 && !_blocked) {_blocked=true;Entered.Set();Release.WaitOne();}
+            return base.Read(b,off,count);
+        }
+        protected override void Dispose(bool disposing) {if(disposing){Entered.Dispose();Release.Dispose();}base.Dispose(disposing);}
+    }
+    private static byte[] SeekFixture(ulong origin,byte width)
+    {
+        var desc=new FrameSessionDescriptorV2(new FrameRequestV2(3,width,128,3000000,1),1,7,origin,0);
+        using(var output=new MemoryStream()) {
+            using(var recorder=new RawRecorderV2(output,desc,8)) {
+                FrameV2 f;ReadOnlyMemory<byte> p;
+                byte[][] packets={Packet(7,origin,4,bytes:width),Packet(8,origin+4,3,bytes:width,flags:1),Packet(10,origin+11,4,bytes:width)};
+                for(int i=0;i<packets.Length;i++) {FrameV2.TryParseFrame(packets[i],128,out f,out p);recorder.Consume(f,default(FrameContinuityResult),i==0?origin:i==1?origin+4:origin+7,i==2?4UL:0UL,p.Span);}
+                recorder.Finish();
+            }
+            return output.ToArray();
+        }
+    }
+    private static void RecordingSeekTests()
+    {
+        const ulong origin=9007199254741123UL;bool all=true;
+        for(byte width=1;width<=2;width++) {
+            byte[] archive=SeekFixture(origin,width);
+            foreach(ulong target in new ulong[]{origin,origin+3,origin+4,origin+6,origin+11,origin+14}) {
+                using(var stream=new FragmentStream(archive,7)) {
+                    var progress=new RawRecordingScanProgressV2();
+                    var source=new RawRecordingFrameSourceV2(stream,128,target,CancellationToken.None,progress);var info=source.SeekInfo.Value;
+                    var scanned=progress.GetSnapshot();
+                    FrameV2 f;ReadOnlyMemory<byte> payload;bool read=source.ReadNext(out f,out payload);ulong first=target<origin+4?origin:target<origin+7?origin+4:origin+11;
+                    ulong seq=target<origin+4?7UL:target<origin+7?8UL:10UL;
+                    byte[] expected=Packet(seq,first,seq==8?3U:4U,bytes:width,flags:(byte)(seq==8?1:0));
+                    all &= read && info.RequestedG==target && info.FrameFirst==first && info.Sequence==seq && info.SelectedIsGap==(seq==8) &&
+                        source.Descriptor.FirstSequence==seq && source.Descriptor.FirstSample==first && f.Sequence==seq && payload.Span.SequenceEqual(expected.AsSpan(72)) &&
+                        source.LastMissing.Start==first && source.LastMissing.End==first && source.LastMissing.Unavailable==0 &&
+                        info.EarlierFrames==(seq==7?0UL:seq==8?1UL:2UL) && info.EarlierUnavailable==(seq==10?4UL:0UL) && scanned.HasFrame && scanned.Frames==info.EarlierFrames+1 && scanned.LastEnd==info.FrameEnd;
+                }
+            }
+            foreach(ulong target in new ulong[]{origin+7,origin+8,origin+10}) {
+                bool missing=false;try {new RawRecordingFrameSourceV2(new MemoryStream(archive),128,target,CancellationToken.None);}catch(InvalidDataException){missing=true;}all &= missing;
+            }
+            bool before=false,after=false;
+            try {new RawRecordingFrameSourceV2(new MemoryStream(archive),128,origin-1,CancellationToken.None);}catch(ArgumentOutOfRangeException){before=true;}
+            try {new RawRecordingFrameSourceV2(new MemoryStream(archive),128,origin+15,CancellationToken.None);}catch(ArgumentOutOfRangeException){after=true;}
+            all &= before && after;
+            byte[] broken=(byte[])archive.Clone();broken[80+48]=1;bool invalid=false;
+            try {new RawRecordingFrameSourceV2(new MemoryStream(broken),128,origin+11,CancellationToken.None);}catch(InvalidDataException){invalid=true;}all &= invalid;
+            bool cancelled=false;using(var token=new CancellationTokenSource()) using(var input=new CancelDuringReadStream(archive,token,80+56+72+8*width)) {
+                try {new RawRecordingFrameSourceV2(input,128,origin+11,token.Token);}catch(OperationCanceledException){cancelled=true;}
+            }
+            bool preCancelled=false;using(var token=new CancellationTokenSource()) {token.Cancel();try {new RawRecordingFrameSourceV2(new MemoryStream(archive),128,origin,token.Token);}catch(OperationCanceledException){preCancelled=true;}}
+            all &= cancelled && preCancelled;
+            using(var input=new MemoryStream(archive)) using(var playback=new RawRecordingPlaybackV2(input,128,origin+5,CancellationToken.None))
+            using(var sink=new BlockingReplayConsumer()) using(var session=RawAcquisitionSessionV2.FromSource(playback,playback.Descriptor,2,64,playback.Stop)) {
+                sink.Gate.Set();var worker=session.AddConsumer(sink,RawConsumerModeV2.Sequential);playback.BindConsumer(worker);session.Start();
+                bool ended=SpinWait.SpinUntil(()=>session.State!=RawSessionStateV2.Running,3000);bool drained=session.StopAndDrain(3000);var snap=playback.GetSnapshot();
+                all &= ended && drained && session.Failure==null && worker.Failure==null && sink.Frames==2 && sink.Errors==0 &&
+                    playback.SeekInfo.Value.SelectedIsGap && session.Ledger.ExplicitGapSamples==3 && session.Ledger.ImplicitGapSamples==4 && session.Ledger.DataSamples==4 && snap.Unavailable==4 && snap.FooterRead;
+            }
+            using(var input=new BlockingScanStream(archive)) using(var cancel=new CancellationTokenSource()) {
+                var task=Task.Run(()=> {try {new RawRecordingFrameSourceV2(input,128,origin+11,cancel.Token);return false;}catch(OperationCanceledException){return true;}});
+                bool entered=input.Entered.WaitOne(3000);cancel.Cancel();Thread.Sleep(20);bool stillBlocked=!task.IsCompleted;input.Release.Set();
+                all &= entered && stillBlocked && task.Wait(3000) && task.Result;
+            }
+            using(var input=new MemoryStream(archive)) using(var playback=new RawRecordingPlaybackV2(input,128,origin+12,CancellationToken.None))
+            using(var sink=new BlockingReplayConsumer()) using(var session=RawAcquisitionSessionV2.FromSource(playback,playback.Descriptor,2,64,playback.Stop)) {
+                sink.Gate.Set();var worker=session.AddConsumer(sink,RawConsumerModeV2.Sequential);playback.BindConsumer(worker);session.Start();
+                bool ended=SpinWait.SpinUntil(()=>session.State!=RawSessionStateV2.Running,3000);bool drained=session.StopAndDrain(3000);var snap=playback.GetSnapshot();
+                all &= ended && drained && session.Failure==null && worker.Failure==null && sink.Frames==1 && sink.Errors==0 &&
+                    session.Ledger.DataSamples==4 && session.Ledger.ImplicitGapSamples==0 && snap.Unavailable==0 && snap.FooterRead && playback.SeekInfo.Value.EarlierUnavailable==4;
+            }
+        }
+        Check("linear recording start preserves frame boundary, explicit gap, missing-range rejection and cancellation (both widths)",all);
+        {
+            var desc=new FrameSessionDescriptorV2(new FrameRequestV2(3,1,128,3000000,1),1,0,origin,0);byte[] archive;
+            using(var output=new GatedWriteStream()) using(var rec=new RawRecorderV2(output,desc,2)) {
+                FrameV2 f;ReadOnlyMemory<byte> p;
+                for(ulong i=0;i<3;i++) {FrameV2.TryParseFrame(Packet(i,origin+i*4,4),128,out f,out p);rec.Consume(f,default(FrameContinuityResult),origin+i*4,0,p.Span);}
+                output.Gate.Set();rec.Finish();archive=output.ToArray();
+            }
+            bool missing=false,after=false;
+            try {new RawRecordingFrameSourceV2(new MemoryStream(archive),128,origin+9,CancellationToken.None);}catch(InvalidDataException){missing=true;}
+            try {new RawRecordingFrameSourceV2(new MemoryStream(archive),128,origin+12,CancellationToken.None);}catch(ArgumentOutOfRangeException){after=true;}
+            Check("linear start rejects target in recorded missing footer tail or beyond it",missing && after);
+        }
+        byte[] truncated=SeekFixture(origin,1);Array.Resize(ref truncated,truncated.Length-1);
+        using(var input=new MemoryStream(truncated)) using(var playback=new RawRecordingPlaybackV2(input,128,origin+12,CancellationToken.None))
+        using(var sink=new BlockingReplayConsumer()) using(var session=RawAcquisitionSessionV2.FromSource(playback,playback.Descriptor,2,64,playback.Stop)) {
+            sink.Gate.Set();var worker=session.AddConsumer(sink,RawConsumerModeV2.Sequential);playback.BindConsumer(worker);session.Start();
+            bool fault=SpinWait.SpinUntil(()=>session.State==RawSessionStateV2.Faulted,3000);bool aborted=session.Abort(3000);
+            Check("start-at-G still faults on later truncated footer",fault && session.Failure is EndOfStreamException && !playback.GetSnapshot().FooterRead && aborted);
+        }
+    }
     private static byte[] RetentionWire(int count, byte width)
     {
         using(var output=new MemoryStream()) {
@@ -2099,7 +2204,7 @@ internal static class Program
     }
     private static int Main(string[] args)
     {
-        CodecTests(); LedgerTests(); PropertyTests(); StreamTests(); SegmentTests(); ReducerTests(); EnvelopeIndexTests(); CursorTests(); PipelineTests(); SyntheticSourceTests(); DirectPipelineTests(); IngressTests(); LoopbackTest(); DirectLoopbackTest(); NegotiationTests(); RecorderTests(); RecorderOwnedTransferTests(); WindowQueryTests(); DetachedConsumerTests(); SequentialRecoveryTests(); ConsumerIsolationProgressTests(); ConsumerProgressTests(); OldestScanBusyTests(); SessionRunnerTests(); DisplayFrameTests(); DatagramSourceTests(); UdpLoopbackTests(); RawRenderTimingTests(); CapacityTests(); AcquisitionSessionTests(); PersistentReductionTests(); ParallelReductionTests(); ConcurrentReducedStoreTests(); BufferTransferTests(); OwnedBufferAllocationTests(); ThreeChannelCounterPipelineTests(); PacedSourceTests(); TcpComposedSessionTests(); LiveLedgerTests(); RecordingSourceTests(); RecordingPlaybackTests(); ProtectedRetentionTests(); ShadowVerifierTests(); SourceMaximumTests(); Reduction16Tests(); SampleWindowFftTests(); HistoryWindowTests(); PeriodicSourceTests(); MultichannelPeriodicSourceTests(); ConfigurableTriggerTests(); RawCycleTests(); PhaseAndNumericCursorTests();
+        CodecTests(); LedgerTests(); PropertyTests(); StreamTests(); SegmentTests(); ReducerTests(); EnvelopeIndexTests(); CursorTests(); PipelineTests(); SyntheticSourceTests(); DirectPipelineTests(); IngressTests(); LoopbackTest(); DirectLoopbackTest(); NegotiationTests(); RecorderTests(); RecorderOwnedTransferTests(); WindowQueryTests(); DetachedConsumerTests(); SequentialRecoveryTests(); ConsumerIsolationProgressTests(); ConsumerProgressTests(); OldestScanBusyTests(); SessionRunnerTests(); DisplayFrameTests(); DatagramSourceTests(); UdpLoopbackTests(); RawRenderTimingTests(); CapacityTests(); AcquisitionSessionTests(); PersistentReductionTests(); ParallelReductionTests(); ConcurrentReducedStoreTests(); BufferTransferTests(); OwnedBufferAllocationTests(); ThreeChannelCounterPipelineTests(); PacedSourceTests(); TcpComposedSessionTests(); LiveLedgerTests(); RecordingSourceTests(); RecordingPlaybackTests(); RecordingSeekTests(); ProtectedRetentionTests(); ShadowVerifierTests(); SourceMaximumTests(); Reduction16Tests(); SampleWindowFftTests(); HistoryWindowTests(); PeriodicSourceTests(); MultichannelPeriodicSourceTests(); ConfigurableTriggerTests(); RawCycleTests(); PhaseAndNumericCursorTests();
         if (args.Length > 0)
         {
             FrameV2 frame; ReadOnlyMemory<byte> payload, plane;

@@ -259,8 +259,19 @@ instead of a catch-up burst. Stop interrupts pacing and reducer waits; a stalled
 file read may still require external intervention. The caller owns the input
 stream and must stop/join before disposal. The file footer and tail are reported
 only after successful parsing, never as proof of physical source completeness.
-There is no checksum, authenticated source, random access, full-history storage
-or promise that every reduced frame appears on screen.
+An optional start G is resolved by a sequential read-only scan from the file
+start, validating all traversed records. The containing frame is retained and
+replayed from its first G (which may be earlier than requested); if it is an
+explicit gap, that gap is replayed. A G in a recorded missing interval, before
+the recording, or at/after the recorded tail is rejected. Playback's descriptor
+is rebased to the selected frame and its sequence; file-loss counts before that
+boundary are reported separately from the replay counts. A valid prefix does
+not validate the remaining file or footer. Optional scan progress reports frames
+checked and last frame end, potentially delayed, not a completion percentage.
+Cancellation is checked between record reads, not during blocked I/O. This scan is
+O(file prefix) and is not indexed random access. There is no checksum,
+authenticated source, full-history storage or promise that every reduced frame
+appears on screen.
 
 
 ## Optional sampled shadow verification

@@ -612,8 +612,24 @@ Stop interrupts pacing and reducer waits. File-recorded loss categories and
 footer-tail interval are shown; the footer confirms file format closure only,
 not physical source completeness, authenticity or payload integrity. A
 truncated file faults instead of reporting a footer. The retained history is
-bounded to 16 segments, with no random seek; this is not a complete offline
-capture browser or the main legacy scope.
+bounded to 16 segments; this is not a complete offline capture browser or the
+main legacy scope.
+
+The experimental scope optionally accepts a replay start G. It scans records
+sequentially from the beginning (O(prefix), not an index), checks each traversed
+record, then starts at the containing frame boundary, including explicit gap
+frames. Missing intervals are rejected, including a missing footer tail. The
+selected boundary/sequence and earlier missing counts are displayed separately
+from counts accumulated after playback starts. Progress is a periodically
+updated frame count and end G, not a percentage. Stop or close requests scan
+cancellation between record reads; blocked file I/O can delay it. The remaining file
+and footer have not been validated merely because the selected frame was found.
+
+Synthetic Core tests cover both sample widths, large G, explicit and missing
+gaps, footer/truncation, corruption, progress and cancellation, including a
+blocked stream; five C-generated interoperability fixtures yield 229/0. The
+quick fake-WPF probe also exercises read-only file replay, selected-boundary
+status, progress and cancellation. These are not a real Windows/WPF run.
 
 A Linux quick probe wrote, reopened read-only and byte-compared temporary real
 files containing three-channel int8/int16 fixtures, and checked their raw codes

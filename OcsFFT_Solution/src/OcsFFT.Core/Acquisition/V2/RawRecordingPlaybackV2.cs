@@ -34,8 +34,16 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
         private long _clockTicks;
         private int _disposed,_started;
         public FrameSessionDescriptorV2 Descriptor {get{return _source.Descriptor;}}
+        public RawRecordingSeekInfoV2? SeekInfo {get{return _source.SeekInfo;}}
         public RawRecordingPlaybackV2(Stream stream,int maxFrameBytes)
-        { _source=new RawRecordingFrameSourceV2(stream,maxFrameBytes);_lastGrid=_source.Descriptor.FirstSample; }
+            : this(stream,maxFrameBytes,null,CancellationToken.None) { }
+        public RawRecordingPlaybackV2(Stream stream,int maxFrameBytes,ulong? requestedG,CancellationToken cancellation,RawRecordingScanProgressV2 progress=null)
+        {
+            try {
+                _source=requestedG.HasValue ? new RawRecordingFrameSourceV2(stream,maxFrameBytes,requestedG.Value,cancellation,progress) : new RawRecordingFrameSourceV2(stream,maxFrameBytes);
+                cancellation.ThrowIfCancellationRequested();_lastGrid=_source.Descriptor.FirstSample;
+            } catch { _stop.Dispose();throw; }
+        }
         public void BindConsumer(RawDetachedConsumerV2 consumer)
         {
             if(consumer==null)throw new ArgumentNullException("consumer");

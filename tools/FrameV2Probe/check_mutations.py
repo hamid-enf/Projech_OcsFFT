@@ -20,6 +20,10 @@ a = p.parse_args()
 refs = sorted(a.runtime_dir.glob('*.dll'))
 if not refs: p.error('no runtime references')
 mutants = [
+    ('accept missing seek target', 'RawRecordingFrameSourceV2.cs', 'if(requestedG>=missing.Start && requestedG<missing.End)', 'if(false)'),
+    ('seek rebases to requested G instead of frame boundary', 'RawRecordingFrameSourceV2.cs', 'original.StreamId,frame.Sequence,frame.FirstSample,original.RateEpoch', 'original.StreamId,frame.Sequence,requestedG,original.RateEpoch'),
+    ('omit seek scan progress', 'RawRecordingFrameSourceV2.cs', 'progress.Publish(checked(earlierFrames+1),end);', '/* no progress */'),
+    ('seek misreports explicit gap', 'RawRecordingFrameSourceV2.cs', 'SelectedIsGap=frame.IsGap;', 'SelectedIsGap=false;'),
     ('accept unknown flag', 'FrameV2.cs', '(flags != 0 && flags != GapFlag)', 'false'),
     ('accept bad payload size', 'FrameV2.cs', 'expected != payload || ', ''),
     ('accept nonzero reserved', 'FrameV2.cs', 'BinaryPrimitives.ReadUInt32LittleEndian(data.Slice(68, 4)) != 0 ||', 'false ||'),

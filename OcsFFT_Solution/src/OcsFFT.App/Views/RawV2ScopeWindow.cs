@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Net;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -27,7 +28,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly double[] _rawSlope2={1,1},_rawSlope3={1,1,1},_rawZero2={0,0},_rawZero3={0,0,0},
             _rawDiv2=new double[2],_rawDiv3=new double[3],_rawPosition2=new double[2],_rawPosition3=new double[3];
         private readonly ComboBox _mode=new ComboBox(),_format=new ComboBox(),_math=new ComboBox(),_channels=new ComboBox(),_spanUnit=new ComboBox(),_triggerChannel=new ComboBox(),_triggerDirection=new ComboBox(),_triggerSearch=new ComboBox();
-        private readonly TextBox _address=new TextBox(),_port=new TextBox(),_rate=new TextBox(),_history=new TextBox(),_span=new TextBox(),_cursorA=new TextBox(),_cursorB=new TextBox(),_triggerLevel=new TextBox(),_triggerHysteresis=new TextBox(),_triggerPosition=new TextBox();
+        private readonly TextBox _address=new TextBox(),_port=new TextBox(),_rate=new TextBox(),_history=new TextBox(),_span=new TextBox(),_cursorA=new TextBox(),_cursorB=new TextBox(),_triggerLevel=new TextBox(),_triggerHysteresis=new TextBox(),_triggerPosition=new TextBox(),_replayStartG=new TextBox();
         private readonly CheckBox _record=new CheckBox(),_protectRecord=new CheckBox(),_shadowEnable=new CheckBox(),_freeze=new CheckBox(),_fftEnable=new CheckBox(),_cycleEnable=new CheckBox(),_xyEnable=new CheckBox(),_phaseEnable=new CheckBox(),_cursorEnable=new CheckBox(),_triggerEnable=new CheckBox();
         private readonly TextBox[] _channelScale={new TextBox(),new TextBox(),new TextBox()},_channelPosition={new TextBox(),new TextBox(),new TextBox()};
         private readonly CheckBox[] _channelVisible={new CheckBox(),new CheckBox(),new CheckBox()};
@@ -42,6 +43,8 @@ namespace Enf.OcsFFT.App.Views
         // pressed. Dispose only after that in-flight read has completed.
         private Task<FrameResult> _queryTask;
         private bool _connecting,_stopping,_rendering,_closeRequested,_allowClose,_xyAxes;
+        private CancellationTokenSource _scanCancellation;
+        private RawRecordingScanProgressV2 _scanProgress;
         private sealed class Session
         {
             public RawAcquisitionSessionV2 Acquisition;
@@ -88,6 +91,8 @@ namespace Enf.OcsFFT.App.Views
             var root=new DockPanel {Margin=new Thickness(10)};Content=root;
             var controls=new WrapPanel {Margin=new Thickness(0,0,0,8)};DockPanel.SetDock(controls,Dock.Top);root.Children.Add(controls);
             _mode.Items.Add("Renderer load: synthetic (no TCP)");_mode.Items.Add("EN2N / TCP peer");_mode.Items.Add("ENFRAW3 file replay (read-only)");_mode.SelectedIndex=0;_mode.Width=220;controls.Children.Add(_mode);
+            controls.Children.Add(new TextBlock {Text="  Replay start G (blank = beginning) ",VerticalAlignment=VerticalAlignment.Center});
+            _replayStartG.Text="";_replayStartG.Width=120;controls.Children.Add(_replayStartG);
             controls.Children.Add(new TextBlock {Text="  Format ",VerticalAlignment=VerticalAlignment.Center});
             _format.Items.Add("int8");_format.Items.Add("int16");_format.SelectedIndex=0;_format.Width=65;controls.Children.Add(_format);
             controls.Children.Add(new TextBlock {Text="  Channels ",VerticalAlignment=VerticalAlignment.Center});
@@ -210,7 +215,7 @@ namespace Enf.OcsFFT.App.Views
                 throw;
             }
         }
-        private static Session CreateReplay(string path,bool shadow)
+        private static Session CreateReplay(string path,bool shadow,ulong? startG,CancellationToken cancellation,RawRecordingScanProgressV2 progress)
         {
             var state=new Session();
             try
@@ -218,7 +223,8 @@ namespace Enf.OcsFFT.App.Views
                 // No synthetic source or load benchmark is started for file
                 // playback. Open existing data read-only; never overwrite it.
                 state.ReplayFile=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read,65536,FileOptions.SequentialScan);
-                state.Playback=new RawRecordingPlaybackV2(state.ReplayFile,4*1024*1024+FrameV2.HeaderSize);
+                state.Playback=new RawRecordingPlaybackV2(state.ReplayFile,4*1024*1024+FrameV2.HeaderSize,startG,cancellation,progress);
+                cancellation.ThrowIfCancellationRequested();
                 var d=state.Playback.Descriptor;var request=d.Request;
                 int channels=request.ChannelMask==3?2:request.ChannelMask==7?3:0;
                 if(channels==0 || request.RateDenominator!=1 || request.RateNumerator>10000000000UL)
@@ -236,6 +242,7 @@ namespace Enf.OcsFFT.App.Views
                 state.Fft=new RawFftAnalyzerV2(1024);
                 state.ReducerWorker=state.Acquisition.AddConsumer(state.Reduced,RawConsumerModeV2.Sequential);
                 state.Playback.BindConsumer(state.ReducerWorker);
+                cancellation.ThrowIfCancellationRequested();
                 state.MetricsClock=Stopwatch.StartNew();state.Acquisition.Start();
                 if(shadow)state.Shadow=new RawShadowVerifierV2(state.Acquisition.Store,state.Reduced,state.Acquisition.Descriptor);
                 return state;
@@ -282,7 +289,7 @@ namespace Enf.OcsFFT.App.Views
             // Format, negotiated mask and recording cannot change during a
             // session. History and analysis controls remain live-adjustable.
             _mode.IsEnabled=enabled;_format.IsEnabled=enabled;_channels.IsEnabled=enabled;
-            _address.IsEnabled=enabled;_port.IsEnabled=enabled;_rate.IsEnabled=enabled;_record.IsEnabled=enabled;_protectRecord.IsEnabled=enabled;_shadowEnable.IsEnabled=enabled;
+            _address.IsEnabled=enabled;_port.IsEnabled=enabled;_rate.IsEnabled=enabled;_replayStartG.IsEnabled=enabled;_record.IsEnabled=enabled;_protectRecord.IsEnabled=enabled;_shadowEnable.IsEnabled=enabled;
         }
         private async void OnStart(object sender,RoutedEventArgs e)
         {
@@ -293,9 +300,11 @@ namespace Enf.OcsFFT.App.Views
                 (tcp && (!IPAddress.TryParse(_address.Text,out address) || !int.TryParse(_port.Text,out port) || port<1 || port>65535))))
             { _status.Text="Invalid rate or TCP endpoint. Requested rate: 1–10,000,000,000 samples/s/channel (not a capacity guarantee).";return; }
             bool protectRecord=_protectRecord.IsChecked==true,shadow=_shadowEnable.IsChecked==true;
-            string path=null,replayPath=null;
+            string path=null,replayPath=null;ulong? replayStartG=null;
             if(replay)
             {
+                string text=(_replayStartG.Text ?? "").Trim();ulong parsedG;
+                if(text.Length!=0) {if(!ulong.TryParse(text,out parsedG)) {_status.Text="Replay start G must be an unsigned integer or blank.";return;}replayStartG=parsedG;}
                 if(_record.IsChecked==true) {_status.Text="Recording cannot be enabled while replaying a file.";return;}
                 var input=new OpenFileDialog {Title="Open existing ENFRAW3 recording (read-only)",Filter="ENF raw recording|*.enfraw3|All files|*.*",CheckFileExists=true};
                 if(input.ShowDialog(this)!=true)return;replayPath=input.FileName;
@@ -305,22 +314,32 @@ namespace Enf.OcsFFT.App.Views
                 var dialog=new SaveFileDialog {Title="Choose a NEW raw recording file",Filter="ENF raw recording|*.enfraw3|All files|*.*",OverwritePrompt=false,AddExtension=true,DefaultExt=".enfraw3"};
                 if(dialog.ShowDialog(this)!=true)return;path=dialog.FileName;
             }
-            _connecting=true;_start.IsEnabled=false;SetConfigurationEnabled(false);_status.Text=replay?"Opening raw recording read-only…":"Warming up and measuring isolated store, block and parallel-pyramid stages, then preparing ENF2 session…";
+            _connecting=true;_start.IsEnabled=false;_stop.IsEnabled=replay;SetConfigurationEnabled(false);
+            _scanCancellation=replay?new CancellationTokenSource():null;CancellationToken scanToken=replay?_scanCancellation.Token:CancellationToken.None;bool cancelAfterStart=false;
+            _scanProgress=replayStartG.HasValue?new RawRecordingScanProgressV2():null;
+            RawRecordingScanProgressV2 scanProgress=_scanProgress;if(scanProgress!=null)_timer.Start();
+            _status.Text=replay?"Opening read-only; start G uses a linear scan. Stop cancels between record reads (blocked I/O may delay cancellation).":"Warming up and measuring isolated store, block and parallel-pyramid stages, then preparing ENF2 session…";
             try
             {
-                _session=await Task.Run(()=>replay?CreateReplay(replayPath,shadow):Create(tcp,address,port,rate,width,channels,path,protectRecord,shadow));
+                _session=await Task.Run(()=>replay?CreateReplay(replayPath,shadow,replayStartG,scanToken,scanProgress):Create(tcp,address,port,rate,width,channels,path,protectRecord,shadow));
+                cancelAfterStart=replay && scanToken.IsCancellationRequested;
                 if(replay)
                 {
                     _format.SelectedIndex=_session.Width==2?1:0;_channels.SelectedIndex=_session.Channels==3?1:0;
                     _rate.Text=_session.Acquisition.Descriptor.Request.RateNumerator.ToString(System.Globalization.CultureInfo.InvariantCulture);
                 }
-                _hasFrozenAnchor=false;_viewRevision++;_chart.ResetRawRenderTiming();_stop.IsEnabled=true;_timer.Start();
+                _hasFrozenAnchor=false;_viewRevision++;_chart.ResetRawRenderTiming();_stop.IsEnabled=true;if(!cancelAfterStart)_timer.Start();
             }
-            catch(Exception ex) { _status.Text="Start failed: "+ex.Message;_start.IsEnabled=true;SetConfigurationEnabled(true); }
-            finally {_connecting=false;}
-            if(_closeRequested)await StopAndMaybeClose();
+            catch(OperationCanceledException) { _timer.Stop();_status.Text="Replay scan cancelled; file was opened read-only.";_stop.IsEnabled=false;_start.IsEnabled=true;SetConfigurationEnabled(true); }
+            catch(Exception ex) { _timer.Stop();_status.Text="Start failed: "+ex.Message;_stop.IsEnabled=false;_start.IsEnabled=true;SetConfigurationEnabled(true); }
+            finally { _connecting=false;_scanProgress=null;if(_scanCancellation!=null) {_scanCancellation.Dispose();_scanCancellation=null;} }
+            if(_closeRequested || cancelAfterStart)await StopAndMaybeClose();
         }
-        private async void OnStop(object sender,RoutedEventArgs e) {await StopAndMaybeClose();}
+        private async void OnStop(object sender,RoutedEventArgs e)
+        {
+            if(_connecting && _scanCancellation!=null) {_scanCancellation.Cancel();_stop.IsEnabled=false;_status.Text="Cancelling replay scan between record reads; blocked I/O may delay cancellation.";return;}
+            await StopAndMaybeClose();
+        }
         private async Task StopAndMaybeClose()
         {
             if(_stopping || _connecting)return;
@@ -369,11 +388,21 @@ namespace Enf.OcsFFT.App.Views
         {
             if(_allowClose || (_session==null && !_connecting && !_stopping))return;
             e.Cancel=true;_closeRequested=true;_timer.Stop();
+            if(_connecting && _scanCancellation!=null)_scanCancellation.Cancel();
             if(!_connecting && !_stopping) _=StopAndMaybeClose();
         }
         private async void OnTick(object sender,EventArgs e)
         {
-            Session s=_session;if(s==null || _rendering || _stopping)return;
+            Session s=_session;
+            if(s==null) {
+                if(_connecting && _scanProgress!=null && _scanCancellation!=null && !_scanCancellation.IsCancellationRequested) {
+                    var scan=_scanProgress.GetSnapshot();
+                    _status.Text=scan.HasFrame ? "Scanning read-only: "+scan.Frames+" frames checked; last frame end G "+scan.LastEnd+". Stop cancels between record reads; progress can lag." :
+                        "Scanning read-only; waiting for first progress. Stop cancels between record reads; blocked I/O may delay cancellation.";
+                }
+                return;
+            }
+            if(_rendering || _stopping)return;
             ulong offsetMs,spanAmount;
             int unit=_spanUnit.SelectedIndex;ulong unitScale=unit==0?1000UL:unit==1?1000000UL:unit==2?1000000000UL:0;
             ulong maxSpan=unit==0?500UL:unit==1?500000UL:unit==2?500000000UL:0;
@@ -589,9 +618,16 @@ namespace Enf.OcsFFT.App.Views
                 if(s.Playback!=null)
                 {
                     RawPlaybackSnapshotV2 replaySnapshot=s.Playback.GetSnapshot();
-                    replayText=" · file missing data/gap/unavailable "+replaySnapshot.DroppedData+"/"+replaySnapshot.DroppedGap+"/"+replaySnapshot.Unavailable+
+                    replayText=" · file replay missing data/gap/unavailable (after start) "+replaySnapshot.DroppedData+"/"+replaySnapshot.DroppedGap+"/"+replaySnapshot.Unavailable+
                         " · file footer "+(replaySnapshot.FooterRead?"read (not source completeness)":"not yet validated");
                     if(replaySnapshot.FooterRead)replayText+=" · file missing tail ["+replaySnapshot.Tail.Start+", "+replaySnapshot.Tail.End+")";
+                    var seek=s.Playback.SeekInfo;
+                    if(seek.HasValue) {
+                        var info=seek.Value;
+                        replayText+=" · linear start requested G "+info.RequestedG+", frame ["+info.FrameFirst+", "+info.FrameEnd+") seq "+info.Sequence+
+                            (info.SelectedIsGap?" (explicit gap)":"")+" · prior scanned frames "+info.EarlierFrames+"; prior file missing data/gap/unavailable "+
+                            info.EarlierDroppedData+"/"+info.EarlierDroppedGap+"/"+info.EarlierUnavailable+" (before replay start)";
+                    }
                 }
                 _status.Text="EXPERIMENTAL · "+(s.Playback!=null?"ENFRAW3 read-only replay (source provenance unverified)":s.Tcp?"TCP peer identity unverified (may be synthetic)":"periodic synthetic render load, not ADC")+" · "+s.Acquisition.State+replayText+ledgerText+" · produced unknown · reduced frames "+s.Reduced.ReducedFrames+
                     " · reducer unavailable grid samples "+s.Reduced.UnavailableGridSamples+" · store evictions "+s.Acquisition.Store.EvictedSegments+
