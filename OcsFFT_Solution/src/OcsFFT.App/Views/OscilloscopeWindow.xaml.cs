@@ -6277,6 +6277,40 @@ namespace Enf.OcsFFT.App.Views
                 if (_startBusyRefusal && DeferStartIfTeardownBusy(false, true)) return;   // R100: the busy refusal re-queues — the promise keeps itself
                 return;
             }
+            // R24 50% — ENF2 live synthetic/TCP path (bypasses legacy double-ring)
+            if (HasEnf2LiveSession)
+            {
+                // The V2 session was built by TryBuildEnf2Live (int raw, ledger, pyramid).
+                // Legacy pump/mirror are not used — the V2 display timer drives ScopeChart.
+                var s = _enf2Session;
+                var dispTimer = _enf2DisplayTimer;
+                try
+                {
+                    s.Start();
+                    if (dispTimer != null) dispTimer.Start();
+                    _running = true;
+                    _triggerMode = false;
+                    // Acquire a single ledger snapshot for census start
+                    Log.Info(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                        "ENF2 live run start: {0:F2} MS/s/ch · mask=0x{1:X} · store {2}×{3} — block path, 0-alloc ingest, LEDGER + pyramid active (OCSFFT_ENF2_LIVE=1).",
+                        _activeSampleRate/1000000.0, _enf2Descriptor.Request.ChannelMask, s.Store.SegmentCount, s.Store.SegmentCapacityBytes));
+                    if (ConfigHint != null)
+                        ConfigHint.Text = string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                            "ENF2 live (OCSFFT_ENF2_LIVE=1): {0:F2} MS/s/ch — block path, ledger + pyramid active. Unset flag to return to legacy ≤2 MS/s path.",
+                            _activeSampleRate/1000000.0);
+                    _fps.Reset();
+                    _runStartTicks = MonoClock.Ticks;
+                    ReportWorkbenchBusy();
+                    UpdateStatus();
+                }
+                catch (Exception ex)
+                {
+                    Log.Warn("ENF2 live start failed: " + ex.Message);
+                    try { StopEnf2Live(); } catch { }
+                    ConfigHint.Text = "ENF2 live start failed: " + ex.Message;
+                }
+                return;
+            }
             if (!TryAttachRollingPump()) return;
             SyncChannelVisibility();   // R255-a: the lines mirror the checkboxes that built this run
             // R282an (the run-start crash fence — his FEEE bench: the
@@ -10596,6 +10630,25 @@ namespace Enf.OcsFFT.App.Views
                 return false;
             }
             _enabledCount = 0;
+            // R24 50% — ENF2 live flag: main Scope now has a first-class block path.
+            // When OCSFFT_ENF2_LIVE=1 the V2 stack (int raw, zero per-sample, ledger) is the live producer;
+            // legacy DeviceStreamSource/StreamPump remains for ≤2 MS/s without the flag (M5). No CubeMX touch.
+            if (Enf2LiveEnabled)
+            {
+                string enf2Error;
+                if (TryBuildEnf2Live(out enf2Error, forTriggered))
+                {
+                    error = null;
+                    return true;
+                }
+                // If the flag is set but V2 refused (triggered mode, bad config), surface the V2 reason.
+                if (!string.IsNullOrEmpty(enf2Error))
+                {
+                    error = enf2Error;
+                    return false;
+                }
+                // Otherwise fall through to legacy (e.g. no channels yet) — legacy will report its own error.
+            }
             double fs = SelectedSampleRate();
             // GPT-F05: the run's provenance facts start here — the
             // requested rate is the app's own ask (pre-transfer, pre-
@@ -11098,7 +11151,7 @@ namespace Enf.OcsFFT.App.Views
                                     if (!livePlanar && !shadowRequested && !double.IsNaN(boardEffGrid) && boardEffGrid > 2000000.0)
                                     {
                                         Log.Warn(string.Format(System.Globalization.CultureInfo.InvariantCulture,
-                                            "Legacy Scope path: requested {0:F2} MS/s/ch exceeds ~2 MS/s legacy ceiling (boardEffGrid={1:F0} Hz); expect drops above ~1–2 MS/s. Use the ENF2 raw window (View → ENF2 raw scope — experimental) with RawAcquisitionSessionV2 for higher raw rates or set OCSFFT_PLANAR_LIVE=1 for the experimental planar ingest (R24 M5).",
+                                            "Legacy Scope path: requested {0:F2} MS/s/ch exceeds ~2 MS/s legacy ceiling (boardEffGrid={1:F0} Hz); expect drops above ~1–2 MS/s. For higher rates use main Scope ENF2 live (OCSFFT_ENF2_LIVE=1) or ENF2 raw window (View → ENF2 raw scope — experimental) with RawAcquisitionSessionV2, or set OCSFFT_PLANAR_LIVE=1 for the experimental planar ingest (R24 M5).",
                                             boardEffGrid / 1000000.0, boardEffGrid));
                                     }
                                     if (livePlanar || shadowRequested)
@@ -11656,6 +11709,12 @@ namespace Enf.OcsFFT.App.Views
         /// is a drop of the run.</summary>
         private long DetachPump()
         {
+            // R24 50% — ENF2 live teardown path
+            if (HasEnf2LiveSession)
+            {
+                try { StopEnf2Live(); } catch (Exception ex) { Log.Warn("ENF2 live stop: " + ex.Message); }
+                return "ENF2 live stopped";
+            }
             StreamPump pump = _runPump;
             _runPump = null;
             if (pump != null)
@@ -26676,6 +26735,7 @@ namespace Enf.OcsFFT.App.Views
             // that only the old window's events ever changed.
             _viewLocked = false;
             _displayHold = false;
+            if (HasEnf2LiveSession) try { StopEnf2Live(); } catch { }
             StopRunDevice();       // R115: never leak a device on close
             // R8-2 (the audit's close-path item): the close path NEVER
             // blocks the UI on the board's teardown — the old

@@ -6,14 +6,14 @@
     {
       "id": "solution",
       "label": "Desktop solution (C# / WPF)",
-      "files": 926,
-      "text_files": 916,
-      "lines": 488418,
+      "files": 927,
+      "text_files": 917,
+      "lines": 488775,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
           "ext": "cs",
-          "files": 845
+          "files": 846
         },
         {
           "ext": "xaml",
@@ -196,7 +196,7 @@
       "label": "Engineering documentation",
       "files": 435,
       "text_files": 418,
-      "lines": 114779,
+      "lines": 114791,
       "lines_excluded_self": 10,
       "top_extensions": [
         {
@@ -305,8 +305,8 @@
         "package_references": [],
         "framework_references": [],
         "binary_references": [],
-        "cs_files": 125,
-        "cs_lines": 142564,
+        "cs_files": 126,
+        "cs_lines": 142921,
         "xaml_files": 54,
         "xaml_lines": 21342,
         "namespaces": [
@@ -1154,6 +1154,14 @@
             ]
           },
           {
+            "path": "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.Enf2Live.cs",
+            "lines": 297,
+            "namespace": "Enf.OcsFFT.App.Views",
+            "public_types": [
+              "OscilloscopeWindow"
+            ]
+          },
+          {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.LiveFft.cs",
             "lines": 826,
             "namespace": "Enf.OcsFFT.App.Views",
@@ -1187,7 +1195,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
-            "lines": 28756,
+            "lines": 28816,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "AveragingDecimator",
@@ -12465,8 +12473,8 @@
         "id": "asm.OcsFFT.App",
         "kind": "assembly",
         "label": "OcsFFT.App",
-        "cs_files": 125,
-        "cs_lines": 142564,
+        "cs_files": 126,
+        "cs_lines": 142921,
         "lang_version": [
           "latest"
         ],
@@ -12838,9 +12846,9 @@
         "id": "sub.OcsFFT.App.Views",
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
-        "files": 74,
-        "lines": 116236,
-        "public_types": 84
+        "files": 75,
+        "lines": 116593,
+        "public_types": 85
       },
       {
         "id": "sub.OcsFFT.Transport.root",
@@ -13953,9 +13961,9 @@
     ]
   },
   "totals": {
-    "tracked_files": 4177,
+    "tracked_files": 4178,
     "nodes": 158,
     "edges": 171
   },
-  "content_hash": "465016e17281444fbaf37315079c14cdec4b9e2bca870c32dcbac2a8acb15e35"
+  "content_hash": "6ebb3274e6b311b39bcaf90366c5149cdb1aac95b02648213f7c63bf27952879"
 }
