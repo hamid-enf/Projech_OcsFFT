@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 927,
       "text_files": 917,
-      "lines": 488834,
+      "lines": 488859,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -306,7 +306,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 126,
-        "cs_lines": 142980,
+        "cs_lines": 143005,
         "xaml_files": 54,
         "xaml_lines": 21342,
         "namespaces": [
@@ -1155,7 +1155,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.Enf2Live.cs",
-            "lines": 358,
+            "lines": 383,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "OscilloscopeWindow"
@@ -12474,7 +12474,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 126,
-        "cs_lines": 142980,
+        "cs_lines": 143005,
         "lang_version": [
           "latest"
         ],
@@ -12847,7 +12847,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 75,
-        "lines": 116652,
+        "lines": 116677,
         "public_types": 85
       },
       {
@@ -13965,5 +13965,5 @@
     "nodes": 158,
     "edges": 171
   },
-  "content_hash": "5acc4d260fefcec5d1d422c390f56232b61ff2a06f38b2c4e11fa94184f67e17"
+  "content_hash": "9c3c4adb8766819d7a0ac60277b8ed70f3b2174d01af045aa599a5a9d412541f"
 }

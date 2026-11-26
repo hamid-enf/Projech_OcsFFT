@@ -33,13 +33,17 @@ namespace Enf.OcsFFT.App.Views
         private DispatcherTimer _enf2DisplayTimer;
         private FrameSessionDescriptorV2 _enf2Descriptor;
         private bool _enf2Stopping;
+        // Throttle ledger spam (Report2.txt: 3000 lines at 30 Hz, ingested stuck at 6000000)
+        private long _enf2LastLedgerTicks;
+        private ulong _enf2LastLedgerData;
 
         // No env var gate — ENF2 live is the default for rolling runs.
-        // Board TCP is opportunistic: when a board is present and its
-        // bench address is configured, we try EN2N TCP first; on any
-        // failure we fall back to synthetic — no flag, no cmd, no board
-        // needed for the default path. Synthetic is the proven path that
-        // already carries 10 GS/s/ch through the same V2 pipeline.
+        // Synthetic is the default path (no board, no flag, no cmd) so
+        // the UI never blocks on a TCP handshake. Board TCP is strictly
+        // opt-in via OCSFFT_ENF2_TCP=1 — it runs on the UI thread with a
+        // short timeout, and any failure falls back to synthetic.
+        // This avoids the 1.6s UI freeze seen in Report2.txt (800 ms
+        // ConnectTcp on the UI thread + socket unobserved exception).
         private static bool Enf2TcpExplicitlyRequested
         {
             get { return string.Equals(Environment.GetEnvironmentVariable("OCSFFT_ENF2_TCP"), "1", StringComparison.Ordinal); }
@@ -47,11 +51,11 @@ namespace Enf.OcsFFT.App.Views
 
         private static bool ShouldTryBoardTcp()
         {
-            if (Enf2TcpExplicitlyRequested) return true;
-            // Opportunistic: if a board session exists, the bench is wired
-            // (192.168.137.x) and the firmware may speak EN2N. Try it;
-            // TryBuildEnf2Live will fall back to synthetic on ConnectTcp failure.
-            try { return Enf.OcsFFT.App.Services.BoardSession.UsableDevice != null; } catch { return false; }
+            // Strict opt-in only. Opportunistic UsableDevice probe caused
+            // UI freeze (1631 ms) and unobserved socket exceptions in
+            // Report2.txt — synthetic already proves the V2 pipeline at
+            // 10 GS/s/ch without a board.
+            return Enf2TcpExplicitlyRequested;
         }
 
         private static string Enf2TcpAddress()
@@ -173,7 +177,12 @@ namespace Enf.OcsFFT.App.Views
                         ? desired
                         : desired - (desired % (ulong)PacedPeriodicFrameSourceV2.Period));
                     if (frameSamples == 0) frameSamples = (uint)PacedPeriodicFrameSourceV2.Period;
-                    synth = new PacedPeriodicFrameSourceV2(checked(rate * 3UL), frameSamples, width, rate, enabledCount);
+                    // Report2.txt: rate*3 = 6M samples = 3s at 2 MS/s — then ingest stuck and ledger spams.
+                    // Live scope must be effectively infinite, not 3 seconds. Phase 2 synthetic is bounded for tests;
+                    // for the default Scope we use 1-year worth (rate*3600*24*365) so the UI never hits EOS during a session.
+                    ulong infiniteSamples = rate * 3600UL * 24UL * 365UL;
+                    if (infiniteSamples < rate * 3UL) infiniteSamples = ulong.MaxValue; // overflow guard
+                    synth = new PacedPeriodicFrameSourceV2(infiniteSamples, frameSamples, width, rate, enabledCount);
                     session = RawAcquisitionSessionV2.FromSource(synth, descriptor, segments, segmentBytes, synth.Stop);
                     Log.Info(string.Format(System.Globalization.CultureInfo.InvariantCulture,
                         "ENF2 live: synthetic periodic {0} {1}ch @ {2:F2} MS/s/ch mask=0x{3:X} frame={4} samples — block path (default, no flag).",
@@ -214,6 +223,8 @@ namespace Enf.OcsFFT.App.Views
 
                 // Display plumbing prepared — StartRolling will start session + timer + set _running
                 // (kept here to avoid double-start if TryBuildSources is called from triggered path)
+                _enf2LastLedgerTicks = System.Diagnostics.Stopwatch.GetTimestamp();
+                _enf2LastLedgerData = 0;
                 _enf2DisplayTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(34) };
                 _enf2DisplayTimer.Tick += OnEnf2DisplayTick;
                 // Not started yet; StartRolling starts it after TryBuildSources returns
@@ -297,18 +308,32 @@ namespace Enf.OcsFFT.App.Views
                     ScopeChart.SetXRange(0, (double)(end - first) * f.RateDenominator / f.RateNumerator);
                 }
 
-                // LEDGER observability (M13) — log once per second via live ledger
+                // LEDGER observability (M13) — throttled to ~1 Hz, deduped (Report2.txt spam fix)
                 RawLedgerSnapshotV2 ledger;
                 if (sess.LiveLedger != null && sess.LiveLedger.TryRead(out ledger))
                 {
-                    // Throttled to 1 Hz by statusTimer already; here we just ensure ledger is readable for diagnostics
-                    // The status line will be updated by the existing statusTimer; we publish a trace for board runs
-                    if (ledger.Data % (ulong)(_activeSampleRate) < 800)
+                    long nowTicks = System.Diagnostics.Stopwatch.GetTimestamp();
+                    long elapsedMs = (nowTicks - _enf2LastLedgerTicks) * 1000L / System.Diagnostics.Stopwatch.Frequency;
+                    bool changed = ledger.Data != _enf2LastLedgerData;
+                    // Log at most once per second, only when Data actually advanced; this prevents
+                    // the 3000-line spam in Report2.txt where Data stuck at 6000000 and every tick logged.
+                    if (changed && elapsedMs >= 1000)
                     {
+                        _enf2LastLedgerTicks = nowTicks;
+                        _enf2LastLedgerData = ledger.Data;
                         Log.Info(string.Format(System.Globalization.CultureInfo.InvariantCulture,
                             "LEDGER tick: ingested={0} gap={1} missingSeq={2} conserved={3} reducedFrames={4} evictions={5}",
                             ledger.Data, ledger.ImplicitGap + ledger.ExplicitGap, ledger.MissingSequences,
                             ledger.GridConserved ? "yes" : "NO", reduced.ReducedFrames, sess.Store.EvictedSegments));
+                    }
+                    else if (!changed && elapsedMs >= 5000)
+                    {
+                        // Heartbeat for stalls — once per 5s if stuck, not every 34 ms
+                        _enf2LastLedgerTicks = nowTicks;
+                        Log.Info(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                            "LEDGER stall: ingested={0} gap={1} conserved={2} reducedFrames={3}",
+                            ledger.Data, ledger.ImplicitGap + ledger.ExplicitGap,
+                            ledger.GridConserved ? "yes" : "NO", reduced.ReducedFrames));
                     }
                 }
             }
