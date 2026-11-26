@@ -132,8 +132,10 @@ Do not start the first validation at the highest rate. Keep the same input
 signal, 8-bit RAW mode, two channels, shared sample clock and front-end
 settings used for the latest report.
 
-1. Flash with the MDMA macro enabled. Confirm the boot diagnostic says
-   `MDMA ready`, not `CPU memcpy fallback`.
+1. Only after completing the setup checks above, flash with the MDMA macro
+   enabled. If `ENF_DIAG` is enabled, inspect the boot diagnostic for
+   `MDMA ready` versus `CPU memcpy fallback`; also inspect START profile mode
+   and config masks. A missing boot line alone establishes nothing.
 2. Start at 1.0 MS/s, two channels, and verify the recorded samples and the
    two channel indices remain aligned.
 3. Repeat at 1.3, 1.5, 2.0, 2.5 and 3.0 MS/s. Stop each run normally.

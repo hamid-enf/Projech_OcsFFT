@@ -73,3 +73,52 @@ If a test does not reach STOP/EOS, preserve its partial directory and logs.
 
 Firmware host/port-stub tests and mirror tests are necessary regression checks,
 not substitutions for this Windows/physical-board acceptance run.
+
+## Staging bottleneck / MDMA comparison matrix
+
+This is a controlled follow-up to the 3 MS/s two-channel loss in the 2026-11-26
+log, not a claim that MDMA is the cause or the solution. Keep the same input,
+rate, resolution, channel mask, UI load, disk and cable within each paired
+comparison. Record the effective rate, firmware revision/compile definitions,
+Cube-generated MDMA handles, IRQ dispatch and actual linker map. The tracked
+`.ioc` is not evidence of what is flashed. First build the existing CPU path;
+only prepare the optional MDMA firmware after following and verifying all of
+`firmware/cube/ADC_STAGE_MDMA_SETUP.md`. Do not just enable the macro. The
+boot diagnostic is conditional on `ENF_DIAG`; retain GET_PROFILE as well.
+
+1. With RAW I8, run two channels at 1.0, 1.3, 1.5, 2.0, 2.5 and 3.0 MS/s
+   in ascending order. At each rate record a short run and a sustained run
+   (at least 90 seconds if stable and resources permit), first without archive
+   and then with archive on the same local disk. Repeat runs; note early STOP,
+   manual intervention, resource limits and failure instead of extending an
+   already invalid run. A capacity stop is an expected safe failure, not a pass.
+2. Repeat the same matrix with the correctly configured MDMA build, including
+   a new START after a guard-triggered run, then reset/reinitialize and repeat.
+   Do not interpret a timing difference across different effective rates or
+   loads as an MDMA improvement. Compare time-to-first-drop/capacity-stop and
+   high-water evolution, not only short-run totals.
+3. At each STOP save the complete ENF DWT profile (mode, all config masks,
+   pending, start/error/guard/rearm events and stage/stream/poll timings),
+   board produced/sent/dropped/dma, ADC/DMA errors, STOP/EOS, index quality,
+   archive verdict, dseq/replay/writer/display counters and NIC/UDP counter
+   snapshots with timestamps. Nested DWT rows are not additive; START-time
+   ready does not prove an MDMA transfer actually completed. Missing rows,
+   disabled profiling or absent diagnostic output are unknown, not zero.
+4. Compare actual sample codes and shared channel indices against a known,
+   independently generated/reference signal over the received range whenever
+   possible. Counts, CRC, STOP/EOS and no reported gaps alone cannot establish
+   every physical conversion or the final tail. Record one-channel and I16
+   baselines separately; do not infer them from two-channel I8 numbers.
+5. Investigate first failing domain rather than summing distinct counters:
+   board drop/high-water indicates source/staging capacity; dseq/NIC delta is
+   transport evidence; writer refusal or backlog is host/storage evidence;
+   display overflow is display-only. Faults may coexist, and counters are
+   neither exhaustive nor proof of root cause. Preserve logs and small
+   inspect summaries, not multi-gigabyte recordings in Git.
+
+A candidate is acceptable for further assessment only when the same matrix
+shows no unexplained mismatches or reported loss, no incomplete verdict, and
+reproducible sustained improvement under the same conditions. Even then state
+that physical conversion completeness and tail remain unproven until measured
+independently on the actual board. On an unexpected error or unstable hardware
+state stop testing; revert to the known configuration and fully reinitialize.
