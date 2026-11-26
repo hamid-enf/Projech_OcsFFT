@@ -16,3 +16,6 @@ geometry/state; together these probes still cannot establish real WPF behavior.
 The fake-WPF check also enables the native 1024-point raw CH0 FFT and verifies
 that a spectrum is handed to the chart stub. It does not render or test the
 real WPF chart or validate throughput.
+
+The probe also selects unavailable history and invalid input and checks that
+the native chart stubs are cleared rather than displaying stale samples.

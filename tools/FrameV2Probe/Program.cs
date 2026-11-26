@@ -974,7 +974,7 @@ internal static class Program
     {
         const int n=6,per=77;var rng=new Random(1907);short[,] input=new short[2,n*per];bool[] present=new bool[n*per];
         var descriptor=new FrameSessionDescriptorV2(new FrameRequestV2(3,1,226,3000000,1),1,0,0,0);
-        var reduced=new RawReducedStoreV2(descriptor,n,154,per);var result=new RawReducedDisplayV2(3,160);
+        var reduced=new RawReducedStoreV2(descriptor,n,154,per,2);var result=new RawReducedDisplayV2(3,160);
         var ledger=descriptor.CreateLedger();FrameV2 f;ReadOnlyMemory<byte> p;FrameContinuityResult c;
         for(int seq=0;seq<n;seq++) {
             bool gap=seq==2;byte[] packet=Packet((ulong)seq,(ulong)(seq*per),per,flags:gap?(byte)1:(byte)0);
@@ -1010,6 +1010,44 @@ internal static class Program
             && result.Buckets[0][0].Count==per && !result.Buckets[0][1].HasData && result.Buckets[0][1].HasGap && result.Buckets[0][2].Count==per);
         var longGap=Packet(9,9UL*per,per*2,flags:1);FrameV2.TryParseFrame(longGap,226,out f,out p);ledger.TryAccept(f,out c);reduced.Consume(f,c,9UL*per,0,p.Span);
         Check("gap record may exceed data frame sample capacity",reduced.TryBuild(result,9,9,9UL*per,11UL*per,2) && result.Buckets[0][0].HasGap && result.Buckets[1][1].HasGap);
+        reduced.Dispose();reduced.Dispose();bool closed=false;try {reduced.TryGetLatest(out latest);}catch(ObjectDisposedException){closed=true;}
+        Check("persistent channel workers stop idempotently",closed);
+    }
+    private static void ParallelReductionTests()
+    {
+        const int per=257,channels=5,frames=80;const uint mask=0x80010007u;
+        bool good=true;
+        for(byte width=1;width<=2;width++)
+        {
+            var desc=new FrameSessionDescriptorV2(new FrameRequestV2(mask,width,(uint)(72+per*channels*width),50000,1),1,0,0,0);
+            using(var parallel=new RawReducedStoreV2(desc,4,per*channels*width,per,2))
+            using(var serial=new RawReducedStoreV2(desc,4,per*channels*width,per,1))
+            {
+                var ledger=desc.CreateLedger();var a=new RawReducedDisplayV2(mask,64);var b=new RawReducedDisplayV2(mask,64);
+                for(int seq=0;seq<frames && good;seq++)
+                {
+                    bool gap=seq%17==4;var bytes=Packet((ulong)seq,(ulong)(seq*per),per,mask,width,gap?(byte)1:(byte)0,num:50000);
+                    if(!gap)for(int ch=0;ch<channels;ch++)for(int i=0;i<per;i++)
+                    {
+                        short value=(short)((seq*91+ch*373+i*31)%65536-32768);
+                        if(width==1)bytes[72+ch*per+i]=unchecked((byte)value);
+                        else BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(72+(ch*per+i)*2,2),value);
+                    }
+                    FrameV2 f;ReadOnlyMemory<byte> p;FrameContinuityResult c;
+                    if(!FrameV2.TryParseFrame(bytes,bytes.Length,out f,out p) || !ledger.TryAccept(f,out c)){good=false;break;}
+                    parallel.Consume(f,c,f.FirstSample,0,p.Span);serial.Consume(f,c,f.FirstSample,0,p.Span);
+                    ulong first=seq>=3?(ulong)(seq-3):0,grid=first*per,end=(ulong)(seq+1)*per;
+                    if(!parallel.TryBuild(a,first,(ulong)seq,grid,end,64) || !serial.TryBuild(b,first,(ulong)seq,grid,end,64)){good=false;break;}
+                    for(int ch=0;ch<channels && good;ch++)for(int i=0;i<a.Count;i++)
+                    {
+                        var x=a.Buckets[ch][i];var y=b.Buckets[ch][i];
+                        if(x.First!=y.First || x.End!=y.End || x.Count!=y.Count || x.Min!=y.Min || x.Max!=y.Max || x.Sum!=y.Sum || x.SumSquares!=y.SumSquares){good=false;break;}
+                    }
+                }
+                good=good && parallel.ReducedFrames==frames && parallel.EvictedFrames==frames-4;
+            }
+        }
+        Check("persistent parallel channel reducers match serial across sparse masks, gaps, widths and slot reuse",good);
     }
     private static void PacedSourceTests()
     {
@@ -1103,6 +1141,16 @@ internal static class Program
         }
         Check("retained int16 multi-frame pixels match raw counter codes",ok);
     }
+    private static void HistoryWindowTests()
+    {
+        ulong first,end,origin=(1UL<<60)+123;
+        bool ok=RawHistoryWindowV2.TrySelect(origin,origin+1000,300,200,out first,out end) && first==origin+500 && end==origin+700;
+        ok=ok && RawHistoryWindowV2.TrySelect(origin,origin+1000,900,200,out first,out end) && first==origin && end==origin+100;
+        ok=ok && !RawHistoryWindowV2.TrySelect(origin,origin+1000,1000,200,out first,out end) && first==0 && end==0;
+        ok=ok && !RawHistoryWindowV2.TrySelect(origin,origin+1000,0,(ulong)int.MaxValue+1,out first,out end);
+        ok=ok && RawHistoryWindowV2.TrySelect(ulong.MaxValue-100,ulong.MaxValue,1,20,out first,out end) && first==ulong.MaxValue-21 && end==ulong.MaxValue-1;
+        Check("history navigation remains integer-exact and rejects evicted windows",ok);
+    }
     private static void SampleWindowFftTests()
     {
         const int n=1024,per=256,bin=17;var request=new FrameRequestV2(3,2,per*4+72,1024,1);
@@ -1152,7 +1200,7 @@ internal static class Program
     }
     private static int Main(string[] args)
     {
-        CodecTests(); LedgerTests(); PropertyTests(); StreamTests(); SegmentTests(); ReducerTests(); EnvelopeIndexTests(); CursorTests(); PipelineTests(); SyntheticSourceTests(); DirectPipelineTests(); IngressTests(); LoopbackTest(); DirectLoopbackTest(); NegotiationTests(); RecorderTests(); WindowQueryTests(); DetachedConsumerTests(); SessionRunnerTests(); DisplayFrameTests(); DatagramSourceTests(); UdpLoopbackTests(); CapacityTests(); AcquisitionSessionTests(); PersistentReductionTests(); PacedSourceTests(); TcpComposedSessionTests(); LiveLedgerTests(); RecordingSourceTests(); SourceMaximumTests(); Reduction16Tests(); SampleWindowFftTests();
+        CodecTests(); LedgerTests(); PropertyTests(); StreamTests(); SegmentTests(); ReducerTests(); EnvelopeIndexTests(); CursorTests(); PipelineTests(); SyntheticSourceTests(); DirectPipelineTests(); IngressTests(); LoopbackTest(); DirectLoopbackTest(); NegotiationTests(); RecorderTests(); WindowQueryTests(); DetachedConsumerTests(); SessionRunnerTests(); DisplayFrameTests(); DatagramSourceTests(); UdpLoopbackTests(); CapacityTests(); AcquisitionSessionTests(); PersistentReductionTests(); ParallelReductionTests(); PacedSourceTests(); TcpComposedSessionTests(); LiveLedgerTests(); RecordingSourceTests(); SourceMaximumTests(); Reduction16Tests(); SampleWindowFftTests(); HistoryWindowTests();
         if (args.Length > 0)
         {
             FrameV2 frame; ReadOnlyMemory<byte> payload, plane;

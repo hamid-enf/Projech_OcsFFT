@@ -23,7 +23,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly NativeFftChart _fftChart=new NativeFftChart();
         private readonly double[] _fftPlot=new double[513];
         private readonly ComboBox _mode=new ComboBox(),_format=new ComboBox();
-        private readonly TextBox _address=new TextBox(),_port=new TextBox(),_rate=new TextBox();
+        private readonly TextBox _address=new TextBox(),_port=new TextBox(),_rate=new TextBox(),_history=new TextBox();
         private readonly CheckBox _record=new CheckBox(),_fftEnable=new CheckBox();
         private readonly Button _start=new Button(),_stop=new Button();
         private readonly TextBlock _status=new TextBlock();
@@ -46,7 +46,7 @@ namespace Enf.OcsFFT.App.Views
         }
         private sealed class FrameResult
         {
-            public bool Ok;
+            public bool Ok,HistoryUnavailable;
             public FrameV2 Frame;
             public ulong First,End;
             public RawDisplayMeasurementV2 Ch0,Ch1;
@@ -69,6 +69,8 @@ namespace Enf.OcsFFT.App.Views
             _port.Text="50002";_port.Width=55;controls.Children.Add(_port);
             controls.Children.Add(new TextBlock {Text="  Samples/s/ch ",VerticalAlignment=VerticalAlignment.Center});
             _rate.Text="100000";_rate.Width=90;controls.Children.Add(_rate);
+            controls.Children.Add(new TextBlock {Text="  History offset ms ",VerticalAlignment=VerticalAlignment.Center});
+            _history.Text="0";_history.Width=65;controls.Children.Add(_history);
             _fftEnable.Content="  FFT CH0 (1024)";_fftEnable.VerticalAlignment=VerticalAlignment.Center;controls.Children.Add(_fftEnable);
             _record.Content="  Record raw (choose file)";_record.VerticalAlignment=VerticalAlignment.Center;controls.Children.Add(_record);
             _start.Content="Start";_start.Margin=new Thickness(12,0,0,0);_start.Padding=new Thickness(14,2,14,2);_start.Click+=OnStart;controls.Children.Add(_start);
@@ -104,7 +106,7 @@ namespace Enf.OcsFFT.App.Views
                     state.Synthetic=new PacedSyntheticFrameSourceV2(1,0,0,checked(rate*300),4096,3,width,rate,1);
                     state.Acquisition=RawAcquisitionSessionV2.FromSource(state.Synthetic,descriptor,Segments,SegmentBytes,state.Synthetic.Stop);
                 }
-                state.Reduced=new RawReducedStoreV2(state.Acquisition.Descriptor,Segments,SegmentBytes,SegmentBytes/(2*width));
+                state.Reduced=new RawReducedStoreV2(state.Acquisition.Descriptor,Segments,SegmentBytes,SegmentBytes/(2*width),2);
                 state.Display=new RawReducedDisplayV2(3,Pixels);
                 state.Samples=new RawSampleWindowV2(state.Acquisition.Store,state.Acquisition.Descriptor,1,1024);
                 state.Fft=new RawFftAnalyzerV2(1024);
@@ -118,7 +120,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch
             {
-                try {if(state.Acquisition!=null)state.Acquisition.Dispose();} finally {if(state.Synthetic!=null)state.Synthetic.Dispose();if(state.File!=null)state.File.Dispose();}
+                try {if(state.Acquisition!=null)state.Acquisition.Dispose();} finally {if(state.Reduced!=null)state.Reduced.Dispose();if(state.Synthetic!=null)state.Synthetic.Dispose();if(state.File!=null)state.File.Dispose();}
                 throw;
             }
         }
@@ -164,7 +166,7 @@ namespace Enf.OcsFFT.App.Views
                             catch(Exception ex) {error=ex.Message;}
                             finally {
                                 try {s.Acquisition.Dispose();} catch(Exception ex) {if(error==null)error=ex.Message;}
-                                if(s.Synthetic!=null)s.Synthetic.Dispose();if(s.File!=null)s.File.Dispose();
+                                s.Reduced.Dispose();if(s.Synthetic!=null)s.Synthetic.Dispose();if(s.File!=null)s.File.Dispose();
                             }
                         }
                         return Tuple.Create(safe,ok,error);
@@ -189,14 +191,21 @@ namespace Enf.OcsFFT.App.Views
         private async void OnTick(object sender,EventArgs e)
         {
             Session s=_session;if(s==null || _rendering || _stopping)return;
+            ulong offsetMs;
+            if(!ulong.TryParse(_history.Text,out offsetMs) || offsetMs>86400000)
+            { _chart.ClearLine(0);_chart.ClearLine(1);_fftChart.ClearLine(0);_status.Text="History offset must be 0–86400000 ms.";return; }
             _rendering=true;bool fftEnabled=_fftEnable.IsChecked==true;
             try
             {
                 var result=await Task.Run(delegate {
-                    FrameV2 f;ulong firstSeq,first,end;
-                    // Bound the visible history to 0.5 s and retained slots.
-                    ulong window=Math.Max(1UL,Math.Min((ulong)int.MaxValue,s.Acquisition.Descriptor.Request.RateNumerator/2));
-                    if(!s.Reduced.TryGetLatestWindow(window,out f,out firstSeq,out first,out end))return new FrameResult();
+                    FrameV2 f;ulong firstSeq,earliest,liveEnd,first,end;
+                    // This view requests integer samples/second with denominator 1
+                    // and a bounded offset; all G calculations remain integer.
+                    ulong rate=s.Acquisition.Descriptor.Request.RateNumerator;
+                    ulong window=Math.Max(1UL,Math.Min((ulong)int.MaxValue,rate/2));
+                    ulong offset=checked(rate*offsetMs)/1000;
+                    if(!s.Reduced.TryGetLatestWindow(int.MaxValue,out f,out firstSeq,out earliest,out liveEnd))return new FrameResult();
+                    if(!RawHistoryWindowV2.TrySelect(earliest,liveEnd,offset,window,out first,out end))return new FrameResult {HistoryUnavailable=true};
                     bool ok=s.Reduced.TryBuild(s.Display,firstSeq,f.Sequence,first,end,Pixels);
                     RawDisplayMeasurementV2 m0=default(RawDisplayMeasurementV2),m1=default(RawDisplayMeasurementV2);
                     ok=ok && RawDisplayMeasurementsV2.TrySummarize(s.Display,0,out m0) && RawDisplayMeasurementsV2.TrySummarize(s.Display,1,out m1);
@@ -214,7 +223,9 @@ namespace Enf.OcsFFT.App.Views
                     double divisor=s.Width==1 ? 32.0 : 8192.0;
                     if(_chart.TryApplyRawDisplayFrame(s.Display,new[]{0,1},new[]{1.0,1.0},new[]{0.0,0.0},new[]{divisor,divisor},new[]{0.0,0.0},result.First,0,(double)f.RateDenominator/f.RateNumerator))
                         _chart.SetXRange(0,(double)(result.End-result.First)*f.RateDenominator/f.RateNumerator);
+                    else { _chart.ClearLine(0);_chart.ClearLine(1); }
                 }
+                else { _chart.ClearLine(0);_chart.ClearLine(1); }
                 // The analyzer's array is worker-owned and reused; the chart retains
                 // this separate UI-owned array after SetLineData returns.
                 if(fftEnabled && result.FftOk)
@@ -233,6 +244,7 @@ namespace Enf.OcsFFT.App.Views
                     " · reducer unavailable grid samples "+s.Reduced.UnavailableGridSamples+" · store evictions "+s.Acquisition.Store.EvictedSegments+
                     (s.Recorder!=null ? " · record data dropped "+s.Recorder.DroppedDataSamples+" · record gap dropped "+s.Recorder.DroppedGapSamples+" · record unavailable "+s.Recorder.UnavailableSamples : " · recording off")+
                     " · source tail unverified · raw codes / "+(s.Width==1?"32":"8192")+
+                    (result.Ok ? " · visible G ["+result.First+", "+result.End+") · live offset "+offsetMs+" ms" : (result.HistoryUnavailable ? " · requested history no longer retained" : " · no display window"))+
                     (result.Ok ? string.Format(System.Globalization.CultureInfo.InvariantCulture,
                         " · visible CH0 mean {0:F2}, RMS {1:F2}, pk-pk {2}, missing {3}; CH1 mean {4:F2}, RMS {5:F2}, pk-pk {6}, missing {7}",
                         result.Ch0.Mean,result.Ch0.Rms,result.Ch0.Count==0 ? 0 : result.Ch0.Max-result.Ch0.Min,result.Ch0.Missing,

@@ -58,6 +58,8 @@ mutants = [
     ('reuse failed raw window', 'RawSampleWindowV2.cs', '_count=0;', '_count=_count;'),
     ('decode int16 as int8', 'RawFftAnalyzerV2.cs', 'window.BytesPerSample==1 ?', 'true ?'),
     ('omit FFT amplitude scaling', 'RawFftAnalyzerV2.cs', 'double scale=(k==0 || k==n/2)?1.0/n:2.0/n;', 'double scale=1.0;'),
+    ('omit parallel channel partitions', 'RawReducedStoreV2.cs', 'ch+=_workerCount)', 'ch+=_workerCount*2)'),
+    ('ignore history offset', 'RawHistoryWindowV2.cs', 'end=liveEnd-offsetSamples;', 'end=liveEnd;'),
 ]
 with tempfile.TemporaryDirectory(prefix='enf-v2-mutants-') as d:
     temp=Path(d)

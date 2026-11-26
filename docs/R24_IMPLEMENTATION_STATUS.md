@@ -197,8 +197,9 @@ unknown. It is not the mandated complete application-start benchmark.
 This **does not replace** the existing Scope path, migrate its consumers, remove
 SciChart from the solution, or make the board speak EN2N. The old product path
 is still present; the requested single-path transition is incomplete. The
-reducer is one detached worker with an extra bounded raw copy and a consumer
-lock, not the requested multi-core zero-copy pyramid. Its consumer can fall
+reducer uses a detached coordinator and now optionally persistent channel workers,
+with an extra bounded raw copy and a consumer lock, not the requested global
+zero-copy parallel pyramid. Its consumer can fall
 behind and report unavailable samples. No ENFRAW3 encryption/checksum, rate
 changes across a view, production START/STOP terminal protocol or physical
 producer accounting are provided. The native WPF window has not been built or
@@ -258,3 +259,30 @@ wire fixture is decoded by the C# probe. The adapter was also syntax-checked
 against upstream lwIP 2.1.3 headers with a minimal host `lwipopts.h`, not built
 with the board's actual Cube configuration or Ethernet driver. These checks
 are not evidence of real DMA coherency, losslessness or end-to-end capacity.
+
+### Parallel per-channel reduction increment
+
+`RawReducedStoreV2` can use a bounded, persistent pool of channel workers; the
+detached sequential coordinator publishes a frame only after all channel
+pyramids complete. Queries remain serialized with reduction, and workers are
+disposed only after acquisition consumers stop. The experimental native viewer
+uses two workers for its two channels. Serial remains the default for existing
+callers. Randomized brute-force tests exercise the parallel path, and a sparse
+five-channel comparison checks serial versus parallel for 8/16-bit data, gaps
+and slot reuse. This is per-channel parallelism only: a single channel still
+uses one worker; no global cross-frame pyramid or scalability/capacity claim is
+implied. The `RawCapacityBenchmarkV2` numbers remain separate single-stage
+microbenchmarks and do not measure this complete pipeline.
+
+### Bounded live-history navigation
+
+The experimental view offers an integer-millisecond offset behind the latest
+reduced frame. It selects an integer-G interval from retained frame-local
+pyramids, with a maximum visible span of 0.5 seconds, and labels that range.
+The offset follows the live edge; it is not a frozen bookmark or disk archive.
+Evicted history, invalid offsets and failed handoff clear the old plotted
+lines rather than pretending stale data are current. Holes remain gaps and
+FFT refuses incomplete raw windows. Concurrent eviction can still occur after
+the bounds snapshot; the existing query marks missing buckets rather than
+fabricating values. Tests include large 64-bit grid indices and fake-WPF
+unavailable-history behavior; this is not full product navigation.

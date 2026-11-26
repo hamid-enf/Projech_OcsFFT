@@ -36,8 +36,11 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
     /// A query takes a private consumer lock while reducing into its output;
     /// it never pins the ingest store, but may delay this reducer and therefore
     /// cause explicitly reported cursor unavailability if it falls behind.
-    /// This is not yet a parallel scheduler or a zero-copy store pyramid.</summary>
-    public sealed class RawReducedStoreV2 : IRawDetachedConsumerV2
+    /// Optional persistent worker threads build independent channel pyramids in
+    /// parallel, with ordered publication after all channels complete. Call
+    /// Dispose after stopping the detached consumer. This is not a global
+    /// multi-frame pyramid or a zero-copy store pyramid.</summary>
+    public sealed class RawReducedStoreV2 : IRawDetachedConsumerV2, IDisposable
     {
         private sealed class Slot
         {
@@ -62,14 +65,23 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
         private bool _hasLatest,_sequenceExhausted;
         private ulong _nextGrid,_nextSequence;
         private FrameV2 _latest;
+        private readonly int _workerCount;
+        private readonly Thread[] _threads;
+        private readonly AutoResetEvent[] _starts;
+        private readonly CountdownEvent _done;
+        private readonly Exception[] _errors;
+        private bool _disposed,_shutdown;
+        private Slot _workSlot;
+        private FrameV2 _workFrame;
+        private int _workLength;
         public long ReducedFrames { get { return Interlocked.Read(ref _frames); } }
         public long EvictedFrames { get { return Interlocked.Read(ref _evictions); } }
         public long UnavailableGridSamples { get { return Interlocked.Read(ref _unavailable); } }
-        public RawReducedStoreV2(FrameSessionDescriptorV2 descriptor,int slots,int segmentBytes,int maxSamplesPerFrame)
+        public RawReducedStoreV2(FrameSessionDescriptorV2 descriptor,int slots,int segmentBytes,int maxSamplesPerFrame,int workers=1)
         {
             var r=descriptor.Request;
             byte[] check=new byte[FrameNegotiationV2.ResponseSize];
-            if(slots<2 || slots>65536 || segmentBytes<=0 || maxSamplesPerFrame<=0 ||
+            if(slots<2 || slots>65536 || segmentBytes<=0 || maxSamplesPerFrame<=0 || workers<1 || workers>32 ||
                 (ulong)r.MaxFrameBytes>(ulong)segmentBytes+FrameV2.HeaderSize ||
                 !FrameNegotiationV2.TryWriteResponse(check,r,descriptor.StreamId,descriptor.FirstSequence,descriptor.FirstSample,descriptor.RateEpoch))
                 throw new ArgumentException("Invalid reduced store configuration.");
@@ -79,6 +91,69 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
             int channels=0;for(int i=0;i<32;i++)if((_mask & (1u<<i))!=0)channels++;
             _channels=new int[channels];for(int ch=0,j=0;ch<32;ch++)if((_mask&(1u<<ch))!=0)_channels[j++]=ch;
             _slots=new Slot[slots];for(int i=0;i<slots;i++)_slots[i]=new Slot(segmentBytes,maxSamplesPerFrame,channels);
+            _workerCount=Math.Min(workers,channels);_threads=new Thread[_workerCount-1];_starts=new AutoResetEvent[_threads.Length];
+            _errors=new Exception[_workerCount];
+            if(_threads.Length>0)
+            {
+                _done=new CountdownEvent(_threads.Length);int started=0;
+                try
+                {
+                    for(int i=0;i<_threads.Length;i++)_starts[i]=new AutoResetEvent(false);
+                    for(int i=0;i<_threads.Length;i++)
+                    {
+                        int id=i+1;_threads[i]=new Thread(()=>Worker(id)) {IsBackground=true,Name="ENF2 channel reducer",Priority=ThreadPriority.BelowNormal};
+                        _threads[i].Start();started++;
+                    }
+                }
+                catch
+                {
+                    _shutdown=true;for(int i=0;i<started;i++)_starts[i].Set();
+                    for(int i=0;i<started;i++)_threads[i].Join();
+                    for(int i=0;i<_starts.Length;i++)if(_starts[i]!=null)_starts[i].Dispose();
+                    _done.Dispose();throw;
+                }
+            }
+        }
+        private void BuildChannels(int worker)
+        {
+            var payload=new ReadOnlySpan<byte>(_workSlot.Payload,0,_workLength);
+            for(int ch=worker;ch<_channels.Length;ch+=_workerCount)
+                if(_workSlot.Index[ch].Build(_workFrame,payload,_channels[ch])!=RawReduceResultV2.Reduced)
+                    throw new InvalidDataException("Reducer failed.");
+        }
+        private void Worker(int id)
+        {
+            while(true)
+            {
+                _starts[id-1].WaitOne();if(_shutdown)return;
+                try {BuildChannels(id);} catch(Exception ex) {_errors[id]=ex;}
+                finally {_done.Signal();}
+            }
+        }
+        private void BuildParallel(Slot slot,FrameV2 frame,int length)
+        {
+            _workSlot=slot;_workFrame=frame;_workLength=length;Array.Clear(_errors,0,_errors.Length);
+            if(_done!=null)
+            {
+                _done.Reset(_threads.Length);
+                for(int i=0;i<_starts.Length;i++)_starts[i].Set();
+            }
+            try {BuildChannels(0);} catch(Exception ex) {_errors[0]=ex;}
+            if(_done!=null)_done.Wait();
+            _workSlot=null;
+            for(int i=0;i<_errors.Length;i++)if(_errors[i]!=null)throw new InvalidDataException("Channel reducer failed.",_errors[i]);
+        }
+        private void EnsureOpen() {if(_disposed)throw new ObjectDisposedException("RawReducedStoreV2");}
+        public void Dispose()
+        {
+            lock(_gate)
+            {
+                if(_disposed)return;_disposed=true;_shutdown=true;
+                for(int i=0;i<_starts.Length;i++)_starts[i].Set();
+                for(int i=0;i<_threads.Length;i++)_threads[i].Join();
+                for(int i=0;i<_starts.Length;i++)_starts[i].Dispose();
+                if(_done!=null)_done.Dispose();
+            }
         }
         public void Consume(FrameV2 frame,FrameContinuityResult continuity,ulong unavailableStart,ulong unavailableCount,ReadOnlySpan<byte> payload)
         {
@@ -89,16 +164,14 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
                 throw new InvalidDataException("Invalid reduced frame.");
             lock(_gate)
             {
+                EnsureOpen();
                 if(_sequenceExhausted || frame.Sequence<_nextSequence || unavailableStart!=_nextGrid)
                     throw new InvalidDataException("Regressing or unaccounted reduced frame.");
                 if(_unavailable>long.MaxValue-(long)unavailableCount || _frames==long.MaxValue)throw new OverflowException();
                 Slot slot=_slots[(int)(frame.Sequence%(ulong)_slots.Length)];
                 if(slot.Valid) { if(_evictions==long.MaxValue)throw new OverflowException(); Interlocked.Increment(ref _evictions); }
                 slot.Valid=false;payload.CopyTo(slot.Payload);
-                if(!frame.IsGap)
-                    for(int ch=0;ch<_channels.Length;ch++)
-                        if(slot.Index[ch].Build(frame,new ReadOnlySpan<byte>(slot.Payload,0,payload.Length),_channels[ch])!=RawReduceResultV2.Reduced)
-                            throw new InvalidDataException("Reducer failed.");
+                if(!frame.IsGap)BuildParallel(slot,frame,payload.Length);
                 slot.Frame=frame;slot.Valid=true;_latest=frame;_hasLatest=true;
                 _nextGrid=frame.FirstSample+frame.Count;_sequenceExhausted=frame.Sequence==ulong.MaxValue;
                 _nextSequence=_sequenceExhausted ? ulong.MaxValue : frame.Sequence+1;
@@ -106,7 +179,7 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
             }
         }
         public bool TryGetLatest(out FrameV2 frame)
-        { lock(_gate) {frame=_latest;return _hasLatest;} }
+        { lock(_gate) {EnsureOpen();frame=_latest;return _hasLatest;} }
         /// <summary>Find a bounded recent range in the reduced store. The
         /// returned positions are hints: slots can be evicted before TryBuild,
         /// in which case missing pixels stay gaps. No rate conversion or source
@@ -117,7 +190,7 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
             if(maxSamples==0 || maxSamples>int.MaxValue)return false;
             lock(_gate)
             {
-                if(!_hasLatest)return false;
+                EnsureOpen();if(!_hasLatest)return false;
                 latest=_latest;end=latest.FirstSample+latest.Count;
                 ulong earliest=latest.Sequence>=(ulong)(_slots.Length-1) ? latest.Sequence-(ulong)(_slots.Length-1) : 0;
                 bool found=false;
@@ -146,6 +219,7 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
             int samples=(int)(end-first);pixels=Math.Min(pixels,samples);
             lock(_gate)
             {
+                EnsureOpen();
                 for(int ch=0;ch<_channels.Length;ch++)for(int i=0;i<pixels;i++)
                     output.Buckets[ch][i]=new RawDisplayBucketV2 {First=first+(ulong)((long)samples*i/pixels),End=first+(ulong)((long)samples*(i+1)/pixels)};
                 ulong prevEnd=0;bool havePrev=false;

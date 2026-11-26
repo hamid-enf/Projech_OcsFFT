@@ -27,9 +27,15 @@ static class Program
         var text=(System.Windows.Controls.TextBlock)typeof(RawV2ScopeWindow).GetField("_status",flags).GetValue(window);
         var fftChart=(NativeFftChart)typeof(RawV2ScopeWindow).GetField("_fftChart",flags).GetValue(window);
         bool fftVisible=text.Text.Contains("FFT CH0 peak") && fftChart.SetCalls>0 && fftChart.LastData.Length==513;
+        var history=(System.Windows.Controls.TextBox)typeof(RawV2ScopeWindow).GetField("_history",flags).GetValue(window);
+        history.Text="86400000";typeof(RawV2ScopeWindow).GetMethod("OnTick",flags).Invoke(window,new object[]{null,EventArgs.Empty});
+        bool unavailable=SpinWait.SpinUntil(()=>text.Text.Contains("requested history no longer retained"),3000) && chart.ClearCalls>=2 && fftChart.LastData==null;
+        bool historyDone=SpinWait.SpinUntil(()=>!(bool)typeof(RawV2ScopeWindow).GetField("_rendering",flags).GetValue(window),3000);
+        history.Text="bad";typeof(RawV2ScopeWindow).GetMethod("OnTick",flags).Invoke(window,new object[]{null,EventArgs.Empty});
+        bool invalid=text.Text.Contains("History offset must");
         typeof(RawV2ScopeWindow).GetField("_session",flags).SetValue(window,null);
-        bool stopped=acq.StopAndDrain(3000);acq.Dispose();synth.Dispose();
-        return built && painted && renderFinished && fftVisible && stopped && reduced.UnavailableGridSamples==0;
+        bool stopped=acq.StopAndDrain(3000);acq.Dispose();reduced.Dispose();synth.Dispose();
+        return built && painted && renderFinished && fftVisible && unavailable && historyDone && invalid && stopped && reduced.UnavailableGridSamples==0;
     }
     static int Main()
     {

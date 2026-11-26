@@ -41,10 +41,10 @@ namespace Enf.OcsFFT.App.Controls
     public sealed class NativeScopeChart
     {
         public const int LineCount=7;
-        public int ApplyCalls;public int LastCount;public double LastDiv;
+        public int ApplyCalls,ClearCalls;public int LastCount;public double LastDiv;
         public void SetYRange(double a,double b){}public void SetXRange(double a,double b){}
         public void SetLineStroke(int line,byte r,byte g,byte b,double thickness,double[] dash){}
-        public void SetLineVisible(int line,bool visible){}
+        public void SetLineVisible(int line,bool visible){}public void ClearLine(int line){System.Threading.Interlocked.Increment(ref ClearCalls);}
         public bool TryApplyRawDisplayFrame(IRawDisplayFrameV2 frame,int[] lines,double[] slope,double[] offset,double[] div,double[] pos,ulong anchor,double time,double dt)
         {LastCount=frame.Count;LastDiv=div[0];System.Threading.Interlocked.Increment(ref ApplyCalls);return true;}
     }
