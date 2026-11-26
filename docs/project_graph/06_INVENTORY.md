@@ -217,7 +217,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (632 files, 271,489 lines)
+### OcsFFT.Core (632 files, 271,490 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -410,7 +410,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Fft/FftaNative.cs | 596 | FftaBackendKind, FftaNative, FftaSession |
 | OcsFFT.Core/Fft/HarmonicLimits.cs | 226 | HarmonicGate, HarmonicGateResult, HarmonicLimitTable, HarmonicVerdict, LimitStatus |
 | OcsFFT.Core/Fft/PeakInterpolation.cs | 344 | InterpolationConfig, InterpolationMethod, PeakInterpolation |
-| OcsFFT.Core/Fft/SpectrumAnalyzer.cs | 910 | AmplitudeUnit, SpectrumAnalyzer, SpectrumResult |
+| OcsFFT.Core/Fft/SpectrumAnalyzer.cs | 911 | AmplitudeUnit, SpectrumAnalyzer, SpectrumResult |
 | OcsFFT.Core/Fft/SpectrumAverager.cs | 188 | AveragingConfig, AveragingMethod, SpectrumAverager |
 | OcsFFT.Core/Fft/SpectrumEditor.cs | 740 | IfftQualityReport, SpectrumEditDiff, SpectrumEditor |
 | OcsFFT.Core/Fft/SpectrumExport.cs | 430 | SpectrumExport |

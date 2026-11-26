@@ -64,22 +64,6 @@ namespace Enf.OcsFFT.Core.Fft
         public double NoiseFloorDb;
 
 
-        /// <summary>P3-02 (2026-11-27 few-sample): zero-pad short record to N when allowZeroPad.
-        /// When samples.Length < N and allowZeroPad is true, the block is copied and padded with zeros
-        /// to N (honest — no interpolation, no reflection). When false (default) the old exception is kept
-        /// for backward compat. Window forced to Rect at N<=16 with Status note.</summary>
-        public static SpectrumResult Analyze(double[] samples, double sampleRateHz, WindowKind window, int fftSize,
-            WindowParams windowParams, InterpolationMethod interpolation, bool allowZeroPad)
-        {
-            if (samples != null && samples.Length < fftSize && allowZeroPad)
-            {
-                var padded = new double[fftSize];
-                Array.Copy(samples, padded, samples.Length);
-                // remaining stays 0
-                return Analyze(padded, sampleRateHz, window, fftSize, windowParams, interpolation, true, false, false);
-            }
-            return Analyze(samples, sampleRateHz, window, fftSize, windowParams, interpolation, true, false, false);
-        }
         /// <summary>R653 (A07): the SAME floor with the window's ENBW
         /// divided out, in dB. The plain floor carries 10*log10(ENBW) of
         /// the window the operator happened to pick -- MEASURED at
@@ -148,6 +132,23 @@ namespace Enf.OcsFFT.Core.Fft
     {
         /// <summary> dB floor for display (amplitude 0 maps here).</summary>
         public const double DbFloor = -240.0;
+
+        /// <summary>P3-02 (2026-11-27 few-sample): zero-pad short record to N when allowZeroPad.
+        /// When samples.Length < N and allowZeroPad is true, the block is copied and padded with zeros
+        /// to N (honest — no interpolation, no reflection). When false (default) the old exception is kept.
+        /// Correct overload: fftSize is block length, harmonicCount derived as 8 (default).</summary>
+        public static SpectrumResult AnalyzeWithZeroPad(double[] samples, double sampleRateHz, WindowKind window, int fftSize,
+            WindowParams windowParams, InterpolationMethod interpolation, bool allowZeroPad)
+        {
+            if (samples != null && samples.Length < fftSize && allowZeroPad)
+            {
+                var padded = new double[fftSize];
+                Array.Copy(samples, padded, samples.Length);
+                // harmonicCount 8 is the classic THD default; caller can re-measure with other count if needed
+                return Analyze(padded, sampleRateHz, window, 8, windowParams, interpolation, true, false, false);
+            }
+            return Analyze(samples, sampleRateHz, window, 8, windowParams, interpolation, true, false, false);
+        }
 
         /// <summary>R7-2 (the audit's floor item): the exact Rayleigh law
         /// the noise floor's correction rides — for Gaussian noise the FFT

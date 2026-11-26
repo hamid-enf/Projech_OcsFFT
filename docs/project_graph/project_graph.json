@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 927,
       "text_files": 917,
-      "lines": 489784,
+      "lines": 489785,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -2087,7 +2087,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 632,
-        "cs_lines": 271489,
+        "cs_lines": 271490,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -3937,7 +3937,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Fft/SpectrumAnalyzer.cs",
-            "lines": 910,
+            "lines": 911,
             "namespace": "Enf.OcsFFT.Core.Fft",
             "public_types": [
               "AmplitudeUnit",
@@ -12519,7 +12519,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 632,
-        "cs_lines": 271489,
+        "cs_lines": 271490,
         "lang_version": [
           "latest"
         ],
@@ -12695,7 +12695,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Fft",
         "files": 28,
-        "lines": 10421,
+        "lines": 10422,
         "public_types": 82
       },
       {
@@ -13965,5 +13965,5 @@
     "nodes": 158,
     "edges": 171
   },
-  "content_hash": "bac6443c4c748853582762a071088e4e2a62891cdd768970fd5384b965c455c0"
+  "content_hash": "f723bab3d2b0f506e9ebce07c26dcc11c1d287fd7fcdfae27940a63afb167571"
 }
