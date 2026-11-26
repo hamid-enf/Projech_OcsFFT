@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 927,
       "text_files": 917,
-      "lines": 490174,
+      "lines": 490175,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -194,14 +194,14 @@
     {
       "id": "docs",
       "label": "Engineering documentation",
-      "files": 441,
-      "text_files": 424,
-      "lines": 116147,
+      "files": 442,
+      "text_files": 425,
+      "lines": 116353,
       "lines_excluded_self": 10,
       "top_extensions": [
         {
           "ext": "md",
-          "files": 367
+          "files": 368
         },
         {
           "ext": "log",
@@ -306,7 +306,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 126,
-        "cs_lines": 143930,
+        "cs_lines": 143923,
         "xaml_files": 54,
         "xaml_lines": 21496,
         "namespaces": [
@@ -1065,7 +1065,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/MeasurementSuiteWindow.xaml.cs",
-            "lines": 2640,
+            "lines": 2633,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "MeasurementSuiteWindow"
@@ -2087,7 +2087,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 632,
-        "cs_lines": 271501,
+        "cs_lines": 271509,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -7410,7 +7410,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/MeasurementSuite.cs",
-            "lines": 875,
+            "lines": 886,
             "namespace": "Enf.OcsFFT.Core.Signals",
             "public_types": [
               "MeasurementDemo",
@@ -7424,7 +7424,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/MixedCapture.cs",
-            "lines": 941,
+            "lines": 936,
             "namespace": "Enf.OcsFFT.Core.Signals",
             "public_types": [
               "MixedCapture",
@@ -7500,7 +7500,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/MsoMathEngine.cs",
-            "lines": 859,
+            "lines": 861,
             "namespace": "Enf.OcsFFT.Core.Signals",
             "public_types": [
               "GridProvenance",
@@ -11719,7 +11719,7 @@
     ]
   },
   "docs": {
-    "total": 441,
+    "total": 442,
     "families": {
       "ledgers": [
         "docs/OPTIMIZATION_LEDGER.md",
@@ -12474,7 +12474,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 126,
-        "cs_lines": 143930,
+        "cs_lines": 143923,
         "lang_version": [
           "latest"
         ],
@@ -12519,7 +12519,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 632,
-        "cs_lines": 271501,
+        "cs_lines": 271509,
         "lang_version": [
           "latest"
         ],
@@ -12767,7 +12767,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Signals",
         "files": 218,
-        "lines": 96692,
+        "lines": 96700,
         "public_types": 736
       },
       {
@@ -12847,7 +12847,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 75,
-        "lines": 117599,
+        "lines": 117592,
         "public_types": 85
       },
       {
@@ -13961,9 +13961,9 @@
     ]
   },
   "totals": {
-    "tracked_files": 4186,
+    "tracked_files": 4187,
     "nodes": 158,
     "edges": 171
   },
-  "content_hash": "15a41608c527f0ec230b5d94356bcc87fb96510db9b3eea9b284d6879d602cb6"
+  "content_hash": "dec84b5669ba91feef3e0eadc8d4016df3cd1b5fa52de6a8946f01057fb3f77a"
 }

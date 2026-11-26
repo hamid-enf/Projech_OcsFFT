@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (126 files, 143,930 lines)
+### OcsFFT.App (126 files, 143,923 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -102,7 +102,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/LogicAnalyzerWindow.FrozenGuides.cs | 300 | LogicAnalyzerWindow |
 | OcsFFT.App/Views/LogicAnalyzerWindow.NativePreview.cs | 89 | LogicAnalyzerWindow |
 | OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs | 12,500 | DecodeRowItem, LogicAnalyzerWindow |
-| OcsFFT.App/Views/MeasurementSuiteWindow.xaml.cs | 2,640 | MeasurementSuiteWindow |
+| OcsFFT.App/Views/MeasurementSuiteWindow.xaml.cs | 2,633 | MeasurementSuiteWindow |
 | OcsFFT.App/Views/MixedSignalWindow.NativeTime.cs | 100 | MixedSignalWindow |
 | OcsFFT.App/Views/MixedSignalWindow.xaml.cs | 3,949 | MixedSignalWindow |
 | OcsFFT.App/Views/ModulationAnalyzerWindow.xaml.cs | 436 | ModulationAnalyzerWindow |
@@ -217,7 +217,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (632 files, 271,501 lines)
+### OcsFFT.Core (632 files, 271,509 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -735,15 +735,15 @@ here it is not tracked by git.
 | OcsFFT.Core/Signals/MaskLibrary.cs | 351 | MaskLibrary, MaskRunStats |
 | OcsFFT.Core/Signals/MathEngine.cs | 1,004 | MathEngine |
 | OcsFFT.Core/Signals/MeasurementMath.cs | 811 | MeasurementMath, MeasurementStats |
-| OcsFFT.Core/Signals/MeasurementSuite.cs | 875 | MeasurementDemo, MeasurementLog, MeasurementLogEntry, ThresholdMath, ThresholdSet, TrendSeries, ... |
-| OcsFFT.Core/Signals/MixedCapture.cs | 941 | MixedCapture, MixedCorrelationMath, MixedCorrelationReport, MixedDemo, MixedViewMath |
+| OcsFFT.Core/Signals/MeasurementSuite.cs | 886 | MeasurementDemo, MeasurementLog, MeasurementLogEntry, ThresholdMath, ThresholdSet, TrendSeries, ... |
+| OcsFFT.Core/Signals/MixedCapture.cs | 936 | MixedCapture, MixedCorrelationMath, MixedCorrelationReport, MixedDemo, MixedViewMath |
 | OcsFFT.Core/Signals/ModernControlAndCircuitsEngine.cs | 1,376 | AecDoubleTalkResult, BispectrumResult, CircuitFaultKind, CompressedSensingResult, DiodeRectifierResult, FpgaResourceEstimate, ... |
 | OcsFFT.Core/Signals/ModulatedSignal.cs | 335 | ModulatedSignal, ModulationMode |
 | OcsFFT.Core/Signals/ModulationMath.cs | 471 | ModulationMath, ModulationResult |
 | OcsFFT.Core/Signals/MsoDepthPlanner.cs | 207 | MsoDepthPlanner |
 | OcsFFT.Core/Signals/MsoExportGuard.cs | 26 | MsoExportGuard |
 | OcsFFT.Core/Signals/MsoLiveAlignmentGuard.cs | 120 | MsoLiveAlignmentGuard |
-| OcsFFT.Core/Signals/MsoMathEngine.cs | 859 | GridProvenance, MsoMathEngine, MsoMathImpact, MsoMathOp, MsoMathResult, MsoMathUnit |
+| OcsFFT.Core/Signals/MsoMathEngine.cs | 861 | GridProvenance, MsoMathEngine, MsoMathImpact, MsoMathOp, MsoMathResult, MsoMathUnit |
 | OcsFFT.Core/Signals/MsoOutputSpanPlanner.cs | 57 | MsoOutputSpanPlanner |
 | OcsFFT.Core/Signals/MsoSignalPeeler.cs | 4,012 | LockQuality, MsoPeelerMode, MsoPeelerRequest, MsoPeelerResult, MsoSignalPeeler |
 | OcsFFT.Core/Signals/MsoSnapshotTelemetry.cs | 151 | MsoSnapshotCounters, MsoSnapshotStamp, MsoSnapshotTelemetry, MsoViewFreshness |
@@ -987,7 +987,7 @@ Its documentation set:
 
 ## 4. Documentation
 
-441 files under `docs/`.
+442 files under `docs/`.
 
 ### ledgers
 

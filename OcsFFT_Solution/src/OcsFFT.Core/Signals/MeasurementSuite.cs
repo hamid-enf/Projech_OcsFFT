@@ -64,6 +64,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text;
 
 namespace Enf.OcsFFT.Core.Signals
@@ -368,9 +369,14 @@ namespace Enf.OcsFFT.Core.Signals
             return found;
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private static double Interpolated(double[] x, int i, double level)
         {
-            return (i - 1) + (level - x[i - 1]) / (x[i] - x[i - 1]);
+            double denom = x[i] - x[i - 1];
+            // Guard tiny denominator: level is guaranteed between the two samples by the caller,
+            // but floating noise can make it near-zero. Clamp to avoid NaN spike.
+            if (Math.Abs(denom) < 1e-30) return i - 0.5;
+            return (i - 1) + (level - x[i - 1]) / denom;
         }
     }
 
@@ -435,24 +441,33 @@ namespace Enf.OcsFFT.Core.Signals
         public static WaveHistogram Build(double[] values, int binCount)
         {
             if (values == null || values.Length == 0)
-            {
                 throw new ArgumentException("The histogram needs at least one value.");
-            }
+            return Build(values, 0, values.Length, binCount);
+        }
+
+        /// <summary>Build from a slice values[offset..offset+length-1] without allocating a copy.
+        /// Hot path for gated histograms (up to 4M samples on 250ms live timer) — avoids 32 MB slice copy.</summary>
+        public static WaveHistogram Build(double[] values, int offset, int length, int binCount)
+        {
+            if (values == null) throw new ArgumentException("The histogram needs at least one value.");
+            if (offset < 0 || length <= 0 || offset + length > values.Length)
+                throw new ArgumentException("Histogram slice is outside the array.");
             if (binCount < 2)
             {
                 throw new ArgumentException("The histogram needs at least 2 bins (1 bin is not a distribution).");
             }
             double low = double.PositiveInfinity;
             double high = double.NegativeInfinity;
-            for (int i = 0; i < values.Length; i++)
+            for (int i = offset; i < offset + length; i++)
             {
-                if (double.IsNaN(values[i]) || double.IsInfinity(values[i]))
+                double v = values[i];
+                if (double.IsNaN(v) || double.IsInfinity(v))
                 {
                     throw new ArgumentException("Every histogram value must be a finite number (index "
-                        + i.ToString(CultureInfo.InvariantCulture) + ").");
+                        + (i - offset).ToString(CultureInfo.InvariantCulture) + ").");
                 }
-                if (values[i] < low) low = values[i];
-                if (values[i] > high) high = values[i];
+                if (v < low) low = v;
+                if (v > high) high = v;
             }
             var histogram = new WaveHistogram();
             histogram.BinCount = binCount;
@@ -467,7 +482,7 @@ namespace Enf.OcsFFT.Core.Signals
                 throw new ArgumentException("The histogram range cannot be represented at this bin count.");
             histogram.BinWidth = width;
             histogram.Counts = new long[binCount];
-            for (int i = 0; i < values.Length; i++)
+            for (int i = offset; i < offset + length; i++)
             {
                 int k;
                 if (flat)
@@ -517,11 +532,11 @@ namespace Enf.OcsFFT.Core.Signals
             histogram.StdDev = Math.Sqrt(binVariance / total) * span;
 
             double sampleMean = 0.0, sampleM2 = 0.0;
-            for (int i = 0; i < values.Length; i++)
+            for (int i = offset, w = 0; i < offset + length; i++, w++)
             {
                 double normalized = (values[i] - low) / span;
                 double delta = normalized - sampleMean;
-                sampleMean += delta / (i + 1);
+                sampleMean += delta / (w + 1);
                 sampleM2 += delta * (normalized - sampleMean);
             }
             histogram.SampleMean = low + sampleMean * span;
@@ -792,59 +807,55 @@ namespace Enf.OcsFFT.Core.Signals
         public static TrendSeries Build(IList<DeepCycle> cycles, string metric)
         {
             if (cycles == null || cycles.Count == 0)
-            {
                 throw new ArgumentException("The cycle list is empty.");
-            }
             if (!IsValidMetric(metric))
-            {
                 throw new ArgumentException("Unknown metric '" + (metric ?? "")
                     + "' - period, frequency, duty, rise, fall, vpp, mean or rms.");
-            }
-            var values = new List<double>();
-            var indices = new List<int>();
-            for (int i = 0; i < cycles.Count; i++)
+            // Pre-allocate exact capacity to avoid List growth; single allocation per call
+            // is the live-trend hot path (up to ~500k cycles at 1M samples / 2-sample period).
+            int n = cycles.Count;
+            var tmpVals = new double[n];
+            var tmpIdx = new int[n];
+            int kept = 0;
+            for (int i = 0; i < n; i++)
             {
                 double? raw = MetricOf(cycles[i], metric);
-                if (raw == null || double.IsNaN(raw.Value)
-                    || double.IsInfinity(raw.Value))
-                {
-                    continue;   // an honest absence — skipped, counted
-                }
-                values.Add(raw.Value);
-                indices.Add(i);
+                if (raw == null || double.IsNaN(raw.Value) || double.IsInfinity(raw.Value))
+                    continue;
+                tmpVals[kept] = raw.Value;
+                tmpIdx[kept] = i;
+                kept++;
             }
-            if (values.Count == 0)
+            if (kept == 0)
+                throw new ArgumentException("No cycle has a finite '" + metric + "' value - the trend is empty.");
+            var values = new double[kept];
+            var indices = new int[kept];
+            Array.Copy(tmpVals, 0, values, 0, kept);
+            Array.Copy(tmpIdx, 0, indices, 0, kept);
+            // Single-pass Welford for mean/variance + min/max (population σ, same as before)
+            double min = values[0], max = values[0];
+            double mean = 0.0, m2 = 0.0;
+            for (int i = 0; i < kept; i++)
             {
-                throw new ArgumentException("No cycle has a finite '"
-                    + metric + "' value - the trend is empty.");
+                double v = values[i];
+                if (v < min) min = v;
+                if (v > max) max = v;
+                double delta = v - mean;
+                mean += delta / (i + 1);
+                m2 += delta * (v - mean);
             }
-            var series = new TrendSeries
+            double variance = kept > 0 ? m2 / kept : 0.0;
+            return new TrendSeries
             {
-                Values = values.ToArray(),
-                CycleIndices = indices.ToArray(),
-                SkippedCount = cycles.Count - values.Count,
-                Count = values.Count
+                Values = values,
+                CycleIndices = indices,
+                SkippedCount = n - kept,
+                Count = kept,
+                Min = min,
+                Max = max,
+                Mean = mean,
+                StdDev = Math.Sqrt(Math.Max(0.0, variance))
             };
-            double min = values[0], max = values[0], sum = 0;
-            for (int i = 0; i < values.Count; i++)
-            {
-                if (values[i] < min) min = values[i];
-                if (values[i] > max) max = values[i];
-                sum += values[i];
-            }
-            double mean = sum / values.Count;
-            double variance = 0;
-            for (int i = 0; i < values.Count; i++)
-            {
-                double d = values[i] - mean;
-                variance += d * d;
-            }
-            variance /= values.Count;
-            series.Min = min;
-            series.Max = max;
-            series.Mean = mean;
-            series.StdDev = Math.Sqrt(variance);
-            return series;
         }
 
         private static bool IsValidMetric(string metric)

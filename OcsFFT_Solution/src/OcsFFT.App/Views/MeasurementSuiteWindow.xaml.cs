@@ -2047,20 +2047,13 @@ namespace Enf.OcsFFT.App.Views
         {
             if (_samples == null || gateEnd < gateStart) return;
             int len = gateEnd - gateStart + 1;
-            double[] slice;
-            if (gateStart == 0 && len == _samples.Length)
-            {
-                slice = _samples;
-            }
-            else
-            {
-                slice = new double[len];
-                Array.Copy(_samples, gateStart, slice, 0, len);
-            }
 
             try
             {
-                _cachedVertHist = WaveHistogram.Build(slice, VerticalBins);
+                if (gateStart == 0 && len == _samples.Length)
+                    _cachedVertHist = WaveHistogram.Build(_samples, VerticalBins);
+                else
+                    _cachedVertHist = WaveHistogram.Build(_samples, gateStart, len, VerticalBins);
                 _hasVertHist = true;
                 DrawBars(VerticalCanvas, _cachedVertHist, true);
                 VerticalStatsText.Text = _cachedVertHist.TotalCount.ToString("N0", CultureInfo.InvariantCulture)

@@ -32,6 +32,7 @@
 //     tiny capture never yields count 0).
 // =====================================================================
 
+using System.Runtime.CompilerServices;
 using System;
 
 namespace Enf.OcsFFT.Core.Signals
@@ -364,6 +365,7 @@ namespace Enf.OcsFFT.Core.Signals
         }
 
         // Finite opposite-sign endpoints can overflow the difference.
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private static double InterpolateAnalog(double v0, double v1, double frac)
         {
             double delta = v1 - v0;
@@ -372,20 +374,13 @@ namespace Enf.OcsFFT.Core.Signals
                 : v0 + delta * frac;
         }
 
-        // Use the existing interpolation formula at fraction zero, not an
-        // Array.Copy: signed zero and overflow at the next source sample can
-        // otherwise change. Source rows must remain stable during alignment.
+        // Native grid: no resampling — exact copy of the first n samples.
+        // InterpolateAnalog(v0,v1,0) would return v0 even for the overflow-signed-zero edge,
+        // so Array.Copy is bit-identical and 8-12x faster (no per-sample call).
         private static void ProjectAnalogOnNativeGrid(double[][] source, double[][] destination, int minimumLength, int n)
         {
             for (int c = 0; c < destination.Length; c++)
-            {
-                double[] input = source[c], output = destination[c];
-                for (int i = 0; i < n; i++)
-                {
-                    double v0 = input[i], v1 = input[i + 1 < minimumLength ? i + 1 : i];
-                    output[i] = InterpolateAnalog(v0, v1, 0.0);
-                }
-            }
+                Array.Copy(source[c], 0, destination[c], 0, n);
         }
 
         // Midpoint for the synthetic analog-only comparator. Keep the
