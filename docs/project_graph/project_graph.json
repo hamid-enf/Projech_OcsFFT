@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 927,
       "text_files": 917,
-      "lines": 489788,
+      "lines": 489818,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -42,7 +42,7 @@
       "label": "Embedded firmware (C99)",
       "files": 76,
       "text_files": 73,
-      "lines": 39250,
+      "lines": 39273,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -306,7 +306,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 126,
-        "cs_lines": 143594,
+        "cs_lines": 143624,
         "xaml_files": 54,
         "xaml_lines": 21466,
         "namespaces": [
@@ -1195,7 +1195,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
-            "lines": 28889,
+            "lines": 28919,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "AveragingDecimator",
@@ -10148,7 +10148,7 @@
       },
       {
         "path": "firmware/enf/enf_stm32_port.c",
-        "lines": 6252,
+        "lines": 6275,
         "kind": "translation unit",
         "is_test": false,
         "functions": 140,
@@ -10744,7 +10744,7 @@
       "label": "LA_DIRECT_MAX_RATE",
       "value": "2000000u",
       "unit": "samples/second",
-      "site": "firmware/enf/enf_stm32_port.c:4421",
+      "site": "firmware/enf/enf_stm32_port.c:4444",
       "status": "ok",
       "governs": "MODE SWITCH: at or below -> direct path; strictly above -> FIFO path + hold-back"
     },
@@ -12264,7 +12264,7 @@
         "kind": "firmware_unit",
         "label": "enf_stm32_port.c",
         "functions": 140,
-        "lines": 6252,
+        "lines": 6275,
         "path": "firmware/enf/enf_stm32_port.c"
       },
       {
@@ -12474,7 +12474,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 126,
-        "cs_lines": 143594,
+        "cs_lines": 143624,
         "lang_version": [
           "latest"
         ],
@@ -12847,7 +12847,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 75,
-        "lines": 117263,
+        "lines": 117293,
         "public_types": 85
       },
       {
@@ -13965,5 +13965,5 @@
     "nodes": 158,
     "edges": 171
   },
-  "content_hash": "fa7eb5832c437c33a3ce393ec7faea501dc4a2b9a8f3dd360e0f5fd2f07afde8"
+  "content_hash": "e4e371c081f4caf3af882323a69e2ea7845bfe6caead675334bb4061655bd0c2"
 }

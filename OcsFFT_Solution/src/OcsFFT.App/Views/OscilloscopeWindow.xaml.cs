@@ -4328,9 +4328,25 @@ namespace Enf.OcsFFT.App.Views
             byte xferMode = SelectedTransferMode();
             ushort xferK = xferMode == Enf.OcsFFT.Transport.EnfProtocol.TmRaw
                 ? (ushort)1 : SelectedTransferK();
-            return Enf.OcsFFT.Transport.EnfStreamLimits.MaxStartSampleRateHz(
+            // P3-03 (2026-11-27, 3ch X-sync + link-budget honesty):
+            // theory is 10 MB/s, measured is 6.2 MB/s (Report2), sender tops
+            // ~2.4M samples/s aggregate (3×1M dropped, 2×1M shipped). For nch>=2
+            // the measured link is the honest ceiling; for nch==3 the 9.18 MB/s
+            // wire for 3×3M must refuse though <10M. Keep theory as fallback
+            // when board advertises faster link via Tag 0x49.
+            long linkBudget = ActiveTransportLinkBudgetBps();
+            long measuredLinkBudget = 6200000L; // Report2 measured 6.2 MB/s on 100Mbit
+            long effectiveLinkBudget = Math.Min(linkBudget, measuredLinkBudget);
+            double linkCapped = Enf.OcsFFT.Transport.EnfStreamLimits.MaxStartSampleRateHz(
                 channelCount, adcCeiling, xferMode, xferK, bits, packedRaw,
-                ActiveTransportLinkBudgetBps());
+                effectiveLinkBudget);
+            // Sender aggregate ceiling ~2.4M samples/s (board TX queue, not link).
+            // Expressed per-channel so 3×1M (3M agg) correctly caps to 800k/ch.
+            const double senderAggSamplesPerSecond = 2400000.0;
+            double senderPerCh = senderAggSamplesPerSecond / Math.Max(1, channelCount);
+            // The final ceiling is the MIN of all three real limits.
+            double ceiling = Math.Min(adcCeiling, Math.Min(linkCapped, senderPerCh));
+            return ceiling;
         }
 
         private void OnPackedRawChanged(object sender, RoutedEventArgs e)
@@ -10917,9 +10933,14 @@ namespace Enf.OcsFFT.App.Views
                         int guardSmp = AdcSampleTimeX10();
                         double guardSilicon = AdcSampleTimeTable.MaxRateHz(guardSmp, guardBits);
                         long guardLink = ActiveTransportLinkBudgetBps();
-                        double guardLinkRate = Enf.OcsFFT.Transport.EnfStreamLimits.MaxStartSampleRateHz(
+                        // P3-03 X-sync: use measured 6.2 MB/s and sender 2.4M agg as honest ceilings
+                        long guardEffectiveLink = Math.Min(guardLink, 6200000L);
+                        double guardLinkCapped = Enf.OcsFFT.Transport.EnfStreamLimits.MaxStartSampleRateHz(
                             enfChannels.Count, guardSilicon, xferMode, xferK,
-                            guardBits, packedRawPref, guardLink);
+                            guardBits, packedRawPref, guardEffectiveLink);
+                        const double senderAgg = 2400000.0;
+                        double guardSenderPerCh = senderAgg / Math.Max(1, enfChannels.Count);
+                        double guardLinkRate = Math.Min(guardLinkCapped, guardSenderPerCh);
                         if (fs > guardLinkRate)
                         {
                             // WHICH WALL IS BINDING must be decided from the
@@ -10947,9 +10968,12 @@ namespace Enf.OcsFFT.App.Views
                             // ever reach it, and it converts exactly.
                             double guardWire = Enf.OcsFFT.Transport.EnfStreamLimits
                                 .MaxStartSampleRateHz(enfChannels.Count, 1.0e15,
-                                    xferMode, xferK, guardBits, packedRawPref, guardLink);
+                                    xferMode, xferK, guardBits, packedRawPref, guardEffectiveLink);
                             bool siliconBinds = guardSilicon <= guardWire;
-                            double wall = siliconBinds ? guardSilicon : guardWire;
+                            // P3-03: sender 2.4M agg also caps; if it is tighter than link, it is the wall
+                            double wallLink = Math.Min(guardWire, guardSenderPerCh);
+                            double wall = siliconBinds ? Math.Min(guardSilicon, wallLink) : wallLink;
+                            bool senderBinds = !siliconBinds && guardSenderPerCh < guardWire;
                             error = "ENF board: refused before START. "
                                 + enfChannels.Count.ToString(CultureInfo.InvariantCulture)
                                 + " channel(s) at " + FormatRate(fs) + "S/s with "
@@ -10969,15 +10993,21 @@ namespace Enf.OcsFFT.App.Views
                                             .ToString("0.###", CultureInfo.InvariantCulture)
                                         + " MHz kernel. A shorter SMP rung or a lower "
                                         + "resolution is the only way up."
-                                    : "The transport link is the wall: this stream would "
-                                        + "need " + (Enf.OcsFFT.Transport.EnfStreamLimits
-                                            .StreamAggregateBytesPerSecond(fs, enfChannels.Count,
-                                                xferMode, xferK, guardBits, packedRawPref) / 1e6)
-                                            .ToString("0.##", CultureInfo.InvariantCulture)
-                                        + " MB/s against a "
-                                        + (guardLink / 1e6).ToString("0.##", CultureInfo.InvariantCulture)
-                                        + " MB/s budget. One channel, 8-bit / Packed RAW, or "
-                                        + "XFER decimation is the way up.")
+                                    : senderBinds
+                                        ? "The board TX queue is the wall: ~2.4M samples/s aggregate ("
+                                            + FormatRate(guardSenderPerCh) + "S/s per ch for "
+                                            + enfChannels.Count + " ch). Lower per-ch rate or use XFER decimation."
+                                        : "The transport link is the wall: this stream would "
+                                            + "need " + (Enf.OcsFFT.Transport.EnfStreamLimits
+                                                .StreamAggregateBytesPerSecond(fs, enfChannels.Count,
+                                                    xferMode, xferK, guardBits, packedRawPref) / 1e6)
+                                                .ToString("0.##", CultureInfo.InvariantCulture)
+                                            + " MB/s against a "
+                                            + (guardEffectiveLink / 1e6).ToString("0.##", CultureInfo.InvariantCulture)
+                                            + " MB/s budget (measured 6.2 on 100Mbit, theory "
+                                            + (guardLink / 1e6).ToString("0.##", CultureInfo.InvariantCulture)
+                                            + "). One channel, 8-bit / Packed RAW, or "
+                                            + "XFER decimation is the way up.")
                                 + "  The dial was NOT lowered for you: pick a rate at or "
                                 + "below " + FormatRate(wall) + "S/s and run again.";
                             return false;

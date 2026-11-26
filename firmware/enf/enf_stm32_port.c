@@ -748,6 +748,18 @@ static void port_engine_set_pacing(void *ctx, uint8_t shared_tim6)
 {
     (void)ctx;
     adc_shared_tim6 = (shared_tim6 != 0u) ? 1u : 0u;
+    /* P3-03 (2026-11-27, 3ch X-sync): multi-channel must share TIM6.
+     * A caller that asks for 2 or 3 channels with Independent timers would
+     * re-introduce the 0.012-sample jitter + PA3 SLOW skew that caused the
+     * X-axis drift fixed by Stop/Run. The host always sends shared_tim6=1
+     * for nch>=2; enforce it here rather than silently running skewed. */
+    if (adc_shared_tim6 == 0u && (adc_ch_mask & (uint8_t)(adc_ch_mask - 1u)) != 0u) {
+        /* Do not fail here — port_engine_start will refuse with
+         * ENF_ADC_START_SHARED_START and the finals will name the mask.
+         * This early store just makes the invariant visible to debuggers. */
+        ENF_DIAG("DBG adc: pacing mismatch — mask 0x%02X with Independent timers; start will refuse (R185)\n",
+                 (unsigned)adc_ch_mask);
+    }
 }
 
 static void port_engine_set_channels(void *ctx, uint8_t channel_mask)
@@ -1659,6 +1671,17 @@ static int port_engine_start(void *ctx, uint32_t rate, uint8_t resolution,
     if (mask == 0u) {
         return adc_start_fail(ENF_ADC_START_RATE, -1, resolution, 0xFFu,
                               UINT32_MAX, UINT32_MAX);
+    }
+    /* P3-03 (2026-11-27, 3ch X-sync): multi-channel MUST be Shared TIM6.
+     * Independent TIM3/TIM8/TIM6 re-introduces the inter-channel jitter that
+     * caused the X-axis drift (same-freq same-phase → fake phase, fixed by
+     * Stop/Run). Refuse early with a named fault so the host can show
+     * "need Shared TIM6 for 2/3ch" instead of a silent skew. */
+    if (mask != 0u && (mask & (uint8_t)(mask - 1u)) != 0u && adc_shared_tim6 == 0u) {
+        ENF_DIAG("DBG adc: REFUSED mask 0x%02X with Independent timers — need Shared TIM6_TRGO for 2/3ch (R185, X-sync)\n",
+                 (unsigned)mask);
+        return adc_start_fail(ENF_ADC_START_SHARED_START, -1, resolution, 0xFFu,
+                              (uint32_t)mask, (uint32_t)adc_shared_tim6);
     }
     /* the window is real silicon, not a wish: the 16-bit ARR floor and
      * the timer kernel ceiling; per-resolution silicon rate limit is
