@@ -1331,7 +1331,7 @@
                             </UniformGrid>
                             <Button x:Name="SendBothSyncDacButton" Content="&#9889; Upload Both (PA4 + PA5) &amp; Phase-Sync"
                                     Height="29" Margin="0,5,0,0" Click="OnSendBothBoardDac" FontWeight="SemiBold"
-                                    ToolTip="Upload AO1 → PA4 and AO2 → PA5, then phase-align TIM6 &amp; TIM7 simultaneously (SET_DAC_SYNC)." />
+                                    ToolTip="Upload AO1 → PA4 and AO2 → PA5, then restart both tables; timers start back-to-back, not hardware-simultaneously. Physical phase and residual skew are not measured." />
                             <UniformGrid Columns="2" Margin="0,5,0,0">
                                 <Button x:Name="StopAo1DacButton" Content="&#9632; Stop PA4" Height="26" Margin="0,0,3,0"
                                         Click="OnStopAo1BoardDac" ToolTip="Stop STM32H743 DAC1 (PA4)." />

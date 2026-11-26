@@ -447,7 +447,7 @@
                             <Button Grid.Row="2" Grid.Column="2" x:Name="StopDacBButton" Content="■ Stop B" MinHeight="26" Click="OnStopDacB"
                                     ToolTip="Park DAC channel B (PA5)." />
                             <Button Grid.Row="4" Grid.Column="0" Grid.ColumnSpan="3" x:Name="SyncDacButton" Content="↺ Sync both" MinHeight="26" Click="OnSyncDac"
-                                    ToolTip="Phase-sync: restart BOTH playing channels from sample 0 at one instant (each Send started its own timer, so A and B otherwise sit at an arbitrary phase). A stopped channel is never started by this. Different frequencies share only the start instant — each keeps its own period. (R118: needs firmware with the SYNC verb; an older flash refuses honestly.)" />
+                                    ToolTip="Restart BOTH playing tables from sample 0, then enable the two timers back-to-back (not hardware-simultaneously). Physical phase and residual skew are not measured. A stopped channel is never started. Different frequencies keep their own periods. Needs firmware with the SYNC verb." />
                             <CheckBox Grid.Row="6" Grid.Column="0" Grid.ColumnSpan="3"
                                       x:Name="BoardDacBufferCheck" IsChecked="True"
                                       VerticalAlignment="Center" Margin="0,2,0,0"

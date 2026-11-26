@@ -4624,7 +4624,7 @@ namespace Enf.OcsFFT.App.Views
                     if (plan1 != null && plan2 != null)
                     {
                         int syncMask = board.SetDacSync();
-                        parts.Add("SYNC mask=" + syncMask + " (phase-aligned @ sample 0)");
+                        parts.Add("SYNC mask=" + syncMask + " (tables reset; timers enabled back-to-back, physical phase not measured)");
                     }
                     verdict = "Board DAC ACK (" + bufferLabel + "; PA4/PA5 voltage NOT measured): "
                         + string.Join("  |  ", parts.ToArray());

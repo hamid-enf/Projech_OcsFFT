@@ -42796,6 +42796,30 @@ steps:
                 && ScopePhaseDifference.SnapshotSamples(1000000, 100000, 10000, 65536) == 65536
                 && ScopePhaseDifference.SnapshotSamples(fs, f, f, 65536) < 65536,
                 "phase worker snapshot uses bounded 64-cycle windows at valid rates and retains full depth when hints are missing or invalid");
+            // Board report regime: 3 MS/s, 100 kHz, two samples on one
+            // synthetic shared grid. Tests the fitter, not ADC alignment or
+            // the UI's separate provenance/continuity gates.
+            double[] fastA = new double[4096], fastB = new double[4096];
+            for (int i = 0; i < fastA.Length; i++)
+            {
+                double angle = 2.0 * Math.PI * 100000.0 * i / 3000000.0;
+                fastA[i] = 1.65 + Math.Cos(angle + Math.PI / 4.0);
+                fastB[i] = 1.65 + Math.Cos(angle);
+            }
+            ScopePhaseDifference.Result fastPhase = ScopePhaseDifference.EstimateAuto(
+                fastA, fastB, 3000000.0, 100000.0, 100000.0);
+            SelfTest.Check(fastPhase.Valid && Math.Abs(fastPhase.Degrees - 45.0) < 0.5,
+                "3 MS/s paired 100 kHz synthetic sinusoids yield the expected relative phase");
+            for (int i = 0; i < fastA.Length; i++)
+                fastA[i] = 1.65 + Math.Cos(2.0 * Math.PI * 100000.0 * (i - 1) / 3000000.0);
+            ScopePhaseDifference.Result oneSampleLate = ScopePhaseDifference.EstimateAuto(
+                fastA, fastB, 3000000.0, 100000.0, 100000.0);
+            SelfTest.Check(oneSampleLate.Valid && Math.Abs(oneSampleLate.Degrees + 12.0) < 0.5,
+                "at 3 MS/s a one-sample 100 kHz delay is -12 degrees, not a zero-phase pair");
+            fastA[fastA.Length - 16] = double.NaN;
+            SelfTest.Check(!ScopePhaseDifference.EstimateAuto(fastA, fastB,
+                3000000.0, 100000.0, 100000.0).Valid,
+                "3 MS/s phase refuses an insufficient gap-free paired tail");
             var nyquistA = new double[512]; var nyquistB = new double[512];
             for (int i = 0; i < nyquistA.Length; i++)
             {
