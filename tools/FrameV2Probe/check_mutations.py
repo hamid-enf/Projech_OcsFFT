@@ -27,6 +27,11 @@ mutants = [
     ('ignore overlapping G', 'FrameContinuityV2.cs', 'frame.FirstSample < _nextSample ||', 'false ||'),
     ('ignore rate change', 'FrameContinuityV2.cs', 'frame.RateNumerator != _rateNum || frame.RateDenominator != _rateDen', 'false'),
     ('EOF falsely means finished', 'FrameContinuityV2.cs', 'public bool Finished { get { return _finished; } }', 'public bool Finished { get { return true; } }'),
+    ('reuse a pinned slot', 'RawSegmentStoreV2.cs', 'Interlocked.CompareExchange(ref slot.State, -1, 0) != 0', 'false'),
+    ('return wrong retained sequence', 'RawSegmentStoreV2.cs', '!slot.Valid || slot.Frame.Sequence != sequence', '!slot.Valid'),
+    ('lose partial-block squares', 'RawBlockReducerV2.cs', 'squares+=(ulong)((long)value*value)', 'squares+=0'),
+    ('lose cursor unavailable accounting', 'RawConsumerCursorV2.cs', 'UnavailableGridSamples+=unavailable;', 'UnavailableGridSamples+=0;'),
+    ('pretend pinned frame published', 'RawFramePipelineV2.cs', 'if (result == SegmentPublishResult.Pinned) return RawPipelineStepV2.Backpressured;', 'if (result == SegmentPublishResult.Pinned) return RawPipelineStepV2.Published;'),
 ]
 with tempfile.TemporaryDirectory(prefix='enf-v2-mutants-') as d:
     temp=Path(d)
@@ -39,9 +44,9 @@ with tempfile.TemporaryDirectory(prefix='enf-v2-mutants-') as d:
                 text=text.replace(old,new,1)
             file=temp/original.name; file.write_text(text); files.append(str(file))
         exe=temp/'probe.dll'
-        command=[str(a.dotnet),str(a.csc),'-nologo','-nostdlib+','-langversion:7.3','-target:exe','-out:'+str(exe)]
+        command=[str(a.dotnet),str(a.csc),'-nologo','-nostdlib+','-unsafe','-langversion:7.3','-target:exe','-out:'+str(exe)]
         command += ['-r:'+str(r) for r in refs if r.name != 'mscorlib.dll']
-        command += files+[str(probe)]
+        command += files+[str(probe),str(root/'tools/FrameV2Probe/NativeMemoryNet31Shim.cs.txt'),str(root/'tools/FrameV2Probe/PyramidDependenciesNet31Shim.cs.txt'),str(root/'OcsFFT_Solution/src/OcsFFT.Core/Acquisition/SimdEnvelopePyramid.cs')]
         subprocess.run(command,check=True,cwd=root,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
         (temp/'probe.runtimeconfig.json').write_text(json.dumps({'runtimeOptions':{'tfm':'netcoreapp3.1',
             'framework':{'name':'Microsoft.NETCore.App','version':'3.1.2'}}}))

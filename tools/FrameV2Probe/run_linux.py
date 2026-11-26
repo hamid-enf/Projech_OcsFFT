@@ -24,9 +24,9 @@ refs = sorted(a.runtime_dir.glob('*.dll'))
 if not refs: p.error('no runtime references')
 exe = out / 'FrameV2Probe.dll'
 sources = sorted((root / 'OcsFFT_Solution/src/OcsFFT.Core/Acquisition/V2').glob('*.cs'))
-command = [str(a.dotnet), str(a.csc), '-nologo', '-nostdlib+', '-langversion:7.3', '-target:exe', '-out:' + str(exe)]
+command = [str(a.dotnet), str(a.csc), '-nologo', '-nostdlib+', '-unsafe', '-langversion:7.3', '-target:exe', '-out:' + str(exe)]
 command += ['-r:' + str(r) for r in refs if r.name != 'mscorlib.dll']
-command += [str(x) for x in sources] + [str(root / 'tools/FrameV2Probe/Program.cs')]
+command += [str(x) for x in sources] + [str(root / 'tools/FrameV2Probe/Program.cs'), str(root / 'tools/FrameV2Probe/NativeMemoryNet31Shim.cs.txt'), str(root / 'tools/FrameV2Probe/PyramidDependenciesNet31Shim.cs.txt'), str(root / 'OcsFFT_Solution/src/OcsFFT.Core/Acquisition/SimdEnvelopePyramid.cs')]
 subprocess.run(command, cwd=root, check=True)
 (out / 'FrameV2Probe.runtimeconfig.json').write_text(json.dumps({'runtimeOptions': {'tfm':'netcoreapp3.1',
     'framework':{'name':'Microsoft.NETCore.App','version':'3.1.2'}}}))

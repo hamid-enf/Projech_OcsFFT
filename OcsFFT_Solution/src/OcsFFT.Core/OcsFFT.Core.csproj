@@ -7,6 +7,8 @@
     <RootNamespace>Enf.OcsFFT.Core</RootNamespace>
     <AssemblyName>Enf.OcsFFT.Core</AssemblyName>
     <LangVersion>latest</LangVersion>
+    <!-- V2 raw segments use preallocated 64-byte-aligned native memory. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Deterministic>true</Deterministic>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
     <Company>ENF</Company>

@@ -1,0 +1,7 @@
+// Compile the real SIMD pyramid source in the isolated CoreCLR 3.1 smoke test.
+// The real .NET 10 project supplies these types; no shim is compiled into it.
+namespace Enf.OcsFFT.Core.Acquisition
+{
+    public enum SampleCodeFormat { Int8, Int16, Float64 }
+    public sealed class PlanarAcquisitionStore { public const long MaxRetentionSamples = 4294967296L; }
+}

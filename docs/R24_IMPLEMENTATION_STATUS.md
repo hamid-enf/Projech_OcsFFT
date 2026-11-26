@@ -20,6 +20,17 @@ implemented and tested; it is not an acceptance certificate.
 - A portable C firmware header encoder with matching validation, and C-to-C#
   interoperability fixture. This is a helper; it is not connected to the
   current board, timers, DMA, lwIP, protocol handshake or Scope.
+- A bounded 64-byte-aligned unmanaged raw-segment ring with single writer and
+  pinned synchronous readers. An isolated pipeline joins the ordered source,
+  wire ledger and store; if a target slot is pinned it retains one frame and
+  refuses to read another until the caller retries. This is not a guarantee
+  that an external producer cannot overflow upstream. Raw bytes are copied
+  into fixed-size slots; there is no transport-to-segment zero-copy yet.
+- A frame-local 64-sample integer reducer reusing the existing AVX2 kernels
+  with scalar fallback and partial-tail handling. A cursor primitive advances
+  all channels together and reports unavailable grid ranges, without claiming
+  they are all display-only skips. Neither is yet wired to UI, a multilevel
+  pyramid, FFT, trigger or recording.
 - Synthetic tests and negative-control mutation tests; see the contract and
   `tools/FrameV2Probe` for scope and commands. No user acquisition recording
   is created by these tests.
@@ -34,9 +45,9 @@ terminal witness and device overload accounting still need design and actual
 board validation. TCP session negotiation, reconnect, STOP and backpressure are
 not implemented. No DMA or SDRAM ownership changed; Channel0 is reserved by
 the owner and other channels cannot be assumed free. There is no deployed
-zero-copy firmware path, ENFDEEP3, raw unmanaged segmented pool, multicore
-reducer, cursor consumer migration, application capacity benchmark, or SciChart
-startup change in this increment. None of R24's end-to-end acceptance gates
+zero-copy firmware path, ENFDEEP3, a zero-copy producer-to-pool adapter,
+multicore multilevel reducer, cursor consumer migration, application capacity
+benchmark, or SciChart startup change in this increment. None of R24's end-to-end acceptance gates
 has passed and no GS/s performance or losslessness is claimed.
 
 ## Engineering constraints and corrections to R24

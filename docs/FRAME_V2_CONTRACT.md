@@ -3,8 +3,10 @@
 This is a **new, isolated foundation**, not a deployed protocol. Existing Scope,
 ENFS firmware and UDP traffic are unchanged. Never send ENF2 to a legacy peer
 or claim it is negotiated. There is no production START/STOP handshake, UDP
-adapter, TCP connection manager, raw store, reducer, display, recorder, or
-hardware counter integration here yet. Real deployments must negotiate the
+adapter, TCP connection manager, production-integrated store/reducer, display,
+recorder, or hardware counter integration here yet. The isolated native raw
+segment ring, frame-local block reducer and cursor are prototypes, not Scope's
+live path. Real deployments must negotiate the
 version, stream identity, channel/format, first sequence/grid position,
 maximum frame size and terminal-witness semantics before accepting frames.
 
@@ -72,8 +74,17 @@ permanently faulted on a read error or truncation. The returned memory aliases
 that buffer and becomes invalid after the next read. `OrderedFrameIngressV2`
 combines such a source with the ledger and fails closed on continuity errors.
 These are synchronous components suitable for a dedicated reader thread; no
-transport negotiation, cancellation, reconnect or backpressure policy is
-provided. An adapter for UDP must reorder/repair before this ordered boundary,
+transport negotiation, cancellation or reconnect is provided. The isolated
+`RawFramePipelineV2` can hold a single borrowed frame and return backpressure
+while its destination slot is pinned; it cannot stop an ADC, make upstream
+buffers infinite or prove lossless reception. `RawSegmentStoreV2` copies one
+frame into a preallocated native segment, permits one publisher, pins it while
+synchronous visitors read, and explicitly reports pinned/oversize refusals.
+A published slot may be evicted only when unpinned. All operations must finish
+before disposal; a visitor must not dispose the store. Consumer cursors and
+recorders need independent retention/loss accounting. The frame-local SIMD
+reducer does not yet build a persistent multilevel pyramid across frame
+boundaries or schedule work. An adapter for UDP must reorder/repair before this ordered boundary,
 or explicitly record loss; it must not send duplicates into this ledger.
 
 ## Testing
@@ -82,9 +93,11 @@ or explicitly record loss; it must not send duplicates into this ledger.
 transactional rejection, initial and tail gaps, rate epochs, 10,000 random
 frames, poisoned reads, fragmented reads, and a synthetic TCP loopback. The
 portable C header encoder test also emits a fixture read by the C# parser.
-The probe's `100000` warmed in-memory header parses check managed allocation
-only on that thread and runtime; they do not prove an allocation-free or
-lock-free end-to-end pipeline. No throughput, GC2, multi-hour, .NET 10/WPF,
+The probe's `100000` warmed in-memory header parses and segment publishes
+check managed allocation only on that thread and runtime; they do not prove an
+allocation-free or lock-free end-to-end pipeline. The .NET Core 3.1 portability
+probe uses a test-only shim for NativeMemory and real SIMD pyramid source with
+small type shims; the .NET 10 build must exercise the actual BCL allocator. No throughput, GC2, multi-hour, .NET 10/WPF,
 board, physical ADC, NIC or lossless claim follows from these tests.
 
 Windows/.NET 10, from repository root:
