@@ -236,7 +236,7 @@ namespace Enf.OcsFFT.App.Views
                 }
                 catch (Exception ex)
                 {
-                    Log.Warn(\"ENF2 raw window create failed (V2 XY/trigger will fallback): \" + ex.Message);
+                    Log.Warn("ENF2 raw window create failed (V2 XY/trigger will fallback): " + ex.Message);
                     try { if (rawWindow != null) rawWindow = null; } catch { }
                     trigWindows = null;
                 }
