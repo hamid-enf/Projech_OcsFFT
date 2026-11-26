@@ -6277,7 +6277,8 @@ namespace Enf.OcsFFT.App.Views
                 if (_startBusyRefusal && DeferStartIfTeardownBusy(false, true)) return;   // R100: the busy refusal re-queues — the promise keeps itself
                 return;
             }
-            // R24 50% — ENF2 live synthetic/TCP path (bypasses legacy double-ring)
+            // R24 100% — ENF2 live synthetic/TCP path (bypasses legacy double-ring)
+            // DEBUG FULL: ensure chart lines are visible and stale state cleared — Report2 showed 0ch trace invisible
             if (HasEnf2LiveSession)
             {
                 // The V2 session was built by TryBuildEnf2Live (int raw, ledger, pyramid).
@@ -6286,11 +6287,15 @@ namespace Enf.OcsFFT.App.Views
                 var dispTimer = _enf2DisplayTimer;
                 try
                 {
+                    // Mirror legacy start: visibility must follow checkboxes, otherwise TryApplyRawDisplayFrame draws invisible lines
+                    SyncChannelVisibility();
+                    // Clear any stale HOLD lines from previous legacy run
+                    for (int ch = 0; ch < _sources.Length; ch++)
+                        try { ScopeChart.ClearLine(ch); } catch { }
                     s.Start();
                     if (dispTimer != null) dispTimer.Start();
                     _running = true;
                     _triggerMode = false;
-                    // Acquire a single ledger snapshot for census start
                     Log.Info(string.Format(System.Globalization.CultureInfo.InvariantCulture,
                         "ENF2 live run start: {0:F2} MS/s/ch · mask=0x{1:X} · store {2}×{3} — block path, 0-alloc ingest, LEDGER + pyramid active (default, no flag).",
                         _activeSampleRate/1000000.0, _enf2Descriptor.Request.ChannelMask, s.Store.SegmentCount, s.Store.SegmentCapacityBytes));

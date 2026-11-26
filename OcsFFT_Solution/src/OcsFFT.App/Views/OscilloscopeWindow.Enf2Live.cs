@@ -303,9 +303,23 @@ namespace Enf.OcsFFT.App.Views
                     p++;
                 }
 
-                if (ScopeChart != null && ScopeChart.TryApplyRawDisplayFrame(display, lines, slope, zero, div, pos, first, 0, (double)f.RateDenominator / f.RateNumerator))
+                if (ScopeChart != null)
                 {
-                    ScopeChart.SetXRange(0, (double)(end - first) * f.RateDenominator / f.RateNumerator);
+                    // Ensure lines are visible — legacy SyncChannelVisibility may have been bypassed
+                    for (int vi = 0; vi < lines.Length; vi++) try { ScopeChart.SetLineVisible(lines[vi], true); } catch { }
+                    double sps = (double)f.RateDenominator / f.RateNumerator;
+                    bool applied = ScopeChart.TryApplyRawDisplayFrame(display, lines, slope, zero, div, pos, first, 0, sps);
+                    if (applied)
+                    {
+                        ScopeChart.SetXRange(0, (double)(end - first) * sps);
+                    }
+                    else
+                    {
+                        // Debug aid: this is the "هیچ جوره درست کار نمی کنه" case — log why the frame was rejected
+                        Log.Warn(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                            "ENF2 display rejected: lines=[{0}] first={1} end={2} sps={3} count={4}",
+                            string.Join(",", lines), first, end, sps, display.Count));
+                    }
                 }
 
                 // LEDGER observability (M13) — throttled to ~1 Hz, deduped (Report2.txt spam fix)
