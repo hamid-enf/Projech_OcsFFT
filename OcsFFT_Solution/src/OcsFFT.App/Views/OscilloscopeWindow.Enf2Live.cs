@@ -26,10 +26,12 @@ namespace Enf.OcsFFT.App.Views
         private RawReducedDisplayV2 _enf2Display;
         private RawDetachedConsumerV2 _enf2ReducerWorker;
         private PacedPeriodicFrameSourceV2 _enf2Synthetic;
-        private TcpFrameSessionV2 _enf2Tcp; // kept only when TCP is used; owned by session
+#pragma warning disable CS0169 // kept for future board TCP handle; not yet wired in this 100% slice
+        private TcpFrameSessionV2 _enf2Tcp;
+        private long _enf2ViewRevision;
+#pragma warning restore CS0169
         private DispatcherTimer _enf2DisplayTimer;
         private FrameSessionDescriptorV2 _enf2Descriptor;
-        private long _enf2ViewRevision;
         private bool _enf2Stopping;
 
         // No env var gate — ENF2 live is the default for rolling runs.
@@ -171,7 +173,7 @@ namespace Enf.OcsFFT.App.Views
                         ? desired
                         : desired - (desired % (ulong)PacedPeriodicFrameSourceV2.Period));
                     if (frameSamples == 0) frameSamples = (uint)PacedPeriodicFrameSourceV2.Period;
-                    synth = new PacedPeriodicFrameSourceV2(checked(rate * 3), frameSamples, width, rate, enabledCount);
+                    synth = new PacedPeriodicFrameSourceV2(checked(rate * 3UL), frameSamples, width, rate, enabledCount);
                     session = RawAcquisitionSessionV2.FromSource(synth, descriptor, segments, segmentBytes, synth.Stop);
                     Log.Info(string.Format(System.Globalization.CultureInfo.InvariantCulture,
                         "ENF2 live: synthetic periodic {0} {1}ch @ {2:F2} MS/s/ch mask=0x{3:X} frame={4} samples — block path (default, no flag).",
@@ -267,7 +269,7 @@ namespace Enf.OcsFFT.App.Views
                 double[] pos = new double[n];
                 var cal = Enf.OcsFFT.App.Services.BoardSession.ActiveCalibration;
                 double vref = cal != null ? cal.EffectiveVrefVolts : 3.3;
-                byte width = _enf2Descriptor.Request.SampleWidth;
+                byte width = _enf2Descriptor.Request.BytesPerSample;
                 // Volts per code: board ADC codes are signed wire samples centred at 0
                 // (see CalTable.ConvertSignedWireSample: (code+32768)/65535*Vref).
                 // For int8 the same law with 256 steps: code/256*Vref.

@@ -11707,11 +11707,11 @@ namespace Enf.OcsFFT.App.Views
         /// is a drop of the run.</summary>
         private long DetachPump()
         {
-            // R24 50% — ENF2 live teardown path
+            // R24 100% — ENF2 live teardown path (default)
             if (HasEnf2LiveSession)
             {
                 try { StopEnf2Live(); } catch (Exception ex) { Log.Warn("ENF2 live stop: " + ex.Message); }
-                return "ENF2 live stopped";
+                return 0L;
             }
             StreamPump pump = _runPump;
             _runPump = null;
