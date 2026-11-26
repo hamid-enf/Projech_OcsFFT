@@ -142,14 +142,14 @@
     {
       "id": "tools",
       "label": "Verification tooling (Python + probes)",
-      "files": 1738,
-      "text_files": 1737,
-      "lines": 356530,
+      "files": 1739,
+      "text_files": 1738,
+      "lines": 356680,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
           "ext": "py",
-          "files": 1059
+          "files": 1060
         },
         {
           "ext": "cs",
@@ -11617,6 +11617,7 @@
       "tools/patches/r282at_b8_agent_laws.py",
       "tools/patches/r282at_b9_stall_ownership.py",
       "tools/persian_bidi_lint.py",
+      "tools/r24_heavy_probe.py",
       "tools/raw_adc_phase_probe.py",
       "tools/render_ui_preview.py",
       "tools/scope_audit/check_csharp_scope.py",
@@ -13952,9 +13953,9 @@
     ]
   },
   "totals": {
-    "tracked_files": 4176,
+    "tracked_files": 4177,
     "nodes": 158,
     "edges": 171
   },
-  "content_hash": "2ef7def4b4007b34143d00870ce8bd149e5ec866b39a26c1ac1d9e83f6375efa"
+  "content_hash": "465016e17281444fbaf37315079c14cdec4b9e2bca870c32dcbac2a8acb15e35"
 }

@@ -76,7 +76,7 @@ individually, not by the battery.
 
 ## 6. Python tooling
 
-609 scripts outside `tools/mirrors/`:
+610 scripts outside `tools/mirrors/`:
 
 - `tools/bench_triage.py`
 - `tools/build_brand_assets.py`
@@ -103,6 +103,7 @@ individually, not by the battery.
 - `tools/native_dead_surface.py`
 - `tools/net472_compile_probe.py`
 - `tools/persian_bidi_lint.py`
+- `tools/r24_heavy_probe.py`
 - `tools/raw_adc_phase_probe.py`
 - `tools/render_ui_preview.py`
 - `tools/static_checks.py`
@@ -117,5 +118,4 @@ individually, not by the battery.
 - `tools/transport_integrity_smoke.py`
 - `tools/triage_log.py`
 - `tools/unreachable_code.py`
-- `tools/verify70.py`
-- ... and 5 more
+- ... and 6 more
