@@ -740,7 +740,7 @@
                                        Foreground="{DynamicResource Brush.TextDim}" />
                             <TextBox x:Name="Ch3ExtScale" Width="64" Text="1" TextChanged="OnChannelConfigChanged"
                                      ToolTip="The EXTERNAL scale (the divider / amplifier recovery, ×): the channel reports v = raw × probe × scale + offset. A ÷200 divider on a 1000 V rail: scale 200. Any positive number, full precision." />
-                            <TextBlock x:Name="Ch2OffsetUnitLabel" Text="off V" VerticalAlignment="Center" Margin="4,0,2,0" FontSize="11"
+                            <TextBlock x:Name="Ch3OffsetUnitLabel" Text="off V" VerticalAlignment="Center" Margin="4,0,2,0" FontSize="11"
                                        Foreground="{DynamicResource Brush.TextDim}" />
                             <TextBox x:Name="Ch3ExtOffset" Width="72" Text="0" TextChanged="OnChannelConfigChanged"
                                      ToolTip="The EXTERNAL offset (the bias recovery, volts or amps): subtract the front-end bias here. Full precision — the milli-digits survive." />
