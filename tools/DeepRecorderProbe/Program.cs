@@ -100,6 +100,62 @@ internal static class DeepRecorderProbe
             Check("append after close is refused: chunk " + chunk, refused);
         }
     }
+    private static void RecoverySnapshots(string dir)
+    {
+        int headerSize = CaptureFile.Magic.Length + 4 + DeepRecorder.ReservedHeaderBytes;
+        byte[] header = new byte[headerSize];
+        string seed = Path.Combine(dir, "recovery-seed.enfcap");
+        using (var recorder = new DeepRecorder(seed, 1000, "recovery/probe"))
+        {
+            // Flush an empty interrupted header without finalizing the writer.
+            recorder.FlushCheckpoint();
+            using (var reader = new FileStream(seed, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            {
+                int pos = 0;
+                while (pos < header.Length)
+                {
+                    int n = reader.Read(header, pos, header.Length - pos);
+                    if (n == 0) throw new EndOfStreamException();
+                    pos += n;
+                }
+            }
+            // Exercise GC pressure while the recorder is required to remain
+            // open, but only in this isolated probe, not in the app's self-test.
+            GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
+            recorder.Append(new double[] { 42 });
+            Check("shared read after GC retains open interrupted recorder",
+                recorder.SamplesWritten == 1 && CaptureFile.Load(seed).Interrupted);
+        }
+        string path = Path.Combine(dir, "growing.enfcap");
+        string snapshot = Path.Combine(dir, "snapshot.enfcap");
+        double[] samples = new double[8192];
+        for (int i = 0; i < samples.Length; i++) samples[i] = i * 0.25;
+        byte[] data = OldPacking(samples);
+        using (var writer = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.Read))
+        {
+            writer.Write(header, 0, header.Length);
+            writer.Write(data, 0, 5630 * 8);
+            writer.Flush();
+            byte[] first;
+            using (var reader = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            using (var copy = new MemoryStream()) { reader.CopyTo(copy); first = copy.ToArray(); }
+            File.WriteAllBytes(snapshot, first);
+            writer.Write(data, 5630 * 8, (8192 - 5630) * 8);
+            writer.Flush();
+            CaptureData live = CaptureFile.Load(path, true);
+            CaptureData frozen = CaptureFile.Load(snapshot, true);
+            CaptureData plain = CaptureFile.Load(path);
+            bool values = live.Samples.Length == 8192 && frozen.Samples.Length == 5630;
+            for (int i = 0; values && i < live.Samples.Length; i++) values = live.Samples[i] == samples[i];
+            for (int i = 0; values && i < frozen.Samples.Length; i++) values = frozen.Samples[i] == samples[i];
+            Check("growing file and immutable snapshot recover their own distinct byte spans",
+                values && live.Recovered && live.Interrupted && frozen.Recovered && frozen.Interrupted
+                && plain.Samples.Length == 0 && !plain.Recovered && plain.Interrupted,
+                "snapshot=" + frozen.Samples.Length + " live=" + live.Samples.Length);
+            Check("old cross-open equality would incorrectly reject valid growth",
+                (first.Length - headerSize) / 8 != live.Samples.Length);
+        }
+    }
     public static int Main(string[] args)
     {
         if (args.Length != 1) throw new ArgumentException("Pass a new scratch directory.");
@@ -108,6 +164,7 @@ internal static class DeepRecorderProbe
         Directory.CreateDirectory(dir);
         double[] all = Values(32793); byte[] expected = OldPacking(all);
         foreach (int chunk in new[] { 1, 17, 8191, 8192, 8193, 32793 }) OneCase(dir, all, expected, chunk, chunk == 17);
+        RecoverySnapshots(dir);
         Console.WriteLine("DEEP RECORDER BYTE ORACLE: " + passed + " passed / " + failed + " failed (synthetic)");
         return failed == 0 ? 0 : 1;
     }
