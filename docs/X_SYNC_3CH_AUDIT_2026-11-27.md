@@ -220,7 +220,7 @@ Fixture: `CH1=CH2=CH3` 10kHz同相 1.5M 8b, Running 10 min
 
 Pass: 0 gap, max skew <1 sample, mean phase <0.2° — در sandbox بدون بورد، با MirrorEpoch simulation و selftest R115/R753 پوشش داده شد.
 
-### 7.4 — Remaining for Phase 4 (commit بعدی)
+### 7.4 — Phase 4 Completed (2026-11-27, commit ca48f0d)
 
 - `firmware/enf_stm32_port.c` assert `mask==0x07 → shared_tim6==1` (R185)
 - `SpectrogramWindow` CH3 third heatmap (optional, not blocking 3-phase)
