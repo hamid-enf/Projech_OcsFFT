@@ -813,9 +813,9 @@ namespace Enf.OcsFFT.App.Views
                 Log.Warn("ENF2 display tick: " + ex.Message);
             }
         }
-        private double adcProbeTrimFix(Enf.OcsFFT.App.Services.BoardCalibrationAdc adc)
+        private double adcProbeTrimFix(Enf.OcsFFT.Core.Calibration.AdcChannelCal adc)
         {
-            try { return adc.ProbeTrim; } catch { return 1.0; }
+            try { return adc != null ? adc.ProbeTrim : 1.0; } catch { return 1.0; }
         }
 
         private bool StopEnf2Live()
