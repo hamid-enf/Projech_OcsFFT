@@ -1,146 +1,150 @@
-OcsFFT — گزارش R23: وضعیت بعد از .NET 10 و planar، گلوگاه‌های باقی‌مانده، و تصمیم transport (TCP / UDP / USB3)
-نویسنده: Claude (review و گزارش؛ هیچ کدی تغییر نکرده) · تاریخ: ۲۰۲۶-۱۱-۲۶ · برنچ بررسی‌شده: arena/66498cf5-projech-ocsfft (آخرین commit کد f9eeba9 — ۲۵ نوامبر ۲۲:۱۳، لاگ report.txt تا ۲۶ نوامبر ۰۱:۱۹) · جایگزین R21 و R22. برنچ e4033196 از ۲۵ نوامبر ۱۵:۳۵ به بعد چیزی نگرفته؛ کار اصلی روی برنچ بالا است.
-برچسب‌ها: [لاگ] قطعی از اعداد لاگ · [کد/سند] از خواندن کد یا سندهای خود پروژه · [برآورد] محاسبه‌ی من · [فرضیه] نیاز به آزمایش · [نامعلوم] بررسی نشده. چیزی build یا اجرا نشده؛ هر ادعا را با شواهد خودت چک کن و نظر مخالف بده.
-۰. خلاصه
-1.  پروژه اکنون روی net10.0-windows (App) و net10.0 (Core) است و یک مسیر planar با OCSFFT_PLANAR_LIVE=1 دارد. در لاگ جدید (۳ MS/s × ۲ کانال) drain همه‌ی داده را می‌خورد: pull ≈ ۳.۰ M/ch، duty ≈ ۰.۴۵، tp round ≈ ۶.۵ ms (قبلاً ۱۲ ms در ۱.۵ M). [لاگ] هزینه ≈ ۰.۰۷ µs/نمونه نسبت به ۰.۳ µs — ۴ برابر بهتر [برآورد].
-2.  نمی‌دانیم این بهبود مال .NET 10 است یا planar یا هر دو. ۵ ثانیه‌ی اول همان ران همان هزینه‌ی قدیمی را دارد (۰.۲ µs/نمونه، duty ۰.۹) و بعد ۳ برابر سریع‌تر می‌شود. فرضیه‌ی اصلی من: warm-up در tiered JIT (در csprojها هیچ تنظیم Tiered*/ReadyToRun نیست).
-3.  همه‌ی افت‌های این ران در «۵ ثانیه‌ی اول» اتفاق می‌افتد. در کارت شبکه ReceivedDiscardedPackets دقیقاً ۲۶۵ تا زیاد شد و parser هم دقیقاً ۲۶۵ موقعیت dseq را skip کرد (در ران قبل هم ۶۴۱ = ۶۴۱). یعنی افت datagram در NIC/driver میزبان اتفاق می‌افتد، نه در برد و نه در stack UDP. [لاگ + سندان] مهم: همبستگی است نه اثبات علت.
-4.  TCP در این مورد ممکن است افت NIC را با retransmit پنهان کند، ولی مشکل اصلی یعنی «میزبان در شروع ران سرد است» را حل نمی‌کند، و تا بافر برد پر نشود تضمین می‌دهد (§4). توصیه: ابتدا قرارداد transport مستقل از نوع لینک (شمارنده‌ی دقیق نمونه + ledger افت + retention محدود)، بعد آزمایش A/B روی برد واقعی.
-5.  مهم‌ترین تغییر برای ۱ Hz تا چند GS/s: ۱) شمارنده‌ی نمونه دقیق در هدر فریم (امروز از timestamp ۱ MHz تخمین زده می‌شود و بالای ۱ MS/s مبهم است)، ۲) تمام مسیر روی داده‌ی خام int، ۳) مسیر planar یک‌بار به مسیر اصلی تبدیل شود نه فلگ آزمایشی.
-۱. آنچه از R22 تغییر کرد
-تغییر
+OcsFFT — R24: دستور معماری — نرم‌افزار و firmware هرگز گلوگاه نباشند؛ فقط transceiver
+نویسنده: Claude (review و گزارش؛ هیچ کدی تغییر نکرده) · تاریخ: ۲۰۲۶-۱۱-۲۶ · برنچ: arena/66498cf5-projech-ocsfft (آخرین commit بررسی‌شده 7fe8d3a، ۲۶ نوامبر ۰۹:۴۵؛ لاگ و سندها تا ۱۳:۰۹) · جایگزین R21 تا R23. مخاطب: agent پیاده‌ساز. لحن این سند دستوری است: «باید» یعنی الزام با تست پذیرش، «ممنوع» یعنی نباید در کد بماند.
+برچسب‌ها: [لاگ] از اعداد لاگ · [سند/کد] از سندها و کد خود پروژه · [برآورد] محاسبه‌ی من · [فرضیه] نیاز به آزمایش · [نامعلوم] بررسی نشده. چیزی build یا اجرا نشده. اگر با موردی مخالفی، دلیل و داده‌ات را بنویس؛ سکوت یعنی قبول.
+۰. هدف مالک (قانون اصلی)
+نرم‌افزار (host) و firmware برد باید از ۱ Hz تا چند ۱۰ GS/s را پشتیبانی کنند، و تنها محدودیت transceiver (لینک بین سخت‌افزار و نرم‌افزار) و در سطح بالاتر پهنای باند RAM/PCIe و توان CPU همان سیستم باشد. اگر CPU ضعیف‌تر است، فقط «تأخیر نمایش» و «وضوح نمایش» می‌تواند افت کند؛ ingest و ضبط هرگز نباید داده‌ای را بی‌صدا از دست بدهند.
+۱. جواب سؤال مالک: آیا agent معماری را اصلاح کرده؟
+نه. فقط اجزای اولیه ساخته شده و بقیه تشخیص‌های firmware است. خلاصه‌ی ۱۴ commit بعد از R23 (۰۷:۱۲–۰۹:۴۵): تشخیص و guard برای MDMA در firmware، ماتریس آزمون چندنرخی، حذف ضبط عمیق خودکار (opt-in)، کاهش allocation در GapLedger، و بازبینی R23. هیچ‌کدام معماری را عوض نمی‌کنند.
+الزام
+وضعیت فعلی
 شواهد
-تأثیر روی گزارش قبلی
-کل پروژه روی .NET 10
-OcsFFT.App.csproj: net10.0-windows + x64؛ Core: net10.0 (بقیه‌ی csprojها هم تغییر کرده‌اند، نخواندم)
-۲ اصلاح R22: مهاجرت دیگر «پیشنهاد» نیست
-مسیر planar (OcsFFT.Core/Acquisition/)
-PlanarAcquisitionStore، PlanarLiveSession، PlanarDisplayFrameBuilder، PlanarWindowMeasurements، SimdEnvelopePyramid، GapLedger، SyntheticCounterDevice، AcqKernelNative + libs/AcqKernel/acq_kernel.c
-همان معماری هدف R22 §4 — ولی هنوز opt-in و با سند خودشان «not release-ready»
-رندر مستقیم از store (فلگ دوم)
-رولینگ، XY، cursor، measurement از snapshot هماهنگ
-در سند: «هنوز در WPF و برد تست نشده»
-ضبط ENFDEEP2
-کل نمایه ایندکس «تخمینی/نامعلوم»؛ EarlyRecordAttachment قبل از START می‌چسبد؛ preview و export
-حل بخشی از افت پیش‌ضبط (§3-N4)
-مسیر UDP
-parser/صف ترتیبی، diag از dispatcher جدا، START replay هم‌زمان
-dispatch_cb mean از ~۸۵ به ۱۳ µs (§3-N7)
-ابزار
-DrainStageProfiler (OCSFFT_DRAIN_PROFILE=1)، MeasurementBenchmark، PlanarAcquisitionProbe/Soak
-بهترین ابزار برای جواب §3-N1
-اصلاحات که R22 را درست می‌کند: «اندازه‌گیری per-sample گلوگاه اصلی نیست» همچنان درست ماند (بهبود ۴× بیشتر از هر بهینه‌سازی منفرد بود)؛ «SciChart حذف شود» هنوز معتبر است: لاگ شروع برنامه همچنان licence و GPU engine آن را بالا می‌آورد (§3-N11).
-۲. شواهد لاگ جدید (۳.۰ MS/s × ۲ کانال، 8 بیت RAW، planar live، ۵۷ ثانیه)
-معیار
-۵ ثانیه‌ی اول
-پایدار (بعد از ~۶ s)
-لاگ R22 (۲ M، قبلی)
-pull/ch
-1.8–2.0 M (بعد جبران: 3.9– 5.3 M)
-2.93–3.09 M
-1.44–1.51 M
-duty
-0.87–0.90
-0.43–0.49
-0.89–0.92
-tp round
-12.0–12.7 ms
-6.1–7.1 ms
-11.7–12.2 ms
-buf (staging)
-1.5→3.74 M
-11 k–100 k
-1→4 M و رشد
-هزینه/نمونه [برآورد]
-~0.2 µs
-~0.068 µs
-~0.3 µs
-• ظرفیت فعلی ≈ pull ÷ duty ≈ ۳.۰ ÷ ۰.۴۵ ≈ ۶.۷ MS/s/ch (۲ کانال) [برآورد] — هنوز ۱۵۰ برابر کمتر از نیاز ۱ GS/s.
-• e=1 در تمام ران، drawSpread ≈ 0.8 ms، verdict aligned (با تذکر «estimated/uncertain grid»). مشکل epoch و ناهم‌ترازی A/B از R22 در این ران دیده نشد (چون بار overflow کم‌تر بود) اما در کد باقیست (latent).
-• افت‌ها: 8 gap / 211,452 sample، pre_record_ring_overflow=178,378، display_ring_overflow=214,698 (شامل پیش‌ضبط، جمع نشوند). همه در ۵ ثانیه‌ی اول.
-• NIC (Intel I219-LM): ReceivedDiscardedPackets 26,209→26,474 (+265)، UDP Receive Errors ثابت (18).
-• ingest: dispatch_cb mean 13 µs / max 27.8 ms / کل 6.0 s در 57 s (~۱۰٪ یک هسته)؛ qwait mean 135 µs / max 28.5 ms؛ qdrop=0.
-• deep record: «needs 48.0 MB/s» برای ۶ M نمونه/ثانیه → ۸ بایت/نمونه (double) [برآورد].
-• شروع برنامه: UI freeze detected — no UI heartbeat for 1855 ms (۰۱:۱۴:۳۵) همزمان با بالا آمدن SciChart.
-۳. گلوگاه‌ها و باگ‌های احتمالی (با اولویت)
-N1 — شروع کند: همان کد، ۳ برابر کندتر در ۵ ثانیه‌ی اول [لاگ، علت = فرضیه]
-• محل: کل مسیر drain/ingest روی اولین ران؛ شاخص: tp round 12→6.5 ms در ~۶ s.
-• فرضیه‌ها: (الف) tiered JIT: .NET 10 پیش‌فرض با tier-0 + OSR + TieredPGO شروع می‌کند و حلقه‌های داغ تا promote شدن کند هستند؛ در csprojها هیچ TieredPGO/TieredCompilation/ReadyToRun نیست. (ب) سرد بودن cache/حافظه و باز شدن ضبط/اولین render. (ج) تلاش هم‌زمان SciChart/رندر در شروع.
-• آزمایش بدون کد: همان build را با متغیرهای محیطی اجرا کنید و tp/buf/pull ۱۰ ثانیه‌ی اول را مقایسه کنید: DOTNET_TieredPGO=0، DOTNET_TC_QuickJitForLoops=0، DOTNET_TieredCompilation=0، DOTNET_ReadyToRun=1. اگر سردی شروع محو شد، حل نهایی: TieredPGO=false، TieredCompilationQuickJitForLoops=false، [MethodImpl(AggressiveOptimization)] روی kernelهای داغ، و pre-warm: قبل از START داده‌ی سنتتیک را چند ثانیه از تمام مسیر رد کنید.
-• کندی شروع محرک N2 و N4 است (برست replay برد + میزبان سرد).
-N2 — افت در NIC میزبان [لاگ + سند، علت = فرضیه]
-• همبستگی: تفاوت ReceivedDiscardedPackets = تعداد dseq skip‌شده؛ ۲ ران متوالی یکسان. Receive Errors ثابت است، پس stack UDP ویندوز نمی‌انداخته. سند docs/STREAM_TRANSPORT_AND_STARTUP.md همین را «correlation نه diagnosis» می‌نامد و من هم همین را می‌پذیرم.
-• مظنون‌ها: RX ring کوچک درایور (پیش‌فرض معمولاً ۲۵۶ descriptor)، interrupt moderation، EEE/Green Ethernet، power management کارت، نبود flow control. ۲ ران با NIC کلاس کلاینت (I219-LM).
-• آزمایش: Get-NetAdapterAdvancedProperty را ثبت کنید؛ سپس Receive Buffers به حداکثر، Energy Efficient Ethernet و Green Ethernet خاموش، Interrupt Moderation خاموش یا Low، Flow Control = Rx & Tx (اگر برد/سویچ پشتیبانی کند)، power plan = High Performance، «Allow the computer to turn off this device» خاموش؛ هر تغییر را با دلتای ReceivedDiscardedPackets در یک ران ثابت مقایسه کنید. اگر با هیچ تنظیمی صفر نشد، یک NIC دیگر (PCIe Intel یا USB3 GbE) را به‌عنوان متغیر کنترل بگذارید.
-• نکته: SO_RCVBUF=16MB روی این نوع افت اثر ندارد (قبل از socket است).
-N3 — افت در خود برد (همچنان ممکن) [سند + لاگ]
-• سند planar گزارش می‌دهد که در یک تلاش ۳ MS/s 13,761,473 نمونه‌ی DMA overrun سمت برد ثبت شده و در ۱ MS/s هم wire gap هست. یعنی «برد هیچ‌وقت نمی‌اندازد» فقط تا جایی درست است که dma_overrun=0 باشد.
-• بافر برد: adc_stage SDRAM با capacity_samples_per_channel=1048576 (≈ ۰.۳۵ s در ۳ MS/s) [برآورد]، یعنی سقف هر ایست میزبان که هر transport (حتی TCP) می‌تواند تحمل کند.
-• STREAM_SEND mean 74–82 µs → حدود ۴۰–۶۰٪ زمان CPU برد در ۲–۳ MS/s (لاگ قبلی).
-N4 — افت قبل از چسبیدن recorder [لاگ + سند]
-pre_record_ring_overflow=178,378 — برد پیش‌سر (START replay) قبل از attach شدن recorder را می‌فرستد. EarlyRecordAttachment این را با fake board حل می‌کند ولی روی برد واقعی تست نشده [نامعلوم].
-N5 — ایندکس نمونه تخمینی است (بزرگ‌ترین مانع معماری) [سند]
-timestamp با رزولوشن ۱ MHz بالای ۱ MS/s چند حالت برای گپ نمایان می‌کند. نتیجه: XY و phase برای ران نامعلوم در مسیر planar غیرفعال می‌شوند، و فایل ضبط همیشه «تخمینی» است. راه حل اصلی است: شمارنده‌ی نمونه u64 در هدر هر فریم (از ISR تایمر/DMA برد) — مستقل از UDP/TCP/USB. سؤال به agent: آیا در firmware شمارنده دقیق تحت همه‌ی حالت‌های ADC (تایمر مجزا، aggregate، RAW/SUM) ممکن است؟
-N6 — مسیر planar هنوز مسیر قدیمی را تغذیه می‌کند [سند]
-سند می‌گوید فلگ اصلی «ringهای قدیمی، کپی‌ها و پردازش per-sample را حذف نمی‌کند» و bridge هر نمونه را روی callback دریافت تبدیل می‌کند. پس بهبود ۴× فعلی احتمالاً مرز نیست. برای ۱۰۰ MS/s × ۳ باید رندر و measurement مستقیم از SimdEnvelopePyramid + AcqKernel بگیرند و تبدیل double و کپی‌ها حذف شوند. وضعیت واقعی این دو (آیا در مسیر live مصرف می‌شوند یا فقط در probe؟) [نامعلوم].
-N7 — ingest
-dispatch_cb mean 13 µs به‌ازای ۸۰۰ نمونه ≈ ۱۶ ns/نمونه [برآورد]. در ۱ GS/s × ۲ کانال این همچنان ~۳۲ هسته است؛ به بلوک DMA بدون parse نمونه‌ای نیاز دارد (R22 §4).
-N8 — نوع داده
-double (۸ بایت) در ring، staging، mirror و ضبط. ۳ MS/s × ۲ → ۴۸ MB/s ضبط؛ ۱۰۰ MS/s × ۳ → ۲.۴ GB/s؛ ۱ GS/s × ۲ → ۱۶ GB/s. باید داده‌ی خام int8/int16 (۱–2 بایت).
-N9 — latent: epoch و پر کردن NaN زیر lock (R22 B3–B4)
-در ران جدید دیده نشد ولی اگر overload برگرد (۱۰ MS/s)، هر gap یک epoch می‌سازد و حلقه‌ی modulo زیر _mirrorGates را پر می‌کند. باید با Span.Fill و بدون epoch-per-hole اصلاح شود. تغییرات اخیر NativeScopeChart.cs را دقیق نخواندم [نامعلوم].
-N10 — ناهم‌ترازی A/B در overload (R22 B4)
-همچنان فرضیه؛ با مسیر planar (یک G، خواندن هماهنگ از store) باید ساختاراً ممکن نباشد؛ با تست overload واقعی تأیید شود.
-N11 — SciChart هنوز در شروع برنامه فعال است [لاگ]
-لاگ اول: licence، GPU renderer و DirectX engine بالا می‌آید و UI ۱.۹ s freeze می‌شود. اگر اسکوپ از NativeScopeChart استفاده می‌کند، این بار شروع lazy یا حذف شود. (کدام پنجره‌ها هنوز مصرف‌کننده هستند؟)
-۴. TCP / UDP / USB3 — نظر و تصمیم
-ادعای صاحب پروژه: «UDP در هر صورت داده را از دست می‌دهد». تقریباً درست است به‌عنوان «UDP هیچ تضمینی ندارد»؛ ولی نیاز واقعی «hazف بی‌صدا نباشد و قابل بازیابی باشد» است. در لاگ افت همیشه شمارش می‌شود (dseq) و علت آن NIC میزبان است نه خود UDP.
-گزینه
-مزیت
-عیب/ریسک
-جایگاه
-A. UDP + رفع علت NIC/شروع
-کم‌هزینه، بدون تغییر firmware
-هیچ تضمینی ندارد
-اولین گام مقایسه (ممکن است به ~صفر برسد)
-B. UDP + NACK/بازارسال انتخابی با retention برد
-کم شدن latency، بدون head-of-line، افت صریح
-نیاز به firmware و حافظه‌ی retention
-پروژه مسیر «UDP replay» اختیاری را برای RAW دارد (EnfDevice.ReliableUdp.cs) — با سند خودشان هنوز روی برد ارزیابی نشده
-C. TCP
-تحویل ترتیبی و بازارسال خودکار در اتصال سالم
-حداقل: استریم بدون مرز فریم، head-of-line stall، RTO ممکن است > بافر برد (~۰.۳۵ s در ۳ MS/s)، از دست رفتن نامعلوم دم و قطع اتصال، control روی UDP می‌ماند پس باید پروتکل دوطرفه‌ی جدید در برد و میزبان نوشت
-اگر A و B کافی نبودند، یک prototype تنها روی یک branch
-D. USB3 / PCIe
-handshake و flow control سخت‌افزاری، بلوک بزرگ، zero-copy نزدیک
-نیاز به سخت‌افزار جدید
-برای ≥۱۰۰ MS/s کار اصلی (Ethernet ۱۰۰ Mbit به هر حال نمی‌رسد)
-توصیه: انتخاب TCP یا UDP تصمیم معماری نیست؛ قرارداد بالاتر است: فریم با G0 دقیق، کانال‌ها در یک group، ledger افت در هر stage، retention محدود، و STOP/EOS صریح. هر transport (UDP/UDP+NACK/TCP/USB3/PCIe) فقط یک adapter زیر یک اینترفیس است. بعد آزمایش A/B روی برد واقعی در ۳، ۶ و ۱۰ MS/s: نمونه‌ی گم‌شده، بزرگ‌ترین stall، پهنای باند، CPU برد.
-حقیقت مهم: TCP هم از دست رفتن را حذف نمی‌کند؛ وقتی بافر برد پر شود (چون ADC نمی‌تواند مکث کند)، گم می‌شود، فقط در برد. پس تضمین واقعی از شمارنده‌ی G، ledger و تشخیص صریح می‌آید.
-۵. معماری هدف (مختصر؛ جزئیات در R22 §4)
-اجزای موجود برای استفاده: PlanarAcquisitionStore، SimdEnvelopePyramid، AcqKernel (C)، GapLedger، SyntheticCounterDevice، EarlyRecordAttachment، ENFDEEP2، NativeEnvelopePyramid. ناموجود: شمارنده‌ی نمونه در هدر، داده‌ی int خام در همه‌جا، ingest بلوکی zero-copy، یک‌دست کردن مسیر planar، ساختار sum/sumsq در pyramid برای measurement O(blocks).
-بودجه هزینه به‌ازای نمونه در مسیر اصلی: امروز ≈ ۰.۰۷ µs (drain) + ۰.۰۲ µs (ingest) → ۱۰۰ MS/s × ۳: ≤ ~۱ ns → ۱ GS/s × ۲: ≤ ~۰.۲۵ ns/نمونه/هسته (SIMD + DMA مستقیم). تنها راه: reducerهای SIMD روی بلوک + consumerهای cursor-based.
-۶. سؤال‌های مشخص برای agent (نظر مستقل بدهد)
-1.  آیا ۵ ثانیه‌ی اول کند واقعاً JIT است؟ نتیجه‌ی آزمایش متغیر محیطی N1 را گزارش کند.
-2.  بهبود ۴× از کجا آمد: .NET 10، planar، یا commitهای بین‌راهی؟ (یک ران planar-off روی همین build).
-3.  نتیجه‌ی OCSFFT_DRAIN_PROFILE=1 روی ۳ MS/s چیست؟ سهم هر مرحله.
-4.  کدام تنظیم NIC دلتای ReceivedDiscardedPackets را صفر می‌کند؟
-5.  آیا dma_overrun برد در ۳، ۶ و ۱۰ MS/s قابل تکرار است؟ بافر واقعی برد چقدر stall تحمل می‌کند؟
-6.  شمارنده‌ی نمونه دقیق در firmware برای همه‌ی حالت‌ها ممکن است؟ چه هزینه‌ای دارد؟
-7.  آیا ReliableUdp موجود می‌تواند به پایه‌ی گزینه B تبدیل شود؟ چه کمبودی دارد؟
-8.  آیا lwIP برد (حافظه، SND_BUF، RTO) جا برای TCP ۶ MB/s دارد؟ یک spike کوچک روی branch جدا.
-9.  SimdEnvelopePyramid و AcqKernel در مسیر live مصرف می‌شوند؟
-10.  می‌توان ضبط را با کدهای خام ذخیره کرد (۱–2 بایت) نه double؟
-11.  پنجره‌های مصرف‌کننده‌ی SciChart کدامند؟ بار شروع را lazy کنید.
-12.  هر ادعای این گزارش که با دیدشان نمی‌خواند: دلیل خود را بگوید.
-۷. برنامه‌ی اجرا و gateها
-• P0 (بدون کد، امروز): آزمایش JIT (N1)، آزمایش NIC (N2)، اجرای OCSFFT_DRAIN_PROFILE=1، ران planar-off برای مقایسه، لاگگیری dma_overrun. Gate: هر آزمایش ۳ ران تکرارپذیر.
-• P1: قرارداد frame v2 (G0، group، ledger)؛ یک adapter UDP و یک نمونه NACK/TCP. Gate: ۳ MS/s × ۲، ۱۰ دقیقه، افت = صفر یا صریح.
-• P2: تبدیل planar به مسیر پیش‌فرض و حذف حلقه‌های قدیمی (double، ring، epoch). Gate: drawSpread=0 در overload.
-• P3: رندر و measurement مستقیم از pyramid؛ ضبط خام. Gate: ۱۰۰ MS/s × ۳ سنتتیک بدون افت، تأخیر ≤ ۲۰۰ ms.
-• P4: ۱ GS/s × ۲ سنتتیک (SyntheticCounterDevice)، سپس transport سخت‌افزاری.
-۸. محدودیت‌ها
-• چیزی build/اجرا نشد؛ اعداد از لاگ، کد و سندهای خود پروژه هستند.
-• نخواندم: EnfDevice.ReliableUdp.cs (کامل)، firmware lwIP (در درخت فقط stub تست دیدم)، NativeScopeChart جدید، DrainStageProfiler، SimdEnvelopePyramid، AcqKernel، و وضعیت واقعی planar در WPF.
-• اثر .NET 10 جدا از planar اندازه‌گیری نشده؛ لاگ هیچ‌جا runtime را نمی‌گوید.
-• زمان‌ها و نمونه‌های ۱۰۰ MS/s و ۱ GS/s براوردهای طراحی‌اند، نه نتیجه‌ی اندازه‌گیری.
+شمارنده‌ی نمونه‌ی دقیق در هدر فریم
+نیست. ایندکس از timestamp ۱ MHz تخمین زده می‌شود
+Planar index estimated در ۰.۱۷ s اول هر ران ۳ MS/s؛ index=estimated [لاگ + سند]
+داده‌ی خام int در تمام مسیر
+نیست. double (۸ بایت) در ring، staging، mirror و ضبط
+«needs 48.0 MB/s» برای ۶ M نمونه/s [لاگ]
+مسیر planar مسیر پیش‌فرض باشد
+نیست. فقط با OCSFFT_PLANAR_LIVE=1؛ سند خودش «not release-ready» می‌گوید
+PLANAR_ACQUISITION_READINESS.md
+ingest بدون کار per-sample
+نیست. bridge هر نمونه را روی callback دریافت تبدیل می‌کند
+همان سند
+مصرف‌کننده‌ها cursor-based و skip هم‌زمان
+نیمه (store و snapshot هست، مسیر قدیمی هنوز تغذیه می‌شود)
+سند planar
+firmware بدون کپی CPU در مسیر داده
+نیست. MDMA «unavailable»، کپی با CPU
+§۲
+transport مستقل از نوع لینک
+نیست. فقط UDP؛ TCP/USB3 وجود ندارد
+ADC_3MS_REPORT…FOLLOWUP.md
+ظرفیت نرم‌افزار ≥ ظرفیت لینک
+نیست. ~۱۳ MS/s مجموع (برآورد) در برابر نیاز ۳۰۰ MS/s تا ۲ GS/s
+§۲
+۲. شواهد جدید که فرضیه‌ی «برد هیچ‌وقت گم نمی‌کند» را رد می‌کند
+در ران ۱۲:۳۳ (۱ MS/s و ۳ MS/s، ۲ کانال، ۸ بیت RAW) [سند + لاگ]:
+• ۱ MS/s: produced=sent=15,660,097، dma_overrun=0، بدون gap. سالم.
+• ۳ MS/s: produced=188,004,903، sent=151,356,296، dma_overrun=36,648,607 (~۱۹.۵٪ تولید)، adc_stage_high_water=1,047,648 از ظرفیت 1,048,576 (بافر SDRAM برد پر شد). UDP: dseq=0، qdrop=0، rxerr=0 — این بار افت در خود برد بود، نه شبکه.
+• MDMA_MODE=2 (unavailable)؛ ADC_STAGE_MDMA اصلاً ظاهر نشد. CPU برد وقت می‌گذارد: ADC_STAGE_COPY mean 316.5 µs/call، ADC_STATUS_POLL 647.6 µs، STREAM_SEND 129.9 µs (قبلاً 74–82 µs؛ این‌ها ممکن است تو در تو باشند و جمع نمی‌شوند).
+• ماسک MDMA_CFG_CH1=0x00003FD0: priority، increment/size، alignment، burst هم‌زمان نامعتبر؛ agent حدس می‌زند کانال‌ها/handleها با Cube هماهنگ نیستند؛ تأیید نشده.
+• نتیجه: حدود ۳ MS/s × ۲ کانال (۶ MB/s فقط!) CPU برد را اشباع می‌کند. این گلوگاه firmware است، نه لینک. حجم ۶ MB/s برای ETH ۱۰۰ Mbit و DMA بسیار کم است؛ مشکل طراحی مسیر داده در برد است.
+ظرفیت‌های فعلی host روی همین PC [برآورد از لاگ‌های R23]:
+مرحله
+ظرفیت فعلی
+نیاز ۱۰۰ MS/s × ۳
+نیاز ۱ GS/s × ۲
+drain/پردازش (دو کانال)
+~۱۳ MS/s مجموع (pull ÷ duty = ۶.۷ M/ch)
+~۲۳× کم
+~۱۵۰× کم
+ingest (parse+emit، یک thread)
+~۶۰ MS/s مجموع (۸۰۰ نمونه / ۱۳ µs)
+~۵× کم
+~۳۰× کم
+ضبط
+double ۸ B: ۴۸ MB/s در ۳ MS/s×۲
+۲.۴ GB/s
+۱۶ GB/s (غیرممکن)
+firmware برد
+~۲–۳ MS/s/ch بدون افت (CPU copy)
+— (ADC داخلی اصلاً در این رده نیست)
+—
+۳. دستورها (Mandates)
+هر دستور یک تست پذیرش دارد. دستور ۱ تا ۵ شرط ادامه‌ی هر کار دیگر است.
+M1 — مدل ظرفیت و self-benchmark. باید در هر شروع برنامه یک benchmark ۲–۳ ثانیه‌ای (با SyntheticCounterDevice در سرعت حافظه) هزینه‌ی هر مرحله را بر حسب GB/s اندازه بگیرد و یک خط CAPACITY بنویسد: ingest، store، reducer، recorder، display؛ و اگر ظرفیت هر مرحله‌ای کمتر از 1.5 × ظرفیت لینک انتخاب‌شده باشد، اخطار صریح بدهد و فقط «وضوح نمایش» را کاهش دهد، نه ingest را. تست: روی CPU ضعیف و قوی، خط CAPACITY با اندازه‌گیری مستقل ±۲۰٪ بخواند.
+M2 — شمارنده‌ی نمونه‌ی دقیق G0 (u64) در هدر هر فریم، و فریم گروهی. همه‌ی کانال‌های یک فریم G0/count یکسان دارند. firmware شمارنده را از ISR تایمر/DMA می‌گیرد، نه از timestamp. ممنوع: تخمین ایندکس از زمان. تست: SyntheticCounterDevice که مقدار هر نمونه رمز G و کانال است؛ هر گم‌شدگی/تکرار/ناهم‌ترازی در خروجی هر consumer دیده شود.
+M3 — فقط داده‌ی خام int8/int16 در مسیر داغ. حافظه‌ی unmanaged (NativeMemory.AlignedAlloc، ۶۴ B)، segment حدود ۲ MB، plane برای هر کانال. ممنوع: double[] در ring، staging، mirror، recorder. تبدیل به volt فقط برای پنجره‌ی دیده‌شده و هنگام خواندن. تست: heap profiler: ۰ allocation/s و ۰ GC gen2 در حالت پایدار.
+M4 — ingest صفر کار per-sample. مسیر دریافت فقط هدر را بخواند و بلوک را در segment بنویسد (zero-copy: PCIe scatter-gather، USB3 چند transfer هم‌زمان، یا socket با بافر بزرگ). ممنوع: parse یا تبدیل هر نمونه. هزینه‌ی ingest مستقل از تعداد نمونه، فقط تابع تعداد فریم. تست: هزینه‌ی هر فریم ثابت وقتی اندازه‌ی فریم ۴× شود.
+M5 — یک مسیر، نه دو. PlanarAcquisitionStore باید تنها مسیر شود. فلگ‌های OCSFFT_PLANAR_LIVE/DIRECT و مسیر قدیمی (DeviceStreamSource ring، StreamPump staging، drain، mirror double) باید حذف شوند. ممنوع: نگه داشتن مسیر قدیمی «برای مقایسه» بعد از پایان gate. تست: grep نشان دهد DeviceStreamSource و staging دیگر در مسیر داده نیستند.
+M6 — reducerهای همیشه‌روشن با SIMD و مقیاس با هسته‌ها. سطح ۱: بلوک ۶۴ نمونه min/max/sum/sumsq؛ سطوح بالاتر ×۱۶. SimdEnvelopePyramid و AcqKernel تعمیم یابند (int خام، sum/sumsq). reducer هر segment بلافاصله بعد از نوشتن (هنگامی که هنوز در L2/L3 است) اجرا شود: هر بایت حداکثر یک‌بار از DRAM خوانده شود (ترافیک حافظه ≈ ۲× لینک). تقسیم کار بین هسته‌ها بر اساس segment. تست: ≥ ۸ GB/s روی هر هسته؛ مقیاس خطی تا ≥ ۸۰٪ کارایی روی ۱→۸ هسته.
+M7 — مصرف‌کننده‌ها با cursor، time-box و skip هم‌زمان. Display، Measurements، FFT، Math/XY، Trigger هرکدام cursor و بودجه‌ی زمانی خودشان را دارند؛ عقب بیفتند، cursor همه‌ی کانال‌های وابسته را با هم جلو می‌برد و skipped_ranges می‌شمارد. ممنوع: صف نامحدود، staging رشدکننده، lockstep wait، epoch به‌ازای hole. حفره = رکورد gap با طول دقیق در محور G. تست: consumer را ۵ s متوقف کن؛ ingest و ضبط بدون افت، drawSpread=0.
+M8 — نمایش O(pixel)، اندازه‌گیری O(blocks). رندر از pyramid ستون پیکسل می‌گیرد؛ mean/rms/pk-pk از block stats؛ frequency/duty فقط روی پنجره‌ی دیده‌شده یا ≤ ۳۰ Hz. RunningMeasurements.AddSample از مسیر ingest حذف شود. تست: هزینه‌ی فریم رندر با نرخ ورودی تغییر نکند (۱ kS/s تا ۱ GS/s).
+M9 — transport پشت یک اینترفیس. IFrameSource با adapterهای UDP، UDP+NACK، TCP، USB3، PCIe، فایل و شبیه‌ساز؛ همه همان فریم v2 و ledger را بدهند. باید هر adapter delivered، gap و retention گزارش کند. TCP فقط با پروتکل negotiated و framing صریح (ببین ADC_3MS_REPORT…FOLLOWUP.md §TCP). تست: هر adapter روی CounterSource در ۳ و ۱۰ MS/s: صفر افت یا افت صریح در ledger.
+M10 — firmware: مسیر داده بدون CPU. باید ADC → DMA → MDMA → SDRAM stage → ETH DMA بدون کپی CPU باشد؛ pbuf با PBUF_REF از SDRAM؛ پول‌کردن ADC و ارسال نباید هم‌زمان یک حلقه‌ی CPU باشند. MDMA مشکل پیکربندی را حل کند (MDMA_MODE=1). بافر SDRAM را برای بدترین stall سنجیده و در ledger گزارش کند. ممنوع: ADC_STAGE_COPY با CPU در نرخ‌های بالا. تست: ۳ MS/s × ۲ ساعت‌ها با dma_overrun=0؛ سپس نرخ را بالا ببر تا لینک اشباع شود؛ گلوگاه باید STREAM_SEND/لینک باشد نه CPU.
+M11 — شروع بدون سرما. ثانیه‌ی اول باید برابر حالت پایدار باشد. باید: TieredPGO=false، TieredCompilationQuickJitForLoops=false، [MethodImpl(AggressiveOptimization)] روی kernelها، ReadyToRun برای مسیر داغ، pre-warm با داده‌ی سنتتیک قبل از START، حافظه‌ی store از قبل allocate، recorder قبل از START بچسبد. تست: ۱۰ ثانیه‌ی اول tp/duty/pull ≈ پایدار (±۱۵٪).
+M12 — ضبط خام. ENFDEEP3: کدهای خام + رکورد gap + G دقیق؛ نوشتن async ترتیبی (۱–۱۶ MB، NVMe)؛ اندازه‌ی نوشتن بر اساس لینک. تست: ۲ GB/s پایدار ۱ ساعت بدون عقب افتادن؛ فایل رمزنگاری‌شده با G دوباره‌خوانی کامل.
+M13 — observability صادق. خط LEDGER در هر ثانیه: produced · wire_delivered · wire_gap · ingested · recorded · record_gap · display_skipped(range,count) · consumer_lag. invariantها: I1 همه‌ی کانال‌های یک فریم G0/count یکسان؛ I2 Σcount+Σgap=ΔG؛ I3 cursor یکنواخت؛ I4 anchor کانال‌ها در یک پنجره برابر؛ I5 shadow compare reducer با fold خام = ۰ mismatch. حذف cap= و verdict= گمراه‌کننده؛ چاپ runtime/CPU/ProcessorCount در هر لاگ.
+M14 — حذف SciChart از راه‌اندازی. لاگ شروع هنوز licence و GPU engine آن را بالا می‌آورد و UI را ۱.۹ s freeze می‌کند؛ اگر اسکوپ از NativeScopeChart است، SciChart lazy یا حذف شود.
+۴. بودجه‌ی هزینه (هدف طراحی)
+نقطه‌ی کاری
+کانال
+جریان خام (۸/۱۶ بیت)
+لینک لازم
+بودجه روی مسیر اصلی
+۱ Hz – ۱ MS/s
+۱–۳
+≤ ۶ MB/s
+هر لینک
+مسیر عادی؛ تأخیر ثابت
+۱۰۰ MS/s
+۳
+۰.۳ / ۰.۶ GB/s
+USB3 / ۱۰GbE
+≤ ~۱ ns/نمونه کل مسیر تا reducer
+۱ GS/s
+۲
+۲ / ۴ GB/s
+PCIe Gen3 x4+
+≤ ~۰.۲۵ ns/نمونه/هسته (SIMD + DMA)
+۱۰ GS/s
+۱
+۱۰ GB/s (۸ بیت)
+PCIe Gen4 x8+
+reducer ≥ ۱۰ GB/s روی چند هسته؛ ترافیک RAM ≈ ۲۰ GB/s
+۲۰–۴۰ GS/s
+۱
+۲۰–۴۰ GB/s
+PCIe Gen4/5 x16
+محدودکننده = PCIe یا RAM؛ بالاتر از این decimation/peak-detect در FPGA و segmented memory
+
+
+
+
+
+مبنای ظرفیت لینک‌ها (تقریبی، از حافظه): USB 3.0 ≈ ۰.۴ GB/s، USB 3.2 Gen2 ≈ ۱ GB/s، PCIe 3.0 x4 ≈ ۳.۹، PCIe 4.0 x4 ≈ ۷.۹، PCIe 4.0 x16 ≈ ۳۱.۵ GB/s. پهنای باند RAM دسکتاپ دو کاناله چند ده GB/s است؛ اگر ترافیک RAM ≈ ۲× جریان خام از آن بالاتر برود، همان محدودیت قانونی «سیستم» است و باید در CAPACITY چاپ شود.
+۵. ساختارهای دقیق
+فریم v2 (روی هر لینک): magic/version، streamId، frameSeq (u64)، G0 (u64)، count، chanMask، format (bits، signed، packed/planar)، rate num/den، rateEpochId، flags (gap/overrun/trigger-hint)، CRC اختیاری. کانال‌ها در یک فریم هم‌تراز.
+Store: segmentهای ثابت از pool unmanaged؛ یک نویسنده، چند خواننده؛ publish با Volatile؛ هر segment pin count دارد (consumer یا recorder)؛ segment pin‌نشده قدیمی‌ترین قابل overwrite است و ledger ثبت می‌کند. pyramid کنار هر segment.
+محور زمان: t = t0 + G·den/num در هر rate-epoch؛ rate-epoch فقط با تغییر نرخ ساخته شود. deskew کانال‌ها یک offset کسری ثابت هنگام خواندن.
+Threading: thread ingest (به‌ازای هر queue/endpoint) فقط append؛ pool reducer روی segmentها (affinity)؛ thread مجزای recorder؛ consumerها روی pool با اولویت پایین؛ UI فقط ستون‌های آماده را می‌گیرد. ممنوع: lock در مسیر داغ.
+سیاست overload: ingest و recorder هرگز بلوک یا حذف بی‌صدا ندارند؛ اگر دیسک کند است backlog محدود در store و بعد gap صریح و هشدار؛ consumer کند فقط skip.
+۶. بازتعریف وضعیت‌های فعلی (دسته‌بندی نتیجه)
+• سقف ~۶.۷ MS/s/ch در drain: نتیجه‌ی مسیر قدیمی با کپی‌های double. در M5 حذف می‌شود، تعمیر نمی‌شود.
+• ۵ ثانیه‌ی اول کند: فرضیه‌ی tiered JIT (در csproj هیچ تنظیم Tiered/ReadyToRun نیست) — M11. آزمایش بی‌کد: متغیرهای DOTNET_TieredPGO=0، DOTNET_TC_QuickJitForLoops=0، DOTNET_TieredCompilation=0.
+• افت NIC میزبان: ReceivedDiscardedPackets +۲۶۵ = dseq skip ۲۶۵ (ران قبل ۶۴۱ = ۶۴۱) [لاگ]. تنظیمات: Receive Buffers حداکثر، EEE/Green خاموش، Interrupt Moderation خاموش/Low، Flow Control Rx&Tx، High Performance. این همبستگی است نه اثبات.
+• افت برد: بخش M10 — با اولویت بالاتر از TCP، چون TCP افت داخل برد را حذف نمی‌کند.
+• TCP/UDP: بعد از M2 و M9 تصمیم‌گیری شود، با آزمایش A/B روی برد واقعی در ۳، ۶ و ۱۰ MS/s: نمونه‌ی گم‌شده، بزرگ‌ترین stall، پهنای باند، CPU برد.
+• ADC داخلی STM32H743: سقف نرخ نمونه‌برداری داخلی در رده‌ی چند MS/s است (از حافظه، با datasheet چک کن). برای ۱۰۰ MS/s به بالا front-end جدید (ADC خارجی + FPGA) لازم است و لینکش transceiver است؛ نرم‌افزار و قرارداد فریم باید همین امروز آماده‌ی آن باشند.
+۷. ترتیب اجرا و gate‌ها
+1.  P0 (بدون کد): آزمایش JIT، تنظیم NIC، OCSFFT_DRAIN_PROFILE=1، ران planar-off، چاپ runtime در لاگ. Gate: هر آزمایش ۳ ران تکرارپذیر.
+2.  P1 — M2 + M9 (قرارداد): فریم v2 با G0 و adapter UDP؛ CounterSource. Gate: ۳ MS/s × ۲، ۱۰ دقیقه، ledger بسته (produced = delivered + gap).
+3.  P2 — M10 (firmware): MDMA درست، کپی CPU حذف. Gate: ۳ MS/s × ۲ ساعت، dma_overrun=0؛ سپس رشد نرخ تا اشباع لینک.
+4.  P3 — M3 + M4 + M5: مسیر planar تنها مسیر، داده‌ی خام int، ingest بلوکی، حذف مسیر قدیمی. Gate: ۰ allocation، lock=0، ۳ MS/s duty < ۰.۱۰.
+5.  P4 — M6 + M7 + M8: reducer SIMD، consumerهای cursor، نمایش و measurement O(pixel/blocks). Gate: ۱۰۰ MS/s × ۳ سنتتیک بدون افت، تأخیر نمایش ≤ ۲۰۰ ms.
+6.  P5 — M11 + M12 + M13 + M14. Gate: ثانیه‌ی اول = پایدار؛ ضبط ۲ GB/s یک ساعت؛ LEDGER بدون نقض I1–I5.
+7.  P6 — ۱ GS/s × ۲ سنتتیک سپس transport سخت‌افزاری (PCIe/USB3) و FPGA reducer.
+تعریف «تمام»: روی SyntheticCounterDevice در ۱۰ GS/s معادل (سرعت حافظه) و همه‌ی تعداد کانال‌ها، ingest، store و reducer بدون افت و با ledger بسته کار کنند؛ و خط CAPACITY نشان دهد ظرفیت نرم‌افزار ≥ ۱.۵× لینک انتخاب‌شده است.
+۸. سؤال‌ها از agent (نظر مستقل؛ مخالفت را با داده بنویس)
+1.  مسیر داده‌ی برد (ADC→SDRAM→ETH) را بدون کپی CPU طراحی کن؛ چرا MDMA_MODE=2؟ سهم ADC_STAGE_COPY در ۳۱۶ µs از کجاست؟
+2.  شمارنده‌ی نمونه‌ی دقیق در تمام حالت‌های ADC (تایمر مجزا، aggregate، RAW/SUM) ممکن است؟ هزینه؟
+3.  نتیجه‌ی آزمایش JIT و NIC؟ بهبود ۴× host از .NET 10 است یا planar؟
+4.  SimdEnvelopePyramid و AcqKernel در مسیر live مصرف می‌شوند؟ سرعتشان چند GB/s؟
+5.  کدام بخش‌های این سند ضعیف یا اشتباه‌اند؟ مخصوصاً بودجه‌ی ns/نمونه و فرض «هر بایت یک‌بار از DRAM».
+6.  پیشنهاد جایگزین برای UDP/TCP/NACK با اندازه‌گیری روی برد.
+7.  با چند هسته و چه حافظه‌ای می‌شود ۱ GS/s × ۲ را روی PC فعلی (مدل CPU را چاپ کن) تضمین کرد؟
+۹. محدودیت‌های این سند
+• چیزی build یا اجرا نشده؛ اعداد از لاگ‌ها، سندها و کد خود پروژه‌اند و برآوردها علامت‌گذاری شده‌اند.
+• نخواندم: EnfDevice.ReliableUdp.cs، firmware lwIP، DrainStageProfiler، SimdEnvelopePyramid، AcqKernel و NativeScopeChart جدید.
+• نرخ‌های ۱۰۰ MS/s تا چند ۱۰ GS/s و ظرفیت لینک‌ها برآورد طراحی‌اند، نه اندازه‌گیری.
+• ظرفیت ۱۳ MS/s و ۶۰ MS/s (ingest) برآورد از R23 است؛ مدل CPU این PC بررسی نشد.
