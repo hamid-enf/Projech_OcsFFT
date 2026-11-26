@@ -32,7 +32,7 @@ def check(scope, core, pump):
                      'invalidIndexFrames == 0', 'invalidIndexSamples == 0',
                      'gapSamples == 0', 'may overlap gap counts')
     return (all(x in stop for x in required_stop)
-            and 'TeardownDevice(device, previous, stopTask, pump, stages, taps, rawArchive, recorder, planarShadow, drainExit, teardownGeneration);' in handoff
+            and 'TeardownDevice(device, previous, stopTask, pump, stages, taps, rawArchive, recorder, planarShadow, drainExit, teardownGeneration, recordStartIncomplete);' in handoff
             and 'SummarizeStreamAccounting(stages, taps)' in teardown
             and 'direct.IndexIntegrityAnomaly' in pre
             and 'pumped.IndexIntegrityAnomaly' in pre
@@ -77,7 +77,7 @@ def main():
         ('estimated frames make anomaly', core, '_invalidIndexCountersSaturated\n                || _estimatedIndexFrames > 0 || _estimatedIndexFramesSaturated'),
         ('no double-count claim', scope, 'may overlap gap counts'),
         ('background summary is live', scope, 'SummarizeStreamAccounting(stages, taps)'),
-        ('stop hands off to teardown', scope, 'TeardownDevice(device, previous, stopTask, pump, stages, taps, rawArchive, recorder, planarShadow, drainExit, teardownGeneration);'),
+        ('stop hands off to teardown', scope, 'TeardownDevice(device, previous, stopTask, pump, stages, taps, rawArchive, recorder, planarShadow, drainExit, teardownGeneration, recordStartIncomplete);'),
         ('pump propagation', pump, 'IndexIntegrityAnomaly { get { return _tap.IndexIntegrityAnomaly; } }'),
     ]
     # Several counters are also consumed by deep-record accounting. Mutate

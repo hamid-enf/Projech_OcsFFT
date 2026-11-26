@@ -31,6 +31,10 @@ def check(device_text, pump_text, scope_text, deep_text, enf_text):
         approximate = extract_method(device_text, 'public void SetApproximateRecordSink(')
         start = extract_method(scope_text, 'private void StartRolling(')
         attach = extract_method(scope_text, 'private void AttachPump(')
+        pump_start = extract_method(scope_text, 'private bool TryAttachRollingPump(')
+        prepare = extract_method(scope_text, 'private Enf.OcsFFT.Core.Storage.DeepRecordStream PrepareEarlyDeepRecord(')
+        build = extract_method(scope_text, 'private bool TryBuildSources(')
+        failed_retire = extract_method(scope_text, 'private void QueueFailedStartRecorderRetirement(')
         close = extract_method(scope_text, 'private void CloseRunRecorder(')
         teardown = extract_method(scope_text, 'private void TeardownDevice(')
         stop = extract_method(enf_text, 'private bool StopCore(')
@@ -64,8 +68,14 @@ def check(device_text, pump_text, scope_text, deep_text, enf_text):
         'AddRecordCount(ref _recordUnindexedSamples, total,' in on_frame,
         '_tap.SetRecordSink(sink);' in pump_set,
         'RecordOffered { get { return _tap.RecordOfferedSamples; } }' in pump_text,
-        'stage.SetRecordSink(delegate(long wireStart, double[] values, int count)' in attach,
-        'recorderForChannel.Append(recorderChannel, wireStart, values, count);' in attach,
+        'EarlyRecordAttachment.AttachApproximate(taps, recorder);' in prepare,
+        0 <= build.find('PrepareEarlyDeepRecord(startingTaps, boardEffGrid);') < build.find('board.Start(packedRawRequested);'),
+        'if (!forTriggered)' in build,
+        '_runDeepRecorder = startingRecorder;' in build,
+        'QueueFailedStartRecorderRetirement(startingRecorder, startingTaps.ToArray());' in build,
+        'tap.SetRecordSink(null);' in failed_retire and 'recorder.Close();' in failed_retire,
+        failed_retire.find('tap.SetRecordSink(null);') < failed_retire.find('recorder.Close();'),
+        'stage.SetApproximateRecordSink(' not in attach,
         'RecordOfferedSamples' in device_text,
         'RecordDeliveredSamples' not in device_text,
         'if (!CanAcceptLockedPrecheck(count, frameBytes)) return false;' in append,
@@ -75,8 +85,11 @@ def check(device_text, pump_text, scope_text, deep_text, enf_text):
         '_droppedSamples += c.Count;' in enqueue,
         'if (!_recordAcceptsEstimated && (_estimatedIndexFrames > 0 || _estimatedIndexFramesSaturated' in on_frame,
         'if (!recorder.ApproximateIndices)' in approximate,
-        'bool approximateRecord = _runPlanarLive || _runDevice is Enf.OcsFFT.Transport.EnfDevice;' in start,
-        'stage.SetApproximateRecordSink(recorderForChannel, recorderChannel);' in attach,
+        'DefaultQueueSamples, true, true);' in prepare,
+        'DeepRecordIngressRate(boardEffGrid, 1)' in prepare,
+        'if (!TryAttachRollingPump()) return;' in start,
+        '_runRecordStartIncomplete = true;' in pump_start,
+        'INCOMPLETE (run start failed after recording began)' in close,
         'INCOMPLETE (estimated index observed in exact-format run)' in close,
         'recordOfferedSamples' in close,
         'INCOMPLETE (receive-side record sink fault)' in close,
@@ -85,7 +98,7 @@ def check(device_text, pump_text, scope_text, deep_text, enf_text):
         'INCOMPLETE (END_OF_SESSION marker not observed; physical tail unverified)' in close,
         'StopAndObserveTail(1500, out deviceStopConfirmed)' in device_stage,
         'tailMarkerRequired = device is Enf.OcsFFT.Transport.EnfDevice;' in teardown,
-        'deviceStopConfirmed, tailMarkerRequired, tailMarkerObserved);' in resources,
+        'deviceStopConfirmed, tailMarkerRequired, tailMarkerObserved, recordStartIncomplete);' in resources,
         'RequireOk(response, "STOP");' in stop and 'stopAcknowledged = true;' in stop,
         0 <= resources.find('SummarizeStreamAccounting(stages, taps)')
             < resources.find('DisposePumpBundle(pump, stages)')
@@ -129,8 +142,12 @@ def main():
          sources[0].replace('_estimatedIndexFrames > 0 || _estimatedIndexFramesSaturated\n                    || (_planarSession',
                             'false\n                    || (_planarSession', 1)),
         ('ENF recording starts as exact', SCOPE,
-         sources[2].replace('bool approximateRecord = _runPlanarLive || _runDevice is Enf.OcsFFT.Transport.EnfDevice;',
-                            'bool approximateRecord = _runPlanarLive;', 1)),
+         sources[2].replace('DefaultQueueSamples, true, true);',
+                            'DefaultQueueSamples, false, true);', 1)),
+        ('early attachment omitted', SCOPE,
+         sources[2].replace('PrepareEarlyDeepRecord(startingTaps, boardEffGrid);', 'null;', 1)),
+        ('failed START retirement omitted', SCOPE,
+         sources[2].replace('QueueFailedStartRecorderRetirement(startingRecorder, startingTaps.ToArray());', '/* omitted */', 1)),
         ('uncertain recorder accepts exact file', DEVICE,
          sources[0].replace('if (!recorder.ApproximateIndices)', 'if (false)', 1)),
         ('missing queue second check', DEEP,

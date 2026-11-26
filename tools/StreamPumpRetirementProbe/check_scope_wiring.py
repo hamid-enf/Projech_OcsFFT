@@ -18,6 +18,7 @@ def check(source):
     try:
         start = extract_method(source, 'private void StartRolling(')
         attach = extract_method(source, 'private void AttachPump(')
+        pump_start = extract_method(source, 'private bool TryAttachRollingPump(')
         stop = extract_method(source, 'private string StopRunDevice(')
         teardown = extract_method(source, 'private void TeardownDevice(')
         helper = extract_method(source, 'private static bool TryRetirePump(')
@@ -30,9 +31,10 @@ def check(source):
     device = teardown[order[4]:order[5]]
     resources = teardown[order[5]:]
     required = [
-        'if (!TryRetirePump(_runPump, 0))' in start,
-        0 <= start.find('if (!TryRetirePump(_runPump, 0))') < start.find('AttachPump();'),
-        'StopRunDevice();' in start[start.find('if (!TryRetirePump(_runPump, 0))'):start.find('AttachPump();')],
+        'if (!TryAttachRollingPump()) return;' in start,
+        'if (!TryRetirePump(_runPump, 0))' in pump_start,
+        0 <= pump_start.find('if (!TryRetirePump(_runPump, 0))') < pump_start.find('AttachPump();'),
+        'StopRunDevice();' in pump_start[pump_start.find('if (!TryRetirePump(_runPump, 0))'):pump_start.find('AttachPump();')],
         'DetachPump();' in attach and source.count('AttachPump();') == 1,
         'delegate { return TryRetirePump(pump, 2000); }' in pump,
         'FaultTeardown("pump",' in pump,
@@ -48,7 +50,7 @@ def check(source):
         'if (!CanApplyTeardownHint(teardownGeneration)) return;' in resources,
         'ConfigHint.Text = CombineStopAccountingHint(ConfigHint.Text, streamAccount);' in resources,
         'Log.Warn(streamAccount);' in resources,
-        'TeardownDevice(device, previous, stopTask, pump, stages, taps, rawArchive, recorder, planarShadow, drainExit, teardownGeneration);' in stop,
+        'TeardownDevice(device, previous, stopTask, pump, stages, taps, rawArchive, recorder, planarShadow, drainExit, teardownGeneration, recordStartIncomplete);' in stop,
         'Task.Run(delegate' in stop,
         not any(x in stop for x in ('stage.PumpedSamples', 'stage.BufferedCount', 'stage.OverflowDroppedSamples', 'tap.GapCount', 'tap.OverflowDroppedSamples')),
     ]
@@ -68,7 +70,7 @@ def main():
     mutations = [
         ('zero-wait restart guard', 'if (!TryRetirePump(_runPump, 0))', 'if (false)'),
         ('start transfers bundle', 'StopRunDevice();\n                ConfigHint.Text = "Run held:', 'NoStop();\n                ConfigHint.Text = "Run held:'),
-        ('no inline unguarded attach', 'AttachPump();   // R251m:', 'AttachSomethingElse();   // R251m:'),
+        ('no inline unguarded attach', 'try { AttachPump(); }', 'try { AttachSomethingElse(); }'),
         ('bounded real wait', 'delegate { return TryRetirePump(pump, 2000); },', 'delegate { return true; },'),
         ('named pump timeout', 'FaultTeardown("pump",', 'FaultTeardown("unknown",'),
         ('parked pump arm', 'else if (parked == "pump" && pump != null)', 'else if (parked == "unknown" && pump != null)'),
@@ -81,7 +83,7 @@ def main():
         ('stale-run hint guard', 'if (!CanApplyTeardownHint(teardownGeneration)) return;\n                                    // Preserve an existing stop/fault reason;', 'if (false) return;\n                                    // Preserve an existing stop/fault reason;'),
         ('existing reason retained', 'ConfigHint.Text = CombineStopAccountingHint(ConfigHint.Text, streamAccount);', 'ConfigHint.Text = streamAccount;'),
         ('account is logged', 'Log.Warn(streamAccount);', 'Log.Info("not the account");'),
-        ('background handoff', 'TeardownDevice(device, previous, stopTask, pump, stages, taps, rawArchive, recorder, planarShadow, drainExit, teardownGeneration);', 'NoTeardown();'),
+        ('background handoff', 'TeardownDevice(device, previous, stopTask, pump, stages, taps, rawArchive, recorder, planarShadow, drainExit, teardownGeneration, recordStartIncomplete);', 'NoTeardown();'),
         ('no UI gated read', '_runPump = null;\n            PumpedSampleSource[] stages =', '_runPump = null;\n            long copy = stage.PumpedSamples;\n            PumpedSampleSource[] stages ='),
     ]
     for label, before, after in mutations:

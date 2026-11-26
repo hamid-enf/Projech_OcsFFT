@@ -56,29 +56,25 @@ ADC, buffers, recording, disconnect handling or final tail are lossless. Keep
 an explicit sequence/sample index, bounded ownership, source and sink loss
 counters, and independent STOP/end-of-stream evidence for every transport.
 
-The current Scope's `TryBuildSources` installs tap subscribers before
-`board.Start`, but `StartRolling` opens the deep recorder and `AttachPump`
-attaches its sinks only after `TryBuildSources` returns. A tap can already have
-evicted data by then. The core test `CheckRecordingStartBoundary` models a
-synchronous START burst for both legacy and planar taps with a real ENFDEEP2
-writer. Attaching before the burst preserves it despite display-ring eviction;
-attaching afterward cannot reconstruct the evicted prefix and reports it. A
-mutation that moved early attachment after the burst failed this test. This is
-a synthetic ownership/ordering test, not an integration fix or a hardware,
-WPF, failed-START or throughput test.
+Scope's rolling ENF path now creates and attaches its ENFDEEP2 writer to
+all ordered taps **before** `board.Start` can replay the buffered prefix.
+The ingress rate is the configured transfer-effective board grid before host
+decimation. Triggered mode is not changed. If disk setup fails, rolling can
+continue without a recorder and reports that fact in the status and log.
+File names include a unique token and `unverified`; creation refuses an
+existing path. A START failure leaves a partial, unverified file, never a
+complete-capture verdict. Failed-start writer retirement holds the run gate
+until tap detachment and actual writer close finish off the UI thread.
+Normal stop still waits for the STOP/EOS barrier before detachment.
 
-A production fix needs to create and attach all run-owned record sinks after
-configuration and before START can publish data. It must preserve actual
-channel ordinals and effective record rate, ENFDEEP2 uncertainty, replay and
-counting, and the STOP/EOS teardown ordering. Handle unavailable disk without
-silently claiming a recording; handle partial attachment, START refusal or
-ambiguous START, observer callbacks still in flight, pump attach failure,
-file ownership, asynchronous close and restart races. Avoid overwriting an
-existing record when a run is attempted more than once in the same second.
-Tests need real START replay and failure injection with both legacy and planar
-paths, as well as the existing synthetic fixture, before changing the WPF
-lifecycle. Until then `pre_record_ring_overflow` remains a real limitation;
-this document and test do not fix it.
+The executable staging fixture extracts this Scope logic and uses the actual
+ENF host and writer with a fake board. With a test-only four-sample tap ring,
+START replays 80 samples, evicts 76 from the display ring and all 80 still
+appear in the file, for legacy and planar modes. The synthetic fixture also
+covers START refusal, post-START publication failure, a held tap lock and
+writer close, trigger mode, and pump failure. It does not exercise real WPF,
+board, network, or performance under sustained disk load. Successful prefix
+capture does not establish physical losslessness, network delivery or tail.
 
 ## Preparation and expanded fake-transport tests
 
@@ -102,9 +98,41 @@ attachment, duplicate and non-fresh taps, and file-name collision without
 overwriting. These tests do not run the WPF ownership or retirement code, a
 physical device or actual network/disk stress.
 
-**Status: not yet integrated in Scope.** The application still attaches the
-recorder after START, so the reported startup overflow remains possible. The
-new helper and collision guard are preparation, not a production fix. Before
-wiring them in, test actual Scope ownership transfer and failure/timeout paths,
-including in-flight callbacks, pump failure and restart/close races. A partial
-file from an unsuccessful START must never be presented as a complete run.
+The helper is now wired into rolling Scope startup. The ENFDEEP2 file format
+still cannot by itself certify a complete acquisition or record START/STOP/EOS
+provenance; consult the run's log and its verdict. Existing failed-START board
+STOP and tap disposal retain their prior synchronous behavior, so these tests
+do not establish that every failed-start path is nonblocking on the UI.
+
+## Ingress recording rate and staging fixture
+
+The rolling deep writer receives tap frames *before* host decimation, while
+`_activeSampleRate` describes the decimated display grid. Previously the file
+header used the latter unchanged, so below the board's rate floor a recording
+could assign a false duration and timeline to the samples. The header now
+uses the configured pre-decimation board grid directly, refusing invalid or
+overflowing metadata instead of silently substituting a rate.
+This is independent of transport. It corrects metadata for new files only;
+existing files are not rewritten. It does not repair the late attachment or
+assert that the delivered index is physically exact.
+
+The `StreamRateIntegrityProbe/check_record_rate.py` fixture extracts the
+actual Scope calculation, uses a real ENFDEEP2 writer and checks the header,
+readback and duration. A compiled negative control removes the multiplication
+and must fail the named low-rate/header assertions. Its source wiring check
+is static; there is no WPF execution or real device.
+
+The `StartRaceProbe` staging extraction was also brought up to date with the
+planar staging fields. On CoreCLR 3.1 with fake WMI/serial stubs, it ran
+86/86 synthetic checks, including legacy and planar START replay, refused
+and timed-out START, dense ordinals for CH1/CH3, and the pre-decimation
+record rate. Compiled negative controls remove early recording, complete the
+retirement gate too soon, ignore the incomplete verdict, remove the pump-failure
+flag, use the display rate in the record header, move START ahead of tap
+subscription, or omit failed-start planar retirement. The extracted
+code uses stand-ins for WPF, the RAW archive, lossless capture and the
+planar retirement gate; the recorder retirement method itself is extracted
+and run, but the fixture does not prove real WPF scheduling or app teardown. The three
+previously failing Python structural tests were updated to target the current
+STOP implementation, the specific session-packet guard, and each run method;
+all 19 now pass. No Windows, network or hardware conclusion follows.

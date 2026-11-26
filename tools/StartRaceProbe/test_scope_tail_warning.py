@@ -44,7 +44,7 @@ def problems(text):
         0 <= resources.find('SummarizeStreamAccounting(stages, taps)') < resources.find('DisposePumpBundle(pump, stages);'),
         0 <= sink_detach < close < dispose,
         'CloseRunRecorder(recorder, recordOfferedSamples, recordSinkFaults,' in resources,
-        'deviceStopConfirmed, tailMarkerRequired, tailMarkerObserved);' in resources,
+        'deviceStopConfirmed, tailMarkerRequired, tailMarkerObserved, recordStartIncomplete);' in resources,
         'rawArchive.CloseAndReport(deviceStopConfirmed, tailMarkerObserved)' in block,
     )
     missing = ['missing STOP/EOS/accounting invariant'] if not all(required) else []

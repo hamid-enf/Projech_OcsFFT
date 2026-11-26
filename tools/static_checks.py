@@ -36668,9 +36668,12 @@ def check_r31_honest_exit_round():
     # this file also has a public Stop. R433 allows cancellation while START
     # is buffering, so its former first-line text is no longer the signature.
     cls = dev.find("public sealed partial class EnfDevice :")
-    stop_body = method_body(dev[cls:], "public void Stop()") if cls >= 0 else ""
+    stop_entry = method_body(dev[cls:], "public void Stop()") if cls >= 0 else ""
+    stop_body = method_body(dev[cls:], "private bool StopCore(") if cls >= 0 else ""
+    if not stop_entry or "StopCore(false, 0, out acknowledged);" not in stop_entry:
+        return ["EnfDevice.Stop must delegate to StopCore (R31)"]
     if not stop_body:
-        return ["EnfDevice.Stop vanished (R31)"]
+        return ["EnfDevice.StopCore vanished (R31)"]
     if "R31/V2 S1-11" not in stop_body:
         problems.append("Stop lost the S1-11 comment (R31)")
     catch_i = stop_body.find("catch (Exception)")

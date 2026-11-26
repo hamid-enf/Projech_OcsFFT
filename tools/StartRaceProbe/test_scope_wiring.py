@@ -3,10 +3,13 @@
 The executable START fixture tests real transport/taps, not this WPF method.
 """
 from pathlib import Path
+import sys
 import unittest
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'tools/CaptureGapProbe'))
+from check_scope_stub import extract_method
 PATH = ROOT / 'OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs'
 XAML = ROOT / 'OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml'
 
@@ -43,8 +46,14 @@ def wire_display_violations(text):
         'ADC wire: legacy.',
     )
     missing = [item for item in required if item not in method]
-    if text.count('ConfigHint.Text = TransferHint() + ConfirmedPackedWireHint();') != 2:
-        missing.append('both rolling and triggered runs must keep confirmed wire status after TransferHint')
+    for signature in ('private void StartRolling()', 'private void StartTriggered(bool single)'):
+        try:
+            run = extract_method(text, signature)
+        except ValueError:
+            missing.append('run method missing: ' + signature)
+            continue
+        if 'ConfigHint.Text = TransferHint() + ConfirmedPackedWireHint();' not in run:
+            missing.append('run must keep confirmed wire status after TransferHint: ' + signature)
     if 'FormatPackedWireStatus(board.PackedWireObservation)' not in text:
         missing.append('live status must consume the transport observation')
     for item in ('waiting for data', 'observation.NarrowSamples', 'observation.Escape16Samples'):
@@ -87,11 +96,26 @@ class ScopeWiring(unittest.TestCase):
     def test_current_order_and_cleanup(self):
         self.assertEqual([], violations(PATH.read_text(encoding='utf-8-sig')))
 
+    def test_recording_unavailable_hint_only_for_rolling_board_run(self):
+        text = PATH.read_text(encoding='utf-8-sig')
+        rolling = extract_method(text, 'private void StartRolling()')
+        triggered = extract_method(text, 'private void StartTriggered(bool single)')
+        guard = 'if (_runDevice != null && _runDeepRecorder == null)'
+        message = 'Deep recording unavailable: ingress data is not being saved. See the log.'
+        self.assertEqual(1, rolling.count(guard))
+        self.assertIn(guard + '\n                ConfigHint.Text = CombineStopAccountingHint(ConfigHint.Text,\n                    "' + message + '");', rolling)
+        self.assertNotIn(message, triggered)
+
     def test_confirmed_wire_display_survives_run_hint_and_rejects_decoys(self):
         text = PATH.read_text(encoding='utf-8-sig')
         self.assertEqual([], wire_display_violations(text))
+        for signature in ('private void StartRolling()', 'private void StartTriggered(bool single)'):
+            body = extract_method(text, signature)
+            old = 'ConfigHint.Text = TransferHint() + ConfirmedPackedWireHint();'
+            self.assertIn(old, body)
+            mutant = text.replace(body, body.replace(old, 'ConfigHint.Text = TransferHint();', 1), 1)
+            self.assertTrue(wire_display_violations(mutant))
         for old, new in (
-            ('ConfigHint.Text = TransferHint() + ConfirmedPackedWireHint();', 'ConfigHint.Text = TransferHint();'),
             ('enf.State != DeviceState.Streaming', 'enf.State == DeviceState.Streaming'),
             ('enf.PackedRawActive', 'true'),
             ('return enf.PackedRawActive ? \"  ADC wire: packed RAW v1 confirmed (16-bit escape possible).\"', 'return enf.PackedRawActive ? \"  ADC wire: unknown.\"'),

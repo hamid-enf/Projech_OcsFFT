@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Views / OscilloscopeWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // Phase 4 analog instrument, stage 2: a real scope front-end.
@@ -266,6 +266,96 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        // A failed START may already have delivered callbacks. Publish the
+        // restart gate before scheduling cleanup, then detach under each tap's
+        // callback lock before closing the writer. Never join disk on the UI.
+        private void QueueFailedStartRecorderRetirement(Enf.OcsFFT.Core.Storage.DeepRecordStream recorder,
+            DeviceStreamSource[] taps)
+        {
+            Task previous = _deviceTeardown;
+            var gate = new TaskCompletionSource<bool>();
+            _deviceTeardown = gate.Task;
+            RegisterDeviceTeardown(gate.Task);
+            try
+            {
+                Task.Run(delegate
+                {
+                    try
+                    {
+                        if (previous != null) previous.Wait();
+                        Task retire = Task.Run(delegate
+                        {
+                            if (taps != null)
+                                foreach (DeviceStreamSource tap in taps)
+                                    if (tap != null) tap.SetRecordSink(null);
+                            bool clean = recorder.Close();
+                            Log.Warn("Deep record — INCOMPLETE (START failed): " + recorder.Path
+                                + (clean ? "" : " · writer close reported a fault"));
+                        });
+                        if (!retire.Wait(2000))
+                        {
+                            Log.Warn("Failed-start record is still retiring; the next run remains held.");
+                            retire.Wait();
+                        }
+                        gate.TrySetResult(true);
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Error("Failed-start record retirement failed; the next run remains held until application restart.", ex);
+                    }
+                });
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Could not schedule failed-start record retirement; the next run remains held until application restart.", ex);
+            }
+        }
+
+        // Called only for rolling ENF runs after configuration and before
+        // START. Taps follow boardChannels order, which is the recorder's
+        // dense ordinal order; boardEffGrid is the pre-decimation tap rate.
+        private Enf.OcsFFT.Core.Storage.DeepRecordStream PrepareEarlyDeepRecord(
+            List<DeviceStreamSource> taps, double boardEffGrid)
+        {
+            Enf.OcsFFT.Core.Storage.DeepRecordStream recorder;
+            try
+            {
+                string recDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "ENF", "OcsFFT", "records");
+                Directory.CreateDirectory(recDir);
+                string path = Path.Combine(recDir, "record-unverified-"
+                    + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)
+                    + "-" + Guid.NewGuid().ToString("N") + ".enfdeep");
+                double rate = DeepRecordIngressRate(boardEffGrid, 1);
+                recorder = new Enf.OcsFFT.Core.Storage.DeepRecordStream(path, taps.Count, rate,
+                    Enf.OcsFFT.Core.Storage.DeepRecordStream.DefaultQueueSamples, true, true);
+            }
+            catch (Exception ex)
+            {
+                Log.Info("Deep record — UNAVAILABLE: " + ex.GetType().Name + ": " + ex.Message
+                    + " · the run continues without deep recording; ingress data is not being saved.");
+                return null;
+            }
+            try
+            {
+                Enf.OcsFFT.Core.Devices.EarlyRecordAttachment.AttachApproximate(taps, recorder);
+            }
+            catch
+            {
+                // The helper rolls back only its own successful attachments;
+                // never detach an unrelated pre-existing sink here. Refuse the
+                // START rather than assuming a partial attachment is safe.
+                QueueFailedStartRecorderRetirement(recorder, null);
+                throw;
+            }
+            Log.Info("Deep record — opened before START: " + recorder.Path
+                + " · " + taps.Count.ToString(CultureInfo.InvariantCulture) + " ch"
+                + " @ " + FormatRate(boardEffGrid)
+                + " · ENFDEEP2 indices unverified"
+                + " · file cap " + FormatBytes(recorder.MaxFileBytes) + " (512 MiB disk reserve).");
+            return recorder;
+        }
+
         private void ReportFailedStartPlanarRetirement(Task gate, string message, Exception error)
         {
             try
@@ -314,8 +404,9 @@ namespace Enf.OcsFFT.App.Views
         // the run, closed by the run's stop path, so a file is never left open
         // across runs.
         private Enf.OcsFFT.Core.Storage.DeepRecordStream _runDeepRecorder;
-        // R757: _sources index -> the recorder's dense channel ordinal, or -1.
-        private int[] _recorderChannelOf;
+        // A pump setup failure still retires the record, but cannot be
+        // presented as a successfully started capture.
+        private bool _runRecordStartIncomplete;
 
         /// <summary>R757: close this run's record and report what it holds.
         /// Closing is where the file's own closing ledger is written, so the
@@ -325,7 +416,7 @@ namespace Enf.OcsFFT.App.Views
             long tapPreAttachOverflowDropped, long tapOverflowDropped, long tapBufferedUndrained,
             long tapGapSamples, long tapInvalidIndexSamples, long tapDuplicatesSkipped,
             long estimatedIndexFrames, bool recordAccountingSaturated, bool planarIngressIncomplete,
-            bool deviceStopConfirmed, bool tailMarkerRequired, bool tailMarkerObserved)
+            bool deviceStopConfirmed, bool tailMarkerRequired, bool tailMarkerObserved, bool startIncomplete)
         {
             if (rec == null) return;
             try
@@ -340,7 +431,8 @@ namespace Enf.OcsFFT.App.Views
                     ? accounted - recordOfferedSamples : recordOfferedSamples - accounted;
 
                 string verdict;
-                if (faults > 0 || !clean) verdict = "INCOMPLETE (disk write fault)";
+                if (startIncomplete) verdict = "INCOMPLETE (run start failed after recording began)";
+                else if (faults > 0 || !clean) verdict = "INCOMPLETE (disk write fault)";
                 else if (rec.SpaceLimitReached) verdict = "INCOMPLETE (disk reserve reached)";
                 else if (dropped > 0) verdict = "INCOMPLETE (deep-record queue refused samples)";
                 else if (recordSinkFaults > 0) verdict = "INCOMPLETE (receive-side record sink fault)";
@@ -6105,6 +6197,46 @@ namespace Enf.OcsFFT.App.Views
             ConfigHint.Text = "All channels unchecked — board stopped (0 data collected or streamed). Tick CH1 and/or CH2 to resume.";
         }
 
+        // Ingress records are written before host decimation. Refuse invalid
+        // metadata rather than creating a file that assigns a false timeline.
+        private static double DeepRecordIngressRate(double displayRate, int decimation)
+        {
+            if (!(displayRate > 0) || double.IsInfinity(displayRate))
+                throw new ArgumentOutOfRangeException("displayRate", "Invalid display rate.");
+            if (decimation < 1)
+                throw new ArgumentOutOfRangeException("decimation", "Invalid host decimation factor.");
+            double ingressRate = displayRate * decimation;
+            if (double.IsInfinity(ingressRate) || !(ingressRate > 0))
+                throw new ArgumentOutOfRangeException("displayRate", "Ingress recording rate is not finite.");
+            return ingressRate;
+        }
+
+        private bool TryAttachRollingPump()
+        {
+            // An unexpected previous pump must not be detached under its
+            // still-live worker. Request retirement without waiting on the UI;
+            // StopRunDevice transfers its bundle to the background chain.
+            if (!TryRetirePump(_runPump, 0))
+            {
+                _runRecordStartIncomplete = true;
+                StopRunDevice();
+                ConfigHint.Text = "Run held: the previous stream pump is still stopping; its resources remain owned until it exits.";
+                return false;
+            }
+            // Recorder sinks already belong to the taps before START; the
+            // pump serves display only and never re-attaches them.
+            try { AttachPump(); }
+            catch (Exception ex)
+            {
+                _runRecordStartIncomplete = true;
+                StopRunDevice();
+                ConfigHint.Text = "Run could not start its display pump; the partial record is incomplete. See the log.";
+                Log.Error("Rolling pump setup failed; retiring the started run and partial record.", ex);
+                return false;
+            }
+            return true;
+        }
+
         private void StartRolling()
         {
             if (RefuseNewRunWhileHeld()) return; // also covers deferred starts
@@ -6143,78 +6275,7 @@ namespace Enf.OcsFFT.App.Views
                 if (_startBusyRefusal && DeferStartIfTeardownBusy(false, true)) return;   // R100: the busy refusal re-queues — the promise keeps itself
                 return;
             }
-            // An unexpected previous pump must not be detached under its
-            // still-live worker. Request retirement without waiting on the UI;
-            // StopRunDevice transfers its bundle to the background chain.
-            if (!TryRetirePump(_runPump, 0))
-            {
-                StopRunDevice();
-                ConfigHint.Text = "Run held: the previous stream pump is still stopping; its resources remain owned until it exits.";
-                return;
-            }
-            // R283: open this run's disk record before the display pump starts.
-            // AttachPump installs its sink directly on each DeviceStreamSource;
-            // any already-buffered prefix is replayed with original wire indices.
-            // A recording failure must not stop the instrument, but is logged.
-            try
-            {
-                // The record goes beside the app's OWN logs, which the user
-                // already knows how to open (Tools -> Open logs folder) -- a
-                // recording he cannot find has recorded nothing.
-                string recDir = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    "ENF", "OcsFFT", "records");
-                int recChannels = 0;
-                // The recorder's channel numbering is its OWN dense ordinal
-                // (0..recChannels-1), not the _sources index: a run with
-                // device channels on 0 and 2 would otherwise Append(ch=2) to
-                // a two-channel record and throw out of the pump's sink.
-                _recorderChannelOf = new int[_sources.Length];
-                for (int ci = 0; ci < _sources.Length; ci++)
-                {
-                    if (_sources[ci] is DeviceStreamSource)
-                    {
-                        _recorderChannelOf[ci] = recChannels;
-                        recChannels++;
-                    }
-                    else
-                    {
-                        _recorderChannelOf[ci] = -1;   // not a device channel
-                    }
-                }
-                // Count the channels BEFORE creating anything: opening the
-                // file for a run with no device channels would leave an empty
-                // record on disk for every such run.
-                if (recChannels > 0)
-                {
-                    Directory.CreateDirectory(recDir);
-                    string recPath = Path.Combine(recDir,
-                        "record-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".enfdeep");
-                    double recRate = _activeSampleRate > 0 ? _activeSampleRate : 1.0;
-                    // ENF's legacy and planar axes can become estimated at
-                    // any later packet. Select the uncertain format up front;
-                    // an exact-only file cannot safely be upgraded after it
-                    // has already written frames or after an interrupted run.
-                    bool approximateRecord = _runPlanarLive || _runDevice is Enf.OcsFFT.Transport.EnfDevice;
-                    _runDeepRecorder = new Enf.OcsFFT.Core.Storage.DeepRecordStream(
-                        recPath, recChannels, recRate, Enf.OcsFFT.Core.Storage.DeepRecordStream.DefaultQueueSamples,
-                        approximateRecord);
-                    Log.Info("Deep record — opened: " + recPath
-                        + " · " + recChannels.ToString(CultureInfo.InvariantCulture) + " ch"
-                        + " @ " + FormatRate(recRate)
-                        + " · needs " + (Enf.OcsFFT.Core.Storage.DeepRecordStream.BytesPerSecond(recRate, recChannels) / 1.0e6).ToString("F1", CultureInfo.InvariantCulture)
-                        + " MB/s" + (_runDeepRecorder.ApproximateIndices ? " · ENFDEEP2 estimated/uncertain indices" : "")
-                        + " · file cap " + FormatBytes(_runDeepRecorder.MaxFileBytes)
-                        + " (512 MiB disk reserve) (R757).");
-                }
-            }
-            catch (Exception recEx)
-            {
-                _runDeepRecorder = null;
-                Log.Info("Deep record — UNAVAILABLE: " + recEx.GetType().Name + ": " + recEx.Message
-                    + " · the run continues without deep recording; ingress data is not being saved (R283).");
-            }
-            AttachPump();   // R251m: the rolling drain rides the pump, never the UI thread's mercy
+            if (!TryAttachRollingPump()) return;
             SyncChannelVisibility();   // R255-a: the lines mirror the checkboxes that built this run
             // R282an (the run-start crash fence — his FEEE bench: the
             // 12:24:07 1-channel ~1.9 MS/s run died natively BEFORE the
@@ -6513,6 +6574,9 @@ namespace Enf.OcsFFT.App.Views
             _cursorUserPlaced = false;     // R282: the new run's axis re-anchors — the old placement is stale by definition
             RunButton.Content = "Stop";
             ConfigHint.Text = TransferHint() + ConfirmedPackedWireHint();   // verified wire, not the checkbox request
+            if (_runDevice != null && _runDeepRecorder == null)
+                ConfigHint.Text = CombineStopAccountingHint(ConfigHint.Text,
+                    "Deep recording unavailable: ingress data is not being saved. See the log.");
             if (_runPlanarShadow != null)
                 ConfigHint.Text = CombineStopAccountingHint(ConfigHint.Text, _runPlanarLive
                     ? "EXPERIMENTAL planar-backed live data; existing processing/chart and recording consume converted copies. Not a direct pyramid renderer."
@@ -11017,6 +11081,7 @@ namespace Enf.OcsFFT.App.Views
                                 var startingTaps = new List<DeviceStreamSource>();
                                 ScopeRawArchive startingArchive = null;
                                 Enf.OcsFFT.Core.Acquisition.PlanarLiveSession startingPlanar = null;
+                                Enf.OcsFFT.Core.Storage.DeepRecordStream startingRecorder = null;
                                 bool started = false;
                                 try
                                 {
@@ -11085,6 +11150,8 @@ namespace Enf.OcsFFT.App.Views
                                         : new Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder(startingPlanar.Store, 2048, 2048);
                                     startingArchive = ArmRawArchive(board, boardChannels, reqBits,
                                         boardEffGrid, board.TransferMode); // subscribed BEFORE START's replay
+                                    if (!forTriggered)
+                                        startingRecorder = PrepareEarlyDeepRecord(startingTaps, boardEffGrid);
                                     board.Start(packedRawRequested);
                                     started = true;
                                     OnPackedWireSelected(board.PackedRawActive, packedRawRequested);
@@ -11097,16 +11164,12 @@ namespace Enf.OcsFFT.App.Views
                                     // already buffered and must be recorded too.
                                     AttachLosslessToSources();
                                     _runDeviceTapsFrozen = frozenTaps;
-                                    _runDevice = board;
                                     if (startingArchive != null)
                                     {
                                         RawArchiveStatus.Text = "Recording RAW ADC codes before calibration · "
                                             + startingArchive.DirectoryPath
                                             + " · NOT a verified lossless UDP/STOP run.";
                                     }
-                                    _runRawArchive = startingArchive; // same run, not the next one
-                                    startingArchive = null;
-                                    _runPlanarShadow = startingPlanar;
                                     _runPlanarLive = livePlanar;
                                     _planarDirectRequested = directRequested;
                                     _planarDirectActive = _planarDirectXyActive = false;
@@ -11125,6 +11188,15 @@ namespace Enf.OcsFFT.App.Views
                                             "Experimental direct chart requested; unsupported settings use mirror. Other consumers still use the compatibility path.");
                                     }
                                     _planarShadowWarningShown = false;
+                                    // Commit all run-owned resources together, after
+                                    // operations that can fail during publication.
+                                    _runRawArchive = startingArchive;
+                                    _runPlanarShadow = startingPlanar;
+                                    _runDeepRecorder = startingRecorder;
+                                    _runRecordStartIncomplete = false;
+                                    _runDevice = board;
+                                    startingArchive = null;
+                                    startingRecorder = null;
                                     startingPlanar = null;
                                     startingTaps.Clear(); // ownership passed to the run
                                     board = null;   // BoardSession still owns the device
@@ -11151,6 +11223,10 @@ namespace Enf.OcsFFT.App.Views
                                                 tap.Dispose();
                                             }
                                             _runDeviceTapsFrozen = _runDeviceTaps.ToArray();
+                                            _runPlanarLive = false;
+                                            _planarDirectRequested = _planarDirectActive = _planarDirectXyActive = false;
+                                            _planarDirectSettings = null; _planarDirectLines = null; _planarDirectBuilder = null;
+                                            _planarDirectVdiv = null; _planarDirectPosition = null;
                                         }
                                     }
                                     finally
@@ -11160,7 +11236,15 @@ namespace Enf.OcsFFT.App.Views
                                         // rollback step threw. It owns its managed
                                         // store until the real callback exits.
                                         try { if (startingPlanar != null) QueueFailedStartPlanarRetirement(startingPlanar); }
-                                        finally { if (startingArchive != null) startingArchive.AbortStart(); }
+                                        finally
+                                        {
+                                            try { if (startingArchive != null) startingArchive.AbortStart(); }
+                                            finally
+                                            {
+                                                if (startingRecorder != null)
+                                                    QueueFailedStartRecorderRetirement(startingRecorder, startingTaps.ToArray());
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -11183,11 +11267,11 @@ namespace Enf.OcsFFT.App.Views
                 if (error != null) return false;
             }
 
-            // R270/R282: the EFFECTIVE rate — one honest grid for the
-            // display, the meters, the FFT, the recorder and the tap
-            // header. An ENF session carries the board's OWN effective rate
-            // (the transfer family's K, MINMAX's doubling); the low-rate
-            // path then composes its averaging on top. Never the raw clock.
+            // R270/R282: the EFFECTIVE rate for display, meters and FFT.
+            // An ENF session carries the board's OWN transfer-effective grid (K,
+            // MINMAX doubling); low-rate display averaging composes on top.
+            // Deep recording is upstream of that averaging and must retain
+            // the pre-decimation ingress rate in its file header.
             if (!double.IsNaN(boardEffGrid))
             {
                 _activeSampleRate = _decimFactor > 1 ? boardEffGrid / _decimFactor : boardEffGrid;
@@ -11522,24 +11606,6 @@ namespace Enf.OcsFFT.App.Views
                 // costs 320 MB instead of the unbounded growth that reached
                 // 9,227 MB in 93 seconds on the reported run.
                 stage.SetLiveWindow(PumpedSampleSource.DefaultLiveWindowSeconds);
-                // R283: bridge the run-owned disk recorder into the ingress tap.
-                // PumpedSampleSource.SetRecordSink forwards to DeviceStreamSource;
-                // the tap records original indexed frames before display-ring
-                // eviction. The pump itself remains a display-only consumer.
-                if (_runDeepRecorder != null && _recorderChannelOf != null
-                    && ch >= 0 && ch < _recorderChannelOf.Length
-                    && _recorderChannelOf[ch] >= 0)
-                {
-                    int recorderChannel = _recorderChannelOf[ch];
-                    Enf.OcsFFT.Core.Storage.DeepRecordStream recorderForChannel = _runDeepRecorder;
-                    if (recorderForChannel.ApproximateIndices)
-                        stage.SetApproximateRecordSink(recorderForChannel, recorderChannel);
-                    else
-                        stage.SetRecordSink(delegate(long wireStart, double[] values, int count)
-                        {
-                            recorderForChannel.Append(recorderChannel, wireStart, values, count);
-                        });
-                }
                 _sources[ch] = stage;
                 _runPumpStages.Add(stage);
             _runPumpStagesFrozen = _runPumpStages.ToArray();   // R282at: publish the immutable copy
@@ -11632,6 +11698,8 @@ namespace Enf.OcsFFT.App.Views
             _runPumpStagesFrozen = new PumpedSampleSource[0];   // the frozen copy retires with the list (volatile — the worker's last tick sees the old array or nothing, never a torn read)
             Enf.OcsFFT.Core.Storage.DeepRecordStream recorder = _runDeepRecorder;
             _runDeepRecorder = null;   // the teardown worker owns finalization from here
+            bool recordStartIncomplete = _runRecordStartIncomplete;
+            _runRecordStartIncomplete = false;
             // GPT-F06: the teardown is UNIFIED — a device-less run (local
             // synthetic sources) rides the SAME machine: its drain is
             // retired before its bundle dies, exactly like a device run's
@@ -11667,7 +11735,7 @@ namespace Enf.OcsFFT.App.Views
             int teardownGeneration = Volatile.Read(ref _boardFaultGeneration);
             _deviceTeardown = Task.Run(delegate
             {
-                TeardownDevice(device, previous, stopTask, pump, stages, taps, rawArchive, recorder, planarShadow, drainExit, teardownGeneration);
+                TeardownDevice(device, previous, stopTask, pump, stages, taps, rawArchive, recorder, planarShadow, drainExit, teardownGeneration, recordStartIncomplete);
             });
             RegisterDeviceTeardown(_deviceTeardown);   // R8-2: the App's exit drain sees it — the window's close never waits
             // The locked accounting snapshot is produced on the teardown
@@ -11799,7 +11867,7 @@ namespace Enf.OcsFFT.App.Views
             StreamPump pump, PumpedSampleSource[] stages, DeviceStreamSource[] taps,
             ScopeRawArchive rawArchive, Enf.OcsFFT.Core.Storage.DeepRecordStream recorder,
             Enf.OcsFFT.Core.Acquisition.PlanarLiveSession planarShadow,
-            Task drainExit, int teardownGeneration)
+            Task drainExit, int teardownGeneration, bool recordStartIncomplete)
         {
             // GPT-F06 (the external audit's lifecycle item — the half-open
             // half): the teardown is a STATE MACHINE now, not a sequence of
@@ -12173,7 +12241,7 @@ namespace Enf.OcsFFT.App.Views
                              tapOverflowDropped, tapBufferedUndrained, tapGapSamples,
                              tapInvalidIndexSamples, tapDuplicatesSkipped,
                              estimatedIndexFrames, recordAccountingSaturated, planarIngressIncomplete,
-                             deviceStopConfirmed, tailMarkerRequired, tailMarkerObserved);
+                             deviceStopConfirmed, tailMarkerRequired, tailMarkerObserved, recordStartIncomplete);
 
                         foreach (DeviceStreamSource tap in taps)
                         {

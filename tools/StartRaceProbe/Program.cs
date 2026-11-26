@@ -13,7 +13,7 @@ internal sealed class RaceBoard : ITransport, IEnfDatagramSource
     private readonly IEnfDatagramSource fakeSource;
     private readonly byte[] reuse = new byte[64];
     public int Early, AfterReply;
-    public bool MixedStartReply, ReuseBuffer, NoResponse, InvalidTail, Jumbo;
+    public bool MixedStartReply, ReuseBuffer, NoResponse, InvalidTail, Jumbo, ThirdChannel;
     public byte Status = EnfProtocol.StOk, Sid = 1;
     public byte[] StartBody;  // optional board evidence; null preserves legacy fixture behavior
     public bool EmptySid;
@@ -54,7 +54,15 @@ internal sealed class RaceBoard : ITransport, IEnfDatagramSource
     }
     public void Emit(uint seq, byte sid = 1)
     {
-        byte[] datagram = Data(seq, sid);
+        byte[] third = null;
+        if (ThirdChannel)
+        {
+            byte[] payload = new byte[32];
+            for (int i = 0; i < 16; i++)
+            { short v = (short)(2000 + 16 * seq + i); payload[2*i] = (byte)v; payload[2*i+1] = (byte)(v >> 8); }
+            third = EnfProtocol.Chunk(2, payload);
+        }
+        byte[] datagram = Data(seq, sid, third);
         if (!ReuseBuffer) { Forward(datagram, datagram.Length); return; }
         Buffer.BlockCopy(datagram, 0, reuse, 0, datagram.Length);
         Forward(reuse, datagram.Length);
@@ -426,7 +434,7 @@ internal static class StartRaceProbe
         }
         foreach (byte[] bad in new[] {
             new byte[] { (byte)'A', (byte)'S', 1, 7 },
-            new byte[] { (byte)'A', (byte)'S', 2, 7, 2, 8, 0, 0, 3, 32, 0, 0, 16, 0, 0, 0, 28, 0, 0, 0 },
+            new byte[] { (byte)'A', (byte)'S', 3, 7, 2, 8, 0, 0, 3, 32, 0, 0, 16, 0, 0, 0, 28, 0, 0, 0 },
             new byte[] { (byte)'A', (byte)'S', 1, 7, 9, 8, 0, 0, 3, 32, 0, 0, 16, 0, 0, 0, 28, 0, 0, 0 }
         })
         {
@@ -438,6 +446,16 @@ internal static class StartRaceProbe
                 Check("truncated, future-version or invalid board evidence remains unknown",
                     text.Contains("internal failure stage is unknown") && !text.Contains("board START diagnostic v1"), text);
             }
+        }
+        b = new RaceBoard(0, false) { Status = EnfProtocol.StParam,
+            StartBody = new byte[] { (byte)'A', (byte)'S', 2, 7, 2, 8, 0, 0, 3, 32, 0, 0, 16, 0, 0, 0, 28, 0, 0, 0 } };
+        using (var d = Open(b))
+        {
+            string text = "";
+            try { d.Start(); } catch (InvalidOperationException ex) { text = ex.Message; }
+            Check("v2 unknown substage is identified without guessing a cause",
+                text.Contains("board START diagnostic v2: unrecognized substage 0x07")
+                && !text.Contains("board START diagnostic v1"), text);
         }
         b = new RaceBoard(0, false) { Status = EnfProtocol.StBusy, StartBody = evidence };
         using (var d = Open(b))

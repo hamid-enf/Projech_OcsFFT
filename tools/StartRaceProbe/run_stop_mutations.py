@@ -41,7 +41,7 @@ MUTANTS = (
 
 
 def probe_hashes():
-    paths = [HERE / name for name in ('Program.cs', 'ScopeStagingTests.cs',
+    paths = [HERE / name for name in ('Program.cs', 'ScopeStagingTests.cs', 'ScopeStagingStandins.cs',
                                       'run_linux.py', 'run_stop_mutations.py')]
     paths.append(ROOT / 'OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs')
     return {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}

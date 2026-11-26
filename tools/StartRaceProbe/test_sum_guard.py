@@ -20,7 +20,8 @@ class SumGuard(unittest.TestCase):
         self.assertTrue(MIRROR.sum_branch_guarded(self.code))
 
     def test_rejects_wrong_sid_and_unaccepted_packets(self):
-        for old, new in [('_parser.LastAccepted.Sid == _sid', '_parser.LastAccepted.Sid != _sid'),
+        for old, new in [('bool sessionPacket = accepted && _parser.LastAccepted != null\n                        && _parser.LastAccepted.Sid == _sid;',
+                          'bool sessionPacket = accepted && _parser.LastAccepted != null\n                        && _parser.LastAccepted.Sid != _sid;'),
                          ('bool sessionPacket = accepted &&', 'bool sessionPacket = true &&')]:
             self.assertIn(old, self.code)
             self.assertFalse(MIRROR.sum_branch_guarded(self.code.replace(old, new, 1)))
