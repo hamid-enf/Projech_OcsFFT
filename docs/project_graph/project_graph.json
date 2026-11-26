@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 927,
       "text_files": 917,
-      "lines": 489389,
+      "lines": 489440,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -306,7 +306,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 126,
-        "cs_lines": 143524,
+        "cs_lines": 143544,
         "xaml_files": 54,
         "xaml_lines": 21342,
         "namespaces": [
@@ -1195,7 +1195,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
-            "lines": 28851,
+            "lines": 28871,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "AveragingDecimator",
@@ -2087,7 +2087,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 632,
-        "cs_lines": 271374,
+        "cs_lines": 271405,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -8264,7 +8264,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/TriggeredAcquisition.cs",
-            "lines": 987,
+            "lines": 1018,
             "namespace": "Enf.OcsFFT.Core.Signals",
             "public_types": [
               "IndexedRoundReader",
@@ -12474,7 +12474,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 126,
-        "cs_lines": 143524,
+        "cs_lines": 143544,
         "lang_version": [
           "latest"
         ],
@@ -12519,7 +12519,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 632,
-        "cs_lines": 271374,
+        "cs_lines": 271405,
         "lang_version": [
           "latest"
         ],
@@ -12767,7 +12767,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Signals",
         "files": 218,
-        "lines": 96661,
+        "lines": 96692,
         "public_types": 736
       },
       {
@@ -12847,7 +12847,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 75,
-        "lines": 117196,
+        "lines": 117216,
         "public_types": 85
       },
       {
@@ -13965,5 +13965,5 @@
     "nodes": 158,
     "edges": 171
   },
-  "content_hash": "3213f4a92612fe6c5ac1ba6d6730e7eb4ee135e21c207cc4d02e4bd0caddfd1c"
+  "content_hash": "45ff5f944d598b216f25057d30c5f3e5510d32c4636505469115b14a02f76de6"
 }

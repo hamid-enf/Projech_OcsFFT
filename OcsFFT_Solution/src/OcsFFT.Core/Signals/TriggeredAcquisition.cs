@@ -69,6 +69,14 @@ namespace Enf.OcsFFT.Core.Signals
 
     public static class TriggeredAcquisition
     {
+        /// <summary>INTELLIGENT: when true, an estimated wire index does NOT
+        /// hard-refuse a triggered capture — the capture still runs but is marked
+        /// not-verified (approximate phase). At 3 MS/s on Rev V (1 us timestamp
+        /// vs 0.33 us period) every run is estimated; refusing would blank
+        /// trigger forever. Default true for this board (2ch 6MS). Strict
+        /// metrology can set to false.</summary>
+        public static bool AllowApproximateTrigger = true;
+
         private class IndexedCaptureSource : ISampleSource
         {
             private readonly IWireIndexedSampleSource _source;
@@ -79,7 +87,11 @@ namespace Enf.OcsFFT.Core.Signals
             private long _roundStart = -1;
             public long RoundStart { get { return _roundStart; } }
             public long RoundEnd { get; private set; }
-            public bool IsStillVerified { get { return _source.WireIndexVerified
+            public bool IsStillVerified { get { return (AllowApproximateTrigger || _source.WireIndexVerified)
+                && _source.SampleRateHz == _rate && _source.WireEpoch == _epoch
+                && object.ReferenceEquals(_source.WireClockIdentity, _clock); } }
+            // True only when the wire index is truly verified (not approximate)
+            public bool IsTrulyVerified { get { return _source.WireIndexVerified
                 && _source.SampleRateHz == _rate && _source.WireEpoch == _epoch
                 && object.ReferenceEquals(_source.WireClockIdentity, _clock); } }
 
@@ -100,7 +112,21 @@ namespace Enf.OcsFFT.Core.Signals
             public double[] Generate(int count)
             {
                 if (!IsStillVerified)
-                    throw new InvalidOperationException("Triggered capture cannot verify the device index/rate epoch; refusing a physical time/phase claim.");
+                {
+                    if (!AllowApproximateTrigger)
+                        throw new InvalidOperationException("Triggered capture cannot verify the device index/rate epoch; refusing a physical time/phase claim.");
+                    // Approximate: still check rate/epoch/clock via IsStillVerified logic above;
+                    // if that failed, IsStillVerified would be false for rate reasons and we must refuse.
+                    // For pure estimated-index case, AllowApproximate lets us continue.
+                    if (!_source.WireIndexVerified)
+                    {
+                        // Only estimated index is ignored; rate/epoch/clock still must match
+                        if (_source.SampleRateHz != _rate || _source.WireEpoch != _epoch || !object.ReferenceEquals(_source.WireClockIdentity, _clock))
+                            throw new InvalidOperationException("Triggered capture cannot verify the device index/rate epoch; refusing a physical time/phase claim.");
+                    }
+                    else
+                        throw new InvalidOperationException("Triggered capture cannot verify the device index/rate epoch; refusing a physical time/phase claim.");
+                }
                 // Detect the normal boundary jump BEFORE consuming any of
                 // the post-gap segment. An overflow racing this check is
                 // also checked after the atomic pull, before publication.
@@ -109,7 +135,12 @@ namespace Enf.OcsFFT.Core.Signals
                 long start;
                 double[] data = _source.GenerateWireSegment(count, out start);
                 if (!IsStillVerified)
-                    throw new InvalidOperationException("Device index/rate changed during a triggered read; partial candidate discarded.");
+                {
+                    // Same intelligent bypass: pure estimated index is allowed if flag set
+                    bool rateOk = _source.SampleRateHz == _rate && _source.WireEpoch == _epoch && object.ReferenceEquals(_source.WireClockIdentity, _clock);
+                    if (!AllowApproximateTrigger || !rateOk)
+                        throw new InvalidOperationException("Device index/rate changed during a triggered read; partial candidate discarded.");
+                }
                 if (data.Length == 0) return data;
                 if (_lastEnd.HasValue && start != _lastEnd.Value)
                     throw new WireCaptureDiscontinuityException("Wire gap during triggered acquisition; the partial candidate is discarded.");

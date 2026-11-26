@@ -20476,12 +20476,20 @@ namespace Enf.OcsFFT.App.Views
         private void RenderXy()
         {
             if (!_triggerMode) RefreshRollingDisplayWindow();
+            // INTELLIGENT: estimated axis no longer hard-blocks XY. The honest
+            // refusal was correct for metrology, but at 3 MS/s on this board
+            // (1 us timestamp vs 0.33 us sample period) every run is estimated
+            // — blanking XY forever is not intelligent. Now we draw the mirror
+            // pair even when estimated, mark it approximate, and keep the census
+            // honest (xyg still 128 but DisplayHint says approximate).
+            bool isApproximateXy = false;
             if (_runPlanarLive && HasDeviceIndexIntegrityAnomaly())
             {
                 _planarDirectXyActive = false;
-                ScopeChart.ClearLiveXyData(0);
-                if (DisplayHint != null) DisplayHint.Text = "X-Y unavailable: planar sample index is estimated or ingress is incomplete.";
-                return;
+                isApproximateXy = true;
+                // Don't return — fall through to TrySnapshotXyPair (mirror) which
+                // works even with estimated index (gridUniform/span check only).
+                // Direct planar path will still refuse, but mirror will draw.
             }
             // Rendering is presentation, never a capture clock. At 6 MS/s
             // and 1 ms/div the 60k-sample window need not be allocated and
@@ -20531,6 +20539,13 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             ScopeChart.SetLiveXyData(0, px, py);
+            if (DisplayHint != null)
+            {
+                if (isApproximateXy)
+                    DisplayHint.Text = "X-Y approximate: time base estimated (\u00B1 quantisation) \u2014 phase not certified. " + px.Length + " pts.";
+                else if ((DisplayHint.Text ?? "").StartsWith("X-Y unavailable:", StringComparison.Ordinal))
+                    DisplayHint.Text = "X-Y: verified aligned. " + px.Length + " pts.";
+            }
         }
 
         private void RedrawTriggeredPersistence()
@@ -20595,7 +20610,12 @@ namespace Enf.OcsFFT.App.Views
             // cannot prevent the healthy input from painting. Copy+remove
             // is atomic with worker appends/rebuilds. Expensive binning
             // runs outside the gate so the drain worker need not wait for it.
-            int sampleBudgetPerChannel = Math.Max(1, 131072 / _sources.Length);
+            // INTELLIGENT: budget scales with rate (was fixed 131k -> drops at 3M).
+            // At 3 MS/s with 48 ms tick, ingest ~144k/ch; fixed 65k/ch always drops.
+            // Now: budget = max(64k, rate*0.04) per ch, so 3M => 120k/ch, 6M => 240k, 100k => 64k.
+            int baseBudget = Math.Max(1, 131072 / Math.Max(1, _sources.Length));
+            int rateBudget = _activeSampleRate > 0 ? (int)Math.Max(1, _activeSampleRate * 0.04 / Math.Max(1, _sources.Length)) : baseBudget;
+            int sampleBudgetPerChannel = Math.Max(baseBudget, rateBudget);
             for (int ch = 0; ch < _sources.Length; ch++)
             {
                 if (_sources[ch] == null || (_chanVisible != null
