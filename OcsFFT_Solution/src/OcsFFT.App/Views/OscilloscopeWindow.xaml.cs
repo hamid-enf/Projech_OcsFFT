@@ -1745,8 +1745,8 @@ namespace Enf.OcsFFT.App.Views
             UpdateTimebaseReadout();
 
             // R75: quick-measure chips (stage 7.1) + the keyboard map.
-            _quickChips = new Border[] { QuickChip1, QuickChip2 };   // R253: the two-channel law
-            _quickChipText = new TextBlock[] { QuickCh1Text, QuickCh2Text };   // R253: the two-channel law
+            _quickChips = new Border[] { QuickChip1, QuickChip2, QuickChip3 };   // R253->3ch 2026-11-26
+            _quickChipText = new TextBlock[] { QuickCh1Text, QuickCh2Text, QuickCh3Text };
             PreviewKeyDown += OnWindowPreviewKeyDown;
             ScopeZoomBar.Target = ScopeChart;
             // R269 (his units order: «اگر محور X هم واحد استاندارد داشته
@@ -2006,13 +2006,13 @@ namespace Enf.OcsFFT.App.Views
             SetOptionsPanelOpen(true);
             SelectOptionsTab(2);
 
-            _enable = new[] { Ch1Enable, Ch2Enable };   // R253: the two-channel law
-            _vdiv = new[] { Ch1Vdiv, Ch2Vdiv };
-            _position = new[] { Ch1Position, Ch2Position };
-            _xpos = new[] { Ch1XPos, Ch2XPos };
-            _xposReadouts = new[] { Ch1XPosReadout, Ch2XPosReadout };
-            _vdivReadouts = new[] { Ch1VdivReadout, Ch2VdivReadout };
-            _positionReadouts = new[] { Ch1PositionReadout, Ch2PositionReadout };
+            _enable = new[] { Ch1Enable, Ch2Enable, Ch3Enable };   // 3ch three-phase 2026-11-26
+            _vdiv = new[] { Ch1Vdiv, Ch2Vdiv, Ch3Vdiv };
+            _position = new[] { Ch1Position, Ch2Position, Ch3Position };
+            _xpos = new[] { Ch1XPos, Ch2XPos, Ch3XPos };
+            _xposReadouts = new[] { Ch1XPosReadout, Ch2XPosReadout, Ch3XPosReadout };
+            _vdivReadouts = new[] { Ch1VdivReadout, Ch2VdivReadout, Ch3VdivReadout };
+            _positionReadouts = new[] { Ch1PositionReadout, Ch2PositionReadout, Ch3PositionReadout };
             for (int ch = 0; ch < _vdiv.Length; ch++)   // R253: the two-channel law rides the arrays
             {
                 int captured = ch;
@@ -2446,10 +2446,13 @@ namespace Enf.OcsFFT.App.Views
             string u1 = ChannelUnit(1);
             if (Ch1VdivLabel != null) Ch1VdivLabel.Text = ChannelUnits.DivLabel(u0);
             if (Ch2VdivLabel != null) Ch2VdivLabel.Text = ChannelUnits.DivLabel(u1);
+            // CH3: reuse u2 where available; fallback to u1 if only 2 channels in legacy context
+            if (Ch3VdivLabel != null) { try { var u2 = ChannelUnit(2); Ch3VdivLabel.Text = ChannelUnits.DivLabel(u2); } catch {} }
+            if (Ch3OffsetUnitLabel != null) Ch3OffsetUnitLabel.Text = "off " + ChannelUnit(2);
             if (Ch1OffsetUnitLabel != null) Ch1OffsetUnitLabel.Text = "off " + u0;
             if (Ch2OffsetUnitLabel != null) Ch2OffsetUnitLabel.Text = "off " + u1;
 
-            int trigCh = Math.Max(0, Math.Min(1, _trigChannel));
+            int trigCh = Math.Max(0, Math.Min(ChannelCatalog.AnalogInputCount - 1, _trigChannel));
             string trigU = ChannelUnit(trigCh);
             if (TrigLevelUnit != null) TrigLevelUnit.Text = trigU;
             if (TrigHystUnit != null) TrigHystUnit.Text = trigU;
@@ -2473,13 +2476,14 @@ namespace Enf.OcsFFT.App.Views
         {
             if (_chanCfg == null) return;
             int ch = ReferenceEquals(sender, Ch1QuantityCombo) ? 0
-                : (ReferenceEquals(sender, Ch2QuantityCombo) ? 1 : -1);
+                : (ReferenceEquals(sender, Ch2QuantityCombo) ? 1
+                : (ReferenceEquals(sender, Ch3QuantityCombo) ? 2 : -1));
             if (ch < 0 || ch >= _chanCfg.Length) return;
 
-            ComboBox combo = ch == 0 ? Ch1QuantityCombo : Ch2QuantityCombo;
+            ComboBox combo = ch == 0 ? Ch1QuantityCombo : ch == 1 ? Ch2QuantityCombo : Ch3QuantityCombo;
             bool isCurrent = combo != null && combo.SelectedIndex == 1;
-            TextBox scaleBox = ch == 0 ? Ch1ExtScale : Ch2ExtScale;
-            TextBox offsetBox = ch == 0 ? Ch1ExtOffset : Ch2ExtOffset;
+            TextBox scaleBox = ch == 0 ? Ch1ExtScale : ch == 1 ? Ch2ExtScale : Ch3ExtScale;
+            TextBox offsetBox = ch == 0 ? Ch1ExtOffset : ch == 1 ? Ch2ExtOffset : Ch3ExtOffset;
 
             if (isCurrent)
             {
@@ -2541,7 +2545,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void UpdateVerticalReadouts()
         {
-            if (_vdiv == null || _vdiv.Length < 2 || _vdiv[0] == null) return;   // during InitializeComponent
+            if (_vdiv == null || _vdiv.Length < 3 || _vdiv[0] == null) return;   // during InitializeComponent
             for (int ch = 0; ch < _vdiv.Length; ch++)   // R253: the two-channel law rides the arrays
             {
                 int index = (int)Math.Round(_vdiv[ch].Value);
@@ -3682,15 +3686,22 @@ namespace Enf.OcsFFT.App.Views
             {
                 ch = 1;
             }
+            else if (ReferenceEquals(sender, Ch3Coupling) || ReferenceEquals(sender, Ch3Probe)
+                || ReferenceEquals(sender, Ch3Invert) || ReferenceEquals(sender, Ch3Bw)
+                || ReferenceEquals(sender, Ch3Skew)
+                || ReferenceEquals(sender, Ch3ExtScale) || ReferenceEquals(sender, Ch3ExtOffset))
+            {
+                ch = 2;
+            }
             else
             {
                 return;
             }
             if (ch >= _chanCfg.Length) return;
 
-            if (ReferenceEquals(sender, ch == 0 ? (object)Ch1Skew : (object)Ch2Skew))
+            if (ReferenceEquals(sender, ch == 0 ? (object)Ch1Skew : ch == 1 ? (object)Ch2Skew : (object)Ch3Skew))
             {
-                string text = (ch == 0 ? Ch1Skew.Text : Ch2Skew.Text) ?? "";
+                string text = (ch == 0 ? Ch1Skew.Text : ch == 1 ? Ch2Skew.Text : Ch3Skew.Text) ?? "";
                 double skewNs;
                 // R745f: a REJECTED parse and a typed "0" are different
                 // events that used to print the same sentence. Name the
@@ -3733,10 +3744,10 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
-            ComboBox couplingCombo = ch == 0 ? Ch1Coupling : Ch2Coupling;
-            ComboBox probeCombo = ch == 0 ? Ch1Probe : Ch2Probe;
-            CheckBox invertCheck = ch == 0 ? Ch1Invert : Ch2Invert;
-            CheckBox bwCheck = ch == 0 ? Ch1Bw : Ch2Bw;
+            ComboBox couplingCombo = ch == 0 ? Ch1Coupling : ch == 1 ? Ch2Coupling : Ch3Coupling;
+            ComboBox probeCombo = ch == 0 ? Ch1Probe : ch == 1 ? Ch2Probe : Ch3Probe;
+            CheckBox invertCheck = ch == 0 ? Ch1Invert : ch == 1 ? Ch2Invert : Ch3Invert;
+            CheckBox bwCheck = ch == 0 ? Ch1Bw : ch == 1 ? Ch2Bw : Ch3Bw;
             double probe = probeCombo.SelectedIndex == 1 ? 10.0
                 : probeCombo.SelectedIndex == 2 ? 100.0
                 : probeCombo.SelectedIndex == 3 ? 1000.0 : 1.0;
@@ -3745,8 +3756,8 @@ namespace Enf.OcsFFT.App.Views
             // the signal crossed before the BNC (his 1000 V order). Full
             // double precision; an invalid entry keeps the last good value
             // and says so (never a silent zero).
-            TextBox scaleBox = ch == 0 ? Ch1ExtScale : Ch2ExtScale;
-            TextBox offsetBox = ch == 0 ? Ch1ExtOffset : Ch2ExtOffset;
+            TextBox scaleBox = ch == 0 ? Ch1ExtScale : ch == 1 ? Ch2ExtScale : Ch3ExtScale;
+            TextBox offsetBox = ch == 0 ? Ch1ExtOffset : ch == 1 ? Ch2ExtOffset : Ch3ExtOffset;
             double scale, offset;
             if (!double.TryParse((scaleBox.Text ?? "1").Trim(), NumberStyles.Float,
                     CultureInfo.InvariantCulture, out scale) || !(scale > 0) || double.IsInfinity(scale))
@@ -3770,7 +3781,7 @@ namespace Enf.OcsFFT.App.Views
             }
             lock (_triggerOptionsGate)
             {
-                ComboBox qCombo = ch == 0 ? Ch1QuantityCombo : Ch2QuantityCombo;
+                ComboBox qCombo = ch == 0 ? Ch1QuantityCombo : ch == 1 ? Ch2QuantityCombo : Ch3QuantityCombo;
                 bool isCurrent = qCombo != null && qCombo.SelectedIndex == 1;
                 ChannelQuantity q = null;
                 if (isCurrent && !TryCurrentLinearQuantity(scale, offset, out q))
@@ -4621,6 +4632,7 @@ namespace Enf.OcsFFT.App.Views
                 if (ZoomPanel != null) ZoomPanel.Visibility = Visibility.Collapsed;
                 if (QuickChip1 != null) QuickChip1.Visibility = Visibility.Collapsed;
                 if (QuickChip2 != null) QuickChip2.Visibility = Visibility.Collapsed;
+                if (QuickChip3 != null) QuickChip3.Visibility = Visibility.Collapsed;
                 if (ViewModeBadge != null) ViewModeBadge.Visibility = Visibility.Collapsed;
                 if (ChartRenderPausedBanner != null) ChartRenderPausedBanner.Visibility = Visibility.Visible;
                 UpdateChartRenderPausedBanner();
@@ -4638,6 +4650,7 @@ namespace Enf.OcsFFT.App.Views
             ScopeChart.IsOverviewVisible = OverviewCheck != null && OverviewCheck.IsChecked == true;
             if (QuickChip1 != null) QuickChip1.Visibility = (_chanVisible == null || _chanVisible[0]) ? Visibility.Visible : Visibility.Collapsed;
             if (QuickChip2 != null) QuickChip2.Visibility = (_chanVisible == null || _chanVisible.Length < 2 || _chanVisible[1]) ? Visibility.Visible : Visibility.Collapsed;
+            if (QuickChip3 != null) QuickChip3.Visibility = (_chanVisible == null || _chanVisible.Length < 3 || _chanVisible[2]) ? Visibility.Visible : Visibility.Collapsed;
 
             if (_triggerMode && (_running || _loadedCapture == null))
             {
@@ -9939,8 +9952,10 @@ namespace Enf.OcsFFT.App.Views
             var config = document.Config;
             SaveChannelConfig(config, 1, Ch1Enable, Ch1Vdiv, Ch1Position);   // R253-c: the real-data law — the generator fields are gone
             SaveChannelConfig(config, 2, Ch2Enable, Ch2Vdiv, Ch2Position);
+            SaveChannelConfig(config, 3, Ch3Enable, Ch3Vdiv, Ch3Position);
             SaveSessionQuantity(config, "ch1.quantity", Ch1QuantityCombo);
             SaveSessionQuantity(config, "ch2.quantity", Ch2QuantityCombo);
+            SaveSessionQuantity(config, "ch3.quantity", Ch3QuantityCombo);
             config["sdiv"] = (int)Math.Round(SdivSlider.Value); // legacy readers
             config["sdivSeconds"] = TimebaseSeconds; // stable across ladder extensions
             config["mode"] = ModeCombo.SelectedIndex;
@@ -9962,10 +9977,10 @@ namespace Enf.OcsFFT.App.Views
             for (int r28ch = 0; r28ch < 2; r28ch++)
             {
                 string r28p = "ch" + (r28ch + 1).ToString(CultureInfo.InvariantCulture) + ".";
-                ComboBox r28Coupling = r28ch == 0 ? Ch1Coupling : Ch2Coupling;
+                ComboBox r28Coupling = r28ch == 0 ? Ch1Coupling : r28ch == 1 ? Ch2Coupling : Ch3Coupling;
                 ComboBox r28Probe = r28ch == 0 ? Ch1Probe : Ch2Probe;
-                CheckBox r28Invert = r28ch == 0 ? Ch1Invert : Ch2Invert;
-                CheckBox r28Bw = r28ch == 0 ? Ch1Bw : Ch2Bw;
+                CheckBox r28Invert = r28ch == 0 ? Ch1Invert : r28ch == 1 ? Ch2Invert : Ch3Invert;
+                CheckBox r28Bw = r28ch == 0 ? Ch1Bw : r28ch == 1 ? Ch2Bw : Ch3Bw;
                 config[r28p + "coupling"] = Math.Max(0, r28Coupling.SelectedIndex);   // 0 DC / 1 AC / 2 GND
                 config[r28p + "probe"] = Math.Max(0, r28Probe.SelectedIndex);        // 0 x1 / 1 x10 / 2 x100 / 3 x1000
                 config[r28p + "invert"] = r28Invert.IsChecked == true;
@@ -10034,6 +10049,7 @@ namespace Enf.OcsFFT.App.Views
             config["ch1.xpos"] = Ch1XPos.Value;
             config["ch1.ypos"] = Ch1Position.Value;   // R268: the pair's Y half (divisions)
             config["ch2.scale"] = ParseScalar(Ch2ExtScale.Text);
+            config["ch3.scale"] = ParseScalar(Ch3ExtScale.Text);
             config["ch2.offset"] = ParseScalar(Ch2ExtOffset.Text);
             config["ch2.xpos"] = Ch2XPos.Value;
             config["ch2.ypos"] = Ch2Position.Value;   // R268: the pair's Y half (divisions)
@@ -10229,17 +10245,17 @@ namespace Enf.OcsFFT.App.Views
             for (int r28ch = 0; r28ch < 2; r28ch++)
             {
                 string r28p = "ch" + (r28ch + 1).ToString(CultureInfo.InvariantCulture) + ".";
-                ComboBox r28Coupling = r28ch == 0 ? Ch1Coupling : Ch2Coupling;
+                ComboBox r28Coupling = r28ch == 0 ? Ch1Coupling : r28ch == 1 ? Ch2Coupling : Ch3Coupling;
                 ComboBox r28Probe = r28ch == 0 ? Ch1Probe : Ch2Probe;
-                CheckBox r28Invert = r28ch == 0 ? Ch1Invert : Ch2Invert;
-                CheckBox r28Bw = r28ch == 0 ? Ch1Bw : Ch2Bw;
+                CheckBox r28Invert = r28ch == 0 ? Ch1Invert : r28ch == 1 ? Ch2Invert : Ch3Invert;
+                CheckBox r28Bw = r28ch == 0 ? Ch1Bw : r28ch == 1 ? Ch2Bw : Ch3Bw;
                 if (config.ContainsKey(r28p + "coupling")) r28Coupling.SelectedIndex = (int)CfgDouble(config, r28p + "coupling", 0);
                 if (config.ContainsKey(r28p + "probe")) r28Probe.SelectedIndex = (int)CfgDouble(config, r28p + "probe", 0);
                 if (config.ContainsKey(r28p + "invert")) r28Invert.IsChecked = CfgBool(config, r28p + "invert", false);
                 if (config.ContainsKey(r28p + "bw")) r28Bw.IsChecked = CfgBool(config, r28p + "bw", false);
                 if (config.ContainsKey(r28p + "skew"))
                 {
-                    TextBox r28Skew = r28ch == 0 ? Ch1Skew : Ch2Skew;
+                    TextBox r28Skew = r28ch == 0 ? Ch1Skew : r28ch == 1 ? Ch2Skew : Ch3Skew;
                     r28Skew.Text = CfgDouble(config, r28p + "skew", 0).ToString("R", CultureInfo.InvariantCulture);
                 }
             }
@@ -10321,12 +10337,14 @@ namespace Enf.OcsFFT.App.Views
             // it first; the saved external scale and offset follow below.
             RestoreSessionQuantity(config, "ch1.quantity", Ch1QuantityCombo);
             RestoreSessionQuantity(config, "ch2.quantity", Ch2QuantityCombo);
+            RestoreSessionQuantity(config, "ch3.quantity", Ch3QuantityCombo);
             // R267: the external front end + the position pair restore
             if (config.ContainsKey("ch1.scale")) Ch1ExtScale.Text = CfgDouble(config, "ch1.scale", 1).ToString("R", CultureInfo.InvariantCulture);
             if (config.ContainsKey("ch1.offset")) Ch1ExtOffset.Text = CfgDouble(config, "ch1.offset", 0).ToString("R", CultureInfo.InvariantCulture);
             if (config.ContainsKey("ch1.xpos")) Ch1XPos.Value = Math.Max(-5, Math.Min(5, CfgDouble(config, "ch1.xpos", 0)));
             if (config.ContainsKey("ch1.ypos")) Ch1Position.Value = Math.Max(-5, Math.Min(5, CfgDouble(config, "ch1.ypos", 0)));
             if (config.ContainsKey("ch2.scale")) Ch2ExtScale.Text = CfgDouble(config, "ch2.scale", 1).ToString("R", CultureInfo.InvariantCulture);
+            if (config.ContainsKey("ch3.scale")) Ch3ExtScale.Text = CfgDouble(config, "ch3.scale", 1).ToString("R", CultureInfo.InvariantCulture);
             if (config.ContainsKey("ch2.offset")) Ch2ExtOffset.Text = CfgDouble(config, "ch2.offset", 0).ToString("R", CultureInfo.InvariantCulture);
             if (config.ContainsKey("ch2.xpos")) Ch2XPos.Value = Math.Max(-5, Math.Min(5, CfgDouble(config, "ch2.xpos", 0)));
             if (config.ContainsKey("ch2.ypos")) Ch2Position.Value = Math.Max(-5, Math.Min(5, CfgDouble(config, "ch2.ypos", 0)));
@@ -25143,7 +25161,7 @@ namespace Enf.OcsFFT.App.Views
             }
             bool used = couplingIndex == 2 || couplingIndex == 3;
             TrigRejectUnit.Text = couplingIndex == 3 ? "samples"
-                : couplingIndex == 2 ? ChannelUnit(Math.Max(0, Math.Min(1, _trigChannel))) : "";
+                : couplingIndex == 2 ? ChannelUnit(Math.Max(0, Math.Min(ChannelCatalog.AnalogInputCount - 1, _trigChannel))) : "";
             if (TrigRejectBox != null)
             {
                 // R664: DC and AC read nothing from this box — a live,

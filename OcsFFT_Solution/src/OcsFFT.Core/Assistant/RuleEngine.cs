@@ -306,7 +306,7 @@ namespace Enf.OcsFFT.Core.Assistant
             });
             // R16..R32: Additional engineering & acquisition hygiene rules
             AddSimpleRule(list, "R16", "Zero enabled channels", RuleSeverity.Warning,
-                s => EnabledCount(s) == 0, "No analog channel is enabled.", "هیچ کانالی فعال نیست.", "Enable CH1 or CH2");
+                s => EnabledCount(s) == 0, "No analog channel is enabled.", "هیچ کانالی فعال نیست.", "Enable CH1, CH2 or CH3");
             AddSimpleRule(list, "R17", "Inverted trace reminder", RuleSeverity.Info,
                 s => AnyCh(s, c => c.Enabled && c.Inverted), "Trace inversion is ON for an active channel.", "وارون‌سازی سیگنال روشن است.", "Disable Invert if unexpected polarity");
             AddSimpleRule(list, "R18", "20 MHz BW limit active", RuleSeverity.Info,

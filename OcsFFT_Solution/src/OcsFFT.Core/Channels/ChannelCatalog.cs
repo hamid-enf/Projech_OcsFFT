@@ -3,14 +3,17 @@
 // ---------------------------------------------------------------------------
 // The instrument channel architecture, fixed by ENF decision (2026-09-16),
 // AMENDED by ENF decision (2026-10-01, the R253 two-channel law):
+//   — SUPERSEDED 2026-11-26 by the THREE-CHANNEL law (3-phase):
 //
-//   * 2 analog inputs   — the analog oscilloscope front-end (CH1..CH2).
-//                         The board round evidence: at 2 channels the machine
-//                         holds fps 38-46 with drop=0 and zero wire gaps,
-//                         while the third channel costs the whole margin
-//                         (the 2.0M sender ceiling splits 3 ways). The
-//                         commercial two-channel logic analyzers set the
-//                         precedent; CH3/CH4 are retired everywhere.
+//   * 3 analog inputs   — the analog oscilloscope front-end (CH1..CH3).
+//                         Three-phase power (120 deg) requires CH3.
+//                         The board HAS three ADC engines (ADC3/PF7 CH1,
+//                         ADC2/PA6 CH2, ADC1/PA3 CH3) sharing TIM6_TRGO
+//                         for 0 ns inter-channel skew. Link budget at 3×
+//                         3MS/s = 9 MB/s exceeds 6.2 MB/s measured, so the
+//                         host caps per-channel rate honestly; the two-
+//                         channel margin comment is retained for history.
+//                         CH4 remains retired; CH1..CH3 are the live set.
 //   * 16 digital inputs — logic-style capture (an SPI bus needs 4 lines;
 //                         protocol decoding arrives later, logic-analyzer
 //                         style, exactly like the commercial LA tools)
@@ -38,10 +41,10 @@ namespace Enf.OcsFFT.Core.Channels
     public static class ChannelCatalog
     {
         /// <summary>Analog input channels of the analog oscilloscope —
-        /// 2, the R253 law (ENF decision 2026-10-01): the two-channel
-        /// front end holds the fps target with margin; CH3/CH4 are gone
-        /// from the UI, the run config and the math preset together.</summary>
-        public const int AnalogInputCount = 2;
+        /// 3, the THREE-CHANNEL law (2026-11-26, three-phase): CH1..CH3
+        /// live, CH4 retired. The two-channel margin history (R253) is
+        /// kept in the file header.</summary>
+        public const int AnalogInputCount = 3;
 
         /// <summary>The two independent DAC output channels (AO1, AO2) —
         /// ENF's output architecture decision (R212/SL-1).</summary>
@@ -59,7 +62,7 @@ namespace Enf.OcsFFT.Core.Channels
         /// <summary>Valid bitmask for the 16 digital output lines (0xFFFF).</summary>
         public const uint DigitalOutputMask = (1 << DigitalOutputCount) - 1;
 
-        /// <summary>CH1..CH2</summary>
+        /// <summary>CH1..CH3</summary>
         public static string AnalogInputName(int index)
         {
             CheckIndex(index, AnalogInputCount, "analog input");

@@ -198,6 +198,10 @@ namespace Enf.OcsFFT.Core.Fft
         // numerics of the complex paths stay frozen).
         // ------------------------------------------------------------------
         private const int TwiddleCacheSlots = 4;
+        // P3-01 (2026-11-26 audit): Transform's per-len twiddle (wr,wi) cache.
+        // RealForward already cached its fixup; Transform still evaluated
+        // cos/sin(len) on EVERY FFT (12 trig at N=4096). Cached per N+len,
+        // bit-identical (same expressions), 8-slot MRU under same gate.
         private static readonly object _twiddleGate = new object();
         private static readonly int[] _twiddleN = new int[TwiddleCacheSlots];
         private static readonly double[][] _twiddleCos = new double[TwiddleCacheSlots][];
@@ -242,6 +246,31 @@ namespace Enf.OcsFFT.Core.Fft
                 sinTable = _twiddleSin[slot];
             }
         }
+        // P3-01: cached Transform twiddle (wr,wi) per len.
+        // Stored for sign=-1 (forward); inverse flips wi.
+        private static readonly int[] _xformN = new int[8];
+        private static readonly int[] _xformLen = new int[8];
+        private static readonly double[] _xformWr = new double[8];
+        private static readonly double[] _xformWi = new double[8];
+        private static int _xformVictim;
+        private static void TransformTwiddle(int n, int len, double sign, out double wr, out double wi)
+        {
+            lock (_twiddleGate)
+            {
+                for (int i = 0; i < 8; i++)
+                    if (_xformN[i]==n && _xformLen[i]==len)
+                    { wr=_xformWr[i]; wi = sign < 0 ? _xformWi[i] : -_xformWi[i];
+                      return; }
+                double ang = -2.0*Math.PI/len;
+                double wrc = Math.Cos(ang);
+                double wis = Math.Sin(ang);
+                int slot = _xformVictim;
+                _xformVictim = (_xformVictim+1)&7;
+                _xformN[slot]=n; _xformLen[slot]=len; _xformWr[slot]=wrc; _xformWi[slot]=wis;
+                if (sign < 0) { wr=wrc; wi=wis; } else { wr=wrc; wi=-wis; }
+            }
+        }
+
 
         // ------------------------------------------------------------------
         // Iterative radix-2 Cooley-Tukey (bit-reversal + butterflies).
@@ -277,9 +306,8 @@ namespace Enf.OcsFFT.Core.Fft
             // Butterflies, bottom-up.
             for (int len = 2; len <= n; len <<= 1)
             {
-                double ang = sign * 2.0 * Math.PI / len;
-                double wr = Math.Cos(ang);
-                double wi = Math.Sin(ang);
+                double wr, wi;
+                TransformTwiddle(n, len, sign, out wr, out wi);
                 int half = len >> 1;
                 for (int i = 0; i < n; i += len)
                 {

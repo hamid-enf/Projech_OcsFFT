@@ -687,6 +687,119 @@
                     </StackPanel>
                 </GroupBox>
 
+                <GroupBox Header="CH3" Margin="0,10,0,0">
+                    <StackPanel>
+                        <CheckBox x:Name="Ch3Enable" Content="Enabled" IsChecked="True"
+                                  Checked="OnEnableToggled" Unchecked="OnEnableToggled" />
+                        <!-- R259: the channel's OWN front end — coupling, probe,
+                             invert, BW limit and deskew live UNDER the channel
+                             (the shared top bar is retired). -->
+                        <WrapPanel Margin="0,6,0,0">
+                            <ComboBox x:Name="Ch3Coupling" MinWidth="52" SelectedIndex="0" SelectionChanged="OnChannelConfigChanged"
+                                  ToolTip="This channel's input coupling. DC: everything passes. AC: the input capacitor blocks the DC component (the classic 10 Hz corner — a 1 V step drains away). GND: the front end is grounded — the trace is exactly 0 V while the capacitor drains.">
+                                <ComboBoxItem Content="DC" />
+                                <ComboBoxItem Content="AC" />
+                                <ComboBoxItem Content="GND" />
+                            </ComboBox>
+                            <ComboBox x:Name="Ch3Probe" MinWidth="54" SelectedIndex="0" Margin="6,0,0,0" SelectionChanged="OnChannelConfigChanged"
+                                  ToolTip="This channel's probe attenuation (1X/10X/100X/1000X): the probe divides the tip voltage on its way to the BNC — the channel multiplies it back, so every readout carries the TIP voltage.">
+                                <ComboBoxItem Content="1X" />
+                                <ComboBoxItem Content="10X" />
+                                <ComboBoxItem Content="100X" />
+                                <ComboBoxItem Content="1000X" />
+                            </ComboBox>
+                            <CheckBox x:Name="Ch3Invert" Content="Inv" Margin="6,0,0,0" Checked="OnChannelConfigChanged" Unchecked="OnChannelConfigChanged"
+                                  ToolTip="Negate this channel's displayed (and measured) volts — the front-end amplifier's invert stage, LAST in the chain." VerticalAlignment="Center" />
+                            <CheckBox x:Name="Ch3Bw" Content="BW 20M" Margin="6,0,0,0" Checked="OnChannelConfigChanged" Unchecked="OnChannelConfigChanged"
+                                  ToolTip="This channel's 20 MHz bandwidth limiter — a one-pole front-end filter (DC passes exactly; -3 dB at 20 MHz)." VerticalAlignment="Center" />
+                            <TextBlock Text="skew ns" VerticalAlignment="Center" Margin="6,0,4,0" FontSize="11"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <TextBox x:Name="Ch3Skew" Width="48" Text="0" TextChanged="OnChannelConfigChanged"
+                                     ToolTip="This channel's deskew (ns): the calibration offset shifts THIS channel's time grid only — the classic channel-to-channel skew calibration." />
+                            <!-- R267 (his high-voltage front end: «سیگنال‌های
+                                 ورودی ما حداکثر 1000 وولته … تقسیم ولتاژ بزنم
+                                 و بعد حتی شیفت ولتاژی ایجاد کنم و بعد
+                                 نمونه‌برداری کنم … ADC ما که نمی‌تونه منفی
+                                 اندازه‌گیری کنه … Offset خیلی دقیقی باید
+                                 داشته باشیم»): the EXTERNAL scale + offset —
+                                 the divider and the bias the signal crossed
+                                 BEFORE the BNC. The channel recovers the
+                                 true voltage: v = raw × probe × scale +
+                                 offset. His 1000 V behind a ÷200 divider
+                                 biased up for the unipolar ADC: scale 200,
+                                 offset the bias in recovered volts (e.g.
+                                 −330). Full double precision — the
+                                 milli-volt and milli-amp digits included. -->
+                            <ComboBox x:Name="Ch3QuantityCombo" Width="82" Margin="8,0,0,0" SelectedIndex="0"
+                                      SelectionChanged="OnChannelQuantityChanged"
+                                      ToolTip="LX-01: Channel physical quantity. Voltage (V) keeps pin volts/divider behavior unchanged; Current (A) configures shunt+amplifier scaling without double-scaling device pin volts.">
+                                <ComboBoxItem Content="V" />
+                                <ComboBoxItem Content="A (Shunt)" />
+                            </ComboBox>
+                            <TextBlock Text="×" VerticalAlignment="Center" Margin="8,0,2,0" FontSize="11"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <TextBox x:Name="Ch3ExtScale" Width="64" Text="1" TextChanged="OnChannelConfigChanged"
+                                     ToolTip="The EXTERNAL scale (the divider / amplifier recovery, ×): the channel reports v = raw × probe × scale + offset. A ÷200 divider on a 1000 V rail: scale 200. Any positive number, full precision." />
+                            <TextBlock x:Name="Ch2OffsetUnitLabel" Text="off V" VerticalAlignment="Center" Margin="4,0,2,0" FontSize="11"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <TextBox x:Name="Ch3ExtOffset" Width="72" Text="0" TextChanged="OnChannelConfigChanged"
+                                     ToolTip="The EXTERNAL offset (the bias recovery, volts or amps): subtract the front-end bias here. Full precision — the milli-digits survive." />
+                        </WrapPanel>
+
+                        
+                        
+                        
+                        
+                        
+                        
+                        <DockPanel Margin="0,6,0,0">
+                            <Grid DockPanel.Dock="Top">
+                                <TextBlock x:Name="Ch3VdivLabel" Text="V/div" FontSize="11"
+                                           Foreground="{DynamicResource Brush.TextDim}" />
+                                <TextBlock x:Name="Ch3VdivReadout" Text="500 mV" FontSize="11"
+                                           FontFamily="Consolas" HorizontalAlignment="Right"
+                                           Foreground="{DynamicResource Brush.Text}" />
+                            </Grid>
+                            <!-- R69: FULL-WIDTH V/div slider (1-2-5 ladder, snap-to-tick). -->
+                            <Slider x:Name="Ch3Vdiv" Minimum="0" Maximum="20" Value="8"
+                                    IsSnapToTickEnabled="True" TickFrequency="1" TickPlacement="BottomRight"
+                                    Margin="0,4,0,0" />
+                            </DockPanel>
+                        <DockPanel Margin="0,6,0,0">
+                            <Grid DockPanel.Dock="Top">
+                                <TextBlock Text="Pos Y (div)" FontSize="11"
+                                           Foreground="{DynamicResource Brush.TextDim}" />
+                                <TextBlock x:Name="Ch3PositionReadout" Text="0.00 div" FontSize="11"
+                                           FontFamily="Consolas" HorizontalAlignment="Right"
+                                           Foreground="{DynamicResource Brush.Text}" />
+                            </Grid>
+                            <!-- R69: FULL-WIDTH position slider. R268 (his pair
+                                 verdict: «پوزیشن Y رو اضافه نکردی»): the Y half
+                                 of the position PAIR now speaks DIVISIONS like
+                                 Pos X — ±5 div at 0.1 steps, converted to volts
+                                 at the channel's current V/div (the old ±5 V
+                                 slider was a volts offset he never read as the
+                                 pair's Y). -->
+                            <Slider x:Name="Ch3Position" Minimum="-5" Maximum="5" Value="0"
+                                    IsSnapToTickEnabled="True" TickFrequency="0.1" TickPlacement="BottomRight" SmallChange="0.1" LargeChange="0.5"
+                                    ToolTip="This channel's vertical position, in DIVISIONS of its own V/div (the volts it means are printed beside it). The ground reference sits at -position, so changing V/div expands the trace about that line instead of moving it. R664: the knob is live in every regime now — rolling re-transforms on the next tick, and a TRIGGERED run (or a stopped triggered window, or a Single that will never capture again) re-draws the window already on screen; it used to move only the readout until the next capture landed." Margin="0,4,0,0" />
+                            </DockPanel>
+                        <!-- R267: the channel's HORIZONTAL position (see CH1). -->
+                        <DockPanel Margin="0,6,0,0">
+                            <Grid DockPanel.Dock="Top">
+                                <TextBlock Text="Pos X (div)" FontSize="11"
+                                           Foreground="{DynamicResource Brush.TextDim}" />
+                                <TextBlock x:Name="Ch3XPosReadout" Text="0.00 div" FontSize="11"
+                                           FontFamily="Consolas" HorizontalAlignment="Right"
+                                           Foreground="{DynamicResource Brush.Text}" />
+                            </Grid>
+                            <Slider x:Name="Ch3XPos" Minimum="-5" Maximum="5" Value="0"
+                                    IsSnapToTickEnabled="True" TickFrequency="0.1" TickPlacement="BottomRight"
+                                    Margin="0,4,0,0" />
+                        </DockPanel>
+                    </StackPanel>
+                </GroupBox>
+
                 <GroupBox Header="PHASE · CH1 / CH2" Margin="0,10,0,0">
                     <StackPanel Margin="5,3">
                         <CheckBox x:Name="QuickPhaseCheck" Content="Show quick phase" IsChecked="True"
@@ -982,6 +1095,7 @@
                                       ToolTip="The channel the preset composes into the formula (CH1..CH2 — the composed text stays editable).">
                                 <ComboBoxItem Content="CH1" />
                                 <ComboBoxItem Content="CH2" />
+                                                <ComboBoxItem Content="CH3" />
                                                             </ComboBox>
                             <TextBox x:Name="FilterParamBox" Width="96" Margin="6,0,0,0" Text="16"
                                      ToolTip="The preset's parameter, and ITS UNIT CHANGES WITH THE PRESET: N in SAMPLES for moving avg and envelope, fc in HERTZ for low/high-pass, 'lo, hi' in hertz for band-pass. The default 16 therefore means a 16-sample window under Moving avg but a 16 Hz corner under Low-pass — at 500 kS/s that is a 9.95 ms time constant, about 5 000 samples wide (and 25 000 samples before it is settled)." />
@@ -1203,6 +1317,7 @@
                                                       ToolTip="Trigger source channel. Level guides are drawn directly on the chart.">
                                                 <ComboBoxItem Content="CH1" />
                                                 <ComboBoxItem Content="CH2" />
+                                                <ComboBoxItem Content="CH3" />
                                             </ComboBox>
                                             <Button Grid.Column="3" x:Name="FitTriggerButton" Content="Fit to signal"
                                                     Padding="8,3" FontSize="11" Click="OnFitTriggerFromSignal"
@@ -2027,6 +2142,11 @@
                         BorderThickness="1" Padding="8,3" Margin="0,0,6,0" Cursor="Hand"
                         MouseLeftButtonUp="OnQuickMeasureClick" Visibility="Collapsed">
                     <TextBlock x:Name="QuickCh2Text" FontFamily="Consolas" FontSize="11" Foreground="#FF00C8D8" />
+                </Border>
+                <Border x:Name="QuickChip3" CornerRadius="3" Background="#CC232329" BorderBrush="#FF3A3A42"
+                        BorderThickness="1" Padding="8,3" Margin="0,0,6,0" Cursor="Hand"
+                        MouseLeftButtonUp="OnQuickMeasureClick" Visibility="Collapsed">
+                    <TextBlock x:Name="QuickCh3Text" FontFamily="Consolas" FontSize="11" Foreground="#FF00C8D8" />
                 </Border>
                 <Border x:Name="QuickPhaseChip" CornerRadius="3" Background="#CC232329" BorderBrush="#FF3A3A42"
                         BorderThickness="1" Padding="8,3" Margin="0,0,6,0" Visibility="Collapsed">

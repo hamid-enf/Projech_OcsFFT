@@ -3983,11 +3983,11 @@ namespace Enf.OcsFFT.Core
             SelfTest.Section("Channels + digital sources + recipes");
 
             // --- Channel catalog: the ENF instrument architecture.
-            SelfTest.CheckEqual(2, ChannelCatalog.AnalogInputCount, "2 analog inputs (the R253 law: ENF's 2026-10-01 decision — the two-channel front end holds the fps target with margin; CH3/CH4 retired)");
+            SelfTest.CheckEqual(3, ChannelCatalog.AnalogInputCount, "3 analog inputs (the 2026-11-26 THREE-CHANNEL law for three-phase: CH1..CH3 live, CH4 retired; R253 two-channel history retained in ChannelCatalog header)");
             SelfTest.CheckEqual(16, ChannelCatalog.DigitalInputCount, "16 digital inputs");
             SelfTest.CheckEqual(16, ChannelCatalog.DigitalOutputCount, "16 digital outputs");
-            SelfTest.Check(ChannelCatalog.AnalogInputName(0) == "CH1" && ChannelCatalog.AnalogInputName(1) == "CH2",
-                "analog names CH1..CH2 (the R253 law)");
+            SelfTest.Check(ChannelCatalog.AnalogInputName(0) == "CH1" && ChannelCatalog.AnalogInputName(1) == "CH2" && ChannelCatalog.AnalogInputName(2) == "CH3",
+                "analog names CH1..CH3 (the 2026-11-26 three-channel law)");
             SelfTest.Check(ChannelCatalog.DigitalInputName(15) == "D15" && ChannelCatalog.DigitalOutputName(0) == "OUT0",
                 "digital names D0..D15 / OUT0..OUT15");
             SelfTest.Check(!ChannelCatalog.IsValidAnalogInput(4) && ChannelCatalog.IsValidDigitalInput(9),

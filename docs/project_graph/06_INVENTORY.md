@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (126 files, 143,544 lines)
+### OcsFFT.App (126 files, 143,562 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -118,7 +118,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/OscilloscopeWindow.QuickPhase.cs | 318 | OscilloscopeWindow |
 | OcsFFT.App/Views/OscilloscopeWindow.RawArchive.cs | 339 | OscilloscopeWindow |
 | OcsFFT.App/Views/OscilloscopeWindow.ScopeLogger.cs | 629 | OscilloscopeWindow |
-| OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | 28,871 | AveragingDecimator, OscilloscopeWindow |
+| OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | 28,889 | AveragingDecimator, OscilloscopeWindow |
 | OcsFFT.App/Views/PartsVaultWindow.xaml.cs | 733 | PartsVaultWindow |
 | OcsFFT.App/Views/PatternOutWindow.xaml.cs | 431 | PatternOutWindow |
 | OcsFFT.App/Views/PolyPhaseAnalyzerWindow.xaml.cs | 320 | PolyPhaseAnalyzerWindow |
@@ -217,7 +217,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (632 files, 271,405 lines)
+### OcsFFT.Core (632 files, 271,436 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -371,7 +371,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Capture/UnifiedCapture.cs | 542 | AnalogChannel, CaptureEvent, DigitalGroup, UnifiedCapture |
 | OcsFFT.Core/Capture/VcdExport.cs | 418 | VcdExport |
 | OcsFFT.Core/Capture/ViewAnchor.cs | 453 | MonoClock, ViewAnchor, ViewAnchorMath, ViewWindow |
-| OcsFFT.Core/Channels/ChannelCatalog.cs | 124 | ChannelCatalog |
+| OcsFFT.Core/Channels/ChannelCatalog.cs | 127 | ChannelCatalog |
 | OcsFFT.Core/Codec.cs | 309 | Codec, StreamDecoder, ValidationError |
 | OcsFFT.Core/CommandButton.cs | 318 | AutoSendLimits, AutoSendSpec, CommandButton, Dicts |
 | OcsFFT.Core/ConfigStore.cs | 206 | ConfigLoadResult, ConfigStore |
@@ -402,7 +402,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Fft/DistortionMetrics.cs | 322 | DistortionMetrics, ImdResult, SfdrResult, ThdPlusNResult |
 | OcsFFT.Core/Fft/EmcAnalysis.cs | 687 | ChannelMath, CisprDetectorKind, EmcLimits, EmcUnits, LimitLine, LimitVerdict, ... |
 | OcsFFT.Core/Fft/EresCsv.cs | 128 | EresCsv |
-| OcsFFT.Core/Fft/FftEngine.cs | 305 | FftEngine |
+| OcsFFT.Core/Fft/FftEngine.cs | 333 | FftEngine |
 | OcsFFT.Core/Fft/FftHarmonics.cs | 155 | FftHarmonic, FftHarmonics, HarmonicConfig |
 | OcsFFT.Core/Fft/FftMetrics.cs | 457 | FftMetrics, FftMetricsConfig, FftMetricsResult, FftMetricsStatus |
 | OcsFFT.Core/Fft/FftPeakDetector.cs | 223 | FftPeak, FftPeakDetector, PeakConfig, PeakMethod |
@@ -987,7 +987,7 @@ Its documentation set:
 
 ## 4. Documentation
 
-437 files under `docs/`.
+438 files under `docs/`.
 
 ### ledgers
 
