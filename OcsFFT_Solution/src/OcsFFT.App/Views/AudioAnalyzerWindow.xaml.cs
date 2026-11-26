@@ -49,6 +49,8 @@ namespace Enf.OcsFFT.App.Views
             // standard (sticky zoom + the scope's toolbar; the axis
             // style follows the campaign on every Run)
             SweepChart.AutoStickyZoom = true;
+            SweepChart.SetAxisAutoRange(true, true);
+            RbChart.SetAxisAutoRange(true, true);
             SweepZoomBar.Target = SweepChart;
         }
 

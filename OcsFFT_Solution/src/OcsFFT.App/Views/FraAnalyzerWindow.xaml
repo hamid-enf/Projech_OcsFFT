@@ -80,7 +80,7 @@
                 </Grid.RowDefinitions>
                 <TextBlock Text="Gain (dB) vs frequency (log decade)" Margin="0,0,0,4"
                            Foreground="{DynamicResource Brush.TextDim}" />
-                <charting:SimpleLineChart x:Name="GainChart" Grid.Row="1" MinHeight="110" />
+                <controls:NativeScopeChart x:Name="GainChart" Grid.Row="1" MinHeight="110" />
                 <!-- R198: the scope's navigation toolbar -->
                 <charting:ZoomToolbar x:Name="GainZoomBar" Grid.Row="1"
                                       HorizontalAlignment="Right" VerticalAlignment="Top"
@@ -93,7 +93,7 @@
                 </Grid.RowDefinitions>
                 <TextBlock Text="Phase (deg) vs frequency (log decade)" Margin="0,0,0,4"
                            Foreground="{DynamicResource Brush.TextDim}" />
-                <charting:SimpleLineChart x:Name="PhaseChart" Grid.Row="1" MinHeight="110" />
+                <controls:NativeScopeChart x:Name="PhaseChart" Grid.Row="1" MinHeight="110" />
                 <!-- R198: the scope's navigation toolbar -->
                 <charting:ZoomToolbar x:Name="PhaseZoomBar" Grid.Row="1"
                                       HorizontalAlignment="Right" VerticalAlignment="Top"

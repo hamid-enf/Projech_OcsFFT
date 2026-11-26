@@ -42,7 +42,9 @@ namespace Enf.OcsFFT.App.Views
             GainChart.EnableMouseDragPan = true;
             PhaseChart.EnableMouseDragPan = true;
             GainChart.AutoStickyZoom = true;
+            GainChart.SetAxisAutoRange(true, true);
             PhaseChart.AutoStickyZoom = true;
+            PhaseChart.SetAxisAutoRange(true, true);
             GainZoomBar.Target = GainChart;
             PhaseZoomBar.Target = PhaseChart;
         }

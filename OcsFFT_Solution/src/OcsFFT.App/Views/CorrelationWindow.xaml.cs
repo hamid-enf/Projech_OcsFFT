@@ -39,6 +39,7 @@ namespace Enf.OcsFFT.App.Views
             // R198: zoom that sticks + the scope's navigation toolbar (the
             // axis style rides every Compute — it follows the view)
             CorrChart.AutoStickyZoom = true;
+            CorrChart.SetAxisAutoRange(true, true);
             CorrZoomBar.Target = CorrChart;
         }
 

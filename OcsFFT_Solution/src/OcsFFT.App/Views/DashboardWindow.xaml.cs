@@ -33,6 +33,7 @@ namespace Enf.OcsFFT.App.Views
             Chart.SetAxisStyle("Sample", "Level",
                 AxisTickStyle.Plain, AxisTickStyle.Plain);
             Chart.AutoStickyZoom = true;
+            Chart.SetAxisAutoRange(true, true);
             ChartZoomBar.Target = Chart;
 
             _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };

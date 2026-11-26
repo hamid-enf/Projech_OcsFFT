@@ -546,3 +546,24 @@ overlay repaint, failure and cancellation; `NativeRawDisplayProbe` checks the
 actual handoff hook. The Core probe covers conservation and reversed-clock logic.
 These tests are not a Windows/WPF execution. For a real manual run and its
 limitations see `tools/RawV2ScopeProbe/README.md`.
+
+### Partial removal of SciChart-backed analysis surfaces
+
+Eight existing product windows (Welch PSD, ERES, dashboard, correlation, filter
+designer, audio analyzer, FRA and impedance analyzer) now instantiate the
+native WPF `NativeScopeChart` for eleven chart controls instead of the
+SciChart-backed `SimpleLineChart`. FRA and impedance include their existing
+hardware-sweep presentation paths, but their underlying acquisition was not
+changed or tested here. Native auto-ranging is explicitly enabled for those
+plots, sticky zoom is respected on subsequent data updates, Y-fit supports
+asymmetric margins, and log-decade tick labels show 10^x rather than the raw
+exponent. Four `SimpleLineChart` XAML instances remain in Power Profiler and
+Modulation Analyzer; other SciChart-backed types, references, demo, startup
+licensing and payload remain too. This is a partial UI migration, **not** removal
+of SciChart or completion of R24. Native parametric charts retain their caller
+arrays (these migrated call sites provide result arrays not subsequently edited);
+uniform traces retain full data and can use more memory than the old bounded
+projection. The methods and XAML were checked under Linux, with extracted
+formatter and Y-fit methods; there was no .NET 10/WPF build, real UI, hardware,
+or visual-parity validation in this environment. A Windows build and inspection
+of these windows, including FRA/LCR with real inputs, remain required.

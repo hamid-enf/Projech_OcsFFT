@@ -44,6 +44,7 @@ namespace Enf.OcsFFT.App.Views
             ResponseChart.SetAxisStyle("Frequency (Hz)", "Magnitude (dB)",
                 AxisTickStyle.Si, AxisTickStyle.Plain);
             ResponseChart.AutoStickyZoom = true;
+            ResponseChart.SetAxisAutoRange(true, true);
             ResponseZoomBar.Target = ResponseChart;
         }
 

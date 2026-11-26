@@ -45,6 +45,7 @@ namespace Enf.OcsFFT.App.Views
                 AxisTickStyle.Plain, AxisTickStyle.Plain);
             EresChart.IsOverviewVisible = false;
             EresChart.AutoStickyZoom = true;
+            EresChart.SetAxisAutoRange(true, true);
             EresZoomBar.Target = EresChart;
             FactorCombo.SelectionChanged += delegate
             {

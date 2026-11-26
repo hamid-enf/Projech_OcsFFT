@@ -69,6 +69,7 @@ namespace Enf.OcsFFT.App.Views
                 AxisTickStyle.Si, AxisTickStyle.Plain);
             PsdChart.IsOverviewVisible = false;
             PsdChart.AutoStickyZoom = true;
+            PsdChart.SetAxisAutoRange(true, true);
             PsdZoomBar.Target = PsdChart;
             FrameCombo.SelectionChanged += delegate { InvalidateResult(); };
             OverlapCombo.SelectionChanged += delegate { InvalidateResult(); };

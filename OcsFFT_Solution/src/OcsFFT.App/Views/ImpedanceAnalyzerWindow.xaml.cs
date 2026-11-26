@@ -45,7 +45,9 @@ namespace Enf.OcsFFT.App.Views
             MagnitudeChart.EnableMouseDragPan = true;
             PhaseChart.EnableMouseDragPan = true;
             MagnitudeChart.AutoStickyZoom = true;
+            MagnitudeChart.SetAxisAutoRange(true, true);
             PhaseChart.AutoStickyZoom = true;
+            PhaseChart.SetAxisAutoRange(true, true);
             MagnitudeZoomBar.Target = MagnitudeChart;
             PhaseZoomBar.Target = PhaseChart;
         }

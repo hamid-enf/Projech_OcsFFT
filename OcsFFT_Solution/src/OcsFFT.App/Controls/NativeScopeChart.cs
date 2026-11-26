@@ -409,6 +409,7 @@ namespace Enf.OcsFFT.App.Controls
         private double _yMin = -4.0, _yMax = 4.0;
         private double _lastPushedXMin = 0.0, _lastPushedXMax = 0.002;
         private bool _autoRangeX = false, _autoRangeY = false;
+        private double _yMarginMin = 0.12, _yMarginMax = 0.12;
         private bool _userZoomed = false;
 
         // Overlays
@@ -617,6 +618,16 @@ namespace Enf.OcsFFT.App.Controls
             _autoRangeX = xAxis;
             _autoRangeY = yAxis;
             if (xAxis || yAxis) FitDataBounds(xAxis, yAxis);
+            InvalidateTraces();
+        }
+
+        /// <summary>Set the fractional space below and above data when the
+        /// Y axis is fitted. Manual zoom remains unchanged.</summary>
+        public void SetYMarginFraction(double minFraction, double maxFraction)
+        {
+            _yMarginMin = double.IsNaN(minFraction) || double.IsInfinity(minFraction) || minFraction < 0 ? 0 : minFraction;
+            _yMarginMax = double.IsNaN(maxFraction) || double.IsInfinity(maxFraction) || maxFraction < 0 ? 0 : maxFraction;
+            if (_autoRangeY && !(AutoStickyZoom && _userZoomed)) FitDataBounds(false, true);
             InvalidateTraces();
         }
 
@@ -972,7 +983,7 @@ namespace Enf.OcsFFT.App.Controls
             }
 
             UpdateBoundsForUniform(line, retained, staticX0, dx);
-            if (_autoRangeX || _autoRangeY) FitDataBounds(_autoRangeX, _autoRangeY);
+            if ((_autoRangeX || _autoRangeY) && !(AutoStickyZoom && _userZoomed)) FitDataBounds(_autoRangeX, _autoRangeY);
             _lastDrawnCoverage[line] = retained.Length > 0 ? 1.0 : 0.0;
             InvalidateTraces();
         }
@@ -1073,7 +1084,7 @@ namespace Enf.OcsFFT.App.Controls
             lr.OverviewSourceY = null;
             _lastDrawnCoverage[line] = 0; // not a live envelope anymore
             UpdateBoundsForParametric(line, xs, ys);
-            if (_autoRangeX || _autoRangeY) FitDataBounds(_autoRangeX, _autoRangeY);
+            if ((_autoRangeX || _autoRangeY) && !(AutoStickyZoom && _userZoomed)) FitDataBounds(_autoRangeX, _autoRangeY);
             InvalidateTraces();
         }
 
@@ -1105,7 +1116,7 @@ namespace Enf.OcsFFT.App.Controls
             InvalidateMirror(line);
             _lastDrawnCoverage[line] = 0;
             UpdateBoundsForParametric(line, displayX, ys);
-            if (_autoRangeX || _autoRangeY) FitDataBounds(_autoRangeX, _autoRangeY);
+            if ((_autoRangeX || _autoRangeY) && !(AutoStickyZoom && _userZoomed)) FitDataBounds(_autoRangeX, _autoRangeY);
             InvalidateTraces();
         }
 
@@ -4417,15 +4428,22 @@ namespace Enf.OcsFFT.App.Controls
                 }
                 if (y1 >= y0 && !double.IsInfinity(y0))
                 {
-                    double pad = Math.Max(1e-6, (y1 - y0) * 0.12);
-                    _yMin = y0 - pad;
-                    _yMax = y1 + pad;
+                    double padMin = Math.Max(1e-6, (y1 - y0) * _yMarginMin);
+                    double padMax = Math.Max(1e-6, (y1 - y0) * _yMarginMax);
+                    if (!double.IsInfinity(padMin) && !double.IsInfinity(padMax) &&
+                        !double.IsInfinity(y0 - padMin) && !double.IsInfinity(y1 + padMax))
+                    { _yMin = y0 - padMin; _yMax = y1 + padMax; }
                 }
             }
         }
 
         private static string FormatTick(double v, Enf.OcsFFT.Charting.Views.AxisTickStyle style)
         {
+            // A log-decade axis stores log10(frequency), not frequency.
+            // Relabel the exponent as a real frequency before formatting;
+            // never show exponent zero as 0 Hz (it means 1 Hz).
+            if (style == Enf.OcsFFT.Charting.Views.AxisTickStyle.LogDecade)
+                return Enf.OcsFFT.Core.Units.EngineeringFormat.Tick(Math.Pow(10.0, v), true);
             if (Math.Abs(v) < 1e-15) return "0";
             if (style == Enf.OcsFFT.Charting.Views.AxisTickStyle.Plain) return v.ToString("0.##", CultureInfo.InvariantCulture);
             double abs = Math.Abs(v);

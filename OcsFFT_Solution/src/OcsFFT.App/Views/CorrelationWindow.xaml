@@ -1,6 +1,7 @@
 <Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.CorrelationWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:Enf.OcsFFT.App.Controls"
         xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting"
         Title="ENF Instrument Studio — Correlation · Coherence · Cepstrum"
         Width="1000" Height="640" MinWidth="720" MinHeight="480"
@@ -59,7 +60,7 @@
                 </Grid.RowDefinitions>
                 <TextBlock x:Name="ChartTitle" Text="Cross-correlation (normalized) vs lag"
                            Margin="0,0,0,4" Foreground="{DynamicResource Brush.TextDim}" />
-                <charting:SimpleLineChart x:Name="CorrChart" Grid.Row="1" MinHeight="180" />
+                <controls:NativeScopeChart x:Name="CorrChart" Grid.Row="1" MinHeight="180" />
                 <!-- R198: the scope's navigation toolbar -->
                 <charting:ZoomToolbar x:Name="CorrZoomBar" Grid.Row="1"
                                       HorizontalAlignment="Right" VerticalAlignment="Top"
