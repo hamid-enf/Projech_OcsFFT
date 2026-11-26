@@ -1,5 +1,18 @@
 # ADC stage-copy MDMA offload (R283)
 
+> **Safety notice — historical mapping below is not valid for this project.**
+> The project owner has reserved MDMA Channel0 for SDRAM/streaming. Do not
+> reconfigure it, use it for ADC staging, or follow the Channel0/1/2 mapping
+> and enablement steps below. The current optional ENF implementation still
+> defaults to those handles when `ENF_ADC_STAGE_USE_MDMA` is defined; therefore
+> leave that option disabled on this project until its ENF integration has
+> been revised and exclusive ownership of other channels verified. Channel1–3
+> must not be assumed free either. This notice changes no Cube configuration,
+> existing Channel0 ownership, or firmware behavior.
+>
+> The remainder is retained as historical implementation detail, **not an
+> actionable configuration recipe** for the owner's current hardware.
+
 This is the CubeMX checklist for the optional asynchronous path implemented in
 `firmware/enf/enf_stm32_port.c`. It offloads the copy:
 
