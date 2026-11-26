@@ -143,6 +143,15 @@ namespace Enf.OcsFFT.App.Views
             int segments = 16;
             if (fs > 10000000) segments = 32;
 
+            // GPT BUG 4 FIX: mask must be contiguous from CH1 for PacedPeriodicFrameSourceV2 (it does (1<<n)-1). Non-contiguous like CH1+CH3 (0x5) would Fault.
+            uint contiguousMask = enabledCount == 32 ? 0xFFFFFFFFu : ((1u << enabledCount) - 1u);
+            if (mask != contiguousMask)
+            {
+                // Allow only contiguous from 0 — otherwise fall back to legacy UDP which supports arbitrary masks
+                error = "ENF2 simulator requires contiguous channels from CH1 (e.g. CH1, CH1+CH2, CH1+CH2+CH3). Use contiguous selection or disable Simulator.";
+                return false;
+            }
+
             uint maxFrameBytes = (uint)(segmentBytes + FrameV2.HeaderSize);
             ulong rate = (ulong)Math.Max(1, Math.Round(fs));
             var request = new FrameRequestV2(mask, width, maxFrameBytes, rate, 1);
@@ -219,17 +228,21 @@ namespace Enf.OcsFFT.App.Views
                 _runXferFamily = Enf.OcsFFT.Core.Signals.WireFamily.Raw;
                 _runXferK = 1;
 
-                // Capacity self-check (M1) — already runs at App startup; repeat bounded for this session
-                try
+                // GPT BUG 5 FIX: run capacity probe off UI thread (was 800ms sync freeze per Report2: 818ms between ENF2 live and CAPACITY).
+                var rateCopy = rate; var countCopy = enabledCount; var widthCopy = width; var segCopy = segmentBytes;
+                System.Threading.Tasks.Task.Run(() =>
                 {
-                    long linkBytes = (long)(rate * (ulong)enabledCount * width);
-                    var cap = RawCapacityBenchmarkV2.Run(segmentBytes, 400, width);
-                    Log.Info(cap.Describe(linkBytes));
-                }
-                catch (Exception ex)
-                {
-                    Log.Warn("ENF2 live capacity probe skipped: " + ex.Message);
-                }
+                    try
+                    {
+                        long linkBytes = (long)(rateCopy * (ulong)countCopy * widthCopy);
+                        var cap = RawCapacityBenchmarkV2.Run(segCopy, 400, widthCopy);
+                        Log.Info(cap.Describe(linkBytes));
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Warn("ENF2 live capacity probe skipped: " + ex.Message);
+                    }
+                });
 
                 // Display plumbing prepared — StartRolling will start session + timer + set _running
                 // (kept here to avoid double-start if TryBuildSources is called from triggered path)
@@ -265,8 +278,11 @@ namespace Enf.OcsFFT.App.Views
 
             try
             {
+                // GPT BUG 2 FIX: 800 was maxSamples (history), not pixels — truncated window to 0.8ms at 1MS/s.
+                // Use 2M (max retention) so TryGetLatestWindow does not clip before TrySelect computes the real window.
+                const int maxHistorySamples = 2000000;
                 FrameV2 f; ulong firstSeq, earliest, liveEnd;
-                if (!reduced.TryGetLatestWindow(800, out f, out firstSeq, out earliest, out liveEnd))
+                if (!reduced.TryGetLatestWindow(maxHistorySamples, out f, out firstSeq, out earliest, out liveEnd))
                     return;
 
                 ulong window = (ulong)Math.Max(2, Math.Min((long)(_rollingWindowSeconds * _activeSampleRate), 2000000));
@@ -291,10 +307,11 @@ namespace Enf.OcsFFT.App.Views
                 var cal = Enf.OcsFFT.App.Services.BoardSession.ActiveCalibration;
                 double vref = cal != null ? cal.EffectiveVrefVolts : 3.3;
                 byte width = _enf2Descriptor.Request.BytesPerSample;
-                // Volts per code: board ADC codes are signed wire samples centred at 0
-                // (see CalTable.ConvertSignedWireSample: (code+32768)/65535*Vref).
-                // For int8 the same law with 256 steps: code/256*Vref.
-                double baseVoltsPerCode = width == 1 ? vref / 256.0 : vref / 65535.0;
+                // GPT BUG 3 FIX: add +32768 offset for 16-bit signed wire (see CalTable.ConvertSignedWireSample).
+                // vRaw = ((code+32768)/65535)*vref;  v = vRaw*Gain+Offset. So slope = vref/65535*Gain, zero = 32768/65535*vref*Gain + Offset.
+                // For int8: ((code+128)/255)*vref — use vref/255 with 128 offset.
+                bool isInt8 = width == 1;
+                double baseVoltsPerCode = isInt8 ? vref / 255.0 : vref / 65535.0;
                 int p = 0;
                 for (int ch = 0; ch < 32; ch++)
                 {
@@ -303,9 +320,9 @@ namespace Enf.OcsFFT.App.Views
                     var adc = cal != null ? cal.FindAdcByIndex(ch) : null;
                     double gain = adc != null ? adc.GainTrim * adc.ProbeTrim : 1.0;
                     double off = adc != null ? adc.OffsetVolts * adc.ProbeTrim : 0.0;
-                    // The chart does (raw*slope+offset - position)/vdiv; slope carries vref+gain.
+                    double offsetVolts = isInt8 ? (128.0 / 255.0 * vref * gain + off) : (32768.0 / 65535.0 * vref * gain + off);
                     slope[p] = baseVoltsPerCode * gain;
-                    zero[p] = off + (width == 1 ? 0 : 0); // signed centre already 0 for int wire
+                    zero[p] = offsetVolts;
                     // Vertical knobs live: respect the front-panel V/div + position.
                     try { div[p] = VdivOf(ch); } catch { div[p] = 0.5; }
                     try { pos[p] = PositionOf(ch); } catch { pos[p] = 0; }
@@ -315,8 +332,15 @@ namespace Enf.OcsFFT.App.Views
 
                 if (ScopeChart != null)
                 {
-                    // Ensure lines are visible — legacy SyncChannelVisibility may have been bypassed
-                    for (int vi = 0; vi < lines.Length; vi++) try { ScopeChart.SetLineVisible(lines[vi], true); } catch { }
+                    // GPT BUG 6 FIX: do not force Visible every tick — that broke independent CH2 toggle.
+                    // Visibility is set once at StartRolling via SyncChannelVisibility; here we only push data.
+                    // But ensure lines that are checked are visible (in case user toggled during run, we honor it via _enable).
+                    for (int vi = 0; vi < lines.Length; vi++)
+                    {
+                        bool shouldVisible = false;
+                        try { shouldVisible = _enable[lines[vi]] != null && _enable[lines[vi]].IsChecked == true; } catch { shouldVisible = true; }
+                        try { ScopeChart.SetLineVisible(lines[vi], shouldVisible); } catch { }
+                    }
                     double sps = (double)f.RateDenominator / f.RateNumerator;
                     bool applied = ScopeChart.TryApplyRawDisplayFrame(display, lines, slope, zero, div, pos, first, 0, sps);
                     if (applied)
