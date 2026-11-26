@@ -109,7 +109,12 @@ typedef struct {
 extern CoreDebug_Type stub_coredebug;
 extern DWT_Type       stub_dwt;
 #define CoreDebug                  (&stub_coredebug)
+#if defined(ENF_TEST_DWT_AUTO)
+DWT_Type *stub_mdma_get_dwt(void);
+#define DWT                        (stub_mdma_get_dwt())
+#else
 #define DWT                        (&stub_dwt)
+#endif
 #define CoreDebug_DEMCR_TRCENA_Msk (1UL << 24)
 #define DWT_CTRL_CYCCNTENA_Msk     (1UL << 0)
 

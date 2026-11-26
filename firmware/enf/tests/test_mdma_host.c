@@ -1,0 +1,308 @@
+/* Compile the ACTUAL STM32 adapter with a fake MDMA HAL. No STM32 timing,
+ * bus, cache coherence, interrupt preemption, or physical sampling is modeled.
+ * -no-pie keeps static ring addresses representable by the H7's uint32 ABI. */
+#include <stdio.h>
+#include <string.h>
+#include <stdint.h>
+#include "stubs/mdma.h"
+#include "../enf_stm32_port.c"
+
+MDMA_HandleTypeDef hmdma_mdma_channel0_sw_0, hmdma_mdma_channel1_sw_0, hmdma_mdma_channel2_sw_0;
+static MDMA_Channel_TypeDef fake_channel[3];
+static struct { uint32_t src, dst, bytes; } transfer[3];
+static int starts, aborts, reject_start, reject_abort;
+static int pass, total;
+static uint32_t fake_dwt_step;
+DWT_Type *stub_mdma_get_dwt(void)
+{
+    stub_dwt.CYCCNT += fake_dwt_step;
+    return &stub_dwt;
+}
+
+/* Sanitizer metadata retains unrelated port vtable functions at -O1. These
+ * stand-ins are never invoked by the MDMA tests, and do not model FFT/LA. */
+int ENF_FftEngineTick(ENF_Device *d) { (void)d; return 0; }
+uint8_t ENF_LogicGroupValid(uint16_t g) { (void)g; return 0; }
+uint16_t ENF_LogicPackWord(uint16_t h, uint16_t d, uint16_t g)
+{ (void)h; (void)d; (void)g; return 0; }
+uint32_t ENF_LogicPollGapMaxUs(const ENF_Device *d) { (void)d; return 0; }
+uint32_t ENF_LogicSolveTimerRate(uint32_t clk, uint32_t rate, uint32_t *psc, uint32_t *arr)
+{ (void)clk; (void)rate; (void)psc; (void)arr; return 0; }
+
+static void check(const char *name, int ok)
+{
+    total++; if (ok) pass++; else printf("FAIL %s\n", name);
+}
+
+HAL_StatusTypeDef HAL_MDMA_Start_IT(MDMA_HandleTypeDef *h, uint32_t src,
+                                   uint32_t dst, uint32_t bytes, uint32_t blocks)
+{
+    int i = adc_stage_mdma_index(h);
+    if (reject_start || i < 0 || blocks != 1u) return HAL_ERROR;
+    transfer[i].src = src; transfer[i].dst = dst; transfer[i].bytes = bytes;
+    h->State = HAL_MDMA_STATE_BUSY; h->Instance->CCR |= MDMA_CCR_EN; starts++;
+    return HAL_OK;
+}
+HAL_StatusTypeDef HAL_MDMA_Abort(MDMA_HandleTypeDef *h)
+{
+    aborts++;
+    if (reject_abort) return HAL_ERROR;
+    h->State = HAL_MDMA_STATE_READY; h->Instance->CCR &= ~MDMA_CCR_EN;
+    return HAL_OK;
+}
+static void complete(int ch, int fail)
+{
+    MDMA_HandleTypeDef *h = adc_stage_mdma_handles[ch];
+    if (!fail) memcpy((void *)(uintptr_t)transfer[ch].dst,
+                      (const void *)(uintptr_t)transfer[ch].src, transfer[ch].bytes);
+    h->State = HAL_MDMA_STATE_READY; h->Instance->CCR &= ~MDMA_CCR_EN;
+    if (fail) h->XferErrorCallback(h); else h->XferCpltCallback(h);
+}
+static void setup(void)
+{
+    int i;
+    memset(adc_stage_mdma_jobs, 0, sizeof adc_stage_mdma_jobs);
+    memset(enf_eng, 0, sizeof enf_eng);
+    memset((void *)adc_tc_laps, 0, sizeof adc_tc_laps);
+    memset(adc_tc_laps_prev, 0, sizeof adc_tc_laps_prev);
+    memset(&ENF_DeviceInstance.prof, 0, sizeof ENF_DeviceInstance.prof);
+    memset(adc_stage, 0xA5, sizeof adc_stage);
+    memset(fake_channel, 0, sizeof fake_channel);
+    starts = aborts = reject_start = reject_abort = 0;
+    fake_dwt_step = 0u;
+    cyc_per_us = 480u; DWT->CYCCNT = 1000u;
+    for (i = 0; i < 3; i++) {
+        unsigned k; MDMA_HandleTypeDef *h = adc_stage_mdma_handles[i];
+        memset(h, 0, sizeof *h); h->Instance = &fake_channel[i]; h->State = HAL_MDMA_STATE_READY;
+        h->Init.Request = MDMA_REQUEST_SW; h->Init.TransferTriggerMode = MDMA_BLOCK_TRANSFER;
+        h->Init.Priority = MDMA_PRIORITY_HIGH; h->Init.Endianness = MDMA_LITTLE_ENDIANNESS_PRESERVE;
+        h->Init.SourceInc = MDMA_SRC_INC_HALFWORD; h->Init.DestinationInc = MDMA_DEST_INC_HALFWORD;
+        h->Init.SourceDataSize = MDMA_SRC_DATASIZE_HALFWORD; h->Init.DestDataSize = MDMA_DEST_DATASIZE_HALFWORD;
+        h->Init.DataAlignment = MDMA_DATAALIGN_RIGHT; h->Init.SourceBurst = MDMA_SOURCE_BURST_4BEATS;
+        h->Init.DestBurst = MDMA_DEST_BURST_4BEATS; h->Init.BufferTransferLength = 32u;
+        for (k = 0; k < ENF_ADC_RING; k++) stub_adc_ring[i][k] = (uint16_t)(k * 17u + i * 11u);
+        enf_eng[i].rate_hz = 3000000u;
+    }
+    adc_stage_mdma_bind();
+}
+static int begin(int ch, uint32_t from, uint32_t n)
+{
+    return adc_stage_mdma_begin(ch, from, n, from+n, (from+n)&(ENF_ADC_RING-1u),
+                                123u, adc_tc_laps[ch], DWT->CYCCNT, 2400000u, 0u, 0u);
+}
+static int exact(int ch, uint32_t from, uint32_t n)
+{
+    uint32_t i;
+    for (i = 0; i < n; i++)
+        if (adc_stage[ch][(from+i)&ENF_ADC_STAGE_MASK] != enf_hw[ch].ring[(from+i)&(ENF_ADC_RING-1u)]) return 0;
+    return 1;
+}
+/* Exact pre-instrumentation predicate, for equivalence against the new
+ * bitmask implementation across invalid combinations and edge lengths. */
+static int old_config_predicate(const MDMA_HandleTypeDef *h)
+{
+    uint32_t src, dst;
+    if (!h || !h->Instance || h->State != HAL_MDMA_STATE_READY) return 0;
+    src = adc_stage_mdma_burst_bytes(h->Init.SourceBurst, 0);
+    dst = adc_stage_mdma_burst_bytes(h->Init.DestBurst, 1);
+    return h->Init.Request == MDMA_REQUEST_SW
+        && h->Init.TransferTriggerMode == MDMA_BLOCK_TRANSFER
+        && (h->Init.Priority == MDMA_PRIORITY_HIGH || h->Init.Priority == MDMA_PRIORITY_VERY_HIGH)
+        && h->Init.Endianness == MDMA_LITTLE_ENDIANNESS_PRESERVE
+        && h->Init.SourceInc == MDMA_SRC_INC_HALFWORD && h->Init.DestinationInc == MDMA_DEST_INC_HALFWORD
+        && h->Init.SourceDataSize == MDMA_SRC_DATASIZE_HALFWORD && h->Init.DestDataSize == MDMA_DEST_DATASIZE_HALFWORD
+        && h->Init.DataAlignment == MDMA_DATAALIGN_RIGHT && src >= 8u && dst >= 8u
+        && h->Init.BufferTransferLength >= src && h->Init.BufferTransferLength >= dst
+        && (h->Init.BufferTransferLength % src) == 0 && (h->Init.BufferTransferLength % dst) == 0
+        && h->Init.BufferTransferLength <= 128u;
+}
+
+int main(void)
+{
+    int c;
+    check("test process has 32-bit-addressable host rings and SDRAM fake",
+          (uintptr_t)stub_adc_ring <= UINT32_MAX && (uintptr_t)adc_stage + sizeof adc_stage <= UINT32_MAX);
+    setup(); check("three valid handles bind", adc_stage_mdma_ready == 1u);
+    {
+        MDMA_HandleTypeDef h = *adc_stage_mdma_handles[0];
+        uint32_t sb[] = {0,11,12,13,14,15};
+        uint32_t db[] = {0,21,22,23,24,25};
+        unsigned a, b, len, mask; int agree = 1;
+        check("null config has explicit instance bit", adc_stage_mdma_config_errors(NULL) == 1u);
+        for (a=0; a<6; a++) for (b=0; b<6; b++) for (len=0;len<=130;len++) {
+            h.Init.SourceBurst=sb[a]; h.Init.DestBurst=db[b]; h.Init.BufferTransferLength=len;
+            if (adc_stage_mdma_config_valid(&h) != old_config_predicate(&h)) agree=0;
+        }
+        check("bitmask and old predicate agree for 4716 burst/length combinations", agree);
+        h = *adc_stage_mdma_handles[0];
+        for (mask=0;mask<10;mask++) {
+            MDMA_HandleTypeDef x=h;
+            switch(mask) {
+            case 0: x.State=0; break; case 1: x.Init.Request=0; break;
+            case 2: x.Init.TransferTriggerMode=0; break; case 3: x.Init.Priority=0; break;
+            case 4: x.Init.Endianness=0; break; case 5: x.Init.SourceInc=0; break;
+            case 6: x.Init.DestinationInc=0; break; case 7: x.Init.SourceDataSize=0; break;
+            case 8: x.Init.DestDataSize=0; break; default: x.Init.DataAlignment=0; break;
+            }
+            if (adc_stage_mdma_config_valid(&x) != old_config_predicate(&x)
+                || adc_stage_mdma_config_errors(&x) != (2u << mask)) agree=0;
+        }
+        check("individual config error bits match and preserve existing refusal", agree);
+    }
+    adc_stage_mdma_handles[2]->Init.Priority = 0u;
+    adc_stage_mdma_bind(); check("one invalid channel disables all", adc_stage_mdma_ready == 0u);
+    for (c=0;c<3;c++) {
+        setup();
+        check("asynchronous aligned/unaligned job accepted", begin(c, 3u, 515u) == 1);
+        check("no premature cursor publication", enf_eng[c].w == 0u && adc_stage_mdma_jobs[c].busy);
+        adc_stage_mdma_reap(c);
+        check("no completion means cursor stays put", enf_eng[c].w == 0u);
+        DWT->CYCCNT += 500u; complete(c, 0);
+        check("callback alone cannot publish", enf_eng[c].w == 0u);
+        adc_stage_mdma_reap(c);
+        check("reap publishes bit-exact prefix/bulk/tail", enf_eng[c].w == 518u && exact(c,3u,515u));
+        check("copy does not touch adjacent samples", adc_stage[c][2] == 0xA5A5u && adc_stage[c][518] == 0xA5A5u);
+    }
+    setup();
+    adc_stage_force = 1u; adc_ch_mask = 1u;
+    check("actual engine START emits ready mode and three config masks",
+          port_engine_start(NULL, 200000u, 8u, 85u) == 0
+          && ENF_DeviceInstance.prof.site[ENF_PROF_MDMA_MODE].count == 1u
+          && ENF_DeviceInstance.prof.site[ENF_PROF_MDMA_MODE].min == 1u
+          && ENF_DeviceInstance.prof.site[ENF_PROF_MDMA_CFG_CH1].count == 1u
+          && ENF_DeviceInstance.prof.site[ENF_PROF_MDMA_CFG_CH3].max == 0u);
+    {
+        uint64_t w=999u, lost=999u;
+        check("STOP with no pending MDMA completes through real port", port_engine_freeze64(NULL,0,&w,&lost) == 0);
+    }
+    setup(); adc_stage_force=1u; adc_ch_mask=1u;
+    adc_stage_mdma_ready=0u;
+    adc_stage_mdma_handles[1]->Init.Priority=0u;
+    check("actual engine START identifies unavailable and bad channel",
+          port_engine_start(NULL,200000u,8u,85u) == 0
+          && ENF_DeviceInstance.prof.site[ENF_PROF_MDMA_MODE].min == 2u
+          && ENF_DeviceInstance.prof.site[ENF_PROF_MDMA_CFG_CH2].min == 16u);
+    { uint64_t w=0,lost=0; check("CPU fallback STOP succeeds", port_engine_freeze64(NULL,0,&w,&lost) == 0); }
+    setup(); check("source wrap job starts", begin(0, ENF_ADC_RING-128u, 512u));
+    check("wrap requires two segments", adc_stage_mdma_jobs[0].segment_count == 2u);
+    complete(0,0); check("first callback starts second without publish", starts == 2 && !adc_stage_mdma_jobs[0].done && enf_eng[0].w == 0u);
+    complete(0,0); adc_stage_mdma_reap(0);
+    check("two segments exact across source wrap", exact(0,ENF_ADC_RING-128u,512u) && enf_eng[0].w == ENF_ADC_RING+384u);
+    {
+        uint32_t r=0x92b33491u; unsigned k; int all=1;
+        for (k=0; k<256; k++) {
+            uint32_t from, n; int ch;
+            setup(); r = r*1664525u + 1013904223u; ch=(int)(r%3u);
+            r = r*1664525u + 1013904223u;
+            from = (k%2u == 0u) ? ENF_ADC_STAGE_RING - (r%9000u) : r % ENF_ADC_STAGE_RING;
+            r = r*1664525u + 1013904223u; n = 272u + r % (8192u-272u+1u);
+            if (!begin(ch,from,n)) { all=0; break; }
+            while (!adc_stage_mdma_jobs[ch].done) complete(ch,0);
+            adc_stage_mdma_reap(ch);
+            if (enf_eng[ch].w != (uint64_t)from+n || !exact(ch,from,n)
+                || adc_stage[ch][(from-1u)&ENF_ADC_STAGE_MASK] != 0xA5A5u
+                || adc_stage[ch][(from+n)&ENF_ADC_STAGE_MASK] != 0xA5A5u) { all=0; break; }
+        }
+        check("256 deterministic spans across three channels and stage/source wrap are exact with untouched neighbors", all);
+    }
+    setup(); check("second-segment failure test starts", begin(0, ENF_ADC_RING-128u, 512u));
+    reject_start=1; complete(0,0); adc_stage_mdma_reap(0);
+    check("second-segment refusal invalidates the complete span", !adc_stage_mdma_ready
+          && enf_eng[0].stage_valid_from == ENF_ADC_RING+384u
+          && ENF_DeviceInstance.prof.site[ENF_PROF_MDMA_ERROR].count == 1u);
+    setup(); check("post-completion TC test starts", begin(0,0u,512u));
+    complete(0,0); adc_tc_laps[0]++; adc_stage_mdma_reap(0);
+    check("TC after completion but before reap still conservatively rejects", !adc_stage_mdma_ready
+          && enf_eng[0].stage_valid_from == 512u
+          && ENF_DeviceInstance.prof.site[ENF_PROF_MDMA_GUARD_TC].count == 1u);
+    setup(); check("small span uses CPU fallback", !begin(0,0u,255u) && starts == 0);
+    check("oversized span uses CPU fallback", !begin(0,0u,8193u) && starts == 0);
+    check("insufficient source margin refuses job", !adc_stage_mdma_begin(0,0,512,512,512,0,0,1000,479999,0,0));
+    setup(); reject_start=1;
+    check("start refusal disables MDMA without publishing", !begin(0,0,512) && !adc_stage_mdma_ready && enf_eng[0].w == 0
+          && ENF_DeviceInstance.prof.site[ENF_PROF_MDMA_START_FAIL].count == 1u);
+    setup(); check("injected DMA error starts", begin(0,0,512)); complete(0,1); adc_stage_mdma_reap(0);
+    check("error invalidates span and disables MDMA", enf_eng[0].stage_valid_from == 512 && enf_eng[0].w == 512 && !adc_stage_mdma_ready
+          && ENF_DeviceInstance.prof.site[ENF_PROF_MDMA_ERROR].count == 1u);
+    setup(); check("injected TC starts", begin(0,0,512)); adc_tc_laps[0]++; complete(0,0); adc_stage_mdma_reap(0);
+    check("TC across job conservatively invalidates span", enf_eng[0].stage_valid_from == 512 && !adc_stage_mdma_ready
+          && ENF_DeviceInstance.prof.site[ENF_PROF_MDMA_GUARD_TC].count == 1u);
+    setup(); check("slow job starts", begin(0,0,512)); DWT->CYCCNT += 1200000; complete(0,0); adc_stage_mdma_reap(0);
+    check("half-margin limit invalidates span", enf_eng[0].stage_valid_from == 512 && !adc_stage_mdma_ready
+          && ENF_DeviceInstance.prof.site[ENF_PROF_MDMA_GUARD_MARGIN].count == 1u);
+    setup(); check("guard-rearm fixture starts", begin(0,0,512));
+    adc_tc_laps[0]++; complete(0,0); adc_stage_mdma_reap(0);
+    check("guard failure leaves old span invalid, only later rearm eligible",
+          !adc_stage_mdma_ready && adc_stage_mdma_guard_rearm && enf_eng[0].stage_valid_from == 512u);
+    memset(&ENF_DeviceInstance.prof, 0, sizeof ENF_DeviceInstance.prof);
+    adc_stage_force=1u; adc_ch_mask=1u;
+    check("new START revalidates handles and rearms after guard without repairing old run",
+          port_engine_start(NULL,200000u,8u,85u) == 0 && adc_stage_mdma_ready
+          && ENF_DeviceInstance.prof.site[ENF_PROF_MDMA_MODE].min == 1u
+          && ENF_DeviceInstance.prof.site[ENF_PROF_MDMA_GUARD_REARM].count == 1u);
+    { uint64_t w=0,lost=0; check("rearmed session stops", port_engine_freeze64(NULL,0,&w,&lost) == 0); }
+    setup(); check("two-channel fault ordering fixture starts", begin(0,0,512) && begin(1,0,512));
+    adc_tc_laps[0]++; complete(0,0); adc_stage_mdma_reap(0);
+    complete(1,1); adc_stage_mdma_reap(1);
+    check("later hardware error cancels earlier guard rearm", !adc_stage_mdma_guard_rearm && !adc_stage_mdma_ready);
+    memset(&ENF_DeviceInstance.prof, 0, sizeof ENF_DeviceInstance.prof);
+    adc_stage_force=1u; adc_ch_mask=1u;
+    check("new START does not rearm hardware errors", port_engine_start(NULL,200000u,8u,85u) == 0
+          && !adc_stage_mdma_ready && ENF_DeviceInstance.prof.site[ENF_PROF_MDMA_MODE].min == 2u
+          && ENF_DeviceInstance.prof.site[ENF_PROF_MDMA_GUARD_REARM].count == 0u);
+    { uint64_t w=0,lost=0; check("fault-fallback session stops", port_engine_freeze64(NULL,0,&w,&lost) == 0); }
+    setup(); check("reverse fault ordering fixture starts", begin(0,0,512) && begin(1,0,512));
+    complete(0,1); adc_stage_mdma_reap(0);
+    adc_tc_laps[1]++; complete(1,0); adc_stage_mdma_reap(1);
+    check("later guard cannot cancel earlier hardware fault", !adc_stage_mdma_guard_rearm && !adc_stage_mdma_ready);
+    setup(); check("invalid config rebind fixture starts", begin(0,0,512));
+    adc_tc_laps[0]++; complete(0,0); adc_stage_mdma_reap(0);
+    adc_stage_mdma_handles[2]->Init.Priority=0u;
+    memset(&ENF_DeviceInstance.prof, 0, sizeof ENF_DeviceInstance.prof);
+    adc_stage_force=1u; adc_ch_mask=1u;
+    check("new START refuses guard rearm if any Cube channel is invalid",
+          port_engine_start(NULL,200000u,8u,85u) == 0 && !adc_stage_mdma_ready
+          && ENF_DeviceInstance.prof.site[ENF_PROF_MDMA_MODE].min == 2u
+          && ENF_DeviceInstance.prof.site[ENF_PROF_MDMA_CFG_CH3].min == 16u
+          && ENF_DeviceInstance.prof.site[ENF_PROF_MDMA_GUARD_REARM].count == 0u);
+    { uint64_t w=0,lost=0; check("invalid-config fallback session stops", port_engine_freeze64(NULL,0,&w,&lost) == 0); }
+    setup(); check("pending job starts", begin(1,0,512)); DWT->CYCCNT += 480000; adc_stage_mdma_reap(1); adc_stage_mdma_reap(1);
+    check("pending threshold counted exactly once", ENF_DeviceInstance.prof.site[ENF_PROF_MDMA_PENDING_CH2].count == 1u && enf_eng[1].w == 0u);
+    check("safe abort invalidates pending span", adc_stage_mdma_abort_pending() == 0 && aborts == 1 && enf_eng[1].stage_valid_from == 512 && !adc_stage_mdma_ready);
+    setup(); check("unsafe abort test starts", begin(0,0,512)); reject_abort=1;
+    check("failed abort retains job and unpublished cursor", adc_stage_mdma_abort_pending() == -1 && adc_stage_mdma_jobs[0].busy && enf_eng[0].w == 0);
+    setup(); check("guard then abort failure fixture starts", begin(0,0,512) && begin(1,0,512));
+    adc_tc_laps[0]++; complete(0,0); adc_stage_mdma_reap(0);
+    reject_abort=1;
+    check("failed abort revokes rearm granted by another channel's guard",
+          adc_stage_mdma_guard_rearm && adc_stage_mdma_abort_pending() == -1
+          && !adc_stage_mdma_guard_rearm && adc_stage_mdma_jobs[1].busy);
+    /* Deterministic virtual cycle-counter advancement exercises the actual
+     * STOP wait and abort, without a timing race or real MDMA interrupt. */
+    setup(); adc_stage_force=1u; adc_ch_mask=1u; adc_shared_tim6=0u;
+    check("STOP timeout fixture starts ADC", port_engine_start(NULL,200000u,8u,85u) == 0);
+    check("STOP timeout fixture starts pending MDMA", begin(0,0,512));
+    {
+        uint64_t w=0x11111111u, lost=0x22222222u; int before=stub_adc_stopdma_calls;
+        fake_dwt_step=4800000u;
+        check("STOP safely aborts timed-out job, refuses unverified finals and tears down source",
+              port_engine_freeze64(NULL,0,&w,&lost) == -1 && aborts == 1
+              && stub_adc_stopdma_calls == before+1 && w == 0x11111111u && lost == 0x22222222u
+              && !adc_stage_mdma_guard_rearm);
+        fake_dwt_step=0u;
+    }
+    setup(); adc_stage_force=1u; adc_ch_mask=1u; adc_shared_tim6=0u;
+    check("unsafe STOP fixture starts ADC", port_engine_start(NULL,200000u,8u,85u) == 0);
+    check("unsafe STOP fixture starts pending MDMA", begin(0,0,512));
+    {
+        uint64_t w=0x11111111u, lost=0x22222222u; int before=stub_adc_stopdma_calls;
+        reject_abort=1; fake_dwt_step=4800000u;
+        check("STOP abort failure keeps source running and never publishes finals",
+              port_engine_freeze64(NULL,0,&w,&lost) == -1 && aborts == 1
+              && stub_adc_stopdma_calls == before && enf_eng[0].running
+              && adc_stage_mdma_jobs[0].busy && w == 0x11111111u && lost == 0x22222222u);
+        fake_dwt_step=0u;
+    }
+    printf("MDMA HOST ADAPTER: %d/%d (fake HAL, not a board test)\n",pass,total);
+    return pass == total ? 0 : 1;
+}

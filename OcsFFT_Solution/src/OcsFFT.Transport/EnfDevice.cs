@@ -3249,7 +3249,10 @@ namespace Enf.OcsFFT.Transport
                         "STREAM_COPY", "LOGIC_PUMP", "ADC_STAGE_COPY",
                         "ADC_CACHE_INVALIDATE", "ADC_STATUS_POLL", "ADC_RAW_BLOCK",
                         "ENF_POLL", "ADC_STAGE_MDMA", "ADC_STAGE_MDMA_CACHE",
-                        "MDMA_PENDING_CH1", "MDMA_PENDING_CH2", "MDMA_PENDING_CH3"
+                        "MDMA_PENDING_CH1", "MDMA_PENDING_CH2", "MDMA_PENDING_CH3",
+                        "MDMA_MODE", "MDMA_CFG_CH1", "MDMA_CFG_CH2", "MDMA_CFG_CH3",
+                        "MDMA_START_FAIL", "MDMA_ERROR", "MDMA_GUARD_TC", "MDMA_GUARD_MARGIN",
+                        "MDMA_GUARD_REARM"
                     };
                     Enf.OcsFFT.Core.Log.Info("ENF DWT PROFILE BEGIN; cycles_per_us="
                         + cyclesPerUs.ToString(System.Globalization.CultureInfo.InvariantCulture)
@@ -3264,6 +3267,16 @@ namespace Enf.OcsFFT.Transport
                         uint meanCycles = ReadU32(profile, p + 14);
                         string name = site < profileNames.Length ? profileNames[site]
                             : "UNKNOWN_" + site.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                        // Appended sites 21..24 hold one START-time code or
+                        // bitmask; 25..29 count events. They are not cycles.
+                        if (site >= 21 && site <= 29)
+                        {
+                            Enf.OcsFFT.Core.Log.Info("ENF DWT " + name
+                                + "; count=" + count.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                                + (site <= 24 ? "; value=0x" + minCycles.ToString("X8", System.Globalization.CultureInfo.InvariantCulture) : "")
+                                + "; flags=" + flags.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                            continue;
+                        }
                         double meanUs = (double)meanCycles / cyclesPerUs;
                         double minUs = (double)minCycles / cyclesPerUs;
                         double maxUs = (double)maxCycles / cyclesPerUs;

@@ -250,7 +250,17 @@ extern "C" {
 #define ENF_PROF_MDMA_PENDING_CH1    18u
 #define ENF_PROF_MDMA_PENDING_CH2    19u
 #define ENF_PROF_MDMA_PENDING_CH3    20u
-#define ENF_PROF_SITES               21u
+/* These append-only rows encode diagnostic states/events, not cycle timings. */
+#define ENF_PROF_MDMA_MODE           21u /* value: 0 compiled out, 1 ready, 2 unavailable, 3 no SDRAM stage */
+#define ENF_PROF_MDMA_CFG_CH1        22u /* validation failure bitmask */
+#define ENF_PROF_MDMA_CFG_CH2        23u
+#define ENF_PROF_MDMA_CFG_CH3        24u
+#define ENF_PROF_MDMA_START_FAIL     25u /* event counts */
+#define ENF_PROF_MDMA_ERROR          26u
+#define ENF_PROF_MDMA_GUARD_TC       27u
+#define ENF_PROF_MDMA_GUARD_MARGIN   28u
+#define ENF_PROF_MDMA_GUARD_REARM    29u /* successful rebind at a later START */
+#define ENF_PROF_SITES               30u
 
 #define ENF_PROF_REC_BYTES    18u   /* one encoded row */
 #define ENF_PROF_HDR_BYTES     6u   /* [ver][sites][cyc_per_us u32] */

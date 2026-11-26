@@ -443,6 +443,9 @@ int main(void)
               port->engine_start(NULL, 2500000u, 16u, 85u) == -1);
         check("engine: 200 kHz arms ALL THREE engines",
               port->engine_start(NULL, 200000u, 16u, 85u) == 0);
+        check("engine: profile identifies missing SDRAM stage in host stub",
+              ENF_DeviceInstance.prof.site[ENF_PROF_MDMA_MODE].count == 1u &&
+              ENF_DeviceInstance.prof.site[ENF_PROF_MDMA_MODE].min == 3u);
         check("engine: one ARR per pacing timer (240 MHz/rate = 1199, PSC 0)",
               stub_tim6.ARR == 1199u && stub_tim8.ARR == 1199u &&
               stub_tim3.ARR == 1199u &&

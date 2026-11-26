@@ -1196,6 +1196,10 @@ static MDMA_HandleTypeDef *const adc_stage_mdma_handles[3] = {
 };
 static ENF_AdcStageMdmaJob adc_stage_mdma_jobs[3];
 static uint8_t adc_stage_mdma_ready;
+/* A conservative source-validity guard can disable MDMA for a whole Run.
+ * Only that case can be revalidated at a subsequent clean START. HAL errors,
+ * start failures and STOP aborts remain latched until full initialization. */
+static uint8_t adc_stage_mdma_guard_rearm;
 
 static void adc_stage_mdma_complete(MDMA_HandleTypeDef *hmdma);
 static void adc_stage_mdma_error(MDMA_HandleTypeDef *hmdma);
@@ -1231,34 +1235,42 @@ static uint32_t adc_stage_mdma_burst_bytes(uint32_t burst, uint8_t destination)
     }
 }
 
-static int adc_stage_mdma_config_valid(const MDMA_HandleTypeDef *h)
+/* Diagnostic bitmask; zero has the same acceptance criteria as before.
+ * Keep it side-effect free: these checks never modify Cube-generated config. */
+static uint32_t adc_stage_mdma_config_errors(const MDMA_HandleTypeDef *h)
 {
-    uint32_t src_burst, dst_burst;
-    if (h == NULL || h->Instance == NULL || h->State != HAL_MDMA_STATE_READY)
-        return 0;
+    uint32_t src_burst, dst_burst, errors = 0u;
+    if (h == NULL || h->Instance == NULL) return 1u;
+    if (h->State != HAL_MDMA_STATE_READY) errors |= 2u;
+    if (h->Init.Request != MDMA_REQUEST_SW) errors |= 4u;
+    if (h->Init.TransferTriggerMode != MDMA_BLOCK_TRANSFER) errors |= 8u;
+    if (h->Init.Priority != MDMA_PRIORITY_HIGH && h->Init.Priority != MDMA_PRIORITY_VERY_HIGH) errors |= 16u;
+    if (h->Init.Endianness != MDMA_LITTLE_ENDIANNESS_PRESERVE) errors |= 32u;
+    if (h->Init.SourceInc != MDMA_SRC_INC_HALFWORD) errors |= 64u;
+    if (h->Init.DestinationInc != MDMA_DEST_INC_HALFWORD) errors |= 128u;
+    if (h->Init.SourceDataSize != MDMA_SRC_DATASIZE_HALFWORD) errors |= 256u;
+    if (h->Init.DestDataSize != MDMA_DEST_DATASIZE_HALFWORD) errors |= 512u;
+    if (h->Init.DataAlignment != MDMA_DATAALIGN_RIGHT) errors |= 1024u;
     src_burst = adc_stage_mdma_burst_bytes(h->Init.SourceBurst, 0u);
     dst_burst = adc_stage_mdma_burst_bytes(h->Init.DestBurst, 1u);
-    return h->Init.Request == MDMA_REQUEST_SW
-        && h->Init.TransferTriggerMode == MDMA_BLOCK_TRANSFER
-        && (h->Init.Priority == MDMA_PRIORITY_HIGH
-            || h->Init.Priority == MDMA_PRIORITY_VERY_HIGH)
-        && h->Init.Endianness == MDMA_LITTLE_ENDIANNESS_PRESERVE
-        && h->Init.SourceInc == MDMA_SRC_INC_HALFWORD
-        && h->Init.DestinationInc == MDMA_DEST_INC_HALFWORD
-        && h->Init.SourceDataSize == MDMA_SRC_DATASIZE_HALFWORD
-        && h->Init.DestDataSize == MDMA_DEST_DATASIZE_HALFWORD
-        && h->Init.DataAlignment == MDMA_DATAALIGN_RIGHT
-        && src_burst >= 8u && dst_burst >= 8u
-        && h->Init.BufferTransferLength >= src_burst
-        && h->Init.BufferTransferLength >= dst_burst
-        && (h->Init.BufferTransferLength % src_burst) == 0u
-        && (h->Init.BufferTransferLength % dst_burst) == 0u
-        && h->Init.BufferTransferLength <= 128u;
+    if (src_burst < 8u) errors |= 2048u;
+    if (dst_burst < 8u) errors |= 4096u;
+    if (h->Init.BufferTransferLength > 128u || src_burst == 0u || dst_burst == 0u
+        || h->Init.BufferTransferLength < src_burst || h->Init.BufferTransferLength < dst_burst
+        || (h->Init.BufferTransferLength % src_burst) != 0u
+        || (h->Init.BufferTransferLength % dst_burst) != 0u) errors |= 8192u;
+    return errors;
+}
+
+static int adc_stage_mdma_config_valid(const MDMA_HandleTypeDef *h)
+{
+    return adc_stage_mdma_config_errors(h) == 0u;
 }
 
 static void adc_stage_mdma_bind(void)
 {
     int i;
+    adc_stage_mdma_guard_rearm = 0u;
     adc_stage_mdma_ready = 0u;
     for (i = 0; i < 3; i++) {
         MDMA_HandleTypeDef *h = adc_stage_mdma_handles[i];
@@ -1375,8 +1387,12 @@ static int adc_stage_mdma_begin(int ch, uint64_t w_from, uint32_t count,
     rc = HAL_MDMA_Start_IT(h, job->src[0], job->dst[0],
                            job->bytes[0], 1u);
     if (rc != HAL_OK) {
+#if !defined(ENF_PROF_DISABLE)
+        ENF_ProfAdd(&ENF_DeviceInstance.prof, ENF_PROF_MDMA_START_FAIL, 0u);
+#endif
         job->busy = 0u;
         memset(job, 0, sizeof(*job));
+        adc_stage_mdma_guard_rearm = 0u; /* a HAL failure needs full reinitialization */
         adc_stage_mdma_ready = 0u; /* fall back to the known CPU path */
         return 0;
     }
@@ -1460,14 +1476,31 @@ static void adc_stage_mdma_reap(int ch)
     __DMB();
     e = &enf_eng[ch];
     failed = job->failed;
+    if (failed != 0u) adc_stage_mdma_guard_rearm = 0u;
+#if !defined(ENF_PROF_DISABLE)
+    if (failed != 0u) {
+        /* Includes callback error, failure chaining a segment or STOP abort. */
+        ENF_ProfAdd(&ENF_DeviceInstance.prof, ENF_PROF_MDMA_ERROR, 0u);
+    }
+#endif
     if (failed == 0u && e->rate_hz != 0u && cyc_per_us != 0u) {
         uint32_t source_elapsed = job->end_cycles - job->source_start_cycles;
         uint32_t tc_after = adc_tc_laps[ch];
-        /* The oldest copied source word must still be present. The measured
-         * transfer must finish with at least half the snapshot-time overwrite
-         * window remaining, and no full DMA-ring TC may have occurred. */
-        if ((uint64_t)source_elapsed * 2ull >= job->source_margin_cycles
-            || tc_after != job->tc_snapshot) failed = 1u;
+        uint8_t late = ((uint64_t)source_elapsed * 2ull >= job->source_margin_cycles);
+        uint8_t tc_changed = (tc_after != job->tc_snapshot);
+        /* TC is sampled at reap, so this observation may include a TC after
+         * completion; keep the conservative validity guard unchanged. */
+#if !defined(ENF_PROF_DISABLE)
+        if (late != 0u) ENF_ProfAdd(&ENF_DeviceInstance.prof, ENF_PROF_MDMA_GUARD_MARGIN, 0u);
+        if (tc_changed != 0u) ENF_ProfAdd(&ENF_DeviceInstance.prof, ENF_PROF_MDMA_GUARD_TC, 0u);
+#endif
+        if (late != 0u || tc_changed != 0u) {
+            /* Only a still-active MDMA path can earn a clean-run rebind.
+             * A concurrent HAL error must never be overwritten by a later
+             * guard observation from a different channel. */
+            if (adc_stage_mdma_ready != 0u) adc_stage_mdma_guard_rearm = 1u;
+            failed = 1u;
+        }
     }
     for (i = 0; i < job->segment_count; i++) {
         adc_stage_mdma_cache_range(job->dst[i], job->bytes[i], 1u);
@@ -1506,6 +1539,9 @@ static int adc_stage_mdma_abort_pending(void)
         ENF_AdcStageMdmaJob *job = &adc_stage_mdma_jobs[i];
         MDMA_HandleTypeDef *h = adc_stage_mdma_handles[i];
         if (job->busy == 0u) continue;
+        /* Even a FAILED abort makes hardware state uncertain. Do not allow a
+         * different channel's prior guard trip to authorize a later rebind. */
+        adc_stage_mdma_guard_rearm = 0u;
         if (h == NULL || h->Instance == NULL) return -1;
         if (h->State == HAL_MDMA_STATE_BUSY) {
             if (HAL_MDMA_Abort(h) != HAL_OK) return -1;
@@ -1639,9 +1675,35 @@ static int port_engine_start(void *ctx, uint32_t rate, uint8_t resolution,
 
 #if defined(ENF_ADC_STAGE_USE_MDMA)
     if (adc_stage_mdma_wait_all(10000u) != 0) return -1;
+    /* A previous Run with a conservative source-validity rejection remains
+     * incomplete. At a new START only, after all old jobs are idle, validate
+     * every Cube handle again so that one guard trip does not force CPU copy
+     * indefinitely across later Runs. Never rearm HAL errors/abort failures. */
+    if (adc_stage_mdma_ready == 0u && adc_stage_mdma_guard_rearm != 0u) {
+        adc_stage_mdma_bind();
+#if !defined(ENF_PROF_DISABLE)
+        if (adc_stage_mdma_ready != 0u)
+            ENF_ProfAdd(&ENF_DeviceInstance.prof, ENF_PROF_MDMA_GUARD_REARM, 0u);
+#endif
+    }
 #endif
     arr = (ENF_TIM_CLK / rate) - 1u;        /* <= 65534 by the floor */
     adc_stage_on = (ENF_IN_SDRAM(adc_stage) || adc_stage_force != 0u) ? 1u : 0u;
+#if !defined(ENF_PROF_DISABLE)
+    /* One observation per START, after profile reset and pending-job drain.
+     * Values are diagnostic codes/masks, not elapsed cycle measurements. */
+#if defined(ENF_ADC_STAGE_USE_MDMA)
+    ENF_ProfAdd(&ENF_DeviceInstance.prof, ENF_PROF_MDMA_MODE,
+                adc_stage_on == 0u ? 3u : (adc_stage_mdma_ready != 0u ? 1u : 2u));
+    for (i = 0; i < 3; i++) {
+        ENF_ProfAdd(&ENF_DeviceInstance.prof, (uint8_t)(ENF_PROF_MDMA_CFG_CH1 + i),
+                    adc_stage_mdma_config_errors(adc_stage_mdma_handles[i]));
+    }
+#else
+    ENF_ProfAdd(&ENF_DeviceInstance.prof, ENF_PROF_MDMA_MODE,
+                adc_stage_on == 0u ? 3u : 0u);
+#endif
+#endif
     adc_laps_seen = 0u;
     adc_armed_mask = 0u;
     adc_shared_tim6_armed = 0u;
@@ -1728,7 +1790,9 @@ static int port_engine_freeze64(void *ctx, uint64_t read_pos,
     int i, result = 0;
     int timer_ok[3] = { 1, 1, 1 };
     int shared_ok = 1;
-    uint64_t frozen, observed_lost = 0u;
+    /* A timed-out MDMA wait can exit before the first snapshot. Failure
+     * never publishes this value; initialize it for enabled-MDMA builds. */
+    uint64_t frozen = 0u, observed_lost = 0u;
     if (adc_shared_tim6 != 0u) {
         if (adc_shared_tim6_armed != 0u &&
             HAL_TIM_Base_Stop(&adc_shared_htim6) != HAL_OK) {

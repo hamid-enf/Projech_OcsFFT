@@ -6098,6 +6098,21 @@ static void r682_profile_table_tests(void)
           buf[2] == 2u && buf[3] == 0u && buf[4] == 0u && buf[5] == 0u
           && buf[6] == 40u && buf[10] == 60u && buf[14] == 50u);
 
+    /* All append-only sites must fit the actual GET_PROFILE response. */
+    {
+        uint8_t full[ENF_PROF_SITES * ENF_PROF_REC_BYTES];
+        uint8_t i;
+        ENF_ProfReset(&p);
+        for (i = 0; i < ENF_PROF_SITES; i++) ENF_ProfAdd(&p, i, i);
+        n = ENF_ProfEncode(&p, full, (uint16_t)sizeof full, &sites);
+        check("profile: every site fits the response with stable ordered IDs",
+              sites == ENF_PROF_SITES && n == sizeof full
+              && n + ENF_PROF_HDR_BYTES <= ENF_RESP_BUF
+              && full[(ENF_PROF_SITES-1u)*ENF_PROF_REC_BYTES] == ENF_PROF_SITES-1u);
+    }
+    ENF_ProfReset(&p);
+    ENF_ProfAdd(&p, ENF_PROF_ADC_DMA_ISR, 40u);
+    ENF_ProfAdd(&p, ENF_PROF_CTL_DISPATCH, 7000u);
     /* The buffer bound: one byte short of two records yields one. */
     n = ENF_ProfEncode(&p, buf, (uint16_t)(2u * ENF_PROF_REC_BYTES - 1u), &sites);
     check("r682: the encoder stops at the caller's cap and says how many fit",
@@ -6276,6 +6291,21 @@ static void r682_poll_profile_tests(void)
           && dev.resp_body[ENF_PROF_HDR_BYTES + 2u * ENF_PROF_REC_BYTES + 14u] == (uint8_t)(1234u & 0xFFu)
           && dev.resp_body[ENF_PROF_HDR_BYTES + 3u * ENF_PROF_REC_BYTES] == (uint8_t)ENF_PROF_ADC_STAGE_MDMA_CACHE
           && dev.resp_body[ENF_PROF_HDR_BYTES + 3u * ENF_PROF_REC_BYTES + 14u] == 23u);
+
+    ENF_ProfReset(&dev.prof);
+    ENF_ProfAdd(&dev.prof, ENF_PROF_MDMA_MODE, 2u);
+    ENF_ProfAdd(&dev.prof, ENF_PROF_MDMA_CFG_CH2, 0x2010u);
+    ENF_ProfAdd(&dev.prof, ENF_PROF_MDMA_GUARD_TC, 0u);
+    feed_cmd(ENF_CMD_GET_PROFILE, 19, NULL, 0u);
+    check("profile: mode, config mask and guard events survive GET_PROFILE wire encoding",
+          dev.resp_body_len == (uint16_t)(ENF_PROF_HDR_BYTES + 3u * ENF_PROF_REC_BYTES)
+          && dev.resp_body[ENF_PROF_HDR_BYTES] == ENF_PROF_MDMA_MODE
+          && dev.resp_body[ENF_PROF_HDR_BYTES + 6u] == 2u
+          && dev.resp_body[ENF_PROF_HDR_BYTES + ENF_PROF_REC_BYTES] == ENF_PROF_MDMA_CFG_CH2
+          && dev.resp_body[ENF_PROF_HDR_BYTES + ENF_PROF_REC_BYTES + 6u] == 0x10u
+          && dev.resp_body[ENF_PROF_HDR_BYTES + ENF_PROF_REC_BYTES + 7u] == 0x20u
+          && dev.resp_body[ENF_PROF_HDR_BYTES + 2u*ENF_PROF_REC_BYTES] == ENF_PROF_MDMA_GUARD_TC
+          && dev.resp_body[ENF_PROF_HDR_BYTES + 2u*ENF_PROF_REC_BYTES + 2u] == 1u);
 
     /* ENF_Init received a local fixture; do not leave the shared test
      * device pointing into this function's expired stack frame. */
