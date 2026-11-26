@@ -70,6 +70,7 @@ namespace Enf.OcsFFT.App.Views
         private const double WindowParamDebounceSeconds = 0.150;   // P2-10: the audit's 150ms
         private StftStreamer _liveStreamer;
         private StftStreamer _liveStreamer2;
+        private StftStreamer _liveStreamer3;
         private double _liveFs;
         private Enf.OcsFFT.App.Services.ScopeTapHub.Tap _liveTap;
         private int _liveChannel;
@@ -79,8 +80,11 @@ namespace Enf.OcsFFT.App.Views
         private long _liveGapFed;         // P1-4: the gap watermark — the wire holes this session already handed to the streamer's Gap
         private long _liveReadPosition2;
         private long _liveGapFed2;
+        private long _liveReadPosition3;
+        private long _liveGapFed3;
         private double[] _liveBuffer;     // the reused read buffer (sized to one tick's load)
         private double[] _liveBuffer2;
+        private double[] _liveBuffer3;
         private long _liveDropped;        // samples the reader fell behind on (ring wrapped past them)
         private long _liveRunId;          // the run the cursor belongs to (a new run re-zeros it)
         // GPT-F05: the session's provenance signature (a transfer/K/mode/
@@ -112,8 +116,11 @@ namespace Enf.OcsFFT.App.Views
             new System.Collections.Generic.List<double[]>();
         private readonly System.Collections.Generic.List<double[]> _liveRows2 =
             new System.Collections.Generic.List<double[]>();
+        private readonly System.Collections.Generic.List<double[]> _liveRows3 =
+            new System.Collections.Generic.List<double[]>();
         private long _liveFirstFrame;
         private long _liveFirstFrame2;
+        private long _liveFirstFrame3;
         private bool _liveRunning;
         private bool _programmaticPin;
         private const int LiveCapacityFrames = 300;
@@ -227,12 +234,12 @@ namespace Enf.OcsFFT.App.Views
             // added per render / live start when the checkbox is on).
             SpectrogramChart.TimeMarkerMoved += delegate(double nt)
             {
-                if (_liveDual && SpectrogramChart2 != null) SpectrogramChart2.AddTimeMarker(nt);
+                if ((_liveDual || _liveTriple) && SpectrogramChart2 != null) SpectrogramChart2.AddTimeMarker(nt);
                 UpdateMarkerReadout(); UpdateSlice(); HoldViewForMarkerDrag();
             };
             SpectrogramChart.FreqMarkerMoved += delegate(double nf)
             {
-                if (_liveDual && SpectrogramChart2 != null) SpectrogramChart2.AddFreqMarker(nf);
+                if ((_liveDual || _liveTriple) && SpectrogramChart2 != null) SpectrogramChart2.AddFreqMarker(nf);
                 UpdateMarkerReadout(); UpdateSlice(); HoldViewForMarkerDrag();
             };
             if (SpectrogramChart2 != null)
@@ -652,11 +659,36 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         private void SetDualHeatVisibility(bool dual)
         {
+            SetHeatVisibility(dual, false);
+        }
+
+        private void SetHeatVisibility(bool dual, bool triple)
+        {
+            bool show2 = dual || triple;
+            bool show3 = triple;
             if (HeatRow2 == null || HeatPane2 == null || DualHeatSplitter == null || HeatLabel1 == null) return;
-            HeatRow2.Height = dual ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
-            HeatPane2.Visibility = dual ? Visibility.Visible : Visibility.Collapsed;
-            DualHeatSplitter.Visibility = dual ? Visibility.Visible : Visibility.Collapsed;
-            HeatLabel1.Visibility = dual ? Visibility.Visible : Visibility.Collapsed;
+            HeatRow2.Height = show2 ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+            HeatPane2.Visibility = show2 ? Visibility.Visible : Visibility.Collapsed;
+            DualHeatSplitter.Visibility = show2 ? Visibility.Visible : Visibility.Collapsed;
+            HeatLabel1.Visibility = show2 ? Visibility.Visible : Visibility.Collapsed;
+            if (HeatRow3 != null) HeatRow3.Height = show3 ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+            if (HeatPane3 != null) HeatPane3.Visibility = show3 ? Visibility.Visible : Visibility.Collapsed;
+            if (TripleHeatSplitter != null) TripleHeatSplitter.Visibility = show3 ? Visibility.Visible : Visibility.Collapsed;
+            if (HeatLabel3 != null) HeatLabel3.Visibility = show3 ? Visibility.Visible : Visibility.Collapsed;
+            if (HeatLabel2 != null) HeatLabel2.Visibility = show2 ? Visibility.Visible : Visibility.Collapsed;
+            if (show3 && HeatLabel1 != null) HeatLabel1.Visibility = Visibility.Visible;
+        }
+
+        private void SetTripleHeatVisibility(bool triple)
+        {
+            SetHeatVisibility(triple, triple);
+            // For triple, also ensure CH2 pane visible
+            if (triple)
+            {
+                if (HeatRow2 != null) HeatRow2.Height = new GridLength(1, GridUnitType.Star);
+                if (HeatPane2 != null) HeatPane2.Visibility = Visibility.Visible;
+                if (DualHeatSplitter != null) DualHeatSplitter.Visibility = Visibility.Visible;
+            }
         }
 
         private static int LiveTimerIntervalMs(int hop, double fs)
@@ -695,15 +727,18 @@ namespace Enf.OcsFFT.App.Views
             Enf.OcsFFT.App.Services.ScopeTapRunHeader header =
                 Enf.OcsFFT.App.Services.ScopeTapHub.Current;
             _liveChannel = Math.Max(0, LiveChannelCombo.SelectedIndex);
-            _liveDual = _liveChannel >= Enf.OcsFFT.Core.Channels.ChannelCatalog.AnalogInputCount;
             _liveTriple = Enf.OcsFFT.Core.Channels.ChannelCatalog.AnalogInputCount >=3 && _liveChannel == Enf.OcsFFT.Core.Channels.ChannelCatalog.AnalogInputCount+1;
-            int primaryCh = _liveDual ? 0 : _liveChannel;
-            int reqChannels = _liveDual ? 2 : (primaryCh + 1);
+            _liveDual = !_liveTriple && _liveChannel >= Enf.OcsFFT.Core.Channels.ChannelCatalog.AnalogInputCount;
+            int primaryCh = (_liveDual || _liveTriple) ? 0 : _liveChannel;
+            int reqChannels = _liveTriple ? 3 : _liveDual ? 2 : (primaryCh + 1);
             if (!header.Running || header.Channels < reqChannels || header.SampleRateHz <= 0)
             {
-                HintText.Text = _liveDual
-                    ? "Dual CH1 + CH2 requires both CH1 and CH2 enabled in the running oscilloscope."
-                    : "No live run to tap — start the oscilloscope first (rolling or triggered).";
+                if (_liveTriple)
+                    HintText.Text = "Triple CH1 + CH2 + CH3 requires all three channels enabled in the running oscilloscope.";
+                else if (_liveDual)
+                    HintText.Text = "Dual CH1 + CH2 requires both CH1 and CH2 enabled in the running oscilloscope.";
+                else
+                    HintText.Text = "No live run to tap — start the oscilloscope first (rolling or triggered).";
                 return;
             }
             Enf.OcsFFT.Core.Signals.SpectrumEligibilityVerdict eligibility =
@@ -724,24 +759,28 @@ namespace Enf.OcsFFT.App.Views
             WindowKind wk = SelectedWindow();
             WindowParams wp = BuildWindowParams();
             _liveStreamer = new StftStreamer(n, hop, wk, _liveFs, wp, remDc);
-            _liveStreamer2 = _liveDual ? new StftStreamer(n, hop, wk, _liveFs, wp, remDc) : null;
+            _liveStreamer2 = (_liveDual || _liveTriple) ? new StftStreamer(n, hop, wk, _liveFs, wp, remDc) : null;
+            _liveStreamer3 = _liveTriple ? new StftStreamer(n, hop, wk, _liveFs, wp, remDc) : null;
             _liveRows.Clear();
             _liveRows2.Clear();
+            _liveRows3.Clear();
             _liveFirstFrame = 0;
             _liveFirstFrame2 = 0;
+            _liveFirstFrame3 = 0;
             _liveDropped = 0;
             _liveRunId = header.RunId;
 
             int bufCap = (int)Math.Ceiling(_liveFs * 1.0) + 4096;
             _liveBuffer = new double[bufCap];
-            _liveBuffer2 = _liveDual ? new double[bufCap] : null;
+            _liveBuffer2 = (_liveDual || _liveTriple) ? new double[bufCap] : null;
+            _liveBuffer3 = _liveTriple ? new double[bufCap] : null;
 
             long prefillSamples = (long)n + Math.Min(24, Math.Max(4, _liveCapacity / 4)) * (long)hop;
             long w0 = Enf.OcsFFT.App.Services.ScopeTapHub.Channels[primaryCh].Written;
             _liveReadPosition = w0 > prefillSamples ? (w0 - prefillSamples) : 0;
             _liveGapFed = _liveReadPosition;
 
-            if (_liveDual)
+            if (_liveDual || _liveTriple)
             {
                 long w1 = Enf.OcsFFT.App.Services.ScopeTapHub.Channels[1].Written;
                 _liveReadPosition2 = w1 > prefillSamples ? (w1 - prefillSamples) : 0;
@@ -752,14 +791,30 @@ namespace Enf.OcsFFT.App.Views
                 _liveReadPosition2 = 0;
                 _liveGapFed2 = 0;
             }
+            if (_liveTriple)
+            {
+                long w2 = Enf.OcsFFT.App.Services.ScopeTapHub.Channels[2].Written;
+                _liveReadPosition3 = w2 > prefillSamples ? (w2 - prefillSamples) : 0;
+                _liveGapFed3 = _liveReadPosition3;
+            }
+            else
+            {
+                _liveReadPosition3 = 0;
+                _liveGapFed3 = 0;
+            }
             _liveTap = Enf.OcsFFT.App.Services.ScopeTapHub.Subscribe();
 
-            SetDualHeatVisibility(_liveDual);
+            if (_liveTriple) SetTripleHeatVisibility(true); else SetDualHeatVisibility(_liveDual);
             SpectrogramChart.BeginStream(_liveCapacity, n / 2 + 1, hop / _liveFs, _liveFs / n);
-            if (_liveDual && SpectrogramChart2 != null)
+            if ((_liveDual || _liveTriple) && SpectrogramChart2 != null)
             {
                 SpectrogramChart2.BeginStream(_liveCapacity, n / 2 + 1, hop / _liveFs, _liveFs / n);
                 SpectrogramChart2.SetColormap(ColormapStops[_colormapIndex]);
+            }
+            if (_liveTriple && SpectrogramChart3 != null)
+            {
+                SpectrogramChart3.BeginStream(_liveCapacity, n / 2 + 1, hop / _liveFs, _liveFs / n);
+                SpectrogramChart3.SetColormap(ColormapStops[_colormapIndex]);
             }
 
             _liveFloorDb = floor;
@@ -778,12 +833,12 @@ namespace Enf.OcsFFT.App.Views
             PinAxes(liveCellOffset, liveCellOffset + initialCols * hop / _liveFs,
                 _freqManual ? _freqMinHz : 0.0, _freqManual ? _freqMaxHz : _liveFs / 2);
             SpectrogramChart.ShowLegend(true);
-            if (_liveDual && SpectrogramChart2 != null) SpectrogramChart2.ShowLegend(true);
+            if ((_liveDual || _liveTriple) && SpectrogramChart2 != null) SpectrogramChart2.ShowLegend(true);
             if (MarkerCheck.IsChecked == true)
             {
                 SpectrogramChart.AddTimeMarker(liveCellOffset);
                 SpectrogramChart.AddFreqMarker(_liveFs / 8.0);
-                if (_liveDual && SpectrogramChart2 != null)
+                if ((_liveDual || _liveTriple) && SpectrogramChart2 != null)
                 {
                     SpectrogramChart2.AddTimeMarker(liveCellOffset);
                     SpectrogramChart2.AddFreqMarker(_liveFs / 8.0);
@@ -807,7 +862,7 @@ namespace Enf.OcsFFT.App.Views
             System.Threading.Interlocked.Increment(ref _liveSession);
             _liveRunning = true;
             _liveTimer.Start();
-            string chTitle = _liveDual ? "CH1 + CH2" : ("CH" + (primaryCh + 1).ToString(CultureInfo.InvariantCulture));
+            string chTitle = _liveTriple ? "CH1 + CH2 + CH3" : _liveDual ? "CH1 + CH2" : ("CH" + (primaryCh + 1).ToString(CultureInfo.InvariantCulture));
             HintText.Text = "Live waterfall · " + chTitle
                 + " · " + (header.Mode ?? "?") + " · " + FormatRate(_liveFs) + "S/s — one frame per "
                 + (hop / _liveFs * 1000.0).ToString("F1", CultureInfo.InvariantCulture) + " ms of signal. "
@@ -863,21 +918,28 @@ namespace Enf.OcsFFT.App.Views
                 RebuildLiveSession(header);
             }
             if (_liveBusy) return;
-            int primaryCh = _liveDual ? 0 : _liveChannel;
+            int primaryCh = (_liveDual || _liveTriple) ? 0 : _liveChannel;
             Enf.OcsFFT.App.Services.ScopeTapChannel ring =
                 Enf.OcsFFT.App.Services.ScopeTapHub.Channels[primaryCh];
-            Enf.OcsFFT.App.Services.ScopeTapChannel ring2 = _liveDual
+            Enf.OcsFFT.App.Services.ScopeTapChannel ring2 = (_liveDual || _liveTriple)
                 ? Enf.OcsFFT.App.Services.ScopeTapHub.Channels[1]
                 : null;
+            Enf.OcsFFT.App.Services.ScopeTapChannel ring3 = _liveTriple
+                ? Enf.OcsFFT.App.Services.ScopeTapHub.Channels[2]
+                : null;
             StftStreamer streamer = _liveStreamer;
-            StftStreamer streamer2 = _liveDual ? _liveStreamer2 : null;
+            StftStreamer streamer2 = (_liveDual || _liveTriple) ? _liveStreamer2 : null;
+            StftStreamer streamer3 = _liveTriple ? _liveStreamer3 : null;
             double[] buffer = _liveBuffer;
-            double[] buffer2 = _liveDual ? _liveBuffer2 : null;
+            double[] buffer2 = (_liveDual || _liveTriple) ? _liveBuffer2 : null;
+            double[] buffer3 = _liveTriple ? _liveBuffer3 : null;
             if (streamer == null || buffer == null || buffer.Length == 0) return;
             bool needCh1 = ring.Written - _liveReadPosition > 0;
-            bool needCh2 = _liveDual && ring2 != null && streamer2 != null && buffer2 != null
+            bool needCh2 = (_liveDual || _liveTriple) && ring2 != null && streamer2 != null && buffer2 != null
                 && (ring2.Written - _liveReadPosition2 > 0);
-            if (!needCh1 && !needCh2)
+            bool needCh3 = _liveTriple && ring3 != null && streamer3 != null && buffer3 != null
+                && (ring3.Written - _liveReadPosition3 > 0);
+            if (!needCh1 && !needCh2 && !needCh3)
             {
                 if (_liveRows.Count == 0 && streamer.FftSize > 0)
                 {
@@ -895,6 +957,8 @@ namespace Enf.OcsFFT.App.Views
             long gapFed = _liveGapFed;
             long cursor2 = _liveReadPosition2;
             long gapFed2 = _liveGapFed2;
+            long cursor3 = _liveReadPosition3;
+            long gapFed3 = _liveGapFed3;
             int session = _liveSession;
             _liveBusy = true;
             System.Threading.Tasks.Task.Run(delegate
@@ -992,6 +1056,51 @@ namespace Enf.OcsFFT.App.Views
                             if (ring2.Written - cursor2 <= 0) break;
                         }
                     }
+
+                    if (needCh3 && ring3 != null && streamer3 != null && buffer3 != null)
+                    {
+                        int budgetLeft3 = _liveCapacity;
+                        while (true)
+                        {
+                            if (session != _liveSession) return;
+                            long skipped3, gapAt3, gapMissing3;
+                            int got3 = ring3.ReadNew(cursor3, gapFed3, buffer3, out skipped3, out gapAt3, out gapMissing3);
+                            if (skipped3 > 0)
+                            {
+                                cursor3 += skipped3;
+                                gapFed3 = cursor3;
+                                DeliverLiveHole(session, streamer3, skipped3, 2);
+                            }
+                            if (got3 > 0)
+                            {
+                                System.Collections.Generic.List<double[]> rows3 = streamer3.Feed(buffer3, 0, got3, budgetLeft3);
+                                cursor3 += got3;
+                                budgetLeft3 -= rows3.Count;
+                                if (budgetLeft3 < 0) budgetLeft3 = 0;
+                                if (rows3 != null && rows3.Count > 0)
+                                {
+                                    long feedStart3 = streamer3.FramesEmitted - rows3.Count;
+                                    double frameMax3 = double.NegativeInfinity;
+                                    for (int i = 0; i < rows3.Count; i++)
+                                    {
+                                        double[] row = rows3[i];
+                                        for (int k = 0; k < row.Length; k++)
+                                        {
+                                            if (row[k] > frameMax3) frameMax3 = row[k];
+                                        }
+                                    }
+                                    DeliverLiveBatch(session, new LiveRowBatch(rows3, feedStart3, false, frameMax3), 2);
+                                }
+                            }
+                            if (gapMissing3 > 0)
+                            {
+                                DeliverLiveHole(session, streamer3, gapMissing3, 2);
+                                gapFed3 = gapAt3;
+                            }
+                            if (got3 <= 0 && gapMissing3 <= 0 && skipped3 <= 0) break;
+                            if (ring3.Written - cursor3 <= 0) break;
+                        }
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -1003,6 +1112,8 @@ namespace Enf.OcsFFT.App.Views
                     long finalGapFed = gapFed;
                     long finalCursor2 = cursor2;
                     long finalGapFed2 = gapFed2;
+                    long finalCursor3 = cursor3;
+                    long finalGapFed3 = gapFed3;
                     long finalDropped = droppedTotal;
                     Dispatcher.BeginInvoke(new Action(delegate
                     {
@@ -1012,6 +1123,8 @@ namespace Enf.OcsFFT.App.Views
                             _liveGapFed = finalGapFed;
                             _liveReadPosition2 = finalCursor2;
                             _liveGapFed2 = finalGapFed2;
+                            _liveReadPosition3 = finalCursor3;
+                            _liveGapFed3 = finalGapFed3;
                             if (finalDropped > 0) _liveDropped += finalDropped;
                         }
                         _liveBusy = false;
@@ -1086,32 +1199,47 @@ namespace Enf.OcsFFT.App.Views
             bool remDc = RemoveDcCheck != null && RemoveDcCheck.IsChecked == true;
             WindowKind wk = SelectedWindow();
             WindowParams wp = BuildWindowParams();
-            int primaryCh = _liveDual ? 0 : _liveChannel;
-            _liveDual = _liveChannel >= Enf.OcsFFT.Core.Channels.ChannelCatalog.AnalogInputCount && header.Channels >= 2;
-            SetDualHeatVisibility(_liveDual);
+            int primaryCh = (_liveDual || _liveTriple) ? 0 : _liveChannel;
+            _liveTriple = Enf.OcsFFT.Core.Channels.ChannelCatalog.AnalogInputCount >=3 && _liveChannel == Enf.OcsFFT.Core.Channels.ChannelCatalog.AnalogInputCount+1 && header.Channels >= 3;
+            _liveDual = !_liveTriple && _liveChannel >= Enf.OcsFFT.Core.Channels.ChannelCatalog.AnalogInputCount && header.Channels >= 2;
+            if (_liveTriple) SetTripleHeatVisibility(true); else SetDualHeatVisibility(_liveDual);
 
             _liveStreamer = new StftStreamer(n, hop, wk, _liveFs, wp, remDc);
-            _liveStreamer2 = _liveDual ? new StftStreamer(n, hop, wk, _liveFs, wp, remDc) : null;
+            _liveStreamer2 = (_liveDual || _liveTriple) ? new StftStreamer(n, hop, wk, _liveFs, wp, remDc) : null;
+            _liveStreamer3 = _liveTriple ? new StftStreamer(n, hop, wk, _liveFs, wp, remDc) : null;
             _liveRows.Clear();
             _liveRows2.Clear();
+            _liveRows3.Clear();
             _liveFirstFrame = 0;
             _liveFirstFrame2 = 0;
+            _liveFirstFrame3 = 0;
             _liveDropped = 0;
             int bufCap = (int)Math.Ceiling(_liveFs * 1.0) + 4096;
             _liveBuffer = new double[bufCap];
-            _liveBuffer2 = _liveDual ? new double[bufCap] : null;
+            _liveBuffer2 = (_liveDual || _liveTriple) ? new double[bufCap] : null;
+            _liveBuffer3 = _liveTriple ? new double[bufCap] : null;
             _liveReadPosition = Enf.OcsFFT.App.Services.ScopeTapHub.Channels[primaryCh].Written;
             _liveGapFed = _liveReadPosition;
-            if (_liveDual)
+            if (_liveDual || _liveTriple)
             {
                 _liveReadPosition2 = Enf.OcsFFT.App.Services.ScopeTapHub.Channels[1].Written;
                 _liveGapFed2 = _liveReadPosition2;
             }
+            if (_liveTriple)
+            {
+                _liveReadPosition3 = Enf.OcsFFT.App.Services.ScopeTapHub.Channels[2].Written;
+                _liveGapFed3 = _liveReadPosition3;
+            }
             SpectrogramChart.BeginStream(_liveCapacity, n / 2 + 1, hop / _liveFs, _liveFs / n);
-            if (_liveDual && SpectrogramChart2 != null)
+            if ((_liveDual || _liveTriple) && SpectrogramChart2 != null)
             {
                 SpectrogramChart2.BeginStream(_liveCapacity, n / 2 + 1, hop / _liveFs, _liveFs / n);
                 SpectrogramChart2.SetColormap(ColormapStops[_colormapIndex]);
+            }
+            if (_liveTriple && SpectrogramChart3 != null)
+            {
+                SpectrogramChart3.BeginStream(_liveCapacity, n / 2 + 1, hop / _liveFs, _liveFs / n);
+                SpectrogramChart3.SetColormap(ColormapStops[_colormapIndex]);
             }
             double manualCeil;
             _liveCeilingDb = TryParseCeilingBox(out manualCeil) ? manualCeil : (_liveFloorDb + 80.0);
@@ -1129,7 +1257,7 @@ namespace Enf.OcsFFT.App.Views
                 _freqManual ? _freqMinHz : 0.0, _freqManual ? _freqMaxHz : _liveFs / 2);
             if (_liveTimer != null)
                 _liveTimer.Interval = TimeSpan.FromMilliseconds(LiveTimerIntervalMs(hop, _liveFs));
-            string chTitle = _liveDual ? "CH1 + CH2" : ("CH" + (primaryCh + 1).ToString(CultureInfo.InvariantCulture));
+            string chTitle = _liveTriple ? "CH1 + CH2 + CH3" : _liveDual ? "CH1 + CH2" : ("CH" + (primaryCh + 1).ToString(CultureInfo.InvariantCulture));
             HintText.Text = "Live waterfall — new run (" + chTitle
                 + " · " + (header.Mode ?? "?") + " · " + FormatRate(_liveFs)
                 + "S/s) — the view restarted with the run.";
@@ -1155,7 +1283,7 @@ namespace Enf.OcsFFT.App.Views
             }
             if (rows.Count > 0)
             {
-                if (channelIdx == 1 && _liveDual && _liveStreamer2 != null && SpectrogramChart2 != null)
+                if (channelIdx == 1 && (_liveDual || _liveTriple) && _liveStreamer2 != null && SpectrogramChart2 != null)
                 {
                     if (batch.ClearFirst) _liveRows2.Clear();
                     if (_liveRows2.Count == 0) _liveFirstFrame2 = batch.StartFrame;
@@ -1176,10 +1304,44 @@ namespace Enf.OcsFFT.App.Views
                     double firstTime2 = _liveFirstFrame2 * hop2 / _liveFs + liveOff2;
                     if (batch.ClearFirst) SpectrogramChart2.ResetStreamSegment(firstTime2);
                     SpectrogramChart2.PushStreamFrames(rows, firstTime2);
-                    if (_liveRows.Count == 0)
+                    if (_liveRows.Count == 0 && !_liveTriple)
                     {
                         double lastTime2 = (_liveFirstFrame2 + _liveRows2.Count) * hop2 / _liveFs + liveOff2;
                         PinLiveAxes(firstTime2, lastTime2);
+                    }
+                    else if (_liveTriple && _liveRows.Count == 0 && _liveRows3.Count == 0)
+                    {
+                        double lastTime2 = (_liveFirstFrame2 + _liveRows2.Count) * hop2 / _liveFs + liveOff2;
+                        PinLiveAxes(firstTime2, lastTime2);
+                    }
+                    UpdateSlice();
+                    return;
+                }
+                if (channelIdx == 2 && _liveTriple && _liveStreamer3 != null && SpectrogramChart3 != null)
+                {
+                    if (batch.ClearFirst) _liveRows3.Clear();
+                    if (_liveRows3.Count == 0) _liveFirstFrame3 = batch.StartFrame;
+                    else
+                    {
+                        long landed3 = _liveFirstFrame3 + _liveRows3.Count;
+                        if (batch.StartFrame > landed3) _liveFirstFrame3 += batch.StartFrame - landed3;
+                    }
+                    _liveRows3.AddRange(rows);
+                    int hop3 = _liveStreamer3.Hop;
+                    while (_liveRows3.Count > _liveCapacity)
+                    {
+                        _liveRows3.RemoveAt(0);
+                        _liveFirstFrame3++;
+                    }
+                    double liveOff3 = Enf.OcsFFT.Core.Fft.StftAnalyzer.CellStartOffsetSeconds(
+                        _liveStreamer3.FftSize, hop3, _liveFs);
+                    double firstTime3 = _liveFirstFrame3 * hop3 / _liveFs + liveOff3;
+                    if (batch.ClearFirst) SpectrogramChart3.ResetStreamSegment(firstTime3);
+                    SpectrogramChart3.PushStreamFrames(rows, firstTime3);
+                    if (_liveRows.Count == 0 && _liveRows2.Count == 0)
+                    {
+                        double lastTime3 = (_liveFirstFrame3 + _liveRows3.Count) * hop3 / _liveFs + liveOff3;
+                        PinLiveAxes(firstTime3, lastTime3);
                     }
                     UpdateSlice();
                     return;
@@ -1224,7 +1386,8 @@ namespace Enf.OcsFFT.App.Views
                 {
                     double midT = 0.5 * (firstTime + lastTime);
                     SpectrogramChart.AddTimeMarker(midT);
-                    if (_liveDual && SpectrogramChart2 != null) SpectrogramChart2.AddTimeMarker(midT);
+                    if ((_liveDual || _liveTriple) && SpectrogramChart2 != null) SpectrogramChart2.AddTimeMarker(midT);
+                    if (_liveTriple && SpectrogramChart3 != null) SpectrogramChart3.AddTimeMarker(midT);
                 }
                 UpdateMarkerReadout();
                 UpdateSlice();
@@ -1312,7 +1475,7 @@ namespace Enf.OcsFFT.App.Views
                     double fm = _liveFs / 8.0;
                     SpectrogramChart.AddTimeMarker(tm);
                     SpectrogramChart.AddFreqMarker(fm);
-                    if (_liveDual && SpectrogramChart2 != null)
+                    if ((_liveDual || _liveTriple) && SpectrogramChart2 != null)
                     {
                         SpectrogramChart2.AddTimeMarker(tm);
                         SpectrogramChart2.AddFreqMarker(fm);
@@ -1423,7 +1586,7 @@ namespace Enf.OcsFFT.App.Views
             _colorMin = minimum;
             _colorMax = maximum;
             SpectrogramChart.SetColorRange(minimum, maximum);
-            if (_liveDual && SpectrogramChart2 != null)
+            if ((_liveDual || _liveTriple) && SpectrogramChart2 != null)
                 SpectrogramChart2.SetColorRange(minimum, maximum);
         }
 
@@ -1528,7 +1691,7 @@ namespace Enf.OcsFFT.App.Views
             double x0, x1, y0, y1;
             if (src != null && src.TryGetVisibleRanges(out x0, out x1, out y0, out y1))
             {
-                if (_liveDual && other != null)
+                if ((_liveDual || _liveTriple) && other != null)
                 {
                     _programmaticPin = true;
                     try { other.SetAxisRanges(x0, x1, y0, y1); }
@@ -1554,7 +1717,7 @@ namespace Enf.OcsFFT.App.Views
             try
             {
                 SpectrogramChart.SetAxisRanges(x0, x1, y0, y1);
-                if (_liveDual && SpectrogramChart2 != null)
+                if ((_liveDual || _liveTriple) && SpectrogramChart2 != null)
                     SpectrogramChart2.SetAxisRanges(x0, x1, y0, y1);
             }
             finally
@@ -1618,7 +1781,7 @@ namespace Enf.OcsFFT.App.Views
             try
             {
                 SpectrogramChart.SetFreqRange(from, to);
-                if (_liveDual && SpectrogramChart2 != null)
+                if ((_liveDual || _liveTriple) && SpectrogramChart2 != null)
                     SpectrogramChart2.SetFreqRange(from, to);
             }
             finally
@@ -1672,7 +1835,7 @@ namespace Enf.OcsFFT.App.Views
             int n = _liveStreamer.FftSize;
             SpectrogramChart.BeginStream(_liveCapacity, n / 2 + 1,
                 _liveStreamer.Hop / _liveFs, _liveFs / n);
-            if (_liveDual && _liveStreamer2 != null && SpectrogramChart2 != null)
+            if ((_liveDual || _liveTriple) && _liveStreamer2 != null && SpectrogramChart2 != null)
             {
                 SpectrogramChart2.BeginStream(_liveCapacity, n / 2 + 1,
                     _liveStreamer2.Hop / _liveFs, _liveFs / n);
@@ -1684,7 +1847,7 @@ namespace Enf.OcsFFT.App.Views
                 SpectrogramChart.PushStreamFrames(_liveRows,
                     depthOff + _liveFirstFrame * _liveStreamer.Hop / _liveFs);
             }
-            if (_liveDual && _liveRows2.Count > 0 && _liveStreamer2 != null && SpectrogramChart2 != null)
+            if ((_liveDual || _liveTriple) && _liveRows2.Count > 0 && _liveStreamer2 != null && SpectrogramChart2 != null)
             {
                 SpectrogramChart2.PushStreamFrames(_liveRows2,
                     depthOff + _liveFirstFrame2 * _liveStreamer2.Hop / _liveFs);
@@ -1732,7 +1895,7 @@ namespace Enf.OcsFFT.App.Views
                         row = _liveRows[index];
                         binHz = _liveFs / _liveStreamer.FftSize;
                     }
-                    if (_liveDual && _liveRows2.Count > 0 && _liveStreamer2 != null)
+                    if ((_liveDual || _liveTriple) && _liveRows2.Count > 0 && _liveStreamer2 != null)
                     {
                         int idx2 = frame - (int)_liveFirstFrame2;
                         if (idx2 >= 0 && idx2 < _liveRows2.Count)
@@ -1818,7 +1981,7 @@ namespace Enf.OcsFFT.App.Views
                         _sliceBarPeakDb, _colorMin);
                     SliceChart.SetLineData(1, peakYs, barRate, sliceLo, 8192);
                 }
-                else if (rowCh2 != null && _liveDual)
+                else if (rowCh2 != null && (_liveDual || _liveTriple))
                 {
                     int toBin2 = Math.Min(rowCh2.Length, toBin);
                     double[] levels2 = Enf.OcsFFT.Core.Fft.SpectrumAnalyzer.BarLevels(

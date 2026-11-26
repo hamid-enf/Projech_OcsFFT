@@ -2727,14 +2727,16 @@ namespace Enf.OcsFFT.Transport
             if (transferMode == EnfProtocol.TmRaw && packedRaw
                 && (resolutionBits == 10 || resolutionBits == 12 || resolutionBits == 14))
             {
-                long usable = EnfMtuPayload - 20 - 7 * channelCount;
+                // 2026-11-28: header is 28 B (12 + 8 timestamp + 8 sampleIndex 0x0020), not 20. Firmware's
+                // ENF_StreamPackedAggregateBps uses 28 + 7*nch; mirror it exactly so FitsLinkBudget matches the wire.
+                long usable = EnfMtuPayload - 28 - 7 * channelCount;
                 if (usable <= 0) return long.MaxValue;
                 long perCh = usable / channelCount;
                 long spg = (perCh * 8L) / resolutionBits;
                 if (spg <= 0L) return long.MaxValue;
                 ulong dgramsP = (grid + (ulong)spg - 1ul) / (ulong)spg;
                 ulong payloadP = ((grid * (ulong)resolutionBits + 7ul) / 8ul) * (ulong)channelCount;
-                ulong totalP = dgramsP * (20ul + 7ul * (ulong)channelCount) + payloadP;
+                ulong totalP = dgramsP * (28ul + 7ul * (ulong)channelCount) + payloadP;
                 return totalP > (ulong)long.MaxValue ? long.MaxValue : (long)totalP;
             }
             uint k = decimK < 1 ? 1u : (uint)decimK;
@@ -2756,14 +2758,21 @@ namespace Enf.OcsFFT.Transport
             {
                 wbytes = 2u; wgrid = k;
             }
-            ulong perChanBudget = (ulong)((StreamMaxPayload - StreamHeaderBytes) / channelCount);
+            // 2026-11-28: align with firmware ENF_StreamGridPerDatagramEx: usable = MTU -28 -3*nch (12+8+8 header).
+            // The old 20-byte header (without 0x0020 sampleIndex) underestimated the wire by 8 B per datagram.
+            // Keep the calculation exact to the 28-B header the current firmware always emits (0x0001|0x0020).
+            long usableRaw = (long)EnfMtuPayload - 28 - 3 * channelCount;
+            if (usableRaw <= 0) return long.MaxValue;
+            ulong perChanBudget = (ulong)(usableRaw / channelCount);
             if (perChanBudget <= (ulong)ChunkHeaderBytes) return long.MaxValue;
+            // Legacy perChanBudget via 1460 alias kept as comment parity:
+            // ulong perChanBudgetLegacy = (ulong)((StreamMaxPayload - StreamHeaderBytes) / channelCount);
             ulong windowsPerDatagram = (perChanBudget - (ulong)ChunkHeaderBytes) / (ulong)wbytes;
             if (windowsPerDatagram == 0ul) return long.MaxValue;
             ulong gpd = windowsPerDatagram * (ulong)wgrid;
             ulong dgrams = (grid + gpd - 1ul) / gpd;
             ulong payload = (grid / (ulong)wgrid) * (ulong)wbytes * (ulong)channelCount;
-            ulong total = dgrams * (20ul + 3ul * (ulong)channelCount) + payload;
+            ulong total = dgrams * (28ul + 3ul * (ulong)channelCount) + payload;
             return total > (ulong)long.MaxValue ? long.MaxValue : (long)total;
         }
 

@@ -68,10 +68,14 @@ namespace Enf.OcsFFT.App.Views
         private bool IsDualLive { get { return _liveChannel >= ChannelCatalog.AnalogInputCount; } }
         private bool IsTripleLive { get { return ChannelCatalog.AnalogInputCount >=3 && _liveChannel == ChannelCatalog.AnalogInputCount+1; } }
         private int LiveChannelCount { get { return IsTripleLive ? 3 : IsDualLive ? 2 : 1; } }
-        private int PrimaryLiveChannel { get { return IsDualLive ? 0 : Math.Max(0, _liveChannel); } }
+        private int PrimaryLiveChannel { get { return (IsDualLive || IsTripleLive) ? 0 : Math.Max(0, _liveChannel); } }
         private double[] _liveBlock;      // the newest snapshot (cloned — the worker reads it async)
         private double[] _liveBlockCh2;   // secondary CH2 snapshot when CH1 + CH2 is active
         private double[] _liveBlockCh3;   // tertiary CH3 snapshot when CH1 + CH2 + CH3 is active (3ch 2026-11-26)
+        private double[] _liveReadCh3;
+        private double[] _liveShortCh3;
+        private readonly double[][] _livePoolCh3 = new double[2][];
+        private int _livePoolSlotCh3;
         private double[] _liveReadCh2;
         private double[] _liveShortCh2;
         private readonly double[][] _livePoolCh2 = new double[2][];
@@ -79,6 +83,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly long[] _liveLastWritten = new long[3];
         private bool _liveHasFreshData;
         private SpectrumResult _lastMeasureCh2;
+        private SpectrumResult _lastMeasureCh3;
         // ---- R667 (B10): THE LIVE PATH'S PER-FRAME ALLOCATIONS -------
         //
         // The row asks for an allocation audit of the FFT tail, and the
@@ -295,6 +300,8 @@ namespace Enf.OcsFFT.App.Views
 
         // Dual-channel CH2 Hold & Editor state
         private double[] _rawBlockCh2;
+        private double[] _rawBlockCh3;
+        private double _rawVppCh3;
         private SpectrumResult _lastResultCh1;
         private bool _editorOnCh2;
         private SpectrumHold _maxHoldCh2;
@@ -1091,7 +1098,9 @@ namespace Enf.OcsFFT.App.Views
             _liveTap = ScopeTapHub.Subscribe();
             _liveBlock = null;
             _liveBlockCh2 = null;
+            _liveBlockCh3 = null;
             _lastMeasureCh2 = null;
+            _lastMeasureCh3 = null;
             _liveLastWritten[0] = 0;
             _liveLastWritten[1] = 0;
                 _liveLastWritten[2] = 0;
@@ -1378,8 +1387,13 @@ namespace Enf.OcsFFT.App.Views
                 {
                     _liveBlock = null;
                     _liveBlockCh2 = null;
+                    _liveBlockCh3 = null;
                     _liveRead = null;
                     _liveReadCh2 = null;
+                    _liveReadCh3 = null;
+                    _liveShortCh3 = null;
+                    _liveShortCh2 = null;
+                    _liveShort = null;
                     _liveFrameCount = 0;
                     _liveHoleSeqSaid = 0;
                     _liveWindowAt = 0;
@@ -1394,10 +1408,12 @@ namespace Enf.OcsFFT.App.Views
                 }
             }
             long wPrimary = ScopeTapHub.Channels[pCh].Written;
-            long wSec = IsDualLive ? ScopeTapHub.Channels[1].Written : 0;
+            long wSec = (IsDualLive || IsTripleLive) ? ScopeTapHub.Channels[1].Written : 0;
+            long wTer = IsTripleLive ? ScopeTapHub.Channels[2].Written : 0;
             bool primaryChanged = wPrimary > 0 && wPrimary != _liveLastWritten[0];
-            bool secChanged = IsDualLive && wSec > 0 && wSec != _liveLastWritten[1];
-            if (!primaryChanged && !secChanged && _liveBlock != null)
+            bool secChanged = (IsDualLive || IsTripleLive) && wSec > 0 && wSec != _liveLastWritten[1];
+            bool terChanged = IsTripleLive && wTer > 0 && wTer != _liveLastWritten[2];
+            if (!primaryChanged && !secChanged && !terChanged && _liveBlock != null)
             {
                 return;
             }
@@ -1435,8 +1451,9 @@ namespace Enf.OcsFFT.App.Views
                 long deltaPrimary = wPrimary - _liveLastWritten[0];
                 long minDelta = Math.Max(32L, Math.Min(wanted / 8L, (long)Math.Round(header.SampleRateHz * 0.15)));
                 bool primaryReady = deltaPrimary >= minDelta || wPrimary < _liveLastWritten[0];
-                bool secReady = IsDualLive && ((wSec - _liveLastWritten[1]) >= minDelta || wSec < _liveLastWritten[1]);
-                if (!primaryReady && !secReady)
+                bool secReady = (IsDualLive || IsTripleLive) && ((wSec - _liveLastWritten[1]) >= minDelta || wSec < _liveLastWritten[1]);
+                bool terReady = IsTripleLive && ((wTer - _liveLastWritten[2]) >= minDelta || wTer < _liveLastWritten[2]);
+                if (!primaryReady && !secReady && !terReady)
                 {
                     return;
                 }
@@ -1493,7 +1510,7 @@ namespace Enf.OcsFFT.App.Views
                 Array.Copy(_liveRead, _liveShort, got);
                 _liveBlock = _liveShort;
             }
-            if (IsDualLive)
+            if (IsDualLive || IsTripleLive)
             {
                 if (_liveReadCh2 == null || _liveReadCh2.Length != wanted)
                     _liveReadCh2 = new double[wanted];
@@ -1523,6 +1540,36 @@ namespace Enf.OcsFFT.App.Views
             {
                 _liveBlockCh2 = null;
             }
+            if (IsTripleLive)
+            {
+                if (_liveReadCh3 == null || _liveReadCh3.Length != wanted)
+                    _liveReadCh3 = new double[wanted];
+                int got3 = ScopeTapHub.Channels[2].SnapshotLatest(_liveReadCh3);
+                if (got3 >= 16)
+                {
+                    _liveLastWritten[2] = wTer;
+                    if (got3 == _liveReadCh3.Length)
+                    {
+                        double[] swap3 = _liveBlockCh3;
+                        _liveBlockCh3 = _liveReadCh3;
+                        _liveReadCh3 = swap3;
+                    }
+                    else
+                    {
+                        if (_liveShortCh3 == null || _liveShortCh3.Length != got3) _liveShortCh3 = new double[got3];
+                        Array.Copy(_liveReadCh3, _liveShortCh3, got3);
+                        _liveBlockCh3 = _liveShortCh3;
+                    }
+                }
+                else
+                {
+                    _liveBlockCh3 = null;
+                }
+            }
+            else
+            {
+                _liveBlockCh3 = null;
+            }
             _liveHasFreshData = true;
             _liveBlockFs = header.SampleRateHz;
             _liveProvenance = header.Provenance;
@@ -1535,6 +1582,17 @@ namespace Enf.OcsFFT.App.Views
             {
                 buf = new double[n];
                 _livePoolCh2[_livePoolSlotCh2] = buf;
+            }
+            return buf;
+        }
+
+        private double[] LiveFrameBufferCh3(int n)
+        {
+            double[] buf = _livePoolCh3[_livePoolSlotCh3];
+            if (buf == null || buf.Length != n)
+            {
+                buf = new double[n];
+                _livePoolCh3[_livePoolSlotCh3] = buf;
             }
             return buf;
         }
@@ -1691,6 +1749,7 @@ namespace Enf.OcsFFT.App.Views
         {
             double[] samples;
             double[] samplesCh2 = null;
+            double[] samplesCh3 = null;
             double fs;
 
             if (_loadedCapture != null && _loadedCapture.Samples != null && _loadedCapture.Samples.Length > 0)
@@ -1743,6 +1802,17 @@ namespace Enf.OcsFFT.App.Views
                         liveSel2 = fresh2;
                     }
                     samplesCh2 = liveSel2;
+                }
+                if (IsTripleLive && _liveBlockCh3 != null && _liveBlockCh3.Length >= 16)
+                {
+                    double[] liveSel3 = SelectBlock(_liveBlockCh3);
+                    if (liveSel3 == _liveBlockCh3)
+                    {
+                        var fresh3 = LiveFrameBufferCh3(liveSel3.Length);
+                        Array.Copy(liveSel3, fresh3, liveSel3.Length);
+                        liveSel3 = fresh3;
+                    }
+                    samplesCh3 = liveSel3;
                 }
             }
             else
@@ -1808,6 +1878,7 @@ namespace Enf.OcsFFT.App.Views
             int analysisGen = ++_analysisGeneration;
             _livePoolSlot ^= 1;
             if (samplesCh2 != null) _livePoolSlotCh2 ^= 1;
+            if (samplesCh3 != null) _livePoolSlotCh3 ^= 1;
             AnalyzeButton.IsEnabled = false;
             HintText.Text = "Analyzing…";
             double[] liveMask = _liveRunning ? _liveMaskGain : null;
@@ -1824,6 +1895,10 @@ namespace Enf.OcsFFT.App.Views
                         windowParams, interpolation, true, removeDc, detrend);
                     SpectrumResult resultCh2 = samplesCh2 != null
                         ? SpectrumAnalyzer.Analyze(samplesCh2, fs, window, 8,
+                            windowParams, interpolation, true, removeDc, detrend)
+                        : null;
+                    SpectrumResult resultCh3 = samplesCh3 != null
+                        ? SpectrumAnalyzer.Analyze(samplesCh3, fs, window, 8,
                             windowParams, interpolation, true, removeDc, detrend)
                         : null;
 
@@ -1888,6 +1963,18 @@ namespace Enf.OcsFFT.App.Views
                         }
                         rawVppCh2 = max2 - min2;
                     }
+                    double rawVppCh3 = 0.0;
+                    if (samplesCh3 != null && samplesCh3.Length > 0)
+                    {
+                        double min3 = samplesCh3[0], max3 = samplesCh3[0];
+                        for (int i = 1; i < samplesCh3.Length; i++)
+                        {
+                            double v3 = samplesCh3[i];
+                            if (v3 < min3) min3 = v3;
+                            if (v3 > max3) max3 = v3;
+                        }
+                        rawVppCh3 = max3 - min3;
+                    }
                     bool useCh2ForEditor = editorOnCh2Snap && resultCh2 != null && samplesCh2 != null;
                     SpectrumResult editorResult = useCh2ForEditor ? resultCh2 : result;
                     double[] editorRawSamples = useCh2ForEditor ? samplesCh2 : samples;
@@ -1948,6 +2035,8 @@ namespace Enf.OcsFFT.App.Views
                             _analysisWindowParams = windowParams;
                             _rawBlock = samples;
                             _rawBlockCh2 = samplesCh2;
+                            _rawBlockCh3 = samplesCh3;
+                            _rawVppCh3 = rawVppCh3;
                             _lastSourceKind = lastSourceKind;
                             _lastSourceName = lastSourceName;
                             _rawVpp = rawVpp;
@@ -1956,6 +2045,7 @@ namespace Enf.OcsFFT.App.Views
                             _originalDb = originalDb;
                             _lastResultCh1 = mCh1Out;
                             _lastMeasureCh2 = mCh2Out;
+                            _lastMeasureCh3 = resultCh3;
                             _originalFrame = null;   // R258: lazy (the editor computes it on demand)
                             _editedFrame = null;     // R258: lazy (unmodified renders never read them;
                             _editedRe = null;        // the first edit re-derives them from the editor)
@@ -2267,6 +2357,13 @@ namespace Enf.OcsFFT.App.Views
                     if (_lastMeasureCh2.Db[k] > dataMaxDb) dataMaxDb = _lastMeasureCh2.Db[k];
                 }
             }
+            if (_lastMeasureCh3 != null && _lastMeasureCh3.Db != null)
+            {
+                for (int k = 0; k < _lastMeasureCh3.Db.Length; k++)
+                {
+                    if (_lastMeasureCh3.Db[k] > dataMaxDb) dataMaxDb = _lastMeasureCh3.Db[k];
+                }
+            }
             // R266 (his «اعمال شدهش خیلی افت می‌کنه، می‌ره پایین و معلوم
             // نیست» verdict — the level axis under a mask): while the
             // editor is MODIFIED the chart carries BOTH traces (line 0 =
@@ -2338,9 +2435,11 @@ namespace Enf.OcsFFT.App.Views
                     ? (_editorOnCh2 && _lastMeasureCh2 != null
                         ? "SPECTRUM dB — orange: CH1 · cyan(solid): CH2 AFTER · cyan(dash): CH2 BEFORE" + holdSuffix
                         : "SPECTRUM dB — SOLID orange: AFTER (filtered/live) · DASHED cyan: BEFORE (original)" + holdSuffix)
-                    : (_lastMeasureCh2 != null
-                        ? "SPECTRUM dB — orange: CH1 · cyan: CH2" + holdSuffix
-                        : "SPECTRUM dB — orange: the spectrum" + holdSuffix);
+                    : (_lastMeasureCh3 != null
+                        ? "SPECTRUM dB — orange: CH1 · green: CH2 · vivid cyan: CH3" + holdSuffix
+                        : (_lastMeasureCh2 != null
+                            ? "SPECTRUM dB — orange: CH1 · cyan: CH2" + holdSuffix
+                            : "SPECTRUM dB — orange: the spectrum" + holdSuffix));
             }
             // R259a: the display mode owns the spectrum's shape — the line
             // (trace), the bar graph (bars), or the bars with the peak-hold
@@ -2531,6 +2630,34 @@ namespace Enf.OcsFFT.App.Views
             else
             {
                 SpectrumChart.ClearLine(2);
+            }
+            // CH3: vivid cyan 0,212,255 line 3 (third heat)
+            if (_lastMeasureCh3 != null && _lastMeasureCh3.Db != null)
+            {
+                if (_displayMode == 1 || _displayMode == 2)
+                {
+                    double barLo3 = 0.0, barHi3;
+                    if (_spectrumSpanManual && SpectrumChart.TryGetVisibleXRange(out barLo3, out barHi3)) {}
+                    else if (_spectrumSpanFit) { barLo3 = 0.0; barHi3 = spanRight; } else { barLo3 = 0.0; barHi3 = _analysisFs / 2; }
+                    double binHz3 = _analysisFs / _lastMeasureCh3.Length;
+                    int fromBin3 = Math.Max(0, (int)Math.Floor(barLo3 / binHz3));
+                    int toBin3 = Math.Min(_lastMeasureCh3.Db.Length, (int)Math.Ceiling(barHi3 / binHz3));
+                    if (toBin3 - fromBin3 < 2) { fromBin3 = 0; toBin3 = _lastMeasureCh3.Db.Length; }
+                    double[] levels3 = SpectrumAnalyzer.BarLevels(_lastMeasureCh3.Db, fromBin3, toBin3, DisplayBarCount);
+                    double[] barYs3 = SpectrumAnalyzer.BarStaircase(levels3, yMin);
+                    double barRate3 = 4.0 * DisplayBarCount / Math.Max(1e-9, (toBin3 - fromBin3) * binHz3);
+                    SpectrumChart.SetLineData(7, barYs3, barRate3, barLo3, SpectrumChart.PointBudget);
+                    SpectrumChart.SetLineStroke(7, 0x00, 0xD4, 0xFF, 1.4, null);
+                }
+                else
+                {
+                    SpectrumChart.SetLineData(7, _lastMeasureCh3.Db, _lastMeasureCh3.Length / _analysisFs, SpectrumChart.PointBudget);
+                    SpectrumChart.SetLineStroke(7, 0x00, 0xD4, 0xFF, 1.4, null);
+                }
+            }
+            else
+            {
+                SpectrumChart.ClearLine(7);
             }
 
             // R267 (the both-signals law): in the BAR and COMB display
@@ -5025,9 +5152,11 @@ namespace Enf.OcsFFT.App.Views
                     ? (_editorOnCh2 && _lastMeasureCh2 != null
                         ? "SPECTRUM dB — orange: CH1 · cyan(solid): CH2 AFTER · cyan(dash): CH2 BEFORE" + holdSuffix
                         : "SPECTRUM dB — SOLID orange: AFTER (filtered/live) · DASHED cyan: BEFORE (original)" + holdSuffix)
-                    : (_lastMeasureCh2 != null
-                        ? "SPECTRUM dB — orange: CH1 · cyan: CH2" + holdSuffix
-                        : "SPECTRUM dB — orange: the spectrum" + holdSuffix);
+                    : (_lastMeasureCh3 != null
+                        ? "SPECTRUM dB — orange: CH1 · green: CH2 · vivid cyan: CH3" + holdSuffix
+                        : (_lastMeasureCh2 != null
+                            ? "SPECTRUM dB — orange: CH1 · cyan: CH2" + holdSuffix
+                            : "SPECTRUM dB — orange: the spectrum" + holdSuffix));
             }
         }
 

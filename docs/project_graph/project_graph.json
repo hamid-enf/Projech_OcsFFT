@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 927,
       "text_files": 917,
-      "lines": 489858,
+      "lines": 490174,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -306,9 +306,9 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 126,
-        "cs_lines": 143634,
+        "cs_lines": 143930,
         "xaml_files": 54,
-        "xaml_lines": 21485,
+        "xaml_lines": 21496,
         "namespaces": [
           "Enf.OcsFFT.App",
           "Enf.OcsFFT.App.Controls",
@@ -968,7 +968,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/FftAnalyzerWindow.LiveSync.cs",
-            "lines": 327,
+            "lines": 331,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "FftAnalyzerWindow"
@@ -984,7 +984,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs",
-            "lines": 6923,
+            "lines": 7052,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "FftAnalyzerWindow"
@@ -1348,7 +1348,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/SpectrogramWindow.xaml.cs",
-            "lines": 2266,
+            "lines": 2429,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "SpectrogramWindow"
@@ -8685,7 +8685,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 18,
-        "cs_lines": 19877,
+        "cs_lines": 19886,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -8774,7 +8774,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Transport/EnfProtocol.cs",
-            "lines": 2947,
+            "lines": 2956,
             "namespace": "Enf.OcsFFT.Transport",
             "public_types": [
               "EnfAcqConfig",
@@ -12474,7 +12474,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 126,
-        "cs_lines": 143634,
+        "cs_lines": 143930,
         "lang_version": [
           "latest"
         ],
@@ -12549,7 +12549,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Transport",
         "cs_files": 18,
-        "cs_lines": 19877,
+        "cs_lines": 19886,
         "lang_version": [
           "latest"
         ],
@@ -12847,7 +12847,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 75,
-        "lines": 117303,
+        "lines": 117599,
         "public_types": 85
       },
       {
@@ -12855,7 +12855,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Transport / (root)",
         "files": 18,
-        "lines": 19877,
+        "lines": 19886,
         "public_types": 56
       },
       {
@@ -13965,5 +13965,5 @@
     "nodes": 158,
     "edges": 171
   },
-  "content_hash": "849e9b9b93220497008857bb39ce984715ed1d458deb383cf5a52d1c48e04c46"
+  "content_hash": "15a41608c527f0ec230b5d94356bcc87fb96510db9b3eea9b284d6879d602cb6"
 }

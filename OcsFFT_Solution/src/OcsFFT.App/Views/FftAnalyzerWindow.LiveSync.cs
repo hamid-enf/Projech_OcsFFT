@@ -50,7 +50,7 @@ namespace Enf.OcsFFT.App.Views
                 {
                     if (_analyzerClosed || _liveRunning || _loadedCapture != null) return;
                     ScopeTapRunHeader hdr = ScopeTapHub.Current;
-                    int reqCh = IsDualLive ? 2 : (PrimaryLiveChannel + 1);
+                    int reqCh = LiveChannelCount;
                     if (hdr != null && hdr.Running && hdr.Channels >= reqCh && hdr.SampleRateHz > 0)
                     {
                         _syncingFromScopeHub = true;
@@ -74,7 +74,9 @@ namespace Enf.OcsFFT.App.Views
                 _liveChannel = Math.Max(0, LiveChannelCombo.SelectedIndex);
                 _liveLastWritten[0] = 0;
                 _liveLastWritten[1] = 0;
-                if (!_liveRunning || !IsDualLive) _lastMeasureCh2 = null;
+                _liveLastWritten[2] = 0;
+                if (!_liveRunning || (!IsDualLive && !IsTripleLive)) _lastMeasureCh2 = null;
+                if (!IsTripleLive || !_liveRunning) _lastMeasureCh3 = null;
                 if (_liveRunning)
                 {
                     PullLiveSnapshot();
@@ -203,14 +205,16 @@ namespace Enf.OcsFFT.App.Views
                     _liveChannel = targetChIdx;
                     _liveLastWritten[0] = 0;
                     _liveLastWritten[1] = 0;
-                    if (!IsDualLive) _lastMeasureCh2 = null;
+                    _liveLastWritten[2] = 0;
+                    if (!IsDualLive && !IsTripleLive) _lastMeasureCh2 = null;
+                    if (!IsTripleLive) _lastMeasureCh3 = null;
                     if (_liveRunning) needReanalyze = true;
                 }
 
                 if (!initialLoad && _loadedCapture == null)
                 {
                     ScopeTapRunHeader hdr = ScopeTapHub.Current;
-                    int reqCh = IsDualLive ? 2 : (PrimaryLiveChannel + 1);
+                    int reqCh = LiveChannelCount;
                     if (cfg.Enabled && !_liveRunning && hdr != null && hdr.Running
                         && hdr.Channels >= reqCh && hdr.SampleRateHz > 0)
                     {
