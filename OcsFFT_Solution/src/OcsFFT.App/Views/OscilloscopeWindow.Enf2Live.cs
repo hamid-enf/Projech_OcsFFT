@@ -173,6 +173,7 @@ namespace Enf.OcsFFT.App.Views
                         int port = Enf2TcpPort();
                         // Short timeout so the fallback is fast when the bench is not wired — even explicit TCP must not freeze UI for 5s.
                         int tcpMs = 800;
+                        session = RawAcquisitionSessionV2.ConnectTcp(addr, port, request, segments, segmentBytes, tcpMs);
                         Log.Info(string.Format(System.Globalization.CultureInfo.InvariantCulture,
                             "ENF2 live: TCP EN2N {0}:{1} mask=0x{2:X} {3} {4:F2} MS/s/ch — block path (default).",
                             addr, port, mask, width == 1 ? "int8" : "int16", rate / 1000000.0));
