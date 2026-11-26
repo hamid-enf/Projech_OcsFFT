@@ -36,6 +36,7 @@ typedef struct {
     DMA_Stream_TypeDef *Instance;
     DMA_InitTypeDef     Init;      /* P1: the ADC engine configures DMA itself */
     void               *Parent;
+    uint32_t            ErrorCode;
 } DMA_HandleTypeDef;
 typedef struct { DMA_HandleTypeDef *hdmarx; } UART_HandleTypeDef;
 
@@ -128,7 +129,7 @@ extern uint16_t stub_adc_ring[3][16384];   /* [engine 0/1/2][sample] */
 /* R265: CFGR joins the stub's ADC map — the port's register READBACK
  * reads the CFGR RES field after HAL_ADC_Init (the real ADC_TypeDef has
  * it; the stub only models the words the port touches). */
-typedef struct { volatile uint32_t CFGR, DR; } ADC_TypeDef;
+typedef struct { volatile uint32_t CFGR, DR, ISR; } ADC_TypeDef;
 typedef struct { volatile uint32_t CCR; } ADC_Common_TypeDef;
 extern ADC_TypeDef stub_adc1, stub_adc2, stub_adc3;
 extern ADC_Common_TypeDef stub_adc3_common;
@@ -153,6 +154,11 @@ typedef struct {
     int32_t  Offset;
 } ADC_ChannelConfTypeDef;
 typedef struct { ADC_TypeDef *Instance; ADC_InitTypeDef Init; void *DMA_Handle; } ADC_HandleTypeDef;
+/* Model the HAL's write-one-to-clear OVR semantics in host memory. */
+#define RESET 0u
+#define ADC_FLAG_OVR (1u << 4)
+#define __HAL_ADC_GET_FLAG(h, flag) (((h)->Instance->ISR & (flag)) == (flag))
+#define __HAL_ADC_CLEAR_FLAG(h, flag) ((h)->Instance->ISR &= ~(flag))
 
 /* the async kernel divider (the helper v0.2 tree: PLL2 -> 36 MHz) */
 #define ADC_CLOCK_ASYNC_DIV1          0x0u

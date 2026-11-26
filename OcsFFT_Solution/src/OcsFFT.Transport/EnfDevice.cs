@@ -3248,7 +3248,8 @@ namespace Enf.OcsFFT.Transport
                         "PWM_UPDATE", "LOGIC_DRAIN", "CTL_DISPATCH", "BRACKET_OVERHEAD",
                         "STREAM_COPY", "LOGIC_PUMP", "ADC_STAGE_COPY",
                         "ADC_CACHE_INVALIDATE", "ADC_STATUS_POLL", "ADC_RAW_BLOCK",
-                        "ENF_POLL", "ADC_STAGE_MDMA", "ADC_STAGE_MDMA_CACHE"
+                        "ENF_POLL", "ADC_STAGE_MDMA", "ADC_STAGE_MDMA_CACHE",
+                        "MDMA_PENDING_CH1", "MDMA_PENDING_CH2", "MDMA_PENDING_CH3"
                     };
                     Enf.OcsFFT.Core.Log.Info("ENF DWT PROFILE BEGIN; cycles_per_us="
                         + cyclesPerUs.ToString(System.Globalization.CultureInfo.InvariantCulture)

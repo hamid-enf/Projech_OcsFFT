@@ -6107,6 +6107,42 @@ static void r682_profile_table_tests(void)
           sites == 0u && n == 0u);
 }
 
+/* Diagnostic is deliberately passive: an incomplete callback is observed
+ * once per job, not aborted or treated as evidence of sample integrity. */
+static void mdma_pending_profile_tests(void)
+{
+    ENF_Prof p;
+    uint8_t reported = 0u, another = 0u;
+    uint8_t buf[64], sites = 0u;
+    uint16_t n;
+    ENF_ProfReset(&p);
+    ENF_ProfMdmaPending(&p, &reported, 0, 100u, 480099u, 480u);
+    check("MDMA pending: less than 1ms is not reported",
+          reported == 0u && p.site[ENF_PROF_MDMA_PENDING_CH1].count == 0u);
+    ENF_ProfMdmaPending(&p, &reported, 0, 100u, 480100u, 480u);
+    ENF_ProfMdmaPending(&p, &reported, 0, 100u, 960100u, 480u);
+    check("MDMA pending: one event per job at threshold, never one per poll",
+          reported == 1u && p.site[ENF_PROF_MDMA_PENDING_CH1].count == 1u
+          && p.site[ENF_PROF_MDMA_PENDING_CH1].max == 480000u);
+    ENF_ProfMdmaPending(&p, &another, 1, 0xFFFFFF00u, 0x00075200u, 480u);
+    check("MDMA pending: DWT wrap and channel-specific evidence",
+          another == 1u && p.site[ENF_PROF_MDMA_PENDING_CH2].count == 1u
+          && p.site[ENF_PROF_MDMA_PENDING_CH2].max == 480000u);
+    another = 0u;
+    ENF_ProfMdmaPending(&p, &another, 2, 0u, 0xFFFFFFFFu, 0u);
+    ENF_ProfMdmaPending(&p, &another, -1, 0u, 0xFFFFFFFFu, 480u);
+    ENF_ProfMdmaPending(&p, &another, 3, 0u, 0xFFFFFFFFu, 480u);
+    ENF_ProfMdmaPending(NULL, &another, 0, 0u, 0xFFFFFFFFu, 480u);
+    ENF_ProfMdmaPending(&p, NULL, 0, 0u, 0xFFFFFFFFu, 480u);
+    check("MDMA pending: unknown clock, bad channel or null arguments are ignored",
+          another == 0u && p.site[ENF_PROF_MDMA_PENDING_CH3].count == 0u);
+    n = ENF_ProfEncode(&p, buf, (uint16_t)sizeof buf, &sites);
+    check("MDMA pending: new channel rows use existing profile wire encoding",
+          sites == 2u && n == 2u * ENF_PROF_REC_BYTES
+          && buf[0] == ENF_PROF_MDMA_PENDING_CH1
+          && buf[ENF_PROF_REC_BYTES] == ENF_PROF_MDMA_PENDING_CH2);
+}
+
 /* The same table over the WIRE: GET_PROFILE's framing, its length rules
  * and -- the part that matters to a soak -- the read-THEN-reset order. */
 static void r682_profile_wire_tests(void)
@@ -8617,19 +8653,8 @@ int main(void)
 
         {   /* the arm: no engine on the build -> UNSUPPORTED by name */
             static ENF_Port no_logic_port = {
-                NULL, mock_stream_send, mock_set_dest, mock_uart_rx, mock_now,
-                NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-                NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-                NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-                NULL, NULL,  /* R688: + logic_stream_queued */
-                NULL,        /* R694: + logic_quiesce */
-                NULL,        /* + engine_set_channels */
-                NULL,        /* + engine_sample_raw_block */
-                NULL,        /* + dac_set_buffer */
-                0u,          /* + shared TIM1 capability */
-                NULL,         /* + ADC silicon revision */
-                NULL,          /* + ADC retention capacity */
-                NULL          /* + ADC stage diagnostics */
+                .stream_send = mock_stream_send, .set_dest = mock_set_dest,
+                .uart_rx = mock_uart_rx, .now_us = mock_now
             };
             dev_reset();
             dev.port = &no_logic_port;
@@ -8786,19 +8811,8 @@ int main(void)
         {   /* a port with NO capacity hook: the portable ceiling applies at SET,
              * and the port's own silence is caught at ARM — never a short record */
             static ENF_Port quiet_port = {
-                NULL, mock_stream_send, mock_set_dest, mock_uart_rx, mock_now,
-                NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-                NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-                NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-                NULL, NULL,  /* R688: + logic_stream_queued */
-                NULL,        /* R694: + logic_quiesce */
-                NULL,        /* + engine_set_channels */
-                NULL,        /* + engine_sample_raw_block */
-                NULL,        /* + dac_set_buffer */
-                0u,          /* + shared TIM1 capability */
-                NULL,         /* + ADC silicon revision */
-                NULL,          /* + ADC retention capacity */
-                NULL          /* + ADC stage diagnostics */
+                .stream_send = mock_stream_send, .set_dest = mock_set_dest,
+                .uart_rx = mock_uart_rx, .now_us = mock_now
             };
             uint8_t c[12];
             uint16_t k = 0;
@@ -8821,19 +8835,8 @@ int main(void)
         {   /* R170: every refusal has its own NAME — his bench read "0x03 bad
              * parameter" for a resource problem and the host blamed the flash */
             static ENF_Port refusing_port = {
-                NULL, mock_stream_send, mock_set_dest, mock_uart_rx, mock_now,
-                NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-                NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-                NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-                NULL, NULL,  /* R688: + logic_stream_queued */
-                NULL,        /* R694: + logic_quiesce */
-                NULL,        /* + engine_set_channels */
-                NULL,        /* + engine_sample_raw_block */
-                NULL,        /* + dac_set_buffer */
-                0u,          /* + shared TIM1 capability */
-                NULL,         /* + ADC silicon revision */
-                NULL,          /* + ADC retention capacity */
-                NULL          /* + ADC stage diagnostics */
+                .stream_send = mock_stream_send, .set_dest = mock_set_dest,
+                .uart_rx = mock_uart_rx, .now_us = mock_now
             };
             dev_reset();
             refusing_port.logic_start = mock_logic_start_refusing;
@@ -10023,6 +10026,7 @@ int main(void)
 
     r671_spi_conformance_tests();
     r682_profile_table_tests();
+    mdma_pending_profile_tests();
     r682_profile_wire_tests();
     r682_profile_session_reset_tests();
     r682_poll_profile_tests();

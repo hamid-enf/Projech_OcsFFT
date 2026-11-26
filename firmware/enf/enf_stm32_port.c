@@ -1172,6 +1172,7 @@ typedef struct {
     uint8_t segment_count;
     uint8_t next_segment;
     uint8_t update_stage_valid_from;
+    uint8_t pending_reported; /* poll-thread only; reset with each new job */
     uint32_t src[ENF_ADC_STAGE_MDMA_MAX_SEGMENTS];
     uint32_t dst[ENF_ADC_STAGE_MDMA_MAX_SEGMENTS];
     uint32_t bytes[ENF_ADC_STAGE_MDMA_MAX_SEGMENTS];
@@ -1446,7 +1447,16 @@ static void adc_stage_mdma_reap(int ch)
     uint8_t i;
     if (ch < 0 || ch >= 3) return;
     job = &adc_stage_mdma_jobs[ch];
-    if (job->busy == 0u || job->done == 0u) return;
+    if (job->busy == 0u) return;
+    if (job->done == 0u) {
+#if !defined(ENF_PROF_DISABLE)
+        /* Passive evidence only: never abort or modify a live DMA transfer.
+         * A missing callback can hold this channel's cursor indefinitely. */
+        ENF_ProfMdmaPending(&ENF_DeviceInstance.prof, &job->pending_reported,
+                            ch, job->start_cycles, DWT->CYCCNT, cyc_per_us);
+#endif
+        return;
+    }
     __DMB();
     e = &enf_eng[ch];
     failed = job->failed;
@@ -1846,11 +1856,13 @@ static uint64_t port_engine_status64(void *ctx, uint64_t read_pos,
                 }
                 __HAL_ADC_CLEAR_FLAG(&e->hadc, ADC_FLAG_OVR);
             }
+#if defined(ENF_ADC_STAGE_USE_MDMA)
             uint32_t source_start_cycles = DWT->CYCCNT;
+            uint64_t source_margin_cycles = 0ull;
+#endif
             uint64_t now = port_now_us(NULL);
             uint32_t tc_now = adc_tc_laps[i];
             uint8_t stage_deferred = 0u;
-            uint64_t source_margin_cycles = 0ull;
             uint32_t ndtr = __HAL_DMA_GET_COUNTER(&e->hdma);
             uint32_t pos = ENF_ADC_RING - ndtr;
             if (pos >= ENF_ADC_RING) {

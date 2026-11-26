@@ -1477,36 +1477,9 @@ const ENF_PwmBoardEntry ENF_PWM_BOARD[ENF_PWM_OUTPUT_COUNT] = {
 };
 
 static ENF_Port mock_port = {
-    NULL, mock_stream_send, mock_set_dest, mock_uart_rx, mock_now,
-    NULL, NULL, NULL, NULL,
-    mock_fft_poll,         /* R280: the on-board engine, for real */
-    NULL, NULL             /* R282m: no AWG engine on this mock (the SET_DAC
-                            * law then refuses honestly — its own battery
-                            * lives in test_host.c/test_port_stub.c) */,
-    NULL,                  /* R118: no AWG sync hook in this battery */
-    NULL, NULL,            /* R148: no PWM engine on this mock (SET_PWM
-                            * refuses honestly; its battery is test_host) */
-    NULL, NULL,            /* R151: no pattern engine either */
-    NULL, NULL, NULL,      /* R160: no logic engine on this mock */
-    NULL,                  /* R163: no capacity hook either */
-    NULL,                  /* R174.12: no logic_maxperf hook either */
-    NULL,                  /* R184: no vref_measure_uv hook either */
-    NULL,                  /* R185: no engine_set_pacing hook either */
-    NULL, NULL, NULL,      /* R185: no logic_stream_* hooks either */
-    NULL, NULL,            /* R186: no logic_stream_peek/commit_rle hooks */
-    NULL, NULL, NULL, NULL, /* R189: no lane_mask / pat_ex / sync hooks */
-    NULL, NULL,            /* no physical LA profile */
-    NULL,                  /* no optional ADC START failure evidence */
-    NULL, NULL,            /* optional long-session engine hooks */
-    NULL,                  /* optional observed STOP freeze */
-    NULL,                  /* R688: optional staged-sample count */
-    NULL,                  /* R694: optional quiesce (M-3) */
-    NULL,                  /* channel-selective ADC mask hook */
-    NULL,                  /* fast RAW block packer */
-    NULL,                  /* DAC output buffer hook */
-    0u,                    /* no shared TIM1 on mock */
-    NULL,                   /* no ADC silicon revision */
-    NULL                    /* no physical retention capacity */
+    .stream_send = mock_stream_send, .set_dest = mock_set_dest,
+    .uart_rx = mock_uart_rx, .now_us = mock_now,
+    .fft_poll = mock_fft_poll /* real FFT engine; other hooks absent */
 };
 
 static ENF_Device dev;

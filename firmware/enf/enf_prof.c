@@ -104,6 +104,24 @@ void ENF_ProfAdd(ENF_Prof *p, uint8_t site, uint32_t cycles)
     }
 }
 
+/* A poll-thread observation, not an MDMA timeout or proof of failure.
+ * Called only while a submitted job is busy and has no callback. Once per
+ * job, report how long it was pending when polling first noticed >= 1 ms.
+ * Unsigned subtraction handles a single DWT wrap; continuous polling must
+ * observe the threshold before a full 32-bit wrap. Resetting GET_PROFILE
+ * during the same pending job does not re-arm this observation. */
+void ENF_ProfMdmaPending(ENF_Prof *p, uint8_t *reported, int channel,
+                         uint32_t start, uint32_t now, uint32_t cycles_per_us)
+{
+    uint32_t elapsed;
+    if (p == NULL || reported == NULL || *reported != 0u
+        || channel < 0 || channel >= 3 || cycles_per_us == 0u) return;
+    elapsed = now - start;
+    if ((uint64_t)elapsed < (uint64_t)cycles_per_us * 1000u) return;
+    *reported = 1u;
+    ENF_ProfAdd(p, (uint8_t)(ENF_PROF_MDMA_PENDING_CH1 + (uint8_t)channel), elapsed);
+}
+
 uint32_t ENF_ProfMeanCycles(const ENF_Prof *p, uint8_t site)
 {
     const ENF_ProfSite *s;

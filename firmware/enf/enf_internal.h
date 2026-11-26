@@ -128,6 +128,9 @@ uint32_t ENF_PortDiagSuppressed(void);
  * internal. */
 void     ENF_ProfReset(ENF_Prof *p);
 void     ENF_ProfAdd(ENF_Prof *p, uint8_t site, uint32_t cycles);
+/* Poll-thread diagnostic; once per job after 1 ms without a callback. */
+void     ENF_ProfMdmaPending(ENF_Prof *p, uint8_t *reported, int channel,
+                             uint32_t start, uint32_t now, uint32_t cycles_per_us);
 uint32_t ENF_ProfMeanCycles(const ENF_Prof *p, uint8_t site);
 uint16_t ENF_ProfEncode(const ENF_Prof *p, uint8_t *out, uint16_t cap,
                         uint8_t *sites_written);
