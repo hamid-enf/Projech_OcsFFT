@@ -45,3 +45,8 @@ The sampling is not full-run verification or byte-level integrity.
 The integer-G history probe includes fixed-anchor expiry without silently
 sliding the frozen view. XY projection tests cover independent channel
 raw-code divisors and chart offsets for int8 and int16; these are not volts.
+
+
+Configurable software edge tests cover both polarities and widths, symmetric
+hysteresis/glitch cancellation, large G, CH2, gaps and randomized zero-hysteresis
+edges. This is a bounded display search, not a physical trigger or event ledger.

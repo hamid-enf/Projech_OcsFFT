@@ -387,11 +387,10 @@ the ordering; real WPF dispatcher behavior remains unverified on Windows.
 
 ### Additional bounded experimental analysis (not feature-complete)
 
-- The viewer can search the 1024 contiguous CH0 samples immediately before the
-  center of the chosen view for the latest zero-level rising edge, and center
-  the view on that integer-G sample. If coverage or a crossing is missing it
-  clears the plot. This is a software search, not a hardware trigger: there is
-  no hysteresis, holdoff, event queue or guarantee of observing other edges.
+- The viewer's initial 1024-sample CH0 rising-zero search has since been
+  expanded into a configurable bounded software edge trigger; see the latest
+  trigger section below. It is not a hardware trigger, has no holdoff/event
+  queue and cannot guarantee observation outside its search interval.
 - Optional CH1-versus-CH0 phase uses interpolated rising zero crossings in the
   final 1024 contiguous samples. It requires at least two complete periods per
   channel and rejects mismatched/unstable periods. Positive degrees mean CH1
@@ -477,8 +476,8 @@ explicitly reported as unavailable when absent; it is not a verified CPU model.
 The experimental window now selects two or three channels. The EN2N request,
 raw store, reducer, native chart handoff, capacity comparison and visible
 measurements use the selected channel count; CH2 is hidden when XY is active
-and restored for the time plot. XY, phase, trigger and math remain CH0/CH1
-operations. TCP peers must negotiate the requested mask; the existing synthetic
+and restored for the time plot. XY, phase and math remain CH0/CH1
+operations; the later configurable software trigger can also select CH2. TCP peers must negotiate the requested mask; the existing synthetic
 TCP peer still supports only two channels. This is not board support or a
 migration of the legacy main scope.
 
@@ -736,3 +735,41 @@ a real Windows WPF render, hardware test or capacity certification. The
 portable Core run passed 223/0 with five C fixtures; three further runs passed
 218/0 without fixtures. The mutation suite detected all 85 mutants, including
 three for frozen retention and independent XY transforms.
+
+
+### Configurable bounded software edge trigger
+
+The experimental scope's opt-in software trigger can choose an acquired CH0,
+CH1 or CH2, rising or falling, integer raw-code threshold, symmetric integer
+hysteresis, 1–99% pre-trigger position and a 1024/4096/16384/65536-sample
+search. The search interval lies immediately before the intended pre-trigger
+anchor; if it does not fit within the selected view or raw data is gapped,
+busy or evicted, no event is fabricated and the plot/trigger guide is cleared.
+A per-channel preallocated raw window copies only the selected plane. With
+nonzero hysteresis, an edge arms at the outer starting boundary, records its
+first threshold crossing, and is accepted only when the opposite boundary is
+reached; returning to the arming boundary cancels an unconfirmed crossing.
+Zero hysteresis uses a strict starting side to avoid plateau-only triggers.
+The latest confirmed crossing within this one window is positioned at the
+requested fraction of the plot, and a time guide identifies the channel/edge.
+Trigger settings changing during the asynchronous query discard that result.
+XY mode hides the time guide. The display transform and threshold are separate:
+threshold/hysteresis are raw codes, not display divisions or calibrated volts.
+
+This is a bounded stateless display search, **not hardware triggering**: no
+ADC synchronization, persistent event queue, holdoff, memory reservation,
+noise immunity, full-stream trigger coverage or latency guarantee is implied.
+The search shares the display/analysis task, can scan 65536 samples per tick,
+and can contend with raw storage; it is not an independent time-boxed consumer.
+A frozen view can expire, and trigger searches only raw data still retained.
+The selected trigger sample is integer G, not an interpolated timestamp.
+
+Portable tests cover both widths, large G, CH2, rising/falling, hysteresis,
+unconfirmed glitches, plateaus, cross-segment data, invalid thresholds,
+explicit gaps and randomized zero-hysteresis comparisons against a separate
+adjacent-edge oracle. Fake-WPF tests exercise configured CH1/CH2, guide
+placement/clearing, invalid settings, insufficient search range, and settings changed while a
+query is blocked. This does not test a Windows WPF render or a physical board.
+The portable Core probe passed 226/0 including five C fixtures, with three
+additional 221/0 runs without fixtures; 89 intentional mutants were detected.
+These results are not an end-to-end capacity or completion percentage.

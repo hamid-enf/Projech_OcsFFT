@@ -1771,6 +1771,80 @@ internal static class Program
         }
         Check("retained int16 multi-frame pixels match raw counter codes",ok);
     }
+    private static void ConfigurableTriggerTests()
+    {
+        const ulong origin=9007199254741123UL;
+        int[] pattern={-10,-4,1,4,-5,1,5,5,1,-1,2,-6,3,4,-5,1,2,3,4,5,-1,-5,0,0};
+        bool all=true;
+        for(byte width=1;width<=2;width++)
+        {
+            const int per=12;int capacity=per*3*width;
+            var desc=new FrameSessionDescriptorV2(new FrameRequestV2(7,width,(uint)(72+capacity),1024,1),1,0,origin,0);
+            using(var store=new RawSegmentStoreV2(3,capacity)) {
+                for(int seq=0;seq<2;seq++) {
+                    byte[] packet=Packet((ulong)seq,origin+(ulong)(seq*per),per,mask:7,bytes:width,num:1024);
+                    for(int ch=0;ch<3;ch++)for(int i=0;i<per;i++) {
+                        short value=(short)(ch==2?pattern[seq*per+i]:ch==0?-10:0);
+                        if(width==1)packet[72+ch*per+i]=unchecked((byte)value);
+                        else BinaryPrimitives.WriteInt16LittleEndian(packet.AsSpan(72+(ch*per+i)*2,2),value);
+                    }
+                    FrameV2 f;ReadOnlyMemory<byte> payload;FrameV2.TryParseFrame(packet,packet.Length,out f,out payload);
+                    all &= store.TryPublish(f,default(FrameContinuityResult),payload.Span)==SegmentPublishResult.Published;
+                }
+                var w=new RawSampleWindowV2(store,desc,7,24);ulong edge;
+                all &= w.TryRead(0,1,origin,origin+24);
+                all &= RawEdgeTriggerV2.TryFindLatest(w,2,0,5,RawTriggerDirectionV2.Rising,out edge) && edge==origin+15;
+                all &= RawEdgeTriggerV2.TryFindLatest(w,2,0,5,RawTriggerDirectionV2.Falling,out edge) && edge==origin+20;
+                all &= RawEdgeTriggerV2.TryFindLatest(w,2,0,0,RawTriggerDirectionV2.Rising,out edge) && edge==origin+22;
+                all &= RawEdgeTriggerV2.TryFindLatest(w,2,0,0,RawTriggerDirectionV2.Falling,out edge) && edge==origin+20;
+                all &= !RawEdgeTriggerV2.TryFindLatest(w,1,0,0,RawTriggerDirectionV2.Rising,out edge) && edge==0;
+                all &= !RawEdgeTriggerV2.TryFindLatest(w,2,0,-1,RawTriggerDirectionV2.Rising,out edge) && edge==0;
+                all &= !RawEdgeTriggerV2.TryFindLatest(w,2,int.MaxValue,int.MaxValue,RawTriggerDirectionV2.Rising,out edge) && edge==0;
+                all &= !RawEdgeTriggerV2.TryFindLatest(w,2,0,0,(RawTriggerDirectionV2)9,out edge) && edge==0;
+                all &= !RawEdgeTriggerV2.TryFindLatest(w,3,0,0,RawTriggerDirectionV2.Rising,out edge) && edge==0;
+                int max=width==1?127:32767;
+                all &= !RawEdgeTriggerV2.TryFindLatest(w,2,max,1,RawTriggerDirectionV2.Rising,out edge) && edge==0;
+                // A valid threshold crossing at index 12 has not reached the
+                // confirmation boundary before the shortened window ends.
+                all &= w.TryRead(0,1,origin+11,origin+14) && !RawEdgeTriggerV2.TryFindLatest(w,2,0,5,RawTriggerDirectionV2.Rising,out edge) && edge==0;
+            }
+        }
+        Check("configurable trigger handles hysteresis, glitches, plateaus, channels, both slopes and large G",all);
+        bool fuzz=true;var random=new Random(139);
+        for(byte width=1;width<=2;width++) {
+            const int per=48;var desc=new FrameSessionDescriptorV2(new FrameRequestV2(3,width,(uint)(72+per*2*width),1024,1),1,0,origin,0);
+            using(var store=new RawSegmentStoreV2(2,per*2*width)) {
+                var w=new RawSampleWindowV2(store,desc,3,per);var values=new int[per];
+                for(ulong seq=0;seq<128;seq++) {
+                    ulong first=origin+seq*per;byte[] bytes=Packet(seq,first,per,bytes:width,num:1024);int level=random.Next(-100,101);
+                    for(int i=0;i<per;i++) {
+                        values[i]=random.Next(-128,128);
+                        if(width==1)bytes[72+per+i]=unchecked((byte)values[i]);
+                        else BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(72+(per+i)*2,2),(short)values[i]);
+                    }
+                    FrameV2 f;ReadOnlyMemory<byte> payload;FrameV2.TryParseFrame(bytes,bytes.Length,out f,out payload);
+                    fuzz &= store.TryPublish(f,default(FrameContinuityResult),payload.Span)==SegmentPublishResult.Published && w.TryRead(seq,seq,first,first+per);
+                    foreach(var direction in new[]{RawTriggerDirectionV2.Rising,RawTriggerDirectionV2.Falling}) {
+                        int expected=-1;for(int i=1;i<per;i++)if(direction==RawTriggerDirectionV2.Rising ? values[i-1]<level && values[i]>=level : values[i-1]>level && values[i]<=level)expected=i;
+                        ulong found;bool has=RawEdgeTriggerV2.TryFindLatest(w,1,level,0,direction,out found);
+                        fuzz &= has==(expected>=0) && (!has || found==first+(ulong)expected);
+                    }
+                }
+            }
+        }
+        Check("zero-hysteresis trigger agrees with adjacent-edge oracle for randomized int8/int16",fuzz);
+
+        {
+            const int per=4;var desc=new FrameSessionDescriptorV2(new FrameRequestV2(3,1,80,1024,1),1,0,origin,0);
+            using(var store=new RawSegmentStoreV2(3,8)) {
+                FrameV2 f;ReadOnlyMemory<byte> p;
+                for(ulong i=0;i<3;i++) {var b=Packet(i,origin+i*per,per,flags:(byte)(i==1?1:0),num:1024);FrameV2.TryParseFrame(b,80,out f,out p);store.TryPublish(f,default(FrameContinuityResult),p.Span);}
+                var w=new RawSampleWindowV2(store,desc,3,12);ulong edge;
+                bool unavailable=!w.TryRead(0,2,origin,origin+12) && !RawEdgeTriggerV2.TryFindLatest(w,0,0,0,RawTriggerDirectionV2.Rising,out edge);
+                Check("configurable trigger fails closed across explicit gaps",unavailable);
+            }
+        }
+    }
     private static void RawCycleTests()
     {
         const int per=256,n=1024;bool good=true,xyGood=true;
@@ -2025,7 +2099,7 @@ internal static class Program
     }
     private static int Main(string[] args)
     {
-        CodecTests(); LedgerTests(); PropertyTests(); StreamTests(); SegmentTests(); ReducerTests(); EnvelopeIndexTests(); CursorTests(); PipelineTests(); SyntheticSourceTests(); DirectPipelineTests(); IngressTests(); LoopbackTest(); DirectLoopbackTest(); NegotiationTests(); RecorderTests(); RecorderOwnedTransferTests(); WindowQueryTests(); DetachedConsumerTests(); SequentialRecoveryTests(); ConsumerIsolationProgressTests(); ConsumerProgressTests(); OldestScanBusyTests(); SessionRunnerTests(); DisplayFrameTests(); DatagramSourceTests(); UdpLoopbackTests(); RawRenderTimingTests(); CapacityTests(); AcquisitionSessionTests(); PersistentReductionTests(); ParallelReductionTests(); ConcurrentReducedStoreTests(); BufferTransferTests(); OwnedBufferAllocationTests(); ThreeChannelCounterPipelineTests(); PacedSourceTests(); TcpComposedSessionTests(); LiveLedgerTests(); RecordingSourceTests(); RecordingPlaybackTests(); ProtectedRetentionTests(); ShadowVerifierTests(); SourceMaximumTests(); Reduction16Tests(); SampleWindowFftTests(); HistoryWindowTests(); PeriodicSourceTests(); MultichannelPeriodicSourceTests(); RawCycleTests(); PhaseAndNumericCursorTests();
+        CodecTests(); LedgerTests(); PropertyTests(); StreamTests(); SegmentTests(); ReducerTests(); EnvelopeIndexTests(); CursorTests(); PipelineTests(); SyntheticSourceTests(); DirectPipelineTests(); IngressTests(); LoopbackTest(); DirectLoopbackTest(); NegotiationTests(); RecorderTests(); RecorderOwnedTransferTests(); WindowQueryTests(); DetachedConsumerTests(); SequentialRecoveryTests(); ConsumerIsolationProgressTests(); ConsumerProgressTests(); OldestScanBusyTests(); SessionRunnerTests(); DisplayFrameTests(); DatagramSourceTests(); UdpLoopbackTests(); RawRenderTimingTests(); CapacityTests(); AcquisitionSessionTests(); PersistentReductionTests(); ParallelReductionTests(); ConcurrentReducedStoreTests(); BufferTransferTests(); OwnedBufferAllocationTests(); ThreeChannelCounterPipelineTests(); PacedSourceTests(); TcpComposedSessionTests(); LiveLedgerTests(); RecordingSourceTests(); RecordingPlaybackTests(); ProtectedRetentionTests(); ShadowVerifierTests(); SourceMaximumTests(); Reduction16Tests(); SampleWindowFftTests(); HistoryWindowTests(); PeriodicSourceTests(); MultichannelPeriodicSourceTests(); ConfigurableTriggerTests(); RawCycleTests(); PhaseAndNumericCursorTests();
         if (args.Length > 0)
         {
             FrameV2 frame; ReadOnlyMemory<byte> payload, plane;

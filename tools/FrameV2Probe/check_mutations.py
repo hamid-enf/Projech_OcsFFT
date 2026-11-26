@@ -104,6 +104,10 @@ mutants = [
     ('frozen history silently slides after eviction', 'RawHistoryWindowV2.cs', '|| first<currentFirst)', '|| false)'),
     ('omit XY channel display offset', 'RawXyProjectionV2.cs', 'xs[i]=xv/xDivisor+xOffset;ys[i]=yv/yDivisor+yOffset;', 'xs[i]=xv/xDivisor;ys[i]=yv/yDivisor+yOffset;'),
     ('use same XY divisor for both channels', 'RawXyProjectionV2.cs', 'ys[i]=yv/yDivisor+yOffset;', 'ys[i]=yv/xDivisor+yOffset;'),
+    ('trigger ignores high hysteresis confirmation', 'RawEdgeTriggerV2.cs', 'value>=high : value<=low', 'value>=threshold : value<=threshold'),
+    ('trigger retains unconfirmed glitch after rearming', 'RawEdgeTriggerV2.cs', 'else if(pending && arm)pending=false;', 'else if(false)pending=false;'),
+    ('trigger uses wrong crossing sample', 'RawEdgeTriggerV2.cs', 'candidate=window.First+(ulong)i;pending=true;', 'candidate=window.First+(ulong)i-1;pending=true;'),
+    ('trigger arming ignores rising low threshold', 'RawEdgeTriggerV2.cs', 'value<=low) : (hysteresis==0', 'value>=low) : (hysteresis==0'),
     ('hide valid playback footer', 'RawRecordingPlaybackV2.cs', 'if(!has){_footer=true;_tail=m;}', 'if(!has){_footer=false;_tail=m;}'),
 ]
 with tempfile.TemporaryDirectory(prefix='enf-v2-mutants-') as d:

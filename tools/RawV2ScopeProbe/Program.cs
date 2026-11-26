@@ -106,15 +106,41 @@ static class Program
             var trigger=(System.Windows.Controls.CheckBox)typeof(RawV2ScopeWindow).GetField("_triggerEnable",flags).GetValue(window);
             trigger.IsChecked=true;span.Text="50";int oldCalls=chart.ApplyCalls;
             typeof(RawV2ScopeWindow).GetMethod("OnTick",flags).Invoke(window,new object[]{null,EventArgs.Empty});
-            bool placed=SpinWait.SpinUntil(()=>Volatile.Read(ref chart.ApplyCalls)>oldCalls && text.Text.Contains("rising-zero trigger G"),3000) &&
+            bool placed=SpinWait.SpinUntil(()=>Volatile.Read(ref chart.ApplyCalls)>oldCalls && text.Text.Contains("software trigger CH0 rising level 0 ±0 codes, G"),3000) &&
                 SpinWait.SpinUntil(()=>!(bool)typeof(RawV2ScopeWindow).GetField("_rendering",flags).GetValue(window),3000);
             ulong edge=chart.LastAnchor+(ulong)chart.LastSpan/2;
-            bool isEdge=edge>0 && PacedPeriodicFrameSourceV2.ExpectedCode(edge-1,0,width)<0 && PacedPeriodicFrameSourceV2.ExpectedCode(edge,0,width)>=0;
+            bool isEdge=chart.TriggerVisible && Math.Abs(chart.TriggerTime-(edge-chart.LastAnchor)/100000.0)<1e-15 && chart.TriggerLabel=="T CH0 ↑" && edge>0 && PacedPeriodicFrameSourceV2.ExpectedCode(edge-1,0,width)<0 && PacedPeriodicFrameSourceV2.ExpectedCode(edge,0,width)>=0;
+            var trigCh=(System.Windows.Controls.ComboBox)typeof(RawV2ScopeWindow).GetField("_triggerChannel",flags).GetValue(window);
+            var trigDir=(System.Windows.Controls.ComboBox)typeof(RawV2ScopeWindow).GetField("_triggerDirection",flags).GetValue(window);
+            var trigSearch=(System.Windows.Controls.ComboBox)typeof(RawV2ScopeWindow).GetField("_triggerSearch",flags).GetValue(window);
+            var trigLevel=(System.Windows.Controls.TextBox)typeof(RawV2ScopeWindow).GetField("_triggerLevel",flags).GetValue(window);
+            var trigHyst=(System.Windows.Controls.TextBox)typeof(RawV2ScopeWindow).GetField("_triggerHysteresis",flags).GetValue(window);
+            var trigPos=(System.Windows.Controls.TextBox)typeof(RawV2ScopeWindow).GetField("_triggerPosition",flags).GetValue(window);
+            int channel=channels==3?2:1;trigCh.SelectedIndex=channel;trigDir.SelectedIndex=1;trigSearch.SelectedIndex=1;
+            trigHyst.Text=width==1?"10":"2000";trigPos.Text="70";span.Text="100";oldCalls=chart.ApplyCalls;
+            typeof(RawV2ScopeWindow).GetMethod("OnTick",flags).Invoke(window,new object[]{null,EventArgs.Empty});
+            bool configured=SpinWait.SpinUntil(()=>Volatile.Read(ref chart.ApplyCalls)>oldCalls && text.Text.Contains("software trigger CH"+channel+" falling level 0") && text.Text.Contains("at 70% (search 4096 samples"),3000) &&
+                SpinWait.SpinUntil(()=>!(bool)typeof(RawV2ScopeWindow).GetField("_rendering",flags).GetValue(window),3000);
+            ulong falling=chart.LastAnchor+(ulong)chart.LastSpan*70/100;
+            configured &= chart.TriggerVisible && chart.TriggerLabel=="T CH"+channel+" ↓" && Math.Abs(chart.TriggerTime-(falling-chart.LastAnchor)/100000.0)<1e-15 && falling>0 && PacedPeriodicFrameSourceV2.ExpectedCode(falling-1,channel,width)>0 && PacedPeriodicFrameSourceV2.ExpectedCode(falling,channel,width)<=0;
+            object metadataGate=typeof(RawReducedStoreV2).GetField("_gate",flags).GetValue(reduced);
+            System.Threading.Monitor.Enter(metadataGate);
+            try {
+                typeof(RawV2ScopeWindow).GetMethod("OnTick",flags).Invoke(window,new object[]{null,EventArgs.Empty});
+                trigLevel.Text="1";
+            }
+            finally {System.Threading.Monitor.Exit(metadataGate);}
+            bool staleRejected=SpinWait.SpinUntil(()=>text.Text.Contains("Trigger settings changed") && !(bool)typeof(RawV2ScopeWindow).GetField("_rendering",flags).GetValue(window),3000) && !chart.TriggerVisible;
+            trigLevel.Text=width==1?"127":"32767";trigHyst.Text="1";int invalidClears=chart.ClearCalls;
+            typeof(RawV2ScopeWindow).GetMethod("OnTick",flags).Invoke(window,new object[]{null,EventArgs.Empty});
+            bool rejected=text.Text.Contains("Invalid software trigger") && chart.ClearCalls>invalidClears && !chart.TriggerVisible;
+            trigLevel.Text="0";trigHyst.Text="0";trigPos.Text="50";trigCh.SelectedIndex=0;trigDir.SelectedIndex=0;trigSearch.SelectedIndex=0;
             span.Text="10";int clears=chart.ClearCalls;
             typeof(RawV2ScopeWindow).GetMethod("OnTick",flags).Invoke(window,new object[]{null,EventArgs.Empty});
             bool closed=SpinWait.SpinUntil(()=>text.Text.Contains("trigger unavailable") && chart.ClearCalls>clears,3000) &&
                 SpinWait.SpinUntil(()=>!(bool)typeof(RawV2ScopeWindow).GetField("_rendering",flags).GetValue(window),3000);
-            trigger.IsChecked=false;triggerOk=enough && placed && isEdge && closed;
+            trigger.IsChecked=false;triggerOk=enough && placed && isEdge && configured && staleRejected && rejected && closed && !chart.TriggerVisible;
+            if(!triggerOk)Console.WriteLine("trigger debug width="+width+" enough="+enough+" placed="+placed+" edge="+isEdge+" configured="+configured+" stale="+staleRejected+" rejected="+rejected+" closed="+closed+" visible="+chart.TriggerVisible+" time="+chart.TriggerTime+" label="+chart.TriggerLabel+" status="+text.Text);
         }
         span.Text="10";int beforeCalls=chart.ApplyCalls;
         typeof(RawV2ScopeWindow).GetMethod("OnTick",flags).Invoke(window,new object[]{null,EventArgs.Empty});
@@ -351,7 +377,7 @@ static class Program
             bool view=ViewControls();
             Console.WriteLine((view?"PASS":"FAIL")+" fine timebase, channel scaling/XY and retention-aware frozen view (fake WPF, synthetic recording)");
             Console.WriteLine((protectedFile?"PASS":"FAIL")+" protected scope recording and sampled shadow check to temporary disk file (fake WPF, synthetic)");
-            Console.WriteLine((ok?"PASS":"FAIL")+" scope recorder status and lifecycle (fake WPF, low-rate synthetic)");
+            Console.WriteLine((ok?"PASS":"FAIL")+" scope recorder, configurable trigger and guide lifecycle (fake WPF, low-rate synthetic)");
             Console.WriteLine((replay?"PASS":"FAIL")+" read-only ENFRAW3 disk replay and shadow check (fake WPF; temporary file, not hardware)");
             return ok&&replay&&protectedFile&&view?0:1;
         }
