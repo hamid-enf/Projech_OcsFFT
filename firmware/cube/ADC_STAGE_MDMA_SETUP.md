@@ -115,8 +115,16 @@ margin. At completion it must finish within half the measured remaining
 source-margin window and no DMA-ring transfer-complete event may have occurred.
 If these checks fail, the whole submitted span is marked unavailable, the
 host's loss accounting is advanced, and subsequent copies return to CPU
-`memcpy`. These are conservative data-integrity guards, not throughput
-thresholds to relax before bench evidence.
+`memcpy` for that Run. A new START can revalidate and rearm after a purely
+conservative TC/margin guard, once all old jobs are idle; HAL errors, start
+failures and STOP aborts are not automatically rearmed. These are conservative
+data-integrity guards, not throughput thresholds to relax before bench evidence.
+`MDMA_GUARD_TC` samples the TC counter at reap, so a TC after transfer
+completion can still trip it; its count is not a count of proven overwrites.
+START-time `MDMA_MODE`, `MDMA_CFG_CH1..CH3` and the guard/error event counts in
+GET_PROFILE describe configuration/fallback; see their exact bitmask meanings
+in `docs/ADC_INTEGRITY_DIAGNOSTIC.md`. If GET_PROFILE is missing or profiler is
+disabled these rows are unavailable, not proof of a healthy MDMA path.
 
 ## 4. First bench sequence
 

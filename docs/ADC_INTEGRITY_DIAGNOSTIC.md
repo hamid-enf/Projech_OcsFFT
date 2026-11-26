@@ -19,14 +19,37 @@ itself be unavailable; a job that completes before the next poll will not be
 observed, and unsigned DWT subtraction requires observing the threshold before a
 whole counter wrap. STOP wait may also record it. Observations use the existing
 saturating profile wire table, reset at START and upon requested profile reset.
-A reset while a job remains pending does not re-arm that same job. No abort,
-retry or publication behavior was changed by the observation.
+A reset while a job remains pending does not re-arm that same observation.
 
-The portable arithmetic and profile serialization are tested on a host; the
-MDMA-enabled HAL port, interrupt/callback races, bus timing, DWT and STOP abort
-are NOT tested by the existing stub battery. Do not interpret absence of the
-new rows as proof that firmware was flashed or MDMA ran. Verify the boot
-`DBG adc stage: MDMA ...` line and the exact firmware build.
+A later change adds `MDMA_MODE` and `MDMA_CFG_CH1..CH3` as START-time values,
+plus event counts `MDMA_START_FAIL`, `MDMA_ERROR`, `MDMA_GUARD_TC`,
+`MDMA_GUARD_MARGIN` and `MDMA_GUARD_REARM`. Mode values are 0 = compiled out,
+1 = ready, 2 = unavailable, 3 = no SDRAM stage. The three config values are
+bitmasks in hexadecimal, checked once at START after draining old MDMA jobs:
+`0x1` missing handle/instance, `0x2` not READY, `0x4` request, `0x8` trigger,
+`0x10` priority, `0x20` endianness, `0x40` source increment, `0x80` destination
+increment, `0x100` source size, `0x200` destination size, `0x400` alignment,
+`0x800` source burst, `0x1000` destination burst, `0x2000` buffer length or
+burst divisibility. Multiple bits can coexist. A zero mask with mode 2 can
+indicate a prior runtime fallback; it does not establish the cause. ERROR
+includes error callback, second-segment start failure and safe STOP abort.
+TC is observed when the main loop reaps a job, and can have occurred after
+completion; it does not prove source corruption. Rows count jobs/events, not
+samples. Rows omitted with count zero are not proof that the path ran.
+
+A conservative TC/margin guard still invalidates the old span and disables
+MDMA for the rest of that Run. On a subsequent START, after every old job is
+proven idle, all three Cube handles are revalidated and the path is rearmed
+only for this guard case. A hardware error, start failure or STOP abort never
+earns a rearm; no failed data is repaired. This is an optimization candidate,
+not a claim of board throughput or sample integrity.
+
+`tests/run_mdma_host.sh` compiles the actual MDMA-enabled STM32 port with a
+fake HAL and exercises copies, geometry, delayed completion, guards, abort,
+STOP and clean-run rearming (plain and ASan/UBSan). It cannot model actual MCU
+interrupt races, cache, bus timing, DWT or peripheral errors. The regular stub
+battery still runs MDMA off. Do not infer flashed code from absent rows. Confirm
+`DBG adc stage: MDMA ...`, build defines, and the exact firmware build.
 
 ## CubeMX caveat
 
@@ -67,3 +90,37 @@ absorb a sink slower than the ADC. TCP would need production firmware/host
 framing, backpressure, terminal boundary, fault handling and board tests;
 retransmission does not prevent source or buffer overflow. USB would likewise
 need an actual end-to-end implementation and capacity tests.
+
+## Latest board-log diagnosis (2026-11-26)
+
+The user's submitted log shows a 1 MS/s one-channel baseline with no reported
+board/network loss, one 3 MS/s two-channel non-archive run with 39,332,469
+board grid positions reported dropped, and two archive runs stopped by the
+retention high-water guard after about 1.23 and 1.22 seconds respectively. The
+long run has separate display overflow; it must not be added to board loss.
+In the two short runs DWT `ADC_STAGE_COPY` averaged approximately 321–322 us
+and the `ADC_STAGE_MDMA` row was absent. This supports investigating CPU
+staging/MDMA configuration, but does not identify the exact reason MDMA was
+not observed. Ethernet discard snapshots and system-wide UDP receive-error
+counters did not increase over the recorded intervals; snapshot timestamps
+and run boundaries must not be assumed more precise than the user recorded.
+The files are incomplete/unverified even when their counters match; no TCP or
+USB product transport was measured or implemented in this change.
+
+## Reproducible host tests for this change
+
+From repository root on Linux, with GCC-compatible cc:
+
+```sh
+sh firmware/enf/tests/run_mdma_host.sh
+python3 firmware/enf/tests/check_mdma_mutations.py
+python3 tools/firmware_host_battery.py
+python3 tools/mirrors/mirror_r682_profile_wire.py
+```
+
+The MDMA stub harness uses a non-PIE host binary because the real H7 HAL ABI
+carries 32-bit addresses. It asserts the addresses fit before copying; its
+DWT, cache calls and MDMA completion are synthetic. It deliberately does not
+claim to simulate DMA/ISR preemption, bus arbitration, cache, physical tail,
+Windows or WPF. The existing byte-level DeepRecorder oracle and transport
+probes remain separate and are not weakened.

@@ -26,6 +26,9 @@ internal sealed class HandshakeBoard : ITransport, IEnfDatagramSource
     public byte ExtendedStatus = EnfProtocol.StOk, StopStatus = EnfProtocol.StOk;
     public ManualResetEvent StopEntered = null, AllowStopResponse = null;
     public byte[] OverrideAck = null;
+    // Optional GET_PROFILE reply for diagnostic-wire probes; null retains
+    // the original fake's unsupported/default behavior.
+    public byte[] ProfileBody = null;
     public bool DisableReply = false, SuppressStopReply = false, EmptyStopAck = false;
     public bool EmitLegacyBeforeStopReply = false;
     public readonly List<byte[]> Requests = new List<byte[]>();
@@ -74,6 +77,12 @@ internal sealed class HandshakeBoard : ITransport, IEnfDatagramSource
         byte cmd, seq; byte[] payload;
         if (!EnfProtocol.TryDecodeFrame(frame, out cmd, out seq, out payload)) throw new Exception("bad command fixture");
         if (cmd == EnfProtocol.CmdGetInfo) infoPending = true;
+        if (cmd == EnfProtocol.CmdGetProfile && ProfileBody != null)
+        {
+            Emit(Concat(EnfProtocol.StreamHeader(0, 0, 0), EnfProtocol.CtlResponseChunk(
+                (byte)(cmd | 0x80), seq, EnfProtocol.StOk, ProfileBody)));
+            return;
+        }
         if (cmd == EnfProtocol.CmdStop)
         {
             Stops++;
