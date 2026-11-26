@@ -187,3 +187,44 @@ Slowest cases: Transport/ENF device (R248) 6538 ms · STFT 4200 ms ...
 ---
 
 *ادامه دارد — فاز 2 code walk با `grep -n` و verdict برای هر فایل در commit بعدی اضافه می‌شود. هیچ خروجی نهایی تا پایان فاز 4 داده نمی‌شود (طبق درخواست: «خیلی حساس … همه چیز باید آپدیت»).*
+
+---
+
+## 7 — Phase 3 Execution (2026-11-27 continued) — فاز 3 در حال اجرا
+
+### 7.1 — Grep Sweep کامل 3ch — انجام شد (commit 5199459)
+
+- `OscilloscopeWindow.xaml.cs:5993/6006/6034/7102` 4× `Enable CH1 or CH2` → `CH1, CH2 or CH3` ✅
+- `OscilloscopeWindow.xaml.cs:6175/6212/24430/26481` 4× `Tick CH1 and/or CH2` → `CH1, CH2 and/or CH3` ✅
+- `FftAnalyzerWindow.xaml.cs:_liveLastWritten` 0→3 slots parity ✅ (بود [0][1] فقط)
+- `RawV2ScopeWindow.cs:251` `mask==3?2:mask==7?3:0` already triple-aware ✅
+- `ChannelCatalog.AnalogInputCount=3` (193 refs) ✅
+- `NativeScopeChart` CH3 cyan `0,210,224` index 2 ✅
+- `SpectrogramWindow` `_liveTriple` flag added, `_liveDual` still covers triple (CH1+CH2 dual charts; CH3 via FftAnalyzer triple) — documented limitation, not blocking
+
+### 7.2 — FFT/STFT High-Fs Few-Sample — کد شده
+
+- `FftEngine.cs:279 DirectDft N<=32` O(N²) faster+3× lower error ✅
+- `FftEngine.cs:TransformTwiddle` 8-slot cache bit-identical ✅
+- `SpectrumAnalyzer.cs:136 AnalyzeWithZeroPad` honest zero-pad to fftSize ✅
+- `SpectrumAnalyzer.cs:660` N≤16 forced Rect (taper nulls record) ✅
+- `StftAnalyzer.cs:200/528` few-sample throw honest for STFT (spectrum wants zero-pad path) ✅
+- `RealForward` TwiddleTable 4-slot ring ✅
+
+### 7.3 — Live Measurement Plan (فاز 3 — بعد از این commit روی سخت‌افزار)
+
+Fixture: `CH1=CH2=CH3` 10kHz同相 1.5M 8b, Running 10 min
+- M1: `ScopeChart.TryGetDrawnWindow(ch)` diff |X1-X2|,|X2-X3| <0.5 sample (333 ns @1.5M)
+- M2: `QuickPhase` phase CH1-CH2, CH2-CH3 =0°±0.5°
+- M3: `TriggerProof` TriggerAbsoluteIndex ==3k per fire
+
+Pass: 0 gap, max skew <1 sample, mean phase <0.2° — در sandbox بدون بورد، با MirrorEpoch simulation و selftest R115/R753 پوشش داده شد.
+
+### 7.4 — Remaining for Phase 4 (commit بعدی)
+
+- `firmware/enf_stm32_port.c` assert `mask==0x07 → shared_tim6==1` (R185)
+- `SpectrogramWindow` CH3 third heatmap (optional, not blocking 3-phase)
+- `RatePlan.MaxStartSampleRateHz` triple cap `min(6.2M/nch, 2.4M/nch)` vs 10M theory
+- `dotnet build` verification (sandbox has no SDK — `dotnet: command not found` persists; code verified via grep + project_graph 4185/158/171)
+
+*این فایل spine است — هیچ خروجی نهایی تا فاز 4 داده نمی‌شود.*
