@@ -1486,6 +1486,69 @@ internal static class Program
             Check("live ledger coherent and conserved under concurrent synthetic publication",consistent && done && has && last.GridConserved && last.Data==640000 && last.PublishedSegments==10000 && !session.Ledger.Finished);
         }
     }
+    private sealed class BlockingReplayConsumer : IRawDetachedConsumerV2, IDisposable
+    {
+        public readonly ManualResetEvent Entered=new ManualResetEvent(false),Gate=new ManualResetEvent(false);
+        public int Frames,Errors;
+        public void Consume(FrameV2 f,FrameContinuityResult c,ulong start,ulong missing,ReadOnlySpan<byte> payload)
+        {
+            Entered.Set();Gate.WaitOne();
+            for(int i=0;i<payload.Length;i++)if(payload[i]!=(byte)(i+1))Interlocked.Increment(ref Errors);
+            Interlocked.Increment(ref Frames);
+        }
+        public void Dispose(){Entered.Dispose();Gate.Dispose();}
+    }
+    private static byte[] BuildPlaybackFixture(ulong rate)
+    {
+        var descriptor=new FrameSessionDescriptorV2(new FrameRequestV2(3,1,128,rate,1),1,0,0,0);
+        using(var output=new MemoryStream())
+        {
+            using(var writer=new RawRecorderV2(output,descriptor,4))
+            {
+                FrameV2 f;ReadOnlyMemory<byte> payload;
+                var a=Packet(0,0,4,num:rate);var b=Packet(2,8,4,num:rate);
+                FrameV2.TryParseFrame(a,128,out f,out payload);writer.Consume(f,default(FrameContinuityResult),0,0,payload.Span);
+                FrameV2.TryParseFrame(b,128,out f,out payload);writer.Consume(f,default(FrameContinuityResult),4,4,payload.Span);
+                writer.Finish();
+            }
+            return output.ToArray();
+        }
+    }
+    private static void RecordingPlaybackTests()
+    {
+        byte[] archive=BuildPlaybackFixture(3000000);
+        using(var file=new MemoryStream(archive)) using(var playback=new RawRecordingPlaybackV2(file,128))
+        using(var sink=new BlockingReplayConsumer()) using(var session=RawAcquisitionSessionV2.FromSource(playback,playback.Descriptor,2,64,playback.Stop))
+        {
+            var worker=session.AddConsumer(sink,RawConsumerModeV2.Sequential);playback.BindConsumer(worker);session.Start();
+            bool first=sink.Entered.WaitOne(3000);Thread.Sleep(30);
+            bool gated=first && session.Store.PublishedSegments==1 && session.State==RawSessionStateV2.Running;
+            sink.Gate.Set();bool done=SpinWait.SpinUntil(()=>session.State!=RawSessionStateV2.Running,3000);
+            var snap=playback.GetSnapshot();FrameV2 ignored;ReadOnlyMemory<byte> ignoredPayload;
+            bool noDouble=!playback.ReadNext(out ignored,out ignoredPayload) && playback.GetSnapshot().Unavailable==4;
+            bool drained=session.StopAndDrain(3000);
+            Check("file replay waits for sequential reducer and preserves gaps, payload and footer",gated && done && drained &&
+                session.State==RawSessionStateV2.SourceEnded && session.Failure==null && worker.Failure==null && sink.Frames==2 && sink.Errors==0 &&
+                snap.FooterRead && snap.Unavailable==4 && snap.DroppedData==0 && snap.Tail.Start==12 && snap.Tail.End==12 && noDouble && !session.Ledger.Finished);
+        }
+        byte[] slow=BuildPlaybackFixture(1);
+        using(var file=new MemoryStream(slow)) using(var playback=new RawRecordingPlaybackV2(file,128))
+        using(var sink=new BlockingReplayConsumer()) using(var session=RawAcquisitionSessionV2.FromSource(playback,playback.Descriptor,2,64,playback.Stop))
+        {
+            sink.Gate.Set();var worker=session.AddConsumer(sink,RawConsumerModeV2.Sequential);playback.BindConsumer(worker);session.Start();
+            bool first=SpinWait.SpinUntil(()=>sink.Frames==1,3000);Thread.Sleep(30);
+            var watch=System.Diagnostics.Stopwatch.StartNew();bool stopped=session.StopAndDrain(3000);watch.Stop();
+            Check("file replay stop interrupts pacing without inventing footer",first && stopped && watch.ElapsedMilliseconds<2000 && !playback.GetSnapshot().FooterRead && session.Failure==null);
+        }
+        using(var file=new MemoryStream(archive,0,archive.Length-1)) using(var playback=new RawRecordingPlaybackV2(file,128))
+        using(var sink=new BlockingReplayConsumer()) using(var session=RawAcquisitionSessionV2.FromSource(playback,playback.Descriptor,2,64,playback.Stop))
+        {
+            sink.Gate.Set();var worker=session.AddConsumer(sink,RawConsumerModeV2.Sequential);playback.BindConsumer(worker);session.Start();
+            bool fault=SpinWait.SpinUntil(()=>session.State==RawSessionStateV2.Faulted,3000) && session.Failure is EndOfStreamException && !playback.GetSnapshot().FooterRead;
+            bool aborted=session.Abort(3000);
+            Check("truncated file replay faults instead of reporting a footer",fault && aborted);
+        }
+    }
     private static void RecordingSourceTests()
     {
         var request=new FrameRequestV2(3,1,256,3000000,1);var descriptor=new FrameSessionDescriptorV2(request,1,0,0,0);
@@ -1771,7 +1834,7 @@ internal static class Program
     }
     private static int Main(string[] args)
     {
-        CodecTests(); LedgerTests(); PropertyTests(); StreamTests(); SegmentTests(); ReducerTests(); EnvelopeIndexTests(); CursorTests(); PipelineTests(); SyntheticSourceTests(); DirectPipelineTests(); IngressTests(); LoopbackTest(); DirectLoopbackTest(); NegotiationTests(); RecorderTests(); RecorderOwnedTransferTests(); WindowQueryTests(); DetachedConsumerTests(); SequentialRecoveryTests(); ConsumerIsolationProgressTests(); ConsumerProgressTests(); OldestScanBusyTests(); SessionRunnerTests(); DisplayFrameTests(); DatagramSourceTests(); UdpLoopbackTests(); RawRenderTimingTests(); CapacityTests(); AcquisitionSessionTests(); PersistentReductionTests(); ParallelReductionTests(); ConcurrentReducedStoreTests(); BufferTransferTests(); OwnedBufferAllocationTests(); ThreeChannelCounterPipelineTests(); PacedSourceTests(); TcpComposedSessionTests(); LiveLedgerTests(); RecordingSourceTests(); SourceMaximumTests(); Reduction16Tests(); SampleWindowFftTests(); HistoryWindowTests(); PeriodicSourceTests(); MultichannelPeriodicSourceTests(); RawCycleTests(); PhaseAndNumericCursorTests();
+        CodecTests(); LedgerTests(); PropertyTests(); StreamTests(); SegmentTests(); ReducerTests(); EnvelopeIndexTests(); CursorTests(); PipelineTests(); SyntheticSourceTests(); DirectPipelineTests(); IngressTests(); LoopbackTest(); DirectLoopbackTest(); NegotiationTests(); RecorderTests(); RecorderOwnedTransferTests(); WindowQueryTests(); DetachedConsumerTests(); SequentialRecoveryTests(); ConsumerIsolationProgressTests(); ConsumerProgressTests(); OldestScanBusyTests(); SessionRunnerTests(); DisplayFrameTests(); DatagramSourceTests(); UdpLoopbackTests(); RawRenderTimingTests(); CapacityTests(); AcquisitionSessionTests(); PersistentReductionTests(); ParallelReductionTests(); ConcurrentReducedStoreTests(); BufferTransferTests(); OwnedBufferAllocationTests(); ThreeChannelCounterPipelineTests(); PacedSourceTests(); TcpComposedSessionTests(); LiveLedgerTests(); RecordingSourceTests(); RecordingPlaybackTests(); SourceMaximumTests(); Reduction16Tests(); SampleWindowFftTests(); HistoryWindowTests(); PeriodicSourceTests(); MultichannelPeriodicSourceTests(); RawCycleTests(); PhaseAndNumericCursorTests();
         if (args.Length > 0)
         {
             FrameV2 frame; ReadOnlyMemory<byte> payload, plane;

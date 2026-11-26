@@ -49,7 +49,8 @@ namespace Enf.OcsFFT.App.Views
             public ulong MetricsData;
             public string Metrics="measurement warming up";
             public RawRecorderV2 Recorder;
-            public FileStream File;
+            public FileStream File,ReplayFile;
+            public RawRecordingPlaybackV2 Playback;
             public string Capacity;
             public byte Width;
             public int Channels;
@@ -79,7 +80,7 @@ namespace Enf.OcsFFT.App.Views
             Title="ENF2 raw scope — experimental";Width=1100;Height=720;MinWidth=760;MinHeight=440;
             var root=new DockPanel {Margin=new Thickness(10)};Content=root;
             var controls=new WrapPanel {Margin=new Thickness(0,0,0,8)};DockPanel.SetDock(controls,Dock.Top);root.Children.Add(controls);
-            _mode.Items.Add("Renderer load: synthetic (no TCP)");_mode.Items.Add("EN2N / TCP peer");_mode.SelectedIndex=0;_mode.Width=200;controls.Children.Add(_mode);
+            _mode.Items.Add("Renderer load: synthetic (no TCP)");_mode.Items.Add("EN2N / TCP peer");_mode.Items.Add("ENFRAW3 file replay (read-only)");_mode.SelectedIndex=0;_mode.Width=220;controls.Children.Add(_mode);
             controls.Children.Add(new TextBlock {Text="  Format ",VerticalAlignment=VerticalAlignment.Center});
             _format.Items.Add("int8");_format.Items.Add("int16");_format.SelectedIndex=0;_format.Width=65;controls.Children.Add(_format);
             controls.Children.Add(new TextBlock {Text="  Channels ",VerticalAlignment=VerticalAlignment.Center});
@@ -173,6 +174,39 @@ namespace Enf.OcsFFT.App.Views
                 throw;
             }
         }
+        private static Session CreateReplay(string path)
+        {
+            var state=new Session();
+            try
+            {
+                // No synthetic source or load benchmark is started for file
+                // playback. Open existing data read-only; never overwrite it.
+                state.ReplayFile=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read,65536,FileOptions.SequentialScan);
+                state.Playback=new RawRecordingPlaybackV2(state.ReplayFile,4*1024*1024+FrameV2.HeaderSize);
+                var d=state.Playback.Descriptor;var request=d.Request;
+                int channels=request.ChannelMask==3?2:request.ChannelMask==7?3:0;
+                if(channels==0 || request.RateDenominator!=1 || request.RateNumerator>10000000000UL)
+                    throw new InvalidDataException("Replay requires two or three contiguous channels and an integer rate up to 10 GS/s/ch.");
+                state.Width=request.BytesPerSample;state.Channels=channels;
+                int segmentBytes=Math.Max(64,checked((int)request.MaxFrameBytes-FrameV2.HeaderSize));
+                const int segments=16;
+                state.Capacity="File replay: no synthetic load benchmark; raw file lacks checksum/authentication and does not prove physical source completeness.";
+                state.Acquisition=RawAcquisitionSessionV2.FromSource(state.Playback,d,segments,segmentBytes,state.Playback.Stop);
+                state.Reduced=new RawReducedStoreV2(d,segments,segmentBytes,segmentBytes/(channels*state.Width),channels);
+                state.Display=new RawReducedDisplayV2(request.ChannelMask,Pixels);
+                state.Samples=new RawSampleWindowV2(state.Acquisition.Store,d,3,1024);
+                state.Fft=new RawFftAnalyzerV2(1024);
+                state.ReducerWorker=state.Acquisition.AddConsumer(state.Reduced,RawConsumerModeV2.Sequential);
+                state.Playback.BindConsumer(state.ReducerWorker);
+                state.MetricsClock=Stopwatch.StartNew();state.Acquisition.Start();return state;
+            }
+            catch
+            {
+                try {if(state.Acquisition!=null)state.Acquisition.Dispose();}
+                finally {if(state.Reduced!=null)state.Reduced.Dispose();if(state.Playback!=null)state.Playback.Dispose();if(state.ReplayFile!=null)state.ReplayFile.Dispose();}
+                throw;
+            }
+        }
         private void OnCopyReducerRanges(object sender,RoutedEventArgs e)
         {
             Session s=_session;
@@ -202,21 +236,32 @@ namespace Enf.OcsFFT.App.Views
         private async void OnStart(object sender,RoutedEventArgs e)
         {
             if(_session!=null || _connecting || _stopping)return;
-            ulong rate;int port=0;IPAddress address=null;bool tcp=_mode.SelectedIndex==1;byte width=_format.SelectedIndex==1 ? (byte)2 : (byte)1;
+            ulong rate=0;int port=0;IPAddress address=null;bool tcp=_mode.SelectedIndex==1,replay=_mode.SelectedIndex==2;byte width=_format.SelectedIndex==1 ? (byte)2 : (byte)1;
             int channels=_channels.SelectedIndex==1?3:2;
-            if(!ulong.TryParse(_rate.Text,out rate) || rate<1 || rate>10000000000UL ||
-                (tcp && (!IPAddress.TryParse(_address.Text,out address) || !int.TryParse(_port.Text,out port) || port<1 || port>65535)))
+            if(!replay && (!ulong.TryParse(_rate.Text,out rate) || rate<1 || rate>10000000000UL ||
+                (tcp && (!IPAddress.TryParse(_address.Text,out address) || !int.TryParse(_port.Text,out port) || port<1 || port>65535))))
             { _status.Text="Invalid rate or TCP endpoint. Requested rate: 1–10,000,000,000 samples/s/channel (not a capacity guarantee).";return; }
-            string path=null;
-            if(_record.IsChecked==true)
+            string path=null,replayPath=null;
+            if(replay)
+            {
+                if(_record.IsChecked==true) {_status.Text="Recording cannot be enabled while replaying a file.";return;}
+                var input=new OpenFileDialog {Title="Open existing ENFRAW3 recording (read-only)",Filter="ENF raw recording|*.enfraw3|All files|*.*",CheckFileExists=true};
+                if(input.ShowDialog(this)!=true)return;replayPath=input.FileName;
+            }
+            if(!replay && _record.IsChecked==true)
             {
                 var dialog=new SaveFileDialog {Title="Choose a NEW raw recording file",Filter="ENF raw recording|*.enfraw3|All files|*.*",OverwritePrompt=false,AddExtension=true,DefaultExt=".enfraw3"};
                 if(dialog.ShowDialog(this)!=true)return;path=dialog.FileName;
             }
-            _connecting=true;_start.IsEnabled=false;SetConfigurationEnabled(false);_status.Text="Warming up and measuring isolated store, block and parallel-pyramid stages, then preparing ENF2 session…";
+            _connecting=true;_start.IsEnabled=false;SetConfigurationEnabled(false);_status.Text=replay?"Opening raw recording read-only…":"Warming up and measuring isolated store, block and parallel-pyramid stages, then preparing ENF2 session…";
             try
             {
-                _session=await Task.Run(()=>Create(tcp,address,port,rate,width,channels,path));
+                _session=await Task.Run(()=>replay?CreateReplay(replayPath):Create(tcp,address,port,rate,width,channels,path));
+                if(replay)
+                {
+                    _format.SelectedIndex=_session.Width==2?1:0;_channels.SelectedIndex=_session.Channels==3?1:0;
+                    _rate.Text=_session.Acquisition.Descriptor.Request.RateNumerator.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                }
                 _chart.ResetRawRenderTiming();_stop.IsEnabled=true;_timer.Start();
             }
             catch(Exception ex) { _status.Text="Start failed: "+ex.Message;_start.IsEnabled=true;SetConfigurationEnabled(true); }
@@ -249,7 +294,7 @@ namespace Enf.OcsFFT.App.Views
                             catch(Exception ex) {error=ex.Message;}
                             finally {
                                 try {s.Acquisition.Dispose();} catch(Exception ex) {if(error==null)error=ex.Message;}
-                                s.Reduced.Dispose();if(s.Synthetic!=null)s.Synthetic.Dispose();if(s.File!=null)s.File.Dispose();
+                                s.Reduced.Dispose();if(s.Synthetic!=null)s.Synthetic.Dispose();if(s.Playback!=null)s.Playback.Dispose();if(s.ReplayFile!=null)s.ReplayFile.Dispose();if(s.File!=null)s.File.Dispose();
                             }
                         }
                         return Tuple.Create(safe,ok,error);
@@ -427,10 +472,18 @@ namespace Enf.OcsFFT.App.Views
                         " · record dropped data/gap "+r.DroppedData+"/"+r.DroppedGap+" · record unavailable "+r.Unavailable+
                         " · recorder observed grid conserved "+(r.GridConserved?"yes":"NO")+" (not disk durability)";
                 }
-                _status.Text="EXPERIMENTAL · "+(s.Tcp?"TCP peer identity unverified (may be synthetic)":"periodic synthetic render load, not ADC")+" · "+s.Acquisition.State+ledgerText+" · produced unknown · reduced frames "+s.Reduced.ReducedFrames+
+                string replayText="";
+                if(s.Playback!=null)
+                {
+                    RawPlaybackSnapshotV2 replaySnapshot=s.Playback.GetSnapshot();
+                    replayText=" · file missing data/gap/unavailable "+replaySnapshot.DroppedData+"/"+replaySnapshot.DroppedGap+"/"+replaySnapshot.Unavailable+
+                        " · file footer "+(replaySnapshot.FooterRead?"read (not source completeness)":"not yet validated");
+                    if(replaySnapshot.FooterRead)replayText+=" · file missing tail ["+replaySnapshot.Tail.Start+", "+replaySnapshot.Tail.End+")";
+                }
+                _status.Text="EXPERIMENTAL · "+(s.Playback!=null?"ENFRAW3 read-only replay (source provenance unverified)":s.Tcp?"TCP peer identity unverified (may be synthetic)":"periodic synthetic render load, not ADC")+" · "+s.Acquisition.State+replayText+ledgerText+" · produced unknown · reduced frames "+s.Reduced.ReducedFrames+
                     " · reducer unavailable grid samples "+s.Reduced.UnavailableGridSamples+" · store evictions "+s.Acquisition.Store.EvictedSegments+
                     consumerText+recordText+
-                    " · source tail unverified · "+s.Channels+" channels · raw codes / "+(s.Width==1?"32":"8192")+
+                    " · source tail unverified · "+s.Channels+" channels · "+(s.Width==1?"int8":"int16")+" raw codes / "+(s.Width==1?"32":"8192")+
                     (result.Ok ? " · visible G ["+result.First+", "+result.End+") · requested history offset "+offsetMs+" ms · actual offset "+(result.LiveEnd-result.End)+" samples/ch" : (result.HistoryUnavailable ? " · requested history no longer retained" : (result.TriggerUnavailable ? " · recent CH0 rising-zero trigger unavailable (1024-sample search)" : " · no display window")))+
                     (result.WindowCapped ? " · requested window capped at 2147483647 samples" : "")+
                     (result.Ok ? string.Format(System.Globalization.CultureInfo.InvariantCulture,

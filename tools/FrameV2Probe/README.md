@@ -30,3 +30,7 @@ buffer exchanges on drops, raw payload replay, gaps, both widths and the copy
 fallback. This avoids a second payload copy in the compatible recorder path;
 physical input, Windows, actual disk throughput and sustained lossless recording
 remain unverified.
+
+ENFRAW3 playback tests cover an independently blocked sequential consumer,
+interruptible sample-grid pacing, explicit file loss metadata, valid footer and
+truncation. These are correctness checks, not a disk or device throughput test.

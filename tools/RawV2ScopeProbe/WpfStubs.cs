@@ -35,6 +35,7 @@ namespace System.Windows.Threading
 namespace Microsoft.Win32
 {
     public class SaveFileDialog {public string Title,Filter,DefaultExt,FileName;public bool OverwritePrompt,AddExtension;public bool? ShowDialog(System.Windows.Window owner){return false;}}
+    public class OpenFileDialog {public string Title,Filter,FileName;public bool CheckFileExists;public bool? ShowDialog(System.Windows.Window owner){return false;}}
 }
 namespace Enf.OcsFFT.App.Controls
 {

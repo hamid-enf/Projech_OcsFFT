@@ -94,6 +94,8 @@ mutants = [
     ('retain dropped recorder buffer', 'RawRecorderV2.cs', 'byte[] previous=_discardBuffer;_discardBuffer=owned;owned=previous;', 'byte[] previous=_discardBuffer;_discardBuffer=owned;owned=owned;'),
     ('record wrong payload after transfer', 'RawRecorderV2.cs', 'slot.Payload=owned;owned=previous;', 'slot.Payload=previous;owned=previous;'),
     ('clear recorder frame header', 'RawRecorderV2.cs', 'Array.Clear(target,0,56);', 'Array.Clear(target,0,target.Length);'),
+    ('skip playback reducer backpressure', 'RawRecordingPlaybackV2.cs', 'if(_hasLast)\n            {\n                while(true)', 'if(false)\n            {\n                while(true)'),
+    ('hide valid playback footer', 'RawRecordingPlaybackV2.cs', 'if(!has){_footer=true;_tail=m;}', 'if(!has){_footer=false;_tail=m;}'),
 ]
 with tempfile.TemporaryDirectory(prefix='enf-v2-mutants-') as d:
     temp=Path(d)

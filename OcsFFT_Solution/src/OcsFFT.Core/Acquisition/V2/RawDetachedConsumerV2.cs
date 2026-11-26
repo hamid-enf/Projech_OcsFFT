@@ -60,6 +60,7 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
         /// <summary>Coherent post-callback progress and bounded unavailable-range journal.</summary>
         public RawConsumerProgressV2 Progress { get; private set; }
         public bool UsesOwnedBufferTransfer { get {return _bufferConsumer!=null;} }
+        public RawConsumerModeV2 Mode { get {return _mode;} }
         public long DeliveredFrames { get { return Interlocked.Read(ref _delivered); } }
         public long UnavailableSamples { get { return Interlocked.Read(ref _unavailable); } }
         public Exception Failure { get { return Volatile.Read(ref _failure); } }

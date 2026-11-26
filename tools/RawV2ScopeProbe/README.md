@@ -121,3 +121,12 @@ For a low-rate wiring check without the high-rate load runs or TCP peer, pass
 Windows render or hardware test. The experimental status reports recorder
 `owned/copied frames` actually enqueued; queue-full dropped frames do not count
 as enqueued, and a successful stream write is not proof of disk durability.
+
+The `--quick` probe now also creates small temporary ENFRAW3 files, reads them
+through the scope's **read-only replay** input and checks three-channel raw
+codes and unchanged file bytes. These files are generated fixtures; this is
+real filesystem I/O but neither a hardware acquisition nor a real WPF render.
+The files are deleted after the test. In the Windows window choose **ENFRAW3
+file replay (read-only)** and an existing compatible file; the session uses its
+metadata rather than the format/rate selectors, skips synthetic startup
+benchmarks, and does not enable recording. File contents are not authenticated.

@@ -238,3 +238,17 @@ aborted sessions require explicit transport-and-DMA quiescence before
 an unstoppably sampling ADC will never overrun. Physical G0, cache coherence,
 board capability, hardware tail and produced/lost conservation require
 independent implementation and evidence.
+
+## Read-only file playback in the experimental ENF2 scope
+
+`RawRecordingPlaybackV2` wraps the ENFRAW3 reader as an ordered source and
+exposes recording loss metadata separately from the wire ledger. Its consumer
+must be bound before start and must be sequential. At most one frame is in
+flight ahead of a successful reducer callback. The recorded G/rate controls
+pacing, including initial and interior gaps; a slow reducer delays playback
+instead of a catch-up burst. Stop interrupts pacing and reducer waits; a stalled
+file read may still require external intervention. The caller owns the input
+stream and must stop/join before disposal. The file footer and tail are reported
+only after successful parsing, never as proof of physical source completeness.
+There is no checksum, authenticated source, random access, full-history storage
+or promise that every reduced frame appears on screen.

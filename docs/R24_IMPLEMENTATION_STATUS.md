@@ -590,3 +590,34 @@ real disk speed, implement encryption, migrate the legacy scope, connect the
 board, or satisfy the R24 2 GB/s one-hour recording gate. Only the experimental
 ENF2 scope uses this session; actual WPF, real storage and physical input remain
 unverified. The extra spare increases bounded recorder memory by one segment.
+
+### Read-only raw-file input in experimental scope
+
+The ENF2 scope now has an `ENFRAW3 file replay (read-only)` input. It opens an
+existing user-selected raw file without creating or modifying a recording and
+without running a synthetic source or startup load microbenchmarks. It uses the
+file's negotiated channel mask, width, sample rate, stream identity and grid,
+not the values currently typed into the live-source controls. Two and three
+contiguous channels, signed int8/int16 and integer rates up to 10 GS/s/channel
+are supported; larger frames than 4 MiB + header, rational rates and other
+masks fail closed in this window. This limit is not a hardware performance
+claim.
+
+Replay emits in sample-grid time and waits for its sequential reducer to accept
+the preceding frame before reading more, so a fast local file cannot overrun
+that consumer's raw ring. Slow processing delays playback; it is not a
+sustained-throughput benchmark and does not promise to display every frame.
+Stop interrupts pacing and reducer waits. File-recorded loss categories and
+footer-tail interval are shown; the footer confirms file format closure only,
+not physical source completeness, authenticity or payload integrity. A
+truncated file faults instead of reporting a footer. The retained history is
+bounded to 16 segments, with no random seek; this is not a complete offline
+capture browser or the main legacy scope.
+
+A Linux quick probe wrote, reopened read-only and byte-compared temporary real
+files containing three-channel int8/int16 fixtures, and checked their raw codes
+through the actual acquisition/reducer/display composition with a fake chart.
+Core tests also exercised slow-reducer flow control, stop, source gaps and
+truncation; 213/0 with C fixtures and 76 detected mutants. These are not a
+Windows/WPF run, a recording from a real board, hardware testing, or a disk
+throughput/losslessness certification. The board does not yet speak EN2N/ENF2.
