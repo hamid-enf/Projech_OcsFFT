@@ -20,39 +20,43 @@ repository. Every number on this page is read out of the tree by
   [ HARDWARE ]      STM32H743IITx - 26 peripherals, 78 assigned pins
       |             analog front end, digital lanes, DAC/PWM out
       v
-  [ FIRMWARE ]      14 .c / 3 .h (non-test), portable C99 core + STM32 port
+  [ FIRMWARE ]      19 .c / 8 .h (non-test), portable C99 core + STM32 port
       |
       v
-  [ WIRE ]          ENF-CTL: 28 commands over a 12-byte framed packet
+  [ WIRE ]          ENF-CTL: 31 commands over a 12-byte framed packet
       |             ENF-STREAM: UDP datagrams, payload ceiling in 04_
       v
-  [ TRANSPORT ]     OcsFFT.Transport - the ONLY assembly that touches a port
+  [ TRANSPORT ]     OcsFFT.Transport - serial and board transport components
       |
       v
-  [ CORE ]          OcsFFT.Core - DSP, decoders, capture files. No UI, no I/O.
+  [ CORE ]          OcsFFT.Core - DSP, decoders, acquisition, capture files. No WPF UI.
       |
       v
-  [ CHARTING ]      OcsFFT.Charting (+ .Native) - the sole chart-engine boundary
+  [ CHARTING ]      OcsFFT.Charting and native controls - display components
       |
       v
-  [ APP ]           OcsFFT.App - the WPF workbench, 48 views
+  [ APP ]           OcsFFT.App - the WPF workbench, 54 views
 ```
+
+This is an approximate structural map, not proof of runtime wiring. The
+experimental ENF2 path is not connected to the board or main Scope; see
+[the acquisition handoff](../ACQUISITION_HANDOFF_FA.md).
 
 ## 2. Scale, measured
 
 | Area | Tracked files | Lines | Largest extensions |
 |---|---:|---:|---|
-| Desktop solution (C# / WPF) | 620 | 313,462 | cs x547, xaml x55, csproj x7, enfcap x4 |
-| Embedded firmware (C99) | 43 | 33,505 | c x18, h x14, ld x4, md x3 |
+| Desktop solution (C# / WPF) | 926 | 488,338 | cs x845, xaml x61, csproj x7, enfcap x4 |
+| Embedded firmware (C99) | 76 | 39,138 | c x29, h x22, ld x7, sh x6 |
 | FFTA DSP library (C99, first-party) | 141 | 27,449 | c x69, h x52, md x10, py x4 |
-| Vendored SDKs (CMSIS-DSP, CMSIS-Core, SciChart) | 806 | 490,494 | c x646, h x99, dll x33, xml x15 |
-| Verification tooling (Python + probes) | 1,437 | 331,923 | py x873, cs x342, md x97, csproj x51 |
+| Vendored SDKs (CMSIS-DSP, CMSIS-Core, SciChart) | 808 | 490,603 | c x647, h x99, dll x33, xml x15 |
+| Verification tooling (Python + probes) | 1,738 | 356,530 | py x1059, cs x422, md x114, csproj x65 |
 | Python capture SDK | 5 | 1,544 | py x4, md x1 |
-| Engineering documentation | 377 | 102,999 | md x285, log x46, png x25, svg x9 |
-| Continuous integration | 1 | 290 | yml x1 |
-| Repository root | 33 | 28,084 | txt x17, zip x6, (none) x3, log x2 |
+| Engineering documentation | 435 | 114,773 | md x361, log x46, png x11, svg x5 |
+| Continuous integration | 1 | 283 | yml x1 |
+| Repository root | 46 | 46,829 | txt x30, zip x6, (none) x3, log x2 |
 
-**Total tracked files: 3,463.**
+**Total tracked files: 4,176.**
 
 > Line counts exclude the 10 files this generator writes into
 > `docs/project_graph/`. A map that measures its own output never
@@ -79,10 +83,10 @@ to depend on, and the layer that may depend on nobody.
 
 | Gate | Size | What it proves |
 |---|---|---|
-| mirror corpus (`tools/mirrors/`) | 439 files, 382 named by the battery | one executable spec per shipped round |
+| mirror corpus (`tools/mirrors/`) | 450 files, 383 named by the battery | one executable spec per shipped round |
 | static battery (`tools/static_checks.py`) | 741 checks | structural laws over the tree; runs the wired mirrors |
 | in-product self-test | SelfTestCases.cs | runs on the real build, against golden captures |
-| firmware batteries (`firmware/enf/tests/`) | 5 files | the C core compiled and run on the host |
+| firmware batteries (`firmware/enf/tests/`) | 16 files | the C core compiled and run on the host |
 
 ## 5. Reading order for a new agent
 

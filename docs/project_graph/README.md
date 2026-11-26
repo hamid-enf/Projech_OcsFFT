@@ -1,9 +1,10 @@
 # The ENF OcsFFT project graph
 
 One map of the whole system — hardware, firmware, wire, desktop
-application, verification — that **cannot go stale**, because most of it
-is generated from the tree and a battery check fails the day it stops
-matching.
+application and verification. Most of it is generated from the tree and
+`--check` detects drift when run. Generation inventories source; it does not
+prove runtime behavior, board integration, or the currency of curated notes.
+Read [the acquisition handoff](../ACQUISITION_HANDOFF_FA.md) for current status.
 
 ## Start here
 
@@ -38,8 +39,8 @@ project_graph.json            nodes + edges + every extracted fact
 
 ```
 README.md            this file
-MEMORY.md            the laws, the environment, the protocol
-GAPS_AND_DEBT.md     what the project does NOT have
+MEMORY.md            historical notes; consult the current handoff and source first
+GAPS_AND_DEBT.md     historical gaps; confirm in current source
 ```
 
 A generator cannot know that fusing thirteen loops is 2.7× slower, or

@@ -1,4 +1,10 @@
-# Project memory — read this before you change anything
+# Project memory — historical engineering notes
+
+> **Historical, not an authoritative current architecture or environment.**
+> Some sections below describe an earlier checkout and assumptions that have
+> since changed. For current acquisition/board status and verification limits
+> read [ACQUISITION_HANDOFF_FA.md](../ACQUISITION_HANDOFF_FA.md) first. Check
+> the actual source and project files before applying any rule below.
 
 Everything an agent needs to work on ENF OcsFFT without asking, and
 everything it needs in order not to repeat work that is already done.
@@ -45,19 +51,18 @@ correctness for speed, silently.
 
 ### 2.2 Layering
 
-`OcsFFT.Core` depends on **nothing** in the solution. It has no UI and
-no I/O, which is what makes it testable. `OcsFFT.Transport` is the only
-assembly allowed to touch a port. `OcsFFT.Charting` is the sole chart-
+`OcsFFT.Core` has no WPF UI and does not depend on other solution projects;
+its acquisition prototypes do include stream/file I/O. Transport contains
+port-facing implementations; check the actual experimental adapters rather
+than assuming they are all in Transport. `OcsFFT.Charting` is the sole chart-
 engine boundary. The DAG is printed in `01_SYSTEM_MAP.md` and must stay
 acyclic.
 
 ### 2.3 Platform
 
-- Target is **`net472`, `LangVersion 7.3`, zero NuGet packages.** No
-  `System.Runtime.Intrinsics`, no `BitOperations`, no `Span<T>`-era
-  language features. A `net10` leg exists behind `-p:EnableNet10=true`
-  and the owner runs it — so nothing may depend on either target's
-  exclusive features.
+- App targets `net10.0-windows`, Core and tests target `net10.0`; projects
+  use `LangVersion` latest, x64 and NuGet packages. Consult the actual
+  `.csproj` files and [BUILD.md](../BUILD.md) for prerequisites.
 - Firmware is **portable C99**, `-std=c99 -Wall -Wextra -Werror`, no
   allocation, no mutable globals, ISR-callable.
 
@@ -127,9 +132,9 @@ recovery.
 
 | Fact | Consequence |
 |---|---|
-| **No C# compiler in the sandbox** | C# correctness is provable only by transliteration into Python, or by the CI leg |
+| SDK availability varies by sandbox | Inspect installed SDKs; portable shim probes are not a replacement for a product build |
 | **The firmware and the FFT library DO compile for the host** | use that — it is real execution, not reading |
-| No display, no hardware | anything needing the bench goes in "could not verify", with the test named |
+| A sandbox may lack Windows/WPF and hardware | report those tests as not verified, with the test named |
 | No root; PEP 668 | always `/tmp/venv/bin/python`; the system `python3` has no NumPy |
 | `/tmp` is wiped between sessions | re-create scratch scripts |
 | `tools/static_checks.py --help` **times out at 300 s** | never run it; import with `sys.path.insert(0, 'tools')` + `importlib` |

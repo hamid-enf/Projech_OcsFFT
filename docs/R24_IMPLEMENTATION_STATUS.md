@@ -1,11 +1,26 @@
 # R24 implementation status — work in progress
 
 The owner's goal is a genuinely new, block-oriented acquisition architecture,
-not additional tuning of the legacy per-sample Scope pipeline. `report.txt` at
-`5881df1` contains the R24 mandates. This file records what has actually been
-implemented and tested; it is not an acceptance certificate.
+not additional tuning of the legacy per-sample Scope pipeline. The original
+R24 mandates are preserved in [R24_SPEC_ARCHIVED_FA.txt](R24_SPEC_ARCHIVED_FA.txt)
+(exact `report.txt` from commit `5881df1`); the current `report.txt` is a later
+board run log. Read [ACQUISITION_HANDOFF_FA.md](ACQUISITION_HANDOFF_FA.md) first
+for the current board path, new evidence, priorities and validation boundaries.
 
-## Implemented in this increment
+**Current summary:** the existing hardware Scope uses the legacy ENFS/UDP and
+compatibility path, including the experimental older planar-backed opt-in when
+selected. The separate ENF2 window and its firmware helpers do not connect the
+real board to the V2 host. No startup option makes that integration complete.
+The latest logged board run reports loss and an incomplete session; 3 MS/s/ch
+without loss is not demonstrated. This document records partial prototypes and
+historical results; it is not a gate certificate or a completion percentage.
+
+Sections below are chronological milestone notes: descriptions such as
+"not yet wired" and historical test counts describe the milestone at that
+point, not necessarily every later experimental feature. Later sections do
+not supersede the board integration limitations above.
+
+## Initial isolated foundation (historical milestone)
 
 - An isolated ENF2 raw-planar frame format with explicit u64 grid origin,
   stream and frame identity, rate/epoch, channel mask, count and exact gap
@@ -94,7 +109,7 @@ now reports the deferred state. Portable bootstrap concurrency tests 7/0 and
 static constructor-wiring checks pass, but this has not been built or exercised
 on Windows, and first use of a SciChart view may still block its UI thread.
 
-## Subsequent isolated prototypes (not production integration)
+## Subsequent isolated prototypes (historical milestone; not production integration)
 
 - The raw store has a stream-reader path which reads a validated frame body
   directly into a native segment, with pinned-slot backpressure and transactional
@@ -167,7 +182,7 @@ changes that status.
   on request, with warmup and no files. It explicitly reports display, disk,
   transport, end-to-end capacity and overall acceptance as unknown. It cannot
   establish the R24 1.5x requirement or synthetic 10 GS/s end-to-end result.
-- Latest Linux synthetic probe: 149/0 on CoreCLR 3.1; 30 mutated contracts
+- At this historical milestone, Linux synthetic probe: 149/0 on CoreCLR 3.1; 30 mutated contracts
   rejected, native gap and native raw handoff probes pass with fake WPF.
   These checks do not establish a .NET 10/WPF build, deployed firmware, board
   timing, source completeness, or an end-to-end capacity result.
@@ -178,7 +193,7 @@ The project still needs a full migration of all relevant chart views away from
 SciChart, as well as actual application and firmware integration, legacy-path
 retirement, producer-side loss accounting and all other R24 acceptance work.
 
-## Experimental native ENF2 viewer and reduced store (latest increment)
+## Experimental native ENF2 viewer and reduced store (initial viewer milestone)
 
 An **additional experimental** `ENF2 raw scope` menu item now composes the V2
 host code into a separate WPF window. It offers a paced synthetic counter and a

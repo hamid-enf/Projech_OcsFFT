@@ -50,3 +50,12 @@ raw-code divisors and chart offsets for int8 and int16; these are not volts.
 Configurable software edge tests cover both polarities and widths, symmetric
 hysteresis/glitch cancellation, large G, CH2, gaps and randomized zero-hysteresis
 edges. This is a bounded display search, not a physical trigger or event ledger.
+
+
+Recent probes also cover linear read-only replay from a selected G, a bounded
+independent streaming edge monitor, and an optional detached live FFT consumer.
+Their tests include gaps, skipped samples, invalidation, bounded history and
+nonblocking snapshots; the FFT probe compares signed raw results against an
+independent DFT and checks isolation using a paced synthetic source and an
+in-memory recorder. These do not establish board input or Windows performance.
+See `docs/ACQUISITION_HANDOFF_FA.md` for the current board integration status.

@@ -1,14 +1,15 @@
 # ENF2 experimental raw-frame contract and implementation status
 
-This is a **new, isolated foundation**, not a deployed protocol. Existing Scope,
-ENFS firmware and UDP traffic are unchanged. Never send ENF2 to a legacy peer
-or claim it is deployed. There is no production START/STOP handshake, UDP
-adapter, board TCP server, production-integrated store/reducer, display,
-recorder, or hardware counter integration here yet. The isolated native raw
-segment ring, frame-local block reducer and cursor are prototypes, not Scope's
-live path. Real deployments must negotiate the
-version, stream identity, channel/format, first sequence/grid position,
-maximum frame size and terminal-witness semantics before accepting frames.
+This is an **experimental protocol**, not deployed on the current board. The
+existing hardware Scope still uses ENFS/legacy UDP. The separate ENF2 scope
+composes a native store, reducer, display and opt-in recorder with synthetic,
+file and EN2N/TCP inputs; optional ENF2 datagram/reorder and firmware transport
+helpers also exist. These are prototypes, not the production board path. There
+is no deployed board EN2N/ENF2 server, production START/STOP terminal witness,
+or proven physical hardware counter integration. Never send ENF2 to a legacy
+peer or claim the board supports it. See [current handoff](ACQUISITION_HANDOFF_FA.md).
+Real deployments must negotiate version, identity, channel/format, initial
+sequence/grid position, maximum frame size and terminal-witness semantics.
 
 ## Fixed header (72 bytes, little-endian)
 
@@ -74,8 +75,9 @@ permanently faulted on a read error or truncation. The returned memory aliases
 that buffer and becomes invalid after the next read. `OrderedFrameIngressV2`
 combines such a source with the ledger and fails closed on continuity errors.
 These are synchronous components suitable for a dedicated reader thread. The
-experimental EN2N handshake and TCP client below are not wired to the product
-or board; automatic reconnect and a production stop witness are not provided. The isolated
+experimental EN2N handshake and TCP client are used by the separate experimental
+window, not the main product Scope or the board; automatic reconnect and a
+production stop witness are not provided. The isolated
 `RawFramePipelineV2` can hold a single borrowed frame and return backpressure
 while its destination slot is pinned; it cannot stop an ADC, make upstream
 buffers infinite or prove lossless reception. `RawSegmentStoreV2` copies one

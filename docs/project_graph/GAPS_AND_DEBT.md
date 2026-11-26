@@ -1,5 +1,12 @@
 # What this project does NOT have
 
+> **Historical audit, not a current inventory.** Acquisition and native
+> charting have evolved since this document was written. Read the
+> [current handoff](../ACQUISITION_HANDOFF_FA.md); confirm each item in
+> source before treating it as current. In particular, ENF2 remains
+> disconnected from the actual board and main Scope, and 3 MS/s without loss
+> is unproven.
+
 The honest other half of the map. Everything here is a known gap,
 recorded on purpose so that nobody re-discovers it as if it were news
 and nobody assumes it is covered.

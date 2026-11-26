@@ -2,6 +2,11 @@
 
 This is a work-in-progress engineering record, not a release certification.
 
+**Do not confuse this older compatibility opt-in with the ENF2 raw engine:**
+these flags do not connect the actual board to ENF2, remove the legacy live
+pipeline, or establish 3 MS/s losslessness. For the latest board log and
+integration status, see [the acquisition handoff](ACQUISITION_HANDOFF_FA.md).
+
 ## Experimental planar-backed live path (not release-ready)
 
 Set `OCSFFT_PLANAR_LIVE=1` before launching Scope to opt in. In PowerShell:

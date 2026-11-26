@@ -1,0 +1,150 @@
+OcsFFT — R24: دستور معماری — نرم‌افزار و firmware هرگز گلوگاه نباشند؛ فقط transceiver
+نویسنده: Claude (review و گزارش؛ هیچ کدی تغییر نکرده) · تاریخ: ۲۰۲۶-۱۱-۲۶ · برنچ: arena/66498cf5-projech-ocsfft (آخرین commit بررسی‌شده 7fe8d3a، ۲۶ نوامبر ۰۹:۴۵؛ لاگ و سندها تا ۱۳:۰۹) · جایگزین R21 تا R23. مخاطب: agent پیاده‌ساز. لحن این سند دستوری است: «باید» یعنی الزام با تست پذیرش، «ممنوع» یعنی نباید در کد بماند.
+برچسب‌ها: [لاگ] از اعداد لاگ · [سند/کد] از سندها و کد خود پروژه · [برآورد] محاسبه‌ی من · [فرضیه] نیاز به آزمایش · [نامعلوم] بررسی نشده. چیزی build یا اجرا نشده. اگر با موردی مخالفی، دلیل و داده‌ات را بنویس؛ سکوت یعنی قبول.
+۰. هدف مالک (قانون اصلی)
+نرم‌افزار (host) و firmware برد باید از ۱ Hz تا چند ۱۰ GS/s را پشتیبانی کنند، و تنها محدودیت transceiver (لینک بین سخت‌افزار و نرم‌افزار) و در سطح بالاتر پهنای باند RAM/PCIe و توان CPU همان سیستم باشد. اگر CPU ضعیف‌تر است، فقط «تأخیر نمایش» و «وضوح نمایش» می‌تواند افت کند؛ ingest و ضبط هرگز نباید داده‌ای را بی‌صدا از دست بدهند.
+۱. جواب سؤال مالک: آیا agent معماری را اصلاح کرده؟
+نه. فقط اجزای اولیه ساخته شده و بقیه تشخیص‌های firmware است. خلاصه‌ی ۱۴ commit بعد از R23 (۰۷:۱۲–۰۹:۴۵): تشخیص و guard برای MDMA در firmware، ماتریس آزمون چندنرخی، حذف ضبط عمیق خودکار (opt-in)، کاهش allocation در GapLedger، و بازبینی R23. هیچ‌کدام معماری را عوض نمی‌کنند.
+الزام
+وضعیت فعلی
+شواهد
+شمارنده‌ی نمونه‌ی دقیق در هدر فریم
+نیست. ایندکس از timestamp ۱ MHz تخمین زده می‌شود
+Planar index estimated در ۰.۱۷ s اول هر ران ۳ MS/s؛ index=estimated [لاگ + سند]
+داده‌ی خام int در تمام مسیر
+نیست. double (۸ بایت) در ring، staging، mirror و ضبط
+«needs 48.0 MB/s» برای ۶ M نمونه/s [لاگ]
+مسیر planar مسیر پیش‌فرض باشد
+نیست. فقط با OCSFFT_PLANAR_LIVE=1؛ سند خودش «not release-ready» می‌گوید
+PLANAR_ACQUISITION_READINESS.md
+ingest بدون کار per-sample
+نیست. bridge هر نمونه را روی callback دریافت تبدیل می‌کند
+همان سند
+مصرف‌کننده‌ها cursor-based و skip هم‌زمان
+نیمه (store و snapshot هست، مسیر قدیمی هنوز تغذیه می‌شود)
+سند planar
+firmware بدون کپی CPU در مسیر داده
+نیست. MDMA «unavailable»، کپی با CPU
+§۲
+transport مستقل از نوع لینک
+نیست. فقط UDP؛ TCP/USB3 وجود ندارد
+ADC_3MS_REPORT…FOLLOWUP.md
+ظرفیت نرم‌افزار ≥ ظرفیت لینک
+نیست. ~۱۳ MS/s مجموع (برآورد) در برابر نیاز ۳۰۰ MS/s تا ۲ GS/s
+§۲
+۲. شواهد جدید که فرضیه‌ی «برد هیچ‌وقت گم نمی‌کند» را رد می‌کند
+در ران ۱۲:۳۳ (۱ MS/s و ۳ MS/s، ۲ کانال، ۸ بیت RAW) [سند + لاگ]:
+• ۱ MS/s: produced=sent=15,660,097، dma_overrun=0، بدون gap. سالم.
+• ۳ MS/s: produced=188,004,903، sent=151,356,296، dma_overrun=36,648,607 (~۱۹.۵٪ تولید)، adc_stage_high_water=1,047,648 از ظرفیت 1,048,576 (بافر SDRAM برد پر شد). UDP: dseq=0، qdrop=0، rxerr=0 — این بار افت در خود برد بود، نه شبکه.
+• MDMA_MODE=2 (unavailable)؛ ADC_STAGE_MDMA اصلاً ظاهر نشد. CPU برد وقت می‌گذارد: ADC_STAGE_COPY mean 316.5 µs/call، ADC_STATUS_POLL 647.6 µs، STREAM_SEND 129.9 µs (قبلاً 74–82 µs؛ این‌ها ممکن است تو در تو باشند و جمع نمی‌شوند).
+• ماسک MDMA_CFG_CH1=0x00003FD0: priority، increment/size، alignment، burst هم‌زمان نامعتبر؛ agent حدس می‌زند کانال‌ها/handleها با Cube هماهنگ نیستند؛ تأیید نشده.
+• نتیجه: حدود ۳ MS/s × ۲ کانال (۶ MB/s فقط!) CPU برد را اشباع می‌کند. این گلوگاه firmware است، نه لینک. حجم ۶ MB/s برای ETH ۱۰۰ Mbit و DMA بسیار کم است؛ مشکل طراحی مسیر داده در برد است.
+ظرفیت‌های فعلی host روی همین PC [برآورد از لاگ‌های R23]:
+مرحله
+ظرفیت فعلی
+نیاز ۱۰۰ MS/s × ۳
+نیاز ۱ GS/s × ۲
+drain/پردازش (دو کانال)
+~۱۳ MS/s مجموع (pull ÷ duty = ۶.۷ M/ch)
+~۲۳× کم
+~۱۵۰× کم
+ingest (parse+emit، یک thread)
+~۶۰ MS/s مجموع (۸۰۰ نمونه / ۱۳ µs)
+~۵× کم
+~۳۰× کم
+ضبط
+double ۸ B: ۴۸ MB/s در ۳ MS/s×۲
+۲.۴ GB/s
+۱۶ GB/s (غیرممکن)
+firmware برد
+~۲–۳ MS/s/ch بدون افت (CPU copy)
+— (ADC داخلی اصلاً در این رده نیست)
+—
+۳. دستورها (Mandates)
+هر دستور یک تست پذیرش دارد. دستور ۱ تا ۵ شرط ادامه‌ی هر کار دیگر است.
+M1 — مدل ظرفیت و self-benchmark. باید در هر شروع برنامه یک benchmark ۲–۳ ثانیه‌ای (با SyntheticCounterDevice در سرعت حافظه) هزینه‌ی هر مرحله را بر حسب GB/s اندازه بگیرد و یک خط CAPACITY بنویسد: ingest، store، reducer، recorder، display؛ و اگر ظرفیت هر مرحله‌ای کمتر از 1.5 × ظرفیت لینک انتخاب‌شده باشد، اخطار صریح بدهد و فقط «وضوح نمایش» را کاهش دهد، نه ingest را. تست: روی CPU ضعیف و قوی، خط CAPACITY با اندازه‌گیری مستقل ±۲۰٪ بخواند.
+M2 — شمارنده‌ی نمونه‌ی دقیق G0 (u64) در هدر هر فریم، و فریم گروهی. همه‌ی کانال‌های یک فریم G0/count یکسان دارند. firmware شمارنده را از ISR تایمر/DMA می‌گیرد، نه از timestamp. ممنوع: تخمین ایندکس از زمان. تست: SyntheticCounterDevice که مقدار هر نمونه رمز G و کانال است؛ هر گم‌شدگی/تکرار/ناهم‌ترازی در خروجی هر consumer دیده شود.
+M3 — فقط داده‌ی خام int8/int16 در مسیر داغ. حافظه‌ی unmanaged (NativeMemory.AlignedAlloc، ۶۴ B)، segment حدود ۲ MB، plane برای هر کانال. ممنوع: double[] در ring، staging، mirror، recorder. تبدیل به volt فقط برای پنجره‌ی دیده‌شده و هنگام خواندن. تست: heap profiler: ۰ allocation/s و ۰ GC gen2 در حالت پایدار.
+M4 — ingest صفر کار per-sample. مسیر دریافت فقط هدر را بخواند و بلوک را در segment بنویسد (zero-copy: PCIe scatter-gather، USB3 چند transfer هم‌زمان، یا socket با بافر بزرگ). ممنوع: parse یا تبدیل هر نمونه. هزینه‌ی ingest مستقل از تعداد نمونه، فقط تابع تعداد فریم. تست: هزینه‌ی هر فریم ثابت وقتی اندازه‌ی فریم ۴× شود.
+M5 — یک مسیر، نه دو. PlanarAcquisitionStore باید تنها مسیر شود. فلگ‌های OCSFFT_PLANAR_LIVE/DIRECT و مسیر قدیمی (DeviceStreamSource ring، StreamPump staging، drain، mirror double) باید حذف شوند. ممنوع: نگه داشتن مسیر قدیمی «برای مقایسه» بعد از پایان gate. تست: grep نشان دهد DeviceStreamSource و staging دیگر در مسیر داده نیستند.
+M6 — reducerهای همیشه‌روشن با SIMD و مقیاس با هسته‌ها. سطح ۱: بلوک ۶۴ نمونه min/max/sum/sumsq؛ سطوح بالاتر ×۱۶. SimdEnvelopePyramid و AcqKernel تعمیم یابند (int خام، sum/sumsq). reducer هر segment بلافاصله بعد از نوشتن (هنگامی که هنوز در L2/L3 است) اجرا شود: هر بایت حداکثر یک‌بار از DRAM خوانده شود (ترافیک حافظه ≈ ۲× لینک). تقسیم کار بین هسته‌ها بر اساس segment. تست: ≥ ۸ GB/s روی هر هسته؛ مقیاس خطی تا ≥ ۸۰٪ کارایی روی ۱→۸ هسته.
+M7 — مصرف‌کننده‌ها با cursor، time-box و skip هم‌زمان. Display، Measurements، FFT، Math/XY، Trigger هرکدام cursor و بودجه‌ی زمانی خودشان را دارند؛ عقب بیفتند، cursor همه‌ی کانال‌های وابسته را با هم جلو می‌برد و skipped_ranges می‌شمارد. ممنوع: صف نامحدود، staging رشدکننده، lockstep wait، epoch به‌ازای hole. حفره = رکورد gap با طول دقیق در محور G. تست: consumer را ۵ s متوقف کن؛ ingest و ضبط بدون افت، drawSpread=0.
+M8 — نمایش O(pixel)، اندازه‌گیری O(blocks). رندر از pyramid ستون پیکسل می‌گیرد؛ mean/rms/pk-pk از block stats؛ frequency/duty فقط روی پنجره‌ی دیده‌شده یا ≤ ۳۰ Hz. RunningMeasurements.AddSample از مسیر ingest حذف شود. تست: هزینه‌ی فریم رندر با نرخ ورودی تغییر نکند (۱ kS/s تا ۱ GS/s).
+M9 — transport پشت یک اینترفیس. IFrameSource با adapterهای UDP، UDP+NACK، TCP، USB3، PCIe، فایل و شبیه‌ساز؛ همه همان فریم v2 و ledger را بدهند. باید هر adapter delivered، gap و retention گزارش کند. TCP فقط با پروتکل negotiated و framing صریح (ببین ADC_3MS_REPORT…FOLLOWUP.md §TCP). تست: هر adapter روی CounterSource در ۳ و ۱۰ MS/s: صفر افت یا افت صریح در ledger.
+M10 — firmware: مسیر داده بدون CPU. باید ADC → DMA → MDMA → SDRAM stage → ETH DMA بدون کپی CPU باشد؛ pbuf با PBUF_REF از SDRAM؛ پول‌کردن ADC و ارسال نباید هم‌زمان یک حلقه‌ی CPU باشند. MDMA مشکل پیکربندی را حل کند (MDMA_MODE=1). بافر SDRAM را برای بدترین stall سنجیده و در ledger گزارش کند. ممنوع: ADC_STAGE_COPY با CPU در نرخ‌های بالا. تست: ۳ MS/s × ۲ ساعت‌ها با dma_overrun=0؛ سپس نرخ را بالا ببر تا لینک اشباع شود؛ گلوگاه باید STREAM_SEND/لینک باشد نه CPU.
+M11 — شروع بدون سرما. ثانیه‌ی اول باید برابر حالت پایدار باشد. باید: TieredPGO=false، TieredCompilationQuickJitForLoops=false، [MethodImpl(AggressiveOptimization)] روی kernelها، ReadyToRun برای مسیر داغ، pre-warm با داده‌ی سنتتیک قبل از START، حافظه‌ی store از قبل allocate، recorder قبل از START بچسبد. تست: ۱۰ ثانیه‌ی اول tp/duty/pull ≈ پایدار (±۱۵٪).
+M12 — ضبط خام. ENFDEEP3: کدهای خام + رکورد gap + G دقیق؛ نوشتن async ترتیبی (۱–۱۶ MB، NVMe)؛ اندازه‌ی نوشتن بر اساس لینک. تست: ۲ GB/s پایدار ۱ ساعت بدون عقب افتادن؛ فایل رمزنگاری‌شده با G دوباره‌خوانی کامل.
+M13 — observability صادق. خط LEDGER در هر ثانیه: produced · wire_delivered · wire_gap · ingested · recorded · record_gap · display_skipped(range,count) · consumer_lag. invariantها: I1 همه‌ی کانال‌های یک فریم G0/count یکسان؛ I2 Σcount+Σgap=ΔG؛ I3 cursor یکنواخت؛ I4 anchor کانال‌ها در یک پنجره برابر؛ I5 shadow compare reducer با fold خام = ۰ mismatch. حذف cap= و verdict= گمراه‌کننده؛ چاپ runtime/CPU/ProcessorCount در هر لاگ.
+M14 — حذف SciChart از راه‌اندازی. لاگ شروع هنوز licence و GPU engine آن را بالا می‌آورد و UI را ۱.۹ s freeze می‌کند؛ اگر اسکوپ از NativeScopeChart است، SciChart lazy یا حذف شود.
+۴. بودجه‌ی هزینه (هدف طراحی)
+نقطه‌ی کاری
+کانال
+جریان خام (۸/۱۶ بیت)
+لینک لازم
+بودجه روی مسیر اصلی
+۱ Hz – ۱ MS/s
+۱–۳
+≤ ۶ MB/s
+هر لینک
+مسیر عادی؛ تأخیر ثابت
+۱۰۰ MS/s
+۳
+۰.۳ / ۰.۶ GB/s
+USB3 / ۱۰GbE
+≤ ~۱ ns/نمونه کل مسیر تا reducer
+۱ GS/s
+۲
+۲ / ۴ GB/s
+PCIe Gen3 x4+
+≤ ~۰.۲۵ ns/نمونه/هسته (SIMD + DMA)
+۱۰ GS/s
+۱
+۱۰ GB/s (۸ بیت)
+PCIe Gen4 x8+
+reducer ≥ ۱۰ GB/s روی چند هسته؛ ترافیک RAM ≈ ۲۰ GB/s
+۲۰–۴۰ GS/s
+۱
+۲۰–۴۰ GB/s
+PCIe Gen4/5 x16
+محدودکننده = PCIe یا RAM؛ بالاتر از این decimation/peak-detect در FPGA و segmented memory
+
+
+
+
+
+مبنای ظرفیت لینک‌ها (تقریبی، از حافظه): USB 3.0 ≈ ۰.۴ GB/s، USB 3.2 Gen2 ≈ ۱ GB/s، PCIe 3.0 x4 ≈ ۳.۹، PCIe 4.0 x4 ≈ ۷.۹، PCIe 4.0 x16 ≈ ۳۱.۵ GB/s. پهنای باند RAM دسکتاپ دو کاناله چند ده GB/s است؛ اگر ترافیک RAM ≈ ۲× جریان خام از آن بالاتر برود، همان محدودیت قانونی «سیستم» است و باید در CAPACITY چاپ شود.
+۵. ساختارهای دقیق
+فریم v2 (روی هر لینک): magic/version، streamId، frameSeq (u64)، G0 (u64)، count، chanMask، format (bits، signed، packed/planar)، rate num/den، rateEpochId، flags (gap/overrun/trigger-hint)، CRC اختیاری. کانال‌ها در یک فریم هم‌تراز.
+Store: segmentهای ثابت از pool unmanaged؛ یک نویسنده، چند خواننده؛ publish با Volatile؛ هر segment pin count دارد (consumer یا recorder)؛ segment pin‌نشده قدیمی‌ترین قابل overwrite است و ledger ثبت می‌کند. pyramid کنار هر segment.
+محور زمان: t = t0 + G·den/num در هر rate-epoch؛ rate-epoch فقط با تغییر نرخ ساخته شود. deskew کانال‌ها یک offset کسری ثابت هنگام خواندن.
+Threading: thread ingest (به‌ازای هر queue/endpoint) فقط append؛ pool reducer روی segmentها (affinity)؛ thread مجزای recorder؛ consumerها روی pool با اولویت پایین؛ UI فقط ستون‌های آماده را می‌گیرد. ممنوع: lock در مسیر داغ.
+سیاست overload: ingest و recorder هرگز بلوک یا حذف بی‌صدا ندارند؛ اگر دیسک کند است backlog محدود در store و بعد gap صریح و هشدار؛ consumer کند فقط skip.
+۶. بازتعریف وضعیت‌های فعلی (دسته‌بندی نتیجه)
+• سقف ~۶.۷ MS/s/ch در drain: نتیجه‌ی مسیر قدیمی با کپی‌های double. در M5 حذف می‌شود، تعمیر نمی‌شود.
+• ۵ ثانیه‌ی اول کند: فرضیه‌ی tiered JIT (در csproj هیچ تنظیم Tiered/ReadyToRun نیست) — M11. آزمایش بی‌کد: متغیرهای DOTNET_TieredPGO=0، DOTNET_TC_QuickJitForLoops=0، DOTNET_TieredCompilation=0.
+• افت NIC میزبان: ReceivedDiscardedPackets +۲۶۵ = dseq skip ۲۶۵ (ران قبل ۶۴۱ = ۶۴۱) [لاگ]. تنظیمات: Receive Buffers حداکثر، EEE/Green خاموش، Interrupt Moderation خاموش/Low، Flow Control Rx&Tx، High Performance. این همبستگی است نه اثبات.
+• افت برد: بخش M10 — با اولویت بالاتر از TCP، چون TCP افت داخل برد را حذف نمی‌کند.
+• TCP/UDP: بعد از M2 و M9 تصمیم‌گیری شود، با آزمایش A/B روی برد واقعی در ۳، ۶ و ۱۰ MS/s: نمونه‌ی گم‌شده، بزرگ‌ترین stall، پهنای باند، CPU برد.
+• ADC داخلی STM32H743: سقف نرخ نمونه‌برداری داخلی در رده‌ی چند MS/s است (از حافظه، با datasheet چک کن). برای ۱۰۰ MS/s به بالا front-end جدید (ADC خارجی + FPGA) لازم است و لینکش transceiver است؛ نرم‌افزار و قرارداد فریم باید همین امروز آماده‌ی آن باشند.
+۷. ترتیب اجرا و gate‌ها
+1.  P0 (بدون کد): آزمایش JIT، تنظیم NIC، OCSFFT_DRAIN_PROFILE=1، ران planar-off، چاپ runtime در لاگ. Gate: هر آزمایش ۳ ران تکرارپذیر.
+2.  P1 — M2 + M9 (قرارداد): فریم v2 با G0 و adapter UDP؛ CounterSource. Gate: ۳ MS/s × ۲، ۱۰ دقیقه، ledger بسته (produced = delivered + gap).
+3.  P2 — M10 (firmware): MDMA درست، کپی CPU حذف. Gate: ۳ MS/s × ۲ ساعت، dma_overrun=0؛ سپس رشد نرخ تا اشباع لینک.
+4.  P3 — M3 + M4 + M5: مسیر planar تنها مسیر، داده‌ی خام int، ingest بلوکی، حذف مسیر قدیمی. Gate: ۰ allocation، lock=0، ۳ MS/s duty < ۰.۱۰.
+5.  P4 — M6 + M7 + M8: reducer SIMD، consumerهای cursor، نمایش و measurement O(pixel/blocks). Gate: ۱۰۰ MS/s × ۳ سنتتیک بدون افت، تأخیر نمایش ≤ ۲۰۰ ms.
+6.  P5 — M11 + M12 + M13 + M14. Gate: ثانیه‌ی اول = پایدار؛ ضبط ۲ GB/s یک ساعت؛ LEDGER بدون نقض I1–I5.
+7.  P6 — ۱ GS/s × ۲ سنتتیک سپس transport سخت‌افزاری (PCIe/USB3) و FPGA reducer.
+تعریف «تمام»: روی SyntheticCounterDevice در ۱۰ GS/s معادل (سرعت حافظه) و همه‌ی تعداد کانال‌ها، ingest، store و reducer بدون افت و با ledger بسته کار کنند؛ و خط CAPACITY نشان دهد ظرفیت نرم‌افزار ≥ ۱.۵× لینک انتخاب‌شده است.
+۸. سؤال‌ها از agent (نظر مستقل؛ مخالفت را با داده بنویس)
+1.  مسیر داده‌ی برد (ADC→SDRAM→ETH) را بدون کپی CPU طراحی کن؛ چرا MDMA_MODE=2؟ سهم ADC_STAGE_COPY در ۳۱۶ µs از کجاست؟
+2.  شمارنده‌ی نمونه‌ی دقیق در تمام حالت‌های ADC (تایمر مجزا، aggregate، RAW/SUM) ممکن است؟ هزینه؟
+3.  نتیجه‌ی آزمایش JIT و NIC؟ بهبود ۴× host از .NET 10 است یا planar؟
+4.  SimdEnvelopePyramid و AcqKernel در مسیر live مصرف می‌شوند؟ سرعتشان چند GB/s؟
+5.  کدام بخش‌های این سند ضعیف یا اشتباه‌اند؟ مخصوصاً بودجه‌ی ns/نمونه و فرض «هر بایت یک‌بار از DRAM».
+6.  پیشنهاد جایگزین برای UDP/TCP/NACK با اندازه‌گیری روی برد.
+7.  با چند هسته و چه حافظه‌ای می‌شود ۱ GS/s × ۲ را روی PC فعلی (مدل CPU را چاپ کن) تضمین کرد؟
+۹. محدودیت‌های این سند
+• چیزی build یا اجرا نشده؛ اعداد از لاگ‌ها، سندها و کد خود پروژه‌اند و برآوردها علامت‌گذاری شده‌اند.
+• نخواندم: EnfDevice.ReliableUdp.cs، firmware lwIP، DrainStageProfiler، SimdEnvelopePyramid، AcqKernel و NativeScopeChart جدید.
+• نرخ‌های ۱۰۰ MS/s تا چند ۱۰ GS/s و ظرفیت لینک‌ها برآورد طراحی‌اند، نه اندازه‌گیری.
+• ظرفیت ۱۳ MS/s و ۶۰ MS/s (ingest) برآورد از R23 است؛ مدل CPU این PC بررسی نشد.

@@ -6,7 +6,7 @@ composition for 8- and 16-bit codes, including two and three channels. It waits 
 the window's actual tick method and checks that pixel data reaches the stub
 native chart. It also checks menu wiring and explicit new-file opt-in guards.
 It is not a WPF or Windows build, render fidelity test, hardware session, or
-capacity benchmark. It creates no recording file.
+capacity benchmark. The quick probe creates temporary recording files and deletes them afterward; it does not use the user's recordings.
 
 Run using `--dotnet`, `--csc` and `--runtime-dir` paths to a .NET Core 3.1 SDK
 and runtime. `tools/NativeRawDisplayProbe` and `tools/NativeEnvelopeGapProbe`
@@ -59,10 +59,10 @@ A gated stop test holds a display query open and verifies that Stop waits for
 it before disposing the acquisition and reducer. This tests lifecycle ordering
 with stubs, not a Windows dispatcher or real rendering.
 
-The experimental view also provides a bounded recent CH0 rising-zero trigger,
+The experimental view also provides a configurable bounded software edge trigger,
 zero-edge phase estimate, numeric raw-code A/B cursor readouts, and CH0±CH1
-curve over the final 1024 samples. These are deliberately limited: trigger
-search is only 1024 contiguous samples near the view center; numeric cursors
+curve over the final 1024 samples. These are deliberately limited: the display
+trigger searches 1024–65536 contiguous samples at the chosen position; numeric cursors
 have no draggable lines and do not check intervening gaps; math does not cover
 the entire visible history; phase requires stable complete cycles. The tests
 exercise fake-WPF wiring, not real render fidelity or real hardware.
@@ -77,8 +77,8 @@ copy after the native-store handoff; the native-store copy remains.
 
 The experimental workbench has a **Channels** selector for two or three
 channels, including local renderer load and a matching EN2N channel-mask
-request. CH2 is rendered only in time mode; XY, phase, trigger and math use
-CH0/CH1. The bundled synthetic TCP peer accepts only two channels. The load
+request. CH2 is rendered only in time mode; the configurable edge trigger can
+select CH0, CH1 or CH2, whereas XY, phase and math use CH0/CH1. The bundled synthetic TCP peer accepts only two channels. The load
 probe includes a roughly 10-second, three-channel 100 MS/s/channel synthetic
 run and an ingest-to-fake-chart grid-lag proxy. The proxy divides sampled G
 lag by the requested rate; polling delay, pacing debt and skipped data limit
