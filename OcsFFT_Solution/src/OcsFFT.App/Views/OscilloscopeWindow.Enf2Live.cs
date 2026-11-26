@@ -37,13 +37,19 @@ namespace Enf.OcsFFT.App.Views
         private long _enf2LastLedgerTicks;
         private ulong _enf2LastLedgerData;
 
-        // No env var gate — ENF2 live is the default for rolling runs.
-        // Synthetic is the default path (no board, no flag, no cmd) so
-        // the UI never blocks on a TCP handshake. Board TCP is strictly
-        // opt-in via OCSFFT_ENF2_TCP=1 — it runs on the UI thread with a
-        // short timeout, and any failure falls back to synthetic.
-        // This avoids the 1.6s UI freeze seen in Report2.txt (800 ms
-        // ConnectTcp on the UI thread + socket unobserved exception).
+        // R24 — UDP is the default board path. ENF2 synthetic is now
+        // strictly opt-in via the Simulator toggle (no env var). This
+        // follows the Claude debug report: synthetic always succeeding
+        // blocked the legacy board border since 7be9cfb, and firmware
+        // has no EN2N listener yet, so TCP=1 only froze the UI.
+        // When _enf2SimulatorEnabled is false (default), TryBuildEnf2Live
+        // immediately returns false and the legacy UDP board path runs.
+        private bool IsEnf2SimulatorEnabled
+        {
+            get { return _enf2SimulatorEnabled; }
+        }
+        private bool _enf2SimulatorEnabled = false; // default OFF — board first
+
         private static bool Enf2TcpExplicitlyRequested
         {
             get { return string.Equals(Environment.GetEnvironmentVariable("OCSFFT_ENF2_TCP"), "1", StringComparison.Ordinal); }
@@ -51,10 +57,9 @@ namespace Enf.OcsFFT.App.Views
 
         private static bool ShouldTryBoardTcp()
         {
-            // Strict opt-in only. Opportunistic UsableDevice probe caused
-            // UI freeze (1631 ms) and unobserved socket exceptions in
-            // Report2.txt — synthetic already proves the V2 pipeline at
-            // 10 GS/s/ch without a board.
+            // Kept for explicit TCP testing via env var, but synthetic
+            // itself is now gated by _enf2SimulatorEnabled, so this is
+            // only consulted when simulator is on.
             return Enf2TcpExplicitlyRequested;
         }
 
@@ -87,8 +92,13 @@ namespace Enf.OcsFFT.App.Views
         private bool TryBuildEnf2Live(out string error, bool forTriggered)
         {
             error = null;
-            // ENF2 live is now default — no flag. Triggered still falls back
-            // to legacy (future: wire RawStreamingTriggerV2 for triggered).
+            // Simulator gate — when OFF (default), the legacy UDP board path is the only live path.
+            // This restores the pre-7be9cfb behavior that the Claude report flagged as broken.
+            if (!IsEnf2SimulatorEnabled)
+            {
+                error = null;
+                return false;
+            }
             if (forTriggered)
             {
                 error = null; // signal “not applicable, try legacy”

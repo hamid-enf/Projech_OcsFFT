@@ -6297,11 +6297,11 @@ namespace Enf.OcsFFT.App.Views
                     _running = true;
                     _triggerMode = false;
                     Log.Info(string.Format(System.Globalization.CultureInfo.InvariantCulture,
-                        "ENF2 live run start: {0:F2} MS/s/ch · mask=0x{1:X} · store {2}×{3} — block path, 0-alloc ingest, LEDGER + pyramid active (default, no flag).",
+                        "ENF2 SYNTHETIC run start: {0:F2} MS/s/ch · mask=0x{1:X} · store {2}×{3} — SYNTHETIC simulator (board UDP path bypassed).",
                         _activeSampleRate/1000000.0, _enf2Descriptor.Request.ChannelMask, s.Store.SegmentCount, s.Store.SegmentCapacityBytes));
                     if (ConfigHint != null)
                         ConfigHint.Text = string.Format(System.Globalization.CultureInfo.InvariantCulture,
-                            "ENF2 live (default): {0:F2} MS/s/ch — block path, ledger + pyramid active (no flag, no cmd).",
+                            "ENF2 SYNTHETIC (simulator): {0:F2} MS/s/ch — SYNTHETIC — board UDP bypassed.",
                             _activeSampleRate/1000000.0);
                     _fps.Reset();
                     _runStartTicks = MonoClock.Ticks;
@@ -10635,9 +10635,10 @@ namespace Enf.OcsFFT.App.Views
                 return false;
             }
             _enabledCount = 0;
-            // R24 100% — ENF2 live is now DEFAULT (no env var, no cmd).
-            // Rolling tries the block V2 path first (int raw, zero per-sample, ledger);
-            // legacy is fallback only when V2 is not applicable (triggered) or refuses.
+            // R24 — UDP board is default. ENF2 synthetic is opt-in only via Simulator toggle (no env var).
+            // When _enf2SimulatorEnabled is OFF (default) TryBuildEnf2Live returns false immediately
+            // and the legacy UDP board path below runs. This restores pre-7be9cfb board connectivity
+            // that was blocked because synthetic always succeeded.
             {
                 string enf2Error;
                 if (TryBuildEnf2Live(out enf2Error, forTriggered))
