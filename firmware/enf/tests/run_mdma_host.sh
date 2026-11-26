@@ -28,6 +28,22 @@ if "$CC" -std=c99 -O2 -DENF_ADC_STAGE_USE_MDMA -Istubs -I.. -I../../../libs/FFT_
     echo 'FAIL MDMA enabled with no explicit ownership mapping'; exit 1
 fi
 grep -q 'ADC stage MDMA requires three explicit' build/test_mdma_missing_map.log
+# Every incomplete assignment must also fail, even if the feature flag has
+# value zero: the contract uses defined(), not the numeric value of the flag.
+for flags in \
+    '-DENF_ADC_STAGE_USE_MDMA=0' \
+    '-DENF_ADC_STAGE_USE_MDMA -DENF_ADC_MDMA_HANDLE_CH1=fake_stage_handle1' \
+    '-DENF_ADC_STAGE_USE_MDMA -DENF_ADC_MDMA_HANDLE_CH1=fake_stage_handle1 -DENF_ADC_MDMA_HANDLE_CH2=fake_stage_handle2' \
+    '-DENF_ADC_STAGE_USE_MDMA -DENF_ADC_MDMA_HANDLE_CH1=fake_stage_handle1 -DENF_ADC_MDMA_HANDLE_CH3=fake_stage_handle3' \
+    '-DENF_ADC_STAGE_USE_MDMA -DENF_ADC_MDMA_HANDLE_CH2=fake_stage_handle2 -DENF_ADC_MDMA_HANDLE_CH3=fake_stage_handle3'; do
+    # shellcheck disable=SC2086
+    if "$CC" -std=c99 -O2 $flags -Istubs -I.. -I../../../libs/FFT_lib/include \
+        -c ../enf_stm32_port.c -o build/test_mdma_incomplete.o 2>build/test_mdma_incomplete.log; then
+        echo "FAIL MDMA accepted incomplete mapping: $flags"; exit 1
+    fi
+    grep -q 'ADC stage MDMA requires three explicit' build/test_mdma_incomplete.log
+done
+echo 'MDMA incomplete mappings and defined-to-zero flag rejected'
 "$CC" -std=c99 -Wall -Wextra -Werror -O2 -Istubs -I.. -I../../../libs/FFT_lib/include \
     -c ../enf_stm32_port.c -o build/test_mdma_compiled_out.o
 echo 'MDMA compiled-out works; missing explicit mapping rejected'
