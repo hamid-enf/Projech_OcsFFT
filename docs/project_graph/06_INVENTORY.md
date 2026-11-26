@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (126 files, 143,562 lines)
+### OcsFFT.App (126 files, 143,590 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -60,7 +60,7 @@ here it is not tracked by git.
 | OcsFFT.App/Services/FirewallGate.cs | 252 | FirewallGate |
 | OcsFFT.App/Services/FirewallHelper.cs | 102 | FirewallHelper |
 | OcsFFT.App/Services/HardwareSweepRunner.cs | 207 | HardwareSweepCapture, HardwareSweepRunner |
-| OcsFFT.App/Services/ScopeTapHub.cs | 1,967 | LiveFftChannelSnapshot, LiveFftConfig, ScopeTapChannel, ScopeTapHub, ScopeTapLockReport, ScopeTapProducer, ... |
+| OcsFFT.App/Services/ScopeTapHub.cs | 1,970 | LiveFftChannelSnapshot, LiveFftConfig, ScopeTapChannel, ScopeTapHub, ScopeTapLockReport, ScopeTapProducer, ... |
 | OcsFFT.App/Services/SequenceWire.cs | 142 | SequenceWire, SequenceWireHost |
 | OcsFFT.App/Services/SerialService.cs | 441 | ConnectionState, SerialService |
 | OcsFFT.App/Services/SerialTapHub.cs | 65 | SerialTapHub |
@@ -90,9 +90,9 @@ here it is not tracked by git.
 | OcsFFT.App/Views/DspLabWindow.xaml.cs | 2,786 | DspLabWindow |
 | OcsFFT.App/Views/EresWindow.xaml.cs | 256 | EresWindow |
 | OcsFFT.App/Views/EyeJitterWindow.xaml.cs | 981 | EyeJitterWindow |
-| OcsFFT.App/Views/FftAnalyzerWindow.LiveSync.cs | 309 | FftAnalyzerWindow |
+| OcsFFT.App/Views/FftAnalyzerWindow.LiveSync.cs | 327 | FftAnalyzerWindow |
 | OcsFFT.App/Views/FftAnalyzerWindow.NativeSpectrum.cs | 46 | FftAnalyzerWindow |
-| OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs | 6,916 | FftAnalyzerWindow |
+| OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs | 6,920 | FftAnalyzerWindow |
 | OcsFFT.App/Views/FilterDesignerWindow.xaml.cs | 302 | FilterDesignerWindow |
 | OcsFFT.App/Views/FraAnalyzerWindow.xaml.cs | 353 | FraAnalyzerWindow |
 | OcsFFT.App/Views/ImpedanceAnalyzerWindow.xaml.cs | 517 | ImpedanceAnalyzerWindow |
@@ -137,7 +137,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/SignalLabWindow.NativeTime.cs | 76 | SignalLabWindow |
 | OcsFFT.App/Views/SignalLabWindow.RecipePreview.cs | 210 | SignalLabWindow |
 | OcsFFT.App/Views/SignalLabWindow.xaml.cs | 5,276 | SignalLabWindow |
-| OcsFFT.App/Views/SpectrogramWindow.xaml.cs | 2,263 | SpectrogramWindow |
+| OcsFFT.App/Views/SpectrogramWindow.xaml.cs | 2,266 | SpectrogramWindow |
 | OcsFFT.App/Views/TerminalView.xaml.cs | 596 | TerminalView |
 | OcsFFT.App/Views/TestSequenceWindow.xaml.cs | 449 | TestSequenceWindow |
 | OcsFFT.App/Views/WelchPsdWindow.xaml.cs | 272 | WelchPsdWindow |

@@ -189,9 +189,12 @@ namespace Enf.OcsFFT.App.Views
                     needReanalyze = true;
                 }
 
-                int targetChIdx = (cfg.ComputeCh1 && cfg.ComputeCh2)
+                int targetChIdx = (cfg.ComputeCh1 && cfg.ComputeCh2 && cfg.ComputeCh3)
+                    ? Enf.OcsFFT.Core.Channels.ChannelCatalog.AnalogInputCount+1
+                    : (cfg.ComputeCh1 && cfg.ComputeCh2)
                     ? Enf.OcsFFT.Core.Channels.ChannelCatalog.AnalogInputCount
-                    : (cfg.ComputeCh2 && !cfg.ComputeCh1 ? 1 : 0);
+                    : (cfg.ComputeCh3 && !cfg.ComputeCh1 && !cfg.ComputeCh2 ? 2
+                    : (cfg.ComputeCh2 && !cfg.ComputeCh1 ? 1 : 0));
                 if (LiveChannelCombo != null
                     && targetChIdx >= 0 && targetChIdx < LiveChannelCombo.Items.Count
                     && LiveChannelCombo.SelectedIndex != targetChIdx)
@@ -269,20 +272,35 @@ namespace Enf.OcsFFT.App.Views
                 c.KaiserBeta = beta;
                 c.GaussianSigma = sigma;
                 c.ActiveChannel = activeCh;
-                if (activeCh >= Enf.OcsFFT.Core.Channels.ChannelCatalog.AnalogInputCount)
+                if (activeCh == Enf.OcsFFT.Core.Channels.ChannelCatalog.AnalogInputCount + 1)
                 {
                     c.ComputeCh1 = true;
                     c.ComputeCh2 = true;
+                    c.ComputeCh3 = true;
+                }
+                else if (activeCh >= Enf.OcsFFT.Core.Channels.ChannelCatalog.AnalogInputCount)
+                {
+                    c.ComputeCh1 = true;
+                    c.ComputeCh2 = true;
+                    c.ComputeCh3 = false;
                 }
                 else if (activeCh == 0)
                 {
                     c.ComputeCh1 = true;
                     c.ComputeCh2 = false;
+                    c.ComputeCh3 = false;
                 }
                 else if (activeCh == 1)
                 {
                     c.ComputeCh1 = false;
                     c.ComputeCh2 = true;
+                    c.ComputeCh3 = false;
+                }
+                else if (activeCh == 2)
+                {
+                    c.ComputeCh1 = false;
+                    c.ComputeCh2 = false;
+                    c.ComputeCh3 = true;
                 }
                 return c;
             }, "fft-window");

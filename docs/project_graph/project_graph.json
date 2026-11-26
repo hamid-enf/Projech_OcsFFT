@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 927,
       "text_files": 917,
-      "lines": 489697,
+      "lines": 489725,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -244,7 +244,7 @@
       "label": "Repository root",
       "files": 48,
       "text_files": 35,
-      "lines": 46995,
+      "lines": 47277,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -306,7 +306,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 126,
-        "cs_lines": 143562,
+        "cs_lines": 143590,
         "xaml_files": 54,
         "xaml_lines": 21462,
         "namespaces": [
@@ -711,7 +711,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Services/ScopeTapHub.cs",
-            "lines": 1967,
+            "lines": 1970,
             "namespace": "Enf.OcsFFT.App.Services",
             "public_types": [
               "LiveFftChannelSnapshot",
@@ -968,7 +968,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/FftAnalyzerWindow.LiveSync.cs",
-            "lines": 309,
+            "lines": 327,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "FftAnalyzerWindow"
@@ -984,7 +984,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs",
-            "lines": 6916,
+            "lines": 6920,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "FftAnalyzerWindow"
@@ -1348,7 +1348,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/SpectrogramWindow.xaml.cs",
-            "lines": 2263,
+            "lines": 2266,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "SpectrogramWindow"
@@ -12474,7 +12474,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 126,
-        "cs_lines": 143562,
+        "cs_lines": 143590,
         "lang_version": [
           "latest"
         ],
@@ -12839,7 +12839,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Services",
         "files": 11,
-        "lines": 4231,
+        "lines": 4234,
         "public_types": 25
       },
       {
@@ -12847,7 +12847,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 75,
-        "lines": 117234,
+        "lines": 117259,
         "public_types": 85
       },
       {
@@ -13965,5 +13965,5 @@
     "nodes": 158,
     "edges": 171
   },
-  "content_hash": "110e6c14f82ba25dcadcb2f2d4a1412288170f6ee00e5fdb0ff276c33f434c33"
+  "content_hash": "57fc0389e183eb6f39df83161b94b24c3ef68fca275fdc4e7ab2dbac93b818d8"
 }

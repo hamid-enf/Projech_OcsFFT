@@ -66,14 +66,17 @@ namespace Enf.OcsFFT.App.Views
         private bool _liveRunning;
         private int _liveChannel;
         private bool IsDualLive { get { return _liveChannel >= ChannelCatalog.AnalogInputCount; } }
+        private bool IsTripleLive { get { return ChannelCatalog.AnalogInputCount >=3 && _liveChannel == ChannelCatalog.AnalogInputCount+1; } }
+        private int LiveChannelCount { get { return IsTripleLive ? 3 : IsDualLive ? 2 : 1; } }
         private int PrimaryLiveChannel { get { return IsDualLive ? 0 : Math.Max(0, _liveChannel); } }
         private double[] _liveBlock;      // the newest snapshot (cloned — the worker reads it async)
         private double[] _liveBlockCh2;   // secondary CH2 snapshot when CH1 + CH2 is active
+        private double[] _liveBlockCh3;   // tertiary CH3 snapshot when CH1 + CH2 + CH3 is active (3ch 2026-11-26)
         private double[] _liveReadCh2;
         private double[] _liveShortCh2;
         private readonly double[][] _livePoolCh2 = new double[2][];
         private int _livePoolSlotCh2;
-        private readonly long[] _liveLastWritten = new long[2];
+        private readonly long[] _liveLastWritten = new long[3];
         private bool _liveHasFreshData;
         private SpectrumResult _lastMeasureCh2;
         // ---- R667 (B10): THE LIVE PATH'S PER-FRAME ALLOCATIONS -------
@@ -606,7 +609,8 @@ namespace Enf.OcsFFT.App.Views
                 LiveChannelCombo.Items.Add("CH" + (ch + 1).ToString(
                     CultureInfo.InvariantCulture));
             }
-            LiveChannelCombo.Items.Add("CH1 + CH2");
+            if (ChannelCatalog.AnalogInputCount >= 2) LiveChannelCombo.Items.Add("CH1 + CH2");
+            if (ChannelCatalog.AnalogInputCount >= 3) LiveChannelCombo.Items.Add("CH1 + CH2 + CH3");
             LiveChannelCombo.SelectedIndex = 0;
             Closed += delegate
             {
@@ -1076,7 +1080,7 @@ namespace Enf.OcsFFT.App.Views
             }
             ScopeTapRunHeader header = ScopeTapHub.Current;
             _liveChannel = Math.Max(0, LiveChannelCombo.SelectedIndex);
-            int requiredCh = IsDualLive ? 2 : (_liveChannel + 1);
+            int requiredCh = LiveChannelCount;
             if (!header.Running || header.Channels < requiredCh || header.SampleRateHz <= 0)
             {
                 HintText.Text = IsDualLive
@@ -1115,7 +1119,7 @@ namespace Enf.OcsFFT.App.Views
             _liveTimer.Start();
             if (!_syncingFromScopeHub)
                 PushAnalyzerConfigToScopeHub(true);
-            string chLabel = IsDualLive ? "CH1+CH2" : ("CH" + (PrimaryLiveChannel + 1).ToString(CultureInfo.InvariantCulture));
+            string chLabel = IsTripleLive ? "CH1+CH2+CH3" : IsDualLive ? "CH1+CH2" : ("CH" + (PrimaryLiveChannel + 1).ToString(CultureInfo.InvariantCulture));
             Log.Info("FFT live start " + chLabel
                 + " block=" + EffectiveLiveBlock().ToString(CultureInfo.InvariantCulture)
                 + " intervalMs=" + LiveIntervalMs(EffectiveLiveBlock(), header.SampleRateHz).ToString(CultureInfo.InvariantCulture)
@@ -1310,7 +1314,7 @@ namespace Enf.OcsFFT.App.Views
         {
             ScopeTapRunHeader header = ScopeTapHub.Current;
             string key;
-            int reqChannels = IsDualLive ? 2 : (PrimaryLiveChannel + 1);
+            int reqChannels = LiveChannelCount;
             if (!header.Running)
             {
                 key = "stopped";
@@ -1319,7 +1323,7 @@ namespace Enf.OcsFFT.App.Views
             else if (header.Channels < reqChannels)
             {
                 key = "nochannel";
-                LiveState(key, (IsDualLive ? "CH1 + CH2" : "CH" + (PrimaryLiveChannel + 1).ToString(CultureInfo.InvariantCulture))
+                LiveState(key, (IsTripleLive ? "CH1 + CH2 + CH3" : IsDualLive ? "CH1 + CH2" : "CH" + (PrimaryLiveChannel + 1).ToString(CultureInfo.InvariantCulture))
                     + " is not in the scope's current run (it streams " + header.Channels.ToString(CultureInfo.InvariantCulture)
                     + " channel(s) — the set is fixed at Run). Stop Live, pick a channel the run carries, or restart the scope's Run with all needed channels enabled.");
             }
@@ -1355,7 +1359,7 @@ namespace Enf.OcsFFT.App.Views
             _liveHasFreshData = false;
             ScopeTapRunHeader header = ScopeTapHub.Current;
             int pCh = PrimaryLiveChannel;
-            int reqChannels = IsDualLive ? 2 : (pCh + 1);
+            int reqChannels = IsTripleLive ? 3 : IsDualLive ? 2 : (pCh + 1);
             if (!header.Running || header.Channels < reqChannels) return;
             if (header.RunId != _liveSourceRunId || header.SampleRateHz != _liveSourceFs
                 || _liveChannel != _liveSourceChannel
@@ -1727,7 +1731,7 @@ namespace Enf.OcsFFT.App.Views
                     samples = liveSel;
                 }
 
-                if (IsDualLive && _liveBlockCh2 != null && _liveBlockCh2.Length >= 16)
+                if ((IsDualLive || IsTripleLive) && _liveBlockCh2 != null && _liveBlockCh2.Length >= 16)
                 {
                     double[] liveSel2 = SelectBlock(_liveBlockCh2);
                     if (liveSel2 == _liveBlockCh2)
@@ -1782,7 +1786,7 @@ namespace Enf.OcsFFT.App.Views
             string lastSourceKind = _loadedCapture != null ? "file" : "live";
             string lastSourceName = _loadedCapture != null
                 ? (_loadedFileName ?? "capture")
-                : (IsDualLive ? "live CH1 + CH2" : "live CH" + (PrimaryLiveChannel + 1).ToString(CultureInfo.InvariantCulture))
+                : (IsTripleLive ? "live CH1 + CH2 + CH3" : IsDualLive ? "live CH1 + CH2" : "live CH" + (PrimaryLiveChannel + 1).ToString(CultureInfo.InvariantCulture))
                   + " · " + (liveHeader.Mode ?? "?") + " · "
                   // GPT-F04 (the pair law): when a block exists the label
                   // rides its PAIRED rate (never a fresh hub read — the

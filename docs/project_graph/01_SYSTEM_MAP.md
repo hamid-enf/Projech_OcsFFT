@@ -46,7 +46,7 @@ experimental ENF2 path is not connected to the board or main Scope; see
 
 | Area | Tracked files | Lines | Largest extensions |
 |---|---:|---:|---|
-| Desktop solution (C# / WPF) | 927 | 489,697 | cs x846, xaml x61, csproj x7, enfcap x4 |
+| Desktop solution (C# / WPF) | 927 | 489,725 | cs x846, xaml x61, csproj x7, enfcap x4 |
 | Embedded firmware (C99) | 76 | 39,250 | c x29, h x22, ld x7, sh x6 |
 | FFTA DSP library (C99, first-party) | 141 | 27,449 | c x69, h x52, md x10, py x4 |
 | Vendored SDKs (CMSIS-DSP, CMSIS-Core, SciChart) | 808 | 490,603 | c x647, h x99, dll x33, xml x15 |
@@ -54,7 +54,7 @@ experimental ENF2 path is not connected to the board or main Scope; see
 | Python capture SDK | 5 | 1,544 | py x4, md x1 |
 | Engineering documentation | 438 | 115,433 | md x364, log x46, png x11, svg x5 |
 | Continuous integration | 1 | 283 | yml x1 |
-| Repository root | 48 | 46,995 | txt x31, zip x7, (none) x3, log x2 |
+| Repository root | 48 | 47,277 | txt x31, zip x7, (none) x3, log x2 |
 
 **Total tracked files: 4,183.**
 

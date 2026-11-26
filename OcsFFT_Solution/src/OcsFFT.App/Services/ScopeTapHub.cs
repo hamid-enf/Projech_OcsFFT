@@ -1765,6 +1765,7 @@ namespace Enf.OcsFFT.App.Services
             public bool RenderCharts = false;
             public bool ComputeCh1 = true;
             public bool ComputeCh2 = true;
+            public bool ComputeCh3 = true;
             public Enf.OcsFFT.Core.Fft.WindowKind Window = Enf.OcsFFT.Core.Fft.WindowKind.Hann;
             public int BlockSize = 4096;
             public Enf.OcsFFT.Core.Fft.InterpolationMethod Interpolation =
@@ -1788,6 +1789,7 @@ namespace Enf.OcsFFT.App.Services
                     RenderCharts = RenderCharts,
                     ComputeCh1 = ComputeCh1,
                     ComputeCh2 = ComputeCh2,
+                    ComputeCh3 = ComputeCh3,
                     Window = Window,
                     BlockSize = BlockSize,
                     Interpolation = Interpolation,
@@ -1843,7 +1845,7 @@ namespace Enf.OcsFFT.App.Services
 
         private static readonly object _liveFftGate = new object();
         private static LiveFftConfig _liveFftConfig = new LiveFftConfig();
-        private static readonly LiveFftChannelSnapshot[] _liveFftSnapshots = new LiveFftChannelSnapshot[2];
+        private static readonly LiveFftChannelSnapshot[] _liveFftSnapshots = new LiveFftChannelSnapshot[3];
 
         public static event Action<LiveFftConfig> LiveFftConfigChanged;
         public static event Action<int, LiveFftChannelSnapshot> LiveFftResultPublished;
@@ -1906,8 +1908,9 @@ namespace Enf.OcsFFT.App.Services
                 || owner == null || owner.RunId <= 0 || channel >= owner.Channels) return false;
             lock (_liveFftGate)
             {
+                bool compute = channel == 0 ? _liveFftConfig.ComputeCh1 : channel == 1 ? _liveFftConfig.ComputeCh2 : _liveFftConfig.ComputeCh3;
                 if (!_liveFftConfig.Enabled || _liveFftConfig.Version != configVersion
-                    || !(channel == 0 ? _liveFftConfig.ComputeCh1 : _liveFftConfig.ComputeCh2)
+                    || !compute
                     || !object.ReferenceEquals(Current, owner)
                     || (measurementEpoch.HasValue && (subscriptionEpoch != MsoSubscriptionEpoch
                         || !_channels[channel].IsMeasurementEpochCurrent(measurementEpoch.Value)))) return false;

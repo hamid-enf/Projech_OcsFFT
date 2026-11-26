@@ -74,6 +74,7 @@ namespace Enf.OcsFFT.App.Views
         private Enf.OcsFFT.App.Services.ScopeTapHub.Tap _liveTap;
         private int _liveChannel;
         private bool _liveDual;
+        private bool _liveTriple;
         private long _liveReadPosition;   // the ring cursor: only NEW samples feed the streamer
         private long _liveGapFed;         // P1-4: the gap watermark — the wire holes this session already handed to the streamer's Gap
         private long _liveReadPosition2;
@@ -259,6 +260,7 @@ namespace Enf.OcsFFT.App.Views
                     CultureInfo.InvariantCulture));
             }
             LiveChannelCombo.Items.Add("CH1 + CH2");
+            if (Enf.OcsFFT.Core.Channels.ChannelCatalog.AnalogInputCount >=3) LiveChannelCombo.Items.Add("CH1 + CH2 + CH3");
             LiveChannelCombo.SelectedIndex = 0;
             Closed += delegate { StopLive(); RetireAnalysisJob(); };   // the tap and any in-flight job die with the window
             // R84 (S16-02): Esc cancels the in-flight analysis/export —
@@ -694,6 +696,7 @@ namespace Enf.OcsFFT.App.Views
                 Enf.OcsFFT.App.Services.ScopeTapHub.Current;
             _liveChannel = Math.Max(0, LiveChannelCombo.SelectedIndex);
             _liveDual = _liveChannel >= Enf.OcsFFT.Core.Channels.ChannelCatalog.AnalogInputCount;
+            _liveTriple = Enf.OcsFFT.Core.Channels.ChannelCatalog.AnalogInputCount >=3 && _liveChannel == Enf.OcsFFT.Core.Channels.ChannelCatalog.AnalogInputCount+1;
             int primaryCh = _liveDual ? 0 : _liveChannel;
             int reqChannels = _liveDual ? 2 : (primaryCh + 1);
             if (!header.Running || header.Channels < reqChannels || header.SampleRateHz <= 0)
