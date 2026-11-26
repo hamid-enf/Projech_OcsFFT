@@ -18,7 +18,7 @@ Every assembly, what it targets, what it depends on, and what is inside it.
 | OcsFFT.Core | Library | net10.0 | latest | 632 | 271,405 | 0 | 2018 |
 | OcsFFT.Core.Tests | Exe | net10.0 | latest | 1 | 265 | 0 | 3 |
 | OcsFFT.Licensing | Library | net10.0 | latest | 4 | 825 | 0 | 12 |
-| OcsFFT.Transport | Library | net10.0 | latest | 18 | 19,788 | 0 | 52 |
+| OcsFFT.Transport | Library | net10.0 | latest | 18 | 19,876 | 0 | 52 |
 
 ## 2. Dependencies
 
@@ -150,7 +150,7 @@ One row per source folder, so a change can be located before it is made.
 
 | Folder | Files | Lines | Public types |
 |---|---:|---:|---:|
-| (root) | 18 | 19,788 | 56 |
+| (root) | 18 | 19,876 | 56 |
 
 ## 4. The twenty largest source files
 
@@ -164,7 +164,7 @@ defects hid longest.
 | 28,871 | OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | OcsFFT.App |
 | 12,500 | OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs | OcsFFT.App |
 | 6,916 | OcsFFT_Solution/src/OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs | OcsFFT.App |
-| 6,295 | OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.cs | OcsFFT.Transport |
+| 6,369 | OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.cs | OcsFFT.Transport |
 | 5,769 | OcsFFT_Solution/src/OcsFFT.Charting/Views/SimpleLineChart.xaml.cs | OcsFFT.Charting |
 | 5,276 | OcsFFT_Solution/src/OcsFFT.App/Views/SignalLabWindow.xaml.cs | OcsFFT.App |
 | 4,754 | OcsFFT_Solution/src/OcsFFT.Transport/EnfDeviceSelfTest.cs | OcsFFT.Transport |
@@ -177,7 +177,7 @@ defects hid longest.
 | 3,311 | OcsFFT_Solution/src/OcsFFT.App/Views/ArbWaveEditorWindow.xaml.cs | OcsFFT.App |
 | 3,158 | OcsFFT_Solution/src/OcsFFT.App/Views/LabExpansionHubWindow.xaml.cs | OcsFFT.App |
 | 3,050 | OcsFFT_Solution/src/OcsFFT.App/SelfTest/NativeChartingTests.cs | OcsFFT.App |
-| 2,932 | OcsFFT_Solution/src/OcsFFT.Transport/EnfProtocol.cs | OcsFFT.Transport |
+| 2,946 | OcsFFT_Solution/src/OcsFFT.Transport/EnfProtocol.cs | OcsFFT.Transport |
 | 2,899 | OcsFFT_Solution/src/OcsFFT.App/Views/DspLabWindow.CompleteLab.cs | OcsFFT.App |
 | 2,870 | OcsFFT_Solution/src/OcsFFT.App/Views/RfLabWindow.Advanced.cs | OcsFFT.App |
 

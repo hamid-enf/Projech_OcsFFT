@@ -1146,6 +1146,8 @@ namespace Enf.OcsFFT.Transport
         // ---- GPT-F01: the continuity ledger (the honest sample axis) ------
         private long _sessionWireIndex;       // the axis frames land on: emitted + wire gaps
         private bool _wireAxisEstimated;       // sticky: a guessed gap/order affects later absolute indices
+        private ulong _prevSampleIndex; // exact board sample index of previous data datagram's first sample
+        private bool _prevSampleIndexValid; // true after first SampleIndexPresent datagram
         private bool _runIntegrityFaultAnnounced; // one alert per START; no inferred sample count
         private long _wireGapSamples;         // sum of positioned or estimated axis jumps
         private long _unpositionableAxisFrames, _unpositionableAxisSamples;
@@ -2898,6 +2900,8 @@ namespace Enf.OcsFFT.Transport
                     _prevDataT = 0;
                     _prevDataTValid = false;
                     _prevGridReal = 0;
+                    _prevSampleIndex = 0;
+                    _prevSampleIndexValid = false;
                     _parser.Reset();
                     if (packed) _parser.ConfigurePackedRaw(_sid, packedMask, packedBits);
                     else _parser.ConfigureLegacySession(_sid, _config.ChannelsMask, _transferMode);
@@ -4588,6 +4592,76 @@ namespace Enf.OcsFFT.Transport
             measured = false;
             fractionalGap = false;
             timestampQuantized = false;
+            // PRIORITY 1: exact sample index (new board, flag 0x0020) — measured gap, no quantisation at 3M.
+            // This is the max-capability path: board sends FirstSampleIndex directly as u64.
+            if (info.SampleIndexPresent)
+            {
+                long gridReal = info.Format == EnfProtocol.FmtPackedRaw
+                    ? info.PackedSampleCount : GridRealSamples(info.Format, info.FirstChunkLen);
+                if (_prevSampleIndexValid)
+                {
+                    // gap = thisIndex - (prevIndex + prevGridReal) ; must be >=0 and fit
+                    if (info.SampleIndex >= _prevSampleIndex + (ulong)_prevGridReal && info.SampleIndex <= (ulong)long.MaxValue)
+                    {
+                        long gapReal = (long)(info.SampleIndex - (_prevSampleIndex + (ulong)_prevGridReal));
+                        if (gapReal >= 0)
+                        {
+                            measured = true; // exact, not estimated
+                            timestampUnusable = false;
+                            // MINMAX doubling check (same as timestamp path)
+                            if (info.Format == EnfProtocol.FmtMinmax32 && gapReal > long.MaxValue / 2)
+                            {
+                                timestampUnusable = true;
+                                measured = false;
+                            }
+                            else
+                            {
+                                // Update trackers for next call and compute axis gap
+                                _prevSampleIndex = info.SampleIndex;
+                                _prevGridReal = gridReal;
+                                // Keep timestamp tracker in sync for legacy fallback after a gap in counter
+                                if (info.TimestampPresent && info.TimestampUs > 0 && info.TimestampUs != ulong.MaxValue)
+                                {
+                                    _prevDataT = info.TimestampUs;
+                                    _prevDataTValid = true;
+                                }
+                                long gapAxis;
+                                if ((info.Format == EnfProtocol.FmtI16 && TransferMode != EnfProtocol.TmSkip)
+                                    || info.Format == EnfProtocol.FmtI8 || info.Format == EnfProtocol.FmtPackedRaw)
+                                    gapAxis = gapReal;
+                                else
+                                {
+                                    int k = DecimK > 0 ? DecimK : 1;
+                                    fractionalGap = gapReal % k != 0;
+                                    gapAxis = gapReal * (info.Format == EnfProtocol.FmtMinmax32 ? 2 : 1) / k;
+                                    if (fractionalGap) { _wireAxisEstimated = true; } // keep sticky but gap is still measured
+                                }
+                                return gapAxis > 0 ? gapAxis : 0;
+                            }
+                        }
+                    }
+                    // Counter went backwards or overflow — treat as unusable and fall through to timestamp/DSEQ
+                    _wireAxisEstimated = true;
+                    timestampUnusable = true;
+                    _prevSampleIndexValid = false;
+                }
+                else
+                {
+                    // First datagram with counter — no gap, but arm the tracker
+                    _prevSampleIndex = info.SampleIndex;
+                    _prevSampleIndexValid = true;
+                    _prevGridReal = gridReal;
+                    if (info.TimestampPresent && info.TimestampUs > 0 && info.TimestampUs != ulong.MaxValue)
+                    {
+                        _prevDataT = info.TimestampUs;
+                        _prevDataTValid = true;
+                    }
+                    measured = true; // first gap is 0 by definition, not estimated
+                    timestampUnusable = false;
+                    return 0;
+                }
+            }
+            // LEGACY: timestamp path (1 us quantized, fails at 3M) + DSEQ fallback
             // UINT64_MAX is the portable sender's saturated timestamp, not a
             // reliable clock value. Zero is kept as the legacy "unavailable".
             bool timestampPresent = info.TimestampPresent && info.TimestampUs > 0

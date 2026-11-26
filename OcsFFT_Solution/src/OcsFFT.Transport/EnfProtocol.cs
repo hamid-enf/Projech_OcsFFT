@@ -671,6 +671,8 @@ namespace Enf.OcsFFT.Transport
         public int Format;
         public bool TimestampPresent;
         public ulong TimestampUs;
+        public bool SampleIndexPresent;
+        public ulong SampleIndex; // wire sample index of first sample in this datagram (exact, not estimated)
         /// <summary>The missing datagrams between the previous ACCEPTED
         /// data datagram on this sid and this one (the dseq ledger's
         /// accumulation) — the fallback presumption's input when no
@@ -963,11 +965,21 @@ namespace Enf.OcsFFT.Transport
                 | (dgram[10] << 16) | (dgram[11] << 24));
             int off = 12;
             ulong tstamp = 0;
+            ulong sidx = 0;
+            bool sampleIndexPresent = false;
             if ((flags & 0x0001) != 0)
             {
                 if (length < 20) { Garbage++; return false; }
                 tstamp = ReadU64(dgram, 12);   // GPT-F01: the first sample's µs (the firmware's own law)
                 off = 20;                       // the u64 timestamp was there
+            }
+            // New: 0x0020 = sample index present (exact wire index, for certified phase at 3M)
+            if ((flags & 0x0020) != 0)
+            {
+                if (length < off + 8) { Garbage++; return false; }
+                sidx = ReadU64(dgram, off);
+                sampleIndexPresent = true;
+                off += 8;
             }
             int fmt = (flags >> 1) & 0x07;
 
@@ -1466,6 +1478,8 @@ namespace Enf.OcsFFT.Transport
                 Format = fmt,
                 TimestampPresent = (flags & 0x0001) != 0,
                 TimestampUs = tstamp,
+                SampleIndexPresent = sampleIndexPresent,
+                SampleIndex = sidx,
                 FirstChunkLen = stFirstChunkLen,
                 PackedSampleCount = stPackedCount,
                 PackedWireBits = stPackedWireBits,

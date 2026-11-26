@@ -46,8 +46,8 @@ experimental ENF2 path is not connected to the board or main Scope; see
 
 | Area | Tracked files | Lines | Largest extensions |
 |---|---:|---:|---|
-| Desktop solution (C# / WPF) | 927 | 489,440 | cs x846, xaml x61, csproj x7, enfcap x4 |
-| Embedded firmware (C99) | 76 | 39,229 | c x29, h x22, ld x7, sh x6 |
+| Desktop solution (C# / WPF) | 927 | 489,528 | cs x846, xaml x61, csproj x7, enfcap x4 |
+| Embedded firmware (C99) | 76 | 39,250 | c x29, h x22, ld x7, sh x6 |
 | FFTA DSP library (C99, first-party) | 141 | 27,449 | c x69, h x52, md x10, py x4 |
 | Vendored SDKs (CMSIS-DSP, CMSIS-Core, SciChart) | 808 | 490,603 | c x647, h x99, dll x33, xml x15 |
 | Verification tooling (Python + probes) | 1,739 | 356,680 | py x1060, cs x422, md x114, csproj x65 |

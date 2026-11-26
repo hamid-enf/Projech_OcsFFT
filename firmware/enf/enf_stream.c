@@ -92,18 +92,30 @@ static int enf_tx(ENF_Device *dev, const uint8_t *dgram, uint16_t len)
 /* ---- header ------------------------------------------------------------- */
 
 static uint16_t dgram_header(uint8_t sid, uint16_t flags, uint32_t dseq,
-                             const uint64_t *tstamp, uint8_t *out)
+                             const uint64_t *tstamp, const uint64_t *sidx, uint8_t *out)
 {
     out[0] = 'E'; out[1] = 'N'; out[2] = 'F'; out[3] = 'S';
     out[4] = ENF_PROTO_VER;
     out[5] = sid;
     wr16(out + 6, flags);
     wr32(out + 8, dseq);
+    uint16_t off = 12;
     if (flags & 0x0001u) {
-        wr64(out + 12, *tstamp);
-        return 20;
+        wr64(out + off, *tstamp);
+        off += 8;
     }
-    return 12;
+    if (flags & 0x0020u) {
+        wr64(out + off, *sidx);
+        off += 8;
+    }
+    return off;
+}
+
+// Compat shim for old callers (ctl/stats/eos) — no sample index, just timestamp
+static inline uint16_t dgram_header_legacy(uint8_t sid, uint16_t flags, uint32_t dseq,
+                                           const uint64_t *tstamp, uint8_t *out)
+{
+    return dgram_header(sid, flags, dseq, tstamp, (const uint64_t*)0, out);
 }
 
 uint8_t ENF_FmtCode(const ENF_Config *cfg)
@@ -123,7 +135,7 @@ uint8_t ENF_FmtCode(const ENF_Config *cfg)
 
 int ENF_EmitCtlResponse(ENF_Device *dev, const uint8_t *chunk, uint16_t len)
 {
-    uint16_t h = dgram_header(0, 0x0000u, dev->ctl_dseq, 0, dev->dg);
+    uint16_t h = dgram_header(0, 0x0000u, dev->ctl_dseq, (const uint64_t*)0, (const uint64_t*)0, dev->dg);
     if ((uint32_t)h + 3u + len > ENF_MTU_PAYLOAD) {
         return -1;
     }
@@ -139,7 +151,7 @@ int ENF_EmitLogicStream(ENF_Device *dev, uint16_t push_seq,
                         const uint8_t *blk, uint16_t blk_len)
 {
     uint16_t body_len = (uint16_t)(7u + blk_len);
-    uint16_t h = dgram_header(0, 0x0000u, dev->ctl_dseq, 0, dev->dg);
+    uint16_t h = dgram_header(0, 0x0000u, dev->ctl_dseq, (const uint64_t*)0, (const uint64_t*)0, dev->dg);
     int rc;
     if ((uint32_t)h + 3u + (uint32_t)body_len > ENF_MTU_PAYLOAD) {
         return -1;
@@ -161,7 +173,7 @@ int ENF_EmitLogicStream(ENF_Device *dev, uint16_t push_seq,
 
 int ENF_EmitStats(ENF_Device *dev)
 {
-    uint16_t h = dgram_header(dev->sid, 0x0010u, dev->ses_dseq, 0, dev->dg);
+    uint16_t h = dgram_header(dev->sid, 0x0010u, dev->ses_dseq, (const uint64_t*)0, (const uint64_t*)0, dev->dg);
     dev->dg[h] = ENF_CH_STATS;
     wr16(dev->dg + h + 1, 16);
     wr32(dev->dg + h + 3, (uint32_t)dev->produced);
@@ -185,7 +197,7 @@ int ENF_EmitFftResults(ENF_Device *dev, const ENF_FftResults *r)
     if (ENF_FftResultsPacket(r, payload, sizeof(payload)) != 47) {
         return -1;
     }
-    h = dgram_header(dev->sid, 0x0010u, dev->ses_dseq, 0, dev->dg);
+    h = dgram_header(dev->sid, 0x0010u, dev->ses_dseq, (const uint64_t*)0, (const uint64_t*)0, dev->dg);
     dev->dg[h] = ENF_CH_EVENT;
     wr16(dev->dg + h + 1, 47);
     memcpy(dev->dg + h + 3, payload, 47);
@@ -198,7 +210,7 @@ int ENF_EmitFftResults(ENF_Device *dev, const ENF_FftResults *r)
 
 int ENF_EmitEndOfSession(ENF_Device *dev)
 {
-    uint16_t h = dgram_header(dev->sid, 0x0000u, dev->ses_dseq, 0, dev->dg);
+    uint16_t h = dgram_header(dev->sid, 0x0000u, dev->ses_dseq, (const uint64_t*)0, (const uint64_t*)0, dev->dg);
     dev->dg[h] = ENF_CH_END_OF_SESSION;
     wr16(dev->dg + h + 1, 8);
     wr32(dev->dg + h + 3, (uint32_t)dev->produced);
@@ -269,7 +281,7 @@ int ENF_EmitOverflowEvent(ENF_Device *dev)
         wr32(v, (uint32_t)dev->dropped);
         o = (uint16_t)(o + ENF_Tlv(ctx + o, sizeof(ctx) - o, ENF_TAG_STAT_DROPPED, v, 4));
     }
-    h = dgram_header(0, 0x0000u, dev->ctl_dseq, 0, dev->dg);
+    h = dgram_header(0, 0x0000u, dev->ctl_dseq, (const uint64_t*)0, (const uint64_t*)0, dev->dg);
     dev->dg[h] = ENF_CH_EVENT;
     wr16(dev->dg + h + 1, (uint16_t)(1 + o));
     dev->dg[h + 3] = ENF_EV_OVERFLOW;
@@ -480,7 +492,7 @@ static void stream_packed_raw(ENF_Device *dev, uint64_t n_from, uint64_t n_count
         return;
     /* [20-byte header] + nch * ([3-byte chunk header][4-byte metadata]
      * + count * 2) fits both the UDP MTU and the scratch snapshot. */
-    max_count = ((ENF_MTU_PAYLOAD - 20u) / nch - 7u) / 2u;
+    max_count = ((ENF_MTU_PAYLOAD - 28u) / nch - 7u) / 2u;
     if (max_count == 0u || max_count * nch > ENF_MTU_PAYLOAD / 2u) return;
     max_reachable = max_count < ENF_POLL_BATCH_MAX ? max_count : ENF_POLL_BATCH_MAX;
     threshold = (uint32_t)nch * (7u + (max_reachable * cfg->resolution + 7u) / 8u);
@@ -505,8 +517,11 @@ static void stream_packed_raw(ENF_Device *dev, uint64_t n_from, uint64_t n_count
         tstamp = grid_timestamp(dev->t0_us, n, cfg->rate);
         do {
             failed = 0u;
-            h = dgram_header(dev->sid, (uint16_t)(0x0001u | (ENF_FMT_PACKED_RAW << 1)),
-                             dev->ses_dseq, &tstamp, dev->dg);
+            {
+            uint64_t sidx = n;
+            h = dgram_header(dev->sid, (uint16_t)(0x0001u | 0x0020u | (ENF_FMT_PACKED_RAW << 1)),
+                             dev->ses_dseq, &tstamp, &sidx, dev->dg);
+            }
             for (ci = 0; ci < nch; ci++) {
                 uint16_t clen = (uint16_t)(4u + (count * wire_bits + 7u) / 8u);
                 uint16_t o = (uint16_t)(h + 3u);
@@ -580,7 +595,7 @@ void ENF_StreamDataBatch(ENF_Device *dev, uint64_t n_from, uint64_t n_count,
 
     if (nch == 0u || k == 0u || wb == 0u) return;
     /* Compute this once per bounded batch, not once per datagram. */
-    max_wire_windows = (ENF_MTU_PAYLOAD - 20u - 3u * (uint32_t)nch)
+    max_wire_windows = (ENF_MTU_PAYLOAD - 28u - 3u * (uint32_t)nch)
                        / ((uint32_t)nch * wb);
     while (n < end) {
         uint32_t wcount32;
@@ -616,8 +631,11 @@ void ENF_StreamDataBatch(ENF_Device *dev, uint64_t n_from, uint64_t n_count,
             }
         }
         tstamp = grid_timestamp(dev->t0_us, n, cfg->rate);
-        h = dgram_header(dev->sid, (uint16_t)(0x0001u | (uint16_t)(fmt << 1)),
-                         dev->ses_dseq, &tstamp, dev->dg);
+        {
+        uint64_t sidx = n;
+        h = dgram_header(dev->sid, (uint16_t)(0x0001u | 0x0020u | (uint16_t)(fmt << 1)),
+                         dev->ses_dseq, &tstamp, &sidx, dev->dg);
+        }
         for (ci = 0; ci < nch; ci++) {
             uint16_t clen = (uint16_t)((uint32_t)wcount * wb);
             uint16_t o = (uint16_t)(h + 3);
@@ -725,7 +743,7 @@ uint32_t ENF_StreamGridPerDatagramEx(uint8_t nch, uint8_t transfer, uint16_t k,
     if (nch == 0u) return 0u;
     enf_window_shape_ex(transfer, k, resolution, &wbytes, &wgrid);
     /* the datagram header, then three bytes of chunk header per channel */
-    usable = (uint32_t)ENF_MTU_PAYLOAD - 20u - 3u * (uint32_t)nch;
+    usable = (uint32_t)ENF_MTU_PAYLOAD - 28u - 3u * (uint32_t)nch;
     per_ch = usable / (uint32_t)nch;
     if (wbytes >= 2u) {
         per_ch &= ~1u;                  /* whole 16-bit samples only */
@@ -784,7 +802,7 @@ uint64_t ENF_StreamPackedAggregateBps(uint8_t nch, uint8_t bits,
     }
     /* Packed RAW datagram format 7: 20-byte datagram header + nch * (3-byte
      * chunk header + 4-byte packed header + ceil(count * bits / 8)). */
-    usable = (uint32_t)ENF_MTU_PAYLOAD - 20u - 7u * (uint32_t)nch;
+    usable = (uint32_t)ENF_MTU_PAYLOAD - 28u - 7u * (uint32_t)nch;
     per_ch = usable / (uint32_t)nch;
     spg = (per_ch * 8u) / (uint32_t)bits;
     if (spg == 0u) return 0u;

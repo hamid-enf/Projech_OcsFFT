@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 927,
       "text_files": 917,
-      "lines": 489440,
+      "lines": 489528,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -42,7 +42,7 @@
       "label": "Embedded firmware (C99)",
       "files": 76,
       "text_files": 73,
-      "lines": 39229,
+      "lines": 39250,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -8685,7 +8685,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 18,
-        "cs_lines": 19788,
+        "cs_lines": 19876,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -8737,7 +8737,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.cs",
-            "lines": 6295,
+            "lines": 6369,
             "namespace": "Enf.OcsFFT.Transport",
             "public_types": [
               "EnfDevice",
@@ -8774,7 +8774,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Transport/EnfProtocol.cs",
-            "lines": 2932,
+            "lines": 2946,
             "namespace": "Enf.OcsFFT.Transport",
             "public_types": [
               "EnfAcqConfig",
@@ -9956,7 +9956,7 @@
     "units": [
       {
         "path": "firmware/enf/enf.h",
-        "lines": 2548,
+        "lines": 2551,
         "kind": "header",
         "is_test": false,
         "functions": 2,
@@ -10164,10 +10164,10 @@
       },
       {
         "path": "firmware/enf/enf_stream.c",
-        "lines": 794,
+        "lines": 812,
         "kind": "translation unit",
         "is_test": false,
-        "functions": 34,
+        "functions": 35,
         "summary": "enf_stream.c — the ENF-STREAM v1.1 encoder (the UDP plane, device -> PC,"
       },
       {
@@ -10433,31 +10433,31 @@
       {
         "name": "ENF_CMD_SET_DAC",
         "opcode": "0x17",
-        "line": 478,
+        "line": 481,
         "note": "---- R282m: the AWG (his «هر دو دک» order) — SET_DAC 0x17 ------------ The HOST plans the integers (the C# Core DacClock: N points, PSC, ARR — the exactness lives in the clock, never in bent samples);"
       },
       {
         "name": "ENF_CMD_SET_DAC_DATA",
         "opcode": "0x18",
-        "line": 483,
+        "line": 486,
         "note": "the DATA plane: the wire's TLV length is ONE byte (255 max), so the table rides a BINARY frame, not a TLV — [channel u8][pad u8 = 0] [count u16 LE][count x u16 LE codes], count 1..510 (the 1024-byte p"
       },
       {
         "name": "ENF_CMD_SET_PWM",
         "opcode": "0x19",
-        "line": 523,
+        "line": 526,
         "note": "---- R148: the PWM outputs (his «اول بریم روی بخش خروجی ها») ---------- SET_PWM is DAC-shaped by law: the HOST solves the integers (the C# Core PwmClockSolver — the DacClock exact-divide law with the "
       },
       {
         "name": "ENF_CMD_SET_PWM_PATTERN",
         "opcode": "0x1A",
-        "line": 565,
+        "line": 568,
         "note": "---- R151: SET_PWM_PATTERN (docs/PWM_PATTERN_DESIGN.md) ---------------- Variable-duty PWM: a per-period CCR table the timer's update-DMA plays forever (zero CPU). The two-command idiom of SET_DAC / S"
       },
       {
         "name": "ENF_CMD_SET_PWM_PATTERN_DATA",
         "opcode": "0x1B",
-        "line": 566,
+        "line": 569,
         "note": ""
       },
       {
@@ -10704,7 +10704,7 @@
       "label": "ENF_LOGIC_STREAM_MAX_PAIRS",
       "value": "340u",
       "unit": "pairs",
-      "site": "firmware/enf/enf.h:971",
+      "site": "firmware/enf/enf.h:974",
       "status": "ok",
       "governs": "LA stream slice, firmware side"
     },
@@ -10712,7 +10712,7 @@
       "label": "ENF_LOGIC_BLOCK_MAX_PAIRS",
       "value": "240u",
       "unit": "pairs",
-      "site": "firmware/enf/enf.h:969",
+      "site": "firmware/enf/enf.h:972",
       "status": "ok",
       "governs": "LA block reply"
     },
@@ -10720,7 +10720,7 @@
       "label": "ENF_LOGIC_STREAM_READ_MAX_PAIRS",
       "value": "236u",
       "unit": "pairs",
-      "site": "firmware/enf/enf.h:988",
+      "site": "firmware/enf/enf.h:991",
       "status": "ok",
       "governs": "LA stream read reply"
     },
@@ -10728,7 +10728,7 @@
       "label": "ENF_LOGIC_BLOCK_SCAN_MAX",
       "value": "8192u",
       "unit": "samples",
-      "site": "firmware/enf/enf.h:1017",
+      "site": "firmware/enf/enf.h:1020",
       "status": "ok",
       "governs": "bounded scan inside one block"
     },
@@ -10736,7 +10736,7 @@
       "label": "ENF_LOGIC_POLL_MAX_BLOCKS",
       "value": "64u",
       "unit": "blocks",
-      "site": "firmware/enf/enf.h:1016",
+      "site": "firmware/enf/enf.h:1019",
       "status": "ok",
       "governs": "poll-mode drain budget"
     },
@@ -12072,7 +12072,7 @@
         "kind": "firmware_unit",
         "label": "enf.h",
         "functions": 2,
-        "lines": 2548,
+        "lines": 2551,
         "path": "firmware/enf/enf.h"
       },
       {
@@ -12279,8 +12279,8 @@
         "id": "fw.enf_stream_c",
         "kind": "firmware_unit",
         "label": "enf_stream.c",
-        "functions": 34,
-        "lines": 794,
+        "functions": 35,
+        "lines": 812,
         "path": "firmware/enf/enf_stream.c"
       },
       {
@@ -12549,7 +12549,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Transport",
         "cs_files": 18,
-        "cs_lines": 19788,
+        "cs_lines": 19876,
         "lang_version": [
           "latest"
         ],
@@ -12855,7 +12855,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Transport / (root)",
         "files": 18,
-        "lines": 19788,
+        "lines": 19876,
         "public_types": 56
       },
       {
@@ -13965,5 +13965,5 @@
     "nodes": 158,
     "edges": 171
   },
-  "content_hash": "45ff5f944d598b216f25057d30c5f3e5510d32c4636505469115b14a02f76de6"
+  "content_hash": "1017681c6374f6f9c09afc5b3327128de149bbc5582f29b26d679b4364be2cdf"
 }

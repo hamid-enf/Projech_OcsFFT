@@ -429,6 +429,9 @@ typedef struct {
 #define ENF_FMT_SUM32        6
 #define ENF_FMT_PACKED_RAW   7   /* negotiated v1 RAW, never aggregate */
 
+#define ENF_HDR_FLAG_TIMESTAMP 0x0001u
+#define ENF_HDR_FLAG_SAMPLE_INDEX 0x0020u // exact wire index for certified phase at 3M (max capability)
+
 /* TLV tags */
 #define ENF_TAG_BOARD_ID     0x01
 #define ENF_TAG_FW_VERSION   0x02
