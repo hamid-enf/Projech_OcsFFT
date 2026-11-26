@@ -280,7 +280,8 @@ microbenchmarks and do not measure this complete pipeline.
 The experimental view offers an integer-millisecond offset behind the latest
 reduced frame. It selects an integer-G interval from retained frame-local
 pyramids, with a maximum visible span of 0.5 seconds, and labels that range.
-The offset follows the live edge; it is not a frozen bookmark or disk archive.
+By default the offset follows the live edge. The later opt-in frozen view
+uses captured bounds but is not a pinned snapshot or disk archive (see below).
 Evicted history, invalid offsets and failed handoff clear the old plotted
 lines rather than pretending stale data are current. Holes remain gaps and
 FFT refuses incomplete raw windows. Concurrent eviction can still occur after
@@ -350,7 +351,8 @@ the oldest ambiguous. Latest-mode consumers retain their deliberate skip
 behavior. Ingest, recording and each consumer still have bounded buffers and
 can independently lose or skip; these changes do not guarantee losslessness.
 
-The experimental viewer now has a 1–500 ms visible window selector and
+The experimental viewer has a visible window selector (now ms/µs/ns, capped
+at 500 ms; see below) and
 optional 1024-sample CH0 zero-threshold frequency/duty and synchronized
 CH0/CH1 XY display. Raw 8/16-bit codes from both channels must be contiguous
 and in the selected visible interval. Frequency/duty uses only complete
@@ -698,3 +700,39 @@ unverified. The portable Core run passed 222/0 with five C fixtures; three
 preceding runs passed 217/0 without fixtures. The final mutation run detected
 82/82 deliberate mutants (including four for the shadow checker). These are
 not evidence of a measurable percentage of the remaining project.
+
+
+### Frozen bounded view, fine timebase and channel display controls
+
+The experimental ENF2 window now provides **Freeze view (not capture)**.
+The next query captures integer-G retention bounds; history offset and window
+are relative to that fixed end while acquisition, reducer, and any recording
+continue. Disabling and re-enabling freeze captures a new anchor. If the
+requested start is older than current reduced retention, the plot is cleared
+and an expired/out-of-range message is shown; the selected window is never
+silently shifted forward. Bounds are hints rather than pins: eviction between
+bounds and the query can still yield explicitly missing buckets. Freeze does
+not save data, stop hardware or provide disk history, and trigger, FFT and
+cursors remain subject to their existing bounded/gap rules. Switching freeze
+during a query invalidates its pending display result.
+
+Window duration accepts an integer in ms, µs or ns up to 500 ms. It is floored
+onto the selected sample grid, with a one-sample minimum explicitly reported;
+the existing 2,147,483,647-sample maximum also remains. History offset stays
+in integer milliseconds. Each available channel has a visibility toggle,
+raw-codes-per-division multiplier (0.125–16, base 32 int8 / 8192 int16), and
+vertical position in divisions (−8–8); decimal input uses `.`. These change
+only the plot, not acquisition, raw measurements or the file. XY uses CH0 and
+CH1's respective display scale/position and ignores visibility toggles; math
+keeps its existing base scale. None of these is voltage calibration.
+
+Portable tests exercise integer G above 2^53, expiry and re-anchoring, dual
+signed-width XY scaling and invalid inputs. The fake-WPF scope test runs
+synthetic acquisition and a temporary recording while freezing, confirms
+continued progress and subsequent retention expiry, and tests ns timebase,
+independent scale/position/visibility and XY handoff. A separate test extracts
+the actual chart handoff and verifies the scale/position transform; neither is
+a real Windows WPF render, hardware test or capacity certification. The
+portable Core run passed 223/0 with five C fixtures; three further runs passed
+218/0 without fixtures. The mutation suite detected all 85 mutants, including
+three for frozen retention and independent XY transforms.

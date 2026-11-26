@@ -263,6 +263,60 @@ static class Program
             System.IO.File.Delete(path);
         }
     }
+    static bool ViewControls()
+    {
+        string path=System.IO.Path.Combine(System.IO.Path.GetTempPath(),"scope-view-"+Guid.NewGuid().ToString("N")+".enfraw3");
+        object state=null;
+        try {
+            var flags=BindingFlags.NonPublic|BindingFlags.Instance;
+            state=typeof(RawV2ScopeWindow).GetMethod("Create",BindingFlags.NonPublic|BindingFlags.Static).Invoke(null,new object[]{false,null,0,100000UL,(byte)1,3,path,false,false});
+            var type=state.GetType();var acq=(RawAcquisitionSessionV2)type.GetField("Acquisition").GetValue(state);
+            var reduced=(RawReducedStoreV2)type.GetField("Reduced").GetValue(state);var rec=(RawRecorderV2)type.GetField("Recorder").GetValue(state);
+            bool ready=SpinWait.SpinUntil(()=>reduced.ReducedFrames>=6,5000);
+            var win=new RawV2ScopeWindow();typeof(RawV2ScopeWindow).GetField("_session",flags).SetValue(win,state);
+            var chart=(NativeScopeChart)typeof(RawV2ScopeWindow).GetField("_chart",flags).GetValue(win);
+            var status=(System.Windows.Controls.TextBlock)typeof(RawV2ScopeWindow).GetField("_status",flags).GetValue(win);
+            var span=(System.Windows.Controls.TextBox)typeof(RawV2ScopeWindow).GetField("_span",flags).GetValue(win);
+            var unit=(System.Windows.Controls.ComboBox)typeof(RawV2ScopeWindow).GetField("_spanUnit",flags).GetValue(win);
+            var freeze=(System.Windows.Controls.CheckBox)typeof(RawV2ScopeWindow).GetField("_freeze",flags).GetValue(win);
+            var scales=(System.Windows.Controls.TextBox[])typeof(RawV2ScopeWindow).GetField("_channelScale",flags).GetValue(win);
+            var pos=(System.Windows.Controls.TextBox[])typeof(RawV2ScopeWindow).GetField("_channelPosition",flags).GetValue(win);
+            var visible=(System.Windows.Controls.CheckBox[])typeof(RawV2ScopeWindow).GetField("_channelVisible",flags).GetValue(win);
+            var xy=(System.Windows.Controls.CheckBox)typeof(RawV2ScopeWindow).GetField("_xyEnable",flags).GetValue(win);
+            var tick=typeof(RawV2ScopeWindow).GetMethod("OnTick",flags);
+            Func<bool> render=()=>{tick.Invoke(win,new object[]{null,EventArgs.Empty});return SpinWait.SpinUntil(()=>!(bool)typeof(RawV2ScopeWindow).GetField("_rendering",flags).GetValue(win),3000);};
+            unit.SelectedIndex=2;span.Text="100000";bool shortWindow=render() && chart.LastSpan==10 && chart.LastCount==10;
+            span.Text="1";bool rounded=render() && chart.LastSpan==1 && status.Text.Contains("window rounded to one sample");
+            unit.SelectedIndex=0;span.Text="50";
+            scales[0].Text="2";scales[1].Text="0.5";scales[2].Text="4";
+            pos[0].Text="1.5";pos[1].Text="-2";pos[2].Text="0.25";visible[0].IsChecked=false;visible[2].IsChecked=false;
+            freeze.IsChecked=true;bool captured=render() && chart.LastSpan==5000 && !chart.Ch0Visible && chart.Ch1Visible && !chart.Ch2Visible &&
+                chart.LastDivs[0]==64 && chart.LastDivs[1]==16 && chart.LastDivs[2]==128 && chart.LastPositions[0]==-96 && chart.LastPositions[1]==32 && chart.LastPositions[2]==-32 && status.Text.Contains("FROZEN VIEW");
+            ulong anchor=chart.LastAnchor;long frames=reduced.ReducedFrames;ulong written=rec.WrittenFrames;
+            bool progressed=SpinWait.SpinUntil(()=>reduced.ReducedFrames>=frames+3 && rec.WrittenFrames>written,3000);
+            bool stable=render() && chart.LastAnchor==anchor && chart.LastSpan==5000 && status.Text.Contains("FROZEN VIEW");
+            xy.IsChecked=true;bool xyOk=render() && chart.LastXyX!=null && chart.Ch0Visible && !chart.Ch1Visible && !chart.Ch2Visible;
+            ulong xyStart=anchor+5000-1024;
+            xyOk &= chart.LastXyX[0]==PacedPeriodicFrameSourceV2.ExpectedCode(xyStart,0,1)/64.0+1.5 && chart.LastXyY[0]==PacedPeriodicFrameSourceV2.ExpectedCode(xyStart,1,1)/16.0-2;
+            xy.IsChecked=false;
+            scales[1].Text="NaN";bool invalid=render() && status.Text.Contains("Channel scale must");scales[1].Text="0.5";
+            bool expired=SpinWait.SpinUntil(()=>{FrameV2 f;ulong seq,first,end;return reduced.TryGetLatestWindow(int.MaxValue,out f,out seq,out first,out end) && first>anchor;},4000);
+            bool refuses=render() && status.Text.Contains("frozen history expired");
+            freeze.IsChecked=false;bool live=render() && chart.LastAnchor>anchor && status.Text.Contains("live view");
+            freeze.IsChecked=true;bool refrozen=render() && chart.LastAnchor>anchor && status.Text.Contains("FROZEN VIEW");
+            var stop=(System.Threading.Tasks.Task)typeof(RawV2ScopeWindow).GetMethod("StopAndMaybeClose",flags).Invoke(win,null);
+            bool stopped=stop.Wait(10000) && typeof(RawV2ScopeWindow).GetField("_session",flags).GetValue(win)==null;
+            if(stopped)state=null;
+            return ready && shortWindow && rounded && captured && progressed && stable && xyOk && invalid && expired && refuses && live && refrozen && stopped;
+        }
+        finally {
+            if(state!=null) {
+                var type=state.GetType();var acq=(RawAcquisitionSessionV2)type.GetField("Acquisition").GetValue(state);
+                if(acq.Abort(5000)) {try {acq.Dispose();}catch(System.IO.IOException){} ((RawReducedStoreV2)type.GetField("Reduced").GetValue(state)).Dispose();((PacedPeriodicFrameSourceV2)type.GetField("Synthetic").GetValue(state)).Dispose();((System.IO.FileStream)type.GetField("File").GetValue(state)).Dispose();}
+            }
+            System.IO.File.Delete(path);
+        }
+    }
     static bool StopWaitsForQuery()
     {
         var flags=BindingFlags.NonPublic|BindingFlags.Instance;
@@ -294,10 +348,12 @@ static class Program
             bool ok=StopWaitsForQuery() && Exercise(1,false,3) && Exercise(2,false,3);
             bool replay=ReplayRealFile(1) && ReplayRealFile(2);
             bool protectedFile=ProtectedRecordingFile();
+            bool view=ViewControls();
+            Console.WriteLine((view?"PASS":"FAIL")+" fine timebase, channel scaling/XY and retention-aware frozen view (fake WPF, synthetic recording)");
             Console.WriteLine((protectedFile?"PASS":"FAIL")+" protected scope recording and sampled shadow check to temporary disk file (fake WPF, synthetic)");
             Console.WriteLine((ok?"PASS":"FAIL")+" scope recorder status and lifecycle (fake WPF, low-rate synthetic)");
             Console.WriteLine((replay?"PASS":"FAIL")+" read-only ENFRAW3 disk replay and shadow check (fake WPF; temporary file, not hardware)");
-            return ok&&replay&&protectedFile?0:1;
+            return ok&&replay&&protectedFile&&view?0:1;
         }
         bool stopSafe=StopWaitsForQuery();
         Console.WriteLine((stopSafe?"PASS":"FAIL")+" stop waits for an in-flight display query before disposing stores");

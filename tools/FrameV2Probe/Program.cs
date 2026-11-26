@@ -1785,8 +1785,8 @@ internal static class Program
                     var b=Packet((ulong)seq,(ulong)(seq*per),per,bytes:width,num:1024);
                     for(int i=0;i<per;i++) {
                         short value=(short)(((seq*per+i)%128)<32?100:-100);
-                        if(width==1){b[72+i]=unchecked((byte)value);b[72+per+i]=0;}
-                        else {BinaryPrimitives.WriteInt16LittleEndian(b.AsSpan(72+i*2,2),value);BinaryPrimitives.WriteInt16LittleEndian(b.AsSpan(72+(per+i)*2,2),0);}
+                        if(width==1){b[72+i]=unchecked((byte)value);b[72+per+i]=50;}
+                        else {BinaryPrimitives.WriteInt16LittleEndian(b.AsSpan(72+i*2,2),value);BinaryPrimitives.WriteInt16LittleEndian(b.AsSpan(72+(per+i)*2,2),50);}
                     }
                     FrameV2.TryParseFrame(b,b.Length,out f,out payload);ledger.TryAccept(f,out c);store.TryPublish(f,c,payload.Span);
                 }
@@ -1795,7 +1795,10 @@ internal static class Program
                 good=good && RawSignalAnalysisV2.TryMeasure(w,1,0,out m) && m.CompleteCycles==0 && double.IsNaN(m.FrequencyHz) && double.IsNaN(m.DutyPercent);
                 var x=new double[n];var y=new double[n];
                 xyGood=xyGood && RawXyProjectionV2.TryBuild(w,0,1,32,x,y);
-                for(int i=0;i<n;i++) if(x[i]!=((i%128)<32?100.0/32:-100.0/32) || y[i]!=0){xyGood=false;break;}
+                for(int i=0;i<n;i++) if(x[i]!=((i%128)<32?100.0/32:-100.0/32) || y[i]!=50.0/32){xyGood=false;break;}
+                xyGood=xyGood && RawXyProjectionV2.TryBuild(w,0,1,64,1.5,16,-2,x,y);
+                for(int i=0;i<n;i++) if(x[i]!=((i%128)<32?100.0/64:-100.0/64)+1.5 || y[i]!=50.0/16-2){xyGood=false;break;}
+                xyGood=xyGood && !RawXyProjectionV2.TryBuild(w,0,1,64,double.NaN,16,0,x,y) && !RawXyProjectionV2.TryBuild(w,0,1,64,0,double.Epsilon,0,x,y);
                 xyGood=xyGood && !RawXyProjectionV2.TryBuild(w,0,1,0,x,y) && !RawXyProjectionV2.TryBuild(w,0,1,double.Epsilon,x,y) && !RawXyProjectionV2.TryBuild(w,0,0,32,x,y) && !RawXyProjectionV2.TryBuild(w,0,1,32,x,x);
                 good=good && !RawSignalAnalysisV2.TryMeasure(w,1,double.NaN,out m) && !w.TryRead(0,3,0,n+1) && !RawSignalAnalysisV2.TryMeasure(w,0,0,out m);
             }
@@ -1962,6 +1965,13 @@ internal static class Program
         ok=ok && !RawHistoryWindowV2.TrySelect(origin,origin+1000,0,(ulong)int.MaxValue+1,out first,out end);
         ok=ok && RawHistoryWindowV2.TrySelect(ulong.MaxValue-100,ulong.MaxValue,1,20,out first,out end) && first==ulong.MaxValue-21 && end==ulong.MaxValue-1;
         Check("history navigation remains integer-exact and rejects evicted windows",ok);
+        bool frozen=RawHistoryWindowV2.TrySelectFrozen(origin,origin+1000,origin+200,origin+1500,100,300,out first,out end) && first==origin+600 && end==origin+900;
+        frozen &= !RawHistoryWindowV2.TrySelectFrozen(origin,origin+1000,origin+601,origin+1500,100,300,out first,out end) && first==0 && end==0;
+        frozen &= RawHistoryWindowV2.TrySelectFrozen(origin,origin+1000,origin,origin+1000,900,200,out first,out end) && first==origin && end==origin+100;
+        frozen &= !RawHistoryWindowV2.TrySelectFrozen(origin,origin+1000,origin,origin+999,0,100,out first,out end);
+        frozen &= !RawHistoryWindowV2.TrySelectFrozen(origin,origin+1000,origin+1001,origin+1500,0,100,out first,out end);
+        frozen &= RawHistoryWindowV2.TrySelectFrozen(ulong.MaxValue-100,ulong.MaxValue,ulong.MaxValue-100,ulong.MaxValue,1,20,out first,out end) && first==ulong.MaxValue-21 && end==ulong.MaxValue-1;
+        Check("frozen viewport keeps integer anchor and refuses expired or regressed history",frozen);
     }
     private static void SampleWindowFftTests()
     {

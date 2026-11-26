@@ -67,8 +67,14 @@ static class Program
         bool third=h3.TryApplyRawDisplayFrame(three,lines3,slope3,zero3,div3,zero3,1000,0,0.25) &&
             h3.Min(2,0)==-12 && h3.Max(2,0)==12 && h3.X(0,0)==h3.X(1,0) && h3.X(1,0)==h3.X(2,0) &&
             h3.X(0,1)==h3.X(2,1) && !h3.Has(2,1) && h3.Gap(2,1);
+        double[] viewDiv={64,16,128},viewPos={-96,32,-32};var view=new Harness();
+        bool transform=view.TryApplyRawDisplayFrame(three,lines3,slope3,zero3,viewDiv,viewPos,1000,0,0.25) &&
+            view.Min(0,0)==(-10.0/64+1.5) && view.Max(0,0)==(10.0/64+1.5) &&
+            view.Min(1,0)==(-11.0/16-2) && view.Max(1,0)==(11.0/16-2) &&
+            view.Min(2,0)==(-12.0/128+0.25) && view.Max(2,0)==(12.0/128+0.25);
+        Console.WriteLine((transform?"PASS":"FAIL")+" independent raw scale and display-position transforms (extracted handoff, fake WPF)");
         Console.WriteLine((ok&&bad?"PASS":"FAIL")+" raw multi-channel native chart handoff/calibration/gaps/transactionality (fake WPF)");
         Console.WriteLine((third?"PASS":"FAIL")+" aligned CH0/CH1/CH2 handoff, time anchor and explicit gap (fake WPF)");
-        return ok&&bad&&third?0:1;
+        return ok&&bad&&third&&transform?0:1;
     }
 }

@@ -25,10 +25,15 @@ namespace Enf.OcsFFT.App.Views
         private readonly double[] _fftPlot=new double[513],_xyPlotX=new double[1024],_xyPlotY=new double[1024],_mathPlotX=new double[1024],_mathPlotY=new double[1024];
         private readonly int[] _rawLines2={0,1},_rawLines3={0,1,2};
         private readonly double[] _rawSlope2={1,1},_rawSlope3={1,1,1},_rawZero2={0,0},_rawZero3={0,0,0},
-            _rawDiv8_2={32,32},_rawDiv8_3={32,32,32},_rawDiv16_2={8192,8192},_rawDiv16_3={8192,8192,8192};
-        private readonly ComboBox _mode=new ComboBox(),_format=new ComboBox(),_math=new ComboBox(),_channels=new ComboBox();
+            _rawDiv2=new double[2],_rawDiv3=new double[3],_rawPosition2=new double[2],_rawPosition3=new double[3];
+        private readonly ComboBox _mode=new ComboBox(),_format=new ComboBox(),_math=new ComboBox(),_channels=new ComboBox(),_spanUnit=new ComboBox();
         private readonly TextBox _address=new TextBox(),_port=new TextBox(),_rate=new TextBox(),_history=new TextBox(),_span=new TextBox(),_cursorA=new TextBox(),_cursorB=new TextBox();
-        private readonly CheckBox _record=new CheckBox(),_protectRecord=new CheckBox(),_shadowEnable=new CheckBox(),_fftEnable=new CheckBox(),_cycleEnable=new CheckBox(),_xyEnable=new CheckBox(),_phaseEnable=new CheckBox(),_cursorEnable=new CheckBox(),_triggerEnable=new CheckBox();
+        private readonly CheckBox _record=new CheckBox(),_protectRecord=new CheckBox(),_shadowEnable=new CheckBox(),_freeze=new CheckBox(),_fftEnable=new CheckBox(),_cycleEnable=new CheckBox(),_xyEnable=new CheckBox(),_phaseEnable=new CheckBox(),_cursorEnable=new CheckBox(),_triggerEnable=new CheckBox();
+        private readonly TextBox[] _channelScale={new TextBox(),new TextBox(),new TextBox()},_channelPosition={new TextBox(),new TextBox(),new TextBox()};
+        private readonly CheckBox[] _channelVisible={new CheckBox(),new CheckBox(),new CheckBox()};
+        private ulong _frozenFirst,_frozenEnd;
+        private bool _hasFrozenAnchor;
+        private long _viewRevision;
         private readonly Button _start=new Button(),_stop=new Button(),_copy=new Button(),_copyLoss=new Button();
         private readonly TextBlock _status=new TextBlock();
         private readonly DispatcherTimer _timer;
@@ -62,7 +67,7 @@ namespace Enf.OcsFFT.App.Views
         }
         private sealed class FrameResult
         {
-            public bool Ok,HistoryUnavailable,TriggerUnavailable,TriggerOk,WindowCapped;
+            public bool Ok,HistoryUnavailable,TriggerUnavailable,TriggerOk,WindowCapped,WindowRounded;
             public ulong TriggerSample;
             public FrameV2 Frame;
             public ulong First,End,LiveEnd;
@@ -92,10 +97,21 @@ namespace Enf.OcsFFT.App.Views
             _port.Text="50002";_port.Width=55;controls.Children.Add(_port);
             controls.Children.Add(new TextBlock {Text="  Samples/s/ch ",VerticalAlignment=VerticalAlignment.Center});
             _rate.Text="10000000";_rate.Width=90;controls.Children.Add(_rate);
-            controls.Children.Add(new TextBlock {Text="  Window ms ",VerticalAlignment=VerticalAlignment.Center});
-            _span.Text="500";_span.Width=50;controls.Children.Add(_span);
+            controls.Children.Add(new TextBlock {Text="  Window ",VerticalAlignment=VerticalAlignment.Center});
+            _span.Text="500";_span.Width=65;controls.Children.Add(_span);
+            _spanUnit.Items.Add("ms");_spanUnit.Items.Add("µs");_spanUnit.Items.Add("ns");_spanUnit.SelectedIndex=0;_spanUnit.Width=50;controls.Children.Add(_spanUnit);
             controls.Children.Add(new TextBlock {Text="  History offset ms ",VerticalAlignment=VerticalAlignment.Center});
             _history.Text="0";_history.Width=65;controls.Children.Add(_history);
+            _freeze.Content="  Freeze view (not capture)";_freeze.VerticalAlignment=VerticalAlignment.Center;
+            _freeze.Checked+=OnFreezeChanged;_freeze.Unchecked+=OnFreezeChanged;controls.Children.Add(_freeze);
+            for(int ch=0;ch<3;ch++)
+            {
+                _channelVisible[ch].Content="  CH"+ch;_channelVisible[ch].IsChecked=true;_channelVisible[ch].VerticalAlignment=VerticalAlignment.Center;controls.Children.Add(_channelVisible[ch]);
+                controls.Children.Add(new TextBlock {Text=" codes/div× ",VerticalAlignment=VerticalAlignment.Center});
+                _channelScale[ch].Text="1";_channelScale[ch].Width=38;controls.Children.Add(_channelScale[ch]);
+                controls.Children.Add(new TextBlock {Text=" pos div ",VerticalAlignment=VerticalAlignment.Center});
+                _channelPosition[ch].Text="0";_channelPosition[ch].Width=38;controls.Children.Add(_channelPosition[ch]);
+            }
             _fftEnable.Content="  FFT CH0 (1024)";_fftEnable.VerticalAlignment=VerticalAlignment.Center;controls.Children.Add(_fftEnable);
             _cycleEnable.Content="  Freq/duty CH0 (zero)";_cycleEnable.VerticalAlignment=VerticalAlignment.Center;controls.Children.Add(_cycleEnable);
             _xyEnable.Content="  XY CH0/CH1";_xyEnable.VerticalAlignment=VerticalAlignment.Center;controls.Children.Add(_xyEnable);
@@ -234,6 +250,17 @@ namespace Enf.OcsFFT.App.Views
             }
             catch(Exception ex) {_status.Text="Could not copy reducer ranges: "+ex.Message;}
         }
+        private void OnFreezeChanged(object sender,RoutedEventArgs e)
+        { _hasFrozenAnchor=false;_viewRevision++; }
+        private static bool TryChannelSetting(string scaleText,string positionText,double baseDiv,out double div,out double position)
+        {
+            div=position=0;double scale,offset;
+            if(!double.TryParse(scaleText,System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out scale) ||
+                !double.TryParse(positionText,System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out offset) ||
+                double.IsNaN(scale) || double.IsInfinity(scale) || scale<0.125 || scale>16 ||
+                double.IsNaN(offset) || double.IsInfinity(offset) || offset< -8 || offset>8)return false;
+            div=baseDiv*scale;position=offset;return true;
+        }
         private void SetConfigurationEnabled(bool enabled)
         {
             // Format, negotiated mask and recording cannot change during a
@@ -271,7 +298,7 @@ namespace Enf.OcsFFT.App.Views
                     _format.SelectedIndex=_session.Width==2?1:0;_channels.SelectedIndex=_session.Channels==3?1:0;
                     _rate.Text=_session.Acquisition.Descriptor.Request.RateNumerator.ToString(System.Globalization.CultureInfo.InvariantCulture);
                 }
-                _chart.ResetRawRenderTiming();_stop.IsEnabled=true;_timer.Start();
+                _hasFrozenAnchor=false;_viewRevision++;_chart.ResetRawRenderTiming();_stop.IsEnabled=true;_timer.Start();
             }
             catch(Exception ex) { _status.Text="Start failed: "+ex.Message;_start.IsEnabled=true;SetConfigurationEnabled(true); }
             finally {_connecting=false;}
@@ -331,9 +358,19 @@ namespace Enf.OcsFFT.App.Views
         private async void OnTick(object sender,EventArgs e)
         {
             Session s=_session;if(s==null || _rendering || _stopping)return;
-            ulong offsetMs,spanMs;
-            if(!ulong.TryParse(_history.Text,out offsetMs) || offsetMs>86400000 || !ulong.TryParse(_span.Text,out spanMs) || spanMs<1 || spanMs>500)
-            { _chart.CancelRawRenderTiming();_chart.ClearLine(0);_chart.ClearLine(1);_chart.ClearLine(2);_chart.SetLineVisible(2,false);_chart.ClearLine(3);_chart.SetLineVisible(3,false);_fftChart.ClearLine(0);_status.Text="History offset must be 0–86400000 ms and window 1–500 ms.";return; }
+            ulong offsetMs,spanAmount;
+            int unit=_spanUnit.SelectedIndex;ulong unitScale=unit==0?1000UL:unit==1?1000000UL:unit==2?1000000000UL:0;
+            ulong maxSpan=unit==0?500UL:unit==1?500000UL:unit==2?500000000UL:0;
+            if(!ulong.TryParse(_history.Text,out offsetMs) || offsetMs>86400000 || !ulong.TryParse(_span.Text,out spanAmount) || spanAmount<1 || spanAmount>maxSpan)
+            { _chart.CancelRawRenderTiming();_chart.ClearLine(0);_chart.ClearLine(1);_chart.ClearLine(2);_chart.SetLineVisible(2,false);_chart.ClearLine(3);_chart.SetLineVisible(3,false);_fftChart.ClearLine(0);_status.Text="History offset must be 0–86400000 ms and window 1 unit–500 ms (ms/µs/ns).";return; }
+            double baseDiv=s.Width==1?32:8192,d0,p0,d1,p1,d2=baseDiv,p2=0;
+            if(!TryChannelSetting(_channelScale[0].Text,_channelPosition[0].Text,baseDiv,out d0,out p0) ||
+                !TryChannelSetting(_channelScale[1].Text,_channelPosition[1].Text,baseDiv,out d1,out p1) ||
+                (s.Channels==3 && !TryChannelSetting(_channelScale[2].Text,_channelPosition[2].Text,baseDiv,out d2,out p2)))
+            { _chart.CancelRawRenderTiming();_chart.ClearLine(0);_chart.ClearLine(1);_chart.ClearLine(2);_chart.SetLineVisible(2,false);_chart.ClearLine(3);_chart.SetLineVisible(3,false);_fftChart.ClearLine(0);_status.Text="Channel scale must be 0.125–16 and position −8–8 divisions (decimal point).";return; }
+            bool show0=_channelVisible[0].IsChecked==true,show1=_channelVisible[1].IsChecked==true,show2=_channelVisible[2].IsChecked==true;
+            bool frozen=_freeze.IsChecked==true,hadFrozen=_hasFrozenAnchor;ulong capturedFirst=_frozenFirst,capturedEnd=_frozenEnd;
+            long viewRevision=_viewRevision;ulong proposedFirst=0,proposedEnd=0;bool capture=false;
             bool cursorEnabled=_cursorEnable.IsChecked==true;int cursorA=0,cursorB=0;
             if(cursorEnabled && (!int.TryParse(_cursorA.Text,out cursorA) || !int.TryParse(_cursorB.Text,out cursorB) || cursorA<0 || cursorB<cursorA || cursorB>1000))
             { _chart.CancelRawRenderTiming();_chart.ClearLine(0);_chart.ClearLine(1);_chart.ClearLine(2);_chart.SetLineVisible(2,false);_chart.ClearLine(3);_chart.SetLineVisible(3,false);_fftChart.ClearLine(0);_status.Text="Numeric cursor positions must be ordered integers from 0 to 1000 per mille.";return; }
@@ -347,12 +384,16 @@ namespace Enf.OcsFFT.App.Views
                     // This view requests integer samples/second with denominator 1
                     // and a bounded offset; all G calculations remain integer.
                     ulong rate=s.Acquisition.Descriptor.Request.RateNumerator;
-                    ulong requestedWindow=checked(rate*spanMs)/1000;
-                    bool windowCapped=requestedWindow>(ulong)int.MaxValue;
+                    ulong requestedWindow=checked(rate*spanAmount)/unitScale;
+                    bool windowRounded=requestedWindow==0,windowCapped=requestedWindow>(ulong)int.MaxValue;
                     ulong window=Math.Max(1UL,Math.Min((ulong)int.MaxValue,requestedWindow));
                     ulong offset=checked(rate*offsetMs)/1000;
                     if(!s.Reduced.TryGetLatestWindow(int.MaxValue,out f,out firstSeq,out earliest,out liveEnd))return new FrameResult();
-                    if(!RawHistoryWindowV2.TrySelect(earliest,liveEnd,offset,window,out first,out end))return new FrameResult {HistoryUnavailable=true};
+                    if(frozen && !hadFrozen) {proposedFirst=earliest;proposedEnd=liveEnd;capture=true;}
+                    ulong anchorFirst=hadFrozen?capturedFirst:earliest,anchorEnd=hadFrozen?capturedEnd:liveEnd;
+                    bool selected=frozen ? RawHistoryWindowV2.TrySelectFrozen(anchorFirst,anchorEnd,earliest,liveEnd,offset,window,out first,out end)
+                        : RawHistoryWindowV2.TrySelect(earliest,liveEnd,offset,window,out first,out end);
+                    if(!selected)return new FrameResult {HistoryUnavailable=true};
                     ulong triggerSample=0;
                     if(triggerEnabled)
                     {
@@ -376,7 +417,7 @@ namespace Enf.OcsFFT.App.Views
                     bool fftOk=fftEnabled && samplesOk && s.Fft.TryAnalyze(s.Samples,0,out peak,out peakHz);
                     RawCycleMeasurementV2 cycle=default(RawCycleMeasurementV2);
                     bool cycleOk=cycleEnabled && samplesOk && RawSignalAnalysisV2.TryMeasure(s.Samples,0,0,out cycle);
-                    bool xyOk=xyEnabled && samplesOk && RawXyProjectionV2.TryBuild(s.Samples,0,1,s.Width==1?32.0:8192.0,s.XyX,s.XyY);
+                    bool xyOk=xyEnabled && samplesOk && RawXyProjectionV2.TryBuild(s.Samples,0,1,d0,p0,d1,p1,s.XyX,s.XyY);
                     bool mathOk=mathMode>0 && mathMode<=2 && !xyEnabled && samplesOk && RawMathProjectionV2.TryBuild(s.Samples,first,
                         mathMode==1?RawMathOperationV2.Add:RawMathOperationV2.Subtract,s.Width==1?32.0:8192.0,s.MathX,s.MathY);
                     double phase=double.NaN;
@@ -385,12 +426,13 @@ namespace Enf.OcsFFT.App.Views
                     ulong a=first+(end-first-1)*(ulong)cursorA/1000, b=first+(end-first-1)*(ulong)cursorB/1000;
                     bool cursorOk=cursorEnabled && RawCursorReadoutV2.TryRead(s.Samples,firstSeq,f.Sequence,a,b,out cursor);
                     if(fftOk)peakCodes=s.Fft.Magnitudes[peak];
-                    return new FrameResult {Ok=ok,Frame=f,First=first,End=end,LiveEnd=liveEnd,WindowCapped=windowCapped,TriggerOk=triggerEnabled,TriggerSample=triggerSample,Ch0=m0,Ch1=m1,Ch2=m2,FftOk=fftOk,CycleOk=cycleOk,Cycle=cycle,PhaseOk=phaseOk,PhaseDegrees=phase,CursorOk=cursorOk,Cursor=cursor,XyOk=xyOk,XyX=xyOk?s.XyX:null,XyY=xyOk?s.XyY:null,MathOk=mathOk,MathX=mathOk?s.MathX:null,MathY=mathOk?s.MathY:null,PeakHz=peakHz,PeakCodes=peakCodes,
+                    return new FrameResult {Ok=ok,Frame=f,First=first,End=end,LiveEnd=liveEnd,WindowCapped=windowCapped,WindowRounded=windowRounded,TriggerOk=triggerEnabled,TriggerSample=triggerSample,Ch0=m0,Ch1=m1,Ch2=m2,FftOk=fftOk,CycleOk=cycleOk,Cycle=cycle,PhaseOk=phaseOk,PhaseDegrees=phase,CursorOk=cursorOk,Cursor=cursor,XyOk=xyOk,XyX=xyOk?s.XyX:null,XyY=xyOk?s.XyY:null,MathOk=mathOk,MathX=mathOk?s.MathX:null,MathY=mathOk?s.MathY:null,PeakHz=peakHz,PeakCodes=peakCodes,
                         Spectrum=fftOk?s.Fft.Magnitudes:null,BinHz=(double)s.Acquisition.Descriptor.Request.RateNumerator/(s.Acquisition.Descriptor.Request.RateDenominator*1024.0),
                         QueryMs=1000.0*(Stopwatch.GetTimestamp()-queryStart)/Stopwatch.Frequency};
                 });
                 var result=await _queryTask;
-                if(_session!=s || _stopping || _closeRequested)return;
+                if(_session!=s || _stopping || _closeRequested || _viewRevision!=viewRevision)return;
+                if(capture) {_frozenFirst=proposedFirst;_frozenEnd=proposedEnd;_hasFrozenAnchor=true;}
                 if(_xyAxes!=xyEnabled)
                 {
                     _xyAxes=xyEnabled;
@@ -411,13 +453,17 @@ namespace Enf.OcsFFT.App.Views
                     var f=result.Frame;
                     int[] lines=s.Channels==3?_rawLines3:_rawLines2;
                     double[] slope=s.Channels==3?_rawSlope3:_rawSlope2,zero=s.Channels==3?_rawZero3:_rawZero2;
-                    double[] div=s.Width==1?(s.Channels==3?_rawDiv8_3:_rawDiv8_2):(s.Channels==3?_rawDiv16_3:_rawDiv16_2);
-                    if(_chart.TryApplyRawDisplayFrame(s.Display,lines,slope,zero,div,zero,result.First,0,(double)f.RateDenominator/f.RateNumerator))
+                    double[] div=s.Channels==3?_rawDiv3:_rawDiv2,position=s.Channels==3?_rawPosition3:_rawPosition2;
+                    div[0]=d0;div[1]=d1;position[0]=-p0*d0;position[1]=-p1*d1;
+                    if(s.Channels==3) {div[2]=d2;position[2]=-p2*d2;}
+                    if(_chart.TryApplyRawDisplayFrame(s.Display,lines,slope,zero,div,position,result.First,0,(double)f.RateDenominator/f.RateNumerator))
                     { displayed=true;_chart.SetXRange(0,(double)(result.End-result.First)*f.RateDenominator/f.RateNumerator); }
                     else { _chart.CancelRawRenderTiming();_chart.ClearLine(0);_chart.ClearLine(1); }
                 }
                 else { _chart.CancelRawRenderTiming();_chart.ClearLine(0);_chart.ClearLine(1); }
-                bool showCh2=displayed && s.Channels==3;
+                _chart.SetLineVisible(0,(xyEnabled && result.XyOk) || (displayed && show0));
+                _chart.SetLineVisible(1,displayed && show1);
+                bool showCh2=displayed && s.Channels==3 && show2;
                 if(!showCh2)_chart.ClearLine(2);
                 _chart.SetLineVisible(2,showCh2);
                 if(displayed && result.MathOk)
@@ -508,10 +554,11 @@ namespace Enf.OcsFFT.App.Views
                 }
                 _status.Text="EXPERIMENTAL · "+(s.Playback!=null?"ENFRAW3 read-only replay (source provenance unverified)":s.Tcp?"TCP peer identity unverified (may be synthetic)":"periodic synthetic render load, not ADC")+" · "+s.Acquisition.State+replayText+ledgerText+" · produced unknown · reduced frames "+s.Reduced.ReducedFrames+
                     " · reducer unavailable grid samples "+s.Reduced.UnavailableGridSamples+" · store evictions "+s.Acquisition.Store.EvictedSegments+
-                    consumerText+recordText+shadowText+
-                    " · source tail unverified · "+s.Channels+" channels · "+(s.Width==1?"int8":"int16")+" raw codes / "+(s.Width==1?"32":"8192")+
-                    (result.Ok ? " · visible G ["+result.First+", "+result.End+") · requested history offset "+offsetMs+" ms · actual offset "+(result.LiveEnd-result.End)+" samples/ch" : (result.HistoryUnavailable ? " · requested history no longer retained" : (result.TriggerUnavailable ? " · recent CH0 rising-zero trigger unavailable (1024-sample search)" : " · no display window")))+
+                    consumerText+recordText+shadowText+(frozen?" · FROZEN VIEW (acquisition continues; retention can expire)":" · live view")+
+                    " · source tail unverified · "+s.Channels+" channels · "+(s.Width==1?"int8":"int16")+" raw codes / "+(s.Width==1?"32":"8192")+" base codes/div (channel scale/position affect display only; math uses base scale)"+
+                    (result.Ok ? " · visible G ["+result.First+", "+result.End+") · requested history offset "+offsetMs+" ms · actual offset "+(result.LiveEnd-result.End)+" samples/ch" : (result.HistoryUnavailable ? (frozen?" · frozen history expired or offset outside captured interval":" · requested history no longer retained") : (result.TriggerUnavailable ? " · recent CH0 rising-zero trigger unavailable (1024-sample search)" : " · no display window")))+
                     (result.WindowCapped ? " · requested window capped at 2147483647 samples" : "")+
+                    (result.WindowRounded ? " · window rounded to one sample" : "")+
                     (result.Ok ? string.Format(System.Globalization.CultureInfo.InvariantCulture,
                         " · visible CH0 mean {0:F2}, RMS {1:F2}, pk-pk {2}, missing {3}; CH1 mean {4:F2}, RMS {5:F2}, pk-pk {6}, missing {7}",
                         result.Ch0.Mean,result.Ch0.Rms,result.Ch0.Count==0 ? 0 : result.Ch0.Max-result.Ch0.Min,result.Ch0.Missing,
@@ -520,7 +567,7 @@ namespace Enf.OcsFFT.App.Views
                         " · CH2 mean {0:F2}, RMS {1:F2}, pk-pk {2}, missing {3}",result.Ch2.Mean,result.Ch2.Rms,
                         result.Ch2.Count==0?0:result.Ch2.Max-result.Ch2.Min,result.Ch2.Missing) : "")+
                     (fftEnabled ? (result.FftOk ? (double.IsNaN(result.PeakHz) ? " · FFT CH0: no non-DC peak" : string.Format(System.Globalization.CultureInfo.InvariantCulture," · FFT CH0 peak {0:F2} Hz, {1:F2} raw-code amplitude (rectangular)",result.PeakHz,result.PeakCodes)) : " · FFT unavailable: insufficient/evicted/gapped window") : " · FFT off")+
-                    (xyEnabled ? (result.XyOk ? " · XY CH0/CH1: 1024 synchronized raw points" : " · XY unavailable: incomplete visible raw window") : "")+
+                    (xyEnabled ? (result.XyOk ? " · XY CH0/CH1: 1024 synchronized raw points (uses channel scale/position; visibility ignored)" : " · XY unavailable: incomplete visible raw window") : "")+
                     (cycleEnabled ? (result.CycleOk ? (result.Cycle.CompleteCycles==0 ? " · CH0: no complete threshold cycles" : string.Format(System.Globalization.CultureInfo.InvariantCulture,
                         " · CH0 zero-cross {0:F2} Hz, duty {1:F1}% ({2} complete cycles)",result.Cycle.FrequencyHz,result.Cycle.DutyPercent,result.Cycle.CompleteCycles)) : " · CH0 frequency/duty unavailable: incomplete raw window") : "")+
                     (mathMode>0 ? (xyEnabled ? " · math hidden in XY mode" : (displayed && result.MathOk ? " · math "+(mathMode==1?"CH0+CH1":"CH0-CH1")+": final 1024 raw points only" : " · math unavailable: incomplete raw window")) : "")+

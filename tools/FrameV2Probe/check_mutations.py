@@ -68,7 +68,7 @@ mutants = [
     ('select newest on oldest scan', 'RawSegmentStoreV2.cs', 'slot.Frame.Sequence<sequence', 'slot.Frame.Sequence>sequence'),
     ('misreport frequency', 'RawSignalAnalysisV2.cs', 'cycles*rate/span,100.0*allHigh/span', 'cycles*rate,100.0*allHigh/span'),
     ('misreport duty', 'RawSignalAnalysisV2.cs', '100.0*allHigh/span', '0.0'),
-    ('swap synchronized XY channels', 'RawXyProjectionV2.cs', 'xs[i]=xv/divisor;ys[i]=yv/divisor;', 'xs[i]=yv/divisor;ys[i]=xv/divisor;'),
+    ('swap synchronized XY channels', 'RawXyProjectionV2.cs', 'xs[i]=xv/xDivisor+xOffset;ys[i]=yv/yDivisor+yOffset;', 'xs[i]=yv/xDivisor+xOffset;ys[i]=xv/yDivisor+yOffset;'),
     ('hide in-progress slot from oldest scan', 'RawSegmentStoreV2.cs', 'if(state<0 || state==int.MaxValue)return SegmentReadResult.Busy;', 'if(state<0 || state==int.MaxValue)return SegmentReadResult.NotRetained;'),
     ('do not recover irrelevant evicted prefix', 'RawSampleWindowV2.cs', 'if(_store.TryFindOldestSequence(firstSequence,out retained)!=SegmentReadResult.Read || retained>lastSequence)return false;', 'retained=firstSequence;'),
     ('reverse phase sign', 'RawPhaseAnalysisV2.cs', '(b.First-a.First)/period', '(a.First-b.First)/period'),
@@ -101,6 +101,9 @@ mutants = [
     ('shadow treats partial bucket as matching', 'RawShadowVerifierV2.cs', 'if(bucket.Count!=b-a) return new RawShadowComparisonV2(RawShadowResultV2.Unavailable,raw.GetChannel(c),p);', 'if(false) return new RawShadowComparisonV2(RawShadowResultV2.Unavailable,raw.GetChannel(c),p);'),
     ('shadow skips wide aggregate', 'RawShadowVerifierV2.cs', 'if(result.Result==RawShadowResultV2.Match)\n                        {\n                            // A single wider bucket', 'if(false)\n                        {\n                            // A single wider bucket'),
     ('shadow ignores channel ordering', 'RawShadowVerifierV2.cs', 'display.Channels[c]!=raw.GetChannel(c) || ', ''),
+    ('frozen history silently slides after eviction', 'RawHistoryWindowV2.cs', '|| first<currentFirst)', '|| false)'),
+    ('omit XY channel display offset', 'RawXyProjectionV2.cs', 'xs[i]=xv/xDivisor+xOffset;ys[i]=yv/yDivisor+yOffset;', 'xs[i]=xv/xDivisor;ys[i]=yv/yDivisor+yOffset;'),
+    ('use same XY divisor for both channels', 'RawXyProjectionV2.cs', 'ys[i]=yv/yDivisor+yOffset;', 'ys[i]=yv/xDivisor+yOffset;'),
     ('hide valid playback footer', 'RawRecordingPlaybackV2.cs', 'if(!has){_footer=true;_tail=m;}', 'if(!has){_footer=false;_tail=m;}'),
 ]
 with tempfile.TemporaryDirectory(prefix='enf-v2-mutants-') as d:

@@ -40,3 +40,8 @@ The opt-in independent shadow checker tests sampled raw statistics against
 fine and whole-window pyramid queries. Tests deliberately corrupt the pyramid
 parent, inject missing/gap data, and check lifecycle and sparse channel masks.
 The sampling is not full-run verification or byte-level integrity.
+
+
+The integer-G history probe includes fixed-anchor expiry without silently
+sliding the frozen view. XY projection tests cover independent channel
+raw-code divisors and chart offsets for int8 and int16; these are not volts.
