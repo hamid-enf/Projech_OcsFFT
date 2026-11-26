@@ -4596,20 +4596,20 @@ namespace Enf.OcsFFT.Transport
             // This is the max-capability path: board sends FirstSampleIndex directly as u64.
             if (info.SampleIndexPresent)
             {
-                long gridReal = info.Format == EnfProtocol.FmtPackedRaw
+                long gridRealIdx = info.Format == EnfProtocol.FmtPackedRaw
                     ? info.PackedSampleCount : GridRealSamples(info.Format, info.FirstChunkLen);
                 if (_prevSampleIndexValid)
                 {
                     // gap = thisIndex - (prevIndex + prevGridReal) ; must be >=0 and fit
                     if (info.SampleIndex >= _prevSampleIndex + (ulong)_prevGridReal && info.SampleIndex <= (ulong)long.MaxValue)
                     {
-                        long gapReal = (long)(info.SampleIndex - (_prevSampleIndex + (ulong)_prevGridReal));
-                        if (gapReal >= 0)
+                        long gapRealIdx = (long)(info.SampleIndex - (_prevSampleIndex + (ulong)_prevGridReal));
+                        if (gapRealIdx >= 0)
                         {
                             measured = true; // exact, not estimated
                             timestampUnusable = false;
                             // MINMAX doubling check (same as timestamp path)
-                            if (info.Format == EnfProtocol.FmtMinmax32 && gapReal > long.MaxValue / 2)
+                            if (info.Format == EnfProtocol.FmtMinmax32 && gapRealIdx > long.MaxValue / 2)
                             {
                                 timestampUnusable = true;
                                 measured = false;
@@ -4618,25 +4618,25 @@ namespace Enf.OcsFFT.Transport
                             {
                                 // Update trackers for next call and compute axis gap
                                 _prevSampleIndex = info.SampleIndex;
-                                _prevGridReal = gridReal;
+                                _prevGridReal = gridRealIdx;
                                 // Keep timestamp tracker in sync for legacy fallback after a gap in counter
                                 if (info.TimestampPresent && info.TimestampUs > 0 && info.TimestampUs != ulong.MaxValue)
                                 {
                                     _prevDataT = info.TimestampUs;
                                     _prevDataTValid = true;
                                 }
-                                long gapAxis;
+                                long gapAxisIdx;
                                 if ((info.Format == EnfProtocol.FmtI16 && TransferMode != EnfProtocol.TmSkip)
                                     || info.Format == EnfProtocol.FmtI8 || info.Format == EnfProtocol.FmtPackedRaw)
-                                    gapAxis = gapReal;
+                                    gapAxisIdx = gapRealIdx;
                                 else
                                 {
                                     int k = DecimK > 0 ? DecimK : 1;
-                                    fractionalGap = gapReal % k != 0;
-                                    gapAxis = gapReal * (info.Format == EnfProtocol.FmtMinmax32 ? 2 : 1) / k;
+                                    fractionalGap = gapRealIdx % k != 0;
+                                    gapAxisIdx = gapRealIdx * (info.Format == EnfProtocol.FmtMinmax32 ? 2 : 1) / k;
                                     if (fractionalGap) { _wireAxisEstimated = true; } // keep sticky but gap is still measured
                                 }
-                                return gapAxis > 0 ? gapAxis : 0;
+                                return gapAxisIdx > 0 ? gapAxisIdx : 0;
                             }
                         }
                     }
@@ -4650,7 +4650,7 @@ namespace Enf.OcsFFT.Transport
                     // First datagram with counter — no gap, but arm the tracker
                     _prevSampleIndex = info.SampleIndex;
                     _prevSampleIndexValid = true;
-                    _prevGridReal = gridReal;
+                    _prevGridReal = gridRealIdx;
                     if (info.TimestampPresent && info.TimestampUs > 0 && info.TimestampUs != ulong.MaxValue)
                     {
                         _prevDataT = info.TimestampUs;
