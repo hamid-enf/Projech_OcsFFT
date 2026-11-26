@@ -56,8 +56,16 @@ ADC, buffers, recording, disconnect handling or final tail are lossless. Keep
 an explicit sequence/sample index, bounded ownership, source and sink loss
 counters, and independent STOP/end-of-stream evidence for every transport.
 
-Scope's rolling ENF path now creates and attaches its ENFDEEP2 writer to
-all ordered taps **before** `board.Start` can replay the buffered prefix.
+Deep recording is off by default; the user must select the dedicated deep
+record checkbox before a rolling ENF Run. Its state is frozen for that Run;
+changing it during acquisition affects the next Run. It is separate from the
+native session Start/Stop recording control and RAW ADC archive checkbox. The
+UI identifies `%LOCALAPPDATA%\ENF\OcsFFT\records` as the destination and
+warns that files can be very large. No legacy environment switch bypasses this
+opt-in; already-created files are never removed automatically.
+
+When explicitly enabled, Scope's rolling ENF path creates and attaches its
+ENFDEEP2 writer to all ordered taps **before** `board.Start` can replay the buffered prefix.
 The ingress rate is the configured transfer-effective board grid before host
 decimation. Triggered mode is not changed. If disk setup fails, rolling can
 continue without a recorder and reports that fact in the status and log.

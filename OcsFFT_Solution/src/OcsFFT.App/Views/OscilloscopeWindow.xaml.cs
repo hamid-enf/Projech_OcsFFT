@@ -404,6 +404,8 @@ namespace Enf.OcsFFT.App.Views
         // the run, closed by the run's stop path, so a file is never left open
         // across runs.
         private Enf.OcsFFT.Core.Storage.DeepRecordStream _runDeepRecorder;
+        // Frozen when START is staged; later checkbox edits are for next Run.
+        private bool _runDeepRecordRequested;
         // A pump setup failure still retires the record, but cannot be
         // presented as a successfully started capture.
         private bool _runRecordStartIncomplete;
@@ -6574,9 +6576,12 @@ namespace Enf.OcsFFT.App.Views
             _cursorUserPlaced = false;     // R282: the new run's axis re-anchors — the old placement is stale by definition
             RunButton.Content = "Stop";
             ConfigHint.Text = TransferHint() + ConfirmedPackedWireHint();   // verified wire, not the checkbox request
-            if (_runDevice != null && _runDeepRecorder == null)
+            if (_runDevice != null && _runDeepRecordRequested && _runDeepRecorder == null)
                 ConfigHint.Text = CombineStopAccountingHint(ConfigHint.Text,
                     "Deep recording unavailable: ingress data is not being saved. See the log.");
+            else if (_runDevice != null && _runDeepRecorder != null)
+                ConfigHint.Text = CombineStopAccountingHint(ConfigHint.Text,
+                    "Deep recording active until acquisition Stop; see log for file path.");
             if (_runPlanarShadow != null)
                 ConfigHint.Text = CombineStopAccountingHint(ConfigHint.Text, _runPlanarLive
                     ? "EXPERIMENTAL planar-backed live data; existing processing/chart and recording consume converted copies. Not a direct pyramid renderer."
@@ -11150,15 +11155,17 @@ namespace Enf.OcsFFT.App.Views
                                         : new Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder(startingPlanar.Store, 2048, 2048);
                                     startingArchive = ArmRawArchive(board, boardChannels, reqBits,
                                         boardEffGrid, board.TransferMode); // subscribed BEFORE START's replay
+                                    bool deepRecordRequested = !forTriggered && DeepRecordEnable != null
+                                        && DeepRecordEnable.IsChecked == true;
                                     if (!forTriggered)
                                     {
-                                        // Deep recording is separate from the RAW archive
-                                        // checkbox. Preserve the existing default, but allow
-                                        // a display-only diagnostic run without disk writes.
-                                        if (!string.Equals(Environment.GetEnvironmentVariable("OCSFFT_DEEP_RECORD"), "0", StringComparison.Ordinal))
+                                        // The native log, RAW archive and deep history are
+                                        // separate controls. Only an explicit checkbox opt-in
+                                        // may create the potentially multi-gigabyte file.
+                                        if (deepRecordRequested)
                                             startingRecorder = PrepareEarlyDeepRecord(startingTaps, boardEffGrid);
                                         else
-                                            Log.Info("Deep record — disabled by OCSFFT_DEEP_RECORD=0; no deep history is saved for this run.");
+                                            Log.Info("Deep record — off (not selected); no deep history file for this run.");
                                     }
                                     board.Start(packedRawRequested);
                                     started = true;
@@ -11201,6 +11208,7 @@ namespace Enf.OcsFFT.App.Views
                                     _runRawArchive = startingArchive;
                                     _runPlanarShadow = startingPlanar;
                                     _runDeepRecorder = startingRecorder;
+                                    _runDeepRecordRequested = deepRecordRequested;
                                     _runRecordStartIncomplete = false;
                                     _runDevice = board;
                                     startingArchive = null;
@@ -11706,6 +11714,7 @@ namespace Enf.OcsFFT.App.Views
             _runPumpStagesFrozen = new PumpedSampleSource[0];   // the frozen copy retires with the list (volatile — the worker's last tick sees the old array or nothing, never a torn read)
             Enf.OcsFFT.Core.Storage.DeepRecordStream recorder = _runDeepRecorder;
             _runDeepRecorder = null;   // the teardown worker owns finalization from here
+            _runDeepRecordRequested = false;
             bool recordStartIncomplete = _runRecordStartIncomplete;
             _runRecordStartIncomplete = false;
             // GPT-F06: the teardown is UNIFIED — a device-less run (local

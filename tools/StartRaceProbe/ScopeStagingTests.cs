@@ -14,6 +14,10 @@ using Enf.OcsFFT.Transport;
 
 internal static class ScopeStagingTests
 {
+    private static ScopeStagingBlock RecordingFixture()
+    {
+        return new ScopeStagingBlock { DeepRecordEnable = new FakeCheck { IsChecked = true } };
+    }
     private static int Subscribers(EnfDevice d)
     {
         var f = typeof(EnfDevice).GetField("_dataHandlerSnapshot", BindingFlags.Instance | BindingFlags.NonPublic);
@@ -74,7 +78,7 @@ internal static class ScopeStagingTests
         var board = new RaceBoard(5, false);
         using (var d = StartRaceProbe.Open(board))
         {
-            var ui = new ScopeStagingBlock();
+            var ui = RecordingFixture();
             ui.Execute(d, new List<DeviceChannel> { channel }, new List<int> { 0 }, 1000000);
             var tap = ui._sources[0] as DeviceStreamSource;
             double[] samples = tap == null ? null : tap.Generate(128);
@@ -86,7 +90,7 @@ internal static class ScopeStagingTests
                 && object.ReferenceEquals(ui._runDeviceTapsFrozen[0], tap) && Subscribers(d) == 1
                 && exact, "samples=" + (samples == null ? -1 : samples.Length));
             d.Stop();
-            StartRaceProbe.Check("Scope legacy early recorder writes the complete START prefix", RecordHasPrefix(ui, tap, 80));
+            StartRaceProbe.Check("Scope legacy early recorder writes the complete START prefix", ui._runDeepRecordRequested && RecordHasPrefix(ui, tap, 80));
             ui.CleanupFixture();
         }
         // Opt out only of the separate deep recorder; real acquisition and
@@ -94,7 +98,8 @@ internal static class ScopeStagingTests
         foreach (bool planar in new bool[] { false, true })
         {
             Environment.SetEnvironmentVariable("OCSFFT_PLANAR_LIVE", planar ? "1" : null);
-            Environment.SetEnvironmentVariable("OCSFFT_DEEP_RECORD", "0");
+            // Legacy environment switches must never override user consent.
+            Environment.SetEnvironmentVariable("OCSFFT_DEEP_RECORD", "1");
             var noDiskBoard = new RaceBoard(5, false);
             using (var d = StartRaceProbe.Open(noDiskBoard))
             {
@@ -106,8 +111,9 @@ internal static class ScopeStagingTests
                 for (int i = 0; exact && i < samples.Length; i++)
                     exact = Math.Abs(samples[i] - ((1000.0 + i + 32768.0) / 65535.0 * 3.3)) < 1e-12;
                 d.Stop();
-                StartRaceProbe.Check("display-only opt-out retains START samples without a deep recorder planar=" + planar,
-                    exact && ui._runDeepRecorder == null && ui.LastPrepared == null);
+                StartRaceProbe.Check("default off retains START samples without any deep file planar=" + planar,
+                    exact && ui._runDeepRecorder == null && ui.LastPrepared == null
+                    && !ui._runDeepRecordRequested && !Directory.Exists(ui.TestLocalApplicationData));
                 ui.CleanupFixture();
             }
         }
@@ -120,7 +126,7 @@ internal static class ScopeStagingTests
             var smallBoard = new RaceBoard(5, false);
             using (var d = StartRaceProbe.Open(smallBoard))
             {
-                var ui = new ScopeStagingBlock { FixtureTapCapacity = 4 };
+                var ui = new ScopeStagingBlock { FixtureTapCapacity = 4, DeepRecordEnable = new FakeCheck { IsChecked = true } };
                 ui.Execute(d, new List<DeviceChannel> { channel }, new List<int> { 0 }, 1000000);
                 var tap = (DeviceStreamSource)ui._sources[0];
                 d.Stop();
@@ -140,7 +146,7 @@ internal static class ScopeStagingTests
                 req.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
                 req.Channels.Add(new ChannelRequest { ChannelId = "CH3" });
                 d.Configure(req);
-                var ui = new ScopeStagingBlock { FixtureTapCapacity = 4 };
+                var ui = new ScopeStagingBlock { FixtureTapCapacity = 4, DeepRecordEnable = new FakeCheck { IsChecked = true } };
                 ui.Execute(d, new List<DeviceChannel> { channel, new DeviceChannel { Id = "CH3" } },
                     new List<int> { 0, 2 }, 1000000);
                 var firstTap = (DeviceStreamSource)ui._sources[0];
@@ -177,7 +183,7 @@ internal static class ScopeStagingTests
         using (var entered = new ManualResetEvent(false))
         using (var release = new ManualResetEvent(false))
         {
-            var ui = new ScopeStagingBlock();
+            var ui = RecordingFixture();
             ui.OnAttachLossless = delegate
             {
                 var field = typeof(DeepRecordStream).GetField("TestBeforeCloseTail", BindingFlags.Instance | BindingFlags.NonPublic);
@@ -202,7 +208,7 @@ internal static class ScopeStagingTests
         using (var entered = new ManualResetEvent(false))
         using (var release = new ManualResetEvent(false))
         {
-            var ui = new ScopeStagingBlock();
+            var ui = RecordingFixture();
             ui.Execute(d, new List<DeviceChannel> { channel }, new List<int> { 0 }, 1000000);
             var tap = (DeviceStreamSource)ui._sources[0];
             object tapGate = typeof(DeviceStreamSource).GetField("_gate", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(tap);
@@ -233,7 +239,7 @@ internal static class ScopeStagingTests
         StartRaceProbe.Check("pump attach failure retires the started record as incomplete",
             !failedPump.TryPumpForTest() && failedPump.StopCalled && failedPump.StopSawIncomplete
             && failedPump.PumpAttached && failedPump.HintForTest().Contains("partial record is incomplete"));
-        var workingPump = new ScopeStagingBlock();
+        var workingPump = RecordingFixture();
         StartRaceProbe.Check("working pump continues without retiring the record",
             workingPump.TryPumpForTest() && workingPump.PumpAttached && !workingPump.StopCalled);
         string verdictDir = Path.Combine(Path.GetTempPath(), "scope-record-verdict-" + Guid.NewGuid().ToString("N"));
@@ -241,7 +247,7 @@ internal static class ScopeStagingTests
         try
         {
             Log.Init(verdictDir);
-            var ui = new ScopeStagingBlock();
+            var ui = RecordingFixture();
             string failedPath = Path.Combine(verdictDir, "failed.enfdeep");
             string normalPath = Path.Combine(verdictDir, "normal.enfdeep");
             ui.CloseVerdictForTest(new DeepRecordStream(failedPath, 1, 1000, 1024, true, true), true);
@@ -260,7 +266,7 @@ internal static class ScopeStagingTests
         var triggeredBoard = new RaceBoard(1, false);
         using (var d = StartRaceProbe.Open(triggeredBoard))
         {
-            var ui = new ScopeStagingBlock(); ui.SetTriggered(true);
+            var ui = RecordingFixture(); ui.SetTriggered(true);
             ui.Execute(d, new List<DeviceChannel> { channel }, new List<int> { 0 }, 1000000);
             StartRaceProbe.Check("triggered staging does not create a rolling deep record",
                 ui._runDeepRecorder == null && ui.LastPrepared == null && !Directory.Exists(ui.TestLocalApplicationData));
@@ -269,7 +275,7 @@ internal static class ScopeStagingTests
         var slowBoard = new RaceBoard(1, false);
         using (var d = StartRaceProbe.Open(slowBoard))
         {
-            var ui = new ScopeStagingBlock(); ui.SetDecimation(4);
+            var ui = RecordingFixture(); ui.SetDecimation(4);
             ui.Execute(d, new List<DeviceChannel> { channel }, new List<int> { 0 }, 3700);
             d.Stop();
             var tap = (DeviceStreamSource)ui._sources[0]; tap.SetRecordSink(null);
@@ -282,7 +288,7 @@ internal static class ScopeStagingTests
         var unavailableBoard = new RaceBoard(1, false);
         using (var d = StartRaceProbe.Open(unavailableBoard))
         {
-            var ui = new ScopeStagingBlock();
+            var ui = RecordingFixture();
             string blockingFile = Path.Combine(Path.GetTempPath(), "scope-record-refusal-" + Guid.NewGuid().ToString("N"));
             File.WriteAllText(blockingFile, "not a directory");
             try
@@ -298,7 +304,7 @@ internal static class ScopeStagingTests
         var oldBoard = new RaceBoard(1, false);
         using (var d = StartRaceProbe.Open(oldBoard))
         {
-            var ui = new ScopeStagingBlock { packedRawRequested = true };
+            var ui = new ScopeStagingBlock { packedRawRequested = true, DeepRecordEnable = new FakeCheck { IsChecked = true } };
             ui.Execute(d, new List<DeviceChannel> { channel }, new List<int> { 0 }, 1000000);
             StartRaceProbe.Check("Scope requested packing with an old board explicitly reports legacy",
                 ui.SeenRequested && !ui.SeenPacked && ui._runDevice == d && d.State == DeviceState.Streaming);
@@ -328,7 +334,7 @@ internal static class ScopeStagingTests
         var failureBoard = new RaceBoard(2, false);
         using (var d = StartRaceProbe.Open(failureBoard))
         {
-            var ui = new ScopeStagingBlock(); bool threw = false; int initialStops = failureBoard.Stops;
+            var ui = RecordingFixture(); bool threw = false; int initialStops = failureBoard.Stops;
             try { ui.Execute(d, new List<DeviceChannel> { channel, channel }, new List<int> { 0, 99 }, 1000000); }
             catch (IndexOutOfRangeException) { threw = true; }
             StartRaceProbe.Check("Scope actual staging rolls back a partial source mapping and best-effort stops",
@@ -340,7 +346,7 @@ internal static class ScopeStagingTests
         var rejectedBoard = new RaceBoard(2, false) { Status = 19 };
         using (var d = StartRaceProbe.Open(rejectedBoard))
         {
-            var ui = new ScopeStagingBlock(); bool threw = false; int initialStops = rejectedBoard.Stops;
+            var ui = RecordingFixture(); bool threw = false; int initialStops = rejectedBoard.Stops;
             try { ui.Execute(d, new List<DeviceChannel> { channel }, new List<int> { 0 }, 1000000); }
             catch (Exception) { threw = true; }
             StartRaceProbe.Check("Scope actual staging unsubscribes after rejected START",
@@ -354,7 +360,7 @@ internal static class ScopeStagingTests
         var timeoutBoard = new RaceBoard(2, false) { NoResponse = true };
         using (var d = StartRaceProbe.Open(timeoutBoard))
         {
-            var ui = new ScopeStagingBlock(); bool threw = false;
+            var ui = RecordingFixture(); bool threw = false;
             try { ui.Execute(d, new List<DeviceChannel> { channel }, new List<int> { 0 }, 1000000); }
             catch (Exception) { threw = true; }
             StartRaceProbe.Check("START timeout retires the unverified partial recorder before restart",
@@ -375,7 +381,7 @@ internal static class ScopeStagingTests
             var planarBoard = new RaceBoard(5, false);
             using (var d = StartRaceProbe.Open(planarBoard))
             {
-                var ui = new ScopeStagingBlock();
+                var ui = RecordingFixture();
                 ui.Execute(d, new List<DeviceChannel> { channel }, new List<int> { 0 }, 1000000);
                 var tap = ui._sources[0] as DeviceStreamSource;
                 double[] data = tap == null ? null : tap.Generate(128);
@@ -392,7 +398,7 @@ internal static class ScopeStagingTests
             var badPlanarBoard = new RaceBoard(2, false) { Status = 19 };
             using (var d = StartRaceProbe.Open(badPlanarBoard))
             {
-                var ui = new ScopeStagingBlock(); bool threw = false;
+                var ui = RecordingFixture(); bool threw = false;
                 try { ui.Execute(d, new List<DeviceChannel> { channel }, new List<int> { 0 }, 1000000); }
                 catch (Exception) { threw = true; }
                 StartRaceProbe.Check("Scope planar staging transfers failed-START subscriber to retirement",
@@ -412,7 +418,7 @@ internal static class ScopeStagingTests
         var constructionBoard = new RaceBoard(0, false);
         using (var d = StartRaceProbe.Open(constructionBoard))
         {
-            var ui = new ScopeStagingBlock(); bool threw = false; int initialStops = constructionBoard.Stops;
+            var ui = RecordingFixture(); bool threw = false; int initialStops = constructionBoard.Stops;
             try { ui.Execute(d, new List<DeviceChannel> { channel, new DeviceChannel() }, new List<int> { 0, 1 }, 1000000); }
             catch (ArgumentException) { threw = true; }
             StartRaceProbe.Check("Scope actual staging unsubscribes if a later tap cannot be constructed",

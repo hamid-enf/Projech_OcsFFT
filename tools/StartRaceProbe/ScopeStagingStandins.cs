@@ -16,8 +16,12 @@ internal sealed class ScopeRawArchive
     public void AbortStart() { }
 }
 internal sealed class FakeText { public string Text; }
+internal sealed class FakeCheck { public bool? IsChecked; }
 internal sealed partial class ScopeStagingBlock
 {
+    // Mirrors the XAML default. Individual recording cases opt in explicitly.
+    public FakeCheck DeepRecordEnable = new FakeCheck { IsChecked = false };
+    public bool _runDeepRecordRequested;
     public int FixtureTapCapacity = DeviceStreamSource.DefaultCapacity;
     public DeepRecordStream _runDeepRecorder, LastPrepared;
     public Action OnAttachLossless;

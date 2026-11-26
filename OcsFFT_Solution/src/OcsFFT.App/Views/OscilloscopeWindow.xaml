@@ -1872,6 +1872,14 @@
                                                    FontSize="10.5" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextDim}"/>
                                     </StackPanel>
                                 </GroupBox>
+                                <GroupBox Header="DEEP RECORD · optional rolling ENF history" Margin="0,0,0,6">
+                                    <StackPanel Margin="6">
+                                        <CheckBox x:Name="DeepRecordEnable" Content="Record deep history on the next rolling ENF Run" IsChecked="False" Margin="0,0,0,4"
+                                                  ToolTip="Off by default. When checked before Run, records until that acquisition stops. This is separate from Start recording and RAW ADC archive. It can use many gigabytes. Changing the checkbox applies to the next Run, not the current one." />
+                                        <TextBlock Text="Off unless selected. If enabled: %LOCALAPPDATA%\ENF\OcsFFT\records · ENFDEEP2, indices unverified. The selection applies to the next Run; the current recording ends when acquisition stops."
+                                                   FontSize="10.5" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextDim}"/>
+                                    </StackPanel>
+                                </GroupBox>
                                 <GroupBox Header="RAW ADC CODE ARCHIVE · experimental" Margin="0,0,0,6">
                                     <StackPanel Margin="6">
                                         <CheckBox x:Name="RawArchiveEnable" Content="Archive original ADC codes on the next ENF Run" IsChecked="False" Margin="0,0,0,4"

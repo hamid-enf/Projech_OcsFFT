@@ -24,7 +24,21 @@ These two captures are not a controlled comparison with prior Runs.
   CH2 and CH3 masks were zero at START. This is a configuration diagnosis,
   not a completed-transfer witness; it is consistent with CH1 settings in
   the tracked `.ioc`, but that file alone does not prove the flashed Cube
-  configuration. `ADC_STAGE_MDMA` did not appear. In the 3 MS/s Run CPU
+  configuration. The user subsequently supplied generated `mdma.c`, `mdma.h`
+  and `stm32h7xx_it.c`: their Channel0 has LOW priority, word sizes/increments,
+  packing and single bursts, while Channels 1, 2 and 3 have the expected
+  HIGH/halfword/right/4-beat/32-byte setup. The IRQ handler dispatches all four
+  and sets priority 2 in `MX_MDMA_Init`. The ENF port defaults to Channels
+  0/1/2, explaining the observed mask if those supplied files match the flash.
+  A possible board-specific mapping is `ENF_ADC_MDMA_HANDLE_CH1` =
+  `hmdma_mdma_channel1_sw_0`, CH2 = `hmdma_mdma_channel2_sw_0`, CH3 =
+  `hmdma_mdma_channel3_sw_0`. Do not apply it until the complete project proves
+  these three handles/channels are not owned by anything else, `MX_MDMA_Init`
+  precedes ENF init, the exact flashed code and Cube header/defines match, and
+  cache/SDRAM configuration is checked. The available files do not establish
+  those facts. This is not a board-tested fix; verify bit-exact data and all
+  guards/diagnostics in the rate matrix.
+  `ADC_STAGE_MDMA` did not appear. In the 3 MS/s Run CPU
   `ADC_STAGE_COPY` averaged 316.508 µs/call, `ADC_STATUS_POLL` 647.642 µs,
   `STREAM_SEND` 129.933 µs. These ranges may be nested; their averages must
   not be summed as independent CPU load. They support investigating staging,
@@ -47,14 +61,18 @@ These two captures are not a controlled comparison with prior Runs.
 ## Diagnostic controls
 
 RAW archive has its own UI checkbox and must remain off for a display-only
-comparison. For new builds, setting `OCSFFT_DEEP_RECORD=0` before starting
-OcsFFT independently disables the automatic rolling ENFDEEP2 recorder for that
-process; the log says so. It preserves the existing default when unset. This
-is not a new lossless recording mode; there is no deep history for that Run.
-Other independently enabled recording features can still write files. Stopping
-and restarting the application is required to ensure an environment setting
-is inherited. Compare the same firmware and load with the flag unset and 0;
-this does not fix board-side throughput.
+comparison. Deep ENFDEEP2 recording is now **off by default**. To opt in,
+select `Record deep history on the next rolling ENF Run` under RECORDING before
+starting the acquisition; the setting is sampled at START and applies until
+that acquisition stops. Its default destination is shown in the UI as
+`%LOCALAPPDATA%\ENF\OcsFFT\records`, and it can consume gigabytes. Changing
+the checkbox mid-run affects the next Run, not the current one. The earlier
+`OCSFFT_DEEP_RECORD` environment switch no longer enables or disables it; no
+environment setting bypasses the checkbox. When unselected, no deep history
+file is created for the Run. Existing files are never automatically deleted.
+Native session recording, RAW archive, optional lossless disk capture and
+explicit mask-fail saves are separate controls; normal diagnostic log files
+are also separate. This does not fix board-side throughput.
 
 The user's report also has `OCSFFT_PLANAR_LIVE=1` behavior. A controlled A/B
 can remove `OCSFFT_PLANAR_LIVE` and `OCSFFT_PLANAR_DIRECT` from the launched

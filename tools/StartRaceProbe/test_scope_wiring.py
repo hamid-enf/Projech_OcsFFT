@@ -96,11 +96,23 @@ class ScopeWiring(unittest.TestCase):
     def test_current_order_and_cleanup(self):
         self.assertEqual([], violations(PATH.read_text(encoding='utf-8-sig')))
 
+    def test_deep_record_requires_explicit_opt_in(self):
+        root = ET.fromstring(XAML.read_text(encoding='utf-8-sig'))
+        key = '{http://schemas.microsoft.com/winfx/2006/xaml}Name'
+        controls = {e.get(key): e for e in root.iter() if e.get(key)}
+        self.assertEqual('False', controls['DeepRecordEnable'].get('IsChecked'))
+        self.assertEqual('False', controls['RawArchiveEnable'].get('IsChecked'))
+        self.assertIn('next Run', controls['DeepRecordEnable'].get('ToolTip'))
+        text = PATH.read_text(encoding='utf-8-sig')
+        self.assertIn('bool deepRecordRequested = !forTriggered && DeepRecordEnable != null', text)
+        self.assertIn('&& DeepRecordEnable.IsChecked == true;', text)
+        self.assertNotIn('GetEnvironmentVariable("OCSFFT_DEEP_RECORD")', text)
+
     def test_recording_unavailable_hint_only_for_rolling_board_run(self):
         text = PATH.read_text(encoding='utf-8-sig')
         rolling = extract_method(text, 'private void StartRolling()')
         triggered = extract_method(text, 'private void StartTriggered(bool single)')
-        guard = 'if (_runDevice != null && _runDeepRecorder == null)'
+        guard = 'if (_runDevice != null && _runDeepRecordRequested && _runDeepRecorder == null)'
         message = 'Deep recording unavailable: ingress data is not being saved. See the log.'
         self.assertEqual(1, rolling.count(guard))
         self.assertIn(guard + '\n                ConfigHint.Text = CombineStopAccountingHint(ConfigHint.Text,\n                    "' + message + '");', rolling)
