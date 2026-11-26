@@ -41,13 +41,24 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
             try
             {
                 var pending=client.ConnectAsync(address,port);
-                if(!pending.Wait(timeoutMilliseconds)) throw new TimeoutException("ENF2 TCP connection timed out.");
+                bool completed = pending.Wait(timeoutMilliseconds);
+                if (!completed)
+                {
+                    // Observe the pending task to prevent UnobservedTaskException (Report2.txt: 7× AggregateException)
+                    pending.ContinueWith(t => { try { t.Wait(); } catch { } }, System.Threading.Tasks.TaskContinuationOptions.OnlyOnFaulted);
+                    throw new TimeoutException("ENF2 TCP connection timed out.");
+                }
+                // Propagate ConnectAsync faults as SocketException/InvalidOperation, not AggregateException
                 pending.GetAwaiter().GetResult();
                 client.ReceiveTimeout=timeoutMilliseconds; client.SendTimeout=timeoutMilliseconds;
                 FrameSessionDescriptorV2 descriptor=FrameNegotiationV2.Negotiate(client.GetStream(),request);
                 return new TcpFrameSessionV2(client,store,descriptor);
             }
-            catch { client.Dispose(); throw; }
+            catch
+            {
+                try { client.Dispose(); } catch { }
+                throw;
+            }
         }
         public RawPipelineStepV2 Step(out FrameContinuityResult continuity)
         { return _pipeline.Step(out continuity); }

@@ -15,7 +15,7 @@ Every assembly, what it targets, what it depends on, and what is inside it.
 | OcsFFT.App | WinExe | net10.0-windows | latest | 126 | 143,005 | 54 | 149 |
 | OcsFFT.Charting | Library | net10.0-windows | latest | 23 | 19,454 | 7 | 31 |
 | OcsFFT.Charting.Native | Library | net10.0-windows | latest | 42 | 11,937 | 0 | 105 |
-| OcsFFT.Core | Library | net10.0 | latest | 632 | 271,363 | 0 | 2018 |
+| OcsFFT.Core | Library | net10.0 | latest | 632 | 271,374 | 0 | 2018 |
 | OcsFFT.Core.Tests | Exe | net10.0 | latest | 1 | 265 | 0 | 3 |
 | OcsFFT.Licensing | Library | net10.0 | latest | 4 | 825 | 0 | 12 |
 | OcsFFT.Transport | Library | net10.0 | latest | 18 | 19,788 | 0 | 52 |
@@ -105,7 +105,7 @@ One row per source folder, so a change can be located before it is made.
 | Folder | Files | Lines | Public types |
 |---|---:|---:|---:|
 | (root) | 26 | 6,380 | 85 |
-| Acquisition | 57 | 9,913 | 111 |
+| Acquisition | 57 | 9,924 | 111 |
 | Analytics | 6 | 1,337 | 13 |
 | Assistant | 4 | 1,149 | 23 |
 | Audio | 14 | 7,452 | 55 |

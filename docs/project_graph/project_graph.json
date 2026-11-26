@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 927,
       "text_files": 917,
-      "lines": 488859,
+      "lines": 488870,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -242,14 +242,14 @@
     {
       "id": "root",
       "label": "Repository root",
-      "files": 47,
-      "text_files": 34,
-      "lines": 46829,
+      "files": 48,
+      "text_files": 35,
+      "lines": 50128,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
           "ext": "txt",
-          "files": 30
+          "files": 31
         },
         {
           "ext": "zip",
@@ -2087,7 +2087,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 632,
-        "cs_lines": 271363,
+        "cs_lines": 271374,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -2625,7 +2625,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/V2/TcpFrameSessionV2.cs",
-            "lines": 56,
+            "lines": 67,
             "namespace": "Enf.OcsFFT.Core.Acquisition.V2",
             "public_types": [
               "TcpFrameSessionV2"
@@ -12519,7 +12519,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 632,
-        "cs_lines": 271363,
+        "cs_lines": 271374,
         "lang_version": [
           "latest"
         ],
@@ -12607,7 +12607,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Acquisition",
         "files": 57,
-        "lines": 9913,
+        "lines": 9924,
         "public_types": 111
       },
       {
@@ -13961,9 +13961,9 @@
     ]
   },
   "totals": {
-    "tracked_files": 4179,
+    "tracked_files": 4180,
     "nodes": 158,
     "edges": 171
   },
-  "content_hash": "9c3c4adb8766819d7a0ac60277b8ed70f3b2174d01af045aa599a5a9d412541f"
+  "content_hash": "c5209b23764c9810a89f9360eba42c2d37c33c29263c1ff7bc810a35b8905b35"
 }

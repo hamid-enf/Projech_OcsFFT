@@ -217,7 +217,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (632 files, 271,363 lines)
+### OcsFFT.Core (632 files, 271,374 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -276,7 +276,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Acquisition/V2/RawWindowQueryV2.cs | 88 | RawWindowQueryV2 |
 | OcsFFT.Core/Acquisition/V2/RawXyProjectionV2.cs | 39 | RawXyProjectionV2 |
 | OcsFFT.Core/Acquisition/V2/SyntheticFrameSourceV2.cs | 77 | SyntheticFrameSourceV2 |
-| OcsFFT.Core/Acquisition/V2/TcpFrameSessionV2.cs | 56 | TcpFrameSessionV2 |
+| OcsFFT.Core/Acquisition/V2/TcpFrameSessionV2.cs | 67 | TcpFrameSessionV2 |
 | OcsFFT.Core/Acquisition/V2/UdpDatagramReceiverV2.cs | 60 | UdpDatagramReceiverV2 |
 | OcsFFT.Core/Analytics/AnalyticsModels.cs | 178 | AnalyticsHelpers, Diagnosis, IFaultModel, ModelCard, ModelMismatchException |
 | OcsFFT.Core/Analytics/KnnModel.cs | 189 | KnnModel |
