@@ -7,13 +7,13 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
 {
     public readonly struct RawRecorderSnapshotV2
     {
-        public readonly ulong First,Next,WrittenData,WrittenGap,QueuedData,QueuedGap,DroppedData,DroppedGap,Unavailable,WrittenFrames,OwnedEnqueued,CopiedEnqueued;
+        public readonly ulong First,Next,WrittenData,WrittenGap,QueuedData,QueuedGap,DroppedData,DroppedGap,Unavailable,WrittenFrames,OwnedEnqueued,CopiedEnqueued,QueueWaits;
         public readonly int QueueFrames;
         public readonly bool Closing,Failed;
         public RawRecorderSnapshotV2(ulong first,ulong next,ulong writtenData,ulong writtenGap,ulong queuedData,ulong queuedGap,
-            ulong droppedData,ulong droppedGap,ulong unavailable,ulong writtenFrames,ulong ownedEnqueued,ulong copiedEnqueued,int queueFrames,bool closing,bool failed)
+            ulong droppedData,ulong droppedGap,ulong unavailable,ulong writtenFrames,ulong ownedEnqueued,ulong copiedEnqueued,ulong queueWaits,int queueFrames,bool closing,bool failed)
         {First=first;Next=next;WrittenData=writtenData;WrittenGap=writtenGap;QueuedData=queuedData;QueuedGap=queuedGap;
-         DroppedData=droppedData;DroppedGap=droppedGap;Unavailable=unavailable;WrittenFrames=writtenFrames;OwnedEnqueued=ownedEnqueued;CopiedEnqueued=copiedEnqueued;QueueFrames=queueFrames;Closing=closing;Failed=failed;}
+         DroppedData=droppedData;DroppedGap=droppedGap;Unavailable=unavailable;WrittenFrames=writtenFrames;OwnedEnqueued=ownedEnqueued;CopiedEnqueued=copiedEnqueued;QueueWaits=queueWaits;QueueFrames=queueFrames;Closing=closing;Failed=failed;}
         private static bool Add(ref ulong total,ulong n) {if(total>ulong.MaxValue-n)return false;total+=n;return true;}
         public bool GridConserved
         {
@@ -37,9 +37,10 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
     /// throughput or crash-durability claim.
     ///
     /// One cursor thread calls Consume, one private writer owns the stream.
-    /// Full buffers drop *recording only*, never block acquisition; exact loss
-    /// is persisted in the next record or footer. Writer faults make the output
-    /// incomplete. Finish waits for I/O and must run off the UI/ingest threads.
+    /// By default full buffers drop *recording only* and record exact loss.
+    /// Optional waiting must be paired with a raw-store retention guard;
+    /// it backpressures ingest and cannot protect an unstoppable physical ADC.
+    /// Writer faults make the output incomplete. Finish waits for I/O and must run off the UI/ingest threads.
     /// No footer asserts physical source completeness. Dispose does not close the
     /// caller's stream. Format and recovery limitations: FRAME_V2_CONTRACT.md.
     /// </summary>
@@ -62,6 +63,7 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
         // detached worker, even though the incoming frame is counted as lost.
         private byte[] _discardBuffer;
         private readonly int _payloadCapacity;
+        private readonly bool _waitWhenFull;
         private readonly AutoResetEvent _signal;
         private readonly Thread _writer;
         private readonly Stream _stream;
@@ -72,9 +74,9 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
         private bool _closing, _joined;
         private Exception _failure;
         private ulong _nextInput, _pendingFrom, _pendingDroppedData, _pendingDroppedGap, _pendingUnavailable;
-        private ulong _droppedData, _droppedGap, _unavailable, _writtenData, _writtenGap, _writtenFrames, _queuedData, _queuedGap, _ownedEnqueued, _copiedEnqueued;
+        private ulong _droppedData, _droppedGap, _unavailable, _writtenData, _writtenGap, _writtenFrames, _queuedData, _queuedGap, _ownedEnqueued, _copiedEnqueued, _queueWaits;
 
-        public RawRecorderV2(Stream output, FrameSessionDescriptorV2 session, int queueSlots, int payloadCapacity=0)
+        public RawRecorderV2(Stream output, FrameSessionDescriptorV2 session, int queueSlots, int payloadCapacity=0, bool waitWhenFull=false)
         {
             if(output==null) throw new ArgumentNullException("output");
             if(!output.CanWrite) throw new ArgumentException("Output must be writable.","output");
@@ -89,7 +91,7 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
             int minimum=(int)session.Request.MaxFrameBytes-FrameV2.HeaderSize;
             if(payloadCapacity==0)payloadCapacity=minimum;
             if(payloadCapacity<minimum)throw new ArgumentOutOfRangeException("payloadCapacity");
-            _payloadCapacity=payloadCapacity;
+            _payloadCapacity=payloadCapacity;_waitWhenFull=waitWhenFull;
             _slots=new Slot[queueSlots]; for(int i=0;i<queueSlots;i++) _slots[i]=new Slot(payloadCapacity);
             _discardBuffer=new byte[payloadCapacity];
             _signal=new AutoResetEvent(false);
@@ -102,14 +104,14 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
         public ulong WrittenDataSamples { get { lock(_gate) return _writtenData; } }
         public ulong WrittenGapSamples { get { lock(_gate) return _writtenGap; } }
         public ulong WrittenFrames { get { lock(_gate) return _writtenFrames; } }
-        public Exception Failure { get { lock(_gate) return _failure; } }
+        public Exception Failure { get { return Volatile.Read(ref _failure); } }
         /// <summary>One coherent view of accepted grid, completed stream writes,
         /// queue (including active I/O), and drops. Completed writes are not a
         /// durability guarantee and the source tail remains unverified.</summary>
         public RawRecorderSnapshotV2 GetSnapshot()
         {
             lock(_gate) return new RawRecorderSnapshotV2(_session.FirstSample,_nextInput,_writtenData,_writtenGap,_queuedData,_queuedGap,
-                _droppedData,_droppedGap,_unavailable,_writtenFrames,_ownedEnqueued,_copiedEnqueued,_count,_closing,_failure!=null);
+                _droppedData,_droppedGap,_unavailable,_writtenFrames,_ownedEnqueued,_copiedEnqueued,_queueWaits,_count,_closing,_failure!=null);
         }
         private static void Prefix(byte[] target, bool footer, int frameBytes, ulong start, ulong end, ulong data, ulong gaps, ulong unavailable)
         {
@@ -139,13 +141,18 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
             catch(Exception ex) {Fail(ex);throw;}
         }
         private void Fail(Exception ex)
-        {lock(_gate) {if(!_closing) {_failure=ex;_closing=true;_signal.Set();}}}
+        {lock(_gate) {if(!_closing) {Volatile.Write(ref _failure,ex);_closing=true;_signal.Set();Monitor.PulseAll(_gate);}}}
         private void ConsumeCore(FrameV2 frame, ulong unavailableStart, ulong unavailableCount, ReadOnlySpan<byte> payload,ref byte[] owned)
         {
             lock(_gate)
             {
-                if(_closing) throw new InvalidOperationException("Recorder is closing.");
+                while(_waitWhenFull && _count==_slots.Length && !_closing && _failure==null)
+                {
+                    _queueWaits=checked(_queueWaits+1);
+                    Monitor.Wait(_gate);
+                }
                 if(_failure!=null) throw new IOException("Recorder writer failed; recording is incomplete.",_failure);
+                if(_closing) throw new InvalidOperationException("Recorder is closing.");
                 if(frame.StreamId!=_session.StreamId || frame.ChannelMask!=_session.Request.ChannelMask ||
                     frame.BytesPerSample!=_session.Request.BytesPerSample || frame.Count==0 ||
                     frame.RateNumerator!=_session.Request.RateNumerator || frame.RateDenominator!=_session.Request.RateDenominator || frame.RateEpoch!=_session.RateEpoch ||
@@ -203,14 +210,14 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
                         lock(_gate) {
                             if(slot.Gap) {_writtenGap=checked(_writtenGap+slot.Samples);_queuedGap-=slot.Samples;}
                             else {_writtenData=checked(_writtenData+slot.Samples);_queuedData-=slot.Samples;}
-                            _writtenFrames=checked(_writtenFrames+1); _head=(_head+1)%_slots.Length; _count--;
+                            _writtenFrames=checked(_writtenFrames+1); _head=(_head+1)%_slots.Length; _count--;Monitor.PulseAll(_gate);
                         }
                     }
                     else if(finish) { Write(_footer,_footer.Length); _stream.Flush(); return; }
                     else _signal.WaitOne();
                 }
             }
-            catch(Exception ex) { lock(_gate) { _failure=ex; _closing=true; } }
+            catch(Exception ex) { lock(_gate) { Volatile.Write(ref _failure,ex); _closing=true; Monitor.PulseAll(_gate); } }
         }
         /// <summary>Mark the recording incomplete and prevent a footer from
         /// being written. Must be called before Finish; an already-blocked I/O
@@ -219,8 +226,9 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
         {
             if(reason==null) throw new ArgumentNullException("reason");
             lock(_gate) {
+                if(_failure!=null)return;
                 if(_closing) throw new InvalidOperationException("Recorder is already closing.");
-                _failure=reason;_closing=true;_signal.Set();
+                Volatile.Write(ref _failure,reason);_closing=true;_signal.Set();Monitor.PulseAll(_gate);
             }
         }
         /// <summary>Finalizes a recording without claiming a trusted source tail.
@@ -228,9 +236,18 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
         /// Calling this while the producer is still active rejects later frames.</summary>
         public void Finish()
         {
-            lock(_gate) { if(!_closing) { _closing=true; _signal.Set(); } }
+            lock(_gate) { if(!_closing) { _closing=true; _signal.Set();Monitor.PulseAll(_gate); } }
             _writer.Join();
             lock(_gate) { _joined=true; if(_failure!=null) throw new IOException("Recorder failed; file is incomplete.",_failure); }
+        }
+        /// <summary>Wait for a previously aborted writer without closing its
+        /// caller-owned stream. False means I/O is still active; do not dispose
+        /// recorder or buffers until the writer actually exits.</summary>
+        public bool WaitForWriter(int timeoutMilliseconds)
+        {
+            if(timeoutMilliseconds< -1)throw new ArgumentOutOfRangeException("timeoutMilliseconds");
+            if(Thread.CurrentThread==_writer)throw new InvalidOperationException("Writer cannot join itself.");
+            return _writer.Join(timeoutMilliseconds);
         }
         public void Dispose()
         {

@@ -18,7 +18,7 @@ static class Program
         }
         int port=tcp?((IPEndPoint)listener.LocalEndpoint).Port:0;
         var create=typeof(RawV2ScopeWindow).GetMethod("Create",BindingFlags.NonPublic|BindingFlags.Static);
-        object state=create.Invoke(null,new object[]{tcp,tcp?IPAddress.Loopback:null,port,100000UL,width,channels,null});
+        object state=create.Invoke(null,new object[]{tcp,tcp?IPAddress.Loopback:null,port,100000UL,width,channels,null,false});
         var type=state.GetType();
         var acq=(RawAcquisitionSessionV2)type.GetField("Acquisition").GetValue(state);
         var reduced=(RawReducedStoreV2)type.GetField("Reduced").GetValue(state);
@@ -134,7 +134,7 @@ static class Program
     {
         var flags=BindingFlags.NonPublic|BindingFlags.Instance;
         var create=typeof(RawV2ScopeWindow).GetMethod("Create",BindingFlags.NonPublic|BindingFlags.Static);
-        object state=create.Invoke(null,new object[]{false,null,0,target,(byte)1,channels,null});var type=state.GetType();
+        object state=create.Invoke(null,new object[]{false,null,0,target,(byte)1,channels,null,false});var type=state.GetType();
         var acq=(RawAcquisitionSessionV2)type.GetField("Acquisition").GetValue(state);
         var reduced=(RawReducedStoreV2)type.GetField("Reduced").GetValue(state);
         var source=(PacedPeriodicFrameSourceV2)type.GetField("Synthetic").GetValue(state);
@@ -225,17 +225,50 @@ static class Program
             System.IO.File.Delete(path);
         }
     }
+    static bool ProtectedRecordingFile()
+    {
+        string path=System.IO.Path.Combine(System.IO.Path.GetTempPath(),"scope-protected-"+Guid.NewGuid().ToString("N")+".enfraw3");
+        object state=null;
+        try {
+            var create=typeof(RawV2ScopeWindow).GetMethod("Create",BindingFlags.NonPublic|BindingFlags.Static);
+            state=create.Invoke(null,new object[]{false,null,0,100000UL,(byte)2,3,path,true});
+            var type=state.GetType();var acq=(RawAcquisitionSessionV2)type.GetField("Acquisition").GetValue(state);
+            var rec=(RawRecorderV2)type.GetField("Recorder").GetValue(state);
+            bool ready=SpinWait.SpinUntil(()=>rec.GetSnapshot().WrittenFrames>=3,5000);
+            var flags=BindingFlags.NonPublic|BindingFlags.Instance;var window=new RawV2ScopeWindow();
+            typeof(RawV2ScopeWindow).GetField("_session",flags).SetValue(window,state);
+            typeof(RawV2ScopeWindow).GetMethod("OnTick",flags).Invoke(window,new object[]{null,EventArgs.Empty});
+            var text=(System.Windows.Controls.TextBlock)typeof(RawV2ScopeWindow).GetField("_status",flags).GetValue(window);
+            bool telemetry=SpinWait.SpinUntil(()=>text.Text.Contains("protected host retention; source may lose upstream") && text.Text.Contains("queue waits") && text.Text.Contains("retention retries"),5000);
+            var stop=(System.Threading.Tasks.Task)typeof(RawV2ScopeWindow).GetMethod("StopAndMaybeClose",flags).Invoke(window,null);
+            bool done=stop.Wait(10000) && typeof(RawV2ScopeWindow).GetField("_session",flags).GetValue(window)==null;
+            state=null;
+            using(var input=System.IO.File.OpenRead(path)) {
+                var reader=new RawRecordingReaderV2(input,1048576+FrameV2.HeaderSize);FrameV2 f;ReadOnlyMemory<byte> p;RawRecordingMissingV2 m;int frames=0;bool valid=true;
+                while(reader.ReadNext(out f,out p,out m)) {valid &= f.Sequence==(ulong)frames && m.Start==m.End && f.BytesPerSample==2 && f.ChannelMask==7;frames++;}
+                return ready && telemetry && done && valid && frames>=3 && reader.Ended && reader.Tail.Start==reader.Tail.End;
+            }
+        }
+        finally {
+            if(state!=null) {
+                var type=state.GetType();var acq=(RawAcquisitionSessionV2)type.GetField("Acquisition").GetValue(state);
+                if(acq.Abort(5000)) {try {acq.Dispose();}catch(System.IO.IOException){} ((RawReducedStoreV2)type.GetField("Reduced").GetValue(state)).Dispose();((PacedPeriodicFrameSourceV2)type.GetField("Synthetic").GetValue(state)).Dispose();((System.IO.FileStream)type.GetField("File").GetValue(state)).Dispose();}
+            }
+            System.IO.File.Delete(path);
+        }
+    }
     static bool StopWaitsForQuery()
     {
         var flags=BindingFlags.NonPublic|BindingFlags.Instance;
         var create=typeof(RawV2ScopeWindow).GetMethod("Create",BindingFlags.NonPublic|BindingFlags.Static);
-        object state=create.Invoke(null,new object[]{false,null,0,100000UL,(byte)1,2,null});
+        object state=create.Invoke(null,new object[]{false,null,0,100000UL,(byte)1,2,null,false});
         var window=new RawV2ScopeWindow();typeof(RawV2ScopeWindow).GetField("_session",flags).SetValue(window,state);
         var config=typeof(RawV2ScopeWindow).GetMethod("SetConfigurationEnabled",flags);
         var channelsBox=(System.Windows.Controls.ComboBox)typeof(RawV2ScopeWindow).GetField("_channels",flags).GetValue(window);
         var formatBox=(System.Windows.Controls.ComboBox)typeof(RawV2ScopeWindow).GetField("_format",flags).GetValue(window);
         var recordBox=(System.Windows.Controls.CheckBox)typeof(RawV2ScopeWindow).GetField("_record",flags).GetValue(window);
-        config.Invoke(window,new object[]{false});bool disabled=!channelsBox.IsEnabled && !formatBox.IsEnabled && !recordBox.IsEnabled;
+        var protectBox=(System.Windows.Controls.CheckBox)typeof(RawV2ScopeWindow).GetField("_protectRecord",flags).GetValue(window);
+        config.Invoke(window,new object[]{false});bool disabled=!channelsBox.IsEnabled && !formatBox.IsEnabled && !recordBox.IsEnabled && !protectBox.IsEnabled;
         var frameType=typeof(RawV2ScopeWindow).GetNestedType("FrameResult",BindingFlags.NonPublic);
         var tcsType=typeof(System.Threading.Tasks.TaskCompletionSource<>).MakeGenericType(frameType);
         var gate=Activator.CreateInstance(tcsType);
@@ -245,7 +278,7 @@ static class Program
         bool waited=!stop.IsCompleted;
         tcsType.GetMethod("SetResult").Invoke(gate,new object[]{null});
         bool finished=stop.Wait(10000) && typeof(RawV2ScopeWindow).GetField("_session",flags).GetValue(window)==null;
-        return waited && finished && disabled && channelsBox.IsEnabled && formatBox.IsEnabled && recordBox.IsEnabled;
+        return waited && finished && disabled && channelsBox.IsEnabled && formatBox.IsEnabled && recordBox.IsEnabled && protectBox.IsEnabled;
     }
     static int Main(string[] args)
     {
@@ -253,9 +286,11 @@ static class Program
         {
             bool ok=StopWaitsForQuery() && Exercise(1,false,3) && Exercise(2,false,3);
             bool replay=ReplayRealFile(1) && ReplayRealFile(2);
+            bool protectedFile=ProtectedRecordingFile();
+            Console.WriteLine((protectedFile?"PASS":"FAIL")+" protected scope recording to temporary disk file (fake WPF, synthetic)");
             Console.WriteLine((ok?"PASS":"FAIL")+" scope recorder status and lifecycle (fake WPF, low-rate synthetic)");
             Console.WriteLine((replay?"PASS":"FAIL")+" read-only ENFRAW3 disk replay to scope (fake WPF; temporary file, not hardware)");
-            return ok&&replay?0:1;
+            return ok&&replay&&protectedFile?0:1;
         }
         bool stopSafe=StopWaitsForQuery();
         Console.WriteLine((stopSafe?"PASS":"FAIL")+" stop waits for an in-flight display query before disposing stores");

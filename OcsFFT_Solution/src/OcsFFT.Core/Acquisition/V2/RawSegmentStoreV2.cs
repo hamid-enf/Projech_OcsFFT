@@ -5,7 +5,7 @@ using System.IO;
 
 namespace Enf.OcsFFT.Core.Acquisition.V2
 {
-    public enum SegmentPublishResult { Published, InvalidFrame, TooLarge, Pinned, OutOfOrder, Disposed }
+    public enum SegmentPublishResult { Published, InvalidFrame, TooLarge, Pinned, OutOfOrder, Disposed, RetentionHeld }
     public enum SegmentReadResult { Read, NotRetained, Busy, Disposed }
 
     /// <summary>Visitor must consume the borrowed span synchronously. It cannot
@@ -47,7 +47,8 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
         private ulong _latestSequence, _streamId;
         private uint _channelMask;
         private byte _bytesPerSample;
-        private long _published, _evicted, _pinned, _oversized;
+        private long _published, _evicted, _pinned, _oversized, _retentionHeld;
+        private Func<ulong,bool> _retentionGuard;
 
         public int SegmentCount { get { return _slots.Length; } }
         public int SegmentCapacityBytes { get { return _capacity; } }
@@ -55,6 +56,25 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
         public long EvictedSegments { get { return Interlocked.Read(ref _evicted); } }
         public long PinnedRefusals { get { return Interlocked.Read(ref _pinned); } }
         public long OversizedRefusals { get { return Interlocked.Read(ref _oversized); } }
+        public long RetentionRefusals { get { return Interlocked.Read(ref _retentionHeld); } }
+        /// <summary>Install once, before the first publish and before starting
+        /// the producer. The callback runs under the target-slot exclusive pin;
+        /// it must be bounded, never re-enter this store, and return true only
+        /// when that exact old sequence is safe to evict. A false result applies
+        /// backpressure without touching the old slot or consuming a stream
+        /// body. This protects host retention, not an external ADC or link.</summary>
+        public void SetRetentionGuard(Func<ulong,bool> canOverwrite)
+        {
+            if(canOverwrite==null)throw new ArgumentNullException("canOverwrite");
+            if(Volatile.Read(ref _disposed)!=0 || _hasPublished || _retentionGuard!=null)
+                throw new InvalidOperationException("Retention guard must be installed once before publication.");
+            _retentionGuard=canOverwrite;
+        }
+        private bool CanOverwrite(Slot slot)
+        {
+            if(!slot.Valid || _retentionGuard==null || _retentionGuard(slot.Frame.Sequence))return true;
+            Interlocked.Increment(ref _retentionHeld);return false;
+        }
 
         /// <summary>A hint for best-effort consumers, not a reservation. The
         /// slot may already be busy or evicted when visited. False also covers a
@@ -153,6 +173,7 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
                 { Interlocked.Increment(ref _pinned); return SegmentPublishResult.Pinned; }
                 try
                 {
+                    if (!CanOverwrite(slot)) return SegmentPublishResult.RetentionHeld;
                     if (slot.Valid) Interlocked.Increment(ref _evicted);
                     slot.Valid = false;
                     payload.CopyTo(new Span<byte>((void*)slot.Address, payload.Length));
@@ -199,6 +220,7 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
                 { Interlocked.Increment(ref _pinned); return SegmentPublishResult.Pinned; }
                 try
                 {
+                    if(!CanOverwrite(slot)) return SegmentPublishResult.RetentionHeld;
                     if(slot.Valid) Interlocked.Increment(ref _evicted);
                     slot.Valid=false;
                     int length=(int)frame.PayloadBytes, received=0;

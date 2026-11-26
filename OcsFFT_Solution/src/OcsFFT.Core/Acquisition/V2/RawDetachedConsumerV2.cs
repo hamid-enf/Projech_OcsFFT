@@ -36,7 +36,8 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
     /// Sequential mode recovers the oldest still-retained frame after eviction;
     /// Latest mode deliberately skips to the newest. NotifyPublished may be
     /// called by the single publisher; notifications
-    /// coalesce. This worker does not provide lossless recorder retention.</summary>
+    /// coalesce. This worker alone does not provide recorder retention; a
+    /// session may install a separate protected-recorder store barrier.</summary>
     public sealed class RawDetachedConsumerV2 : IRawCursorConsumerV2, IDisposable
     {
         private readonly RawSegmentStoreV2 _store;

@@ -7,9 +7,10 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
     /// Single-owner stream -> fixed ENF2 header -> validated native segment.
     /// After a valid header, body bytes are read directly through Stream.Read
     /// into the segment. Actual transport/kernel copies depend on the Stream.
-    /// Pinned slots return backpressure WITHOUT consuming the frame body. No
+    /// Pinned or protected slots return backpressure WITHOUT consuming the frame body. No
     /// silent packet drop, and no wire ledger advance before the body is read.
-    /// Not connected to board handshake, STOP/EOS, recorder or WPF.
+    /// Used by the experimental TCP session; board handshake and verified
+    /// STOP/EOS remain unimplemented on the device.
     /// </summary>
     public sealed class DirectFrameStreamPipelineV2
     {
@@ -60,7 +61,7 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
                     _pending=true;
                 }
                 SegmentPublishResult result=_store.TryReadAndPublish(_pendingFrame,_stream,_ledger,out continuity);
-                if(result==SegmentPublishResult.Pinned) return RawPipelineStepV2.Backpressured;
+                if((result==SegmentPublishResult.Pinned || result==SegmentPublishResult.RetentionHeld)) return RawPipelineStepV2.Backpressured;
                 if(result!=SegmentPublishResult.Published) throw new InvalidDataException("ENF2 segment refused: "+result+"; acquisition incomplete.");
                 _pending=false; _pendingFrame=default(FrameV2);
                 return RawPipelineStepV2.Published;

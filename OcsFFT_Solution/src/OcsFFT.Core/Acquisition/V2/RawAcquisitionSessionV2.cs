@@ -19,7 +19,9 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
         private readonly Func<bool> _hasPending;
         private readonly List<RawDetachedConsumerV2> _workers=new List<RawDetachedConsumerV2>();
         private readonly List<RawRecorderV2> _recorders=new List<RawRecorderV2>();
-        private bool _started,_closed;
+        private readonly List<RawDetachedConsumerV2> _protectedRecorders=new List<RawDetachedConsumerV2>();
+        private readonly List<RawRecorderV2> _protectedSinks=new List<RawRecorderV2>();
+        private bool _started,_closed,_aborting;
         public FrameSessionDescriptorV2 Descriptor { get; private set; }
         public RawSegmentStoreV2 Store { get; private set; }
         /// <summary>Read only when the ingest thread has stopped; this ledger
@@ -74,13 +76,31 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
         }
         /// <summary>Opt-in only: caller supplies an already-open output stream.
         /// It remains caller-owned. A bounded recorder queue reports its own
-        /// drops; no volume is written unless this method is called.</summary>
-        public RawRecorderV2 AddRecorder(Stream output, int queueSlots)
+        /// drops; no volume is written unless this method is called. Protected
+        /// mode waits for queue space and prevents host raw-slot eviction until
+        /// this recorder has accepted the frame. Disk stalls propagate to the
+        /// source and cannot prevent loss in a non-pausable board or network.</summary>
+        public RawRecorderV2 AddRecorder(Stream output, int queueSlots, bool protectHostRetention=false)
         {
             if(_started || _closed) throw new InvalidOperationException("Add recorders before starting the session.");
-            var recorder=new RawRecorderV2(output,Descriptor,queueSlots,Store.SegmentCapacityBytes);
-            try {AddConsumer(recorder,RawConsumerModeV2.Sequential);_recorders.Add(recorder);return recorder;}
+            var recorder=new RawRecorderV2(output,Descriptor,queueSlots,Store.SegmentCapacityBytes,protectHostRetention);
+            try {
+                if(protectHostRetention && _protectedRecorders.Count==0) Store.SetRetentionGuard(CanEvictForRecorders);
+                var worker=AddConsumer(recorder,RawConsumerModeV2.Sequential);
+                if(protectHostRetention) {_protectedRecorders.Add(worker);_protectedSinks.Add(recorder);}
+                _recorders.Add(recorder);return recorder;
+            }
             catch {recorder.Dispose();throw;}
+        }
+        private bool CanEvictForRecorders(ulong sequence)
+        {
+            foreach(var sink in _protectedSinks) if(sink.Failure!=null)return false;
+            foreach(var worker in _protectedRecorders)
+            {
+                ulong delivered;
+                if(worker.Failure!=null || !worker.TryGetLastDeliveredSequence(out delivered) || delivered<sequence)return false;
+            }
+            return true;
         }
         public void Start()
         {
@@ -97,6 +117,7 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
         public bool StopAndDrain(int timeoutMilliseconds)
         {
             if(timeoutMilliseconds< -1) throw new ArgumentOutOfRangeException("timeoutMilliseconds");
+            if(_aborting) return false;
             if(_closed) return true;
             var timer=Stopwatch.StartNew();
             if(!_runner.Stop(Remaining(timer,timeoutMilliseconds))) return false;
@@ -121,7 +142,7 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
         /// File footer is still not a source terminal witness. May block on I/O.</summary>
         public void FinishRecorders()
         {
-            if(!_closed) throw new InvalidOperationException("Stop and drain before finalizing recorders.");
+            if(!_closed || _aborting) throw new InvalidOperationException("Stop and drain before finalizing recorders.");
             foreach(var recorder in _recorders) recorder.Finish();
         }
         /// <summary>Stop without claiming a drain. Abort every recorder so its
@@ -132,9 +153,13 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
             if(timeoutMilliseconds< -1) throw new ArgumentOutOfRangeException("timeoutMilliseconds");
             if(_closed) return true;
             var timer=Stopwatch.StartNew();
+            _aborting=true;
+            // Wake a protected consumer waiting for queue space *before* joining it.
+            // A blocked external stream cannot be cancelled here: the caller owns it.
+            foreach(var recorder in _recorders) recorder.Abort(new IOException("Acquisition was aborted before a verified drain."));
             if(!_runner.Stop(Remaining(timer,timeoutMilliseconds))) return false;
             foreach(var worker in _workers) if(!worker.Stop(Remaining(timer,timeoutMilliseconds))) return false;
-            foreach(var recorder in _recorders) if(recorder.Failure==null) recorder.Abort(new IOException("Acquisition was aborted before a verified drain."));
+            foreach(var recorder in _recorders) if(!recorder.WaitForWriter(Remaining(timer,timeoutMilliseconds))) return false;
             _closed=true;return true;
         }
         public void Dispose()

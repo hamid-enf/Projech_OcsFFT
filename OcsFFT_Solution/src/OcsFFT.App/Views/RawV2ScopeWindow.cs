@@ -28,7 +28,7 @@ namespace Enf.OcsFFT.App.Views
             _rawDiv8_2={32,32},_rawDiv8_3={32,32,32},_rawDiv16_2={8192,8192},_rawDiv16_3={8192,8192,8192};
         private readonly ComboBox _mode=new ComboBox(),_format=new ComboBox(),_math=new ComboBox(),_channels=new ComboBox();
         private readonly TextBox _address=new TextBox(),_port=new TextBox(),_rate=new TextBox(),_history=new TextBox(),_span=new TextBox(),_cursorA=new TextBox(),_cursorB=new TextBox();
-        private readonly CheckBox _record=new CheckBox(),_fftEnable=new CheckBox(),_cycleEnable=new CheckBox(),_xyEnable=new CheckBox(),_phaseEnable=new CheckBox(),_cursorEnable=new CheckBox(),_triggerEnable=new CheckBox();
+        private readonly CheckBox _record=new CheckBox(),_protectRecord=new CheckBox(),_fftEnable=new CheckBox(),_cycleEnable=new CheckBox(),_xyEnable=new CheckBox(),_phaseEnable=new CheckBox(),_cursorEnable=new CheckBox(),_triggerEnable=new CheckBox();
         private readonly Button _start=new Button(),_stop=new Button(),_copy=new Button(),_copyLoss=new Button();
         private readonly TextBlock _status=new TextBlock();
         private readonly DispatcherTimer _timer;
@@ -54,7 +54,7 @@ namespace Enf.OcsFFT.App.Views
             public string Capacity;
             public byte Width;
             public int Channels;
-            public bool Tcp;
+            public bool Tcp,ProtectedRecording;
             public RawSampleWindowV2 Samples;
             public RawFftAnalyzerV2 Fft;
             public double[] XyX=new double[1024],XyY=new double[1024],MathX=new double[1024],MathY=new double[1024];
@@ -106,6 +106,7 @@ namespace Enf.OcsFFT.App.Views
             _cursorA.Text="250";_cursorA.Width=36;controls.Children.Add(_cursorA);
             _cursorB.Text="750";_cursorB.Width=36;controls.Children.Add(_cursorB);
             _record.Content="  Record raw (choose file)";_record.VerticalAlignment=VerticalAlignment.Center;controls.Children.Add(_record);
+            _protectRecord.Content="  Protect host recording (may stall source)";_protectRecord.VerticalAlignment=VerticalAlignment.Center;controls.Children.Add(_protectRecord);
             _start.Content="Start";_start.Margin=new Thickness(12,0,0,0);_start.Padding=new Thickness(14,2,14,2);_start.Click+=OnStart;controls.Children.Add(_start);
             _stop.Content="Stop";_stop.Margin=new Thickness(6,0,0,0);_stop.Padding=new Thickness(14,2,14,2);_stop.IsEnabled=false;_stop.Click+=OnStop;controls.Children.Add(_stop);
             _copy.Content="Copy status";_copy.Margin=new Thickness(6,0,0,0);_copy.Padding=new Thickness(8,2,8,2);
@@ -126,7 +127,7 @@ namespace Enf.OcsFFT.App.Views
             _timer=new DispatcherTimer {Interval=TimeSpan.FromMilliseconds(34)};_timer.Tick+=OnTick;
             Closing+=OnClosing;
         }
-        private static Session Create(bool tcp, IPAddress address,int port,ulong rate,byte width,int channels,string path)
+        private static Session Create(bool tcp, IPAddress address,int port,ulong rate,byte width,int channels,string path,bool protectRecord)
         {
             var state=new Session();
             try
@@ -164,7 +165,8 @@ namespace Enf.OcsFFT.App.Views
                 if(path!=null)
                 {
                     state.File=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.Read,65536,FileOptions.Asynchronous | FileOptions.SequentialScan);
-                    state.Recorder=state.Acquisition.AddRecorder(state.File,8);
+                    state.ProtectedRecording=protectRecord;
+                    state.Recorder=state.Acquisition.AddRecorder(state.File,8,protectRecord);
                 }
                 state.MetricsClock=Stopwatch.StartNew();state.Acquisition.Start();return state;
             }
@@ -231,7 +233,7 @@ namespace Enf.OcsFFT.App.Views
             // Format, negotiated mask and recording cannot change during a
             // session. History and analysis controls remain live-adjustable.
             _mode.IsEnabled=enabled;_format.IsEnabled=enabled;_channels.IsEnabled=enabled;
-            _address.IsEnabled=enabled;_port.IsEnabled=enabled;_rate.IsEnabled=enabled;_record.IsEnabled=enabled;
+            _address.IsEnabled=enabled;_port.IsEnabled=enabled;_rate.IsEnabled=enabled;_record.IsEnabled=enabled;_protectRecord.IsEnabled=enabled;
         }
         private async void OnStart(object sender,RoutedEventArgs e)
         {
@@ -241,6 +243,7 @@ namespace Enf.OcsFFT.App.Views
             if(!replay && (!ulong.TryParse(_rate.Text,out rate) || rate<1 || rate>10000000000UL ||
                 (tcp && (!IPAddress.TryParse(_address.Text,out address) || !int.TryParse(_port.Text,out port) || port<1 || port>65535))))
             { _status.Text="Invalid rate or TCP endpoint. Requested rate: 1–10,000,000,000 samples/s/channel (not a capacity guarantee).";return; }
+            bool protectRecord=_protectRecord.IsChecked==true;
             string path=null,replayPath=null;
             if(replay)
             {
@@ -256,7 +259,7 @@ namespace Enf.OcsFFT.App.Views
             _connecting=true;_start.IsEnabled=false;SetConfigurationEnabled(false);_status.Text=replay?"Opening raw recording read-only…":"Warming up and measuring isolated store, block and parallel-pyramid stages, then preparing ENF2 session…";
             try
             {
-                _session=await Task.Run(()=>replay?CreateReplay(replayPath):Create(tcp,address,port,rate,width,channels,path));
+                _session=await Task.Run(()=>replay?CreateReplay(replayPath):Create(tcp,address,port,rate,width,channels,path,protectRecord));
                 if(replay)
                 {
                     _format.SelectedIndex=_session.Width==2?1:0;_channels.SelectedIndex=_session.Channels==3?1:0;
@@ -467,7 +470,9 @@ namespace Enf.OcsFFT.App.Views
                 if(s.Recorder!=null)
                 {
                     RawRecorderSnapshotV2 r=s.Recorder.GetSnapshot();
-                    recordText=" · recorder stream-written data/gap per ch "+r.WrittenData+"/"+r.WrittenGap+" · queued data/gap "+r.QueuedData+"/"+r.QueuedGap+
+                    recordText=" · recorder policy "+(s.ProtectedRecording?"protected host retention; source may lose upstream":"drop on full")+
+                        " · queue waits "+r.QueueWaits+" · retention retries "+s.Acquisition.Store.RetentionRefusals+
+                        " · recorder stream-written data/gap per ch "+r.WrittenData+"/"+r.WrittenGap+" · queued data/gap "+r.QueuedData+"/"+r.QueuedGap+
                         " · recorder enqueued owned/copied frames "+r.OwnedEnqueued+"/"+r.CopiedEnqueued+
                         " · record dropped data/gap "+r.DroppedData+"/"+r.DroppedGap+" · record unavailable "+r.Unavailable+
                         " · recorder observed grid conserved "+(r.GridConserved?"yes":"NO")+" (not disk durability)";

@@ -131,8 +131,17 @@ with a dedicated spare buffer so the worker can continue and dropped samples
 remain accounted. A private writer thread writes prefix/header and payload in
 order and flushes on `Finish`; the on-disk format is unchanged. This is not a
 zero-copy ingest, lock-free, allocation-free whole-system or measured NVMe
-throughput claim. A full queue drops recording data and counts it; acquisition
-and other cursors are independent. Recording is opt-in in the experimental
+throughput claim. The default full-queue policy drops recording data and counts
+it; acquisition and other cursors are independent. An opt-in protected-host
+policy instead waits for queue space and guards each raw slot until *all*
+protected sequential recorders have accepted that slot. The ordered source
+pipeline retains its pending frame; the direct stream pipeline does not read
+its pending body while the slot is held. These host-side guarantees apply only
+to frames successfully published in the ring, do not protect a non-pausable
+ADC or network upstream, and cannot guarantee durable storage. Writer failure
+keeps protected slots closed. The waiting callback is woken by abort or writer
+failure, but caller-owned blocked stream I/O may outlive a timeout; retain all
+objects and unblock it before retrying shutdown. Recording is opt-in in the experimental
 ENF2 scope, not the legacy production scope, and there is no encryption. Disk
 failure is reported and prevents a valid footer; never report it as success.
 The caller owns the stream and must finish/stop the recorder before disposing it.

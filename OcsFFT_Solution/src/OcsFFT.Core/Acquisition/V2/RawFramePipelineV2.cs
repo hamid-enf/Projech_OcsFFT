@@ -44,7 +44,7 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
                     _pending = true;
                 }
                 SegmentPublishResult result = _store.TryPublish(_pendingFrame, _pendingContinuity, _pendingPayload.Span);
-                if (result == SegmentPublishResult.Pinned) return RawPipelineStepV2.Backpressured;
+                if ((result == SegmentPublishResult.Pinned || result == SegmentPublishResult.RetentionHeld)) return RawPipelineStepV2.Backpressured;
                 if (result != SegmentPublishResult.Published)
                     throw new InvalidDataException("Raw V2 store refused frame: " + result + "; run is incomplete.");
                 _pending = false;

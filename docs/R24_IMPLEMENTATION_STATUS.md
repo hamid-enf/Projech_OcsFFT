@@ -621,3 +621,42 @@ Core tests also exercised slow-reducer flow control, stop, source gaps and
 truncation; 213/0 with C fixtures and 76 detected mutants. These are not a
 Windows/WPF run, a recording from a real board, hardware testing, or a disk
 throughput/losslessness certification. The board does not yet speak EN2N/ENF2.
+
+
+### Protected host recording (experimental)
+
+The scope's optional **Protect host recording (may stall source)** policy
+combines sequential recorder progress with a pre-publish raw-ring eviction
+barrier. It must be selected before Start and only acts when recording is
+selected. The default remains drop-on-full with explicit recorder accounting.
+In protected mode the recorder waits when its bounded queue is full; a ring
+slot cannot be reused until every protected recorder's callback has accepted
+its exact old sequence. A held slot makes both the in-memory source pipeline
+and direct TCP stream pipeline retry; the latter does not consume that frame's
+body until the slot is available. Other consumers are not protected and may
+skip, while source gaps still appear as gaps. The status shows queue waits and
+raw-ring retention refusals (retry counts, not lost samples or duration).
+
+This is backpressure, **not** end-to-end losslessness: a real ADC, NIC, sender,
+transport or filesystem may lose data or stall when the disk cannot keep up;
+no known physical produced counter/terminal is established. A completed stream
+write is not a durable-storage guarantee. A writer failure prevents future
+protected overwrites and is reported; recording is incomplete. Stopping while
+an ingest frame is pending cannot claim a successful drain and falls back to
+abort. Abort first wakes blocked recorder callbacks, then waits within its
+remaining timeout for the producer, consumers and writer; a caller-owned stream
+stuck in I/O cannot be forcibly cancelled and must be unblocked before retry.
+After a successful drain, `FinishRecorders` still has no I/O timeout and can
+block on a stalled stream. Aborted files have no valid footer, and a successful footer is still not an
+ADC terminal witness. This does not implement R24's 2 GB/s/one-hour gate,
+encryption, hardware support, or the old scope migration.
+
+The portable Core probe blocks one of two protected writers, verifies slot
+retention and subsequent byte-for-byte frame replay for int8 and int16, tests
+direct-stream pending body, writer fault, and abort/retry with blocked I/O. A
+fake-WPF scope probe creates and reads a temporary three-channel int16 recording
+and checks policy telemetry and configuration freeze. These are synthetic,
+low-rate tests, not real WPF rendering, real-board input or disk capacity tests.
+The portable run passed 217/0 including five C fixtures, with three further
+212/0 runs without fixtures; 78 intentional mutants were detected. None is an
+R24 acceptance or a measured percentage of work remaining.

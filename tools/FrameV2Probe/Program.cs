@@ -1549,6 +1549,77 @@ internal static class Program
             Check("truncated file replay faults instead of reporting a footer",fault && aborted);
         }
     }
+    private static byte[] RetentionWire(int count, byte width)
+    {
+        using(var output=new MemoryStream()) {
+            for(int i=0;i<count;i++) {byte[] packet=Packet((ulong)i,(ulong)(i*4),4,bytes:width);output.Write(packet,0,packet.Length);}
+            return output.ToArray();
+        }
+    }
+    private static void ProtectedRetentionTests()
+    {
+        // Direct stream path must not consume the new frame body while the
+        // old slot is protected. Sequence 2 aliases slot 0 in a 2-slot ring.
+        var bytes=RetentionWire(3,1);var stream=new FragmentStream(bytes,5);bool allow=false;
+        using(var store=new RawSegmentStoreV2(2,32)) {
+            store.SetRetentionGuard(seq=>allow);var ledger=new FrameContinuityV2(1,3,1,0,0);
+            var pipe=new DirectFrameStreamPipelineV2(stream,store,ledger);FrameContinuityResult c;
+            bool ok=pipe.Step(out c)==RawPipelineStepV2.Published && pipe.Step(out c)==RawPipelineStepV2.Published;
+            int bodyOffset=2*(72+8)+72;
+            ok &= pipe.Step(out c)==RawPipelineStepV2.Backpressured && stream.ReadOffset==bodyOffset && ledger.DataSamples==8 && pipe.HasPendingHeader;
+            ok &= pipe.Step(out c)==RawPipelineStepV2.Backpressured && stream.ReadOffset==bodyOffset && store.RetentionRefusals==2 && store.EvictedSegments==0;
+            allow=true;ok &= pipe.Step(out c)==RawPipelineStepV2.Published && ledger.DataSamples==12 && !pipe.HasPendingHeader && pipe.Step(out c)==RawPipelineStepV2.SourceEnded;
+            Check("direct pipeline preserves protected slot and pending stream body",ok);
+        }
+        // Two recorders, one fast and one blocked: both need to progress before
+        // reuse. Verify the exact on-disk sequences and bytes after unblocking.
+        bool all=true;
+        for(byte width=1;width<=2;width++) {
+            const int frames=20;var wire=RetentionWire(frames,width);
+            var desc=new FrameSessionDescriptorV2(new FrameRequestV2(3,width,104,3000000,1),1,0,0,0);
+            using(var slow=new GatedWriteStream()) using(var fast=new MemoryStream())
+            using(var session=RawAcquisitionSessionV2.FromSource(new FrameStreamReaderV2(new FragmentStream(wire,7),new byte[104]),desc,2,32)) {
+                var a=session.AddRecorder(fast,2,true);var b=session.AddRecorder(slow,2,true);session.Start();
+                bool blocked=SpinWait.SpinUntil(()=>b.GetSnapshot().QueueWaits>0,5000);
+                long refusals=session.Store.RetentionRefusals;
+                blocked &= SpinWait.SpinUntil(()=>session.Store.RetentionRefusals>refusals,5000);
+                long before=session.Store.PublishedSegments;Thread.Sleep(30);
+                bool held=blocked && session.Store.PublishedSegments==before && session.State==RawSessionStateV2.Running && b.GetSnapshot().DroppedData==0;
+                slow.Gate.Set();bool ended=SpinWait.SpinUntil(()=>session.State!=RawSessionStateV2.Running,5000);
+                bool drained=session.StopAndDrain(5000);if(drained)session.FinishRecorders();
+                bool ok=held && ended && drained && session.Failure==null;
+                foreach(var pair in new[]{Tuple.Create((Stream)fast,a),Tuple.Create((Stream)slow,b)}) {
+                    var snap=pair.Item2.GetSnapshot();ok &= snap.GridConserved && snap.WrittenFrames==frames && snap.WrittenData==frames*4 && snap.Unavailable==0 && snap.DroppedData==0 && snap.DroppedGap==0;
+                    pair.Item1.Position=0;var reader=new RawRecordingReaderV2(pair.Item1,104);FrameV2 f;ReadOnlyMemory<byte> payload;RawRecordingMissingV2 missing;int n=0;
+                    while(reader.ReadNext(out f,out payload,out missing)) {byte[] expected=Packet((ulong)n,(ulong)(n*4),4,bytes:width);ok &= f.Sequence==(ulong)n && missing.Start==missing.End && payload.Span.SequenceEqual(expected.AsSpan(72));n++;}
+                    ok &= n==frames && reader.Ended;
+                }
+                all &= ok;
+            }
+        }
+        Check("protected recorders backpressure stalled writer and recover every host frame (both widths)",all);
+        {
+            var desc=new FrameSessionDescriptorV2(new FrameRequestV2(3,1,104,3000000,1),1,0,0,0);
+            var slow=new GatedWriteStream();var session=RawAcquisitionSessionV2.FromSource(new FrameStreamReaderV2(new FragmentStream(RetentionWire(20,1),8),new byte[104]),desc,2,32);
+            var rec=session.AddRecorder(slow,2,true);session.Start();
+            bool blocked=SpinWait.SpinUntil(()=>rec.GetSnapshot().QueueWaits>0 && session.Store.RetentionRefusals>0,5000);
+            bool timedOut=!session.Abort(100) && rec.Failure!=null && !session.StopAndDrain(100);
+            slow.Gate.Set();bool stopped=session.Abort(5000);bool rejectFinish=false;try {session.FinishRecorders();} catch(InvalidOperationException) {rejectFinish=true;}
+            try {session.Dispose();} catch(IOException) {} byte[] partial=slow.ToArray();slow.Dispose();
+            bool noFooter=false;try {using(var read=new MemoryStream(partial)) {var reader=new RawRecordingReaderV2(read,104);FrameV2 f;ReadOnlyMemory<byte> p;RawRecordingMissingV2 m;while(reader.ReadNext(out f,out p,out m)){} }}catch(EndOfStreamException){noFooter=true;}
+            Check("abort wakes queue waiter but waits for blocked caller-owned stream, no footer",blocked && timedOut && stopped && rejectFinish && noFooter);
+        }
+        {
+            var desc=new FrameSessionDescriptorV2(new FrameRequestV2(3,1,104,3000000,1),1,0,0,0);
+            using(var broken=new FailingWriteStream()) {
+                var session=RawAcquisitionSessionV2.FromSource(new FrameStreamReaderV2(new FragmentStream(RetentionWire(20,1),8),new byte[104]),desc,2,32);
+                var rec=session.AddRecorder(broken,2,true);session.Start();
+                bool failed=SpinWait.SpinUntil(()=>rec.Failure!=null && session.Store.RetentionRefusals>0,5000);
+                bool aborted=session.Abort(5000);try {session.Dispose();}catch(IOException){}
+                Check("protected retention fails closed after writer failure",failed && aborted);
+            }
+        }
+    }
     private static void RecordingSourceTests()
     {
         var request=new FrameRequestV2(3,1,256,3000000,1);var descriptor=new FrameSessionDescriptorV2(request,1,0,0,0);
@@ -1834,7 +1905,7 @@ internal static class Program
     }
     private static int Main(string[] args)
     {
-        CodecTests(); LedgerTests(); PropertyTests(); StreamTests(); SegmentTests(); ReducerTests(); EnvelopeIndexTests(); CursorTests(); PipelineTests(); SyntheticSourceTests(); DirectPipelineTests(); IngressTests(); LoopbackTest(); DirectLoopbackTest(); NegotiationTests(); RecorderTests(); RecorderOwnedTransferTests(); WindowQueryTests(); DetachedConsumerTests(); SequentialRecoveryTests(); ConsumerIsolationProgressTests(); ConsumerProgressTests(); OldestScanBusyTests(); SessionRunnerTests(); DisplayFrameTests(); DatagramSourceTests(); UdpLoopbackTests(); RawRenderTimingTests(); CapacityTests(); AcquisitionSessionTests(); PersistentReductionTests(); ParallelReductionTests(); ConcurrentReducedStoreTests(); BufferTransferTests(); OwnedBufferAllocationTests(); ThreeChannelCounterPipelineTests(); PacedSourceTests(); TcpComposedSessionTests(); LiveLedgerTests(); RecordingSourceTests(); RecordingPlaybackTests(); SourceMaximumTests(); Reduction16Tests(); SampleWindowFftTests(); HistoryWindowTests(); PeriodicSourceTests(); MultichannelPeriodicSourceTests(); RawCycleTests(); PhaseAndNumericCursorTests();
+        CodecTests(); LedgerTests(); PropertyTests(); StreamTests(); SegmentTests(); ReducerTests(); EnvelopeIndexTests(); CursorTests(); PipelineTests(); SyntheticSourceTests(); DirectPipelineTests(); IngressTests(); LoopbackTest(); DirectLoopbackTest(); NegotiationTests(); RecorderTests(); RecorderOwnedTransferTests(); WindowQueryTests(); DetachedConsumerTests(); SequentialRecoveryTests(); ConsumerIsolationProgressTests(); ConsumerProgressTests(); OldestScanBusyTests(); SessionRunnerTests(); DisplayFrameTests(); DatagramSourceTests(); UdpLoopbackTests(); RawRenderTimingTests(); CapacityTests(); AcquisitionSessionTests(); PersistentReductionTests(); ParallelReductionTests(); ConcurrentReducedStoreTests(); BufferTransferTests(); OwnedBufferAllocationTests(); ThreeChannelCounterPipelineTests(); PacedSourceTests(); TcpComposedSessionTests(); LiveLedgerTests(); RecordingSourceTests(); RecordingPlaybackTests(); ProtectedRetentionTests(); SourceMaximumTests(); Reduction16Tests(); SampleWindowFftTests(); HistoryWindowTests(); PeriodicSourceTests(); MultichannelPeriodicSourceTests(); RawCycleTests(); PhaseAndNumericCursorTests();
         if (args.Length > 0)
         {
             FrameV2 frame; ReadOnlyMemory<byte> payload, plane;
