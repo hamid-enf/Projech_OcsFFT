@@ -194,14 +194,14 @@
     {
       "id": "docs",
       "label": "Engineering documentation",
-      "files": 436,
-      "text_files": 419,
-      "lines": 115148,
+      "files": 437,
+      "text_files": 420,
+      "lines": 115253,
       "lines_excluded_self": 10,
       "top_extensions": [
         {
           "ext": "md",
-          "files": 362
+          "files": 363
         },
         {
           "ext": "log",
@@ -11719,7 +11719,7 @@
     ]
   },
   "docs": {
-    "total": 436,
+    "total": 437,
     "families": {
       "ledgers": [
         "docs/OPTIMIZATION_LEDGER.md",
@@ -13961,9 +13961,9 @@
     ]
   },
   "totals": {
-    "tracked_files": 4181,
+    "tracked_files": 4182,
     "nodes": 158,
     "edges": 171
   },
-  "content_hash": "52387d3259eab1d60436ae96ad500c6d4d00f63c71336635bbfd96cb6d583c7d"
+  "content_hash": "3213f4a92612fe6c5ac1ba6d6730e7eb4ee135e21c207cc4d02e4bd0caddfd1c"
 }
