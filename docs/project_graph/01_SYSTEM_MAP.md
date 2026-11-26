@@ -52,11 +52,11 @@ experimental ENF2 path is not connected to the board or main Scope; see
 | Vendored SDKs (CMSIS-DSP, CMSIS-Core, SciChart) | 808 | 490,603 | c x647, h x99, dll x33, xml x15 |
 | Verification tooling (Python + probes) | 1,739 | 356,680 | py x1060, cs x422, md x114, csproj x65 |
 | Python capture SDK | 5 | 1,544 | py x4, md x1 |
-| Engineering documentation | 435 | 114,791 | md x361, log x46, png x11, svg x5 |
+| Engineering documentation | 436 | 115,148 | md x362, log x46, png x11, svg x5 |
 | Continuous integration | 1 | 283 | yml x1 |
 | Repository root | 48 | 46,995 | txt x31, zip x7, (none) x3, log x2 |
 
-**Total tracked files: 4,180.**
+**Total tracked files: 4,181.**
 
 > Line counts exclude the 10 files this generator writes into
 > `docs/project_graph/`. A map that measures its own output never
