@@ -500,3 +500,30 @@ three-channel counter test checks every channel's exact bucket moments for
 both formats, but is not a throughput test. At the 10 GS/s/channel request in
 the same run, measured two-channel ingest was 1,475.55 MS/s/channel with
 5,111,808,000 reducer grid samples unavailable and substantial pacing debt.
+
+### Parallel pyramid microbenchmark
+
+At experimental-session startup, a third bounded microbenchmark now measures
+one managed block copy plus the actual retained frame-local parallel pyramid
+and owned-buffer exchange, using the selected width and two or three channels.
+It warms eight frames, times the stage for approximately one second, and after
+timing checks exact final-frame bucket moments against a scalar raw fold. The
+line reports bytes, per-channel frame size, worker count, throughput, a
+stage-only comparison to 1.5 times requested raw input, and coordinator-thread
+allocations. Input and buffers are reused hot; native-store transfer, other
+threads' allocations, UI, disk, transport, and source remain unmeasured.
+The output explicitly says `end_to_end=unverified`. It runs before acquisition,
+creates no files, and must not be interpreted as the R24 capacity gate.
+
+Linux CoreCLR 3.1/fake-WPF example (one synthetic run, not a hardware or WPF
+claim): with three int8 channels at a requested 100 MS/s/channel, the startup
+pyramid microbenchmark measured 0.464 GB/s versus a 0.450 GB/s stage target.
+The following 10.02 s fake-WPF load measured 100.00 MS/s/channel with zero
+reported reducer-unavailable samples and zero final pacing debt; the maximum
+polling-inclusive fake-chart grid-lag proxy was 104.76 ms. A separate run while
+mutation tests were competing for CPU measured 0.335 GB/s for that stage and
+reported 15,014,912 unavailable grid samples during the load. Both illustrate
+that results are environment- and contention-dependent; neither is a real WPF
+presentation measurement or end-to-end acceptance test. The Core probe passed
+203/0 with five C fixtures, 68 mutations were detected, and the chart handoff
+and gap probes passed using fake WPF.

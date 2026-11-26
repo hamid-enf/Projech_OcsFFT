@@ -1082,6 +1082,18 @@ internal static class Program
         Check("capacity benchmark rejects invalid resource bounds",invalid);
         var sixteen=RawCapacityBenchmarkV2.Run(65536,20,2);
         Check("capacity benchmark exercises selected 16-bit reducer",sixteen.IngestBytes>0 && sixteen.ReducerBytes>0 && sixteen.ReducerGbps>0);
+        bool pyramid=true;
+        foreach(int channels in new[]{1,3,32}) for(byte width=1;width<=2;width++)
+        {
+            var measure=RawPyramidCapacityBenchmarkV2.Run(4096,20,width,channels,3);
+            string report=measure.Describe(1000000000);
+            pyramid=pyramid && measure.Channels==channels && measure.Workers==Math.Min(3,channels) && measure.Frames>0 && measure.Bytes>0 &&
+                measure.GigabytesPerSecond>0 && measure.ElapsedSeconds>=0.019 && measure.SamplesPerChannel>=64 && measure.SamplesPerChannel%64==0 &&
+                measure.Bytes==measure.Frames*measure.SamplesPerChannel*channels*width && Math.Abs(measure.GigabytesPerSecond-measure.Bytes/measure.ElapsedSeconds/1000000000.0)<1e-12 &&
+                report.Contains("PYRAMID_MICRO") && report.Contains("other_threads=unmeasured") && report.Contains("end_to_end=unverified");
+        }
+        bool badPyramid=false;try {RawPyramidCapacityBenchmarkV2.Run(64,20,2,3,3);}catch(ArgumentException){badPyramid=true;}
+        Check("hot parallel pyramid benchmark validates both widths and refuses end-to-end certification",pyramid && badPyramid);
     }
     private sealed class FailingDetachedConsumer : IRawDetachedConsumerV2
     {

@@ -84,3 +84,11 @@ run and an ingest-to-fake-chart grid-lag proxy. The proxy divides sampled G
 lag by the requested rate; polling delay, pacing debt and skipped data limit
 its interpretation. No actual WPF latency, GPU presentation, ADC or
 lossless sustained operation is proven by the probe.
+
+The startup status contains `PYRAMID_MICRO`: an isolated hot-reuse measurement
+of a managed copy followed by the real multi-channel frame-local pyramid. It
+reports the selected channel count, worker count and payload size. Its 1.5×
+comparison is only for that stage; native ingest, actual UI, storage and
+end-to-end capacity are explicitly unverified. Startup now runs three bounded
+one-second microbenchmarks before the session, with no files or TCP in those
+measurements.

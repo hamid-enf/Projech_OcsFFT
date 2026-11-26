@@ -130,13 +130,15 @@ namespace Enf.OcsFFT.App.Views
             var state=new Session();
             try
             {
-                // Bounded warmup/microbenchmark on the worker before START.
-                // It does not certify TCP, rendering, recorder or the system.
+                // Bounded warmup/microbenchmarks on the worker before START.
+                // They do not certify TCP, rendering, recorder or the system.
                 if(channels!=2 && channels!=3)throw new ArgumentOutOfRangeException("channels");
                 state.Width=width;state.Channels=channels;state.Tcp=tcp;
                 uint mask=(1u<<channels)-1u;
                 int segmentBytes=tcp?TcpSegmentBytes:SyntheticSegmentBytes,segments=tcp?TcpSegments:SyntheticSegments;
-                state.Capacity=RawCapacityBenchmarkV2.Run(segmentBytes,1000,width).Describe(checked((long)rate*channels*width))+
+                long selectedRawBytes=checked((long)rate*channels*width);
+                state.Capacity=RawCapacityBenchmarkV2.Run(segmentBytes,1000,width).Describe(selectedRawBytes)+
+                    "\n"+RawPyramidCapacityBenchmarkV2.Run(segmentBytes,1000,width,channels,channels).Describe(selectedRawBytes)+
                     "\nRuntime: "+System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription+" · OS: "+System.Runtime.InteropServices.RuntimeInformation.OSDescription+
                     " · process: "+System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture+" · logical processors: "+Environment.ProcessorCount+
                     " · CPU identifier: "+(Environment.GetEnvironmentVariable("PROCESSOR_IDENTIFIER") ?? "unavailable");
@@ -211,7 +213,7 @@ namespace Enf.OcsFFT.App.Views
                 var dialog=new SaveFileDialog {Title="Choose a NEW raw recording file",Filter="ENF raw recording|*.enfraw3|All files|*.*",OverwritePrompt=false,AddExtension=true,DefaultExt=".enfraw3"};
                 if(dialog.ShowDialog(this)!=true)return;path=dialog.FileName;
             }
-            _connecting=true;_start.IsEnabled=false;SetConfigurationEnabled(false);_status.Text="Warming up and measuring two isolated stages, then preparing ENF2 session…";
+            _connecting=true;_start.IsEnabled=false;SetConfigurationEnabled(false);_status.Text="Warming up and measuring isolated store, block and parallel-pyramid stages, then preparing ENF2 session…";
             try
             {
                 _session=await Task.Run(()=>Create(tcp,address,port,rate,width,channels,path));

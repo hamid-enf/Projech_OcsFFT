@@ -159,7 +159,8 @@ static class Program
         bool rendered=SpinWait.SpinUntil(()=>!(bool)typeof(RawV2ScopeWindow).GetField("_rendering",flags).GetValue(window),3000) && chart.ApplyCalls>0 && chart.LastChannels==channels;
         var status=(System.Windows.Controls.TextBlock)typeof(RawV2ScopeWindow).GetField("_status",flags).GetValue(window);
         bool metrics=status.Text.Contains("measured ingest") && status.Text.Contains("WPF plot") && status.Text.Contains("synthetic pacing debt") && status.Text.Contains("reducer lag") &&
-            status.Text.Contains("Runtime:") && status.Text.Contains("logical processors:") && status.Text.Contains("CPU identifier:") && status.Text.Contains("reducer grid conserved yes") && status.Text.Contains("unavailable ranges") && status.Text.Contains("owned buffer exchange") && (channels==2 || status.Text.Contains("CH2 mean")) && (target<10000000000UL || status.Text.Contains("requested window capped"));
+            status.Text.Contains("PYRAMID_MICRO") && status.Text.Contains("end_to_end=unverified") && status.Text.Contains("Runtime:") && status.Text.Contains("logical processors:") && status.Text.Contains("CPU identifier:") && status.Text.Contains("reducer grid conserved yes") && status.Text.Contains("unavailable ranges") && status.Text.Contains("owned buffer exchange") && (channels==2 || status.Text.Contains("CH2 mean")) && (target<10000000000UL || status.Text.Contains("requested window capped"));
+        foreach(string line in status.Text.Split('\n'))if(line.StartsWith("PYRAMID_MICRO",StringComparison.Ordinal))Console.WriteLine(line);
         double debt=source.PaceDebtSamples;
         typeof(RawV2ScopeWindow).GetField("_session",flags).SetValue(window,null);
         bool stopped=acq.StopAndDrain(5000),safe=stopped || acq.Abort(5000);acq.Dispose();reduced.Dispose();source.Dispose();

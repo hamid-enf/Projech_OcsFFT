@@ -86,6 +86,8 @@ mutants = [
     ('return transferred buffer back to worker', 'RawReducedStoreV2.cs', 'slot.Payload=owned;owned=previous;', 'slot.Payload=owned;owned=owned;'),
     ('lose all-channel mask at 32 planes', 'PacedPeriodicFrameSourceV2.cs', 'channels==32 ? uint.MaxValue : (1u<<channels)-1u', '(1u<<channels)-1u'),
     ('omit last short-frame plane', 'PacedPeriodicFrameSourceV2.cs', 'for(int ch=0;ch<_channels;ch++)', 'for(int ch=0;ch<_channels-1;ch++)'),
+    ('falsely certify pyramid microbenchmark', 'RawPyramidCapacityBenchmarkV2.cs', 'other_threads=unmeasured end_to_end=unverified', 'other_threads=unmeasured end_to_end=verified'),
+    ('benchmark feeds zero data', 'RawPyramidCapacityBenchmarkV2.cs', 'input.AsSpan(0,length).CopyTo(buffer);', 'buffer.AsSpan().Clear();'),
 ]
 with tempfile.TemporaryDirectory(prefix='enf-v2-mutants-') as d:
     temp=Path(d)
