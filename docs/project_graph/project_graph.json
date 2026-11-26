@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 927,
       "text_files": 917,
-      "lines": 490175,
+      "lines": 490253,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -194,14 +194,14 @@
     {
       "id": "docs",
       "label": "Engineering documentation",
-      "files": 442,
-      "text_files": 425,
-      "lines": 116353,
+      "files": 443,
+      "text_files": 426,
+      "lines": 116559,
       "lines_excluded_self": 10,
       "top_extensions": [
         {
           "ext": "md",
-          "files": 368
+          "files": 369
         },
         {
           "ext": "log",
@@ -306,9 +306,9 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 126,
-        "cs_lines": 143923,
+        "cs_lines": 143942,
         "xaml_files": 54,
-        "xaml_lines": 21496,
+        "xaml_lines": 21503,
         "namespaces": [
           "Enf.OcsFFT.App",
           "Enf.OcsFFT.App.Controls",
@@ -984,7 +984,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs",
-            "lines": 7052,
+            "lines": 7092,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "FftAnalyzerWindow"
@@ -1195,7 +1195,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
-            "lines": 28929,
+            "lines": 28908,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "AveragingDecimator",
@@ -2087,7 +2087,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 632,
-        "cs_lines": 271509,
+        "cs_lines": 271560,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -3604,7 +3604,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Devices/DeviceStreamSource.cs",
-            "lines": 924,
+            "lines": 947,
             "namespace": "Enf.OcsFFT.Core.Devices",
             "public_types": [
               "DeviceStreamSource"
@@ -3645,7 +3645,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Devices/StreamPump.cs",
-            "lines": 1318,
+            "lines": 1333,
             "namespace": "Enf.OcsFFT.Core.Devices",
             "public_types": [
               "PumpedSampleSource",
@@ -8264,7 +8264,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/TriggeredAcquisition.cs",
-            "lines": 1018,
+            "lines": 1031,
             "namespace": "Enf.OcsFFT.Core.Signals",
             "public_types": [
               "IndexedRoundReader",
@@ -8685,7 +8685,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 18,
-        "cs_lines": 19886,
+        "cs_lines": 19887,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -8774,7 +8774,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Transport/EnfProtocol.cs",
-            "lines": 2956,
+            "lines": 2957,
             "namespace": "Enf.OcsFFT.Transport",
             "public_types": [
               "EnfAcqConfig",
@@ -11719,7 +11719,7 @@
     ]
   },
   "docs": {
-    "total": 442,
+    "total": 443,
     "families": {
       "ledgers": [
         "docs/OPTIMIZATION_LEDGER.md",
@@ -12474,7 +12474,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 126,
-        "cs_lines": 143923,
+        "cs_lines": 143942,
         "lang_version": [
           "latest"
         ],
@@ -12519,7 +12519,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 632,
-        "cs_lines": 271509,
+        "cs_lines": 271560,
         "lang_version": [
           "latest"
         ],
@@ -12549,7 +12549,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Transport",
         "cs_files": 18,
-        "cs_lines": 19886,
+        "cs_lines": 19887,
         "lang_version": [
           "latest"
         ],
@@ -12663,7 +12663,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Devices",
         "files": 8,
-        "lines": 3582,
+        "lines": 3620,
         "public_types": 21
       },
       {
@@ -12767,7 +12767,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Signals",
         "files": 218,
-        "lines": 96700,
+        "lines": 96713,
         "public_types": 736
       },
       {
@@ -12847,7 +12847,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 75,
-        "lines": 117592,
+        "lines": 117611,
         "public_types": 85
       },
       {
@@ -12855,7 +12855,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Transport / (root)",
         "files": 18,
-        "lines": 19886,
+        "lines": 19887,
         "public_types": 56
       },
       {
@@ -13961,9 +13961,9 @@
     ]
   },
   "totals": {
-    "tracked_files": 4187,
+    "tracked_files": 4188,
     "nodes": 158,
     "edges": 171
   },
-  "content_hash": "dec84b5669ba91feef3e0eadc8d4016df3cd1b5fa52de6a8946f01057fb3f77a"
+  "content_hash": "20c2fe61623c107865b44c83ac7eb00b3d2b31c68135420c01635504db87a5c0"
 }

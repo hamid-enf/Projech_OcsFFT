@@ -87,9 +87,37 @@ namespace Enf.OcsFFT.Core.Signals
             private long _roundStart = -1;
             public long RoundStart { get { return _roundStart; } }
             public long RoundEnd { get; private set; }
-            public bool IsStillVerified { get { return (AllowApproximateTrigger || _source.WireIndexVerified)
-                && _source.SampleRateHz == _rate && _source.WireEpoch == _epoch
-                && object.ReferenceEquals(_source.WireClockIdentity, _clock); } }
+            // R115 fix 2026-11-29: AllowApproximateTrigger must permit ONLY estimated-index faults,
+            // not rate transitions. Previously `(AllowApproximate || WireIndexVerified)` bypassed the
+            // entire WireIndexVerified, so a queued rate change (ObservedRateChanges>0) with current
+            // SampleRateHz == _rate (captured after the transition) still appeared verified. Now we
+            // distinguish via WireIndexApproximatelyVerified (true only for estimated-only faults).
+            private bool IsApproximatelyVerified
+            {
+                get
+                {
+                    var dss = _source as Enf.OcsFFT.Core.Devices.DeviceStreamSource;
+                    if (dss != null) return dss.WireIndexApproximatelyVerified;
+                    var pss = _source as Enf.OcsFFT.Core.Devices.PumpedSampleSource;
+                    if (pss != null) return pss.WireIndexApproximatelyVerified;
+                    // Unknown source: approximate is just verified
+                    return _source.WireIndexVerified;
+                }
+            }
+
+            public bool IsStillVerified
+            {
+                get
+                {
+                    bool rateOk = _source.SampleRateHz == _rate;
+                    bool epochOk = _source.WireEpoch == _epoch;
+                    bool clockOk = object.ReferenceEquals(_source.WireClockIdentity, _clock);
+                    if (!rateOk || !epochOk || !clockOk) return false;
+                    if (_source.WireIndexVerified) return true;
+                    if (AllowApproximateTrigger && IsApproximatelyVerified) return true;
+                    return false;
+                }
+            }
             // True only when the wire index is truly verified (not approximate)
             public bool IsTrulyVerified { get { return _source.WireIndexVerified
                 && _source.SampleRateHz == _rate && _source.WireEpoch == _epoch
@@ -113,19 +141,7 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 if (!IsStillVerified)
                 {
-                    if (!AllowApproximateTrigger)
-                        throw new InvalidOperationException("Triggered capture cannot verify the device index/rate epoch; refusing a physical time/phase claim.");
-                    // Approximate: still check rate/epoch/clock via IsStillVerified logic above;
-                    // if that failed, IsStillVerified would be false for rate reasons and we must refuse.
-                    // For pure estimated-index case, AllowApproximate lets us continue.
-                    if (!_source.WireIndexVerified)
-                    {
-                        // Only estimated index is ignored; rate/epoch/clock still must match
-                        if (_source.SampleRateHz != _rate || _source.WireEpoch != _epoch || !object.ReferenceEquals(_source.WireClockIdentity, _clock))
-                            throw new InvalidOperationException("Triggered capture cannot verify the device index/rate epoch; refusing a physical time/phase claim.");
-                    }
-                    else
-                        throw new InvalidOperationException("Triggered capture cannot verify the device index/rate epoch; refusing a physical time/phase claim.");
+                    throw new InvalidOperationException("Triggered capture cannot verify the device index/rate epoch; refusing a physical time/phase claim.");
                 }
                 // Detect the normal boundary jump BEFORE consuming any of
                 // the post-gap segment. An overflow racing this check is
@@ -136,10 +152,7 @@ namespace Enf.OcsFFT.Core.Signals
                 double[] data = _source.GenerateWireSegment(count, out start);
                 if (!IsStillVerified)
                 {
-                    // Same intelligent bypass: pure estimated index is allowed if flag set
-                    bool rateOk = _source.SampleRateHz == _rate && _source.WireEpoch == _epoch && object.ReferenceEquals(_source.WireClockIdentity, _clock);
-                    if (!AllowApproximateTrigger || !rateOk)
-                        throw new InvalidOperationException("Device index/rate changed during a triggered read; partial candidate discarded.");
+                    throw new InvalidOperationException("Device index/rate changed during a triggered read; partial candidate discarded.");
                 }
                 if (data.Length == 0) return data;
                 if (_lastEnd.HasValue && start != _lastEnd.Value)

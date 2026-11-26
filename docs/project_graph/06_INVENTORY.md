@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (126 files, 143,923 lines)
+### OcsFFT.App (126 files, 143,942 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -92,7 +92,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/EyeJitterWindow.xaml.cs | 981 | EyeJitterWindow |
 | OcsFFT.App/Views/FftAnalyzerWindow.LiveSync.cs | 331 | FftAnalyzerWindow |
 | OcsFFT.App/Views/FftAnalyzerWindow.NativeSpectrum.cs | 46 | FftAnalyzerWindow |
-| OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs | 7,052 | FftAnalyzerWindow |
+| OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs | 7,092 | FftAnalyzerWindow |
 | OcsFFT.App/Views/FilterDesignerWindow.xaml.cs | 302 | FilterDesignerWindow |
 | OcsFFT.App/Views/FraAnalyzerWindow.xaml.cs | 353 | FraAnalyzerWindow |
 | OcsFFT.App/Views/ImpedanceAnalyzerWindow.xaml.cs | 517 | ImpedanceAnalyzerWindow |
@@ -118,7 +118,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/OscilloscopeWindow.QuickPhase.cs | 319 | OscilloscopeWindow |
 | OcsFFT.App/Views/OscilloscopeWindow.RawArchive.cs | 339 | OscilloscopeWindow |
 | OcsFFT.App/Views/OscilloscopeWindow.ScopeLogger.cs | 629 | OscilloscopeWindow |
-| OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | 28,929 | AveragingDecimator, OscilloscopeWindow |
+| OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | 28,908 | AveragingDecimator, OscilloscopeWindow |
 | OcsFFT.App/Views/PartsVaultWindow.xaml.cs | 733 | PartsVaultWindow |
 | OcsFFT.App/Views/PatternOutWindow.xaml.cs | 431 | PatternOutWindow |
 | OcsFFT.App/Views/PolyPhaseAnalyzerWindow.xaml.cs | 320 | PolyPhaseAnalyzerWindow |
@@ -217,7 +217,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (632 files, 271,509 lines)
+### OcsFFT.Core (632 files, 271,560 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -377,12 +377,12 @@ here it is not tracked by git.
 | OcsFFT.Core/ConfigStore.cs | 206 | ConfigLoadResult, ConfigStore |
 | OcsFFT.Core/Devices/AdcSampleTimeTable.cs | 276 | AdcSampleTimeTable |
 | OcsFFT.Core/Devices/DeviceModel.cs | 363 | AcquisitionRequest, ChannelRequest, DeviceCapabilities, DeviceChannel, DeviceChannelData, DeviceDataEventArgs, ... |
-| OcsFFT.Core/Devices/DeviceStreamSource.cs | 924 | DeviceStreamSource |
+| OcsFFT.Core/Devices/DeviceStreamSource.cs | 947 | DeviceStreamSource |
 | OcsFFT.Core/Devices/EarlyRecordAttachment.cs | 47 | EarlyRecordAttachment |
 | OcsFFT.Core/Devices/FileBackend.cs | 342 | FileBackend |
 | OcsFFT.Core/Devices/IAcquisitionDevice.cs | 62 | IAcquisitionDevice, IDeviceChannelClockDomains |
 | OcsFFT.Core/Devices/SimulationBackend.cs | 250 | SimulationBackend |
-| OcsFFT.Core/Devices/StreamPump.cs | 1,318 | PumpedSampleSource, StreamPump |
+| OcsFFT.Core/Devices/StreamPump.cs | 1,333 | PumpedSampleSource, StreamPump |
 | OcsFFT.Core/Diagnostics/CrashWatch.cs | 179 | CrashWatch |
 | OcsFFT.Core/Diagnostics/FlightRecorder.cs | 303 | FlightRecord, FlightRecorder |
 | OcsFFT.Core/Diagnostics/ScopeDiag.cs | 239 | ScopeDiag |
@@ -820,7 +820,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Signals/TriggerCombo.cs | 1,246 | EventCountTrigger, SequenceTrigger, WaveformRuleStream, ZoneCondition, ZoneTrigger |
 | OcsFFT.Core/Signals/TriggerFeasibility.cs | 222 | TriggerFeasibility |
 | OcsFFT.Core/Signals/TriggerProof.cs | 314 | TriggerProof, TriggerProofCase |
-| OcsFFT.Core/Signals/TriggeredAcquisition.cs | 1,018 | IndexedRoundReader, TriggeredAcquisition, TriggeredCaptureResult, WireCaptureDiscontinuityException |
+| OcsFFT.Core/Signals/TriggeredAcquisition.cs | 1,031 | IndexedRoundReader, TriggeredAcquisition, TriggeredCaptureResult, WireCaptureDiscontinuityException |
 | OcsFFT.Core/Signals/TriggeredDecimation.cs | 175 | TriggeredDecimation, TriggeredDecimationPlan |
 | OcsFFT.Core/Signals/VivadoTestbenchGenerator.cs | 445 | VivadoTestbenchGenerator |
 | OcsFFT.Core/Signals/VivadoVerificationEngine.cs | 852 | VivadoFftVerificationReport, VivadoFilterVerificationReport, VivadoVerificationEngine |
@@ -869,7 +869,7 @@ here it is not tracked by git.
 | OcsFFT.Licensing/LicenseManager.cs | 286 | DevLicenseProvider, FreeDefaultProvider, ILicenseProvider, LicenseInfo, LicenseManager |
 | OcsFFT.Licensing/LicensingSelfTest.cs | 198 | LicensingSelfTest |
 
-### OcsFFT.Transport (18 files, 19,886 lines)
+### OcsFFT.Transport (18 files, 19,887 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -880,7 +880,7 @@ here it is not tracked by git.
 | OcsFFT.Transport/EnfDevice.cs | 6,369 | EnfDevice, EnfDeviceOptions, EnfFaultCounters, EnfFftResultsEventArgs, EnfPackedWireObservation, EnfRawAdcEventArgs, ... |
 | OcsFFT.Transport/EnfDeviceSelfTest.cs | 4,754 | DirectDatagramSource, EnfDeviceSelfTest, EnfTestBytes, FakeEnfBoard |
 | OcsFFT.Transport/EnfPackedAdc.cs | 53 | EnfPackedAdc |
-| OcsFFT.Transport/EnfProtocol.cs | 2,956 | EnfAcqConfig, EnfCtlResponse, EnfDacEcho, EnfDacWave, EnfDatagramInfo, EnfEncoderCaps, ... |
+| OcsFFT.Transport/EnfProtocol.cs | 2,957 | EnfAcqConfig, EnfCtlResponse, EnfDacEcho, EnfDacWave, EnfDatagramInfo, EnfEncoderCaps, ... |
 | OcsFFT.Transport/EnfProtocolSelfTest.cs | 1,027 | EnfProtocolSelfTest |
 | OcsFFT.Transport/ITransport.cs | 64 | ITransport |
 | OcsFFT.Transport/LogicTriggerTransportTests.cs | 455 | LogicTriggerTransportTests |
@@ -987,7 +987,7 @@ Its documentation set:
 
 ## 4. Documentation
 
-442 files under `docs/`.
+443 files under `docs/`.
 
 ### ledgers
 

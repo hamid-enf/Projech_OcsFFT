@@ -2768,15 +2768,25 @@ namespace Enf.OcsFFT.App.Views
             {
                 int wfTarget = WaveformChannelCombo != null ? WaveformChannelCombo.SelectedIndex : 0;
                 bool hasCh2Wave = _rawBlockCh2 != null && _rawBlockCh2.Length > 0;
-                bool showCh1 = wfTarget != 2 && _rawBlock != null && _rawBlock.Length > 0;
-                bool showCh2 = wfTarget != 1 && hasCh2Wave;
-                if (wfTarget == 2 && !hasCh2Wave) showCh1 = _rawBlock != null && _rawBlock.Length > 0;
+                bool hasCh3Wave = _rawBlockCh3 != null && _rawBlockCh3.Length > 0;
+                bool showCh1 = false, showCh2 = false, showCh3 = false;
+                // 0: Both CH1+CH2, 1: CH1, 2: CH2, 3: All CH1+CH2+CH3, 4: CH3
+                switch (wfTarget)
+                {
+                    case 0: showCh1 = _rawBlock != null && _rawBlock.Length > 0; showCh2 = hasCh2Wave; break;
+                    case 1: showCh1 = _rawBlock != null && _rawBlock.Length > 0; break;
+                    case 2: showCh2 = hasCh2Wave; if (!showCh2) showCh1 = _rawBlock != null && _rawBlock.Length > 0; break;
+                    case 3: showCh1 = _rawBlock != null && _rawBlock.Length > 0; showCh2 = hasCh2Wave; showCh3 = hasCh3Wave; break;
+                    case 4: showCh3 = hasCh3Wave; if (!showCh3) showCh1 = _rawBlock != null && _rawBlock.Length > 0; break;
+                    default: showCh1 = _rawBlock != null && _rawBlock.Length > 0; showCh2 = hasCh2Wave; break;
+                }
 
                 string wfUnit = _loadedCapture != null ? "V" : ScopeTapHub.Current.UnitOf(PrimaryLiveChannel);
                 WaveformChart.SetAxisStyle("Time (s)", "Amplitude (" + wfUnit + ")",
                     AxisTickStyle.Si, AxisTickStyle.Plain);
                 WaveformChart.SetLineStroke(1, 0x00, 0xC8, 0xD8, 1.15, null);
                 WaveformChart.SetLineStroke(2, 0x3C, 0xE0, 0x7A, 1.35, null);
+                WaveformChart.SetLineStroke(3, 0x00, 0xD4, 0xFF, 1.4, null);
 
                 if (showCh1)
                     WaveformChart.SetLineData(1, _rawBlock, _analysisFs, WaveformChart.PointBudget);
@@ -2787,6 +2797,11 @@ namespace Enf.OcsFFT.App.Views
                     WaveformChart.SetLineData(2, _rawBlockCh2, _analysisFs, WaveformChart.PointBudget);
                 else
                     WaveformChart.ClearLine(2);
+
+                if (showCh3)
+                    WaveformChart.SetLineData(3, _rawBlockCh3, _analysisFs, WaveformChart.PointBudget);
+                else
+                    WaveformChart.ClearLine(3);
 
                 bool showEdited = _editor.IsModified
                     && (_editedIfftCleanWaveform != null || _editedFrame != null)
@@ -2811,8 +2826,14 @@ namespace Enf.OcsFFT.App.Views
 
                 if (WaveformGroup != null)
                 {
-                    string chDesc = showCh1 && showCh2 ? "cyan: CH1 · green: CH2"
-                        : (showCh2 ? "green: CH2" : "cyan: CH1");
+                    string chDesc;
+                    if (showCh1 && showCh2 && showCh3) chDesc = "cyan: CH1 · green: CH2 · vivid cyan: CH3";
+                    else if (showCh1 && showCh2) chDesc = "cyan: CH1 · green: CH2";
+                    else if (showCh1 && showCh3) chDesc = "cyan: CH1 · vivid cyan: CH3";
+                    else if (showCh2 && showCh3) chDesc = "green: CH2 · vivid cyan: CH3";
+                    else if (showCh3) chDesc = "vivid cyan: CH3";
+                    else if (showCh2) chDesc = "green: CH2";
+                    else chDesc = "cyan: CH1";
                     WaveformGroup.Header = "WAVEFORM (t) — " + chDesc
                         + (showEdited ? (" · orange: " + (_editorOnCh2 ? "CH2" : "CH1") + " edited IFFT") : "");
                 }
@@ -2820,9 +2841,12 @@ namespace Enf.OcsFFT.App.Views
                 // Low-sample-rate anti-overcrowding: when a long block spans many cycles (>18)
                 // at low sample rates, show a readable ~10-cycle window on WaveformChart unless
                 // the user manually zoomed/panned, keeping the full block available for zoom-out.
-                SpectrumResult wfRefSr = (showCh2 && !showCh1 && _lastMeasureCh2 != null) ? _lastMeasureCh2 : m;
+                SpectrumResult wfRefSr;
+                double[] wfRefSamples;
+                if (showCh3 && !showCh1 && !showCh2 && _lastMeasureCh3 != null) { wfRefSr = _lastMeasureCh3; wfRefSamples = _rawBlockCh3; }
+                else if (showCh2 && !showCh1 && _lastMeasureCh2 != null) { wfRefSr = _lastMeasureCh2; wfRefSamples = _rawBlockCh2; }
+                else { wfRefSr = m; wfRefSamples = _rawBlock; }
                 double f0Wf = wfRefSr.InterpolatedFundamentalHz > 0 ? wfRefSr.InterpolatedFundamentalHz : wfRefSr.FundamentalHz;
-                double[] wfRefSamples = (showCh2 && !showCh1) ? _rawBlockCh2 : _rawBlock;
                 double totalDur = (wfRefSamples != null && _analysisFs > 0) ? (wfRefSamples.Length / _analysisFs) : 0.0;
                 if (!WaveformChart.IsUserZoomed && f0Wf > 0.0 && totalDur * f0Wf > 18.0)
                 {
@@ -3972,8 +3996,11 @@ namespace Enf.OcsFFT.App.Views
             if (r1 == null) return;
 
             bool isDual = r2 != null;
+            bool isTriple = isDual && _lastMeasureCh3 != null;
             if (DualMeasureCh2Col != null)
                 DualMeasureCh2Col.Width = isDual ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+            if (DualMeasureCh3Col != null)
+                DualMeasureCh3Col.Width = isTriple ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
             if (DualMeasureCh1Header != null)
             {
                 if (isDual)
@@ -3996,17 +4023,28 @@ namespace Enf.OcsFFT.App.Views
             if (DualMeasureCh2Header != null)
                 DualMeasureCh2Header.Visibility = isDual ? Visibility.Visible : Visibility.Collapsed;
             DualMeasureCh2Text.Visibility = isDual ? Visibility.Visible : Visibility.Collapsed;
+            if (DualMeasureCh3Header != null)
+                DualMeasureCh3Header.Visibility = isTriple ? Visibility.Visible : Visibility.Collapsed;
+            if (DualMeasureCh3Text != null)
+                DualMeasureCh3Text.Visibility = isTriple ? Visibility.Visible : Visibility.Collapsed;
 
             CultureInfo nl = CultureInfo.InvariantCulture;
             var lbl = new StringBuilder();
             var c1 = new StringBuilder();
             var c2 = new StringBuilder();
+            var c3 = new StringBuilder();
 
-            Action<string, string, string> addRow = delegate(string name, string v1, string v2)
+            Action<string, string, string, string> addRow3 = delegate(string name, string v1, string v2, string v3)
             {
                 lbl.AppendLine(name);
                 c1.AppendLine(v1);
                 if (isDual) c2.AppendLine(v2);
+                if (isTriple) c3.AppendLine(v3);
+            };
+            // Legacy two-column delegate forwards to three-column with empty CH3
+            Action<string, string, string> addRow = delegate(string name, string v1, string v2)
+            {
+                addRow3(name, v1, v2, "");
             };
 
             addRow("Reference", "dB re 1 V", "dB re 1 V");
@@ -4078,6 +4116,8 @@ namespace Enf.OcsFFT.App.Views
             DualMeasureLabelsText.Text = lbl.ToString().TrimEnd('\r', '\n');
             DualMeasureCh1Text.Text = c1.ToString().TrimEnd('\r', '\n');
             DualMeasureCh2Text.Text = isDual ? c2.ToString().TrimEnd('\r', '\n') : "";
+            if (DualMeasureCh3Text != null)
+                DualMeasureCh3Text.Text = isTriple ? c3.ToString().TrimEnd('\r', '\n') : "";
         }
 
         private void ComputeDualQualityStrings(SpectrumResult r, CultureInfo nl,

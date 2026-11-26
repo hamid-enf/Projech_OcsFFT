@@ -751,6 +751,7 @@
                                     <ColumnDefinition Width="116" />
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition x:Name="DualMeasureCh2Col" Width="*" />
+                                    <ColumnDefinition x:Name="DualMeasureCh3Col" Width="*" />
                                 </Grid.ColumnDefinitions>
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto" />
@@ -758,10 +759,12 @@
                                 </Grid.RowDefinitions>
                                 <TextBlock Grid.Row="0" Grid.Column="0" Text="METRIC" FontFamily="Consolas" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource Brush.TextDim}" Margin="0,0,8,4" />
                                 <TextBlock x:Name="DualMeasureCh1Header" Grid.Row="0" Grid.Column="1" Text="CH1" FontFamily="Consolas" FontSize="11.5" FontWeight="Bold" Foreground="#FFFF7A00" Margin="0,0,8,4" />
-                                <TextBlock x:Name="DualMeasureCh2Header" Grid.Row="0" Grid.Column="2" Text="CH2" FontFamily="Consolas" FontSize="11.5" FontWeight="Bold" Foreground="#FF00C8D8" Margin="0,0,0,4" />
+                                <TextBlock x:Name="DualMeasureCh2Header" Grid.Row="0" Grid.Column="2" Text="CH2" FontFamily="Consolas" FontSize="11.5" FontWeight="Bold" Foreground="#FF00C8D8" Margin="0,0,8,4" />
+                                <TextBlock x:Name="DualMeasureCh3Header" Grid.Row="0" Grid.Column="3" Text="CH3" FontFamily="Consolas" FontSize="11.5" FontWeight="Bold" Foreground="#FF00D4FF" Margin="0,0,0,4" Visibility="Collapsed" />
                                 <TextBlock x:Name="DualMeasureLabelsText" Grid.Row="1" Grid.Column="0" FontFamily="Consolas" FontSize="11.5" Foreground="{DynamicResource Brush.TextDim}" Margin="0,0,8,0" />
                                 <TextBlock x:Name="DualMeasureCh1Text" Grid.Row="1" Grid.Column="1" FontFamily="Consolas" FontSize="11.5" Margin="0,0,8,0" />
-                                <TextBlock x:Name="DualMeasureCh2Text" Grid.Row="1" Grid.Column="2" FontFamily="Consolas" FontSize="11.5" />
+                                <TextBlock x:Name="DualMeasureCh2Text" Grid.Row="1" Grid.Column="2" FontFamily="Consolas" FontSize="11.5" Margin="0,0,8,0" />
+                                <TextBlock x:Name="DualMeasureCh3Text" Grid.Row="1" Grid.Column="3" FontFamily="Consolas" FontSize="11.5" Visibility="Collapsed" />
                             </Grid>
                         </StackPanel>
                     </Border>
@@ -863,7 +866,7 @@
                 </Grid>
             </GroupBox>
             <GridSplitter x:Name="WaveformSplitter" Grid.Row="1" Height="7" HorizontalAlignment="Stretch" Background="#33FFFFFF" />
-            <GroupBox x:Name="WaveformGroup" Grid.Row="2" Header="WAVEFORM (t) — cyan: CH1 · green: CH2 · orange: edited IFFT reconstruction">
+            <GroupBox x:Name="WaveformGroup" Grid.Row="2" Header="WAVEFORM (t) — orange: CH1 · green: CH2 · cyan: CH3 · orange: edited IFFT reconstruction">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
@@ -872,12 +875,14 @@
                     <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="2,0,2,4">
                         <TextBlock Text="Display:" VerticalAlignment="Center" FontSize="11"
                                    Foreground="{DynamicResource Brush.TextDim}" />
-                        <ComboBox x:Name="WaveformChannelCombo" SelectedIndex="0" Width="138" Margin="6,0,8,0"
+                        <ComboBox x:Name="WaveformChannelCombo" SelectedIndex="0" Width="190" Margin="6,0,8,0"
                                   SelectionChanged="OnWaveformChannelChanged"
-                                  ToolTip="Select which channel(s) to display on WaveformChart in Dual-Channel mode.">
+                                  ToolTip="Select which channel(s) to display on WaveformChart (Dual/Triple mode).">
                             <ComboBoxItem Content="Both (CH1 + CH2)" />
                             <ComboBoxItem Content="CH1 only" />
                             <ComboBoxItem Content="CH2 only" />
+                            <ComboBoxItem Content="All (CH1 + CH2 + CH3)" />
+                            <ComboBoxItem Content="CH3 only" />
                         </ComboBox>
                     </StackPanel>
                     <controls:DetachableHost Grid.Row="1" x:Name="WaveformHost" WindowTitle="FFT Analyzer — waveform" HostId="fft/waveform" />

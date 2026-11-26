@@ -278,11 +278,12 @@
                  axis is LINKED to the heatmap's visible Y range (zoom the
                  heatmap, the slice follows); the slice's dB axis = the
                  colormap range, so the legend doubles as its Y key. -->
-            <Grid Grid.Row="2" Grid.Column="2" Margin="0,10,10,10">
+            <ScrollViewer Grid.Row="2" Grid.Column="2" Margin="0,10,10,10" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <Grid>
                 <Grid.RowDefinitions>
-                    <RowDefinition Height="3*" MinHeight="180" />
+                    <RowDefinition Height="Auto" MinHeight="340" />
                     <RowDefinition Height="Auto" />
-                    <RowDefinition Height="2*" MinHeight="120" />
+                    <RowDefinition Height="Auto" MinHeight="220" />
                 </Grid.RowDefinitions>
                 <Grid Grid.Row="0">
                     <Grid.RowDefinitions>
@@ -324,7 +325,8 @@
                         <controls:NativeFftChart x:Name="SliceChart" />
                     </Grid>
                 </GroupBox>
-            </Grid>
+                </Grid>
+            </ScrollViewer>
         </Grid>
 
     </DockPanel>

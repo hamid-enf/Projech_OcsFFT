@@ -827,6 +827,29 @@ namespace Enf.OcsFFT.Core.Devices
                 && _invalidRateMetadataFrames == 0 && _observedRateChanges == 0; } }
         }
 
+        /// <summary>R115 approximate trigger (Rev V 3 MS/s): the 1 us timestamp vs 0.33 us period makes
+        /// every run estimated — refusing would blank trigger forever. AllowApproximateTrigger permits
+        /// ONLY estimated-index faults to be considered verified for trigger capture; rate changes,
+        /// gaps, invalid indices still refuse. This property is the approximate view.</summary>
+        public bool WireIndexApproximatelyVerified
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    if (WireIndexVerified) return true;
+                    if (_disposed) return false;
+                    if (_invalidIndexFrames != 0 || _invalidIndexCountersSaturated) return false;
+                    if (_gapCountSaturated || _gapSamplesSaturated) return false;
+                    if (_invalidRateMetadataFrames != 0 || _observedRateChanges != 0) return false;
+                    // Remaining fault that can make WireIndexVerified false is estimated index.
+                    // Any estimated fault (including planar ingress estimated) is the approximate case.
+                    if (_estimatedIndexFrames != 0 || _estimatedIndexFramesSaturated || PlanarIngressIncomplete) return true;
+                    return false;
+                }
+            }
+        }
+
         public double[] GenerateWireSegment(int count, out long wireStartIndex)
         {
             if (count < 0) throw new ArgumentOutOfRangeException("count");

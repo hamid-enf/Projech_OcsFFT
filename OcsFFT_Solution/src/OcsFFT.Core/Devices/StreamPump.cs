@@ -1029,6 +1029,21 @@ namespace Enf.OcsFFT.Core.Devices
             get { lock (_gate) { return !_disposed && !_pumpFaulted && _tap.WireIndexVerified; } }
         }
 
+        /// <summary>Approximate verified: same as tap's approximate, but never across a pump fault.</summary>
+        public bool WireIndexApproximatelyVerified
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    if (WireIndexVerified) return true;
+                    if (_disposed || _pumpFaulted) return false;
+                    // Delegate to tap's approximate view — it already distinguishes estimated-only.
+                    return _tap.WireIndexApproximatelyVerified;
+                }
+            }
+        }
+
         public double[] GenerateWireSegment(int count, out long wireStartIndex)
         {
             if (count < 0) throw new ArgumentOutOfRangeException("count");
