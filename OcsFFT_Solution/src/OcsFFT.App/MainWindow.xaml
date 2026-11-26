@@ -93,6 +93,7 @@
                           IsCheckable="True" Click="OnToggleShowSimMenu" />
                 <Separator />
                 <MenuItem Header="_Oscilloscope — analog CH1..CH4…" Click="OnOscilloscope" />
+                <MenuItem Header="ENF2 raw scope — experimental…" Click="OnRawV2Scope" />
                 <MenuItem Header="_Digital Output — hardware PWM…" Click="OnDigitalScope" />
                 <MenuItem Header="_Mixed Signal — analog + digital, one timebase…" Click="OnMixedSignal" />
                 <MenuItem Header="_Measurement Suite — histograms · thresholds · logging…" Click="OnMeasurementSuite" />

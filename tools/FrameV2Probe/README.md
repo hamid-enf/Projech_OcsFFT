@@ -1,13 +1,25 @@
-# Experimental ENF2 frame/continuity probe
+# ENF2 frame, session and retained-reducer probe
 
-See `docs/FRAME_V2_CONTRACT.md` for the contract and all limitations. Run on
-.NET 10 from the repository root:
+Run on .NET 10 from the repository root:
 
 ```
 dotnet run --project tools/FrameV2Probe -c Release
 ```
 
-This runs synthetic validation and TCP loopback only. It does not change the
-existing Scope or board, deploy a TCP protocol, record user data, prove sampling
-continuity, or benchmark gigasamples. For the optional C-to-C# fixture and an
-older-runtime Linux smoke test, see the contract document.
+The probe exercises the real V2 codec, ledger, native ring, detached consumers,
+retained reducer and recording reader, plus TCP/UDP loopback. Its synthetic tests
+and loopback are not a physical ADC, deployed board protocol, throughput or
+losslessness test. The experimental ENF2-only WPF view is a separate menu item;
+the production scope has not been migrated and SciChart has not been removed.
+
+For cross-language C fixtures and the optional older-runtime Linux smoke test,
+see `docs/FRAME_V2_CONTRACT.md`. `run_linux.py` accepts `--c-session-fixture`
+after the preceding C fixture options to validate the portable negotiated C
+session response and frame against the host. Running under CoreCLR 3.1 with
+shims does not prove the product's .NET 10/WPF build.
+
+The probe also checks bounded, gap-rejecting raw planar windows and a
+multi-frame 16-bit FFT tone using the project's real FFT implementation. The
+optional `--c-lwip-fixture` (after the four existing C fixtures) decodes the
+wire from the fake-lwIP adapter test. This is host-only interop, not a
+firmware, Ethernet DMA or WPF test.

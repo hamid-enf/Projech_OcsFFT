@@ -1,4 +1,5 @@
 #include "enf_frame_v2.h"
+#include <string.h>
 
 static void write32(uint8_t *p, uint32_t x)
 {
@@ -35,5 +36,29 @@ int ENF_FrameV2WriteHeader(uint8_t *out, size_t out_size,
     write32(out+32,h->count); write32(out+36,h->channel_mask);
     write64(out+40,h->rate_num); write64(out+48,h->rate_den); write64(out+56,h->rate_epoch);
     write32(out+64,(uint32_t)length); write32(out+68,0u);
+    return 1;
+}
+
+int ENF_FrameV2BuildSpans(ENF_FrameV2Spans *out, const ENF_FrameV2Header *h,
+                          const uint8_t *const planes_by_channel[32], size_t max_frame_bytes)
+{
+    ENF_FrameV2Spans value;
+    unsigned ch, n=0;
+    uint64_t plane_bytes;
+    if (out == NULL || h == NULL) return 0;
+    memset(&value,0,sizeof(value));
+    if (!ENF_FrameV2WriteHeader(value.header,sizeof(value.header),h,max_frame_bytes)) return 0;
+    plane_bytes=(uint64_t)h->count*h->bytes_per_sample;
+    if (h->flags == 0u) {
+        if (planes_by_channel == NULL || plane_bytes > UINT32_MAX) return 0;
+        for(ch=0;ch<32u;ch++) if ((h->channel_mask & (1u<<ch)) != 0u) {
+            if (planes_by_channel[ch] == NULL) return 0;
+            value.planes[n].bytes=planes_by_channel[ch];
+            value.planes[n].length=(uint32_t)plane_bytes;
+            n++;
+        }
+    }
+    value.plane_count=(uint8_t)n;
+    *out=value;
     return 1;
 }

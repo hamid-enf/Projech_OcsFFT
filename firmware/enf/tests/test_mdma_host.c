@@ -7,12 +7,15 @@
 #include "stubs/mdma.h"
 #include "../enf_stm32_port.c"
 
-MDMA_HandleTypeDef hmdma_mdma_channel0_sw_0, hmdma_mdma_channel1_sw_0, hmdma_mdma_channel2_sw_0;
+/* Test handles are deliberately NOT the owner's reserved Channel0. */
+MDMA_HandleTypeDef fake_stage_handle1, fake_stage_handle2, fake_stage_handle3;
+MDMA_Channel_TypeDef stub_mdma_reserved_channel0;
 static MDMA_Channel_TypeDef fake_channel[3];
 static struct { uint32_t src, dst, bytes; } transfer[3];
 static int starts, aborts, reject_start, reject_abort;
 static int pass, total;
 static uint32_t fake_dwt_step;
+static void owner_callback(MDMA_HandleTypeDef *h) { (void)h; }
 DWT_Type *stub_mdma_get_dwt(void)
 {
     stub_dwt.CYCCNT += fake_dwt_step;
@@ -151,6 +154,39 @@ int main(void)
     }
     adc_stage_mdma_handles[2]->Init.Priority = 0u;
     adc_stage_mdma_bind(); check("one invalid channel disables all", adc_stage_mdma_ready == 0u);
+    setup();
+    for (c=0;c<3;c++) {
+        adc_stage_mdma_handles[c]->XferCpltCallback=owner_callback;
+        adc_stage_mdma_handles[c]->XferErrorCallback=owner_callback;
+    }
+    stub_mdma_reserved_channel0.CCR=0xabcdef01u;
+    adc_stage_mdma_handles[2]->Instance=MDMA_Channel0;
+    adc_stage_mdma_bind();
+    check("reserved Channel0 rejects bind before writing ANY callbacks",
+          adc_stage_mdma_ready==0u && adc_stage_mdma_binding_errors(2)==16384u
+          && adc_stage_mdma_handles[0]->XferCpltCallback==owner_callback
+          && adc_stage_mdma_handles[1]->XferErrorCallback==owner_callback
+          && adc_stage_mdma_handles[2]->XferCpltCallback==owner_callback
+          && stub_mdma_reserved_channel0.CCR==0xabcdef01u && starts==0 && aborts==0);
+    setup();
+    for (c=0;c<3;c++) adc_stage_mdma_handles[c]->XferCpltCallback=owner_callback;
+    adc_stage_mdma_handles[2]->Instance=adc_stage_mdma_handles[1]->Instance;
+    adc_stage_mdma_bind();
+    check("alias peripheral rejected before writing any callback",
+          adc_stage_mdma_ready==0u && adc_stage_mdma_binding_errors(1)==32768u
+          && adc_stage_mdma_binding_errors(2)==32768u
+          && adc_stage_mdma_handles[0]->XferCpltCallback==owner_callback
+          && adc_stage_mdma_handles[2]->XferCpltCallback==owner_callback);
+    setup(); adc_stage_mdma_handles[0]->Instance=MDMA_Channel0;
+    check("reserved channel cannot be started even after stale ready", begin(0,0u,512u)==0 && starts==0
+          && adc_stage_mdma_ready==0u && stub_mdma_reserved_channel0.CCR==0xabcdef01u);
+    setup(); check("source wrap transfer starts before reserved abort test",begin(0,ENF_ADC_RING-128u,512u));
+    adc_stage_mdma_handles[0]->Instance=MDMA_Channel0;
+    check("reserved channel never aborted or inspected as an active job",
+          adc_stage_mdma_abort_pending()==-1 && aborts==0 && stub_mdma_reserved_channel0.CCR==0xabcdef01u);
+    adc_stage_mdma_finish_callback(adc_stage_mdma_handles[0],0u);
+    check("reserved channel never starts second segment from callback", starts==1 && adc_stage_mdma_jobs[0].failed!=0u);
+    adc_stage_mdma_handles[0]->Instance=&fake_channel[0];
     for (c=0;c<3;c++) {
         setup();
         check("asynchronous aligned/unaligned job accepted", begin(c, 3u, 515u) == 1);

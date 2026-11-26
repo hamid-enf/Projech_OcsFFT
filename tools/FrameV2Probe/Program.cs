@@ -4,6 +4,7 @@ using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Threading;
+using System.Threading.Tasks;
 using Enf.OcsFFT.Core.Acquisition.V2;
 
 internal static class Program
@@ -34,8 +35,11 @@ internal static class Program
     {
         private readonly byte[] data; private int offset; private readonly int maximum;
         public FragmentStream(byte[] data, int maximum) { this.data=data; this.maximum=maximum; }
+        public int ReadOffset { get { return offset; } }
         public override int Read(byte[] b, int off, int count)
         { int n = Math.Min(Math.Min(count, maximum), data.Length-offset); Array.Copy(data, offset, b, off, n); offset += n; return n; }
+        public override int Read(Span<byte> destination)
+        { int n=Math.Min(Math.Min(destination.Length,maximum),data.Length-offset); data.AsSpan(offset,n).CopyTo(destination); offset+=n; return n; }
         public override bool CanRead { get { return true; } } public override bool CanSeek { get { return false; } }
         public override bool CanWrite { get { return false; } } public override long Length { get { throw new NotSupportedException(); } }
         public override long Position { get { throw new NotSupportedException(); } set { throw new NotSupportedException(); } }
@@ -49,6 +53,11 @@ internal static class Program
         FrameV2 f; ReadOnlyMemory<byte> payload, plane;
         Check("valid 16-bit planar frame", FrameV2.TryParseFrame(packet, 1024, out f, out payload)
             && f.StreamId == 1 && f.Sequence == 7 && f.FirstSample == 123 && f.Count == 4 && f.PayloadBytes == 24);
+        byte[] written=new byte[FrameV2.HeaderSize];
+        Check("header writer reproduces validated wire bytes", f.TryWriteHeader(written) && written.AsSpan().SequenceEqual(packet.AsSpan(0,FrameV2.HeaderSize)));
+        Array.Fill(written,(byte)0xA5);
+        Check("header writer rejects default and short buffers without modification", !default(FrameV2).TryWriteHeader(written)
+            && !f.TryWriteHeader(written.AsSpan(0,FrameV2.HeaderSize-1)) && Array.TrueForAll(written,x=>x==0xA5));
         Check("sparse channel planes ordered and zero-copy", f.TryGetPlane(payload, 0, out plane) && plane.Span[0] == 1
             && f.TryGetPlane(payload, 2, out plane) && plane.Span[0] == 9
             && f.TryGetPlane(payload, 31, out plane) && plane.Span[0] == 17 && !f.TryGetPlane(payload, 1, out plane));
@@ -288,6 +297,61 @@ internal static class Program
         var gap=Packet(0,0,10,mask:1,flags:1); FrameV2.TryParseFrame(gap,1024,out frame,out payload);
         Check("reducer does not turn a gap into samples",RawBlockReducerV2.Reduce(frame,payload.Span,0,result,out written)==RawReduceResultV2.Gap && written==0);
     }
+    private static void EnvelopeIndexTests()
+    {
+        var rng=new Random(76231); var index=new RawEnvelopeIndexV2(5000); bool matches=true;
+        FrameV2 frame; ReadOnlyMemory<byte> payload; RawBlockStatsV2 stats;
+        for(int trial=0;trial<250;trial++)
+        {
+            uint count=(uint)rng.Next(1,5001); byte width=(byte)(trial%2+1); int channel=trial%3==0?0:2;
+            byte[] packet=Packet((ulong)trial,1000,count,mask:5,bytes:width);
+            for(int i=72;i<packet.Length;i++) packet[i]=(byte)rng.Next(256);
+            if(!FrameV2.TryParseFrame(packet,1048576,out frame,out payload) || index.Build(frame,payload.Span,channel)!=RawReduceResultV2.Reduced) {matches=false; break;}
+            for(int query=0;query<25;query++)
+            {
+                int start=rng.Next((int)count), end=rng.Next(start+1,(int)count+1);
+                if(!index.TryQuery(frame,payload.Span,(ulong)(1000+start),(ulong)(1000+end),out stats)) {matches=false; break;}
+                short min=short.MaxValue,max=short.MinValue; long sum=0; ulong sq=0; int plane=channel==0 ? 0 : (int)count*width;
+                for(int i=start;i<end;i++)
+                {
+                    int at=72+plane+i*width;
+                    short v=width==1?unchecked((sbyte)packet[at]):BinaryPrimitives.ReadInt16LittleEndian(packet.AsSpan(at,2));
+                    if(v<min)min=v; if(v>max)max=v; sum+=v; sq+=(ulong)((long)v*v);
+                }
+                if(stats.FirstSample!=(ulong)(1000+start) || stats.Count!=end-start || stats.Min!=min || stats.Max!=max || stats.Sum!=sum || stats.SumSquares!=sq) {matches=false; break;}
+            }
+            if(!matches) break;
+        }
+        Check("radix-16 exact windows match 6250 random raw queries",matches);
+        byte[] simple=Packet(0,100,130,mask:1); FrameV2.TryParseFrame(simple,1024,out frame,out payload);
+        Check("index build",index.Build(frame,payload.Span,0)==RawReduceResultV2.Reduced);
+        var pixels=new PixelEnvelopeV2[10]; int written;
+        bool pixelsOk=RawPixelEnvelopeV2.TryBuild(index,frame,payload.Span,100,230,-2,3,pixels,out written) && written==10;
+        long totalSum=0; ulong totalSq=0;
+        for(int i=0;i<written;i++)
+        {
+            if(pixels[i].EndSample-pixels[i].FirstSample!=13 || pixels[i].FirstSample!=(ulong)(100+13*i) || pixels[i].Min>pixels[i].Max) pixelsOk=false;
+            totalSum+=pixels[i].RawSum; totalSq+=pixels[i].RawSumSquares;
+        }
+        RawBlockStatsV2 full; index.TryQuery(frame,payload.Span,100,230,out full);
+        Check("pixel envelope covers grid once and preserves raw moments",pixelsOk && totalSum==full.Sum && totalSq==full.SumSquares);
+        Check("negative scale reverses envelope extrema",pixels[0].Min==-23 && pixels[0].Max==1 && pixels[0].Mean==-11);
+        Check("non-finite calibration is rejected",!RawPixelEnvelopeV2.TryBuild(index,frame,payload.Span,100,230,double.NaN,0,pixels,out written) && written==0);
+        Check("index rejects outside frame",!index.TryQuery(frame,payload.Span,99,101,out stats) && !index.TryQuery(frame,payload.Span,100,231,out stats));
+        var different=Packet(1,100,130,mask:1); FrameV2 other; ReadOnlyMemory<byte> otherPayload; FrameV2.TryParseFrame(different,1024,out other,out otherPayload);
+        Check("index rejects stale frame sequence",!index.TryQuery(other,otherPayload.Span,100,120,out stats));
+        var gap=Packet(2,100,1,mask:1,flags:1); FrameV2.TryParseFrame(gap,1024,out other,out otherPayload);
+        Check("gap rebuild invalidates old index",index.Build(other,otherPayload.Span,0)==RawReduceResultV2.Gap && !index.TryQuery(frame,payload.Span,100,120,out stats));
+    }
+    private sealed class PixelConsumer : IRawCursorConsumerV2
+    {
+        private readonly RawEnvelopeIndexV2 index=new RawEnvelopeIndexV2(64);
+        public readonly PixelEnvelopeV2[] Pixels=new PixelEnvelopeV2[2];
+        public bool Good; public int Written;
+        public void Consume(FrameV2 frame, FrameContinuityResult continuity, ulong start, ulong count, ReadOnlySpan<byte> payload)
+        { Good=index.Build(frame,payload,0)==RawReduceResultV2.Reduced &&
+            RawPixelEnvelopeV2.TryBuild(index,frame,payload,frame.FirstSample,frame.FirstSample+frame.Count,1,0,Pixels,out Written); }
+    }
     private sealed class ReducerConsumer : IRawCursorConsumerV2
     {
         public readonly RawBlockStatsV2[] Blocks = new RawBlockStatsV2[4];
@@ -308,9 +372,11 @@ internal static class Program
         {
             var consumer=new CursorConsumer(); var cursor=new RawConsumerCursorV2(1,3,1,0,0,consumer);
             Check("cursor missing segment leaves position",cursor.TryAdvanceTo(store,0)==SegmentReadResult.NotRetained && cursor.NextSample==0 && consumer.Calls==0);
+            Check("latest cursor on empty store does not advance",cursor.TryAdvanceLatest(store)==SegmentReadResult.NotRetained && cursor.NextSample==0);
             Publish(store,0); Publish(store,1); Publish(store,2);
-            Check("cursor advances all planes to retained frame and counts unavailable grid",cursor.TryAdvanceTo(store,2)==SegmentReadResult.Read
+            Check("cursor advances all planes to retained frame and counts unavailable grid",cursor.TryAdvanceLatest(store)==SegmentReadResult.Read
                 && consumer.Last.ChannelMask==3 && consumer.Start==0 && consumer.Count==8 && cursor.UnavailableGridSamples==8 && cursor.NextSample==12);
+            Check("latest cursor does not repeat same frame",cursor.TryAdvanceLatest(store)==SegmentReadResult.NotRetained && consumer.Calls==1);
             bool backward=false; try { cursor.TryAdvanceTo(store,1); } catch(ArgumentOutOfRangeException) { backward=true; }
             Check("cursor rejects backward sequence",backward && cursor.NextSample==12);
             Publish(store,3); consumer.Throw=true; bool threw=false;
@@ -342,6 +408,10 @@ internal static class Program
             Check("raw pipeline to cursor to block reducer", reduceCursor.TryAdvanceTo(store,0)==SegmentReadResult.Read
                 && reducer.Status==RawReduceResultV2.Reduced && reducer.Written==1 && reducer.Blocks[0].Count==4
                 && reducer.Blocks[0].Min==1 && reducer.Blocks[0].Max==4 && reducer.Blocks[0].Sum==10);
+            var pixels=new PixelConsumer(); var pixelsCursor=new RawConsumerCursorV2(1,3,1,0,0,pixels);
+            Check("raw pipeline to cursor to indexed pixel envelope", pixelsCursor.TryAdvanceTo(store,0)==SegmentReadResult.Read
+                && pixels.Good && pixels.Written==2 && pixels.Pixels[0].Min==1 && pixels.Pixels[0].Max==2
+                && pixels.Pixels[1].Min==3 && pixels.Pixels[1].Max==4);
             var cv=new ContinuityVisitor();
             Check("raw store retains exact implicit gap", store.TryVisit(1,cv)==SegmentReadResult.Read
                 && cv.Continuity.ImplicitGapStart==4 && cv.Continuity.ImplicitGapCount==2);
@@ -367,6 +437,96 @@ internal static class Program
             Check("pipeline store failure is terminal, never silently dropped", rejected && sticky && pipeline.Faulted && small.PublishedSegments==0 && l.DataSamples==4);
         }
     }
+    private sealed class CounterConsumer : IRawCursorConsumerV2
+    {
+        public long Samples, Errors;
+        public void Consume(FrameV2 frame, FrameContinuityResult continuity, ulong start, ulong unavailable, ReadOnlySpan<byte> payload)
+        {
+            if(unavailable!=0 || continuity.ImplicitGapCount!=0 || continuity.ExplicitGapCount!=0) Errors++;
+            int offset=0;
+            for(int channel=0;channel<32;channel++) if((frame.ChannelMask&(1u<<channel))!=0)
+                for(uint i=0;i<frame.Count;i++)
+                {
+                    short actual=frame.BytesPerSample==1 ? unchecked((sbyte)payload[offset++]) : BinaryPrimitives.ReadInt16LittleEndian(payload.Slice(offset,2));
+                    if(frame.BytesPerSample==2) offset+=2;
+                    if(actual!=SyntheticFrameSourceV2.ExpectedCode(frame.FirstSample+i,channel,frame.BytesPerSample)) Errors++;
+                    Samples++;
+                }
+        }
+    }
+    private static void SyntheticSourceTests()
+    {
+        bool all=true;
+        for(byte width=1;width<=2;width++)
+        {
+            const ulong first=1099511627776UL; const int count=10003; const uint mask=0x80000009u;
+            var source=new SyntheticFrameSourceV2(57,17,first,count,137,mask,width,40000000000UL,1);
+            var ledger=new FrameContinuityV2(57,mask,width,17,first); var ingress=new OrderedFrameIngressV2(source,ledger);
+            using(var store=new RawSegmentStoreV2(8,137*3*width))
+            {
+                var pipeline=new RawFramePipelineV2(ingress,store); var consumer=new CounterConsumer();
+                var cursor=new RawConsumerCursorV2(57,mask,width,17,first,consumer);
+                while(true)
+                {
+                    var state=pipeline.Step(); if(state==RawPipelineStepV2.SourceEnded) break;
+                    if(state!=RawPipelineStepV2.Published || cursor.TryAdvanceTo(store,ledger.NextSequence-1)!=SegmentReadResult.Read) { all=false; break; }
+                }
+                all &= consumer.Errors==0 && consumer.Samples==count*3 && ledger.DataSamples==count
+                    && ledger.ImplicitGapSamples==0 && ledger.ExplicitGapSamples==0 && ledger.NextSample==first+count && !ledger.Finished;
+            }
+        }
+        Check("synthetic counter source through raw store and synchronized cursor, sparse 8/16-bit planes",all);
+        Check("counter code agrees with independent golden vectors", SyntheticFrameSourceV2.ExpectedCode(0,0,1)==-81
+            && SyntheticFrameSourceV2.ExpectedCode(0,3,2)==-32276 && SyntheticFrameSourceV2.ExpectedCode(1099511627776UL,31,2)==24635
+            && SyntheticFrameSourceV2.ExpectedCode(18446744073709551610UL,0,2)==3969);
+    }
+    private static void DirectPipelineTests()
+    {
+        byte[] a=Packet(0,0,4), b=Packet(1,4,4), c=Packet(2,8,4);
+        byte[] combined=new byte[a.Length+b.Length+c.Length]; Array.Copy(a,combined,a.Length); Array.Copy(b,0,combined,a.Length,b.Length); Array.Copy(c,0,combined,a.Length+b.Length,c.Length);
+        var stream=new FragmentStream(combined,3); var ledger=new FrameContinuityV2(1,3,1,0,0); FrameContinuityResult result;
+        using(var store=new RawSegmentStoreV2(2,32))
+        {
+            var pipeline=new DirectFrameStreamPipelineV2(stream,store,ledger);
+            Check("direct stream-to-native publishes fragmented frames",pipeline.Step(out result)==RawPipelineStepV2.Published && pipeline.Step(out result)==RawPipelineStepV2.Published && ledger.DataSamples==8);
+            var visitor=new SegmentVisitor { Block=true }; Exception error=null;
+            var reader=new Thread(delegate() { try { store.TryVisit(0,visitor); } catch(Exception e) { error=e; } }); reader.Start();
+            bool entered=visitor.Entered.WaitOne(3000);
+            bool blocked=pipeline.Step(out result)==RawPipelineStepV2.Backpressured;
+            int stopped=stream.ReadOffset; bool blockedAgain=pipeline.Step(out result)==RawPipelineStepV2.Backpressured;
+            Check("direct stream backpressure does not consume body or advance ledger",entered && blocked && blockedAgain
+                && stopped==a.Length+b.Length+FrameV2.HeaderSize && stream.ReadOffset==stopped && ledger.NextSample==8 && store.PublishedSegments==2);
+            visitor.Release.Set(); reader.Join();
+            Check("direct pipeline resumes pending frame exactly once",error==null && pipeline.Step(out result)==RawPipelineStepV2.Published && ledger.NextSample==12 && store.PublishedSegments==3);
+            Check("direct EOF is not verified terminal",pipeline.Step(out result)==RawPipelineStepV2.SourceEnded && !ledger.Finished);
+        }
+        byte[] shortBody=new byte[a.Length-1]; Array.Copy(a,shortBody,shortBody.Length);
+        using(var store=new RawSegmentStoreV2(2,32))
+        {
+            var l=new FrameContinuityV2(1,3,1,0,0); var pipe=new DirectFrameStreamPipelineV2(new FragmentStream(shortBody,2),store,l);
+            bool fault=false,sticky=false; try { pipe.Step(out result); } catch(EndOfStreamException) { fault=true; }
+            try { pipe.Step(out result); } catch(InvalidOperationException) { sticky=true; }
+            Check("direct truncated body never advances ledger or publishes",fault && sticky && pipe.Faulted && l.NextSample==0 && store.PublishedSegments==0);
+        }
+        byte[] shortThird=new byte[a.Length+b.Length+c.Length-1];
+        Array.Copy(combined,shortThird,shortThird.Length);
+        using(var store=new RawSegmentStoreV2(2,32))
+        {
+            var l=new FrameContinuityV2(1,3,1,0,0); var pipe=new DirectFrameStreamPipelineV2(new FragmentStream(shortThird,5),store,l);
+            bool firstTwo=pipe.Step(out result)==RawPipelineStepV2.Published && pipe.Step(out result)==RawPipelineStepV2.Published;
+            bool truncated=false; try { pipe.Step(out result); } catch(EndOfStreamException) { truncated=true; }
+            var visitor=new ContinuityVisitor();
+            Check("partial overwrite invalidates old segment without claiming new frame",firstTwo && truncated
+                && store.EvictedSegments==1 && store.PublishedSegments==2 && l.NextSample==8
+                && store.TryVisit(0,visitor)==SegmentReadResult.NotRetained && store.TryVisit(2,visitor)==SegmentReadResult.NotRetained);
+        }
+        using(var store=new RawSegmentStoreV2(2,2))
+        {
+            var l=new FrameContinuityV2(1,3,1,0,0); var src=new FragmentStream(a,4); var pipe=new DirectFrameStreamPipelineV2(src,store,l);
+            bool bad=false; try { pipe.Step(out result); } catch(InvalidDataException) { bad=true; }
+            Check("direct rejects oversized header before reading body",bad && src.ReadOffset==FrameV2.HeaderSize && l.NextSample==0);
+        }
+    }
     private static void IngressTests()
     {
         byte[] one = Packet(0,0,4), duplicate = Packet(0,0,4), both = new byte[one.Length+duplicate.Length];
@@ -382,6 +542,25 @@ internal static class Program
         var clean = new OrderedFrameIngressV2(new FrameStreamReaderV2(new FragmentStream(one,4),new byte[1024]),cleanLedger);
         Check("EOF does not assert verified completion", clean.ReadNext(out f,out p,out r) && !clean.ReadNext(out f,out p,out r)
             && clean.SourceEnded && !cleanLedger.Finished);
+    }
+    private static void DirectLoopbackTest()
+    {
+        var listener=new TcpListener(IPAddress.Loopback,0); listener.Start(); int port=((IPEndPoint)listener.LocalEndpoint).Port;
+        byte[] a=Packet(0,0,4), b=Packet(1,4,2,flags:1), c=Packet(2,6,4); Exception senderError=null;
+        var sender=new Thread(delegate() { try { using(var tcp=new TcpClient()) { tcp.Connect(IPAddress.Loopback,port);
+            using(var stream=tcp.GetStream()) { foreach(var frame in new[]{a,b,c}) for(int i=0;i<frame.Length;i+=7) stream.Write(frame,i,Math.Min(7,frame.Length-i)); }
+        } } catch(Exception ex) { senderError=ex; } }); sender.Start();
+        bool ok=true; int n=0; var ledger=new FrameContinuityV2(1,3,1,0,0); FrameContinuityResult r;
+        using(var client=listener.AcceptTcpClient()) using(var store=new RawSegmentStoreV2(4,32))
+        {
+            client.ReceiveTimeout=3000; var pipeline=new DirectFrameStreamPipelineV2(client.GetStream(),store,ledger); RawPipelineStepV2 step;
+            while((step=pipeline.Step(out r))!=RawPipelineStepV2.SourceEnded) { if(step!=RawPipelineStepV2.Published) {ok=false;break;} n++; }
+            var visitor=new ContinuityVisitor();
+            ok &= store.TryVisit(1,visitor)==SegmentReadResult.Read && visitor.Frame.IsGap && visitor.Continuity.ExplicitGapCount==2;
+        }
+        sender.Join(); listener.Stop();
+        Check("direct TCP loopback to native store with explicit gap",senderError==null && ok && n==3 && ledger.NextSample==10
+            && ledger.DataSamples==8 && ledger.ExplicitGapSamples==2 && !ledger.Finished);
     }
     private static void LoopbackTest()
     {
@@ -401,9 +580,579 @@ internal static class Program
         Check("TCP loopback frames and conservation", senderError == null && ok && n==3 && ledger.NextSample==12
             && ledger.DataSamples==6 && ledger.ImplicitGapSamples==3 && ledger.ExplicitGapSamples==3 && ledger.MissingFrameSequences==1);
     }
+    private static void NegotiationTests()
+    {
+        var request=new FrameRequestV2(3,1,1024,3000000,1); byte[] req=new byte[40], resp=new byte[72];
+        FrameRequestV2 parsed; FrameSessionDescriptorV2 descriptor; FrameV2 frame; FrameContinuityResult result;
+        Check("negotiation request roundtrip",FrameNegotiationV2.TryWriteRequest(req,3,1,1024,3000000,1)
+            && FrameNegotiationV2.TryReadRequest(req,out parsed) && parsed.ChannelMask==3 && parsed.RateNumerator==3000000);
+        byte[] expectedRequest=new byte[40] { (byte)'E',(byte)'N',(byte)'2',(byte)'N',2,1,40,1,3,0,0,0,0,4,0,0,
+            0xc0,0xc6,0x2d,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 };
+        Check("host request matches independent C golden vector",req.AsSpan().SequenceEqual(expectedRequest));
+        Check("negotiation rejects uninitialized and insufficient buffer",!FrameNegotiationV2.TryWriteRequest(req,0,1,1024,3000000,1)
+            && !FrameNegotiationV2.TryWriteRequest(new byte[39],3,1,1024,3000000,1)
+            && !FrameNegotiationV2.TryWriteRequest(req,3,1,73,3000000,1));
+        Check("negotiation response roundtrip",FrameNegotiationV2.TryWriteResponse(resp,request,1,0,0,0)
+            && FrameNegotiationV2.TryReadResponse(resp,request,out descriptor) && descriptor.StreamId==1);
+        resp[13]=0; Check("negotiation refuses mismatched maximum frame",!FrameNegotiationV2.TryReadResponse(resp,request,out descriptor));
+        FrameNegotiationV2.TryWriteResponse(resp,request,1,0,0,0); resp[68]=1;
+        Check("negotiation refuses nonzero status or reserved",!FrameNegotiationV2.TryReadResponse(resp,request,out descriptor));
+        FrameNegotiationV2.TryWriteResponse(resp,request,1,0,0,0); FrameNegotiationV2.TryReadResponse(resp,request,out descriptor);
+        var ledger=descriptor.CreateLedger(); Parse(Packet(0,0,4,num:1,epoch:1),out frame);
+        bool refused=!ledger.TryAccept(frame,out result) && ledger.NextSample==0;
+        Parse(Packet(0,0,4),out frame);
+        Check("negotiated first frame must match rate and epoch",refused && ledger.TryAccept(frame,out result));
+        bool over=false; using(var store=new RawSegmentStoreV2(2,128))
+        {
+            var direct=new DirectFrameStreamPipelineV2(new FragmentStream(Packet(0,0,4),4),store,descriptor.CreateLedger(),75);
+            try { direct.Step(out result); } catch(InvalidDataException) { over=true; }
+            Check("negotiated maximum enforced before payload",over && direct.Faulted && store.PublishedSegments==0);
+        }
+        var listener=new TcpListener(IPAddress.Loopback,0); listener.Start(); int port=((IPEndPoint)listener.LocalEndpoint).Port;
+        Exception serverError=null; bool serverOk=false;
+        var server=new Thread(delegate() { try { using(var peer=listener.AcceptTcpClient()) using(var net=peer.GetStream()) {
+            peer.ReceiveTimeout=3000; byte[] incoming=new byte[40]; int pos=0;
+            while(pos<incoming.Length) { int n=net.Read(incoming,pos,incoming.Length-pos); if(n==0) throw new EndOfStreamException(); pos+=n; }
+            FrameRequestV2 remote; serverOk=FrameNegotiationV2.TryReadRequest(incoming,out remote);
+            byte[] response=new byte[72]; serverOk &= FrameNegotiationV2.TryWriteResponse(response,remote,1,0,0,0);
+            foreach(byte b in response) net.WriteByte(b);
+            byte[] one=Packet(0,0,4), two=Packet(1,4,3,flags:1); net.Write(one,0,one.Length); net.Write(two,0,two.Length);
+        } } catch(Exception ex) {serverError=ex;} }); server.Start();
+        bool ok=false;
+        using(var store=new RawSegmentStoreV2(3,1024))
+        using(var session=TcpFrameSessionV2.Connect(IPAddress.Loopback,port,request,store,3000)) {
+            ok=session.Step(out result)==RawPipelineStepV2.Published && session.Step(out result)==RawPipelineStepV2.Published
+                && session.Step(out result)==RawPipelineStepV2.SourceEnded && session.Ledger.DataSamples==4
+                && session.Ledger.ExplicitGapSamples==3 && !session.Ledger.Finished;
+        }
+        server.Join(); listener.Stop();
+        Check("negotiated TCP loopback into raw store",serverError==null && serverOk && ok);
+        listener=new TcpListener(IPAddress.Loopback,0); listener.Start(); port=((IPEndPoint)listener.LocalEndpoint).Port;
+        serverError=null;
+        server=new Thread(delegate() { try { using(var peer=listener.AcceptTcpClient()) using(var net=peer.GetStream()) {
+            peer.ReceiveTimeout=3000; byte[] incoming=new byte[40]; int pos=0;
+            while(pos<incoming.Length) {int n=net.Read(incoming,pos,incoming.Length-pos); if(n==0) throw new EndOfStreamException(); pos+=n;}
+            byte[] response=new byte[72]; FrameNegotiationV2.TryWriteResponse(response,request,1,0,0,0); response[68]=1;
+            net.Write(response,0,response.Length);
+        } } catch(Exception ex) { serverError=ex; } }); server.Start();
+        bool rejected=false;
+        using(var store=new RawSegmentStoreV2(2,1024)) {
+            try { using(var bad=TcpFrameSessionV2.Connect(IPAddress.Loopback,port,request,store,3000)) { } }
+            catch(InvalidDataException) {rejected=true;}
+            Check("TCP client fails closed on invalid negotiation",rejected && store.PublishedSegments==0);
+        }
+        server.Join(); listener.Stop(); Check("invalid-negotiation peer completed",serverError==null);
+    }
+    private sealed class GatedWriteStream : MemoryStream
+    {
+        public readonly ManualResetEvent Gate=new ManualResetEvent(false);
+        public override Task WriteAsync(byte[] buffer,int offset,int count,CancellationToken token)
+        { Gate.WaitOne(); return base.WriteAsync(buffer,offset,count,token); }
+    }
+    private sealed class FailingWriteStream : MemoryStream
+    {
+        public override Task WriteAsync(byte[] buffer,int offset,int count,CancellationToken token)
+        { throw new IOException("simulated writer fault"); }
+    }
+    private static void RecorderTests()
+    {
+        var request=new FrameRequestV2(3,1,256,3000000,1);
+        var session=new FrameSessionDescriptorV2(request,1,0,0,0);
+        var stream=new GatedWriteStream(); var recorder=new RawRecorderV2(stream,session,2);
+        FrameV2 f; ReadOnlyMemory<byte> payload; FrameContinuityResult c=default(FrameContinuityResult);
+        Action<byte[],ulong,ulong> offer=(packet,start,missing)=> {
+            if(!FrameV2.TryParseFrame(packet,256,out f,out payload)) throw new Exception("bad recorder fixture");
+            recorder.Consume(f,c,start,missing,payload.Span);
+        };
+        offer(Packet(0,0,4),0,0); offer(Packet(1,4,4),4,0);
+        offer(Packet(2,8,4),8,0); offer(Packet(3,12,3,flags:1),12,0);
+        Check("bounded recorder drops only recording and counts data and gaps",recorder.DroppedDataSamples==4 && recorder.DroppedGapSamples==3 && recorder.WrittenFrames==0);
+        stream.Gate.Set(); bool drained=SpinWait.SpinUntil(()=>recorder.WrittenFrames==2,3000);
+        offer(Packet(4,18,2),15,3); recorder.Finish();
+        byte[] archive=stream.ToArray(); int pos=80; bool ok=drained && recorder.Failure==null && recorder.WrittenFrames==3
+            && recorder.WrittenDataSamples==10 && recorder.WrittenGapSamples==0 && recorder.UnavailableSamples==3
+            && archive.Length>80 && archive[0]=='E' && archive[6]=='3';
+        for(int i=0;i<3 && ok;i++)
+        {
+            if(pos+56>archive.Length || archive[pos]!='R' || archive[pos+2]!='F') {ok=false;break;}
+            int len=(int)BinaryPrimitives.ReadUInt32LittleEndian(archive.AsSpan(pos+4,4));
+            if(i==2) ok &= BinaryPrimitives.ReadUInt64LittleEndian(archive.AsSpan(pos+8,8))==8
+                && BinaryPrimitives.ReadUInt64LittleEndian(archive.AsSpan(pos+16,8))==18
+                && BinaryPrimitives.ReadUInt64LittleEndian(archive.AsSpan(pos+24,8))==4
+                && BinaryPrimitives.ReadUInt64LittleEndian(archive.AsSpan(pos+32,8))==3
+                && BinaryPrimitives.ReadUInt64LittleEndian(archive.AsSpan(pos+40,8))==3;
+            pos+=56; if(pos+len>archive.Length) {ok=false;break;}
+            ReadOnlyMemory<byte> p; FrameV2 parsed;
+            ok &= FrameV2.TryParseFrame(new ReadOnlyMemory<byte>(archive,pos,len),256,out parsed,out p) && parsed.Sequence==(ulong)(i==2?4:i);
+            pos+=len;
+        }
+        ok &= pos+56==archive.Length && archive[pos]=='R' && archive[pos+2]=='E'
+            && BinaryPrimitives.ReadUInt64LittleEndian(archive.AsSpan(pos+8,8))==20
+            && BinaryPrimitives.ReadUInt64LittleEndian(archive.AsSpan(pos+16,8))==20;
+        Check("recording preserves raw frames and exact bounded-loss metadata",ok);
+        using(var input=new MemoryStream(archive)) {
+            var reader=new RawRecordingReaderV2(input,256); RawRecordingMissingV2 missing; int n=0; bool replay=true;
+            while(reader.ReadNext(out f,out payload,out missing)) {
+                if(n==2) replay &= missing.Start==8 && missing.End==18 && missing.DroppedData==4 && missing.DroppedGap==3 && missing.Unavailable==3;
+                n++;
+            }
+            Check("recording reader replays raw frames and missing intervals",replay && n==3 && reader.Ended && reader.Tail.Start==20 && reader.Tail.End==20);
+        }
+        var corrupted=(byte[])archive.Clone(); corrupted[80+24]=1; bool invalid=false, poisoned=false;
+        var badReader=new RawRecordingReaderV2(new MemoryStream(corrupted),256); RawRecordingMissingV2 ignored;
+        try {badReader.ReadNext(out f,out payload,out ignored);} catch(InvalidDataException) {invalid=true;}
+        try {badReader.ReadNext(out f,out payload,out ignored);} catch(InvalidOperationException) {poisoned=true;}
+        Check("recording reader rejects corrupted loss accounting and latches fault",invalid && poisoned);
+        recorder.Dispose(); stream.Dispose();
+        var tail=new GatedWriteStream(); var tailRec=new RawRecorderV2(tail,session,2);
+        for(int i=0;i<3;i++) { FrameV2.TryParseFrame(Packet((ulong)i,(ulong)(i*4),4),256,out f,out payload); tailRec.Consume(f,c,(ulong)(i*4),0,payload.Span); }
+        tail.Gate.Set(); tailRec.Finish(); byte[] tailBytes=tail.ToArray(); int footer=tailBytes.Length-56;
+        Check("recorder footer retains trailing loss without claiming terminal witness",tailRec.DroppedDataSamples==4
+            && tailBytes[footer+2]=='E' && BinaryPrimitives.ReadUInt64LittleEndian(tailBytes.AsSpan(footer+8,8))==8
+            && BinaryPrimitives.ReadUInt64LittleEndian(tailBytes.AsSpan(footer+16,8))==12
+            && BinaryPrimitives.ReadUInt64LittleEndian(tailBytes.AsSpan(footer+24,8))==4);
+        using(var input=new MemoryStream(tailBytes)) {
+            var reader=new RawRecordingReaderV2(input,256); RawRecordingMissingV2 m;
+            while(reader.ReadNext(out f,out payload,out m)) { }
+            Check("recording reader reports trailing recorder loss",reader.Ended && reader.Tail.Start==8 && reader.Tail.End==12 && reader.Tail.DroppedData==4);
+        }
+        bool truncated=false;
+        using(var input=new MemoryStream(tailBytes,0,tailBytes.Length-1)) {
+            try { var reader=new RawRecordingReaderV2(input,256); RawRecordingMissingV2 m; while(reader.ReadNext(out f,out payload,out m)) { } }
+            catch(EndOfStreamException) {truncated=true;}
+        }
+        Check("recording reader rejects truncated footer",truncated);
+        tailRec.Dispose(); tail.Dispose();
+        var broken=new FailingWriteStream(); var badRec=new RawRecorderV2(broken,session,2); bool failed=false;
+        try {badRec.Finish();} catch(IOException) {failed=true;}
+        try {badRec.Dispose();} catch(IOException) { }
+        Check("recorder write failure is explicit and never reported as successful",failed && badRec.Failure!=null && badRec.WrittenFrames==0);
+        broken.Dispose();
+        var invalidOutput=new GatedWriteStream(); var invalidRec=new RawRecorderV2(invalidOutput,session,2);
+        FrameV2.TryParseFrame(Packet(0,0,4,num:2,epoch:1),256,out f,out payload); bool rejected=false;
+        try {invalidRec.Consume(f,c,0,0,payload.Span);} catch(InvalidDataException) {rejected=true;}
+        invalidOutput.Gate.Set(); failed=false; try {invalidRec.Finish();} catch(IOException) {failed=true;}
+        Check("recorder rejects rate transitions and faults rather than finalizing misleading file",rejected && failed && invalidRec.Failure!=null && invalidOutput.Length==80);
+        invalidRec.Dispose(); invalidOutput.Dispose();
+        var ingest=new SyntheticFrameSourceV2(1,0,0,40,4,3,1,3000000,1);
+        var ledger=new FrameContinuityV2(1,3,1,0,0); var blockedOutput=new GatedWriteStream();
+        using(var store=new RawSegmentStoreV2(3,32)) using(var recording=new RawRecorderV2(blockedOutput,session,2)) {
+            var pipe=new RawFramePipelineV2(new OrderedFrameIngressV2(ingest,ledger),store);
+            var recordCursor=new RawConsumerCursorV2(1,3,1,0,0,recording);
+            var display=new CounterConsumer(); var displayCursor=new RawConsumerCursorV2(1,3,1,0,0,display);
+            bool live=true;
+            for(ulong i=0;i<10;i++) live &= pipe.Step()==RawPipelineStepV2.Published
+                && recordCursor.TryAdvanceTo(store,i)==SegmentReadResult.Read && displayCursor.TryAdvanceTo(store,i)==SegmentReadResult.Read;
+            Check("blocked recording does not stop synthetic ingest and independent consumer",live && ledger.DataSamples==40
+                && display.Errors==0 && display.Samples==80 && recording.DroppedDataSamples==32);
+            blockedOutput.Gate.Set(); recording.Finish();
+            using(var input=new MemoryStream(blockedOutput.ToArray())) {
+                var reader=new RawRecordingReaderV2(input,256); RawRecordingMissingV2 m; int frames=0;
+                while(reader.ReadNext(out f,out payload,out m)) frames++;
+                Check("slow recorder persists explicit trailing data loss",frames==2 && reader.Tail.DroppedData==32 && reader.Tail.End==40);
+            }
+        }
+        blockedOutput.Dispose();
+    }
+    private static void WindowQueryTests()
+    {
+        var random=new Random(442); const int per=131, frames=8; short[,] samples=new short[2,per*frames];
+        using(var store=new RawSegmentStoreV2(frames,per*4)) {
+            var ledger=new FrameContinuityV2(1,3,2,0,0); FrameContinuityResult continuity; FrameV2 frame; ReadOnlyMemory<byte> payload;
+            for(int seq=0;seq<frames;seq++) {
+                var packet=Packet((ulong)seq,(ulong)(seq*per),per,bytes:2);
+                for(int ch=0;ch<2;ch++) for(int i=0;i<per;i++) {
+                    short code=(short)random.Next(short.MinValue,short.MaxValue+1); samples[ch,seq*per+i]=code;
+                    BinaryPrimitives.WriteInt16LittleEndian(packet.AsSpan(72+(ch*per+i)*2,2),code);
+                }
+                FrameV2.TryParseFrame(packet,4096,out frame,out payload); ledger.TryAccept(frame,out continuity);
+                if(store.TryPublish(frame,continuity,payload.Span)!=SegmentPublishResult.Published) throw new Exception("window fixture");
+            }
+            var query=new RawWindowQueryV2(store,per); bool good=true; RawBlockStatsV2 stats;
+            for(int t=0;t<2500;t++) {
+                int start=random.Next(per*frames),end=random.Next(start+1,per*frames+1),ch=t%2;
+                bool ok=query.TryQuery((ulong)(start/per),(ulong)((end-1)/per),(ulong)start,(ulong)end,ch,out stats);
+                short min=short.MaxValue,max=short.MinValue; long sum=0; ulong squares=0;
+                for(int i=start;i<end;i++) {short v=samples[ch,i]; if(v<min)min=v;if(v>max)max=v;sum+=v;squares+=(ulong)((long)v*v);}
+                if(!ok || stats.FirstSample!=(ulong)start || stats.Count!=end-start || stats.Min!=min || stats.Max!=max || stats.Sum!=sum || stats.SumSquares!=squares) {good=false;break;}
+            }
+            Check("cached cross-segment windows match 2500 raw folds",good);
+            var gap=Packet(8,(ulong)(8*per),per,bytes:2,flags:1); FrameV2.TryParseFrame(gap,4096,out frame,out payload); ledger.TryAccept(frame,out continuity); store.TryPublish(frame,continuity,payload.Span);
+            Check("cross-segment queries reject evicted and explicit-gap frames",!query.TryQuery(0,1,0,(ulong)(per*2),0,out stats)
+                && !query.TryQuery(7,8,(ulong)(7*per),(ulong)(9*per),0,out stats));
+            var replacement=Packet(9,(ulong)(9*per),per,bytes:2); FrameV2.TryParseFrame(replacement,4096,out frame,out payload); ledger.TryAccept(frame,out continuity);store.TryPublish(frame,continuity,payload.Span);
+            Check("cached window never returns stale segment generation",query.TryQuery(9,9,(ulong)(9*per),(ulong)(9*per+1),0,out stats)
+                && stats.Min==BinaryPrimitives.ReadInt16LittleEndian(replacement.AsSpan(72,2)) && stats.Count==1);
+        }
+    }
+    private sealed class DetachedTestConsumer : IRawDetachedConsumerV2
+    {
+        public readonly ManualResetEvent Entered=new ManualResetEvent(false),Release=new ManualResetEvent(false);
+        public long Calls; public ulong LastSequence, LastG, LastMissing;
+        public void Consume(FrameV2 frame, FrameContinuityResult continuity, ulong start, ulong count, ReadOnlySpan<byte> payload)
+        {
+            Interlocked.Increment(ref Calls); LastSequence=frame.Sequence; LastG=frame.FirstSample; LastMissing=count;
+            if(frame.Sequence==0) { Entered.Set(); Release.WaitOne(); }
+        }
+    }
+    private static void DetachedConsumerTests()
+    {
+        using(var store=new RawSegmentStoreV2(4,32)) {
+            var consumer=new DetachedTestConsumer();
+            using(var worker=new RawDetachedConsumerV2(store,1,3,1,0,0,consumer)) {
+                Publish(store,0); worker.NotifyPublished(); bool entered=consumer.Entered.WaitOne(3000),published=true;
+                for(ulong i=1;i<=1000;i++) { if(Publish(store,i)!=SegmentPublishResult.Published) { published=false; break; } worker.NotifyPublished(); }
+                bool timedOut=!worker.Stop(10); consumer.Release.Set(); bool stopped=worker.Stop(3000);
+                Check("slow detached consumer does not pin or block ingest",entered && published && store.PublishedSegments==1001 && store.PinnedRefusals==0 && timedOut && stopped && worker.Failure==null);
+            }
+        }
+        using(var store=new RawSegmentStoreV2(4,32)) {
+            var consumer=new DetachedTestConsumer(); using(var worker=new RawDetachedConsumerV2(store,1,3,1,0,0,consumer)) {
+                Publish(store,0); worker.NotifyPublished(); bool entered=consumer.Entered.WaitOne(3000);
+                for(ulong i=1;i<=50;i++) {Publish(store,i);worker.NotifyPublished();}
+                consumer.Release.Set(); bool latest=SpinWait.SpinUntil(()=>worker.DeliveredFrames>=2,3000);
+                Check("detached consumer catches up all channels on one grid with visible unavailable range",entered && latest && consumer.LastSequence==50
+                    && consumer.LastG==200 && consumer.LastMissing==196 && worker.UnavailableSamples==196);
+            }
+        }
+    }
+    private sealed class CountingDetachedConsumer : IRawDetachedConsumerV2
+    {
+        public long Errors,Frames; public ulong LastG;
+        public void Consume(FrameV2 f,FrameContinuityResult continuity,ulong start,ulong missing,ReadOnlySpan<byte> p)
+        {
+            int offset=0;
+            for(int ch=0;ch<32;ch++) if((f.ChannelMask&(1u<<ch))!=0) for(uint i=0;i<f.Count;i++) {
+                short value=f.BytesPerSample==1 ? unchecked((sbyte)p[offset++]) : BinaryPrimitives.ReadInt16LittleEndian(p.Slice(offset,2));
+                if(f.BytesPerSample==2) offset+=2;
+                if(value!=SyntheticFrameSourceV2.ExpectedCode(f.FirstSample+i,ch,f.BytesPerSample)) Interlocked.Increment(ref Errors);
+            }
+            LastG=f.FirstSample; Interlocked.Increment(ref Frames);
+        }
+    }
+    private static void SessionRunnerTests()
+    {
+        const uint mask=5; const int per=64, total=4096;
+        var source=new SyntheticFrameSourceV2(19,0,0,total,per,mask,1,3000000,1);
+        var ledger=new FrameContinuityV2(19,mask,1,0,0);
+        using(var store=new RawSegmentStoreV2(8,per*2)) {
+            var pipeline=new RawFramePipelineV2(new OrderedFrameIngressV2(source,ledger),store);
+            var sink=new CountingDetachedConsumer();
+            using(var worker=new RawDetachedConsumerV2(store,19,mask,1,0,0,sink))
+            using(var run=new RawSessionRunnerV2(pipeline.Step)) {
+                run.AddConsumer(worker); run.Start(); bool ended=SpinWait.SpinUntil(()=>run.State!=RawSessionStateV2.Running,3000);
+                ulong last=0; bool caught=SpinWait.SpinUntil(()=>worker.TryGetLastDeliveredSequence(out last) && last==63,3000);
+                Check("independent synthetic ingest session reaches live consumer",ended && caught && run.State==RawSessionStateV2.SourceEnded
+                    && ledger.DataSamples==total && sink.Errors==0 && sink.LastG==total-per && !ledger.Finished && worker.Failure==null);
+            }
+        }
+        using(var blocked=new ManualResetEvent(false)) using(var entered=new ManualResetEvent(false)) {
+            using(var run=new RawSessionRunnerV2(delegate {entered.Set(); blocked.WaitOne(); return RawPipelineStepV2.SourceEnded;},delegate {blocked.Set();})) {
+                run.Start(); bool started=entered.WaitOne(3000),stopped=run.Stop(3000);
+                Check("session interrupt unblocks producer and reports stop not verified EOF",started && stopped && run.State==RawSessionStateV2.Stopped && run.Failure==null);
+            }
+        }
+        using(var run=new RawSessionRunnerV2(delegate {throw new InvalidDataException("simulated source error");})) {
+            run.Start(); bool done=SpinWait.SpinUntil(()=>run.State==RawSessionStateV2.Faulted,3000);
+            Check("ingest failure is visible rather than treated as clean EOF",done && run.Failure is InvalidDataException);
+        }
+    }
+    private static void DisplayFrameTests()
+    {
+        var random=new Random(9876); const int n=5,per=77; short[,] samples=new short[2,n*per]; bool[] present=new bool[n*per];
+        using(var store=new RawSegmentStoreV2(n,per*2)) {
+            var ledger=new FrameContinuityV2(1,3,1,0,0); FrameV2 frame; ReadOnlyMemory<byte> payload; FrameContinuityResult c;
+            for(int seq=0;seq<n;seq++) {
+                bool gap=seq==2; byte[] packet=Packet((ulong)seq,(ulong)(seq*per),per,flags:gap?(byte)1:(byte)0);
+                if(!gap) for(int ch=0;ch<2;ch++) for(int i=0;i<per;i++) { short v=(short)random.Next(-128,128); samples[ch,seq*per+i]=v;present[seq*per+i]=true;packet[72+ch*per+i]=unchecked((byte)v); }
+                FrameV2.TryParseFrame(packet,1024,out frame,out payload); ledger.TryAccept(frame,out c); store.TryPublish(frame,c,payload.Span);
+            }
+            var display=new RawDisplayFrameV2(store,3,1,per,200); bool good=true;
+            for(int trial=0;trial<500;trial++) {
+                int first=random.Next(n*per),end=random.Next(first+1,n*per+1),pixels=random.Next(1,Math.Min(150,end-first)+1);
+                if(!display.Build((ulong)(first/per),(ulong)((end-1)/per),(ulong)first,(ulong)end,pixels,1,3000000,1,0)) {good=false;break;}
+                for(int ch=0;ch<2 && good;ch++) for(int i=0;i<pixels;i++) {
+                    var b=display.Buckets[ch][i]; short min=short.MaxValue,max=short.MinValue; long sum=0; ulong sq=0; int count=0;
+                    for(ulong j=b.First;j<b.End;j++) if(present[(int)j]) {short v=samples[ch,(int)j];if(v<min)min=v;if(v>max)max=v;sum+=v;sq+=(ulong)((long)v*v);count++;}
+                    if(b.Count!=count || b.HasGap!=(count<(int)(b.End-b.First)) || b.HasData!=(count>0) || b.Sum!=sum || b.SumSquares!=sq || (count>0 && (b.Min!=min || b.Max!=max))) {good=false;break;}
+                }
+                if(!good)break;
+            }
+            Check("raw display pixel buckets across segments and gaps match 500 reference windows",good);
+            var newer=Packet(5,(ulong)(n*per),per); FrameV2.TryParseFrame(newer,1024,out frame,out payload);ledger.TryAccept(frame,out c);store.TryPublish(frame,c,payload.Span);
+            Check("raw display marks evicted frame as a gap",display.Build(0,1,0,(ulong)(per*2),2,1,3000000,1,0)
+                && display.Buckets[0][0].HasGap && !display.Buckets[0][0].HasData && display.Buckets[0][1].Count==per);
+        }
+    }
+    private sealed class FakeDatagrams : IDatagramReceiverV2
+    {
+        private readonly byte[][] _packets; private int _pos;
+        public FakeDatagrams(params byte[][] packets){_packets=packets;}
+        public DatagramReadStatusV2 Receive(byte[] buffer,out int length)
+        {
+            length=0;if(_pos==_packets.Length)return DatagramReadStatusV2.Ended;
+            var p=_packets[_pos++];if(p==null)return DatagramReadStatusV2.Truncated;
+            if(p.Length>buffer.Length)return DatagramReadStatusV2.Truncated;
+            Array.Copy(p,buffer,p.Length);length=p.Length;return DatagramReadStatusV2.Received;
+        }
+    }
+    private static void DatagramSourceTests()
+    {
+        var fake=new FakeDatagrams(Packet(1,4,4),Packet(0,0,4),Packet(0,0,4),new byte[]{1,2},null,Packet(2,8,4),Packet(4,20,4));
+        ulong repair=99;var source=new DatagramFrameSourceV2(fake,256,4,1000,1,3,1,0,seq=>repair=seq);
+        var ledger=new FrameContinuityV2(1,3,1,0,0);FrameV2 f;ReadOnlyMemory<byte> payload;FrameContinuityResult continuity;
+        var ingress=new OrderedFrameIngressV2(source,ledger); bool ok=true;int count=0;
+        while(ingress.ReadNext(out f,out payload,out continuity)) { if(f.Sequence!=(ulong)(count==3?4:count))ok=false;count++; }
+        Check("bounded datagram reorder, duplicate, malformed and loss accounting",ok && count==4 && ledger.DataSamples==16
+            && ledger.ImplicitGapSamples==8 && ledger.MissingFrameSequences==1 && !ledger.Finished
+            && source.DuplicateOrLateDatagrams==1 && source.InvalidDatagrams==1 && source.TruncatedDatagrams==1 && repair==3 && source.RepairRequests==2);
+        fake=new FakeDatagrams(Packet(2,8,4),Packet(1,4,4));source=new DatagramFrameSourceV2(fake,256,1,1000,1,3,1,0);
+        Check("full datagram window advances explicitly and counts later repair as late",source.ReadNext(out f,out payload) && f.Sequence==2
+            && !source.ReadNext(out f,out payload) && source.DuplicateOrLateDatagrams==1);
+    }
+    private static void UdpLoopbackTests()
+    {
+        using(var sender=new Socket(AddressFamily.InterNetwork,SocketType.Dgram,ProtocolType.Udp))
+        using(var stranger=new Socket(AddressFamily.InterNetwork,SocketType.Dgram,ProtocolType.Udp)) {
+            sender.Bind(new IPEndPoint(IPAddress.Loopback,0)); stranger.Bind(new IPEndPoint(IPAddress.Loopback,0));
+            using(var receiver=new UdpDatagramReceiverV2(new IPEndPoint(IPAddress.Loopback,0),(IPEndPoint)sender.LocalEndPoint,100,1048576)) {
+                var dest=receiver.LocalEndpoint;
+                stranger.SendTo(Packet(0,0,4),dest);sender.SendTo(Packet(1,4,4),dest);sender.SendTo(Packet(0,0,4),dest);
+                var source=new DatagramFrameSourceV2(receiver,256,8,1000,1,3,1,0);FrameV2 f;ReadOnlyMemory<byte> p;
+                bool ok=source.ReadNext(out f,out p) && f.Sequence==0 && source.ReadNext(out f,out p) && f.Sequence==1;
+                Check("UDP loopback filters foreign peer and reorders ENF2",ok && receiver.ForeignDatagrams==1);
+            }
+        }
+    }
+    private static void CapacityTests()
+    {
+        var result=RawCapacityBenchmarkV2.Run(65536,20);string line=result.Describe(1000000000);
+        Check("bounded capacity benchmark measures real store/reducer and refuses overall certification",result.IngestBytes>0 && result.ReducerBytes>0
+            && result.IngestAndStoreGbps>0 && result.ReducerGbps>0 && line.Contains("display=unknown") && line.Contains("recorder=unknown") && line.Contains("overall=unverified"));
+        bool invalid=false;try {RawCapacityBenchmarkV2.Run(0,20);} catch(ArgumentOutOfRangeException) {invalid=true;}
+        Check("capacity benchmark rejects invalid resource bounds",invalid);
+        var sixteen=RawCapacityBenchmarkV2.Run(65536,20,2);
+        Check("capacity benchmark exercises selected 16-bit reducer",sixteen.IngestBytes>0 && sixteen.ReducerBytes>0 && sixteen.ReducerGbps>0);
+    }
+    private sealed class FailingDetachedConsumer : IRawDetachedConsumerV2
+    {
+        public void Consume(FrameV2 frame,FrameContinuityResult continuity,ulong start,ulong missing,ReadOnlySpan<byte> payload)
+        {throw new InvalidOperationException("consumer failed");}
+    }
+    private static void AcquisitionSessionTests()
+    {
+        const int per=64,total=1024;var request=new FrameRequestV2(3,1,200,3000000,1);
+        var descriptor=new FrameSessionDescriptorV2(request,1,0,0,0);
+        var source=new SyntheticFrameSourceV2(1,0,0,total,per,3,1,3000000,1);
+        using(var archive=new MemoryStream()) using(var session=RawAcquisitionSessionV2.FromSource(source,descriptor,32,128))
+        {
+            var display=new CountingDetachedConsumer();var worker=session.AddConsumer(display);
+            var recorder=session.AddRecorder(archive,32); session.Start();
+            bool ended=SpinWait.SpinUntil(()=>session.State!=RawSessionStateV2.Running,3000);
+            bool drained=session.StopAndDrain(3000); if(drained)session.FinishRecorders();
+            bool ok=ended && drained && session.State==RawSessionStateV2.SourceEnded && session.Ledger.DataSamples==total && !session.Ledger.Finished
+                && worker.Failure==null && display.Errors==0 && recorder.Failure==null && recorder.DroppedDataSamples==0;
+            int frames=0; using(var input=new MemoryStream(archive.ToArray())) {
+                var reader=new RawRecordingReaderV2(input,200);FrameV2 f;ReadOnlyMemory<byte> p;RawRecordingMissingV2 missing;
+                while(reader.ReadNext(out f,out p,out missing)) {frames++;ok &= missing.End==missing.Start;}
+                ok &= reader.Ended && reader.Tail.Start==total && reader.Tail.End==total;
+            }
+            Check("host acquisition session synthetic to independent display and explicit recorder",ok && frames==16);
+        }
+        var failedSource=new SyntheticFrameSourceV2(1,0,0,64,64,3,1,3000000,1);
+        using(var archive=new MemoryStream()) {
+            var session=RawAcquisitionSessionV2.FromSource(failedSource,descriptor,4,128);
+            var bad=session.AddConsumer(new FailingDetachedConsumer());session.AddRecorder(archive,4);session.Start();
+            bool failed=SpinWait.SpinUntil(()=>bad.Failure!=null,3000);bool drain=session.StopAndDrain(3000),aborted=session.Abort(3000),disposeFailed=false;
+            try {session.Dispose();} catch(IOException) {disposeFailed=true;}
+            bool incomplete=false;try {var reader=new RawRecordingReaderV2(new MemoryStream(archive.ToArray()),200); FrameV2 f;ReadOnlyMemory<byte> p;RawRecordingMissingV2 m;while(reader.ReadNext(out f,out p,out m)){} }
+                catch(EndOfStreamException) {incomplete=true;}
+            Check("consumer failure aborts recorder without a false complete footer",failed && !drain && aborted && disposeFailed && incomplete);
+        }
+    }
+    private static void PersistentReductionTests()
+    {
+        const int n=6,per=77;var rng=new Random(1907);short[,] input=new short[2,n*per];bool[] present=new bool[n*per];
+        var descriptor=new FrameSessionDescriptorV2(new FrameRequestV2(3,1,226,3000000,1),1,0,0,0);
+        var reduced=new RawReducedStoreV2(descriptor,n,154,per);var result=new RawReducedDisplayV2(3,160);
+        var ledger=descriptor.CreateLedger();FrameV2 f;ReadOnlyMemory<byte> p;FrameContinuityResult c;
+        for(int seq=0;seq<n;seq++) {
+            bool gap=seq==2;byte[] packet=Packet((ulong)seq,(ulong)(seq*per),per,flags:gap?(byte)1:(byte)0);
+            if(!gap) for(int ch=0;ch<2;ch++)for(int i=0;i<per;i++){short v=(short)rng.Next(-128,128);input[ch,seq*per+i]=v;present[seq*per+i]=true;packet[72+ch*per+i]=unchecked((byte)v);}
+            FrameV2.TryParseFrame(packet,226,out f,out p);ledger.TryAccept(f,out c);reduced.Consume(f,c,f.FirstSample,0,p.Span);
+        }
+        bool good=true;for(int trial=0;trial<1000;trial++) {
+            int first=rng.Next(n*per),end=rng.Next(first+1,n*per+1),pixels=rng.Next(1,Math.Min(160,end-first)+1);
+            if(!reduced.TryBuild(result,(ulong)(first/per),(ulong)((end-1)/per),(ulong)first,(ulong)end,pixels)){good=false;break;}
+            for(int ch=0;ch<2 && good;ch++)for(int i=0;i<pixels;i++) {
+                var b=result.Buckets[ch][i];short min=short.MaxValue,max=short.MinValue;long sum=0;ulong sq=0;int count=0;
+                for(ulong j=b.First;j<b.End;j++)if(present[(int)j]){short v=input[ch,(int)j];if(v<min)min=v;if(v>max)max=v;sum+=v;sq+=(ulong)((long)v*v);count++;}
+                if(b.Count!=count || b.HasGap!=(count<(int)(b.End-b.First)) || b.Sum!=sum || b.SumSquares!=sq || (count>0 && (b.Min!=min || b.Max!=max))){good=false;break;}
+            }
+            if(!good)break;
+        }
+        Check("persistent per-frame pyramids match 1000 exact multi-frame windows",good && reduced.ReducedFrames==n);
+        ulong firstSeq,windowFirst,windowEnd;FrameV2 latest;
+        bool window=reduced.TryGetLatestWindow(100,out latest,out firstSeq,out windowFirst,out windowEnd);
+        Check("latest reduced window is bounded and spans retained frames",window && latest.Sequence==5 && firstSeq==0 && windowFirst==n*per-100 && windowEnd==n*per
+            && reduced.TryBuild(result,firstSeq,latest.Sequence,windowFirst,windowEnd,10) && result.Count==10);
+        bool built=reduced.TryBuild(result,0,5,0,(ulong)(n*per),60);RawDisplayMeasurementV2 measurement;
+        bool measured=RawDisplayMeasurementsV2.TrySummarize(result,0,out measurement);long referenceSum=0;ulong referenceSq=0;int referenceCount=0;short referenceMin=short.MaxValue,referenceMax=short.MinValue;
+        for(int j=0;j<n*per;j++)if(present[j]){short v=input[0,j];referenceCount++;referenceSum+=v;referenceSq+=(ulong)((long)v*v);if(v<referenceMin)referenceMin=v;if(v>referenceMax)referenceMax=v;}
+        Check("visible raw measurements retain missing coverage and exact moments",built && measured && measurement.Count==(ulong)referenceCount && measurement.Missing==per && measurement.Min==referenceMin && measurement.Max==referenceMax
+            && Math.Abs(measurement.Mean-(double)referenceSum/referenceCount)<1e-9 && Math.Abs(measurement.Rms-Math.Sqrt((double)referenceSq/referenceCount))<1e-9);
+        byte[] newer=Packet(6,(ulong)(n*per),per);FrameV2.TryParseFrame(newer,226,out f,out p);ledger.TryAccept(f,out c);reduced.Consume(f,c,f.FirstSample,0,p.Span);
+        Check("reduced pyramid eviction is visible as gap",reduced.EvictedFrames==1 && reduced.TryBuild(result,0,1,0,per*2,2) && result.Buckets[0][0].HasGap && !result.Buckets[0][0].HasData && result.Buckets[0][1].Count==per);
+        Check("reduced pyramid refuses wrong channels and clears failed result",!reduced.TryBuild(new RawReducedDisplayV2(1,10),0,0,0,1,1) && !reduced.TryBuild(result,0,6,0,7,1) && result.Count==0);
+        var skipped=Packet(8,8UL*per,per);FrameV2.TryParseFrame(skipped,226,out f,out p);ledger.TryAccept(f,out c);
+        reduced.Consume(f,c,7UL*per,per,p.Span);
+        Check("reducer skip is visible and does not use stale ring contents",reduced.UnavailableGridSamples==per && reduced.TryBuild(result,6,8,6UL*per,9UL*per,3)
+            && result.Buckets[0][0].Count==per && !result.Buckets[0][1].HasData && result.Buckets[0][1].HasGap && result.Buckets[0][2].Count==per);
+        var longGap=Packet(9,9UL*per,per*2,flags:1);FrameV2.TryParseFrame(longGap,226,out f,out p);ledger.TryAccept(f,out c);reduced.Consume(f,c,9UL*per,0,p.Span);
+        Check("gap record may exceed data frame sample capacity",reduced.TryBuild(result,9,9,9UL*per,11UL*per,2) && result.Buckets[0][0].HasGap && result.Buckets[1][1].HasGap);
+    }
+    private static void PacedSourceTests()
+    {
+        using(var source=new PacedSyntheticFrameSourceV2(1,0,0,200,100,3,1,100,1)) {
+            FrameV2 f;ReadOnlyMemory<byte> p;bool first=source.ReadNext(out f,out p) && f.Sequence==0;
+            var thread=new Thread(()=>{FrameV2 x;ReadOnlyMemory<byte> y;source.ReadNext(out x,out y);});
+            var watch=System.Diagnostics.Stopwatch.StartNew();thread.Start();Thread.Sleep(30);bool blocked=thread.IsAlive;source.Stop();bool stopped=thread.Join(500);watch.Stop();
+            Check("paced synthetic source is interruptible without inventing a terminal witness",first && blocked && stopped && watch.ElapsedMilliseconds<500);
+        }
+    }
+    private static void TcpComposedSessionTests()
+    {
+        var listener=new TcpListener(IPAddress.Loopback,0);listener.Start();int port=((IPEndPoint)listener.LocalEndpoint).Port;
+        Exception serverError=null;var peer=new Thread(delegate() {try {using(var c=listener.AcceptTcpClient())using(var net=c.GetStream()) {
+            c.ReceiveTimeout=3000;byte[] bytes=new byte[FrameNegotiationV2.RequestSize];int at=0;
+            while(at<bytes.Length){int n=net.Read(bytes,at,bytes.Length-at);if(n==0)throw new EndOfStreamException();at+=n;}
+            FrameRequestV2 request;if(!FrameNegotiationV2.TryReadRequest(bytes,out request))throw new InvalidDataException();
+            var response=new byte[FrameNegotiationV2.ResponseSize];if(!FrameNegotiationV2.TryWriteResponse(response,request,1,0,0,0))throw new InvalidDataException();
+            net.Write(response,0,response.Length);
+            for(int i=0;i<5;i++){byte[] packet=Packet((ulong)i,(ulong)(i*32),32,flags:i==2?(byte)1:(byte)0);net.Write(packet,0,packet.Length);}
+        }}catch(Exception ex){serverError=ex;}});peer.Start();
+        bool ok=false;using(var data=new MemoryStream()) {
+            var request=new FrameRequestV2(3,1,200,3000000,1);
+            using(var session=RawAcquisitionSessionV2.ConnectTcp(IPAddress.Loopback,port,request,16,128,3000)) {
+                var reduced=new RawReducedStoreV2(session.Descriptor,16,128,64);var worker=session.AddConsumer(reduced,RawConsumerModeV2.Sequential);
+                var recorder=session.AddRecorder(data,16);session.Start();
+                bool ended=SpinWait.SpinUntil(()=>session.State!=RawSessionStateV2.Running,3000);bool drained=session.StopAndDrain(3000);
+                if(drained)session.FinishRecorders();var display=new RawReducedDisplayV2(3,5);
+                ok=ended && drained && worker.Failure==null && recorder.Failure==null && reduced.ReducedFrames==5 &&
+                    reduced.TryBuild(display,0,4,0,160,5) && display.Buckets[0][2].HasGap && !display.Buckets[0][2].HasData &&
+                    session.Ledger.DataSamples==128 && session.Ledger.ExplicitGapSamples==32 && !session.Ledger.Finished;
+                if(ok) {var reader=new RawRecordingReaderV2(new MemoryStream(data.ToArray()),200);FrameV2 f;ReadOnlyMemory<byte> payload;RawRecordingMissingV2 missing;int n=0;
+                    while(reader.ReadNext(out f,out payload,out missing)){n++;ok &= missing.Start==missing.End;}ok &= n==5 && reader.Ended;}
+            }
+        }
+        peer.Join();listener.Stop();Check("negotiated TCP loopback → composed native store, persistent reducer and opt-in recorder",serverError==null && ok);
+    }
+    private static void LiveLedgerTests()
+    {
+        var req=new FrameRequestV2(3,1,200,3000000,1);var desc=new FrameSessionDescriptorV2(req,1,0,0,0);
+        var source=new SyntheticFrameSourceV2(1,0,0,640000,64,3,1,3000000,1);bool consistent=true;
+        using(var session=RawAcquisitionSessionV2.FromSource(source,desc,4,128)) {
+            session.Start();var watch=System.Diagnostics.Stopwatch.StartNew();ulong previous=0;
+            while(session.State==RawSessionStateV2.Running && watch.ElapsedMilliseconds<5000) {
+                RawLedgerSnapshotV2 snapshot;if(session.LiveLedger.TryRead(out snapshot)) {
+                    if(!snapshot.GridConserved || snapshot.Next<previous)consistent=false;previous=snapshot.Next;
+                }
+            }
+            bool done=session.StopAndDrain(3000);RawLedgerSnapshotV2 last;bool has=session.LiveLedger.TryRead(out last);
+            Check("live ledger coherent and conserved under concurrent synthetic publication",consistent && done && has && last.GridConserved && last.Data==640000 && last.PublishedSegments==10000 && !session.Ledger.Finished);
+        }
+    }
+    private static void RecordingSourceTests()
+    {
+        var request=new FrameRequestV2(3,1,256,3000000,1);var descriptor=new FrameSessionDescriptorV2(request,1,0,0,0);
+        using(var output=new MemoryStream()) {
+            using(var recorder=new RawRecorderV2(output,descriptor,8)) {
+                FrameV2 f;ReadOnlyMemory<byte> p;byte[] one=Packet(0,0,4),two=Packet(2,8,4);
+                FrameV2.TryParseFrame(one,256,out f,out p);recorder.Consume(f,default(FrameContinuityResult),0,0,p.Span);
+                FrameV2.TryParseFrame(two,256,out f,out p);recorder.Consume(f,default(FrameContinuityResult),4,4,p.Span);recorder.Finish();
+            }
+            output.Position=0;var source=new RawRecordingFrameSourceV2(output,256);var ledger=source.Descriptor.CreateLedger();var ingress=new OrderedFrameIngressV2(source,ledger);
+            FrameV2 frame;ReadOnlyMemory<byte> payload;FrameContinuityResult c;
+            bool ok=ingress.ReadNext(out frame,out payload,out c) && frame.Sequence==0 && ingress.ReadNext(out frame,out payload,out c) && frame.Sequence==2
+                && source.LastMissing.Unavailable==4 && c.ImplicitGapCount==4 && !ingress.ReadNext(out frame,out payload,out c) && source.Ended && !ledger.Finished;
+            Check("recording adapter preserves missing-range metadata and unverified EOF",ok && ledger.DataSamples==8 && ledger.ImplicitGapSamples==4);
+        }
+    }
+    private static void SourceMaximumTests()
+    {
+        var request=new FrameRequestV2(3,1,80,3000000,1);var desc=new FrameSessionDescriptorV2(request,1,0,0,0);
+        var source=new SyntheticFrameSourceV2(1,0,0,8,8,3,1,3000000,1);
+        using(var session=RawAcquisitionSessionV2.FromSource(source,desc,2,128)) {
+            session.Start();bool done=SpinWait.SpinUntil(()=>session.State!=RawSessionStateV2.Running,3000);
+            bool rejected=done && session.State==RawSessionStateV2.Faulted && session.Ledger.DataSamples==0 && session.Store.PublishedSegments==0;
+            bool drained=session.StopAndDrain(1000),aborted=session.Abort(1000);
+            Check("source path rejects oversized negotiated frame before ledger or publication",rejected && !drained && aborted);
+        }
+    }
+    private static void Reduction16Tests()
+    {
+        var desc=new FrameSessionDescriptorV2(new FrameRequestV2(3,2,440,3000000,1),1,0,0,0);
+        var source=new SyntheticFrameSourceV2(1,0,0,300,75,3,2,3000000,1);var reduced=new RawReducedStoreV2(desc,4,368,92);
+        var ledger=desc.CreateLedger();FrameV2 frame;ReadOnlyMemory<byte> payload;FrameContinuityResult continuity;ulong next=0;
+        while(source.ReadNext(out frame,out payload)) {ledger.TryAccept(frame,out continuity);reduced.Consume(frame,continuity,next,0,payload.Span);next=frame.FirstSample+frame.Count;}
+        var display=new RawReducedDisplayV2(3,67);bool ok=reduced.TryBuild(display,0,3,13,281,67);
+        for(int channel=0;channel<2 && ok;channel++)for(int i=0;i<display.Count;i++) {
+            var b=display.Buckets[channel][i];short min=short.MaxValue,max=short.MinValue;long sum=0;ulong squares=0;
+            for(ulong g=b.First;g<b.End;g++) {short code=SyntheticFrameSourceV2.ExpectedCode(g,channel,2);if(code<min)min=code;if(code>max)max=code;sum+=code;squares+=(ulong)((long)code*code);}
+            if(b.HasGap || b.Count!=(int)(b.End-b.First) || b.Min!=min || b.Max!=max || b.Sum!=sum || b.SumSquares!=squares){ok=false;break;}
+        }
+        Check("retained int16 multi-frame pixels match raw counter codes",ok);
+    }
+    private static void SampleWindowFftTests()
+    {
+        const int n=1024,per=256,bin=17;var request=new FrameRequestV2(3,2,per*4+72,1024,1);
+        var descriptor=new FrameSessionDescriptorV2(request,1,0,0,0);var ledger=descriptor.CreateLedger();
+        using(var store=new RawSegmentStoreV2(4,per*4)) {
+            FrameV2 f;ReadOnlyMemory<byte> p;FrameContinuityResult c;
+            for(int seq=0;seq<4;seq++) {
+                byte[] bytes=Packet((ulong)seq,(ulong)(seq*per),per,bytes:2,num:1024);
+                for(int ch=0;ch<2;ch++)for(int i=0;i<per;i++) {
+                    int g=seq*per+i;short value=(short)Math.Round((ch==0?10000:5000)*Math.Sin(2*Math.PI*bin*g/n));
+                    BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(72+(ch*per+i)*2,2),value);
+                }
+                FrameV2.TryParseFrame(bytes,per*4+72,out f,out p);ledger.TryAccept(f,out c);store.TryPublish(f,c,p.Span);
+            }
+            var w=new RawSampleWindowV2(store,descriptor,2,n);bool read=w.TryRead(0,3,0,n);var fft=new RawFftAnalyzerV2(n);int peak;double hz;
+            bool analyzed=fft.TryAnalyze(w,0,out peak,out hz);
+            Check("raw 16-bit FFT consumes exact multi-frame selected plane",read && analyzed && w.GetChannel(0)==1 && peak==bin && Math.Abs(hz-17)<1e-9 && Math.Abs(fft.Magnitudes[bin]-5000)<1);
+            var partial=new RawSampleWindowV2(store,descriptor,3,300);bool ok=partial.TryRead(0,3,100,400);
+            for(int ch=0;ch<2 && ok;ch++)for(int i=0;i<300;i++) {
+                int g=100+i;short value=(short)Math.Round((ch==0?10000:5000)*Math.Sin(2*Math.PI*bin*g/n));
+                if(BinaryPrimitives.ReadInt16LittleEndian(partial.GetPlane(ch).Slice(i*2,2))!=value){ok=false;break;}
+            }
+            Check("bounded raw window copies aligned planes across frame boundaries",ok && partial.First==100 && partial.Count==300);
+            Check("oversized window invalidates old result",!partial.TryRead(0,3,0,301) && partial.Count==0 && partial.GetPlane(0).IsEmpty);
+            var newer=Packet(4,1024,per,bytes:2,num:1024);FrameV2.TryParseFrame(newer,per*4+72,out f,out p);ledger.TryAccept(f,out c);store.TryPublish(f,c,p.Span);
+            Check("eviction rejects incomplete FFT input",!w.TryRead(0,3,0,n) && w.Count==0 && !fft.TryAnalyze(w,0,out peak,out hz));
+        }
+        using(var store=new RawSegmentStoreV2(4,per*2)) {
+            var req8=new FrameRequestV2(3,1,per*2+72,1024,1);var desc8=new FrameSessionDescriptorV2(req8,1,0,0,0);var ledger8=desc8.CreateLedger();
+            FrameV2 f;ReadOnlyMemory<byte> p;FrameContinuityResult c;
+            for(int seq=0;seq<4;seq++) {
+                byte[] b=Packet((ulong)seq,(ulong)(seq*per),per,num:1024);
+                for(int i=0;i<per;i++){int g=seq*per+i;b[72+i]=unchecked((byte)(sbyte)((g%2==0)?-100:100));b[72+per+i]=0;}
+                FrameV2.TryParseFrame(b,per*2+72,out f,out p);ledger8.TryAccept(f,out c);store.TryPublish(f,c,p.Span);
+            }
+            var w8=new RawSampleWindowV2(store,desc8,3,n);var fft8=new RawFftAnalyzerV2(n);int peak;double hz;
+            bool read=w8.TryRead(0,3,0,n);
+            Check("int8 signed Nyquist FFT uses endpoint normalization",read && fft8.TryAnalyze(w8,0,out peak,out hz) && peak==n/2 && hz==512 && Math.Abs(fft8.Magnitudes[peak]-100)<1e-9);
+            Check("constant-zero signal does not invent a peak frequency",fft8.TryAnalyze(w8,1,out peak,out hz) && peak==0 && double.IsNaN(hz));
+        }
+        using(var store=new RawSegmentStoreV2(4,per*4)) {
+            FrameV2 f;ReadOnlyMemory<byte> p;FrameContinuityResult c;var gap=Packet(0,0,256,bytes:2,flags:1,num:1024);
+            FrameV2.TryParseFrame(gap,per*4+72,out f,out p);descriptor.CreateLedger().TryAccept(f,out c);store.TryPublish(f,c,p.Span);
+            var w=new RawSampleWindowV2(store,descriptor,3,512);
+            Check("explicit gap never becomes zero-filled analysis input",!w.TryRead(0,0,0,256) && w.Count==0);
+        }
+    }
     private static int Main(string[] args)
     {
-        CodecTests(); LedgerTests(); PropertyTests(); StreamTests(); SegmentTests(); ReducerTests(); CursorTests(); PipelineTests(); IngressTests(); LoopbackTest();
+        CodecTests(); LedgerTests(); PropertyTests(); StreamTests(); SegmentTests(); ReducerTests(); EnvelopeIndexTests(); CursorTests(); PipelineTests(); SyntheticSourceTests(); DirectPipelineTests(); IngressTests(); LoopbackTest(); DirectLoopbackTest(); NegotiationTests(); RecorderTests(); WindowQueryTests(); DetachedConsumerTests(); SessionRunnerTests(); DisplayFrameTests(); DatagramSourceTests(); UdpLoopbackTests(); CapacityTests(); AcquisitionSessionTests(); PersistentReductionTests(); PacedSourceTests(); TcpComposedSessionTests(); LiveLedgerTests(); RecordingSourceTests(); SourceMaximumTests(); Reduction16Tests(); SampleWindowFftTests();
         if (args.Length > 0)
         {
             FrameV2 frame; ReadOnlyMemory<byte> payload, plane;
@@ -414,6 +1163,52 @@ internal static class Program
                 && frame.FirstSample == 1234567890123UL && frame.RateEpoch == 2
                 && frame.ChannelMask == 0x80000005u && frame.BytesPerSample == 2
                 && frame.TryGetPlane(payload, 31, out plane) && plane.Span[0] == 17);
+        }
+        if (args.Length > 1)
+        {
+            byte[] wire=File.ReadAllBytes(args[1]); var ledger=new FrameContinuityV2(1,3,1,0,0); FrameContinuityResult result;
+            using(var store=new RawSegmentStoreV2(4,64))
+            {
+                var pipeline=new DirectFrameStreamPipelineV2(new FragmentStream(wire,3),store,ledger);
+                bool ok=pipeline.Step(out result)==RawPipelineStepV2.Published
+                    && pipeline.Step(out result)==RawPipelineStepV2.Published && result.ExplicitGapCount==2
+                    && pipeline.Step(out result)==RawPipelineStepV2.Published
+                    && pipeline.Step(out result)==RawPipelineStepV2.SourceEnded;
+                var visitor=new ContinuityVisitor();
+                Check("portable C scatter/gather transmitter interoperates with direct C# stream pipeline",ok && ledger.NextSample==8
+                    && ledger.DataSamples==6 && ledger.ExplicitGapSamples==2 && store.TryVisit(1,visitor)==SegmentReadResult.Read && visitor.Frame.IsGap);
+            }
+        }
+        if(args.Length>2)
+        {
+            var request=new FrameRequestV2(3,1,1024,3000000,1); FrameSessionDescriptorV2 d;
+            Check("portable C negotiation response matches host codec",FrameNegotiationV2.TryReadResponse(File.ReadAllBytes(args[2]),request,out d)
+                && d.StreamId==1 && d.FirstSequence==0 && d.FirstSample==0 && d.RateEpoch==0);
+        }
+        if(args.Length>3)
+        {
+            var request=new FrameRequestV2(3,1,1024,3000000,1);byte[] bytes=File.ReadAllBytes(args[3]);FrameSessionDescriptorV2 d;
+            bool ok=bytes.Length>=72 && FrameNegotiationV2.TryReadResponse(new ReadOnlySpan<byte>(bytes,0,72),request,out d);
+            if(ok) {
+                FrameNegotiationV2.TryReadResponse(new ReadOnlySpan<byte>(bytes,0,72),request,out d);
+                using(var store=new RawSegmentStoreV2(2,128)) using(var stream=new MemoryStream(bytes,72,bytes.Length-72)) {
+                    var pipeline=new DirectFrameStreamPipelineV2(stream,store,d.CreateLedger(),1024);FrameContinuityResult c;
+                    ok=pipeline.Step(out c)==RawPipelineStepV2.Published && pipeline.Step(out c)==RawPipelineStepV2.SourceEnded;
+                    var visitor=new ContinuityVisitor();ok &= store.TryVisit(0,visitor)==SegmentReadResult.Read && visitor.Frame.Count==4;
+                }
+            }
+            Check("C negotiated session response and raw frame interoperate with host",ok);
+        }
+        if(args.Length>4)
+        {
+            byte[] bytes=File.ReadAllBytes(args[4]);var request=new FrameRequestV2(3,1,1024,3000000,1);FrameSessionDescriptorV2 d;
+            bool ok=bytes.Length==152 && FrameNegotiationV2.TryReadResponse(new ReadOnlySpan<byte>(bytes,0,72),request,out d);
+            if(ok) {
+                FrameV2 frame;ReadOnlyMemory<byte> payload,plane;
+                ok=FrameV2.TryParseFrame(new ReadOnlyMemory<byte>(bytes,72,80),1024,out frame,out payload) && frame.Sequence==0
+                    && frame.TryGetPlane(payload,0,out plane) && plane.Span[0]==1 && frame.TryGetPlane(payload,1,out plane) && plane.Span[0]==5;
+            }
+            Check("fake-lwIP C adapter wire matches EN2N/ENF2 host",ok);
         }
         Console.WriteLine("RESULT " + passed + " passed / " + failed + " failed; synthetic only, no hardware or throughput claim");
         return failed == 0 ? 0 : 1;

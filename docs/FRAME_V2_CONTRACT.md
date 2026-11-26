@@ -2,8 +2,8 @@
 
 This is a **new, isolated foundation**, not a deployed protocol. Existing Scope,
 ENFS firmware and UDP traffic are unchanged. Never send ENF2 to a legacy peer
-or claim it is negotiated. There is no production START/STOP handshake, UDP
-adapter, TCP connection manager, production-integrated store/reducer, display,
+or claim it is deployed. There is no production START/STOP handshake, UDP
+adapter, board TCP server, production-integrated store/reducer, display,
 recorder, or hardware counter integration here yet. The isolated native raw
 segment ring, frame-local block reducer and cursor are prototypes, not Scope's
 live path. Real deployments must negotiate the
@@ -73,8 +73,9 @@ coalesced ordered streams, rejects oversized/malformed frames and becomes
 permanently faulted on a read error or truncation. The returned memory aliases
 that buffer and becomes invalid after the next read. `OrderedFrameIngressV2`
 combines such a source with the ledger and fails closed on continuity errors.
-These are synchronous components suitable for a dedicated reader thread; no
-transport negotiation, cancellation or reconnect is provided. The isolated
+These are synchronous components suitable for a dedicated reader thread. The
+experimental EN2N handshake and TCP client below are not wired to the product
+or board; automatic reconnect and a production stop witness are not provided. The isolated
 `RawFramePipelineV2` can hold a single borrowed frame and return backpressure
 while its destination slot is pinned; it cannot stop an ADC, make upstream
 buffers infinite or prove lossless reception. `RawSegmentStoreV2` copies one
@@ -86,6 +87,82 @@ recorders need independent retention/loss accounting. The frame-local SIMD
 reducer does not yet build a persistent multilevel pyramid across frame
 boundaries or schedule work. An adapter for UDP must reorder/repair before this ordered boundary,
 or explicitly record loss; it must not send duplicates into this ledger.
+
+## Experimental TCP handshake (EN2N; not deployed)
+
+A client connects to a specifically configured IP/port and sends exactly one
+40-byte request before frames. All fields are little-endian: bytes 0–3 `EN2N`,
+4 version 2, 5 type 1, 6 size 40, 7 sample width, 8 mask (u32), 12 maximum
+complete frame bytes (u32), 16 rate numerator (u64), 24 denominator (u64),
+32–39 reserved zero. Width, mask and rates must be valid; the maximum must fit
+at least one complete sample per selected plane and be within int32 range.
+
+A server that can actually support the *exact* request and has established a
+truthful source origin returns one 72-byte response: the same prefix with type
+2 and size 72, identical bytes 7–31, stream ID at 32 (nonzero u64), initial
+sequence at 40, initial G at 48, rate epoch at 56 and bytes 64–71 zero. An
+unsupported request is rejected by closing the connection; no fallback to a
+legacy protocol is allowed. There is no authenticity, encryption, authorization,
+reconnect, in-band START or STOP record, clock anchor or terminal witness.
+The first frame must match the negotiated rate and epoch, and each frame must
+fit the negotiated maximum. A receiver MUST also validate continuity and raw
+frame format. Socket EOF does not establish completeness. A byte stream has no
+message boundaries: both records and frames may arrive fragmented/coalesced.
+
+`TcpFrameSessionV2.Connect` and the portable C codec are tested only against
+synthetic loopback/fixtures. Connect allocates only when explicitly invoked and
+requires an explicitly supplied native store; it does not alter the application
+or acquire data automatically. The caller controls the socket timeout, reader
+thread and disposal. The C sender's buffers must be stable until byte ACK and
+must not be freed until the transport is provably quiescent on error. TCP ACK
+is not a witness of physical ADC sampling or host application processing.
+Actually adopting this protocol requires a real board peer, correct staged-buffer
+ownership, clock semantics and independent verification.
+
+## Experimental opt-in raw recording (ENFRAW3)
+
+`RawRecorderV2` is an independent cursor consumer: the caller must explicitly
+provide an already-open writable stream and set the bounded queue capacity.
+It never selects or creates a path. The producer copies a frame into one of the
+preallocated queue slots under a short lock; a private writer thread issues
+asynchronous stream writes and flushes on `Finish`. This is not an allocation-
+free, lock-free, zero-copy or measured NVMe throughput claim. A full queue
+never blocks the acquisition or other cursors: it drops recording data and counts
+it. There is no production/UI integration or encryption. Disk failure is
+reported and prevents a valid footer; the caller must not report it as success.
+The caller owns the stream and must finish/stop the recorder before disposing it.
+`Finish` can block on a stalled stream and must not run on the ingest/UI thread.
+A stream write/flush completing does not prove persistence on stable media.
+
+The experimental format is versioned and is not compatible with ENFDEEP2. It
+uses little-endian integers. The file starts with eight bytes `ENFRAW3\0`, then
+one 72-byte EN2N response as the session descriptor. Records consist of a
+56-byte prefix followed, for frame records only, by a complete ENF2 frame:
+
+| Prefix offset | Width | Field |
+|---|---:|---|
+| 0 | 4 | `R3FR` for a frame, `R3EN` for footer |
+| 4 | 4 | complete ENF2 frame byte length; footer = 0 |
+| 8 | 8 | missing interval start, inclusive |
+| 16 | 8 | missing interval end, exclusive |
+| 24 | 8 | data samples dropped by this recorder |
+| 32 | 8 | explicit wire-gap samples whose records the recorder dropped |
+| 40 | 8 | input unavailable to the recorder cursor (cause not attributed) |
+| 48 | 8 | reserved, zero |
+
+The three counts sum exactly to the interval length. For a frame record the
+interval ends at that frame's G0; for the footer it covers pending trailing
+recorder loss. Gap records are stored as ENF2 gaps and do not contain raw data.
+All channels use the same grid. The footer states only that this writer flushed
+and closed the stream at its last observed input: it is **not** a terminal
+source witness. The current recorder requires a fixed rate and epoch throughout
+one file and fails rather than obscuring a rate transition that occurred in a
+lost span. `RawRecordingReaderV2` uses a caller-bounded frame buffer, verifies
+headers, exact loss accounting, monotonic frames, truncation and EOF after the
+footer. It does not validate the bitwise correctness or authenticity of raw
+payloads (there is no checksum or encryption). Without a valid footer, or on a
+writer/read error, the file is incomplete; bytes already delivered are not
+proof of completeness. This isolated format is not the M12 acceptance gate.
 
 ## Testing
 
@@ -121,7 +198,7 @@ substitute for the product .NET 10 build.
 ## Subsequent work required
 
 Implement and validate exact hardware source counters and terminal witness,
-negotiated firmware/host protocol, bounded raw segmented storage with safe
+deployed negotiated firmware/host protocol, bounded raw segmented storage with safe
 consumer ownership, producer/recorder/consumer ledgers, block reduction,
 direct display and measurement/phase consumers, explicit overload handling,
 actual TCP adapter and appropriate other transports. Migrate all active scope
@@ -131,3 +208,28 @@ implementation is ready. Channel0 is reserved by the project owner; neither
 this contract nor its test changes or uses MDMA/SDRAM configuration. No other
 MDMA channel may be allocated without confirmed ownership. Recording remains
 explicit opt-in.
+
+### Portable negotiated sender composition
+
+`enf_frame_v2_session.{h,c}` combines the EN2N request/response and the
+bounded ENF2 transmitter on a single transport event loop. The owner validates
+actual hardware capability and supplies the trusted stream/G/epoch before
+accepting; response bytes are sent before frames, and ACK accounting consumes
+the response prefix before releasing any frame owner. All response and plane
+storage remains borrowed until ACK or cancellation after independently proven
+transport **and DMA** quiescence. This is not an lwIP adapter, does not start
+or stop the ADC, and does not claim a physical terminal witness. The portable
+fake-transport ASan/UBSan test and C-to-C# fixture do not establish board safety.
+
+#### Optional lwIP adapter and buffer lifetime
+
+The optional `ENF_FrameV2Lwip` adapter is a serialized raw-lwIP API consumer,
+not a listener or acquisition driver. Its hook contract is declared in
+`firmware/enf/enf_frame_v2_lwip.h`. Both the frame header and raw planes are
+borrowed on zero-copy writes: their lifetime extends beyond TCP ACK until the
+board explicitly proves that Ethernet DMA no longer accesses them. Failed or
+aborted sessions require explicit transport-and-DMA quiescence before
+`Finalize`. A bounded queue can exert backpressure; it cannot guarantee that
+an unstoppably sampling ADC will never overrun. Physical G0, cache coherence,
+board capability, hardware tail and produced/lost conservation require
+independent implementation and evidence.

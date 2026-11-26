@@ -1,6 +1,7 @@
 using System;
 using System.Runtime.InteropServices;
 using System.Threading;
+using System.IO;
 
 namespace Enf.OcsFFT.Core.Acquisition.V2
 {
@@ -54,6 +55,17 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
         public long EvictedSegments { get { return Interlocked.Read(ref _evicted); } }
         public long PinnedRefusals { get { return Interlocked.Read(ref _pinned); } }
         public long OversizedRefusals { get { return Interlocked.Read(ref _oversized); } }
+
+        /// <summary>A hint for best-effort consumers, not a reservation. The
+        /// slot may already be busy or evicted when visited. False also covers a
+        /// disposed store. Consumers must not use this as a producer witness.</summary>
+        public bool TryGetLatestSequence(out ulong sequence)
+        {
+            sequence=0;
+            if(Volatile.Read(ref _disposed)!=0 || !Volatile.Read(ref _hasPublished)) return false;
+            sequence=Volatile.Read(ref _latestSequence);
+            return true;
+        }
 
         public RawSegmentStoreV2(int segmentCount, int capacityBytes)
         {
@@ -116,14 +128,63 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
                     slot.Continuity = continuity;
                     slot.Length = payload.Length;
                     slot.Valid = true;
-                    _latestSequence = frame.Sequence;
                     _streamId = frame.StreamId;
                     _channelMask = frame.ChannelMask;
                     _bytesPerSample = frame.BytesPerSample;
-                    _hasPublished = true;
+                    Volatile.Write(ref _latestSequence,frame.Sequence);
+                    Volatile.Write(ref _hasPublished,true);
                     Interlocked.Increment(ref _published);
                 }
                 finally { Volatile.Write(ref slot.State, 0); }
+                return SegmentPublishResult.Published;
+            }
+            finally { Exit(); }
+        }
+
+        /// <summary>Read a validated frame body directly into a writable native
+        /// segment. The header has already been consumed. A Pinned result does
+        /// not consume body bytes or alter the ledger. Short reads, I/O faults
+        /// and invalid continuity throw; the caller must fault the session. An
+        /// overwritten previous segment is invalidated even on a failed read.
+        /// This uses Stream.Read(Span); a particular stream implementation may
+        /// still copy or allocate internally. Only one producer may call it.</summary>
+        public SegmentPublishResult TryReadAndPublish(FrameV2 frame, Stream stream,
+            FrameContinuityV2 ledger, out FrameContinuityResult continuity)
+        {
+            continuity=default(FrameContinuityResult);
+            if(stream==null) throw new ArgumentNullException("stream");
+            if(ledger==null) throw new ArgumentNullException("ledger");
+            if(!Enter()) return SegmentPublishResult.Disposed;
+            try
+            {
+                if(frame.StreamId==0 || frame.Count==0 ||
+                    (_hasPublished && (frame.StreamId!=_streamId || frame.ChannelMask!=_channelMask || frame.BytesPerSample!=_bytesPerSample)))
+                    return SegmentPublishResult.InvalidFrame;
+                if(frame.PayloadBytes > (uint)_capacity) { Interlocked.Increment(ref _oversized); return SegmentPublishResult.TooLarge; }
+                if(_hasPublished && frame.Sequence<=_latestSequence) return SegmentPublishResult.OutOfOrder;
+                Slot slot=_slots[(int)(frame.Sequence%(ulong)_slots.Length)];
+                if(Interlocked.CompareExchange(ref slot.State,-1,0)!=0)
+                { Interlocked.Increment(ref _pinned); return SegmentPublishResult.Pinned; }
+                try
+                {
+                    if(slot.Valid) Interlocked.Increment(ref _evicted);
+                    slot.Valid=false;
+                    int length=(int)frame.PayloadBytes, received=0;
+                    Span<byte> target=new Span<byte>((void*)slot.Address,length);
+                    while(received<length)
+                    {
+                        int n=stream.Read(target.Slice(received));
+                        if(n<=0) throw new EndOfStreamException("ENF2 frame body truncated; acquisition incomplete.");
+                        received+=n;
+                    }
+                    if(!ledger.TryAccept(frame,out continuity))
+                        throw new InvalidDataException("ENF2 frame violates negotiated continuity; acquisition incomplete.");
+                    slot.Frame=frame; slot.Continuity=continuity; slot.Length=length; slot.Valid=true;
+                    _streamId=frame.StreamId; _channelMask=frame.ChannelMask; _bytesPerSample=frame.BytesPerSample;
+                    Volatile.Write(ref _latestSequence,frame.Sequence); Volatile.Write(ref _hasPublished,true);
+                    Interlocked.Increment(ref _published);
+                }
+                finally { Volatile.Write(ref slot.State,0); }
                 return SegmentPublishResult.Published;
             }
             finally { Exit(); }

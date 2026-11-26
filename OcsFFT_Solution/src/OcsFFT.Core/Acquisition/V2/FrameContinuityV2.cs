@@ -26,7 +26,7 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
         private readonly uint _channels;
         private readonly byte _bytes;
         private ulong _nextSequence, _nextSample, _rateNum, _rateDen, _rateEpoch;
-        private bool _hasRate, _sequenceExhausted, _finished;
+        private bool _hasRate, _sequenceExhausted, _finished, _firstMustMatchRate;
         public bool Finished { get { return _finished; } }
         public ulong DataSamples { get; private set; }
         public ulong ImplicitGapSamples { get; private set; }
@@ -44,6 +44,16 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
             _nextSequence = firstSequence; _nextSample = firstSample;
         }
 
+        /// <summary>Negotiated sessions must also pin the initial rate/epoch;
+        /// otherwise a valid-looking first frame could silently change it.</summary>
+        public FrameContinuityV2(ulong streamId, uint channelMask, byte bytesPerSample,
+            ulong firstSequence, ulong firstSample, ulong rateNumerator, ulong rateDenominator, ulong rateEpoch)
+            : this(streamId,channelMask,bytesPerSample,firstSequence,firstSample)
+        {
+            if(rateNumerator==0 || rateDenominator==0) throw new ArgumentOutOfRangeException("rateNumerator");
+            _rateNum=rateNumerator; _rateDen=rateDenominator; _rateEpoch=rateEpoch; _hasRate=true; _firstMustMatchRate=true;
+        }
+
         public bool TryAccept(FrameV2 frame, out FrameContinuityResult result)
         {
             result = default(FrameContinuityResult);
@@ -53,6 +63,7 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
                 frame.FirstSample > ulong.MaxValue - frame.Count) return false;
             if (_hasRate)
             {
+                if (_firstMustMatchRate && (frame.RateEpoch != _rateEpoch || frame.RateNumerator != _rateNum || frame.RateDenominator != _rateDen)) return false;
                 if (frame.RateEpoch == _rateEpoch)
                 {
                     if (frame.RateNumerator != _rateNum || frame.RateDenominator != _rateDen) return false;
@@ -75,7 +86,7 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
             _sequenceExhausted = frame.Sequence == ulong.MaxValue;
             _nextSequence = _sequenceExhausted ? ulong.MaxValue : frame.Sequence + 1;
             _rateNum = frame.RateNumerator; _rateDen = frame.RateDenominator;
-            _rateEpoch = frame.RateEpoch; _hasRate = true;
+            _rateEpoch = frame.RateEpoch; _hasRate = true; _firstMustMatchRate = false;
             return true;
         }
 

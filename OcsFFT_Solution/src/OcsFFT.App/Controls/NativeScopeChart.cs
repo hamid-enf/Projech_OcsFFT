@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Controls / NativeScopeChart.cs
 // ---------------------------------------------------------------------
 // 100% SciChart-free native high-FPS Oscilloscope chart control built atop
@@ -1786,6 +1786,84 @@ namespace Enf.OcsFFT.App.Controls
             return true;
         }
 
+        /// <summary>Display a synchronized V2 raw envelope directly in the
+        /// native chart, without the legacy double mirror. The supplied frame
+        /// and calibration arrays are borrowed only for this UI-thread call.
+        /// Time is relative to a caller-supplied trusted epoch anchor; no time
+        /// or clock alignment is inferred here. Gaps remain visible as breaks.</summary>
+        public bool TryApplyRawDisplayFrame(Enf.OcsFFT.Core.Acquisition.V2.IRawDisplayFrameV2 frame,
+            int[] lines, double[] slope, double[] offset, double[] voltsPerDivision, double[] position,
+            ulong anchorG, double anchorSeconds, double secondsPerSample)
+        {
+            if(frame==null || lines==null || slope==null || offset==null || voltsPerDivision==null || position==null ||
+                frame.Count<=0 || lines.Length!=frame.Channels.Length || slope.Length!=lines.Length || offset.Length!=lines.Length ||
+                voltsPerDivision.Length!=lines.Length || position.Length!=lines.Length || lines.Length==0 ||
+                double.IsNaN(anchorSeconds) || double.IsInfinity(anchorSeconds) || !(secondsPerSample>0) || double.IsInfinity(secondsPerSample)) return false;
+            int count=frame.Count, mask=0; var buckets=frame.Buckets;
+            if(buckets.Length!=lines.Length || buckets[0]==null || buckets[0].Length<count) return false;
+            ulong first=buckets[0][0].First, end=buckets[0][count-1].End;
+            if(first<anchorG || end<=first || end-anchorG>9007199254740992UL) return false;
+            double left=anchorSeconds+(double)(first-anchorG)*secondsPerSample;
+            double right=anchorSeconds+(double)(end-anchorG)*secondsPerSample;
+            if(double.IsNaN(left) || double.IsInfinity(left) || double.IsNaN(right) || double.IsInfinity(right) || !(right>left)) return false;
+            double previousX=double.NegativeInfinity;
+            for(int i=0;i<count;i++)
+            {
+                var b=buckets[0][i];
+                if(b.First<first || b.End<=b.First || b.End>end || (i>0 && b.First!=buckets[0][i-1].End)) return false;
+                double x=anchorSeconds+((double)(b.First-anchorG)+(double)(b.End-b.First)*0.5)*secondsPerSample;
+                if(double.IsNaN(x) || double.IsInfinity(x) || !(x>previousX)) return false;
+                previousX=x;
+            }
+            for(int p=0;p<lines.Length;p++)
+            {
+                int line=lines[p];
+                if(line<0 || line>=LineCount || (mask&(1<<line))!=0 || buckets[p]==null || buckets[p].Length<count ||
+                    double.IsNaN(slope[p]) || double.IsInfinity(slope[p]) || double.IsNaN(offset[p]) || double.IsInfinity(offset[p]) ||
+                    !(voltsPerDivision[p]>0) || double.IsInfinity(voltsPerDivision[p]) || double.IsNaN(position[p]) || double.IsInfinity(position[p])) return false;
+                mask|=1<<line;
+                for(int i=0;i<count;i++)
+                {
+                    var b=buckets[p][i]; var common=buckets[0][i];
+                    if(b.First!=common.First || b.End!=common.End || b.Count<0 || (ulong)b.Count>b.End-b.First || (b.HasData && b.Min>b.Max)) return false;
+                    if(b.HasData)
+                    {
+                        double a=(b.Min*slope[p]+offset[p]-position[p])/voltsPerDivision[p];
+                        double z=(b.Max*slope[p]+offset[p]-position[p])/voltsPerDivision[p];
+                        if(double.IsNaN(a) || double.IsInfinity(a) || double.IsNaN(z) || double.IsInfinity(z)) return false;
+                    }
+                }
+            }
+            for(int p=0;p<lines.Length;p++)
+            {
+                int line=lines[p],filled=0; var lr=_renderLines[line];
+                if(lr.BucketX==null || lr.BucketX.Length<count)
+                {
+                    lr.BucketX=new double[count];lr.BucketMin=new double[count];lr.BucketMax=new double[count];
+                    lr.BucketHas=new bool[count];lr.BucketGap=new bool[count];
+                }
+                for(int i=0;i<count;i++)
+                {
+                    var b=buckets[p][i];
+                    lr.BucketX[i]=anchorSeconds+((double)(b.First-anchorG)+(double)(b.End-b.First)*0.5)*secondsPerSample;
+                    lr.BucketHas[i]=b.HasData;lr.BucketGap[i]=b.HasGap;
+                    if(b.HasData)
+                    {
+                        double a=(b.Min*slope[p]+offset[p]-position[p])/voltsPerDivision[p];
+                        double z=(b.Max*slope[p]+offset[p]-position[p])/voltsPerDivision[p];
+                        lr.BucketMin[i]=Math.Min(a,z);lr.BucketMax[i]=Math.Max(a,z);filled++;
+                    }
+                    else { lr.BucketMin[i]=lr.BucketMax[i]=0; }
+                }
+                _lineSincFactor[line]=1;lr.BucketCount=count;lr.BucketLeftX=left;lr.BucketRightX=right;
+                lr.Kind=LineKind.RollingEnvelope;lr.BucketDirectPlanar=true;lr.StaticY=null;lr.StaticOverview=null;
+                _lastDrawnLatestX[line]=right;_lastDrawnSpanSec[line]=right-left;_lastDrawnCoverage[line]=(double)filled/count;
+                Interlocked.Increment(ref _appendCount);
+            }
+            _lastPassSharedMask=mask;_lastPassAnchorSpreadSeconds=0;_streamPassEverRan=true;
+            InvalidateTraces();return true;
+        }
+
         public void RenderStreamWindow(int line, double windowSeconds, double endOffsetSeconds, int budget, int sincFactor)
         {
             Interlocked.Increment(ref _appendCount);
@@ -1894,6 +1972,10 @@ namespace Enf.OcsFFT.App.Controls
                             lr.BucketMin[outCount] = y;
                             lr.BucketMax[outCount] = y;
                             lr.BucketHas[outCount] = !double.IsNaN(y) && !double.IsInfinity(y);
+                            // Reused bucket arrays may previously have described
+                            // a partial gap; this bucket holds one finite point
+                            // (or no point), so it has no internal gap.
+                            lr.BucketGap[outCount] = false;
                             if (lr.BucketHas[outCount]) filledBuckets++;
                             outCount++;
                         }
@@ -2916,12 +2998,19 @@ namespace Enf.OcsFFT.App.Controls
                         open = false; // even one empty bucket is missing data
                         continue;
                     }
+                    // A nonempty bucket can still contain a gap. Draw its
+                    // extrema but never connect it to either neighbouring
+                    // bucket: doing so invents a continuous signal across
+                    // missing samples.
+                    bool gap = lr.BucketGap != null && lr.BucketGap[b];
+                    if (gap) open = false;
                     double px = XToScreen(lr.BucketX[b], plot);
                     Point pMin = new Point(px, YToScreen(lr.BucketMin[b], plot));
                     Point pMax = new Point(px, YToScreen(lr.BucketMax[b], plot));
                     if (!open) { ctx.BeginFigure(pMin, false, false); open = true; }
                     else ctx.LineTo(pMin, true, false);
                     if (Math.Abs(pMax.Y - pMin.Y) > 0.35) ctx.LineTo(pMax, true, false);
+                    if (gap) open = false;
                 }
             }
             geom.Freeze();

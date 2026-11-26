@@ -13,15 +13,17 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
     {
         private readonly IFrameSourceV2 _source;
         private readonly FrameContinuityV2 _ledger;
+        private readonly int _maxFrameBytes;
         private bool _faulted, _ended;
         public FrameContinuityV2 WireLedger { get { return _ledger; } }
         public bool SourceEnded { get { return _ended; } }
         public bool Faulted { get { return _faulted; } }
-        public OrderedFrameIngressV2(IFrameSourceV2 source, FrameContinuityV2 ledger)
+        public OrderedFrameIngressV2(IFrameSourceV2 source, FrameContinuityV2 ledger, int maxFrameBytes=int.MaxValue)
         {
             if (source == null) throw new ArgumentNullException("source");
             if (ledger == null) throw new ArgumentNullException("ledger");
-            _source = source; _ledger = ledger;
+            if (maxFrameBytes < FrameV2.HeaderSize) throw new ArgumentOutOfRangeException("maxFrameBytes");
+            _source = source; _ledger = ledger; _maxFrameBytes=maxFrameBytes;
         }
         public bool ReadNext(out FrameV2 frame, out ReadOnlyMemory<byte> payload, out FrameContinuityResult continuity)
         {
@@ -32,7 +34,7 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
             try
             {
                 if (!_source.ReadNext(out frame, out payload)) { _ended = true; return false; }
-                if (payload.Length != (int)frame.PayloadBytes || !_ledger.TryAccept(frame, out continuity))
+                if (frame.FrameBytes > _maxFrameBytes || payload.Length != (int)frame.PayloadBytes || !_ledger.TryAccept(frame, out continuity))
                     throw new InvalidDataException("ENF2 frame violates negotiated continuity; acquisition incomplete.");
                 return true;
             }

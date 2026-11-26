@@ -28,6 +28,9 @@
 #define HAL_MDMA_STATE_BUSY 2u
 #define MDMA_CCR_EN 1u
 typedef struct { uint32_t CCR; } MDMA_Channel_TypeDef;
+/* A separate fake peripheral address reserved for the owner's Channel0. */
+extern MDMA_Channel_TypeDef stub_mdma_reserved_channel0;
+#define MDMA_Channel0 (&stub_mdma_reserved_channel0)
 typedef struct {
     uint32_t Request, TransferTriggerMode, Priority, Endianness;
     uint32_t SourceInc, DestinationInc, SourceDataSize, DestDataSize;

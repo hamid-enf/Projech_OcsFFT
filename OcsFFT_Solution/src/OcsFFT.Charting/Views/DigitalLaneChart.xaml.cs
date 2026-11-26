@@ -365,6 +365,7 @@ namespace Enf.OcsFFT.Charting.Views
 
         public DigitalLaneChart()
         {
+            Enf.OcsFFT.Charting.ChartingBoot.EnsureInitialized();
             InitializeComponent();
             _lanes = new[] { Lane0, Lane1, Lane2, Lane3, Lane4, Lane5, Lane6, Lane7, Lane8, Lane9,
                 Lane10, Lane11, Lane12, Lane13, Lane14, Lane15 };

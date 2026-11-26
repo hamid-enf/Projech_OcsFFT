@@ -1,0 +1,18 @@
+# ENF2 experimental window fake-WPF probe
+
+`run_linux.py` compiles the real experimental ENF2 window and V2 core with
+minimal WPF stubs and .NET Core 3.1 test shims, then creates the actual synthetic
+composition for 8- and 16-bit codes. It waits for the detached reducer, invokes
+the window's actual tick method and checks that pixel data reaches the stub
+native chart. It also checks menu wiring and explicit new-file opt-in guards.
+It is not a WPF or Windows build, render fidelity test, hardware session, or
+capacity benchmark. It creates no recording file.
+
+Run using `--dotnet`, `--csc` and `--runtime-dir` paths to a .NET Core 3.1 SDK
+and runtime. `tools/NativeRawDisplayProbe` and `tools/NativeEnvelopeGapProbe`
+separately compile extracted methods from the actual native chart with fake
+geometry/state; together these probes still cannot establish real WPF behavior.
+
+The fake-WPF check also enables the native 1024-point raw CH0 FFT and verifies
+that a spectrum is handed to the chart stub. It does not render or test the
+real WPF chart or validate throughput.

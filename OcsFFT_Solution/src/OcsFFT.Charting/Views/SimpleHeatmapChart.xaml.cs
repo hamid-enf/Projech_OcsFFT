@@ -180,6 +180,7 @@ namespace Enf.OcsFFT.Charting.Views
 
         public SimpleHeatmapChart()
         {
+            Enf.OcsFFT.Charting.ChartingBoot.EnsureInitialized();
             InitializeComponent();
             _palette = (HeatmapColorPalette)FindResource("SpectroPalette");
             Core.Log.Info("Chart sink: the HEATMAP handoffs carry a DEFAULT cell budget of "

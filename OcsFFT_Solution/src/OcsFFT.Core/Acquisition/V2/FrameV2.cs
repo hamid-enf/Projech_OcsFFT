@@ -74,6 +74,27 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
             return true;
         }
 
+        /// <summary>Write the exact validated wire header to caller-owned memory.
+        /// The default (uninitialized) value is rejected.</summary>
+        public bool TryWriteHeader(Span<byte> target)
+        {
+            if(target.Length < HeaderSize || StreamId == 0 || Count == 0 || ChannelMask == 0 ||
+                RateNumerator == 0 || RateDenominator == 0 || (BytesPerSample != 1 && BytesPerSample != 2)) return false;
+            target[0]=(byte)'E'; target[1]=(byte)'N'; target[2]=(byte)'F'; target[3]=(byte)'2';
+            target[4]=Version; target[5]=Flags; target[6]=BytesPerSample; target[7]=HeaderSize;
+            BinaryPrimitives.WriteUInt64LittleEndian(target.Slice(8,8),StreamId);
+            BinaryPrimitives.WriteUInt64LittleEndian(target.Slice(16,8),Sequence);
+            BinaryPrimitives.WriteUInt64LittleEndian(target.Slice(24,8),FirstSample);
+            BinaryPrimitives.WriteUInt32LittleEndian(target.Slice(32,4),Count);
+            BinaryPrimitives.WriteUInt32LittleEndian(target.Slice(36,4),ChannelMask);
+            BinaryPrimitives.WriteUInt64LittleEndian(target.Slice(40,8),RateNumerator);
+            BinaryPrimitives.WriteUInt64LittleEndian(target.Slice(48,8),RateDenominator);
+            BinaryPrimitives.WriteUInt64LittleEndian(target.Slice(56,8),RateEpoch);
+            BinaryPrimitives.WriteUInt32LittleEndian(target.Slice(64,4),PayloadBytes);
+            BinaryPrimitives.WriteUInt32LittleEndian(target.Slice(68,4),0);
+            return true;
+        }
+
         /// <summary>Plane order is ascending channel-mask bit. The returned slice
         /// borrows the frame buffer and must not outlive its owner.</summary>
         public bool TryGetPlane(ReadOnlyMemory<byte> payload, int channel, out ReadOnlyMemory<byte> plane)

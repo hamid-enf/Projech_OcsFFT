@@ -34,6 +34,7 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
         public ulong NextSample { get { return _nextSample; } }
         public ulong UnavailableGridSamples { get; private set; }
         public bool Faulted { get { return _faulted; } }
+        public bool Exhausted { get { return _exhausted; } }
         public RawConsumerCursorV2(ulong streamId, uint channelMask, byte bytesPerSample,
             ulong initialSequence, ulong initialSample, IRawCursorConsumerV2 consumer)
         {
@@ -42,6 +43,18 @@ namespace Enf.OcsFFT.Core.Acquisition.V2
                 throw new ArgumentException("Invalid negotiated stream format.");
             _streamId=streamId; _channelMask=channelMask; _bytesPerSample=bytesPerSample;
             _nextSequence=initialSequence; _nextSample=initialSample; _consumer=consumer;
+        }
+        /// <summary>Best-effort latest-frame catch-up for display-like consumers.
+        /// All channel planes move together; skipped grid is counted as
+        /// unavailable, not classified as display-only or recorder loss. This
+        /// never waits for a producer/reader and the hint can be stale/busy.</summary>
+        public SegmentReadResult TryAdvanceLatest(RawSegmentStoreV2 store)
+        {
+            if(store==null) throw new ArgumentNullException("store");
+            if(_faulted || _exhausted || _inVisit) throw new InvalidOperationException("Cursor is faulted, exhausted or already in use.");
+            ulong sequence;
+            if(!store.TryGetLatestSequence(out sequence) || sequence<_nextSequence) return SegmentReadResult.NotRetained;
+            return TryAdvanceTo(store,sequence);
         }
         public SegmentReadResult TryAdvanceTo(RawSegmentStoreV2 store, ulong sequence)
         {

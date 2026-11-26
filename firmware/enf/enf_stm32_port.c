@@ -1139,23 +1139,18 @@ static void adc_stage_copy_span(int ch, uint32_t w_from, uint32_t count)
 
 
 #if defined(ENF_ADC_STAGE_USE_MDMA)
-/* R283: optional asynchronous D2-SRAM -> FMC-SDRAM staging offload.
- * The CubeMX project must generate three software-triggered MDMA channels:
- * CH1/CH2/CH3 map to Channel0/1/2. The default handle spellings are CubeMX's
- * generated names; integrators may override the macros in compiler defines.
+/* Optional asynchronous D2-SRAM -> FMC-SDRAM staging offload.
+ * The owner has reserved MDMA Channel0. ENF never assigns default handles:
+ * the integrator must explicitly supply THREE exclusively owned handles,
+ * verify their Cube init/IRQ, and leave Channel0 owned by the existing path.
+ * Alias and reserved-channel bindings are rejected before changing callbacks.
  *
  * Stage and DMA rings are powers of two and both contain multiples of the
  * 32-byte cache line. The DMA bulk is aligned to 16 halfwords (one cache line)
  * at both ends; CPU copies only the short head/tail. This prevents the MDMA
  * destination invalidation from discarding dirty CPU head/tail samples. */
-#ifndef ENF_ADC_MDMA_HANDLE_CH1
-#define ENF_ADC_MDMA_HANDLE_CH1 hmdma_mdma_channel0_sw_0
-#endif
-#ifndef ENF_ADC_MDMA_HANDLE_CH2
-#define ENF_ADC_MDMA_HANDLE_CH2 hmdma_mdma_channel1_sw_0
-#endif
-#ifndef ENF_ADC_MDMA_HANDLE_CH3
-#define ENF_ADC_MDMA_HANDLE_CH3 hmdma_mdma_channel2_sw_0
+#if !defined(ENF_ADC_MDMA_HANDLE_CH1) || !defined(ENF_ADC_MDMA_HANDLE_CH2) || !defined(ENF_ADC_MDMA_HANDLE_CH3)
+#error "ADC stage MDMA requires three explicit, exclusively owned handles; Channel0 is reserved"
 #endif
 #define ENF_ADC_STAGE_MDMA_MIN_SAMPLES 256u
 #define ENF_ADC_STAGE_MDMA_ALIGN_SAMPLES 16u
@@ -1241,6 +1236,8 @@ static uint32_t adc_stage_mdma_config_errors(const MDMA_HandleTypeDef *h)
 {
     uint32_t src_burst, dst_burst, errors = 0u;
     if (h == NULL || h->Instance == NULL) return 1u;
+    /* Never inspect or attach to the owner's reserved peripheral channel. */
+    if (h->Instance == MDMA_Channel0) return 16384u;
     if (h->State != HAL_MDMA_STATE_READY) errors |= 2u;
     if (h->Init.Request != MDMA_REQUEST_SW) errors |= 4u;
     if (h->Init.TransferTriggerMode != MDMA_BLOCK_TRANSFER) errors |= 8u;
@@ -1267,14 +1264,33 @@ static int adc_stage_mdma_config_valid(const MDMA_HandleTypeDef *h)
     return adc_stage_mdma_config_errors(h) == 0u;
 }
 
+static uint32_t adc_stage_mdma_binding_errors(int i)
+{
+    int j;
+    MDMA_HandleTypeDef *h = adc_stage_mdma_handles[i];
+    uint32_t errors = adc_stage_mdma_config_errors(h);
+    if (errors != 0u) return errors;
+    for (j = 0; j < 3; j++) {
+        MDMA_HandleTypeDef *other = adc_stage_mdma_handles[j];
+        if (j != i && other != NULL && (other == h || other->Instance == h->Instance))
+            errors |= 32768u;
+    }
+    return errors;
+}
+
 static void adc_stage_mdma_bind(void)
 {
     int i;
     adc_stage_mdma_guard_rearm = 0u;
     adc_stage_mdma_ready = 0u;
+    /* Validate ALL before touching ANY callback: an invalid or aliased third
+     * handle must not steal callbacks from valid first/second handles. */
+    for (i = 0; i < 3; i++) {
+        if (!adc_stage_mdma_config_valid(adc_stage_mdma_handles[i]) ||
+            (adc_stage_mdma_binding_errors(i) & 32768u) != 0u) return;
+    }
     for (i = 0; i < 3; i++) {
         MDMA_HandleTypeDef *h = adc_stage_mdma_handles[i];
-        if (!adc_stage_mdma_config_valid(h)) return;
         h->XferCpltCallback = adc_stage_mdma_complete;
         h->XferErrorCallback = adc_stage_mdma_error;
         memset(&adc_stage_mdma_jobs[i], 0, sizeof(adc_stage_mdma_jobs[i]));
@@ -1321,6 +1337,12 @@ static int adc_stage_mdma_begin(int ch, uint64_t w_from, uint32_t count,
     uint8_t segments = 0u;
     int rc;
     if (ch < 0 || ch >= 3 || adc_stage_mdma_ready == 0u) return 0;
+    h = adc_stage_mdma_handles[ch];
+    if (h == NULL || h->Instance == NULL || h->Instance == MDMA_Channel0) {
+        adc_stage_mdma_ready = 0u;
+        adc_stage_mdma_guard_rearm = 0u;
+        return 0;
+    }
     job = &adc_stage_mdma_jobs[ch];
     if (job->busy != 0u || count < ENF_ADC_STAGE_MDMA_MIN_SAMPLES
         || count > (ENF_ADC_RING / 2u) || cyc_per_us == 0u
@@ -1411,7 +1433,7 @@ static void adc_stage_mdma_finish_callback(MDMA_HandleTypeDef *hmdma,
     if (ch < 0) return;
     job = &adc_stage_mdma_jobs[ch];
     if (job->busy == 0u || job->done != 0u) return;
-    if (failed != 0u) {
+    if (failed != 0u || hmdma->Instance == NULL || hmdma->Instance == MDMA_Channel0) {
         job->failed = 1u;
     } else if (job->next_segment < job->segment_count) {
         uint8_t seg = job->next_segment++;
@@ -1542,7 +1564,7 @@ static int adc_stage_mdma_abort_pending(void)
         /* Even a FAILED abort makes hardware state uncertain. Do not allow a
          * different channel's prior guard trip to authorize a later rebind. */
         adc_stage_mdma_guard_rearm = 0u;
-        if (h == NULL || h->Instance == NULL) return -1;
+        if (h == NULL || h->Instance == NULL || h->Instance == MDMA_Channel0) return -1;
         if (h->State == HAL_MDMA_STATE_BUSY) {
             if (HAL_MDMA_Abort(h) != HAL_OK) return -1;
         } else if ((h->Instance->CCR & MDMA_CCR_EN) != 0u) {
@@ -1697,7 +1719,7 @@ static int port_engine_start(void *ctx, uint32_t rate, uint8_t resolution,
                 adc_stage_on == 0u ? 3u : (adc_stage_mdma_ready != 0u ? 1u : 2u));
     for (i = 0; i < 3; i++) {
         ENF_ProfAdd(&ENF_DeviceInstance.prof, (uint8_t)(ENF_PROF_MDMA_CFG_CH1 + i),
-                    adc_stage_mdma_config_errors(adc_stage_mdma_handles[i]));
+                    adc_stage_mdma_binding_errors(i));
     }
 #else
     ENF_ProfAdd(&ENF_DeviceInstance.prof, ENF_PROF_MDMA_MODE,

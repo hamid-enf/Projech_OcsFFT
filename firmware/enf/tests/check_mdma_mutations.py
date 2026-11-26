@@ -29,8 +29,10 @@ MUTATIONS = {
                                     'if (failed != 0u) adc_stage_mdma_guard_rearm = 1u;'),
     'ignore HAL abort failure': ('if (HAL_MDMA_Abort(h) != HAL_OK) return -1;',
                                  'if (HAL_MDMA_Abort(h) != HAL_OK) { /* mutant */ }'),
-    'keep guard rearm after failed abort': ('        adc_stage_mdma_guard_rearm = 0u;\n        if (h == NULL || h->Instance == NULL) return -1;',
-                                            '        if (h == NULL || h->Instance == NULL) return -1;'),
+    'keep guard rearm after failed abort': ('        adc_stage_mdma_guard_rearm = 0u;\n        if (h == NULL || h->Instance == NULL || h->Instance == MDMA_Channel0) return -1;',
+                                            '        if (h == NULL || h->Instance == NULL || h->Instance == MDMA_Channel0) return -1;'),
+    'allow reserved Channel0 binding': ('    if (h->Instance == MDMA_Channel0) return 16384u;', '    if (0) return 16384u;'),
+    'allow alias binding': ('            errors |= 32768u;', '            errors |= 0u;'),
 }
 
 
@@ -51,7 +53,8 @@ def main():
             exe = temp / 'probe'
             cmd = ['cc', '-std=c99', '-Wall', '-Wextra', '-Werror', '-O2', '-fno-pie', '-no-pie',
                    '-ffunction-sections', '-fdata-sections', '-Wl,--gc-sections', '-DENF_ADC_STAGE_USE_MDMA',
-                   '-DENF_TEST_DWT_AUTO',
+                   '-DENF_TEST_DWT_AUTO', '-DENF_ADC_MDMA_HANDLE_CH1=fake_stage_handle1',
+                   '-DENF_ADC_MDMA_HANDLE_CH2=fake_stage_handle2', '-DENF_ADC_MDMA_HANDLE_CH3=fake_stage_handle3',
                    '-I'+str(HERE), '-I'+str(HERE/'stubs'), '-I'+str(HERE.parent),
                    '-I'+str(ROOT/'libs/FFT_lib/include'), str(t), str(HERE/'stubs/stub_impl.c'),
                    str(HERE.parent/'enf_prof.c'), '-lm', '-o', str(exe)]

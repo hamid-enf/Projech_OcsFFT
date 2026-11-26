@@ -318,6 +318,7 @@ namespace Enf.OcsFFT.Charting.Views
 
         public SimpleLineChart()
         {
+            Enf.OcsFFT.Charting.ChartingBoot.EnsureInitialized();
             InitializeComponent();
             // R104b: Line5 INCLUDED — R104 raised LineCount to 6 but left
             // this array at 5 elements: every LineCount-bounded loop

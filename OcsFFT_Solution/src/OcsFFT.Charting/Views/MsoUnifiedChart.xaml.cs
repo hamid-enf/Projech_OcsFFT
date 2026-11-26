@@ -162,6 +162,7 @@ namespace Enf.OcsFFT.Charting.Views
 
         public MsoUnifiedChart()
         {
+            Enf.OcsFFT.Charting.ChartingBoot.EnsureInitialized();
             InitializeComponent();
 
             _series[0] = Ana0; _series[1] = Ana1; _series[2] = Ana2; _series[3] = Ana3;

@@ -43,6 +43,7 @@ namespace Enf.OcsFFT.Charting.Views
 
         public ScopeDemoWindow(PerformanceProfile profile)
         {
+            Enf.OcsFFT.Charting.ChartingBoot.EnsureInitialized();
             InitializeComponent();
             _profile = profile;
 

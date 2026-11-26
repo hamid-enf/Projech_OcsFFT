@@ -1,0 +1,183 @@
+using System;
+using System.Buffers.Binary;
+using System.IO;
+using System.Threading;
+
+namespace Enf.OcsFFT.Core.Acquisition.V2
+{
+    /// <summary>
+    /// Explicitly opted-in, bounded, independent raw recorder consumer. The
+    /// caller supplies an already-open writable stream; this class never chooses
+    /// a path or creates a file. It writes raw ENF2 frames and separately
+    /// accounts unavailable input, dropped data and dropped explicit-gap frames.
+    /// A short producer lock and copy into fixed preallocated buffers are used;
+    /// this is not a zero-copy ingest, disk throughput or crash-durability claim.
+    ///
+    /// One cursor thread calls Consume, one private writer owns the stream.
+    /// Full buffers drop *recording only*, never block acquisition; exact loss
+    /// is persisted in the next record or footer. Writer faults make the output
+    /// incomplete. Finish waits for I/O and must run off the UI/ingest threads.
+    /// No footer asserts physical source completeness. Dispose does not close the
+    /// caller's stream. Format and recovery limitations: FRAME_V2_CONTRACT.md.
+    /// </summary>
+    public sealed class RawRecorderV2 : IRawCursorConsumerV2, IRawDetachedConsumerV2, IDisposable
+    {
+        private sealed class Slot
+        {
+            public readonly byte[] Bytes;
+            public readonly byte[] Prefix=new byte[56];
+            public int Length;
+            public uint Samples;
+            public bool Gap;
+            public Slot(int capacity) { Bytes=new byte[capacity]; }
+        }
+        private readonly object _gate=new object();
+        private readonly Slot[] _slots;
+        private readonly AutoResetEvent _signal;
+        private readonly Thread _writer;
+        private readonly Stream _stream;
+        private readonly FrameSessionDescriptorV2 _session;
+        private readonly FrameContinuityV2 _inputLedger;
+        private readonly byte[] _archiveHeader=new byte[80], _footer=new byte[56];
+        private int _head, _count;
+        private bool _closing, _joined;
+        private Exception _failure;
+        private ulong _nextInput, _pendingFrom, _pendingDroppedData, _pendingDroppedGap, _pendingUnavailable;
+        private ulong _droppedData, _droppedGap, _unavailable, _writtenData, _writtenGap, _writtenFrames;
+
+        public RawRecorderV2(Stream output, FrameSessionDescriptorV2 session, int queueSlots)
+        {
+            if(output==null) throw new ArgumentNullException("output");
+            if(!output.CanWrite) throw new ArgumentException("Output must be writable.","output");
+            if(queueSlots<2 || queueSlots>1024) throw new ArgumentOutOfRangeException("queueSlots");
+            if(session.Request.MaxFrameBytes>int.MaxValue || session.Request.MaxFrameBytes<FrameV2.HeaderSize)
+                throw new ArgumentException("Invalid descriptor.","session");
+            _archiveHeader[0]=(byte)'E'; _archiveHeader[1]=(byte)'N'; _archiveHeader[2]=(byte)'F';
+            _archiveHeader[3]=(byte)'R'; _archiveHeader[4]=(byte)'A'; _archiveHeader[5]=(byte)'W'; _archiveHeader[6]=(byte)'3';
+            if(!FrameNegotiationV2.TryWriteResponse(_archiveHeader.AsSpan(8,72),session.Request,session.StreamId,session.FirstSequence,session.FirstSample,session.RateEpoch))
+                throw new ArgumentException("Invalid descriptor.","session");
+            _stream=output; _session=session; _inputLedger=session.CreateLedger(); _nextInput=session.FirstSample; _pendingFrom=session.FirstSample;
+            _slots=new Slot[queueSlots]; for(int i=0;i<queueSlots;i++) _slots[i]=new Slot((int)session.Request.MaxFrameBytes);
+            _signal=new AutoResetEvent(false);
+            _writer=new Thread(WriterLoop) { IsBackground=true, Name="ENF2 raw recorder" };
+            try { _writer.Start(); } catch { _signal.Dispose(); throw; }
+        }
+        public ulong DroppedDataSamples { get { lock(_gate) return _droppedData; } }
+        public ulong DroppedGapSamples { get { lock(_gate) return _droppedGap; } }
+        public ulong UnavailableSamples { get { lock(_gate) return _unavailable; } }
+        public ulong WrittenDataSamples { get { lock(_gate) return _writtenData; } }
+        public ulong WrittenGapSamples { get { lock(_gate) return _writtenGap; } }
+        public ulong WrittenFrames { get { lock(_gate) return _writtenFrames; } }
+        public Exception Failure { get { lock(_gate) return _failure; } }
+        private static void Prefix(byte[] target, bool footer, int frameBytes, ulong start, ulong end, ulong data, ulong gaps, ulong unavailable)
+        {
+            Array.Clear(target,0,target.Length);
+            target[0]=(byte)'R'; target[1]=(byte)'3'; target[2]=(byte)(footer?'E':'F'); target[3]=(byte)(footer?'N':'R');
+            BinaryPrimitives.WriteUInt32LittleEndian(target.AsSpan(4), (uint)frameBytes);
+            BinaryPrimitives.WriteUInt64LittleEndian(target.AsSpan(8),start);
+            BinaryPrimitives.WriteUInt64LittleEndian(target.AsSpan(16),end);
+            BinaryPrimitives.WriteUInt64LittleEndian(target.AsSpan(24),data);
+            BinaryPrimitives.WriteUInt64LittleEndian(target.AsSpan(32),gaps);
+            BinaryPrimitives.WriteUInt64LittleEndian(target.AsSpan(40),unavailable);
+        }
+        public void Consume(FrameV2 frame, FrameContinuityResult continuity, ulong unavailableStart, ulong unavailableCount, ReadOnlySpan<byte> payload)
+        {
+            try { ConsumeCore(frame,unavailableStart,unavailableCount,payload); }
+            catch(Exception ex) {
+                lock(_gate) { if(!_closing) { _failure=ex; _closing=true; _signal.Set(); } }
+                throw;
+            }
+        }
+        private void ConsumeCore(FrameV2 frame, ulong unavailableStart, ulong unavailableCount, ReadOnlySpan<byte> payload)
+        {
+            lock(_gate)
+            {
+                if(_closing) throw new InvalidOperationException("Recorder is closing.");
+                if(_failure!=null) throw new IOException("Recorder writer failed; recording is incomplete.",_failure);
+                if(frame.StreamId!=_session.StreamId || frame.ChannelMask!=_session.Request.ChannelMask ||
+                    frame.BytesPerSample!=_session.Request.BytesPerSample || frame.Count==0 ||
+                    frame.RateNumerator!=_session.Request.RateNumerator || frame.RateDenominator!=_session.Request.RateDenominator || frame.RateEpoch!=_session.RateEpoch ||
+                    unavailableStart!=_nextInput || unavailableStart>ulong.MaxValue-unavailableCount ||
+                    unavailableStart+unavailableCount!=frame.FirstSample || frame.FirstSample>ulong.MaxValue-frame.Count ||
+                    payload.Length!=(int)frame.PayloadBytes || frame.FrameBytes>(int)_session.Request.MaxFrameBytes)
+                    throw new InvalidDataException("Invalid or regressing recorder input.");
+                FrameContinuityResult observed;
+                if(!_inputLedger.TryAccept(frame,out observed)) throw new InvalidDataException("Invalid recorder sequence or rate epoch.");
+                ulong newUnavailable=checked(_unavailable+unavailableCount);
+                ulong pendingUnavailable=checked(_pendingUnavailable+unavailableCount);
+                ulong end=frame.FirstSample+frame.Count;
+                if(_count==_slots.Length)
+                {
+                    if(frame.IsGap) { _droppedGap=checked(_droppedGap+frame.Count); _pendingDroppedGap=checked(_pendingDroppedGap+frame.Count); }
+                    else { _droppedData=checked(_droppedData+frame.Count); _pendingDroppedData=checked(_pendingDroppedData+frame.Count); }
+                    _pendingUnavailable=pendingUnavailable; _unavailable=newUnavailable; _nextInput=end;
+                    return;
+                }
+                Slot slot=_slots[(_head+_count)%_slots.Length];
+                if(!frame.TryWriteHeader(slot.Bytes.AsSpan(0,FrameV2.HeaderSize))) throw new InvalidDataException("Invalid frame header.");
+                payload.CopyTo(slot.Bytes.AsSpan(FrameV2.HeaderSize));
+                Prefix(slot.Prefix,false,frame.FrameBytes,_pendingFrom,frame.FirstSample,_pendingDroppedData,_pendingDroppedGap,pendingUnavailable);
+                slot.Length=frame.FrameBytes; slot.Samples=frame.Count; slot.Gap=frame.IsGap;
+                _pendingFrom=end; _pendingDroppedData=0; _pendingDroppedGap=0; _pendingUnavailable=0;
+                _unavailable=newUnavailable; _nextInput=end; _count++;
+                _signal.Set();
+            }
+        }
+        private void Write(byte[] bytes, int length)
+        { _stream.WriteAsync(bytes,0,length).GetAwaiter().GetResult(); }
+        private void WriterLoop()
+        {
+            try
+            {
+                Write(_archiveHeader,_archiveHeader.Length);
+                while(true)
+                {
+                    Slot slot=null; bool finish=false;
+                    lock(_gate) {
+                        if(_failure!=null) return;
+                        if(_count!=0) slot=_slots[_head];
+                        else if(_closing) {
+                            Prefix(_footer,true,0,_pendingFrom,_nextInput,_pendingDroppedData,_pendingDroppedGap,_pendingUnavailable);
+                            finish=true;
+                        }
+                    }
+                    if(slot!=null)
+                    {
+                        Write(slot.Prefix,slot.Prefix.Length); Write(slot.Bytes,slot.Length);
+                        lock(_gate) {
+                            if(slot.Gap) _writtenGap=checked(_writtenGap+slot.Samples); else _writtenData=checked(_writtenData+slot.Samples);
+                            _writtenFrames=checked(_writtenFrames+1); _head=(_head+1)%_slots.Length; _count--;
+                        }
+                    }
+                    else if(finish) { Write(_footer,_footer.Length); _stream.Flush(); return; }
+                    else _signal.WaitOne();
+                }
+            }
+            catch(Exception ex) { lock(_gate) { _failure=ex; _closing=true; } }
+        }
+        /// <summary>Mark the recording incomplete and prevent a footer from
+        /// being written. Must be called before Finish; an already-blocked I/O
+        /// may still require the caller to interrupt its stream.</summary>
+        public void Abort(Exception reason)
+        {
+            if(reason==null) throw new ArgumentNullException("reason");
+            lock(_gate) {
+                if(_closing) throw new InvalidOperationException("Recorder is already closing.");
+                _failure=reason;_closing=true;_signal.Set();
+            }
+        }
+        /// <summary>Finalizes a recording without claiming a trusted source tail.
+        /// Waits for all queued writes and flush, and throws on any writer fault.
+        /// Calling this while the producer is still active rejects later frames.</summary>
+        public void Finish()
+        {
+            lock(_gate) { if(!_closing) { _closing=true; _signal.Set(); } }
+            _writer.Join();
+            lock(_gate) { _joined=true; if(_failure!=null) throw new IOException("Recorder failed; file is incomplete.",_failure); }
+        }
+        public void Dispose()
+        {
+            try { if(!_joined) Finish(); } finally { _signal.Dispose(); }
+        }
+    }
+}

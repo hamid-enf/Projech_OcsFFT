@@ -1,0 +1,247 @@
+using System;
+using System.ComponentModel;
+using System.IO;
+using System.Net;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Threading;
+using Enf.OcsFFT.App.Controls;
+using Enf.OcsFFT.Core.Acquisition.V2;
+using Microsoft.Win32;
+
+namespace Enf.OcsFFT.App.Views
+{
+    /// <summary>Experimental ENF2-only workbench. It does not drive the legacy
+    /// device control protocol, invent physical G, or silently fall back to
+    /// ENFS. An EN2N-compatible TCP peer is required for hardware input.</summary>
+    public sealed class RawV2ScopeWindow : Window
+    {
+        private const int SegmentBytes=65536, Segments=16, Pixels=800;
+        private readonly NativeScopeChart _chart=new NativeScopeChart();
+        private readonly NativeFftChart _fftChart=new NativeFftChart();
+        private readonly double[] _fftPlot=new double[513];
+        private readonly ComboBox _mode=new ComboBox(),_format=new ComboBox();
+        private readonly TextBox _address=new TextBox(),_port=new TextBox(),_rate=new TextBox();
+        private readonly CheckBox _record=new CheckBox(),_fftEnable=new CheckBox();
+        private readonly Button _start=new Button(),_stop=new Button();
+        private readonly TextBlock _status=new TextBlock();
+        private readonly DispatcherTimer _timer;
+        private Session _session;
+        private bool _connecting,_stopping,_rendering,_closeRequested,_allowClose;
+        private sealed class Session
+        {
+            public RawAcquisitionSessionV2 Acquisition;
+            public RawReducedStoreV2 Reduced;
+            public RawReducedDisplayV2 Display;
+            public RawDetachedConsumerV2 ReducerWorker;
+            public PacedSyntheticFrameSourceV2 Synthetic;
+            public RawRecorderV2 Recorder;
+            public FileStream File;
+            public string Capacity;
+            public byte Width;
+            public RawSampleWindowV2 Samples;
+            public RawFftAnalyzerV2 Fft;
+        }
+        private sealed class FrameResult
+        {
+            public bool Ok;
+            public FrameV2 Frame;
+            public ulong First,End;
+            public RawDisplayMeasurementV2 Ch0,Ch1;
+            public bool FftOk;
+            public double PeakHz,PeakCodes;
+            public double[] Spectrum;
+            public double BinHz;
+        }
+        public RawV2ScopeWindow()
+        {
+            Title="ENF2 raw scope — experimental";Width=1100;Height=720;MinWidth=760;MinHeight=440;
+            var root=new DockPanel {Margin=new Thickness(10)};Content=root;
+            var controls=new WrapPanel {Margin=new Thickness(0,0,0,8)};DockPanel.SetDock(controls,Dock.Top);root.Children.Add(controls);
+            _mode.Items.Add("Synthetic counter (not hardware)");_mode.Items.Add("EN2N / TCP peer");_mode.SelectedIndex=0;_mode.Width=200;controls.Children.Add(_mode);
+            controls.Children.Add(new TextBlock {Text="  Format ",VerticalAlignment=VerticalAlignment.Center});
+            _format.Items.Add("int8");_format.Items.Add("int16");_format.SelectedIndex=0;_format.Width=65;controls.Children.Add(_format);
+            controls.Children.Add(new TextBlock {Text="  IP ",VerticalAlignment=VerticalAlignment.Center});
+            _address.Text="192.168.1.10";_address.Width=120;controls.Children.Add(_address);
+            controls.Children.Add(new TextBlock {Text="  Port ",VerticalAlignment=VerticalAlignment.Center});
+            _port.Text="50002";_port.Width=55;controls.Children.Add(_port);
+            controls.Children.Add(new TextBlock {Text="  Samples/s/ch ",VerticalAlignment=VerticalAlignment.Center});
+            _rate.Text="100000";_rate.Width=90;controls.Children.Add(_rate);
+            _fftEnable.Content="  FFT CH0 (1024)";_fftEnable.VerticalAlignment=VerticalAlignment.Center;controls.Children.Add(_fftEnable);
+            _record.Content="  Record raw (choose file)";_record.VerticalAlignment=VerticalAlignment.Center;controls.Children.Add(_record);
+            _start.Content="Start";_start.Margin=new Thickness(12,0,0,0);_start.Padding=new Thickness(14,2,14,2);_start.Click+=OnStart;controls.Children.Add(_start);
+            _stop.Content="Stop";_stop.Margin=new Thickness(6,0,0,0);_stop.Padding=new Thickness(14,2,14,2);_stop.IsEnabled=false;_stop.Click+=OnStop;controls.Children.Add(_stop);
+            _status.TextWrapping=TextWrapping.Wrap;_status.Margin=new Thickness(0,8,0,0);
+            _status.Text="Experimental ENF2 only · TCP requires an EN2N peer; current board firmware does not provide one. No recording unless selected. Raw codes, not volts.";
+            DockPanel.SetDock(_status,Dock.Bottom);root.Children.Add(_status);
+            _chart.SetYRange(-4.2,4.2);_chart.SetXRange(0,1);
+            _chart.SetLineStroke(0,255,211,73,1.0,null);_chart.SetLineStroke(1,71,204,255,1.0,null);
+            for(int i=2;i<NativeScopeChart.LineCount;i++)_chart.SetLineVisible(i,false);
+            _fftChart.Height=210;_fftChart.SetLineStroke(0,255,216,90,1.4,null);
+            _fftChart.SetAxisStyle("Frequency (Hz)","Peak amplitude (raw codes)",Enf.OcsFFT.Charting.Views.AxisTickStyle.Si,Enf.OcsFFT.Charting.Views.AxisTickStyle.Plain);
+            _fftChart.SetAxisAutoRange(true,true);DockPanel.SetDock(_fftChart,Dock.Bottom);root.Children.Add(_fftChart);
+            root.Children.Add(_chart);
+            _timer=new DispatcherTimer {Interval=TimeSpan.FromMilliseconds(100)};_timer.Tick+=OnTick;
+            Closing+=OnClosing;
+        }
+        private static Session Create(bool tcp, IPAddress address,int port,ulong rate,byte width,string path)
+        {
+            var state=new Session();
+            try
+            {
+                // Bounded warmup/microbenchmark on the worker before START.
+                // It does not certify TCP, rendering, recorder or the system.
+                state.Width=width;
+                state.Capacity=RawCapacityBenchmarkV2.Run(SegmentBytes,1000,width).Describe(checked((long)rate*2*width));
+                var request=new FrameRequestV2(3,width,SegmentBytes+FrameV2.HeaderSize,rate,1);
+                if(tcp)state.Acquisition=RawAcquisitionSessionV2.ConnectTcp(address,port,request,Segments,SegmentBytes,5000);
+                else
+                {
+                    var descriptor=new FrameSessionDescriptorV2(request,1,0,0,0);
+                    // Bounded synthetic run: 5 minutes, not a performance benchmark.
+                    state.Synthetic=new PacedSyntheticFrameSourceV2(1,0,0,checked(rate*300),4096,3,width,rate,1);
+                    state.Acquisition=RawAcquisitionSessionV2.FromSource(state.Synthetic,descriptor,Segments,SegmentBytes,state.Synthetic.Stop);
+                }
+                state.Reduced=new RawReducedStoreV2(state.Acquisition.Descriptor,Segments,SegmentBytes,SegmentBytes/(2*width));
+                state.Display=new RawReducedDisplayV2(3,Pixels);
+                state.Samples=new RawSampleWindowV2(state.Acquisition.Store,state.Acquisition.Descriptor,1,1024);
+                state.Fft=new RawFftAnalyzerV2(1024);
+                state.ReducerWorker=state.Acquisition.AddConsumer(state.Reduced,RawConsumerModeV2.Sequential);
+                if(path!=null)
+                {
+                    state.File=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.Read,65536,FileOptions.Asynchronous | FileOptions.SequentialScan);
+                    state.Recorder=state.Acquisition.AddRecorder(state.File,8);
+                }
+                state.Acquisition.Start();return state;
+            }
+            catch
+            {
+                try {if(state.Acquisition!=null)state.Acquisition.Dispose();} finally {if(state.Synthetic!=null)state.Synthetic.Dispose();if(state.File!=null)state.File.Dispose();}
+                throw;
+            }
+        }
+        private async void OnStart(object sender,RoutedEventArgs e)
+        {
+            if(_session!=null || _connecting || _stopping)return;
+            ulong rate;int port=0;IPAddress address=null;bool tcp=_mode.SelectedIndex==1;byte width=_format.SelectedIndex==1 ? (byte)2 : (byte)1;
+            if(!ulong.TryParse(_rate.Text,out rate) || rate<1 || rate>200000000 ||
+                (tcp && (!IPAddress.TryParse(_address.Text,out address) || !int.TryParse(_port.Text,out port) || port<1 || port>65535)))
+            { _status.Text="Invalid rate or TCP endpoint. Rate: 1–200,000,000 samples/s/channel.";return; }
+            string path=null;
+            if(_record.IsChecked==true)
+            {
+                var dialog=new SaveFileDialog {Title="Choose a NEW raw recording file",Filter="ENF raw recording|*.enfraw3|All files|*.*",OverwritePrompt=false,AddExtension=true,DefaultExt=".enfraw3"};
+                if(dialog.ShowDialog(this)!=true)return;path=dialog.FileName;
+            }
+            _connecting=true;_start.IsEnabled=false;_status.Text="Warming up and measuring two isolated stages, then preparing ENF2 session…";
+            try
+            {
+                _session=await Task.Run(()=>Create(tcp,address,port,rate,width,path));
+                _stop.IsEnabled=true;_timer.Start();
+            }
+            catch(Exception ex) { _status.Text="Start failed: "+ex.Message;_start.IsEnabled=true; }
+            finally {_connecting=false;}
+            if(_closeRequested)await StopAndMaybeClose();
+        }
+        private async void OnStop(object sender,RoutedEventArgs e) {await StopAndMaybeClose();}
+        private async Task StopAndMaybeClose()
+        {
+            if(_stopping || _connecting)return;
+            _timer.Stop();_stopping=true;_stop.IsEnabled=false;_start.IsEnabled=false;
+            Session s=_session;bool stopped=s==null,drained=false;string failure=null;
+            if(s!=null)
+            {
+                try
+                {
+                    var outcome=await Task.Run(delegate {
+                        bool ok=s.Acquisition.StopAndDrain(5000);
+                        bool safe=ok || s.Acquisition.Abort(5000);
+                        string error=null;
+                        if(safe) {
+                            try {if(ok)s.Acquisition.FinishRecorders();}
+                            catch(Exception ex) {error=ex.Message;}
+                            finally {
+                                try {s.Acquisition.Dispose();} catch(Exception ex) {if(error==null)error=ex.Message;}
+                                if(s.Synthetic!=null)s.Synthetic.Dispose();if(s.File!=null)s.File.Dispose();
+                            }
+                        }
+                        return Tuple.Create(safe,ok,error);
+                    });
+                    stopped=outcome.Item1;drained=outcome.Item2;failure=outcome.Item3;
+                }
+                catch(Exception ex) {failure=ex.Message;}
+            }
+            if(stopped)_session=null;
+            _status.Text=stopped ? (drained ? "Stopped and drained; source tail remains unverified." : "Stopped; recording, if enabled, is incomplete or aborted.")
+                : "Could not stop safely; session remains alive. Unblock its I/O and retry.";
+            if(failure!=null)_status.Text+=" "+failure;
+            _stopping=false;_stop.IsEnabled=!stopped;_start.IsEnabled=stopped;
+            if(_closeRequested && stopped){_allowClose=true;Close();}
+        }
+        private void OnClosing(object sender,CancelEventArgs e)
+        {
+            if(_allowClose || (_session==null && !_connecting && !_stopping))return;
+            e.Cancel=true;_closeRequested=true;_timer.Stop();
+            if(!_connecting && !_stopping) _=StopAndMaybeClose();
+        }
+        private async void OnTick(object sender,EventArgs e)
+        {
+            Session s=_session;if(s==null || _rendering || _stopping)return;
+            _rendering=true;bool fftEnabled=_fftEnable.IsChecked==true;
+            try
+            {
+                var result=await Task.Run(delegate {
+                    FrameV2 f;ulong firstSeq,first,end;
+                    // Bound the visible history to 0.5 s and retained slots.
+                    ulong window=Math.Max(1UL,Math.Min((ulong)int.MaxValue,s.Acquisition.Descriptor.Request.RateNumerator/2));
+                    if(!s.Reduced.TryGetLatestWindow(window,out f,out firstSeq,out first,out end))return new FrameResult();
+                    bool ok=s.Reduced.TryBuild(s.Display,firstSeq,f.Sequence,first,end,Pixels);
+                    RawDisplayMeasurementV2 m0=default(RawDisplayMeasurementV2),m1=default(RawDisplayMeasurementV2);
+                    ok=ok && RawDisplayMeasurementsV2.TrySummarize(s.Display,0,out m0) && RawDisplayMeasurementsV2.TrySummarize(s.Display,1,out m1);
+                    int peak=0;double peakHz=double.NaN,peakCodes=double.NaN;
+                    bool fftOk=fftEnabled && end>=s.Acquisition.Descriptor.FirstSample && end-s.Acquisition.Descriptor.FirstSample>=1024 &&
+                        s.Samples.TryRead(firstSeq,f.Sequence,end-1024,end) && s.Fft.TryAnalyze(s.Samples,0,out peak,out peakHz);
+                    if(fftOk)peakCodes=s.Fft.Magnitudes[peak];
+                    return new FrameResult {Ok=ok,Frame=f,First=first,End=end,Ch0=m0,Ch1=m1,FftOk=fftOk,PeakHz=peakHz,PeakCodes=peakCodes,
+                        Spectrum=fftOk?s.Fft.Magnitudes:null,BinHz=(double)s.Acquisition.Descriptor.Request.RateNumerator/(s.Acquisition.Descriptor.Request.RateDenominator*1024.0)};
+                });
+                if(_session!=s || _stopping || _closeRequested)return;
+                if(result.Ok)
+                {
+                    var f=result.Frame;
+                    double divisor=s.Width==1 ? 32.0 : 8192.0;
+                    if(_chart.TryApplyRawDisplayFrame(s.Display,new[]{0,1},new[]{1.0,1.0},new[]{0.0,0.0},new[]{divisor,divisor},new[]{0.0,0.0},result.First,0,(double)f.RateDenominator/f.RateNumerator))
+                        _chart.SetXRange(0,(double)(result.End-result.First)*f.RateDenominator/f.RateNumerator);
+                }
+                // The analyzer's array is worker-owned and reused; the chart retains
+                // this separate UI-owned array after SetLineData returns.
+                if(fftEnabled && result.FftOk)
+                {
+                    Array.Copy(result.Spectrum,_fftPlot,_fftPlot.Length);
+                    _fftChart.SetLineData(0,_fftPlot,1.0/result.BinHz,_fftPlot.Length);
+                }
+                else _fftChart.ClearLine(0);
+                string error=s.Acquisition.Failure!=null ? " · ingest error: "+s.Acquisition.Failure.Message : "";
+                if(s.ReducerWorker.Failure!=null)error+=" · reducer error: "+s.ReducerWorker.Failure.Message;
+                if(s.Recorder!=null && s.Recorder.Failure!=null)error+=" · recorder error: "+s.Recorder.Failure.Message;
+                RawLedgerSnapshotV2 ledger;string ledgerText=s.Acquisition.LiveLedger.TryRead(out ledger)
+                    ? " · ingested data "+ledger.Data+" · observed G gaps "+(ledger.ImplicitGap+ledger.ExplicitGap)+" · missing seq "+ledger.MissingSequences+" · observed grid conserved "+(ledger.GridConserved?"yes":"NO")
+                    : " · ledger snapshot busy";
+                _status.Text="EXPERIMENTAL · "+s.Acquisition.State+ledgerText+" · produced unknown · reduced frames "+s.Reduced.ReducedFrames+
+                    " · reducer unavailable grid samples "+s.Reduced.UnavailableGridSamples+" · store evictions "+s.Acquisition.Store.EvictedSegments+
+                    (s.Recorder!=null ? " · record data dropped "+s.Recorder.DroppedDataSamples+" · record gap dropped "+s.Recorder.DroppedGapSamples+" · record unavailable "+s.Recorder.UnavailableSamples : " · recording off")+
+                    " · source tail unverified · raw codes / "+(s.Width==1?"32":"8192")+
+                    (result.Ok ? string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                        " · visible CH0 mean {0:F2}, RMS {1:F2}, pk-pk {2}, missing {3}; CH1 mean {4:F2}, RMS {5:F2}, pk-pk {6}, missing {7}",
+                        result.Ch0.Mean,result.Ch0.Rms,result.Ch0.Count==0 ? 0 : result.Ch0.Max-result.Ch0.Min,result.Ch0.Missing,
+                        result.Ch1.Mean,result.Ch1.Rms,result.Ch1.Count==0 ? 0 : result.Ch1.Max-result.Ch1.Min,result.Ch1.Missing) : "")+
+                    (fftEnabled ? (result.FftOk ? (double.IsNaN(result.PeakHz) ? " · FFT CH0: no non-DC peak" : string.Format(System.Globalization.CultureInfo.InvariantCulture," · FFT CH0 peak {0:F2} Hz, {1:F2} raw-code amplitude (rectangular)",result.PeakHz,result.PeakCodes)) : " · FFT unavailable: insufficient/evicted/gapped window") : " · FFT off")+
+                    error+"\n"+s.Capacity;
+            }
+            catch(Exception ex) {if(_session==s)_status.Text="Display failed: "+ex.Message;}
+            finally {_rendering=false;}
+        }
+    }
+}

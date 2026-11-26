@@ -13,6 +13,14 @@ namespace Enf.OcsFFT.Charting
 {
     public static class ChartingBoot
     {
+        private static readonly LazyChartInitialization _lazy = new LazyChartInitialization();
+
+        /// <summary>Called by the App at startup; does not initialize SciChart.</summary>
+        public static void ConfigureLazyInitialization(Action bootstrap) { _lazy.Configure(bootstrap); }
+        /// <summary>Must precede InitializeComponent for any SciChart surface.</summary>
+        public static void EnsureInitialized() { _lazy.EnsureInitialized(); }
+        public static bool IsInitialized { get { return _lazy.IsInitialized; } }
+
         private static bool _applied;
         private static bool _rendererConfigured;
         private static bool _softwareRender;

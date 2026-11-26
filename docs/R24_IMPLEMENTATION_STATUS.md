@@ -25,7 +25,7 @@ implemented and tested; it is not an acceptance certificate.
   wire ledger and store; if a target slot is pinned it retains one frame and
   refuses to read another until the caller retries. This is not a guarantee
   that an external producer cannot overflow upstream. Raw bytes are copied
-  into fixed-size slots; there is no transport-to-segment zero-copy yet.
+  into fixed-size slots on that path; the later direct stream path is described below.
 - A frame-local 64-sample integer reducer reusing the existing AVX2 kernels
   with scalar fallback and partial-tail handling. A cursor primitive advances
   all channels together and reports unavailable grid ranges, without claiming
@@ -42,12 +42,12 @@ uses compatibility consumers, legacy rings/pump and old ENFS/UDP. The new
 code is not selected by it. G0 is only as trustworthy as its eventual producer;
 exact physical ADC G, independent clock handling, rate epoch time anchors,
 terminal witness and device overload accounting still need design and actual
-board validation. TCP session negotiation, reconnect, STOP and backpressure are
+board validation. A deployed TCP session, reconnect, STOP and end-to-end backpressure are
 not implemented. No DMA or SDRAM ownership changed; Channel0 is reserved by
 the owner and other channels cannot be assumed free. There is no deployed
 zero-copy firmware path, ENFDEEP3, a zero-copy producer-to-pool adapter,
-multicore multilevel reducer, cursor consumer migration, application capacity
-benchmark, or SciChart startup change in this increment. None of R24's end-to-end acceptance gates
+multicore multilevel reducer, cursor consumer migration or application capacity
+benchmark. The SciChart startup change described below is not Windows-validated. None of R24's end-to-end acceptance gates
 has passed and no GS/s performance or losslessness is claimed.
 
 ## Engineering constraints and corrections to R24
@@ -83,3 +83,178 @@ Continue implementation without asking the owner to perform incremental
 hardware tests as a substitute for completing the architecture. Full validation
 will still require actual target Windows machines, real board, transport and
 recording devices after implementation, with explicit consent for recording.
+
+## SciChart startup
+
+Application composition now registers a deferred bootstrap with a snapshot of
+restart-bound renderer settings; each of the six SciChart XAML view constructors
+runs it before constructing its first surface. Native-only Scope no longer
+intentionally invokes SciChart GPU/licence APIs on startup. The license dialog
+now reports the deferred state. Portable bootstrap concurrency tests 7/0 and
+static constructor-wiring checks pass, but this has not been built or exercised
+on Windows, and first use of a SciChart view may still block its UI thread.
+
+## Subsequent isolated prototypes (not production integration)
+
+- The raw store has a stream-reader path which reads a validated frame body
+  directly into a native segment, with pinned-slot backpressure and transactional
+  ledger update. A particular Stream or networking stack may still copy. A
+  truncated overwrite invalidates the old slot rather than publishing partial
+  data. The bounded synthetic counter source tests channel alignment and 8/16
+  bit decoding, not physical source timing or sustained ingest throughput.
+- A frame-local radix-16 envelope index supports exact range queries and pixel
+  min/max/moments. An independent consumer cache can aggregate exact windows
+  over bounded retained segments, rejecting holes, eviction and explicit gaps;
+  2,500 randomized cross-segment queries matched raw scalar folds. It is
+  on-demand, not an always-on parallel reducer, and has no production display
+  integration or cross-segment persistent store pyramid.
+- Experimental EN2N host/C negotiation codecs, a TCP client wrapper and a
+  synthetic loopback peer agree on framing, identity, width, maximum frame
+  size, rate and initial position. This is not a firmware TCP listener or
+  application integration; no existing board accepts the handshake.
+- A portable sender prototype holds encoded headers and borrows planar buffers
+  until every submitted byte is acknowledged, handling partial writes, bounded
+  queue pressure, explicit grid gaps and quiescent cancellation. Its contract
+  requires single-thread ownership, stable source buffers and a transport
+  adapter that enforces those lifetimes. It is **not an lwIP/TCP integration**;
+  TCP acknowledgement also does not prove application processing or ADC
+  production. No sender can use it safely without proving the stage buffer and
+  network-stack ownership and cache-coherency rules.
+- An isolated opt-in raw recorder and bounded reader accept only a caller-opened
+  stream. They persist raw ENF2 and separate loss categories, reject truncation
+  and keep a slow recorder independent from a synthetic display consumer. They
+  are not wired to the app and have no encryption, reliable source witness or
+  sustained disk benchmark; no user file is created by the tests.
+- Optional MDMA staging now requires explicit mapping of all three handles and
+  rejects Channel0, duplicate handles and aliased peripherals before installing
+  callbacks. Channel0 remains reserved. Other channels require independently
+  verified ownership; fake-HAL tests do not establish it on a board.
+- Current Linux-only isolated probes: frame/continuity/store/direct stream and
+  cross-language fake-transport stream 135/0; 26 C# mutants rejected; portable
+  sender ASan/UBSan 22/0 and six mutants rejected; fake MDMA 79/79 and twelve
+  mutants rejected. The C# probe uses CoreCLR 3.1 test shims, not the product's
+  .NET 10/WPF build. These are synthetic correctness checks, not throughput,
+  Windows, firmware integration or physical validation.
+
+The current product is **not** an R24 implementation: negotiation, actual TCP
+board/host path, trustworthy terminal witness, cross-segment consumption,
+measurement/phase/rendering, optional raw recorder integration, capacity/warmup,
+legacy removal and complete end-to-end verification remain open. No test above
+changes that status.
+
+## Additional isolated host components — still not a product path
+
+- `RawAcquisitionSessionV2` composes a native store, an ordered synthetic or
+  negotiated TCP source, independent bounded consumers and optional recorder.
+  Stop/drain never asserts a physical terminal witness; a pending frame, pump
+  failure or consumer failure prevents successful drain. An explicit abort
+  leaves the recorder without a valid footer. Stop/dispose may block on a
+  callback or I/O and belong off the UI thread. No production Scope code uses
+  this composition, and firmware does not implement the TCP negotiation.
+- `RawDisplayFrameV2` builds synchronized multi-channel pixel statistics from
+  retained frames and marks unavailable ranges. The native chart has a V2
+  envelope handoff and avoids connecting through partial gap buckets. These
+  handoff APIs are **not** connected to the scope acquisition/render loop;
+  view-frame copying and on-demand indexes are not the requested permanently
+  reduced parallel pyramid. Its borrowed mutable arrays require single-owner
+  synchronization. Native chart probes use extracted methods and fake WPF, not
+  a WPF build or live rendering.
+- `DatagramFrameSourceV2` and `UdpDatagramReceiverV2` are optional bounded
+  reorder/peer-filter prototypes, not a board protocol, reliable transport or
+  substitute for the requested TCP production migration. UDP source addresses
+  are not authentication; an external repair callback has no firmware peer.
+- `RawCapacityBenchmarkV2` measures independent hot store and reducer stages
+  on request, with warmup and no files. It explicitly reports display, disk,
+  transport, end-to-end capacity and overall acceptance as unknown. It cannot
+  establish the R24 1.5x requirement or synthetic 10 GS/s end-to-end result.
+- Latest Linux synthetic probe: 149/0 on CoreCLR 3.1; 30 mutated contracts
+  rejected, native gap and native raw handoff probes pass with fake WPF.
+  These checks do not establish a .NET 10/WPF build, deployed firmware, board
+  timing, source completeness, or an end-to-end capacity result.
+
+**SciChart remains in the solution and build output.** The earlier deferred
+bootstrap does not satisfy the owner's subsequent instruction to remove its use.
+The project still needs a full migration of all relevant chart views away from
+SciChart, as well as actual application and firmware integration, legacy-path
+retirement, producer-side loss accounting and all other R24 acceptance work.
+
+## Experimental native ENF2 viewer and reduced store (latest increment)
+
+An **additional experimental** `ENF2 raw scope` menu item now composes the V2
+host code into a separate WPF window. It offers a paced synthetic counter and a
+negotiated EN2N/TCP input, feeds bounded native segments, an independent
+sequential reducer, a retained frame-local 64/16 pyramid and the project's
+`NativeScopeChart`. Pixel buckets and raw mean/RMS/min/max use synchronized
+channel boundaries and mark missing data; both signed int8 and int16 may be
+selected. Values are raw codes, not calibrated volts. The view displays up to 0.5 seconds of retained reduced frames, not the full
+product's navigation/analysis/trigger feature set. A coherent published-frame ledger is
+shown; source-produced count and source tail remain unknown. Recording requires
+an explicit checkbox and user-selected **new** file; nothing is archived by
+default. A bounded two-stage hot microbenchmark runs only when starting this
+experimental view, and explicitly labels unmeasured stages/overall capacity as
+unknown. It is not the mandated complete application-start benchmark.
+
+This **does not replace** the existing Scope path, migrate its consumers, remove
+SciChart from the solution, or make the board speak EN2N. The old product path
+is still present; the requested single-path transition is incomplete. The
+reducer is one detached worker with an extra bounded raw copy and a consumer
+lock, not the requested multi-core zero-copy pyramid. Its consumer can fall
+behind and report unavailable samples. No ENFRAW3 encryption/checksum, rate
+changes across a view, production START/STOP terminal protocol or physical
+producer accounting are provided. The native WPF window has not been built or
+run on Windows.
+
+A portable firmware session state machine now connects the negotiation codec to
+bounded scatter/gather TX and accounts ACKs spanning response and frame bytes.
+It explicitly requires external capability checks, true G, a transport and
+quiescence proof. **It is not an lwIP listener, ADC adapter, START/STOP handler
+or board integration**, and cannot safely be connected to existing stage memory
+without demonstrating source/network/DMA ownership and cache coherency. MDMA
+Channel0 remains reserved.
+
+Latest checks: Linux CoreCLR 3.1 V2 synthetic/loopback and C interoperability
+164/0, with 34 C# mutation controls rejected; portable C negotiated session
+21/0 under ASan/UBSan and five session mutants rejected; existing C firmware
+host 817/817 (normal and sanitizer), FFTA 205/205 and 208/208, port 380/380,
+MDMA fake HAL 79/79 (normal and sanitizer) plus 12 mutants. The extracted
+native-chart method probes and experimental view with fake WPF passed; the
+existing planar direct-chart harness also passed against a cached Core build
+(not the current .NET 10 product). None
+establishes the .NET 10/WPF build, real TCP firmware, hardware correctness,
+lossless operation or R24 performance gates.
+
+### Additional bounded FFT and raw-lwIP experiment
+
+`RawSampleWindowV2` copies only explicitly selected planar channels into a
+fixed-size per-consumer buffer, pinning one retained segment at a time. It
+fails closed on gaps, missing/evicted/busy segments or changed session format;
+it does not zero-fill. `RawFftAnalyzerV2` runs the existing radix-2 real FFT
+on that contiguous raw window, with a rectangular window and one-sided
+peak-amplitude normalization. The experimental ENF2 window has an opt-in
+1024-sample CH0 spectrum in `NativeFftChart`, computed off the UI thread;
+its graph owns a separate 513-double buffer. The result is in raw codes, not
+calibrated voltage, and the frequency axis assumes the negotiated rate. No
+averaging, spectral window selection, calibrated measurements, navigation,
+XY/trigger pipeline or performance guarantee is implied.
+
+`enf_frame_v2_lwip` is an **optional** raw-lwIP established-PCB adapter. It
+accumulates the bounded EN2N request and uses capability and ownership hooks
+provided by the embedding board application. Its queued sample planes and
+frame headers are passed without the TCP copy flag. TCP ACK does not prove
+that Ethernet DMA has finished: every ACKed frame, including its header slot,
+remains retained until the board's `can_release` hook proves its DMA references
+are gone. On abort/error, `Finalize` requires the owner to establish transport
+and all relevant DMA quiescence before releasing anything. All API calls and
+callbacks require serialization on the lwIP core thread. Buffer visibility,
+cache maintenance, valid DMA-capable memory, the mapping from DMA completion
+to frames, capability validation, listener creation and the ADC/MDMA stream
+are the embedding application's responsibilities. If that proof cannot be
+implemented, the adapter cannot safely be deployed. No board wiring or MDMA
+channel allocation was inferred or changed.
+
+Fake-lwIP tests exercise fragmented/chained requests, ACK/backpressure, DMA
+ownership, abort, asynchronous errors and quiesced cleanup; a C-produced fake
+wire fixture is decoded by the C# probe. The adapter was also syntax-checked
+against upstream lwIP 2.1.3 headers with a minimal host `lwipopts.h`, not built
+with the board's actual Cube configuration or Ethernet driver. These checks
+are not evidence of real DMA coherency, losslessness or end-to-end capacity.

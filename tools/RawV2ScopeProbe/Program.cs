@@ -1,0 +1,40 @@
+using System;
+using System.Reflection;
+using System.Threading;
+using Enf.OcsFFT.Core.Acquisition.V2;
+using Enf.OcsFFT.App.Views;
+using Enf.OcsFFT.App.Controls;
+static class Program
+{
+    static bool Exercise(byte width)
+    {
+        var create=typeof(RawV2ScopeWindow).GetMethod("Create",BindingFlags.NonPublic|BindingFlags.Static);
+        object state=create.Invoke(null,new object[]{false,null,0,100000UL,width,null});
+        var type=state.GetType();
+        var acq=(RawAcquisitionSessionV2)type.GetField("Acquisition").GetValue(state);
+        var reduced=(RawReducedStoreV2)type.GetField("Reduced").GetValue(state);
+        var display=(RawReducedDisplayV2)type.GetField("Display").GetValue(state);
+        var synth=(PacedSyntheticFrameSourceV2)type.GetField("Synthetic").GetValue(state);
+        bool ready=SpinWait.SpinUntil(()=>reduced.ReducedFrames>=2,3000);FrameV2 f;
+        bool built=ready && reduced.TryGetLatest(out f) && f.BytesPerSample==width && reduced.TryBuild(display,f.Sequence,f.Sequence,f.FirstSample,f.FirstSample+f.Count,800) && display.Count==800;
+        var window=new RawV2ScopeWindow();var flags=BindingFlags.NonPublic|BindingFlags.Instance;
+        typeof(RawV2ScopeWindow).GetField("_session",flags).SetValue(window,state);
+        ((System.Windows.Controls.CheckBox)typeof(RawV2ScopeWindow).GetField("_fftEnable",flags).GetValue(window)).IsChecked=true;
+        var chart=(NativeScopeChart)typeof(RawV2ScopeWindow).GetField("_chart",flags).GetValue(window);
+        typeof(RawV2ScopeWindow).GetMethod("OnTick",flags).Invoke(window,new object[]{null,EventArgs.Empty});
+        bool painted=SpinWait.SpinUntil(()=>Volatile.Read(ref chart.ApplyCalls)>0,3000) && chart.LastCount>0 && chart.LastDiv==(width==1?32.0:8192.0);
+        bool renderFinished=SpinWait.SpinUntil(()=>!(bool)typeof(RawV2ScopeWindow).GetField("_rendering",flags).GetValue(window),3000);
+        var text=(System.Windows.Controls.TextBlock)typeof(RawV2ScopeWindow).GetField("_status",flags).GetValue(window);
+        var fftChart=(NativeFftChart)typeof(RawV2ScopeWindow).GetField("_fftChart",flags).GetValue(window);
+        bool fftVisible=text.Text.Contains("FFT CH0 peak") && fftChart.SetCalls>0 && fftChart.LastData.Length==513;
+        typeof(RawV2ScopeWindow).GetField("_session",flags).SetValue(window,null);
+        bool stopped=acq.StopAndDrain(3000);acq.Dispose();synth.Dispose();
+        return built && painted && renderFinished && fftVisible && stopped && reduced.UnavailableGridSamples==0;
+    }
+    static int Main()
+    {
+        bool eight=Exercise(1),sixteen=Exercise(2);
+        Console.WriteLine((eight&&sixteen?"PASS":"FAIL")+" actual scope composition int8/int16 synthetic → store → reducer → pixel output (fake WPF, no files)");
+        return eight&&sixteen?0:1;
+    }
+}

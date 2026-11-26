@@ -25,7 +25,7 @@ namespace Enf.OcsFFT.App.Dialogs
         {
             string key = SciChartRuntimeLicense.ResolvedKey ?? SciChartRuntimeLicense.Key;
             string source = SciChartRuntimeLicense.ResolvedSource
-                ?? "embedded constant (not yet resolved — unexpected after startup)";
+                ?? "embedded constant (not resolved until a SciChart view opens)";
 
             StringBuilder sb = new StringBuilder();
             sb.AppendLine("Runtime key in use");
@@ -52,7 +52,7 @@ namespace Enf.OcsFFT.App.Dialogs
             }
             else
             {
-                sb.AppendLine("Not applied yet (unexpected — the app applies the key at startup).");
+                sb.AppendLine("Not applied yet: SciChart initialization is deferred until its first view opens.");
             }
             sb.AppendLine();
             sb.AppendLine("Swapping the key without a rebuild");
@@ -63,7 +63,7 @@ namespace Enf.OcsFFT.App.Dialogs
             sb.AppendLine("  2. <repo>\\libs\\SciChart\\RuntimeLicense.txt        (development checkout)");
             sb.AppendLine("A wrapped or partial file is rejected with a log warning and the");
             sb.AppendLine("next candidate is used instead. The log (Tools → Open logs folder)");
-            sb.AppendLine("records the chosen source and SHA-256 on every start.");
+            sb.AppendLine("records the chosen source and SHA-256 when SciChart is first initialized.");
             return sb.ToString();
         }
 

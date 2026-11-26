@@ -41,6 +41,7 @@ namespace Enf.OcsFFT.Charting.Views
 
         public XyTraceChart()
         {
+            Enf.OcsFFT.Charting.ChartingBoot.EnsureInitialized();
             InitializeComponent();
 
             var xa = (NumericAxis)Chart.XAxis;

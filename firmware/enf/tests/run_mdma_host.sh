@@ -7,7 +7,8 @@ set -eu
 cd "$(dirname "$0")"
 mkdir -p build
 CC="${CC:-cc}"
-common='-std=c99 -Wall -Wextra -Werror -fno-pie -no-pie -ffunction-sections -fdata-sections -Wl,--gc-sections -DENF_ADC_STAGE_USE_MDMA -DENF_TEST_DWT_AUTO -Istubs -I.. -I../../../libs/FFT_lib/include'
+mapping='-DENF_ADC_MDMA_HANDLE_CH1=fake_stage_handle1 -DENF_ADC_MDMA_HANDLE_CH2=fake_stage_handle2 -DENF_ADC_MDMA_HANDLE_CH3=fake_stage_handle3'
+common="-std=c99 -Wall -Wextra -Werror -fno-pie -no-pie -ffunction-sections -fdata-sections -Wl,--gc-sections -DENF_ADC_STAGE_USE_MDMA -DENF_TEST_DWT_AUTO $mapping -Istubs -I.. -I../../../libs/FFT_lib/include"
 # Intentional word splitting for compiler flags.
 # shellcheck disable=SC2086
 "$CC" $common -O2 test_mdma_host.c stubs/stub_impl.c ../enf_prof.c -lm -o build/test_mdma_host
@@ -17,6 +18,17 @@ common='-std=c99 -Wall -Wextra -Werror -fno-pie -no-pie -ffunction-sections -fda
 "$CC" $common -O1 -g -fsanitize=address,undefined test_mdma_host.c stubs/stub_impl.c ../enf_prof.c -lm -o build/test_mdma_host_asan
 ./build/test_mdma_host_asan
 # The optional profile-off variant must compile too.
-"$CC" -std=c99 -Wall -Wextra -Werror -O2 -DENF_ADC_STAGE_USE_MDMA -DENF_PROF_DISABLE \
+# shellcheck disable=SC2086
+"$CC" -std=c99 -Wall -Wextra -Werror -O2 -DENF_ADC_STAGE_USE_MDMA -DENF_PROF_DISABLE $mapping \
     -Istubs -I.. -I../../../libs/FFT_lib/include -c ../enf_stm32_port.c -o build/test_mdma_profile_off.o
+# Missing ownership mapping must fail at compile time (rather than falling
+# back to the owner's Channel0). Compiled-out default must still compile.
+if "$CC" -std=c99 -O2 -DENF_ADC_STAGE_USE_MDMA -Istubs -I.. -I../../../libs/FFT_lib/include \
+    -c ../enf_stm32_port.c -o build/test_mdma_missing_map.o 2>build/test_mdma_missing_map.log; then
+    echo 'FAIL MDMA enabled with no explicit ownership mapping'; exit 1
+fi
+grep -q 'ADC stage MDMA requires three explicit' build/test_mdma_missing_map.log
+"$CC" -std=c99 -Wall -Wextra -Werror -O2 -Istubs -I.. -I../../../libs/FFT_lib/include \
+    -c ../enf_stm32_port.c -o build/test_mdma_compiled_out.o
+echo 'MDMA compiled-out works; missing explicit mapping rejected'
 echo 'MDMA enabled / profiler disabled: port compile OK (fake HAL)'

@@ -1,0 +1,65 @@
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+namespace System.Windows
+{
+    public class RoutedEventArgs : EventArgs {}
+    public enum VerticalAlignment { Center }
+    public struct Thickness { public Thickness(double all){} public Thickness(double l,double t,double r,double b){} }
+    public class Window
+    {
+        public string Title;public double Width,Height,MinWidth,MinHeight;public object Content;public Window Owner;
+        public event CancelEventHandler Closing;public void Close(){if(Closing!=null)Closing(this,new CancelEventArgs());}public void Show(){}
+    }
+}
+namespace System.Windows.Media { }
+namespace System.Windows.Controls
+{
+    using System.Windows;
+    public class UIElementCollection:List<object>{}
+    public enum Dock { Top,Bottom }
+    public class DockPanel {public Thickness Margin;public UIElementCollection Children=new UIElementCollection();public static void SetDock(object o,Dock d){}}
+    public class WrapPanel {public Thickness Margin;public UIElementCollection Children=new UIElementCollection();}
+    public class ComboBox {public List<object> Items=new List<object>();public int SelectedIndex;public double Width;}
+    public class TextBox {public string Text;public double Width;}
+    public class CheckBox {public object Content;public VerticalAlignment VerticalAlignment;public bool? IsChecked;}
+    public class Button {public object Content;public Thickness Margin,Padding;public bool IsEnabled;public event EventHandler<RoutedEventArgs> Click;}
+    public enum TextWrapping { Wrap }
+    public class TextBlock {public string Text;public Thickness Margin;public TextWrapping TextWrapping;public VerticalAlignment VerticalAlignment;}
+}
+namespace System.Windows.Threading
+{
+    public class DispatcherTimer {public TimeSpan Interval;public event EventHandler Tick;public void Start(){}public void Stop(){}}
+}
+namespace Microsoft.Win32
+{
+    public class SaveFileDialog {public string Title,Filter,DefaultExt,FileName;public bool OverwritePrompt,AddExtension;public bool? ShowDialog(System.Windows.Window owner){return false;}}
+}
+namespace Enf.OcsFFT.App.Controls
+{
+    using Enf.OcsFFT.Core.Acquisition.V2;
+    public sealed class NativeScopeChart
+    {
+        public const int LineCount=7;
+        public int ApplyCalls;public int LastCount;public double LastDiv;
+        public void SetYRange(double a,double b){}public void SetXRange(double a,double b){}
+        public void SetLineStroke(int line,byte r,byte g,byte b,double thickness,double[] dash){}
+        public void SetLineVisible(int line,bool visible){}
+        public bool TryApplyRawDisplayFrame(IRawDisplayFrameV2 frame,int[] lines,double[] slope,double[] offset,double[] div,double[] pos,ulong anchor,double time,double dt)
+        {LastCount=frame.Count;LastDiv=div[0];System.Threading.Interlocked.Increment(ref ApplyCalls);return true;}
+    }
+}
+
+namespace Enf.OcsFFT.Charting.Views { public enum AxisTickStyle { Plain, Si } }
+namespace Enf.OcsFFT.App.Controls
+{
+    public sealed class NativeFftChart
+    {
+        public double Height;public int SetCalls;public double[] LastData;
+        public void SetLineStroke(int line,byte r,byte g,byte b,double thickness,double[] dash){}
+        public void SetAxisStyle(string x,string y,Enf.OcsFFT.Charting.Views.AxisTickStyle a,Enf.OcsFFT.Charting.Views.AxisTickStyle b){}
+        public void SetAxisAutoRange(bool x,bool y){}
+        public void SetLineData(int line,double[] data,double sampleRate,int maxPoints){LastData=data;System.Threading.Interlocked.Increment(ref SetCalls);}
+        public void ClearLine(int line){LastData=null;}
+    }
+}

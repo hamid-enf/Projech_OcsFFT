@@ -25,13 +25,39 @@ mutants = [
     ('accept nonzero reserved', 'FrameV2.cs', 'BinaryPrimitives.ReadUInt32LittleEndian(data.Slice(68, 4)) != 0 ||', 'false ||'),
     ('accept G overflow', 'FrameV2.cs', 'first > ulong.MaxValue - count', 'false'),
     ('ignore overlapping G', 'FrameContinuityV2.cs', 'frame.FirstSample < _nextSample ||', 'false ||'),
-    ('ignore rate change', 'FrameContinuityV2.cs', 'frame.RateNumerator != _rateNum || frame.RateDenominator != _rateDen', 'false'),
+    ('ignore rate change', 'FrameContinuityV2.cs', 'if (frame.RateNumerator != _rateNum || frame.RateDenominator != _rateDen) return false;', 'if (false) return false;'),
+    ('ignore negotiated initial rate', 'FrameContinuityV2.cs', 'if (_firstMustMatchRate && (frame.RateEpoch != _rateEpoch || frame.RateNumerator != _rateNum || frame.RateDenominator != _rateDen)) return false;', 'if (false) return false;'),
+    ('accept mismatched negotiated frame size', 'FrameNegotiationV2.cs', 'BinaryPrimitives.ReadUInt32LittleEndian(p.Slice(12))!=request.MaxFrameBytes ||', 'false ||'),
+    ('accept negotiation reserved fields', 'FrameNegotiationV2.cs', 'BinaryPrimitives.ReadUInt64LittleEndian(p.Slice(64))!=0 ||', 'false ||'),
+    ('ignore negotiated maximum on ingest', 'DirectFrameStreamPipelineV2.cs', 'max=Math.Min(max,_maxFrameBytes);', 'max=max;'),
     ('EOF falsely means finished', 'FrameContinuityV2.cs', 'public bool Finished { get { return _finished; } }', 'public bool Finished { get { return true; } }'),
     ('reuse a pinned slot', 'RawSegmentStoreV2.cs', 'Interlocked.CompareExchange(ref slot.State, -1, 0) != 0', 'false'),
     ('return wrong retained sequence', 'RawSegmentStoreV2.cs', '!slot.Valid || slot.Frame.Sequence != sequence', '!slot.Valid'),
     ('lose partial-block squares', 'RawBlockReducerV2.cs', 'squares+=(ulong)((long)value*value)', 'squares+=0'),
     ('lose cursor unavailable accounting', 'RawConsumerCursorV2.cs', 'UnavailableGridSamples+=unavailable;', 'UnavailableGridSamples+=0;'),
     ('pretend pinned frame published', 'RawFramePipelineV2.cs', 'if (result == SegmentPublishResult.Pinned) return RawPipelineStepV2.Backpressured;', 'if (result == SegmentPublishResult.Pinned) return RawPipelineStepV2.Published;'),
+    ('ignore direct stream ledger', 'RawSegmentStoreV2.cs', 'if(!ledger.TryAccept(frame,out continuity))', 'if(false && !ledger.TryAccept(frame,out continuity))'),
+    ('omit parent sum of squares', 'RawEnvelopeIndexV2.cs', 'a.SumSquares=checked(a.SumSquares+b.SumSquares);', 'a.SumSquares=0;'),
+    ('reverse negative-scale envelope incorrectly', 'RawPixelEnvelopeV2.cs', 'if(lo>hi) { double tmp=lo;lo=hi;hi=tmp; }', 'if(false) { double tmp=lo;lo=hi;hi=tmp; }'),
+    ('corrupt synthetic counter', 'SyntheticFrameSourceV2.cs', '0x9e3779b97f4a7c15UL', '0x9e3779b97f4a7c14UL'),
+    ('omit recorded data loss', 'RawRecorderV2.cs', '_pendingDroppedData=checked(_pendingDroppedData+frame.Count)', '_pendingDroppedData=checked(_pendingDroppedData+0)'),
+    ('omit recorded gap loss', 'RawRecorderV2.cs', '_pendingDroppedGap=checked(_pendingDroppedGap+frame.Count)', '_pendingDroppedGap=checked(_pendingDroppedGap+0)'),
+    ('ignore recording missing-range integrity', 'RawRecordingReaderV2.cs', 'lostData+lostGap+unknown!=end-start', 'false'),
+    ('accept truncated recorder footer', 'RawRecordingReaderV2.cs', 'if(n<=0) throw new EndOfStreamException("Truncated ENFRAW3 recording.");', 'if(n<=0) return;'),
+    ('reuse cross-segment cache for another channel', 'RawWindowQueryV2.cs', ' || entry.Channel!=_channel', ''),
+    ('omit cross-segment sum', 'RawWindowQueryV2.cs', '_aggregate.Sum=checked(_aggregate.Sum+block.Sum);', '_aggregate.Sum=0;'),
+    ('draw missing as complete', 'RawDisplayFrameV2.cs', 'return (ulong)Count<End-First;', 'return false;'),
+    ('ignore malformed datagrams', 'DatagramFrameSourceV2.cs', 'Interlocked.Increment(ref _invalid);continue;', 'continue;'),
+    ('skip datagram reorder', 'DatagramFrameSourceV2.cs', 'int index=Find(_next);', 'int index=Earliest();'),
+    ('hide truncated datagrams', 'DatagramFrameSourceV2.cs', 'Interlocked.Increment(ref _truncated); continue;', 'continue;'),
+    ('ignore source negotiated frame limit', 'OrderedFrameIngressV2.cs', 'frame.FrameBytes > _maxFrameBytes || ', ''),
+    ('omit reduced sum of squares', 'RawReducedStoreV2.cs', 'b.SumSquares=checked(b.SumSquares+s.SumSquares);', 'b.SumSquares=0;'),
+    ('omit live data accounting', 'RawLiveLedgerV2.cs', 'Volatile.Write(ref _data,ledger.DataSamples);', 'Volatile.Write(ref _data,0UL);'),
+    ('omit visible missing coverage', 'RawDisplayMeasurementsV2.cs', 'missing+=absent;', 'missing+=0;'),
+    ('allow raw gaps as sample data', 'RawSampleWindowV2.cs', 'frame.FirstSample>_next || frame.IsGap', 'frame.FirstSample>_next'),
+    ('reuse failed raw window', 'RawSampleWindowV2.cs', '_count=0;', '_count=_count;'),
+    ('decode int16 as int8', 'RawFftAnalyzerV2.cs', 'window.BytesPerSample==1 ?', 'true ?'),
+    ('omit FFT amplitude scaling', 'RawFftAnalyzerV2.cs', 'double scale=(k==0 || k==n/2)?1.0/n:2.0/n;', 'double scale=1.0;'),
 ]
 with tempfile.TemporaryDirectory(prefix='enf-v2-mutants-') as d:
     temp=Path(d)
@@ -46,7 +72,7 @@ with tempfile.TemporaryDirectory(prefix='enf-v2-mutants-') as d:
         exe=temp/'probe.dll'
         command=[str(a.dotnet),str(a.csc),'-nologo','-nostdlib+','-unsafe','-langversion:7.3','-target:exe','-out:'+str(exe)]
         command += ['-r:'+str(r) for r in refs if r.name != 'mscorlib.dll']
-        command += files+[str(probe),str(root/'tools/FrameV2Probe/NativeMemoryNet31Shim.cs.txt'),str(root/'tools/FrameV2Probe/PyramidDependenciesNet31Shim.cs.txt'),str(root/'OcsFFT_Solution/src/OcsFFT.Core/Acquisition/SimdEnvelopePyramid.cs')]
+        command += files+[str(probe),str(root/'tools/FrameV2Probe/NativeMemoryNet31Shim.cs.txt'),str(root/'tools/FrameV2Probe/PyramidDependenciesNet31Shim.cs.txt'),str(root/'OcsFFT_Solution/src/OcsFFT.Core/Acquisition/SimdEnvelopePyramid.cs'),str(root/'OcsFFT_Solution/src/OcsFFT.Core/Fft/FftEngine.cs')]
         subprocess.run(command,check=True,cwd=root,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
         (temp/'probe.runtimeconfig.json').write_text(json.dumps({'runtimeOptions':{'tfm':'netcoreapp3.1',
             'framework':{'name':'Microsoft.NETCore.App','version':'3.1.2'}}}))

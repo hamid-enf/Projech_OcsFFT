@@ -163,97 +163,24 @@ namespace Enf.OcsFFT.App
             Log.Info("OcsFFT starting. build " + Enf.OcsFFT.Core.BuildInfo.Id
                 + ". " + LicenseManager.Describe());   // R251i: the traceable build
 
-            // SciChart runtime licence (Phase 2+): must be applied before the
-            // first chart surface is created. The key is resolved from the
-            // override file (exe folder / repo libs folder) or the embedded
-            // authentic constant; the source and SHA-256 are logged so a key
-            // problem is always verifiable. Failure is non-fatal — charts
-            // then show the trial watermark and we record the reason.
-            string scichartKey = SciChartRuntimeLicense.Resolve();
-            Log.Info("SciChart runtime licence — " + SciChartRuntimeLicense.Describe());
-            if (!Enf.OcsFFT.Charting.ChartingBoot.ApplyRuntimeLicense(scichartKey))
-            {
-                Log.Warn("SciChart runtime licence could not be applied ("
-                    + Enf.OcsFFT.Charting.ChartingBoot.LastApplyError
-                    + ") — charts run with the trial watermark.");
-            }
+            // Defer SciChart and GPU initialization until a chart that
+            // actually uses it is constructed. Snapshot restart-bound settings
+            // now, preserving the existing "takes effect after restart" rule.
+            bool scSoftware = Config.Performance.SoftwareRender;
+            bool scFullscreenAa = Config.Performance.RenderFullscreenAa;
+            bool scSeriesAa = Config.Performance.RenderSeriesAa;
+            string scDirectX = Config.Performance.RenderDirectX;
+            bool scGpuWait = Config.Performance.RenderForceGpuWait;
+            double scFrameCap = Config.Performance.RenderMaxFps;
+            Enf.OcsFFT.Charting.ChartingBoot.ConfigureLazyInitialization(delegate {
+                InitializeSciChart(scSoftware,scFullscreenAa,scSeriesAa,scDirectX,scGpuWait,scFrameCap);
+            });
+            Log.Info("Host identity — " + Enf.OcsFFT.Core.HostIdentity.Describe());
+            Log.Info("SciChart initialization deferred until a SciChart view is opened.");
 
-            // R251g: the renderer A/B switch (config: Performance tab /
-            // software_render) — applied BEFORE the first chart surface
-            // exists. The board machine's iGPU (128 MB VRAM) is marginal
-            // (SciChart itself warns); if the census shows flat phase
-            // maxima while fps still dips, the frame time lives in the
-            // GPU/driver — and this switch is the one-run A/B that
-            // settles it.
-            if (!Enf.OcsFFT.Charting.ChartingBoot.ApplyRendererPreference(
-                    Config.Performance.SoftwareRender))
-            {
-                Log.Warn("SciChart software-render preference could not be applied ("
-                    + Enf.OcsFFT.Charting.ChartingBoot.LastRendererError + ").");
-            }
-            Log.Info("SciChart renderer — "
-                + Enf.OcsFFT.Charting.ChartingBoot.DescribeRenderer() + ".");
-            // R282at-B34 (the Claude report's D4 — adopted): the host and
-            // library identity, once, at startup — every crash log from now
-            // on names the machine AND the chart build it died on.
-            Log.Info("Host identity — " + Enf.OcsFFT.Core.HostIdentity.Describe()
-                + " · " + Enf.OcsFFT.Charting.ChartingBoot.DescribeLibraryVersions());
-            // R251n (the sharpness tax): the anti-aliasing switches — set
-            // BEFORE the engine tuning (the fullscreen shutoff rides the
-            // same restart) and before any chart is constructed (the
-            // series switch is applied at chart construction).
-            Enf.OcsFFT.Charting.ChartingBoot.FullscreenAa = Config.Performance.RenderFullscreenAa;
-            Enf.OcsFFT.Charting.ChartingBoot.SeriesAa = Config.Performance.RenderSeriesAa;
-            // R251k (the engine A/B): the backend choice rides the same
-            // startup — the R251-j census proved the stall is the chart
-            // draw (dmax up to 506 ms); the D3D9-vs-D3D11 A/B on the HD
-            // 530 is the next verdict, read back honestly below.
-            if (!Enf.OcsFFT.Charting.ChartingBoot.ApplyEngineTuning(
-                    Config.Performance.RenderDirectX,
-                    Config.Performance.RenderForceGpuWait))
-            {
-                Log.Warn("SciChart engine tuning could not be applied ("
-                    + Enf.OcsFFT.Charting.ChartingBoot.LastEngineError + ").");
-            }
-            Log.Info("SciChart engine backend — "
-                + Enf.OcsFFT.Charting.ChartingBoot.DescribeEngineBackend() + ".");
-            // R251m: the force-wait state, named in the log — the R251-l
-            // A/B pastes could not prove WHICH arm ran (backend and cap
-            // were logged, the wait was not); a verdict line must name
-            // its own state. The same config value ApplyEngineTuning
-            // just consumed, read back.
-            Log.Info("SciChart engine force-wait for GPU — "
-                + (Config.Performance.RenderForceGpuWait ? "on" : "off") + ".");
-            // R251n: the anti-aliasing verdict line — the engine's actual
-            // fullscreen mode (the public static probe, read back honestly)
-            // beside the series switch. The R251-m census showed the frame
-            // budget is GPU-side (chart visible 19-37 fps at dmax 8-12 ms,
-            // hidden 49-63) — MSAA on an HD 530 is the prime suspect.
-            Log.Info("SciChart anti-aliasing — fullscreen "
-                + Enf.OcsFFT.Charting.ChartingBoot.DescribeEngineAntiAliasing()
-                + " · series smoothing "
-                + (Config.Performance.RenderSeriesAa ? "on" : "off") + ".");
-            // R251l: the chart frame cap (per-machine; 0 = unlimited)
-            Enf.OcsFFT.Charting.ChartingBoot.FrameCap = Config.Performance.RenderMaxFps;
-            Log.Info("SciChart chart frame cap — "
-                + (Config.Performance.RenderMaxFps > 0
-                    ? Config.Performance.RenderMaxFps.ToString("0",
-                        System.Globalization.CultureInfo.InvariantCulture) + " FPS"
-                    : "unlimited") + ".");
-
-            // R251o (the warm start): the 1.6-3.2 s startup freeze is the
-            // FIRST chart surface's engine/shader init on the UI thread
-            // (present in every round's log since R251-j; the R251-n paste
-            // froze 2.7 s WITH the engine already restarted — the cost is
-            // per-SURFACE, not per-engine, so no pre-warm can remove it).
-            // WPF surface creation cannot leave the UI thread, but the
-            // freeze can stop LOOKING like a dead app: this splash is an
-            // OS-drawn bitmap (zero UI-thread dependency), on screen within
-            // milliseconds and VISIBLE through the whole freeze — loading,
-            // not hung. It fades once the real window is up; the freeze
-            // watchdog's lines stay honest either way (the freeze is real
-            // and keeps being reported — the splash only changes what the
-            // USER sees during it).
+            // Keep the startup splash for the main window. SciChart is now
+            // initialized only when an instrument that uses it is opened; its
+            // first surface may still block the UI at that later time.
             SplashScreen splash = new SplashScreen("splash.png");
             splash.Show(false);
 
@@ -278,6 +205,29 @@ namespace Enf.OcsFFT.App
                     MessageBoxButton.OK, MessageBoxImage.Error);
                 Shutdown(-1);
             }
+        }
+
+        private static void InitializeSciChart(bool software, bool fullscreenAa, bool seriesAa,
+            string directX, bool gpuWait, double frameCap)
+        {
+            string key = SciChartRuntimeLicense.Resolve();
+            Log.Info("SciChart runtime licence — " + SciChartRuntimeLicense.Describe());
+            if (!Enf.OcsFFT.Charting.ChartingBoot.ApplyRuntimeLicense(key))
+                Log.Warn("SciChart runtime licence could not be applied (" + Enf.OcsFFT.Charting.ChartingBoot.LastApplyError + ") — charts run with the trial watermark.");
+            if (!Enf.OcsFFT.Charting.ChartingBoot.ApplyRendererPreference(software))
+                Log.Warn("SciChart software-render preference could not be applied (" + Enf.OcsFFT.Charting.ChartingBoot.LastRendererError + ").");
+            Log.Info("SciChart renderer — " + Enf.OcsFFT.Charting.ChartingBoot.DescribeRenderer() + ".");
+            Log.Info("SciChart libraries — " + Enf.OcsFFT.Charting.ChartingBoot.DescribeLibraryVersions());
+            Enf.OcsFFT.Charting.ChartingBoot.FullscreenAa=fullscreenAa;
+            Enf.OcsFFT.Charting.ChartingBoot.SeriesAa=seriesAa;
+            if (!Enf.OcsFFT.Charting.ChartingBoot.ApplyEngineTuning(directX,gpuWait))
+                Log.Warn("SciChart engine tuning could not be applied (" + Enf.OcsFFT.Charting.ChartingBoot.LastEngineError + ").");
+            Log.Info("SciChart engine backend — " + Enf.OcsFFT.Charting.ChartingBoot.DescribeEngineBackend() + ".");
+            Log.Info("SciChart engine force-wait for GPU — " + (gpuWait ? "on" : "off") + ".");
+            Log.Info("SciChart anti-aliasing — fullscreen " + Enf.OcsFFT.Charting.ChartingBoot.DescribeEngineAntiAliasing()
+                + " · series smoothing " + (seriesAa ? "on" : "off") + ".");
+            Enf.OcsFFT.Charting.ChartingBoot.FrameCap=frameCap;
+            Log.Info("SciChart chart frame cap — " + (frameCap>0 ? frameCap.ToString("0",CultureInfo.InvariantCulture) + " FPS" : "unlimited") + ".");
         }
 
         protected override void OnExit(ExitEventArgs e)
