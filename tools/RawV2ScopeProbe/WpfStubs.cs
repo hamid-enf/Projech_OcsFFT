@@ -42,12 +42,14 @@ namespace Enf.OcsFFT.App.Controls
     public sealed class NativeScopeChart
     {
         public const int LineCount=7;
+        private readonly RawRenderTimingV2 _timing=new RawRenderTimingV2(System.Diagnostics.Stopwatch.Frequency);
+        public void ResetRawRenderTiming(){_timing.Reset();}public void CancelRawRenderTiming(){_timing.Cancel();}public RawRenderTimingSnapshotV2 GetRawRenderTiming(){return _timing.Snapshot();}
         public int ApplyCalls,ClearCalls,XyCalls,MathCalls;public bool MathVisible,Ch2Visible;public int LastChannels,LastCount;public long LastSpan;public double LastDiv;public ulong LastAnchor;
         public void SetYRange(double a,double b){}public void SetXRange(double a,double b){}public void SetAxisStyle(string x,string y,Enf.OcsFFT.Charting.Views.AxisTickStyle a,Enf.OcsFFT.Charting.Views.AxisTickStyle b){}public void SetLiveXyData(int line,double[] x,double[] y){if(line==3)System.Threading.Interlocked.Increment(ref MathCalls);else System.Threading.Interlocked.Increment(ref XyCalls);}public int TakeRenderCount(){return 0;}public double TakeDrawMaxMs(){return 0;}
         public void SetLineStroke(int line,byte r,byte g,byte b,double thickness,double[] dash){}
         public void SetLineVisible(int line,bool visible){if(line==3)MathVisible=visible;if(line==2)Ch2Visible=visible;}public void ClearLine(int line){System.Threading.Interlocked.Increment(ref ClearCalls);}
         public bool TryApplyRawDisplayFrame(IRawDisplayFrameV2 frame,int[] lines,double[] slope,double[] offset,double[] div,double[] pos,ulong anchor,double time,double dt)
-        {LastChannels=lines.Length;LastCount=frame.Count;LastDiv=div[0];LastAnchor=anchor;LastSpan=(long)(frame.Buckets[0][frame.Count-1].End-frame.Buckets[0][0].First);System.Threading.Interlocked.Increment(ref ApplyCalls);return true;}
+        {LastChannels=lines.Length;LastCount=frame.Count;LastDiv=div[0];LastAnchor=anchor;LastSpan=(long)(frame.Buckets[0][frame.Count-1].End-frame.Buckets[0][0].First);System.Threading.Interlocked.Increment(ref ApplyCalls);_timing.Handoff(System.Diagnostics.Stopwatch.GetTimestamp());return true;}
     }
 }
 

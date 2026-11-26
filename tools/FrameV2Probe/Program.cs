@@ -1073,6 +1073,29 @@ internal static class Program
             }
         }
     }
+    private static void RawRenderTimingTests()
+    {
+        var timer=new RawRenderTimingV2(1000);timer.PlotCompleted(5);
+        timer.Handoff(10);timer.Handoff(20);timer.PlotCompleted(50);timer.PlotCompleted(55);
+        timer.Handoff(60);timer.Cancel();timer.Cancel();timer.Handoff(80);
+        var a=timer.Snapshot();
+        Check("render timing accounts accepted handoffs, coalescing, cancellation and pending",a.Conserved && a.Accepted==4 && a.Callbacks==1 &&
+            a.Superseded==1 && a.Cancelled==1 && a.Pending && a.ClockErrors==0 && a.MeanMs==30 && a.MaxMs==30);
+        timer.PlotCompleted(100);timer.Handoff(200);timer.PlotCompleted(199);
+        var b=timer.Snapshot();
+        Check("render timing averages valid callback delays and rejects backwards clock",b.Conserved && b.Callbacks==3 && b.ClockErrors==1 && b.MeanMs==25 && b.MaxMs==30 && !b.Pending);
+        timer.Reset();var c=timer.Snapshot();
+        bool invalid=false;try{new RawRenderTimingV2(0);}catch(ArgumentOutOfRangeException){invalid=true;}
+        Check("render timing reset clears cumulative counts and no samples are not measured",invalid && c.Conserved && c.Accepted==0 && c.Callbacks==0 && c.MeanMs==0 && c.MaxMs==0 && !c.Pending);
+        var random=new Random(144);bool conserved=true;long now=0;
+        for(int i=0;i<10000;i++)
+        {
+            now+=random.Next(1,5);
+            switch(random.Next(3)){case 0:timer.Handoff(now);break;case 1:timer.PlotCompleted(now);break;default:timer.Cancel();break;}
+            conserved &= timer.Snapshot().Conserved;
+        }
+        Check("render timing conservation under randomized UI event ordering",conserved);
+    }
     private static void CapacityTests()
     {
         var result=RawCapacityBenchmarkV2.Run(65536,20);string line=result.Describe(1000000000);
@@ -1674,7 +1697,7 @@ internal static class Program
     }
     private static int Main(string[] args)
     {
-        CodecTests(); LedgerTests(); PropertyTests(); StreamTests(); SegmentTests(); ReducerTests(); EnvelopeIndexTests(); CursorTests(); PipelineTests(); SyntheticSourceTests(); DirectPipelineTests(); IngressTests(); LoopbackTest(); DirectLoopbackTest(); NegotiationTests(); RecorderTests(); WindowQueryTests(); DetachedConsumerTests(); SequentialRecoveryTests(); ConsumerIsolationProgressTests(); ConsumerProgressTests(); OldestScanBusyTests(); SessionRunnerTests(); DisplayFrameTests(); DatagramSourceTests(); UdpLoopbackTests(); CapacityTests(); AcquisitionSessionTests(); PersistentReductionTests(); ParallelReductionTests(); ConcurrentReducedStoreTests(); BufferTransferTests(); OwnedBufferAllocationTests(); ThreeChannelCounterPipelineTests(); PacedSourceTests(); TcpComposedSessionTests(); LiveLedgerTests(); RecordingSourceTests(); SourceMaximumTests(); Reduction16Tests(); SampleWindowFftTests(); HistoryWindowTests(); PeriodicSourceTests(); MultichannelPeriodicSourceTests(); RawCycleTests(); PhaseAndNumericCursorTests();
+        CodecTests(); LedgerTests(); PropertyTests(); StreamTests(); SegmentTests(); ReducerTests(); EnvelopeIndexTests(); CursorTests(); PipelineTests(); SyntheticSourceTests(); DirectPipelineTests(); IngressTests(); LoopbackTest(); DirectLoopbackTest(); NegotiationTests(); RecorderTests(); WindowQueryTests(); DetachedConsumerTests(); SequentialRecoveryTests(); ConsumerIsolationProgressTests(); ConsumerProgressTests(); OldestScanBusyTests(); SessionRunnerTests(); DisplayFrameTests(); DatagramSourceTests(); UdpLoopbackTests(); RawRenderTimingTests(); CapacityTests(); AcquisitionSessionTests(); PersistentReductionTests(); ParallelReductionTests(); ConcurrentReducedStoreTests(); BufferTransferTests(); OwnedBufferAllocationTests(); ThreeChannelCounterPipelineTests(); PacedSourceTests(); TcpComposedSessionTests(); LiveLedgerTests(); RecordingSourceTests(); SourceMaximumTests(); Reduction16Tests(); SampleWindowFftTests(); HistoryWindowTests(); PeriodicSourceTests(); MultichannelPeriodicSourceTests(); RawCycleTests(); PhaseAndNumericCursorTests();
         if (args.Length > 0)
         {
             FrameV2 frame; ReadOnlyMemory<byte> payload, plane;

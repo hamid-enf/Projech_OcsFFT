@@ -217,7 +217,7 @@ namespace Enf.OcsFFT.App.Views
             try
             {
                 _session=await Task.Run(()=>Create(tcp,address,port,rate,width,channels,path));
-                _stop.IsEnabled=true;_timer.Start();
+                _chart.ResetRawRenderTiming();_stop.IsEnabled=true;_timer.Start();
             }
             catch(Exception ex) { _status.Text="Start failed: "+ex.Message;_start.IsEnabled=true;SetConfigurationEnabled(true); }
             finally {_connecting=false;}
@@ -227,7 +227,7 @@ namespace Enf.OcsFFT.App.Views
         private async Task StopAndMaybeClose()
         {
             if(_stopping || _connecting)return;
-            _timer.Stop();_stopping=true;_stop.IsEnabled=false;_start.IsEnabled=false;
+            _timer.Stop();_stopping=true;_chart.CancelRawRenderTiming();_stop.IsEnabled=false;_start.IsEnabled=false;
             Session s=_session;bool stopped=s==null,drained=false;string failure=null;
             Task<FrameResult> pending=_queryTask;
             if(pending!=null)
@@ -276,10 +276,10 @@ namespace Enf.OcsFFT.App.Views
             Session s=_session;if(s==null || _rendering || _stopping)return;
             ulong offsetMs,spanMs;
             if(!ulong.TryParse(_history.Text,out offsetMs) || offsetMs>86400000 || !ulong.TryParse(_span.Text,out spanMs) || spanMs<1 || spanMs>500)
-            { _chart.ClearLine(0);_chart.ClearLine(1);_chart.ClearLine(2);_chart.SetLineVisible(2,false);_chart.ClearLine(3);_chart.SetLineVisible(3,false);_fftChart.ClearLine(0);_status.Text="History offset must be 0–86400000 ms and window 1–500 ms.";return; }
+            { _chart.CancelRawRenderTiming();_chart.ClearLine(0);_chart.ClearLine(1);_chart.ClearLine(2);_chart.SetLineVisible(2,false);_chart.ClearLine(3);_chart.SetLineVisible(3,false);_fftChart.ClearLine(0);_status.Text="History offset must be 0–86400000 ms and window 1–500 ms.";return; }
             bool cursorEnabled=_cursorEnable.IsChecked==true;int cursorA=0,cursorB=0;
             if(cursorEnabled && (!int.TryParse(_cursorA.Text,out cursorA) || !int.TryParse(_cursorB.Text,out cursorB) || cursorA<0 || cursorB<cursorA || cursorB>1000))
-            { _chart.ClearLine(0);_chart.ClearLine(1);_chart.ClearLine(2);_chart.SetLineVisible(2,false);_chart.ClearLine(3);_chart.SetLineVisible(3,false);_fftChart.ClearLine(0);_status.Text="Numeric cursor positions must be ordered integers from 0 to 1000 per mille.";return; }
+            { _chart.CancelRawRenderTiming();_chart.ClearLine(0);_chart.ClearLine(1);_chart.ClearLine(2);_chart.SetLineVisible(2,false);_chart.ClearLine(3);_chart.SetLineVisible(3,false);_fftChart.ClearLine(0);_status.Text="Numeric cursor positions must be ordered integers from 0 to 1000 per mille.";return; }
             int mathMode=_math.SelectedIndex;
             _rendering=true;bool fftEnabled=_fftEnable.IsChecked==true,cycleEnabled=_cycleEnable.IsChecked==true,xyEnabled=_xyEnable.IsChecked==true,phaseEnabled=_phaseEnable.IsChecked==true,triggerEnabled=_triggerEnable.IsChecked==true;
             try
@@ -343,6 +343,8 @@ namespace Enf.OcsFFT.App.Views
                 bool displayed=false;
                 if(xyEnabled && result.XyOk)
                 {
+                    // XY replaces the pending time-domain raw chart handoff.
+                    _chart.CancelRawRenderTiming();
                     // WPF retains the arrays: never pass worker-owned buffers.
                     Array.Copy(result.XyX,_xyPlotX,_xyPlotX.Length);Array.Copy(result.XyY,_xyPlotY,_xyPlotY.Length);
                     _chart.SetLiveXyData(0,_xyPlotX,_xyPlotY);_chart.ClearLine(1);_chart.SetXRange(-4.2,4.2);
@@ -355,9 +357,9 @@ namespace Enf.OcsFFT.App.Views
                     double[] div=s.Width==1?(s.Channels==3?_rawDiv8_3:_rawDiv8_2):(s.Channels==3?_rawDiv16_3:_rawDiv16_2);
                     if(_chart.TryApplyRawDisplayFrame(s.Display,lines,slope,zero,div,zero,result.First,0,(double)f.RateDenominator/f.RateNumerator))
                     { displayed=true;_chart.SetXRange(0,(double)(result.End-result.First)*f.RateDenominator/f.RateNumerator); }
-                    else { _chart.ClearLine(0);_chart.ClearLine(1); }
+                    else { _chart.CancelRawRenderTiming();_chart.ClearLine(0);_chart.ClearLine(1); }
                 }
-                else { _chart.ClearLine(0);_chart.ClearLine(1); }
+                else { _chart.CancelRawRenderTiming();_chart.ClearLine(0);_chart.ClearLine(1); }
                 bool showCh2=displayed && s.Channels==3;
                 if(!showCh2)_chart.ClearLine(2);
                 _chart.SetLineVisible(2,showCh2);
@@ -391,6 +393,12 @@ namespace Enf.OcsFFT.App.Views
                         s.Metrics=string.Format(System.Globalization.CultureInfo.InvariantCulture,
                             "measured ingest {0:F2} MS/s/ch · WPF plot {1:F1} renders/s · plot CPU max {2:F2} ms · build/analysis {3:F2} ms (latest) · frames {4}",
                             inputRate/1000000.0,renders/elapsed,drawMs,result.QueryMs,ledger.PublishedSegments);
+                        RawRenderTimingSnapshotV2 timing=_chart.GetRawRenderTiming();
+                        string timingDelay=timing.Callbacks>timing.ClockErrors
+                            ? string.Format(System.Globalization.CultureInfo.InvariantCulture,"{0:F2}/{1:F2} ms",timing.MeanMs,timing.MaxMs) : "unavailable";
+                        s.Metrics+=string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                            " · raw handoff→plot callback end mean/max {0} ({1} callbacks; {2} accepted; {3} superseded; {4} cancelled; pending {5}; clock errors {6}; conserved {7}; not GPU presentation)",
+                            timingDelay,timing.Callbacks,timing.Accepted,timing.Superseded,timing.Cancelled,timing.Pending?"yes":"no",timing.ClockErrors,timing.Conserved?"yes":"NO");
                         if(result.Ok)
                         {
                             ulong reducedEnd=result.Frame.FirstSample+result.Frame.Count;
@@ -445,7 +453,7 @@ namespace Enf.OcsFFT.App.Views
                         (int)result.Cursor.A0+result.Cursor.A1,(int)result.Cursor.A0-result.Cursor.A1) : " · numeric cursor endpoint unavailable/evicted/gapped") : "")+
                     error+"\n"+s.Metrics+" · requested "+s.Acquisition.Descriptor.Request.RateNumerator+" samples/s/ch\n"+s.Capacity;
             }
-            catch(Exception ex) {if(_session==s && !_stopping) {_chart.ClearLine(0);_chart.ClearLine(1);_chart.ClearLine(2);_chart.SetLineVisible(2,false);_chart.ClearLine(3);_chart.SetLineVisible(3,false);_fftChart.ClearLine(0);_status.Text="Display failed: "+ex.Message;}}
+            catch(Exception ex) {if(_session==s && !_stopping) {_chart.CancelRawRenderTiming();_chart.ClearLine(0);_chart.ClearLine(1);_chart.ClearLine(2);_chart.SetLineVisible(2,false);_chart.ClearLine(3);_chart.SetLineVisible(3,false);_fftChart.ClearLine(0);_status.Text="Display failed: "+ex.Message;}}
             finally {_queryTask=null;_rendering=false;}
         }
     }

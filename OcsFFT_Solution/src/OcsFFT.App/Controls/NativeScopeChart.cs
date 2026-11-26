@@ -470,6 +470,10 @@ namespace Enf.OcsFFT.App.Controls
         // Scene cache
         private DrawingGroup _cachedTraceScene;
         private bool _sceneDirty = true;
+        // UI-thread only: tracks accepted V2 handoffs until a later plot
+        // callback ends. It does not measure compositor or screen presentation.
+        private readonly Enf.OcsFFT.Core.Acquisition.V2.RawRenderTimingV2 _rawRenderTiming =
+            new Enf.OcsFFT.Core.Acquisition.V2.RawRenderTimingV2(Stopwatch.Frequency);
         private double _cachedW, _cachedH;
 
         // Telemetry counters
@@ -1861,7 +1865,7 @@ namespace Enf.OcsFFT.App.Controls
                 Interlocked.Increment(ref _appendCount);
             }
             _lastPassSharedMask=mask;_lastPassAnchorSpreadSeconds=0;_streamPassEverRan=true;
-            InvalidateTraces();return true;
+            InvalidateTraces();_rawRenderTiming.Handoff(Stopwatch.GetTimestamp());return true;
         }
 
         public void RenderStreamWindow(int line, double windowSeconds, double endOffsetSeconds, int budget, int sincFactor)
@@ -2722,6 +2726,11 @@ namespace Enf.OcsFFT.App.Controls
         // Telemetry Counters
         // =====================================================================
 
+        // These three methods and raw handoff/OnRender are UI-thread-only.
+        public void ResetRawRenderTiming() { _rawRenderTiming.Reset(); }
+        public void CancelRawRenderTiming() { _rawRenderTiming.Cancel(); }
+        public Enf.OcsFFT.Core.Acquisition.V2.RawRenderTimingSnapshotV2 GetRawRenderTiming() { return _rawRenderTiming.Snapshot(); }
+
         public int TakeAppendCount() { return Interlocked.Exchange(ref _appendCount, 0); }
         public int TakeRenderCount() { return Interlocked.Exchange(ref _renderCount, 0); }
 
@@ -2814,8 +2823,10 @@ namespace Enf.OcsFFT.App.Controls
             dc.DrawRectangle(null, BorderPen, plot);
             DrawAxes(dc, plot, width, height);
 
+            long renderEnd = Stopwatch.GetTimestamp();
+            _rawRenderTiming.PlotCompleted(renderEnd);
             Interlocked.Increment(ref _renderCount);
-            double ms = 1000.0 * (Stopwatch.GetTimestamp() - t0) / Stopwatch.Frequency;
+            double ms = 1000.0 * (renderEnd - t0) / Stopwatch.Frequency;
             if (ms > _drawMaxMs) _drawMaxMs = ms;
         }
 

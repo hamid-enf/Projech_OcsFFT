@@ -88,6 +88,9 @@ mutants = [
     ('omit last short-frame plane', 'PacedPeriodicFrameSourceV2.cs', 'for(int ch=0;ch<_channels;ch++)', 'for(int ch=0;ch<_channels-1;ch++)'),
     ('falsely certify pyramid microbenchmark', 'RawPyramidCapacityBenchmarkV2.cs', 'other_threads=unmeasured end_to_end=unverified', 'other_threads=unmeasured end_to_end=verified'),
     ('benchmark feeds zero data', 'RawPyramidCapacityBenchmarkV2.cs', 'input.AsSpan(0,length).CopyTo(buffer);', 'buffer.AsSpan().Clear();'),
+    ('omit superseded render handoffs', 'RawRenderTimingV2.cs', 'if(_pending)_superseded++;', 'if(_pending){}'),
+    ('omit cancellation accounting', 'RawRenderTimingV2.cs', '_pending=false;_cancelled++;', '_pending=false;'),
+    ('accept reversed render clock', 'RawRenderTimingV2.cs', 'timestamp<_acceptedAt || _acceptedAt<0', 'false'),
 ]
 with tempfile.TemporaryDirectory(prefix='enf-v2-mutants-') as d:
     temp=Path(d)

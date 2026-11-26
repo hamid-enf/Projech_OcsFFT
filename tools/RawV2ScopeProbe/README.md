@@ -92,3 +92,26 @@ comparison is only for that stage; native ingest, actual UI, storage and
 end-to-end capacity are explicitly unverified. Startup now runs three bounded
 one-second microbenchmarks before the session, with no files or TCP in those
 measurements.
+
+### Windows plot-callback timing
+
+While the experimental window is running in time mode, **Copy status** also
+reports `raw handoff→plot callback end`. These are cumulative per session:
+accepted successful raw envelope handoffs, completed later plot callbacks,
+superseded pending handoffs, explicitly cancelled pending handoffs, and a
+pending flag. `accepted = callbacks + superseded + cancelled + pending` should
+hold. Mean/max use valid monotonic-clock samples only and read `unavailable`
+until one completes. Returning to XY, an unavailable window, invalid input or
+stopping cancels an outstanding time-mode handoff. A minimized/occluded window
+may not receive callbacks and can show pending/superseded updates. Wait at least
+10 seconds before copying status, and report window size, channel count, format,
+rate and enabled analysis options with the result.
+
+The interval starts *after* raw buckets have been copied into the chart and
+ends at the end of its next successful `RenderPlot` callback. It includes UI
+scheduling and that callback's CPU work, but excludes acquisition, reducer and
+chart handoff copy. Other UI changes may occur before the callback. It is NOT
+an individual-frame display guarantee, composition/GPU present time or
+ADC-to-screen latency. Fake-WPF tests must show zero callbacks and unavailable
+timing; `tools/NativePlotTimingProbe` executes the actual callback method against
+fake drawing to test instrumentation control flow, not real WPF rendering.

@@ -527,3 +527,22 @@ that results are environment- and contention-dependent; neither is a real WPF
 presentation measurement or end-to-end acceptance test. The Core probe passed
 203/0 with five C fixtures, 68 mutations were detected, and the chart handoff
 and gap probes passed using fake WPF.
+
+### Plot callback diagnostics (experimental)
+
+The experimental native chart now tracks successful raw time-domain handoffs
+until a subsequent `RenderPlot` callback completes; the workbench reports the
+cumulative mean/max callback delay, accepted/callback/superseded/cancelled
+counts, pending state, clock errors and an accounting invariant. Pending time
+handoffs are cancelled when the scope clears or replaces them with XY, or when
+stopped. No-callback timing is `unavailable`, not zero. Timing starts after the
+chart handoff and includes callback work and scheduling, but not the input
+pipeline, the handoff copy, GPU/compositor/presentation or physical source.
+The callback can reflect intervening UI changes. No screenshot, photon or actual
+frame presentation is proved. Telemetry is reset on session start and is owned
+by the UI thread. `tools/NativePlotTimingProbe` runs the actual extracted
+`RenderPlot` method with fake drawing and checks early returns, coalescing,
+overlay repaint, failure and cancellation; `NativeRawDisplayProbe` checks the
+actual handoff hook. The Core probe covers conservation and reversed-clock logic.
+These tests are not a Windows/WPF execution. For a real manual run and its
+limitations see `tools/RawV2ScopeProbe/README.md`.

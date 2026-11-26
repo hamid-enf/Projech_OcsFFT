@@ -19,6 +19,6 @@ with tempfile.TemporaryDirectory(prefix='native-gap-') as d:
     d=Path(d); file=d/'program.cs'; exe=d/'probe.dll'; file.write_text(fixture.replace('// INSERT_METHOD',method))
     cmd=[str(a.dotnet),str(a.csc),'-nologo','-nostdlib+','-langversion:7.3','-target:exe','-out:'+str(exe)]
     cmd+=['-r:'+str(r) for r in refs if r.name!='mscorlib.dll']
-    subprocess.run(cmd+[str(file)],check=True)
+    subprocess.run(cmd+[str(file),str(root/'OcsFFT_Solution/src/OcsFFT.Core/Acquisition/V2/RawRenderTimingV2.cs')],check=True)
     (d/'probe.runtimeconfig.json').write_text(json.dumps({'runtimeOptions':{'tfm':'netcoreapp3.1','framework':{'name':'Microsoft.NETCore.App','version':'3.1.2'}}}))
     subprocess.run([str(a.dotnet),str(exe)],check=True)

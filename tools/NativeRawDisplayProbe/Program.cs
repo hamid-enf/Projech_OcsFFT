@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Threading;
 using Enf.OcsFFT.Core.Acquisition.V2;
 namespace Enf.OcsFFT.Core.Acquisition.V2
@@ -29,6 +30,8 @@ sealed class Harness
     private readonly int[] _lineSincFactor=new int[LineCount];
     private readonly double[] _lastDrawnLatestX=new double[LineCount],_lastDrawnSpanSec=new double[LineCount],_lastDrawnCoverage=new double[LineCount];
     private int _appendCount,_lastPassSharedMask; private double _lastPassAnchorSpreadSeconds; private bool _streamPassEverRan;
+    private readonly RawRenderTimingV2 _rawRenderTiming=new RawRenderTimingV2(System.Diagnostics.Stopwatch.Frequency);
+    public RawRenderTimingSnapshotV2 Timing {get{return _rawRenderTiming.Snapshot();}}
     public int Invalidations;
     private void InvalidateTraces(){Invalidations++;}
     public Harness(){for(int i=0;i<LineCount;i++)_renderLines[i]=new LineRenderState();}
@@ -49,13 +52,13 @@ static class Program
         var h=new Harness(); int[] lines={1,0};double[] slope={2,-1},offset={1,0},div={2,1},position={1,0};
         bool ok=h.TryApplyRawDisplayFrame(frame,lines,slope,offset,div,position,100,0,.5)
             && h.Min(1,0)==-5 && h.Max(1,0)==6 && h.Min(0,0)==-8 && h.Max(0,0)==-1
-            && h.Has(1,1) && h.Gap(1,1) && !h.Has(0,1) && h.Gap(0,1) && h.X(0,0)==1 && h.X(0,1)==3 && h.Invalidations==1;
+            && h.Has(1,1) && h.Gap(1,1) && !h.Has(0,1) && h.Gap(0,1) && h.X(0,0)==1 && h.X(0,1)==3 && h.Invalidations==1 && h.Timing.Accepted==1 && h.Timing.Pending;
         frame.Buckets[1][0].End=105;
         bool bad=!h.TryApplyRawDisplayFrame(frame,lines,slope,offset,div,position,100,0,.5) && h.Invalidations==1 && h.Min(1,0)==-5;
         frame.Buckets[1][0].End=104; div[0]=0;
         bad &= !h.TryApplyRawDisplayFrame(frame,lines,slope,offset,div,position,100,0,.5) && h.Invalidations==1;
         div[0]=2; lines[0]=0;
-        bad &= !h.TryApplyRawDisplayFrame(frame,lines,slope,offset,div,position,100,0,.5) && h.Invalidations==1;
+        bad &= !h.TryApplyRawDisplayFrame(frame,lines,slope,offset,div,position,100,0,.5) && h.Invalidations==1 && h.Timing.Accepted==1;
         var three=new RawDisplayFrameV2 {Count=2,Channels=new[]{0,1,2},Buckets=new RawDisplayBucketV2[3][]};
         for(int ch=0;ch<3;ch++)three.Buckets[ch]=new[]{
             new RawDisplayBucketV2 {First=1000,End=1004,Count=4,Min=(short)(-10-ch),Max=(short)(10+ch)},
