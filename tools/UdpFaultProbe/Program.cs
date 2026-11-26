@@ -49,11 +49,12 @@ internal static class UdpFaultProbe
         using (var sender = new UdpClient())
         using (var foreign = new UdpClient(new IPEndPoint(IPAddress.Parse("127.0.0.2"), 0)))
         {
-            int received = 0, accepted = 0, foreignDelivered = 0, faultReports = 0, sid = -2; uint seq = 0; long serial = 0; byte[] firstBuffer = null; bool sameBuffer = true;
+            int received = 0, accepted = 0, foreignDelivered = 0, faultReports = 0, sid = -2; uint seq = 0; long serial = 0; byte[] firstBuffer = null; bool distinctSlots = false, intact = true;
             Action<byte[], int> bad = delegate(byte[] b, int n) { if (n >= 12 && b[8] == 42) throw new InvalidOperationException("test callback"); };
             Action<byte[], int> good = delegate(byte[] b, int n)
             {
-                if (firstBuffer == null) firstBuffer = b; else sameBuffer &= object.ReferenceEquals(firstBuffer, b);
+                if (firstBuffer == null) firstBuffer = b; else distinctSlots |= !object.ReferenceEquals(firstBuffer, b);
+                intact &= n >= 12 && (b[8] == 41 || b[8] == 42 || b[8] == 43);
                 if (n >= 12 && b[8] == 40) Interlocked.Increment(ref foreignDelivered);
                 Interlocked.Increment(ref received);
                 if (n >= 12 && b[8] == 41) Interlocked.Increment(ref accepted);
@@ -77,7 +78,7 @@ internal static class UdpFaultProbe
                 Wait(delegate { return Volatile.Read(ref received) == 2; }));
             Check("handler fault counted once and names sid/dseq", source.HandlerFaults == 1 && source.DiagnosticHandlerFaults == 1 && faultReports == 1 && sid == 1 && seq == 42 && serial == 1);
             byte[] three = EnfProtocol.StreamHeader(1, 0, 43); sender.Send(three, three.Length, "127.0.0.1", port);
-            Check("pump survives callback and reuses receive buffer", Wait(delegate { return Volatile.Read(ref received) == 3; }) && sameBuffer);
+            Check("pump survives callback and dispatches intact queued slots", Wait(delegate { return Volatile.Read(ref received) == 3; }) && distinctSlots && intact);
             source.DatagramReceived -= bad;
             sender.Send(two, two.Length, "127.0.0.1", port);
             Check("removed callback no longer fires; remaining callback still receives", Wait(delegate { return Volatile.Read(ref received) == 4; }) && source.HandlerFaults == 1);
@@ -208,7 +209,10 @@ internal static class UdpFaultProbe
         }
         var raced = new HandshakeBoard();
         using (var source = new DiagnosticBoardSource(raced))
-        using (var dev = new EnfDevice(raced, source, new EnfDeviceOptions { CommandTimeoutMs = 2000 }))
+        // The old fake board has no GET_PROFILE reply. Keep STOP's separate
+        // diagnostic timeout inside the join budget without changing the
+        // lease/refusal assertions under test.
+        using (var dev = new EnfDevice(raced, source, new EnfDeviceOptions { CommandTimeoutMs = 2000, StopRetries = 1 }))
         using (var entered = new ManualResetEvent(false))
         using (var release = new ManualResetEvent(false))
         {

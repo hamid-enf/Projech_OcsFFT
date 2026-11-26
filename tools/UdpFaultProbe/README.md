@@ -4,7 +4,7 @@ R518: the immutable R516 battery stopped at **140/207** after **139 passes** bec
 
 `UdpFaultProbe` uses the real source on a Linux loopback port and the real
 `EnfDevice` with a fake board/transport. It tests a throwing subscriber,
-continued delivery to other subscribers, reused receive buffer, SID/DSEQ
+continued delivery to other subscribers, intact preallocated dispatch slots, SID/DSEQ
 fault context, lifetime counters, bounded stop/restart, persistent injected
 receive failures with backoff, parser vs unrelated observers, and data/trace
 callbacks. A faulted active SID still sends STOP once, preserving the faulted
@@ -37,7 +37,9 @@ zero is not evidence that another source has no observer failures. The three
 observer-fault regressions failed before the fix and pass in the synthetic
 26/0 suite; their mutants are part of `Round489MutationProbe`.
 
-The receive buffer is shared and a consumer must not retain it. Subscriptions
+A dispatch slot is shared among callbacks for a datagram and may be reused after
+they return; consumers must not retain it. Different datagrams can use different
+slots. Subscriptions
 are snapshotted on add/remove, not per packet. Stop has a bounded join; an
 attempted restart while the old worker still owns the buffer is rejected.
 The counter `cbLife=udp/data/trace` (and `rxErrLife`) is cumulative for that
