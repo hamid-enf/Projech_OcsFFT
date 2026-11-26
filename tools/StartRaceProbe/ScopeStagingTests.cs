@@ -51,11 +51,13 @@ internal static class ScopeStagingTests
         string live = Environment.GetEnvironmentVariable("OCSFFT_PLANAR_LIVE");
         string shadow = Environment.GetEnvironmentVariable("OCSFFT_PLANAR_SHADOW");
         string direct = Environment.GetEnvironmentVariable("OCSFFT_PLANAR_DIRECT");
+        string deep = Environment.GetEnvironmentVariable("OCSFFT_DEEP_RECORD");
         try
         {
             Environment.SetEnvironmentVariable("OCSFFT_PLANAR_LIVE", null);
             Environment.SetEnvironmentVariable("OCSFFT_PLANAR_SHADOW", null);
             Environment.SetEnvironmentVariable("OCSFFT_PLANAR_DIRECT", null);
+            Environment.SetEnvironmentVariable("OCSFFT_DEEP_RECORD", null);
             RunCases();
         }
         finally
@@ -63,6 +65,7 @@ internal static class ScopeStagingTests
             Environment.SetEnvironmentVariable("OCSFFT_PLANAR_LIVE", live);
             Environment.SetEnvironmentVariable("OCSFFT_PLANAR_SHADOW", shadow);
             Environment.SetEnvironmentVariable("OCSFFT_PLANAR_DIRECT", direct);
+            Environment.SetEnvironmentVariable("OCSFFT_DEEP_RECORD", deep);
         }
     }
     private static void RunCases()
@@ -86,6 +89,29 @@ internal static class ScopeStagingTests
             StartRaceProbe.Check("Scope legacy early recorder writes the complete START prefix", RecordHasPrefix(ui, tap, 80));
             ui.CleanupFixture();
         }
+        // Opt out only of the separate deep recorder; real acquisition and
+        // early START prefix still reach both legacy and planar display taps.
+        foreach (bool planar in new bool[] { false, true })
+        {
+            Environment.SetEnvironmentVariable("OCSFFT_PLANAR_LIVE", planar ? "1" : null);
+            Environment.SetEnvironmentVariable("OCSFFT_DEEP_RECORD", "0");
+            var noDiskBoard = new RaceBoard(5, false);
+            using (var d = StartRaceProbe.Open(noDiskBoard))
+            {
+                var ui = new ScopeStagingBlock();
+                ui.Execute(d, new List<DeviceChannel> { channel }, new List<int> { 0 }, 1000000);
+                var tap = ui._sources[0] as DeviceStreamSource;
+                double[] samples = tap == null ? null : tap.Generate(128);
+                bool exact = samples != null && samples.Length == 80;
+                for (int i = 0; exact && i < samples.Length; i++)
+                    exact = Math.Abs(samples[i] - ((1000.0 + i + 32768.0) / 65535.0 * 3.3)) < 1e-12;
+                d.Stop();
+                StartRaceProbe.Check("display-only opt-out retains START samples without a deep recorder planar=" + planar,
+                    exact && ui._runDeepRecorder == null && ui.LastPrepared == null);
+                ui.CleanupFixture();
+            }
+        }
+        Environment.SetEnvironmentVariable("OCSFFT_DEEP_RECORD", null);
         // Test-only ring capacity of four forces eviction while START replays
         // five 16-sample datagrams. Recording must retain all 80 values.
         foreach (bool planar in new bool[] { false, true })

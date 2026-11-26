@@ -11151,7 +11151,15 @@ namespace Enf.OcsFFT.App.Views
                                     startingArchive = ArmRawArchive(board, boardChannels, reqBits,
                                         boardEffGrid, board.TransferMode); // subscribed BEFORE START's replay
                                     if (!forTriggered)
-                                        startingRecorder = PrepareEarlyDeepRecord(startingTaps, boardEffGrid);
+                                    {
+                                        // Deep recording is separate from the RAW archive
+                                        // checkbox. Preserve the existing default, but allow
+                                        // a display-only diagnostic run without disk writes.
+                                        if (!string.Equals(Environment.GetEnvironmentVariable("OCSFFT_DEEP_RECORD"), "0", StringComparison.Ordinal))
+                                            startingRecorder = PrepareEarlyDeepRecord(startingTaps, boardEffGrid);
+                                        else
+                                            Log.Info("Deep record — disabled by OCSFFT_DEEP_RECORD=0; no deep history is saved for this run.");
+                                    }
                                     board.Start(packedRawRequested);
                                     started = true;
                                     OnPackedWireSelected(board.PackedRawActive, packedRawRequested);

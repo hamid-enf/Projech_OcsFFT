@@ -16,6 +16,11 @@ FILES = ['tools/StartRaceProbe/run_linux.py', 'tools/StartRaceProbe/Program.cs',
          'tools/StartRaceProbe/ScopeStagingTests.cs', 'tools/StartRaceProbe/ScopeStagingStandins.cs',
          'tools/CaptureGapProbe/check_scope_stub.py', SCOPE]
 MUTANTS = (
+    ('ignored-deep-opt-out',
+     'if (!string.Equals(Environment.GetEnvironmentVariable("OCSFFT_DEEP_RECORD"), "0", StringComparison.Ordinal))',
+     'if (true)',
+     ('display-only opt-out retains START samples without a deep recorder planar=False',
+      'display-only opt-out retains START samples without a deep recorder planar=True')),
     ('lost-planar-retirement',
      'try { if (startingPlanar != null) QueueFailedStartPlanarRetirement(startingPlanar); }',
      'try { if (startingPlanar != null) GC.KeepAlive(startingPlanar); }',
