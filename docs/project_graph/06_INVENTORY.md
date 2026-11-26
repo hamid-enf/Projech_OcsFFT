@@ -217,7 +217,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (632 files, 271,490 lines)
+### OcsFFT.Core (632 files, 271,501 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -595,7 +595,7 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/SeamRunsTests.cs | 107 | SeamRunsTests |
 | OcsFFT.Core/SelfTest/SeamSafeRowsTests.cs | 130 | SeamSafeRowsTests |
 | OcsFFT.Core/SelfTest/SelfTest.cs | 796 | SelfTest, SelfTestResult, TestSectionMapTests |
-| OcsFFT.Core/SelfTest/SelfTestCases.cs | 48,588 | AccuracyTests, AdcSampleTimeTests, AdvancedTriggerTests, AgentV14NewLogicTests, AggregatorTests, AppendPointCapTests, ... |
+| OcsFFT.Core/SelfTest/SelfTestCases.cs | 48,599 | AccuracyTests, AdcSampleTimeTests, AdvancedTriggerTests, AgentV14NewLogicTests, AggregatorTests, AppendPointCapTests, ... |
 | OcsFFT.Core/SelfTest/SignalLabMathContractTests.cs | 74 | SignalLabMathContractTests |
 | OcsFFT.Core/SelfTest/SpectrumSynthesizerCoherenceTests.cs | 114 | SpectrumSynthesizerCoherenceTests |
 | OcsFFT.Core/SelfTest/StatsFormatTests.cs | 55 | StatsFormatTests |

@@ -21112,10 +21112,21 @@ namespace Enf.OcsFFT.Core
             DeviceFrame changedFrame = Frame(2, -1, 1);
             changedFrame.SampleRateHz = 24000;
             changedDevice.Push(changedFrame);
-            SelfTest.Check(SelfTest.Throws<InvalidOperationException>(delegate {
-                TriggeredAcquisition.CaptureMulti(new ISampleSource[] { changed },
-                    0, 0, TriggerEdge.Rising, 1, 2, 4, null);
-            }) && changed.SamplesEmitted == 0,
+            // P3-03b: guard the rate-transition check with a 3s timeout —
+            // on slow machines CaptureMulti can block waiting for a trigger
+            // that the rate-change should have refused immediately.
+            bool rateTransitionOk = false;
+            try {
+                var rateTask = System.Threading.Tasks.Task.Run(delegate {
+                    return SelfTest.Throws<InvalidOperationException>(delegate {
+                        TriggeredAcquisition.CaptureMulti(new ISampleSource[] { changed },
+                            0, 0, TriggerEdge.Rising, 1, 2, 4, null);
+                    }) && changed.SamplesEmitted == 0;
+                });
+                rateTransitionOk = rateTask.Wait(3000) && rateTask.Result;
+                if (!rateTask.Wait(0)) { /* already timed out */ }
+            } catch { rateTransitionOk = false; }
+            SelfTest.Check(rateTransitionOk,
                 "wire trigger: an accepted rate transition in queued frames cannot be labelled one constant clock");
             changed.Dispose();
 

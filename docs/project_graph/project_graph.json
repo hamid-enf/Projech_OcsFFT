@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 927,
       "text_files": 917,
-      "lines": 489847,
+      "lines": 489858,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -2087,7 +2087,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 632,
-        "cs_lines": 271490,
+        "cs_lines": 271501,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -5780,7 +5780,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs",
-            "lines": 48588,
+            "lines": 48599,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "AccuracyTests",
@@ -10963,7 +10963,7 @@
     "mirrors_named_by_nothing": 67,
     "wiring_measure": "textual reference from tools/static_checks.py; the authoritative wired/unwired/retired split comes from running tools/mirror_coverage.py",
     "self_test_file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs",
-    "self_test_lines": 48589,
+    "self_test_lines": 48600,
     "self_test_classes": 170,
     "self_test_entry_points": 166,
     "self_test_assertions": 3216,
@@ -12519,7 +12519,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 632,
-        "cs_lines": 271490,
+        "cs_lines": 271501,
         "lang_version": [
           "latest"
         ],
@@ -12759,7 +12759,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 99,
-        "lines": 73100,
+        "lines": 73111,
         "public_types": 272
       },
       {
@@ -13965,5 +13965,5 @@
     "nodes": 158,
     "edges": 171
   },
-  "content_hash": "a6cc5a8aaba36c1505cdd76b4ea5cc4b7b57ff4a547bd84fad236f710679d28e"
+  "content_hash": "849e9b9b93220497008857bb39ce984715ed1d458deb383cf5a52d1c48e04c46"
 }
