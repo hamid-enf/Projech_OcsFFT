@@ -224,6 +224,9 @@ namespace Enf.OcsFFT.Core.Capture
         /// about shape. The chooser says so rather than hiding it.</summary>
         public const double MinPointsPerPeriod = 10.0;
 
+        /// <summary>P3-02 (2026-11-27, 3ch): LinkBudgetPerChannel = LinkBudgetBps / bytesPerSample / nch.
+        /// The caller (OscilloscopeWindow) computes ceilingHz = min(SiliconCeiling(3M/6M), LinkBudgetPerChannel) so 3ch at 3M correctly refuses at 6.2 MB/s measured though <10M theory.
+        /// </summary>
         /// <summary>How far above the target a rate may already be and
         /// still be kept rather than re-chosen. One ladder step of slack
         /// is what stops a wandering measurement from walking the rate.</summary>

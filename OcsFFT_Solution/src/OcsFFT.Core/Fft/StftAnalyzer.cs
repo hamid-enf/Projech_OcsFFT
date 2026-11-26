@@ -197,6 +197,7 @@ namespace Enf.OcsFFT.Core.Fft
             {
                 throw new ArgumentException("STFT hop must be in 1.." + fftSize + " samples, got " + hop + ".");
             }
+            // P3-02 few-sample: when block < N and caller wants spectrum, use SpectrumAnalyzer zero-pad path instead of STFT (STFT needs ≥1 full window). This throw is honest for STFT.
             if (samples.Length < fftSize)
             {
                 throw new ArgumentException("Block shorter than the STFT window: " + samples.Length +
@@ -524,6 +525,7 @@ namespace Enf.OcsFFT.Core.Fft
             {
                 throw new ArgumentException("STFT hop must be in 1.." + fftSize + " samples, got " + hop + ".");
             }
+            // P3-02 few-sample: when block < N and caller wants spectrum, use SpectrumAnalyzer zero-pad path instead of STFT (STFT needs ≥1 full window). This throw is honest for STFT.
             if (samples.Length < fftSize)
             {
                 throw new ArgumentException("Block shorter than the STFT window: " + samples.Length +

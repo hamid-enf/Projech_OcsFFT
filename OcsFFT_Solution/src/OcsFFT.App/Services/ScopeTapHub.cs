@@ -1755,7 +1755,7 @@ namespace Enf.OcsFFT.App.Services
         // ------------------------------------------------------------------
         // Enables OscilloscopeWindow (dedicated right-dock FFT tab) and
         // FftAnalyzerWindow to share one real-time FFT configuration,
-        // compute-without-render toggle, and per-channel (CH1 & CH2)
+        // compute-without-render toggle, and per-channel (CH1 & CH2 & CH3)
         // live spectral metric snapshots with zero unnecessary UI overhead.
         // ==================================================================
 

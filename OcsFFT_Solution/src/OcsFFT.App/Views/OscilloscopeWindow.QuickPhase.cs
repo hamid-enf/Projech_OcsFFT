@@ -262,7 +262,8 @@ namespace Enf.OcsFFT.App.Views
                         return;
                     }
                     double angle = (order == 1 ? -1 : 1) * result.Degrees * Math.PI / 180.0;
-                    string pair = "CH" + (order == 1 ? "2−CH1" : "1−CH2");
+                    // 3ch 2026-11-27: order 0:CH1-CH2 1:CH2-CH1 2:CH3-CH1 3:CH1-CH3 4:CH2-CH3 5:CH3-CH2
+                    string pair = order==0?"1−CH2":order==1?"2−CH1":order==2?"3−CH1":order==3?"1−CH3":order==4?"2−CH3":"3−CH2";
                     if (result.IsDynamic)
                     {
                         // Different tones: a moving angle is a property of

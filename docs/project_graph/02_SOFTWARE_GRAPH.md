@@ -12,13 +12,13 @@ Every assembly, what it targets, what it depends on, and what is inside it.
 
 | Assembly | Output | Targets | Lang | C# files | C# lines | XAML | Public types |
 |---|---|---|---|---:|---:|---:|---:|
-| OcsFFT.App | WinExe | net10.0-windows | latest | 126 | 143,590 | 54 | 149 |
+| OcsFFT.App | WinExe | net10.0-windows | latest | 126 | 143,591 | 54 | 149 |
 | OcsFFT.Charting | Library | net10.0-windows | latest | 23 | 19,454 | 7 | 31 |
 | OcsFFT.Charting.Native | Library | net10.0-windows | latest | 42 | 11,937 | 0 | 105 |
-| OcsFFT.Core | Library | net10.0 | latest | 632 | 271,436 | 0 | 2018 |
+| OcsFFT.Core | Library | net10.0 | latest | 632 | 271,489 | 0 | 2018 |
 | OcsFFT.Core.Tests | Exe | net10.0 | latest | 1 | 265 | 0 | 3 |
 | OcsFFT.Licensing | Library | net10.0 | latest | 4 | 825 | 0 | 12 |
-| OcsFFT.Transport | Library | net10.0 | latest | 18 | 19,876 | 0 | 52 |
+| OcsFFT.Transport | Library | net10.0 | latest | 18 | 19,877 | 0 | 52 |
 
 ## 2. Dependencies
 
@@ -85,7 +85,7 @@ One row per source folder, so a change can be located before it is made.
 | Robotics | 2 | 863 | 3 |
 | SelfTest | 1 | 3,050 | 1 |
 | Services | 11 | 4,234 | 25 |
-| Views | 75 | 117,259 | 85 |
+| Views | 75 | 117,260 | 85 |
 
 ### OcsFFT.Charting
 
@@ -112,13 +112,13 @@ One row per source folder, so a change can be located before it is made.
 | Automation | 11 | 4,226 | 34 |
 | Calibration | 1 | 748 | 5 |
 | Can | 3 | 674 | 8 |
-| Capture | 52 | 17,197 | 107 |
+| Capture | 52 | 17,200 | 107 |
 | Channels | 1 | 127 | 1 |
 | Devices | 8 | 3,582 | 21 |
 | Diagnostics | 3 | 721 | 4 |
 | Education | 4 | 1,408 | 19 |
 | Features | 5 | 984 | 7 |
-| Fft | 28 | 10,371 | 82 |
+| Fft | 28 | 10,421 | 82 |
 | Health | 7 | 1,647 | 22 |
 | Inventory | 1 | 1,604 | 14 |
 | Motion | 3 | 1,105 | 12 |
@@ -150,7 +150,7 @@ One row per source folder, so a change can be located before it is made.
 
 | Folder | Files | Lines | Public types |
 |---|---:|---:|---:|
-| (root) | 18 | 19,876 | 56 |
+| (root) | 18 | 19,877 | 56 |
 
 ## 4. The twenty largest source files
 
@@ -177,7 +177,7 @@ defects hid longest.
 | 3,311 | OcsFFT_Solution/src/OcsFFT.App/Views/ArbWaveEditorWindow.xaml.cs | OcsFFT.App |
 | 3,158 | OcsFFT_Solution/src/OcsFFT.App/Views/LabExpansionHubWindow.xaml.cs | OcsFFT.App |
 | 3,050 | OcsFFT_Solution/src/OcsFFT.App/SelfTest/NativeChartingTests.cs | OcsFFT.App |
-| 2,946 | OcsFFT_Solution/src/OcsFFT.Transport/EnfProtocol.cs | OcsFFT.Transport |
+| 2,947 | OcsFFT_Solution/src/OcsFFT.Transport/EnfProtocol.cs | OcsFFT.Transport |
 | 2,899 | OcsFFT_Solution/src/OcsFFT.App/Views/DspLabWindow.CompleteLab.cs | OcsFFT.App |
 | 2,870 | OcsFFT_Solution/src/OcsFFT.App/Views/RfLabWindow.Advanced.cs | OcsFFT.App |
 

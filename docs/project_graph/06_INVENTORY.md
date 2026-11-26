@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (126 files, 143,590 lines)
+### OcsFFT.App (126 files, 143,591 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -115,7 +115,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/NativeTimePreviewWindow.cs | 132 | NativeTimePreviewWindow |
 | OcsFFT.App/Views/OscilloscopeWindow.Enf2Live.cs | 865 | OscilloscopeWindow |
 | OcsFFT.App/Views/OscilloscopeWindow.LiveFft.cs | 826 | OscilloscopeWindow |
-| OcsFFT.App/Views/OscilloscopeWindow.QuickPhase.cs | 318 | OscilloscopeWindow |
+| OcsFFT.App/Views/OscilloscopeWindow.QuickPhase.cs | 319 | OscilloscopeWindow |
 | OcsFFT.App/Views/OscilloscopeWindow.RawArchive.cs | 339 | OscilloscopeWindow |
 | OcsFFT.App/Views/OscilloscopeWindow.ScopeLogger.cs | 629 | OscilloscopeWindow |
 | OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | 28,889 | AveragingDecimator, OscilloscopeWindow |
@@ -217,7 +217,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (632 files, 271,436 lines)
+### OcsFFT.Core (632 files, 271,489 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -353,7 +353,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Capture/MatExport.cs | 299 | MatExport |
 | OcsFFT.Core/Capture/ProtocolMatcher.cs | 672 | InvalidHexPrefixException, ProtocolMatch, ProtocolMatcher, ProtocolPattern |
 | OcsFFT.Core/Capture/ProtocolTriggerRange.cs | 150 | ProtocolTriggerRange, ProtocolTriggerRangeResult |
-| OcsFFT.Core/Capture/RatePlan.cs | 369 | RateChoice, RateEpochLog, RateMark, RatePlan |
+| OcsFFT.Core/Capture/RatePlan.cs | 372 | RateChoice, RateEpochLog, RateMark, RatePlan |
 | OcsFFT.Core/Capture/RawAdcCapturePump.cs | 201 | RawAdcCapturePump |
 | OcsFFT.Core/Capture/RawAdcJournal.cs | 336 | RawAdcBlock, RawAdcInspection, RawAdcJournal |
 | OcsFFT.Core/Capture/RecorderWritePump.cs | 427 | RecorderWritePump |
@@ -402,7 +402,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Fft/DistortionMetrics.cs | 322 | DistortionMetrics, ImdResult, SfdrResult, ThdPlusNResult |
 | OcsFFT.Core/Fft/EmcAnalysis.cs | 687 | ChannelMath, CisprDetectorKind, EmcLimits, EmcUnits, LimitLine, LimitVerdict, ... |
 | OcsFFT.Core/Fft/EresCsv.cs | 128 | EresCsv |
-| OcsFFT.Core/Fft/FftEngine.cs | 333 | FftEngine |
+| OcsFFT.Core/Fft/FftEngine.cs | 359 | FftEngine |
 | OcsFFT.Core/Fft/FftHarmonics.cs | 155 | FftHarmonic, FftHarmonics, HarmonicConfig |
 | OcsFFT.Core/Fft/FftMetrics.cs | 457 | FftMetrics, FftMetricsConfig, FftMetricsResult, FftMetricsStatus |
 | OcsFFT.Core/Fft/FftPeakDetector.cs | 223 | FftPeak, FftPeakDetector, PeakConfig, PeakMethod |
@@ -410,7 +410,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Fft/FftaNative.cs | 596 | FftaBackendKind, FftaNative, FftaSession |
 | OcsFFT.Core/Fft/HarmonicLimits.cs | 226 | HarmonicGate, HarmonicGateResult, HarmonicLimitTable, HarmonicVerdict, LimitStatus |
 | OcsFFT.Core/Fft/PeakInterpolation.cs | 344 | InterpolationConfig, InterpolationMethod, PeakInterpolation |
-| OcsFFT.Core/Fft/SpectrumAnalyzer.cs | 888 | AmplitudeUnit, SpectrumAnalyzer, SpectrumResult |
+| OcsFFT.Core/Fft/SpectrumAnalyzer.cs | 910 | AmplitudeUnit, SpectrumAnalyzer, SpectrumResult |
 | OcsFFT.Core/Fft/SpectrumAverager.cs | 188 | AveragingConfig, AveragingMethod, SpectrumAverager |
 | OcsFFT.Core/Fft/SpectrumEditor.cs | 740 | IfftQualityReport, SpectrumEditDiff, SpectrumEditor |
 | OcsFFT.Core/Fft/SpectrumExport.cs | 430 | SpectrumExport |
@@ -420,7 +420,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Fft/SpectrumPresets.cs | 376 | Ip3Result, SnrResult, SpectrumPresets, Width3DbResult |
 | OcsFFT.Core/Fft/SpectrumQualityPreprocess.cs | 134 | QualityCleanedSpectrum, SpectrumQualityPreprocess |
 | OcsFFT.Core/Fft/SpectrumZoneMask.cs | 227 | SpectrumZoneMask, SpectrumZoneMaskResult, SpectrumZoneMaskSegment |
-| OcsFFT.Core/Fft/StftAnalyzer.cs | 644 | PooledStft, StftAnalyzer, StftResult |
+| OcsFFT.Core/Fft/StftAnalyzer.cs | 646 | PooledStft, StftAnalyzer, StftResult |
 | OcsFFT.Core/Fft/StftStreamer.cs | 643 | StftStreamer |
 | OcsFFT.Core/Fft/WelchPsd.cs | 335 | WelchPsd, WelchPsdResult |
 | OcsFFT.Core/Fft/WelchPsdCaptureSnapshot.cs | 133 | WelchPsdCaptureSnapshot, WelchPsdCsv |
@@ -869,7 +869,7 @@ here it is not tracked by git.
 | OcsFFT.Licensing/LicenseManager.cs | 286 | DevLicenseProvider, FreeDefaultProvider, ILicenseProvider, LicenseInfo, LicenseManager |
 | OcsFFT.Licensing/LicensingSelfTest.cs | 198 | LicensingSelfTest |
 
-### OcsFFT.Transport (18 files, 19,876 lines)
+### OcsFFT.Transport (18 files, 19,877 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -880,7 +880,7 @@ here it is not tracked by git.
 | OcsFFT.Transport/EnfDevice.cs | 6,369 | EnfDevice, EnfDeviceOptions, EnfFaultCounters, EnfFftResultsEventArgs, EnfPackedWireObservation, EnfRawAdcEventArgs, ... |
 | OcsFFT.Transport/EnfDeviceSelfTest.cs | 4,754 | DirectDatagramSource, EnfDeviceSelfTest, EnfTestBytes, FakeEnfBoard |
 | OcsFFT.Transport/EnfPackedAdc.cs | 53 | EnfPackedAdc |
-| OcsFFT.Transport/EnfProtocol.cs | 2,946 | EnfAcqConfig, EnfCtlResponse, EnfDacEcho, EnfDacWave, EnfDatagramInfo, EnfEncoderCaps, ... |
+| OcsFFT.Transport/EnfProtocol.cs | 2,947 | EnfAcqConfig, EnfCtlResponse, EnfDacEcho, EnfDacWave, EnfDatagramInfo, EnfEncoderCaps, ... |
 | OcsFFT.Transport/EnfProtocolSelfTest.cs | 1,027 | EnfProtocolSelfTest |
 | OcsFFT.Transport/ITransport.cs | 64 | ITransport |
 | OcsFFT.Transport/LogicTriggerTransportTests.cs | 455 | LogicTriggerTransportTests |
@@ -987,7 +987,7 @@ Its documentation set:
 
 ## 4. Documentation
 
-438 files under `docs/`.
+439 files under `docs/`.
 
 ### ledgers
 

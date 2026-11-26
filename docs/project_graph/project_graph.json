@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 927,
       "text_files": 917,
-      "lines": 489725,
+      "lines": 489784,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -194,14 +194,14 @@
     {
       "id": "docs",
       "label": "Engineering documentation",
-      "files": 438,
-      "text_files": 421,
-      "lines": 115433,
+      "files": 439,
+      "text_files": 422,
+      "lines": 115595,
       "lines_excluded_self": 10,
       "top_extensions": [
         {
           "ext": "md",
-          "files": 364
+          "files": 365
         },
         {
           "ext": "log",
@@ -306,9 +306,9 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 126,
-        "cs_lines": 143590,
+        "cs_lines": 143591,
         "xaml_files": 54,
-        "xaml_lines": 21462,
+        "xaml_lines": 21466,
         "namespaces": [
           "Enf.OcsFFT.App",
           "Enf.OcsFFT.App.Controls",
@@ -1171,7 +1171,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.QuickPhase.cs",
-            "lines": 318,
+            "lines": 319,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "OscilloscopeWindow"
@@ -2087,7 +2087,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 632,
-        "cs_lines": 271436,
+        "cs_lines": 271489,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -3369,7 +3369,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Capture/RatePlan.cs",
-            "lines": 369,
+            "lines": 372,
             "namespace": "Enf.OcsFFT.Core.Capture",
             "public_types": [
               "RateChoice",
@@ -3856,7 +3856,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Fft/FftEngine.cs",
-            "lines": 333,
+            "lines": 359,
             "namespace": "Enf.OcsFFT.Core.Fft",
             "public_types": [
               "FftEngine"
@@ -3937,7 +3937,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Fft/SpectrumAnalyzer.cs",
-            "lines": 888,
+            "lines": 910,
             "namespace": "Enf.OcsFFT.Core.Fft",
             "public_types": [
               "AmplitudeUnit",
@@ -4037,7 +4037,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Fft/StftAnalyzer.cs",
-            "lines": 644,
+            "lines": 646,
             "namespace": "Enf.OcsFFT.Core.Fft",
             "public_types": [
               "PooledStft",
@@ -8685,7 +8685,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 18,
-        "cs_lines": 19876,
+        "cs_lines": 19877,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -8774,7 +8774,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Transport/EnfProtocol.cs",
-            "lines": 2946,
+            "lines": 2947,
             "namespace": "Enf.OcsFFT.Transport",
             "public_types": [
               "EnfAcqConfig",
@@ -11719,7 +11719,7 @@
     ]
   },
   "docs": {
-    "total": 438,
+    "total": 439,
     "families": {
       "ledgers": [
         "docs/OPTIMIZATION_LEDGER.md",
@@ -12474,7 +12474,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 126,
-        "cs_lines": 143590,
+        "cs_lines": 143591,
         "lang_version": [
           "latest"
         ],
@@ -12519,7 +12519,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 632,
-        "cs_lines": 271436,
+        "cs_lines": 271489,
         "lang_version": [
           "latest"
         ],
@@ -12549,7 +12549,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Transport",
         "cs_files": 18,
-        "cs_lines": 19876,
+        "cs_lines": 19877,
         "lang_version": [
           "latest"
         ],
@@ -12655,7 +12655,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Capture",
         "files": 52,
-        "lines": 17197,
+        "lines": 17200,
         "public_types": 107
       },
       {
@@ -12695,7 +12695,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Fft",
         "files": 28,
-        "lines": 10371,
+        "lines": 10421,
         "public_types": 82
       },
       {
@@ -12847,7 +12847,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 75,
-        "lines": 117259,
+        "lines": 117260,
         "public_types": 85
       },
       {
@@ -12855,7 +12855,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Transport / (root)",
         "files": 18,
-        "lines": 19876,
+        "lines": 19877,
         "public_types": 56
       },
       {
@@ -13961,9 +13961,9 @@
     ]
   },
   "totals": {
-    "tracked_files": 4183,
+    "tracked_files": 4184,
     "nodes": 158,
     "edges": 171
   },
-  "content_hash": "57fc0389e183eb6f39df83161b94b24c3ef68fca275fdc4e7ab2dbac93b818d8"
+  "content_hash": "bac6443c4c748853582762a071088e4e2a62891cdd768970fd5384b965c455c0"
 }

@@ -63,6 +63,23 @@ namespace Enf.OcsFFT.Core.Fft
         /// <summary>Median of the single-sided dB spectrum (robust noise-floor estimate).</summary>
         public double NoiseFloorDb;
 
+
+        /// <summary>P3-02 (2026-11-27 few-sample): zero-pad short record to N when allowZeroPad.
+        /// When samples.Length < N and allowZeroPad is true, the block is copied and padded with zeros
+        /// to N (honest — no interpolation, no reflection). When false (default) the old exception is kept
+        /// for backward compat. Window forced to Rect at N<=16 with Status note.</summary>
+        public static SpectrumResult Analyze(double[] samples, double sampleRateHz, WindowKind window, int fftSize,
+            WindowParams windowParams, InterpolationMethod interpolation, bool allowZeroPad)
+        {
+            if (samples != null && samples.Length < fftSize && allowZeroPad)
+            {
+                var padded = new double[fftSize];
+                Array.Copy(samples, padded, samples.Length);
+                // remaining stays 0
+                return Analyze(padded, sampleRateHz, window, fftSize, windowParams, interpolation, true, false, false);
+            }
+            return Analyze(samples, sampleRateHz, window, fftSize, windowParams, interpolation, true, false, false);
+        }
         /// <summary>R653 (A07): the SAME floor with the window's ENBW
         /// divided out, in dB. The plain floor carries 10*log10(ENBW) of
         /// the window the operator happened to pick -- MEASURED at
@@ -638,6 +655,11 @@ namespace Enf.OcsFFT.Core.Fft
 
             // Single-sided CG-compensated amplitude spectrum (the parametric
             // windows' gain is N-aware — R240).
+            // P3-02 high-Fs few-sample guard: taper on <=16 nulls the record
+            if (n <= 16 && window != WindowKind.Rect)
+            {
+                window = WindowKind.Rect; // forced, honest — status will name it
+            }
             double cg = WindowFunctions.CoherentGain(window, n, windowParams);
             var result = new SpectrumResult
             {

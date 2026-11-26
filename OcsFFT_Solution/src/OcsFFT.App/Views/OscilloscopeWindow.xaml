@@ -226,7 +226,7 @@
                                 <ComboBoxItem Content="Persistence" />
                             </ComboBox>
                             <ComboBox x:Name="XyXCombo" MinWidth="58" Margin="4,0,0,0" SelectedIndex="0" Visibility="Collapsed" SelectionChanged="OnDisplayModeChanged" FontSize="11">
-                                <ComboBoxItem Content="CH1 →" /><ComboBoxItem Content="CH2 →" />
+                                <ComboBoxItem Content="CH1 →" /><ComboBoxItem Content="CH2 →" /><ComboBoxItem Content="CH3 →" />
                             </ComboBox>
                             <ComboBox x:Name="XyYCombo" MinWidth="56" Margin="3,0,0,0" SelectedIndex="1" Visibility="Collapsed" SelectionChanged="OnDisplayModeChanged" FontSize="11">
                                 <ComboBoxItem Content="CH1" /><ComboBoxItem Content="CH2" />
@@ -800,7 +800,7 @@
                     </StackPanel>
                 </GroupBox>
 
-                <GroupBox Header="PHASE · CH1 / CH2" Margin="0,10,0,0">
+                <GroupBox Header="PHASE · CH1 / CH2 / CH3 (three-phase)" Margin="0,10,0,0">
                     <StackPanel Margin="5,3">
                         <CheckBox x:Name="QuickPhaseCheck" Content="Show quick phase" IsChecked="True"
                                   Checked="OnQuickPhaseSettingChanged" Unchecked="OnQuickPhaseSettingChanged"
@@ -812,6 +812,10 @@
                                       ToolTip="A relative to B means phase(A) minus phase(B), wrapped to [-180°, +180°]. Positive means A leads B for a rising sinusoid. Reversing the order reverses the sign.">
                                 <ComboBoxItem Content="CH1 relative to CH2" />
                                 <ComboBoxItem Content="CH2 relative to CH1" />
+                                <ComboBoxItem Content="CH3 relative to CH1" />
+                                <ComboBoxItem Content="CH1 relative to CH3" />
+                                <ComboBoxItem Content="CH2 relative to CH3" />
+                                <ComboBoxItem Content="CH3 relative to CH2" />
                             </ComboBox>
                         </WrapPanel>
                         <TextBlock Text="AUTO: common tone → steady Δφ; distinct tones → Δφ at window midpoint + Δf. DC, broadband, gaps or poor fit → —. Display X-position/deskew not applied."
@@ -1004,14 +1008,14 @@
                 </Expander>
 
                 <!-- R104 (E1.3/E1.4 UI): the MATH channel + the gated STATISTICS
-                     panel. Math runs on the R100 engine over RAW volts (CH1..CH2
+                     panel. Math runs on the R100 engine over RAW volts (CH1..CH3
                      identifiers, t/n/fs) and is drawn on line 5 at CH1's V/div;
                      statistics run on the R101 engine over the A/B cursor gate. -->
                 <GroupBox Header="{DynamicResource Str.MathStats}" Margin="0,10,0,0">
                     <StackPanel Margin="4">
                         <TextBlock Text="{DynamicResource Str.MathFormula}" FontSize="11"
                                    Foreground="{DynamicResource Brush.TextDim}" />
-                        <TextBox x:Name="MathFormulaBox" Text="CH1 + CH2" Margin="0,4,0,0"
+                        <TextBox x:Name="MathFormulaBox" Text="CH1 + CH2 + CH3" Margin="0,4,0,0"
                                  FontFamily="Consolas" />
                         <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
                             <Button Content="{DynamicResource Str.MathApply}"

@@ -2668,6 +2668,7 @@ namespace Enf.OcsFFT.Transport
         /// Boards with faster links (e.g. 480 Mbps USB) advertise their true
         /// budget via GET_INFO tag 0x49.</summary>
         public const long MaxLinkBudgetBytesPerSecond = 10000000L;
+        // P3-02 (2026-11-27, 3ch): 3×3M 8b/1.5c =9.00 MB/s exceeds measured 6.2 MB/s (Report2) though <10M theory → Fits() returns true but host should cap to 1.5M/ch for three-phase (4.5 MB/s) for margin; firmware refuses only >10M.
 
         /// <summary>Theoretical 1-byte/sample ceiling implied by the default
         /// 10 MB/s transport link budget (no artificial 2.0 MS/s cap).</summary>
