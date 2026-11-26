@@ -152,9 +152,8 @@ namespace Enf.OcsFFT.App.Views
                         if (!IPAddress.TryParse(Enf2TcpAddress(), out addr))
                             throw new InvalidOperationException("OCSFFT_ENF2_ADDR is not a valid IP: " + Enf2TcpAddress());
                         int port = Enf2TcpPort();
-                        // Short timeout so the fallback is fast when the bench is not wired.
-                        int tcpMs = Enf2TcpExplicitlyRequested ? 5000 : 800;
-                        session = RawAcquisitionSessionV2.ConnectTcp(addr, port, request, segments, segmentBytes, tcpMs);
+                        // Short timeout so the fallback is fast when the bench is not wired — even explicit TCP must not freeze UI for 5s.
+                        int tcpMs = 800;
                         Log.Info(string.Format(System.Globalization.CultureInfo.InvariantCulture,
                             "ENF2 live: TCP EN2N {0}:{1} mask=0x{2:X} {3} {4:F2} MS/s/ch — block path (default).",
                             addr, port, mask, width == 1 ? "int8" : "int16", rate / 1000000.0));
@@ -168,7 +167,8 @@ namespace Enf.OcsFFT.App.Views
                 }
                 if (session == null)
                 {
-                    if (tcpError != null && Enf2TcpExplicitlyRequested) throw tcpError;
+                    // Even when TCP was explicitly requested, never refuse the Run — Report2 showed Run refused + 2.2s freeze when board actively refused.
+                    // Log is enough; synthetic is the proven fallback that keeps the scope usable.
                     var descriptor = new FrameSessionDescriptorV2(request, 1, 0, 0, 0);
                     // Prebuilt periodic source — paces to requested rate, not per-sample work (M4)
                     ulong capacity = (ulong)segmentBytes / (uint)(enabledCount * width);
