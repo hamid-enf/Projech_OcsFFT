@@ -48,10 +48,5 @@
   </ItemGroup>
 
 
-  <!-- SelfTest disabled for rewrite -->
-  <ItemGroup>
-    <Compile Remove="SelfTest\**\*" />
-    <Compile Remove="SelfTest/**/*" />
-  </ItemGroup>
 
 </Project>

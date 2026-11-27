@@ -22,9 +22,4 @@
   </ItemGroup>
 
 
-  <!-- SelfTest disabled for rewrite -->
-  <ItemGroup>
-    <Compile Remove="LicensingSelfTest.cs" />
-  </ItemGroup>
-
 </Project>
