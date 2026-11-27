@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 927,
       "text_files": 917,
-      "lines": 490718,
+      "lines": 490762,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -306,7 +306,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 126,
-        "cs_lines": 144393,
+        "cs_lines": 144437,
         "xaml_files": 54,
         "xaml_lines": 21508,
         "namespaces": [
@@ -984,7 +984,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs",
-            "lines": 7387,
+            "lines": 7433,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "FftAnalyzerWindow"
@@ -1348,7 +1348,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/SpectrogramWindow.xaml.cs",
-            "lines": 2557,
+            "lines": 2555,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "SpectrogramWindow"
@@ -12474,7 +12474,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 126,
-        "cs_lines": 144393,
+        "cs_lines": 144437,
         "lang_version": [
           "latest"
         ],
@@ -12847,7 +12847,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 75,
-        "lines": 118045,
+        "lines": 118089,
         "public_types": 85
       },
       {
@@ -13965,5 +13965,5 @@
     "nodes": 158,
     "edges": 171
   },
-  "content_hash": "110f0f268574778b433b2eafe0e01911319a9cb030b90d945fc6b98df608ee9f"
+  "content_hash": "61347be917e0fe31078788e91eb9992f995b2d02461305f2d82bb9fff7f6de94"
 }

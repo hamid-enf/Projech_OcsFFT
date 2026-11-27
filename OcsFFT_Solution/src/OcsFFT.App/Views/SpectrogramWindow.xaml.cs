@@ -1494,7 +1494,11 @@ namespace Enf.OcsFFT.App.Views
             // exists. Guard: the initial checked state needs no action here;
             // Render/live-start add the markers when there is something to
             // mark (same event-timing class as the R58b tooltip bug).
+            if (_syncingMarkers) return;
             if (SpectrogramChart == null) return;
+            _syncingMarkers = true;
+            try
+            {
             if (MarkerCheck.IsChecked == true)
             {
                 if (_liveRunning)
@@ -1532,6 +1536,8 @@ namespace Enf.OcsFFT.App.Views
             }
             UpdateMarkerReadout();
             UpdateSlice();
+            }
+            finally { _syncingMarkers = false; }
         }
 
         /// <summary>
@@ -1592,15 +1598,7 @@ namespace Enf.OcsFFT.App.Views
             cellFrame = -1;
             cellBin = -1;
             // S-07 channel-aware: pick CH3/CH2 when triple/live channel selects them
-            bool wantCh2 = false, wantCh3 = false;
-            if (LiveChannelCombo != null)
-            {
-                int sel = LiveChannelCombo.SelectedIndex;
-                // LiveChannelCombo items: 0:CH1 1:CH2 2:CH3 etc, plus dual/triple at end
-                // Also _liveTriple/_liveDual indicate live mode
-                if (_liveTriple) { /* heat chosen via visibility, fallback to CH1 for readout */ wantCh3 = false; }
-                // Heuristic: if triple and both CH2/CH3 have data, read CH1 by default; user can select heat via LiveChannelCombo in STFT? keep CH1.
-            }
+            // S-07: channel-aware readout — LiveChannelCombo.SelectedIndex drives CH2/CH3 directly below (wantCh2/Ch3 locals removed)
             int hop = _liveStreamer.Hop;
             int n = _liveStreamer.FftSize;
             int frame = (int)Math.Floor((t * _liveFs
