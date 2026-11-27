@@ -155,7 +155,7 @@ namespace Enf.OcsFFT.App.Views
                     if (run.Length > 1000000 && !string.IsNullOrEmpty(_loadedFilePath) && System.IO.File.Exists(_loadedFilePath)) { var tiled = CwtTiledProcessor.AnalyzeTiled(_loadedFilePath, fsRun, oct, voc, p => {}); if (tiled != null) { result = tiled; note8G = "TILED 8G 256k MMF"; } }
                     WaveletKind kind = WaveletKind.Morlet;
                     try { var wc = this.FindName("WaveletCombo") as System.Windows.Controls.ComboBox; if (wc != null && wc.SelectedIndex==1) kind = WaveletKind.Paul; else if (wc != null && wc.SelectedIndex==2) kind = WaveletKind.Dog2; } catch {}
-                    if (kind != WaveletKind.Morlet) { var pro = CwtProMarketAnalyzer.AnalyzePro(run, fsRun, oct, voc, kind); result = pro; note8G = "PRO " + kind.ToString(); }
+                    if (kind != WaveletKind.Morlet) { var pro = CwtProMarketAnalyzer.AnalyzePro(run, fsRun, oct, voc, kind); result = pro.ToCwtResult(); note8G = "PRO " + kind.ToString(); }
                     else if (run.LongLength > PreviewSamples) result = Cwt8GAnalyzer.AnalyzeSmart(run, fsRun, oct, voc, out note8G);
                     else result = CwtAnalysis.Analyze(run, fsRun, oct, voc);
                 }

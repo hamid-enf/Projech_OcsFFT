@@ -18,6 +18,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Automation;
 using System.Threading.Tasks;
 using Enf.OcsFFT.App.Services;

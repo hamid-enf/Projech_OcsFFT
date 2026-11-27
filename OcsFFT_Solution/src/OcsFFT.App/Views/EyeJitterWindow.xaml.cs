@@ -140,7 +140,7 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
-        private void OnAddMaskPoint(object sender, RoutedEventArgs e) { try { double t = 0.5, v = 0; if (double.TryParse(MaskTimeBox?.Text, out t) && double.TryParse(MaskVoltBox?.Text, out v)) _userMask.AddPoint(t, v); HintText.Text = "Mask point added (" + t + ", " + v + ") — " + _userMask.TimeUi.Count + " points"; } catch {} }
+        private void OnAddMaskPoint(object sender, RoutedEventArgs e) { try { var tbT = FindName("MaskTimeBox") as System.Windows.Controls.TextBox; var tbV = FindName("MaskVoltBox") as System.Windows.Controls.TextBox; double t = 0.5, v = 0; if (tbT != null && tbV != null && double.TryParse(tbT.Text, out t) && double.TryParse(tbV.Text, out v)) _userMask.AddPoint(t, v); HintText.Text = "Mask point added (" + t + ", " + v + ") — " + _userMask.TimeUi.Count + " points"; } catch {} }
         private void OnFitHome(object sender, RoutedEventArgs e)
         {
             EyeChart.FitToHome();
