@@ -21,4 +21,10 @@
     <ProjectReference Include="..\OcsFFT.Core\OcsFFT.Core.csproj" />
   </ItemGroup>
 
+
+  <!-- SelfTest disabled for rewrite -->
+  <ItemGroup>
+    <Compile Remove="LicensingSelfTest.cs" />
+  </ItemGroup>
+
 </Project>

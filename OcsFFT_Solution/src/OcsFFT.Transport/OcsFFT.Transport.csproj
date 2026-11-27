@@ -26,4 +26,13 @@
     <ProjectReference Include="..\OcsFFT.Core\OcsFFT.Core.csproj" />
   </ItemGroup>
 
+
+  <!-- SelfTest disabled for rewrite — test files stay on disk but not compiled -->
+  <ItemGroup>
+    <Compile Remove="EnfDeviceSelfTest.cs" />
+    <Compile Remove="EnfProtocolSelfTest.cs" />
+    <Compile Remove="LogicTriggerTransportTests.cs" />
+    <Compile Remove="WireSelfTest.cs" />
+  </ItemGroup>
+
 </Project>

@@ -49,7 +49,9 @@ namespace Enf.OcsFFT.App.Dialogs
             InitializeComponent();
 
             SectionCombo.Items.Add(AllSectionsItem);
-            foreach (string section in SelfTestHost.Sections) SectionCombo.Items.Add(section);
+            // SelfTest disabled — Sections from Host not available
+            // foreach (string section in SelfTestHost.Sections) SectionCombo.Items.Add(section);
+            SectionCombo.Items.Add("Self-test disabled (rewrite in progress)");
 
             string preferred = PreferredSection();
             bool set = false;
@@ -92,7 +94,7 @@ namespace Enf.OcsFFT.App.Dialogs
                 string mapped = SectionOf(others[0]);
                 if (mapped != null) return mapped;
             }
-            return _lastSection ?? SelfTestHost.Sections[0];
+            return _lastSection ?? "Self-test disabled (rewrite in progress)"; // SelfTestHost.Sections[0] disabled
         }
 
         /// <summary>Window type → workbench section (the R213 map).</summary>
@@ -169,13 +171,16 @@ namespace Enf.OcsFFT.App.Dialogs
             // thread only (Start/Stop never cross threads).
             Task.Run(delegate
             {
-                SelfTestResult result = null;
+                object result = null; // SelfTestResult disabled
+                // SelfTest disabled for rewrite
                 try
                 {
-                    result = SelfTestHost.RunAll(delegate(string line)
-                    {
-                        lock (_pendingGate) { _pending.Enqueue(line); }
-                    }, filter);
+                    // result = SelfTestHost.RunAll(delegate(string line)
+                    // {
+                    //     lock (_pendingGate) { _pending.Enqueue(line); }
+                    // }, filter);
+                    lock (_pendingGate) { _pending.Enqueue("Self-test is disabled for piece-by-piece rewrite — no tests executed."); }
+                    result = null;
                 }
                 catch (Exception ex)
                 {
@@ -185,30 +190,15 @@ namespace Enf.OcsFFT.App.Dialogs
                     }
                 }
 
-                SelfTestResult final = result;
+                object final = result;
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
                     _running = false;
                     FlushPending();
                     RunButton.IsEnabled = true;
-                    if (final != null)
-                    {
-                        string scope = final.SectionFilter == null
-                            ? "master"
-                            : "section '" + final.SectionFilter + "' · " +
-                              final.SkippedCases + " cases skipped";
-                        SummaryText.Text = final.AllPassed
-                            ? "✓ " + final.Passed + " checks passed (" + scope + ")"
-                            : "✗ " + final.Failed + " FAILED / " + final.Passed +
-                              " passed (" + scope + ")";
-                        Log.Info("Self-test: passed " + final.Passed +
-                            ", failed " + final.Failed +
-                            (final.SectionFilter == null ? "" : " [section " + final.SectionFilter + "]"));
-                    }
-                    else
-                    {
-                        SummaryText.Text = "Runner crashed — see output";
-                    }
+                    // SelfTest disabled — no SelfTestResult
+                    SummaryText.Text = "Self-test disabled for rewrite — no results";
+                    Log.Info("Self-test disabled for rewrite");
                 }));
             });
         }

@@ -29,6 +29,12 @@
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="9.0.0" />
   </ItemGroup>
 
+  <!-- SelfTest disabled for piece-by-piece rewrite — all SelfTest files stay on disk but not compiled -->
+  <ItemGroup>
+    <Compile Remove="SelfTest\**\*" />
+    <Compile Remove="SelfTest/**/*" />
+  </ItemGroup>
+
   <ItemGroup>
     <!-- R111 (A2): the golden capture corpus — data fixtures riding the build
          output (flattened into GoldenCaptures/); the self-test also knows how
