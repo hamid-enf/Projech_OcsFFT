@@ -956,11 +956,8 @@ static int engine_arm(int i, uint32_t arr, uint8_t resolution,
     e->hdma.Init.PeriphDataAlignment = DMA_PDATAALIGN_HALFWORD;
     e->hdma.Init.MemDataAlignment = DMA_MDATAALIGN_HALFWORD;
     e->hdma.Init.Mode = DMA_CIRCULAR;
-    e->hdma.Init.Priority = DMA_PRIORITY_VERY_HIGH; // CubeMX: VERY_HIGH + FIFO ENABLE — قبلا HIGH/DISABLE بود، DAC VERY_HIGH باعث starve می‌شد
-    e->hdma.Init.FIFOMode = DMA_FIFOMODE_ENABLE;
-    e->hdma.Init.FIFOThreshold = DMA_FIFO_THRESHOLD_HALFFULL;
-    e->hdma.Init.MemBurst = DMA_MBURST_SINGLE;
-    e->hdma.Init.PeriphBurst = DMA_PBURST_SINGLE;
+    e->hdma.Init.Priority = DMA_PRIORITY_VERY_HIGH; // CubeMX: VERY_HIGH + FIFO DISABLE — شما تست کردید 1/4 تاثیر نداشت، DISABLE شد
+    e->hdma.Init.FIFOMode = DMA_FIFOMODE_DISABLE;
     hal = HAL_DMA_Init(&e->hdma);
     if (hal != HAL_OK) {
         return adc_start_fail(ENF_ADC_START_DMA_INIT, i, resolution, (uint8_t)hal,
