@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <!-- Stage D complete: single-target .NET 9 (downgraded from 10 for VS 17.x / SDK 9 compatibility) LTS (x64), net472 retired. -->
+    <!-- Stage D complete: single-target .NET 9 (downgraded LTS (x64), net472 retired. -->
     <TargetFramework>net9.0-windows</TargetFramework>
     <PlatformTarget>x64</PlatformTarget>
     <UseWPF>true</UseWPF>
