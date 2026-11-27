@@ -21,6 +21,7 @@
     <Version>0.1.0</Version>
     <AssemblyTitle>ENF Instrument Studio — Core (models, codec, buffers, config)</AssemblyTitle>
     <Description>Layered core of the ENF Instrument Studio serial console / oscilloscope / FFT analyzer. No WPF, no serial hardware — fully unit-testable.</Description>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
 
   <ItemGroup>
@@ -38,11 +39,8 @@
              Link="GoldenCaptures\%(Filename)%(Extension)" />
   </ItemGroup>
 
-  <!-- FIX CS0101 SelfTestHost double-include: ensure single Compile -->
   <ItemGroup>
-    <Compile Remove="SelfTest\SelfTestHost.cs" />
-    <Compile Remove="SelfTest/SelfTestHost.cs" />
-    <Compile Include="SelfTest\SelfTestHost.cs" />
+    <Compile Include="**/*.cs" Exclude="obj/**;bin/**;obj\**\*;bin\**\*" />
   </ItemGroup>
 
 
