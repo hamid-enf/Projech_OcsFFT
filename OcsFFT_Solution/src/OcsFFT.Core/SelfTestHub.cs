@@ -121,7 +121,13 @@ namespace Enf.OcsFFT.Core
 
             if (cases.Count == 0)
             {
-                Log("No cases registered yet — hub core only (piece #1). Add Catalog files to register tests.");
+                // Piece #2: try to load SignalLab catalog if present (no hard dependency)
+                try { SelfTestHubCatalogSignalLab.EnsureRegistered(); } catch { }
+                lock (Gate) cases = new List<Case>(Registry);
+                if (cases.Count == 0)
+                    Log("No cases registered yet — hub core only (piece #1). Add Catalog files to register tests.");
+                else
+                    Log($"Auto-registered {cases.Count} cases from catalogs");
             }
 
             foreach (var c in cases)
