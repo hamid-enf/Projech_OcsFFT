@@ -1514,20 +1514,6 @@ namespace Enf.OcsFFT.App.Views
             double[] loop = LoopSeam.CutToFirstReturn(table, 16, maxCap, out fr);
             if (loop == null) return null;
             int targetPts = SelectedDacLutResolution();
-            // User 2026-11-27: 290k wall, request min 512 for continuity. Auto (0) means no explicit LUT choice —
-            // upscale small loops (<512) to 512 via periodic resample (ArbTableOps.ResamplePeriodic) — preserves
-            // seamless wrap (no epsilon discontinuity), same law as explicit 512/1024/2048 choices. Capped by board 4096 later.
-            if (targetPts == 0 && loop.Length < 512 && loop.Length >= 16 && maxCap >= 512)
-            {
-                // Only if it keeps fs in buffered spec when possible; otherwise keep original (seamless is law, rate is polite)
-                // We don't know target fs here — defer to Solve; just ensure loop has minimum fidelity for high-rate DMA.
-                // Resample periodic keeps phase continuity; verified by LoopSeam.SeamRatio in later H7 plan.
-                int desired = 512;
-                loop = ArbTableOps.ResamplePeriodic(loop, desired);
-                fr.CutLength = desired;
-                lutNote = " · LUT auto-upscaled → 512 pts (min fidelity for >290k stable, periodic — no discontinuity)";
-                return loop;
-            }
             if (targetPts > 0 && loop.Length != targetPts)
             {
                 loop = ArbTableOps.ResamplePeriodic(loop, targetPts);

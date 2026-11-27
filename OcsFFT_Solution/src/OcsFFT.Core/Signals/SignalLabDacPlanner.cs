@@ -589,24 +589,7 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 // Preserve exact sample-for-sample length of an uploaded/IFFT arbitrary LUT
                 // unless hardware DAC settling rate requires scaling it down.
-                // Auto mode: allow upscaling to 512+ for continuity fidelity at high fs (user 2026-11-27: 290k wall, min 512).
-                // Uses periodic resampling (LoopSeam.ResampleLoop) later — no epsilon discontinuity; capped by maxAllowedFs below.
-                if (autoPoints && recipe.Table.Length < 512)
-                {
-                    int autoBest = effectivePoints; // from SolveOptimalPointCount
-                    int desired = Math.Max(512, autoBest);
-                    // Only upscale if it stays in-spec (buffered) and was auto-chosen; never force over spec
-                    if (desired * loopHz <= DacClock.SpecMaxFs && desired <= MaxTablePoints)
-                        effectivePoints = desired;
-                    else if (recipe.Table.Length < desired && 512 * loopHz <= DacClock.SpecMaxFs)
-                        effectivePoints = 512;
-                    else
-                        effectivePoints = recipe.Table.Length;
-                }
-                else
-                {
-                    effectivePoints = recipe.Table.Length;
-                }
+                effectivePoints = recipe.Table.Length;
             }
             double maxAllowedFs = (loopHz <= DacClock.SpecMaxFs / 16.0 && (maxFreqHz <= 0.0 || 2.12 * maxFreqHz <= DacClock.SpecMaxFs))
                 ? DacClock.SpecMaxFs
