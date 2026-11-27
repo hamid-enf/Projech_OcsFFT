@@ -1807,13 +1807,13 @@
                         <ScrollViewer x:Name="TabFft" VerticalScrollBarVisibility="Auto"
                                       Margin="6,0,6,6" Visibility="Collapsed">
                             <StackPanel>
-                                <GroupBox Header="LIVE FFT ENGINE (CH1 &amp; CH2)">
+                                <GroupBox Header="LIVE FFT ENGINE (CH1 · CH2 · CH3)">
                                     <StackPanel>
                                         <CheckBox x:Name="FftScopeEnableCheck"
                                                   Content="Enable live FFT computation"
                                                   IsChecked="False"
                                                   Checked="OnScopeFftControlChanged" Unchecked="OnScopeFftControlChanged"
-                                                  ToolTip="Compute full FFT metrics on CH1 &amp; CH2 continuously directly inside the scope (no extra window needed)." />
+                                                  ToolTip="Compute full FFT metrics on CH1 · CH2 · CH3 continuously directly inside the scope (no extra window needed)." />
                                         <CheckBox x:Name="FftScopeRenderCheck"
                                                   Content="Render FFT chart (untick for compute-only)"
                                                   IsChecked="False" Margin="0,5,0,0"
@@ -1827,6 +1827,9 @@
                                                       Checked="OnScopeFftControlChanged" Unchecked="OnScopeFftControlChanged" />
                                             <CheckBox x:Name="FftScopeCh2Check" Content="CH2" IsChecked="True" Margin="12,0,0,0"
                                                       Foreground="#FF00C8D8" FontWeight="SemiBold"
+                                                      Checked="OnScopeFftControlChanged" Unchecked="OnScopeFftControlChanged" />
+                                            <CheckBox x:Name="FftScopeCh3Check" Content="CH3" IsChecked="True" Margin="12,0,0,0"
+                                                      Foreground="#FF00D4FF" FontWeight="SemiBold"
                                                       Checked="OnScopeFftControlChanged" Unchecked="OnScopeFftControlChanged" />
                                         </StackPanel>
                                         <Button x:Name="OpenFftAnalyzerButton" Content="Open Full FFT Analyzer…"
@@ -1907,7 +1910,7 @@
                                     </StackPanel>
                                 </GroupBox>
 
-                                <GroupBox Header="LIVE PARAMETERS (CH1 &amp; CH2)" Margin="0,8,0,0">
+                                <GroupBox Header="LIVE PARAMETERS (CH1 · CH2 · CH3)" Margin="0,8,0,0">
                                     <StackPanel>
                                         <Border Background="#1FFFFFFF" BorderBrush="#FF664218" BorderThickness="1"
                                                 CornerRadius="4" Padding="7,5">
@@ -1927,6 +1930,15 @@
                                                            Foreground="{DynamicResource Brush.Text}" />
                                             </StackPanel>
                                         </Border>
+                                        <Border Background="#1FFFFFFF" BorderBrush="#FF1A7A99" BorderThickness="1"
+                                                CornerRadius="4" Padding="7,5" Margin="0,6,0,0">
+                                            <StackPanel>
+                                                <TextBlock Text="CH3 SPECTRUM" FontSize="10.5" FontWeight="Bold" Foreground="#FF00D4FF" />
+                                                <TextBlock x:Name="FftScopeCh3MetricsText" Text="—"
+                                                           FontFamily="Consolas" FontSize="11" TextWrapping="Wrap" Margin="0,3,0,0"
+                                                           Foreground="{DynamicResource Brush.Text}" />
+                                            </StackPanel>
+                                        </Border>
                                     </StackPanel>
                                 </GroupBox>
 
@@ -1939,11 +1951,13 @@
                                             </Grid.ColumnDefinitions>
                                             <TextBlock Text="Show:" VerticalAlignment="Center"
                                                        Foreground="{DynamicResource Brush.TextDim}" />
-                                            <ComboBox Grid.Column="1" x:Name="FftScopePreviewChannelCombo" SelectedIndex="2"
+                                            <ComboBox Grid.Column="1" x:Name="FftScopePreviewChannelCombo" SelectedIndex="4"
                                                       SelectionChanged="OnScopeFftPreviewFilterChanged">
                                                 <ComboBoxItem Content="CH1 only" />
                                                 <ComboBoxItem Content="CH2 only" />
+                                                <ComboBoxItem Content="CH3 only" />
                                                 <ComboBoxItem Content="CH1 + CH2 overlay" />
+                                                <ComboBoxItem Content="CH1 + CH2 + CH3 overlay" />
                                             </ComboBox>
                                         </Grid>
                                         <Grid Height="210">

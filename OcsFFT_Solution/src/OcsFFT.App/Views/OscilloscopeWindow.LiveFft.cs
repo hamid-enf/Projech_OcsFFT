@@ -1,13 +1,13 @@
 // =====================================================================
 // ENF OcsFFT — App / Views / OscilloscopeWindow.LiveFft.cs
 // ---------------------------------------------------------------------
-// Integrated real-time dual-channel (CH1 & CH2) FFT engine inside
+// Integrated real-time triple-channel (CH1 · CH2 · CH3) FFT engine inside
 // OscilloscopeWindow, hosted in the right-dock FFT tab (index 4, after
 // HISTORY) and synchronized bidirectionally in real time with
 // FftAnalyzerWindow via ScopeTapHub.
 //
 // Design guarantees:
-//  * Computes full FFT metrics on CH1 & CH2 directly inside the scope
+//  * Computes full FFT metrics on CH1 · CH2 · CH3 directly inside the scope
 //    without opening FftAnalyzerWindow or requiring chart rendering.
 //  * Render gate (`RenderCharts = false`): stops all chart drawing in
 //    both ScopeFftPreviewChart and FftAnalyzerWindow while background
@@ -67,10 +67,10 @@ namespace Enf.OcsFFT.App.Views
         private int _scopeFftBusy;
         private long _scopeFftSeq;
         private long _scopeFftLastConfigVersion = -1;
-        private readonly double[][] _scopeFftReadBuf = new double[2][];
-        private readonly long[] _scopeFftLastWritten = new long[2];
-        private readonly long[] _scopeFftLastMeasurementEpoch = new long[2];
-        private readonly long[] _scopeFftLastSubscriptionEpoch = new long[2];
+        private readonly double[][] _scopeFftReadBuf = new double[ChannelCatalog.AnalogInputCount][];
+        private readonly long[] _scopeFftLastWritten = new long[ChannelCatalog.AnalogInputCount];
+        private readonly long[] _scopeFftLastMeasurementEpoch = new long[ChannelCatalog.AnalogInputCount];
+        private readonly long[] _scopeFftLastSubscriptionEpoch = new long[ChannelCatalog.AnalogInputCount];
         private long _scopeFftLastRunId = -1;
         private object _scopeFftLastFeedEpoch;
         private double _scopeFftLastFs;
@@ -86,6 +86,7 @@ namespace Enf.OcsFFT.App.Views
                     Enf.OcsFFT.Charting.Views.AxisTickStyle.Plain);
                 ScopeFftPreviewChart.SetLineStroke(0, 0xFF, 0x7A, 0x00, 1.3, null);
                 ScopeFftPreviewChart.SetLineStroke(1, 0x00, 0xC8, 0xD8, 1.3, null);
+                ScopeFftPreviewChart.SetLineStroke(2, 0x00, 0xD4, 0xFF, 1.3, null);
             }
 
             _scopeFftTimer = new DispatcherTimer(DispatcherPriority.Normal)
@@ -150,6 +151,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 _scopeFftLastWritten[0] = 0;
                 _scopeFftLastWritten[1] = 0;
+                if (_scopeFftLastWritten.Length > 2) _scopeFftLastWritten[2] = 0;
             }
             _scopeFftLastConfigVersion = cfg.Version;
             _scopeFftUiSyncing = true;
@@ -159,6 +161,7 @@ namespace Enf.OcsFFT.App.Views
                 if (FftScopeRenderCheck != null) FftScopeRenderCheck.IsChecked = cfg.RenderCharts;
                 if (FftScopeCh1Check != null) FftScopeCh1Check.IsChecked = cfg.ComputeCh1;
                 if (FftScopeCh2Check != null) FftScopeCh2Check.IsChecked = cfg.ComputeCh2;
+                if (FftScopeCh3Check != null) FftScopeCh3Check.IsChecked = cfg.ComputeCh3;
                 if (FftScopeRemoveDcCheck != null) FftScopeRemoveDcCheck.IsChecked = cfg.RemoveDc;
                 if (FftScopeDetrendCheck != null) FftScopeDetrendCheck.IsChecked = cfg.Detrend;
 
@@ -244,6 +247,7 @@ namespace Enf.OcsFFT.App.Views
             bool render = FftScopeRenderCheck != null && FftScopeRenderCheck.IsChecked == true;
             bool ch1 = FftScopeCh1Check == null || FftScopeCh1Check.IsChecked == true;
             bool ch2 = FftScopeCh2Check == null || FftScopeCh2Check.IsChecked == true;
+            bool ch3 = FftScopeCh3Check == null || FftScopeCh3Check.IsChecked == true;
             bool removeDc = FftScopeRemoveDcCheck != null && FftScopeRemoveDcCheck.IsChecked == true;
             bool detrend = FftScopeDetrendCheck != null && FftScopeDetrendCheck.IsChecked == true;
 
@@ -263,6 +267,7 @@ namespace Enf.OcsFFT.App.Views
                 c.RenderCharts = render;
                 c.ComputeCh1 = ch1;
                 c.ComputeCh2 = ch2;
+                c.ComputeCh3 = ch3;
                 c.RemoveDc = removeDc;
                 c.Detrend = detrend;
                 c.Window = ScopeFftWindows[wIdx];
@@ -278,6 +283,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 _scopeFftLastWritten[0] = 0;
                 _scopeFftLastWritten[1] = 0;
+                if (_scopeFftLastWritten.Length > 2) _scopeFftLastWritten[2] = 0;
                 // Trigger an immediate compute pass so parameter changes apply immediately
                 TriggerScopeLiveFftCompute();
             }
@@ -326,7 +332,10 @@ namespace Enf.OcsFFT.App.Views
                         && ScopeTapHub.GetLiveFftSnapshot(0) == null)
                     || (cfg.ComputeCh2 && FftScopeCh2MetricsText != null
                         && FftScopeCh2MetricsText.Text != "— (no snapshot yet)"
-                        && ScopeTapHub.GetLiveFftSnapshot(1) == null)))
+                        && ScopeTapHub.GetLiveFftSnapshot(1) == null)
+                    || (cfg.ComputeCh3 && FftScopeCh3MetricsText != null
+                        && FftScopeCh3MetricsText.Text != "— (no snapshot yet)"
+                        && ScopeTapHub.GetLiveFftSnapshot(2) == null)))
                 RefreshScopeFftTabUi();
             TriggerScopeLiveFftCompute();
         }
@@ -343,7 +352,7 @@ namespace Enf.OcsFFT.App.Views
                 UpdateScopeFftStatusLine(cfg, header);
                 return;
             }
-            if (!cfg.ComputeCh1 && !cfg.ComputeCh2)
+            if (!cfg.ComputeCh1 && !cfg.ComputeCh2 && !cfg.ComputeCh3)
             {
                 UpdateScopeFftStatusLine(cfg, header);
                 return;
@@ -356,6 +365,7 @@ namespace Enf.OcsFFT.App.Views
                 _scopeFftLastFs = header.SampleRateHz;
                 _scopeFftLastWritten[0] = 0;
                 _scopeFftLastWritten[1] = 0;
+                if (_scopeFftLastWritten.Length > 2) _scopeFftLastWritten[2] = 0;
                 // No new spectrum exists yet. Retire the old run's text
                 // and preview immediately instead of leaving a plausible
                 // number on screen through the next FFT warm-up.
@@ -382,9 +392,9 @@ namespace Enf.OcsFFT.App.Views
                     SpectrumEligibilityVerdict verdict = SpectrumEligibility.Evaluate(h.Provenance);
                     if (!verdict.SpectrumAllowed)
                     {
-                        for (int ch = 0; ch < 2; ch++)
+                        for (int ch = 0; ch < ChannelCatalog.AnalogInputCount; ch++)
                         {
-                            bool wantCh = ch == 0 ? cfg.ComputeCh1 : cfg.ComputeCh2;
+                            bool wantCh = ch == 0 ? cfg.ComputeCh1 : ch == 1 ? cfg.ComputeCh2 : cfg.ComputeCh3;
                             if (!wantCh) continue;
                             ScopeTapHub.PublishLiveFftSnapshot(ch, new ScopeTapHub.LiveFftChannelSnapshot
                             {
@@ -408,9 +418,9 @@ namespace Enf.OcsFFT.App.Views
                     wParams.Clamp();
                     bool triggered = string.Equals(h.Mode, "triggered", StringComparison.Ordinal);
 
-                    for (int ch = 0; ch < 2; ch++)
+                    for (int ch = 0; ch < ChannelCatalog.AnalogInputCount; ch++)
                     {
-                        bool wantCh = ch == 0 ? cfg.ComputeCh1 : cfg.ComputeCh2;
+                        bool wantCh = ch == 0 ? cfg.ComputeCh1 : ch == 1 ? cfg.ComputeCh2 : cfg.ComputeCh3;
                         if (!wantCh || ch >= h.Channels) continue;
 
                         long chWritten, cursorEpoch;
@@ -644,7 +654,7 @@ namespace Enf.OcsFFT.App.Views
             if (FftScopeStatusText == null) return;
             if (!cfg.Enabled)
             {
-                FftScopeStatusText.Text = "Live FFT: off (tick Enable to compute CH1/CH2 parameters directly in scope)";
+                FftScopeStatusText.Text = "Live FFT: off (tick Enable to compute CH1 · CH2 · CH3 parameters directly in scope)";
                 return;
             }
             string runPart = (header != null && header.Running)
@@ -693,6 +703,7 @@ namespace Enf.OcsFFT.App.Views
 
             UpdateChannelMetricText(0, ScopeTapHub.GetLiveFftSnapshot(0));
             UpdateChannelMetricText(1, ScopeTapHub.GetLiveFftSnapshot(1));
+            UpdateChannelMetricText(2, ScopeTapHub.GetLiveFftSnapshot(2));
 
             if (!cfg.RenderCharts)
             {
@@ -710,7 +721,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void UpdateChannelMetricText(int channel, ScopeTapHub.LiveFftChannelSnapshot snap)
         {
-            TextBlock tb = channel == 0 ? FftScopeCh1MetricsText : FftScopeCh2MetricsText;
+            TextBlock tb = channel == 0 ? FftScopeCh1MetricsText : channel == 1 ? FftScopeCh2MetricsText : FftScopeCh3MetricsText;
             if (tb == null) return;
             if (snap == null)
             {
@@ -755,20 +766,24 @@ namespace Enf.OcsFFT.App.Views
         private void RenderScopeFftPreview(ScopeTapHub.LiveFftConfig cfg)
         {
             if (ScopeFftPreviewChart == null || !cfg.RenderCharts) return;
-            int mode = FftScopePreviewChannelCombo != null ? FftScopePreviewChannelCombo.SelectedIndex : 2;
-            bool showCh1 = (mode == 0 || mode == 2) && cfg.ComputeCh1;
-            bool showCh2 = (mode == 1 || mode == 2) && cfg.ComputeCh2;
+            int mode = FftScopePreviewChannelCombo != null ? FftScopePreviewChannelCombo.SelectedIndex : 4;
+            // 0:CH1 1:CH2 2:CH3 3:CH1+CH2 4:CH1+CH2+CH3
+            bool showCh1 = (mode == 0 || mode == 3 || mode == 4) && cfg.ComputeCh1;
+            bool showCh2 = (mode == 1 || mode == 3 || mode == 4) && cfg.ComputeCh2;
+            bool showCh3 = (mode == 2 || mode == 4) && cfg.ComputeCh3;
 
             ScopeTapHub.LiveFftChannelSnapshot s1 = cfg.Enabled && showCh1 ? ScopeTapHub.GetLiveFftSnapshot(0) : null;
             ScopeTapHub.LiveFftChannelSnapshot s2 = cfg.Enabled && showCh2 ? ScopeTapHub.GetLiveFftSnapshot(1) : null;
+            ScopeTapHub.LiveFftChannelSnapshot s3 = cfg.Enabled && showCh3 ? ScopeTapHub.GetLiveFftSnapshot(2) : null;
 
             bool has1 = s1 != null && s1.Valid && s1.SpectrumDb != null && s1.BinWidthHz > 0;
             bool has2 = s2 != null && s2.Valid && s2.SpectrumDb != null && s2.BinWidthHz > 0;
+            bool has3 = s3 != null && s3.Valid && s3.SpectrumDb != null && s3.BinWidthHz > 0;
 
             ScopeFftPreviewChart.BeginUpdate();
             try
             {
-                if (!has1 && !has2)
+                if (!has1 && !has2 && !has3)
                 {
                     ScopeFftPreviewChart.ClearAll();
                     return;
@@ -784,9 +799,14 @@ namespace Enf.OcsFFT.App.Views
                 else
                     ScopeFftPreviewChart.ClearLine(1);
 
-                ScopeTapHub.LiveFftChannelSnapshot refSnap = has1 ? s1 : s2;
+                if (has3)
+                    ScopeFftPreviewChart.SetLineData(2, s3.SpectrumDb, 1.0 / s3.BinWidthHz, 4096);
+                else
+                    ScopeFftPreviewChart.ClearLine(2);
+
+                ScopeTapHub.LiveFftChannelSnapshot refSnap = has1 ? s1 : has2 ? s2 : s3;
                 double nyquist = refSnap.SampleRateHz * 0.5;
-                double maxF = Math.Max(has1 ? s1.FundamentalHz : 0, has2 ? s2.FundamentalHz : 0);
+                double maxF = Math.Max(Math.Max(has1 ? s1.FundamentalHz : 0, has2 ? s2.FundamentalHz : 0), has3 ? s3.FundamentalHz : 0);
                 double xHi = (maxF > 0 && maxF * 2.5 < nyquist)
                     ? Math.Max(maxF * 2.5, 20.0 * refSnap.BinWidthHz)
                     : nyquist;
@@ -795,9 +815,9 @@ namespace Enf.OcsFFT.App.Views
                 // Range the actual plotted values, including DC, rather than
                 // clipping a quiet or large signal at fixed dB limits.
                 double minLevel = double.PositiveInfinity, maxLevel = double.NegativeInfinity;
-                for (int ch = 0; ch < 2; ch++)
+                for (int ch = 0; ch < ChannelCatalog.AnalogInputCount; ch++)
                 {
-                    double[] levels = ch == 0 ? (has1 ? s1.SpectrumDb : null) : (has2 ? s2.SpectrumDb : null);
+                    double[] levels = ch == 0 ? (has1 ? s1.SpectrumDb : null) : ch == 1 ? (has2 ? s2.SpectrumDb : null) : (has3 ? s3.SpectrumDb : null);
                     if (levels == null) continue;
                     for (int i = 0; i < levels.Length; i++)
                     {
