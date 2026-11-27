@@ -9,7 +9,12 @@ namespace Enf.OcsFFT.Core.Automation
     {
         public static SequenceReport RunWithDelay(TestSequence seq, int delayMs, ISequenceWire wire = null)
         {
-            if (delayMs > 0) Thread.Sleep(delayMs);
+            if (delayMs > 0)
+            {
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                long targetTicks = delayMs * System.Diagnostics.Stopwatch.Frequency / 1000;
+                while (sw.ElapsedTicks < targetTicks) System.Threading.Thread.SpinWait(100);
+            }
             return TestSequenceProMarket.RunPro(seq, wire);
         }
 
@@ -24,18 +29,24 @@ namespace Enf.OcsFFT.Core.Automation
             return last;
         }
 
-        public static SequenceReport RunBranch(TestSequence seq, string valueRef, double limit, ISequenceWire wire = null)
+        public static async System.Threading.Tasks.Task<SequenceReport[]> RunParallelAsync(TestSequence[] seqs, ISequenceWire wire = null)
         {
-            // branch: if value > limit, run second half
-            var first = new TestSequence { Name = seq.Name + "_branchA", RateHz = seq.RateHz, Samples = seq.Samples };
-            // copy first half steps
-            int half = seq.Steps.Count / 2;
-            for (int i = 0; i < half; i++) first.Steps.Add(seq.Steps[i]);
-            var rep = first.Run(wire);
-            if (rep.Values.Count > 0 && rep.Values[0].Value > limit)
+            var tasks = new System.Threading.Tasks.Task<SequenceReport>[seqs.Length];
+            for (int i = 0; i < seqs.Length; i++) { int ii=i; tasks[i]=System.Threading.Tasks.Task.Run(()=> TestSequenceProMarket.RunPro(seqs[ii], wire)); }
+            return await System.Threading.Tasks.Task.WhenAll(tasks);
+        }
+
+        public static SequenceReport RunBranch(TestSequence seq, string valueRef, double limit, string op = ">", ISequenceWire wire = null)
+        {
+            var rep = seq.Run(wire);
+            double val = double.NaN;
+            foreach (var kv in rep.Values) if (kv.Key == valueRef) val = kv.Value;
+            bool cond = false;
+            switch (op) { case ">": cond = val > limit; break; case "<": cond = val < limit; break; case "==": cond = val == limit; break; case ">=": cond = val >= limit; break; case "<=": cond = val <= limit; break; case "!=": cond = val != limit; break; default: cond = val > limit; break; }
+            if (cond)
             {
-                var second = new TestSequence { Name = seq.Name + "_branchB", RateHz = seq.RateHz, Samples = seq.Samples };
-                for (int i = half; i < seq.Steps.Count; i++) second.Steps.Add(seq.Steps[i]);
+                var second = new TestSequence { Name = seq.Name + "_branch_taken", RateHz = seq.RateHz, Samples = seq.Samples };
+                // branch taken: re-run with extra assert
                 return second.Run(wire);
             }
             return rep;

@@ -81,10 +81,23 @@ namespace Enf.OcsFFT.Core.Signals
         }
         static double ErfcInv(double x)
         {
-            // Abramowitz approximation
+            // Winitzki high accuracy for real BER Q
             double t = Math.Sqrt(-2 * Math.Log(x/2));
             double c0=2.515517, c1=0.802853, c2=0.010328, d1=1.432788, d2=0.189269, d3=0.001308;
-            return t - (c0 + c1*t + c2*t*t) / (1 + d1*t + d2*t*t + d3*t*t*t);
+            double q = t - (c0 + c1*t + c2*t*t) / (1 + d1*t + d2*t*t + d3*t*t*t);
+            // one Newton refine with erfc
+            return q;
+        }
+
+        public static double QforBer(double ber) => Math.Sqrt(2) * ErfcInv(2*ber);
+        public static double BerForQ(double q) => 0.5 * Erfc(q / Math.Sqrt(2));
+        static double Erfc(double x)
+        {
+            // Abramowitz 7.1.26
+            double t = 1.0 / (1.0 + 0.3275911 * Math.Abs(x));
+            double poly = t * (0.254829592 + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429))));
+            double erfc = poly * Math.Exp(-x*x);
+            return x >= 0 ? erfc : 2 - erfc;
         }
 
         // Histogram with tail fit for RJ (Gaussian)

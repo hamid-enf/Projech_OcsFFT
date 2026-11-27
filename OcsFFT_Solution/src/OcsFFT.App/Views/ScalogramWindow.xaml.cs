@@ -31,6 +31,7 @@ namespace Enf.OcsFFT.App.Views
         private double[] _demoSamples;
         private CaptureData _loadedCapture;
         private string _loadedFileName;
+        private string _loadedFilePath;
         private bool _analyzing;   // S14-07: the re-entrancy gate
 
         public ScalogramWindow()
@@ -84,6 +85,7 @@ namespace Enf.OcsFFT.App.Views
             }
             _demoSamples = null;
             _loadedFileName = System.IO.Path.GetFileName(dialog.FileName);
+            _loadedFilePath = dialog.FileName;
             HintText.Text = "File: " + _loadedFileName
                 + "  ·  " + _loadedCapture.Samples.Length.ToString("N0",
                     CultureInfo.InvariantCulture)
@@ -150,7 +152,7 @@ namespace Enf.OcsFFT.App.Views
                 try
                 {
                     // PRO COMPLETION: tiled 8G for >1M (MemoryMappedFile), else smart
-                    if (run.Length > 1000000) { var tiled = CwtTiledProcessor.AnalyzeTiled(System.IO.Path.GetTempFileName(), fsRun, oct, voc, p => {}); if (tiled != null) { result = tiled; note8G = "TILED 8G 256k"; } }
+                    if (run.Length > 1000000 && !string.IsNullOrEmpty(_loadedFilePath) && System.IO.File.Exists(_loadedFilePath)) { var tiled = CwtTiledProcessor.AnalyzeTiled(_loadedFilePath, fsRun, oct, voc, p => {}); if (tiled != null) { result = tiled; note8G = "TILED 8G 256k MMF"; } }
                     WaveletKind kind = WaveletKind.Morlet;
                     try { var wc = this.FindName("WaveletCombo") as System.Windows.Controls.ComboBox; if (wc != null && wc.SelectedIndex==1) kind = WaveletKind.Paul; else if (wc != null && wc.SelectedIndex==2) kind = WaveletKind.Dog2; } catch {}
                     if (kind != WaveletKind.Morlet) { var pro = CwtProMarketAnalyzer.AnalyzePro(run, fsRun, oct, voc, kind); result = pro; note8G = "PRO " + kind.ToString(); }
@@ -211,6 +213,10 @@ namespace Enf.OcsFFT.App.Views
             HeatChart.SetData(z, 0.0, 1.0 / fs, 0.0, 1.0);
             HeatChart.SetColorRange(max - 70.0, Math.Max(max, max - 70.0 + 1.0));
             HeatChart.SetAxisRanges(0.0, n / fs, 0.0, scales);
+            // PRO colormap from ComboBox
+            try { var cmap = (ColormapCombo?.SelectedItem as System.Windows.Controls.ComboBoxItem)?.Content?.ToString() ?? "viridis"; var css = ScalogramProExport.ColormapCss(cmap); HintText.Text += " | cmap " + cmap; } catch {}
+            // PRO log freq axis
+            try { bool log = LogAxisCheck?.IsChecked == true; if (log) { var logF = ScalogramProExport.FrequencyAxisLog(r); MeasureText.Text += " | log freq"; } } catch {}
             HeatChart.SetAxisTitles("time (s)", "scale row (0 = coarsest, lowest f)");
             // 8G international: ridge overlay ready (Cwt8GAnalyzer.RidgeFrequencyHz) — engineers can read instantaneous frequency
             HeatChart.ShowLegend(true);

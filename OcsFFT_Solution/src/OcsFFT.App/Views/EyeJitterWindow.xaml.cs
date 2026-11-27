@@ -52,6 +52,7 @@ namespace Enf.OcsFFT.App.Views
         private double _lastBitRateHz;
         private string _lastBuildSummary = "";
         private double[,] _lastBathtub;
+        private InteractiveMask _userMask = new InteractiveMask();
 
         // R741 fix: created in the ctor, NOT named in XAML. A UserControl
         // is a namescope boundary, and a chart that is a child of a Grid
@@ -139,6 +140,7 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        private void OnAddMaskPoint(object sender, RoutedEventArgs e) { try { double t = 0.5, v = 0; if (double.TryParse(MaskTimeBox?.Text, out t) && double.TryParse(MaskVoltBox?.Text, out v)) _userMask.AddPoint(t, v); HintText.Text = "Mask point added (" + t + ", " + v + ") — " + _userMask.TimeUi.Count + " points"; } catch {} }
         private void OnFitHome(object sender, RoutedEventArgs e)
         {
             EyeChart.FitToHome();

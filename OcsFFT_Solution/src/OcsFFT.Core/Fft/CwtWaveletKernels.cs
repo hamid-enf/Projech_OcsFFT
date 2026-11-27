@@ -5,15 +5,16 @@ namespace Enf.OcsFFT.Core.Fft
 {
     public static class CwtWaveletKernels
     {
-        // Paul m=4: (2^m * i^m * m! / sqrt(pi*(2m)!)) * (1 - i t)^-(m+1)
+        // Paul m=4: (2^m * i^m * m! / sqrt(pi*(2m)!)) * (1 - i t)^-(m+1) with 1/a L1
         public static void FillPaul(double[] kr, double[] ki, int len, double a)
         {
             int half = (int)Math.Ceiling(a * 4.292);
+            double norm = Math.Pow(2,4) * 24 / Math.Sqrt(Math.PI * 40320) / a; // m! =24, (2m)!=40320
             for (int j = -half; j <= half; j++)
             {
                 double t = j / a;
-                double denom = Math.Pow(1 + t * t, 5); // m=4 approx
-                double env = 1.0 / (a * denom);
+                double denom = Math.Pow(1 + t * t, 5);
+                double env = norm / denom;
                 int idx = j >= 0 ? j : len + j;
                 kr[idx] = env * Math.Cos(4 * Math.Atan(t));
                 ki[idx] = env * Math.Sin(4 * Math.Atan(t));
