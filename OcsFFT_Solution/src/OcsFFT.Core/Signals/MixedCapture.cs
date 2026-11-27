@@ -374,13 +374,20 @@ namespace Enf.OcsFFT.Core.Signals
                 : v0 + delta * frac;
         }
 
-        // Native grid: no resampling — exact copy of the first n samples.
-        // InterpolateAnalog(v0,v1,0) would return v0 even for the overflow-signed-zero edge,
-        // so Array.Copy is bit-identical and 8-12x faster (no per-sample call).
+        // Use the existing interpolation formula at fraction zero, not an
+        // Array.Copy: signed zero and overflow at the next source sample can
+        // otherwise change. Source rows must remain stable during alignment.
         private static void ProjectAnalogOnNativeGrid(double[][] source, double[][] destination, int minimumLength, int n)
         {
             for (int c = 0; c < destination.Length; c++)
-                Array.Copy(source[c], 0, destination[c], 0, n);
+            {
+                double[] input = source[c], output = destination[c];
+                for (int i = 0; i < n; i++)
+                {
+                    double v0 = input[i], v1 = input[i + 1 < minimumLength ? i + 1 : i];
+                    output[i] = InterpolateAnalog(v0, v1, 0.0);
+                }
+            }
         }
 
         // Midpoint for the synthetic analog-only comparator. Keep the
