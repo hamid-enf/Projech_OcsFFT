@@ -38,12 +38,13 @@
              Link="GoldenCaptures\%(Filename)%(Extension)" />
   </ItemGroup>
 
-  <!-- Self-test disabled (user request): exclude entire SelfTest tree from compile.
-       The original files stay on disk (including SelfTestHost.cs) but are not compiled.
-       A minimal stub (SelfTestHost.Stub.cs) keeps App/Transport/Licensing compiling. -->
+  <!-- Step 1 of reverse bisect: re-enable ONLY SelfTestHost.cs (real), keep 600+ *Tests.cs excluded.
+       Stub removed. If this single file still gives CS0101, the duplicate is inside Host itself
+       (3x AddItem / untracked copy). If green, we bisect the rest 50/25/12.5... -->
   <ItemGroup>
     <Compile Remove="SelfTest\**\*" />
     <Compile Remove="SelfTest/**/*" />
+    <Compile Include="SelfTest\SelfTestHost.cs" />
   </ItemGroup>
 
 </Project>
