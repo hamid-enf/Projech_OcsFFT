@@ -89,6 +89,9 @@
                         <Slider x:Name="SdivSlider" Minimum="0" Maximum="21" Value="10"
                                 IsSnapToTickEnabled="True" TickFrequency="1" TickPlacement="BottomRight"
                                 Margin="0,5,0,0" ToolTip="1-2-5 ladder: 100 ns/div to 1 s/div. Below the sample resolution the readout reports the real 2-sample floor; no synthetic ADC bandwidth is implied." />
+                        <CheckBox x:Name="AutoTimeDivCheck" Content="Auto TIME/DIV at Run" IsChecked="True" FontSize="10" Margin="0,4,0,0"
+                                  VerticalAlignment="Center" Opacity="0.92" Foreground="{DynamicResource Brush.TextDim}"
+                                  ToolTip="When checked, pressing Run/ Single automatically picks the TIME/DIV that keeps the 10-div window in the sweet spot for the selected SampleRate (roughly 2k–50k points, target ~10k). Uncheck to keep your manual TIME/DIV at Run. You can still turn the knob freely during the run." />
                         <TextBlock Text="DISPLAY &amp; RENDER" FontSize="10.5" Margin="0,6,0,2"
                                    Foreground="{DynamicResource Brush.TextDim}" />
                         <UniformGrid Columns="2">
@@ -466,7 +469,7 @@
                              invert, BW limit and deskew live UNDER the channel
                              (the shared top bar is retired). -->
                         <WrapPanel Margin="0,6,0,0">
-                            <ComboBox x:Name="Ch1Coupling" MinWidth="52" SelectedIndex="0" SelectionChanged="OnChannelConfigChanged"
+                            <ComboBox x:Name="Ch1Coupling" MinWidth="52" SelectedIndex="1" SelectionChanged="OnChannelConfigChanged"
                                   ToolTip="This channel's input coupling. DC: everything passes. AC: the input capacitor blocks the DC component (the classic 10 Hz corner — a 1 V step drains away). GND: the front end is grounded — the trace is exactly 0 V while the capacitor drains.">
                                 <ComboBoxItem Content="DC" />
                                 <ComboBoxItem Content="AC" />
@@ -594,7 +597,7 @@
                              invert, BW limit and deskew live UNDER the channel
                              (the shared top bar is retired). -->
                         <WrapPanel Margin="0,6,0,0">
-                            <ComboBox x:Name="Ch2Coupling" MinWidth="52" SelectedIndex="0" SelectionChanged="OnChannelConfigChanged"
+                            <ComboBox x:Name="Ch2Coupling" MinWidth="52" SelectedIndex="1" SelectionChanged="OnChannelConfigChanged"
                                   ToolTip="This channel's input coupling. DC: everything passes. AC: the input capacitor blocks the DC component (the classic 10 Hz corner — a 1 V step drains away). GND: the front end is grounded — the trace is exactly 0 V while the capacitor drains.">
                                 <ComboBoxItem Content="DC" />
                                 <ComboBoxItem Content="AC" />
@@ -714,7 +717,7 @@
                              invert, BW limit and deskew live UNDER the channel
                              (the shared top bar is retired). -->
                         <WrapPanel Margin="0,6,0,0">
-                            <ComboBox x:Name="Ch3Coupling" MinWidth="52" SelectedIndex="0" SelectionChanged="OnChannelConfigChanged"
+                            <ComboBox x:Name="Ch3Coupling" MinWidth="52" SelectedIndex="1" SelectionChanged="OnChannelConfigChanged"
                                   ToolTip="This channel's input coupling. DC: everything passes. AC: the input capacitor blocks the DC component (the classic 10 Hz corner — a 1 V step drains away). GND: the front end is grounded — the trace is exactly 0 V while the capacitor drains.">
                                 <ComboBoxItem Content="DC" />
                                 <ComboBoxItem Content="AC" />

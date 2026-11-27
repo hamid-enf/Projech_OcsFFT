@@ -149,6 +149,108 @@ namespace Enf.OcsFFT.App.Views
             return SdivLadderValues[index];
         }
 
+        // R28-AUTO-TIMEDIV: one-shot TIME/DIV that keeps the 10-div window
+        // in the rendering sweet spot for the dial's SampleRate. High fs
+        // × large s/div => window = 10·s/div·fs saturates the chart; this
+        // picks the ladder rung that lands near ~10k pts (healthy
+        // 2k–50k) exactly once at Run/Single, then the knob is live.
+        // The CheckBox (default ON, lives in the HORIZONTAL panel, not
+        // the main toolbar) lets the operator keep a manual choice.
+        private bool IsAutoTimeDivEnabled
+        {
+            get { return AutoTimeDivCheck != null && AutoTimeDivCheck.IsChecked == true; }
+        }
+
+        private int AutoSdivIndexForRate(double fs)
+        {
+            if (!(fs > 0) || double.IsNaN(fs) || double.IsInfinity(fs)) fs = SelectedSampleRate();
+            if (!(fs > 0) || double.IsNaN(fs) || double.IsInfinity(fs)) fs = 1.0e6;
+            const double target = 10000.0;
+            const double healthyMin = 2000.0;
+            const double healthyMax = 50000.0;
+            // First: if the current knob already yields a healthy window,
+            // we leave it alone — the auto's job is to *prevent* saturation,
+            // not to second-guess a deliberate manual choice inside the band.
+            // The candidate search still runs for the out-of-band case.
+            int best = 0;
+            double bestScore = double.MaxValue;
+            // Score prefers closeness to target on a log scale (1-2-5 ladder
+            // is logarithmic), and strongly prefers staying inside the
+            // healthy band; outside it the distance to the nearest edge
+            // dominates. This yields the smallest healthy window nearest target
+            // when inside, and the nearest healthy edge when outside.
+            for (int i = 0; i < SdivLadderValues.Length; i++)
+            {
+                double sdiv = SdivLadderValues[i];
+                double window = 10.0 * sdiv * fs;
+                if (window < MinWindowSamples || window > MaxWindowSamples) continue;
+                double score;
+                if (window >= healthyMin && window <= healthyMax)
+                {
+                    // Inside the band: pure log-distance to target
+                    score = Math.Abs(Math.Log(window / target));
+                }
+                else if (window < healthyMin)
+                {
+                    // Below band: distance to floor plus penalty
+                    score = Math.Abs(Math.Log(healthyMin / target)) + Math.Abs(Math.Log(healthyMin / window)) * 2.0;
+                }
+                else // window > healthyMax
+                {
+                    score = Math.Abs(Math.Log(healthyMax / target)) + Math.Abs(Math.Log(window / healthyMax)) * 2.0;
+                }
+                if (score < bestScore - 1e-12)
+                {
+                    bestScore = score;
+                    best = i;
+                }
+                else if (Math.Abs(score - bestScore) < 1e-12)
+                {
+                    // Tie-break: prefer the *smaller* window (faster render)
+                    double bestWindow = 10.0 * SdivLadderValues[best] * fs;
+                    if (window < bestWindow) best = i;
+                }
+            }
+            return best;
+        }
+
+        private void MaybeAutoTimeDivAtRun()
+        {
+            if (!IsAutoTimeDivEnabled) return;
+            if (SdivSlider == null) return;
+            double fs = SelectedSampleRate();
+            if (!(fs > 0) || double.IsNaN(fs) || double.IsInfinity(fs)) return;
+            double curSdiv = TimebaseSeconds;
+            long curWindow = WindowSamplesAt(curSdiv, fs);
+            const long healthyMin = 2000;
+            const long healthyMax = 50000;
+            // If the current window is already healthy, respect the knob.
+            if (curWindow >= healthyMin && curWindow <= healthyMax) return;
+            int desired = AutoSdivIndexForRate(fs);
+            int current = (int)Math.Round(SdivSlider.Value);
+            if (desired == current) return;
+            if (desired < 0) desired = 0;
+            if (desired >= SdivLadderValues.Length) desired = SdivLadderValues.Length - 1;
+            double desiredSdiv = SdivLadderValues[desired];
+            long desiredWindow = WindowSamplesAt(desiredSdiv, fs);
+            try
+            {
+                Log.Info(string.Format(CultureInfo.InvariantCulture,
+                    "Auto TIME/DIV at Run: fs {0} · {1}/div ({2} pts) → {3}/div ({4} pts) [auto-timediv]",
+                    FormatRate(fs),
+                    KnobFormat.Engineering(curSdiv, "s"),
+                    curWindow,
+                    KnobFormat.Engineering(desiredSdiv, "s"),
+                    desiredWindow));
+            }
+            catch { }
+            // Setting Slider.Value fires OnTimebaseKnobChanged via the
+            // ValueChanged delegate wired in the ctor — the live window
+            // and readout update immediately; StartRolling/StartTriggered
+            // then snapshot _sdivIndex from the same slider.
+            SdivSlider.Value = desired;
+        }
+
         private readonly PerformanceProfile _profile;
         private readonly FpsMeter _fps = new FpsMeter();
         private readonly DispatcherTimer _streamTimer;
@@ -5931,6 +6033,12 @@ namespace Enf.OcsFFT.App.Views
             _autoPausedByMaxPerf = false;
             _singleRollingPending = false;   // R269: a manual Run cancels any pending one-window single
             RetireLazyScan();   // R22: a live run owns the screen — the pending file scan is retired
+            // R28-AUTO: the window's HEALTH check — exactly once per
+            // explicit Run press, before the mode dispatch. The deferred
+            // paths inside StartRolling/StartTriggered repeat it if the
+            // first attempt was deferred, so a queued restart still lands
+            // healthy.
+            MaybeAutoTimeDivAtRun();
             int modeSel = Math.Max(0, ModeCombo.SelectedIndex);
             if (modeSel == 1 || modeSel == 2)
             {
@@ -6277,6 +6385,7 @@ namespace Enf.OcsFFT.App.Views
             // ticket) or on a start that actually ran (the callbacks' own
             // _running check) — never on a failed attempt.
             if (DeferStartIfTeardownBusy(false, true)) return;   // R62 (S5-09): zero UI wait — the start rides the teardown's completion
+            MaybeAutoTimeDivAtRun(); // single-shot at run edge; deferred retry repeats it if needed
             System.Threading.Interlocked.Increment(ref _boardFaultGeneration);
             string error;
             if (!TryBuildSources(out error, false))
@@ -7120,6 +7229,7 @@ namespace Enf.OcsFFT.App.Views
             // failed direct start must not murder a queued restart.
             System.Threading.Interlocked.Increment(ref _drainGeneration);   // R282at part B (law 8): the triggered path NEVER inherits the drain — the retire-first seam (belt: every start path funnels through Stop, this closes the mode-switch row forever)
             if (DeferStartIfTeardownBusy(single, false)) return;   // R62 (S5-09): zero UI wait — the start rides the teardown's completion
+            MaybeAutoTimeDivAtRun(); // single-shot at run edge; deferred retry repeats it if needed
             System.Threading.Interlocked.Increment(ref _boardFaultGeneration);
             _lastAutoSweepChunk = null;
             string error;
@@ -9972,6 +10082,7 @@ namespace Enf.OcsFFT.App.Views
             // forever (the restore path below understands both).
             config["rate"] = _rateHz;   // R266: the dial's VALUE (the format the restore understands; ladder indices are history)
             config["autoscale"] = AutoScaleCheck.IsChecked == true;
+            config["auto.timediv"] = AutoTimeDivCheck != null && AutoTimeDivCheck.IsChecked == true; // R28-AUTO-TIMEDIV: the one-shot s/div sweet-spot toggle (default ON, lives in HORIZONTAL panel)
             // R28/V2 S5-06: the COMPLETE round trip. The old session never
             // carried the acquisition front end — opening a session and
             // re-running silently measured with probe x1, DC coupling, the
@@ -10219,6 +10330,7 @@ namespace Enf.OcsFFT.App.Views
                 if (rate > 0) SetRateDial(rate);   // R745x: CfgDouble already refused non-finite
             }
             if (config.ContainsKey("autoscale")) AutoScaleCheck.IsChecked = CfgBool(config, "autoscale", false);
+            if (config.ContainsKey("auto.timediv") && AutoTimeDivCheck != null) AutoTimeDivCheck.IsChecked = CfgBool(config, "auto.timediv", true); // R28-AUTO-TIMEDIV: default ON when key absent (old files keep XAML default ON)
             // R664: and the layout is restored — side, both sizes, the open
             // flag and the tab, each clamped so an old or corrupt session
             // cannot restore a workbench with no chart in it.
