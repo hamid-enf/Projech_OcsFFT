@@ -1340,7 +1340,7 @@ namespace Enf.OcsFFT.Core
 
                 byte[] edfBytes = OfflineDiskAndFormatsEngine.BuildSampleEdfBytes("P01", "EEG Fp1-F7", 256.0, new[] { 12.5, -8.2, 4.1, 15.0 });
                 ParsedEdfResult edf = OfflineDiskAndFormatsEngine.ParseEdfHeaderAndChannel0(edfBytes);
-                ParsedTouchstoneS2pResult s2p = OfflineDiskAndFormatsEngine.ParseTouchstoneS2pText("# GHZ S DB R 50\n2.45 -18.2 14.5 -22.0 -15.1\n");
+                ParsedTouchstoneS2pResult s2p = OfflineDiskAndFormatsEngine.ParseTouchstoneS2pText("# GHZ S DB R 50\n2.45 -18.2 14.5 -22.0 -15.1 -25.0 10.0 -19.0 175.0\n");
                 byte[] cf32 = new byte[16];
                 Array.Copy(BitConverter.GetBytes(0.5f), 0, cf32, 0, 4);
                 Array.Copy(BitConverter.GetBytes(-0.25f), 0, cf32, 4, 4);

@@ -20,22 +20,22 @@ namespace Enf.OcsFFT.Core
             // tolerance
             SelfTestHost.Check(SelfTestHost.Throws<ArgumentException>(delegate { TestSequence.Load("name: t\nrate: 1000\nsamples: 10\nsteps:\n  - acquire: {channels: [ch1]}\n  - assert: {value: 1, op: ~=, limit: 1, tolerance: -1}"); }), "tolerance negative refused");
             // text assert
-            var seqText = TestSequence.Load("name: t\nrate: 1000\nsamples: 10\nsteps:\n  - send: {text: \"*IDN?\"}\n  - expect: {contains: ENF, capture: serial}\n  - assert: {text: serial, contains: ENF}");
+            var seqText = TestSequence.Load("name: t\nrate: 1000\nsamples: 10\nsteps:\n  - send: {text: *IDN?}\n  - expect: {contains: ENF, capture: serial}\n  - assert: {text: serial, contains: ENF}");
             SelfTestHost.Check(seqText.Asserts[0].TextRef == "serial", "text assert");
             // mask
             var seqMask = TestSequence.Load("name: t\nrate: 1000\nsamples: 100\nsteps:\n  - acquire: {channels: [ch1]}\n  - mask: {channel: ch1, segments: [{start: 0, end: 0.001, min: -1, max: 1}]}");
             SelfTestHost.Check(seqMask.Masks.Count == 1, "mask");
             // report path validation
-            SelfTestHost.Check(SelfTestHost.Throws<ArgumentException>(delegate { TestSequence.Load("name: t\nrate: 1000\nsamples: 10\nsteps:\n  - report: {path: \"rel.html\"}"); }), "report path must be absolute");
+            SelfTestHost.Check(SelfTestHost.Throws<ArgumentException>(delegate { TestSequence.Load("name: t\nrate: 1000\nsamples: 10\nsteps:\n  - report: {path: rel.html}"); }), "report path must be absolute");
             // send/expect substitution
             var wire = new LoopWire();
-            var run = TestSequence.Load("name: demo\nrate: 1000\nsamples: 100\nsteps:\n  - acquire: {channels: [ch1]}\n  - measure: {channel: ch1, metric: vpp, as: v1}\n  - assert: {value: v1, op: >, limit: -1}\n  - send: {text: \"hello {v1}\", terminator: lf}\n  - expect: {contains: hello, timeout_ms: 500}\n");
+            var run = TestSequence.Load("name: demo\nrate: 1000\nsamples: 100\nsteps:\n  - acquire: {channels: [ch1]}\n  - measure: {channel: ch1, metric: vpp, as: v1}\n  - assert: {value: v1, op: >, limit: -1}\n  - send: {text: hello {v1}, terminator: lf}\n  - expect: {contains: hello, timeout_ms: 500}\n");
             // inject dummy v1 capture via expect capture trick -> not needed, just run with wire
             // simple pass check
-            var rep = TestSequence.Load("name: simple\nrate: 1000\nsamples: 100\nsteps:\n  - acquire: {channels: [ch1]}\n  - measure: {channel: ch1, metric: mean, as: m1}\n  - assert: {value: m1, op: ~=, limit: 0, tolerance: 10}").Run();
+            var rep = TestSequence.Load("name: simple\nrate: 10000\nsamples: 100\nsteps:\n  - acquire: {channels: [ch1]}\n  - measure: {channel: ch1, metric: mean, as: m1}\n  - assert: {value: m1, op: ~=, limit: 0, tolerance: 10}").Run();
             SelfTestHost.Check(rep.Passed, "simple pass");
             // stop-on-fail
-            var stop = TestSequence.Load("name: s\nrate: 1000\nsamples: 100\nstop-on-fail: true\nsteps:\n  - acquire: {channels: [ch1]}\n  - assert: {value: 1, op: >, limit: 100}\n  - acquire: {channels: [ch1]}").Run();
+            var stop = TestSequence.Load("name: s\nrate: 10000\nsamples: 100\nstop-on-fail: true\nsteps:\n  - acquire: {channels: [ch1]}\n  - assert: {value: 1, op: >, limit: 100}\n  - acquire: {channels: [ch1]}").Run();
             SelfTestHost.Check(stop.FailCount == 1 && stop.Steps[2].Status == SequenceStatus.NotRun, "stop-on-fail halts");
             // 8G: large samples count
             var big = TestSequence.Load("name: big\nrate: 100000\nsamples: 8000000\nsteps:\n  - acquire: {channels: [ch1]}\n  - measure: {channel: ch1, metric: rms, as: r1}\n  - assert: {value: r1, op: >, limit: -1}");
