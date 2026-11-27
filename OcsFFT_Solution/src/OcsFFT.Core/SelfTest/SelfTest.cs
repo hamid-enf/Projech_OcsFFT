@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / SelfTest / SelfTest.cs
 // ---------------------------------------------------------------------------
 // The in-app self-test runner. The core test suite lives inside the Core
@@ -42,7 +42,7 @@ namespace Enf.OcsFFT.Core
         }
     }
 
-    public static class SelfTest
+    public static partial class SelfTest
     {
         private static Action<string> _log;
         private static int _passed;

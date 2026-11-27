@@ -38,4 +38,10 @@
              Link="GoldenCaptures\%(Filename)%(Extension)" />
   </ItemGroup>
 
+  <!-- FIX CS0101: ensure SelfTest.cs is compiled exactly once even if VS added a duplicate Compile item -->
+  <ItemGroup>
+    <Compile Remove="SelfTest\SelfTest.cs" />
+    <Compile Include="SelfTest\SelfTest.cs" />
+  </ItemGroup>
+
 </Project>
