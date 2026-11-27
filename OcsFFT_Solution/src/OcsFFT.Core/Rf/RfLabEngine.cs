@@ -500,7 +500,7 @@ namespace Enf.OcsFFT.Core.Rf
             }
 
             // Frequency sweep 0.2*f0 .. 2.2*f0 (f0 sits at i = 80 for pts = 201)
-            int pts = 201;
+            int pts = 401;
             res.SweepFreqHz = new double[pts];
             res.S11Db = new double[pts];
             res.S21Db = new double[pts];
@@ -508,7 +508,7 @@ namespace Enf.OcsFFT.Core.Rf
 
             for (int i = 0; i < pts; i++)
             {
-                double f = freqHz * (0.2 + 2.0 * i / (pts - 1));
+                double f = freqHz * (0.1 + 2.9 * i / (pts - 1));
                 double fr = f / freqHz;
                 res.SweepFreqHz[i] = f;
                 Complex zLoadF = new Complex(rLoad, xLoad * (xLoad >= 0 ? fr : 1.0 / fr));
@@ -1457,8 +1457,7 @@ namespace Enf.OcsFFT.Core.Rf
             double carrierGhz, double chirpBwMhz, double pulseUs, double priUs,
             int numPulses, double snrDb)
         {
-            if (numPulses < 8) numPulses = 16;
-            if (numPulses > 64) numPulses = 32;
+            numPulses = Math.Max(8, Math.Min(64, numPulses));
             if (!(chirpBwMhz > 0.1)) chirpBwMhz = 15.0;
             if (!(pulseUs > 0.5)) pulseUs = 6.0;
             if (!(priUs > pulseUs * 2.0)) priUs = 40.0;

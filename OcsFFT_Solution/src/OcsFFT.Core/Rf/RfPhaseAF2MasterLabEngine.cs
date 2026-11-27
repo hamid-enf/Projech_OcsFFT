@@ -133,8 +133,10 @@ namespace Enf.OcsFFT.Core.Rf
 
         private static double SnapE12(double val)
         {
+            if (val <= 0) return E12[0];
             double exp = Math.Floor(Math.Log10(val));
             double norm = val / Math.Pow(10.0, exp);
+            if (norm >= 9.5) { norm = 1.0; exp += 1; }
             double best = E12[0], bestErr = 999.0;
             for (int i = 0; i < E12.Length; i++)
             {

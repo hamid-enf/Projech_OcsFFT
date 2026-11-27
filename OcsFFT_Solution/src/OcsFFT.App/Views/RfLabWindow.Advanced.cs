@@ -348,7 +348,12 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnExportKicadRf(object sender, RoutedEventArgs e)
         {
+            double fGhz = RfAdvClampDouble(RfAdvParseDouble(RfAdvFreqBox != null ? RfAdvFreqBox.Text : "2.45", 2.45), 0.3, 40.0);
+            var patch = Enf.OcsFFT.Core.Rf.RfAnalogEquivalentsEngine.AnalyzePatchYagiAndSwrDetector(fGhz, 4.4, 1.6);
             RadarCfarSfdrLayoutResult rdr = RfPhaseT2StandardEngine.RunRadarCfarSfdrAndLayout(1e-4);
+            // Override KiCad footprint with frequency-correct dimensions
+            string kicad = $"(module MicrostripPatch_{fGhz:F2}GHz (layer F.Cu) (fp_rect (start {-patch.PatchWidthMm/2:F2} {-patch.PatchLengthMm/2:F2}) (end {patch.PatchWidthMm/2:F2} {patch.PatchLengthMm/2:F2}) (width 0.15)))";
+            rdr.KicadFootprintSnippet = kicad;
             var dlg = new SaveFileDialog { Filter = "KiCad Footprint (*.kicad_mod)|*.kicad_mod", FileName = "MicrostripPatch.kicad_mod" };
             if (dlg.ShowDialog() == true)
             {
@@ -1272,7 +1277,7 @@ namespace Enf.OcsFFT.App.Views
             }
             else if (mode == 41) // S2 B.Sc. Binomial/Chebyshev + Costas/Gardner
             {
-                MultiSectionAndSyncResult res = RfPhaseS2Engine.RunMultiSectionAndCarrierSync(50.0, 120.0, 3);
+                MultiSectionAndSyncResult res = RfPhaseS2Engine.RunMultiSectionAndCarrierSync(RfAdvParseDouble(MatchZ0Box != null ? MatchZ0Box.Text : "50", 50.0), RfAdvParseDouble(MatchRlBox != null ? MatchRlBox.Text : "120", 120.0), Math.Max(1, Math.Min(6, (int)Math.Round(RfAdvParseDouble(RfAdvParamABox != null ? RfAdvParamABox.Text : "3", 3.0)))) );
                 RfAdvTopTitle.Text = "MULTI-SECTION TRANSFORMER |S11| (dB): ■ Binomial  ■ Chebyshev";
                 RfAdvTopChart.SetAxisStyle("Freq (GHz)", "|S11| (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
                 RfAdvTopChart.SetParametricData(0, res.FreqGhz, res.BinomialS11Db);
@@ -2622,7 +2627,7 @@ namespace Enf.OcsFFT.App.Views
                 string kind = "SeriesL";
                 if (RfTab1ElemKindCombo != null && RfTab1ElemKindCombo.SelectedItem is ComboBoxItem cbi && cbi.Content != null)
                     kind = cbi.Content.ToString();
-                double val = ParseRfDouble(RfTab1ElemValBox != null ? RfTab1ElemValBox.Text : null, 3.3);
+                double val = ParseRfDouble(RfAdvParamABox != null ? RfAdvParamABox.Text : null, 3.3);
                 double fHz = ParseRfDouble(RfTab1FreqGhzBox != null ? RfTab1FreqGhzBox.Text : null, 2.4) * 1e9;
                 string stepMsg = Tab1InteractiveSmith.AddMatchingStep(kind, val, fHz);
                 if (TxReadoutBox != null) TxReadoutBox.Text = stepMsg;
@@ -2709,7 +2714,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnRunRfTab2SmdTouchstoneAf2(object sender, RoutedEventArgs e)
         {
-            double lNh = ParseRfDouble(RfTab1ElemValBox != null ? RfTab1ElemValBox.Text : null, 3.1);
+            double lNh = ParseRfDouble(RfAdvParamABox != null ? RfAdvParamABox.Text : null, 3.1);
             SmdE24AndTouchstoneVnaAf2Result res = RfPhaseAF2MasterLabEngine.RunSmdE24AndTouchstoneSoltAf2(lNh, 1.4, null);
             if (MatchSweepChart != null)
             {
@@ -2724,7 +2729,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnRunRfTab5AnalogDigitalAf2(object sender, RoutedEventArgs e)
         {
-            double epsR = ParseRfDouble(RfTab7EpsRBox != null ? RfTab7EpsRBox.Text : null, 4.4);
+            double epsR = ParseRfDouble(RfAdvParamABox != null ? RfAdvParamABox.Text : null, 4.4);
             double fmDev = ParseRfDouble(RfTab5FmDevBox != null ? RfTab5FmDevBox.Text : null, 75.0);
             FdtdMatrixAndCommsCompareAf2Result res = RfPhaseAF2MasterLabEngine.RunFdtdMatrixAndAnalogDigitalCommsAf2(epsR, fmDev);
             if (RfModSpecChart != null)
@@ -2785,7 +2790,7 @@ namespace Enf.OcsFFT.App.Views
         private void OnRunRfTab7UserGridAg2(object sender, RoutedEventArgs e)
         {
             string targets = RfTab7TargetsBox != null ? RfTab7TargetsBox.Text : "65,14;145,-18";
-            double epsR = ParseRfDouble(RfTab7EpsRBox != null ? RfTab7EpsRBox.Text : null, 4.4);
+            double epsR = ParseRfDouble(RfAdvParamABox != null ? RfAdvParamABox.Text : null, 4.4);
             UserTargetsRangeDopplerAg2Result rd = RfPhaseAG2ParametricEngine.RunUserTargetsRangeDopplerCfarAg2(targets, 1e-4);
             Fdtd2dSandboxAe2Result fdtd = RfPhaseAG2ParametricEngine.RunUserGrid2dFdtdAg2(_fdtdUserGridAh0, epsR, 55);
             if (Tab7PpiCanvas != null) Tab7PpiCanvas.Visibility = Visibility.Collapsed;
@@ -2822,7 +2827,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnRunRfTab3TrlBpfAh2(object sender, RoutedEventArgs e)
         {
-            double epsR = ParseRfDouble(RfTab7EpsRBox != null ? RfTab7EpsRBox.Text : null, 3.55);
+            double epsR = ParseRfDouble(RfAdvParamABox != null ? RfAdvParamABox.Text : null, 3.55);
             TrlAndEdgeCoupledFilterAh2Result res = RfPhaseAH2ZeroGapEngine.RunTrlAndEdgeCoupledFilterAh2(28.0, 12.0, epsR);
             if (RfSparamChart != null)
             {
@@ -2869,7 +2874,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnRunRfTab7PlayLiveFdtdAh0(object sender, RoutedEventArgs e)
         {
-            double epsR = ParseRfDouble(RfTab7EpsRBox != null ? RfTab7EpsRBox.Text : null, 4.4);
+            double epsR = ParseRfDouble(RfAdvParamABox != null ? RfAdvParamABox.Text : null, 4.4);
             if (Tab7PpiCanvas != null) Tab7PpiCanvas.Visibility = Visibility.Collapsed;
             if (Tab7PpiToggle != null) Tab7PpiToggle.IsChecked = false;
             if (PhdTopChart != null) PhdTopChart.Visibility = Visibility.Collapsed;

@@ -295,6 +295,7 @@ namespace Enf.OcsFFT.Core.Rf
                 : optionalS2pText;
 
             SParameterSet sSet = TouchstoneParser.Parse(s2p, 2);
+            if (sSet.Ports != 2) throw new TouchstoneParseException(1, $"Mode 55 expects 2-port Touchstone (got {sSet.Ports}-port).");
             int n = Math.Max(2, sSet.FreqHz.Length);
             var freqs = new double[n];
             var kArr = new double[n];
