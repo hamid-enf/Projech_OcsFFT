@@ -82,7 +82,7 @@
                      scope's live stream (through the tap hub; the scope must
                      be running) or a recorded .enfcap. -->
                 <StackPanel Orientation="Horizontal">
-                    <Button x:Name="LiveButton" Content="Live scope ▶" MinWidth="104" Click="OnLiveToggle"
+                    <Button x:Name="LiveButton" AutomationProperties.Name="Live scope" Content="Live scope ▶" MinWidth="104" Click="OnLiveToggle"
                             ToolTip="Analyze the scope's LIVE stream, refreshed continuously — start a run on the oscilloscope first (rolling or triggered; the board carries one session, so the analyzer taps the scope's stream, never its own)." />
                     <ComboBox x:Name="LiveChannelCombo" MinWidth="72" Margin="8,0,0,0" VerticalAlignment="Center"
                               ToolTip="Live tap channel: CH1 / CH1+CH2 / CH1+CH2+CH3 (triple)" />
@@ -197,9 +197,9 @@
                 <TextBlock Text="Block N:" Margin="0,6,0,2" />
                 <WrapPanel x:Name="BlockChipPanel" />
                 <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                    <Button x:Name="AnalyzeButton" Content="Analyze" MinWidth="88" Click="OnAnalyze" />
+                    <Button x:Name="AnalyzeButton" Content="Analyze" MinWidth="88" Click="OnAnalyze" ToolTip="Run analysis on loaded capture or live snapshot" />
                     <Button x:Name="ExportButton" Content="Export…" MinWidth="80" Margin="8,0,0,0"
-                            IsEnabled="False" Click="OnExport" />
+                            IsEnabled="False" Click="OnExport" ToolTip="Analyze first — export needs a spectrum" />
                     <Button Content="Welch PSD…" MinWidth="100" Margin="8,0,0,0" Click="OnWelchPsd"
                             ToolTip="Open an independent PSD measurement from a frozen prefix of a loaded single-analog v1 capture. Live and unified multi-channel files are not yet supported here." />
                 </StackPanel>
