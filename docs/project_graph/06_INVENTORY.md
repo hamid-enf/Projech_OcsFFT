@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (126 files, 143,942 lines)
+### OcsFFT.App (126 files, 144,010 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -92,7 +92,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/EyeJitterWindow.xaml.cs | 981 | EyeJitterWindow |
 | OcsFFT.App/Views/FftAnalyzerWindow.LiveSync.cs | 331 | FftAnalyzerWindow |
 | OcsFFT.App/Views/FftAnalyzerWindow.NativeSpectrum.cs | 46 | FftAnalyzerWindow |
-| OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs | 7,092 | FftAnalyzerWindow |
+| OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs | 7,106 | FftAnalyzerWindow |
 | OcsFFT.App/Views/FilterDesignerWindow.xaml.cs | 302 | FilterDesignerWindow |
 | OcsFFT.App/Views/FraAnalyzerWindow.xaml.cs | 353 | FraAnalyzerWindow |
 | OcsFFT.App/Views/ImpedanceAnalyzerWindow.xaml.cs | 517 | ImpedanceAnalyzerWindow |
@@ -137,7 +137,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/SignalLabWindow.NativeTime.cs | 76 | SignalLabWindow |
 | OcsFFT.App/Views/SignalLabWindow.RecipePreview.cs | 210 | SignalLabWindow |
 | OcsFFT.App/Views/SignalLabWindow.xaml.cs | 5,276 | SignalLabWindow |
-| OcsFFT.App/Views/SpectrogramWindow.xaml.cs | 2,429 | SpectrogramWindow |
+| OcsFFT.App/Views/SpectrogramWindow.xaml.cs | 2,483 | SpectrogramWindow |
 | OcsFFT.App/Views/TerminalView.xaml.cs | 596 | TerminalView |
 | OcsFFT.App/Views/TestSequenceWindow.xaml.cs | 449 | TestSequenceWindow |
 | OcsFFT.App/Views/WelchPsdWindow.xaml.cs | 272 | WelchPsdWindow |
@@ -217,7 +217,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (632 files, 271,560 lines)
+### OcsFFT.Core (632 files, 271,567 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -736,7 +736,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Signals/MathEngine.cs | 1,004 | MathEngine |
 | OcsFFT.Core/Signals/MeasurementMath.cs | 811 | MeasurementMath, MeasurementStats |
 | OcsFFT.Core/Signals/MeasurementSuite.cs | 886 | MeasurementDemo, MeasurementLog, MeasurementLogEntry, ThresholdMath, ThresholdSet, TrendSeries, ... |
-| OcsFFT.Core/Signals/MixedCapture.cs | 936 | MixedCapture, MixedCorrelationMath, MixedCorrelationReport, MixedDemo, MixedViewMath |
+| OcsFFT.Core/Signals/MixedCapture.cs | 943 | MixedCapture, MixedCorrelationMath, MixedCorrelationReport, MixedDemo, MixedViewMath |
 | OcsFFT.Core/Signals/ModernControlAndCircuitsEngine.cs | 1,376 | AecDoubleTalkResult, BispectrumResult, CircuitFaultKind, CompressedSensingResult, DiodeRectifierResult, FpgaResourceEstimate, ... |
 | OcsFFT.Core/Signals/ModulatedSignal.cs | 335 | ModulatedSignal, ModulationMode |
 | OcsFFT.Core/Signals/ModulationMath.cs | 471 | ModulationMath, ModulationResult |

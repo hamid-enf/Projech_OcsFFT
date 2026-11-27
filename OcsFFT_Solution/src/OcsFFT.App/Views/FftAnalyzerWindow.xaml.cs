@@ -4047,70 +4047,84 @@ namespace Enf.OcsFFT.App.Views
                 addRow3(name, v1, v2, "");
             };
 
-            addRow("Reference", "dB re 1 V", "dB re 1 V");
+            SpectrumResult r3 = _lastMeasureCh3;
+            addRow3("Reference", "dB re 1 V", "dB re 1 V", "dB re 1 V");
 
             double f01 = r1.InterpolatedFundamentalHz > 0 ? r1.InterpolatedFundamentalHz : r1.FundamentalHz;
             double f02 = isDual ? (r2.InterpolatedFundamentalHz > 0 ? r2.InterpolatedFundamentalHz : r2.FundamentalHz) : 0.0;
-            addRow("f0", FormatFreqHz(f01), isDual ? FormatFreqHz(f02) : "");
-            addRow("A1",
+            double f03 = isTriple && r3 != null ? (r3.InterpolatedFundamentalHz > 0 ? r3.InterpolatedFundamentalHz : r3.FundamentalHz) : 0.0;
+            addRow3("f0", FormatFreqHz(f01), isDual ? FormatFreqHz(f02) : "", isTriple ? FormatFreqHz(f03) : "");
+            addRow3("A1",
                 r1.FundamentalAmplitude.ToString("F4", nl) + " V (" + ToDb(r1.FundamentalAmplitude) + " dB)",
-                isDual ? (r2.FundamentalAmplitude.ToString("F4", nl) + " V (" + ToDb(r2.FundamentalAmplitude) + " dB)") : "");
-            addRow("RMS", r1.TotalRms.ToString("F4", nl) + " V", isDual ? (r2.TotalRms.ToString("F4", nl) + " V") : "");
-            addRow("DC", r1.DcOffset.ToString("+0.0000;-0.0000", nl) + " V", isDual ? (r2.DcOffset.ToString("+0.0000;-0.0000", nl) + " V") : "");
-            addRow("Vpp (raw)", _rawVpp.ToString("F4", nl) + " V", isDual ? (_rawVppCh2.ToString("F4", nl) + " V") : "");
-            addRow("Block / Δf",
+                isDual ? (r2.FundamentalAmplitude.ToString("F4", nl) + " V (" + ToDb(r2.FundamentalAmplitude) + " dB)") : "",
+                isTriple && r3 != null ? (r3.FundamentalAmplitude.ToString("F4", nl) + " V (" + ToDb(r3.FundamentalAmplitude) + " dB)") : "");
+            addRow3("RMS", r1.TotalRms.ToString("F4", nl) + " V", isDual ? (r2.TotalRms.ToString("F4", nl) + " V") : "", isTriple && r3 != null ? (r3.TotalRms.ToString("F4", nl) + " V") : "");
+            addRow3("DC", r1.DcOffset.ToString("+0.0000;-0.0000", nl) + " V", isDual ? (r2.DcOffset.ToString("+0.0000;-0.0000", nl) + " V") : "", isTriple && r3 != null ? (r3.DcOffset.ToString("+0.0000;-0.0000", nl) + " V") : "");
+            addRow3("Vpp (raw)", _rawVpp.ToString("F4", nl) + " V", isDual ? (_rawVppCh2.ToString("F4", nl) + " V") : "", isTriple ? (_rawVppCh3.ToString("F4", nl) + " V") : "");
+            addRow3("Block / Δf",
                 r1.Length.ToString("N0", nl) + " / " + r1.BinWidthHz.ToString("F2", nl) + " Hz",
-                isDual ? (r2.Length.ToString("N0", nl) + " / " + r2.BinWidthHz.ToString("F2", nl) + " Hz") : "");
-            addRow("Window",
+                isDual ? (r2.Length.ToString("N0", nl) + " / " + r2.BinWidthHz.ToString("F2", nl) + " Hz") : "",
+                isTriple && r3 != null ? (r3.Length.ToString("N0", nl) + " / " + r3.BinWidthHz.ToString("F2", nl) + " Hz") : "");
+            addRow3("Window",
                 r1.Window + " (ENBW " + r1.EnbwBins.ToString("F2", nl) + ")",
-                isDual ? (r2.Window + " (ENBW " + r2.EnbwBins.ToString("F2", nl) + ")") : "");
-            addRow("Floor", r1.NoiseFloorDb.ToString("F1", nl) + " dB", isDual ? (r2.NoiseFloorDb.ToString("F1", nl) + " dB") : "");
-            addRow("Floor (ENBW)", r1.NoiseFloorEnbwDb.ToString("F1", nl) + " dB", isDual ? (r2.NoiseFloorEnbwDb.ToString("F1", nl) + " dB") : "");
+                isDual ? (r2.Window + " (ENBW " + r2.EnbwBins.ToString("F2", nl) + ")") : "",
+                isTriple && r3 != null ? (r3.Window + " (ENBW " + r3.EnbwBins.ToString("F2", nl) + ")") : "");
+            addRow3("Floor", r1.NoiseFloorDb.ToString("F1", nl) + " dB", isDual ? (r2.NoiseFloorDb.ToString("F1", nl) + " dB") : "", isTriple && r3 != null ? (r3.NoiseFloorDb.ToString("F1", nl) + " dB") : "");
+            addRow3("Floor (ENBW)", r1.NoiseFloorEnbwDb.ToString("F1", nl) + " dB", isDual ? (r2.NoiseFloorEnbwDb.ToString("F1", nl) + " dB") : "", isTriple && r3 != null ? (r3.NoiseFloorEnbwDb.ToString("F1", nl) + " dB") : "");
 
             bool barred = _lastEligibility != null && !_lastEligibility.MetrologyAllowed;
-            addRow("THD",
+            addRow3("THD",
                 barred ? "BARRED" : r1.ThdPercent.ToString("F3", nl) + " %",
-                isDual ? (barred ? "BARRED" : r2.ThdPercent.ToString("F3", nl) + " %") : "");
+                isDual ? (barred ? "BARRED" : r2.ThdPercent.ToString("F3", nl) + " %") : "",
+                isTriple && r3 != null ? (barred ? "BARRED" : r3.ThdPercent.ToString("F3", nl) + " %") : "");
 
             int adcBits = _lastSourceKind == "live" ? ScopeTapHub.Current.ResolutionBits : 0;
             if (adcBits > 0)
             {
                 string adcStr = adcBits.ToString(nl) + " b (SQNR " + (6.02 * adcBits + 1.76).ToString("F1", nl) + " dB)";
-                addRow("ADC", adcStr, adcStr);
+                addRow3("ADC", adcStr, adcStr, adcStr);
             }
 
             if (barred)
             {
-                addRow("Quality", "BARRED (" + _lastEligibility.RepresentationName + ")",
-                    isDual ? ("BARRED (" + _lastEligibility.RepresentationName + ")") : "");
+                addRow3("Quality", "BARRED (" + _lastEligibility.RepresentationName + ")",
+                    isDual ? ("BARRED (" + _lastEligibility.RepresentationName + ")") : "",
+                    isTriple ? ("BARRED (" + _lastEligibility.RepresentationName + ")") : "");
             }
             else
             {
                 string snr1, enob1, thdn1, sinad1, enobst1, sfdr1;
                 string snr2 = "", enob2 = "", thdn2 = "", sinad2 = "", enobst2 = "", sfdr2 = "";
+                string snr3 = "", enob3 = "", thdn3 = "", sinad3 = "", enobst3 = "", sfdr3 = "";
                 ComputeDualQualityStrings(r1, nl, out snr1, out enob1, out thdn1, out sinad1, out enobst1, out sfdr1);
                 if (isDual)
                     ComputeDualQualityStrings(r2, nl, out snr2, out enob2, out thdn2, out sinad2, out enobst2, out sfdr2);
-                addRow("SNR", snr1, snr2);
-                addRow("ENOB (noise)", enob1, enob2);
-                addRow("THD+N", thdn1, thdn2);
-                addRow("SINAD", sinad1, sinad2);
-                addRow("ENOBst", enobst1, enobst2);
-                addRow("SFDR", sfdr1, sfdr2);
+                if (isTriple && r3 != null)
+                    ComputeDualQualityStrings(r3, nl, out snr3, out enob3, out thdn3, out sinad3, out enobst3, out sfdr3);
+                addRow3("SNR", snr1, snr2, snr3);
+                addRow3("ENOB (noise)", enob1, enob2, enob3);
+                addRow3("THD+N", thdn1, thdn2, thdn3);
+                addRow3("SINAD", sinad1, sinad2, sinad3);
+                addRow3("ENOBst", enobst1, enobst2, enobst3);
+                addRow3("SFDR", sfdr1, sfdr2, sfdr3);
             }
 
             int hCount = Math.Max(
                 r1.HarmonicAmplitudes != null ? r1.HarmonicAmplitudes.Length : 0,
-                (isDual && r2.HarmonicAmplitudes != null) ? r2.HarmonicAmplitudes.Length : 0);
+                Math.Max(
+                    (isDual && r2.HarmonicAmplitudes != null) ? r2.HarmonicAmplitudes.Length : 0,
+                    (isTriple && r3 != null && r3.HarmonicAmplitudes != null) ? r3.HarmonicAmplitudes.Length : 0));
             int maxShow = Math.Min(6, hCount);
             for (int h = 0; h < maxShow; h++)
             {
                 double a1 = (r1.HarmonicAmplitudes != null && h < r1.HarmonicAmplitudes.Length) ? r1.HarmonicAmplitudes[h] : 0.0;
                 double a2 = (isDual && r2.HarmonicAmplitudes != null && h < r2.HarmonicAmplitudes.Length) ? r2.HarmonicAmplitudes[h] : 0.0;
-                if (a1 == 0.0 && a2 == 0.0) continue;
+                double a3 = (isTriple && r3 != null && r3.HarmonicAmplitudes != null && h < r3.HarmonicAmplitudes.Length) ? r3.HarmonicAmplitudes[h] : 0.0;
+                if (a1 == 0.0 && a2 == 0.0 && a3 == 0.0) continue;
                 string s1 = a1 > 0 ? (FormatFreqHz(f01 * (h + 2)) + " / " + ToDb(a1) + " dB") : "—";
                 string s2 = (isDual && a2 > 0) ? (FormatFreqHz(f02 * (h + 2)) + " / " + ToDb(a2) + " dB") : "—";
-                addRow("H" + (h + 2).ToString(nl), s1, s2);
+                string s3 = (isTriple && a3 > 0) ? (FormatFreqHz(f03 * (h + 2)) + " / " + ToDb(a3) + " dB") : "—";
+                addRow3("H" + (h + 2).ToString(nl), s1, s2, s3);
             }
 
             DualMeasureLabelsText.Text = lbl.ToString().TrimEnd('\r', '\n');

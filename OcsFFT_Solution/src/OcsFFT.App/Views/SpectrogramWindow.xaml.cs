@@ -235,11 +235,13 @@ namespace Enf.OcsFFT.App.Views
             SpectrogramChart.TimeMarkerMoved += delegate(double nt)
             {
                 if ((_liveDual || _liveTriple) && SpectrogramChart2 != null) SpectrogramChart2.AddTimeMarker(nt);
+                if (_liveTriple && SpectrogramChart3 != null) SpectrogramChart3.AddTimeMarker(nt);
                 UpdateMarkerReadout(); UpdateSlice(); HoldViewForMarkerDrag();
             };
             SpectrogramChart.FreqMarkerMoved += delegate(double nf)
             {
                 if ((_liveDual || _liveTriple) && SpectrogramChart2 != null) SpectrogramChart2.AddFreqMarker(nf);
+                if (_liveTriple && SpectrogramChart3 != null) SpectrogramChart3.AddFreqMarker(nf);
                 UpdateMarkerReadout(); UpdateSlice(); HoldViewForMarkerDrag();
             };
             if (SpectrogramChart2 != null)
@@ -247,14 +249,32 @@ namespace Enf.OcsFFT.App.Views
                 SpectrogramChart2.TimeMarkerMoved += delegate(double nt)
                 {
                     SpectrogramChart.AddTimeMarker(nt);
+                    if (_liveTriple && SpectrogramChart3 != null) SpectrogramChart3.AddTimeMarker(nt);
                     UpdateMarkerReadout(); UpdateSlice(); HoldViewForMarkerDrag();
                 };
                 SpectrogramChart2.FreqMarkerMoved += delegate(double nf)
                 {
                     SpectrogramChart.AddFreqMarker(nf);
+                    if (_liveTriple && SpectrogramChart3 != null) SpectrogramChart3.AddFreqMarker(nf);
                     UpdateMarkerReadout(); UpdateSlice(); HoldViewForMarkerDrag();
                 };
                 SpectrogramChart2.ViewChanged += OnHeatmapViewChanged;
+            if (SpectrogramChart3 != null)
+            {
+                SpectrogramChart3.TimeMarkerMoved += delegate(double nt)
+                {
+                    SpectrogramChart.AddTimeMarker(nt);
+                    if ((_liveDual || _liveTriple) && SpectrogramChart2 != null) SpectrogramChart2.AddTimeMarker(nt);
+                    UpdateMarkerReadout(); UpdateSlice(); HoldViewForMarkerDrag();
+                };
+                SpectrogramChart3.FreqMarkerMoved += delegate(double nf)
+                {
+                    SpectrogramChart.AddFreqMarker(nf);
+                    if ((_liveDual || _liveTriple) && SpectrogramChart2 != null) SpectrogramChart2.AddFreqMarker(nf);
+                    UpdateMarkerReadout(); UpdateSlice(); HoldViewForMarkerDrag();
+                };
+                SpectrogramChart3.ViewChanged += OnHeatmapViewChanged;
+            }
             }
             // R81: zoom-linked axes — when the heatmap's view changes, the
             // slice's frequency axis follows it.
@@ -842,6 +862,11 @@ namespace Enf.OcsFFT.App.Views
                 {
                     SpectrogramChart2.AddTimeMarker(liveCellOffset);
                     SpectrogramChart2.AddFreqMarker(_liveFs / 8.0);
+                }
+                if (_liveTriple && SpectrogramChart3 != null)
+                {
+                    SpectrogramChart3.AddTimeMarker(liveCellOffset);
+                    SpectrogramChart3.AddFreqMarker(_liveFs / 8.0);
                 }
             }
 
@@ -1480,6 +1505,11 @@ namespace Enf.OcsFFT.App.Views
                         SpectrogramChart2.AddTimeMarker(tm);
                         SpectrogramChart2.AddFreqMarker(fm);
                     }
+                    if (_liveTriple && SpectrogramChart3 != null)
+                    {
+                        SpectrogramChart3.AddTimeMarker(tm);
+                        SpectrogramChart3.AddFreqMarker(fm);
+                    }
                 }
                 else if (_lastPooled != null)
                 {
@@ -1493,6 +1523,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 SpectrogramChart.RemoveMarkers();
                 if (SpectrogramChart2 != null) SpectrogramChart2.RemoveMarkers();
+                if (SpectrogramChart3 != null) SpectrogramChart3.RemoveMarkers();
             }
             UpdateMarkerReadout();
             UpdateSlice();
@@ -1588,6 +1619,8 @@ namespace Enf.OcsFFT.App.Views
             SpectrogramChart.SetColorRange(minimum, maximum);
             if ((_liveDual || _liveTriple) && SpectrogramChart2 != null)
                 SpectrogramChart2.SetColorRange(minimum, maximum);
+            if (_liveTriple && SpectrogramChart3 != null)
+                SpectrogramChart3.SetColorRange(minimum, maximum);
         }
 
         private void BuildColormapChips()
@@ -1663,6 +1696,7 @@ namespace Enf.OcsFFT.App.Views
             HighlightColormapChips();
             SpectrogramChart.SetColormap(ColormapStops[index]);
             if (SpectrogramChart2 != null) SpectrogramChart2.SetColormap(ColormapStops[index]);
+            if (SpectrogramChart3 != null) SpectrogramChart3.SetColormap(ColormapStops[index]);
         }
 
         /// <summary>R262 (his marker report: «مارکرش روی شکل حرکت می‌کنه …
@@ -1697,6 +1731,12 @@ namespace Enf.OcsFFT.App.Views
                     try { other.SetAxisRanges(x0, x1, y0, y1); }
                     finally { _programmaticPin = false; }
                 }
+                if (_liveTriple && SpectrogramChart3 != null && !ReferenceEquals(src, SpectrogramChart3) && !ReferenceEquals(other, SpectrogramChart3))
+                {
+                    _programmaticPin = true;
+                    try { SpectrogramChart3.SetAxisRanges(x0, x1, y0, y1); }
+                    finally { _programmaticPin = false; }
+                }
                 if (!_viewManual
                     && (Math.Abs(x0 - _lastSetX0) > 1e-9 || Math.Abs(x1 - _lastSetX1) > 1e-9
                         || Math.Abs(y0 - _lastSetY0) > 1e-9 || Math.Abs(y1 - _lastSetY1) > 1e-9))
@@ -1719,6 +1759,8 @@ namespace Enf.OcsFFT.App.Views
                 SpectrogramChart.SetAxisRanges(x0, x1, y0, y1);
                 if ((_liveDual || _liveTriple) && SpectrogramChart2 != null)
                     SpectrogramChart2.SetAxisRanges(x0, x1, y0, y1);
+                if (_liveTriple && SpectrogramChart3 != null)
+                    SpectrogramChart3.SetAxisRanges(x0, x1, y0, y1);
             }
             finally
             {
@@ -1783,6 +1825,8 @@ namespace Enf.OcsFFT.App.Views
                 SpectrogramChart.SetFreqRange(from, to);
                 if ((_liveDual || _liveTriple) && SpectrogramChart2 != null)
                     SpectrogramChart2.SetFreqRange(from, to);
+                if (_liveTriple && SpectrogramChart3 != null)
+                    SpectrogramChart3.SetFreqRange(from, to);
             }
             finally
             {
@@ -1840,6 +1884,11 @@ namespace Enf.OcsFFT.App.Views
                 SpectrogramChart2.BeginStream(_liveCapacity, n / 2 + 1,
                     _liveStreamer2.Hop / _liveFs, _liveFs / n);
             }
+            if (_liveTriple && _liveStreamer3 != null && SpectrogramChart3 != null)
+            {
+                SpectrogramChart3.BeginStream(_liveCapacity, n / 2 + 1,
+                    _liveStreamer3.Hop / _liveFs, _liveFs / n);
+            }
             double depthOff = Enf.OcsFFT.Core.Fft.StftAnalyzer.CellStartOffsetSeconds(
                 _liveStreamer.FftSize, _liveStreamer.Hop, _liveFs);
             if (_liveRows.Count > 0)
@@ -1851,6 +1900,11 @@ namespace Enf.OcsFFT.App.Views
             {
                 SpectrogramChart2.PushStreamFrames(_liveRows2,
                     depthOff + _liveFirstFrame2 * _liveStreamer2.Hop / _liveFs);
+            }
+            if (_liveTriple && _liveRows3.Count > 0 && _liveStreamer3 != null && SpectrogramChart3 != null)
+            {
+                SpectrogramChart3.PushStreamFrames(_liveRows3,
+                    depthOff + _liveFirstFrame3 * _liveStreamer3.Hop / _liveFs);
             }
             PinLiveAxes(depthOff + _liveFirstFrame * _liveStreamer.Hop / _liveFs,
                 depthOff + (_liveFirstFrame + Math.Max(1, _liveRows.Count)) * _liveStreamer.Hop / _liveFs);

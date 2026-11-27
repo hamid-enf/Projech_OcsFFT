@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 927,
       "text_files": 917,
-      "lines": 490253,
+      "lines": 490328,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -306,7 +306,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 126,
-        "cs_lines": 143942,
+        "cs_lines": 144010,
         "xaml_files": 54,
         "xaml_lines": 21503,
         "namespaces": [
@@ -984,7 +984,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs",
-            "lines": 7092,
+            "lines": 7106,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "FftAnalyzerWindow"
@@ -1348,7 +1348,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/SpectrogramWindow.xaml.cs",
-            "lines": 2429,
+            "lines": 2483,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "SpectrogramWindow"
@@ -2087,7 +2087,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 632,
-        "cs_lines": 271560,
+        "cs_lines": 271567,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -7424,7 +7424,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/MixedCapture.cs",
-            "lines": 936,
+            "lines": 943,
             "namespace": "Enf.OcsFFT.Core.Signals",
             "public_types": [
               "MixedCapture",
@@ -12474,7 +12474,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 126,
-        "cs_lines": 143942,
+        "cs_lines": 144010,
         "lang_version": [
           "latest"
         ],
@@ -12519,7 +12519,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 632,
-        "cs_lines": 271560,
+        "cs_lines": 271567,
         "lang_version": [
           "latest"
         ],
@@ -12767,7 +12767,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Signals",
         "files": 218,
-        "lines": 96713,
+        "lines": 96720,
         "public_types": 736
       },
       {
@@ -12847,7 +12847,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 75,
-        "lines": 117611,
+        "lines": 117679,
         "public_types": 85
       },
       {
@@ -13965,5 +13965,5 @@
     "nodes": 158,
     "edges": 171
   },
-  "content_hash": "20c2fe61623c107865b44c83ac7eb00b3d2b31c68135420c01635504db87a5c0"
+  "content_hash": "8297ceffa6637e55c8ca796bb4c23d5a037c78e7bf605b6ece757d7add5d19b4"
 }
