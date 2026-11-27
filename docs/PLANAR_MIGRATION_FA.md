@@ -156,3 +156,32 @@
 یافته/باگ جانبی: در worker exit، `_runPlanarShadow` توسط teardown زودتر `null` می‌شود (`_runPlanarShadow = null` در StopRunDevice) → خط «no planar session». فیکس: session در ورود worker capture شد (`drainPlanar`). یافتهٔ سوم: GC پایدار (gen0≈24/s, gen2=0).
 
 صادقانه: این ران قبل از فیکس capture بود (FastMetrics اعداد را نشان نداد)؛ build=R282.682. بعد از pull تازه، اعداد pyramid-روی-دادهٔ-زنده در STOP چاپ می‌شوند.
+
+### ۹-الف) تأیید کامل M4-step2 روی bench (لاگ `ocsfft-2026-11-4.log`، f7453bd، 3 MS/s، ~20 s)
+
+ران کامل با `$env:OCSFFT_FAST_METRICS='1'; OCSFFT_DRAIN_PROFILE='1'` از PowerShell:
+
+```
+01:19:18.588 OCSFFT_FAST_METRICS=1 — … پنل‌ها به‌روز نمی‌شوند …
+01:19:38.197 Planar drain … measurements_ms=0.04 / 0.04 (در ران عادی: 199–318)
+01:19:38.209 FastMetrics (pyramid, retained raw codes):
+             CH1 n=1012032 min=-20992 max=19712 vpp=40704 mean=-156.78 rms=13975.89 gap=no
+             CH2 n=1012032 min=-21504 max=19968 vpp=41472 mean=-267.31 rms=14075.41 gap=no
+             rate=3000000Hz estimated=no
+```
+
+| معیار | ران عادی (۰۱:۰۹/۰۱:۱۴) | با FAST_METRICS=1 |
+|---|---:|---:|
+| `measurements_ms` | 199–318 | **0.04** |
+| census `dms` | 6.6–8.6 | **1.4–1.7** |
+| census `duty` | 0.41–0.54 | **0.09–0.11** |
+| pull | 3.0 M/s/ch | 2.93–3.05 M/s/ch ✓ |
+| ovf / drop | 0 | 0 ✓ |
+| gen2 | 0/s | 0/s ✓ |
+| پنل‌ها / census `meas=` | فعال | `meas=-,-` (طراحی‌شده) |
+
+خوانش عددها: کدهای خام ۱۶بیتی high-aligned دیده می‌شوند (۲۰۹۹۲ = 82<<8) ⇒ vpp≈159/162 LSB، mean≈‑0.6/‑1.0 LSB (≈ صفر برای AC-coupled ✓)، rms≈54.6/55.0 LSB. exit-recompute روی ~1.01M نمونه‌ی retained (held=1,000,000 + دمدار) کار کرد و gap=no داد.
+
+نکته‌های صادقانه: (۱) این فقط exit-recompute است؛ پنل‌ها هنوز per-sample هستند. (۲) فرکانس/دیوتی‌سایکل از pyramid محاسبه نمی‌شوند (zero-cross در brick هست ولی به گزارش exit وصل نیست). (۳) این ران `missing/ch=96464` (wire، ≈۳۲ ms در 20 s) و burstهای 63/93 dseq داشت — همان الگوی wire قبلی؛ برای M6 ثبت شد. (۴) mem تا ~413MB رسید (retenion pyramid) — قابل قبول ولی رصد شود.
+
+نتیجه: M4-step2 کامل تأیید شد — pyramid می‌تواند جای Measurement را در drain بگیرد و هزینه‌ی آن ≈ صفر است. قدم بعدی پیشنهادی: M4-step3 (سیم‌کشی پنل‌ها به FastWindowMetrics همگام با render/window) — نیازمند تصمیم شما (و همچنین باز نگه‌داشتن سؤال D2: G2 در برابر native kernel).
