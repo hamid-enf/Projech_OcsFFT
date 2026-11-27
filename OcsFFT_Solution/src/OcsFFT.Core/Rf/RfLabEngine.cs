@@ -483,7 +483,7 @@ namespace Enf.OcsFFT.Core.Rf
             else
             {
                 res.TopologyName = "Quarter-Wave Transformer (λ/4)";
-                double w0 = 2.0 * Math.PI * freqHz;
+                // w0 already defined at method entry (2π·f0) — reuse outer w0
                 double xComp = -xLoad; // cancel load reactance with series element
                 double zT = Math.Sqrt(z0 * Math.Max(1.0, rLoad));
                 res.Solution1Desc = string.Format(CultureInfo.InvariantCulture,
@@ -1046,9 +1046,9 @@ namespace Enf.OcsFFT.Core.Rf
             double pk2 = 0.0, av2 = 0.0;
             for (int n = 0; n < bbLen; n++)
             {
-                double p = shapedI[n] * shapedI[n] + shapedQ[n] * shapedQ[n];
-                if (p > pk2) pk2 = p;
-                av2 += p;
+                double sampP = shapedI[n] * shapedI[n] + shapedQ[n] * shapedQ[n];
+                if (sampP > pk2) pk2 = sampP;
+                av2 += sampP;
             }
             double paprDb = 10.0 * Math.Log10(Math.Max(1e-12, pk2 / Math.Max(1e-12, av2 / bbLen)));
 

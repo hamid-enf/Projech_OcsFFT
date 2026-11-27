@@ -160,7 +160,7 @@ namespace Enf.OcsFFT.Core.Rf
                 int cwHi = Hamming74Encode(hi);
                 int cwLo = Hamming74Encode(lo);
                 int coded14 = (cwHi << 7) | cwLo; // 14 bits
-                int recHi = 0, recLo = 0;
+                // int recHi/recLo removed — was unused (warning CS0219)
                 // Pack 14 coded bits into 4 symbols (16 bits) MSB first, 2 LSB padding zeros
                 int[] txNibs = new int[4];
                 for (int s = 0; s < 4; s++)
