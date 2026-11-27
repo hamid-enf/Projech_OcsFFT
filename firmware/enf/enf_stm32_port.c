@@ -956,8 +956,11 @@ static int engine_arm(int i, uint32_t arr, uint8_t resolution,
     e->hdma.Init.PeriphDataAlignment = DMA_PDATAALIGN_HALFWORD;
     e->hdma.Init.MemDataAlignment = DMA_MDATAALIGN_HALFWORD;
     e->hdma.Init.Mode = DMA_CIRCULAR;
-    e->hdma.Init.Priority = DMA_PRIORITY_HIGH;
-    e->hdma.Init.FIFOMode = DMA_FIFOMODE_DISABLE;
+    e->hdma.Init.Priority = DMA_PRIORITY_VERY_HIGH; // CubeMX: VERY_HIGH + FIFO ENABLE — قبلا HIGH/DISABLE بود، DAC VERY_HIGH باعث starve می‌شد
+    e->hdma.Init.FIFOMode = DMA_FIFOMODE_ENABLE;
+    e->hdma.Init.FIFOThreshold = DMA_FIFO_THRESHOLD_HALFFULL;
+    e->hdma.Init.MemBurst = DMA_MBURST_SINGLE;
+    e->hdma.Init.PeriphBurst = DMA_PBURST_SINGLE;
     hal = HAL_DMA_Init(&e->hdma);
     if (hal != HAL_OK) {
         return adc_start_fail(ENF_ADC_START_DMA_INIT, i, resolution, (uint8_t)hal,
@@ -3342,7 +3345,7 @@ int ENF_DAC_TestTones(void)
     hdma_dac1c1.Init.PeriphDataAlignment = DMA_PDATAALIGN_HALFWORD;
     hdma_dac1c1.Init.MemDataAlignment = DMA_MDATAALIGN_HALFWORD;
     hdma_dac1c1.Init.Mode = DMA_CIRCULAR;
-    hdma_dac1c1.Init.Priority = DMA_PRIORITY_VERY_HIGH;
+    hdma_dac1c1.Init.Priority = DMA_PRIORITY_HIGH; // CubeMX: HIGH — قبلا VERY_HIGH بود و ADC را در 3MS/s starve می‌کرد، بافر RAM_D1 جلوی underrun را می‌گیرد
     hdma_dac1c1.Init.FIFOMode = DMA_FIFOMODE_ENABLE;
     hdma_dac1c1.Init.FIFOThreshold = DMA_FIFO_THRESHOLD_HALFFULL;
     hdma_dac1c1.Init.MemBurst = DMA_MBURST_SINGLE;
@@ -3360,7 +3363,7 @@ int ENF_DAC_TestTones(void)
     hdma_dac1c2.Init.PeriphDataAlignment = DMA_PDATAALIGN_HALFWORD;
     hdma_dac1c2.Init.MemDataAlignment = DMA_MDATAALIGN_HALFWORD;
     hdma_dac1c2.Init.Mode = DMA_CIRCULAR;
-    hdma_dac1c2.Init.Priority = DMA_PRIORITY_VERY_HIGH;
+    hdma_dac1c2.Init.Priority = DMA_PRIORITY_HIGH; // CubeMX: HIGH — مثل DAC1
     hdma_dac1c2.Init.FIFOMode = DMA_FIFOMODE_ENABLE;
     hdma_dac1c2.Init.FIFOThreshold = DMA_FIFO_THRESHOLD_HALFFULL;
     hdma_dac1c2.Init.MemBurst = DMA_MBURST_SINGLE;
