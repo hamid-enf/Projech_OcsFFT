@@ -11475,8 +11475,7 @@ namespace Enf.OcsFFT.App.Views
                                         boardEffGrid, board.TransferMode); // subscribed BEFORE START's replay
                                     // R-8G-4: also attach RawRecorderV2 for high-rate raw capture (2h @3MS/s x2, counter-source 100MS/s x3)
                                     // This is the V2 pin-segment recorder for planar store; DeepRecordStream remains for legacy ENFDEEP
-                                    Enf.OcsFFT.Core.Acquisition.V2.RawRecorderV2 startingRawV2 = null;
-                                    try
+                                    Enf.OcsFFT.Core.Acquisition.V2.try
                                     {
                                         bool deepReq2 = !forTriggered && DeepRecordEnable != null && DeepRecordEnable.IsChecked == true;
                                         if (deepReq2 && livePlanar && startingPlanar != null)

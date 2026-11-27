@@ -332,7 +332,7 @@ namespace Enf.OcsFFT.App.Views
             try
             {
                 // R-8G-3: time-based window — was fixed 2M cap (4 copies at 313,464,555,716). Now time-based: 10s @fs
-                int maxHistorySamples = (int)Math.Min(20000000.0, Math.Max(2000000.0, _activeSampleRate * 10.0)); // at least 2M, up to 20M, scales with fs (10s)
+                ulong maxHistorySamples = (ulong)Math.Min(20000000.0, Math.Max(2000000.0, _activeSampleRate * 10.0)); // at least 2M, up to 20M, scales with fs (10s)
                 FrameV2 f; ulong firstSeq, earliest, liveEnd;
                 if (!reduced.TryGetLatestWindow(maxHistorySamples, out f, out firstSeq, out earliest, out liveEnd))
                     return;
