@@ -33,10 +33,10 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(cwg.Te11AttenDbPerM.Length > 0 && cwg.Te11AttenDbPerM[30] < 10.0 && cwg.Te11AttenDbPerM[30] > 0.01,
                 "RF-Aref: Circular WG attenuation finite above cutoff");
 
-            // 4. Planar array directivity ~ 4pi fix (8x8 should be >14 dBi)
+            // 4. Planar array directivity ~ 4pi fix (8x8 should be ~23.4 dBi after RF-60)
             var arr = RfAdvancedLabEngine.ComputePlanarArray3DPattern(8, 8, 0.5, 0.5, 20, 30);
-            SelfTest.Check(arr.DirectivityDbi > 14.0 && arr.DirectivityDbi < 22.0,
-                "RF-Aref: 8x8 UPA directivity ~15-20 dBi (4pi fix)");
+            SelfTest.Check(arr.DirectivityDbi > 20.0 && arr.DirectivityDbi < 27.0,
+                "RF-Aref: 8x8 UPA directivity ~23 dBi (4pi fix)  got " + arr.DirectivityDbi.ToString("F2") + " dBi");
 
             // 5. Touchstone renormalize with extreme Z (high-f mismatch) must not throw
             try

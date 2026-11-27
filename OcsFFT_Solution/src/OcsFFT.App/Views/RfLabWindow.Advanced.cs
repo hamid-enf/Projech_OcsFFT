@@ -2613,7 +2613,7 @@ namespace Enf.OcsFFT.App.Views
         }
 
         private SParameterSet _loadedTouchstone;
-        private string _lastGerberText = "";
+        // _lastGerberText removed RF-36: Gerber is now exported fresh per-save via ExportGerberRs274x()
 
         private static double ParseRfDouble(string s, double defVal)
         {
