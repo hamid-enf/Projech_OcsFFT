@@ -609,11 +609,9 @@ namespace Enf.OcsFFT.Core.Rf
                     else
                         ana = (7.0 / 24.0) * Erfc(Math.Sqrt((1.0 / 7.0) * ebLin));
                 }
-                else
+                else if (channel == RfChannelKind.RayleighFlat)
                 {
                     // Rayleigh flat-fading analytical average BER:
-                    // BPSK/QPSK exact: 0.5*(1 - sqrt(g/(1+g)));
-                    // 16-QAM / 64-QAM exact Gray nearest-neighbor M-QAM over exponential SNR via Gauss-Laguerre / 64-pt midpoint
                     double mu = Math.Sqrt(ebLin / (1.0 + ebLin));
                     if (scheme == RfDigitalModScheme.Bpsk || scheme == RfDigitalModScheme.Qpsk)
                     {
@@ -621,12 +619,31 @@ namespace Enf.OcsFFT.Core.Rf
                     }
                     else
                     {
-                        double kSym = scheme == RfDigitalModScheme.Qam16 ? 1.5 : 3.5; // 2*(1 - 1/sqrt(M)) / log2(M) = 3/8 for 16QAM, 7/24 for 64QAM
-                        double alpha = scheme == RfDigitalModScheme.Qam16 ? 0.4 : (1.0 / 7.0); // 3*log2(M)/(2*(M-1)) -> sqrt(0.4*eb) for 16QAM, sqrt(eb/7) for 64QAM
+                        double alpha = scheme == RfDigitalModScheme.Qam16 ? 0.4 : (1.0 / 7.0);
                         double muQam = Math.Sqrt((alpha * ebLin) / (1.0 + alpha * ebLin));
                         ana = (scheme == RfDigitalModScheme.Qam16 ? 0.375 : (7.0 / 24.0)) * (1.0 - muQam);
-                        if (kSym < 0.0) ana = 0.0;
                     }
+                }
+                else // RicianK4
+                {
+                    // Average AWGN expression over Rician pdf (K=4) via Monte-Carlo snapshot (deterministic seed)
+                    double sum = 0.0; int N = 2000; var r2 = new Random(1234 + idx);
+                    for (int q = 0; q < N; q++)
+                    {
+                        double los = Math.Sqrt(4.0 / 5.0);
+                        double nlos = Math.Sqrt(1.0 / 5.0) * 0.70710678;
+                        double hr = los + NextGaussian(r2) * nlos;
+                        double hi = NextGaussian(r2) * nlos;
+                        double g = hr*hr + hi*hi;
+                        double gv = ebLin * g;
+                        double b;
+                        if (scheme == RfDigitalModScheme.Bpsk || scheme == RfDigitalModScheme.Qpsk) b = 0.5 * Erfc(Math.Sqrt(gv));
+                        else if (scheme == RfDigitalModScheme.Qam16) b = 0.375 * Erfc(Math.Sqrt(0.4 * gv));
+                        else b = (7.0/24.0) * Erfc(Math.Sqrt(gv / 7.0));
+                        sum += b;
+                    }
+                    ana = sum / N;
+                }
                 }
                 anaArr[idx] = Math.Max(1e-7, Math.Min(0.5, ana));
 
@@ -921,7 +938,7 @@ namespace Enf.OcsFFT.Core.Rf
                     if (c == 0) cutAz[r] = db;
                 }
             }
-            double dirLin = (2.0 * (nTh - 1) * (nPh - 1)) / Math.Max(1e-6, sumGainLin * Math.PI);
+            double dirLin = (4.0 * (nTh - 1) * (nPh - 1)) / Math.Max(1e-6, sumGainLin * Math.PI);
             double dirDbi = 10.0 * Math.Log10(Math.Max(1.0, dirLin));
 
             return new PlanarArray3DResult
