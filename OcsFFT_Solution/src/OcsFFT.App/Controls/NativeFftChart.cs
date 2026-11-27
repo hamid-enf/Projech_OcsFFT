@@ -1000,8 +1000,8 @@ namespace Enf.OcsFFT.App.Controls
             dc.PushClip(new RectangleGeometry(plot));
             DrawRegions(dc, plot);
 
-            // Draw lines in back-to-front priority (6, 5, 4, 3, 2, 1, 0 so primary line 0 is crisp on top)
-            int[] drawOrder = { 7, 6, 5, 4, 3, 2, 1, 0 };
+            // Draw lines in back-to-front priority — CH3 vivid cyan (7) on TOP for triple visibility (was 7 first = bottom, hid behind CH1/CH2)
+            int[] drawOrder = { 6, 5, 4, 3, 2, 1, 0, 7 };
             for (int k = 0; k < drawOrder.Length; k++)
             {
                 int idx = drawOrder[k];

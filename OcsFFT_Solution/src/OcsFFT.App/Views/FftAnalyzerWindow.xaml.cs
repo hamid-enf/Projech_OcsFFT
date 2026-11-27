@@ -580,7 +580,7 @@ namespace Enf.OcsFFT.App.Views
             string liveUnit = ScopeTapHub.Current.UnitOf(PrimaryLiveChannel);
             SpectrumChart.SetAxisStyle("Frequency (Hz)", "Level (dB re 1 " + liveUnit + ")",
                 AxisTickStyle.Si, AxisTickStyle.Plain);
-            SpectrumChart.SetLineStroke(2, 0x00, 0xC8, 0xD8, 1.35, null);
+            SpectrumChart.SetLineStroke(2, 0x3C, 0xE0, 0x7A, 1.35, null); // CH2 green
             SpectrumChart.SetLineStroke(5, 0xFF, 0x52, 0x76, 1.35, null);
             // R267 (his «روی Chart بالایی فقط یک سیگنال هست» verdict): line
             // 4 is the BEFORE overlay for the bar and comb display modes —
@@ -2677,7 +2677,7 @@ namespace Enf.OcsFFT.App.Views
                             for (int j=0;j<half;j++) ys2[j]=yMin;
                             for (int s=0;s<1+hc2;s++){int b=half+s*pitch; for(int j=0;j<pitch;j++) ys2[b+j]=(j==half)?l2[s]:yMin;}
                             SpectrumChart.SetLineData(2, ys2, pitch/f02, SpectrumChart.PointBudget);
-                            SpectrumChart.SetLineStroke(2, 0x00, 0xC8, 0xD8, 1.2, null);
+                            SpectrumChart.SetLineStroke(2, 0x3C, 0xE0, 0x7A, 1.35, null); // CH2 green — distinct from CH3 vivid cyan
                         } else SpectrumChart.ClearLine(2);
                     }
                     if (_lastMeasureCh3 != null && _lastMeasureCh3.InterpolatedFundamentalHz > 0)
@@ -4160,7 +4160,7 @@ namespace Enf.OcsFFT.App.Views
         }
 
         private static readonly Brush DualColCh1Brush = CreateFrozenBrush(0xFF, 0x7A, 0x00);
-        private static readonly Brush DualColCh2Brush = CreateFrozenBrush(0x00, 0xC8, 0xD8);
+        private static readonly Brush DualColCh2Brush = CreateFrozenBrush(0x3C, 0xE0, 0x7A);
 
         private static Brush CreateFrozenBrush(byte r, byte g, byte b)
         {
