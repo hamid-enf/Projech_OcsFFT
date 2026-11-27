@@ -3314,12 +3314,12 @@ int ENF_DAC_TestTones(void)
 
     /* conflict guards — never stomp someone else's hardware (read over
      * CLOCKED registers only, and SAY so when they fire) */
-    if ((DMA1_Stream2->CR & DMA_SxCR_EN) != 0u ||
-        (DMA1_Stream3->CR & DMA_SxCR_EN) != 0u) {
+    if ((DMA2_Stream6->CR & DMA_SxCR_EN) != 0u ||
+        (DMA2_Stream7->CR & DMA_SxCR_EN) != 0u) {
         dac_refused = ENF_DAC_REFUSED_DMA;
         ENF_DIAG("DBG dac: REFUSED - a DMA1 stream is owned (S2=%08lx S3=%08lx)\n",
-               (unsigned long)DMA1_Stream2->CR,
-               (unsigned long)DMA1_Stream3->CR);
+               (unsigned long)DMA2_Stream6->CR,
+               (unsigned long)DMA2_Stream7->CR);
         return -1;
     }
     if ((DAC1->CR & (DAC_CR_EN1 | (DAC_CR_EN1 << 16))) != 0u) {
@@ -3337,7 +3337,7 @@ int ENF_DAC_TestTones(void)
 
     /* the two streams: flash tables -> DHR12Rx, circular halfwords */
     memset(&hdma_dac1c1, 0, sizeof(hdma_dac1c1));
-    hdma_dac1c1.Instance = DMA1_Stream2;
+    hdma_dac1c1.Instance = DMA2_Stream6; // CubeMX: DMA2_Stream6 — جدا از DMA1_ADC (Stream1/4/5) و LA (0..5) برای عدم تداخل
     hdma_dac1c1.Init.Request = DMA_REQUEST_DAC1_CH1;          /* 67 */
     hdma_dac1c1.Init.Direction = DMA_MEMORY_TO_PERIPH;
     hdma_dac1c1.Init.PeriphInc = DMA_PINC_DISABLE;
@@ -3345,8 +3345,8 @@ int ENF_DAC_TestTones(void)
     hdma_dac1c1.Init.PeriphDataAlignment = DMA_PDATAALIGN_HALFWORD;
     hdma_dac1c1.Init.MemDataAlignment = DMA_MDATAALIGN_HALFWORD;
     hdma_dac1c1.Init.Mode = DMA_CIRCULAR;
-    hdma_dac1c1.Init.Priority = DMA_PRIORITY_HIGH; // CubeMX: HIGH — قبلا VERY_HIGH بود و ADC را در 3MS/s starve می‌کرد، بافر RAM_D1 جلوی underrun را می‌گیرد
-    hdma_dac1c1.Init.FIFOMode = DMA_FIFOMODE_ENABLE;
+    hdma_dac1c1.Init.Priority = DMA_PRIORITY_HIGH; // CubeMX: HIGH — شما گذاشتید HIGH، هماهنگ با .ioc
+    hdma_dac1c1.Init.FIFOMode = DMA_FIFOMODE_DISABLE; // CubeMX: DISABLE — شما درست گفتید FIFO برای DAC لازم نیست
     hdma_dac1c1.Init.FIFOThreshold = DMA_FIFO_THRESHOLD_HALFFULL;
     hdma_dac1c1.Init.MemBurst = DMA_MBURST_SINGLE;
     hdma_dac1c1.Init.PeriphBurst = DMA_PBURST_SINGLE;
@@ -3355,7 +3355,7 @@ int ENF_DAC_TestTones(void)
     }
 
     memset(&hdma_dac1c2, 0, sizeof(hdma_dac1c2));
-    hdma_dac1c2.Instance = DMA1_Stream3;
+    hdma_dac1c2.Instance = DMA2_Stream7; // CubeMX: DMA2_Stream7 — جفت DAC1_CH1
     hdma_dac1c2.Init.Request = DMA_REQUEST_DAC1_CH2;          /* 68 */
     hdma_dac1c2.Init.Direction = DMA_MEMORY_TO_PERIPH;
     hdma_dac1c2.Init.PeriphInc = DMA_PINC_DISABLE;
@@ -3364,7 +3364,7 @@ int ENF_DAC_TestTones(void)
     hdma_dac1c2.Init.MemDataAlignment = DMA_MDATAALIGN_HALFWORD;
     hdma_dac1c2.Init.Mode = DMA_CIRCULAR;
     hdma_dac1c2.Init.Priority = DMA_PRIORITY_HIGH; // CubeMX: HIGH — مثل DAC1
-    hdma_dac1c2.Init.FIFOMode = DMA_FIFOMODE_ENABLE;
+    hdma_dac1c2.Init.FIFOMode = DMA_FIFOMODE_DISABLE; // CubeMX: DISABLE
     hdma_dac1c2.Init.FIFOThreshold = DMA_FIFO_THRESHOLD_HALFFULL;
     hdma_dac1c2.Init.MemBurst = DMA_MBURST_SINGLE;
     hdma_dac1c2.Init.PeriphBurst = DMA_PBURST_SINGLE;
@@ -3456,7 +3456,7 @@ void ENF_DAC_TestTones_Stop(void)
  * bits (TEN|DMAEN|TSEL), the pacing timer and its clock enable */
 static int port_dac_stop(void *ctx, uint8_t channel);
 
-static DMA_Stream_TypeDef *const awg_stream[2] = { DMA1_Stream2, DMA1_Stream3 };
+static DMA_Stream_TypeDef *const awg_stream[2] = { DMA2_Stream6, DMA2_Stream7 }; // CubeMX: DMA2_Stream6/7
 static uint32_t const awg_dmareq[2] = { DMA_REQUEST_DAC1_CH1, DMA_REQUEST_DAC1_CH2 };
 static volatile uint32_t *const awg_dhr[2] = { &DAC1->DHR12R1, &DAC1->DHR12R2 };
 /* ch0 = TIM7 TRGO (TSEL 6, the bench-proven bits); ch1 = TIM2 TRGO
@@ -3966,7 +3966,7 @@ static void dac_diag_line(void)
              (unsigned long)dac_underruns[0], (unsigned long)dac_underruns[1],
              (unsigned long)dac_rearm_failures[0], (unsigned long)dac_rearm_failures[1],
              (unsigned long)DAC1->CR, (unsigned long)DAC1->MCR, (unsigned long)DAC1->SR,
-             (unsigned long)DMA1_Stream2->NDTR, (unsigned long)DMA1_Stream3->NDTR,
+             (unsigned long)DMA2_Stream6->NDTR, (unsigned long)DMA2_Stream7->NDTR,
              (unsigned long)TIM7->CR1, (unsigned long)TIM2->CR1,
              (unsigned long)DAC1->DOR1, (unsigned long)DAC1->DOR2);
     /* P1f (R250): the PWM state rides the same once-per-second line — the
