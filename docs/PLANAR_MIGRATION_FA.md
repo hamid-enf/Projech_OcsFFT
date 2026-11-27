@@ -122,3 +122,9 @@
 **UI:** چند freeze دیده شد (بزرگ‌ترین «7561 ms»)؛ SciChart هنوز در شروع بالا می‌آید (~۱٫۸s).
 
 **نتیجهٔ تصمیم:** ترتیب فازها باید عوض شود — **M4 (FastMetrics روی pyramid / انتقال measurement از drain) اول از M2 می‌آید**، چون اعداد، Measurement را به‌وضوح گلوگاه نشان می‌دهند. M2/M3 (slim drain) همچنان لازم است ولی بعد از M4 اثر ۸۰–۸۵٪ی دارند نه اول.
+
+## ۸) M4-step1 — پیاده‌سازی شد (منتظر اجرا روی bench)
+
+- `OcsFFT_Solution/src/OcsFFT.Core/Acquisition/FastWindowMetrics.cs` (جدید): `FastWindowMetrics` — Min/Max/Vpp/Mean/Rms/Variance از `PyramidAggregate` (O(blocks)، بدون حلقه per-sample؛ sums دقیق int64) + `CountZeroCrossingsInt8/Int16` (اسکالر روی پنجرهٔ دیده‌شده فقط، نه drain). هیچ چیز به مسیر زنده وصل نشده؛ فراخوان اختیاری است.
+- `tools/FastMetricsBench/` (جدید): fuzz ضدقانونی FastWindowMetrics در برابر `RunningMeasurements` (Int8/Int16) + توان عملیات pyramid (MS/s، GB/s) + هزینهٔ `QueryAlignedL0Span` برای پنجرهٔ ۱۰k + ns/sample شمارش zero-cross. **هنوز روی bench اجرا نشده**؛ بدون این اعداد هیچ ادعایی دربارهٔ ≥8 GB/s/هسته نیست.
+- گام بعد (M4-step2، با اجرا/تأیید bench): وصل‌کردن FastMetrics پشت پرچم `OCSFFT_FAST_METRICS=1` در مسیر drain (جایگزینی `_measurements[ch].Add(chunk)` برای vpp/mean/rms/min/max؛ frequency همچنان opt-in)، سپس اندازه‌گیری wall-time جدید drain روی برد.
