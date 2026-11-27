@@ -127,6 +127,14 @@ namespace Enf.OcsFFT.Core
                 try { SelfTestHubCatalogFftSpectrum.EnsureRegistered(); } catch { }
                 try { SelfTestHubCatalogLogicAnalyzer.EnsureRegistered(); } catch { }
                 try { SelfTestHubCatalogCanBus.EnsureRegistered(); } catch { }
+                try { SelfTestHubCatalogPowerMachines.EnsureRegistered(); } catch { }
+                try { SelfTestHubCatalogAudioAcoustics.EnsureRegistered(); } catch { }
+                try { SelfTestHubCatalogRfModulation.EnsureRegistered(); } catch { }
+                try { SelfTestHubCatalogAutomation.EnsureRegistered(); } catch { }
+                try { SelfTestHubCatalogConsoleSerial.EnsureRegistered(); } catch { }
+                try { SelfTestHubCatalogCaptureSession.EnsureRegistered(); } catch { }
+                try { SelfTestHubCatalogPlatformSystem.EnsureRegistered(); } catch { }
+                try { SelfTestHubCatalogSequencer.EnsureRegistered(); } catch { }
                 lock (Gate) cases = new List<Case>(Registry);
                 if (cases.Count == 0)
                     Log("No cases registered yet — hub core only (piece #1). Add Catalog files to register tests.");
