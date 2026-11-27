@@ -367,6 +367,7 @@ namespace Enf.OcsFFT.Core
             RunCase("One-port Touchstone export from impedance", TouchstoneOnePortTests.Run);
             RunCase("The digital modulation analysis (R200)", ModulationMathTests.Run);
             RunCase("The PSK/APSK modulation families (R205)", PskApskTests.Run);
+            RunCase("RF Aref High-F Guards (Aref isolated, <1s)", RfArefHighFreqTests.Run);
             Area("Automation");
             RunCase("Automation/SCPI engine (E2.4)", ScpiTests.Run);
             RunCase("Pass/fail engine (E3.1)", PassFailTests.Run);

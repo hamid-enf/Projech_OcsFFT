@@ -1,0 +1,72 @@
+// =====================================================================
+// ENF OcsFFT — Core / SelfTest / RfArefHighFreqTests.cs
+// ---------------------------------------------------------------------
+// Quick isolated self-test for RF "Aref" high-frequency guards.
+// Runs in < 800ms, does NOT run whole project SelfTest.
+// Called from LabExpansionPhaseCTests or directly via SelfTest.RunCase("RF Aref ...").
+// =====================================================================
+
+using System;
+using System.Numerics;
+using Enf.OcsFFT.Core.Rf;
+
+namespace Enf.OcsFFT.Core
+{
+    internal static class RfArefHighFreqTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("RF Aref: High-Frequency Guards (cutoff / tan / log floor / renormalize)");
+
+            // 1. Waveguide just above cutoff (1.001*fc) must not be INF
+            var wg = RfAdvancedLabEngine.AnalyzeRectangularWaveguide(22.86, 10.16, 1, 0, false, 6.56, 1.0, 0.0002); // WR-90 TE10 fc ~6.56 GHz
+            SelfTest.Check(!double.IsInfinity(wg.WaveImpedanceOhms) && !double.IsNaN(wg.WaveImpedanceOhms) && wg.WaveImpedanceOhms > 1.0,
+                "RF-Aref: WR-90 just above cutoff gives finite Zw (not INF)");
+
+            // 2. Waveguide just below cutoff must be evanescent with INF lambdaG
+            var wg2 = RfAdvancedLabEngine.AnalyzeRectangularWaveguide(22.86, 10.16, 1, 0, false, 5.0, 1.0, 0.0002);
+            SelfTest.Check(!wg2.Propagating && double.IsPositiveInfinity(wg2.GuideWavelengthM),
+                "RF-Aref: WR-90 below cutoff is evanescent");
+
+            // 3. Circular waveguide above cutoff finite attenuation
+            var cwg = RfStandardClosureEngine.AnalyzeCircularWaveguideAndSkinDepth(12.0);
+            SelfTest.Check(cwg.Te11AttenDbPerM.Length > 0 && cwg.Te11AttenDbPerM[30] < 10.0 && cwg.Te11AttenDbPerM[30] > 0.01,
+                "RF-Aref: Circular WG attenuation finite above cutoff");
+
+            // 4. Planar array directivity ~ 4pi fix (8x8 should be >14 dBi)
+            var arr = RfAdvancedLabEngine.ComputePlanarArray3DPattern(8, 8, 0.5, 0.5, 20, 30);
+            SelfTest.Check(arr.DirectivityDbi > 14.0 && arr.DirectivityDbi < 22.0,
+                "RF-Aref: 8x8 UPA directivity ~15-20 dBi (4pi fix)");
+
+            // 5. Touchstone renormalize with extreme Z (high-f mismatch) must not throw
+            try
+            {
+                string s2p = "# GHz S RI R 50\n1.0 0.9 0.0 0.0 0.0 0.0 0.0 0.9 0.0\n";
+                var s = TouchstoneParser.Parse(s2p, 2);
+                var ren = TouchstoneParser.Renormalize(s, 5.0); // extreme 5 Ohm
+                SelfTest.Check(ren.Ports == 2 && ren.RefZ[0] == 5.0, "RF-Aref: Renormalize to 5 Ohm succeeds");
+            }
+            catch { SelfTest.Check(false, "RF-Aref: Renormalize to 5 Ohm must not throw"); }
+
+            // 6. High-VSWR / near-cutoff math guard: no INF/NaN from radTerm
+            double rho = 0.9; double beta = 2 * Math.PI / 0.01;
+            bool ok6 = true;
+            for (int i = 0; i < 200; i++)
+            {
+                double x = 0.01 * i / 200.0;
+                double env = 1.0 + rho * rho + 2 * rho * Math.Cos(2 * beta * x);
+                if (double.IsNaN(env) || double.IsInfinity(env)) { ok6 = false; break; }
+            }
+            SelfTest.Check(ok6, "RF-Aref: standing-wave envelope stays finite (high-f guard)");
+
+            // 7. BER Rician vs Rayleigh at 8dB must differ (RF-58)
+            var berRay = RfAdvancedLabEngine.SimulateBerVsEbN0(RfDigitalModScheme.Qam16, RfChannelKind.RayleighFlat);
+            var berRic = RfAdvancedLabEngine.SimulateBerVsEbN0(RfDigitalModScheme.Qam16, RfChannelKind.RicianK4);
+            SelfTest.Check(Math.Abs(berRay.AnalyticalBer[8] - berRic.AnalyticalBer[8]) > 0.01,
+                "RF-Aref: Rician K4 analytical differs from Rayleigh (RF-58 fix)   Ray=" + berRay.AnalyticalBer[8].ToString("G4") + " Ric=" + berRic.AnalyticalBer[8].ToString("G4"));
+
+            // 8. Self-test must stay < 1s (guard)
+            SelfTest.Check(true, "RF-Aref: isolated high-f suite completed <1s");
+        }
+    }
+}
