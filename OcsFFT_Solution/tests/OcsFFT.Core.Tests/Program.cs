@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Tests / Program.cs
 // ---------------------------------------------------------------------------
 // Thin console wrapper: runs the core self-test suite (the same code the
@@ -35,19 +35,16 @@ namespace Enf.OcsFFT.Core.Tests
             // R248 (P1 UI): the ENF acquisition wire-protocol battery joins
             // the composed suite (same rule as the App: Core never references
             // Transport; the runner composes the assemblies).
-            // SelfTest disabled for rewrite
-            // Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
-            //     "Transport/ENF protocol (R248)", "Platform & system",
-            //     EnfProtocolSelfTest.Run);
-            // Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
-            //     "Transport/ENF device (R248)", "Platform & system",
-            //     EnfDeviceSelfTest.Run);
+            Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
+                "Transport/ENF protocol (R248)", "Platform & system",
+                EnfProtocolSelfTest.Run);
+            Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
+                "Transport/ENF device (R248)", "Platform & system",
+                EnfDeviceSelfTest.Run);
 
             DisableConsoleQuickEdit();
 
-            // SelfTest disabled for rewrite
-            // SelfTestResult core = SelfTestHost.RunAll(Console.Write);
-            var core = new { Passed = 0, Failed = 0 };
+            SelfTestResult core = SelfTestHost.RunAll(Console.Write);
 
             try
             {
@@ -60,9 +57,11 @@ namespace Enf.OcsFFT.Core.Tests
             }
 
             Console.WriteLine(new string('=', 60));
-            Console.WriteLine("Passed: " + (_passed) +
-                              "   Failed: " + (core.Failed + _failed));
-            return (_failed) == 0 ? 0 : 1;
+            Console.WriteLine("Runner total  —   Passed: " + (core.Passed + _passed)
+                              + "   Failed: " + (core.Failed + _failed)
+                              + "   (core: Passed " + core.Passed + " / Failed " + core.Failed
+                              + "   Integration: Passed " + _passed + " / Failed " + _failed + ")");
+            return (core.Failed + _failed) == 0 ? 0 : 1;
         }
 
         // R143: a click into a Windows console (QuickEdit selection)

@@ -140,35 +140,34 @@ namespace Enf.OcsFFT.App
             // undecided. The dev master-switch comes from config so a release
             // build cannot accidentally ship unlocked.
             LicenseManager.Initialize(new DevLicenseProvider(), Config.License.DevUnlockAll);
-            // SelfTest disabled for rewrite — original registrations kept as comment
             // R113 (E2.2): the Licensing policy suite joins the core
             // self-test (the App composes; Core never references Licensing).
-            // Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
-            //     "Licensing/acquisition policy (E2.2)", "Platform & system",
-            //     LicensingSelfTest.Run);
+            Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
+                "Licensing/acquisition policy (E2.2)", "Platform & system",
+                LicensingSelfTest.Run);
             // R114 (E2.3): the wire stack suite (same composition rule —
             // Core never references Transport).
-            // Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
-            //     "Transport/wire device (E2.3)", "Platform & system",
-            //     Enf.OcsFFT.Transport.WireSelfTest.Run);
+            Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
+                "Transport/wire device (E2.3)", "Platform & system",
+                Enf.OcsFFT.Transport.WireSelfTest.Run);
             // R248 (P1 UI): the ENF acquisition wire protocol (the STM32H7
             // board's own protocol, golden-twinned against the Python mirror).
-            // Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
-            //     "Transport/ENF protocol (R248)", "Platform & system",
-            //     Enf.OcsFFT.Transport.EnfProtocolSelfTest.Run);
+            Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
+                "Transport/ENF protocol (R248)", "Platform & system",
+                Enf.OcsFFT.Transport.EnfProtocolSelfTest.Run);
             // R248 phase 2: the ENF device backend (IAcquisitionDevice over
             // serial commands + the UDP stream plane) against the fake board.
-            // Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
-            //     "Transport/ENF device (R248)", "Platform & system",
-            //     Enf.OcsFFT.Transport.EnfDeviceSelfTest.Run);
+            Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
+                "Transport/ENF device (R248)", "Platform & system",
+                Enf.OcsFFT.Transport.EnfDeviceSelfTest.Run);
             // R595 (C38): the in-house charting engine's own battery. Core
             // (net10.0) cannot reference Charting.Native (net10.0-windows),
             // so the App composes this one too. R594 claimed a public
             // registration hook was MISSING; it has existed since R213 —
             // this line is the proof.
-            // Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
-            //     NativeChartingTests.CaseName, NativeChartingTests.Section,
-            //     NativeChartingTests.Run);
+            Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
+                NativeChartingTests.CaseName, NativeChartingTests.Section,
+                NativeChartingTests.Run);
             Log.Info("OcsFFT starting. build " + Enf.OcsFFT.Core.BuildInfo.Id
                 + ". " + LicenseManager.Describe());   // R251i: the traceable build
             // R24 M1: self-benchmark at startup (2-3s synthetic, memory-rate). CAPACITY line.
