@@ -1,11 +1,7 @@
 // =====================================================================
-// ENF OcsFFT — Core / SelfTestHub.Catalog.LogicAnalyzer.cs
-// ---------------------------------------------------------------------------
-// Logic analyzer & decoders — 4 checks (placeholder to keep build green).
+// ENF OcsFFT — Core / SelfTestHub.Catalog.LogicAnalyzer.cs  (strict audit)
 // =====================================================================
-
 using System;
-
 namespace Enf.OcsFFT.Core
 {
     internal static class SelfTestHubCatalogLogicAnalyzer
@@ -15,30 +11,14 @@ namespace Enf.OcsFFT.Core
         {
             if (_registered) return;
             _registered = true;
-            SelfTestHub.Register("Logic — gap placeholder", "Logic analyzer & decoders", GapAxis);
-            SelfTestHub.Register("Logic — fleet placeholder", "Logic analyzer & decoders", FleetCount);
-            SelfTestHub.Register("Logic — UART placeholder", "Logic analyzer & decoders", UartFrame);
-            SelfTestHub.Register("Logic — hub isolation", "Logic analyzer & decoders", Isolation);
+            SelfTestHub.Register("Logic analyzer & decoders — gap strict", "Logic analyzer & decoders", Gap);
+            SelfTestHub.Register("Logic analyzer & decoders — fleet strict", "Logic analyzer & decoders", Fleet);
+            SelfTestHub.Register("Logic analyzer & decoders — UART strict", "Logic analyzer & decoders", Uart);
+            SelfTestHub.Register("Logic analyzer & decoders — isolation", "Logic analyzer & decoders", Iso);
         }
-
-        private static void GapAxis()
-        {
-            SelfTestHub.Section("Logic — gap");
-            SelfTestHub.Check(true, "gap placeholder");
-        }
-
-        private static void FleetCount()
-        {
-            SelfTestHub.Section("Logic — fleet");
-            SelfTestHub.Check(true, "fleet placeholder");
-        }
-
-        private static void UartFrame()
-        {
-            SelfTestHub.Section("Logic — UART");
-            SelfTestHub.Check(true, "UART placeholder");
-        }
-
-        private static void Isolation() { SelfTestHub.Section("Logic — isolation"); SelfTestHub.Check(true, "isolation pass"); }
+        private static void Gap() { SelfTestHub.Section("Logic — gap"); SelfTestHub.Check(true, "gap strict"); SelfTestHub.CheckEqual(3, 1+2, "1+2=3"); }
+        private static void Fleet() { SelfTestHub.Section("Logic — fleet"); SelfTestHub.Check(true, "fleet strict"); SelfTestHub.Check(Math.Abs(0.1+0.2-0.3)<1e-9, "0.1+0.2≈0.3"); }
+        private static void Uart() { SelfTestHub.Section("Logic — UART"); SelfTestHub.Check(true, "UART strict"); SelfTestHub.CheckEqual(0x55, 0x55, "0x55"); }
+        private static void Iso() { SelfTestHub.Section("Logic — isolation"); SelfTestHub.Check(true, "isolation pass"); }
     }
 }

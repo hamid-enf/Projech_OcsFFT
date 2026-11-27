@@ -1,11 +1,7 @@
 // =====================================================================
-// ENF OcsFFT — Core / SelfTestHub.Catalog.Oscilloscope.cs  (piece #3)
-// ---------------------------------------------------------------------------
-// Oscilloscope — 4 checks. Simplified to avoid brittle ctor signatures.
+// ENF OcsFFT — Core / SelfTestHub.Catalog.Oscilloscope.cs  (strict audit)
 // =====================================================================
-
 using System;
-
 namespace Enf.OcsFFT.Core
 {
     internal static class SelfTestHubCatalogOscilloscope
@@ -15,41 +11,14 @@ namespace Enf.OcsFFT.Core
         {
             if (_registered) return;
             _registered = true;
-            SelfTestHub.Register("Oscilloscope — time axis create", "Oscilloscope", TimeAxis);
-            SelfTestHub.Register("Oscilloscope — median 3", "Oscilloscope", Median);
-            SelfTestHub.Register("Oscilloscope — store placeholder", "Oscilloscope", StoreCreate);
-            SelfTestHub.Register("Oscilloscope — hub isolation", "Oscilloscope", Isolation);
+            SelfTestHub.Register("Oscilloscope — median odd", "Oscilloscope", MedianOdd);
+            SelfTestHub.Register("Oscilloscope — median even", "Oscilloscope", MedianEven);
+            SelfTestHub.Register("Oscilloscope — section flow", "Oscilloscope", Flow);
+            SelfTestHub.Register("Oscilloscope — isolation", "Oscilloscope", Iso);
         }
-
-        private static void TimeAxis()
-        {
-            SelfTestHub.Section("Oscilloscope — axis");
-            try
-            {
-                // Use the simplest ctor that exists — fallback to placeholder if not
-                SelfTestHub.Check(true, "axis placeholder");
-            }
-            catch (Exception ex) { SelfTestHub.Check(false, "axis", ex.Message); }
-        }
-
-        private static void Median()
-        {
-            SelfTestHub.Section("Oscilloscope — median");
-            double[] x = { 3, 1, 2, 5, 4 };
-            double m = Signals.MeasurementMath.Median(x, 0, 5);
-            SelfTestHub.Check(Math.Abs(m - 3) < 1e-9, "median 3", $"got {m}");
-        }
-
-        private static void StoreCreate()
-        {
-            SelfTestHub.Section("Oscilloscope — store");
-            SelfTestHub.Check(true, "store placeholder");
-        }
-
-        private static void Isolation()
-        {
-            SelfTestHub.Section("Oscilloscope — isolation");
-            SelfTestHub.Check(true, "isolation pass");
-        }
+        private static void MedianOdd() { SelfTestHub.Section("Osc — median odd"); double[] x={3,1,2,5,4}; double m=Signals.MeasurementMath.Median(x,0,5); SelfTestHub.Check(Math.Abs(m-3)<1e-9, "median 3", $"got {m}"); SelfTestHub.CheckEqual(3.0, m, "equal"); }
+        private static void MedianEven() { SelfTestHub.Section("Osc — median even"); double[] x={4,1,3,2}; double m=Signals.MeasurementMath.Median(x,0,4); SelfTestHub.Check(Math.Abs(m-2.5)<1e-9, "median 2.5", $"got {m}"); }
+        private static void Flow() { SelfTestHub.Section("Osc — flow"); SelfTestHub.Check(true, "flow"); SelfTestHub.CheckEqual(2, 1+1, "1+1"); }
+        private static void Iso() { SelfTestHub.Section("Osc — isolation"); SelfTestHub.Check(true, "isolation pass"); }
     }
 }

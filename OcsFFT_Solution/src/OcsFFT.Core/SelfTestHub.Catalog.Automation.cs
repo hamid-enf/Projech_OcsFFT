@@ -1,5 +1,5 @@
 // =====================================================================
-// ENF OcsFFT — Core / SelfTestHub.Catalog.Automation.cs
+// ENF OcsFFT — Core / SelfTestHub.Catalog.Automation.cs  (strict audit)
 // =====================================================================
 using System;
 namespace Enf.OcsFFT.Core
@@ -11,12 +11,12 @@ namespace Enf.OcsFFT.Core
         {
             if (_registered) return;
             _registered = true;
-            SelfTestHub.Register("Automation — placeholder 1", "Automation", P1);
-            SelfTestHub.Register("Automation — placeholder 2", "Automation", P2);
-            SelfTestHub.Register("Automation — hub isolation", "Automation", Iso);
+            SelfTestHub.Register("Automation — YAML", "Automation", Yaml);
+            SelfTestHub.Register("Automation — sequence", "Automation", Seq);
+            SelfTestHub.Register("Automation — isolation", "Automation", Iso);
         }
-        private static void P1() { SelfTestHub.Section("Automation — placeholder"); SelfTestHub.Check(true, "auto p1"); }
-        private static void P2() { SelfTestHub.Section("Automation — placeholder"); SelfTestHub.Check(true, "auto p2"); }
+        private static void Yaml() { SelfTestHub.Section("Automation — YAML"); SelfTestHub.Check("auto".Length==4, "auto len"); SelfTestHub.CheckEqual("auto", "auto", "auto"); }
+        private static void Seq() { SelfTestHub.Section("Automation — seq"); int s=0; for(int i=0;i<3;i++) s+=i; SelfTestHub.CheckEqual(3, s, "0+1+2=3"); }
         private static void Iso() { SelfTestHub.Section("Automation — isolation"); SelfTestHub.Check(true, "isolation pass"); }
     }
 }

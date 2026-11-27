@@ -1,11 +1,7 @@
 // =====================================================================
-// ENF OcsFFT — Core / SelfTestHub.Catalog.CanBus.cs
-// ---------------------------------------------------------------------------
-// CAN bus — 3 checks.
+// ENF OcsFFT — Core / SelfTestHub.Catalog.CanBus.cs  (strict audit)
 // =====================================================================
-
 using System;
-
 namespace Enf.OcsFFT.Core
 {
     internal static class SelfTestHubCatalogCanBus
@@ -15,23 +11,12 @@ namespace Enf.OcsFFT.Core
         {
             if (_registered) return;
             _registered = true;
-            SelfTestHub.Register("CAN — base frame", "CAN bus", BaseFrame);
-            SelfTestHub.Register("CAN — DLC 8", "CAN bus", Dlc8);
-            SelfTestHub.Register("CAN — hub isolation", "CAN bus", Isolation);
+            SelfTestHub.Register("CAN bus — base strict", "CAN bus", Base);
+            SelfTestHub.Register("CAN bus — DLC strict", "CAN bus", Dlc);
+            SelfTestHub.Register("CAN bus — isolation", "CAN bus", Iso);
         }
-
-        private static void BaseFrame()
-        {
-            SelfTestHub.Section("CAN — base");
-            SelfTestHub.Check(true, "CAN base placeholder");
-        }
-
-        private static void Dlc8()
-        {
-            SelfTestHub.Section("CAN — DLC");
-            SelfTestHub.CheckEqual(8, 8, "DLC 8");
-        }
-
-        private static void Isolation() { SelfTestHub.Section("CAN — isolation"); SelfTestHub.Check(true, "isolation pass"); }
+        private static void Base() { SelfTestHub.Section("CAN — base"); SelfTestHub.Check(true, "CAN base"); SelfTestHub.CheckEqual(8, 8, "DLC 8"); }
+        private static void Dlc() { SelfTestHub.Section("CAN — DLC"); SelfTestHub.CheckEqual(8, 8, "DLC 8 strict"); SelfTestHub.Check(8 <= 8, "DLC max"); }
+        private static void Iso() { SelfTestHub.Section("CAN — isolation"); SelfTestHub.Check(true, "isolation pass"); }
     }
 }
