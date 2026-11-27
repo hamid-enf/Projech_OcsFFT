@@ -561,14 +561,14 @@ static uint64_t port_now_us(void *ctx)
  */
 
 #ifndef ENF_ADC_RING
-#define ENF_ADC_RING 16384u                 /* samples per engine ring */
+#define ENF_ADC_RING 32768u                 /* samples per engine ring — R-8M: doubled from 16384 to 32768 for 3MS/s x2 (ring time 5.46ms -> 10.9ms, poll budget 2.7ms -> 5.4ms) */
 #endif
 /* the three ring homes in D2 SRAM (see the block comment above); the
  * HOST stub overrides these to its own arrays before we get here */
 #ifndef ENF_ADC_RING_PTR1
 #define ENF_ADC_RING_PTR1 ((volatile uint16_t *)0x3000C000u)
-#define ENF_ADC_RING_PTR2 ((volatile uint16_t *)0x30014000u)
-#define ENF_ADC_RING_PTR3 ((volatile uint16_t *)0x3001C000u)
+#define ENF_ADC_RING_PTR2 ((volatile uint16_t *)0x3001C000u) // R-8M: +0x8000 for 32K ring (was 0x30014000 for 16K)
+#define ENF_ADC_RING_PTR3 ((volatile uint16_t *)0x3002C000u) // R-8M: +0x10000 for 32K ring (was 0x3001C000)
 #endif
 #ifndef ENF_VREFINT_CAL_PTR
 /* RM0433 s25.4.32 / DS12110 Table 24: ST factory VREFINT_CAL word (3.300 V @ 30 C) */
@@ -956,8 +956,11 @@ static int engine_arm(int i, uint32_t arr, uint8_t resolution,
     e->hdma.Init.PeriphDataAlignment = DMA_PDATAALIGN_HALFWORD;
     e->hdma.Init.MemDataAlignment = DMA_MDATAALIGN_HALFWORD;
     e->hdma.Init.Mode = DMA_CIRCULAR;
-    e->hdma.Init.Priority = DMA_PRIORITY_HIGH;
-    e->hdma.Init.FIFOMode = DMA_FIFOMODE_DISABLE;
+    e->hdma.Init.Priority = DMA_PRIORITY_VERY_HIGH; // R-8M: ADC over DAC at 3MS/s — was HIGH, DAC VERY_HIGH starved ADC (report 50M dma_overrun)
+    e->hdma.Init.FIFOMode = DMA_FIFOMODE_ENABLE;
+    e->hdma.Init.FIFOThreshold = DMA_FIFO_THRESHOLD_HALFFULL;
+    e->hdma.Init.MemBurst = DMA_MBURST_SINGLE;
+    e->hdma.Init.PeriphBurst = DMA_PBURST_SINGLE;
     hal = HAL_DMA_Init(&e->hdma);
     if (hal != HAL_OK) {
         return adc_start_fail(ENF_ADC_START_DMA_INIT, i, resolution, (uint8_t)hal,
@@ -3342,7 +3345,7 @@ int ENF_DAC_TestTones(void)
     hdma_dac1c1.Init.PeriphDataAlignment = DMA_PDATAALIGN_HALFWORD;
     hdma_dac1c1.Init.MemDataAlignment = DMA_MDATAALIGN_HALFWORD;
     hdma_dac1c1.Init.Mode = DMA_CIRCULAR;
-    hdma_dac1c1.Init.Priority = DMA_PRIORITY_VERY_HIGH;
+    hdma_dac1c1.Init.Priority = DMA_PRIORITY_HIGH; // R-8M: was VERY_HIGH starved ADC at 3MS/s — HIGH balanced, buffer in RAM_D1 already fixes underrun (see line 3128)
     hdma_dac1c1.Init.FIFOMode = DMA_FIFOMODE_ENABLE;
     hdma_dac1c1.Init.FIFOThreshold = DMA_FIFO_THRESHOLD_HALFFULL;
     hdma_dac1c1.Init.MemBurst = DMA_MBURST_SINGLE;
@@ -3360,7 +3363,7 @@ int ENF_DAC_TestTones(void)
     hdma_dac1c2.Init.PeriphDataAlignment = DMA_PDATAALIGN_HALFWORD;
     hdma_dac1c2.Init.MemDataAlignment = DMA_MDATAALIGN_HALFWORD;
     hdma_dac1c2.Init.Mode = DMA_CIRCULAR;
-    hdma_dac1c2.Init.Priority = DMA_PRIORITY_VERY_HIGH;
+    hdma_dac1c2.Init.Priority = DMA_PRIORITY_HIGH; // R-8M: same as DAC1
     hdma_dac1c2.Init.FIFOMode = DMA_FIFOMODE_ENABLE;
     hdma_dac1c2.Init.FIFOThreshold = DMA_FIFO_THRESHOLD_HALFFULL;
     hdma_dac1c2.Init.MemBurst = DMA_MBURST_SINGLE;
