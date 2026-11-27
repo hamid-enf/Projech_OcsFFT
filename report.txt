@@ -1,566 +1,6 @@
-PS D:\Projech_OcsFFT\git4\OcsFFT_Solution> git fetch origin
-PS D:\Projech_OcsFFT\git4\OcsFFT_Solution> git checkout arena/ee7f588a-projech-ocsfft
-Already on 'arena/ee7f588a-projech-ocsfft'
-Your branch is up to date with 'origin/arena/ee7f588a-projech-ocsfft'.
-PS D:\Projech_OcsFFT\git4\OcsFFT_Solution> git reset --hard origin/arena/ee7f588a-projech-ocsfft
-HEAD is now at 5c9179ff fix(build): CwtProResult cannot inherit sealed CwtResult — composition
-PS D:\Projech_OcsFFT\git4\OcsFFT_Solution> git clean -fdx
-Removing .github/
-Removing .vs/
-Removing src/OcsFFT.App/OcsFFT.App.rar
-Removing src/OcsFFT.App/bin/
-Removing src/OcsFFT.App/obj/
-Removing src/OcsFFT.Charting.Native/bin/
-Removing src/OcsFFT.Charting.Native/obj/
-Removing src/OcsFFT.Charting/bin/
-Removing src/OcsFFT.Charting/obj/
-Removing src/OcsFFT.Core/SelfTest/GoldenCaptures/eres-20261028-074722.csv
-Removing src/OcsFFT.Core/SelfTest/GoldenCaptures/eres-20261028-074744.csv
-Removing src/OcsFFT.Core/bin/
-Removing src/OcsFFT.Core/obj/
-Removing src/OcsFFT.Licensing/bin/
-Removing src/OcsFFT.Licensing/obj/
-Removing src/OcsFFT.Transport/bin/
-Removing src/OcsFFT.Transport/obj/
-Removing tests/OcsFFT.Core.Tests/bin/
-Removing tests/OcsFFT.Core.Tests/obj/
-PS D:\Projech_OcsFFT\git4\OcsFFT_Solution> git log --oneline -3
-5c9179ff (HEAD -> arena/ee7f588a-projech-ocsfft, origin/arena/ee7f588a-projech-ocsfft) fix(build): CwtProResult cannot inherit sealed CwtResult — composition
-ee37fe77 fix(build): verbatim YAML quotes in TestSequenceAdvancedYaml — CS1002/CS1519
-c15c6446 feat(pro): COMPLETE missing market items in single run — Jitter/Morlet/Sequencer
-PS D:\Projech_OcsFFT\git4\OcsFFT_Solution> git pull
-Already up to date.
-PS D:\Projech_OcsFFT\git4\OcsFFT_Solution> dotnet run --project .\src\OcsFFT.App\OcsFFT.App.csproj -c Release
-D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\SelfTest.cs(45,25): error CS0101: The namespace 'Enf.OcsFFT.Core' already contains a definition for 'SelfTest'
+PS D:\Projech_OcsFFT\git4\OcsFFT_Solution> dotnet build src\OcsFFT.Core\OcsFFT.Core.csproj -c Release -v detailed 2>&1 | Select-String -Pattern "CS0101" -Context 12,12 | Out-File $env:TEMP\err.txt; Get-Content $env:TEMP\err.txt; Write-Host "---END---"
 
-The build failed. Fix the build errors and run again.
-PS D:\Projech_OcsFFT\git4\OcsFFT_Solution> git pull
-Already up to date.
-PS D:\Projech_OcsFFT\git4\OcsFFT_Solution> git pull
-Already up to date.
-PS D:\Projech_OcsFFT\git4\OcsFFT_Solution> git pull
-Already up to date.
-PS D:\Projech_OcsFFT\git4\OcsFFT_Solution> dotnet build src\OcsFFT.Core\OcsFFT.Core.csproj -c Release 2>&1 | Select-String -Pattern "error CS0101" -Context 4,4
-
-    Determining projects to restore...
-    All projects are up-to-date for restore.
-> D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\SelfTest.cs(45,25): error CS0101: The namespace
-'Enf.OcsFFT.Core' already contains a definition for 'SelfTest'
-[D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\OcsFFT.Core.csproj]
-
-  Build FAILED.
-
-> D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\SelfTest.cs(45,25): error CS0101: The namespace
-'Enf.OcsFFT.Core' already contains a definition for 'SelfTest'
-[D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\OcsFFT.Core.csproj]
-      0 Warning(s)
-      1 Error(s)
-
-  Time Elapsed 00:00:03.73
-
-
-PS D:\Projech_OcsFFT\git4\OcsFFT_Solution> Get-ChildItem -Recurse -Filter *.cs src\OcsFFT.Core | Select-String -Pattern "class SelfTest" | Format-Table Path,LineNumber -AutoSize
-
-Path                                                                        LineNumber
-----                                                                        ----------
-D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\SelfTest.cs         23
-D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\SelfTest.cs         45
-
-
-PS D:\Projech_OcsFFT\git4\OcsFFT_Solution> dotnet build src\OcsFFT.Core\OcsFFT.Core.csproj -c Release -v normal 2>&1 | Select-String -Pattern "CS0101|SelfTest" -Context 8,8
->> Get-ChildItem -Recurse -Filter SelfTest.cs src
->> Get-Content src\OcsFFT.Core\SelfTest\SelfTest.cs | Select-Object -First 60 | Format-List
-
-       1>GenerateTargetFrameworkMonikerAttribute:
-         Skipping target "GenerateTargetFrameworkMonikerAttribute" because all output files are up-to-date with
-respect to the input files.
-         CoreGenerateAssemblyInfo:
-         Skipping target "CoreGenerateAssemblyInfo" because all output files are up-to-date with respect to the
-input files.
-         _GenerateSourceLinkFile:
-           Source Link file 'obj\Release\net10.0\OcsFFT.Core.sourcelink.json' is up-to-date.
-         CoreCompile:
-           Setting DOTNET_ROOT to 'C:\Program Files\dotnet'
->          C:\Program Files\dotnet\sdk\10.0.401\Roslyn\bincore\csc.exe /noconfig /unsafe+ /checked-
-/nowarn:1701,1702,1701,1702,8002 /fullpaths /nostdlib+ /platform:x64 /errorreport:prompt /warn:10 /define:TRACE;RELEA
-SE;NET;NET10_0;NETCOREAPP;NET5_0_OR_GREATER;NET6_0_OR_GREATER;NET7_0_OR_GREATER;NET8_0_OR_GREATER;NET9_0_OR_GREATER;N
-ET10_0_OR_GREATER;NETCOREAPP1_0_OR_GREATER;NETCOREAPP1_1_OR_GREATER;NETCOREAPP2_0_OR_GREATER;NETCOREAPP2_1_OR_GREATER
-;NETCOREAPP2_2_OR_GREATER;NETCOREAPP3_0_OR_GREATER;NETCOREAPP3_1_OR_GREATER /highentropyva+ /reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\Microsoft.CSharp.dll" /reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\Microsoft.VisualBasic.Core.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\Microsoft.VisualBasic.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\Microsoft.Win32.Primitives.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\Microsoft.Win32.Registry.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\mscorlib.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\netstandard.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.AppContext.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Buffers.dll"
-/reference:C:\Users\HAMSHAHRI\.nuget\packages\system.codedom\9.0.0\lib\net9.0\System.CodeDom.dll
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Collections.Concurrent.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Collections.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Collections.Immutable.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Collections.NonGeneric.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Collections.Specialized.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.ComponentModel.Annotations.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.ComponentModel.DataAnnotations.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.ComponentModel.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.ComponentModel.EventBasedAsync.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.ComponentModel.Primitives.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.ComponentModel.TypeConverter.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Configuration.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Console.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Core.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Data.Common.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Data.DataSetExtensions.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Data.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Diagnostics.Contracts.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Diagnostics.Debug.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Diagnostics.DiagnosticSource.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Diagnostics.FileVersionInfo.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Diagnostics.Process.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Diagnostics.StackTrace.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Diagnostics.TextWriterTraceListener.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Diagnostics.Tools.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Diagnostics.TraceSource.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Diagnostics.Tracing.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Drawing.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Drawing.Primitives.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Dynamic.Runtime.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Formats.Asn1.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Formats.Tar.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Globalization.Calendars.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Globalization.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Globalization.Extensions.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.IO.Compression.Brotli.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.IO.Compression.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.IO.Compression.FileSystem.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.IO.Compression.ZipFile.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.IO.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.IO.FileSystem.AccessControl.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.IO.FileSystem.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.IO.FileSystem.DriveInfo.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.IO.FileSystem.Primitives.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.IO.FileSystem.Watcher.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.IO.IsolatedStorage.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.IO.MemoryMappedFiles.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.IO.Pipelines.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.IO.Pipes.AccessControl.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.IO.Pipes.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.IO.UnmanagedMemoryStream.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Linq.AsyncEnumerable.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Linq.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Linq.Expressions.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Linq.Parallel.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Linq.Queryable.dll"
-/reference:C:\Users\HAMSHAHRI\.nuget\packages\system.management\9.0.0\lib\net9.0\System.Management.dll
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Memory.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Net.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Net.Http.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Net.Http.Json.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Net.HttpListener.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Net.Mail.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Net.NameResolution.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Net.NetworkInformation.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Net.Ping.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Net.Primitives.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Net.Quic.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Net.Requests.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Net.Security.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Net.ServerSentEvents.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Net.ServicePoint.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Net.Sockets.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Net.WebClient.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Net.WebHeaderCollection.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Net.WebProxy.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Net.WebSockets.Client.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Net.WebSockets.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Numerics.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Numerics.Vectors.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.ObjectModel.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Reflection.DispatchProxy.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Reflection.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Reflection.Emit.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Reflection.Emit.ILGeneration.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Reflection.Emit.Lightweight.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Reflection.Extensions.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Reflection.Metadata.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Reflection.Primitives.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Reflection.TypeExtensions.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Resources.Reader.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Resources.ResourceManager.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Resources.Writer.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Runtime.CompilerServices.Unsafe.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Runtime.CompilerServices.VisualC.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Runtime.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Runtime.Extensions.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Runtime.Handles.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Runtime.InteropServices.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Runtime.InteropServices.JavaScript.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Runtime.InteropService
-s.RuntimeInformation.dll" /reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Runtime.Intrinsics.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Runtime.Loader.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Runtime.Numerics.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Runtime.Serialization.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Runtime.Serialization.Formatters.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Runtime.Serialization.Json.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Runtime.Serialization.Primitives.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Runtime.Serialization.Xml.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Security.AccessControl.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Security.Claims.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Security.Cryptography.Algorithms.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Security.Cryptography.Cng.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Security.Cryptography.Csp.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Security.Cryptography.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Security.Cryptography.Encoding.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Security.Cryptography.OpenSsl.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Security.Cryptography.Primitives.dll" /refere
-nce:C:\Users\HAMSHAHRI\.nuget\packages\system.security.cryptography.protecteddata\9.0.0\lib\net9.0\System.Security.Cr
-yptography.ProtectedData.dll /reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Security.Cryptography.X509Certificates.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Security.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Security.Principal.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Security.Principal.Windows.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Security.SecureString.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.ServiceModel.Web.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.ServiceProcess.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Text.Encoding.CodePages.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Text.Encoding.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Text.Encoding.Extensions.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Text.Encodings.Web.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Text.Json.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Text.RegularExpressions.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Threading.AccessControl.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Threading.Channels.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Threading.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Threading.Overlapped.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Threading.Tasks.Dataflow.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Threading.Tasks.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Threading.Tasks.Extensions.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Threading.Tasks.Parallel.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Threading.Thread.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Threading.ThreadPool.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Threading.Timer.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Transactions.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Transactions.Local.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.ValueTuple.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Web.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Web.HttpUtility.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Windows.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Xml.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Xml.Linq.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Xml.ReaderWriter.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Xml.Serialization.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Xml.XDocument.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Xml.XmlDocument.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Xml.XmlSerializer.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Xml.XPath.dll"
-/reference:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\System.Xml.XPath.XDocument.dll"
-/reference:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\ref\net10.0\WindowsBase.dll"
-/features:"InterceptorsNamespaces=;Microsoft.Extensions.Validation.Generated" /debug- /debug:portable /filealign:512
-/optimize+ /out:obj\Release\net10.0\Enf.OcsFFT.Core.dll /refout:obj\Release\net10.0\refint\Enf.OcsFFT.Core.dll
-/target:library /warnaserror- /utf8output /deterministic+
-/sourcelink:obj\Release\net10.0\OcsFFT.Core.sourcelink.json /langversion:latest
-/embed:"obj\Release\net10.0\.NETCoreApp,Version=v10.0.AssemblyAttributes.cs"
-/embed:obj\Release\net10.0\OcsFFT.Core.AssemblyInfo.cs
-/analyzerconfig:obj\Release\net10.0\OcsFFT.Core.GeneratedMSBuildEditorConfig.editorconfig
-/analyzerconfig:"C:\Program
-Files\dotnet\sdk\10.0.401\Sdks\Microsoft.NET.Sdk\analyzers\build\config\analysislevel_10_default.globalconfig"
-/analyzer:"C:\Program Files\dotnet\sdk\10.0.401\Sdks\Microsoft.NET.Sdk\targets\..\analyzers\Microsoft.CodeAnalysis.CS
-harp.NetAnalyzers.dll" /analyzer:"C:\Program
-Files\dotnet\sdk\10.0.401\Sdks\Microsoft.NET.Sdk\targets\..\analyzers\Microsoft.CodeAnalysis.NetAnalyzers.dll"
-/analyzer:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\analyzers/dotnet/cs/Microsoft.Interop.ComI
-nterfaceGenerator.dll" /analyzer:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\analyzers/dotnet/cs
-/Microsoft.Interop.JavaScript.JSImportGenerator.dll" /analyzer:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.R
-ef\10.0.12\analyzers/dotnet/cs/Microsoft.Interop.LibraryImportGenerator.dll" /analyzer:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\analyzers/dotnet/cs/Microsoft.Interop.SourceGeneration.dll"
-/analyzer:"C:\Program
-Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\analyzers/dotnet/cs/System.Text.Json.SourceGeneration.dll"
-/analyzer:"C:\Program Files\dotnet\packs\Microsoft.NETCore.App.Ref\10.0.12\analyzers/dotnet/cs/System.Text.RegularExp
-ressions.Generator.dll" Acquisition\AcqKernelNative.cs Acquisition\GapLedger.cs
-Acquisition\PlanarAcquisitionContracts.cs Acquisition\PlanarAcquisitionStore.cs
-Acquisition\PlanarConditioningTracker.cs Acquisition\PlanarDisplayFrameBuilder.cs Acquisition\PlanarLiveSession.cs
-Acquisition\PlanarWindowMeasurements.cs Acquisition\SimdEnvelopePyramid.cs Acquisition\SyntheticCounterDevice.cs
-Acquisition\V2\DatagramFrameSourceV2.cs Acquisition\V2\DirectFrameStreamPipelineV2.cs
-Acquisition\V2\FrameContinuityV2.cs Acquisition\V2\FrameNegotiationV2.cs Acquisition\V2\FrameStreamReaderV2.cs
-Acquisition\V2\FrameV2.cs Acquisition\V2\IFrameSourceV2.cs Acquisition\V2\OrderedFrameIngressV2.cs
-Acquisition\V2\PacedPeriodicFrameSourceV2.cs Acquisition\V2\PacedSyntheticFrameSourceV2.cs
-Acquisition\V2\RawAcquisitionSessionV2.cs Acquisition\V2\RawBlockReducerV2.cs
-Acquisition\V2\RawCapacityBenchmarkV2.cs Acquisition\V2\RawConsumerCursorV2.cs
-Acquisition\V2\RawConsumerProgressV2.cs Acquisition\V2\RawCursorReadoutV2.cs Acquisition\V2\RawDetachedConsumerV2.cs
-Acquisition\V2\RawDisplayFrameV2.cs Acquisition\V2\RawDisplayMeasurementsV2.cs Acquisition\V2\RawEdgeTriggerV2.cs
-Acquisition\V2\RawEnvelopeIndexV2.cs Acquisition\V2\RawFftAnalyzerV2.cs Acquisition\V2\RawFramePipelineV2.cs
-Acquisition\V2\RawHistoryWindowV2.cs Acquisition\V2\RawLiveLedgerV2.cs Acquisition\V2\RawMathProjectionV2.cs
-Acquisition\V2\RawPhaseAnalysisV2.cs Acquisition\V2\RawPixelEnvelopeV2.cs
-Acquisition\V2\RawPyramidCapacityBenchmarkV2.cs Acquisition\V2\RawRecorderV2.cs
-Acquisition\V2\RawRecordingFrameSourceV2.cs Acquisition\V2\RawRecordingPlaybackV2.cs
-Acquisition\V2\RawRecordingReaderV2.cs Acquisition\V2\RawReducedStoreV2.cs Acquisition\V2\RawRenderTimingV2.cs
-Acquisition\V2\RawSampleWindowV2.cs Acquisition\V2\RawSegmentStoreV2.cs Acquisition\V2\RawSessionRunnerV2.cs
-Acquisition\V2\RawShadowVerifierV2.cs Acquisition\V2\RawSignalAnalysisV2.cs Acquisition\V2\RawStreamingFftV2.cs
-Acquisition\V2\RawStreamingTriggerV2.cs Acquisition\V2\RawWindowQueryV2.cs Acquisition\V2\RawXyProjectionV2.cs
-Acquisition\V2\SyntheticFrameSourceV2.cs Acquisition\V2\TcpFrameSessionV2.cs Acquisition\V2\UdpDatagramReceiverV2.cs
-Analytics\AnalyticsModels.cs Analytics\KnnModel.cs Analytics\LogisticRegressionModel.cs
-Analytics\MahalanobisModel.cs Analytics\ModelEvaluator.cs Analytics\PcaModel.cs AppPaths.cs
-Assistant\AssistantBridge.cs Assistant\IntentParser.cs Assistant\LabWizard.cs Assistant\RuleEngine.cs
-Audio\ActiveNoiseCanceller.cs Audio\AudioAnalysis.cs Audio\AudioLabAdvancedEngine.cs Audio\AudioLabEngine.cs
-Audio\DigitalSignalMixer.cs Audio\LoudnessMeter.cs Audio\RoomAcoustics.cs Audio\RubAndBuzz.cs Audio\SpeakerEngine.cs
-Audio\SpeechIntelligibility.cs Audio\SteppedDistortion.cs Audio\WaveInMicrophone.cs Audio\WaveOutSpeaker.cs
-Audio\WavFile.cs Automation\HtmlReport.cs Automation\MaskRunCampaign.cs Automation\PythonNotebook.cs
-Automation\RunUntil.cs Automation\ScpiDispatchTicket.cs Automation\ScpiEngine.cs Automation\ScpiTcpServer.cs
-Automation\ScriptHost.cs Automation\TestSequence.cs Automation\TestSequenceAdvancedYaml.cs
-Automation\TestSequenceProExtensions.cs Automation\TestSequenceProMarket.cs Automation\TestSequenceYamlVersioning.cs
-Automation\YamlScalar.cs Automation\YamlSubset.cs BuildInfo.cs Calibration\HardwareCalibration.cs Can\CanDatabase.cs
-Can\CanDecoder.cs Can\CanEventBridge.cs Capture\CaptureAnnotations.cs Capture\CaptureBuffer.cs
-Capture\CaptureFile.cs Capture\CaptureFile.Unified.cs Capture\CaptureGapBoundaries.cs Capture\CapturePyramidSlot.cs
-Capture\CapturePyramidView.cs Capture\CaptureRecorder.cs Capture\CaptureSegments.cs
-Capture\CaptureTraceProjection.cs Capture\CaptureZoomRange.cs Capture\DecodedGateCondition.cs
-Capture\DecodedGateCoverage.cs Capture\DecodedGateRetention.cs Capture\DecodedIntervalGate.cs
-Capture\DecodedValueIgnoreFilter.cs Capture\DecodeEvents.cs Capture\DeepRecorder.cs
-Capture\DirectAnalysisIntegrity.cs Capture\EventDatabase.cs Capture\HistoryStore.cs
-Capture\IncrementalDecodeSession.cs Capture\LaneMeasurementExport.cs Capture\LaSessionFile.cs
-Capture\LiveIngestBuffer.cs Capture\LiveRecord.cs Capture\LogicCsvExport.cs Capture\LogicDecodeScheduler.cs
-Capture\LogicEdgePyramid.cs Capture\LogicEdgeStore.cs Capture\LogicGap.cs Capture\MatExport.cs
-Capture\ProtocolMatcher.cs Capture\ProtocolTriggerRange.cs Capture\RatePlan.cs Capture\RawAdcCapturePump.cs
-Capture\RawAdcJournal.cs Capture\RecorderWritePump.cs Capture\ScopeSessionConversion.cs
-Capture\ScopeSessionExport.cs Capture\ScopeSessionIndexedView.cs Capture\ScopeSessionLog.cs
-Capture\ScopeSessionPreview.cs Capture\ScopeSessionPreviewExport.cs Capture\ScopeSessionSelection.cs
-Capture\SearchAndMark.cs Capture\SegmentedCollector.cs Capture\SessionFile.cs Capture\TimelineModel.cs
-Capture\UnifiedCapture.cs Capture\VcdExport.cs Capture\ViewAnchor.cs Channels\ChannelCatalog.cs Codec.cs
-CommandButton.cs ConfigStore.cs Devices\AdcSampleTimeTable.cs Devices\DeviceModel.cs Devices\DeviceStreamSource.cs
-Devices\EarlyRecordAttachment.cs Devices\FileBackend.cs Devices\IAcquisitionDevice.cs Devices\SimulationBackend.cs
-Devices\StreamPump.cs Diagnostics\CrashWatch.cs Diagnostics\FlightRecorder.cs Diagnostics\ScopeDiag.cs
-Education\LabCertificateAf4Engine.cs Education\LabExpansion.cs Education\LabReport.cs Education\LabTemplate.cs
-Enums.cs Errors.cs Features\FeatureExtractor.cs Features\FeatureModels.cs Features\HilbertFeatures.cs
-Features\SpectralFeatures.cs Features\TimeDomainFeatures.cs Fft\BoardFftReadoutGuard.cs Fft\Cwt8GAnalyzer.cs
-Fft\CwtAnalysis.cs Fft\CwtCrossWavelet.cs Fft\CwtProMarketAnalyzer.cs Fft\CwtSynchrosqueeze.cs
-Fft\CwtTiledProcessor.cs Fft\CwtWaveletKernels.cs Fft\DistortionMetrics.cs Fft\EmcAnalysis.cs Fft\EresCsv.cs
-Fft\FftaCapabilities.cs Fft\FftaNative.cs Fft\FftEngine.cs Fft\FftHarmonics.cs Fft\FftMetrics.cs
-Fft\FftPeakDetector.cs Fft\HarmonicLimits.cs Fft\PeakInterpolation.cs Fft\ScalogramProExport.cs
-Fft\SpectrumAnalyzer.cs Fft\SpectrumAverager.cs Fft\SpectrumEditor.cs Fft\SpectrumExport.cs Fft\SpectrumMarkers.cs
-Fft\SpectrumMask.cs Fft\SpectrumPreprocess.cs Fft\SpectrumPresets.cs Fft\SpectrumQualityPreprocess.cs
-Fft\SpectrumZoneMask.cs Fft\StftAnalyzer.cs Fft\StftStreamer.cs Fft\WelchPsd.cs Fft\WelchPsdCaptureSnapshot.cs
-Fft\WindowFunctions.cs FrameDashboard.cs Health\BaselineJson.cs Health\BatteryMetrics.cs Health\BusHealthMetrics.cs
-Health\DiodeMetrics.cs Health\HealthEvaluator.cs Health\HealthModels.cs Health\ImpedanceMetrics.cs History.cs
-HostIdentity.cs Inventory\PartsVaultEngine.cs Json.cs LockMeter.cs Logging.cs Motion\MotorMath.cs
-Motion\MotorPlanner.cs Motion\MotorWire.cs Motor\MotorAnalysis.cs Motor\OrderWaterfall.cs NumericGuard.cs
-Performance.cs Pipeline\CrossLabSignalBus.cs Pipeline\PipelineGraph.cs Power\CurrentAnalysis.cs
-Power\EfficiencyAnalysis.cs Power\PolyPhaseAnalysis.cs Power\PowerAnalysis.cs Power\PowerCaptureGuard.cs
-Power\PowerCompliance.cs Power\PowerProfiler.cs Power\PowerProfileTrace.cs Power\RegulatorMetrics.cs
-Power\SwitchingEventDetection.cs Power\SwitchingPowerAnalysis.cs Profile.cs ProLabsCompletion.cs Rf\Deembedding.cs
-Rf\RfAdvancedLabEngine.cs Rf\RfAnalogEquivalentsEngine.cs Rf\RfDeepFrontierAndAnalogEngine.cs Rf\RfFrontierEngine.cs
-Rf\RfGapClosureEngine.cs Rf\RfLabEngine.cs Rf\RfMetrics.cs Rf\RfPhaseAA2FrontierEngine.cs Rf\RfPhaseAC2Engine.cs
-Rf\RfPhaseAD2DeepEngine.cs Rf\RfPhaseAE2OpenLabEngine.cs Rf\RfPhaseAF2MasterLabEngine.cs
-Rf\RfPhaseAG2ParametricEngine.cs Rf\RfPhaseAH2ZeroGapEngine.cs Rf\RfPhaseS2Engine.cs Rf\RfPhaseT2StandardEngine.cs
-Rf\RfPhaseU2Engine.cs Rf\RfPhaseV2Engine.cs Rf\RfPhaseW3Engine.cs Rf\RfPhaseX3Engine.cs Rf\RfPhaseY2SubLabsEngine.cs
-Rf\RfPhaseZ2ResearchEngine.cs Rf\RfStandardClosureEngine.cs Rf\SpectrumMetrics.cs Rf\TouchstoneFile.cs
-Robotics\KinematicsEngine.cs Robotics\PidControlAndTuning.cs Robotics\RoboticsAdvancedLabEngine.cs
-Robotics\RoboticsAnalogEquivalentsEngine.cs Robotics\RoboticsDeepFrontierAndAnalogEngine.cs
-Robotics\RoboticsFrontierEngine.cs Robotics\RoboticsGapClosureEngine.cs Robotics\RoboticsLabWorldEngine.cs
-Robotics\RoboticsPhaseAD3DeepEngine.cs Robotics\RoboticsPhaseAE3OpenLabEngine.cs
-Robotics\RoboticsPhaseAF3MasterLabEngine.cs Robotics\RoboticsPhaseAG3ParametricEngine.cs
-Robotics\RoboticsPhaseAH3ZeroGapEngine.cs Robotics\RoboticsPhaseS2Engine.cs
-Robotics\RoboticsPhaseT2StandardEngine.cs Robotics\RoboticsPhaseU2Engine.cs Robotics\RoboticsPhaseV2Engine.cs
-Robotics\RoboticsPhaseW4Engine.cs Robotics\RoboticsPhaseX4Engine.cs Robotics\RoboticsStandardClosureEngine.cs
-Robotics\RobotSafetyAndTelemetry.cs Robotics\TrajectoryGenerator.cs RxAggregator.cs
-SelfTest\AcPowerCancellationTests.cs SelfTest\AmplitudeGlideAndFilterGuardTests.cs
-SelfTest\AmSidebandNyquistTests.cs SelfTest\AnalysisCaptureIntegrityTests.cs SelfTest\BulkContractBatteryTests.cs
-SelfTest\Can64Tests.cs SelfTest\CanMultiplexTests.cs SelfTest\CaptureGapLedgerTests.cs
-SelfTest\CaptureSnapshotIntegrityTests.cs SelfTest\CaptureSparseEnvelopeTests.cs
-SelfTest\CaptureTraceProjectionTests.cs SelfTest\CaptureZoomRangeTests.cs SelfTest\ConditionedMetricTests.cs
-SelfTest\CostasQualityTests.cs SelfTest\DcOffsetContractTests.cs SelfTest\DecimationGeometryTests.cs
-SelfTest\DecoderFleetTests.cs SelfTest\DecodeTransportTests.cs SelfTest\DeepDecodeTests.cs
-SelfTest\DeepMaskBlockTests.cs SelfTest\DeepRingLossTests.cs SelfTest\DerivedDomainAndTriggerIntegrityTests.cs
-SelfTest\DigitalWireTests.cs SelfTest\DspLabTests.cs SelfTest\EnvelopePyramidTests.cs SelfTest\EresFilterTests.cs
-SelfTest\FileReplayIntegrityTests.cs SelfTest\FileTriggerIntegrityTests.cs SelfTest\FilteredNoiseRmsTests.cs
-SelfTest\FiveFrontBatteryTests.cs SelfTest\FlightRecorderTests.cs SelfTest\FmQualityTests.cs
-SelfTest\FormatRackBatteryTests.cs SelfTest\FrameDecoderAccountingTests.cs SelfTest\GapAxisTests.cs
-SelfTest\ImpedanceDividerTests.cs SelfTest\LabExpansionPhaseATests.cs SelfTest\LabExpansionPhaseBTests.cs
-SelfTest\LabExpansionPhaseCTests.cs SelfTest\LabExpansionPhaseDTests.cs SelfTest\LabExpansionPhaseEFTests.cs
-SelfTest\LazyCaptureIntegrityTests.cs SelfTest\LiveBudgetAndRateCeilingTests.cs SelfTest\LiveEnvelopeIndexTests.cs
-SelfTest\LiveIngestBufferTests.cs SelfTest\LockQualityTests.cs SelfTest\LogicBoardProfileTests.cs
-SelfTest\LogicPresetLawTests.cs SelfTest\LoopGridTests.cs SelfTest\LoopSeamLawTests.cs
-SelfTest\LosslessCaptureTests.cs SelfTest\MathOpBatteryTests.cs SelfTest\MsoDepthIntegrityTests.cs
-SelfTest\MsoExportIntegrityTests.cs SelfTest\MsoFileIntegrityTests.cs SelfTest\MsoFreshCaptureIntegrityTests.cs
-SelfTest\MsoLiveNumericIntegrityTests.cs SelfTest\MsoNumericIntegrityTests.cs
-SelfTest\MsoOutputSpanIntegrityTests.cs SelfTest\MsoSidebandIntegrityTests.cs SelfTest\MsoTapIntegrityTests.cs
-SelfTest\MsoTimebaseIntegrityTests.cs SelfTest\NextGenAnalogEngineTests.cs SelfTest\NoiseFilterBatteryTests.cs
-SelfTest\NumericGuardContractTests.cs SelfTest\PartsVaultTests.cs SelfTest\PatternTruthLawTests.cs
-SelfTest\PeelerLockTests.cs SelfTest\ProfilerCancellationTests.cs SelfTest\PyramidCaptureTests.cs
-SelfTest\PyramidIntegrityTests.cs SelfTest\PyramidQueryTests.cs SelfTest\PyramidSlotTests.cs
-SelfTest\RateCounterAndOutputRackTests.cs SelfTest\RawAdcCapturePumpTests.cs SelfTest\RawAdcJournalTests.cs
-SelfTest\RecorderWritePumpTests.cs SelfTest\ReferenceLifecycleIntegrityTests.cs
-SelfTest\ReferenceReadIntegrityTests.cs SelfTest\RfArefHighFreqTests.cs SelfTest\ScopeSessionAuditTests.cs
-SelfTest\ScopeSessionLogTests.cs SelfTest\SeamGridAndCycleGuardTests.cs SelfTest\SeamGridBatteryTests.cs
-SelfTest\SeamRunsTests.cs SelfTest\SeamSafeRowsTests.cs SelfTest\SelfTest.cs SelfTest\SelfTestCases.cs
-SelfTest\SequencerIsolatedTests.cs SelfTest\SequencerProMarketTests.cs SelfTest\SignalLabMathContractTests.cs
-SelfTest\SpectrumSynthesizerCoherenceTests.cs SelfTest\StatsFormatTests.cs SelfTest\SweepBatteryTests.cs
-SelfTest\SweepConstructorGuardTests.cs SelfTest\SweepPhaseOriginTests.cs SelfTest\SwitchingPowerTests.cs
-SelfTest\TouchstoneOnePortTests.cs SelfTest\TriggeredDecimationTests.cs SelfTest\TriggerFeasibilityTests.cs
-SelfTest\WelchPsdTests.cs SelfTest\ZoneTriggerSafetyTests.cs SerialTap.cs Settings.cs
-Signals\AcquisitionProvenance.cs Signals\AdvancedTrigger.cs Signals\AnalogActiveLabEngine.cs
-Signals\AnalogDigitalPhaseAB3Engine.cs Signals\AnalogDigitalPhaseAC3Engine.cs Signals\ArbEditorSession.cs
-Signals\ArbEditStack.cs Signals\ArbitrarySignal.cs Signals\ArbTableOps.cs Signals\AutoSetPlan.cs
-Signals\BitGuideCoverage.cs Signals\BoardSpiDecodePlan.cs Signals\BpskLink.cs Signals\CaptureFileReader.cs
-Signals\CaptureToRecipe.cs Signals\CircuitLabEngine.cs Signals\ClassicFilterDesign.cs
-Signals\ConditionedMetricFloor.cs Signals\ControlSystemLabEngine.cs Signals\CorrelationMath.cs Signals\CursorMath.cs
-Signals\DacClock.cs Signals\DecimationGeometry.cs Signals\DecoderFleet.cs Signals\Decoders\CanFdWireDecoder.cs
-Signals\Decoders\CanWireDecoder.cs Signals\Decoders\CommandChecksum.cs Signals\Decoders\DecoderDisplayOrder.cs
-Signals\Decoders\DecoderRoundTrip.cs Signals\Decoders\DecodeTrigger.cs Signals\Decoders\DmxDecoder.cs
-Signals\Decoders\I2cBytes.cs Signals\Decoders\I2cDecoder.cs Signals\Decoders\I2sDecoder.cs
-Signals\Decoders\IDecoder.cs Signals\Decoders\JtagDecoder.cs Signals\Decoders\LinDecoder.cs
-Signals\Decoders\LinSyncBaud.cs Signals\Decoders\ManchesterDecoder.cs Signals\Decoders\ModbusDecoder.cs
-Signals\Decoders\NecIrDecoder.cs Signals\Decoders\ObservedClockBitGuide.cs Signals\Decoders\OneWireDecoder.cs
-Signals\Decoders\ParallelBusDecoder.cs Signals\Decoders\ProtocolTrigger.cs Signals\Decoders\Ps2Decoder.cs
-Signals\Decoders\SeamRuns.cs Signals\Decoders\SeamSafeRows.cs Signals\Decoders\SmbusDecoder.cs
-Signals\Decoders\SpiDecoder.cs Signals\Decoders\UartBytes.cs Signals\Decoders\UartDecoder.cs
-Signals\DecodeSourceArbiter.cs Signals\DecodeViewSet.cs Signals\DeepDecodePlanner.cs Signals\DeepMeasure.cs
-Signals\DigitalBusGenerator.cs Signals\DigitalGenerators.cs Signals\DigitalTrigger.cs Signals\DiskLogger.cs
-Signals\DmmAnalysis.cs Signals\DrainStageProfiler.cs Signals\DspAnalogEquivalentsEngine.cs
-Signals\DspDeepFrontierAndAnalogEngine.cs Signals\DspFrontierEngine.cs Signals\DspGapClosureEngine.cs
-Signals\DspLabAdvancedEngine.cs Signals\DspPhaseAA1FrontierEngine.cs Signals\DspPhaseAB2StandardEngine.cs
-Signals\DspPhaseAC2Engine.cs Signals\DspPhaseAD1DeepEngine.cs Signals\DspPhaseAE1OpenLabEngine.cs
-Signals\DspPhaseAF1MasterLabEngine.cs Signals\DspPhaseAG1ParametricEngine.cs Signals\DspPhaseAH1ZeroGapEngine.cs
-Signals\DspPhaseS2Engine.cs Signals\DspPhaseT2StandardEngine.cs Signals\DspPhaseU2Engine.cs
-Signals\DspPhaseV2Engine.cs Signals\DspPhaseW2Engine.cs Signals\DspPhaseX2Engine.cs
-Signals\DspPhaseY1SubLabsEngine.cs Signals\DspPhaseZ1ResearchEngine.cs Signals\DspStandardClosureEngine.cs
-Signals\DualChannelSource.cs Signals\EdgeTrigger.cs Signals\EresFilter.cs Signals\ExpressionEvaluator.cs
-Signals\FaultInjection.cs Signals\FilterCoefficientExporter.cs Signals\FilterDesign.cs Signals\FilteredSource.cs
-Signals\FilterVerifier.cs Signals\FiniteGuard.cs Signals\FpgaMixedSignalEngine.cs Signals\FraAnalyzer.cs
-Signals\HardwareDecode.cs Signals\IeeeDspStandardsEngine.cs Signals\IeeePulseMetrics.cs Signals\ImpedanceDivider.cs
-Signals\ImpedanceMath.cs Signals\IqSignal.cs Signals\Jitter8GAnalyzer.cs Signals\JitterAnalysis.cs
-Signals\JitterCdrPllReal.cs Signals\JitterComplianceEngine.cs Signals\JitterDecomposition.cs
-Signals\JitterDeembedding.cs Signals\JitterEqualizer.cs Signals\JitterInteractiveMask.cs
-Signals\JitterMaskRenderer.cs Signals\JitterProDetailed.cs Signals\JitterProMarketAnalyzer.cs
-Signals\LabCurriculumEngine.cs Signals\LaneMeasurements.cs Signals\LaneRules.cs Signals\LazyTriggerScan.cs
-Signals\LinearSystemSim.cs Signals\ListSweepGenerator.cs Signals\LivePlayPump.cs Signals\LogicAnalyzer.cs
-Signals\LogicBlock.cs Signals\LogicFilter.cs Signals\LogicLaws.cs Signals\LogicRateOffer.cs
-Signals\LogicSpikeCensus.cs Signals\LogicTrigger.cs Signals\LogicTriggeredCollector.cs Signals\LoopSeam.cs
-Signals\LosslessCaptureStore.cs Signals\MaskActions.cs Signals\MaskLibrary.cs Signals\MathEngine.cs
-Signals\MeasurementMath.cs Signals\MeasurementSuite.cs Signals\MixedCapture.cs
-Signals\ModernControlAndCircuitsEngine.cs Signals\ModulatedSignal.cs Signals\ModulationMath.cs
-Signals\MsoDepthPlanner.cs Signals\MsoExportGuard.cs Signals\MsoLiveAlignmentGuard.cs Signals\MsoMathEngine.cs
-Signals\MsoOutputSpanPlanner.cs Signals\MsoSignalPeeler.cs Signals\MsoSnapshotTelemetry.cs
-Signals\MsoTapSnapshotGuard.cs Signals\OfflineDiskAndFormatsEngine.cs Signals\OfflineFirstLabPlatform.cs
-Signals\OnlineCloudFederationEngine.cs Signals\OnlineLabGatewayEngine.cs Signals\OnlineLabPlatformEngine.cs
-Signals\OnlineLabSessionPlatform.cs Signals\OnlineUnifiedWorkbenchEngine.cs Signals\OutputRack.cs
-Signals\ParametricXyArt.cs Signals\PatternFormula.cs Signals\PatternOut.cs Signals\PatternSignature.cs
-Signals\PatternTruth.cs Signals\PersistenceMap.cs Signals\PhaseV1OfflineAndSpiceEngine.cs
-Signals\PhaseW1OfflineAndBatchEngine.cs Signals\PhaseX1OfflineVaultAndNotebookEngine.cs
-Signals\PhaseZ3OfflineBenchAndScpiEngine.cs Signals\PixelEnvelope.cs Signals\PointWave.cs Signals\PoleZeroSystem.cs
-Signals\PrbsGenerator.cs Signals\PreviewDensity.cs Signals\ProtocolAutoDetect.cs Signals\ProtocolEncoderEngine.cs
-Signals\ProtocolPatterns.cs Signals\ProtocolWire.cs Signals\PskApskMath.cs Signals\PulseSource.cs
-Signals\PwmClockSolver.cs Signals\PwmPatterns.cs Signals\RackFile.cs Signals\RackPlanText.cs
-Signals\RainflowAnalysis.cs Signals\ReferenceTriggerScan.cs Signals\RunningMeasurements.cs Signals\SampleGrid.cs
-Signals\SampleGridRatio.cs Signals\ScopeAcquisition.cs Signals\ScopeAnalysis.cs Signals\ScopeChannel.cs
-Signals\ScopeExport.cs Signals\ScopeFileTriggerSource.cs Signals\ScopeMeasurementClock.cs
-Signals\ScopePhaseDifference.cs Signals\ScopeTriggerInput.cs Signals\ScopeWavExport.cs Signals\SegmentedTrigger.cs
-Signals\SequenceSource.cs Signals\SetupHoldTrigger.cs Signals\SharedTimeAxis.cs Signals\SignalGenerator.cs
-Signals\SignalLabDacPlanner.cs Signals\SignalLevelBound.cs Signals\SignalPresets.cs Signals\SignalRecipe.cs
-Signals\SignalsSystemsLabEngine.cs Signals\SignalTableParser.cs Signals\SimDataExporter.cs
-Signals\SimDataImporter.cs Signals\SnrMath.cs Signals\SpectrumSynthesizer.cs Signals\SpiLoopbackAdvice.cs
-Signals\StreamDrain.cs Signals\SumSignal.cs Signals\SweepGenerator.cs Signals\ThieleSmallMath.cs
-Signals\TimeAlignment.cs Signals\TouchstoneOnePort.cs Signals\TriggerCombo.cs Signals\TriggeredAcquisition.cs
-Signals\TriggeredDecimation.cs Signals\TriggerFeasibility.cs Signals\TriggerProof.cs
-Signals\VivadoTestbenchGenerator.cs Signals\VivadoVerificationEngine.cs Signals\WaveformLibrary.cs
-Signals\WaveformMask.cs Signals\WaveformRules.cs Signals\WaveImport.cs Stats.cs Storage\ApproximateRecordTail.cs
-Storage\DeepRecordStream.cs Storage\RecordEnvelopeIndex.cs Streams\AppendPointCap.cs Streams\EnvelopePyramid.cs
-Streams\FrameCodec.cs Streams\LiveEnvelopeIndex.cs Streams\StreamSimulator.cs Streams\TeardownChain.cs
-TerminalBuffer.cs TerminalRenderer.cs UiFreezeWatchdog.cs UiStallTrail.cs Ui\DetachModel.cs Ui\DockLayoutStore.cs
-Ui\KnobModel.cs Ui\NavigationModel.cs Ui\ScreenMath.cs Ui\ZoomMath.cs Units\ChannelQuantity.cs Units\ChannelUnits.cs
-Units\EngineeringFormat.cs Workbench.cs Xmodem.cs
-"obj\Release\net10.0\.NETCoreApp,Version=v10.0.AssemblyAttributes.cs"
-obj\Release\net10.0\OcsFFT.Core.AssemblyInfo.cs /warnaserror+:NU1605,SYSLIB0011
-           Compilation request OcsFFT.Core (net10.0), PathToTool=C:\Program
-Files\dotnet\sdk\10.0.401\Roslyn\bincore\csc.exe
-           CommandLine = ' /noconfig'
->          BuildResponseFile = '/unsafe+ /checked- /nowarn:1701,1702,1701,1702,8002 /fullpaths /nostdlib+
+           BuildResponseFile = '/unsafe+ /checked- /nowarn:1701,1702,1701,1702,8002 /fullpaths /nostdlib+
 /platform:x64 /errorreport:prompt /warn:10 /define:TRACE;RELEASE;NET;NET10_0;NETCOREAPP;NET5_0_OR_GREATER;NET6_0_OR_G
 REATER;NET7_0_OR_GREATER;NET8_0_OR_GREATER;NET9_0_OR_GREATER;NET10_0_OR_GREATER;NETCOREAPP1_0_OR_GREATER;NETCOREAPP1_
 1_OR_GREATER;NETCOREAPP2_0_OR_GREATER;NETCOREAPP2_1_OR_GREATER;NETCOREAPP2_2_OR_GREATER;NETCOREAPP3_0_OR_GREATER;NETC
@@ -1036,18 +476,56 @@ Ui\KnobModel.cs Ui\NavigationModel.cs Ui\ScreenMath.cs Ui\ZoomMath.cs Units\Chan
 Units\EngineeringFormat.cs Workbench.cs Xmodem.cs
 "obj\Release\net10.0\.NETCoreApp,Version=v10.0.AssemblyAttributes.cs"
 obj\Release\net10.0\OcsFFT.Core.AssemblyInfo.cs /warnaserror+:NU1605,SYSLIB0011'
+           Assembly loaded during TaskRun (Microsoft.CodeAnalysis.BuildTasks.Csc): System.IO.Pipes,
+Version=10.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a (location: C:\Program
+Files\dotnet\shared\Microsoft.NETCore.App\10.0.12\System.IO.Pipes.dll, MVID: 1eacdddd-4526-4d99-bc62-a561931acf20,
+AssemblyLoadContext: Default)
            Attempt to open named pipe '2w67ainuq90IKkZe4rVDsZd4xfbp014DrygoQsvv+RI'
            Attempt to connect named pipe '2w67ainuq90IKkZe4rVDsZd4xfbp014DrygoQsvv+RI'
+           Assembly loaded during TaskRun (Microsoft.CodeAnalysis.BuildTasks.Csc): System.Security.AccessControl,
+Version=10.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a (location: C:\Program
+Files\dotnet\shared\Microsoft.NETCore.App\10.0.12\System.Security.AccessControl.dll, MVID:
+a29e9be7-846e-45c8-813a-2399e0cd1a44, AssemblyLoadContext: Default)
            Named pipe '2w67ainuq90IKkZe4rVDsZd4xfbp014DrygoQsvv+RI' connected
            Begin writing request for OcsFFT.Core (net10.0)
            End writing request for OcsFFT.Core (net10.0)
            Begin reading response for OcsFFT.Core (net10.0)
            End reading response for OcsFFT.Core (net10.0)
->      1>D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\SelfTest.cs(45,25): error CS0101: The
+           Microsoft (R) Visual C# Compiler version 5.9.0-1.26423.113 (e34a38d2ae1fc26406a317517196e55c68ff83ab)
+           Copyright (C) Microsoft Corporation. All rights reserved.
+>    1:7>D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\SelfTest.cs(45,25): error CS0101: The
 namespace 'Enf.OcsFFT.Core' already contains a definition for 'SelfTest'
 [D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\OcsFFT.Core.csproj]
            CompilerServer: server - server processed compilation - OcsFFT.Core (net10.0)
-       1>Done Building Project "D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\OcsFFT.Core.csproj" (default
+         Done executing task "Csc" -- FAILED.
+     1:7>Done building target "CoreCompile" in project "OcsFFT.Core.csproj" -- FAILED.
+     1:7>Target "_CheckForCompileOutputs" in file "C:\Program
+Files\dotnet\sdk\10.0.401\Microsoft.Common.CurrentVersion.targets" from project
+"D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\OcsFFT.Core.csproj" (target
+"_CleanGetCurrentAndPriorFileWrites" depends on it):
+         C:\Program Files\dotnet\sdk\10.0.401\Microsoft.Common.CurrentVersion.targets(5650,7): message : Property
+reassignment: $(_DebugSymbolsProduced)="false" (previous value: "true") at C:\Program
+Files\dotnet\sdk\10.0.401\Microsoft.Common.CurrentVersion.targets (5650,7)
+[D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\OcsFFT.Core.csproj]
+     1:7>Done building target "_CheckForCompileOutputs" in project "OcsFFT.Core.csproj".
+     1:7>Target "_CleanGetCurrentAndPriorFileWrites" in file "C:\Program
+Files\dotnet\sdk\10.0.401\Microsoft.Common.CurrentVersion.targets" from project
+"D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\OcsFFT.Core.csproj" (target "_CleanRecordFileWrites" depends
+on it):
+         Using "ReadLinesFromFile" task from assembly "Microsoft.Build.Tasks.Core, Version=15.1.0.0,
+Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a".
+         Task "ReadLinesFromFile"
+         Done executing task "ReadLinesFromFile".
+         Task "ConvertToAbsolutePath"
+         Done executing task "ConvertToAbsolutePath".
+         Task "MakeDir"
+         Done executing task "MakeDir".
+         Task "WriteLinesToFile"
+           Skipping write to file "obj\Release\net10.0\OcsFFT.Core.csproj.FileListAbsolute.txt" because content
+would not change.
+         Done executing task "WriteLinesToFile".
+     1:7>Done building target "_CleanRecordFileWrites" in project "OcsFFT.Core.csproj".
+     1:7>Done Building Project "D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\OcsFFT.Core.csproj" (default
 targets) -- FAILED.
 
   Build FAILED.
@@ -1061,12 +539,117 @@ namespace 'Enf.OcsFFT.Core' already contains a definition for 'SelfTest'
       0 Warning(s)
       1 Error(s)
 
-  Time Elapsed 00:00:03.91
+  Time Elapsed 00:00:03.92
 
-LastWriteTime : 11/27/2026 6:28:07 PM
-Length        : 44985
-Name          : SelfTest.cs
 
+---END---
+PS D:\Projech_OcsFFT\git4\OcsFFT_Solution> Get-ChildItem -Recurse -Filter *.cs src\OcsFFT.Core | ForEach-Object { $_.FullName } | Sort-Object | Out-File $env:TEMP\list.txt; Get-Content $env:TEMP\list.txt | Select-String -Pattern "SelfTest"
+
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\AcPowerCancellationTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\AmplitudeGlideAndFilterGuardTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\AmSidebandNyquistTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\AnalysisCaptureIntegrityTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\BulkContractBatteryTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\Can64Tests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\CanMultiplexTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\CaptureGapLedgerTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\CaptureSnapshotIntegrityTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\CaptureSparseEnvelopeTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\CaptureTraceProjectionTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\CaptureZoomRangeTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\ConditionedMetricTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\CostasQualityTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\DcOffsetContractTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\DecimationGeometryTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\DecoderFleetTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\DecodeTransportTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\DeepDecodeTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\DeepMaskBlockTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\DeepRingLossTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\DerivedDomainAndTriggerIntegrityTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\DigitalWireTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\DspLabTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\EnvelopePyramidTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\EresFilterTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\FileReplayIntegrityTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\FileTriggerIntegrityTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\FilteredNoiseRmsTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\FiveFrontBatteryTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\FlightRecorderTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\FmQualityTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\FormatRackBatteryTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\FrameDecoderAccountingTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\GapAxisTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\ImpedanceDividerTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\LabExpansionPhaseATests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\LabExpansionPhaseBTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\LabExpansionPhaseCTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\LabExpansionPhaseDTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\LabExpansionPhaseEFTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\LazyCaptureIntegrityTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\LiveBudgetAndRateCeilingTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\LiveEnvelopeIndexTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\LiveIngestBufferTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\LockQualityTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\LogicBoardProfileTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\LogicPresetLawTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\LoopGridTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\LoopSeamLawTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\LosslessCaptureTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\MathOpBatteryTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\MsoDepthIntegrityTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\MsoExportIntegrityTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\MsoFileIntegrityTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\MsoFreshCaptureIntegrityTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\MsoLiveNumericIntegrityTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\MsoNumericIntegrityTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\MsoOutputSpanIntegrityTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\MsoSidebandIntegrityTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\MsoTapIntegrityTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\MsoTimebaseIntegrityTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\NextGenAnalogEngineTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\NoiseFilterBatteryTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\NumericGuardContractTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\PartsVaultTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\PatternTruthLawTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\PeelerLockTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\ProfilerCancellationTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\PyramidCaptureTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\PyramidIntegrityTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\PyramidQueryTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\PyramidSlotTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\RateCounterAndOutputRackTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\RawAdcCapturePumpTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\RawAdcJournalTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\RecorderWritePumpTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\ReferenceLifecycleIntegrityTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\ReferenceReadIntegrityTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\RfArefHighFreqTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\ScopeSessionAuditTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\ScopeSessionLogTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\SeamGridAndCycleGuardTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\SeamGridBatteryTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\SeamRunsTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\SeamSafeRowsTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\SelfTest.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\SelfTestCases.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\SequencerIsolatedTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\SequencerProMarketTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\SignalLabMathContractTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\SpectrumSynthesizerCoherenceTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\StatsFormatTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\SweepBatteryTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\SweepConstructorGuardTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\SweepPhaseOriginTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\SwitchingPowerTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\TouchstoneOnePortTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\TriggeredDecimationTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\TriggerFeasibilityTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\WelchPsdTests.cs
+D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\ZoneTriggerSafetyTests.cs
+
+
+PS D:\Projech_OcsFFT\git4\OcsFFT_Solution> Get-Content src\OcsFFT.Core\SelfTest\SelfTest.cs -TotalCount 70 | Out-File $env:TEMP\head.txt; Get-Content $env:TEMP\head.txt
 // =====================================================================
 // ENF OcsFFT — Core / SelfTest / SelfTest.cs
 // ---------------------------------------------------------------------------
@@ -1127,8 +710,14 @@ namespace Enf.OcsFFT.Core
 
         // R213 (the targeted run): every case declares its workbench
         // section; a filtered run executes only that section's cases.
-
-
+        // The Sections array is the canonical menu (the meta case pins
+        // that a run's seen-sections sequence equals it exactly).
+        public static readonly string[] Sections = new string[]
+        {
+            "Signal Lab", "Oscilloscope", "FFT & spectrum",
+            "Logic analyzer & decoders", "CAN bus", "Power & machines",
+            "Audio & acoustics", "RF, modulation & FRA", "Automation",
+            "Console & serial", "Capture & session", "Platform & system",
+            "Sequencer"
+        };
 PS D:\Projech_OcsFFT\git4\OcsFFT_Solution>
-PS D:\Projech_OcsFFT\git4\OcsFFT_Solution> git diff --name-only
-PS D:\Projech_OcsFFT\git4\OcsFFT_Solution> gi
