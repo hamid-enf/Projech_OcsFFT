@@ -125,6 +125,8 @@ namespace Enf.OcsFFT.Core
                 try { SelfTestHubCatalogSignalLab.EnsureRegistered(); } catch { }
                 try { SelfTestHubCatalogOscilloscope.EnsureRegistered(); } catch { }
                 try { SelfTestHubCatalogFftSpectrum.EnsureRegistered(); } catch { }
+                try { SelfTestHubCatalogLogicAnalyzer.EnsureRegistered(); } catch { }
+                try { SelfTestHubCatalogCanBus.EnsureRegistered(); } catch { }
                 lock (Gate) cases = new List<Case>(Registry);
                 if (cases.Count == 0)
                     Log("No cases registered yet — hub core only (piece #1). Add Catalog files to register tests.");
