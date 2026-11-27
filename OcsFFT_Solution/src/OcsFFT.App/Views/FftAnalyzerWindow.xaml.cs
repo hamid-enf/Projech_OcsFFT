@@ -3292,6 +3292,36 @@ namespace Enf.OcsFFT.App.Views
                     strongestHz = k * binHz;
                 }
             }
+            // Triple/dual live: FIT must cover ALL active traces — m alone is CH1 only, so CH2 at 90Hz / CH3 at 170Hz were clipped outside 62Hz FIT (50Hz*1.25) and looked "missing" even though their peak chips rendered. Take the loudest frequency per trace and fit to the highest of them.
+            double strongestHzCh2 = 0, strongestHzCh3 = 0;
+            if (_lastMeasureCh2 != null && _lastMeasureCh2.Db != null && _lastMeasureCh2.Length > 1)
+            {
+                double bHz2 = _analysisFs / _lastMeasureCh2.Length;
+                double best2 = SpectrumAnalyzer.DbFloor;
+                for (int k = 1; k < _lastMeasureCh2.Db.Length; k++)
+                {
+                    if (_lastMeasureCh2.Db[k] > best2)
+                    {
+                        best2 = _lastMeasureCh2.Db[k];
+                        strongestHzCh2 = k * bHz2;
+                    }
+                }
+                if (strongestHzCh2 > strongestHz) strongestHz = strongestHzCh2;
+            }
+            if (_lastMeasureCh3 != null && _lastMeasureCh3.Db != null && _lastMeasureCh3.Length > 1)
+            {
+                double bHz3 = _analysisFs / _lastMeasureCh3.Length;
+                double best3 = SpectrumAnalyzer.DbFloor;
+                for (int k = 1; k < _lastMeasureCh3.Db.Length; k++)
+                {
+                    if (_lastMeasureCh3.Db[k] > best3)
+                    {
+                        best3 = _lastMeasureCh3.Db[k];
+                        strongestHzCh3 = k * bHz3;
+                    }
+                }
+                if (strongestHzCh3 > strongestHz) strongestHz = strongestHzCh3;
+            }
             double right = strongestHz * 1.25;
             if (right < 20 * binHz) right = 20 * binHz;
             if (right > _analysisFs / 2) right = _analysisFs / 2;
