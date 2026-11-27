@@ -66,19 +66,39 @@ namespace Enf.OcsFFT.App.Controls
             _spacingMm = Math.Max(0.1, spacingMm);
             _er = Math.Max(2.1, er);
             _hMm = Math.Max(0.15, hMm);
+            // Ensure length matches the displayed geometry (diff pair uses a fixed 30mm trace length)
+            if (mode == RfCadMode.DiffMicrostrip) _lengthMm = 30.0;
             _title = string.Format(CultureInfo.InvariantCulture, "IPC-2141 {0} | er={1:F2}, h={2:F2}mm", mode, _er, _hMm);
             InvalidateVisual();
         }
 
         public string ExportGerberRs274x()
         {
+            if (_mode == RfCadMode.WilkinsonDivider)
+                return "G04 ENF RF Gerber: Wilkinson divider has no single-rectangle Gerber – export not supported*\nM02*";
             var sb = new StringBuilder();
             sb.AppendLine("G04 ENF Instrument Studio RF Gerber RS-274X (IPC-2141)*");
             sb.AppendLine("%FSLAX35Y35*%");
             sb.AppendLine("%MOMM*%");
-            sb.AppendLine("%ADD10R," + _widthMm.ToString("F3", CultureInfo.InvariantCulture) + "X" + _lengthMm.ToString("F3", CultureInfo.InvariantCulture) + "*%");
-            sb.AppendLine("D10*");
-            sb.AppendLine("X000000Y000000D03*");
+            if (_mode == RfCadMode.DiffMicrostrip)
+            {
+                int Q(double mm) { return (int)Math.Round(mm * 1e5); }
+                double off = 0.5 * (_widthMm + _spacingMm);
+                sb.AppendLine("%ADD10R," + _widthMm.ToString("F3", CultureInfo.InvariantCulture) + "X" + _lengthMm.ToString("F3", CultureInfo.InvariantCulture) + "*%");
+                sb.AppendLine("D10*");
+                sb.AppendLine("X" + Q(-off).ToString(CultureInfo.InvariantCulture) + "Y0D03*");
+                sb.AppendLine("X" + Q(off).ToString(CultureInfo.InvariantCulture) + "Y0D03*");
+            }
+            else
+            {
+                // PatchAntenna: patch rectangle + feed line (same coordinates as OnRender)
+                sb.AppendLine("%ADD10R," + _widthMm.ToString("F3", CultureInfo.InvariantCulture) + "X" + _lengthMm.ToString("F3", CultureInfo.InvariantCulture) + "*%");
+                sb.AppendLine("%ADD11R," + _feedWidthMm.ToString("F3", CultureInfo.InvariantCulture) + "X" + (_lengthMm * 0.32).ToString("F3", CultureInfo.InvariantCulture) + "*%");
+                sb.AppendLine("D10*");
+                sb.AppendLine("X000000Y000000D03*");
+                sb.AppendLine("D11*");
+                sb.AppendLine("X000000Y" + ((int)Math.Round(_lengthMm * 0.5 * 1e5)).ToString(CultureInfo.InvariantCulture) + "D03*");
+            }
             sb.AppendLine("M02*");
             return sb.ToString();
         }

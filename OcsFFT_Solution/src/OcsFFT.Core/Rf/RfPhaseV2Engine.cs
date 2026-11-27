@@ -513,8 +513,9 @@ namespace Enf.OcsFFT.Core.Rf
                 if (sig > msk) pass = false;
             }
 
-            double wMm = 37.2 * (2.45 / Math.Max(0.3, patchFreqGhz));
-            double lMm = 29.4 * (2.45 / Math.Max(0.3, patchFreqGhz));
+            var patch = RfAnalogEquivalentsEngine.AnalyzePatchYagiAndSwrDetector(Math.Max(0.3, patchFreqGhz), 4.4, 1.6);
+            double wMm = patch.PatchWidthMm;
+            double lMm = patch.PatchLengthMm;
             var gbr = new StringBuilder();
             gbr.AppendLine("%FSLAX36Y36*%");
             gbr.AppendLine("%MOMM*%");

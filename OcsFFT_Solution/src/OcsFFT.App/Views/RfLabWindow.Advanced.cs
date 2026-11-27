@@ -324,8 +324,9 @@ namespace Enf.OcsFFT.App.Views
         private void OnExportDxfRf(object sender, RoutedEventArgs e)
         {
             double fGhz = RfAdvClampDouble(RfAdvParseDouble(RfAdvFreqBox != null ? RfAdvFreqBox.Text : "2.45", 2.45), 0.3, 40.0);
-            double wMm = 37.2 * (2.45 / fGhz);
-            double lMm = 29.4 * (2.45 / fGhz);
+            var patch = Enf.OcsFFT.Core.Rf.RfAnalogEquivalentsEngine.AnalyzePatchYagiAndSwrDetector(fGhz, 4.4, 1.6);
+            double wMm = patch.PatchWidthMm;
+            double lMm = patch.PatchLengthMm;
             string dxf = OfflineDiskAndFormatsEngine.ExportMicrostripPatchDxf(wMm, lMm, 3.0);
             var dlg = new SaveFileDialog { Filter = "AutoCAD DXF (*.dxf)|*.dxf", FileName = "MicrostripPatch.dxf" };
             if (dlg.ShowDialog() == true)
@@ -2631,7 +2632,11 @@ namespace Enf.OcsFFT.App.Views
         private void OnRunRfTab1SaveS1pAg0(object sender, RoutedEventArgs e)
         {
             double fHz = ParseRfDouble(RfTab1FreqGhzBox != null ? RfTab1FreqGhzBox.Text : null, 2.4) * 1e9;
-            string s1p = "# GHz S MA R 50\r\n" + string.Format(CultureInfo.InvariantCulture, "{0:F3} 0.12 -32.0\r\n", fHz / 1e9);
+            System.Numerics.Complex g = Tab1InteractiveSmith != null ? Tab1InteractiveSmith.Gamma : System.Numerics.Complex.Zero;
+            double z0 = Tab1InteractiveSmith != null ? Tab1InteractiveSmith.Z0Ohms : 50.0;
+            string s1p = "! Tab-1 Smith chart point (model)\r\n"
+                       + "# GHz S RI R " + z0.ToString("R", System.Globalization.CultureInfo.InvariantCulture) + "\r\n"
+                       + string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0:R} {1:R} {2:R}\r\n", fHz / 1e9, g.Real, g.Imaginary);
             var dlg = new Microsoft.Win32.SaveFileDialog { Filter = "Touchstone S1P (*.s1p)|*.s1p", FileName = "smith_match.s1p" };
             if (dlg.ShowDialog() == true)
             {
@@ -2642,12 +2647,12 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnRunRfTab2SaveGerberAg0(object sender, RoutedEventArgs e)
         {
-            if (string.IsNullOrEmpty(_lastGerberText) && RfAdvCadLayout != null)
-                _lastGerberText = RfAdvCadLayout.ExportGerberRs274x();
+            string gbr = RfAdvCadLayout != null ? RfAdvCadLayout.ExportGerberRs274x() : null;
+            if (string.IsNullOrEmpty(gbr)) { if (MatchReadoutBox != null) MatchReadoutBox.Text = "No CAD layout to export."; return; }
             var dlg = new Microsoft.Win32.SaveFileDialog { Filter = "RS-274X Gerber (*.gbr)|*.gbr", FileName = "rf_layout.gbr" };
             if (dlg.ShowDialog() == true)
             {
-                File.WriteAllText(dlg.FileName, _lastGerberText ?? "%FSLAX25Y25*%\nM02*", Encoding.ASCII);
+                File.WriteAllText(dlg.FileName, gbr, Encoding.ASCII);
                 if (MatchReadoutBox != null) MatchReadoutBox.Text = "[AG0 Gerber RS-274X Saved] -> " + dlg.FileName;
             }
         }
