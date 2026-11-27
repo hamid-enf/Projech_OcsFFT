@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Views / FftAnalyzerWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // Phase 5 flagship instrument. Stage 5.1: block spectrum analysis over the
@@ -2345,7 +2345,6 @@ namespace Enf.OcsFFT.App.Views
                 return _rawBlockCh2;
             // F-112 fallback to CH1 if CH3 requested but no data
             return _rawBlock;
-        }
         }
 
         private SpectrumResult EditorTargetMeasure()
