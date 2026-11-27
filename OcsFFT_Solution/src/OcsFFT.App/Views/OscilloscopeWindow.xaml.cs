@@ -165,13 +165,9 @@ namespace Enf.OcsFFT.App.Views
         {
             if (!(fs > 0) || double.IsNaN(fs) || double.IsInfinity(fs)) fs = SelectedSampleRate();
             if (!(fs > 0) || double.IsNaN(fs) || double.IsInfinity(fs)) fs = 1.0e6;
-            const double target = 10000.0;
+            const double target = 25000.0; // user verdict: previous 10k was still too compressed — one to two ladder steps more open
             const double healthyMin = 2000.0;
             const double healthyMax = 50000.0;
-            // First: if the current knob already yields a healthy window,
-            // we leave it alone — the auto's job is to *prevent* saturation,
-            // not to second-guess a deliberate manual choice inside the band.
-            // The candidate search still runs for the out-of-band case.
             int best = 0;
             double bestScore = double.MaxValue;
             // Score prefers closeness to target on a log scale (1-2-5 ladder
@@ -206,9 +202,9 @@ namespace Enf.OcsFFT.App.Views
                 }
                 else if (Math.Abs(score - bestScore) < 1e-12)
                 {
-                    // Tie-break: prefer the *smaller* window (faster render)
+                    // Tie-break: prefer the *larger* window (more open, user asked 1-2 steps more open than 10k)
                     double bestWindow = 10.0 * SdivLadderValues[best] * fs;
-                    if (window < bestWindow) best = i;
+                    if (window > bestWindow) best = i;
                 }
             }
             return best;
@@ -222,10 +218,6 @@ namespace Enf.OcsFFT.App.Views
             if (!(fs > 0) || double.IsNaN(fs) || double.IsInfinity(fs)) return;
             double curSdiv = TimebaseSeconds;
             long curWindow = WindowSamplesAt(curSdiv, fs);
-            const long healthyMin = 2000;
-            const long healthyMax = 50000;
-            // If the current window is already healthy, respect the knob.
-            if (curWindow >= healthyMin && curWindow <= healthyMax) return;
             int desired = AutoSdivIndexForRate(fs);
             int current = (int)Math.Round(SdivSlider.Value);
             if (desired == current) return;
@@ -249,6 +241,75 @@ namespace Enf.OcsFFT.App.Views
             // and readout update immediately; StartRolling/StartTriggered
             // then snapshot _sdivIndex from the same slider.
             SdivSlider.Value = desired;
+        }
+
+        // R235-3CH-COUPLING SYNC: XAML now powers on at AC (SelectedIndex 1) but
+        // ScopeChannel canon defaults to DC. The SelectionChanged fired during
+        // InitializeComponent before _chanCfg existed, so the null-guard in
+        // OnChannelConfigChanged left the model at DC while the label said AC
+        // (the bug: chart showed DC until AC->DC->AC toggled). This one-shot
+        // sync after _chanCfg construction makes the model follow the actual
+        // UI (AC by default, or the session-restored value).
+        private void SyncAllChannelFrontEndsFromUi()
+        {
+            if (_chanCfg == null) return;
+            for (int ch = 0; ch < _chanCfg.Length && ch < ChannelCatalog.AnalogInputCount; ch++)
+            {
+                try
+                {
+                    // Skew is the only per-channel control with its own early-return path in
+                    // OnChannelConfigChanged; here we handle it inline so the scout does not
+                    // depend on a synthetic sender.
+                    TextBox skewBox = ch == 0 ? Ch1Skew : ch == 1 ? Ch2Skew : Ch3Skew;
+                    if (skewBox != null)
+                    {
+                        string text = (skewBox.Text ?? "0").Trim();
+                        double skewNs;
+                        bool parsed = double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out skewNs);
+                        bool inRange = parsed && skewNs >= -1e6 && skewNs <= 1e6 && !double.IsNaN(skewNs) && !double.IsInfinity(skewNs);
+                        if (!inRange) skewNs = 0;
+                        double old = _chanSkew != null && ch < _chanSkew.Length ? _chanSkew[ch] : 0;
+                        if (_chanSkew != null && ch < _chanSkew.Length) _chanSkew[ch] = skewNs * 1e-9;
+                        if (ScopeChart != null) try { ScopeChart.SetLineSkew(ch, skewNs * 1e-9); } catch { }
+                    }
+
+                    ComboBox couplingCombo = ch == 0 ? Ch1Coupling : ch == 1 ? Ch2Coupling : Ch3Coupling;
+                    ComboBox probeCombo = ch == 0 ? Ch1Probe : ch == 1 ? Ch2Probe : Ch3Probe;
+                    CheckBox invertCheck = ch == 0 ? Ch1Invert : ch == 1 ? Ch2Invert : Ch3Invert;
+                    CheckBox bwCheck = ch == 0 ? Ch1Bw : ch == 1 ? Ch2Bw : Ch3Bw;
+                    TextBox scaleBox = ch == 0 ? Ch1ExtScale : ch == 1 ? Ch2ExtScale : Ch3ExtScale;
+                    TextBox offsetBox = ch == 0 ? Ch1ExtOffset : ch == 1 ? Ch2ExtOffset : Ch3ExtOffset;
+                    ComboBox qtyCombo = ch == 0 ? Ch1QuantityCombo : ch == 1 ? Ch2QuantityCombo : Ch3QuantityCombo;
+                    if (couplingCombo == null || probeCombo == null || invertCheck == null || bwCheck == null || scaleBox == null || offsetBox == null) continue;
+
+                    double probe = probeCombo.SelectedIndex == 1 ? 10.0 : probeCombo.SelectedIndex == 2 ? 100.0 : probeCombo.SelectedIndex == 3 ? 1000.0 : 1.0;
+                    var coupling = (ChannelCoupling)Math.Max(0, Math.Min(2, couplingCombo.SelectedIndex));
+                    double scale, offset;
+                    if (!double.TryParse((scaleBox.Text ?? "1").Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out scale) || !(scale > 0) || double.IsInfinity(scale) || double.IsNaN(scale))
+                        scale = _chanCfg[ch].Scale;
+                    if (!double.TryParse((offsetBox.Text ?? "0").Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out offset) || double.IsNaN(offset) || double.IsInfinity(offset))
+                        offset = _chanCfg[ch].Offset;
+
+                    ChannelQuantity q = null;
+                    bool isCurrent = qtyCombo != null && qtyCombo.SelectedIndex == 1;
+                    if (isCurrent)
+                    {
+                        if (!TryCurrentLinearQuantity(scale, offset, out q)) continue;
+                    }
+                    else
+                    {
+                        q = ChannelQuantity.Voltage(scale, offset);
+                    }
+                    lock (_triggerOptionsGate)
+                    {
+                        _chanCfg[ch].ConfigureQuantity(q, probe, coupling, bwCheck.IsChecked == true, invertCheck.IsChecked == true);
+                    }
+                }
+                catch { }
+            }
+            try { UpdateChannelUnitLabels(); } catch { }
+            try { UpdateVerticalReadouts(); } catch { }
+            try { UpdateXReadouts(); } catch { }
         }
 
         private readonly PerformanceProfile _profile;
@@ -2220,6 +2281,12 @@ namespace Enf.OcsFFT.App.Views
                 _tickMeas[ch] = new RunningMeasurements();   // R236: this acquisition's own numbers
                 _trendRing[ch] = new ScopeAcquisition.DeepRing(512);   // R236: the Vpp trend
             }
+            // R235-3CH-COUPLING BUGFIX: the XAML now says AC (1) but the canon
+            // ScopeChannel defaults to DC — sync the model to the real UI now
+            // that _chanCfg exists (the SelectionChanged during InitializeComponent
+            // was dropped by the _chanCfg==null guard, so the label said AC
+            // while the chart processed DC until AC->DC->AC toggle).
+            try { SyncAllChannelFrontEndsFromUi(); } catch { }
 
             // R282at-B6 (the priority law — his 229-line bench): B5's
             // pull-owned rewrite appends on EVERY composition pass, so the
