@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (126 files, 144,011 lines)
+### OcsFFT.App (126 files, 144,285 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -90,9 +90,9 @@ here it is not tracked by git.
 | OcsFFT.App/Views/DspLabWindow.xaml.cs | 2,786 | DspLabWindow |
 | OcsFFT.App/Views/EresWindow.xaml.cs | 256 | EresWindow |
 | OcsFFT.App/Views/EyeJitterWindow.xaml.cs | 981 | EyeJitterWindow |
-| OcsFFT.App/Views/FftAnalyzerWindow.LiveSync.cs | 331 | FftAnalyzerWindow |
+| OcsFFT.App/Views/FftAnalyzerWindow.LiveSync.cs | 341 | FftAnalyzerWindow |
 | OcsFFT.App/Views/FftAnalyzerWindow.NativeSpectrum.cs | 46 | FftAnalyzerWindow |
-| OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs | 7,106 | FftAnalyzerWindow |
+| OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs | 7,297 | FftAnalyzerWindow |
 | OcsFFT.App/Views/FilterDesignerWindow.xaml.cs | 302 | FilterDesignerWindow |
 | OcsFFT.App/Views/FraAnalyzerWindow.xaml.cs | 353 | FraAnalyzerWindow |
 | OcsFFT.App/Views/ImpedanceAnalyzerWindow.xaml.cs | 517 | ImpedanceAnalyzerWindow |
@@ -137,7 +137,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/SignalLabWindow.NativeTime.cs | 76 | SignalLabWindow |
 | OcsFFT.App/Views/SignalLabWindow.RecipePreview.cs | 210 | SignalLabWindow |
 | OcsFFT.App/Views/SignalLabWindow.xaml.cs | 5,276 | SignalLabWindow |
-| OcsFFT.App/Views/SpectrogramWindow.xaml.cs | 2,483 | SpectrogramWindow |
+| OcsFFT.App/Views/SpectrogramWindow.xaml.cs | 2,556 | SpectrogramWindow |
 | OcsFFT.App/Views/TerminalView.xaml.cs | 596 | TerminalView |
 | OcsFFT.App/Views/TestSequenceWindow.xaml.cs | 449 | TestSequenceWindow |
 | OcsFFT.App/Views/WelchPsdWindow.xaml.cs | 272 | WelchPsdWindow |
@@ -987,7 +987,7 @@ Its documentation set:
 
 ## 4. Documentation
 
-443 files under `docs/`.
+444 files under `docs/`.
 
 ### ledgers
 

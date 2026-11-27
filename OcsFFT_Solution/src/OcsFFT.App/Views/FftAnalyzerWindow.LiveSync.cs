@@ -172,7 +172,17 @@ namespace Enf.OcsFFT.App.Views
                     needReanalyze = true;
                 }
 
-                int interpIdx = (int)cfg.Interpolation;
+                // F-12 safe mapping: enum -> combo index via switch (not raw int)
+                int interpIdx = 4;
+                switch (cfg.Interpolation)
+                {
+                    case InterpolationMethod.None: interpIdx = 0; break;
+                    case InterpolationMethod.Parabolic: interpIdx = 1; break;
+                    case InterpolationMethod.Jacobsen: interpIdx = 2; break;
+                    case InterpolationMethod.Quinn2: interpIdx = 3; break;
+                    case InterpolationMethod.WindowMatched: interpIdx = 4; break;
+                    default: interpIdx = 4; break;
+                }
                 if (InterpCombo != null && interpIdx >= 0 && interpIdx < InterpCombo.Items.Count
                     && InterpCombo.SelectedIndex != interpIdx)
                 {

@@ -267,10 +267,12 @@
                              ToolTip="A peak qualifies when its topographic prominence reaches this many dB." />
                     <TextBlock Grid.Column="2" Text="Ch:" VerticalAlignment="Center" Margin="8,0,4,0" />
                     <ComboBox Grid.Column="3" x:Name="MarkerChannelCombo" SelectedIndex="0" SelectionChanged="OnMarkerChannelChanged"
-                              ToolTip="Target channel for Peak search &amp; readout when Dual-Channel (CH1 + CH2) is active.">
-                        <ComboBoxItem Content="Auto (Both)" />
+                              ToolTip="Target channel for Peak search &amp; readout when Triple-Channel (CH1+CH2+CH3) is active.">
+                        <ComboBoxItem Content="Auto (All)" />
                         <ComboBoxItem Content="CH1" />
                         <ComboBoxItem Content="CH2" />
+                        <ComboBoxItem Content="CH3" />
+                        <ComboBoxItem Content="CH1+CH2+CH3" />
                     </ComboBox>
                 </Grid>
                 <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
@@ -309,11 +311,13 @@
                     </ComboBox>
                     <ComboBox Grid.Column="1" x:Name="HoldTargetCombo" SelectedIndex="0" Margin="6,0,0,0"
                               SelectionChanged="OnHoldTargetChanged"
-                              ToolTip="Select which channel(s) Hold applies to in Dual-Channel mode (CH1: green, CH2: violet).">
+                              ToolTip="Select which channel(s) Hold applies to (CH1: green, CH2: violet, CH3: vivid cyan).">
                         <ComboBoxItem Content="Auto" />
                         <ComboBoxItem Content="CH1" />
                         <ComboBoxItem Content="CH2" />
-                        <ComboBoxItem Content="Both" />
+                        <ComboBoxItem Content="CH3" />
+                        <ComboBoxItem Content="Both (CH1+CH2)" />
+                        <ComboBoxItem Content="All 3" />
                     </ComboBox>
                 </Grid>
                 <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
@@ -437,7 +441,7 @@
                     <TextBox Grid.Column="1" x:Name="EmcStartBox" Text="0.15" />
                     <TextBlock Grid.Column="2" Text="stop MHz" VerticalAlignment="Center" Margin="6,0,0,0" />
                     <TextBox Grid.Column="3" x:Name="EmcStopBox" Text="30" />
-                    <Button Grid.Column="4" Content="CP/OBW/ACPR" MinWidth="100" Margin="6,0,0,0" Click="OnEmcCompute"
+                    <Button x:Name="EmcComputeButton" Grid.Column="4" Content="CP/OBW/ACPR" MinWidth="100" Margin="6,0,0,0" Click="OnEmcCompute"
                             ToolTip="Channel power, 99% occupied bandwidth (full trace) and ACPR (equal-width adjacent bands)" />
                 </Grid>
                 <TextBlock x:Name="EmcReadoutText" FontFamily="Consolas" FontSize="10.5"
@@ -457,9 +461,10 @@
                     </Grid.ColumnDefinitions>
                     <TextBlock Text="Edit target:" VerticalAlignment="Center" />
                     <ComboBox Grid.Column="1" x:Name="EditorChannelCombo" SelectedIndex="0" SelectionChanged="OnEditorChannelChanged"
-                              ToolTip="Which channel the Spectrum Editor analyzes, edits, and reconstructs via IFFT in Dual-Channel mode.">
+                              ToolTip="Which channel the Spectrum Editor analyzes, edits, and reconstructs via IFFT (Triple-Channel aware).">
                         <ComboBoxItem Content="CH1 (Primary)" />
                         <ComboBoxItem Content="CH2 (Secondary)" />
+                        <ComboBoxItem Content="CH3 (Tertiary)" />
                     </ComboBox>
                 </Grid>
                 <Grid>
@@ -523,7 +528,7 @@
                         <ColumnDefinition Width="88" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
-                    <TextBlock Text="transition:" VerticalAlignment="Center" ToolTip="transition width (Hz)" />
+                    <TextBlock x:Name="TransitionLabel" Text="transition:" VerticalAlignment="Center" ToolTip="transition width (Hz) — ignored for Rectangular shape" />
                     <TextBox Grid.Column="1" x:Name="TransitionBox">0</TextBox>
                 </Grid>
 

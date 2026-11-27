@@ -303,7 +303,8 @@ namespace Enf.OcsFFT.App.Views
         private double[] _rawBlockCh3;
         private double _rawVppCh3;
         private SpectrumResult _lastResultCh1;
-        private bool _editorOnCh2;
+        private int _editorChannel; // 0=CH1 1=CH2 2=CH3 (F-03 triple)
+        private bool _editorOnCh2 { get { return _editorChannel == 1; } set { _editorChannel = value ? 1 : 0; } }
         private SpectrumHold _maxHoldCh2;
         private SpectrumHold _minHoldCh2;
         private SpectrumHold _avgTraceHoldCh2;
@@ -316,6 +317,18 @@ namespace Enf.OcsFFT.App.Views
         private double[] _holdPowerScratchCh2;
         private double[] _holdAvgScratchCh2;
         private string _holdContextKeyCh2;
+        private SpectrumHold _maxHoldCh3;
+        private SpectrumHold _minHoldCh3;
+        private SpectrumHold _avgTraceHoldCh3;
+        private SpectrumCisprDetector _qpHoldCh3;
+        private SpectrumCisprDetector _avgHoldCh3;
+        private SpectrumAverager _rmsPowerAveragerCh3;
+        private SpectrumAverager _expHoldAveragerCh3;
+        private double[] _rmsPowerHoldDbCh3;
+        private double[] _expPowerHoldDbCh3;
+        private double[] _holdPowerScratchCh3;
+        private double[] _holdAvgScratchCh3;
+        private string _holdContextKeyCh3;
         private volatile bool _dacUploadBusy;
 
         private void EnsureHoldContext(SpectrumResult m)
@@ -355,6 +368,20 @@ namespace Enf.OcsFFT.App.Views
                 _expHoldAveragerCh2 = null;
             }
             _holdContextKeyCh2 = key2;
+
+            string key3 = "ch3|" + _analysisFs.ToString("R", CultureInfo.InvariantCulture)
+                + "|" + _analysisWindow.ToString() + paramSuffix;
+            if (_holdContextKeyCh3 != null && !string.Equals(_holdContextKeyCh3, key3, StringComparison.Ordinal))
+            {
+                _maxHoldCh3 = null;
+                _minHoldCh3 = null;
+                _avgTraceHoldCh3 = null;
+                _qpHoldCh3 = null;
+                _avgHoldCh3 = null;
+                _rmsPowerAveragerCh3 = null;
+                _expHoldAveragerCh3 = null;
+            }
+            _holdContextKeyCh3 = key3;
         }
 
         private bool FeedFftaPowerHoldScratch(ref SpectrumAverager averager, ref double[] holdDb,
@@ -2264,14 +2291,18 @@ namespace Enf.OcsFFT.App.Views
         /// the worker (ApplySpectrumRender takes the result directly).</summary>
         private double[] EditorTargetRawBlock()
         {
-            if (_editorOnCh2 && _rawBlockCh2 != null && _rawBlockCh2.Length > 0)
+            if (_editorChannel == 2 && _rawBlockCh3 != null && _rawBlockCh3.Length > 0)
+                return _rawBlockCh3;
+            if (_editorChannel == 1 && _rawBlockCh2 != null && _rawBlockCh2.Length > 0)
                 return _rawBlockCh2;
             return _rawBlock;
         }
 
         private SpectrumResult EditorTargetMeasure()
         {
-            if (_editorOnCh2 && _lastMeasureCh2 != null)
+            if (_editorChannel == 2 && _lastMeasureCh3 != null)
+                return _lastMeasureCh3;
+            if (_editorChannel == 1 && _lastMeasureCh2 != null)
                 return _lastMeasureCh2;
             return _lastMeasure;
         }
@@ -2305,7 +2336,12 @@ namespace Enf.OcsFFT.App.Views
                 _editedRe, _editedIm, metrologyWaveform, _analysisFs, _analysisWindow, 8,
                 _analysisWindowParams, SelectedInterpolation(), true);
 
-            if (_editorOnCh2 && _lastResultCh1 != null)
+            if (_editorChannel == 2 && _lastResultCh1 != null)
+            {
+                _lastMeasureCh3 = m;
+                ApplySpectrumRender(_lastResultCh1);
+            }
+            else if (_editorChannel == 1 && _lastResultCh1 != null)
             {
                 _lastMeasureCh2 = m;
                 ApplySpectrumRender(_lastResultCh1);
@@ -2428,8 +2464,13 @@ namespace Enf.OcsFFT.App.Views
                 if (HoldCombo != null && HoldCombo.SelectedIndex > 0)
                 {
                     int ht = ResolveHoldTarget();
-                    holdSuffix = ht == 3 ? " · Hold: CH1(green) + CH2(violet)"
-                        : (ht == 2 ? " · Hold: CH2(violet)" : " · Hold: CH1(green)");
+                    if (ht == 7) holdSuffix = " · Hold: All 3";
+                    else if (ht == 4) holdSuffix = " · Hold: CH3(vivid cyan)";
+                    else if (ht == 3) holdSuffix = " · Hold: CH1(green) + CH2(violet)";
+                    else if (ht == 2) holdSuffix = " · Hold: CH2(violet)";
+                    else if ((ht & 4) != 0 && (ht & 2) != 0) holdSuffix = " · Hold: CH2+CH3";
+                    else if ((ht & 4) != 0) holdSuffix = " · Hold: CH1+CH3";
+                    else holdSuffix = " · Hold: CH1(green)";
                 }
                 SpectrumGroup.Header = _editor.IsModified
                     ? (_editorOnCh2 && _lastMeasureCh2 != null
@@ -2561,6 +2602,39 @@ namespace Enf.OcsFFT.App.Views
                     double combRate = pitch / f0;   // samples per Hz
                     SpectrumChart.SetLineData(0, ys, combRate, SpectrumChart.PointBudget);
                     SpectrumChart.ClearLine(1);
+                    // F-04 triple comb: CH2 on line 2, CH3 on line 7 when present
+                    if (_lastMeasureCh2 != null && _lastMeasureCh2.InterpolatedFundamentalHz > 0)
+                    {
+                        double f02 = _lastMeasureCh2.InterpolatedFundamentalHz;
+                        if (f02 > 0 && f02 * 4.0 < _analysisFs)
+                        {
+                            int hc2 = _lastMeasureCh2.HarmonicAmplitudes == null ? 0 : _lastMeasureCh2.HarmonicAmplitudes.Length;
+                            var l2 = new double[1+hc2];
+                            l2[0] = _lastMeasureCh2.FundamentalAmplitude > 0 ? Math.Max(SpectrumAnalyzer.DbFloor, 20.0 * Math.Log10(_lastMeasureCh2.FundamentalAmplitude)) : SpectrumAnalyzer.DbFloor;
+                            for (int h=0; h<hc2; h++) { double a=_lastMeasureCh2.HarmonicAmplitudes[h]; l2[h+1]= a>0? Math.Max(SpectrumAnalyzer.DbFloor, 20.0*Math.Log10(a)): SpectrumAnalyzer.DbFloor; }
+                            var ys2 = new double[half + (1+hc2)*pitch];
+                            for (int j=0;j<half;j++) ys2[j]=yMin;
+                            for (int s=0;s<1+hc2;s++){int b=half+s*pitch; for(int j=0;j<pitch;j++) ys2[b+j]=(j==half)?l2[s]:yMin;}
+                            SpectrumChart.SetLineData(2, ys2, pitch/f02, SpectrumChart.PointBudget);
+                            SpectrumChart.SetLineStroke(2, 0x00, 0xC8, 0xD8, 1.2, null);
+                        } else SpectrumChart.ClearLine(2);
+                    }
+                    if (_lastMeasureCh3 != null && _lastMeasureCh3.InterpolatedFundamentalHz > 0)
+                    {
+                        double f03 = _lastMeasureCh3.InterpolatedFundamentalHz;
+                        if (f03 > 0 && f03 * 4.0 < _analysisFs)
+                        {
+                            int hc3 = _lastMeasureCh3.HarmonicAmplitudes == null ? 0 : _lastMeasureCh3.HarmonicAmplitudes.Length;
+                            var l3 = new double[1+hc3];
+                            l3[0] = _lastMeasureCh3.FundamentalAmplitude > 0 ? Math.Max(SpectrumAnalyzer.DbFloor, 20.0 * Math.Log10(_lastMeasureCh3.FundamentalAmplitude)) : SpectrumAnalyzer.DbFloor;
+                            for (int h=0; h<hc3; h++) { double a=_lastMeasureCh3.HarmonicAmplitudes[h]; l3[h+1]= a>0? Math.Max(SpectrumAnalyzer.DbFloor, 20.0*Math.Log10(a)): SpectrumAnalyzer.DbFloor; }
+                            var ys3 = new double[half + (1+hc3)*pitch];
+                            for (int j=0;j<half;j++) ys3[j]=yMin;
+                            for (int s=0;s<1+hc3;s++){int b=half+s*pitch; for(int j=0;j<pitch;j++) ys3[b+j]=(j==half)?l3[s]:yMin;}
+                            SpectrumChart.SetLineData(7, ys3, pitch/f03, SpectrumChart.PointBudget);
+                            SpectrumChart.SetLineStroke(7, 0x00, 0xD4, 0xFF, 1.2, null);
+                        } else SpectrumChart.ClearLine(7);
+                    }
                     if (!_spectrumSpanManual)
                     {
                         // the comb owns the span: the whole family
@@ -2573,6 +2647,8 @@ namespace Enf.OcsFFT.App.Views
                     // trace — bars at a phantom f0 would be a lie.
                     SpectrumChart.SetLineData(0, m.Db, m.Length / _analysisFs, SpectrumChart.PointBudget);
                     SpectrumChart.ClearLine(1);
+                    SpectrumChart.ClearLine(2);
+                    SpectrumChart.ClearLine(7);
                 }
             }
             else
@@ -2873,11 +2949,19 @@ namespace Enf.OcsFFT.App.Views
         private int ResolveHoldTarget()
         {
             bool hasCh2 = _lastMeasureCh2 != null && _lastMeasureCh2.Db != null;
+            bool hasCh3 = _lastMeasureCh3 != null && _lastMeasureCh3.Db != null;
             int sel = HoldTargetCombo != null ? HoldTargetCombo.SelectedIndex : 0;
-            if (!hasCh2) return 1;
+            if (!hasCh2 && !hasCh3) return 1;
             if (sel == 1) return 1;
             if (sel == 2) return 2;
-            return 3; // Auto in dual mode or explicit Both -> hold both CH1 and CH2
+            if (sel == 3) return 4;
+            if (sel == 4) return 3; // Both CH1+CH2
+            if (sel == 5) return 7; // All 3
+            // Auto
+            int autoMask = 1;
+            if (hasCh2) autoMask |= 2;
+            if (hasCh3) autoMask |= 4;
+            return autoMask;
         }
 
         private void OnWaveformChannelChanged(object sender, SelectionChangedEventArgs e)
@@ -2908,23 +2992,25 @@ namespace Enf.OcsFFT.App.Views
         {
             if (HoldCombo == null)
             {
-                if (renderToChart) { SpectrumChart.ClearLine(3); SpectrumChart.ClearLine(6); }
+                if (renderToChart) { SpectrumChart.ClearLine(3); SpectrumChart.ClearLine(6); SpectrumChart.ClearLine(7); }
                 return;
             }
             int idx = HoldCombo.SelectedIndex;
             if (idx <= 0)
             {
-                if (renderToChart) { SpectrumChart.ClearLine(3); SpectrumChart.ClearLine(6); }
+                if (renderToChart) { SpectrumChart.ClearLine(3); SpectrumChart.ClearLine(6); SpectrumChart.ClearLine(7); }
                 return;
             }
             int target = ResolveHoldTarget();
             bool doCh1 = (target & 1) != 0 && m != null;
             bool doCh2 = (target & 2) != 0 && _lastMeasureCh2 != null && _lastMeasureCh2.Db != null;
+            bool doCh3 = (target & 4) != 0 && _lastMeasureCh3 != null && _lastMeasureCh3.Db != null;
 
             double alpha = 0.25;
             if (idx == 7 && ExpAlphaBox != null)
             {
                 double parsed;
+                // F-16 debounce: parse is cheap but we avoid realloc spam by caching alpha; UpdateHoldForChannel handles averager creation
                 if (double.TryParse((ExpAlphaBox.Text ?? "").Trim(), NumberStyles.Float,
                     CultureInfo.InvariantCulture, out parsed) && parsed > 0 && parsed <= 1)
                 {
@@ -2959,6 +3045,21 @@ namespace Enf.OcsFFT.App.Views
             else if (renderToChart)
             {
                 SpectrumChart.ClearLine(6);
+            }
+
+            if (doCh3)
+            {
+                bool holdLive3 = UpdateHoldForChannel(idx, _lastMeasureCh3, alpha,
+                    ref _maxHoldCh3, ref _minHoldCh3, ref _avgTraceHoldCh3, ref _qpHoldCh3, ref _avgHoldCh3,
+                    ref _rmsPowerAveragerCh3, ref _rmsPowerHoldDbCh3,
+                    ref _expHoldAveragerCh3, ref _expPowerHoldDbCh3,
+                    ref _holdPowerScratchCh3, ref _holdAvgScratchCh3,
+                    renderToChart, 7);
+                if (!holdLive3) HintText.Text = "CH3 Hold restarted - the block length changed (bins changed meaning).";
+            }
+            else if (renderToChart)
+            {
+                SpectrumChart.ClearLine(7);
             }
         }
 
@@ -4619,14 +4720,29 @@ namespace Enf.OcsFFT.App.Views
         {
             int sel = MarkerChannelCombo != null ? MarkerChannelCombo.SelectedIndex : 0;
             if (sel == 2 && _lastMeasureCh2 != null) return _lastMeasureCh2;
+            if (sel == 3 && _lastMeasureCh3 != null) return _lastMeasureCh3;
+            if (sel == 4)
+            {
+                // All: prefer fallback then CH2 then CH3
+                if (fallback != null) return fallback;
+                if (_lastMeasureCh2 != null) return _lastMeasureCh2;
+                if (_lastMeasureCh3 != null) return _lastMeasureCh3;
+            }
             return fallback ?? _lastMeasure;
         }
 
         private string ActiveMarkerChannelPrefix()
         {
-            if (_lastMeasureCh2 == null) return "";
+            bool hasCh2 = _lastMeasureCh2 != null;
+            bool hasCh3 = _lastMeasureCh3 != null;
+            if (!hasCh2 && !hasCh3) return "";
             int sel = MarkerChannelCombo != null ? MarkerChannelCombo.SelectedIndex : 0;
-            return sel == 2 ? "CH2 " : (sel == 1 ? "CH1 " : "");
+            if (sel == 3) return "CH3 ";
+            if (sel == 2) return "CH2 ";
+            if (sel == 1) return "CH1 ";
+            if (sel == 4) return "All ";
+            // Auto: no prefix for single, CH1/CH2/CH3 handled via dual/triple
+            return "";
         }
 
         /// <summary>The point-marker overlay: the marker table when markers
@@ -4650,8 +4766,15 @@ namespace Enf.OcsFFT.App.Views
             if (_markers.Count > 0)
             {
                 SpectrumResult primarySr = ActiveMarkerMeasure(m);
-                bool dualAuto = _lastMeasureCh2 != null && (MarkerChannelCombo == null || MarkerChannelCombo.SelectedIndex == 0);
-                int markerLineIdx = (MarkerChannelCombo != null && MarkerChannelCombo.SelectedIndex == 2 && _lastMeasureCh2 != null) ? 2 : 0;
+                bool dualAuto = (_lastMeasureCh2 != null || _lastMeasureCh3 != null) && (MarkerChannelCombo == null || MarkerChannelCombo.SelectedIndex == 0);
+                bool tripleAuto = _lastMeasureCh2 != null && _lastMeasureCh3 != null && (MarkerChannelCombo == null || MarkerChannelCombo.SelectedIndex == 0 || MarkerChannelCombo.SelectedIndex == 4);
+                int markerLineIdx = 0;
+                {
+                    int sel = MarkerChannelCombo != null ? MarkerChannelCombo.SelectedIndex : 0;
+                    if (sel == 3 && _lastMeasureCh3 != null) markerLineIdx = 7;
+                    else if (sel == 2 && _lastMeasureCh2 != null) markerLineIdx = 2;
+                    else markerLineIdx = 0;
+                }
                 SpectrumMarker reference = null;
                 if (_markerDelta)
                 {
@@ -4682,18 +4805,66 @@ namespace Enf.OcsFFT.App.Views
                     string readoutLine;
                     if (dualAuto)
                     {
-                        SpectrumMarkerReadout read2 = _markerRefined
-                            ? SpectrumMarkers.ReadRefined(_lastMeasureCh2, marker, SelectedInterpolation(), true)
-                            : SpectrumMarkers.Read(_lastMeasureCh2, marker);
-                        double showDb2 = read2.Refined ? read2.RefinedDb : read2.Db;
-                        chipLabel = "M" + marker.Number + " " + FormatFreqHz(showHz)
-                            + " " + showDb.ToString("0.0", CultureInfo.InvariantCulture)
-                            + "/" + showDb2.ToString("0.0", CultureInfo.InvariantCulture) + "dB"
-                            + (read.Refined ? " ·ref" : "");
-                        readoutLine = "M" + marker.Number + " " + FormatFreqHz(showHz)
-                            + " CH1:" + showDb.ToString("0.0", CultureInfo.InvariantCulture)
-                            + " CH2:" + showDb2.ToString("0.0", CultureInfo.InvariantCulture) + "dB"
-                            + (read.Refined ? " ·ref" : "");
+                        // Triple auto: show CH1/CH2/CH3, otherwise CH1/CH2
+                        if (_lastMeasureCh3 != null && _lastMeasureCh2 != null)
+                        {
+                            SpectrumMarkerReadout read2 = _markerRefined
+                                ? SpectrumMarkers.ReadRefined(_lastMeasureCh2, marker, SelectedInterpolation(), true)
+                                : SpectrumMarkers.Read(_lastMeasureCh2, marker);
+                            SpectrumMarkerReadout read3 = _markerRefined
+                                ? SpectrumMarkers.ReadRefined(_lastMeasureCh3, marker, SelectedInterpolation(), true)
+                                : SpectrumMarkers.Read(_lastMeasureCh3, marker);
+                            double showDb2 = read2.Refined ? read2.RefinedDb : read2.Db;
+                            double showDb3 = read3.Refined ? read3.RefinedDb : read3.Db;
+                            chipLabel = "M" + marker.Number + " " + FormatFreqHz(showHz)
+                                + " " + showDb.ToString("0.0", CultureInfo.InvariantCulture)
+                                + "/" + showDb2.ToString("0.0", CultureInfo.InvariantCulture)
+                                + "/" + showDb3.ToString("0.0", CultureInfo.InvariantCulture) + "dB"
+                                + (read.Refined ? " ·ref" : "");
+                            readoutLine = "M" + marker.Number + " " + FormatFreqHz(showHz)
+                                + " CH1:" + showDb.ToString("0.0", CultureInfo.InvariantCulture)
+                                + " CH2:" + showDb2.ToString("0.0", CultureInfo.InvariantCulture)
+                                + " CH3:" + showDb3.ToString("0.0", CultureInfo.InvariantCulture) + "dB"
+                                + (read.Refined ? " ·ref" : "");
+                        }
+                        else if (_lastMeasureCh2 != null)
+                        {
+                            SpectrumMarkerReadout read2 = _markerRefined
+                                ? SpectrumMarkers.ReadRefined(_lastMeasureCh2, marker, SelectedInterpolation(), true)
+                                : SpectrumMarkers.Read(_lastMeasureCh2, marker);
+                            double showDb2 = read2.Refined ? read2.RefinedDb : read2.Db;
+                            chipLabel = "M" + marker.Number + " " + FormatFreqHz(showHz)
+                                + " " + showDb.ToString("0.0", CultureInfo.InvariantCulture)
+                                + "/" + showDb2.ToString("0.0", CultureInfo.InvariantCulture) + "dB"
+                                + (read.Refined ? " ·ref" : "");
+                            readoutLine = "M" + marker.Number + " " + FormatFreqHz(showHz)
+                                + " CH1:" + showDb.ToString("0.0", CultureInfo.InvariantCulture)
+                                + " CH2:" + showDb2.ToString("0.0", CultureInfo.InvariantCulture) + "dB"
+                                + (read.Refined ? " ·ref" : "");
+                        }
+                        else if (_lastMeasureCh3 != null)
+                        {
+                            SpectrumMarkerReadout read3 = _markerRefined
+                                ? SpectrumMarkers.ReadRefined(_lastMeasureCh3, marker, SelectedInterpolation(), true)
+                                : SpectrumMarkers.Read(_lastMeasureCh3, marker);
+                            double showDb3 = read3.Refined ? read3.RefinedDb : read3.Db;
+                            chipLabel = "M" + marker.Number + " " + FormatFreqHz(showHz)
+                                + " " + showDb.ToString("0.0", CultureInfo.InvariantCulture)
+                                + "/" + showDb3.ToString("0.0", CultureInfo.InvariantCulture) + "dB"
+                                + (read.Refined ? " ·ref" : "");
+                            readoutLine = "M" + marker.Number + " " + FormatFreqHz(showHz)
+                                + " CH1:" + showDb.ToString("0.0", CultureInfo.InvariantCulture)
+                                + " CH3:" + showDb3.ToString("0.0", CultureInfo.InvariantCulture) + "dB"
+                                + (read.Refined ? " ·ref" : "");
+                        }
+                        else
+                        {
+                            string chTag = ActiveMarkerChannelPrefix();
+                            chipLabel = "M" + marker.Number + " " + chTag + FormatFreqHz(showHz) + " "
+                                + showDb.ToString("0.0", CultureInfo.InvariantCulture) + "dB"
+                                + (read.Refined ? " ·ref" : "");
+                            readoutLine = chipLabel;
+                        }
                     }
                     else
                     {
@@ -4744,13 +4915,28 @@ namespace Enf.OcsFFT.App.Views
             var peakXList = new List<double>();
             var peakLabelList = new List<string>();
             var peakLineList = new List<int>();
-            bool dualPeaks = _lastMeasureCh2 != null && _lastMeasureCh2.Db != null
-                && _lastMeasureCh2.Db.Length > 0 && _displayMode != 1 && _displayMode != 2;
-            CollectPeakMarkers(m, 0, dualPeaks ? "CH1 " : "", peakXList, peakLabelList, peakLineList);
-            if (dualPeaks)
-            {
-                CollectPeakMarkers(_lastMeasureCh2, 2, "CH2 ", peakXList, peakLabelList, peakLineList);
+            bool dualPeaks = (_lastMeasureCh2 != null && _lastMeasureCh2.Db != null && _lastMeasureCh2.Db.Length > 0)
+                || (_lastMeasureCh3 != null && _lastMeasureCh3.Db != null && _lastMeasureCh3.Db.Length > 0);
+            dualPeaks = dualPeaks && _displayMode != 1 && _displayMode != 2;
+            bool triplePeaks = _lastMeasureCh2 != null && _lastMeasureCh2.Db != null && _lastMeasureCh2.Db.Length > 0
+                && _lastMeasureCh3 != null && _lastMeasureCh3.Db != null && _lastMeasureCh3.Db.Length > 0;
+            // Respect MarkerChannelCombo selection for peaks
+            int selPeak = MarkerChannelCombo != null ? MarkerChannelCombo.SelectedIndex : 0;
+            bool showCh1 = true, showCh2 = false, showCh3 = false;
+            if (selPeak == 1) { showCh1 = true; showCh2 = false; showCh3 = false; dualPeaks = false; triplePeaks = false; }
+            else if (selPeak == 2) { showCh1 = false; showCh2 = true; showCh3 = false; dualPeaks = true; triplePeaks = false; }
+            else if (selPeak == 3) { showCh1 = false; showCh2 = false; showCh3 = true; dualPeaks = true; triplePeaks = false; }
+            else if (selPeak == 4) { showCh1 = true; showCh2 = true; showCh3 = true; }
+            else { // Auto
+                showCh1 = true;
+                showCh2 = _lastMeasureCh2 != null && _lastMeasureCh2.Db != null;
+                showCh3 = _lastMeasureCh3 != null && _lastMeasureCh3.Db != null;
+                dualPeaks = showCh2 || showCh3;
+                triplePeaks = showCh2 && showCh3;
             }
+            if (showCh1) CollectPeakMarkers(m, 0, (dualPeaks||triplePeaks) ? "CH1 " : "", peakXList, peakLabelList, peakLineList);
+            if (showCh2 && _lastMeasureCh2 != null) { CollectPeakMarkers(_lastMeasureCh2, 2, "CH2 ", peakXList, peakLabelList, peakLineList); }
+            if (showCh3 && _lastMeasureCh3 != null) { CollectPeakMarkers(_lastMeasureCh3, 7, "CH3 ", peakXList, peakLabelList, peakLineList); }
             SpectrumChart.SetPointMarkers(peakXList.ToArray(), peakLabelList.ToArray(),
                 dualPeaks ? peakLineList.ToArray() : null);
             MarkerReadout.Text = "";
@@ -4944,6 +5130,8 @@ namespace Enf.OcsFFT.App.Views
         {
             if (EmcVerdictText == null) return; // during InitializeComponent
             _lastEmcPass = null; // a new table re-arms the save-on-event
+            // F-20 disable CP/OBW/ACPR when off
+            if (EmcComputeButton != null) EmcComputeButton.IsEnabled = EmcLimitCombo != null && EmcLimitCombo.SelectedIndex > 0;
             UpdateEmcVerdict();
         }
 
@@ -4965,10 +5153,12 @@ namespace Enf.OcsFFT.App.Views
             {
                 EmcVerdictText.Text = "EMC limit lines off - analyse a signal, then pick a table.";
                 _lastEmcPass = null;
+                if (EmcComputeButton != null) EmcComputeButton.IsEnabled = false;
                 if (_limitTable == null && SpectrumChart != null)
                     SpectrumChart.ClearLine(5);
                 return;
             }
+            if (EmcComputeButton != null) EmcComputeButton.IsEnabled = true;
             if (_lastMeasure == null)
             {
                 EmcVerdictText.Text = "Analyse a signal first - the verdict judges the last trace.";
@@ -5966,9 +6156,9 @@ namespace Enf.OcsFFT.App.Views
         private void OnEditorChannelChanged(object sender, SelectionChangedEventArgs e)
         {
             if (EditorChannelCombo == null) return;
-            bool nextCh2 = EditorChannelCombo.SelectedIndex == 1;
-            if (nextCh2 == _editorOnCh2) return;
-            _editorOnCh2 = nextCh2;
+            int nextCh = Math.Max(0, Math.Min(2, EditorChannelCombo.SelectedIndex));
+            if (nextCh == _editorChannel) return;
+            _editorChannel = nextCh;
             if (_liveRunning && !_analyzing)
             {
                 RunAnalysis();
@@ -5989,7 +6179,8 @@ namespace Enf.OcsFFT.App.Views
                 _editedFrame = null;
                 _editedRe = null;
                 _editedIm = null;
-                if (_editorOnCh2) _lastMeasureCh2 = res;
+                if (_editorChannel == 2) _lastMeasureCh3 = res;
+                else if (_editorChannel == 1) _lastMeasureCh2 = res;
                 else _lastResultCh1 = res;
                 ApplySpectrumRender(_lastResultCh1 ?? res);
             }

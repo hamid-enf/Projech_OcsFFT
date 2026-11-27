@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 927,
       "text_files": 917,
-      "lines": 490329,
+      "lines": 490608,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -194,14 +194,14 @@
     {
       "id": "docs",
       "label": "Engineering documentation",
-      "files": 443,
-      "text_files": 426,
-      "lines": 116559,
+      "files": 444,
+      "text_files": 427,
+      "lines": 116832,
       "lines_excluded_self": 10,
       "top_extensions": [
         {
           "ext": "md",
-          "files": 369
+          "files": 370
         },
         {
           "ext": "log",
@@ -306,9 +306,9 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 126,
-        "cs_lines": 144011,
+        "cs_lines": 144285,
         "xaml_files": 54,
-        "xaml_lines": 21503,
+        "xaml_lines": 21508,
         "namespaces": [
           "Enf.OcsFFT.App",
           "Enf.OcsFFT.App.Controls",
@@ -968,7 +968,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/FftAnalyzerWindow.LiveSync.cs",
-            "lines": 331,
+            "lines": 341,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "FftAnalyzerWindow"
@@ -984,7 +984,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs",
-            "lines": 7106,
+            "lines": 7297,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "FftAnalyzerWindow"
@@ -1348,7 +1348,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/SpectrogramWindow.xaml.cs",
-            "lines": 2483,
+            "lines": 2556,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "SpectrogramWindow"
@@ -11719,7 +11719,7 @@
     ]
   },
   "docs": {
-    "total": 443,
+    "total": 444,
     "families": {
       "ledgers": [
         "docs/OPTIMIZATION_LEDGER.md",
@@ -12474,7 +12474,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 126,
-        "cs_lines": 144011,
+        "cs_lines": 144285,
         "lang_version": [
           "latest"
         ],
@@ -12847,7 +12847,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 75,
-        "lines": 117679,
+        "lines": 117953,
         "public_types": 85
       },
       {
@@ -13961,9 +13961,9 @@
     ]
   },
   "totals": {
-    "tracked_files": 4188,
+    "tracked_files": 4189,
     "nodes": 158,
     "edges": 171
   },
-  "content_hash": "019a2bca75e53b9584ca4d486aa0a0954d53987661d16e84007e79ccb7971385"
+  "content_hash": "9c99ab76b7e028da9e25981aedf9fa3d02ea2895ffab10922410490af8a0073e"
 }

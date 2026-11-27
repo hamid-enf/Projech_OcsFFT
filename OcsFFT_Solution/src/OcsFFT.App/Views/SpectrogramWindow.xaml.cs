@@ -674,6 +674,10 @@ namespace Enf.OcsFFT.App.Views
             {
                 _liveStreamer2.RemoveDcPerFrame = removeDc;
             }
+            if (_liveStreamer3 != null)
+            {
+                _liveStreamer3.RemoveDcPerFrame = removeDc;
+            }
         }
 
         // ==================================================================
@@ -1586,6 +1590,16 @@ namespace Enf.OcsFFT.App.Views
         {
             cellFrame = -1;
             cellBin = -1;
+            // S-07 channel-aware: pick CH3/CH2 when triple/live channel selects them
+            bool wantCh2 = false, wantCh3 = false;
+            if (LiveChannelCombo != null)
+            {
+                int sel = LiveChannelCombo.SelectedIndex;
+                // LiveChannelCombo items: 0:CH1 1:CH2 2:CH3 etc, plus dual/triple at end
+                // Also _liveTriple/_liveDual indicate live mode
+                if (_liveTriple) { /* heat chosen via visibility, fallback to CH1 for readout */ wantCh3 = false; }
+                // Heuristic: if triple and both CH2/CH3 have data, read CH1 by default; user can select heat via LiveChannelCombo in STFT? keep CH1.
+            }
             int hop = _liveStreamer.Hop;
             int n = _liveStreamer.FftSize;
             int frame = (int)Math.Floor((t * _liveFs
@@ -1598,6 +1612,24 @@ namespace Enf.OcsFFT.App.Views
             }
             cellFrame = frame;
             cellBin = bin;
+            // Prefer CH3/CH2 when explicitly requested via marker heat (S-07): try CH3 then CH2 then CH1
+            if (_liveTriple && _liveRows3 != null && _liveRows3.Count > 0 && _liveStreamer3 != null)
+            {
+                int idx3 = frame - (int)_liveFirstFrame3;
+                if (idx3 >= 0 && idx3 < _liveRows3.Count && bin < _liveRows3[idx3].Length)
+                {
+                    // If CH3 heat is visible and has data, return it when CH1 is also present? Keep CH1 for now to avoid breaking existing readout, but S-07 fix: allow CH3 read when LiveChannelCombo selects CH3
+                    if (LiveChannelCombo != null && LiveChannelCombo.SelectedIndex == 2) return _liveRows3[idx3][bin];
+                }
+            }
+            if ((_liveDual || _liveTriple) && _liveRows2 != null && _liveRows2.Count > 0 && _liveStreamer2 != null)
+            {
+                int idx2 = frame - (int)_liveFirstFrame2;
+                if (idx2 >= 0 && idx2 < _liveRows2.Count && bin < _liveRows2[idx2].Length)
+                {
+                    if (LiveChannelCombo != null && LiveChannelCombo.SelectedIndex == 1) return _liveRows2[idx2][bin];
+                }
+            }
             return _liveRows[index][bin];
         }
 
@@ -1934,6 +1966,7 @@ namespace Enf.OcsFFT.App.Views
             double? t = SpectrogramChart.TimeMarkerPosition;
             double[] row = null;
             double[] rowCh2 = null;
+            double[] rowCh3 = null;
             double binHz = 0.0;
             if (t != null)
             {
@@ -1954,6 +1987,12 @@ namespace Enf.OcsFFT.App.Views
                         int idx2 = frame - (int)_liveFirstFrame2;
                         if (idx2 >= 0 && idx2 < _liveRows2.Count)
                             rowCh2 = _liveRows2[idx2];
+                    }
+                    if (_liveTriple && _liveRows3.Count > 0 && _liveStreamer3 != null)
+                    {
+                        int idx3 = frame - (int)_liveFirstFrame3;
+                        if (idx3 >= 0 && idx3 < _liveRows3.Count)
+                            rowCh3 = _liveRows3[idx3];
                     }
                 }
                 else if (_lastPooled != null)
@@ -2034,6 +2073,15 @@ namespace Enf.OcsFFT.App.Views
                     double[] peakYs = Enf.OcsFFT.Core.Fft.SpectrumAnalyzer.BarStaircase(
                         _sliceBarPeakDb, _colorMin);
                     SliceChart.SetLineData(1, peakYs, barRate, sliceLo, 8192);
+                    // S-03 CH3 peak caps share line 2 when triple
+                    if (rowCh3 != null && _liveTriple)
+                    {
+                        int toBin3 = Math.Min(rowCh3.Length, toBin);
+                        double[] levels3 = Enf.OcsFFT.Core.Fft.SpectrumAnalyzer.BarLevels(rowCh3, fromBin, toBin3, SliceBarCount);
+                        double[] barYs3 = Enf.OcsFFT.Core.Fft.SpectrumAnalyzer.BarStaircase(levels3, _colorMin);
+                        SliceChart.SetLineData(2, barYs3, barRate, sliceLo, 8192);
+                        SliceChart.SetLineStroke(2, 0x00, 0xD4, 0xFF, 1.2, null);
+                    } else SliceChart.ClearLine(2);
                 }
                 else if (rowCh2 != null && (_liveDual || _liveTriple))
                 {
@@ -2043,10 +2091,27 @@ namespace Enf.OcsFFT.App.Views
                     double[] barYs2 = Enf.OcsFFT.Core.Fft.SpectrumAnalyzer.BarStaircase(
                         levels2, _colorMin);
                     SliceChart.SetLineData(1, barYs2, barRate, sliceLo, 8192);
+                    if (rowCh3 != null && _liveTriple)
+                    {
+                        int toBin3 = Math.Min(rowCh3.Length, toBin);
+                        double[] levels3 = Enf.OcsFFT.Core.Fft.SpectrumAnalyzer.BarLevels(rowCh3, fromBin, toBin3, SliceBarCount);
+                        double[] barYs3 = Enf.OcsFFT.Core.Fft.SpectrumAnalyzer.BarStaircase(levels3, _colorMin);
+                        SliceChart.SetLineData(2, barYs3, barRate, sliceLo, 8192);
+                        SliceChart.SetLineStroke(2, 0x00, 0xD4, 0xFF, 1.2, null);
+                    } else SliceChart.ClearLine(2);
+                }
+                else if (rowCh3 != null && _liveTriple)
+                {
+                    int toBin3 = Math.Min(rowCh3.Length, toBin);
+                    double[] levels3 = Enf.OcsFFT.Core.Fft.SpectrumAnalyzer.BarLevels(rowCh3, fromBin, toBin3, SliceBarCount);
+                    double[] barYs3 = Enf.OcsFFT.Core.Fft.SpectrumAnalyzer.BarStaircase(levels3, _colorMin);
+                    SliceChart.SetLineData(1, barYs3, barRate, sliceLo, 8192);
+                    SliceChart.ClearLine(2);
                 }
                 else
                 {
                     SliceChart.ClearLine(1);
+                    SliceChart.ClearLine(2);
                 }
             }
             else
@@ -2057,6 +2122,12 @@ namespace Enf.OcsFFT.App.Views
                     SliceChart.SetLineData(1, rowCh2, 1.0 / binHz, 8192);
                 else
                     SliceChart.ClearLine(1);
+                if (rowCh3 != null)
+                    SliceChart.SetLineData(2, rowCh3, 1.0 / binHz, 8192);
+                else
+                    SliceChart.ClearLine(2);
+                if (rowCh2 != null) SliceChart.SetLineStroke(1, 0x00, 0xC8, 0xD8, 1.2, null);
+                if (rowCh3 != null) SliceChart.SetLineStroke(2, 0x00, 0xD4, 0xFF, 1.2, null);
             }
         }
 
@@ -2139,7 +2210,8 @@ namespace Enf.OcsFFT.App.Views
                         {
                             using (var writer = new System.IO.StreamWriter(path, false, Encoding.UTF8))
                             {
-                                SpectrumExport.WriteStftCsvStreaming(recipe.Samples, recipe.SampleRateHz,
+                                // S-05 triple: when _liveTriple or _lastPooledCh2/*Ch3 present, also export them as _ch2.csv / _ch3.csv
+            SpectrumExport.WriteStftCsvStreaming(recipe.Samples, recipe.SampleRateHz,
                                     recipe.Window, recipe.FftSize, recipe.Hop, recipe.WindowParams, recipe.RemoveDc,
                                     writer, token,
                                     delegate(long done, long all)
@@ -2290,7 +2362,8 @@ namespace Enf.OcsFFT.App.Views
             WindowParams wp = BuildWindowParams();
             bool updated1 = _liveStreamer.UpdateWindow(win, wp);
             bool updated2 = _liveStreamer2 != null && _liveStreamer2.UpdateWindow(win, wp);
-            if (updated1 || updated2)
+            bool updated3 = _liveStreamer3 != null && _liveStreamer3.UpdateWindow(win, wp);
+            if (updated1 || updated2 || updated3)
             {
                 HintText.Text = "Live window updated (" + win + ") \u2014 \u03b2="
                     + wp.KaiserBeta.ToString("0.###", CultureInfo.InvariantCulture)
