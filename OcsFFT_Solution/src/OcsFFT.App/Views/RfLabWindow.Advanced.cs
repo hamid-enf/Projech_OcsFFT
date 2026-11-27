@@ -1934,7 +1934,10 @@ namespace Enf.OcsFFT.App.Views
         {
             double z0 = RfAdvParseDouble(MatchZ0Box != null ? MatchZ0Box.Text : "50", 50.0);
             double rl = RfAdvParseDouble(MatchRlBox != null ? MatchRlBox.Text : "18", 18.0);
+            double xl = RfAdvParseDouble(MatchXlBox != null ? MatchXlBox.Text : "-24", -24.0);
             double fGhz = RfAdvParseDouble(MatchFreqMhzBox != null ? MatchFreqMhzBox.Text : "915", 915.0) * 1e-3;
+            double w0 = 2.0 * System.Math.PI * fGhz * 1e9;
+            string cancel = System.Math.Abs(xl) < 1e-9 ? "" : (xl < 0 ? string.Format(System.Globalization.CultureInfo.InvariantCulture, "Series L = {0:F2} nH cancels X_L, then ", -xl / w0 * 1e9) : string.Format(System.Globalization.CultureInfo.InvariantCulture, "Series C = {0:F2} pF cancels X_L, then ", 1e12 / (w0 * xl)));
             MultiSectionFiniteQMatchResult res = RfPhaseY2SubLabsEngine.ComputeMultiSectionMatchWithFiniteQY2(z0, rl, Math.Max(0.1, fGhz), 45.0);
             if (MatchSweepChart != null)
             {
@@ -1945,7 +1948,7 @@ namespace Enf.OcsFFT.App.Views
                 MatchSweepChart.ZoomExtents();
             }
             if (MatchReadoutBox != null)
-                MatchReadoutBox.Text = res.Summary;
+                MatchReadoutBox.Text = cancel + res.Summary;
         }
 
         private void OnRunRfTab3Y2Std(object sender, RoutedEventArgs e)
@@ -2242,6 +2245,9 @@ namespace Enf.OcsFFT.App.Views
             double z0 = RfAdvParseDouble(MatchZ0Box != null ? MatchZ0Box.Text : "50", 50.0);
             double rl = RfAdvParseDouble(MatchRlBox != null ? MatchRlBox.Text : "18", 18.0);
             double xl = RfAdvParseDouble(MatchXlBox != null ? MatchXlBox.Text : "-24", -24.0);
+            double fGhz = RfAdvParseDouble(MatchFreqMhzBox != null ? MatchFreqMhzBox.Text : "915", 915.0) * 1e-3;
+            double w0 = 2.0 * System.Math.PI * fGhz * 1e9;
+            string cancelAa = System.Math.Abs(xl) < 1e-9 ? "" : (xl < 0 ? string.Format(System.Globalization.CultureInfo.InvariantCulture, "Series L = {0:F2} nH cancels X_L, then ", -xl / w0 * 1e9) : string.Format(System.Globalization.CultureInfo.InvariantCulture, "Series C = {0:F2} pF cancels X_L, then ", 1e12 / (w0 * xl)));
             KlopfensteinAndSlottedGradeResult res = RfPhaseAA2FrontierEngine.RunKlopfensteinAndSlottedChallengeAa2(z0, Math.Max(10.0, rl), 0.08, rl, xl);
             if (MatchSweepChart != null)
             {
@@ -2250,7 +2256,7 @@ namespace Enf.OcsFFT.App.Views
                 MatchSweepChart.SetParametricData(1, res.NormFreqBetaL, res.ExponentialGammaDb);
                 MatchSweepChart.ZoomExtents();
             }
-            if (MatchReadoutBox != null) MatchReadoutBox.Text = res.Summary;
+            if (MatchReadoutBox != null) MatchReadoutBox.Text = cancelAa + res.Summary;
         }
 
         private void OnToggleTab3DragSmith(object sender, RoutedEventArgs e)
