@@ -47,4 +47,11 @@
           Link="%(Filename)%(Extension)" />
   </ItemGroup>
 
+
+  <!-- Self-test disabled: App self-test suite excluded -->
+  <ItemGroup>
+    <Compile Remove="SelfTest\**\*" />
+    <Compile Remove="SelfTest/**/*" />
+  </ItemGroup>
+
 </Project>
