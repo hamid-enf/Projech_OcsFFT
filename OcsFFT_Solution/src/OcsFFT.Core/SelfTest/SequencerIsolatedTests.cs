@@ -1,9 +1,9 @@
-// R122.8G — Test Sequencer isolated full battery (no full self-test)
+﻿// R122.8G — Test Sequencer isolated full battery (no full self-test)
 // Every op, every knob, 8G-aware, runs alone via SectionFilter="Sequencer"
 using System;
 using Enf.OcsFFT.Core.Automation;
 
-namespace Enf.OcsFFT.Core.SelfTestHost
+namespace Enf.OcsFFT.Core
 {
     public static class SequencerIsolatedTests
     {

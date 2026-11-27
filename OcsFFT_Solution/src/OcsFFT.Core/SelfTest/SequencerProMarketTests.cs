@@ -1,8 +1,8 @@
-// R120.PRO.TEST — 30 isolated sequencer pro tests (no full suite)
+﻿// R120.PRO.TEST — 30 isolated sequencer pro tests (no full suite)
 using System;
 using Enf.OcsFFT.Core.Automation;
 
-namespace Enf.OcsFFT.Core.SelfTestHost
+namespace Enf.OcsFFT.Core
 {
     public static class SequencerProMarketTests
     {
