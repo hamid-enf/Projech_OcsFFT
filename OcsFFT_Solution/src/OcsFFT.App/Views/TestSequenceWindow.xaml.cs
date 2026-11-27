@@ -203,14 +203,14 @@ steps:
                 {
                     RunButton.IsEnabled = false;
                     _lastReport = await Task.Run(delegate
-                        { return sequence.Run(wire); });
+                        { try { TestSequenceProMarket.ValidateProYaml(Editor.Text); } catch {} return TestSequenceProMarket.RunPro(sequence, wire); });
                 }
                 else
                 {
                     while (true)
                     {
                         SequenceReport one = await Task.Run(delegate
-                            { return sequence.Run(wire); });
+                            { return TestSequenceProMarket.RunPro(sequence, wire); });
                         _lastReport = one;
                         RenderResults(one);
                         bool stopped = campaign.Record(one.Passed);

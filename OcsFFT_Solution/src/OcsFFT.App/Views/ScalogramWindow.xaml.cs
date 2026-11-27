@@ -149,8 +149,11 @@ namespace Enf.OcsFFT.App.Views
                 string note8G = "";
                 try
                 {
-                    // 8G smart: direct if <=250k else decimated preview
-                    if (run.LongLength > PreviewSamples) result = Cwt8GAnalyzer.AnalyzeSmart(run, fsRun, oct, voc, out note8G);
+                    // PRO market: Morlet/Paul/DOG selectable, else 8G smart
+                    WaveletKind kind = WaveletKind.Morlet;
+                    try { var wc = this.FindName("WaveletCombo") as System.Windows.Controls.ComboBox; if (wc != null && wc.SelectedIndex==1) kind = WaveletKind.Paul; else if (wc != null && wc.SelectedIndex==2) kind = WaveletKind.Dog2; } catch {}
+                    if (kind != WaveletKind.Morlet) { var pro = CwtProMarketAnalyzer.AnalyzePro(run, fsRun, oct, voc, kind); result = pro; note8G = "PRO " + kind.ToString(); }
+                    else if (run.LongLength > PreviewSamples) result = Cwt8GAnalyzer.AnalyzeSmart(run, fsRun, oct, voc, out note8G);
                     else result = CwtAnalysis.Analyze(run, fsRun, oct, voc);
                 }
                 catch (Exception ex)

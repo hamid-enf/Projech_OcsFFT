@@ -750,6 +750,18 @@ namespace Enf.OcsFFT.App.Views
                                  : "IEEE 802.3 / ITU-T G.8251 audit run on the PHYSICAL BOARD against the measured eye; recorded to the lab notebook.";
         }
 
+        private void OnRunMarketAudit(object sender, RoutedEventArgs e)
+        {
+            if (!RequireMeasured("the market audit")) return;
+            string market = "OIF CEI-56G";
+            // try to read market from a combo if exists, else default
+            try { var c = this.FindName("MarketCombo") as System.Windows.Controls.ComboBox; if (c != null && c.SelectedItem != null) market = c.SelectedItem.ToString(); } catch {}
+            string audit = JitterProMarketAnalyzer.AuditAgainstMarket(_lastEye, _lastTie, _lastDualDirac, _lastBitRateHz, market);
+            StatsText.Text = audit + "\r\n\r\n" + StatsText.Text;
+            HintText.Text = "Market audit (" + market + ") done — OIF/IEEE masks, RJ/DJ/TJ vs limits.";
+            PaintProvenance("market " + market + " on " + _lastBuildSummary);
+        }
+
         private void OnRunEyeAc2DualDirac(object sender, RoutedEventArgs e)
         {
             if (!RequireMeasured("the Dual-Dirac decomposition")) return;
