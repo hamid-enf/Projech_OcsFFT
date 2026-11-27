@@ -65,7 +65,8 @@ namespace Enf.OcsFFT.Core
             "Signal Lab", "Oscilloscope", "FFT & spectrum",
             "Logic analyzer & decoders", "CAN bus", "Power & machines",
             "Audio & acoustics", "RF, modulation & FRA", "Automation",
-            "Console & serial", "Capture & session", "Platform & system"
+            "Console & serial", "Capture & session", "Platform & system",
+            "Sequencer"
         };
 
         private static string _area = "";
@@ -387,6 +388,9 @@ namespace Enf.OcsFFT.Core
             RunCase("The expect-macros - captured responses as named values (C3/E4.7)", ExpectMacroTests.Run);
             RunCase("The run-until campaign engine (R206)", RunUntilTests.Run);
             RunCase("The mask run-until campaign (R207)", MaskRunCampaignTests.Run);
+            RunCase("Sequencer/isolated 8G full (no full suite)", SequencerIsolatedTests.Run);
+            Area("Sequencer");
+            RunCase("Sequencer/isolated battery (standalone)", SequencerIsolatedTests.Run);
             Area("Console & serial");
             RunCase("Codec", CodecTests.Run);
             RunCase("Send history", HistoryTests.Run);

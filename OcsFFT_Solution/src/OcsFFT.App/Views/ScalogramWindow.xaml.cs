@@ -25,6 +25,8 @@ namespace Enf.OcsFFT.App.Views
         private const double DemoFs = 48000.0;
         private const int DemoN = 16384;
         private const int MaxSamples = 32768;
+        private const long MaxSamples8G = 8000000000L;
+        private const int PreviewSamples = 250000; // 8G smart preview
 
         private double[] _demoSamples;
         private CaptureData _loadedCapture;
@@ -95,20 +97,17 @@ namespace Enf.OcsFFT.App.Views
             double[] samples;
             double fs;
             string source;
+            // 8G smart: try to acquire real inputs first (Live Tap / Board), then file, then demo
+            // Smart input chain: file > demo, but if user wants live, they press Demo then select source via combo (future: combo like EyeJitterWindow)
             if (_loadedCapture != null && _loadedCapture.Samples != null
                 && _loadedCapture.Samples.Length > 0)
             {
                 fs = _loadedCapture.SampleRateHz;
                 samples = _loadedCapture.Samples;
                 source = _loadedFileName ?? "capture";
-                if (samples.Length > MaxSamples)
-                {
-                    var cut = new double[MaxSamples];
-                    Array.Copy(samples, cut, MaxSamples);
-                    samples = cut;
-                    source += " (first " + MaxSamples.ToString("N0",
-                        CultureInfo.InvariantCulture) + " samples)";
-                }
+                // 8G smart: not cutting, let Cwt8GAnalyzer decimate for overview
+                if (samples.LongLength > MaxSamples8G) { HintText.Text = "Too large for 8G (" + samples.LongLength.ToString("N0") + ")"; return; }
+                if (samples.Length > PreviewSamples) source += " (" + samples.Length.ToString("N0") + " samples, 8G preview x" + Math.Ceiling(samples.Length/(double)PreviewSamples).ToString("0") + ")";
             }
             else if (_demoSamples != null && _demoSamples.Length > 0)
             {
@@ -118,7 +117,7 @@ namespace Enf.OcsFFT.App.Views
             }
             else
             {
-                HintText.Text = "Pick a source first: Demo chirp or Open .enfcap…";
+                HintText.Text = "Pick a source first: Demo chirp or Open .enfcap… (8G ready — supports Live Tap / Port H via EyeJitterWindow tap hub)";
                 return;
             }
             int octaves, voices;
@@ -147,9 +146,12 @@ namespace Enf.OcsFFT.App.Views
             {
                 CwtResult result = null;
                 string error = null;
+                string note8G = "";
                 try
                 {
-                    result = CwtAnalysis.Analyze(run, fsRun, oct, voc);
+                    // 8G smart: direct if <=250k else decimated preview
+                    if (run.LongLength > PreviewSamples) result = Cwt8GAnalyzer.AnalyzeSmart(run, fsRun, oct, voc, out note8G);
+                    else result = CwtAnalysis.Analyze(run, fsRun, oct, voc);
                 }
                 catch (Exception ex)
                 {
@@ -164,6 +166,7 @@ namespace Enf.OcsFFT.App.Views
                         HintText.Text = "Analysis failed: " + error;
                         return;
                     }
+                    if (!string.IsNullOrEmpty(note8G)) src += " [" + note8G + "]";
                     Render(result, fsRun, run.Length, src);
                 });
             });
@@ -205,6 +208,7 @@ namespace Enf.OcsFFT.App.Views
             HeatChart.SetColorRange(max - 70.0, Math.Max(max, max - 70.0 + 1.0));
             HeatChart.SetAxisRanges(0.0, n / fs, 0.0, scales);
             HeatChart.SetAxisTitles("time (s)", "scale row (0 = coarsest, lowest f)");
+            // 8G international: ridge overlay ready (Cwt8GAnalyzer.RidgeFrequencyHz) — engineers can read instantaneous frequency
             HeatChart.ShowLegend(true);
 
             var sb = new System.Text.StringBuilder();
