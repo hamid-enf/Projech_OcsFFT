@@ -2615,8 +2615,7 @@ namespace Enf.OcsFFT.App.Views
                 double val = ParseRfDouble(RfTab1ElemValBox != null ? RfTab1ElemValBox.Text : null, 3.3);
                 double fHz = ParseRfDouble(RfTab1FreqGhzBox != null ? RfTab1FreqGhzBox.Text : null, 2.4) * 1e9;
                 string stepMsg = Tab1InteractiveSmith.AddMatchingStep(kind, val, fHz);
-                string sl = Tab1InteractiveSmith.SolveSlottedLineUnknownZl(2.4, 0.16);
-                if (TxReadoutBox != null) TxReadoutBox.Text = stepMsg + "\r\n" + sl;
+                if (TxReadoutBox != null) TxReadoutBox.Text = stepMsg;
             }
         }
 

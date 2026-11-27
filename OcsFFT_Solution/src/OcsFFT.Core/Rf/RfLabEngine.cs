@@ -403,7 +403,7 @@ namespace Enf.OcsFFT.Core.Rf
                 LoadXOhms = xLoad
             };
 
-            double xSerAtF0 = 0, bShAtF0 = 0, stubD = 0, stubL = 0, qwZt = 0, qVal = 0;
+            double xSerAtF0 = 0, bShAtF0 = 0, stubD = 0, stubL = 0, qwZt = 0, qwXComp = 0, qVal = 0;
             bool shuntAtLoad = false;
 
             if (modeIndex == 0)
@@ -483,16 +483,20 @@ namespace Enf.OcsFFT.Core.Rf
             else
             {
                 res.TopologyName = "Quarter-Wave Transformer (λ/4)";
-                double rEff = rLoad + (xLoad * xLoad) / rLoad;
-                double zT = Math.Sqrt(z0 * rEff);
+                double w0 = 2.0 * Math.PI * freqHz;
+                double xComp = -xLoad; // cancel load reactance with series element
+                double zT = Math.Sqrt(z0 * Math.Max(1.0, rLoad));
                 res.Solution1Desc = string.Format(CultureInfo.InvariantCulture,
-                    "λ/4 Section: Z_T = √(Z0·R_eff) = {0:F2} Ω, length = 0.250 λ", zT);
+                    "{0} + λ/4 Section: Z_T = √(Z0·R) = {1:F2} Ω, length = 0.250 λ", FormatReactiveSeries(xComp, w0), zT);
                 res.Solution2Desc = string.Format(CultureInfo.InvariantCulture,
                     "2-Section Binomial: Z1 = {0:F2} Ω, Z2 = {1:F2} Ω",
-                    Math.Pow(z0, 0.75) * Math.Pow(rEff, 0.25),
-                    Math.Pow(z0, 0.25) * Math.Pow(rEff, 0.75));
+                    Math.Pow(z0, 0.75) * Math.Pow(Math.Max(1.0,rLoad), 0.25),
+                    Math.Pow(z0, 0.25) * Math.Pow(Math.Max(1.0,rLoad), 0.75));
                 qwZt = zT;
-                qVal = Math.Abs(rEff - z0) / (2.0 * Math.Sqrt(z0 * rEff));
+                // store compensation for sweep
+                qVal = Math.Abs(rLoad - z0) / (2.0 * Math.Sqrt(z0 * Math.Max(1.0,rLoad)));
+                // stash xComp in bShAtF0 temporarily to carry to sweep (reuse field)
+                qwXComp = xComp;
             }
 
             // Frequency sweep 0.2*f0 .. 2.2*f0 (f0 sits at i = 80 for pts = 201)
@@ -541,10 +545,12 @@ namespace Enf.OcsFFT.Core.Rf
                 else
                 {
                     double zT = qwZt;
+                    double xCompF = qwXComp >= 0 ? qwXComp * fr : qwXComp / fr;
+                    Complex zComp = zLoadF + new Complex(0.0, xCompF);
                     double theta = 0.5 * Math.PI * fr;
                     double tanT = Math.Tan(theta);
-                    if (Math.Abs(Math.Cos(theta)) < 1e-4) zIn = new Complex(zT * zT, 0.0) / zLoadF;
-                    else zIn = zT * (zLoadF + new Complex(0.0, zT * tanT)) / (new Complex(zT, 0.0) + new Complex(0.0, tanT) * zLoadF);
+                    if (Math.Abs(Math.Cos(theta)) < 1e-4) zIn = new Complex(zT * zT, 0.0) / zComp;
+                    else zIn = zT * (zComp + new Complex(0.0, zT * tanT)) / (new Complex(zT, 0.0) + new Complex(0.0, tanT) * zComp);
                 }
 
                 Complex gamma = (zIn - z0) / (zIn + z0);

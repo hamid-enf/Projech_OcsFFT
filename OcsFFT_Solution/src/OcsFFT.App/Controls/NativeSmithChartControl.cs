@@ -334,7 +334,7 @@ namespace Enf.OcsFFT.App.Controls
         {
             double s = Math.Max(1.0, vswr);
             double gammaMag = (s - 1.0) / (s + 1.0);
-            double phi = Math.PI - 4.0 * Math.PI * dMinOverLambda;
+            double phi = 4.0 * Math.PI * dMinOverLambda - Math.PI;
             Complex g = Complex.FromPolarCoordinates(gammaMag, phi);
             Complex z = _z0 * (Complex.One + g) / (Complex.One - g);
             _gamma = g;
