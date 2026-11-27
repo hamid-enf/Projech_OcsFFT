@@ -15,7 +15,7 @@
     <!-- R24 M11: Tiered warmup disabled so first second matches steady state; ReadyToRun for hot path -->
     <TieredPGO>false</TieredPGO>
     <TieredCompilationQuickJitForLoops>false</TieredCompilationQuickJitForLoops>
-    <PublishReadyToRun>true</PublishReadyToRun>
+    <PublishReadyToRun>false</PublishReadyToRun>
     <Company>ENF</Company>
     <Product>ENF Instrument Studio</Product>
     <Copyright>Copyright © ENF 2026</Copyright>

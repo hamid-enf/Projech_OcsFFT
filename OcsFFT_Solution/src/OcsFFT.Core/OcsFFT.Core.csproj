@@ -14,7 +14,7 @@
     <!-- R24 M11: steady-state from first second; disable tiered warmup on hot kernels -->
     <TieredPGO>false</TieredPGO>
     <TieredCompilationQuickJitForLoops>false</TieredCompilationQuickJitForLoops>
-    <PublishReadyToRun>true</PublishReadyToRun>
+    <PublishReadyToRun>false</PublishReadyToRun>
     <Company>ENF</Company>
     <Product>ENF Instrument Studio</Product>
     <Copyright>Copyright © ENF 2026</Copyright>
