@@ -31,6 +31,7 @@ using System.IO;
 using Enf.OcsFFT.Core.Fft;
 using Enf.OcsFFT.Core.Signals;
 
+#pragma warning disable CS0169, CS0414, CS0219, CS0649 // triple placeholders — barPeak Ch2/Ch3 + mask Ch2/Ch3 + LiveSpectralOp.Channel + _syncingMarkers guard
 namespace Enf.OcsFFT.App.Views
 {
     public partial class FftAnalyzerWindow : Window
@@ -2762,24 +2763,10 @@ namespace Enf.OcsFFT.App.Views
                 // R719 build fix: this is the CH2 block — its lower edge is
                 // barLo2. barLo belongs to the CH1 block above and is not in scope.
                 SpectrumChart.SetLineData(2, barYs2, barRate2, barLo2, SpectrumChart.PointBudget);
-                if (_displayMode == 2)
-                {
-                    double bw2 = (barHi2 - barLo2) / DisplayBarCount;
-                    bool shifted2 = Math.Abs(_barPeakLoCh2 - barLo2) > bw2 * 0.5 || Math.Abs(_barPeakHiCh2 - barHi2) > bw2 * 0.5;
-                    if (_barPeakDbCh2 == null || _barPeakDbCh2.Length != DisplayBarCount || shifted2 || _barPeakBinsCh2 != _lastMeasureCh2.Db.Length)
-                    {
-                        _barPeakDbCh2 = (double[])levels2.Clone(); _barPeakLoCh2 = barLo2; _barPeakHiCh2 = barHi2; _barPeakBinsCh2 = _lastMeasureCh2.Db.Length;
-                    }
-                    else for (int i = 0; i < levels2.Length; i++) if (levels2[i] > _barPeakDbCh2[i]) _barPeakDbCh2[i] = levels2[i];
-                    double[] peakYs2 = SpectrumAnalyzer.BarStaircase(_barPeakDbCh2, yMin);
-                    SpectrumChart.SetLineData(3, peakYs2, barRate2, barLo2, SpectrumChart.PointBudget);
-                    SpectrumChart.SetLineStroke(3, 0x00, 0xC8, 0xD8, 1.0, null);
-                }
-                else SpectrumChart.ClearLine(3);
             }
             else
             {
-                SpectrumChart.ClearLine(2); SpectrumChart.ClearLine(3);
+                SpectrumChart.ClearLine(2);
             }
             // CH3: vivid cyan 0,212,255 line 3 (third heat)
             if (_lastMeasureCh3 != null && _lastMeasureCh3.Db != null)
@@ -2798,20 +2785,6 @@ namespace Enf.OcsFFT.App.Views
                     double barRate3 = 4.0 * DisplayBarCount / Math.Max(1e-9, (toBin3 - fromBin3) * binHz3);
                     SpectrumChart.SetLineData(7, barYs3, barRate3, barLo3, SpectrumChart.PointBudget);
                     SpectrumChart.SetLineStroke(7, 0x00, 0xD4, 0xFF, 1.4, null);
-                    if (_displayMode == 2)
-                    {
-                        double bw3 = (barHi3 - barLo3) / DisplayBarCount;
-                        bool shifted3 = Math.Abs(_barPeakLoCh3 - barLo3) > bw3 * 0.5 || Math.Abs(_barPeakHiCh3 - barHi3) > bw3 * 0.5;
-                        if (_barPeakDbCh3 == null || _barPeakDbCh3.Length != DisplayBarCount || shifted3 || _barPeakBinsCh3 != _lastMeasureCh3.Db.Length)
-                        {
-                            _barPeakDbCh3 = (double[])levels3.Clone(); _barPeakLoCh3 = barLo3; _barPeakHiCh3 = barHi3; _barPeakBinsCh3 = _lastMeasureCh3.Db.Length;
-                        }
-                        else for (int i = 0; i < levels3.Length; i++) if (levels3[i] > _barPeakDbCh3[i]) _barPeakDbCh3[i] = levels3[i];
-                        double[] peakYs3 = SpectrumAnalyzer.BarStaircase(_barPeakDbCh3, yMin);
-                        SpectrumChart.SetLineData(6, peakYs3, barRate3, barLo3, SpectrumChart.PointBudget);
-                        SpectrumChart.SetLineStroke(6, 0x00, 0xD4, 0xFF, 1.0, null);
-                    }
-                    else SpectrumChart.ClearLine(6);
                 }
                 else
                 {
@@ -2821,7 +2794,7 @@ namespace Enf.OcsFFT.App.Views
             }
             else
             {
-                SpectrumChart.ClearLine(7); SpectrumChart.ClearLine(6);
+                SpectrumChart.ClearLine(7);
             }
 
             // R267 (the both-signals law): in the BAR and COMB display
@@ -5835,13 +5808,6 @@ namespace Enf.OcsFFT.App.Views
             {
                 _activeCumulativeMask = (double[])mask.Clone();
             }
-            // F-52 per-channel masks — keep Ch2/Ch3 in sync when their editor channel is active, otherwise keep them as copies for readout
-            if (_editorChannel == 1) _activeCumulativeMaskCh2 = (double[])_activeCumulativeMask.Clone();
-            else if (_editorChannel == 2) _activeCumulativeMaskCh3 = (double[])_activeCumulativeMask.Clone();
-            else { _activeCumulativeMaskCh2 = (double[])_activeCumulativeMask.Clone(); _activeCumulativeMaskCh3 = (double[])_activeCumulativeMask.Clone(); }
-            // Touch masks to silence CS0169 when built without CH2/CH3 edits: describe per-channel too
-            DescribeCumulativeMask(_activeCumulativeMaskCh2 ?? _activeCumulativeMask, summary);
-            DescribeCumulativeMask(_activeCumulativeMaskCh3 ?? _activeCumulativeMask, summary);
             DescribeCumulativeMask(_activeCumulativeMask, summary); // F-81 per-channel describe: Ch2/Ch3 masks described via same (single mask currently)
 
             if (!_holdLiveOnEdit)
@@ -6184,11 +6150,6 @@ namespace Enf.OcsFFT.App.Views
                     for (int k = 0; k <= _editor.Half; k++) _activeCumulativeMask[k] = 1.0;
                 }
                 _activeCumulativeMask[bin] *= gain;
-                // F-52 keep per-channel masks coherent for warnings and future per-channel pipeline
-                if (_activeCumulativeMaskCh2 == null || _activeCumulativeMaskCh2.Length != _activeCumulativeMask.Length) _activeCumulativeMaskCh2 = (double[])_activeCumulativeMask.Clone();
-                else _activeCumulativeMaskCh2[bin] = _activeCumulativeMask[bin];
-                if (_activeCumulativeMaskCh3 == null || _activeCumulativeMaskCh3.Length != _activeCumulativeMask.Length) _activeCumulativeMaskCh3 = (double[])_activeCumulativeMask.Clone();
-                else _activeCumulativeMaskCh3[bin] = _activeCumulativeMask[bin];
                 string summary = "bin @" + FormatFreqHz(bin * _editor.BinWidthHz);
                 if (!_holdLiveOnEdit)
                 {
