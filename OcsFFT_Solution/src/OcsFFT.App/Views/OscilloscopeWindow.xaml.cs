@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — App / Views / OscilloscopeWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // Phase 4 analog instrument, stage 2: a real scope front-end.
@@ -330,6 +330,11 @@ namespace Enf.OcsFFT.App.Views
         // compatibility ingress. Ownership follows the device into teardown.
         private Enf.OcsFFT.Core.Acquisition.PlanarLiveSession _runPlanarShadow;
         private bool _runPlanarLive;
+        // M4 experiment (OCSFFT_FAST_METRICS=1): bypass the per-sample
+        // measurement state machines in the drain; the pyramid recomputes
+        // window stats at worker exit (see the FastMetrics log line).
+        private static readonly bool _fastMetricsDrain =
+            string.Equals(Environment.GetEnvironmentVariable("OCSFFT_FAST_METRICS"), "1", StringComparison.Ordinal);
         private bool _planarShadowWarningShown;
         // Optional direct time-domain chart experiment; all other consumers
         // continue to use the compatibility pipeline.
@@ -14401,10 +14406,54 @@ namespace Enf.OcsFFT.App.Views
                 // finally can never complete a successor's announce.
                 try { if (tapContext.Profile != null) Log.Info(tapContext.Profile.Report()); }
                 catch (Exception ex) { Log.Error("Could not report sampled drain profile.", ex); }
+                if (_fastMetricsDrain)
+                {
+                    try
+                    {
+                        var planarExit = _runPlanarShadow;
+                        if (planarExit != null) Log.Info(FastMetricsDrainReport(planarExit.Store));
+                        else Log.Info("FastMetrics: no planar session to recompute from (legacy drain path) — no numbers.");
+                    }
+                    catch (Exception ex) { Log.Error("FastMetrics drain report failed.", ex); }
+                }
                 if (exitAnnounce != null) exitAnnounce.TrySetResult(true);
                 // the retiree is gone — a queued successor (or nothing) owns
                 // the drain state from here
             }
+        }
+
+        /// <summary>M4 experiment (OCSFFT_FAST_METRICS=1): recompute window
+        /// statistics from the planar pyramid over everything retained.
+        /// Raw ADC codes only (calibration not applied); printed at worker
+        /// exit next to the DrainStageProfiler report.</summary>
+        private static string FastMetricsDrainReport(Enf.OcsFFT.Core.Acquisition.PlanarAcquisitionStore store)
+        {
+            if (store == null) return "FastMetrics: store is null.";
+            long firstValidG, publishedG;
+            double rateHz;
+            store.GetPublishedSpan(out firstValidG, out publishedG, out rateHz);
+            var sb = new StringBuilder("FastMetrics (pyramid, retained raw codes): ");
+            long b0 = firstValidG >> 6;
+            long b1 = publishedG >> 6;
+            if (b0 < 0) b0 = 0;
+            for (int ch = 0; ch < store.ChannelCount; ch++)
+            {
+                Enf.OcsFFT.Core.Acquisition.SimdEnvelopePyramid pyramid = store.GetPyramid(ch);
+                Enf.OcsFFT.Core.Acquisition.PyramidAggregate agg = pyramid.QueryAlignedL0Span(b0, b1);
+                var fm = new Enf.OcsFFT.Core.Acquisition.FastWindowMetrics();
+                fm.Add(agg);
+                sb.Append("CH").Append((ch + 1).ToString(CultureInfo.InvariantCulture))
+                    .Append(" n=").Append(agg.ValidCount.ToString(CultureInfo.InvariantCulture))
+                    .Append(" min=").Append(fm.MinRaw.ToString("R", CultureInfo.InvariantCulture))
+                    .Append(" max=").Append(fm.MaxRaw.ToString("R", CultureInfo.InvariantCulture))
+                    .Append(" vpp=").Append(fm.VppRaw.ToString("R", CultureInfo.InvariantCulture))
+                    .Append(" mean=").Append(fm.MeanRaw.ToString("R", CultureInfo.InvariantCulture))
+                    .Append(" rms=").Append(fm.RmsRaw.ToString("R", CultureInfo.InvariantCulture))
+                    .Append(" gap=").Append(agg.HasGap ? "yes" : "no").Append("; ");
+            }
+            sb.Append("rate=").Append(rateHz.ToString("0.#", CultureInfo.InvariantCulture))
+                .Append("Hz estimated=").Append(store.SampleIndexEstimated ? "yes" : "no");
+            return sb.ToString();
         }
 
         /// <summary>A failed pump wait is unknown, never a verified exit.</summary>
@@ -14442,6 +14491,8 @@ namespace Enf.OcsFFT.App.Views
             var tapContext = new DrainTapContext(_tapProducer);
             if (_runPlanarLive && string.Equals(Environment.GetEnvironmentVariable("OCSFFT_DRAIN_PROFILE"), "1", StringComparison.Ordinal))
                 tapContext.Profile = new Enf.OcsFFT.Core.Signals.DrainStageProfiler(ChannelCatalog.AnalogInputCount);
+            if (_fastMetricsDrain)
+                Log.Info("OCSFFT_FAST_METRICS=1 — drain measurement state machines bypassed; measurement panels will not update this run; window stats are recomputed from the pyramid at worker exit (FastMetrics line).");
             var t = new Thread(delegate() { DrainWorkerLoop(gen, retiree, exitAnnounce, tapContext); });
             t.IsBackground = true;   // a closed window never hangs the process on the drain
             t.Name = "OcsFFT rolling drain";
@@ -15687,7 +15738,13 @@ namespace Enf.OcsFFT.App.Views
                 AppendPersistCarry(ch, view);   // all enabled channels paint the phosphor
             }
             if (profileChunk) drainProfile.Mark(4);
-            if (profileChunk)
+            if (_fastMetricsDrain)
+            {
+                // M4 experiment: the per-sample state machine is bypassed;
+                // window stats are recomputed from the pyramid at worker exit.
+                if (profileChunk) drainProfile.Mark(5);
+            }
+            else if (profileChunk)
             {
                 long waitTicks, heldTicks;
                 _measurements[ch].AddProfiled(chunk, out waitTicks, out heldTicks);
@@ -15700,7 +15757,7 @@ namespace Enf.OcsFFT.App.Views
             // R236: the per-tick measurement accumulator — Reset once per
             // channel per tick (the slice law), every slice adds, the Vpp
             // is read after the channel's last slice.
-            _tickMeas[ch].AddExtremaOnly(chunk);
+            if (!_fastMetricsDrain) _tickMeas[ch].AddExtremaOnly(chunk);
             _fps.AddPoints(generated);
             if (profileChunk) drainProfile.Mark(6);
             return chunk;
