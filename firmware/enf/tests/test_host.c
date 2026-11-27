@@ -778,6 +778,9 @@ static void sp_feed(SParse *s, const uint8_t *d, uint16_t len)
     if (flags & 1) {
         off = 20;
     }
+    if (flags & 0x0020u) {
+        off = (uint16_t)(off + 8u);
+    }
     if (sid >= 1) {
         if (sid < 8) {
             if (s->sid_seen[sid] && dseq != s->last_ses_dseq[sid] + 1) {
@@ -883,10 +886,10 @@ static int oracle_xfer_contents(uint8_t mode, uint16_t k, uint8_t mask, uint32_t
         const uint8_t *d = dg_store[di];
         uint16_t off;
         uint32_t start;
-        if (dg_len[di] < 20u || d[5] != dev.sid || (d[6] & 1u) == 0u) continue;
+        if (dg_len[di] < 28u || d[5] != dev.sid || (d[6] & 1u) == 0u) continue;
         /* The fixture starts at t0=0 and the rate is exactly 1 MHz. */
         start = read_u32_le_test(d + 12);
-        off = 20u;
+        off = 28u;   /* 12 base + 8 timestamp + 8 sample index */
         while ((uint32_t)off + 3u <= dg_len[di]) {
             uint8_t ch = d[off];
             uint16_t len = (uint16_t)((uint16_t)d[off + 1u] | ((uint16_t)d[off + 2u] << 8));
@@ -1837,14 +1840,15 @@ static void xfer_live_progress_regressions(void)
               dev.produced == 16u && dev.pack_pos == 16u && dev.dropped == 16u && dev.dma_overruns == 3u);
         eng_w = 2064u; ENF_Poll(&dev);
         for (j = 0; j < dg_count; j++) {
-            if (dg_len[j] >= 27u && dg_store[j][5] == dev.sid && dg_store[j][20] == 0u) { first_data = j; break; }
+            if (dg_len[j] >= 35u && dg_store[j][5] == dev.sid
+                && (dg_store[j][6] & 0x21u) == 0x21u && dg_store[j][28] == 0u) { first_data = j; break; }
         }
         if (first_data >= 0) {
             const uint8_t *d = dg_store[first_data];
             first_time = (uint32_t)d[12] | ((uint32_t)d[13] << 8)
                        | ((uint32_t)d[14] << 16) | ((uint32_t)d[15] << 24);
-            first_min = (int16_t)((uint16_t)d[23] | ((uint16_t)d[24] << 8));
-            first_max = (int16_t)((uint16_t)d[25] | ((uint16_t)d[26] << 8));
+            first_min = (int16_t)((uint16_t)d[31] | ((uint16_t)d[32] << 8));
+            first_max = (int16_t)((uint16_t)d[33] | ((uint16_t)d[34] << 8));
         }
         check("xfer: first post-loss MINMAX window starts on the original K grid",
               first_data >= 0 && first_time == 16u && first_min == 48 && first_max == 93
@@ -3832,11 +3836,11 @@ static void r662_afw05_budget_tests(void)
                                             (uint64_t)ENF_POLL_BATCH_MAX);
         uint64_t avg1 = ENF_StreamWireBytes(1u, ENF_TM_AVG, 64u,
                                             (uint64_t)ENF_POLL_BATCH_MAX);
-        check("R662 A-FW-05: one poll batch costs 12549 B of wire as 3-ch RAW "
-              "and 87 B as 1-ch AVG K=64 - the same 2048 grid samples spread "
-              "144x in wire time, so ENF_POLL_BATCH_MAX is a time budget "
+        check("R662 A-FW-05: one poll batch costs 12621 B of wire as 3-ch RAW "
+              "and 95 B as 1-ch AVG K=64 - the same 2048 grid samples spread "
+              "132x in wire time, so ENF_POLL_BATCH_MAX is a time budget "
               "written as a sample count",
-              raw3 == 12549ull && avg1 == 87ull && raw3 / avg1 == 144ull);
+              raw3 == 12621ull && avg1 == 95ull && raw3 / avg1 == 132ull);
     }
 
     /* ---- 5. NO ZERO-LOSS CLAIM ------------------------------------- */
@@ -4307,9 +4311,10 @@ static void r661_b3_aggregate_bench(void)
           "because each channel adds its own chunk header to every "
           "datagram - it is not the constant the estimate assumed",
           overhead_1ch > 0u && overhead_3ch > overhead_1ch);
-    check("R661 B3: and the three-channel RAW overhead is 261 bytes per "
-          "2048 grid samples, which is 2.1 percent - measured, not "
-          "assumed", overhead_3ch == 261u);
+    check("R661 B3: and the three-channel RAW overhead is 333 bytes per "
+          "2048 grid samples, which is 2.7 percent - measured, not "
+          "assumed (28-byte data header: 12 base + 8 timestamp + 8 "
+          "sample index)", overhead_3ch == 333u);
 
     /* ---- the estimate itself, finally checked ---------------------- */
     {
@@ -4318,16 +4323,17 @@ static void r661_b3_aggregate_bench(void)
         /* MEASURED, AND THE ESTIMATE WAS OPTIMISTIC. 5 MS/s of RAW
          * i16 is 10 000 000 payload bytes a second, which exactly
          * equals the budget - leaving nothing at all for headers. Once
-         * the real 23-bytes-per-datagram cost is counted it comes to
-         * 10 158 838 B/s and the rate does NOT fit. The package's
-         * "~5 MS/s" was arithmetic on the payload alone: 6907
-         * datagrams a second at 23 bytes of header each. */
+         * the real 31-bytes-per-datagram cost is counted (28-byte
+         * data header: 12 base + 8 timestamp + 8 sample index) it
+         * comes to 10 215 295 B/s and the rate does NOT fit. The
+         * package's "~5 MS/s" was arithmetic on the payload alone:
+         * 6945 datagrams a second at 31 bytes of header each. */
         check("R661 B3: the package's \"RAW 16-bit fits ~5 MS/s\" is "
               "REFUTED by measurement - counting the headers the "
-              "firmware really sends puts it 1.6 percent OVER the "
+              "firmware really sends puts it 2.2 percent OVER the "
               "budget, which is why it had to be measured",
               raw5 > (uint64_t)ENF_LINK_BUDGET_BPS
-              && raw5 == 10158861ull);
+              && raw5 == 10215295ull);
         check("R661 B3: but three channels at 2 MS/s do NOT fit, and the "
               "estimate never said so, because it ignored the "
               "per-channel overhead entirely",
@@ -4596,7 +4602,8 @@ static void udp_replay_bench(void)
     mock_now_us = 1000ull;
     ENF_Poll(&dev);
     for (i = 0; i < dg_count; i++) {
-        if (dg_store[i][5] == dev.sid && dg_len[i] > 20u && dg_store[i][20] < 3u) {
+        if (dg_store[i][5] == dev.sid && dg_len[i] > 28u && dg_store[i][28] < 3u
+            && (dg_store[i][6] & 0x21u) == 0x21u) {
             original_len = dg_len[i];
             memcpy(original, dg_store[i], original_len);
             dseq = (uint32_t)original[8] | ((uint32_t)original[9] << 8)
@@ -6526,7 +6533,7 @@ int main(void)
 
         o = ENF_PackWindow(ENF_TM_RAW, 4, v4, 16, out, sizeof(out));
         check("pack: RAW i16 == doc bytes",
-              o == 8 && bytes_eq(out, g_dgram_data_doc + 23, 8));
+              o == 8 && bytes_eq(out, g_dgram_data_doc + 31, 8));
 
         /* ---- R590: the 8-bit RAW packer owns the narrowing ----------
          * Until R590 the SOURCE pre-narrowed to [-128,127] and this
@@ -7061,12 +7068,13 @@ int main(void)
         {
             int found = 0;
             for (i = 0; i < dg_count && !found; i++) {
-                if (dg_store[i][5] == dev.sid && dg_len[i] > 27 &&
-                    dg_store[i][20] == 0) {
-                    int16_t s0 = (int16_t)((uint16_t)dg_store[i][23] |
-                                           ((uint16_t)dg_store[i][24] << 8));
-                    int16_t s1 = (int16_t)((uint16_t)dg_store[i][25] |
-                                           ((uint16_t)dg_store[i][26] << 8));
+                if (dg_store[i][5] == dev.sid && dg_len[i] > 35 &&
+                    (dg_store[i][6] & 0x21u) == 0x21u &&
+                    dg_store[i][28] == 0) {
+                    int16_t s0 = (int16_t)((uint16_t)dg_store[i][31] |
+                                           ((uint16_t)dg_store[i][32] << 8));
+                    int16_t s1 = (int16_t)((uint16_t)dg_store[i][33] |
+                                           ((uint16_t)dg_store[i][34] << 8));
                     found = (s0 == eng_sample_fn(0, 0, 16) &&
                              s1 == eng_sample_fn(0, 1, 16));
                 }
@@ -7146,12 +7154,12 @@ int main(void)
             for (i = 0; i < dg_count && !found3; i++) {
                 uint8_t chs = 0;
                 uint16_t off;
-                if (dg_store[i][5] != dev.sid || dg_len[i] <= 20 ||
-                    (dg_store[i][6] & 0x01u) == 0u) {
-                    continue;               /* not a tstamp data datagram */
+                if (dg_store[i][5] != dev.sid || dg_len[i] <= 27 ||
+                    (dg_store[i][6] & 0x21u) == 0u) {
+                    continue;               /* not a tstamp+sidx data datagram */
                 }
                 ok_vals = 1;
-                off = 20;
+                off = 28;
                 while (off + 3u <= dg_len[i] && dg_store[i][off] <= 0xFBu) {
                     uint8_t c = dg_store[i][off];
                     uint16_t ln = (uint16_t)(dg_store[i][off + 1] |
@@ -7528,8 +7536,8 @@ int main(void)
             ENF_Poll(&dev);
             for (i = base; i < dg_count; i++) {
                 const unsigned char *d = dg_store[i];
-                if (d[5] >= 1 && dg_len[i] >= 23 && d[20] <= 0xFB) {
-                    uint16_t n = (uint16_t)(d[21] | (d[22] << 8));
+                if (d[5] >= 1 && dg_len[i] >= 31 && (d[6] & 0x21u) == 0x21u && d[28] <= 0xFB) {
+                    uint16_t n = (uint16_t)(d[29] | (d[30] << 8));
                     data_dgs++;
                     packed += (uint32_t)(n / 2u);      /* I16 */
                 }
@@ -7546,7 +7554,7 @@ int main(void)
                 int more = 0;
                 for (i = base; i < dg_count; i++) {
                     const unsigned char *d = dg_store[i];
-                    if (d[5] >= 1 && dg_len[i] >= 23 && d[20] <= 0xFB) {
+                    if (d[5] >= 1 && dg_len[i] >= 31 && (d[6] & 0x21u) == 0x21u && d[28] <= 0xFB) {
                         more++;
                     }
                 }
@@ -10416,8 +10424,8 @@ int main(void)
         ENF_Poll(&dev);
         check("ch_select host: stream datagram carries only CH2 chunk (cid=1) and omits CH1/CH3",
               dg_count == 1
-              && dg_len[0] == 20u + 3u + 512u * 2u
-              && dg_store[0][20] == 1u);
+              && dg_len[0] == 28u + 3u + 512u * 2u
+              && dg_store[0][28] == 1u);
         feed_cmd(ENF_CMD_STOP, 12u, NULL, 0u);
 
         /* 2) CH1+CH2 (0x03): CMD_START forwards 0x03 and streams CH1+CH2 (no CH3) */
@@ -10434,9 +10442,9 @@ int main(void)
         ENF_Poll(&dev);
         check("ch_select host: 0x03 datagram contains exactly CH1 (cid=0) and CH2 (cid=1)",
               dg_count == 1
-              && dg_len[0] == 20u + 2u * (3u + 256u * 2u)
-              && dg_store[0][20] == 0u
-              && dg_store[0][20u + 3u + 256u * 2u] == 1u);
+              && dg_len[0] == 28u + 2u * (3u + 256u * 2u)
+              && dg_store[0][28] == 0u
+              && dg_store[0][28u + 3u + 256u * 2u] == 1u);
         feed_cmd(ENF_CMD_STOP, 15u, NULL, 0u);
 
         /* 3) Empty mask (0x00) refused before engine_start */
@@ -10464,8 +10472,8 @@ int main(void)
 
         check("8-bit RAW bps: 1 ch @ 6 MS/s fits 10 MB/s link budget",
               ENF_StreamAggregateBpsEx(1u, ENF_TM_RAW, 1u, 8u, 6000000u) < ENF_LINK_BUDGET_BPS);
-        check("8-bit RAW bps: 2 ch @ 4.9 MS/s fits 10 MB/s link budget",
-              ENF_StreamAggregateBpsEx(2u, ENF_TM_RAW, 1u, 8u, 4900000u) < ENF_LINK_BUDGET_BPS);
+        check("8-bit RAW bps: 2 ch @ 4.9 MS/s does NOT fit 10 MB/s link budget (10,031,744 B/s with the 28-byte data header)",
+              ENF_StreamAggregateBpsEx(2u, ENF_TM_RAW, 1u, 8u, 4900000u) > ENF_LINK_BUDGET_BPS);
         check("8-bit RAW bps: 2 ch @ 6 MS/s exceeds 10 MB/s link budget",
               ENF_StreamAggregateBpsEx(2u, ENF_TM_RAW, 1u, 8u, 6000000u) > ENF_LINK_BUDGET_BPS);
 
@@ -10494,10 +10502,10 @@ int main(void)
         check("8-bit fast raw block packer called and emits 1-byte samples",
               eng_raw_block_calls > 0
               && dg_count == 1
-              && dg_len[0] == 20u + 3u + 700u);
+              && dg_len[0] == 28u + 3u + 700u);
         /* Verify byte-for-byte parity between fast block packer and scalar path */
-        if (dg_count == 1 && dg_len[0] == 20u + 3u + 700u) {
-            memcpy(raw_buf, dg_store[0] + 23u, 700u);
+        if (dg_count == 1 && dg_len[0] == 28u + 3u + 700u) {
+            memcpy(raw_buf, dg_store[0] + 31u, 700u);
             for (i2 = 0u; i2 < 700u; i2++) {
                 int16_t s = eng_sample64_fn(0u, i2, 8u);
                 scalar_buf[i2] = (uint8_t)((uint16_t)s >> 8);

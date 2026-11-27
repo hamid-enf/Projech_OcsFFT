@@ -763,7 +763,7 @@ uint64_t ENF_StreamWireBytesEx(uint8_t nch, uint8_t transfer, uint16_t k,
     enf_window_shape_ex(transfer, k, resolution, &wbytes, &wgrid);
     dgrams = (grid + gpd - 1u) / gpd;
     payload = (grid / wgrid) * (uint64_t)wbytes * (uint64_t)nch;
-    return dgrams * (20u + 3u * (uint64_t)nch) + payload;
+    return dgrams * (28u + 3u * (uint64_t)nch) + payload;
 }
 
 uint64_t ENF_StreamAggregateBpsEx(uint8_t nch, uint8_t transfer, uint16_t k,
@@ -800,13 +800,14 @@ uint64_t ENF_StreamPackedAggregateBps(uint8_t nch, uint8_t bits,
         || (bits != 8u && bits != 10u && bits != 12u && bits != 14u && bits != 16u)) {
         return 0u;
     }
-    /* Packed RAW datagram format 7: 20-byte datagram header + nch * (3-byte
-     * chunk header + 4-byte packed header + ceil(count * bits / 8)). */
+    /* Packed RAW datagram format 7: 28-byte datagram header (12-byte base
+     * + 8-byte timestamp + 8-byte sample index, flags 0x0001|0x0020) +
+     * nch * (3-byte chunk header + 4-byte packed header + ceil(count * bits / 8)). */
     usable = (uint32_t)ENF_MTU_PAYLOAD - 28u - 7u * (uint32_t)nch;
     per_ch = usable / (uint32_t)nch;
     spg = (per_ch * 8u) / (uint32_t)bits;
     if (spg == 0u) return 0u;
     dgrams = (uint32_t)(((uint64_t)rate_hz + spg - 1u) / spg);
     payload = ((uint64_t)rate_hz * (uint64_t)bits + 7u) / 8u * (uint64_t)nch;
-    return (uint64_t)dgrams * (20u + 7u * (uint64_t)nch) + payload;
+    return (uint64_t)dgrams * (28u + 7u * (uint64_t)nch) + payload;
 }

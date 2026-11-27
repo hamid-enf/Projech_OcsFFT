@@ -255,12 +255,16 @@ extern DMA_Stream_TypeDef stub_dma2_stream0, stub_dma2_stream1,
                           stub_dma2_stream2, stub_dma2_stream3;  /* R151 */
 extern DMA_Stream_TypeDef stub_dma2_stream4;                     /* R160: logic */
 extern DMA_Stream_TypeDef stub_dma2_stream5;                     /* R161: group D */
+extern DMA_Stream_TypeDef stub_dma2_stream6;                     /* R-DAC: the owner's CubeMX — DAC1_CH1 */
+extern DMA_Stream_TypeDef stub_dma2_stream7;                     /* R-DAC: the owner's CubeMX — DAC1_CH2 */
 #define DMA2_Stream0        (&stub_dma2_stream0)
 #define DMA2_Stream1        (&stub_dma2_stream1)
 #define DMA2_Stream2        (&stub_dma2_stream2)
 #define DMA2_Stream3        (&stub_dma2_stream3)
 #define DMA2_Stream4        (&stub_dma2_stream4)   /* R160: the logic capture */
 #define DMA2_Stream5        (&stub_dma2_stream5)   /* R161: its second group */
+#define DMA2_Stream6        (&stub_dma2_stream6)   /* R-DAC: the owner's CubeMX — DAC1_CH1 */
+#define DMA2_Stream7        (&stub_dma2_stream7)   /* R-DAC: the owner's CubeMX — DAC1_CH2 */
 #define DMA_REQUEST_TIM1_UP    15u   /* R151: real DMAMUX1 timer-up IDs */
 #define DMA_REQUEST_TIM5_UP    59u
 #define DMA_REQUEST_TIM16_UP   110u

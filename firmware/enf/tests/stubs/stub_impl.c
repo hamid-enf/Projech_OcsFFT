@@ -41,6 +41,8 @@ DMA_Stream_TypeDef stub_dma2_stream0, stub_dma2_stream1,
                    stub_dma2_stream2, stub_dma2_stream3;   /* R151 */
 DMA_Stream_TypeDef stub_dma2_stream4;                     /* R160: logic */
 DMA_Stream_TypeDef stub_dma2_stream5;                     /* R161: group D */
+DMA_Stream_TypeDef stub_dma2_stream6;                     /* R-DAC: DAC1_CH1 tones */
+DMA_Stream_TypeDef stub_dma2_stream7;                     /* R-DAC: DAC1_CH2 tones / AWG */
 TIM_TypeDef        stub_tim2, stub_tim3, stub_tim5, stub_tim6, stub_tim7,
                    stub_tim8;
 TIM_TypeDef        stub_tim1, stub_tim12, stub_tim16, stub_tim17;  /* R148 */
@@ -247,6 +249,8 @@ static int dma_stream_index(DMA_Stream_TypeDef *s)
     if (s == &stub_dma2_stream3) { return 11; }
     if (s == &stub_dma2_stream4) { return 12; }   /* R160: the logic capture */
     if (s == &stub_dma2_stream5) { return 13; }   /* R161: its second group */
+    if (s == &stub_dma2_stream6) { return 14; }   /* R-DAC: the DAC test tones */
+    if (s == &stub_dma2_stream7) { return 15; }   /* R-DAC: their second channel */
     return 0;
 }
 

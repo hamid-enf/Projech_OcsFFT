@@ -911,6 +911,19 @@ static int adc_start_fail(uint8_t stage, int engine, uint8_t resolution,
 static int engine_arm(int i, uint32_t arr, uint8_t resolution,
                       uint16_t sample_time_x10)
 {
+    HAL_StatusTypeDef hal;
+    GPIO_InitTypeDef gpio;
+    ADC_ChannelConfTypeDef ch;
+    TIM_MasterConfigTypeDef mc;
+    enf_engine_t *e = &enf_eng[i];
+
+    /* Zero the handles up front: the caller may disarm the FAILING engine
+     * too (see engine_start), and the handles it inspects must never
+     * describe a previous session. */
+    memset(&e->hdma, 0, sizeof(e->hdma));
+    memset(&e->hadc, 0, sizeof(e->hadc));
+    memset(&e->htim, 0, sizeof(e->htim));
+
     if (!port_resolution_ok(resolution)) {
         return adc_start_fail(ENF_ADC_START_RESOLUTION, i, resolution, 0xFFu,
                               UINT32_MAX, UINT32_MAX);
@@ -919,11 +932,6 @@ static int engine_arm(int i, uint32_t arr, uint8_t resolution,
         return adc_start_fail(ENF_ADC_START_SAMPLE_TIME, i, resolution, 0xFFu,
                               UINT32_MAX, UINT32_MAX);
     }
-    HAL_StatusTypeDef hal;
-    GPIO_InitTypeDef gpio;
-    ADC_ChannelConfTypeDef ch;
-    TIM_MasterConfigTypeDef mc;
-    enf_engine_t *e = &enf_eng[i];
 
     /* the bus clock FIRST (the -p1b board lesson: a register read on an
      * UN_CLOCKED peripheral is undefined). ADC1/2 on AHB1, ADC3 on AHB4;
@@ -1790,9 +1798,18 @@ static int port_engine_start(void *ctx, uint32_t rate, uint8_t resolution,
         enf_eng[i].rate_hz = ENF_TIM_CLK / (arr + 1u);
         enf_eng[i].last_us = port_now_us(NULL);
         if (engine_arm(i, arr, resolution, sample_time_x10) != 0) {
-            while (--i >= 0) {
-                if ((adc_armed_mask & (uint8_t)(1u << i)) != 0u) {
-                    engine_disarm(i);       /* a partial front end never runs */
+            /* A partial front end never runs — not the engines armed before
+             * the failure, and not the FAILING one either: at the
+             * ADC_DMA/TIMER_* stages its ADC and DMA are already armed,
+             * and leaving them hot makes the next START double-arm the
+             * same handles. Its handles were zeroed at engine_arm entry,
+             * so disarming anything set so far here is safe. */
+            {
+                int j;
+                for (j = i; j >= 0; j--) {
+                    if (j == i || (adc_armed_mask & (uint8_t)(1u << j)) != 0u) {
+                        engine_disarm(j);   /* a partial front end never runs */
+                    }
                 }
             }
             adc_armed_mask = 0u;
@@ -2990,12 +3007,15 @@ void ENF_PWM_Stop(void)
  *   pacing timers TIM3/TIM6/TIM8; TIM5 belongs to the PWM block) TRGO
  *   paces BOTH channels at 20 kHz: same trigger,
  *   different table lengths -> 20000/400 = 50 Hz, 20000/200 = 100 Hz.
- *   DMA1_Stream2 (DMAMUX request DAC1_CH1 = 67) and DMA1_Stream3
+ *   DMA2_Stream6 (DMAMUX request DAC1_CH1 = 67) and DMA2_Stream7
  *   (DAC1_CH2 = 68 — the requests were verified against the real
  *   stm32h7xx_hal_dma.h, the -p1a lesson), circular memory->periph
  *   halfwords, flash tables into DHR12R1/DHR12R2 (~40 kB/s of traffic).
- *   (P1f: DMA1 S1/S4/S5 belong to the ADC engines — this block never
- *   touches them, and its conflict guard still only claims S2/S3.)
+ *   (P1f: DMA1 S1/S4/S5 belong to the ADC engines, DMA2 S0..S5 to the
+ *   logic capture — this block never touches them, and its conflict
+ *   guard only claims S6/S7. The owner's CubeMX moved these from
+ *   DMA1_Stream2/3 to DMA2_Stream6/7; the host stub and its battery
+ *   were updated to match.)
  *   Amplitude: mid 2048 +/- 1750 counts = min 298 / max 3798 (~2.81 Vpp
  *   at VDDA 3.3 V) — inside the output buffer's linear range (buffer ON:
  *   MCR MODE = 000 per DAC_OUTPUTBUFFER_ENABLE = 0; ~0.2 V headroom per
@@ -3096,9 +3116,9 @@ static uint8_t            tones_tim[2];
 
 /* ---- R282m: the AWG engine (his «فاز اصلی» order) -----------------------
  * TWO independent channels, each with its OWN pacing timer:
- *   ch 0 (PA4/DAC1_OUT1): DMA1_Stream2 (req 67), TIM7 TRGO (TSEL 6 — the
+ *   ch 0 (PA4/DAC1_OUT1): DMA2_Stream6 (req 67), TIM7 TRGO (TSEL 6 — the
  *                         proven TestTones path), CR = ENF_DAC_CR_CH
- *   ch 1 (PA5/DAC1_OUT2): DMA1_Stream3 (req 68), TIM2 TRGO (TSEL 2 =
+ *   ch 1 (PA5/DAC1_OUT2): DMA2_Stream7 (req 68), TIM2 TRGO (TSEL 2 =
  *                         DAC_CR_TSEL1_1 — TIM2 is owned by nobody in
  *                         this port; both TIM7 and TIM2 sit on APB1
  *                         whose timer clock is ENF_TIM_CLK, so the
@@ -3314,7 +3334,7 @@ int ENF_DAC_TestTones(void)
     if ((DMA2_Stream6->CR & DMA_SxCR_EN) != 0u ||
         (DMA2_Stream7->CR & DMA_SxCR_EN) != 0u) {
         dac_refused = ENF_DAC_REFUSED_DMA;
-        ENF_DIAG("DBG dac: REFUSED - a DMA1 stream is owned (S2=%08lx S3=%08lx)\n",
+        ENF_DIAG("DBG dac: REFUSED - a DMA2 stream is owned (S6=%08lx S7=%08lx)\n",
                (unsigned long)DMA2_Stream6->CR,
                (unsigned long)DMA2_Stream7->CR);
         return -1;
@@ -3423,10 +3443,10 @@ int ENF_DAC_TestTones(void)
      *   SR   : must be 0 (bits 13/29 = a DMA underrun happened)
      *   DOR1/2: the LIVE outputs — a running tone reads mid-scale-ish
      *          (2048 +/- 1750 walked by TIM7), a dead one reads 0
-     *   S2/S3: the table cursors — must have stepped off 400/200
+     *   S6/S7: the table cursors — must have stepped off 400/200
      *   TIM7 : CR1 bit0 = CEN, CNT counting (20 kHz) */
     HAL_Delay(3);                             /* ~60 tone updates at 20 kHz */
-    ENF_DIAG("DBG dac: CR=%08lx SR=%08lx DOR1=%lu DOR2=%lu S2=%lu S3=%lu"
+    ENF_DIAG("DBG dac: CR=%08lx SR=%08lx DOR1=%lu DOR2=%lu S6=%lu S7=%lu"
            " TIM7.CR1=%08lx TIM7.CNT=%lu\n",
            (unsigned long)DAC1->CR, (unsigned long)DAC1->SR,
            (unsigned long)DAC1->DOR1, (unsigned long)DAC1->DOR2,
@@ -3912,7 +3932,7 @@ static void dac_diag_line(void)
     }
     if (tones_on[0] || tones_on[1]) {
         ENF_DIAG("DBG dac: fw=%s tones=%u%u pacers=TIM%u/TIM%u CR=%08lx SR=%08lx DOR1=%lu DOR2=%lu"
-               " S2=%lu S3=%lu TIM7.CR1=%08lx TIM7.CNT=%lu\n",
+               " S6=%lu S7=%lu TIM7.CR1=%08lx TIM7.CNT=%lu\n",
                ENF_DeviceInstance.fw_version,
                (unsigned)tones_on[0], (unsigned)tones_on[1],
                (tones_tim[0] == 0u) ? 7u : 2u, (tones_tim[1] == 0u) ? 7u : 2u,
@@ -3956,7 +3976,7 @@ static void dac_diag_line(void)
      * DMA re-arm cleared awg_on, or a surviving boot tone hid the AWG line.
      * During high-rate AWG/ADC/LA this is counted but UART-suppressed. */
     ENF_DIAG("DBG awg: health on=%u%u fs=%lu/%lu N=%u/%u udr=%lu/%lu rearmFail=%lu/%lu"
-             " CR=%08lx MCR=%08lx SR=%08lx S2=%lu S3=%lu T7=%08lx T2=%08lx DOR=%lu/%lu\n",
+             " CR=%08lx MCR=%08lx SR=%08lx S6=%lu S7=%lu T7=%08lx T2=%08lx DOR=%lu/%lu\n",
              (unsigned)awg_on[0], (unsigned)awg_on[1],
              (unsigned long)awg_fs_hz[0], (unsigned long)awg_fs_hz[1],
              (unsigned)awg_points[0], (unsigned)awg_points[1],
@@ -5989,7 +6009,7 @@ static void port_logic_maxperf(void *ctx, uint8_t enable)
     la_maxperf_on = (enable != 0u) ? 1u : 0u;
     if (enable != 0u) {
         /* R174.12: stop the continuous boot-time 20 kHz DAC TestTones
-         * (DMA1_Stream2 + DMA1_Stream3) so DMA/bus arbitration is 100% clean. */
+         * (DMA2_Stream6 + DMA2_Stream7) so DMA/bus arbitration is 100% clean. */
         la_tones_paused_by_maxperf = 1u;
         ENF_DAC_TestTones_Stop();
     } else if (la_tones_paused_by_maxperf != 0u) {

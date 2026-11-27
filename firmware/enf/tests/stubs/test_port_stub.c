@@ -190,10 +190,10 @@ static void reset_stubs(void)
     memset(stub_dma_dst, 0, sizeof(stub_dma_dst));
     memset(stub_dma_started, 0, sizeof(stub_dma_started));
     stub_dma_aborts = 0;
-    stub_dma1_stream2.NDTR = 0;
-    stub_dma1_stream2.CR = 0;
-    stub_dma1_stream3.NDTR = 0;
-    stub_dma1_stream3.CR = 0;
+    stub_dma2_stream6.NDTR = 0;
+    stub_dma2_stream6.CR = 0;
+    stub_dma2_stream7.NDTR = 0;
+    stub_dma2_stream7.CR = 0;
     memset(&stub_tim7, 0, sizeof(stub_tim7));
     memset(&stub_tim2, 0, sizeof(stub_tim2));   /* R282m: the AWG ch B timer */
     memset(&stub_dac1, 0, sizeof(stub_dac1));
@@ -206,6 +206,16 @@ static void reset_stubs(void)
     stub_sysclk_freq = 480000000u;
     stub_hclk_freq = 240000000u;
     SystemCoreClock = 240000000u;
+    /* P3-03: the host always sends shared_tim6=1 for nch>=2 — the port
+     * refuses Independent multi-channel at the boundary. Emulate that
+     * default here so sections behave like the real host; sections that
+     * exercise Independent mode set it explicitly. */
+    {
+        const ENF_Port *p = ENF_STM32_Port();
+        if (p->engine_set_pacing != NULL) {
+            p->engine_set_pacing(NULL, 1u);
+        }
+    }
 }
 
 /* simulate DMA writes into the circular buffer and advance the counter */
@@ -446,11 +456,10 @@ int main(void)
         check("engine: profile identifies missing SDRAM stage in host stub",
               ENF_DeviceInstance.prof.site[ENF_PROF_MDMA_MODE].count == 1u &&
               ENF_DeviceInstance.prof.site[ENF_PROF_MDMA_MODE].min == 3u);
-        check("engine: one ARR per pacing timer (240 MHz/rate = 1199, PSC 0)",
-              stub_tim6.ARR == 1199u && stub_tim8.ARR == 1199u &&
-              stub_tim3.ARR == 1199u &&
-              stub_tim6.PSC == 0u && stub_tim8.PSC == 0u &&
-              stub_tim3.PSC == 0u);
+        check("engine: Shared TIM6 paces all three (ARR = 1199, PSC 0); TIM8/TIM3 untouched",
+              stub_tim6.ARR == 1199u && stub_tim6.PSC == 0u &&
+              stub_tim8.ARR == 0u && stub_tim8.PSC == 0u &&
+              stub_tim3.ARR == 0u && stub_tim3.PSC == 0u);
         check("engine: PF7 (CH1/ADC3) + PA6 (CH2/ADC2) + PA3 (CH3/ADC1) analog",
               stub_gpioa_modes[3] == GPIO_MODE_ANALOG &&
               stub_gpioa_modes[6] == GPIO_MODE_ANALOG &&
@@ -464,10 +473,10 @@ int main(void)
               stub_adc_init_by[0].ClockPrescaler == ADC_CLOCK_ASYNC_DIV1 &&
               stub_adc_init_by[1].ClockPrescaler == ADC_CLOCK_ASYNC_DIV1 &&
               stub_adc_init_by[2].ClockPrescaler == ADC_CLOCK_ASYNC_DIV1);
-        check("engine: per-ADC EXTSEL — TIM6 / TIM8 / TIM3 TRGO",
+        check("engine: per-ADC EXTSEL — all three on Shared TIM6_TRGO (X-sync law)",
               stub_adc_init_by[0].ExternalTrigConv == ADC_EXTERNALTRIG_T6_TRGO &&
-              stub_adc_init_by[1].ExternalTrigConv == ADC_EXTERNALTRIG_T8_TRGO &&
-              stub_adc_init_by[2].ExternalTrigConv == ADC_EXTERNALTRIG_T3_TRGO);
+              stub_adc_init_by[1].ExternalTrigConv == ADC_EXTERNALTRIG_T6_TRGO &&
+              stub_adc_init_by[2].ExternalTrigConv == ADC_EXTERNALTRIG_T6_TRGO);
         check("engine: S1/S4/S5 = ADC1(9) / ADC2(10) / ADC3(115), circular",
               stub_dma_req[1] == DMA_REQUEST_ADC1 &&
               stub_dma_req[4] == DMA_REQUEST_ADC2 &&
@@ -544,8 +553,8 @@ int main(void)
         stub_dma1_stream5.NDTR = 0u;
         check("engine: status freezes after stop (finals readable)",
               port->engine_status(NULL, 0u, &lost) == 16474u && lost == 0u);
-        check("engine: stop halted all three timers + all three ADCs",
-              stub_tim_stop_calls >= 3 && stub_adc_stopdma_calls == 3);
+        check("engine: stop halted the shared TIM6 + all three ADCs",
+              (stub_tim6.CR1 & TIM_CR1_CEN) == 0u && stub_adc_stopdma_calls == 3);
 
         /* A failed HAL stop must retain physical ownership. Otherwise the
          * next STOP could falsely ACK while the failed peripheral still runs. */
@@ -769,6 +778,7 @@ int main(void)
             };
             unsigned k;
             port->engine_set_pacing(NULL, 0u); /* independent: ADC2 is TIM8 */
+            port->engine_set_channels(NULL, 0x02u); /* single-ch Independent is legal */
             for (k = 0; k < sizeof(stages) / sizeof(stages[0]); k++) {
                 char label[100];
                 stub_adc_fail_stage = stages[k]; stub_adc_fail_engine = 1;
@@ -782,6 +792,7 @@ int main(void)
                       fault.hal_status == HAL_BUSY &&
                       stub_adc_stopdma_calls > stops_before);
             }
+            port->engine_set_channels(NULL, 0x07u);   /* all three again */
             port->engine_set_pacing(NULL, 1u); /* shared TIM6, all three armed */
             stub_adc_fail_stage = ENF_ADC_START_SHARED_START; stub_adc_fail_engine = 0;
             stops_before = stub_adc_stopdma_calls;
@@ -792,7 +803,7 @@ int main(void)
                   fault.hal_status == HAL_BUSY &&
                   stub_adc_stopdma_calls >= stops_before + 3);
             stub_adc_fail_stage = 0; stub_adc_fail_engine = -1;
-            port->engine_set_pacing(NULL, 0u);
+            port->engine_set_pacing(NULL, 1u); /* the host default */
         }
         check("START diag: successful next START cannot replay an old fault",
               port->engine_start(NULL, 200000u, 8u, 85u) == 0 &&
@@ -810,7 +821,7 @@ int main(void)
                                                        * auto + TIM3/6/8 */
         int tim_starts_before = stub_tim_start_calls;
         int tim_stops_before = stub_tim_stop_calls;
-        int dma_inits_before = stub_dma_init_calls;   /* 5: S2, S3 auto +
+        int dma_inits_before = stub_dma_init_calls;   /* 5: S6, S7 auto +
                                                        * S1/S4/S5 engines */
 
         /* P1e: ENF_STM32_Init AUTO-STARTS the tones — §7's init above must
@@ -818,7 +829,7 @@ int main(void)
          * -p1b/-p1d board rounds died on exactly that). */
         check("tones: AUTO-STARTED by ENF_STM32_Init (no main.c line)",
               stub_dac1.CR != 0u &&
-              stub_dma_started[2] == 1 && stub_dma_started[3] == 1 &&
+              stub_dma_started[14] == 1 && stub_dma_started[15] == 1 &&
               stub_gpioa_modes[4] == GPIO_MODE_ANALOG &&
               stub_gpioa_modes[5] == GPIO_MODE_ANALOG);
         check("tones: idempotent while running (a manual call is a no-op)",
@@ -830,11 +841,11 @@ int main(void)
               stub_tim_stop_calls == tim_stops_before + 1);
 
         /* the conflict guard fires BEFORE anything is touched */
-        stub_dma1_stream2.CR = DMA_SxCR_EN;         /* pretend someone owns S2 */
+        stub_dma2_stream6.CR = DMA_SxCR_EN;         /* pretend someone owns S6 */
         check("tones: a stream already owned -> honest -1",
               ENF_DAC_TestTones() == -1 &&
               stub_dac1.CR == 0u && stub_dma_init_calls == dma_inits_before);
-        stub_dma1_stream2.CR = 0;
+        stub_dma2_stream6.CR = 0;
 
         check("tones: start returns 0", ENF_DAC_TestTones() == 0);
         check("tones: TIM7 paces 20 kHz (ARR 11999, PSC 0, TRGO=update)",
@@ -856,18 +867,18 @@ int main(void)
         check("tones: PA4 + PA5 analog",
               stub_gpioa_modes[4] == GPIO_MODE_ANALOG &&
               stub_gpioa_modes[5] == GPIO_MODE_ANALOG);
-        check("tones: S2/S3 = DAC1_CH1/DAC1_CH2 circular mem->periph halfwords",
-              stub_dma_req[2] == DMA_REQUEST_DAC1_CH1 &&
-              stub_dma_req[3] == DMA_REQUEST_DAC1_CH2 &&
-              stub_dma_mode[2] == DMA_CIRCULAR && stub_dma_mode[3] == DMA_CIRCULAR &&
-              stub_dma_dir[2] == DMA_MEMORY_TO_PERIPH &&
-              stub_dma_dir[3] == DMA_MEMORY_TO_PERIPH &&
-              stub_dma_started[2] == 2 && stub_dma_started[3] == 2);
+        check("tones: S6/S7 = DAC1_CH1/DAC1_CH2 circular mem->periph halfwords",
+              stub_dma_req[14] == DMA_REQUEST_DAC1_CH1 &&
+              stub_dma_req[15] == DMA_REQUEST_DAC1_CH2 &&
+              stub_dma_mode[14] == DMA_CIRCULAR && stub_dma_mode[15] == DMA_CIRCULAR &&
+              stub_dma_dir[14] == DMA_MEMORY_TO_PERIPH &&
+              stub_dma_dir[15] == DMA_MEMORY_TO_PERIPH &&
+              stub_dma_started[14] == 2 && stub_dma_started[15] == 2);
         check("tones: DMA destinations DHR12R1/DHR12R2, lengths 400/200",
-              stub_dma_dst[2] == (uint32_t)(uintptr_t)&stub_dac1.DHR12R1 &&
-              stub_dma_dst[3] == (uint32_t)(uintptr_t)&stub_dac1.DHR12R2 &&
-              stub_dma1_stream2.NDTR == 400u &&
-              stub_dma1_stream3.NDTR == 200u);
+              stub_dma_dst[14] == (uint32_t)(uintptr_t)&stub_dac1.DHR12R1 &&
+              stub_dma_dst[15] == (uint32_t)(uintptr_t)&stub_dac1.DHR12R2 &&
+              stub_dma2_stream6.NDTR == 400u &&
+              stub_dma2_stream7.NDTR == 200u);
         /* the src addresses are uint32_t-widened pointers (the real HAL
          * signature — on the 64-bit host they truncate, so the TABLE
          * content is pinned by the port's own anchor self-check above:
@@ -875,10 +886,10 @@ int main(void)
          * first check of this section would have caught). Here: distinct,
          * plausible non-null sources, never aliasing the destination. */
         check("tones: distinct table sources wired to their streams",
-              stub_dma_src[2] != 0u && stub_dma_src[3] != 0u &&
-              stub_dma_src[2] != stub_dma_src[3] &&
-              stub_dma_src[2] != stub_dma_dst[2] &&
-              stub_dma_src[3] != stub_dma_dst[3]);
+              stub_dma_src[14] != 0u && stub_dma_src[15] != 0u &&
+              stub_dma_src[14] != stub_dma_src[15] &&
+              stub_dma_src[14] != stub_dma_dst[14] &&
+              stub_dma_src[15] != stub_dma_dst[15]);
         check("tones: idempotent (a second start reconfigures nothing)",
               ENF_DAC_TestTones() == 0 &&
               stub_dma_init_calls == dma_inits_before + 2 &&
@@ -1121,11 +1132,11 @@ int main(void)
               (stub_tim7.CR1 & TIM_CR1_CEN) != 0u &&
               stub_tim7.EGR == TIM_EGR_UG);
         check("awg: ch A's stream = DAC1_CH1 circular, NDTR = 100 (the buffer law)",
-              stub_dma_req[2] == DMA_REQUEST_DAC1_CH1 &&
-              stub_dma_mode[2] == DMA_CIRCULAR &&
-              stub_dma_dir[2] == DMA_MEMORY_TO_PERIPH &&
-              stub_dma1_stream2.NDTR == 100u &&
-              stub_dma_dst[2] == (uint32_t)(uintptr_t)&stub_dac1.DHR12R1);
+              stub_dma_req[14] == DMA_REQUEST_DAC1_CH1 &&
+              stub_dma_mode[14] == DMA_CIRCULAR &&
+              stub_dma_dir[14] == DMA_MEMORY_TO_PERIPH &&
+              stub_dma2_stream6.NDTR == 100u &&
+              stub_dma_dst[14] == (uint32_t)(uintptr_t)&stub_dac1.DHR12R1);
         check("awg: ch A's DAC CR = TEN|TSEL(TIM7)|DMAEN|EN and buffered MCR (HFSEL=01)",
               stub_dac1.CR == cr_a && stub_dac1.MCR == (1u << 14));
         check("awg: the D-cache CLEAN covers the used span rounded to a line"
@@ -1145,9 +1156,9 @@ int main(void)
               stub_tim2.PSC == 23u && stub_tim2.ARR == 124u &&
               (stub_tim2.CR1 & TIM_CR1_CEN) != 0u &&
               stub_tim2.EGR == TIM_EGR_UG &&
-              stub_dma_req[3] == DMA_REQUEST_DAC1_CH2 &&
-              stub_dma1_stream3.NDTR == 200u &&
-              stub_dma_dst[3] == (uint32_t)(uintptr_t)&stub_dac1.DHR12R2);
+              stub_dma_req[15] == DMA_REQUEST_DAC1_CH2 &&
+              stub_dma2_stream7.NDTR == 200u &&
+              stub_dma_dst[15] == (uint32_t)(uintptr_t)&stub_dac1.DHR12R2);
         check("awg: the DAC CR carries BOTH channels (A kept, B joined)",
               stub_dac1.CR == (cr_a | cr_b));
         /* GPT build-fix 5: the TSEL FIELD VALUES themselves, against the
@@ -1202,7 +1213,7 @@ int main(void)
             ENF_DeviceInstance.port->ctx, 0, awg_codes, 100u, 0u, 119u);
         check("awg: 2 MHz pacing ACCEPTED (the R282aa law — MODE=010, HFSEL=01)",
               apply_rc == 0 && stub_tim7.ARR == 119u &&
-              stub_dma1_stream2.NDTR == 100u &&
+              stub_dma2_stream6.NDTR == 100u &&
               (stub_tim7.CR1 & TIM_CR1_CEN) != 0u &&
               stub_dac1.MCR == ((1u << 14) | 0x2u));
         {
@@ -1222,7 +1233,7 @@ int main(void)
             ENF_DeviceInstance.port->ctx, 0, awg_codes, 100u, 0u, 239u);
         check("awg: exactly 1 MHz pacing accepted with buffer ON (MODE=000, HFSEL=01)",
               apply_rc == 0 && stub_tim7.ARR == 239u &&
-              stub_dma1_stream2.NDTR == 100u &&
+              stub_dma2_stream6.NDTR == 100u &&
               240000000u / 240u == 1000000u &&
               stub_dac1.MCR == (1u << 14));
         (void)ENF_DeviceInstance.port->dac_stop(ENF_DeviceInstance.port->ctx, 0);
@@ -1232,13 +1243,13 @@ int main(void)
               apply_rc == -1);
 
         /* 5) the ownership guard: someone else's stream is an honest -1 */
-        stub_dma1_stream2.CR = DMA_SxCR_EN;      /* pretend an owner came */
+        stub_dma2_stream6.CR = DMA_SxCR_EN;      /* pretend an owner came */
         apply_rc = ENF_DeviceInstance.port->dac_apply(
             ENF_DeviceInstance.port->ctx, 0, awg_codes, 100u, 239u, 999u);
         check("awg: an owned stream is an honest -1 (no stomp)",
               apply_rc == -1 && stub_tim7.ARR == 239u &&
               stub_dac1.CR == 0u);
-        stub_dma1_stream2.CR = 0;
+        stub_dma2_stream6.CR = 0;
 
         /* 6) the takeover (R122: SURGICAL — ch B's tone is NOT
          * stopped; it is re-paced to TIM2. Case 7 reads the world
@@ -1249,7 +1260,7 @@ int main(void)
             ENF_DeviceInstance.port->ctx, 0, awg_codes, 100u, 239u, 999u);
         check("awg: the AWG takes over from the tones (TIM7 ARR 11999 -> 999)",
               apply_rc == 0 && stub_tim7.ARR == 999u &&
-              stub_dma1_stream2.NDTR == 100u &&
+              stub_dma2_stream6.NDTR == 100u &&
               stub_tim7.PSC == 239u);
         /* and the reverse law: while the AWG owns the streams, the tones
          * refuse honestly (they guard on the stream EN) */
@@ -1269,13 +1280,13 @@ int main(void)
               stub_dac1.CR == cr_b &&
               (stub_tim2.CR1 & TIM_CR1_CEN) != 0u &&
               stub_tim2.PSC == 0u && stub_tim2.ARR == 11999u &&
-              stub_dma1_stream3.NDTR == 200u &&
+              stub_dma2_stream7.NDTR == 200u &&
               (stub_tim7.CR1 & TIM_CR1_CEN) == 0u);
         (void)ENF_DeviceInstance.port->dac_stop(ENF_DeviceInstance.port->ctx, 1);
         check("r122: explicit STOP also parks a boot tone with no AWG upload",
               stub_dac1.CR == 0u &&
               (stub_tim2.CR1 & TIM_CR1_CEN) == 0u &&
-              (stub_dma1_stream3.CR & DMA_SxCR_EN) == 0u);
+              (stub_dma2_stream7.CR & DMA_SxCR_EN) == 0u);
         ENF_DAC_TestTones_Stop();
         check("r122: TestTones_Stop remains idempotent after explicit stop",
               stub_dac1.CR == 0u &&
@@ -1290,7 +1301,7 @@ int main(void)
               apply_rc == 0 &&
               (stub_tim7.CR1 & TIM_CR1_CEN) != 0u &&
               stub_tim7.PSC == 0u && stub_tim7.ARR == 11999u &&
-              stub_dma1_stream2.NDTR == 400u &&
+              stub_dma2_stream6.NDTR == 400u &&
               stub_dac1.CR == (cr_a | cr_b) &&
               stub_tim2.PSC == 23u && stub_tim2.ARR == 124u);
 
@@ -1572,13 +1583,27 @@ int main(void)
               && (stub_tim_start_calls - tim_starts_before) == 1
               && ENF_STM32_AdcOwnsAuxTimers() == 0u);
         port->engine_stop(NULL);
-        port->engine_set_pacing(NULL, 0u); /* Expert Independent TIM6/8/3 */
-        check("r185: Expert Independent mode restores T6/T8/T3 TRGO and claims aux timers",
+        /* P3-03: multi-channel Independent is REFUSED at the port boundary
+         * (X-sync: the T6/T8/T3 skew smears phase). The fault names the
+         * stage so the host can show why instead of a silent skew. */
+        {
+            ENF_AdcStartFault sfault;
+            port->engine_set_pacing(NULL, 0u); /* Expert Independent — refused for 2/3ch */
+            check("r185: multi-channel Independent is REFUSED with the Shared-TIM6 stage",
+                  port->engine_start(NULL, 200000u, 16u, 85u) == -1
+                  && port->engine_start_fault(NULL, &sfault) == 1
+                  && sfault.stage == ENF_ADC_START_SHARED_START
+                  && ENF_STM32_AdcOwnsAuxTimers() == 0u);
+        }
+        /* Expert Independent survives only as a single-channel mode. */
+        port->engine_set_channels(NULL, 0x01u); /* CH1 only — the ADC3 engine */
+        check("r185: single-channel Independent still arms (CH1 on TIM3, T3_TRGO)",
               port->engine_start(NULL, 200000u, 16u, 85u) == 0
-              && stub_adc_init_by[1].ExternalTrigConv == ADC_EXTERNALTRIG_T8_TRGO
               && stub_adc_init_by[2].ExternalTrigConv == ADC_EXTERNALTRIG_T3_TRGO
               && ENF_STM32_AdcOwnsAuxTimers() == 1u);
         port->engine_stop(NULL);
+        port->engine_set_channels(NULL, 0x07u);
+        port->engine_set_pacing(NULL, 1u); /* back to the host default */
 
         /* DMA_CIRCULAR Logic Analyzer Live streaming across ring wrap */
         stub_invalidate_calls = 0;
@@ -3466,8 +3491,8 @@ int main(void)
         rc = port->dac_apply(NULL, 0u, awg_pts, 64u, 0u, 119u); /* 2 MSPS */
         check("dac high-rate: 2 MSPS apply succeeds, clears latched DMAUDR1, leaves SDRAM",
               rc == 0 && (DAC1->SR & DAC_SR_DMAUDR1) == 0u
-              && !ENF_IN_SDRAM((const void *)(uintptr_t)stub_dma_src[2]));
-        check("dac high-rate: DMA1_Stream2 uses VERY_HIGH priority + HALFFULL FIFO",
+              && !ENF_IN_SDRAM((const void *)(uintptr_t)stub_dma_src[14]));
+        check("dac high-rate: DMA2_Stream6 uses VERY_HIGH priority + HALFFULL FIFO",
               stub_last_dma != NULL
               && stub_last_dma->Init.Priority == DMA_PRIORITY_VERY_HIGH
               && stub_last_dma->Init.FIFOMode == DMA_FIFOMODE_ENABLE
@@ -3477,13 +3502,13 @@ int main(void)
 
         /* 2) Runtime DMAUDR recovery via poll path */
         udr0 = ENF_STM32_DacUnderruns(0u);
-        dma_starts_before = (uint32_t)stub_dma_started[2];
+        dma_starts_before = (uint32_t)stub_dma_started[14];
         DAC1->SR = DAC_SR_DMAUDR1;
         (void)port->uart_rx(NULL, uart_tmp, sizeof(uart_tmp));
         check("dac high-rate: poll path detects DMAUDR1, clears SR, increments counter, re-arms DMA",
               (DAC1->SR & DAC_SR_DMAUDR1) == 0u
               && ENF_STM32_DacUnderruns(0u) == udr0 + 1u
-              && (uint32_t)stub_dma_started[2] > dma_starts_before);
+              && (uint32_t)stub_dma_started[14] > dma_starts_before);
         (void)port->dac_stop(NULL, 0u);
 
         /* 2b) With two running DACs an underrun must NOT restart just one:
@@ -3492,16 +3517,16 @@ int main(void)
               port->dac_apply(NULL, 0u, awg_pts, 64u, 0u, 49u) == 0
               && port->dac_apply(NULL, 1u, awg_pts, 64u, 0u, 49u) == 0);
         {
-            uint32_t starts0 = (uint32_t)stub_dma_started[2];
-            uint32_t starts1 = (uint32_t)stub_dma_started[3];
+            uint32_t starts0 = (uint32_t)stub_dma_started[14];
+            uint32_t starts1 = (uint32_t)stub_dma_started[15];
             uint32_t old0 = ENF_STM32_DacUnderruns(0u);
             uint32_t old1 = ENF_STM32_DacUnderruns(1u);
             DAC1->SR = DAC_SR_DMAUDR2;
             (void)port->uart_rx(NULL, uart_tmp, sizeof(uart_tmp));
             check("dac phase: lone ch2 underrun re-arms BOTH tables and keeps both pacers running",
                   (DAC1->SR & (DAC_SR_DMAUDR1 | DAC_SR_DMAUDR2)) == 0u
-                  && (uint32_t)stub_dma_started[2] == starts0 + 1u
-                  && (uint32_t)stub_dma_started[3] == starts1 + 1u
+                  && (uint32_t)stub_dma_started[14] == starts0 + 1u
+                  && (uint32_t)stub_dma_started[15] == starts1 + 1u
                   && (TIM7->CR1 & TIM_CR1_CEN) != 0u
                   && (TIM2->CR1 & TIM_CR1_CEN) != 0u
                   && ENF_STM32_DacUnderruns(0u) == old0

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""mirror_hw_proto.py — the golden twin of the ENF wire protocols v1.1.
+"""mirror_hw_proto.py — the golden twin of the ENF wire protocols v1.2.
 
 The device-side reference implementation (ENF-CTL parser + ENF-STREAM
 encoder + the effective-config model) for the STM32H743 library
@@ -22,7 +22,10 @@ Modes:
 Concealment law: bench/serve print verdicts and counters, never raw
 protocol bytes, unless --monitor is passed (ENF's explicit opt-in).
 
-Doc reference: docs/HW_PROTOCOLS.md v1.1 (byte-exact contract).
+Doc reference: docs/HW_PROTOCOLS.md v1.2 (byte-exact contract; v1.2 =
+additive 0x0020 SAMPLE_INDEX on stream data datagrams — the 8-byte
+absolute sample index that follows the timestamp; first ENF release
+to carry it on the wire).
 All multi-byte fields little-endian. CRC-16/MODBUS (poly 0x8005,
 init 0xFFFF, reflected, no final xor).
 """
@@ -37,7 +40,7 @@ import time
 import types
 
 # ---------------------------------------------------------------------------
-# Constants — the wire contract (HW_PROTOCOLS v1.1)
+# Constants — the wire contract (HW_PROTOCOLS v1.2)
 # ---------------------------------------------------------------------------
 
 CTL_SYNC = b"ENF"                      # 45 4E 46
@@ -566,10 +569,12 @@ def window_wire_bytes(mode, k, resolution):
 # ENF-STREAM datagram builder (device side)
 # ---------------------------------------------------------------------------
 
-def dgram_header(sid, flags, dseq, tstamp=None):
+def dgram_header(sid, flags, dseq, tstamp=None, sidx=None):
     h = STREAM_SYNC + bytes([PROTO_VER, sid]) + struct.pack("<HI", flags, dseq)
     if flags & 0x0001:
         h += struct.pack("<Q", tstamp)
+    if flags & 0x0020:
+        h += struct.pack("<Q", sidx)
     return h
 
 
@@ -600,7 +605,9 @@ def build_data_dgrams(cfg, sid, dseq_start, n_start, n_count, t0_us, sample_fn,
         if cfg.transfer != TM_RAW and n + k > end_n:
             break                        # incomplete window: not sent (counted produced)
         # how many windows fit in one datagram (per channel)
-        header = 20                      # tstamp always present on data (v1)
+        header = 12                      # base
+        if True:                         # tstamp + sample index always on data
+            header += 16
         room = max_bytes - header
         per_chan_hdr = 3
         wcount = 0
@@ -615,8 +622,8 @@ def build_data_dgrams(cfg, sid, dseq_start, n_start, n_count, t0_us, sample_fn,
         if not flush and payload < threshold:
             break            # retain tail, but do not wait for an unreachable 700 B
         tstamp = t0_us + n * 1_000_000 // cfg.rate
-        flags = 0x0001 | (cfg.fmt_code() << 1)
-        body = dgram_header(sid, flags, dseq, tstamp)
+        flags = 0x0001 | 0x0020 | (cfg.fmt_code() << 1)
+        body = dgram_header(sid, flags, dseq, tstamp, sidx=n)
         for idx, ch in enumerate(chans):
             data = b""
             for w in range(wcount):
@@ -767,7 +774,7 @@ class EngineSource:
 
 
 class Device:
-    """The full v1.1 device state machine. `send` receives datagram bytes
+    """The full v1 device state machine. `send` receives datagram bytes
     (the UDP plane). The serial plane is receive-only on the device."""
 
     def __init__(self, send, now_us=lambda: 0, fw=FW_VERSION, engine=None):
@@ -846,7 +853,10 @@ class Device:
         in the same units as produced."""
         k = self.cfg.k if self.cfg.transfer != TM_RAW else 1
         wb = window_wire_bytes(self.cfg.transfer, k, self.cfg.resolution)
-        off = 20
+        flags = int.from_bytes(d[6:8], "little") if len(d) >= 8 else 0
+        off = 20 if (flags & 0x0001) else 12
+        if flags & 0x0020:
+            off += 8
         while off + 3 <= len(d):
             n_b = int.from_bytes(d[off + 1:off + 3], "little")
             if d[off] <= 0xFB:
@@ -1163,12 +1173,19 @@ class StreamParser:
         dseq = int.from_bytes(data[8:12], "little")
         off = 12
         tstamp = None
+        sidx = None
         if flags & 0x0001:
             if len(data) < 20:
                 self.garbage += 1
                 return
             tstamp = int.from_bytes(data[12:20], "little")
             off = 20
+        if flags & 0x0020:
+            if len(data) < off + 8:
+                self.garbage += 1
+                return
+            sidx = int.from_bytes(data[off:off + 8], "little")
+            off += 8
         if sid >= 1:
             last = self.last_ses_dseq.get(sid)
             if last is not None and dseq != last + 1:
@@ -1395,10 +1412,14 @@ def selftest():
     cfgd.apply(cfg_payload)
     dg, next_n, next_dseq = build_data_dgrams(
         cfgd, 1, 42, 0, 4, 0, lambda ch, n: vals[n], flush=True)
+    exp_data = (b"ENFS" + bytes([PROTO_VER, 1])
+                + struct.pack("<HI", 0x0001 | 0x0020, 42)
+                + struct.pack("<Q", 0) + struct.pack("<Q", 0)
+                + bytes([0x00]) + struct.pack("<H", 8)
+                + struct.pack("<hhhh", 100, -200, 300, -400))
     check("stream: §2.4 data datagram byte-exact (CH=0, N=byte-len rulings)",
-          len(dg) == 1 and hx(dg[0]) ==
-          "45 4E 46 53 01 01 01 00 2A 00 00 00 00 00 00 00 00 00 00 00 "
-          "00 08 00 64 00 38 FF 2C 01 70 FE" and next_n == 4 and next_dseq == 43)
+          len(dg) == 1 and dg[0] == exp_data
+          and next_n == 4 and next_dseq == 43)
 
     dev = Device(send=lambda d: None, now_us=lambda: 123_456_000, fw="enf-hw 0.1.0")
     dev.ctl_dseq = 4
@@ -1640,10 +1661,11 @@ def selftest():
           dw.produced == 5000 and dw.dropped == 0)
     check("engine: the send batch is budget-capped, the rest is held",
           1600 <= dw.sent <= 2048 and dw.pack_pos == dw.sent)
-    de_dg = [d for d in sent if d[5] == sid_e and len(d) > 20 and d[20] == 0]
+    de_dg = [d for d in sent if d[5] == sid_e and len(d) > 28
+             and d[28] == 0 and (int.from_bytes(d[6:8], "little") & 0x21) == 0x21]
     check("engine: the wire carries the ENGINE's samples (the sine)",
-          de_dg and struct.unpack("<h", de_dg[0][23:25])[0] == eng.sample(0, 0, 16)
-          and struct.unpack("<h", de_dg[0][25:27])[0] == eng.sample(0, 1, 16))
+          de_dg and struct.unpack("<h", de_dg[0][31:33])[0] == eng.sample(0, 0, 16)
+          and struct.unpack("<h", de_dg[0][33:35])[0] == eng.sample(0, 1, 16))
     # the lap: stall 100 ms → the 16384-ring laps the reader
     pack_before = dw.pack_pos
     clkw["us"] += 100_000                   # +20,000 samples → W = 25,000
@@ -1702,12 +1724,12 @@ def selftest():
           1600 <= d3.sent <= 2048 and d3.pack_pos == d3.sent and
           d3.produced >= d3.sent + d3.dropped)
     # the wire: one datagram, three chunks CH=0/1/2, tellable samples
-    dg3 = [d for d in sent if d[5] == sid3 and len(d) > 20 and
-           (int.from_bytes(d[6:8], "little") & 0x0001)]
+    dg3 = [d for d in sent if d[5] == sid3 and len(d) > 28 and
+           (int.from_bytes(d[6:8], "little") & 0x0021) == 0x0021]
     chs_found = []
     ok_vals = True
     for d in dg3:
-        off = 20
+        off = 28
         while off + 3 <= len(d):
             c = d[off]
             n_b = int.from_bytes(d[off + 1:off + 3], "little")
@@ -1759,11 +1781,11 @@ def selftest():
     clk4["us"] += 25_000                    # W = 5000 - LAG[1] = 4999
     d4.poll()
     sid4 = d4.sid
-    dg4 = [d for d in sent if d[5] == sid4 and len(d) > 20 and
-           (int.from_bytes(d[6:8], "little") & 0x0001)]
+    dg4 = [d for d in sent if d[5] == sid4 and len(d) > 28 and
+           (int.from_bytes(d[6:8], "little") & 0x0021) == 0x0021]
     chs4 = set()
     for d in dg4:
-        off = 20
+        off = 28
         while off + 3 <= len(d) and d[off] <= 0xFB:
             chs4.add(d[off])
             off += 3 + int.from_bytes(d[off + 1:off + 3], "little")
@@ -1787,13 +1809,13 @@ def selftest():
     check("flush: a small window is HELD (R243k), nothing on the wire",
           df.sent == 0 and df.pack_pos == 0)
     df.ctl_feed(ctl_frame(CMD_STOP, 0x82))
-    fl = [d for d in sent if len(d) > 20 and
-          (int.from_bytes(d[6:8], "little") & 0x0001) and d[20] == 0]
+    fl = [d for d in sent if len(d) > 28 and
+          (int.from_bytes(d[6:8], "little") & 0x0021) == 0x0021 and d[28] == 0]
     check("flush: the STOP tail carries the ENGINE's samples (not the P0 ramp)",
           fl and
-          struct.unpack("<h", fl[0][23:25])[0] == engf.sample(0, 0, 16) and
-          struct.unpack("<h", fl[0][25:27])[0] == engf.sample(0, 1, 16) and
-          struct.unpack("<h", fl[0][27:29])[0] == engf.sample(0, 2, 16))
+          struct.unpack("<h", fl[0][31:33])[0] == engf.sample(0, 0, 16) and
+          struct.unpack("<h", fl[0][33:35])[0] == engf.sample(0, 1, 16) and
+          struct.unpack("<h", fl[0][35:37])[0] == engf.sample(0, 2, 16))
 
 
     # ---- 13. the six modes over the stream builder + MTU law ----------------
@@ -1864,11 +1886,13 @@ def selftest():
     # datagram layout: 0..3 sync, 4 VER, 5 SID, 6..7 FLAGS, 8..11 DSEQ,
     # 12..19 tstamp (bit0 set), chunks from 20: [CH][N u16][DATA]
     def data_samples(d):
-        if d[5] < 1 or len(d) < 23:
+        if d[5] < 1 or len(d) < 31:
             return 0
-        if d[20] > 0xFB:                      # CTL/STATS/EVENT/EOS carrier
+        if (d[6] & 0x21) != 0x21:             # not a tstamp+sidx data datagram
             return 0
-        return int.from_bytes(d[21:23], "little") // 2   # I16
+        if d[28] > 0xFB:                      # CTL/STATS/EVENT/EOS carrier
+            return 0
+        return int.from_bytes(d[29:31], "little") // 2   # I16
     data_dgs = [d for d in burst[n_before:] if data_samples(d) > 0]
     check("budget: a 100k-sample deficit sends at most 3 datagrams (cap 2048)",
           1 <= len(data_dgs) <= 3)
@@ -1896,10 +1920,11 @@ def selftest():
         clock7["us"] += 500
         d7.poll()
     data_dgs7 = [d for d in burst2
-                 if d[5] >= 1 and len(d) >= 23 and d[20] <= 0xFB]
+                 if d[5] >= 1 and len(d) >= 31 and (d[6] & 0x21) == 0x21
+                 and d[28] <= 0xFB]
     check("hold: no tiny datagrams (every chunk >= %d B)" % DG_EMIT_MIN,
           len(data_dgs7) >= 1 and
-          all(int.from_bytes(d[21:23], "little") >= DG_EMIT_MIN
+          all(int.from_bytes(d[29:31], "little") >= DG_EMIT_MIN
               for d in data_dgs7))
     check("hold: sub-threshold tail is HELD, not dropped",
           d7.produced == 700 and d7.dropped == 0 and
@@ -2103,7 +2128,7 @@ def vectors(out_path, check_only=False):
     text.append(" * (`python3 tools/mirrors/mirror_hw_proto.py vectors`).")
     text.append(" * Do not edit by hand: regenerate instead. The twin is the")
     text.append(" * authority (the twin-polices-its-author law).")
-    text.append(" * Source contract: docs/HW_PROTOCOLS.md v1.1. */")
+    text.append(" * Source contract: docs/HW_PROTOCOLS.md v1.2. */")
     text.append("#ifndef ENF_GOLDENS_H")
     text.append("#define ENF_GOLDENS_H")
     text.append("")
@@ -2930,6 +2955,8 @@ def capture(com_port, baud, listen_port, rate, seconds, csv_path, vref,
                     dseq_gaps += 1
                 dseq_last[s] = dseq
             off = 20 if (flags & 0x0001) else 12
+            if flags & 0x0020:
+                off += 8
             while off + 3 <= len(data):
                 ch = data[off]
                 n = int.from_bytes(data[off + 1:off + 3], "little")
@@ -3155,7 +3182,7 @@ def capture(com_port, baud, listen_port, rate, seconds, csv_path, vref,
 # ---------------------------------------------------------------------------
 
 def main():
-    ap = argparse.ArgumentParser(description="ENF wire-protocol golden twin v1.1")
+    ap = argparse.ArgumentParser(description="ENF wire-protocol golden twin v1.2")
     ap.add_argument("mode", choices=["selftest", "vectors", "serve", "bench",
                                      "benchsim", "capture"])
     ap.add_argument("--out", default=None, help="vectors: output path")

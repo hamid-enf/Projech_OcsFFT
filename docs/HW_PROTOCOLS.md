@@ -28,6 +28,23 @@
 > wire-console tap on the PC side (a VIEW of the wire, never a wire
 > change).
 >
+> **v1.2 ADDENDUM (2026-11-27):** **§2.1 — additive `0x0020` SAMPLE_INDEX on
+> stream data datagrams.** The 8-byte absolute sample index follows the
+> timestamp: FLAGS bit 5, always set on data datagrams; CTL/EVENT/STATS/EOS
+> and the control carrier (SID=0) are byte-for-byte unchanged. The
+> data-datagram header is now **28 B** (12 + 8 tstamp + 8 sidx) and the
+> chunks start at offset 28. Motivation: at 3 MS/s the host used to
+> reconstruct the sample axis from DSEQ loss bookkeeping; the absolute
+> index removes that inference (the certified-phase work). The C#
+> `Stm32DataLink` parser (`EnfProtocol.cs`), the Python twin
+> (`mirror_hw_proto.py`) and the firmware C all implement exactly this,
+> and the twin's golden battery pins it byte-for-byte (§2.4's worked
+> example is regenerated accordingly). New FLAGS within a version are
+> additive (§4), so an old host that ignores unknown FLAGS bits still
+> parses the datagram — but it MUST skip the 8 sidx bytes by reading the
+> FLAGS, never by assuming offset 20; a parser with a hard-coded chunk
+> offset 20 is not wire-compatible with v1.2 data datagrams.
+
 > **v1.1 (ENF's directives, 2026-09-28):** **(1) STRICT ONE-WAY PLANES**
 > — the serial link carries ONLY commands, PC → device (the software's
 > serial port transmits, period); the Ethernet link carries ONLY
@@ -223,7 +240,7 @@ The RESPONSES to these commands are UDP datagrams — §2.4.
 
 ---
 
-## 2. ENF-STREAM v1.1 — the UDP plane (device → PC, one-way, carries EVERYTHING back)
+## 2. ENF-STREAM v1.2 — the UDP plane (device → PC, one-way, carries EVERYTHING back)
 
 - Transport: **UDP**, device→PC only. Default: device `192.168.137.2:50001`
   → PC `192.168.137.1:50000` (SET_NET changes the destination). Payload
@@ -242,10 +259,11 @@ The RESPONSES to these commands are UDP datagrams — §2.4.
 | 0 | 4 | SYNC | `'E' 'N' 'F' 'S'` = `45 4E 46 53` |
 | 4 | 1 | VER | `0x01` |
 | 5 | 1 | SID | **0 = the control carrier** (responses/events outside any session); ≥1 = streaming session id, increments on every START — a stale SID is dropped silently by the PC (a STOP/START race can never mix sessions) |
-| 6 | 2 | FLAGS | bit0: timestamp present · bits1..3: sample format (§2.3) · bit4: stats chunk present · bits5..7: reserved |
+| 6 | 2 | FLAGS | bit0: timestamp present · bits1..3: sample format (§2.3) · bit4: stats chunk present · bit5 (`0x0020`): absolute sample index present — always on data datagrams since v1.2 · bits6..7: reserved |
 | 8 | 4 | DSEQ | datagram sequence, `u32` — per session when SID≥1; a free-running control counter when SID=0 (diagnostics) |
 | 12 | 8 | TSTAMP | `u64` device tick (µs since boot) of the FIRST sample — present iff FLAGS bit0 (set on every data datagram in v1) |
-| 12 or 20 | … | CHUNKS | one or more chunks, back to back |
+| 20 | 8 | SIDX | `u64` absolute index of the FIRST sample in this datagram — present iff FLAGS bit5 (v1.2 addendum: every data datagram) |
+| 12, 20 or 28 | … | CHUNKS | one or more chunks, back to back (28 when both TSTAMP and SIDX ride — the data-datagram case) |
 
 ### 2.2 Chunk types
 
@@ -320,12 +338,15 @@ it); v1 is session-global.
 ### 2.4 Worked examples (real bytes, computed)
 
 ```
-A data datagram — SID=1, FLAGS=0001h (tstamp, I16), DSEQ=42, t=0,
+A data datagram — SID=1, FLAGS=0x0021 (tstamp + sample index, I16),
+DSEQ=42, t=0, sample index=0,
 CH=0 (channels_mask bit position, R243 ruling), N=8 (DATA byte length,
 R243 ruling), four samples [+100, −200, +300, −400] in the SIGNED i16
 wire domain (R243 ruling):
-45 4E 46 53 01 01 01 00 2A 00 00 00 00 00 00 00 00 00 00 00
-00 08 00 64 00 38 FF 2C 01 70 FE
+45 4E 46 53 01 01 21 00 2A 00 00 00 00 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00 00 08 00 64 00 38 FF 2C 01 70 FE
+(39 bytes — the golden `g_dgram_data_doc` the firmware host battery
+pins, byte for byte)
 
 The ACK to the §1.5 SET_ACQ_CONFIG — SID=0 (control carrier, no
 tstamp, chunks at offset 12), control DSEQ=5, CTL_RESPONSE with the FULL
