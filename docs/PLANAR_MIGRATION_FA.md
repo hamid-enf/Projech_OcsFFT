@@ -128,3 +128,13 @@
 - `OcsFFT_Solution/src/OcsFFT.Core/Acquisition/FastWindowMetrics.cs` (جدید): `FastWindowMetrics` — Min/Max/Vpp/Mean/Rms/Variance از `PyramidAggregate` (O(blocks)، بدون حلقه per-sample؛ sums دقیق int64) + `CountZeroCrossingsInt8/Int16` (اسکالر روی پنجرهٔ دیده‌شده فقط، نه drain). هیچ چیز به مسیر زنده وصل نشده؛ فراخوان اختیاری است.
 - `tools/FastMetricsBench/` (جدید): fuzz ضدقانونی FastWindowMetrics در برابر `RunningMeasurements` (Int8/Int16) + توان عملیات pyramid (MS/s، GB/s) + هزینهٔ `QueryAlignedL0Span` برای پنجرهٔ ۱۰k + ns/sample شمارش zero-cross. **هنوز روی bench اجرا نشده**؛ بدون این اعداد هیچ ادعایی دربارهٔ ≥8 GB/s/هسته نیست.
 - گام بعد (M4-step2، با اجرا/تأیید bench): وصل‌کردن FastMetrics پشت پرچم `OCSFFT_FAST_METRICS=1` در مسیر drain (جایگزینی `_measurements[ch].Add(chunk)` برای vpp/mean/rms/min/max؛ frequency همچنان opt-in)، سپس اندازه‌گیری wall-time جدید drain روی برد.
+
+**نتایج bench ۲۰۲۶-۱۱-۲۷ (ویندوز، .NET 10.0.12، AVX2/SSE41):**
+- Build: موفق (۶۸٫۳s).
+- `FastMetricsBench`:
+  - **FUZZ PASS** Int8 و Int16 (min/max/vpp/mean/rms pyramid ≡ legacy، vpp=210 هر دو).
+  - `Ingest [Int8]`: 357.0 MS/s؛ 0.36 GB/s. `Ingest [Int16]`: 380.6 MS/s؛ 0.76 GB/s.
+  - `QueryAlignedL0Span(10k window)`: **0.47 µs** در هر فراخوانی ×10000 — هزینهٔ متریک پنجره‌ای عملاً صفر است.
+  - ZeroCross sweep: 1.05 ns/sample.
+- **یافتهٔ صادقانهٔ D2:** سرعت ingest مدیریت‌شده (~۰٫۳۶–۰٫۷۶ GB/s) به هدف ≥۸ GB/s/هسته نزدیک نیست؛ حتی ۱ GS/s روی این PC با این مسیر مدیریت‌شده عملی نیست. نتیجه: برای نرخ‌های >۲۰۰–۴۰۰ MS/s لازم است (الف) اثربخشی مسیر موازی pyramid (≥۴ هسته؛ bench آن را بررسی کند) یا (ب) سیم‌کشی kernel نیتیو (fallback تصمیم D2) یا (ج) پذیرش G2 (۱۰۰ MS/s×۲) به‌عنوان گیت عملی این دستگاه — نه G3.
+- پیاده‌سازی brickهای M4 تأیید شد (متریک از pyramid ≡ legacy؛ query تقریباً رایگان)؛ گلوگاه Measurement از drain حذف‌شدنی است.
