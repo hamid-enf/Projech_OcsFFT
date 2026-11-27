@@ -38,4 +38,10 @@
              Link="GoldenCaptures\%(Filename)%(Extension)" />
   </ItemGroup>
 
+  <!-- TEST: remove Host to see if CS0101 disappears (if it does, Host was double-included) -->
+  <ItemGroup>
+    <Compile Remove="SelfTest\SelfTestHost.cs" />
+    <Compile Remove="SelfTest/SelfTestHost.cs" />
+  </ItemGroup>
+
 </Project>
