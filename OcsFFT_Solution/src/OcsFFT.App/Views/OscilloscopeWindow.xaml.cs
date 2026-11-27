@@ -14317,6 +14317,9 @@ namespace Enf.OcsFFT.App.Views
         private void DrainWorkerLoop(int myGen, Thread retiree, TaskCompletionSource<bool> exitAnnounce,
             DrainTapContext tapContext)
         {
+            // M4 experiment: capture the planar session NOW - the teardown
+            // clears _runPlanarShadow before this worker's finally can read it.
+            var drainPlanar = _runPlanarShadow;
             try
             {
                 if (retiree != null)
@@ -14410,7 +14413,7 @@ namespace Enf.OcsFFT.App.Views
                 {
                     try
                     {
-                        var planarExit = _runPlanarShadow;
+                        var planarExit = drainPlanar;
                         if (planarExit != null) Log.Info(FastMetricsDrainReport(planarExit.Store));
                         else Log.Info("FastMetrics: no planar session to recompute from (legacy drain path) — no numbers.");
                     }

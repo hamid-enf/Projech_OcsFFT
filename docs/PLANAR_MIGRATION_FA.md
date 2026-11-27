@@ -138,3 +138,21 @@
   - ZeroCross sweep: 1.05 ns/sample.
 - **یافتهٔ صادقانهٔ D2:** سرعت ingest مدیریت‌شده (~۰٫۳۶–۰٫۷۶ GB/s) به هدف ≥۸ GB/s/هسته نزدیک نیست؛ حتی ۱ GS/s روی این PC با این مسیر مدیریت‌شده عملی نیست. نتیجه: برای نرخ‌های >۲۰۰–۴۰۰ MS/s لازم است (الف) اثربخشی مسیر موازی pyramid (≥۴ هسته؛ bench آن را بررسی کند) یا (ب) سیم‌کشی kernel نیتیو (fallback تصمیم D2) یا (ج) پذیرش G2 (۱۰۰ MS/s×۲) به‌عنوان گیت عملی این دستگاه — نه G3.
 - پیاده‌سازی brickهای M4 تأیید شد (متریک از pyramid ≡ legacy؛ query تقریباً رایگان)؛ گلوگاه Measurement از drain حذف‌شدنی است.
+
+## ۹) M4-step2 — روی bench تأیید شد (لاگ `ocsfft-2026-11-28.log`، build=R282.682)
+
+ران زندهٔ ۲کانالهٔ 3 MS/s با `OCSFFT_FAST_METRICS=1`:
+
+| معیار | قبل (بدون پرچم) | با FAST_METRICS=1 |
+|---|---:|---:|
+| `measurements_ms` (هر کانال) | ~650 ( lock_held ~650) | **0.06–0.07** |
+| `duty` (چرخه کار drain) | 0.48–0.57 | **0.09–0.10** |
+| `tp=` | 0.7/7.0/… | 0.1–0.3/1.3–1.4/… |
+| drain در نرخ کامل؟ | بله (با هزینهٔ زیاد) | **بله — pull=3.00M/3.00MS/s با ovf=0، wire=0g** |
+| پنل‌های اندازه‌گیری | فعال | فریز (طراحی‌شده) |
+| mem / gen2 | 326MB / 0 | ~430MB در t=22s / 0 |
+| `lock=` | 0 | 9.9 kS (ناهم‌زمانی دو کانال — بررسی شود) |
+
+یافته/باگ جانبی: در worker exit، `_runPlanarShadow` توسط teardown زودتر `null` می‌شود (`_runPlanarShadow = null` در StopRunDevice) → خط «no planar session». فیکس: session در ورود worker capture شد (`drainPlanar`). یافتهٔ سوم: GC پایدار (gen0≈24/s, gen2=0).
+
+صادقانه: این ران قبل از فیکس capture بود (FastMetrics اعداد را نشان نداد)؛ build=R282.682. بعد از pull تازه، اعداد pyramid-روی-دادهٔ-زنده در STOP چاپ می‌شوند.
