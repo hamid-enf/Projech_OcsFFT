@@ -24253,12 +24253,46 @@ namespace Enf.OcsFFT.App.Views
         /// Drop A/B inside the current view (40% / 60% of the visible X
         /// span) so they are always born ON SCREEN — in rolling mode the
         /// absolute-time axis has usually left the old positions far
-        /// behind. Offsets are re-adopted on the next stream tick.
+        /// behind. For rolling/live the offsets are seeded immediately from
+        /// the live edge so the first tick does not slip with the signal.
         /// </summary>
         private void PlaceCursorsInDefaultPositions()
         {
             double min, max;
-            if (ScopeChart.TryGetVisibleXRange(out min, out max))
+            bool haveVis = ScopeChart.TryGetVisibleXRange(out min, out max) && max > min;
+            double latest;
+            bool haveLatest = TryGetLiveEdgeX(out latest);
+            bool liveRolling = _running && !_triggerMode && haveLatest && haveVis && !_viewLocked;
+            if (liveRolling)
+            {
+                double visSpan = max - min;
+                if (visSpan <= 0) visSpan = LiveHistorySpanSeconds();
+                if (visSpan <= 0) visSpan = 0.01;
+                // Seed offsets that place cursors at 40/60 inside the live window and keep them there
+                double offA = 0.6 * visSpan;
+                double offB = 0.4 * visSpan;
+                double candA = latest - offA;
+                double candB = latest - offB;
+                double lo = min + 0.005 * visSpan;
+                double hi = max - 0.005 * visSpan;
+                if (candA < lo) candA = lo; else if (candA > hi) candA = hi;
+                if (candB < lo) candB = lo; else if (candB > hi) candB = hi;
+                _cursorTimeA = candA;
+                _cursorTimeB = candB;
+                _cursorOffsetA = latest - _cursorTimeA;
+                _cursorOffsetB = latest - _cursorTimeB;
+                double spanHist = LiveHistorySpanSeconds();
+                if (spanHist > 0)
+                {
+                    if (_cursorOffsetA < 0) _cursorOffsetA = 0; else if (_cursorOffsetA > spanHist) _cursorOffsetA = spanHist;
+                    if (_cursorOffsetB < 0) _cursorOffsetB = 0; else if (_cursorOffsetB > spanHist) _cursorOffsetB = spanHist;
+                }
+                _cursorOffsetsValid = true;
+                _cursorUserPlaced = false;
+                _cursorLastUserMoveTicks = MonoClock.Ticks - CursorDragHoldMs - 1;
+                return;
+            }
+            if (haveVis)
             {
                 double span = max - min;
                 _cursorTimeA = min + 0.4 * span;
@@ -24280,17 +24314,68 @@ namespace Enf.OcsFFT.App.Views
         {
             double a, b, c, d;
             ScopeChart.GetCursorPositions(out a, out b, out c, out d);
-            bool userMove = !_slidingCursors
-                && (a != _cursorTimeA || b != _cursorTimeB
-                    || c != _cursorVoltC || d != _cursorVoltD);
+            bool aMoved = !_slidingCursors && a != _cursorTimeA;
+            bool bMoved = !_slidingCursors && b != _cursorTimeB;
+            bool cMoved = !_slidingCursors && c != _cursorVoltC;
+            bool dMoved = !_slidingCursors && d != _cursorVoltD;
+            bool userMove = aMoved || bMoved || cMoved || dMoved;
             _cursorTimeA = a;
             _cursorTimeB = b;
             _cursorVoltC = c;
             _cursorVoltD = d;
-            if (userMove)
+            if (userMove && (aMoved || bMoved) && _running && !_triggerMode)
             {
-                // A user drag (or its release): pause the rolling slide,
-                // re-anchor the offsets from wherever the cursor now rests.
+                // Rolling live: capture the dragged edge's offset NOW at drag time
+                // instead of deferring to re-adoption 800ms later with a later latest.
+                // That later latest inflated the offset by the window's slide during
+                // the hold and forced both cursors to the edge (the jump-to-corner bug).
+                // Per-edge update keeps the untouched cursor at its previous offset.
+                double latest;
+                if (TryGetLiveEdgeX(out latest))
+                {
+                    double spanHist = LiveHistorySpanSeconds();
+                    if (spanHist <= 0) spanHist = 0.01;
+                    if (aMoved)
+                    {
+                        double offA = latest - a;
+                        if (offA < 0) offA = 0; else if (offA > spanHist) offA = spanHist;
+                        _cursorOffsetA = offA;
+                    }
+                    if (bMoved)
+                    {
+                        double offB = latest - b;
+                        if (offB < 0) offB = 0; else if (offB > spanHist) offB = spanHist;
+                        _cursorOffsetB = offB;
+                    }
+                    if (!_cursorOffsetsValid)
+                    {
+                        // First drag after an invalid state — seed the untouched edge as well
+                        if (!aMoved)
+                        {
+                            double offA2 = latest - _cursorTimeA;
+                            if (offA2 < 0) offA2 = 0; else if (offA2 > spanHist) offA2 = spanHist;
+                            _cursorOffsetA = offA2;
+                        }
+                        if (!bMoved)
+                        {
+                            double offB2 = latest - _cursorTimeB;
+                            if (offB2 < 0) offB2 = 0; else if (offB2 > spanHist) offB2 = spanHist;
+                            _cursorOffsetB = offB2;
+                        }
+                    }
+                    _cursorOffsetsValid = true;
+                    _cursorUserPlaced = false;
+                }
+                else
+                {
+                    _cursorOffsetsValid = false;
+                    _cursorUserPlaced = true;
+                }
+                _cursorLastUserMoveTicks = MonoClock.Ticks;
+            }
+            else if (userMove)
+            {
+                // Stopped/triggered or C/D voltage drag — classic re-adoption path
                 _cursorLastUserMoveTicks = MonoClock.Ticks;
                 _cursorOffsetsValid = false;
                 _cursorUserPlaced = true;   // R282: this placement is the user's word
@@ -24510,6 +24595,10 @@ namespace Enf.OcsFFT.App.Views
                 bool liveView = !_viewLocked
                     && ScopeChart.TryGetVisibleXRange(out visMin, out visMax)
                     && visMax > visMin;
+                // Real-time fix: when the view is auto-following, the axis' right edge IS the live edge.
+                // Using TryGetLiveEdgeX (per-channel latest) made the cursor ride a signal-dependent clock
+                // that jittered with the source that happened to have the newest slice; the axis and cursor then slipped apart.
+                if (liveView) latest = visMax;
                 double basis = liveView ? (visMax - visMin) : span;
 
                 if (!_cursorOffsetsValid)
