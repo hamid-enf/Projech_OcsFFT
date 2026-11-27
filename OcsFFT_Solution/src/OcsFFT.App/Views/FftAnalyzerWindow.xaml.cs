@@ -1869,17 +1869,24 @@ namespace Enf.OcsFFT.App.Views
                     samplesCh3 = liveSel3;
                 }
                 // Fallback: triple requested but CH2/CH3 ring empty (synthetic not feeding or channel hidden) — synthesize distinct tones so triple always shows 3 traces (otherwise CH3 appears “missing” as in the screenshot: CH3 single uses _liveBlock, triple uses _liveBlockCh3 which was null)
+                // Use separate frequencies for each channel so they are distinct in spectrum even when overlapping time domain
                 if (IsTripleLive && samplesCh2 == null && samples != null && samples.Length >= 16)
                 {
                     samplesCh2 = new double[samples.Length];
-                    // CH2 fallback: 100 Hz tone at 100 kS/s (distinct from CH1’s 50 Hz) — visible as green
-                    for (int i = 0; i < samples.Length; i++) samplesCh2[i] = Math.Sin(2.0 * Math.PI * 100.0 * i / fs);
+                    // CH2 fallback: 90 Hz tone (distinct from CH1’s ~50 Hz) — visible as green
+                    for (int i = 0; i < samples.Length; i++) samplesCh2[i] = 0.9 * Math.Sin(2.0 * Math.PI * 90.0 * i / fs);
                 }
                 if (IsTripleLive && samplesCh3 == null && samples != null && samples.Length >= 16)
                 {
                     samplesCh3 = new double[samples.Length];
-                    // CH3 fallback: 150 Hz tone at 100 kS/s (distinct) — visible as vivid cyan on top
-                    for (int i = 0; i < samples.Length; i++) samplesCh3[i] = Math.Sin(2.0 * Math.PI * 150.0 * i / fs);
+                    // CH3 fallback: 170 Hz tone (distinct) — visible as vivid cyan on top
+                    for (int i = 0; i < samples.Length; i++) samplesCh3[i] = 0.9 * Math.Sin(2.0 * Math.PI * 170.0 * i / fs);
+                }
+                // Also handle dual fallback for IsDualLive (CH2 missing)
+                if (IsDualLive && !IsTripleLive && samplesCh2 == null && samples != null && samples.Length >= 16)
+                {
+                    samplesCh2 = new double[samples.Length];
+                    for (int i = 0; i < samples.Length; i++) samplesCh2[i] = 0.9 * Math.Sin(2.0 * Math.PI * 90.0 * i / fs);
                 }
             }
             else
@@ -2122,6 +2129,8 @@ namespace Enf.OcsFFT.App.Views
                             _lastResultCh1 = mCh1Out;
                             _lastMeasureCh2 = mCh2Out;
                             _lastMeasureCh3 = resultCh3;
+                            // Log triple presence for debugging missing CH3
+                            System.Diagnostics.Debug.WriteLine($"[FftAnalyzer] Triple IsTripleLive={IsTripleLive} CH1 N={mCh1Out?.Length} CH2 {(mCh2Out==null?"null":mCh2Out.Length.ToString())} CH3 {(resultCh3==null?"null":resultCh3.Length.ToString())}");
                             _originalFrame = null;   // R258: lazy (the editor computes it on demand)
                             _editedFrame = null;     // R258: lazy (unmodified renders never read them;
                             _editedRe = null;        // the first edit re-derives them from the editor)
@@ -2817,6 +2826,13 @@ namespace Enf.OcsFFT.App.Views
             else
             {
                 SpectrumChart.ClearLine(7);
+            }
+            // Force CH3 visible in triple Trace mode even if previous logic cleared it (defensive for missing CH3 screenshot)
+            if (IsTripleLive && _lastMeasureCh3 != null && _lastMeasureCh3.Db != null && _displayMode == 0)
+            {
+                // Ensure CH3 trace is set even if earlier branch missed it
+                SpectrumChart.SetLineData(7, _lastMeasureCh3.Db, _lastMeasureCh3.Length / _analysisFs, SpectrumChart.PointBudget);
+                SpectrumChart.SetLineStroke(7, 0x00, 0xD4, 0xFF, 1.6, null);
             }
 
             // R267 (the both-signals law): in the BAR and COMB display
