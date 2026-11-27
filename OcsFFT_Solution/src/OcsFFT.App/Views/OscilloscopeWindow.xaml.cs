@@ -165,7 +165,7 @@ namespace Enf.OcsFFT.App.Views
         {
             if (!(fs > 0) || double.IsNaN(fs) || double.IsInfinity(fs)) fs = SelectedSampleRate();
             if (!(fs > 0) || double.IsNaN(fs) || double.IsInfinity(fs)) fs = 1.0e6;
-            const double target = 25000.0; // user verdict: previous 10k was still too compressed — one to two ladder steps more open
+            const double target = 3000.0; // user correction: 100kS/s window must be 2ms (2k pts) not 20ms (20k) — pull LEFT (compressed), previous 10k/25k were too open
             const double healthyMin = 2000.0;
             const double healthyMax = 50000.0;
             int best = 0;
@@ -202,9 +202,9 @@ namespace Enf.OcsFFT.App.Views
                 }
                 else if (Math.Abs(score - bestScore) < 1e-12)
                 {
-                    // Tie-break: prefer the *larger* window (more open, user asked 1-2 steps more open than 10k)
+                    // Tie-break: prefer the *smaller* window (more compressed, LEFT — user: 100kS/s must be 2ms not 20ms)
                     double bestWindow = 10.0 * SdivLadderValues[best] * fs;
-                    if (window > bestWindow) best = i;
+                    if (window < bestWindow) best = i;
                 }
             }
             return best;
