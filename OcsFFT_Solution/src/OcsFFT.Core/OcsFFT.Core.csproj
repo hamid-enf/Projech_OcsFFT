@@ -38,12 +38,4 @@
              Link="GoldenCaptures\%(Filename)%(Extension)" />
   </ItemGroup>
 
-  <!-- Self-test disabled (user request): exclude entire SelfTest tree from compile.
-       The original files stay on disk (including SelfTestHost.cs) but are not compiled.
-       A minimal stub (SelfTestHost.Stub.cs) keeps App/Transport/Licensing compiling. -->
-  <ItemGroup>
-    <Compile Remove="SelfTest\**\*" />
-    <Compile Remove="SelfTest/**/*" />
-  </ItemGroup>
-
 </Project>

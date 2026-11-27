@@ -32,20 +32,19 @@ namespace Enf.OcsFFT.Core.Tests
             Console.WriteLine("ENF Instrument Studio — full test suite (core self-test + licensing/transport integration)");
             Console.WriteLine();
 
-            // Self-test disabled (stub Host) — EnfProtocolSelfTest/EnfDeviceSelfTest excluded from build.
             // R248 (P1 UI): the ENF acquisition wire-protocol battery joins
             // the composed suite (same rule as the App: Core never references
             // Transport; the runner composes the assemblies).
-            // Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
-            //     "Transport/ENF protocol (R248)", "Platform & system",
-            //     EnfProtocolSelfTest.Run);
-            // Enf.OcsFFT.Core.SelfTestHost.RegisterExternal(
-            //     "Transport/ENF device (R248)", "Platform & system",
-            //     EnfDeviceSelfTest.Run);
+            Enf.OcsFFT.Core.SelfTest.RegisterExternal(
+                "Transport/ENF protocol (R248)", "Platform & system",
+                EnfProtocolSelfTest.Run);
+            Enf.OcsFFT.Core.SelfTest.RegisterExternal(
+                "Transport/ENF device (R248)", "Platform & system",
+                EnfDeviceSelfTest.Run);
 
             DisableConsoleQuickEdit();
 
-            SelfTestResult core = SelfTestHost.RunAll(Console.Write);
+            SelfTestResult core = SelfTest.RunAll(Console.Write);
 
             try
             {
