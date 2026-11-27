@@ -38,5 +38,12 @@
              Link="GoldenCaptures\%(Filename)%(Extension)" />
   </ItemGroup>
 
+  <!-- FIX CS0101 SelfTestHost double-include: ensure single Compile -->
+  <ItemGroup>
+    <Compile Remove="SelfTest\SelfTestHost.cs" />
+    <Compile Remove="SelfTest/SelfTestHost.cs" />
+    <Compile Include="SelfTest\SelfTestHost.cs" />
+  </ItemGroup>
+
 
 </Project>
