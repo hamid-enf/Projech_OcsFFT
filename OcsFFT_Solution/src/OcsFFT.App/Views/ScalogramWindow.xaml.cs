@@ -149,7 +149,8 @@ namespace Enf.OcsFFT.App.Views
                 string note8G = "";
                 try
                 {
-                    // PRO market: Morlet/Paul/DOG selectable, else 8G smart
+                    // PRO COMPLETION: tiled 8G for >1M (MemoryMappedFile), else smart
+                    if (run.Length > 1000000) { var tiled = CwtTiledProcessor.AnalyzeTiled(System.IO.Path.GetTempFileName(), fsRun, oct, voc, p => {}); if (tiled != null) { result = tiled; note8G = "TILED 8G 256k"; } }
                     WaveletKind kind = WaveletKind.Morlet;
                     try { var wc = this.FindName("WaveletCombo") as System.Windows.Controls.ComboBox; if (wc != null && wc.SelectedIndex==1) kind = WaveletKind.Paul; else if (wc != null && wc.SelectedIndex==2) kind = WaveletKind.Dog2; } catch {}
                     if (kind != WaveletKind.Morlet) { var pro = CwtProMarketAnalyzer.AnalyzePro(run, fsRun, oct, voc, kind); result = pro; note8G = "PRO " + kind.ToString(); }

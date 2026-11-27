@@ -757,7 +757,9 @@ namespace Enf.OcsFFT.App.Views
             // try to read market from a combo if exists, else default
             try { var c = this.FindName("MarketCombo") as System.Windows.Controls.ComboBox; if (c != null && c.SelectedItem != null) market = c.SelectedItem.ToString(); } catch {}
             string audit = JitterProMarketAnalyzer.AuditAgainstMarket(_lastEye, _lastTie, _lastDualDirac, _lastBitRateHz, market);
-            StatsText.Text = audit + "\r\n\r\n" + StatsText.Text;
+            string all = JitterComplianceEngine.AuditAll(_lastEye, _lastTie, _lastDualDirac);
+            string sweep = JitterComplianceEngine.SweepBer(_lastDualDirac);
+            StatsText.Text = audit + "\r\n\r\n" + all + "\r\n" + sweep + "\r\n\r\n" + StatsText.Text;
             HintText.Text = "Market audit (" + market + ") done — OIF/IEEE masks, RJ/DJ/TJ vs limits.";
             PaintProvenance("market " + market + " on " + _lastBuildSummary);
         }

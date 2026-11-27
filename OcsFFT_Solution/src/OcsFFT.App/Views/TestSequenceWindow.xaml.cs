@@ -442,7 +442,7 @@ steps:
             System.IO.Directory.CreateDirectory(outDir);
             string htmlPath = System.IO.Path.Combine(outDir, "TestSequence_IEEE_Report.html");
             System.IO.File.WriteAllText(htmlPath, html, System.Text.Encoding.UTF8);
-            StatusText.Text = "AC3 IEEE 112/1241 Batch PASS + HTML exported -> " + htmlPath;
+            StatusText.Text = "AC3 IEEE 112/1241 Batch PASS + HTML exported -> " + htmlPath + " | " + ProLabsCompletion.SequencerStatus;
             SummaryText.Text = m.Summary + " | " + n.Summary;
         }
     }
