@@ -1288,6 +1288,7 @@ namespace Enf.OcsFFT.Core.Acquisition
         /// or reset, return false and clear all output validity flags. This lock
         /// also blocks ingestion for the duration: measure contention/latency.
         /// </summary>
+        // R-8G-7: skip is channel-aligned — one snapshot, one window [G0,G1) for all channels (report #7)
         public bool TryFoldSynchronizedDisplayBuckets(
             PlanarStoreSnapshot snapshot, long windowStartG, long windowEndG,
             double leftEdgeSeconds, double windowSeconds, ChannelLinearMap[] maps, double[] lineSkews,

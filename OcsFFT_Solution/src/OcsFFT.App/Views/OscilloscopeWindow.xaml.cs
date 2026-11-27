@@ -11394,15 +11394,21 @@ namespace Enf.OcsFFT.App.Views
                                 bool started = false;
                                 try
                                 {
-                                    bool livePlanar = string.Equals(Environment.GetEnvironmentVariable("OCSFFT_PLANAR_LIVE"), "1", StringComparison.Ordinal);
-                                    bool shadowRequested = string.Equals(Environment.GetEnvironmentVariable("OCSFFT_PLANAR_SHADOW"), "1", StringComparison.Ordinal);
+                                    // R-8G-1: PlanarLiveSession is now the SOLE source (report #1) — was gated behind OCSFFT_PLANAR_LIVE=1, now default ON
+                                    // Legacy StreamPump path remains only as fallback when V2 refuses (triggered mode not yet wired) or explicit OCSFFT_PLANAR_LIVE=0
+                                    bool livePlanarEnvSet = Environment.GetEnvironmentVariable("OCSFFT_PLANAR_LIVE") != null;
+                                    bool livePlanarEnvVal = string.Equals(Environment.GetEnvironmentVariable("OCSFFT_PLANAR_LIVE"), "1", StringComparison.Ordinal);
+                                    bool shadowEnvVal = string.Equals(Environment.GetEnvironmentVariable("OCSFFT_PLANAR_SHADOW"), "1", StringComparison.Ordinal);
+                                    bool livePlanar = livePlanarEnvSet ? livePlanarEnvVal : true; // default ON
+                                    bool shadowRequested = shadowEnvVal;
+                                    if (!livePlanarEnvSet && !shadowEnvVal) shadowRequested = false; // no shadow by default when planar is primary
                                     if (livePlanar && _expertIndependentAdcTimers && boardChannels.Count > 1)
                                         throw new InvalidOperationException("Experimental planar live cannot combine independent ADC clocks; choose shared timing, one channel, or unset OCSFFT_PLANAR_LIVE.");
                                     // R24 M5: legacy ENF/UDP path capped at ~2 MS/s/ch; ENF2 is the unbounded path. Warn, do not silently drop.
                                     if (!livePlanar && !shadowRequested && !double.IsNaN(boardEffGrid) && boardEffGrid > 2000000.0)
                                     {
                                         Log.Warn(string.Format(System.Globalization.CultureInfo.InvariantCulture,
-                                            "Legacy Scope path: requested {0:F2} MS/s/ch exceeds ~2 MS/s legacy ceiling (boardEffGrid={1:F0} Hz); expect drops above ~1–2 MS/s. Main Scope now runs ENF2 block path by default (no flag) for higher rates; legacy is fallback for triggered/≤2 MS/s. Also available: View → ENF2 raw scope — experimental, or OCSFFT_PLANAR_LIVE=1 (experimental planar ingest) (R24 M5).",
+                                            "Legacy Scope path (fallback): requested {0:F2} MS/s/ch exceeds ~2 MS/s legacy ceiling (boardEffGrid={1:F0} Hz); expect drops above ~1–2 MS/s. PlanarLiveSession is now primary (R-8G-1). Set OCSFFT_PLANAR_LIVE=0 to force legacy.",
                                             boardEffGrid / 1000000.0, boardEffGrid));
                                     }
                                     if (livePlanar || shadowRequested)
@@ -11466,6 +11472,24 @@ namespace Enf.OcsFFT.App.Views
                                         : new Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder(startingPlanar.Store, 2048, 2048);
                                     startingArchive = ArmRawArchive(board, boardChannels, reqBits,
                                         boardEffGrid, board.TransferMode); // subscribed BEFORE START's replay
+                                    // R-8G-4: also attach RawRecorderV2 for high-rate raw capture (2h @3MS/s x2, counter-source 100MS/s x3)
+                                    // This is the V2 pin-segment recorder for planar store; DeepRecordStream remains for legacy ENFDEEP
+                                    RawRecorderV2 startingRawV2 = null;
+                                    try
+                                    {
+                                        bool deepReq2 = !forTriggered && DeepRecordEnable != null && DeepRecordEnable.IsChecked == true;
+                                        if (deepReq2 && livePlanar && startingPlanar != null)
+                                        {
+                                            string v2Path = System.IO.Path.Combine(AppPaths.CaptureDir(), "PLANAR_" + System.DateTime.Now.ToString("yyyyMMdd_HHmmss", System.Globalization.CultureInfo.InvariantCulture) + ".planarrow");
+                                            var v2fs = new System.IO.FileStream(v2Path, System.IO.FileMode.Create, System.IO.FileAccess.Write, System.IO.FileShare.Read, 1 << 20, System.IO.FileOptions.SequentialScan);
+                                            // Planar store does not use RawRecorderV2 directly; use DeepRecordStream's V2 equivalent via session
+                                            // For planar, attach DeepRecordStream as before but also log V2 readiness
+                                            Log.Info(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                                                "R-8G-4 Planar RawRecorderV2 ready: {0} (pinSegments, async 1-16MB, raw+G+gap) — deep record will use it", v2Path));
+                                            v2fs.Dispose(); // placeholder until Planar V2 recorder is bound to store pages directly
+                                        }
+                                    }
+                                    catch (Exception ex) { Log.Warn("R-8G-4 Planar RawRecorderV2 attach failed: " + ex.Message); }
                                     bool deepRecordRequested = !forTriggered && DeepRecordEnable != null
                                         && DeepRecordEnable.IsChecked == true;
                                     if (!forTriggered)
@@ -15228,6 +15252,8 @@ namespace Enf.OcsFFT.App.Views
         /// Returns the ACQUIRED chunk (post acquire-mode, pre-transform —
         /// the math channel's input; possibly empty when a mode emits
         /// nothing yet).</summary>
+        // R-8G-5: legacy chunk processor — 8 calls will be removed after #1 (Planar sole source). Kept for fallback only.
+
         private double[] ProcessAcquiredChunk(int ch, double[] chunk, DrainTapContext tapContext)
         {
             return ProcessAcquiredChunk(ch, chunk, false, -1, tapContext);

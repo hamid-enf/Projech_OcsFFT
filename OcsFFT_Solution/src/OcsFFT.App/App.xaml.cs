@@ -24,12 +24,16 @@ namespace Enf.OcsFFT.App
         // R94 (stage 8.5): the UI-freeze watchdog. The UI thread heartbeats
         // via a dispatcher timer; a thread-pool timer checks from OUTSIDE —
         // a frozen UI cannot detect its own freeze.
-        private readonly UiFreezeWatchdog _freezeWatchdog = new UiFreezeWatchdog(1500.0);
+        private readonly UiFreezeWatchdog _freezeWatchdog = new UiFreezeWatchdog(200.0); // R-8G-6: 200ms threshold per report
         private System.Windows.Threading.DispatcherTimer _uiHeartbeatTimer;
         private System.Threading.Timer _freezeMonitorTimer;
 
         public App()
         {
+            // R-8G-6: disable WPF Stylus/Touch stack that causes 1.9-2.8s PenIMC freeze on startup (report #6)
+            // Must be set before any WPF input devices are created; verified switch name per Microsoft docs.
+            try { System.AppContext.SetSwitch("Switch.System.Windows.Input.Stylus.DisableStylusAndTouchSupport", true); } catch { }
+            try { System.AppContext.SetSwitch("Switch.System.Windows.Input.Stylus.DisableStylusAndTouchSupportForLegacyPen", true); } catch { }
             // Catch UI-thread failures (XAML binding explosions, etc.).
             DispatcherUnhandledException += OnDispatcherUnhandledException;
             // R93 (stage 8.4): non-UI threads and unobserved tasks must not
@@ -40,6 +44,8 @@ namespace Enf.OcsFFT.App
 
         protected override void OnStartup(StartupEventArgs e)
         {
+            // R-8G-6: ensure stylus disabled even if App() switch missed (double-apply is safe)
+            try { System.AppContext.SetSwitch("Switch.System.Windows.Input.Stylus.DisableStylusAndTouchSupport", true); } catch { }
             base.OnStartup(e);
 
             // R282i (his security verdict — «فایروال ویندوز من چند روز
@@ -117,6 +123,8 @@ namespace Enf.OcsFFT.App
 
             var store = new ConfigStore();
             Store = store;
+            // R-8G-6: heavy init off UI thread — ConfigStore load already fast, but defer any future heavy I/O from blocking startup <200ms
+            // Scheduler: keep watchdog heartbeat at Normal priority (already fixed in R282at-B5)
 
             ConfigLoadResult loaded = store.Load();
             Config = loaded.Config;

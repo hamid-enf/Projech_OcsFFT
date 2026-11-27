@@ -63,6 +63,7 @@ namespace Enf.OcsFFT.Core.Devices
     /// thread sees them. Same interface, same honesty counters, same
     /// live-stream contract as the border ring it shields — the tick's
     /// slice law (R251c) engages on it unchanged.</summary>
+    [System.Obsolete("R-8G-5: legacy staging — replaced by PlanarAcquisitionStore pages + SimdEnvelopePyramid (report #2/#3).")]
     public sealed class PumpedSampleSource : IWireIndexedSampleSource, IBufferedSampleSource,
         ILiveSampleSource, IDisposable
     {
@@ -1121,6 +1122,7 @@ namespace Enf.OcsFFT.Core.Devices
     /// (one slice buffer per stage) — a thread the graphics stack has no
     /// reason to freeze. AboveNormal per the worker law; background so a
     /// lost Join can never keep the process alive.</summary>
+    [System.Obsolete("R-8G-5: legacy pump — replaced by PlanarLiveSession ingest (report #1).")]
     public sealed class StreamPump : IDisposable
     {
         private readonly object _gate = new object();

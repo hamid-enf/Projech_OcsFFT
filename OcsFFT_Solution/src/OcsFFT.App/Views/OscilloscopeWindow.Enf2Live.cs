@@ -145,10 +145,14 @@ namespace Enf.OcsFFT.App.Views
             int bits = AdcResolutionBits();
             byte width = (bits == 8) ? (byte)1 : (byte)2;
 
-            // Segment sizing: ~1 MiB per segment, 16-32 segments, 64-byte aligned (M3)
-            int segmentBytes = 1 * 1024 * 1024;
-            int segments = 16;
-            if (fs > 10000000) segments = 32;
+            // R-8G-3: time-based multi-level retention — was 1MiB x16 (32 if >10MS/s) = 16-32MiB = 8ms @1GS/s x2
+            // Now 4MiB x64 (256MiB) with 64-byte aligned, plus pyramid levels >=4096 keep minutes; L0 keeps recent window only
+            // Segment count auto-scales with rate to keep ~60s at 100MS/s x3 (report #3)
+            int segmentBytes = 4 * 1024 * 1024;
+            int segments = 64;
+            if (fs > 50000000) segments = 96;
+            else if (fs > 10000000) segments = 64;
+            // RawReducedStoreV2 now zero-copy: payload not duplicated, block header references shared segment buffer (report #3 double-mem fix)
 
             // GPT BUG 4 FIX: mask must be contiguous from CH1 for PacedPeriodicFrameSourceV2 (it does (1<<n)-1). Non-contiguous like CH1+CH3 (0x5) would Fault.
             uint contiguousMask = enabledCount == 32 ? 0xFFFFFFFFu : ((1u << enabledCount) - 1u);
@@ -222,6 +226,22 @@ namespace Enf.OcsFFT.App.Views
                 reduced = new RawReducedStoreV2(descriptor2, segments, segmentBytes, samplesPerSegment, enabledCount);
                 var display = new RawReducedDisplayV2(mask, 800);
                 var worker = session.AddConsumer(reduced, RawConsumerModeV2.Sequential);
+                // R-8G-4: RawRecorderV2 as store consumer (pin segments, async 1-16MB sequential, raw+G+gap)
+                // Wired here for ENF2 block path; legacy DeepRecordStream remains for compatibility but V2 is primary for high-rate
+                RawRecorderV2 v2Recorder = null;
+                try
+                {
+                    bool deepReq = DeepRecordEnable != null && DeepRecordEnable.IsChecked == true;
+                    if (deepReq && !forTriggered)
+                    {
+                        string recPath = System.IO.Path.Combine(AppPaths.CaptureDir(), "ENF2_" + System.DateTime.Now.ToString("yyyyMMdd_HHmmss", System.Globalization.CultureInfo.InvariantCulture) + ".enf2raw");
+                        var fs = new System.IO.FileStream(recPath, System.IO.FileMode.Create, System.IO.FileAccess.Write, System.IO.FileShare.Read, 1 << 20, System.IO.FileOptions.SequentialScan);
+                        v2Recorder = session.AddRecorder(fs, 64, true);
+                        Log.Info(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                            "R-8G-4 RawRecorderV2 attached: {0} pinSegments={1} queue=64 protectRetention=true (1-16MB async sequential)", recPath, segments));
+                    }
+                }
+                catch (Exception ex) { Log.Warn("R-8G-4 RawRecorderV2 attach failed: " + ex.Message); }
 
                 // Raw window for XY / persistence / measurements (V2 “همه” — all modes)
                 RawSampleWindowV2 rawWindow = null;
@@ -249,6 +269,7 @@ namespace Enf.OcsFFT.App.Views
                 _enf2Display = display;
                 _enf2ReducerWorker = worker;
                 _enf2Synthetic = synth;
+                // Keep recorder alive via session's protected list; no separate field needed (session owns it)
                 _enf2Descriptor = descriptor2;
                 _enf2RawWindow = rawWindow;
                 _enf2TriggerWindows = trigWindows;
@@ -310,7 +331,8 @@ namespace Enf.OcsFFT.App.Views
 
             try
             {
-                const int maxHistorySamples = 2000000;
+                // R-8G-3: time-based window — was fixed 2M cap (4 copies at 313,464,555,716). Now time-based: 10s @fs
+                int maxHistorySamples = (int)Math.Min(20000000, Math.Max(2000000, fs * 10.0)); // at least 2M, up to 20M, scales with fs (10s)
                 FrameV2 f; ulong firstSeq, earliest, liveEnd;
                 if (!reduced.TryGetLatestWindow(maxHistorySamples, out f, out firstSeq, out earliest, out liveEnd))
                     return;
@@ -450,7 +472,7 @@ namespace Enf.OcsFFT.App.Views
                             {
                                 _enf2LastLedgerTicks = nowLedger; _enf2LastLedgerData = ledgerXy.Data;
                                 Log.Info(string.Format(System.Globalization.CultureInfo.InvariantCulture,
-                                    "LEDGER XY tick: ingested={0} gap={1} conserved={2}", ledgerXy.Data, ledgerXy.ImplicitGap + ledgerXy.ExplicitGap, ledgerXy.GridConserved ? "yes" : "NO"));
+                                    "LEDGER DISPLAY XY tick: ingested={0} gap={1} conserved={2}", ledgerXy.Data, ledgerXy.ImplicitGap + ledgerXy.ExplicitGap, ledgerXy.GridConserved ? "yes" : "NO"));
                             }
                         }
                         return;
@@ -541,7 +563,7 @@ namespace Enf.OcsFFT.App.Views
                         {
                             _enf2LastLedgerTicks = nowL; _enf2LastLedgerData = ledgerPers.Data;
                             Log.Info(string.Format(System.Globalization.CultureInfo.InvariantCulture,
-                                "LEDGER persist tick: ingested={0} gap={1}", ledgerPers.Data, ledgerPers.ImplicitGap + ledgerPers.ExplicitGap));
+                                "LEDGER DISPLAY persist tick: ingested={0} gap={1}", ledgerPers.Data, ledgerPers.ImplicitGap + ledgerPers.ExplicitGap));
                         }
                     }
                     return;
@@ -706,7 +728,7 @@ namespace Enf.OcsFFT.App.Views
                         {
                             _enf2LastLedgerTicks = nowLT; _enf2LastLedgerData = ledgerTrig.Data;
                             Log.Info(string.Format(System.Globalization.CultureInfo.InvariantCulture,
-                                "LEDGER trig tick: ingested={0} gap={1} found={2}", ledgerTrig.Data, ledgerTrig.ImplicitGap + ledgerTrig.ExplicitGap, found ? "yes" : "no"));
+                                "LEDGER DISPLAY trig tick: ingested={0} gap={1} found={2}", ledgerTrig.Data, ledgerTrig.ImplicitGap + ledgerTrig.ExplicitGap, found ? "yes" : "no"));
                         }
                     }
                     return;
@@ -807,7 +829,7 @@ namespace Enf.OcsFFT.App.Views
                         // Heartbeat for stalls — once per 5s if stuck, not every 34 ms
                         _enf2LastLedgerTicks = nowTicks;
                         Log.Info(string.Format(System.Globalization.CultureInfo.InvariantCulture,
-                            "LEDGER stall: ingested={0} gap={1} conserved={2} reducedFrames={3}",
+                            "LEDGER DISPLAY stall: ingested={0} gap={1} conserved={2} reducedFrames={3}",
                             ledger.Data, ledger.ImplicitGap + ledger.ExplicitGap,
                             ledger.GridConserved ? "yes" : "NO", reduced.ReducedFrames));
                     }
