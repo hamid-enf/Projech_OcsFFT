@@ -3092,13 +3092,14 @@ namespace Enf.OcsFFT.App.Views
         {
             if (HoldCombo == null)
             {
-                if (renderToChart) { SpectrumChart.ClearLine(3); SpectrumChart.ClearLine(6); SpectrumChart.ClearLine(7); }
+                if (renderToChart) { SpectrumChart.ClearLine(3); SpectrumChart.ClearLine(6); SpectrumChart.ClearLine(8); }
                 return;
             }
             int idx = HoldCombo.SelectedIndex;
             if (idx <= 0)
             {
-                if (renderToChart) { SpectrumChart.ClearLine(3); SpectrumChart.ClearLine(6); SpectrumChart.ClearLine(7); }
+                // Hold OFF — clear only HOLD lines (3/6/8). Line 7 is CH3 live spectrum (vivid cyan) and must NOT be cleared here; it was being cleared and CH3 looked "missing" while peak chips (independent overlay) still showed.
+                if (renderToChart) { SpectrumChart.ClearLine(3); SpectrumChart.ClearLine(6); SpectrumChart.ClearLine(8); }
                 return;
             }
             int target = ResolveHoldTarget();
@@ -3154,17 +3155,18 @@ namespace Enf.OcsFFT.App.Views
 
             if (doCh3)
             {
+                // CH3 hold uses dedicated line 8 (amber) — was 7 which collided with CH3 live spectrum (vivid cyan) and overwrote / cleared it even when Hold was on.
                 bool holdLive3 = UpdateHoldForChannel(idx, _lastMeasureCh3, alpha,
                     ref _maxHoldCh3, ref _minHoldCh3, ref _avgTraceHoldCh3, ref _qpHoldCh3, ref _avgHoldCh3,
                     ref _rmsPowerAveragerCh3, ref _rmsPowerHoldDbCh3,
                     ref _expHoldAveragerCh3, ref _expPowerHoldDbCh3,
                     ref _holdPowerScratchCh3, ref _holdAvgScratchCh3,
-                    renderToChart, 7);
+                    renderToChart, 8);
                 if (!holdLive3) HintText.Text = "CH3 Hold restarted - the block length changed (bins changed meaning).";
             }
             else if (renderToChart)
             {
-                SpectrumChart.ClearLine(7);
+                SpectrumChart.ClearLine(8);
             }
         }
 

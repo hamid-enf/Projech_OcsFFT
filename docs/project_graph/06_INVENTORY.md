@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (126 files, 144,487 lines)
+### OcsFFT.App (126 files, 144,490 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -25,7 +25,7 @@ here it is not tracked by git.
 | OcsFFT.App/Controls/NativeCadLayoutCanvas.cs | 161 | NativeCadLayoutCanvas, RfCadMode |
 | OcsFFT.App/Controls/NativeCircuitCanvas.cs | 1,078 | CircuitTopologyKind, NativeCircuitCanvas, SchematicComponentItem, SchematicPartKind |
 | OcsFFT.App/Controls/NativeDigitalGateCanvas.cs | 349 | DigitalGateMode, NativeDigitalGateCanvas |
-| OcsFFT.App/Controls/NativeFftChart.cs | 1,837 | NativeFftChart |
+| OcsFFT.App/Controls/NativeFftChart.cs | 1,838 | NativeFftChart |
 | OcsFFT.App/Controls/NativeFlowGraphCanvas.cs | 324 | FlowGraphBlockNode, NativeFlowGraphCanvas |
 | OcsFFT.App/Controls/NativeHeatmapPlot.cs | 203 | NativeHeatmapPlot |
 | OcsFFT.App/Controls/NativeLinePlot.cs | 940 | AxisTickStyle, NativeLinePlot |
@@ -92,7 +92,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/EyeJitterWindow.xaml.cs | 981 | EyeJitterWindow |
 | OcsFFT.App/Views/FftAnalyzerWindow.LiveSync.cs | 342 | FftAnalyzerWindow |
 | OcsFFT.App/Views/FftAnalyzerWindow.NativeSpectrum.cs | 46 | FftAnalyzerWindow |
-| OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs | 7,462 | FftAnalyzerWindow |
+| OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs | 7,464 | FftAnalyzerWindow |
 | OcsFFT.App/Views/FilterDesignerWindow.xaml.cs | 302 | FilterDesignerWindow |
 | OcsFFT.App/Views/FraAnalyzerWindow.xaml.cs | 353 | FraAnalyzerWindow |
 | OcsFFT.App/Views/ImpedanceAnalyzerWindow.xaml.cs | 517 | ImpedanceAnalyzerWindow |

@@ -33,7 +33,7 @@ namespace Enf.OcsFFT.App.Controls
 {
     public sealed class NativeFftChart : Grid, IZoomableChart, IVerticalPanChart
     {
-        public const int LineCount = 8;
+        public const int LineCount = 9;
 
         private enum LineKind
         {
@@ -159,7 +159,8 @@ namespace Enf.OcsFFT.App.Controls
             Color.FromRgb(0, 200, 216),    // 4: Cyan dashed (before overlay in bars/comb)
             Color.FromRgb(255, 82, 118),   // 5: Coral/Red (harmonic limits)
             Color.FromRgb(186, 132, 255),  // 6: Violet (CH2 hold / detector trace)
-            Color.FromRgb(0, 212, 255)     // 7: Vivid cyan (CH3 live trace)
+            Color.FromRgb(0, 212, 255),    // 7: Vivid cyan (CH3 live trace)
+            Color.FromRgb(255, 220, 90)    // 8: Amber (CH3 hold / detector trace) — dedicated, was colliding with 7
         };
 
         private readonly LineState[] _lines = new LineState[LineCount];
@@ -1000,8 +1001,8 @@ namespace Enf.OcsFFT.App.Controls
             dc.PushClip(new RectangleGeometry(plot));
             DrawRegions(dc, plot);
 
-            // Draw lines in back-to-front priority — CH3 vivid cyan (7) on TOP for triple visibility (was 7 first = bottom, hid behind CH1/CH2)
-            int[] drawOrder = { 6, 5, 4, 3, 2, 1, 0, 7 };
+            // Draw lines in back-to-front priority — CH3 vivid cyan (7) on TOP for triple visibility (was 7 first = bottom, hid behind CH1/CH2); 8 is CH3 hold behind spectra so live stays on top
+            int[] drawOrder = { 8, 6, 5, 4, 3, 2, 1, 0, 7 };
             for (int k = 0; k < drawOrder.Length; k++)
             {
                 int idx = drawOrder[k];
