@@ -335,6 +335,7 @@ namespace Enf.OcsFFT.App.Views
         // window stats at worker exit (see the FastMetrics log line).
         private static readonly bool _fastMetricsDrain =
             string.Equals(Environment.GetEnvironmentVariable("OCSFFT_FAST_METRICS"), "1", StringComparison.Ordinal);
+        private PlanarFastMetricsFeed _fastMetricsFeed;   // M4-step3: pyramid-backed panel readout (render thread only)
         private bool _planarShadowWarningShown;
         // Optional direct time-domain chart experiment; all other consumers
         // continue to use the compatibility pipeline.
@@ -11547,6 +11548,17 @@ namespace Enf.OcsFFT.App.Views
                                     // operations that can fail during publication.
                                     _runRawArchive = startingArchive;
                                     _runPlanarShadow = startingPlanar;
+                                    // M4-step3: the rolling panels recompute
+                                    // from the pyramid (10 Hz), not the
+                                    // per-sample machines. Only while the
+                                    // experiment flag is on; legacy is
+                                    // untouched otherwise.
+                                    _fastMetricsFeed = _fastMetricsDrain && startingPlanar != null
+                                        ? new PlanarFastMetricsFeed(startingPlanar, _chanCfg,
+                                            ChannelCatalog.AnalogInputCount, () => _rollingWindowSeconds)
+                                        : null;
+                                    if (_fastMetricsFeed != null)
+                                        Log.Info("FastMetrics feed attached - panels recompute from the pyramid at 10 Hz (retained window, min 50 ms).");
                                     _runDeepRecorder = startingRecorder;
                                     _runDeepRecordRequested = deepRecordRequested;
                                     _runRecordStartIncomplete = false;
@@ -12073,6 +12085,7 @@ namespace Enf.OcsFFT.App.Views
             _runDevice = null;
             Enf.OcsFFT.Core.Acquisition.PlanarLiveSession planarShadow = _runPlanarShadow;
             _runPlanarShadow = null; // subscriber lives until STOP/EOS on the teardown worker
+            _fastMetricsFeed = null;   // M4-step3: released with the session
             _runPlanarLive = false;
             _planarDirectRequested = _planarDirectActive = _planarDirectXyActive = false;
             _planarDirectSettings = null; _planarDirectLines = null; _planarDirectBuilder = null;
@@ -12827,6 +12840,33 @@ namespace Enf.OcsFFT.App.Views
 
             public ScpiMeasurement Measure(int channel)
             {
+                // M4-step3: the pyramid snapshot wins when the experiment
+                // flag is on and the store can answer; the legacy meter is
+                // the fallback (and its empty meter stays NaN-honest).
+                if (_fastMetricsDrain && _owner._fastMetricsFeed != null)
+                {
+                    Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot fs2 =
+                        default(Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot);
+                    if (_owner._fastMetricsFeed.TryGet(channel - 1, out fs2))
+                    {
+                        return new ScpiMeasurement
+                        {
+                            Count = fs2.ValidSamples,
+                            Mean = fs2.Mean,
+                            Min = fs2.Min,
+                            Max = fs2.Max,
+                            Vpp = fs2.Vpp,
+                            Rms = fs2.Rms,
+                            FrequencyHz = fs2.FrequencyHz   // NaN when unobserved (the not-measurable sentinel)
+                        };
+                    }
+                    return new ScpiMeasurement
+                    {
+                        Count = 0, Mean = double.NaN, Min = double.NaN,
+                        Max = double.NaN, Vpp = double.NaN, Rms = double.NaN,
+                        FrequencyHz = double.NaN
+                    };
+                }
                 RunningMeasurements m = _owner._measurements[channel - 1];
                 // The response measures retained samples, not the dial's
                 // next-run setpoint. Stopped live/file views keep their
@@ -19260,7 +19300,22 @@ namespace Enf.OcsFFT.App.Views
                         if (_sources[ch] == null) continue;
                         if (meas.Length > "meas=".Length) meas.Append(',');
                         RunningMeasurements m = _measurements[ch];
-                        if (m.Count == 0) { meas.Append("-"); continue; }
+                        Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot fastSnap =
+                            default(Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot);
+                        bool fast = _fastMetricsDrain && _fastMetricsFeed != null
+                            && _fastMetricsFeed.TryGet(ch, out fastSnap);
+                        if (!fast && m.Count == 0) { meas.Append("-"); continue; }
+                        if (fast)
+                        {
+                            double fhz = fastSnap.FrequencyHz;
+                            double dpc = fastSnap.DutyCyclePercent;
+                            meas.Append(fastSnap.Vpp.ToString("F2", CultureInfo.InvariantCulture)).Append("V/")
+                                .Append(fastSnap.Mean.ToString("F3", CultureInfo.InvariantCulture)).Append("/")
+                                .Append(fastSnap.Rms.ToString("F3", CultureInfo.InvariantCulture)).Append("/")
+                                .Append((double.IsNaN(fhz) || fhz <= 0.0 ? 0.0 : fhz).ToString("F0", CultureInfo.InvariantCulture)).Append("Hz/")
+                                .Append((double.IsNaN(dpc) ? 0.0 : dpc).ToString("F3", CultureInfo.InvariantCulture)).Append("%");
+                            continue;
+                        }
                         meas.Append(m.Vpp.ToString("F2", CultureInfo.InvariantCulture)).Append("V/")
                             .Append(m.Mean.ToString("F3", CultureInfo.InvariantCulture)).Append("/")
                             .Append(m.Rms.ToString("F3", CultureInfo.InvariantCulture)).Append("/")
@@ -20020,7 +20075,15 @@ namespace Enf.OcsFFT.App.Views
             for (int ch = 0; ch < ChannelCatalog.AnalogInputCount; ch++)
             {
                 RunningMeasurements m = _measurements[ch];
-                if (m.Count == 0)
+                // M4-step3: under the experiment flag the pyramid owns the
+                // row. Legacy path is untouched when the flag is off or the
+                // feed has no answer (honest dashes, never stale values).
+                Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot fastSnap =
+                    default(Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot);
+                bool fast = _fastMetricsDrain && _fastMetricsFeed != null
+                    && _fastMetricsFeed.TryGet(ch, out fastSnap);
+                double vpp = fast ? fastSnap.Vpp : (m.Count == 0 ? 0.0 : m.Vpp);
+                if (!fast && m.Count == 0)
                 {
                     for (int metric = 0; metric < MetricCount; metric++)
                     {
@@ -20040,14 +20103,14 @@ namespace Enf.OcsFFT.App.Views
                 // نشون میده رو کنار خودش بذاره»): the FFT's own tone
                 // beside the edge-counter's — two engines, two numbers.
                 double fftHz = DisplayLiveFftPeakHz(ch);
-                double measuredHz = m.FrequencyHz(MeasurementRateHz());
+                double measuredHz = fast ? fastSnap.FrequencyHz : m.FrequencyHz(MeasurementRateHz());
                 if (_quickChips != null)
                 {
                     _quickChips[ch].Visibility = Visibility.Visible;
                     _quickChips[ch].Opacity = hidden ? 0.45 : 1.0;
                     _quickChipText[ch].Text = "CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
                         + (hidden ? " (hidden \u2014 still streaming)" : "")
-                        + "  Vpp " + FormatValue(m.Vpp, DisplayDataUnit(ch))
+                        + "  Vpp " + FormatValue(vpp, DisplayDataUnit(ch))
                         + "  \u00b7  " + FormatMeasuredFrequency(measuredHz)
                         + (fftHz > 0
                             ? "  \u00b7  FFT live " + FormatFrequency(fftHz)
@@ -20058,19 +20121,21 @@ namespace Enf.OcsFFT.App.Views
                     _cells[metric, ch].Opacity = hidden ? 0.45 : 1.0;
                 }
 
-                _cells[0, ch].Text = m.Count.ToString("N0", CultureInfo.InvariantCulture);
-                _cells[1, ch].Text = FormatValue(m.Vpp, DisplayDataUnit(ch));
-                _cells[2, ch].Text = FormatValue(m.Min, DisplayDataUnit(ch));
-                _cells[3, ch].Text = FormatValue(m.Max, DisplayDataUnit(ch));
-                _cells[4, ch].Text = FormatValue(m.Mean, DisplayDataUnit(ch));
-                _cells[5, ch].Text = FormatValue(m.Rms, DisplayDataUnit(ch));
+                _cells[0, ch].Text = (fast ? fastSnap.ValidSamples : m.Count).ToString("N0", CultureInfo.InvariantCulture);
+                _cells[1, ch].Text = FormatValue(vpp, DisplayDataUnit(ch));
+                _cells[2, ch].Text = FormatValue(fast ? fastSnap.Min : m.Min, DisplayDataUnit(ch));
+                _cells[3, ch].Text = FormatValue(fast ? fastSnap.Max : m.Max, DisplayDataUnit(ch));
+                _cells[4, ch].Text = FormatValue(fast ? fastSnap.Mean : m.Mean, DisplayDataUnit(ch));
+                _cells[5, ch].Text = FormatValue(fast ? fastSnap.Rms : m.Rms, DisplayDataUnit(ch));
                 _cells[6, ch].Text = FormatMeasuredFrequency(measuredHz)
                     + (fftHz > 0
                         ? " \u00b7 FFT live " + FormatFrequency(fftHz)
                         : "");
                 _cells[6, ch].ToolTip = _cells[7, ch].ToolTip =
                     "— means a complete period or duty cycle was not observed in the current continuous capture; re-arm gaps cannot establish one.";
-                _cells[7, ch].Text = FormatMeasuredDuty(m, measuredHz)
+                _cells[7, ch].Text = (fast
+                        ? FormatMeasuredDuty(fastSnap.DutyCyclePercent, measuredHz)
+                        : FormatMeasuredDuty(m, measuredHz))
                     // R667 (MM-09): the edge, beside the duty that depends
                     // on it. The row has asked for rise/fall for ten
                     // rounds; the instrument had period and duty and no
@@ -20079,7 +20144,19 @@ namespace Enf.OcsFFT.App.Views
                     // than a declared number, and the reading is omitted
                     // entirely - not shown as zero - until a COMPLETE
                     // 10%-90% transition has been timed.
-                    + TransitionSuffix(m);
+                    + (fast ? TransitionSuffix(fastSnap) : TransitionSuffix(m));
+                if (fast && !_triggerMode
+                    && !double.IsNaN(vpp) && !double.IsInfinity(vpp)
+                    && _acqStats != null && _trendRing != null
+                    && ch < _acqStats.Length && ch < _trendRing.Length
+                    && _acqStats[ch] != null && _trendRing[ch] != null)
+                {
+                    // M4-step3: the rolling acquisition strip/trend rides the
+                    // same pyramid snapshot (one point per render refresh,
+                    // like the legacy per-tick feed it replaces).
+                    _acqStats[ch].Add(vpp);
+                    _trendRing[ch].Add(vpp);
+                }
             }
         }
 
@@ -20095,6 +20172,14 @@ namespace Enf.OcsFFT.App.Views
             double duty = meter.Duty;
             return hz > 0.0 && duty > 0.0
                 ? (duty * 100).ToString("F3", CultureInfo.InvariantCulture) + " %" : "\u2014";
+        }
+
+        // M4-step3: the pyramid path reports duty already in percent
+        // (NaN when unobserved); NaN > 0.0 is false, so it prints a dash.
+        private static string FormatMeasuredDuty(double dutyCyclePercent, double hz)
+        {
+            return hz > 0.0 && dutyCyclePercent > 0.0
+                ? dutyCyclePercent.ToString("F3", CultureInfo.InvariantCulture) + " %" : "\u2014";
         }
 
         private static string FormatValue(double value, string unit)
@@ -20140,6 +20225,22 @@ namespace Enf.OcsFFT.App.Views
             if (!m.TransitionReferenceIsStateBased) sb.Append(" ref");
             return sb.ToString();
         }
+
+        // M4-step3: the same honest tr/tf suffix from the pyramid snapshot
+        // (NaN until a complete 10-90 transition is observed).
+        private string TransitionSuffix(Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot snap)
+        {
+            double rise = snap.RiseTimeSeconds;
+            double fall = snap.FallTimeSeconds;
+            if (!(rise > 0.0) && !(fall > 0.0)) return "";
+            var sb = new StringBuilder();
+            sb.Append("  \u00b7  tr ");
+            sb.Append(rise > 0.0 ? "~" + FormatSecondsShort(rise) : "\u2014");
+            sb.Append(" / tf ");
+            sb.Append(fall > 0.0 ? "~" + FormatSecondsShort(fall) : "\u2014");
+            return sb.ToString();
+        }
+
 
         private static string FormatSecondsShort(double s)
         {
@@ -27101,6 +27202,15 @@ namespace Enf.OcsFFT.App.Views
                         {
                             RunningMeasurements rm = _measurements[ch];
                             string u = ChannelUnit(ch);
+                            Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot fz =
+                                default(Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot);
+                            if (_fastMetricsDrain && _fastMetricsFeed != null && _fastMetricsFeed.TryGet(ch, out fz))
+                            {
+                                ConfigHint.Text = "CH" + (ch + 1) + ": Mean=" + Enf.OcsFFT.Core.Units.ChannelUnits.Format(fz.Mean, u)
+                                    + ", Vpp=" + Enf.OcsFFT.Core.Units.ChannelUnits.Format(fz.Vpp, u)
+                                    + ", Rms=" + Enf.OcsFFT.Core.Units.ChannelUnits.Format(fz.Rms, u);
+                                return;
+                            }
                             ConfigHint.Text = rm != null && rm.Count > 0
                                 ? ("CH" + (ch + 1) + ": Mean=" + Enf.OcsFFT.Core.Units.ChannelUnits.Format(rm.Mean, u)
                                     + ", Vpp=" + Enf.OcsFFT.Core.Units.ChannelUnits.Format(rm.Vpp, u)

@@ -185,3 +185,21 @@
 نکته‌های صادقانه: (۱) این فقط exit-recompute است؛ پنل‌ها هنوز per-sample هستند. (۲) فرکانس/دیوتی‌سایکل از pyramid محاسبه نمی‌شوند (zero-cross در brick هست ولی به گزارش exit وصل نیست). (۳) این ران `missing/ch=96464` (wire، ≈۳۲ ms در 20 s) و burstهای 63/93 dseq داشت — همان الگوی wire قبلی؛ برای M6 ثبت شد. (۴) mem تا ~413MB رسید (retenion pyramid) — قابل قبول ولی رصد شود.
 
 نتیجه: M4-step2 کامل تأیید شد — pyramid می‌تواند جای Measurement را در drain بگیرد و هزینه‌ی آن ≈ صفر است. قدم بعدی پیشنهادی: M4-step3 (سیم‌کشی پنل‌ها به FastWindowMetrics همگام با render/window) — نیازمند تصمیم شما (و همچنین باز نگه‌داشتن سؤال D2: G2 در برابر native kernel).
+
+## ۱۰) M4-step3 — پنل‌های اندازه‌گیری روی pyramid وصل شدند (این commit؛ بیلد/اجرا روی bench لازم است)
+
+معماری: `PlanarFastMetricsFeed` (App) — کش ۱۰ Hz بالای `PlanarLiveSession.MeasurePlane` که از قبل در Core کامل ساخته و تست شده بود (`PlanarWindowMeasurements.MeasureWindow`: لحظه‌ای O(blocks) از pyramid + برشِ tail برای timing + `TryExtractTimingViaPyramidDescent` برای پنجره‌های >65536 نمونه). **هیچ مصرف‌کننده‌ای تا قبل از این commit آن را صدا نمی‌زد.**
+
+چه چیزی عوض شد (همه پشت `OCSFFT_FAST_METRICS=1`؛ بدون پرچم = رفتار قبلی، صفر رگرسیون):
+- ردیف پنل (Count/Vpp/Min/Max/Mean/Rms/Freq/Duty/tr/tf): از snapshot pyramid بدل legacy. واحد ولت اعمال می‌شود (displayMap). Freq/Duty/tr/tf اگر ناظر نباشد NaN → چاپ "—".
+- Quick chip، census `meas=`، SCPI `MEAS?`، IntentKind.Measure (دستیار)، و استریپ/ترند Vpp rolling (`_acqStats`/`_trendRing` — یک نقطه در هر render، معادل cadence قبلی).
+- تغذیه فقط rolling (`!_triggerMode`)؛ trigger همچنان capture-cadence legacy.
+- window: `max(_rollingWindowSeconds, 0.05 s)` — پایهٔ ۵۰ ms تا ≥۲ سیکل تا ~۴۰ Hz دیده شود؛ زیر آن فرکانس صادقانه "—".
+- fail-safe: هر refusal/catch → سلول "—" (هرگز عدد صفر یا stale)؛ یک‌بار Warn در اولین خطا + هشدار کندی >250 ms.
+- چرخهٔ عمر: session موقع STOP/teardown null می‌شود و feed هم با آن؛ بدون نشت بین runها. feed فقط پشت پرچم آزمایش و فقط وقتی session planar زندهٔ آن run ساخته شده باشد ایجاد می‌شود.
+
+چیزهایی که عمداً دست نخوردند: `_statsCells` (پنجرهٔ قابل مشاهده، مستقیم از mirror)، session export (`Results`)، DeepMeasure، پنل‌های trigger، صفر تا صفر مسیر legacy.
+
+صادقانه و ناتمام: (۱) **هیچ‌کدام از این روی bench ساخته/اجرا نشده** — سندوبکس toolchain ندارد؛ اولین build روی bench قضاوت می‌کند. (۲) اگر `_runPlanarLive` در حالت trigger نباشد ولی feed ساخته شده باشد، شمارش rolling فقط روی snapshot live است. (۳) retention=1048576 نمونه ⇒ momentها روی پنجرهٔ ≥۵۰ ms از pyramid کاملند ولی آمار کلِ run نیست (legacy cumulative بود) — برای سیگنال ثابت هم‌ارز است. (۴) tr/tf از pyramid snapshot شمارش support ندارد (برخلاف legacy که n=نمایش می‌داد).
+
+دستور bench: pull → `dotnet build … -c Release` → اجرای برنامه با `$env:OCSFFT_FAST_METRICS='1'` → در Status/پنل‌ها باید Vpp/Min/Max/Mean/Rms ≈ اعداد دیجیتال مولتی‌متر و census `meas=` زنده و Freq≈100k نشان دهد؛ `dms≈1.5` و `duty≈0.09` ادامه دارد.
