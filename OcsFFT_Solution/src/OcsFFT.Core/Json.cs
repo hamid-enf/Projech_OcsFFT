@@ -20,7 +20,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text;
-#if !NET9_0_OR_GREATER
+#if !NET10_0_OR_GREATER
 using System.Web.Script.Serialization;   // net472: the in-box reader (stage A keeps it)
 #endif
 
@@ -44,7 +44,7 @@ namespace Enf.OcsFFT.Core
         public static object Read(string json)
         {
             if (string.IsNullOrEmpty(json)) return null;
-#if NET9_0_OR_GREATER
+#if NET10_0_OR_GREATER
             // R282at-B38 (migration stage A): System.Text.Json is IN-BOX on
             // .NET 10 — the zero-package law holds. The returned tree matches
             // the net472 path shape-for-shape: Dictionary<string,object>,
@@ -92,7 +92,7 @@ namespace Enf.OcsFFT.Core
 #endif
         }
 
-#if NET9_0_OR_GREATER
+#if NET10_0_OR_GREATER
         /// <summary>R282at-B38: the net10 reader's tree builder — the exact
         /// shape the models expect (the LabTemplate law: arrays are
         /// object[], dictionaries are Dictionary&lt;string,object&gt;).</summary>
@@ -212,7 +212,7 @@ namespace Enf.OcsFFT.Core
         // source, fixes every consumer and keeps the tree shape the
         // models expect: decimals/floats become doubles, everything else
         // passes through untouched.
-#if !NET9_0_OR_GREATER
+#if !NET10_0_OR_GREATER
         private static object NormalizeNumbers(object value)
         {
             var dict = value as IDictionary<string, object>;
