@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Views / ArbWaveEditorWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // R223 (ENF: "دو تا سیگنال رو ساپورت بکنه ... time division و volt division
@@ -822,9 +822,11 @@ namespace Enf.OcsFFT.App.Views
                     ? " [!] Max XY step " + maxXyStep.ToString("0.###", CultureInfo.InvariantCulture)
                         + " / sample: increase Points or simplify detail; discrete samples can alias (this check cannot detect every alias)."
                     : "")
-                + (plan.Fs > 250000.0
-                    ? " [!] Above reported 250 kS/s DAC dropout threshold; lower Figure turns/s until firmware health is verified."
-                    : "");
+                + (plan.Fs > 1000000.0
+                    ? " [!] Above DAC's 1 Msps buffered spec (AN4566 ~1.7µs settle) — use high-Z load or expect slew; monitor underruns."
+                    : plan.Fs > 500000.0
+                        ? " [i] High-rate buffered (>500 kS/s): DMA VERY_HIGH + TIM 240 MHz — stable to 1 Msps with correct table length."
+                        : "");
         }
 
         private void OnXyArtClockChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)

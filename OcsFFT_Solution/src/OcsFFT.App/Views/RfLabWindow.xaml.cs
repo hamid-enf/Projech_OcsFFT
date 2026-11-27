@@ -1082,7 +1082,7 @@ namespace Enf.OcsFFT.App.Views
                         + ", ARR=" + echo.Arr + ", f=" + clk.Fout.ToString("G9", CultureInfo.InvariantCulture)
                         + " Hz loop; fs=" + clk.Fs.ToString("G9", CultureInfo.InvariantCulture)
                         + " S/s, " + clk.Path + ", buffer ON). IQ table repeats; boundary spurs possible."
-                        + (clk.Fs > 250000.0 ? " [!] Above the reported 250 kS/s dropout threshold; monitor underruns." : "");
+                        + (clk.Fs > 1000000.0 ? " [!] Above DAC's 1 Msps buffered spec — slew limited; high-Z load recommended." : clk.Fs > 500000.0 ? " [i] High-rate buffered (>500 kS/s): DMA VERY_HIGH + TIM 240 MHz — stable to 1 Msps." : "");
                 }
                 catch (Exception ex) { msg = "RF DAC upload skipped: " + ex.Message; }
                 Dispatcher.BeginInvoke(new Action(delegate

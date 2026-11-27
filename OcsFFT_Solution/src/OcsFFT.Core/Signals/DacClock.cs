@@ -107,8 +107,12 @@ namespace Enf.OcsFFT.Core.Signals
         /// <summary>PSC+1 and ARR+1 are 16-bit values (1..65536).</summary>
         public const int TimerMax = 65536;
         /// <summary>The 12-bit DAC is specified to 1 Msps with its output
-        /// buffer enabled (AN4566: full-scale settling ~1.7 µs typ).</summary>
+        /// buffer enabled (AN4566: full-scale settling ~1.7 µs typ).
+        /// With TIMxCLK=240 MHz + DMA VERY_HIGH + FIFO HALFFULL this is stable to 1 Msps internal.</summary>
         public const double SpecMaxFs = 1e6;
+        /// <summary>Recommended buffered sweet spot for internal operation: 500 kS/s.
+        /// Above this and up to 1 Msps is still in-spec but benefits from shorter tables (512-1024 pts).</summary>
+        public const double BufferedSweetSpotFs = 500000.0;
         /// <summary>Maximum STM32H743 DAC DMA update rate when the firmware
         /// bypasses the internal output buffer (MODE=010) and enables HFSEL
         /// for APB1=120 MHz (>80 MHz): 24 MS/s (240 MHz / 10), unlocking
