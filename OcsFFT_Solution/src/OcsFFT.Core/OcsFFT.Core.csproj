@@ -38,4 +38,10 @@
              Link="GoldenCaptures\%(Filename)%(Extension)" />
   </ItemGroup>
 
+  <!-- User wants to temporarily exclude SelfTestHost from build (no tests) — file stays on disk, just not compiled -->
+  <ItemGroup>
+    <Compile Remove="SelfTest\SelfTestHost.cs" />
+    <Compile Remove="SelfTest/SelfTestHost.cs" />
+  </ItemGroup>
+
 </Project>
