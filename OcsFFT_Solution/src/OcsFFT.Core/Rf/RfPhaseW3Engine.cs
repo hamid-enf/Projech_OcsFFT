@@ -213,24 +213,32 @@ namespace Enf.OcsFFT.Core.Rf
         public static VnaTouchstoneCalResult CalibrateVnaFromTouchstoneFiles(
             string openS1pText, string shortS1pText, string loadS1pText, string thruS2pText, string rawDutS2pText)
         {
-            // Fallback to bundled offline reference if user omitted custom files
+            // Bundled fallback only when the DUT slot is empty (demo without a file); parse failures are NOT silently fabricated.
             if (string.IsNullOrWhiteSpace(rawDutS2pText))
                 rawDutS2pText = PhaseW1OfflineAndBatchEngine.GetBundledAsset("VNA_OSLT").TextPayload;
 
-            ParsedTouchstoneS2pResult dut = OfflineDiskAndFormatsEngine.ParseTouchstoneS2pText(rawDutS2pText);
-            if (dut.FreqGhz.Length == 0)
+            SParameterSet dutSet = null;
+            string dutParseError = null;
+            try { dutSet = TouchstoneParser.Parse(rawDutS2pText, 2); }
+            catch (Exception ex) { dutParseError = ex.Message; dutSet = null; }
+            if (dutSet == null || dutSet.Ports != 2 || dutSet.FreqHz.Length == 0)
             {
-                dut = new ParsedTouchstoneS2pResult
+                string msg = dutParseError != null ? (" DUT parse: " + dutParseError) : " No valid 2-port data.";
+                return new VnaTouchstoneCalResult
                 {
-                    FreqGhz = new[] { 1.0, 2.0, 3.0, 4.0 },
-                    S11Db = new[] { -6.5, -9.2, -11.4, -8.1 },
-                    S21Db = new[] { 14.2, 13.5, 11.8, 9.4 },
-                    S12Db = new[] { -22.0, -21.0, -19.5, -18.0 },
-                    S22Db = new[] { -8.0, -10.5, -12.0, -9.5 }
+                    FreqGhz = new double[0],
+                    RawS11Db = new double[0],
+                    CalS11Db = new double[0],
+                    CalS21Db = new double[0],
+                    ErrorDirectivityDb = new double[0],
+                    MeanReturnLossImprovedDb = 0.0,
+                    Summary = "VNA Cal: no valid DUT Touchstone (need 2-port .s2p)." + msg
                 };
             }
 
-            int n = dut.FreqGhz.Length;
+            int n = dutSet.FreqHz.Length;
+            var freqGhz = new double[n];
+            for (int i = 0; i < n; i++) freqGhz[i] = dutSet.FreqHz[i] / 1e9;
             var rawS11 = new double[n];
             var calS11 = new double[n];
             var calS21 = new double[n];
@@ -243,15 +251,31 @@ namespace Enf.OcsFFT.Core.Rf
                 && TryParseTouchstoneS1pComplex(shortS1pText, out shortF, out shortG)
                 && TryParseTouchstoneS1pComplex(loadS1pText, out loadF, out loadG);
 
-            ParsedTouchstoneS2pResult thruParsed = !string.IsNullOrWhiteSpace(thruS2pText)
-                ? OfflineDiskAndFormatsEngine.ParseTouchstoneS2pText(thruS2pText)
-                : null;
-            bool hasThru = thruParsed != null && thruParsed.FreqGhz.Length > 0;
+            SParameterSet thruSet = null;
+            if (!string.IsNullOrWhiteSpace(thruS2pText))
+            {
+                try { thruSet = TouchstoneParser.Parse(thruS2pText, 2); } catch { thruSet = null; }
+                if (thruSet != null && (thruSet.Ports != 2 || thruSet.FreqHz.Length == 0)) thruSet = null;
+            }
+            bool hasThru = thruSet != null;
+            // Precompute thru freq/temp for interpolation in GHz vs Hz units
+            double[] thruFreqGhz = null; Complex[] thruS21 = null;
+            if (hasThru)
+            {
+                thruFreqGhz = new double[thruSet.FreqHz.Length];
+                thruS21 = new Complex[thruSet.FreqHz.Length];
+                for (int i = 0; i < thruSet.FreqHz.Length; i++)
+                {
+                    thruFreqGhz[i] = thruSet.FreqHz[i] / 1e9;
+                    thruS21[i] = thruSet.S[i, 1, 0];
+                }
+            }
 
             double impSum = 0.0;
+            int impCount = 0;
             for (int i = 0; i < n; i++)
             {
-                double f = dut.FreqGhz[i];
+                double f = freqGhz[i];
                 Complex ed, es, er;
                 if (hasCustomStandards)
                 {
@@ -268,43 +292,61 @@ namespace Enf.OcsFFT.Core.Rf
                 }
                 else
                 {
-                    // 3-term 1-port OSL error model: ed (directivity), es (source match), er (tracking)
-                    ed = new Complex(0.06 * Math.Cos(0.35 * f), -0.05 * Math.Sin(0.35 * f));
-                    es = new Complex(0.08 * Math.Cos(0.25 * f), 0.04 * Math.Sin(0.25 * f));
-                    er = Complex.FromPolarCoordinates(0.94 - 0.015 * f, -0.18 * f);
+                    // No custom standards: report the measured trace only; do not fabricate a bundled error box.
+                    ed = Complex.Zero; es = Complex.Zero; er = Complex.One;
                 }
 
-                double s11Lin = Math.Pow(10.0, dut.S11Db[i] / 20.0);
-                if (s11Lin > 0.98) s11Lin = 0.35;
-                Complex gammaTrue = Complex.FromPolarCoordinates(s11Lin * 0.48, -0.45 * f);
-                Complex gammaMeas = ed + (er * gammaTrue) / (Complex.One - es * gammaTrue);
-
-                // De-embed OSL using solved ed, es, er
-                Complex num = gammaMeas - ed;
+                Complex gm = dutSet.S[i, 0, 0]; // measured S11 (complex)
+                double rawDb = 20.0 * Math.Log10(Math.Max(1e-5, gm.Magnitude));
+                rawS11[i] = rawDb;
+                if (!hasCustomStandards)
+                {
+                    calS11[i] = double.NaN;
+                    // Without a measured Thru, there is no SOLT-calibrated S21 to show.
+                    if (hasThru)
+                    {
+                        Complex gdS21 = dutSet.S[i, 1, 0];
+                        Complex gtS21 = InterpComplexByFreq(thruFreqGhz, thruS21, f);
+                        double dutS21Db = 20.0 * Math.Log10(Math.Max(1e-9, gdS21.Magnitude));
+                        double thruS21Db = 20.0 * Math.Log10(Math.Max(1e-9, gtS21.Magnitude));
+                        calS21[i] = dutS21Db - thruS21Db;
+                    }
+                    else calS21[i] = double.NaN;
+                    dirDb[i] = double.NaN;
+                    continue;
+                }
+                // De-embed OSL using solved ed, es, er: Γ_cal = (Γ_m − e_D)/(e_R + e_S·(Γ_m − e_D))
+                Complex num = gm - ed;
                 Complex den = er + es * num;
                 Complex gammaCal = den.Magnitude > 1e-9 ? num / den : num;
-                double rawDb = 20.0 * Math.Log10(Math.Max(1e-5, gammaMeas.Magnitude));
                 double calDb = 20.0 * Math.Log10(Math.Max(1e-5, gammaCal.Magnitude));
-                rawS11[i] = rawDb;
                 calS11[i] = calDb;
-                calS21[i] = hasThru
-                    ? dut.S21Db[i] - InterpRealByFreq(thruParsed.FreqGhz, thruParsed.S21Db, f)
-                    : dut.S21Db[i] + 0.35 + 0.08 * f;
+                if (hasThru)
+                {
+                    Complex gdS21 = dutSet.S[i, 1, 0];
+                    Complex gtS21 = InterpComplexByFreq(thruFreqGhz, thruS21, f);
+                    double dutS21Db = 20.0 * Math.Log10(Math.Max(1e-9, gdS21.Magnitude));
+                    double thruS21Db = 20.0 * Math.Log10(Math.Max(1e-9, gtS21.Magnitude));
+                    calS21[i] = dutS21Db - thruS21Db;
+                }
+                else calS21[i] = double.NaN;
                 dirDb[i] = 20.0 * Math.Log10(Math.Max(1e-4, ed.Magnitude));
-                impSum += (rawDb - calDb);
+                impSum += (rawDb - calDb); impCount++;
             }
 
             return new VnaTouchstoneCalResult
             {
-                FreqGhz = dut.FreqGhz,
+                FreqGhz = freqGhz,
                 RawS11Db = rawS11,
                 CalS11Db = calS11,
                 CalS21Db = calS21,
                 ErrorDirectivityDb = dirDb,
-                MeanReturnLossImprovedDb = impSum / Math.Max(1, n),
+                MeanReturnLossImprovedDb = impCount > 0 ? impSum / impCount : 0.0,
                 Summary = string.Format(CultureInfo.InvariantCulture,
-                    "VNA {0} Cal (.s1p/.s2p): {1} freq pts | Mean S11 De-Embed Delta={2:F2}dB | Directivity={3:F1}dB",
-                    hasCustomStandards ? "Custom OSL/SOLT" : "Bundled OSLT", n, impSum / Math.Max(1, n), dirDb[0])
+                    "VNA {0} Cal (.s1p/.s2p): {1} freq pts | Mean S11 De-Embed Delta={2:F2}dB | Directivity={3}",
+                    hasCustomStandards ? "Custom OSL/SOLT" : "Uncalibrated (no OSL standards – showing raw S11)",
+                    n, impCount > 0 ? impSum / impCount : 0.0,
+                    hasCustomStandards && dirDb.Length>0 && !double.IsNaN(dirDb[0]) ? dirDb[0].ToString("F1", CultureInfo.InvariantCulture) + "dB" : "n/a")
             };
         }
 

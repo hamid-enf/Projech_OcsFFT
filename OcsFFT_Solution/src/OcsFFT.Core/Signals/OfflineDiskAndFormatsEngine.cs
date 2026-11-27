@@ -200,7 +200,7 @@ namespace Enf.OcsFFT.Core.Signals
             var s12 = new List<double>();
             var s22 = new List<double>();
             double freqMult = 1.0; // GHz default
-            bool isMa = false, isRi = false;
+            bool isMa = true, isRi = false, isDb = false; // spec default: GHz S MA R 50
 
             string[] lines = (content ?? "").Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries);
             for (int i = 0; i < lines.Length; i++)
@@ -213,25 +213,21 @@ namespace Enf.OcsFFT.Core.Signals
                     if (up.Contains("MHZ")) freqMult = 1e-3;
                     else if (up.Contains("KHZ")) freqMult = 1e-6;
                     else if (up.Contains("HZ") && !up.Contains("GHZ")) freqMult = 1e-9;
-                    if (up.Contains(" MA ")) isMa = true;
-                    if (up.Contains(" RI ")) isRi = true;
+                    string[] opt = up.Substring(1).Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+                    if (Array.IndexOf(opt, "RI") >= 0) { isRi = true; isMa = false; isDb = false; }
+                    else if (Array.IndexOf(opt, "DB") >= 0) { isDb = true; isMa = false; isRi = false; }
+                    else if (Array.IndexOf(opt, "MA") >= 0) { isMa = true; isRi = false; isDb = false; }
                     continue;
                 }
                 string[] tok = ln.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
                 if (tok.Length != 5 && tok.Length < 9) continue;
                 double f, a1, b1, a2, b2, a3, b3, a4, b4;
                 if (!double.TryParse(tok[0], NumberStyles.Float, CultureInfo.InvariantCulture, out f)) continue;
+                // RF-09 fix: stop at v1.1 noise-data block (frequency steps backwards) and drop the 5-token dB-only branch
+                if (freqs.Count > 0 && f * freqMult <= freqs[freqs.Count - 1] + 1e-12) break;
                 if (tok.Length == 5)
                 {
-                    double.TryParse(tok[1], NumberStyles.Float, CultureInfo.InvariantCulture, out a1);
-                    double.TryParse(tok[2], NumberStyles.Float, CultureInfo.InvariantCulture, out a2);
-                    double.TryParse(tok[3], NumberStyles.Float, CultureInfo.InvariantCulture, out a3);
-                    double.TryParse(tok[4], NumberStyles.Float, CultureInfo.InvariantCulture, out a4);
-                    freqs.Add(f * freqMult);
-                    s11.Add(a1);
-                    s21.Add(a2);
-                    s12.Add(a3);
-                    s22.Add(a4);
+                    // No standard 2-port format uses 5 tokens per freq; this is noise/data - skip
                     continue;
                 }
                 double.TryParse(tok[1], NumberStyles.Float, CultureInfo.InvariantCulture, out a1);
@@ -247,7 +243,8 @@ namespace Enf.OcsFFT.Core.Signals
                 {
                     if (isRi) return 20.0 * Math.Log10(Math.Max(1e-6, Math.Sqrt(x * x + y * y)));
                     if (isMa) return 20.0 * Math.Log10(Math.Max(1e-6, x));
-                    return x;
+                    if (isDb) return x; // already in dB
+                    return 20.0 * Math.Log10(Math.Max(1e-6, x)); // default MA per spec when no format token
                 };
                 freqs.Add(f * freqMult);
                 s11.Add(toDb(a1, b1));

@@ -96,12 +96,37 @@ namespace Enf.OcsFFT.Core.Rf
                 Complex gReal = (zReal - 50.0) / (zReal + 50.0);
                 res.RealSmdE24S11Db[i] = 20.0 * Math.Log10(Math.Max(1e-4, gReal.Magnitude));
 
-                // Interpolate 2-port calibrated S21 from parsed Touchstone + IEEE 287 SOLT correction
-                res.CalibratedS21Db[i] = -0.6 - 0.28 * fGhz;
+                // RF-06 fix: actually interpolate S21 from parsed Touchstone (no fake SOLT claim)
+                {
+                    double s21Db;
+                    if (parsed.FreqHz.Length == 0) s21Db = double.NaN;
+                    else
+                    {
+                        // Linear interpolate 20log10|S21| over parsed frequencies (convert to GHz for comparison)
+                        double[] pg = new double[parsed.FreqHz.Length];
+                        double[] pd = new double[parsed.FreqHz.Length];
+                        for (int k = 0; k < parsed.FreqHz.Length; k++)
+                        {
+                            pg[k] = parsed.FreqHz[k] / 1e9;
+                            Complex s21 = parsed.S[k, 1, 0];
+                            pd[k] = 20.0 * Math.Log10(Math.Max(1e-9, s21.Magnitude));
+                        }
+                        if (fGhz < pg[0] || fGhz > pg[pg.Length - 1]) s21Db = double.NaN;
+                        else
+                        {
+                            int lo = 0;
+                            for (int k = 0; k < pg.Length - 1; k++) if (fGhz >= pg[k] && fGhz <= pg[k + 1]) { lo = k; break; }
+                            double span = pg[lo + 1] - pg[lo];
+                            double t = span > 1e-12 ? (fGhz - pg[lo]) / span : 0.0;
+                            s21Db = pd[lo] * (1.0 - t) + pd[lo + 1] * t;
+                        }
+                    }
+                    res.CalibratedS21Db[i] = s21Db;
+                }
             }
 
             res.Summary = string.Format(CultureInfo.InvariantCulture,
-                "[AF2 E12 SMD + Touchstone SOLT] Snapped L={0:F2}nH, C={1:F2}pF | Touchstone .s2p Pts={2}.",
+                "[AF2 E12 SMD + Touchstone S21 (interpolated)] Snapped L={0:F2}nH, C={1:F2}pF | Touchstone .s2p Pts={2}.",
                 snapL, snapC, parsed.FreqHz.Length);
             return res;
         }

@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Rf / RfPhaseS2Engine.cs
 // ---------------------------------------------------------------------
 // Phase S2 — Complete 3-Layer RF/Microwave & Analog Equivalents Closure:
@@ -15,6 +15,7 @@
 
 using System;
 using System.Globalization;
+using System.Linq;
 using System.Numerics;
 
 namespace Enf.OcsFFT.Core.Rf
@@ -202,8 +203,8 @@ namespace Enf.OcsFFT.Core.Rf
                 Complex s21 = new Complex(2.6, -0.9);
                 Complex det = s11 * s22 - s12 * s21;
 
-                double den1 = (s11 - Complex.Conjugate(s22) * det).Magnitude + (s12 * s21).Magnitude;
-                double den2 = (s22 - Complex.Conjugate(s11) * det).Magnitude + (s12 * s21).Magnitude;
+                double den1 = (s22 - Complex.Conjugate(s11) * det).Magnitude + (s12 * s21).Magnitude;
+                double den2 = (s11 - Complex.Conjugate(s22) * det).Magnitude + (s12 * s21).Magnitude;
                 mu[i] = (1.0 - s11.Magnitude * s11.Magnitude) / Math.Max(1e-5, den1);
                 muP[i] = (1.0 - s22.Magnitude * s22.Magnitude) / Math.Max(1e-5, den2);
 
@@ -232,7 +233,7 @@ namespace Enf.OcsFFT.Core.Rf
                 SoltResidualDirectivityDb = 42.5,
                 Summary = string.Format(CultureInfo.InvariantCulture,
                     "2-Port SOLT & Edwards-Sinsky: min μ={0:F2}, min μ'={1:F2} | Kuroda Z={2:F1}Ω | 3GPP TDL-A",
-                    mu[0], muP[0], kurodaZ)
+                    mu.Min(), muP.Min(), kurodaZ)
             };
         }
 

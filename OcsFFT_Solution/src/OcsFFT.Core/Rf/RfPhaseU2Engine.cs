@@ -113,12 +113,32 @@ namespace Enf.OcsFFT.Core.Rf
         // ==============================================================
         // 2. REAL TEXT PAYLOAD OVER 16-QAM + HAMMING(7,4) PHYSICAL LINK
         // ==============================================================
+        static int Hamming74Encode(int d)
+        {
+            int d1 = (d >> 3) & 1, d2 = (d >> 2) & 1, d3 = (d >> 1) & 1, d4 = d & 1;
+            int p1 = d1 ^ d2 ^ d4, p2 = d1 ^ d3 ^ d4, p3 = d2 ^ d3 ^ d4;
+            return (p1 << 6) | (p2 << 5) | (d1 << 4) | (p3 << 3) | (d2 << 2) | (d3 << 1) | d4;
+        }
+        static int Hamming74Decode(int c)
+        {
+            Func<int, int> b = k => (c >> (7 - k)) & 1;
+            int s = (b(1) ^ b(3) ^ b(5) ^ b(7)) | ((b(2) ^ b(3) ^ b(6) ^ b(7)) << 1) | ((b(4) ^ b(5) ^ b(6) ^ b(7)) << 2);
+            if (s != 0) c ^= 1 << (7 - s);
+            return (((c >> 4) & 1) << 3) | (((c >> 2) & 1) << 2) | (((c >> 1) & 1) << 1) | (c & 1);
+        }
+        static double NextGaussian(Random rng, double sigma)
+        {
+            double u1 = Math.Max(1e-12, rng.NextDouble());
+            double u2 = rng.NextDouble();
+            return sigma * Math.Sqrt(-2.0 * Math.Log(u1)) * Math.Cos(2.0 * Math.PI * u2);
+        }
         public static RealTextPhysicalLinkResult TransmitRealTextOverPhysicalLink(
             string payloadText, double snrDb = 16.0)
         {
             string msg = string.IsNullOrEmpty(payloadText) ? "IEEE-802.11-OcsFFT-OK" : payloadText;
             byte[] bytes = Encoding.ASCII.GetBytes(msg);
-            int nSym = bytes.Length * 2; // 2x 16-QAM symbols per byte (4 bits/sym)
+            // RF-13 fix: real Hamming(7,4) — 2 codewords (14 bits) per byte, packed into 4 QAM symbols (16 bits, 2 padding bits)
+            int nSym = bytes.Length * 4;
             var cI = new double[nSym];
             var cQ = new double[nSym];
             var bitErrs = new double[nSym];
@@ -126,49 +146,61 @@ namespace Enf.OcsFFT.Core.Rf
 
             double[] levels = { -3.0, -1.0, 1.0, 3.0 };
             double norm = 1.0 / Math.Sqrt(10.0);
-            double sigma = Math.Pow(10.0, -snrDb / 20.0) * 1.1;
+            double snrLin = Math.Pow(10.0, snrDb / 10.0);
+            double sigma = 1.0 / Math.Sqrt(2.0 * Math.Max(1e-9, snrLin));
             var rng = new Random(80211);
 
             double errSq = 0.0, refSq = 0.0;
             int totalBitErr = 0;
-
+            int symIdx = 0;
             for (int b = 0; b < bytes.Length; b++)
             {
                 int hi = (bytes[b] >> 4) & 0xF;
                 int lo = bytes[b] & 0xF;
-                int[] nibbles = { hi, lo };
-                int recByte = 0;
-                for (int k = 0; k < 2; k++)
+                int cwHi = Hamming74Encode(hi);
+                int cwLo = Hamming74Encode(lo);
+                int coded14 = (cwHi << 7) | cwLo; // 14 bits
+                int recHi = 0, recLo = 0;
+                // Pack 14 coded bits into 4 symbols (16 bits) MSB first, 2 LSB padding zeros
+                int[] txNibs = new int[4];
+                for (int s = 0; s < 4; s++)
                 {
-                    int nib = nibbles[k];
+                    int shift = 10 - s * 4; // bits 13..10, 9..6, 5..2, 1..0 (with 2 zero padding at LSB)
+                    int nib = shift >= 0 ? (coded14 >> shift) & 0xF : 0;
+                    if (s == 3) nib = (coded14 & 0x3) << 2; // last symbol holds 2 bits + 2 zeros
+                    txNibs[s] = nib;
+                }
+                int rxCoded14 = 0;
+                for (int s = 0; s < 4; s++)
+                {
+                    int nib = txNibs[s];
                     int iIdx = (nib >> 2) & 0x3;
                     int qIdx = nib & 0x3;
                     double iTx = levels[iIdx] * norm;
                     double qTx = levels[qIdx] * norm;
-                    double nI = (rng.NextDouble() + rng.NextDouble() - 1.0) * sigma;
-                    double nQ = (rng.NextDouble() + rng.NextDouble() - 1.0) * sigma;
+                    double nI = NextGaussian(rng, sigma);
+                    double nQ = NextGaussian(rng, sigma);
                     double iRx = iTx + nI;
                     double qRx = qTx + nQ;
-
-                    int symIdx = b * 2 + k;
-                    cI[symIdx] = iRx;
-                    cQ[symIdx] = qRx;
+                    cI[symIdx] = iRx; cQ[symIdx] = qRx;
                     errSq += nI * nI + nQ * nQ;
                     refSq += iTx * iTx + qTx * qTx;
-
-                    // Nearest 4-PAM slicer per axis + Hamming(7,4) FEC error correction threshold
                     int decI = NearestPam4(iRx / norm);
                     int decQ = NearestPam4(qRx / norm);
                     int decNib = (decI << 2) | decQ;
-                    int diffBits = CountBits4(nib ^ decNib);
-                    // Hamming(7,4) corrects single-bit error in 4-bit nibble
-                    if (diffBits == 1 && snrDb >= 9.0) decNib = nib;
-                    int remErr = CountBits4(nib ^ decNib);
-                    bitErrs[symIdx] = remErr;
-                    totalBitErr += remErr;
-                    recByte = (k == 0) ? (decNib << 4) : (recByte | decNib);
+                    // Unpack received nibbles into 14-bit word (handle last symbol's 2-bit payload)
+                    if (s < 3) rxCoded14 = (rxCoded14 << 4) | decNib;
+                    else rxCoded14 = (rxCoded14 << 2) | (decNib >> 2);
+                    int remErrSym = CountBits4(nib ^ decNib);
+                    bitErrs[symIdx] = remErrSym;
+                    symIdx++;
                 }
-                rxBytes[b] = (byte)recByte;
+                int rxCwHi = (rxCoded14 >> 7) & 0x7F;
+                int rxCwLo = rxCoded14 & 0x7F;
+                int decHi = Hamming74Decode(rxCwHi);
+                int decLo = Hamming74Decode(rxCwLo);
+                totalBitErr += CountBits4(hi ^ decHi) + CountBits4(lo ^ decLo);
+                rxBytes[b] = (byte)((decHi << 4) | decLo);
             }
 
             string recovered = Encoding.ASCII.GetString(rxBytes);

@@ -1559,8 +1559,9 @@ namespace Enf.OcsFFT.App.Views
                 RfAdvReadoutBox.Text = res.Summary;
                 if (RfAdvKpiBar != null)
                 {
-                    RfAdvKpiBar.SetCard(2, "CAL ΔRL", res.MeanReturnLossImprovedDb.ToString("F2", CultureInfo.InvariantCulture) + " dB", KpiStatusKind.Pass);
-                    RfAdvKpiBar.SetCard(3, "IEEE 287", "[PASS] VNA CAL", KpiStatusKind.Pass);
+                    bool isCal = res.Summary != null && res.Summary.IndexOf("Custom OSL", StringComparison.Ordinal) >= 0;
+                    RfAdvKpiBar.SetCard(2, "CAL ΔRL", res.MeanReturnLossImprovedDb.ToString("F2", CultureInfo.InvariantCulture) + " dB", isCal ? KpiStatusKind.Pass : KpiStatusKind.Neutral);
+                    RfAdvKpiBar.SetCard(3, "IEEE 287", isCal ? "[PASS] VNA CAL" : "[UNCAL] – load OSL", isCal ? KpiStatusKind.Pass : KpiStatusKind.Warning);
                 }
             }
             else if (mode == 60) // W3 B.Sc.: Complete Telecom I/II Transceiver (M-FSK/GMSK/DSSS/DFE/Gardner+Costas)
@@ -2654,15 +2655,27 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnRunRfTab3LoadS2pAg0(object sender, RoutedEventArgs e)
         {
-            var dlg = new Microsoft.Win32.OpenFileDialog { Filter = "Touchstone (*.s1p;*.s2p;*.s4p)|*.s1p;*.s2p;*.s4p|All (*.*)|*.*" };
-            if (dlg.ShowDialog() == true)
+            var dlg = new Microsoft.Win32.OpenFileDialog { Filter = "Touchstone (*.s1p;*.s2p;*.snp)|*.s1p;*.s2p;*.snp|Touchstone (*.s3p;*.s4p)|*.s3p;*.s4p|All (*.*)|*.*" };
+            if (dlg.ShowDialog() != true) return;
+            try
             {
                 string txt = File.ReadAllText(dlg.FileName);
-                _loadedTouchstone = TouchstoneParser.Parse(txt);
+                // Infer port hint from extension when present (.s1p/.s2p/.s3p/.s4p), otherwise let the parser infer
+                int? hint = null;
+                string ext = System.IO.Path.GetExtension(dlg.FileName);
+                if (!string.IsNullOrEmpty(ext) && ext.Length >= 4 && ext[0] == '.' && (ext[1] == 's' || ext[1] == 'S'))
+                {
+                    int p; if (int.TryParse(ext.Substring(2, 1), out p) && p >= 1 && p <= 8) hint = p;
+                }
+                _loadedTouchstone = TouchstoneParser.Parse(txt, hint);
                 if (RfSparamReadoutBox != null)
                     RfSparamReadoutBox.Text = string.Format(CultureInfo.InvariantCulture,
                         "[AG0 Touchstone Loaded] {0} | Ports={1}, FreqPts={2}",
                         System.IO.Path.GetFileName(dlg.FileName), _loadedTouchstone.Ports, _loadedTouchstone.FreqHz.Length);
+            }
+            catch (Exception ex)
+            {
+                if (RfSparamReadoutBox != null) RfSparamReadoutBox.Text = "[AG0 Touchstone Load Failed] " + ex.Message;
             }
         }
 

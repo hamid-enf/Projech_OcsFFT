@@ -273,6 +273,21 @@ namespace Enf.OcsFFT.Core.Rf
             };
         }
 
+        // RF-01 fix: mode-aware conductor attenuation (Balanis/Pozar perturbation)
+        private static double RectWgAlphaCNp(double rs, double eta, double a, double b, int m, int n, bool isTm, double fc, double f)
+        {
+            double F = (fc / f) * (fc / f);
+            double rt = Math.Sqrt(1.0 - F);
+            double r = b / a;
+            if (isTm)
+                return 2.0 * rs / (b * eta * rt) * (m * m * r * r * r + n * n) / ((m * r) * (m * r) + n * n);
+            if (n == 0) // TE_m0
+                return 2.0 * rs / (b * eta * rt) * (0.5 + r * F);
+            if (m == 0) // TE_0n
+                return 2.0 * rs / (a * eta * rt) * (0.5 + F / r);
+            return 2.0 * rs / (b * eta * rt) * ((1.0 + r) * F + (1.0 - F) * r * (r * m * m + n * n) / ((r * m) * (r * m) + n * n));
+        }
+
         // ==============================================================
         // 2. RECTANGULAR WAVEGUIDE MODAL ANALYZER (TE_mn / TM_mn)
         // ==============================================================
@@ -305,18 +320,15 @@ namespace Enf.OcsFFT.Core.Rf
             double eta = 376.730313668 / Math.Sqrt(er);
             double zw = prop ? (isTm ? eta * radTerm : eta / radTerm) : 0.0;
 
-            // Conductor (copper sigma=5.8e7) & dielectric attenuation (Pozar Ch. 3)
+            // Conductor (copper sigma=5.8e7) & dielectric attenuation (Pozar Ch. 3) — RF-01 fix: mode-aware
             double rs = Math.Sqrt(Math.PI * fOp * 4.0e-7 * Math.PI / 5.8e7);
             double k = 2.0 * Math.PI * fOp * Math.Sqrt(er) / C0;
             double beta = prop ? k * radTerm : 0.0;
             double alphaC = 0.0, alphaD = 0.0;
             if (prop)
             {
-                if (!isTm && n == 0) // TE_m0 standard formula
-                    alphaC = (rs / (a * a * a * b * beta * k * eta)) * (2.0 * b * Math.Pow(Math.PI * m / a, 2.0) * a * a + a * a * a * k * k);
-                else
-                    alphaC = rs / (b * eta * radTerm) * (1.0 + (2.0 * b / a) * (fc / fOp) * (fc / fOp));
-                alphaC = Math.Abs(alphaC) * 8.6858896; // dB/m
+                alphaC = RectWgAlphaCNp(rs, eta, a, b, m, n, isTm, fc, fOp) * 8.6858896;
+                alphaC = Math.Abs(alphaC); // dB/m (RectWgAlphaCNp returns Np/m)
                 alphaD = (k * tanDelta / (2.0 * radTerm)) * 8.6858896;
             }
 
@@ -341,7 +353,7 @@ namespace Enf.OcsFFT.Core.Rf
                     double rt = Math.Sqrt(1.0 - (fc / f) * (fc / f));
                     double kf = 2.0 * Math.PI * f * Math.Sqrt(er) / C0;
                     double rsf = Math.Sqrt(Math.PI * f * 4.0e-7 * Math.PI / 5.8e7);
-                    double ac = (rsf / (b * eta * rt)) * (1.0 + (2.0 * b / a) * (fc / f) * (fc / f)) * 8.6858896;
+                    double ac = RectWgAlphaCNp(rsf, eta, a, b, m, n, isTm, fc, f) * 8.6858896;
                     double ad = (kf * tanDelta / (2.0 * rt)) * 8.6858896;
                     attArr[i] = ac + ad;
                     betaArr[i] = kf * rt;

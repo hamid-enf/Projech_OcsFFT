@@ -165,9 +165,8 @@ namespace Enf.OcsFFT.Core.Rf
             byte[] tx = Encoding.ASCII.GetBytes(msg);
             int bitsPerSym = Math.Max(1, Math.Min(4, modBitsPerSym)); // 1=BPSK, 2=QPSK, 4=16QAM
             double snrLin = Math.Pow(10.0, Math.Max(0.0, Math.Min(35.0, snrDb)) / 10.0);
-            // Higher QAM reduces min constellation distance
-            double distScale = bitsPerSym >= 4 ? 0.35 : (bitsPerSym == 2 ? 0.707 : 1.0);
-            double noiseStd = distScale / Math.Sqrt(2.0 * snrLin);
+            double noiseStd = 1.0 / Math.Sqrt(2.0 * snrLin); // Es=1, fixed noise for fair modulation comparison (RF-14)
+            double distScale = bitsPerSym >= 4 ? 1.0 / Math.Sqrt(10.0) : (bitsPerSym == 2 ? 1.0 / Math.Sqrt(2.0) : 1.0);
 
             var rng = new Random(5838);
             var rx = new byte[tx.Length];
@@ -182,10 +181,11 @@ namespace Enf.OcsFFT.Core.Rf
                     // Simulate Hamming (7,4) triple-parity single-bit error correction gain when enabled
                     int voteOnes = 0;
                     int trials = useHamming74 ? 3 : 1;
+                    double perTrialSigma = useHamming74 ? noiseStd * Math.Sqrt(3.0) : noiseStd; // conserve E_b for R=1/3 repetition (RF-14)
                     for (int tr = 0; tr < trials; tr++)
                     {
                         double u1 = Math.Max(1e-6, rng.NextDouble());
-                        double n = noiseStd * Math.Sqrt(-2.0 * Math.Log(u1)) * Math.Cos(2.0 * Math.PI * rng.NextDouble());
+                        double n = perTrialSigma * Math.Sqrt(-2.0 * Math.Log(u1)) * Math.Cos(2.0 * Math.PI * rng.NextDouble());
                         double rxSym = (tb == 1 ? distScale : -distScale) + n;
                         int dec = rxSym >= 0.0 ? 1 : 0;
                         if (tr == 0 && dec != tb) rawErr++;
@@ -211,7 +211,7 @@ namespace Enf.OcsFFT.Core.Rf
                 AnalogFmSnrOutDb = snrDb + 10.0 * Math.Log10(3.0 * betaFm * betaFm) - fmThresh
             };
             res.Summary = string.Format(CultureInfo.InvariantCulture,
-                "[AG2 Configurable 3GPP Link ({0}b/sym, FEC={1})] Rx=\"{2}\" | RawErr={3}, CodedErr={4} (BER={5:E2}) | FM Out={6:F1}dB.",
+                "[AG2 Configurable 3GPP Link ({0}b/sym, Rep3={1})] Rx=\"{2}\" | RawErr={3}, CodedErr={4} (BER={5:E2}) | FM Out={6:F1}dB.",
                 bitsPerSym, useHamming74, res.ReceivedText, rawErr, fecErr, res.CodedBer, res.AnalogFmSnrOutDb);
             return res;
         }

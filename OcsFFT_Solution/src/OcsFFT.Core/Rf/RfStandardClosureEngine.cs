@@ -192,13 +192,22 @@ namespace Enf.OcsFFT.Core.Rf
             var atten = new double[n];
             var skinUm = new double[n];
             const double sigmaCu = 5.8e7, mu0 = 4.0e-7 * Math.PI;
+            const double eta0 = 376.730313668, p11 = 1.8412;
             for (int i = 0; i < n; i++)
             {
                 double f = 4.0 + 16.0 * i / (n - 1);
                 freqs[i] = f;
                 double fHz = f * 1e9;
                 skinUm[i] = 1e6 / Math.Sqrt(Math.PI * fHz * mu0 * sigmaCu);
-                atten[i] = f <= fcTe11 ? (35.0 * Math.Sqrt(1.0 - (f / fcTe11) * (f / fcTe11))) : 0.08 * Math.Sqrt(f / fcTe11);
+                double kc = p11 / a, k = 2.0 * Math.PI * fHz / c0;
+                if (k < kc)
+                    atten[i] = 8.6858896 * Math.Sqrt(kc * kc - k * k);
+                else
+                {
+                    double rs = Math.Sqrt(Math.PI * fHz * mu0 / sigmaCu);
+                    double beta = Math.Max(1e-9, Math.Sqrt(k * k - kc * kc));
+                    atten[i] = 8.6858896 * rs / (a * k * eta0 * beta) * (kc * kc + k * k / (p11 * p11 - 1.0));
+                }
             }
 
             return new CircularWgAndSkinDepthResult

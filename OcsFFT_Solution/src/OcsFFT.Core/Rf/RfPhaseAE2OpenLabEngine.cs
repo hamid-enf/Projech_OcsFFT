@@ -250,7 +250,6 @@ namespace Enf.OcsFFT.Core.Rf
 
             int idx1 = Math.Max(12, Math.Min(n - 12, (int)(t1RangeM / 2.0)));
             int idx2 = Math.Max(12, Math.Min(n - 12, (int)(t2RangeM / 2.0)));
-            double alphaCfar = 8.0 * (Math.Pow(Math.Max(1e-6, pfaTarget), -1.0 / 8.0) - 1.0);
             var rng = new Random(909);
 
             for (int i = 0; i < n; i++)
@@ -273,7 +272,8 @@ namespace Enf.OcsFFT.Core.Rf
                     sumRef += Math.Pow(10.0, res.EchoProfileDb[k] / 10.0);
                     cnt++;
                 }
-                double thrLin = (sumRef / Math.Max(1, cnt)) * Math.Max(2.5, alphaCfar * 0.35);
+                double alphaN = cnt * (Math.Pow(Math.Max(1e-12, pfaTarget), -1.0 / Math.Max(1,cnt)) - 1.0);
+                double thrLin = (sumRef / Math.Max(1, cnt)) * alphaN;
                 res.CfarThresholdDb[i] = 10.0 * Math.Log10(Math.Max(1e-4, thrLin));
                 if (res.EchoProfileDb[i] > res.CfarThresholdDb[i]) detections++;
             }

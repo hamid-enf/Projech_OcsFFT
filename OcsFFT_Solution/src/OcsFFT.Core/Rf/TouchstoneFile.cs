@@ -57,6 +57,8 @@ namespace Enf.OcsFFT.Core.Rf
             bool inInformationBlock = false;
             bool inReferenceBlock = false;
             bool inNoiseBlock = false;
+            bool isV2 = false;
+            double lastSParamFreqHz = double.NaN;
             var comments = new StringBuilder();
             var tokens = new List<Token>();
             bool seenOption = false;
@@ -131,6 +133,7 @@ namespace Enf.OcsFFT.Core.Rf
                             && !string.Equals(ver, "1.0", StringComparison.Ordinal)
                             && !string.Equals(ver, "1.1", StringComparison.Ordinal))
                             throw new TouchstoneParseException(lineNo, "Unsupported Touchstone [Version] '" + ver + "'.");
+                        if (string.Equals(ver, "2.0", StringComparison.Ordinal)) isV2 = true;
                     }
                     else if (lower.StartsWith("[number of ports]", StringComparison.Ordinal))
                     {
@@ -188,6 +191,34 @@ namespace Enf.OcsFFT.Core.Rf
                 }
 
                 string[] partsLine = trimmed.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+                // RF-08 fix: v1.1 noise parameters appear as 5-value lines whose frequency does not advance.
+                if (!isV2 && !inNoiseBlock && partsLine.Length == 5 && !double.IsNaN(lastSParamFreqHz))
+                {
+                    double fN;
+                    if (double.TryParse(partsLine[0], NumberStyles.Float, CultureInfo.InvariantCulture, out fN))
+                    {
+                        double fScaled = fN * freqScale;
+                        if (!double.IsNaN(fScaled) && !double.IsInfinity(fScaled) && fScaled <= lastSParamFreqHz + 1e-12)
+                        {
+                            inNoiseBlock = true;
+                            continue;
+                        }
+                    }
+                }
+                if (inNoiseBlock) continue;
+                if (partsLine.Length > 0)
+                {
+                    double fTest;
+                    if (double.TryParse(partsLine[0], NumberStyles.Float, CultureInfo.InvariantCulture, out fTest))
+                    {
+                        double fScaled = fTest * freqScale;
+                        if (!double.IsNaN(fScaled) && !double.IsInfinity(fScaled) && fScaled >= 0.0)
+                        {
+                            bool isNewFreqLine = double.IsNaN(lastSParamFreqHz) || fScaled > lastSParamFreqHz + 1e-9;
+                            if (isNewFreqLine) lastSParamFreqHz = fScaled;
+                        }
+                    }
+                }
                 for (int i = 0; i < partsLine.Length; i++)
                 {
                     tokens.Add(new Token { Text = partsLine[i], Line = lineNo });
@@ -200,19 +231,58 @@ namespace Enf.OcsFFT.Core.Rf
             if (tokens.Count == 0)
                 throw new TouchstoneParseException(1, "No S-parameter data points found.");
 
-            // Infer port count from first frequency line if not specified via [Number of Ports] or hint
+            // RF-07 fix: Touchstone v1.1 allows 3/4-port matrices split across multiple rows, so the
+            // first data line no longer holds a complete frequency record. Infer from the total token
+            // count (which is independent of line breaks) rather than the first line's count.
             if (ports <= 0)
             {
-                int firstLine = tokens[0].Line;
-                int countOnFirstLine = 0;
-                for (int i = 0; i < tokens.Count && tokens[i].Line == firstLine; i++) countOnFirstLine++;
-                if (countOnFirstLine == 3) ports = 1;
-                else if (countOnFirstLine == 9) ports = 2;
-                else if (countOnFirstLine == 1 + 2 * 9) ports = 3;
-                else if (countOnFirstLine == 1 + 2 * 16) ports = 4;
+                int inferred = 0, candCount = 0;
+                for (int cand = 1; cand <= 8; cand++)
+                {
+                    int vpf = 1 + 2 * cand * cand;
+                    if (tokens.Count % vpf == 0) { inferred = cand; candCount++; }
+                }
+                // Also consider LOWER/UPPER triangular formats (rare, but keep fallback to first-line)
+                if (candCount == 1)
+                {
+                    ports = inferred;
+                }
+                else if (candCount > 1)
+                {
+                    // Ambiguity (e.g. a 1-point 2-port file could also look like 1-port if tokens=9): prefer the
+                    // candidate whose first-line width matches 1+2*cand (multi-row layout) or the full 1+2*cand*cand.
+                    int firstLine = tokens[0].Line;
+                    int countOnFirstLine = 0;
+                    for (int i = 0; i < tokens.Count && tokens[i].Line == firstLine; i++) countOnFirstLine++;
+                    int best = 0;
+                    for (int cand = 1; cand <= 8; cand++)
+                    {
+                        int vpf = 1 + 2 * cand * cand;
+                        if (tokens.Count % vpf != 0) continue;
+                        if (countOnFirstLine == vpf || countOnFirstLine == 1 + 2 * cand) { best = cand; break; }
+                    }
+                    if (best != 0) ports = best;
+                    else
+                    {
+                        // Fall back to smallest candidate that satisfies divisibility (preserves 1- and 2-port behaviour)
+                        for (int cand = 1; cand <= 8; cand++)
+                            if (tokens.Count % (1 + 2 * cand * cand) == 0) { ports = cand; break; }
+                    }
+                }
                 else
-                    throw new TouchstoneParseException(firstLine,
-                        "Cannot infer port count from first line (" + countOnFirstLine + " numbers); specify portCountHint or [Number of Ports].");
+                {
+                    // No candidate in 1..8 — try the historic first-line inference for larger port counts
+                    int firstLine = tokens[0].Line;
+                    int countOnFirstLine = 0;
+                    for (int i = 0; i < tokens.Count && tokens[i].Line == firstLine; i++) countOnFirstLine++;
+                    if (countOnFirstLine == 3) ports = 1;
+                    else if (countOnFirstLine == 9) ports = 2;
+                    else if (countOnFirstLine == 1 + 2 * 9) ports = 3;
+                    else if (countOnFirstLine == 1 + 2 * 16) ports = 4;
+                    else
+                        throw new TouchstoneParseException(firstLine,
+                            "Cannot infer port count from data (" + tokens.Count + " numbers, first line " + countOnFirstLine + "); specify portCountHint or [Number of Ports].");
+                }
             }
 
             if (ports > 64)
