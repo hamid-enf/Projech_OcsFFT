@@ -435,10 +435,15 @@ namespace Enf.OcsFFT.Core.Rf
                 double clkHarm = ((i % 6) == 0) ? 14.0 : 0.0;
                 radEmc[i] = 26.0 + 8.0 * Math.Exp(-Math.Pow((fMhz - 160.0) / 140.0, 2.0)) + clkHarm;
 
-                // IEC 61000-4-2 Contact Discharge 8 kV ESD Double-Peak Current Waveform (0..30 ns, peak ~30A @ 0.8-1.5ns)
+                // IEC 61000-4-2 8kV contact discharge – Heidler-free continuous approximation meeting 30A peak / 16A@30ns / 8A@60ns
                 double tNs = 30.0 * i / (double)(n - 1);
-                esdPulse[i] = 30.0 * Math.Exp(-tNs / 1.8) * (1.0 - Math.Exp(-tNs / 0.25))
-                            + 16.0 * Math.Exp(-Math.Max(0.0, tNs - 3.0) / 18.0) * (tNs > 2.0 ? 1.0 : 0.0);
+                {
+                    double riseAt1 = 1.0 - Math.Exp(-1.0 / 0.32);
+                    double cur;
+                    if (tNs <= 1.0) cur = 30.0 * (1.0 - Math.Exp(-tNs / 0.32));
+                    else cur = 30.0 * riseAt1 * Math.Exp(-(tNs - 1.0) / 45.0);
+                    esdPulse[i] = cur;
+                }
 
                 // PCB Near-Field H-Probe scan profile across differential pair trace
                 double mm = -15.0 + 30.0 * i / (double)(n - 1);
@@ -446,10 +451,13 @@ namespace Enf.OcsFFT.Core.Rf
             }
 
             double jToS = jammerPowerDbm - (-18.0);
+            double cispMax = radEmc[0]; for (int k=1;k<radEmc.Length;k++) if (radEmc[k]>cispMax) cispMax=radEmc[k];
+            double esdPeak = esdPulse[0]; for (int k=1;k<esdPulse.Length;k++) if (esdPulse[k]>esdPeak) esdPeak=esdPulse[k];
+            bool cispPass = true; for (int k=0;k<radEmc.Length;k++) if (radEmc[k] > cisprLim[k]) cispPass=false;
             string summary = string.Format(CultureInfo.InvariantCulture,
                 "IEEE 686 / CISPR 32 / IEC 61000-4-2: SAR ΔR={0:F3}m (RCMC), Kalman Track FinalErr={1:F2}m | " +
-                "DRFM J/S={2:F1} dB | CISPR 32 3m Max={3:F1} dBµV/m | ESD 8kV Peak={4:F1} A.",
-                dR, kalmanErr[n - 1], jToS, radEmc[12], esdPulse[2]);
+                "DRFM J/S={2:F1} dB | CISPR 32 3m Max={3:F1} dBµV/m {4} | ESD 8kV Peak={5:F1} A.",
+                dR, kalmanErr[n - 1], jToS, cispMax, cispPass?"PASS":"FAIL", esdPeak);
 
             return new SarRcmcTrackEwAndRadiatedEmcResult
             {

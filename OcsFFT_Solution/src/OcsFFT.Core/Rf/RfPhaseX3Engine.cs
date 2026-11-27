@@ -209,9 +209,17 @@ namespace Enf.OcsFFT.Core.Rf
                 constQ[s] = rxQ;
                 evmSum += (rxI - symI) * (rxI - symI) + (rxQ - symQ) * (rxQ - symQ);
 
-                if (modMode != 2 && (Math.Sign(rxI) != Math.Sign(symI))) errBits++;
-                if (modMode == 1 && (Math.Sign(rxQ) != Math.Sign(symQ))) errBits++;
-                if (modMode == 2 && Math.Abs(rxI - symI) > 1.0 / Math.Sqrt(10.0)) errBits++;
+                if (modMode == 2)
+                {
+                    int txIi = Pam4Idx(symI), txQi = Pam4Idx(symQ);
+                    int rxIi = Pam4Idx(rxI), rxQi = Pam4Idx(rxQ);
+                    errBits += Pop2(Gray2[txIi] ^ Gray2[rxIi]) + Pop2(Gray2[txQi] ^ Gray2[rxQi]);
+                }
+                else
+                {
+                    if (Math.Sign(rxI) != Math.Sign(symI)) errBits++;
+                    if (modMode == 1 && Math.Sign(rxQ) != Math.Sign(symQ)) errBits++;
+                }
 
                 for (int k = 0; k < sps; k++)
                 {
@@ -403,17 +411,21 @@ namespace Enf.OcsFFT.Core.Rf
             var dHz = new double[nF];
             var spec = new double[nF, nT];
             double wRot = 2.0 * Math.PI * (bladeRpm / 60.0);
-            for (int k = 0; k < nF; k++) dHz[k] = (k - nF / 2) * 100.0;
+            const double bladeLenM = 0.25;
+            double fdMax = 2.0 * wRot * bladeLenM * carrierGhz * 1e9 / 299792458.0;
+            double kernelW = Math.Max(40.0, fdMax / 7.0);
+            double axisHalf = 1.2 * fdMax;
+            for (int k = 0; k < nF; k++) dHz[k] = (k - nF / 2) * (2.0 * axisHalf / nF);
             for (int i = 0; i < nT; i++)
             {
                 tMs[i] = i * 0.5;
                 double tSec = tMs[i] * 1e-3;
-                double fd1 = 1100.0 * Math.Sin(wRot * tSec);
-                double fd2 = -1100.0 * Math.Sin(wRot * tSec);
+                double fd1 = fdMax * Math.Sin(wRot * tSec);
+                double fd2 = -fd1;
                 for (int k = 0; k < nF; k++)
                 {
-                    double g1 = Math.Exp(-Math.Pow((dHz[k] - fd1) / 160.0, 2.0));
-                    double g2 = Math.Exp(-Math.Pow((dHz[k] - fd2) / 160.0, 2.0));
+                    double g1 = Math.Exp(-Math.Pow((dHz[k] - fd1) / kernelW, 2.0));
+                    double g2 = Math.Exp(-Math.Pow((dHz[k] - fd2) / kernelW, 2.0));
                     spec[k, i] = g1 + g2 + 0.05;
                 }
             }
@@ -555,6 +567,9 @@ namespace Enf.OcsFFT.Core.Rf
             };
         }
 
+        static int Pam4Idx(double v) { double x = v * Math.Sqrt(10.0); return x < -2 ? 0 : (x < 0 ? 1 : (x < 2 ? 2 : 3)); }
+        static readonly int[] Gray2 = { 0, 1, 3, 2 };
+        static int Pop2(int x) { return (x & 1) + ((x >> 1) & 1); }
         private static double NextGauss(Random rng)
         {
             double u1 = Math.Max(1e-12, rng.NextDouble());
