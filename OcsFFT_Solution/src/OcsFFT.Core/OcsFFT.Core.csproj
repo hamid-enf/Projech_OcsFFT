@@ -22,6 +22,8 @@
     <AssemblyTitle>ENF Instrument Studio — Core (models, codec, buffers, config)</AssemblyTitle>
     <Description>Layered core of the ENF Instrument Studio serial console / oscilloscope / FFT analyzer. No WPF, no serial hardware — fully unit-testable.</Description>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <ImportDirectoryBuildProps>false</ImportDirectoryBuildProps>
+    <ImportDirectoryBuildTargets>false</ImportDirectoryBuildTargets>
   </PropertyGroup>
 
   <ItemGroup>
@@ -44,10 +46,19 @@
     <Compile Include="SelfTest\SelfTestHost.cs" />
   </ItemGroup>
 
-  <!-- Diagnostic: print Compile count to isolate double-include -->
+  <!-- Robust deduplicate: if a parent props/targets injected a second Host, ensure only one before Csc -->
+  <Target Name="DeduplicateSelfTestHost" BeforeTargets="CoreCompile;BeforeBuild">
+    <ItemGroup>
+      <Compile Remove="SelfTest\SelfTestHost.cs" />
+      <Compile Remove="SelfTest/SelfTestHost.cs" />
+      <Compile Include="SelfTest\SelfTestHost.cs" />
+    </ItemGroup>
+    <Message Importance="high" Text="DeduplicateSelfTestHost: Host re-added once, total Compile: @(Compile->Count())" />
+  </Target>
+
+  <!-- Diagnostic -->
   <Target Name="PrintCompileCount" BeforeTargets="BeforeBuild">
     <Message Importance="high" Text="OcsFFT.Core Compile count: @(Compile->Count()) — SelfTestHost entries: @(Compile->WithMetadataValue('Identity', 'SelfTest\SelfTestHost.cs')->Count()); @(Compile->WithMetadataValue('Identity', 'SelfTest/SelfTestHost.cs')->Count())" />
-    <Message Importance="high" Text="Compile list: @(Compile)" />
   </Target>
 
 
