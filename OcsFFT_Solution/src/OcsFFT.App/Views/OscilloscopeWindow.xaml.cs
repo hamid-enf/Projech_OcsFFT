@@ -10093,14 +10093,14 @@ namespace Enf.OcsFFT.App.Views
             // defaults; the re-save then writes them with whatever the
             // defaults are — the file grows honestly, nothing crashes).
             config["session_schema"] = 2;
-            for (int r28ch = 0; r28ch < 2; r28ch++)
+            for (int r28ch = 0; r28ch < 3; r28ch++)
             {
                 string r28p = "ch" + (r28ch + 1).ToString(CultureInfo.InvariantCulture) + ".";
                 ComboBox r28Coupling = r28ch == 0 ? Ch1Coupling : r28ch == 1 ? Ch2Coupling : Ch3Coupling;
-                ComboBox r28Probe = r28ch == 0 ? Ch1Probe : Ch2Probe;
+                ComboBox r28Probe = r28ch == 0 ? Ch1Probe : r28ch == 1 ? Ch2Probe : Ch3Probe;
                 CheckBox r28Invert = r28ch == 0 ? Ch1Invert : r28ch == 1 ? Ch2Invert : Ch3Invert;
                 CheckBox r28Bw = r28ch == 0 ? Ch1Bw : r28ch == 1 ? Ch2Bw : Ch3Bw;
-                config[r28p + "coupling"] = Math.Max(0, r28Coupling.SelectedIndex);   // 0 DC / 1 AC / 2 GND
+                config[r28p + "coupling"] = Math.Max(0, r28Coupling.SelectedIndex);   // 0 DC / 1 AC / 2 GND (default AC=1 via XAML)
                 config[r28p + "probe"] = Math.Max(0, r28Probe.SelectedIndex);        // 0 x1 / 1 x10 / 2 x100 / 3 x1000
                 config[r28p + "invert"] = r28Invert.IsChecked == true;
                 config[r28p + "bw"] = r28Bw.IsChecked == true;                       // the 20 MHz limiter
@@ -10170,8 +10170,11 @@ namespace Enf.OcsFFT.App.Views
             config["ch2.scale"] = ParseScalar(Ch2ExtScale.Text);
             config["ch3.scale"] = ParseScalar(Ch3ExtScale.Text);
             config["ch2.offset"] = ParseScalar(Ch2ExtOffset.Text);
+            config["ch3.offset"] = ParseScalar(Ch3ExtOffset.Text);
             config["ch2.xpos"] = Ch2XPos.Value;
             config["ch2.ypos"] = Ch2Position.Value;   // R268: the pair's Y half (divisions)
+            config["ch3.xpos"] = Ch3XPos.Value;
+            config["ch3.ypos"] = Ch3Position.Value;   // FIX: CH3 x/y were never saved — session reload always reset CH3 to 0div
             config["chart.overview"] = OverviewCheck != null && OverviewCheck.IsChecked == true;   // R262: the overview strip's toggle persists
             config["chart.hide_render"] = _hideChartRender;
             // R664 (row "Dock L/R/T/B + panels"): THE LAYOUT PERSISTS TOO.
@@ -10278,6 +10281,7 @@ namespace Enf.OcsFFT.App.Views
             var channelClamps = new List<string>();
             RestoreChannelConfig(config, 1, Ch1Enable, Ch1Vdiv, Ch1Position, channelClamps);   // R253-c: old configs' generator keys are simply ignored
             RestoreChannelConfig(config, 2, Ch2Enable, Ch2Vdiv, Ch2Position, channelClamps);
+            RestoreChannelConfig(config, 3, Ch3Enable, Ch3Vdiv, Ch3Position, channelClamps); // FIX: CH3 was never restored — V/div/pos stayed at XAML default 500mV/0div
             if (channelClamps.Count > 0)
             {
                 AddSessionRefusal("a channel setting was clamped: "
@@ -10362,14 +10366,14 @@ namespace Enf.OcsFFT.App.Views
             // with the right N), xfer.mode BEFORE xfer.k (the RAW pin
             // zeroes and disables the K combo), trig.coupling BEFORE
             // trig.reject (the reject knob's unit rides the coupling).
-            for (int r28ch = 0; r28ch < 2; r28ch++)
+            for (int r28ch = 0; r28ch < 3; r28ch++)
             {
                 string r28p = "ch" + (r28ch + 1).ToString(CultureInfo.InvariantCulture) + ".";
                 ComboBox r28Coupling = r28ch == 0 ? Ch1Coupling : r28ch == 1 ? Ch2Coupling : Ch3Coupling;
-                ComboBox r28Probe = r28ch == 0 ? Ch1Probe : Ch2Probe;
+                ComboBox r28Probe = r28ch == 0 ? Ch1Probe : r28ch == 1 ? Ch2Probe : Ch3Probe;
                 CheckBox r28Invert = r28ch == 0 ? Ch1Invert : r28ch == 1 ? Ch2Invert : Ch3Invert;
                 CheckBox r28Bw = r28ch == 0 ? Ch1Bw : r28ch == 1 ? Ch2Bw : Ch3Bw;
-                if (config.ContainsKey(r28p + "coupling")) r28Coupling.SelectedIndex = (int)CfgDouble(config, r28p + "coupling", 0);
+                if (config.ContainsKey(r28p + "coupling")) r28Coupling.SelectedIndex = (int)CfgDouble(config, r28p + "coupling", 1); // default AC=1 (power-on)
                 if (config.ContainsKey(r28p + "probe")) r28Probe.SelectedIndex = (int)CfgDouble(config, r28p + "probe", 0);
                 if (config.ContainsKey(r28p + "invert")) r28Invert.IsChecked = CfgBool(config, r28p + "invert", false);
                 if (config.ContainsKey(r28p + "bw")) r28Bw.IsChecked = CfgBool(config, r28p + "bw", false);
@@ -10466,8 +10470,11 @@ namespace Enf.OcsFFT.App.Views
             if (config.ContainsKey("ch2.scale")) Ch2ExtScale.Text = CfgDouble(config, "ch2.scale", 1).ToString("R", CultureInfo.InvariantCulture);
             if (config.ContainsKey("ch3.scale")) Ch3ExtScale.Text = CfgDouble(config, "ch3.scale", 1).ToString("R", CultureInfo.InvariantCulture);
             if (config.ContainsKey("ch2.offset")) Ch2ExtOffset.Text = CfgDouble(config, "ch2.offset", 0).ToString("R", CultureInfo.InvariantCulture);
+            if (config.ContainsKey("ch3.offset")) Ch3ExtOffset.Text = CfgDouble(config, "ch3.offset", 0).ToString("R", CultureInfo.InvariantCulture);
             if (config.ContainsKey("ch2.xpos")) Ch2XPos.Value = Math.Max(-5, Math.Min(5, CfgDouble(config, "ch2.xpos", 0)));
             if (config.ContainsKey("ch2.ypos")) Ch2Position.Value = Math.Max(-5, Math.Min(5, CfgDouble(config, "ch2.ypos", 0)));
+            if (config.ContainsKey("ch3.xpos")) Ch3XPos.Value = Math.Max(-5, Math.Min(5, CfgDouble(config, "ch3.xpos", 0)));
+            if (config.ContainsKey("ch3.ypos")) Ch3Position.Value = Math.Max(-5, Math.Min(5, CfgDouble(config, "ch3.ypos", 0)));
             if (config.ContainsKey("trig.type")) TrigTypeCombo.SelectedIndex = (int)CfgDouble(config, "trig.type", 0);
             // R253: the two-channel law — a pre-R253 config may name CH3/CH4
             // (trig.channel 2/3); clamp to the combo's own item count so a
