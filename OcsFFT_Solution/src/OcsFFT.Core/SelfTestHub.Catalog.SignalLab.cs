@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / SelfTestHub.Catalog.SignalLab.cs  (piece #2 expanded)
 // ---------------------------------------------------------------------------
 // Signal Lab — broadened scope. 8 tests covering the real SignalGenerator
