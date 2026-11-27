@@ -71,7 +71,7 @@ namespace Enf.OcsFFT.App.Views
             if (!_liveSyncReady || _syncingFromScopeHub || _analyzerClosed) return;
             if (ReferenceEquals(sender, LiveChannelCombo) && LiveChannelCombo != null)
             {
-                _liveChannel = Math.Max(0, LiveChannelCombo.SelectedIndex);
+                _liveChannel = Math.Max(0, Math.Min(LiveChannelCombo.SelectedIndex, Enf.OcsFFT.Core.Channels.ChannelCatalog.AnalogInputCount+1)); // F-91 clamp
                 _liveLastWritten[0] = 0;
                 _liveLastWritten[1] = 0;
                 _liveLastWritten[2] = 0;
@@ -207,6 +207,7 @@ namespace Enf.OcsFFT.App.Views
                     ? Enf.OcsFFT.Core.Channels.ChannelCatalog.AnalogInputCount
                     : (cfg.ComputeCh3 && !cfg.ComputeCh1 && !cfg.ComputeCh2 ? 2
                     : (cfg.ComputeCh2 && !cfg.ComputeCh1 ? 1 : 0));
+                // F-91 clamp targetChIdx to available items
                 if (LiveChannelCombo != null
                     && targetChIdx >= 0 && targetChIdx < LiveChannelCombo.Items.Count
                     && LiveChannelCombo.SelectedIndex != targetChIdx)

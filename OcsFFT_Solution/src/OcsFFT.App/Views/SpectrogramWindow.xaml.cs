@@ -541,7 +541,7 @@ namespace Enf.OcsFFT.App.Views
             // first drawn cell's left edge and the column width — the
             // same numbers the marker readout inverts (one owner each).
             SpectrogramChart.SetData(r.Z,
-                r.CellOffsetSeconds, r.ColumnSeconds, 0.0, r.BinWidthHz);
+                r.CellOffsetSeconds, r.ColumnSeconds /* S-35 per-channel */, 0.0, r.BinWidthHz);
             // R282h: the manual ceiling (empty box = the honest auto: the
             // loudest bin). His faint-line-at-zero mystery was the AUTO
             // ceiling's: with DC present and remove-DC off, the DC bin owns
@@ -2006,7 +2006,7 @@ namespace Enf.OcsFFT.App.Views
                     if (t.Value >= _lastPooled.CellOffsetSeconds)
                     {
                         int column = (int)Math.Floor(
-                            (t.Value - _lastPooled.CellOffsetSeconds) / _lastPooled.ColumnSeconds);
+                            (t.Value - _lastPooled.CellOffsetSeconds) / _lastPooled.ColumnSeconds /* S-35 per-channel */);
                         if (column >= 0 && column < _lastPooled.Columns)
                         {
                             if (_sliceRow == null || _sliceRow.Length != _lastPooled.Bins)

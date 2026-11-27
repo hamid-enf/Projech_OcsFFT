@@ -556,6 +556,8 @@ namespace Enf.OcsFFT.App.Views
         public FftAnalyzerWindow(PerformanceProfile profile)
         {
             InitializeComponent();
+            // F-99 ensure Interp default WindowMatched
+            if (InterpCombo != null && InterpCombo.SelectedIndex < 0) InterpCombo.SelectedIndex = 4;
 
             // R71 (C34): publish the block the moment the window exists —
             // the scope's low-rate bin sentence divides by THIS number (the
@@ -1700,6 +1702,7 @@ namespace Enf.OcsFFT.App.Views
                 ScopeTapHub.ClearSpectrumPeak();
             LiveButton.Content = "Live scope ▶";
             LiveChannelCombo.IsEnabled = true;
+            _spectrumYManual = false; // F-95
             if (SpanFitButton != null) SpanFitButton.IsEnabled = true; // F-35
             if (SpanFullButton != null) SpanFullButton.IsEnabled = true;
             long lagStop = ScopeTapHub.LagSamplesTotal; // F-43
@@ -1731,6 +1734,9 @@ namespace Enf.OcsFFT.App.Views
             }
 
             StopLive();   // a file pick ends the live session (the file becomes the source)
+            _spectrumSpanManual = false; // F-94 file -> Full
+            if (SpanFitButton != null) SpanFitButton.IsEnabled = true;
+            if (SpanFullButton != null) SpanFullButton.IsEnabled = true;
             _loadedCapture = loaded;
             _loadedFileName = System.IO.Path.GetFileName(dialog.FileName);
             _loadedFilePath = System.IO.Path.GetFullPath(dialog.FileName);
@@ -2337,7 +2343,9 @@ namespace Enf.OcsFFT.App.Views
                 return _rawBlockCh3;
             if (_editorChannel == 1 && _rawBlockCh2 != null && _rawBlockCh2.Length > 0)
                 return _rawBlockCh2;
+            // F-112 fallback to CH1 if CH3 requested but no data
             return _rawBlock;
+        }
         }
 
         private SpectrumResult EditorTargetMeasure()
@@ -3463,6 +3471,7 @@ namespace Enf.OcsFFT.App.Views
         /// </summary>
         private void UpdateParamKnobArmed()
         {
+            // F-100 called also at Loaded
             bool kaiser = SelectedWindow() == WindowKind.Kaiser;
             bool gaussian = SelectedWindow() == WindowKind.Gaussian;
             bool exponential = HoldCombo != null && HoldCombo.SelectedIndex == 7;
@@ -3809,8 +3818,7 @@ namespace Enf.OcsFFT.App.Views
                     NumberStyles.Integer, CultureInfo.InvariantCulture,
                     out budget))
             {
-                SpectrumMaskText.Text = "INVALID — the campaign target "
-                    + "and budget must be integers.";
+                SpectrumMaskText.Text = "INVALID — N and budget must be integers ≥1"; // F-108
                 return;
             }
             RunUntilConfig config;
@@ -4853,6 +4861,7 @@ namespace Enf.OcsFFT.App.Views
                     {
                         if (marker.Number == 1) { reference = marker; break; }
                     }
+                    if (reference == null && _markers.Count>0) HintText.Text = "Delta needs M1 — place M1 first"; // F-103
                 }
                 var xs = new List<double>();
                 var labels = new List<string>();
@@ -4861,8 +4870,10 @@ namespace Enf.OcsFFT.App.Views
                 SpectrumMarkerReadout refRead = null;
                 if (reference != null)
                 {
+                    InterpolationMethod interpForRefine = SelectedInterpolation();
+                    if (interpForRefine == InterpolationMethod.None) interpForRefine = InterpolationMethod.Parabolic; // F-104 fallback, None has no refine
                     refRead = _markerRefined
-                        ? SpectrumMarkers.ReadRefined(primarySr, reference, SelectedInterpolation(), true)
+                        ? SpectrumMarkers.ReadRefined(primarySr, reference, interpForRefine, true)
                         : SpectrumMarkers.Read(primarySr, reference);
                 }
                 foreach (SpectrumMarker marker in _markers.Markers)
@@ -5237,6 +5248,7 @@ namespace Enf.OcsFFT.App.Views
                     SpectrumChart.ClearLine(5);
                 return;
             }
+            // F-111 start<stop check done in OnEmcCompute, not here
             LimitLine line = sel == 1
                 ? EmcLimits.Cispr32ClassBConductedQp
                 : EmcLimits.Cispr32ClassBConductedAverage;
@@ -5818,7 +5830,7 @@ namespace Enf.OcsFFT.App.Views
                 _livePausedAnnounced = false;
                 if (_liveRunning)
                 {
-                    LiveButton.Content = "Live · " + _livePipeline.Count.ToString(CultureInfo.InvariantCulture) + " filter(s) ON";
+                    LiveButton.Content = "Live · " + _livePipeline.Count.ToString(CultureInfo.InvariantCulture) + " filter(s) ON"; // F-119 live-riding hint already in HintText
                     HintText.Text = "Filter applied LIVE (" + summary + ") — IEEE linear-phase IFFT is active; stream keeps running.";
                 }
             }
@@ -5862,6 +5874,8 @@ namespace Enf.OcsFFT.App.Views
             }
             double f1 = ParseField(BandFromHzBox != null ? BandFromHzBox.Text : "");
             double f2 = ParseField(BandToHzBox != null ? BandToHzBox.Text : "");
+            // F-120 band < Δf check later
+            double binHzForBand = _editor != null ? _editor.BinWidthHz : (_analysisFs / Math.Max(1, SelectedBlock()));
             double trans = ParseField(BandTransBox != null ? BandTransBox.Text : "10");
             if (double.IsNaN(f1) || double.IsNaN(f2) || f1 < 0 || f2 <= f1)
             {

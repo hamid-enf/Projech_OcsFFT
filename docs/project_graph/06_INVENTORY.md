@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (126 files, 144,363 lines)
+### OcsFFT.App (126 files, 144,378 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -90,9 +90,9 @@ here it is not tracked by git.
 | OcsFFT.App/Views/DspLabWindow.xaml.cs | 2,786 | DspLabWindow |
 | OcsFFT.App/Views/EresWindow.xaml.cs | 256 | EresWindow |
 | OcsFFT.App/Views/EyeJitterWindow.xaml.cs | 981 | EyeJitterWindow |
-| OcsFFT.App/Views/FftAnalyzerWindow.LiveSync.cs | 341 | FftAnalyzerWindow |
+| OcsFFT.App/Views/FftAnalyzerWindow.LiveSync.cs | 342 | FftAnalyzerWindow |
 | OcsFFT.App/Views/FftAnalyzerWindow.NativeSpectrum.cs | 46 | FftAnalyzerWindow |
-| OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs | 7,374 | FftAnalyzerWindow |
+| OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs | 7,388 | FftAnalyzerWindow |
 | OcsFFT.App/Views/FilterDesignerWindow.xaml.cs | 302 | FilterDesignerWindow |
 | OcsFFT.App/Views/FraAnalyzerWindow.xaml.cs | 353 | FraAnalyzerWindow |
 | OcsFFT.App/Views/ImpedanceAnalyzerWindow.xaml.cs | 517 | ImpedanceAnalyzerWindow |
@@ -987,7 +987,7 @@ Its documentation set:
 
 ## 4. Documentation
 
-445 files under `docs/`.
+446 files under `docs/`.
 
 ### ledgers
 

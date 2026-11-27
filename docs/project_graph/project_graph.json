@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 927,
       "text_files": 917,
-      "lines": 490686,
+      "lines": 490701,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -194,14 +194,14 @@
     {
       "id": "docs",
       "label": "Engineering documentation",
-      "files": 445,
-      "text_files": 428,
-      "lines": 117113,
+      "files": 446,
+      "text_files": 429,
+      "lines": 117389,
       "lines_excluded_self": 10,
       "top_extensions": [
         {
           "ext": "md",
-          "files": 371
+          "files": 372
         },
         {
           "ext": "log",
@@ -306,7 +306,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 126,
-        "cs_lines": 144363,
+        "cs_lines": 144378,
         "xaml_files": 54,
         "xaml_lines": 21508,
         "namespaces": [
@@ -968,7 +968,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/FftAnalyzerWindow.LiveSync.cs",
-            "lines": 341,
+            "lines": 342,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "FftAnalyzerWindow"
@@ -984,7 +984,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs",
-            "lines": 7374,
+            "lines": 7388,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "FftAnalyzerWindow"
@@ -11719,7 +11719,7 @@
     ]
   },
   "docs": {
-    "total": 445,
+    "total": 446,
     "families": {
       "ledgers": [
         "docs/OPTIMIZATION_LEDGER.md",
@@ -12474,7 +12474,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 126,
-        "cs_lines": 144363,
+        "cs_lines": 144378,
         "lang_version": [
           "latest"
         ],
@@ -12847,7 +12847,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 75,
-        "lines": 118031,
+        "lines": 118046,
         "public_types": 85
       },
       {
@@ -13961,9 +13961,9 @@
     ]
   },
   "totals": {
-    "tracked_files": 4190,
+    "tracked_files": 4191,
     "nodes": 158,
     "edges": 171
   },
-  "content_hash": "ed11d8ef42f1c465b4ff35305b86d2fd9ade4467e315a6bb0669185654ed048f"
+  "content_hash": "2cf93653ebc82fad21c2895a6dd99dbd3c91607561c3ea5e3a655f24b125cf31"
 }
