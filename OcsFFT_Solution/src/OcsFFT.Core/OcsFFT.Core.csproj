@@ -40,8 +40,15 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Include="**/*.cs" Exclude="obj/**;bin/**;obj\**\*;bin\**\*" />
+    <Compile Include="**/*.cs" Exclude="SelfTest\SelfTestHost.cs;SelfTest/SelfTestHost.cs;obj/**;bin/**;obj\**\*;bin\**\*" />
+    <Compile Include="SelfTest\SelfTestHost.cs" />
   </ItemGroup>
+
+  <!-- Diagnostic: print Compile count to isolate double-include -->
+  <Target Name="PrintCompileCount" BeforeTargets="BeforeBuild">
+    <Message Importance="high" Text="OcsFFT.Core Compile count: @(Compile->Count()) — SelfTestHost entries: @(Compile->WithMetadataValue('Identity', 'SelfTest\SelfTestHost.cs')->Count()); @(Compile->WithMetadataValue('Identity', 'SelfTest/SelfTestHost.cs')->Count())" />
+    <Message Importance="high" Text="Compile list: @(Compile)" />
+  </Target>
 
 
 </Project>
