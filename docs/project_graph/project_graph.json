@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 927,
       "text_files": 917,
-      "lines": 490829,
+      "lines": 490909,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -306,9 +306,9 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 126,
-        "cs_lines": 144490,
+        "cs_lines": 144532,
         "xaml_files": 54,
-        "xaml_lines": 21522,
+        "xaml_lines": 21560,
         "namespaces": [
           "Enf.OcsFFT.App",
           "Enf.OcsFFT.App.Controls",
@@ -984,7 +984,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs",
-            "lines": 7464,
+            "lines": 7506,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "FftAnalyzerWindow"
@@ -12474,7 +12474,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 126,
-        "cs_lines": 144490,
+        "cs_lines": 144532,
         "lang_version": [
           "latest"
         ],
@@ -12847,7 +12847,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 75,
-        "lines": 118141,
+        "lines": 118183,
         "public_types": 85
       },
       {
@@ -13965,5 +13965,5 @@
     "nodes": 158,
     "edges": 171
   },
-  "content_hash": "d85d809b861cada92a605d4a5b74484805b07383ccc036dfa69be9c7904e9016"
+  "content_hash": "9204ba052ba25fbcf291b0f93ca9ede03d9735e469e812534e2d6c5dce823df6"
 }

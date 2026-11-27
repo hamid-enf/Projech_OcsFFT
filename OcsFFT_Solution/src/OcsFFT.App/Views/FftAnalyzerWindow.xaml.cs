@@ -2764,7 +2764,11 @@ namespace Enf.OcsFFT.App.Views
                 "Level (" + Enf.OcsFFT.Core.Units.ChannelUnits.SpectrumDbUnit(topUnit) + ")",
                 AxisTickStyle.Si, AxisTickStyle.Plain);
 
-            if (_displayMode == 0 && _lastMeasureCh2 != null && _lastMeasureCh2.Db != null)
+            if (_displayMode == 3)
+            {
+                // Harmonic comb already rendered CH2 (line2) and CH3 (line7) above — preserve them, do NOT clear/overwrite with plain trace.
+            }
+            else if (_displayMode == 0 && _lastMeasureCh2 != null && _lastMeasureCh2.Db != null)
             {
                 SpectrumChart.SetLineData(2, _lastMeasureCh2.Db, _lastMeasureCh2.Length / _analysisFs, SpectrumChart.PointBudget);
             }
@@ -2795,12 +2799,16 @@ namespace Enf.OcsFFT.App.Views
                 // barLo2. barLo belongs to the CH1 block above and is not in scope.
                 SpectrumChart.SetLineData(2, barYs2, barRate2, barLo2, SpectrumChart.PointBudget);
             }
-            else
+            else if (_displayMode != 3)
             {
                 SpectrumChart.ClearLine(2);
             }
-            // CH3: vivid cyan 0,212,255 line 3 (third heat)
-            if (_lastMeasureCh3 != null && _lastMeasureCh3.Db != null)
+            // CH3: vivid cyan 0,212,255 line 7 (third trace)
+            if (_displayMode == 3)
+            {
+                // Comb: CH3 needle trace (line7) already set above — preserve
+            }
+            else if (_lastMeasureCh3 != null && _lastMeasureCh3.Db != null)
             {
                 if (_displayMode == 1 || _displayMode == 2)
                 {
@@ -2823,7 +2831,7 @@ namespace Enf.OcsFFT.App.Views
                     SpectrumChart.SetLineStroke(7, 0x00, 0xD4, 0xFF, 1.4, null);
                 }
             }
-            else
+            else if (_displayMode != 3)
             {
                 SpectrumChart.ClearLine(7);
             }
@@ -2854,6 +2862,7 @@ namespace Enf.OcsFFT.App.Views
             }
 
             UpdateActiveHold(m, true);
+            UpdateChartLegends();
 
             // R72: the last mask's stop bands, SHADED on the spectrum chart —
             // you can see what the mask did instead of guessing it.
@@ -3086,6 +3095,39 @@ namespace Enf.OcsFFT.App.Views
         private bool _uiReadySafe()
         {
             return SpectrumChart != null && WaveformChart != null && _editor != null;
+        }
+
+        private void UpdateChartLegends()
+        {
+            bool hasCh2 = _lastMeasureCh2 != null && _lastMeasureCh2.Db != null;
+            bool hasCh3 = _lastMeasureCh3 != null && _lastMeasureCh3.Db != null;
+            // Spectrum legend — show only when at least CH2 or CH3 present (single-CH1 needs no legend, header is enough)
+            if (SpectrumLegend != null)
+            {
+                bool show = hasCh2 || hasCh3;
+                SpectrumLegend.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+                if (SpectrumLegendCh2 != null) SpectrumLegendCh2.Visibility = hasCh2 ? Visibility.Visible : Visibility.Collapsed;
+                if (SpectrumLegendCh3 != null) SpectrumLegendCh3.Visibility = hasCh3 ? Visibility.Visible : Visibility.Collapsed;
+            }
+            if (WaveformLegend != null)
+            {
+                int wfTarget = WaveformChannelCombo != null ? WaveformChannelCombo.SelectedIndex : 0;
+                bool wfHasCh2 = _rawBlockCh2 != null && _rawBlockCh2.Length > 0;
+                bool wfHasCh3 = _rawBlockCh3 != null && _rawBlockCh3.Length > 0;
+                bool showWf = false, showWfCh2 = false, showWfCh3 = false;
+                switch (wfTarget)
+                {
+                    case 0: showWf = wfHasCh2; showWfCh2 = wfHasCh2; break; // Both CH1+CH2
+                    case 1: showWf = false; break; // CH1 only
+                    case 2: showWf = wfHasCh2; showWfCh2 = wfHasCh2; break;
+                    case 3: showWf = wfHasCh2 || wfHasCh3; showWfCh2 = wfHasCh2; showWfCh3 = wfHasCh3; break;
+                    case 4: showWf = wfHasCh3; showWfCh3 = wfHasCh3; break;
+                    default: showWf = wfHasCh2; showWfCh2 = wfHasCh2; break;
+                }
+                WaveformLegend.Visibility = showWf ? Visibility.Visible : Visibility.Collapsed;
+                if (WaveformLegendCh2 != null) WaveformLegendCh2.Visibility = showWfCh2 ? Visibility.Visible : Visibility.Collapsed;
+                if (WaveformLegendCh3 != null) WaveformLegendCh3.Visibility = showWfCh3 ? Visibility.Visible : Visibility.Collapsed;
+            }
         }
 
         private void UpdateActiveHold(SpectrumResult m, bool renderToChart)
