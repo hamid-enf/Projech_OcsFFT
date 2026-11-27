@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 927,
       "text_files": 917,
-      "lines": 490702,
+      "lines": 490718,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -306,7 +306,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 126,
-        "cs_lines": 144377,
+        "cs_lines": 144393,
         "xaml_files": 54,
         "xaml_lines": 21508,
         "namespaces": [
@@ -711,7 +711,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Services/ScopeTapHub.cs",
-            "lines": 1970,
+            "lines": 1986,
             "namespace": "Enf.OcsFFT.App.Services",
             "public_types": [
               "LiveFftChannelSnapshot",
@@ -12474,7 +12474,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 126,
-        "cs_lines": 144377,
+        "cs_lines": 144393,
         "lang_version": [
           "latest"
         ],
@@ -12839,7 +12839,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Services",
         "files": 11,
-        "lines": 4234,
+        "lines": 4250,
         "public_types": 25
       },
       {
@@ -13965,5 +13965,5 @@
     "nodes": 158,
     "edges": 171
   },
-  "content_hash": "fe4e6ba911c8908c70e889be0b1d9d0270dfba2f5431b3d26377dafae3f2033a"
+  "content_hash": "110f0f268574778b433b2eafe0e01911319a9cb030b90d945fc6b98df608ee9f"
 }

@@ -179,7 +179,7 @@ namespace Enf.OcsFFT.App.Views
                     case InterpolationMethod.None: interpIdx = 0; break;
                     case InterpolationMethod.Parabolic: interpIdx = 1; break;
                     case InterpolationMethod.Jacobsen: interpIdx = 2; break;
-                    case InterpolationMethod.Quinn2: interpIdx = 3; break;
+                    case InterpolationMethod.QuinnSecond: interpIdx = 3; break;
                     case InterpolationMethod.WindowMatched: interpIdx = 4; break;
                     default: interpIdx = 4; break;
                 }

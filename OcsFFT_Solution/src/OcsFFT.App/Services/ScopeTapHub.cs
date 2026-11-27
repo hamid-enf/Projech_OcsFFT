@@ -1034,6 +1034,22 @@ namespace Enf.OcsFFT.App.Services
             Volatile.Write(ref _liveTickMaxMs, 0);
         }
 
+        /// <summary>F-43: total lag samples summed over all tap channels — the
+        /// hint the FFT analyzer shows live (wraps past unread cursors).</summary>
+        public static long LagSamplesTotal
+        {
+            get
+            {
+                long sum = 0;
+                for (int ch = 0; ch < _channels.Length; ch++)
+                {
+                    ScopeTapLockReport r = _channels[ch].LockReport();
+                    if (r != null) sum += r.LagSamplesTotal;
+                }
+                return sum;
+            }
+        }
+
         private static int _liveFftBlockSamples = 65536;
 
         /// <summary>R71 (C34): the FFT analyzer's CURRENT block size, the
