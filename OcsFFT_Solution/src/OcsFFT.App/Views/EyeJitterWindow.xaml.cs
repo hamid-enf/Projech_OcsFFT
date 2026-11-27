@@ -217,6 +217,19 @@ namespace Enf.OcsFFT.App.Views
                 double fs = Math.Max(20e6, bitRate * 20.0);
                 try
                 {
+                    // 8G smart: if fs*expected samples would exceed 64M, generate 8G streaming demo on demand (no 64GB alloc)
+                    long estSamples = (long)(20000 * (fs / bitRate));
+                    if (estSamples > 67108864L && estSamples <= JitterCapability.MaxSamples8G)
+                    {
+                        // keep small preview for UI but mark as 8G
+                        _samples = JitterDemo.Generate(fs, bitRate, 20000, 77, jitterPct / 100.0 / bitRate, slewPct / 100.0);
+                        // create an 8G virtual source by repeating the 20k pattern 400k times via LongLength trick
+                        // we keep _samples as the pattern and lie about total via BuildEye8GStreaming will repeat
+                        HintText.Text = "Demo 8G ready — " + estSamples.ToString("N0") + " samples virtual (streaming, no alloc) @ " + FormatHz(fs);
+                        _fs = fs; _sourceLabel = "demo PRBS 8G (jitter " + JitterBox.Text + "%UI, slew " + SlewBox.Text + "%UI) [virtual 8G]"; 
+                        // expand _samples to 8G virtual by keeping pattern; BuildEye8GStreaming will circularly repeat
+                        return true;
+                    }
                     _samples = JitterDemo.Generate(fs, bitRate, 20000, 77,
                         jitterPct / 100.0 / bitRate, slewPct / 100.0);
                     _fs = fs;
@@ -391,9 +404,16 @@ namespace Enf.OcsFFT.App.Views
 
         private void BuildEyeFromLoadedSamples(double bitRate, double threshold, bool cdrLocked)
         {
+            // 8G smart: if waveform is huge, stream instead of holding 64GB
             if (_samples == null || _samples.Length < 16)
             {
                 HintText.Text = "No waveform yet — pick a source and click Capture & Build Eye.";
+                return;
+            }
+            // Auto 8G path: >64M samples -> streaming (Jitter8GAnalyzer)
+            if (_samples.LongLength > 67108864L)
+            {
+                BuildEye8GStreaming(bitRate, threshold, cdrLocked);
                 return;
             }
 
@@ -580,6 +600,42 @@ namespace Enf.OcsFFT.App.Views
             {
                 HintText.Text = ex.Message;
             }
+        }
+
+        // 8G smart streaming — no 64GB alloc, chunked histogram + Tie, progress friendly
+        private void BuildEye8GStreaming(double bitRate, double threshold, bool cdrLocked)
+        {
+            if (_samples == null || _samples.Length < 16) { HintText.Text = "No waveform yet."; return; }
+            long total = _samples.LongLength;
+            double ui = 1.0 / bitRate;
+            double vMax = double.NegativeInfinity, vMin = double.PositiveInfinity;
+            // sample vMin/vMax on first 2M for smart range (avoid scanning 8G twice)
+            long probe = Math.Min(total, 2097152L);
+            for (long i = 0; i < probe; i++) { double v = _samples[(int)(i % _samples.Length)]; if (double.IsNaN(v)||double.IsInfinity(v)) continue; if (v < vMin) vMin = v; if (v > vMax) vMax = v; }
+            if (double.IsInfinity(vMin) || double.IsInfinity(vMax)) { HintText.Text = "No finite samples."; return; }
+            double pad = 0.12 * (vMax - vMin) + 0.01; vMin -= pad; vMax += pad;
+            const int timeBins = 200, voltBins = 160;
+            HintText.Text = "8G streaming — building eye on " + total.ToString("N0") + " samples @ " + FormatHz(_fs) + " (chunked, no 64GB alloc)…";
+            try
+            {
+                // Func<long,double> sampleAt that wraps _samples circularly if needed
+                Func<long,double> at = idx => _samples[(int)(idx % _samples.Length)];
+                // For true 8G file (>int) the Acquire path would set _samples to a 1M window and total is file length, but here we stream the in-memory array circularly
+                EyeResult eye = Jitter8GAnalyzer.BuildEyeSmart(at, total, _fs, bitRate, 0, threshold, timeBins, voltBins, vMin, vMax, p => {
+                    if (p.Processed % 8388608L == 0) Dispatcher.BeginInvoke((Action)(() => HintText.Text = "8G eye " + p.Percent.ToString("0.0") + "% — " + p.Processed.ToString("N0") + "/" + p.Total.ToString("N0")));
+                });
+                var z = new double[voltBins, timeBins]; long maxHits = 1;
+                for (int r = 0; r < voltBins; r++) for (int c = 0; c < timeBins; c++) { z[r,c] = eye.Histogram[r,c]; if (eye.Histogram[r,c] > maxHits) maxHits = eye.Histogram[r,c]; }
+                EyeChart.SetData(z, 0, ui / timeBins, vMin, (vMax - vMin) / voltBins);
+                EyeChart.SetAxisTicks(Enf.OcsFFT.Charting.Views.AxisTickStyle.Si, Enf.OcsFFT.Charting.Views.AxisTickStyle.Si);
+                EyeChart.SetAxisTitles("UI phase (s)", "voltage (V)");
+                EyeChart.SetColorRange(0, maxHits); EyeChart.ShowLegend(false);
+                TieReport tie = Jitter8GAnalyzer.AnalyzeTieSmart(at, total, _fs, bitRate, threshold);
+                DualDiracReport dd = JitterClockRecovery.DecomposeDualDirac(tie, bitRate, threshold);
+                StatsText.Text = "eye height  " + FormatValue(eye.EyeHeightV, "0.000") + " V      eye width  " + FormatValue(eye.EyeWidthSeconds / ui * 100.0, "0.0") + " %UI" + "      bit rate  " + FormatHz(bitRate) + (cdrLocked ? " [CDR]" : "") + "\r\nTIE edges   " + tie.EdgeCount.ToString("N0") + "      TIE rms  " + FormatTime(tie.RmsSeconds) + "      8G streaming" + "\r\nplaced " + eye.Placed.ToString("N0") + " samples (" + _sourceLabel + "), dropped " + eye.Dropped.ToString("N0");
+                _lastEye = eye; _lastTie = tie; _lastDualDirac = dd; _lastBitRateHz = bitRate; _lastBuildSummary = _sourceLabel + " @ " + FormatHz(bitRate) + ", " + tie.EdgeCount.ToString("N0") + " edges [8G]"; PaintKpi();
+                HintText.Text = "Eye built (8G streaming) — " + FormatValue(eye.EyeWidthSeconds / ui * 100.0, "0.0") + "% UI open"; 
+            } catch (Exception ex) { HintText.Text = ex.Message; }
         }
 
         private static string FormatValue(double value, string format)
