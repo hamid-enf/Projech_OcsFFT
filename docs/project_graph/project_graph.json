@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 927,
       "text_files": 917,
-      "lines": 490701,
+      "lines": 490702,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -194,14 +194,14 @@
     {
       "id": "docs",
       "label": "Engineering documentation",
-      "files": 448,
-      "text_files": 431,
-      "lines": 117855,
+      "files": 449,
+      "text_files": 432,
+      "lines": 118034,
       "lines_excluded_self": 10,
       "top_extensions": [
         {
           "ext": "md",
-          "files": 374
+          "files": 375
         },
         {
           "ext": "log",
@@ -2087,7 +2087,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 632,
-        "cs_lines": 271567,
+        "cs_lines": 271568,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -3856,7 +3856,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Fft/FftEngine.cs",
-            "lines": 359,
+            "lines": 360,
             "namespace": "Enf.OcsFFT.Core.Fft",
             "public_types": [
               "FftEngine"
@@ -11719,7 +11719,7 @@
     ]
   },
   "docs": {
-    "total": 448,
+    "total": 449,
     "families": {
       "ledgers": [
         "docs/OPTIMIZATION_LEDGER.md",
@@ -11795,7 +11795,7 @@
       },
       {
         "group": "FFT",
-        "files": 8
+        "files": 9
       },
       {
         "group": "POWER",
@@ -12519,7 +12519,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 632,
-        "cs_lines": 271567,
+        "cs_lines": 271568,
         "lang_version": [
           "latest"
         ],
@@ -12695,7 +12695,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Fft",
         "files": 28,
-        "lines": 10422,
+        "lines": 10423,
         "public_types": 82
       },
       {
@@ -13961,9 +13961,9 @@
     ]
   },
   "totals": {
-    "tracked_files": 4193,
+    "tracked_files": 4194,
     "nodes": 158,
     "edges": 171
   },
-  "content_hash": "31d86bae1b74fe7b813aeb727dff80fb93e2cd8f360b806c722b733d59047395"
+  "content_hash": "28f4808bc605920bdaf43b2c3bda86dd3dac45ebec5a3ec4a76b62f27faf4149"
 }

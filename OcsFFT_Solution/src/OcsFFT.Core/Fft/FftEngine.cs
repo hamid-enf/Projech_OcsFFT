@@ -18,6 +18,7 @@
 
 using System;
 
+// موتورِ FFT — فارسی: تبدیلِ سریعِ فوریه
 namespace Enf.OcsFFT.Core.Fft
 {
     public static class FftEngine

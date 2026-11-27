@@ -217,7 +217,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (632 files, 271,567 lines)
+### OcsFFT.Core (632 files, 271,568 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -402,7 +402,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Fft/DistortionMetrics.cs | 322 | DistortionMetrics, ImdResult, SfdrResult, ThdPlusNResult |
 | OcsFFT.Core/Fft/EmcAnalysis.cs | 687 | ChannelMath, CisprDetectorKind, EmcLimits, EmcUnits, LimitLine, LimitVerdict, ... |
 | OcsFFT.Core/Fft/EresCsv.cs | 128 | EresCsv |
-| OcsFFT.Core/Fft/FftEngine.cs | 359 | FftEngine |
+| OcsFFT.Core/Fft/FftEngine.cs | 360 | FftEngine |
 | OcsFFT.Core/Fft/FftHarmonics.cs | 155 | FftHarmonic, FftHarmonics, HarmonicConfig |
 | OcsFFT.Core/Fft/FftMetrics.cs | 457 | FftMetrics, FftMetricsConfig, FftMetricsResult, FftMetricsStatus |
 | OcsFFT.Core/Fft/FftPeakDetector.cs | 223 | FftPeak, FftPeakDetector, PeakConfig, PeakMethod |
@@ -987,7 +987,7 @@ Its documentation set:
 
 ## 4. Documentation
 
-448 files under `docs/`.
+449 files under `docs/`.
 
 ### ledgers
 
