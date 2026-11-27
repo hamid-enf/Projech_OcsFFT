@@ -42,7 +42,7 @@ namespace Enf.OcsFFT.Core
         }
     }
 
-    public static partial class SelfTest
+    public static class SelfTest
     {
         private static Action<string> _log;
         private static int _passed;
