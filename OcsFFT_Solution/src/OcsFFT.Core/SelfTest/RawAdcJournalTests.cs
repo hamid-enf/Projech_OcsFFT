@@ -9,7 +9,7 @@ namespace Enf.OcsFFT.Core
     {
         public static void Run()
         {
-            SelfTest.Section("Exact signed ADC journal (8-16 bit)");
+            SelfTestHost.Section("Exact signed ADC journal (8-16 bit)");
             string dir = Path.Combine(Path.GetTempPath(), "enf-raw-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(dir);
             try
@@ -47,16 +47,16 @@ namespace Enf.OcsFFT.Core
                         && !inspection.IndexEstimated
                         && observed.Count == codes.Length;
                     for (int i = 0; i < codes.Length && identical; i++) identical = codes[i] == observed[i];
-                    SelfTest.Check(identical,
+                    SelfTestHost.Check(identical,
                         "RAW" + width + ": signed codes survive split blocks and journal playback BIT-EXACTLY");
                     // A signed 16-bit integer is also exactly representable as
                     // binary64. Preservation MUST still happen before volts,
                     // trim, engineering-unit conversions and display min/max.
-                    SelfTest.Check((short)(double)codes[0] == codes[0] &&
+                    SelfTestHost.Check((short)(double)codes[0] == codes[0] &&
                         (short)(double)codes[1] == codes[1],
                         "RAW" + width + ": integer extrema do not need any rounding for binary64 analysis");
                 }
-                SelfTest.Check(bytesI16 - bytesI8 == RawAdcJournal.MaxBlockSamples + 17,
+                SelfTestHost.Check(bytesI16 - bytesI8 == RawAdcJournal.MaxBlockSamples + 17,
                     "I8 persists one byte per signed code, I16 two, with identical framing overhead");
 
                 string gaps = Path.Combine(dir, "index.enfraw");
@@ -67,7 +67,7 @@ namespace Enf.OcsFFT.Core
                     writer.Seal();
                 }
                 RawAdcInspection g = RawAdcJournal.Inspect(gaps, null);
-                SelfTest.Check(g.Sealed && g.IndexGaps == 1 && g.IndexEstimated && g.FirstIndex == 0,
+                SelfTestHost.Check(g.Sealed && g.IndexGaps == 1 && g.IndexEstimated && g.FirstIndex == 0,
                     "journal retains detected index holes and estimated-axis provenance without inventing samples");
                 string lateStart = Path.Combine(dir, "late-start.enfraw");
                 using (var writer = new RawAdcJournal(lateStart, "CH1", 8, 8, 1000000))
@@ -76,7 +76,7 @@ namespace Enf.OcsFFT.Core
                     writer.Seal();
                 }
                 RawAdcInspection late = RawAdcJournal.Inspect(lateStart, null);
-                SelfTest.Check(late.Sealed && late.FirstIndex == 7 && late.IndexGaps == 0,
+                SelfTestHost.Check(late.Sealed && late.FirstIndex == 7 && late.IndexGaps == 0,
                     "a lost initial prefix is named by first index, not hidden by zero internal gaps");
                 bool refused = false;
                 try
@@ -88,7 +88,7 @@ namespace Enf.OcsFFT.Core
                     }
                 }
                 catch (InvalidDataException) { refused = true; }
-                SelfTest.Check(refused, "overlapping samples are rejected, not silently duplicated");
+                SelfTestHost.Check(refused, "overlapping samples are rejected, not silently duplicated");
 
                 string badI8 = Path.Combine(dir, "invalid-i8.enfraw");
                 bool rejectedI8 = false;
@@ -103,7 +103,7 @@ namespace Enf.OcsFFT.Core
                     catch (ArgumentOutOfRangeException) { rejectedI8 = true; }
                     writer.Seal();
                 }
-                SelfTest.Check(rejectedI8 && RawAdcJournal.Inspect(badI8, null).Samples == 0
+                SelfTestHost.Check(rejectedI8 && RawAdcJournal.Inspect(badI8, null).Samples == 0
                     && RawAdcJournal.Inspect(badI8, null).FirstIndex == -1,
                     "out-of-range I8 code rejects the entire call without writing a valid-looking prefix");
 
@@ -115,7 +115,7 @@ namespace Enf.OcsFFT.Core
                 bool crcRejected = false;
                 try { RawAdcJournal.Inspect(corruptPath, null); }
                 catch (InvalidDataException) { crcRejected = true; }
-                SelfTest.Check(crcRejected, "a corrupted block is detected, never accepted as an exact archive");
+                SelfTestHost.Check(crcRejected, "a corrupted block is detected, never accepted as an exact archive");
                 byte[] badHeader = (byte[])intact.Clone();
                 badHeader[10] ^= 0x01; // sample rate byte inside CRC-covered metadata
                 string badHeaderPath = Path.Combine(dir, "bad-header.enfraw");
@@ -123,7 +123,7 @@ namespace Enf.OcsFFT.Core
                 bool headerRejected = false;
                 try { RawAdcJournal.Inspect(badHeaderPath, null); }
                 catch (InvalidDataException) { headerRejected = true; }
-                SelfTest.Check(headerRejected, "bit corruption in rate/resolution metadata is detected");
+                SelfTestHost.Check(headerRejected, "bit corruption in rate/resolution metadata is detected");
 
                 string tornPath = Path.Combine(dir, "torn.enfraw");
                 byte[] torn = new byte[intact.Length - 7];
@@ -132,13 +132,13 @@ namespace Enf.OcsFFT.Core
                 bool tornRejected = false;
                 try { RawAdcJournal.Inspect(tornPath, null); }
                 catch (InvalidDataException) { tornRejected = true; }
-                SelfTest.Check(tornRejected, "a torn seal is not mistaken for a complete archive");
+                SelfTestHost.Check(tornRejected, "a torn seal is not mistaken for a complete archive");
 
                 string openPath = Path.Combine(dir, "unsealed.enfraw");
                 using (var writer = new RawAdcJournal(openPath, "CH1", 8, 8, 3000000))
                     writer.Append(0, false, new short[] { -128 }, 0, 1);
                 RawAdcInspection open = RawAdcJournal.Inspect(openPath, null);
-                SelfTest.Check(!open.Sealed && open.Samples == 1,
+                SelfTestHost.Check(!open.Sealed && open.Samples == 1,
                     "an unsealed but intact prefix is explicitly INCOMPLETE");
             }
             finally

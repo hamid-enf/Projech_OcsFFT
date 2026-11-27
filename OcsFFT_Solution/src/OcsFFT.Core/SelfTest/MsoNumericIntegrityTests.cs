@@ -55,7 +55,7 @@ namespace Enf.OcsFFT.Core
                 valid = inspect(view, note);
             }
             catch (Exception ex) { error = ex.GetType().Name + ": " + ex.Message; }
-            SelfTest.Check(error == null && valid && Same(before, File.ReadAllBytes(path)),
+            SelfTestHost.Check(error == null && valid && Same(before, File.ReadAllBytes(path)),
                 "CAP-M3: " + description, error ?? (valid ? "source changed" : "view differs"));
         }
 
@@ -69,7 +69,7 @@ namespace Enf.OcsFFT.Core
             bool loaded = false;
             try { UnifiedCapture input = CaptureFile.LoadUnified(path); loaded = true; string note; MixedCapture.FromUnified(input, limit, out note); }
             catch (Exception ex) { error = ex.Message; }
-            SelfTest.Check(loaded && error != null && error.IndexOf(token, StringComparison.OrdinalIgnoreCase) >= 0
+            SelfTestHost.Check(loaded && error != null && error.IndexOf(token, StringComparison.OrdinalIgnoreCase) >= 0
                 && Same(before, File.ReadAllBytes(path)), "CAP-M3: " + description,
                 error ?? "accepted unexpectedly");
         }
@@ -86,7 +86,7 @@ namespace Enf.OcsFFT.Core
             bool loaded = false;
             try { UnifiedCapture input = CaptureFile.LoadUnified(path); loaded = true; string note; MixedCapture.FromUnified(input, 16, out note); }
             catch (Exception ex) { error = ex.Message; }
-            SelfTest.Check(loaded && error != null && error.IndexOf("finite", StringComparison.OrdinalIgnoreCase) >= 0
+            SelfTestHost.Check(loaded && error != null && error.IndexOf("finite", StringComparison.OrdinalIgnoreCase) >= 0
                 && Same(before, File.ReadAllBytes(path)), "CAP-M3: v1 " + description,
                 error ?? "accepted unexpectedly");
         }
@@ -139,7 +139,7 @@ namespace Enf.OcsFFT.Core
             bool outcome = expectRefusal
                 ? !selectedLoaded && error != null && error.IndexOf(field, StringComparison.OrdinalIgnoreCase) >= 0
                 : selectedLoaded && converted && error == null;
-            SelfTest.Check(genericLoaded && outcome && Same(before, File.ReadAllBytes(path)),
+            SelfTestHost.Check(genericLoaded && outcome && Same(before, File.ReadAllBytes(path)),
                 "CAP-M3: descriptor " + label, error ?? (converted ? "accepted" : "not converted"));
         }
 
@@ -154,7 +154,7 @@ namespace Enf.OcsFFT.Core
             MixedCapture second = MixedCapture.FromUnified(source, 16, out secondNote);
             bool unchanged = true;
             for (int i = 0; i < before.Length; i++) if (source.Analog[0].Samples[i] != before[i]) unchanged = false;
-            SelfTest.Check(unchanged && first.Analog[0][0] == before[16] * scale
+            SelfTestHost.Check(unchanged && first.Analog[0][0] == before[16] * scale
                 && second.Analog[0][0] == before[16] * scale,
                 "CAP-M3: scaling leaves the in-memory input unchanged on repeated conversion " + label, firstNote);
         }
@@ -166,7 +166,7 @@ namespace Enf.OcsFFT.Core
             string note;
             MixedCapture aligned = MixedCapture.AlignStreams(new[] { raw }, 1000,
                 null, 0, 0, 16, out note);
-            SelfTest.Check(aligned.Level(0, 0) == 0 && aligned.Level(0, 1) == 1
+            SelfTestHost.Check(aligned.Level(0, 0) == 0 && aligned.Level(0, 1) == 1
                 && aligned.Analog[0][0] == lo && aligned.Analog[0][1] == hi
                 && raw[0] == lo && raw[1] == hi,
                 "CAP-M3: synthetic Live analog comparator " + label, note);
@@ -180,7 +180,7 @@ namespace Enf.OcsFFT.Core
             string note;
             MixedCapture aligned = MixedCapture.AlignStreams(new[] { raw }, 1000,
                 words, 2000, 16, 32, out note);
-            SelfTest.Check(aligned.Analog[0][0] == first && aligned.Analog[0][1] == 0.0
+            SelfTestHost.Check(aligned.Analog[0][0] == first && aligned.Analog[0][1] == 0.0
                 && aligned.Analog[0][2] == second && aligned.Words[23] == 0x8001u
                 && aligned.LaneCount == 16 && raw[0] == first && raw[1] == second && words[23] == 0x8001u,
                 "CAP-M3: synthetic Live mixed interpolation " + label, note);
@@ -188,7 +188,7 @@ namespace Enf.OcsFFT.Core
 
         public static void Run()
         {
-            SelfTest.Section("CAP-M3 MSO voltage and numeric integrity");
+            SelfTestHost.Section("CAP-M3 MSO voltage and numeric integrity");
             string dir = Path.Combine(Path.GetTempPath(), "enf-mso-numeric-" + Guid.NewGuid().ToString("N"));
             if (Directory.Exists(dir) || File.Exists(dir)) throw new IOException("Temporary fixture path already exists.");
             Directory.CreateDirectory(dir);

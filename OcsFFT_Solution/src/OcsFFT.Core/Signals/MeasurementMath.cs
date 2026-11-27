@@ -200,7 +200,7 @@ namespace Enf.OcsFFT.Core.Signals
 
         /// <summary>R282at-B8: the median on demand — a fresh copy plus a
         /// sort is O(n log n), so it never rides the live read path again
-        /// (the panel never showed it; SelfTest keeps the arithmetic
+        /// (the panel never showed it; SelfTestHost keeps the arithmetic
         /// honest here).</summary>
         /// <remarks>R134: No production consumer as of R134 — retained
         /// deliberately as golden-tested public surface (the mechanical

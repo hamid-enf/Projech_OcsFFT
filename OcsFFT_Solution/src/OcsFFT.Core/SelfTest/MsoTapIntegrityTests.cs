@@ -43,7 +43,7 @@ namespace Enf.OcsFFT.Core
             }
             for (int c = 0; good && c < 4; c++)
                 good = object.ReferenceEquals(saved[c], slots[c]) && (saved[c] == null || saved[c][31] == 1000 * (c + 1) + 31);
-            SelfTest.Check(good, "CAP-M5: physical channel identity is never compacted mask " + mask,
+            SelfTestHost.Check(good, "CAP-M5: physical channel identity is never compacted mask " + mask,
                 "accepted=" + ok + " rows=" + (selected == null ? -1 : selected.Length) + " reason=" + reason);
         }
 
@@ -53,7 +53,7 @@ namespace Enf.OcsFFT.Core
             for (int c = 0; c < lengths.Length; c++) slots[c] = Samples(c, lengths[c]);
             double[][] selected; string reason;
             bool ok = MsoTapSnapshotGuard.TrySelect(slots, out selected, out reason);
-            SelfTest.Check(!ok && selected == null && reason != null
+            SelfTestHost.Check(!ok && selected == null && reason != null
                 && reason.IndexOf("length", StringComparison.OrdinalIgnoreCase) >= 0,
                 "CAP-M5: unequal tap snapshot lengths are refused " + string.Join(",", Array.ConvertAll(lengths, delegate(int n) { return n.ToString(); })),
                 "accepted=" + ok + " reason=" + reason);
@@ -63,29 +63,29 @@ namespace Enf.OcsFFT.Core
         {
             double[][] selected; string reason;
             bool ok = MsoTapSnapshotGuard.TrySelect(null, out selected, out reason);
-            SelfTest.Check(!ok && selected == null && reason == null, "CAP-M5: null channel list is empty, not a refusal");
+            SelfTestHost.Check(!ok && selected == null && reason == null, "CAP-M5: null channel list is empty, not a refusal");
             ok = MsoTapSnapshotGuard.TrySelect(new double[0][], out selected, out reason);
-            SelfTest.Check(!ok && selected == null && reason == null, "CAP-M5: zero channel list is empty, not a refusal");
+            SelfTestHost.Check(!ok && selected == null && reason == null, "CAP-M5: zero channel list is empty, not a refusal");
             ok = MsoTapSnapshotGuard.TrySelect(new[] { new double[0], (double[])null }, out selected, out reason);
-            SelfTest.Check(!ok && selected == null && reason == null, "CAP-M5: zero-length slots with no data are empty");
+            SelfTestHost.Check(!ok && selected == null && reason == null, "CAP-M5: zero-length slots with no data are empty");
             ok = MsoTapSnapshotGuard.TrySelect(new[] { new double[0], Samples(1, 16) }, out selected, out reason);
-            SelfTest.Check(!ok && selected == null && reason != null && reason.IndexOf("CH1", StringComparison.OrdinalIgnoreCase) >= 0,
+            SelfTestHost.Check(!ok && selected == null && reason != null && reason.IndexOf("CH1", StringComparison.OrdinalIgnoreCase) >= 0,
                 "CAP-M5: CH2 cannot silently become CH1", "reason=" + reason);
             var tooMany = new double[5][];
             tooMany[0] = Samples(0, 16); tooMany[4] = Samples(4, 16);
             ok = MsoTapSnapshotGuard.TrySelect(tooMany, out selected, out reason);
-            SelfTest.Check(!ok && selected == null && reason != null && reason.IndexOf("4", StringComparison.Ordinal) >= 0,
+            SelfTestHost.Check(!ok && selected == null && reason != null && reason.IndexOf("4", StringComparison.Ordinal) >= 0,
                 "CAP-M5: more than four slot descriptors are refused", "reason=" + reason);
             var trailingEmpty = new[] { Samples(0, 16), new double[0], (double[])null, (double[])null };
             ok = MsoTapSnapshotGuard.TrySelect(trailingEmpty, out selected, out reason);
-            SelfTest.Check(ok && reason == null && selected != null && selected.Length == 1
+            SelfTestHost.Check(ok && reason == null && selected != null && selected.Length == 1
                 && object.ReferenceEquals(selected[0], trailingEmpty[0]),
                 "CAP-M5: absent trailing channels do not block a valid CH1");
         }
 
         public static void Run()
         {
-            SelfTest.Section("CAP-M5 MSO Scope Tap channel identity");
+            SelfTestHost.Section("CAP-M5 MSO Scope Tap channel identity");
             for (int mask = 0; mask < 16; mask++) SlotMask(mask);
             Uneven(new[] { 16, 17 }); Uneven(new[] { 17, 16 });
             Uneven(new[] { 16, 16, 18 }); Uneven(new[] { 16, 16, 16, 15 });

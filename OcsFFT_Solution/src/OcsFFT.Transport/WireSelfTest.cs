@@ -5,7 +5,7 @@
 // LoopbackTransport -> WireDevice -> IAcquisitionDevice events. Every
 // golden (the 37-byte frame hex, the sine values, the gap/duplicate
 // arithmetic) was derived in a Python mirror BEFORE the C# existed.
-// Registered into Core's self-test via SelfTest.RegisterExternal (the App
+// Registered into Core's self-test via SelfTestHost.RegisterExternal (the App
 // composes the assemblies; Core never references Transport).
 // =====================================================================
 
@@ -26,11 +26,11 @@ namespace Enf.OcsFFT.Transport
     {
         public static void Run()
         {
-            SelfTest.Section("Transport/wire device (E2.3)");
+            SelfTestHost.Section("Transport/wire device (E2.3)");
 
             // ---- the byte goldens (the Python mirror) ----------------------
             byte[] payload = WireProtocol.EncodeAnalogChunk(0, 0x1234, new[] { 0.7, -0.25, 1.0 }, 0, 3);
-            SelfTest.Check(Hex(payload) == "003412000003666666666666E63F000000000000D0BF000000000000F03F",
+            SelfTestHost.Check(Hex(payload) == "003412000003666666666666E63F000000000000D0BF000000000000F03F",
                 "wire payload bytes are exact (ch 0, first 0x1234, [0.7, -0.25, 1.0])",
                 Hex(payload));
             byte[] frame = FrameCodec.Encode(WireProtocol.FrameTypeAnalogChunk, 7, payload);
@@ -42,36 +42,36 @@ namespace Enf.OcsFFT.Transport
             // over [type..payload], stored little-endian = 0x9FD8 -> D89F)
             // and matches mirror_r147_wire_v2's law; the literal v1 frame
             // is REJECTED by the decoder (the next card).
-            SelfTest.Check(Hex(frame) == "454E201E0700003412000003666666666666E63F000000000000D0BF000000000000F03FD89F",
+            SelfTestHost.Check(Hex(frame) == "454E201E0700003412000003666666666666E63F000000000000D0BF000000000000F03FD89F",
                 "the full FrameCodec frame is exact (magic, type 0x20, len 30, seq 7, CRC-16 0x9FD8 LE)",
                 Hex(frame));
             var v2Decoder = new FrameDecoder();
             List<DecodedFrame> roundTripped = v2Decoder.Push(frame, 0, frame.Length);
-            SelfTest.Check(roundTripped.Count == 1
+            SelfTestHost.Check(roundTripped.Count == 1
                 && roundTripped[0].Type == WireProtocol.FrameTypeAnalogChunk
                 && roundTripped[0].Sequence == 7
                 && Hex(roundTripped[0].Payload) == Hex(payload),
                 "the v2 frame decodes back (type, seq, payload byte-exact)");
             byte[] v1Frame = BytesFromHex("454E201E0700003412000003666666666666E63F000000000000D0BF000000000000F03F06");
             var v1Decoder = new FrameDecoder();
-            SelfTest.Check(v1Decoder.Push(v1Frame, 0, v1Frame.Length).Count == 0,
+            SelfTestHost.Check(v1Decoder.Push(v1Frame, 0, v1Frame.Length).Count == 0,
                 "the literal v1 frame (CRC-8) is rejected by the v2 decoder (no silent compat)");
             int chIdx; long firstIdx; double[] samples;
             bool decoded = WireProtocol.TryDecodeAnalogChunk(payload, out chIdx, out firstIdx, out samples);
-            SelfTest.Check(decoded && chIdx == 0 && firstIdx == 0x1234 && samples.Length == 3
+            SelfTestHost.Check(decoded && chIdx == 0 && firstIdx == 0x1234 && samples.Length == 3
                 && samples[0] == 0.7 && samples[1] == -0.25 && samples[2] == 1.0,
                 "payload decode round-trips bit-exact");
-            SelfTest.Check(!WireProtocol.TryDecodeAnalogChunk(new byte[5], out chIdx, out firstIdx, out samples)
+            SelfTestHost.Check(!WireProtocol.TryDecodeAnalogChunk(new byte[5], out chIdx, out firstIdx, out samples)
                 && !WireProtocol.TryDecodeAnalogChunk(new byte[14], out chIdx, out firstIdx, out samples),
                 "malformed payloads (short, count mismatch) decode to false");
-            SelfTest.CheckThrows<ArgumentException>(delegate
+            SelfTestHost.CheckThrows<ArgumentException>(delegate
             {
                 WireProtocol.EncodeAnalogChunk(0, 0, new double[32], 0, 32);
             }, "more than 31 samples per wire frame is refused at the encoder");
 
             // ---- scenario A: clean stream -----------------------------------
             ScenarioResult clean = RunWireScenario(20, 0, 0, 0);
-            SelfTest.Check(clean.Frames.Count == 20 && clean.Device.GapCount == 0
+            SelfTestHost.Check(clean.Frames.Count == 20 && clean.Device.GapCount == 0
                 && clean.Device.CorruptFrames == 0 && clean.Device.DuplicateFramesSkipped == 0
                 && clean.Frames[1].FirstSampleIndex == 16
                 && Near(clean.Frames[1].Channels[0].Analog[0], 0.5910295478514105)
@@ -89,7 +89,7 @@ namespace Enf.OcsFFT.Transport
             // delivered. (My Python mirror computed dropped frames, not
             // DETECTED gaps — it modeled the source, not the detector.)
             ScenarioResult drops = RunWireScenario(20, 5, 0, 0);
-            SelfTest.Check(drops.Frames.Count == 16 && drops.Device.GapCount == 3
+            SelfTestHost.Check(drops.Frames.Count == 16 && drops.Device.GapCount == 3
                 && drops.Device.GapSamples == 48
                 && drops.Frames[4].FirstSampleIndex == 80
                 && Near(drops.Frames[4].Channels[0].Analog[0], -0.6657395614066076)
@@ -100,7 +100,7 @@ namespace Enf.OcsFFT.Transport
 
             // ---- scenario C: corruption -> CRC reject + resync ---------------
             ScenarioResult corrupt = RunWireScenario(20, 0, 7, 0);
-            SelfTest.Check(corrupt.Frames.Count == 18 && corrupt.Device.CorruptFrames == 2
+            SelfTestHost.Check(corrupt.Frames.Count == 18 && corrupt.Device.CorruptFrames == 2
                 && corrupt.Device.GapCount == 2 && corrupt.Device.GapSamples == 32
                 && corrupt.Frames[13].FirstSampleIndex == 240
                 && Near(corrupt.Frames[13].Channels[0].Analog[0], 0.4114496766047325),
@@ -109,7 +109,7 @@ namespace Enf.OcsFFT.Transport
 
             // ---- scenario D: duplicates -> skipped whole ---------------------
             ScenarioResult dupes = RunWireScenario(20, 0, 0, 6);
-            SelfTest.Check(dupes.Frames.Count == 20 && dupes.Device.DuplicateFramesSkipped == 3
+            SelfTestHost.Check(dupes.Frames.Count == 20 && dupes.Device.DuplicateFramesSkipped == 3
                 && dupes.Device.GapCount == 0 && dupes.Device.GapSamples == 0
                 && Near(dupes.Frames[1].Channels[0].Analog[0], 0.5910295478514105),
                 "duplicates: 3 duplicated frames skipped whole — no repeats, no gaps, values exact");
@@ -161,7 +161,7 @@ namespace Enf.OcsFFT.Transport
                 done2.WaitOne(5000);
                 device.Stop();
                 device.Close();
-                SelfTest.Check(run2.Count == 20 && device.DuplicateFramesSkipped == 0
+                SelfTestHost.Check(run2.Count == 20 && device.DuplicateFramesSkipped == 0
                     && device.GapCount == 0 && device.GapSamples == 0,
                     "R88 the restart ledger (S1-22): a second Start is a FRESH run — 20 frames from index 0 all DELIVER with the counters RESET (the stale ledger called 19 duplicates and SEWED frame 19 onto the old head)",
                     "run2 " + run2.Count.ToString(CultureInfo.InvariantCulture)
@@ -207,7 +207,7 @@ namespace Enf.OcsFFT.Transport
                         break;
                     }
                 }
-                SelfTest.Check(frames.Count == 20 && allCh2,
+                SelfTestHost.Check(frames.Count == 20 && allCh2,
                     "R88 the channel is its NAME (S1-23): request CH2 ALONE on a CH1+CH2 wire — 20 frames, every one CH2 (the old positional map wanted null for wire 1: NOTHING ever arrived)",
                     frames.Count.ToString(CultureInfo.InvariantCulture) + " frames, allCh2=" + allCh2);
             }
@@ -247,7 +247,7 @@ namespace Enf.OcsFFT.Transport
                 bool stillStreaming = device.State == DeviceState.Streaming;
                 device.Stop();
                 device.Close();
-                SelfTest.Check(invocations == 20 && errors.Count >= 1
+                SelfTestHost.Check(invocations == 20 && errors.Count >= 1
                     && errors[0].StartsWith("DataAvailable consumer failed:", StringComparison.Ordinal)
                     && stillStreaming,
                     "R88 the consumer's exception is the consumer's (S1-24): a throwing handler fires 'DataAvailable consumer failed' and the pump LIVES — all 20 frames still reached it, the state stayed Streaming (the old shape killed the pump at frame 1 as 'Wire read failed' and landed Faulted)",
@@ -276,7 +276,7 @@ namespace Enf.OcsFFT.Transport
                 bool surfaced = errorSeen.WaitOne(5000);
                 bool faulted = device.State == DeviceState.Faulted;
                 device.Close();
-                SelfTest.Check(surfaced && faulted && errors.Count >= 1
+                SelfTestHost.Check(surfaced && faulted && errors.Count >= 1
                     && errors[0].StartsWith("Wire read failed:", StringComparison.Ordinal),
                     "R88 a dead link is an ERROR (S1-21): a transport whose BytesAvailable throws faults the pump ('Wire read failed: ...') — never the eternal silent idle the serial swallow made",
                     "surfaced=" + surfaced + " faulted=" + faulted
@@ -284,7 +284,7 @@ namespace Enf.OcsFFT.Transport
             }
 
             // ---- the state machine (the border contract) ---------------------
-            SelfTest.CheckThrows<InvalidOperationException>(delegate
+            SelfTestHost.CheckThrows<InvalidOperationException>(delegate
             {
                 var transport = new LoopbackTransport(0);
                 var device = new WireDevice(OneChannelCaps(), transport);

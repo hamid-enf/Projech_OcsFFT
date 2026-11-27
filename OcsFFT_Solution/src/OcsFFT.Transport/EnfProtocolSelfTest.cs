@@ -14,7 +14,7 @@
 //   * the config-echo checksum law (ck 0x6773) + the VALUE law
 //   * the volts rail law (0 V = -32768 -> 0.0 V, +32767 -> VREF)
 //
-// Registered into the self-test via SelfTest.RegisterExternal (the App
+// Registered into the self-test via SelfTestHost.RegisterExternal (the App
 // composes the assemblies; Core never references Transport) — same rule
 // as WireSelfTest.
 // =====================================================================
@@ -31,20 +31,20 @@ namespace Enf.OcsFFT.Transport
     {
         public static void Run()
         {
-            SelfTest.Section("Transport/ENF protocol (R248)");
+            SelfTestHost.Section("Transport/ENF protocol (R248)");
 
             // ---- 1. CRC-16/MODBUS -------------------------------------------
             ushort crc = EnfProtocol.Crc16(Encoding.ASCII.GetBytes("123456789"), 0, 9);
-            SelfTest.Check(crc == 0x4B37, "CRC-16/MODBUS check value 0x4B37",
+            SelfTestHost.Check(crc == 0x4B37, "CRC-16/MODBUS check value 0x4B37",
                 crc.ToString("X4", CultureInfo.InvariantCulture));
-            SelfTest.CheckThrows<ArgumentException>(delegate
+            SelfTestHost.CheckThrows<ArgumentException>(delegate
             {
                 EnfProtocol.Crc16(new byte[4], 1, 8);
             }, "CRC range bounds are enforced");
 
             // ---- 2. the CTL frame goldens (the doc's worked examples) -------
             byte[] ping = EnfProtocol.BuildFrame(EnfProtocol.CmdPing, 0x07, null);
-            SelfTest.Check(Hex(ping) == "454E460101070000A9FD",
+            SelfTestHost.Check(Hex(ping) == "454E460101070000A9FD",
                 "PING frame byte-exact (doc 1.5)", Hex(ping));
 
             var cfg = new EnfAcqConfig();
@@ -55,7 +55,7 @@ namespace Enf.OcsFFT.Transport
             cfg.Transfer = 0;
             byte[] setCfg = EnfProtocol.BuildFrame(EnfProtocol.CmdSetAcqConfig, 0x01,
                 cfg.BuildSetPayload());
-            SelfTest.Check(Hex(setCfg) ==
+            SelfTestHost.Check(Hex(setCfg) ==
                 "454E460110011600100101110110120440420F0013010014010023025500DE3A",
                 "SET_ACQ_CONFIG frame byte-exact (1 MHz RAW i16 + the R278 8.5 c rung)", Hex(setCfg));
 
@@ -67,49 +67,49 @@ namespace Enf.OcsFFT.Transport
             // refused (mirror_r61's measured table). The builder is the
             // last line of defence; the goldens above prove the in-range
             // bytes never moved.
-            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            SelfTestHost.CheckThrows<ArgumentOutOfRangeException>(delegate
             {
                 var badBits = new EnfAcqConfig();
                 badBits.ResolutionBits = 256;
                 badBits.BuildSetPayload();
             }, "ResolutionBits past 255 is refused at the payload builder (was: a silent 0)");
-            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            SelfTestHost.CheckThrows<ArgumentOutOfRangeException>(delegate
             {
                 var badSmp = new EnfAcqConfig();
                 badSmp.SampleTimeX10 = -1;
                 badSmp.BuildSetPayload();
             }, "a negative SampleTimeX10 is refused (was: a silent 65535)");
-            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            SelfTestHost.CheckThrows<ArgumentOutOfRangeException>(delegate
             {
                 var badCh = new EnfDacWave();
                 badCh.Channel = 300;
                 badCh.BuildConfigPayload();
             }, "Channel 300 is refused (was: a silent 44 — the wrong DAC)");
-            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            SelfTestHost.CheckThrows<ArgumentOutOfRangeException>(delegate
             {
                 var badPts = new EnfDacWave();
                 badPts.Points = 70000;
                 badPts.BuildConfigPayload();
             }, "Points 70000 is refused (was: a silent 4464 — a WRONG waveform length)");
-            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            SelfTestHost.CheckThrows<ArgumentOutOfRangeException>(delegate
             {
                 var badPsc = new EnfDacWave();
                 badPsc.Psc = 65536;
                 badPsc.BuildConfigPayload();
             }, "Psc 65536 is refused (was: a silent 0 — the timer law broken)");
-            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            SelfTestHost.CheckThrows<ArgumentOutOfRangeException>(delegate
             {
                 var badArr = new EnfDacWave();
                 badArr.Arr = -1;
                 badArr.BuildConfigPayload();
             }, "a negative Arr is refused (was: a silent 65535)");
-            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            SelfTestHost.CheckThrows<ArgumentOutOfRangeException>(delegate
             {
                 var badHz = new EnfDacWave();
                 badHz.TargetHz = -1e6;
                 badHz.BuildConfigPayload();
             }, "a negative TargetHz is refused (was: a silent 0xFFFFFC18)");
-            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            SelfTestHost.CheckThrows<ArgumentOutOfRangeException>(delegate
             {
                 var badNan = new EnfDacWave();
                 badNan.TargetHz = double.NaN;
@@ -128,12 +128,12 @@ namespace Enf.OcsFFT.Transport
             {
                 if (edgePayload[iEdge] == 0xFF && edgePayload[iEdge + 1] == 0xFF) { hasMax = true; break; }
             }
-            SelfTest.Check(edgePayload.Length > 0 && hasMax,
+            SelfTestHost.Check(edgePayload.Length > 0 && hasMax,
                 "R61 the legal edges stay legal: Points=65535 builds and the wire carries 0xFFFF "
                 + "(a guard that ate the legal edges would change the wire bytes)");
 
 
-            SelfTest.CheckThrows<ArgumentException>(delegate
+            SelfTestHost.CheckThrows<ArgumentException>(delegate
             {
                 EnfProtocol.BuildFrame(EnfProtocol.CmdPing, 0, new byte[1025]);
             }, "payload over 1024 is refused at the builder");
@@ -149,8 +149,8 @@ namespace Enf.OcsFFT.Transport
                 && v.Length == 1 && v[0] == 0x01
                 && EnfProtocol.TryFindTlv(tlvs, EnfProtocol.TagRate, out v)
                 && v.Length == 4 && (uint)(v[0] | (v[1] << 8) | (v[2] << 16) | (v[3] << 24)) == 1000000u;
-            SelfTest.Check(okTlv, "TLV: the SET payload parses (channels 1, rate 1 MHz)");
-            SelfTest.Check(!EnfProtocol.TryParseTlvs(new byte[] { 0x01, 0x05, 0x41, 0x42 },
+            SelfTestHost.Check(okTlv, "TLV: the SET payload parses (channels 1, rate 1 MHz)");
+            SelfTestHost.Check(!EnfProtocol.TryParseTlvs(new byte[] { 0x01, 0x05, 0x41, 0x42 },
                 0, 4, out tlvs), "TLV: an out-of-bounds length fails the whole parse");
 
             // ---- 4. the STREAM parser: the data datagram golden -------------
@@ -168,8 +168,8 @@ namespace Enf.OcsFFT.Transport
             bool gotSamples = fed && parser.Samples.Count == 1
                 && parser.Samples[3].TryGetValue((byte)0, out samples)
                 && samples.Count == 16;
-            SelfTest.Check(gotSamples, "STREAM: the golden data datagram parses (sid 3, 16 samples)");
-            SelfTest.Check(gotSamples && samples[0] == -32768 && samples[1] == -28672
+            SelfTestHost.Check(gotSamples, "STREAM: the golden data datagram parses (sid 3, 16 samples)");
+            SelfTestHost.Check(gotSamples && samples[0] == -32768 && samples[1] == -28672
                 && samples[15] == 28672,
                 "STREAM: sample values byte-exact (the ramp -32768..28672)",
                 gotSamples ? samples[0] + "," + samples[15] : "none");
@@ -195,7 +195,7 @@ namespace Enf.OcsFFT.Transport
                     && r55samples[0] == -32768 && r55samples[15] == 28672
                     && r55parser.DataDatagrams == 1 && r55parser.Garbage == 0
                     && r55parser.TotalSamples(3) == 16;
-                SelfTest.Check(r55got,
+                SelfTestHost.Check(r55got,
                     "R55 the reused-buffer identity: Feed(buffer, length) parses the golden datagram inside a stale-filled 65507 buffer EXACTLY as the exact-size 1-arg feed — the bytes beyond the length never leak into the parse",
                     r55got ? "16 samples, 0 garbage" : "broken");
                 // (2) THE LENGTH IS THE WALL: a chunk header claiming to
@@ -209,12 +209,12 @@ namespace Enf.OcsFFT.Transport
                 // the 8 claimed bytes sit in the stale tail — beyond the wall
                 var r55parser2 = new EnfStreamParser();
                 bool r55verdict = r55parser2.Feed(r55buf, r55cut);
-                SelfTest.Check(!r55verdict,
+                SelfTestHost.Check(!r55verdict,
                     "R55 the length is the wall: a chunk claiming to run past the received length is rejected WHOLE (transactional) — even though its claimed bytes physically sit in the reused buffer's stale tail (the exact-size semantics UdpClient.Receive used to buy with an allocation per datagram)",
                     r55parser2.MalformedDatagrams == 1 ? "1 malformed" : "unexpected");
             }
 
-            SelfTest.Check(fed && parser.DataDatagrams == 1 && parser.Garbage == 0
+            SelfTestHost.Check(fed && parser.DataDatagrams == 1 && parser.Garbage == 0
                 && parser.DseqGaps == 0 && parser.TotalSamples(3) == 16,
                 "STREAM: counts (1 data datagram, 0 garbage, 0 gaps)");
 
@@ -224,7 +224,7 @@ namespace Enf.OcsFFT.Transport
             byte[] d3 = BumpDseq(dataDgram, 3);
             parser.Feed(d1);
             parser.Feed(d3);
-            SelfTest.Check(parser.DseqGaps == 1 && parser.TotalSamples(3) == 48,
+            SelfTestHost.Check(parser.DseqGaps == 1 && parser.TotalSamples(3) == 48,
                 "STREAM: dseq 0,1,3 -> exactly one gap, 48 samples",
                 parser.DseqGaps + " gaps, " + parser.TotalSamples(3) + " samples");
 
@@ -242,7 +242,7 @@ namespace Enf.OcsFFT.Transport
                 && (uint)(ctl.CtlResponses[0].Body[0] | (ctl.CtlResponses[0].Body[1] << 8)
                     | (ctl.CtlResponses[0].Body[2] << 16) | (ctl.CtlResponses[0].Body[3] << 24)) == 123456u
                 && Encoding.ASCII.GetString(ctl.CtlResponses[0].Body, 4, 16) == "enf-hw 0.1.0-p1e";
-            SelfTest.Check(okResp, "STREAM: CTL_RESPONSE decodes (PING echo, uptime 123456)");
+            SelfTestHost.Check(okResp, "STREAM: CTL_RESPONSE decodes (PING echo, uptime 123456)");
 
             var stats = new EnfStreamParser();
             stats.Feed(Unhex(
@@ -252,8 +252,8 @@ namespace Enf.OcsFFT.Transport
             bool okStats = stats.Stats.Count == 1
                 && stats.Stats[0].Produced == 440000u && stats.Stats[0].Sent == 439000u
                 && stats.Stats[0].Dropped == 1000u && stats.Stats[0].DmaOverruns == 5u;
-            SelfTest.Check(okStats, "STREAM: STATS chunk decodes (440000/439000/1000/5)");
-            SelfTest.Check(stats.EndOfSession != null
+            SelfTestHost.Check(okStats, "STREAM: STATS chunk decodes (440000/439000/1000/5)");
+            SelfTestHost.Check(stats.EndOfSession != null
                 && stats.EndOfSession.Sid == 3u
                 && stats.EndOfSession.Produced == 440000u
                 && stats.EndOfSession.Sent == 439000u,
@@ -263,7 +263,7 @@ namespace Enf.OcsFFT.Transport
             var noisy = new EnfStreamParser();
             noisy.Feed(Encoding.ASCII.GetBytes("NOTENFS"));
             noisy.Feed(new byte[] { 0x45, 0x4E, 0x46, 0x53, 0x02, 0, 0, 0, 0, 0, 0, 0 });
-            SelfTest.Check(noisy.Garbage == 2 && noisy.CtlResponses.Count == 0,
+            SelfTestHost.Check(noisy.Garbage == 2 && noisy.CtlResponses.Count == 0,
                 "STREAM: garbage + wrong VER skipped whole, counted");
 
             var i8 = new EnfStreamParser();
@@ -279,7 +279,7 @@ namespace Enf.OcsFFT.Transport
             bool okI8 = i8.Samples.Count == 1
                 && i8.Samples[5].TryGetValue((byte)0, out i8Samples)
                 && i8Samples.Count == 2 && i8Samples[0] == -128 && i8Samples[1] == 127;
-            SelfTest.Check(okI8, "STREAM: the 8-bit format decodes (-128, +127)");
+            SelfTestHost.Check(okI8, "STREAM: the 8-bit format decodes (-128, +127)");
 
             // ---- 7b. GPT-F02/F-03: the transactional parser + the EOS truth
             // A datagram whose valid chunks are followed by a broken tail
@@ -307,13 +307,13 @@ namespace Enf.OcsFFT.Transport
             Array.Copy(txGood, 0, txBroken, 0, txGood.Length);
             txBroken[txGood.Length] = 0x00;      // a truncated chunk header —
             txBroken[txGood.Length + 1] = 0x20;  // off+3 walks past the end
-            SelfTest.Check(!tx.Feed(txBroken)
+            SelfTestHost.Check(!tx.Feed(txBroken)
                 && tx.CtlResponses.Count == 0
                 && tx.Samples.Count == 0 && tx.TotalSamples(1) == 0
                 && tx.EndOfSession == null
                 && tx.MalformedDatagrams == 1 && tx.Garbage == 1,
                 "STREAM: F-02 a broken tail rejects the datagram WHOLE — zero partial commit, malformed counted once");
-            SelfTest.Check(tx.Feed(txGood)
+            SelfTestHost.Check(tx.Feed(txGood)
                 && tx.CtlResponses.Count == 1
                 && tx.CtlResponses[0].Cmd == 0x01 && tx.CtlResponses[0].Seq == 0x07
                 && tx.TotalSamples(1) == 2,
@@ -333,7 +333,7 @@ namespace Enf.OcsFFT.Transport
                 0x01, 0x00, 0x00, 0x00,
                 0xFD, 0x02, 0x00, 0x01, 0x07                                        // CTL_RESPONSE with len 2
             });
-            SelfTest.Check(badLen.MalformedDatagrams == 2 && badLen.Stats.Count == 0
+            SelfTestHost.Check(badLen.MalformedDatagrams == 2 && badLen.Stats.Count == 0
                 && badLen.CtlResponses.Count == 0 && badLen.Garbage == 2,
                 "STREAM: F-02 wrong-length special chunks (STATS 15, CTL 2) reject whole, commit nothing");
 
@@ -345,7 +345,7 @@ namespace Enf.OcsFFT.Transport
                 0x00, 0x00, 0x00, 0x00,
                 0xFF, 0x0C, 0x00, 3, 0, 0, 0, 0xC0, 0xB6, 0x06, 0x00, 0xD8, 0xB2, 0x06, 0x00
             });
-            SelfTest.Check(oldEos.MalformedDatagrams == 1 && oldEos.EndOfSession == null,
+            SelfTestHost.Check(oldEos.MalformedDatagrams == 1 && oldEos.EndOfSession == null,
                 "STREAM: F-03 the retired len-12/SID-in-body EOS shape is rejected (the firmware never sent it)");
 
             // the DSEQ policy: a reject never advances the sequence — the
@@ -370,7 +370,7 @@ namespace Enf.OcsFFT.Transport
             Array.Resize(ref dg6, dg6.Length - 1);   // broken tail
             dseqTx.Feed(dg6);
             dseqTx.Feed(txDataDg(7));
-            SelfTest.Check(dseqTx.DseqGaps == 1 && dseqTx.DataDatagrams == 2
+            SelfTestHost.Check(dseqTx.DseqGaps == 1 && dseqTx.DataDatagrams == 2
                 && dseqTx.TotalSamples(1) == 4,
                 "STREAM: F-02 the dseq law: a rejected datagram never advances _lastDseq (the loss counted once at the next accept — the old shape silently skipped it)");
 
@@ -385,7 +385,7 @@ namespace Enf.OcsFFT.Transport
                 0xC0, 0xB6, 0x06, 0x00,      // produced 440000
                 0xD8, 0xB2, 0x06, 0x00       // sent 439000
             });
-            SelfTest.Check(fwEos.EndOfSession != null
+            SelfTestHost.Check(fwEos.EndOfSession != null
                 && fwEos.EndOfSession.Sid == 7
                 && fwEos.EndOfSession.Produced == 440000u
                 && fwEos.EndOfSession.Sent == 439000u,
@@ -413,20 +413,20 @@ namespace Enf.OcsFFT.Transport
             led.Feed(ledDg(0xFFFFFFFFu));
             led.Feed(ledDg(0u));
             led.Feed(ledDg(1u));
-            SelfTest.Check(led.DseqGaps == 0 && led.DuplicateDatagrams == 0
+            SelfTestHost.Check(led.DseqGaps == 0 && led.DuplicateDatagrams == 0
                 && led.OutOfOrderDatagrams == 0 && led.TotalSamples(1) == 8,
                 "STREAM: F-01 the u32 wrap (FFFFFFFE->FFFFFFFF->0->1) is contiguous — serial arithmetic, 8 samples");
             // a replay of the HEAD datagram: a duplicate — dropped whole, counted, nothing re-appended
             led.Feed(ledDg(1u));
-            SelfTest.Check(led.DuplicateDatagrams == 1 && led.TotalSamples(1) == 8 && led.Garbage == 0,
+            SelfTestHost.Check(led.DuplicateDatagrams == 1 && led.TotalSamples(1) == 8 && led.Garbage == 0,
                 "STREAM: F-01 a duplicate datagram is dropped WHOLE (counted by name, never re-appended onto the axis)");
             // a forward jump 1 -> 5: three missing, counted once at the accept
             led.Feed(ledDg(5u));
-            SelfTest.Check(led.DseqGaps == 3 && led.TotalSamples(1) == 10,
+            SelfTestHost.Check(led.DseqGaps == 3 && led.TotalSamples(1) == 10,
                 "STREAM: F-01 the forward jump's missing datagrams are counted at the accept (3 — a malformed in the hole's place never double-counts)");
             // a late arrival (4, behind the head 5): out-of-order — dropped whole
             led.Feed(ledDg(4u));
-            SelfTest.Check(led.OutOfOrderDatagrams == 1 && led.TotalSamples(1) == 10 && led.DseqGaps == 3,
+            SelfTestHost.Check(led.OutOfOrderDatagrams == 1 && led.TotalSamples(1) == 10 && led.DseqGaps == 3,
                 "STREAM: F-01 a late datagram is dropped WHOLE (its hole was already counted; re-committing would scramble the order)");
 
             // ---- 8. the config-echo law (checksum + VALUES) ------------------
@@ -441,14 +441,14 @@ namespace Enf.OcsFFT.Transport
             EnfAcqConfig echoed;
             string echoErr;
             bool okEcho = EnfAcqConfig.TryVerifyConfigEcho(echoBody, out echoed, out echoErr);
-            SelfTest.Check(okEcho && echoed.ChannelsMask == 0x01
+            SelfTestHost.Check(okEcho && echoed.ChannelsMask == 0x01
                 && echoed.ResolutionBits == 16 && echoed.RateHz == 1000000u
                 && echoed.Transfer == 0 && echoed.K == 1,
                 "CONFIG: echo verifies (ck 0x6773, values 1/16/1 MHz/RAW)",
                 okEcho ? null : echoErr);
 
             echoBody[7] ^= 0x01;   // corrupt one VALUE byte inside the TLV span
-            SelfTest.Check(!EnfAcqConfig.TryVerifyConfigEcho(echoBody, out echoed, out echoErr),
+            SelfTestHost.Check(!EnfAcqConfig.TryVerifyConfigEcho(echoBody, out echoed, out echoErr),
                 "CONFIG: a corrupted echo fails the checksum (the stale-answer trap)");
 
             // ---- 8b. R264 (the FULL ADC chain): a non-16 resolution rides
@@ -469,7 +469,7 @@ namespace Enf.OcsFFT.Transport
             bool okTlv12 = EnfProtocol.TryParseTlvs(payload12, 0, payload12.Length, out tlvs12)
                 && EnfProtocol.TryFindTlv(tlvs12, EnfProtocol.TagResolution, out res12)
                 && res12.Length >= 1 && res12[0] == 12;
-            SelfTest.Check(okTlv12, "CONFIG: the SET payload carries TagResolution = 12 (the native rung)");
+            SelfTestHost.Check(okTlv12, "CONFIG: the SET payload carries TagResolution = 12 (the native rung)");
             byte[] echo12 = new byte[2 + payload12.Length];
             ushort ck12 = EnfProtocol.Crc16(payload12, 0, payload12.Length);
             echo12[0] = (byte)(ck12 & 0xFF);
@@ -479,7 +479,7 @@ namespace Enf.OcsFFT.Transport
             string echoErr12;
             bool okEcho12 = EnfAcqConfig.TryVerifyConfigEcho(echo12, out echoed12, out echoErr12)
                 && echoed12.ResolutionBits == 12 && echoed12.RateHz == 1000000u;
-            SelfTest.Check(okEcho12,
+            SelfTestHost.Check(okEcho12,
                 "CONFIG: the 12-bit echo verifies (checksum + values — the board answers the rung it was asked)",
                 okEcho12 ? null : echoErr12);
 
@@ -505,7 +505,7 @@ namespace Enf.OcsFFT.Transport
                 && EnfProtocol.TryFindTlv(tlvsSmp, EnfProtocol.TagSampleTime, out smpVal)
                 && smpVal.Length == 2
                 && (ushort)(smpVal[0] | (smpVal[1] << 8)) == 3875;
-            SelfTest.Check(okSmpPayload,
+            SelfTestHost.Check(okSmpPayload,
                 "R278: the SET payload carries TagSampleTime = 3875 (387.5 c, little-endian tenths)");
             // the OLD-FLASH echo: the same payload minus the last TLV
             byte[] echoOld = new byte[2 + payloadSmp.Length - 4];
@@ -519,7 +519,7 @@ namespace Enf.OcsFFT.Transport
                 && !echoedOld.SampleTimeEchoed
                 && echoedOld.SampleTimeX10 == 85
                 && echoedOld.RateHz == 10000u;
-            SelfTest.Check(okOldFlash,
+            SelfTestHost.Check(okOldFlash,
                 "R278: an echo WITHOUT the tag verifies, SampleTimeEchoed = false, value = the 85 default (the old-flash tell)",
                 okOldFlash ? null : echoErrOld);
 
@@ -527,7 +527,7 @@ namespace Enf.OcsFFT.Transport
             // Mid-scale is NOT exactly VREF/2: 65536 codes over a /65535
             // scale put code 0 half an LSB ABOVE half — 3.3*32768/65535 =
             // 1.6500251... V (the board's rail test read the same law).
-            SelfTest.Check(EnfVolts.ToVolts(-32768, 3.3) == 0.0
+            SelfTestHost.Check(EnfVolts.ToVolts(-32768, 3.3) == 0.0
                 && EnfVolts.ToVolts(32767, 3.3) == 3.3
                 && Math.Abs(EnfVolts.ToVolts(0, 3.3) - 3.3 * 32768.0 / 65535.0) < 1e-12
                 && Math.Abs(EnfVolts.ToVolts(0, 3.3) - 3.3 / 2.0) < 1e-3,
@@ -549,7 +549,7 @@ namespace Enf.OcsFFT.Transport
             };
             byte[] fftFrame = EnfProtocol.BuildFrame(EnfProtocol.CmdSetFftConfig, 0x01,
                 fft.BuildSetPayload());
-            SelfTest.Check(Hex(fftFrame) ==
+            SelfTestHost.Check(Hex(fftFrame) ==
                 "454E460116011000240101250103260200102701002801007065",
                 "R280: SET_FFT_CONFIG frame byte-exact (Blackman 4096, CRC 0x6570)",
                 Hex(fftFrame));
@@ -568,14 +568,14 @@ namespace Enf.OcsFFT.Transport
                 && echoedFft.Enable && echoedFft.Window == 3
                 && echoedFft.Size == 4096u && !echoedFft.RemoveDc
                 && echoedFft.Channel == 0;
-            SelfTest.Check(okFftEcho,
+            SelfTestHost.Check(okFftEcho,
                 "R280: the SET_FFT_CONFIG echo verifies (ck 0x93B6 + all five values)",
                 okFftEcho ? null : fftEchoErr);
             byte[] fftEchoBad = (byte[])fftEcho.Clone();
             fftEchoBad[2] ^= 0x01;      // a value byte inside the TLV span
-            SelfTest.Check(!EnfFftConfig.TryVerifyEcho(fftEchoBad, out echoedFft, out fftEchoErr),
+            SelfTestHost.Check(!EnfFftConfig.TryVerifyEcho(fftEchoBad, out echoedFft, out fftEchoErr),
                 "R280: a corrupted FFT echo is refused (the stale-answer trap)");
-            SelfTest.Check(!EnfFftConfig.TryVerifyEcho(new byte[] { 0x93 }, out echoedFft, out fftEchoErr),
+            SelfTestHost.Check(!EnfFftConfig.TryVerifyEcho(new byte[] { 0x93 }, out echoedFft, out fftEchoErr),
                 "R280: a too-short FFT echo body is refused");
 
             // 10c. the 0xFC FFT-results event, all fourteen fields — the
@@ -585,7 +585,7 @@ namespace Enf.OcsFFT.Transport
                 "050700000087D612000000A03F6666663F9A997742" +
                 "3D0AD73E66667042295C1B419A9988426666BEC2" +
                 "6500030C0000");
-            SelfTest.Check(fftPayload.Length == 47,
+            SelfTestHost.Check(fftPayload.Length == 47,
                 "R280: the results-payload golden is 47 bytes");
             byte[] fftDgram = EnfTestBytes.Concat(
                 EnfProtocol.StreamHeader(1, 0, 0),
@@ -608,7 +608,7 @@ namespace Enf.OcsFFT.Transport
                     && r.PeakBin == 101 && r.Window == 3 && r.SizeLog2 == 12
                     && r.Flags == 0;
             }
-            SelfTest.Check(okFftFields,
+            SelfTestHost.Check(okFftFields,
                 "R280: the 0xFC FFT-results event decodes (seq 7, f0 1234.567 Hz, A1 1.25 V, floor -95.2 dB)",
                 fedFft ? (fftDg.FftResults.Count == 1 ? null : "no result") : "datagram refused");
 
@@ -620,7 +620,7 @@ namespace Enf.OcsFFT.Transport
                 EnfProtocol.StreamHeader(1, 0, 0),
                 EnfProtocol.Chunk(EnfProtocol.ChEvent, new byte[] { 0x99, 0x01, 0x02 }));
             bool fedFut = futDg.Feed(futDgram);
-            SelfTest.Check(fedFut && futDg.Garbage == 0 && futDg.UnknownEvents == 1
+            SelfTestHost.Check(fedFut && futDg.Garbage == 0 && futDg.UnknownEvents == 1
                 && futDg.FftResults.Count == 0,
                 "R280: an unknown EVENT code is skipped and counted (UnknownEvents, not Garbage)");
 
@@ -632,7 +632,7 @@ namespace Enf.OcsFFT.Transport
                 EnfProtocol.Chunk(EnfProtocol.ChEvent,
                     new byte[] { 0x01, 0x10, 0x01, 0x04, 0x40, 0x42, 0x0F, 0x00 }));
             bool fedOv = ovDg.Feed(ovDgram);
-            SelfTest.Check(fedOv && ovDg.Garbage == 0 && ovDg.OverflowEvents == 1
+            SelfTestHost.Check(fedOv && ovDg.Garbage == 0 && ovDg.OverflowEvents == 1
                 && ovDg.UnknownEvents == 0 && ovDg.FftResults.Count == 0,
                 "R280: the board's overflow event is counted by name (OverflowEvents, never Garbage)");
 
@@ -668,7 +668,7 @@ namespace Enf.OcsFFT.Transport
                     && mmSamples.Count == 4
                     && mmSamples[0] == -100 && mmSamples[1] == 100
                     && mmSamples[2] == -200 && mmSamples[3] == 50;
-                SelfTest.Check(okMm,
+                SelfTestHost.Check(okMm,
                     "R282: MINMAX32 decodes — each window's [min][max] pair joins the stream in order");
             }
 
@@ -694,7 +694,7 @@ namespace Enf.OcsFFT.Transport
                 bool okRm = fedRm && rmDg.Garbage == 0
                     && rmDg.Samples[1].TryGetValue((byte)0, out rmSamples)
                     && rmSamples.Count == 1 && rmSamples[0] == 30;
-                SelfTest.Check(okAg && okRm,
+                SelfTestHost.Check(okAg && okRm,
                     "R282: AVG16 and RMS16 decode — one i16 per window, never garbage");
             }
 
@@ -721,7 +721,7 @@ namespace Enf.OcsFFT.Transport
                     && suDg.TotalSamples(1) == 0
                     && suDg.SumWindows.Count == 2
                     && suDg.SumWindows[0] == 100000 && suDg.SumWindows[1] == -200000;
-                SelfTest.Check(okSu,
+                SelfTestHost.Check(okSu,
                     "R282: SUM32 lands in SumWindows (i32 exact, the sample stream untouched)");
             }
 
@@ -750,12 +750,12 @@ namespace Enf.OcsFFT.Transport
                     if (familyTlvs[i].Key == EnfProtocol.TagDecimK && familyTlvs[i].Value.Length == 2
                         && familyTlvs[i].Value[0] == 4 && familyTlvs[i].Value[1] == 0) mmK = true;
                 }
-                SelfTest.Check(okRawTlvs && !rawHasK && okMmTlvs && mmK,
+                SelfTestHost.Check(okRawTlvs && !rawHasK && okMmTlvs && mmK,
                     "R282: the decim-K TLV rides only with the aggregates (RAW stays R278-byte-identical)");
             }
 
             // 11e. real wire-budget + resolution-aware start ceilings (no 2.0 MS/s cap)
-            SelfTest.Check(
+            SelfTestHost.Check(
                 !EnfStreamLimits.TotalStreamRateFits(2000000, 3)
                 && !EnfStreamLimits.TotalStreamRateFits(2000000, 3, EnfProtocol.TmRaw, 1)
                 && EnfStreamLimits.TotalStreamRateFits(2000000, 3, EnfProtocol.TmMinmax, 4)
@@ -769,7 +769,7 @@ namespace Enf.OcsFFT.Transport
                 && EnfStreamLimits.EffectiveSampleRateHz(10000, EnfProtocol.TmRaw, 1) == 10000.0,
                 "Real wire-budget ceiling: 8-bit 1ch@6MS/s & 2ch@4.9MS/s & 12-bit packed 2ch@3.2MS/s fit 10 MB/s; 3x2MS/s RAW needs aggregate");
 
-            SelfTest.Check(
+            SelfTestHost.Check(
                 EnfStreamLimits.MaxStartSampleRateHz(0, 6000000.0, EnfProtocol.TmRaw, 1) == 0.0
                 && EnfStreamLimits.MaxStartSampleRateHz(1, 3600000.0, EnfProtocol.TmRaw, 1, 16, false, 10000000L) == 3600000.0
                 && EnfStreamLimits.MaxStartSampleRateHz(1, 6000000.0, EnfProtocol.TmRaw, 1, 8, false, 10000000L) == 6000000.0
@@ -794,73 +794,73 @@ namespace Enf.OcsFFT.Transport
                 TargetHz = 10.0
             };
             byte[] dacCfg = wave.BuildConfigPayload();
-            SelfTest.Check(Hex(dacCfg) == "2A01012B0264002C02EF002D02E7032E0410270000",
+            SelfTestHost.Check(Hex(dacCfg) == "2A01012B0264002C02EF002D02E7032E0410270000",
                 "R282m: the CONFIG payload (ch 1, N=100, PSC=239, ARR=999, 10 Hz) — 21 B of TLVs",
                 Hex(dacCfg));
             byte[] dacChunk = wave.BuildChunkPayload(
                 new ushort[] { 100, 200, 300, 400, 500, 0, 0, 0, 0, 0,
                                0, 0, 0, 0, 0, 0 }, 0, 5);
-            SelfTest.Check(Hex(dacChunk) == "010005006400C8002C019001F401",
+            SelfTestHost.Check(Hex(dacChunk) == "010005006400C8002C019001F401",
                 "R282m: the CHUNK payload is BINARY (the TLV length byte tops at 255): [ch u8][pad 0][count u16 LE][codes u16 LE]",
                 Hex(dacChunk));
-            SelfTest.Check(dacChunk.Length == 14 && EnfDacWave.CodesPerChunk == 510
+            SelfTestHost.Check(dacChunk.Length == 14 && EnfDacWave.CodesPerChunk == 510
                 && 4 + EnfDacWave.CodesPerChunk * 2 == 1024,
                 "R282m: the chunk ceiling — 510 codes x 2 B + 4 header = 1024 B EXACTLY (the command payload law)");
             byte[] dacStop = EnfDacWave.BuildStopPayload(0);
-            SelfTest.Check(Hex(dacStop) == "2A0100290100",
+            SelfTestHost.Check(Hex(dacStop) == "2A0100290100",
                 "R282m: the STOP payload (ch 0, enable 0) — 6 B", Hex(dacStop));
             byte[] frameCfg = EnfProtocol.BuildFrame(EnfProtocol.CmdSetDac, 0x2A, dacCfg);
-            SelfTest.Check(Hex(frameCfg) ==
+            SelfTestHost.Check(Hex(frameCfg) ==
                 "454E4601172A15002A01012B0264002C02EF002D02E7032E0410270000E4B7",
                 "R282m: the SET_DAC CONFIG frame byte-exact (CRC 0xB7E4 — covers the payload too, the bench-caught golden)", Hex(frameCfg));
             byte[] frameChunk = EnfProtocol.BuildFrame(EnfProtocol.CmdSetDacData, 0x2B, dacChunk);
-            SelfTest.Check(Hex(frameChunk) ==
+            SelfTestHost.Check(Hex(frameChunk) ==
                 "454E4601182B0E00010005006400C8002C019001F401F71F",
                 "R282m: the SET_DAC_DATA frame byte-exact (CRC 0x1FF7)", Hex(frameChunk));
             byte[] frameStop = EnfProtocol.BuildFrame(EnfProtocol.CmdSetDac, 0x2C, dacStop);
-            SelfTest.Check(Hex(frameStop) == "454E4601172C06002A010029010014EE",
+            SelfTestHost.Check(Hex(frameStop) == "454E4601172C06002A010029010014EE",
                 "R282m: the SET_DAC STOP frame byte-exact (CRC 0xEE14)", Hex(frameStop));
             // R118: the SYNC frame — channel-less by design (3 B: tag/len/1);
             // CRC-16/MODBUS over the frame after the sync (the twin's law,
             // verified against the R282m goldens above before pinning)
             byte[] dacSync = EnfDacWave.BuildSyncPayload();
-            SelfTest.Check(Hex(dacSync) == "360101",
+            SelfTestHost.Check(Hex(dacSync) == "360101",
                 "R118: the SYNC payload (tag 0x36, value 1) — 3 B, channel-less", Hex(dacSync));
             byte[] frameSync = EnfProtocol.BuildFrame(EnfProtocol.CmdSetDac, 0x2D, dacSync);
-            SelfTest.Check(Hex(frameSync) == "454E4601172D030036010184E5",
+            SelfTestHost.Check(Hex(frameSync) == "454E4601172D030036010184E5",
                 "R118: the SET_DAC SYNC frame byte-exact (CRC 0xE584)", Hex(frameSync));
 
             // the echo law: [ck u16][TLVs 0x31..0x35], ck = CRC over the span
             EnfDacEcho dacEcho;
             string dacEchoErr;
-            SelfTest.Check(EnfDacEcho.TryVerifyEcho(
+            SelfTestHost.Check(EnfDacEcho.TryVerifyEcho(
                 Unhex("DDD2310264003202EF003302E70334020000350100"),
                 out dacEcho, out dacEchoErr)
                 && dacEcho.Points == 100 && dacEcho.Psc == 239 && dacEcho.Arr == 999
                 && dacEcho.Received == 0 && !dacEcho.Running,
                 "R282m: the armed echo verifies (ck 0xD2DD; N=100, received=0, NOT running)");
-            SelfTest.Check(EnfDacEcho.TryVerifyEcho(
+            SelfTestHost.Check(EnfDacEcho.TryVerifyEcho(
                 Unhex("6DDA310264003202EF003302E70334026400350101"),
                 out dacEcho, out dacEchoErr)
                 && dacEcho.Received == 100 && dacEcho.Running,
                 "R282m: the completed echo verifies (ck 0xDA6D; received=100=N, RUNNING)");
-            SelfTest.Check(!EnfDacEcho.TryVerifyEcho(
+            SelfTestHost.Check(!EnfDacEcho.TryVerifyEcho(
                 Unhex("DDD2310264003202EF003302E70334020100350100"),
                 out dacEcho, out dacEchoErr) && dacEchoErr != null,
                 "R282m: a corrupted echo (received tampered, ck stale) is refused");
             // R118: the old-shaped echoes above carry NO mask (SyncedMask
             // -1 — the firmware predates the verb; SetDacSync refuses such
             // an 'OK' rather than pretending), and the new echo carries it
-            SelfTest.Check(EnfDacEcho.TryVerifyEcho(
+            SelfTestHost.Check(EnfDacEcho.TryVerifyEcho(
                 Unhex("DDD2310264003202EF003302E70334020000350100"),
                 out dacEcho, out dacEchoErr) && dacEcho.SyncedMask == -1,
                 "R118: an old-firmware echo parses with SyncedMask -1 (absent, never invented)");
-            SelfTest.Check(EnfDacEcho.TryVerifyEcho(
+            SelfTestHost.Check(EnfDacEcho.TryVerifyEcho(
                 Unhex("3AE2310264003202EF003302E70334026400350101370103"),
                 out dacEcho, out dacEchoErr)
                 && dacEcho.Running && dacEcho.SyncedMask == 3,
                 "R118: the SYNCED echo verifies (ck 0xE23A; mask 3 = both channels restarted)");
-            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            SelfTestHost.CheckThrows<ArgumentOutOfRangeException>(delegate
             {
                 wave.BuildChunkPayload(new ushort[16], 0, EnfDacWave.CodesPerChunk + 1);
             }, "R282m: a chunk over the 510-code ceiling is refused at the builder");
@@ -880,7 +880,7 @@ namespace Enf.OcsFFT.Transport
             EnfAcqConfig r185Parsed;
             string r185Err;
             bool r185EchoOk = EnfAcqConfig.TryVerifyConfigEcho(r185EchoBody, out r185Parsed, out r185Err);
-            SelfTest.Check(
+            SelfTestHost.Check(
                 EnfProtocol.CmdLogicStreamArm == 0x21
                 && EnfProtocol.CmdLogicStreamRead == 0x22
                 && EnfProtocol.TagAdcPacing == 0x52
@@ -915,7 +915,7 @@ namespace Enf.OcsFFT.Transport
             EnfPwmPatternEcho r189PatEcho;
             string r189PatErr;
             bool r189PatOk = EnfPwmPatternEcho.TryVerifyEcho(r189EchoBody, out r189PatEcho, out r189PatErr);
-            SelfTest.Check(
+            SelfTestHost.Check(
                 EnfProtocol.CmdPwmSyncStart == 0x23
                 && EnfProtocol.TagLogicLaneMask == 0x5A
                 && EnfProtocol.TagPatRepeat == 0x5B
@@ -941,7 +941,7 @@ namespace Enf.OcsFFT.Transport
                 EnfEncoderCaps r681Caps;
                 string r681Err;
                 bool r681Ok = EnfEncoderCaps.TryParse(r681Reply, out r681Caps, out r681Err);
-                SelfTest.Check(
+                SelfTestHost.Check(
                     EnfProtocol.CmdEncoderCaps == 0x27
                     && r681Reply.Length == EnfProtocol.EncoderCapsReplyBytes
                     && r681Ok
@@ -968,7 +968,7 @@ namespace Enf.OcsFFT.Transport
                 string r681FutureErr;
                 bool r681FutureOk = EnfEncoderCaps.TryParse(r681Future, out r681Junk,
                     out r681FutureErr);
-                SelfTest.Check(
+                SelfTestHost.Check(
                     !r681ShortOk && r681ShortErr != null && r681ShortErr.Length > 0
                     && !r681FutureOk && r681FutureErr != null
                     && r681FutureErr.Length > 0,
@@ -978,7 +978,7 @@ namespace Enf.OcsFFT.Transport
                 // before R681 -- the pre-R681 constants, and no invented
                 // capability.
                 EnfEncoderCaps r681Legacy = EnfEncoderCaps.Legacy();
-                SelfTest.Check(
+                SelfTestHost.Check(
                     !r681Legacy.Negotiated
                     && r681Legacy.MaxChunkWords == EnfProtocol.EncoderLegacyMaxChunkWords
                     && !r681Legacy.SupportsContinuation

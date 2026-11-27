@@ -27,26 +27,26 @@ namespace Enf.OcsFFT.Core
 
         public static void Run()
         {
-            SelfTest.Section("Spectral line coherence (R573/SL-18)");
+            SelfTestHost.Section("Spectral line coherence (R573/SL-18)");
 
             double[] coherent = SpectrumSynthesizer.Synthesize(Fs, N,
                 new List<double> { 1000.0 }, new List<double> { 1.0 }, new List<double> { 0.0 });
-            SelfTest.Check(LoopSeam.IsSeamless(coherent),
+            SelfTestHost.Check(LoopSeam.IsSeamless(coherent),
                 "R573: a line that lands on whole cycles loops without a seam",
                 "100 cycles in 1000 samples, rho " + LoopSeam.SeamRatio(coherent).ToString("F4"));
 
             double[] offGrid = SpectrumSynthesizer.Synthesize(Fs, N,
                 new List<double> { 1234.0 }, new List<double> { 1.0 }, new List<double> { 0.0 });
-            SelfTest.Check(!LoopSeam.IsSeamless(offGrid),
+            SelfTestHost.Check(!LoopSeam.IsSeamless(offGrid),
                 "R573: an off-grid line jumps at the loop seam and the law says so",
                 "1234 Hz is not whole cycles in 1000 samples");
 
-            SelfTest.Check(Math.Abs(Rms(coherent) - 0.7071067811865476) < 0.002,
+            SelfTestHost.Check(Math.Abs(Rms(coherent) - 0.7071067811865476) < 0.002,
                 "R573: a unit spectral line reads the root-two RMS", "rms " + Rms(coherent).ToString("F5"));
 
             double peak = 0.0;
             foreach (double v in coherent) if (Math.Abs(v) > peak) peak = Math.Abs(v);
-            SelfTest.Check(peak > 0.999 && peak <= 1.0000001,
+            SelfTestHost.Check(peak > 0.999 && peak <= 1.0000001,
                 "R573: a whole-cycle unit line touches its amplitude exactly",
                 "peak " + peak.ToString("F6"));
 
@@ -54,7 +54,7 @@ namespace Enf.OcsFFT.Core
                 new List<double> { 1000.0 }, new List<double> { 1.0 }, new List<double> { 90.0 });
             double phasedPeak = 0.0;
             foreach (double v in phased) if (Math.Abs(v) > phasedPeak) phasedPeak = Math.Abs(v);
-            SelfTest.Check(Math.Abs(Rms(phased) - Rms(coherent)) < 1e-9
+            SelfTestHost.Check(Math.Abs(Rms(phased) - Rms(coherent)) < 1e-9
                     && phasedPeak > 0.95 && phasedPeak <= 1.0 + 1e-9,
                 "R573: a ninety degree phase rotates every sample without moving the RMS or the peak",
                 "rms " + Rms(phased).ToString("F6") + " peak " + phasedPeak.ToString("F6"));
@@ -62,13 +62,13 @@ namespace Enf.OcsFFT.Core
             double[] two = SpectrumSynthesizer.Synthesize(Fs, N,
                 new List<double> { 1000.0, 2000.0 }, new List<double> { 1.0, 1.0 }, new List<double> { 0.0, 0.0 });
             double twoWant = Math.Sqrt(0.5 + 0.5);
-            SelfTest.Check(Math.Abs(Rms(two) - twoWant) < 0.005,
+            SelfTestHost.Check(Math.Abs(Rms(two) - twoWant) < 0.005,
                 "R573: two independent unit lines add in power, not in amplitude",
                 "rms " + Rms(two).ToString("F5") + " against " + twoWant.ToString("F5"));
 
             double twoPeak = 0.0;
             foreach (double v in two) if (Math.Abs(v) > twoPeak) twoPeak = Math.Abs(v);
-            SelfTest.Check(twoPeak <= 2.0 + 1e-9,
+            SelfTestHost.Check(twoPeak <= 2.0 + 1e-9,
                 "R573: the sum of two lines never leaves the sum of their amplitudes",
                 "peak " + twoPeak.ToString("F4") + " bounded by 2.000");
 
@@ -76,7 +76,7 @@ namespace Enf.OcsFFT.Core
                 new List<double>(), new List<double>(), new List<double>());
             bool silent = empty.Length == 64;
             foreach (double v in empty) if (v != 0.0) silent = false;
-            SelfTest.Check(silent, "R573: no lines means silence of the requested length",
+            SelfTestHost.Check(silent, "R573: no lines means silence of the requested length",
                 "64 zeros");
 
             bool mismatched = false;
@@ -86,27 +86,27 @@ namespace Enf.OcsFFT.Core
                     new List<double> { 1.0 }, new List<double> { 0.0, 0.0 });
             }
             catch (ArgumentException) { mismatched = true; }
-            SelfTest.Check(mismatched, "R573: three tables of different lengths are refused",
+            SelfTestHost.Check(mismatched, "R573: three tables of different lengths are refused",
                 "2 / 1 / 2 -> ArgumentException");
 
             bool nullRefused = false;
             try { SpectrumSynthesizer.Synthesize(Fs, 64, null, new List<double>(), new List<double>()); }
             catch (ArgumentNullException) { nullRefused = true; }
-            SelfTest.Check(nullRefused, "R573: a missing table is refused", "null -> ArgumentNullException");
+            SelfTestHost.Check(nullRefused, "R573: a missing table is refused", "null -> ArgumentNullException");
 
-            SelfTest.Check(Refused(() => SpectrumSynthesizer.Synthesize(Fs, 64,
+            SelfTestHost.Check(Refused(() => SpectrumSynthesizer.Synthesize(Fs, 64,
                     new List<double> { 5000.0 }, new List<double> { 1.0 }, new List<double> { 0.0 })),
                 "R573: a line on Nyquist is refused", "5000 Hz at fs 10000");
-            SelfTest.Check(Refused(() => SpectrumSynthesizer.Synthesize(Fs, 64,
+            SelfTestHost.Check(Refused(() => SpectrumSynthesizer.Synthesize(Fs, 64,
                     new List<double> { 0.0 }, new List<double> { 1.0 }, new List<double> { 0.0 })),
                 "R573: a zero frequency line is refused", "0 Hz");
-            SelfTest.Check(Refused(() => SpectrumSynthesizer.Synthesize(Fs, 64,
+            SelfTestHost.Check(Refused(() => SpectrumSynthesizer.Synthesize(Fs, 64,
                     new List<double> { 1000.0 }, new List<double> { -1.0 }, new List<double> { 0.0 })),
                 "R573: a negative amplitude is refused", "-1.0");
-            SelfTest.Check(Refused(() => SpectrumSynthesizer.Synthesize(Fs, 64,
+            SelfTestHost.Check(Refused(() => SpectrumSynthesizer.Synthesize(Fs, 64,
                     new List<double> { 1000.0 }, new List<double> { 1.0 }, new List<double> { double.NaN })),
                 "R573: a NaN phase is refused", "NaN degrees");
-            SelfTest.Check(Refused(() => SpectrumSynthesizer.Synthesize(Fs, 0,
+            SelfTestHost.Check(Refused(() => SpectrumSynthesizer.Synthesize(Fs, 0,
                     new List<double> { 1000.0 }, new List<double> { 1.0 }, new List<double> { 0.0 })),
                 "R573: a zero-length table is refused", "length 0");
         }

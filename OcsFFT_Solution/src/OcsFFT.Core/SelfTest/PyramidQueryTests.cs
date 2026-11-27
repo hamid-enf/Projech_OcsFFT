@@ -25,7 +25,7 @@ namespace Enf.OcsFFT.Core
         { for (int i = 0; i < buffer.Length; i++) buffer[i] = 123456.0; }
         public static void Run()
         {
-            SelfTest.Section("Capture pyramid query cancellation and lifetime (synthetic)");
+            SelfTestHost.Section("Capture pyramid query cancellation and lifetime (synthetic)");
             PreCancelledAndCompatible();
             MidBucket();
             BucketToProjection();
@@ -44,11 +44,11 @@ namespace Enf.OcsFFT.Core
             using (var cts = new CancellationTokenSource())
             {
                 cts.Cancel();
-                SelfTest.CheckThrows<OperationCanceledException>(delegate { tree.FillBuckets(0, samples.Length, 8, b, cts.Token); },
+                SelfTestHost.CheckThrows<OperationCanceledException>(delegate { tree.FillBuckets(0, samples.Length, 8, b, cts.Token); },
                     "PYR-Q1: a pre-cancelled bucket query is refused");
-                SelfTest.CheckThrows<OperationCanceledException>(delegate { tree.FillBuckets(0, 0, 8, b, cts.Token); },
+                SelfTestHost.CheckThrows<OperationCanceledException>(delegate { tree.FillBuckets(0, 0, 8, b, cts.Token); },
                     "PYR-Q1: even an empty cancelled query cannot report success");
-                SelfTest.Check(b[0].EndExclusive == -1, "PYR-Q1: pre-cancellation leaves the bucket buffer untouched");
+                SelfTestHost.Check(b[0].EndExclusive == -1, "PYR-Q1: pre-cancellation leaves the bucket buffer untouched");
             }
             var old = new EnvelopeBucket[8]; var fresh = new EnvelopeBucket[8];
             int n = tree.FillBuckets(2, 63, 8, old), m = tree.FillBuckets(2, 63, 8, fresh, CancellationToken.None);
@@ -56,7 +56,7 @@ namespace Enf.OcsFFT.Core
             for (int i = 0; i < n && same; i++) same = old[i].StartIndex == fresh[i].StartIndex
                 && old[i].EndExclusive == fresh[i].EndExclusive && old[i].Minimum == fresh[i].Minimum
                 && old[i].Maximum == fresh[i].Maximum && old[i].HasGap == fresh[i].HasGap;
-            SelfTest.Check(same && tree.FillBuckets(0, 0, 8, fresh, CancellationToken.None) == 0,
+            SelfTestHost.Check(same && tree.FillBuckets(0, 0, 8, fresh, CancellationToken.None) == 0,
                 "PYR-Q1: non-cancelled overload preserves the existing bucket contract");
         }
 
@@ -66,19 +66,19 @@ namespace Enf.OcsFFT.Core
             using (var cts = new CancellationTokenSource())
             {
                 int seen = 0;
-                SelfTest.CheckThrows<OperationCanceledException>(delegate {
+                SelfTestHost.CheckThrows<OperationCanceledException>(delegate {
                     tree.FillBucketsControlled(0, 2048, 128, buffer, cts.Token, delegate(int n) { seen = n; if (n == 1) cts.Cancel(); });
                 }, "PYR-Q2: cancellation after the first stored bucket aborts the query");
-                SelfTest.Check(seen == 1 && buffer[0].EndExclusive > 0 && buffer[1].EndExclusive == -1,
+                SelfTestHost.Check(seen == 1 && buffer[0].EndExclusive > 0 && buffer[1].EndExclusive == -1,
                     "PYR-Q2: a second bucket is not stored after the checkpoint");
             }
             using (var cts = new CancellationTokenSource())
             {
                 int seen = 0; var one = new EnvelopeBucket[1];
-                SelfTest.CheckThrows<OperationCanceledException>(delegate {
+                SelfTestHost.CheckThrows<OperationCanceledException>(delegate {
                     tree.FillBucketsControlled(0, 2048, 1, one, cts.Token, delegate(int n) { seen = n; cts.Cancel(); });
                 }, "PYR-Q2: cancellation after the sole bucket cannot return a successful count");
-                SelfTest.Check(seen == 1, "PYR-Q2: the single-bucket cancellation occurred after actual aggregation");
+                SelfTestHost.Check(seen == 1, "PYR-Q2: the single-bucket cancellation occurred after actual aggregation");
             }
         }
 
@@ -89,12 +89,12 @@ namespace Enf.OcsFFT.Core
             int hidden = -1, edge = -1, seen = 0;
             using (var cts = new CancellationTokenSource())
             {
-                SelfTest.CheckThrows<OperationCanceledException>(delegate {
+                SelfTestHost.CheckThrows<OperationCanceledException>(delegate {
                     view.FillTraceControlled(0, 2048, 128, 8, 0, 0, 1, bucket, x, y, out hidden, out edge,
                         cts.Token, delegate(int n) { seen = n; if (n == 1) cts.Cancel(); }, null);
                 }, "PYR-Q3: cancellation in pyramid bucket gathering reaches the real projection engine");
             }
-            SelfTest.Check(seen == 1 && bucket[0].EndExclusive > 0 && bucket[1].EndExclusive == -1
+            SelfTestHost.Check(seen == 1 && bucket[0].EndExclusive > 0 && bucket[1].EndExclusive == -1
                 && x[0] == 123456 && y[0] == 123456 && hidden == 0 && edge == 0,
                 "PYR-Q3: cancelled gathering neither writes projected points nor commits counts");
         }
@@ -106,24 +106,24 @@ namespace Enf.OcsFFT.Core
             int hidden = -1, edge = -1, seen = 0;
             using (var cts = new CancellationTokenSource())
             {
-                SelfTest.CheckThrows<OperationCanceledException>(delegate {
+                SelfTestHost.CheckThrows<OperationCanceledException>(delegate {
                     view.FillTraceControlled(0, 2048, 128, 8, 0, 0, 1, bucket, x, y, out hidden, out edge,
                         cts.Token, null, delegate(int n) { seen = n; if (n == 1) cts.Cancel(); });
                 }, "PYR-Q4: cancellation after a projected bucket aborts instead of returning partial points");
             }
-            SelfTest.Check(seen == 1 && double.IsNaN(y[0]) && x[4] == 123456 && y[4] == 123456,
+            SelfTestHost.Check(seen == 1 && double.IsNaN(y[0]) && x[4] == 123456 && y[4] == 123456,
                 "PYR-Q4: projection checks cancellation before writing the next bucket");
-            SelfTest.Check(hidden == 0 && edge == 0,
+            SelfTestHost.Check(hidden == 0 && edge == 0,
                 "PYR-Q4: cancelled output cannot leak partially accumulated hidden/edge counts");
             hidden = edge = -1; seen = 0;
             using (var cts = new CancellationTokenSource())
             {
-                SelfTest.CheckThrows<OperationCanceledException>(delegate {
+                SelfTestHost.CheckThrows<OperationCanceledException>(delegate {
                     view.FillTraceControlled(0, 2048, 1, 8, 0, 0, 1, bucket, x, y, out hidden, out edge,
                         cts.Token, null, delegate(int n) { seen = n; cts.Cancel(); });
                 }, "PYR-Q4: cancellation immediately after the last projection still refuses publication");
             }
-            SelfTest.Check(seen == 1 && hidden == 0 && edge == 0,
+            SelfTestHost.Check(seen == 1 && hidden == 0 && edge == 0,
                 "PYR-Q4: final-boundary cancellation does not publish result counts");
         }
 
@@ -136,11 +136,11 @@ namespace Enf.OcsFFT.Core
             var buckets = new EnvelopeBucket[3]; var x = new double[12]; var y = new double[12]; int hidden, edge;
             int points = view.FillTrace(0, 128, 3, 8, 0, 0, 1, buckets, x, y, out hidden, out edge);
             bool firstHidden = true; for (int i = 0; i < 4; i++) firstHidden &= double.IsNaN(y[i]);
-            SelfTest.Check(points == 8 && buckets[0].EndExclusive == 64 && buckets[1].StartIndex == 64
+            SelfTestHost.Check(points == 8 && buckets[0].EndExclusive == 64 && buckets[1].StartIndex == 64
                 && hidden == 1 && edge == 1 && firstHidden && double.IsNaN(y[4]) && !double.IsNaN(y[5]) && x[4] == 8,
                 "PYR-Q5: dense internal seams hide one bucket while a duplicate next-edge seam remains a break");
             points = view.FillTrace(64, 128, 1, 8, 0, 0, 1, buckets, x, y, out hidden, out edge);
-            SelfTest.Check(points == 4 && hidden == 0 && edge == 0 && !double.IsNaN(y[0]),
+            SelfTestHost.Check(points == 4 && hidden == 0 && edge == 0 && !double.IsNaN(y[0]),
                 "PYR-Q5: a seam at the viewport start does not invent an interior break");
         }
 
@@ -171,7 +171,7 @@ namespace Enf.OcsFFT.Core
                 }
                 correct &= next == end && ((start == end) == (count == 0));
             }
-            SelfTest.Check(correct && checkedCount > 10000,
+            SelfTestHost.Check(correct && checkedCount > 10000,
                 "PYR-Q6: 1200 randomized cancellable-overload windows match direct bucket extrema and holes");
         }
 
@@ -186,11 +186,11 @@ namespace Enf.OcsFFT.Core
                 Wait(doneA, "first ready"); if (!a.TryAcquire(data, out lease)) throw new InvalidOperationException("first lease");
                 var bucket = new EnvelopeBucket[8]; var x = new double[32]; var y = new double[32]; Mark(x); Mark(y);
                 int hidden = -1, edge = -1, seen = 0; CapturePyramidSlotState contender = CapturePyramidSlotState.Unavailable;
-                SelfTest.CheckThrows<OperationCanceledException>(delegate {
+                SelfTestHost.CheckThrows<OperationCanceledException>(delegate {
                     lease.FillTraceControlled(0, 128, 8, 8, 0, 0, 1, bucket, x, y, out hidden, out edge,
                         null, delegate(int n) { seen = n; if (n == 1) { a.Retire(); contender = b.Request(data, null, out detail); } });
                 }, "PYR-Q7: retiring the owner during a real lease query cancels its result");
-                SelfTest.Check(seen == 1 && lease.IsRetired && contender == CapturePyramidSlotState.Waiting
+                SelfTestHost.Check(seen == 1 && lease.IsRetired && contender == CapturePyramidSlotState.Waiting
                     && hidden == 0 && edge == 0 && x[4] == 123456,
                     "PYR-Q7: the retired lease holds its claim and no later bucket/count is published");
                 lease.Dispose(); lease = null;
@@ -198,7 +198,7 @@ namespace Enf.OcsFFT.Core
                 if (next == CapturePyramidSlotState.Building) Wait(doneB, "second ready");
                 CapturePyramidSlot.Lease second = null; bool ready = b.TryAcquire(data, out second);
                 if (second != null) second.Dispose();
-                SelfTest.Check(next == CapturePyramidSlotState.Building && ready,
+                SelfTestHost.Check(next == CapturePyramidSlotState.Building && ready,
                     "PYR-Q7: disposing the cancelled lease releases admission for the next owner");
             }
             finally { if (lease != null) lease.Dispose(); a.Dispose(); b.Dispose(); doneA.Dispose(); doneB.Dispose(); }
@@ -222,8 +222,8 @@ namespace Enf.OcsFFT.Core
                 field.SetValue(holder, replacement); holder.Retire();
                 var probe = pool.TryTake(); leaked = probe == null;
                 if (probe != null) probe.Release();
-                SelfTest.Check(threw, "PYR-Q8: a forced token/lease-construction failure is observed");
-                SelfTest.Check(!leaked, "PYR-Q8: a failed lease construction leaves no phantom reservation");
+                SelfTestHost.Check(threw, "PYR-Q8: a forced token/lease-construction failure is observed");
+                SelfTestHost.Check(!leaked, "PYR-Q8: a failed lease construction leaves no phantom reservation");
             }
             finally { if (leaked) { replacement.Dispose(); claim.Release(); } }
         }

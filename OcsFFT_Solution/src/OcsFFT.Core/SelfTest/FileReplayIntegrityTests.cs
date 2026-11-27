@@ -1,5 +1,5 @@
 ﻿// =====================================================================
-// ENF OcsFFT — Core / SelfTest / FileReplayIntegrityTests.cs
+// ENF OcsFFT — Core / SelfTestHost / FileReplayIntegrityTests.cs
 // Synthetic replay-boundary regression; no hardware or WPF is involved.
 // =====================================================================
 using System;
@@ -78,7 +78,7 @@ namespace Enf.OcsFFT.Core
             bool idle = backend.State == DeviceState.Disconnected && backend.Capabilities == null;
             bool silent = frames == 0 && completions == 0 && errors == 0;
             backend.Close();
-            SelfTest.Check(problem == null && untouched && idle && silent,
+            SelfTestHost.Check(problem == null && untouched && idle && silent,
                 "CAP-R1: " + description, problem ?? ("unchanged=" + untouched + " disconnected=" + idle + " events=" + silent));
         }
 
@@ -147,7 +147,7 @@ namespace Enf.OcsFFT.Core
         private static void Allows(string path, string channel, bool analog, string description)
         {
             string problem = CleanReplayProblem(path, channel, analog);
-            SelfTest.Check(problem == null, "CAP-R1: " + description, problem);
+            SelfTestHost.Check(problem == null, "CAP-R1: " + description, problem);
         }
 
         // Build a legal v3 containing zero boundaries: version alone is not
@@ -175,7 +175,7 @@ namespace Enf.OcsFFT.Core
 
         public static void Run()
         {
-            SelfTest.Section("CAP-R1 File replay integrity");
+            SelfTestHost.Section("CAP-R1 File replay integrity");
             string root = Path.Combine(Path.GetTempPath(), "enf-replay-integrity-" + Guid.NewGuid().ToString("N"));
             if (Directory.Exists(root) || File.Exists(root)) throw new IOException("Temporary fixture path already exists.");
             Directory.CreateDirectory(root);
@@ -275,8 +275,8 @@ namespace Enf.OcsFFT.Core
                 string corrupt = Path.Combine(root, "corrupt.enfcap");
                 byte[] bad = File.ReadAllBytes(cleanV2); bad[bad.Length - 1] ^= 1;
                 File.WriteAllBytes(corrupt, bad);
-                bool refusedCorrupt = SelfTest.Throws<InvalidDataException>(delegate { new FileBackend(corrupt).Open(); });
-                SelfTest.Check(refusedCorrupt, "CAP-R1: damaged payload still fails the checksum before replay preflight");
+                bool refusedCorrupt = SelfTestHost.Throws<InvalidDataException>(delegate { new FileBackend(corrupt).Open(); });
+                SelfTestHost.Check(refusedCorrupt, "CAP-R1: damaged payload still fails the checksum before replay preflight");
             }
             finally
             {

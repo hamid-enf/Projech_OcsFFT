@@ -14,7 +14,7 @@ namespace Enf.OcsFFT.Core
     {
         public static void Run()
         {
-            SelfTest.Section("Oscilloscope / planar acquisition primitives");
+            SelfTestHost.Section("Oscilloscope / planar acquisition primitives");
             CheckIntegerKernels();
             CheckPublicationAndGaps();
             CheckFrozenRenderBoundary();
@@ -76,7 +76,7 @@ namespace Enf.OcsFFT.Core
         {
             if (!Avx2.IsSupported || !Sse41.IsSupported)
             {
-                SelfTest.Check(true, "AVX2 comparison skipped on unsupported CPU");
+                SelfTestHost.Check(true, "AVX2 comparison skipped on unsupported CPU");
                 return;
             }
             Random random = new Random(62193);
@@ -101,7 +101,7 @@ namespace Enf.OcsFFT.Core
                 SimdEnvelopePyramid.FoldBlock64Int8Avx2(narrow, out min2, out max2, out sum2, out sq2);
                 same = same && min1 == min2 && max1 == max2 && sum1 == sum2 && sq1 == sq2;
             }
-            SelfTest.Check(same, "integer AVX2 envelopes match scalar, including full-scale negative codes");
+            SelfTestHost.Check(same, "integer AVX2 envelopes match scalar, including full-scale negative codes");
         }
 
         private static PlanarFrameGroup Frame(long first, int count, double rate)
@@ -156,7 +156,7 @@ namespace Enf.OcsFFT.Core
                 ok = ok && !resultMaps[ch].IsValid && values[ch][7] == 12345;
                 for (int i = 0; i < 7; i++) ok = ok && double.IsNaN(values[ch][i]);
             }
-            SelfTest.Check(ok, "hardware frame copy overwrites all positions, preserves gaps and clears stale outputs");
+            SelfTestHost.Check(ok, "hardware frame copy overwrites all positions, preserves gaps and clears stale outputs");
         }
 
         private static void CheckFrozenRenderBoundary()
@@ -172,7 +172,7 @@ namespace Enf.OcsFFT.Core
                 && pass.TimeAxis.SecondsAt(0) == 0.0 && pass.TimeAxis.SecondsAt(2) == 2.0
                 && next.PublishedG == 6 && next.SampleRateHz == 2.0 && next.Gaps.Count == 1
                 && next.TimeAxis.SecondsAt(2) == 1.5;
-            SelfTest.Check(ok, "one frozen publication boundary and axis survive later frames, rate changes and gaps");
+            SelfTestHost.Check(ok, "one frozen publication boundary and axis survive later frames, rate changes and gaps");
         }
 
         private static void CheckRetentionAndCalibration()
@@ -236,7 +236,7 @@ namespace Enf.OcsFFT.Core
             wide.SetHardwareMap(0, map);
             ok = ok && wide.CalibrationTransitions == 1 && wide.FirstValidG == 1
                 && !wide.TryReadSynchronizedRaw(oldWide, 0, new double[1]);
-            SelfTest.Check(ok, "page eviction, atomic multichannel snapshots, reset and code-format calibration remain consistent");
+            SelfTestHost.Check(ok, "page eviction, atomic multichannel snapshots, reset and code-format calibration remain consistent");
         }
 
         private static void CheckConcurrentSnapshots()
@@ -283,7 +283,7 @@ namespace Enf.OcsFFT.Core
             ok = ok && joined && error == null && checks > 0 && session.FaultCount == 0
                 && session.RejectedFrames == 0 && session.Store.Gaps.TotalMissingSamples == 39 * 17;
             session.Dispose(); source.Dispose();
-            SelfTest.Check(ok, "concurrent synchronized reads never mix channels across wraps and injected gaps");
+            SelfTestHost.Check(ok, "concurrent synchronized reads never mix channels across wraps and injected gaps");
         }
 
         private static void CheckSynchronizedFolds()
@@ -317,7 +317,7 @@ namespace Enf.OcsFFT.Core
             bool low = store.TryFoldSynchronizedDisplayBuckets(snap, 0, 0, 0, 1, maps, null,
                 count, x, min, max, has, gap, filled);
             ok = ok && low && filled[0] > 0 && filled[1] > 0;
-            SelfTest.Check(ok, "synchronized multi-channel folds reject evicted snapshots and publish one sample at 1 Hz");
+            SelfTestHost.Check(ok, "synchronized multi-channel folds reject evicted snapshots and publish one sample at 1 Hz");
         }
 
         private static void CheckSynchronizedFoldOracle()
@@ -376,7 +376,7 @@ namespace Enf.OcsFFT.Core
                     ok = ok && filled[ch] == found;
                 }
             }
-            SelfTest.Check(ok, "direct synchronized envelopes match scalar samples through holes, clock seams, skew and inverted calibration");
+            SelfTestHost.Check(ok, "direct synchronized envelopes match scalar samples through holes, clock seams, skew and inverted calibration");
         }
 
         private static void CheckPlanarDisplayFrameBuilder()
@@ -435,7 +435,7 @@ namespace Enf.OcsFFT.Core
             for (int i = 0; i < builder.Count && ok; i++)
                 ok = !double.IsNaN(builder.BucketX[0][i]) && !double.IsInfinity(builder.BucketX[0][i])
                     && builder.BucketX[0][i] >= leftExtreme && builder.BucketX[0][i] <= rightExtreme;
-            SelfTest.Check(ok, "direct display frame selects points/envelopes, freezes calibrated channels, preserves gaps and clears failure state");
+            SelfTestHost.Check(ok, "direct display frame selects points/envelopes, freezes calibrated channels, preserves gaps and clears failure state");
         }
 
         private static void CheckConcurrentPlanarDisplayFrames()
@@ -501,7 +501,7 @@ namespace Enf.OcsFFT.Core
             } while (Volatile.Read(ref done) == 0);
             bool joined = writer.Join(10000);
             if (joined) observed.Dispose(); // a timed-out writer may still be using it
-            SelfTest.Check(ok && joined && error == null && checkedFrames > 0 && observedPhase == 2,
+            SelfTestHost.Check(ok && joined && error == null && checkedFrames > 0 && observedPhase == 2,
                 "direct point frames reject retired calibration snapshots and remain channel-coherent during eviction",
                 "coherent=" + ok + " joined=" + joined + " frames=" + checkedFrames + " phase=" + observedPhase + " error=" + error);
         }
@@ -523,7 +523,7 @@ namespace Enf.OcsFFT.Core
             channel.Configure(1, ChannelCoupling.AC, false, false);
             channel.Configure(1, ChannelCoupling.DC, false, false);
             ok = ok && !channel.IsUnchangedPassthroughSettings(restored);
-            SelfTest.Check(ok, "direct display settings freeze passthrough and detect even reverted value-changing edits");
+            SelfTestHost.Check(ok, "direct display settings freeze passthrough and detect even reverted value-changing edits");
         }
 
         private static void CheckSynchronizedDisplayPoints()
@@ -569,7 +569,7 @@ namespace Enf.OcsFFT.Core
             try { store.TryCopySynchronizedDisplayPoints(snap, 0, PlanarAcquisitionStore.MaxSynchronizedDisplayPoints + 1, maps, x, y); }
             catch (ArgumentOutOfRangeException) { excessiveRejected = true; }
             ok = ok && aliasRejected && excessiveRejected;
-            SelfTest.Check(ok, "point-mode display copy synchronizes channels, preserves gaps and rate seams, and rejects stale buffers");
+            SelfTestHost.Check(ok, "point-mode display copy synchronizes channels, preserves gaps and rate seams, and rejects stale buffers");
         }
 
         private static void CheckConcurrentDisplayPoints()
@@ -612,7 +612,7 @@ namespace Enf.OcsFFT.Core
             bool joined = writer.Join(5000);
             ok = ok && joined && failure == null && reads > 0;
             if (joined) readStarted.Dispose();
-            SelfTest.Check(ok, "concurrent point-mode copies use one frozen boundary across channels");
+            SelfTestHost.Check(ok, "concurrent point-mode copies use one frozen boundary across channels");
         }
 
         private static void CheckSynchronizedPairSnapshot()
@@ -662,7 +662,7 @@ namespace Enf.OcsFFT.Core
                 && xs[2] == -7 && ys[2] == 14;
             var fields = typeof(PlanarStoreSnapshot).GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
             foreach (var field in fields) ok = ok && field.IsInitOnly;
-            SelfTest.Check(ok, "XY snapshot uses one immutable boundary, does not bridge gaps, and clips to the newest rate segment");
+            SelfTestHost.Check(ok, "XY snapshot uses one immutable boundary, does not bridge gaps, and clips to the newest rate segment");
         }
 
         private static void CheckPlanarCursor()
@@ -691,7 +691,7 @@ namespace Enf.OcsFFT.Core
             var hugeSnap = huge.CaptureSnapshot();
             ok = ok && !huge.TryReadCalibratedAtTime(hugeSnap, 0,
                 hugeSnap.TimeAxis.SecondsAt(hugeSnap.FirstValidG), 0, map, out value);
-            SelfTest.Check(ok, "cursor interpolation uses real adjacent samples, refuses gaps and unreliable boundaries");
+            SelfTestHost.Check(ok, "cursor interpolation uses real adjacent samples, refuses gaps and unreliable boundaries");
         }
 
         private static void CheckEstimatedIndexProvenance()
@@ -744,7 +744,7 @@ namespace Enf.OcsFFT.Core
                 second.Dispose();
             }
             finally { try { File.Delete(path); } catch (IOException) { ok = false; } }
-            SelfTest.Check(ok, "estimated wire positions remain marked and are withheld from exact-index recording and XY");
+            SelfTestHost.Check(ok, "estimated wire positions remain marked and are withheld from exact-index recording and XY");
         }
 
         private static void CheckIndependentClockRefusal()
@@ -763,7 +763,7 @@ namespace Enf.OcsFFT.Core
                 && live.ClockDomainRejectedFrames == 1 && live.FaultCount == 0
                 && live.Store.Gaps.TotalMissingSamples == 4 && live.Store.PublishedG == 12;
             live.Dispose();
-            SelfTest.Check(ok, "distinct ADC clock domains are rejected without publishing and recovery exposes a gap");
+            SelfTestHost.Check(ok, "distinct ADC clock domains are rejected without publishing and recovery exposes a gap");
         }
 
         private static void CheckSessionDisposeInFlight()
@@ -807,7 +807,7 @@ namespace Enf.OcsFFT.Core
                     && joinedDetach && joinedClose && emitError == null && detachError == null
                     && disposeError1 == null && disposeError2 == null && published == 4
                     && live.Store.PublishedG == published && live.IngestedFrames == 1;
-                SelfTest.Check(ok, "planar detach is non-draining while all concurrent disposals wait for in-flight callbacks");
+                SelfTestHost.Check(ok, "planar detach is non-draining while all concurrent disposals wait for in-flight callbacks");
                 if (!closing) live.Dispose();
             }
         }
@@ -825,7 +825,7 @@ namespace Enf.OcsFFT.Core
             bool ok = live.FaultCount == 1 && live.LastFault != null && live.Store.IsFaulted
                 && live.RejectedFrames == 2 && live.IngestedFrames == 0 && !live.Store.IsSeeded;
             live.Dispose();
-            SelfTest.Check(ok, "poisoned session reports the first fault and rejects later frames without repeated exceptions");
+            SelfTestHost.Check(ok, "poisoned session reports the first fault and rejects later frames without repeated exceptions");
         }
 
         private static void CheckFaultContainmentAndClockCapacity()
@@ -864,7 +864,7 @@ namespace Enf.OcsFFT.Core
             store.Reset(true);
             bool recovered = store.AppendFrameGroup(Frame(0, 64, 1000)) && !store.IsFaulted
                 && !store.TryReadSynchronizedRaw(old, 0, pair);
-            SelfTest.Check(safe && blocked && requiresClockReset && recovered,
+            SelfTestHost.Check(safe && blocked && requiresClockReset && recovered,
                 "partial write fault invalidates all views and requires an explicit full reset before recovery");
 
             var axis = new Enf.OcsFFT.Core.Signals.SharedTimeAxis();
@@ -893,7 +893,7 @@ namespace Enf.OcsFFT.Core
             var tiny = new PlanarAcquisitionStore(2, SampleCodeFormat.Int16, 65536, null);
             bool tinyRejected = !tiny.AppendFrameGroup(Frame(0, 1, double.Epsilon))
                 && !tiny.IsSeeded && tiny.RateTransitionsRejected == 1;
-            SelfTest.Check(initial && rejected && unchanged && resumed && gap && seedRejected && sameRate
+            SelfTestHost.Check(initial && rejected && unchanged && resumed && gap && seedRejected && sameRate
                 && futureRejected && tinyRejected,
                 "clock-break capacity refuses a rate seam without false timing and resumes with an explicit gap");
         }
@@ -920,7 +920,7 @@ namespace Enf.OcsFFT.Core
             PlanarConditioningTracker.ReadConditionedWindow(store, 0, 10, result.Length,
                 ChannelLinearMap.Identity(64), true, rate, new double[256], 0, out insufficient);
             var unavailable = PlanarWindowMeasurements.MeasureWindow(store, 0, 10, 265, ChannelLinearMap.Identity(64), true);
-            SelfTest.Check(warmed && Math.Abs(result[0] - oracle) < 1e-4 && !insufficient
+            SelfTestHost.Check(warmed && Math.Abs(result[0] - oracle) < 1e-4 && !insufficient
                 && unavailable.ConditionedWindowUnavailable && double.IsNaN(unavailable.Rms),
                 "bandwidth filter warmup scales with sample rate and insufficient history is reported");
         }
@@ -966,7 +966,7 @@ namespace Enf.OcsFFT.Core
                         && (count == 0 || (result.MinRaw == min && result.MaxRaw == max));
                 }
             }
-            SelfTest.Check(correct, "planar aggregate matches scalar oracle across random frame and gap boundaries");
+            SelfTestHost.Check(correct, "planar aggregate matches scalar oracle across random frame and gap boundaries");
         }
 
         private static PlanarFrameGroup PulseFrame(long start, int count, double rate)
@@ -1019,7 +1019,7 @@ namespace Enf.OcsFFT.Core
             });
             PlanarMeasurementSnapshot nonFinite = PlanarWindowMeasurements.MeasureWindow(floatStore, 0, 0, 200, map, false);
             timing = timing && nonFinite.HasDiscontinuity && double.IsNaN(nonFinite.FrequencyHz);
-            SelfTest.Check(timing, "planar timing never counts a cycle across gaps, non-finite samples or rate changes; ground retains gaps");
+            SelfTestHost.Check(timing, "planar timing never counts a cycle across gaps, non-finite samples or rate changes; ground retains gaps");
 
             PlanarAcquisitionStore highRate = new PlanarAcquisitionStore(1, SampleCodeFormat.Int16, 131072, null);
             highRate.AppendFrameGroup(PulseFrame(0, 70000, 100000000));
@@ -1033,7 +1033,7 @@ namespace Enf.OcsFFT.Core
             mixedRate.AppendFrameGroup(PulseFrame(100, 100, 1000));
             PlanarMeasurementSnapshot mixed = PlanarWindowMeasurements.MeasureWindow(mixedRate, 0, 0, 199, map, true);
             bw = bw && mixed.ConditionedWindowUnavailable && double.IsNaN(mixed.Rms);
-            SelfTest.Check(bw, "BW-limited moments use conditioned samples or explicitly report unavailable long and mixed-rate windows");
+            SelfTestHost.Check(bw, "BW-limited moments use conditioned samples or explicitly report unavailable long and mixed-rate windows");
         }
 
         private static void CheckPlanarMeasurementBoundaries()
@@ -1103,7 +1103,7 @@ namespace Enf.OcsFFT.Core
                 ok = ok && writerDone && joined && writerFault == null && !accepted
                     && !result.HasData && double.IsNaN(result.FrequencyHz);
             }
-            SelfTest.Check(ok, "planar measurement boundary rejects foreign, out-of-range, evicted, reset and faulted views, including reset during read");
+            SelfTestHost.Check(ok, "planar measurement boundary rejects foreign, out-of-range, evicted, reset and faulted views, including reset during read");
         }
 
         private static void CheckPlanarMeasurementTimingFreshness()
@@ -1132,7 +1132,7 @@ namespace Enf.OcsFFT.Core
             store.AppendFrameGroup(frame);
             var changed = PlanarWindowMeasurements.MeasureWindow(store, 0, 0, 8191, map, false);
             ok = ok && changed.HasData && Math.Abs(changed.FrequencyHz - 50) < 0.01;
-            SelfTest.Check(ok, "planar timing follows recent cycles and refuses stale short and long bursts");
+            SelfTestHost.Check(ok, "planar timing follows recent cycles and refuses stale short and long bursts");
         }
 
         private static void CheckPlanarCompatibilityTaps()
@@ -1183,7 +1183,7 @@ namespace Enf.OcsFFT.Core
                 && tap.EstimatedIndexFrames == 2 && uncertain.SampleIndexEstimated
                 && uncertain.CompatibilityRejectedFrames == 0 && tap.PlanarIngressIncomplete && tap.IndexIntegrityAnomaly;
             uncertain.Dispose(); tap.Dispose();
-            SelfTest.Check(ok, "planar-backed device taps match direct calibrated samples and preserve shared clock and wire gaps; uncertain indices remain visible and marked");
+            SelfTestHost.Check(ok, "planar-backed device taps match direct calibrated samples and preserve shared clock and wire gaps; uncertain indices remain visible and marked");
         }
 
         private static void CheckPlanarCompatibilityOversizedFrame()
@@ -1212,7 +1212,7 @@ namespace Enf.OcsFFT.Core
                 && offered == 4 && starts.Count == 2 && starts[0] == 0 && starts[1] == 2L + tooLarge
                 && startA == 0 && a.Length == 2 && startB == 2L + tooLarge && b.Length == 2;
             tap.SetRecordSink(null); tap.Dispose(); session.Dispose();
-            SelfTest.Check(ok, "oversized planar compatibility frame is refused and its missing tap/record span remains visible");
+            SelfTestHost.Check(ok, "oversized planar compatibility frame is refused and its missing tap/record span remains visible");
         }
 
         private static void CheckPlanarCompatibilityTriggered()
@@ -1253,7 +1253,7 @@ namespace Enf.OcsFFT.Core
                 }
                 session.Dispose(); p0.Dispose(); p1.Dispose(); l0.Dispose(); l1.Dispose(); device.Dispose();
             }
-            SelfTest.Check(ok, "planar-backed indexed taps match legacy two-channel triggered captures");
+            SelfTestHost.Check(ok, "planar-backed indexed taps match legacy two-channel triggered captures");
         }
 
         private static void CheckMixedWidthCompatibility()
@@ -1285,7 +1285,7 @@ namespace Enf.OcsFFT.Core
                 && session.Store.CalibrationTransitions == 0 && session.FaultCount == 0
                 && tap.PlanarIngressIncomplete && tap.IndexIntegrityAnomaly;
             session.Dispose(); tap.Dispose();
-            SelfTest.Check(ok, "mixed 8/16-bit frames normalize losslessly and malformed byte codes remain gaps");
+            SelfTestHost.Check(ok, "mixed 8/16-bit frames normalize losslessly and malformed byte codes remain gaps");
         }
 
         private static void CheckNormalizedByteRecording()
@@ -1332,7 +1332,7 @@ namespace Enf.OcsFFT.Core
                 tap.Dispose(); rec.Dispose(); device.Dispose();
             }
             finally { try { if (File.Exists(path)) File.Delete(path); } catch (IOException) { ok = false; } }
-            SelfTest.Check(ok, "byte normalization writes store pages directly and keeps tap and raw recorder calibration and precedence");
+            SelfTestHost.Check(ok, "byte normalization writes store pages directly and keeps tap and raw recorder calibration and precedence");
         }
 
         private static bool SamplesMatch(double[] a, double[] b)
@@ -1378,7 +1378,7 @@ namespace Enf.OcsFFT.Core
                 }
                 device.Stop(); session.Dispose(); planar.Dispose(); legacy.Dispose(); device.Dispose();
             }
-            SelfTest.Check(ok, "planar-backed compatibility values preserve existing DC/AC/GND, BW, invert and streaming acquisition processing");
+            SelfTestHost.Check(ok, "planar-backed compatibility values preserve existing DC/AC/GND, BW, invert and streaming acquisition processing");
         }
 
         private static void CheckPlanarCompatibilityRecording()
@@ -1416,7 +1416,7 @@ namespace Enf.OcsFFT.Core
                 a.Dispose(); b.Dispose(); rec.Dispose(); device.Dispose();
             }
             finally { try { if (File.Exists(path)) File.Delete(path); } catch (IOException) { ok = false; } }
-            SelfTest.Check(ok, "planar-backed compatibility recorder replays calibrated multichannel samples and indexed gaps");
+            SelfTestHost.Check(ok, "planar-backed compatibility recorder replays calibrated multichannel samples and indexed gaps");
         }
 
         private static void CheckRecordingStartBoundary()
@@ -1480,7 +1480,7 @@ namespace Enf.OcsFFT.Core
                 }
                 finally { try { if (File.Exists(path)) File.Delete(path); } catch (IOException) { ok = false; } }
             }
-            SelfTest.Check(ok, "early recording attachment retains a startup burst for legacy and planar taps; late attachment exposes evicted prefix");
+            SelfTestHost.Check(ok, "early recording attachment retains a startup burst for legacy and planar taps; late attachment exposes evicted prefix");
         }
 
         private static void CheckEarlyRecordRollback()
@@ -1520,7 +1520,7 @@ namespace Enf.OcsFFT.Core
                 try { if (File.Exists(path)) File.Delete(path); if (File.Exists(collision)) File.Delete(collision); }
                 catch (IOException) { ok = false; }
             }
-            SelfTest.Check(ok, "prestart attachment rollback preserves another sink and new-file mode refuses an existing recording");
+            SelfTestHost.Check(ok, "prestart attachment rollback preserves another sink and new-file mode refuses an existing recording");
         }
 
         private static void CheckPlanarRecordingRejectedTail()
@@ -1551,7 +1551,7 @@ namespace Enf.OcsFFT.Core
                 tap.Dispose(); rec.Dispose();
             }
             finally { try { if (File.Exists(path)) File.Delete(path); } catch (IOException) { ok = false; } }
-            SelfTest.Check(ok, "estimated final planar frame displays but is withheld from exact-index recording and marks it incomplete");
+            SelfTestHost.Check(ok, "estimated final planar frame displays but is withheld from exact-index recording and marks it incomplete");
         }
 
         private static void CheckPlanarEstimatedBufferedReplay()
@@ -1572,7 +1572,7 @@ namespace Enf.OcsFFT.Core
                 && firstIndex == 0 && display.Length == 6 && tap.EstimatedIndexFrames == 2
                 && tap.PlanarIngressIncomplete;
             session.Dispose(); tap.Dispose();
-            SelfTest.Check(ok, "late record attachment never replays buffered estimated planar indices as exact");
+            SelfTestHost.Check(ok, "late record attachment never replays buffered estimated planar indices as exact");
         }
 
         private static void CheckLegacyEstimatedRecording()
@@ -1631,7 +1631,7 @@ namespace Enf.OcsFFT.Core
                 }
                 finally { try { if (File.Exists(path)) File.Delete(path); } catch (IOException) { ok = false; } }
             }
-            SelfTest.Check(ok, "legacy exact sinks withhold estimated frames and uncertain replay; approximate sinks preserve them without affecting display");
+            SelfTestHost.Check(ok, "legacy exact sinks withhold estimated frames and uncertain replay; approximate sinks preserve them without affecting display");
         }
 
         private static void CheckApproximateRecordingRoundTrip()
@@ -1682,7 +1682,7 @@ namespace Enf.OcsFFT.Core
                 try { if (File.Exists(path)) File.Delete(path); if (File.Exists(exactPath)) File.Delete(exactPath); }
                 catch (IOException) { ok = false; }
             }
-            SelfTest.Check(ok, "approximate recording retains a late uncertain prefix and gap; exact readers fail closed");
+            SelfTestHost.Check(ok, "approximate recording retains a late uncertain prefix and gap; exact readers fail closed");
         }
 
         private static void CheckApproximateRecordTail()
@@ -1716,7 +1716,7 @@ namespace Enf.OcsFFT.Core
                 ok = ok && refused; rec.Dispose();
             }
             finally { try { if (File.Exists(path)) File.Delete(path); } catch (IOException) { ok = false; } }
-            SelfTest.Check(ok, "approximate file preview keeps a bounded gap-preserving suffix and refuses overlap or cancellation");
+            SelfTestHost.Check(ok, "approximate file preview keeps a bounded gap-preserving suffix and refuses overlap or cancellation");
         }
 
         private static void CheckApproximateRawPlanarRecorder()
@@ -1745,7 +1745,7 @@ namespace Enf.OcsFFT.Core
                 rec.Dispose();
             }
             finally { try { if (File.Exists(path)) File.Delete(path); } catch (IOException) { ok = false; } }
-            SelfTest.Check(ok, "raw planar ENFDEEP2 accepts estimated frames on both channels without using the exact reader");
+            SelfTestHost.Check(ok, "raw planar ENFDEEP2 accepts estimated frames on both channels without using the exact reader");
         }
 
         private static void CheckPlanarCompatibilityFaults()
@@ -1770,7 +1770,7 @@ namespace Enf.OcsFFT.Core
             ok = ok && session.FaultCount == 1 && tap.FramesReceived == 1
                 && tap.PlanarIngressIncomplete && tap.IndexIntegrityAnomaly;
             session.Dispose(); tap.Dispose();
-            SelfTest.Check(ok, "oversized compatibility tail and subscriber faults latch downstream planar ingress incomplete");
+            SelfTestHost.Check(ok, "oversized compatibility tail and subscriber faults latch downstream planar ingress incomplete");
         }
 
         private static void CheckDrainStageProfiler()
@@ -1796,7 +1796,7 @@ namespace Enf.OcsFFT.Core
                 && report.Contains("CH2 chunks=3 sampled=2 sampled_samples=202")
                 && report.Contains("setup_ms=20.00") && report.Contains("deep_and_tick_ms=20.00")
                 && report.Contains("not CPU time");
-            SelfTest.Check(ok, "drain stage profiling samples each channel and reports sampled wall time rather than CPU time");
+            SelfTestHost.Check(ok, "drain stage profiling samples each channel and reports sampled wall time rather than CPU time");
         }
 
         private static void CheckSegmentExtremaOracle()
@@ -1869,7 +1869,7 @@ namespace Enf.OcsFFT.Core
             ok = ok && meter.Count == positive.Length && meter.Min == 0 && meter.Max == 0;
             meter.SetRecordWindow(12000); meter.Add(negative);
             ok = ok && meter.Count == positive.Length + negative.Length && meter.Min == 0 && meter.Max == 0;
-            SelfTest.Check(ok, "segmented extrema match an independent sample oracle through wrapping, resize, nonfinite values and reset");
+            SelfTestHost.Check(ok, "segmented extrema match an independent sample oracle through wrapping, resize, nonfinite values and reset");
         }
 
         private static void CheckExactExtremaOracle()
@@ -1921,7 +1921,7 @@ namespace Enf.OcsFFT.Core
                     BitConverter.DoubleToInt64Bits(meter.Min) == BitConverter.DoubleToInt64Bits(min) &&
                     BitConverter.DoubleToInt64Bits(meter.Max) == BitConverter.DoubleToInt64Bits(max);
             }
-            SelfTest.Check(ok, "exact window cached extrema match physical-slot oracle through wrap, signed zero, resize and reset");
+            SelfTestHost.Check(ok, "exact window cached extrema match physical-slot oracle through wrap, signed zero, resize and reset");
         }
 
         private static void CheckProfiledMeasurementParity()
@@ -1943,7 +1943,7 @@ namespace Enf.OcsFFT.Core
                 ok = ok && wait >= 0 && held >= 0 && a.Count == b.Count && a.Min == b.Min && a.Max == b.Max
                     && a.Mean == b.Mean && a.Rms == b.Rms && a.Vpp == b.Vpp && a.FrequencyHz == b.FrequencyHz;
             }
-            SelfTest.Check(ok, "sampled lock profiling leaves measurement and edge results unchanged");
+            SelfTestHost.Check(ok, "sampled lock profiling leaves measurement and edge results unchanged");
         }
 
         private static void CheckSyntheticSession()
@@ -2026,7 +2026,7 @@ namespace Enf.OcsFFT.Core
                 live.Dispose();
                 source.Dispose();
             }
-            SelfTest.Check(ok, "synthetic sessions preserve plane order, single samples, gaps, parallel bursts and disposal");
+            SelfTestHost.Check(ok, "synthetic sessions preserve plane order, single samples, gaps, parallel bursts and disposal");
         }
 
         private static void CheckSyntheticHighRateAndLimits()
@@ -2084,7 +2084,7 @@ namespace Enf.OcsFFT.Core
             ok = ok && completed && frames >= 2 && fault == null && paced.PacedBacklogSamples > int.MaxValue;
             paced.Dispose();
             gotSecond.Dispose();
-            SelfTest.Check(ok, "synthetic nominal rates above 2 GS/s, paced debt, index overflow and retention limits");
+            SelfTestHost.Check(ok, "synthetic nominal rates above 2 GS/s, paced debt, index overflow and retention limits");
         }
 
         private static void CheckSyntheticRetirement()
@@ -2112,7 +2112,7 @@ namespace Enf.OcsFFT.Core
             bool retired = SpinWait.SpinUntil(delegate { return source.State == DeviceState.Idle; }, 5000);
             if (retired) { source.Configure(req); source.Start(); source.Stop(); }
             source.Dispose(); entered.Dispose(); release.Dispose();
-            SelfTest.Check(sawCallback && timedOut && refused && retired,
+            SelfTestHost.Check(sawCallback && timedOut && refused && retired,
                 "synthetic stop retains a blocked callback's ownership and refuses restart until it exits");
         }
 
@@ -2201,7 +2201,7 @@ namespace Enf.OcsFFT.Core
                 }
                 finally { try { if (File.Exists(path)) File.Delete(path); } catch (IOException) { ok = false; } }
             }
-            SelfTest.Check(ok, "session recordings preserve affine calibration for all source encodings and expose recorder refusal");
+            SelfTestHost.Check(ok, "session recordings preserve affine calibration for all source encodings and expose recorder refusal");
         }
 
         private static void CheckSessionRecordInvalidAndGround()
@@ -2246,7 +2246,7 @@ namespace Enf.OcsFFT.Core
                 }
                 finally { try { File.Delete(path); } catch (IOException) { ok = false; } }
             }
-            SelfTest.Check(ok, "recorded invalid and ground maps replay as unavailable and zero across all codecs");
+            SelfTestHost.Check(ok, "recorded invalid and ground maps replay as unavailable and zero across all codecs");
         }
 
         private static void CheckConcurrentRecorderClose()
@@ -2298,7 +2298,7 @@ namespace Enf.OcsFFT.Core
                     try { File.Delete(path); } catch (IOException) { ok = false; }
                 }
             }
-            SelfTest.Check(ok, "concurrent recorder close waits for finalization and returns the same success or tail fault");
+            SelfTestHost.Check(ok, "concurrent recorder close waits for finalization and returns the same success or tail fault");
         }
 
         private static void CheckDeepRecordRoundTrip()
@@ -2351,7 +2351,7 @@ namespace Enf.OcsFFT.Core
             {
                 try { File.Delete(path); } catch (IOException) { }
             }
-            SelfTest.Check(ok, "deep raw and Float64 chunks round-trip in bounded slices; malformed lengths are rejected");
+            SelfTestHost.Check(ok, "deep raw and Float64 chunks round-trip in bounded slices; malformed lengths are rejected");
         }
 
         private static void CheckLargeGapRange()
@@ -2364,7 +2364,7 @@ namespace Enf.OcsFFT.Core
             PyramidAggregate hole = store.QueryExactRange(0, 32, 99999, null);
             bool ok = aggregate.HasGap && aggregate.ValidCount == 64 && aggregate.SumRaw == -64000
                 && hole.HasGap && !hole.HasValid && hole.ValidCount == 0;
-            SelfTest.Check(ok, "aggregate skips a large gap without scanning absent pyramid buckets");
+            SelfTestHost.Check(ok, "aggregate skips a large gap without scanning absent pyramid buckets");
         }
 
         private static void CheckGapSnapshotPublication()
@@ -2389,7 +2389,7 @@ namespace Enf.OcsFFT.Core
             GapLedgerSnapshot afterReset = ledger.GetSnapshot();
             ok = ok && afterReset.Count == 1 && afterReset[0].StartG == 50
                 && afterReset.TotalGapEvents == 1 && afterReset.TotalMissingSamples == 2;
-            SelfTest.Check(ok, "lazy gap snapshots preserve immutable prior versions, prune, totals and reset");
+            SelfTestHost.Check(ok, "lazy gap snapshots preserve immutable prior versions, prune, totals and reset");
         }
 
         private static void CheckGapCapacity()
@@ -2405,7 +2405,7 @@ namespace Enf.OcsFFT.Core
                 && store.TryReadRawSample(0, 2, out value) && value == 2.0
                 && !store.TryReadRawSample(0, 3, out value)
                 && store.Gaps.RetainedIntervalCount == GapLedger.MaxRetainedIntervals;
-            SelfTest.Check(ok, "gap ledger capacity retires old data rather than inventing missing samples");
+            SelfTestHost.Check(ok, "gap ledger capacity retires old data rather than inventing missing samples");
         }
 
         private static void CheckPublicationAndGaps()
@@ -2431,7 +2431,7 @@ namespace Enf.OcsFFT.Core
                 continuity = continuity && !store.AppendFrameGroup(incomplete) && store.PublishedG == 192;
                 continuity = continuity && store.AppendFrameGroup(Frame(192, 8, rate)) && store.PublishedG == 200;
             }
-            SelfTest.Check(continuity, "planar publication, multi-channel samples, gaps and incomplete-frame rejection at nominal rates");
+            SelfTestHost.Check(continuity, "planar publication, multi-channel samples, gaps and incomplete-frame rejection at nominal rates");
         }
     }
 }

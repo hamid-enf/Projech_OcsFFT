@@ -2,37 +2,37 @@
 using System;
 using Enf.OcsFFT.Core.Automation;
 
-namespace Enf.OcsFFT.Core.SelfTest
+namespace Enf.OcsFFT.Core.SelfTestHost
 {
     public static class SequencerProMarketTests
     {
         public static void Run()
         {
-            SelfTest.Check(TestSequenceProMarket.ValidateProYaml("delay: 10") == "pro market valid", "pro yaml");
-            SelfTest.Check(TestSequenceProExtensions.ExportProYaml(new TestSequence { Name = "t", RateHz = 1000, Samples = 10 }).Contains("name: t"), "export yaml");
+            SelfTestHost.Check(TestSequenceProMarket.ValidateProYaml("delay: 10") == "pro market valid", "pro yaml");
+            SelfTestHost.Check(TestSequenceProExtensions.ExportProYaml(new TestSequence { Name = "t", RateHz = 1000, Samples = 10 }).Contains("name: t"), "export yaml");
             var seq = TestSequence.Load("name: loop\nrate: 1000\nsamples: 100\nsteps:\n  - acquire: {channels: [ch1]}\n  - measure: {channel: ch1, metric: mean, as: m1}\n  - assert: {value: m1, op: \">\", limit: -100}");
             var rep = TestSequenceProExtensions.RunLoop(seq, 3);
-            SelfTest.Check(rep != null, "loop run");
+            SelfTestHost.Check(rep != null, "loop run");
             var repDelay = TestSequenceProExtensions.RunWithDelay(seq, 1);
-            SelfTest.Check(repDelay.Passed, "delay run");
+            SelfTestHost.Check(repDelay.Passed, "delay run");
             var repBranch = TestSequenceProExtensions.RunBranch(seq, "m1", -100);
-            SelfTest.Check(repBranch != null, "branch run");
+            SelfTestHost.Check(repBranch != null, "branch run");
             // 8G acquire
             var arr = TestSequenceProMarket.Acquire8G(1000000, 100000, 0);
-            SelfTest.Check(arr.Length == 1000000, "8G chunk");
-            SelfTest.Check(SelfTest.Throws<ArgumentException>(delegate { TestSequenceProMarket.Acquire8G(int.MaxValue, 1000, 0); }), "8G overflow not yet");
+            SelfTestHost.Check(arr.Length == 1000000, "8G chunk");
+            SelfTestHost.Check(SelfTestHost.Throws<ArgumentException>(delegate { TestSequenceProMarket.Acquire8G(int.MaxValue, 1000, 0); }), "8G overflow not yet");
             // mask
             var maskSeq = TestSequence.Load("name: mask8g\nrate: 100000\nsamples: 10000\nsteps:\n  - acquire: {channels: [ch1]}\n  - mask: {channel: ch1, segments: [{start: 0, end: 0.01, min: -10, max: 10}]}");
-            SelfTest.Check(maskSeq.Masks.Count == 1, "mask 8g");
+            SelfTestHost.Check(maskSeq.Masks.Count == 1, "mask 8g");
             // pro wrapper
             var proRep = TestSequenceProMarket.RunPro(seq);
-            SelfTest.Check(proRep.Steps[proRep.Steps.Count - 1].Kind == "pro", "pro step added");
+            SelfTestHost.Check(proRep.Steps[proRep.Steps.Count - 1].Kind == "pro", "pro step added");
             for (int i = 0; i < 10; i++)
             {
                 var s = TestSequence.Load($"name: t{i}\nrate: 1000\nsamples: 100\nsteps:\n  - acquire: {{channels: [ch1]}}\n  - measure: {{channel: ch1, metric: vpp, as: v{i}}}\n  - assert: {{value: v{i}, op: \">\", limit: -1}}");
-                SelfTest.Check(s.Measures.Count == 1, "measure " + i);
+                SelfTestHost.Check(s.Measures.Count == 1, "measure " + i);
             }
-            SelfTest.Check(SequencerIsolatedTests.Run != null, "isolated exists");
+            SelfTestHost.Check(SequencerIsolatedTests.Run != null, "isolated exists");
         }
     }
 }

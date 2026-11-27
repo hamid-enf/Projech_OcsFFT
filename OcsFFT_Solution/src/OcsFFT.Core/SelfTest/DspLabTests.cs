@@ -1,5 +1,5 @@
 // =====================================================================
-// ENF OcsFFT — Core / SelfTest / DspLabTests.cs
+// ENF OcsFFT — Core / SelfTestHost / DspLabTests.cs
 // ---------------------------------------------------------------------
 // Self-tests for the unified DSP Lab:
 //   1. CircuitLabEngine (RC / RL / RLC Series & Parallel transient, Bode,
@@ -31,7 +31,7 @@ namespace Enf.OcsFFT.Core
     {
         public static void Run()
         {
-            SelfTest.Section("DSP Lab: Analog Circuits, Filter Export, Vivado Round-Trip & XFFT");
+            SelfTestHost.Section("DSP Lab: Analog Circuits, Filter Export, Vivado Round-Trip & XFFT");
             TestRcRlRlcCircuits();
             TestFilterDesignAndCoeExport();
             TestSimDataAndXfftPackedHexRoundTrip();
@@ -74,7 +74,7 @@ namespace Enf.OcsFFT.Core
         {
             // 1. RC Series: R = 1 kOhm, C = 1 uF -> tau = 1 ms, fc = 159.155 Hz
             CircuitSpec rc = CircuitLabEngine.Describe(CircuitTopology.RcSeries, CircuitOutputNode.Primary, 1000.0, 1e-3, 1e-6);
-            SelfTest.Check(Math.Abs(rc.TauSeconds - 1e-3) < 1e-9 && Math.Abs(rc.CutoffOrResonanceHz - 1000.0 / (2.0 * Math.PI)) < 0.05,
+            SelfTestHost.Check(Math.Abs(rc.TauSeconds - 1e-3) < 1e-9 && Math.Abs(rc.CutoffOrResonanceHz - 1000.0 / (2.0 * Math.PI)) < 0.05,
                 "DSP Lab: RC series theoretical tau=1 ms and fc=159.15 Hz");
 
             double fs = 100000.0;
@@ -84,18 +84,18 @@ namespace Enf.OcsFFT.Core
             // Step starts at index n/20 = 50 (t=0.5 ms); t = tau -> index 50 + 100 = 150
             double vcAtTau = rcSim.OutputVolts[150];
             double expAtTau = 2.5 * (1.0 - Math.Exp(-1.0));
-            SelfTest.Check(Math.Abs(vcAtTau - expAtTau) < 0.03,
+            SelfTestHost.Check(Math.Abs(vcAtTau - expAtTau) < 0.03,
                 "DSP Lab: RC step response at t=tau matches 63.21% analytical curve",
                 "got " + vcAtTau.ToString("F4", CultureInfo.InvariantCulture) + " expected " + expAtTau.ToString("F4", CultureInfo.InvariantCulture));
 
             CircuitMeasuredComparison rcFit = CircuitLabEngine.AnalyzeMeasuredStepResponse(rc, rcSim.OutputVolts, fs, 2.5);
-            SelfTest.Check(rcFit.Valid && rcFit.TauErrorPct < 2.0 && rcFit.Correlation > 0.9999,
+            SelfTestHost.Check(rcFit.Valid && rcFit.TauErrorPct < 2.0 && rcFit.Correlation > 0.9999,
                 "DSP Lab: RC measured step fit recovers tau within 2% and r > 0.9999",
                 "tauErr=" + rcFit.TauErrorPct.ToString("F2", CultureInfo.InvariantCulture) + "%");
 
             // 2. RL Series across resistor: R = 100 Ohm, L = 10 mH -> tau = 0.1 ms
             CircuitSpec rl = CircuitLabEngine.Describe(CircuitTopology.RlSeries, CircuitOutputNode.Resistor, 100.0, 10e-3, 1e-6);
-            SelfTest.Check(Math.Abs(rl.TauSeconds - 1e-4) < 1e-9,
+            SelfTestHost.Check(Math.Abs(rl.TauSeconds - 1e-4) < 1e-9,
                 "DSP Lab: RL series theoretical tau = L/R = 100 us");
 
             // 3. Series RLC: underdamped vs overdamped
@@ -106,7 +106,7 @@ namespace Enf.OcsFFT.Core
 
             CircuitSpec rlcOver = CircuitLabEngine.Describe(CircuitTopology.RlcSeries, CircuitOutputNode.Primary, 2000.0, 10e-3, 100e-9);
             CircuitSimulationResult rlcOverSim = CircuitLabEngine.Simulate(CircuitTopology.RlcSeries, CircuitOutputNode.Primary, 2000.0, 10e-3, 100e-9, rlcStep, 500000.0);
-            SelfTest.Check(rlcUnder.Zeta < 0.2 && rlcUnderSim.StepMetrics.OvershootPct > 50.0
+            SelfTestHost.Check(rlcUnder.Zeta < 0.2 && rlcUnderSim.StepMetrics.OvershootPct > 50.0
                 && rlcOver.Zeta > 2.0 && rlcOverSim.StepMetrics.OvershootPct < 0.5,
                 "DSP Lab: Series RLC underdamped exhibits >50% overshoot while overdamped has <0.5%");
 
@@ -114,7 +114,7 @@ namespace Enf.OcsFFT.Core
             double peakDb = double.NegativeInfinity;
             for (int i = 0; i < bode.MagnitudeDb.Length; i++)
                 if (bode.MagnitudeDb[i] > peakDb) peakDb = bode.MagnitudeDb[i];
-            SelfTest.Check(peakDb > 12.0,
+            SelfTestHost.Check(peakDb > 12.0,
                 "DSP Lab: Underdamped Series RLC Bode exhibits resonant Q-peaking > 12 dB",
                 "peak=" + peakDb.ToString("F2", CultureInfo.InvariantCulture) + " dB");
         }
@@ -126,17 +126,17 @@ namespace Enf.OcsFFT.Core
             double pbDb = FirDesign.MagnitudeDb(bp, fs, 9000.0);
             double sbLowDb = FirDesign.MagnitudeDb(bp, fs, 1500.0);
             double sbHighDb = FirDesign.MagnitudeDb(bp, fs, 19000.0);
-            SelfTest.Check(bp.Length == 65 && Math.Abs(pbDb) < 0.5 && sbLowDb < -45.0 && sbHighDb < -45.0,
+            SelfTestHost.Check(bp.Length == 65 && Math.Abs(pbDb) < 0.5 && sbLowDb < -45.0 && sbHighDb < -45.0,
                 "DSP Lab: FirDesign.BandPass passes center 9 kHz (~0 dB) and attenuates stopbands < -45 dB");
 
             double[] bs = FirDesign.BandStop(65, 6000.0, 12000.0, fs, WindowKind.Hamming);
             double bsPass = FirDesign.MagnitudeDb(bs, fs, 1500.0);
             double bsNotch = FirDesign.MagnitudeDb(bs, fs, 9000.0);
-            SelfTest.Check(Math.Abs(bsPass) < 0.5 && bsNotch < -35.0,
+            SelfTestHost.Check(Math.Abs(bsPass) < 0.5 && bsNotch < -35.0,
                 "DSP Lab: FirDesign.BandStop passes 1.5 kHz and notches 9 kHz");
 
             double[] kaiser = FirDesign.DesignKaiser(51, FilterPassType.LowPass, 6000.0, 0.0, fs, 6.5);
-            SelfTest.Check(kaiser.Length == 51 && Math.Abs(FirDesign.MagnitudeDb(kaiser, fs, 1000.0)) < 0.2
+            SelfTestHost.Check(kaiser.Length == 51 && Math.Abs(FirDesign.MagnitudeDb(kaiser, fs, 1000.0)) < 0.2
                 && FirDesign.MagnitudeDb(kaiser, fs, 14000.0) < -50.0,
                 "DSP Lab: FirDesign.DesignKaiser achieves < -50 dB stopband attenuation");
 
@@ -160,7 +160,7 @@ namespace Enf.OcsFFT.Core
                     if (Math.Abs(parsed[i] - kaiser[i]) > 2e-4) { allCoeOk = false; break; }
                 }
             }
-            SelfTest.Check(allCoeOk,
+            SelfTestHost.Check(allCoeOk,
                 "DSP Lab: Xilinx .coe export/import round-trips across radix 10, 16, and 2 within Q15 LSB");
 
             string fcf = FilterCoefficientExporter.ExportFir(kaiser, new FilterExportOptions
@@ -169,7 +169,7 @@ namespace Enf.OcsFFT.Core
                 FpFormat = fp,
                 SampleRateHz = fs
             });
-            SelfTest.Check(fcf.IndexOf("Numerator:", StringComparison.Ordinal) >= 0 && fcf.IndexOf("Sampling Frequency", StringComparison.Ordinal) >= 0,
+            SelfTestHost.Check(fcf.IndexOf("Numerator:", StringComparison.Ordinal) >= 0 && fcf.IndexOf("Sampling Frequency", StringComparison.Ordinal) >= 0,
                 "DSP Lab: MATLAB .fcf export emits valid header and Numerator block");
         }
 
@@ -191,7 +191,7 @@ namespace Enf.OcsFFT.Core
                 maxDiff = Math.Max(maxDiff, Math.Abs(unpacked.Y[i] - re[i]));
                 maxDiff = Math.Max(maxDiff, Math.Abs(unpacked.ExtraY[0][i] - im[i]));
             }
-            SelfTest.Check(unpacked.Y.Length == n && unpacked.ExtraY.Length == 1 && maxDiff < 1e-4,
+            SelfTestHost.Check(unpacked.Y.Length == n && unpacked.ExtraY.Length == 1 && maxDiff < 1e-4,
                 "DSP Lab: Vivado XFFT packed {Im,Re} hex export/import round-trips within Q15 precision",
                 "maxDiff=" + maxDiff.ToString("E2", CultureInfo.InvariantCulture));
 
@@ -208,7 +208,7 @@ namespace Enf.OcsFFT.Core
             autoOpt.YColumn = 1;
             autoOpt.ExtraChannels = new[] { 2 };
             SimImportResult csvParsed = SimDataImporter.Import(csv, autoOpt);
-            SelfTest.Check(autoOpt.Delimiter == ";" && csvParsed.Y.Length == n && Math.Abs(csvParsed.Y[7] - re[7]) < 1e-5,
+            SelfTestHost.Check(autoOpt.Delimiter == ";" && csvParsed.Y.Length == n && Math.Abs(csvParsed.Y[7] - re[7]) < 1e-5,
                 "DSP Lab: Multi-column semicolon CSV export + AutoDetect import round-trip");
         }
 
@@ -236,7 +236,7 @@ namespace Enf.OcsFFT.Core
 
             VivadoFilterVerificationReport passRep = VivadoVerificationEngine.VerifyFilterWithVivado(
                 input, refOut, vivOut, fs, true, null, fc, FilterPassType.LowPass);
-            SelfTest.Check(passRep.Verdict == VerdictStatus.Pass && passRep.MeasuredLatencySamples == delay && passRep.SqnrDb > 70.0,
+            SelfTestHost.Check(passRep.Verdict == VerdictStatus.Pass && passRep.MeasuredLatencySamples == delay && passRep.SqnrDb > 70.0,
                 "DSP Lab: Vivado filter verifier auto-aligns 5-cycle pipeline delay and reports PASS with SQNR > 70 dB",
                 "lag=" + passRep.MeasuredLatencySamples + ", SQNR=" + passRep.SqnrDb.ToString("F1", CultureInfo.InvariantCulture));
 
@@ -245,7 +245,7 @@ namespace Enf.OcsFFT.Core
             for (int i = 0; i < n; i++) scaledBad[i] = vivOut[i] * 0.5;
             VivadoFilterVerificationReport failRep = VivadoVerificationEngine.VerifyFilterWithVivado(
                 input, refOut, scaledBad, fs, true, null, fc, FilterPassType.LowPass);
-            SelfTest.Check(failRep.Verdict != VerdictStatus.Pass && Math.Abs(failRep.GainScaleRatio - 0.5) < 0.02 && failRep.Findings.Count > 0,
+            SelfTestHost.Check(failRep.Verdict != VerdictStatus.Pass && Math.Abs(failRep.GainScaleRatio - 0.5) < 0.02 && failRep.Findings.Count > 0,
                 "DSP Lab: Vivado filter verifier flags 0.5x fixed-point scaling mismatch");
         }
 
@@ -280,7 +280,7 @@ namespace Enf.OcsFFT.Core
             VivadoFftVerificationReport fftRep = VivadoVerificationEngine.VerifyFftWithVivado(
                 inRe, inIm, bitRevRe, bitRevIm, fs, false, WindowKind.Rect,
                 unscrambleBitReversed: true, autoDetectScale: true);
-            SelfTest.Check(fftRep.Verdict == VerdictStatus.Pass && fftRep.ComplexEvmPct < 0.01 && fftRep.RefPeakBin == binA && fftRep.VivadoPeakBin == binA,
+            SelfTestHost.Check(fftRep.Verdict == VerdictStatus.Pass && fftRep.ComplexEvmPct < 0.01 && fftRep.RefPeakBin == binA && fftRep.VivadoPeakBin == binA,
                 "DSP Lab: Vivado XFFT forward verifier unscrambles bit-reversed 1/N output and passes (<0.01% EVM)");
 
             // Inverse IFFT verification
@@ -293,7 +293,7 @@ namespace Enf.OcsFFT.Core
             VivadoFftVerificationReport ifftRep = VivadoVerificationEngine.VerifyFftWithVivado(
                 specRe, specIm, ifftVivRe, ifftVivIm, fs, true, WindowKind.Rect,
                 unscrambleBitReversed: false, autoDetectScale: true);
-            SelfTest.Check(ifftRep.Verdict == VerdictStatus.Pass && ifftRep.IsInverse && ifftRep.ComplexEvmPct < 0.01,
+            SelfTestHost.Check(ifftRep.Verdict == VerdictStatus.Pass && ifftRep.IsInverse && ifftRep.ComplexEvmPct < 0.01,
                 "DSP Lab: Vivado XFFT inverse IFFT verifier reconstructs time signal accurately");
         }
 
@@ -309,7 +309,7 @@ namespace Enf.OcsFFT.Core
             CircuitMeasuredComparison dualCmp = CircuitLabEngine.AnalyzeDualChannelTransient(nomRc, chirp, realVout, hilFs);
             MeasuredBodeResult measBode = CircuitLabEngine.ComputeMeasuredBode(chirp, realVout, hilFs, 1024);
             ComponentFitResult compFit = CircuitLabEngine.EstimateComponentValues(nomRc, chirp, realVout, hilFs);
-            SelfTest.Check(dualCmp.Valid && measBode.FrequenciesHz.Length > 10 && measBode.FramesAveraged >= 3
+            SelfTestHost.Check(dualCmp.Valid && measBode.FrequenciesHz.Length > 10 && measBode.FramesAveraged >= 3
                 && Math.Abs(compFit.CDeltaPct - 25.0) < 3.0,
                 "DSP Lab R&D: 2-Ch HIL Measured Bode & inverse component fit recover +25% C tolerance",
                 "CDeltaPct=" + compFit.CDeltaPct.ToString("F2", CultureInfo.InvariantCulture) + "%");
@@ -321,7 +321,7 @@ namespace Enf.OcsFFT.Core
             FilterHardwareMetrics hw = DspLabAdvancedEngine.AnalyzeFilterHardware(kaiserTaps, null, null, null, null, 16, 16);
             string firTb = VivadoTestbenchGenerator.GenerateFirTestbenchVerilog("fir_compiler_0", "stim.mem", "out.txt", 1024, 16, 34);
             string xfftTb = VivadoTestbenchGenerator.GenerateXfftTestbenchVerilog("xfft_0", "xfft.mem", "xout.txt", 1024, 16, false, 0x2AA);
-            SelfTest.Check(specEst.KaiserTaps >= 21 && hw.MinSafeAccumulatorBits >= 32
+            SelfTestHost.Check(specEst.KaiserTaps >= 21 && hw.MinSafeAccumulatorBits >= 32
                 && firTb.IndexOf("s_axis_data_tdata", StringComparison.Ordinal) >= 0
                 && xfftTb.IndexOf("s_axis_config_tdata", StringComparison.Ordinal) >= 0,
                 "DSP Lab R&D: Spec order estimator, FPGA bit-growth, and Vivado AXI4-Stream FIR/XFFT testbenches");
@@ -340,7 +340,7 @@ namespace Enf.OcsFFT.Core
                 unsignedBug[i] = refF[i] < 0.0 ? (refF[i] + 2.0) : refF[i];
             VivadoFilterVerificationReport bugRep = VivadoVerificationEngine.VerifyFilterWithVivado(
                 inChirp, refF, unsignedBug, 48000.0, false, null, 5250.0, FilterPassType.LowPass);
-            SelfTest.Check(bugRep.FaultTags.Contains("SIGNED/UNSIGNED MISMATCH") && bugRep.RefTransferDb.Length == bugRep.FreqHz.Length,
+            SelfTestHost.Check(bugRep.FaultTags.Contains("SIGNED/UNSIGNED MISMATCH") && bugRep.RefTransferDb.Length == bugRep.FreqHz.Length,
                 "DSP Lab R&D: Vivado fault classifier flags SIGNED/UNSIGNED MISMATCH and computes transfer H(f)");
 
             // 4. XFFT SCALE_SCH Optimizer & Goertzel Scalloping Loss
@@ -349,7 +349,7 @@ namespace Enf.OcsFFT.Core
             for (int i = 0; i < xN; i++) xRe[i] = 0.7 * Math.Sin(2.0 * Math.PI * 19.5 * i / xN);
             XfftScaleScheduleResult sch = DspLabAdvancedEngine.SimulateXfftScaleSchedule(xRe, null, 16, false);
             GoertzelToneResult goertzel = DspLabAdvancedEngine.ComputeGoertzelAndScalloping(xRe, 48000.0, 19.5 * 48000.0 / xN);
-            SelfTest.Check(sch.OverflowCount == 0 && sch.ScaledSqnrDb > 55.0
+            SelfTestHost.Check(sch.OverflowCount == 0 && sch.ScaledSqnrDb > 55.0
                 && Math.Abs(goertzel.Magnitude - 0.7) < 0.03 && goertzel.RectScallopingLossDb < -1.0,
                 "DSP Lab R&D: XFFT SCALE_SCH avoids overflow (SQNR > 55 dB) and Goertzel measures off-grid tone + Rect scalloping");
 
@@ -360,7 +360,7 @@ namespace Enf.OcsFFT.Core
                 InputAdcBits = 12, OutputBits = 16, ApplyActiveFilter = true
             }, kaiserTaps, null, null, null);
             string html = DspLabAdvancedEngine.BuildHtmlLabReport("RC OK", "C +25%", "Kaiser", hw.Recommendation, "PASS", "PASS", sch.Summary, "ENOB 11.5");
-            SelfTest.Check(sbx.EnobBits > 8.0 && sbx.SfdrDb > 40.0 && html.IndexOf("ENF Instrument Studio", StringComparison.Ordinal) >= 0,
+            SelfTestHost.Check(sbx.EnobBits > 8.0 && sbx.SfdrDb > 40.0 && html.IndexOf("ENF Instrument Studio", StringComparison.Ordinal) >= 0,
                 "DSP Lab R&D: End-to-end Sandbox Pipeline computes ENOB/SFDR and generates HTML Lab Report");
         }
 
@@ -377,16 +377,16 @@ namespace Enf.OcsFFT.Core
                 R1Ohms = 1000.0, R2Ohms = 1000.0, C1Farads = 10e-9, C2Farads = 10e-9,
                 GbwpHz = 500000.0, SlewRateVPerUs = 0.05, VSupplyPos = 3.3, VSupplyNeg = -3.3, SampleRateHz = fsAct
             }, vinAct, 10000.0);
-            SelfTest.Check(actRes.SlewRateLimited && actRes.ThdPercent > 1.0 && actRes.RealCutoffHz <= actRes.IdealCutoffHz * 1.1,
+            SelfTestHost.Check(actRes.SlewRateLimited && actRes.ThdPercent > 1.0 && actRes.RealCutoffHz <= actRes.IdealCutoffHz * 1.1,
                 "Complete Lab: Op-Amp Sallen-Key captures slew-rate THD & GBWP roll-off");
 
             NonlinearIvResult ivRes = AnalogActiveLabEngine.SimulateAndAnalyzeDiodeIv(NonlinearDeviceKind.Zener3V3, 220.0, -5.5, 3.0, 200);
-            SelfTest.Check(ivRes.DiodeVolts.Length == 200 && ivRes.ForwardVoltageAt1Ma > 0.45 && ivRes.ZenerKneeVolts.HasValue,
+            SelfTestHost.Check(ivRes.DiodeVolts.Length == 200 && ivRes.ForwardVoltageAt1Ma > 0.45 && ivRes.ZenerKneeVolts.HasValue,
                 "Complete Lab: Nonlinear Diode/Zener I-V tracer extracts Vf & Zener knee");
 
             SweptSinePoint lockIn = AnalogActiveLabEngine.AnalyzeSweptSineLockIn(vinAct, vinAct, fsAct, 10000.0);
             PwmDacResult pwmRes = AnalogActiveLabEngine.PlanAndSimulatePwmDac(240000000.0, 20000.0, 0.5, 3.3, 10000.0, 100e-9, 200);
-            SelfTest.Check(Math.Abs(lockIn.MagLinear - 1.0) < 0.02 && Math.Abs(pwmRes.DcOutputVolts - 1.65) < 0.05 && pwmRes.RippleVppMv < 50.0,
+            SelfTestHost.Check(Math.Abs(lockIn.MagLinear - 1.0) < 0.02 && Math.Abs(pwmRes.DcOutputVolts - 1.65) < 0.05 && pwmRes.RippleVppMv < 50.0,
                 "Complete Lab: Lock-In Swept-Sine & STM32 PWM-to-Analog planner accurate");
 
             // 2. Control Systems Lab (Bode GM/PM, Nyquist, Root Locus, Continuous vs Digital ZOH Step, ZN)
@@ -397,7 +397,7 @@ namespace Enf.OcsFFT.Core
                 NaturalFreqRadS = 12.0, DampingRatio = 0.25,
                 Kp = 2.5, Ki = 8.0, Kd = 0.15, DigitalSamplePeriodSec = 0.01, SimDurationSec = 2.5
             });
-            SelfTest.Check(ctrlRes.ClosedLoopStable && ctrlRes.RootLocusRe.Length > 20
+            SelfTestHost.Check(ctrlRes.ClosedLoopStable && ctrlRes.RootLocusRe.Length > 20
                 && ctrlRes.ContinuousMetrics.SettlingTime2Pct > 0.0 && ctrlRes.NyquistRe.Length > 50,
                 "Complete Lab: Control Lab computes GM/PM, Nyquist, Root Locus & Cont vs ZOH step");
 
@@ -412,7 +412,7 @@ namespace Enf.OcsFFT.Core
             string cicTb = VivadoTestbenchGenerator.GenerateCicTestbench("cic_compiler_0", 16, cicRes.FullOutputBits, 16, 256);
             string ddsTb = VivadoTestbenchGenerator.GenerateDdsTestbench("dds_compiler_0", 28, 14, ddsRes.PhaseIncrementWord, 512);
             string cordicTb = VivadoTestbenchGenerator.GenerateCordicTestbench("cordic_0", false, 16);
-            SelfTest.Check(cicRes.BitGrowth == 16 && cicRes.CompensatedRippleDb < Math.Abs(cicRes.DroopAtPassbandDb)
+            SelfTestHost.Check(cicRes.BitGrowth == 16 && cicRes.CompensatedRippleDb < Math.Abs(cicRes.DroopAtPassbandDb)
                 && hbRes.MultiplierSavingsPct > 40.0
                 && ddsRes.MeasuredSfdrDbc > 45.0
                 && cordicRes.AngleErrorDeg < 0.05
@@ -433,7 +433,7 @@ namespace Enf.OcsFFT.Core
             ErrorHistogramResult hist = FpgaMixedSignalEngine.ComputeErrorHistogram(iirCmp.FloatReference, iirCmp.DirectFormI.Output, 25);
             StftHeatmapResult stft = FpgaMixedSignalEngine.ComputeStftHeatmap(iirStim, 48000.0, 128, 32);
 
-            SelfTest.Check(iirCmp.TransposedDirectFormII.SnrDb > 30.0
+            SelfTestHost.Check(iirCmp.TransposedDirectFormII.SnrDb > 30.0
                 && mixRes.IsAliased && Math.Abs(mixRes.AliasedFreqHz - 3500.0) < 1.0
                 && hist.BinCenters.Length == 25 && stft.Bins == 64 && stft.Frames > 1,
                 "Complete Lab: IIR DF-I/DF-II/TDF-II, Aliasing (6.5k@10k->3.5k), Error Histogram & STFT Waterfall");
@@ -441,13 +441,13 @@ namespace Enf.OcsFFT.Core
             // 5. BJT/MOSFET Curve Tracer, Complex Impedance Analyzer, Full DDC Receiver Chain & Schmitt Hysteresis
             TransistorCurveTraceResult bjt = AnalogActiveLabEngine.SimulateTransistorCurves(TransistorKind.NpnBjt2N2222, 10.0, 470.0, 10.0, 50.0, 100);
             TransistorCurveTraceResult mos = AnalogActiveLabEngine.SimulateTransistorCurves(TransistorKind.Nmos2N7000, 10.0, 470.0, 2.2, 4.2, 100);
-            SelfTest.Check(!bjt.IsMosfet && bjt.CurvesMa.Length == 5 && bjt.QPointV > 0.5 && bjt.QPointV < 10.0 && bjt.QPointIMa > 0.5
+            SelfTestHost.Check(!bjt.IsMosfet && bjt.CurvesMa.Length == 5 && bjt.QPointV > 0.5 && bjt.QPointV < 10.0 && bjt.QPointIMa > 0.5
                 && mos.IsMosfet && mos.GainMetric > 1.0 && mos.QPointV > 0.2 && mos.QPointV < 10.0,
                 "Complete Lab: BJT 2N2222 & NMOS 2N7000 Curve Tracer + DC Load Line Q-Point");
 
             CircuitSpec rlcSpec = CircuitLabEngine.Describe(CircuitTopology.RlcSeries, CircuitOutputNode.Primary, 12.0, 10e-3, 100e-9);
             ImpedanceAnalyzerResult impRes = AnalogActiveLabEngine.ComputeComplexImpedance(rlcSpec, 500.0, 50000.0, 200);
-            SelfTest.Check(Math.Abs(impRes.EsrOhms - 12.0) < 1.5
+            SelfTestHost.Check(Math.Abs(impRes.EsrOhms - 12.0) < 1.5
                 && !double.IsNaN(impRes.SrfHz) && Math.Abs(impRes.SrfHz - rlcSpec.CutoffOrResonanceHz) < rlcSpec.CutoffOrResonanceHz * 0.12,
                 "Complete Lab: Complex Impedance |Z(f)| extracts ESR & Series Resonant Frequency");
 
@@ -456,7 +456,7 @@ namespace Enf.OcsFFT.Core
                 FsInHz = 10000000.0, CarrierPlusToneHz = 2490000.0, InterfererHz = 3250000.0, NcoFreqHz = 2450000.0,
                 CicStagesN = 3, CicRateR = 16, CompFirTaps = 21, HalfbandOrder = 18, SampleCount = 4096
             });
-            SelfTest.Check(ddc.TotalDecimation == 32 && Math.Abs(ddc.OutputSampleRateHz - 312500.0) < 1.0
+            SelfTestHost.Check(ddc.TotalDecimation == 32 && Math.Abs(ddc.OutputSampleRateHz - 312500.0) < 1.0
                 && Math.Abs(ddc.BasebandToneMeasuredHz - 40000.0) < 3500.0
                 && ddc.InterfererRejectionDb > 25.0 && ddc.BasebandSnrDb > 20.0,
                 "Complete Lab: Full DDC Receiver Chain (NCO + CIC + Comp + HB) tracks +40 kHz baseband tone & rejects blocker");
@@ -479,7 +479,7 @@ namespace Enf.OcsFFT.Core
             AudioSignalMetrics m = AudioLabEngine.AnalyzeSignalMetrics(mono, fs, 1.0);
             StereoCorrelationResult corrSame = AudioLabEngine.AnalyzeStereoCorrelation(mono, mono);
             StereoCorrelationResult corrInv = AudioLabEngine.AnalyzeStereoCorrelation(mono, inv);
-            SelfTest.Check(Math.Abs(m.FundamentalHz - 1000.0) < 5.0 && m.SinadDb > 60.0
+            SelfTestHost.Check(Math.Abs(m.FundamentalHz - 1000.0) < 5.0 && m.SinadDb > 60.0
                 && Math.Abs(corrSame.CorrelationRho - 1.0) < 1e-6
                 && Math.Abs(corrInv.CorrelationRho + 1.0) < 1e-6,
                 "Audio Lab: Level/THD+N/SINAD & Stereo Phase Correlation (+1.0 / -1.0)");
@@ -487,20 +487,20 @@ namespace Enf.OcsFFT.Core
             // 2. IMD SMPTE & CCIF
             ImdAnalysisResult smpte = AudioLabEngine.AnalyzeImd(ImdTestMode.Smpte60Hz7kHz, fs, 0.01, 0.03, 5.0);
             ImdAnalysisResult ccif = AudioLabEngine.AnalyzeImd(ImdTestMode.Ccif19k20k, fs, 0.01, 0.03, 1.0);
-            SelfTest.Check(smpte.ImdPercent > 0.1 && ccif.ImdPercent > 0.05 && smpte.FreqHz.Length == 8192,
+            SelfTestHost.Check(smpte.ImdPercent > 0.1 && ccif.ImdPercent > 0.05 && smpte.FreqHz.Length == 8192,
                 "Audio Lab: SMPTE (60Hz+7kHz) & CCIF (19+20kHz) Intermodulation Distortion");
 
             // 3. RIAA Phono & LR4 Crossover Flat Summation
             RiaaAnalysisResult riaa = AudioLabEngine.AnalyzeRiaaPhono(fs, false);
             CrossoverEqResult lr4 = AudioLabEngine.AnalyzeCrossoverAndEq(fs, 2000.0, true, ParametricEqKind.Peaking, 1000.0, 6.0, 1.41);
-            SelfTest.Check(riaa.MaxErrorDb20To20k < 0.35 && Math.Abs(lr4.SumRippleAtFcDb) < 0.05,
+            SelfTestHost.Check(riaa.MaxErrorDb20To20k < 0.35 && Math.Abs(lr4.SumRippleAtFcDb) < 0.05,
                 "Audio Lab: RIAA Phono curve & LR4 Crossover coherent 0 dB summation");
 
             // 4. Farina ESS Deconvolution & TPDF Dither / Noise Shaping & Compressor
             FarinaEssResult ess = AudioLabEngine.RunFarinaEssDeconvolution(fs, 50.0, 16000.0, 0.5, 0.02, 0.015, 0.3);
             DitherNoiseShapingResult dith = AudioLabEngine.AnalyzeDitherAndNoiseShaping(fs, 10, 997.0, -48.0);
             CompressorResult comp = AudioLabEngine.SimulateCompressor(fs, -18.0, 4.0, 6.0, 5.0, 80.0, 4.0);
-            SelfTest.Check(ess.H2OffsetSec < 0.0 && ess.H3OffsetSec < ess.H2OffsetSec
+            SelfTestHost.Check(ess.H2OffsetSec < 0.0 && ess.H3OffsetSec < ess.H2OffsetSec
                 && dith.TpdfThdPercent < dith.TruncThdPercent
                 && dith.ShapedAWeightedSnrDb > dith.TruncSnrDb
                 && comp.MaxGainReductionDb > 5.0,
@@ -511,13 +511,13 @@ namespace Enf.OcsFFT.Core
             double g6k3 = AudioLabAdvancedEngine.Ccir468GainDb(6300.0);
             double[] calPts = AudioLabAdvancedEngine.ParseAndInterpolateMicCal("100 -2.0\n1000 0.0\n10000 4.0", new[] { 316.227766, 1000.0, 5000.0 });
             ExtendedAudioDiagnostics ext = AudioLabAdvancedEngine.AnalyzeExtendedDiagnostics(mono, fs, 50.0, 94.0);
-            SelfTest.Check(Math.Abs(g1k) < 0.3 && g6k3 > 11.0 && g6k3 < 13.0
+            SelfTestHost.Check(Math.Abs(g1k) < 0.3 && g6k3 > 11.0 && g6k3 < 13.0
                 && Math.Abs(calPts[1]) < 1e-6 && ext.Aes17DynamicRangeDb > 50.0,
                 "Audio Lab Phase-2: CCIR-468 weighting (+12.2dB @ 6.3k), Mic .cal interp & AES17/SPL");
 
             ThdNLevelResult hock = AudioLabAdvancedEngine.AnalyzeThdNHockeyAndCrosstalk(fs, -94.0, 0.004, 0.015, 45.0, 0.25);
             ClassAbVsClassDResult abcd = AudioLabAdvancedEngine.SimulateClassAbVsClassD(1000.0, 4.0, 0.28, 35.0, 300.0);
-            SelfTest.Check(hock.MinThdNPercent < 0.5 && hock.CrosstalkDb[0] < -80.0 && hock.CmrrDb[0] < -40.0
+            SelfTestHost.Check(hock.MinThdNPercent < 0.5 && hock.CrosstalkDb[0] < -80.0 && hock.CmrrDb[0] < -40.0
                 && abcd.ClassAbThdPercent > 0.2 && abcd.ClassDThdPercent > 0.02,
                 "Audio Lab Phase-2: THD+N Hockey curve, Crosstalk/CMRR & Class-AB vs Class-D PWM+LC");
 
@@ -527,7 +527,7 @@ namespace Enf.OcsFFT.Core
                 irSynth[i] = 0.08 * Math.Sin(i * 0.37) * Math.Exp(-i / (0.08 * fs));
             AdvancedRoomResult advRm = AudioLabAdvancedEngine.AnalyzeAdvancedRoom(irSynth, fs, 5.2, 4.1, 2.8, 12.0);
             FullThieleSmallResult fullTs = AudioLabAdvancedEngine.AnalyzeFullSpeakerAndBox(6.4, 42.0, 4.2, 0.48, 0.45, 20.0, 135.0, 22.0, 38.0, 5.0);
-            SelfTest.Check(advRm.Modes.Count > 5 && advRm.SchroederFreqHz > 50.0
+            SelfTestHost.Check(advRm.Modes.Count > 5 && advRm.SchroederFreqHz > 50.0
                 && advRm.CsdWaterfallDb.GetLength(0) == 36 && advRm.AutoEqFreqHz.Length == 128
                 && fullTs.VasLiters > 5.0 && fullTs.BlTeslaMeters > 2.0 && fullTs.PortLengthCm > 2.0,
                 "Audio Lab Phase-2: 3D Waterfall CSD, Room Modes, Kirkeby Auto-EQ, Full T/S (Vas/Bl/Mms/Le) & Box");
@@ -535,7 +535,7 @@ namespace Enf.OcsFFT.Core
             JitterAsrcResult jit = AudioLabAdvancedEngine.SimulateJTestAndAsrc(120.0, 50.0);
             AdaptiveFilterResult nlms = AudioLabAdvancedEngine.SimulateAdaptiveNlms(16000.0, 0.35, 32);
             DigitalAudioBusResult bus = AudioLabAdvancedEngine.SimulatePdmAndI2sAudioBridge(true);
-            SelfTest.Check(jit.JitterSidebandPeakDbc < -20.0 && jit.AsrcImageSuppressionDb > 30.0
+            SelfTestHost.Check(jit.JitterSidebandPeakDbc < -20.0 && jit.AsrcImageSuppressionDb > 30.0
                 && nlms.CancellationDb > 12.0
                 && bus.PdmSnrDb > 30.0 && bus.I2sDecodedWords > 400 && bus.I2sSnrDb > 50.0,
                 "Audio Lab Phase-2: Dunn J-Test Jitter, ASRC 44.1->48k, NLMS ANC/AEC, PDM CIC4+HB & I2S Decoder");
@@ -545,18 +545,18 @@ namespace Enf.OcsFFT.Core
         {
             // 10A: IEEE 1241 / 1057 / 1658
             Ieee1241AdcResult adc = IeeeDspStandardsEngine.AnalyzeIeee1241Adc(10, 1000000.0, 113456.0, false, 1.2, 35.0);
-            SelfTest.Check(adc.MaxAbsInlLsb > 0.2 && adc.SineFitEnob > 7.5 && (double.IsNaN(adc.ErbwHz) || adc.ErbwHz > 5000.0) && adc.DacGlitchAreaPvs > 0.0,
+            SelfTestHost.Check(adc.MaxAbsInlLsb > 0.2 && adc.SineFitEnob > 7.5 && (double.IsNaN(adc.ErbwHz) || adc.ErbwHz > 5000.0) && adc.DacGlitchAreaPvs > 0.0,
                 "IEEE 1241/1057/1658: Histogram INL/DNL, Non-coherent 4-Param Sine Fit ENOB, ERBW & DAC Glitch");
 
             // 10B: IEEE 754 (FP16/BF16/FP32) vs Q1.15 & Lattice
             Ieee754ArithmeticResult fp = IeeeDspStandardsEngine.AnalyzeIeee754AndFixedPoint(0.985, 0.08);
-            SelfTest.Check(fp.Fp32SnrDb > fp.Fp16SnrDb && fp.Fp16SnrDb > fp.Bf16SnrDb
+            SelfTestHost.Check(fp.Fp32SnrDb > fp.Fp16SnrDb && fp.Fp16SnrDb > fp.Bf16SnrDb
                 && fp.Q15Df2MagDb.Length == 256 && fp.LatticeQ15MagDb.Length == 256,
                 "IEEE 754 vs Fixed-Point: FP32 > FP16 > BF16 SNR & Q1.15 DF-II / Lattice");
 
             // 10C: Welch CI + Multitaper DPSS + Burg AR + MUSIC
             SpectralEstimationResult sp = IeeeDspStandardsEngine.AnalyzeSpectralEstimation(8000.0, 1000.0, 1028.0, 16, 18.0);
-            SelfTest.Check(Math.Abs(sp.MusicPeak1Hz - 1000.0) < 20.0 && Math.Abs(sp.MusicPeak2Hz - 1028.0) < 20.0
+            SelfTestHost.Check(Math.Abs(sp.MusicPeak1Hz - 1000.0) < 20.0 && Math.Abs(sp.MusicPeak2Hz - 1028.0) < 20.0
                 && sp.WelchCiHighDb[10] > sp.WelchCiLowDb[10],
                 "IEEE Spectral Est: Welch 95% CI, Multitaper DPSS, Burg AR & MUSIC super-resolution");
 
@@ -568,7 +568,7 @@ namespace Enf.OcsFFT.Core
             // The strongest cepstral bin is a PEAK, not a verified echo
             // detector. A target-tolerance assertion here spuriously treated
             // this educational plot as calibrated delay measurement.
-            SelfTest.Check(tf.CwtScalogramDb.GetLength(0) == 1024
+            SelfTestHost.Check(tf.CwtScalogramDb.GetLength(0) == 1024
                 && tf.DetectedEchoMs >= 0.5 && tf.DetectedEchoMs < 35.0
                 && tf.MeanCoherencePassband > 0.3 && tf.DwtBandEnergyPct.Length == 5
                 && denoised.Length == tf.Signal.Length && wThr > 0.0 && goertzel.Length == 3,
@@ -579,7 +579,7 @@ namespace Enf.OcsFFT.Core
 
             // 10E: IEEE 181 Pulse + Eye + RJ/PJ/TJ + RLS vs Kalman + Farrow
             PulseEyeAdaptiveResult pe = IeeeDspStandardsEngine.AnalyzePulseEyeAndAdaptive(100.0, 18.0, 35.0, 12.0);
-            SelfTest.Check(pe.Vtop > pe.Vbase && pe.TjPsAt1e12 > pe.RjPs
+            SelfTestHost.Check(pe.Vtop > pe.Vbase && pe.TjPsAt1e12 > pe.RjPs
                 && pe.RlsMseDb[pe.RlsMseDb.Length - 1] < -15.0
                 && pe.KalmanRmseGainDb > 2.0 && pe.FarrowDelayErrSamples < 0.05,
                 "IEEE 181/Eye/Adaptive: Pulse Histogram, RJ/PJ/TJ, RLS, Kalman & Farrow Fractional Delay");
@@ -604,7 +604,7 @@ namespace Enf.OcsFFT.Core
             double maxCancel = 0.0;
             for (int i = 0; i < cancelRes.OutLeft.Length; i++)
                 maxCancel = Math.Max(maxCancel, Math.Abs(cancelRes.OutLeft[i]) + Math.Abs(cancelRes.OutRight[i]));
-            SelfTest.Check(maxCancel < 1e-12,
+            SelfTestHost.Check(maxCancel < 1e-12,
                 "DigitalSignalMixer: phase-invert sum cancels identical channels to < 1e-12");
 
             // 2. Solo + FX Bus (RingMod + 3-Band EQ + Crush + Echo) + -1 dBFS Limiter
@@ -629,7 +629,7 @@ namespace Enf.OcsFFT.Core
                 eL += fxRes.OutLeft[i] * fxRes.OutLeft[i];
                 eR += fxRes.OutRight[i] * fxRes.OutRight[i];
             }
-            SelfTest.Check(fxRes.OutLeft.Length == n && fxRes.PeakDbfs <= -0.95 && eL > eR
+            SelfTestHost.Check(fxRes.OutLeft.Length == n && fxRes.PeakDbfs <= -0.95 && eL > eR
                 && fxRes.SpecFreqHz.Length > 100 && fxRes.PostSpecDb.Length == fxRes.SpecFreqHz.Length,
                 "DigitalSignalMixer: Solo isolation, Pan balance, FX Bus & -1 dBFS limiter");
         }
@@ -639,7 +639,7 @@ namespace Enf.OcsFFT.Core
             // 1. Transmission Line & Smith Chart
             TransmissionLineResult matched = RfLabEngine.AnalyzeTransmissionLine(50.0, 50.0, 0.0, 433.92e6, 0.25, 0.66, 0.0);
             TransmissionLineResult mism = RfLabEngine.AnalyzeTransmissionLine(50.0, 75.0, 35.0, 433.92e6, 0.35, 0.66, 0.45);
-            SelfTest.Check(Math.Abs(matched.Vswr - 1.0) < 1e-6 && mism.Vswr > 1.5 && mism.ReturnLossDb > 2.0
+            SelfTestHost.Check(Math.Abs(matched.Vswr - 1.0) < 1e-6 && mism.Vswr > 1.5 && mism.ReturnLossDb > 2.0
                 && mism.SmithTrackRe.Length >= 32,
                 "RF Lab Engine [Diploma]: Tx-Line VSWR=1 on match & complex Z_in/Smith track on mismatch");
 
@@ -648,7 +648,7 @@ namespace Enf.OcsFFT.Core
             ImpedanceMatchResult stub = RfLabEngine.DesignImpedanceMatch(1, 50.0, 85.0, 30.0, 915e6);
             ImpedanceMatchResult qw = RfLabEngine.DesignImpedanceMatch(2, 50.0, 100.0, 0.0, 915e6);
             int idxF0 = (int)Math.Round(0.4 * (lc.S11Db.Length - 1)); // f = f0 at 0.2 + 2.0*0.4 = 1.0
-            SelfTest.Check(lc.S11Db[idxF0] < -20.0 && stub.S11Db[idxF0] < -20.0 && qw.S11Db[idxF0] < -20.0
+            SelfTestHost.Check(lc.S11Db[idxF0] < -20.0 && stub.S11Db[idxF0] < -20.0 && qw.S11Db[idxF0] < -20.0
                 && lc.Bandwidth10DbMhz > 0.0 && stub.Bandwidth10DbMhz > 0.0,
                 "RF Lab Engine [Diploma/BSc]: L-section, Shunt Stub & Quarter-Wave match < -20 dB at f0");
 
@@ -663,7 +663,7 @@ namespace Enf.OcsFFT.Core
             sp.S[1, 0, 0] = new Complex(0.25, 0.05); sp.S[1, 0, 1] = new Complex(0.06, -0.01);
             sp.S[1, 1, 0] = new Complex(2.8, 0.9); sp.S[1, 1, 1] = new Complex(0.18, 0.05);
             TwoPortStabilityResult stab = RfLabEngine.AnalyzeTwoPortStability(sp);
-            SelfTest.Check(stab.RollettK.Length == 2 && stab.RollettK[0] > 1.0 && stab.MaxGainDb[0] > 10.0,
+            SelfTestHost.Check(stab.RollettK.Length == 2 && stab.RollettK[0] > 1.0 && stab.MaxGainDb[0] > 10.0,
                 "RF Lab Engine [BSc/MSc]: Rollett Stability K > 1 & MAG/MSG computation");
 
             // 4. Link Budget & Cascade NF/OIP3
@@ -674,13 +674,13 @@ namespace Enf.OcsFFT.Core
             };
             LinkBudgetResult link = RfLabEngine.AnalyzeLinkAndCascade(20.0, 6.0, 6.0, 2.45e9, 5.0, 20e6, 290.0, 3.0,
                 RfPropagationModel.FriisFreeSpace, 15.0, 15.0, 2.7, stages);
-            SelfTest.Check(link.CascadeGainDb > 10.0 && link.CascadeNfDb > 1.2 && link.CascadeNfDb < 3.0
+            SelfTestHost.Check(link.CascadeGainDb > 10.0 && link.CascadeNfDb > 1.2 && link.CascadeNfDb < 3.0
                 && link.SfdrDb > 50.0 && link.RxDbmVsDist.Length > 10,
                 "RF Lab Engine [BSc/MSc]: Friis Link Budget, Cascade NF/IIP3 & SFDR");
 
             // 5. IQ Mod + Saleh PA + OBW/ACPR + CCDF
             RfIqChainResult iqRes = RfLabEngine.SimulateRfIqChain(1, 256, 1e6, 22.0, 100.0, 1.0, 0.3, 2.0, 7.0, false);
-            SelfTest.Check(iqRes.EvmPercent > 0.0 && iqRes.EvmPercent < 25.0 && iqRes.Obw99Hz > 0.0
+            SelfTestHost.Check(iqRes.EvmPercent > 0.0 && iqRes.EvmPercent < 25.0 && iqRes.Obw99Hz > 0.0
                 && iqRes.CcdfXDb.Length == 61 && iqRes.SpecFreqHz.Length > 100,
                 "RF Lab Engine [MSc/PhD]: 16-QAM IQ Chain + Saleh PA + OBW/ACPR + CCDF",
                 "EVM=" + iqRes.EvmPercent.ToString("F2", CultureInfo.InvariantCulture)
@@ -689,7 +689,7 @@ namespace Enf.OcsFFT.Core
 
             // 6. Phased Array & MIMO Waterfilling
             PhasedArrayResult arr = RfLabEngine.SimulatePhasedArrayAndMimo(16, 0.5, 25.0, ArrayTaperKind.Hamming, 4, -1, 4, 4);
-            SelfTest.Check(arr.HpbwDeg > 3.0 && arr.HpbwDeg < 18.0 && arr.FirstSllDb < -20.0 && arr.DirectivityDbi > 10.0
+            SelfTestHost.Check(arr.HpbwDeg > 3.0 && arr.HpbwDeg < 18.0 && arr.FirstSllDb < -20.0 && arr.DirectivityDbi > 10.0
                 && arr.MimoWaterfillCap[arr.MimoWaterfillCap.Length - 1] >= arr.MimoEqualCap[arr.MimoEqualCap.Length - 1]
                 && arr.MimoEqualCap[arr.MimoEqualCap.Length - 1] > arr.SisoCap[arr.SisoCap.Length - 1],
                 "RF Lab Engine [MSc/PhD]: ULA Beamforming HPBW/SLL & MIMO Waterfilling > SISO");
@@ -698,7 +698,7 @@ namespace Enf.OcsFFT.Core
             DoaMusicResult doa = RfLabEngine.SimulateArrayDoaMusic(10, new[] { -24.0, 12.0, 21.0 }, 16.0, 180);
             RadarRangeDopplerResult rad = RfLabEngine.SimulateRadarRangeDoppler(10.0, 25.0, 6.0, 45.0, 24, 15.0);
             DpdLinearizationResult dpd = RfLabEngine.SimulateMemoryPolynomialDpd(1.35, 5, 3);
-            SelfTest.Check(doa.EstimatedPeaksDeg.Length >= 2 && rad.HeatmapDb.GetLength(0) > 10
+            SelfTestHost.Check(doa.EstimatedPeaksDeg.Length >= 2 && rad.HeatmapDb.GetLength(0) > 10
                 && dpd.AcprAfterDbc < dpd.AcprBeforeDbc && dpd.EvmAfterPct < dpd.EvmBeforePct,
                 "RF Lab Engine [PhD/Postdoc]: MUSIC DOA, LFM Radar Range-Doppler & Memory-Poly DPD");
 
@@ -706,7 +706,7 @@ namespace Enf.OcsFFT.Core
             double jitterPs = RfLabEngine.ComputePhaseNoiseRmsJitterPs(2.4e9, new[] { 1e3, 1e4, 1e5, 1e6, 1e7 }, new[] { -85.0, -105.0, -125.0, -140.0, -150.0 });
             PhaseNoiseLeesonResult leeson = RfLabEngine.AnalyzePhaseNoiseLeeson(2.4e9, 65.0, 3.0, 10.0, 25000.0, 80000.0, -112.0);
             double[] mask = RfLabEngine.BuildSpectralMaskCurve(new[] { 0.0, 1.0e6, 3.0e6 }, 1.0e6, false);
-            SelfTest.Check(matched.MicrostripWidthMm > 2.0 && matched.MicrostripWidthMm < 4.5 && matched.SkinDepthUm > 1.0
+            SelfTestHost.Check(matched.MicrostripWidthMm > 2.0 && matched.MicrostripWidthMm < 4.5 && matched.SkinDepthUm > 1.0
                 && stab.Mu1.Length == 2 && stab.Mu1[0] > 1.0 && rad.CfarThresholdDb.Length > 10 && rad.DetectedTargetCount >= 2
                 && leeson.RmsJitterPllPs > 0.0 && leeson.RmsJitterPllPs < leeson.RmsJitterFreePs
                 && jitterPs > 0.01 && jitterPs < 50.0 && mask[0] == 0.0 && mask[2] < -40.0,
@@ -742,7 +742,7 @@ namespace Enf.OcsFFT.Core
                     SampleRateHz = fs
                 };
                 AncProcessResult res = ActiveNoiseCanceller.Process(clean, null, cfg, null, postSos, null, null);
-                SelfTest.Check(res.CleanedOutput.Length == clean.Length
+                SelfTestHost.Check(res.CleanedOutput.Length == clean.Length
                     && res.LearningCurveDb.Length == clean.Length
                     && res.NoiseReductionDb > 1.0,
                     "ActiveNoiseCanceller: " + algos[i] + " converges & reduces noise");
@@ -754,7 +754,7 @@ namespace Enf.OcsFFT.Core
             // 1. 2D Yoshikawa Manipulability Ellipsoid
             PlanarManipulabilityResult ell = RoboticsLabWorldEngine.ComputePlanarManipulability(0.34, 0.28, 0.3, 1.4);
             PlanarManipulabilityResult sing = RoboticsLabWorldEngine.ComputePlanarManipulability(0.34, 0.28, 0.3, 0.0);
-            SelfTest.Check(ell.YoshikawaIndex > 0.05 && !ell.IsSingular && sing.IsSingular,
+            SelfTestHost.Check(ell.YoshikawaIndex > 0.05 && !ell.IsSingular && sing.IsSingular,
                 "RoboticsLabWorldEngine: 2D Yoshikawa manipulability & singularity detection");
 
             // 2. 3D 6-DOF D-H Forward, Gravity Torques, Collision & Numerical IK
@@ -763,7 +763,7 @@ namespace Enf.OcsFFT.Core
             Arm6DofChainResult ik = RoboticsLabWorldEngine.Solve6DofPositionIk(fk.TcpPos.X, fk.TcpPos.Y, fk.TcpPos.Z, new[] { 10.0, -10.0, 45.0, 0.0, 20.0, 0.0 });
             PickPlaceKeyframe[] cycle = RoboticsLabWorldEngine.BuildPickAndPlaceCycle(q, Robot6DofPreset.Ur5eCobot, new Point3DInfo(0.42, -0.28, 0.16), new Point3DInfo(0.38, 0.30, 0.16));
             RoboticsLabWorldEngine.CheckRobotEnvironmentCollision(fk, new[] { new SpatialObstacle { Label = "Far", X = 1.8, Y = 1.8, Z = 0.2, Radius = 0.1 } });
-            SelfTest.Check(fk.JointPositions.Length == 7 && fk.JointTorquesNm[1] > 1.0 && fk.CollidingLinkIndex == -1
+            SelfTestHost.Check(fk.JointPositions.Length == 7 && fk.JointTorquesNm[1] > 1.0 && fk.CollidingLinkIndex == -1
                 && cycle.Length > 20 && ik.IkConverged && ik.IkErrorMeters < 0.025,
                 "RoboticsLabWorldEngine: 3D 6-DOF D-H FK & DLS Numerical IK");
 
@@ -772,14 +772,14 @@ namespace Enf.OcsFFT.Core
             SpatialLidarSafetyResult stopRes = RoboticsLabWorldEngine.AnalyzeSpatialArena(fk.TcpPos, obsClose, 0.0, 0.0, 1.5, 72, 0.8, 2.0);
             var obsFar = new[] { new SpatialObstacle { Label = "Wall", X = 1.2, Y = 0.8, Z = 0.4, Radius = 0.15 } };
             SpatialLidarSafetyResult safeRes = RoboticsLabWorldEngine.AnalyzeSpatialArena(fk.TcpPos, obsFar, 0.0, 0.0, 1.5, 72, 0.8, 2.0);
-            SelfTest.Check(stopRes.SafetyZone == IsoSafetyZoneKind.EmergencyStopRed && stopRes.ContactForceN == 0.0
+            SelfTestHost.Check(stopRes.SafetyZone == IsoSafetyZoneKind.EmergencyStopRed && stopRes.ContactForceN == 0.0
                 && safeRes.SafetyZone == IsoSafetyZoneKind.SafeGreen && safeRes.RayAnglesDeg.Length == 72,
                 "RoboticsLabWorldEngine: 360-deg LiDAR & ISO/TS 15066 safety zones");
 
             // 4. Mobile Robot Differential Drive Pure-Pursuit & APF Obstacle Avoidance
             MobilePathResult mob = RoboticsLabWorldEngine.SimulateDifferentialDrive(
                 new[] { 0.0, 1.0, 2.0 }, new[] { 0.0, 0.5, 1.5 }, 0.35, 0.8, 0.04);
-            SelfTest.Check(mob.RobotX.Length > 10 && mob.FinalGoalDistM < 0.15 && mob.MeanCrossTrackErrM < 0.25,
+            SelfTestHost.Check(mob.RobotX.Length > 10 && mob.FinalGoalDistM < 0.15 && mob.MeanCrossTrackErrM < 0.25,
                 "RoboticsLabWorldEngine: Differential-Drive Pure-Pursuit tracking");
 
             // 5. 6-DOF Manipulability, Quintic Min-Jerk Trajectory & APF Obstacle Avoidance
@@ -790,7 +790,7 @@ namespace Enf.OcsFFT.Core
                 new[] { 0.0, 1.0, 2.0 }, new[] { 0.0, 0.5, 1.5 },
                 new[] { new SpatialObstacle { Label = "Block", X = 1.0, Y = 0.5, Radius = 0.18 } },
                 0.35, 0.75, 0.04);
-            SelfTest.Check(manip6.YoshikawaIndex > 0.001 && manip6.ConditionNumber < 50.0
+            SelfTestHost.Check(manip6.YoshikawaIndex > 0.001 && manip6.ConditionNumber < 50.0
                 && qTraj.Length == 40 && Math.Abs(qTraj[0].VelDegPerSec[0]) < 1e-9 && Math.Abs(qTraj[39].AccDegPerSec2[0]) < 1e-6
                 && apfMob.MinObstacleClearanceM > 0.01 && apfMob.FinalGoalDistM < 0.15,
                 "RoboticsLabWorldEngine: 6-DOF Manipulability, Quintic Min-Jerk Trajectory & APF Obstacle Avoidance");
@@ -806,7 +806,7 @@ namespace Enf.OcsFFT.Core
             spAsym.S[0, 1, 1] = new Complex(0.2, -0.05);
             bool isPassive = RfMetrics.CheckPassivity(spAsym);
             double maxSig = RfMetrics.MaxSingularValue(spAsym, 0);
-            SelfTest.Check(isPassive && maxSig < 1.0,
+            SelfTestHost.Check(isPassive && maxSig < 1.0,
                 "Audit v7 [RF]: Asymmetric S-param Hermitian Jacobi passivity check");
 
             // 2. RF Engine: OIP3 power-sum cascade law (two 0 dB stages at 10 dBm -> 10 - 1.505 = 8.495 dBm)
@@ -817,7 +817,7 @@ namespace Enf.OcsFFT.Core
             };
             LinkBudgetResult casc = RfLabEngine.AnalyzeLinkAndCascade(
                 0.0, 0.0, 0.0, 2.4e9, 1.0, 1e6, 290.0, 0.0, RfPropagationModel.FriisFreeSpace, 10.0, 1.5, 2.0, st);
-            SelfTest.Check(casc.CascadeOip3Dbm > 8.2 && casc.CascadeOip3Dbm < 8.8,
+            SelfTestHost.Check(casc.CascadeOip3Dbm > 8.2 && casc.CascadeOip3Dbm < 8.8,
                 "Audit v7 [RF]: OIP3 power-sum cascade law");
 
             // 3. Goertzel DFT phase consistency (cos(w*n + 0.5) => phase +0.5 rad = +28.65 deg)
@@ -827,7 +827,7 @@ namespace Enf.OcsFFT.Core
             var cosSig = new double[nG];
             for (int i = 0; i < nG; i++) cosSig[i] = Math.Cos(2.0 * Math.PI * fG * i / fsG + 0.5);
             GoertzelToneResult gz = DspLabAdvancedEngine.ComputeGoertzelAndScalloping(cosSig, fsG, fG);
-            SelfTest.Check(Math.Abs(gz.PhaseDeg - (0.5 * 180.0 / Math.PI)) < 0.1,
+            SelfTestHost.Check(Math.Abs(gz.PhaseDeg - (0.5 * 180.0 / Math.PI)) < 0.1,
                 "Audit v7 [DSP]: Goertzel phase includes e^{-jw(N-1)} DFT alignment");
 
             // 4. SimDataImporter negative decimal without double sign extension & ExportSos Gain preservation
@@ -847,7 +847,7 @@ namespace Enf.OcsFFT.Core
             });
             double expB0 = (butter.Sos[0, 0] / butter.Sos[0, 3]) * butter.Gain;
             double expA1 = butter.Sos[0, 4] / butter.Sos[0, 3];
-            SelfTest.Check(Math.Abs(impNeg.Y[0] - (-123.0)) < 1e-9
+            SelfTestHost.Check(Math.Abs(impNeg.Y[0] - (-123.0)) < 1e-9
                 && sosHeader.Contains(expB0.ToString("G9", CultureInfo.InvariantCulture))
                 && sosHeader.Contains(expA1.ToString("G9", CultureInfo.InvariantCulture)),
                 "Audit v7 [DSP]: Negative decimal import & ExportSos Gain/pole preservation");
@@ -856,7 +856,7 @@ namespace Enf.OcsFFT.Core
             VivadoFftVerificationReport nanRpt = VivadoVerificationEngine.VerifyFftWithVivado(
                 new[] { 1.0, 0.0, -1.0, 0.0, 1.0, 0.0, -1.0, 0.0 }, null,
                 new[] { 0.0, double.NaN, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 }, null, 48000.0, false);
-            SelfTest.Check(nanRpt.Verdict == VerdictStatus.Fail,
+            SelfTestHost.Check(nanRpt.Verdict == VerdictStatus.Fail,
                 "Audit v7 [DSP]: VerifyFftWithVivado rejects NaN output as Fail");
 
             // 6. Audio silence returns NaN ENOB/THD & RoomAcoustics reports T20
@@ -865,7 +865,7 @@ namespace Enf.OcsFFT.Core
             var ir = new double[4096];
             for (int i = 0; i < ir.Length; i++) ir[i] = Math.Exp(-i / 600.0) * Math.Cos(0.2 * i);
             RoomAcousticsResult rm = RoomAcoustics.Analyze(ir, 48000.0);
-            SelfTest.Check(double.IsNaN(silMet.Enob) && double.IsNaN(silMet.ThdPercent) && !double.IsNaN(rm.T20Seconds),
+            SelfTestHost.Check(double.IsNaN(silMet.Enob) && double.IsNaN(silMet.ThdPercent) && !double.IsNaN(rm.T20Seconds),
                 "Audit v7 [Audio]: Silence metrics return NaN & RoomAcoustics computes T20Seconds");
         }
 
@@ -881,7 +881,7 @@ namespace Enf.OcsFFT.Core
                 xAx, nom, 20, 1.5, 2.5,
                 delegate(Random rng) { double s = 1.0 + 0.05 * LabCurriculumEngine.NextGaussian(rng); return new[] { 1.0 * s, 2.0 * s, 3.0 * s }; },
                 delegate(double[] c) { return c[1]; });
-            SelfTest.Check(exps.Length >= 3 && grade.Passed && grade.MarkdownReport.Contains("PASS") && mc.P95EnvelopeY.Length == 3,
+            SelfTestHost.Check(exps.Length >= 3 && grade.Passed && grade.MarkdownReport.Contains("PASS") && mc.P95EnvelopeY.Length == 3,
                 "LabCurriculumEngine: Guided Experiments, IEEE Auto-Grader, Markdown Report & Monte Carlo Envelope");
 
             // 2. SignalsSystemsLabEngine: Convolution, Fourier Gibbs, s/z Bilinear + Group Delay, LTI
@@ -890,7 +890,7 @@ namespace Enf.OcsFFT.Core
             PoleZeroPlaneResult sz = SignalsSystemsLabEngine.MapSPlaneBilinearToZPlane(new Complex[0], new[] { new Complex(-1000.0, 1000.0), new Complex(-1000.0, -1000.0) }, 2e6, 8000.0, 500.0);
             LtiPropertyReport ltiOk = SignalsSystemsLabEngine.TestLtiProperties(delegate(double[] x) { return x; }, 48);
             LtiPropertyReport ltiBad = SignalsSystemsLabEngine.TestLtiProperties(delegate(double[] x) { var y = new double[x.Length]; for (int i = 0; i < x.Length; i++) y[i] = x[i] * x[i]; return y; }, 48);
-            SelfTest.Check(conv.OutputY.Length > 10 && fsRes.GibbsOvershootPct > 6.0 && sz.BilinearZPoles.Length == 2
+            SelfTestHost.Check(conv.OutputY.Length > 10 && fsRes.GibbsOvershootPct > 6.0 && sz.BilinearZPoles.Length == 2
                 && ltiOk.IsLinear && ltiOk.IsTimeInvariant && !ltiBad.IsLinear,
                 "SignalsSystemsLabEngine: Convolution, Fourier Gibbs (~8.9%), s/z Bilinear + Group Delay, LTI");
 
@@ -908,7 +908,7 @@ namespace Enf.OcsFFT.Core
             ImageSourceRoomResult rir = ModernControlAndCircuitsEngine.SimulateImageSourceRoom(6.2, 4.8, 3.0, 0.32, 16000.0);
             MicBeamformerResult mvdr = ModernControlAndCircuitsEngine.SimulateMicArrayBeamformer(8, 0.04, 2400.0, 15.0, -35.0);
             AecDoubleTalkResult aec = ModernControlAndCircuitsEngine.SimulateAcousticEchoCanceller(16000.0);
-            SelfTest.Check(fault.OutputVolts.Length > 50 && rect.DcMeanV > 8.0 && lqr.SettlingTimeSec < 5.0
+            SelfTestHost.Check(fault.OutputVolts.Length > 50 && rect.DcMeanV > 8.0 && lqr.SettlingTimeSec < 5.0
                 && smcMpc.MpcOutputY.Length > 50 && sd.EnobBits > 8.0 && sar.Bits.Length == 10 && fpga.VivadoTclScript.Contains("create_project")
                 && omp.OmpSnrDb > 12.0 && bisp.PeakBicoherence > 0.4 && rir.Acoustics != null && rir.Acoustics.T20Seconds > 0.05
                 && mvdr.NullDepthDb > 5.0 && aec.MeanErleSingleTalkDb > 6.0,
@@ -927,7 +927,7 @@ namespace Enf.OcsFFT.Core
             FmcwRadarResult fmcw = RfAdvancedLabEngine.SimulateFmcwRadar2D(150.0, 77.0, 40.0, 32);
             MemoryPolyDpdResult dpd = RfAdvancedLabEngine.TrainMemoryPolynomialDpd(5, 3);
             CoherentDoaResult esprit = RfAdvancedLabEngine.CompareEspritAndSpatialSmoothing(10, 18.0, -18.0, 22.0);
-            SelfTest.Check(sm.GammaRe.Length > 5 && wg.Propagating && wg.CutoffFreqHz > 6e9 && lpf.StopbandAttenDb > 20.0
+            SelfTestHost.Check(sm.GammaRe.Length > 5 && wg.Propagating && wg.CutoffFreqHz > 6e9 && lpf.StopbandAttenDb > 20.0
                 && lna.VnaCalRawErrorPct > 1.0 && ber.BerAt8Db < 0.01 && ofdm.EvmPercent < 15.0
                 && upa.DirectivityDbi > 12.0 && fmcw.DetectedTargets >= 2 && dpd.AcprImprovementDb > 4.0
                 && Math.Abs(esprit.EspritAnglesDeg[0] - (-18.0)) < 3.0 && Math.Abs(esprit.EspritAnglesDeg[1] - 22.0) < 3.0,
@@ -946,7 +946,7 @@ namespace Enf.OcsFFT.Core
             UrdfModelSummary urdf = RoboticsAdvancedLabEngine.ParseUrdfXml("<robot name=\"r\"><link name=\"l1\"/><joint name=\"j1\" type=\"revolute\"><limit lower=\"-1.57\" upper=\"1.57\"/></joint></robot>");
             DeltaRobotResult delta = RoboticsAdvancedLabEngine.SolveDeltaParallelIk(0.08, -0.05, -0.45);
             QuadrotorSimResult quad = RoboticsAdvancedLabEngine.SimulateQuadrotorHover(1.5, 1.0, 0.6);
-            SelfTest.Check(poseIk.PosErrorMeters < 0.03 && mjml.MoveLMaxLineDeviationM <= mjml.MoveJMaxLineDeviationM + 0.01
+            SelfTestHost.Check(poseIk.PosErrorMeters < 0.03 && mjml.MoveLMaxLineDeviationM <= mjml.MoveJMaxLineDeviationM + 0.01
                 && dyn.PidRmseDeg > 0.0 && astar.Found && rrt.Found && slam.EkfAteRmseM < slam.OdomAteRmseM
                 && urdf.JointCount == 1 && delta.Reachable && quad.AltitudeZ[quad.AltitudeZ.Length - 1] > 1.2,
                 "RoboticsAdvancedLabEngine: 6-DOF Pose IK, MoveJ/MoveL, RNE Dynamics, A*/RRT*/EKF-SLAM, URDF, Delta, Quadrotor");
@@ -961,7 +961,7 @@ namespace Enf.OcsFFT.Core
             MysteryFaultChallenge mf = OnlineLabPlatformEngine.GenerateMysteryFault(LabDomainKind.DspSignalsAndControl, 77);
             MysteryFaultGrade mfg = OnlineLabPlatformEngine.GradeMysteryFault(mf, mf.HiddenFault);
             string rpc = OnlineLabPlatformEngine.HandleIeee1876JsonRpc("hw.reserve", "s123");
-            SelfTest.Check(OnlineLabPlatformEngine.VerifyLabPackageIntegrity(pkg) && pkgJson.Contains("OCSLAB-1.0")
+            SelfTestHost.Check(OnlineLabPlatformEngine.VerifyLabPackageIntegrity(pkg) && pkgJson.Contains("OCSLAB-1.0")
                 && ltiJson.Contains("IMS-LTI-AGS-Score") && mfg.Correct && rpc.Contains("reservationId"),
                 "OnlineLabPlatformEngine: .ocslab SHA-256, LTI 1.3 passback, Mystery Fault & IEEE 1876 JSON-RPC");
 
@@ -970,7 +970,7 @@ namespace Enf.OcsFFT.Core
             PoleZeroPlaneResult pz = DspGapClosureEngine.EvaluateInteractivePoleZero(0.75, 40.0, 1.0, 120.0);
             FastIcaResult ica = DspGapClosureEngine.RunFastIca(512, 0.02);
             UkfParticleFilterResult trk = DspGapClosureEngine.RunUkfVsParticleFilter(90, 0.22);
-            SelfTest.Check(sp.Cutoff3DbHz > 1000.0 && sp.Cutoff3DbHz < 2500.0 && pz.BilinearZPoles.Length == 2
+            SelfTestHost.Check(sp.Cutoff3DbHz > 1000.0 && sp.Cutoff3DbHz < 2500.0 && pz.BilinearZPoles.Length == 2
                 && ica.SirGainDb > 4.0 && trk.UkfRmseM < 1.0 && trk.PfRmseM < 1.2,
                 "DspGapClosureEngine: SPICE MNA, Interactive Pole-Zero, FastICA BSS, UKF vs SIR Particle Filter");
 
@@ -979,7 +979,7 @@ namespace Enf.OcsFFT.Core
             MicrostripAndKurodaResult ms = RfGapClosureEngine.AnalyzeMicrostripAndRichardsFilter(1.85, 0.813, 3.55, 2.45, 0.0027);
             CodedOfdmSyncResult fec = RfGapClosureEngine.SimulateCodedBerAndSchmidlCox(0.22);
             FdtdAndSatelliteResult fdtd = RfGapClosureEngine.SimulateFdtd2DAndItuRainLink(14.25, 35.0);
-            SelfTest.Check(solt.CalibratedS21MagErrPct < 0.5 && solt.CmrrDb > 15.0
+            SelfTestHost.Check(solt.CalibratedS21MagErrPct < 0.5 && solt.CmrrDb > 15.0
                 && ms.CharacteristicZ0Ohms > 42.0 && ms.CharacteristicZ0Ohms < 58.0 && ms.KurodaS21Db.Length == 160
                 && fec.CodingGainAt1e3Db > 3.0 && Math.Abs(fec.DetectedStartIndex - 48) <= 6
                 && fdtd.PeakFdtdEz > 0.1 && fdtd.KaBandRainAttenDb[9] > fdtd.KuBandRainAttenDb[9],
@@ -994,7 +994,7 @@ namespace Enf.OcsFFT.Core
             DwaMovingResult dwa = RoboticsGapClosureEngine.SimulateDwaMovingObstacles(100);
             IlqrSwingUpResult ilqr = RoboticsGapClosureEngine.SolveNonlinearIlqr(120);
             IbvsServoResult ibvs = RoboticsGapClosureEngine.SimulateIbvsVisualServo(65);
-            SelfTest.Check(urdfChain.LinkOrigins.Length == 3 && urdfChain.UrScriptExport.Contains("movej")
+            SelfTestHost.Check(urdfChain.LinkOrigins.Length == 3 && urdfChain.UrScriptExport.Contains("movej")
                 && mcl.FinalErrorMeters < mcl.ErrorMeters[0] && pg.OptimizedRmseM < pg.OdomRmseM
                 && dwa.MinClearanceM > 0.0 && ilqr.FinalAngleErrorDeg < 25.0 && ibvs.FinalPixelError < ibvs.InitialPixelError * 0.2,
                 "RoboticsGapClosureEngine: URDF SE(3)+URScript, AMCL, Pose-Graph SLAM, DWA, iLQR, IBVS");
@@ -1013,7 +1013,7 @@ namespace Enf.OcsFFT.Core
             string cmsis = OnlineLabGatewayEngine.GenerateCmsisDspCCode("lpf", new[] { 0.25, 0.5, 0.25 }, 48000.0);
             int gwPort = 0;
             using (var gw = new Ieee1876HttpGateway(0)) { gwPort = gw.Port; }
-            SelfTest.Check(wdSafe.Safe && !wdTrip.Safe && v1.Seed != v2.Seed
+            SelfTestHost.Check(wdSafe.Safe && !wdTrip.Safe && v1.Seed != v2.Seed
                 && OnlineLabGatewayEngine.VerifyLabPackageHmac(pkg, "secret-key", hmac)
                 && jwt.Split('.').Length == 3 && cmsis.Contains("arm_fir_q15") && gwPort > 0,
                 "Package A (OnlineLabGatewayEngine): IEC Watchdog, Student Seed, HMAC-SHA256, LTI 1.3 JWT, CMSIS-DSP C & IEEE 1876 HTTP Gateway");
@@ -1025,7 +1025,7 @@ namespace Enf.OcsFFT.Core
             GraphSignalResult gsp = DspFrontierEngine.RunGraphSignalProcessing(16, 0.35);
             AdmmBasisPursuitResult admm = DspFrontierEngine.RunAdmmBasisPursuit(64, 36, 4);
             StandardEcgBenchmarkResult ecg = DspFrontierEngine.RunStandardEcgBenchmark(72.0);
-            SelfTest.Check(diode.NewtonIterations > 0 && nmos.DcOperatingVout > 0.0 && nyq.PhaseMarginDeg > 0.0
+            SelfTestHost.Check(diode.NewtonIterations > 0 && nmos.DcOperatingVout > 0.0 && nyq.PhaseMarginDeg > 0.0
                 && gsp.SnrAfterDb > gsp.SnrBeforeDb && admm.ReconstructionSnrDb > 10.0 && ecg.SnrImprovementDb > 4.0,
                 "Package B (DspFrontierEngine): Nonlinear SPICE NR (Diode/NMOS/BJT), Nyquist/Root Locus, IEEE TSP GFT, ADMM & MIT-BIH ECG");
 
@@ -1034,7 +1034,7 @@ namespace Enf.OcsFFT.Core
             AnalogModPllResult pll = RfFrontierEngine.SimulateAnalogModAndPll(120.0);
             Nr5GAlamoutiResult nr = RfFrontierEngine.Simulate5gNrAndAlamoutiMimo(1);
             PmlFdtdAndMomResult pml = RfFrontierEngine.SimulateFdtdPmlAndWireMom(0.5);
-            SelfTest.Check(trl.ParsedFreqCount == 41 && trl.TrlCalibratedErrorPct < 0.1
+            SelfTestHost.Check(trl.ParsedFreqCount == 41 && trl.TrlCalibratedErrorPct < 0.1
                 && pll.LockTimeSec < 0.09 && nr.AclrDb > 35.0 && nr.Alamouti2x1Ber[6] < nr.SisoRayleighBer[6]
                 && Math.Abs(pml.InputImpedanceOhms.Real - 73.13) < 5.0,
                 "Package C (RfFrontierEngine): Touchstone .s2p + TRL, Analog FM/PLL, 3GPP 5G NR + Alamouti MIMO, UPML-FDTD & Wire MoM");
@@ -1045,7 +1045,7 @@ namespace Enf.OcsFFT.Core
             ZmpLipmWalkerResult zmp = RoboticsFrontierEngine.SimulateZmpLipmWalker(0.80, 0.60);
             IcpAndVioResult icp = RoboticsFrontierEngine.RunIcpPointCloudAndVio();
             Ros2AndVendorExportResult ros = RoboticsFrontierEngine.BuildRos2BridgeAndVendorCode(new[] { 10.0, -20.0, 30.0, 0.0, 45.0, 0.0 }, 50.0, 1.0);
-            SelfTest.Check(jac.ManipulabilityYoshikawa > 0.0 && nmpc.MinObstacleClearanceM > 0.0
+            SelfTestHost.Check(jac.ManipulabilityYoshikawa > 0.0 && nmpc.MinObstacleClearanceM > 0.0
                 && zmp.MaxZmpTrackingErrM < 0.08 && icp.IcpFinalRmseM < icp.IcpInitialRmseM * 0.25
                 && ros.Ros2JointStateJson.Contains("/joint_states") && ros.KukaKrlCode.Contains("PTP") && ros.AbbRapidCode.Contains("MoveAbsJ") && ros.IsoSafetyCompliant,
                 "Package D (RoboticsFrontierEngine): Jacobian tau=J^T*F & Singularity, NMPC, ZMP Walker, ICP/VIO, ROS2 + KRL/RAPID/FANUC + ISO 15066");
@@ -1060,7 +1060,7 @@ namespace Enf.OcsFFT.Core
             AnalogOscillatorPllResult osc = DspAnalogEquivalentsEngine.SimulateAnalogOscillatorAndPll(10000.0, 15.9e-9);
             DcDcAndAnalogPidResult buck = DspAnalogEquivalentsEngine.SimulateDcDcBuckAndAnalogPid(12.0, 0.42, 5.0);
             AnalogIcDesignResult ic = DspAnalogEquivalentsEngine.AnalyzeAnalogIcDesign();
-            SelfTest.Check(spice.NodeCount >= 2 && spice.VoutVolts.Length > 10 && afe.IntegratedRmsNoiseUv > 0.0
+            SelfTestHost.Check(spice.NodeCount >= 2 && spice.VoutVolts.Length > 10 && afe.IntegratedRmsNoiseUv > 0.0
                 && ina.LoopCurrentMa[ina.LoopCurrentMa.Length - 1] >= 4.0 && ina.LoopCurrentMa[ina.LoopCurrentMa.Length - 1] <= 20.0
                 && osc.OscOutputV.Length > 50 && buck.BuckVout.Length > 50 && ic.BandgapVref.Length > 10,
                 "Package E (DspAnalogEquivalentsEngine): Hybrid SPICE MNA, Non-Ideal Op-Amp AFE, 3-OpAmp INA + 4-20mA, Wien/PLL, Buck/PID & Analog IC");
@@ -1072,7 +1072,7 @@ namespace Enf.OcsFFT.Core
             FractionalNPllResult fpll = RfAnalogEquivalentsEngine.SimulateFractionalNPll(2.45, 120.0);
             PatchYagiSwrResult ant = RfAnalogEquivalentsEngine.AnalyzePatchYagiAndSwrDetector(2.45, 4.4, 1.6);
             EndToEndRfChainResult rfChain = RfAnalogEquivalentsEngine.RunEndToEndRfChain(6.0, 2.5, 1.8);
-            SelfTest.Check(pa.P1dBDbm > 0.0 && mix.ImageRejectionDb > 20.0 && net.ThroughS21Db.Length > 10
+            SelfTestHost.Check(pa.P1dBDbm > 0.0 && mix.ImageRejectionDb > 20.0 && net.ThroughS21Db.Length > 10
                 && fpll.RmsJitterPs > 0.0 && ant.PatchWidthMm > 20.0 && rfChain.CascadeNfDb > 0.0 && rfChain.EndToEndEvmPct > 0.0,
                 "Package F (RfAnalogEquivalentsEngine): RF PA Classes, Mixer Spurs/IQ, Wilkinson/Hybrid, Fractional-N PLL, IEEE 145 Patch/Yagi & E2E RF Chain");
 
@@ -1082,7 +1082,7 @@ namespace Enf.OcsFFT.Core
             HydraulicAndSoftRobotResult hyd = RoboticsAnalogEquivalentsEngine.SimulateHydraulicAndSoftRobot(140.0);
             LuGreAndLineFollowerResult lug = RoboticsAnalogEquivalentsEngine.SimulateLuGreAndLineFollower();
             SimToRealRlResult rl = RoboticsAnalogEquivalentsEngine.RunSimToRealRlAndRosBridge(60);
-            SelfTest.Check(mot.PeakTempC > 28.0 && sens.ResolverTrackingRmseDeg < 15.0
+            SelfTestHost.Check(mot.PeakTempC > 28.0 && sens.ResolverTrackingRmseDeg < 15.0
                 && hyd.PistonPosM.Length > 20 && lug.LuGreFrictionN.Length > 20
                 && rl.RosBridgePublishFrame.Contains("\"op\":\"publish\""),
                 "Package G (RoboticsAnalogEquivalentsEngine): BLDC-FOC SVPWM Thermal, LVDT/Resolver/Load-Cell, Hydraulic/Soft PCC, LuGre/Rover & Sim2Real RL");
@@ -1091,7 +1091,7 @@ namespace Enf.OcsFFT.Core
             EndToEndDspChainResult e2e = OnlineUnifiedWorkbenchEngine.RunEndToEndDspChain(250.0, 10, 0.045);
             BreadboardWorkshopResult bb = OnlineUnifiedWorkbenchEngine.RunBreadboardWorkshop(BreadboardCircuitPreset.VoltageDivider, 5.0, 1000.0, 2200.0);
             string html = OnlineUnifiedWorkbenchEngine.BuildEmbeddedWebLabHtml(18760);
-            SelfTest.Check(e2e.PostDspSnrDb > e2e.AfeSnrDb && e2e.AdcEffectiveEnob > 5.0
+            SelfTestHost.Check(e2e.PostDspSnrDb > e2e.AfeSnrDb && e2e.AdcEffectiveEnob > 5.0
                 && bb.ProbeScopeV.Length > 10 && html.Contains("IEEE Std 1876-2019") && html.Contains("end2end.run"),
                 "Package H (OnlineUnifiedWorkbenchEngine): Unified E2E Mixed-Signal Chain, K-12 Virtual Breadboard & Embedded Web Lab HTML5");
         }
@@ -1108,7 +1108,7 @@ namespace Enf.OcsFFT.Core
             GumUncertaintyResult gum = DspDeepFrontierAndAnalogEngine.ComputeGumUncertaintyBudget(null, 0.000805, 0.0015, 0.0004);
             CisprEmcResult emc = DspDeepFrontierAndAnalogEngine.AnalyzeCispr32EmcPreCompliance(100.0, 2.0);
             DatasetAndCubeExportResult ds = DspDeepFrontierAndAnalogEngine.ParseDatasetAndGenerateCubeIdeProject(null, 360.0);
-            SelfTest.Check(ne555.FreqHz > 100.0 && ldo.MaxSafeCurrentMa > 100.0 && pwr.CurrentThdPct > 0.0
+            SelfTestHost.Check(ne555.FreqHz > 100.0 && ldo.MaxSafeCurrentMa > 100.0 && pwr.CurrentThdPct > 0.0
                 && log.CmosNoiseMarginLowV > 1.0 && pvt.OffsetSigmaMv > 0.0 && cbf.SafetyMarginMin >= -0.05
                 && gum.ExpandedU95 > gum.CombinedUc && emc.FreqMhz.Length > 10 && ds.MisraMainCText.Contains("arm_fir_q15"),
                 "Package I (DspDeepFrontierAndAnalogEngine): NE555, LM7805 Thermal, Boost/SCR IEEE 519, CMOS/TTL, PVT IC, Koopman+CBF, GUM, CISPR32 & CubeIDE");
@@ -1121,7 +1121,7 @@ namespace Enf.OcsFFT.Core
             CoupledMicrostripFilterResult bpf = RfDeepFrontierAndAnalogEngine.SynthesizeCoupledMicrostripFilter(2.45, 10.0, 4.4, 1.6);
             OfdmChannelEstResult ofdm = RfDeepFrontierAndAnalogEngine.RunOfdmChannelEstAndPolarCode(4);
             RisIsacResult ris = RfDeepFrontierAndAnalogEngine.OptimizeRisPhaseAndIsacWaveform(45.0, 128);
-            SelfTest.Check(tdr.GammaLoad > 0.0 && sup.ImageFrequencyGhz > 1.0 && fm.ThresholdCnrDb > 5.0
+            SelfTestHost.Check(tdr.GammaLoad > 0.0 && sup.ImageFrequencyGhz > 1.0 && fm.ThresholdCnrDb > 5.0
                 && lna.RollettK > 1.0 && bpf.Z0EvenOhms[0] > bpf.Z0OddOhms[0]
                 && ofdm.MmseEstMseDb[6] < ofdm.LsEstMseDb[6] && ris.CommsRateBpsHz[31] > ris.CommsRateBpsHz[0],
                 "Package J (RfDeepFrontierAndAnalogEngine): TDR Bounce, Superhet/Leeson, FM Threshold, Gonzalez LNA Circles, Coupled BPF, OFDM MMSE/Polar & 6G RIS/ISAC");
@@ -1132,7 +1132,7 @@ namespace Enf.OcsFFT.Core
             GraspAndStewartResult gr = RoboticsDeepFrontierAndAnalogEngine.SimulateRigidBodyGraspAndStewart(2.5);
             RgbdAprilTagResult rgbd = RoboticsDeepFrontierAndAnalogEngine.SimulateRgbdPointCloudAndAprilTag(1.25);
             WorkcellIsoSsmResult ssm = RoboticsDeepFrontierAndAnalogEngine.EvaluateWorkcellIsoSsmAndCycleTime(1.6);
-            SelfTest.Check(hpid.OvershootAntiWindupPct <= hpid.OvershootNoAwPct && he.EtherCatJitterUs[0] < he.CanOpenJitterUs[0]
+            SelfTestHost.Check(hpid.OvershootAntiWindupPct <= hpid.OvershootNoAwPct && he.EtherCatJitterUs[0] < he.CanOpenJitterUs[0]
                 && gr.ForceClosureValid && rgbd.FinalPoseErrMm < 5.0 && ssm.CycleEnergyJoules > 0.0,
                 "Package K (RoboticsDeepFrontierAndAnalogEngine): OpAmp Zener PID, AX=XB + EtherCAT, LCP Grasp + Stewart, RGB-D AprilTag & ISO/TS 15066 SSM");
 
@@ -1141,7 +1141,7 @@ namespace Enf.OcsFFT.Core
             byte[] wsFrame = OnlineCloudFederationEngine.BuildWebSocketTextFrame("{\"ok\":true}");
             CohortAnalyticsResult coh = OnlineCloudFederationEngine.EvaluateCohortAnalytics(24);
             string fullHtml = OnlineCloudFederationEngine.BuildFullOnlineLabWebHtml(18760);
-            SelfTest.Check(wsAccept == "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=" && wsFrame[0] == 0x81
+            SelfTestHost.Check(wsAccept == "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=" && wsFrame[0] == 0x81
                 && coh.AbetOutcomeAttainmentPct > 0.0 && fullHtml.Contains("WebSocket"),
                 "Package L (OnlineCloudFederationEngine): RFC 6455 WebSocket SHA-1 Handshake, Framing, ABET Cohort Analytics & 60fps Canvas Web Lab");
         }
@@ -1157,7 +1157,7 @@ namespace Enf.OcsFFT.Core
             ControlRouthAckermannResult routh = DspStandardClosureEngine.AnalyzeRouthLeadLagAndLqg(4.0);
             TimeFreqWvdEmdResult wvd = DspStandardClosureEngine.ComputeWvdAndEmd(5.0, 35.0);
             PanTompkinsHrvAndRtlResult ecg = DspStandardClosureEngine.RunPanTompkinsHrvAndVerilogRtl(72.0);
-            SelfTest.Check(Math.Abs(k12.NodeVoltageV - 2.05) < 0.05 && gate.SevenSegHex.Length > 0 && td.IsCausalAndStable
+            SelfTestHost.Check(Math.Abs(k12.NodeVoltageV - 2.05) < 0.05 && gate.SevenSegHex.Length > 0 && td.IsCausalAndStable
                 && eq.EquirippleMagDb.Length > 8 && elec.QPointVce > 0.0 && routh.RouthStable
                 && wvd.Imf1.Length > 16 && ecg.MeanHrBpm > 40.0 && ecg.VerilogRtlFir.Contains("module"),
                 "Package N (DspStandardClosureEngine): K-12 Breadboard, 74xx Logic, 3-Domain, Equiripple/Q1.15, Electronics 1-3, Routh/LQG, WVD/EMD, ECG & Verilog RTL");
@@ -1169,7 +1169,7 @@ namespace Enf.OcsFFT.Core
             LoadPullAndColpittsResult lp = RfStandardClosureEngine.ComputeLoadPullAndColpitts(0.32, -0.18);
             JakesWaterFillScFdmaResult mimo = RfStandardClosureEngine.SimulateJakesWaterFillingAndScFdma(15.0);
             ArrayCouplingAndHybridBfResult bf = RfStandardClosureEngine.SimulateMutualCouplingAndHybridBf(16);
-            SelfTest.Check(coax.Vswr > 1.5 && eye.NrzPsdDb.Length > 16 && cwg.CutoffTe11Ghz < cwg.CutoffTm01Ghz
+            SelfTestHost.Check(coax.Vswr > 1.5 && eye.NrzPsdDb.Length > 16 && cwg.CutoffTe11Ghz < cwg.CutoffTm01Ghz
                 && lp.LoadPullRe.Length > 8 && mimo.WaterFillCapacityBpsHz > 0.0
                 && bf.DolphChebyshevPatternDb.Length > 16 && bf.HybridOmpBfRate.Length > 4,
                 "Package O (RfStandardClosureEngine): Coax Standing Wave, Line Coding/ISI Eye, Circular WG/Skin Depth, Load-Pull/Colpitts, MIMO WF, SC-FDMA PAPR, Array Coupling & Hybrid OMP");
@@ -1180,7 +1180,7 @@ namespace Enf.OcsFFT.Core
             HBridgeBatteryAndAnalogSensResult hb = RoboticsStandardClosureEngine.SimulateHBridgeBatterySagAndSensors(0.35);
             HybridForcePositionResult hfc = RoboticsStandardClosureEngine.SimulateHybridForcePositionControl(25.0);
             Iso9283AndEffectiveMassResult iso = RoboticsStandardClosureEngine.EvaluateIso15066EffectiveMassAndIso9283(3.0);
-            SelfTest.Check(lf.CrossTrackRmseMm < 200.0 && mob.AckermannX.Length > 8 && hb.VbusNoBulkCap.Length > 8
+            SelfTestHost.Check(lf.CrossTrackRmseMm < 200.0 && mob.AckermannX.Length > 8 && hb.VbusNoBulkCap.Length > 8
                 && hfc.ForceRmseN < 25.0 && iso.EffectiveMassKg.Length > 4 && iso.Iso9283RepeatabilityRpMm >= 0.0,
                 "Package P (RoboticsStandardClosureEngine): 8-IR Line Follower, Ackermann/Mecanum/SLERP, H-Bridge Stall, Industrial Sensors, Hybrid Force/Pos & ISO 15066/9283");
 
@@ -1198,7 +1198,7 @@ namespace Enf.OcsFFT.Core
             pipe.Edges.Add(new Enf.OcsFFT.Core.Pipeline.PipelineEdge { SourceId = "afe", TargetId = "rf" });
             pipe.Edges.Add(new Enf.OcsFFT.Core.Pipeline.PipelineEdge { SourceId = "rf", TargetId = "rob" });
             var pipeOrder = pipe.TopologicalSort();
-            SelfTest.Check(abetVerify.Contains("HMAC=VALID") && fullPortal.Contains("RF Smith Chart") && pipeOrder.Count == 4,
+            SelfTestHost.Check(abetVerify.Contains("HMAC=VALID") && fullPortal.Contains("RF Smith Chart") && pipeOrder.Count == 4,
                 "Package Q (OnlineCloudFederation + Gateway + PipelineGraph): Bidirectional WebSocket Portal, ABET/GUM Notebook & Cross-Domain Pipeline");
         }
 
@@ -1220,7 +1220,7 @@ namespace Enf.OcsFFT.Core
             string rosFrame = OnlineLabSessionPlatform.BuildRosBridgePublishFrame("/joint_states", "std_msgs/Float64MultiArray", new[] { 0.1, 0.2 });
             string portalHtml = OnlineCloudFederationEngine.BuildFullOnlineLabWebHtml(18760);
             string ltiJson = OnlineLabGatewayEngine.BuildLtiAgsScoreJson(new OnlineLabPackage { StudentId = "stu_01", ScorePct = 95.0, Sha256Hash = "abc" });
-            SelfTest.Check(stuOk && l1.Granted && !l2.Granted && l2.QueuePosition >= 1 && rel
+            SelfTestHost.Check(stuOk && l1.Granted && !l2.Granted && l2.QueuePosition >= 1 && rel
                 && wsFrame.Contains("\"samples\":[") && rosFrame.Contains("\"op\":\"publish\"")
                 && portalHtml.Contains("renderRealData") && portalHtml.Contains("lastFrame.samples") && ltiJson.Contains("scoreGiven"),
                 "Phase S1 (OnlineLabSessionPlatform + Gateway): RBAC HMAC, Hardware Lease Queue, Real Telemetry Array WS, ROSBridge v2 & LTI 1.3 AGS");
@@ -1232,7 +1232,7 @@ namespace Enf.OcsFFT.Core
             MultirateWienerEegResult qmf = DspPhaseS2Engine.RunMultirateQmfAndWienerEeg(0.2);
             GspAndSystolicRtlResult gsp = DspPhaseS2Engine.RunGspAndBitTrueSystolicFir(8);
             DspAnalogEquivalentsS2Result anaDsp = DspPhaseS2Engine.RunDspAnalogEquivalentsS2(10000.0, 300.0);
-            SelfTest.Check(bb.LedLit && !bb.FuseBlown && pz.BiboStable && pz.GroupDelaySamples.Length == 128
+            SelfTestHost.Check(bb.LedLit && !bb.FuseBlown && pz.BiboStable && pz.GroupDelaySamples.Length == 128
                 && img2d.CompressionPsnrDb > 10.0 && qmf.QmfTotalMagDb.Length == 64
                 && gsp.VcdWaveform.Contains("$enddefinitions") && anaDsp.LorenzX.Length == 400 && anaDsp.TotalInputNoiseNvrthz > 5.0,
                 "Phase S2 [DSP]: Interactive Breadboard/DMM, Pole-Zero Z-Filter, 2D Sobel/DCT, PR-QMF/EEG, GSP/Systolic .vcd & Analog Lorenz/KHN");
@@ -1243,7 +1243,7 @@ namespace Enf.OcsFFT.Core
             TwoPortSoltMuChannelResult solt = RfPhaseS2Engine.RunTwoPortSoltMuAnd3gppTdl(3.5);
             RadarSarOtfsSemResult sar = RfPhaseS2Engine.RunSarOtfsSemAndCf32(150.0);
             RfAnalogEquivalentsS2Result anaRf = RfPhaseS2Engine.RunRfAnalogEquivalentsS2(24.0);
-            SelfTest.Check(amfm.CarsonBandwidthHz > 15000.0 && xfm.SectionImpedancesOhms.Length == 3
+            SelfTestHost.Check(amfm.CarsonBandwidthHz > 15000.0 && xfm.SectionImpedancesOhms.Length == 3
                 && solt.MuSource.Length == 48 && sar.SemPass && sar.Cf32ByteLength == 512 && anaRf.PinAgcIip3Dbm > 30.0,
                 "Phase S2 [RF]: AM/DSB/SSB/FM Carson, Binomial/Chebyshev + Costas, SOLT mu/mu' + 3GPP TDL, SAR/OTFS/.cf32/SEM & Pierce/PIN/Superhet");
 
@@ -1252,7 +1252,7 @@ namespace Enf.OcsFFT.Core
             StepperMicrostepAnd7DofIkResult ik7 = RoboticsPhaseS2Engine.RunStepperAnd7DofDlsIk(0.05);
             AmclLidarAndPoseGraphResult amcl = RoboticsPhaseS2Engine.RunAmclLidarAndPoseGraphSlam(72);
             QuadSe3SafetyAndAnalogTeleopResult quad = RoboticsPhaseS2Engine.RunQuadSe3IsoSafetyAndTeleop(45.0);
-            SelfTest.Check(arena.ArduinoInoCode.Contains("void loop") && ik7.JointAnglesDeg.Length == 7
+            SelfTestHost.Check(arena.ArduinoInoCode.Contains("void loop") && ik7.JointAnglesDeg.Length == 7
                 && amcl.LidarRangeM.Length == 72 && quad.Iso13849MttfdYears > 30.0 && quad.ScatteringPassivityMargin > 0.5,
                 "Phase S2 [Robotics]: Line Arena + Arduino .ino, IMU Allan, Stepper + 7-DOF DLS IK, AMCL SLAM, Quad SE(3), ISO 13849-1 & Teleop");
         }
@@ -1269,7 +1269,7 @@ namespace Enf.OcsFFT.Core
             OfflineDatasetPayload ecgDs = OfflineFirstLabPlatform.GetOfflineDataset(OfflineDatasetKind.EcgMitBih360Hz);
             OfflineDatasetPayload s2pDs = OfflineFirstLabPlatform.GetOfflineDataset(OfflineDatasetKind.TouchstoneS2pLna2Port);
             CurriculumGuideEntry guide = OfflineFirstLabPlatform.GetCurriculumGuide(CurriculumTierLevel.BachelorBSc, "DSP");
-            SelfTest.Check(snapOk && outItem.SubmissionId.StartsWith("OUT-") && flushed >= 1
+            SelfTestHost.Check(snapOk && outItem.SubmissionId.StartsWith("OUT-") && flushed >= 1
                 && ecgDs.ValuesY.Length == 360 && s2pDs.TextPayload.Contains("# GHZ S DB R 50") && guide.PersianGuide.Length > 20,
                 "Phase T1 (OfflineFirstLabPlatform): .ocsproj SHA-256 Snapshot, Outbox Queue, Offline Dataset Vault & Bilingual Guide");
 
@@ -1278,7 +1278,7 @@ namespace Enf.OcsFFT.Core
             PowerElectronicsIeee519Result pe = DspPhaseT2StandardEngine.AnalyzePowerElectronicsIeee519(15.0, 20.0);
             DigitalHazardAndVcdResult haz = DspPhaseT2StandardEngine.SimulateDigitalHazardAndVcd(5.0);
             ControlRootLocusAnalogDigitalResult ctrl = DspPhaseT2StandardEngine.RunControlRootLocusAnalogAndIeee1241(12.0, 20.0);
-            SelfTest.Check(mna.DmmLoadedVoltageV > 4.0 && mna.DmmLoadingErrorPct < 1.0 && pe.ThdPct >= 0.0
+            SelfTestHost.Check(mna.DmmLoadedVoltageV > 4.0 && mna.DmmLoadingErrorPct < 1.0 && pe.ThdPct >= 0.0
                 && haz.StaticHazardDetected && haz.Ieee1364Vcd.Contains("$enddefinitions") && ctrl.MaxInlLsb < 1.0,
                 "Phase T2 [DSP]: Free-Form MNA, IEEE 519 Harmonics, IEEE 1364 Hazard/.vcd, Root Locus + Analog/Digital PID & IEEE 1241");
 
@@ -1288,7 +1288,7 @@ namespace Enf.OcsFFT.Core
             EndToEndDigitalLinkResult link = RfPhaseT2StandardEngine.RunEndToEndDigitalCommsLink(14.0);
             OpticalFiberLinkResult opt = RfPhaseT2StandardEngine.AnalyzeOpticalFiberLink(40.0, 2.0, 10.0);
             RadarCfarSfdrLayoutResult rdr = RfPhaseT2StandardEngine.RunRadarCfarSfdrAndLayout(1e-4);
-            SelfTest.Check(sm.TrajectoryGammaRe.Length == 3 && link.EvmPct < 30.0 && opt.LinkViable && rdr.SfdrDb > 70.0 && rdr.KicadFootprintSnippet.Contains("fp_rect"),
+            SelfTestHost.Check(sm.TrajectoryGammaRe.Length == 3 && link.EvmPct < 30.0 && opt.LinkViable && rdr.SfdrDb > 70.0 && rdr.KicadFootprintSnippet.Contains("fp_rect"),
                 "Phase T2 [RF]: IEEE 287 Step Smith, IEEE 802.11 BER/EVM, ITU-T G.652 Fiber & IEEE 686 CFAR/SFDR/KiCad");
 
             // T2 Robotics: Live Arena, SLAM Costmap, IEC 61158 HART + Analog Tach Servo, ISO 9283/13849 Audit
@@ -1296,13 +1296,13 @@ namespace Enf.OcsFFT.Core
             SlamCostmapNavResult slam = RoboticsPhaseT2StandardEngine.RunSlamCostmapAndLidarNav(0.55);
             IndustrialHartAndAnalogServoResult hart = RoboticsPhaseT2StandardEngine.RunHart420MaAndAnalogServo(24.0, 15.0);
             Iso9283And13849AuditResult iso = RoboticsPhaseT2StandardEngine.RunIso9283And13849Audit(3.0);
-            SelfTest.Check(mob.Ir8Readings.Length == 8 && slam.MinObstacleMarginM > 0.2 && hart.LoopBudgetOhms >= 500.0 && iso.Iso9283RpMm > 0.0,
+            SelfTestHost.Check(mob.Ir8Readings.Length == 8 && slam.MinObstacleMarginM > 0.2 && hart.LoopBudgetOhms >= 500.0 && iso.Iso9283RpMm > 0.0,
                 "Phase T2 [Robotics]: Live 2D Arena, SLAM Costmap, IEC 61158 4-20mA HART, Analog Servo & ISO 9283/13849");
 
             // T3 Cross-Lab Signal Bus
-            Enf.OcsFFT.Core.Pipeline.CrossLabSignalBus.PublishDspSignal("SelfTest", 10000.0, ecgDs.ValuesY);
+            Enf.OcsFFT.Core.Pipeline.CrossLabSignalBus.PublishDspSignal("SelfTestHost", 10000.0, ecgDs.ValuesY);
             Enf.OcsFFT.Core.Pipeline.CrossLabBusSnapshot bus = Enf.OcsFFT.Core.Pipeline.CrossLabSignalBus.RunUnified3DomainPipeline(20.0);
-            SelfTest.Check(bus.RfDemodSamples.Length > 8 && bus.RoboticsTorqueNm.Length > 8 && bus.UnifiedReport.Contains("Cross-Lab Pipeline Bus"),
+            SelfTestHost.Check(bus.RfDemodSamples.Length > 8 && bus.RoboticsTorqueNm.Length > 8 && bus.UnifiedReport.Contains("Cross-Lab Pipeline Bus"),
                 "Phase T3 (CrossLabSignalBus): Live DSP -> AFE -> RF -> Robotics Unified Pipeline Bus");
         }
 
@@ -1336,7 +1336,7 @@ namespace Enf.OcsFFT.Core
                 string dxf = OfflineDiskAndFormatsEngine.ExportMicrostripPatchDxf(37.2, 29.4, 3.0);
                 string gcode = OfflineDiskAndFormatsEngine.ExportTrajectoryGCode(new[] { 10.0, 20.0 }, new[] { 5.0, 15.0 }, new[] { 2.0, 4.0 });
 
-                SelfTest.Check(diskOk && File.Exists(outFile) && diskFlushed >= 1
+                SelfTestHost.Check(diskOk && File.Exists(outFile) && diskFlushed >= 1
                     && edf.Samples.Length >= 4 && s2p.FreqGhz.Length == 1 && iq.I.Length == 2
                     && dxf.Contains("ENTITIES") && gcode.Contains("G21 G90 G17"),
                     "Phase U1 (OfflineDiskAndFormatsEngine): Disk .ocsproj/Outbox, .edf, .s2p, .cf32, .dxf & .gcode");
@@ -1351,7 +1351,7 @@ namespace Enf.OcsFFT.Core
             Image2dMoireFilterResult img = DspPhaseU2Engine.Run2dImageMoireNotchAndSsim(16);
             NyquistAndBacklashResult nyq = DspPhaseU2Engine.ComputeNyquistAndBacklash(4.0);
             AdcCalibrationIeee1241Result adc = DspPhaseU2Engine.RunIeee1241AdcDnlInlCalibration(15.0);
-            SelfTest.Check(buck.EfficiencyPct > 70.0 && img.PsnrAfterDb > img.PsnrBeforeDb && img.SsimAfter > 0.5
+            SelfTestHost.Check(buck.EfficiencyPct > 70.0 && img.PsnrAfterDb > img.PsnrBeforeDb && img.SsimAfter > 0.5
                 && nyq.GainMarginDb > 0.0 && adc.EnobAfter > adc.EnobBefore,
                 "Phase U2 [DSP]: DC-DC Buck/Boost, 2D-FFT Moire SSIM, Nyquist+Backlash N(X) & IEEE 1241 ADC LUT");
 
@@ -1359,7 +1359,7 @@ namespace Enf.OcsFFT.Core
             SuperhetTwoToneImd3Result sup = RfPhaseU2Engine.AnalyzeSuperhetSpursAndTwoToneImd3(2440.0, 140.0, -15.0);
             RealTextPhysicalLinkResult txt = RfPhaseU2Engine.TransmitRealTextOverPhysicalLink("IEEE-802.11", 18.0);
             RadarAmbiguityOsCfarResult rdr = RfPhaseU2Engine.ComputeRadarAmbiguitySurfaceAndOsCfar(100.0);
-            SelfTest.Check(sup.SfdrDb > 50.0 && txt.RecoveredText.Length > 4 && txt.EvmPct < 25.0
+            SelfTestHost.Check(sup.SfdrDb > 50.0 && txt.RecoveredText.Length > 4 && txt.EvmPct < 25.0
                 && rdr.AmbiguityMatrixDb.GetLength(0) > 8 && rdr.OsCfarDb.Length == rdr.EchoDb.Length,
                 "Phase U2 [RF]: Superhet IMD3/SFDR, 16-QAM Hamming(7,4) Text Link & 2D Ambiguity OS-CFAR");
 
@@ -1368,7 +1368,7 @@ namespace Enf.OcsFFT.Core
             InteractiveSlamSandboxResult slam = RoboticsPhaseU2Engine.StepInteractiveSlamSandbox(1.2, 2.0,
                 new[] { new WallSegment2D { X1 = 3.0, Y1 = 0.5, X2 = 3.0, Y2 = 3.2 } });
             FullAnalogTachInaServoResult srv = RoboticsPhaseU2Engine.SimulateFullAnalogServoVsDigital(20.0);
-            SelfTest.Check(urdf.JointCount == 6 && slam.RayEndX.Length == 72 && srv.AnalogOvershootPct < srv.DigitalOvershootPct,
+            SelfTestHost.Check(urdf.JointCount == 6 && slam.RayEndX.Length == 72 && srv.AnalogOvershootPct < srv.DigitalOvershootPct,
                 "Phase U2 [Robotics]: URDF XML Parser, Draw-Walls SLAM Sandbox & Full Analog Lead-Lag/Class-AB/Tach Servo");
         }
 
@@ -1379,7 +1379,7 @@ namespace Enf.OcsFFT.Core
             SpiceNonlinearResult spice = PhaseV1OfflineAndSpiceEngine.SimulateNonlinearSpice(SpiceCircuitTopology.FullWaveBridgeRectifier, 12.0, 470.0, 35.0);
             string html = PhaseV1OfflineAndSpiceEngine.BuildSelfContainedHtmlSvgReport("V1 Report", "IEEE Std 315", spice.Summary, spice.TimeMs, spice.VoutV, "t (ms)", "Vout (V)");
             string tex = PhaseV1OfflineAndSpiceEngine.ExportIeeeLatexTikzPlot("SPICE Bridge", "t (ms)", "Vout (V)", spice.TimeMs, spice.VoutV);
-            SelfTest.Check(vault.Length >= 10 && spice.NewtonIterationsTotal > 50 && spice.DcOperatingPointV > 5.0
+            SelfTestHost.Check(vault.Length >= 10 && spice.NewtonIterationsTotal > 50 && spice.DcOperatingPointV > 5.0
                 && html.Contains("<svg") && tex.Contains("\\begin{tikzpicture}"),
                 "Phase V1 (Offline+SPICE): Component Vault, Newton-Raphson MNA, HTML+SVG & LaTeX TikZ");
 
@@ -1391,7 +1391,7 @@ namespace Enf.OcsFFT.Core
             LmsSystemIdAndScBiquadResult sysId = DspPhaseV2Engine.RunLmsAdaptiveAndArxSystemId(0.25);
             BearingAndPowerQualityResult pq = DspPhaseV2Engine.RunIso10816BearingAndIec61000Pq(1800.0);
             PelgromMismatchResult pel = DspPhaseV2Engine.RunPelgromMismatchMonteCarlo(4.0, 5.0);
-            SelfTest.Check(pwr.Ne555FreqHz > 100.0 && conv.GibbsOvershootPct > 4.0 && amp.MidbandGainDb > 20.0
+            SelfTestHost.Check(pwr.Ne555FreqHz > 100.0 && conv.GibbsOvershootPct > 4.0 && amp.MidbandGainDb > 20.0
                 && fsm.SetupOrHoldViolation && fsm.Ieee1364Vcd.Contains("$enddefinitions") && sysId.ArxFitPct > 70.0
                 && pq.BpfoHz > 80.0 && pq.CbemaPass && pel.Yield3SigmaPct >= 90.0,
                 "Phase V2 [DSP]: 7805/NE555, Animated Conv+Fourier, CE-CC Temp Sweep, FSM VCD, NLMS/ARX, ISO 10816/IEC 61000 & Pelgrom MC");
@@ -1404,7 +1404,7 @@ namespace Enf.OcsFFT.Core
             CustomFdtdSParamResult fdtd = RfPhaseV2Engine.RunCustomGeometryFdtdToSParams(null, 4.4);
             ThzBeamSquintIsacResult thz = RfPhaseV2Engine.AnalyzeThzBeamSquintAndIsac(35.0, 15.0);
             RfPreComplianceGerberResult gbr = RfPhaseV2Engine.RunRfPreComplianceAndGerber(2.45);
-            SelfTest.Check(otdr.OtdrBackscatterDb.Length == 100 && fres.BrewsterAngleDeg > 55.0 && em.AxialRatioDb < 3.0
+            SelfTestHost.Check(otdr.OtdrBackscatterDb.Length == 100 && fres.BrewsterAngleDeg > 55.0 && em.AxialRatioDb < 3.0
                 && lna.MinStabilityK > 1.0 && fdtd.S21Db.Length == 32 && thz.SquintShiftDeg > 1.0
                 && gbr.GerberRs274x.Contains("%FSLAX36Y36*%"),
                 "Phase V3 [RF]: Audio Modem + OTDR, PCM/Fresnel, Waveguide Field, .s2p LNA, Custom FDTD, 6G THz Squint & Gerber RS-274X");
@@ -1417,7 +1417,7 @@ namespace Enf.OcsFFT.Core
             Rk4DisturbanceDynamicsResult rk4 = RoboticsPhaseV2Engine.StepRk4ArmWithDisturbance(18.0);
             LcpGraspAndWaveTeleopResult lcp = RoboticsPhaseV2Engine.SimulateLcpGraspAndWaveTeleop(0.45, 60.0);
             IsoSafetyZonesAndKrlResult krl = RoboticsPhaseV2Engine.ExportIndustrialKrlAndIsoZones(0.85);
-            SelfTest.Check(br.TrackingErrorMm < 500.0 && hb.X4EdgeCount > 10 && dynUrdf.Joints.Length == 6
+            SelfTestHost.Check(br.TrackingErrorMm < 500.0 && hb.X4EdgeCount > 10 && dynUrdf.Joints.Length == 6
                 && astar.PathFound && astar.PathX.Length > 4 && rk4.MaxRecoveryErrDeg > 0.0
                 && lcp.ForceClosureStable && lcp.PassivityPreserved && krl.KukaKrlProgram.Contains("DEF OCSFFT_WORKCELL"),
                 "Phase V4 [Robotics]: Analog Braitenberg, H-Bridge X4, Dynamic URDF, Real A* SLAM, RK4 Wrench, LCP/Wave & KRL/G02-G03");
@@ -1447,7 +1447,7 @@ namespace Enf.OcsFFT.Core
             AnalogComponentSpec[] extVault = PhaseW1OfflineAndBatchEngine.GetExtendedOfflineComponentVault();
             ExtendedOfflineAsset pqAsset = PhaseW1OfflineAndBatchEngine.GetBundledAsset("PQ3PHASE");
             BilingualLabGuide faGuide = PhaseW1OfflineAndBatchEngine.GetBilingualGuide("DSP");
-            SelfTest.Check(bOk && batch.ValidSignatures == 2 && Math.Abs(batch.MeanScorePct - 85.0) < 0.01
+            SelfTestHost.Check(bOk && batch.ValidSignatures == 2 && Math.Abs(batch.MeanScorePct - 85.0) < 0.01
                 && batch.HtmlReport.Contains("<svg") && extVault.Length >= 15 && pqAsset.SeriesA.Length == 256
                 && faGuide.PersianText.Length > 20,
                 "Phase W1 (Offline-First & Batch Grader): Full .ocsproj v2 SHA-256, .ocslab Batch Grader, Extended Vault & Bilingual Guides");
@@ -1460,7 +1460,7 @@ namespace Enf.OcsFFT.Core
             JpegAndMdctResult jpg = DspPhaseW2Engine.RunJpeg2dCompressionAndMdctAudio(75.0);
             Acoustic2dAndSstResult ac2d = DspPhaseW2Engine.Run2dAcousticGccPhatAndSst(1.8, 3.2);
             Iec61000AndBitTrueResult pq = DspPhaseW2Engine.RunIec61000ClassAPqAndBitTrueGum(12.0, 16);
-            SelfTest.Check(mna.ProbeMeasuredV > 1.5 && mna.DmmLoadingErrorPct < 1.0 && fsm.VerilogRtl.Contains("module fsm_seq_detector")
+            SelfTestHost.Check(mna.ProbeMeasuredV > 1.5 && mna.DmmLoadingErrorPct < 1.0 && fsm.VerilogRtl.Contains("module fsm_seq_detector")
                 && fsm.Ieee1364Vcd.Contains("$enddefinitions") && dtft.ReconstructionSnrDb > 18.0 && blk.SteadyStateError < 0.1
                 && jpg.PsnrAtSelectedQ > 25.0 && ac2d.LocalizationErrorM < 0.35 && pq.Iec61000Pass && pq.MaxUlpError <= 2,
                 "Phase W2 [DSP]: Free Breadboard MNA, K-Map/FSM Verilog, DTFT/Sinc, Block Diagram, JPEG/MDCT, 2D GCC-PHAT & IEC 61000-4-30");
@@ -1471,7 +1471,7 @@ namespace Enf.OcsFFT.Core
             PcbAndPracticalAntennaResult pcb = RfPhaseW3Engine.DesignPcbTxLineAndPracticalAntennas(10.0, 50.0, 3.66);
             MultiStageCascadeSpurResult casc = RfPhaseW3Engine.AnalyzeMultiStageRfCascadeAndSpurs(2440.0, 2300.0, 18.0);
             GmpDpdSarStapSdrResult gmp = RfPhaseW3Engine.RunGmpDpdSarStapAndSdrCf32(10.0, 25.0);
-            SelfTest.Check(vna.CalS11Db.Length == 4 && trx.CostasPhaseErrDeg < 5.0 && pcb.WidthMm > 0.2 && pcb.DishGainDbi > 25.0 && pcb.IcnirpSafe
+            SelfTestHost.Check(vna.CalS11Db.Length == 4 && trx.CostasPhaseErrDeg < 5.0 && pcb.WidthMm > 0.2 && pcb.DishGainDbi > 25.0 && pcb.IcnirpSafe
                 && casc.TotalSfdrDb > 50.0 && casc.SpurFreqMhz.Length == 16 && gmp.GmpAcprImproveDb > 20.0
                 && gmp.SarBackprojDb.GetLength(0) == 24 && gmp.TwoLayerGerberTopBottomDrill.Contains("TOP_COPPER"),
                 "Phase W3 [RF]: Touchstone VNA OSL/SOLT, Telecom I/II Gardner/Costas, 40GHz PCB/Dish/SAR, Cascade/Spurs & GMP/SAR/STAP/.cf32/Gerber");
@@ -1482,7 +1482,7 @@ namespace Enf.OcsFFT.Core
             DynamicDStarMultiRobotResult dstar = RoboticsPhaseW4Engine.RunDynamicNavigationAndDStarLite(2.3, 1.9);
             RobotVisionLabResult vis = RoboticsPhaseW4Engine.RunRobotVisionZhangStereoAndPbvs(800.0, 120.0);
             IndustrialTcpWorkcellResult tcp = RoboticsPhaseW4Engine.RunIndustrialTcpCalibAndWorkcellAudit(0.45, false);
-            SelfTest.Check(rne6.RmseDeg < 1.5 && rne6.DiagonalInertiaM.Length == 6 && mech.GrashofClass.Contains("Crank-Rocker")
+            SelfTestHost.Check(rne6.RmseDeg < 1.5 && rne6.DiagonalInertiaM.Length == 6 && mech.GrashofClass.Contains("Crank-Rocker")
                 && dstar.ReplanSucceeded && dstar.FinalFormationErrM < 0.25 && vis.ReprojectionRmsePx < 1.0 && vis.IbvsPixelErrPx[39] < 2.0
                 && tcp.WorkcellIsoPass && tcp.SafetyRelayDualChannelHealthy && tcp.GCodeAndKrlProgram.Contains("TOOL_DATA"),
                 "Phase W4 [Robotics]: 6-DOF RNE Computed Torque, 4-Bar+S-Curve, D* Lite+Multi-Robot, Zhang/PBVS Vision & 4-Pt TCP/ISO 13849 PLd");
@@ -1500,7 +1500,7 @@ namespace Enf.OcsFFT.Core
             LabRunRecord r2 = PhaseX1OfflineVaultAndNotebookEngine.RecordRun("DSP", "MNA", "IEEE 141", 4.8, 1.5, "B");
             LabRunComparisonResult diff = PhaseX1OfflineVaultAndNotebookEngine.CompareRuns(r1, r2);
             CourseCurriculumNode[] tree = PhaseX1OfflineVaultAndNotebookEngine.GetAcademicCourseTree();
-            SelfTest.Check(spiceLib.Length >= 9 && edfHdr.Contains("EDF+C") && s4p.Contains("GHz S MA R 50")
+            SelfTestHost.Check(spiceLib.Length >= 9 && edfHdr.Contains("EDF+C") && s4p.Contains("GHz S MA R 50")
                 && examValid && Math.Abs(diff.DeltaPrimary - (-0.2)) < 1e-6 && tree.Length >= 10,
                 "Phase X1 (Offline-First Vault & Course Tree): JEDEC/SPICE Lib, EDF+, .s4p, HMAC Exam, Run Diff & Curriculum");
 
@@ -1513,7 +1513,7 @@ namespace Enf.OcsFFT.Core
             FixedPointCycleAuditResult fp = DspPhaseX2Engine.RunCycleAccurateFixedPointAudit(1.15);
             ThreePhasePqAndEdfResult pq3 = DspPhaseX2Engine.RunEdfBciAndPowerQuality(2.5, 0.15);
             AnalogTwinX2Result sc = DspPhaseX2Engine.RunAnalogTwinX2(1000.0, 50000.0, 3.3);
-            SelfTest.Check(mnaStep.VThevenin > 6.0 && alu.AluResult4Bit == 13 && alu.VerilogModule.Contains("ocsfft_alu_seg7")
+            SelfTestHost.Check(mnaStep.VThevenin > 6.0 && alu.AluResult4Bit == 13 && alu.VerilogModule.Contains("ocsfft_alu_seg7")
                 && thm.ParsevalRelError < 1e-9 && thm.BiboStableOk && qmf.ReconstructionSnrDb > 18.0
                 && sst.SstRenyiEntropy <= sst.StftRenyiEntropy + 0.5 && fp.MisraCStm32Snippet.Contains("__SSAT")
                 && pq3.PositiveSeqV > 180.0 && sc.DualSlopeMeasuredV > 3.2 && sc.ThermalNoiseRmsUv > 0.0,
@@ -1527,7 +1527,7 @@ namespace Enf.OcsFFT.Core
             RadarMicroDopplerOtfsResult rad = RfPhaseX3Engine.RunRadarMicroDopplerAndOtfs(1800.0, 24.0);
             CisprEmcPreComplianceResult emc = RfPhaseX3Engine.RunCisprEmcPreCompliance(150.0, 4.0);
             RfAnalogTwinX3Result rfAna = RfPhaseX3Engine.RunRfAnalogTwinX3(900.0, 970.0, 25.0);
-            SelfTest.Check(slot.Vswr > 1.8 && Math.Abs(slot.RecoveredZl.Real - 100.0) < 5.0 && tims.EvmPct < 25.0
+            SelfTestHost.Check(slot.Vswr > 1.8 && Math.Abs(slot.RecoveredZl.Real - 100.0) < 5.0 && tims.EvmPct < 25.0
                 && dxf.DxfText.Contains("ENTITIES") && itu.MinFresnelClearancePct > 40.0 && rad.OtfsBer[5] < rad.OfdmBer[5]
                 && emc.FreqMhz.Length == 80 && rfAna.ApparentSwrWithFiniteDirectivity > rfAna.TrueSwr,
                 "Phase X3 [RF IEEE/ITU/CISPR]: Slotted Line, TIMS TP1..8, DXF Coupler, ITU-R P.530/NLSE, Micro-Doppler/OTFS, CISPR 32 & Analog Twin");
@@ -1539,7 +1539,7 @@ namespace Enf.OcsFFT.Core
             SwarmAndBeginnerSensorsResult swm = RoboticsPhaseX4Engine.RunSwarmOrCaAndBeginnerSensors(120.0, 450.0);
             WorkcellAndIso9283Result iso = RoboticsPhaseX4Engine.RunIndustrialWorkcellAndIso9283Audit(75.0, 800.0);
             RoboticsAnalogTwinX4Result robAna = RoboticsPhaseX4Engine.RunRoboticsAnalogTwinX4(18.0, 50.0);
-            SelfTest.Check(ik8.BranchValid[0] && ik8.BranchValid[7] && ik8.ConditionNumber > 1.0 && mechX4.SliderPosMm.Length == 72
+            SelfTestHost.Check(ik8.BranchValid[0] && ik8.BranchValid[7] && ik8.ConditionNumber > 1.0 && mechX4.SliderPosMm.Length == 72
                 && comp.RestoringForceN[0] < 0.0 && swm.MinInterRobotDistM > 0.5 && swm.Quadrature4XCounts == 4096
                 && iso.Iso9283RepeatabilityMm > 0.0 && iso.Iso9283RepeatabilityMm < 0.25 && iso.MultiVendorProgram.Contains("movel")
                 && robAna.AnalogServoPos[99] > 0.8 && robAna.LvdtDemodMvPerMm > 200.0,
@@ -1556,7 +1556,7 @@ namespace Enf.OcsFFT.Core
             FpgaVcdAndResourceResult fpga = DspPhaseY1SubLabsEngine.RunFpgaVcdAndResourceAuditY1(21, 1024);
             Ieee1241AdcAuditResult adc = DspPhaseY1SubLabsEngine.RunIeee1241AdcHistogramAndCoherentY1(8, 10000.0, 8.0);
             SpeechLpcAndSpeakerBoxResult spk = DspPhaseY1SubLabsEngine.RunSpeechLpcFormantAndSpeakerBoxY1(135.0, 22.0);
-            SelfTest.Check(Math.Abs(passive.RY1 - 400.0) < 1e-6 && passive.SelfResonantFreqHz > 5.0e5
+            SelfTestHost.Check(Math.Abs(passive.RY1 - 400.0) < 1e-6 && passive.SelfResonantFreqHz > 5.0e5
                 && qpt.MillerLowPoleHz > 0.0 && qpt.MillerHighPoleHz > qpt.MillerLowPoleHz
                 && ctrl.PhaseMarginDeg > -180.0 && flt.E96R1Ohms > 100.0 && fpga.AxiVcdText.Contains("aclk")
                 && adc.EnobBits > 5.5 && spk.Formant1Hz > 200.0 && spk.PortTuneFbHz > 20.0,
@@ -1569,7 +1569,7 @@ namespace Enf.OcsFFT.Core
             LineCodeAndAnalogDemodResult lc = RfPhaseY2SubLabsEngine.RunLineCodesAndAnalogDemodY2(0.5, 3.0);
             BeamSquintAndCouplingResult sq = RfPhaseY2SubLabsEngine.AnalyzeBeamSquintAndMutualCouplingY2(10.0, 30.0);
             IsacAndOsCfarResult isac = RfPhaseY2SubLabsEngine.AnalyzeIsacWaveguideFieldsAndEmcY2(40.0, 15.0);
-            SelfTest.Check(ms.IdealS11Db.Length > 20 && ms.Bandwidth2to1Ghz > 0.1
+            SelfTestHost.Check(ms.IdealS11Db.Length > 20 && ms.Bandwidth2to1Ghz > 0.1
                 && lna.StabilityMu > 0.0 && lna.TdrStepVolts.Length > 10
                 && sat.RainAttenDb.Length > 5 && sat.BiasCurrentMa > 0.0
                 && lc.ImageRejectionDb > 15.0 && sq.PhaseShifterSquintDeg.Length == sq.TtdTrueSteerDeg.Length
@@ -1580,7 +1580,7 @@ namespace Enf.OcsFFT.Core
             PhaseX1OfflineVaultAndNotebookEngine.RecordRun("Y3Test", "RunA", "IEEE 141", 10.0, 20.0, "A");
             PhaseX1OfflineVaultAndNotebookEngine.RecordRun("Y3Test", "RunB", "IEEE 141", 12.5, 18.0, "B");
             string diff = PhaseX1OfflineVaultAndNotebookEngine.CompareLastTwoRuns("Y3Test");
-            SelfTest.Check(diff.Contains("ΔM1") || diff.Contains("Diff"),
+            SelfTestHost.Check(diff.Contains("ΔM1") || diff.Contains("Diff"),
                 "Phase Y3 [Bench Tools]: LabNotebookStore CompareLastTwoRuns produces run history diff");
         }
 
@@ -1593,7 +1593,7 @@ namespace Enf.OcsFFT.Core
             DigitalSiProtocolAndTiAdcResult si = DspPhaseZ1ResearchEngine.RunDigitalSiProtocolAndTiAdcZ1(2.0, 35.0);
             SosQuantAndSignalsRocResult sq = DspPhaseZ1ResearchEngine.RunSosQuantAndSignalsTheoremsZ1(8, 0.85);
             BiomedDrLAndBearingOrderResult bio = DspPhaseZ1ResearchEngine.RunBiomedDrlAndBearingOrderZ1(1800.0, 10.0);
-            SelfTest.Check(tr.MutualInductanceMh > 1.7 && tr.SpiceNetlistCir.Contains(".AC DEC")
+            SelfTestHost.Check(tr.MutualInductanceMh > 1.7 && tr.SpiceNetlistCir.Contains(".AC DEC")
                 && sv.DiffPairCmrrDb > 75.0 && sv.PhaseAVolts.Length == 120 && sv.SpiceLibSnippet.Contains(".MODEL")
                 && nl.SmithPredStep.Length == 160 && nl.PhaseX.Length == 160
                 && si.DecodedProtocolFrame.Contains("0x5A") && si.TiAdcCalDb.Length == 64
@@ -1607,7 +1607,7 @@ namespace Enf.OcsFFT.Core
             PropagationLeoFecAndSuperhetResult pr = RfPhaseZ2ResearchEngine.RunPropagationLeoFecAndSuperhetZ2(2.4, 550.0);
             AntennaRadomeMimoAndFfeResult ant = RfPhaseZ2ResearchEngine.RunAntennaRadomeMimoAndFfeZ2(0, 10.0, 3.5);
             SarRcmcTrackEwAndRadiatedEmcResult sar = RfPhaseZ2ResearchEngine.RunSarTrackEwAndRadiatedEmcZ2(150.0, -8.0);
-            SelfTest.Check(ds.BodeFanoMaxBwGhz > 0.05 && ds.SubstrateSummary.Contains("RO4003C")
+            SelfTestHost.Check(ds.BodeFanoMaxBwGhz > 0.05 && ds.SubstrateSummary.Contains("RO4003C")
                 && lna.DohertyEfficiencyPct[28] > lna.ClassABEfficiencyPct[28] && lna.OfflineS2pSnippet.Contains("BFP740")
                 && pr.Ldpc5gBer[20] < pr.ViterbiBer[20] && Math.Abs(pr.LeoDopplerKhz[0]) > 10.0
                 && ant.FarFieldBoundaryM > 0.1 && ant.FfePatternExport.Contains("FEKO .ffe")
@@ -1619,7 +1619,7 @@ namespace Enf.OcsFFT.Core
             string errFault = PhaseZ3OfflineBenchAndScpiEngine.ExecuteOfflineScpiCommand(":SYST:ERR?", 3.3, 1000.0, true);
             ArbStandardPulseResult esd = PhaseZ3OfflineBenchAndScpiEngine.GenerateStandardArbWaveform(0, 256, 100000.0);
             string audit = PhaseZ3OfflineBenchAndScpiEngine.RunBenchStandardAudit("EyeJitter", true, false, 2.0, 0.9);
-            SelfTest.Check(idn.Contains("IEEE488.2-SCPI99") && errFault.Contains("201")
+            SelfTestHost.Check(idn.Contains("IEEE488.2-SCPI99") && errFault.Contains("201")
                 && esd.WaveformVolts.Length == 256 && audit.Contains("Offline Physics Twin"),
                 "Phase Z3 [Bench & SCPI IEEE 488.2]: Virtual SCPI Responder, IEC 61000-4-2 ESD Arb & Bench Twin/Fault Audit");
         }
@@ -1632,7 +1632,7 @@ namespace Enf.OcsFFT.Core
             ConvStepperAndRocResult conv = DspPhaseAA1FrontierEngine.RunConvolutionStepperAndRocAa1(0.65, true, 0.72);
             FpgaCsdGrayFifoResult fpga = DspPhaseAA1FrontierEngine.RunFpgaCsdGrayFifoAndBitGrowthAa1(32, 16);
             Ieee10InteractiveBenchResult i10 = DspPhaseAA1FrontierEngine.RunIeee10InteractiveBenchAa1(0, 1.5, 25.0);
-            SelfTest.Check(ldo.LdoPsrrDb.Length > 10 && ldo.FocTorqueNm > 0.0 && ldo.Ieee1159EventClass.Contains("IEEE 1159")
+            SelfTestHost.Check(ldo.LdoPsrrDb.Length > 10 && ldo.FocTorqueNm > 0.0 && ldo.Ieee1159EventClass.Contains("IEEE 1159")
                 && ukf.UkfRmse >= 0.0 && ukf.IcaSeparationSirDb > 3.0
                 && conv.IsBiboStable && conv.ConvOutputCurve.Length == conv.TimeAxis.Length
                 && fpga.LutSavingPct > 0.0 && fpga.SafeBusWidthBits >= 16
@@ -1645,7 +1645,7 @@ namespace Enf.OcsFFT.Core
             GnssSpecAnAndRayTraceResult gnss = RfPhaseAA2FrontierEngine.RunGnssGoldCodeAndSpectrumAnalyzerAa2(7, 1.2, 30.0);
             UpaUvPolarizationAndCavityResult upa = RfPhaseAA2FrontierEngine.RunUpaUvGratingPolarizationAndCavityAa2(0.75, 25.0, 2.2, 2.2);
             RadarCrtStap2dAndCispr17Result stap = RfPhaseAA2FrontierEngine.RunRadar2dSarStapCrtAndCispr17Aa2(10.5, 13.0, 4.7, 4.7);
-            SelfTest.Check(klop.KlopfensteinGammaDb.Length == klop.NormFreqBetaL.Length && klop.StudentScorePct >= 0.0
+            SelfTestHost.Check(klop.KlopfensteinGammaDb.Length == klop.NormFreqBetaL.Length && klop.StudentScorePct >= 0.0
                 && mason.ClassFEfficiencyPct > 65.0 && mason.RollettKWithVia.Length == mason.FreqGhz.Length
                 && gnss.PeakCorrSnrDb > 12.0 && gnss.EyeDensityHeatmap.GetLength(0) == 32
                 && upa.CavityResonantFreqGhz > 1.0 && upa.CavityUnloadedQ > 100.0
@@ -1654,7 +1654,7 @@ namespace Enf.OcsFFT.Core
 
             // AA3 Standalone Bench Standards & Offline Exam Package
             OfflineExamPackage pkg = PhaseX1OfflineVaultAndNotebookEngine.CreateSignedExamPackage("AA3-TEST", "DSP/RF", "IEEE Std 1241", 104, 11.5, "k");
-            SelfTest.Check(PhaseX1OfflineVaultAndNotebookEngine.VerifyExamPackage(pkg, "k"),
+            SelfTestHost.Check(PhaseX1OfflineVaultAndNotebookEngine.VerifyExamPackage(pkg, "k"),
                 "Phase AA3 [Bench & Offline Exam]: Signed HMAC-SHA256 Offline Exam Package + 14 Bench Twin/Fault Handlers");
         }
 
@@ -1666,7 +1666,7 @@ namespace Enf.OcsFFT.Core
             Ieee1241FullHistAndEmDAb2Result hist = DspPhaseAB2StandardEngine.RunIeee1241FullHistAndEmDAb2(8, 16384, 0.10);
             AdaptiveArrayAndEdgeAb2Result adp = DspPhaseAB2StandardEngine.RunAdaptiveArrayAndEdgeAb2(0.04, 24);
             AudioBiomedAndFpgaAb2Result abf = DspPhaseAB2StandardEngine.RunAudioBiomedAndFpgaAb2(74.0, true);
-            SelfTest.Check(sig.GibbsOvershootPct > 6.0 && sig.ParsevalEnergyErrorPct < 5.0
+            SelfTestHost.Check(sig.GibbsOvershootPct > 6.0 && sig.ParsevalEnergyErrorPct < 5.0
                 && flt.SosLimitCycleRms < flt.DirectFormLimitCycleRms
                 && hist.DnlLsb.Length == 256 && Math.Abs(hist.EstimatedTdoaMs - 1.75) < 0.25
                 && adp.RlsMseDb[40] < adp.LmsMseDb[40]
@@ -1679,7 +1679,7 @@ namespace Enf.OcsFFT.Core
             DigitalLogicBusAndProbeAb3Result dig = AnalogDigitalPhaseAB3Engine.RunDigitalLogicBusAndProbeAb3(true, 1.25);
             ControlLeadLagAndKurtogramAb3Result ctl = AnalogDigitalPhaseAB3Engine.RunControlLeadLagAndKurtogramAb3(0.35, 1650.0);
             string tier = AnalogDigitalPhaseAB3Engine.BuildOfflineTieredCurriculumSummary("M.Sc.");
-            SelfTest.Check(ic.QPointVceV > 5.0 && ic.PelgromSigmaVthMv > 0.1
+            SelfTestHost.Check(ic.QPointVceV > 5.0 && ic.PelgromSigmaVthMv > 0.1
                 && pwr.IsCcmMode && pwr.Ieee519ThdPct > 0.0
                 && dig.CanEyeHeightV < 1.2 && dig.ProbeStatus.Contains("OVER")
                 && ctl.PhaseMarginDeg > 45.0 && tier.Contains("IEEE 1241"),
@@ -1693,7 +1693,7 @@ namespace Enf.OcsFFT.Core
             WaveletDenoiseAndMatchedAc2Result dwt = DspPhaseAC2Engine.RunWaveletDenoiseAndMatchedAc2(0.35, 18.0);
             DualDiracJitterAndCycloAc2Result jit = DspPhaseAC2Engine.RunDualDiracJitterAndCycloAc2(2.8, 16.5, 10.0);
             SpeechHrtfEmgAndSystolicAc2Result sp = DspPhaseAC2Engine.RunSpeechHrtfEmgAndSystolicAc2(142.0, 35.0, 16);
-            SelfTest.Check(ovl.BlockMaxError < 1e-6 && ovl.RadonPeakAngleDeg > 20.0
+            SelfTestHost.Check(ovl.BlockMaxError < 1e-6 && ovl.RadonPeakAngleDeg > 20.0
                 && dwt.SnrAfterDwtDb > dwt.SnrBeforeDb && dwt.MatchedSnrGainDb > 3.0
                 && jit.TjAt1e12Ps > jit.DjDualDiracPs && jit.SarInlAfterCalLsb < jit.SarInlBeforeLsb
                 && sp.PitchYinHz > 80.0 && sp.SystolicFmaxMhz > 150.0 && sp.VerilogMemHex.Contains("@00"),
@@ -1702,7 +1702,7 @@ namespace Enf.OcsFFT.Core
             // AC2 RF/Telecom Core Engine
             Enf.OcsFFT.Core.Rf.Ofdm3gppChannelAndPaprAc2Result ofdm = Enf.OcsFFT.Core.Rf.RfPhaseAC2Engine.RunOfdm3gppChannelAndPaprAc2(64, 0.08, 18);
             Enf.OcsFFT.Core.Rf.MassiveMimoNomaAndAnalogPllAc2Result mimo = Enf.OcsFFT.Core.Rf.RfPhaseAC2Engine.RunMassiveMimoNomaAndAnalogPllAc2(64, 4.5);
-            SelfTest.Check(ofdm.PaprReductionDb > 1.0 && ofdm.ChannelMseLmmseDb < 0.0
+            SelfTestHost.Check(ofdm.PaprReductionDb > 1.0 && ofdm.ChannelMseLmmseDb < 0.0
                 && mimo.MmseSumRateBpsHz[5] > mimo.MrtSumRateBpsHz[5] && mimo.WeaverImageRejectionDb > 25.0 && mimo.NomaSicGainPct > 10.0,
                 "Phase AC2 [RF/Telecom Engine]: 802.11ax/3GPP TDL-A LMMSE, SLM PAPR CCDF, Costas, 64-Ant MMSE/ZF/MRT, NOMA SIC & Analog PLL/Weaver IRR");
 
@@ -1711,7 +1711,7 @@ namespace Enf.OcsFFT.Core
             MotorTestsBatteryAndBusAc3Result bus = AnalogDigitalPhaseAC3Engine.RunMotorTestsBatteryAndBusAc3(400.0, 3.2, true);
             string ocsproj = AnalogDigitalPhaseAC3Engine.ExportOfflineUnifiedProjectOcsproj("TestProj", "R1 n1 0 1k", "B.Sc.", bus.Summary);
             string html = AnalogDigitalPhaseAC3Engine.BuildIeeeAbetHtmlReport("TestReport", "B.Sc.", noise.Summary, "R1 n1 0 1k");
-            SelfTest.Check(noise.ThermalFloorNvSqrtHz > 2.0 && noise.CompensatedPhaseMarginDeg > 50.0
+            SelfTestHost.Check(noise.ThermalFloorNvSqrtHz > 2.0 && noise.CompensatedPhaseMarginDeg > 50.0
                 && bus.BreakdownTorqueNm > 10.0 && bus.I2c10kRiseNs > 1000.0 && bus.UartBaudErrorPct > 2.5
                 && ocsproj.Contains("ENF-OCSPROJ-1.0") && html.Contains("ABET"),
                 "Phase AC3 [Analog/Power/Bus/Project]: Noise/Type-III FRA, IEEE 112 Motor, 2-RC Battery, I2C/UART Phy & Offline .ocsproj + IEEE/ABET HTML");
@@ -1725,7 +1725,7 @@ namespace Enf.OcsFFT.Core
             MultiRateCeemdanAnd2dAd1Result qmf = DspPhaseAD1DeepEngine.RunMultiRateQmfCeemdanAnd2dAd1(48000.0, 30.0, 5.0);
             RtlSimAndDataConvertersAd1Result rtl = DspPhaseAD1DeepEngine.RunRtlVerilogSimAndDataConvertersAd1(125.0, 15.0, 28.0);
             SpeechCodecKlippelAndIcaAd1Result spk = DspPhaseAD1DeepEngine.RunSpeechCodecsFastIcaHrvAd1(142.0, 4.5);
-            SelfTest.Check(pwr.PfcPowerFactor > 0.90 && pwr.SwitchingLossWatts > 1.0 && pwr.WienFreqHz > 1000.0
+            SelfTestHost.Check(pwr.PfcPowerFactor > 0.90 && pwr.SwitchingLossWatts > 1.0 && pwr.WienFreqHz > 1000.0
                 && ctl.IsRouthStable && ctl.HInfGammaMargin > 1.0 && ctl.RouthTableText.Contains("s^3")
                 && qmf.PolyphaseMacsPerSec < qmf.DirectMacsPerSec && qmf.OrderSpectrumDb.Length == 100
                 && rtl.MaxClockMhz > 100.0 && rtl.TiAdcSpurReductionDb > 20.0 && rtl.GeneratedVcdSnippet.Contains("$timescale")
@@ -1737,7 +1737,7 @@ namespace Enf.OcsFFT.Core
             Enf.OcsFFT.Core.Rf.Vna4PortMixedModeAndLoadPullAd2Result vna = Enf.OcsFFT.Core.Rf.RfPhaseAD2DeepEngine.RunVna4PortMixedModeAndLoadPullAd2(28.0, 1.2);
             Enf.OcsFFT.Core.Rf.Wireless5gNrOpticalAndSpurAd2Result nr = Enf.OcsFFT.Core.Rf.RfPhaseAD2DeepEngine.RunWireless5gNrOpticalAndSpurAd2(480.0, 40.0);
             Enf.OcsFFT.Core.Rf.MomAntennas77GHzRadarAndEmcAd2Result emc = Enf.OcsFFT.Core.Rf.RfPhaseAD2DeepEngine.RunMomAntennas77GHzRadarAndEmcAd2(2.0, 1.5);
-            SelfTest.Check(pcb.ZDiffOhms > 40.0 && pcb.SmdSelfResonantGhz > 0.3 && pcb.NearEndCrosstalkDb < 0.0
+            SelfTestHost.Check(pcb.ZDiffOhms > 40.0 && pcb.SmdSelfResonantGhz > 0.3 && pcb.NearEndCrosstalkDb < 0.0
                 && vna.ChannelOperatingMarginDb > 2.0 && vna.KurokawaNegResOhms < 0.0 && vna.MaxPaePct > 60.0
                 && nr.OpticalOsnrDb > 20.0 && nr.OtfsDopplerGainDb > 2.5
                 && emc.Radar77GHzRangeResCm < 10.0 && emc.ShieldingEffectivenessDb > 50.0,
@@ -1748,7 +1748,7 @@ namespace Enf.OcsFFT.Core
             Enf.OcsFFT.Core.Robotics.SensorsVisionEskfSafetyAd3Result vis = Enf.OcsFFT.Core.Robotics.RoboticsPhaseAD3DeepEngine.RunSensorsZhangVisionIbvsEskfSafetyAd3(0.8, 0.85, 250.0);
             Enf.OcsFFT.Core.Robotics.NavSlamQuadAndSwarmAd3Result nav = Enf.OcsFFT.Core.Robotics.RoboticsPhaseAD3DeepEngine.RunHybridAStarMppiGraphSlamQuadSwarmAd3(4.5, 0.75);
             Enf.OcsFFT.Core.Robotics.AdaptiveImpedanceIso9283AndCodegenAd3Result iso = Enf.OcsFFT.Core.Robotics.RoboticsPhaseAD3DeepEngine.RunSlotineLiImpedanceIso9283AndCodegenAd3(4.2, 0.35, 380.0);
-            SelfTest.Check(mech.IsGrashofCrankRocker && mech.StewartConditionNumber > 1.0 && mech.LcpForceClosureMargin > 0.5
+            SelfTestHost.Check(mech.IsGrashofCrankRocker && mech.StewartConditionNumber > 1.0 && mech.LcpForceClosureMargin > 0.5
                 && vis.ZhangFocalPx > 500.0 && vis.HandEyeResidualMm < 1.5 && vis.Iso15066MaxForceN > 0.0
                 && nav.MppiClearanceM > 0.8 && nav.LoopClosureErrorCm < 10.0 && nav.CbfMinInterRobotDistM >= 0.75
                 && iso.SlotineLiAdaptiveErrDeg[99] < iso.ComputedTorqueErrDeg[99] && iso.EtherCatJitterUs < 5.0 && iso.IndustrialCodePack.Contains("KUKA KRL"),
@@ -1762,7 +1762,7 @@ namespace Enf.OcsFFT.Core
             VerilogRtlEvalAe1Result rtl = DspPhaseAE1OpenLabEngine.RunVerilogRtlCycleEvalAe1("always @(posedge clk) count <= count + 1;", 32);
             Radon2dAndEmdAe1Result r2d = DspPhaseAE1OpenLabEngine.RunTrue2dRadonAndEmdAe1(128, 0.05);
             Adc1057AndRoomModeAe1Result adc = DspPhaseAE1OpenLabEngine.RunRealAdc1057SineFitAndRoomAe1(null, 48000.0, 6.2, 4.4, 0.22);
-            SelfTest.Check(sig.UserSignalXt.Length == 128 && sig.SystemStepYt[127] > 0.5
+            SelfTestHost.Check(sig.UserSignalXt.Length == 128 && sig.SystemStepYt[127] > 0.5
                 && rtl.VcdText.Contains("$timescale") && rtl.FinalRegisterValue > 0
                 && r2d.SheppLoganSlice[12, 12] >= 0.0 && r2d.FbpReconstructionPnsrDb > 20.0
                 && adc.SineFitEnobBits > 8.0 && adc.Rt60SabineSec > 0.1,
@@ -1773,7 +1773,7 @@ namespace Enf.OcsFFT.Core
             Enf.OcsFFT.Core.Rf.VnaCalAnd2xThruAe2Result cal = Enf.OcsFFT.Core.Rf.RfPhaseAE2OpenLabEngine.RunReal12TermVnaCalAnd2xThruAe2(38.0, 26.0, 0.16);
             Enf.OcsFFT.Core.Rf.BitByBit5gAndSsfmAe2Result tx = Enf.OcsFFT.Core.Rf.RfPhaseAE2OpenLabEngine.RunBitByBit5gOfdmAndSsfmFiberAe2("IEEE-5G-OFFLINE", 18.0, 60.0);
             Enf.OcsFFT.Core.Rf.MultiTargetCfarRadarAe2Result cfar = Enf.OcsFFT.Core.Rf.RfPhaseAE2OpenLabEngine.RunMultiTargetRadarCfarAe2(64.0, 148.0, 1e-4);
-            SelfTest.Check(fdtd.PeakEzAmplitude > 0.0 && fdtd.S21TransferDb.Length == 64
+            SelfTestHost.Check(fdtd.PeakEzAmplitude > 0.0 && fdtd.S21TransferDb.Length == 64
                 && cal.CalibratedDutS21Db[99] > cal.RawMeasuredS21Db[99]
                 && tx.TransmittedBits == 120 && tx.ReceivedText == "IEEE-5G-OFFLINE"
                 && cfar.DetectedTargetsCount >= 2,
@@ -1783,7 +1783,7 @@ namespace Enf.OcsFFT.Core
             Enf.OcsFFT.Core.Robotics.MultiRobotTopologyAe3Result topo = Enf.OcsFFT.Core.Robotics.RoboticsPhaseAE3OpenLabEngine.RunMultiRobotTopology3dAe3(1, 30.0, 42.0, -18.0);
             Enf.OcsFFT.Core.Robotics.ZhangCalibAndIbvsLiveAe3Result ibvs = Enf.OcsFFT.Core.Robotics.RoboticsPhaseAE3OpenLabEngine.RunZhangCalibAndLiveIbvsAe3(0.95, 110.0);
             Enf.OcsFFT.Core.Robotics.Iso9283Cube30AndRos2PackAe3Result iso30 = Enf.OcsFFT.Core.Robotics.RoboticsPhaseAE3OpenLabEngine.RunFull30CycleIso9283AndRos2PackAe3(0.24, 0.12, 3.5);
-            SelfTest.Check(topo.YoshikawaManipulability > 0.0 && topo.DhTableText.Contains("ISO 9787")
+            SelfTestHost.Check(topo.YoshikawaManipulability > 0.0 && topo.DhTableText.Contains("ISO 9787")
                 && ibvs.PixelErrPx[39] < ibvs.PixelErrPx[0] && ibvs.ReprojectionErrPx < 1.0
                 && iso30.CycleAxis.Length == 30 && iso30.ExpandedUncertaintyU95Mm > 0.0 && iso30.Ros2PackageManifest.Contains("rclcpp"),
                 "Phase AE3 [Open Layer-3 Robotics]: Multi-Topology/Yoshikawa, Zhang+Live IBVS & 30-Cycle ISO9283/GUM+ROS2");
@@ -1797,7 +1797,7 @@ namespace Enf.OcsFFT.Core
             QuantizedFilterAndSweptSpecAf1Result qf = DspPhaseAF1MasterLabEngine.RunFixedPointFilterAndSweptSpecAf1(10, 45.0, 25.0);
             MultiLineVerilogAndCmosVtcAf1Result rtl = DspPhaseAF1MasterLabEngine.RunMultiLineVerilogAndCmosVtcAf1(null, 3.3);
             CartPoleSignalMlAnd4fAf1Result ml = DspPhaseAF1MasterLabEngine.RunCartPoleSignalMlAnd4fAf1(8.5, 1850.0);
-            SelfTest.Check(sig.ConvYt.Length == 128 && sig.AnalogGbwErrorPct >= 0.0
+            SelfTestHost.Check(sig.ConvYt.Length == 128 && sig.AnalogGbwErrorPct >= 0.0
                 && mc.YieldPassPct >= 0.0 && mc.WorstMaxMagDb[0] >= mc.WorstMinMagDb[0]
                 && qf.PoleMaxRadius < 1.0 && qf.AnalogSweptSpecDb.Length == 96
                 && rtl.ParsedAssignCount >= 1 && rtl.NoiseMarginHighV > 1.0
@@ -1808,7 +1808,7 @@ namespace Enf.OcsFFT.Core
             Enf.OcsFFT.Core.Rf.SmdE24AndTouchstoneVnaAf2Result smd = Enf.OcsFFT.Core.Rf.RfPhaseAF2MasterLabEngine.RunSmdE24AndTouchstoneSoltAf2(3.1, 1.4, null);
             Enf.OcsFFT.Core.Rf.FdtdMatrixAndCommsCompareAf2Result fdtd = Enf.OcsFFT.Core.Rf.RfPhaseAF2MasterLabEngine.RunFdtdMatrixAndAnalogDigitalCommsAf2(4.4, 75.0);
             Enf.OcsFFT.Core.Rf.Radar2dEmcAndOpticalSsfmAf2Result rad = Enf.OcsFFT.Core.Rf.RfPhaseAF2MasterLabEngine.RunRadar2dEmcAndOpticalSsfmAf2(1.8, true, 80.0);
-            SelfTest.Check(smd.TouchstonePointsParsed == 3 && smd.SnappedInductorNh > 0.0
+            SelfTestHost.Check(smd.TouchstonePointsParsed == 3 && smd.SnappedInductorNh > 0.0
                 && fdtd.EzField2D[18, 18] != 0.0 && fdtd.AnalogFmSnrOutDb[29] > fdtd.AnalogAmSnrOutDb[29]
                 && rad.RangeDoppler2dMap[8, 17] > rad.RangeDoppler2dMap[0, 0] && rad.Pulse100KmMw[32] > 0.0,
                 "Phase AF2 [Master Layer-2 RF]: E12 SMD+Touchstone .s2p, 2D FDTD+AM/FM vs QPSK & 2D Range-Doppler/CISPR32/G.652");
@@ -1818,7 +1818,7 @@ namespace Enf.OcsFFT.Core
             Enf.OcsFFT.Core.Robotics.WristIbvsOpticalAndIso15066Af3Result vis = Enf.OcsFFT.Core.Robotics.RoboticsPhaseAF3MasterLabEngine.RunWristIbvsOpticalAndIso15066Af3(1, 0.45, 8.0);
             Enf.OcsFFT.Core.Robotics.OfflineRos2AndUrdfAf3Result ros = Enf.OcsFFT.Core.Robotics.RoboticsPhaseAF3MasterLabEngine.BuildCompleteOfflineRos2AndIndustrialPackAf3("ocsfft_arm", 0.42, 0.38);
             string cert = Enf.OcsFFT.Core.Education.LabCertificateAf4Engine.BuildOfflineCertificateHtml("Test", "Eng", "IEEE 1241", 10.5, 9.0, "ENOB", true);
-            SelfTest.Check(dh.JointTorqueNm.Length == 60 && dh.ThermalI2tPct > 0.0
+            SelfTestHost.Check(dh.JointTorqueNm.Length == 60 && dh.ThermalI2tPct > 0.0
                 && vis.Corner1ErrPx[39] < vis.Corner1ErrPx[0] && vis.Iso15066PermittedForceN == 140.0
                 && ros.GeneratedUrdfXml.Contains("<robot") && ros.KukaKrlSrc.Contains("PTP") && cert.Contains("PASS"),
                 "Phase AF3/AF4 [Master Layer-3 Robotics & Offline Cert]: Custom DH+I2t, Wrist IBVS+ISO15066, ROS2/URDF/KRL & HTML Cert");
@@ -1834,7 +1834,7 @@ namespace Enf.OcsFFT.Core
                 + "1.40,2.8,5.4,InnerRace\n1.48,2.95,5.55,InnerRace\n1.55,3.1,5.7,InnerRace\n1.62,3.3,5.9,InnerRace\n"
                 + "2.55,5.0,7.2,OuterRace\n2.62,5.2,7.35,OuterRace\n2.70,5.4,7.5,OuterRace\n2.80,5.6,7.8,OuterRace");
             Image2dFftAnd4fAg1Result im = DspPhaseAG1ParametricEngine.Run2dImageFftAnd4fCorrelatorAg1(null, 0.45);
-            SelfTest.Check(hs.IsBibStable && hs.StepResponse.Length == 128 && hs.AnalogOpAmpStep.Length == 128
+            SelfTestHost.Check(hs.IsBibStable && hs.StepResponse.Length == 128 && hs.AnalogOpAmpStep.Length == 128
                 && mna.NewtonIterations >= 1 && mna.NodeVoltagesDc[2] > 0.1
                 && ml.AccuracyPct >= 60.0 && ml.MeanHotellingT2 > 0.0
                 && im.PsnrDb > 10.0,
@@ -1845,7 +1845,7 @@ namespace Enf.OcsFFT.Core
             Enf.OcsFFT.Core.Rf.Fdtd2dSandboxAe2Result fdtd = Enf.OcsFFT.Core.Rf.RfPhaseAG2ParametricEngine.RunUserGrid2dFdtdAg2(null, 4.4, 50);
             Enf.OcsFFT.Core.Rf.Configurable5gAndAnalogAg2Result tx = Enf.OcsFFT.Core.Rf.RfPhaseAG2ParametricEngine.RunConfigurable5gFecAndAnalogAg2("IEEE-AG2", 2, true, 14.0, 75.0);
             Enf.OcsFFT.Core.Rf.UserTargetsRangeDopplerAg2Result rd = Enf.OcsFFT.Core.Rf.RfPhaseAG2ParametricEngine.RunUserTargetsRangeDopplerCfarAg2("65,14;145,-18", 1e-4);
-            SelfTest.Check(vna.CompletedStep == 4 && double.IsNaN(vna.CalibratedS21Db[47])
+            SelfTestHost.Check(vna.CompletedStep == 4 && double.IsNaN(vna.CalibratedS21Db[47])
                 && fdtd.PeakEzAmplitude > 0.0
                 && tx.CorrectedBitErrors <= tx.RawBitErrors && tx.AnalogFmSnrOutDb > tx.AnalogAmSnrOutDb
                 && rd.DetectionsCount >= 2,
@@ -1855,7 +1855,7 @@ namespace Enf.OcsFFT.Core
             Enf.OcsFFT.Core.Robotics.ArbitraryDhTableAg3Result dh = Enf.OcsFFT.Core.Robotics.RoboticsPhaseAG3ParametricEngine.SolveArbitraryDhTableAg3(
                 new[] { 0.42, 0.38, 0.18 }, null, null, new[] { 35.0, 48.0, -25.0 }, 5.5);
             Enf.OcsFFT.Core.Robotics.LiveSlamAndSwarmAg3Result slam = Enf.OcsFFT.Core.Robotics.RoboticsPhaseAG3ParametricEngine.RunLiveSlamAndSwarmCbfAg3(40, 0.35, 4.5, 0.85);
-            SelfTest.Check(dh.JointCount == 3 && dh.YoshikawaIndex > 0.0 && dh.PeakJointTorqueNm > 0.0
+            SelfTestHost.Check(dh.JointCount == 3 && dh.YoshikawaIndex > 0.0 && dh.PeakJointTorqueNm > 0.0
                 && slam.CoveragePct > 10.0 && slam.SwarmMinSepM[20] >= 0.85 && slam.QuadAltM[39] > 3.5,
                 "Phase AG3 [Parametric Layer-3 Robotics]: Arbitrary N-DOF D-H, Live Occupancy SLAM + UAV SE(3) + Swarm CBF");
         }
@@ -1868,7 +1868,7 @@ namespace Enf.OcsFFT.Core
             Ieee1241And1459PowerAh1Result pwr = DspPhaseAH1ZeroGapEngine.RunIeee1241DnlInlAndIeee1459PowerAh1(8, 3.5, 14.2);
             TestbenchCdcMtbfAh1Result tb = DspPhaseAH1ZeroGapEngine.RunVerilogTestbenchAndCdcMtbfAh1("0,1,1,0,1,0,1,1", 100.0, 125.0);
             PanTompkinsWaveletAh1Result ecg = DspPhaseAH1ZeroGapEngine.RunPanTompkinsEcgAndWaveletShrinkageAh1(null, 250.0, 0.12);
-            SelfTest.Check(mna.NodeCount >= 3 && mna.NewtonSteps >= 1
+            SelfTestHost.Check(mna.NodeCount >= 3 && mna.NewtonSteps >= 1
                 && pfe.Residues.Length == 2 && pfe.RocRegion.Contains("Re(s)")
                 && pwr.MaxDnlLsb < 1.0 && pwr.Ieee1459PowerFactor > 0.85
                 && tb.CdcMtbfYears > 1.0 && tb.VcdText.Contains("$timescale")
@@ -1878,7 +1878,7 @@ namespace Enf.OcsFFT.Core
             // AH2 Zero-Gap Layer-2 (TRL + Edge-Coupled BPF, MIMO Water-Fill + CFO + Ambiguity Surface)
             Enf.OcsFFT.Core.Rf.TrlAndEdgeCoupledFilterAh2Result trl = Enf.OcsFFT.Core.Rf.RfPhaseAH2ZeroGapEngine.RunTrlAndEdgeCoupledFilterAh2(28.0, 12.0, 3.55);
             Enf.OcsFFT.Core.Rf.MimoWaterfillAndAmbiguityAh2Result mimo = Enf.OcsFFT.Core.Rf.RfPhaseAH2ZeroGapEngine.RunMimoWaterfillCfoAndAmbiguityAh2(4, 15.0, 2);
-            SelfTest.Check(trl.SectionGapMm[0] > 0.0 && trl.EdgeCoupledS21Db.Length == 80
+            SelfTestHost.Check(trl.SectionGapMm[0] > 0.0 && trl.EdgeCoupledS21Db.Length == 80
                 && mimo.MimoCapacityBpsHz[31] > mimo.SisoCapacityBpsHz[31] && mimo.PeakSidelobeDb < -20.0,
                 "Phase AH2 [Zero-Gap Layer-2 RF]: IEEE287 TRL+EdgeCoupled BPF, 4x4 MIMO Water-Fill & Barker-13 Ambiguity");
 
@@ -1887,30 +1887,30 @@ namespace Enf.OcsFFT.Core
                 new[] { 0.42, 0.38, 0.18 }, null, null, new[] { 35.0, 48.0, -25.0 }, 5.5);
             Enf.OcsFFT.Core.Robotics.ZhangCalibSvdAh3Result zh = Enf.OcsFFT.Core.Robotics.RoboticsPhaseAH3ZeroGapEngine.RunRealZhangSvdCalibrationAh3(8, 0.25);
             Enf.OcsFFT.Core.Robotics.AckermannNav2Ah3Result ack = Enf.OcsFFT.Core.Robotics.RoboticsPhaseAH3ZeroGapEngine.RunAckermannMpcAndNav2InflationAh3(null, 28.0, 4.2);
-            SelfTest.Check(rne.RneTorqueNm[0] > rne.RneTorqueNm[2] && rne.TotalKineticEnergyJ > 0.0
+            SelfTestHost.Check(rne.RneTorqueNm[0] > rne.RneTorqueNm[2] && rne.TotalKineticEnergyJ > 0.0
                 && zh.FxPx > 700.0 && zh.MeanReprojErrPx < 2.0
                 && ack.MinTurningRadiusM > 2.0 && ack.InflatedCostmap24[10, 11] > 50.0,
                 "Phase AH3 [Zero-Gap Layer-3 Robotics]: N-Link RNE, Zhang SVD Calibration & Ackermann+Nav2 Inflation");
         }
         private static void TestReportV11Guards()
         {
-            SelfTest.Section("Report v11: invalid data cannot become a PASS");
+            SelfTestHost.Section("Report v11: invalid data cannot become a PASS");
             CircuitSpec rc = CircuitLabEngine.Describe(CircuitTopology.RcSeries,
                 CircuitOutputNode.Primary, 1000.0, 1e-3, 1e-6);
             Complex dc = CircuitLabEngine.TransferFunction(rc, Complex.Zero);
-            SelfTest.Check(Math.Abs(dc.Real - 1.0) < 1e-12 && dc.Imaginary == 0,
+            SelfTestHost.Check(Math.Abs(dc.Real - 1.0) < 1e-12 && dc.Imaginary == 0,
                 "v11/1 RC DC is the analytic limit, not NaN");
             TrueNxNMnaAh1Result floating = DspPhaseAH1ZeroGapEngine.SolveTrueNxNSpiceMatrixMnaAh1(
                 "V1 1 2 DC 1\nR1 1 0 1000\nR2 2 0 1000", 25);
-            SelfTest.Check(Math.Abs((floating.NodeVoltagesDc[1] - floating.NodeVoltagesDc[2]) - 1.0) < 0.01,
+            SelfTestHost.Check(Math.Abs((floating.NodeVoltagesDc[1] - floating.NodeVoltagesDc[2]) - 1.0) < 0.01,
                 "v11/2-3 named DC syntax and complete floating-source Norton stamp");
             bool rejected = false;
             try { VivadoVerificationEngine.VerifyFftWithVivado(new double[8], null, null, null, 48000); }
             catch (ArgumentException) { rejected = true; }
-            SelfTest.Check(rejected, "v11/8 null DUT output cannot be verified");
+            SelfTestHost.Check(rejected, "v11/8 null DUT output cannot be verified");
             var silent = VivadoVerificationEngine.VerifyFftWithVivado(
                 new double[8], null, new double[8], null, 48000);
-            SelfTest.Check(silent.Verdict == VerdictStatus.Fail && double.IsNaN(silent.ComplexEvmPct),
+            SelfTestHost.Check(silent.Verdict == VerdictStatus.Fail && double.IsNaN(silent.ComplexEvmPct),
                 "v11/8 silent reference has undefined relative EVM, not Pass");
             var mixed = FpgaMixedSignalEngine.SimulateMixedSignalSampling(new MixedSignalConfig {
                 SampleRateHz=1000, SignalFreqHz=100, SignalFreq2Hz=0,
@@ -1918,20 +1918,20 @@ namespace Enf.OcsFFT.Core
             bool allFinite = true;
             foreach (double x in mixed.AntiAliasedV)
                 if (double.IsNaN(x) || double.IsInfinity(x)) allFinite = false;
-            SelfTest.Check(allFinite, "v11/11 anti-alias model stays finite at 1 MHz cutoff");
+            SelfTestHost.Check(allFinite, "v11/11 anti-alias model stays finite at 1 MHz cutoff");
             bool shortAudioRejected = false;
             try { AudioLabEngine.AnalyzeSignalMetrics(new double[32], 48000); }
             catch (ArgumentException) { shortAudioRejected = true; }
-            SelfTest.Check(shortAudioRejected, "v11/14 short audio rejects before FFT access");
+            SelfTestHost.Check(shortAudioRejected, "v11/14 short audio rejects before FFT access");
             var unstable = DspPhaseAG1ParametricEngine.SolveArbitraryTransferAndAnalogComputerAg1(
                 new[] { 1.0 }, new[] { 1.0, 1.0, 1.0, 2.0 }, 1.0);
-            SelfTest.Check(!unstable.IsBibStable,
+            SelfTestHost.Check(!unstable.IsBibStable,
                 "v11/28 Routh first column 1,1,-1,2 cannot pass BIBO");
             double[] tone = new double[48000];
             for (int i = 0; i < tone.Length; i++) tone[i] = Math.Sin(Math.PI * i / 2.0);
             double goertzel = IeeeDspStandardsEngine.AnalyzeGoertzelBank(tone, 48000,
                 new[] { 12000.0 })[0];
-            SelfTest.Check(Math.Abs(goertzel) < 0.05,
+            SelfTestHost.Check(Math.Abs(goertzel) < 0.05,
                 "v11/25 48k-sample Goertzel has no Int32 overflow");
             var dcTone = new double[128];
             var nyquistTone = new double[128];
@@ -1942,44 +1942,44 @@ namespace Enf.OcsFFT.Core
             }
             double dcDb = IeeeDspStandardsEngine.AnalyzeGoertzelBank(dcTone, 48000, new[] { 0.0 })[0];
             double nyquistDb = IeeeDspStandardsEngine.AnalyzeGoertzelBank(nyquistTone, 48000, new[] { 24000.0 })[0];
-            SelfTest.Check(Math.Abs(dcDb) < 0.05 && Math.Abs(nyquistDb) < 0.05,
+            SelfTestHost.Check(Math.Abs(dcDb) < 0.05 && Math.Abs(nyquistDb) < 0.05,
                 "v11/25 Goertzel DC/Nyquist endpoint amplitudes are 0 dB, not +6 dB");
             bool fakeCsvRejected = false;
             try { DspPhaseAG1ParametricEngine.RunCsvSignalMlFaultDiagnosisAg1("not,a,dataset"); }
             catch (ArgumentException) { fakeCsvRejected = true; }
-            SelfTest.Check(fakeCsvRejected, "v11/32 invalid CSV never becomes fabricated N=3");
+            SelfTestHost.Check(fakeCsvRejected, "v11/32 invalid CSV never becomes fabricated N=3");
             // Source-only until .NET/WPF and independent golden runs exist.
             double halfOver = IeeeDspStandardsEngine.QuantizeMantissa(65536.0, 10);
             double halfTie = IeeeDspStandardsEngine.QuantizeMantissa(Math.Pow(2, -25), 10);
             double halfSub = IeeeDspStandardsEngine.QuantizeMantissa(Math.Pow(2, -24), 10);
-            SelfTest.Check(double.IsPositiveInfinity(halfOver) && halfTie == 0.0
+            SelfTestHost.Check(double.IsPositiveInfinity(halfOver) && halfTie == 0.0
                 && halfSub == Math.Pow(2, -24),
                 "v11/20 binary16 overflow, subnormal, and ties-to-even boundary");
             bool badSchedule = false;
             try { DspLabAdvancedEngine.SimulateXfftScaleSchedule(
                 new double[8], null, 16, false, new[] { 2, 2, 0 }); }
             catch (ArgumentException) { badSchedule = true; }
-            SelfTest.Check(badSchedule, "v11/10 unencodable SCALE_SCH pair rejected");
+            SelfTestHost.Check(badSchedule, "v11/10 unencodable SCALE_SCH pair rejected");
             double[] wave = new double[65];
             for (int i = 0; i < wave.Length; i++) wave[i] = Math.Sin(i * 0.23);
             double lambda, gain;
             double[] cleaned = IeeeDspStandardsEngine.RunWaveletDenoise(wave, 2, out lambda, out gain);
-            SelfTest.Check(cleaned.Length == wave.Length && !double.IsNaN(cleaned[64])
+            SelfTestHost.Check(cleaned.Length == wave.Length && !double.IsNaN(cleaned[64])
                 && double.IsNaN(gain),
                 "v11/24 non-power-of-two extension/crop, no invented SNR gain");
             var vnaUncal = Enf.OcsFFT.Core.Rf.RfPhaseAG2ParametricEngine.RunInteractiveVnaSolt4StepWizardAg2(4, null);
             var trlUncal = Enf.OcsFFT.Core.Rf.RfPhaseAH2ZeroGapEngine.RunTrlAndEdgeCoupledFilterAh2(28, 12, 3.55);
-            SelfTest.Check(double.IsNaN(vnaUncal.CalibratedS21Db[0])
+            SelfTestHost.Check(double.IsNaN(vnaUncal.CalibratedS21Db[0])
                 && double.IsNaN(trlUncal.TrlCalibratedS21Db[0]),
                 "v11 RF1-2 missing complex standards cannot yield calibrated S21");
             var silentMixer = DigitalSignalMixer.ProcessMix(new[] { new double[256] },
                 new double[][] { null }, new[] { new MixerChannelConfig { Enabled = true } },
                 new MixerFxConfig { NormalizeMinus1Dbfs = false }, 48000);
-            SelfTest.Check(double.IsNaN(silentMixer.StereoCorrelation),
+            SelfTestHost.Check(double.IsNaN(silentMixer.StereoCorrelation),
                 "v11/35 zero-energy stereo correlation is undefined");
             double[] xArt, yArt;
             ParametricXyArt.Build(0, 512, 1, 0, 0.8, 0.8, 0, 0, 0, out xArt, out yArt);
-            SelfTest.Check(xArt.Length == yArt.Length && xArt.Length == 512
+            SelfTestHost.Check(xArt.Length == yArt.Length && xArt.Length == 512
                 && Math.Abs(xArt[0] - xArt[511]) < 0.02,
                 "XY Art heart has two coherent 512-point closed-loop DAC tables");
             for (int shape = 0; shape < 8; shape++)
@@ -1992,7 +1992,7 @@ namespace Enf.OcsFFT.Core
                     closed = Math.Abs(xPair[k] - xPair[k + 512]) < 1e-9
                         && Math.Abs(yPair[k] - yPair[k + 512]) < 1e-9
                         && Math.Abs(xPair[k]) <= 1 && Math.Abs(yPair[k]) <= 1;
-                SelfTest.Check(closed,
+                SelfTestHost.Check(closed,
                     "XY Art shape " + shape + " is bounded and repeats its two-axis orbit on both turns");
             }
             double[] starX, starY, heartX, heartY, butterflyX, butterflyY;
@@ -2007,24 +2007,24 @@ namespace Enf.OcsFFT.Core
             // the outer-to-inner edge (index 51). The old index measured
             // radius ~0.55, so tip/edge ~1.46 falsely failed a good star.
             double starValley = Math.Sqrt(starX[102] * starX[102] + starY[102] * starY[102]);
-            SelfTest.Check(starTip > 2 * starValley,
+            SelfTestHost.Check(starTip > 2 * starValley,
                 "XY star outer/inner vertex radius ratio exceeds two");
-            SelfTest.Check(heartY[0] > heartY[512],
+            SelfTestHost.Check(heartY[0] > heartY[512],
                 "XY heart notch is above its bottom cusp");
-            SelfTest.Check(Math.Abs(butterflyX[0] - butterflyX[1023]) < 0.06
+            SelfTestHost.Check(Math.Abs(butterflyX[0] - butterflyX[1023]) < 0.06
                 && Math.Abs(butterflyY[0] - butterflyY[1023]) < 0.06,
                 "XY butterfly has a small loop seam");
             var xyClock = DacClock.Solve(240000000, 200, 512, 1);
-            SelfTest.Check(xyClock.Path != "refused" && Math.Abs(xyClock.Fs - 102400) < 20
+            SelfTestHost.Check(xyClock.Path != "refused" && Math.Abs(xyClock.Fs - 102400) < 20
                 && Math.Abs(xyClock.Fout - 200) < 0.05,
                 "XY figure target 200 turns/s at 512 points plans 102.4 kS/s on both channels");
             bool xyAliasedRefused = false;
             try { ParametricXyArt.Build(2, 32, 2, 0, 0.8, 0.8, 0, 0, 0, out xArt, out yArt); }
             catch (ArgumentException) { xyAliasedRefused = true; }
-            SelfTest.Check(xyAliasedRefused, "XY Art star refuses fewer than 64 samples per turn");
+            SelfTestHost.Check(xyAliasedRefused, "XY Art star refuses fewer than 64 samples per turn");
             var compiledXy = ExpressionEvaluator.Compile("sin(a)+p", "p", "a");
             var inputsXy = new[] { 0.25, Math.PI / 2.0 };
-            SelfTest.Check(Math.Abs(compiledXy.Evaluate(0, 0, 48000, inputsXy) - 1.25) < 1e-12,
+            SelfTestHost.Check(Math.Abs(compiledXy.Evaluate(0, 0, 48000, inputsXy) - 1.25) < 1e-12,
                 "XY formula compiler binds phase variables and evaluates without reparsing");
             double[] customX, customY;
             ParametricXyArt.BuildCustom("cos(a)", "sin(a)", 512, 2, 48000,
@@ -2033,7 +2033,7 @@ namespace Enf.OcsFFT.Core
             for (int i = 0; i < 256 && customRepeated; i++)
                 customRepeated = Math.Abs(customX[i] - customX[i + 256]) < 1e-12
                     && Math.Abs(customY[i] - customY[i + 256]) < 1e-12;
-            SelfTest.Check(customRepeated && Math.Abs(customX[0] - 0.8) < 1e-12,
+            SelfTestHost.Check(customRepeated && Math.Abs(customX[0] - 0.8) < 1e-12,
                 "XY user formulas build a repeated, synchronized two-channel orbit");
             bool openRejected = false, nonfiniteRejected = false, outsideRejected = false;
             try { ParametricXyArt.BuildCustom("p", "sin(a)", 512, 1, 48000,
@@ -2045,7 +2045,7 @@ namespace Enf.OcsFFT.Core
             try { ParametricXyArt.BuildCustom("2*cos(a)", "sin(a)", 512, 1, 48000,
                 0, 0.8, 0.8, 0, 0, out customX, out customY); }
             catch (ArgumentException) { outsideRejected = true; }
-            SelfTest.Check(openRejected && nonfiniteRejected && outsideRejected,
+            SelfTestHost.Check(openRejected && nonfiniteRejected && outsideRejected,
                 "XY custom formula refuses open seams, non-finite samples and out-of-range DAC codes");
             bool invalidFormulaRejected = false, fractionalOrbitRejected = false;
             try { ParametricXyArt.BuildCustom("sin(", "sin(a)", 512, 1, 48000,
@@ -2054,7 +2054,7 @@ namespace Enf.OcsFFT.Core
             try { ParametricXyArt.BuildCustom("cos(a)", "sin(a)", 511, 2, 48000,
                 0, 0.8, 0.8, 0, 0, out customX, out customY); }
             catch (ArgumentException) { fractionalOrbitRejected = true; }
-            SelfTest.Check(invalidFormulaRejected && fractionalOrbitRejected,
+            SelfTestHost.Check(invalidFormulaRejected && fractionalOrbitRejected,
                 "XY custom formula rejects malformed syntax and non-integral samples per turn");
         }
     }

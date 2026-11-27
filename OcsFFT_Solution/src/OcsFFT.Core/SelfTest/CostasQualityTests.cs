@@ -1,5 +1,5 @@
 ﻿// =====================================================================
-// ENF OcsFFT — Core / SelfTest / CostasQualityTests.cs
+// ENF OcsFFT — Core / SelfTestHost / CostasQualityTests.cs
 // ---------------------------------------------------------------------------
 // R649 — MS-07, the part R648 left open: the squaring-loop lock.
 //
@@ -103,7 +103,7 @@ namespace Enf.OcsFFT.Core
             LockQuality qTone;
             MsoSignalPeeler.LockComplexToneHz(tr, ti, fs, -maxDf2, +maxDf2,
                 out lockedHz, out phaseRad, out qTone);
-            SelfTest.Check(
+            SelfTestHost.Check(
                 Math.Abs(0.5 * lockedHz - 2500.0) < 1.0 && qTone.Measured
                 && qTone.ProminenceDb > 40.0 && qTone.AboveFloor,
                 "R649/MS-07: a real squaring-loop carrier is located to "
@@ -130,13 +130,13 @@ namespace Enf.OcsFFT.Core
                 lo = Math.Min(lo, 0.5 * df2);
                 hi = Math.Max(hi, 0.5 * df2);
             }
-            SelfTest.Check(
+            SelfTestHost.Check(
                 hi - lo > 0.2 * maxDf2,
                 "R649/MS-07: with no BPSK present the lock still answers, and the "
                 + "invented carriers spread over "
                 + ((hi - lo) / 1000.0).ToString("0.0", CultureInfo.InvariantCulture)
                 + " kHz — the frequency alone can never reveal that");
-            SelfTest.Check(
+            SelfTestHost.Check(
                 aboveFloor == 0 && worstNoiseQ < LockQuality.ScanFloorDb,
                 "R649/MS-07: and not one of those 24 noise records now clears the "
                 + "floor — the worst scores "
@@ -146,7 +146,7 @@ namespace Enf.OcsFFT.Core
                 + " dB, so the card says NOT FOUND instead of printing a carrier");
 
             // ---- L3: the two statistics keep their own floors --------
-            SelfTest.Check(
+            SelfTestHost.Check(
                 LockQuality.ScanFloorDb != LockQuality.FloorDb
                 && Math.Abs(qTone.AppliedFloorDb - LockQuality.ScanFloorDb) < 1e-12,
                 "R649/MS-07: this lock is judged against the floor measured for ITS "
@@ -160,7 +160,7 @@ namespace Enf.OcsFFT.Core
             LockQuality qShort;
             MsoSignalPeeler.LockComplexToneHz(new double[2], new double[2], fs,
                 -maxDf2, +maxDf2, out dHz, out dPh, out qShort);
-            SelfTest.Check(
+            SelfTestHost.Check(
                 dHz == 0.0 && !qShort.Measured && qShort.Reason != null
                 && qShort.Describe().IndexOf("NOT MEASURED", StringComparison.Ordinal) >= 0,
                 "R649/MS-07: the degenerate branch still returns 0.0 — which the "
@@ -171,13 +171,13 @@ namespace Enf.OcsFFT.Core
             double plainHz, plainPh;
             MsoSignalPeeler.LockComplexToneHz(tr, ti, fs, -maxDf2, +maxDf2,
                 out plainHz, out plainPh);
-            SelfTest.Check(
+            SelfTestHost.Check(
                 plainHz == lockedHz && plainPh == phaseRad,
                 "R649/MS-07: the entry point that asks for no evidence returns the "
                 + "same offset and phase, bit for bit");
 
             // ---- L6: CONTROL — R648's work, not this round's ---------
-            SelfTest.Check(
+            SelfTestHost.Check(
                 Math.Abs(LockQuality.FloorDb - 14.0) < 1e-12
                 && LockQuality.From(20.0).AboveFloor,
                 "R649/MS-07 CONTROL (pre-existing, not claimed here): the Welch-band "

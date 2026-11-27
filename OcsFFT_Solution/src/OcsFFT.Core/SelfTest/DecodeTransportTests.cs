@@ -1,5 +1,5 @@
 ﻿// =====================================================================
-// ENF OcsFFT — Core / SelfTest / DecodeTransportTests.cs
+// ENF OcsFFT — Core / SelfTestHost / DecodeTransportTests.cs
 // ---------------------------------------------------------------------------
 // R606 — the decode READ envelope, asserted a third time.
 //
@@ -58,14 +58,14 @@ namespace Enf.OcsFFT.Core
             // ---- L05/L06 : one FULL frame, and frame 0 is always FULL ----
             var one = new List<HwDecodeFrame> { F(1000, 8, 0, HwFrameKind.Data, 0x41, 0) };
             byte[] b1 = HwFrameCodec.EncodeReply(one, 0);
-            SelfTest.Check(
+            SelfTestHost.Check(
                 b1.Length == HwFrameCodec.ReplyHeaderBytes + 1
                     + HardwareDecodeTwin.FrameFullBytes,
                 "R606 L05 one FULL frame makes a "
                     + (HwFrameCodec.ReplyHeaderBytes + 1
                         + HardwareDecodeTwin.FrameFullBytes)
                     + "-byte reply; got " + b1.Length);
-            SelfTest.Check((b1[HwFrameCodec.ReplyHeaderBytes] & 1) == 1,
+            SelfTestHost.Check((b1[HwFrameCodec.ReplyHeaderBytes] & 1) == 1,
                 "R606 L06 frame 0 is always marked FULL — it has nothing to "
                     + "delta against, so bit 0 set is what makes a zeroed "
                     + "buffer a REFUSAL instead of a plausible reply");
@@ -77,18 +77,18 @@ namespace Enf.OcsFFT.Core
                 F(1010, 8, 0, HwFrameKind.Data, 0x42, 0)
             };
             byte[] b2 = HwFrameCodec.EncodeReply(pair, 0);
-            SelfTest.Check(
+            SelfTestHost.Check(
                 b2.Length == HwFrameCodec.ReplyHeaderBytes + 1
                     + HardwareDecodeTwin.FrameFullBytes
                     + HardwareDecodeTwin.FrameCompactBytes,
                 "R606 L07 the second frame costs "
                     + HardwareDecodeTwin.FrameCompactBytes + " bytes; the reply is "
                     + b2.Length);
-            SelfTest.Check((b2[HwFrameCodec.ReplyHeaderBytes] & 0x03) == 0x01,
+            SelfTestHost.Check((b2[HwFrameCodec.ReplyHeaderBytes] & 0x03) == 0x01,
                 "R606 L08 the bitmap reads FULL then COMPACT");
             List<HwDecodeFrame> got = HwFrameCodec.DecodeReply(b2, b2.Length,
                 out dropped, out refusal);
-            SelfTest.Check(got != null && got.Count == 2
+            SelfTestHost.Check(got != null && got.Count == 2
                 && got[0].StartSample == 1000 && got[0].DurationSamples == 8
                 && SameExceptDuration(got[1], pair[1]),
                 "R606 L09 the pair survives on every field the compact form "
@@ -98,19 +98,19 @@ namespace Enf.OcsFFT.Core
             byte[] b0 = HwFrameCodec.EncodeReply(new List<HwDecodeFrame>(), 7);
             List<HwDecodeFrame> none = HwFrameCodec.DecodeReply(b0, b0.Length,
                 out dropped, out refusal);
-            SelfTest.Check(b0.Length == HwFrameCodec.ReplyHeaderBytes
+            SelfTestHost.Check(b0.Length == HwFrameCodec.ReplyHeaderBytes
                 && none != null && none.Count == 0 && dropped == 7,
                 "R606 L10 an empty reply is the header alone, and still "
                     + "carries the drop count");
 
             // ---- L11..L15 : the refusals, each by its own name ----
-            SelfTest.Check(HwFrameCodec.DecodeReply(new byte[] { 1, 2, 3 }, 3,
+            SelfTestHost.Check(HwFrameCodec.DecodeReply(new byte[] { 1, 2, 3 }, 3,
                     out dropped, out refusal) == null && refusal.Length != 0,
                 "R606 L11 a short reply is refused");
 
             byte[] bad = (byte[])b2.Clone();
             bad[HwFrameCodec.ReplyHeaderBytes] &= 0xFE;
-            SelfTest.Check(HwFrameCodec.DecodeReply(bad, bad.Length,
+            SelfTestHost.Check(HwFrameCodec.DecodeReply(bad, bad.Length,
                     out dropped, out refusal) == null
                 && refusal.IndexOf("frame 0", StringComparison.Ordinal) >= 0,
                 "R606 L12 clearing frame 0's bit is refused BY NAME, not by "
@@ -118,50 +118,50 @@ namespace Enf.OcsFFT.Core
 
             bad = (byte[])b2.Clone();
             bad[6] = (byte)(bad[6] + 2);
-            SelfTest.Check(HwFrameCodec.DecodeReply(bad, bad.Length,
+            SelfTestHost.Check(HwFrameCodec.DecodeReply(bad, bad.Length,
                     out dropped, out refusal) == null,
                 "R606 L13 a payload count that disagrees with the length is "
                     + "refused");
 
             bad = (byte[])b2.Clone();
             bad[HwFrameCodec.ReplyHeaderBytes] |= 0x02;
-            SelfTest.Check(HwFrameCodec.DecodeReply(bad, bad.Length,
+            SelfTestHost.Check(HwFrameCodec.DecodeReply(bad, bad.Length,
                     out dropped, out refusal) == null
                 && refusal.IndexOf("bitmap", StringComparison.Ordinal) >= 0,
                 "R606 L14 a bitmap that needs more bytes than the reply holds "
                     + "is refused (" + refusal + ")");
 
-            SelfTest.Check(HwFrameCodec.DecodeReply(b2, b2.Length - 1,
+            SelfTestHost.Check(HwFrameCodec.DecodeReply(b2, b2.Length - 1,
                     out dropped, out refusal) == null,
                 "R606 L15 a truncated payload is refused");
 
             // ---- L17..L22 : the capacity arithmetic, derived not typed ----
             int allFull = HwFrameCodec.MaxFramesAllFull(Cap);
             int mostly = HwFrameCodec.MaxFramesMostlyCompact(Cap);
-            SelfTest.Check(allFull == 63,
+            SelfTestHost.Check(allFull == 63,
                 "R606 L17 an all-FULL reply tops out at 63 frames in a "
                     + Cap + "-byte ctl payload; the arithmetic says " + allFull);
-            SelfTest.Check(HwFrameCodec.ReplyBytes(64, 64) > Cap,
+            SelfTestHost.Check(HwFrameCodec.ReplyBytes(64, 64) > Cap,
                 "R606 L18 and 64 all-FULL frames would not fit ("
                     + HwFrameCodec.ReplyBytes(64, 64) + " bytes)");
-            SelfTest.Check(mostly == 471,
+            SelfTestHost.Check(mostly == 471,
                 "R606 L19 a mostly-COMPACT reply reaches 471 frames; the "
                     + "arithmetic says " + mostly);
-            SelfTest.Check(HwFrameCodec.ReplyBytes(472, 1) > Cap,
+            SelfTestHost.Check(HwFrameCodec.ReplyBytes(472, 1) > Cap,
                 "R606 L19b and 472 would not fit");
-            SelfTest.Check(
+            SelfTestHost.Check(
                 HwFrameCodec.ReplyBytes(8, 8) - HwFrameCodec.ReplyBytes(7, 7)
                     == HardwareDecodeTwin.FrameFullBytes
                 && HwFrameCodec.ReplyBytes(9, 9) - HwFrameCodec.ReplyBytes(8, 8)
                     == HardwareDecodeTwin.FrameFullBytes + 1,
                 "R606 L20 the bitmap costs one bit a frame — the NINTH frame "
                     + "is the one that buys a second byte");
-            SelfTest.Check(
+            SelfTestHost.Check(
                 (HwFrameCodec.ReplyBytes(63, 63)
                     - 63 * HardwareDecodeTwin.FrameFullBytes)
                 / (63.0 * HardwareDecodeTwin.FrameFullBytes) < 0.02,
                 "R606 L21 the envelope costs under 2 % of a full reply");
-            SelfTest.Check(HwFrameCodec.ReplyBytes(63, 63) <= Cap
+            SelfTestHost.Check(HwFrameCodec.ReplyBytes(63, 63) <= Cap
                 && HwFrameCodec.ReplyBytes(471, 1) <= Cap,
                 "R606 L22 neither ceiling exceeds the ctl payload");
 
@@ -192,7 +192,7 @@ namespace Enf.OcsFFT.Core
                 byte[] enc = HwFrameCodec.EncodeReply(two, 0);
                 bool isFull =
                     (enc[HwFrameCodec.ReplyHeaderBytes] & 0x02) != 0;
-                SelfTest.Check(isFull == expectFull[i],
+                SelfTestHost.Check(isFull == expectFull[i],
                     "R606 L" + (23 + i) + " " + names[i] + " "
                         + (expectFull[i] ? "forces FULL" : "still compacts")
                         + "; the bitmap says " + (isFull ? "FULL" : "COMPACT"));
@@ -260,12 +260,12 @@ namespace Enf.OcsFFT.Core
                 }
                 if (ok) okStreams++;
             }
-            SelfTest.Check(okStreams == 600,
+            SelfTestHost.Check(okStreams == 600,
                 "R606 L29 600 randomized streams round trip through the "
                     + "envelope; " + okStreams + " did");
-            SelfTest.Check(compactSeen == 1,
+            SelfTestHost.Check(compactSeen == 1,
                 "R606 L30 the streams actually exercised the compact form");
-            SelfTest.Check(fullSeen == 1,
+            SelfTestHost.Check(fullSeen == 1,
                 "R606 L31 the streams actually exercised the full form");
 
             // ---- L32/L33 : what the compact form drops, said out loud ----
@@ -276,11 +276,11 @@ namespace Enf.OcsFFT.Core
             };
             got = HwFrameCodec.DecodeReply(HwFrameCodec.EncodeReply(lossy, 0),
                 HwFrameCodec.EncodeReply(lossy, 0).Length, out dropped, out refusal);
-            SelfTest.Check(got != null && got[1].DurationSamples == 0
+            SelfTestHost.Check(got != null && got[1].DurationSamples == 0
                 && lossy[1].DurationSamples == 9999,
                 "R606 L32 the compact form drops the duration — and the "
                     + "parser returns 0 rather than inventing one");
-            SelfTest.Check(got != null && got[1].Slot == lossy[1].Slot
+            SelfTestHost.Check(got != null && got[1].Slot == lossy[1].Slot
                 && got[1].Kind == lossy[1].Kind && got[1].Value == lossy[1].Value
                 && got[1].Flags == 0,
                 "R606 L33 every other field of a compacted frame survives");
@@ -294,7 +294,7 @@ namespace Enf.OcsFFT.Core
             };
             byte[] cb = HwFrameCodec.EncodeReply(chain, 0);
             got = HwFrameCodec.DecodeReply(cb, cb.Length, out dropped, out refusal);
-            SelfTest.Check(got != null && got.Count == 3
+            SelfTestHost.Check(got != null && got.Count == 3
                 && got[0].StartSample == 1000 && got[1].StartSample == 1010
                 && got[2].StartSample == 1020,
                 "R606 L34 a compact delta chains off the PREVIOUS frame, not "
@@ -302,7 +302,7 @@ namespace Enf.OcsFFT.Core
 
             // ---- L41 : the fallback is a named sentence, never silence ----
             var deaf = new EnfDecodeCapsProbe();
-            SelfTest.Check(deaf.OldFlashSentence().IndexOf("host decode",
+            SelfTestHost.Check(deaf.OldFlashSentence().IndexOf("host decode",
                     StringComparison.Ordinal) == 0,
                 "R606 L41 a board that predates the feature produces a "
                     + "sentence beginning 'host decode' — the UI must never "

@@ -1,5 +1,5 @@
 ﻿// =====================================================================
-// ENF OcsFFT — Core / SelfTest / LiveEnvelopeIndexTests.cs
+// ENF OcsFFT — Core / SelfTestHost / LiveEnvelopeIndexTests.cs
 // ---------------------------------------------------------------------------
 // R283: pins the Live Envelope Index against the LEGACY fold. The legacy
 // fold below is RenderStreamWindow's window selection + raw per-sample
@@ -255,7 +255,7 @@ namespace Enf.OcsFFT.Core
 
         public static void Run()
         {
-            SelfTest.Section("Live Envelope Index (render-cost law, bit-exact with the legacy fold)");
+            SelfTestHost.Section("Live Envelope Index (render-cost law, bit-exact with the legacy fold)");
 
             // T1/T2/T4/T8: the differential fuzz (legacy == index path, every bucket)
             Random r = new Random(283001);
@@ -301,9 +301,9 @@ namespace Enf.OcsFFT.Core
                     }
                 }
             }
-            SelfTest.Check(failures == 0, "LEI: " + cases + " random windows (multi-epoch, holes, rate changes, eviction) are EQUAL to the legacy fold in every bucket",
+            SelfTestHost.Check(failures == 0, "LEI: " + cases + " random windows (multi-epoch, holes, rate changes, eviction) are EQUAL to the legacy fold in every bucket",
                 firstFailure);
-            SelfTest.Check(usedBlocks > 0, "LEI: the fuzz really exercised interior block summaries (" + usedBlocks + " blocks used, " + refused + " frames refused)");
+            SelfTestHost.Check(usedBlocks > 0, "LEI: the fuzz really exercised interior block summaries (" + usedBlocks + " blocks used, " + refused + " frames refused)");
 
             // T1b: GRID-ALIGNED windows — an integer stride, left on the sample grid, so bucket edges land
             // EXACTLY on samples (the epsilon law and LastIndexOfBucket's correction are decided here)
@@ -333,7 +333,7 @@ namespace Enf.OcsFFT.Core
                         if (why != null) { gfail++; if (gwhy == null) gwhy = "iter " + iter + " stride " + stride + " buckets " + buckets + ": " + why; }
                     }
                 }
-                SelfTest.Check(gfail == 0 && gcases > 0, "LEI: " + gcases + " grid-aligned windows (bucket edges exactly on samples) are EQUAL to the legacy fold", gwhy);
+                SelfTestHost.Check(gfail == 0 && gcases > 0, "LEI: " + gcases + " grid-aligned windows (bucket edges exactly on samples) are EQUAL to the legacy fold", gwhy);
             }
 
             // T1e: NEAR-EDGE windows — left shifted by a tiny fraction of a bucket so grid samples sit just BELOW a
@@ -366,7 +366,7 @@ namespace Enf.OcsFFT.Core
                         if (why != null) { nfail++; if (nwhy == null) nwhy = "stride " + stride + " delta " + d + ": " + why; }
                     }
                 }
-                SelfTest.Check(nfail == 0 && ncases > 0, "LEI: " + ncases + " near-edge windows (samples a hair below a bucket edge) are EQUAL to the legacy fold", nwhy);
+                SelfTestHost.Check(nfail == 0 && ncases > 0, "LEI: " + ncases + " near-edge windows (samples a hair below a bucket edge) are EQUAL to the legacy fold", nwhy);
             }
 
             // T1f: LastIndexOfBucket is exact whatever the guess (the guess is a speed hint, never a truth)
@@ -398,7 +398,7 @@ namespace Enf.OcsFFT.Core
                         if (!ok) break;
                     }
                 }
-                SelfTest.Check(ok, "LEI: the bucket-end search returns the exact last index of a bucket for any starting guess", why);
+                SelfTestHost.Check(ok, "LEI: the bucket-end search returns the exact last index of a bucket for any starting guess", why);
             }
 
             // T1c: the window-edge HAIR — left/right a few ulps inside a sample, block boundary on the edge sample:
@@ -438,7 +438,7 @@ namespace Enf.OcsFFT.Core
                     for (int b = 0; b < w.Buckets; b++) if (bHasL[b]) { if (bMaxL[b] > lmax) lmax = bMaxL[b]; if (bMinL[b] < lmin) lmin = bMinL[b]; }
                     if (lmax > 9000.0 || lmin < -9000.0) { ok = false; why = "premise: the legacy fold kept a hair-edge sample"; }
                 }
-                SelfTest.Check(ok, "LEI: a sample the legacy window filter drops at a block boundary is dropped by the index path too", why);
+                SelfTestHost.Check(ok, "LEI: a sample the legacy window filter drops at a block boundary is dropped by the index path too", why);
             }
 
             // T1d: an index that LAGS the window (missing the newest samples) is refused, never silently short
@@ -451,7 +451,7 @@ namespace Enf.OcsFFT.Core
                 bool any = false; int ib;
                 double[] mn = new double[64], mx = new double[64]; bool[] has = new bool[64];
                 bool lagging = lei.FoldEpoch(10000, 90000, 0, 0.0, 1e-6, 0.01, 0.00125, 64, mn, mx, has, rr, ref any, out ib);
-                SelfTest.Check(!lagging, "LEI: a window reaching past the newest indexed sample is refused (the missing tail is never dropped silently)");
+                SelfTestHost.Check(!lagging, "LEI: a window reaching past the newest indexed sample is refused (the missing tail is never dropped silently)");
             }
 
             // T4b: blocks never span an epoch; eviction bound; raw ranges keep their epoch tag
@@ -464,25 +464,25 @@ namespace Enf.OcsFFT.Core
                 LiveEnvelopeIndex b = new LiveEnvelopeIndex();
                 b.Append(d, 0, 10, 0);
                 b.Append(d, 0, 10, 10);
-                SelfTest.Check(a.BlockCount == 2 && b.BlockCount == 1, "LEI: Seal() starts a new block (a block never spans an epoch)");
+                SelfTestHost.Check(a.BlockCount == 2 && b.BlockCount == 1, "LEI: Seal() starts a new block (a block never spans an epoch)");
                 LiveEnvelopeIndex e = new LiveEnvelopeIndex();
                 e.Append(d, 0, 400, 0);
                 e.EvictBefore(300);
-                SelfTest.Check(e.FirstHeldIndex > 300 - LiveEnvelopeIndex.BlockSize && e.FirstHeldIndex <= 300,
+                SelfTestHost.Check(e.FirstHeldIndex > 300 - LiveEnvelopeIndex.BlockSize && e.FirstHeldIndex <= 300,
                     "LEI: eviction drops every block wholly before the ring's oldest sample and keeps at most the straddler");
                 LiveEnvelopeIndex e2 = new LiveEnvelopeIndex();
                 e2.Append(d, 0, 400, 0);
                 e2.EvictBefore(256);                                  // exactly on a block boundary: [192..255] is wholly gone
-                SelfTest.Check(e2.FirstHeldIndex == 256, "LEI: a block ending exactly at the ring's oldest sample is dropped");
+                SelfTestHost.Check(e2.FirstHeldIndex == 256, "LEI: a block ending exactly at the ring's oldest sample is dropped");
                 LiveEnvelopeIndex g = new LiveEnvelopeIndex();
                 g.Append(d, 0, 100, 0);
                 g.Append(d, 0, 10, 5000);                             // a gap (an over-capacity chunk's skipped head)
-                SelfTest.Check(g.NextIndex == 5010 && g.BlockCount == 3 && g.CheckInvariants() == null,
+                SelfTestHost.Check(g.NextIndex == 5010 && g.BlockCount == 3 && g.CheckInvariants() == null,
                     "LEI: a gap seals the open block and continues at the new index");
                 LeiRawRanges rr = new LeiRawRanges();
                 rr.CurrentTag = 0; rr.Add(0, 10);
                 rr.CurrentTag = 1; rr.Add(10, 10);
-                SelfTest.Check(rr.N == 2 && rr.Tag[0] == 0 && rr.Tag[1] == 1, "LEI: adjacent raw ranges of different epochs are never merged");
+                SelfTestHost.Check(rr.N == 2 && rr.Tag[0] == 0 && rr.Tag[1] == 1, "LEI: adjacent raw ranges of different epochs are never merged");
             }
 
             // T2: the global extrema of a frame equal the in-window extrema (the Y auto-range contract)
@@ -519,7 +519,7 @@ namespace Enf.OcsFFT.Core
                     }
                     if (any && (gMin != eMin || gMax != eMax)) ok = false;
                 }
-                SelfTest.Check(ok, "LEI: every frame's global min/max equals the window's true extrema (Y auto-range contract)");
+                SelfTestHost.Check(ok, "LEI: every frame's global min/max equals the window's true extrema (Y auto-range contract)");
             }
 
             // T3: conservation + structure under a random append/seal/evict/reset sequence
@@ -547,7 +547,7 @@ namespace Enf.OcsFFT.Core
                     string inv = lei.CheckInvariants();
                     if (inv != null) { ok = false; why = "step " + step + ": " + inv; }
                 }
-                SelfTest.Check(ok, "LEI: conservation (appended - evicted == held) and block structure hold under random append/seal/evict/gap/reset", why);
+                SelfTestHost.Check(ok, "LEI: conservation (appended - evicted == held) and block structure hold under random append/seal/evict/gap/reset", why);
             }
 
             // T5: a non-finite sample refuses the frame (legacy owns NaN semantics), and recovers once evicted / outside
@@ -580,9 +580,9 @@ namespace Enf.OcsFFT.Core
                 lei.EvictBefore(bad + 200);
                 FoldWindow wAfter = MakeWindow(r5, s, bad + 200, 500, 70000, 0);
                 bool answeredAfter = LeiFold(lei, s, wAfter, bMinI, bMaxI, bHasI, raw, out any, out ib);
-                SelfTest.Check(refusedIn, "LEI: a window containing a NaN sample is REFUSED (the legacy loop owns NaN-first semantics)");
-                SelfTest.Check(answeredOut && exactOut, "LEI: a window clear of the NaN is answered and exact");
-                SelfTest.Check(answeredAfter, "LEI: once the NaN block is evicted the index answers again");
+                SelfTestHost.Check(refusedIn, "LEI: a window containing a NaN sample is REFUSED (the legacy loop owns NaN-first semantics)");
+                SelfTestHost.Check(answeredOut && exactOut, "LEI: a window clear of the NaN is answered and exact");
+                SelfTestHost.Check(answeredAfter, "LEI: once the NaN block is evicted the index answers again");
             }
 
             // T6: lifecycle — reset, generation, coverage gaps, growth without Reserve
@@ -593,7 +593,7 @@ namespace Enf.OcsFFT.Core
                 for (int i = 0; i < d.Length; i++) d[i] = r6.NextDouble();
                 long gen0 = lei.Generation;
                 lei.Append(d, 0, d.Length, 0);                         // 4688 blocks: grows the 256-entry table several times
-                SelfTest.Check(lei.TableGrowCount > 0 && lei.CheckInvariants() == null, "LEI: the block table grows on demand and stays consistent");
+                SelfTestHost.Check(lei.TableGrowCount > 0 && lei.CheckInvariants() == null, "LEI: the block table grows on demand and stays consistent");
                 bool any; int ib;
                 bool[] has = new bool[64]; double[] mn = new double[64], mx = new double[64];
                 // a window that spans a coverage gap is refused
@@ -603,18 +603,18 @@ namespace Enf.OcsFFT.Core
                 LeiRawRanges rr = new LeiRawRanges();
                 bool spans = gap.FoldEpoch(5000, 55000, 0, 0.0, 1e-6, 0.005, 0.0008, 64, mn, mx, has, rr, ref ParamAny, out ib);
                 bool after = gap.FoldEpoch(51000, 59000, 0, 0.0, 1e-6, 0.051, 0.000125, 64, mn, mx, has, rr, ref ParamAny, out ib);
-                SelfTest.Check(!spans, "LEI: a window spanning a coverage gap is refused (never guessed)");
-                SelfTest.Check(after, "LEI: a window wholly after the gap is answered");
+                SelfTestHost.Check(!spans, "LEI: a window spanning a coverage gap is refused (never guessed)");
+                SelfTestHost.Check(after, "LEI: a window wholly after the gap is answered");
                 lei.Reset();
-                SelfTest.Check(lei.Generation == gen0 + 1 && lei.BlockCount == 0 && lei.HeldSamples == 0,
+                SelfTestHost.Check(lei.Generation == gen0 + 1 && lei.BlockCount == 0 && lei.HeldSamples == 0,
                     "LEI: Reset advances the generation and empties the table");
                 any = false;
-                SelfTest.Check(!lei.FoldEpoch(0, 1000, 0, 0.0, 1e-6, 0.0, 1e-4, 8, mn, mx, has, rr, ref any, out ib),
+                SelfTestHost.Check(!lei.FoldEpoch(0, 1000, 0, 0.0, 1e-6, 0.0, 1e-4, 8, mn, mx, has, rr, ref any, out ib),
                     "LEI: a reset index refuses every window (the caller runs legacy)");
                 bool threw = false;
                 lei.Append(d, 0, 100, 5000);
                 try { lei.Append(d, 0, 100, 10); } catch (ArgumentException) { threw = true; }
-                SelfTest.Check(threw, "LEI: a backward chunk is a caller bug and throws (the chart drops it before the ring write)");
+                SelfTestHost.Check(threw, "LEI: a backward chunk is a caller bug and throws (the chart drops it before the ring write)");
             }
 
             // T7: the oscilloscope-critical test — a single-sample spike is NEVER lost
@@ -649,7 +649,7 @@ namespace Enf.OcsFFT.Core
                     }
                     if (!seen) ok = false;
                 }
-                SelfTest.Check(ok, "LEI: an injected single-sample spike is present in the envelope for every position and bucket count");
+                SelfTestHost.Check(ok, "LEI: an injected single-sample spike is present in the envelope for every position and bucket count");
             }
 
             // T9: the cost claim — the index touches a tiny fraction of a large window's samples
@@ -670,7 +670,7 @@ namespace Enf.OcsFFT.Core
                 FoldWindow w = MakeWindow(r9, s, 0, 1500, 3500000, 0);
                 bool any; int ib;
                 bool ok = LeiFold(lei, s, w, bMinI, bMaxI, bHasI, raw, out any, out ib);
-                SelfTest.Check(ok && raw.TotalSamples < 3500000 / 20,
+                SelfTestHost.Check(ok && raw.TotalSamples < 3500000 / 20,
                     "LEI: a 3.5 M-sample window needs raw folding for < 5% of its samples (" + (ok ? raw.TotalSamples.ToString() : "refused") + " raw)");
             }
         }

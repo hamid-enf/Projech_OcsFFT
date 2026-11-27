@@ -13,22 +13,22 @@ namespace Enf.OcsFFT.Core
 
             string high = TriggerFeasibility.Diagnose(
                 sine, 1000000.0, 0, 2.5, 0.0, 0.0, 0.05, 0.0, 0.0, 0, 1);
-            SelfTest.Check(high != null && high.IndexOf("above", StringComparison.OrdinalIgnoreCase) >= 0,
+            SelfTestHost.Check(high != null && high.IndexOf("above", StringComparison.OrdinalIgnoreCase) >= 0,
                 "TriggerFeasibility: level above signal peak is diagnosed");
 
             string ok = TriggerFeasibility.Diagnose(
                 sine, 1000000.0, 0, 0.2, 0.0, 0.0, 0.05, 0.0, 0.0, 0, 1);
-            SelfTest.Check(ok == null,
+            SelfTestHost.Check(ok == null,
                 "TriggerFeasibility: reachable edge level returns null");
 
             string glitch = TriggerFeasibility.Diagnose(
                 sine, 1000000.0, 4, 0.0, 0.0, 0.0, 0.0, 0.0, 2e-7, 0, 1);
-            SelfTest.Check(glitch != null && glitch.IndexOf("sample period", StringComparison.OrdinalIgnoreCase) >= 0,
+            SelfTestHost.Check(glitch != null && glitch.IndexOf("sample period", StringComparison.OrdinalIgnoreCase) >= 0,
                 "TriggerFeasibility: glitch narrower than 1/fs is diagnosed");
 
             string sameCh = TriggerFeasibility.Diagnose(
                 sine, 1000000.0, 11, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0, 0, sine, 0.0);
-            SelfTest.Check(sameCh != null && sameCh.IndexOf("distinct", StringComparison.OrdinalIgnoreCase) >= 0,
+            SelfTestHost.Check(sameCh != null && sameCh.IndexOf("distinct", StringComparison.OrdinalIgnoreCase) >= 0,
                 "TriggerFeasibility: Setup&Hold same clock/data channel is diagnosed");
         }
     }

@@ -1,5 +1,5 @@
 // =====================================================================
-// ENF OcsFFT — Core / SelfTest / GapAxisTests.cs
+// ENF OcsFFT — Core / SelfTestHost / GapAxisTests.cs
 // ---------------------------------------------------------------------------
 // R647 FRONT C — B05: the LENGTH of a gap, the REAL axis that follows
 // from it, and the OLD FILE that must not notice any of this.
@@ -74,7 +74,7 @@ namespace Enf.OcsFFT.Core
 
         public static void Run()
         {
-            SelfTest.Section("R647 gap length and the elapsed axis (B05)");
+            SelfTestHost.Section("R647 gap length and the elapsed axis (B05)");
 
             // =========================================================
             // 1. THE ARITHMETIC
@@ -83,29 +83,29 @@ namespace Enf.OcsFFT.Core
             long[] known = { 1200, 777 };
             long[] partial = { 1200, LogicGap.Unknown };
 
-            SelfTest.Check(LogicGap.ElapsedIndex(0, 2999, seams, known) == 2999 + 1977
+            SelfTestHost.Check(LogicGap.ElapsedIndex(0, 2999, seams, known) == 2999 + 1977
                 && LogicGap.ElapsedIndex(0, 999, seams, known) == 999
                 && LogicGap.ElapsedIndex(0, 1000, seams, known) == 1000 + 1200,
                 "R647/B05: the correction is a STEP at each measured hole — 1200 after the "
                 + "first, 1977 after both — and no retained interval is re-timed");
 
-            SelfTest.Check(!LogicGap.AxisIsElapsed(0, seams, partial)
+            SelfTestHost.Check(!LogicGap.AxisIsElapsed(0, seams, partial)
                 && LogicGap.AxisIndex(0, 2999, seams, partial) == 2999
                 && LogicGap.AxisIsElapsed(0, seams, known),
                 "R647/B05 (the honesty rule): one unmeasured hole sends the whole axis back "
                 + "to retained time — half an elapsed axis is a lie with a timestamp on it");
 
-            SelfTest.CheckThrows<NotSupportedException>(
+            SelfTestHost.CheckThrows<NotSupportedException>(
                 delegate { LogicGap.ElapsedIndex(long.MaxValue, 1, new int[0], new long[0]); },
                 "T1: elapsed origin arithmetic refuses signed 64-bit overflow");
 
-            SelfTest.Check(!LogicGap.Aligned(seams, new long[] { 1200 })
+            SelfTestHost.Check(!LogicGap.Aligned(seams, new long[] { 1200 })
                 && !LogicGap.Aligned(seams, new long[] { 1200, 777, 42 })
                 && LogicGap.AxisIndex(0, 2999, seams, new long[] { 1200 }) == 2999,
                 "R647/B05: a gap list that does not line up with the seams is refused "
                 + "outright — a silent misalignment would re-time every sample after it");
 
-            SelfTest.Check(LogicGap.TotalMissing(seams, known) == 1977
+            SelfTestHost.Check(LogicGap.TotalMissing(seams, known) == 1977
                 && LogicGap.TotalMissing(seams, partial) == LogicGap.Unknown
                 && LogicGap.MissingAt(seams, partial, 0) == 1200
                 && LogicGap.MissingAt(seams, partial, 1) == LogicGap.Unknown,
@@ -117,42 +117,42 @@ namespace Enf.OcsFFT.Core
             var leading = new LiveRecord(64, 16);
             leading.MarkNextAppendDiscontinuous(9);
             leading.Append(new uint[5], 5, true);
-            SelfTest.Check(leading.ElapsedSliceStartSample(5) == 9,
+            SelfTestHost.Check(leading.ElapsedSliceStartSample(5) == 9,
                 "T1: explicitly measured hole before the first word contributes to origin");
             leading.Reset();
             leading.MarkNextAppendDiscontinuous();
             leading.Append(new uint[5], 5, true);
-            SelfTest.Check(leading.ElapsedSliceStartSample(5) == LogicGap.Unknown,
+            SelfTestHost.Check(leading.ElapsedSliceStartSample(5) == LogicGap.Unknown,
                 "T1: explicitly unknown hole before the first word stays unknown");
             leading.Reset();
             leading.MarkNextAppendDiscontinuous(4);
             leading.MarkNextAppendDiscontinuous(5);
             leading.Append(new uint[5], 5, true);
-            SelfTest.Check(leading.ElapsedSliceStartSample(5) == 9,
+            SelfTestHost.Check(leading.ElapsedSliceStartSample(5) == 9,
                 "T1: two measured pre-first holes accumulate instead of replacing each other");
             leading.Reset();
             leading.MarkNextAppendDiscontinuous(4);
             leading.MarkNextAppendDiscontinuous();
             leading.Append(new uint[5], 5, true);
-            SelfTest.Check(leading.ElapsedSliceStartSample(5) == LogicGap.Unknown,
+            SelfTestHost.Check(leading.ElapsedSliceStartSample(5) == LogicGap.Unknown,
                 "T1: an unknown pre-first suffix poisons the earlier measured hole");
             var origin = new LiveRecord(64, 16);
             origin.Append(new uint[10], 10, false);
             origin.MarkNextAppendDiscontinuous(7);
             origin.Append(new uint[10], 10, true);
-            SelfTest.Check(origin.SliceStartSample(5) == 15
+            SelfTestHost.Check(origin.SliceStartSample(5) == 15
                 && origin.ElapsedSliceStartSample(5) == 22
                 && origin.SegmentGapsFor(5).Length == 0,
                 "T1: cropped tail includes the seven-sample gap before its first word");
             origin.Append(new uint[10], 10, false);
-            SelfTest.Check(origin.ElapsedSliceStartSample(5) == 32,
+            SelfTestHost.Check(origin.ElapsedSliceStartSample(5) == 32,
                 "T1: evicted measured seam still contributes to the elapsed origin");
             var unknownOrigin = new LiveRecord(64, 16);
             unknownOrigin.Append(new uint[10], 10, false);
             unknownOrigin.MarkNextAppendDiscontinuous();
             unknownOrigin.Append(new uint[10], 10, true);
             unknownOrigin.Append(new uint[10], 10, false); // evicts the unknown seam
-            SelfTest.Check(unknownOrigin.ElapsedSliceStartSample(5) == LogicGap.Unknown
+            SelfTestHost.Check(unknownOrigin.ElapsedSliceStartSample(5) == LogicGap.Unknown
                 && !LogicGap.AxisIsElapsed(LogicGap.Unknown, new int[0], new long[0])
                 && !LogicGap.AxisIsElapsed(LogicGap.Unknown,
                     new[] { 1 }, new long[] { 2 }),
@@ -178,13 +178,13 @@ namespace Enf.OcsFFT.Core
                 misaligned.SegmentGapSamples = new long[] { 1200 };     // one count, two seams
                 byte[] misalignedBytes = WriteVcd(misaligned, Path.Combine(dir, "misaligned.vcd"));
 
-                SelfTest.Check(SameBytes(today, unknownBytes) && SameBytes(today, misalignedBytes),
+                SelfTestHost.Check(SameBytes(today, unknownBytes) && SameBytes(today, misalignedBytes),
                     "R647/B05 (the old file): a record whose lengths are unknown — or whose "
                     + "gap list does not line up — exports BYTE-FOR-BYTE the file it "
                     + "exported before R647");
 
                 string todayText = Encoding.UTF8.GetString(today);
-                SelfTest.Check(todayText.Contains(
+                SelfTestHost.Check(todayText.Contains(
                         "missing duration unknown; X is a symbolic interval, not elapsed time")
                     && !todayText.Contains("missing_samples="),
                     "R647/B05 CONTROL: and it still says the one true thing it always said");
@@ -200,13 +200,13 @@ namespace Enf.OcsFFT.Core
                 // the acquisition sample index.
                 // 1 MS/s with seams -> the exporter picks a 100 ns tick,
                 // so a stamp is ten times the acquisition sample index.
-                SelfTest.Check(LastStamp(measuredText) == 49760
+                SelfTestHost.Check(LastStamp(measuredText) == 49760
                     && LastStamp(todayText) == 29990,
                     "R647/B05 (the real axis): the measured record ends at acquisition "
                     + "sample 4976 — 1977 samples later than the retained axis claims, "
                     + "because that is how many are missing");
 
-                SelfTest.Check(measuredText.Contains("every missing duration is measured; X spans the real gap")
+                SelfTestHost.Check(measuredText.Contains("every missing duration is measured; X spans the real gap")
                     && measuredText.Contains("segment_start=1000 missing_samples=1200")
                     && measuredText.Contains("segment_start=2000 missing_samples=777")
                     && measuredText.Contains("total missing samples=1977"),
@@ -216,7 +216,7 @@ namespace Enf.OcsFFT.Core
                 // the X placeholder now spans the real hole: 1200 missing
                 // sample periods plus the one between the two retained
                 // samples either side of it
-                SelfTest.Check(measuredText.Contains("#9991\n") && measuredText.Contains("#22000\n")
+                SelfTestHost.Check(measuredText.Contains("#9991\n") && measuredText.Contains("#22000\n")
                     && measuredText.Contains("#31991\n") && measuredText.Contains("#39770\n"),
                     "R647/B05: X opens one tick after the last retained sample and closes "
                     + "where the next one really is — 1201 and 778 sample periods wide, "
@@ -226,7 +226,7 @@ namespace Enf.OcsFFT.Core
                 LogicCapture half = ThreeBursts();
                 half.SegmentGapSamples = new long[] { 1200, LogicGap.Unknown };
                 string halfText = Encoding.UTF8.GetString(WriteVcd(half, Path.Combine(dir, "half.vcd")));
-                SelfTest.Check(LastStamp(halfText) == 29990
+                SelfTestHost.Check(LastStamp(halfText) == 29990
                     && halfText.Contains("missing duration unknown")
                     && halfText.Contains("segment_start=1000 missing_samples=1200"),
                     "R647/B05: with one hole measured and one not, the axis stays retained "
@@ -240,7 +240,7 @@ namespace Enf.OcsFFT.Core
                 wrapped.StartSampleIndex = 48000;
                 string wrappedText = Encoding.UTF8.GetString(
                     WriteVcd(wrapped, Path.Combine(dir, "wrapped.vcd")));
-                SelfTest.Check(wrappedText.Contains("record_start_sample=48000")
+                SelfTestHost.Check(wrappedText.Contains("record_start_sample=48000")
                     && LastStamp(wrappedText) == 48063,
                     "R647/B05: a record frozen after the ring wrapped no longer claims to "
                     + "start at zero — the ring counted what it threw away, so the first "
@@ -253,14 +253,14 @@ namespace Enf.OcsFFT.Core
                     Path.Combine(dir, "cropped-origin.vcd")));
                 string croppedCsvPath = Path.Combine(dir, "cropped-origin.csv");
                 LogicCsvExport.SaveSamples(croppedCsvPath, cropped, 1);
-                SelfTest.Check(LastStamp(croppedVcd) == 26
+                SelfTestHost.Check(LastStamp(croppedVcd) == 26
                     && File.ReadAllText(croppedCsvPath).Contains("0,0.000022,")
                     && cropped.SampleIndexToTimeSeconds(0) == 22 / Fs,
                     "T1: CSV, VCD and capture agree on measured pre-tail elapsed origin");
                 cropped.ElapsedStartSampleIndex = LogicGap.Unknown;
                 string unknownVcd = Encoding.UTF8.GetString(WriteVcd(cropped,
                     Path.Combine(dir, "unknown-origin.vcd")));
-                SelfTest.Check(LastStamp(unknownVcd) == 4
+                SelfTestHost.Check(LastStamp(unknownVcd) == 4
                     && cropped.SampleIndexToTimeSeconds(0) == 0,
                     "T1: unknown pre-tail duration forces retained axis even without visible seams");
 
@@ -268,7 +268,7 @@ namespace Enf.OcsFFT.Core
                 string csvPath = Path.Combine(dir, "measured.csv");
                 LogicCsvExport.SaveSamples(csvPath, measured, 1000, null);
                 string csvText = File.ReadAllText(csvPath);
-                SelfTest.Check(csvText.Contains("time_s is elapsed acquisition time")
+                SelfTestHost.Check(csvText.Contains("time_s is elapsed acquisition time")
                     && csvText.Contains("missing_samples=1200")
                     && csvText.Contains("2999,0.004976,"),
                     "R647/B05: the CSV time column rides the same axis — the last retained "
@@ -277,7 +277,7 @@ namespace Enf.OcsFFT.Core
                 string csvPlain = Path.Combine(dir, "today.csv");
                 LogicCsvExport.SaveSamples(csvPlain, plain, 1000, null);
                 string csvPlainText = File.ReadAllText(csvPlain);
-                SelfTest.Check(csvPlainText.Contains("2999,0.002999,")
+                SelfTestHost.Check(csvPlainText.Contains("2999,0.002999,")
                     && csvPlainText.Contains("missing duration unknown")
                     && !csvPlainText.Contains("missing_samples="),
                     "R647/B05 CONTROL: and the unmeasured record keeps concatenated "
@@ -302,7 +302,7 @@ namespace Enf.OcsFFT.Core
             int[] starts;
             uint[] all = record.Snapshot(out starts);
             long[] gaps = record.SegmentGapsFor(all.Length);
-            SelfTest.Check(starts.Length == 2 && gaps.Length == 2
+            SelfTestHost.Check(starts.Length == 2 && gaps.Length == 2
                 && gaps[0] == 1200 && gaps[1] == LogicGap.Unknown
                 && record.SliceStartSample(all.Length) == 0,
                 "R647/B05: LiveRecord can be TOLD a length at the only moment anyone knows "

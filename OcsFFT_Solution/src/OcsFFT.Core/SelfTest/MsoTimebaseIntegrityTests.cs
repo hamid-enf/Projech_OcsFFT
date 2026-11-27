@@ -58,7 +58,7 @@ namespace Enf.OcsFFT.Core
                 if (!good && failure.Length == 0) failure = "count/rate/lane mismatch";
             }
             catch (Exception ex) { good = false; failure = ex.GetType().Name + ": " + ex.Message; }
-            SelfTest.Check(good, "CAP-M4: equal rates preserve every sample and D15 " + label, failure);
+            SelfTestHost.Check(good, "CAP-M4: equal rates preserve every sample and D15 " + label, failure);
         }
 
         private static uint WordsAt(int index)
@@ -94,7 +94,7 @@ namespace Enf.OcsFFT.Core
                 if (!good && failure.Length == 0) failure = "count/rate/lane mismatch";
             }
             catch (Exception ex) { good = false; failure = ex.GetType().Name + ": " + ex.Message; }
-            SelfTest.Check(good, "CAP-M4: exact integer-rate mapping " + slow + "/" + fast
+            SelfTestHost.Check(good, "CAP-M4: exact integer-rate mapping " + slow + "/" + fast
                 + (analogIsFast ? " fast analog" : " fast digital"), failure);
         }
 
@@ -120,7 +120,7 @@ namespace Enf.OcsFFT.Core
                 if (!good) failure = "expected count " + expected + ", got " + result.SampleCount;
             }
             catch (Exception ex) { good = false; failure = ex.GetType().Name + ": " + ex.Message; }
-            SelfTest.Check(good, "CAP-M4: shorter source and crop " + (analogIsFast ? "analog fast" : "digital fast")
+            SelfTestHost.Check(good, "CAP-M4: shorter source and crop " + (analogIsFast ? "analog fast" : "digital fast")
                 + " cap=" + cap, failure);
         }
 
@@ -138,7 +138,7 @@ namespace Enf.OcsFFT.Core
                 if (!good) failure = "index 9 analog=" + result.Analog[0][9] + " word=" + result.Words[9];
             }
             catch (Exception ex) { good = false; failure = ex.GetType().Name + ": " + ex.Message; }
-            SelfTest.Check(good, "CAP-M4: binary-double near-boundary " + (analogIsFast ? "slow digital" : "slow analog"), failure);
+            SelfTestHost.Check(good, "CAP-M4: binary-double near-boundary " + (analogIsFast ? "slow digital" : "slow analog"), failure);
         }
 
         private static void WideRatioBoundary()
@@ -158,7 +158,7 @@ namespace Enf.OcsFFT.Core
                 if (!good) failure = "words=" + view.Words[20170] + "/" + view.Words[20171] + "/" + view.Words[20172];
             }
             catch (Exception ex) { good = false; failure = ex.GetType().Name + ": " + ex.Message; }
-            SelfTest.Check(good, "CAP-M4: wide ratio exact fallback does not advance a digital edge", failure);
+            SelfTestHost.Check(good, "CAP-M4: wide ratio exact fallback does not advance a digital edge", failure);
         }
 
         private static void WideCursorCarry()
@@ -175,7 +175,7 @@ namespace Enf.OcsFFT.Core
                 if (!good) failure = "words=" + view.Words[4095] + "/" + view.Words[4096];
             }
             catch (Exception ex) { good = false; failure = ex.GetType().Name + ": " + ex.Message; }
-            SelfTest.Check(good, "CAP-M4: 64-bit remainder carry preserves the digital edge", failure);
+            SelfTestHost.Check(good, "CAP-M4: 64-bit remainder carry preserves the digital edge", failure);
         }
 
         private static void AdjacentRate(bool analogIsFast)
@@ -191,7 +191,7 @@ namespace Enf.OcsFFT.Core
                 if (!good) failure = "word 1=" + result.Words[1] + ", word 15=" + result.Words[15];
             }
             catch (Exception ex) { good = false; failure = ex.GetType().Name + ": " + ex.Message; }
-            SelfTest.Check(good, "CAP-M4: adjacent distinct rates are not rounded equal " + (analogIsFast ? "slow digital" : "slow analog"), failure);
+            SelfTestHost.Check(good, "CAP-M4: adjacent distinct rates are not rounded equal " + (analogIsFast ? "slow digital" : "slow analog"), failure);
         }
 
         private static void TimeRange(double rate, int mode, bool shouldRefuse, string label)
@@ -211,7 +211,7 @@ namespace Enf.OcsFFT.Core
                 refused = ex.Message.IndexOf("time", StringComparison.OrdinalIgnoreCase) >= 0;
                 failure = ex.GetType().Name + ": " + ex.Message;
             }
-            SelfTest.Check(shouldRefuse ? refused : accepted,
+            SelfTestHost.Check(shouldRefuse ? refused : accepted,
                 "CAP-M4: " + label + " " + (mode == 0 ? "analog" : mode == 1 ? "digital" : "mixed"), failure);
         }
 
@@ -221,7 +221,7 @@ namespace Enf.OcsFFT.Core
             try { string note; MixedCapture.AlignStreams(new[] { Ramp(32) }, analogBad ? bad : 1000,
                     Words(32), analogBad ? 1000 : bad, 16, 32, out note); }
             catch (Exception ex) { error = ex.Message; }
-            SelfTest.Check(error != null && error.IndexOf("sample rate", StringComparison.OrdinalIgnoreCase) >= 0,
+            SelfTestHost.Check(error != null && error.IndexOf("sample rate", StringComparison.OrdinalIgnoreCase) >= 0,
                 "CAP-M4: present stream with invalid sample rate is refused " + (analogBad ? "analog " : "digital ") + label,
                 error ?? "accepted or silently substituted");
         }
@@ -256,7 +256,7 @@ namespace Enf.OcsFFT.Core
                 if (ReferenceEquals(view.Words, words)) good = false;
             }
             catch (Exception ex) { good = false; failure = ex.GetType().Name + ": " + ex.Message; }
-            SelfTest.Check(good, "CAP-M4: faster digital interpolation preserves " + channels + " channels and D15", failure);
+            SelfTestHost.Check(good, "CAP-M4: faster digital interpolation preserves " + channels + " channels and D15", failure);
         }
 
         private static void NativeGridSignedZero(bool equal)
@@ -274,7 +274,7 @@ namespace Enf.OcsFFT.Core
                     && !ReferenceEquals(row, view.Analog[0]);
             }
             catch (Exception ex) { good = false; failure = ex.GetType().Name + ": " + ex.Message; }
-            SelfTest.Check(good, "CAP-M4: native-grid interpolation preserves signed-zero arithmetic "
+            SelfTestHost.Check(good, "CAP-M4: native-grid interpolation preserves signed-zero arithmetic "
                 + (equal ? "equal" : "analog fast"), failure);
         }
 
@@ -290,7 +290,7 @@ namespace Enf.OcsFFT.Core
                     && view.Analog[0][3] == -double.MaxValue;
             }
             catch (Exception ex) { good = false; failure = ex.GetType().Name + ": " + ex.Message; }
-            SelfTest.Check(good, "CAP-M4: faster digital uses finite convex interpolation on overflowing difference", failure);
+            SelfTestHost.Check(good, "CAP-M4: faster digital uses finite convex interpolation on overflowing difference", failure);
         }
 
         private static void EqualWordsOwned()
@@ -307,7 +307,7 @@ namespace Enf.OcsFFT.Core
                 for (int i = 0; good && i < 4; i++) good = words[i] == before[i];
             }
             catch (Exception ex) { good = false; failure = ex.GetType().Name + ": " + ex.Message; }
-            SelfTest.Check(good, "CAP-M4: equal-grid full digital words are copied into owned output", failure);
+            SelfTestHost.Check(good, "CAP-M4: equal-grid full digital words are copied into owned output", failure);
         }
 
         private static void FileCases(string dir)
@@ -325,7 +325,7 @@ namespace Enf.OcsFFT.Core
                 if (!good) failure = "count=" + view.SampleCount + " sample/word=" + view.Analog[0][1001] + "/" + view.Words[1001];
             }
             catch (Exception ex) { good = false; failure = ex.GetType().Name + ": " + ex.Message; }
-            SelfTest.Check(good && Same(before, File.ReadAllBytes(path)),
+            SelfTestHost.Check(good && Same(before, File.ReadAllBytes(path)),
                 "CAP-M4: file view preserves equal-rate index 1001 and source bytes", failure);
 
             string tooSlow = Path.Combine(dir, "tiny-rate.enfcap");
@@ -338,14 +338,14 @@ namespace Enf.OcsFFT.Core
                 string note; MixedCapture.FromUnified(input, 32, out note);
             }
             catch (Exception ex) { error = ex.Message; }
-            SelfTest.Check(loaded && error != null && error.IndexOf("time", StringComparison.OrdinalIgnoreCase) >= 0
+            SelfTestHost.Check(loaded && error != null && error.IndexOf("time", StringComparison.OrdinalIgnoreCase) >= 0
                 && Same(before, File.ReadAllBytes(tooSlow)),
                 "CAP-M4: file with an unrepresentable time span is refused unchanged", error ?? "accepted unexpectedly");
         }
 
         public static void Run()
         {
-            SelfTest.Section("CAP-M4 MSO alignment and timebase integrity");
+            SelfTestHost.Section("CAP-M4 MSO alignment and timebase integrity");
             string dir = Path.Combine(Path.GetTempPath(), "enf-mso-timebase-" + Guid.NewGuid().ToString("N"));
             if (Directory.Exists(dir) || File.Exists(dir)) throw new IOException("Temporary fixture path already exists.");
             Directory.CreateDirectory(dir);

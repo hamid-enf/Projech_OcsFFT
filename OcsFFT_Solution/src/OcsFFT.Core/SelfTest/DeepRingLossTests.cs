@@ -30,7 +30,7 @@ namespace Enf.OcsFFT.Core
     {
         public static void Run()
         {
-            SelfTest.Section("DeepRing loss accounting (R589)");
+            SelfTestHost.Section("DeepRing loss accounting (R589)");
 
             NothingLostInsideCapacity();
             ExactFillIsNotLoss();
@@ -48,12 +48,12 @@ namespace Enf.OcsFFT.Core
             var r = new ScopeAcquisition.DeepRing(8);
             r.AddRange(new double[] { 1.0, 2.0, 3.0 });
 
-            SelfTest.Check(r.Count == 3 && r.TotalAppended == 3 && r.DroppedSamples == 0,
+            SelfTestHost.Check(r.Count == 3 && r.TotalAppended == 3 && r.DroppedSamples == 0,
                 "R589: a partial fill drops nothing",
                 "count " + r.Count + ", appended " + r.TotalAppended
                     + ", dropped " + r.DroppedSamples);
 
-            SelfTest.Check(!r.Overflowed,
+            SelfTestHost.Check(!r.Overflowed,
                 "R589: Overflowed stays false while the ring has room",
                 "Overflowed = false");
         }
@@ -64,12 +64,12 @@ namespace Enf.OcsFFT.Core
             var r = new ScopeAcquisition.DeepRing(4);
             r.AddRange(new double[] { 1.0, 2.0, 3.0, 4.0 });
 
-            SelfTest.Check(r.Count == 4 && r.DroppedSamples == 0,
+            SelfTestHost.Check(r.Count == 4 && r.DroppedSamples == 0,
                 "R589: filling exactly to the brim is not a loss",
                 "count 4, dropped " + r.DroppedSamples);
 
             double[] all = r.ToArray();
-            SelfTest.Check(all.Length == 4 && all[0] == 1.0 && all[3] == 4.0,
+            SelfTestHost.Check(all.Length == 4 && all[0] == 1.0 && all[3] == 4.0,
                 "R589: every sample is retained at exact capacity",
                 "1..4");
         }
@@ -81,29 +81,29 @@ namespace Enf.OcsFFT.Core
             r.AddRange(new double[] { 1.0, 2.0, 3.0, 4.0 });
             r.AddRange(new double[] { 5.0, 6.0 });
 
-            SelfTest.Check(r.DroppedSamples == 2,
+            SelfTestHost.Check(r.DroppedSamples == 2,
                 "R589: the two evicted samples are counted, not silently gone",
                 "DroppedSamples = " + r.DroppedSamples);
 
-            SelfTest.Check(r.TotalAppended == 6,
+            SelfTestHost.Check(r.TotalAppended == 6,
                 "R589: TotalAppended is the honest lifetime input",
                 "TotalAppended = " + r.TotalAppended);
 
-            SelfTest.Check(r.Count == 4,
+            SelfTestHost.Check(r.Count == 4,
                 "R589: the ring stays at capacity",
                 "Count = " + r.Count);
 
             double[] all = r.ToArray();
-            SelfTest.Check(all.Length == 4 && all[0] == 3.0 && all[1] == 4.0
+            SelfTestHost.Check(all.Length == 4 && all[0] == 3.0 && all[1] == 4.0
                     && all[2] == 5.0 && all[3] == 6.0,
                 "R589: the NEWEST survive -- the wrap behaviour is unchanged",
                 "3 4 5 6");
 
-            SelfTest.Check(r.Overflowed,
+            SelfTestHost.Check(r.Overflowed,
                 "R589: Overflowed is raised once anything is evicted",
                 "Overflowed = true");
 
-            SelfTest.Check(r.TotalAppended - r.DroppedSamples == r.Count,
+            SelfTestHost.Check(r.TotalAppended - r.DroppedSamples == r.Count,
                 "R589: appended minus dropped equals held (no RemoveHead in play)",
                 r.TotalAppended + " - " + r.DroppedSamples + " = " + r.Count);
         }
@@ -115,16 +115,16 @@ namespace Enf.OcsFFT.Core
             r.AddRange(new double[] { 1.0, 2.0 });
             r.AddRange(new double[] { 10.0, 20.0, 30.0, 40.0, 50.0, 60.0 });
 
-            SelfTest.Check(r.DroppedSamples == 4,
+            SelfTestHost.Check(r.DroppedSamples == 4,
                 "R589: both the held samples AND the chunk's own head are counted",
                 "2 held + 2 of the chunk = " + r.DroppedSamples);
 
-            SelfTest.Check(r.TotalAppended == 8,
+            SelfTestHost.Check(r.TotalAppended == 8,
                 "R589: TotalAppended counts what was OFFERED, not what fit",
                 "TotalAppended = " + r.TotalAppended);
 
             double[] all = r.ToArray();
-            SelfTest.Check(all.Length == 4 && all[0] == 30.0 && all[3] == 60.0,
+            SelfTestHost.Check(all.Length == 4 && all[0] == 30.0 && all[3] == 60.0,
                 "R589: only the chunk's tail survives an oversized append",
                 "30 40 50 60");
         }
@@ -137,18 +137,18 @@ namespace Enf.OcsFFT.Core
             r.Add(2.0);
             r.Add(3.0);
 
-            SelfTest.Check(r.DroppedSamples == 0,
+            SelfTestHost.Check(r.DroppedSamples == 0,
                 "R589: filling the trend ring by Add drops nothing",
                 "DroppedSamples = " + r.DroppedSamples);
 
             r.Add(4.0);
 
-            SelfTest.Check(r.DroppedSamples == 1 && r.TotalAppended == 4,
+            SelfTestHost.Check(r.DroppedSamples == 1 && r.TotalAppended == 4,
                 "R589: one Add onto a full ring evicts exactly one, counted",
                 "dropped " + r.DroppedSamples + " of " + r.TotalAppended);
 
             double[] all = r.ToArray();
-            SelfTest.Check(all.Length == 3 && all[0] == 2.0 && all[2] == 4.0,
+            SelfTestHost.Check(all.Length == 3 && all[0] == 2.0 && all[2] == 4.0,
                 "R589: the newest three survive",
                 "2 3 4");
         }
@@ -160,17 +160,17 @@ namespace Enf.OcsFFT.Core
             r.AddRange(new double[] { 1.0, 2.0, 3.0, 4.0, 5.0 });
             r.RemoveHead(3);
 
-            SelfTest.Check(r.DroppedSamples == 0,
+            SelfTestHost.Check(r.DroppedSamples == 0,
                 "R589: a consumer that intentionally drains is NOT losing data",
                 "DroppedSamples = " + r.DroppedSamples);
 
             double[] left = r.ToArray();
-            SelfTest.Check(r.Count == 2 && left[0] == 4.0 && left[1] == 5.0,
+            SelfTestHost.Check(r.Count == 2 && left[0] == 4.0 && left[1] == 5.0,
                 "R589: the drain removes the oldest",
                 "4 5");
 
             r.AddRange(new double[] { 6.0, 7.0, 8.0 });
-            SelfTest.Check(r.DroppedSamples == 0,
+            SelfTestHost.Check(r.DroppedSamples == 0,
                 "R589: the freed slots are reused with no phantom loss",
                 "DroppedSamples = " + r.DroppedSamples);
         }
@@ -181,13 +181,13 @@ namespace Enf.OcsFFT.Core
             var r = new ScopeAcquisition.DeepRing(2);
             r.AddRange(new double[] { 1.0, 2.0, 3.0 });
 
-            SelfTest.Check(r.DroppedSamples == 1,
+            SelfTestHost.Check(r.DroppedSamples == 1,
                 "R589: the pre-Clear eviction was counted",
                 "DroppedSamples = " + r.DroppedSamples);
 
             r.Clear();
 
-            SelfTest.Check(r.Count == 0 && r.TotalAppended == 0
+            SelfTestHost.Check(r.Count == 0 && r.TotalAppended == 0
                     && r.DroppedSamples == 0 && !r.Overflowed,
                 "R589: Clear is a fresh start for the counters too",
                 "count 0, appended 0, dropped 0, not overflowed");
@@ -202,16 +202,16 @@ namespace Enf.OcsFFT.Core
             var chunk = new double[65536];
             for (int i = 0; i < 20; i++) r.AddRange(chunk);
 
-            SelfTest.Check(r.TotalAppended == 1310720,
+            SelfTestHost.Check(r.TotalAppended == 1310720,
                 "R589: 20 chunks of 64 Ki offered 1,310,720 samples",
                 "TotalAppended = " + r.TotalAppended);
 
-            SelfTest.Check(r.DroppedSamples == 262144,
+            SelfTestHost.Check(r.DroppedSamples == 262144,
                 "R589: a 1 Mi deep buffer under sustained streaming DOES lose "
                     + "samples -- and now says so",
                 "DroppedSamples = " + r.DroppedSamples);
 
-            SelfTest.Check(r.TotalAppended - r.DroppedSamples == r.Count,
+            SelfTestHost.Check(r.TotalAppended - r.DroppedSamples == r.Count,
                 "R589: the books balance -- appended = held + dropped",
                 r.TotalAppended + " - " + r.DroppedSamples + " = " + r.Count);
 
@@ -221,12 +221,12 @@ namespace Enf.OcsFFT.Core
             double singleAdc = TapCapacity / 3.58e6;
             double triPhased = TapCapacity / 10.43e6;
 
-            SelfTest.Check(Math.Abs(singleAdc - 0.1464) < 0.0005,
+            SelfTestHost.Check(Math.Abs(singleAdc - 0.1464) < 0.0005,
                 "R589: the scope tap holds 0.146 s of history at the "
                     + "single-ADC ceiling of 3.58 MS/s",
                 singleAdc.ToString("0.0000") + " s");
 
-            SelfTest.Check(Math.Abs(triPhased - 0.0503) < 0.0005,
+            SelfTestHost.Check(Math.Abs(triPhased - 0.0503) < 0.0005,
                 "R589: and only 0.050 s at the tri-phased 10.43 MS/s",
                 triPhased.ToString("0.0000") + " s");
         }

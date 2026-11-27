@@ -15,15 +15,15 @@ namespace Enf.OcsFFT.Core
             using (var canceled = new CancellationTokenSource())
             {
                 canceled.Cancel();
-                SelfTest.CheckThrows<OperationCanceledException>(delegate
+                SelfTestHost.CheckThrows<OperationCanceledException>(delegate
                 {
                     PowerProfiler.FromShunt(null, 0, canceled.Token);
                 }, "AC cancellation: pre-canceled shunt conversion stops before invalid inputs");
-                SelfTest.CheckThrows<OperationCanceledException>(delegate
+                SelfTestHost.CheckThrows<OperationCanceledException>(delegate
                 {
                     PowerAnalysis.Analyze(null, null, 0, 0, canceled.Token);
                 }, "AC cancellation: pre-canceled analysis stops before invalid inputs");
-                SelfTest.CheckThrows<OperationCanceledException>(delegate
+                SelfTestHost.CheckThrows<OperationCanceledException>(delegate
                 {
                     PowerCaptureGuard.AnalyzeAssumingAligned(null, null, "bad", false, 20, canceled.Token);
                 }, "AC cancellation: pre-canceled file-pair boundary stops before validation");
@@ -38,12 +38,12 @@ namespace Enf.OcsFFT.Core
             var current = new CaptureData { Samples = i, SampleRateHz = 640 };
             PowerMetrics oldResult = PowerCaptureGuard.AnalyzeAssumingAligned(voltage, current, "2", true, 8);
             PowerMetrics newResult = PowerCaptureGuard.AnalyzeAssumingAligned(voltage, current, "2", true, 8, CancellationToken.None);
-            SelfTest.Check(oldResult.ActiveW == newResult.ActiveW && oldResult.FundamentalHz == newResult.FundamentalHz
+            SelfTestHost.Check(oldResult.ActiveW == newResult.ActiveW && oldResult.FundamentalHz == newResult.FundamentalHz
                 && oldResult.Harmonics.Count == newResult.Harmonics.Count,
                 "AC cancellation: old and non-canceled file-pair overloads agree");
             double[] oldShunt = PowerProfiler.FromShunt(i, 2);
             double[] newShunt = PowerProfiler.FromShunt(i, 2, CancellationToken.None);
-            SelfTest.Check(oldShunt.Length == newShunt.Length && oldShunt[7] == newShunt[7],
+            SelfTestHost.Check(oldShunt.Length == newShunt.Length && oldShunt[7] == newShunt[7],
                 "AC cancellation: old and non-canceled shunt overloads agree");
         }
     }

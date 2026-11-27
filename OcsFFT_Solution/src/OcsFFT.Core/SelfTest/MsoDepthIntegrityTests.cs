@@ -11,7 +11,7 @@ namespace Enf.OcsFFT.Core
         {
             int depth; string reason;
             bool ok = MsoDepthPlanner.TryParse(text, mode, rate, out depth, out reason);
-            SelfTest.Check(ok && depth == expected && reason == null,
+            SelfTestHost.Check(ok && depth == expected && reason == null,
                 "CAP-M7: " + label, "accepted=" + ok + " depth=" + depth + " reason=" + reason);
         }
 
@@ -19,7 +19,7 @@ namespace Enf.OcsFFT.Core
         {
             int depth; string reason;
             bool ok = MsoDepthPlanner.TryParse(text, mode, rate, out depth, out reason);
-            SelfTest.Check(!ok && depth == 0 && !string.IsNullOrEmpty(reason),
+            SelfTestHost.Check(!ok && depth == 0 && !string.IsNullOrEmpty(reason),
                 "CAP-M7: " + label, "accepted=" + ok + " depth=" + depth + " reason=" + reason);
         }
 
@@ -29,7 +29,7 @@ namespace Enf.OcsFFT.Core
             int samples; bool capped; string reason;
             bool ok = MsoDepthPlanner.TryPlanTapSamples(depth, digitalHz, analogHz,
                 out samples, out capped, out reason);
-            SelfTest.Check(ok && samples == expected && capped == expectCap && reason == null,
+            SelfTestHost.Check(ok && samples == expected && capped == expectCap && reason == null,
                 "CAP-M7: " + label, "accepted=" + ok + " samples=" + samples
                     + " capped=" + capped + " reason=" + reason);
         }
@@ -39,13 +39,13 @@ namespace Enf.OcsFFT.Core
             int samples; bool capped; string reason;
             bool ok = MsoDepthPlanner.TryPlanTapSamples(depth, digitalHz, analogHz,
                 out samples, out capped, out reason);
-            SelfTest.Check(!ok && samples == 0 && !capped && !string.IsNullOrEmpty(reason),
+            SelfTestHost.Check(!ok && samples == 0 && !capped && !string.IsNullOrEmpty(reason),
                 "CAP-M7: " + label, "accepted=" + ok + " samples=" + samples + " reason=" + reason);
         }
 
         public static void Run()
         {
-            SelfTest.Section("CAP-M7 MSO depth planning");
+            SelfTestHost.Section("CAP-M7 MSO depth planning");
             Valid("16", 0, 1000, 16, "minimum sample count");
             Valid("4000000", 0, 1000, 4000000, "maximum sample count");
             Valid(" 24576 ", 0, 1000, 24576, "sample text with surrounding spaces");
@@ -86,7 +86,7 @@ namespace Enf.OcsFFT.Core
                         string parseReason = null;
                         bool parsed = formattedOk && MsoDepthPlanner.TryParse(formatted, mode, rates[r], out again, out parseReason);
                         if (!parsed) again = 0;
-                        SelfTest.Check(parsed && again == counts[n] && formatted != "0",
+                        SelfTestHost.Check(parsed && again == counts[n] && formatted != "0",
                             "CAP-M7: unit round trip rate " + r + " count " + n + " mode " + mode,
                             "text=" + formatted + " depth=" + again + " reason=" + (reason ?? parseReason));
                     }
@@ -94,10 +94,10 @@ namespace Enf.OcsFFT.Core
             }
             string text, formatReason;
             bool formatOk = MsoDepthPlanner.TryFormat(16, 1, 100000000, out text, out formatReason);
-            SelfTest.Check(formatOk && text != "0" && text.IndexOf("E", StringComparison.OrdinalIgnoreCase) >= 0,
+            SelfTestHost.Check(formatOk && text != "0" && text.IndexOf("E", StringComparison.OrdinalIgnoreCase) >= 0,
                 "CAP-M7: high-rate seconds remain nonzero in scientific notation", "text=" + text);
             formatOk = MsoDepthPlanner.TryFormat(4000000, 2, 1e-300, out text, out formatReason);
-            SelfTest.Check(!formatOk && text == null && !string.IsNullOrEmpty(formatReason),
+            SelfTestHost.Check(!formatOk && text == null && !string.IsNullOrEmpty(formatReason),
                 "CAP-M7: unrepresentable target unit is refused", "text=" + text + " reason=" + formatReason);
 
             Tap(100, 1000, 1000, 100, false, "equal-rate tap request");

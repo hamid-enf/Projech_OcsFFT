@@ -1,5 +1,5 @@
 ﻿// =====================================================================
-// ENF OcsFFT — Core / SelfTest / PeelerLockTests.cs
+// ENF OcsFFT — Core / SelfTestHost / PeelerLockTests.cs
 // ---------------------------------------------------------------------------
 // R647 FRONT A — MS-03 (the long-record fallback, leakage, competing
 // peaks) and MS-11 (the search constants, on a measured footing).
@@ -98,7 +98,7 @@ namespace Enf.OcsFFT.Core
 
         public static void Run()
         {
-            SelfTest.Section("R647 carrier lock: the long-record refine (MS-03, MS-11)");
+            SelfTestHost.Section("R647 carrier lock: the long-record refine (MS-03, MS-11)");
 
             const double fs = 1000000.0;
 
@@ -125,11 +125,11 @@ namespace Enf.OcsFFT.Core
 
             double legacy = (LegacyGoldenRefine(xw, fs, a, b) - f0) / binHz;
             double cured = (MsoSignalPeeler.RefineTonePeakHz(xw, fs, a, b) - f0) / binHz;
-            SelfTest.Check(Math.Abs(legacy - 6.0) < 0.1,
+            SelfTestHost.Check(Math.Abs(legacy - 6.0) < 0.1,
                 "R647/MS-03: on a span eight main lobes wide the old golden section "
                 + "locked onto a HALF-amplitude decoy six record bins away — it never "
                 + "evaluated the carrier at all");
-            SelfTest.Check(Math.Abs(cured) < 0.05,
+            SelfTestHost.Check(Math.Abs(cured) < 0.05,
                 "R647/MS-03 cure: sampling the span at one record bin cannot step over a "
                 + "lobe four bins wide, so the carrier wins and the golden section then "
                 + "runs INSIDE that lobe");
@@ -140,7 +140,7 @@ namespace Enf.OcsFFT.Core
             double na = f0 - 1.5 * binHz, nb = f0 + 1.5 * binHz;
             double narrowNew = MsoSignalPeeler.RefineTonePeakHz(xw, fs, na, nb);
             double narrowOld = LegacyGoldenRefine(xw, fs, na, nb);
-            SelfTest.Check(Math.Abs(narrowNew - narrowOld) <= 1e-9 * binHz,
+            SelfTestHost.Check(Math.Abs(narrowNew - narrowOld) <= 1e-9 * binHz,
                 "R647/MS-03 CONTROL: while the span fits inside one main lobe the scan "
                 + "never runs and the answer is the old one, to the last bit");
 
@@ -159,7 +159,7 @@ namespace Enf.OcsFFT.Core
                         + 0.70 * Math.Sin(2.0 * Math.PI * (fBig + 0.6 * dfWelch) * t + 0.9);
             }
             double locked = MsoSignalPeeler.LockToneFrequencyHz(hard, fs, 50000.0, 150000.0);
-            SelfTest.Check(Math.Abs(locked - fBig) / bigBin < 1.0,
+            SelfTestHost.Check(Math.Abs(locked - fBig) / bigBin < 1.0,
                 "R647/MS-03 end to end: half a million samples with a competing peak in "
                 + "the span lock inside one record bin — the mirror measures this record "
                 + "4.8 bins out before the repair and 0.005 after, while the SAME signal "
@@ -181,7 +181,7 @@ namespace Enf.OcsFFT.Core
                     / (fs / coarseN);
                 if (err > worstCoarse) worstCoarse = err;
             }
-            SelfTest.Check(worstCoarse < 0.01,
+            SelfTestHost.Check(worstCoarse < 0.01,
                 "R647/MS-11: a record the transform covers is locked to a hundredth of a "
                 + "record bin at every offset across a Welch bin, so the ±2-bin search "
                 + "width is carrying a four-fold margin and does not need widening");

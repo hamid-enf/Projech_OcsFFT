@@ -12,7 +12,7 @@ namespace Enf.OcsFFT.Core
             int samples; bool capped; string reason;
             bool ok = MsoDepthPlanner.TryPlanReturnedTapSamples(words, digital, analog,
                 out samples, out capped, out reason);
-            SelfTest.Check(ok && samples == expected && capped == expectedCap && reason == null,
+            SelfTestHost.Check(ok && samples == expected && capped == expectedCap && reason == null,
                 "CAP-M9: " + name, "accepted=" + ok + " samples=" + samples + " capped=" + capped + " reason=" + reason);
         }
         private static void Refuse(int words, double digital, double analog, string name)
@@ -20,12 +20,12 @@ namespace Enf.OcsFFT.Core
             int samples; bool capped; string reason;
             bool ok = MsoDepthPlanner.TryPlanReturnedTapSamples(words, digital, analog,
                 out samples, out capped, out reason);
-            SelfTest.Check(!ok && samples == 0 && !capped && !string.IsNullOrEmpty(reason),
+            SelfTestHost.Check(!ok && samples == 0 && !capped && !string.IsNullOrEmpty(reason),
                 "CAP-M9: " + name, "invalid input was accepted or left incorrect outputs");
         }
         public static void Run()
         {
-            SelfTest.Section("CAP-M9 fresh Scope Tap request planning");
+            SelfTestHost.Section("CAP-M9 fresh Scope Tap request planning");
             Plan(1, 1000, 1000, 16, false, "one returned word uses the view minimum");
             Plan(3, 1000, 10000, 30, false, "three returned words at ten times the rate");
             Plan(15, 1000, 2000, 30, false, "partial return below UI minimum");

@@ -12,7 +12,7 @@ namespace Enf.OcsFFT.Core
     {
         public static void Run()
         {
-            SelfTest.Section("Scope session multi-stream logger");
+            SelfTestHost.Section("Scope session multi-stream logger");
             string dir = Path.Combine(Path.GetTempPath(), "enf-session-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(dir);
             try
@@ -30,7 +30,7 @@ namespace Enf.OcsFFT.Core
                     writer.TryAdd(ScopeLogKind.FftDb, 1, new[] { -60.0, -20.0 }, 0, 100, "dB", "fft", ticks);
                 }
                 var records = ScopeSessionFormat.Read(log).ToArray();
-                SelfTest.Check(records.Length == 5 && records[0].Values[0] == 1.25
+                SelfTestHost.Check(records.Length == 5 && records[0].Values[0] == 1.25
                     && records[1].Kind == ScopeLogKind.Gap && records[1].Missing == 7
                     && records[2].FirstIndex == 100 && records[2].RateHz == 1000
                     && records[0].Unit == "A" && records[3].Channel == 1,
@@ -38,19 +38,19 @@ namespace Enf.OcsFFT.Core
                 string csv = Path.Combine(dir, "run.csv");
                 ScopeSessionExport.CsvFile(log, csv);
                 string text = File.ReadAllText(csv);
-                SelfTest.Check(text.Contains("CH2,Measurement") && text.Contains("acquisition_gap")
+                SelfTestHost.Check(text.Contains("CH2,Measurement") && text.Contains("acquisition_gap")
                     && text.Contains("1.25") && text.Contains("-60"),
                     "session: external text has measurements, FFT, gaps and exact values");
                 string xlsx = Path.Combine(dir, "run.xlsx");
-                SelfTest.Check(ScopeSessionExport.ExcelFiles(log, xlsx) == 1, "session: Excel workbook produced");
+                SelfTestHost.Check(ScopeSessionExport.ExcelFiles(log, xlsx) == 1, "session: Excel workbook produced");
                 using (var zip = ZipFile.OpenRead(xlsx))
                 {
                     var sheet = zip.GetEntry("xl/worksheets/sheet1.xml");
-                    SelfTest.Check(sheet != null, "session: Excel ZIP has worksheet");
+                    SelfTestHost.Check(sheet != null, "session: Excel ZIP has worksheet");
                     using (var xml = XmlReader.Create(sheet.Open())) while (xml.Read()) { }
                 }
                 string mat = Path.Combine(dir, "run.mat");
-                SelfTest.Check(ScopeSessionExport.MatFiles(log, mat) == 1
+                SelfTestHost.Check(ScopeSessionExport.MatFiles(log, mat) == 1
                     && !File.Exists(Path.Combine(dir, "run-manifest.csv"))
                     && Encoding.ASCII.GetString(File.ReadAllBytes(mat), 0, 6) == "MATLAB",
                     "session: one MAT v5 file with no external manifest");
@@ -60,7 +60,7 @@ namespace Enf.OcsFFT.Core
                 bool refused = false;
                 try { ScopeSessionFormat.Read(bad).ToArray(); }
                 catch (InvalidDataException) { refused = true; }
-                SelfTest.Check(refused, "session: incomplete tail refused rather than silently truncated");
+                SelfTestHost.Check(refused, "session: incomplete tail refused rather than silently truncated");
                 string pressure = Path.Combine(dir, "pressure.enflog");
                 var block = new double[ScopeSessionFormat.MaxValues];
                 var bounded = new ScopeSessionWriter(pressure, block.Length * 8L + 2400);
@@ -72,13 +72,13 @@ namespace Enf.OcsFFT.Core
                     withinBudget &= bounded.QueuedBytes <= block.Length * 8L + 2400;
                 }
                 bounded.Complete();
-                SelfTest.Check(withinBudget, "session: bounded writer never grows past its queue budget");
+                SelfTestHost.Check(withinBudget, "session: bounded writer never grows past its queue budget");
                 long marked = ScopeSessionFormat.Read(pressure)
                     .Where(r => r.Kind == ScopeLogKind.Gap && r.Name.StartsWith("writer_backpressure"))
                     .Sum(r => r.Missing);
-                SelfTest.Check(marked == bounded.RefusedValues,
+                SelfTestHost.Check(marked == bounded.RefusedValues,
                     "session: all refused values are counted in the per-stream gap ledger");
-                SelfTest.Check(ScopeSessionWriter.SaturatingCount(long.MaxValue - 2, 7) == long.MaxValue
+                SelfTestHost.Check(ScopeSessionWriter.SaturatingCount(long.MaxValue - 2, 7) == long.MaxValue
                     && ScopeSessionWriter.SaturatingCount(7, 9) == 16,
                     "session: acquisition/backpressure counters saturate rather than wrap a gap negative");
                 string maximumGap = Path.Combine(dir, "max-gap.enflog");
@@ -91,7 +91,7 @@ namespace Enf.OcsFFT.Core
                 var maxRecords = ScopeSessionFormat.Read(maximumGap).ToArray();
                 var maxView = ScopeSessionIndexedView.Open(maximumGap);
                 var maxPreview = ScopeSessionPreview.Read(maximumGap, true, false);
-                SelfTest.Check(maxRecords.Length == 3
+                SelfTestHost.Check(maxRecords.Length == 3
                     && maxRecords[1].Kind == ScopeLogKind.Gap
                     && maxRecords[1].Missing == long.MaxValue
                     && maxRecords[1].Name == "acquisition_gap_at_least"
@@ -115,7 +115,7 @@ namespace Enf.OcsFFT.Core
                 string malformed = Path.Combine(dir, "negative-gap.enflog");
                 File.WriteAllBytes(malformed, forged);
                 var negative = ScopeSessionFormat.Inspect(malformed);
-                SelfTest.Check(!negative.Complete && negative.Warning.Contains("Invalid session record payload"),
+                SelfTestHost.Check(!negative.Complete && negative.Warning.Contains("Invalid session record payload"),
                     "session: even CRC-valid negative gap counts cannot masquerade as a verified file");
                 string unknown = Path.Combine(dir, "unknown-grid.enflog");
                 using (var writer = new ScopeSessionWriter(unknown))
@@ -123,7 +123,7 @@ namespace Enf.OcsFFT.Core
                     writer.TryAdd(ScopeLogKind.Waveform, 0, new[] { 11.0, 12.0 }, -1, 1000, "V", "Sample", ticks);
                     writer.TryAdd(ScopeLogKind.Waveform, 0, new[] { 13.0 }, -1, 1000, "V", "Sample", ticks);
                 }
-                SelfTest.Check(ScopeSessionIndexedView.Open(unknown).Epochs.Count == 2
+                SelfTestHost.Check(ScopeSessionIndexedView.Open(unknown).Epochs.Count == 2
                     && ScopeSessionPreview.Read(unknown, true, false).Samples[0].SequenceEqual(new[] { 11.0, 12.0 }),
                     "session: preview cannot join two unindexed waveform frames into one time grid");
                 string units = Path.Combine(dir, "unit-switch.enflog");
@@ -133,7 +133,7 @@ namespace Enf.OcsFFT.Core
                     writer.TryAdd(ScopeLogKind.Waveform, 0, new[] { 2.0 }, 1, 1000, "A", "Sample", ticks);
                 }
                 var unitPreview = ScopeSessionPreview.Read(units, true, false);
-                SelfTest.Check(ScopeSessionIndexedView.Open(units).Epochs.Count == 2
+                SelfTestHost.Check(ScopeSessionIndexedView.Open(units).Epochs.Count == 2
                     && unitPreview.Samples[0].SequenceEqual(new[] { 1.0 }) && unitPreview.Units[0] == "V",
                     "session: preview never relabels a later ampere sample as the earlier volt epoch");
                 string boundary = Path.Combine(dir, "grid-limit.enflog");
@@ -144,7 +144,7 @@ namespace Enf.OcsFFT.Core
                     writer.TryAdd(ScopeLogKind.Waveform, 0, new[] { 3.0 }, -1,
                         1000, "V", "Sample", ticks);
                 }
-                SelfTest.Check(ScopeSessionPreview.Read(boundary, true, false).Samples[0]
+                SelfTestHost.Check(ScopeSessionPreview.Read(boundary, true, false).Samples[0]
                     .SequenceEqual(new[] { 1.0, 2.0 }),
                     "session: final representable sample ends preview without wrapping to an unknown grid");
                 string invalidGrid = Path.Combine(dir, "grid-overflow.enflog");
@@ -154,7 +154,7 @@ namespace Enf.OcsFFT.Core
                 bool gridRefused = false;
                 try { ScopeSessionPreview.Read(invalidGrid, true, false); }
                 catch (InvalidDataException) { gridRefused = true; }
-                SelfTest.Check(gridRefused, "session: preview refuses a frame crossing the Int64 grid limit");
+                SelfTestHost.Check(gridRefused, "session: preview refuses a frame crossing the Int64 grid limit");
             }
             finally { try { Directory.Delete(dir, true); } catch (IOException) { } }
         }

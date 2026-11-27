@@ -55,7 +55,7 @@ namespace Enf.OcsFFT.Core
                 exact = capture.Analog[0].Samples.Length == 32 && capture.Analog[0].Samples[13] == 13 * 0.125;
             }
             catch (Exception ex) { error = ex.GetType().Name + ": " + ex.Message; }
-            SelfTest.Check(error == null && exact && Same(before, File.ReadAllBytes(path)),
+            SelfTestHost.Check(error == null && exact && Same(before, File.ReadAllBytes(path)),
                 "CAP-A1: " + description, error ?? (exact ? "source bytes changed" : "samples differ"));
         }
 
@@ -65,7 +65,7 @@ namespace Enf.OcsFFT.Core
             byte[] before = File.ReadAllBytes(path);
             try { DirectAnalysisIntegrity.RequireSupported(CaptureFile.LoadUnified(path)); }
             catch (Exception ex) { error = ex.Message; }
-            SelfTest.Check(error != null && error.IndexOf(expected, StringComparison.OrdinalIgnoreCase) >= 0
+            SelfTestHost.Check(error != null && error.IndexOf(expected, StringComparison.OrdinalIgnoreCase) >= 0
                 && Same(before, File.ReadAllBytes(path)), "CAP-A1: " + description,
                 error == null ? "accepted unexpectedly" : error);
         }
@@ -75,7 +75,7 @@ namespace Enf.OcsFFT.Core
             string error = null;
             try { DirectAnalysisIntegrity.RequireSupported(capture); }
             catch (Exception ex) { error = ex.Message; }
-            SelfTest.Check(error != null && error.IndexOf(expected, StringComparison.OrdinalIgnoreCase) >= 0,
+            SelfTestHost.Check(error != null && error.IndexOf(expected, StringComparison.OrdinalIgnoreCase) >= 0,
                 "CAP-A1: " + description, error ?? "accepted unexpectedly");
         }
 
@@ -102,7 +102,7 @@ namespace Enf.OcsFFT.Core
 
         public static void Run()
         {
-            SelfTest.Section("CAP-A1 Direct analysis integrity");
+            SelfTestHost.Section("CAP-A1 Direct analysis integrity");
             string dir = Path.Combine(Path.GetTempPath(), "enf-analysis-integrity-" + Guid.NewGuid().ToString("N"));
             if (Directory.Exists(dir) || File.Exists(dir)) throw new IOException("Temporary fixture path already exists.");
             Directory.CreateDirectory(dir);
@@ -120,7 +120,7 @@ namespace Enf.OcsFFT.Core
                 Accept(v2, "clean v2 preserves multi-channel data and unrelated metadata");
                 string v3 = Path.Combine(dir, "empty-v3.enfcap"); MakeV3WithoutSegments(v2, v3);
                 Accept(v3, "v3 with no boundaries is not rejected by version number");
-                SelfTest.Check(DirectAnalysisIntegrity.UnverifiedLabel.IndexOf("unverified", StringComparison.OrdinalIgnoreCase) >= 0,
+                SelfTestHost.Check(DirectAnalysisIntegrity.UnverifiedLabel.IndexOf("unverified", StringComparison.OrdinalIgnoreCase) >= 0,
                     "CAP-A1: an accepted source is not labelled as proven lossless");
 
                 foreach (int index in new[] { 0, 1, 13, 31, 32 })

@@ -36,30 +36,30 @@ namespace Enf.OcsFFT.Core
 
         public static void Run()
         {
-            SelfTest.Section("AM/DSB upper sideband against Nyquist");
+            SelfTestHost.Section("AM/DSB upper sideband against Nyquist");
 
-            SelfTest.Check(Recipe(1500.0, 1000.0).Validate() == null,
+            SelfTestHost.Check(Recipe(1500.0, 1000.0).Validate() == null,
                 "R541: an AM sideband below Nyquist is accepted");
 
             string beyond = Recipe(4500.0, 1000.0).Validate();
-            SelfTest.Check(beyond != null
+            SelfTestHost.Check(beyond != null
                     && beyond.IndexOf("sideband", StringComparison.OrdinalIgnoreCase) >= 0
                     && beyond.IndexOf("Nyquist", StringComparison.Ordinal) >= 0,
                 "R541: carrier 4500 + fm 1000 is refused by name", beyond);
 
             string edge = Recipe(4000.0, 1000.0).Validate();
-            SelfTest.Check(edge != null,
+            SelfTestHost.Check(edge != null,
                 "R541: a sideband exactly at Nyquist is already an alias", edge);
 
             var dsb = Recipe(4500.0, 1000.0);
             dsb.Kind = SignalRecipeKind.DsbSc;
             string dsbError = dsb.Validate();
-            SelfTest.Check(dsbError != null,
+            SelfTestHost.Check(dsbError != null,
                 "R541: the DSB-SC pair carries the same refusal", dsbError);
 
             var two = Recipe(4500.0, 1000.0);
             two.Modulator.Tones.Add(new ToneRecipe { FrequencyHz = 10.0, Amplitude = 1.0 });
-            SelfTest.Check(two.Validate() == null,
+            SelfTestHost.Check(two.Validate() == null,
                 "R541: a two-tone modulator has no known fm, so the rule stays silent");
 
             // The refusal is not cosmetic: the folded sideband really lands in
@@ -85,7 +85,7 @@ namespace Enf.OcsFFT.Core
             double control4500 = Amplitude(control, 4500.0, 10000.0);
             double control2000 = Amplitude(control, 2000.0, 10000.0);
 
-            SelfTest.Check(Math.Abs(carrier - 2.0) < 0.02 && Math.Abs(lower - 0.5) < 0.02
+            SelfTestHost.Check(Math.Abs(carrier - 2.0) < 0.02 && Math.Abs(lower - 0.5) < 0.02
                     && Math.Abs(image - 0.5) < 0.02 && control4500 < 0.02
                     && Math.Abs(control2000 - 0.5) < 0.02
                     && Math.Abs(image - aliasTwin) < 1e-9,

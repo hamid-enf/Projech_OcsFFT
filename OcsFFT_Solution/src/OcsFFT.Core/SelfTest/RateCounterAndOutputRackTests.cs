@@ -9,27 +9,27 @@ namespace Enf.OcsFFT.Core
     {
         public static void Run()
         {
-            SelfTest.Section("Rate counter and output rack (R557)");
+            SelfTestHost.Section("Rate counter and output rack (R557)");
 
             var counter = new RateCounter();
             counter.Add(100);
             counter.Add(250);
-            SelfTest.Check(counter.Total == 350,
+            SelfTestHost.Check(counter.Total == 350,
                 "R557: the byte counter adds what it is given",
                 "100 + 250 -> Total 350");
 
-            SelfTest.Check(counter.RatePerSecond() >= 0.0 && !double.IsNaN(counter.RatePerSecond())
+            SelfTestHost.Check(counter.RatePerSecond() >= 0.0 && !double.IsNaN(counter.RatePerSecond())
                     && !double.IsInfinity(counter.RatePerSecond()),
                 "R557: the windowed rate is always a finite, non-negative number",
                 "rate " + counter.RatePerSecond().ToString("F1") + " B/s");
 
             counter.Reset();
-            SelfTest.Check(counter.Total == 0 && counter.RatePerSecond() == 0.0,
+            SelfTestHost.Check(counter.Total == 0 && counter.RatePerSecond() == 0.0,
                 "R557: Reset() clears both the total and the window",
                 "Total 0, rate 0.0");
 
             counter.Add(0);
-            SelfTest.Check(counter.Total == 0,
+            SelfTestHost.Check(counter.Total == 0,
                 "R557: adding zero bytes changes nothing", "Total stays 0");
 
             OutputLineConfig[] configs = OutputRack.DefaultConfigs();
@@ -38,7 +38,7 @@ namespace Enf.OcsFFT.Core
             {
                 foreach (OutputLineConfig c in configs) if (c == null) noNulls = false;
             }
-            SelfTest.Check(noNulls,
+            SelfTestHost.Check(noNulls,
                 "R557: the default rack configures every line, none missing",
                 "length " + (configs == null ? -1 : configs.Length));
 
@@ -46,7 +46,7 @@ namespace Enf.OcsFFT.Core
             uint[] zero = quiet.GenerateWords(8);
             bool allZero = zero.Length == 8;
             foreach (uint w in zero) if (w != 0) allZero = false;
-            SelfTest.Check(allZero && quiet.SampleRateHz == 10000.0 && quiet.WordsEmitted == 8,
+            SelfTestHost.Check(allZero && quiet.SampleRateHz == 10000.0 && quiet.WordsEmitted == 8,
                 "R557: a fresh rack drives every line low and counts its words",
                 "8 words, all 0, WordsEmitted 8");
 
@@ -57,18 +57,18 @@ namespace Enf.OcsFFT.Core
             uint[] words = rack.GenerateWords(4);
             bool bits = words.Length == 4;
             foreach (uint w in words) if (w != 5u) bits = false;
-            SelfTest.Check(bits,
+            SelfTestHost.Check(bits,
                 "R557: two latched lines set exactly their own bits, and nothing else",
                 "lines 0 and 2 -> every word is 0b101");
 
             rack.Reset();
-            SelfTest.Check(rack.WordsEmitted == 0,
+            SelfTestHost.Check(rack.WordsEmitted == 0,
                 "R557: Reset() rewinds the emitted-word count", "WordsEmitted 0");
 
             bool negativeRefused = false;
             try { rack.GenerateWords(-1); }
             catch (ArgumentOutOfRangeException) { negativeRefused = true; }
-            SelfTest.Check(negativeRefused && rack.GenerateWords(0).Length == 0,
+            SelfTestHost.Check(negativeRefused && rack.GenerateWords(0).Length == 0,
                 "R557: a negative count is refused and zero yields nothing",
                 "-1 -> ArgumentOutOfRangeException, 0 -> empty");
         }

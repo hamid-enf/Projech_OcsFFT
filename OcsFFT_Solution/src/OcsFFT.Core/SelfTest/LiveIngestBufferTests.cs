@@ -24,7 +24,7 @@ namespace Enf.OcsFFT.Core
     {
         public static void Run()
         {
-            SelfTest.Section("Live ingest triple buffer (R588)");
+            SelfTestHost.Section("Live ingest triple buffer (R588)");
 
             DeclaredShape();
             LosslessRoundTrip();
@@ -63,7 +63,7 @@ namespace Enf.OcsFFT.Core
                 gaps.Add(missing);
             });
 
-            SelfTest.Check(seams.Count >= 2 && gaps.Count == seams.Count,
+            SelfTestHost.Check(seams.Count >= 2 && gaps.Count == seams.Count,
                 "R667 (B05): every drained block reports a seam flag and a gap length",
                 "blocks=" + seams.Count.ToString(CultureInfo.InvariantCulture)
                 + " gaps=" + gaps.Count.ToString(CultureInfo.InvariantCulture));
@@ -74,7 +74,7 @@ namespace Enf.OcsFFT.Core
             {
                 if (!seams[i])
                 {
-                    SelfTest.Check(gaps[i] == LogicGap.Unknown,
+                    SelfTestHost.Check(gaps[i] == LogicGap.Unknown,
                         "R667 (B05): a continuous block never claims a gap length",
                         "block " + i.ToString(CultureInfo.InvariantCulture)
                         + " reported " + gaps[i].ToString(CultureInfo.InvariantCulture));
@@ -86,7 +86,7 @@ namespace Enf.OcsFFT.Core
                 }
             }
 
-            SelfTest.Check(measuredSeams == 1 && measured == 820,
+            SelfTestHost.Check(measuredSeams == 1 && measured == 820,
                 "R667 (B05): the 820-sample hole the producer measured arrives intact",
                 "measuredSeams=" + measuredSeams.ToString(CultureInfo.InvariantCulture)
                 + " value=" + measured.ToString(CultureInfo.InvariantCulture));
@@ -97,21 +97,21 @@ namespace Enf.OcsFFT.Core
             b2.Write(Ramp(0, 8), 8, true, 99);
             b2.Flush();
             long delivered = b2.DrainTo(delegate(uint[] w, int c, bool seam) { });
-            SelfTest.Check(delivered == 8,
+            SelfTestHost.Check(delivered == 8,
                 "R667 (B05): the gap-blind drain overload still delivers every sample",
                 "delivered=" + delivered.ToString(CultureInfo.InvariantCulture));
 
             bool rejected = false;
             try { b2.Write(Ramp(0, 4), 4, false, 50); }
             catch (ArgumentException) { rejected = true; }
-            SelfTest.Check(rejected,
+            SelfTestHost.Check(rejected,
                 "R667 (B05): a measured gap handed to a CONTINUOUS write is refused, "
                 + "because a block with no seam has no hole to describe", "");
 
             bool negative = false;
             try { b2.Write(Ramp(0, 4), 4, true, -7); }
             catch (ArgumentOutOfRangeException) { negative = true; }
-            SelfTest.Check(negative,
+            SelfTestHost.Check(negative,
                 "R667 (B05): a gap length below LogicGap.Unknown is refused rather than stored", "");
         }
 
@@ -126,7 +126,7 @@ namespace Enf.OcsFFT.Core
             for (int i = 0; i < 40; i++) refused += b.Write(Ramp((uint)(i * 16), 16), 16, false);
             b.Flush();
 
-            SelfTest.Check(refused > 0,
+            SelfTestHost.Check(refused > 0,
                 "R667 (B05): the pressure fixture really did force refusals",
                 "refused=" + refused.ToString(CultureInfo.InvariantCulture));
 
@@ -174,7 +174,7 @@ namespace Enf.OcsFFT.Core
             // of it to the first seam that gets published, so "<= refused"
             // was leaving the real guarantee untested -- a buffer that
             // reported a single sample would have satisfied it.
-            SelfTest.Check(anySeam && reported == refused,
+            SelfTestHost.Check(anySeam && reported == refused,
                 "R667 (B05): a refusal declares the SIZE of the hole it made, "
                 + "exactly -- every refused sample is accounted for in the seam",
                 "reported=" + reported.ToString(CultureInfo.InvariantCulture)
@@ -188,35 +188,35 @@ namespace Enf.OcsFFT.Core
             //         AllocatedBlocks=3
             var b = new LiveIngestBuffer(0, 16, 3);   // budget below the floor
 
-            SelfTest.Check(b.HardBudgetBytes == 16 * 4 * 3,
+            SelfTestHost.Check(b.HardBudgetBytes == 16 * 4 * 3,
                 "R588: a sub-floor in-flight budget is raised to hold the staging blocks",
                 "asked 0 -> " + b.HardBudgetBytes + " bytes (expected 192)");
 
-            SelfTest.Check(b.HardBudgetSamples == 48,
+            SelfTestHost.Check(b.HardBudgetSamples == 48,
                 "R588: the budget converts at the 4 bytes/sample unit law",
                 "192 bytes -> " + b.HardBudgetSamples + " samples");
 
-            SelfTest.Check(b.AllocatedBlocks == 3,
+            SelfTestHost.Check(b.AllocatedBlocks == 3,
                 "R588: triple buffering pre-allocates exactly three blocks",
                 "AllocatedBlocks = " + b.AllocatedBlocks);
 
-            SelfTest.Check(b.ReadyBlocks == 0 && b.PendingSamples == 0
+            SelfTestHost.Check(b.ReadyBlocks == 0 && b.PendingSamples == 0
                     && b.TotalWritten == 0 && b.RefusedSamples == 0,
                 "R588: nothing is pending or lost before the first write",
                 "ready 0, pending 0, written 0, dropped 0");
 
-            SelfTest.Check(b.BlockSamples == 16,
+            SelfTestHost.Check(b.BlockSamples == 16,
                 "R588: the block size is the declared one",
                 "BlockSamples = " + b.BlockSamples);
 
             // A request for a single buffer is refused: double is the floor.
             var floored = new LiveIngestBuffer(1 << 20, 16, 1);
-            SelfTest.Check(floored.AllocatedBlocks == 2,
+            SelfTestHost.Check(floored.AllocatedBlocks == 2,
                 "R588: asking for one staging block still yields double buffering",
                 "AllocatedBlocks = " + floored.AllocatedBlocks);
 
             var tiny = new LiveIngestBuffer(1 << 20, 4, 3);
-            SelfTest.Check(tiny.BlockSamples == LiveIngestBuffer.MinBlockSamples,
+            SelfTestHost.Check(tiny.BlockSamples == LiveIngestBuffer.MinBlockSamples,
                 "R588: an undersized block is raised to the declared minimum",
                 "asked 4 -> " + tiny.BlockSamples);
         }
@@ -230,15 +230,15 @@ namespace Enf.OcsFFT.Core
             uint[] src = Ramp(0, 100);
 
             b.Write(src, 100, true);
-            SelfTest.Check(b.ReadyBlocks == 6,
+            SelfTestHost.Check(b.ReadyBlocks == 6,
                 "R588: a 100-sample write fills six 16-sample blocks before any flush",
                 "ReadyBlocks = " + b.ReadyBlocks);
-            SelfTest.Check(b.PendingSamples == 100,
+            SelfTestHost.Check(b.PendingSamples == 100,
                 "R588: every written sample is accounted as pending",
                 "PendingSamples = " + b.PendingSamples);
 
             b.Flush();
-            SelfTest.Check(b.ReadyBlocks == 7,
+            SelfTestHost.Check(b.ReadyBlocks == 7,
                 "R588: Flush publishes the partially filled block",
                 "ReadyBlocks = " + b.ReadyBlocks);
 
@@ -250,25 +250,25 @@ namespace Enf.OcsFFT.Core
                 seams.Add(isSeam);
             });
 
-            SelfTest.Check(delivered == 100 && got.Count == 100,
+            SelfTestHost.Check(delivered == 100 && got.Count == 100,
                 "R588: the consumer receives exactly what was written",
                 "delivered " + delivered + ", received " + got.Count);
 
-            SelfTest.Check(SameRamp(got, 0),
+            SelfTestHost.Check(SameRamp(got, 0),
                 "R588: samples arrive in order, exactly once, with no splice",
                 "0..99 in sequence");
 
-            SelfTest.Check(seams.Count == 7,
+            SelfTestHost.Check(seams.Count == 7,
                 "R588: the run is delivered as seven contiguous segments",
                 "segments = " + seams.Count);
 
             bool onlyFirstIsSeam = seams[0];
             for (int i = 1; i < seams.Count; i++) if (seams[i]) onlyFirstIsSeam = false;
-            SelfTest.Check(onlyFirstIsSeam,
+            SelfTestHost.Check(onlyFirstIsSeam,
                 "R588: only the first segment is a seam -- a block boundary is not a gap",
                 "seams[0]=true, the rest false");
 
-            SelfTest.Check(b.PendingSamples == 0 && b.TotalDrained == 100
+            SelfTestHost.Check(b.PendingSamples == 0 && b.TotalDrained == 100
                     && b.RefusedSamples == 0,
                 "R588: recycling clears the backlog and nothing was lost",
                 "pending 0, drained 100, dropped 0");
@@ -294,22 +294,22 @@ namespace Enf.OcsFFT.Core
                 if (lengths.Count == 1) for (int i = 0; i < count; i++) first.Add(words[i]);
             });
 
-            SelfTest.Check(lengths.Count == 2,
+            SelfTestHost.Check(lengths.Count == 2,
                 "R588: a mid-stream gap splits the run into two segments",
                 "segments = " + lengths.Count);
 
-            SelfTest.Check(lengths[0] == 8 && lengths[1] == 4,
+            SelfTestHost.Check(lengths[0] == 8 && lengths[1] == 4,
                 "R588: continuous writes coalesce; the gap starts a fresh block",
                 "lengths = " + lengths[0] + ", " + lengths[1]);
 
-            SelfTest.Check(seams[0] && seams[1],
+            SelfTestHost.Check(seams[0] && seams[1],
                 "R588: both the arm and the post-gap segment are marked discontinuous",
                 "seams = true, true");
 
             bool payload = first.Count == 8
                 && first[0] == 1u && first[3] == 1u
                 && first[4] == 2u && first[7] == 2u;
-            SelfTest.Check(payload,
+            SelfTestHost.Check(payload,
                 "R588: the coalesced segment keeps both writes in order",
                 "1,1,1,1,2,2,2,2");
         }
@@ -321,33 +321,33 @@ namespace Enf.OcsFFT.Core
             //         asleep -> dropped 0, growth 5, allocated 8, peak 128
             var b = new LiveIngestBuffer(16 * 4 * 10, 16, 3);
 
-            SelfTest.Check(b.HardBudgetBytes == 640,
+            SelfTestHost.Check(b.HardBudgetBytes == 640,
                 "R588: the in-flight budget is the declared one",
                 "HardBudgetBytes = " + b.HardBudgetBytes);
 
             b.Write(Ramp(0, 16 * 8), 16 * 8, true);   // consumer never runs
 
-            SelfTest.Check(b.RefusedSamples == 0,
+            SelfTestHost.Check(b.RefusedSamples == 0,
                 "R588: a stalled consumer costs RAM, never samples -- his order",
                 "RefusedSamples = " + b.RefusedSamples);
 
-            SelfTest.Check(b.TotalWritten == 128,
+            SelfTestHost.Check(b.TotalWritten == 128,
                 "R588: all 128 samples were accepted while the consumer slept",
                 "TotalWritten = " + b.TotalWritten);
 
-            SelfTest.Check(b.GrowthEvents == 5,
+            SelfTestHost.Check(b.GrowthEvents == 5,
                 "R588: the pool grew past its three-block floor instead of dropping",
                 "GrowthEvents = " + b.GrowthEvents);
 
-            SelfTest.Check(b.AllocatedBlocks == 8,
+            SelfTestHost.Check(b.AllocatedBlocks == 8,
                 "R588: growth is bounded and countable",
                 "AllocatedBlocks = " + b.AllocatedBlocks);
 
-            SelfTest.Check(b.PeakPendingSamples == 128,
+            SelfTestHost.Check(b.PeakPendingSamples == 128,
                 "R588: the peak backlog is reported honestly for budget sizing",
                 "PeakPendingSamples = " + b.PeakPendingSamples);
 
-            SelfTest.Check(!b.BudgetExhausted,
+            SelfTestHost.Check(!b.BudgetExhausted,
                 "R588: growing is not exhaustion -- the flag stays clear",
                 "BudgetExhausted = false");
         }
@@ -359,40 +359,40 @@ namespace Enf.OcsFFT.Core
             //         refuse 96, refusals 1, ready 3, pending 64
             var b = new LiveIngestBuffer(16 * 4 * 4, 16, 3);
 
-            SelfTest.Check(b.HardBudgetSamples == 64,
+            SelfTestHost.Check(b.HardBudgetSamples == 64,
                 "R588: a 256-byte in-flight budget holds 64 samples",
                 "HardBudgetSamples = " + b.HardBudgetSamples);
 
             long refused = b.Write(Ramp(0, 160), 160, true);
 
-            SelfTest.Check(refused == 96,
+            SelfTestHost.Check(refused == 96,
                 "R588: past the ceiling the write refuses instead of growing without bound",
                 "refused = " + refused);
 
-            SelfTest.Check(b.TotalWritten == 64,
+            SelfTestHost.Check(b.TotalWritten == 64,
                 "R588: exactly the budget was accepted",
                 "TotalWritten = " + b.TotalWritten);
 
-            SelfTest.Check(b.TotalWritten + b.RefusedSamples == 160,
+            SelfTestHost.Check(b.TotalWritten + b.RefusedSamples == 160,
                 "R588: accepted plus refused accounts for every offered sample",
                 b.TotalWritten + " + " + b.RefusedSamples + " = 160");
 
-            SelfTest.Check(b.RefusedSamples == refused && b.BudgetRefusals == 1,
+            SelfTestHost.Check(b.RefusedSamples == refused && b.BudgetRefusals == 1,
                 "R588: the refusal is counted once and reported, never silent",
                 "dropped " + b.RefusedSamples + ", refusals " + b.BudgetRefusals);
 
-            SelfTest.Check(b.BudgetExhausted,
+            SelfTestHost.Check(b.BudgetExhausted,
                 "R588: exhaustion raises the flag the status line must print",
                 "BudgetExhausted = true");
 
-            SelfTest.Check(b.ReadyBlocks == 3 && b.PendingSamples == 64,
+            SelfTestHost.Check(b.ReadyBlocks == 3 && b.PendingSamples == 64,
                 "R588: the in-flight set sits exactly on the ceiling",
                 "ready " + b.ReadyBlocks + ", pending " + b.PendingSamples);
 
             // The stream recovers once the consumer catches up.
             b.DrainTo(delegate(uint[] w, int c, bool s) { });
             long after = b.Write(Ramp(0, 16), 16, false);
-            SelfTest.Check(after == 0,
+            SelfTestHost.Check(after == 0,
                 "R588: the stream recovers once the backlog clears",
                 "refused after drain = " + after);
         }
@@ -405,7 +405,7 @@ namespace Enf.OcsFFT.Core
             b.Flush();
             b.Reset();
 
-            SelfTest.Check(b.PendingSamples == 0 && b.ReadyBlocks == 0
+            SelfTestHost.Check(b.PendingSamples == 0 && b.ReadyBlocks == 0
                     && b.TotalWritten == 0 && b.TotalDrained == 0
                     && b.RefusedSamples == 0 && b.GrowthEvents == 0,
                 "R588: Reset forgets the backlog and every counter",
@@ -416,7 +416,7 @@ namespace Enf.OcsFFT.Core
             var seams = new List<bool>();
             b.DrainTo(delegate(uint[] w, int c, bool s) { seams.Add(s); });
 
-            SelfTest.Check(seams.Count == 1 && seams[0],
+            SelfTestHost.Check(seams.Count == 1 && seams[0],
                 "R588: the first block after a Reset always begins a segment, "
                     + "even when the caller does not say so",
                 "seams = [true]");
@@ -452,19 +452,19 @@ namespace Enf.OcsFFT.Core
                 for (int i = 0; i < c; i++) got.Add(w[i]);
             });
 
-            SelfTest.Check(got.Count == offered,
+            SelfTestHost.Check(got.Count == offered,
                 "R588: 2000 interleaved writes and drains deliver every sample",
                 "offered " + offered + ", received " + got.Count);
 
-            SelfTest.Check(SameRamp(got, 0),
+            SelfTestHost.Check(SameRamp(got, 0),
                 "R588: the fuzz never reorders, duplicates or splices",
                 "monotonic 0.." + (offered - 1));
 
-            SelfTest.Check(b.RefusedSamples == 0,
+            SelfTestHost.Check(b.RefusedSamples == 0,
                 "R588: no drop across the fuzz",
                 "RefusedSamples = " + b.RefusedSamples);
 
-            SelfTest.Check(b.TotalWritten == offered && b.TotalDrained == offered,
+            SelfTestHost.Check(b.TotalWritten == offered && b.TotalDrained == offered,
                 "R588: the counters agree with the payload",
                 "written " + b.TotalWritten + ", drained " + b.TotalDrained);
         }
@@ -474,16 +474,16 @@ namespace Enf.OcsFFT.Core
         {
             var b = new LiveIngestBuffer();
 
-            SelfTest.Check(LiveIngestBuffer.DefaultStagingBlocks == 3,
+            SelfTestHost.Check(LiveIngestBuffer.DefaultStagingBlocks == 3,
                 "R588: the shipping default is triple buffering",
                 "DefaultStagingBlocks = " + LiveIngestBuffer.DefaultStagingBlocks);
 
-            SelfTest.Check(b.BlockSamples == LiveIngestBuffer.DefaultBlockSamples
+            SelfTestHost.Check(b.BlockSamples == LiveIngestBuffer.DefaultBlockSamples
                     && LiveIngestBuffer.DefaultBlockSamples == (1 << 18),
                 "R588: the default block is 256 Ki samples = 1 MB",
                 "BlockSamples = " + b.BlockSamples);
 
-            SelfTest.Check(b.HardBudgetBytes == LiveIngestBuffer.DefaultHardBudgetBytes
+            SelfTestHost.Check(b.HardBudgetBytes == LiveIngestBuffer.DefaultHardBudgetBytes
                     && LiveIngestBuffer.DefaultHardBudgetBytes == 512L * 1024 * 1024,
                 "R588: the default in-flight budget is 512 MB",
                 "HardBudgetBytes = " + b.HardBudgetBytes);
@@ -491,16 +491,16 @@ namespace Enf.OcsFFT.Core
             // At the board's fastest logic rate (20 MS/s Max-Perf, 4 B/sample
             // = 80 MB/s) the default budget absorbs a consumer stall of:
             double stallSeconds = b.HardBudgetBytes / (20.0e6 * 4.0);
-            SelfTest.Check(stallSeconds > 6.0,
+            SelfTestHost.Check(stallSeconds > 6.0,
                 "R588: the default budget absorbs a multi-second UI stall at 20 MS/s",
                 stallSeconds.ToString("0.0") + " s of slack");
 
-            SelfTest.Check(b.AllocatedBlocks == 3 && b.PendingSamples == 0,
+            SelfTestHost.Check(b.AllocatedBlocks == 3 && b.PendingSamples == 0,
                 "R588: the default constructor pre-allocates 3 MB and nothing more",
                 "AllocatedBlocks = " + b.AllocatedBlocks);
 
             string line = b.Describe();
-            SelfTest.Check(!string.IsNullOrEmpty(line) && line.IndexOf("no sample lost") >= 0,
+            SelfTestHost.Check(!string.IsNullOrEmpty(line) && line.IndexOf("no sample lost") >= 0,
                 "R588: the status line states the loss position out loud",
                 line);
         }
@@ -537,7 +537,7 @@ namespace Enf.OcsFFT.Core
                 refused += b.Write(Ramp((uint)(writes * 1024), 1024), 1024, false);
                 writes++;
             }
-            SelfTest.Check(refused > 0,
+            SelfTestHost.Check(refused > 0,
                 "R611: the fixture really does exhaust the ingest budget",
                 "refused=" + refused.ToString(CultureInfo.InvariantCulture)
                     + " after " + writes.ToString(CultureInfo.InvariantCulture) + " writes");
@@ -557,7 +557,7 @@ namespace Enf.OcsFFT.Core
             b.Flush();
             b.DrainTo(delegate(uint[] w, int n, bool seam) { seams.Add(seam); });
 
-            SelfTest.Check(seams.Count == 1 && seams[0],
+            SelfTestHost.Check(seams.Count == 1 && seams[0],
                 "R611: samples accepted after a refusal open a NEW segment - "
                 + "a hole the record cannot see is a hole the decoder reads straight through",
                 "blocks=" + seams.Count.ToString(CultureInfo.InvariantCulture)
@@ -579,7 +579,7 @@ namespace Enf.OcsFFT.Core
                 refused += b.Write(Fill(512, (uint)writes), 512, false);
                 writes++;
             }
-            SelfTest.Check(refused > 0 && b.BudgetRefusals > 0 && b.BudgetExhausted,
+            SelfTestHost.Check(refused > 0 && b.BudgetRefusals > 0 && b.BudgetExhausted,
                 "R611: a refusal is counted - it always was, and that was the trap",
                 "refused=" + refused.ToString(CultureInfo.InvariantCulture)
                     + " refusals=" + b.BudgetRefusals.ToString(CultureInfo.InvariantCulture));
@@ -596,7 +596,7 @@ namespace Enf.OcsFFT.Core
             b.Flush();
             b.DrainTo(delegate(uint[] w, int n, bool seam) { seams.Add(seam); });
 
-            SelfTest.Check(seams.Count == 1 && seams[0],
+            SelfTestHost.Check(seams.Count == 1 && seams[0],
                 "R611: ...and now it is also DECLARED, which is the part that mattered",
                 "blocks=" + seams.Count.ToString(CultureInfo.InvariantCulture)
                     + " firstIsSeam=" + (seams.Count > 0 ? seams[0].ToString() : "n/a"));
@@ -661,14 +661,14 @@ namespace Enf.OcsFFT.Core
                 if (!blockIsSeam[i]) undeclaredGaps++;
             }
 
-            SelfTest.Check(refused > 0 && b.BudgetRefusals == 166,
+            SelfTestHost.Check(refused > 0 && b.BudgetRefusals == 166,
                 "R645: the pressure fuzz actually reaches the refusal path - "
                     + "a control that never fires proves nothing",
                 "refused=" + refused.ToString(CultureInfo.InvariantCulture)
                     + " over " + b.BudgetRefusals.ToString(CultureInfo.InvariantCulture)
                     + " budget refusals");
 
-            SelfTest.Check(offered == 403344 && b.TotalWritten == 387616
+            SelfTestHost.Check(offered == 403344 && b.TotalWritten == 387616
                     && refused == 15728 && offered == b.TotalWritten + refused,
                 "R645: every offered sample is either accepted or refused - "
                     + "none vanishes unaccounted",
@@ -676,19 +676,19 @@ namespace Enf.OcsFFT.Core
                     + " accepted=" + b.TotalWritten.ToString(CultureInfo.InvariantCulture)
                     + " refused=" + refused.ToString(CultureInfo.InvariantCulture));
 
-            SelfTest.Check(values.Count == 387616 && b.PendingSamples == 0
+            SelfTestHost.Check(values.Count == 387616 && b.PendingSamples == 0
                     && b.TotalDrained == b.TotalWritten,
                 "R645: everything accepted is eventually delivered",
                 "delivered=" + values.Count.ToString(CultureInfo.InvariantCulture)
                     + " pending=" + b.PendingSamples.ToString(CultureInfo.InvariantCulture));
 
-            SelfTest.Check(gaps == 47 && gapsInsideABlock == 0,
+            SelfTestHost.Check(gaps == 47 && gapsInsideABlock == 0,
                 "R645: a hole NEVER appears inside a block - the record never "
                     + "splices two non-adjacent instants into one segment",
                 "gaps=" + gaps.ToString(CultureInfo.InvariantCulture)
                     + " interior=" + gapsInsideABlock.ToString(CultureInfo.InvariantCulture));
 
-            SelfTest.Check(undeclaredGaps == 0,
+            SelfTestHost.Check(undeclaredGaps == 0,
                 "R645: and every hole is DECLARED - R611's law holds under "
                     + "load, not only in the two hand-built cases",
                 "gaps=" + gaps.ToString(CultureInfo.InvariantCulture)

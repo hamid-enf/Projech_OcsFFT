@@ -94,72 +94,72 @@ namespace Enf.OcsFFT.Core
                 var source = new[] { 1.0, 2, 3, 4, 5, 6, 7, 8 };
                 Save(path, source, new[] { new CaptureGap(4, 2) }, 2);
                 y = Read(path, 4, out stride, out ix, out hidden, out edges);
-                SelfTest.Check(stride == 2 && hidden == 0 && edges == 1
+                SelfTestHost.Check(stride == 2 && hidden == 0 && edges == 1
                     && Same(y, 2, 4, double.NaN, 6, 8) && Same(ix, 1, 3, 4, 5, 7),
                     "CAP-D78: an edge seam inserts a break before the actual post-seam representative");
-                SelfTest.Check(NoBridge(y, ix, 4), "CAP-D78: no finite line spans the declared edge seam");
+                SelfTestHost.Check(NoBridge(y, ix, 4), "CAP-D78: no finite line spans the declared edge seam");
                 Save(path, source, new[] { new CaptureGap(3, 1) }, 1);
                 y = Read(path, 4, out stride, out ix, out hidden, out edges);
-                SelfTest.Check(hidden == 1 && edges == 0 && Same(y, 2, double.NaN, 6, 8)
+                SelfTestHost.Check(hidden == 1 && edges == 0 && Same(y, 2, double.NaN, 6, 8)
                     && Same(ix, 1, 2, 5, 7) && NoBridge(y, ix, 3),
                     "CAP-D78: an internal seam hides its mixed bucket instead of guessing an ordering");
                 Save(path, source, new[] { new CaptureGap(4, 1), new CaptureGap(4, 2) }, 3);
                 y = Read(path, 4, out stride, out ix, out hidden, out edges);
-                SelfTest.Check(edges == 1 && hidden == 0 && y.Length == 5 && NoBridge(y, ix, 4),
+                SelfTestHost.Check(edges == 1 && hidden == 0 && y.Length == 5 && NoBridge(y, ix, 4),
                     "CAP-D78: duplicate declared indices form one edge break");
                 Save(path, source, new[] { new CaptureGap(0, 1), new CaptureGap(8, 1) }, 2);
                 y = Read(path, 4, out stride, out ix, out hidden, out edges);
-                SelfTest.Check(hidden == 0 && edges == 0 && Same(y, 2, 4, 6, 8),
+                SelfTestHost.Check(hidden == 0 && edges == 0 && Same(y, 2, 4, 6, 8),
                     "CAP-D78: file-edge ledger entries do not invent an internal seam");
                 Save(path, source, new[] { new CaptureGap(4, 1), new CaptureGap(5, 1) }, 2);
                 y = Read(path, 4, out stride, out ix, out hidden, out edges);
-                SelfTest.Check(hidden == 1 && edges == 0 && Same(y, 2, 4, double.NaN, 8)
+                SelfTestHost.Check(hidden == 1 && edges == 0 && Same(y, 2, 4, double.NaN, 8)
                     && NoBridge(y, ix, 4) && NoBridge(y, ix, 5),
                     "CAP-D78: an internal seam suppresses a bucket even if it also begins at a seam");
 
                 Save(path, new[] { 1.0, double.NaN, 3, 4, 5, 6, 7, 8 }, new CaptureGap[0], 0);
                 y = Read(path, 4, out stride, out ix, out hidden, out edges);
-                SelfTest.Check(hidden == 1 && Same(y, double.NaN, 4, 6, 8) && Same(ix, 0, 3, 5, 7),
+                SelfTestHost.Check(hidden == 1 && Same(y, double.NaN, 4, 6, 8) && Same(ix, 0, 3, 5, 7),
                     "CAP-D79: an interior NaN cannot disappear behind a finite bucket maximum");
                 Save(path, new[] { double.NaN, 1.0, double.PositiveInfinity, 4, 5, double.NegativeInfinity, 7, 8 },
                     new CaptureGap[0], 0);
                 y = Read(path, 4, out stride, out ix, out hidden, out edges);
-                SelfTest.Check(hidden == 3 && Same(y, double.NaN, double.NaN, double.NaN, 8),
+                SelfTestHost.Check(hidden == 3 && Same(y, double.NaN, double.NaN, double.NaN, 8),
                     "CAP-D79: NaN and both infinities hide a bucket irrespective of their position");
                 Save(path, new[] { -5.0, 5, 1, 0, 3, -7, -8, 2 }, new CaptureGap[0], 0);
                 y = Read(path, 4, out stride, out ix, out hidden, out edges);
-                SelfTest.Check(hidden == 0 && Same(y, -5, 1, -7, -8) && Same(ix, 0, 2, 5, 6),
+                SelfTestHost.Check(hidden == 0 && Same(y, -5, 1, -7, -8) && Same(ix, 0, 2, 5, 6),
                     "CAP-D79: clean buckets keep the first largest absolute sample and its true index");
                 var crossing = new double[9001]; crossing[8192] = double.NaN; crossing[8999] = -11;
                 Save(path, crossing, new CaptureGap[0], 0);
                 y = Read(path, 2, out stride, out ix, out hidden, out edges);
-                SelfTest.Check(stride == 4501 && hidden == 1 && y.Length == 2 && double.IsNaN(y[1]),
+                SelfTestHost.Check(stride == 4501 && hidden == 1 && y.Length == 2 && double.IsNaN(y[1]),
                     "CAP-D79: a non-finite in a bucket crossing a 64 KiB read boundary is not lost");
                 Save(path, source, new[] { new CaptureGap(4, 1) }, 1);
                 y = Read(path, 8, out stride, out ix, out hidden, out edges);
-                SelfTest.Check(stride == 1 && y.Length == 9 && double.IsNaN(y[4]) && y[5] == 5
+                SelfTestHost.Check(stride == 1 && y.Length == 9 && double.IsNaN(y[4]) && y[5] == 5
                     && ix[4] == 4 && ix[5] == 4 && NoBridge(y, ix, 4),
                     "CAP-D79: a one-sample bucket preserves the first post-seam value after a same-index break");
-                SelfTest.Check(y.Length <= 2 * CaptureTraceProjection.MaxBuckets,
+                SelfTestHost.Check(y.Length <= 2 * CaptureTraceProjection.MaxBuckets,
                     "CAP-D79: the sparse result stays within the point ceiling");
 
                 Save(path, new double[0], new CaptureGap[0], 0);
                 y = Read(path, 1, out stride, out ix, out hidden, out edges);
-                SelfTest.Check(stride == 1 && y.Length == 0 && ix.Length == 0 && hidden == 0 && edges == 0,
+                SelfTestHost.Check(stride == 1 && y.Length == 0 && ix.Length == 0 && hidden == 0 && edges == 0,
                     "CAP-D80: a verified empty payload produces an empty protected envelope");
                 Save(path, source, new CaptureGap[0], 0, true);
-                SelfTest.CheckThrows<InvalidDataException>(delegate { Read(path, 4, out stride, out ix, out hidden, out edges); },
+                SelfTestHost.CheckThrows<InvalidDataException>(delegate { Read(path, 4, out stride, out ix, out hidden, out edges); },
                     "CAP-D80: a truncated ledger is refused rather than presented as protected");
                 Save(path, source, new CaptureGap[0], 0);
                 var expected = CaptureFile.ReadHeader(path);
-                SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate { Read(path, 0, out stride, out ix, out hidden, out edges); },
+                SelfTestHost.CheckThrows<ArgumentOutOfRangeException>(delegate { Read(path, 0, out stride, out ix, out hidden, out edges); },
                     "CAP-D80: a zero bucket budget is refused");
-                SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate { Read(path, CaptureTraceProjection.MaxBuckets + 1, out stride, out ix, out hidden, out edges); },
+                SelfTestHost.CheckThrows<ArgumentOutOfRangeException>(delegate { Read(path, CaptureTraceProjection.MaxBuckets + 1, out stride, out ix, out hidden, out edges); },
                     "CAP-D80: a bucket budget beyond the hard bound is refused");
                 using (var cts = new CancellationTokenSource())
                 {
                     cts.Cancel();
-                    SelfTest.CheckThrows<OperationCanceledException>(delegate {
+                    SelfTestHost.CheckThrows<OperationCanceledException>(delegate {
                         CaptureFile.CaptureHeaderInfo actual;
                         CaptureFile.LoadGapAwareDecimatedChecked(path, 4, expected, cts.Token,
                             out stride, out ix, out actual, out hidden, out edges);
@@ -170,17 +170,17 @@ namespace Enf.OcsFFT.Core
                 bool disposed = false;
                 using (var cts = new CancellationTokenSource())
                 {
-                    SelfTest.CheckThrows<OperationCanceledException>(delegate {
+                    SelfTestHost.CheckThrows<OperationCanceledException>(delegate {
                         CaptureFile.CaptureHeaderInfo actual;
                         CaptureFile.LoadDecimatedSnapshot(delegate {
                             var reader = new FragmentCancellationStream(File.OpenRead(path), cancelHeader.PayloadOffset,
                                 cts, delegate { disposed = true; });
-                            SelfTest.Check(reader.CanRead && reader.CanSeek && !reader.CanWrite,
+                            SelfTestHost.Check(reader.CanRead && reader.CanSeek && !reader.CanWrite,
                                 "CAP-D80: the cancellation fixture exposes only a readable, seekable stream");
                             return reader;
                         }, 2, cancelHeader, cts.Token, out stride, out ix, out actual, new CaptureFile.SparseProtection());
                     }, "CAP-D80: cancellation between fragmented payload reads refuses a partial projection");
-                    SelfTest.Check(disposed, "CAP-D80: cancelling a protected read disposes its owned stream");
+                    SelfTestHost.Check(disposed, "CAP-D80: cancelling a protected read disposes its owned stream");
                 }
                 Save(path, source, new CaptureGap[0], 0);
                 expected = CaptureFile.ReadHeader(path);
@@ -189,12 +189,12 @@ namespace Enf.OcsFFT.Core
                     edit.Position = expected.PayloadOffset; int old = edit.ReadByte();
                     edit.Position = expected.PayloadOffset; edit.WriteByte((byte)(old ^ 1));
                 }
-                SelfTest.CheckThrows<InvalidDataException>(delegate { Read(path, 4, out stride, out ix, out hidden, out edges); },
+                SelfTestHost.CheckThrows<InvalidDataException>(delegate { Read(path, 4, out stride, out ix, out hidden, out edges); },
                     "CAP-D80: a same-header payload edit still fails the actual payload checksum");
                 Save(path, source, new CaptureGap[0], 0);
                 var oldHeader = CaptureFile.ReadHeader(path);
                 Save(path, new[] { 10.0, 20 }, new CaptureGap[0], 0);
-                SelfTest.CheckThrows<InvalidDataException>(delegate {
+                SelfTestHost.CheckThrows<InvalidDataException>(delegate {
                     CaptureFile.CaptureHeaderInfo actual;
                     CaptureFile.LoadGapAwareDecimatedChecked(path, 4, oldHeader, CancellationToken.None,
                         out stride, out ix, out actual, out hidden, out edges);
@@ -202,7 +202,7 @@ namespace Enf.OcsFFT.Core
                 Save(path, source, new CaptureGap[0], 0);
                 int oldStride; long[] oldIx; CaptureFile.CaptureHeaderInfo oldInfo;
                 double[] oldY = CaptureFile.LoadDecimated(path, 4, out oldStride, out oldIx, out oldInfo);
-                SelfTest.Check(oldStride == 2 && Same(oldY, 2, 4, 6, 8) && Same(oldIx, 1, 3, 5, 7),
+                SelfTestHost.Check(oldStride == 2 && Same(oldY, 2, 4, 6, 8) && Same(oldIx, 1, 3, 5, 7),
                     "CAP-D80: the legacy envelope overload retains its original contract");
             }
             finally

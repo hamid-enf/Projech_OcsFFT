@@ -1,5 +1,5 @@
 ﻿// =====================================================================
-// ENF OcsFFT — Core / SelfTest / FlightRecorderTests.cs
+// ENF OcsFFT — Core / SelfTestHost / FlightRecorderTests.cs
 // R284: pins the crash-surviving flight recorder (in-process laws; the
 // "survives kill -9" proof needs a child process and lives in the harness).
 // =====================================================================
@@ -15,7 +15,7 @@ namespace Enf.OcsFFT.Core
     {
         public static void Run()
         {
-            SelfTest.Section("Flight recorder (the black box that survives a native crash)");
+            SelfTestHost.Section("Flight recorder (the black box that survives a native crash)");
 
             // R682c: this case used to ASSUME a virgin recorder, which was
             // true only while nothing installed one. The app now installs
@@ -33,12 +33,12 @@ namespace Enf.OcsFFT.Core
             // never throws and never records while off
             FlightRecorder.Mark("before install", 1, 2);
             FlightRecorder.Mark(null);
-            SelfTest.Check(!FlightRecorder.Enabled, "FlightRecorder: a Mark before Install is a silent no-op");
+            SelfTestHost.Check(!FlightRecorder.Enabled, "FlightRecorder: a Mark before Install is a silent no-op");
 
             string dir = Path.Combine(Path.GetTempPath(), "enf_flight_test_" + Guid.NewGuid().ToString("N"));
             try
             {
-                SelfTest.Check(FlightRecorder.Install(dir) && FlightRecorder.Enabled, "FlightRecorder: Install creates flight.rec and turns recording on");
+                SelfTestHost.Check(FlightRecorder.Install(dir) && FlightRecorder.Enabled, "FlightRecorder: Install creates flight.rec and turns recording on");
                 string path = Path.Combine(dir, "flight.rec");
 
                 FlightRecorder.Mark("run start", 7, 9, 1);
@@ -47,9 +47,9 @@ namespace Enf.OcsFFT.Core
                 FlightRecorder.Mark("naive \u00e9\u4e2d text");                // non-ASCII is replaced, never throws
                 FlightRecorder.Mark(null, 5, 6);                                // null text is allowed
                 List<FlightRecord> r = FlightRecorder.Read(path, 0);
-                SelfTest.Check(r.Count == 6 && r[1].Text == "run start" && r[1].A == 7 && r[1].B == 9 && r[1].Kind == 1,
+                SelfTestHost.Check(r.Count == 6 && r[1].Text == "run start" && r[1].A == 7 && r[1].B == 9 && r[1].Kind == 1,
                     "FlightRecorder: records round-trip (text, numbers, kind) in sequence order");
-                SelfTest.Check(r[3].Text.Length == 40 && r[4].Text.IndexOf('?') >= 0, "FlightRecorder: long text is truncated to 40, non-ASCII becomes '?'");
+                SelfTestHost.Check(r[3].Text.Length == 40 && r[4].Text.IndexOf('?') >= 0, "FlightRecorder: long text is truncated to 40, non-ASCII becomes '?'");
 
                 // concurrency: 8 threads x 500 marks, every record intact and sequences unique
                 Thread[] ts = new Thread[8];
@@ -71,7 +71,7 @@ namespace Enf.OcsFFT.Core
                     if (!seqs.Add(fr.Seq)) unique = false;
                     if (fr.Text.StartsWith("t") && fr.Text.Length == 2 && fr.Text != "t" + fr.A) intact = false;
                 }
-                SelfTest.Check(unique && intact && all.Count == 4006,
+                SelfTestHost.Check(unique && intact && all.Count == 4006,
                     "FlightRecorder: 4000 concurrent marks from 8 threads read back unique and intact (" + all.Count + " records)");
 
                 // no lost sequence increments: 16 threads x 2000 marks must advance the sequence by EXACTLY 32000
@@ -84,14 +84,14 @@ namespace Enf.OcsFFT.Core
                 }
                 for (int k = 0; k < t2.Length; k++) t2[k].Join();
                 long after = FlightRecorder.Read(path, 1)[0].Seq;
-                SelfTest.Check(after - before == 32000, "FlightRecorder: 16 threads x 2000 marks advance the sequence by exactly 32000 (no lost increments)");
+                SelfTestHost.Check(after - before == 32000, "FlightRecorder: 16 threads x 2000 marks advance the sequence by exactly 32000 (no lost increments)");
 
                 // wrap: write well past the capacity — only the newest Capacity records remain, the last one is the newest
                 for (int i = 0; i < FlightRecorder.Capacity + 1000; i++) FlightRecorder.Mark("wrap", i, 0);
                 List<FlightRecord> w = FlightRecorder.Read(path, 0);
-                SelfTest.Check(w.Count == FlightRecorder.Capacity && w[w.Count - 1].A == FlightRecorder.Capacity + 999,
+                SelfTestHost.Check(w.Count == FlightRecorder.Capacity && w[w.Count - 1].A == FlightRecorder.Capacity + 999,
                     "FlightRecorder: the ring wraps — exactly the newest " + FlightRecorder.Capacity + " breadcrumbs survive, newest last");
-                SelfTest.Check(FlightRecorder.Read(path, 10).Count == 10, "FlightRecorder: Read(last) returns just the last N");
+                SelfTestHost.Check(FlightRecorder.Read(path, 10).Count == 10, "FlightRecorder: Read(last) returns just the last N");
 
                 // torn record: a slot whose tail does not match its head is dropped, never misread
                 FlightRecorder.Shutdown();
@@ -101,9 +101,9 @@ namespace Enf.OcsFFT.Core
                 raw[p + 88] ^= 0x5A;                                            // corrupt this slot's tail
                 File.WriteAllBytes(path, raw);
                 List<FlightRecord> torn = FlightRecorder.Read(path, 0);
-                SelfTest.Check(torn.Count == FlightRecorder.Capacity - 1, "FlightRecorder: a torn record (head != tail) is dropped by the reader");
-                SelfTest.Check(FlightRecorder.Dump(path, 3).Split('\n').Length >= 3, "FlightRecorder: Dump renders the last records as text");
-                SelfTest.Check(!FlightRecorder.Enabled, "FlightRecorder: Shutdown turns recording off");
+                SelfTestHost.Check(torn.Count == FlightRecorder.Capacity - 1, "FlightRecorder: a torn record (head != tail) is dropped by the reader");
+                SelfTestHost.Check(FlightRecorder.Dump(path, 3).Split('\n').Length >= 3, "FlightRecorder: Dump renders the last records as text");
+                SelfTestHost.Check(!FlightRecorder.Enabled, "FlightRecorder: Shutdown turns recording off");
                 FlightRecorder.Mark("after shutdown");                          // must stay a no-op
             }
             finally

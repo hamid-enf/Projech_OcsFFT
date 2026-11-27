@@ -69,7 +69,7 @@ namespace Enf.OcsFFT.Core
             uint[] words = mixed ? Words(16) : null;
             MixedCapture candidate; string note, reason;
             bool ok = Try(source, 1000, words, 1000, 16, 16, out candidate, out note, out reason);
-            SelfTest.Check(!ok && candidate == null && note == null && Has(reason, "finite")
+            SelfTestHost.Check(!ok && candidate == null && note == null && Has(reason, "finite")
                 && Has(reason, "CH" + (channel + 1)) && Same(source, before)
                 && (words == null || words[0] == 0x8001u),
                 "CAP-M6: non-finite source refused before crop " + (mixed ? "mixed" : "scope")
@@ -92,7 +92,7 @@ namespace Enf.OcsFFT.Core
                 : ok && candidate != null && reason == null && Has(note, "comparator")
                     && candidate.SampleCount == count && candidate.Analog[0][count - 1] == value
                     && Finite(MixedCorrelationMath.Analyze(candidate, 0, 0, true).AnalogVrms);
-            SelfTest.Check(valid && Same(source, before),
+            SelfTestHost.Check(valid && Same(source, before),
                 "CAP-M6: aligned RMS bound " + count + (negative ? " negative" : " positive")
                     + (over ? " just above" : " inclusive"), "accepted=" + ok + " reason=" + reason);
         }
@@ -104,7 +104,7 @@ namespace Enf.OcsFFT.Core
             analog[channel][position] = value;
             string reason;
             bool ok = MsoLiveAlignmentGuard.TryValidateAligned(candidate, out reason);
-            SelfTest.Check(!ok && Has(reason, "finite") && Has(reason, "CH" + (channel + 1)),
+            SelfTestHost.Check(!ok && Has(reason, "finite") && Has(reason, "CH" + (channel + 1)),
                 "CAP-M6: corrupt aligned output is refused CH" + (channel + 1)
                     + " index " + position + " value " + value, "reason=" + reason);
         }
@@ -115,18 +115,18 @@ namespace Enf.OcsFFT.Core
             bool ok = Try(analogRate ? Rows(16) : null, analogRate ? rate : 0,
                 analogRate ? null : Words(16), analogRate ? 0 : rate, 1, 16,
                 out candidate, out note, out reason);
-            SelfTest.Check(!ok && candidate == null && note == null && reason != null,
+            SelfTestHost.Check(!ok && candidate == null && note == null && reason != null,
                 "CAP-M6: invalid " + (analogRate ? "analog" : "digital") + " timing is refused " + label,
                 "accepted=" + ok + " reason=" + reason);
         }
 
         public static void Run()
         {
-            SelfTest.Section("CAP-M6 Live MSO numeric integrity");
+            SelfTestHost.Section("CAP-M6 Live MSO numeric integrity");
             MixedCapture candidate; string note, reason;
             var source = Rows(32); var before = Copy(source);
             bool ok = Try(source, 1000, null, 0, 0, 16, out candidate, out note, out reason);
-            SelfTest.Check(ok && reason == null && candidate.SampleCount == 16 && candidate.AnalogChannelCount == 2
+            SelfTestHost.Check(ok && reason == null && candidate.SampleCount == 16 && candidate.AnalogChannelCount == 2
                 && candidate.Analog[0][0] == source[0][16] && candidate.Analog[1][15] == source[1][31]
                 && Has(note, "comparator") && Same(source, before),
                 "CAP-M6: ordinary scope-only tail and input values are unchanged", "reason=" + reason);
@@ -135,7 +135,7 @@ namespace Enf.OcsFFT.Core
             ok = Try(source, 1000, digital, 2000, 16, 32, out candidate, out note, out reason);
             bool wordsUnchanged = true;
             for (int i = 0; i < digital.Length; i++) if (digital[i] != digitalBefore[i]) wordsUnchanged = false;
-            SelfTest.Check(ok && reason == null && candidate.SampleCount == 32 && candidate.LaneCount == 16
+            SelfTestHost.Check(ok && reason == null && candidate.SampleCount == 32 && candidate.LaneCount == 16
                 && candidate.Analog[0][1] == (source[0][0] + source[0][1]) * 0.5
                 && candidate.Words[0] == 0x8001u && candidate.Words[1] == 0x0002u
                 && Has(note, "aligned") && Same(source, before) && wordsUnchanged,
@@ -143,7 +143,7 @@ namespace Enf.OcsFFT.Core
 
             digital = Words(16);
             ok = Try(null, 0, digital, 1000, 7, 16, out candidate, out note, out reason);
-            SelfTest.Check(ok && reason == null && candidate.LaneCount == 7 && candidate.SampleCount == 16
+            SelfTestHost.Check(ok && reason == null && candidate.LaneCount == 7 && candidate.SampleCount == 16
                 && candidate.Analog[0][0] == 3.3 && candidate.Analog[0][1] == 0.0 && Has(note, "monitor"),
                 "CAP-M6: digital-only monitor remains explicitly synthetic", "reason=" + reason);
 
@@ -165,18 +165,18 @@ namespace Enf.OcsFFT.Core
 
             source = Rows(32); source[0][0] = double.MaxValue; before = Copy(source);
             ok = Try(source, 1000, null, 0, 0, 16, out candidate, out note, out reason);
-            SelfTest.Check(ok && candidate.SampleCount == 16 && candidate.Analog[0][0] == source[0][16]
+            SelfTestHost.Check(ok && candidate.SampleCount == 16 && candidate.Analog[0][0] == source[0][16]
                 && Same(source, before), "CAP-M6: finite unused extreme is not confused with a displayed sample", "reason=" + reason);
 
             source = Rows(16); source[1][7] = -1e200; before = Copy(source);
             ok = Try(source, 1000, Words(16), 1000, 16, 16, out candidate, out note, out reason);
-            SelfTest.Check(!ok && candidate == null && note == null && Has(reason, "RMS") && Same(source, before),
+            SelfTestHost.Check(!ok && candidate == null && note == null && Has(reason, "RMS") && Same(source, before),
                 "CAP-M6: excessive finite magnitude in mixed output is refused", "reason=" + reason);
 
             source = new[] { new[] { -1e150, 1e150, -1e150, 1e150, -1e150, 1e150, -1e150, 1e150,
                 -1e150, 1e150, -1e150, 1e150, -1e150, 1e150, -1e150, 1e150 } };
             ok = Try(source, 1000, Words(32), 2000, 16, 32, out candidate, out note, out reason);
-            SelfTest.Check(ok && candidate.Analog[0][1] == 0.0 && Finite(MixedCorrelationMath.Analyze(candidate, 0, 0, true).AnalogVrms),
+            SelfTestHost.Check(ok && candidate.Analog[0][1] == 0.0 && Finite(MixedCorrelationMath.Analyze(candidate, 0, 0, true).AnalogVrms),
                 "CAP-M6: large but safe opposite endpoints interpolate without non-finite RMS", "reason=" + reason);
 
             InvalidRate(0, true, "zero"); InvalidRate(-1, true, "negative");
@@ -188,18 +188,18 @@ namespace Enf.OcsFFT.Core
 
             ok = Try(new[] { (double[])null, new double[16] }, 1000, Words(16), 1000, 16, 16,
                 out candidate, out note, out reason);
-            SelfTest.Check(!ok && candidate == null && note == null && Has(reason, "CH1"),
+            SelfTestHost.Check(!ok && candidate == null && note == null && Has(reason, "CH1"),
                 "CAP-M6: sparse analog cannot become a digital-only result", "reason=" + reason);
             ok = Try(new[] { new double[16], new double[15] }, 1000, Words(16), 1000, 16, 16,
                 out candidate, out note, out reason);
-            SelfTest.Check(!ok && candidate == null && note == null && Has(reason, "length"),
+            SelfTestHost.Check(!ok && candidate == null && note == null && Has(reason, "length"),
                 "CAP-M6: unequal source rows cannot be silently truncated", "reason=" + reason);
             ok = Try(new[] { (double[])null, new double[0] }, 0, Words(16), 1000, 7, 16,
                 out candidate, out note, out reason);
-            SelfTest.Check(ok && candidate.LaneCount == 7 && Has(note, "monitor"),
+            SelfTestHost.Check(ok && candidate.LaneCount == 7 && Has(note, "monitor"),
                 "CAP-M6: genuinely empty tap can still show a digital monitor", "reason=" + reason);
             ok = Try(null, 0, null, 0, 1, 16, out candidate, out note, out reason);
-            SelfTest.Check(!ok && candidate == null && note == null && reason != null,
+            SelfTestHost.Check(!ok && candidate == null && note == null && reason != null,
                 "CAP-M6: no data cannot create a new view", "reason=" + reason);
         }
     }

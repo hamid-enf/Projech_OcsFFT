@@ -57,13 +57,13 @@ namespace Enf.OcsFFT.Core
                 using (var precancel = new CancellationTokenSource())
                 {
                     precancel.Cancel();
-                    SelfTest.CheckThrows<OperationCanceledException>(delegate
+                    SelfTestHost.CheckThrows<OperationCanceledException>(delegate
                     {
                         CaptureFile.LoadBoundedSnapshot(delegate { opens++; return new MemoryStream(bytes, false); },
                             samples.Length, header, precancel.Token);
                     }, "CAP-D54: pre-cancelled bounded reference refuses to start");
-                    SelfTest.Check(opens == 0, "CAP-D54: pre-cancellation happens before opening a source");
-                    SelfTest.CheckThrows<OperationCanceledException>(delegate
+                    SelfTestHost.Check(opens == 0, "CAP-D54: pre-cancellation happens before opening a source");
+                    SelfTestHost.CheckThrows<OperationCanceledException>(delegate
                     { CaptureFile.LoadBounded(Path.Combine(dir, "absent.enfcap"), samples.Length, precancel.Token); },
                         "CAP-D54: the public bounded overload also checks cancellation before opening");
                 }
@@ -71,30 +71,30 @@ namespace Enf.OcsFFT.Core
                 {
                     disposals = 0;
                     var fragment = new TrackedStream(bytes, delegate { disposals++; }, 0, cancelHeader, 3);
-                    SelfTest.CheckThrows<OperationCanceledException>(delegate
+                    SelfTestHost.CheckThrows<OperationCanceledException>(delegate
                     { CaptureFile.LoadBoundedSnapshot(delegate { return fragment; }, samples.Length, header, cancelHeader.Token); },
                         "CAP-D54: cancellation interrupts a fragmented header read");
-                    SelfTest.Check(fragment.TrackedReads == 1 && disposals == 1,
+                    SelfTestHost.Check(fragment.TrackedReads == 1 && disposals == 1,
                         "CAP-D54: the cancelled header stops before the next fragment and closes its source");
                 }
                 using (var cancel = new CancellationTokenSource())
                 {
                     disposals = 0;
                     var fragment = new TrackedStream(bytes, delegate { disposals++; }, header.PayloadOffset, cancel, 7);
-                    SelfTest.CheckThrows<OperationCanceledException>(delegate
+                    SelfTestHost.CheckThrows<OperationCanceledException>(delegate
                     { CaptureFile.LoadBoundedSnapshot(delegate { return fragment; }, samples.Length, header, cancel.Token); },
                         "CAP-D54: cancellation interrupts a fragmented full-rate payload read");
-                    SelfTest.Check(fragment.TrackedReads == 1 && disposals == 1,
+                    SelfTestHost.Check(fragment.TrackedReads == 1 && disposals == 1,
                         "CAP-D54: cancelled full-rate reads stop before another fragment and dispose their source");
                 }
                 using (var cancelLast = new CancellationTokenSource())
                 {
                     disposals = 0;
                     var finalRead = new TrackedStream(bytes, delegate { disposals++; }, header.PayloadOffset, cancelLast);
-                    SelfTest.CheckThrows<OperationCanceledException>(delegate
+                    SelfTestHost.CheckThrows<OperationCanceledException>(delegate
                     { CaptureFile.LoadBoundedSnapshot(delegate { return finalRead; }, samples.Length, header, cancelLast.Token); },
                         "CAP-D54: cancellation after the final payload fragment prevents publication");
-                    SelfTest.Check(finalRead.TrackedReads == 1 && disposals == 1,
+                    SelfTestHost.Check(finalRead.TrackedReads == 1 && disposals == 1,
                         "CAP-D54: a final-fragment cancellation closes its source");
                 }
 
@@ -105,48 +105,48 @@ namespace Enf.OcsFFT.Core
                     return new TrackedStream(opens == 1 ? bytes : other, delegate { disposals++; }, header.PayloadOffset);
                 };
                 CaptureData loaded = CaptureFile.LoadBoundedSnapshot(switching, samples.Length, header, CancellationToken.None);
-                SelfTest.Check(opens == 1 && disposals == 1 && loaded.SampleRateHz == 10
+                SelfTestHost.Check(opens == 1 && disposals == 1 && loaded.SampleRateHz == 10
                     && loaded.Samples.Length == samples.Length && loaded.Samples[42] == samples[42]
                     && loaded.Gaps.Length == 1 && loaded.Gaps[0].Index == 2,
                     "CAP-D55: bounded reference metadata and payload use one observed source and close it");
                 opens = disposals = 0;
-                SelfTest.CheckThrows<InvalidDataException>(delegate
+                SelfTestHost.CheckThrows<InvalidDataException>(delegate
                 {
                     CaptureFile.LoadBoundedSnapshot(delegate { opens++; return new TrackedStream(other,
                         delegate { disposals++; }, header.PayloadOffset); }, samples.Length, header, CancellationToken.None);
                 }, "CAP-D55: a different observed header is refused before publishing the reference");
-                SelfTest.Check(opens == 1 && disposals == 1,
+                SelfTestHost.Check(opens == 1 && disposals == 1,
                     "CAP-D55: a refused header closes its one source");
                 byte[] appended = new byte[bytes.Length + 1]; Array.Copy(bytes, appended, bytes.Length);
-                SelfTest.CheckThrows<InvalidDataException>(delegate
+                SelfTestHost.CheckThrows<InvalidDataException>(delegate
                 { CaptureFile.LoadBoundedSnapshot(delegate { return new MemoryStream(appended, false); },
                     samples.Length, header, CancellationToken.None); },
                     "CAP-D55: a same-header length change is also refused");
-                SelfTest.CheckThrows<ArgumentNullException>(delegate
+                SelfTestHost.CheckThrows<ArgumentNullException>(delegate
                 { CaptureFile.LoadBoundedChecked(a, samples.Length, null, CancellationToken.None); },
                     "CAP-D55: checked bounded loads require an observed header");
                 loaded = CaptureFile.LoadBoundedChecked(a, samples.Length, header, CancellationToken.None);
-                SelfTest.Check(loaded.Samples[0] == -2500 && loaded.Samples[4999] == 2499 && loaded.SampleRateHz == 10,
+                SelfTestHost.Check(loaded.Samples[0] == -2500 && loaded.Samples[4999] == 2499 && loaded.SampleRateHz == 10,
                     "CAP-D55: a matching checked file preserves its samples and rate");
 
                 disposals = 0;
                 var bounded = new TrackedStream(bytes, delegate { disposals++; }, header.PayloadOffset);
-                SelfTest.CheckThrows<InvalidDataException>(delegate
+                SelfTestHost.CheckThrows<InvalidDataException>(delegate
                 { CaptureFile.LoadBoundedSnapshot(delegate { return bounded; }, samples.Length - 1, header, CancellationToken.None); },
                     "CAP-D56: an over-limit full reference is refused");
-                SelfTest.Check(bounded.TrackedReads == 0 && disposals == 1,
+                SelfTestHost.Check(bounded.TrackedReads == 0 && disposals == 1,
                     "CAP-D56: the over-limit read does not touch payload bytes and closes its source");
                 byte[] damaged = (byte[])bytes.Clone(); damaged[damaged.Length - 1] ^= 1;
-                SelfTest.CheckThrows<InvalidDataException>(delegate
+                SelfTestHost.CheckThrows<InvalidDataException>(delegate
                 { CaptureFile.LoadBoundedSnapshot(delegate { return new MemoryStream(damaged, false); },
                     samples.Length, header, CancellationToken.None); },
                     "CAP-D56: a same-header payload edit is rejected by the full-read checksum");
                 loaded = CaptureFile.LoadBounded(a, samples.Length);
                 CaptureData cancelable = CaptureFile.LoadBounded(a, samples.Length, CancellationToken.None);
-                SelfTest.Check(loaded.Samples.Length == cancelable.Samples.Length && loaded.Samples[123] == cancelable.Samples[123]
+                SelfTestHost.Check(loaded.Samples.Length == cancelable.Samples.Length && loaded.Samples[123] == cancelable.Samples[123]
                     && loaded.SampleRateHz == cancelable.SampleRateHz && loaded.GapsTotalMissing == cancelable.GapsTotalMissing,
                     "CAP-D56: the existing bounded overload retains verified behavior");
-                SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+                SelfTestHost.CheckThrows<ArgumentOutOfRangeException>(delegate
                 { CaptureFile.LoadBounded(a, -1, CancellationToken.None); },
                     "CAP-D56: a negative limit is still rejected by the new overload");
             }

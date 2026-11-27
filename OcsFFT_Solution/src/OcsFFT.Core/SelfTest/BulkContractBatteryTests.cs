@@ -29,7 +29,7 @@ namespace Enf.OcsFFT.Core
 
         public static void Run()
         {
-            SelfTest.Section("Bulk math grid (R564)");
+            SelfTestHost.Section("Bulk math grid (R564)");
 
         // Generated grid: 48 (A,B) pairs, six operators, expectations computed
         // independently from the documented contract.
@@ -51,14 +51,14 @@ namespace Enf.OcsFFT.Core
             {
                 double got = SignalLabDacPlanner.ComputeMath(new[] { ga[i] }, new[] { gb[i] }, ops[op])[0];
                 double want = expected[op][i];
-                SelfTest.Check(Math.Abs(got - want) <= 1e-12,
+                SelfTestHost.Check(Math.Abs(got - want) <= 1e-12,
                     "R564: " + opNames[op] + " cell " + i + " of the grid",
                     "A " + ga[i].ToString("F3") + " B " + gb[i].ToString("F3")
                         + " got " + got.ToString("F6") + " want " + want.ToString("F6"));
             }
         }
 
-            SelfTest.Section("Bulk fold grid (R565)");
+            SelfTestHost.Section("Bulk fold grid (R565)");
 
         double[] fsList = { 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000, 8000, 8000, 8000, 8000, 8000, 8000, 8000, 8000, 8000, 8000, 8000, 8000, 8000, 8000, 8000, 8000, 8000, 8000, 8000, 8000, 8000, 8000, 8000, 8000, 8000, 8000, 8000, 8000, 8000, 8000, 8000, 8000, 8000, 8000, 8000, 10000, 10000, 10000, 10000, 10000, 10000, 10000, 10000, 10000, 10000, 10000, 10000, 10000, 10000, 10000, 10000, 10000, 10000, 10000, 10000, 10000, 10000, 10000, 10000, 10000, 10000, 10000, 10000, 10000, 10000, 10000, 10000, 10000, 10000, 10000, 10000, 44100, 44100, 44100, 44100, 44100, 44100, 44100, 44100, 44100, 44100, 44100, 44100, 44100, 44100, 44100, 44100, 44100, 44100, 44100, 44100, 44100, 44100, 44100, 44100, 44100, 44100, 44100, 44100, 44100, 44100, 44100, 44100, 44100, 44100, 44100, 44100, 48000, 48000, 48000, 48000, 48000, 48000, 48000, 48000, 48000, 48000, 48000, 48000, 48000, 48000, 48000, 48000, 48000, 48000, 48000, 48000, 48000, 48000, 48000, 48000, 48000, 48000, 48000, 48000, 48000, 48000, 48000, 48000, 48000, 48000, 48000, 48000, 96000, 96000, 96000, 96000, 96000, 96000, 96000, 96000, 96000, 96000, 96000, 96000, 96000, 96000, 96000, 96000, 96000, 96000, 96000, 96000, 96000, 96000, 96000, 96000, 96000, 96000, 96000, 96000, 96000, 96000, 96000 };
         double[] fList = { 0, 0, 0, 1, 1, 1, 10, 10, 10, 100, 100, 100, 999, 999, 999, 1000, 1000, 1000, 1234, 1234, 1234, 4321, 4321, 4321, 9999, 9999, 9999, 19999, 19999, 19999, 44000, 44000, 44000, 47999, 47999, 47999, 0, 0, 0, 1, 1, 10, 10, 10, 100, 100, 100, 999, 999, 1000, 1000, 1000, 1234, 1234, 1234, 4321, 4321, 9999, 9999, 19999, 19999, 44000, 44000, 44000, 47999, 47999, 0, 0, 0, 1, 1, 1, 10, 10, 10, 100, 100, 999, 999, 999, 1000, 1000, 1000, 1234, 1234, 1234, 4321, 4321, 4321, 9999, 9999, 9999, 19999, 19999, 19999, 44000, 44000, 44000, 47999, 47999, 47999, 0, 0, 0, 1, 1, 1, 10, 10, 10, 100, 100, 100, 999, 999, 999, 1000, 1000, 1000, 1234, 1234, 1234, 4321, 4321, 4321, 9999, 9999, 9999, 19999, 19999, 19999, 44000, 44000, 44000, 47999, 47999, 47999, 0, 0, 0, 1, 1, 1, 10, 10, 10, 100, 100, 100, 999, 999, 999, 1000, 1000, 1000, 1234, 1234, 1234, 4321, 4321, 4321, 9999, 9999, 9999, 19999, 19999, 19999, 44000, 44000, 44000, 47999, 47999, 47999, 0, 0, 0, 1, 1, 1, 10, 10, 10, 100, 100, 100, 999, 999, 999, 1000, 1000, 1000, 1234, 1234, 1234, 4321, 4321, 4321, 9999, 9999, 9999, 19999, 19999, 19999, 44000, 44000, 44000, 47999, 47999, 47999, 0, 0, 0, 1, 1, 1, 10, 10, 10, 100, 100, 100, 999, 999, 999, 1000, 1000, 1000, 1234, 1234, 1234, 4321, 4321, 4321, 9999, 9999, 9999, 19999, 19999, 19999, 44000 };
@@ -70,23 +70,23 @@ namespace Enf.OcsFFT.Core
             int n = (int)nList[i];
             double got = LoopSeam.FoldFrequency(fList[i], fsList[i], n);
             double want = foldWant[i];
-            SelfTest.Check(Math.Abs(got - want) <= 1e-9 * Math.Max(1.0, Math.Abs(want)),
+            SelfTestHost.Check(Math.Abs(got - want) <= 1e-9 * Math.Max(1.0, Math.Abs(want)),
                 "R565: fold case " + i + " lands on the computed grid value",
                 "f " + fList[i].ToString("F1") + " fs " + fsList[i].ToString("F0") + " N " + n
                     + " got " + got.ToString("F6") + " want " + want.ToString("F6"));
-            SelfTest.Check(LoopSeam.CycleCount(fList[i], fsList[i], n) == (int)cycWant[i],
+            SelfTestHost.Check(LoopSeam.CycleCount(fList[i], fsList[i], n) == (int)cycWant[i],
                 "R565: fold case " + i + " agrees on the whole-cycle count",
                 "want " + ((int)cycWant[i]).ToString(CultureInfo.InvariantCulture) + " cycles");
         }
 
-            SelfTest.Section("Bulk formatter scale (R566)");
+            SelfTestHost.Section("Bulk formatter scale (R566)");
 
             string[] units = { " B", " kB", " MB", " GB", " TB" };
             for (int power = 0; power <= 18; power++)
             {
                 long value = 1L << power;
                 string text = Format.Bytes(value);
-                SelfTest.Check(text.EndsWith(units[Magnitude(value)]),
+                SelfTestHost.Check(text.EndsWith(units[Magnitude(value)]),
                     "R566: two to the " + power + " bytes keeps its magnitude unit",
                     text + " (unit index " + Magnitude(value) + ")");
             }
@@ -103,14 +103,14 @@ namespace Enf.OcsFFT.Core
 
         private static void selfTestPoints()
         {
-            SelfTest.Section("Bulk point formatting (R566)");
+            SelfTestHost.Section("Bulk point formatting (R566)");
 
             int[] values = { 0, 1, 999, 1000, 1001, 1999, 2000, 2500, 999999, 1000000, 1000001, 2000000, 2500000, 3000000, 10000000 };
             string[] want = { "0", "1", "999", "1 k", "1001", "1999", "2 k", "2500", "999999", "1 M", "1000001", "2 M", "2500 k", "3 M", "10 M" };
             for (int i = 0; i < values.Length; i++)
             {
                 string got = Format.Points(values[i]);
-                SelfTest.Check(got == want[i],
+                SelfTestHost.Check(got == want[i],
                     "R566: point count " + values[i] + " reads exactly " + want[i],
                     "got " + got + " want " + want[i]);
             }
@@ -118,7 +118,7 @@ namespace Enf.OcsFFT.Core
 
         private static void selfTestSweeps()
         {
-            SelfTest.Section("Bulk sweep rendering (R567)");
+            SelfTestHost.Section("Bulk sweep rendering (R567)");
 
             double[] starts = { 10.0, 100.0, 500.0, 1000.0, 1000.0, 1500.0, 2000.0, 2500.0, 3000.0, 4000.0, 100.0, 1000.0 };
             double[] ends = { 100.0, 1000.0, 2500.0, 1000.0, 2000.0, 1500.0, 4500.0, 500.0, 3100.0, 4200.0, 4000.0, 1000.0 };
@@ -136,7 +136,7 @@ namespace Enf.OcsFFT.Core
                     if (double.IsNaN(v) || double.IsInfinity(v)) finite = false;
                     if (Math.Abs(v) > peak) peak = Math.Abs(v);
                 }
-                SelfTest.Check(s.Length == 777 && finite && peak <= amps[i] + 1e-9,
+                SelfTestHost.Check(s.Length == 777 && finite && peak <= amps[i] + 1e-9,
                     "R567: sweep configuration " + i + " emits 777 finite samples inside its amplitude",
                     "start " + starts[i].ToString("F1") + " end " + ends[i].ToString("F1")
                         + " peak " + peak.ToString("F4") + " limit " + amps[i].ToString("F2"));
@@ -145,7 +145,7 @@ namespace Enf.OcsFFT.Core
 
         private static void selfTestSeams()
         {
-            SelfTest.Section("Bulk seam tables (R567)");
+            SelfTestHost.Section("Bulk seam tables (R567)");
 
             double[][] tables =
             {
@@ -164,12 +164,12 @@ namespace Enf.OcsFFT.Core
                 double want = table.Length < 2 ? 0.0
                     : maxStep <= 0.0 ? 0.0
                     : Math.Abs(table[0] - table[table.Length - 1]) / maxStep;
-                SelfTest.Check(Math.Abs(ratio - want) <= 1e-12,
+                SelfTestHost.Check(Math.Abs(ratio - want) <= 1e-12,
                     "R567: seam ratio of table " + t + " matches the hand calculation",
                     "got " + ratio.ToString("F6") + " want " + want.ToString("F6"));
                 bool seamless = LoopSeam.IsSeamless(table);
                 bool wantSeamless = !double.IsInfinity(want) && want <= 1.0 + 0.001;
-                SelfTest.Check(seamless == wantSeamless,
+                SelfTestHost.Check(seamless == wantSeamless,
                     "R567: seam verdict of table " + t + " matches the hand calculation",
                     "verdict " + seamless + " expected " + wantSeamless);
             }
@@ -177,7 +177,7 @@ namespace Enf.OcsFFT.Core
 
         private static void selfTestFilters()
         {
-            SelfTest.Section("Bulk cutoff sweep (R568)");
+            SelfTestHost.Section("Bulk cutoff sweep (R568)");
 
             double[] cutoffs = { 100.0, 250.0, 500.0, 1000.0, 2000.0, 3000.0, 4000.0, 4500.0, 4900.0, 5000.0 };
             for (int i = 0; i < cutoffs.Length; i++)
@@ -186,7 +186,7 @@ namespace Enf.OcsFFT.Core
                 double[] y = src.Generate(4000);
                 bool finite = y.Length == 4000;
                 foreach (double v in y) if (double.IsNaN(v) || double.IsInfinity(v)) finite = false;
-                SelfTest.Check(finite && y.Length == 4000,
+                SelfTestHost.Check(finite && y.Length == 4000,
                     "R568: cutoff " + cutoffs[i].ToString("F0") + " Hz stays finite over four thousand samples",
                     "length " + y.Length);
             }
@@ -194,12 +194,12 @@ namespace Enf.OcsFFT.Core
 
         private static void selfTestSeeds()
         {
-            SelfTest.Section("Bulk seeded noise (R568)");
+            SelfTestHost.Section("Bulk seeded noise (R568)");
 
             for (int seed = 1; seed <= 10; seed++)
             {
                 double r = Rms(new SignalGenerator(Fs, null, 0.1, 0.0, seed).Generate(20000));
-                SelfTest.Check(r > 0.095 && r < 0.105,
+                SelfTestHost.Check(r > 0.095 && r < 0.105,
                     "R568: seed " + seed + " reads 0.1 RMS within five percent", "rms " + r.ToString("F5"));
             }
             for (int seed = 1; seed <= 5; seed++)
@@ -208,14 +208,14 @@ namespace Enf.OcsFFT.Core
                 double[] b = new SignalGenerator(Fs, null, 0.1, 0.0, seed).Generate(5000);
                 bool same = true;
                 for (int i = 0; i < a.Length; i++) if (a[i] != b[i]) same = false;
-                SelfTest.Check(same, "R568: seed " + seed + " reproduces its five thousand samples",
+                SelfTestHost.Check(same, "R568: seed " + seed + " reproduces its five thousand samples",
                     "bit for bit on a second run");
             }
         }
 
         private static void selfTestGuards()
         {
-            SelfTest.Section("Bulk numeric guards (R568)");
+            SelfTestHost.Section("Bulk numeric guards (R568)");
 
             double[] bad = { 0.0, -1.0, double.NaN, double.PositiveInfinity, double.NegativeInfinity };
             for (int i = 0; i < bad.Length; i++)
@@ -225,10 +225,10 @@ namespace Enf.OcsFFT.Core
                 catch (ArgumentOutOfRangeException) { positive = true; }
                 try { NumericGuard.NonNegativeFinite(bad[i], "value"); }
                 catch (ArgumentOutOfRangeException) { nonNegative = true; }
-                SelfTest.Check(positive, "R568: guard case " + i + " is refused by the positive family",
+                SelfTestHost.Check(positive, "R568: guard case " + i + " is refused by the positive family",
                     "bad value index " + i);
                 bool zeroIsLegal = i == 0;
-                SelfTest.Check(zeroIsLegal ? !nonNegative : nonNegative,
+                SelfTestHost.Check(zeroIsLegal ? !nonNegative : nonNegative,
                     "R568: non-negative family and guard case " + i,
                     zeroIsLegal ? "zero is accepted by design" : "refused as expected");
             }
@@ -236,13 +236,13 @@ namespace Enf.OcsFFT.Core
 
         private static void selfTestTones()
         {
-            SelfTest.Section("Bulk tone RMS (R568)");
+            SelfTestHost.Section("Bulk tone RMS (R568)");
 
             double[] freqs = { 100.0, 250.0, 500.0, 1000.0, 2000.0, 3000.0, 4000.0 };
             for (int i = 0; i < freqs.Length; i++)
             {
                 double r = Rms(new SignalGenerator(Fs, new[] { new Tone(freqs[i], 1.0, 0.0) }, 0.0, 0.0, 3).Generate(20000));
-                SelfTest.Check(Math.Abs(r - 0.7071067811865476) < 0.01,
+                SelfTestHost.Check(Math.Abs(r - 0.7071067811865476) < 0.01,
                     "R568: the " + freqs[i].ToString("F0") + " Hz tone reads the root-two RMS",
                     "rms " + r.ToString("F5"));
             }
@@ -250,7 +250,7 @@ namespace Enf.OcsFFT.Core
 
         private static void selfTestRack()
         {
-            SelfTest.Section("Bulk rack masks (R568)");
+            SelfTestHost.Section("Bulk rack masks (R568)");
 
             for (int line = 0; line < ChannelCatalog.DigitalOutputCount; line++)
             {
@@ -261,7 +261,7 @@ namespace Enf.OcsFFT.Core
                 uint want = 1u << line;
                 bool good = words.Length == 3;
                 foreach (uint w in words) if (w != want) good = false;
-                SelfTest.Check(good, "R568: rack line " + line + " sets exactly its own bit",
+                SelfTestHost.Check(good, "R568: rack line " + line + " sets exactly its own bit",
                     "mask " + want.ToString("X"));
             }
         }

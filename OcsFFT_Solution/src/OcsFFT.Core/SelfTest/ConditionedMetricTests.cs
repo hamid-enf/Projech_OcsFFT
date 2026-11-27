@@ -67,12 +67,12 @@ namespace Enf.OcsFFT.Core
 
         public static void Run()
         {
-            SelfTest.Section("Conditioned metric provenance (R646/MM-01, MM-06)");
+            SelfTestHost.Section("Conditioned metric provenance (R646/MM-01, MM-06)");
 
             // --- 1. raw is raw -------------------------------------------
             ConditionedMetricFloorReport raw =
                 ConditionedMetricFloor.Measure(DspConditionMode.Raw, 1.0);
-            SelfTest.Check(raw.IsRaw && !raw.EdgeMetricsAreFilterLimited
+            SelfTestHost.Check(raw.IsRaw && !raw.EdgeMetricsAreFilterLimited
                 && !raw.FabricatesRinging && raw.StepRiseSeconds == 0.0,
                 "R646/MM-01: the raw mode slows no edge and invents no ringing",
                 "floor 0 s, filter-limited false");
@@ -82,28 +82,28 @@ namespace Enf.OcsFFT.Core
                 ConditionedMetricFloor.Measure(DspConditionMode.ZeroPhaseLpfWide, 1.0);
             ConditionedMetricFloorReport tight =
                 ConditionedMetricFloor.Measure(DspConditionMode.ZeroPhaseLpfTight, 1.0);
-            SelfTest.Check(Math.Abs(wide.StepRiseSeconds - 4.546633) < 1e-4,
+            SelfTestHost.Check(Math.Abs(wide.StepRiseSeconds - 4.546633) < 1e-4,
                 "R646/MM-01: the wide filter's own 10-90 rise on a perfect step",
                 "4.546633 samples at fs = 1, measured " + wide.StepRiseSeconds.ToString("F6"));
-            SelfTest.Check(Math.Abs(tight.StepRiseSeconds - 22.465723) < 1e-4,
+            SelfTestHost.Check(Math.Abs(tight.StepRiseSeconds - 22.465723) < 1e-4,
                 "R646/MM-01: the tight filter's own 10-90 rise on a perfect step",
                 "22.465723 samples at fs = 1, measured " + tight.StepRiseSeconds.ToString("F6"));
 
             // --- 3. the rise scales with the cut-off, not the signal -----
             double ratio = tight.StepRiseSeconds / wide.StepRiseSeconds;
-            SelfTest.Check(Math.Abs(ratio - 4.9412) < 1e-3,
+            SelfTestHost.Check(Math.Abs(ratio - 4.9412) < 1e-3,
                 "R646/MM-01: a conditioned rise scales with the cut-off ratio "
                     + "(0.10 fs / 0.02 fs), which is the proof it is the filter's",
                 "ratio 4.9412, measured " + ratio.ToString("F4"));
 
             // --- 4. preshoot equals overshoot, which no signal can do ----
-            SelfTest.Check(Math.Abs(tight.StepOvershootPercent - 3.365196) < 1e-4
+            SelfTestHost.Check(Math.Abs(tight.StepOvershootPercent - 3.365196) < 1e-4
                 && Math.Abs(tight.StepOvershootPercent - tight.StepPreshootPercent) < 1e-9,
                 "R646/MM-01: the zero-phase filter rings equally BEFORE and "
                     + "after a perfect step; preshoot is causally impossible",
                 "3.365196 % on both sides, measured "
                     + tight.StepOvershootPercent.ToString("F6"));
-            SelfTest.Check(Math.Abs(wide.StepOvershootPercent - 3.650589) < 1e-4
+            SelfTestHost.Check(Math.Abs(wide.StepOvershootPercent - 3.650589) < 1e-4
                 && Math.Abs(wide.StepOvershootPercent - wide.StepPreshootPercent) < 1e-9,
                 "R646/MM-01: the same symmetry at the wide cut-off",
                 "3.650589 % on both sides, measured "
@@ -112,7 +112,7 @@ namespace Enf.OcsFFT.Core
             // --- 5. a real 4-sample edge, read through the tight filter --
             double[] rec = EdgeRecord(4000, 4.0);
             double rawRise = Crossing(rec, 0.9) - Crossing(rec, 0.1);
-            SelfTest.Check(Math.Abs(rawRise - 3.2) < 1e-9,
+            SelfTestHost.Check(Math.Abs(rawRise - 3.2) < 1e-9,
                 "R646/MM-01 CONTROL: read raw, the 4-sample ramp measures its "
                     + "own 10-90 width",
                 "3.2 samples, measured " + rawRise.ToString("F6"));
@@ -120,17 +120,17 @@ namespace Enf.OcsFFT.Core
             double[] cond = IeeePulseMetrics.ConditionWave(rec, 1.0,
                 DspConditionMode.ZeroPhaseLpfTight);
             double condRise = Crossing(cond, 0.9) - Crossing(cond, 0.1);
-            SelfTest.Check(Math.Abs(condRise - 22.6019) < 1e-3,
+            SelfTestHost.Check(Math.Abs(condRise - 22.6019) < 1e-3,
                 "R646/MM-01: the same edge, conditioned, reads as the filter's "
                     + "own length - a 7x inflation with nothing saying so",
                 "22.6019 samples for a 3.2-sample edge, measured "
                     + condRise.ToString("F4"));
-            SelfTest.Check(ConditionedMetricFloor.RiseIsTheFilters(tight, condRise)
+            SelfTestHost.Check(ConditionedMetricFloor.RiseIsTheFilters(tight, condRise)
                 && !ConditionedMetricFloor.RiseIsTheFilters(raw, rawRise),
                 "R646/MM-01: the product now SAYS that reading is the filter's, "
                     + "and does not say it about the raw one",
                 "22.6019 <= 1.35 x 22.465723; raw mode never claims it");
-            SelfTest.Check(ConditionedMetricFloor.EdgeNote(tight, condRise)
+            SelfTestHost.Check(ConditionedMetricFloor.EdgeNote(tight, condRise)
                     .IndexOf("IS the filter", StringComparison.Ordinal) >= 0
                 && ConditionedMetricFloor.EdgeNote(raw, rawRise) == "raw"
                 && ConditionedMetricFloor.RingingNote(tight)
@@ -148,7 +148,7 @@ namespace Enf.OcsFFT.Core
             IeeePulseMetrics.ComputeButterworthLpfBiquad(0.10, 1.0,
                 out b0, out b1, out b2, out a1, out a2);
             int padWide = IeeePulseMetrics.RequiredPadSamples(b0, b1, b2, a1, a2);
-            SelfTest.Check(padTight == 95 && padWide == 23 && padTight > 48,
+            SelfTestHost.Check(padTight == 95 && padWide == 23 && padTight > 48,
                 "R646/MM-06: the tight filter needs 95 samples of pad and had "
                     + "always been given 48",
                 "tight 95, wide 23, old fixed pad 48");
@@ -164,7 +164,7 @@ namespace Enf.OcsFFT.Core
                     + 0.5 * Math.Sin(2.0 * Math.PI * Drift * t);
             }
             double estimated = IeeePulseMetrics.EstimateMainsHz(mains, FsMains, 50.0);
-            SelfTest.Check(Math.Abs(estimated - Drift) < 1e-3,
+            SelfTestHost.Check(Math.Abs(estimated - Drift) < 1e-3,
                 "R646/MM-06: the record is asked what its mains frequency is, "
                     + "and answers 49.8 Hz",
                 "estimate " + estimated.ToString("F4") + " Hz for a 49.8 Hz grid");
@@ -173,7 +173,7 @@ namespace Enf.OcsFFT.Core
             double[] notched = IeeePulseMetrics.ConditionWave(mains, FsMains,
                 DspConditionMode.ZeroPhaseNotch50Hz);
             double after = ToneAmplitude(notched, FsMains, Drift);
-            SelfTest.Check(Math.Abs(before - 0.501840) < 1e-4 && after < 1e-9,
+            SelfTestHost.Check(Math.Abs(before - 0.501840) < 1e-4 && after < 1e-9,
                 "R646/MM-06: the drifted tone is removed, not approximately "
                     + "removed - the nameplate projection used to leave 5.9 mV",
                 "0.501840 V in, " + after.ToString("E3") + " V out");
@@ -185,7 +185,7 @@ namespace Enf.OcsFFT.Core
                     + 0.5 * Math.Sin(2.0 * Math.PI * 50.0 * t);
             }
             double exact = IeeePulseMetrics.EstimateMainsHz(mains, FsMains, 50.0);
-            SelfTest.Check(exact == 50.0,
+            SelfTestHost.Check(exact == 50.0,
                 "R646/MM-06 CONTROL: a record that really is at the nameplate "
                     + "frequency is left exactly where it was",
                 "estimate " + exact.ToString("F6") + " Hz, bit-identical to 50.0");

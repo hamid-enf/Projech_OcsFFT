@@ -33,7 +33,7 @@ namespace Enf.OcsFFT.Core
 
         public static void Run()
         {
-            SelfTest.Section("Numeric boundary guards (R548)");
+            SelfTestHost.Section("Numeric boundary guards (R548)");
 
             bool accepted = true;
             try
@@ -43,22 +43,22 @@ namespace Enf.OcsFFT.Core
                 NumericGuard.PositiveFinite(double.Epsilon, "fs");
             }
             catch (Exception) { accepted = false; }
-            SelfTest.Check(accepted,
+            SelfTestHost.Check(accepted,
                 "R548: a positive finite rate passes, down to the smallest double",
                 "10000, 1e-9 and double.Epsilon accepted");
 
-            SelfTest.Check(Refused(() => NumericGuard.PositiveFinite(0.0, "fs"), "fs"),
+            SelfTestHost.Check(Refused(() => NumericGuard.PositiveFinite(0.0, "fs"), "fs"),
                 "R548: a rate of exactly zero is not a rate", "0 -> ArgumentOutOfRangeException(fs)");
-            SelfTest.Check(Refused(() => NumericGuard.PositiveFinite(-1.0, "fs"), "fs"),
+            SelfTestHost.Check(Refused(() => NumericGuard.PositiveFinite(-1.0, "fs"), "fs"),
                 "R548: a negative rate is refused", "-1 -> fs");
-            SelfTest.Check(Refused(() => NumericGuard.PositiveFinite(double.NaN, "fs"), "fs"),
+            SelfTestHost.Check(Refused(() => NumericGuard.PositiveFinite(double.NaN, "fs"), "fs"),
                 "R548: NaN is refused (NaN <= 0 is false, so the old guard let it through)", "NaN -> fs");
-            SelfTest.Check(Refused(() => NumericGuard.PositiveFinite(double.PositiveInfinity, "fs"), "fs"),
+            SelfTestHost.Check(Refused(() => NumericGuard.PositiveFinite(double.PositiveInfinity, "fs"), "fs"),
                 "R548: +Infinity is refused", "+Inf -> fs");
-            SelfTest.Check(Refused(() => NumericGuard.PositiveFinite(double.NegativeInfinity, "fs"), "fs"),
+            SelfTestHost.Check(Refused(() => NumericGuard.PositiveFinite(double.NegativeInfinity, "fs"), "fs"),
                 "R548: -Infinity is refused", "-Inf -> fs");
 
-            SelfTest.Check(Message("my own wording"),
+            SelfTestHost.Check(Message("my own wording"),
                 "R548: a site keeps its own wording in the message",
                 "the custom text survives inside the exception");
 
@@ -69,14 +69,14 @@ namespace Enf.OcsFFT.Core
                 NumericGuard.NonNegativeFinite(5.0, "foldHz");
             }
             catch (Exception) { nonNegative = false; }
-            SelfTest.Check(nonNegative,
+            SelfTestHost.Check(nonNegative,
                 "R548: zero is legal in the non-negative family", "0 and 5 accepted");
 
-            SelfTest.Check(Refused(() => NumericGuard.NonNegativeFinite(-0.0001, "foldHz"), "foldHz"),
+            SelfTestHost.Check(Refused(() => NumericGuard.NonNegativeFinite(-0.0001, "foldHz"), "foldHz"),
                 "R548: the non-negative family still refuses a negative", "-0.0001 -> foldHz");
-            SelfTest.Check(Refused(() => NumericGuard.NonNegativeFinite(double.NaN, "foldHz"), "foldHz"),
+            SelfTestHost.Check(Refused(() => NumericGuard.NonNegativeFinite(double.NaN, "foldHz"), "foldHz"),
                 "R548: the non-negative family still refuses NaN", "NaN -> foldHz");
-            SelfTest.Check(Refused(() => NumericGuard.NonNegativeFinite(double.PositiveInfinity, "foldHz"), "foldHz"),
+            SelfTestHost.Check(Refused(() => NumericGuard.NonNegativeFinite(double.PositiveInfinity, "foldHz"), "foldHz"),
                 "R548: the non-negative family still refuses +Infinity", "+Inf -> foldHz");
         }
     }

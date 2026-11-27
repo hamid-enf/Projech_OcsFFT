@@ -1,5 +1,5 @@
 ﻿// =====================================================================
-// ENF OcsFFT — Core / SelfTest / SeamRunsTests.cs
+// ENF OcsFFT — Core / SelfTestHost / SeamRunsTests.cs
 // ---------------------------------------------------------------------------
 // R651 — A-PC-09, the half R646 left open.
 //
@@ -39,7 +39,7 @@ namespace Enf.OcsFFT.Core
     {
         public static void Run()
         {
-            SelfTest.Section("Runs that crossed a capture gap (R651/A-PC-09)");
+            SelfTestHost.Section("Runs that crossed a capture gap (R651/A-PC-09)");
 
             const double Fs = 1000000.0;        // 1 sample per microsecond
 
@@ -50,20 +50,20 @@ namespace Enf.OcsFFT.Core
             capture.SegmentOffset = 0;
 
             int[] seams = SeamRuns.SeamsOf(capture);
-            SelfTest.Check(
+            SelfTestHost.Check(
                 seams.Length == 1 && seams[0] == 560,
                 "R651/A-PC-09: the seam positions come from the same law the "
                 + "other twelve decoders use — one discontinuity, at sample 560");
 
             // --- the primitive -------------------------------------------
-            SelfTest.Check(
+            SelfTestHost.Check(
                 SeamRuns.SegmentEndAfter(seams, 0, 1120) == 560
                 && SeamRuns.SegmentEndAfter(seams, 559, 1120) == 560
                 && SeamRuns.SegmentEndAfter(seams, 560, 1120) == 1120,
                 "R651/A-PC-09: a run starting before the seam is capped at it, "
                 + "and a run starting at it runs to the end of the capture");
 
-            SelfTest.Check(
+            SelfTestHost.Check(
                 SeamRuns.EndsAtSeam(seams, 560, 1120)
                 && !SeamRuns.EndsAtSeam(seams, 559, 1120)
                 && !SeamRuns.EndsAtSeam(seams, 1120, 1120),
@@ -74,7 +74,7 @@ namespace Enf.OcsFFT.Core
             // --- no seam, no change --------------------------------------
             var contiguous = new LogicCapture(new uint[1120], Fs, 1);
             int[] none = SeamRuns.SeamsOf(contiguous);
-            SelfTest.Check(
+            SelfTestHost.Check(
                 SeamRuns.SegmentEndAfter(none, 0, 1120) == 1120
                 && !SeamRuns.EndsAtSeam(none, 560, 1120),
                 "R651/A-PC-09: on a capture with no discontinuity the "
@@ -83,7 +83,7 @@ namespace Enf.OcsFFT.Core
                 + "they did before this round");
 
             // --- the degenerate inputs the four will hand it -------------
-            SelfTest.Check(
+            SelfTestHost.Check(
                 SeamRuns.SegmentEndAfter(new int[0], 0, 0) == 0
                 && !SeamRuns.EndsAtSeam(new int[0], 0, 0)
                 && SeamRuns.SegmentEndAfter(null, 5, 10) == 10
@@ -95,7 +95,7 @@ namespace Enf.OcsFFT.Core
             // --- the fusion the cure prevents, in numbers ----------------
             // Two 560 us bursts either side of the seam. Capped, each run
             // is 560 samples; uncapped they are one run of 1120.
-            SelfTest.Check(
+            SelfTestHost.Check(
                 SeamRuns.SegmentEndAfter(seams, 0, 1120) - 0 == 560
                 && 1120 - SeamRuns.SegmentEndAfter(seams, 0, 1120) == 560,
                 "R651/A-PC-09: the capture that used to yield ONE fused run of "

@@ -1,5 +1,5 @@
 ﻿// =====================================================================
-// ENF OcsFFT — Core / SelfTest / LockQualityTests.cs
+// ENF OcsFFT — Core / SelfTestHost / LockQualityTests.cs
 // ---------------------------------------------------------------------------
 // R648 — MS-07 (the lock that never said it had found nothing).
 //
@@ -96,13 +96,13 @@ namespace Enf.OcsFFT.Core
             double fTone4 = MsoSignalPeeler.LockToneFrequencyHz(
                 Tone(4, fs, 100.0e3, 1.0, 0.0), fs, fLo, fHi, out qTone4);
 
-            SelfTest.Check(
+            SelfTestHost.Check(
                 Math.Abs(fSilence - mid) < 1e-6 && Math.Abs(fTone4 - mid) < 1e-6,
                 "R648/MS-07: four samples of silence and four samples of a tone "
                 + "both still return the band midpoint ("
                 + mid.ToString("0", CultureInfo.InvariantCulture) + " Hz) — the "
                 + "frequency carries no information about the input");
-            SelfTest.Check(
+            SelfTestHost.Check(
                 !qSilence.Measured && !qTone4.Measured
                 && qSilence.Reason != null && qTone4.Reason != null
                 && double.IsNaN(qSilence.ProminenceDb),
@@ -121,7 +121,7 @@ namespace Enf.OcsFFT.Core
                 Harmonics = 1
             };
             MsoPeelerResult shortRes = MsoSignalPeeler.Process(new double[4], null, shortReq);
-            SelfTest.Check(
+            SelfTestHost.Check(
                 shortRes.TelemetrySummary != null
                 && shortRes.TelemetrySummary.StartsWith("Unavailable:", StringComparison.Ordinal)
                 && double.IsNaN(shortRes.LockedFrequencyHz),
@@ -142,7 +142,7 @@ namespace Enf.OcsFFT.Core
                 if (f < noiseSpreadLo) noiseSpreadLo = f;
                 if (f > noiseSpreadHi) noiseSpreadHi = f;
             }
-            SelfTest.Check(
+            SelfTestHost.Check(
                 noiseSpreadHi - noiseSpreadLo > 0.5 * (fHi - fLo),
                 "R648/MS-07: with no tone present the lock still answers, and the "
                 + "answers scatter over more than half the search band ("
@@ -153,7 +153,7 @@ namespace Enf.OcsFFT.Core
             LockQuality qClean;
             double fClean = MsoSignalPeeler.LockToneFrequencyHz(
                 Tone(n, fs, 97.3e3, 1.0, 0.4), fs, fLo, fHi, out qClean);
-            SelfTest.Check(
+            SelfTestHost.Check(
                 Math.Abs(fClean - 97.3e3) < 1.0 && qClean.Measured
                 && qClean.ProminenceDb > 60.0 && worstNoiseQ < 20.0,
                 "R648/MS-07: the prominence the lock now reports separates them by "
@@ -164,7 +164,7 @@ namespace Enf.OcsFFT.Core
                 + worstNoiseQ.ToString("0.0", CultureInfo.InvariantCulture) + " dB");
 
             // ---- L4: the floor sits between the two populations -------
-            SelfTest.Check(
+            SelfTestHost.Check(
                 worstNoiseQ < LockQuality.FloorDb && qClean.AboveFloor,
                 "R648/MS-07: the floor of "
                 + LockQuality.FloorDb.ToString("0", CultureInfo.InvariantCulture)
@@ -175,7 +175,7 @@ namespace Enf.OcsFFT.Core
             LockQuality weak = LockQuality.From(9.3);
             LockQuality strong = LockQuality.From(65.8);
             LockQuality absent = LockQuality.NotMeasured("the record is shorter than 8 samples");
-            SelfTest.Check(
+            SelfTestHost.Check(
                 weak.Describe().IndexOf("NOT FOUND", StringComparison.Ordinal) >= 0
                 && weak.Describe().IndexOf("9.3", StringComparison.Ordinal) >= 0
                 && strong.Describe().IndexOf("NOT FOUND", StringComparison.Ordinal) < 0
@@ -189,7 +189,7 @@ namespace Enf.OcsFFT.Core
             for (int i = 0; i < n; i++) dc[i] = 2.5;
             LockQuality qDc;
             MsoSignalPeeler.LockToneFrequencyHz(dc, fs, fLo, fHi, out qDc);
-            SelfTest.Check(
+            SelfTestHost.Check(
                 !qDc.AboveFloor,
                 "R648/MS-07: a record with no AC content at all still produces a "
                 + "frequency, but it no longer produces a confident one");
@@ -205,7 +205,7 @@ namespace Enf.OcsFFT.Core
                 LockQuality q;
                 double withQ = MsoSignalPeeler.LockToneFrequencyHz(sig, fs, fLo, fHi, out q);
                 double without = MsoSignalPeeler.LockToneFrequencyHz(sig, fs, fLo, fHi);
-                SelfTest.Check(
+                SelfTestHost.Check(
                     withQ == without,
                     "R648/MS-07: reporting the quality does not perturb the answer at "
                     + (hz / 1000.0).ToString("0", CultureInfo.InvariantCulture)
@@ -224,7 +224,7 @@ namespace Enf.OcsFFT.Core
                 Harmonics = 1
             };
             MsoPeelerResult nanRes = MsoSignalPeeler.Process(new double[n], null, nanReq);
-            SelfTest.Check(
+            SelfTestHost.Check(
                 nanRes.TelemetrySummary != null
                 && nanRes.TelemetrySummary.StartsWith("Unavailable:", StringComparison.Ordinal),
                 "R648/MS-07 CONTROL (pre-existing, not claimed by this round): "

@@ -1,5 +1,5 @@
 // =====================================================================
-// ENF OcsFFT — Core / SelfTest / SelfTest.cs
+// ENF OcsFFT — Core / SelfTestHost / SelfTestHost.cs
 // ---------------------------------------------------------------------------
 // The in-app self-test runner. The core test suite lives inside the Core
 // library so the application itself can run it (Tools -> Run self-test):
@@ -42,7 +42,7 @@ namespace Enf.OcsFFT.Core
         }
     }
 
-    public static class SelfTest
+    public static class SelfTestHost
     {
         private static Action<string> _log;
         private static int _passed;
@@ -378,8 +378,8 @@ namespace Enf.OcsFFT.Core
 #if NET10_0_OR_GREATER
             RunCase("The script host - C# scripting over SCPI (E3.7)", delegate
             {
-                SelfTest.Section("The script host - C# scripting over SCPI (E3.7)");
-                SelfTest.Check(true, "SKIPPED on net10.0 - the in-box CodeDom compiler does not exist on .NET; the Script Lab feature-flags off in migration stage A (docs/MIGRATION_NET10.md)");
+                SelfTestHost.Section("The script host - C# scripting over SCPI (E3.7)");
+                SelfTestHost.Check(true, "SKIPPED on net10.0 - the in-box CodeDom compiler does not exist on .NET; the Script Lab feature-flags off in migration stage A (docs/MIGRATION_NET10.md)");
             });
 #else
             RunCase("The script host - C# scripting over SCPI (E3.7)", ScriptHostTests.Run);
@@ -754,35 +754,35 @@ namespace Enf.OcsFFT.Core
     {
         public static void Run()
         {
-            string filter = SelfTest.SectionFilterSnapshot();
-            List<string> seen = SelfTest.SectionsSeenSnapshot();
-            Dictionary<string, int> perSection = SelfTest.CasesPerSectionSnapshot();
+            string filter = SelfTestHost.SectionFilterSnapshot();
+            List<string> seen = SelfTestHost.SectionsSeenSnapshot();
+            Dictionary<string, int> perSection = SelfTestHost.CasesPerSectionSnapshot();
 
             if (filter == null)
             {
                 // MASTER run: the seen sequence must equal the canonical
                 // array exactly, and every section carries cases.
-                bool order = seen.Count == SelfTest.Sections.Length;
+                bool order = seen.Count == SelfTestHost.Sections.Length;
                 if (order)
                 {
                     for (int i = 0; i < seen.Count; i++)
                     {
-                        if (seen[i] != SelfTest.Sections[i]) { order = false; break; }
+                        if (seen[i] != SelfTestHost.Sections[i]) { order = false; break; }
                     }
                 }
-                SelfTest.Check(order,
+                SelfTestHost.Check(order,
                     "the run's section sequence equals the canonical Sections array");
 
-                bool populated = perSection.Count == SelfTest.Sections.Length;
-                for (int i = 0; populated && i < SelfTest.Sections.Length; i++)
+                bool populated = perSection.Count == SelfTestHost.Sections.Length;
+                for (int i = 0; populated && i < SelfTestHost.Sections.Length; i++)
                 {
                     int count;
-                    if (!perSection.TryGetValue(SelfTest.Sections[i], out count) || count < 1)
+                    if (!perSection.TryGetValue(SelfTestHost.Sections[i], out count) || count < 1)
                     {
                         populated = false;
                     }
                 }
-                SelfTest.Check(populated,
+                SelfTestHost.Check(populated,
                     "every workbench section carries at least one case");
             }
             else
@@ -790,12 +790,12 @@ namespace Enf.OcsFFT.Core
                 // TARGETED run: exactly the active section registered, and
                 // it carries at least one case (this very case included).
                 bool focused = seen.Count == 1 && seen[0] == filter;
-                SelfTest.Check(focused,
+                SelfTestHost.Check(focused,
                     "the targeted run registered exactly the section '" + filter + "'");
 
                 int count;
                 bool populated = perSection.TryGetValue(filter, out count) && count >= 1;
-                SelfTest.Check(populated,
+                SelfTestHost.Check(populated,
                     "the targeted section '" + filter + "' carried at least one case");
             }
         }

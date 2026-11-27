@@ -1,5 +1,5 @@
 ﻿// =====================================================================
-// ENF OcsFFT — Core / SelfTest / FmQualityTests.cs
+// ENF OcsFFT — Core / SelfTestHost / FmQualityTests.cs
 // ---------------------------------------------------------------------------
 // R650 — MS-07, the last of the three locks: the FM discriminator.
 //
@@ -124,7 +124,7 @@ namespace Enf.OcsFFT.Core
             // ---- L1: a carrier that is really there -----------------
             MsoPeelerResult rc = Demod(FmSignal(n, fs, fc, dev, mod, 1.0), fs, fc, bw);
             double errClean = Math.Abs(rc.LockedFrequencyHz - fc);
-            SelfTest.Check(
+            SelfTestHost.Check(
                 errClean < 0.02 * dev && rc.LockQualityDb > 20.0
                 && rc.TelemetrySummary.IndexOf("NOT MEASURED", StringComparison.Ordinal) < 0,
                 "R650/MS-07: a real FM carrier is recovered to "
@@ -147,7 +147,7 @@ namespace Enf.OcsFFT.Core
                 if (d > worstDist) worstDist = d;
                 if (rn.LockQualityDb >= LockQuality.EnvelopeFloorDb) aboveFloor++;
             }
-            SelfTest.Check(
+            SelfTestHost.Check(
                 worstDist < 0.03 * fc && aboveFloor == 0 && worstQ < LockQuality.EnvelopeFloorDb,
                 "R650/MS-07: on 24 records containing NO carrier the discriminator "
                 + "still prints one, and prints it within "
@@ -159,14 +159,14 @@ namespace Enf.OcsFFT.Core
 
             // ---- L3: the verdict reaches the printed sentence --------
             MsoPeelerResult rt = Demod(Noise(n, 5, 1.0), fs, fc, bw);
-            SelfTest.Check(
+            SelfTestHost.Check(
                 rt.TelemetrySummary.IndexOf("FM Discriminator", StringComparison.Ordinal) >= 0
                 && rt.TelemetrySummary.IndexOf("treat as NOT FOUND", StringComparison.Ordinal) >= 0,
                 "R650/MS-07: the weak verdict travels in the same sentence as the "
                 + "frequency it qualifies, where the operator cannot miss it");
 
             // ---- L4: the floors are not shared -----------------------
-            SelfTest.Check(
+            SelfTestHost.Check(
                 Math.Abs(LockQuality.EnvelopeFloorDb - 12.0) < 1e-12
                 && LockQuality.EnvelopeFloorDb != LockQuality.ScanFloorDb
                 && LockQuality.EnvelopeFloorDb != LockQuality.FloorDb,
@@ -181,7 +181,7 @@ namespace Enf.OcsFFT.Core
             double scale = Math.Pow(10.0, -10.0 / 20.0);
             for (int i = 0; i < n; i++) mix[i] = sig[i] + scale * nse[i];
             MsoPeelerResult r10 = Demod(mix, fs, fc, bw);
-            SelfTest.Check(
+            SelfTestHost.Check(
                 Math.Abs(r10.LockedFrequencyHz - fc) < 0.02 * dev
                 && r10.LockQualityDb > LockQuality.EnvelopeFloorDb,
                 "R650/MS-07: at 10 dB SNR the carrier is still recovered to "
@@ -191,7 +191,7 @@ namespace Enf.OcsFFT.Core
                 + " dB — the floor screens absence, it does not reject honest work");
 
             // ---- L6: CONTROL — R648/R649's work, not this round's ----
-            SelfTest.Check(
+            SelfTestHost.Check(
                 Math.Abs(LockQuality.FloorDb - 14.0) < 1e-12
                 && Math.Abs(LockQuality.ScanFloorDb - 15.0) < 1e-12,
                 "R650/MS-07 CONTROL (pre-existing, not claimed here): the Welch-band "

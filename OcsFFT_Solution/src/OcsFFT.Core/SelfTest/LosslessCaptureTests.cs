@@ -39,7 +39,7 @@ namespace Enf.OcsFFT.Core
     {
         public static void Run()
         {
-            SelfTest.Section("Lossless capture (R742)");
+            SelfTestHost.Section("Lossless capture (R742)");
 
             EverythingSurvives();
             BlockBoundaries();
@@ -84,13 +84,13 @@ namespace Enf.OcsFFT.Core
             {
                 if (back[i] != data[i]) identical = false;
             }
-            SelfTest.Check(identical,
+            SelfTestHost.Check(identical,
                 "every sample of a " + total + "-sample ramp comes back, in order, bit-identical");
 
             LosslessCaptureReport r = store.Report();
-            SelfTest.Check(r.Offered == total && r.Retained == total && r.RefusedForBudget == 0,
+            SelfTestHost.Check(r.Offered == total && r.Retained == total && r.RefusedForBudget == 0,
                 "offered == retained == " + total + " and nothing was refused");
-            SelfTest.Check(r.Lossless,
+            SelfTestHost.Check(r.Lossless,
                 "the store reports itself lossless when it kept everything");
         }
 
@@ -123,10 +123,10 @@ namespace Enf.OcsFFT.Core
                 if (i > 0) shape.Append(", ");
                 shape.Append(counts[i].ToString(CultureInfo.InvariantCulture));
             }
-            SelfTest.Check(allGood,
+            SelfTestHost.Check(allGood,
                 "appends that straddle block edges (" + shape + ") reassemble into one continuous ramp");
 
-            SelfTest.Check(block == 8192 && block * 8 < 85000,
+            SelfTestHost.Check(block == 8192 && block * 8 < 85000,
                 "the block stays under the 85 000-byte large-object threshold (8192 doubles = 65 536 bytes)");
         }
 
@@ -145,24 +145,24 @@ namespace Enf.OcsFFT.Core
             // The expected split is recomputed here, not pasted.
             long expectedRefused = offered - budgetSamples;
 
-            SelfTest.Check(r.Offered == offered,
+            SelfTestHost.Check(r.Offered == offered,
                 "all " + offered + " samples are counted as OFFERED, including the refused ones");
-            SelfTest.Check(r.RefusedForBudget == expectedRefused,
+            SelfTestHost.Check(r.RefusedForBudget == expectedRefused,
                 "exactly " + expectedRefused + " samples are reported refused (offered - budget)");
-            SelfTest.Check(r.Retained + r.RefusedForBudget == r.Offered,
+            SelfTestHost.Check(r.Retained + r.RefusedForBudget == r.Offered,
                 "retained + refused == offered: no sample is unaccounted for");
-            SelfTest.Check(!r.Lossless,
+            SelfTestHost.Check(!r.Lossless,
                 "with no disk leg a budget hit is NOT reported as lossless — the claim is honest");
-            SelfTest.Check(r.BudgetHit,
+            SelfTestHost.Check(r.BudgetHit,
                 "BudgetHit is true so the UI has one boolean to colour");
 
             double[] back = store.Snapshot();
-            SelfTest.Check(back.Length == budgetSamples,
+            SelfTestHost.Check(back.Length == budgetSamples,
                 "the snapshot holds exactly the budgeted count, not a partial block");
 
             bool prefixOk = true;
             for (int i = 0; i < back.Length; i++) if (back[i] != i) prefixOk = false;
-            SelfTest.Check(prefixOk,
+            SelfTestHost.Check(prefixOk,
                 "what WAS kept is the OLDEST samples, in order — a full budget refuses the tail, never the head");
         }
 
@@ -190,7 +190,7 @@ namespace Enf.OcsFFT.Core
             LosslessCaptureReport r = store.Report();
             bool ok = back.Length == total && r.Offered == total;
             for (int i = 0; ok && i < total; i++) if (back[i] != i) ok = false;
-            SelfTest.Check(ok,
+            SelfTestHost.Check(ok,
                 "feeding the same stream in irregular pieces neither duplicates nor loses a sample");
         }
 
@@ -220,12 +220,12 @@ namespace Enf.OcsFFT.Core
             for (int i = 0; i < samples.Length; i++) mean += samples[i];
             mean /= samples.Length;
 
-            SelfTest.Check(any && !gap,
+            SelfTestHost.Check(any && !gap,
                 "a column of finite samples reports extrema with no gap");
-            SelfTest.Check(max == 99.0,
+            SelfTestHost.Check(max == 99.0,
                 "the column's MAX is the upward spike (99), which a mean would have buried at "
                 + mean.ToString("0.0", CultureInfo.InvariantCulture));
-            SelfTest.Check(min == -50.0,
+            SelfTestHost.Check(min == -50.0,
                 "the column's MIN is the downward glitch (-50) -- a max-only detector would have missed it");
         }
 
@@ -237,22 +237,22 @@ namespace Enf.OcsFFT.Core
             bool gap;
             bool any = PixelEnvelope.TryExtrema(samples, 0, samples.Length - 1,
                 out min, out max, out gap);
-            SelfTest.Check(any && gap,
+            SelfTestHost.Check(any && gap,
                 "a column containing a NaN still reports its finite extrema BUT flags the gap, "
                 + "so the renderer lifts the pen instead of drawing across a missing code (R251c)");
 
             var allHoles = new double[] { double.NaN, double.PositiveInfinity, double.NegativeInfinity };
             double m2, x2;
             bool g2;
-            SelfTest.Check(!PixelEnvelope.TryExtrema(allHoles, 0, allHoles.Length - 1,
+            SelfTestHost.Check(!PixelEnvelope.TryExtrema(allHoles, 0, allHoles.Length - 1,
                     out m2, out x2, out g2),
                 "a column with no finite sample reports nothing to paint (rather than a fake 0)");
 
             double m3, x3;
             bool g3;
-            SelfTest.Check(!PixelEnvelope.TryExtrema(samples, 4, 2, out m3, out x3, out g3),
+            SelfTestHost.Check(!PixelEnvelope.TryExtrema(samples, 4, 2, out m3, out x3, out g3),
                 "an inverted range is refused");
-            SelfTest.Check(!PixelEnvelope.TryExtrema(null, 0, 0, out m3, out x3, out g3),
+            SelfTestHost.Check(!PixelEnvelope.TryExtrema(null, 0, 0, out m3, out x3, out g3),
                 "a missing array is refused rather than throwing on the render path");
         }
 
@@ -287,14 +287,14 @@ namespace Enf.OcsFFT.Core
                     .Append(columns.ToString(CultureInfo.InvariantCulture));
             }
 
-            SelfTest.Check(everySample,
+            SelfTestHost.Check(everySample,
                 "columns cover every visible sample exactly once (" + detail + ") -- "
                 + "no sample is skipped between two pixels, and none is counted twice");
-            SelfTest.Check(contiguous,
+            SelfTestHost.Check(contiguous,
                 "the columns tile the span with no gap and no overlap");
-            SelfTest.Check(PixelEnvelope.ColumnCount(17, 1000.0) == 17,
+            SelfTestHost.Check(PixelEnvelope.ColumnCount(17, 1000.0) == 17,
                 "fewer samples than pixels: every sample gets its own column (no reduction below 1:1)");
-            SelfTest.Check(PixelEnvelope.ColumnCount(0, 1000.0) == 0,
+            SelfTestHost.Check(PixelEnvelope.ColumnCount(0, 1000.0) == 0,
                 "nothing visible paints no columns");
         }
 
@@ -305,7 +305,7 @@ namespace Enf.OcsFFT.Core
             // 1 GiB at 3 MS/s, recomputed here rather than pasted.
             var oneGig = new LosslessCaptureStore(3e6, 1L << 30, null);
             double expectedSeconds = (1L << 30) / 8.0 / 3e6;
-            SelfTest.Check(Math.Abs(oneGig.RamSeconds - expectedSeconds) < 1e-9,
+            SelfTestHost.Check(Math.Abs(oneGig.RamSeconds - expectedSeconds) < 1e-9,
                 "RamSeconds at 3 MS/s for a 1 GiB budget is " + expectedSeconds.ToString("0.0")
                 + " s, computed from the budget and the rate");
 
@@ -313,15 +313,15 @@ namespace Enf.OcsFFT.Core
             var tiny = new LosslessCaptureStore(1e6, 8192 * 8L, null);
             tiny.Append(Ramp(20000), 20000);
             string summary = tiny.Summary();
-            SelfTest.Check(summary.IndexOf("REFUSED", StringComparison.Ordinal) >= 0,
+            SelfTestHost.Check(summary.IndexOf("REFUSED", StringComparison.Ordinal) >= 0,
                 "the one-line summary SHOUTS when a refusal happened: \"" + summary + "\"");
 
             var clean = new LosslessCaptureStore(1e6, 1L << 24, null);
             clean.Append(Ramp(1000), 1000);
-            SelfTest.Check(clean.Summary().IndexOf("REFUSED", StringComparison.Ordinal) < 0,
+            SelfTestHost.Check(clean.Summary().IndexOf("REFUSED", StringComparison.Ordinal) < 0,
                 "and stays quiet when nothing was refused");
 
-            SelfTest.Check(store.HasDiskLeg == false,
+            SelfTestHost.Check(store.HasDiskLeg == false,
                 "a store built without a path reports no disk leg rather than pretending");
         }
 
@@ -380,7 +380,7 @@ namespace Enf.OcsFFT.Core
                 // What replaces it is the fact that can be checked while the
                 // run is live: the store's own accounting is intact and it
                 // has not refused anything to a disk it has not reached yet.
-                SelfTest.Check(store.HasDiskLeg && store.Report().DiskRefused == 0,
+                SelfTestHost.Check(store.HasDiskLeg && store.Report().DiskRefused == 0,
                     "a store mid-run has a disk leg and has refused nothing to it");
 
                 // The file's honesty is pinned AFTER the close, where the
@@ -389,16 +389,16 @@ namespace Enf.OcsFFT.Core
                 store.CloseDiskLeg();
 
                 CaptureFileHeader closed = CaptureFileReader.TryReadHeader(path);
-                SelfTest.Check(closed != null && closed.CountIsKnown && closed.SampleCount == n,
+                SelfTestHost.Check(closed != null && closed.CountIsKnown && closed.SampleCount == n,
                     "closing the leg patches the count to " + n + " — a stopped capture is a complete one");
-                SelfTest.Check(CaptureFileReader.CountSamplesOnDisk(path, closed) == n,
+                SelfTestHost.Check(CaptureFileReader.CountSamplesOnDisk(path, closed) == n,
                     "the payload on disk matches the patched count after a close");
 
                 // The store survives the close: the Save buttons read it after
                 // Stop, and RAM data must not be dropped by closing a file.
-                SelfTest.Check(store.Report().Retained == n,
+                SelfTestHost.Check(store.Report().Retained == n,
                     "closing the disk leg does not discard the RAM leg — export after Stop still has the samples");
-                SelfTest.Check(store.Snapshot().Length == n,
+                SelfTestHost.Check(store.Snapshot().Length == n,
                     "the snapshot is still the full capture after the file was closed");
             }
             finally
@@ -442,7 +442,7 @@ namespace Enf.OcsFFT.Core
                 if (offered > 0) store.Append(new double[offered], offered);
 
                 LosslessCaptureReport r = store.Report();
-                SelfTest.Check(r.Offered == offered,
+                SelfTestHost.Check(r.Offered == offered,
                     names[k] + ": all " + offered + " arrived sample(s) reach the store's offered total"
                     + (neverExisted[k] > 0
                         ? " (the " + neverExisted[k] + " that never existed are not invented)"
@@ -461,7 +461,7 @@ namespace Enf.OcsFFT.Core
                 total += shapes[i];
             }
             LosslessCaptureReport all = mixed.Report();
-            SelfTest.Check(all.Offered == total && all.Retained == total && all.RefusedForBudget == 0,
+            SelfTestHost.Check(all.Offered == total && all.Retained == total && all.RefusedForBudget == 0,
                 "a run of mixed frame sizes (" + total + " samples) is offered, retained and refused "
                 + "in exact agreement -- no frame shape falls between two counters");
         }
@@ -489,12 +489,12 @@ namespace Enf.OcsFFT.Core
                 const int offered = 50000;
                 store.Append(Ramp(offered), offered);
                 LosslessCaptureReport r = store.Report();
-                SelfTest.Check(r.Retained + r.RefusedForBudget == r.Offered,
+                SelfTestHost.Check(r.Retained + r.RefusedForBudget == r.Offered,
                     "budget " + budgetSamples + ": retained + refused == offered ("
                     + r.Retained + " + " + r.RefusedForBudget + " == " + r.Offered + ")");
-                SelfTest.Check(r.DiskPending == 0 && r.OnDisk == 0,
+                SelfTestHost.Check(r.DiskPending == 0 && r.OnDisk == 0,
                     "budget " + budgetSamples + ": with no file, nothing is queued or written");
-                SelfTest.Check(r.Retained <= budgetSamples,
+                SelfTestHost.Check(r.Retained <= budgetSamples,
                     "budget " + budgetSamples + ": the RAM leg never exceeds its budget ("
                     + r.Retained + " <= " + budgetSamples + ")");
             }
@@ -505,9 +505,9 @@ namespace Enf.OcsFFT.Core
             var withFile = new LosslessCaptureStore(1e6, 1000L * 8, null);
             withFile.Append(Ramp(5000), 5000);
             LosslessCaptureReport f = withFile.Report();
-            SelfTest.Check(f.RefusedForBudget == 4000,
+            SelfTestHost.Check(f.RefusedForBudget == 4000,
                 "the RAM leg refuses the 4000 samples its budget cannot hold");
-            SelfTest.Check(f.DiskPending == 0,
+            SelfTestHost.Check(f.DiskPending == 0,
                 "with diskPath == null nothing is ever left pending, so no report can claim a write is in flight");
         }
 
@@ -531,41 +531,41 @@ namespace Enf.OcsFFT.Core
                 for (int i = 0; i < count; i++) streamed.Add(block[i]);
             });
 
-            SelfTest.Check(written == source.Length,
+            SelfTestHost.Check(written == source.Length,
                 "WriteAll reports every retained sample (" + written + " of " + source.Length + ")");
             bool same = streamed.Count == source.Length;
             for (int i = 0; i < streamed.Count && same; i++)
                 if (streamed[i] != source[i]) same = false;
-            SelfTest.Check(same,
+            SelfTestHost.Check(same,
                 "the streamed order is the acquisition order, across every block boundary");
 
             double[] snap = store.Snapshot();
             bool identical = snap.Length == streamed.Count;
             for (int i = 0; i < snap.Length && identical; i++)
                 if (snap[i] != streamed[i]) identical = false;
-            SelfTest.Check(identical,
+            SelfTestHost.Check(identical,
                 "WriteAll and Snapshot agree exactly — the streaming path is not a different capture");
 
             // --- Reset: counters and data both return to zero, and the store
             // is still usable afterwards (the next run reuses it).
             store.Reset();
             LosslessCaptureReport afterReset = store.Report();
-            SelfTest.Check(afterReset.Offered == 0 && afterReset.Retained == 0
+            SelfTestHost.Check(afterReset.Offered == 0 && afterReset.Retained == 0
                     && afterReset.RefusedForBudget == 0,
                 "Reset clears the RAM ledger completely");
-            SelfTest.Check(afterReset.RamBytes == 0,
+            SelfTestHost.Check(afterReset.RamBytes == 0,
                 "Reset releases the RAM accounting, so the next run starts from an empty budget");
-            SelfTest.Check(store.Snapshot().Length == 0,
+            SelfTestHost.Check(store.Snapshot().Length == 0,
                 "Reset drops the retained samples rather than leaving a stale snapshot");
 
             store.Append(Ramp(500), 500);
-            SelfTest.Check(store.Report().Retained == 500,
+            SelfTestHost.Check(store.Report().Retained == 500,
                 "the store records normally again after a Reset");
 
             // --- PendingDiskSamples on a store with no file: always zero.
             // The method exists for the report; with no disk leg it must not
             // invent work in flight.
-            SelfTest.Check(store.PendingDiskSamples() == 0,
+            SelfTestHost.Check(store.PendingDiskSamples() == 0,
                 "no disk leg means nothing is ever pending — the report cannot claim a write in flight");
         }
 
@@ -610,14 +610,14 @@ namespace Enf.OcsFFT.Core
                     for (int i = 0; i < visible; i++) if (cover[i] == 0) holes++;
                 }
             }
-            SelfTest.Check(cases > 0 && holes == 0,
+            SelfTestHost.Check(cases > 0 && holes == 0,
                 "every sample falls in exactly one column, across " + cases
                 + " length/width pairs (" + holes + " uncovered)");
 
             // The specific pair that used to lose the tail.
             int lastLo, lastHi;
             PixelEnvelope.BucketSpan(0, 200, 100, 99, out lastLo, out lastHi);
-            SelfTest.Check(lastHi == 200,
+            SelfTestHost.Check(lastHi == 200,
                 "the last column reaches the last sample (201 samples, 100 columns -> ends at "
                 + lastHi + ", expected 200)");
 
@@ -626,10 +626,10 @@ namespace Enf.OcsFFT.Core
             // 50 paintings of the same sample.
             int sLo, sHi;
             PixelEnvelope.BucketSpan(0, 1, 100, 0, out sLo, out sHi);
-            SelfTest.Check(sLo == 0 && sHi == 0,
+            SelfTestHost.Check(sLo == 0 && sHi == 0,
                 "with more columns than samples, column 0 holds exactly sample 0");
             PixelEnvelope.BucketSpan(0, 1, 100, 50, out sLo, out sHi);
-            SelfTest.Check(sLo > sHi,
+            SelfTestHost.Check(sLo > sHi,
                 "columns beyond the sample count come back empty rather than repeating a sample");
         }
 
@@ -651,14 +651,14 @@ namespace Enf.OcsFFT.Core
             // report must not invent one.
             var noFile = new LosslessCaptureStore(1e6, 64L * 1024 * 1024, null);
             noFile.Append(Ramp(1000), 1000);
-            SelfTest.Check(noFile.Report().DiskRefused == 0,
+            SelfTestHost.Check(noFile.Report().DiskRefused == 0,
                 "a store with no disk leg refuses nothing to the disk");
 
             // Close on a store with no file is a no-op, not a corruption.
             noFile.CloseDiskLeg();
-            SelfTest.Check(noFile.Report().Retained == 1000,
+            SelfTestHost.Check(noFile.Report().Retained == 1000,
                 "closing a disk leg that never existed leaves the RAM capture intact");
-            SelfTest.Check(noFile.Report().Lossless,
+            SelfTestHost.Check(noFile.Report().Lossless,
                 "and the capture still reports lossless");
 
             // Reset must leave the store able to record again -- including
@@ -666,7 +666,7 @@ namespace Enf.OcsFFT.Core
             // every later block would be refused and nothing would say why.
             noFile.Reset();
             noFile.Append(Ramp(500), 500);
-            SelfTest.Check(noFile.Report().Retained == 500,
+            SelfTestHost.Check(noFile.Report().Retained == 500,
                 "after Reset the store records again, so a clearable flag is clearable");
 
             // Two closes in a row: the second must be as harmless as the
@@ -674,7 +674,7 @@ namespace Enf.OcsFFT.Core
             // same store again.
             noFile.CloseDiskLeg();
             noFile.CloseDiskLeg();
-            SelfTest.Check(noFile.Report().Retained == 500,
+            SelfTestHost.Check(noFile.Report().Retained == 500,
                 "closing twice is harmless -- retire and a settings change can both close");
         }
 
@@ -707,13 +707,13 @@ namespace Enf.OcsFFT.Core
                 store.CloseDiskLeg();
 
                 CaptureFileHeader h = CaptureFileReader.TryReadHeader(path);
-                SelfTest.Check(h != null && h.SampleRateHz == 3e6,
+                SelfTestHost.Check(h != null && h.SampleRateHz == 3e6,
                     "the file carries its rate: a reader does not have to guess 3 MS/s");
-                SelfTest.Check(h != null && h.SampleCount == n,
+                SelfTestHost.Check(h != null && h.SampleCount == n,
                     "the header's count was patched on close (" + n + " samples)");
 
                 long onDisk = CaptureFileReader.CountSamplesOnDisk(path, h);
-                SelfTest.Check(onDisk == n,
+                SelfTestHost.Check(onDisk == n,
                     "the payload length agrees with the header (" + onDisk + " of " + n + ")");
 
                 var back = new System.Collections.Generic.List<double>();
@@ -724,7 +724,7 @@ namespace Enf.OcsFFT.Core
                         for (int i = 0; i < count; i++) back.Add(block[i]);
                     }, out rate);
 
-                SelfTest.Check(got == n && back.Count == n && rate == 3e6,
+                SelfTestHost.Check(got == n && back.Count == n && rate == 3e6,
                     "reading returns every sample and the recorded rate");
 
                 bool same = back.Count == n;
@@ -742,7 +742,7 @@ namespace Enf.OcsFFT.Core
                         firstBad = i;
                     }
                 }
-                SelfTest.Check(same,
+                SelfTestHost.Check(same,
                     "every sample survives the trip BIT-EXACT, including NaN, +/-Inf, "
                     + "a denormal, -0.0 and the extremes"
                     + (firstBad >= 0 ? " (first difference at " + firstBad + ")" : ""));
@@ -767,16 +767,16 @@ namespace Enf.OcsFFT.Core
                 store.CloseDiskLeg();
 
                 CaptureFileHeader h = CaptureFileReader.TryReadHeader(path);
-                SelfTest.Check(h != null
+                SelfTestHost.Check(h != null
                         && h.Version == CaptureFileHeader.CurrentVersion
                         && h.Channels == 1
                         && h.SampleBytes == 8,
                     "the header states its version, one channel and 8 bytes per sample");
-                SelfTest.Check(h != null && h.BudgetBytes == budget,
+                SelfTestHost.Check(h != null && h.BudgetBytes == budget,
                     "the header records the budget the store ran with, for a reader comparing runs");
-                SelfTest.Check(h != null && h.CountIsKnown && h.SampleCount == 500,
+                SelfTestHost.Check(h != null && h.CountIsKnown && h.SampleCount == 500,
                     "a cleanly closed file has a KNOWN count, so a reader never scans to find the end");
-                SelfTest.Check(h != null && h.Describe().IndexOf("10", StringComparison.Ordinal) >= 0,
+                SelfTestHost.Check(h != null && h.Describe().IndexOf("10", StringComparison.Ordinal) >= 0,
                     "Describe() states the rate rather than returning a bare number");
 
                 // A file the writer never closed: the count must read as
@@ -787,9 +787,9 @@ namespace Enf.OcsFFT.Core
                 File.WriteAllBytes(path, raw);
 
                 CaptureFileHeader crashed = CaptureFileReader.TryReadHeader(path);
-                SelfTest.Check(crashed != null && !crashed.CountIsKnown,
+                SelfTestHost.Check(crashed != null && !crashed.CountIsKnown,
                     "an unclosed file reports an UNKNOWN count instead of trusting a stale one");
-                SelfTest.Check(CaptureFileReader.CountSamplesOnDisk(path, crashed) == 500,
+                SelfTestHost.Check(CaptureFileReader.CountSamplesOnDisk(path, crashed) == 500,
                     "with no trustworthy count the reader falls back to the file length (500 samples)");
             }
             finally
@@ -838,7 +838,7 @@ namespace Enf.OcsFFT.Core
                 }
 
                 CaptureFileHeader h = CaptureFileReader.TryReadHeader(path);
-                SelfTest.Check(h == null,
+                SelfTestHost.Check(h == null,
                     "a bare-samples file reports NO header rather than misreading its first samples");
 
                 var back = new System.Collections.Generic.List<double>();
@@ -849,12 +849,12 @@ namespace Enf.OcsFFT.Core
                         for (int i = 0; i < count; i++) back.Add(block[i]);
                     }, out rate);
 
-                SelfTest.Check(got == data.Length && rate == 0.0,
+                SelfTestHost.Check(got == data.Length && rate == 0.0,
                     "it still reads, and honestly reports rate 0 (unknown) so the caller picks the dial's");
                 bool same = back.Count == data.Length;
                 for (int i = 0; i < back.Count && same; i++)
                     if (back[i] != data[i]) same = false;
-                SelfTest.Check(same,
+                SelfTestHost.Check(same,
                     "the four bare samples come back in order and unchanged");
             }
             finally

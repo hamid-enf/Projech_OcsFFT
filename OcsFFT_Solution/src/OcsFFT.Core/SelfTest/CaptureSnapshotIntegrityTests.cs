@@ -67,69 +67,69 @@ namespace Enf.OcsFFT.Core
                 var expected = CaptureFile.ReadHeader(a);
                 var source = new SwitchingSource(first, second);
                 double[] view = CaptureFile.LoadRangeSnapshot(source.Open, 1, 99, null);
-                SelfTest.Check(source.Opens == 1 && source.Disposals == 1 && view.Length == 3
+                SelfTestHost.Check(source.Opens == 1 && source.Disposals == 1 && view.Length == 3
                     && view[0] == -2 && view[2] == -4,
                     "CAP-D46: range parses and reads one source, clamps the tail and disposes it");
                 source = new SwitchingSource(first, second);
                 view = CaptureFile.LoadRangeSnapshot(source.Open, 4, 9, null);
-                SelfTest.Check(source.Opens == 1 && source.Disposals == 1 && view.Length == 0,
+                SelfTestHost.Check(source.Opens == 1 && source.Disposals == 1 && view.Length == 0,
                     "CAP-D46: an empty tail still validates and closes the one opened source");
                 source = new SwitchingSource(first, second);
-                SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate { CaptureFile.LoadRangeSnapshot(source.Open, -1, 1, null); },
+                SelfTestHost.CheckThrows<ArgumentOutOfRangeException>(delegate { CaptureFile.LoadRangeSnapshot(source.Open, -1, 1, null); },
                     "CAP-D46: a negative start is refused before opening");
-                SelfTest.Check(source.Opens == 0, "CAP-D46: invalid range arguments did not invoke the opener");
+                SelfTestHost.Check(source.Opens == 0, "CAP-D46: invalid range arguments did not invoke the opener");
 
                 source = new SwitchingSource(first, second);
                 int stride;
                 view = CaptureFile.LoadDecimatedStridedSnapshot(source.Open, 2, null, out stride);
-                SelfTest.Check(source.Opens == 1 && source.Disposals == 1 && stride == 2 && view.Length == 2
+                SelfTestHost.Check(source.Opens == 1 && source.Disposals == 1 && stride == 2 && view.Length == 2
                     && view[0] == 1 && view[1] == 3,
                     "CAP-D47: sparse preview header and selected samples use one opened source");
                 source = new SwitchingSource(first, second);
                 view = CaptureFile.LoadDecimatedStridedSnapshot(source.Open, 20, null, out stride);
-                SelfTest.Check(source.Opens == 1 && source.Disposals == 1 && stride == 1 && view.Length == 4
+                SelfTestHost.Check(source.Opens == 1 && source.Disposals == 1 && stride == 1 && view.Length == 4
                     && view[0] == 1 && view[3] == -4,
                     "CAP-D47: stride-one preview does not reopen through the range helper");
                 string empty = Path.Combine(dir, "empty.enfcap");
                 Save(empty, 10, new double[0]);
                 source = new SwitchingSource(File.ReadAllBytes(empty), second);
                 view = CaptureFile.LoadDecimatedStridedSnapshot(source.Open, 1, null, out stride);
-                SelfTest.Check(source.Opens == 1 && source.Disposals == 1 && stride == 1 && view.Length == 0,
+                SelfTestHost.Check(source.Opens == 1 && source.Disposals == 1 && stride == 1 && view.Length == 0,
                     "CAP-D47: empty preview validates and closes its source");
 
                 source = new SwitchingSource(first, second);
                 long[] indices; CaptureFile.CaptureHeaderInfo actual;
                 view = CaptureFile.LoadDecimatedSnapshot(source.Open, 2, null, CancellationToken.None,
                     out stride, out indices, out actual);
-                SelfTest.Check(source.Opens == 1 && source.Disposals == 1 && actual.SampleRateHz == 10
+                SelfTestHost.Check(source.Opens == 1 && source.Disposals == 1 && actual.SampleRateHz == 10
                     && stride == 2 && view.Length == 2 && view[0] == -2 && view[1] == -4
                     && indices[0] == 1 && indices[1] == 3,
                     "CAP-D48: verified envelope, true indices and returned header share one source");
                 byte[] damaged = (byte[])first.Clone(); damaged[damaged.Length - 1] ^= 1;
                 source = new SwitchingSource(damaged, second);
-                SelfTest.CheckThrows<InvalidDataException>(delegate
+                SelfTestHost.CheckThrows<InvalidDataException>(delegate
                 {
                     CaptureFile.LoadDecimatedSnapshot(source.Open, 2, null, CancellationToken.None,
                         out stride, out indices, out actual);
                 }, "CAP-D48: a damaged payload remains rejected by the same-stream checksum");
-                SelfTest.Check(source.Opens == 1 && source.Disposals == 1,
+                SelfTestHost.Check(source.Opens == 1 && source.Disposals == 1,
                     "CAP-D48: a checksum failure closes its one stream");
                 source = new SwitchingSource(File.ReadAllBytes(empty), second);
                 view = CaptureFile.LoadDecimatedSnapshot(source.Open, 1, null, CancellationToken.None,
                     out stride, out indices, out actual);
-                SelfTest.Check(source.Opens == 1 && source.Disposals == 1 && stride == 1
+                SelfTestHost.Check(source.Opens == 1 && source.Disposals == 1 && stride == 1
                     && indices.Length == 0 && view.Length == 0 && actual.SampleCount == 0,
                     "CAP-D48: verified empty envelope still returns metadata and closes its stream");
 
                 using (var cancelled = new CancellationTokenSource())
                 {
                     cancelled.Cancel(); source = new SwitchingSource(first, second);
-                    SelfTest.CheckThrows<OperationCanceledException>(delegate
+                    SelfTestHost.CheckThrows<OperationCanceledException>(delegate
                     {
                         CaptureFile.LoadDecimatedSnapshot(source.Open, 2, null, cancelled.Token,
                             out stride, out indices, out actual);
                     }, "CAP-D49: pre-cancelled envelope refuses to start");
-                    SelfTest.Check(source.Opens == 0, "CAP-D49: a pre-cancelled envelope never opens the source");
+                    SelfTestHost.Check(source.Opens == 0, "CAP-D49: a pre-cancelled envelope never opens the source");
                 }
                 string large = Path.Combine(dir, "many.enfcap");
                 var many = new double[10000]; for (int i = 0; i < many.Length; i++) many[i] = i;
@@ -140,39 +140,39 @@ namespace Enf.OcsFFT.Core
                 {
                     int disposed = 0;
                     var fragment = new TrackedStream(manyBytes, delegate { disposed++; }, cancel, payloadOffset, 7);
-                    SelfTest.CheckThrows<OperationCanceledException>(delegate
+                    SelfTestHost.CheckThrows<OperationCanceledException>(delegate
                     {
                         CaptureFile.LoadDecimatedSnapshot(delegate { return fragment; }, 2, null, cancel.Token,
                             out stride, out indices, out actual);
                     }, "CAP-D49: cancellation interrupts a fragmented payload read before completion");
-                    SelfTest.Check(fragment.PayloadReads == 1 && disposed == 1,
+                    SelfTestHost.Check(fragment.PayloadReads == 1 && disposed == 1,
                         "CAP-D49: cancelled read closes the source without another payload read");
                 }
 
-                SelfTest.CheckThrows<InvalidDataException>(delegate { CaptureFile.LoadRangeChecked(b, 0, 2, expected); },
+                SelfTestHost.CheckThrows<InvalidDataException>(delegate { CaptureFile.LoadRangeChecked(b, 0, 2, expected); },
                     "CAP-D50: checked range refuses an observably different header");
-                SelfTest.CheckThrows<InvalidDataException>(delegate { CaptureFile.LoadDecimatedStridedChecked(b, 2, expected, out stride); },
+                SelfTestHost.CheckThrows<InvalidDataException>(delegate { CaptureFile.LoadDecimatedStridedChecked(b, 2, expected, out stride); },
                     "CAP-D50: checked preview refuses an observably different header");
-                SelfTest.CheckThrows<InvalidDataException>(delegate
+                SelfTestHost.CheckThrows<InvalidDataException>(delegate
                 {
                     CaptureFile.LoadDecimatedChecked(b, 2, expected, CancellationToken.None, out stride, out indices, out actual);
                 }, "CAP-D50: checked envelope refuses a changed header before its payload walk");
-                SelfTest.CheckThrows<ArgumentNullException>(delegate { CaptureFile.LoadRangeChecked(a, 0, 2, null); },
+                SelfTestHost.CheckThrows<ArgumentNullException>(delegate { CaptureFile.LoadRangeChecked(a, 0, 2, null); },
                     "CAP-D50: checked calls cannot silently omit their expected header");
                 File.WriteAllBytes(b, first);
                 view = CaptureFile.LoadRangeChecked(b, 0, 2, expected);
-                SelfTest.Check(view.Length == 2 && view[0] == 1,
+                SelfTestHost.Check(view.Length == 2 && view[0] == 1,
                     "CAP-D50: an identical header and length permit an unchanged copied file");
                 using (var tail = new FileStream(b, FileMode.Append, FileAccess.Write)) tail.WriteByte(42);
-                SelfTest.CheckThrows<InvalidDataException>(delegate { CaptureFile.LoadRangeChecked(b, 0, 2, expected); },
+                SelfTestHost.CheckThrows<InvalidDataException>(delegate { CaptureFile.LoadRangeChecked(b, 0, 2, expected); },
                     "CAP-D50: a changed file length also invalidates the earlier observation");
                 File.WriteAllBytes(b, first);
                 using (var edit = new FileStream(b, FileMode.Open, FileAccess.Write))
                 { edit.Position = expected.PayloadOffset; edit.WriteByte(1); }
                 view = CaptureFile.LoadRangeChecked(b, 0, 1, expected);
-                SelfTest.Check(view.Length == 1 && view[0] != 1,
+                SelfTestHost.Check(view.Length == 1 && view[0] != 1,
                     "CAP-D50: an unverified same-header payload edit is explicitly NOT detected");
-                SelfTest.CheckThrows<InvalidDataException>(delegate
+                SelfTestHost.CheckThrows<InvalidDataException>(delegate
                 {
                     CaptureFile.LoadDecimatedChecked(b, 2, expected, CancellationToken.None, out stride, out indices, out actual);
                 }, "CAP-D50: the verified envelope still catches this particular payload edit");
@@ -182,19 +182,19 @@ namespace Enf.OcsFFT.Core
                 File.WriteAllBytes(b, first);
                 using (var malformed = new FileStream(b, FileMode.Open, FileAccess.Write))
                 { malformed.Position = CaptureFile.Magic.Length + 4; malformed.WriteByte((byte)'!'); }
-                SelfTest.CheckThrows<InvalidDataException>(delegate { CaptureFile.LoadRangeChecked(b, 0, 1, expected); },
+                SelfTestHost.CheckThrows<InvalidDataException>(delegate { CaptureFile.LoadRangeChecked(b, 0, 1, expected); },
                     "CAP-D50: malformed replacement JSON is reported as invalid capture data in a checked read");
-                SelfTest.CheckThrows<InvalidDataException>(delegate { CaptureFile.Load(b); },
+                SelfTestHost.CheckThrows<InvalidDataException>(delegate { CaptureFile.Load(b); },
                     "CAP-D50: malformed JSON is reported as invalid capture data in a full read");
 
                 source = new SwitchingSource(first, second);
                 var reader = CaptureFile.OpenRangeReaderSnapshot(source.Open, expected);
                 double[] one = reader.ReadRange(0, 2), two = reader.ReadRange(2, 2);
-                SelfTest.Check(source.Opens == 1 && source.Disposals == 0 && one[0] == 1 && two[1] == -4,
+                SelfTestHost.Check(source.Opens == 1 && source.Disposals == 0 && one[0] == 1 && two[1] == -4,
                     "CAP-D53: multiple scan chunks share the same open and original header");
                 reader.Dispose(); reader.Dispose();
-                SelfTest.Check(source.Disposals == 1, "CAP-D53: the range reader closes its source exactly once");
-                SelfTest.CheckThrows<ObjectDisposedException>(delegate { reader.ReadRange(0, 1); },
+                SelfTestHost.Check(source.Disposals == 1, "CAP-D53: the range reader closes its source exactly once");
+                SelfTestHost.CheckThrows<ObjectDisposedException>(delegate { reader.ReadRange(0, 1); },
                     "CAP-D53: a disposed range reader refuses further reads");
                 // A real file replacement while a reader is open: the old
                 // handle stays on the old file, a newly opened checked view
@@ -208,21 +208,21 @@ namespace Enf.OcsFFT.Core
                     double[] oldChunk = held.ReadRange(0, 2);
                     Save(replacePath, 20, new[] { 9.0, 8, 7, 6 });
                     double[] laterChunk = held.ReadRange(2, 2);
-                    SelfTest.Check(oldChunk[0] == 1 && laterChunk[1] == -4,
+                    SelfTestHost.Check(oldChunk[0] == 1 && laterChunk[1] == -4,
                         "CAP-D53: an open reader stays on the old file across atomic path replacement");
-                    SelfTest.CheckThrows<InvalidDataException>(delegate
+                    SelfTestHost.CheckThrows<InvalidDataException>(delegate
                     { CaptureFile.LoadRangeChecked(replacePath, 0, 2, replaceHeader); },
                         "CAP-D53: a new checked open refuses the replacement's changed header");
                 }
                 var newHeader = CaptureFile.ReadHeader(replacePath);
                 view = CaptureFile.LoadRangeChecked(replacePath, 0, 2, newHeader);
-                SelfTest.Check(newHeader.SampleRateHz == 20 && view[0] == 9,
+                SelfTestHost.Check(newHeader.SampleRateHz == 20 && view[0] == 9,
                     "CAP-D53: reopening explicitly observes the replacement as a new owner");
 
                 source = new SwitchingSource(second, first);
-                SelfTest.CheckThrows<InvalidDataException>(delegate { CaptureFile.OpenRangeReaderSnapshot(source.Open, expected); },
+                SelfTestHost.CheckThrows<InvalidDataException>(delegate { CaptureFile.OpenRangeReaderSnapshot(source.Open, expected); },
                     "CAP-D53: a scan reader refuses a changed header at open");
-                SelfTest.Check(source.Opens == 1 && source.Disposals == 1,
+                SelfTestHost.Check(source.Opens == 1 && source.Disposals == 1,
                     "CAP-D53: a refused scan reader closes its source");
             }
             finally

@@ -1,5 +1,5 @@
 ﻿// =====================================================================
-// ENF OcsFFT — Core / SelfTest / RecorderWritePumpTests.cs
+// ENF OcsFFT — Core / SelfTestHost / RecorderWritePumpTests.cs
 // =====================================================================
 // R667 (book row B5). The pump's whole claim is that it changes WHEN the
 // bytes are written and nothing about WHICH bytes. These cases prove it
@@ -83,7 +83,7 @@ namespace Enf.OcsFFT.Core
             for (int i = DeepRecorder.ReservedHeaderBytes; identical && i < a.Length; i++)
                 identical = a[i] == c[i];
 
-            SelfTest.Check(completed && refused == 0 && identical,
+            SelfTestHost.Check(completed && refused == 0 && identical,
                 "RecorderWritePump: a pumped recording's payload is byte-identical "
                 + "to the same stream written directly (the pump changes WHEN, "
                 + "never WHAT)");
@@ -92,7 +92,7 @@ namespace Enf.OcsFFT.Core
             // the sample count, the hole ledger and the interrupted flag.
             CaptureData directBack = CaptureFile.Load(directPath);
             CaptureData pumpedBack = CaptureFile.Load(pumpedPath);
-            SelfTest.Check(directBack.Samples.Length == pumpedBack.Samples.Length
+            SelfTestHost.Check(directBack.Samples.Length == pumpedBack.Samples.Length
                 && directBack.GapsTotalMissing == pumpedBack.GapsTotalMissing
                 && directBack.Gaps.Length == pumpedBack.Gaps.Length
                 && directBack.Interrupted == pumpedBack.Interrupted,
@@ -100,10 +100,10 @@ namespace Enf.OcsFFT.Core
                 + "not a clock reading");
 
             CaptureData back = CaptureFile.Load(pumpedPath);
-            SelfTest.Check(back.Gaps.Length == 2 && back.GapsTotalMissing == 4097
+            SelfTestHost.Check(back.Gaps.Length == 2 && back.GapsTotalMissing == 4097
                 && !back.Interrupted,
                 "RecorderWritePump: the gap ledger survives the queue intact, in order");
-            SelfTest.Check(pump.WrittenSamples == pump.AcceptedSamples
+            SelfTestHost.Check(pump.WrittenSamples == pump.AcceptedSamples
                 && pump.QueuedSamples == 0 && !pump.Faulted,
                 "RecorderWritePump: every accepted sample reached the writer and the "
                 + "queue is empty at Complete");
@@ -125,16 +125,16 @@ namespace Enf.OcsFFT.Core
             long refusedSecond = pump.TryAppend(second, second.Length);
 
             bool wholeAppend = refusedSecond == 0 || refusedSecond == second.Length;
-            SelfTest.Check(wholeAppend,
+            SelfTestHost.Check(wholeAppend,
                 "RecorderWritePump: a refusal is the WHOLE append or nothing — a "
                 + "prefix would be a hole with no ledger entry");
-            SelfTest.Check(pump.RefusedSamples == refusedFirst + refusedSecond
+            SelfTestHost.Check(pump.RefusedSamples == refusedFirst + refusedSecond
                 && pump.RefusedAppends <= 2,
                 "RecorderWritePump: refusals are counted in SAMPLES, not appends");
             pump.Complete(30000);
             CaptureData back = CaptureFile.Load(path);
             long refusedTotal = refusedFirst + refusedSecond;
-            SelfTest.Check(refusedTotal == 0
+            SelfTestHost.Check(refusedTotal == 0
                 || (back.GapsTotalMissing >= refusedTotal),
                 "RecorderWritePump: every refused sample is in the gap ledger — the "
                 + "pump never makes a hole it does not record");
@@ -147,10 +147,10 @@ namespace Enf.OcsFFT.Core
             var pump = new RecorderWritePump(recorder, RecorderWritePump.MinBudgetBytes);
             pump.TryAppend(new double[] { 1, 2, 3 }, 3);
             for (int i = 0; i < 64; i++) pump.NoteGap(1000000);
-            SelfTest.Check(pump.Complete(30000) && !pump.Faulted,
+            SelfTestHost.Check(pump.Complete(30000) && !pump.Faulted,
                 "RecorderWritePump: a gap costs no budget and is never refused");
             CaptureData back = CaptureFile.Load(path);
-            SelfTest.Check(back.GapsTotalMissing == 64000000L,
+            SelfTestHost.Check(back.GapsTotalMissing == 64000000L,
                 "RecorderWritePump: the gap total is exact after the queue");
         }
 
@@ -161,7 +161,7 @@ namespace Enf.OcsFFT.Core
             var pump = new RecorderWritePump(recorder);
             pump.TryAppend(new double[8192], 8192);
             bool drained = pump.Drain(30000);
-            SelfTest.Check(drained && pump.QueuedSamples == 0,
+            SelfTestHost.Check(drained && pump.QueuedSamples == 0,
                 "RecorderWritePump: Drain returns a real verdict, and a true one "
                 + "means the queue is empty");
             bool refusedAfterComplete = false;
@@ -173,7 +173,7 @@ namespace Enf.OcsFFT.Core
             // arms mean the same thing here — the pump refused the write.
             catch (ObjectDisposedException) { refusedAfterComplete = true; }
             catch (InvalidOperationException) { refusedAfterComplete = true; }
-            SelfTest.Check(refusedAfterComplete || pump.QueuedSamples == 0,
+            SelfTestHost.Check(refusedAfterComplete || pump.QueuedSamples == 0,
                 "RecorderWritePump: a completed pump does not quietly accept more "
                 + "samples it will never write");
         }

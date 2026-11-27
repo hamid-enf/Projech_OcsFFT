@@ -56,7 +56,7 @@ namespace Enf.OcsFFT.Core
                 correct = check(result, note) && note.IndexOf("unverified", StringComparison.OrdinalIgnoreCase) >= 0;
             }
             catch (Exception ex) { problem = ex.GetType().Name + ": " + ex.Message; }
-            SelfTest.Check(problem == null && correct && Same(before, File.ReadAllBytes(path)),
+            SelfTestHost.Check(problem == null && correct && Same(before, File.ReadAllBytes(path)),
                 "CAP-M1: " + description,
                 problem ?? (correct ? "source bytes changed" : "view or unverified label differs"));
         }
@@ -67,7 +67,7 @@ namespace Enf.OcsFFT.Core
             string error = null;
             try { string note; MixedCapture.FromUnified(CaptureFile.LoadUnified(path), 16, out note); }
             catch (Exception ex) { error = ex.Message; }
-            SelfTest.Check(error != null && error.IndexOf(expected, StringComparison.OrdinalIgnoreCase) >= 0
+            SelfTestHost.Check(error != null && error.IndexOf(expected, StringComparison.OrdinalIgnoreCase) >= 0
                 && Same(before, File.ReadAllBytes(path)), "CAP-M1: " + description,
                 error ?? "accepted unexpectedly");
         }
@@ -77,7 +77,7 @@ namespace Enf.OcsFFT.Core
             string error = null;
             try { string note; MixedCapture.FromUnified(capture, 16, out note); }
             catch (Exception ex) { error = ex.Message; }
-            SelfTest.Check(error != null && error.IndexOf(expected, StringComparison.OrdinalIgnoreCase) >= 0,
+            SelfTestHost.Check(error != null && error.IndexOf(expected, StringComparison.OrdinalIgnoreCase) >= 0,
                 "CAP-M1: " + description, error ?? "accepted unexpectedly");
         }
 
@@ -104,7 +104,7 @@ namespace Enf.OcsFFT.Core
 
         public static void Run()
         {
-            SelfTest.Section("CAP-M1 MSO file integrity");
+            SelfTestHost.Section("CAP-M1 MSO file integrity");
             string dir = Path.Combine(Path.GetTempPath(), "enf-mso-integrity-" + Guid.NewGuid().ToString("N"));
             if (Directory.Exists(dir) || File.Exists(dir)) throw new IOException("Temporary fixture path already exists.");
             Directory.CreateDirectory(dir);
@@ -154,23 +154,23 @@ namespace Enf.OcsFFT.Core
                 byte[] v2Before = File.ReadAllBytes(v2);
                 try { CaptureFile.SaveUnifiedNew(v2, Mixed()); }
                 catch (IOException) { existingRefused = true; }
-                SelfTest.Check(existingRefused && Same(v2Before, File.ReadAllBytes(v2)),
+                SelfTestHost.Check(existingRefused && Same(v2Before, File.ReadAllBytes(v2)),
                     "CAP-M1: exclusive export refuses and preserves an existing file");
                 string fresh = Path.Combine(dir, "fresh-export.enfcap");
                 byte[] sentinel = new byte[] { 4, 3, 2, 1 };
                 File.WriteAllBytes(fresh + ".tmp", sentinel);
                 CaptureFile.SaveUnifiedNew(fresh, Mixed());
                 UnifiedCapture freshRead = CaptureFile.LoadUnified(fresh);
-                SelfTest.Check(freshRead.Digital.Count == 1 && freshRead.Digital[0].LaneCount == 16
+                SelfTestHost.Check(freshRead.Digital.Count == 1 && freshRead.Digital[0].LaneCount == 16
                     && freshRead.Digital[0].Words[23] == 0x8001u,
                     "CAP-M1: exclusive export is checksum-readable and preserves D15");
-                SelfTest.Check(Same(sentinel, File.ReadAllBytes(fresh + ".tmp")),
+                SelfTestHost.Check(Same(sentinel, File.ReadAllBytes(fresh + ".tmp")),
                     "CAP-M1: exclusive export never touches a pre-existing .tmp sentinel");
                 string collision = Path.Combine(dir, "source-temp-collision.enfcap");
                 File.Copy(v1, collision + ".tmp");
                 byte[] collisionBefore = File.ReadAllBytes(collision + ".tmp");
                 CaptureFile.SaveUnifiedNew(collision, Mixed());
-                SelfTest.Check(Same(collisionBefore, File.ReadAllBytes(collision + ".tmp"))
+                SelfTestHost.Check(Same(collisionBefore, File.ReadAllBytes(collision + ".tmp"))
                     && CaptureFile.LoadUnified(collision).Digital.Count == 1,
                     "CAP-M1: a source whose name is destination plus .tmp remains untouched");
                 UnifiedCapture invalidSave = Mixed(); invalidSave.Analog[0].SampleRateHz = double.NaN;
@@ -178,7 +178,7 @@ namespace Enf.OcsFFT.Core
                 bool invalidRefused = false;
                 try { CaptureFile.SaveUnifiedNew(invalidPath, invalidSave); }
                 catch (Exception ex) { invalidRefused = ex.Message.IndexOf("invalid", StringComparison.OrdinalIgnoreCase) >= 0; }
-                SelfTest.Check(invalidRefused && !File.Exists(invalidPath),
+                SelfTestHost.Check(invalidRefused && !File.Exists(invalidPath),
                     "CAP-M1: invalid export is refused before creating its destination");
 
                 foreach (int index in new[] { 0, 1, 13, 31, 32 })

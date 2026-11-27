@@ -16,7 +16,7 @@ namespace Enf.OcsFFT.Core
     {
         public static void Run()
         {
-            SelfTest.Section("Scope logger audit: real files / recovery / dual channels / FFT");
+            SelfTestHost.Section("Scope logger audit: real files / recovery / dual channels / FFT");
             string dir = Path.Combine(Path.GetTempPath(), "enf-log-audit-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(dir);
             try { ProcessedSignalRoundTrip(dir); CompleteRoundTrip(dir); CrashMatrix(dir); LegacyRead(dir); OneFileExport(dir); PreviewExport(dir); OfflineConverter(dir); IndexedView(dir); }
@@ -36,7 +36,7 @@ namespace Enf.OcsFFT.Core
                 writer.TryAdd(ScopeLogKind.Waveform, 0, new[] { 7.0 }, 65641, 2000, "V", "HighRes", 13000000);
             }
             var view = ScopeSessionIndexedView.Open(path);
-            SelfTest.Check(view.Epochs.Count == 4 && view.Epochs[0].SampleCount == 65538
+            SelfTestHost.Check(view.Epochs.Count == 4 && view.Epochs[0].SampleCount == 65538
                 && view.Epochs[0].Unit == "V" && view.Epochs[1].Unit == "A"
                 && view.Epochs[2].SampleCount == 2 && view.Epochs[3].RateHz == 2000,
                 "index: per-channel epochs split on acquisition gap, grid and rate/mode");
@@ -44,21 +44,21 @@ namespace Enf.OcsFFT.Core
             var exact = view.ReadRange(e, 65534, 4);
             var wide = view.View(e, 39999, 3, 4);
             var envelope = view.View(e, 0, 65538, 64);
-            SelfTest.Check(exact.SequenceEqual(new[] { 65534.0, 65535.0, 3.0, 4.0 })
+            SelfTestHost.Check(exact.SequenceEqual(new[] { 65534.0, 65535.0, 3.0, 4.0 })
                 && !wide.IsEnvelope && wide.Values.SequenceEqual(new[] { 39999.0, -300.0, 40001.0 })
                 && envelope.IsEnvelope && envelope.Seconds.Length <= 64
                 && envelope.Values.Contains(-300.0),
                 "index: exact seek across frame boundary and bounded min/max viewport preserves spikes");
             bool rejected = false;
             try { view.ReadRange(e, 65537, 2); } catch (ArgumentOutOfRangeException) { rejected = true; }
-            SelfTest.Check(rejected, "index: selection cannot span gap/epoch boundary");
+            SelfTestHost.Check(rejected, "index: selection cannot span gap/epoch boundary");
             var clipped = view.View(e, 2000, 60000, 32);
-            SelfTest.Check(clipped.IsEnvelope && clipped.Seconds.Length <= 32
+            SelfTestHost.Check(clipped.IsEnvelope && clipped.Seconds.Length <= 32
                 && clipped.Seconds.All(t => t >= 2.0 && t < 62.0)
                 && clipped.Values.Contains(-300.0),
                 "index: bounded viewport clips edges and preserves internal extrema");
             var play = view.PlayRange(e, 65535, 3);
-            SelfTest.Check(play.Generate(2).SequenceEqual(new[] { 65535.0, 3.0 })
+            SelfTestHost.Check(play.Generate(2).SequenceEqual(new[] { 65535.0, 3.0 })
                 && play.Generate(2).SequenceEqual(new[] { 4.0 })
                 && play.Generate(2).Length == 0 && play.SamplesEmitted == 3,
                 "index: finite software source streams the chosen exact range and stops");
@@ -66,7 +66,7 @@ namespace Enf.OcsFFT.Core
             string saved = Path.Combine(dir, "cut.enflog");
             view.SaveRange(e, 65535, 3, saved);
             var cut = ScopeSessionIndexedView.Open(saved);
-            SelfTest.Check(cut.Epochs.Count == 1 && cut.Epochs[0].FirstGridIndex == 65635
+            SelfTestHost.Check(cut.Epochs.Count == 1 && cut.Epochs[0].FirstGridIndex == 65635
                 && cut.ReadRange(cut.Epochs[0], 0, 3).SequenceEqual(new[] { 65535.0, 3.0, 4.0 })
                 && ScopeSessionFormat.Inspect(saved).Complete,
                 "index: cut saves exact original values, grid/unit/rate and sealed CRC frames");
@@ -75,7 +75,7 @@ namespace Enf.OcsFFT.Core
             string broken = Path.Combine(dir, "bad-index.enflog"); File.WriteAllBytes(broken, original);
             rejected = false;
             try { ScopeSessionIndexedView.Open(broken); } catch (InvalidDataException) { rejected = true; }
-            SelfTest.Check(rejected, "index: opening CRC-corrupted file requires recovery, never silently plays tail");
+            SelfTestHost.Check(rejected, "index: opening CRC-corrupted file requires recovery, never silently plays tail");
             string huge = Path.Combine(dir, "wide-index.enflog");
             var segment = new double[65536];
             using (var writer = new ScopeSessionWriter(huge))
@@ -88,7 +88,7 @@ namespace Enf.OcsFFT.Core
             }
             var wideView = ScopeSessionIndexedView.Open(huge);
             var projection = wideView.View(wideView.Epochs[0], 100, 131073, 64);
-            SelfTest.Check(projection.IsEnvelope && projection.Seconds.Length <= 64
+            SelfTestHost.Check(projection.IsEnvelope && projection.Seconds.Length <= 64
                 && projection.Seconds.All(t => t >= 0.1 && t < 131.173)
                 && projection.Values.Contains(123) && !projection.Values.Contains(-999)
                 && !projection.Values.Contains(777),
@@ -108,7 +108,7 @@ namespace Enf.OcsFFT.Core
             var invalidView = ScopeSessionIndexedView.Open(invalid);
             var emptyBins = invalidView.View(invalidView.Epochs[0], 0, 196608, 16);
             var gapTimes = emptyBins.Seconds.Where((t, i) => double.IsNaN(emptyBins.Values[i])).ToArray();
-            SelfTest.Check(emptyBins.IsEnvelope && emptyBins.Values.Contains(42)
+            SelfTestHost.Check(emptyBins.IsEnvelope && emptyBins.Values.Contains(42)
                 && gapTimes.Length > 1 && gapTimes.Distinct().Count() > 1
                 && emptyBins.Seconds.Zip(emptyBins.Seconds.Skip(1), (a, b) => a <= b).All(x => x),
                 "index: all-invalid wide bins keep distinct monotonically increasing source times");
@@ -150,12 +150,12 @@ namespace Enf.OcsFFT.Core
             for (int i = 0; i < records.Length && exact; i++)
                 exact &= records[i].Values.Select(BitConverter.DoubleToInt64Bits)
                     .SequenceEqual(expected[i].Select(BitConverter.DoubleToInt64Bits));
-            SelfTest.Check(exact && records[0].Unit == "V" && records[1].Unit == "A"
+            SelfTestHost.Check(exact && records[0].Unit == "V" && records[1].Unit == "A"
                 && records[2].RateHz == 1000 && records[3].RateHz == 2000
                 && records[4].Name == "Average" && ScopeSessionFormat.Inspect(path).Complete,
                 "audit: real front-end V/A and HighRes/PeakDetect/Average values survive native roundtrip bit-exact");
             var bounded = ScopeSessionPreview.Read(path, true, true, 1);
-            SelfTest.Check(!bounded.TimeAligned && bounded.Samples[0].Length == 1
+            SelfTestHost.Check(!bounded.TimeAligned && bounded.Samples[0].Length == 1
                 && bounded.Samples[1].Length == 1 && bounded.Samples[0][0] == high[0]
                 && bounded.Samples[1][0] == peak[0],
                 "audit: unequal-rate preview is not falsely synchronized and clips a frame to its per-channel cap");
@@ -165,7 +165,7 @@ namespace Enf.OcsFFT.Core
             var vectors = new Dictionary<string, double[]>();
             for (int i = 0; i < expected.Length; i++) vectors.Add("r" + (i + 1).ToString("D8"), expected[i]);
             byte[] matBytes = File.ReadAllBytes(mat), matReference = MatExport.Bytes(vectors);
-            SelfTest.Check(File.ReadAllLines(csv).Length == 1 + expected.Sum(x => x.Length)
+            SelfTestHost.Check(File.ReadAllLines(csv).Length == 1 + expected.Sum(x => x.Length)
                 && matBytes.Skip(128).Take(matReference.Length - 128).SequenceEqual(matReference.Skip(128))
                 && EmbeddedMatMetadata(matBytes, matReference.Length).Count == expected.Length,
                 "audit: processed waveform outputs preserve all CSV rows and independent MATLAB vectors");
@@ -207,32 +207,32 @@ namespace Enf.OcsFFT.Core
             enobMetrics[6] = 42; enobMetrics[7] = 30; enobMetrics[8] = 4.7;
             bool noiseName = ScopeSessionSelection.RecordedMetricName(8, enobMetrics) == "ENOB (noise)";
             enobMetrics[6] = double.NaN;
-            SelfTest.Check(noiseName
+            SelfTestHost.Check(noiseName
                 && ScopeSessionSelection.RecordedMetricName(8, enobMetrics) == "ENOBst (sine-test)"
                 && ScopeSessionSelection.RecordedMetricName(7, enobMetrics) == "SINAD",
                 "scope FFT logger names noise-derived and SINAD-derived effective bits distinctly");
             string path = CreateFixture(dir);
             ScopeSessionInspection audit = ScopeSessionFormat.Inspect(path);
-            SelfTest.Check(audit.Complete && !audit.Recovered && !audit.Legacy
+            SelfTestHost.Check(audit.Complete && !audit.Recovered && !audit.Legacy
                 && audit.Warning == null && audit.ValidBytes == audit.TotalBytes && audit.Records == 12,
                 "audit: clean stop has a validated completion marker and 12 independent frames");
             var records = ScopeSessionFormat.Read(path).ToArray();
-            SelfTest.Check(records.Length == audit.Records && records[0].Kind == ScopeLogKind.ScopeInput
+            SelfTestHost.Check(records.Length == audit.Records && records[0].Kind == ScopeLogKind.ScopeInput
                 && records[0].FirstIndex == -1 && records[1].Unit == "V" && records[2].Unit == "A"
                 && records[2].FirstIndex == 102 && records[2].RateHz == 1000
                 && records.Last().RateHz == 500 && records.Last().Name.Contains("Average"),
                 "audit: two channels, quantities, input-vs-acquired, HighRes/decimation to Average/rate epoch");
-            SelfTest.Check(records.Count(r => r.Kind == ScopeLogKind.FftMetric && r.Channel == 0) == 2
+            SelfTestHost.Check(records.Count(r => r.Kind == ScopeLogKind.FftMetric && r.Channel == 0) == 2
                 && records.Count(r => r.Kind == ScopeLogKind.FftMetric && r.Channel == 1) == 2
                 && records.Single(r => r.Kind == ScopeLogKind.FftDb).Values.Length == 3
                 && records.Any(r => r.Kind == ScopeLogKind.FftMetric && r.Name == "FFT RMS" && r.Unit == "A"),
                 "audit: per-channel FFT metric masks, physical units, independent spectrum bins");
-            SelfTest.Check(records.Single(r => r.Kind == ScopeLogKind.Gap).Missing == 3
+            SelfTestHost.Check(records.Single(r => r.Kind == ScopeLogKind.Gap).Missing == 3
                 && BitConverter.DoubleToInt64Bits(records[2].Values[1]) == BitConverter.DoubleToInt64Bits(-2.25),
                 "audit: real gap ledger and bit-exact stored values");
             var both = ScopeSessionPreview.Read(path, true, true);
             var ch2 = ScopeSessionPreview.Read(path, false, true);
-            SelfTest.Check(both.TimeAligned && both.FirstIndices[0] == 100 && both.FirstIndices[1] == 102
+            SelfTestHost.Check(both.TimeAligned && both.FirstIndices[0] == 100 && both.FirstIndices[1] == 102
                 && both.Samples[0].SequenceEqual(new[] { 0.125, -0.25 })
                 && both.Samples[1].SequenceEqual(new[] { 1.5, -2.25, 2.5 })
                 && ch2.Samples[0].Length == 0 && ch2.Samples[1].Length == 3,
@@ -247,15 +247,15 @@ namespace Enf.OcsFFT.Core
             using (var copy = new MemoryStream())
             {
                 input.CopyTo(copy);
-                SelfTest.Check(copy.ToArray().SequenceEqual(File.ReadAllBytes(csv)),
+                SelfTestHost.Check(copy.ToArray().SequenceEqual(File.ReadAllBytes(csv)),
                     "audit: compressed full CSV decompresses byte-for-byte to plain full CSV");
             }
-            SelfTest.Check(ScopeSessionExport.ExcelFiles(path, xlsx) == 1
+            SelfTestHost.Check(ScopeSessionExport.ExcelFiles(path, xlsx) == 1
                 && ScopeSessionExport.MatFiles(path, mat) == 1,
                 "audit: native + CSV + Excel + MATLAB generated from one sealed session");
             string[] rows = File.ReadAllLines(csv);
             int expectedRows = 1 + records.Sum(r => r.Kind == ScopeLogKind.Gap ? 1 : r.Values.Length);
-            SelfTest.Check(rows.Length == expectedRows && rows.Any(x => x.Contains("CH2,FftMetric,\"FFT RMS\",\"A\""))
+            SelfTestHost.Check(rows.Length == expectedRows && rows.Any(x => x.Contains("CH2,FftMetric,\"FFT RMS\",\"A\""))
                 && rows.Any(x => x.Contains("CH1,Gap,\"acquisition_gap\""))
                 && rows.Any(x => x.Contains("CH2,Waveform,\"acquired_Average_D4_N8\"")),
                 "audit: CSV exact per-value row count, waveform modes, metrics, units and gaps");
@@ -268,7 +268,7 @@ namespace Enf.OcsFFT.Core
                 var sheetRows = xml.SelectNodes("//s:row", ns);
                 var strings = new XmlDocument();
                 using (var stringsStream = zip.GetEntry("xl/sharedStrings.xml").Open()) strings.Load(stringsStream);
-                SelfTest.Check(sheetRows.Count == expectedRows
+                SelfTestHost.Check(sheetRows.Count == expectedRows
                     && xml.SelectSingleNode("//s:c[@r='I2']/s:v", ns) != null
                     && xml.SelectSingleNode("//s:c[@r='D2' and @t='s']/s:v", ns) != null
                     && strings.InnerText.Contains("FFT RMS") && strings.InnerText.Contains("HighRes")
@@ -281,7 +281,7 @@ namespace Enf.OcsFFT.Core
             for (int i = 0; i < records.Length; i++) vectors.Add("r" + (i + 1).ToString("D8"), records[i].Values);
             byte[] expected = MatExport.Bytes(vectors), actual = File.ReadAllBytes(mat);
             var metadata = EmbeddedMatMetadata(actual, expected.Length);
-            SelfTest.Check(actual.Skip(128).Take(expected.Length - 128).SequenceEqual(expected.Skip(128))
+            SelfTestHost.Check(actual.Skip(128).Take(expected.Length - 128).SequenceEqual(expected.Skip(128))
                 && metadata.Count == records.Length
                 && metadata["m00000003"].Contains("CH2,Waveform")
                 && metadata.Values.Any(x => x.Contains("FFT RMS"))
@@ -301,7 +301,7 @@ namespace Enf.OcsFFT.Core
                 offset += 4 + BitConverter.ToInt32(original, offset);
                 boundaries.Add(offset);
             }
-            SelfTest.Check(offset == original.Length && boundaries.Count == 13,
+            SelfTestHost.Check(offset == original.Length && boundaries.Count == 13,
                 "audit: independent frame-length walk finds 12 payload frames plus completion marker");
             int[] cuts = { 8, 9, boundaries[0] - 1, boundaries[0], boundaries[0] + 1,
                 boundaries[1] - 1, boundaries[1], boundaries[1] + 1,
@@ -330,7 +330,7 @@ namespace Enf.OcsFFT.Core
                     && audit.ValidBytes == validBytes && ScopeSessionFormat.Read(saved).Count() == validFrames;
                 recovered++;
             }
-            SelfTest.Check(consistent && recovered >= 6 && original.SequenceEqual(File.ReadAllBytes(full)),
+            SelfTestHost.Check(consistent && recovered >= 6 && original.SequenceEqual(File.ReadAllBytes(full)),
                 "audit: byte-boundary power-cut matrix rejects torn tails and seals only verified prefixes without changing source");
             string changed = Path.Combine(crashDir, "bitflip.enflog");
             byte[] flipped = (byte[])original.Clone();
@@ -338,13 +338,13 @@ namespace Enf.OcsFFT.Core
             flipped[secondStart + 4 + 10] ^= 0x20; // inside signed index/ticks; length stays plausible
             File.WriteAllBytes(changed, flipped);
             var corruption = ScopeSessionFormat.Inspect(changed);
-            SelfTest.Check(!corruption.Complete && corruption.ValidBytes == secondStart
+            SelfTestHost.Check(!corruption.Complete && corruption.ValidBytes == secondStart
                 && corruption.Warning.Contains("checksum")
                 && ScopeSessionFormat.ReadRecoverable(changed).Count() == 1,
                 "audit: interior bit flip is checksum-detected; not exported or treated as a clean session");
             string bitSaved = Path.Combine(crashDir, "bitflip-recovered.enflog");
             ScopeSessionFormat.Recover(changed, bitSaved);
-            SelfTest.Check(ScopeSessionFormat.Inspect(bitSaved).Recovered
+            SelfTestHost.Check(ScopeSessionFormat.Inspect(bitSaved).Recovered
                 && ScopeSessionFormat.Read(bitSaved).Count() == 1,
                 "audit: bit-flipped file recovers only the complete verified frame before corruption");
             string recoveredCsv = Path.Combine(crashDir, "bitflip-recovered.csv");
@@ -353,13 +353,13 @@ namespace Enf.OcsFFT.Core
             ScopeSessionExport.CsvFile(bitSaved, recoveredCsv);
             ScopeSessionExport.ExcelFiles(bitSaved, recoveredXlsx);
             ScopeSessionExport.MatFiles(bitSaved, recoveredMat);
-            SelfTest.Check(File.ReadAllLines(recoveredCsv).Length == 3
+            SelfTestHost.Check(File.ReadAllLines(recoveredCsv).Length == 3
                 && File.Exists(recoveredXlsx) && File.Exists(recoveredMat),
                 "audit: restored prefix is a sealed, exportable native file; incomplete suffix is absent");
             string extra = Path.Combine(crashDir, "after-end.enflog");
             File.WriteAllBytes(extra, original.Concat(new byte[] { 0x2A }).ToArray());
             var invalidEnd = ScopeSessionFormat.Inspect(extra);
-            SelfTest.Check(!invalidEnd.Complete && invalidEnd.Warning.Contains("follow")
+            SelfTestHost.Check(!invalidEnd.Complete && invalidEnd.Warning.Contains("follow")
                 && invalidEnd.ValidBytes == boundaries[boundaries.Count - 2],
                 "audit: bytes after clean completion are not misreported as a complete file");
             string headerOnly = Path.Combine(crashDir, "header-only.enflog");
@@ -367,13 +367,13 @@ namespace Enf.OcsFFT.Core
             bool emptyRefused = false;
             try { ScopeSessionFormat.Recover(headerOnly, Path.Combine(crashDir, "empty-save.enflog")); }
             catch (InvalidDataException) { emptyRefused = true; }
-            SelfTest.Check(emptyRefused, "audit: header-only crash cannot invent lost samples");
+            SelfTestHost.Check(emptyRefused, "audit: header-only crash cannot invent lost samples");
             string existing = Path.Combine(crashDir, "existing.enflog");
             File.WriteAllText(existing, "DO NOT OVERWRITE");
             bool protectedDestination = false;
             try { ScopeSessionFormat.Recover(changed, existing); }
             catch (IOException) { protectedDestination = true; }
-            SelfTest.Check(protectedDestination && File.ReadAllText(existing) == "DO NOT OVERWRITE"
+            SelfTestHost.Check(protectedDestination && File.ReadAllText(existing) == "DO NOT OVERWRITE"
                 && Directory.GetFiles(crashDir, "*.partial-*").Length == 0,
                 "audit: recovery never replaces existing output or leaves failed temporary files");
         }
@@ -393,7 +393,7 @@ namespace Enf.OcsFFT.Core
                 int length = BitConverter.ToInt32(data, pos + 4);
                 string text = Encoding.UTF8.GetString(data, pos + 8, length);
                 if (pos + 8 + ((length + 7) / 8) * 8 != end) throw new InvalidDataException("Metadata element length");
-                if (name == "meta_schema") SelfTest.Check(text.Contains("utc_ticks") && text.Contains("first_index"),
+                if (name == "meta_schema") SelfTestHost.Check(text.Contains("utc_ticks") && text.Contains("first_index"),
                     "audit: MAT metadata schema embeds exact UTC ticks and index fields");
                 else result.Add(name, text);
                 offset = end;
@@ -419,19 +419,19 @@ namespace Enf.OcsFFT.Core
             ScopeSessionExport.CsvPreviewFile(source, csv, byteEstimate);
             ScopeSessionExport.ExcelPreviewFile(source, xlsx, byteEstimate);
             string[] lines = File.ReadAllLines(csv);
-            SelfTest.Check(lines.Length == 7 && lines[0].Contains("bucket_samples,selection,nonfinite_count")
+            SelfTestHost.Check(lines.Length == 7 && lines[0].Contains("bucket_samples,selection,nonfinite_count")
                 && lines.Any(x => x.Contains("CH1,Waveform") && x.Contains(",1,1000,2,,5,min,0"))
                 && lines.Any(x => x.Contains("CH1,Waveform") && x.Contains(",1,1000,9,,5,max,0"))
                 && lines.Any(x => x.Contains("CH2,Waveform") && x.Contains(",0,1000,\"NaN\",,2,nonfinite,2"))
                 && lines.Any(x => x.Contains("CH1,Gap") && x.Contains(",2,0,gap,0"))
                 && ScopeSessionFormat.Read(source).Where(r => r.Kind == ScopeLogKind.Waveform).Sum(r => r.Values.Length) == 9,
                 "audit: view spans frames, preserves true extrema/index/gaps and reports lossy/non-finite counts; native remains exact");
-            SelfTest.Check(WorkbookRows(xlsx) == lines.Length && WorkbookValue(xlsx, 1, 1) == "2"
+            SelfTestHost.Check(WorkbookRows(xlsx) == lines.Length && WorkbookValue(xlsx, 1, 1) == "2"
                 && WorkbookValue(xlsx, 1, 2) == "9" && WorkbookCellRef(xlsx, "I2") == "2",
                 "audit: bounded Excel view carries selected values into explicit cell coordinates");
             string viaConversion = Path.Combine(dir, "preview-converted.xlsx");
             ScopeSessionConversion.Convert(source, viaConversion, ScopeSessionOutputFormat.ExcelPreview);
-            SelfTest.Check(WorkbookRows(viaConversion) > 1 && File.Exists(viaConversion)
+            SelfTestHost.Check(WorkbookRows(viaConversion) > 1 && File.Exists(viaConversion)
                 && !Directory.GetFiles(dir, "*.partial-*").Any(),
                 "audit: Excel-friendly conversion publishes one complete workbook without staging debris");
             using (var cancelled = new CancellationTokenSource())
@@ -441,7 +441,7 @@ namespace Enf.OcsFFT.Core
                 bool aborted = false;
                 try { ScopeSessionExport.CsvPreviewFile(source, target, byteEstimate, cancelled.Token); }
                 catch (OperationCanceledException) { aborted = true; }
-                SelfTest.Check(aborted && !File.Exists(target) && !Directory.GetFiles(dir, "*.partial-*").Any(),
+                SelfTestHost.Check(aborted && !File.Exists(target) && !Directory.GetFiles(dir, "*.partial-*").Any(),
                     "audit: cancelling a preview cannot publish a partial file");
             }
         }
@@ -453,7 +453,7 @@ namespace Enf.OcsFFT.Core
                     1.0, 2.0, 3.0, 4.0, 5.0, 6.0 }, 100, 2000000, "V", "acquired", 1);
             string output = Path.Combine(dir, "multi-sheet.xlsx");
             int sheets = ScopeSessionExport.ExcelWorkbook(source, output, 4);
-            SelfTest.Check(sheets == 3 && File.Exists(output) && WorkbookRows(output, 1) == 5
+            SelfTestHost.Check(sheets == 3 && File.Exists(output) && WorkbookRows(output, 1) == 5
                 && WorkbookRows(output, 2) == 5 && WorkbookRows(output, 3) == 3
                 && WorkbookValue(output, 1, 4) == "0" && WorkbookValue(output, 2, 1) == "1"
                 && WorkbookValue(output, 2, 4) == "4" && WorkbookValue(output, 3, 1) == "5"
@@ -470,7 +470,7 @@ namespace Enf.OcsFFT.Core
                 try { ScopeSessionExport.ExcelFiles(cancelSource, target, cancelled.Token,
                     (done, total) => cancelled.Cancel()); }
                 catch (OperationCanceledException) { aborted = true; }
-                SelfTest.Check(aborted && !File.Exists(target)
+                SelfTestHost.Check(aborted && !File.Exists(target)
                     && Directory.GetFiles(dir, "*.partial-*").Length == 0,
                     "audit: cancelling an in-progress workbook removes its staged file and keeps native data");
                 using (var previewCancel = new CancellationTokenSource())
@@ -480,7 +480,7 @@ namespace Enf.OcsFFT.Core
                     try { ScopeSessionExport.ExcelPreviewFile(cancelSource, previewTarget, 0,
                         previewCancel.Token, (done, total) => previewCancel.Cancel()); }
                     catch (OperationCanceledException) { viewAborted = true; }
-                    SelfTest.Check(viewAborted && !File.Exists(previewTarget)
+                    SelfTestHost.Check(viewAborted && !File.Exists(previewTarget)
                         && Directory.GetFiles(dir, "*.partial-*").Length == 0,
                         "audit: cancelling an in-progress Excel view removes its staged ZIP");
                 }
@@ -496,7 +496,7 @@ namespace Enf.OcsFFT.Core
                 catch (OperationCanceledException) { matCancelled = true; }
                 try { ScopeSessionExport.ExcelFiles(source, Path.Combine(dir, "cancelled-before.xlsx"), cancelled.Token); }
                 catch (OperationCanceledException) { xlsxCancelled = true; }
-                SelfTest.Check(csvCancelled && gzipCancelled && matCancelled && xlsxCancelled && !File.Exists(csv)
+                SelfTestHost.Check(csvCancelled && gzipCancelled && matCancelled && xlsxCancelled && !File.Exists(csv)
                     && !File.Exists(compressedTarget) && !File.Exists(mat)
                     && !File.Exists(Path.Combine(dir, "cancelled-before.xlsx"))
                     && Directory.GetFiles(dir, "*.partial-*").Length == 0,
@@ -529,10 +529,10 @@ namespace Enf.OcsFFT.Core
                 string target = stem + ScopeSessionConversion.Extension(format);
                 ScopeSessionInspection info = ScopeSessionConversion.Convert(source, target, format,
                     default(CancellationToken), (done, total) => calls++);
-                SelfTest.Check(info.Complete && !info.Recovered && File.Exists(target),
+                SelfTestHost.Check(info.Complete && !info.Recovered && File.Exists(target),
                     "audit: offline " + format + " conversion from a sealed native session publishes one file");
             }
-            SelfTest.Check(calls > 0 && Directory.GetFiles(folder).Length == 5
+            SelfTestHost.Check(calls > 0 && Directory.GetFiles(folder).Length == 5
                 && File.ReadAllBytes(source).SequenceEqual(original),
                 "audit: independent offline conversions produce exactly five files without changing native source");
             // Mirror the recorder's Windows share contract with a deterministic open
@@ -540,11 +540,11 @@ namespace Enf.OcsFFT.Core
             // violation even though the writer explicitly permits reads.
             using (var heldWriter = new FileStream(source, FileMode.Open, FileAccess.Write, FileShare.Read))
             {
-                SelfTest.Check(ScopeSessionFormat.Inspect(source).Complete
+                SelfTestHost.Check(ScopeSessionFormat.Inspect(source).Complete
                     && ScopeSessionFormat.Read(source).Count() == 12,
                     "audit: inspection and frame reads share a sealed log with a native write handle");
                 var indexed = ScopeSessionIndexedView.Open(source);
-                SelfTest.Check(indexed.Epochs.Count > 0
+                SelfTestHost.Check(indexed.Epochs.Count > 0
                     && indexed.ReadRange(indexed.Epochs[0], 0, 1).Length == 1,
                     "audit: indexed playback shares a sealed log with a native write handle");
             }
@@ -553,29 +553,29 @@ namespace Enf.OcsFFT.Core
             {
                 live.TryAdd(ScopeLogKind.Waveform, 0, new[] { 3.0 }, 0, 1000, "V", "live", 1);
                 ScopeSessionInspection activeInspection = ScopeSessionFormat.Inspect(active);
-                SelfTest.Check(!activeInspection.Complete && !activeInspection.Legacy,
+                SelfTestHost.Check(!activeInspection.Complete && !activeInspection.Legacy,
                     "audit: a readable recording without its completion marker remains unsealed");
                 bool unsealedRefused = false;
                 try { ScopeSessionConversion.Convert(active, Path.Combine(folder, "premature.csv"), ScopeSessionOutputFormat.Csv); }
                 catch (InvalidDataException) { unsealedRefused = true; }
                 ScopeSessionConversion.Convert(source, Path.Combine(folder, "while-live.csv"), ScopeSessionOutputFormat.Csv);
                 live.TryAdd(ScopeLogKind.Waveform, 0, new[] { 4.0 }, 1, 1000, "V", "live", 2);
-                SelfTest.Check(unsealedRefused && !File.Exists(Path.Combine(folder, "premature.csv"))
+                SelfTestHost.Check(unsealedRefused && !File.Exists(Path.Combine(folder, "premature.csv"))
                     && ScopeSessionFormat.Read(source).Count() == 12,
                     "audit: offline conversion works while another native writer records; the active file is refused");
             }
-            SelfTest.Check(ScopeSessionFormat.Read(active).Where(r => r.Kind == ScopeLogKind.Waveform)
+            SelfTestHost.Check(ScopeSessionFormat.Read(active).Where(r => r.Kind == ScopeLogKind.Waveform)
                 .SelectMany(r => r.Values).SequenceEqual(new[] { 3.0, 4.0 }),
                 "audit: simultaneous conversion does not alter the active writer's sample values");
             bool wrongExtension = false;
             try { ScopeSessionConversion.Convert(source, Path.Combine(folder, "wrong.mat"), ScopeSessionOutputFormat.Excel); }
             catch (ArgumentException) { wrongExtension = true; }
-            SelfTest.Check(wrongExtension && !File.Exists(Path.Combine(folder, "wrong.mat")),
+            SelfTestHost.Check(wrongExtension && !File.Exists(Path.Combine(folder, "wrong.mat")),
                 "audit: format selector and destination extension must agree");
             bool collision = false;
             try { ScopeSessionConversion.Convert(source, stem + ".csv", ScopeSessionOutputFormat.Csv); }
             catch (IOException) { collision = true; }
-            SelfTest.Check(collision && File.ReadAllBytes(source).SequenceEqual(original),
+            SelfTestHost.Check(collision && File.ReadAllBytes(source).SequenceEqual(original),
                 "audit: converter refuses existing output without replacing data");
             string broken = Path.Combine(folder, "broken.enflog");
             File.WriteAllBytes(broken, original.Take(original.Length - 3).ToArray());
@@ -583,14 +583,14 @@ namespace Enf.OcsFFT.Core
             string wrong = Path.Combine(folder, "broken.xlsx");
             try { ScopeSessionConversion.Convert(broken, wrong, ScopeSessionOutputFormat.Excel); }
             catch (InvalidDataException) { refused = true; }
-            SelfTest.Check(refused && !File.Exists(wrong)
+            SelfTestHost.Check(refused && !File.Exists(wrong)
                 && Directory.GetFiles(folder, "*.partial-*").Length == 0,
                 "audit: converter rejects interrupted source before creating any output");
             string restored = Path.Combine(folder, "restored.enflog");
             ScopeSessionFormat.Recover(broken, restored);
             var recovered = ScopeSessionConversion.Convert(restored, Path.Combine(folder, "restored.csv"),
                 ScopeSessionOutputFormat.Csv);
-            SelfTest.Check(recovered.Recovered && File.ReadAllLines(Path.Combine(folder, "restored.csv")).Length > 1,
+            SelfTestHost.Check(recovered.Recovered && File.ReadAllLines(Path.Combine(folder, "restored.csv")).Length > 1,
                 "audit: verified recovered native prefix can be converted independently and stays marked recovered");
         }
         private static string WorkbookCellRef(string path, string address)
@@ -630,14 +630,14 @@ namespace Enf.OcsFFT.Core
             }
             var inspection = ScopeSessionFormat.Inspect(legacy);
             var records = ScopeSessionFormat.Read(legacy).ToArray();
-            SelfTest.Check(inspection.Legacy && inspection.Complete && inspection.Warning.Contains("no frame checksums")
+            SelfTestHost.Check(inspection.Legacy && inspection.Complete && inspection.Warning.Contains("no frame checksums")
                 && records.Length == 1 && records[0].Values[0] == 0.625,
                 "audit: legacy ENFLOG1 remains readable but is honestly labelled unchecksummed");
             bool refused = false;
             string destination = Path.Combine(dir, "legacy-recovered.enflog");
             try { ScopeSessionFormat.Recover(legacy, destination); }
             catch (InvalidDataException) { refused = true; }
-            SelfTest.Check(refused && !File.Exists(destination),
+            SelfTestHost.Check(refused && !File.Exists(destination),
                 "audit: unchecksummed legacy data cannot be laundered into a verified recovered session");
         }
     }

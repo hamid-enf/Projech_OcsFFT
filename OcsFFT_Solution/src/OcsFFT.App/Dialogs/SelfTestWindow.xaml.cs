@@ -3,7 +3,7 @@
 // ---------------------------------------------------------------------------
 // The in-app Test button (per the ENF brief): runs the core self-test
 // suite live and streams the results. The suite is the exact same code
-// the console runner executes (Core/SelfTest), so what you see here is
+// the console runner executes (Core/SelfTestHost), so what you see here is
 // what CI/console would report — no divergence, no fake results.
 //
 // R213 (ENF directive — the targeted run): the dialog picks a WORKBENCH
@@ -49,7 +49,7 @@ namespace Enf.OcsFFT.App.Dialogs
             InitializeComponent();
 
             SectionCombo.Items.Add(AllSectionsItem);
-            foreach (string section in SelfTest.Sections) SectionCombo.Items.Add(section);
+            foreach (string section in SelfTestHost.Sections) SectionCombo.Items.Add(section);
 
             string preferred = PreferredSection();
             bool set = false;
@@ -92,7 +92,7 @@ namespace Enf.OcsFFT.App.Dialogs
                 string mapped = SectionOf(others[0]);
                 if (mapped != null) return mapped;
             }
-            return _lastSection ?? SelfTest.Sections[0];
+            return _lastSection ?? SelfTestHost.Sections[0];
         }
 
         /// <summary>Window type → workbench section (the R213 map).</summary>
@@ -172,7 +172,7 @@ namespace Enf.OcsFFT.App.Dialogs
                 SelfTestResult result = null;
                 try
                 {
-                    result = SelfTest.RunAll(delegate(string line)
+                    result = SelfTestHost.RunAll(delegate(string line)
                     {
                         lock (_pendingGate) { _pending.Enqueue(line); }
                     }, filter);

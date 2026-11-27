@@ -1,5 +1,5 @@
 ﻿// =====================================================================
-// ENF OcsFFT — Core / SelfTest / EnvelopePyramidTests.cs
+// ENF OcsFFT — Core / SelfTestHost / EnvelopePyramidTests.cs
 // =====================================================================
 using System;
 using System.Threading;
@@ -11,50 +11,50 @@ namespace Enf.OcsFFT.Core
     {
         public static void Run()
         {
-            SelfTest.Section("Envelope pyramid (Core numerical index)");
+            SelfTestHost.Section("Envelope pyramid (Core numerical index)");
             var wave = new double[1001];
             wave[63] = -12; wave[64] = 27; wave[999] = 50;
             var index = EnvelopePyramid.BuildSnapshot(wave);
             var buckets = new EnvelopeBucket[4];
             int count = index.FillBuckets(64, 999, 1, buckets);
-            SelfTest.Check(count == 1 && buckets[0].StartIndex == 64 && buckets[0].EndExclusive == 999
+            SelfTestHost.Check(count == 1 && buckets[0].StartIndex == 64 && buckets[0].EndExclusive == 999
                 && buckets[0].Minimum == 0 && buckets[0].Maximum == 27,
                 "pyramid: exact clipped extrema exclude the spikes on both outside edges");
             wave[64] = -100;
             index.FillBuckets(64, 65, 1, buckets);
-            SelfTest.Check(index.OwnsSampleSnapshot && buckets[0].Minimum == 27,
+            SelfTestHost.Check(index.OwnsSampleSnapshot && buckets[0].Minimum == 27,
                 "pyramid: snapshot is independent of subsequent source edits");
 
             var holes = EnvelopePyramid.BuildSnapshot(new[] { 1.0, double.NaN, -2.0, double.NaN, double.NaN });
             count = holes.FillBuckets(0, 5, 1, buckets);
-            SelfTest.Check(count == 1 && buckets[0].Minimum == -2.0 && buckets[0].Maximum == 1.0 && buckets[0].HasGap,
+            SelfTestHost.Check(count == 1 && buckets[0].Minimum == -2.0 && buckets[0].Maximum == 1.0 && buckets[0].HasGap,
                 "pyramid: a mixed hole is named, not hidden by its extrema");
             holes.FillBuckets(3, 5, 1, buckets);
-            SelfTest.Check(double.IsNaN(buckets[0].Minimum) && double.IsNaN(buckets[0].Maximum) && buckets[0].HasGap,
+            SelfTestHost.Check(double.IsNaN(buckets[0].Minimum) && double.IsNaN(buckets[0].Maximum) && buckets[0].HasGap,
                 "pyramid: an all-NaN bucket stays a gap");
             var nonFinite = EnvelopePyramid.BuildSnapshot(new[] { double.PositiveInfinity, 3.0, double.NegativeInfinity });
             nonFinite.FillBuckets(0, 3, 1, buckets);
-            SelfTest.Check(buckets[0].Minimum == 3 && buckets[0].Maximum == 3 && buckets[0].HasGap,
+            SelfTestHost.Check(buckets[0].Minimum == 3 && buckets[0].Maximum == 3 && buckets[0].HasGap,
                 "pyramid: infinities are treated as holes, never finite extrema");
             count = holes.FillBuckets(0, 4, 4, buckets);
-            SelfTest.Check(count == 4 && buckets[1].StartIndex == 1 && buckets[1].EndExclusive == 2
+            SelfTestHost.Check(count == 4 && buckets[1].StartIndex == 1 && buckets[1].EndExclusive == 2
                 && double.IsNaN(buckets[1].Minimum),
                 "pyramid: zoomed spans fitting the budget retain one bucket per sample");
             var empty = EnvelopePyramid.BuildBorrowed(new double[0]);
-            SelfTest.Check(empty.FillBuckets(0, 0, 4, buckets) == 0 && empty.SummaryPayloadBytes == 0,
+            SelfTestHost.Check(empty.FillBuckets(0, 0, 4, buckets) == 0 && empty.SummaryPayloadBytes == 0,
                 "pyramid: empty source and range return no buckets");
-            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate { holes.FillBuckets(-1, 2, 1, buckets); },
+            SelfTestHost.CheckThrows<ArgumentOutOfRangeException>(delegate { holes.FillBuckets(-1, 2, 1, buckets); },
                 "pyramid: negative viewport is refused");
-            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate { holes.FillBuckets(4, 6, 1, buckets); },
+            SelfTestHost.CheckThrows<ArgumentOutOfRangeException>(delegate { holes.FillBuckets(4, 6, 1, buckets); },
                 "pyramid: viewport past source is refused");
-            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate { holes.FillBuckets(0, 3, 0, buckets); },
+            SelfTestHost.CheckThrows<ArgumentOutOfRangeException>(delegate { holes.FillBuckets(0, 3, 0, buckets); },
                 "pyramid: a zero bucket budget is refused");
-            SelfTest.CheckThrows<ArgumentException>(delegate { holes.FillBuckets(0, 3, 5, buckets); },
+            SelfTestHost.CheckThrows<ArgumentException>(delegate { holes.FillBuckets(0, 3, 5, buckets); },
                 "pyramid: an undersized caller buffer is refused");
             using (var cancelled = new CancellationTokenSource())
             {
                 cancelled.Cancel();
-                SelfTest.CheckThrows<OperationCanceledException>(delegate { EnvelopePyramid.BuildSnapshot(wave, cancelled.Token); },
+                SelfTestHost.CheckThrows<OperationCanceledException>(delegate { EnvelopePyramid.BuildSnapshot(wave, cancelled.Token); },
                     "pyramid: a cancelled build never returns a partial index");
             }
 
@@ -76,7 +76,7 @@ namespace Enf.OcsFFT.Core
                 readers[t].Start();
             }
             foreach (Thread reader in readers) reader.Join();
-            SelfTest.Check(parallelFailures == 0,
+            SelfTestHost.Check(parallelFailures == 0,
                 "pyramid: four concurrent readers use independent output buffers");
 
             // Deterministic independent brute-force oracle over clipped,
@@ -126,7 +126,7 @@ namespace Enf.OcsFFT.Core
                     if (next != to) valid = false;
                 }
             }
-            SelfTest.Check(valid && verified > 10000,
+            SelfTestHost.Check(valid && verified > 10000,
                 "pyramid: 2000 randomized viewports match a direct source oracle and cover each sample exactly once");
         }
 

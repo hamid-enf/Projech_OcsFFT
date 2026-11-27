@@ -10,7 +10,7 @@ namespace Enf.OcsFFT.Core
     {
         public static void Run()
         {
-            SelfTest.Section("Exact ADC writer handoff / refusal contract");
+            SelfTestHost.Section("Exact ADC writer handoff / refusal contract");
             string dir = Path.Combine(Path.GetTempPath(), "enf-raw-pump-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(dir);
             try
@@ -26,14 +26,14 @@ namespace Enf.OcsFFT.Core
                         bool offered = pump.TryEnqueue(0, false, first, 0, 3);
                         first[0] = 42; // producer immediately reuses its buffer
                         offered &= pump.TryEnqueue(8, true, new short[] { 1, -1 }, 0, 2);
-                        SelfTest.Check(offered && pump.Complete(30000) && pump.Sealed
+                        SelfTestHost.Check(offered && pump.Complete(30000) && pump.Sealed
                             && pump.WrittenSamples == 5 && pump.AcceptedSamples == 5
                             && pump.RefusedSamples == 0 && pump.QueuedSamples == 0,
                             "RAW" + width + " handoff: all accepted samples reached a clean file");
                         bool lateRefused = false;
                         try { pump.TryEnqueue(10, false, new short[] { 1 }, 0, 1); }
                         catch (InvalidOperationException) { lateRefused = true; }
-                        SelfTest.Check(lateRefused,
+                        SelfTestHost.Check(lateRefused,
                             "a late producer after Complete is a loud ownership fault, not a clean sealed run");
                     }
                     var codes = new List<short>();
@@ -41,7 +41,7 @@ namespace Enf.OcsFFT.Core
                     {
                         codes.AddRange(b.Codes);
                     });
-                    SelfTest.Check(file.Sealed && file.Samples == 5 && file.IndexGaps == 1
+                    SelfTestHost.Check(file.Sealed && file.Samples == 5 && file.IndexGaps == 1
                         && file.IndexEstimated && codes.Count == 5
                         && codes[0] == (width == 8 ? -128 : short.MinValue)
                         && codes[1] == 0 && codes[2] == (width == 8 ? 127 : short.MaxValue)
@@ -69,7 +69,7 @@ namespace Enf.OcsFFT.Core
                         bool timeout = !pump.Complete(0);
                         release.Set();
                         bool incomplete = !pump.Complete(30000);
-                        SelfTest.Check(a && started && b && refused && timeout && incomplete
+                        SelfTestHost.Check(a && started && b && refused && timeout && incomplete
                             && !sealedWriter && pump.RefusedSamples == 1 && pump.WrittenSamples == 4
                             && pump.AcceptedSamples == 4 && pump.PeakQueuedSamples == 4,
                             "bounded queue includes in-flight write, refuses WHOLE frame and NEVER seals a loss");
@@ -85,7 +85,7 @@ namespace Enf.OcsFFT.Core
                 try
                 {
                     bool offered = broken.TryEnqueue(0, false, new short[] { 7 }, 0, 1);
-                    SelfTest.Check(offered && !broken.Complete(30000) && !faultSealed
+                    SelfTestHost.Check(offered && !broken.Complete(30000) && !faultSealed
                         && broken.Fault is IOException && broken.AcceptedSamples == 1
                         && broken.WrittenSamples == 0 && broken.QueuedSamples == 1,
                         "writer fault is sticky: no seal or false accepted==written verdict");

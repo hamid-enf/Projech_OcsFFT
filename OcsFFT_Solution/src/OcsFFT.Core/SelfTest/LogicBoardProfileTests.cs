@@ -13,12 +13,12 @@ namespace Enf.OcsFFT.Core
     {
         public static void Run()
         {
-            SelfTest.Section("Logic Analyzer board profile and stored width");
+            SelfTestHost.Section("Logic Analyzer board profile and stored width");
             string[] pins = { "PH8", "PH9", "PH11", "PH12", "PH13", "PH14", "PH15" };
             bool pinsOk = true;
             for (int lane = 0; lane < pins.Length; lane++)
                 pinsOk &= LogicLaws.BoardPinName(null, lane) == pins[lane];
-            SelfTest.Check(pinsOk && LogicLaws.DetectedBoardLanes(null) == 7
+            SelfTestHost.Check(pinsOk && LogicLaws.DetectedBoardLanes(null) == 7
                 && LogicLaws.DetectedBoardGroups(null) == LogicLaws.GroupH,
                 "LA profile: disconnected/default STM32 profile is seven Port H inputs and excludes PH10");
 
@@ -31,7 +31,7 @@ namespace Enf.OcsFFT.Core
                 lanesOk &= LogicLaws.BoardLaneExists(null, lane, 3) == (lane < 3);
                 lanesOk &= LogicLaws.LaneExists(lane) == (lane < 7);
             }
-            SelfTest.Check(lanesOk && ChannelCatalog.DigitalInputCount == 16,
+            SelfTestHost.Check(lanesOk && ChannelCatalog.DigitalInputCount == 16,
                 "LA profile: file/synthetic width intersects the board, without reducing the 16-lane catalogue");
 
             var stale = new DeviceCapabilities
@@ -41,7 +41,7 @@ namespace Enf.OcsFFT.Core
                 LaSupportedGroups = LogicLaws.GroupBoth,
                 LaPinNames = new List<string> { "PH8", "PH9", "PH11", "PH12", "PH13", "PH14", "PH15", "PD2" }
             };
-            SelfTest.Check(LogicLaws.DetectedBoardLanes(stale) == 7
+            SelfTestHost.Check(LogicLaws.DetectedBoardLanes(stale) == 7
                 && LogicLaws.DetectedBoardGroups(stale) == LogicLaws.GroupH
                 && !LogicLaws.BoardLaneExists(stale, 7, 16)
                 && LogicLaws.BoardPinName(stale, 7).IndexOf("PD", StringComparison.Ordinal) < 0
@@ -53,7 +53,7 @@ namespace Enf.OcsFFT.Core
                 DeviceId = "ENF-H743", Model = "Future FPGA",
                 LaChannelCount = 16, LaSupportedGroups = LogicLaws.GroupBoth
             };
-            SelfTest.Check(LogicLaws.DetectedBoardLanes(conflict) == 7
+            SelfTestHost.Check(LogicLaws.DetectedBoardLanes(conflict) == 7
                 && LogicLaws.DetectedBoardGroups(conflict) == LogicLaws.GroupH,
                 "LA profile: the known STM32 identity wins over a conflicting display model");
 
@@ -61,7 +61,7 @@ namespace Enf.OcsFFT.Core
             {
                 Model = "", LaChannelCount = 16, LaSupportedGroups = LogicLaws.GroupBoth
             };
-            SelfTest.Check(LogicLaws.DetectedBoardLanes(unknown) == 7
+            SelfTestHost.Check(LogicLaws.DetectedBoardLanes(unknown) == 7
                 && LogicLaws.DetectedBoardGroups(unknown) == LogicLaws.GroupH,
                 "LA profile: an unidentified descriptor cannot enable retired lanes");
 
@@ -72,7 +72,7 @@ namespace Enf.OcsFFT.Core
                 LaSupportedGroups = LogicLaws.GroupBoth,
                 LaPinNames = new List<string> { "FP0", "FP1", "FP2", "FP3", "FP4", "FP5", "FP6", "FP7", "FP8", "FP9", "FP10", "FP11", "FP12", "FP13", "FP14", "FP15" }
             };
-            SelfTest.Check(LogicLaws.DetectedBoardLanes(future) == 16
+            SelfTestHost.Check(LogicLaws.DetectedBoardLanes(future) == 16
                 && LogicLaws.DetectedBoardGroups(future) == LogicLaws.GroupBoth
                 && LogicLaws.BoardLaneExists(future, 15, 16)
                 && !LogicLaws.BoardLaneExists(future, 7, 7)
@@ -83,7 +83,7 @@ namespace Enf.OcsFFT.Core
                 Model = "Future FPGA single group", LaChannelCount = 16,
                 LaSupportedGroups = LogicLaws.GroupH
             };
-            SelfTest.Check(LogicLaws.CaptureLaneExtent(null, LogicLaws.GroupH) == 7
+            SelfTestHost.Check(LogicLaws.CaptureLaneExtent(null, LogicLaws.GroupH) == 7
                 && LogicLaws.CaptureLaneExtent(null, LogicLaws.GroupBoth) == 0
                 && LogicLaws.CaptureLaneExtent(future, LogicLaws.GroupBoth) == 16
                 && LogicLaws.CaptureLaneExtent(future, LogicLaws.GroupH) == 0
@@ -94,7 +94,7 @@ namespace Enf.OcsFFT.Core
                 Model = "Future 8-lane board", LaChannelCount = 8,
                 LaSupportedGroups = LogicLaws.GroupBoth
             };
-            SelfTest.Check(LogicLaws.CaptureLaneExtent(futureNarrow, LogicLaws.GroupBoth) == 8
+            SelfTestHost.Check(LogicLaws.CaptureLaneExtent(futureNarrow, LogicLaws.GroupBoth) == 8
                 && LogicLaws.CaptureLaneExtent(futureNarrow, LogicLaws.GroupH) == 0
                 && LogicLaws.CaptureLaneExtent(futureNarrow, LogicLaws.GroupD) == 0
                 && LogicLaws.DescribeBoardLaCapability(futureNarrow).Contains("Advertised board profile")
@@ -119,7 +119,7 @@ namespace Enf.OcsFFT.Core
                 if (guess.Protocol == "PWM" && (int)guess.Suggested["lane"] == 0) lowSeenWithMask = true;
                 if (guess.Summary.Contains("D15")) highSeenWithMask = true;
             }
-            SelfTest.Check(highSeenWithoutMask && lowSeenWithMask && !highSeenWithMask
+            SelfTestHost.Check(highSeenWithoutMask && lowSeenWithMask && !highSeenWithMask
                 && ProtocolAutoDetect.Detect(stored, new bool[0]).Count == 0
                 && stored.Words[0] == ((1u << 15) | 1u),
                 "LA profile: protocol auto-detect ignores disabled/high lanes without modifying raw words");
@@ -129,7 +129,7 @@ namespace Enf.OcsFFT.Core
             var focusedHigh = new DecoderConfig();
             focusedHigh.MapPin(ActivityDecoder.FocusPin, 15);
             DecoderResult hiddenFocus = activity.Decode(stored, focusedHigh, visible);
-            SelfTest.Check(activityRows.Rows.Count == 1 && activityRows.Rows[0].Text.StartsWith("D0:")
+            SelfTestHost.Check(activityRows.Rows.Count == 1 && activityRows.Rows[0].Text.StartsWith("D0:")
                 && activityRows.Annotations.Count == 1 && activityRows.Annotations[0].Lane == 0
                 && !string.IsNullOrEmpty(hiddenFocus.Error) && stored.Words[0] == ((1u << 15) | 1u),
                 "LA activity: a pinless scan and explicit focus cannot read disabled high lanes");
@@ -143,7 +143,7 @@ namespace Enf.OcsFFT.Core
             DecoderResult busOff = bus.Decode(stored, busConfig, portH);
             busConfig.SetOption(ParallelBusDecoder.WidthOption, "1");
             DecoderResult busOn = bus.Decode(stored, busConfig, portH);
-            SelfTest.Check(!string.IsNullOrEmpty(busOff.Error) && busOff.Error.Contains("D7")
+            SelfTestHost.Check(!string.IsNullOrEmpty(busOff.Error) && busOff.Error.Contains("D7")
                 && busOn.Error == null && busOn.Rows.Count > 0,
                 "LA parallel bus: every consecutive data lane must be enabled, not just d0");
 
@@ -152,7 +152,7 @@ namespace Enf.OcsFFT.Core
             catch (ArgumentOutOfRangeException) { zeroRefused = true; }
             byte[] sevenLaneConfig = LogicBlock.BuildConfig(1000000, 1024, 0, 0, 0,
                 LogicLaws.GroupH, false, 0x007F);
-            SelfTest.Check(zeroRefused && sevenLaneConfig.Length == 29
+            SelfTestHost.Check(zeroRefused && sevenLaneConfig.Length == 29
                 && sevenLaneConfig[25] == 0x5A && sevenLaneConfig[26] == 2
                 && sevenLaneConfig[27] == 0x7F && sevenLaneConfig[28] == 0,
                 "LA wire mask: zero is refused and the 7-lane mask is encoded explicitly");
@@ -160,7 +160,7 @@ namespace Enf.OcsFFT.Core
                 LogicLaws.GroupBoth, false, 0xFFFF);
             byte[] legacyConfig = LogicBlock.BuildConfig(1000000, 1024, 0, 0, 0,
                 LogicLaws.GroupBoth, false);
-            SelfTest.Check(allLaneConfig.Length == legacyConfig.Length + 4
+            SelfTestHost.Check(allLaneConfig.Length == legacyConfig.Length + 4
                 && allLaneConfig[25] == 0x5A && allLaneConfig[26] == 2
                 && allLaneConfig[27] == 0xFF && allLaneConfig[28] == 0xFF,
                 "LA wire mask: explicit all-lanes resets sticky masks while legacy frames stay canonical");
@@ -178,14 +178,14 @@ namespace Enf.OcsFFT.Core
                 foreach (string line in lines)
                     if (line.Length > 0 && char.IsDigit(line[0])) data.Add(line);
                 string vcd = VcdExport.Export(exportCapture, onlyD0);
-                SelfTest.Check(selectedRows == 2 && data.Count == 2
+                SelfTestHost.Check(selectedRows == 2 && data.Count == 2
                     && data[0] == "0,0,1,1" && data[1] == "2,0.000002,0,0"
                     && vcd.IndexOf(" D15 ", StringComparison.Ordinal) < 0
                     && vcd.IndexOf("#1\n", StringComparison.Ordinal) < 0
                     && vcd.IndexOf("#2\n", StringComparison.Ordinal) >= 0
                     && exportWords[0] == 0x8001u && exportWords[2] == 0x8000u,
                     "LA export: CSV words and VCD timestamps exclude hidden changes without altering stored data");
-                SelfTest.Check(LogicCsvExport.SaveRunLength(csvPath, exportCapture, new bool[0]) == 1
+                SelfTestHost.Check(LogicCsvExport.SaveRunLength(csvPath, exportCapture, new bool[0]) == 1
                     && LogicLaws.ExportWordMask(new bool[0], 16) == 0u
                     && LogicLaws.ExportWordMask(null, 16) == uint.MaxValue,
                     "LA export: short masks fail closed; null retains the legacy full-word API");
@@ -194,7 +194,7 @@ namespace Enf.OcsFFT.Core
                 onlyD15[15] = true;
                 int futureRows = LaneMeasurementExport.Save(csvPath, exportCapture, onlyD15, 16, future);
                 string futureCsv = File.ReadAllText(csvPath);
-                SelfTest.Check(futureRows == 1 && futureCsv.IndexOf("15,FP15,", StringComparison.Ordinal) >= 0,
+                SelfTestHost.Check(futureRows == 1 && futureCsv.IndexOf("15,FP15,", StringComparison.Ordinal) >= 0,
                     "LA export: a future wider board's pin names survive the 16-lane measurement path");
             }
             finally { if (File.Exists(csvPath)) File.Delete(csvPath); }
@@ -213,7 +213,7 @@ namespace Enf.OcsFFT.Core
                 doc.Config["lane.15.enabled"] = true;
                 LaSessionFile.Save(path, doc);
                 LaSessionDocument read = LaSessionFile.Load(path);
-                SelfTest.Check(read.LaneCount == 16 && read.Words.Length == 3
+                SelfTestHost.Check(read.LaneCount == 16 && read.Words.Length == 3
                     && read.Words[0] == 0x00008080u && read.Words[1] == 0x0000FFFFu
                     && read.SegmentStarts.Length == 1 && read.SegmentStarts[0] == 2
                     && read.WordsAreUnfiltered && read.Config.ContainsKey("lane.15.enabled"),

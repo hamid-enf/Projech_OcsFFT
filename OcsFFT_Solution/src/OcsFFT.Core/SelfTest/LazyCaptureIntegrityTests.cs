@@ -1,5 +1,5 @@
 ﻿// =====================================================================
-// ENF OcsFFT — Core / SelfTest / LazyCaptureIntegrityTests.cs
+// ENF OcsFFT — Core / SelfTestHost / LazyCaptureIntegrityTests.cs
 // Synthetic deep-file reader tests; no WPF, device or measurement claims.
 // =====================================================================
 using System;
@@ -56,51 +56,51 @@ namespace Enf.OcsFFT.Core
                 new CaptureGap(0, 1), new CaptureGap(2, 2), new CaptureGap(2, 3),
                 new CaptureGap(5, 4), new CaptureGap(10, 5), new CaptureGap(12, 6) }, GapsTotalMissing = 21 };
             int[] full = CaptureGapBoundaries.ForWindow(capture, 12, 0, 12);
-            SelfTest.Check(full.Length == 3 && full[0] == 2 && full[1] == 5 && full[2] == 10,
+            SelfTestHost.Check(full.Length == 3 && full[0] == 2 && full[1] == 5 && full[2] == 10,
                 "CAP-D26: duplicate gaps coalesce and capture-edge gaps are excluded");
             int[] window = CaptureGapBoundaries.ForWindow(capture, 12, 2, 8);
-            SelfTest.Check(window.Length == 1 && window[0] == 3,
+            SelfTestHost.Check(window.Length == 1 && window[0] == 3,
                 "CAP-D26: only seams strictly inside a window are mapped to relative indices");
-            SelfTest.Check(CaptureGapBoundaries.ForWindow(capture, 12, 12, 0).Length == 0,
+            SelfTestHost.Check(CaptureGapBoundaries.ForWindow(capture, 12, 12, 0).Length == 0,
                 "CAP-D26: an empty window has no interior seams");
             var legacy = new CaptureData { Samples = new double[4], Gaps = null };
-            SelfTest.Check(CaptureGapBoundaries.ForWindow(legacy, 4, 0, 4).Length == 0,
+            SelfTestHost.Check(CaptureGapBoundaries.ForWindow(legacy, 4, 0, 4).Length == 0,
                 "CAP-D26: a legacy empty ledger maps to no declared seams, not proof of continuity");
-            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate { CaptureGapBoundaries.ForWindow(capture, 12, -1, 1); },
+            SelfTestHost.CheckThrows<ArgumentOutOfRangeException>(delegate { CaptureGapBoundaries.ForWindow(capture, 12, -1, 1); },
                 "CAP-D26: negative window start is refused");
-            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate { CaptureGapBoundaries.ForWindow(capture, 12, 11, 2); },
+            SelfTestHost.CheckThrows<ArgumentOutOfRangeException>(delegate { CaptureGapBoundaries.ForWindow(capture, 12, 11, 2); },
                 "CAP-D26: a window past the retained sample count is refused");
             var mismatched = new CaptureData { Samples = new double[12], Gaps = new CaptureGap[0] };
-            SelfTest.CheckThrows<InvalidDataException>(delegate { CaptureGapBoundaries.ForWindow(mismatched, 11, 0, 1); },
+            SelfTestHost.CheckThrows<InvalidDataException>(delegate { CaptureGapBoundaries.ForWindow(mismatched, 11, 0, 1); },
                 "CAP-D26: the loaded array length must match the declared count even without gaps");
             capture.GapsTruncated = true;
-            SelfTest.CheckThrows<InvalidDataException>(delegate { CaptureGapBoundaries.ForWindow(capture, 12, 0, 2); },
+            SelfTestHost.CheckThrows<InvalidDataException>(delegate { CaptureGapBoundaries.ForWindow(capture, 12, 0, 2); },
                 "CAP-D26: truncated ledgers are refused even for a window before the retained marks");
             capture.GapsTruncated = false; capture.Recovered = true;
-            SelfTest.CheckThrows<InvalidDataException>(delegate { CaptureGapBoundaries.ForWindow(capture, 12, 0, 12); },
+            SelfTestHost.CheckThrows<InvalidDataException>(delegate { CaptureGapBoundaries.ForWindow(capture, 12, 0, 12); },
                 "CAP-D26: recovered, checksum-unverified samples are refused");
             capture.Recovered = false; capture.GapsTotalMissing = 20;
-            SelfTest.CheckThrows<InvalidDataException>(delegate { CaptureGapBoundaries.ForWindow(capture, 12, 0, 12); },
+            SelfTestHost.CheckThrows<InvalidDataException>(delegate { CaptureGapBoundaries.ForWindow(capture, 12, 0, 12); },
                 "CAP-D26: gap totals must match the complete ledger");
             capture.Gaps = new[] { new CaptureGap(4, 1), new CaptureGap(3, 1) }; capture.GapsTotalMissing = 2;
-            SelfTest.CheckThrows<InvalidDataException>(delegate { CaptureGapBoundaries.ForWindow(capture, 12, 0, 12); },
+            SelfTestHost.CheckThrows<InvalidDataException>(delegate { CaptureGapBoundaries.ForWindow(capture, 12, 0, 12); },
                 "CAP-D26: out-of-order gaps are refused");
             capture.Gaps = new[] { new CaptureGap(4, 0) }; capture.GapsTotalMissing = 0;
-            SelfTest.CheckThrows<InvalidDataException>(delegate { CaptureGapBoundaries.ForWindow(capture, 12, 0, 12); },
+            SelfTestHost.CheckThrows<InvalidDataException>(delegate { CaptureGapBoundaries.ForWindow(capture, 12, 0, 12); },
                 "CAP-D26: a nonpositive missing count is refused");
             capture.Gaps = new[] { new CaptureGap(13, 1) }; capture.GapsTotalMissing = 1;
-            SelfTest.CheckThrows<InvalidDataException>(delegate { CaptureGapBoundaries.ForWindow(capture, 12, 0, 12); },
+            SelfTestHost.CheckThrows<InvalidDataException>(delegate { CaptureGapBoundaries.ForWindow(capture, 12, 0, 12); },
                 "CAP-D26: a seam outside the retained sample span is refused");
             capture.Gaps = new[] { new CaptureGap(1, long.MaxValue), new CaptureGap(2, 1) }; capture.GapsTotalMissing = long.MaxValue;
-            SelfTest.CheckThrows<InvalidDataException>(delegate { CaptureGapBoundaries.ForWindow(capture, 12, 0, 12); },
+            SelfTestHost.CheckThrows<InvalidDataException>(delegate { CaptureGapBoundaries.ForWindow(capture, 12, 0, 12); },
                 "CAP-D26: the ledger sum cannot overflow");
             capture.Gaps = new CaptureGap[] { null }; capture.GapsTotalMissing = 0;
-            SelfTest.CheckThrows<InvalidDataException>(delegate { CaptureGapBoundaries.ForWindow(capture, 12, 0, 12); },
+            SelfTestHost.CheckThrows<InvalidDataException>(delegate { CaptureGapBoundaries.ForWindow(capture, 12, 0, 12); },
                 "CAP-D26: a null gap entry is refused");
             double[] samples = { -1, 1, 1, -1, -1, 1, 1, -1, -1, 1, 1, -1 };
             capture.Samples = samples; capture.Gaps = new[] { new CaptureGap(5, 3) }; capture.GapsTotalMissing = 3;
             var result = DeepMeasure.Analyze(samples, 10, CaptureGapBoundaries.ForWindow(capture, 12, 0, 12));
-            SelfTest.Check(result.SeamCount == 1 && result.CycleCount == 1,
+            SelfTestHost.Check(result.SeamCount == 1 && result.CycleCount == 1,
                 "CAP-D26: DeepMeasure does not create the cycle crossing the declared seam");
         }
 
@@ -111,24 +111,24 @@ namespace Enf.OcsFFT.Core
             using (var fragmented = new FragmentedStream(bytes, 3))
             {
                 double[] exact = CaptureFile.ReadRangeSamples(fragmented, 3);
-                SelfTest.Check(exact.Length == 3 && exact[0] == 11 && exact[1] == -22 && exact[2] == 0.125,
+                SelfTestHost.Check(exact.Length == 3 && exact[0] == 11 && exact[1] == -22 && exact[2] == 0.125,
                     "CAP-D21: a complete range survives fragmented reads");
             }
             using (var torn = new FragmentedStream(bytes, 3))
             {
-                SelfTest.CheckThrows<InvalidDataException>(delegate { CaptureFile.ReadRangeSamples(torn, 4); },
+                SelfTestHost.CheckThrows<InvalidDataException>(delegate { CaptureFile.ReadRangeSamples(torn, 4); },
                     "CAP-D21: a stream ending inside the requested range is refused, not zero-filled");
             }
             using (var partialDouble = new MemoryStream(new byte[15]))
             {
-                SelfTest.CheckThrows<InvalidDataException>(delegate { CaptureFile.ReadRangeSamples(partialDouble, 2); },
+                SelfTestHost.CheckThrows<InvalidDataException>(delegate { CaptureFile.ReadRangeSamples(partialDouble, 2); },
                     "CAP-D21: a partial double is refused");
             }
             using (var empty = new MemoryStream())
             {
-                SelfTest.Check(CaptureFile.ReadRangeSamples(empty, 0).Length == 0,
+                SelfTestHost.Check(CaptureFile.ReadRangeSamples(empty, 0).Length == 0,
                     "CAP-D21: an empty requested range remains empty");
-                SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate { CaptureFile.ReadRangeSamples(empty, -1); },
+                SelfTestHost.CheckThrows<ArgumentOutOfRangeException>(delegate { CaptureFile.ReadRangeSamples(empty, -1); },
                     "CAP-D21: a negative range count is refused");
             }
 
@@ -140,29 +140,29 @@ namespace Enf.OcsFFT.Core
                 CaptureFile.Save(path, new CaptureData { Samples = new[] { 11.0, -22.0, 0.125 },
                     SampleRateHz = 10, SourceType = "synthetic", CreatedUtc = DateTime.UtcNow });
                 double[] range = CaptureFile.LoadRange(path, 1, 99);
-                SelfTest.Check(range.Length == 2 && range[0] == -22 && range[1] == 0.125,
+                SelfTestHost.Check(range.Length == 2 && range[0] == -22 && range[1] == 0.125,
                     "CAP-D21: an on-disk range clamps to the declared tail");
                 int stride;
                 double[] preview = CaptureFile.LoadDecimatedStrided(path, 10, out stride);
-                SelfTest.Check(stride == 1 && preview.Length == 3 && preview[1] == -22,
+                SelfTestHost.Check(stride == 1 && preview.Length == 3 && preview[1] == -22,
                     "CAP-D21: the stride-one preview uses the exact range path");
 
                 // v1 files may lack the later gap ledger, but not their hash.
                 // Rename each key (equal length, payload untouched) to test
                 // that missing checksum metadata is never called verified.
                 ChangeHeader(path, "checksum_fn", "checksum_xx");
-                SelfTest.CheckThrows<InvalidDataException>(delegate { CaptureFile.Load(path); },
+                SelfTestHost.CheckThrows<InvalidDataException>(delegate { CaptureFile.Load(path); },
                     "CAP-D22: Load refuses a nonempty file without a checksum function");
-                SelfTest.CheckThrows<InvalidDataException>(delegate
+                SelfTestHost.CheckThrows<InvalidDataException>(delegate
                 {
                     int s; long[] ix; CaptureFile.LoadDecimated(path, 2, out s, out ix);
                 }, "CAP-D22: the envelope refuses a missing checksum function");
                 CaptureFile.Save(path, new CaptureData { Samples = new[] { 11.0, -22.0, 0.125 },
                     SampleRateHz = 10, SourceType = "synthetic", CreatedUtc = DateTime.UtcNow });
                 ChangeHeader(path, "payload_checksum", "payload_checksuX");
-                SelfTest.CheckThrows<InvalidDataException>(delegate { CaptureFile.Load(path); },
+                SelfTestHost.CheckThrows<InvalidDataException>(delegate { CaptureFile.Load(path); },
                     "CAP-D22: Load refuses a nonempty file without a payload checksum");
-                SelfTest.CheckThrows<InvalidDataException>(delegate
+                SelfTestHost.CheckThrows<InvalidDataException>(delegate
                 {
                     int s; long[] ix; CaptureFile.LoadDecimated(path, 2, out s, out ix);
                 }, "CAP-D22: the envelope refuses a missing payload checksum");
@@ -171,7 +171,7 @@ namespace Enf.OcsFFT.Core
                 var info = CaptureFile.ReadHeader(path);
                 using (var writer = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite))
                     writer.SetLength(info.PayloadOffset + 16);
-                SelfTest.CheckThrows<InvalidDataException>(delegate { CaptureFile.LoadRange(path, 0, 3); },
+                SelfTestHost.CheckThrows<InvalidDataException>(delegate { CaptureFile.LoadRange(path, 0, 3); },
                     "CAP-D21: an already truncated capture is refused at header validation");
 
                 string emptyPath = Path.Combine(dir, "empty.enfcap");
@@ -180,25 +180,25 @@ namespace Enf.OcsFFT.Core
                 CaptureFile.Save(emptyPath, emptyCapture);
                 long[] indices;
                 double[] noSamples = CaptureFile.LoadDecimated(emptyPath, 3, out stride, out indices);
-                SelfTest.Check(noSamples.Length == 0 && indices.Length == 0 && stride == 1,
+                SelfTestHost.Check(noSamples.Length == 0 && indices.Length == 0 && stride == 1,
                     "CAP-D22: a correctly hashed empty payload produces an empty envelope");
                 ChangeHeader(emptyPath, CaptureFile.EmptyPayloadChecksumHex,
                     CaptureFile.EmptyPayloadChecksumHex.ToLowerInvariant());
                 noSamples = CaptureFile.LoadDecimated(emptyPath, 3, out stride, out indices);
-                SelfTest.Check(noSamples.Length == 0 && CaptureFile.Load(emptyPath).Samples.Length == 0,
+                SelfTestHost.Check(noSamples.Length == 0 && CaptureFile.Load(emptyPath).Samples.Length == 0,
                     "CAP-D22: lowercase checksum is accepted consistently with Load");
                 ChangeHeader(emptyPath, CaptureFile.EmptyPayloadChecksumHex.ToLowerInvariant(), "0000000000000000");
-                SelfTest.CheckThrows<InvalidDataException>(delegate { CaptureFile.Load(emptyPath); },
+                SelfTestHost.CheckThrows<InvalidDataException>(delegate { CaptureFile.Load(emptyPath); },
                     "CAP-D22: Load rejects an empty payload with a wrong checksum");
-                SelfTest.CheckThrows<InvalidDataException>(delegate
+                SelfTestHost.CheckThrows<InvalidDataException>(delegate
                 {
                     int s; long[] ix; CaptureFile.LoadDecimated(emptyPath, 3, out s, out ix);
                 }, "CAP-D22: the empty envelope rejects the same wrong checksum");
                 CaptureFile.Save(emptyPath, emptyCapture);
                 ChangeHeader(emptyPath, "fnv1a64", "badxxxx");
-                SelfTest.CheckThrows<InvalidDataException>(delegate { CaptureFile.Load(emptyPath); },
+                SelfTestHost.CheckThrows<InvalidDataException>(delegate { CaptureFile.Load(emptyPath); },
                     "CAP-D22: Load rejects an unknown checksum function");
-                SelfTest.CheckThrows<InvalidDataException>(delegate
+                SelfTestHost.CheckThrows<InvalidDataException>(delegate
                 {
                     int s; long[] ix; CaptureFile.LoadDecimated(emptyPath, 3, out s, out ix);
                 }, "CAP-D22: the empty envelope rejects the same unknown checksum function");
@@ -206,7 +206,7 @@ namespace Enf.OcsFFT.Core
                 using (var append = new FileStream(emptyPath, FileMode.Append, FileAccess.Write))
                     append.WriteByte(0x5a);
                 noSamples = CaptureFile.LoadDecimated(emptyPath, 3, out stride, out indices);
-                SelfTest.Check(noSamples.Length == 0 && CaptureFile.ReadHeader(emptyPath).Interrupted,
+                SelfTestHost.Check(noSamples.Length == 0 && CaptureFile.ReadHeader(emptyPath).Interrupted,
                     "CAP-D22: an interrupted tail is not treated as declared payload");
             }
             finally { Directory.Delete(dir, true); }

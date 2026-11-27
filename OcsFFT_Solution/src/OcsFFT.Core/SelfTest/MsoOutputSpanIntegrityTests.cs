@@ -12,7 +12,7 @@ namespace Enf.OcsFFT.Core
             int samples; bool capped; string reason;
             bool ok = MsoOutputSpanPlanner.TryPlanSingleShot(words, digitalHz, analogHz,
                 out samples, out capped, out reason);
-            SelfTest.Check(ok && samples == expected && capped == expectCap && reason == null,
+            SelfTestHost.Check(ok && samples == expected && capped == expectCap && reason == null,
                 "CAP-M8: " + label, "accepted=" + ok + " samples=" + samples
                     + " capped=" + capped + " reason=" + reason);
         }
@@ -22,7 +22,7 @@ namespace Enf.OcsFFT.Core
             int samples; bool capped; string reason;
             bool ok = MsoOutputSpanPlanner.TryPlanSingleShot(words, digitalHz, analogHz,
                 out samples, out capped, out reason);
-            SelfTest.Check(!ok && samples == 0 && !capped && !string.IsNullOrEmpty(reason),
+            SelfTestHost.Check(!ok && samples == 0 && !capped && !string.IsNullOrEmpty(reason),
                 "CAP-M8: " + label, "accepted=" + ok + " samples=" + samples + " reason=" + reason);
         }
 
@@ -39,7 +39,7 @@ namespace Enf.OcsFFT.Core
             MixedCapture capture = null;
             bool ok = plan && MsoLiveAlignmentGuard.TryAlign(new[] { row }, analogHz, words,
                 digitalHz, 1, limit, out capture, out alignmentNote, out alignmentReason);
-            SelfTest.Check(ok && capture.SampleCount == expected && !capped,
+            SelfTestHost.Check(ok && capture.SampleCount == expected && !capped,
                 "CAP-M8: " + label, "accepted=" + ok + " count="
                     + (capture == null ? -1 : capture.SampleCount) + " reason=" + alignmentReason);
             bool matches = ok && capture.SampleCount == expected;
@@ -65,14 +65,14 @@ namespace Enf.OcsFFT.Core
                 for (int i = 0; i < expected; i++)
                     if (capture.Words[i] != words[i]) { matches = false; break; }
             }
-            SelfTest.Check(matches && words[words.Length - 1] == (uint)(words.Length - 1)
+            SelfTestHost.Check(matches && words[words.Length - 1] == (uint)(words.Length - 1)
                 && row[row.Length - 1] == 10.0 + row.Length - 1,
                 "CAP-M8: " + label + " values and inputs", "source or output mismatch");
         }
 
         public static void Run()
         {
-            SelfTest.Section("CAP-M8 MSO single-shot output span");
+            SelfTestHost.Section("CAP-M8 MSO single-shot output span");
             Plan(16, 1000, 2000, 32, false, "twice-rate output uses a 32-tick grid");
             Plan(16, 1000, 1500, 24, false, "three-halves-rate output");
             Plan(16, 3, 10, 53, false, "fractional grid span rounds down, not up");

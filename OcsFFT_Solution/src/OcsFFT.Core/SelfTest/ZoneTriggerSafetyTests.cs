@@ -22,7 +22,7 @@ namespace Enf.OcsFFT.Core
 
         public static void Run()
         {
-            SelfTest.Section("Zone trigger edge-case integrity (TRIG-Z38..Z45)");
+            SelfTestHost.Section("Zone trigger edge-case integrity (TRIG-Z38..Z45)");
             var edge = new WaveformRule { Kind = WaveformRuleKind.Edge, Level = 0, Rising = true };
             double[] samples = { -1, 1, 1, -1, 1 };
             double[] flat = { -1, -1, -1, -1 };
@@ -34,157 +34,157 @@ namespace Enf.OcsFFT.Core
             var farRight = Zone(1e307, 1e308, 0.5, 1.5);
             var local = Zone(0, 0.1, 0.5, 1.5);
 
-            SelfTest.Check(ZoneTrigger.Qualifies(samples, fs, Zones(all), ZoneCondition.MustEnter, 1, 0, 4),
+            SelfTestHost.Check(ZoneTrigger.Qualifies(samples, fs, Zones(all), ZoneCondition.MustEnter, 1, 0, 4),
                 "TRIG-Z38: overflowing negative and positive offsets still cover the visible gate");
-            SelfTest.Check(!ZoneTrigger.Qualifies(samples, fs, Zones(all), ZoneCondition.MustNotEnter, 1, 0, 4),
+            SelfTestHost.Check(!ZoneTrigger.Qualifies(samples, fs, Zones(all), ZoneCondition.MustNotEnter, 1, 0, 4),
                 "TRIG-Z38: a spanning zone cannot falsely certify MustNotEnter");
-            SelfTest.Check(ZoneTrigger.Qualifies(samples, fs, Zones(before), ZoneCondition.MustEnter, 1, 0, 4),
+            SelfTestHost.Check(ZoneTrigger.Qualifies(samples, fs, Zones(before), ZoneCondition.MustEnter, 1, 0, 4),
                 "TRIG-Z38: negative overflow clips to the gate start");
-            SelfTest.Check(ZoneTrigger.Qualifies(samples, fs, Zones(after), ZoneCondition.MustEnter, 1, 0, 4),
+            SelfTestHost.Check(ZoneTrigger.Qualifies(samples, fs, Zones(after), ZoneCondition.MustEnter, 1, 0, 4),
                 "TRIG-Z38: positive overflow clips to the gate end");
-            SelfTest.Check(!ZoneTrigger.Qualifies(samples, fs, Zones(farLeft), ZoneCondition.MustEnter, 1, 0, 4)
+            SelfTestHost.Check(!ZoneTrigger.Qualifies(samples, fs, Zones(farLeft), ZoneCondition.MustEnter, 1, 0, 4)
                 && ZoneTrigger.Qualifies(samples, fs, Zones(farLeft), ZoneCondition.MustNotEnter, 1, 0, 4)
                 && !ZoneTrigger.Qualifies(samples, fs, Zones(farRight), ZoneCondition.MustEnter, 1, 0, 4)
                 && ZoneTrigger.Qualifies(samples, fs, Zones(farRight), ZoneCondition.MustNotEnter, 1, 0, 4),
                 "TRIG-Z38: zones entirely outside either side stay empty");
 
-            SelfTest.Check(Index(ZoneTrigger.FindFirst(samples, fs, edge, Zones(all), ZoneCondition.MustEnter, 0, 4)) == 1,
+            SelfTestHost.Check(Index(ZoneTrigger.FindFirst(samples, fs, edge, Zones(all), ZoneCondition.MustEnter, 0, 4)) == 1,
                 "TRIG-Z39: prefix search clips a spanning overflow to the visible gate");
-            SelfTest.Check(ZoneTrigger.FindFirst(samples, fs, edge, Zones(all), ZoneCondition.MustNotEnter, 0, 4) == null,
+            SelfTestHost.Check(ZoneTrigger.FindFirst(samples, fs, edge, Zones(all), ZoneCondition.MustNotEnter, 0, 4) == null,
                 "TRIG-Z39: prefix search cannot falsely certify MustNotEnter on overflow");
-            SelfTest.Check(Index(ZoneTrigger.FindFirst(samples, fs, edge, Zones(before), ZoneCondition.MustEnter, 0, 4)) == 1,
+            SelfTestHost.Check(Index(ZoneTrigger.FindFirst(samples, fs, edge, Zones(before), ZoneCondition.MustEnter, 0, 4)) == 1,
                 "TRIG-Z39: prefix search clips negative overflow to the left");
-            SelfTest.Check(Index(ZoneTrigger.FindFirst(samples, fs, edge, Zones(after), ZoneCondition.MustEnter, 0, 4)) == 1,
+            SelfTestHost.Check(Index(ZoneTrigger.FindFirst(samples, fs, edge, Zones(after), ZoneCondition.MustEnter, 0, 4)) == 1,
                 "TRIG-Z39: prefix search clips positive overflow to the right");
-            SelfTest.Check(Index(ZoneTrigger.FindFirst(samples, fs, edge, Zones(farLeft), ZoneCondition.MustNotEnter, 0, 4)) == 1
+            SelfTestHost.Check(Index(ZoneTrigger.FindFirst(samples, fs, edge, Zones(farLeft), ZoneCondition.MustNotEnter, 0, 4)) == 1
                 && Index(ZoneTrigger.FindFirst(samples, fs, edge, Zones(farRight), ZoneCondition.MustNotEnter, 0, 4)) == 1,
                 "TRIG-Z39: prefix search preserves empty zones beyond either gate edge");
 
-            SelfTest.CheckThrows<ArgumentException>(delegate
+            SelfTestHost.CheckThrows<ArgumentException>(delegate
             { ZoneTrigger.FindFirst(flat, fs, edge, Zones((MaskSegment)null), ZoneCondition.MustEnter, 0, 3); },
                 "TRIG-Z40: a null zone is refused before a no-hit result");
-            SelfTest.CheckThrows<ArgumentException>(delegate
+            SelfTestHost.CheckThrows<ArgumentException>(delegate
             { ZoneTrigger.FindFirst(samples, fs, edge, Zones((MaskSegment)null), ZoneCondition.MustEnter, 0, 4); },
                 "TRIG-Z40: a null zone with a candidate is an argument error, not a crash");
-            SelfTest.CheckThrows<ArgumentException>(delegate
+            SelfTestHost.CheckThrows<ArgumentException>(delegate
             { ZoneTrigger.FindFirst(flat, fs, edge, Zones(Zone(1, 0, 0, 1)), ZoneCondition.MustEnter, 0, 3); },
                 "TRIG-Z40: reversed time bounds are refused without candidates");
-            SelfTest.CheckThrows<ArgumentException>(delegate
+            SelfTestHost.CheckThrows<ArgumentException>(delegate
             { ZoneTrigger.FindFirst(samples, fs, edge, Zones(Zone(0, 1, 2, 1)), ZoneCondition.MustEnter, 0, 4); },
                 "TRIG-Z40: reversed amplitude bounds are refused with candidates");
-            SelfTest.CheckThrows<ArgumentException>(delegate
+            SelfTestHost.CheckThrows<ArgumentException>(delegate
             { ZoneTrigger.FindFirst(flat, fs, edge, Zones(Zone(double.NaN, 1, 0, 1)), ZoneCondition.MustEnter, 0, 3); },
                 "TRIG-Z40: a non-finite zone time is refused without candidates");
-            SelfTest.CheckThrows<ArgumentException>(delegate
+            SelfTestHost.CheckThrows<ArgumentException>(delegate
             { ZoneTrigger.FindFirst(samples, fs, edge, Zones(Zone(0, 1, 0, double.PositiveInfinity)), ZoneCondition.MustEnter, 0, 4); },
                 "TRIG-Z40: a non-finite zone level is refused with candidates");
-            SelfTest.CheckThrows<ArgumentException>(delegate
+            SelfTestHost.CheckThrows<ArgumentException>(delegate
             { ZoneTrigger.FindFirst(samples, fs, edge, Zones(local, Zone(0, 0, 0, 1)), ZoneCondition.MustEnter, 0, 4); },
                 "TRIG-Z40: a later invalid zone cannot hide behind an earlier zone");
-            SelfTest.CheckThrows<ArgumentException>(delegate
+            SelfTestHost.CheckThrows<ArgumentException>(delegate
             { ZoneTrigger.FindFirst(null, fs, edge, Zones(local), ZoneCondition.MustEnter, 0, 0); },
                 "TRIG-Z40: a null capture is refused before searching");
-            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            SelfTestHost.CheckThrows<ArgumentOutOfRangeException>(delegate
             { ZoneTrigger.FindFirst(flat, fs, edge, Zones(local), ZoneCondition.MustEnter, 1, 4); },
                 "TRIG-Z40: an out-of-range gate is refused even without candidates");
 
             var badCondition = (ZoneCondition)77;
-            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            SelfTestHost.CheckThrows<ArgumentOutOfRangeException>(delegate
             { ZoneTrigger.Qualifies(samples, fs, Zones(local), badCondition, 1, 0, 4); },
                 "TRIG-Z41: a single-candidate zone rejects an unknown condition");
-            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            SelfTestHost.CheckThrows<ArgumentOutOfRangeException>(delegate
             { ZoneTrigger.FindFirst(samples, fs, edge, Zones(local), badCondition, 0, 4); },
                 "TRIG-Z41: a zone search rejects an unknown condition with candidates");
-            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            SelfTestHost.CheckThrows<ArgumentOutOfRangeException>(delegate
             { ZoneTrigger.FindFirst(flat, fs, edge, Zones(local), badCondition, 0, 3); },
                 "TRIG-Z41: an unknown condition is rejected even when no candidates exist");
 
             foreach (double bad in new[] { double.NaN, double.PositiveInfinity, double.NegativeInfinity })
             {
                 double[] one = { -1, bad, -1 };
-                SelfTest.CheckThrows<ArgumentException>(delegate
+                SelfTestHost.CheckThrows<ArgumentException>(delegate
                 { ZoneTrigger.Qualifies(one, fs, Zones(local), ZoneCondition.MustNotEnter, 1, 0, 2); },
                     "TRIG-Z42: an observed non-finite sample cannot certify an untouched zone " + bad);
             }
-            SelfTest.CheckThrows<ArgumentException>(delegate
+            SelfTestHost.CheckThrows<ArgumentException>(delegate
             { ZoneTrigger.Qualifies(new[] { -1.0, -1, double.NaN }, fs, Zones(local), ZoneCondition.MustNotEnter, 1, 0, 2); },
                 "TRIG-Z42: an invalid sample on the inclusive zone endpoint is observed");
-            SelfTest.Check(ZoneTrigger.Qualifies(new[] { double.NaN, -1.0, 1 }, fs, Zones(local),
+            SelfTestHost.Check(ZoneTrigger.Qualifies(new[] { double.NaN, -1.0, 1 }, fs, Zones(local),
                     ZoneCondition.MustEnter, 1, 0, 2),
                 "TRIG-Z42: an unobserved non-finite value outside the requested zone is not scanned");
-            SelfTest.Check(ZoneTrigger.Qualifies(new[] { -1.0, 1, double.NaN }, fs, Zones(local),
+            SelfTestHost.Check(ZoneTrigger.Qualifies(new[] { -1.0, 1, double.NaN }, fs, Zones(local),
                     ZoneCondition.MustEnter, 1, 0, 2),
                 "TRIG-Z42: an already-proved intersection does not claim to inspect the zone tail");
 
-            SelfTest.CheckThrows<ArgumentException>(delegate
+            SelfTestHost.CheckThrows<ArgumentException>(delegate
             { ZoneTrigger.FindFirst(new[] { -1.0, double.NaN, 1 }, fs, edge, Zones(local), ZoneCondition.MustEnter, 0, 2); },
                 "TRIG-Z43: a non-finite gate cannot generate a crossing across the bad sample");
-            SelfTest.CheckThrows<ArgumentException>(delegate
+            SelfTestHost.CheckThrows<ArgumentException>(delegate
             { ZoneTrigger.FindFirst(new[] { double.NaN, double.NaN }, fs, edge, Zones(local), ZoneCondition.MustNotEnter, 0, 1); },
                 "TRIG-Z43: a non-finite gate is refused even without a candidate");
-            SelfTest.CheckThrows<ArgumentException>(delegate
+            SelfTestHost.CheckThrows<ArgumentException>(delegate
             { ZoneTrigger.FindFirst(new[] { double.NaN, -1.0, -1 }, fs, edge, Zones(local), ZoneCondition.MustNotEnter, 0, 2); },
                 "TRIG-Z43: the first gate sample is validated even without a candidate");
-            SelfTest.CheckThrows<ArgumentException>(delegate
+            SelfTestHost.CheckThrows<ArgumentException>(delegate
             { ZoneTrigger.FindFirst(new[] { -1.0, -1, double.NaN }, fs, edge, Zones(local), ZoneCondition.MustNotEnter, 0, 2); },
                 "TRIG-Z43: the last gate sample is validated even without a candidate");
-            SelfTest.CheckThrows<ArgumentException>(delegate
+            SelfTestHost.CheckThrows<ArgumentException>(delegate
             { ZoneTrigger.FindFirst(new[] { -1.0, double.PositiveInfinity, 1 }, fs, edge, Zones(local), ZoneCondition.MustEnter, 0, 2); },
                 "TRIG-Z43: positive infinity inside the gate is refused");
-            SelfTest.CheckThrows<ArgumentException>(delegate
+            SelfTestHost.CheckThrows<ArgumentException>(delegate
             { ZoneTrigger.FindFirst(new[] { -1.0, double.NegativeInfinity, 1 }, fs, edge, Zones(local), ZoneCondition.MustEnter, 0, 2); },
                 "TRIG-Z43: negative infinity inside the gate is refused");
-            SelfTest.Check(Index(ZoneTrigger.FindFirst(new[] { double.NaN, -1.0, 1, double.NaN }, fs,
+            SelfTestHost.Check(Index(ZoneTrigger.FindFirst(new[] { double.NaN, -1.0, 1, double.NaN }, fs,
                     edge, Zones(local), ZoneCondition.MustEnter, 1, 2)) == 2,
                 "TRIG-Z43: non-finite samples outside the selected gate do not invalidate it");
 
             var unknown = new WaveformRule { Kind = (WaveformRuleKind)99 };
-            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            SelfTestHost.CheckThrows<ArgumentOutOfRangeException>(delegate
             { WaveformRules.FindFirst(samples, fs, unknown, 0, 4); },
                 "TRIG-Z44: an unknown rule family is refused by the array engine");
-            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            SelfTestHost.CheckThrows<ArgumentOutOfRangeException>(delegate
             { WaveformRules.FindAll(samples, fs, unknown, 0, 4); },
                 "TRIG-Z44: an unknown rule family cannot silently produce zero marks");
-            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            SelfTestHost.CheckThrows<ArgumentOutOfRangeException>(delegate
             { ZoneTrigger.FindFirst(samples, fs, unknown, Zones(local), ZoneCondition.MustEnter, 0, 4); },
                 "TRIG-Z44: a zone search also refuses an unknown rule family");
-            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            SelfTestHost.CheckThrows<ArgumentOutOfRangeException>(delegate
             { new WaveformRuleStream(unknown, fs, 0); },
                 "TRIG-Z44: the stream engine refuses an unknown rule family");
             var negativeKind = new WaveformRule { Kind = (WaveformRuleKind)(-1) };
-            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            SelfTestHost.CheckThrows<ArgumentOutOfRangeException>(delegate
             { WaveformRules.FindFirst(samples, fs, negativeKind, 0, 4); },
                 "TRIG-Z44: a negative unknown rule family is refused");
-            SelfTest.Check(Index(WaveformRules.FindFirst(samples, fs, edge, 0, 4)) == 1,
+            SelfTestHost.Check(Index(WaveformRules.FindFirst(samples, fs, edge, 0, 4)) == 1,
                 "TRIG-Z44: a known edge family retains its original result");
 
             double[] still = { -1, -1, -1, -1, -1 };
             var timeout = new WaveformRule { Kind = WaveformRuleKind.Timeout, Level = 0, MinSeconds = double.MaxValue };
-            SelfTest.Check(WaveformRules.FindFirst(still, fs, timeout, 0, 4) == null,
+            SelfTestHost.Check(WaveformRules.FindFirst(still, fs, timeout, 0, 4) == null,
                 "TRIG-Z45: an overflowing timeout cannot invent an immediate array match");
             timeout.MinSeconds = double.PositiveInfinity;
-            SelfTest.Check(WaveformRules.FindFirst(still, fs, timeout, 0, 4) == null,
+            SelfTestHost.Check(WaveformRules.FindFirst(still, fs, timeout, 0, 4) == null,
                 "TRIG-Z45: an infinite timeout stays unbounded on the array path");
-            SelfTest.Check(ZoneTrigger.FindFirst(still, fs, timeout, Zones(local), ZoneCondition.MustNotEnter, 0, 4) == null,
+            SelfTestHost.Check(ZoneTrigger.FindFirst(still, fs, timeout, Zones(local), ZoneCondition.MustNotEnter, 0, 4) == null,
                 "TRIG-Z45: an unbounded timeout cannot fabricate a zone-qualified match");
             timeout.MinSeconds = 0.35;
-            SelfTest.Check(Index(WaveformRules.FindFirst(still, fs, timeout, 0, 4)) == 4,
+            SelfTestHost.Check(Index(WaveformRules.FindFirst(still, fs, timeout, 0, 4)) == 4,
                 "TRIG-Z45: a 3.5-sample minimum completes at the next sample");
             timeout.MinSeconds = 0.25;
-            SelfTest.Check(Index(WaveformRules.FindFirst(still, fs, timeout, 0, 4)) == 3,
+            SelfTestHost.Check(Index(WaveformRules.FindFirst(still, fs, timeout, 0, 4)) == 3,
                 "TRIG-Z45: a 2.5-sample minimum completes at the next sample");
             timeout.MinSeconds = 0.3;
-            SelfTest.Check(Index(WaveformRules.FindFirst(still, fs, timeout, 0, 4)) == 3,
+            SelfTestHost.Check(Index(WaveformRules.FindFirst(still, fs, timeout, 0, 4)) == 3,
                 "TRIG-Z45: an in-range timeout retains its inclusive completion point");
             var stream = new WaveformRuleStream(timeout, fs, 0);
             long hit = -1;
             for (int i = 0; i < still.Length; i++) { long one = stream.Feed(i, still[i]); if (one >= 0 && hit < 0) hit = one; }
-            SelfTest.Check(hit == 3, "TRIG-Z45: array and stream paths agree for an ordinary timeout");
+            SelfTestHost.Check(hit == 3, "TRIG-Z45: array and stream paths agree for an ordinary timeout");
             timeout.MinSeconds = double.MaxValue;
             stream = new WaveformRuleStream(timeout, fs, 0);
             bool any = false;
             for (int i = 0; i < still.Length; i++) if (stream.Feed(i, still[i]) >= 0) any = true;
-            SelfTest.Check(!any, "TRIG-Z45: the stream path does not fire an overflowed timeout");
+            SelfTestHost.Check(!any, "TRIG-Z45: the stream path does not fire an overflowed timeout");
         }
     }
 }

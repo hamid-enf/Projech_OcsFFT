@@ -1,5 +1,5 @@
 ﻿// =====================================================================
-// ENF OcsFFT — App / SelfTest / NativeChartingTests.cs
+// ENF OcsFFT — App / SelfTestHost / NativeChartingTests.cs
 // ---------------------------------------------------------------------------
 // R595 (inventory C38): the FIRST automated battery for the in-house
 // engine OcsFFT.Charting.Native — the engine that is scheduled to
@@ -13,9 +13,9 @@
 // references both, so the App composes, exactly as it already does for
 // Licensing and Transport.
 //
-// R594 recorded C38 as "SelfTest needs a public registration hook".
+// R594 recorded C38 as "SelfTestHost needs a public registration hook".
 // THAT WAS WRONG, and R595 refutes it: Core has had a public
-// SelfTest.RegisterExternal(name, section, run) since R213 — lock
+// SelfTestHost.RegisterExternal(name, section, run) since R213 — lock
 // guarded, idempotent by name, honouring the section filter, and used
 // four times already by App.xaml.cs. Nothing was missing but a
 // registrant. The refutation is recorded in the inventory.
@@ -34,7 +34,7 @@ using System;
 using System.Globalization;
 using Enf.OcsFFT.Charting.Native;
 using Enf.OcsFFT.Charting.Views;
-using CoreSelfTest = Enf.OcsFFT.Core.SelfTest;
+using CoreSelfTest = Enf.OcsFFT.Core.SelfTestHost;
 
 namespace Enf.OcsFFT.App
 {

@@ -1,5 +1,5 @@
 ﻿// =====================================================================
-// ENF OcsFFT — Core / SelfTest / DeepDecodeTests.cs
+// ENF OcsFFT — Core / SelfTestHost / DeepDecodeTests.cs
 // ---------------------------------------------------------------------------
 // R603 — the self-test of the deep-record decode planner.
 //
@@ -93,15 +93,15 @@ namespace Enf.OcsFFT.Core
             // G — the goldens, written out in full
             // ==============================================================
             List<DecodeWindow> g1 = DeepDecodePlanner.PlanAll(20, 8, 2, null, out stride);
-            SelfTest.Check(stride == 4, "R603 G1: stride is budget minus both guards (8-2*2)",
+            SelfTestHost.Check(stride == 4, "R603 G1: stride is budget minus both guards (8-2*2)",
                 stride.ToString(CultureInfo.InvariantCulture));
-            SelfTest.Check(
+            SelfTestHost.Check(
                 JoinAll(g1) == "W(0,6|0,4) W(2,10|4,8) W(6,14|8,12) W(10,18|12,16) W(14,20|16,20)",
                 "R603 G1: the 20-sample / 8-budget / 2-guard plan is exact", JoinAll(g1));
 
             long strideSeam;
             List<DecodeWindow> g2 = DeepDecodePlanner.PlanAll(20, 8, 2, new long[] { 9 }, out strideSeam);
-            SelfTest.Check(
+            SelfTestHost.Check(
                 JoinAll(g2) == "W(0,6|0,4) W(2,9|4,8) W(6,9|8,9) W(9,15|9,13) W(11,19|13,17) W(15,20|17,20)",
                 "R603 G2: a seam at 9 splits the plan and shortens two windows", JoinAll(g2));
             bool g2NoCross = true;
@@ -109,32 +109,32 @@ namespace Enf.OcsFFT.Core
             {
                 if (g2[i].Start < 9 && 9 < g2[i].End) g2NoCross = false;
             }
-            SelfTest.Check(g2NoCross,
+            SelfTestHost.Check(g2NoCross,
                 "R603 G2: not one window spans the burst seam", JoinAll(g2));
 
             long strideG3;
             List<DecodeWindow> g3 = DeepDecodePlanner.PlanAll(20, 8, 0, null, out strideG3);
-            SelfTest.Check(strideG3 == 8 && JoinAll(g3) == "W(0,8|0,8) W(8,16|8,16) W(16,20|16,20)",
+            SelfTestHost.Check(strideG3 == 8 && JoinAll(g3) == "W(0,8|0,8) W(8,16|8,16) W(16,20|16,20)",
                 "R603 G3: guard 0 gives stride = budget and zero overlap", JoinAll(g3));
 
             DeepDecodePlan g4 = DeepDecodePlanner.Build(10000000, 1 << 16, 4096, null,
                 DecodeScope.WholeRecord, DeepDecodePlanner.DefaultMaxWindows, 0, 0);
-            SelfTest.Check(g4.Stride == 57344 && g4.TotalWindows == 175,
+            SelfTestHost.Check(g4.Stride == 57344 && g4.TotalWindows == 175,
                 "R603 G4: a 10 MSa record is 175 windows of 57,344 owned samples",
                 g4.TotalWindows.ToString(CultureInfo.InvariantCulture));
-            SelfTest.Check(g4.SampleWork == 11425408,
+            SelfTestHost.Check(g4.SampleWork == 11425408,
                 "R603 G4: the planner reads 11,425,408 samples for a 10 MSa record",
                 g4.SampleWork.ToString(CultureInfo.InvariantCulture));
-            SelfTest.Check(g4.Complete && g4.CoveredStartSample == 0 && g4.CoveredEndSample == 10000000,
+            SelfTestHost.Check(g4.Complete && g4.CoveredStartSample == 0 && g4.CoveredEndSample == 10000000,
                 "R603 G4: and it is a COMPLETE plan over the whole record", g4.Describe());
-            SelfTest.Check(g4.SampleWork * 100 / 10000000 == 114,
+            SelfTestHost.Check(g4.SampleWork * 100 / 10000000 == 114,
                 "R603 G4: the guard costs 14 percent of one pass, not a multiple",
                 (g4.SampleWork * 100 / 10000000).ToString(CultureInfo.InvariantCulture));
 
             // what the SHIPPED code did, said in the planner's own terms
             DeepDecodePlan g5 = DeepDecodePlanner.Build(10000000, 250000, 0, null,
                 DecodeScope.NewestWindows, 1, 0, 0);
-            SelfTest.Check(g5.Count == 1 && g5.CoveredStartSample == 9750000
+            SelfTestHost.Check(g5.Count == 1 && g5.CoveredStartSample == 9750000
                 && g5.CoveredEndSample == 10000000 && !g5.Complete
                 && Math.Abs(g5.CoveredFraction - 0.025) < 1e-12,
                 "R603 G5: the old 250k live cap decoded 2.5% of a 10 MSa record, and the plan says so",
@@ -165,9 +165,9 @@ namespace Enf.OcsFFT.Core
                     if (i + 1 < ws.Count && ws[i].OwnedEnd != ws[i + 1].OwnedStart) tileOk = false;
                 }
             }
-            SelfTest.Check(tileOk,
+            SelfTestHost.Check(tileOk,
                 "R603 L1: owned ranges tile the record exactly - no hole, no overlap, 0 to total");
-            SelfTest.Check(multiWindowCases >= 7,
+            SelfTestHost.Check(multiWindowCases >= 7,
                 "R603 L1 anti-vacuity: most fixtures really needed several windows",
                 multiWindowCases.ToString(CultureInfo.InvariantCulture));
 
@@ -194,9 +194,9 @@ namespace Enf.OcsFFT.Core
                     if (w.LeadOut > 0) leadOutSeen++;
                 }
             }
-            SelfTest.Check(containOk,
+            SelfTestHost.Check(containOk,
                 "R603 L2: every owned range sits inside its own decode window");
-            SelfTest.Check(leadInSeen > 0 && leadOutSeen > 0,
+            SelfTestHost.Check(leadInSeen > 0 && leadOutSeen > 0,
                 "R603 L2 anti-vacuity: real lead-in and lead-out were produced",
                 leadInSeen.ToString(CultureInfo.InvariantCulture) + " / "
                 + leadOutSeen.ToString(CultureInfo.InvariantCulture));
@@ -220,7 +220,7 @@ namespace Enf.OcsFFT.Core
                     if (ws[i].Length == t3Budget[c]) capTouched++;
                 }
             }
-            SelfTest.Check(budgetOk && capTouched > 0,
+            SelfTestHost.Check(budgetOk && capTouched > 0,
                 "R603 L3: no window is longer than the sample budget, and the budget is really reached",
                 capTouched.ToString(CultureInfo.InvariantCulture) + " windows sit exactly on the cap");
 
@@ -260,9 +260,9 @@ namespace Enf.OcsFFT.Core
                     if (w.LeadIn < want) clippedGuards++;
                 }
             }
-            SelfTest.Check(guardExact,
+            SelfTestHost.Check(guardExact,
                 "R603 L4: lead-in and lead-out are exactly min(guard, room in the segment)");
-            SelfTest.Check(fullGuards > 0 && clippedGuards > 0,
+            SelfTestHost.Check(fullGuards > 0 && clippedGuards > 0,
                 "R603 L4 anti-vacuity: both full guards and segment-clipped guards occurred",
                 fullGuards.ToString(CultureInfo.InvariantCulture) + " full / "
                 + clippedGuards.ToString(CultureInfo.InvariantCulture) + " clipped");
@@ -293,10 +293,10 @@ namespace Enf.OcsFFT.Core
                     if (onWall) wallsHit++;
                 }
             }
-            SelfTest.Check(crossings == 0,
+            SelfTestHost.Check(crossings == 0,
                 "R603 L5: no window splices two hardware bursts across a seam",
                 crossings.ToString(CultureInfo.InvariantCulture) + " crossings");
-            SelfTest.Check(wallsHit >= 6,
+            SelfTestHost.Check(wallsHit >= 6,
                 "R603 L5 anti-vacuity: the seams really did force window boundaries",
                 wallsHit.ToString(CultureInfo.InvariantCulture));
 
@@ -342,11 +342,11 @@ namespace Enf.OcsFFT.Core
                     }
                 }
             }
-            SelfTest.Check(unionExact,
+            SelfTestHost.Check(unionExact,
                 "R603 L6: the union of the windowed decodes equals the single-pass truth, exactly");
-            SelfTest.Check(noDuplicates,
+            SelfTestHost.Check(noDuplicates,
                 "R603 L6: and not one row is reported twice by two windows");
-            SelfTest.Check(straddles > 0 && totalTruthRows > 1000,
+            SelfTestHost.Check(straddles > 0 && totalTruthRows > 1000,
                 "R603 L6 anti-vacuity: frames really did straddle owned boundaries in those fixtures",
                 straddles.ToString(CultureInfo.InvariantCulture) + " straddles over "
                 + totalTruthRows.ToString(CultureInfo.InvariantCulture) + " rows");
@@ -366,9 +366,9 @@ namespace Enf.OcsFFT.Core
             }
             long strideSplit;
             List<DecodeWindow> split = DeepDecodePlanner.PlanAll(4096 - 256 + 1, 4096, 128, null, out strideSplit);
-            SelfTest.Check(singleOk,
+            SelfTestHost.Check(singleOk,
                 "R603 L7: a record inside the stride is one window with no guard overhead at all");
-            SelfTest.Check(split.Count == 2,
+            SelfTestHost.Check(split.Count == 2,
                 "R603 L7 anti-vacuity: one sample past the stride really does split in two",
                 split.Count.ToString(CultureInfo.InvariantCulture));
 
@@ -390,9 +390,9 @@ namespace Enf.OcsFFT.Core
                 if (plan.SampleWork >= 3 * t8Total[c]) linearOk = false;
                 if (overhead > 0) overheadSeen++;
             }
-            SelfTest.Check(overheadOk && linearOk,
+            SelfTestHost.Check(overheadOk && linearOk,
                 "R603 L8: guard duplication stays under 2*guard per boundary and the work stays O(n)");
-            SelfTest.Check(overheadSeen == 3,
+            SelfTestHost.Check(overheadSeen == 3,
                 "R603 L8 anti-vacuity: all three deep fixtures really paid guard overhead",
                 overheadSeen.ToString(CultureInfo.InvariantCulture));
 
@@ -408,15 +408,15 @@ namespace Enf.OcsFFT.Core
                 DecodeScope.NewestWindows, 3, 0, 0);
             DeepDecodePlan full = DeepDecodePlanner.Build(10000, 1000, 50, null,
                 DecodeScope.WholeRecord, int.MaxValue, 0, 0);
-            SelfTest.Check(nScope >= 11 && whole3.Count == 3 && whole3.CoveredStartSample == 0
+            SelfTestHost.Check(nScope >= 11 && whole3.Count == 3 && whole3.CoveredStartSample == 0
                 && !whole3.Complete,
                 "R603 L9: WHOLE with a budget takes the OLDEST run and admits it is not complete",
                 whole3.Describe());
-            SelfTest.Check(newest3.Count == 3 && newest3.CoveredEndSample == 10000
+            SelfTestHost.Check(newest3.Count == 3 && newest3.CoveredEndSample == 10000
                 && newest3.CoveredStartSample == allScope[nScope - 3].OwnedStart,
                 "R603 L9: NEWEST takes the newest run and its start is exact",
                 newest3.Describe());
-            SelfTest.Check(full.Complete && full.CoveredStartSample == 0
+            SelfTestHost.Check(full.Complete && full.CoveredStartSample == 0
                 && full.CoveredEndSample == 10000 && full.Count == nScope,
                 "R603 L9: an unbudgeted plan is complete and covers everything", full.Describe());
             long focus = allScope[nScope / 2].OwnedStart + 1;
@@ -426,10 +426,10 @@ namespace Enf.OcsFFT.Core
                 DecodeScope.AroundFocus, 3, 0, 0);
             DeepDecodePlan edgeR = DeepDecodePlanner.Build(10000, 1000, 50, null,
                 DecodeScope.AroundFocus, 3, 9999, 0);
-            SelfTest.Check(around.Count == 3 && around.CoveredStartSample <= focus
+            SelfTestHost.Check(around.Count == 3 && around.CoveredStartSample <= focus
                 && focus < around.CoveredEndSample,
                 "R603 L9: AROUND really contains the focus sample", around.Describe());
-            SelfTest.Check(edgeL.CoveredStartSample == 0 && edgeR.CoveredEndSample == 10000,
+            SelfTestHost.Check(edgeL.CoveredStartSample == 0 && edgeR.CoveredEndSample == 10000,
                 "R603 L9: AROUND clamps cleanly at both ends of the record");
 
             // ==============================================================
@@ -457,15 +457,15 @@ namespace Enf.OcsFFT.Core
                         coveredExact = false;
                 }
             }
-            SelfTest.Check(runContiguous,
+            SelfTestHost.Check(runContiguous,
                 "R603 L10: a budgeted plan is a contiguous run, never a lace of islands");
-            SelfTest.Check(budgetExact && coveredExact,
+            SelfTestHost.Check(budgetExact && coveredExact,
                 "R603 L10: the budget is honoured exactly and the covered range matches the run");
 
             // ==============================================================
             // L11 — a guard wider than the budget allows is clamped, visibly
             // ==============================================================
-            SelfTest.Check(DeepDecodePlanner.ClampGuard(4096, 128) == 128
+            SelfTestHost.Check(DeepDecodePlanner.ClampGuard(4096, 128) == 128
                 && DeepDecodePlanner.ClampGuard(100, 500) == 49
                 && DeepDecodePlanner.ClampGuard(1, 7) == 0
                 && DeepDecodePlanner.ClampGuard(2, 7) == 0
@@ -478,7 +478,7 @@ namespace Enf.OcsFFT.Core
             {
                 if (clamped.Windows[i].Length > 100) clampedInside = false;
             }
-            SelfTest.Check(clamped.Guard == 49 && clamped.Stride == 2 && clampedInside,
+            SelfTestHost.Check(clamped.Guard == 49 && clamped.Stride == 2 && clampedInside,
                 "R603 L11: the plan reports the clamped guard and still fits the budget",
                 clamped.Guard.ToString(CultureInfo.InvariantCulture) + " / "
                 + clamped.Stride.ToString(CultureInfo.InvariantCulture));
@@ -498,18 +498,18 @@ namespace Enf.OcsFFT.Core
                 if (a <= prevAbs) absOk = false;
                 prevAbs = a;
             }
-            SelfTest.Check(abs.Count >= 4 && absOk
+            SelfTestHost.Check(abs.Count >= 4 && absOk
                 && abs.AbsoluteStart(abs.Windows[0]) == wrappedBase,
                 "R603 L12: absolute window starts are base+start and strictly increase",
                 abs.Count.ToString(CultureInfo.InvariantCulture) + " windows");
             double honest = (wrappedBase + 250000) / 1.0e6;
             double naive = 250000 / 1.0e6;
-            SelfTest.Check(Math.Abs(honest - 26.4644) < 1e-4 && Math.Abs(naive - 0.25) < 1e-12
+            SelfTestHost.Check(Math.Abs(honest - 26.4644) < 1e-4 && Math.Abs(naive - 0.25) < 1e-12
                 && honest > 100 * naive,
                 "R603 L12: the Count-only time base was 100x wrong after one ring wrap",
                 naive.ToString("0.####", CultureInfo.InvariantCulture) + " s vs "
                 + honest.ToString("0.####", CultureInfo.InvariantCulture) + " s");
-            SelfTest.Check(Math.Abs(abs.WindowOffsetSeconds(abs.Windows[0], 1.0e6) - 26.2144) < 1e-9
+            SelfTestHost.Check(Math.Abs(abs.WindowOffsetSeconds(abs.Windows[0], 1.0e6) - 26.2144) < 1e-9
                 && abs.WindowOffsetSeconds(abs.Windows[0], 0.0) == 0.0,
                 "R603 L12: the per-window decode offset is the absolute start over the rate");
 
@@ -521,7 +521,7 @@ namespace Enf.OcsFFT.Core
                 new long[] { 7, 100000 }, out sA);
             List<DecodeWindow> detB = DeepDecodePlanner.PlanAll(1048576, 16384, 512,
                 new long[] { 7, 100000 }, out sB);
-            SelfTest.Check(sA == sB && JoinAll(detA) == JoinAll(detB),
+            SelfTestHost.Check(sA == sB && JoinAll(detA) == JoinAll(detB),
                 "R603 L13: the planner is a pure function of its inputs");
             const long huge = 4294979641L;          // 2^32 + 12345
             DeepDecodePlan bigPlan = DeepDecodePlanner.Build(huge, 1 << 20, 4096, null,
@@ -531,7 +531,7 @@ namespace Enf.OcsFFT.Core
             {
                 if (bigPlan.Windows[i].Length > (1 << 20)) bigInside = false;
             }
-            SelfTest.Check(bigPlan.TotalWindows > 4000 && bigPlan.CoveredEndSample == huge
+            SelfTestHost.Check(bigPlan.TotalWindows > 4000 && bigPlan.CoveredEndSample == huge
                 && !bigPlan.Complete && bigInside,
                 "R603 L13: a record past 2^32 samples plans in longs and stays inside the budget",
                 bigPlan.TotalWindows.ToString(CultureInfo.InvariantCulture) + " windows");
@@ -545,7 +545,7 @@ namespace Enf.OcsFFT.Core
                 DecodeScope.WholeRecord, int.MaxValue, 0, 0);
             DeepDecodePlan negative = DeepDecodePlanner.Build(-5, 4096, 128, null,
                 DecodeScope.WholeRecord, int.MaxValue, 0, 0);
-            SelfTest.Check(empty.Count == 0 && empty.TotalWindows == 0 && empty.Complete
+            SelfTestHost.Check(empty.Count == 0 && empty.TotalWindows == 0 && empty.Complete
                 && one.Count == 1 && one.CoveredEndSample == 1
                 && negative.Count == 0,
                 "R603 L14: empty, single-sample and negative records are all handled without a crash");
@@ -572,25 +572,25 @@ namespace Enf.OcsFFT.Core
             long sDiff;
             string differs = JoinAll(DeepDecodePlanner.PlanAll(1000, 64, 7,
                 new long[] { 201, 600 }, out sDiff));
-            SelfTest.Check(normOk,
+            SelfTestHost.Check(normOk,
                 "R603 L15: unsorted, duplicated and out-of-range seams all normalise to one plan");
-            SelfTest.Check(differs != reference,
+            SelfTestHost.Check(differs != reference,
                 "R603 L15 anti-vacuity: a genuinely different seam set gives a different plan");
 
             // ==============================================================
             // L16 — the surface the UI reads
             // ==============================================================
-            SelfTest.Check(g5.Describe().IndexOf("INCOMPLETE", StringComparison.Ordinal) >= 0
+            SelfTestHost.Check(g5.Describe().IndexOf("INCOMPLETE", StringComparison.Ordinal) >= 0
                 && g5.Describe().IndexOf("2.5%", StringComparison.Ordinal) >= 0
                 && g4.Describe().IndexOf("INCOMPLETE", StringComparison.Ordinal) < 0,
                 "R603 L16: the status line says INCOMPLETE and the real percentage when it is",
                 g5.Describe());
             DecodeWindow owner = full.OwnerOf(5000);
-            SelfTest.Check(owner != null && owner.Owns(5000) && full.OwnerOf(-1) == null
+            SelfTestHost.Check(owner != null && owner.Owns(5000) && full.OwnerOf(-1) == null
                 && full.OwnerOf(10000) == null,
                 "R603 L16: OwnerOf finds the owning window and refuses samples outside the record");
             long[] widened = DeepDecodePlanner.Widen(new int[] { 3, 9, 27 });
-            SelfTest.Check(widened.Length == 3 && widened[0] == 3 && widened[2] == 27
+            SelfTestHost.Check(widened.Length == 3 && widened[0] == 3 && widened[2] == 27
                 && DeepDecodePlanner.Widen(null).Length == 0,
                 "R603 L16: int segment starts widen to longs without losing a value");
 
@@ -605,18 +605,18 @@ namespace Enf.OcsFFT.Core
             {
                 droppedTotal += ring.Append(block, block.Length, i == 0);
             }
-            SelfTest.Check(ring.CapacitySamples == 64 && ring.Count == 64
+            SelfTestHost.Check(ring.CapacitySamples == 64 && ring.Count == 64
                 && ring.DroppedSamples == 96 && droppedTotal == 96,
                 "R603 L17: a 64-sample ring fed 160 samples holds 64 and reports 96 dropped",
                 ring.Describe());
-            SelfTest.Check(ring.OldestAbsoluteSample == 96
+            SelfTestHost.Check(ring.OldestAbsoluteSample == 96
                 && ring.NewestAbsoluteSampleExclusive == 160
                 && ring.TotalAppendedSamples == 160,
                 "R603 L17: the oldest held sample is absolute 96, not 0");
-            SelfTest.Check(ring.TotalAppendedSamples
+            SelfTestHost.Check(ring.TotalAppendedSamples
                 == ring.DroppedSamples + ring.Count,
                 "R603 L17: TotalAppended == Dropped + Count is an invariant of the ring");
-            SelfTest.Check(Math.Abs(ring.NewestSampleSeconds(1000.0) - 0.160) < 1e-12
+            SelfTestHost.Check(Math.Abs(ring.NewestSampleSeconds(1000.0) - 0.160) < 1e-12
                 && ring.NewestSampleSeconds(0.0) == 0.0
                 && Math.Abs(ring.Count / 1000.0 - 0.064) < 1e-12,
                 "R603 L17: the honest newest-sample time is 0.160 s where Count alone said 0.064 s");
@@ -644,7 +644,7 @@ namespace Enf.OcsFFT.Core
                     if (back != idx) roundTripMismatches++;
                 }
             }
-            SelfTest.Check(roundTripMismatches == 0 && roundTripTested == ladder.Length * ladderIndices.Length,
+            SelfTestHost.Check(roundTripMismatches == 0 && roundTripTested == ladder.Length * ladderIndices.Length,
                 "R603 L18: sample -> seconds -> sample is exact across the whole preset rate ladder",
                 roundTripMismatches.ToString(CultureInfo.InvariantCulture) + " of "
                 + roundTripTested.ToString(CultureInfo.InvariantCulture));
@@ -686,7 +686,7 @@ namespace Enf.OcsFFT.Core
                 }
             }
             biasTruth.Sort();
-            SelfTest.Check(biasExact && biasUnique && biasTruth.Count > 200,
+            SelfTestHost.Check(biasExact && biasUnique && biasTruth.Count > 200,
                 "R603 L18: a constant sub-sample bias still leaves every row with exactly one owning window",
                 biasTruth.Count.ToString(CultureInfo.InvariantCulture) + " rows over 5 biases");
 
@@ -712,15 +712,15 @@ namespace Enf.OcsFFT.Core
                 DeepDecodePlanner.DefaultGuardSamples, null, out strideTwo);
             long ownedSum = 0L;
             for (int i = 0; i < defTenPre.Count; i++) ownedSum += defTenPre.Windows[i].OwnedLength;
-            SelfTest.Check(ownedSum == 10000000L,
+            SelfTestHost.Check(ownedSum == 10000000L,
                 "R603 L19: the owned lengths of the default plan tile the record exactly",
                 ownedSum.ToString(CultureInfo.InvariantCulture));
-            SelfTest.Check(defaultStride == 917504
+            SelfTestHost.Check(defaultStride == 917504
                 && LogicLaws.MaxDepth <= defaultStride
                 && 250000L <= defaultStride,
                 "R603 L19: the default stride is 917,504 and contains both the board's MaxDepth and the old 250k live cap",
                 defaultStride.ToString(CultureInfo.InvariantCulture));
-            SelfTest.Check(atStride.Count == 1 && atStride[0].LeadIn == 0
+            SelfTestHost.Check(atStride.Count == 1 && atStride[0].LeadIn == 0
                 && atStride[0].LeadOut == 0 && pastStride.Count == 2,
                 "R603 L19: a record on the stride is one unchanged pass; one sample past it splits",
                 atStride.Count.ToString(CultureInfo.InvariantCulture) + " then "
@@ -729,7 +729,7 @@ namespace Enf.OcsFFT.Core
                 DeepDecodePlanner.DefaultWindowSamples,
                 DeepDecodePlanner.DefaultGuardSamples, null,
                 DecodeScope.WholeRecord, DeepDecodePlanner.DefaultMaxWindows, 0, 0);
-            SelfTest.Check(defTen.Count == 11 && defTen.SampleWork == 11310720
+            SelfTestHost.Check(defTen.Count == 11 && defTen.SampleWork == 11310720
                 && defTen.Complete,
                 "R603 L19: the default plan reads a 10 MSa record in 11 windows for 13.1% extra",
                 defTen.Count.ToString(CultureInfo.InvariantCulture) + " / "
@@ -737,7 +737,7 @@ namespace Enf.OcsFFT.Core
 
             var fresh = new LiveRecord(4096, 64);
             fresh.Append(block, block.Length, true);
-            SelfTest.Check(fresh.OldestAbsoluteSample == 0
+            SelfTestHost.Check(fresh.OldestAbsoluteSample == 0
                 && fresh.NewestAbsoluteSampleExclusive == 16
                 && !fresh.Overflowed,
                 "R603 L17: before any wrap the absolute base is 0 and nothing changed");

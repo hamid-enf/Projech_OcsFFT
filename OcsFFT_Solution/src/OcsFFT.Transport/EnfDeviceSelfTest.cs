@@ -19,7 +19,7 @@
 //   * Close: the blind STOP always goes out, even from Idle
 //   * Unreachable: a silent board makes Open throw (never hang)
 //
-// Registered via SelfTest.RegisterExternal (Core never references
+// Registered via SelfTestHost.RegisterExternal (Core never references
 // Transport; the runners compose).
 // =====================================================================
 
@@ -49,7 +49,7 @@ namespace Enf.OcsFFT.Transport
                 EnfProtocol.Tlv(EnfProtocol.TagLaCount, new byte[] { 16 }),
                 EnfProtocol.Tlv(EnfProtocol.TagLaGroups, new byte[] { 3 }));
             DeviceCapabilities stale = EnfDevice.BuildCapabilities(staleInfo, "test");
-            SelfTest.Check(LogicLaws.DetectedBoardLanes(stale) == 7
+            SelfTestHost.Check(LogicLaws.DetectedBoardLanes(stale) == 7
                 && LogicLaws.DetectedBoardGroups(stale) == LogicLaws.GroupH,
                 "GET_INFO: legacy STM32 descriptor cannot reactivate retired Port D");
 
@@ -61,7 +61,7 @@ namespace Enf.OcsFFT.Transport
                 EnfProtocol.Tlv(EnfProtocol.TagLaPinNames, Encoding.ASCII.GetBytes(
                     "FP0\0FP1\0FP2\0FP3\0FP4\0FP5\0FP6\0FP7\0FP8\0FP9\0FP10\0FP11\0FP12\0FP13\0FP14\0FP15")));
             DeviceCapabilities future = EnfDevice.BuildCapabilities(futureInfo, "test");
-            SelfTest.Check(LogicLaws.DetectedBoardLanes(future) == 16
+            SelfTestHost.Check(LogicLaws.DetectedBoardLanes(future) == 16
                 && LogicLaws.DetectedBoardGroups(future) == LogicLaws.GroupBoth
                 && LogicLaws.BoardPinName(future, 15) == "FP15",
                 "GET_INFO: an explicit future board retains its 16 lanes and its own pin names");
@@ -71,7 +71,7 @@ namespace Enf.OcsFFT.Transport
                 EnfProtocol.Tlv(EnfProtocol.TagLaCount, new byte[] { 16 }),
                 EnfProtocol.Tlv(EnfProtocol.TagLaGroups, new byte[] { 3 }));
             DeviceCapabilities unnamed = EnfDevice.BuildCapabilities(unnamedInfo, "test");
-            SelfTest.Check(LogicLaws.BoardPinName(unnamed, 0) == "D0"
+            SelfTestHost.Check(LogicLaws.BoardPinName(unnamed, 0) == "D0"
                 && LogicLaws.BoardPinName(unnamed, 15) == "D15",
                 "GET_INFO: a future board without pin names never inherits STM32 pins");
 
@@ -86,14 +86,14 @@ namespace Enf.OcsFFT.Transport
             using (var device = new EnfDevice(futureBoard, futureBoard.Source, null))
             {
                 device.Open();
-                SelfTest.Check(device.State == DeviceState.Idle
+                SelfTestHost.Check(device.State == DeviceState.Idle
                     && LogicLaws.DetectedBoardLanes(device.Capabilities) == 16
                     && LogicLaws.BoardPinName(device.Capabilities, 15) == "FP15",
                     "GET_INFO: fake-board Open publishes the explicit future LA descriptor");
                 device.SetLogic(1000000, 1024, 0, 0, 0, LogicLaws.GroupBoth, 0x0001);
                 bool subsetApplied = futureBoard.LogicLaneMask == 0x0001;
                 device.SetLogic(1000000, 1024, 0, 0, 0, LogicLaws.GroupBoth, 0xFFFF);
-                SelfTest.Check(subsetApplied && futureBoard.LogicLaneMask == 0xFFFF,
+                SelfTestHost.Check(subsetApplied && futureBoard.LogicLaneMask == 0xFFFF,
                     "SET_LOGIC: explicit all-lanes mask resets a previously selected subset");
             }
         }
@@ -128,7 +128,7 @@ namespace Enf.OcsFFT.Transport
                 // 16-bit RAW on two channels: the LINK is the wall, not the ADC.
                 double silicon16 = AdcSampleTimeTable.MaxRateHz(15, 16);
                 double link16x2 = EnfStreamLimits.MaxStartSampleRateHz(2, phz, raw, 1, 16, false, budgetBytes);
-                SelfTest.Check(Math.Abs(silicon16 - 3.6e6) < 1.0
+                SelfTestHost.Check(Math.Abs(silicon16 - 3.6e6) < 1.0
                     && link16x2 > 2.4e6 && link16x2 < 2.6e6,
                     "R760 guard: 16-bit on two channels is LINK-bound ("
                     + (link16x2 / 1e6).ToString("F3", CultureInfo.InvariantCulture)
@@ -137,12 +137,12 @@ namespace Enf.OcsFFT.Transport
                     + " MS/s -- a refusal must name the LINK, not the ADC");
     
                 // The reported request is above BOTH walls.
-                SelfTest.Check(5.0e6 > link16x2 && 5.0e6 > silicon16,
+                SelfTestHost.Check(5.0e6 > link16x2 && 5.0e6 > silicon16,
                     "R760 guard: 16-bit / 2 ch / 5.00 MS/s is above BOTH walls -- the run that produced 248 M board-side drops must be refused, not clamped");
     
                 // One channel at 16-bit: the SILICON becomes the wall.
                 double link16x1 = EnfStreamLimits.MaxStartSampleRateHz(1, phz, raw, 1, 16, false, budgetBytes);
-                SelfTest.Check(link16x1 >= silicon16 - 1.0
+                SelfTestHost.Check(link16x1 >= silicon16 - 1.0
                     && link16x1 < 5.0e6,
                     "R760 guard: at 16-bit on ONE channel the link stops binding ("
                     + (link16x1 / 1e6).ToString("F3", CultureInfo.InvariantCulture)
@@ -154,7 +154,7 @@ namespace Enf.OcsFFT.Transport
                 // 5.00 is not. A fixed "5 M is impossible" rule would wrongly
                 // allow it; a pure ADC rule would wrongly refuse 4.00.
                 double link8x2 = EnfStreamLimits.MaxStartSampleRateHz(2, phz, raw, 1, 8, false, budgetBytes);
-                SelfTest.Check(link8x2 > 4.4e6 && link8x2 < 5.0e6
+                SelfTestHost.Check(link8x2 > 4.4e6 && link8x2 < 5.0e6
                     && !(4.0e6 > link8x2) && 5.0e6 > link8x2,
                     "R760 guard: 8-bit / 2 ch reaches "
                     + (link8x2 / 1e6).ToString("F3", CultureInfo.InvariantCulture)
@@ -165,7 +165,7 @@ namespace Enf.OcsFFT.Transport
                 // unchecked C#, which makes the binary search answer 0 -- i.e.
                 // "the link binds at zero". Pin the representable ceiling.
                 double link8x1 = EnfStreamLimits.MaxStartSampleRateHz(1, phz, raw, 1, 8, false, budgetBytes);
-                SelfTest.Check(link8x1 > 8.0e6 && link8x1 < 11.0e6,
+                SelfTestHost.Check(link8x1 > 8.0e6 && link8x1 < 11.0e6,
                     "R760 guard: the 1e15 Hz probe ceiling is representable and the link search answers "
                     + (link8x1 / 1e6).ToString("F3", CultureInfo.InvariantCulture)
                     + " MS/s for 8-bit / 1 ch -- a double outside long's range would silently return 0");
@@ -181,27 +181,27 @@ namespace Enf.OcsFFT.Transport
 
         internal static void CheckB3LinkBudgetAndStartFault()
         {
-            SelfTest.Check(EnfStreamLimits.FitsLinkBudget(3600000.0, 1, EnfProtocol.TmRaw, 1, 16, false, 10000000L),
+            SelfTestHost.Check(EnfStreamLimits.FitsLinkBudget(3600000.0, 1, EnfProtocol.TmRaw, 1, 16, false, 10000000L),
                 "B3 link budget: 1 ch x 3.6 MS/s 16-bit RAW fits 10 MB/s Ethernet wire budget");
-            SelfTest.Check(EnfStreamLimits.FitsLinkBudget(6000000.0, 1, EnfProtocol.TmRaw, 1, 8, false, 10000000L),
+            SelfTestHost.Check(EnfStreamLimits.FitsLinkBudget(6000000.0, 1, EnfProtocol.TmRaw, 1, 8, false, 10000000L),
                 "B3 link budget: 1 ch x 6.0 MS/s 8-bit RAW fits 10 MB/s Ethernet wire budget");
-            SelfTest.Check(!EnfStreamLimits.FitsLinkBudget(2000000.0, 3, EnfProtocol.TmRaw, 1),
+            SelfTestHost.Check(!EnfStreamLimits.FitsLinkBudget(2000000.0, 3, EnfProtocol.TmRaw, 1),
                 "B3 link budget: 3 ch x 2 MS/s 16-bit RAW exceeds 10 MB/s Ethernet wire budget");
-            SelfTest.Check(EnfStreamLimits.FitsLinkBudget(2000000.0, 3, EnfProtocol.TmMinmax, 4),
+            SelfTestHost.Check(EnfStreamLimits.FitsLinkBudget(2000000.0, 3, EnfProtocol.TmMinmax, 4),
                 "B3 link budget: 3 ch x 2 MS/s MINMAX/4 fits 10 MB/s Ethernet wire budget");
 
             byte[] v2Link = new byte[20];
             v2Link[0] = (byte)'A'; v2Link[1] = (byte)'S'; v2Link[2] = 2; v2Link[3] = 0x8D;
             v2Link[5] = 16; v2Link[6] = 0xFF;
             string msg = EnfDevice.FormatStartFault(v2Link);
-            SelfTest.Check(msg.Contains("100 Mbit Ethernet link budget") && msg.Contains("16-bit"),
+            SelfTestHost.Check(msg.Contains("100 Mbit Ethernet link budget") && msg.Contains("16-bit"),
                 "B3 START fault v2: 0x8D decodes link-budget refusal explicitly", msg);
             v2Link[3] = 0x84;
-            SelfTest.Check(EnfDevice.FormatStartFault(v2Link).Contains("previous engine freeze failed")
+            SelfTestHost.Check(EnfDevice.FormatStartFault(v2Link).Contains("previous engine freeze failed")
                 && !EnfDevice.FormatStartFault(v2Link).Contains("already streaming"),
                 "START BUSY 0x05/0x84 is a failed STOP, not a streaming rate or already-running diagnosis");
             v2Link[3] = 0x88;
-            SelfTest.Check(EnfDevice.FormatStartFault(v2Link).Contains("unpaired 64-bit engine"),
+            SelfTestHost.Check(EnfDevice.FormatStartFault(v2Link).Contains("unpaired 64-bit engine"),
                 "START v2 substage 0x88 follows the firmware header, not the previous shifted host mapping");
 
             // A 3 MS/s 8-bit Scope STOP that the board refuses must not
@@ -239,7 +239,7 @@ namespace Enf.OcsFFT.Transport
                 stopDevice.Configure(stopReq);
                 stopDevice.Start();
                 stopDevice.Stop();
-                SelfTest.Check(firstStopFailed && recoveryRefused && noUnsafeStart && restarted
+                SelfTestHost.Check(firstStopFailed && recoveryRefused && noUnsafeStart && restarted
                     && stopDevice.State == DeviceState.Idle
                     && stopBoard.CommandCount(EnfProtocol.CmdStart) == startsBefore + 2,
                     "Scope 8-bit 3 MS/s Stop/Run: failed STOP blocks new config until ACKed recovery; subsequent normal STOP/Run also works");
@@ -262,7 +262,7 @@ namespace Enf.OcsFFT.Transport
                 catch (InvalidOperationException ex)
                 { namedStop = ex.Message.Contains("previous engine freeze failed")
                     && !ex.Message.Contains("busy (streaming?)"); }
-                SelfTest.Check(namedStop,
+                SelfTestHost.Check(namedStop,
                     "Scope START status 0x05 surfaces firmware freeze substage instead of generic busy streaming");
             }
 
@@ -300,7 +300,7 @@ namespace Enf.OcsFFT.Transport
                 req3Minmax.Channels.Add(new ChannelRequest { ChannelId = "CH3" });
                 dev.Configure(req3Minmax, EnfProtocol.TmMinmax, 4);
 
-                SelfTest.Check(mask1Ok && dual6mRefused && mask2Ok,
+                SelfTestHost.Check(mask1Ok && dual6mRefused && mask2Ok,
                     "Unknown-revision ADC ceiling: 1 or 2 ch @ 3 MS/s 8b pass; 2 ch @ 6 MS/s 8b refused before arming");
             }
 
@@ -319,7 +319,7 @@ namespace Enf.OcsFFT.Transport
                     && EnfProtocol.TryParseTlvs(set, 0, set.Length, out tlvs)
                     && EnfProtocol.TryFindTlv(tlvs, EnfProtocol.TagSampleTime, out smp)
                     && smp.Length == 2 && smp[0] == 85 && smp[1] == 0;
-                SelfTest.Check(AdcSampleTimeTable.IsKnownEnfH743(devActual.Capabilities)
+                SelfTestHost.Check(AdcSampleTimeTable.IsKnownEnfH743(devActual.Capabilities)
                     && carriesSmp && devActual.SampleTimeControlSupported == true,
                     "Production STM32H743IIT6 GET_INFO owns H7 SMP: SET carries 8.5 c and verifies its echo");
                 bool refused = false;
@@ -330,7 +330,7 @@ namespace Enf.OcsFFT.Transport
                     devActual.Configure(over);
                 }
                 catch (ArgumentException ex) { refused = ex.Message.Contains("1800000"); }
-                SelfTest.Check(refused,
+                SelfTestHost.Check(refused,
                     "Production STM32 Rev unknown: 16-bit 3 MS/s even at 1.5 c exceeds conservative 1.8 MS/s ceiling before START");
             }
             using (var revY = new FakeEnfBoard { BoardId = "STM32H743IIT6", SiliconRevision = AdcSampleTimeTable.RevisionIdY })
@@ -340,7 +340,7 @@ namespace Enf.OcsFFT.Transport
                 var fast = new AcquisitionRequest { SampleRateHz = 3000000, ResolutionBits = 16, SampleTimeCyclesX10 = 25 };
                 fast.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
                 devY.Configure(fast);
-                SelfTest.Check(AdcSampleTimeTable.EffectiveKernelHz == 36000000
+                SelfTestHost.Check(AdcSampleTimeTable.EffectiveKernelHz == 36000000
                     && devY.State == DeviceState.Armed && devY.SampleTimeControlSupported == true,
                     "Rev Y GET_INFO before first START: single-channel 3 MS/s 16-bit 2.5 c configures (3.27 MS/s conversion ceiling)");
             }
@@ -356,7 +356,7 @@ namespace Enf.OcsFFT.Transport
                     devV.Configure(fast);
                 }
                 catch (ArgumentException ex) { refused = ex.Message.Contains("1800000"); }
-                SelfTest.Check(refused && AdcSampleTimeTable.EffectiveKernelHz == 18000000,
+                SelfTestHost.Check(refused && AdcSampleTimeTable.EffectiveKernelHz == 18000000,
                     "Rev V GET_INFO resets prior Rev Y: 3 MS/s 16-bit impossible even with shortest H7 aperture");
             }
             // Future 480 Mbps USB / external ADC board: GET_INFO TagLinkBudgetBps (0x49)
@@ -374,7 +374,7 @@ namespace Enf.OcsFFT.Transport
                 bool noH7Tag = fakeUsb.LastPayloadOf(EnfProtocol.CmdSetAcqConfig, out fpgaSet, out fpgaSeq)
                     && EnfProtocol.TryParseTlvs(fpgaSet, 0, fpgaSet.Length, out fpgaTlvs)
                     && !EnfProtocol.TryFindTlv(fpgaTlvs, EnfProtocol.TagSampleTime, out unwantedSmp);
-                SelfTest.Check(devUsb.Capabilities.LinkBudgetBytesPerSecond == 40000000L
+                SelfTestHost.Check(devUsb.Capabilities.LinkBudgetBytesPerSecond == 40000000L
                     && AdcSampleTimeTable.SiliconRevisionId == 0 // never trust an FPGA's H7-shaped tag
                     && devUsb.Capabilities.MaxSampleRateHz == 24000000.0
                     && devUsb.State == DeviceState.Armed && noH7Tag
@@ -393,7 +393,7 @@ namespace Enf.OcsFFT.Transport
                 var next = new AcquisitionRequest { SampleRateHz = 1000000, SampleTimeCyclesX10 = 8105 };
                 next.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
                 devOld.Configure(next); // must use 8.5 c, not enforce stale 810.5 c
-                SelfTest.Check(identified && devOld.State == DeviceState.Armed
+                SelfTestHost.Check(identified && devOld.State == DeviceState.Armed
                     && devOld.SampleTimeControlSupported == false
                     && devOld.EchoedAcqSummary.Contains("8.5 c")
                     && !devOld.SampleTimeNotEchoed,
@@ -418,7 +418,7 @@ namespace Enf.OcsFFT.Transport
                 };
                 dev.Start();
                 WaitFor(delegate { lock (frames) return frames.Count >= 1; }, 5000);
-                SelfTest.Check(dev.StartupBufferedDatagrams >= 1
+                SelfTestHost.Check(dev.StartupBufferedDatagrams >= 1
                     && frames.Count == 1
                     && frames[0].Channels[0].Analog.Length == 4
                     && dev.DseqGaps == 0,
@@ -499,7 +499,7 @@ namespace Enf.OcsFFT.Transport
                     }
                 }
                 finally { try { if (File.Exists(path)) File.Delete(path); } catch (IOException) { ok = false; } }
-                SelfTest.Check(ok, "early record covers actual ENF START buffering and failed ACK, planar=" + planar + " refused=" + fail);
+                SelfTestHost.Check(ok, "early record covers actual ENF START buffering and failed ACK, planar=" + planar + " refused=" + fail);
             }
         }
 
@@ -558,7 +558,7 @@ namespace Enf.OcsFFT.Transport
                     parity = parity && tapStart == 3 && secondTap.Length == 3 && converted == 1 && session.IngestedFrames == 2
                         && session.Store.PublishedG == 6 && dev.LegacyDoubleChannelConversions == converted
                         && dev.PlanarHandlerFaults == 0 && session.FaultCount == 0;
-                    SelfTest.Check(parity, "planar " + bits + "-bit fake wire matches legacy voltage and bypasses unused double conversion");
+                    SelfTestHost.Check(parity, "planar " + bits + "-bit fake wire matches legacy voltage and bypasses unused double conversion");
                     dev.Stop();
                     session.Dispose();
                     planarTap.Dispose();
@@ -649,7 +649,7 @@ namespace Enf.OcsFFT.Transport
                 legacyOk = legacyOk && legacyRead == 12 && legacyTotal == 12 && legacyExactReadRefused;
                 legacyTap.Dispose(); exactLegacyTap.Dispose(); legacyRecord.Dispose();
                 try { File.Delete(legacyPath); } catch (IOException) { legacyOk = false; }
-                SelfTest.Check(legacyOk, "fake ENF legacy frames preserve uncertain samples in ENFDEEP2 and refuse exact recording");
+                SelfTestHost.Check(legacyOk, "fake ENF legacy frames preserve uncertain samples in ENFDEEP2 and refuse exact recording");
                 approximateTap1.SetRecordSink(null); approximateTap2.SetRecordSink(null);
                 bool approximateOk = approximateTap1.RecordOfferedSamples == 12 && approximateTap2.RecordOfferedSamples == 12
                     && approximateTap1.RecordUnindexedSamples == 0 && approximateTap2.RecordUnindexedSamples == 0
@@ -671,8 +671,8 @@ namespace Enf.OcsFFT.Transport
                 approximateOk = approximateOk && saved == 24 && n0 == 12 && n1 == 12 && exactRefused;
                 approximateTap1.Dispose(); approximateTap2.Dispose(); approximateRecord.Dispose();
                 try { File.Delete(approximatePath); } catch (IOException) { approximateOk = false; }
-                SelfTest.Check(ok, "planar two-channel 2 MS/s fake wire keeps estimated timestamps visible but excludes them from exact-index recording");
-                SelfTest.Check(approximateOk, "fake ENF two-channel estimated frames persist as ENFDEEP2 and exact readers refuse them");
+                SelfTestHost.Check(ok, "planar two-channel 2 MS/s fake wire keeps estimated timestamps visible but excludes them from exact-index recording");
+                SelfTestHost.Check(approximateOk, "fake ENF two-channel estimated frames persist as ENFDEEP2 and exact readers refuse them");
             }
             // RAW format is per datagram, not implied by the requested ADC
             // resolution. Verify both widths in one normalized live session.
@@ -709,7 +709,7 @@ namespace Enf.OcsFFT.Transport
                         same = same && Math.Abs(actual[i] - legacy[i]) < 1e-12;
                 }
                 dev.Stop(); live.Dispose(); tap.Dispose();
-                SelfTest.Check(same, "planar normalized live tap matches mixed 8/16-bit fake-wire packets");
+                SelfTestHost.Check(same, "planar normalized live tap matches mixed 8/16-bit fake-wire packets");
             }
             // Exercise every aggregated transfer against the existing device
             // conversion before enabling it in the compatibility bridge.
@@ -753,7 +753,7 @@ namespace Enf.OcsFFT.Transport
                         for (int i = 0; i < Math.Min(actual.Length, expected.Length); i++)
                             same = same && Math.Abs(actual[i] - expected[i]) < 1e-12;
                     dev.Stop(); live.Dispose(); tap.Dispose();
-                    SelfTest.Check(same, "planar-backed tap matches fake wire aggregate transfer mode " + mode.ToString(CultureInfo.InvariantCulture));
+                    SelfTestHost.Check(same, "planar-backed tap matches fake wire aggregate transfer mode " + mode.ToString(CultureInfo.InvariantCulture));
                 }
             }
             // The planar subscription is installed before START and remains
@@ -823,7 +823,7 @@ namespace Enf.OcsFFT.Transport
                         ok = ok && tapSamples[i] == recording[i];
                 }
                 liveTap.Dispose();
-                SelfTest.Check(ok, "planar fake wire retains the pre-START prefix and post-ACK tail through EOS, tap and recording sink");
+                SelfTestHost.Check(ok, "planar fake wire retains the pre-START prefix and post-ACK tail through EOS, tap and recording sink");
             }
         }
 
@@ -907,13 +907,13 @@ namespace Enf.OcsFFT.Transport
                                     && Math.Abs(analog8[0] - vMin) < 1e-12
                                     && Math.Abs(analog8[1] - vZero) < 1e-12
                                     && Math.Abs(analog8[2] - vMax) < 1e-12;
-                                SelfTest.Check(i8Voltage,
+                                SelfTestHost.Check(i8Voltage,
                                     "RAW8: signed wire codes -128/0/+127 are re-expanded to left-aligned i16 before the volts mapping",
                                     analog8 == null ? "no converted frame" : string.Join(",",
                                         Array.ConvertAll(analog8, x => x.ToString("G17", CultureInfo.InvariantCulture))));
                             }
                             bool drained = pump.Complete(30000);
-                            SelfTest.Check(drained && rawSeen == 1 && calibratedSeen == 1
+                            SelfTestHost.Check(drained && rawSeen == 1 && calibratedSeen == 1
                                 && metadata && accepted && pump.RefusedSamples == 0
                                 && dev.RawAdcHandlerFaults == 0,
                                 "RAW" + bits + ": fake board -> pre-calibration event -> writer, without blocking disk on receiver",
@@ -925,7 +925,7 @@ namespace Enf.OcsFFT.Transport
                         var codes = new List<short>();
                         RawAdcInspection file = RawAdcJournal.Inspect(path, delegate(RawAdcBlock block)
                         { codes.AddRange(block.Codes); });
-                        SelfTest.Check(file.Sealed && file.Samples == 3 && file.ResolutionBits == bits
+                        SelfTestHost.Check(file.Sealed && file.Samples == 3 && file.ResolutionBits == bits
                             && file.CodeBits == codeBits && !file.IndexEstimated && codes.Count == 3
                             && codes[0] == (bits == 8 ? -128 : short.MinValue)
                             && codes[1] == 0 && codes[2] == (bits == 8 ? 127 : short.MaxValue),
@@ -957,7 +957,7 @@ namespace Enf.OcsFFT.Transport
                             EnfTestBytes.Concat(EnfTestBytes.U32(16), EnfTestBytes.U32(15),
                                 EnfTestBytes.U32(1), EnfTestBytes.U32(1)))));
                     lossBoard.PushData(DatagramWithDseq(3, 1000032UL));
-                    SelfTest.Check(Volatile.Read(ref alerts) == 1 && firstReason != null
+                    SelfTestHost.Check(Volatile.Read(ref alerts) == 1 && firstReason != null
                         && firstReason.Contains("dropped") && Volatile.Read(ref delivered) == 2
                         && lossDevice.DseqGaps == 1 && lossDevice.LastStats != null
                         && lossDevice.LastStats.Dropped == 1u,
@@ -979,7 +979,7 @@ namespace Enf.OcsFFT.Transport
                     gapDevice.Start();
                     gapBoard.PushData(DatagramWithDseq(0, 1000000UL));
                     gapBoard.PushData(DatagramWithDseq(2, 1000032UL));
-                    SelfTest.Check(gapAlerts == 1 && gapDevice.DseqGaps == 1,
+                    SelfTestHost.Check(gapAlerts == 1 && gapDevice.DseqGaps == 1,
                         "RAW fail-fast sees a session UDP dseq gap without waiting for EOS");
                     gapDevice.Stop();
                 }
@@ -997,7 +997,7 @@ namespace Enf.OcsFFT.Transport
                     aggregateBoard.PushData(MultiChannelDatagram(0, I16Data(10, 20, 30)));
                     WaitFor(delegate { return Volatile.Read(ref processed) == 1; }, 5000);
                     aggregate.Stop();
-                    SelfTest.Check(Volatile.Read(ref rawCallbacks) == 0 && Volatile.Read(ref processed) == 1,
+                    SelfTestHost.Check(Volatile.Read(ref rawCallbacks) == 0 && Volatile.Read(ref processed) == 1,
                         "SKIP transport is never presented as an all-ADC-codes RAW archive");
                 }
             }
@@ -1026,7 +1026,7 @@ namespace Enf.OcsFFT.Transport
                             EnfTestBytes.U64(made), EnfTestBytes.U64(40),
                             EnfTestBytes.U64(lost), EnfTestBytes.U64(lost))));
                 var parser = new EnfStreamParser();
-                SelfTest.Check(parser.Feed(marker) && parser.EndOfSession != null
+                SelfTestHost.Check(parser.Feed(marker) && parser.EndOfSession != null
                     && parser.EndOfSession.WideValid
                     && parser.EndOfSession.Produced64 == made
                     && parser.EndOfSession.Dropped64 == lost,
@@ -1041,7 +1041,7 @@ namespace Enf.OcsFFT.Transport
                 byte[] withHardwareDiagnostics = EnfTestBytes.Concat(marker,
                     EnfProtocol.Chunk(EnfProtocol.ChEvent, hardwareDiagnostics));
                 parser.Reset();
-                SelfTest.Check(parser.Feed(withHardwareDiagnostics)
+                SelfTestHost.Check(parser.Feed(withHardwareDiagnostics)
                     && parser.EndOfSession != null
                     && parser.EndOfSession.HardwareDiagnosticsValid
                     && parser.EndOfSession.AdcOvrLatchObservations[0] == 3u
@@ -1055,17 +1055,17 @@ namespace Enf.OcsFFT.Transport
                 byte[] corrupted = (byte[])marker.Clone();
                 corrupted[corrupted.Length - 32] ^= 1; // contradict EOS produced low word
                 parser.Reset();
-                SelfTest.Check(!parser.Feed(corrupted) && parser.EndOfSession == null,
+                SelfTestHost.Check(!parser.Feed(corrupted) && parser.EndOfSession == null,
                     "EOS: contradictory wide totals reject the whole datagram atomically");
                 byte[] capacity = EnfTestBytes.Concat(marker,
                     EnfProtocol.Chunk(EnfProtocol.ChEvent,
                         new byte[] { EnfProtocol.EvCapacityStop, 1 }));
                 parser.Reset();
-                SelfTest.Check(parser.Feed(capacity) && parser.EndOfSession != null
+                SelfTestHost.Check(parser.Feed(capacity) && parser.EndOfSession != null
                     && parser.EndOfSession.CapacityStopped,
                     "EOS: explicit retention stop is a separate, same-datagram physical boundary");
                 parser.Reset();
-                SelfTest.Check(!parser.Feed(EnfTestBytes.Concat(
+                SelfTestHost.Check(!parser.Feed(EnfTestBytes.Concat(
                     EnfProtocol.StreamHeader(1, 0, 0),
                     EnfProtocol.Chunk(EnfProtocol.ChEvent,
                         new byte[] { EnfProtocol.EvCapacityStop, 1 })))
@@ -1088,7 +1088,7 @@ namespace Enf.OcsFFT.Transport
                 diagnosticDev.Start();
                 diagnosticDev.Stop();
                 EnfSessionFinals finals = diagnosticDev.LastFinals;
-                SelfTest.Check(finals.Valid && finals.WideValid
+                SelfTestHost.Check(finals.Valid && finals.WideValid
                     && finals.HardwareDiagnosticsValid
                     && finals.AdcOvrLatchObservations[0] == 3u
                     && finals.AdcDmaErrorCodes[2] == 0x30u
@@ -1131,7 +1131,7 @@ namespace Enf.OcsFFT.Transport
                     senderThread.Start();
                     bool marker = dev.StopAndObserveTail(1000);
                     senderThread.Join();
-                    SelfTest.Check(senderFailure == null && marker && Volatile.Read(ref codes) == 4
+                    SelfTestHost.Check(senderFailure == null && marker && Volatile.Read(ref codes) == 4
                         && dev.LastEndOfSession != null && dev.LastEndOfSession.Sid == 1
                         && dev.DseqGaps == 0 && dev.State == DeviceState.Idle,
                         "RAW archive STOP keeps SID and callback live through post-ACK data + same-SID EOS");
@@ -1147,7 +1147,7 @@ namespace Enf.OcsFFT.Transport
                 dev.Start();
                 frozen.AfterStopAck = delegate { frozen.PushEos(0, 440000, 439000); };
                 bool observed = dev.StopAndObserveTail(1000);
-                SelfTest.Check(observed && frozen.CommandCount(EnfProtocol.CmdStop) == 3
+                SelfTestHost.Check(observed && frozen.CommandCount(EnfProtocol.CmdStop) == 3
                     && dev.LastFinals.Valid && dev.LastEndOfSession != null
                     && dev.State == DeviceState.Idle,
                     "STOP: frozen TX tail retries typed DRN with fresh sequences before EOS");
@@ -1190,7 +1190,7 @@ namespace Enf.OcsFFT.Transport
                 bool tail = dev.StopAndObserveTail(1000);
                 lock (resultGate)
                 {
-                    SelfTest.Check(tail && repairedBoard.CommandCount(EnfProtocol.CmdReplayGet) >= 1
+                    SelfTestHost.Check(tail && repairedBoard.CommandCount(EnfProtocol.CmdReplayGet) >= 1
                         && dev.DseqGaps == 0 && dev.WireGapSamples == 0
                         && dev.OutOfOrderDatagrams == 1 && dev.RecoveredUdpDatagrams >= 1
                         && indices.Count == 3 && indices[0] == 0 && indices[1] == 2 && indices[2] == 4
@@ -1222,7 +1222,7 @@ namespace Enf.OcsFFT.Transport
                 damagedHead.Source.Raise(bad);
                 WaitFor(delegate { lock (codes) return codes.Count == 2; }, 3000);
                 lock (codes)
-                    SelfTest.Check(codes.Count == 2 && codes[0] == 7 && codes[1] == 8
+                    SelfTestHost.Check(codes.Count == 2 && codes[0] == 7 && codes[1] == 8
                         && dev.RecoveredUdpDatagrams == 1 && dev.DseqGaps == 0,
                         "RAW replay repairs a rejected expected dseq even without a later packet",
                         "codes=" + codes.Count + " requests=" + dev.ReplayRequests
@@ -1252,7 +1252,7 @@ namespace Enf.OcsFFT.Transport
                             EnfTestBytes.Concat(EnfTestBytes.U32(2), EnfTestBytes.U32(2)))));
                 };
                 bool tail = dev.StopAndObserveTail(1000);
-                SelfTest.Check(tail && dev.DseqGaps == 0
+                SelfTestHost.Check(tail && dev.DseqGaps == 0
                     && missingEnd.CommandCount(EnfProtocol.CmdReplayGet) >= 1
                     && dev.LastEndOfSession != null && dev.LastEndOfSession.Sid == 1,
                     "RAW replay: proactive post-ACK probe recovers the terminal EOS even with no later dseq");
@@ -1268,7 +1268,7 @@ namespace Enf.OcsFFT.Transport
                 bool refused = false;
                 try { dev.Start(); }
                 catch (InvalidOperationException) { refused = true; }
-                SelfTest.Check(refused && oldFlash.CommandCount(EnfProtocol.CmdStart) == 0,
+                SelfTestHost.Check(refused && oldFlash.CommandCount(EnfProtocol.CmdStart) == 0,
                     "RAW archive requires explicit firmware replay negotiation before ADC START");
             }
             var expired = new FakeEnfBoard();
@@ -1288,7 +1288,7 @@ namespace Enf.OcsFFT.Transport
                 expired.PushData(EnfTestBytes.Concat(EnfProtocol.StreamHeader(1, 1, 2),
                     EnfTestBytes.U32(1000004), new byte[4], EnfProtocol.Chunk(0, I16Data(5, 6))));
                 WaitFor(delegate { return Volatile.Read(ref alerts) != 0; }, 3000);
-                SelfTest.Check(Volatile.Read(ref alerts) != 0 && dev.DseqGaps == 1
+                SelfTestHost.Check(Volatile.Read(ref alerts) != 0 && dev.DseqGaps == 1
                     && dev.WireAxisEstimated && expired.CommandCount(EnfProtocol.CmdReplayGet) >= 1,
                     "RAW replay: expired datagram fails integrity explicitly; suffix is not falsely contiguous");
                 dev.Stop();
@@ -1314,7 +1314,7 @@ namespace Enf.OcsFFT.Transport
                 lostReplay.RetainForReplay(packet(1));
                 lostReplay.PushData(packet(2));
                 WaitFor(delegate { return dev.ReplayFailures != 0; }, 3000);
-                SelfTest.Check(dev.ReplayFailures == 1 && dev.RecoveredUdpDatagrams == 0
+                SelfTestHost.Check(dev.ReplayFailures == 1 && dev.RecoveredUdpDatagrams == 0
                     && dev.DseqGaps == 1 && dev.WireAxisEstimated
                     && lostReplay.CommandCount(EnfProtocol.CmdReplayGet) >= 3,
                     "RAW replay: firmware ACK without delivered UDP fails integrity after bounded retries",
@@ -1340,7 +1340,7 @@ namespace Enf.OcsFFT.Transport
                             EnfTestBytes.Concat(EnfTestBytes.U32(7), EnfTestBytes.U32(7)))));
                 };
                 bool marker = dev.StopAndObserveTail(25);
-                SelfTest.Check(!marker && dev.LastEndOfSession == null
+                SelfTestHost.Check(!marker && dev.LastEndOfSession == null
                     && dev.State == DeviceState.Idle && dev.LastFinals.Valid,
                     "STOP ACK or foreign-SID EOS never certifies this run's terminal boundary");
             }
@@ -1435,7 +1435,7 @@ namespace Enf.OcsFFT.Transport
                 for (int i = 0; ordered && i < order.Length; i++)
                     ordered = order[i] == i;
 
-                SelfTest.Check(ordered
+                SelfTestHost.Check(ordered
                     && callbackThread != 0 && callbackThread != callerThread
                     && payloadIntact
                     && source.ReceivedDatagrams == packetCount
@@ -1500,7 +1500,7 @@ namespace Enf.OcsFFT.Transport
                     bool retainedOrder = retained.Length == 8;
                     for (int i = 0; retainedOrder && i < retained.Length; i++)
                         retainedOrder = retained[i] == i;
-                    SelfTest.Check(consumerBlocked && highWater == 8 && dropped > 0
+                    SelfTestHost.Check(consumerBlocked && highWater == 8 && dropped > 0
                         && source.DispatchQueueDepth == 0
                         && source.DispatchedDatagrams == 8
                         && source.ReceivedDatagrams == overflowPackets
@@ -1589,7 +1589,7 @@ namespace Enf.OcsFFT.Transport
                     && oldOrder.Length == 3 && oldOrder[0] == 0
                     && oldOrder[1] == 1 && oldOrder[2] == 2
                     && newOrder.Length == 1 && newOrder[0] == 3;
-                SelfTest.Check(snapshotPacketsQueued && ownershipPreserved
+                SelfTestHost.Check(snapshotPacketsQueued && ownershipPreserved
                     && source.QueuedDatagrams == 4
                     && source.DispatchedDatagrams == 4
                     && source.QueueDroppedDatagrams == 0,
@@ -1604,7 +1604,7 @@ namespace Enf.OcsFFT.Transport
 
         public static void Run()
         {
-            SelfTest.Section("Transport/ENF device (R248)");
+            SelfTestHost.Section("Transport/ENF device (R248)");
             CheckUdpDispatchIsolation();
             var pacingBoard = new FakeEnfBoard();
             using (var clockOwner = new EnfDevice(pacingBoard, pacingBoard.Source, null))
@@ -1615,7 +1615,7 @@ namespace Enf.OcsFFT.Transport
                 bool distinct = !object.ReferenceEquals(clockOwner.ClockIdentityForChannel("CH1"),
                     clockOwner.ClockIdentityForChannel("CH2"));
                 clockOwner.IndependentAdcTimers = false;
-                SelfTest.Check(common && distinct
+                SelfTestHost.Check(common && distinct
                     && object.ReferenceEquals(shared, clockOwner.ClockIdentityForChannel("CH2")),
                     "ENF ADC clock identity: shared TIM6 by default, distinct TIM6/TIM8 in Expert mode");
             }
@@ -1639,7 +1639,7 @@ namespace Enf.OcsFFT.Transport
             byte[] fullGrid = EnfTestBytes.Concat(EnfProtocol.StreamHeader(1, 0, 0),
                 EnfProtocol.Chunk(0, new byte[] { 1, 0, 2, 0 }),
                 EnfProtocol.Chunk(1, new byte[] { 3, 0, 4, 0 }));
-            SelfTest.Check(unevenRejected && gridParser.Feed(fullGrid)
+            SelfTestHost.Check(unevenRejected && gridParser.Feed(fullGrid)
                 && gridParser.TotalSamples(1) == 4 && gridParser.DseqGaps == 0,
                 "ENF legacy: unequal channel chunks reject whole before same-sequence valid grid");
 
@@ -1652,7 +1652,7 @@ namespace Enf.OcsFFT.Transport
                 EnfProtocol.CtlResponseChunk((byte)(EnfProtocol.CmdPing | 0x80), 0x07,
                     EnfProtocol.StOk,
                     EnfTestBytes.Concat(EnfTestBytes.U32(123456), Encoding.ASCII.GetBytes("enf-hw 0.1.0-p1e"))));
-            SelfTest.Check(Hex(respDg) ==
+            SelfTestHost.Check(Hex(respDg) ==
                 "454E46530100000000000000FD170081070040E20100656E662D687720302E312E302D703165",
                 "builders: header+chunk reproduce the golden response datagram",
                 Hex(respDg));
@@ -1660,7 +1660,7 @@ namespace Enf.OcsFFT.Transport
             // ---- the SET_NET payload builder -----------------------------------
             // enf_ctl.c law: 6 bytes = the IPv4 address in dot order + the
             // port LITTLE-endian (payload[4] | payload[5]<<8).
-            SelfTest.Check(Hex(EnfProtocol.SetNetPayload("192.168.137.1", 50000))
+            SelfTestHost.Check(Hex(EnfProtocol.SetNetPayload("192.168.137.1", 50000))
                 == "C0A8890150C3",
                 "builders: SET_NET payload 192.168.137.1:50000 -> C0 A8 89 01 50 C3 (dot-order IP + port LE)",
                 Hex(EnfProtocol.SetNetPayload("192.168.137.1", 50000)));
@@ -1670,8 +1670,8 @@ namespace Enf.OcsFFT.Transport
             using (EnfDevice device = new EnfDevice(fake, fake.Source, null))
             {
                 device.Open();
-                SelfTest.Check(device.State == DeviceState.Idle, "open -> Idle");
-                SelfTest.Check(device.Capabilities != null
+                SelfTestHost.Check(device.State == DeviceState.Idle, "open -> Idle");
+                SelfTestHost.Check(device.Capabilities != null
                     && device.Capabilities.Firmware == "enf-hw 0.1.0-p1f"
                     && device.Capabilities.Model.Contains("STM32H743")
                     && device.Capabilities.Channels.Count == 3
@@ -1693,13 +1693,13 @@ namespace Enf.OcsFFT.Transport
                     && device.Capabilities.LaPinNames[2] == "PH11"
                     && device.Capabilities.LaSupportedGroups == 0x01,
                     "capabilities from GET_INFO (fw p1f, model, CH1=PF7/ADC3, CH2=PA6/ADC2, CH3=PA3/ADC1, 6.0 MHz silicon cap, 10 MB/s link budget)");
-                SelfTest.Check(device.Capabilities.Channels[0].MinRateHz == 3663.0
+                SelfTestHost.Check(device.Capabilities.Channels[0].MinRateHz == 3663.0
                     && device.Capabilities.Channels[2].MaxRateHz == 6000000.0,
                     "the honest rate window in the caps (3663 Hz ARR floor .. 6.0 MS/s 8-bit 1.5c ceiling)");
-                SelfTest.Check(fake.CommandCount(EnfProtocol.CmdStop) >= 1,
+                SelfTestHost.Check(fake.CommandCount(EnfProtocol.CmdStop) >= 1,
                     "open sent the blind STOP first (the leftover-session law)");
                 List<byte> openSequence = fake.CommandSequence();
-                SelfTest.Check(openSequence.Count >= 4
+                SelfTestHost.Check(openSequence.Count >= 4
                     && openSequence[0] == EnfProtocol.CmdStop
                     && openSequence[1] == EnfProtocol.CmdSetNet
                     && openSequence[2] == EnfProtocol.CmdPing
@@ -1707,7 +1707,7 @@ namespace Enf.OcsFFT.Transport
                     "open = blind STOP -> SET_NET (aim the stream at us) -> PING -> GET_INFO");
                 byte[] netPayload;
                 byte netSeq;
-                SelfTest.Check(fake.LastPayloadOf(EnfProtocol.CmdSetNet,
+                SelfTestHost.Check(fake.LastPayloadOf(EnfProtocol.CmdSetNet,
                         out netPayload, out netSeq)
                     && Hex(netPayload) == "C0A8890150C3",
                     "SET_NET carries the bench default destination 192.168.137.1:50000",
@@ -1717,10 +1717,10 @@ namespace Enf.OcsFFT.Transport
                 request.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
                 request.SampleRateHz = 1000000;
                 device.Configure(request);
-                SelfTest.Check(device.State == DeviceState.Armed, "configure -> Armed");
+                SelfTestHost.Check(device.State == DeviceState.Armed, "configure -> Armed");
                 byte[] setPayload;
                 byte seq;
-                SelfTest.Check(fake.LastPayloadOf(EnfProtocol.CmdSetAcqConfig, out setPayload, out seq)
+                SelfTestHost.Check(fake.LastPayloadOf(EnfProtocol.CmdSetAcqConfig, out setPayload, out seq)
                     && Hex(setPayload) == "100101110110120440420F0013010014010023025500",
                     "configure sent the golden SET_ACQ_CONFIG payload", 
                     setPayload == null ? "no SET seen" : Hex(setPayload));
@@ -1732,7 +1732,7 @@ namespace Enf.OcsFFT.Transport
                 };
 
                 device.Start();
-                SelfTest.Check(device.State == DeviceState.Streaming, "start -> Streaming");
+                SelfTestHost.Check(device.State == DeviceState.Streaming, "start -> Streaming");
 
                 // The session's datagram series: data 0, data 1, [2 LOST],
                 // data 3 (the one gap), then STATS on 4. STATS rides the
@@ -1754,7 +1754,7 @@ namespace Enf.OcsFFT.Transport
                     return frameCount >= 3 && device.LastStats != null;
                 }, 5000);
 
-                SelfTest.Check(frames.Count == 3, "three frames arrived",
+                SelfTestHost.Check(frames.Count == 3, "three frames arrived",
                     frames.Count.ToString(CultureInfo.InvariantCulture));
                 if (frames.Count == 3)
                 {
@@ -1766,12 +1766,12 @@ namespace Enf.OcsFFT.Transport
                     // post-gap samples time-compressed into the lost
                     // datagram's slot and the downstream (which detects
                     // JUMPS, not losses) never saw a thing.
-                    SelfTest.Check(frames[0].FirstSampleIndex == 0
+                    SelfTestHost.Check(frames[0].FirstSampleIndex == 0
                         && frames[1].FirstSampleIndex == 16
                         && frames[2].FirstSampleIndex == 48
                         && frames[0].SampleRateHz == 1000000.0,
                         "GPT-F01: frames land on the HONEST axis (0/16/48 — the lost datagram is a measured hole, never sewn to 32)");
-                    SelfTest.Check(frames[0].Channels[0].ChannelId == "CH1"
+                    SelfTestHost.Check(frames[0].Channels[0].ChannelId == "CH1"
                         && frames[0].Channels[0].Unit == "V"
                         && frames[0].Channels[0].Analog.Length == 16
                         && frames[0].Channels[0].Analog[0] == 0.0
@@ -1779,35 +1779,35 @@ namespace Enf.OcsFFT.Transport
                             - EnfVolts.ToVolts(-28672, 3.3)) < 1e-12,
                         "analog values in VOLTS (rail 0.0, second sample exact)");
                 }
-                SelfTest.Check(device.DseqGaps == 1,
+                SelfTestHost.Check(device.DseqGaps == 1,
                     "the dseq gap (0,1,3) is counted — never silent",
                     device.DseqGaps.ToString(CultureInfo.InvariantCulture));
-                SelfTest.Check(device.WireGapSamples == 16,
+                SelfTestHost.Check(device.WireGapSamples == 16,
                     "GPT-F01: the wire hole is COUNTED (16 samples, measured from the board's timestamp)",
                     device.WireGapSamples.ToString(CultureInfo.InvariantCulture));
-                SelfTest.Check(device.LastStats != null
+                SelfTestHost.Check(device.LastStats != null
                     && device.LastStats.Produced == 440000u
                     && device.LastStats.Dropped == 1000u,
                     "STATS surfaced (produced 440000, dropped 1000)");
-                SelfTest.Check(device.DatagramsReceived >= 10,
+                SelfTestHost.Check(device.DatagramsReceived >= 10,
                     "every arriving datagram is counted (the open-wire diagnostic)",
                     device.DatagramsReceived.ToString(CultureInfo.InvariantCulture));
 
                 device.Stop();
-                SelfTest.Check(device.State == DeviceState.Idle, "stop -> Idle");
-                SelfTest.Check(device.LastFinals.Valid
+                SelfTestHost.Check(device.State == DeviceState.Idle, "stop -> Idle");
+                SelfTestHost.Check(device.LastFinals.Valid
                     && device.LastFinals.Produced == 440000u
                     && device.LastFinals.Sent == 439000u
                     && device.LastFinals.Dropped == 1000u,
                     "finals reconciled from the STOP response");
                 int stopsSeen = fake.CommandCount(EnfProtocol.CmdStop);
                 device.Stop();
-                SelfTest.Check(fake.CommandCount(EnfProtocol.CmdStop) == stopsSeen,
+                SelfTestHost.Check(fake.CommandCount(EnfProtocol.CmdStop) == stopsSeen,
                     "stop when idle is a no-op (no duplicate command)");
 
                 device.Close();
-                SelfTest.Check(device.State == DeviceState.Disconnected, "close -> Disconnected");
-                SelfTest.Check(fake.CommandCount(EnfProtocol.CmdStop) == stopsSeen + 1,
+                SelfTestHost.Check(device.State == DeviceState.Disconnected, "close -> Disconnected");
+                SelfTestHost.Check(fake.CommandCount(EnfProtocol.CmdStop) == stopsSeen + 1,
                     "close ALWAYS blind-stops (the closing law), even from Idle");
             }
 
@@ -1828,13 +1828,13 @@ namespace Enf.OcsFFT.Transport
                 req110.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
                 req110.SampleRateHz = 110000;
                 device.Configure(req110);
-                SelfTest.Check(device.State == DeviceState.Armed
+                SelfTestHost.Check(device.State == DeviceState.Armed
                     && device.EffectiveSampleRateHz == 109991.0
                     && device.RequestedRateHz == 110000u,
                     "R282q: 110 kHz resolves on the ladder (the board echoes 109991) and RUNS — the app's grid is the ECHO, never the request",
                     "eff=" + device.EffectiveSampleRateHz.ToString(CultureInfo.InvariantCulture)
                         + " req=" + device.RequestedRateHz.ToString(CultureInfo.InvariantCulture));
-                SelfTest.Check(device.EchoedAcqSummary != null
+                SelfTestHost.Check(device.EchoedAcqSummary != null
                     && device.EchoedAcqSummary.Contains("109.991 kS/s")
                     && device.EchoedAcqSummary.Contains("(req 110 kS/s, -9 Hz)"),
                     "R282q: the applied-settings summary names requested -> actual with the honest delta",
@@ -1850,7 +1850,7 @@ namespace Enf.OcsFFT.Transport
                     device.Configure(req110);
                 }
                 catch (Exception ex) { ladderRefused = true; ladderRefusal = ex.Message; }
-                SelfTest.Check(ladderRefused
+                SelfTestHost.Check(ladderRefused
                     && ladderRefusal.Contains("the rate echoed 123456 Hz")
                     && ladderRefusal.Contains("the 240 MHz ladder names 109991 Hz"),
                     "R282q: a lying echo (neither request nor rung) is refused with BOTH numbers — the parity law stays armed",
@@ -1880,11 +1880,11 @@ namespace Enf.OcsFFT.Transport
                         (byte)(EnfProtocol.CmdPing | 0x80), stragglerSeq,
                         EnfProtocol.StOk, null));
                 fakeStraggler.PushData(staleDgram);
-                SelfTest.Check(deviceStraggler.StaleResponsesDropped == 1,
+                SelfTestHost.Check(deviceStraggler.StaleResponsesDropped == 1,
                     "R62 the straggler door: a response for a completed command (nothing in flight) "
                     + "is dropped and counted — the old shape parked it in the mailbox until the next Start");
                 deviceStraggler.Close();
-                SelfTest.Check(deviceStraggler.State == DeviceState.Disconnected,
+                SelfTestHost.Check(deviceStraggler.State == DeviceState.Disconnected,
                     "R62 the straggler door: close still completes after the straggler (the mailbox is clean)");
             }
 
@@ -1898,12 +1898,12 @@ namespace Enf.OcsFFT.Transport
             using (EnfDevice deviceRe = new EnfDevice(fakeRe, fakeRe.Source, null))
             {
                 deviceRe.Open();
-                SelfTest.Check(deviceRe.State == DeviceState.Idle
+                SelfTestHost.Check(deviceRe.State == DeviceState.Idle
                     && deviceRe.StaleResponsesDropped >= 4,
                     "R62 the re-emitting board: open survives the doubled answers (STOP/SET_NET/PING/GET_INFO) "
                     + "and every twin is counted (" + deviceRe.StaleResponsesDropped + " dropped)");
                 deviceRe.Close();
-                SelfTest.Check(deviceRe.State == DeviceState.Disconnected
+                SelfTestHost.Check(deviceRe.State == DeviceState.Disconnected
                     && deviceRe.StaleResponsesDropped >= 5,
                     "R62 the re-emitting board: close's doubled STOP matches its own answer (a stale twin "
                     + "never steals it) and the twin dies counted");
@@ -1919,14 +1919,14 @@ namespace Enf.OcsFFT.Transport
             using (EnfDevice deviceCaps = new EnfDevice(fakeCaps, fakeCaps.Source, null))
             {
                 deviceCaps.Open();
-                SelfTest.Check(deviceCaps.NegotiatedEncoderCaps == null
+                SelfTestHost.Check(deviceCaps.NegotiatedEncoderCaps == null
                     && fakeCaps.EncoderCapsQueries == 0,
                     "R681: Open does not negotiate 0x27 on its own — the caps are "
                         + "fetched when the encoder is used, not on every connect");
 
                 EnfEncoderCaps first = deviceCaps.GetEncoderCaps();
                 EnfEncoderCaps again = deviceCaps.GetEncoderCaps();
-                SelfTest.Check(first != null && first.Negotiated
+                SelfTestHost.Check(first != null && first.Negotiated
                     && first.MaxPoints == 4096
                     && first.SupportsContinuation
                     && ReferenceEquals(first, again)
@@ -1936,7 +1936,7 @@ namespace Enf.OcsFFT.Transport
                         + "NegotiatedEncoderCaps reads it back without emitting a command");
 
                 deviceCaps.Close();
-                SelfTest.Check(deviceCaps.NegotiatedEncoderCaps == null,
+                SelfTestHost.Check(deviceCaps.NegotiatedEncoderCaps == null,
                     "R681: closing the link FORGETS the negotiated caps — after an "
                         + "unplug the next board is asked again, never inherited");
             }
@@ -1949,7 +1949,7 @@ namespace Enf.OcsFFT.Transport
             {
                 deviceOld.Open();
                 EnfEncoderCaps legacy = deviceOld.GetEncoderCaps();
-                SelfTest.Check(legacy != null && !legacy.Negotiated
+                SelfTestHost.Check(legacy != null && !legacy.Negotiated
                     && legacy.MaxChunkWords == EnfProtocol.EncoderLegacyMaxChunkWords
                     && !legacy.SupportsContinuation
                     && !legacy.SupportsHeldStart
@@ -1969,13 +1969,13 @@ namespace Enf.OcsFFT.Transport
                 string thrownMessage = "";
                 try { device.Open(); }
                 catch (Exception ex) { threw = true; thrownMessage = ex.Message; }
-                SelfTest.Check(threw, "a silent board makes Open throw (no hang)");
-                SelfTest.Check(threw
+                SelfTestHost.Check(threw, "a silent board makes Open throw (no hang)");
+                SelfTestHost.Check(threw
                     && thrownMessage.Contains("0 UDP datagram(s) received since open")
                     && thrownMessage.Contains("receive-pump errors: 0"),
                     "the timeout carries its wire diagnostics (nothing arrived, the pump healthy)",
                     thrownMessage);
-                SelfTest.Check(device.State == DeviceState.Disconnected,
+                SelfTestHost.Check(device.State == DeviceState.Disconnected,
                     "a failed Open leaves the device Disconnected");
             }
 
@@ -1990,9 +1990,9 @@ namespace Enf.OcsFFT.Transport
                 bool refused = false;
                 try { device.Configure(request); }
                 catch (InvalidOperationException) { refused = true; }
-                SelfTest.Check(refused,
+                SelfTestHost.Check(refused,
                     "a corrupted SET echo is refused (checksum+values law)");
-                SelfTest.Check(device.State == DeviceState.Idle,
+                SelfTestHost.Check(device.State == DeviceState.Idle,
                     "a refused configure leaves the device Idle");
             }
 
@@ -2007,11 +2007,11 @@ namespace Enf.OcsFFT.Transport
                 request.Channels.Add(new ChannelRequest { ChannelId = "CH2" });
                 request.Channels.Add(new ChannelRequest { ChannelId = "CH3" });
                 device.Configure(request);
-                SelfTest.Check(device.State == DeviceState.Armed,
+                SelfTestHost.Check(device.State == DeviceState.Armed,
                     "3ch: configure CH1+CH2+CH3 arms (the R250 mask law)");
                 byte[] setPayload3;
                 byte seq3;
-                SelfTest.Check(fake3ch.LastPayloadOf(EnfProtocol.CmdSetAcqConfig,
+                SelfTestHost.Check(fake3ch.LastPayloadOf(EnfProtocol.CmdSetAcqConfig,
                         out setPayload3, out seq3)
                     && Hex(setPayload3) == "1001071101101204400D030013010014010023025500",
                     "3ch: the SET payload carries mask 0x07 (TLV 10 01 07 — bits 0/1/2 = CH1/CH2/CH3)",
@@ -2033,28 +2033,28 @@ namespace Enf.OcsFFT.Transport
                     lock (frames) frameCount = frames.Count;
                     return frameCount >= 1;
                 }, 5000);
-                SelfTest.Check(frames.Count == 1,
+                SelfTestHost.Check(frames.Count == 1,
                     "3ch: ONE frame per datagram (not one per channel)",
                     frames.Count.ToString(CultureInfo.InvariantCulture));
                 if (frames.Count == 1)
                 {
                     DeviceFrame frame = frames[0];
-                    SelfTest.Check(frame.Channels.Count == 3
+                    SelfTestHost.Check(frame.Channels.Count == 3
                         && frame.Channels[0].ChannelId == "CH1"
                         && frame.Channels[1].ChannelId == "CH2"
                         && frame.Channels[2].ChannelId == "CH3"
                         && frame.Channels[0].Unit == "V"
                         && frame.Channels[2].Unit == "V",
                         "3ch: the frame carries CH1+CH2+CH3 (caps order, volts)");
-                    SelfTest.Check(frame.Channels[0].Analog.Length == 8
+                    SelfTestHost.Check(frame.Channels[0].Analog.Length == 8
                         && frame.Channels[1].Analog.Length == 8
                         && frame.Channels[2].Analog.Length == 8,
                         "3ch: lockstep lengths (every channel 8 samples — one grid)");
-                    SelfTest.Check(frame.FirstSampleIndex == 0
+                    SelfTestHost.Check(frame.FirstSampleIndex == 0
                         && frame.SampleRateHz == 200000.0
                         && device.SamplesEmitted == 8,
                         "3ch: index 0, the requested rate, 8 grid samples emitted");
-                    SelfTest.Check(
+                    SelfTestHost.Check(
                         Math.Abs(frames[0].Channels[0].Analog[1]
                             - EnfVolts.ToVolts(-28672, 3.3)) < 1e-12
                         && Math.Abs(frames[0].Channels[1].Analog[0]
@@ -2073,12 +2073,12 @@ namespace Enf.OcsFFT.Transport
                     lock (frames) frameCount = frames.Count;
                     return frameCount >= 2;
                 }, 5000);
-                SelfTest.Check(frames.Count == 2 && frames[1].FirstSampleIndex == 8,
+                SelfTestHost.Check(frames.Count == 2 && frames[1].FirstSampleIndex == 8,
                     "3ch: the second datagram continues the grid (index 8)",
                     frames.Count == 2
                         ? frames[1].FirstSampleIndex.ToString(CultureInfo.InvariantCulture)
                         : "frames: " + frames.Count.ToString(CultureInfo.InvariantCulture));
-                SelfTest.Check(device.DseqGaps == 0,
+                SelfTestHost.Check(device.DseqGaps == 0,
                     "3ch: the dseq discipline holds on the shared series");
                 device.Stop();
             }
@@ -2103,14 +2103,14 @@ namespace Enf.OcsFFT.Transport
                 {
                     ceilingWhy = ex.Message;
                 }
-                SelfTest.Check(ceilingWhy != null && ceilingWhy.Contains("21978"),
+                SelfTestHost.Check(ceilingWhy != null && ceilingWhy.Contains("21978"),
                     "R64 unknown-revision sample-time ceiling: 1 MS/s at 810.5 cycles is refused by CONFIGURE "
                     + "(18 MHz / 819 = 21,978 Hz; no optimistic Rev Y assumption)",
                     ceilingWhy ?? "no refusal");
                 var requestCeilOk = new AcquisitionRequest { SampleRateHz = 20000, SampleTimeCyclesX10 = 8105 };
                 requestCeilOk.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
                 deviceCeiling.Configure(requestCeilOk);
-                SelfTest.Check(deviceCeiling.State == DeviceState.Armed,
+                SelfTestHost.Check(deviceCeiling.State == DeviceState.Armed,
                     "R64 unknown-revision sample-time ceiling: 20 kS/s at 810.5 cycles still arms "
                     + "(below the conservative 21,978 Hz rung ceiling)");
                 deviceCeiling.Close();
@@ -2129,7 +2129,7 @@ namespace Enf.OcsFFT.Transport
                 device.Configure(request);
                 byte[] setPayloadSub;
                 byte seqSub;
-                SelfTest.Check(fakeSub.LastPayloadOf(EnfProtocol.CmdSetAcqConfig,
+                SelfTestHost.Check(fakeSub.LastPayloadOf(EnfProtocol.CmdSetAcqConfig,
                         out setPayloadSub, out seqSub)
                     && Hex(setPayloadSub) == "1001061101101204400D030013010014010023025500",
                     "subset: the SET payload carries mask 0x06 (TLV 10 01 06 — CH2+CH3, CH1 not packed)",
@@ -2153,11 +2153,11 @@ namespace Enf.OcsFFT.Transport
                     lock (frames) frameCount = frames.Count;
                     return frameCount >= 1;
                 }, 5000);
-                SelfTest.Check(frames.Count == 1 && frames[0].Channels.Count == 2
+                SelfTestHost.Check(frames.Count == 1 && frames[0].Channels.Count == 2
                     && frames[0].Channels[0].ChannelId == "CH2"
                     && frames[0].Channels[1].ChannelId == "CH3",
                     "subset: the frame carries exactly the REQUESTED channels");
-                SelfTest.Check(frames.Count == 1
+                SelfTestHost.Check(frames.Count == 1
                     && Math.Abs(frames[0].Channels[0].Analog[0]
                         - EnfVolts.ToVolts(1234, 3.3)) < 1e-12
                     && Math.Abs(frames[0].Channels[1].Analog[2]
@@ -2181,7 +2181,7 @@ namespace Enf.OcsFFT.Transport
                     device.Configure(request);
                 }
                 catch (ArgumentException ex) { refused = true; why = ex.Message; }
-                SelfTest.Check(refused && why.Contains("3663"),
+                SelfTestHost.Check(refused && why.Contains("3663"),
                     "below the ARR floor: refused locally with the honest bound (3663 Hz)",
                     why);
                 refused = false;
@@ -2193,16 +2193,16 @@ namespace Enf.OcsFFT.Transport
                     device.Configure(request);
                 }
                 catch (ArgumentException ex) { refused = true; why = ex.Message; }
-                SelfTest.Check(refused && why.Contains("6000000"),
+                SelfTestHost.Check(refused && why.Contains("6000000"),
                     "above the physical silicon ceiling: refused locally (6.0 MS/s @ 8-bit 1.5c)",
                     why);
-                SelfTest.Check(device.State == DeviceState.Idle
+                SelfTestHost.Check(device.State == DeviceState.Idle
                     && fakeWindow.CommandCount(EnfProtocol.CmdSetAcqConfig) == 0,
                     "the refusals never touched the wire (no SET_ACQ_CONFIG sent)");
             }
 
             // ---- Real wire-budget gate (10 MB/s on 100 Mbps Ethernet) ----
-            SelfTest.Check(
+            SelfTestHost.Check(
                 EnfStreamLimits.TotalStreamRateFits(500000.0, 3)
                 && EnfStreamLimits.TotalStreamRateFits(1000000.0, 2)
                 && EnfStreamLimits.TotalStreamRateFits(2000000.0, 1)
@@ -2225,7 +2225,7 @@ namespace Enf.OcsFFT.Transport
                 request.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
                 device.Configure(request);
                 device.Start();
-                SelfTest.Check(device.State == DeviceState.Streaming,
+                SelfTestHost.Check(device.State == DeviceState.Streaming,
                     "R280: the session is streaming before the FFT config rides");
                 device.SetFftConfig(new EnfFftConfig
                 {
@@ -2237,7 +2237,7 @@ namespace Enf.OcsFFT.Transport
                 });
                 byte[] fftSent;
                 byte fftSeqSent;
-                SelfTest.Check(fakeFft.LastPayloadOf(EnfProtocol.CmdSetFftConfig,
+                SelfTestHost.Check(fakeFft.LastPayloadOf(EnfProtocol.CmdSetFftConfig,
                     out fftSent, out fftSeqSent)
                     && fftSent.Length == 16
                     && fftSent[0] == EnfProtocol.TagFftEnable && fftSent[2] == 1
@@ -2247,9 +2247,9 @@ namespace Enf.OcsFFT.Transport
                     && fftSent[10] == EnfProtocol.TagFftRemoveDc && fftSent[12] == 1
                     && fftSent[13] == EnfProtocol.TagFftChannel && fftSent[15] == 0,
                     "R280: SET_FFT_CONFIG rode the wire MID-SESSION (enable/Blackman/4096/dc/ch0, 16 B)");
-                SelfTest.Check(device.State == DeviceState.Streaming,
+                SelfTestHost.Check(device.State == DeviceState.Streaming,
                     "R280: the session KEPT streaming (the live-change law)");
-                SelfTest.Check(device.FftConfigEchoedRemoveDc,
+                SelfTestHost.Check(device.FftConfigEchoedRemoveDc,
                     "R280: the echo's remove-dc surfaced (the panel's DC fallback tell)");
 
                 var received = new List<EnfFftResults>();
@@ -2281,7 +2281,7 @@ namespace Enf.OcsFFT.Transport
                         && Math.Abs(received[0].NoiseFloorDb - -95.2) < 1e-4
                         && received[0].PeakBin == 101 && received[0].SizeLog2 == 12;
                 }
-                SelfTest.Check(okEvt,
+                SelfTestHost.Check(okEvt,
                     "R280: the 0xFC event surfaced through FftResultsReceived (seq 7, f0 1234.567 Hz, A1 1.25 V)");
 
                 // R281: the wire tap — the console's own view of the link.
@@ -2294,7 +2294,7 @@ namespace Enf.OcsFFT.Transport
                     EnfProtocol.Chunk(EnfProtocol.ChEvent,
                         new byte[] { 0x01, 0x10, 0x01, 0x04, 0x40, 0x42, 0x0F, 0x00 })));
                 WaitFor(delegate { return wireSeen != null; }, 5000);
-                SelfTest.Check(wireSeen != null && wireSeen.Contains("ENFS")
+                SelfTestHost.Check(wireSeen != null && wireSeen.Contains("ENFS")
                     && wireSeen.Contains("dseq=2") && wireSeen.Contains("FC"),
                     "R281: the wire tap names each datagram (ENFS dseq + chunk ids) — the console's own view");
 
@@ -2302,7 +2302,7 @@ namespace Enf.OcsFFT.Transport
                 bool badSize = false;
                 try { device.SetFftConfig(new EnfFftConfig { Enable = true, Size = 1000 }); }
                 catch (ArgumentException) { badSize = true; }
-                SelfTest.Check(badSize,
+                SelfTestHost.Check(badSize,
                     "R280: a non-power-of-two size is refused BEFORE the wire");
                 device.Stop();
 
@@ -2313,7 +2313,7 @@ namespace Enf.OcsFFT.Transport
                 xferReq.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
                 xferReq.SampleRateHz = 10000;
                 device.Configure(xferReq, EnfProtocol.TmMinmax, (ushort)4);
-                SelfTest.Check(device.State == DeviceState.Armed
+                SelfTestHost.Check(device.State == DeviceState.Armed
                     && device.TransferMode == EnfProtocol.TmMinmax
                     && device.DecimK == 4
                     && Math.Abs(device.EffectiveSampleRateHz - 5000.0) < 1e-9
@@ -2354,7 +2354,7 @@ namespace Enf.OcsFFT.Transport
                         if (setTlvs[ti].Key == EnfProtocol.TagSampleTime) smpIdx = ti;
                     }
                     if (hasK && kIdx >= 0 && smpIdx > kIdx) hasSmpAfterK = true;
-                    SelfTest.Check(okSetTlvs && hasK && hasSmpAfterK,
+                    SelfTestHost.Check(okSetTlvs && hasK && hasSmpAfterK,
                         "R282: the SET payload carries the K TLV (0x15, u16 LE K=4) with the aggregates — tag-ascending, before the SMP tag");
                 }
 
@@ -2364,7 +2364,7 @@ namespace Enf.OcsFFT.Transport
                 bool refusedRawK = false;
                 try { device.Configure(xferReq, EnfProtocol.TmRaw, 4); }
                 catch (ArgumentException) { refusedRawK = true; }
-                SelfTest.Check(refusedK1 && refusedRawK,
+                SelfTestHost.Check(refusedK1 && refusedRawK,
                     "R282: the mode laws refuse K=1 aggregates and RAW-with-K BEFORE the wire");
 
                 device.Stop();
@@ -2381,33 +2381,33 @@ namespace Enf.OcsFFT.Transport
                 var codes = new ushort[100];
                 for (int i = 0; i < codes.Length; i++) codes[i] = (ushort)(2048 + i);
                 EnfDacEcho finalEcho = device.SetDacWaveform(1, codes, 239, 999, 10.0);
-                SelfTest.Check(finalEcho.Points == 100 && finalEcho.Psc == 239
+                SelfTestHost.Check(finalEcho.Points == 100 && finalEcho.Psc == 239
                     && finalEcho.Arr == 999 && finalEcho.Received == 100
                     && finalEcho.Running && fakeAwg.DacIsRunning(1),
                     "R282m: a 100-point upload (one chunk) lands RUNNING — the final echo carries the board's own integers");
-                SelfTest.Check(fakeAwg.DacCode(1, 0) == 2048
+                SelfTestHost.Check(fakeAwg.DacCode(1, 0) == 2048
                     && fakeAwg.DacCode(1, 99) == 2147
                     && fakeAwg.DacCode(1, 50) == 2098,
                     "R282m: the table is stored VERBATIM (first 2048, [50] 2098, last 2147 — the ramp, word for word)");
-                SelfTest.Check(fakeAwg.CommandCount(EnfProtocol.CmdSetDac) == 1
+                SelfTestHost.Check(fakeAwg.CommandCount(EnfProtocol.CmdSetDac) == 1
                     && fakeAwg.CommandCount(EnfProtocol.CmdSetDacData) == 1,
                     "R282m: the 100-point upload rode exactly 2 frames (config + one chunk)");
 
                 var bigCodes = new ushort[1024];
                 for (int i = 0; i < bigCodes.Length; i++) bigCodes[i] = (ushort)(i * 4);
                 EnfDacEcho bigEcho = device.SetDacWaveform(0, bigCodes, 0, 3252, 997.0);
-                SelfTest.Check(bigEcho.Received == 1024 && bigEcho.Running
+                SelfTestHost.Check(bigEcho.Received == 1024 && bigEcho.Running
                     && fakeAwg.DacCode(0, 1023) == 4092,
                     "R282m: a 1024-point upload splits 510+510+4 (the CodesPerChunk law) and completes RUNNING");
-                SelfTest.Check(fakeAwg.CommandCount(EnfProtocol.CmdSetDacData) == 4,
+                SelfTestHost.Check(fakeAwg.CommandCount(EnfProtocol.CmdSetDacData) == 4,
                     "R282m: the 1024-point upload rode 3 data frames (510+510+4)");
 
                 // the channel-independence law: ch0's upload left ch1 running
-                SelfTest.Check(fakeAwg.DacIsRunning(1) && fakeAwg.DacIsRunning(0),
+                SelfTestHost.Check(fakeAwg.DacIsRunning(1) && fakeAwg.DacIsRunning(0),
                     "R282m: both dock channels run SIDE BY SIDE (A and B, independent timers)");
 
                 device.SetDacStop(1);
-                SelfTest.Check(!fakeAwg.DacIsRunning(1) && fakeAwg.DacIsRunning(0),
+                SelfTestHost.Check(!fakeAwg.DacIsRunning(1) && fakeAwg.DacIsRunning(0),
                     "R282m: stopping ch1 parks only ch1 (ch0 keeps playing)");
 
                 // the lost-storage law: a board that ACKs OK but does not
@@ -2424,7 +2424,7 @@ namespace Enf.OcsFFT.Transport
                     try { device2.SetDacWaveform(0, retryCodes, 119, 124, 1250.0); }
                     catch (InvalidOperationException ex)
                     { lostRefused = true; whyLost = ex.Message; }
-                    SelfTest.Check(lostRefused && whyLost.Contains("progress")
+                    SelfTestHost.Check(lostRefused && whyLost.Contains("progress")
                         && !fakeLose.DacIsRunning(0),
                         "R282m: an ACKed-but-not-stored chunk is refused with the numbers (510 sent, 0 stored)",
                         whyLost);
@@ -2441,7 +2441,7 @@ namespace Enf.OcsFFT.Transport
                     try { device3.SetDacWaveform(0, lieCodes, 239, 999, 10.0); }
                     catch (InvalidOperationException ex)
                     { progressRefused = true; whyProgress = ex.Message; }
-                    SelfTest.Check(progressRefused && whyProgress.Contains("progress")
+                    SelfTestHost.Check(progressRefused && whyProgress.Contains("progress")
                         && !fakeDouble.DacIsRunning(0),
                         "R282m: a progress lie (double-store) is refused with the numbers",
                         whyProgress);
@@ -2456,7 +2456,7 @@ namespace Enf.OcsFFT.Transport
                     bool oldRefused = false; string whyOld = null;
                     try { device4.SetDacWaveform(0, codes, 239, 999, 10.0); }
                     catch (InvalidOperationException ex) { oldRefused = true; whyOld = ex.Message; }
-                    SelfTest.Check(oldRefused,
+                    SelfTestHost.Check(oldRefused,
                         "R282m: an OLD flash (ST_BAD_CMD) is refused loudly — the panel says 'flash predates R282m'",
                         whyOld);
                 }
@@ -2475,19 +2475,19 @@ namespace Enf.OcsFFT.Transport
                     var syncCodes = new ushort[100];
                     for (int i = 0; i < syncCodes.Length; i++) syncCodes[i] = (ushort)(2048 + i);
                     // syncing silence: an honest no-op (mask 0), never an error
-                    SelfTest.Check(device.SetDacSync() == 0
+                    SelfTestHost.Check(device.SetDacSync() == 0
                         && fakeSync.DacSyncCalls == 1,
                         "R118: sync with nothing playing -> mask 0 (an honest no-op)");
                     device.SetDacWaveform(0, syncCodes, 239, 999, 10.0);
                     device.SetDacWaveform(1, syncCodes, 239, 999, 10.0);
                     // both running: both restart from sample 0 at one instant
-                    SelfTest.Check(device.SetDacSync() == 3
+                    SelfTestHost.Check(device.SetDacSync() == 3
                         && fakeSync.DacLastSyncMask == 3
                         && fakeSync.DacIsRunning(0) && fakeSync.DacIsRunning(1),
                         "R118: sync with both channels playing -> mask 3 (both restarted, both still running)");
                     device.SetDacStop(1);
                     // only the RUNNING restart — and the stopped one NEVER starts
-                    SelfTest.Check(device.SetDacSync() == 1
+                    SelfTestHost.Check(device.SetDacSync() == 1
                         && fakeSync.DacIsRunning(0) && !fakeSync.DacIsRunning(1),
                         "R118: sync touches only the running (mask 1; silence stays silent)");
                 }
@@ -2499,7 +2499,7 @@ namespace Enf.OcsFFT.Transport
                     bool refused = false; string whyRefused = null;
                     try { device2.SetDacSync(); }
                     catch (InvalidOperationException ex) { refused = true; whyRefused = ex.Message; }
-                    SelfTest.Check(refused,
+                    SelfTestHost.Check(refused,
                         "R118: a port-refused sync is refused loudly (never a pretended phase lock)",
                         whyRefused);
                 }
@@ -2513,25 +2513,25 @@ namespace Enf.OcsFFT.Transport
             {
                 PwmClockSolver.PwmClockPlan plan =
                     PwmClockSolver.Solve(240000000, 1000, false);
-                SelfTest.Check(!plan.Refused && plan.Exact && plan.Psc == 3
+                SelfTestHost.Check(!plan.Refused && plan.Exact && plan.Psc == 3
                     && plan.Arr == 59999 && plan.Fout == 1000.0,
                     "R148 solver: 1 kHz on a 16-bit timer solves EXACT (PSC 3, ARR 59999 — the mirror's golden)",
                     "Psc=" + plan.Psc + " Arr=" + plan.Arr + " " + (plan.Refusal ?? ""));
                 PwmClockSolver.PwmClockPlan plan32 =
                     PwmClockSolver.Solve(240000000, 1000, true);
-                SelfTest.Check(plan32.Psc == 0 && plan32.Arr == 239999 && plan32.Exact,
+                SelfTestHost.Check(plan32.Psc == 0 && plan32.Arr == 239999 && plan32.Exact,
                     "R148 solver: 1 kHz on TIM5 (32-bit) keeps PSC 0 / ARR 239999");
                 PwmClockSolver.PwmClockPlan plan440 =
                     PwmClockSolver.Solve(240000000, 440, false);
-                SelfTest.Check(!plan440.Refused && plan440.Divider == 545455,
+                SelfTestHost.Check(!plan440.Refused && plan440.Divider == 545455,
                     "R148 solver: 440 Hz picks d=545455 (the nearest factorable divider)",
                     "d=" + plan440.Divider);
-                SelfTest.Check(PwmClockSolver.Solve(240000000, 121000000, false).Refused,
+                SelfTestHost.Check(PwmClockSolver.Solve(240000000, 121000000, false).Refused,
                     "R148 solver: above fclk/2 refuses honestly");
-                SelfTest.Check(PwmClockSolver.CcrForDuty(0.30, 59999, false) == 18000
+                SelfTestHost.Check(PwmClockSolver.CcrForDuty(0.30, 59999, false) == 18000
                     && PwmClockSolver.CcrForDuty(0.30, 59999, true) == 42000,
                     "R148 solver: duty 30% -> CCR 18000 (main) / 42000 (N pin)");
-                SelfTest.Check(PwmClockSolver.DtgForNanos(100, 240000000) == 24
+                SelfTestHost.Check(PwmClockSolver.DtgForNanos(100, 240000000) == 24
                     && Math.Abs(PwmClockSolver.NanosForDtg(255, 240000000) - 4200.0) < 1e-9,
                     "R148 solver: 100 ns -> DTG 24; DTG 255 = the 4200 ns ceiling");
 
@@ -2540,7 +2540,7 @@ namespace Enf.OcsFFT.Transport
                 {
                     device.Open();
                     DeviceCapabilities caps = device.Capabilities;
-                    SelfTest.Check(caps.HwCaps == 0x19F
+                    SelfTestHost.Check(caps.HwCaps == 0x19F
                         && caps.PwmOutputs[0].PatternCapable && !caps.PwmOutputs[3].PatternCapable
                         && caps.Model.Contains("EWB-NANO-FULL V6")
                         && caps.PwmOutputs.Count == 8
@@ -2560,18 +2560,18 @@ namespace Enf.OcsFFT.Transport
                         Dtg = 24,
                         Invert = 0
                     });
-                    SelfTest.Check(echo.Running && echo.Psc == 3 && echo.Arr == 59999
+                    SelfTestHost.Check(echo.Running && echo.Psc == 3 && echo.Arr == 59999
                         && echo.Ccr == 18000 && echo.Dtg == 24 && !echo.Invert
                         && device.PwmEchoed(0) == echo,
                         "R148: SET_PWM runs and the echo's integers are the cached truth");
                     EnfPwmEcho stopped = device.SetPwmStop(0);
-                    SelfTest.Check(!stopped.Running && stopped.Ccr == 18000
+                    SelfTestHost.Check(!stopped.Running && stopped.Ccr == 18000
                         && !device.PwmEchoed(0).Running,
                         "R148: SET_PWM stop parks the output (its integers stay on record)");
                     bool refused = false;
                     try { device.SetPwmStop(8); }
                     catch (ArgumentOutOfRangeException) { refused = true; }
-                    SelfTest.Check(refused,
+                    SelfTestHost.Check(refused,
                         "R148: an output the board never described refuses locally (output 8)");
                     // ---- R151: SET_PWM_PATTERN end-to-end ----
                     // a 300-point sine (2 chunks at 255 words), verified
@@ -2587,7 +2587,7 @@ namespace Enf.OcsFFT.Transport
                             Output = 7, Psc = plan5.Psc, Arr = plan5.Arr,
                             Points = 300, Dtg = 0, Invert = 0
                         }, patTable);
-                    SelfTest.Check(patEcho.Running && patEcho.Points == 300
+                    SelfTestHost.Check(patEcho.Running && patEcho.Points == 300
                         && patEcho.Received == 300
                         && patEcho.Sum == EnfPwmPatternRequest.TableSum(patTable)
                         && fakePwm.PatternIsRunning(7)
@@ -2595,7 +2595,7 @@ namespace Enf.OcsFFT.Transport
                         && fakePwm.PatternWord(7, 0) == patTable[0],
                         "R151: a 300-point pattern uploads in chunks; the echo proves counts + content");
                     EnfPwmPatternEcho patStopped = device.SetPwmPatternStop(7);
-                    SelfTest.Check(!patStopped.Running && !fakePwm.PatternIsRunning(7),
+                    SelfTestHost.Check(!patStopped.Running && !fakePwm.PatternIsRunning(7),
                         "R151: the pattern stop parks the pin");
                     // ---- R152: the full 4096-point table (17 chunks) ----
                     double[] bigDuties = PwmPatterns.Generate(
@@ -2607,7 +2607,7 @@ namespace Enf.OcsFFT.Transport
                             Output = 7, Psc = plan5.Psc, Arr = plan5.Arr,
                             Points = 4096, Dtg = 0, Invert = 0
                         }, bigTable);
-                    SelfTest.Check(bigEcho.Running && bigEcho.Points == 4096
+                    SelfTestHost.Check(bigEcho.Running && bigEcho.Points == 4096
                         && bigEcho.Received == 4096
                         && bigEcho.Sum == EnfPwmPatternRequest.TableSum(bigTable)
                         && fakePwm.PatternWord(7, 4095) == bigTable[4095]
@@ -2652,7 +2652,7 @@ namespace Enf.OcsFFT.Transport
                             }, seqTable);
                         }
                         interleaver.Join();
-                        SelfTest.Check(device.CommandQueueDepth == 0,
+                        SelfTestHost.Check(device.CommandQueueDepth == 0,
                             "R153: every command ticket is returned (the queue never leaks) — depth "
                             + device.CommandQueueDepth);
                         List<byte> wire = fakePwm.CommandSequence();
@@ -2672,7 +2672,7 @@ namespace Enf.OcsFFT.Transport
                                 if (wire[i] == EnfProtocol.CmdSetPwm) noIntruder = false;
                             }
                         }
-                        SelfTest.Check(noIntruder,
+                        SelfTestHost.Check(noIntruder,
                             "R153: a 600-point upload is atomic — the plan and both chunks are contiguous, no foreign SET_PWM between them");
                     }
                     // wire goldens (mirror_r151 t_wire): the config frame
@@ -2681,15 +2681,15 @@ namespace Enf.OcsFFT.Transport
                     {
                         Output = 7, Psc = 0, Arr = 239999, Points = 64, Dtg = -1, Invert = -1
                     }.BuildPayload();
-                    SelfTest.Check(Hex(patPayload)
+                    SelfTestHost.Check(Hex(patPayload)
                         == "3801073901013A0200003B047FA903003F024000",
                         "R151: the SET_PWM_PATTERN payload golden");
                     byte[] chunkPayload = EnfPwmPatternRequest.BuildChunkPayload(
                         7, new uint[] { 0, 60000, 120000, 240000 }, 0, 4);
-                    SelfTest.Check(Hex(chunkPayload)
+                    SelfTestHost.Check(Hex(chunkPayload)
                         == "070004000000000060EA0000C0D4010080A90300",
                         "R151: the SET_PWM_PATTERN_DATA chunk golden");
-                    SelfTest.Check(EnfPwmPatternRequest.TableSum(
+                    SelfTestHost.Check(EnfPwmPatternRequest.TableSum(
                         new uint[] { 18000, 30000, 42000, 60000 }) == 0x24E06B96u,
                         "R151: the FNV-1a content sum is the firmware's literal (0x24E06B96)");
                     // the literal-byte echo card: bytes written from the
@@ -2716,7 +2716,7 @@ namespace Enf.OcsFFT.Transport
                             && parsedEcho.Psc == 3 && parsedEcho.Arr == 59999
                             && parsedEcho.Ccr == 18000 && parsedEcho.Dtg == 24
                             && !parsedEcho.Invert && parsedEcho.Running;
-                        SelfTest.Check(ok,
+                        SelfTestHost.Check(ok,
                             "R151: the PWM echo parses the FIRMWARE's literal tag bytes (the R148 shift regression guard)",
                             parseErr);
                     }
@@ -2742,18 +2742,18 @@ namespace Enf.OcsFFT.Transport
                     try { device.SetPwmPattern(pat, table); } catch (InvalidOperationException) { refusedPat = true; }
                     try { device.SetPwmPatternEx(pat, table); } catch (InvalidOperationException) { refusedEx = true; }
                     try { byte mask; device.TrySyncStartPwmPatterns(1, out mask); } catch (InvalidOperationException) { refusedSync = true; }
-                    SelfTest.Check(on && refusedPwm && refusedPat && refusedEx && refusedSync
+                    SelfTestHost.Check(on && refusedPwm && refusedPat && refusedEx && refusedSync
                         && fakePwmHold.CommandCount(EnfProtocol.CmdSetPwm) == pwmBefore
                         && fakePwmHold.CommandCount(EnfProtocol.CmdSetPwmPattern) == patternBefore
                         && fakePwmHold.CommandCount(EnfProtocol.CmdPwmSyncStart) == syncBefore,
                         "MAXPERF host gate refuses PWM, both pattern uploads and sync before their wire commands");
                     bool stopped = device.SetPwmStop(0) != null && device.SetPwmPatternStop(7) != null;
-                    SelfTest.Check(stopped, "MAXPERF host gate keeps best-effort PWM and pattern stops available");
+                    SelfTestHost.Check(stopped, "MAXPERF host gate keeps best-effort PWM and pattern stops available");
                     bool off = device.SetLogicMaxPerf(false);
                     bool retired = false;
                     try { using (device.BeginPwmOperation(oldEpoch)) { } }
                     catch (InvalidOperationException) { retired = true; }
-                    SelfTest.Check(off && retired && device.SetPwm(req) != null,
+                    SelfTestHost.Check(off && retired && device.SetPwm(req) != null,
                         "MAXPERF OFF permits an explicit new output but not a producer from before ON");
 
                     // Reserve the wire, queue a PWM request, then reserve an ON
@@ -2783,7 +2783,7 @@ namespace Enf.OcsFFT.Transport
                     }
                     bool queuedJoined = queued.Join(5000);
                     bool transitionJoined = transition.Join(5000);
-                    SelfTest.Check(queuedAtDoor && transitionReserved && queuedJoined && transitionJoined && queuedRefused && !queuedSent
+                    SelfTestHost.Check(queuedAtDoor && transitionReserved && queuedJoined && transitionJoined && queuedRefused && !queuedSent
                         && queuedFailure == null && transitionFailure == null && transitionOk
                         && fakePwmHold.CommandCount(EnfProtocol.CmdSetPwm) == beforeQueued,
                         "queued PWM checks MAXPERF after wire admission and is not sent during a reserved transition");
@@ -2793,7 +2793,7 @@ namespace Enf.OcsFFT.Transport
                     fakePwmHold.Silent = false;
                     bool uncertainRefused = false;
                     try { device.SetPwm(req); } catch (InvalidOperationException) { uncertainRefused = true; }
-                    SelfTest.Check(device.IsLogicMaxPerfStateUnknown && uncertainRefused,
+                    SelfTestHost.Check(device.IsLogicMaxPerfStateUnknown && uncertainRefused,
                         "unacknowledged MAXPERF ON leaves PWM starts blocked until explicit OFF acknowledgement");
                     device.SetLogicMaxPerf(false);
                 }
@@ -2814,12 +2814,12 @@ namespace Enf.OcsFFT.Transport
                     oldReq.HoldStart = true;
                     try { device.SetPwmPatternEx(oldReq, oldTable); }
                     catch (InvalidOperationException) { heldRefused = true; }
-                    SelfTest.Check(finiteRefused && heldRefused
+                    SelfTestHost.Check(finiteRefused && heldRefused
                         && fakeOldPattern.CommandCount(EnfProtocol.CmdSetPwmPatternData) == 0,
                         "encoder safety: old firmware cannot silently downgrade finite or held output before data upload");
                     oldReq.HoldStart = false;
                     EnfPwmPatternEcho continuous = device.SetPwmPatternEx(oldReq, oldTable);
-                    SelfTest.Check(continuous.Running,
+                    SelfTestHost.Check(continuous.Running,
                         "encoder safety: explicitly requested legacy continuous mode remains available");
                     device.SetPwmPatternStop(7);
                 }
@@ -2837,7 +2837,7 @@ namespace Enf.OcsFFT.Transport
                         { Output = 0, Psc = 3, Arr = 59999, Ccr = 18000 });
                     }
                     catch (InvalidOperationException ex) { refused = true; why = ex.Message; }
-                    SelfTest.Check(rackLocked && refused,
+                    SelfTestHost.Check(rackLocked && refused,
                         "R148: a pre-R148 flash locks the rack (empty table) and refuses SET_PWM loudly",
                         why);
                 }
@@ -2853,7 +2853,7 @@ namespace Enf.OcsFFT.Transport
                         { Output = 0, Psc = 3, Arr = 59999, Ccr = 18000 });
                     }
                     catch (InvalidOperationException ex) { refused = true; why = ex.Message; }
-                    SelfTest.Check(refused && why != null && why.Contains("CCR=18007"),
+                    SelfTestHost.Check(refused && why != null && why.Contains("CCR=18007"),
                         "R148: a lying echo refuses with the numbers (CCR=18007 named)",
                         why);
                 }
@@ -2870,7 +2870,7 @@ namespace Enf.OcsFFT.Transport
                             new uint[] { 1000, 2000 });
                     }
                     catch (InvalidOperationException ex) { refused = true; why = ex.Message; }
-                    SelfTest.Check(refused && why != null && why.Contains("not the table we sent"),
+                    SelfTestHost.Check(refused && why != null && why.Contains("not the table we sent"),
                         "R151: a lying content sum refuses the upload (table identity is verified)",
                         why);
                 }
@@ -2887,7 +2887,7 @@ namespace Enf.OcsFFT.Transport
                             new uint[] { 1000, 2000 });
                     }
                     catch (InvalidOperationException ex) { refused = true; why = ex.Message; }
-                    SelfTest.Check(refused,
+                    SelfTestHost.Check(refused,
                         "R151: a pre-R151 flash refuses the pattern plan loudly (no silent no-op)",
                         why);
                 }
@@ -2914,7 +2914,7 @@ namespace Enf.OcsFFT.Transport
                         eosSeen = eos;
                     };
                     deviceTx.Start();
-                    SelfTest.Check(deviceTx.State == DeviceState.Streaming,
+                    SelfTestHost.Check(deviceTx.State == DeviceState.Streaming,
                         "GPT-F02/F-03: start -> Streaming");
 
                     fakeTx.PushData(DatagramWithDseq(0));
@@ -2939,16 +2939,16 @@ namespace Enf.OcsFFT.Transport
                         return frameCount >= 2 && eosSeen != null;
                     }, 5000);
 
-                    SelfTest.Check(framesTx.Count == 2
+                    SelfTestHost.Check(framesTx.Count == 2
                         && framesTx[0].FirstSampleIndex == 0
                         && framesTx[1].FirstSampleIndex == 32,
                         "GPT-F02/F-01: the broken-tail datagram emitted NOTHING and its samples are a MEASURED hole (two frames, 0/32 — the reject left the axis honest; the F-01 ledger jumped it, the old sewn shape said 16)",
                         framesTx.Count.ToString(CultureInfo.InvariantCulture));
-                    SelfTest.Check(eosSeen != null && eosSeen.Sid == 1
+                    SelfTestHost.Check(eosSeen != null && eosSeen.Sid == 1
                         && eosSeen.Produced == 32u && eosSeen.Sent == 32u,
                         "GPT-F03: the FIRMWARE's EOS (len 8, SID from the header) surfaces — produced/sent 32/32",
                         eosSeen == null ? "no EOS" : (eosSeen.Sid + "/" + eosSeen.Produced + "/" + eosSeen.Sent));
-                    SelfTest.Check(deviceTx.MalformedDatagrams == 1 && deviceTx.DseqGaps == 1,
+                    SelfTestHost.Check(deviceTx.MalformedDatagrams == 1 && deviceTx.DseqGaps == 1,
                         "GPT-F02/F-03: malformed counted once, the dseq loss counted once at the next ACCEPT (never at the reject)",
                         "malformed=" + deviceTx.MalformedDatagrams + " gaps=" + deviceTx.DseqGaps);
                 }
@@ -2983,12 +2983,12 @@ namespace Enf.OcsFFT.Transport
                         lock (framesStats) n = framesStats.Count;
                         return n >= 3;
                     }, 5000);
-                    SelfTest.Check(framesStats.Count == 3
+                    SelfTestHost.Check(framesStats.Count == 3
                         && framesStats[0].FirstSampleIndex == 0
                         && framesStats[1].FirstSampleIndex == 16
                         && framesStats[2].FirstSampleIndex == 32,
                         "GPT-F01: a STATS-only loss keeps the sample axis CONTIGUOUS (0/16/32 — the timestamp proves the samples never skipped)");
-                    SelfTest.Check(deviceStats.WireGapSamples == 0 && deviceStats.DseqGaps == 1,
+                    SelfTestHost.Check(deviceStats.WireGapSamples == 0 && deviceStats.DseqGaps == 1,
                         "GPT-F01: the datagram loss is still counted (dseq 1) while the SAMPLE axis stays honest (gap 0 — never a fabricated hole)",
                         "gap=" + deviceStats.WireGapSamples + " dseqGaps=" + deviceStats.DseqGaps);
                 }
@@ -3020,7 +3020,7 @@ namespace Enf.OcsFFT.Transport
                         lock (framesBoard) n = framesBoard.Count;
                         return n >= 2;
                     }, 5000);
-                    SelfTest.Check(framesBoard.Count == 2
+                    SelfTestHost.Check(framesBoard.Count == 2
                         && framesBoard[0].FirstSampleIndex == 0
                         && framesBoard[1].FirstSampleIndex == 32
                         && deviceBoard.WireGapSamples == 16,
@@ -3058,7 +3058,7 @@ namespace Enf.OcsFFT.Transport
                         lock (framesFall) n = framesFall.Count;
                         return n >= 3;
                     }, 5000);
-                    SelfTest.Check(framesFall.Count == 3
+                    SelfTestHost.Check(framesFall.Count == 3
                         && framesFall[0].FirstSampleIndex == 0
                         && framesFall[1].FirstSampleIndex == 16
                         && framesFall[2].FirstSampleIndex == 48
@@ -3078,7 +3078,7 @@ namespace Enf.OcsFFT.Transport
                     10.0, 1.0, 0.0,
                     out rawV, out pinV, out dutV, out engineering);
                 double expectedRaw = (32768.0 / 65535.0) * 3.284;
-                SelfTest.Check(Math.Abs(rawV - expectedRaw) < 1e-12
+                SelfTestHost.Check(Math.Abs(rawV - expectedRaw) < 1e-12
                     && Math.Abs(pinV - (rawV * 1.01 - 0.005)) < 1e-12
                     && Math.Abs(dutV - pinV * 10.0) < 1e-12
                     && Math.Abs(engineering - dutV) < 1e-12
@@ -3092,7 +3092,7 @@ namespace Enf.OcsFFT.Transport
                 using (var devCal = new EnfDevice(fakeCal, fakeCal.Source, new EnfDeviceOptions()))
                 {
                     devCal.Open();
-                    SelfTest.Check(devCal.Capabilities.HasMeasuredVref
+                    SelfTestHost.Check(devCal.Capabilities.HasMeasuredVref
                         && Math.Abs(devCal.Capabilities.MeasuredVrefVolts - 3.284) < 1e-6
                         && Math.Abs(devCal.RefreshSiliconVref() - 3.284) < 1e-6,
                         "R184: GET_INFO TagVrefMeasUv (0x48) + RefreshSiliconVref report 3.284000 V VDDA");
@@ -3100,7 +3100,7 @@ namespace Enf.OcsFFT.Transport
                     CalTable cal = CalTable.CreateFromSiliconVref(3.284, devCal.Capabilities.Model, devCal.Capabilities.Firmware);
                     cal.UpsertAdc(new AdcChannelCal { ChannelId = "CH1", GainTrim = 1.01, OffsetVolts = -0.005, ProbeTrim = 10.0 });
                     devCal.ApplyCalibration(cal);
-                    SelfTest.Check(devCal.Calibration != null && Math.Abs(devCal.EffectiveVrefVolts - 3.284) < 1e-6,
+                    SelfTestHost.Check(devCal.Calibration != null && Math.Abs(devCal.EffectiveVrefVolts - 3.284) < 1e-6,
                         "R184: ApplyCalibration updates EffectiveVrefVolts");
 
                     var reqCal = new AcquisitionRequest { SampleRateHz = 1000000 };
@@ -3113,11 +3113,11 @@ namespace Enf.OcsFFT.Transport
                     fakeCal.PushData(MultiChannelDatagram(0, I16Data(halfScale)));
                     WaitFor(delegate { lock (calFrames) return calFrames.Count >= 1; }, 5000);
                     double expectedV = (((0 + 32768) / 65535.0) * 3.284 * 1.01 - 0.005) * 10.0;
-                    SelfTest.Check(calFrames.Count == 1
+                    SelfTestHost.Check(calFrames.Count == 1
                         && Math.Abs(calFrames[0].Channels[0].Analog[0] - expectedV) < 1e-9,
                         "R184: live ADC stream applies calibrated Vref + GainTrim + OffsetVolts + ProbeTrim");
                     devCal.ApplyCalibration(null);
-                    SelfTest.Check(devCal.Calibration == null && Math.Abs(devCal.EffectiveVrefVolts - 3.3) < 1e-9,
+                    SelfTestHost.Check(devCal.Calibration == null && Math.Abs(devCal.EffectiveVrefVolts - 3.3) < 1e-9,
                         "R184: ApplyCalibration(null) restores nominal 3.300 V");
 
                     // R186: autonomous EvLogicStream (0xFC / 0x06) UDP push decode + queue drain
@@ -3136,7 +3136,7 @@ namespace Enf.OcsFFT.Transport
                         EnfProtocol.StreamHeader(0, 0, 99),
                         EnfProtocol.Chunk(EnfProtocol.ChEvent, evBody));
                     var pushParser = new EnfStreamParser();
-                    SelfTest.Check(pushParser.Feed(pushDg)
+                    SelfTestHost.Check(pushParser.Feed(pushDg)
                         && pushParser.LogicStreamEvents.Count == 1
                         && pushParser.LogicStreamEvents[0].PushSeq == 7
                         && pushParser.LogicStreamEvents[0].DroppedSamples == 0,
@@ -3144,7 +3144,7 @@ namespace Enf.OcsFFT.Transport
                     fakeCal.PushData(pushDg);
                     uint pushDropped = 99u, pushRate = 0u;
                     ushort[] pushWords = devCal.WaitDequeueLogicStreamPush(200, out pushDropped, out pushRate);
-                    SelfTest.Check(pushWords.Length == 64 && pushDropped == 0u && pushRate == 2000000u
+                    SelfTestHost.Check(pushWords.Length == 64 && pushDropped == 0u && pushRate == 2000000u
                         && pushWords[0] == 1 && pushWords[31] == 1 && pushWords[32] == 2 && pushWords[63] == 2,
                         "R186: EnfDevice queues and expands autonomous UDP EvLogicStream frames with zero loss");
 
@@ -3175,7 +3175,7 @@ namespace Enf.OcsFFT.Transport
                         EnfProtocol.Chunk(EnfProtocol.ChEvent, wideEv)));
                     uint wideDropped = 0u, wideRate = 0u;
                     ushort[] wideWords = devCal.WaitDequeueLogicStreamPush(200, out wideDropped, out wideRate);
-                    SelfTest.Check(wideWords.Length == widePairs && wideDropped == 16u && wideRate == 2000000u
+                    SelfTestHost.Check(wideWords.Length == widePairs && wideDropped == 16u && wideRate == 2000000u
                         && wideWords[0] == 0x0005 && wideWords[1] == 0x000A && wideWords[299] == 0x000A,
                         "R186a: WaitDequeueLogicStreamPush accepts 300-pair UDP EvLogicStream frames (MaxStreamPairs=340) and accounts Header.First gaps");
 
@@ -3184,11 +3184,11 @@ namespace Enf.OcsFFT.Transport
                     fakeCal.PushData(EnfTestBytes.Concat(EnfProtocol.StreamHeader(0, 0, 100),
                         EnfProtocol.Chunk(EnfProtocol.ChEvent, wideEv))); // duplicate seq 8
                     ushort[] duplicate = devCal.WaitDequeueLogicStreamPush(0, out pushDropped, out pushRate);
-                    SelfTest.Check(duplicate.Length == 0 && pushDropped == 0,
+                    SelfTestHost.Check(duplicate.Length == 0 && pushDropped == 0,
                         "logic push: a duplicate event cannot replay samples");
                     fakeCal.PushData(pushDg); // old seq 7 after seq 8
                     ushort[] late = devCal.WaitDequeueLogicStreamPush(0, out pushDropped, out pushRate);
-                    SelfTest.Check(late.Length == 0 && pushDropped == 0,
+                    SelfTestHost.Check(late.Length == 0 && pushDropped == 0,
                         "logic push: a late event cannot replay earlier samples");
                     byte[] overlapEv = (byte[])wideEv.Clone();
                     overlapEv[1] = 9; // next seq, but First=80 overlaps the accepted end at 380
@@ -3197,7 +3197,7 @@ namespace Enf.OcsFFT.Transport
                     bool overlapRefused = false;
                     try { devCal.WaitDequeueLogicStreamPush(0, out pushDropped, out pushRate); }
                     catch (InvalidOperationException ex) { overlapRefused = ex.Message.Contains("overlap"); }
-                    SelfTest.Check(overlapRefused, "logic push: a forward event with overlapping samples is refused");
+                    SelfTestHost.Check(overlapRefused, "logic push: a forward event with overlapping samples is refused");
                     byte[] missingEv = (byte[])wideEv.Clone();
                     missingEv[1] = 10; // seq 9 was rejected, so 10 is not contiguous
                     missingEv[7 + 3] = 124; missingEv[7 + 4] = 1; // First=380
@@ -3206,7 +3206,7 @@ namespace Enf.OcsFFT.Transport
                     bool missingRefused = false;
                     try { devCal.WaitDequeueLogicStreamPush(0, out pushDropped, out pushRate); }
                     catch (InvalidOperationException ex) { missingRefused = ex.Message.Contains("sequence"); }
-                    SelfTest.Check(missingRefused, "logic push: a missing event is not silently stitched");
+                    SelfTestHost.Check(missingRefused, "logic push: a missing event is not silently stitched");
 
                     // ---- R705i (LA audit M-6) ---------------------------
                     // M-6 is right that the LA data plane rides sid 0 and is
@@ -3242,7 +3242,7 @@ namespace Enf.OcsFFT.Transport
                         farAheadMessage = ex.Message;
                         farAheadRefused = ex.Message.Contains("jumped forward by 40000");
                     }
-                    SelfTest.Check(farAheadRefused,
+                    SelfTestHost.Check(farAheadRefused,
                         "R705i M-6: a forward jump of 40000 events whose block is "
                         + "AHEAD is declared, not swallowed -- this is the branch "
                         + "R613 added and the one nothing else covers",
@@ -3263,7 +3263,7 @@ namespace Enf.OcsFFT.Transport
                             0, out pushDropped, out pushRate).Length == 0;
                     }
                     catch (InvalidOperationException) { farBehindSwallowed = false; }
-                    SelfTest.Check(farBehindSwallowed,
+                    SelfTestHost.Check(farBehindSwallowed,
                         "R705i M-6: the SAME delta with a block behind the "
                         + "watermark is a corroborated late arrival and is "
                         + "swallowed -- Header.First, not the delta, decides");
@@ -3281,7 +3281,7 @@ namespace Enf.OcsFFT.Transport
                     bool resumeThrew = false;
                     try { resumed = devCal.WaitDequeueLogicStreamPush(200, out pushDropped, out pushRate); }
                     catch (InvalidOperationException) { resumeThrew = true; }
-                    SelfTest.Check(!resumeThrew && resumed.Length == widePairs,
+                    SelfTestHost.Check(!resumeThrew && resumed.Length == widePairs,
                         "R705i M-6: neither refusal moved the sequence or sample "
                         + "watermark, so the stream resumes at seq 9 -- a swallow "
                         + "that advanced it would make the host deaf, which is "
@@ -3301,13 +3301,13 @@ namespace Enf.OcsFFT.Transport
                     bool queueRefused = false;
                     try { devCal.WaitDequeueLogicStreamPush(0, out pushDropped, out pushRate); }
                     catch (InvalidOperationException ex) { queueRefused = ex.Message.Contains("overflow"); }
-                    SelfTest.Check(prefixDrained && queueRefused && devCal.LogicPushQueueRejectedEvents == 1,
+                    SelfTestHost.Check(prefixDrained && queueRefused && devCal.LogicPushQueueRejectedEvents == 1,
                         "logic push: host preserves the queued prefix and reports unknown overflow after it");
                     bool terminalOverflow = false;
                     try { devCal.WaitDequeueLogicStreamPush(0, out pushDropped, out pushRate); }
                     catch (InvalidOperationException ex)
                     { terminalOverflow = ex.Message.Contains("STOP and re-arm"); }
-                    SelfTest.Check(terminalOverflow && devCal.LogicPushResumedGaps == 0,
+                    SelfTestHost.Check(terminalOverflow && devCal.LogicPushResumedGaps == 0,
                         "A1: push overflow is terminal; a nonzero successor cannot silently rebase the verified prefix");
                     // Arm resets the test queue and sequence before the next test.
                     fakeCal.LogicStreamArmStatus = EnfProtocol.StOk;
@@ -3325,7 +3325,7 @@ namespace Enf.OcsFFT.Transport
                     fakeCal.PushData(EnfTestBytes.Concat(EnfProtocol.StreamHeader(0, 0, 104),
                         EnfProtocol.Chunk(EnfProtocol.ChEvent, wrapB)));
                     ushort[] wrapWordsB = devCal.WaitDequeueLogicStreamPush(0, out pushDropped, out pushRate);
-                    SelfTest.Check(wrapWordsA.Length == 64 && wrapWordsB.Length == 64 && pushDropped == 0,
+                    SelfTestHost.Check(wrapWordsA.Length == 64 && wrapWordsB.Length == 64 && pushDropped == 0,
                         "logic push: u16 sequence wrap 65535 to 0 remains contiguous");
 
                     // Normal 20/24/30/40 must work with DAC running, without entering
@@ -3356,7 +3356,7 @@ namespace Enf.OcsFFT.Transport
                     catch (ArgumentException) { above60Refused = true; }
                     bool mpDisabled = devCal.SetLogicMaxPerf(false);
                     bool dacRestored = fakeCal.DacIsRunning(0);
-                    SelfTest.Check(normalKeptDac && refused48Normal && mpEnabled
+                    SelfTestHost.Check(normalKeptDac && refused48Normal && mpEnabled
                         && hostStopped && dacQuiesced
                         && echo20M.RateHz == 20000000 && echo20M.Depth == 65504 && echo20M.Groups == LogicLaws.GroupH
                         && echo24M.RateHz == 24000000 && echo24M.Depth == 65504 && echo24M.Groups == LogicLaws.GroupH
