@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / Rf / RfLabEngine.cs
 // ---------------------------------------------------------------------
 // Multi-tier RF Engineering & Research Engine spanning:
@@ -499,7 +499,7 @@ namespace Enf.OcsFFT.Core.Rf
                 qwXComp = xComp;
             }
 
-            // Frequency sweep 0.2*f0 .. 2.2*f0 (f0 sits at i = 80 for pts = 201)
+            // Frequency sweep 0.1*f0 .. 3.0*f0 (f0 sits at i where 0.1 + 2.9*i/(pts-1) == 1; pts = 401 → i ≈ 124)
             int pts = 401;
             res.SweepFreqHz = new double[pts];
             res.S11Db = new double[pts];

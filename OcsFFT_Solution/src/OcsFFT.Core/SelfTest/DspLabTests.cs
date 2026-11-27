@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / SelfTestHost / DspLabTests.cs
 // ---------------------------------------------------------------------
 // Self-tests for the unified DSP Lab:
@@ -647,10 +647,24 @@ namespace Enf.OcsFFT.Core
             ImpedanceMatchResult lc = RfLabEngine.DesignImpedanceMatch(0, 50.0, 18.0, -24.0, 915e6);
             ImpedanceMatchResult stub = RfLabEngine.DesignImpedanceMatch(1, 50.0, 85.0, 30.0, 915e6);
             ImpedanceMatchResult qw = RfLabEngine.DesignImpedanceMatch(2, 50.0, 100.0, 0.0, 915e6);
-            int idxF0 = (int)Math.Round(0.4 * (lc.S11Db.Length - 1)); // f = f0 at 0.2 + 2.0*0.4 = 1.0
+            // f0 sits wherever it sits in the engine's sweep — find it from the
+            // sweep itself instead of hard-coding a fraction of the array
+            // (the array layout has changed before and the fraction drifted).
+            int idxF0 = 0;
+            double bestDf0 = double.MaxValue;
+            for (int i = 0; i < lc.SweepFreqHz.Length; i++)
+            {
+                double d = Math.Abs(lc.SweepFreqHz[i] - 915e6);
+                if (d < bestDf0) { bestDf0 = d; idxF0 = i; }
+            }
             SelfTestHost.Check(lc.S11Db[idxF0] < -20.0 && stub.S11Db[idxF0] < -20.0 && qw.S11Db[idxF0] < -20.0
                 && lc.Bandwidth10DbMhz > 0.0 && stub.Bandwidth10DbMhz > 0.0,
-                "RF Lab Engine [Diploma/BSc]: L-section, Shunt Stub & Quarter-Wave match < -20 dB at f0");
+                "RF Lab Engine [Diploma/BSc]: L-section, Shunt Stub & Quarter-Wave match < -20 dB at f0",
+                "idxF0=" + idxF0 + " lcS11=" + lc.S11Db[idxF0].ToString("F2", CultureInfo.InvariantCulture)
+                + " stubS11=" + stub.S11Db[idxF0].ToString("F2", CultureInfo.InvariantCulture)
+                + " qwS11=" + qw.S11Db[idxF0].ToString("F2", CultureInfo.InvariantCulture)
+                + " lcBW10=" + lc.Bandwidth10DbMhz.ToString("F2", CultureInfo.InvariantCulture)
+                + " stubBW10=" + stub.Bandwidth10DbMhz.ToString("F2", CultureInfo.InvariantCulture));
 
             // 3. 2-Port Rollett Stability
             var sp = new SParameterSet
@@ -1339,7 +1353,11 @@ namespace Enf.OcsFFT.Core
                 SelfTestHost.Check(diskOk && File.Exists(outFile) && diskFlushed >= 1
                     && edf.Samples.Length >= 4 && s2p.FreqGhz.Length == 1 && iq.I.Length == 2
                     && dxf.Contains("ENTITIES") && gcode.Contains("G21 G90 G17"),
-                    "Phase U1 (OfflineDiskAndFormatsEngine): Disk .ocsproj/Outbox, .edf, .s2p, .cf32, .dxf & .gcode");
+                    "Phase U1 (OfflineDiskAndFormatsEngine): Disk .ocsproj/Outbox, .edf, .s2p, .cf32, .dxf & .gcode",
+                    "diskOk=" + diskOk + " outFileExists=" + File.Exists(outFile) + " flushed=" + diskFlushed
+                    + " edfSamples=" + edf.Samples.Length + " s2pRows=" + s2p.FreqGhz.Length
+                    + " iqI=" + iq.I.Length + " dxfEntities=" + dxf.Contains("ENTITIES")
+                    + " gcodeHeader=" + gcode.Contains("G21 G90 G17"));
             }
             finally
             {

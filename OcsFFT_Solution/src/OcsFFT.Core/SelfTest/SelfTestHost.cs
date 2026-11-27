@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / SelfTestHost / SelfTestHost.cs
 // ---------------------------------------------------------------------------
 // The in-app self-test runner. The core test suite lives inside the Core
@@ -390,9 +390,6 @@ namespace Enf.OcsFFT.Core
             RunCase("The mask run-until campaign (R207)", MaskRunCampaignTests.Run);
             RunCase("Sequencer/isolated 8G full (no full suite)", SequencerIsolatedTests.Run);
             RunCase("Sequencer/pro market 8G loop/branch/delay", SequencerProMarketTests.Run);
-            Area("Sequencer");
-            RunCase("Sequencer/isolated battery (standalone)", SequencerIsolatedTests.Run);
-            RunCase("Sequencer/pro market isolated", SequencerProMarketTests.Run);
             Area("Console & serial");
             RunCase("Codec", CodecTests.Run);
             RunCase("Send history", HistoryTests.Run);
@@ -483,6 +480,14 @@ namespace Enf.OcsFFT.Core
             RunCase("The dock layout store (R180)", DockLayoutTests.Run);
             RunCase("The multi-monitor containment math (R181)", ScreenMathTests.Run);
             RunCase("The engineering unit formatter (R198)", EngineeringFormatTests.Run);
+            // The canonical section order (R213) puts Sequencer LAST — after
+            // Platform & system, before the meta case that validates the seen
+            // sequence. The legacy suite had registered it between Automation and
+            // Console & serial, which broke the R198 sequence check.
+            Area("Sequencer");
+            RunCase("Sequencer/isolated battery (standalone)", SequencerIsolatedTests.Run);
+            RunCase("Sequencer/pro market isolated", SequencerProMarketTests.Run);
+            Area("Platform & system");
             RunCase("The test-section map (R213)", TestSectionMapTests.Run);
 
             // R113 (E2.2): the registered external sections (Licensing's

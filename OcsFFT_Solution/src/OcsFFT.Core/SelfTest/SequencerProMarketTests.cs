@@ -10,7 +10,7 @@ namespace Enf.OcsFFT.Core
         {
             SelfTestHost.Check(TestSequenceProMarket.ValidateProYaml("delay: 10") == "pro market valid", "pro yaml");
             SelfTestHost.Check(TestSequenceProExtensions.ExportProYaml(new TestSequence { Name = "t", RateHz = 1000, Samples = 10 }).Contains("name: t"), "export yaml");
-            var seq = TestSequence.Load("name: loop\nrate: 1000\nsamples: 100\nsteps:\n  - acquire: {channels: [ch1]}\n  - measure: {channel: ch1, metric: mean, as: m1}\n  - assert: {value: m1, op: \">\", limit: -100}");
+            var seq = TestSequence.Load("name: loop\nrate: 1000\nsamples: 100\nsteps:\n  - acquire: {channels: [ch1]}\n  - measure: {channel: ch1, metric: mean, as: m1}\n  - assert: {value: m1, op: >, limit: -100}");
             var rep = TestSequenceProExtensions.RunLoop(seq, 3);
             SelfTestHost.Check(rep != null, "loop run");
             var repDelay = TestSequenceProExtensions.RunWithDelay(seq, 1);
@@ -29,7 +29,7 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(proRep.Steps[proRep.Steps.Count - 1].Kind == "pro", "pro step added");
             for (int i = 0; i < 10; i++)
             {
-                var s = TestSequence.Load($"name: t{i}\nrate: 1000\nsamples: 100\nsteps:\n  - acquire: {{channels: [ch1]}}\n  - measure: {{channel: ch1, metric: vpp, as: v{i}}}\n  - assert: {{value: v{i}, op: \">\", limit: -1}}");
+                var s = TestSequence.Load("name: t" + i + "\nrate: 1000\nsamples: 100\nsteps:\n  - acquire: {channels: [ch1]}\n  - measure: {channel: ch1, metric: vpp, as: v" + i + "}\n  - assert: {value: v" + i + ", op: >, limit: -1}");
                 SelfTestHost.Check(s.Measures.Count == 1, "measure " + i);
             }
             SelfTestHost.Check(SequencerIsolatedTests.Run != null, "isolated exists");
