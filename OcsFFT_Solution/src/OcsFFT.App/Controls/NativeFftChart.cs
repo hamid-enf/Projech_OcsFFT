@@ -33,7 +33,7 @@ namespace Enf.OcsFFT.App.Controls
 {
     public sealed class NativeFftChart : Grid, IZoomableChart, IVerticalPanChart
     {
-        public const int LineCount = 7;
+        public const int LineCount = 8;
 
         private enum LineKind
         {
@@ -158,7 +158,8 @@ namespace Enf.OcsFFT.App.Controls
             Color.FromRgb(64, 220, 134),   // 3: Green (hold / detector trace)
             Color.FromRgb(0, 200, 216),    // 4: Cyan dashed (before overlay in bars/comb)
             Color.FromRgb(255, 82, 118),   // 5: Coral/Red (harmonic limits)
-            Color.FromRgb(186, 132, 255)   // 6: Violet (CH2 hold / detector trace)
+            Color.FromRgb(186, 132, 255),  // 6: Violet (CH2 hold / detector trace)
+            Color.FromRgb(0, 212, 255)     // 7: Vivid cyan (CH3 live trace)
         };
 
         private readonly LineState[] _lines = new LineState[LineCount];
@@ -1000,7 +1001,7 @@ namespace Enf.OcsFFT.App.Controls
             DrawRegions(dc, plot);
 
             // Draw lines in back-to-front priority (6, 5, 4, 3, 2, 1, 0 so primary line 0 is crisp on top)
-            int[] drawOrder = { 6, 5, 4, 3, 2, 1, 0 };
+            int[] drawOrder = { 7, 6, 5, 4, 3, 2, 1, 0 };
             for (int k = 0; k < drawOrder.Length; k++)
             {
                 int idx = drawOrder[k];

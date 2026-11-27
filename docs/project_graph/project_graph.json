@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 927,
       "text_files": 917,
-      "lines": 490328,
+      "lines": 490329,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -306,7 +306,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 126,
-        "cs_lines": 144010,
+        "cs_lines": 144011,
         "xaml_files": 54,
         "xaml_lines": 21503,
         "namespaces": [
@@ -413,7 +413,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Controls/NativeFftChart.cs",
-            "lines": 1836,
+            "lines": 1837,
             "namespace": "Enf.OcsFFT.App.Controls",
             "public_types": [
               "NativeFftChart"
@@ -12474,7 +12474,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 126,
-        "cs_lines": 144010,
+        "cs_lines": 144011,
         "lang_version": [
           "latest"
         ],
@@ -12815,7 +12815,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Controls",
         "files": 23,
-        "lines": 14298,
+        "lines": 14299,
         "public_types": 43
       },
       {
@@ -13965,5 +13965,5 @@
     "nodes": 158,
     "edges": 171
   },
-  "content_hash": "8297ceffa6637e55c8ca796bb4c23d5a037c78e7bf605b6ece757d7add5d19b4"
+  "content_hash": "019a2bca75e53b9584ca4d486aa0a0954d53987661d16e84007e79ccb7971385"
 }

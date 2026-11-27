@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (126 files, 144,010 lines)
+### OcsFFT.App (126 files, 144,011 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -25,7 +25,7 @@ here it is not tracked by git.
 | OcsFFT.App/Controls/NativeCadLayoutCanvas.cs | 161 | NativeCadLayoutCanvas, RfCadMode |
 | OcsFFT.App/Controls/NativeCircuitCanvas.cs | 1,078 | CircuitTopologyKind, NativeCircuitCanvas, SchematicComponentItem, SchematicPartKind |
 | OcsFFT.App/Controls/NativeDigitalGateCanvas.cs | 349 | DigitalGateMode, NativeDigitalGateCanvas |
-| OcsFFT.App/Controls/NativeFftChart.cs | 1,836 | NativeFftChart |
+| OcsFFT.App/Controls/NativeFftChart.cs | 1,837 | NativeFftChart |
 | OcsFFT.App/Controls/NativeFlowGraphCanvas.cs | 324 | FlowGraphBlockNode, NativeFlowGraphCanvas |
 | OcsFFT.App/Controls/NativeHeatmapPlot.cs | 203 | NativeHeatmapPlot |
 | OcsFFT.App/Controls/NativeLinePlot.cs | 940 | AxisTickStyle, NativeLinePlot |
