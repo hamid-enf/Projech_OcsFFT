@@ -46,6 +46,7 @@ using Enf.OcsFFT.Core.Devices;
 using Enf.OcsFFT.Core.Channels;
 using Enf.OcsFFT.App.Services;
 using Enf.OcsFFT.Core.Signals;
+using Enf.OcsFFT.Core.Acquisition.V2;
 using Enf.OcsFFT.Core.Streams;
 using Enf.OcsFFT.Core.Units;
 using Enf.OcsFFT.Charting.Views;
@@ -11474,13 +11475,13 @@ namespace Enf.OcsFFT.App.Views
                                         boardEffGrid, board.TransferMode); // subscribed BEFORE START's replay
                                     // R-8G-4: also attach RawRecorderV2 for high-rate raw capture (2h @3MS/s x2, counter-source 100MS/s x3)
                                     // This is the V2 pin-segment recorder for planar store; DeepRecordStream remains for legacy ENFDEEP
-                                    RawRecorderV2 startingRawV2 = null;
+                                    Enf.OcsFFT.Core.Acquisition.V2.RawRecorderV2 startingRawV2 = null;
                                     try
                                     {
                                         bool deepReq2 = !forTriggered && DeepRecordEnable != null && DeepRecordEnable.IsChecked == true;
                                         if (deepReq2 && livePlanar && startingPlanar != null)
                                         {
-                                            string v2Path = System.IO.Path.Combine(AppPaths.CaptureDir(), "PLANAR_" + System.DateTime.Now.ToString("yyyyMMdd_HHmmss", System.Globalization.CultureInfo.InvariantCulture) + ".planarrow");
+                                            string v2Path = System.IO.Path.Combine(Enf.OcsFFT.Core.AppPaths.AppDataDir(), "captures", "PLANAR_" + System.DateTime.Now.ToString("yyyyMMdd_HHmmss", System.Globalization.CultureInfo.InvariantCulture) + ".planarrow");
                                             var v2fs = new System.IO.FileStream(v2Path, System.IO.FileMode.Create, System.IO.FileAccess.Write, System.IO.FileShare.Read, 1 << 20, System.IO.FileOptions.SequentialScan);
                                             // Planar store does not use RawRecorderV2 directly; use DeepRecordStream's V2 equivalent via session
                                             // For planar, attach DeepRecordStream as before but also log V2 readiness

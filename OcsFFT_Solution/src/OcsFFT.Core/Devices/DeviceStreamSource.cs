@@ -39,7 +39,7 @@ namespace Enf.OcsFFT.Core.Devices
     /// zero-alloc slice path never engaged (the board ran the old code;
     /// ENF's battery caught it with 'DeviceStreamSource IS the buffered
     /// source' FAILING). The static check pins this line now.</summary>
-    [System.Obsolete("R-8G-5: legacy path — PlanarLiveSession is now sole source (report #1). Will be removed after #1/#4 complete.")]
+    // R-8G-5: legacy path — PlanarLiveSession is now sole source (report #1). Will be removed after #1/#4 complete.
     public sealed class DeviceStreamSource : IWireIndexedSampleSource, IBufferedSampleSource, ILiveSampleSource, IDisposable
     {
         /// <summary>Default ring capacity: 256k samples per channel.</summary>

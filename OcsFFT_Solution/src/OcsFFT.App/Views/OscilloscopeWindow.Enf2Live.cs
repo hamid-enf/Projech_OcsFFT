@@ -234,9 +234,9 @@ namespace Enf.OcsFFT.App.Views
                     bool deepReq = DeepRecordEnable != null && DeepRecordEnable.IsChecked == true;
                     if (deepReq && !forTriggered)
                     {
-                        string recPath = System.IO.Path.Combine(AppPaths.CaptureDir(), "ENF2_" + System.DateTime.Now.ToString("yyyyMMdd_HHmmss", System.Globalization.CultureInfo.InvariantCulture) + ".enf2raw");
-                        var fs = new System.IO.FileStream(recPath, System.IO.FileMode.Create, System.IO.FileAccess.Write, System.IO.FileShare.Read, 1 << 20, System.IO.FileOptions.SequentialScan);
-                        v2Recorder = session.AddRecorder(fs, 64, true);
+                        string recPath = System.IO.Path.Combine(Enf.OcsFFT.Core.AppPaths.AppDataDir(), "captures", "ENF2_" + System.DateTime.Now.ToString("yyyyMMdd_HHmmss", System.Globalization.CultureInfo.InvariantCulture) + ".enf2raw");
+                        var recFs = new System.IO.FileStream(recPath, System.IO.FileMode.Create, System.IO.FileAccess.Write, System.IO.FileShare.Read, 1 << 20, System.IO.FileOptions.SequentialScan);
+                        v2Recorder = session.AddRecorder(recFs, 64, true);
                         Log.Info(string.Format(System.Globalization.CultureInfo.InvariantCulture,
                             "R-8G-4 RawRecorderV2 attached: {0} pinSegments={1} queue=64 protectRetention=true (1-16MB async sequential)", recPath, segments));
                     }
@@ -332,7 +332,7 @@ namespace Enf.OcsFFT.App.Views
             try
             {
                 // R-8G-3: time-based window — was fixed 2M cap (4 copies at 313,464,555,716). Now time-based: 10s @fs
-                int maxHistorySamples = (int)Math.Min(20000000, Math.Max(2000000, fs * 10.0)); // at least 2M, up to 20M, scales with fs (10s)
+                int maxHistorySamples = (int)Math.Min(20000000.0, Math.Max(2000000.0, _activeSampleRate * 10.0)); // at least 2M, up to 20M, scales with fs (10s)
                 FrameV2 f; ulong firstSeq, earliest, liveEnd;
                 if (!reduced.TryGetLatestWindow(maxHistorySamples, out f, out firstSeq, out earliest, out liveEnd))
                     return;
