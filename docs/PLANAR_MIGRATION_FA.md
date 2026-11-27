@@ -53,7 +53,7 @@
 | M8 | پاک‌سازی legacy | حذف double/epoch-per-hole/copyهای planar→legacy؛ مسیر Planar پیش‌فرض قطعی | — | G2 (100MS/s×2) سپس G3 (1GS/s×2 سنتتیک) |
 | M9 | فراتر | ۱۰ GS/s: segmented/trigger روی FPGA؛ انتقال min/max + قطعهٔ trigger؛ افزونگی conveyor | — | سخت‌افزار |
 
-ترتیب قرینه نیست: **M0 (این سند) → M1 → M2+M3 → M4 → M5 → M6 → M7 → M8 → M9**.
+ترتیب اجرا (به‌روزرسانی با اعداد report.txt): **M0 (این سند) → M1 (انجام شد) → M4 (FastMetrics روی pyramid؛ اولویت اول) → M2+M3 (slim drain + skip هم‌شمار) → M5 → M6 → M7 → M8 → M9**.
 
 ---
 
@@ -73,15 +73,52 @@
 - هیچ پرچمی بدون kill-switch و بدون مسیر بازگشت فعال نمی‌شود.
 - هیچ عددی «عبور کرد» ادعا نمی‌شود تا وقتی در bench این ماشین تکرار نشده باشد.
 
-## ۶) اجرای M1 توسط کاربر (بدون تغییر کد)
+## ۶) نتایج M1 — اجراشده ۲۰۲۶-۱۱-۲۷ (bench ویندوز، .NET 10.0.12، AVX2=True)
 
-```powershell
-# در ریشهٔ repo روی ویندوز:
-dotnet run --project tools/PlanarAcquisitionProbe -c Release -- 5
-dotnet run --project tools/MeasurementBenchmark -c Release
-dotnet run --project tools/EnvelopePyramidProbe -c Release
-# یک ران ۳ MS/s با پروفایل drain:
-$env:OCSFFT_DRAIN_PROFILE="1"; dotnet run --project OcsFFT_Solution/src/OcsFFT.App -c Release
-```
+- Build: موفق در ۶۴٫۲s (App+Core+…؛ `net10.0` / `net10.0-windows` x64).
+- **Core self-test: Passed 8290 — Failed 0** (بعد از pull کامیت `5cf7173`).
+- `PlanarAcquisitionProbe` (store-only؛ ۵s/case؛ AVX2):
 
-خروجی‌ها را همین‌جا بچسبان تا جدول گیت پر شود و M2 شروع شود.
+| حالت | MS/s/کانال | aggregate خام |
+|------|-----------:|--------------:|
+| Int8 ×1 | 403.5 | 0.40 GB/s |
+| Int8 ×2 | 206.8 | 0.41 GB/s |
+| Int16 ×1 | 406.3 | 0.81 GB/s |
+| Int16 ×2 | 202.7 | 0.81 GB/s |
+| Int16 ×4 | 102.8 | 0.82 GB/s |
+| Float64 ×1 | 185.9 | 1.49 GB/s |
+| Float64 ×2 | 93.1 | 1.49 GB/s |
+
+  یعنی کپی+pyramid مسیر فعلی روی این PC ~۰٫۴–۱٫۵ GB/s است؛ نه G3 (هنوز)، نه تضمین ≥۸ GB/s/هسته برای fold (بنچ خالص pyramid اجرای جدا می‌خواهد). نکتهٔ مقیاس‌پذیری: ۱ch→۴۰۳ MS/s ولی ۲ch→۲۰۷ MS/s/ch — sublinear (قفل store/حافظه)؛ باید در M2/M4 بررسی شود.
+- `MeasurementBenchmark` (مسیر per-sample قدیمی): window=0 → 66.9 MS/s؛ 4k → 16.8؛ 200k → 40.9؛ 5M → 40.2. نتیجه: مسیر زندهٔ measurement حتی ۱۰۰ MS/s را با یک هسته نگه نمی‌دارد → **اولویت M4 بیشتر از M5 شد**.
+- `EnvelopePyramidProbe`: ORACLE **PASSED** (ranges=11000، buckets=241872)؛ `--exhaustive` و `--benchmark` اجرا نشدند.
+- `OCSFFT_DRAIN_PROFILE=1`: خروجی تولید نشد — acquisition زنده‌ای روی wire نبود؛ drainی رخ نداد. (اختیاری؛ بدون برد، اعداد آن را نداریم.)
+
+خروجی‌ها را همین‌جا ثبت کردم؛ هر M2 پیشرفت بعدی به دست تو و اعداد bench وابسته است.
+
+## ۷) اعداد لایو از `report.txt` / `Report3.txt` (ران 3 MS/s، اجرا روی build=R282.682)
+
+> این ران قبل از کامیت `5cf7173` بود ولی مسیر acquisition در آن تغییر نکرده؛ اعداد معتبرند.
+
+**سهم دیوارزمانی drain (print نهایی STOP، هر کانال، نمونه‌برداری هر ۱۶امین chunk):**
+
+| مؤلفه | CH1 ms | CH2 ms | سهم تقریبی |
+|---|---:|---:|---:|
+| **measurements** (و `measurement_lock_held≈639/652 ms`) | **643.0** | **656.0** | **≈۸۴٪** |
+| transform | 42.4 | 42.5 | ~۶٪ |
+| frontend | 73.7 | 76.8 | ~۱۰٪ |
+| deep_and_tick | 35.6 | 34.5 | ~۵٪ |
+| mirror | 9.1 | 15.6 | ~۲٪ |
+| acquire_and_taps + setup | ~3.3 | ~5.4 | ~۱٪ |
+
+> در سه print قبلی همان ران هم همین الگو بود: 753/753 ms، 448/446 ms، 808/788 ms (lock_held ≈ همان). تشخیص کمیِ G-g تأیید شد: **measurements per-sample تنها گلوگاه نرم‌افزاری این ران است.**
+
+**سلامت برد در همین ران (STOP finals):** produced=sent=**151,072,735**، dropped=0، **dma_overrun=0**، ADC OVR/DMA ErrorCode=0/0؛ `adc_stage_high_water=516`؛ `MDMA_MODE=1`.
+**UDP:** qdrop=0، rxerr=0، 372,250 datagrams dispatched ~ mean16µs/max2719µs.
+**Planar:** frames=371,743؛ samples(all ch)=302,145,470؛ rejected=0؛ missing/ch=0؛ index-estimated=**False**.
+**StreamPump:** moved 302,131,000؛ 132,920 undrained؛ **0 overflow-dropped**؛ display_ring_overflow (ovf) **همیشه ۰**.
+**ناسازگاری ثبت‌نشده:** در t=42s یک burst با «19 dseq position(s) skipped» رخ داد (`wire=19g` در censusهای بعدی) ولی STOP finals عدد ۰ dseq-gap گزارش می‌کند؛ دو شمارندهٔ متفاوت (burst warning در حین اجرا در برابر finals) — باید هنگام ترسیم ledger سراسری یکسان شوند.
+**mem:** 326/182 MB؛ gen0≈26/s؛ gen2=0/s — GC پایدار در steady-state.
+**UI:** چند freeze دیده شد (بزرگ‌ترین «7561 ms»)؛ SciChart هنوز در شروع بالا می‌آید (~۱٫۸s).
+
+**نتیجهٔ تصمیم:** ترتیب فازها باید عوض شود — **M4 (FastMetrics روی pyramid / انتقال measurement از drain) اول از M2 می‌آید**، چون اعداد، Measurement را به‌وضوح گلوگاه نشان می‌دهند. M2/M3 (slim drain) همچنان لازم است ولی بعد از M4 اثر ۸۰–۸۵٪ی دارند نه اول.
