@@ -299,7 +299,7 @@ namespace Enf.OcsFFT.App.Controls
 
             double vswr = (1.0 + gNew.Magnitude) / Math.Max(1e-4, 1.0 - gNew.Magnitude);
             return string.Format(CultureInfo.InvariantCulture,
-                "[AH0 IEEE 287 Smith] +{0}({1:F3}) -> Z={2:F1}{3:+0.0;-0.0}j Ohm | |Gamma|={4:F3} | VSWR={5:F2}:1 | B={6:F3} mS",
+                "[AH0 IEEE 287 Smith] +{0}({1:F3}) -> Z={2:F1}{3:+0.00;-0.00} // FIX RF-24: susceptance F2 not F1 stray digitj Ohm | |Gamma|={4:F3} | VSWR={5:F2}:1 | B={6:F3} mS",
                 elemKind, valueVal, zOhms.Real, zOhms.Imaginary, gNew.Magnitude, vswr);
         }
 

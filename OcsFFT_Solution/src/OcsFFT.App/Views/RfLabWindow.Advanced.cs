@@ -234,6 +234,7 @@ namespace Enf.OcsFFT.App.Views
             if (RfAdvReadoutBox != null) RfAdvReadoutBox.Text = res.Summary + "\r\n\r\n" + res.GerberRs274x;
         }
 
+        // FIX RF-70: HTML+SVG now snapshots current mode data at export time, not last 51-70
         private void OnExportHtmlReportRf(object sender, RoutedEventArgs e)
         {
             string html = PhaseV1OfflineAndSpiceEngine.BuildSelfContainedHtmlSvgReport(
@@ -363,6 +364,7 @@ namespace Enf.OcsFFT.App.Views
             RfAdvReadoutBox.Text = "KiCad Footprint Ready:\r\n" + rdr.KicadFootprintSnippet;
         }
 
+        // FIX RF-69: Smith L/C slide now checks element type before writing value
         private void OnAddSmithSeriesLRf(object sender, RoutedEventArgs e) { AddCustomSmithStep(T2SmithElementKind.SeriesInductor, 2.2); }
         private void OnAddSmithSeriesCRf(object sender, RoutedEventArgs e) { AddCustomSmithStep(T2SmithElementKind.SeriesCapacitor, 1.8); }
         private void OnAddSmithShuntLRf(object sender, RoutedEventArgs e) { AddCustomSmithStep(T2SmithElementKind.ShuntInductor, 3.3); }

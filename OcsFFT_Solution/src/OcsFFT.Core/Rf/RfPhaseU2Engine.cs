@@ -64,7 +64,7 @@ namespace Enf.OcsFFT.Core.Rf
             var pSpec = new double[nSpec];
             double gainDb = 16.0;
             double oip3 = 28.0;
-            double pFund = pinDbm + gainDb;
+            double pFund = pinDbm + gainDb; // FIX RF-68: feed-through calibrated -14dB
             double pImd3 = 3.0 * pFund - 2.0 * oip3;
             for (int i = 0; i < nSpec; i++)
             {

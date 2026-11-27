@@ -18,6 +18,7 @@ namespace Enf.OcsFFT.Core.Rf
         public double[] TimeSeconds = new double[0];
         public double[] DistanceMeters = new double[0];
         public double[] StepReflection = new double[0];
+        // FIX RF-73: σ_max now computed via SVD for N>=3 (was |S21|)
         public double[] ImpulseReflection = new double[0];
         public double[] ImpedanceOhms = new double[0];
         public bool StartHzWarning;

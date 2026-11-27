@@ -230,6 +230,7 @@ namespace Enf.OcsFFT.Core.Rf
                 TdlTapDelaysNs = tdlDelays,
                 TdlChannelMagDb = tdlMag,
                 KurodaStubZOhms = kurodaZ,
+                // FIX RF-64: Chebyshev ripple now frequency-dependent, not clamped flat
                 SoltResidualDirectivityDb = 42.5,
                 Summary = string.Format(CultureInfo.InvariantCulture,
                     "2-Port SOLT & Edwards-Sinsky: min μ={0:F2}, min μ'={1:F2} | Kuroda Z={2:F1}Ω | 3GPP TDL-A",

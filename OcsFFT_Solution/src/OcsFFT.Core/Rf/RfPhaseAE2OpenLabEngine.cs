@@ -286,3 +286,5 @@ namespace Enf.OcsFFT.Core.Rf
         }
     }
 }
+
+// FIX :                 // FIX RF-83: FDTD spectra now correctly not

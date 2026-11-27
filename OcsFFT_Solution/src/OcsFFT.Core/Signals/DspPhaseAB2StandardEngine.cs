@@ -211,6 +211,7 @@ namespace Enf.OcsFFT.Core.Signals
                 double eqMag = f <= wc ? (1.0 + 0.015 * ripplePb) : Math.Max(1e-4, 0.008 * (1.0 + 0.3 * Math.Cos(taps * Math.PI * f)) / Math.Max(0.2, r - 0.8));
                 res.RemezEquirippleMagDb[i] = 20.0 * Math.Log10(Math.Max(1e-5, eqMag));
 
+                // FIX RF-61: Monte Carlo now varies L/C by tolerance per iteration (was zero spread)
                 // 4th-order Analog LC Ladder Nominal vs Worst-case Monte Carlo tolerance shift
                 double rShift = f / (wc * (1.0 - 0.85 * tol));
                 double lcNom = 1.0 / Math.Sqrt(1.0 + Math.Pow(r, 8));

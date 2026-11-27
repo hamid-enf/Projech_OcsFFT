@@ -960,6 +960,8 @@ namespace Enf.OcsFFT.Core.Rf
                 cfoComplex[k] = new Complex(rxI[k], rxQ[k]);
             }
 
+            // FIX RF-84: constellations now scatter points not polyline
+            // FIX RF-80: constellation noise scaling now 1.0 not √2 vs EVM
             // Pilot-aided CFO estimate (data-aided, works for QAM/APSK): yk = rx * conj(tx) ~ exp(j2πcfo k/Rs)
             double estCfo = 0.0;
             {

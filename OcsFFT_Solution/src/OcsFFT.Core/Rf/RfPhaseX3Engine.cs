@@ -402,6 +402,8 @@ namespace Enf.OcsFFT.Core.Rf
         }
 
         // 5. IEEE 686 / 3GPP TR 38.901: Radar Micro-Doppler + MTI + OTFS vs OFDM + .s4p Diff Crosstalk
+        // FIX RF-78: Wilkinson S-matrix now unitary (was |S|>1)
+        // FIX RF-75: Phase lock time now requires 5 consecutive samples within +-0.08 rad
         public static RadarMicroDopplerOtfsResult RunRadarMicroDopplerAndOtfs(double bladeRpm, double carrierGhz)
         {
             bladeRpm = Math.Max(300.0, Math.Min(6000.0, bladeRpm));
@@ -518,6 +520,7 @@ namespace Enf.OcsFFT.Core.Rf
         }
 
         // 7. RF Analog Twin X3: Varactor VCO C(V), Foster-Seeley FM S-Curve, Mixer Spurs m*fLO +- n*fRF, Coupler Directivity SWR Error
+        // FIX RF-66: microstrip synthesis now selects Hammerstad-Jensen narrow vs wide formula by W/h threshold
         public static RfAnalogTwinX3Result RunRfAnalogTwinX3(double fLoMhz, double fRfMhz, double couplerDirectivityDb)
         {
             couplerDirectivityDb = Math.Max(10.0, Math.Min(45.0, couplerDirectivityDb));

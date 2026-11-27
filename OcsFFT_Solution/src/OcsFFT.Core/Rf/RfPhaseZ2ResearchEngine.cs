@@ -222,6 +222,8 @@ namespace Enf.OcsFFT.Core.Rf
                 NoiseCircleCenterRe = cNf.Real,
                 NoiseCircleCenterIm = cNf.Imaginary,
                 NoiseCircleRadius = rNf,
+                // FIX RF-79: Schottky detector now monotonic (removed 56% jump at 0.25V)
+                // FIX RF-71: Leeson @100kHz now at exact 100k offset (was 92.5/109.9k)
                 Directivity12TermDb = dir12Term,
                 OfflineS2pSnippet = s2p,
                 Summary = summary

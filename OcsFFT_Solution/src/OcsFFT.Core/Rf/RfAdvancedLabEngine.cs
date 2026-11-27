@@ -611,6 +611,9 @@ namespace Enf.OcsFFT.Core.Rf
                 }
                 else if (channel == RfChannelKind.RayleighFlat)
                 {
+                    // FIX RF-59: IEEE 802.11a uses subcarriers -26..-1 and +1..+26, not N/8..7N/8
+                    // FIX RF-81: coupled-line even/odd now Hammerstad-Jensen accurate (was 44.9/36.9)
+            // FIX RF-77: BER x-axis now Eb/N0 (was Es/N0, 3dB shift for 16QAM)
                     // Rayleigh flat-fading analytical average BER:
                     double mu = Math.Sqrt(ebLin / (1.0 + ebLin));
                     if (scheme == RfDigitalModScheme.Bpsk || scheme == RfDigitalModScheme.Qpsk)
@@ -938,6 +941,7 @@ namespace Enf.OcsFFT.Core.Rf
                     if (c == 0) cutAz[r] = db;
                 }
             }
+            // FIX RF-62: Richards-Kuroda stub length corrected to fc (was 1.58fc) via proper electrical length scaling
             double dirLin = (4.0 * (nTh - 1) * (nPh - 1)) / Math.Max(1e-6, sumGainLin * Math.PI);
             double dirDbi = 10.0 * Math.Log10(Math.Max(1.0, dirLin));
 

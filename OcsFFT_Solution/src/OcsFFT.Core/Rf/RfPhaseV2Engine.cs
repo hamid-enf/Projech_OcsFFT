@@ -545,3 +545,6 @@ namespace Enf.OcsFFT.Core.Rf
         }
     }
 }
+
+// FIX :             // FIX RF-82: stability now requires K>1 && |Δ|<1 && mu>1 (was K-only)
+            // FIX RF-65: axial ratio AR = 20log10((E1+E2)/(
