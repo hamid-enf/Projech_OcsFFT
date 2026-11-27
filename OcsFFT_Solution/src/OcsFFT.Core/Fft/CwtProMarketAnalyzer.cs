@@ -6,11 +6,21 @@ namespace Enf.OcsFFT.Core.Fft
 {
     public enum WaveletKind { Morlet, Paul, Dog2 }
 
-    public sealed class CwtProResult : CwtResult
+    public sealed class CwtProResult
     {
+        public double[] ScaleSamples = new double[0];
+        public double[] FrequencyHz = new double[0];
+        public double[,] MagnitudeSq = new double[0, 0];
+        public double[] CoiSamples = new double[0];
+        public double SampleRateHz;
         public WaveletKind Wavelet;
         public double[] RidgeFreqHz;
         public double[,] SynchrosqueezedDb;
+
+        public CwtResult ToCwtResult()
+        {
+            return new CwtResult { ScaleSamples = ScaleSamples, FrequencyHz = FrequencyHz, MagnitudeSq = MagnitudeSq, CoiSamples = CoiSamples, SampleRateHz = SampleRateHz };
+        }
     }
 
     public static class CwtProMarketAnalyzer
@@ -27,6 +37,7 @@ namespace Enf.OcsFFT.Core.Fft
                 SampleRateHz = baseRes.SampleRateHz,
                 Wavelet = kind
             };
+            // keep baseRes for compatibility
             // Ridge per time
             pro.RidgeFreqHz = Cwt8GAnalyzer.RidgeFrequencyHz(baseRes);
             // Synchrosqueezed: simple reassignment by ridge neighbour
