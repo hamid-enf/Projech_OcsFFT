@@ -911,6 +911,14 @@ namespace Enf.OcsFFT.Core.Rf
             double normF = Math.Sqrt((pwrSum / bbLen) + 1e-18);
             for (int n = 0; n < bbLen; n++) { shapedI[n] /= normF; shapedQ[n] /= normF; }
 
+            // Receive matched filter (RRC * RRC = RC, Nyquist) before decimation
+            double[] mfI = ConvolveSame(shapedI, rrc);
+            double[] mfQ = ConvolveSame(shapedQ, rrc);
+            // Normalize power at symbol instants (exclude 4+4 filter transients)
+            double p = 0.0; int mfFirst = 4, mfLast = numSymbols - 4;
+            for (int k = mfFirst; k < mfLast; k++) p += mfI[k * sps] * mfI[k * sps] + mfQ[k * sps] * mfQ[k * sps];
+            double scale = Math.Sqrt(Math.Max(1, mfLast - mfFirst) / Math.Max(1e-18, p));
+
             // Channel impairments at symbol rate (Matched filter sampling)
             var rxI = new double[numSymbols];
             var rxQ = new double[numSymbols];
@@ -924,8 +932,8 @@ namespace Enf.OcsFFT.Core.Rf
             const double riceNorm = 0.99498743710662; // sqrt(0.7^2 + 0.5^2 + 0.5^2) -> unit mean fading power E[|h|^2]=1
             for (int k = 0; k < numSymbols; k++)
             {
-                double sI = shapedI[k * sps];
-                double sQ = shapedQ[k * sps];
+                double sI = mfI[k * sps] * scale;
+                double sQ = mfQ[k * sps] * scale;
 
                 // Flat slow Rayleigh/Rician block fading (complex amplitude + phase preserved)
                 if (rayleighFading && (k % 32 == 0))
@@ -952,8 +960,21 @@ namespace Enf.OcsFFT.Core.Rf
                 cfoComplex[k] = new Complex(rxI[k], rxQ[k]);
             }
 
-            int cfoPower = (order == 4 || order == 16 || order == 64 || order == 32) ? 4 : (order == 8 ? 8 : 4);
-            double estCfo = ModulationMath.CarrierFreqOffsetHz(cfoComplex, symbolRateHz, cfoPower);
+            // Pilot-aided CFO estimate (data-aided, works for QAM/APSK): yk = rx * conj(tx) ~ exp(j2πcfo k/Rs)
+            double estCfo = 0.0;
+            {
+                Complex sum = Complex.Zero;
+                for (int k = 0; k + 1 < numSymbols; k++)
+                {
+                    Complex txk = new Complex(txI[k], txQ[k]);
+                    Complex txk1 = new Complex(txI[k+1], txQ[k+1]);
+                    if (txk.Magnitude < 1e-9 || txk1.Magnitude < 1e-9) continue;
+                    Complex yk = new Complex(rxI[k], rxQ[k]) * Complex.Conjugate(txk);
+                    Complex yk1 = new Complex(rxI[k+1], rxQ[k+1]) * Complex.Conjugate(txk1);
+                    sum += Complex.Conjugate(yk) * yk1;
+                }
+                if (sum.Magnitude > 1e-12) estCfo = symbolRateHz * sum.Phase / (2.0 * Math.PI);
+            }
 
             // Pilot-aided mean carrier phase/gain lock so static PA AM/PM delay does not spin the constellation
             Complex crossCorr = Complex.Zero;

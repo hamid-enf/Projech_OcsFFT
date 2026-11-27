@@ -1258,7 +1258,7 @@ namespace Enf.OcsFFT.App.Views
             }
             else if (mode == 40) // S2 K-12 AM/DSB/SSB/FM Complete + Carson BW
             {
-                AnalogModulationBenchResult res = RfPhaseS2Engine.RunAnalogModulationBench(0.7, 2.5, Math.Max(500.0, fVal * 250.0));
+                AnalogModulationBenchResult res = RfPhaseS2Engine.RunAnalogModulationBench(0.7, 2.5, Math.Max(500.0, fVal * 1000.0));
                 RfAdvTopTitle.Text = "ANALOG MODULATION: ■ AM Waveform  ■ FM Waveform";
                 RfAdvTopChart.SetAxisStyle("Time (us)", "Amplitude (V)", AxisTickStyle.Plain, AxisTickStyle.Plain);
                 RfAdvTopChart.SetParametricData(0, res.TimeUs, res.AmWaveform);
@@ -1299,7 +1299,8 @@ namespace Enf.OcsFFT.App.Views
             }
             else if (mode == 43) // S2 Ph.D. SAR LFM + OTFS + .cf32 + ETSI SEM
             {
-                RadarSarOtfsSemResult res = RfPhaseS2Engine.RunSarOtfsSemAndCf32(Math.Max(20.0, pA * 5.0));
+                double sarBw = Math.Max(20.0, RfAdvParseDouble(RfAdvFreqBox != null ? RfAdvFreqBox.Text : "150", 150.0));
+                RadarSarOtfsSemResult res = RfPhaseS2Engine.RunSarOtfsSemAndCf32(sarBw);
                 RfAdvTopTitle.Text = "SAR LFM CHIRP MATCHED-FILTER RANGE PROFILE (dB)";
                 RfAdvTopChart.SetAxisStyle("Range (m)", "Compression (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
                 RfAdvTopChart.SetParametricData(0, res.RangeBinsM, res.SarMatchedFilterDb);
@@ -1311,7 +1312,7 @@ namespace Enf.OcsFFT.App.Views
             }
             else if (mode == 44) // S2 Analog Pierce/Hartley/Clapp + PIN AGC + Superhet
             {
-                RfAnalogEquivalentsS2Result res = RfPhaseS2Engine.RunRfAnalogEquivalentsS2(Math.Max(5.0, fVal * 2.4));
+                RfAnalogEquivalentsS2Result res = RfPhaseS2Engine.RunRfAnalogEquivalentsS2(Math.Max(1.0, fVal));
                 RfAdvTopTitle.Text = "PIERCE CRYSTAL OSCILLATOR BARKHAUSEN LOOP GAIN (dB)";
                 RfAdvTopChart.SetAxisStyle("Freq (MHz)", "Loop Gain (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
                 RfAdvTopChart.SetParametricData(0, res.FreqMhz, res.PierceLoopGainDb);
@@ -1329,7 +1330,7 @@ namespace Enf.OcsFFT.App.Views
                     new T2SmithStepElement { Kind = T2SmithElementKind.SeriesInductor, Value = 2.8 },
                     new T2SmithStepElement { Kind = T2SmithElementKind.OpenStubLambda, Value = 0.06 }
                 };
-                T2SmithTrajectoryResult res = RfPhaseT2StandardEngine.SolveStepByStepSmithMatching(Math.Max(5.0, pA), pB - 40.0, Math.Max(0.5, fVal), steps, 50.0);
+                T2SmithTrajectoryResult res = RfPhaseT2StandardEngine.SolveStepByStepSmithMatching(Math.Max(5.0, pA), pB, Math.Max(0.5, fVal), steps, 50.0);
                 RfAdvTopTitle.Text = "IEEE 287 INTERACTIVE SMITH MATCHING (" + steps.Length + " Steps)";
                 if (RfAdvSmithChart != null)
                 {
@@ -1364,7 +1365,7 @@ namespace Enf.OcsFFT.App.Views
             }
             else if (mode == 47) // T2 ITU-T G.652 Optical Fiber Link
             {
-                OpticalFiberLinkResult res = RfPhaseT2StandardEngine.AnalyzeOpticalFiberLink(Math.Max(5.0, fVal * 4.0), 2.0, Math.Max(1.0, pA));
+                OpticalFiberLinkResult res = RfPhaseT2StandardEngine.AnalyzeOpticalFiberLink(Math.Max(1.0, fVal), 2.0, Math.Max(1.0, pA));
                 RfAdvTopTitle.Text = "ITU-T G.652 1550nm OPTICAL FIBER LINK POWER BUDGET (dBm)";
                 RfAdvTopChart.SetAxisStyle("Distance (km)", "Rx Power (dBm)", AxisTickStyle.Plain, AxisTickStyle.Plain);
                 RfAdvTopChart.SetParametricData(0, res.DistanceKm, res.ReceivedPowerDbm);
@@ -1389,7 +1390,7 @@ namespace Enf.OcsFFT.App.Views
             }
             else if (mode == 49) // U2 Superhet Spur Plan + Two-Tone IMD3 / SFDR
             {
-                SuperhetTwoToneImd3Result res = RfPhaseU2Engine.AnalyzeSuperhetSpursAndTwoToneImd3(Math.Max(100.0, fVal * 244.0), 140.0, -15.0);
+                SuperhetTwoToneImd3Result res = RfPhaseU2Engine.AnalyzeSuperhetSpursAndTwoToneImd3(Math.Max(100.0, fVal * 1000.0), 140.0, -15.0);
                 RfAdvTopTitle.Text = "TWO-TONE IMD3 TEST SPECTRUM (dBm): f1, f2 & 2f1-f2 / 2f2-f1";
                 RfAdvTopChart.SetAxisStyle("Freq (MHz)", "Power (dBm)", AxisTickStyle.Plain, AxisTickStyle.Plain);
                 RfAdvTopChart.SetParametricData(0, res.SpectrumMhz, res.TwoToneDbm);
@@ -1462,7 +1463,7 @@ namespace Enf.OcsFFT.App.Views
             }
             else if (mode == 54) // V3 B.Sc.: Waveguide 2D EM Field Contour & Elliptical Polarization
             {
-                WaveguideFieldAndPolarizationResult res = RfPhaseV2Engine.ComputeWaveguideEmFieldAndPolarization(1 + (sub % 2), sub >= 2 ? 1 : 0, pA * 3.5);
+                WaveguideFieldAndPolarizationResult res = RfPhaseV2Engine.ComputeWaveguideEmFieldAndPolarization(1 + (sub % 2), sub >= 2 ? 1 : 0, pA);
                 _lastRfX = res.PolEx; _lastRfY = res.PolEy;
                 RfAdvTopTitle.Text = "WR-90 WAVEGUIDE 2D TRANSVERSE EM FIELD CONTOUR";
                 RfAdvTopChart.Visibility = Visibility.Collapsed;
@@ -1479,7 +1480,7 @@ namespace Enf.OcsFFT.App.Views
             }
             else if (mode == 55) // V3 M.Sc.: Real .s2p LNA Stability (K, Δ) + RFIC Zero-IF IIP2
             {
-                RealS2pLnaAndZeroIfResult res = RfPhaseV2Engine.DesignLnaFromRealS2pAndZeroIf(_loadedS2pText, Math.Max(20.0, pA * 2.0));
+                RealS2pLnaAndZeroIfResult res = RfPhaseV2Engine.DesignLnaFromRealS2pAndZeroIf(_loadedS2pText, Math.Max(20.0, pA));
                 _lastRfX = res.FreqGhz; _lastRfY = res.RollettK;
                 RfAdvTopTitle.Text = "REAL .S2P LNA NOISE CIRCLE ON SMITH CHART (IEEE 287)";
                 if (RfAdvSmithChart != null)
@@ -1519,7 +1520,9 @@ namespace Enf.OcsFFT.App.Views
             }
             else if (mode == 57) // V3 Ph.D.: 6G THz Beam Squint (Phase Shifter vs TTD) + ISAC
             {
-                ThzBeamSquintIsacResult res = RfPhaseV2Engine.AnalyzeThzBeamSquintAndIsac(Math.Max(-45.0, Math.Min(45.0, pB)), Math.Max(2.0, Math.Min(40.0, pA)));
+                double steerRaw = RfAdvParseDouble(RfAdvFreqBox != null ? RfAdvFreqBox.Text : "35", 35.0);
+                double steer = Math.Max(-45.0, Math.Min(45.0, steerRaw));
+                ThzBeamSquintIsacResult res = RfPhaseV2Engine.AnalyzeThzBeamSquintAndIsac(steer, Math.Max(2.0, Math.Min(40.0, pA)));
                 _lastRfX = res.AngleDeg; _lastRfY = res.TrueTimeDelayGainDb;
                 RfAdvTopTitle.Text = "6G THz BEAM SQUINT: ■ Phase Shifter (Drifted)  ■ True-Time-Delay (Aligned)";
                 RfAdvTopChart.SetAxisStyle("Angle θ (°)", "Array Gain (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
