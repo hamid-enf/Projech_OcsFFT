@@ -389,8 +389,10 @@ namespace Enf.OcsFFT.Core
             RunCase("The run-until campaign engine (R206)", RunUntilTests.Run);
             RunCase("The mask run-until campaign (R207)", MaskRunCampaignTests.Run);
             RunCase("Sequencer/isolated 8G full (no full suite)", SequencerIsolatedTests.Run);
+            RunCase("Sequencer/pro market 8G loop/branch/delay", SequencerProMarketTests.Run);
             Area("Sequencer");
             RunCase("Sequencer/isolated battery (standalone)", SequencerIsolatedTests.Run);
+            RunCase("Sequencer/pro market isolated", SequencerProMarketTests.Run);
             Area("Console & serial");
             RunCase("Codec", CodecTests.Run);
             RunCase("Send history", HistoryTests.Run);
