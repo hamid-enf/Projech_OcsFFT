@@ -217,7 +217,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (632 files, 271,568 lines)
+### OcsFFT.Core (632 files, 271,569 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -424,7 +424,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Fft/StftStreamer.cs | 643 | StftStreamer |
 | OcsFFT.Core/Fft/WelchPsd.cs | 335 | WelchPsd, WelchPsdResult |
 | OcsFFT.Core/Fft/WelchPsdCaptureSnapshot.cs | 133 | WelchPsdCaptureSnapshot, WelchPsdCsv |
-| OcsFFT.Core/Fft/WindowFunctions.cs | 552 | WindowFunctions, WindowKind, WindowParams |
+| OcsFFT.Core/Fft/WindowFunctions.cs | 553 | WindowFunctions, WindowKind, WindowParams |
 | OcsFFT.Core/FrameDashboard.cs | 308 | FrameDashboard |
 | OcsFFT.Core/Health/BaselineJson.cs | 217 | BaselineJson |
 | OcsFFT.Core/Health/BatteryMetrics.cs | 92 | BatteryMetrics, OpenCircuitResult |
@@ -987,7 +987,7 @@ Its documentation set:
 
 ## 4. Documentation
 
-449 files under `docs/`.
+450 files under `docs/`.
 
 ### ledgers
 

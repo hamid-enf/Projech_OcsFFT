@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 927,
       "text_files": 917,
-      "lines": 490702,
+      "lines": 490703,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -194,14 +194,14 @@
     {
       "id": "docs",
       "label": "Engineering documentation",
-      "files": 449,
-      "text_files": 432,
-      "lines": 118034,
+      "files": 450,
+      "text_files": 433,
+      "lines": 118214,
       "lines_excluded_self": 10,
       "top_extensions": [
         {
           "ext": "md",
-          "files": 375
+          "files": 376
         },
         {
           "ext": "log",
@@ -2087,7 +2087,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 632,
-        "cs_lines": 271568,
+        "cs_lines": 271569,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -4073,7 +4073,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Fft/WindowFunctions.cs",
-            "lines": 552,
+            "lines": 553,
             "namespace": "Enf.OcsFFT.Core.Fft",
             "public_types": [
               "WindowFunctions",
@@ -11719,7 +11719,7 @@
     ]
   },
   "docs": {
-    "total": 449,
+    "total": 450,
     "families": {
       "ledgers": [
         "docs/OPTIMIZATION_LEDGER.md",
@@ -11786,16 +11786,16 @@
         "files": 11
       },
       {
+        "group": "FFT",
+        "files": 10
+      },
+      {
         "group": "SCOPE",
         "files": 10
       },
       {
         "group": "project_graph",
         "files": 10
-      },
-      {
-        "group": "FFT",
-        "files": 9
       },
       {
         "group": "POWER",
@@ -12519,7 +12519,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 632,
-        "cs_lines": 271568,
+        "cs_lines": 271569,
         "lang_version": [
           "latest"
         ],
@@ -12695,7 +12695,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Fft",
         "files": 28,
-        "lines": 10423,
+        "lines": 10424,
         "public_types": 82
       },
       {
@@ -13961,9 +13961,9 @@
     ]
   },
   "totals": {
-    "tracked_files": 4194,
+    "tracked_files": 4195,
     "nodes": 158,
     "edges": 171
   },
-  "content_hash": "28f4808bc605920bdaf43b2c3bda86dd3dac45ebec5a3ec4a76b62f27faf4149"
+  "content_hash": "d96075252a8472d30442eb6eee4e54f1e4d49a651d9ac2e6c0fdbdd64aa1f253"
 }

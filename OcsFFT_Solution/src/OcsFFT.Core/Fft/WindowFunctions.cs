@@ -36,6 +36,7 @@
 using System;
 using System.Globalization;   // GPT-F11: the validator's own error text names its numbers
 
+// تابعِ پنجره — فارسی
 namespace Enf.OcsFFT.Core.Fft
 {
     /// <summary>Analysis window kinds — the COMPLETE FFTA family (R240):
