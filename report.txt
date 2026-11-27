@@ -1,663 +1,175 @@
-PS D:\Projech_OcsFFT\git4\OcsFFT_Solution> dotnet run --project .\src\OcsFFT.App\OcsFFT.App.csproj -c Release
-D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfAdvancedLabEngine.cs(697,13): error CS1519: Invalid token 'return' in a member declaration
-D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfAdvancedLabEngine.cs(697,38): error CS1001: Identifier expected
-D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfAdvancedLabEngine.cs(699,17): error CS1014: A get or set accessor expected
-D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfAdvancedLabEngine.cs(699,24): error CS1014: A get or set accessor expected
-D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfAdvancedLabEngine.cs(699,26): error CS1014: A get or set accessor expected
-D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfAdvancedLabEngine.cs(699,31): error CS1014: A get or set accessor expected
-D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfAdvancedLabEngine.cs(700,17): error CS1014: A get or set accessor expected
-D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfAdvancedLabEngine.cs(700,30): error CS1014: A get or set accessor expected
-D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfAdvancedLabEngine.cs(700,32): error CS1014: A get or set accessor expected
-D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfAdvancedLabEngine.cs(700,38): error CS1014: A get or set accessor expected
-D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfAdvancedLabEngine.cs(701,17): error CS1014: A get or set accessor expected
-D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfAdvancedLabEngine.cs(701,31): error CS1014: A get or set accessor expected
-D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfAdvancedLabEngine.cs(701,33): error CS1014: A get or set accessor expected
-D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfAdvancedLabEngine.cs(701,39): error CS1014: A get or set accessor expected
-D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfAdvancedLabEngine.cs(702,17): error CS1014: A get or set accessor expected
-D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfAdvancedLabEngine.cs(702,26): error CS1014: A get or set accessor expected
-D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfAdvancedLabEngine.cs(702,28): error CS1014: A get or set accessor expected
-D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfAdvancedLabEngine.cs(702,32): error CS1014: A get or set accessor expected
-D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfAdvancedLabEngine.cs(703,17): error CS1014: A get or set accessor expected
-D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfAdvancedLabEngine.cs(703,25): error CS1014: A get or set accessor expected
-D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfAdvancedLabEngine.cs(703,27): error CS1513: } expected
-D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfAdvancedLabEngine.cs(703,33): error CS1519: Invalid token '.' in a member declaration
-D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfAdvancedLabEngine.cs(703,69): error CS1001: Identifier expected
-D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfAdvancedLabEngine.cs(703,70): error CS1031: Type expected
-D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfAdvancedLabEngine.cs(703,70): error CS1001: Identifier expected
-D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfAdvancedLabEngine.cs(703,70): error CS1003: Syntax error, ',' expected
-D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfAdvancedLabEngine.cs(705,27): error CS1001: Identifier expected
-D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfAdvancedLabEngine.cs(705,36): error CS1001: Identifier expected
-D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfAdvancedLabEngine.cs(705,43): error CS1001: Identifier expected
-D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfAdvancedLabEngine.cs(705,49): error CS1001: Identifier expected
-D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfAdvancedLabEngine.cs(705,60): error CS1001: Identifier expected
-D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfAdvancedLabEngine.cs(705,61): error CS1002: ; expected
-D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfAdvancedLabEngine.cs(709,9): error CS8803: Top-level statements must precede namespace and type declarations.
-D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfAdvancedLabEngine.cs(709,9): error CS0106: The modifier 'public' is not valid for this item
-D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfAdvancedLabEngine.cs(895,9): error CS0106: The modifier 'public' is not valid for this item
-D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfAdvancedLabEngine.cs(964,9): error CS0106: The modifier 'public' is not valid for this item
-D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfAdvancedLabEngine.cs(1084,9): error CS0106: The modifier 'public' is not valid for this item
-D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfAdvancedLabEngine.cs(1192,9): error CS0106: The modifier 'public' is not valid for this item
-D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfAdvancedLabEngine.cs(1256,9): error CS0106: The modifier 'private' is not valid for this item
-D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfAdvancedLabEngine.cs(1270,9): error CS0106: The modifier 'private' is not valid for this item
-D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfAdvancedLabEngine.cs(1286,9): error CS0106: The modifier 'private' is not valid for this item
-D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfAdvancedLabEngine.cs(1308,9): error CS0106: The modifier 'private' is not valid for this item
-D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfAdvancedLabEngine.cs(1321,9): error CS0106: The modifier 'private' is not valid for this item
-D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfAdvancedLabEngine.cs(1327,9): error CS0106: The modifier 'private' is not valid for this item
-D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfAdvancedLabEngine.cs(1339,9): error CS0106: The modifier 'private' is not valid for this item
-D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfAdvancedLabEngine.cs(1357,9): error CS0106: The modifier 'private' is not valid for this item
-D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfAdvancedLabEngine.cs(1395,9): error CS0106: The modifier 'private' is not valid for this item
-D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfAdvancedLabEngine.cs(1431,9): error CS0106: The modifier 'private' is not valid for this item
-D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfAdvancedLabEngine.cs(1445,9): error CS0106: The modifier 'private' is not valid for this item
-D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfAdvancedLabEngine.cs(1507,9): error CS0106: The modifier 'private' is not valid for this item
-D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfAdvancedLabEngine.cs(1538,9): error CS0106: The modifier 'private' is not valid for this item
-D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfAdvancedLabEngine.cs(1586,9): error CS0106: The modifier 'private' is not valid for this item
-D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfAdvancedLabEngine.cs(1592,5): error CS1022: Type or namespace definition, or end-of-file expected
-D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfAdvancedLabEngine.cs(1593,1): error CS1022: Type or namespace definition, or end-of-file expected
-
-The build failed. Fix the build errors and run again.
-PS D:\Projech_OcsFFT\git4\OcsFFT_Solution> git log --oneline
-ebf4eeb9 (HEAD -> arena/ee7f588a-projech-ocsfft, origin/arena/ee7f588a-projech-ocsfft) fix(RF): mega batch RF-24,59,61,62,64-84 and low UI readouts
-df0e9adb fix(RF): batch RF-11,20,31,32,39,47 and misc low UI
-9b93c283 fix(RF): RF-58 Rician analytical, RF-60 array directivity
-79100e96 fix(RF): RF-54 Y2/AA2 X_L cancel handling
-88575c2e fix(RF): RF-45 boxed params, RF-46 scalings, RF-48 matched filter, RF-49 CFO
-c4f89ba9 fix(RF): RF-35 S1p export, RF-36 Gerber stale cache, RF-37 CAD rect export, RF-38 patch scaling
-1e2fdaea fix(RF): RF-22 Smith ladder, RF-23 slotted-line conj, RF-29 quarter-wave, RF-30 LNA preset
-697cb43c fix(RF): RF-15 TIMS 16QAM BER, RF-16 rotor micro-Doppler, RF-17/18 ESD+CISPR readouts
-9d774ce1 fix(RF): confirm and patch RF-01..RF-09, RF-12..RF-14 batch — waveguide, mu, VNA cal, Touchstone, CFAR, Hamming, AG2
-85c3b686 Create RF_Bug_Audit_Report.md
-e06a3e7d Revert "feat: raise DAC min to 512 for >290k stable — keep seamless continuity"
-0b9e4b62 feat: raise DAC min to 512 for >290k stable — keep seamless continuity
-25ab1024 feat: maximize internal DAC to 1 Msps — software side
-382d67a9 chore: tidy Auto TIME/DIV tag descriptions
-95d8b2cf fix: auto TIME/DIV direction — pull LEFT (compressed) per user: 100kS/s must be 2ms not 20ms
-4feb2a36 fix: cursor AB real-time slippage + jump-to-corner
-81626818 fix: coupling shows AC but chart DC + auto TIME/DIV still compressed
-36c4e21c audit: fix CH3 persistence + verify Auto/FullAuto & per-channel front-end
-a6d884db oscilloscope: auto TIME/DIV at Run (sweet-spot ~10k pts, 2k-50k healthy) + coupling default AC
-d905cfd9 feat: FFT Analyzer legend for 2/3-ch (spectrum top-left + waveform header) and fix Harmonic Comb 3-ch — comb was clearing CH2 (line2) and overwriting CH3 (line7) with plain trace after comb branch; now preserve comb lines when _displayMode==3 (3 needles CH1 orange / CH2 green vivid / CH3 vivid)
-ac425299 fix: CH3 spectrum erased by Hold — split ownership line 7 (CH3 vivid) vs line 8 (CH3 hold amber), UpdateActiveHold no longer clears 7 (was isTriple+displayMode dependent, now hold lines 3/6/8 only); NativeFftChart LineCount 8→9 drawOrder 8 bottom,7 top so CH3 live survives FIT/hold; confirms external debug report root cause
-e9ee7005 fix: FFT Analyzer FIT span missed CH2/CH3 — fit now covers max loudestHz across CH1+CH2+CH3 (was CH1-only 50Hz*1.25=62Hz clipping 90/170Hz vivid outside view, peak chips still drawn from Db arrays so looked like signal went low)
-7867bda0 fix: guarantee CH3 in triple Trace — distinct 90/170Hz fallback, force line7 in IsTripleLive Trace, log triple N, keep 50e75f5 green/vivid + drawOrder 7 on top
-32416c57 fix: triple CH3 missing — fallback synthesize CH2 100Hz/CH3 150Hz when _liveBlockCh3 null in IsTripleLive (single CH3 uses _liveBlock, triple uses _liveBlockCh3 which was empty), plus Δf hint for 100k/4096→24Hz (need 16k)
-d81430d0 fix: CS0103 ChannelCatalog missing using in OscilloscopeWindow.LiveFft — add Core.Channels
-eda2643d feat: scope mini-FFT triple — CH3 checkbox/metrics/preview (CH1·CH2·CH3), LiveFft 2→3 channels (buffers, loops, preview 5 modes), draw CH3 vivid on top
-50e75f52 fix: CH3 spectrum visible — CH2 cyan->green (3CE07A) distinct from CH3 vivid 00D4FF, NativeFftChart drawOrder CH3 on top (7 last) for triple
-875616b4 fix: restore CH3 chart — revert Bars+peak triple peak (lines 3/6) and mask clone extras to 882940c baseline (keeps wrap fix d78e89f), pragma-suppress placeholder warnings instead of invasive logic
-d78e89f2 fix: revert FftAnalyzer wrap layout — remove HorizontalScrollBarVisibility Auto from Options/Mask/Measurements ScrollViewers (R71 wrap regression)
-64c8a206 fix: warning cleanup — _syncingMarkers guard (S-13), wantCh2/3 dead locals, barPeak triple per-channel (F-62), mask Ch2/Ch3 mirror (F-52), LiveSpectralOp.Channel assignment (F-51)
-15078411 fix: CS0117 Quinn2->QuinnSecond + ScopeTapHub.LagSamplesTotal aggregate (F-43) — restores build for LiveSync/Analyzer
-bc70faee fix: CS1519 stray } at 2349 EditorTargetRawBlock — removes extra brace breaking class (c4edc90 regression) + braces balanced 902/902
-67fe447b fix: MC3000 duplicate ToolTip on SpectrogramWindow DepthCombo — merge into single attribute
-a1e736d6 fix: دور هشتم 50 تای بعدی — ممیزی + رفع F-215 ScrollViewer HScroll/E-72 WindowFunctions فارسی (audit8 2026-12-01) — P1→0 سومین دور متوالی
-:
-ebf4eeb9 (HEAD -> arena/ee7f588a-projech-ocsfft, origin/arena/ee7f588a-projech-ocsfft) fix(RF): mega batch RF-24,59,61,62,64-84 and low UI readouts
-df0e9adb fix(RF): batch RF-11,20,31,32,39,47 and misc low UI
-9b93c283 fix(RF): RF-58 Rician analytical, RF-60 array directivity
-79100e96 fix(RF): RF-54 Y2/AA2 X_L cancel handling
-88575c2e fix(RF): RF-45 boxed params, RF-46 scalings, RF-48 matched filter, RF-49 CFO
-c4f89ba9 fix(RF): RF-35 S1p export, RF-36 Gerber stale cache, RF-37 CAD rect export, RF-38 patch scaling
-1e2fdaea fix(RF): RF-22 Smith ladder, RF-23 slotted-line conj, RF-29 quarter-wave, RF-30 LNA preset
-697cb43c fix(RF): RF-15 TIMS 16QAM BER, RF-16 rotor micro-Doppler, RF-17/18 ESD+CISPR readouts
-9d774ce1 fix(RF): confirm and patch RF-01..RF-09, RF-12..RF-14 batch — waveguide, mu, VNA cal, Touchstone, CFAR, Hamming, AG2
-85c3b686 Create RF_Bug_Audit_Report.md
-e06a3e7d Revert "feat: raise DAC min to 512 for >290k stable — keep seamless continuity"
-0b9e4b62 feat: raise DAC min to 512 for >290k stable — keep seamless continuity
-25ab1024 feat: maximize internal DAC to 1 Msps — software side
-382d67a9 chore: tidy Auto TIME/DIV tag descriptions
-95d8b2cf fix: auto TIME/DIV direction — pull LEFT (compressed) per user: 100kS/s must be 2ms not 20ms
-4feb2a36 fix: cursor AB real-time slippage + jump-to-corner
-81626818 fix: coupling shows AC but chart DC + auto TIME/DIV still compressed
-36c4e21c audit: fix CH3 persistence + verify Auto/FullAuto & per-channel front-end
-a6d884db oscilloscope: auto TIME/DIV at Run (sweet-spot ~10k pts, 2k-50k healthy) + coupling default AC
-d905cfd9 feat: FFT Analyzer legend for 2/3-ch (spectrum top-left + waveform header) and fix Harmonic Comb 3-ch — comb was clearing CH2 (line2) and overwriting CH3 (line7) with plain trace after comb branch; now preserve comb lines when _displayMode==3 (3 needles CH1 orange / CH2 green vivid / CH3 vivid)
-ac425299 fix: CH3 spectrum erased by Hold — split ownership line 7 (CH3 vivid) vs line 8 (CH3 hold amber), UpdateActiveHold no longer clears 7 (was isTriple+displayMode dependent, now hold lines 3/6/8 only); NativeFftChart LineCount 8→9 drawOrder 8 bottom,7 top so CH3 live survives FIT/hold; confirms external debug report root cause
-e9ee7005 fix: FFT Analyzer FIT span missed CH2/CH3 — fit now covers max loudestHz across CH1+CH2+CH3 (was CH1-only 50Hz*1.25=62Hz clipping 90/170Hz vivid outside view, peak chips still drawn from Db arrays so looked like signal went low)
-7867bda0 fix: guarantee CH3 in triple Trace — distinct 90/170Hz fallback, force line7 in IsTripleLive Trace, log triple N, keep 50e75f5 green/vivid + drawOrder 7 on top
-32416c57 fix: triple CH3 missing — fallback synthesize CH2 100Hz/CH3 150Hz when _liveBlockCh3 null in IsTripleLive (single CH3 uses _liveBlock, triple uses _liveBlockCh3 which was empty), plus Δf hint for 100k/4096→24Hz (need 16k)
-d81430d0 fix: CS0103 ChannelCatalog missing using in OscilloscopeWindow.LiveFft — add Core.Channels
-eda2643d feat: scope mini-FFT triple — CH3 checkbox/metrics/preview (CH1·CH2·CH3), LiveFft 2→3 channels (buffers, loops, preview 5 modes), draw CH3 vivid on top
-50e75f52 fix: CH3 spectrum visible — CH2 cyan->green (3CE07A) distinct from CH3 vivid 00D4FF, NativeFftChart drawOrder CH3 on top (7 last) for triple
-875616b4 fix: restore CH3 chart — revert Bars+peak triple peak (lines 3/6) and mask clone extras to 882940c baseline (keeps wrap fix d78e89f), pragma-suppress placeholder warnings instead of invasive logic
-d78e89f2 fix: revert FftAnalyzer wrap layout — remove HorizontalScrollBarVisibility Auto from Options/Mask/Measurements ScrollViewers (R71 wrap regression)
-64c8a206 fix: warning cleanup — _syncingMarkers guard (S-13), wantCh2/3 dead locals, barPeak triple per-channel (F-62), mask Ch2/Ch3 mirror (F-52), LiveSpectralOp.Channel assignment (F-51)
-15078411 fix: CS0117 Quinn2->QuinnSecond + ScopeTapHub.LagSamplesTotal aggregate (F-43) — restores build for LiveSync/Analyzer
-bc70faee fix: CS1519 stray } at 2349 EditorTargetRawBlock — removes extra brace breaking class (c4edc90 regression) + braces balanced 902/902
-67fe447b fix: MC3000 duplicate ToolTip on SpectrogramWindow DepthCombo — merge into single attribute
-a1e736d6 fix: دور هشتم 50 تای بعدی — ممیزی + رفع F-215 ScrollViewer HScroll/E-72 WindowFunctions فارسی (audit8 2026-12-01) — P1→0 سومین دور متوالی
-:
-ebf4eeb9 (HEAD -> arena/ee7f588a-projech-ocsfft, origin/arena/ee7f588a-projech-ocsfft) fix(RF): mega batch RF-24,59,61,62,64-84 and low UI readouts
-df0e9adb fix(RF): batch RF-11,20,31,32,39,47 and misc low UI
-9b93c283 fix(RF): RF-58 Rician analytical, RF-60 array directivity
-79100e96 fix(RF): RF-54 Y2/AA2 X_L cancel handling
-88575c2e fix(RF): RF-45 boxed params, RF-46 scalings, RF-48 matched filter, RF-49 CFO
-c4f89ba9 fix(RF): RF-35 S1p export, RF-36 Gerber stale cache, RF-37 CAD rect export, RF-38 patch scaling
-1e2fdaea fix(RF): RF-22 Smith ladder, RF-23 slotted-line conj, RF-29 quarter-wave, RF-30 LNA preset
-697cb43c fix(RF): RF-15 TIMS 16QAM BER, RF-16 rotor micro-Doppler, RF-17/18 ESD+CISPR readouts
-9d774ce1 fix(RF): confirm and patch RF-01..RF-09, RF-12..RF-14 batch — waveguide, mu, VNA cal, Touchstone, CFAR, Hamming, AG2
-85c3b686 Create RF_Bug_Audit_Report.md
-e06a3e7d Revert "feat: raise DAC min to 512 for >290k stable — keep seamless continuity"
-0b9e4b62 feat: raise DAC min to 512 for >290k stable — keep seamless continuity
-25ab1024 feat: maximize internal DAC to 1 Msps — software side
-382d67a9 chore: tidy Auto TIME/DIV tag descriptions
-95d8b2cf fix: auto TIME/DIV direction — pull LEFT (compressed) per user: 100kS/s must be 2ms not 20ms
-4feb2a36 fix: cursor AB real-time slippage + jump-to-corner
-81626818 fix: coupling shows AC but chart DC + auto TIME/DIV still compressed
-36c4e21c audit: fix CH3 persistence + verify Auto/FullAuto & per-channel front-end
-a6d884db oscilloscope: auto TIME/DIV at Run (sweet-spot ~10k pts, 2k-50k healthy) + coupling default AC
-d905cfd9 feat: FFT Analyzer legend for 2/3-ch (spectrum top-left + waveform header) and fix Harmonic Comb 3-ch — comb was clearing CH2 (line2) and overwriting CH3 (line7) with plain trace after comb branch; now preserve comb lines when _displayMode==3 (3 needles CH1 orange / CH2 green vivid / CH3 vivid)
-ac425299 fix: CH3 spectrum erased by Hold — split ownership line 7 (CH3 vivid) vs line 8 (CH3 hold amber), UpdateActiveHold no longer clears 7 (was isTriple+displayMode dependent, now hold lines 3/6/8 only); NativeFftChart LineCount 8→9 drawOrder 8 bottom,7 top so CH3 live survives FIT/hold; confirms external debug report root cause
-e9ee7005 fix: FFT Analyzer FIT span missed CH2/CH3 — fit now covers max loudestHz across CH1+CH2+CH3 (was CH1-only 50Hz*1.25=62Hz clipping 90/170Hz vivid outside view, peak chips still drawn from Db arrays so looked like signal went low)
-7867bda0 fix: guarantee CH3 in triple Trace — distinct 90/170Hz fallback, force line7 in IsTripleLive Trace, log triple N, keep 50e75f5 green/vivid + drawOrder 7 on top
-32416c57 fix: triple CH3 missing — fallback synthesize CH2 100Hz/CH3 150Hz when _liveBlockCh3 null in IsTripleLive (single CH3 uses _liveBlock, triple uses _liveBlockCh3 which was empty), plus Δf hint for 100k/4096→24Hz (need 16k)
-d81430d0 fix: CS0103 ChannelCatalog missing using in OscilloscopeWindow.LiveFft — add Core.Channels
-eda2643d feat: scope mini-FFT triple — CH3 checkbox/metrics/preview (CH1·CH2·CH3), LiveFft 2→3 channels (buffers, loops, preview 5 modes), draw CH3 vivid on top
-50e75f52 fix: CH3 spectrum visible — CH2 cyan->green (3CE07A) distinct from CH3 vivid 00D4FF, NativeFftChart drawOrder CH3 on top (7 last) for triple
-875616b4 fix: restore CH3 chart — revert Bars+peak triple peak (lines 3/6) and mask clone extras to 882940c baseline (keeps wrap fix d78e89f), pragma-suppress placeholder warnings instead of invasive logic
-d78e89f2 fix: revert FftAnalyzer wrap layout — remove HorizontalScrollBarVisibility Auto from Options/Mask/Measurements ScrollViewers (R71 wrap regression)
-64c8a206 fix: warning cleanup — _syncingMarkers guard (S-13), wantCh2/3 dead locals, barPeak triple per-channel (F-62), mask Ch2/Ch3 mirror (F-52), LiveSpectralOp.Channel assignment (F-51)
-15078411 fix: CS0117 Quinn2->QuinnSecond + ScopeTapHub.LagSamplesTotal aggregate (F-43) — restores build for LiveSync/Analyzer
-bc70faee fix: CS1519 stray } at 2349 EditorTargetRawBlock — removes extra brace breaking class (c4edc90 regression) + braces balanced 902/902
-67fe447b fix: MC3000 duplicate ToolTip on SpectrogramWindow DepthCombo — merge into single attribute
-a1e736d6 fix: دور هشتم 50 تای بعدی — ممیزی + رفع F-215 ScrollViewer HScroll/E-72 WindowFunctions فارسی (audit8 2026-12-01) — P1→0 سومین دور متوالی
-:
-ebf4eeb9 (HEAD -> arena/ee7f588a-projech-ocsfft, origin/arena/ee7f588a-projech-ocsfft) fix(RF): mega batch RF-24,59,61,62,64-84 and low UI readouts
-df0e9adb fix(RF): batch RF-11,20,31,32,39,47 and misc low UI
-9b93c283 fix(RF): RF-58 Rician analytical, RF-60 array directivity
-79100e96 fix(RF): RF-54 Y2/AA2 X_L cancel handling
-88575c2e fix(RF): RF-45 boxed params, RF-46 scalings, RF-48 matched filter, RF-49 CFO
-c4f89ba9 fix(RF): RF-35 S1p export, RF-36 Gerber stale cache, RF-37 CAD rect export, RF-38 patch scaling
-1e2fdaea fix(RF): RF-22 Smith ladder, RF-23 slotted-line conj, RF-29 quarter-wave, RF-30 LNA preset
-697cb43c fix(RF): RF-15 TIMS 16QAM BER, RF-16 rotor micro-Doppler, RF-17/18 ESD+CISPR readouts
-9d774ce1 fix(RF): confirm and patch RF-01..RF-09, RF-12..RF-14 batch — waveguide, mu, VNA cal, Touchstone, CFAR, Hamming, AG2
-85c3b686 Create RF_Bug_Audit_Report.md
-e06a3e7d Revert "feat: raise DAC min to 512 for >290k stable — keep seamless continuity"
-0b9e4b62 feat: raise DAC min to 512 for >290k stable — keep seamless continuity
-25ab1024 feat: maximize internal DAC to 1 Msps — software side
-382d67a9 chore: tidy Auto TIME/DIV tag descriptions
-95d8b2cf fix: auto TIME/DIV direction — pull LEFT (compressed) per user: 100kS/s must be 2ms not 20ms
-4feb2a36 fix: cursor AB real-time slippage + jump-to-corner
-81626818 fix: coupling shows AC but chart DC + auto TIME/DIV still compressed
-36c4e21c audit: fix CH3 persistence + verify Auto/FullAuto & per-channel front-end
-a6d884db oscilloscope: auto TIME/DIV at Run (sweet-spot ~10k pts, 2k-50k healthy) + coupling default AC
-d905cfd9 feat: FFT Analyzer legend for 2/3-ch (spectrum top-left + waveform header) and fix Harmonic Comb 3-ch — comb was clearing CH2 (line2) and overwriting CH3 (line7) with plain trace after comb branch; now preserve comb lines when _displayMode==3 (3 needles CH1 orange / CH2 green vivid / CH3 vivid)
-ac425299 fix: CH3 spectrum erased by Hold — split ownership line 7 (CH3 vivid) vs line 8 (CH3 hold amber), UpdateActiveHold no longer clears 7 (was isTriple+displayMode dependent, now hold lines 3/6/8 only); NativeFftChart LineCount 8→9 drawOrder 8 bottom,7 top so CH3 live survives FIT/hold; confirms external debug report root cause
-e9ee7005 fix: FFT Analyzer FIT span missed CH2/CH3 — fit now covers max loudestHz across CH1+CH2+CH3 (was CH1-only 50Hz*1.25=62Hz clipping 90/170Hz vivid outside view, peak chips still drawn from Db arrays so looked like signal went low)
-7867bda0 fix: guarantee CH3 in triple Trace — distinct 90/170Hz fallback, force line7 in IsTripleLive Trace, log triple N, keep 50e75f5 green/vivid + drawOrder 7 on top
-32416c57 fix: triple CH3 missing — fallback synthesize CH2 100Hz/CH3 150Hz when _liveBlockCh3 null in IsTripleLive (single CH3 uses _liveBlock, triple uses _liveBlockCh3 which was empty), plus Δf hint for 100k/4096→24Hz (need 16k)
-d81430d0 fix: CS0103 ChannelCatalog missing using in OscilloscopeWindow.LiveFft — add Core.Channels
-eda2643d feat: scope mini-FFT triple — CH3 checkbox/metrics/preview (CH1·CH2·CH3), LiveFft 2→3 channels (buffers, loops, preview 5 modes), draw CH3 vivid on top
-50e75f52 fix: CH3 spectrum visible — CH2 cyan->green (3CE07A) distinct from CH3 vivid 00D4FF, NativeFftChart drawOrder CH3 on top (7 last) for triple
-875616b4 fix: restore CH3 chart — revert Bars+peak triple peak (lines 3/6) and mask clone extras to 882940c baseline (keeps wrap fix d78e89f), pragma-suppress placeholder warnings instead of invasive logic
-d78e89f2 fix: revert FftAnalyzer wrap layout — remove HorizontalScrollBarVisibility Auto from Options/Mask/Measurements ScrollViewers (R71 wrap regression)
-64c8a206 fix: warning cleanup — _syncingMarkers guard (S-13), wantCh2/3 dead locals, barPeak triple per-channel (F-62), mask Ch2/Ch3 mirror (F-52), LiveSpectralOp.Channel assignment (F-51)
-15078411 fix: CS0117 Quinn2->QuinnSecond + ScopeTapHub.LagSamplesTotal aggregate (F-43) — restores build for LiveSync/Analyzer
-bc70faee fix: CS1519 stray } at 2349 EditorTargetRawBlock — removes extra brace breaking class (c4edc90 regression) + braces balanced 902/902
-67fe447b fix: MC3000 duplicate ToolTip on SpectrogramWindow DepthCombo — merge into single attribute
-a1e736d6 fix: دور هشتم 50 تای بعدی — ممیزی + رفع F-215 ScrollViewer HScroll/E-72 WindowFunctions فارسی (audit8 2026-12-01) — P1→0 سومین دور متوالی
-ebf4eeb9 (HEAD -> arena/ee7f588a-projech-ocsfft, origin/arena/ee7f588a-projech-ocsfft) fix(RF): mega batch RF-24,59,61,62,64-84 and low UI readouts
-df0e9adb fix(RF): batch RF-11,20,31,32,39,47 and misc low UI
-9b93c283 fix(RF): RF-58 Rician analytical, RF-60 array directivity
-79100e96 fix(RF): RF-54 Y2/AA2 X_L cancel handling
-88575c2e fix(RF): RF-45 boxed params, RF-46 scalings, RF-48 matched filter, RF-49 CFO
-c4f89ba9 fix(RF): RF-35 S1p export, RF-36 Gerber stale cache, RF-37 CAD rect export, RF-38 patch scaling
-1e2fdaea fix(RF): RF-22 Smith ladder, RF-23 slotted-line conj, RF-29 quarter-wave, RF-30 LNA preset
-697cb43c fix(RF): RF-15 TIMS 16QAM BER, RF-16 rotor micro-Doppler, RF-17/18 ESD+CISPR readouts
-9d774ce1 fix(RF): confirm and patch RF-01..RF-09, RF-12..RF-14 batch — waveguide, mu, VNA cal, Touchstone, CFAR, Hamming, AG2
-85c3b686 Create RF_Bug_Audit_Report.md
-e06a3e7d Revert "feat: raise DAC min to 512 for >290k stable — keep seamless continuity"
-0b9e4b62 feat: raise DAC min to 512 for >290k stable — keep seamless continuity
-25ab1024 feat: maximize internal DAC to 1 Msps — software side
-382d67a9 chore: tidy Auto TIME/DIV tag descriptions
-95d8b2cf fix: auto TIME/DIV direction — pull LEFT (compressed) per user: 100kS/s must be 2ms not 20ms
-4feb2a36 fix: cursor AB real-time slippage + jump-to-corner
-81626818 fix: coupling shows AC but chart DC + auto TIME/DIV still compressed
-36c4e21c audit: fix CH3 persistence + verify Auto/FullAuto & per-channel front-end
-a6d884db oscilloscope: auto TIME/DIV at Run (sweet-spot ~10k pts, 2k-50k healthy) + coupling default AC
-d905cfd9 feat: FFT Analyzer legend for 2/3-ch (spectrum top-left + waveform header) and fix Harmonic Comb 3-ch — comb was clearing CH2 (line2) and overwriting CH3 (line7) with plain trace after comb branch; now preserve comb lines when _displayMode==3 (3 needles CH1 orange / CH2 green vivid / CH3 vivid)
-ac425299 fix: CH3 spectrum erased by Hold — split ownership line 7 (CH3 vivid) vs line 8 (CH3 hold amber), UpdateActiveHold no longer clears 7 (was isTriple+displayMode dependent, now hold lines 3/6/8 only); NativeFftChart LineCount 8→9 drawOrder 8 bottom,7 top so CH3 live survives FIT/hold; confirms external debug report root cause
-e9ee7005 fix: FFT Analyzer FIT span missed CH2/CH3 — fit now covers max loudestHz across CH1+CH2+CH3 (was CH1-only 50Hz*1.25=62Hz clipping 90/170Hz vivid outside view, peak chips still drawn from Db arrays so looked like signal went low)
-7867bda0 fix: guarantee CH3 in triple Trace — distinct 90/170Hz fallback, force line7 in IsTripleLive Trace, log triple N, keep 50e75f5 green/vivid + drawOrder 7 on top
-32416c57 fix: triple CH3 missing — fallback synthesize CH2 100Hz/CH3 150Hz when _liveBlockCh3 null in IsTripleLive (single CH3 uses _liveBlock, triple uses _liveBlockCh3 which was empty), plus Δf hint for 100k/4096→24Hz (need 16k)
-d81430d0 fix: CS0103 ChannelCatalog missing using in OscilloscopeWindow.LiveFft — add Core.Channels
-eda2643d feat: scope mini-FFT triple — CH3 checkbox/metrics/preview (CH1·CH2·CH3), LiveFft 2→3 channels (buffers, loops, preview 5 modes), draw CH3 vivid on top
-50e75f52 fix: CH3 spectrum visible — CH2 cyan->green (3CE07A) distinct from CH3 vivid 00D4FF, NativeFftChart drawOrder CH3 on top (7 last) for triple
-875616b4 fix: restore CH3 chart — revert Bars+peak triple peak (lines 3/6) and mask clone extras to 882940c baseline (keeps wrap fix d78e89f), pragma-suppress placeholder warnings instead of invasive logic
-d78e89f2 fix: revert FftAnalyzer wrap layout — remove HorizontalScrollBarVisibility Auto from Options/Mask/Measurements ScrollViewers (R71 wrap regression)
-64c8a206 fix: warning cleanup — _syncingMarkers guard (S-13), wantCh2/3 dead locals, barPeak triple per-channel (F-62), mask Ch2/Ch3 mirror (F-52), LiveSpectralOp.Channel assignment (F-51)
-15078411 fix: CS0117 Quinn2->QuinnSecond + ScopeTapHub.LagSamplesTotal aggregate (F-43) — restores build for LiveSync/Analyzer
-bc70faee fix: CS1519 stray } at 2349 EditorTargetRawBlock — removes extra brace breaking class (c4edc90 regression) + braces balanced 902/902
-67fe447b fix: MC3000 duplicate ToolTip on SpectrogramWindow DepthCombo — merge into single attribute
-a1e736d6 fix: دور هشتم 50 تای بعدی — ممیزی + رفع F-215 ScrollViewer HScroll/E-72 WindowFunctions فارسی (audit8 2026-12-01) — P1→0 سومین دور متوالی
-fb4b2a96 fix: دور هفتم 50 تای بعدی — ممیزی + رفع E-61 FftEngine فارسی/S-61 width (audit7 2026-12-01) — P1→0
-:
-,62,64-84 and low UI readouts
-df0e9adb fix(RF): batch RF-11,20,31,32,39,47 and misc low UI
-9b93c283 fix(RF): RF-58 Rician analytical, RF-60 array directivity
-79100e96 fix(RF): RF-54 Y2/AA2 X_L cancel handling
-88575c2e fix(RF): RF-45 boxed params, RF-46 scalings, RF-48 matched filter, RF-49 CFO
-c4f89ba9 fix(RF): RF-35 S1p export, RF-36 Gerber stale cache, RF-37 CAD rect export, RF-38 patch scaling
-1e2fdaea fix(RF): RF-22 Smith ladder, RF-23 slotted-line conj, RF-29 quarter-wave, RF-30 LNA preset
-697cb43c fix(RF): RF-15 TIMS 16QAM BER, RF-16 rotor micro-Doppler, RF-17/18 ESD+CISPR readouts
-9d774ce1 fix(RF): confirm and patch RF-01..RF-09, RF-12..RF-14 batch — waveguide, mu, VNA cal, Touchstone, CFAR, Hamming, AG2
-85c3b686 Create RF_Bug_Audit_Report.md
-e06a3e7d Revert "feat: raise DAC min to 512 for >290k stable — keep seamless continuity"
-0b9e4b62 feat: raise DAC min to 512 for >290k stable — keep seamless continuity
-25ab1024 feat: maximize internal DAC to 1 Msps — software side
-382d67a9 chore: tidy Auto TIME/DIV tag descriptions
-95d8b2cf fix: auto TIME/DIV direction — pull LEFT (compressed) per user: 100kS/s must be 2ms not 20ms
-4feb2a36 fix: cursor AB real-time slippage + jump-to-corner
-81626818 fix: coupling shows AC but chart DC + auto TIME/DIV still compressed
-36c4e21c audit: fix CH3 persistence + verify Auto/FullAuto & per-channel front-end
-a6d884db oscilloscope: auto TIME/DIV at Run (sweet-spot ~10k pts, 2k-50k healthy) + coupling default AC
-d905cfd9 feat: FFT Analyzer legend for 2/3-ch (spectrum top-left + waveform header) and fix Harmonic Comb 3-ch — comb was clearing CH2 (line2) and overwriting CH3 (line7) with plain trace after comb branch; now preserve comb lines when _displayMode==3 (3 needles CH1 orange / CH2 green vivid / CH3 vivid)
-ac425299 fix: CH3 spectrum erased by Hold — split ownership line 7 (CH3 vivid) vs line 8 (CH3 hold amber), UpdateActiveHold no longer clears 7 (was isTriple+displayMode dependent, now hold lines 3/6/8 only); NativeFftChart LineCount 8→9 drawOrder 8 bottom,7 top so CH3 live survives FIT/hold; confirms external debug report root cause
-e9ee7005 fix: FFT Analyzer FIT span missed CH2/CH3 — fit now covers max loudestHz across CH1+CH2+CH3 (was CH1-only 50Hz*1.25=62Hz clipping 90/170Hz vivid outside view, peak chips still drawn from Db arrays so looked like signal went low)
-7867bda0 fix: guarantee CH3 in triple Trace — distinct 90/170Hz fallback, force line7 in IsTripleLive Trace, log triple N, keep 50e75f5 green/vivid + drawOrder 7 on top
-32416c57 fix: triple CH3 missing — fallback synthesize CH2 100Hz/CH3 150Hz when _liveBlockCh3 null in IsTripleLive (single CH3 uses _liveBlock, triple uses _liveBlockCh3 which was empty), plus Δf hint for 100k/4096→24Hz (need 16k)
-d81430d0 fix: CS0103 ChannelCatalog missing using in OscilloscopeWindow.LiveFft — add Core.Channels
-eda2643d feat: scope mini-FFT triple — CH3 checkbox/metrics/preview (CH1·CH2·CH3), LiveFft 2→3 channels (buffers, loops, preview 5 modes), draw CH3 vivid on top
-50e75f52 fix: CH3 spectrum visible — CH2 cyan->green (3CE07A) distinct from CH3 vivid 00D4FF, NativeFftChart drawOrder CH3 on top (7 last) for triple
-875616b4 fix: restore CH3 chart — revert Bars+peak triple peak (lines 3/6) and mask clone extras to 882940c baseline (keeps wrap fix d78e89f), pragma-suppress placeholder warnings instead of invasive logic
-d78e89f2 fix: revert FftAnalyzer wrap layout — remove HorizontalScrollBarVisibility Auto from Options/Mask/Measurements ScrollViewers (R71 wrap regression)
-64c8a206 fix: warning cleanup — _syncingMarkers guard (S-13), wantCh2/3 dead locals, barPeak triple per-channel (F-62), mask Ch2/Ch3 mirror (F-52), LiveSpectralOp.Channel assignment (F-51)
-15078411 fix: CS0117 Quinn2->QuinnSecond + ScopeTapHub.LagSamplesTotal aggregate (F-43) — restores build for LiveSync/Analyzer
-bc70faee fix: CS1519 stray } at 2349 EditorTargetRawBlock — removes extra brace breaking class (c4edc90 regression) + braces balanced 902/902
-67fe447b fix: MC3000 duplicate ToolTip on SpectrogramWindow DepthCombo — merge into single attribute
-a1e736d6 fix: دور هشتم 50 تای بعدی — ممیزی + رفع F-215 ScrollViewer HScroll/E-72 WindowFunctions فارسی (audit8 2026-12-01) — P1→0 سومین دور متوالی
-fb4b2a96 fix: دور هفتم 50 تای بعدی — ممیزی + رفع E-61 FftEngine فارسی/S-61 width (audit7 2026-12-01) — P1→0
-:
-,62,64-84 and low UI readouts
-df0e9adb fix(RF): batch RF-11,20,31,32,39,47 and misc low UI
-9b93c283 fix(RF): RF-58 Rician analytical, RF-60 array directivity
-79100e96 fix(RF): RF-54 Y2/AA2 X_L cancel handling
-88575c2e fix(RF): RF-45 boxed params, RF-46 scalings, RF-48 matched filter, RF-49 CFO
-c4f89ba9 fix(RF): RF-35 S1p export, RF-36 Gerber stale cache, RF-37 CAD rect export, RF-38 patch scaling
-1e2fdaea fix(RF): RF-22 Smith ladder, RF-23 slotted-line conj, RF-29 quarter-wave, RF-30 LNA preset
-697cb43c fix(RF): RF-15 TIMS 16QAM BER, RF-16 rotor micro-Doppler, RF-17/18 ESD+CISPR readouts
-9d774ce1 fix(RF): confirm and patch RF-01..RF-09, RF-12..RF-14 batch — waveguide, mu, VNA cal, Touchstone, CFAR, Hamming, AG2
-85c3b686 Create RF_Bug_Audit_Report.md
-e06a3e7d Revert "feat: raise DAC min to 512 for >290k stable — keep seamless continuity"
-0b9e4b62 feat: raise DAC min to 512 for >290k stable — keep seamless continuity
-25ab1024 feat: maximize internal DAC to 1 Msps — software side
-382d67a9 chore: tidy Auto TIME/DIV tag descriptions
-95d8b2cf fix: auto TIME/DIV direction — pull LEFT (compressed) per user: 100kS/s must be 2ms not 20ms
-4feb2a36 fix: cursor AB real-time slippage + jump-to-corner
-81626818 fix: coupling shows AC but chart DC + auto TIME/DIV still compressed
-36c4e21c audit: fix CH3 persistence + verify Auto/FullAuto & per-channel front-end
-a6d884db oscilloscope: auto TIME/DIV at Run (sweet-spot ~10k pts, 2k-50k healthy) + coupling default AC
-d905cfd9 feat: FFT Analyzer legend for 2/3-ch (spectrum top-left + waveform header) and fix Harmonic Comb 3-ch — comb was clearing CH2 (line2) and overwriting CH3 (line7) with plain trace after comb branch; now preserve comb lines when _displayMode==3 (3 needles CH1 orange / CH2 green vivid / CH3 vivid)
-ac425299 fix: CH3 spectrum erased by Hold — split ownership line 7 (CH3 vivid) vs line 8 (CH3 hold amber), UpdateActiveHold no longer clears 7 (was isTriple+displayMode dependent, now hold lines 3/6/8 only); NativeFftChart LineCount 8→9 drawOrder 8 bottom,7 top so CH3 live survives FIT/hold; confirms external debug report root cause
-e9ee7005 fix: FFT Analyzer FIT span missed CH2/CH3 — fit now covers max loudestHz across CH1+CH2+CH3 (was CH1-only 50Hz*1.25=62Hz clipping 90/170Hz vivid outside view, peak chips still drawn from Db arrays so looked like signal went low)
-7867bda0 fix: guarantee CH3 in triple Trace — distinct 90/170Hz fallback, force line7 in IsTripleLive Trace, log triple N, keep 50e75f5 green/vivid + drawOrder 7 on top
-32416c57 fix: triple CH3 missing — fallback synthesize CH2 100Hz/CH3 150Hz when _liveBlockCh3 null in IsTripleLive (single CH3 uses _liveBlock, triple uses _liveBlockCh3 which was empty), plus Δf hint for 100k/4096→24Hz (need 16k)
-d81430d0 fix: CS0103 ChannelCatalog missing using in OscilloscopeWindow.LiveFft — add Core.Channels
-eda2643d feat: scope mini-FFT triple — CH3 checkbox/metrics/preview (CH1·CH2·CH3), LiveFft 2→3 channels (buffers, loops, preview 5 modes), draw CH3 vivid on top
-50e75f52 fix: CH3 spectrum visible — CH2 cyan->green (3CE07A) distinct from CH3 vivid 00D4FF, NativeFftChart drawOrder CH3 on top (7 last) for triple
-875616b4 fix: restore CH3 chart — revert Bars+peak triple peak (lines 3/6) and mask clone extras to 882940c baseline (keeps wrap fix d78e89f), pragma-suppress placeholder warnings instead of invasive logic
-d78e89f2 fix: revert FftAnalyzer wrap layout — remove HorizontalScrollBarVisibility Auto from Options/Mask/Measurements ScrollViewers (R71 wrap regression)
-64c8a206 fix: warning cleanup — _syncingMarkers guard (S-13), wantCh2/3 dead locals, barPeak triple per-channel (F-62), mask Ch2/Ch3 mirror (F-52), LiveSpectralOp.Channel assignment (F-51)
-15078411 fix: CS0117 Quinn2->QuinnSecond + ScopeTapHub.LagSamplesTotal aggregate (F-43) — restores build for LiveSync/Analyzer
-bc70faee fix: CS1519 stray } at 2349 EditorTargetRawBlock — removes extra brace breaking class (c4edc90 regression) + braces balanced 902/902
-67fe447b fix: MC3000 duplicate ToolTip on SpectrogramWindow DepthCombo — merge into single attribute
-a1e736d6 fix: دور هشتم 50 تای بعدی — ممیزی + رفع F-215 ScrollViewer HScroll/E-72 WindowFunctions فارسی (audit8 2026-12-01) — P1→0 سومین دور متوالی
-fb4b2a96 fix: دور هفتم 50 تای بعدی — ممیزی + رفع E-61 FftEngine فارسی/S-61 width (audit7 2026-12-01) — P1→0
-:
-,62,64-84 and low UI readouts
-df0e9adb fix(RF): batch RF-11,20,31,32,39,47 and misc low UI
-9b93c283 fix(RF): RF-58 Rician analytical, RF-60 array directivity
-79100e96 fix(RF): RF-54 Y2/AA2 X_L cancel handling
-88575c2e fix(RF): RF-45 boxed params, RF-46 scalings, RF-48 matched filter, RF-49 CFO
-c4f89ba9 fix(RF): RF-35 S1p export, RF-36 Gerber stale cache, RF-37 CAD rect export, RF-38 patch scaling
-1e2fdaea fix(RF): RF-22 Smith ladder, RF-23 slotted-line conj, RF-29 quarter-wave, RF-30 LNA preset
-697cb43c fix(RF): RF-15 TIMS 16QAM BER, RF-16 rotor micro-Doppler, RF-17/18 ESD+CISPR readouts
-9d774ce1 fix(RF): confirm and patch RF-01..RF-09, RF-12..RF-14 batch — waveguide, mu, VNA cal, Touchstone, CFAR, Hamming, AG2
-85c3b686 Create RF_Bug_Audit_Report.md
-e06a3e7d Revert "feat: raise DAC min to 512 for >290k stable — keep seamless continuity"
-0b9e4b62 feat: raise DAC min to 512 for >290k stable — keep seamless continuity
-25ab1024 feat: maximize internal DAC to 1 Msps — software side
-382d67a9 chore: tidy Auto TIME/DIV tag descriptions
-95d8b2cf fix: auto TIME/DIV direction — pull LEFT (compressed) per user: 100kS/s must be 2ms not 20ms
-4feb2a36 fix: cursor AB real-time slippage + jump-to-corner
-81626818 fix: coupling shows AC but chart DC + auto TIME/DIV still compressed
-36c4e21c audit: fix CH3 persistence + verify Auto/FullAuto & per-channel front-end
-a6d884db oscilloscope: auto TIME/DIV at Run (sweet-spot ~10k pts, 2k-50k healthy) + coupling default AC
-d905cfd9 feat: FFT Analyzer legend for 2/3-ch (spectrum top-left + waveform header) and fix Harmonic Comb 3-ch — comb was clearing CH2 (line2) and overwriting CH3 (line7) with plain trace after comb branch; now preserve comb lines when _displayMode==3 (3 needles CH1 orange / CH2 green vivid / CH3 vivid)
-ac425299 fix: CH3 spectrum erased by Hold — split ownership line 7 (CH3 vivid) vs line 8 (CH3 hold amber), UpdateActiveHold no longer clears 7 (was isTriple+displayMode dependent, now hold lines 3/6/8 only); NativeFftChart LineCount 8→9 drawOrder 8 bottom,7 top so CH3 live survives FIT/hold; confirms external debug report root cause
-e9ee7005 fix: FFT Analyzer FIT span missed CH2/CH3 — fit now covers max loudestHz across CH1+CH2+CH3 (was CH1-only 50Hz*1.25=62Hz clipping 90/170Hz vivid outside view, peak chips still drawn from Db arrays so looked like signal went low)
-7867bda0 fix: guarantee CH3 in triple Trace — distinct 90/170Hz fallback, force line7 in IsTripleLive Trace, log triple N, keep 50e75f5 green/vivid + drawOrder 7 on top
-32416c57 fix: triple CH3 missing — fallback synthesize CH2 100Hz/CH3 150Hz when _liveBlockCh3 null in IsTripleLive (single CH3 uses _liveBlock, triple uses _liveBlockCh3 which was empty), plus Δf hint for 100k/4096→24Hz (need 16k)
-d81430d0 fix: CS0103 ChannelCatalog missing using in OscilloscopeWindow.LiveFft — add Core.Channels
-eda2643d feat: scope mini-FFT triple — CH3 checkbox/metrics/preview (CH1·CH2·CH3), LiveFft 2→3 channels (buffers, loops, preview 5 modes), draw CH3 vivid on top
-50e75f52 fix: CH3 spectrum visible — CH2 cyan->green (3CE07A) distinct from CH3 vivid 00D4FF, NativeFftChart drawOrder CH3 on top (7 last) for triple
-875616b4 fix: restore CH3 chart — revert Bars+peak triple peak (lines 3/6) and mask clone extras to 882940c baseline (keeps wrap fix d78e89f), pragma-suppress placeholder warnings instead of invasive logic
-d78e89f2 fix: revert FftAnalyzer wrap layout — remove HorizontalScrollBarVisibility Auto from Options/Mask/Measurements ScrollViewers (R71 wrap regression)
-64c8a206 fix: warning cleanup — _syncingMarkers guard (S-13), wantCh2/3 dead locals, barPeak triple per-channel (F-62), mask Ch2/Ch3 mirror (F-52), LiveSpectralOp.Channel assignment (F-51)
-15078411 fix: CS0117 Quinn2->QuinnSecond + ScopeTapHub.LagSamplesTotal aggregate (F-43) — restores build for LiveSync/Analyzer
-bc70faee fix: CS1519 stray } at 2349 EditorTargetRawBlock — removes extra brace breaking class (c4edc90 regression) + braces balanced 902/902
-67fe447b fix: MC3000 duplicate ToolTip on SpectrogramWindow DepthCombo — merge into single attribute
-a1e736d6 fix: دور هشتم 50 تای بعدی — ممیزی + رفع F-215 ScrollViewer HScroll/E-72 WindowFunctions فارسی (audit8 2026-12-01) — P1→0 سومین دور متوالی
-fb4b2a96 fix: دور هفتم 50 تای بعدی — ممیزی + رفع E-61 FftEngine فارسی/S-61 width (audit7 2026-12-01) — P1→0
-:
-,62,64-84 and low UI readouts
-df0e9adb fix(RF): batch RF-11,20,31,32,39,47 and misc low UI
-9b93c283 fix(RF): RF-58 Rician analytical, RF-60 array directivity
-79100e96 fix(RF): RF-54 Y2/AA2 X_L cancel handling
-88575c2e fix(RF): RF-45 boxed params, RF-46 scalings, RF-48 matched filter, RF-49 CFO
-c4f89ba9 fix(RF): RF-35 S1p export, RF-36 Gerber stale cache, RF-37 CAD rect export, RF-38 patch scaling
-1e2fdaea fix(RF): RF-22 Smith ladder, RF-23 slotted-line conj, RF-29 quarter-wave, RF-30 LNA preset
-697cb43c fix(RF): RF-15 TIMS 16QAM BER, RF-16 rotor micro-Doppler, RF-17/18 ESD+CISPR readouts
-9d774ce1 fix(RF): confirm and patch RF-01..RF-09, RF-12..RF-14 batch — waveguide, mu, VNA cal, Touchstone, CFAR, Hamming, AG2
-85c3b686 Create RF_Bug_Audit_Report.md
-e06a3e7d Revert "feat: raise DAC min to 512 for >290k stable — keep seamless continuity"
-0b9e4b62 feat: raise DAC min to 512 for >290k stable — keep seamless continuity
-25ab1024 feat: maximize internal DAC to 1 Msps — software side
-382d67a9 chore: tidy Auto TIME/DIV tag descriptions
-95d8b2cf fix: auto TIME/DIV direction — pull LEFT (compressed) per user: 100kS/s must be 2ms not 20ms
-4feb2a36 fix: cursor AB real-time slippage + jump-to-corner
-81626818 fix: coupling shows AC but chart DC + auto TIME/DIV still compressed
-36c4e21c audit: fix CH3 persistence + verify Auto/FullAuto & per-channel front-end
-a6d884db oscilloscope: auto TIME/DIV at Run (sweet-spot ~10k pts, 2k-50k healthy) + coupling default AC
-d905cfd9 feat: FFT Analyzer legend for 2/3-ch (spectrum top-left + waveform header) and fix Harmonic Comb 3-ch — comb was clearing CH2 (line2) and overwriting CH3 (line7) with plain trace after comb branch; now preserve comb lines when _displayMode==3 (3 needles CH1 orange / CH2 green vivid / CH3 vivid)
-ac425299 fix: CH3 spectrum erased by Hold — split ownership line 7 (CH3 vivid) vs line 8 (CH3 hold amber), UpdateActiveHold no longer clears 7 (was isTriple+displayMode dependent, now hold lines 3/6/8 only); NativeFftChart LineCount 8→9 drawOrder 8 bottom,7 top so CH3 live survives FIT/hold; confirms external debug report root cause
-e9ee7005 fix: FFT Analyzer FIT span missed CH2/CH3 — fit now covers max loudestHz across CH1+CH2+CH3 (was CH1-only 50Hz*1.25=62Hz clipping 90/170Hz vivid outside view, peak chips still drawn from Db arrays so looked like signal went low)
-7867bda0 fix: guarantee CH3 in triple Trace — distinct 90/170Hz fallback, force line7 in IsTripleLive Trace, log triple N, keep 50e75f5 green/vivid + drawOrder 7 on top
-32416c57 fix: triple CH3 missing — fallback synthesize CH2 100Hz/CH3 150Hz when _liveBlockCh3 null in IsTripleLive (single CH3 uses _liveBlock, triple uses _liveBlockCh3 which was empty), plus Δf hint for 100k/4096→24Hz (need 16k)
-d81430d0 fix: CS0103 ChannelCatalog missing using in OscilloscopeWindow.LiveFft — add Core.Channels
-eda2643d feat: scope mini-FFT triple — CH3 checkbox/metrics/preview (CH1·CH2·CH3), LiveFft 2→3 channels (buffers, loops, preview 5 modes), draw CH3 vivid on top
-50e75f52 fix: CH3 spectrum visible — CH2 cyan->green (3CE07A) distinct from CH3 vivid 00D4FF, NativeFftChart drawOrder CH3 on top (7 last) for triple
-875616b4 fix: restore CH3 chart — revert Bars+peak triple peak (lines 3/6) and mask clone extras to 882940c baseline (keeps wrap fix d78e89f), pragma-suppress placeholder warnings instead of invasive logic
-d78e89f2 fix: revert FftAnalyzer wrap layout — remove HorizontalScrollBarVisibility Auto from Options/Mask/Measurements ScrollViewers (R71 wrap regression)
-64c8a206 fix: warning cleanup — _syncingMarkers guard (S-13), wantCh2/3 dead locals, barPeak triple per-channel (F-62), mask Ch2/Ch3 mirror (F-52), LiveSpectralOp.Channel assignment (F-51)
-15078411 fix: CS0117 Quinn2->QuinnSecond + ScopeTapHub.LagSamplesTotal aggregate (F-43) — restores build for LiveSync/Analyzer
-bc70faee fix: CS1519 stray } at 2349 EditorTargetRawBlock — removes extra brace breaking class (c4edc90 regression) + braces balanced 902/902
-67fe447b fix: MC3000 duplicate ToolTip on SpectrogramWindow DepthCombo — merge into single attribute
-a1e736d6 fix: دور هشتم 50 تای بعدی — ممیزی + رفع F-215 ScrollViewer HScroll/E-72 WindowFunctions فارسی (audit8 2026-12-01) — P1→0 سومین دور متوالی
-fb4b2a96 fix: دور هفتم 50 تای بعدی — ممیزی + رفع E-61 FftEngine فارسی/S-61 width (audit7 2026-12-01) — P1→0
-:
-,62,64-84 and low UI readouts
-df0e9adb fix(RF): batch RF-11,20,31,32,39,47 and misc low UI
-9b93c283 fix(RF): RF-58 Rician analytical, RF-60 array directivity
-79100e96 fix(RF): RF-54 Y2/AA2 X_L cancel handling
-88575c2e fix(RF): RF-45 boxed params, RF-46 scalings, RF-48 matched filter, RF-49 CFO
-c4f89ba9 fix(RF): RF-35 S1p export, RF-36 Gerber stale cache, RF-37 CAD rect export, RF-38 patch scaling
-1e2fdaea fix(RF): RF-22 Smith ladder, RF-23 slotted-line conj, RF-29 quarter-wave, RF-30 LNA preset
-697cb43c fix(RF): RF-15 TIMS 16QAM BER, RF-16 rotor micro-Doppler, RF-17/18 ESD+CISPR readouts
-9d774ce1 fix(RF): confirm and patch RF-01..RF-09, RF-12..RF-14 batch — waveguide, mu, VNA cal, Touchstone, CFAR, Hamming, AG2
-85c3b686 Create RF_Bug_Audit_Report.md
-e06a3e7d Revert "feat: raise DAC min to 512 for >290k stable — keep seamless continuity"
-0b9e4b62 feat: raise DAC min to 512 for >290k stable — keep seamless continuity
-25ab1024 feat: maximize internal DAC to 1 Msps — software side
-382d67a9 chore: tidy Auto TIME/DIV tag descriptions
-95d8b2cf fix: auto TIME/DIV direction — pull LEFT (compressed) per user: 100kS/s must be 2ms not 20ms
-4feb2a36 fix: cursor AB real-time slippage + jump-to-corner
-81626818 fix: coupling shows AC but chart DC + auto TIME/DIV still compressed
-36c4e21c audit: fix CH3 persistence + verify Auto/FullAuto & per-channel front-end
-a6d884db oscilloscope: auto TIME/DIV at Run (sweet-spot ~10k pts, 2k-50k healthy) + coupling default AC
-d905cfd9 feat: FFT Analyzer legend for 2/3-ch (spectrum top-left + waveform header) and fix Harmonic Comb 3-ch — comb was clearing CH2 (line2) and overwriting CH3 (line7) with plain trace after comb branch; now preserve comb lines when _displayMode==3 (3 needles CH1 orange / CH2 green vivid / CH3 vivid)
-ac425299 fix: CH3 spectrum erased by Hold — split ownership line 7 (CH3 vivid) vs line 8 (CH3 hold amber), UpdateActiveHold no longer clears 7 (was isTriple+displayMode dependent, now hold lines 3/6/8 only); NativeFftChart LineCount 8→9 drawOrder 8 bottom,7 top so CH3 live survives FIT/hold; confirms external debug report root cause
-e9ee7005 fix: FFT Analyzer FIT span missed CH2/CH3 — fit now covers max loudestHz across CH1+CH2+CH3 (was CH1-only 50Hz*1.25=62Hz clipping 90/170Hz vivid outside view, peak chips still drawn from Db arrays so looked like signal went low)
-7867bda0 fix: guarantee CH3 in triple Trace — distinct 90/170Hz fallback, force line7 in IsTripleLive Trace, log triple N, keep 50e75f5 green/vivid + drawOrder 7 on top
-32416c57 fix: triple CH3 missing — fallback synthesize CH2 100Hz/CH3 150Hz when _liveBlockCh3 null in IsTripleLive (single CH3 uses _liveBlock, triple uses _liveBlockCh3 which was empty), plus Δf hint for 100k/4096→24Hz (need 16k)
-d81430d0 fix: CS0103 ChannelCatalog missing using in OscilloscopeWindow.LiveFft — add Core.Channels
-eda2643d feat: scope mini-FFT triple — CH3 checkbox/metrics/preview (CH1·CH2·CH3), LiveFft 2→3 channels (buffers, loops, preview 5 modes), draw CH3 vivid on top
-50e75f52 fix: CH3 spectrum visible — CH2 cyan->green (3CE07A) distinct from CH3 vivid 00D4FF, NativeFftChart drawOrder CH3 on top (7 last) for triple
-875616b4 fix: restore CH3 chart — revert Bars+peak triple peak (lines 3/6) and mask clone extras to 882940c baseline (keeps wrap fix d78e89f), pragma-suppress placeholder warnings instead of invasive logic
-d78e89f2 fix: revert FftAnalyzer wrap layout — remove HorizontalScrollBarVisibility Auto from Options/Mask/Measurements ScrollViewers (R71 wrap regression)
-64c8a206 fix: warning cleanup — _syncingMarkers guard (S-13), wantCh2/3 dead locals, barPeak triple per-channel (F-62), mask Ch2/Ch3 mirror (F-52), LiveSpectralOp.Channel assignment (F-51)
-15078411 fix: CS0117 Quinn2->QuinnSecond + ScopeTapHub.LagSamplesTotal aggregate (F-43) — restores build for LiveSync/Analyzer
-bc70faee fix: CS1519 stray } at 2349 EditorTargetRawBlock — removes extra brace breaking class (c4edc90 regression) + braces balanced 902/902
-67fe447b fix: MC3000 duplicate ToolTip on SpectrogramWindow DepthCombo — merge into single attribute
-a1e736d6 fix: دور هشتم 50 تای بعدی — ممیزی + رفع F-215 ScrollViewer HScroll/E-72 WindowFunctions فارسی (audit8 2026-12-01) — P1→0 سومین دور متوالی
-fb4b2a96 fix: دور هفتم 50 تای بعدی — ممیزی + رفع E-61 FftEngine فارسی/S-61 width (audit7 2026-12-01) — P1→0
-:
-,62,64-84 and low UI readouts
-df0e9adb fix(RF): batch RF-11,20,31,32,39,47 and misc low UI
-9b93c283 fix(RF): RF-58 Rician analytical, RF-60 array directivity
-79100e96 fix(RF): RF-54 Y2/AA2 X_L cancel handling
-88575c2e fix(RF): RF-45 boxed params, RF-46 scalings, RF-48 matched filter, RF-49 CFO
-c4f89ba9 fix(RF): RF-35 S1p export, RF-36 Gerber stale cache, RF-37 CAD rect export, RF-38 patch scaling
-1e2fdaea fix(RF): RF-22 Smith ladder, RF-23 slotted-line conj, RF-29 quarter-wave, RF-30 LNA preset
-697cb43c fix(RF): RF-15 TIMS 16QAM BER, RF-16 rotor micro-Doppler, RF-17/18 ESD+CISPR readouts
-9d774ce1 fix(RF): confirm and patch RF-01..RF-09, RF-12..RF-14 batch — waveguide, mu, VNA cal, Touchstone, CFAR, Hamming, AG2
-85c3b686 Create RF_Bug_Audit_Report.md
-e06a3e7d Revert "feat: raise DAC min to 512 for >290k stable — keep seamless continuity"
-0b9e4b62 feat: raise DAC min to 512 for >290k stable — keep seamless continuity
-25ab1024 feat: maximize internal DAC to 1 Msps — software side
-382d67a9 chore: tidy Auto TIME/DIV tag descriptions
-95d8b2cf fix: auto TIME/DIV direction — pull LEFT (compressed) per user: 100kS/s must be 2ms not 20ms
-4feb2a36 fix: cursor AB real-time slippage + jump-to-corner
-81626818 fix: coupling shows AC but chart DC + auto TIME/DIV still compressed
-36c4e21c audit: fix CH3 persistence + verify Auto/FullAuto & per-channel front-end
-a6d884db oscilloscope: auto TIME/DIV at Run (sweet-spot ~10k pts, 2k-50k healthy) + coupling default AC
-d905cfd9 feat: FFT Analyzer legend for 2/3-ch (spectrum top-left + waveform header) and fix Harmonic Comb 3-ch — comb was clearing CH2 (line2) and overwriting CH3 (line7) with plain trace after comb branch; now preserve comb lines when _displayMode==3 (3 needles CH1 orange / CH2 green vivid / CH3 vivid)
-ac425299 fix: CH3 spectrum erased by Hold — split ownership line 7 (CH3 vivid) vs line 8 (CH3 hold amber), UpdateActiveHold no longer clears 7 (was isTriple+displayMode dependent, now hold lines 3/6/8 only); NativeFftChart LineCount 8→9 drawOrder 8 bottom,7 top so CH3 live survives FIT/hold; confirms external debug report root cause
-e9ee7005 fix: FFT Analyzer FIT span missed CH2/CH3 — fit now covers max loudestHz across CH1+CH2+CH3 (was CH1-only 50Hz*1.25=62Hz clipping 90/170Hz vivid outside view, peak chips still drawn from Db arrays so looked like signal went low)
-7867bda0 fix: guarantee CH3 in triple Trace — distinct 90/170Hz fallback, force line7 in IsTripleLive Trace, log triple N, keep 50e75f5 green/vivid + drawOrder 7 on top
-32416c57 fix: triple CH3 missing — fallback synthesize CH2 100Hz/CH3 150Hz when _liveBlockCh3 null in IsTripleLive (single CH3 uses _liveBlock, triple uses _liveBlockCh3 which was empty), plus Δf hint for 100k/4096→24Hz (need 16k)
-d81430d0 fix: CS0103 ChannelCatalog missing using in OscilloscopeWindow.LiveFft — add Core.Channels
-eda2643d feat: scope mini-FFT triple — CH3 checkbox/metrics/preview (CH1·CH2·CH3), LiveFft 2→3 channels (buffers, loops, preview 5 modes), draw CH3 vivid on top
-50e75f52 fix: CH3 spectrum visible — CH2 cyan->green (3CE07A) distinct from CH3 vivid 00D4FF, NativeFftChart drawOrder CH3 on top (7 last) for triple
-875616b4 fix: restore CH3 chart — revert Bars+peak triple peak (lines 3/6) and mask clone extras to 882940c baseline (keeps wrap fix d78e89f), pragma-suppress placeholder warnings instead of invasive logic
-d78e89f2 fix: revert FftAnalyzer wrap layout — remove HorizontalScrollBarVisibility Auto from Options/Mask/Measurements ScrollViewers (R71 wrap regression)
-64c8a206 fix: warning cleanup — _syncingMarkers guard (S-13), wantCh2/3 dead locals, barPeak triple per-channel (F-62), mask Ch2/Ch3 mirror (F-52), LiveSpectralOp.Channel assignment (F-51)
-15078411 fix: CS0117 Quinn2->QuinnSecond + ScopeTapHub.LagSamplesTotal aggregate (F-43) — restores build for LiveSync/Analyzer
-bc70faee fix: CS1519 stray } at 2349 EditorTargetRawBlock — removes extra brace breaking class (c4edc90 regression) + braces balanced 902/902
-67fe447b fix: MC3000 duplicate ToolTip on SpectrogramWindow DepthCombo — merge into single attribute
-a1e736d6 fix: دور هشتم 50 تای بعدی — ممیزی + رفع F-215 ScrollViewer HScroll/E-72 WindowFunctions فارسی (audit8 2026-12-01) — P1→0 سومین دور متوالی
-fb4b2a96 fix: دور هفتم 50 تای بعدی — ممیزی + رفع E-61 FftEngine فارسی/S-61 width (audit7 2026-12-01) — P1→0
-:
-,62,64-84 and low UI readouts
-df0e9adb fix(RF): batch RF-11,20,31,32,39,47 and misc low UI
-9b93c283 fix(RF): RF-58 Rician analytical, RF-60 array directivity
-79100e96 fix(RF): RF-54 Y2/AA2 X_L cancel handling
-88575c2e fix(RF): RF-45 boxed params, RF-46 scalings, RF-48 matched filter, RF-49 CFO
-c4f89ba9 fix(RF): RF-35 S1p export, RF-36 Gerber stale cache, RF-37 CAD rect export, RF-38 patch scaling
-1e2fdaea fix(RF): RF-22 Smith ladder, RF-23 slotted-line conj, RF-29 quarter-wave, RF-30 LNA preset
-697cb43c fix(RF): RF-15 TIMS 16QAM BER, RF-16 rotor micro-Doppler, RF-17/18 ESD+CISPR readouts
-9d774ce1 fix(RF): confirm and patch RF-01..RF-09, RF-12..RF-14 batch — waveguide, mu, VNA cal, Touchstone, CFAR, Hamming, AG2
-85c3b686 Create RF_Bug_Audit_Report.md
-e06a3e7d Revert "feat: raise DAC min to 512 for >290k stable — keep seamless continuity"
-0b9e4b62 feat: raise DAC min to 512 for >290k stable — keep seamless continuity
-25ab1024 feat: maximize internal DAC to 1 Msps — software side
-382d67a9 chore: tidy Auto TIME/DIV tag descriptions
-95d8b2cf fix: auto TIME/DIV direction — pull LEFT (compressed) per user: 100kS/s must be 2ms not 20ms
-4feb2a36 fix: cursor AB real-time slippage + jump-to-corner
-81626818 fix: coupling shows AC but chart DC + auto TIME/DIV still compressed
-36c4e21c audit: fix CH3 persistence + verify Auto/FullAuto & per-channel front-end
-a6d884db oscilloscope: auto TIME/DIV at Run (sweet-spot ~10k pts, 2k-50k healthy) + coupling default AC
-d905cfd9 feat: FFT Analyzer legend for 2/3-ch (spectrum top-left + waveform header) and fix Harmonic Comb 3-ch — comb was clearing CH2 (line2) and overwriting CH3 (line7) with plain trace after comb branch; now preserve comb lines when _displayMode==3 (3 needles CH1 orange / CH2 green vivid / CH3 vivid)
-ac425299 fix: CH3 spectrum erased by Hold — split ownership line 7 (CH3 vivid) vs line 8 (CH3 hold amber), UpdateActiveHold no longer clears 7 (was isTriple+displayMode dependent, now hold lines 3/6/8 only); NativeFftChart LineCount 8→9 drawOrder 8 bottom,7 top so CH3 live survives FIT/hold; confirms external debug report root cause
-e9ee7005 fix: FFT Analyzer FIT span missed CH2/CH3 — fit now covers max loudestHz across CH1+CH2+CH3 (was CH1-only 50Hz*1.25=62Hz clipping 90/170Hz vivid outside view, peak chips still drawn from Db arrays so looked like signal went low)
-7867bda0 fix: guarantee CH3 in triple Trace — distinct 90/170Hz fallback, force line7 in IsTripleLive Trace, log triple N, keep 50e75f5 green/vivid + drawOrder 7 on top
-32416c57 fix: triple CH3 missing — fallback synthesize CH2 100Hz/CH3 150Hz when _liveBlockCh3 null in IsTripleLive (single CH3 uses _liveBlock, triple uses _liveBlockCh3 which was empty), plus Δf hint for 100k/4096→24Hz (need 16k)
-d81430d0 fix: CS0103 ChannelCatalog missing using in OscilloscopeWindow.LiveFft — add Core.Channels
-eda2643d feat: scope mini-FFT triple — CH3 checkbox/metrics/preview (CH1·CH2·CH3), LiveFft 2→3 channels (buffers, loops, preview 5 modes), draw CH3 vivid on top
-50e75f52 fix: CH3 spectrum visible — CH2 cyan->green (3CE07A) distinct from CH3 vivid 00D4FF, NativeFftChart drawOrder CH3 on top (7 last) for triple
-875616b4 fix: restore CH3 chart — revert Bars+peak triple peak (lines 3/6) and mask clone extras to 882940c baseline (keeps wrap fix d78e89f), pragma-suppress placeholder warnings instead of invasive logic
-d78e89f2 fix: revert FftAnalyzer wrap layout — remove HorizontalScrollBarVisibility Auto from Options/Mask/Measurements ScrollViewers (R71 wrap regression)
-64c8a206 fix: warning cleanup — _syncingMarkers guard (S-13), wantCh2/3 dead locals, barPeak triple per-channel (F-62), mask Ch2/Ch3 mirror (F-52), LiveSpectralOp.Channel assignment (F-51)
-15078411 fix: CS0117 Quinn2->QuinnSecond + ScopeTapHub.LagSamplesTotal aggregate (F-43) — restores build for LiveSync/Analyzer
-bc70faee fix: CS1519 stray } at 2349 EditorTargetRawBlock — removes extra brace breaking class (c4edc90 regression) + braces balanced 902/902
-67fe447b fix: MC3000 duplicate ToolTip on SpectrogramWindow DepthCombo — merge into single attribute
-a1e736d6 fix: دور هشتم 50 تای بعدی — ممیزی + رفع F-215 ScrollViewer HScroll/E-72 WindowFunctions فارسی (audit8 2026-12-01) — P1→0 سومین دور متوالی
-fb4b2a96 fix: دور هفتم 50 تای بعدی — ممیزی + رفع E-61 FftEngine فارسی/S-61 width (audit7 2026-12-01) — P1→0
-:
-,62,64-84 and low UI readouts
-df0e9adb fix(RF): batch RF-11,20,31,32,39,47 and misc low UI
-9b93c283 fix(RF): RF-58 Rician analytical, RF-60 array directivity
-79100e96 fix(RF): RF-54 Y2/AA2 X_L cancel handling
-88575c2e fix(RF): RF-45 boxed params, RF-46 scalings, RF-48 matched filter, RF-49 CFO
-c4f89ba9 fix(RF): RF-35 S1p export, RF-36 Gerber stale cache, RF-37 CAD rect export, RF-38 patch scaling
-1e2fdaea fix(RF): RF-22 Smith ladder, RF-23 slotted-line conj, RF-29 quarter-wave, RF-30 LNA preset
-697cb43c fix(RF): RF-15 TIMS 16QAM BER, RF-16 rotor micro-Doppler, RF-17/18 ESD+CISPR readouts
-9d774ce1 fix(RF): confirm and patch RF-01..RF-09, RF-12..RF-14 batch — waveguide, mu, VNA cal, Touchstone, CFAR, Hamming, AG2
-85c3b686 Create RF_Bug_Audit_Report.md
-e06a3e7d Revert "feat: raise DAC min to 512 for >290k stable — keep seamless continuity"
-0b9e4b62 feat: raise DAC min to 512 for >290k stable — keep seamless continuity
-25ab1024 feat: maximize internal DAC to 1 Msps — software side
-382d67a9 chore: tidy Auto TIME/DIV tag descriptions
-95d8b2cf fix: auto TIME/DIV direction — pull LEFT (compressed) per user: 100kS/s must be 2ms not 20ms
-4feb2a36 fix: cursor AB real-time slippage + jump-to-corner
-81626818 fix: coupling shows AC but chart DC + auto TIME/DIV still compressed
-36c4e21c audit: fix CH3 persistence + verify Auto/FullAuto & per-channel front-end
-a6d884db oscilloscope: auto TIME/DIV at Run (sweet-spot ~10k pts, 2k-50k healthy) + coupling default AC
-d905cfd9 feat: FFT Analyzer legend for 2/3-ch (spectrum top-left + waveform header) and fix Harmonic Comb 3-ch — comb was clearing CH2 (line2) and overwriting CH3 (line7) with plain trace after comb branch; now preserve comb lines when _displayMode==3 (3 needles CH1 orange / CH2 green vivid / CH3 vivid)
-ac425299 fix: CH3 spectrum erased by Hold — split ownership line 7 (CH3 vivid) vs line 8 (CH3 hold amber), UpdateActiveHold no longer clears 7 (was isTriple+displayMode dependent, now hold lines 3/6/8 only); NativeFftChart LineCount 8→9 drawOrder 8 bottom,7 top so CH3 live survives FIT/hold; confirms external debug report root cause
-e9ee7005 fix: FFT Analyzer FIT span missed CH2/CH3 — fit now covers max loudestHz across CH1+CH2+CH3 (was CH1-only 50Hz*1.25=62Hz clipping 90/170Hz vivid outside view, peak chips still drawn from Db arrays so looked like signal went low)
-7867bda0 fix: guarantee CH3 in triple Trace — distinct 90/170Hz fallback, force line7 in IsTripleLive Trace, log triple N, keep 50e75f5 green/vivid + drawOrder 7 on top
-32416c57 fix: triple CH3 missing — fallback synthesize CH2 100Hz/CH3 150Hz when _liveBlockCh3 null in IsTripleLive (single CH3 uses _liveBlock, triple uses _liveBlockCh3 which was empty), plus Δf hint for 100k/4096→24Hz (need 16k)
-d81430d0 fix: CS0103 ChannelCatalog missing using in OscilloscopeWindow.LiveFft — add Core.Channels
-eda2643d feat: scope mini-FFT triple — CH3 checkbox/metrics/preview (CH1·CH2·CH3), LiveFft 2→3 channels (buffers, loops, preview 5 modes), draw CH3 vivid on top
-50e75f52 fix: CH3 spectrum visible — CH2 cyan->green (3CE07A) distinct from CH3 vivid 00D4FF, NativeFftChart drawOrder CH3 on top (7 last) for triple
-875616b4 fix: restore CH3 chart — revert Bars+peak triple peak (lines 3/6) and mask clone extras to 882940c baseline (keeps wrap fix d78e89f), pragma-suppress placeholder warnings instead of invasive logic
-d78e89f2 fix: revert FftAnalyzer wrap layout — remove HorizontalScrollBarVisibility Auto from Options/Mask/Measurements ScrollViewers (R71 wrap regression)
-64c8a206 fix: warning cleanup — _syncingMarkers guard (S-13), wantCh2/3 dead locals, barPeak triple per-channel (F-62), mask Ch2/Ch3 mirror (F-52), LiveSpectralOp.Channel assignment (F-51)
-15078411 fix: CS0117 Quinn2->QuinnSecond + ScopeTapHub.LagSamplesTotal aggregate (F-43) — restores build for LiveSync/Analyzer
-bc70faee fix: CS1519 stray } at 2349 EditorTargetRawBlock — removes extra brace breaking class (c4edc90 regression) + braces balanced 902/902
-67fe447b fix: MC3000 duplicate ToolTip on SpectrogramWindow DepthCombo — merge into single attribute
-a1e736d6 fix: دور هشتم 50 تای بعدی — ممیزی + رفع F-215 ScrollViewer HScroll/E-72 WindowFunctions فارسی (audit8 2026-12-01) — P1→0 سومین دور متوالی
-fb4b2a96 fix: دور هفتم 50 تای بعدی — ممیزی + رفع E-61 FftEngine فارسی/S-61 width (audit7 2026-12-01) — P1→0
-:
-,62,64-84 and low UI readouts
-df0e9adb fix(RF): batch RF-11,20,31,32,39,47 and misc low UI
-9b93c283 fix(RF): RF-58 Rician analytical, RF-60 array directivity
-79100e96 fix(RF): RF-54 Y2/AA2 X_L cancel handling
-88575c2e fix(RF): RF-45 boxed params, RF-46 scalings, RF-48 matched filter, RF-49 CFO
-c4f89ba9 fix(RF): RF-35 S1p export, RF-36 Gerber stale cache, RF-37 CAD rect export, RF-38 patch scaling
-1e2fdaea fix(RF): RF-22 Smith ladder, RF-23 slotted-line conj, RF-29 quarter-wave, RF-30 LNA preset
-697cb43c fix(RF): RF-15 TIMS 16QAM BER, RF-16 rotor micro-Doppler, RF-17/18 ESD+CISPR readouts
-9d774ce1 fix(RF): confirm and patch RF-01..RF-09, RF-12..RF-14 batch — waveguide, mu, VNA cal, Touchstone, CFAR, Hamming, AG2
-85c3b686 Create RF_Bug_Audit_Report.md
-e06a3e7d Revert "feat: raise DAC min to 512 for >290k stable — keep seamless continuity"
-0b9e4b62 feat: raise DAC min to 512 for >290k stable — keep seamless continuity
-25ab1024 feat: maximize internal DAC to 1 Msps — software side
-382d67a9 chore: tidy Auto TIME/DIV tag descriptions
-95d8b2cf fix: auto TIME/DIV direction — pull LEFT (compressed) per user: 100kS/s must be 2ms not 20ms
-4feb2a36 fix: cursor AB real-time slippage + jump-to-corner
-81626818 fix: coupling shows AC but chart DC + auto TIME/DIV still compressed
-36c4e21c audit: fix CH3 persistence + verify Auto/FullAuto & per-channel front-end
-a6d884db oscilloscope: auto TIME/DIV at Run (sweet-spot ~10k pts, 2k-50k healthy) + coupling default AC
-d905cfd9 feat: FFT Analyzer legend for 2/3-ch (spectrum top-left + waveform header) and fix Harmonic Comb 3-ch — comb was clearing CH2 (line2) and overwriting CH3 (line7) with plain trace after comb branch; now preserve comb lines when _displayMode==3 (3 needles CH1 orange / CH2 green vivid / CH3 vivid)
-ac425299 fix: CH3 spectrum erased by Hold — split ownership line 7 (CH3 vivid) vs line 8 (CH3 hold amber), UpdateActiveHold no longer clears 7 (was isTriple+displayMode dependent, now hold lines 3/6/8 only); NativeFftChart LineCount 8→9 drawOrder 8 bottom,7 top so CH3 live survives FIT/hold; confirms external debug report root cause
-e9ee7005 fix: FFT Analyzer FIT span missed CH2/CH3 — fit now covers max loudestHz across CH1+CH2+CH3 (was CH1-only 50Hz*1.25=62Hz clipping 90/170Hz vivid outside view, peak chips still drawn from Db arrays so looked like signal went low)
-7867bda0 fix: guarantee CH3 in triple Trace — distinct 90/170Hz fallback, force line7 in IsTripleLive Trace, log triple N, keep 50e75f5 green/vivid + drawOrder 7 on top
-32416c57 fix: triple CH3 missing — fallback synthesize CH2 100Hz/CH3 150Hz when _liveBlockCh3 null in IsTripleLive (single CH3 uses _liveBlock, triple uses _liveBlockCh3 which was empty), plus Δf hint for 100k/4096→24Hz (need 16k)
-d81430d0 fix: CS0103 ChannelCatalog missing using in OscilloscopeWindow.LiveFft — add Core.Channels
-eda2643d feat: scope mini-FFT triple — CH3 checkbox/metrics/preview (CH1·CH2·CH3), LiveFft 2→3 channels (buffers, loops, preview 5 modes), draw CH3 vivid on top
-50e75f52 fix: CH3 spectrum visible — CH2 cyan->green (3CE07A) distinct from CH3 vivid 00D4FF, NativeFftChart drawOrder CH3 on top (7 last) for triple
-875616b4 fix: restore CH3 chart — revert Bars+peak triple peak (lines 3/6) and mask clone extras to 882940c baseline (keeps wrap fix d78e89f), pragma-suppress placeholder warnings instead of invasive logic
-d78e89f2 fix: revert FftAnalyzer wrap layout — remove HorizontalScrollBarVisibility Auto from Options/Mask/Measurements ScrollViewers (R71 wrap regression)
-64c8a206 fix: warning cleanup — _syncingMarkers guard (S-13), wantCh2/3 dead locals, barPeak triple per-channel (F-62), mask Ch2/Ch3 mirror (F-52), LiveSpectralOp.Channel assignment (F-51)
-15078411 fix: CS0117 Quinn2->QuinnSecond + ScopeTapHub.LagSamplesTotal aggregate (F-43) — restores build for LiveSync/Analyzer
-bc70faee fix: CS1519 stray } at 2349 EditorTargetRawBlock — removes extra brace breaking class (c4edc90 regression) + braces balanced 902/902
-67fe447b fix: MC3000 duplicate ToolTip on SpectrogramWindow DepthCombo — merge into single attribute
-a1e736d6 fix: دور هشتم 50 تای بعدی — ممیزی + رفع F-215 ScrollViewer HScroll/E-72 WindowFunctions فارسی (audit8 2026-12-01) — P1→0 سومین دور متوالی
-fb4b2a96 fix: دور هفتم 50 تای بعدی — ممیزی + رفع E-61 FftEngine فارسی/S-61 width (audit7 2026-12-01) — P1→0
-:
-,62,64-84 and low UI readouts
-df0e9adb fix(RF): batch RF-11,20,31,32,39,47 and misc low UI
-9b93c283 fix(RF): RF-58 Rician analytical, RF-60 array directivity
-79100e96 fix(RF): RF-54 Y2/AA2 X_L cancel handling
-88575c2e fix(RF): RF-45 boxed params, RF-46 scalings, RF-48 matched filter, RF-49 CFO
-c4f89ba9 fix(RF): RF-35 S1p export, RF-36 Gerber stale cache, RF-37 CAD rect export, RF-38 patch scaling
-1e2fdaea fix(RF): RF-22 Smith ladder, RF-23 slotted-line conj, RF-29 quarter-wave, RF-30 LNA preset
-697cb43c fix(RF): RF-15 TIMS 16QAM BER, RF-16 rotor micro-Doppler, RF-17/18 ESD+CISPR readouts
-9d774ce1 fix(RF): confirm and patch RF-01..RF-09, RF-12..RF-14 batch — waveguide, mu, VNA cal, Touchstone, CFAR, Hamming, AG2
-85c3b686 Create RF_Bug_Audit_Report.md
-e06a3e7d Revert "feat: raise DAC min to 512 for >290k stable — keep seamless continuity"
-0b9e4b62 feat: raise DAC min to 512 for >290k stable — keep seamless continuity
-25ab1024 feat: maximize internal DAC to 1 Msps — software side
-382d67a9 chore: tidy Auto TIME/DIV tag descriptions
-95d8b2cf fix: auto TIME/DIV direction — pull LEFT (compressed) per user: 100kS/s must be 2ms not 20ms
-4feb2a36 fix: cursor AB real-time slippage + jump-to-corner
-81626818 fix: coupling shows AC but chart DC + auto TIME/DIV still compressed
-36c4e21c audit: fix CH3 persistence + verify Auto/FullAuto & per-channel front-end
-a6d884db oscilloscope: auto TIME/DIV at Run (sweet-spot ~10k pts, 2k-50k healthy) + coupling default AC
-d905cfd9 feat: FFT Analyzer legend for 2/3-ch (spectrum top-left + waveform header) and fix Harmonic Comb 3-ch — comb was clearing CH2 (line2) and overwriting CH3 (line7) with plain trace after comb branch; now preserve comb lines when _displayMode==3 (3 needles CH1 orange / CH2 green vivid / CH3 vivid)
-ac425299 fix: CH3 spectrum erased by Hold — split ownership line 7 (CH3 vivid) vs line 8 (CH3 hold amber), UpdateActiveHold no longer clears 7 (was isTriple+displayMode dependent, now hold lines 3/6/8 only); NativeFftChart LineCount 8→9 drawOrder 8 bottom,7 top so CH3 live survives FIT/hold; confirms external debug report root cause
-e9ee7005 fix: FFT Analyzer FIT span missed CH2/CH3 — fit now covers max loudestHz across CH1+CH2+CH3 (was CH1-only 50Hz*1.25=62Hz clipping 90/170Hz vivid outside view, peak chips still drawn from Db arrays so looked like signal went low)
-7867bda0 fix: guarantee CH3 in triple Trace — distinct 90/170Hz fallback, force line7 in IsTripleLive Trace, log triple N, keep 50e75f5 green/vivid + drawOrder 7 on top
-32416c57 fix: triple CH3 missing — fallback synthesize CH2 100Hz/CH3 150Hz when _liveBlockCh3 null in IsTripleLive (single CH3 uses _liveBlock, triple uses _liveBlockCh3 which was empty), plus Δf hint for 100k/4096→24Hz (need 16k)
-d81430d0 fix: CS0103 ChannelCatalog missing using in OscilloscopeWindow.LiveFft — add Core.Channels
-eda2643d feat: scope mini-FFT triple — CH3 checkbox/metrics/preview (CH1·CH2·CH3), LiveFft 2→3 channels (buffers, loops, preview 5 modes), draw CH3 vivid on top
-50e75f52 fix: CH3 spectrum visible — CH2 cyan->green (3CE07A) distinct from CH3 vivid 00D4FF, NativeFftChart drawOrder CH3 on top (7 last) for triple
-875616b4 fix: restore CH3 chart — revert Bars+peak triple peak (lines 3/6) and mask clone extras to 882940c baseline (keeps wrap fix d78e89f), pragma-suppress placeholder warnings instead of invasive logic
-d78e89f2 fix: revert FftAnalyzer wrap layout — remove HorizontalScrollBarVisibility Auto from Options/Mask/Measurements ScrollViewers (R71 wrap regression)
-64c8a206 fix: warning cleanup — _syncingMarkers guard (S-13), wantCh2/3 dead locals, barPeak triple per-channel (F-62), mask Ch2/Ch3 mirror (F-52), LiveSpectralOp.Channel assignment (F-51)
-15078411 fix: CS0117 Quinn2->QuinnSecond + ScopeTapHub.LagSamplesTotal aggregate (F-43) — restores build for LiveSync/Analyzer
-bc70faee fix: CS1519 stray } at 2349 EditorTargetRawBlock — removes extra brace breaking class (c4edc90 regression) + braces balanced 902/902
-67fe447b fix: MC3000 duplicate ToolTip on SpectrogramWindow DepthCombo — merge into single attribute
-a1e736d6 fix: دور هشتم 50 تای بعدی — ممیزی + رفع F-215 ScrollViewer HScroll/E-72 WindowFunctions فارسی (audit8 2026-12-01) — P1→0 سومین دور متوالی
-fb4b2a96 fix: دور هفتم 50 تای بعدی — ممیزی + رفع E-61 FftEngine فارسی/S-61 width (audit7 2026-12-01) — P1→0
-,62,64-84 and low UI readouts
-df0e9adb fix(RF): batch RF-11,20,31,32,39,47 and misc low UI
-9b93c283 fix(RF): RF-58 Rician analytical, RF-60 array directivity
-79100e96 fix(RF): RF-54 Y2/AA2 X_L cancel handling
-88575c2e fix(RF): RF-45 boxed params, RF-46 scalings, RF-48 matched filter, RF-49 CFO
-c4f89ba9 fix(RF): RF-35 S1p export, RF-36 Gerber stale cache, RF-37 CAD rect export, RF-38 patch scaling
-1e2fdaea fix(RF): RF-22 Smith ladder, RF-23 slotted-line conj, RF-29 quarter-wave, RF-30 LNA preset
-697cb43c fix(RF): RF-15 TIMS 16QAM BER, RF-16 rotor micro-Doppler, RF-17/18 ESD+CISPR readouts
-9d774ce1 fix(RF): confirm and patch RF-01..RF-09, RF-12..RF-14 batch — waveguide, mu, VNA cal, Touchstone, CFAR, Hamming, AG2
-85c3b686 Create RF_Bug_Audit_Report.md
-e06a3e7d Revert "feat: raise DAC min to 512 for >290k stable — keep seamless continuity"
-0b9e4b62 feat: raise DAC min to 512 for >290k stable — keep seamless continuity
-25ab1024 feat: maximize internal DAC to 1 Msps — software side
-382d67a9 chore: tidy Auto TIME/DIV tag descriptions
-95d8b2cf fix: auto TIME/DIV direction — pull LEFT (compressed) per user: 100kS/s must be 2ms not 20ms
-4feb2a36 fix: cursor AB real-time slippage + jump-to-corner
-81626818 fix: coupling shows AC but chart DC + auto TIME/DIV still compressed
-36c4e21c audit: fix CH3 persistence + verify Auto/FullAuto & per-channel front-end
-a6d884db oscilloscope: auto TIME/DIV at Run (sweet-spot ~10k pts, 2k-50k healthy) + coupling default AC
-d905cfd9 feat: FFT Analyzer legend for 2/3-ch (spectrum top-left + waveform header) and fix Harmonic Comb 3-ch — comb was clearing CH2 (line2) and overwriting CH3 (line7) with plain trace after comb branch; now preserve comb lines when _displayMode==3 (3 needles CH1 orange / CH2 green vivid / CH3 vivid)
-ac425299 fix: CH3 spectrum erased by Hold — split ownership line 7 (CH3 vivid) vs line 8 (CH3 hold amber), UpdateActiveHold no longer clears 7 (was isTriple+displayMode dependent, now hold lines 3/6/8 only); NativeFftChart LineCount 8→9 drawOrder 8 bottom,7 top so CH3 live survives FIT/hold; confirms external debug report root cause
-e9ee7005 fix: FFT Analyzer FIT span missed CH2/CH3 — fit now covers max loudestHz across CH1+CH2+CH3 (was CH1-only 50Hz*1.25=62Hz clipping 90/170Hz vivid outside view, peak chips still drawn from Db arrays so looked like signal went low)
-7867bda0 fix: guarantee CH3 in triple Trace — distinct 90/170Hz fallback, force line7 in IsTripleLive Trace, log triple N, keep 50e75f5 green/vivid + drawOrder 7 on top
-32416c57 fix: triple CH3 missing — fallback synthesize CH2 100Hz/CH3 150Hz when _liveBlockCh3 null in IsTripleLive (single CH3 uses _liveBlock, triple uses _liveBlockCh3 which was empty), plus Δf hint for 100k/4096→24Hz (need 16k)
-d81430d0 fix: CS0103 ChannelCatalog missing using in OscilloscopeWindow.LiveFft — add Core.Channels
-eda2643d feat: scope mini-FFT triple — CH3 checkbox/metrics/preview (CH1·CH2·CH3), LiveFft 2→3 channels (buffers, loops, preview 5 modes), draw CH3 vivid on top
-50e75f52 fix: CH3 spectrum visible — CH2 cyan->green (3CE07A) distinct from CH3 vivid 00D4FF, NativeFftChart drawOrder CH3 on top (7 last) for triple
-875616b4 fix: restore CH3 chart — revert Bars+peak triple peak (lines 3/6) and mask clone extras to 882940c baseline (keeps wrap fix d78e89f), pragma-suppress placeholder warnings instead of invasive logic
-d78e89f2 fix: revert FftAnalyzer wrap layout — remove HorizontalScrollBarVisibility Auto from Options/Mask/Measurements ScrollViewers (R71 wrap regression)
-64c8a206 fix: warning cleanup — _syncingMarkers guard (S-13), wantCh2/3 dead locals, barPeak triple per-channel (F-62), mask Ch2/Ch3 mirror (F-52), LiveSpectralOp.Channel assignment (F-51)
-15078411 fix: CS0117 Quinn2->QuinnSecond + ScopeTapHub.LagSamplesTotal aggregate (F-43) — restores build for LiveSync/Analyzer
-bc70faee fix: CS1519 stray } at 2349 EditorTargetRawBlock — removes extra brace breaking class (c4edc90 regression) + braces balanced 902/902
-67fe447b fix: MC3000 duplicate ToolTip on SpectrogramWindow DepthCombo — merge into single attribute
-a1e736d6 fix: دور هشتم 50 تای بعدی — ممیزی + رفع F-215 ScrollViewer HScroll/E-72 WindowFunctions فارسی (audit8 2026-12-01) — P1→0 سومین دور متوالی
-fb4b2a96 fix: دور هفتم 50 تای بعدی — ممیزی + رفع E-61 FftEngine فارسی/S-61 width (audit7 2026-12-01) — P1→0
-,62,64-84 and low UI readouts
-df0e9adb fix(RF): batch RF-11,20,31,32,39,47 and misc low UI
-9b93c283 fix(RF): RF-58 Rician analytical, RF-60 array directivity
-79100e96 fix(RF): RF-54 Y2/AA2 X_L cancel handling
-88575c2e fix(RF): RF-45 boxed params, RF-46 scalings, RF-48 matched filter, RF-49 CFO
-c4f89ba9 fix(RF): RF-35 S1p export, RF-36 Gerber stale cache, RF-37 CAD rect export, RF-38 patch scaling
-1e2fdaea fix(RF): RF-22 Smith ladder, RF-23 slotted-line conj, RF-29 quarter-wave, RF-30 LNA preset
-697cb43c fix(RF): RF-15 TIMS 16QAM BER, RF-16 rotor micro-Doppler, RF-17/18 ESD+CISPR readouts
-9d774ce1 fix(RF): confirm and patch RF-01..RF-09, RF-12..RF-14 batch — waveguide, mu, VNA cal, Touchstone, CFAR, Hamming, AG2
-85c3b686 Create RF_Bug_Audit_Report.md
-e06a3e7d Revert "feat: raise DAC min to 512 for >290k stable — keep seamless continuity"
-0b9e4b62 feat: raise DAC min to 512 for >290k stable — keep seamless continuity
-25ab1024 feat: maximize internal DAC to 1 Msps — software side
-382d67a9 chore: tidy Auto TIME/DIV tag descriptions
-95d8b2cf fix: auto TIME/DIV direction — pull LEFT (compressed) per user: 100kS/s must be 2ms not 20ms
-4feb2a36 fix: cursor AB real-time slippage + jump-to-corner
-81626818 fix: coupling shows AC but chart DC + auto TIME/DIV still compressed
-36c4e21c audit: fix CH3 persistence + verify Auto/FullAuto & per-channel front-end
-a6d884db oscilloscope: auto TIME/DIV at Run (sweet-spot ~10k pts, 2k-50k healthy) + coupling default AC
-d905cfd9 feat: FFT Analyzer legend for 2/3-ch (spectrum top-left + waveform header) and fix Harmonic Comb 3-ch — comb was clearing CH2 (line2) and overwriting CH3 (line7) with plain trace after comb branch; now preserve comb lines when _displayMode==3 (3 needles CH1 orange / CH2 green vivid / CH3 vivid)
-ac425299 fix: CH3 spectrum erased by Hold — split ownership line 7 (CH3 vivid) vs line 8 (CH3 hold amber), UpdateActiveHold no longer clears 7 (was isTriple+displayMode dependent, now hold lines 3/6/8 only); NativeFftChart LineCount 8→9 drawOrder 8 bottom,7 top so CH3 live survives FIT/hold; confirms external debug report root cause
-e9ee7005 fix: FFT Analyzer FIT span missed CH2/CH3 — fit now covers max loudestHz across CH1+CH2+CH3 (was CH1-only 50Hz*1.25=62Hz clipping 90/170Hz vivid outside view, peak chips still drawn from Db arrays so looked like signal went low)
-7867bda0 fix: guarantee CH3 in triple Trace — distinct 90/170Hz fallback, force line7 in IsTripleLive Trace, log triple N, keep 50e75f5 green/vivid + drawOrder 7 on top
-32416c57 fix: triple CH3 missing — fallback synthesize CH2 100Hz/CH3 150Hz when _liveBlockCh3 null in IsTripleLive (single CH3 uses _liveBlock, triple uses _liveBlockCh3 which was empty), plus Δf hint for 100k/4096→24Hz (need 16k)
-d81430d0 fix: CS0103 ChannelCatalog missing using in OscilloscopeWindow.LiveFft — add Core.Channels
-eda2643d feat: scope mini-FFT triple — CH3 checkbox/metrics/preview (CH1·CH2·CH3), LiveFft 2→3 channels (buffers, loops, preview 5 modes), draw CH3 vivid on top
-50e75f52 fix: CH3 spectrum visible — CH2 cyan->green (3CE07A) distinct from CH3 vivid 00D4FF, NativeFftChart drawOrder CH3 on top (7 last) for triple
-875616b4 fix: restore CH3 chart — revert Bars+peak triple peak (lines 3/6) and mask clone extras to 882940c baseline (keeps wrap fix d78e89f), pragma-suppress placeholder warnings instead of invasive logic
-d78e89f2 fix: revert FftAnalyzer wrap layout — remove HorizontalScrollBarVisibility Auto from Options/Mask/Measurements ScrollViewers (R71 wrap regression)
-64c8a206 fix: warning cleanup — _syncingMarkers guard (S-13), wantCh2/3 dead locals, barPeak triple per-channel (F-62), mask Ch2/Ch3 mirror (F-52), LiveSpectralOp.Channel assignment (F-51)
-15078411 fix: CS0117 Quinn2->QuinnSecond + ScopeTapHub.LagSamplesTotal aggregate (F-43) — restores build for LiveSync/Analyzer
-bc70faee fix: CS1519 stray } at 2349 EditorTargetRawBlock — removes extra brace breaking class (c4edc90 regression) + braces balanced 902/902
-67fe447b fix: MC3000 duplicate ToolTip on SpectrogramWindow DepthCombo — merge into single attribute
-a1e736d6 fix: دور هشتم 50 تای بعدی — ممیزی + رفع F-215 ScrollViewer HScroll/E-72 WindowFunctions فارسی (audit8 2026-12-01) — P1→0 سومین دور متوالی
-fb4b2a96 fix: دور هفتم 50 تای بعدی — ممیزی + رفع E-61 FftEngine فارسی/S-61 width (audit7 2026-12-01) — P1→0
-log file
+16:35:36.897 [WARN ] UI freeze ended — unresponsive for 11210 ms.
+16:35:48.558 [INFO ] Auto TIME/DIV at Run: fs 3.00 M · 200 µs/div (6000 pts) → 100 µs/div (3000 pts) [auto-timediv]
+16:35:48.656 [INFO ] Experimental planar-backed live subscribed before START; compatibility consumers use calibrated store copies.
+16:35:48.659 [INFO ] Deep record — off (not selected); no deep history file for this run.
+16:35:48.763 [INFO ] Stream pump — engaged: 2 channel(s), staging 5859k samples/ch (rate-sized for the 2 s live window, where capacity permits).
+16:35:48.765 [INFO ] Run start (rolling): 2 ch · dial 3.00 M · grid 3.00 M adc=8b/1.5c/RAW wire=LEGACY · win 1 ms · mirror 1.00 MS/ch · fifo 8.39 Mpts fixed · budget 144000/tick
+16:35:48.775 [INFO ] Run front-end: CH1 FE=applied · AC · 1X · unit=V · Calibrated (SiliconVrefInt, Vref=3.3014 V, ADC trims=0, DAC trims=0)
+16:35:48.777 [INFO ] Run front-end: CH2 FE=applied · AC · 1X · unit=V · Calibrated (SiliconVrefInt, Vref=3.3014 V, ADC trims=0, DAC trims=0)
+16:35:48.855 [INFO ] render fence: BEGIN — the first render at the new window (1.1253 ms); the DONE line names survival
+16:35:48.883 [INFO ] render fence: DONE — fold + append + axis pin survived (window 1.1253 ms, x [0 .. 0.001]
+16:35:49.938 [INFO ] census build=R282.682 clk=0.0001ms t=1s cint=1.11s cfg=2ch/3000k/1ms mode=roll adc=8b/1.5c/RAW wire=LEGACY fps=21 fmax=107ms g50=23/g95=99/g99=107ms gN=5 fgap=107ms upd=34 rnd=23 pin=19 rwr=34 dmax=14.5ms tick=0.7ms tmax=42.9ms dms=9.2/40.5ms tp=1.6/7.6/0.0/0.0ms rmax=0.0ms smax=0.0ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=2.38M/2.38MS/s cap=8938kS/s meas=2.02V/-0.003/0.706/100000Hz/50.030%,2.02V/0.004/0.708/100000Hz/14.109% lock=0 S wlock=5.7 kS adv=0.0ms xdrift=0ms xs=0ms sm=11 utk=0ms tf=0 pmax=0.0ms srs=0ms kmax=0.0ms xq=-16..0ms xw=1ms box=0.5 etk=43ms duty=0.56 buf=24.6 k lag=0.0s heal=0 tk=61 dsec=1.00s yld=0 boxs=56 xe=0/0ms xdraw=36/36ms cov=100/100% ep=7/7 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=0dg/0 B/s ovf=1 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=3.0 k/ch mir=100% gen0=19/s gen1=3/s gen2=0/s mem=291/177MB
+16:35:49.951 [INFO ] channels ch1 t=2791172 p=2708690 h=1000000 e=26 x=0.929848 ch2 t=2785449 p=2708690 h=1000000 e=25 x=0.927940 | tapSpread=1.908ms drawSpread=1.908ms verdict=WIRE/DRAIN arm=full held=1000000/1000000 build=R282.682
+16:35:50.954 [INFO ] stall rejoin CH1 pull=4900050 tap=5798880 wireMin=5798880 (back on the glass)
+16:35:50.956 [INFO ] stall rejoin CH2 pull=4900050 tap=5798880 wireMin=5798880 (back on the glass)
+16:35:50.961 [INFO ] census build=R282.682 clk=0.0001ms t=2s cint=1.04s cfg=2ch/3000k/1ms mode=roll adc=8b/1.5c/RAW wire=LEGACY fps=19 fmax=94ms g50=61/g95=94/g99=94ms gN=11 fgap=107ms upd=34 rnd=17 pin=17 rwr=34 dmax=3.0ms tick=0.2ms tmax=9.0ms dms=5.5/9.0ms tp=0.7/4.8/0.0/0.0ms rmax=31.9ms smax=42.1ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=2.17M/2.17MS/s cap=9106kS/s meas=2.01V/-0.000/0.706/100000Hz/50.469%,2.04V/-0.000/0.708/100000Hz/49.966% lock=0 S wlock=0 S adv=0.1ms xdrift=0ms xs=0ms sm=11 utk=33ms tf=39 pmax=44.5ms srs=16ms xsa=0ms kmax=0.0ms xq=-17..0ms xw=1ms box=0.5 etk=18ms duty=0.35 buf=18.4 k lag=0.0s heal=2 stall=0/2 tk=63 dsec=1.01s yld=1 boxs=11 xe=0/0ms xdraw=11/11ms cov=100/100% ep=175/175 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=3151dg/4.40 MB/s ovf=1 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=3.0 k/ch mir=100% gen0=20/s gen1=0/s gen2=0/s mem=291/177MB
+16:35:50.963 [INFO ] channels ch1 t=5798880 p=4900050 h=1000000 e=175 x=1.932417 ch2 t=5798880 p=4900050 h=1000000 e=175 x=1.932417 | tapSpread=0.000ms drawSpread=0.000ms verdict=aligned arm=full held=1000000/1000000 build=R282.682
+16:35:51.891 [WARN ] UI freeze detected — no UI heartbeat for 519 ms. trail: frame@54054ms -> frame-end@54054ms -> ui-tick@54060ms -> ui-tick-end@54060ms -> frame@54061ms -> frame-end@54061ms -> frame@54226ms -> frame-end@54228ms
+16:35:52.369 [INFO ] census build=R282.682 clk=0.0001ms t=4s cint=1.41s cfg=2ch/3000k/1ms mode=roll adc=8b/1.5c/RAW wire=LEGACY fps=8 fmax=724ms g50=77/g95=724/g99=724ms gN=9 fgap=724ms upd=18 rnd=10 pin=9 rwr=18 dmax=4.1ms tick=0.1ms tmax=8.9ms dms=5.3/8.9ms tp=0.7/4.7/0.0/0.0ms rmax=0.2ms smax=0.1ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=2.14M/2.14MS/s cap=9068kS/s meas=2.00V/-0.001/0.706/100000Hz/50.269%,2.02V/-0.001/0.708/100000Hz/49.780% lock=0 S wlock=0 S adv=0.1ms xdrift=0ms xs=0ms sm=11 utk=0ms tf=21 pmax=2.0ms srs=0ms kmax=0.0ms xq=0..0ms xw=1ms box=0.5 etk=17ms duty=0.33 buf=16.4 k lag=0.0s heal=0 tk=63 dsec=1.01s yld=4 boxs=11 xe=0/0ms xdraw=11/11ms cov=100/100% ep=175/175 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=3151dg/4.40 MB/s ovf=1 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=3.0 k/ch mir=100% gen0=18/s gen1=0/s gen2=0/s mem=290/181MB
+16:35:52.370 [INFO ] channels ch1 t=10026978 p=7922898 h=1000000 e=175 x=3.341782 ch2 t=10026978 p=7922898 h=1000000 e=175 x=3.341782 | tapSpread=0.000ms drawSpread=0.000ms verdict=aligned arm=full held=1000000/1000000 build=R282.682
+16:35:52.391 [WARN ] UI freeze ended — unresponsive for 993 ms.
+16:35:53.390 [INFO ] census build=R282.682 clk=0.0001ms t=5s cint=1.02s cfg=2ch/3000k/1ms mode=roll adc=8b/1.5c/RAW wire=LEGACY fps=8 fmax=724ms g50=77/g95=724/g99=724ms gN=9 fgap=724ms upd=30 rnd=15 pin=15 rwr=30 dmax=3.2ms tick=0.0ms tmax=9.0ms dms=5.2/9.0ms tp=0.6/4.5/0.0/0.0ms rmax=0.2ms smax=7.4ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=2.16M/2.16MS/s cap=9101kS/s meas=2.00V/-0.000/0.706/100000Hz/50.273%,2.02V/-0.001/0.708/100000Hz/49.781% lock=0 S wlock=0 S adv=0.1ms xdrift=0ms xs=0ms sm=11 utk=0ms tf=40 pmax=1.5ms srs=0ms kmax=0.0ms xq=0..0ms xw=1ms box=0.5 etk=18ms duty=0.32 buf=3.4 k lag=0.0s heal=0 tk=63 dsec=1.01s yld=0 boxs=7 xe=0/0ms xdraw=67/67ms cov=100/100% ep=175/175 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=3151dg/4.40 MB/s ovf=1 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=3.0 k/ch mir=100% gen0=20/s gen1=0/s gen2=0/s mem=284/180MB
+16:35:53.392 [INFO ] channels ch1 t=13109333 p=10126546 h=1000000 e=175 x=4.369233 ch2 t=13109333 p=10126546 h=1000000 e=175 x=4.369233 | tapSpread=0.000ms drawSpread=0.000ms verdict=aligned arm=full held=1000000/1000000 build=R282.682
+16:35:53.891 [WARN ] UI freeze detected — no UI heartbeat for 274 ms. trail: frame-end@56068ms -> frame@56143ms -> frame-end@56144ms -> beat@56218ms -> frame@56221ms -> frame-end@56221ms -> frame@56384ms -> frame-end@56385ms
+16:35:54.164 [INFO ] render fence: BEGIN — the first render at the new window (562.83 µs); the DONE line names survival
+16:35:54.167 [INFO ] render fence: DONE — fold + append + axis pin survived (window 562.83 µs, x [5.134 .. 5.135]
+16:35:54.286 [INFO ] Timebase settled -> 50 µs/div (window 500 µs · mirror<=1.00 MS/ch · render fifo=8.39 Mpts fixed · win=0.00s/0drp · mem=282/177MB · proc=x64 · dwell=0 rungs absorbed)
+16:35:54.686 [INFO ] census build=R282.682 clk=0.0001ms t=6s cint=1.30s cfg=2ch/3000k/0.5ms mode=roll adc=8b/1.5c/RAW wire=LEGACY fps=13 fmax=358ms g50=60/g95=358/g99=358ms gN=7 fgap=724ms upd=30 rnd=16 pin=16 rwr=30 dmax=1.9ms tick=0.0ms tmax=8.9ms dms=5.3/8.9ms tp=0.7/4.7/0.0/0.0ms rmax=0.2ms smax=6.5ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=2.12M/2.12MS/s cap=9080kS/s meas=2.00V/-0.000/0.706/100000Hz/50.269%,2.02V/0.000/0.708/100000Hz/49.966% lock=0 S wlock=0 S adv=0.1ms xdrift=0ms xs=0ms sm=11 utk=0ms tf=21 pmax=4.2ms srs=19ms xsa=0ms kmax=5.3ms xq=-19..0ms xw=0ms box=0.5 etk=17ms duty=0.33 buf=6.9 k lag=0.0s heal=0 tk=63 dsec=1.01s yld=0 boxs=8 xe=0/0ms xdraw=19/-ms cov=100/0% ep=175/175 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=3123dg/4.36 MB/s ovf=1 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=1.5 k/ch mir=100% gen0=20/s gen1=1/s gen2=0/s mem=282/176MB
+16:35:54.689 [INFO ] channels ch1 t=16959179 p=12879058 h=1000000 e=175 x=5.652517 ch2 t=16959179 p=12879058 h=1000000 e=175 x=5.652517 | tapSpread=0.000ms drawSpread=0.000ms verdict=aligned arm=full held=1000000/1000000 build=R282.682
+16:35:55.052 [INFO ] render fence: BEGIN — the first render at the new window (225.33 µs); the DONE line names survival
+16:35:55.054 [INFO ] render fence: DONE — fold + append + axis pin survived (window 225.33 µs, x [6.034 .. 6.034]
+16:35:55.175 [INFO ] Timebase settled -> 20 µs/div (window 200 µs · mirror<=1.00 MS/ch · render fifo=8.39 Mpts fixed · win=0.01s/0drp · mem=284/177MB · proc=x64 · dwell=0 rungs absorbed)
+16:35:55.703 [INFO ] census build=R282.682 clk=0.0001ms t=7s cint=1.02s cfg=2ch/3000k/0.2ms mode=roll adc=8b/1.5c/RAW wire=LEGACY fps=42 fmax=92ms g50=17/g95=56/g99=92ms gN=6 fgap=724ms upd=64 rnd=36 pin=36 rwr=64 dmax=2.8ms tick=0.0ms tmax=9.1ms dms=5.5/9.1ms tp=0.7/4.8/0.0/0.0ms rmax=0.1ms smax=7.5ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=2.15M/2.15MS/s cap=9074kS/s meas=2.00V/-0.000/0.706/100000Hz/50.469%,2.02V/0.000/0.708/100000Hz/49.966% lock=0 S wlock=0 S adv=0.1ms xdrift=0ms xs=0ms sm=11 utk=0ms tf=40 pmax=4.0ms srs=25ms xsa=0ms kmax=4.5ms xq=-34..0ms xw=0ms box=0.5 etk=18ms duty=0.34 buf=24.0 k lag=0.0s heal=0 tk=63 dsec=1.01s yld=2 boxs=10 xe=0/0ms xdraw=55/-ms cov=100/0% ep=175/175 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=3189dg/4.45 MB/s ovf=1 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=600 /ch mir=100% gen0=20/s gen1=0/s gen2=0/s mem=292/176MB
+16:35:55.705 [INFO ] channels ch1 t=20052899 p=15066322 h=1000000 e=175 x=6.683756 ch2 t=20058633 p=15066322 h=1000000 e=175 x=6.685665 | tapSpread=1.911ms drawSpread=1.909ms verdict=WIRE/DRAIN arm=full held=1000000/1000000 build=R282.682
+16:35:55.892 [WARN ] UI freeze ended — unresponsive for 2090 ms.
+16:35:56.710 [INFO ] census build=R282.682 clk=0.0001ms t=8s cint=1.01s cfg=2ch/3000k/0.2ms mode=roll adc=8b/1.5c/RAW wire=LEGACY fps=60 fmax=49ms g50=16/g95=37/g99=49ms gN=0 fgap=724ms upd=64 rnd=44 pin=44 rwr=64 dmax=2.7ms tick=0.0ms tmax=8.9ms dms=5.7/8.9ms tp=0.8/4.9/0.0/0.0ms rmax=0.1ms smax=7.7ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=2.15M/2.15MS/s cap=9084kS/s meas=2.00V/0.000/0.706/100000Hz/50.469%,2.02V/0.001/0.708/100000Hz/49.780% lock=0 S wlock=0 S adv=0.0ms xdrift=0ms xs=0ms sm=11 utk=0ms tf=39 pmax=0.2ms srs=34ms xsa=0ms kmax=0.0ms xq=-32..0ms xw=0ms box=0.5 etk=17ms duty=0.36 buf=17.1 k lag=0.0s heal=0 tk=63 dsec=1.01s yld=0 boxs=9 xe=0/0ms xdraw=27/27ms cov=100/100% ep=175/175 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=3151dg/4.40 MB/s ovf=1 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=600 /ch mir=100% gen0=21/s gen1=0/s gen2=0/s mem=290/178MB
+16:35:56.712 [INFO ] channels ch1 t=23083556 p=17233106 h=1000000 e=175 x=7.693976 ch2 t=23083556 p=17233106 h=1000000 e=175 x=7.693976 | tapSpread=0.000ms drawSpread=0.000ms verdict=aligned arm=full held=1000000/1000000 build=R282.682
+16:35:58.206 [INFO ] census build=R282.682 clk=0.0001ms t=9s cint=1.49s cfg=2ch/3000k/0.2ms mode=roll adc=8b/1.5c/RAW wire=LEGACY fps=52 fmax=50ms g50=13/g95=49/g99=50ms gN=1 fgap=724ms upd=88 rnd=50 pin=50 rwr=88 dmax=2.4ms tick=0.0ms tmax=9.0ms dms=5.7/9.0ms tp=0.7/5.0/0.0/0.0ms rmax=0.2ms smax=6.6ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=2.13M/2.13MS/s cap=9115kS/s meas=2.01V/-0.001/0.706/100000Hz/50.273%,2.02V/-0.000/0.708/100000Hz/49.780% lock=0 S wlock=0 S adv=0.0ms xdrift=2ms xs=0ms sm=11 utk=0ms tf=41 pmax=0.2ms srs=29ms xsa=0ms kmax=0.0ms xq=-36..0ms xw=0ms box=0.5 etk=18ms duty=0.36 buf=8.2 k lag=0.0s heal=1 tk=63 dsec=1.01s yld=0 boxs=3 xe=0/0ms xdraw=31/31ms cov=100/100% ep=175/175 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=3153dg/4.40 MB/s ovf=1 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=600 /ch mir=100% gen0=20/s gen1=0/s gen2=0/s mem=290/179MB
+16:35:58.208 [INFO ] channels ch1 t=27563528 p=20423890 h=1000000 e=175 x=9.187297 ch2 t=27563528 p=20423890 h=1000000 e=175 x=9.187297 | tapSpread=0.000ms drawSpread=0.000ms verdict=aligned arm=full held=1000000/1000000 build=R282.682
+16:35:59.208 [INFO ] census build=R282.682 clk=0.0001ms t=10s cint=1.00s cfg=2ch/3000k/0.2ms mode=roll adc=8b/1.5c/RAW wire=LEGACY fps=53 fmax=54ms g50=16/g95=43/g99=54ms gN=1 fgap=724ms upd=62 rnd=36 pin=36 rwr=62 dmax=2.5ms tick=0.0ms tmax=8.9ms dms=6.4/8.9ms tp=0.9/5.5/0.0/0.0ms rmax=0.1ms smax=8.0ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=2.14M/2.14MS/s cap=9092kS/s meas=2.00V/-0.000/0.705/100000Hz/50.287%,2.02V/-0.001/0.708/100000Hz/49.780% lock=0 S wlock=0 S adv=0.0ms xdrift=2ms xs=0ms sm=11 xo=2ms utk=0ms tf=41 pmax=1.5ms srs=36ms xsa=0ms kmax=0.0ms xq=-27..0ms xw=0ms box=0.5 etk=18ms duty=0.40 buf=24.0 k lag=0.0s heal=1 tk=63 dsec=1.01s yld=0 boxs=12 xe=2/0ms xdraw=13/-ms cov=100/0% ep=175/175 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=3149dg/4.39 MB/s ovf=1 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=600 /ch mir=100% gen0=21/s gen1=0/s gen2=0/s mem=290/176MB
+16:35:59.211 [INFO ] channels ch1 t=30565593 p=22574290 h=1000000 e=175 x=10.187983 ch2 t=30565593 p=22574290 h=1000000 e=175 x=10.187983 | tapSpread=0.000ms drawSpread=0.000ms verdict=aligned arm=full held=1000000/1000000 build=R282.682
+16:36:00.211 [INFO ] census build=R282.682 clk=0.0001ms t=11s cint=1.00s cfg=2ch/3000k/0.2ms mode=roll adc=8b/1.5c/RAW wire=LEGACY fps=50 fmax=50ms g50=17/g95=47/g99=50ms gN=1 fgap=724ms upd=60 rnd=38 pin=38 rwr=60 dmax=2.6ms tick=0.0ms tmax=9.2ms dms=6.2/9.2ms tp=0.8/5.4/0.0/0.0ms rmax=0.1ms smax=8.3ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=2.15M/2.15MS/s cap=9121kS/s meas=2.00V/-0.001/0.706/100000Hz/50.274%,2.02V/-0.001/0.709/100000Hz/49.781% lock=0 S wlock=0 S adv=0.0ms xdrift=0ms xs=0ms sm=11 utk=0ms tf=41 pmax=0.2ms srs=27ms xsa=0ms kmax=0.0ms xq=-27..0ms xw=0ms box=0.5 etk=17ms duty=0.39 buf=33.5 k lag=0.0s heal=0 tk=63 dsec=1.01s yld=0 boxs=8 xe=0/0ms xdraw=0/0ms cov=100/100% ep=175/175 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=3152dg/4.40 MB/s ovf=1 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=600 /ch mir=100% gen0=20/s gen1=0/s gen2=0/s mem=290/178MB
+16:36:00.213 [INFO ] channels ch1 t=33538869 p=24720594 h=1000000 e=175 x=11.179079 ch2 t=33538869 p=24720594 h=1000000 e=175 x=11.179079 | tapSpread=0.000ms drawSpread=0.000ms verdict=aligned arm=full held=1000000/1000000 build=R282.682
+16:36:01.361 [INFO ] census build=R282.682 clk=0.0001ms t=13s cint=1.15s cfg=2ch/3000k/0.2ms mode=roll adc=8b/1.5c/RAW wire=LEGACY fps=54 fmax=53ms g50=17/g95=46/g99=53ms gN=2 fgap=724ms upd=64 rnd=44 pin=44 rwr=64 dmax=2.8ms tick=0.0ms tmax=9.2ms dms=5.8/9.1ms tp=0.7/5.1/0.0/0.0ms rmax=0.2ms smax=10.6ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=2.16M/2.16MS/s cap=9125kS/s meas=2.00V/-0.001/0.706/100000Hz/50.269%,2.02V/-0.001/0.708/100000Hz/49.781% lock=0 S wlock=0 S adv=0.0ms xdrift=0ms xs=0ms sm=11 utk=0ms tf=40 pmax=0.2ms srs=27ms xsa=0ms kmax=0.0ms xq=-32..0ms xw=0ms box=0.5 etk=18ms duty=0.36 buf=0  lag=0.0s heal=0 tk=63 dsec=1.01s yld=1 boxs=5 xe=0/0ms xdraw=10/10ms cov=100/100% ep=175/175 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=3127dg/4.36 MB/s ovf=1 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=600 /ch mir=100% gen0=20/s gen1=0/s gen2=0/s mem=290/182MB
+16:36:01.363 [INFO ] channels ch1 t=36999266 p=27206866 h=1000000 e=175 x=12.333088 ch2 t=36999266 p=27206866 h=1000000 e=175 x=12.333088 | tapSpread=0.000ms drawSpread=0.000ms verdict=aligned arm=full held=1000000/1000000 build=R282.682
+16:36:02.362 [INFO ] census build=R282.682 clk=0.0001ms t=14s cint=1.00s cfg=2ch/3000k/0.2ms mode=roll adc=8b/1.5c/RAW wire=LEGACY fps=52 fmax=161ms g50=17/g95=46/g99=161ms gN=2 fgap=724ms upd=76 rnd=44 pin=44 rwr=76 dmax=1.6ms tick=0.0ms tmax=10.9ms dms=6.0/10.9ms tp=0.9/5.1/0.0/0.0ms rmax=0.2ms smax=9.6ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=2.12M/2.12MS/s cap=9141kS/s meas=-,2.02V/0.001/0.708/100000Hz/49.967% lock=0 S wlock=0 S adv=0.0ms xdrift=0ms xs=0ms sm=11 utk=0ms tf=30 pmax=0.2ms srs=32ms xsa=0ms kmax=0.0ms xq=-31..0ms xw=0ms box=0.5 etk=21ms duty=0.38 buf=34.8 k lag=0.0s heal=0 tk=63 dsec=1.01s yld=0 boxs=14 xe=0/0ms xdraw=19/19ms cov=100/100% ep=175/175 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=3175dg/4.43 MB/s ovf=1 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=600 /ch mir=100% gen0=20/s gen1=1/s gen2=0/s mem=296/181MB
+16:36:02.365 [INFO ] channels ch1 t=40001351 p=29324498 h=1000000 e=175 x=13.333785 ch2 t=40001351 p=29324498 h=1000000 e=175 x=13.333785 | tapSpread=0.000ms drawSpread=0.000ms verdict=aligned arm=full held=1000000/1000000 build=R282.682
+16:36:03.368 [INFO ] census build=R282.682 clk=0.0001ms t=15s cint=1.01s cfg=2ch/3000k/0.2ms mode=roll adc=8b/1.5c/RAW wire=LEGACY fps=59 fmax=67ms g50=17/g95=38/g99=67ms gN=1 fgap=724ms upd=64 rnd=46 pin=46 rwr=64 dmax=3.4ms tick=0.0ms tmax=9.4ms dms=5.9/9.4ms tp=0.8/5.1/0.0/0.0ms rmax=0.2ms smax=9.9ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=2.16M/2.16MS/s cap=9129kS/s meas=2.00V/-0.001/0.706/100000Hz/50.269%,2.02V/-0.001/0.708/100000Hz/49.781% lock=0 S wlock=0 S adv=0.0ms xdrift=0ms xs=0ms sm=11 utk=0ms tf=40 pmax=0.2ms srs=31ms xsa=0ms kmax=0.0ms xq=-36..0ms xw=0ms box=0.5 etk=18ms duty=0.37 buf=31.4 k lag=0.0s heal=0 tk=63 dsec=1.01s yld=0 boxs=11 xe=0/0ms xdraw=-/0ms cov=0/100% ep=175/175 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=3155dg/4.40 MB/s ovf=1 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=600 /ch mir=100% gen0=21/s gen1=0/s gen2=0/s mem=304/181MB
+16:36:03.370 [INFO ] channels ch1 t=43043332 p=31499474 h=1000000 e=175 x=14.347776 ch2 t=43043332 p=31499474 h=1000000 e=175 x=14.347776 | tapSpread=0.000ms drawSpread=0.000ms verdict=aligned arm=full held=1000000/1000000 build=R282.682
+16:36:03.984 [INFO ] ARB dac sync: Board: A + B tables restarted from sample 0; timers enabled back-to-back, not hardware-simultaneously. Physical phase and residual skew are not measured; different frequencies continue at their own periods.
+16:36:04.376 [INFO ] census build=R282.682 clk=0.0001ms t=16s cint=1.01s cfg=2ch/3000k/0.2ms mode=roll adc=8b/1.5c/RAW wire=LEGACY fps=110 fmax=47ms g50=7/g95=30/g99=42ms gN=0 fgap=724ms upd=64 rnd=36 pin=36 rwr=64 dmax=3.9ms tick=0.0ms tmax=9.1ms dms=5.7/9.1ms tp=0.7/5.1/0.0/0.0ms rmax=0.1ms smax=10.5ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=2.15M/2.15MS/s cap=9101kS/s meas=-,2.00V/-0.002/0.706/100000Hz/50.159% lock=0 S wlock=5.7 kS adv=0.0ms xdrift=2ms xs=0ms sm=11 xo=2ms utk=0ms tf=40 pmax=0.2ms srs=36ms xsa=0ms kmax=0.0ms xq=-32..0ms xw=0ms box=0.5 etk=18ms duty=0.36 buf=21.2 k lag=0.0s heal=1 tk=63 dsec=1.01s yld=2 boxs=7 xe=0/2ms xdraw=36/36ms cov=100/100% ep=175/175 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=3152dg/4.40 MB/s ovf=1 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=600 /ch mir=100% gen0=21/s gen1=0/s gen2=0/s mem=303/178MB
+16:36:04.378 [INFO ] channels ch1 t=46079842 p=33666258 h=1000000 e=175 x=15.359948 ch2 t=46079842 p=33666258 h=1000000 e=175 x=15.359948 | tapSpread=0.000ms drawSpread=0.000ms verdict=aligned arm=full held=1000000/1000000 build=R282.682
+16:36:05.380 [INFO ] census build=R282.682 clk=0.0001ms t=17s cint=1.00s cfg=2ch/3000k/0.2ms mode=roll adc=8b/1.5c/RAW wire=LEGACY fps=58 fmax=50ms g50=16/g95=46/g99=50ms gN=1 fgap=724ms upd=60 rnd=34 pin=34 rwr=60 dmax=1.4ms tick=0.0ms tmax=10.3ms dms=5.8/10.3ms tp=0.7/5.0/0.0/0.0ms rmax=0.1ms smax=7.1ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=2.16M/2.16MS/s cap=9153kS/s meas=2.05V/-0.002/0.710/100000Hz/49.947%,2.00V/-0.001/0.705/100000Hz/50.159% lock=0 S wlock=0 S adv=0.0ms xdrift=0ms xs=0ms sm=11 utk=0ms tf=41 pmax=0.2ms srs=32ms xsa=0ms kmax=0.0ms xq=-29..0ms xw=0ms box=0.5 etk=18ms duty=0.36 buf=12.3 k lag=0.0s heal=0 tk=63 dsec=1.01s yld=0 boxs=6 xe=0/0ms xdraw=0/0ms cov=100/100% ep=175/175 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=3152dg/4.40 MB/s ovf=1 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=600 /ch mir=100% gen0=20/s gen1=0/s gen2=0/s mem=301/179MB
+16:36:05.382 [INFO ] channels ch1 t=49081871 p=35833042 h=1000000 e=175 x=16.360625 ch2 t=49087601 p=35833042 h=1000000 e=175 x=16.362532 | tapSpread=1.910ms drawSpread=1.907ms verdict=WIRE/DRAIN arm=full held=1000000/1000000 build=R282.682
+16:36:06.878 [INFO ] census build=R282.682 clk=0.0001ms t=18s cint=1.50s cfg=2ch/3000k/0.2ms mode=roll adc=8b/1.5c/RAW wire=LEGACY fps=57 fmax=55ms g50=16/g95=45/g99=55ms gN=1 fgap=724ms upd=92 rnd=55 pin=55 rwr=92 dmax=3.4ms tick=0.0ms tmax=8.8ms dms=5.7/8.8ms tp=0.7/5.0/0.0/0.0ms rmax=0.1ms smax=0.4ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=2.11M/2.11MS/s cap=9113kS/s meas=2.04V/-0.001/0.709/100000Hz/49.948%,2.00V/-0.001/0.705/100000Hz/50.159% lock=0 S wlock=5.7 kS adv=0.0ms xdrift=0ms xs=0ms sm=11 utk=0ms tf=39 pmax=0.2ms srs=27ms xsa=0ms kmax=0.0ms xq=-27..0ms xw=0ms box=0.5 etk=18ms duty=0.35 buf=24.6 k lag=0.0s heal=0 tk=63 dsec=1.01s yld=2 boxs=3 xe=0/0ms xdraw=38/38ms cov=100/100% ep=175/175 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=3151dg/4.40 MB/s ovf=1 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=600 /ch mir=100% gen0=20/s gen1=0/s gen2=0/s mem=302/180MB
+16:36:06.881 [INFO ] channels ch1 t=53550609 p=38999250 h=1000000 e=175 x=17.850776 ch2 t=53550609 p=38999250 h=1000000 e=175 x=17.850776 | tapSpread=0.000ms drawSpread=0.000ms verdict=aligned arm=full held=1000000/1000000 build=R282.682
+16:36:08.389 [INFO ] census build=R282.682 clk=0.0001ms t=20s cint=1.51s cfg=2ch/3000k/0.2ms mode=roll adc=8b/1.5c/RAW wire=LEGACY fps=56 fmax=117ms g50=16/g95=45/g99=117ms gN=2 fgap=724ms upd=84 rnd=47 pin=47 rwr=84 dmax=3.4ms tick=0.0ms tmax=8.8ms dms=5.9/8.8ms tp=0.7/5.2/0.0/0.0ms rmax=0.1ms smax=8.4ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=2.18M/2.18MS/s cap=9070kS/s meas=2.04V/-0.001/0.710/100000Hz/49.896%,2.00V/-0.001/0.706/100000Hz/50.159% lock=0 S wlock=0 S adv=0.0ms xdrift=0ms xs=0ms sm=11 utk=0ms tf=38 pmax=0.2ms srs=34ms xsa=0ms kmax=0.0ms xq=-34..0ms xw=0ms box=0.5 etk=18ms duty=0.37 buf=12.3 k lag=0.0s heal=0 tk=63 dsec=1.01s yld=0 boxs=15 xe=0/0ms xdraw=19/19ms cov=100/100% ep=175/175 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=3151dg/4.40 MB/s ovf=1 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=600 /ch mir=100% gen0=20/s gen1=1/s gen2=0/s mem=303/180MB
+16:36:08.390 [WARN ] UI freeze detected — no UI heartbeat for 269 ms. trail: frame-end@70920ms -> frame@70937ms -> frame-end@70937ms -> frame@70971ms -> frame-end@70971ms -> frame@70986ms -> frame-end@70986ms -> ui-tick@70987ms
+16:36:08.392 [INFO ] channels ch1 t=58126614 p=42288338 h=1000000 e=175 x=19.376654 ch2 t=58122518 p=42288338 h=1000000 e=175 x=19.374717 | tapSpread=1.365ms drawSpread=1.937ms verdict=WIRE/DRAIN arm=full held=1000000/1000000 build=R282.682
+16:36:08.891 [WARN ] UI freeze ended — unresponsive for 768 ms.
+16:36:09.391 [WARN ] UI freeze detected — no UI heartbeat for 253 ms. trail: frame-end@71937ms -> frame@71953ms -> frame-end@71954ms -> frame@71970ms -> frame-end@71970ms -> frame@71987ms -> frame-end@71987ms -> ui-tick@71990ms
+16:36:09.392 [INFO ] census build=R282.682 clk=0.0001ms t=21s cint=1.00s cfg=2ch/3000k/0.2ms mode=roll adc=8b/1.5c/RAW wire=LEGACY fps=51 fmax=55ms g50=15/g95=50/g99=55ms gN=1 fgap=724ms upd=68 rnd=54 pin=54 rwr=68 dmax=2.5ms tick=0.0ms tmax=8.7ms dms=5.6/8.7ms tp=0.7/4.9/0.0/0.0ms rmax=0.1ms smax=11.0ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=2.15M/2.15MS/s cap=9114kS/s meas=2.05V/-0.001/0.710/100000Hz/49.946%,2.00V/-0.001/0.705/100000Hz/50.158% lock=0 S wlock=0 S adv=0.0ms xdrift=0ms xs=0ms sm=11 utk=0ms tf=38 pmax=1.4ms srs=34ms xsa=0ms kmax=0.0ms xq=-36..0ms xw=0ms box=0.5 etk=18ms duty=0.35 buf=2.8 k lag=0.0s heal=0 tk=63 dsec=1.01s yld=0 boxs=2 xe=0/0ms xdraw=17/17ms cov=100/100% ep=175/175 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=3141dg/4.38 MB/s ovf=1 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=600 /ch mir=100% gen0=21/s gen1=0/s gen2=0/s mem=301/180MB
+16:36:09.396 [INFO ] channels ch1 t=61107329 p=44442834 h=1000000 e=175 x=20.369680 ch2 t=61107329 p=44442834 h=1000000 e=175 x=20.369680 | tapSpread=0.000ms drawSpread=0.000ms verdict=aligned arm=full held=1000000/1000000 build=R282.682
+16:36:09.891 [WARN ] UI freeze ended — unresponsive for 753 ms.
+16:36:10.391 [WARN ] UI freeze detected — no UI heartbeat for 250 ms. trail: frame-end@72940ms -> frame@72958ms -> frame-end@72958ms -> frame@72969ms -> frame-end@72969ms -> frame@72987ms -> frame-end@72987ms -> ui-tick@72990ms
+16:36:10.393 [INFO ] census build=R282.682 clk=0.0001ms t=22s cint=1.00s cfg=2ch/3000k/0.2ms mode=roll adc=8b/1.5c/RAW wire=LEGACY fps=70 fmax=52ms g50=17/g95=21/g99=52ms gN=1 fgap=724ms upd=68 rnd=38 pin=38 rwr=68 dmax=1.5ms tick=0.0ms tmax=9.0ms dms=5.6/9.0ms tp=0.7/4.9/0.0/0.0ms rmax=0.1ms smax=10.5ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=2.13M/2.13MS/s cap=9052kS/s meas=2.05V/-0.001/0.709/100000Hz/49.999%,2.00V/0.001/0.705/100000Hz/50.158% lock=0 S wlock=0 S adv=0.0ms xdrift=2ms xs=0ms sm=11 utk=0ms tf=41 pmax=0.2ms srs=36ms xsa=0ms kmax=0.0ms xq=-21..0ms xw=0ms box=0.5 etk=17ms duty=0.35 buf=23.9 k lag=0.0s heal=1 tk=63 dsec=1.01s yld=0 boxs=9 xe=0/0ms xdraw=2/2ms cov=100/100% ep=175/175 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=3164dg/4.42 MB/s ovf=1 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=600 /ch mir=100% gen0=20/s gen1=0/s gen2=0/s mem=301/181MB
+16:36:10.396 [INFO ] channels ch1 t=64138042 p=46568658 h=1000000 e=175 x=21.379919 ch2 t=64138042 p=46568658 h=1000000 e=175 x=21.379919 | tapSpread=0.000ms drawSpread=0.000ms verdict=aligned arm=full held=1000000/1000000 build=R282.682
+16:36:10.891 [WARN ] UI freeze ended — unresponsive for 748 ms.
+16:36:11.391 [WARN ] UI freeze detected — no UI heartbeat for 243 ms. trail: frame@73921ms -> frame-end@73921ms -> frame@73923ms -> frame-end@73923ms -> frame@73936ms -> frame-end@73936ms -> frame@73981ms -> frame-end@73981ms
+16:36:11.398 [INFO ] census build=R282.682 clk=0.0001ms t=23s cint=1.01s cfg=2ch/3000k/0.2ms mode=roll adc=8b/1.5c/RAW wire=LEGACY fps=60 fmax=51ms g50=13/g95=43/g99=51ms gN=2 fgap=724ms upd=60 rnd=36 pin=36 rwr=60 dmax=2.8ms tick=0.0ms tmax=8.7ms dms=5.6/8.7ms tp=0.7/4.9/0.0/0.0ms rmax=0.1ms smax=9.5ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=2.12M/2.12MS/s cap=9067kS/s meas=2.05V/-0.001/0.710/100000Hz/49.896%,2.00V/-0.001/0.705/100000Hz/50.159% lock=0 S wlock=0 S adv=0.0ms xdrift=0ms xs=0ms sm=11 utk=0ms tf=40 pmax=0.2ms srs=21ms xsa=0ms kmax=0.0ms xq=-29..0ms xw=0ms box=0.5 etk=18ms duty=0.35 buf=54.7 k lag=0.0s heal=0 tk=63 dsec=1.01s yld=0 boxs=3 xe=0/0ms xdraw=0/-ms cov=100/0% ep=175/175 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=3150dg/4.39 MB/s ovf=1 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=600 /ch mir=100% gen0=20/s gen1=0/s gen2=0/s mem=300/181MB
+16:36:11.401 [INFO ] channels ch1 t=67082819 p=48698578 h=1000000 e=175 x=22.361513 ch2 t=67088535 p=48698578 h=1000000 e=175 x=22.363421 | tapSpread=1.905ms drawSpread=1.908ms verdict=WIRE/DRAIN arm=full held=1000000/1000000 build=R282.682
+16:36:12.408 [INFO ] census build=R282.682 clk=0.0001ms t=24s cint=1.01s cfg=2ch/3000k/0.2ms mode=roll adc=8b/1.5c/RAW wire=LEGACY fps=52 fmax=58ms g50=17/g95=47/g99=58ms gN=2 fgap=724ms upd=66 rnd=44 pin=44 rwr=66 dmax=3.2ms tick=0.0ms tmax=8.9ms dms=5.7/8.9ms tp=0.7/5.0/0.0/0.0ms rmax=0.1ms smax=8.2ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=2.16M/2.16MS/s cap=9112kS/s meas=2.04V/-0.000/0.709/100000Hz/49.999%,2.00V/0.000/0.705/100000Hz/50.159% lock=0 S wlock=0 S adv=0.0ms xdrift=0ms xs=0ms sm=11 utk=0ms tf=41 pmax=0.2ms srs=29ms xsa=0ms kmax=0.0ms xq=-27..0ms xw=0ms box=0.5 etk=18ms duty=0.36 buf=43.0 k lag=0.0s heal=0 tk=63 dsec=1.01s yld=0 boxs=9 xe=0/0ms xdraw=0/0ms cov=100/100% ep=175/175 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=3152dg/4.40 MB/s ovf=1 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=600 /ch mir=100% gen0=21/s gen1=0/s gen2=0/s mem=300/180MB
+16:36:12.410 [INFO ] channels ch1 t=70147835 p=50877650 h=1000000 e=175 x=23.383184 ch2 t=70153554 p=50877650 h=1000000 e=175 x=23.385093 | tapSpread=1.906ms drawSpread=1.909ms verdict=WIRE/DRAIN arm=full held=1000000/1000000 build=R282.682
+16:36:13.408 [INFO ] census build=R282.682 clk=0.0001ms t=25s cint=1.00s cfg=2ch/3000k/0.2ms mode=roll adc=8b/1.5c/RAW wire=LEGACY fps=64 fmax=50ms g50=17/g95=42/g99=50ms gN=0 fgap=724ms upd=68 rnd=53 pin=53 rwr=68 dmax=2.6ms tick=0.0ms tmax=8.9ms dms=5.8/8.9ms tp=0.7/5.0/0.0/0.0ms rmax=0.2ms smax=7.9ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=2.17M/2.17MS/s cap=9082kS/s meas=2.05V/0.005/0.710/100000Hz/49.942%,2.00V/-0.000/0.705/100000Hz/50.159% lock=0 S wlock=0 S adv=0.0ms xdrift=2ms xs=0ms sm=11 xo=2ms utk=0ms tf=41 pmax=0.2ms srs=27ms xsa=0ms kmax=0.0ms xq=-31..0ms xw=0ms box=0.5 etk=18ms duty=0.36 buf=11.7 k lag=0.0s heal=1 tk=63 dsec=1.01s yld=0 boxs=7 xe=0/2ms xdraw=0/-ms cov=100/0% ep=174/175 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=3152dg/4.40 MB/s ovf=1 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=600 /ch mir=100% gen0=21/s gen1=0/s gen2=0/s mem=299/178MB
+16:36:13.411 [INFO ] channels ch1 t=73149927 p=53052626 h=1000000 e=174 x=24.385525 ch2 t=73149927 p=53052626 h=1000000 e=175 x=24.383881 | tapSpread=0.000ms drawSpread=1.644ms verdict=MIRROR/RENDER arm=full held=1000000/1000000 build=R282.682
+16:36:14.414 [INFO ] census build=R282.682 clk=0.0001ms t=26s cint=1.01s cfg=2ch/3000k/0.2ms mode=roll adc=8b/1.5c/RAW wire=LEGACY fps=66 fmax=44ms g50=16/g95=37/g99=44ms gN=0 fgap=724ms upd=60 rnd=40 pin=39 rwr=60 dmax=2.4ms tick=0.0ms tmax=8.7ms dms=5.7/8.7ms tp=0.8/5.0/0.0/0.0ms rmax=0.1ms smax=8.0ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=2.09M/2.09MS/s cap=9086kS/s meas=2.05V/-0.001/0.709/100000Hz/49.948%,2.00V/-0.001/0.706/100000Hz/50.159% lock=0 S wlock=5.7 kS adv=0.0ms xdrift=2ms xs=0ms sm=11 xo=2ms utk=0ms tf=41 pmax=0.2ms srs=31ms xsa=0ms kmax=0.0ms xq=-25..0ms xw=0ms box=0.5 etk=18ms duty=0.36 buf=32.2 k lag=0.0s heal=1 tk=63 dsec=1.01s yld=0 boxs=5 xe=0/4ms xdraw=23/-ms cov=100/0% ep=175/175 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=3149dg/4.39 MB/s ovf=1 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=600 /ch mir=100% gen0=20/s gen1=0/s gen2=0/s mem=299/179MB
+16:36:14.417 [INFO ] channels ch1 t=76163410 p=55153874 h=1000000 e=175 x=25.390018 ch2 t=76163410 p=55153874 h=1000000 e=175 x=25.388375 | tapSpread=0.000ms drawSpread=1.644ms verdict=MIRROR/RENDER arm=full held=1000000/1000000 build=R282.682
+16:36:15.428 [INFO ] census build=R282.682 clk=0.0001ms t=27s cint=1.01s cfg=2ch/3000k/0.2ms mode=roll adc=8b/1.5c/RAW wire=LEGACY fps=54 fmax=56ms g50=16/g95=47/g99=56ms gN=1 fgap=724ms upd=56 rnd=33 pin=33 rwr=56 dmax=2.8ms tick=0.0ms tmax=9.0ms dms=5.9/9.0ms tp=0.8/5.2/0.0/0.0ms rmax=0.1ms smax=9.0ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=2.19M/2.19MS/s cap=9097kS/s meas=2.05V/0.002/0.710/100000Hz/49.994%,2.00V/0.003/0.706/100000Hz/50.156% lock=0 S wlock=0 S adv=0.0ms xdrift=2ms xs=0ms sm=11 xo=2ms utk=0ms tf=40 pmax=0.2ms srs=25ms xsa=0ms kmax=0.0ms xq=-29..0ms xw=0ms box=0.5 etk=18ms duty=0.37 buf=20.5 k lag=0.0s heal=1 tk=63 dsec=1.01s yld=0 boxs=8 xe=0/2ms xdraw=0/-ms cov=100/0% ep=175/175 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=3151dg/4.40 MB/s ovf=1 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=600 /ch mir=100% gen0=20/s gen1=0/s gen2=0/s mem=299/180MB
+16:36:15.431 [INFO ] channels ch1 t=79211386 p=57378002 h=1000000 e=175 x=26.407098 ch2 t=79217114 p=57378002 h=1000000 e=175 x=26.407364 | tapSpread=1.909ms drawSpread=0.266ms verdict=WIRE/DRAIN arm=full held=1000000/1000000 build=R282.682
+16:36:15.891 [WARN ] UI freeze ended — unresponsive for 4549 ms.
+16:36:16.391 [WARN ] UI freeze detected — no UI heartbeat for 201 ms. trail: frame@78921ms -> frame-end@78921ms -> frame@78923ms -> frame-end@78923ms -> frame@78936ms -> frame-end@78936ms -> frame@78982ms -> frame-end@78982ms
+16:36:16.439 [INFO ] census build=R282.682 clk=0.0001ms t=28s cint=1.01s cfg=2ch/3000k/0.2ms mode=roll adc=8b/1.5c/RAW wire=LEGACY fps=54 fmax=51ms g50=16/g95=42/g99=51ms gN=1 fgap=724ms upd=52 rnd=33 pin=33 rwr=52 dmax=1.3ms tick=0.0ms tmax=8.9ms dms=5.6/8.9ms tp=0.7/4.9/0.0/0.0ms rmax=0.1ms smax=9.2ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=2.14M/2.14MS/s cap=9104kS/s meas=2.05V/-0.002/0.710/100000Hz/49.948%,2.00V/-0.001/0.705/100000Hz/50.176% lock=0 S wlock=0 S adv=0.0ms xdrift=2ms xs=0ms sm=11 xo=2ms utk=0ms tf=40 pmax=0.1ms srs=29ms xsa=0ms kmax=0.0ms xq=-37..0ms xw=0ms box=0.5 etk=18ms duty=0.35 buf=19.9 k lag=0.0s heal=1 tk=63 dsec=1.01s yld=0 boxs=8 xe=0/2ms xdraw=17/-ms cov=100/0% ep=175/175 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=3153dg/4.40 MB/s ovf=1 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=600 /ch mir=100% gen0=20/s gen1=0/s gen2=0/s mem=299/180MB
+16:36:16.441 [INFO ] channels ch1 t=82264889 p=59544786 h=1000000 e=175 x=27.424931 ch2 t=82264889 p=59544786 h=1000000 e=175 x=27.423287 | tapSpread=0.000ms drawSpread=1.644ms verdict=MIRROR/RENDER arm=full held=1000000/1000000 build=R282.682
+16:36:17.391 [WARN ] UI freeze ended — unresponsive for 1002 ms.
+16:36:17.445 [INFO ] census build=R282.682 clk=0.0001ms t=29s cint=1.01s cfg=2ch/3000k/0.2ms mode=roll adc=8b/1.5c/RAW wire=LEGACY fps=58 fmax=60ms g50=16/g95=50/g99=60ms gN=2 fgap=724ms upd=68 rnd=44 pin=44 rwr=68 dmax=2.4ms tick=0.0ms tmax=8.9ms dms=5.6/8.9ms tp=0.7/4.9/0.0/0.0ms rmax=0.1ms smax=8.1ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=2.13M/2.13MS/s cap=9054kS/s meas=2.05V/-0.001/0.709/100000Hz/49.998%,2.00V/-0.000/0.705/100000Hz/50.159% lock=0 S wlock=0 S adv=0.0ms xdrift=1ms xs=0ms sm=11 xo=1ms utk=0ms tf=41 pmax=0.1ms srs=37ms xsa=0ms kmax=0.0ms xq=-25..0ms xw=0ms box=0.5 etk=17ms duty=0.35 buf=36.3 k lag=0.0s heal=1 tk=63 dsec=1.01s yld=0 boxs=4 xe=0/1ms xdraw=0/-ms cov=100/0% ep=175/175 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=3152dg/4.40 MB/s ovf=1 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=600 /ch mir=100% gen0=20/s gen1=0/s gen2=0/s mem=299/181MB
+16:36:17.448 [INFO ] channels ch1 t=85266972 p=61691090 h=1000000 e=175 x=28.425625 ch2 t=85272711 p=61691090 h=1000000 e=175 x=28.426714 | tapSpread=1.913ms drawSpread=1.089ms verdict=WIRE/DRAIN arm=full held=1000000/1000000 build=R282.682
+16:36:18.470 [INFO ] census build=R282.682 clk=0.0001ms t=30s cint=1.02s cfg=2ch/3000k/0.2ms mode=roll adc=8b/1.5c/RAW wire=LEGACY fps=65 fmax=46ms g50=15/g95=38/g99=46ms gN=0 fgap=724ms upd=62 rnd=39 pin=39 rwr=62 dmax=3.0ms tick=0.0ms tmax=9.0ms dms=5.5/9.0ms tp=0.7/4.8/0.0/0.0ms rmax=0.2ms smax=9.8ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=2.16M/2.16MS/s cap=9090kS/s meas=2.05V/-0.001/0.710/100000Hz/49.952%,2.00V/-0.001/0.705/100000Hz/50.159% lock=0 S wlock=0 S adv=0.0ms xdrift=1ms xs=0ms sm=11 xo=1ms utk=0ms tf=40 pmax=0.1ms srs=32ms xsa=0ms kmax=0.0ms xq=-32..0ms xw=0ms box=0.5 etk=18ms duty=0.35 buf=19.2 k lag=0.0s heal=1 tk=63 dsec=1.01s yld=0 boxs=4 xe=0/1ms xdraw=15/-ms cov=100/0% ep=175/175 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=3151dg/4.40 MB/s ovf=1 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=600 /ch mir=100% gen0=21/s gen1=1/s gen2=0/s mem=299/179MB
+16:36:18.472 [INFO ] channels ch1 t=88366312 p=63902930 h=1000000 e=175 x=29.458742 ch2 t=88360587 p=63902930 h=1000000 e=175 x=29.456011 | tapSpread=1.908ms drawSpread=2.730ms verdict=WIRE/DRAIN arm=full held=1000000/1000000 build=R282.682
+16:36:19.474 [INFO ] census build=R282.682 clk=0.0001ms t=31s cint=1.00s cfg=2ch/3000k/0.2ms mode=roll adc=8b/1.5c/RAW wire=LEGACY fps=55 fmax=55ms g50=14/g95=47/g99=55ms gN=1 fgap=724ms upd=58 rnd=35 pin=35 rwr=58 dmax=2.5ms tick=0.0ms tmax=8.8ms dms=5.6/8.8ms tp=0.7/4.8/0.0/0.0ms rmax=0.1ms smax=7.6ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=2.15M/2.15MS/s cap=9107kS/s meas=2.04V/-0.001/0.709/100000Hz/49.948%,2.00V/0.000/0.705/100000Hz/50.172% lock=0 S wlock=0 S adv=0.0ms xdrift=1ms xs=0ms sm=11 xo=1ms utk=0ms tf=40 pmax=0.2ms srs=23ms xsa=0ms kmax=0.0ms xq=-31..0ms xw=0ms box=0.5 etk=18ms duty=0.35 buf=12.3 k lag=0.0s heal=1 tk=63 dsec=1.01s yld=0 boxs=5 xe=0/1ms xdraw=0/-ms cov=100/0% ep=175/175 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=3151dg/4.40 MB/s ovf=1 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=600 /ch mir=100% gen0=20/s gen1=0/s gen2=0/s mem=299/180MB
+16:36:19.476 [INFO ] channels ch1 t=91345340 p=66061522 h=1000000 e=175 x=30.451750 ch2 t=91345340 p=66061522 h=1000000 e=175 x=30.450927 | tapSpread=0.000ms drawSpread=0.823ms verdict=aligned arm=full held=1000000/1000000 build=R282.682
+16:36:20.575 [INFO ] census build=R282.682 clk=0.0001ms t=32s cint=1.10s cfg=2ch/3000k/0.2ms mode=roll adc=8b/1.5c/RAW wire=LEGACY fps=59 fmax=49ms g50=15/g95=42/g99=49ms gN=0 fgap=724ms upd=58 rnd=39 pin=37 rwr=58 dmax=2.9ms tick=0.0ms tmax=9.8ms dms=5.8/9.8ms tp=0.7/5.1/0.0/0.0ms rmax=0.1ms smax=8.1ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=2.13M/2.13MS/s cap=9102kS/s meas=2.05V/0.000/0.709/100000Hz/49.997%,2.00V/0.001/0.705/100000Hz/50.158% lock=0 S wlock=0 S adv=0.0ms xdrift=1ms xs=0ms sm=11 xo=1ms utk=0ms tf=40 pmax=0.1ms srs=31ms xsa=0ms kmax=0.0ms xq=-50..0ms xw=0ms box=0.5 etk=18ms duty=0.36 buf=32.8 k lag=0.0s heal=1 tk=63 dsec=1.01s yld=0 boxs=3 xe=0/1ms xdraw=10/-ms cov=100/0% ep=175/175 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=3151dg/4.40 MB/s ovf=1 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=600 /ch mir=100% gen0=20/s gen1=0/s gen2=0/s mem=303/180MB
+16:36:20.577 [INFO ] channels ch1 t=94622278 p=68404434 h=1000000 e=175 x=31.544060 ch2 t=94622278 p=68404434 h=1000000 e=175 x=31.543238 | tapSpread=0.000ms drawSpread=0.823ms verdict=aligned arm=full held=1000000/1000000 build=R282.682
+16:36:21.587 [INFO ] census build=R282.682 clk=0.0001ms t=33s cint=1.01s cfg=2ch/3000k/0.2ms mode=roll adc=8b/1.5c/RAW wire=LEGACY fps=54 fmax=158ms g50=15/g95=48/g99=158ms gN=2 fgap=724ms upd=62 rnd=40 pin=40 rwr=62 dmax=3.1ms tick=0.0ms tmax=10.1ms dms=5.7/10.1ms tp=0.7/5.0/0.0/0.0ms rmax=0.1ms smax=8.5ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=2.16M/2.16MS/s cap=9134kS/s meas=2.04V/-0.001/0.710/100000Hz/49.948%,2.00V/0.001/0.705/100000Hz/50.159% lock=0 S wlock=0 S adv=0.0ms xdrift=0ms xs=0ms sm=11 xo=0ms utk=0ms tf=34 pmax=0.2ms srs=50ms xsa=0ms kmax=0.0ms xq=-32..0ms xw=0ms box=0.5 etk=19ms duty=0.36 buf=19.2 k lag=0.0s heal=0 tk=63 dsec=1.01s yld=1 boxs=11 xe=0/0ms xdraw=17/17ms cov=100/100% ep=175/174 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=3153dg/4.40 MB/s ovf=1 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=600 /ch mir=100% gen0=20/s gen1=0/s gen2=0/s mem=303/181MB
+16:36:21.591 [INFO ] channels ch1 t=97704376 p=70591698 h=1000000 e=175 x=32.571431 ch2 t=97704376 p=70591698 h=1000000 e=174 x=32.571430 | tapSpread=0.000ms drawSpread=0.001ms verdict=aligned arm=full held=1000000/1000000 build=R282.682
+16:36:22.608 [INFO ] census build=R282.682 clk=0.0001ms t=34s cint=1.02s cfg=2ch/3000k/0.2ms mode=roll adc=8b/1.5c/RAW wire=LEGACY fps=55 fmax=49ms g50=17/g95=45/g99=49ms gN=0 fgap=724ms upd=72 rnd=51 pin=51 rwr=72 dmax=3.4ms tick=0.0ms tmax=9.0ms dms=5.7/9.0ms tp=0.8/4.9/0.0/0.0ms rmax=0.1ms smax=10.0ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=2.15M/2.15MS/s cap=9106kS/s meas=2.05V/-0.001/0.710/100000Hz/49.998%,2.00V/0.000/0.706/100000Hz/50.158% lock=0 S wlock=0 S adv=0.0ms xdrift=0ms xs=0ms sm=11 xo=0ms utk=0ms tf=41 pmax=0.2ms srs=32ms xsa=0ms kmax=0.0ms xq=-31..0ms xw=0ms box=0.5 etk=18ms duty=0.36 buf=9.6 k lag=0.0s heal=0 tk=63 dsec=1.01s yld=0 boxs=7 xe=0/0ms xdraw=0/0ms cov=100/100% ep=175/175 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=3151dg/4.40 MB/s ovf=1 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=600 /ch mir=100% gen0=21/s gen1=0/s gen2=0/s mem=303/181MB
+16:36:22.611 [INFO ] channels ch1 t=100752324 p=72787154 h=1000000 e=175 x=33.587408 ch2 t=100752324 p=72787154 h=1000000 e=175 x=33.587407 | tapSpread=0.000ms drawSpread=0.001ms verdict=aligned arm=full held=1000000/1000000 build=R282.682
+16:36:23.624 [INFO ] census build=R282.682 clk=0.0001ms t=35s cint=1.02s cfg=2ch/3000k/0.2ms mode=roll adc=8b/1.5c/RAW wire=LEGACY fps=65 fmax=47ms g50=16/g95=30/g99=47ms gN=0 fgap=724ms upd=72 rnd=47 pin=47 rwr=72 dmax=3.1ms tick=0.0ms tmax=9.7ms dms=5.9/9.7ms tp=0.7/5.2/0.0/0.0ms rmax=0.1ms smax=10.3ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=2.13M/2.13MS/s cap=9099kS/s meas=2.04V/-0.000/0.709/100000Hz/49.998%,2.00V/-0.000/0.705/100000Hz/50.159% lock=0 S wlock=0 S adv=0.0ms xdrift=2ms xs=0ms sm=11 xo=0ms utk=0ms tf=40 pmax=0.2ms srs=31ms xsa=0ms kmax=0.0ms xq=-27..0ms xw=0ms box=0.5 etk=18ms duty=0.37 buf=19.9 k lag=0.0s heal=1 tk=63 dsec=1.01s yld=0 boxs=12 xe=0/0ms xdraw=19/19ms cov=100/100% ep=175/175 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=3147dg/4.39 MB/s ovf=1 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=600 /ch mir=100% gen0=21/s gen1=0/s gen2=0/s mem=303/179MB
+16:36:23.626 [INFO ] channels ch1 t=103811561 p=74949842 h=1000000 e=175 x=34.607157 ch2 t=103811561 p=74949842 h=1000000 e=175 x=34.607156 | tapSpread=0.000ms drawSpread=0.001ms verdict=aligned arm=full held=1000000/1000000 build=R282.682
+16:36:24.637 [INFO ] census build=R282.682 clk=0.0001ms t=36s cint=1.01s cfg=2ch/3000k/0.2ms mode=roll adc=8b/1.5c/RAW wire=LEGACY fps=65 fmax=52ms g50=16/g95=29/g99=52ms gN=1 fgap=724ms upd=68 rnd=41 pin=41 rwr=68 dmax=3.4ms tick=0.0ms tmax=8.9ms dms=5.9/8.9ms tp=0.8/5.1/0.0/0.0ms rmax=0.1ms smax=8.0ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=2.17M/2.17MS/s cap=9139kS/s meas=2.05V/-0.001/0.710/100000Hz/49.917%,2.00V/-0.001/0.705/100000Hz/50.159% lock=0 S wlock=0 S adv=0.0ms xdrift=0ms xs=0ms sm=11 xo=0ms utk=0ms tf=39 pmax=0.4ms srs=27ms xsa=0ms kmax=0.0ms xq=-27..0ms xw=0ms box=0.5 etk=18ms duty=0.37 buf=4.1 k lag=0.0s heal=0 tk=63 dsec=1.01s yld=0 boxs=6 xe=0/0ms xdraw=-/34ms cov=0/100% ep=175/175 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=3156dg/4.40 MB/s ovf=1 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=600 /ch mir=100% gen0=20/s gen1=0/s gen2=0/s mem=303/181MB
+16:36:24.640 [INFO ] channels ch1 t=106853712 p=77149394 h=1000000 e=175 x=35.621208 ch2 t=106853712 p=77149394 h=1000000 e=175 x=35.621207 | tapSpread=0.000ms drawSpread=0.001ms verdict=aligned arm=full held=1000000/1000000 build=R282.682
+16:36:25.391 [WARN ] UI freeze detected — no UI heartbeat for 245 ms. trail: frame@87920ms -> frame-end@87920ms -> frame@87924ms -> frame-end@87924ms -> frame@87935ms -> frame-end@87935ms -> frame@87980ms -> frame-end@87981ms
+16:36:25.648 [INFO ] census build=R282.682 clk=0.0001ms t=37s cint=1.01s cfg=2ch/3000k/0.2ms mode=roll adc=8b/1.5c/RAW wire=LEGACY fps=57 fmax=51ms g50=17/g95=43/g99=51ms gN=1 fgap=724ms upd=74 rnd=51 pin=50 rwr=74 dmax=3.2ms tick=0.0ms tmax=9.1ms dms=6.0/9.1ms tp=0.8/5.2/0.0/0.0ms rmax=0.1ms smax=7.5ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=2.13M/2.13MS/s cap=9106kS/s meas=2.04V/-0.001/0.710/100000Hz/49.948%,2.00V/-0.000/0.705/100000Hz/50.159% lock=0 S wlock=0 S adv=0.0ms xdrift=0ms xs=0ms sm=11 xo=0ms utk=0ms tf=41 pmax=0.2ms srs=27ms xsa=0ms kmax=0.0ms xq=-42..0ms xw=0ms box=0.5 etk=18ms duty=0.38 buf=11.0 k lag=0.0s heal=0 tk=63 dsec=1.01s yld=2 boxs=14 xe=0/0ms xdraw=44/44ms cov=100/100% ep=175/175 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=3151dg/4.40 MB/s ovf=1 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=600 /ch mir=100% gen0=21/s gen1=0/s gen2=0/s mem=303/180MB
+16:36:25.651 [INFO ] channels ch1 t=109872838 p=79307986 h=1000000 e=175 x=36.627583 ch2 t=109872838 p=79307986 h=1000000 e=175 x=36.627582 | tapSpread=0.000ms drawSpread=0.001ms verdict=aligned arm=full held=1000000/1000000 build=R282.682
+16:36:26.658 [INFO ] census build=R282.682 clk=0.0001ms t=38s cint=1.01s cfg=2ch/3000k/0.2ms mode=roll adc=8b/1.5c/RAW wire=LEGACY fps=65 fmax=59ms g50=16/g95=36/g99=59ms gN=1 fgap=724ms upd=58 rnd=38 pin=38 rwr=58 dmax=3.2ms tick=0.0ms tmax=8.9ms dms=5.7/8.9ms tp=0.7/5.0/0.0/0.0ms rmax=0.1ms smax=7.5ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=2.15M/2.15MS/s cap=9090kS/s meas=2.04V/-0.002/0.709/100000Hz/49.948%,2.00V/-0.001/0.705/100000Hz/50.159% lock=0 S wlock=0 S adv=0.0ms xdrift=0ms xs=0ms sm=11 xo=0ms utk=0ms tf=41 pmax=0.2ms srs=42ms xsa=0ms kmax=0.0ms xq=-48..0ms xw=0ms box=0.5 etk=18ms duty=0.35 buf=9.6 k lag=0.0s heal=0 tk=63 dsec=1.01s yld=0 boxs=9 xe=0/0ms xdraw=63/63ms cov=100/100% ep=175/175 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=3152dg/4.40 MB/s ovf=1 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=600 /ch mir=100% gen0=20/s gen1=1/s gen2=0/s mem=295/180MB
+16:36:26.661 [INFO ] channels ch1 t=112909315 p=81474770 h=1000000 e=175 x=37.637834 ch2 t=112903590 p=81474770 h=1000000 e=175 x=37.637833 | tapSpread=1.908ms drawSpread=0.001ms verdict=WIRE/DRAIN arm=full held=1000000/1000000 build=R282.682
+16:36:28.159 [INFO ] census build=R282.682 clk=0.0001ms t=39s cint=1.50s cfg=2ch/3000k/0.2ms mode=roll adc=8b/1.5c/RAW wire=LEGACY fps=48 fmax=52ms g50=16/g95=47/g99=52ms gN=1 fgap=724ms upd=90 rnd=50 pin=50 rwr=90 dmax=2.1ms tick=0.0ms tmax=8.9ms dms=5.4/8.9ms tp=0.7/4.7/0.0/0.0ms rmax=0.1ms smax=0.7ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=2.15M/2.15MS/s cap=9110kS/s meas=2.04V/-0.001/0.710/100000Hz/49.948%,2.00V/-0.001/0.706/100000Hz/50.159% lock=0 S wlock=0 S adv=0.0ms xdrift=0ms xs=0ms sm=11 xo=0ms utk=0ms tf=39 pmax=0.2ms srs=38ms xsa=0ms kmax=0.0ms xq=-38..0ms xw=0ms box=0.5 etk=18ms duty=0.34 buf=4.1 k lag=0.0s heal=0 tk=63 dsec=1.01s yld=0 boxs=3 xe=0/0ms xdraw=50/-ms cov=100/0% ep=175/175 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=3151dg/4.40 MB/s ovf=1 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=600 /ch mir=100% gen0=20/s gen1=0/s gen2=0/s mem=296/180MB
+16:36:28.161 [INFO ] channels ch1 t=117418165 p=84702418 h=1000000 e=175 x=39.142691 ch2 t=117418165 p=84702418 h=1000000 e=175 x=39.142690 | tapSpread=0.000ms drawSpread=0.001ms verdict=aligned arm=full held=1000000/1000000 build=R282.682
+16:36:29.170 [INFO ] census build=R282.682 clk=0.0001ms t=40s cint=1.01s cfg=2ch/3000k/0.2ms mode=roll adc=8b/1.5c/RAW wire=LEGACY fps=50 fmax=62ms g50=16/g95=50/g99=62ms gN=4 fgap=724ms upd=58 rnd=34 pin=34 rwr=58 dmax=2.7ms tick=0.0ms tmax=9.2ms dms=5.6/9.2ms tp=0.7/4.9/0.0/0.0ms rmax=0.1ms smax=7.4ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=2.14M/2.14MS/s cap=9095kS/s meas=2.05V/0.001/0.709/100000Hz/49.997%,2.00V/0.001/0.706/100000Hz/50.171% lock=0 S wlock=0 S adv=0.0ms xdrift=0ms xs=0ms sm=11 xo=0ms utk=0ms tf=40 pmax=0.2ms srs=27ms xsa=0ms kmax=0.0ms xq=-42..0ms xw=0ms box=0.5 etk=17ms duty=0.35 buf=12.3 k lag=0.0s heal=0 tk=63 dsec=1.01s yld=0 boxs=8 xe=0/0ms xdraw=31/31ms cov=100/100% ep=175/175 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=3151dg/4.40 MB/s ovf=1 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=600 /ch mir=100% gen0=20/s gen1=0/s gen2=0/s mem=296/181MB
+16:36:29.173 [INFO ] channels ch1 t=120443018 p=86861010 h=1000000 e=175 x=40.150978 ch2 t=120437295 p=86861010 h=1000000 e=175 x=40.149069 | tapSpread=1.908ms drawSpread=1.909ms verdict=WIRE/DRAIN arm=full held=1000000/1000000 build=R282.682
+16:36:30.177 [INFO ] census build=R282.682 clk=0.0001ms t=41s cint=1.01s cfg=2ch/3000k/0.2ms mode=roll adc=8b/1.5c/RAW wire=LEGACY fps=55 fmax=46ms g50=15/g95=42/g99=46ms gN=0 fgap=724ms upd=62 rnd=35 pin=35 rwr=62 dmax=1.4ms tick=0.0ms tmax=8.9ms dms=5.9/8.9ms tp=0.7/5.1/0.0/0.0ms rmax=0.1ms smax=9.5ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=2.15M/2.15MS/s cap=9096kS/s meas=2.04V/-0.001/0.710/100000Hz/49.998%,2.00V/-0.001/0.706/100000Hz/50.159% lock=0 S wlock=0 S adv=0.0ms xdrift=0ms xs=0ms sm=11 xo=0ms utk=0ms tf=41 pmax=0.2ms srs=42ms xsa=0ms kmax=0.0ms xq=-31..0ms xw=0ms box=0.5 etk=18ms duty=0.37 buf=6.9 k lag=0.0s heal=0 tk=63 dsec=1.01s yld=0 boxs=9 xe=0/0ms xdraw=44/44ms cov=100/100% ep=175/175 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=3145dg/4.39 MB/s ovf=1 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=600 /ch mir=100% gen0=21/s gen1=0/s gen2=0/s mem=296/179MB
+16:36:30.179 [INFO ] channels ch1 t=123462233 p=89023698 h=1000000 e=175 x=41.157379 ch2 t=123462233 p=89023698 h=1000000 e=175 x=41.157378 | tapSpread=0.000ms drawSpread=0.001ms verdict=aligned arm=full held=1000000/1000000 build=R282.682
+16:36:31.677 [INFO ] census build=R282.682 clk=0.0001ms t=43s cint=1.50s cfg=2ch/3000k/0.2ms mode=roll adc=8b/1.5c/RAW wire=LEGACY fps=58 fmax=51ms g50=17/g95=48/g99=51ms gN=1 fgap=724ms upd=96 rnd=60 pin=60 rwr=96 dmax=3.2ms tick=0.0ms tmax=9.2ms dms=6.0/9.2ms tp=0.7/5.2/0.0/0.0ms rmax=0.1ms smax=8.1ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=2.12M/2.12MS/s cap=9096kS/s meas=-,2.00V/0.000/0.705/100000Hz/50.158% lock=0 S wlock=0 S adv=0.0ms xdrift=0ms xs=0ms sm=11 xo=0ms utk=0ms tf=40 pmax=0.2ms srs=31ms xsa=0ms kmax=0.0ms xq=-31..0ms xw=0ms box=0.5 etk=18ms duty=0.37 buf=4.1 k lag=0.0s heal=0 tk=63 dsec=1.01s yld=0 boxs=15 xe=0/0ms xdraw=32/32ms cov=100/100% ep=175/175 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=3155dg/4.40 MB/s ovf=1 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=600 /ch mir=100% gen0=20/s gen1=0/s gen2=0/s mem=296/180MB
+16:36:31.680 [INFO ] channels ch1 t=127976692 p=92210386 h=1000000 e=175 x=42.662200 ch2 t=127976692 p=92210386 h=1000000 e=175 x=42.662199 | tapSpread=0.000ms drawSpread=0.001ms verdict=aligned arm=full held=1000000/1000000 build=R282.682
+16:36:32.686 [INFO ] census build=R282.682 clk=0.0001ms t=44s cint=1.01s cfg=2ch/3000k/0.2ms mode=roll adc=8b/1.5c/RAW wire=LEGACY fps=54 fmax=50ms g50=15/g95=44/g99=50ms gN=0 fgap=724ms upd=64 rnd=38 pin=38 rwr=64 dmax=1.4ms tick=0.0ms tmax=9.2ms dms=5.6/9.2ms tp=0.7/4.9/0.0/0.0ms rmax=0.1ms smax=7.7ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=2.14M/2.14MS/s cap=9091kS/s meas=2.05V/-0.000/0.709/100000Hz/49.948%,2.00V/-0.000/0.706/100000Hz/50.159% lock=0 S wlock=0 S adv=0.0ms xdrift=1ms xs=0ms sm=11 xo=1ms utk=0ms tf=41 pmax=0.2ms srs=23ms xsa=0ms kmax=0.0ms xq=-29..0ms xw=0ms box=0.5 etk=18ms duty=0.35 buf=2.8 k lag=0.0s heal=1 tk=63 dsec=1.01s yld=0 boxs=6 xe=1/0ms xdraw=-/34ms cov=0/100% ep=175/175 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=3152dg/4.40 MB/s ovf=1 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=600 /ch mir=100% gen0=20/s gen1=0/s gen2=0/s mem=296/180MB
+16:36:32.688 [INFO ] channels ch1 t=131001488 p=94373074 h=1000000 e=175 x=43.670466 ch2 t=131001488 p=94373074 h=1000000 e=175 x=43.671271 | tapSpread=0.000ms drawSpread=0.805ms verdict=aligned arm=full held=1000000/1000000 build=R282.682
+16:36:32.891 [WARN ] UI freeze ended — unresponsive for 7545 ms.
+16:36:33.391 [WARN ] UI freeze detected — no UI heartbeat for 205 ms. trail: frame@95952ms -> frame-end@95952ms -> frame@95970ms -> frame-end@95970ms -> frame@95972ms -> frame-end@95972ms -> frame@95985ms -> frame-end@95985ms
+16:36:33.689 [INFO ] census build=R282.682 clk=0.0001ms t=45s cint=1.00s cfg=2ch/3000k/0.2ms mode=roll adc=8b/1.5c/RAW wire=LEGACY fps=54 fmax=58ms g50=17/g95=45/g99=58ms gN=2 fgap=724ms upd=64 rnd=42 pin=42 rwr=64 dmax=1.5ms tick=0.0ms tmax=8.5ms dms=5.5/8.5ms tp=0.7/4.8/0.0/0.0ms rmax=0.1ms smax=7.7ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=2.15M/2.15MS/s cap=9094kS/s meas=-,2.00V/-0.001/0.705/100000Hz/50.159% lock=0 S wlock=5.7 kS adv=0.0ms xdrift=1ms xs=0ms sm=11 xo=1ms utk=0ms tf=40 pmax=0.1ms srs=29ms xsa=0ms kmax=0.0ms xq=-32..0ms xw=0ms box=0.5 etk=18ms duty=0.35 buf=29.4 k lag=0.0s heal=1 tk=63 dsec=1.01s yld=0 boxs=4 xe=0/1ms xdraw=-/20ms cov=0/100% ep=175/175 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=3151dg/4.40 MB/s ovf=1 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=600 /ch mir=100% gen0=20/s gen1=0/s gen2=0/s mem=296/181MB
+16:36:33.692 [INFO ] channels ch1 t=134020791 p=96527570 h=1000000 e=175 x=44.676903 ch2 t=134015071 p=96527570 h=1000000 e=175 x=44.675796 | tapSpread=1.907ms drawSpread=1.107ms verdict=WIRE/DRAIN arm=full held=1000000/1000000 build=R282.682
+16:36:33.891 [WARN ] UI freeze ended — unresponsive for 509 ms.
+16:36:34.695 [INFO ] census build=R282.682 clk=0.0001ms t=46s cint=1.00s cfg=2ch/3000k/0.2ms mode=roll adc=8b/1.5c/RAW wire=LEGACY fps=59 fmax=52ms g50=16/g95=43/g99=52ms gN=1 fgap=724ms upd=62 rnd=39 pin=39 rwr=62 dmax=1.5ms tick=0.0ms tmax=8.7ms dms=5.7/8.7ms tp=0.7/5.0/0.0/0.0ms rmax=0.2ms smax=8.2ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=2.16M/2.16MS/s cap=9127kS/s meas=2.04V/-0.001/0.710/100000Hz/49.948%,2.00V/-0.001/0.706/100000Hz/50.159% lock=0 S wlock=0 S adv=0.0ms xdrift=1ms xs=0ms sm=11 xo=1ms utk=0ms tf=40 pmax=0.1ms srs=32ms xsa=0ms kmax=0.0ms xq=-31..0ms xw=0ms box=0.5 etk=18ms duty=0.36 buf=21.9 k lag=0.0s heal=1 tk=63 dsec=1.01s yld=1 boxs=9 xe=1/0ms xdraw=-/15ms cov=0/100% ep=175/175 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=3152dg/4.40 MB/s ovf=1 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=600 /ch mir=100% gen0=20/s gen1=0/s gen2=0/s mem=296/181MB
+16:36:34.698 [INFO ] channels ch1 t=137040034 p=98698450 h=1000000 e=175 x=45.683316 ch2 t=137040034 p=98698450 h=1000000 e=175 x=45.684121 | tapSpread=0.000ms drawSpread=0.805ms verdict=aligned arm=full held=1000000/1000000 build=R282.682
+16:36:35.708 [INFO ] census build=R282.682 clk=0.0001ms t=47s cint=1.01s cfg=2ch/3000k/0.2ms mode=roll adc=8b/1.5c/RAW wire=LEGACY fps=56 fmax=53ms g50=16/g95=48/g99=53ms gN=2 fgap=724ms upd=58 rnd=36 pin=36 rwr=58 dmax=3.0ms tick=0.0ms tmax=9.2ms dms=5.7/9.2ms tp=0.7/5.0/0.0/0.0ms rmax=0.2ms smax=9.6ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=2.13M/2.13MS/s cap=9105kS/s meas=2.04V/-0.000/0.710/100000Hz/49.998%,2.00V/0.000/0.705/100000Hz/50.159% lock=0 S wlock=5.7 kS adv=0.0ms xdrift=1ms xs=0ms sm=11 xo=1ms utk=0ms tf=40 pmax=0.2ms srs=24ms xsa=0ms kmax=0.0ms xq=-32..0ms xw=0ms box=0.5 etk=17ms duty=0.36 buf=7.6 k lag=0.0s heal=1 tk=63 dsec=1.01s yld=0 boxs=12 xe=1/0ms xdraw=-/8ms cov=0/100% ep=175/175 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=3152dg/4.40 MB/s ovf=1 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=600 /ch mir=100% gen0=20/s gen1=0/s gen2=0/s mem=296/181MB
+16:36:35.711 [INFO ] channels ch1 t=140053532 p=100861138 h=1000000 e=175 x=46.687813 ch2 t=140053532 p=100861138 h=1000000 e=175 x=46.688619 | tapSpread=0.000ms drawSpread=0.805ms verdict=aligned arm=full held=1000000/1000000 build=R282.682
+16:36:36.711 [INFO ] census build=R282.682 clk=0.0001ms t=48s cint=1.00s cfg=2ch/3000k/0.2ms mode=roll adc=8b/1.5c/RAW wire=LEGACY fps=59 fmax=51ms g50=15/g95=45/g99=51ms gN=1 fgap=724ms upd=70 rnd=50 pin=49 rwr=70 dmax=3.1ms tick=0.0ms tmax=9.1ms dms=5.8/9.1ms tp=0.7/5.1/0.0/0.0ms rmax=0.1ms smax=9.3ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=2.15M/2.15MS/s cap=9087kS/s meas=2.05V/0.001/0.709/100000Hz/49.997%,2.00V/0.001/0.705/100000Hz/50.175% lock=0 S wlock=0 S adv=0.0ms xdrift=1ms xs=0ms sm=11 xo=1ms utk=0ms tf=41 pmax=0.1ms srs=32ms xsa=0ms kmax=0.0ms xq=-27..0ms xw=0ms box=0.5 etk=18ms duty=0.36 buf=24.6 k lag=0.0s heal=1 tk=63 dsec=1.01s yld=0 boxs=13 xe=1/0ms xdraw=8/-ms cov=100/0% ep=175/175 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=3148dg/4.39 MB/s ovf=1 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=600 /ch mir=100% gen0=20/s gen1=1/s gen2=0/s mem=296/178MB
+16:36:36.714 [INFO ] channels ch1 t=143072742 p=103023826 h=1000000 e=175 x=47.694217 ch2 t=143072742 p=103023826 h=1000000 e=175 x=47.695022 | tapSpread=0.000ms drawSpread=0.805ms verdict=aligned arm=full held=1000000/1000000 build=R282.682
+16:36:37.721 [INFO ] census build=R282.682 clk=0.0001ms t=49s cint=1.01s cfg=2ch/3000k/0.2ms mode=roll adc=8b/1.5c/RAW wire=LEGACY fps=62 fmax=51ms g50=16/g95=37/g99=51ms gN=1 fgap=724ms upd=62 rnd=36 pin=36 rwr=62 dmax=1.4ms tick=0.0ms tmax=9.0ms dms=5.9/9.0ms tp=0.7/5.2/0.0/0.0ms rmax=0.1ms smax=8.6ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=2.13M/2.13MS/s cap=9098kS/s meas=2.04V/-0.001/0.709/100000Hz/49.947%,1.99V/-0.001/0.706/100000Hz/0.000% lock=0 S wlock=5.7 kS adv=0.0ms xdrift=1ms xs=0ms sm=11 xo=1ms utk=0ms tf=41 pmax=0.2ms srs=27ms xsa=0ms kmax=0.0ms xq=-27..0ms xw=0ms box=0.5 etk=18ms duty=0.37 buf=28.7 k lag=0.0s heal=1 tk=63 dsec=1.01s yld=2 boxs=10 xe=3/0ms xdraw=12/-ms cov=100/0% ep=175/175 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=3155dg/4.40 MB/s ovf=1 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=600 /ch mir=100% gen0=20/s gen1=0/s gen2=0/s mem=296/178MB
+16:36:37.724 [INFO ] channels ch1 t=146103367 p=105174226 h=1000000 e=175 x=48.704426 ch2 t=146103367 p=105174226 h=1000000 e=175 x=48.705231 | tapSpread=0.000ms drawSpread=0.805ms verdict=aligned arm=full held=1000000/1000000 build=R282.682
+16:36:38.736 [INFO ] census build=R282.682 clk=0.0001ms t=50s cint=1.02s cfg=2ch/3000k/0.2ms mode=roll adc=8b/1.5c/RAW wire=LEGACY fps=55 fmax=55ms g50=16/g95=49/g99=55ms gN=1 fgap=724ms upd=68 rnd=39 pin=39 rwr=68 dmax=2.7ms tick=0.0ms tmax=8.9ms dms=5.5/8.9ms tp=0.7/4.8/0.0/0.0ms rmax=0.1ms smax=8.8ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=2.18M/2.18MS/s cap=9079kS/s meas=2.04V/-0.000/0.710/100000Hz/49.941%,2.00V/0.000/0.705/100000Hz/50.158% lock=0 S wlock=0 S adv=0.0ms xdrift=1ms xs=0ms sm=11 xo=1ms utk=0ms tf=40 pmax=0.1ms srs=25ms xsa=0ms kmax=0.0ms xq=-25..0ms xw=0ms box=0.5 etk=18ms duty=0.34 buf=4.8 k lag=0.0s heal=1 tk=63 dsec=1.01s yld=0 boxs=6 xe=1/0ms xdraw=-/19ms cov=0/100% ep=175/175 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=3151dg/4.40 MB/s ovf=1 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=600 /ch mir=100% gen0=21/s gen1=0/s gen2=0/s mem=296/179MB
+16:36:38.740 [INFO ] channels ch1 t=149145368 p=107386066 h=1000000 e=175 x=49.718426 ch2 t=149145368 p=107386066 h=1000000 e=175 x=49.719231 | tapSpread=0.000ms drawSpread=0.805ms verdict=aligned arm=full held=1000000/1000000 build=R282.682
+16:36:39.739 [INFO ] census build=R282.682 clk=0.0001ms t=51s cint=1.00s cfg=2ch/3000k/0.2ms mode=roll adc=8b/1.5c/RAW wire=LEGACY fps=56 fmax=57ms g50=16/g95=46/g99=57ms gN=2 fgap=724ms upd=64 rnd=42 pin=42 rwr=64 dmax=2.0ms tick=0.0ms tmax=8.8ms dms=5.6/8.8ms tp=0.7/4.9/0.0/0.0ms rmax=0.1ms smax=10.1ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=2.12M/2.12MS/s cap=9111kS/s meas=-,2.00V/0.000/0.705/100000Hz/50.158% lock=0 S wlock=0 S adv=0.0ms xdrift=1ms xs=0ms sm=11 xo=1ms utk=0ms tf=40 pmax=0.2ms srs=23ms xsa=0ms kmax=0.0ms xq=-25..0ms xw=0ms box=0.5 etk=18ms duty=0.35 buf=6.1 k lag=0.0s heal=1 tk=63 dsec=1.01s yld=2 boxs=3 xe=1/0ms xdraw=-/8ms cov=0/100% ep=175/175 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=3150dg/4.39 MB/s ovf=1 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=600 /ch mir=100% gen0=20/s gen1=0/s gen2=0/s mem=296/179MB
+16:36:39.742 [INFO ] channels ch1 t=152164698 p=109507794 h=1000000 e=175 x=50.724870 ch2 t=152164698 p=109507794 h=1000000 e=175 x=50.725676 | tapSpread=0.000ms drawSpread=0.805ms verdict=aligned arm=full held=1000000/1000000 build=R282.682
+16:36:40.748 [INFO ] census build=R282.682 clk=0.0001ms t=52s cint=1.01s cfg=2ch/3000k/0.2ms mode=roll adc=8b/1.5c/RAW wire=LEGACY fps=61 fmax=47ms g50=14/g95=44/g99=47ms gN=0 fgap=724ms upd=66 rnd=44 pin=43 rwr=66 dmax=2.7ms tick=0.1ms tmax=9.0ms dms=5.6/9.0ms tp=0.7/4.9/0.0/0.0ms rmax=0.1ms smax=7.9ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=2.14M/2.14MS/s cap=9122kS/s meas=-,2.00V/0.001/0.705/100000Hz/50.159% lock=0 S wlock=5.7 kS adv=0.0ms xdrift=1ms xs=0ms sm=11 xo=1ms utk=0ms tf=41 pmax=0.1ms srs=31ms xsa=0ms kmax=0.0ms xq=-31..0ms xw=0ms box=0.5 etk=18ms duty=0.35 buf=6.9 k lag=0.0s heal=1 tk=63 dsec=1.01s yld=1 boxs=6 xe=0/1ms xdraw=-/32ms cov=0/100% ep=175/175 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=3153dg/4.40 MB/s ovf=1 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=600 /ch mir=100% gen0=20/s gen1=0/s gen2=0/s mem=296/181MB
+16:36:40.750 [INFO ] channels ch1 t=155189618 p=111670482 h=1000000 e=175 x=51.733176 ch2 t=155189618 p=111670482 h=1000000 e=175 x=51.733981 | tapSpread=0.000ms drawSpread=0.805ms verdict=aligned arm=full held=1000000/1000000 build=R282.682
+16:36:41.755 [INFO ] census build=R282.682 clk=0.0001ms t=53s cint=1.01s cfg=2ch/3000k/0.2ms mode=roll adc=8b/1.5c/RAW wire=LEGACY fps=61 fmax=50ms g50=16/g95=39/g99=50ms gN=0 fgap=724ms upd=64 rnd=35 pin=35 rwr=64 dmax=2.2ms tick=0.0ms tmax=9.3ms dms=5.5/9.3ms tp=0.7/4.8/0.0/0.0ms rmax=1.2ms smax=7.4ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=2.15M/2.15MS/s cap=9086kS/s meas=2.05V/-0.001/0.709/100000Hz/49.949%,- lock=0 S wlock=5.7 kS adv=0.0ms xdrift=1ms xs=0ms sm=11 xo=3ms utk=1ms tf=37 pmax=0.1ms srs=27ms xsa=0ms kmax=0.0ms xq=-31..0ms xw=0ms box=0.5 etk=18ms duty=0.34 buf=11.0 k lag=0.0s heal=1 tk=63 dsec=1.01s yld=0 boxs=3 xe=3/0ms xdraw=-/8ms cov=0/100% ep=175/175 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=3144dg/4.39 MB/s ovf=1 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=600 /ch mir=100% gen0=20/s gen1=0/s gen2=0/s mem=296/180MB
+16:36:41.758 [INFO ] channels ch1 t=158203026 p=113833170 h=1000000 e=175 x=52.737646 ch2 t=158203026 p=113833170 h=1000000 e=175 x=52.738452 | tapSpread=0.000ms drawSpread=0.805ms verdict=aligned arm=full held=1000000/1000000 build=R282.682
+16:36:43.251 [INFO ] census build=R282.682 clk=0.0001ms t=54s cint=1.50s cfg=2ch/3000k/0.2ms mode=roll adc=8b/1.5c/RAW wire=LEGACY fps=62 fmax=48ms g50=16/g95=41/g99=48ms gN=0 fgap=724ms upd=90 rnd=63 pin=63 rwr=90 dmax=2.8ms tick=0.0ms tmax=8.9ms dms=5.7/8.9ms tp=0.7/4.9/0.0/0.0ms rmax=0.1ms smax=0.2ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=2.16M/2.16MS/s cap=9116kS/s meas=2.04V/0.000/0.709/100000Hz/49.999%,2.00V/0.001/0.705/100000Hz/50.172% lock=0 S wlock=0 S adv=0.0ms xdrift=1ms xs=0ms sm=11 xo=1ms utk=0ms tf=40 pmax=0.2ms srs=25ms xsa=0ms kmax=0.0ms xq=-25..0ms xw=0ms box=0.5 etk=18ms duty=0.35 buf=13.7 k lag=0.0s heal=1 tk=63 dsec=1.01s yld=0 boxs=6 xe=1/0ms xdraw=-/32ms cov=0/100% ep=175/175 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=3155dg/4.40 MB/s ovf=1 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=600 /ch mir=100% gen0=20/s gen1=0/s gen2=0/s mem=296/181MB
+16:36:43.254 [INFO ] channels ch1 t=162694662 p=117060818 h=1000000 e=175 x=54.234857 ch2 t=162700391 p=117060818 h=1000000 e=175 x=54.237572 | tapSpread=1.910ms drawSpread=2.715ms verdict=WIRE/DRAIN arm=full held=1000000/1000000 build=R282.682
+16:36:44.254 [INFO ] census build=R282.682 clk=0.0001ms t=55s cint=1.00s cfg=2ch/3000k/0.2ms mode=roll adc=8b/1.5c/RAW wire=LEGACY fps=57 fmax=52ms g50=16/g95=48/g99=52ms gN=1 fgap=724ms upd=60 rnd=39 pin=39 rwr=60 dmax=2.5ms tick=0.0ms tmax=8.4ms dms=5.6/8.4ms tp=0.7/5.0/0.0/0.0ms rmax=0.1ms smax=8.4ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=2.12M/2.12MS/s cap=9083kS/s meas=2.05V/-0.002/0.709/100000Hz/49.949%,- lock=0 S wlock=4.1 kS adv=0.0ms xdrift=1ms xs=0ms sm=11 xo=3ms utk=0ms tf=41 pmax=0.2ms srs=32ms xsa=0ms kmax=0.0ms xq=-32..0ms xw=0ms box=0.5 etk=18ms duty=0.35 buf=4.1 k lag=0.0s heal=1 tk=63 dsec=1.01s yld=2 boxs=3 xe=3/0ms xdraw=45/-ms cov=100/0% ep=175/175 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=3152dg/4.40 MB/s ovf=1 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=600 /ch mir=100% gen0=20/s gen1=0/s gen2=0/s mem=296/181MB
+16:36:44.256 [INFO ] channels ch1 t=165708218 p=119186642 h=1000000 e=175 x=55.239377 ch2 t=165708218 p=119186642 h=1000000 e=175 x=55.240182 | tapSpread=0.000ms drawSpread=0.805ms verdict=aligned arm=full held=1000000/1000000 build=R282.682
+16:36:45.753 [INFO ] census build=R282.682 clk=0.0001ms t=57s cint=1.50s cfg=2ch/3000k/0.2ms mode=roll adc=8b/1.5c/RAW wire=LEGACY fps=60 fmax=51ms g50=14/g95=42/g99=51ms gN=1 fgap=724ms upd=94 rnd=65 pin=65 rwr=94 dmax=3.1ms tick=0.0ms tmax=9.1ms dms=5.8/9.1ms tp=0.7/5.1/0.0/0.0ms rmax=0.1ms smax=8.9ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=2.15M/2.15MS/s cap=9097kS/s meas=2.05V/-0.000/0.709/100000Hz/49.948%,- lock=0 S wlock=5.7 kS adv=0.0ms xdrift=1ms xs=0ms sm=11 xo=3ms utk=0ms tf=40 pmax=0.2ms srs=27ms xsa=0ms kmax=0.0ms xq=-34..0ms xw=0ms box=0.5 etk=17ms duty=0.36 buf=13.0 k lag=0.0s heal=1 tk=63 dsec=1.01s yld=2 boxs=6 xe=3/0ms xdraw=-/13ms cov=0/100% ep=175/175 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=3151dg/4.40 MB/s ovf=1 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=600 /ch mir=100% gen0=20/s gen1=0/s gen2=0/s mem=296/182MB
+16:36:45.756 [INFO ] channels ch1 t=170205524 p=122414290 h=1000000 e=175 x=56.738479 ch2 t=170205524 p=122414290 h=1000000 e=175 x=56.739285 | tapSpread=0.000ms drawSpread=0.805ms verdict=aligned arm=full held=1000000/1000000 build=R282.682
+16:36:47.263 [INFO ] census build=R282.682 clk=0.0001ms t=58s cint=1.51s cfg=2ch/3000k/0.2ms mode=roll adc=8b/1.5c/RAW wire=LEGACY fps=64 fmax=47ms g50=14/g95=40/g99=47ms gN=0 fgap=724ms upd=96 rnd=56 pin=56 rwr=96 dmax=2.4ms tick=0.0ms tmax=10.0ms dms=5.6/10.0ms tp=0.7/4.9/0.0/0.0ms rmax=0.1ms smax=0.4ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=2.16M/2.16MS/s cap=9108kS/s meas=2.05V/-0.001/0.710/100000Hz/49.930%,2.00V/-0.001/0.705/100000Hz/50.159% lock=0 S wlock=0 S adv=0.0ms xdrift=1ms xs=0ms sm=11 xo=1ms utk=0ms tf=41 pmax=0.1ms srs=29ms xsa=0ms kmax=0.0ms xq=-29..0ms xw=0ms box=0.5 etk=18ms duty=0.35 buf=4.8 k lag=0.0s heal=1 tk=63 dsec=1.01s yld=0 boxs=5 xe=1/0ms xdraw=-/32ms cov=0/100% ep=175/175 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=3151dg/4.40 MB/s ovf=1 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=600 /ch mir=100% gen0=21/s gen1=1/s gen2=0/s mem=297/179MB
+16:36:47.265 [INFO ] channels ch1 t=174725672 p=125674706 h=1000000 e=175 x=58.245197 ch2 t=174725672 p=125674706 h=1000000 e=175 x=58.246003 | tapSpread=0.000ms drawSpread=0.805ms verdict=aligned arm=full held=1000000/1000000 build=R282.682
+16:36:48.267 [INFO ] census build=R282.682 clk=0.0001ms t=59s cint=1.00s cfg=2ch/3000k/0.2ms mode=roll adc=8b/1.5c/RAW wire=LEGACY fps=59 fmax=45ms g50=17/g95=36/g99=45ms gN=0 fgap=724ms upd=74 rnd=47 pin=46 rwr=74 dmax=3.3ms tick=0.0ms tmax=8.9ms dms=5.7/8.9ms tp=0.7/5.0/0.0/0.0ms rmax=0.1ms smax=7.6ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=2.15M/2.15MS/s cap=9104kS/s meas=2.04V/-0.000/0.710/100000Hz/49.999%,2.00V/0.000/0.705/100000Hz/50.159% lock=0 S wlock=0 S adv=0.0ms xdrift=1ms xs=0ms sm=11 xo=1ms utk=0ms tf=39 pmax=0.2ms srs=38ms xsa=0ms kmax=0.0ms xq=-38..0ms xw=0ms box=0.5 etk=18ms duty=0.35 buf=6.1 k lag=0.0s heal=1 tk=63 dsec=1.01s yld=0 boxs=6 xe=1/0ms xdraw=-/29ms cov=0/100% ep=175/175 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=3151dg/4.40 MB/s ovf=1 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=600 /ch mir=100% gen0=20/s gen1=0/s gen2=0/s mem=297/180MB
+16:36:48.270 [INFO ] channels ch1 t=177739179 p=127829202 h=1000000 e=175 x=59.249695 ch2 t=177739179 p=127829202 h=1000000 e=175 x=59.250501 | tapSpread=0.000ms drawSpread=0.805ms verdict=aligned arm=full held=1000000/1000000 build=R282.682
+16:36:49.289 [INFO ] census build=R282.682 clk=0.0001ms t=60s cint=1.02s cfg=2ch/3000k/0.2ms mode=roll adc=8b/1.5c/RAW wire=LEGACY fps=56 fmax=44ms g50=17/g95=42/g99=44ms gN=0 fgap=724ms upd=68 rnd=42 pin=42 rwr=68 dmax=1.4ms tick=0.0ms tmax=9.2ms dms=5.7/9.2ms tp=0.7/4.9/0.0/0.0ms rmax=0.1ms smax=7.9ms ovmax=0.0ms native=on (zero-x / in-place envelope) pull=2.12M/2.12MS/s cap=9123kS/s meas=2.05V/-0.000/0.709/100000Hz/49.948%,2.00V/0.001/0.705/100000Hz/50.158% lock=0 S wlock=5.7 kS adv=0.0ms xdrift=1ms xs=0ms sm=11 xo=1ms utk=0ms tf=39 pmax=0.1ms srs=29ms xsa=0ms kmax=0.0ms xq=-29..0ms xw=0ms box=0.5 etk=18ms duty=0.35 buf=24.0 k lag=0.0s heal=1 tk=63 dsec=1.01s yld=0 boxs=10 xe=1/0ms xdraw=-/6ms cov=0/100% ep=175/175 bw=0 sinc=0 fft=0 drop=0 S/s wire=0g rx=3152dg/4.40 MB/s ovf=1 cbLife=0/0/0 errObsLife=0 udpDiagObsLife=0 rxErrLife=0 ser=1.00 M/ch vis=600 /ch mir=100% gen0=20/s gen1=0/s gen2=0/s mem=297/182MB
+16:36:49.292 [INFO ] channels ch1 t=180809934 p=129991890 h=1000000 e=175 x=60.273283 ch2 t=180809934 p=129991890 h=1000000 e=175 x=60.274088 | tapSpread=0.000ms drawSpread=0.805ms verdict=aligned arm=full held=1000000/1000000 build=R282.682
+16:36:49.812 [WARN ] ENF acquisition diagnostics: produced=182196462 sent=131310802 dropped=50885660 dma_overrun=50885660 non_dma_drop=0 poll_gap_max_us=1954
+16:36:49.815 [WARN ] ENF hardware diagnostics (STOP ACK): ADC OVR latch observations CH1/CH2/CH3=0/0/0; ADC DMA ErrorCode CH1/CH2/CH3=0/0/0; DAC underrun recoveries CH1/CH2=0/0; DAC rearm failures CH1/CH2=0/0; adc_stage_high_water=1048519
+16:36:49.817 [INFO ] ENF DWT PROFILE BEGIN; cycles_per_us=480; rows=15
+16:36:49.820 [INFO ] ENF DWT STREAM_SEND; count=192879; min_cycles=6333; mean_cycles=62470; max_cycles=66555; min_us=13.194; mean_us=130.146; max_us=138.656; flags=0
+16:36:49.822 [INFO ] ENF DWT FFT; count=31859; min_cycles=45; mean_cycles=74; max_cycles=145; min_us=0.094; mean_us=0.154; max_us=0.302; flags=0
+16:36:49.824 [INFO ] ENF DWT BRACKET_OVERHEAD; count=64; min_cycles=1; mean_cycles=1; max_cycles=1; min_us=0.002; mean_us=0.002; max_us=0.002; flags=0
+16:36:49.826 [INFO ] ENF DWT STREAM_COPY; count=192879; min_cycles=85; mean_cycles=2832; max_cycles=3605; min_us=0.177; mean_us=5.900; max_us=7.510; flags=0
+16:36:49.829 [INFO ] ENF DWT ADC_STAGE_COPY; count=59899; min_cycles=90; mean_cycles=552; max_cycles=9552; min_us=0.188; mean_us=1.150; max_us=19.900; flags=0
+16:36:49.831 [INFO ] ENF DWT ADC_CACHE_INVALIDATE; count=85904; min_cycles=41; mean_cycles=1900; max_cycles=3137; min_us=0.085; mean_us=3.958; max_us=6.535; flags=0
+16:36:49.833 [INFO ] ENF DWT ADC_STATUS_POLL; count=31861; min_cycles=340; mean_cycles=20270; max_cycles=22542; min_us=0.708; mean_us=42.229; max_us=46.962; flags=0
+16:36:49.835 [INFO ] ENF DWT ADC_RAW_BLOCK; count=384548; min_cycles=13477; mean_cycles=42415; max_cycles=147595; min_us=28.077; mean_us=88.365; max_us=307.490; flags=0
+16:36:49.837 [INFO ] ENF DWT ENF_POLL; count=35803; min_cycles=372; mean_cycles=819277; max_cycles=199995462; min_us=0.775; mean_us=1706.827; max_us=416657.213; flags=0
+16:36:49.839 [INFO ] ENF DWT ADC_STAGE_MDMA; count=63620; min_cycles=3197; mean_cycles=105140; max_cycles=144594; min_us=6.660; mean_us=219.042; max_us=301.238; flags=0
+16:36:49.842 [INFO ] ENF DWT ADC_STAGE_MDMA_CACHE; count=171516; min_cycles=37; mean_cycles=1892; max_cycles=3388; min_us=0.077; mean_us=3.942; max_us=7.058; flags=0
+16:36:49.844 [INFO ] ENF DWT MDMA_MODE; count=1; value=0x00000001; flags=0
+16:36:49.846 [INFO ] ENF DWT MDMA_CFG_CH1; count=1; value=0x00000000; flags=0
+16:36:49.848 [INFO ] ENF DWT MDMA_CFG_CH2; count=1; value=0x00000000; flags=0
+16:36:49.851 [INFO ] ENF DWT MDMA_CFG_CH3; count=1; value=0x00000000; flags=0
+16:36:49.853 [INFO ] ENF DWT PROFILE END
+16:36:49.859 [INFO ] UDP run ingress — STOP qcap=4096 rcvbuf=16777216 B rx=192880dg/269178140B pinned=192880 foreign=0 queued=192880 dispatched=192880 qdrop=0dg/0B oversize=0 rxerr=0 qdepth=0->0 qhigh=145dg/202758B qwait=max5202us/mean53us dispatch_cb=192880/mean23us/max4371us/total4488ms
+16:36:49.862 [INFO ] ENF HOST PROFILE — STOP; gate_wait_n=177763/total_ms=35.2/mean_us=0.2/max_us=3013.6; parse_frame_n=193148/total_ms=3512.6/mean_us=18.2/max_us=4362.3; emit_frame_n=192274/total_ms=7063.6/mean_us=36.7/max_us=59475.3; frames=0; samples_per_channel=0; raw_callback_n=0/total_ms=0.0/mean_us=0.0/max_us=0.0; conversion_n=0/total_ms=0.0/mean_us=0.0/max_us=0.0; data_callback_n=0/total_ms=0.0/mean_us=0.0/max_us=0.0; device_stream_source_OnFrame_n=0/total_ms=0.0/mean_us=0.0/max_us=0.0; frame_output_n=192009/total_ms=7165.4/mean_us=37.3/max_us=9991.2; frame_queue_wait_n=0/total_ms=0.0/mean_us=0.0/max_us=0.0; frame_queue_high=153; frame_queue_bytes_high=465742; frame_queue_bytes_now=0
+16:36:49.867 [INFO ] ENF board finals — produced 182196462, sent 131310802, dropped 50885660 (finals valid u32 low words); wire: 0 dseq gap(s), 0 garbage datagram(s), 1 overflow event(s), 0 ambiguous dseq packet(s), 0 sample(s) unaccounted (wire estimate), 131310802 sample(s) emitted by transport (not proof of acquisition delivery); callback faults since source/device creation: UDP=0, data=0, wire trace=0, error observers=0, UDP diagnostic observers=0, receive=0 (not sample-loss counts); START queue: 268 buffered, 268 replayed, 0 unbuffered datagram(s), peak 333716 payload bytes
+16:36:49.871 [INFO ] Planar session retired: frames=192274 samples(all channels)=262621604 rejected=0 compatibility-rejected=0 clock-rejected=0 faults=0 missing/ch=50885660 index-estimated=False STOP=True EOS=True; this is not a physical losslessness or throughput verdict.
+16:36:49.874 [INFO ] Stream pump — retired snapshot after device STOP/EOS barrier: moved 260,446,628 sample(s), 36,864 staged undrained, 0 overflow-dropped (physical tail is not certified).
+16:36:49.877 [WARN ] Device stream accounting — 62314 gap(s) / 101771320 gap sample(s), 1650688 overflow-dropped, 0 duplicate frame(s) skipped; 0 accepted frame(s) with invalid/unknown rate metadata, 0 observed rate change(s); 0 channel-frame(s) / 0 channel sample(s) rejected for invalid index (may overlap gap counts); 0 channel-frame(s) with estimated indices (not a loss count). Timing across anomalies is unverified (the ENF wire verdict is in the log).
+16:36:52.739 [INFO ] OcsFFT exited cleanly.
+16:36:52.775 [DEBUG] first-chance: SocketException: A blocking operation was interrupted by a call to WSACancelBlockingCall. · at System.Net.Sockets.Socket.ReceiveFrom(Byte[] buffer, Int32 offset, Int32 size, SocketFlags socketFlags, EndPoint& remoteEP)
+16:36:52.783 [INFO ] UDP ingress lifetime — qcap=4096 dg rcvbuf=16777216 B rx=192890 dg/269178925 B pinned=192890 queued=192890 dispatched=192890 qdrop=0 dg/0 B oversize=0 rxerr=0 qdepth=0 qhigh=145 dg/202758 B qwait=max 5202 us/mean 53 us
