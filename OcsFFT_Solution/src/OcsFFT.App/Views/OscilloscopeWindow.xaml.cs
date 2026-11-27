@@ -149,13 +149,10 @@ namespace Enf.OcsFFT.App.Views
             return SdivLadderValues[index];
         }
 
-        // R28-AUTO-TIMEDIV: one-shot TIME/DIV that keeps the 10-div window
-        // in the rendering sweet spot for the dial's SampleRate. High fs
-        // × large s/div => window = 10·s/div·fs saturates the chart; this
-        // picks the ladder rung that lands near ~10k pts (healthy
-        // 2k–50k) exactly once at Run/Single, then the knob is live.
-        // The CheckBox (default ON, lives in the HORIZONTAL panel, not
-        // the main toolbar) lets the operator keep a manual choice.
+        // R28 — Auto TIME/DIV (one-shot at Run)
+        // window = 10 × S/div × fs   (points visible in 10 divs)
+        // Picks the ladder rung near the sweet spot, then the knob stays live.
+        // Checkbox is in HORIZONTAL panel, default ON.
         private bool IsAutoTimeDivEnabled
         {
             get { return AutoTimeDivCheck != null && AutoTimeDivCheck.IsChecked == true; }
@@ -165,16 +162,12 @@ namespace Enf.OcsFFT.App.Views
         {
             if (!(fs > 0) || double.IsNaN(fs) || double.IsInfinity(fs)) fs = SelectedSampleRate();
             if (!(fs > 0) || double.IsNaN(fs) || double.IsInfinity(fs)) fs = 1.0e6;
-            const double target = 3000.0; // user correction: 100kS/s window must be 2ms (2k pts) not 20ms (20k) — pull LEFT (compressed), previous 10k/25k were too open
-            const double healthyMin = 2000.0;
+            const double target = 3000.0;     // sweet spot — e.g. 100kS/s → 2ms (2k pts)
+            const double healthyMin = 2000.0; // healthy window 2k–50k
             const double healthyMax = 50000.0;
             int best = 0;
             double bestScore = double.MaxValue;
-            // Score prefers closeness to target on a log scale (1-2-5 ladder
-            // is logarithmic), and strongly prefers staying inside the
-            // healthy band; outside it the distance to the nearest edge
-            // dominates. This yields the smallest healthy window nearest target
-            // when inside, and the nearest healthy edge when outside.
+            // Log-distance to target; outside healthy band, distance to nearest edge dominates.
             for (int i = 0; i < SdivLadderValues.Length; i++)
             {
                 double sdiv = SdivLadderValues[i];
@@ -202,7 +195,7 @@ namespace Enf.OcsFFT.App.Views
                 }
                 else if (Math.Abs(score - bestScore) < 1e-12)
                 {
-                    // Tie-break: prefer the *smaller* window (more compressed, LEFT — user: 100kS/s must be 2ms not 20ms)
+                    // Tie → pick smaller window (more compressed, left).
                     double bestWindow = 10.0 * SdivLadderValues[best] * fs;
                     if (window < bestWindow) best = i;
                 }

@@ -91,7 +91,7 @@
                                 Margin="0,5,0,0" ToolTip="1-2-5 ladder: 100 ns/div to 1 s/div. Below the sample resolution the readout reports the real 2-sample floor; no synthetic ADC bandwidth is implied." />
                         <CheckBox x:Name="AutoTimeDivCheck" Content="Auto TIME/DIV at Run" IsChecked="True" FontSize="10" Margin="0,4,0,0"
                                   VerticalAlignment="Center" Opacity="0.92" Foreground="{DynamicResource Brush.TextDim}"
-                                  ToolTip="When checked, pressing Run/ Single automatically picks the TIME/DIV that keeps the 10-div window in the sweet spot for the selected SampleRate (roughly 2k–50k points, target ~10k). Uncheck to keep your manual TIME/DIV at Run. You can still turn the knob freely during the run." />
+                                  ToolTip="When ON, Run/Single picks TIME/DIV so window = 10 × S/div × fs stays near 3k points (healthy 2k–50k). e.g. 100kS/s → 2ms/div. Uncheck to keep your manual setting. Knob stays live during run." />
                         <TextBlock Text="DISPLAY &amp; RENDER" FontSize="10.5" Margin="0,6,0,2"
                                    Foreground="{DynamicResource Brush.TextDim}" />
                         <UniformGrid Columns="2">
