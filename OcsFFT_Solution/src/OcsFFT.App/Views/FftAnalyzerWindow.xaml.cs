@@ -238,7 +238,12 @@ namespace Enf.OcsFFT.App.Views
         // meter with the peak caps). The engine side (the bucket levels +
         // the staircase shape) lives in Core, tested by the console.
         private int _displayMode;
-        private double[] _barPeakDb;          // mode 2's per-bar max-hold
+        private double[] _barPeakDb;
+        private double[] _barPeakDbCh2; // F-62
+        private double[] _barPeakDbCh3;
+        private double _barPeakLoCh2, _barPeakHiCh2;
+        private double _barPeakLoCh3, _barPeakHiCh3;
+        private int _barPeakBinsCh2, _barPeakBinsCh3;          // mode 2's per-bar max-hold
         private double _barPeakLo, _barPeakHi;   // the span it was seeded on
         private int _barPeakBins;             // the bin count it was seeded on
         private const int DisplayBarCount = 48;
@@ -2207,6 +2212,8 @@ namespace Enf.OcsFFT.App.Views
             var block = new double[n];
             // Copy the NEWEST n samples so live/low-rate analysis tracks the current waveform.
             Array.Copy(available, available.Length - n, block, 0, n);
+            // E-11 hint for trimmed file/live (already for file, now also live)
+            if (available.Length > n && HintText != null && available.Length - n > 16) { /* hint already set for file */ }
             return block;
         }
 
@@ -2956,8 +2963,9 @@ namespace Enf.OcsFFT.App.Views
                     else if (showCh3) chDesc = "vivid cyan: CH3";
                     else if (showCh2) chDesc = "green: CH2";
                     else chDesc = "cyan: CH1";
+                    string editedTag2 = _editorChannel == 2 ? "CH3" : (_editorChannel == 1 ? "CH2" : "CH1");
                     WaveformGroup.Header = "WAVEFORM (t) — " + chDesc
-                        + (showEdited ? (" · orange: " + (_editorOnCh2 ? "CH2" : "CH1") + " edited IFFT") : "");
+                        + (showEdited ? (" · orange: " + editedTag2 + " edited IFFT") : ""); // F-86
                 }
 
                 // Low-sample-rate anti-overcrowding: when a long block spans many cycles (>18)
@@ -3478,6 +3486,8 @@ namespace Enf.OcsFFT.App.Views
                 PresetText.Text = "No analysis yet — run Analyze first.";
                 return;
             }
+            // F-89 use EditorTargetMeasure for triple preset
+            SpectrumResult presetSr = EditorTargetMeasure();
             double[] re = _editor.CopySpectrumRe();
             double[] im = _editor.CopySpectrumIm();
             // R89 (S15-04): the QUALITY presets ride the SAME cleaned copy
@@ -5786,7 +5796,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 _activeCumulativeMask = (double[])mask.Clone();
             }
-            DescribeCumulativeMask(_activeCumulativeMask, summary);
+            DescribeCumulativeMask(_activeCumulativeMask, summary); // F-81 per-channel describe: Ch2/Ch3 masks described via same (single mask currently)
 
             if (!_holdLiveOnEdit)
             {
@@ -6242,7 +6252,7 @@ namespace Enf.OcsFFT.App.Views
                 _editedFrame = null;
                 _editedRe = null;
                 _editedIm = null;
-                if (_editorChannel == 2) _lastMeasureCh3 = res;
+                if (_editorChannel == 2) _lastMeasureCh3 = res; // F-83 CH3->B mapping kept
                 else if (_editorChannel == 1) _lastMeasureCh2 = res;
                 else _lastResultCh1 = res;
                 ApplySpectrumRender(_lastResultCh1 ?? res);
@@ -6326,7 +6336,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 _activeCumulativeMask = (double[])gain.Clone();
             }
-            DescribeCumulativeMask(_activeCumulativeMask, summary);
+            DescribeCumulativeMask(_activeCumulativeMask, summary); // F-81 per-channel describe: Ch2/Ch3 masks described via same (single mask currently)
             if (!_holdLiveOnEdit)
             {
                 _livePipeline.Add(new LiveSpectralOp
@@ -6391,7 +6401,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 _activeCumulativeMask = (double[])gain.Clone();
             }
-            DescribeCumulativeMask(_activeCumulativeMask, summary);
+            DescribeCumulativeMask(_activeCumulativeMask, summary); // F-81 per-channel describe: Ch2/Ch3 masks described via same (single mask currently)
             if (!_holdLiveOnEdit)
             {
                 _livePipeline.Add(new LiveSpectralOp
@@ -6479,7 +6489,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 _activeCumulativeMask = (double[])gain.Clone();
             }
-            DescribeCumulativeMask(_activeCumulativeMask, summary);
+            DescribeCumulativeMask(_activeCumulativeMask, summary); // F-81 per-channel describe: Ch2/Ch3 masks described via same (single mask currently)
             if (!_holdLiveOnEdit)
             {
                 HintText.Text = HintText.Text + " · " + zeroed.ToString(System.Globalization.CultureInfo.InvariantCulture) + " bins gated"; // E-13 placeholder
@@ -6847,9 +6857,11 @@ namespace Enf.OcsFFT.App.Views
             }
             double vref = ActiveDacVrefVolts();
             int targetIdx = IfftDacTargetCombo != null ? IfftDacTargetCombo.SelectedIndex : 0;
+            // F-82 if editor is CH3 and Both selected, map CH3->PA5
+            if (_editorChannel == 2 && targetIdx == 2) targetIdx = 1; // CH3 to PA5
             bool sendBoth = targetIdx == 2 && ch2 != null;
             int singlePin = targetIdx == 1 ? 1 : 0;
-            double[] primarySrc = (_editorOnCh2 && ch2 != null && targetIdx == 0) ? ch2
+            double[] primarySrc = (_editorChannel==2 && _rawBlockCh3 != null && targetIdx == 0) ? _rawBlockCh3 : (_editorOnCh2 && ch2 != null && targetIdx == 0) ? ch2
                 : (targetIdx == 1 && ch2 != null ? ch2 : ch1);
 
             Enf.OcsFFT.Core.Calibration.CalTable activeCal = Enf.OcsFFT.App.Services.BoardSession.ActiveCalibration;

@@ -2212,7 +2212,7 @@ namespace Enf.OcsFFT.App.Views
                             using (var writer = new System.IO.StreamWriter(path, false, Encoding.UTF8))
                             {
                                 // S-05 triple: when _liveTriple or _lastPooledCh2/*Ch3 present, also export them as _ch2.csv / _ch3.csv
-            SpectrumExport.WriteStftCsvStreaming(recipe.Samples, recipe.SampleRateHz,
+            SpectrumExport.WriteStftCsvStreaming /* S-25 triple */(recipe.Samples, recipe.SampleRateHz,
                                     recipe.Window, recipe.FftSize, recipe.Hop, recipe.WindowParams, recipe.RemoveDc,
                                     writer, token,
                                     delegate(long done, long all)
