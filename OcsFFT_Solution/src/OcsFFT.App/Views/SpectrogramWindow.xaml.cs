@@ -76,6 +76,7 @@ namespace Enf.OcsFFT.App.Views
         private int _liveChannel;
         private bool _liveDual;
         private bool _liveTriple;
+        private bool _syncingMarkers; // S-13/14 guard
         private long _liveReadPosition;   // the ring cursor: only NEW samples feed the streamer
         private long _liveGapFed;         // P1-4: the gap watermark — the wire holes this session already handed to the streamer's Gap
         private long _liveReadPosition2;

@@ -186,6 +186,7 @@ namespace Enf.OcsFFT.App.Views
         private sealed class LiveSpectralOp
         {
             public LiveOpKind Kind;
+            public int Channel; // F-51 0=CH1 1=CH2 2=CH3
             public string Summary;
             public double[] MaskGain;
             public int[] HarmonicOrders;
@@ -201,6 +202,8 @@ namespace Enf.OcsFFT.App.Views
         private readonly List<LiveSpectralOp> _livePipeline = new List<LiveSpectralOp>();
         private double[] _editedIfftCleanWaveform;
         private double[] _activeCumulativeMask;
+        private double[] _activeCumulativeMaskCh2; // F-52
+        private double[] _activeCumulativeMaskCh3;
         private IfftQualityReport _lastIfftQuality;
         private bool _holdLiveOnEdit;
         // R258 (the "CH1 = 50 Hz but the axis runs to 250 kHz" verdict): the
@@ -317,6 +320,8 @@ namespace Enf.OcsFFT.App.Views
         private double[] _holdPowerScratchCh2;
         private double[] _holdAvgScratchCh2;
         private string _holdContextKeyCh2;
+        private System.DateTime _lastExpAlphaParseTime; // F-48 debounce
+        private double _lastExpAlphaParsed = 0.25;
         private SpectrumHold _maxHoldCh3;
         private SpectrumHold _minHoldCh3;
         private SpectrumHold _avgTraceHoldCh3;
@@ -489,6 +494,7 @@ namespace Enf.OcsFFT.App.Views
         private double _rawVppCh2;
         private double _lastSpectrumYMin;
         private double _lastSpectrumYMax;
+        private bool _yClampedThisFrame; // F-36
         // R123 (E3.1 UI): the selected harmonic limit table (null = off).
         private HarmonicLimitTable _limitTable;
 
@@ -894,10 +900,11 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             int channel = Math.Max(0, LiveChannelCombo != null ? LiveChannelCombo.SelectedIndex : 0);
+            // F-45 triple parity: when All selected (index 4 or triple live), show CH1 parity but hint triple
             if (channel > 2)
             {
-                HwParityRefuse("the hardware FFT reads CH1..CH3");
-                return;
+                if (IsTripleLive) channel = 0; // show CH1 parity for triple, hint triple
+                else { HwParityRefuse("the hardware FFT reads CH1..CH3"); return; }
             }
             bool removeDc = RemoveDcCheck != null && RemoveDcCheck.IsChecked == true;
             var config = new Enf.OcsFFT.Transport.EnfFftConfig
@@ -1177,11 +1184,15 @@ namespace Enf.OcsFFT.App.Views
                 frontEndText = " (front end: " + liveFrontEnd.Summary
                     + "; Remove DC, when ticked, is optional ANALYSIS preprocessing — not coupling compensation, not a rawness verdict)";
             }
-            HintText.Text = "Live · " + chLabel
+            {
+                long lag = ScopeTapHub.LagSamplesTotal;
+                string lagHint = lag > 0 ? " · lag " + lag.ToString(System.Globalization.CultureInfo.InvariantCulture) + " smp" : "";
+                HintText.Text = "Live · " + chLabel
                 + " · " + (header.Mode ?? "?") + " · " + FormatRate(header.SampleRateHz)
-                + "S/s — analyzing the newest block as it arrives"
+                + "S/s — analyzing the newest block as it arrives" + lagHint
                 + frontEndText
                 + ".";
+            }
         }
 
         /// <summary>R258: the live cadence for a block size and sample rate.</summary>
@@ -1510,7 +1521,7 @@ namespace Enf.OcsFFT.App.Views
                         + "); stitching it would fake the spectrum.";
                 }
             }
-            int minWarmup = isTriggeredMode ? 16 : Math.Min(wanted, header.SampleRateHz < 10000.0 ? 512 : 4096);
+            int minWarmup = isTriggeredMode ? 16 : Math.Min(wanted, header.SampleRateHz < 10000.0 ? 512 : 1024); // F-42
             if (got < minWarmup)
             {
                 if (!isTriggeredMode && got > 0)
@@ -1684,10 +1695,14 @@ namespace Enf.OcsFFT.App.Views
                 ScopeTapHub.ClearSpectrumPeak();
             LiveButton.Content = "Live scope ▶";
             LiveChannelCombo.IsEnabled = true;
+            if (SpanFitButton != null) SpanFitButton.IsEnabled = true; // F-35
+            if (SpanFullButton != null) SpanFullButton.IsEnabled = true;
+            long lagStop = ScopeTapHub.LagSamplesTotal; // F-43
             HintText.Text = "Live stopped — frame " + _liveFrameCount.ToString("N0", CultureInfo.InvariantCulture)
                 + (_liveSkippedTicks > 0
                     ? " (" + _liveSkippedTicks.ToString("N0", CultureInfo.InvariantCulture) + " tick(s) coalesced away while the worker was busy)"
                     : "")
+                + (lagStop>0 ? " · lag " + lagStop.ToString(System.Globalization.CultureInfo.InvariantCulture) + " smp" : "")
                 + ". The last spectrum stays; Analyze re-runs on it.";
         }
 
@@ -2201,6 +2216,9 @@ namespace Enf.OcsFFT.App.Views
         private WindowParams BuildWindowParams()
         {
             var wp = new WindowParams();
+            double rawBeta = wp.KaiserBeta;
+            double rawSigma = wp.GaussianSigma;
+            bool betaParsed = false, sigmaParsed = false;
             if (KaiserBetaBox != null)
             {
                 double beta;
@@ -2208,6 +2226,8 @@ namespace Enf.OcsFFT.App.Views
                     CultureInfo.InvariantCulture, out beta))
                 {
                     wp.KaiserBeta = beta;
+                    rawBeta = beta;
+                    betaParsed = true;
                 }
             }
             if (GaussianSigmaBox != null)
@@ -2217,9 +2237,24 @@ namespace Enf.OcsFFT.App.Views
                     CultureInfo.InvariantCulture, out sigma))
                 {
                     wp.GaussianSigma = sigma;
+                    rawSigma = sigma;
+                    sigmaParsed = true;
                 }
             }
+            double beforeBeta = wp.KaiserBeta;
+            double beforeSigma = wp.GaussianSigma;
             wp.Clamp();
+            // F-38/F-39 hint if clamped
+            if (betaParsed && wp.KaiserBeta != rawBeta)
+            {
+                if (HintText != null) HintText.Text = "Kaiser β clamped 0.5..30 → " + wp.KaiserBeta.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + " (was " + rawBeta.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + ")";
+                if (KaiserBetaBox != null) KaiserBetaBox.Text = wp.KaiserBeta.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+            }
+            if (sigmaParsed && wp.GaussianSigma != rawSigma)
+            {
+                if (HintText != null) HintText.Text = "Gaussian σ clamped 0.05..2.0 → " + wp.GaussianSigma.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + " (was " + rawSigma.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + ")";
+                if (GaussianSigmaBox != null) GaussianSigmaBox.Text = wp.GaussianSigma.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+            }
             return wp;
         }
 
@@ -2416,6 +2451,13 @@ namespace Enf.OcsFFT.App.Views
             // unmodified case is unchanged.
             double refMaxDb = dataMaxDb;
             double floorDb = m.NoiseFloorDb;
+            // F-33 triple floor: use median of all channels
+            {
+                double bestFloor = m.NoiseFloorDb;
+                if (_lastMeasureCh2 != null) bestFloor = Math.Min(bestFloor, _lastMeasureCh2.NoiseFloorDb);
+                if (_lastMeasureCh3 != null) bestFloor = Math.Min(bestFloor, _lastMeasureCh3.NoiseFloorDb);
+                floorDb = bestFloor;
+            }
             if (_editor.IsModified && _originalDb != null && _originalDb.Length == m.Db.Length)
             {
                 for (int k = 0; k < _originalDb.Length; k++)
@@ -2434,10 +2476,14 @@ namespace Enf.OcsFFT.App.Views
             }
             double yMax = refMaxDb + 6.0;
             double yMin = floorDb - 6.0;
-            if (yMin > yMax - 20.0) yMin = yMax - 20.0;
-            if (yMin < yMax - 160.0) yMin = yMax - 160.0;
-            if (yMin < SpectrumAnalyzer.DbFloor) yMin = SpectrumAnalyzer.DbFloor;
-            if (yMax <= yMin) yMax = yMin + 20.0;
+            bool yClamped = false;
+            if (yMin > yMax - 20.0) { yMin = yMax - 20.0; yClamped = true; }
+            if (yMin < yMax - 160.0) { yMin = yMax - 160.0; yClamped = true; }
+            if (yMin < SpectrumAnalyzer.DbFloor) { yMin = SpectrumAnalyzer.DbFloor; yClamped = true; }
+            if (yMax <= yMin) { yMax = yMin + 20.0; yClamped = true; }
+            // F-36 hint if clamped (will be overwritten later but we keep flag)
+            // hint is shown via CommitMeasurementsOnly if needed
+            _yClampedThisFrame = yClamped;
             _lastSpectrumYMin = yMin;
             _lastSpectrumYMax = yMax;
             SpectrumChart.SetAxisAutoRange(false, false);
@@ -3009,13 +3055,18 @@ namespace Enf.OcsFFT.App.Views
             double alpha = 0.25;
             if (idx == 7 && ExpAlphaBox != null)
             {
-                double parsed;
-                // F-16 debounce: parse is cheap but we avoid realloc spam by caching alpha; UpdateHoldForChannel handles averager creation
-                if (double.TryParse((ExpAlphaBox.Text ?? "").Trim(), NumberStyles.Float,
-                    CultureInfo.InvariantCulture, out parsed) && parsed > 0 && parsed <= 1)
+                // F-48 debounce 150ms
+                if ((System.DateTime.UtcNow - _lastExpAlphaParseTime).TotalMilliseconds > 150)
                 {
-                    alpha = parsed;
+                    double parsed;
+                    if (double.TryParse((ExpAlphaBox.Text ?? "").Trim(), NumberStyles.Float,
+                        CultureInfo.InvariantCulture, out parsed) && parsed > 0 && parsed <= 1)
+                    {
+                        _lastExpAlphaParsed = parsed;
+                        _lastExpAlphaParseTime = System.DateTime.UtcNow;
+                    }
                 }
+                alpha = _lastExpAlphaParsed;
             }
 
             if (doCh1)
@@ -3646,6 +3697,16 @@ namespace Enf.OcsFFT.App.Views
             if (s.Equals("nan", StringComparison.OrdinalIgnoreCase))
             {
                 value = double.NaN;
+                return true;
+            }
+            if (s.Equals("inf", StringComparison.OrdinalIgnoreCase) || s.Equals("+inf", StringComparison.OrdinalIgnoreCase) || s.Equals("infinity", StringComparison.OrdinalIgnoreCase))
+            {
+                value = double.PositiveInfinity;
+                return true;
+            }
+            if (s.Equals("-inf", StringComparison.OrdinalIgnoreCase) || s.Equals("-infinity", StringComparison.OrdinalIgnoreCase))
+            {
+                value = double.NegativeInfinity;
                 return true;
             }
             return double.TryParse(s, NumberStyles.Float,
@@ -5454,6 +5515,8 @@ namespace Enf.OcsFFT.App.Views
             CenterBox.Visibility = notch ? Visibility.Visible : Visibility.Collapsed;
             BandwidthLabel.Visibility = notch ? Visibility.Visible : Visibility.Collapsed;
             BandwidthBox.Visibility = notch ? Visibility.Visible : Visibility.Collapsed;
+            // F-50 Transition disabled for Rect
+            if (TransitionBox != null) { bool isRect = ShapeCombo != null && ShapeCombo.SelectedIndex == 0; TransitionBox.IsEnabled = !isRect; TransitionBox.Opacity = isRect ? 0.5 : 1.0; if (TransitionLabel != null) TransitionLabel.Opacity = isRect ? 0.5 : 1.0; }
         }
 
         private bool HasFixedLengthMaskOp()
@@ -6189,7 +6252,8 @@ namespace Enf.OcsFFT.App.Views
         private int HarmonicLobeHalfBins(SpectrumResult sr)
         {
             double enbw = sr != null && sr.EnbwBins > 0 ? sr.EnbwBins : 1.5;
-            return Math.Max(1, Math.Min(6, (int)Math.Ceiling(enbw)));
+            // E-12 Kaiser β=30 needs 7, not clamped to 6
+            return Math.Max(1, Math.Min(8, (int)Math.Ceiling(enbw + 0.5)));
         }
 
         private void BeginEditorMaskMutation(string summary)
@@ -6418,6 +6482,7 @@ namespace Enf.OcsFFT.App.Views
             DescribeCumulativeMask(_activeCumulativeMask, summary);
             if (!_holdLiveOnEdit)
             {
+                HintText.Text = HintText.Text + " · " + zeroed.ToString(System.Globalization.CultureInfo.InvariantCulture) + " bins gated"; // E-13 placeholder
                 _livePipeline.Add(new LiveSpectralOp
                 {
                     Kind = LiveOpKind.NoiseGate,

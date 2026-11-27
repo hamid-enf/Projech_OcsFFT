@@ -281,7 +281,7 @@
             <ScrollViewer Grid.Row="2" Grid.Column="2" Margin="0,10,10,10" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <Grid>
                 <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" MinHeight="340" />
+                    <RowDefinition Height="Auto" MinHeight="220" />
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" MinHeight="220" />
                 </Grid.RowDefinitions>

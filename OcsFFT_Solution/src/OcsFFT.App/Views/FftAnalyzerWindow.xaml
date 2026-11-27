@@ -245,7 +245,7 @@
                      headroom, reserved permanently: the deck never moves
                      again; longer transient hints clip at the third line. -->
                 <TextBlock x:Name="HintText" Margin="0,6,0,0" FontSize="11" TextWrapping="Wrap"
-                           Height="48" Foreground="{DynamicResource Brush.TextDim}" />
+                           MinHeight="48" Foreground="{DynamicResource Brush.TextDim}" />
             </StackPanel>
         </GroupBox>
 
