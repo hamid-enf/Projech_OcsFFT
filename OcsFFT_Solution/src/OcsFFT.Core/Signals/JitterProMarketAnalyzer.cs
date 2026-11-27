@@ -56,7 +56,7 @@ namespace Enf.OcsFFT.Core.Signals
         {
             double phase, freq;
             readonly double bw, damping;
-            public CdrPll(double bitRateHz, double bwHz = 0.01) { freq = bitRateHz; bw = bwHz; damping = 0.707; phase = 0; }
+            public CdrPll(double bitRateHz, double bwHz = 0.01) { freq = bitRateHz; bw = bwHz; damping = 0.707; phase = 0; _ = damping; }
             public double Update(double edgeTime, double ui)
             {
                 double expected = Math.Round(edgeTime / ui) * ui;

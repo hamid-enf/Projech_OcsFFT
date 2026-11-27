@@ -65,7 +65,7 @@ namespace Enf.OcsFFT.Core.Acquisition
         private long _generation;
         private Exception _writeFault;
         // Deterministic in-assembly fault injection after page writes, before publication.
-        internal Action TestBeforePublication;
+        internal Action TestBeforePublication = null;
         private double _sampleRateHz;
         private bool _seeded;
 

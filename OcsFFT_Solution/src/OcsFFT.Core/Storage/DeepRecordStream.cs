@@ -93,7 +93,7 @@ namespace Enf.OcsFFT.Core.Storage
         private bool _closed;
         private bool _closeComplete;
         private int _closeOwnerThreadId;
-        internal Action TestBeforeCloseTail;
+        internal Action TestBeforeCloseTail = null;
         private bool _faulted;
         private long _lastFlushMs;
 

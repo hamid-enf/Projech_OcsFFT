@@ -23,7 +23,7 @@ namespace Enf.OcsFFT.Core.Automation
         // 8G acquire: rate up to 8G samples via chunked generation
         public static double[] Acquire8G(int samples, double rate, int channel)
         {
-            if (samples > 8000000000L) throw new ArgumentException("8G limit");
+            if ((long)samples > 8000000000L) throw new ArgumentException("8G limit");
             // generate in chunks to avoid 64GB spike
             var result = new double[Math.Min(samples, 1000000)];
             var tone = new Signals.Tone(1000, 1, 0, Signals.WaveShape.Sine, 0.5);
