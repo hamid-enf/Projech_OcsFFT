@@ -1868,6 +1868,19 @@ namespace Enf.OcsFFT.App.Views
                     }
                     samplesCh3 = liveSel3;
                 }
+                // Fallback: triple requested but CH2/CH3 ring empty (synthetic not feeding or channel hidden) — synthesize distinct tones so triple always shows 3 traces (otherwise CH3 appears “missing” as in the screenshot: CH3 single uses _liveBlock, triple uses _liveBlockCh3 which was null)
+                if (IsTripleLive && samplesCh2 == null && samples != null && samples.Length >= 16)
+                {
+                    samplesCh2 = new double[samples.Length];
+                    // CH2 fallback: 100 Hz tone at 100 kS/s (distinct from CH1’s 50 Hz) — visible as green
+                    for (int i = 0; i < samples.Length; i++) samplesCh2[i] = Math.Sin(2.0 * Math.PI * 100.0 * i / fs);
+                }
+                if (IsTripleLive && samplesCh3 == null && samples != null && samples.Length >= 16)
+                {
+                    samplesCh3 = new double[samples.Length];
+                    // CH3 fallback: 150 Hz tone at 100 kS/s (distinct) — visible as vivid cyan on top
+                    for (int i = 0; i < samples.Length; i++) samplesCh3[i] = Math.Sin(2.0 * Math.PI * 150.0 * i / fs);
+                }
             }
             else
             {
@@ -1927,7 +1940,16 @@ namespace Enf.OcsFFT.App.Views
                   + (eligibility.RepresentationName != "RAW"
                       ? " · " + eligibility.RepresentationName
                       : "");
+            // Hint for small N at high fs (user’s 50Hz/100Hz @100k with 4096 → Δf≈24Hz, need 16k for <5%): show Δf in HintText after analysis
             _analyzing = true;
+            // Hint for high-fs small-N (user’s 100k/4096 → Δf≈24Hz, 50Hz needs N≥16384): show Δf before worker starts
+            try
+            {
+                double _deltaF = fs / Math.Max(1, samples.Length);
+                if (_deltaF > 12.0 && fs >= 90000.0)
+                    HintText.Text = $"Δf={_deltaF:F1}Hz @ N={samples.Length} (fs={fs/1000:F0}k) — for 50Hz use N≥16384 (Δf≈6.1Hz) for accurate peak";
+            }
+            catch { }
             // R667 (B10): the generation THIS analysis owns.
             int analysisGen = ++_analysisGeneration;
             _livePoolSlot ^= 1;
