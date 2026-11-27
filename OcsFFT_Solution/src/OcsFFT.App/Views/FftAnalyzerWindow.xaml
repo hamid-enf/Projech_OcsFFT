@@ -85,7 +85,7 @@
                     <Button x:Name="LiveButton" Content="Live scope ▶" MinWidth="104" Click="OnLiveToggle"
                             ToolTip="Analyze the scope's LIVE stream, refreshed continuously — start a run on the oscilloscope first (rolling or triggered; the board carries one session, so the analyzer taps the scope's stream, never its own)." />
                     <ComboBox x:Name="LiveChannelCombo" MinWidth="72" Margin="8,0,0,0" VerticalAlignment="Center"
-                              ToolTip="The live tap's channel." />
+                              ToolTip="Live tap channel: CH1 / CH1+CH2 / CH1+CH2+CH3 (triple)" />
                     <Button Content="Open .enfcap…" MinWidth="104" Margin="8,0,0,0" Click="OnOpenCapture" />
                 </StackPanel>
                 <!-- R258 (the span law — ENF's "CH1 = 50 Hz but the axis runs
@@ -161,11 +161,11 @@
                 <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
                     <TextBlock Text="From:" VerticalAlignment="Center"
                                Foreground="{DynamicResource Brush.TextDim}" />
-                    <TextBox x:Name="SpanFromBox" Width="76" Margin="4,0,0,0" Text="0"
+                    <TextBox x:Name="SpanFromBox" Width="96" Margin="4,0,0,0" Text="0"
                              ToolTip="The manual span's left edge (Hz, clamped to 0)." />
                     <TextBlock Text="To:" VerticalAlignment="Center" Margin="8,0,4,0"
                                Foreground="{DynamicResource Brush.TextDim}" />
-                    <TextBox x:Name="SpanToBox" Width="76" Text="5000"
+                    <TextBox x:Name="SpanToBox" Width="96" Text="5000"
                              ToolTip="The manual span's right edge (Hz, clamped to fs/2)." />
                     <Button Content="Set span" MinWidth="72" Margin="8,0,0,0" Click="OnSpanSet"
                             ToolTip="Apply the manual span — the axis is held there on every live refresh until Fit signal / Full (fs/2) is pressed." />
@@ -180,11 +180,11 @@
                 <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
                     <TextBlock Text="Y dB:" VerticalAlignment="Center"
                                Foreground="{DynamicResource Brush.TextDim}" />
-                    <TextBox x:Name="YMinBox" Width="64" Margin="4,0,0,0" Text="-120"
+                    <TextBox x:Name="YMinBox" Width="72" Margin="4,0,0,0" Text="-120"
                              ToolTip="The dB axis's manual bottom (e.g. -120). Set Y applies and HOLDS it — the live frames stop re-pinning the axis." />
                     <TextBlock Text="to" VerticalAlignment="Center" Margin="6,0,6,0"
                                Foreground="{DynamicResource Brush.TextDim}" />
-                    <TextBox x:Name="YMaxBox" Width="64" Text="0"
+                    <TextBox x:Name="YMaxBox" Width="72" Text="0"
                              ToolTip="The dB axis's manual top (e.g. 0). Set Y applies and HOLDS it." />
                     <Button Content="Set Y" MinWidth="64" Margin="8,0,0,0" Click="OnYRangeSet"
                             ToolTip="Apply the manual dB range — held on every live refresh (the ± / ▲▼ buttons and a hand zoom hold it too); the chart toolbar's fit hands it back to the data." />
@@ -214,14 +214,14 @@
                 <TextBlock Text="Kaiser β / Gaussian σ:" Margin="0,6,0,2"
                            Foreground="{DynamicResource Brush.TextDim}" />
                 <StackPanel Orientation="Horizontal">
-                    <TextBox x:Name="KaiserBetaBox" Width="52" Text="8.6"
+                    <TextBox x:Name="KaiserBetaBox" Width="64" Text="8.6"
                              ToolTip="β (beta) = the Kaiser window's SIDELOBE KNOB. Higher β = leakage skirts drop further (interference between far tones shrinks) but the peak gets WIDER (two close tones blur together). Lower β = sharp peaks, louder skirts. FFTA's usual range 5..14: β≈8.6 is a balanced middle (about -60 dB skirts). The calibrated amplitude NEVER changes with β — only the skirt/width trade-off." />
-                    <TextBox x:Name="GaussianSigmaBox" Width="52" Margin="6,0,0,0" Text="0.5"
+                    <TextBox x:Name="GaussianSigmaBox" Width="64" Margin="6,0,0,0" Text="0.5"
                              ToolTip="σ (sigma) = the Gaussian window's WIDTH, in units of the half-window. Small σ = a narrow bell (sharp peaks, more leakage); large σ = a wide bell (low leakage, wider peaks). Typical 0.3..0.5. Like β, it trades peak sharpness against skirt suppression — the calibrated amplitude stays exact." />
                 </StackPanel>
                 <TextBlock Text="Peak interpolation:" Margin="0,6,0,2"
                            Foreground="{DynamicResource Brush.TextDim}" />
-                <ComboBox x:Name="InterpCombo" MinWidth="160" SelectedIndex="4"
+                <ComboBox x:Name="InterpCombo" MinWidth="190" SelectedIndex="4"
                           ToolTip="Sub-bin fundamental refinement. DEFAULT (R270): Window-matched — the window's OWN main lobe fit to the measured bin ratio, exact for every cosine-sum window (his 50 Hz at bin 20.48 under Blackman read 48.8 with the classic estimators; the matched lobe reads 50.000). The FFTA classics (Jacobsen/Quinn-2) assume the rectangular kernel and carry a fraction-of-a-bin window bias.">
                     <ComboBoxItem Content="None (raw bin)" />
                     <ComboBoxItem Content="Parabolic (linear mag)" />
@@ -323,7 +323,7 @@
                 <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
                     <TextBlock Text="α (exp):" VerticalAlignment="Center"
                                Foreground="{DynamicResource Brush.TextDim}" />
-                    <TextBox x:Name="ExpAlphaBox" Width="44" Margin="6,0,0,0" Text="0.25"
+                    <TextBox x:Name="ExpAlphaBox" Width="56" Margin="6,0,0,0" Text="0.25"
                              ToolTip="α (alpha) = the exponential average's MEMORY KNOB, 0..1 — the weight of each NEW frame. α close to 0 (e.g. 0.05): long memory, the trace is the smoothed average over many frames (a noisy floor settles down, slow changes lag). α close to 1: almost no memory, the trace follows each frame (live but noisy). A good bench law: α = 2/(N+1) averages over about N frames." />
                 </StackPanel>
                 <TextBlock x:Name="MarkerReadout" Margin="0,8,0,0" FontSize="11"
@@ -369,7 +369,7 @@
                 <TextBlock FontSize="10.5" TextWrapping="Wrap" Margin="0,4,0,0"
                            Foreground="{DynamicResource Brush.TextDim}"
                            Text="One segment per line: startHz, endHz, minDb, maxDb (nan = no bound on that side). A bin inside [start, end) is judged; bins outside every segment are counted, never judged. Example: 900, 1100, nan, -20 — the 1 kHz pocket must stay below -20 dB." />
-                <TextBox x:Name="SpectrumMaskBox" Margin="0,4,0,0" Height="52" FontFamily="Consolas"
+                <TextBox x:Name="SpectrumMaskBox" Margin="0,4,0,0" MinHeight="52" MaxHeight="80" FontFamily="Consolas"
                          FontSize="11.5" AcceptsReturn="True" Text="900, 1100, nan, -20"
                          TextChanged="OnSpectrumMaskChanged"
                          VerticalScrollBarVisibility="Auto" />

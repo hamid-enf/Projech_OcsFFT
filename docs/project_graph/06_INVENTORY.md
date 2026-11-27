@@ -987,7 +987,7 @@ Its documentation set:
 
 ## 4. Documentation
 
-446 files under `docs/`.
+447 files under `docs/`.
 
 ### ledgers
 

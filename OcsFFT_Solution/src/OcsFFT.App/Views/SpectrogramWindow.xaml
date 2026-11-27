@@ -210,7 +210,7 @@
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Text="depth:" VerticalAlignment="Center" />
-                                    <ComboBox Grid.Column="1" x:Name="DepthCombo" SelectedIndex="0" SelectionChanged="OnDepthChanged"
+                                    <ComboBox Grid.Column="1" x:Name="DepthCombo" ToolTip="Depth: STFT columns (time)" SelectedIndex="0" SelectionChanged="OnDepthChanged"
                                               ToolTip="How many frames the live waterfall keeps (the visible history). Applies immediately, live or not.">
                                         <ComboBoxItem Content="300 frames" />
                                         <ComboBoxItem Content="600 frames" />
