@@ -421,9 +421,6 @@ namespace Enf.OcsFFT.App.Controls
         private readonly double[] _directLiveEdgeX = new double[LineCount];
         private readonly double[] _directOldestX = new double[LineCount];
         private readonly double[] _directRetainedSpanSec = new double[LineCount];
-        private bool _directOverviewBoundsValid;
-        private double _directOverviewMinX;
-        private double _directOverviewMaxX;
 
         // Axis & viewport state
         private string _xTitle = "Time (s)";
@@ -901,7 +898,6 @@ namespace Enf.OcsFFT.App.Controls
             if (line < 0)
             {
                 _directPlanarActiveMask = 0;
-                _directOverviewBoundsValid = false;
                 for (int i = 0; i < LineCount; i++)
                 {
                     _directLiveEdgeX[i] = double.NaN;
@@ -919,7 +915,6 @@ namespace Enf.OcsFFT.App.Controls
             _directRetainedSpanSec[line] = 0.0;
             _renderLines[line].BucketDirectPlanar = false;
             _renderLines[line].DirectOverviewCount = 0;
-            if (_directPlanarActiveMask == 0) _directOverviewBoundsValid = false;
         }
 
         public void ClearLine(int line)
@@ -2112,9 +2107,6 @@ namespace Enf.OcsFFT.App.Controls
                 ov.Count = ovCount;
                 lr.DirectOverviewCount = ovCount;
             }
-            _directOverviewMinX = ovMin;
-            _directOverviewMaxX = ovMax;
-            _directOverviewBoundsValid = true;
             return true;
         }
 

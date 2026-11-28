@@ -14108,14 +14108,15 @@ namespace Enf.OcsFFT.App.Views
                 }
             }
 
-            if (_runDrainSlim && drainPlanar != null)
+            var slimPlanar = _runPlanarShadow;
+            if (_runDrainSlim && slimPlanar != null)
             {
                 bool workerMustResume = ScopeTapHub.HasSubscribers || _mathFormula != null
                     || _singleRollingPending || _displayHold
                     || (tickInR66 != null && (!tickInR66.FastMetrics || tickInR66.DecimFactor != 1
                         || tickInR66.AcquireMode != AcquireMode.Sample || tickInR66.SincFactor > 1
                         || (tickInR66.DisplayMode != 0 && tickInR66.DisplayMode != 1)));
-                if (workerMustResume) drainPlanar.SetCompatibilityBridgePaused(false);
+                if (workerMustResume) slimPlanar.SetCompatibilityBridgePaused(false);
                 TryApplySynchronizedSlimSkip(tickRateR66);
             }
 
