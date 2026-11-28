@@ -422,6 +422,9 @@ namespace Enf.OcsFFT.App.Views
         private double _planarTargetLiveViewOffsetSeconds;
         private bool _planarTargetOverviewVisible;
         private int _planarTargetVisibleMask;
+        private int _planarTargetDisplayMode;
+        private double _cachedMathVdiv = 0.5;
+        private double _cachedMathPosition;
         private string _planarLastDeclineReason;
         private long _planarBuildLastMsBits;
         private long _planarBuildMaxMsBits;
@@ -2789,6 +2792,9 @@ namespace Enf.OcsFFT.App.Views
                 ScopeChart.SetLineSkew(ch, di.XOffsetSeconds[ch]);
             }
             _drainInputs = di;   // the volatile release — every field above is stable
+            Volatile.Write(ref _planarTargetDisplayMode, di.DisplayMode);
+            Volatile.Write(ref _cachedMathVdiv, di.MathVdiv);
+            Volatile.Write(ref _cachedMathPosition, di.MathPosition);
             if (Core.ScopeDiag.Enabled)
             {
                 long visBits = 0;
@@ -14030,7 +14036,7 @@ namespace Enf.OcsFFT.App.Views
             // R282at part B (law 2): the math gate reads the display mode
             // from the frozen snapshot — DisplayMode the property reads
             // the WPF combo, and this is the worker thread.
-            int mathDisplay = _drainIn != null ? _drainIn.DisplayMode : DisplayMode;
+            int mathDisplay = _drainIn != null ? _drainIn.DisplayMode : Volatile.Read(ref _planarTargetDisplayMode);
             if (mathDisplay == 0 && _mathFormula != null && _mathTickBuf != null)
             {
                 try
@@ -14066,8 +14072,8 @@ namespace Enf.OcsFFT.App.Views
                         // R282at part B (law 2): the math line's scale rides
                         // the frozen snapshot too (its sliders are WPF)
                         DrainInputs mathIn = _drainIn;
-                        double vdiv = mathIn != null ? mathIn.MathVdiv : MathVdivOf();
-                        double mpos = mathIn != null ? mathIn.MathPosition : MathPositionOf();
+                        double vdiv = mathIn != null ? mathIn.MathVdiv : Volatile.Read(ref _cachedMathVdiv);
+                        double mpos = mathIn != null ? mathIn.MathPosition : Volatile.Read(ref _cachedMathPosition);
                         // R743j: THE MATH LINE'S VIEW IS REUSED, NOT REBORN.
                         //
                         // This allocated a fresh double[mathRaw.Length]
@@ -15896,6 +15902,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void SpawnPlanarFrameWorker()
         {
+            Volatile.Write(ref _planarTargetDisplayMode, DisplayMode);
             int myGen = Interlocked.Increment(ref _planarFrameGeneration);
             var worker = new Thread(() => PlanarFrameWorkerLoop(myGen))
             {
@@ -15913,23 +15920,26 @@ namespace Enf.OcsFFT.App.Views
                 _preparedPlanarSlots = new[] { new PreparedPlanarFrame(), new PreparedPlanarFrame(), new PreparedPlanarFrame() };
             long seenFrames = -1;
             long lastKnobSeq = -1;
+            bool loggedWorkerFault = false;
             while (_running && myGen == Volatile.Read(ref _planarFrameGeneration))
             {
-                var session = _runPlanarShadow;
-                if (session == null || !_runPlanarLive) break;
-                if (Interlocked.Read(ref _planarKnobSeq) == lastKnobSeq)
-                    session.WaitForNewFrame(ref seenFrames, 16);
-                else
-                    seenFrames = session.IngestedFrames;
-                if (!_running || myGen != Volatile.Read(ref _planarFrameGeneration)) break;
-                if (_triggerMode || DisplayMode != 0 || _displayHold
-                    || !_planarDirectRequested || !_runPlanarLive
-                    || _acquireMode != AcquireMode.Sample || _decimFactor != 1
-                    || _runXferFamily != Enf.OcsFFT.Core.Signals.WireFamily.Raw
-                    || _sincFactor > 1 || _mathFormula != null || !(_activeSampleRate > 0.0)
-                    || session.RejectedFrames != 0 || session.CompatibilityRejectedFrames != 0
-                    || session.FaultCount != 0)
-                    continue;
+                try
+                {
+                    var session = _runPlanarShadow;
+                    if (session == null || !_runPlanarLive) break;
+                    if (Interlocked.Read(ref _planarKnobSeq) == lastKnobSeq)
+                        session.WaitForNewFrame(ref seenFrames, 16);
+                    else
+                        seenFrames = session.IngestedFrames;
+                    if (!_running || myGen != Volatile.Read(ref _planarFrameGeneration)) break;
+                    if (_triggerMode || Volatile.Read(ref _planarTargetDisplayMode) != 0 || _displayHold
+                        || !_planarDirectRequested || !_runPlanarLive
+                        || _acquireMode != AcquireMode.Sample || _decimFactor != 1
+                        || _runXferFamily != Enf.OcsFFT.Core.Signals.WireFamily.Raw
+                        || _sincFactor > 1 || _mathFormula != null || !(_activeSampleRate > 0.0)
+                        || session.RejectedFrames != 0 || session.CompatibilityRejectedFrames != 0
+                        || session.FaultCount != 0)
+                        continue;
 
                 int planeCount = session.PlaneCount;
                 if (planeCount <= 0) continue;
@@ -15987,8 +15997,6 @@ namespace Enf.OcsFFT.App.Views
                 }
 
                 long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
-                try
-                {
                     if (slot.Builder == null || !object.ReferenceEquals(slot.Builder.Store, session.Store))
                         slot.Builder = new Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder(session.Store, 2048, 2048);
                     var builder = slot.Builder;
@@ -16113,7 +16121,14 @@ namespace Enf.OcsFFT.App.Views
                     Volatile.Write(ref _preparedPlanarReadySlot, writeIdx);
                     lastKnobSeq = Interlocked.Read(ref _planarKnobSeq);
                 }
-                catch { }
+                catch (Exception ex)
+                {
+                    if (!loggedWorkerFault)
+                    {
+                        loggedWorkerFault = true;
+                        Log.Warn("Planar frame worker fault: " + ex.Message);
+                    }
+                }
             }
         }
 
@@ -16227,6 +16242,8 @@ namespace Enf.OcsFFT.App.Views
                 ? _liveViewWidthSeconds
                 : (_rollingWindowSeconds > 0.0 ? _rollingWindowSeconds : spanWidth);
             bool ovVisible = ScopeChart.IsOverviewVisible;
+            int dispMode = DisplayMode;
+            Volatile.Write(ref _planarTargetDisplayMode, dispMode);
             bool targetMoved = false;
             lock (_preparedPlanarLock)
             {
@@ -21169,6 +21186,12 @@ namespace Enf.OcsFFT.App.Views
             // identity of the phosphor already accumulated on the glass.
             if (DisplayMode == 2 && ReferenceEquals(sender, PersistDecayCombo)) return;
             int mode = DisplayMode;
+            Volatile.Write(ref _planarTargetDisplayMode, mode);
+            if (_runPlanarLive && _runPlanarShadow != null)
+            {
+                Interlocked.Increment(ref _planarKnobSeq);
+                _runPlanarShadow.PulseFrameWake();
+            }
             if (ScopeTrendPanel != null)
                 ScopeTrendPanel.Visibility = _trendOn && mode == 0 ? Visibility.Visible : Visibility.Collapsed;
             _xyLastPaintTick = 0; // first frame after switch/selector change is immediate
