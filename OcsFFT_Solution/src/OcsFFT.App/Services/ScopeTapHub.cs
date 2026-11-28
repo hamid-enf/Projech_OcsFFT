@@ -1263,7 +1263,7 @@ namespace Enf.OcsFFT.App.Services
             set { Volatile.Write(ref _liveFftBlockSamples, value); }
         }
 
-        private enum TapKind
+        internal enum TapKind
         {
             Compatibility,
             FftSnapshot,
