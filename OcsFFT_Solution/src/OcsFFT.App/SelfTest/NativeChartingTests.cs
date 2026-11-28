@@ -3159,7 +3159,7 @@ namespace Enf.OcsFFT.App
                         Enf.OcsFFT.Core.Acquisition.ChannelLinearMap.Identity(16),
                         Enf.OcsFFT.Core.Acquisition.ChannelLinearMap.Identity(16)
                     };
-                    var builder = new Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder(store, 2048);
+                    var builder = new Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder(store, 2048, 320);
                     long fg, pg; double fSec, lSec, dt;
                     bool gotBounds = store.TryGetRetainedTimeBounds(out fg, out pg, out fSec, out lSec, out dt);
                     bool built = builder.TryBuild(lSec - 0.01, lSec + 0.5 * dt, maps);

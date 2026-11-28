@@ -2511,7 +2511,7 @@ namespace Enf.OcsFFT.Core
             const double rate = 10000.0;
             var store = new PlanarAcquisitionStore(2, SampleCodeFormat.Int16, retention, null);
             bool ok = true;
-            long firstG, pubG; double firstSec, lastSec, dt;
+            long firstG = 0, pubG = 0; double firstSec = 0, lastSec = 0, dt = 0;
             ok = ok && !store.TryGetRetainedTimeBounds(out firstG, out pubG, out firstSec, out lastSec, out dt);
 
             for (int blk = 0; blk < 20; blk++)
@@ -2545,7 +2545,7 @@ namespace Enf.OcsFFT.Core
                 ChannelLinearMap.Identity(16),
                 ChannelLinearMap.Identity(16)
             };
-            var builder = new PlanarDisplayFrameBuilder(store, 2048);
+            var builder = new PlanarDisplayFrameBuilder(store, 2048, 320);
             ok = ok && builder.TryBuild(lastSec - 0.5, lastSec + 0.5 / rate, maps)
                 && builder.LastAttemptCount >= 1
                 && Math.Abs(builder.StoreFirstValidSeconds - firstSec) < 1e-12
@@ -2581,11 +2581,14 @@ namespace Enf.OcsFFT.Core
             bool ok = !skipNone.ShouldSkip && skipExcess.ShouldSkip
                 && skipExcess.TargetWireIndex == 1698L && skipExcess.SkippedSamples == 1596L;
 
-            // Overflow protection near long.MaxValue
-            var highCursors = new long[] { long.MaxValue - 10L, long.MaxValue - 10L };
+            // Overflow protection near long.MaxValue (non-wrapping head saturation)
+            var highCursors = new long[] { long.MaxValue - 5000L, long.MaxValue - 5000L };
             var highBuffered = new int[] { 5000, 5000 };
             var skipSafe = StreamDrain.EvaluateSynchronizedSkip(highCursors, highBuffered, 2, 1000, 200);
-            ok = ok && skipSafe.ShouldSkip && skipSafe.TargetWireIndex == long.MaxValue - 10L + 4800L;
+            ok = ok && skipSafe.ShouldSkip && skipSafe.TargetWireIndex == long.MaxValue - 200L;
+            var satSkip = StreamDrain.EvaluateSynchronizedSkip(
+                new long[] { long.MaxValue - 10L, long.MaxValue - 10L }, highBuffered, 2, 1000, 200);
+            ok = ok && !satSkip.ShouldSkip;
 
             // End-to-end synchronized skip across paired DeviceStreamSource + PumpedSampleSource stages
             var dev = new FrameTestDevice();
@@ -2616,8 +2619,8 @@ namespace Enf.OcsFFT.Core
                 && stage1.SynchronizedSkippedSamples == 1600L
                 && stage2.SynchronizedSkippedSamples == 1580L
                 && stage1.EmitWireIndex == 1700L && stage2.EmitWireIndex == 1700L
-                && stage1.OverflowCount == 0 && stage2.OverflowCount == 0
-                && tap1.OverflowCount == 0 && tap2.OverflowCount == 0;
+                && stage1.OverflowDroppedSamples == 0 && stage2.OverflowDroppedSamples == 0
+                && tap1.OverflowDroppedSamples == 0 && tap2.OverflowDroppedSamples == 0;
 
             double[] post1 = stage1.Generate(10);
             double[] post2 = stage2.Generate(10);

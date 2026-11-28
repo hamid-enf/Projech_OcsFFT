@@ -13410,27 +13410,24 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
-        // ==================================================================
-        // Rolling streaming
-        // ==================================================================
-        /// <summary>R282at part B (law 6): the UI HALF of the stream tick —
-        /// the render/readout only. The drain (pull/transform/publish)
-        /// runs on the worker (RunDrainTick below); this tick refreshes
-        /// the frozen inputs (law 2), rewrites the live window from the
-        /// mirror (new data landed — the worker published the anchor),
-        /// performs the queued single auto-stop (Stop is the UI's own —
-        /// never from inside the drain, agent 3 F-08), renders the mode
-        /// views, and owns the readout throttle + its own census second
-        /// (rmax/smax are measured, rotated and printed on this
-        /// thread).</summary>
         private bool AnyScopeLogWaveActive()
         {
-            if (_scopeLog == null || _logWave == null) return false;
-            for (int ch = 0; ch < _logWave.Length; ch++)
-                if (_logWave[ch]) return true;
+            if (_scopeLog == null) return false;
+            if (_logWave != null)
+                for (int ch = 0; ch < _logWave.Length; ch++)
+                    if (_logWave[ch]) return true;
+            if (_logInput != null)
+                for (int ch = 0; ch < _logInput.Length; ch++)
+                    if (_logInput[ch]) return true;
+            if (_logFft != null)
+                for (int ch = 0; ch < _logFft.Length; ch++)
+                    if (_logFft[ch]) return true;
             return false;
         }
 
+        // ==================================================================
+        // Rolling streaming
+        // ==================================================================
         private bool ShouldPausePlanarCompatibilityBridgeUi()
         {
             if (!_runDrainSlim || !_runPlanarLive || _triggerMode
