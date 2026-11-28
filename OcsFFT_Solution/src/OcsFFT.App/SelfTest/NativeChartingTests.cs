@@ -3446,8 +3446,9 @@ namespace Enf.OcsFFT.App
 
                     // Disabling STFT planar eligibility while FFT remains active still wakes M2 for STFT
                     Enf.OcsFFT.App.Services.ScopeTapHub.SetPlanarStftEligible(owner.RunId, false);
+                    Enf.OcsFFT.Core.Acquisition.PlanarStftHeadInfo headAfterInelig;
                     bool stftIneligWoke = Enf.OcsFFT.App.Services.ScopeTapHub.RequiresCompatibilityFeed
-                        && !Enf.OcsFFT.App.Services.ScopeTapHub.TryGetPlanarStftHead(owner, out head);
+                        && !Enf.OcsFFT.App.Services.ScopeTapHub.TryGetPlanarStftHead(owner, out headAfterInelig);
 
                     ok = bothNoCompat
                         && session.CompatibilitySkippedSamples == N
