@@ -11487,6 +11487,7 @@ namespace Enf.OcsFFT.App.Views
                                 ScopeRawArchive startingArchive = null;
                                 Enf.OcsFFT.Core.Acquisition.PlanarLiveSession startingPlanar = null;
                                 Enf.OcsFFT.Core.Storage.DeepRecordStream startingRecorder = null;
+                                Enf.OcsFFT.Core.Storage.DeepRecordStream startingPlanarRecorder = null;
                                 bool started = false;
                                 try
                                 {
@@ -11583,7 +11584,6 @@ namespace Enf.OcsFFT.App.Views
                                     // Exact-index ENFDEEP raw; chunks arriving while the session
                                     // index is estimated are refused and counted there. The tap
                                     // ENFDEEP2 path stays the default; this is an experiment.
-                                    Enf.OcsFFT.Core.Storage.DeepRecordStream startingPlanarRecorder = null;
                                     try
                                     {
                                         bool deepReq2 = !forTriggered && DeepRecordEnable != null && DeepRecordEnable.IsChecked == true;
@@ -11692,6 +11692,7 @@ namespace Enf.OcsFFT.App.Views
                                     startingArchive = null;
                                     startingRecorder = null;
                                     startingPlanar = null;
+                                    startingPlanarRecorder = null;
                                     startingTaps.Clear(); // ownership passed to the run
                                     board = null;   // BoardSession still owns the device
                                 }
