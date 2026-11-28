@@ -410,12 +410,12 @@ namespace Enf.OcsFFT.App.Views
             public int TargetGeneration;
         }
         private PreparedPlanarFrame[] _preparedPlanarSlots;
-        private volatile int _preparedPlanarReadySlot = -1;
+        private int _preparedPlanarReadySlot = -1;
         private int _preparedPlanarUiReadingSlot = -1;
         private int _lastConsumedPlanarSlot = -1;
         private readonly object _preparedPlanarLock = new object();
         private Thread _planarFrameWorker;
-        private volatile int _planarFrameGeneration;
+        private int _planarFrameGeneration;
         private double _planarTargetSpanWidth;
         private double _planarTargetFollowWidth;
         private double _planarTargetPageAnchorRightSeconds = double.NaN;
@@ -17662,7 +17662,7 @@ namespace Enf.OcsFFT.App.Views
             long nowMs = Environment.TickCount64;
             if (_streamTimerRunning && nowMs >= _streamNextTickMs)
             {
-                _streamNextTickMs = nowMs + TickIntervalMs;
+                _streamNextTickMs = nowMs + Math.Max(1L, (long)Math.Round(TickIntervalMs));
                 OnStreamTick(sender, e);
             }
             if (_triggerStatusActive && nowMs >= _triggerStatusNextTickMs)
