@@ -1404,7 +1404,7 @@ namespace Enf.OcsFFT.App.Views
         {
             System.Threading.Interlocked.Increment(ref _liveSession);
             _liveRunId = header.RunId;
-            PlanarStftHeadInfo pHead;
+            PlanarStftHeadInfo pHead = default(PlanarStftHeadInfo);
             bool usePlanar = header.Running
                 && Enf.OcsFFT.App.Services.ScopeTapHub.TryGetPlanarStftHead(header, out pHead)
                 && pHead.IsValid;

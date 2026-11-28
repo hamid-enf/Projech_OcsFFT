@@ -590,7 +590,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly List<PumpedSampleSource> _runPumpStages = new List<PumpedSampleSource>();
         private volatile PumpedSampleSource[] _runPumpStagesFrozen = new PumpedSampleSource[0];   // R282at: the frozen publish
         private readonly object _pumpLifecycleGate = new object();
-        private volatile bool _compatPumpResumeRequested;
+        private bool _compatPumpResumeRequested;
         // R757: the run's disk recorder (null when recording is off). Owned by
         // the run, closed by the run's stop path, so a file is never left open
         // across runs.
