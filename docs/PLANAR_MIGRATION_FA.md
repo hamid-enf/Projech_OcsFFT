@@ -358,3 +358,13 @@ M6 سه جزء دارد: (الف) deep record خام int8/16؛ (ب) GapLedger س
 **ران ۲ (OCSFFT_PLANAR_RECORD=1، win 0.2ms):** direct active؛ `Display mode -> X-Y` (همان رفتار)؛ xyg=512/xyn=200 هم تکرار شد؛ raw record: ۶۶٬۱۶۱٬۸۳۲ نمونه، delta=۰، **path_gap_samples=۰**، CONTENT COMPLETE، **`OcsFFT exited cleanly.`** ✓
 
 نتیجهٔ این لاگ: (۱) مسیر tap هم `path_gap_samples=0` را print کرد — M6-step3a کاملاً verified؛ (۲) **XY direct planar روی بنچ فعال شد** (bench-proof) — فقط قضاوت بصری ENF برای یکدستی AC می‌ماند؛ (۳) خروجی هر دو ران تمیز؛ (۴) drop/ovf/lag/gen2 همگی صفر؛ (۵) mem صعودی ۲۶۶→۳۵۴MB (ران ۱) — همان روند کوتاه‌مدت.
+
+## ۲۰) بستن پروندهٔ نرم‌افزارِ امروز — ۲۰۲۶-۱۱-۲۷/۲۸ (کد؛ bench نزده)
+
+سه تغییر بسته شد تا «نرم‌افزار کامل باشد برای همین معماری، و اگر فردا ترانسفر عوض شد آماده باشد»:
+
+**A. Deep record = planar RAW **پیش‌فرض** شد** (`record-raw-*.enfdeep`). دیگر نیازی به env نیست؛ `OCSFFT_PLANAR_RECORD=0` یعنی بازگشت به مسیر tap/ENFDEEP2 (UNVERIFIED). attach شکست بخورد هم خودکار برمی‌گردد. نوار وضعیت/لاگ و verdictها بی‌تغییر. متن زیر چک‌باکس هم صادقانه شد. **چرا حالا:** سه ران متوالی (11-9/11-10/11-11) CONTENT COMPLETE با delta=۰ دادند — دیگر ریسک «experimental» برچسب زدن به آن معنی ندارد.
+**B. SciChart زیر اسپلش گرم می‌شود** — InitializeChart (همان lazy bootstrap) با `ChartingBoot.EnsureInitialized()` از App.xaml.cs **قبل از ساخت MainWindow**، زیر همان اسپلش (تا چشمک‌زدن و مرزهای UI-freeze از Run به launch منتقل شود). شکست = برگشت به رفتار lazy قبلی (warn + ادامه). **ادعا نمی‌شود فرض شود**: روی bench باید بعد از این build، freeze ۱۴٫۲ ثانیه‌ای رخ ندهد (یا به‌عنوان freeze در boot ظاهر شود — همان کار، جای بهتر).
+**C. متن گمرهٔ FastMetrics مُعضِل_شد** — دیگر نمی‌گوید «panels will not update»؛ صادقانه می‌گوید panels از pyramid (10 Hz) به‌روز می‌شوند.
+
+**هنوز باقی‌ماندهٔ نرم‌افزار (راستین):** UI freezeهای میانی (۱٫۵–۳ ثانیه؛ ریشه: رندر HD 530؛ نیازمند انتخاب bench: ChartSinkSlow) — بین uploads ثبت شد، رفع محاسباتی/کور امکان‌پذیر نیست؛ یکدستی بصری AC روی direct — داوری ENF؛ گیت‌های عددی (M5 soak، G2) — bench؛ برد/firmware (M7) — خارج از این پرونده.

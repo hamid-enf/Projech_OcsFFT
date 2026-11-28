@@ -215,6 +215,22 @@ namespace Enf.OcsFFT.App
             // first surface may still block the UI at that later time.
             SplashScreen splash = new SplashScreen("splash.png");
             splash.Show(false);
+            // Pay the one-time chart initialization under the splash (it used to
+            // land as an unresponsive ~14 s inside the first Run on this class of
+            // machine/GPU). Failure here is non-fatal: the lazy path retries the
+            // first time a chart opens, which is exactly the old behavior.
+            try
+            {
+                long warmStart = System.Diagnostics.Stopwatch.GetTimestamp();
+                Log.Info("Warming the chart engine under the splash…");
+                Enf.OcsFFT.Charting.ChartingBoot.EnsureInitialized();
+                double warmMs = (System.Diagnostics.Stopwatch.GetTimestamp() - warmStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+                Log.Info("Chart engine warm — " + warmMs.ToString("F0", CultureInfo.InvariantCulture) + " ms (paid at launch, not at first Run).");
+            }
+            catch (Exception warmEx)
+            {
+                Log.Warn("Chart engine warm-up failed (" + warmEx.GetType().Name + ": " + warmEx.Message + "); charts will initialize lazily on first open.");
+            }
 
             try
             {

@@ -11584,17 +11584,19 @@ namespace Enf.OcsFFT.App.Views
                                         : new Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder(startingPlanar.Store, 2048, 2048);
                                     startingArchive = ArmRawArchive(board, boardChannels, reqBits,
                                         boardEffGrid, board.TransferMode); // subscribed BEFORE START's replay
-                                    // M6: planar-path RAW deep record (opt-in, OCSFFT_PLANAR_RECORD=1).
-                                    // RAW int frames are appended straight from the planar store
-                                    // (AttachDeepRecorder), skipping the f64 compatibility copy.
-                                    // Exact-index ENFDEEP raw; chunks arriving while the session
-                                    // index is estimated are refused and counted there. The tap
-                                    // ENFDEEP2 path stays the default; this is an experiment.
+                                    // M6: planar-path RAW deep record - DEFAULT since the
+                                    // 11-9/11-10/11-11 bench runs (CONTENT COMPLETE each time).
+                                    // RAW int frames appended straight from the planar store via
+                                    // AttachDeepRecorder (skips the f64 compatibility copy).
+                                    // Exact-index ENFDEEP raw; estimated-index chunks are refused
+                                    // and counted at close. OCSFFT_PLANAR_RECORD=0 opts back out
+                                    // to the tap ENFDEEP2 (f64, UNVERIFIED) path; attach failure
+                                    // falls back to it as well.
                                     try
                                     {
                                         bool deepReq2 = !forTriggered && DeepRecordEnable != null && DeepRecordEnable.IsChecked == true;
-                                        bool planarRecEnv = string.Equals(Environment.GetEnvironmentVariable("OCSFFT_PLANAR_RECORD"), "1", StringComparison.Ordinal);
-                                        if (deepReq2 && planarRecEnv && livePlanar && startingPlanar != null)
+                                        bool planarRecOptedOut = string.Equals(Environment.GetEnvironmentVariable("OCSFFT_PLANAR_RECORD"), "0", StringComparison.Ordinal);
+                                        if (deepReq2 && !planarRecOptedOut && livePlanar && startingPlanar != null)
                                         {
                                             string recDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                                                 "ENF", "OcsFFT", "records");
@@ -14703,7 +14705,7 @@ namespace Enf.OcsFFT.App.Views
             if (_runPlanarLive && string.Equals(Environment.GetEnvironmentVariable("OCSFFT_DRAIN_PROFILE"), "1", StringComparison.Ordinal))
                 tapContext.Profile = new Enf.OcsFFT.Core.Signals.DrainStageProfiler(ChannelCatalog.AnalogInputCount);
             if (_fastMetricsDrain)
-                Log.Info("OCSFFT_FAST_METRICS=1 — drain measurement state machines bypassed; measurement panels will not update this run; window stats are recomputed from the pyramid at worker exit (FastMetrics line).");
+                Log.Info("OCSFFT_FAST_METRICS=1 — per-sample measurement machines bypassed; panels recompute from the pyramid (10 Hz, PlanarFastMetricsFeed); the pyramid source is the active measurement path this run.");
             var t = new Thread(delegate() { DrainWorkerLoop(gen, retiree, exitAnnounce, tapContext); });
             t.IsBackground = true;   // a closed window never hangs the process on the drain
             t.Name = "OcsFFT rolling drain";
