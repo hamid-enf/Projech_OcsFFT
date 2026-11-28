@@ -679,6 +679,8 @@ namespace Enf.OcsFFT.App.Views
                 long faults = rec.WriteFaults;
                 long holes = rec.Holes;
                 long ingested = planarShadow != null ? planarShadow.IngestedSamplesTotal : written;
+                long rejectedChunks = planarShadow != null ? planarShadow.RecorderRejectedChunks : -1L;
+                long unindexedChunks = planarShadow != null ? planarShadow.RecorderUnindexedChunks : -1L;
                 long accounted = written > long.MaxValue - dropped ? long.MaxValue : written + dropped;
                 long delta = accounted >= ingested ? accounted - ingested : ingested - accounted;
                 bool estimated = planarShadow != null && planarShadow.SampleIndexEstimated;
@@ -721,6 +723,8 @@ namespace Enf.OcsFFT.App.Views
                     + " · record_accounting_delta=" + delta.ToString(CultureInfo.InvariantCulture)
                     + " · session_index_estimated=" + estimated.ToString()
                     + " · session_faults=" + (planarShadow != null ? planarShadow.FaultCount : -1L).ToString(CultureInfo.InvariantCulture)
+                    + " · recorder_rejected_chunks=" + rejectedChunks.ToString(CultureInfo.InvariantCulture)
+                    + " · recorder_unindexed_chunks=" + unindexedChunks.ToString(CultureInfo.InvariantCulture)
                     + " · EOS_marker=" + (!tailMarkerRequired ? "not-required" : (tailMarkerObserved ? "observed" : "not-observed"))
                     + " · STOP=" + (deviceStopConfirmed ? "confirmed" : "unconfirmed")
                     + " · " + verdict
