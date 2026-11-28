@@ -352,6 +352,7 @@ namespace Enf.OcsFFT.App.Views
         private Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder _planarDirectBuilder;
         private Enf.OcsFFT.Core.Acquisition.ChannelLinearMap[] _planarDirectComposedMaps;
         private string _planarDirectBlockReason;
+        private const string PlanarDirectWarmingReason = "planar store warming";
         private long _planarDirectBlockLogTicks;
         // M5 standalone X-Y reusable scratch & direct frame tracking
         private double[] _planarDirectXyX;
@@ -11673,6 +11674,21 @@ namespace Enf.OcsFFT.App.Views
                                         else
                                             Log.Info("Deep record — off (not selected); no deep history file for this run.");
                                     }
+                                    bool drainSlim = livePlanar && !forTriggered
+                                        && string.Equals(Environment.GetEnvironmentVariable("OCSFFT_DRAIN_SLIM"), "1", StringComparison.Ordinal);
+                                    bool fastMetrics = !_fastMetricsOptedOut && !forTriggered && startingPlanar != null && _decimFactor == 1;
+                                    bool canStartPaused = drainSlim && startingPlanar != null && directBuilder != null && fastMetrics
+                                        && startingRecorder == null && DisplayMode == 0
+                                        && _acquireMode == AcquireMode.Sample && _decimFactor == 1
+                                        && _sincFactor <= 1 && _mathFormula == null
+                                        && !ScopeTapHub.HasSubscribers && !_singleRollingPending
+                                        && _refA == null && !_displayHold && !AnyScopeLogWaveActive();
+                                    if (drainSlim && startingPlanar != null)
+                                    {
+                                        // Pause compatibility publication BEFORE board.Start so frame 1
+                                        // cannot leak a 4096-sample array/copy burst into the mirror.
+                                        startingPlanar.SetCompatibilityBridgePaused(canStartPaused);
+                                    }
                                     board.Start(packedRawRequested);
                                     started = true;
                                     OnPackedWireSelected(board.PackedRawActive, packedRawRequested);
@@ -11692,8 +11708,6 @@ namespace Enf.OcsFFT.App.Views
                                             + " · NOT a verified lossless UDP/STOP run.";
                                     }
                                     _runPlanarLive = livePlanar;
-                                    bool drainSlim = livePlanar && !forTriggered
-                                        && string.Equals(Environment.GetEnvironmentVariable("OCSFFT_DRAIN_SLIM"), "1", StringComparison.Ordinal);
                                     _runDrainSlim = drainSlim;
                                     _slimSyncSkipEvents = 0;
                                     _slimSyncSkippedSamples = 0;
@@ -11705,6 +11719,7 @@ namespace Enf.OcsFFT.App.Views
                                     _planarDirectRequested = directRequested;
                                     _planarDirectActive = _planarDirectXyActive = false;
                                     _planarDirectReportedActive = _planarDirectReportedFallback = false;
+                                    _planarDirectBlockReason = null;
                                     _planarDirectLastVisibleMask = 0;
                                     _planarDirectSettings = directSettings;
                                     _planarDirectLines = directLines;
@@ -11729,7 +11744,6 @@ namespace Enf.OcsFFT.App.Views
                                     // M4: rolling panels recompute from the pyramid at 10 Hz
                                     // whenever an un-decimated rolling planar session is live
                                     // (OCSFFT_FAST_METRICS=0 kill-switch restores legacy).
-                                    bool fastMetrics = !_fastMetricsOptedOut && !forTriggered && startingPlanar != null && _decimFactor == 1;
                                     _runFastMetrics = fastMetrics;
                                     _fastMetricsFeed = fastMetrics
                                         ? new PlanarFastMetricsFeed(startingPlanar, _chanCfg,
@@ -11737,13 +11751,6 @@ namespace Enf.OcsFFT.App.Views
                                         : null;
                                     if (drainSlim && startingPlanar != null)
                                     {
-                                        bool canStartPaused = directBuilder != null && fastMetrics
-                                            && startingRecorder == null && DisplayMode == 0
-                                            && _acquireMode == AcquireMode.Sample && _decimFactor == 1
-                                            && _sincFactor <= 1 && _mathFormula == null
-                                            && !ScopeTapHub.HasSubscribers && !_singleRollingPending
-                                            && _refA == null && !_displayHold && !AnyScopeLogWaveActive();
-                                        startingPlanar.SetCompatibilityBridgePaused(canStartPaused);
                                         Log.Info("M2+M3 slim drain active (OCSFFT_DRAIN_SLIM=1; startPaused=" + canStartPaused.ToString()
                                             + "): compatibility allocations/copies bypassed when DirectPlanar + FastMetrics serve rolling Sample RAW; live resume cleanly on FFT/Math/Persist/Decim/Export.");
                                     }
@@ -11790,6 +11797,7 @@ namespace Enf.OcsFFT.App.Views
                                             _runFastMetrics = false;
                                             _fastMetricsFeed = null;
                                             _planarDirectRequested = _planarDirectActive = _planarDirectXyActive = false;
+                                            _planarDirectBlockReason = null;
                                             _planarDirectSettings = null; _planarDirectLines = null; _planarDirectBuilder = null;
                                             _planarDirectVdiv = null; _planarDirectPosition = null;
                                             _planarDirectComposedMaps = null;
@@ -11967,20 +11975,24 @@ namespace Enf.OcsFFT.App.Views
             // no single answer across a boundary.
             try
             {
-                if (_rateEpochs == null)
+                long at = LifetimeSamples();
+                lock (_rateEpochsGate)
                 {
-                    _rateEpochs = new Enf.OcsFFT.Core.Capture.RateEpochLog(rateHz, LifetimeSamples());
-                }
-                else if (rateHz != _rateEpochs.RateHz)
-                {
-                    long at = LifetimeSamples();
-                    double was = _rateEpochs.RateHz;
-                    long epoch = _rateEpochs.Advance(rateHz, at);
-                    _rateBoundaryNote = "rate boundary at sample "
-                        + at.ToString("N0", CultureInfo.InvariantCulture)
-                        + ": " + FormatRate(was) + "S/s → " + FormatRate(rateHz)
-                        + "S/s (epoch " + epoch.ToString(CultureInfo.InvariantCulture)
-                        + ") — a window that spans it has two time bases";
+                    if (_rateEpochs == null || at < _rateEpochs.LastFirstSample)
+                    {
+                        _rateEpochs = new Enf.OcsFFT.Core.Capture.RateEpochLog(rateHz, at);
+                        _rateBoundaryNote = null;
+                    }
+                    else if (rateHz != _rateEpochs.RateHz)
+                    {
+                        double was = _rateEpochs.RateHz;
+                        long epoch = _rateEpochs.Advance(rateHz, at);
+                        _rateBoundaryNote = "rate boundary at sample "
+                            + at.ToString("N0", CultureInfo.InvariantCulture)
+                            + ": " + FormatRate(was) + "S/s → " + FormatRate(rateHz)
+                            + "S/s (epoch " + epoch.ToString(CultureInfo.InvariantCulture)
+                            + ") — a window that spans it has two time bases";
+                    }
                 }
             }
             catch (ArgumentException) { }
@@ -12296,6 +12308,7 @@ namespace Enf.OcsFFT.App.Views
             _runPlanarLive = false;
             _runDrainSlim = false;
             _planarDirectRequested = _planarDirectActive = _planarDirectXyActive = false;
+            _planarDirectBlockReason = null;
             _planarDirectSettings = null; _planarDirectLines = null; _planarDirectBuilder = null;
             _planarDirectVdiv = null; _planarDirectPosition = null;
             _planarDirectComposedMaps = null;
@@ -12356,8 +12369,10 @@ namespace Enf.OcsFFT.App.Views
             }
             int gaps = 0;
             long gapSamples = 0, dropped = 0, duplicates = 0, invalidRateFrames = 0, rateChanges = 0;
+            long compatPauseSkipped = 0;
             long invalidIndexFrames = 0, invalidIndexSamples = 0, estimatedIndexFrames = 0;
             bool gapsAtLeast = false, gapSamplesAtLeast = false, invalidIndexAtLeast = false, estimatedIndexAtLeast = false;
+            bool compatPauseAtLeast = false;
             bool planarIngressIncomplete = false;
             foreach (DeviceStreamSource tap in taps)
             {
@@ -12368,6 +12383,7 @@ namespace Enf.OcsFFT.App.Views
                 gapsAtLeast |= tap.GapCountSaturated;
                 gapSamples = AddIndexAccounting(gapSamples, tap.GapSamples, ref gapSamplesAtLeast);
                 gapSamplesAtLeast |= tap.GapSamplesSaturated;
+                compatPauseSkipped = AddIndexAccounting(compatPauseSkipped, tap.CompatibilityPauseSkippedSamples, ref compatPauseAtLeast);
                 invalidIndexFrames = AddIndexAccounting(invalidIndexFrames, tap.InvalidIndexFrames, ref invalidIndexAtLeast);
                 invalidIndexSamples = AddIndexAccounting(invalidIndexSamples, tap.InvalidIndexSamples, ref invalidIndexAtLeast);
                 invalidIndexAtLeast |= tap.InvalidIndexCountersSaturated;
@@ -12379,6 +12395,10 @@ namespace Enf.OcsFFT.App.Views
                 rateChanges = AddIndexAccounting(rateChanges, tap.ObservedRateChanges, ref accountingSaturated);
             }
             dropped = AddIndexAccounting(dropped, stagingDropped, ref accountingSaturated);   // R251m: staging losses are the run's losses (the account names one number)
+            string compatSkipClause = compatPauseSkipped > 0
+                ? ", with " + (compatPauseAtLeast ? "at least " : "") + compatPauseSkipped.ToString("#,0", CultureInfo.InvariantCulture)
+                    + " M2-compat-paused sample(s) intentionally skipped"
+                : "";
             // R669 (F9): a clean run used to return "" here, and the
             // caller only logs a non-empty string. So the run that lost
             // nothing produced NO RECORD AT ALL — while the run whose
@@ -12410,14 +12430,14 @@ namespace Enf.OcsFFT.App.Views
                     + " sample(s) moved through " + stages.Length.ToString(CultureInfo.InvariantCulture)
                     + " stage(s) and " + taps.Length.ToString(CultureInfo.InvariantCulture)
                     + " tap(s), with " + pumpStaged.ToString("#,0", CultureInfo.InvariantCulture)
-                    + " staged undrained at retirement. "
+                    + " staged undrained at retirement" + compatSkipClause + ". "
                     + "This is a HOST-SIDE counter snapshot, not proof that the board or network delivered every sample; "
                     + "staged undrained data and the physical tail are not certified.";
             }
             return "Device stream accounting — " + (gapsAtLeast ? "at least " : "") + gaps + " gap(s) / "
                 + (gapSamplesAtLeast ? "at least " : "") + gapSamples
                 + " gap sample(s), " + dropped + " overflow-dropped, " + duplicates
-                + " duplicate frame(s) skipped; " + invalidRateFrames + " accepted frame(s) with invalid/unknown rate metadata, "
+                + " duplicate frame(s) skipped" + compatSkipClause + "; " + invalidRateFrames + " accepted frame(s) with invalid/unknown rate metadata, "
                 + rateChanges + " observed rate change(s); " + (invalidIndexAtLeast ? "at least " : "")
                 + invalidIndexFrames + " channel-frame(s) / " + (invalidIndexAtLeast ? "at least " : "")
                 + invalidIndexSamples + " channel sample(s) rejected for invalid index (may overlap gap counts); "
@@ -13199,6 +13219,7 @@ namespace Enf.OcsFFT.App.Views
         // only true when the rate never moved. HighRes halves the acquired
         // stream mid-run (R282as), so that case is real here, not
         // theoretical.
+        private readonly object _rateEpochsGate = new object();
         private Enf.OcsFFT.Core.Capture.RateEpochLog _rateEpochs;
         private string _rateBoundaryNote;
 
@@ -13447,7 +13468,9 @@ namespace Enf.OcsFFT.App.Views
             if (session.RejectedFrames != 0 || session.CompatibilityRejectedFrames != 0
                 || session.FaultCount != 0)
                 return false;
-            if (DisplayMode == 0 && _planarDirectBlockReason != null && !_planarDirectActive)
+            if (DisplayMode == 0 && _planarDirectBlockReason != null
+                && !string.Equals(_planarDirectBlockReason, PlanarDirectWarmingReason, StringComparison.Ordinal)
+                && !_planarDirectActive)
                 return false;
             var lines = _planarDirectLines;
             var settings = _planarDirectSettings;
@@ -13565,6 +13588,11 @@ namespace Enf.OcsFFT.App.Views
                             _deepDroppedSeamR65[ch] = 0;
                         }
                     }
+                }
+                lock (_rateEpochsGate)
+                {
+                    _rateEpochs = null;
+                    _rateBoundaryNote = null;
                 }
                 bool[] priorSkipped = new bool[planes];
                 long cursor = startG;
@@ -15577,13 +15605,24 @@ namespace Enf.OcsFFT.App.Views
             int ych = SelectedXyYChannel();
             long totalX, totalY, startX, startY;
             ScopeChart.ReadXyGridState(xch, ych, out totalX, out totalY, out startX, out startY);
+            string directPart = "";
+            if (_planarDirectXyActive && _runPlanarShadow != null)
+            {
+                var snap = _runPlanarShadow.Store.CaptureSnapshot();
+                if (snap.IsSeeded)
+                {
+                    long directRetained = Math.Max(0L, snap.PublishedG - snap.FirstValidG);
+                    directPart = " xyd=" + directRetained.ToString(CultureInfo.InvariantCulture);
+                }
+            }
             return " xyw=" + _xyCensusWindow.ToString(CultureInfo.InvariantCulture)
                 + " xyg=" + _xyCensusGuard.ToString(CultureInfo.InvariantCulture)
                 + " xyn=" + _xyCensusN.ToString(CultureInfo.InvariantCulture)
                 + " xyt=" + totalX.ToString(CultureInfo.InvariantCulture)
                 + "/" + totalY.ToString(CultureInfo.InvariantCulture)
                 + " xyb=" + startX.ToString(CultureInfo.InvariantCulture)
-                + "/" + startY.ToString(CultureInfo.InvariantCulture);
+                + "/" + startY.ToString(CultureInfo.InvariantCulture)
+                + directPart;
         }
 
         /// <summary>R282at-B54 (the witness video — the faint phosphor): the
@@ -16490,7 +16529,7 @@ namespace Enf.OcsFFT.App.Views
                 double storeFirstSec, storeLastSec, storeDt;
                 if (!session.Store.TryGetRetainedTimeBounds(out storeFirstG, out storePublishedG,
                     out storeFirstSec, out storeLastSec, out storeDt) || storePublishedG - storeFirstG < 2L)
-                    return NotePlanarDirectBlock("planar store warming");
+                    return NotePlanarDirectBlock(PlanarDirectWarmingReason);
                 double right = storeLastSec - _liveViewOffsetSeconds + 0.5 / _activeSampleRate;
                 double left = right - spanWidth;
                 if (!builder.TryBuild(left, right, composed) || builder.Count == 0)
@@ -16527,6 +16566,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void SetPlanarDirectDisplayState(bool active)
         {
+            if (active) _planarDirectBlockReason = null;
             if (!_planarDirectRequested || _planarDirectActive == active) return;
             _planarDirectActive = active;
             string message = active
@@ -17096,12 +17136,24 @@ namespace Enf.OcsFFT.App.Views
                 ? _liveViewWidthSeconds : _rollingWindowSeconds;
             if (_activeSampleRate <= 0 || width <= 0) return 100;
             long windowSamples = (long)Math.Ceiling(_activeSampleRate * width);
+            long directRetained = -1;
+            if (_runPlanarShadow != null && (_planarDirectActive || (_planarDirectXyActive && DisplayMode == 1)))
+            {
+                var snap = _runPlanarShadow.Store.CaptureSnapshot();
+                if (snap.IsSeeded)
+                    directRetained = Math.Max(0L, snap.PublishedG - snap.FirstValidG);
+            }
             long heldMin = long.MaxValue;
             for (int ch = 0; _sources != null && ch < _sources.Length; ch++)
             {
                 if (_sources[ch] == null) continue;
                 if (_chanVisible != null && ch < _chanVisible.Length && !_chanVisible[ch]) continue;
                 long held = ScopeChart.StreamMirrorHeld(ch);
+                if (directRetained >= 0 && ((_planarDirectActive && ch < Enf.OcsFFT.App.Controls.NativeScopeChart.LineCount && ScopeChart.IsDirectPlanarLine(ch))
+                    || (_planarDirectXyActive && DisplayMode == 1)))
+                {
+                    if (directRetained > held) held = directRetained;
+                }
                 if (held < heldMin) heldMin = held;
             }
             if (heldMin == long.MaxValue || heldMin >= windowSamples) return 100;
@@ -19973,6 +20025,20 @@ namespace Enf.OcsFFT.App.Views
                                     _healPulledBase[hh] = stats.PulledTotal[hh];
                                 }
                             }
+                            bool planarOwnsLine = (_planarDirectActive
+                                && ch < Enf.OcsFFT.App.Controls.NativeScopeChart.LineCount
+                                && ScopeChart.IsDirectPlanarLine(ch))
+                                || (_planarDirectXyActive && DisplayMode == 1);
+                            if (planarOwnsLine)
+                            {
+                                // M2 slim pauses compatibility drain while DirectPlanar
+                                // owns the glass; do not treat flat PulledTotal as a stall
+                                // or emit a spurious 'stall rejoin' when FFT/BW later resumes.
+                                if (_stalledLines != null && ch < _stalledLines.Length)
+                                    _stalledLines[ch] = false;
+                                _healPulledBase[ch] = stats.PulledTotal[ch];
+                                continue;
+                            }
                             if (stats.PulledTotal[ch] <= _healPulledBase[ch])
                             {
                                 // R282at-B11 (the stall law): this channel's pull is
@@ -20550,11 +20616,18 @@ namespace Enf.OcsFFT.App.Views
                     + " values refused (gap-marked)";
                 if (scopeSession.Error != null) suffix += " · WRITER ERROR: " + scopeSession.Error;
             }
-            if (_rateEpochs != null && _rateEpochs.MarkCount > 1)
+            Enf.OcsFFT.Core.Capture.RateEpochLog rateEpochs;
+            string rateBoundaryNote;
+            lock (_rateEpochsGate)
+            {
+                rateEpochs = _rateEpochs;
+                rateBoundaryNote = _rateBoundaryNote;
+            }
+            if (rateEpochs != null && rateEpochs.MarkCount > 1)
             {
                 suffix += "  |  rate epoch "
-                    + _rateEpochs.Epoch.ToString(CultureInfo.InvariantCulture)
-                    + (_rateBoundaryNote != null ? " · " + _rateBoundaryNote : "");
+                    + rateEpochs.Epoch.ToString(CultureInfo.InvariantCulture)
+                    + (rateBoundaryNote != null ? " · " + rateBoundaryNote : "");
 
                 // R654 (F4): the epoch number alone is a fact about the
                 // RUN. This is the fact about the WINDOW YOU ARE READING,
@@ -20569,15 +20642,15 @@ namespace Enf.OcsFFT.App.Views
                 long newest = LifetimeSamples();
                 long oldest = newest - VisibleSampleSpan();
                 if (oldest < 0) oldest = 0;
-                if (_rateEpochs.SpansBoundary(oldest, newest))
+                if (rateEpochs.SpansBoundary(oldest, newest))
                 {
-                    double trueSeconds = _rateEpochs.SecondsBetween(oldest, newest);
+                    double trueSeconds = rateEpochs.SecondsBetween(oldest, newest);
                     suffix += " · THIS WINDOW CROSSES IT at sample "
-                        + _rateEpochs.BoundaryBetween(oldest, newest)
+                        + rateEpochs.BoundaryBetween(oldest, newest)
                             .ToString("N0", CultureInfo.InvariantCulture)
-                        + " (epoch " + _rateEpochs.EpochAt(oldest)
+                        + " (epoch " + rateEpochs.EpochAt(oldest)
                             .ToString(CultureInfo.InvariantCulture)
-                        + "→" + _rateEpochs.EpochAt(newest)
+                        + "→" + rateEpochs.EpochAt(newest)
                             .ToString(CultureInfo.InvariantCulture)
                         + "): it is " + trueSeconds.ToString("G4", CultureInfo.InvariantCulture)
                         + " s, not " + (_activeSampleRate > 0
@@ -21250,6 +21323,11 @@ namespace Enf.OcsFFT.App.Views
             InvalidateSearchForNewWindow();
             ResetPersistenceBuffers();
             _maskHasTriggerOrigin = false;
+            lock (_rateEpochsGate)
+            {
+                _rateEpochs = null;
+                _rateBoundaryNote = null;
+            }
             lock (_deepContinuityGate)
             {
                 for (int i = 0; i < _deepBuffer.Length; i++)

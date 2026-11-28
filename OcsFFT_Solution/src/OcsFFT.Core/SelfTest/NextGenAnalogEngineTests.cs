@@ -31,6 +31,8 @@ namespace Enf.OcsFFT.Core
             CheckPlanarStandaloneOverviewAndRetainedBounds();
             CheckSynchronizedChannelAlignedSkip();
             CheckPlanarCompatibilityBridgePauseResume();
+            CheckPlanarCompatibilityPauseResumeGapAccounting();
+            CheckRateEpochLogLastFirstSample();
             CheckSynchronizedPairSnapshot();
             CheckPlanarCursor();
             CheckEstimatedIndexProvenance();
@@ -2702,6 +2704,102 @@ namespace Enf.OcsFFT.Core
 
             session.Dispose();
             SelfTestHost.Check(ok, "M2 slim compatibility bridge pause/resume tracks skipped batches/samples cleanly without dropping planar store ingest");
+        }
+
+        private static void CheckPlanarCompatibilityPauseResumeGapAccounting()
+        {
+            // Case 1: pure M2 compatibility pause/resume with zero wire loss must NOT inflate DeviceStreamSource GapCount/GapSamples
+            var dev1 = new FrameTestDevice();
+            var session1 = new PlanarLiveSession(dev1, SampleCodeFormat.Int16, new int[] { 0, 1 }, 65536, null);
+            var tap1A = new DeviceStreamSource(dev1, "CH1", 100000.0, 2048, session1);
+            var tap1B = new DeviceStreamSource(dev1, "CH2", 100000.0, 2048, session1);
+
+            dev1.Emit(new PlanarFrameGroup
+            {
+                FirstSampleIndex = 0, SampleCount = 256, SampleRateHz = 100000.0,
+                Format = SampleCodeFormat.Int16, ChannelIds = new string[] { "CH1", "CH2" },
+                Int16Planes = new short[][] { new short[256], new short[256] }
+            });
+            session1.SetCompatibilityBridgePaused(true);
+            dev1.Emit(new PlanarFrameGroup
+            {
+                FirstSampleIndex = 256, SampleCount = 512, SampleRateHz = 100000.0,
+                Format = SampleCodeFormat.Int16, ChannelIds = new string[] { "CH1", "CH2" },
+                Int16Planes = new short[][] { new short[512], new short[512] }
+            });
+            dev1.Emit(new PlanarFrameGroup
+            {
+                FirstSampleIndex = 768, SampleCount = 256, SampleRateHz = 100000.0,
+                Format = SampleCodeFormat.Int16, ChannelIds = new string[] { "CH1", "CH2" },
+                Int16Planes = new short[][] { new short[256], new short[256] }
+            });
+            session1.SetCompatibilityBridgePaused(false);
+            dev1.Emit(new PlanarFrameGroup
+            {
+                FirstSampleIndex = 1024, SampleCount = 128, SampleRateHz = 100000.0,
+                Format = SampleCodeFormat.Int16, ChannelIds = new string[] { "CH1", "CH2" },
+                Int16Planes = new short[][] { new short[128], new short[128] }
+            });
+
+            long wireA0, wireA1;
+            double[] segA0 = tap1A.GenerateWireSegment(512, out wireA0);
+            double[] segA1 = tap1A.GenerateWireSegment(512, out wireA1);
+            bool ok1 = tap1A.GapCount == 0 && tap1A.GapSamples == 0
+                && tap1B.GapCount == 0 && tap1B.GapSamples == 0
+                && tap1A.CompatibilityPauseSkippedSamples == 768
+                && tap1B.CompatibilityPauseSkippedSamples == 768
+                && wireA0 == 0 && segA0.Length == 256
+                && wireA1 == 1024 && segA1.Length == 128;
+            tap1A.Dispose(); tap1B.Dispose(); session1.Dispose();
+
+            // Case 2: real wire gap occurring DURING compatibility pause preserves ONLY the exact real missing count
+            var dev2 = new FrameTestDevice();
+            var session2 = new PlanarLiveSession(dev2, SampleCodeFormat.Int16, new int[] { 0, 1 }, 65536, null);
+            var tap2 = new DeviceStreamSource(dev2, "CH1", 100000.0, 2048, session2);
+            dev2.Emit(new PlanarFrameGroup
+            {
+                FirstSampleIndex = 0, SampleCount = 256, SampleRateHz = 100000.0,
+                Format = SampleCodeFormat.Int16, ChannelIds = new string[] { "CH1", "CH2" },
+                Int16Planes = new short[][] { new short[256], new short[256] }
+            });
+            session2.SetCompatibilityBridgePaused(true);
+            dev2.Emit(new PlanarFrameGroup
+            {
+                FirstSampleIndex = 256, SampleCount = 256, SampleRateHz = 100000.0,
+                Format = SampleCodeFormat.Int16, ChannelIds = new string[] { "CH1", "CH2" },
+                Int16Planes = new short[][] { new short[256], new short[256] }
+            });
+            // Real 88-sample wire gap [512..600) while paused
+            dev2.Emit(new PlanarFrameGroup
+            {
+                FirstSampleIndex = 600, SampleCount = 256, SampleRateHz = 100000.0,
+                Format = SampleCodeFormat.Int16, ChannelIds = new string[] { "CH1", "CH2" },
+                Int16Planes = new short[][] { new short[256], new short[256] }
+            });
+            session2.SetCompatibilityBridgePaused(false);
+            dev2.Emit(new PlanarFrameGroup
+            {
+                FirstSampleIndex = 856, SampleCount = 128, SampleRateHz = 100000.0,
+                Format = SampleCodeFormat.Int16, ChannelIds = new string[] { "CH1", "CH2" },
+                Int16Planes = new short[][] { new short[128], new short[128] }
+            });
+            bool ok2 = tap2.GapCount == 1 && tap2.GapSamples == 88
+                && tap2.CompatibilityPauseSkippedSamples == 512;
+            tap2.Dispose(); session2.Dispose();
+
+            SelfTestHost.Check(ok1 && ok2,
+                "M2 compatibility pause/resume keeps DeviceStreamSource gap accounting exact (0 false gaps on clean resume; exact missing count when a real wire gap occurred during pause)");
+        }
+
+        private static void CheckRateEpochLogLastFirstSample()
+        {
+            var log = new Enf.OcsFFT.Core.Capture.RateEpochLog(1000000.0, 0L);
+            long e2 = log.Advance(2000000.0, 500000L);
+            bool threw = false;
+            try { log.Advance(3000000.0, 100L); }
+            catch (ArgumentException) { threw = true; }
+            bool ok = log.Epoch == e2 && log.LastFirstSample == 500000L && log.RateHz == 2000000.0 && threw;
+            SelfTestHost.Check(ok, "RateEpochLog.LastFirstSample tracks epoch boundaries cleanly and guards backward sample advances");
         }
     }
 }

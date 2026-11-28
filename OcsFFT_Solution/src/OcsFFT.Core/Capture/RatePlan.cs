@@ -80,6 +80,9 @@ namespace Enf.OcsFFT.Core.Capture
         /// <summary>The rate in force for the newest samples.</summary>
         public double RateHz { get { return _marks[_marks.Count - 1].RateHz; } }
 
+        /// <summary>The starting sample index of the epoch currently in force.</summary>
+        public long LastFirstSample { get { return _marks[_marks.Count - 1].FirstSample; } }
+
         /// <summary>How many regimes this session has seen.</summary>
         public int MarkCount { get { return _marks.Count; } }
 

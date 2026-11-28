@@ -46,6 +46,11 @@ namespace Enf.OcsFFT.Core.Acquisition
         private long _lastCompatibilityPublishedEndG = -1;
         private long _lastCompatibilitySkipStartG = -1;
         private long _lastCompatibilitySkipEndG = -1;
+        private bool _compatHasPendingPause;
+        private long _compatPendingPauseDeliveredSamples;
+        private long _compatActiveResumeFromG = -1;
+        private long _compatActiveResumeToG = -1;
+        private long _compatActiveResumeDeliveredSamples;
         // Only explicitly attached compatibility taps receive these copied
         // calibrated frames. The store remains the source of their samples.
         public event EventHandler<DeviceDataEventArgs> CalibratedDataAvailable;
@@ -156,6 +161,27 @@ namespace Enf.OcsFFT.Core.Acquisition
                 lastGapStartG = _lastCompatibilitySkipStartG;
                 lastGapEndG = _lastCompatibilitySkipEndG;
             }
+        }
+
+        /// <summary>
+        /// Returns the number of per-channel samples intentionally bypassed
+        /// by the M2 compatibility pause between <paramref name="expectedFirstG"/>
+        /// and <paramref name="arrivedFirstG"/> while dispatching the active
+        /// resumed frame. Genuine device/wire gaps inside the interval are
+        /// excluded so compatibility gap counters remain exact.
+        /// </summary>
+        public long CompatibilityIntentionalSkipForResume(long expectedFirstG, long arrivedFirstG)
+        {
+            if (arrivedFirstG <= expectedFirstG) return 0L;
+            long fromG = Volatile.Read(ref _compatActiveResumeFromG);
+            long toG = Volatile.Read(ref _compatActiveResumeToG);
+            long delivered = Volatile.Read(ref _compatActiveResumeDeliveredSamples);
+            if (toG == arrivedFirstG && fromG >= 0 && expectedFirstG >= fromG && delivered > 0)
+            {
+                long span = arrivedFirstG - expectedFirstG;
+                return delivered < span ? delivered : span;
+            }
+            return 0L;
         }
         public bool IsForDevice(IAcquisitionDevice device) { return object.ReferenceEquals(_device, device); }
         public long RecorderRejectedChunks { get { return Volatile.Read(ref _recorderRejectedChunks); } }
@@ -377,6 +403,8 @@ namespace Enf.OcsFFT.Core.Acquisition
             {
                 Interlocked.Increment(ref _compatibilitySkippedFrames);
                 Interlocked.Add(ref _compatibilitySkippedSamples, grp.SampleCount);
+                _compatHasPendingPause = true;
+                _compatPendingPauseDeliveredSamples += grp.SampleCount;
                 return;
             }
             EventHandler<DeviceDataEventArgs> handlers = CalibratedDataAvailable;
@@ -398,6 +426,20 @@ namespace Enf.OcsFFT.Core.Acquisition
                 Interlocked.Increment(ref _compatibilityRejectedFrames);
                 return;
             }
+            if (_compatHasPendingPause)
+            {
+                Volatile.Write(ref _compatActiveResumeFromG, _lastCompatibilityPublishedEndG);
+                Volatile.Write(ref _compatActiveResumeToG, grp.FirstSampleIndex);
+                Volatile.Write(ref _compatActiveResumeDeliveredSamples, _compatPendingPauseDeliveredSamples);
+                _compatHasPendingPause = false;
+                _compatPendingPauseDeliveredSamples = 0;
+            }
+            else
+            {
+                Volatile.Write(ref _compatActiveResumeFromG, -1);
+                Volatile.Write(ref _compatActiveResumeToG, -1);
+                Volatile.Write(ref _compatActiveResumeDeliveredSamples, 0);
+            }
             if (_lastCompatibilityPublishedEndG >= 0 && grp.FirstSampleIndex > _lastCompatibilityPublishedEndG)
             {
                 _lastCompatibilitySkipStartG = _lastCompatibilityPublishedEndG;
@@ -409,14 +451,23 @@ namespace Enf.OcsFFT.Core.Acquisition
             for (int p = 0; p < PlaneCount; p++)
                 frame.Channels.Add(new DeviceChannelData { ChannelId = grp.ChannelIds[p], Unit = maps[p].Unit, Analog = values[p] });
             var args = new DeviceDataEventArgs(frame);
-            foreach (EventHandler<DeviceDataEventArgs> handler in handlers.GetInvocationList())
+            try
             {
-                try { handler(this, args); }
-                catch (Exception ex)
+                foreach (EventHandler<DeviceDataEventArgs> handler in handlers.GetInvocationList())
                 {
-                    Volatile.Write(ref _lastFault, ex);
-                    Interlocked.Increment(ref _faultCount);
+                    try { handler(this, args); }
+                    catch (Exception ex)
+                    {
+                        Volatile.Write(ref _lastFault, ex);
+                        Interlocked.Increment(ref _faultCount);
+                    }
                 }
+            }
+            finally
+            {
+                Volatile.Write(ref _compatActiveResumeFromG, -1);
+                Volatile.Write(ref _compatActiveResumeToG, -1);
+                Volatile.Write(ref _compatActiveResumeDeliveredSamples, 0);
             }
         }
 

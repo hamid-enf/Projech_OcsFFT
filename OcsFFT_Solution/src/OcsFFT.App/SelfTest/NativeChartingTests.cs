@@ -3178,6 +3178,7 @@ namespace Enf.OcsFFT.App
 
                     double drawnLatest, drawnSpan;
                     bool gotWin = chart.TryGetDrawnWindow(0, out drawnLatest, out drawnSpan);
+                    bool isDirectBefore = chart.IsDirectPlanarLine(0) && chart.IsDirectPlanarLine(1);
                     double oldestX = chart.StreamOldestX(1);
                     chart.ZoomExtents();
                     double visX0, visX1;
@@ -3187,6 +3188,7 @@ namespace Enf.OcsFFT.App
                     chart.ClearLine(0);
                     double dummyL, dummyS;
                     bool cleared0 = !chart.TryGetDrawnWindow(0, out dummyL, out dummyS)
+                        && !chart.IsDirectPlanarLine(0) && chart.IsDirectPlanarLine(1)
                         && chart.StreamOldestX(0) == 0.0
                         && chart.TryGetDrawnWindow(1, out dummyL, out dummyS);
 
@@ -3200,10 +3202,10 @@ namespace Enf.OcsFFT.App
                     chart.SetLiveXyData(0, sx, sy, 64);
                     chart.ZoomExtents();
                     double xyX0, xyX1;
-                    bool xyBounded = chart.TryGetVisibleXRange(out xyX0, out xyX1)
+                    bool xyBounded = !chart.IsDirectPlanarLine(0) && chart.TryGetVisibleXRange(out xyX0, out xyX1)
                         && xyX0 >= -1.0 && xyX1 <= 65.0;
 
-                    ok = gotBounds && built && builtOv && applied && appliedOv
+                    ok = gotBounds && built && builtOv && applied && appliedOv && isDirectBefore
                         && gotWin && Math.Abs(drawnLatest - lSec) < 1e-12
                         && Math.Abs(oldestX - fSec) < 1e-12
                         && gotSpan && Math.Abs(visX0 - fSec) < 1e-9 && Math.Abs(visX1 - lSec) < 1e-9
@@ -3211,7 +3213,7 @@ namespace Enf.OcsFFT.App
                     if (!ok)
                     {
                         detail = "gotBounds=" + gotBounds + " built=" + built + " builtOv=" + builtOv
-                            + " applied=" + applied + " appliedOv=" + appliedOv
+                            + " applied=" + applied + " appliedOv=" + appliedOv + " isDirectBefore=" + isDirectBefore
                             + " gotWin=" + gotWin + " oldestX=" + oldestX + " fSec=" + fSec
                             + " gotSpan=" + gotSpan + " vis=[" + visX0 + "," + visX1 + "]"
                             + " cleared0=" + cleared0 + " xyBounded=" + xyBounded + " xy=[" + xyX0 + "," + xyX1 + "]";

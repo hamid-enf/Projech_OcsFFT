@@ -2479,6 +2479,12 @@ namespace Enf.OcsFFT.App.Controls
             }
         }
 
+        public bool IsDirectPlanarLine(int line)
+        {
+            CheckLine(line);
+            return _renderLines[line].BucketDirectPlanar && (_directPlanarActiveMask & (1 << line)) != 0;
+        }
+
         public double StreamOldestX(int line)
         {
             CheckLine(line);

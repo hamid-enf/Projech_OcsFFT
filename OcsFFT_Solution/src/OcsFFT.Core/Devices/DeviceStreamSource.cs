@@ -114,6 +114,7 @@ namespace Enf.OcsFFT.Core.Devices
         private long _emitWire;          // the device index of the sample at the read pointer
         private bool _emitWireArmed;
         private long _synchronizedSkippedSamples;
+        private long _compatibilityPauseSkippedSamples;
 
         /// <summary>Bridge one channel of a running device. The sample-rate
         /// hint is what Generate consumers see until real frames arrive.</summary>
@@ -452,6 +453,13 @@ namespace Enf.OcsFFT.Core.Devices
             get { lock (_gate) { return _duplicatesSkipped; } }
         }
 
+        /// <summary>Per-channel samples intentionally bypassed while the M2
+        /// planar compatibility bridge was paused (never counted as wire gaps).</summary>
+        public long CompatibilityPauseSkippedSamples
+        {
+            get { lock (_gate) { return _compatibilityPauseSkippedSamples; } }
+        }
+
         private void OnFrame(object sender, DeviceDataEventArgs e)
         {
             if (e == null || e.Frame == null) return;
@@ -530,15 +538,30 @@ namespace Enf.OcsFFT.Core.Devices
                 {
                     if (first > _nextIndex)
                     {
-                        if (_gapCount < int.MaxValue) _gapCount++;
-                        else _gapCountSaturated = true;
                         long gap = first - _nextIndex;
-                        if (_gapSamples > long.MaxValue - gap)
+                        long intentionalSkip = _planarSession != null
+                            ? _planarSession.CompatibilityIntentionalSkipForResume(_nextIndex, first)
+                            : 0L;
+                        if (intentionalSkip > gap) intentionalSkip = gap;
+                        if (intentionalSkip > 0)
                         {
-                            _gapSamples = long.MaxValue;
-                            _gapSamplesSaturated = true;
+                            if (_compatibilityPauseSkippedSamples > long.MaxValue - intentionalSkip)
+                                _compatibilityPauseSkippedSamples = long.MaxValue;
+                            else
+                                _compatibilityPauseSkippedSamples += intentionalSkip;
                         }
-                        else _gapSamples += gap;
+                        long unaccountedGap = gap - intentionalSkip;
+                        if (unaccountedGap > 0)
+                        {
+                            if (_gapCount < int.MaxValue) _gapCount++;
+                            else _gapCountSaturated = true;
+                            if (_gapSamples > long.MaxValue - unaccountedGap)
+                            {
+                                _gapSamples = long.MaxValue;
+                                _gapSamplesSaturated = true;
+                            }
+                            else _gapSamples += unaccountedGap;
+                        }
                         // R282ac: the hole's boundary rides the ledger when
                         // the ring still holds un-emitted samples (an empty
                         // ring re-arms the emit base instead — below)
