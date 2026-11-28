@@ -67,7 +67,8 @@ namespace Enf.OcsFFT.Core.Acquisition
         {
             publishedG = 0L;
             epochToken = 0L;
-            if (_session.IsFaulted || scopeChannelIndex < 0 || scopeChannelIndex >= _channelCount)
+            if (_session.FaultCount > 0 || _session.Store.IsFaulted
+                || scopeChannelIndex < 0 || scopeChannelIndex >= _channelCount)
                 return false;
             int plane = _session.GetPlaneForScopeChannel(scopeChannelIndex);
             if (plane < 0) return false;
@@ -85,7 +86,8 @@ namespace Enf.OcsFFT.Core.Acquisition
 
         public bool IsEpochCurrent(int scopeChannelIndex, long epochToken)
         {
-            if (_session.IsFaulted || scopeChannelIndex < 0 || scopeChannelIndex >= _channelCount)
+            if (_session.FaultCount > 0 || _session.Store.IsFaulted
+                || scopeChannelIndex < 0 || scopeChannelIndex >= _channelCount)
                 return false;
             if (_session.GetPlaneForScopeChannel(scopeChannelIndex) < 0) return false;
             PlanarStoreSnapshot snap = _session.Store.CaptureSnapshot();
@@ -98,7 +100,7 @@ namespace Enf.OcsFFT.Core.Acquisition
         public bool TrySnapshotLatest(int scopeChannelIndex, double[] dest, out PlanarFftSnapshotInfo info)
         {
             info = default(PlanarFftSnapshotInfo);
-            if (dest == null || dest.Length == 0 || _session.IsFaulted
+            if (dest == null || dest.Length == 0 || _session.FaultCount > 0 || _session.Store.IsFaulted
                 || scopeChannelIndex < 0 || scopeChannelIndex >= _channelCount)
                 return false;
             int plane = _session.GetPlaneForScopeChannel(scopeChannelIndex);

@@ -2816,8 +2816,8 @@ namespace Enf.OcsFFT.Core
                 }
                 var maps = new[]
                 {
-                    new ChannelLinearMap(0.001, 0.0, false, true, 16, "V"),
-                    new ChannelLinearMap(0.001, 0.0, false, true, 16, "V")
+                    new ChannelLinearMap { Slope = 0.001, Intercept = 0.0, IsGnd = false, IsValid = true, ResolutionBits = 16, Unit = "V" },
+                    new ChannelLinearMap { Slope = 0.001, Intercept = 0.0, IsGnd = false, IsValid = true, ResolutionBits = 16, Unit = "V" }
                 };
 
                 // Pause M2 compatibility throughout to prove PlanarFftTap reads straight from planar storage

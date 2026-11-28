@@ -3292,8 +3292,8 @@ namespace Enf.OcsFFT.App
                         Int16Planes = new[] { a, b },
                         LinearMaps = new[]
                         {
-                            new Enf.OcsFFT.Core.Acquisition.ChannelLinearMap(0.001, 0.0, false, true, 16, "V"),
-                            new Enf.OcsFFT.Core.Acquisition.ChannelLinearMap(0.001, 0.0, false, true, 16, "V")
+                            new Enf.OcsFFT.Core.Acquisition.ChannelLinearMap { Slope = 0.001, Intercept = 0.0, IsGnd = false, IsValid = true, ResolutionBits = 16, Unit = "V" },
+                            new Enf.OcsFFT.Core.Acquisition.ChannelLinearMap { Slope = 0.001, Intercept = 0.0, IsGnd = false, IsValid = true, ResolutionBits = 16, Unit = "V" }
                         }
                     });
 

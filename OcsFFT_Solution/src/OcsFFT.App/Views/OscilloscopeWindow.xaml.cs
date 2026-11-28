@@ -13528,7 +13528,7 @@ namespace Enf.OcsFFT.App.Views
             if (_singleRollingPending)
                 return false;
             var session = _runPlanarShadow;
-            return !session.IsFaulted && session.RejectedFrames == 0 && session.FaultCount == 0;
+            return !session.Store.IsFaulted && session.RejectedFrames == 0 && session.FaultCount == 0;
         }
 
         private void UpdateSlimCompatibilityGatingUi()
