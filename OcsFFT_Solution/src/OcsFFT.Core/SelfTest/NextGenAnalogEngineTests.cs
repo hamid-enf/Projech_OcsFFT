@@ -3020,25 +3020,34 @@ namespace Enf.OcsFFT.Core
                 PlanarStftHeadInfo head2;
                 bool head2Ok = stftTap.TryGetHead(out head2);
                 bool readNewRate = stftTap.TryReadNew(0, 5620L, Fs2, head2.Generation, buf, out rNewRate);
-                bool ok3 = gotSpan && nextSegStart == 5620L && Math.Abs(seg1.SampleRateHz - Fs1) < 1e-6
+                bool ok3 = gotSpan && nextSegStart == 5620L
+                    && seg1.SecondsPerSample > 0.0
+                    && Math.Abs((1.0 / seg1.SecondsPerSample) - Fs1) < 1e-6
                     && readPreRate && rPreRate.Copied == 620 && rPreRate.NextG == 5620L && !rPreRate.RateMismatch
-                    && !readAtRate && rAtRate.RateMismatch
+                    && readAtRate && rAtRate.RateMismatch
                     && head2Ok && Math.Abs(head2.SampleRateHz - Fs2) < 1e-6
                     && readNewRate && rNewRate.Copied == NRate2 && rNewRate.NextG == 6132L;
 
-                // Overflow / wrap beyond 8192-sample retention tracks SkippedFromOldest + TotalLagSamples,
-                // and front-end change increments Generation cleanly
-                var bigBuf = new short[8192];
-                dev.Emit(new PlanarFrameGroup
+                // Overflow / wrap beyond 2-page (131,072-sample) minimum retention tracks
+                // SkippedFromOldest + TotalLagSamples, and front-end change updates conditioning cleanly
+                const int WrapChunk = 32768;
+                const int WrapRounds = 4; // 4 * 32768 = 131072 -> PublishedG = 137204 > 131072
+                var bigBuf = new short[WrapChunk];
+                long emitCursor = 6132L;
+                for (int w = 0; w < WrapRounds; w++)
                 {
-                    FirstSampleIndex = 6132,
-                    SampleCount = 8192,
-                    SampleRateHz = Fs2,
-                    Format = SampleCodeFormat.Int16,
-                    ChannelIds = new[] { "CH1", "CH2" },
-                    Int16Planes = new[] { bigBuf, bigBuf },
-                    LinearMaps = maps
-                });
+                    dev.Emit(new PlanarFrameGroup
+                    {
+                        FirstSampleIndex = emitCursor,
+                        SampleCount = WrapChunk,
+                        SampleRateHz = Fs2,
+                        Format = SampleCodeFormat.Int16,
+                        ChannelIds = new[] { "CH1", "CH2" },
+                        Int16Planes = new[] { bigBuf, bigBuf },
+                        LinearMaps = maps
+                    });
+                    emitCursor += WrapChunk;
+                }
                 PlanarStftReadResult rWrap;
                 bool readWrap = stftTap.TryReadNew(0, 0L, Fs2, head2.Generation, buf, out rWrap);
                 sc0.Configure(1.0, ChannelCoupling.DC, false, false, 2.0, 0.5);
@@ -3047,7 +3056,7 @@ namespace Enf.OcsFFT.Core
                 for (int i = 0; i < 256; i++) ch0Gain[i] = 1000;
                 dev.Emit(new PlanarFrameGroup
                 {
-                    FirstSampleIndex = 14324,
+                    FirstSampleIndex = emitCursor,
                     SampleCount = 256,
                     SampleRateHz = Fs2,
                     Format = SampleCodeFormat.Int16,
@@ -3058,12 +3067,12 @@ namespace Enf.OcsFFT.Core
                 PlanarStftHeadInfo head3;
                 bool head3Ok = stftTap.TryGetHead(out head3);
                 PlanarStftReadResult rGain;
-                bool readGain = stftTap.TryReadNew(0, 14324L, Fs2, head3.Generation, buf, out rGain);
+                bool readGain = stftTap.TryReadNew(0, emitCursor, Fs2, head3.Generation, buf, out rGain);
                 double expGain = 1000 * 0.001 * 1.0 * 2.0 + 0.5; // slope 0.001 * probe 1.0 * scale 2.0 + offset 0.5
                 bool ok4 = readWrap && rWrap.SkippedFromOldest > 0 && stftTap.TotalLagSamples == rWrap.SkippedFromOldest
                     && head3Ok && head3.Generation == head2.Generation
                     && readGain && rGain.Copied == 256 && Math.Abs(buf[0] - expGain) < 1e-9
-                    && session.CompatibilitySkippedSamples == (N0 + NPostGap + NRate2 + 8192 + 256);
+                    && session.CompatibilitySkippedSamples == (N0 + NPostGap + NRate2 + (long)WrapChunk * WrapRounds + 256);
 
                 SelfTestHost.Check(ok1 && ok2 && ok3 && ok4,
                     "Option B PlanarStftTap streams contiguous conditioned slices, gap boundaries, rate-break clamps, and wrap-lag accounting while M2 stays paused");
