@@ -2176,6 +2176,7 @@ namespace Enf.OcsFFT.App.Views
                     double latestX = 0.0, spanSeconds;
                     double historySpan = 0.0;
                     bool haveData = false;
+                    bool directAttached = false;
                     for (int ch = 0; _sources != null && ch < _sources.Length; ch++)
                     {
                         // R282ae: the run's own clock — the NEWEST live edge
@@ -2183,11 +2184,26 @@ namespace Enf.OcsFFT.App.Views
                         // one channel's turn) and the widest retained span
                         // (the offset cap's ceiling)
                         double latest;
+                        if (_sources[ch] != null && ScopeChart.IsDirectPlanarLine(ch))
+                            directAttached = true;
                         if (_sources[ch] != null
                             && ScopeChart.TryGetDrawnWindow(ch, out latest, out spanSeconds))
                         {
                             if (!haveData || latest > latestX) latestX = latest;
                             if (spanSeconds > historySpan) historySpan = spanSeconds;
+                            haveData = true;
+                        }
+                    }
+                    if (_planarDirectRequested && _runPlanarLive && _runPlanarShadow != null
+                        && ((_planarDirectActive && directAttached) || !haveData))
+                    {
+                        long uFirstG, uPublishedG;
+                        double uFirstSec, uLastSec, uDt;
+                        if (_runPlanarShadow.Store.TryGetRetainedTimeBounds(out uFirstG, out uPublishedG,
+                            out uFirstSec, out uLastSec, out uDt) && uPublishedG - uFirstG >= 2L)
+                        {
+                            latestX = uLastSec;
+                            historySpan = Math.Max(uDt, uLastSec - uFirstSec);
                             haveData = true;
                         }
                     }
@@ -15654,9 +15670,12 @@ namespace Enf.OcsFFT.App.Views
         {
             latestX = 0.0;
             bool any = false;
+            bool directAttached = false;
             for (int ch = 0; _sources != null && ch < _sources.Length; ch++)
             {
                 double latest, spanSeconds;
+                if (_sources[ch] != null && ScopeChart.IsDirectPlanarLine(ch))
+                    directAttached = true;
                 if (_sources[ch] != null
                     && ScopeChart.TryGetDrawnWindow(ch, out latest, out spanSeconds)
                     && spanSeconds > 0)
@@ -15665,7 +15684,8 @@ namespace Enf.OcsFFT.App.Views
                     any = true;
                 }
             }
-            if (!any && _planarDirectRequested && _runPlanarLive && _runPlanarShadow != null)
+            if (_planarDirectRequested && _runPlanarLive && _runPlanarShadow != null
+                && ((_planarDirectActive && directAttached) || !any))
             {
                 long firstG, publishedG;
                 double firstSec, lastSec, dt;
@@ -15689,9 +15709,12 @@ namespace Enf.OcsFFT.App.Views
         private double LiveHistorySpanSeconds()
         {
             double span = 0.0;
+            bool directAttached = false;
             for (int ch = 0; _sources != null && ch < _sources.Length; ch++)
             {
                 double latest, spanSeconds;
+                if (_sources[ch] != null && ScopeChart.IsDirectPlanarLine(ch))
+                    directAttached = true;
                 if (_sources[ch] != null
                     && ScopeChart.TryGetDrawnWindow(ch, out latest, out spanSeconds)
                     && spanSeconds > span)
@@ -15699,15 +15722,15 @@ namespace Enf.OcsFFT.App.Views
                     span = spanSeconds;
                 }
             }
-            if (span <= 0.0 && _planarDirectRequested && _runPlanarLive && _runPlanarShadow != null)
+            if (_planarDirectRequested && _runPlanarLive && _runPlanarShadow != null
+                && ((_planarDirectActive && directAttached) || span <= 0.0))
             {
                 long firstG, publishedG;
                 double firstSec, lastSec, dt;
                 if (_runPlanarShadow.Store.TryGetRetainedTimeBounds(out firstG, out publishedG,
                     out firstSec, out lastSec, out dt) && publishedG - firstG >= 2L)
                 {
-                    double storeSpan = lastSec - firstSec;
-                    if (storeSpan > span) span = storeSpan;
+                    span = Math.Max(dt, lastSec - firstSec);
                 }
             }
             return span;
@@ -15889,7 +15912,15 @@ namespace Enf.OcsFFT.App.Views
         private string BuildCensusXe()
         {
             double liveX;
-            if (!TryGetLiveEdgeX(out liveX)) return "";
+            if (_planarDirectActive && _planarDirectBuilder != null
+                && !double.IsNaN(_planarDirectBuilder.StorePublishedLastSeconds))
+            {
+                liveX = _planarDirectBuilder.StorePublishedLastSeconds;
+            }
+            else if (!TryGetLiveEdgeX(out liveX))
+            {
+                return "";
+            }
             System.Text.StringBuilder sb = new System.Text.StringBuilder(" xe=");
             for (int ch = 0; _sources != null && ch < _sources.Length; ch++)
             {
@@ -16867,14 +16898,75 @@ namespace Enf.OcsFFT.App.Views
                     if (!composed[p].IsValid)
                         return NotePlanarDirectBlock("front-end map invalid");
                 }
-                long storeFirstG, storePublishedG;
-                double storeFirstSec, storeLastSec, storeDt;
-                if (!session.Store.TryGetRetainedTimeBounds(out storeFirstG, out storePublishedG,
-                    out storeFirstSec, out storeLastSec, out storeDt) || storePublishedG - storeFirstG < 2L)
-                    return NotePlanarDirectBlock(PlanarDirectWarmingReason);
-                double right = storeLastSec - _liveViewOffsetSeconds + 0.5 / _activeSampleRate;
-                double left = right - spanWidth;
-                if (!builder.TryBuild(left, right, composed) || builder.Count == 0)
+                long storeFirstG = 0, storePublishedG = 0;
+                double storeFirstSec = 0.0, storeLastSec = 0.0, storeDt = 0.0;
+                double left = 0.0, right = 0.0;
+                bool warmed = false, built = false;
+                // Anchor/offset bounds must ride the LIVE store retention window
+                // (not the prior render frame's _directLiveEdgeX/_directRetainedSpanSec),
+                // and concurrent 65,536-sample page wraps during TryBuild are retried
+                // cleanly instead of tripping the M2 StreamPump wakeup fallback.
+                for (int wrapRetry = 0; wrapRetry < 3; wrapRetry++)
+                {
+                    if (!session.Store.TryGetRetainedTimeBounds(out storeFirstG, out storePublishedG,
+                        out storeFirstSec, out storeLastSec, out storeDt) || storePublishedG - storeFirstG < 2L)
+                        return NotePlanarDirectBlock(PlanarDirectWarmingReason);
+                    warmed = true;
+                    double sampleSec = _activeSampleRate > 0.0 ? 1.0 / _activeSampleRate : storeDt;
+                    double storeRetainedSpan = Math.Max(storeDt, storeLastSec - storeFirstSec);
+                    double maxRight = storeLastSec + 0.5 * sampleSec;
+                    if (!double.IsNaN(_pageAnchorRightSeconds))
+                    {
+                        double followWidth = !double.IsNaN(_liveViewWidthSeconds) && _liveViewWidthSeconds > 0.0
+                            ? _liveViewWidthSeconds
+                            : (_rollingWindowSeconds > 0.0 ? _rollingWindowSeconds : spanWidth);
+                        if (spanWidth > 0.0 && followWidth > spanWidth) followWidth = spanWidth;
+                        if (!(followWidth > 0.0)) followWidth = spanWidth;
+                        right = _pageAnchorRightSeconds - 0.5 * sampleSec;
+                        if (right > maxRight) right = maxRight;
+                        if (followWidth >= storeRetainedSpan)
+                        {
+                            right = maxRight;
+                            ReleasePageAnchor();
+                            _liveViewOffsetSeconds = 0.0;
+                        }
+                        else
+                        {
+                            double minVisible = Math.Min(storeRetainedSpan,
+                                Math.Max(followWidth, 2.0 * Math.Max(storeDt, sampleSec)));
+                            double minRight = storeFirstSec + minVisible + 0.5 * sampleSec;
+                            if (right < minRight)
+                            {
+                                right = minRight;
+                                _pageAnchorClamped = true;
+                                _pageAnchorRightSeconds = right + 0.5 * sampleSec;
+                                _liveViewOffsetSeconds = Math.Max(0.0,
+                                    storeLastSec + sampleSec - _pageAnchorRightSeconds);
+                            }
+                        }
+                    }
+                    else
+                    {
+                        double effectiveOffset = _liveViewOffsetSeconds > 0.0 ? _liveViewOffsetSeconds : 0.0;
+                        double visibleSpan = Math.Min(storeRetainedSpan,
+                            Math.Max(spanWidth, 2.0 * Math.Max(storeDt, sampleSec)));
+                        double storeOffsetCap = Math.Max(0.0, storeRetainedSpan - visibleSpan);
+                        if (effectiveOffset > storeOffsetCap)
+                        {
+                            effectiveOffset = storeOffsetCap;
+                            _liveViewOffsetSeconds = effectiveOffset;
+                        }
+                        right = storeLastSec - effectiveOffset + 0.5 * sampleSec;
+                    }
+                    left = right - spanWidth;
+                    if (builder.TryBuild(left, right, composed) && builder.Count > 0)
+                    {
+                        built = true;
+                        break;
+                    }
+                }
+                if (!warmed) return NotePlanarDirectBlock(PlanarDirectWarmingReason);
+                if (!built)
                     return NotePlanarDirectBlock("planar build refused (retention/range)");
                 var snapshot = builder.Snapshot;
                 if (snapshot.TimeAxis == null || snapshot.TimeAxis.Count != 1
@@ -17354,12 +17446,19 @@ namespace Enf.OcsFFT.App.Views
                 {
                     if (!ChartSinkOff) ScopeChart.EndStreamRenderPass();   // R282at-B46: the bisect guard — the anchors go stale; xs= latches
                 }
+                liveOffset = _liveViewOffsetSeconds - subTickAdvance;
                 // R282at-B5: remember the DRAWN edge — the axis' own anchor
                 // from here on (the pin basis below): the axis never
                 // outruns its pixels, and the honest wire-lag (the pull +
                 // frame quantum) shows in xq instead of a blank strip.
                 double edgeNow;
-                if (TryGetLiveEdgeX(out edgeNow))
+                if (_planarDirectActive && _planarDirectBuilder != null
+                    && !double.IsNaN(_planarDirectBuilder.StorePublishedLastSeconds))
+                {
+                    _drawnSpanRightSeconds = _planarDirectBuilder.StorePublishedLastSeconds
+                        + 1.0 / _activeSampleRate;
+                }
+                else if (TryGetLiveEdgeX(out edgeNow))
                 {
                     _drawnSpanRightSeconds = edgeNow + 1.0 / _activeSampleRate;
                 }

@@ -106,6 +106,7 @@ namespace Enf.OcsFFT.App
             PlanarFftTapWithoutCompatibilityWakeup();
             PlanarStftTapWithoutCompatibilityWakeup();
             AnchoredRetentionWindowAndMultiPauseCycle();
+            DirectPlanarRetentionWrapAndWiderThanStoreClamp();
         }
 
         private static void RunningMeasurementExtremaOnly()
@@ -3611,6 +3612,127 @@ namespace Enf.OcsFFT.App
             thread.Join();
             CoreSelfTest.Check(err == null && ok,
                 "Clamped overrun anchor preserves full [oldest, oldest+W] waveform and repeated M2 pause/resume cycles account zero gaps",
+                err != null ? err.ToString() : detail);
+        }
+
+        private static void DirectPlanarRetentionWrapAndWiderThanStoreClamp()
+        {
+            bool ok = false;
+            string detail = "";
+            Exception err = null;
+            var thread = new System.Threading.Thread(() =>
+            {
+                try
+                {
+                    const double fs = 2_000_000.0;
+                    const long retainSamples = 1_048_576L;
+                    const int batch = 32_768;
+                    const double followWidth = 0.000110;
+                    const double spanWidth = 0.000124;
+                    using (var session = new Enf.OcsFFT.Core.Acquisition.PlanarLiveSession(
+                        2, fs, new[] { "CH1", "CH2" },
+                        Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16,
+                        retainSamples: retainSamples))
+                    {
+                        var maps = new[]
+                        {
+                            Enf.OcsFFT.Core.Acquisition.ChannelLinearMap.Identity(16),
+                            Enf.OcsFFT.Core.Acquisition.ChannelLinearMap.Identity(16)
+                        };
+                        var builder = new Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder(session.Store, 2048, 2048);
+                        var chart = new Enf.OcsFFT.App.Controls.NativeScopeChart();
+                        chart.SetLineVisible(0, true);
+                        chart.SetLineVisible(1, true);
+
+                        // Fill to 16 pages = 1,048,576 samples (~0.524 s), just before page 17 wraps out page 0.
+                        long g = 0;
+                        for (int b = 0; b < 32; b++)
+                        {
+                            var p0 = new short[batch];
+                            var p1 = new short[batch];
+                            for (int i = 0; i < batch; i++) { p0[i] = (short)((g + i) & 255); p1[i] = (short)(-((g + i) & 255)); }
+                            session.Store.AppendBlock(new Enf.OcsFFT.Core.Acquisition.PlanarFrameGroup
+                            {
+                                FirstSampleIndex = g,
+                                SampleCount = batch,
+                                SampleRateHz = fs,
+                                Format = Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16,
+                                ChannelIds = new[] { "CH1", "CH2" },
+                                Int16Planes = new[] { p0, p1 },
+                                LinearMaps = maps
+                            });
+                            g += batch;
+                        }
+
+                        long fg0, pg0; double fSec0, lSec0, dt0;
+                        bool b0 = session.Store.TryGetRetainedTimeBounds(out fg0, out pg0, out fSec0, out lSec0, out dt0);
+                        // Anchor at [fSec0, fSec0 + followWidth] while store holds 0.524 s.
+                        double anchorRight = fSec0 + followWidth + 1.0 / fs;
+
+                        // Append 1 more batch so page 0 (65,536 samples = 32.768 ms) wraps out (~0.491 s retained).
+                        var pWrap0 = new short[batch];
+                        var pWrap1 = new short[batch];
+                        session.Store.AppendBlock(new Enf.OcsFFT.Core.Acquisition.PlanarFrameGroup
+                        {
+                            FirstSampleIndex = g,
+                            SampleCount = batch,
+                            SampleRateHz = fs,
+                            Format = Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16,
+                            ChannelIds = new[] { "CH1", "CH2" },
+                            Int16Planes = new[] { pWrap0, pWrap1 },
+                            LinearMaps = maps
+                        });
+
+                        long fg1, pg1; double fSec1, lSec1, dt1;
+                        bool b1 = session.Store.TryGetRetainedTimeBounds(out fg1, out pg1, out fSec1, out lSec1, out dt1);
+                        double retainedSpan1 = Math.Max(dt1, lSec1 - fSec1);
+                        double sampleSec = 1.0 / fs;
+
+                        // Old un-clamped right based on stale lag would sit before fSec1 and produce Count == 0.
+                        double staleRight = anchorRight - 0.5 * sampleSec;
+                        bool staleRefused = !builder.TryBuild(staleRight - spanWidth, staleRight, maps) || builder.Count == 0;
+
+                        // Clamped direct planar right edge keeps full visible window inside live retained bounds.
+                        double minVisible = Math.Min(retainedSpan1, Math.Max(followWidth, 2.0 * Math.Max(dt1, sampleSec)));
+                        double minRight = fSec1 + minVisible + 0.5 * sampleSec;
+                        double clampedRight = Math.Max(staleRight, minRight);
+                        double clampedLeft = clampedRight - spanWidth;
+                        bool clampedBuilt = builder.TryBuild(clampedLeft, clampedRight, maps) && builder.Count > 0;
+                        int clampedCount = builder.Count;
+                        bool clampedApplied = clampedBuilt && chart.TryApplyDirectPlanarStandaloneFrame(
+                            builder, new[] { 0, 1 }, new[] { 1000.0, 1000.0 }, new[] { 0.0, 0.0 },
+                            0x3, clampedLeft, clampedRight, lSec1, fSec1, retainedSpan1);
+
+                        // Also verify wider-than-retention window (1.0 s > 0.491 s) clamps to [oldest..live] with Count > 0.
+                        const double wideSpan = 1.0;
+                        double wideRight = lSec1 + 0.5 * sampleSec;
+                        double wideLeft = wideRight - wideSpan;
+                        bool wideBuilt = builder.TryBuild(wideLeft, wideRight, maps) && builder.Count > 0;
+                        int wideCount = builder.Count;
+                        bool wideApplied = wideBuilt && chart.TryApplyDirectPlanarStandaloneFrame(
+                            builder, new[] { 0, 1 }, new[] { 1000.0, 1000.0 }, new[] { 0.0, 0.0 },
+                            0x3, wideLeft, wideRight, lSec1, fSec1, retainedSpan1);
+
+                        ok = b0 && b1 && fSec1 > fSec0
+                            && staleRefused
+                            && clampedBuilt && clampedApplied
+                            && wideBuilt && wideApplied;
+                        if (!ok)
+                        {
+                            detail = "b0=" + b0 + " b1=" + b1 + " wrap=" + (fSec1 > fSec0)
+                                + " staleRefused=" + staleRefused
+                                + " clampedBuilt=" + clampedBuilt + " count=" + clampedCount + " applied=" + clampedApplied
+                                + " wideBuilt=" + wideBuilt + " wideCount=" + wideCount + " wideApplied=" + wideApplied;
+                        }
+                    }
+                }
+                catch (Exception ex) { err = ex; }
+            });
+            thread.SetApartmentState(System.Threading.ApartmentState.STA);
+            thread.Start();
+            thread.Join();
+            CoreSelfTest.Check(err == null && ok,
+                "DirectPlanar retention wrap clamps anchored micro-window and wider-than-retention span with Count > 0",
                 err != null ? err.ToString() : detail);
         }
 
