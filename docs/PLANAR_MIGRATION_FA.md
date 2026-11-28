@@ -271,3 +271,14 @@
 M6 سه جزء دارد: (الف) deep record خام int8/16؛ (ب) GapLedger سراسری؛ (ج) close-verdict در UI.
 وضعیت: **(ج) انجام شد** (`CloseRunRecorder` حالا علاوه بر لاگ، verdict را روی نوار وضعیت (ConfigHint) نشان می‌دهد — همان سازوکار `CombineStopAccountingHint`/`CanApplyTeardownHint` کنار بقیهٔ hintهای توقف؛ فقط وقتی رکوردی واقعاً باز شده). **(الف) بخشی از مسیر موجود است ولی وصل نیست**: DeepRecordStream امروز فقط از مسیر tap با f64 (ENFDEEP2، AttachApproximate) نوشته می‌شود؛ خام int8/16 از مسیر planar (`ForwardToDeepRecorder` → `AttachDeepRecorder`، کدش هست) **هیچ‌جا صدا زده نمی‌شود** — سیمی‌کشی‌اش یک فاز جداست و فایل semantics را عوض می‌کند (فرمت/ایندکس). **(ب) تعریف L1–L7 در مرجع‌ها نامشخص است** و عدد equality را CloseRunRecorder از داخل حساب می‌کند (accounted vs offered)؛ نیازمند منبع تعریف است.
 راستی‌آزمایی: فقط balance-check؛ bench اجرا نشده — با یک ران با Deep record فعال، پس از Stop باید verdict بالای UI دیده شود (مثلاً `Deep record: CONTENT COMPLETE (…)`).
+
+## ۱۳) M6-step1 و M5 روی bench — ۲۰۲۶-۱۱-۲۸ (لاگ ocsfft-2026-11-8.log)
+
+ران ۱۸ ثانیه‌ای، ۳ch×۱MHz، AC، RAW LEGACY، RAW 8b/8.5c، deep record روشن. راستی‌آزمایی‌شده:
+
+- **M6-step1 تأیید شد**: نوار وضعیت بعد از Stop متن `Deep record: UNVERIFIED (ENFDEEP2 indices and gaps are uncertain; host counts do not certify physical completeness). See log.` را نشان داد (اسکرین‌شات مالک؛ سازوکار کامیت 2af603b روی bench کار می‌کند).
+- **M5 direct planar همچنان فعال**: `Direct planar chart armed` ← `Direct planar chart active` (۱۰:۱۱:۴۱.۵۸۱)؛ صفر `declined:` و صفر fallback در تمام ران.
+- **رکورد عمیق**: ۵۲٬۲۷۳٬۸۹۳ نمونه offered = written، delta=۰، holes=۰، dropped=۰، faults=۰، EOS_marker=observed، STOP=confirmed، planar_ingress_incomplete=False. ورdict فقط به خاطر معلوم‌نبودن ایندکس ENFDEEP2 روی UNVERIFIED است — رفتار فرمت، نه خطا.
+- **سلامت**: fps≈۵۴–۶۵، lag=۰٫۰s، ovf=۰، drop=۰، gen2=۰/s، mem≈۴۲۱–۴۶۴MB (باند صاف، بدون پلهٔ رشد)، missing/ch=۰، estimated=False، EOS=True، ۱۹۷dseq، wire=۰g. یک stall rejoin در t≈۲s (heal=۳، خودترمیم).
+- **ثبت‌ناشده / نکات صادقانۀ تازه**: (۱) خط `OcsFFT exited cleanly` باز هم در لاگ نیست → خروج پردازش همچنان تصدیق‌نشده. (۲) لاگ می‌گوید `R-8G-4 Planar RawRecorderV2 ready … — deep record will use it` ولی فایل واقعاً‌نوشته‌شده همان `.enfdeep`/ENFDEEP2 است؛ Leader قولِ planar-RawRecorderV2 عملاً محقق نشد (یا لاگ گمراه‌کننده است). (۳) یک `UI freeze 2558 ms` حدود t=۱۷s — احتمالاً نزدیک Stop/close است؛ علت ثابت‌نشده. (۴) `OCSFFT_FAST_METRICS=1` در محیط این ران فعال بوده (measurementهای دیوانه bypassed؛ meas= در census احتمالاً مانده‌قدیمی است). (۵) FastMetrics: vpp CH1/CH2≈۳۹٬۴۰۰ و CH3≈۶۰٬۶۷۲ کد خام (clip=منطقی CH3=۲۰kHz بزرگ‌تر) — برای داوری بصری ENF.
+نتیجه: M6-step1 «verified روی bench»، M5 همچنان «فعال ولی گیت رسمی نزده». لاگ 11-8+تصویر باید در repo ثبت شود (این بخش).
