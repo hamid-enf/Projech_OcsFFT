@@ -203,3 +203,19 @@
 صادقانه و ناتمام: (۱) **هیچ‌کدام از این روی bench ساخته/اجرا نشده** — سندوبکس toolchain ندارد؛ اولین build روی bench قضاوت می‌کند. (۲) اگر `_runPlanarLive` در حالت trigger نباشد ولی feed ساخته شده باشد، شمارش rolling فقط روی snapshot live است. (۳) retention=1048576 نمونه ⇒ momentها روی پنجرهٔ ≥۵۰ ms از pyramid کاملند ولی آمار کلِ run نیست (legacy cumulative بود) — برای سیگنال ثابت هم‌ارز است. (۴) tr/tf از pyramid snapshot شمارش support ندارد (برخلاف legacy که n=نمایش می‌داد).
 
 دستور bench: pull → `dotnet build … -c Release` → اجرای برنامه با `$env:OCSFFT_FAST_METRICS='1'` → در Status/پنل‌ها باید Vpp/Min/Max/Mean/Rms ≈ اعداد دیجیتال مولتی‌متر و census `meas=` زنده و Freq≈100k نشان دهد؛ `dms≈1.5` و `duty≈0.09` ادامه دارد.
+
+### ۱۰-الف) M4-step3 روی bench تأیید شد (لاگ `ocsfft-2026-11-5.log`، 81a0b67، 3 MS/s، دو ران ~20 s)
+
+- `FastMetrics feed attached` در هر دو ران ✓؛ هیچ خطای `MeasurePlane refused` و هیچ هشدار کندی (>250 ms) ثبت نشد ✓
+- پنل/census `meas=`: `2.05V/0.000/0.709/100000Hz/50.001%` — زنده و از pyramid ✓ (فرکانس 99998–100003 می‌لرزد = quantization timing، صادقانه)
+- `measurements_ms=0.04–0.05`، `duty(drain)=0.09–0.10`، `dms≈1.5`، pull=3.0 MS/s/ch، ovf=0، drop=0، gen2=0 ✓
+- FastMetrics exit هر دو ران: n=1,017,344 و n=984,256، gap=no ✓
+- build با 81a0b67 سبز شد (فیکس یک‌خطی using System.Threading)
+
+مقایسه با legacy (صادقانه): Vpp از 1.99V (cumulative legacy) به 2.05V (پنجرهٔ retained pyramid) تغییر کرد — یعنی+۳٪. RMS 0.704→0.709 (<۱٪). فرکانس ۱۰۰ kHz هر دو ✓؛ دیوتی ۵۰٪ هر دو ✓. علت احتمالی Vpp: پنجرهٔ متفاوت (max(rolling,50ms) retained vs since-reset cumulative) + اکسترمال int64 دقیق در pyramid. قضاوت مطلق با مولتی‌متر/شکل سیگنال bench ممکن است؛ اگر Vpp pyramid با دیتارو باکس فرق دارد، window semantics را جدا تنظیم می‌کنیم.
+
+ملاحظات:
+- حافظه در ۲۰ ثانیه به ~483 MB رسید (legacy ~266) — هزینهٔ retention pyramid؛ برای runهای طولانی باید دیده شود.
+- wire gaps ادامه دارد (40g→496g در ران اول؛ finals ران دوم 339 dseq؛ Device accounting: 12 gap / 274,350 نمونه) — همان مسئلهٔ wire قبلی، مستقل از M4.
+- خط «OcsFFT exited cleanly» در این لاگ نیست؛ آخرین خط accounting کامل STOP است. برای ران بعدی به خروج تمیز دقت شود.
+- ستون tr/tf پنل در این لاگ دیده نمی‌شود (شمارش support در snapshot وجود ندارد) — در پنل واقعی باید دیده شود.
