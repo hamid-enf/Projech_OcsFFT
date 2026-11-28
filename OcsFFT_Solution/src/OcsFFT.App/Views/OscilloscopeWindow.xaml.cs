@@ -12760,8 +12760,20 @@ namespace Enf.OcsFFT.App.Views
                          try { if (planarShadow != null) pathGapSamples = planarShadow.Store.Gaps.TotalMissingSamples; }
                          catch (Exception gapEx) { Log.Warn("Planar GapLedger total unavailable: " + gapEx.GetType().Name + ": " + gapEx.Message); }
                          if (pathGapSamples > 0)
+                         {
                              Log.Warn("Path gap samples (store-wide GapLedger): " + pathGapSamples.ToString(CultureInfo.InvariantCulture)
                                  + " - consumers see honest breaks; the deep record carries them as holes.");
+                             try
+                             {
+                                 Dispatcher.BeginInvoke(new Action(delegate
+                                 {
+                                     if (CanApplyTeardownHint(teardownGeneration) && ConfigHint != null)
+                                         ConfigHint.Text = CombineStopAccountingHint(ConfigHint.Text,
+                                             "Path gaps: " + pathGapSamples.ToString(CultureInfo.InvariantCulture) + " samples; see log.");
+                                 }));
+                             }
+                             catch (Exception uiGapEx) { Log.Error("Could not post the path-gap hint.", uiGapEx); }
+                         }
                          CloseRunRecorder(recorder, recordOfferedSamples, recordSinkFaults,
                              recordUnindexedSamples, tapPreAttachOverflowDropped,
                              tapOverflowDropped, tapBufferedUndrained, tapGapSamples,
@@ -20989,7 +21001,7 @@ namespace Enf.OcsFFT.App.Views
                 int ch = pair[i], p = planes[i];
                 if (ch < 0 || _sources == null || ch >= _sources.Length || _sources[ch] == null
                     || _chanCfg == null || ch >= _chanCfg.Length || _chanCfg[ch] == null
-                    || !_chanCfg[ch].IsUnchangedPassthroughSettings(settings[p])
+                    || !_chanCfg[ch].IsUnchangedDisplaySettings(settings[p])
                     || _chanVisible == null || ch >= _chanVisible.Length || !_chanVisible[ch]
                     || _vdiv == null || _position == null || ch >= _vdiv.Length || ch >= _position.Length
                     || vdiv[p] != VdivOf(ch) || position[p] != PositionOf(ch)
@@ -21001,8 +21013,15 @@ namespace Enf.OcsFFT.App.Views
             if (!ScopeChart.TryGetDirectPlanarXyWindow(xch, ych, windowSamples, out first, out end, out last, out previous)) return false;
             try
             {
+                var snap = session.Store.CaptureSnapshot();
+                // Composed front-end affine per plane (same as the rolling
+                // direct path): probe/scale/offset/invert/AC baseline all fold
+                // into one map; the AC baseline is the tracker's block-mean
+                // approximation, identical in class to the rolling Y-T direct
+                // render and to pyramid FastMetrics metrology.
                 var maps = new Enf.OcsFFT.Core.Acquisition.ChannelLinearMap[session.PlaneCount];
-                var snap = session.Store.CaptureSnapshotWithHardwareMaps(maps);
+                maps[xp] = session.UpdateConditioningMap(xp, _chanCfg[xch]);
+                maps[yp] = session.UpdateConditioningMap(yp, _chanCfg[ych]);
                 if (snap.SampleIndexEstimated || snap.TimeAxis == null || snap.TimeAxis.Count != 1
                     || snap.SampleRateHz != _activeSampleRate || first < snap.FirstValidG || end > snap.PublishedG) return false;
                 // RAW live is normalized to Int16; if even one endpoint of
@@ -21033,8 +21052,8 @@ namespace Enf.OcsFFT.App.Views
                     if (double.IsNaN(px[i]) || double.IsInfinity(px[i]) || double.IsNaN(py[i]) || double.IsInfinity(py[i])) return false;
                 }
                 if (session.RejectedFrames != 0 || session.CompatibilityRejectedFrames != 0 || session.FaultCount != 0
-                    || session.SampleIndexEstimated || !_chanCfg[xch].IsUnchangedPassthroughSettings(settings[xp])
-                    || !_chanCfg[ych].IsUnchangedPassthroughSettings(settings[yp])) return false;
+                    || session.SampleIndexEstimated || !_chanCfg[xch].IsUnchangedDisplaySettings(settings[xp])
+                    || !_chanCfg[ych].IsUnchangedDisplaySettings(settings[yp])) return false;
                 if (count != cap) { Array.Resize(ref px, count); Array.Resize(ref py, count); }
                 xs = px; ys = py; return true;
             }

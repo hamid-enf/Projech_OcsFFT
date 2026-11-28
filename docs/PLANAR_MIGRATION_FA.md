@@ -329,3 +329,15 @@ M6 سه جزء دارد: (الف) deep record خام int8/16؛ (ب) GapLedger س
 **D. گیت M6-step3 / XY / gap-راوند / pre-existing bench items** — در `TEST_QUEUE.md` ثبت شدند.
 
 **آنچه bench باید ببیند (ران بعدی، بعد از pull):** هر دو مسیر رکورد باید خط بستن را با `path_gap_samples=0` (یا >0 + یک WARN) چاپ کنند — و فقط + همان behaviorهای ران 11-9.
+
+## ۱۷) چند تسک دیگر یک‌جا — ۲۰۲۶-۱۱-۲۷/۲۸ (کد؛ bench نزده)
+
+**E. XY direct planar — parity با Y-T rolling (همان الگوی composed-affine).** `TrySnapshotDirectPlanarXy` دیگر `IsUnchangedPassthroughSettings` نمی‌خواهد؛ حالا همان eligible-setِ front-end affineِ rolling را با `IsUnchangedDisplaySettings` می‌گیرد، و maps را از `session.UpdateConditioningMap(xp/yp, cfg)` ترکیب می‌کند (نه `CaptureSnapshotWithHardwareMaps`). همان تقریب ACِ بلوک-میانگین (مثل Y-T مستقیم و FastMetrics). ایندکس estimated همچنان رد است؛ epoch/tolerance checks intact. اگر هر دو مسیر درست کار کنند، وضعیت نوار وضعیت در حالت XY باید `DIRECT PLANAR X-Y` نشان دهد (قبلاً هیچ‌وقت نمی‌شد). **نیاز به bench:** یک ران در حالت XY با ۱۰۰kHz~۵۰٪ AC و مقایسهٔ direct در برابر mirror (`OCSFFT_PLANAR_DIRECT=0`). بصری با چشم ENF.
+
+**F. FastMetrics «+۳٪» — رفع شبههٔ پیش‌فرضِ مقایسهٔ واحدها.** دو خروجی متفاوت است: `FastMetricsDrainReport` (لاگ، **raw codes**: vpp≈۳۹٬۴۲۴ کد CH1/CH2، ≈۶۰٬۶۷۲ کد CH3 در ران 11-8) و `PlanarMeasurementSnapshot` (پنل‌ها، engineering units از map ترکیبی). مقایسهٔ قبلی apples-to-oranges بود؛ برای داوری درست، Vpp پنل‌های FastMetrics باید در برابر پنل‌های legacy **در ولت** و در یک پنجرهٔ یکسان سنجیده شود — نه با خط لاگ. هیچ کد M4 بدون این داوری دست‌نخورده.
+
+**G. GapLedger اکنون روی نوار وضعیت هم قابل دیدن است** (وقتی >۰ باشد): `Path gaps: N samples; see log.` + همان `path_gap_samples` در هر دو خط بستن رکورد، و یک WARN مستقل. صفر یعنی مسیر سالم؛ verdict lattice عمداً عوض نشد.
+
+**H. No-op در این راند:** تغییر پیش‌فرض ChartSinkSlow رد شد (تصمیم رفتاری بدون bench نداریم) — کافی است bench یک ران با آن روشن اجرا کند تا اثرش روی freezeها سنجیده شود.
+
+**وضعیت bench مورد انتظار (ران بعدی بعد از pull):** (۱) ران پیش‌فرض: همان 11-9 + `path_gap_samples=0` در هر دو/یک خط close؛ (۲) ران `OCSFFT_PLANAR_RECORD=1`: همان 11-9 ران B + `path_gap_samples=0`؛ (۳) ران XY (AC، ۱۰۰kHz): وضعیت `DIRECT PLANAR X-Y` دیده شود و منحنی روی چارت مثل mirror (به‌صورت approxِ baseline) باشد؛ (۴) همهٔ ران‌ها همچنان `OcsFFT exited cleanly.` بدهند.
