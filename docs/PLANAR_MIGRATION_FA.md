@@ -312,3 +312,20 @@ M6 سه جزء دارد: (الف) deep record خام int8/16؛ (ب) GapLedger س
 سلامت هر دو ران: drop=۰، ovf=۰، lag=۰٫۰s، gen2=۰/s (یک‌بار ۱/s)، fps≈۴۲–۵۵، mem صعودیِ همان الگوی زودگذر (ران B: ۲۴۷→۳۴۲MB در ۱۰ ثانیه). دو freeze بزرگ: ۱۵۴۶ms (ران A میانی) و ۳۰۶۲ms (ران B میانی، ~۴٫۶ ثانیه بعد START) — از کلاس «UI freeze» همیشگی؛ تصادفی/دورهای bench ثبت شود، نه نشانِ خطای جدید.
 
 **جمع‌بندی M6 پس از این ران:** گیت ۲-شقهٔ (raw planar record) **verified روی bench**؛ گواهی خروج **closed**؛ verdictهای هر دو مسیر (ENFDEEP2 و raw planar) روی نوار وضعیت + لاگ تأیید شدند؛ integrity equality برای مسیر raw = ingest برابر written+dropped، delta=۰. **باقیدهست:** UI freezeها (میانی/stop، علت اثبات‌نشده)؛ GapLedger سراسری در UI (Equality برای رکوردکار هست؛ per-level pyramid completeness در UI نیست)؛ XY؛ M5 gate (soak ۱ساعته) همچنان باز؛ فایل‌های صفر‌بایتی `PLANAR_*.planarrow` قدیمی همچنان روی دیسک bench (پاک شوند).
+
+## ۱۶) چند تسک یک‌جا — ۲۰۲۶-۱۱-۲۷/۲۸ (کد؛ bench نزده برای pathGap)
+
+**A. GapLedger سراسری روی لاگ بستن** (کامیت بعدی): عدد `path_gap_samples` از `PlanarAcquisitionStore.Gaps.TotalMissingSamples` (کل مسیر، per-run) به هر دو خط بستن رکورد اضافه شد؛ اگر >۰ باشد یک WARN هم می‌آید. لایهٔ verdict تغییر نکرد (holes رکوردکار همان دروازهٔ ایدئال است).
+
+**B. XY direct planar** — ادعای «dead lead» اشتباه بود: `_planarDirectXyActive` خوراکِ `RunStateSegment()` است (پس‌زمینهٔ وضعیت «DIRECT PLANAR X-Y»). فعلاً هیچ‌وقت true نمی‌شود چون `TrySnapshotDirectPlanarXy` عمداً passthrough است؛ دست نزدیم. برای فعال‌سازی باید همان مسیر compose/toleranceِ rolling Y-T را برای XY پیاده کرد — تسک مستقل و نیازمند داوری بصری ENF.
+
+**C. UI freeze (۱۵۴۶ms ران A / ۳۰۶۲ms ران B، هردو میانیِ ران)** — بررسی شد، رفع نشد:
+- همهٔ `.Wait()`های قرص-دار UI-thread در این نسخه **نیستند**؛ سایت‌های blocking (`old.Wait(1500)`، `teardown.Wait(10000)`، `_deviceTeardown.Wait`) داخل `Task.Run(...)` می‌چرخند، نه روی dispatcher — پس از مسیر «Wait روی UI» بیرون آمدند.
+- GC علت نیست: census هر ثانیه ~۱۳ gen0 و ~۰–۲ gen1 و **۰ gen2** را ثبت می‌کند؛ ۱٫۵–۳ ثانیه با gen0/1 سبک ممکن نیست.
+- mem≈+۹۰MB در ۱۰ ثانیه ≈ نرخ تخلیهٔ طبیعی این رندر است (نه leak — gen0 بالا می‌رود ولی gen2 صفر است).
+- کاندیدای باقی‌مانده: ارائه‌ای رندر ۱M-point @ 60FPS روی Intel HD 530 (iGPU میراثی)؛ `ChartSinkSlow` همین حالا هم clamp یک- rewrite بر ثانیه را دارد ولی فقط وقتی روشن شود. **پیشنهاد به bench:** یک ران با `ChartSinkSlow` روشن، fps/freezeها را مقایسه کنید؛ اگر freezeها حذف شد، پیش‌فرض بودنش تصمیمِ شماست. تا آن‌جا: هیچ تغییری در پیش‌فرض داده نشد (بدون bench هیچ رفتاری دست‌نمی‌خورد).
+- این freezeها از کلاس «UI freeze» همیشگی‌اند و در لاگ‌های 11-6/11-7/11-8 هم دیده شده‌اند؛ هیچ regression تازه‌ای در این تسک نبوده است.
+
+**D. گیت M6-step3 / XY / gap-راوند / pre-existing bench items** — در `TEST_QUEUE.md` ثبت شدند.
+
+**آنچه bench باید ببیند (ران بعدی، بعد از pull):** هر دو مسیر رکورد باید خط بستن را با `path_gap_samples=0` (یا >0 + یک WARN) چاپ کنند — و فقط + همان behaviorهای ران 11-9.

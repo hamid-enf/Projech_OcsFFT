@@ -586,7 +586,7 @@ namespace Enf.OcsFFT.App.Views
             long tapGapSamples, long tapInvalidIndexSamples, long tapDuplicatesSkipped,
             long estimatedIndexFrames, bool recordAccountingSaturated, bool planarIngressIncomplete,
             bool deviceStopConfirmed, bool tailMarkerRequired, bool tailMarkerObserved, bool startIncomplete,
-            int teardownGeneration)
+            int teardownGeneration, long pathGapSamples)
         {
             if (rec == null) return;
             try
@@ -640,6 +640,7 @@ namespace Enf.OcsFFT.App.Views
                     + " · faults " + faults.ToString(CultureInfo.InvariantCulture)
                     + " · record_offered=" + recordOfferedSamples.ToString(CultureInfo.InvariantCulture)
                     + " · record_accounting_delta=" + delta.ToString(CultureInfo.InvariantCulture)
+                    + " · path_gap_samples=" + pathGapSamples.ToString(CultureInfo.InvariantCulture)
                     + " · planar_ingress_incomplete=" + planarIngressIncomplete.ToString()
                     + " · record_sink_faults=" + recordSinkFaults.ToString(CultureInfo.InvariantCulture)
                     + " · record_unindexed=" + recordUnindexedSamples.ToString(CultureInfo.InvariantCulture)
@@ -668,7 +669,7 @@ namespace Enf.OcsFFT.App.Views
         private void CloseRunPlanarRecorder(Enf.OcsFFT.Core.Storage.DeepRecordStream rec,
             Enf.OcsFFT.Core.Acquisition.PlanarLiveSession planarShadow,
             bool deviceStopConfirmed, bool tailMarkerRequired, bool tailMarkerObserved,
-            int teardownGeneration)
+            int teardownGeneration, long pathGapSamples)
         {
             if (rec == null) return;
             try
@@ -721,6 +722,7 @@ namespace Enf.OcsFFT.App.Views
                     + " · faults " + faults.ToString(CultureInfo.InvariantCulture)
                     + " · planar_ingested=" + ingested.ToString(CultureInfo.InvariantCulture)
                     + " · record_accounting_delta=" + delta.ToString(CultureInfo.InvariantCulture)
+                    + " · path_gap_samples=" + pathGapSamples.ToString(CultureInfo.InvariantCulture)
                     + " · session_index_estimated=" + estimated.ToString()
                     + " · session_faults=" + (planarShadow != null ? planarShadow.FaultCount : -1L).ToString(CultureInfo.InvariantCulture)
                     + " · recorder_rejected_chunks=" + rejectedChunks.ToString(CultureInfo.InvariantCulture)
@@ -12750,18 +12752,28 @@ namespace Enf.OcsFFT.App.Views
                          // Display-ring overflow/backlog remains visible in the
                          // log but no longer invalidates the deep record: ingress
                          // capture received the indexed frames before ring overflow.
+                         // One store-wide equality number for the whole path: the
+                         // planar GapLedger's retained missing-samples total. Informational
+                         // only - the recorder's own holes are the file's truth and already
+                         // gate the verdict. Consumers see honest breaks for missing G ranges.
+                         long pathGapSamples = -1L;
+                         try { if (planarShadow != null) pathGapSamples = planarShadow.Store.Gaps.TotalMissingSamples; }
+                         catch (Exception gapEx) { Log.Warn("Planar GapLedger total unavailable: " + gapEx.GetType().Name + ": " + gapEx.Message); }
+                         if (pathGapSamples > 0)
+                             Log.Warn("Path gap samples (store-wide GapLedger): " + pathGapSamples.ToString(CultureInfo.InvariantCulture)
+                                 + " - consumers see honest breaks; the deep record carries them as holes.");
                          CloseRunRecorder(recorder, recordOfferedSamples, recordSinkFaults,
                              recordUnindexedSamples, tapPreAttachOverflowDropped,
                              tapOverflowDropped, tapBufferedUndrained, tapGapSamples,
                              tapInvalidIndexSamples, tapDuplicatesSkipped,
                              estimatedIndexFrames, recordAccountingSaturated, planarIngressIncomplete,
                              deviceStopConfirmed, tailMarkerRequired, tailMarkerObserved, recordStartIncomplete,
-                             teardownGeneration);
+                             teardownGeneration, pathGapSamples);
                          // The planar session retired in the stage above, so
                          // the planar raw recorder (opt-in) can be closed now.
                          CloseRunPlanarRecorder(planarRecorder, planarShadow,
                              deviceStopConfirmed, tailMarkerRequired, tailMarkerObserved,
-                             teardownGeneration);
+                             teardownGeneration, pathGapSamples);
 
                         foreach (DeviceStreamSource tap in taps)
                         {
