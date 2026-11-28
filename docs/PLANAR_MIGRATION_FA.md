@@ -265,3 +265,9 @@
 - mem حدود ۲۳۸→۳۷۲ MB (managed ۱۵۱→۲۸۷ MB) در ۱۴ s — همان روندِ صعودِ زودگذرِ قبلی؛ **تثبیت هنوز اثبات نشده**؛ نمونهٔ ۱ساعته لازم است.
 
 چیزی که این لاگ ثابت نمی‌کند: (الف) گیتِ حذفِ گارد cumulative روی bench «پر-drop» (این ران صفر drop داشت)؛ (ب) گیت رسمی M5 (۱ساعت، gen2=۰ پایدار، ≤۲۰۰ms) — xq=−۱۶..−۴۵ms خوش‌بینانه است ولی اختیار سنجش همان ۱۰۰۰ms پنجره است؛ (ج) یکدستیِ بصریِ AC (تقریبِ baseline) — فقط چشمِ ENF روی bench داوری می‌کند؛ (د) نمودارهای lag/gain در زمانِ دراز. X-Y direct همچنان passthrough-only است.
+
+## ۱۲) M6 آغاز شد — close-verdict ریکورد در UI (۲۰۲۶-۱۱-۲۷)
+
+M6 سه جزء دارد: (الف) deep record خام int8/16؛ (ب) GapLedger سراسری؛ (ج) close-verdict در UI.
+وضعیت: **(ج) انجام شد** (`CloseRunRecorder` حالا علاوه بر لاگ، verdict را روی نوار وضعیت (ConfigHint) نشان می‌دهد — همان سازوکار `CombineStopAccountingHint`/`CanApplyTeardownHint` کنار بقیهٔ hintهای توقف؛ فقط وقتی رکوردی واقعاً باز شده). **(الف) بخشی از مسیر موجود است ولی وصل نیست**: DeepRecordStream امروز فقط از مسیر tap با f64 (ENFDEEP2، AttachApproximate) نوشته می‌شود؛ خام int8/16 از مسیر planar (`ForwardToDeepRecorder` → `AttachDeepRecorder`، کدش هست) **هیچ‌جا صدا زده نمی‌شود** — سیمی‌کشی‌اش یک فاز جداست و فایل semantics را عوض می‌کند (فرمت/ایندکس). **(ب) تعریف L1–L7 در مرجع‌ها نامشخص است** و عدد equality را CloseRunRecorder از داخل حساب می‌کند (accounted vs offered)؛ نیازمند منبع تعریف است.
+راستی‌آزمایی: فقط balance-check؛ bench اجرا نشده — با یک ران با Deep record فعال، پس از Stop باید verdict بالای UI دیده شود (مثلاً `Deep record: CONTENT COMPLETE (…)`).

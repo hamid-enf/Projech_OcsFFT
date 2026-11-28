@@ -584,7 +584,8 @@ namespace Enf.OcsFFT.App.Views
             long tapPreAttachOverflowDropped, long tapOverflowDropped, long tapBufferedUndrained,
             long tapGapSamples, long tapInvalidIndexSamples, long tapDuplicatesSkipped,
             long estimatedIndexFrames, bool recordAccountingSaturated, bool planarIngressIncomplete,
-            bool deviceStopConfirmed, bool tailMarkerRequired, bool tailMarkerObserved, bool startIncomplete)
+            bool deviceStopConfirmed, bool tailMarkerRequired, bool tailMarkerObserved, bool startIncomplete,
+            int teardownGeneration)
         {
             if (rec == null) return;
             try
@@ -618,6 +619,16 @@ namespace Enf.OcsFFT.App.Views
                     ? "CONTENT COMPLETE (host-delivered path; END_OF_SESSION marker observed)"
                     : "CONTENT COMPLETE (host-delivered path; STOP acknowledged; END_OF_SESSION not required)";
 
+                string uiVerdict = "Deep record: " + verdict + ". See log.";
+                try
+                {
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        if (CanApplyTeardownHint(teardownGeneration) && ConfigHint != null)
+                            ConfigHint.Text = CombineStopAccountingHint(ConfigHint.Text, uiVerdict);
+                    }));
+                }
+                catch (Exception uiEx) { Log.Error("Could not post the deep-record verdict hint.", uiEx); }
                 string writeError = rec.WriteError;
                 Log.Info("Deep record — closed: " + rec.Path
                     + " · " + written.ToString(CultureInfo.InvariantCulture) + " samples"
@@ -12634,7 +12645,8 @@ namespace Enf.OcsFFT.App.Views
                              tapOverflowDropped, tapBufferedUndrained, tapGapSamples,
                              tapInvalidIndexSamples, tapDuplicatesSkipped,
                              estimatedIndexFrames, recordAccountingSaturated, planarIngressIncomplete,
-                             deviceStopConfirmed, tailMarkerRequired, tailMarkerObserved, recordStartIncomplete);
+                             deviceStopConfirmed, tailMarkerRequired, tailMarkerObserved, recordStartIncomplete,
+                             teardownGeneration);
 
                         foreach (DeviceStreamSource tap in taps)
                         {
