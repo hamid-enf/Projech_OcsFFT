@@ -28,6 +28,9 @@ namespace Enf.OcsFFT.Core
             CheckSynchronizedDisplayPoints();
             CheckSynchronizedHardwareFrameCopy();
             CheckConcurrentDisplayPoints();
+            CheckPlanarStandaloneOverviewAndRetainedBounds();
+            CheckSynchronizedChannelAlignedSkip();
+            CheckPlanarCompatibilityBridgePauseResume();
             CheckSynchronizedPairSnapshot();
             CheckPlanarCursor();
             CheckEstimatedIndexProvenance();
@@ -2500,6 +2503,187 @@ namespace Enf.OcsFFT.Core
                 continuity = continuity && store.AppendFrameGroup(Frame(192, 8, rate)) && store.PublishedG == 200;
             }
             SelfTestHost.Check(continuity, "planar publication, multi-channel samples, gaps and incomplete-frame rejection at nominal rates");
+        }
+
+        private static void CheckPlanarStandaloneOverviewAndRetainedBounds()
+        {
+            const int retention = 65536;
+            const double rate = 10000.0;
+            var store = new PlanarAcquisitionStore(2, SampleCodeFormat.Int16, retention, null);
+            bool ok = true;
+            long firstG, pubG; double firstSec, lastSec, dt;
+            ok = ok && !store.TryGetRetainedTimeBounds(out firstG, out pubG, out firstSec, out lastSec, out dt);
+
+            for (int blk = 0; blk < 20; blk++)
+            {
+                long g0 = blk * 4096L;
+                var ch0 = new short[4096];
+                var ch1 = new short[4096];
+                for (int i = 0; i < 4096; i++)
+                {
+                    ch0[i] = (short)((g0 + i == 12345L) ? 30000 : ((i & 1) == 0 ? 500 : -500));
+                    ch1[i] = (short)((g0 + i == 54321L) ? -30000 : 100);
+                }
+                ok = ok && store.AppendFrameGroup(new PlanarFrameGroup
+                {
+                    FirstSampleIndex = g0, SampleCount = 4096, SampleRateHz = rate,
+                    Format = SampleCodeFormat.Int16,
+                    ChannelIds = new string[] { "CH1", "CH2" },
+                    Int16Planes = new short[][] { ch0, ch1 }
+                });
+            }
+
+            ok = ok && store.TryGetRetainedTimeBounds(out firstG, out pubG, out firstSec, out lastSec, out dt);
+            long expectedFloor = Math.Max(0L, 20L * 4096L - retention);
+            ok = ok && firstG == expectedFloor && pubG == 20L * 4096L
+                && Math.Abs(firstSec - firstG / rate) < 1e-12
+                && Math.Abs(lastSec - (pubG - 1L) / rate) < 1e-12
+                && Math.Abs(dt - 1.0 / rate) < 1e-15;
+
+            var maps = new ChannelLinearMap[]
+            {
+                ChannelLinearMap.Identity(16),
+                ChannelLinearMap.Identity(16)
+            };
+            var builder = new PlanarDisplayFrameBuilder(store, 2048);
+            ok = ok && builder.TryBuild(lastSec - 0.5, lastSec + 0.5 / rate, maps)
+                && builder.LastAttemptCount >= 1
+                && Math.Abs(builder.StoreFirstValidSeconds - firstSec) < 1e-12
+                && Math.Abs(builder.StorePublishedLastSeconds - lastSec) < 1e-12;
+
+            ok = ok && builder.TryBuildOverview(maps);
+            int ovCount = builder.OverviewBucketCount;
+            double[] ovRef0 = builder.OverviewMin[0];
+            ok = ok && ovCount == PlanarDisplayFrameBuilder.MaxOverviewBuckets
+                && Math.Abs(builder.OverviewMinSeconds - firstSec) < 1e-12
+                && Math.Abs(builder.OverviewMaxSeconds - lastSec) < 1e-12;
+
+            bool sawCh1NegSpike = false;
+            for (int b = 0; b < ovCount; b++)
+            {
+                if (builder.OverviewHas[1][b] && builder.OverviewMin[1][b] <= -29999.0)
+                    sawCh1NegSpike = true;
+            }
+            ok = ok && sawCh1NegSpike;
+
+            // Second overview call reuses identical preallocated buffers (zero LOH churn)
+            ok = ok && builder.TryBuildOverview(maps)
+                && object.ReferenceEquals(ovRef0, builder.OverviewMin[0]);
+            SelfTestHost.Check(ok, "M5 standalone retained bounds, retry tracking and zero-LOH 320-bucket overview");
+        }
+
+        private static void CheckSynchronizedChannelAlignedSkip()
+        {
+            var cursors = new long[] { 100L, 100L, 102L };
+            var buffered = new int[] { 2000, 2000, 1998 };
+            var skipNone = StreamDrain.EvaluateSynchronizedSkip(cursors, buffered, 3, 2500, 500);
+            var skipExcess = StreamDrain.EvaluateSynchronizedSkip(cursors, buffered, 3, 1000, 400);
+            bool ok = !skipNone.ShouldSkip && skipExcess.ShouldSkip
+                && skipExcess.TargetWireIndex == 1698L && skipExcess.SkippedSamples == 1596L;
+
+            // Overflow protection near long.MaxValue
+            var highCursors = new long[] { long.MaxValue - 10L, long.MaxValue - 10L };
+            var highBuffered = new int[] { 5000, 5000 };
+            var skipSafe = StreamDrain.EvaluateSynchronizedSkip(highCursors, highBuffered, 2, 1000, 200);
+            ok = ok && skipSafe.ShouldSkip && skipSafe.TargetWireIndex == long.MaxValue - 10L + 4800L;
+
+            // End-to-end synchronized skip across paired DeviceStreamSource + PumpedSampleSource stages
+            var dev = new FrameTestDevice();
+            var tap1 = new DeviceStreamSource(dev, "CH1", 1000, 4096);
+            var tap2 = new DeviceStreamSource(dev, "CH2", 1000, 4096);
+            var stage1 = new PumpedSampleSource(tap1, 4096);
+            var stage2 = new PumpedSampleSource(tap2, 4096);
+
+            dev.EmitLegacyPair(0, 1200, false);
+            dev.EmitLegacyPair(1200, 800, false);
+            stage1.PumpOnce();
+            stage2.PumpOnce();
+
+            // Consume 100 from CH1 and 120 from CH2 to simulate slight rotational skew before skip
+            double[] c1 = stage1.Generate(100);
+            double[] c2 = stage2.Generate(120);
+            ok = ok && c1.Length == 100 && c2.Length == 120
+                && stage1.EmitWireIndex == 100L && stage2.EmitWireIndex == 120L;
+
+            var cCursors = new long[] { stage1.EmitWireIndex, stage2.EmitWireIndex };
+            var cBuf = new int[] { stage1.BufferedCount, stage2.BufferedCount };
+            var d = StreamDrain.EvaluateSynchronizedSkip(cCursors, cBuf, 2, 1000, 300);
+            ok = ok && d.ShouldSkip && d.TargetWireIndex == 1700L;
+
+            long s1 = stage1.SkipBeforeWireIndex(d.TargetWireIndex);
+            long s2 = stage2.SkipBeforeWireIndex(d.TargetWireIndex);
+            ok = ok && s1 == 1600L && s2 == 1580L
+                && stage1.SynchronizedSkippedSamples == 1600L
+                && stage2.SynchronizedSkippedSamples == 1580L
+                && stage1.EmitWireIndex == 1700L && stage2.EmitWireIndex == 1700L
+                && stage1.OverflowCount == 0 && stage2.OverflowCount == 0
+                && tap1.OverflowCount == 0 && tap2.OverflowCount == 0;
+
+            double[] post1 = stage1.Generate(10);
+            double[] post2 = stage2.Generate(10);
+            ok = ok && post1.Length == 10 && post2.Length == 10
+                && Math.Abs(post1[0] - 1700.0) < 1e-12
+                && Math.Abs(post2[0] - 2700.0) < 1e-12;
+
+            stage1.Dispose(); stage2.Dispose(); tap1.Dispose(); tap2.Dispose();
+            SelfTestHost.Check(ok, "M3 synchronized channel-aligned skip advances multi-channel wire pointers together with zero overflow inflation");
+        }
+
+        private static void CheckPlanarCompatibilityBridgePauseResume()
+        {
+            var dev = new FrameTestDevice();
+            var session = new PlanarLiveSession(dev, SampleCodeFormat.Int16, new int[] { 0, 1 }, 65536, null, new string[] { "CH1", "CH2" });
+            long deliveredFrames = 0;
+            long deliveredSamples = 0;
+            session.CalibratedDataAvailable += delegate(object s, DeviceDataEventArgs e)
+            {
+                if (e == null || e.Frame == null || e.Frame.Channels.Count == 0) return;
+                deliveredFrames++;
+                deliveredSamples += e.Frame.Channels[0].Analog != null ? e.Frame.Channels[0].Analog.Length : 0;
+            };
+
+            bool ok = !session.CompatibilityBridgePaused;
+            var p0 = new short[128]; var p1 = new short[128];
+            for (int i = 0; i < 128; i++) { p0[i] = (short)i; p1[i] = (short)-i; }
+
+            // Phase 1: active bridge delivers frames normally
+            dev.Emit(new PlanarFrameGroup
+            {
+                FirstSampleIndex = 0, SampleCount = 128, SampleRateHz = 100000.0,
+                Format = SampleCodeFormat.Int16, ChannelIds = new string[] { "CH1", "CH2" },
+                Int16Planes = new short[][] { p0, p1 }
+            });
+            ok = ok && deliveredFrames == 1 && deliveredSamples == 128
+                && session.CompatibilitySkippedFrames == 0 && session.CompatibilitySkippedSamples == 0;
+
+            // Phase 2: pause bridge -> planar store + pyramid advance, compatibility zero-copy skipped
+            session.SetCompatibilityBridgePaused(true);
+            dev.Emit(new PlanarFrameGroup
+            {
+                FirstSampleIndex = 128, SampleCount = 256, SampleRateHz = 100000.0,
+                Format = SampleCodeFormat.Int16, ChannelIds = new string[] { "CH1", "CH2" },
+                Int16Planes = new short[][] { new short[256], new short[256] }
+            });
+            ok = ok && session.Store.PublishedG == 384
+                && deliveredFrames == 1 && deliveredSamples == 128
+                && session.CompatibilitySkippedFrames == 1 && session.CompatibilitySkippedSamples == 256;
+
+            // Phase 3: resume bridge cleanly on next batch with honest skip gap interval recorded
+            session.SetCompatibilityBridgePaused(false);
+            dev.Emit(new PlanarFrameGroup
+            {
+                FirstSampleIndex = 384, SampleCount = 64, SampleRateHz = 100000.0,
+                Format = SampleCodeFormat.Int16, ChannelIds = new string[] { "CH1", "CH2" },
+                Int16Planes = new short[][] { new short[64], new short[64] }
+            });
+            long skFrames, skSamples, g0, g1;
+            session.GetCompatibilitySkipStats(out skFrames, out skSamples, out g0, out g1);
+            ok = ok && session.Store.PublishedG == 448
+                && deliveredFrames == 2 && deliveredSamples == 192
+                && skFrames == 1 && skSamples == 256 && g0 == 128 && g1 == 384;
+
+            session.Dispose();
+            SelfTestHost.Check(ok, "M2 slim compatibility bridge pause/resume tracks skipped batches/samples cleanly without dropping planar store ingest");
         }
     }
 }

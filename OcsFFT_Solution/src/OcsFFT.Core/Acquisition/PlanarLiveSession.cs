@@ -36,6 +36,16 @@ namespace Enf.OcsFFT.Core.Acquisition
         private long _ingestedFrames;
         private long _faultCount;
         private long _compatibilityRejectedFrames;
+        // M2/M3: when OCSFFT_DRAIN_SLIM=1 pauses compatibility array
+        // materialization while M4+M5+M6 run directly against the planar store,
+        // paused batches skip atomically across ALL planes together so any
+        // later resume lands at a shared device sample index.
+        private volatile bool _compatibilityBridgePaused;
+        private long _compatibilitySkippedFrames;
+        private long _compatibilitySkippedSamples;
+        private long _lastCompatibilityPublishedEndG = -1;
+        private long _lastCompatibilitySkipStartG = -1;
+        private long _lastCompatibilitySkipEndG = -1;
         // Only explicitly attached compatibility taps receive these copied
         // calibrated frames. The store remains the source of their samples.
         public event EventHandler<DeviceDataEventArgs> CalibratedDataAvailable;
@@ -122,6 +132,31 @@ namespace Enf.OcsFFT.Core.Acquisition
         public long ClockDomainRejectedFrames { get { return Volatile.Read(ref _clockDomainRejectedFrames); } }
         public long FaultCount { get { return Volatile.Read(ref _faultCount); } }
         public long CompatibilityRejectedFrames { get { return Volatile.Read(ref _compatibilityRejectedFrames); } }
+        /// <summary>True when slim drain has suppressed compatibility frame allocation.</summary>
+        public bool CompatibilityBridgePaused { get { return _compatibilityBridgePaused; } }
+        /// <summary>Batches skipped simultaneously across all planes while compatibility publishing was paused.</summary>
+        public long CompatibilitySkippedFrames { get { return Volatile.Read(ref _compatibilitySkippedFrames); } }
+        /// <summary>Per-channel samples skipped cleanly while compatibility publishing was paused.</summary>
+        public long CompatibilitySkippedSamples { get { return Volatile.Read(ref _compatibilitySkippedSamples); } }
+
+        /// <summary>Pause or resume per-batch compatibility Double[][] publication.
+        /// Transitions are synchronized across all planes at whole-batch boundaries.</summary>
+        public void SetCompatibilityBridgePaused(bool paused)
+        {
+            _compatibilityBridgePaused = paused;
+        }
+
+        public void GetCompatibilitySkipStats(out long skippedFrames, out long skippedSamplesPerChannel,
+            out long lastGapStartG, out long lastGapEndG)
+        {
+            lock (_ingestGate)
+            {
+                skippedFrames = Volatile.Read(ref _compatibilitySkippedFrames);
+                skippedSamplesPerChannel = Volatile.Read(ref _compatibilitySkippedSamples);
+                lastGapStartG = _lastCompatibilitySkipStartG;
+                lastGapEndG = _lastCompatibilitySkipEndG;
+            }
+        }
         public bool IsForDevice(IAcquisitionDevice device) { return object.ReferenceEquals(_device, device); }
         public long RecorderRejectedChunks { get { return Volatile.Read(ref _recorderRejectedChunks); } }
         /// <summary>Chunks withheld because the recorder format cannot encode
@@ -338,6 +373,12 @@ namespace Enf.OcsFFT.Core.Acquisition
         // pyramid renderer and must not be benchmarked as one.
         private void PublishCompatibilityFrame(PlanarFrameGroup grp)
         {
+            if (_compatibilityBridgePaused)
+            {
+                Interlocked.Increment(ref _compatibilitySkippedFrames);
+                Interlocked.Add(ref _compatibilitySkippedSamples, grp.SampleCount);
+                return;
+            }
             EventHandler<DeviceDataEventArgs> handlers = CalibratedDataAvailable;
             if (handlers == null) return;
             // Display can continue with an explicitly estimated axis. The
@@ -357,6 +398,12 @@ namespace Enf.OcsFFT.Core.Acquisition
                 Interlocked.Increment(ref _compatibilityRejectedFrames);
                 return;
             }
+            if (_lastCompatibilityPublishedEndG >= 0 && grp.FirstSampleIndex > _lastCompatibilityPublishedEndG)
+            {
+                _lastCompatibilitySkipStartG = _lastCompatibilityPublishedEndG;
+                _lastCompatibilitySkipEndG = grp.FirstSampleIndex;
+            }
+            _lastCompatibilityPublishedEndG = grp.FirstSampleIndex + grp.SampleCount;
             var frame = new DeviceFrame { FirstSampleIndex = grp.FirstSampleIndex,
                 SampleIndexEstimated = _sessionIndexEstimated, SampleRateHz = grp.SampleRateHz };
             for (int p = 0; p < PlaneCount; p++)

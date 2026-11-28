@@ -102,6 +102,7 @@ namespace Enf.OcsFFT.App
             NativeHeatmapFacade();
             MeasuredAuditInputs();
             PlanarFastMetricsFeedContract();
+            DirectPlanarStandaloneAndZeroAllocXy();
         }
 
         private static void RunningMeasurementExtremaOnly()
@@ -3124,6 +3125,97 @@ namespace Enf.OcsFFT.App
                     && snap.RiseEdgeCount >= 30 && snap.FallEdgeCount >= 30,
                     "M4 FastMetrics feed computes live pyramid metrology + edge counts and preserves cached snapshot for stop/export");
             }
+        }
+
+        private static void DirectPlanarStandaloneAndZeroAllocXy()
+        {
+            bool ok = false;
+            Exception err = null;
+            var thread = new System.Threading.Thread(() =>
+            {
+                try
+                {
+                    var store = new Enf.OcsFFT.Core.Acquisition.PlanarAcquisitionStore(
+                        2, Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16, 65536, null);
+                    const double fs = 100000.0;
+                    var a = new short[2048];
+                    var b = new short[2048];
+                    for (int i = 0; i < 2048; i++)
+                    {
+                        a[i] = (short)(1000.0 * Math.Sin(2.0 * Math.PI * 500.0 * i / fs));
+                        b[i] = (short)(500.0 * Math.Cos(2.0 * Math.PI * 500.0 * i / fs));
+                    }
+                    store.AppendFrameGroup(new Enf.OcsFFT.Core.Acquisition.PlanarFrameGroup
+                    {
+                        FirstSampleIndex = 0,
+                        SampleCount = 2048,
+                        SampleRateHz = fs,
+                        Format = Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16,
+                        ChannelIds = new[] { "CH1", "CH2" },
+                        Int16Planes = new[] { a, b }
+                    });
+                    var maps = new[]
+                    {
+                        Enf.OcsFFT.Core.Acquisition.ChannelLinearMap.Identity(16),
+                        Enf.OcsFFT.Core.Acquisition.ChannelLinearMap.Identity(16)
+                    };
+                    var builder = new Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder(store, 2048);
+                    long fg, pg; double fSec, lSec, dt;
+                    bool gotBounds = store.TryGetRetainedTimeBounds(out fg, out pg, out fSec, out lSec, out dt);
+                    bool built = builder.TryBuild(lSec - 0.01, lSec + 0.5 * dt, maps);
+                    bool builtOv = builder.TryBuildOverview(maps);
+
+                    var chart = new Enf.OcsFFT.App.Controls.NativeScopeChart();
+                    chart.SetLineVisible(0, true);
+                    chart.SetLineVisible(1, true);
+                    // FeedStreamMirror NEVER called: verify standalone M5 owns drawn window, oldest, overview & zoom fit
+                    bool applied = chart.TryApplyDirectPlanarStandaloneFrame(
+                        builder, new[] { 0, 1 }, new[] { 1000.0, 1000.0 }, new[] { 0.0, 0.0 },
+                        0x3, lSec - 0.01, lSec + 0.5 * dt, lSec, fSec, Math.Max(dt, lSec - fSec));
+                    bool appliedOv = chart.TryApplyDirectPlanarStandaloneOverview(
+                        builder, new[] { 0, 1 }, new[] { 1000.0, 1000.0 }, new[] { 0.0, 0.0 }, 0x3);
+
+                    double drawnLatest, drawnSpan;
+                    bool gotWin = chart.TryGetDrawnWindow(0, out drawnLatest, out drawnSpan);
+                    double oldestX = chart.StreamOldestX(1);
+                    chart.ZoomExtents();
+                    double visX0, visX1;
+                    bool gotSpan = chart.TryGetVisibleXRange(out visX0, out visX1);
+
+                    // Clear line clears standalone mask cleanly without touching remaining line
+                    chart.ClearLine(0);
+                    double dummyL, dummyS;
+                    bool cleared0 = !chart.TryGetDrawnWindow(0, out dummyL, out dummyS)
+                        && double.IsNaN(chart.StreamOldestX(0))
+                        && chart.TryGetDrawnWindow(1, out dummyL, out dummyS);
+
+                    // Zero-alloc X-Y explicit count ignores scratch tail beyond explicit count
+                    var sx = new double[256];
+                    var sy = new double[256];
+                    for (int i = 0; i < 64; i++) { sx[i] = i; sy[i] = i * 0.5; }
+                    for (int i = 64; i < 256; i++) { sx[i] = 999999.0; sy[i] = -999999.0; }
+                    chart.ClearAll();
+                    chart.SetLineVisible(0, true);
+                    chart.SetLiveXyData(0, sx, sy, 64);
+                    chart.ZoomExtents();
+                    double xyX0, xyX1;
+                    bool xyBounded = chart.TryGetVisibleXRange(out xyX0, out xyX1)
+                        && xyX0 >= -1.0 && xyX1 <= 65.0;
+
+                    ok = gotBounds && built && builtOv && applied && appliedOv
+                        && gotWin && Math.Abs(drawnLatest - lSec) < 1e-12
+                        && Math.Abs(oldestX - fSec) < 1e-12
+                        && gotSpan && Math.Abs(visX0 - fSec) < 1e-9 && Math.Abs(visX1 - lSec) < 1e-9
+                        && cleared0 && xyBounded;
+                }
+                catch (Exception ex) { err = ex; }
+            });
+            thread.SetApartmentState(System.Threading.ApartmentState.STA);
+            thread.Start();
+            thread.Join();
+            CoreSelfTest.Check(err == null && ok,
+                "M5 standalone direct planar owns window/oldest/overview/zoom without mirror and SetLiveXyData(..., count) respects scratch bounds",
+                err != null ? err.ToString() : "");
         }
 
     }

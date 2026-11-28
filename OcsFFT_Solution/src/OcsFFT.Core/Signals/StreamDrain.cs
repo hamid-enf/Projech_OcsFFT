@@ -316,6 +316,86 @@ namespace Enf.OcsFFT.Core.Signals
             return hi - lo >= 2;
         }
 
+        /// <summary>M3 decision payload for synchronized channel-aligned skips.</summary>
+        public struct SynchronizedSkipDecision
+        {
+            public bool ShouldSkip;
+            public long TargetWireIndex;
+            public long SkippedSamples;
+            public int ChannelCount;
+        }
+
+        /// <summary>M3 (channel-aligned skip law): when compatibility staging or
+        /// drain rings accumulate backlog past <paramref name="maxBacklogSamples"/>,
+        /// compute ONE shared wire index so every lockstep channel skips the exact
+        /// same time span instead of overflowing one channel independently.</summary>
+        public static SynchronizedSkipDecision EvaluateSynchronizedSkip(
+            long[] wireCursors,
+            int[] bufferedCounts,
+            long maxBacklogSamples,
+            long retainMarginSamples)
+        {
+            if (wireCursors == null) throw new ArgumentNullException("wireCursors");
+            if (bufferedCounts == null) throw new ArgumentNullException("bufferedCounts");
+            if (wireCursors.Length != bufferedCounts.Length)
+                throw new ArgumentException("Wire cursor and buffered count arrays must match.");
+            return EvaluateSynchronizedSkip(
+                wireCursors, bufferedCounts, wireCursors.Length, maxBacklogSamples, retainMarginSamples);
+        }
+
+        /// <summary>Active-count overload allowing zero-allocation calls from
+        /// fixed scratch arrays in the drain loop.</summary>
+        public static SynchronizedSkipDecision EvaluateSynchronizedSkip(
+            long[] wireCursors,
+            int[] bufferedCounts,
+            int activeCount,
+            long maxBacklogSamples,
+            long retainMarginSamples)
+        {
+            if (wireCursors == null) throw new ArgumentNullException("wireCursors");
+            if (bufferedCounts == null) throw new ArgumentNullException("bufferedCounts");
+            if (activeCount < 0 || activeCount > wireCursors.Length || activeCount > bufferedCounts.Length)
+                throw new ArgumentOutOfRangeException("activeCount", "Active count exceeds array length.");
+            if (maxBacklogSamples <= 0)
+                throw new ArgumentOutOfRangeException("maxBacklogSamples", "Backlog threshold must be > 0.");
+            if (retainMarginSamples < 0)
+                throw new ArgumentOutOfRangeException("retainMarginSamples", "Retain margin cannot be negative.");
+
+            SynchronizedSkipDecision empty = default(SynchronizedSkipDecision);
+            int n = activeCount;
+            if (n == 0) return empty;
+
+            long minCursor = long.MaxValue;
+            long commonHead = long.MaxValue;
+            for (int i = 0; i < n; i++)
+            {
+                long cursor = wireCursors[i];
+                int buffered = bufferedCounts[i];
+                if (cursor < 0)
+                    throw new ArgumentOutOfRangeException("wireCursors", "Wire cursor cannot be negative.");
+                if (buffered < 0)
+                    throw new ArgumentOutOfRangeException("bufferedCounts", "Buffered count cannot be negative.");
+                long head = cursor > long.MaxValue - buffered ? long.MaxValue : cursor + buffered;
+                if (cursor < minCursor) minCursor = cursor;
+                if (head < commonHead) commonHead = head;
+            }
+            if (commonHead <= minCursor) return empty;
+            long backlog = commonHead - minCursor;
+            if (backlog <= maxBacklogSamples) return empty;
+
+            long retain = Math.Min(retainMarginSamples, maxBacklogSamples);
+            long target = commonHead - retain;
+            if (target <= minCursor) return empty;
+
+            return new SynchronizedSkipDecision
+            {
+                ShouldSkip = true,
+                TargetWireIndex = target,
+                SkippedSamples = target - minCursor,
+                ChannelCount = n
+            };
+        }
+
         public static double TimeBoxFraction(long backlogSamples, int pointsPerTick)
         {
             if (pointsPerTick <= 0) return BaseTimeBoxFraction;

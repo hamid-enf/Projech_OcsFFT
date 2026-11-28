@@ -80,6 +80,9 @@ namespace Enf.OcsFFT.App.Controls
             // Parametric / CaptureTrace / CaptureSparse
             public double[] ParamX;
             public double[] ParamY;
+            public int ParamCount = -1;
+            public double[] LiveXyScratchX;
+            public double[] LiveXyScratchY;
             public bool TimeAxisSkew; // capture/file time axis, not XY volts or generic parametric X
             // The parametric overview is folded lazily, on the UI thread,
             // only while the strip is actually painted. X-Y publishes a
@@ -87,6 +90,7 @@ namespace Enf.OcsFFT.App.Controls
             // add avoidable per-frame work to a preview that is usually
             // hidden. These refs identify the pair the cache belongs to.
             public double[] OverviewSourceX, OverviewSourceY;
+            public int OverviewSourceCount = -1;
 
             // RollingEnvelope (reusable per-line bucket arrays; zero allocation per frame)
             public double[] BucketX;
@@ -102,12 +106,15 @@ namespace Enf.OcsFFT.App.Controls
             // A planar frame must never be replaced by a mirror fallback while
             // the viewport is between refreshes.
             public bool BucketDirectPlanar;
+            public OverviewSummary DirectOverview;
+            public int DirectOverviewCount;
         }
 
         internal sealed class OverviewSummary
         {
             public double[] Index, Min, Max;
             public bool[] Has, Gap;
+            private int _activeCount = -1;
             /// <summary>Uniform and rolling summaries blank a mixed bin
             /// entirely (the bin IS the pixel, and an unknown hole inside
             /// it must not be bridged). A capture/sparse time axis is
@@ -119,7 +126,11 @@ namespace Enf.OcsFFT.App.Controls
             /// empty (a steep or sparse loop). Those columns are absent,
             /// not missing data, so they must not shred the polyline.</summary>
             public bool EmptyKeepsPath;
-            public int Count { get { return Index.Length; } }
+            public int Count
+            {
+                get { return _activeCount >= 0 ? _activeCount : Index.Length; }
+                set { _activeCount = value; }
+            }
         }
 
         // Exact extrema plus a gap bit per column. A sample-count stride
@@ -207,6 +218,12 @@ namespace Enf.OcsFFT.App.Controls
         internal static OverviewSummary BuildXyOverview(double[] xs, double[] ys)
         {
             int n = xs == null || ys == null ? 0 : Math.Min(xs.Length, ys.Length);
+            return BuildXyOverview(xs, ys, n);
+        }
+
+        internal static OverviewSummary BuildXyOverview(double[] xs, double[] ys, int count)
+        {
+            int n = xs == null || ys == null ? 0 : Math.Min(count, Math.Min(xs.Length, ys.Length));
             if (n == 0) return EmptyOverview();
             double left = double.PositiveInfinity, right = double.NegativeInfinity;
             for (int i = 0; i < n; i++)
@@ -399,6 +416,14 @@ namespace Enf.OcsFFT.App.Controls
         private readonly int[] _passEpochCount = new int[LineCount];
         private readonly double[] _passLineSkewSeconds = new double[LineCount];
         private bool _passActive;
+        // M5 standalone direct planar state (valid without any mirror samples).
+        private int _directPlanarActiveMask;
+        private readonly double[] _directLiveEdgeX = new double[LineCount];
+        private readonly double[] _directOldestX = new double[LineCount];
+        private readonly double[] _directRetainedSpanSec = new double[LineCount];
+        private bool _directOverviewBoundsValid;
+        private double _directOverviewMinX;
+        private double _directOverviewMaxX;
 
         // Axis & viewport state
         private string _xTitle = "Time (s)";
@@ -871,6 +896,32 @@ namespace Enf.OcsFFT.App.Controls
             InvalidateTraces();
         }
 
+        public void ClearDirectPlanarState(int line = -1)
+        {
+            if (line < 0)
+            {
+                _directPlanarActiveMask = 0;
+                _directOverviewBoundsValid = false;
+                for (int i = 0; i < LineCount; i++)
+                {
+                    _directLiveEdgeX[i] = double.NaN;
+                    _directOldestX[i] = double.NaN;
+                    _directRetainedSpanSec[i] = 0.0;
+                    _renderLines[i].BucketDirectPlanar = false;
+                    _renderLines[i].DirectOverviewCount = 0;
+                }
+                return;
+            }
+            if (line >= LineCount) return;
+            _directPlanarActiveMask &= ~(1 << line);
+            _directLiveEdgeX[line] = double.NaN;
+            _directOldestX[line] = double.NaN;
+            _directRetainedSpanSec[line] = 0.0;
+            _renderLines[line].BucketDirectPlanar = false;
+            _renderLines[line].DirectOverviewCount = 0;
+            if (_directPlanarActiveMask == 0) _directOverviewBoundsValid = false;
+        }
+
         public void ClearLine(int line)
         {
             CheckLine(line);
@@ -880,13 +931,16 @@ namespace Enf.OcsFFT.App.Controls
             lr.StaticOverview = null;
             lr.OverviewSourceX = null;
             lr.OverviewSourceY = null;
+            lr.OverviewSourceCount = -1;
             lr.ParamX = null;
             lr.ParamY = null;
+            lr.ParamCount = -1;
             lr.BucketCount = 0;
             _staticHasBounds[line] = false;
             _lastDrawnCoverage[line] = 0;
             _lastDrawnLatestX[line] = 0;
             _lastDrawnSpanSec[line] = 0;
+            ClearDirectPlanarState(line);
             InvalidateMirror(line);
             InvalidateTraces();
         }
@@ -894,6 +948,7 @@ namespace Enf.OcsFFT.App.Controls
         public void ClearAll()
         {
             _streaming = false;
+            ClearDirectPlanarState(-1);
             for (int i = 0; i < LineCount; i++)
             {
                 var lr = _renderLines[i];
@@ -902,8 +957,10 @@ namespace Enf.OcsFFT.App.Controls
                 lr.StaticOverview = null;
                 lr.OverviewSourceX = null;
                 lr.OverviewSourceY = null;
+                lr.OverviewSourceCount = -1;
                 lr.ParamX = null;
                 lr.ParamY = null;
+                lr.ParamCount = -1;
                 lr.BucketCount = 0;
                 _staticHasBounds[i] = false;
                 _lastDrawnCoverage[i] = 0;
@@ -1043,6 +1100,42 @@ namespace Enf.OcsFFT.App.Controls
             SetParametricDataCore(line, xs, ys, false);
         }
 
+        /// <summary>Zero-allocation X-Y publish backed by per-line reusable buffers.</summary>
+        public void SetLiveXyData(int line, double[] xs, double[] ys, int count)
+        {
+            CheckLine(line);
+            if (xs == null || ys == null || count < 0 || count > xs.Length || count > ys.Length) return;
+            var lr = _renderLines[line];
+            if (lr.LiveXyScratchX == null || lr.LiveXyScratchX.Length < count)
+            {
+                int alloc = Math.Max(count, 2048);
+                lr.LiveXyScratchX = new double[alloc];
+                lr.LiveXyScratchY = new double[alloc];
+            }
+            if (count > 0)
+            {
+                Array.Copy(xs, 0, lr.LiveXyScratchX, 0, count);
+                Array.Copy(ys, 0, lr.LiveXyScratchY, 0, count);
+            }
+            lr.Kind = LineKind.Parametric;
+            lr.TimeAxisSkew = false;
+            lr.StaticY = null;
+            lr.StaticOverview = null;
+            lr.BucketCount = 0;
+            lr.BucketDirectPlanar = false;
+            lr.DirectOverviewCount = 0;
+            lr.ParamX = lr.LiveXyScratchX;
+            lr.ParamY = lr.LiveXyScratchY;
+            lr.ParamCount = count;
+            lr.OverviewSourceX = null;
+            lr.OverviewSourceY = null;
+            lr.OverviewSourceCount = -1;
+            _lastDrawnCoverage[line] = 0;
+            UpdateBoundsForParametric(line, lr.ParamX, lr.ParamY, count);
+            if ((_autoRangeX || _autoRangeY) && !(AutoStickyZoom && _userZoomed)) FitDataBounds(_autoRangeX, _autoRangeY);
+            InvalidateTraces();
+        }
+
         /// <summary>Clear only a previously drawn X-Y curve, retaining its
         /// acquisition mirrors so a later aligned pair can recover.</summary>
         public void ClearLiveXyData(int line)
@@ -1053,9 +1146,11 @@ namespace Enf.OcsFFT.App.Controls
             lr.Kind = LineKind.None;
             lr.ParamX = null;
             lr.ParamY = null;
+            lr.ParamCount = -1;
             lr.StaticOverview = null;
             lr.OverviewSourceX = null;
             lr.OverviewSourceY = null;
+            lr.OverviewSourceCount = -1;
             _staticHasBounds[line] = false;
             _lastDrawnCoverage[line] = 0;
             InvalidateTraces();
@@ -1078,10 +1173,14 @@ namespace Enf.OcsFFT.App.Controls
             lr.StaticY = null;
             lr.StaticOverview = null; // folded on demand from this pair
             lr.BucketCount = 0;
+            lr.BucketDirectPlanar = false;
+            lr.DirectOverviewCount = 0;
             lr.ParamX = xs;
             lr.ParamY = ys;
+            lr.ParamCount = -1;
             lr.OverviewSourceX = null;
             lr.OverviewSourceY = null;
+            lr.OverviewSourceCount = -1;
             _lastDrawnCoverage[line] = 0; // not a live envelope anymore
             UpdateBoundsForParametric(line, xs, ys);
             if ((_autoRangeX || _autoRangeY) && !(AutoStickyZoom && _userZoomed)) FitDataBounds(_autoRangeX, _autoRangeY);
@@ -1659,12 +1758,14 @@ namespace Enf.OcsFFT.App.Controls
 
         private void RetireEmptyStreamLine(int line)
         {
+            ClearDirectPlanarState(line);
             LineRenderState lr = _renderLines[line];
             lr.Kind = LineKind.None;
             lr.BucketCount = 0;
             lr.BucketDirectPlanar = false;
             lr.ParamX = null;
             lr.ParamY = null;
+            lr.ParamCount = -1;
             lr.StaticY = null;
             lr.StaticOverview = null;
             _lastDrawnCoverage[line] = 0.0;
@@ -1801,6 +1902,222 @@ namespace Enf.OcsFFT.App.Controls
             return true;
         }
 
+        /// <summary>M5 standalone direct planar frame install: paints directly
+        /// from <paramref name="frame"/> and updates live edge/oldest bounds
+        /// without reading or requiring the legacy compatibility mirror.</summary>
+        public bool TryApplyDirectPlanarStandaloneFrame(
+            Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder frame,
+            int[] scopeLinesByPlane,
+            double[] voltsPerDivision,
+            double[] verticalPosition,
+            int visibleMask,
+            double left,
+            double right,
+            double directLatestX,
+            double directOldestX,
+            double directRetainedSpanSec)
+        {
+            if (frame == null || scopeLinesByPlane == null || voltsPerDivision == null
+                || verticalPosition == null || voltsPerDivision.Length != scopeLinesByPlane.Length
+                || verticalPosition.Length != scopeLinesByPlane.Length || frame.Count < 1
+                || visibleMask == 0 || !(right > left) || double.IsNaN(left) || double.IsInfinity(left)
+                || double.IsNaN(right) || double.IsInfinity(right)
+                || double.IsNaN(directLatestX) || double.IsInfinity(directLatestX)
+                || double.IsNaN(directOldestX) || double.IsInfinity(directOldestX)
+                || !(directRetainedSpanSec > 0.0) || double.IsInfinity(directRetainedSpanSec))
+                return false;
+            bool points = frame.Mode == Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder.FrameMode.Points;
+            bool envelope = frame.Mode == Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder.FrameMode.Envelope;
+            if (!points && !envelope) return false;
+            int covered = 0;
+            for (int p = 0; p < scopeLinesByPlane.Length; p++)
+            {
+                int line = scopeLinesByPlane[p];
+                if (line < 0 || line >= LineCount || p >= frame.Values.Length) return false;
+                int bit = 1 << line;
+                if ((visibleMask & bit) == 0) continue;
+                if ((covered & bit) != 0) return false;
+                double vdiv = voltsPerDivision[p], position = verticalPosition[p];
+                if (!(vdiv > 0.0) || double.IsInfinity(vdiv) || double.IsNaN(position) || double.IsInfinity(position)) return false;
+                for (int i = 0; i < frame.Count; i++)
+                {
+                    double low = points ? frame.Values[p][i] : frame.BucketMin[p][i];
+                    if (points && (double.IsNaN(low) || double.IsInfinity(low))) continue;
+                    if (!points && !frame.BucketHas[p][i]) continue;
+                    double high = points ? low : frame.BucketMax[p][i];
+                    low = (low - position) / vdiv;
+                    high = (high - position) / vdiv;
+                    if (double.IsNaN(low) || double.IsInfinity(low) || double.IsNaN(high) || double.IsInfinity(high)) return false;
+                }
+                covered |= bit;
+            }
+            if (covered != visibleMask) return false;
+            for (int p = 0; p < scopeLinesByPlane.Length; p++)
+            {
+                int line = scopeLinesByPlane[p];
+                int bit = 1 << line;
+                if ((visibleMask & bit) == 0)
+                {
+                    ClearDirectPlanarState(line);
+                    continue;
+                }
+                var lr = _renderLines[line];
+                if (lr.BucketX == null || lr.BucketX.Length < frame.Count)
+                {
+                    int alloc = Math.Max(frame.Count, 2048);
+                    lr.BucketX = new double[alloc]; lr.BucketMin = new double[alloc];
+                    lr.BucketMax = new double[alloc]; lr.BucketHas = new bool[alloc];
+                    lr.BucketGap = new bool[alloc];
+                }
+                int filled = 0;
+                double vdiv = voltsPerDivision[p], position = verticalPosition[p];
+                for (int i = 0; i < frame.Count; i++)
+                {
+                    if (points)
+                    {
+                        double rawY = frame.Values[p][i];
+                        bool valid = !double.IsNaN(rawY) && !double.IsInfinity(rawY);
+                        double y = valid ? (rawY - position) / vdiv : 0.0;
+                        valid = valid && !double.IsNaN(y) && !double.IsInfinity(y);
+                        lr.BucketX[i] = frame.Times[i];
+                        lr.BucketMin[i] = lr.BucketMax[i] = y;
+                        lr.BucketHas[i] = valid;
+                        lr.BucketGap[i] = !valid;
+                    }
+                    else
+                    {
+                        lr.BucketX[i] = frame.BucketX[p][i];
+                        bool has = frame.BucketHas[p][i];
+                        if (has)
+                        {
+                            lr.BucketMin[i] = (frame.BucketMin[p][i] - position) / vdiv;
+                            lr.BucketMax[i] = (frame.BucketMax[p][i] - position) / vdiv;
+                        }
+                        else
+                        {
+                            lr.BucketMin[i] = lr.BucketMax[i] = 0.0;
+                        }
+                        lr.BucketHas[i] = has;
+                        lr.BucketGap[i] = frame.BucketGap[p][i];
+                    }
+                    if (lr.BucketHas[i]) filled++;
+                }
+                _lineSincFactor[line] = 1;
+                lr.BucketCount = frame.Count;
+                lr.BucketLeftX = left;
+                lr.BucketRightX = right;
+                lr.Kind = LineKind.RollingEnvelope;
+                lr.BucketDirectPlanar = true;
+                lr.StaticY = null;
+                lr.StaticOverview = null;
+                _lastDrawnLatestX[line] = directLatestX;
+                _lastDrawnSpanSec[line] = right - left;
+                _lastDrawnCoverage[line] = (double)filled / frame.Count;
+                _directLiveEdgeX[line] = directLatestX;
+                _directOldestX[line] = directOldestX;
+                _directRetainedSpanSec[line] = directRetainedSpanSec;
+                _directPlanarActiveMask |= bit;
+                Interlocked.Increment(ref _appendCount);
+            }
+            _passSharedMask = visibleMask;
+            _passMinAnchor = right;
+            _passMaxAnchor = right;
+            _lastPassSharedMask = visibleMask;
+            _lastPassAnchorSpreadSeconds = 0.0;
+            _streamPassEverRan = true;
+            InvalidateTraces();
+            return true;
+        }
+
+        /// <summary>M5 standalone direct overview install: copies folded
+        /// overview buckets into per-line preallocated OverviewSummary without
+        /// mirror access or steady-state heap allocations.</summary>
+        public bool TryApplyDirectPlanarStandaloneOverview(
+            Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder frame,
+            int[] scopeLinesByPlane,
+            double[] voltsPerDivision,
+            double[] verticalPosition,
+            int visibleMask)
+        {
+            if (frame == null || scopeLinesByPlane == null || voltsPerDivision == null
+                || verticalPosition == null || voltsPerDivision.Length != scopeLinesByPlane.Length
+                || verticalPosition.Length != scopeLinesByPlane.Length || visibleMask == 0)
+                return false;
+            int ovCount = frame.OverviewBucketCount;
+            double ovMin = frame.OverviewMinSeconds, ovMax = frame.OverviewMaxSeconds;
+            if (ovCount <= 0 || ovCount > Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder.MaxOverviewBuckets
+                || double.IsNaN(ovMin) || double.IsInfinity(ovMin)
+                || double.IsNaN(ovMax) || double.IsInfinity(ovMax) || !(ovMax > ovMin))
+                return false;
+            for (int p = 0; p < scopeLinesByPlane.Length; p++)
+            {
+                int line = scopeLinesByPlane[p];
+                if (line < 0 || line >= LineCount || p >= frame.OverviewX.Length) continue;
+                int bit = 1 << line;
+                if ((visibleMask & bit) == 0)
+                {
+                    _renderLines[line].DirectOverviewCount = 0;
+                    continue;
+                }
+                double vdiv = voltsPerDivision[p], position = verticalPosition[p];
+                if (!(vdiv > 0.0) || double.IsInfinity(vdiv) || double.IsNaN(position) || double.IsInfinity(position))
+                    return false;
+                var lr = _renderLines[line];
+                if (lr.DirectOverview == null)
+                {
+                    int cap = Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder.MaxOverviewBuckets;
+                    lr.DirectOverview = new OverviewSummary
+                    {
+                        Index = new double[cap],
+                        Min = new double[cap],
+                        Max = new double[cap],
+                        Has = new bool[cap],
+                        Gap = new bool[cap],
+                        GapCutsPath = false,
+                        EmptyKeepsPath = false
+                    };
+                }
+                var ov = lr.DirectOverview;
+                double[] srcX = frame.OverviewX[p];
+                double[] srcMin = frame.OverviewMin[p];
+                double[] srcMax = frame.OverviewMax[p];
+                bool[] srcHas = frame.OverviewHas[p];
+                bool[] srcGap = frame.OverviewGap[p];
+                for (int b = 0; b < ovCount; b++)
+                {
+                    ov.Index[b] = srcX[b];
+                    ov.Gap[b] = srcGap[b];
+                    if (srcHas[b] && !srcGap[b])
+                    {
+                        double minV = (srcMin[b] - position) / vdiv;
+                        double maxV = (srcMax[b] - position) / vdiv;
+                        if (double.IsNaN(minV) || double.IsInfinity(minV) || double.IsNaN(maxV) || double.IsInfinity(maxV))
+                        {
+                            ov.Has[b] = false;
+                            ov.Min[b] = ov.Max[b] = 0.0;
+                        }
+                        else
+                        {
+                            ov.Min[b] = minV;
+                            ov.Max[b] = maxV;
+                            ov.Has[b] = true;
+                        }
+                    }
+                    else
+                    {
+                        ov.Has[b] = false;
+                        ov.Min[b] = ov.Max[b] = 0.0;
+                    }
+                }
+                ov.Count = ovCount;
+                lr.DirectOverviewCount = ovCount;
+            }
+            _directOverviewMinX = ovMin;
+            _directOverviewMaxX = ovMax;
+            _directOverviewBoundsValid = true;
+            return true;
+        }
+
         /// <summary>Display a synchronized V2 raw envelope directly in the
         /// native chart, without the legacy double mirror. The supplied frame
         /// and calibration arrays are borrowed only for this UI-thread call.
@@ -1883,7 +2200,7 @@ namespace Enf.OcsFFT.App.Controls
         {
             Interlocked.Increment(ref _appendCount);
             CheckLine(line);
-            _renderLines[line].BucketDirectPlanar = false;
+            ClearDirectPlanarState(line);
             _lineSincFactor[line] = Math.Max(1, Math.Min(8, sincFactor));
             if (windowSeconds <= 0) return;
             int lineBit = 1 << line;
@@ -2173,6 +2490,11 @@ namespace Enf.OcsFFT.App.Controls
         public double StreamOldestX(int line)
         {
             CheckLine(line);
+            if (_renderLines[line].BucketDirectPlanar && (_directPlanarActiveMask & (1 << line)) != 0
+                && !double.IsNaN(_directOldestX[line]) && !double.IsInfinity(_directOldestX[line]))
+            {
+                return _directOldestX[line];
+            }
             lock (_mirrorGates[line])
             {
                 if (!_gridUniform[line] || _gridTotal[line] <= _mirrorStart[line]) return 0.0;
@@ -2239,6 +2561,14 @@ namespace Enf.OcsFFT.App.Controls
             latestX = 0.0;
             visibleSpanSeconds = 0.0;
             CheckLine(line);
+            if (_renderLines[line].BucketDirectPlanar && (_directPlanarActiveMask & (1 << line)) != 0
+                && !double.IsNaN(_directLiveEdgeX[line]) && !double.IsInfinity(_directLiveEdgeX[line])
+                && _directRetainedSpanSec[line] > 0.0 && !double.IsInfinity(_directRetainedSpanSec[line]))
+            {
+                latestX = _directLiveEdgeX[line];
+                visibleSpanSeconds = _directRetainedSpanSec[line];
+                return true;
+            }
             lock (_mirrorGates[line])
             {
                 if (!_gridUniform[line] || _gridTotal[line] < 2) return false;
@@ -2893,7 +3223,7 @@ namespace Enf.OcsFFT.App.Controls
                     }
                     else if (lr.Kind == LineKind.Parametric)
                     {
-                        DrawParametricLine(dc, plot, pen, lr.ParamX, lr.ParamY);
+                        DrawParametricLine(dc, plot, pen, lr.ParamX, lr.ParamY, lr.ParamCount);
                     }
                 }
             }
@@ -3221,10 +3551,11 @@ namespace Enf.OcsFFT.App.Controls
             return true;
         }
 
-        private void DrawParametricLine(DrawingContext dc, Rect plot, Pen pen, double[] xs, double[] ys)
+        private void DrawParametricLine(DrawingContext dc, Rect plot, Pen pen, double[] xs, double[] ys, int explicitCount = -1)
         {
             if (xs == null || ys == null) return;
-            int n = Math.Min(xs.Length, ys.Length);
+            int maxLen = Math.Min(xs.Length, ys.Length);
+            int n = explicitCount >= 0 ? Math.Min(explicitCount, maxLen) : maxLen;
             if (n < 2) return;
             var geom = new StreamGeometry();
             using (StreamGeometryContext ctx = geom.Open())
@@ -3505,15 +3836,20 @@ namespace Enf.OcsFFT.App.Controls
         private OverviewSummary ParametricOverview(int line)
         {
             LineRenderState lr = _renderLines[line];
-            if (lr.ParamX == null || lr.ParamY == null || lr.ParamX.Length == 0) return null;
+            if (lr.ParamX == null || lr.ParamY == null) return null;
+            int len = Math.Min(lr.ParamX.Length, lr.ParamY.Length);
+            int n = lr.ParamCount >= 0 ? Math.Min(lr.ParamCount, len) : len;
+            if (n == 0) return null;
             if (lr.StaticOverview != null
                 && object.ReferenceEquals(lr.OverviewSourceX, lr.ParamX)
-                && object.ReferenceEquals(lr.OverviewSourceY, lr.ParamY)) return lr.StaticOverview;
+                && object.ReferenceEquals(lr.OverviewSourceY, lr.ParamY)
+                && lr.OverviewSourceCount == n) return lr.StaticOverview;
             lr.StaticOverview = lr.TimeAxisSkew
                 ? BuildTimeAxisOverview(lr.ParamX, lr.ParamY)
-                : BuildXyOverview(lr.ParamX, lr.ParamY);
+                : BuildXyOverview(lr.ParamX, lr.ParamY, n);
             lr.OverviewSourceX = lr.ParamX;
             lr.OverviewSourceY = lr.ParamY;
+            lr.OverviewSourceCount = n;
             return lr.StaticOverview;
         }
 
@@ -3535,7 +3871,7 @@ namespace Enf.OcsFFT.App.Controls
             double xSpanFull = dMax - dMin;
             double ySpanFull = Math.Max(1e-9, _yMax - _yMin);
 
-            // Draw overview envelope across all visible lines (Rolling mirror, Static uniform, or Sparse/Parametric)
+            // Draw overview envelope across all visible lines (Rolling direct, Rolling mirror, Static uniform, or Sparse/Parametric)
             for (int line = 0; line < LineCount; line++)
             {
                 LineRenderState lr = _renderLines[line];
@@ -3543,10 +3879,18 @@ namespace Enf.OcsFFT.App.Controls
 
                 if (lr.Kind == LineKind.RollingEnvelope)
                 {
-                    // The same dirty-on-write tiles as the main renderer:
-                    // no sparse samples that can alias a periodic tone or
-                    // leap over a missing code in the overview.
-                    DrawRollingOverview(dc, r, line, dMin, xSpanFull, ySpanFull);
+                    if (lr.BucketDirectPlanar && lr.DirectOverview != null && lr.DirectOverviewCount > 0)
+                    {
+                        DrawOverviewBuckets(dc, r, GetLinePen(line), lr.DirectOverview,
+                            false, 0, 0, dMin, xSpanFull, ySpanFull);
+                    }
+                    else
+                    {
+                        // The same dirty-on-write tiles as the main renderer:
+                        // no sparse samples that can alias a periodic tone or
+                        // leap over a missing code in the overview.
+                        DrawRollingOverview(dc, r, line, dMin, xSpanFull, ySpanFull);
+                    }
                 }
                 else if (lr.Kind == LineKind.UniformStatic && lr.StaticOverview != null
                     && lr.StaticOverview.Count > 1 && lr.StaticDx > 0)
@@ -4184,6 +4528,7 @@ namespace Enf.OcsFFT.App.Controls
 
         private void InvalidateMirror(int line)
         {
+            ClearDirectPlanarState(line);
             lock (_mirrorGates[line])
             {
                 if (_sharedStaticMirror[line])
@@ -4363,9 +4708,10 @@ namespace Enf.OcsFFT.App.Controls
             }
         }
 
-        private void UpdateBoundsForParametric(int line, double[] xs, double[] ys)
+        private void UpdateBoundsForParametric(int line, double[] xs, double[] ys, int explicitCount = -1)
         {
-            int n = Math.Min(xs.Length, ys.Length);
+            int maxLen = Math.Min(xs.Length, ys.Length);
+            int n = explicitCount >= 0 ? Math.Min(explicitCount, maxLen) : maxLen;
             double xLo = double.PositiveInfinity, xHi = double.NegativeInfinity;
             double yLo = double.PositiveInfinity, yHi = double.NegativeInfinity;
             for (int i = 0; i < n; i++)
@@ -4396,6 +4742,15 @@ namespace Enf.OcsFFT.App.Controls
                 if (!_renderLines[i].Visible) continue;
                 if (_renderLines[i].Kind == LineKind.RollingEnvelope)
                 {
+                    if (_renderLines[i].BucketDirectPlanar && (_directPlanarActiveMask & (1 << i)) != 0
+                        && !double.IsNaN(_directOldestX[i]) && !double.IsInfinity(_directOldestX[i])
+                        && !double.IsNaN(_directLiveEdgeX[i]) && !double.IsInfinity(_directLiveEdgeX[i])
+                        && _directLiveEdgeX[i] > _directOldestX[i])
+                    {
+                        if (_directOldestX[i] < minX) minX = _directOldestX[i];
+                        if (_directLiveEdgeX[i] > maxX) maxX = _directLiveEdgeX[i];
+                        continue;
+                    }
                     lock (_mirrorGates[i])
                     {
                         if (_gridUniform[i] && _gridTotal[i] > _mirrorStart[i] + 1)

@@ -305,6 +305,41 @@ namespace Enf.OcsFFT.Core.Acquisition
             }
         }
 
+        /// <summary>Atomically read the currently retained global index bounds
+        /// and their physical timestamps without allocating or copying samples.
+        /// Used by standalone M5 direct-planar axis pinning and overview.</summary>
+        public bool TryGetRetainedTimeBounds(out long firstValidG, out long publishedG,
+            out double firstSeconds, out double lastSeconds, out double sampleDtSeconds)
+        {
+            firstValidG = publishedG = 0;
+            firstSeconds = lastSeconds = sampleDtSeconds = double.NaN;
+            lock (_writeGate)
+            {
+                if (!_seeded || _writeFault != null || _publishedG <= _firstValidG
+                    || _timeAxis == null || !_timeAxis.IsSeeded || !(_sampleRateHz > 0.0))
+                    return false;
+                long first = _firstValidG;
+                long oldest = _publishedG - _retentionCapacitySamples;
+                if (oldest > first) first = oldest;
+                if (_publishedG <= first) return false;
+                double fSec = _timeAxis.SecondsAt(first);
+                double lSec = _timeAxis.SecondsAt(_publishedG - 1L);
+                double dt = (_publishedG - first >= 2L)
+                    ? (lSec - _timeAxis.SecondsAt(_publishedG - 2L))
+                    : (1.0 / _sampleRateHz);
+                if (double.IsNaN(fSec) || double.IsInfinity(fSec)
+                    || double.IsNaN(lSec) || double.IsInfinity(lSec)
+                    || !(dt > 0.0) || double.IsInfinity(dt))
+                    return false;
+                firstValidG = first;
+                publishedG = _publishedG;
+                firstSeconds = fSec;
+                lastSeconds = lSec;
+                sampleDtSeconds = dt;
+                return true;
+            }
+        }
+
         // Used for an empty frame, where there is no point/bucket read to
         // revalidate the captured boundary under the writer lock.
         internal bool IsSnapshotStillRetained(PlanarStoreSnapshot snapshot)

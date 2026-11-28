@@ -117,6 +117,7 @@ namespace Enf.OcsFFT.Core.Devices
         private long _stagedWireHead;    // the device index one past the newest staged sample
         private long _emitWire;          // the device index of the sample at the read pointer
         private bool _emitWireArmed;
+        private long _synchronizedSkippedSamples;
 
         // =================================================================
         // R756 (Round 2 of the shared-axis rewrite): THE LIVE WINDOW.
@@ -954,6 +955,77 @@ namespace Enf.OcsFFT.Core.Devices
         /// arithmetic AdvanceWire uses for the pre-boundary span. Before a
         /// single batch has ever been staged, the answer is honestly 0 —
         /// nothing exists to name.</summary>
+        /// <summary>Total samples discarded via M3 channel-aligned skip
+        /// (distinct from asymmetric single-channel overflow drops).</summary>
+        public long SynchronizedSkippedSamples
+        {
+            get { lock (_gate) { return _synchronizedSkippedSamples; } }
+        }
+
+        /// <summary>Advance this staging ring's read pointer to the first
+        /// staged sample at or after <paramref name="targetWireIndex"/> so
+        /// lockstep channels jump synchronously rather than overflowing
+        /// independently. Returns the number of staged samples skipped.</summary>
+        public long SkipBeforeWireIndex(long targetWireIndex)
+        {
+            if (targetWireIndex < 0) return 0;
+            lock (_gate)
+            {
+                if (_disposed || !_emitWireArmed) return 0;
+                long buffered = _appended - _drained;
+                if (buffered <= 0 || _emitWire >= targetWireIndex) return 0;
+                long curLocal = _drained;
+                long curWire = _emitWire;
+                long stopLocal = curLocal;
+                bool found = false;
+                if (_segLocal.Count > 0)
+                {
+                    var el = _segLocal.GetEnumerator();
+                    var ew = _segWire.GetEnumerator();
+                    while (el.MoveNext() && ew.MoveNext())
+                    {
+                        long bLocal = el.Current;
+                        long bWire = ew.Current;
+                        if (bLocal > _appended) break;
+                        if (bLocal > curLocal)
+                        {
+                            long span = bLocal - curLocal;
+                            if (targetWireIndex - curWire <= span)
+                            {
+                                stopLocal = curLocal + Math.Max(0L, targetWireIndex - curWire);
+                                found = true;
+                                break;
+                            }
+                            curLocal = bLocal;
+                            curWire = bWire;
+                        }
+                        else if (bWire > curWire)
+                        {
+                            curWire = bWire;
+                        }
+                        if (curWire >= targetWireIndex)
+                        {
+                            stopLocal = curLocal;
+                            found = true;
+                            break;
+                        }
+                    }
+                }
+                if (!found && curLocal < _appended)
+                {
+                    long rem = _appended - curLocal;
+                    long take = Math.Min(rem, Math.Max(0L, targetWireIndex - curWire));
+                    stopLocal = curLocal + take;
+                }
+                long skip = stopLocal - _drained;
+                if (skip <= 0) return 0;
+                _drained = stopLocal;
+                _synchronizedSkippedSamples += skip;
+                AdvanceWire(_drained);
+                return skip;
+            }
+        }
+
         public long EmitWireIndex
         {
             get
