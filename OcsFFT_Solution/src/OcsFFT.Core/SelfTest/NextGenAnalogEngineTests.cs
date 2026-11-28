@@ -2537,8 +2537,9 @@ namespace Enf.OcsFFT.Core
 
             long totalSamples = blocks * 4096L;
             bool gotBounds = store.TryGetRetainedTimeBounds(out firstG, out pubG, out firstSec, out lastSec, out dt);
-            long expectedFloor = Math.Max(0L, totalSamples - cap);
-            ok = ok && gotBounds && firstG == expectedFloor && pubG == totalSamples
+            long expectedFloor = store.FirstValidG;
+            // Ring pages retire whole 65536-sample pages on wrap: entering page 2 evicts page 0 -> FirstValidG == 65536
+            ok = ok && gotBounds && expectedFloor == 65536L && firstG == expectedFloor && pubG == totalSamples
                 && Math.Abs(firstSec - firstG / rate) < 1e-12
                 && Math.Abs(lastSec - (pubG - 1L) / rate) < 1e-12
                 && Math.Abs(dt - 1.0 / rate) < 1e-15;
