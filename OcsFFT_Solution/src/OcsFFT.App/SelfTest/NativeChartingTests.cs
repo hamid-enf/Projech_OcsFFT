@@ -3201,7 +3201,7 @@ namespace Enf.OcsFFT.App
                     chart.SetLineVisible(0, true);
                     chart.SetLiveXyData(0, sx, sy, 64);
                     chart.ZoomExtents();
-                    double xyX0, xyX1;
+                    double xyX0 = 0.0, xyX1 = 0.0;
                     bool xyBounded = !chart.IsDirectPlanarLine(0) && chart.TryGetVisibleXRange(out xyX0, out xyX1)
                         && xyX0 >= -1.0 && xyX1 <= 65.0;
 
