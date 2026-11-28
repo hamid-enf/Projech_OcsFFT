@@ -577,8 +577,6 @@ namespace Enf.OcsFFT.App.Views
         /// <summary>R8-2: the live device teardowns across every scope
         /// window (completed ones pruned) — the App's OnExit drains them
         /// bounded; the window's close never waits.</summary>
-        private static readonly object s_teardownLock = new object();
-        private static readonly List<Task> s_liveTeardowns = new List<Task>();
         public static Task[] LiveDeviceTeardowns()
         {
             lock (s_teardownLock)
