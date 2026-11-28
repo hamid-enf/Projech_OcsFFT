@@ -105,6 +105,7 @@ namespace Enf.OcsFFT.App
             DirectPlanarStandaloneAndZeroAllocXy();
             PlanarFftTapWithoutCompatibilityWakeup();
             PlanarStftTapWithoutCompatibilityWakeup();
+            AnchoredRetentionWindowAndMultiPauseCycle();
         }
 
         private static void RunningMeasurementExtremaOnly()
@@ -3476,6 +3477,136 @@ namespace Enf.OcsFFT.App
             CoreSelfTest.Check(ok,
                 "Option B PlanarStftTap serves ScopeTapHub live STFT alongside FFT while M2 stays paused and wakes M2 only on compat subscriber or ineligibility",
                 detail);
+        }
+
+        private static void AnchoredRetentionWindowAndMultiPauseCycle()
+        {
+            bool ok = false;
+            string detail = "";
+            Exception err = null;
+            var thread = new System.Threading.Thread(() =>
+            {
+                try
+                {
+                    const double fs = 2000000.0;
+                    const double followWidth = 0.000440; // 440 us window (Report3 wheel zoom repro)
+
+                    // 1. Core ViewAnchorMath must clamp an overrun anchor to [oldest, oldest + followWidth], never [oldest - followWidth, oldest]
+                    var lostAnchor = new Enf.OcsFFT.Core.Capture.ViewAnchor
+                    {
+                        Following = false,
+                        AnchorSample = 100L,
+                        AnchorFraction = 1.0,
+                        WidthSeconds = followWidth
+                    };
+                    var resolved = Enf.OcsFFT.Core.Capture.ViewAnchorMath.Resolve(
+                        lostAnchor, null, 100000L, 1100000L, fs, 0.002);
+                    bool anchorClampedToFullWindow = resolved.Clamped
+                        && resolved.FirstSample == 100000L
+                        && resolved.LastSample == 100880L
+                        && Math.Abs((resolved.RightSeconds - resolved.LeftSeconds) - followWidth) < 1e-12;
+
+                    // 2. PlanarDisplayFrameBuilder + DirectPlanar standalone frame at lag = retainedSpan - followWidth delivers full window (never Count == 0)
+                    var dev = new TestPlanarFeedDevice();
+                    using (var session = new Enf.OcsFFT.Core.Acquisition.PlanarLiveSession(
+                        dev, Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16, new int[] { 0, 1 }, 4096, null, new[] { "CH1", "CH2" }))
+                    {
+                        var maps = new[]
+                        {
+                            Enf.OcsFFT.Core.Acquisition.ChannelLinearMap.Identity(16),
+                            Enf.OcsFFT.Core.Acquisition.ChannelLinearMap.Identity(16)
+                        };
+                        var builder = new Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder(session.Store, 2048, 2048);
+                        var chart = new Enf.OcsFFT.App.Controls.NativeScopeChart();
+                        chart.SetLineVisible(0, true);
+                        chart.SetLineVisible(1, true);
+
+                        long compatDelivered = 0;
+                        long compatResumedGap = 0;
+                        long expectedG = 0;
+                        session.CalibratedDataAvailable += delegate(object sender, Enf.OcsFFT.Core.Devices.DeviceDataEventArgs args)
+                        {
+                            if (args == null || args.Frame == null) return;
+                            long g0 = args.Frame.FirstSampleIndex;
+                            int n = args.Frame.Channels[0].Analog.Length;
+                            if (g0 > expectedG)
+                                compatResumedGap += (g0 - expectedG) - session.CompatibilityIntentionalSkipForResume(expectedG, g0);
+                            compatDelivered += n;
+                            expectedG = g0 + n;
+                        };
+
+                        // Phase 1: M2 paused (Sample RAW), Phase 2: resumed (Average), Phase 3: re-paused (Sample), Phase 4: resumed
+                        session.SetCompatibilityBridgePaused(true);
+                        for (int b = 0; b < 3; b++)
+                        {
+                            int n = 2048;
+                            var a = new short[n];
+                            var c = new short[n];
+                            for (int i = 0; i < n; i++) { a[i] = (short)(i & 127); c[i] = (short)(-i & 127); }
+                            dev.Emit(new Enf.OcsFFT.Core.Acquisition.PlanarFrameGroup
+                            {
+                                FirstSampleIndex = b * n,
+                                SampleCount = n,
+                                SampleRateHz = fs,
+                                Format = Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16,
+                                ChannelIds = new[] { "CH1", "CH2" },
+                                Int16Planes = new[] { a, c },
+                                LinearMaps = maps
+                            });
+                            if (b == 0) session.SetCompatibilityBridgePaused(false);
+                            else if (b == 1) session.SetCompatibilityBridgePaused(true);
+                            else session.SetCompatibilityBridgePaused(false);
+                        }
+                        var aLast = new short[2048];
+                        var cLast = new short[2048];
+                        dev.Emit(new Enf.OcsFFT.Core.Acquisition.PlanarFrameGroup
+                        {
+                            FirstSampleIndex = 6144,
+                            SampleCount = 2048,
+                            SampleRateHz = fs,
+                            Format = Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16,
+                            ChannelIds = new[] { "CH1", "CH2" },
+                            Int16Planes = new[] { aLast, cLast },
+                            LinearMaps = maps
+                        });
+
+                        long fg, pg; double fSec, lSec, dt;
+                        bool gotBounds = session.Store.TryGetRetainedTimeBounds(out fg, out pg, out fSec, out lSec, out dt);
+                        double retainedSpan = lSec - fSec;
+                        double windowCap = Math.Max(0.0, retainedSpan - followWidth);
+                        double clampedRight = lSec - windowCap + 0.5 * dt;
+                        double clampedLeft = clampedRight - followWidth;
+                        bool builtClamped = builder.TryBuild(clampedLeft, clampedRight, maps) && builder.Count >= 870;
+                        bool appliedClamped = builtClamped && chart.TryApplyDirectPlanarStandaloneFrame(
+                            builder, new[] { 0, 1 }, new[] { 1000.0, 1000.0 }, new[] { 0.0, 0.0 },
+                            0x3, clampedLeft, clampedRight, lSec, fSec, Math.Max(dt, retainedSpan));
+
+                        double oldRight = lSec - retainedSpan + 0.5 * dt;
+                        double oldLeft = oldRight - followWidth;
+                        bool oldBuildTinyOrEmpty = builder.TryBuild(oldLeft, oldRight, maps) && builder.Count <= 2;
+
+                        ok = anchorClampedToFullWindow && gotBounds && builtClamped && appliedClamped
+                            && oldBuildTinyOrEmpty
+                            && compatDelivered == 4096 && compatResumedGap == 0
+                            && session.CompatibilitySkippedSamples == 4096;
+                        if (!ok)
+                        {
+                            detail = "anchor=" + anchorClampedToFullWindow + " bounds=" + gotBounds
+                                + " built=" + builtClamped + " count=" + builder.Count
+                                + " applied=" + appliedClamped + " oldTiny=" + oldBuildTinyOrEmpty
+                                + " delivered=" + compatDelivered + " gap=" + compatResumedGap
+                                + " skipped=" + session.CompatibilitySkippedSamples;
+                        }
+                    }
+                }
+                catch (Exception ex) { err = ex; }
+            });
+            thread.SetApartmentState(System.Threading.ApartmentState.STA);
+            thread.Start();
+            thread.Join();
+            CoreSelfTest.Check(err == null && ok,
+                "Clamped overrun anchor preserves full [oldest, oldest+W] waveform and repeated M2 pause/resume cycles account zero gaps",
+                err != null ? err.ToString() : detail);
         }
 
     }

@@ -350,7 +350,7 @@ namespace Enf.OcsFFT.App.Views
         // Optional direct time-domain chart experiment; all other consumers
         // continue to use the compatibility pipeline.
         private bool _planarDirectRequested, _planarDirectActive, _planarDirectXyActive;
-        private bool _planarDirectReportedActive, _planarDirectReportedFallback;
+        private bool _planarDirectReportedActive, _planarDirectReportedFallback, _planarDirectDirtyAfterRearm;
         private int _planarDirectLastVisibleMask;
         private long[] _planarDirectSettings;
         private int[] _planarDirectLines;
@@ -2203,18 +2203,23 @@ namespace Enf.OcsFFT.App.Views
                         EnsureRollingRetention();
                         if (Math.Abs(width - prevWidth) > 1e-9)
                         {
-                            // R655 (F7): this used to be
-                            //     _liveViewOffsetSeconds = 0;   // a zoom keeps the right edge on live
-                            // which threw the user's position away on the
-                            // ONE gesture he makes after finding something:
-                            // zoom in to see it better. Parked 3 s back at
-                            // a 2 s window, a 2x zoom jumped the page 4 s
-                            // forward, back to live, and the thing he was
-                            // looking at was gone. A zoom now ADOPTS the
-                            // range the chart reports — the identical law
-                            // the pan branch below already used — so the
-                            // point he zoomed about stays where it was.
-                            AdoptPageAnchor(latestX, b, historySpan);
+                            // R655 (F7): preserve a parked/anchored zoom pivot,
+                            // or a deep rubber-band zoom into earlier history.
+                            // Do NOT detach a live-following view on a mouse-wheel
+                            // zoom just because latestX ticked one pull/rewrite
+                            // interval (~15-40 ms) past _lastPinnedRight.
+                            bool wasAnchored = !double.IsNaN(_pageAnchorRightSeconds);
+                            bool zoomedOut = width > prevWidth;
+                            bool nearLiveEdge = double.IsNaN(_lastPinnedRight)
+                                || b >= _lastPinnedRight - Math.Max(prevWidth, width) * 0.22;
+                            if (wasAnchored || (!zoomedOut && !nearLiveEdge))
+                            {
+                                AdoptPageAnchor(latestX, b, historySpan);
+                            }
+                            else
+                            {
+                                ReleasePageAnchor();
+                            }
                         }
                         else if (ScopeChart.XViewMatchesPush())
                         {
@@ -2228,6 +2233,14 @@ namespace Enf.OcsFFT.App.Views
                             // the standing offset on every such event: the
                             // creeping X-shift no gesture explained. The
                             // offset stands; only a REAL X move adopts.
+                        }
+                        else if (double.IsNaN(_pageAnchorRightSeconds)
+                            && !double.IsNaN(_lastPinnedRight)
+                            && Math.Abs(b - _lastPinnedRight) <= Math.Max(prevWidth, width) * 1e-6)
+                        {
+                            // Y-only wheel/zoom/pan while live (e.g. Ctrl+Wheel)
+                            // flips _userZoomed without moving X from _lastPinnedRight.
+                            // Keep following live instead of latching pull lag.
                         }
                         else
                         {
@@ -3189,12 +3202,18 @@ namespace Enf.OcsFFT.App.Views
                 ReleasePageAnchor();
                 return;
             }
-            // R282ae (the offset cap): the history scroll can never walk
-            // past what the mirror still holds — past it the render's
-            // window finds NOTHING (the honest-miss law freezes the last
-            // frame) while the window-blind axis keeps advancing: a
-            // garbage view only the s/div knob cured.
-            if (lag > historySpan) lag = historySpan;
+            // R282ae (the offset cap): keep the visible window [right - W, right]
+            // inside retained samples rather than sliding right all the way to
+            // oldestX, where [oldestX - W, oldestX] holds 0-2 edge samples.
+            double followWidth = !double.IsNaN(_liveViewWidthSeconds) && _liveViewWidthSeconds > 0
+                ? _liveViewWidthSeconds : _rollingWindowSeconds;
+            double windowCap = followWidth > 0.0 ? Math.Max(0.0, historySpan - followWidth) : historySpan;
+            if (lag > windowCap) lag = windowCap;
+            if (lag <= sampleSeconds)
+            {
+                ReleasePageAnchor();
+                return;
+            }
             _liveViewOffsetSeconds = lag;
             _pageAnchorRightSeconds = latestX + sampleSeconds - lag;
             _pageAnchorClamped = false;
@@ -3244,16 +3263,28 @@ namespace Enf.OcsFFT.App.Views
             // this caps a LAG derived from an anchor, the render's caps
             // the standing offset — and one name hid that.
             double retainedSpan = LiveHistorySpanSeconds();
+            double followWidth = !double.IsNaN(_liveViewWidthSeconds) && _liveViewWidthSeconds > 0
+                ? _liveViewWidthSeconds : _rollingWindowSeconds;
+            double windowCap = followWidth > 0.0 ? Math.Max(0.0, retainedSpan - followWidth) : retainedSpan;
             if (lag > retainedSpan)
             {
-                // R282ae's offset cap, kept: the page can never sit
-                // further back than the mirror still holds, or the render
-                // finds nothing while the axis keeps advancing. R655 adds
-                // the admission — the anchor the user chose is GONE, and
-                // the badge stops claiming otherwise.
-                lag = retainedSpan;
+                // Park the window's LEFT edge at oldest (lag = retainedSpan - followWidth)
+                // instead of its RIGHT edge at oldest (which left the screen empty
+                // except 0-2 samples at the right border).
+                lag = windowCap;
                 _pageAnchorClamped = true;
                 _pageAnchorRightSeconds = latestNow + sampleSeconds - lag;
+            }
+            else if (lag > windowCap)
+            {
+                lag = windowCap;
+                _pageAnchorClamped = true;
+                _pageAnchorRightSeconds = latestNow + sampleSeconds - lag;
+            }
+            if (lag <= sampleSeconds)
+            {
+                ReleasePageAnchor();
+                return;
             }
             _liveViewOffsetSeconds = lag;
         }
@@ -6943,6 +6974,15 @@ namespace Enf.OcsFFT.App.Views
             _lastPinnedWidth = double.NaN;
             _lastFrameRight = double.NaN;
             _lastPinTimestamp = 0;
+            _axisLagMinMs = double.MaxValue;   // clear UI census accumulators so Run #2 t=1s never inherits Run #1's tail
+            _axisLagMaxMs = double.MinValue;
+            _axisLagSamples = 0;
+            _viewPinCount = 0;
+            _seriesRewriteCount = 0;
+            _persistPaintedCount = 0;
+            _xyCensusWindow = 0;
+            _xyCensusGuard = 0;
+            _xyCensusN = 0;
             _sdivLogIndex = _sdivIndex;   // R282aj: the run adopts the rung (the first mid-run change logs)
             _maskPolicy.Reset();   // R186: a new run restarts the mask episode bookkeeping
             UpdateMaskRunStats();  // R194: the run statistics start over with the run
@@ -11766,7 +11806,7 @@ namespace Enf.OcsFFT.App.Views
                                     _planarDirectXyCount = 0;
                                     _planarDirectRequested = directRequested;
                                     _planarDirectActive = _planarDirectXyActive = false;
-                                    _planarDirectReportedActive = _planarDirectReportedFallback = false;
+                                    _planarDirectReportedActive = _planarDirectReportedFallback = _planarDirectDirtyAfterRearm = false;
                                     _planarDirectBlockReason = null;
                                     _planarDirectLastVisibleMask = 0;
                                     _planarDirectSettings = directSettings;
@@ -11855,6 +11895,7 @@ namespace Enf.OcsFFT.App.Views
                                             _runPlanarStftTap = null;
                                             ScopeTapHub.ClearPlanarStftTap();
                                             _planarDirectRequested = _planarDirectActive = _planarDirectXyActive = false;
+                                            _planarDirectDirtyAfterRearm = false;
                                             _planarDirectBlockReason = null;
                                             _planarDirectSettings = null; _planarDirectLines = null; _planarDirectBuilder = null;
                                             _planarDirectVdiv = null; _planarDirectPosition = null;
@@ -12508,6 +12549,7 @@ namespace Enf.OcsFFT.App.Views
             _runPlanarLive = false;
             _runDrainSlim = false;
             _planarDirectRequested = _planarDirectActive = _planarDirectXyActive = false;
+            _planarDirectDirtyAfterRearm = false;
             _planarDirectBlockReason = null;
             _planarDirectSettings = null; _planarDirectLines = null; _planarDirectBuilder = null;
             _planarDirectVdiv = null; _planarDirectPosition = null;
@@ -13721,6 +13763,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void UpdateSlimCompatibilityGatingUi()
         {
+            TryRearmDirectPlanarDisplay();
             long runId = ScopeTapHub.Current.RunId;
             ScopeTapHub.SetPlanarFftEligible(runId, IsPlanarFftEligibleNow());
             ScopeTapHub.SetPlanarStftEligible(runId, IsPlanarStftEligibleNow());
@@ -16918,6 +16961,100 @@ namespace Enf.OcsFFT.App.Views
             return false;
         }
 
+        private bool TryRearmDirectPlanarDisplay()
+        {
+            var session = _runPlanarShadow;
+            if (!_running || !_planarDirectRequested || !_runPlanarLive || session == null
+                || _runDevice == null || !session.IsForDevice(_runDevice)
+                || _triggerMode || _acquireMode != AcquireMode.Sample
+                || _decimFactor != 1 || _runXferFamily != Enf.OcsFFT.Core.Signals.WireFamily.Raw
+                || _sincFactor > 1 || _mathFormula != null || !(_activeSampleRate > 0)
+                || session.RejectedFrames != 0 || session.CompatibilityRejectedFrames != 0
+                || session.FaultCount != 0 || ScopeChart.StreamBackwardChunkDrops() != 0
+                || _sources == null || _chanCfg == null || _vdiv == null || _position == null)
+                return false;
+            int planeCount = session.PlaneCount;
+            if (planeCount <= 0) return false;
+
+            var curSettings = _planarDirectSettings;
+            var curLines = _planarDirectLines;
+            var curVdiv = _planarDirectVdiv;
+            var curPosition = _planarDirectPosition;
+            if (curSettings != null && curLines != null && curVdiv != null && curPosition != null
+                && _planarDirectBuilder != null && object.ReferenceEquals(_planarDirectBuilder.Store, session.Store)
+                && _planarDirectComposedMaps != null && _planarDirectComposedMaps.Length >= planeCount
+                && curLines.Length == planeCount && curSettings.Length == planeCount
+                && curVdiv.Length == planeCount && curPosition.Length == planeCount)
+            {
+                bool allFresh = true;
+                for (int p = 0; p < planeCount; p++)
+                {
+                    int ch = curLines[p];
+                    if (session.GetScopeChannelForPlane(p) != ch || ch < 0 || ch >= _chanCfg.Length
+                        || ch >= _vdiv.Length || ch >= _position.Length || _chanCfg[ch] == null
+                        || curVdiv[p] != VdivOf(ch) || curPosition[p] != PositionOf(ch)
+                        || !_chanCfg[ch].IsUnchangedDisplaySettings(curSettings[p]))
+                    { allFresh = false; break; }
+                }
+                if (allFresh) return false;
+            }
+
+            var newLines = new int[planeCount];
+            var newSettings = new long[planeCount];
+            var newVdiv = new double[planeCount];
+            var newPosition = new double[planeCount];
+            int visibleMask = 0;
+            for (int p = 0; p < planeCount; p++)
+            {
+                int ch = session.GetScopeChannelForPlane(p);
+                if (ch < 0 || ch >= _chanCfg.Length || ch >= _sources.Length
+                    || ch >= _vdiv.Length || ch >= _position.Length
+                    || _chanCfg[ch] == null || _sources[ch] == null)
+                    return false;
+                var stage = _sources[ch] as PumpedSampleSource;
+                var tap = _sources[ch] as DeviceStreamSource;
+                if ((stage == null || !stage.IsFromDevice(_runDevice))
+                    && (tap == null || !tap.IsFromDevice(_runDevice)))
+                    return false;
+                if (!_chanCfg[ch].TryCaptureDisplaySettings(out newSettings[p]))
+                    return false;
+                double vd = VdivOf(ch);
+                double pos = PositionOf(ch);
+                if (!(vd > 0) || double.IsInfinity(vd) || double.IsNaN(pos) || double.IsInfinity(pos))
+                    return false;
+                newLines[p] = ch;
+                newVdiv[p] = vd;
+                newPosition[p] = pos;
+                if (_chanVisible != null && ch < _chanVisible.Length && !_chanVisible[ch]) continue;
+                if (ch >= Enf.OcsFFT.App.Controls.NativeScopeChart.LineCount
+                    || XPosSeconds(ch) != 0 || _chanSkew == null || ch >= _chanSkew.Length || _chanSkew[ch] != 0)
+                    return false;
+                visibleMask |= 1 << ch;
+            }
+            for (int ch = 0; ch < _sources.Length; ch++)
+            {
+                if (_sources[ch] == null || (_chanVisible != null && ch < _chanVisible.Length && !_chanVisible[ch])) continue;
+                if (ch >= Enf.OcsFFT.App.Controls.NativeScopeChart.LineCount || (visibleMask & (1 << ch)) == 0)
+                    return false;
+            }
+            if (visibleMask == 0) return false;
+
+            bool recoveredFromFallback = curSettings == null && _planarDirectReportedFallback && !_planarDirectActive;
+            if (_planarDirectBuilder == null || !object.ReferenceEquals(_planarDirectBuilder.Store, session.Store))
+                _planarDirectBuilder = new Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder(session.Store, 2048, 2048);
+            if (_planarDirectComposedMaps == null || _planarDirectComposedMaps.Length < planeCount)
+                _planarDirectComposedMaps = new Enf.OcsFFT.Core.Acquisition.ChannelLinearMap[planeCount];
+            _planarDirectLines = newLines;
+            _planarDirectVdiv = newVdiv;
+            _planarDirectPosition = newPosition;
+            _planarDirectSettings = newSettings;
+            _planarDirectBlockReason = null;
+            _planarDirectDirtyAfterRearm = true;
+            if (recoveredFromFallback)
+                Log.Info("Direct planar chart re-armed (mode/settings eligible again).");
+            return true;
+        }
+
         private void RenderRollingLiveView(bool seriesRewrite)
         {
             if (IsChartRenderMuted) return;
@@ -17109,7 +17246,14 @@ namespace Enf.OcsFFT.App.Views
             bool rewriteDue = newPull && (_lastSpanRewriteTimestamp == 0
                 || (rewriteNow - _lastSpanRewriteTimestamp) / (double)System.Diagnostics.Stopwatch.Frequency
                     >= rewriteQuantum);
-            bool directNeedsRefresh = DirectPlanarStateNeedsRefresh();
+            if (!rewriteDue && _pageAnchorClamped && newPull && !double.IsNaN(_pageAnchorRightSeconds)
+                && (double.IsNaN(_lastPinnedRight) || Math.Abs(_pageAnchorRightSeconds - _lastPinnedRight) > slideMax * 0.5))
+            {
+                rewriteDue = true;
+            }
+            bool directRearmed = !ChartSinkOff && (TryRearmDirectPlanarDisplay() || _planarDirectDirtyAfterRearm);
+            if (directRearmed) _planarDirectDirtyAfterRearm = false;
+            bool directNeedsRefresh = DirectPlanarStateNeedsRefresh() || directRearmed;
             bool spanRefresh = seriesRewrite || !spanFresh || rewriteDue || directNeedsRefresh;   // this frame rewrites the series
             // R282at-B47 (the rate arm): slow caps the series rewrite at 1x/s —
             // the wire, drain, fold cadence and censuses stay untouched; only
@@ -21912,6 +22056,7 @@ namespace Enf.OcsFFT.App.Views
             double[] px, py;
             int xyCount;
             long xyWindow = Math.Max(2, (long)_displayWindowSamples);
+            if (!isApproximateXy && !ChartSinkOff) TryRearmDirectPlanarDisplay();
             bool directXy = TrySnapshotDirectPlanarXy(xch, ych, xyWindow, budget, out px, out py, out xyCount);
             _planarDirectXyActive = directXy;
             bool drew = directXy;

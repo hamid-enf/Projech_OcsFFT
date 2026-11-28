@@ -41,8 +41,8 @@ was written, and nothing ever says so. That is why the census exists.
 
 ## 3. In-product self-test
 
-- file: `OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs` (48,600 lines)
-- test classes: **170**, entry points (`Run()`): **166**, assertions (`Check(...)`): **3,216**
+- file: `OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs` (48,639 lines)
+- test classes: **170**, entry points (`Run()`): **166**, assertions (`Check(...)`): **3,218**
 
 This is the only gate that runs on the **real build**, with the real
 framework, against golden captures.
@@ -71,7 +71,7 @@ batteries themselves build with `-std=c99 -Wall -Wextra -Werror`.
 
 ## 5. Standalone probe projects
 
-63 C# probe projects live under `tools/`. They are built and run
+64 C# probe projects live under `tools/`. They are built and run
 individually, not by the battery.
 
 ## 6. Python tooling
