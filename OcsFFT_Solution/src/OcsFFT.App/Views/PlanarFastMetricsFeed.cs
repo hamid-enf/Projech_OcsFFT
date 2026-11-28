@@ -8,6 +8,7 @@
 // =====================================================================
 using System;
 using System.Globalization;
+using System.Threading;
 using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Acquisition;
 using Enf.OcsFFT.Core.Signals;
