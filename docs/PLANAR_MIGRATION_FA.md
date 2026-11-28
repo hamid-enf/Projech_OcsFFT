@@ -294,3 +294,21 @@ M6 سه جزء دارد: (الف) deep record خام int8/16؛ (ب) GapLedger س
 - verdict مخصوص مسیر raw در teardown (**بعد از retire شدن session**): `CloseRunPlanarRecorder` — همان لایهٔ exactlyِ Step1 با اوری‌اَکانتِ session (`IngestedSamplesTotal` در برابر `written+dropped`)؛ verdict روی نوار وضعیت + لاگ. ConfigHint اولِ ران هم حالا می‌گوید «Deep recording (planar raw) active…».
 - نگیت: گفته‌ی «planarrow placeholder» دیگر وجود ندارد؛ فایل‌های صفر‌بایتی `PLANAR_*.planarrow` قدیمی روی bench بی‌صاحب‌اند (دستی پاک شوند).
 تست bench لازم: دو ران (پیش‌فرض و `OCSFFT_PLANAR_RECORD=1`) با تیک Deep record — ران پیش‌فرض باید دقیقاً مثل 11-8 (UNVERIFIED ENFDEEP2 + همین نوار وضعیت) باشد؛ ران دوم باید `Deep record (planar raw) — attached` + در Stop `Deep record (planar raw): CONTENT COMPLETE (...)` با `record_accounting_delta=0` نشان دهد + فایل `record-raw-*.enfdeep` در records. تا آن ران، «کد کامل، bench نزده».
+
+## ۱۵) M6-step2 و گواهی خروج — bench ۲۰۲۶-۱۱-۲۸ (لاگ ocsfft-2026-11-9.log، باینری fd96421)
+
+دو ران کامل با همان ماشین/بورد، build R282.682:
+
+**ران A (۱۰:۲۳:۱۴ → خروج ۱۰:۲۳:۵۰)، پیش‌فرض:** deep record همون tap/ENFDEEP2؛ `Direct planar chart active`؛ صفر declined؛ `Deep record — closed: … 49٬820٬928 نمونه، delta=۰، EOS_marker=observed، STOP=confirmed، UNVERIFIED (ENFDEEP2…)` — **رفتار ۱۱-۸ بدون رگرسیون** ✓؛ و **`OcsFFT exited cleanly.` در ۱۰:۲۳:۵۰.۱۷۲** — نخستین‌بار که خط گواهی خروج در لاگ دیده شد ✓.
+
+**ران B (۱۰:۲۴:۲۲ → خروج ۱۰:۲۴:۴۰)، `OCSFFT_PLANAR_RECORD=1` + تیک Deep record:**
+
+- `Deep record (planar raw) — attached before START: record-raw-20261128-102422-….enfdeep` ✓
+- `Deep record — planar raw active; the tap ENFDEEP2 (f64) record is skipped for this run.` ✓
+- direct planar active؛ صفر declined؛ frames=۴۴٬۸۸۳؛ index-estimated=False؛ rejected=۰
+- `Deep record (planar raw) — closed: … 31٬969٬533 نمونه · channel-seconds 31.97 · planar_ingested=31٬969٬533 · record_accounting_delta=۰ · session_index_estimated=False · session_faults=۰ · recorder_rejected_chunks=۰ · recorder_unindexed_chunks=۰ · EOS_marker=observed · STOP=confirmed · **CONTENT COMPLETE (raw planar path; END_OF_SESSION marker observed)**` ✓
+- `OcsFFT exited cleanly.` در ۱۰:۲۴:۴۰.۰۹۰ ✓
+
+سلامت هر دو ران: drop=۰، ovf=۰، lag=۰٫۰s، gen2=۰/s (یک‌بار ۱/s)، fps≈۴۲–۵۵، mem صعودیِ همان الگوی زودگذر (ران B: ۲۴۷→۳۴۲MB در ۱۰ ثانیه). دو freeze بزرگ: ۱۵۴۶ms (ران A میانی) و ۳۰۶۲ms (ران B میانی، ~۴٫۶ ثانیه بعد START) — از کلاس «UI freeze» همیشگی؛ تصادفی/دورهای bench ثبت شود، نه نشانِ خطای جدید.
+
+**جمع‌بندی M6 پس از این ران:** گیت ۲-شقهٔ (raw planar record) **verified روی bench**؛ گواهی خروج **closed**؛ verdictهای هر دو مسیر (ENFDEEP2 و raw planar) روی نوار وضعیت + لاگ تأیید شدند؛ integrity equality برای مسیر raw = ingest برابر written+dropped، delta=۰. **باقیدهست:** UI freezeها (میانی/stop، علت اثبات‌نشده)؛ GapLedger سراسری در UI (Equality برای رکوردکار هست؛ per-level pyramid completeness در UI نیست)؛ XY؛ M5 gate (soak ۱ساعته) همچنان باز؛ فایل‌های صفر‌بایتی `PLANAR_*.planarrow` قدیمی همچنان روی دیسک bench (پاک شوند).
