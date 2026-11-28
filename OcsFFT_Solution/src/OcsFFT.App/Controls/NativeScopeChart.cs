@@ -501,7 +501,7 @@ namespace Enf.OcsFFT.App.Controls
         private readonly FormattedText[] _cachedYTickTexts = new FormattedText[5];
         private double _cachedYTickMin = double.NaN;
         private double _cachedYTickMax = double.NaN;
-        private TickStyle _cachedYTickStyle;
+        private Enf.OcsFFT.Charting.Views.AxisTickStyle _cachedYTickStyle;
         private double _cachedAxisDpi = double.NaN;
         private string _cachedXTitleStr;
         private FormattedText _cachedXTitleText;
