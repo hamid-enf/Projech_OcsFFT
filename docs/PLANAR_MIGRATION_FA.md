@@ -341,3 +341,10 @@ M6 سه جزء دارد: (الف) deep record خام int8/16؛ (ب) GapLedger س
 **H. No-op در این راند:** تغییر پیش‌فرض ChartSinkSlow رد شد (تصمیم رفتاری بدون bench نداریم) — کافی است bench یک ران با آن روشن اجرا کند تا اثرش روی freezeها سنجیده شود.
 
 **وضعیت bench مورد انتظار (ران بعدی بعد از pull):** (۱) ران پیش‌فرض: همان 11-9 + `path_gap_samples=0` در هر دو/یک خط close؛ (۲) ران `OCSFFT_PLANAR_RECORD=1`: همان 11-9 ران B + `path_gap_samples=0`؛ (۳) ران XY (AC، ۱۰۰kHz): وضعیت `DIRECT PLANAR X-Y` دیده شود و منحنی روی چارت مثل mirror (به‌صورت approxِ baseline) باشد؛ (۴) همهٔ ران‌ها همچنان `OcsFFT exited cleanly.` بدهند.
+
+## ۱۸) bench ۲۰۲۶-۱۱-۱۰ (لاگ ocsfft-2026-11-10.log، باینری 9953e43) — فقط یک ران ۳ch×۱MHz raw-planar، ~۲۴ثانیه
+
+- **M6-step3a تأیید شد برای مسیر raw**: خط close با `path_gap_samples=0`؛ CONTENT COMPLETE دوباره؛ ۷۱٬۶۴۵٬۲۲۰ نمونه؛ delta=۰؛ EOS observed؛ `OcsFFT exited cleanly.` دوباره ✓.
+- سلامت: drop=۰، ovf=۰، lag=۰٫۰s، gen2=۰/s (۲۱ از ۲۲ census)، fps≈۴۳–۵۹؛ یک freeze ۲۴۸ms کنار Stop؛ freezeهای میانیِ بزرگ **دیده نشدند** — ولی یک ران، هیچی اثبات نمی‌کند.
+- **mem در این ران با دامنهٔ طولانی‌تر، صاف نشد**: از ~۲۵۴MB تا ~۴۶۷MB در ~۲۳ ثانیه (~۹ MB/s). gen2=۰ است ولی این شیب در خودِ رانِ کوتاه هم صاف نمی‌شود؛ برای gate (soak ۱ساعته) حیاتی ثبت شود — نمی‌توان طولانی‌مدت را با این لاگ داوری کرد.
+- **آنچه این لاگ تأیید نمی‌کند**: خط بستن **مسیر tap** (`record_accounting_delta=… path_gap_samples=…`) — در این ران tap رکوردکار بسته نشد؛ کدش یکی است ولی عملاً اجرا نشد؛ ران پیش‌فرض بعدی لازم است. و **XY** (کد فقط compile-checked). و مسیر پیش‌فرض با `path_gap_samples=0`.
