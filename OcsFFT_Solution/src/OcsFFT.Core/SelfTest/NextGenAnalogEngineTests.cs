@@ -2789,7 +2789,49 @@ namespace Enf.OcsFFT.Core
                 && tap2.CompatibilityPauseSkippedSamples == 512;
             tap2.Dispose(); session2.Dispose();
 
-            SelfTestHost.Check(ok1 && ok2,
+            // Case 3: pause starting from sample 0 (before any compatibility frame was ever published)
+            // still tracks pause start index and separates intentional pause skip from a real wire gap
+            var dev3 = new FrameTestDevice();
+            var session3 = new PlanarLiveSession(dev3, SampleCodeFormat.Int16, new int[] { 0, 1 }, 65536, null);
+            long resumeCheckedGap = -1;
+            long expected3 = 0;
+            session3.CalibratedDataAvailable += delegate(object s, DeviceDataEventArgs e)
+            {
+                if (e == null || e.Frame == null || e.Frame.Channels.Count == 0) return;
+                long g0 = e.Frame.FirstSampleIndex;
+                int n = e.Frame.Channels[0].Analog.Length;
+                if (g0 > expected3)
+                    resumeCheckedGap = (g0 - expected3) - session3.CompatibilityIntentionalSkipForResume(expected3, g0);
+                expected3 = g0 + n;
+            };
+            session3.SetCompatibilityBridgePaused(true);
+            dev3.Emit(new PlanarFrameGroup
+            {
+                FirstSampleIndex = 0, SampleCount = 256, SampleRateHz = 100000.0,
+                Format = SampleCodeFormat.Int16, ChannelIds = new string[] { "CH1", "CH2" },
+                Int16Planes = new short[][] { new short[256], new short[256] }
+            });
+            // Real 88-sample wire gap [256..344) while still paused from t=0
+            dev3.Emit(new PlanarFrameGroup
+            {
+                FirstSampleIndex = 344, SampleCount = 256, SampleRateHz = 100000.0,
+                Format = SampleCodeFormat.Int16, ChannelIds = new string[] { "CH1", "CH2" },
+                Int16Planes = new short[][] { new short[256], new short[256] }
+            });
+            session3.SetCompatibilityBridgePaused(false);
+            dev3.Emit(new PlanarFrameGroup
+            {
+                FirstSampleIndex = 600, SampleCount = 128, SampleRateHz = 100000.0,
+                Format = SampleCodeFormat.Int16, ChannelIds = new string[] { "CH1", "CH2" },
+                Int16Planes = new short[][] { new short[128], new short[128] }
+            });
+            long skF3, skS3, skStart3, skEnd3;
+            session3.GetCompatibilitySkipStats(out skF3, out skS3, out skStart3, out skEnd3);
+            bool ok3 = resumeCheckedGap == 88
+                && skF3 == 2 && skS3 == 512 && skStart3 == 0 && skEnd3 == 600;
+            session3.Dispose();
+
+            SelfTestHost.Check(ok1 && ok2 && ok3,
                 "M2 compatibility pause/resume keeps DeviceStreamSource gap accounting exact (0 false gaps on clean resume; exact missing count when a real wire gap occurred during pause)");
         }
 

@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (127 files, 148,085 lines)
+### OcsFFT.App (127 files, 148,090 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -54,7 +54,7 @@ here it is not tracked by git.
 | OcsFFT.App/Robotics/RoboticsMesh3DBuilder.cs | 394 | RoboticsMesh3DBuilder |
 | OcsFFT.App/Robotics/WpfRobotRenderers.cs | 469 | CanvasRobot2DRenderer, Viewport3DRobotRenderer |
 | OcsFFT.App/SciChartRuntimeLicense.cs | 176 | SciChartRuntimeLicense |
-| OcsFFT.App/SelfTest/NativeChartingTests.cs | 3,613 | NativeChartingTests |
+| OcsFFT.App/SelfTest/NativeChartingTests.cs | 3,618 | NativeChartingTests |
 | OcsFFT.App/Services/BoardSession.cs | 521 | BoardSession |
 | OcsFFT.App/Services/DspLabBridge.cs | 122 | DspLabBridge, DspLabStimulusPayload, FftWaveHandoffPayload |
 | OcsFFT.App/Services/FirewallGate.cs | 252 | FirewallGate |
@@ -218,7 +218,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (659 files, 275,657 lines)
+### OcsFFT.Core (659 files, 275,714 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -230,7 +230,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Acquisition/PlanarConditioningTracker.cs | 346 | PlanarConditioningTracker |
 | OcsFFT.Core/Acquisition/PlanarDisplayFrameBuilder.cs | 241 | FrameMode, PlanarDisplayFrameBuilder |
 | OcsFFT.Core/Acquisition/PlanarFftTap.cs | 243 | PlanarFftSnapshotInfo, PlanarFftTap |
-| OcsFFT.Core/Acquisition/PlanarLiveSession.cs | 553 | PlanarLiveSession |
+| OcsFFT.Core/Acquisition/PlanarLiveSession.cs | 568 | PlanarLiveSession |
 | OcsFFT.Core/Acquisition/PlanarStftTap.cs | 329 | PlanarStftHeadInfo, PlanarStftReadResult, PlanarStftTap |
 | OcsFFT.Core/Acquisition/PlanarWindowMeasurements.cs | 654 | PlanarMeasurementSnapshot, PlanarWindowMeasurements |
 | OcsFFT.Core/Acquisition/SimdEnvelopePyramid.cs | 956 | PyramidAggregate, SimdEnvelopePyramid |
@@ -587,7 +587,7 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/MsoSidebandIntegrityTests.cs | 69 | MsoSidebandIntegrityTests |
 | OcsFFT.Core/SelfTest/MsoTapIntegrityTests.cs | 95 | MsoTapIntegrityTests |
 | OcsFFT.Core/SelfTest/MsoTimebaseIntegrityTests.cs | 384 | MsoTimebaseIntegrityTests |
-| OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs | 3,093 | NextGenAnalogEngineTests |
+| OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs | 3,135 | NextGenAnalogEngineTests |
 | OcsFFT.Core/SelfTest/NoiseFilterBatteryTests.cs | 152 | NoiseFilterBatteryTests |
 | OcsFFT.Core/SelfTest/NumericGuardContractTests.cs | 83 | NumericGuardContractTests |
 | OcsFFT.Core/SelfTest/PartsVaultTests.cs | 125 | PartsVaultTests |

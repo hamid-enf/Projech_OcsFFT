@@ -47,6 +47,7 @@ namespace Enf.OcsFFT.Core.Acquisition
         private long _lastCompatibilitySkipStartG = -1;
         private long _lastCompatibilitySkipEndG = -1;
         private bool _compatHasPendingPause;
+        private long _compatPendingPauseStartG = -1;
         private long _compatPendingPauseDeliveredSamples;
         private long _compatActiveResumeFromG = -1;
         private long _compatActiveResumeToG = -1;
@@ -403,7 +404,13 @@ namespace Enf.OcsFFT.Core.Acquisition
             {
                 Interlocked.Increment(ref _compatibilitySkippedFrames);
                 Interlocked.Add(ref _compatibilitySkippedSamples, grp.SampleCount);
-                _compatHasPendingPause = true;
+                if (!_compatHasPendingPause)
+                {
+                    _compatPendingPauseStartG = _lastCompatibilityPublishedEndG >= 0
+                        ? _lastCompatibilityPublishedEndG
+                        : grp.FirstSampleIndex;
+                    _compatHasPendingPause = true;
+                }
                 _compatPendingPauseDeliveredSamples += grp.SampleCount;
                 return;
             }
@@ -426,12 +433,17 @@ namespace Enf.OcsFFT.Core.Acquisition
                 Interlocked.Increment(ref _compatibilityRejectedFrames);
                 return;
             }
+            long pauseResumeStartG = -1;
             if (_compatHasPendingPause)
             {
-                Volatile.Write(ref _compatActiveResumeFromG, _lastCompatibilityPublishedEndG);
+                pauseResumeStartG = _compatPendingPauseStartG >= 0
+                    ? _compatPendingPauseStartG
+                    : _lastCompatibilityPublishedEndG;
+                Volatile.Write(ref _compatActiveResumeFromG, pauseResumeStartG);
                 Volatile.Write(ref _compatActiveResumeToG, grp.FirstSampleIndex);
                 Volatile.Write(ref _compatActiveResumeDeliveredSamples, _compatPendingPauseDeliveredSamples);
                 _compatHasPendingPause = false;
+                _compatPendingPauseStartG = -1;
                 _compatPendingPauseDeliveredSamples = 0;
             }
             else
@@ -440,9 +452,12 @@ namespace Enf.OcsFFT.Core.Acquisition
                 Volatile.Write(ref _compatActiveResumeToG, -1);
                 Volatile.Write(ref _compatActiveResumeDeliveredSamples, 0);
             }
-            if (_lastCompatibilityPublishedEndG >= 0 && grp.FirstSampleIndex > _lastCompatibilityPublishedEndG)
+            long skipStartG = _lastCompatibilityPublishedEndG >= 0
+                ? _lastCompatibilityPublishedEndG
+                : pauseResumeStartG;
+            if (skipStartG >= 0 && grp.FirstSampleIndex > skipStartG)
             {
-                _lastCompatibilitySkipStartG = _lastCompatibilityPublishedEndG;
+                _lastCompatibilitySkipStartG = skipStartG;
                 _lastCompatibilitySkipEndG = grp.FirstSampleIndex;
             }
             _lastCompatibilityPublishedEndG = grp.FirstSampleIndex + grp.SampleCount;

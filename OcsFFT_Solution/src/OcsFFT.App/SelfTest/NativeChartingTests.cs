@@ -3577,6 +3577,7 @@ namespace Enf.OcsFFT.App
                         double clampedRight = lSec - windowCap + 0.5 * dt;
                         double clampedLeft = clampedRight - followWidth;
                         bool builtClamped = builder.TryBuild(clampedLeft, clampedRight, maps) && builder.Count >= 870;
+                        int clampedCount = builder.Count;
                         bool appliedClamped = builtClamped && chart.TryApplyDirectPlanarStandaloneFrame(
                             builder, new[] { 0, 1 }, new[] { 1000.0, 1000.0 }, new[] { 0.0, 0.0 },
                             0x3, clampedLeft, clampedRight, lSec, fSec, Math.Max(dt, retainedSpan));
@@ -3585,17 +3586,21 @@ namespace Enf.OcsFFT.App
                         double oldLeft = oldRight - followWidth;
                         bool oldBuildTinyOrEmpty = builder.TryBuild(oldLeft, oldRight, maps) && builder.Count <= 2;
 
+                        long skFrames, skSamples, skG0, skG1;
+                        session.GetCompatibilitySkipStats(out skFrames, out skSamples, out skG0, out skG1);
                         ok = anchorClampedToFullWindow && gotBounds && builtClamped && appliedClamped
                             && oldBuildTinyOrEmpty
                             && compatDelivered == 4096 && compatResumedGap == 0
-                            && session.CompatibilitySkippedSamples == 4096;
+                            && session.CompatibilitySkippedSamples == 4096
+                            && skFrames == 2 && skSamples == 4096 && skG0 == 4096 && skG1 == 6144;
                         if (!ok)
                         {
                             detail = "anchor=" + anchorClampedToFullWindow + " bounds=" + gotBounds
-                                + " built=" + builtClamped + " count=" + builder.Count
+                                + " built=" + builtClamped + " count=" + clampedCount
                                 + " applied=" + appliedClamped + " oldTiny=" + oldBuildTinyOrEmpty
                                 + " delivered=" + compatDelivered + " gap=" + compatResumedGap
-                                + " skipped=" + session.CompatibilitySkippedSamples;
+                                + " skipped=" + session.CompatibilitySkippedSamples
+                                + " skG0=" + skG0 + " skG1=" + skG1;
                         }
                     }
                 }
