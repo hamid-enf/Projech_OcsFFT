@@ -233,3 +233,16 @@
 2. gate رسمی M5 (۱ ساعت بدون رشد heap؛ gen2=۰؛ تأخیر نمایش ≤۲۰۰ ms) **هنوز اجرا نشده** — این یک flip پیش‌فرض است، نه عبور گیت. برای اعتماد کامل: ۱ ساعت soak روی bench با `mem=` در census (~۱ هر ثانیه) و مقایسه با قبل؛ سپس تصمیم نگه‌داشتن پیش‌فرض.
 3. اگر در HUD/suffix نوسان seen DIRECT/fallback بود («افت اوج» بین فریم‌ها)، علت‌های ممکن: فرانت‌اند دست‌خورده بین فریم‌ها، یا eviction retention؛ هر کدام در لاگ با Warn خودش را معرفی می‌کند.
 4. فرم RAW با 8-bit: format Int16 با normalize — eligibility دارد ✓؛ ولی Sum→Float64 هم eligibility دارد.
+
+### ۱۱٫۱) یافتهٔ bench (لاگ ۲۰۲۶-۱۱-۶) + ابزار تشخیصی جدید
+
+ران bench با بیلد M5 (R282.682) بدون خطا اجرا شد و تمیز exit کرد (`OcsFFT exited cleanly` 09:28:12)؛ `Direct planar chart armed` و `FastMetrics feed attached` و census (fps 44–61، pull≈2.9–3.3 MS/s/ch، gen2=۰) همگی سالم بودند. **اما مسیر direct هرگز فعال نشد** — هیچ خط `Direct planar chart active` در لاگ نیست. ریشه‌ها:
+1. فرانت‌اند این ران `AC · 1X` بود؛ `TryCapturePassthroughSettings` فقط `DC`+invert/scale/offset/probe پیش‌فرض را قبول می‌کند، پس `_planarDirectBuilder` از همان START ساخته نشد.
+2. گارد `OverflowDroppedSamples != 0` روی tapها تجمعی است و این bench در کل ران ۳۰۰٬۸۰۵ نمونه overflow-drop داشت؛ حتی با DC هم همین guard جلوی فعال‌سازی را می‌گرفت (همان الگوی همهٔ لاگ‌های 11-2…11-6).
+
+ابزار جدید (فقط تشخیصی؛ رندر دست‌نخورده): هر بار که direct frame رد شود، دلیلش در `_planarDirectBlockReason` نگه‌داشته می‌شود، حداکثر هر ۵ ثانیه یک خط `Direct planar chart declined: <reason>` در لاگ می‌افتد، و suffix نوار وضعیت در fallback دلیل را نشان می‌دهد (`DIRECT PLANAR CHART: mirror fallback (front-end not passthrough/changed)`). صفحهٔ X-Y از همین helper استفاده نمی‌کند و بی‌تغییر است.
+
+تصمیمات باز (نیازمند ENF):
+1. eligibility به AC/invert/probe/scale/offset از طریق `PlanarConditioningTracker`+`ComposeScopeFrontEnd` گسترش یابد (affine، با baseline تقریبی AC و بدون BW-limit — یعنی BW-limit همیشه mirror) یا eligibility DC-only بماند.
+2. گارد overflow-drop تجمعی بماند یا به صورت per-window (delta) محاسبه شود.
+۳. اجرا و عبور gate رسمی M5 (۱ ساعت soak) هنوز معلق است؛ تا آن زمان M5 «پیش‌فرض flip شده اما verified نیست» می‌ماند.

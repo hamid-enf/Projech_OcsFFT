@@ -346,6 +346,8 @@ namespace Enf.OcsFFT.App.Views
         private int[] _planarDirectLines;
         private double[] _planarDirectVdiv, _planarDirectPosition;
         private Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder _planarDirectBuilder;
+        private string _planarDirectBlockReason;
+        private long _planarDirectBlockLogTicks;
         private bool _autoPausedByMaxPerf;
         // R255-b (the stop-path freeze law): the CURRENT run's device
         // teardown task — device.Stop (a wire roundtrip with retries), the
@@ -15814,6 +15816,23 @@ namespace Enf.OcsFFT.App.Views
             return chunk;
         }
 
+        /// <summary>M5: record why the direct planar pass refused this frame.
+        /// The rolling renderer runs many times per second; only one decline line
+        /// per 5 s is logged and the latest reason is kept for the window suffix
+        /// (all allocation-free interned literals). Rendering is unaffected.
+        /// </summary>
+        private bool NotePlanarDirectBlock(string reason)
+        {
+            _planarDirectBlockReason = reason;
+            long now = System.Diagnostics.Stopwatch.GetTimestamp();
+            if (now - _planarDirectBlockLogTicks >= 5L * System.Diagnostics.Stopwatch.Frequency)
+            {
+                _planarDirectBlockLogTicks = now;
+                Log.Warn("Direct planar chart declined: " + reason);
+            }
+            return false;
+        }
+
         /// <summary>R282ah (the time-driven window — his «سیگنال بریده
         /// بریده میشه ... زمانی که سینگلش کنم یا استاپش بکنم به هم
         /// پیوسته»): the live rolling window repositioned EVERY RENDER
@@ -15885,63 +15904,63 @@ namespace Enf.OcsFFT.App.Views
                 || _sincFactor > 1 || _mathFormula != null || !(_activeSampleRate > 0)
                 || session.RejectedFrames != 0 || session.CompatibilityRejectedFrames != 0 || session.FaultCount != 0
                 || ScopeChart.StreamBackwardChunkDrops() != 0)
-                return false;
+                return NotePlanarDirectBlock("run not eligible (mode/decim/source/session)");
             var taps = _runDeviceTapsFrozen;
             var stages = _runPumpStagesFrozen;
             for (int i = 0; taps != null && i < taps.Length; i++)
                 if (taps[i] != null && (taps[i].OverflowDroppedSamples != 0 || taps[i].InvalidIndexFrames != 0
-                    || taps[i].DuplicatesSkipped != 0)) return false;
+                    || taps[i].DuplicatesSkipped != 0)) return NotePlanarDirectBlock("tap integrity (cumulative drops/invalid)");
             for (int i = 0; stages != null && i < stages.Length; i++)
                 if (stages[i] != null && (stages[i].OverflowDroppedSamples != 0
-                    || stages[i].LiveWindowDropped != 0 || stages[i].PumpFaulted)) return false;
+                    || stages[i].LiveWindowDropped != 0 || stages[i].PumpFaulted)) return NotePlanarDirectBlock("pump stage loss (cumulative drops/fault)");
             int visibleMask = 0;
             for (int p = 0; p < lines.Length; p++)
             {
                 int ch = lines[p];
-                if (session.GetScopeChannelForPlane(p) != ch) return false;
+                if (session.GetScopeChannelForPlane(p) != ch) return NotePlanarDirectBlock("plane/channel mapping changed");
                 if (_vdiv == null || _position == null || ch < 0 || ch >= _vdiv.Length || ch >= _position.Length
-                    || vdiv[p] != VdivOf(ch) || position[p] != PositionOf(ch)) return false;
+                    || vdiv[p] != VdivOf(ch) || position[p] != PositionOf(ch)) return NotePlanarDirectBlock("V/div or position moved");
                 if (_chanCfg == null || ch < 0 || ch >= _chanCfg.Length || _chanCfg[ch] == null
                     || !_chanCfg[ch].IsUnchangedPassthroughSettings(settings[p]))
-                { _planarDirectSettings = null; return false; }
-                if (_sources == null || ch >= _sources.Length || _sources[ch] == null) return false;
+                { _planarDirectSettings = null; return NotePlanarDirectBlock("front-end not passthrough/changed"); }
+                if (_sources == null || ch >= _sources.Length || _sources[ch] == null) return NotePlanarDirectBlock("channel source missing");
                 var stage = _sources[ch] as PumpedSampleSource;
                 var tap = _sources[ch] as DeviceStreamSource;
                 if ((stage == null || !stage.IsFromDevice(_runDevice))
-                    && (tap == null || !tap.IsFromDevice(_runDevice))) return false;
+                    && (tap == null || !tap.IsFromDevice(_runDevice))) return NotePlanarDirectBlock("channel not from this device");
                 if (_chanVisible != null && ch < _chanVisible.Length && !_chanVisible[ch]) continue;
-                if (XPosSeconds(ch) != 0 || _chanSkew == null || ch >= _chanSkew.Length || _chanSkew[ch] != 0) return false;
+                if (XPosSeconds(ch) != 0 || _chanSkew == null || ch >= _chanSkew.Length || _chanSkew[ch] != 0) return NotePlanarDirectBlock("X position or skew non-zero");
                 visibleMask |= 1 << ch;
             }
             // Do not replace other sources with unrelated planar channels.
             for (int ch = 0; _sources != null && ch < _sources.Length; ch++)
             {
                 if (_sources[ch] == null || (_chanVisible != null && ch < _chanVisible.Length && !_chanVisible[ch])) continue;
-                if (ch >= Enf.OcsFFT.App.Controls.NativeScopeChart.LineCount || (visibleMask & (1 << ch)) == 0) return false;
+                if (ch >= Enf.OcsFFT.App.Controls.NativeScopeChart.LineCount || (visibleMask & (1 << ch)) == 0) return NotePlanarDirectBlock("enabled line has no planar plane");
             }
             long end; double last, previous;
-            if (!ScopeChart.TryGetDirectPlanarPass(visibleMask, out end, out last, out previous)) return false;
+            if (!ScopeChart.TryGetDirectPlanarPass(visibleMask, out end, out last, out previous)) return NotePlanarDirectBlock("chart refused direct pass");
             double right = last - _liveViewOffsetSeconds + 0.5 / _activeSampleRate;
             double left = right - spanWidth;
             try
             {
                 if (!builder.TryBuild(left, right) || builder.Count == 0 || builder.BeforeRetainedRange
-                    || builder.AfterPublishedRange || builder.EndIndexExclusive > end) return false;
+                    || builder.AfterPublishedRange || builder.EndIndexExclusive > end) return NotePlanarDirectBlock("planar build refused (retention/range)");
                 var snapshot = builder.Snapshot;
                 if (snapshot.TimeAxis == null || snapshot.TimeAxis.Count != 1
                     || snapshot.SampleRateHz != _activeSampleRate || end > snapshot.PublishedG || end - 2 < snapshot.FirstValidG)
-                    return false;
+                    return NotePlanarDirectBlock("planar snapshot unusable (axis/rate/range)");
                 double tolerance = 0.125 / _activeSampleRate;
                 double planarLast = snapshot.TimeAxis.SecondsAt(end - 1);
                 double planarPrevious = snapshot.TimeAxis.SecondsAt(end - 2);
                 if (double.IsNaN(planarLast) || double.IsInfinity(planarLast)
                     || double.IsNaN(planarPrevious) || double.IsInfinity(planarPrevious)
-                    || Math.Abs(planarLast - last) > tolerance || Math.Abs(planarPrevious - previous) > tolerance) return false;
+                    || Math.Abs(planarLast - last) > tolerance || Math.Abs(planarPrevious - previous) > tolerance) return NotePlanarDirectBlock("planar epoch mismatch");
                 // A settings edit during the fold must not be published.
                 for (int p = 0; p < lines.Length; p++)
                     if (!_chanCfg[lines[p]].IsUnchangedPassthroughSettings(settings[p]))
-                    { _planarDirectSettings = null; return false; }
-                if (!ScopeChart.TryApplyDirectPlanarFrame(builder, lines, vdiv, position, visibleMask, left, right)) return false;
+                    { _planarDirectSettings = null; return NotePlanarDirectBlock("front-end changed during fold"); }
+                if (!ScopeChart.TryApplyDirectPlanarFrame(builder, lines, vdiv, position, visibleMask, left, right)) return NotePlanarDirectBlock("chart rejected frame");
                 _planarDirectLastVisibleMask = visibleMask;
                 for (int p = 0; p < lines.Length; p++) if ((visibleMask & (1 << lines[p])) != 0) _seriesRewriteCount++;
                 return true;
@@ -19965,7 +19984,7 @@ namespace Enf.OcsFFT.App.Views
             if (_planarDirectRequested)
                 suffix += DisplayMode == 1 && _planarDirectXyActive ? "  |  DIRECT PLANAR X-Y (other consumers use compatibility data)"
                     : DisplayMode == 0 && _planarDirectActive ? "  |  DIRECT PLANAR CHART (cursor may use planar; other consumers use compatibility data)"
-                    : "  |  DIRECT PLANAR CHART: mirror fallback";
+                    : _planarDirectBlockReason != null ? "  |  DIRECT PLANAR CHART: mirror fallback (" + _planarDirectBlockReason + ")" : "  |  DIRECT PLANAR CHART: mirror fallback";
             if (_displayHold)
             {
                 suffix += "  |  HOLD (display frozen, acquisition running)";
