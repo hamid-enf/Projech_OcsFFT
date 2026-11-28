@@ -254,3 +254,14 @@
 2. **گارد تجمعیِ OverflowDroppedSamples روی tap/pump از eligibility direct حذف شد**: آن شمارنده‌ها مربوط به رینگ compatibility هستند که direct اصلاً به آن دست نمی‌زند (منبع direct = planar store، تغذیه از همان رویداد دستگاه ولی مستقل). پشتیبانِ واقعی، چکِ epoch/tolerance (planar در برابر لنگر نمودار تا ۱/۸ نمونه) و گیت‌های سلامت session باقی است. نکتهٔ صادقانانه: حتی "per-window delta" روی این bench جواب نمی‌داد — با ~۴۸۰ drop در ثانیه، هر پنجره‌ای ناصفر است؛ پس یا حذف کامل یا ناتوانی کامل. این فقط eligibility را باز می‌کند؛ هیچ گیت انسان‌تأییدشده‌ای را دور نمی‌زند.
 3. تغییرهای پیرو: `IsUnchangedDisplaySettings`/`TryCaptureDisplaySettings` (کوچک‌تریـن قرارداد؛ revision رقیب را با خود کانتر displaySettingsRevision نگه می‌دارد)، `PlanarDisplayFrameBuilder.TryBuild(left, right, displayMaps?)` (اختیاری؛ بدون آرگومان، رفتار قبلی)، suffix و لاگ به «front-end affine» بازنوشته شد، cursor exact-index read هم از composed map می‌خواند (یکدست با چیزی که روی صفحه است).
 4. اثبات بنچ: هنوز انجام نشده. اولین ران روی bench باید نشان دهد: `Direct planar chart armed`، *عدم* ظهور `mirror fallback` در suffix، ظهور `Direct planar chart active`، fps و lag ≈ قبل، gen2=۰. تا آن موقع M5 همچنان «verified نشده» است.
+
+### ۱۱٫۳) اثباتِ bench برای activation (لاگ ۲۰۲۶-۱۱-۷، R282.682 + کامیت‌های 5140f30/1692a56)
+
+آرایش: ۳ch × ۱٫۰۰ MS/s/ch «AC · 1X» · 8b/8.5c/RAW LEGACY · ۱۲۸MB fifo · win 200 µs. build string همان R282.682 می‌ماند ولی متن خط armed (`front-end affine …`) اجرای باینریِ جدید را اثبات می‌کند.
+- 09:58:26.672 armed؛ 09:58:26.907 **`Direct planar chart active`**؛ همان tick سطر `render fence: DONE — fold + append + axis pin survived`.
+- zero خط `Direct planar chart declined:` و zero تعویض به `unavailable → mirror fallback` در کل ران ⇒ یک‌تنه روش direct در تمامِ tickهای rolling کشیده شد.
+- سلامت: fps ۴۰–۶۲، lag=۰٫۰s، cov=۱۰۰/۱۰۰/۱۰۰، ep=۱/۱/۱، ovf=۰، drop=۰، gen1=۰/s (پس از t=2)، gen2=۰/s (جز t=۱ که ۱/s)، estimated=False، `index-estimated=False`، pull≈۱٫۰ MS/s/ch، xdraw چند tick صفر (fold ارزان)، meas= زنده (M4).
+- annealing: یک `stall rejoin` در t≈۲s (heal=۳، خودترمیم) و دو اخطار UI freeze کوتاه (یکی پیش از START؛ یکی ۲۵۱ms در t≈۵s). STOP تمیز ثبت شد (EOS، frames=64594، pump moved 45٬563٬301، ۰ overflow-drop). خط `OcsFFT exited cleanly` در این لاگ نیست — لاگ احتمالاً لحظه‌ای زودتر برداشته شده است و خروجِ پردازش تصدیق نشد.
+- mem حدود ۲۳۸→۳۷۲ MB (managed ۱۵۱→۲۸۷ MB) در ۱۴ s — همان روندِ صعودِ زودگذرِ قبلی؛ **تثبیت هنوز اثبات نشده**؛ نمونهٔ ۱ساعته لازم است.
+
+چیزی که این لاگ ثابت نمی‌کند: (الف) گیتِ حذفِ گارد cumulative روی bench «پر-drop» (این ران صفر drop داشت)؛ (ب) گیت رسمی M5 (۱ساعت، gen2=۰ پایدار، ≤۲۰۰ms) — xq=−۱۶..−۴۵ms خوش‌بینانه است ولی اختیار سنجش همان ۱۰۰۰ms پنجره است؛ (ج) یکدستیِ بصریِ AC (تقریبِ baseline) — فقط چشمِ ENF روی bench داوری می‌کند؛ (د) نمودارهای lag/gain در زمانِ دراز. X-Y direct همچنان passthrough-only است.
