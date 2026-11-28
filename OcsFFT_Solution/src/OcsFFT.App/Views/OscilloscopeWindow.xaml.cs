@@ -335,8 +335,11 @@ namespace Enf.OcsFFT.App.Views
         // per-sample measurement machines in the drain).
         private static readonly bool _fastMetricsOptedOut =
             string.Equals(Environment.GetEnvironmentVariable("OCSFFT_FAST_METRICS"), "0", StringComparison.Ordinal);
+        private static readonly bool _planarFftOptedOut =
+            string.Equals(Environment.GetEnvironmentVariable("OCSFFT_PLANAR_FFT"), "0", StringComparison.Ordinal);
         private volatile bool _runFastMetrics;
         private PlanarFastMetricsFeed _fastMetricsFeed;   // M4: pyramid-backed panel readout (render thread only)
+        private Enf.OcsFFT.Core.Acquisition.PlanarFftTap _runPlanarFftTap;   // M1: direct planar live FFT tap (no M2 wakeup)
         private readonly Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot[] _stoppedFastMetrics =
             new Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot[ChannelCatalog.AnalogInputCount];
         private bool _hasStoppedFastMetrics;
@@ -6821,8 +6824,17 @@ namespace Enf.OcsFFT.App.Views
                 _tapWireRatio[twi] = -1;
                 _tapRawWireEnd[twi] = -1;
             }
+            for (int feSyncCh = 0; feSyncCh < _chanCfg.Length; feSyncCh++)
+            {
+                if (_chanCfg[feSyncCh] != null && tapRate > 0.0)
+                    _chanCfg[feSyncCh].SetSampleRate(tapRate);
+            }
             ScopeTapHub.RunStarted(_sources.Length, tapRate, "rolling", ArmRunResolutionBits(),
                 BuildTapProvenance(tapRate, _acquireMode, _decimFactor), out _tapProducer, ActiveChannelUnits());   // provenance and producer lease start together
+            if (_runPlanarFftTap != null)
+                ScopeTapHub.AttachPlanarFftTap(_runPlanarFftTap, ScopeTapHub.Current.RunId, IsPlanarFftEligibleNow());
+            else
+                ScopeTapHub.ClearPlanarFftTap();
             // R152: the tap hub's live-board handle is published by BoardSession
             // (the app's one board connection) — the FFT analyzer's
             // hardware-parity panel rides that session whether this run
@@ -7616,6 +7628,8 @@ namespace Enf.OcsFFT.App.Views
             UpdateTriggerLevelMarker();
             // R257: the run is LIVE on the tap hub (the triggered side
             // feeds the captured windows; the header names the regime).
+            _runPlanarFftTap = null;
+            ScopeTapHub.ClearPlanarFftTap();
             ScopeTapHub.RunStarted(_sources.Length, _activeSampleRate, "triggered", ArmRunResolutionBits(),
                 BuildTapProvenance(_activeSampleRate, AcquireMode.Sample, _decimFactor), out _tapProducer, ActiveChannelUnits());   // below the board floor the finished window is a D-code mean
             // R152: BoardSession publishes the tap hub's live-board
@@ -11677,11 +11691,19 @@ namespace Enf.OcsFFT.App.Views
                                     bool drainSlim = livePlanar && !forTriggered
                                         && string.Equals(Environment.GetEnvironmentVariable("OCSFFT_DRAIN_SLIM"), "1", StringComparison.Ordinal);
                                     bool fastMetrics = !_fastMetricsOptedOut && !forTriggered && startingPlanar != null && _decimFactor == 1;
+                                    var startingPlanarFftTap = (!forTriggered && startingPlanar != null && !_planarFftOptedOut)
+                                        ? new Enf.OcsFFT.Core.Acquisition.PlanarFftTap(startingPlanar, _chanCfg, ChannelCatalog.AnalogInputCount)
+                                        : null;
+                                    bool planarFftPlanned = startingPlanarFftTap != null
+                                        && _acquireMode == AcquireMode.Sample && _decimFactor == 1
+                                        && board.TransferMode == Enf.OcsFFT.Transport.EnfProtocol.TmRaw;
                                     bool canStartPaused = drainSlim && startingPlanar != null && directBuilder != null && fastMetrics
                                         && startingRecorder == null && DisplayMode == 0
                                         && _acquireMode == AcquireMode.Sample && _decimFactor == 1
                                         && _sincFactor <= 1 && _mathFormula == null
-                                        && !ScopeTapHub.HasSubscribers && !_singleRollingPending
+                                        && !ScopeTapHub.HasCompatibilitySubscribers
+                                        && (!ScopeTapHub.HasSubscribers || planarFftPlanned)
+                                        && !_singleRollingPending
                                         && _refA == null && !_displayHold && !AnyScopeLogWaveActive();
                                     if (drainSlim && startingPlanar != null)
                                     {
@@ -11741,6 +11763,7 @@ namespace Enf.OcsFFT.App.Views
                                     // operations that can fail during publication.
                                     _runRawArchive = startingArchive;
                                     _runPlanarShadow = startingPlanar;
+                                    _runPlanarFftTap = startingPlanarFftTap;
                                     // M4: rolling panels recompute from the pyramid at 10 Hz
                                     // whenever an un-decimated rolling planar session is live
                                     // (OCSFFT_FAST_METRICS=0 kill-switch restores legacy).
@@ -11751,8 +11774,8 @@ namespace Enf.OcsFFT.App.Views
                                         : null;
                                     if (drainSlim && startingPlanar != null)
                                     {
-                                        Log.Info("M2+M3 slim drain active (OCSFFT_DRAIN_SLIM=1; startPaused=" + canStartPaused.ToString()
-                                            + "): compatibility allocations/copies bypassed when DirectPlanar + FastMetrics serve rolling Sample RAW; live resume cleanly on FFT/Math/Persist/Decim/Export.");
+                                        Log.Info("M1+M2+M3 slim drain active (OCSFFT_DRAIN_SLIM=1; startPaused=" + canStartPaused.ToString()
+                                            + "): compatibility allocations/copies bypassed when DirectPlanar + FastMetrics + PlanarFftTap serve rolling Sample RAW; live resume cleanly on STFT/MSO/Math/Persist/Decim/Export.");
                                     }
                                     if (_fastMetricsFeed != null)
                                         Log.Info("FastMetrics feed attached (default-ON) - panels recompute from the pyramid at 10 Hz (retained window, min 50 ms; OCSFFT_FAST_METRICS=0 restores legacy).");
@@ -11796,6 +11819,8 @@ namespace Enf.OcsFFT.App.Views
                                             _runDrainSlim = false;
                                             _runFastMetrics = false;
                                             _fastMetricsFeed = null;
+                                            _runPlanarFftTap = null;
+                                            ScopeTapHub.ClearPlanarFftTap();
                                             _planarDirectRequested = _planarDirectActive = _planarDirectXyActive = false;
                                             _planarDirectBlockReason = null;
                                             _planarDirectSettings = null; _planarDirectLines = null; _planarDirectBuilder = null;
@@ -12258,6 +12283,10 @@ namespace Enf.OcsFFT.App.Views
         /// anomalies are logged and posted only to the matching run.</summary>
         private string StopRunDevice()
         {
+            if (!_triggerMode && _runDrainSlim && _runPlanarShadow != null && _runPlanarFftTap != null)
+                SeedScopeTapFromPlanarTailOnStop(_runPlanarShadow, _runPlanarFftTap);
+            ScopeTapHub.ClearPlanarFftTap();
+            _runPlanarFftTap = null;
             // R257: the tap hub's run ends with the device — the analyzer
             // windows see Running=false (their live loops stop asking),
             // but the rings KEEP the last block (analyzable after Stop —
@@ -13460,7 +13489,7 @@ namespace Enf.OcsFFT.App.Views
                 || !_planarDirectRequested || _planarDirectSettings == null
                 || _planarDirectBuilder == null || _planarDirectLines == null
                 || _runXferFamily != Enf.OcsFFT.Core.Signals.WireFamily.Raw
-                || ScopeTapHub.HasSubscribers || _mathFormula != null
+                || ScopeTapHub.RequiresCompatibilityFeed || _mathFormula != null
                 || _runDeepRecorder != null || _singleRollingPending
                 || _refA != null || _displayHold || AnyScopeLogWaveActive())
                 return false;
@@ -13488,13 +13517,58 @@ namespace Enf.OcsFFT.App.Views
             return true;
         }
 
+        private bool IsPlanarFftEligibleNow()
+        {
+            if (_planarFftOptedOut || _triggerMode || _runPlanarShadow == null || _runPlanarFftTap == null)
+                return false;
+            if (!_runPlanarLive || _acquireMode != AcquireMode.Sample || _decimFactor != 1)
+                return false;
+            if (_runXferFamily != Enf.OcsFFT.Core.Signals.WireFamily.Raw)
+                return false;
+            if (_singleRollingPending)
+                return false;
+            var session = _runPlanarShadow;
+            return !session.IsFaulted && session.RejectedFrames == 0 && session.FaultCount == 0;
+        }
+
         private void UpdateSlimCompatibilityGatingUi()
         {
+            ScopeTapHub.SetPlanarFftEligible(ScopeTapHub.Current.RunId, IsPlanarFftEligibleNow());
             if (!_runDrainSlim) return;
             var session = _runPlanarShadow;
             if (session == null) return;
             bool pause = ShouldPausePlanarCompatibilityBridgeUi();
             session.SetCompatibilityBridgePaused(pause);
+        }
+
+        private void SeedScopeTapFromPlanarTailOnStop(
+            Enf.OcsFFT.Core.Acquisition.PlanarLiveSession planar,
+            Enf.OcsFFT.Core.Acquisition.PlanarFftTap fftTap)
+        {
+            if (planar == null || fftTap == null || !ScopeTapHub.HasSubscribers || _tapProducer == null)
+                return;
+            long compatSkippedFrames, compatSkippedSamples, compatGapStart, compatGapEnd;
+            planar.GetCompatibilitySkipStats(
+                out compatSkippedFrames, out compatSkippedSamples, out compatGapStart, out compatGapEnd);
+            if (compatSkippedSamples <= 0 && compatSkippedFrames <= 0) return;
+
+            var tailScratch = new double[ScopeTapChannel.RingCapacity];
+            long subEpoch = ScopeTapHub.MsoSubscriptionEpoch;
+            for (int ch = 0; ch < ChannelCatalog.AnalogInputCount; ch++)
+            {
+                if (planar.GetPlaneForScopeChannel(ch) < 0) continue;
+                if (ScopeTapHub.Channels[ch].Written > 0 && !planar.CompatibilityBridgePaused) continue;
+                Enf.OcsFFT.Core.Acquisition.PlanarFftSnapshotInfo info;
+                if (!fftTap.TrySnapshotLatest(ch, tailScratch, out info) || info.Copied <= 0)
+                    continue;
+                if (ScopeTapHub.Channels[ch].Written > 0)
+                    ScopeTapHub.TryNoteGap(_tapProducer, ch, Math.Max(1L, compatSkippedSamples));
+                else if (info.LastHoleMissingSamples > 0 && info.Copied < ScopeTapChannel.RingCapacity)
+                    ScopeTapHub.TryNoteGap(_tapProducer, ch, info.LastHoleMissingSamples);
+                var slice = new double[info.Copied];
+                Array.Copy(tailScratch, slice, info.Copied);
+                ScopeTapHub.TryFeedObservedChunk(_tapProducer, ch, slice, info.ObservedFrontEnd, subEpoch);
+            }
         }
 
         private void TryApplySynchronizedSlimSkip(double tickRateHz)
@@ -14139,10 +14213,14 @@ namespace Enf.OcsFFT.App.Views
             var slimPlanar = _runPlanarShadow;
             if (_runDrainSlim && slimPlanar != null)
             {
-                bool workerMustResume = ScopeTapHub.HasSubscribers || _mathFormula != null
+                bool workerModeCompatible = tickInR66 == null
+                    || (tickInR66.DecimFactor == 1 && tickInR66.AcquireMode == AcquireMode.Sample);
+                if (!workerModeCompatible)
+                    ScopeTapHub.SetPlanarFftEligible(ScopeTapHub.Current.RunId, false);
+                bool workerMustResume = ScopeTapHub.RequiresCompatibilityFeed || _mathFormula != null
                     || _singleRollingPending || _displayHold
-                    || (tickInR66 != null && (!tickInR66.FastMetrics || tickInR66.DecimFactor != 1
-                        || tickInR66.AcquireMode != AcquireMode.Sample || tickInR66.SincFactor > 1
+                    || (tickInR66 != null && (!tickInR66.FastMetrics || !workerModeCompatible
+                        || tickInR66.SincFactor > 1
                         || (tickInR66.DisplayMode != 0 && tickInR66.DisplayMode != 1)));
                 if (workerMustResume) slimPlanar.SetCompatibilityBridgePaused(false);
                 TryApplySynchronizedSlimSkip(tickRateR66);

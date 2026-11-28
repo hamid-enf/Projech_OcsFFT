@@ -32,6 +32,7 @@ namespace Enf.OcsFFT.Core
             CheckSynchronizedChannelAlignedSkip();
             CheckPlanarCompatibilityBridgePauseResume();
             CheckPlanarCompatibilityPauseResumeGapAccounting();
+            CheckPlanarFftTapContiguousConditionedAndGapSafe();
             CheckRateEpochLogLastFirstSample();
             CheckSynchronizedPairSnapshot();
             CheckPlanarCursor();
@@ -2789,6 +2790,130 @@ namespace Enf.OcsFFT.Core
 
             SelfTestHost.Check(ok1 && ok2,
                 "M2 compatibility pause/resume keeps DeviceStreamSource gap accounting exact (0 false gaps on clean resume; exact missing count when a real wire gap occurred during pause)");
+        }
+
+        private static void CheckPlanarFftTapContiguousConditionedAndGapSafe()
+        {
+            var dev = new FrameTestDevice();
+            using (var session = new PlanarLiveSession(
+                dev, SampleCodeFormat.Int16, new int[] { 0, 1 }, 65536, null, new[] { "CH1", "CH2" }))
+            {
+                var sc0 = new ScopeChannel();
+                sc0.Configure(10.0, ChannelCoupling.DC, false, true, 2.0, -1.5);
+                var sc1 = new ScopeChannel();
+                sc1.Configure(1.0, ChannelCoupling.AC, false, false, 1.0, 0.0);
+                var channels = new[] { sc0, sc1 };
+                var fftTap = new PlanarFftTap(session, channels, 2);
+
+                const int N0 = 4096;
+                const double Fs1 = 100000.0;
+                var ch0Init = new short[N0];
+                var ch1Init = new short[N0];
+                for (int i = 0; i < N0; i++)
+                {
+                    ch0Init[i] = (short)((i % 64) - 32);
+                    ch1Init[i] = (short)(3000 + (short)Math.Round(1000.0 * Math.Sin(2.0 * Math.PI * 1000.0 * i / Fs1)));
+                }
+                var maps = new[]
+                {
+                    new ChannelLinearMap(0.001, 0.0, false, true, 16, "V"),
+                    new ChannelLinearMap(0.001, 0.0, false, true, 16, "V")
+                };
+
+                // Pause M2 compatibility throughout to prove PlanarFftTap reads straight from planar storage
+                session.SetCompatibilityBridgePaused(true);
+                dev.Emit(new PlanarFrameGroup
+                {
+                    FirstSampleIndex = 0,
+                    SampleCount = N0,
+                    SampleRateHz = Fs1,
+                    Format = SampleCodeFormat.Int16,
+                    ChannelIds = new[] { "CH1", "CH2" },
+                    Int16Planes = new[] { ch0Init, ch1Init },
+                    LinearMaps = maps
+                });
+
+                long curG = 0L, curEpoch = 0L;
+                bool curOk = fftTap.TryGetCursor(0, out curG, out curEpoch);
+                var buf0 = new double[N0];
+                var buf1 = new double[N0];
+                PlanarFftSnapshotInfo info0, info1;
+                bool read0 = fftTap.TrySnapshotLatest(0, buf0, out info0);
+                bool read1 = fftTap.TrySnapshotLatest(1, buf1, out info1);
+                double expected0First = -(ch0Init[0] * 0.001 * 10.0 * 2.0 - 1.5);
+                double expected0Last = -(ch0Init[N0 - 1] * 0.001 * 10.0 * 2.0 - 1.5);
+                double mean1 = 0.0;
+                for (int i = 0; i < N0; i++) mean1 += buf1[i];
+                mean1 /= N0;
+
+                bool ok1 = curOk && curG == N0 && read0 && read1
+                    && info0.Copied == N0 && info0.EndPublishedG == N0
+                    && Math.Abs(info0.SampleRateHz - Fs1) < 1e-6
+                    && info0.LastHoleMissingSamples == 0
+                    && info0.ObservedFrontEnd != null && info0.ObservedFrontEnd.Invert
+                    && Math.Abs(buf0[0] - expected0First) < 1e-9
+                    && Math.Abs(buf0[N0 - 1] - expected0Last) < 1e-9
+                    && Math.Abs(mean1) < 0.25; // AC removed +3.0 V DC bias cleanly
+
+                // Inject a 500-sample wire gap [4096..4596): TrySnapshotLatest MUST clamp to the 1024-sample post-gap tail
+                const int NPostGap = 1024;
+                var ch0Gap = new short[NPostGap];
+                var ch1Gap = new short[NPostGap];
+                for (int i = 0; i < NPostGap; i++)
+                {
+                    ch0Gap[i] = (short)(100 + i);
+                    ch1Gap[i] = (short)Math.Round(1000.0 * Math.Sin(2.0 * Math.PI * 1000.0 * i / Fs1));
+                }
+                dev.Emit(new PlanarFrameGroup
+                {
+                    FirstSampleIndex = 4596,
+                    SampleCount = NPostGap,
+                    SampleRateHz = Fs1,
+                    Format = SampleCodeFormat.Int16,
+                    ChannelIds = new[] { "CH1", "CH2" },
+                    Int16Planes = new[] { ch0Gap, ch1Gap },
+                    LinearMaps = maps
+                });
+                PlanarFftSnapshotInfo infoGap;
+                bool readGap = fftTap.TrySnapshotLatest(0, buf0, out infoGap);
+                double expGapFirst = -(ch0Gap[0] * 0.001 * 10.0 * 2.0 - 1.5);
+                double expGapLast = -(ch0Gap[NPostGap - 1] * 0.001 * 10.0 * 2.0 - 1.5);
+                bool ok2 = readGap && infoGap.Copied == NPostGap && infoGap.EndPublishedG == 5620
+                    && infoGap.LastHoleMissingSamples == 500 && infoGap.LastHoleSeq == 4596
+                    && Math.Abs(buf0[0] - expGapFirst) < 1e-9
+                    && Math.Abs(buf0[NPostGap - 1] - expGapLast) < 1e-9;
+
+                // Emit a rate transition at 5620 (200 kS/s): snapshot must NEVER bridge 100 kS/s and 200 kS/s segments
+                const int NRate2 = 512;
+                const double Fs2 = 200000.0;
+                var ch0Rate2 = new short[NRate2];
+                var ch1Rate2 = new short[NRate2];
+                for (int i = 0; i < NRate2; i++) ch0Rate2[i] = (short)(500 + i);
+                dev.Emit(new PlanarFrameGroup
+                {
+                    FirstSampleIndex = 5620,
+                    SampleCount = NRate2,
+                    SampleRateHz = Fs2,
+                    Format = SampleCodeFormat.Int16,
+                    ChannelIds = new[] { "CH1", "CH2" },
+                    Int16Planes = new[] { ch0Rate2, ch1Rate2 },
+                    LinearMaps = maps
+                });
+                PlanarFftSnapshotInfo infoRate;
+                bool readRate = fftTap.TrySnapshotLatest(0, buf0, out infoRate);
+                bool epochBefore = fftTap.IsEpochCurrent(0, infoRate.EpochToken);
+                sc0.Configure(1.0, ChannelCoupling.DC, false, false, 1.0, 0.0);
+                bool epochAfterEdit = fftTap.IsEpochCurrent(0, infoRate.EpochToken);
+                long newCurG = 0L, newCurEpoch = 0L;
+                bool curAfterEdit = fftTap.TryGetCursor(0, out newCurG, out newCurEpoch);
+                bool ok3 = readRate && infoRate.Copied == NRate2 && infoRate.EndPublishedG == 6132
+                    && Math.Abs(infoRate.SampleRateHz - Fs2) < 1e-6
+                    && epochBefore && !epochAfterEdit && curAfterEdit && newCurEpoch != infoRate.EpochToken
+                    && session.CompatibilitySkippedSamples == (N0 + NPostGap + NRate2);
+
+                SelfTestHost.Check(ok1 && ok2 && ok3,
+                    "M1 PlanarFftTap reads conditioned contiguous tails while M2 stays paused and never stitches across gaps, rate breaks, or front-end edits");
+            }
         }
 
         private static void CheckRateEpochLogLastFirstSample()

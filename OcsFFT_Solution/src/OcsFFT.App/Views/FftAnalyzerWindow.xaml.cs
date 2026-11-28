@@ -23,6 +23,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using Enf.OcsFFT.Charting.Views;
 using Enf.OcsFFT.Core;
+using Enf.OcsFFT.Core.Acquisition;
 using Enf.OcsFFT.Core.Channels;
 using Enf.OcsFFT.App.Services;
 using Enf.OcsFFT.Core.Automation;
@@ -1137,7 +1138,9 @@ namespace Enf.OcsFFT.App.Views
                     : "No live run to tap — start the oscilloscope first (rolling or triggered; this window reads its stream, it never opens the board itself).";
                 return;
             }
-            _liveTap = ScopeTapHub.Subscribe();
+            _liveTap = ScopeTapHub.SubscribeFftSnapshot();
+            _liveLastFromPlanar = false;
+            _liveSourceEpochToken = -1L;
             _liveBlock = null;
             _liveBlockCh2 = null;
             _liveBlockCh3 = null;
@@ -1361,6 +1364,8 @@ namespace Enf.OcsFFT.App.Views
         /// of its pull — the pair commits together and RunAnalysis never
         /// re-reads the hub (the report's immutable-request clause).</summary>
         private double _liveBlockFs;
+        private bool _liveLastFromPlanar;
+        private long _liveSourceEpochToken = -1L;
 
         /// <summary>R269: the live loop's honest state line — the scope
         /// stopped / the tapped channel is not in the run / waiting for
@@ -1429,6 +1434,8 @@ namespace Enf.OcsFFT.App.Views
                 _liveLastWritten[0] = 0;
                 _liveLastWritten[1] = 0;
                 _liveLastWritten[2] = 0;
+                _liveLastFromPlanar = false;
+                _liveSourceEpochToken = -1L;
                 if (cursorWasArmed)
                 {
                     _liveBlock = null;
@@ -1453,10 +1460,31 @@ namespace Enf.OcsFFT.App.Views
                     HintText.Text = "New run — the previous run's block was RETIRED (its spectrum never rides the new run's header; the mask retired with it). Warming up…";
                 }
             }
-            long wPrimary = ScopeTapHub.Channels[pCh].Written;
-            long wSec = (IsDualLive || IsTripleLive) ? ScopeTapHub.Channels[1].Written : 0;
-            long wTer = IsTripleLive ? ScopeTapHub.Channels[2].Written : 0;
-            bool primaryChanged = wPrimary > 0 && wPrimary != _liveLastWritten[0];
+            long wPrimary, pEpoch = 0L;
+            bool usePlanar = ScopeTapHub.TryGetPlanarFftCursor(header, pCh, out wPrimary, out pEpoch);
+            long wSec = 0L, secEpoch = 0L, wTer = 0L, terEpoch = 0L;
+            if (usePlanar)
+            {
+                if (IsDualLive || IsTripleLive)
+                    ScopeTapHub.TryGetPlanarFftCursor(header, 1, out wSec, out secEpoch);
+                if (IsTripleLive)
+                    ScopeTapHub.TryGetPlanarFftCursor(header, 2, out wTer, out terEpoch);
+            }
+            else
+            {
+                wPrimary = ScopeTapHub.Channels[pCh].Written;
+                wSec = (IsDualLive || IsTripleLive) ? ScopeTapHub.Channels[1].Written : 0;
+                wTer = IsTripleLive ? ScopeTapHub.Channels[2].Written : 0;
+            }
+            if (usePlanar != _liveLastFromPlanar)
+            {
+                _liveLastWritten[0] = 0;
+                _liveLastWritten[1] = 0;
+                _liveLastWritten[2] = 0;
+                _liveSourceEpochToken = -1L;
+            }
+            bool epochChanged = usePlanar && pEpoch != _liveSourceEpochToken;
+            bool primaryChanged = wPrimary > 0 && (wPrimary != _liveLastWritten[0] || epochChanged);
             bool secChanged = (IsDualLive || IsTripleLive) && wSec > 0 && wSec != _liveLastWritten[1];
             bool terChanged = IsTripleLive && wTer > 0 && wTer != _liveLastWritten[2];
             if (!primaryChanged && !secChanged && !terChanged && _liveBlock != null)
@@ -1464,7 +1492,7 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             int wanted = SelectedBlock();
-            bool isTriggeredMode = header.Mode == "triggered";
+            bool isTriggeredMode = !usePlanar && header.Mode == "triggered";
             if (isTriggeredMode)
             {
                 int windowSamples = ScopeTapHub.Channels[pCh].LastChunkLength;
@@ -1491,7 +1519,7 @@ namespace Enf.OcsFFT.App.Views
                 int maskN = 2 * (_liveMaskGain.Length - 1);
                 if (maskN > 0 && FftEngine.IsPowerOfTwo(maskN)) wanted = maskN;
             }
-            if (!isTriggeredMode && _liveBlock != null && _liveBlock.Length == wanted
+            if (!isTriggeredMode && !epochChanged && _liveBlock != null && _liveBlock.Length == wanted
                 && header.SampleRateHz > 0 && header.SampleRateHz < 10000.0)
             {
                 long deltaPrimary = wPrimary - _liveLastWritten[0];
@@ -1508,7 +1536,41 @@ namespace Enf.OcsFFT.App.Views
             {
                 _liveRead = new double[wanted];
             }
-            int got = ScopeTapHub.Channels[pCh].SnapshotLatest(_liveRead);
+
+            int got;
+            long holeMissing = 0L, holeSeq = 0L;
+            double blockRateHz = header.SampleRateHz;
+            bool readPlanar = false;
+            if (usePlanar)
+            {
+                PlanarFftSnapshotInfo pinfo;
+                if (ScopeTapHub.TrySnapshotLatestPlanarFft(header, pCh, _liveRead, out pinfo))
+                {
+                    got = pinfo.Copied;
+                    wPrimary = pinfo.EndPublishedG;
+                    pEpoch = pinfo.EpochToken;
+                    holeMissing = pinfo.LastHoleMissingSamples;
+                    holeSeq = pinfo.LastHoleSeq;
+                    if (pinfo.SampleRateHz > 0.0) blockRateHz = pinfo.SampleRateHz;
+                    readPlanar = true;
+                }
+                else if (pinfo.RetryOrEvicted || ScopeTapHub.IsPlanarFftActiveFor(header))
+                {
+                    return;
+                }
+                else
+                {
+                    got = ScopeTapHub.Channels[pCh].SnapshotLatest(_liveRead);
+                    holeMissing = ScopeTapHub.Channels[pCh].LastWireGapSamples;
+                    holeSeq = ScopeTapHub.Channels[pCh].GapSeq;
+                }
+            }
+            else
+            {
+                got = ScopeTapHub.Channels[pCh].SnapshotLatest(_liveRead);
+                holeMissing = ScopeTapHub.Channels[pCh].LastWireGapSamples;
+                holeSeq = ScopeTapHub.Channels[pCh].GapSeq;
+            }
             {
                 ScopeTapRunHeader afterHeader = ScopeTapHub.Current;
                 if (afterHeader.RunId != header.RunId
@@ -1517,19 +1579,15 @@ namespace Enf.OcsFFT.App.Views
                     return;
                 }
             }
+            if (holeMissing > 0 && got < wanted && holeSeq != _liveHoleSeqSaid)
             {
-                long holeMissing = ScopeTapHub.Channels[pCh].LastWireGapSamples;
-                long holeSeq = ScopeTapHub.Channels[pCh].GapSeq;
-                if (holeMissing > 0 && got < wanted && holeSeq != _liveHoleSeqSaid)
-                {
-                    _liveHoleSeqSaid = holeSeq;
-                    HintText.Text = "Wire hole: " + holeMissing.ToString("N0", CultureInfo.InvariantCulture)
-                        + " sample(s) never arrived — the live block is the post-hole tail ("
-                        + got.ToString("N0", CultureInfo.InvariantCulture)
-                        + "); stitching it would fake the spectrum.";
-                }
+                _liveHoleSeqSaid = holeSeq;
+                HintText.Text = "Wire hole: " + holeMissing.ToString("N0", CultureInfo.InvariantCulture)
+                    + " sample(s) never arrived — the live block is the post-hole tail ("
+                    + got.ToString("N0", CultureInfo.InvariantCulture)
+                    + "); stitching it would fake the spectrum.";
             }
-            int minWarmup = isTriggeredMode ? 16 : Math.Min(wanted, header.SampleRateHz < 10000.0 ? 512 : 1024); // F-42
+            int minWarmup = isTriggeredMode ? 16 : Math.Min(wanted, blockRateHz < 10000.0 ? 512 : 1024); // F-42
             if (got < minWarmup)
             {
                 if (!isTriggeredMode && got > 0)
@@ -1537,12 +1595,14 @@ namespace Enf.OcsFFT.App.Views
                     HintText.Text = "Warming up " + minWarmup.ToString("N0", CultureInfo.InvariantCulture)
                         + "-point block: " + got.ToString("N0", CultureInfo.InvariantCulture)
                         + " / " + minWarmup.ToString("N0", CultureInfo.InvariantCulture)
-                        + " samples @ " + FormatRate(header.SampleRateHz)
+                        + " samples @ " + FormatRate(blockRateHz)
                         + "S/s (pick 512/1024/2048 for faster start)…";
                 }
                 return;
             }
             _liveFrameCount++;
+            _liveLastFromPlanar = readPlanar;
+            _liveSourceEpochToken = readPlanar ? pEpoch : -1L;
             _liveLastWritten[0] = wPrimary;
             if (got == _liveRead.Length)
             {
@@ -1560,7 +1620,20 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (_liveReadCh2 == null || _liveReadCh2.Length != wanted)
                     _liveReadCh2 = new double[wanted];
-                int got2 = ScopeTapHub.Channels[1].SnapshotLatest(_liveReadCh2);
+                int got2 = 0;
+                if (readPlanar)
+                {
+                    PlanarFftSnapshotInfo pinfo2;
+                    if (ScopeTapHub.TrySnapshotLatestPlanarFft(header, 1, _liveReadCh2, out pinfo2))
+                    {
+                        got2 = pinfo2.Copied;
+                        wSec = pinfo2.EndPublishedG;
+                    }
+                }
+                else
+                {
+                    got2 = ScopeTapHub.Channels[1].SnapshotLatest(_liveReadCh2);
+                }
                 if (got2 >= 16)
                 {
                     _liveLastWritten[1] = wSec;
@@ -1590,7 +1663,20 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (_liveReadCh3 == null || _liveReadCh3.Length != wanted)
                     _liveReadCh3 = new double[wanted];
-                int got3 = ScopeTapHub.Channels[2].SnapshotLatest(_liveReadCh3);
+                int got3 = 0;
+                if (readPlanar)
+                {
+                    PlanarFftSnapshotInfo pinfo3;
+                    if (ScopeTapHub.TrySnapshotLatestPlanarFft(header, 2, _liveReadCh3, out pinfo3))
+                    {
+                        got3 = pinfo3.Copied;
+                        wTer = pinfo3.EndPublishedG;
+                    }
+                }
+                else
+                {
+                    got3 = ScopeTapHub.Channels[2].SnapshotLatest(_liveReadCh3);
+                }
                 if (got3 >= 16)
                 {
                     _liveLastWritten[2] = wTer;
@@ -1617,7 +1703,7 @@ namespace Enf.OcsFFT.App.Views
                 _liveBlockCh3 = null;
             }
             _liveHasFreshData = true;
-            _liveBlockFs = header.SampleRateHz;
+            _liveBlockFs = blockRateHz;
             _liveProvenance = header.Provenance;
         }
 

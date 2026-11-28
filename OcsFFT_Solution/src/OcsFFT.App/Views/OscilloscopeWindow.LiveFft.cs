@@ -28,6 +28,7 @@ using System.Windows.Controls;
 using System.Windows.Threading;
 using Enf.OcsFFT.App.Services;
 using Enf.OcsFFT.Core;
+using Enf.OcsFFT.Core.Acquisition;
 using Enf.OcsFFT.Core.Channels;
 using Enf.OcsFFT.Core.Fft;
 using Enf.OcsFFT.Core.Signals;
@@ -72,7 +73,9 @@ namespace Enf.OcsFFT.App.Views
         private readonly long[] _scopeFftLastWritten = new long[ChannelCatalog.AnalogInputCount];
         private readonly long[] _scopeFftLastMeasurementEpoch = new long[ChannelCatalog.AnalogInputCount];
         private readonly long[] _scopeFftLastSubscriptionEpoch = new long[ChannelCatalog.AnalogInputCount];
+        private readonly bool[] _scopeFftLastUsedPlanar = new bool[ChannelCatalog.AnalogInputCount];
         private long _scopeFftLastRunId = -1;
+        private long _scopeFftLoggedPlanarRunId = -1;
         private object _scopeFftLastFeedEpoch;
         private double _scopeFftLastFs;
         private bool _scopeFftClosed;
@@ -200,7 +203,8 @@ namespace Enf.OcsFFT.App.Views
             if (cfg.Enabled)
             {
                 if (_scopeFftTap == null)
-                    _scopeFftTap = ScopeTapHub.Subscribe();
+                    _scopeFftTap = ScopeTapHub.SubscribeFftSnapshot();
+                UpdateSlimCompatibilityGatingUi();
                 ScopeTapRunHeader hdr = ScopeTapHub.Current;
                 int ms = ScopeFftCadenceMs(cfg.BlockSize, hdr != null ? hdr.SampleRateHz : 0.0);
                 if (_scopeFftTimer != null)
@@ -220,6 +224,7 @@ namespace Enf.OcsFFT.App.Views
                     _scopeFftTap.Dispose();
                     _scopeFftTap = null;
                 }
+                UpdateSlimCompatibilityGatingUi();
                 ScopeTapHub.ClearSpectrumPeak();
             }
         }
@@ -364,9 +369,12 @@ namespace Enf.OcsFFT.App.Views
                 _scopeFftLastRunId = header.RunId;
                 _scopeFftLastFeedEpoch = header.MsoFeedEpoch;
                 _scopeFftLastFs = header.SampleRateHz;
-                _scopeFftLastWritten[0] = 0;
-                _scopeFftLastWritten[1] = 0;
-                if (_scopeFftLastWritten.Length > 2) _scopeFftLastWritten[2] = 0;
+                for (int i = 0; i < ChannelCatalog.AnalogInputCount; i++)
+                {
+                    _scopeFftLastWritten[i] = 0;
+                    _scopeFftLastMeasurementEpoch[i] = 0;
+                    _scopeFftLastUsedPlanar[i] = false;
+                }
                 // No new spectrum exists yet. Retire the old run's text
                 // and preview immediately instead of leaving a plausible
                 // number on screen through the next FFT warm-up.
@@ -425,9 +433,13 @@ namespace Enf.OcsFFT.App.Views
                         if (!wantCh || ch >= h.Channels) continue;
 
                         long chWritten, cursorEpoch;
-                        ScopeTapHub.Channels[ch].GetMeasurementCursor(out chWritten, out cursorEpoch);
                         long subscriptionEpoch = ScopeTapHub.MsoSubscriptionEpoch;
-                        bool sameEpoch = cursorEpoch == _scopeFftLastMeasurementEpoch[ch]
+                        bool usePlanar = ScopeTapHub.TryGetPlanarFftCursor(h, ch, out chWritten, out cursorEpoch);
+                        if (!usePlanar)
+                            ScopeTapHub.Channels[ch].GetMeasurementCursor(out chWritten, out cursorEpoch);
+
+                        bool sameEpoch = _scopeFftLastUsedPlanar[ch] == usePlanar
+                            && cursorEpoch == _scopeFftLastMeasurementEpoch[ch]
                             && subscriptionEpoch == _scopeFftLastSubscriptionEpoch[ch];
                         if (chWritten <= 0 || (sameEpoch && chWritten == _scopeFftLastWritten[ch])) continue;
 
@@ -447,23 +459,59 @@ namespace Enf.OcsFFT.App.Views
                             buf = new double[wanted];
                             _scopeFftReadBuf[ch] = buf;
                         }
-                        // The sample copy, position, observed front-end epoch and
-                        // latest trigger-window boundary must describe one snapshot.
-                        long copiedEnd, copiedVersion, copiedEpoch;
-                        object copiedWindow;
-                        int got = ScopeTapHub.Channels[ch].SnapshotLatestForMeasurement(buf, h, out copiedEnd,
-                            out copiedWindow, out copiedVersion, out copiedEpoch);
+                        long copiedEnd, copiedEpoch;
+                        int got;
+                        double analysisRateHz = h.SampleRateHz;
+                        bool fromPlanarSnapshot = false;
+                        if (usePlanar)
+                        {
+                            PlanarFftSnapshotInfo pinfo;
+                            if (ScopeTapHub.TrySnapshotLatestPlanarFft(h, ch, buf, out pinfo))
+                            {
+                                got = pinfo.Copied;
+                                copiedEnd = pinfo.EndPublishedG;
+                                copiedEpoch = pinfo.EpochToken;
+                                if (pinfo.SampleRateHz > 0.0) analysisRateHz = pinfo.SampleRateHz;
+                                fromPlanarSnapshot = true;
+                                if (Interlocked.Exchange(ref _scopeFftLoggedPlanarRunId, h.RunId) != h.RunId)
+                                    Log.Info("M1 PlanarFftTap active (default ON; OCSFFT_PLANAR_FFT=0 kill-switch) — Live FFT reads directly from PlanarAcquisitionStore (zero M2 compatibility drain wakeup).");
+                            }
+                            else if (pinfo.RetryOrEvicted || ScopeTapHub.IsPlanarFftActiveFor(h))
+                            {
+                                continue;
+                            }
+                            else
+                            {
+                                long copiedVersion;
+                                object copiedWindow;
+                                got = ScopeTapHub.Channels[ch].SnapshotLatestForMeasurement(buf, h, out copiedEnd,
+                                    out copiedWindow, out copiedVersion, out copiedEpoch);
+                            }
+                        }
+                        else
+                        {
+                            // The sample copy, position, observed front-end epoch and
+                            // latest trigger-window boundary must describe one snapshot.
+                            long copiedVersion;
+                            object copiedWindow;
+                            got = ScopeTapHub.Channels[ch].SnapshotLatestForMeasurement(buf, h, out copiedEnd,
+                                out copiedWindow, out copiedVersion, out copiedEpoch);
+                        }
+
                         int minWarmup = triggered ? 16 : Math.Min(wanted, 4096);
                         if (got < minWarmup)
                         {
                             var pending = new ScopeTapHub.LiveFftChannelSnapshot
                             {
-                                Channel = ch, Valid = false, SampleRateHz = h.SampleRateHz,
+                                Channel = ch, Valid = false, SampleRateHz = analysisRateHz,
                                 Window = cfg.Window, Sequence = Interlocked.Increment(ref _scopeFftSeq),
                                 TimestampTicks = System.Diagnostics.Stopwatch.GetTimestamp(),
                                 StatusNote = "waiting for a coherent FFT window"
                             };
-                            if (ScopeTapHub.PublishLiveFftSnapshot(ch, pending, h, cfg.Version, copiedEpoch, subscriptionEpoch))
+                            bool publishedPending = fromPlanarSnapshot
+                                ? ScopeTapHub.PublishLiveFftSnapshotPlanar(ch, pending, h, cfg.Version, copiedEpoch, subscriptionEpoch)
+                                : ScopeTapHub.PublishLiveFftSnapshot(ch, pending, h, cfg.Version, copiedEpoch, subscriptionEpoch);
+                            if (publishedPending)
                                 AcknowledgeScopeFftSnapshot(h, cfg.Version, ch, copiedEnd, pending);
                             continue;
                         }
@@ -478,7 +526,7 @@ namespace Enf.OcsFFT.App.Views
                         }
 
                         SpectrumResult res = SpectrumAnalyzer.Analyze(
-                            input, h.SampleRateHz, cfg.Window, 8, wParams,
+                            input, analysisRateHz, cfg.Window, 8, wParams,
                             cfg.Interpolation, true, cfg.RemoveDc, cfg.Detrend);
 
                         double f0 = res.InterpolatedFundamentalHz > 0
@@ -517,7 +565,10 @@ namespace Enf.OcsFFT.App.Views
                                 ? (res.NonFiniteSamples.ToString(CultureInfo.InvariantCulture) + " non-finite samples")
                                 : (h.Mode ?? "live")
                         };
-                        if (ScopeTapHub.PublishLiveFftSnapshot(ch, snap, h, cfg.Version, copiedEpoch, subscriptionEpoch))
+                        bool published = fromPlanarSnapshot
+                            ? ScopeTapHub.PublishLiveFftSnapshotPlanar(ch, snap, h, cfg.Version, copiedEpoch, subscriptionEpoch)
+                            : ScopeTapHub.PublishLiveFftSnapshot(ch, snap, h, cfg.Version, copiedEpoch, subscriptionEpoch);
+                        if (published)
                             AcknowledgeScopeFftSnapshot(h, cfg.Version, ch, copiedEnd, snap);
                     }
                 }
@@ -544,8 +595,16 @@ namespace Enf.OcsFFT.App.Views
                 if (_scopeFftClosed || !object.ReferenceEquals(ScopeTapHub.Current, owner)
                     || ScopeTapHub.GetLiveFftConfig().Version != configVersion
                     || !object.ReferenceEquals(ScopeTapHub.GetLiveFftSnapshot(channel), snap)) return;
-                if (written > _scopeFftLastWritten[channel]) _scopeFftLastWritten[channel] = written;
-                if (snap.MeasurementEpoch.HasValue)
+                bool sourceChanged = _scopeFftLastUsedPlanar[channel] != snap.FromPlanar;
+                _scopeFftLastUsedPlanar[channel] = snap.FromPlanar;
+                if (sourceChanged || written > _scopeFftLastWritten[channel])
+                    _scopeFftLastWritten[channel] = written;
+                if (snap.FromPlanar)
+                {
+                    _scopeFftLastMeasurementEpoch[channel] = snap.PlanarEpochToken;
+                    _scopeFftLastSubscriptionEpoch[channel] = snap.SubscriptionEpoch;
+                }
+                else if (snap.MeasurementEpoch.HasValue)
                 {
                     _scopeFftLastMeasurementEpoch[channel] = snap.MeasurementEpoch.Value;
                     _scopeFftLastSubscriptionEpoch[channel] = snap.SubscriptionEpoch;

@@ -34,6 +34,7 @@ using System;
 using System.Globalization;   // GPT-F15: the lock-evidence line is culture-stable
 using Enf.OcsFFT.Core;   // GPT-F15: LockMeter/Log/LockMeterReport (the lock instrument)
 using System.Threading;
+using Enf.OcsFFT.Core.Acquisition;
 using Enf.OcsFFT.Core.Channels;
 using Enf.OcsFFT.Core.Signals;
 
@@ -948,7 +949,13 @@ namespace Enf.OcsFFT.App.Services
         }
 
         private static int _subscribers;
+        private static int _compatSubscribers;
+        private static int _fftSubscribers;
         private static readonly object _subscriberGate = new object();
+        private static readonly object _planarFftGate = new object();
+        private static PlanarFftTap _planarFftTap;
+        private static long _planarFftRunId;
+        private static bool _planarFftEligible;
         private static long _msoSubscriptionEpoch;
         private static long _msoBoundaryEpoch;
 
@@ -995,11 +1002,108 @@ namespace Enf.OcsFFT.App.Services
             get { return Interlocked.Read(ref _msoSubscriptionEpoch); }
         }
 
-        /// <summary>True while at least one window holds a Tap — the scope's
-        /// feed gate (no takers, no copies, the hot path untouched).</summary>
+        /// <summary>True while at least one window holds a Tap (compatibility
+        /// stream consumer OR live FFT snapshot consumer).</summary>
         public static bool HasSubscribers
         {
             get { return Volatile.Read(ref _subscribers) > 0; }
+        }
+
+        /// <summary>True while a legacy stream / MSO / STFT / Measurement Suite
+        /// subscriber requires continuous Double[][] feed into ScopeTapChannel.</summary>
+        public static bool HasCompatibilitySubscribers
+        {
+            get { return Volatile.Read(ref _compatSubscribers) > 0; }
+        }
+
+        /// <summary>True while a live FFT snapshot subscriber is active.</summary>
+        public static bool HasFftSnapshotSubscribers
+        {
+            get { return Volatile.Read(ref _fftSubscribers) > 0; }
+        }
+
+        /// <summary>M1: True when M2 compatibility feed must stay awake for tap
+        /// subscribers. Live FFT snapshot subscribers ride PlanarFftTap directly
+        /// whenever the active rolling RAW planar session is eligible.</summary>
+        public static bool RequiresCompatibilityFeed
+        {
+            get
+            {
+                if (Volatile.Read(ref _compatSubscribers) > 0) return true;
+                if (Volatile.Read(ref _fftSubscribers) <= 0) return false;
+                lock (_planarFftGate)
+                {
+                    ScopeTapRunHeader now = Current;
+                    return _planarFftTap == null || !_planarFftEligible
+                        || now == null || !now.Running || now.RunId != _planarFftRunId;
+                }
+            }
+        }
+
+        internal static void AttachPlanarFftTap(PlanarFftTap tap, long runId, bool eligible)
+        {
+            lock (_planarFftGate)
+            {
+                _planarFftTap = tap;
+                _planarFftRunId = tap != null ? runId : 0L;
+                _planarFftEligible = tap != null && eligible;
+            }
+        }
+
+        internal static void SetPlanarFftEligible(long runId, bool eligible)
+        {
+            lock (_planarFftGate)
+            {
+                if (_planarFftTap != null && _planarFftRunId == runId)
+                    _planarFftEligible = eligible;
+            }
+        }
+
+        internal static void ClearPlanarFftTap()
+        {
+            lock (_planarFftGate)
+            {
+                _planarFftTap = null;
+                _planarFftRunId = 0L;
+                _planarFftEligible = false;
+            }
+        }
+
+        private static PlanarFftTap AcquireActivePlanarFftTap(ScopeTapRunHeader owner)
+        {
+            if (owner == null || !owner.Running) return null;
+            lock (_planarFftGate)
+            {
+                if (_planarFftTap == null || !_planarFftEligible || _planarFftRunId != owner.RunId)
+                    return null;
+                return object.ReferenceEquals(Current, owner) ? _planarFftTap : null;
+            }
+        }
+
+        internal static bool IsPlanarFftActiveFor(ScopeTapRunHeader owner)
+        {
+            return AcquireActivePlanarFftTap(owner) != null;
+        }
+
+        internal static bool TryGetPlanarFftCursor(ScopeTapRunHeader owner, int channel,
+            out long publishedG, out long epochToken)
+        {
+            publishedG = 0L;
+            epochToken = 0L;
+            PlanarFftTap tap = AcquireActivePlanarFftTap(owner);
+            if (tap == null) return false;
+            if (!tap.TryGetCursor(channel, out publishedG, out epochToken)) return false;
+            return object.ReferenceEquals(Current, owner);
+        }
+
+        internal static bool TrySnapshotLatestPlanarFft(ScopeTapRunHeader owner, int channel,
+            double[] dest, out PlanarFftSnapshotInfo info)
+        {
+            info = default(PlanarFftSnapshotInfo);
+            PlanarFftTap tap = AcquireActivePlanarFftTap(owner);
+            if (tap == null) return false;
+            if (!tap.TrySnapshotLatest(channel, dest, out info)) return false;
+            return object.ReferenceEquals(Current, owner);
         }
 
         private static long _liveTickMaxMs;
@@ -1069,27 +1173,56 @@ namespace Enf.OcsFFT.App.Services
         /// stops copying the moment the last handle dies.</summary>
         public sealed class Tap : IDisposable
         {
+            private readonly bool _isFftSnapshot;
             private int _released;
+
+            internal Tap(bool isFftSnapshot)
+            {
+                _isFftSnapshot = isFftSnapshot;
+            }
 
             public void Dispose()
             {
                 if (Interlocked.Exchange(ref _released, 1) == 0)
                 {
-                    lock (_subscriberGate) { Interlocked.Decrement(ref _subscribers); }
+                    lock (_subscriberGate)
+                    {
+                        Interlocked.Decrement(ref _subscribers);
+                        if (_isFftSnapshot) Interlocked.Decrement(ref _fftSubscribers);
+                        else Interlocked.Decrement(ref _compatSubscribers);
+                    }
                 }
             }
         }
 
-        /// <summary>Hold a Tap for as long as you read the stream.</summary>
+        /// <summary>Hold a full-stream Tap for as long as you read ScopeTapHub rings
+        /// (STFT, MSO, Measurement Suite, DSP Lab, Eye/Jitter, Expansion Hub).</summary>
         public static Tap Subscribe()
         {
-            var tap = new Tap();
+            var tap = new Tap(false);
             lock (_subscriberGate)
             {
                 // Serialize the transition with other Subscribe/Dispose calls;
                 // no new tap may observe the old epoch after it returns.
+                if (_subscribers == 0 || _compatSubscribers == 0)
+                    Interlocked.Increment(ref _msoSubscriptionEpoch);
+                Interlocked.Increment(ref _subscribers);
+                Interlocked.Increment(ref _compatSubscribers);
+            }
+            return tap;
+        }
+
+        /// <summary>M1: Hold a live-FFT snapshot Tap. When an eligible rolling RAW
+        /// planar session is active, reads ride PlanarFftTap directly without waking
+        /// the M2 Double[][] compatibility bridge.</summary>
+        public static Tap SubscribeFftSnapshot()
+        {
+            var tap = new Tap(true);
+            lock (_subscriberGate)
+            {
                 if (_subscribers == 0) Interlocked.Increment(ref _msoSubscriptionEpoch);
                 Interlocked.Increment(ref _subscribers);
+                Interlocked.Increment(ref _fftSubscribers);
             }
             return tap;
         }
@@ -1616,6 +1749,12 @@ namespace Enf.OcsFFT.App.Services
         public static Enf.OcsFFT.Core.Signals.ChannelFrontEndState FrontEndOf(int channel)
         {
             if (channel < 0 || channel >= _channels.Length) return null;
+            PlanarFftTap tap = AcquireActivePlanarFftTap(Current);
+            if (tap != null)
+            {
+                ChannelFrontEndState planarFe = tap.FrontEndOf(channel);
+                if (planarFe != null) return planarFe;
+            }
             return _channels[channel].FrontEnd;
         }
 
@@ -1857,6 +1996,8 @@ namespace Enf.OcsFFT.App.Services
             // Null for legacy/API publishers with no channel snapshot stamp.
             internal long? MeasurementEpoch;
             internal long SubscriptionEpoch;
+            internal bool FromPlanar;
+            internal long PlanarEpochToken;
         }
 
         private static readonly object _liveFftGate = new object();
@@ -1914,11 +2055,19 @@ namespace Enf.OcsFFT.App.Services
             ScopeTapRunHeader owner, long configVersion, long measurementEpoch, long subscriptionEpoch)
         {
             return PublishLiveFftSnapshotCore(channel, snapshot, owner, configVersion,
-                measurementEpoch, subscriptionEpoch);
+                measurementEpoch, subscriptionEpoch, false, 0L);
+        }
+
+        internal static bool PublishLiveFftSnapshotPlanar(int channel, LiveFftChannelSnapshot snapshot,
+            ScopeTapRunHeader owner, long configVersion, long planarEpochToken, long subscriptionEpoch)
+        {
+            return PublishLiveFftSnapshotCore(channel, snapshot, owner, configVersion,
+                null, subscriptionEpoch, true, planarEpochToken);
         }
 
         private static bool PublishLiveFftSnapshotCore(int channel, LiveFftChannelSnapshot snapshot,
-            ScopeTapRunHeader owner, long configVersion, long? measurementEpoch, long subscriptionEpoch)
+            ScopeTapRunHeader owner, long configVersion, long? measurementEpoch, long subscriptionEpoch,
+            bool fromPlanar = false, long planarEpochToken = 0L)
         {
             if (channel < 0 || channel >= _liveFftSnapshots.Length || snapshot == null
                 || owner == null || owner.RunId <= 0 || channel >= owner.Channels) return false;
@@ -1927,11 +2076,26 @@ namespace Enf.OcsFFT.App.Services
                 bool compute = channel == 0 ? _liveFftConfig.ComputeCh1 : channel == 1 ? _liveFftConfig.ComputeCh2 : _liveFftConfig.ComputeCh3;
                 if (!_liveFftConfig.Enabled || _liveFftConfig.Version != configVersion
                     || !compute
-                    || !object.ReferenceEquals(Current, owner)
-                    || (measurementEpoch.HasValue && (subscriptionEpoch != MsoSubscriptionEpoch
-                        || !_channels[channel].IsMeasurementEpochCurrent(measurementEpoch.Value)))) return false;
-                snapshot.MeasurementEpoch = measurementEpoch;
-                snapshot.SubscriptionEpoch = subscriptionEpoch;
+                    || !object.ReferenceEquals(Current, owner)) return false;
+                if (fromPlanar)
+                {
+                    PlanarFftTap tap = AcquireActivePlanarFftTap(owner);
+                    if (tap == null || subscriptionEpoch != MsoSubscriptionEpoch
+                        || !tap.IsEpochCurrent(channel, planarEpochToken)) return false;
+                    snapshot.FromPlanar = true;
+                    snapshot.PlanarEpochToken = planarEpochToken;
+                    snapshot.MeasurementEpoch = null;
+                    snapshot.SubscriptionEpoch = subscriptionEpoch;
+                }
+                else
+                {
+                    if (measurementEpoch.HasValue && (subscriptionEpoch != MsoSubscriptionEpoch
+                        || !_channels[channel].IsMeasurementEpochCurrent(measurementEpoch.Value))) return false;
+                    snapshot.FromPlanar = false;
+                    snapshot.PlanarEpochToken = 0L;
+                    snapshot.MeasurementEpoch = measurementEpoch;
+                    snapshot.SubscriptionEpoch = subscriptionEpoch;
+                }
                 snapshot.RunId = owner.RunId;
                 snapshot.ConfigVersion = configVersion;
                 snapshot.FeedEpoch = owner.MsoFeedEpoch;
@@ -1963,11 +2127,19 @@ namespace Enf.OcsFFT.App.Services
             {
                 LiveFftChannelSnapshot snapshot = _liveFftSnapshots[channel];
                 ScopeTapRunHeader now = Current;
-                return snapshot != null && _liveFftConfig.Enabled
-                    && snapshot.ConfigVersion == _liveFftConfig.Version
-                    && now != null && snapshot.RunId == now.RunId
-                    && object.ReferenceEquals(snapshot.FeedEpoch, now.MsoFeedEpoch)
-                    && (!snapshot.MeasurementEpoch.HasValue
+                if (snapshot == null || !_liveFftConfig.Enabled
+                    || snapshot.ConfigVersion != _liveFftConfig.Version
+                    || now == null || snapshot.RunId != now.RunId
+                    || !object.ReferenceEquals(snapshot.FeedEpoch, now.MsoFeedEpoch))
+                    return null;
+                if (snapshot.FromPlanar)
+                {
+                    if (snapshot.SubscriptionEpoch != MsoSubscriptionEpoch) return null;
+                    PlanarFftTap tap = AcquireActivePlanarFftTap(now);
+                    if (tap != null && !tap.IsEpochCurrent(channel, snapshot.PlanarEpochToken)) return null;
+                    return snapshot;
+                }
+                return (!snapshot.MeasurementEpoch.HasValue
                         || (snapshot.SubscriptionEpoch == MsoSubscriptionEpoch
                             && _channels[channel].IsMeasurementEpochCurrent(snapshot.MeasurementEpoch.Value)))
                     ? snapshot : null;
@@ -1978,8 +2150,8 @@ namespace Enf.OcsFFT.App.Services
         {
             lock (_liveFftGate)
             {
-                _liveFftSnapshots[0] = null;
-                _liveFftSnapshots[1] = null;
+                for (int i = 0; i < _liveFftSnapshots.Length; i++)
+                    _liveFftSnapshots[i] = null;
             }
         }
     }
