@@ -17053,7 +17053,7 @@ namespace Enf.OcsFFT.App.Views
                     if ((visibleMask & (1 << ch)) != 0 && skews[p] != MaskScreenOffset(ch))
                     { _planarDirectSettings = null; return NotePlanarDirectBlock("X position or skew changed during fold"); }
                 }
-                bool hasOverview = builder.TryBuildOverview(composed);
+                bool hasOverview = ScopeChart.IsOverviewVisible && builder.TryBuildOverview(composed);
                 double liveEdgeSec = builder.StorePublishedLastSeconds;
                 double oldestSec = builder.StoreFirstValidSeconds;
                 double retainedSpanSec = Math.Max(storeDt, liveEdgeSec - oldestSec);
@@ -17302,6 +17302,7 @@ namespace Enf.OcsFFT.App.Views
             double advCap = windowWidthNow / 8.0;
             if (subTickAdvance > advCap) subTickAdvance = advCap;
             if (subTickAdvance < 0) subTickAdvance = 0;
+            if (_planarDirectActive) subTickAdvance = 0.0;
             if (1000.0 * subTickAdvance > _viewAdvMaxMs) _viewAdvMaxMs = 1000.0 * subTickAdvance;   // B4 census: adv=
             // R282at-B8 (agent 1's canonicalization): the offset is
             // normalized and capped BEFORE the span law reads it — the
@@ -17424,6 +17425,15 @@ namespace Enf.OcsFFT.App.Views
             bool rewriteDue = newPull && (_lastSpanRewriteTimestamp == 0
                 || (rewriteNow - _lastSpanRewriteTimestamp) / (double)System.Diagnostics.Stopwatch.Frequency
                     >= rewriteQuantum);
+            if (!rewriteDue && planarNew && _planarDirectRequested && _runPlanarLive && _runPlanarShadow != null)
+            {
+                // Direct planar reads directly from PlanarAcquisitionStore on
+                // the frame pass (rather than waiting for ~18 ms DrainWorker
+                // pulls): refresh immediately whenever new planar batches
+                // arrived so the waveform keeps pace with VSync without
+                // skipping frames or chasing an ahead-pinned axis.
+                rewriteDue = true;
+            }
             if (!rewriteDue && _pageAnchorClamped && newPull && !double.IsNaN(_pageAnchorRightSeconds)
                 && (double.IsNaN(_lastPinnedRight) || Math.Abs(_pageAnchorRightSeconds - _lastPinnedRight) > slideMax * 0.5))
             {
@@ -17492,7 +17502,9 @@ namespace Enf.OcsFFT.App.Views
                 {
                     if (!ChartSinkOff)
                     {
-                        bool planarDrawn = TryRenderDirectPlanarWindow(spanWidth);
+                        double directSpanWidth = redrawWidth
+                            + (_activeSampleRate > 0 ? 1.0 / _activeSampleRate : 0.0);
+                        bool planarDrawn = TryRenderDirectPlanarWindow(directSpanWidth);
                         SetPlanarDirectDisplayState(planarDrawn);
                         if (!planarDrawn)
                         {
@@ -17532,7 +17544,9 @@ namespace Enf.OcsFFT.App.Views
                 {
                     if (!ChartSinkOff) ScopeChart.EndStreamRenderPass();   // R282at-B46: the bisect guard — the anchors go stale; xs= latches
                 }
-                liveOffset = _liveViewOffsetSeconds - subTickAdvance;
+                liveOffset = _planarDirectActive
+                    ? _liveViewOffsetSeconds
+                    : _liveViewOffsetSeconds - subTickAdvance;
                 // R282at-B5: remember the DRAWN edge — the axis' own anchor
                 // from here on (the pin basis below): the axis never
                 // outruns its pixels, and the honest wire-lag (the pull +
@@ -17542,7 +17556,7 @@ namespace Enf.OcsFFT.App.Views
                     && !double.IsNaN(_planarDirectBuilder.StorePublishedLastSeconds))
                 {
                     _drawnSpanRightSeconds = _planarDirectBuilder.StorePublishedLastSeconds
-                        + 1.0 / _activeSampleRate;
+                        + (_activeSampleRate > 0 ? 0.5 / _activeSampleRate : 0.0);
                 }
                 else if (TryGetLiveEdgeX(out edgeNow))
                 {

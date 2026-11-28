@@ -12,7 +12,7 @@ Every assembly, what it targets, what it depends on, and what is inside it.
 
 | Assembly | Output | Targets | Lang | C# files | C# lines | XAML | Public types |
 |---|---|---|---|---:|---:|---:|---:|
-| OcsFFT.App | WinExe | net10.0-windows | latest | 127 | 148,787 | 54 | 151 |
+| OcsFFT.App | WinExe | net10.0-windows | latest | 127 | 149,137 | 54 | 151 |
 | OcsFFT.Charting | Library | net10.0-windows | latest | 23 | 19,454 | 7 | 31 |
 | OcsFFT.Charting.Native | Library | net10.0-windows | latest | 42 | 11,937 | 0 | 105 |
 | OcsFFT.Core | Library | net10.0 | latest | 659 | 276,353 | 0 | 2066 |
@@ -80,12 +80,12 @@ One row per source folder, so a change can be located before it is made.
 | Folder | Files | Lines | Public types |
 |---|---:|---:|---:|
 | (root) | 5 | 2,753 | 5 |
-| Controls | 23 | 14,716 | 43 |
+| Controls | 23 | 15,052 | 43 |
 | Dialogs | 9 | 1,162 | 11 |
 | Robotics | 2 | 863 | 3 |
 | SelfTest | 1 | 3,915 | 1 |
 | Services | 11 | 4,557 | 26 |
-| Views | 76 | 120,821 | 86 |
+| Views | 76 | 120,835 | 86 |
 
 ### OcsFFT.Charting
 
@@ -161,13 +161,13 @@ defects hid longest.
 | Lines | File | Assembly |
 |---:|---|---|
 | 48,638 | OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs | OcsFFT.Core |
-| 30,738 | OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | OcsFFT.App |
+| 30,752 | OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | OcsFFT.App |
 | 12,500 | OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs | OcsFFT.App |
 | 7,592 | OcsFFT_Solution/src/OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs | OcsFFT.App |
 | 6,369 | OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.cs | OcsFFT.Transport |
 | 5,769 | OcsFFT_Solution/src/OcsFFT.Charting/Views/SimpleLineChart.xaml.cs | OcsFFT.Charting |
 | 5,276 | OcsFFT_Solution/src/OcsFFT.App/Views/SignalLabWindow.xaml.cs | OcsFFT.App |
-| 4,871 | OcsFFT_Solution/src/OcsFFT.App/Controls/NativeScopeChart.cs | OcsFFT.App |
+| 5,207 | OcsFFT_Solution/src/OcsFFT.App/Controls/NativeScopeChart.cs | OcsFFT.App |
 | 4,754 | OcsFFT_Solution/src/OcsFFT.Transport/EnfDeviceSelfTest.cs | OcsFFT.Transport |
 | 4,717 | OcsFFT_Solution/src/OcsFFT.Charting/Views/DigitalLaneChart.xaml.cs | OcsFFT.Charting |
 | 4,432 | OcsFFT_Solution/src/OcsFFT.App/Views/DspLabWindow.CurriculumAndAdvanced.cs | OcsFFT.App |
