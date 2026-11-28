@@ -99,9 +99,10 @@ namespace Enf.OcsFFT.App
             Enf.OcsFFT.Core.Diagnostics.FlightRecorder.Mark("app.start", 0, 0);
 
             // R94 (stage 8.5): wire the UI-freeze watchdog — heartbeat on the
-            // UI thread (250 ms), monitor on a thread-pool timer (500 ms,
-            // faster than the 1500 ms threshold so a recovery is always
-            // seen), transitions land in the log.
+            // UI thread (40 ms, 5x faster than the 200 ms threshold so healthy
+            // ticks never cross the threshold), monitor on a thread-pool timer
+            // (100 ms, strictly faster than the 200 ms threshold so recovery is
+            // observed promptly without phase-locking against the heartbeat).
             _freezeWatchdog.FrozenStarted += OnUiFreezeStarted;
             _freezeWatchdog.FrozenEnded += OnUiFreezeEnded;
             // R282at-B5 (agent 3 F-14): the heartbeat rode the DEFAULT
@@ -114,12 +115,12 @@ namespace Enf.OcsFFT.App
             _uiHeartbeatTimer = new System.Windows.Threading.DispatcherTimer(
                 System.Windows.Threading.DispatcherPriority.Normal)
             {
-                Interval = TimeSpan.FromMilliseconds(250)
+                Interval = TimeSpan.FromMilliseconds(40)
             };
             _uiHeartbeatTimer.Tick += OnUiHeartbeatTick;
             _uiHeartbeatTimer.Start();
             _freezeMonitorTimer = new System.Threading.Timer(
-                delegate(object state) { _freezeWatchdog.Check(); }, null, 500, 500);
+                delegate(object state) { _freezeWatchdog.Check(); }, null, 100, 100);
 
             var store = new ConfigStore();
             Store = store;

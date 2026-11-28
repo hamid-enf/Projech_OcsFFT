@@ -36,6 +36,19 @@ namespace Enf.OcsFFT.Core.Acquisition
         private const int FastContiguousSliceCap = 65536;
         private const int MaxTrackedCrossings = 256;
 
+        private sealed class MeasurementScratch
+        {
+            public bool InUse;
+            public double[] Conditioned;
+            public double[] Slice;
+            public double[] BlockBuf;
+            public readonly List<double> Rising = new List<double>(MaxTrackedCrossings);
+            public readonly List<double> Falling = new List<double>(MaxTrackedCrossings);
+        }
+
+        [ThreadStatic]
+        private static MeasurementScratch _threadScratch;
+
         public static PlanarMeasurementSnapshot MeasureWindow(
             PlanarAcquisitionStore store,
             int planeChannel,
@@ -153,62 +166,95 @@ namespace Enf.OcsFFT.Core.Acquisition
             snap.AcRms = acRms;
 
             // Filter the complete short window before testing for a flat signal.
-            double[] conditioned = null;
-            if (applyBw)
+            MeasurementScratch scratch = _threadScratch;
+            bool ownsScratch = false;
+            if (scratch == null)
             {
-                conditioned = new double[(int)totalLen];
-                bool warmupSufficient;
-                PlanarConditioningTracker.ReadConditionedWindow(
-                    store, planeChannel, windowStartG, conditioned.Length, displayMap, true, fs, conditioned, 0, out warmupSufficient);
-                if (!warmupSufficient)
-                {
-                    snap.ConditionedWindowUnavailable = true;
-                    snap.Min = snap.Max = snap.Vpp = snap.Mean = snap.Rms = snap.AcRms = double.NaN;
-                    return snap;
-                }
-                RecomputeMomentsFromConditionedSlice(conditioned, ref snap);
+                scratch = new MeasurementScratch();
+                _threadScratch = scratch;
             }
-            if (snap.Vpp <= 1e-12 || agg.ValidCount < 4) return snap;
-
-            // Edge intervals cannot span a missing region or a sample-rate change.
-            long timingStart = windowStartG;
-            if (endingSegment.StartIndex > timingStart)
-                timingStart = endingSegment.StartIndex;
-            for (int i = gaps.Count - 1; i >= 0; i--)
+            if (!scratch.InUse)
             {
-                GapInterval gap = gaps[i];
-                if (gap.StartG > windowEndG) continue;
-                if (gap.EndG > timingStart) timingStart = gap.EndG;
-                break;
+                scratch.InUse = true;
+                ownsScratch = true;
             }
-            if (timingStart > windowEndG) return snap;
-            long timingLength = windowEndG - timingStart + 1L;
-            int tailLen = (int)Math.Min(timingLength, (long)FastContiguousSliceCap);
-            long tailStart = windowEndG - tailLen + 1L;
-            double[] slice = new double[tailLen];
-            if (conditioned != null)
-                Array.Copy(conditioned, (int)(tailStart - windowStartG), slice, 0, tailLen);
             else
-                PlanarConditioningTracker.ReadConditionedWindow(
-                    store, planeChannel, tailStart, tailLen, displayMap, false, fs, slice, 0);
-
-            if (TryExtractTimingFromSlice(slice, fs, snap.Min, snap.Max, ref snap)) return snap;
-            if (timingLength > FastContiguousSliceCap)
             {
-                TryExtractTimingViaPyramidDescent(store, planeChannel, timingStart, windowEndG, fs, displayMap, agg.MinRaw, agg.MaxRaw, gaps, ref snap);
+                scratch = new MeasurementScratch();
             }
 
-            return snap;
+            try
+            {
+                double[] conditioned = null;
+                int condLen = (int)totalLen;
+                if (applyBw)
+                {
+                    int allocCond = condLen > 4096 ? FastContiguousSliceCap : condLen;
+                    if (scratch.Conditioned == null || scratch.Conditioned.Length < condLen)
+                        scratch.Conditioned = new double[allocCond];
+                    conditioned = scratch.Conditioned;
+                    bool warmupSufficient;
+                    PlanarConditioningTracker.ReadConditionedWindow(
+                        store, planeChannel, windowStartG, condLen, displayMap, true, fs, conditioned, 0, out warmupSufficient);
+                    if (!warmupSufficient)
+                    {
+                        snap.ConditionedWindowUnavailable = true;
+                        snap.Min = snap.Max = snap.Vpp = snap.Mean = snap.Rms = snap.AcRms = double.NaN;
+                        return snap;
+                    }
+                    RecomputeMomentsFromConditionedSlice(conditioned, condLen, ref snap);
+                }
+                if (snap.Vpp <= 1e-12 || agg.ValidCount < 4) return snap;
+
+                // Edge intervals cannot span a missing region or a sample-rate change.
+                long timingStart = windowStartG;
+                if (endingSegment.StartIndex > timingStart)
+                    timingStart = endingSegment.StartIndex;
+                for (int i = gaps.Count - 1; i >= 0; i--)
+                {
+                    GapInterval gap = gaps[i];
+                    if (gap.StartG > windowEndG) continue;
+                    if (gap.EndG > timingStart) timingStart = gap.EndG;
+                    break;
+                }
+                if (timingStart > windowEndG) return snap;
+                long timingLength = windowEndG - timingStart + 1L;
+                int tailLen = (int)Math.Min(timingLength, (long)FastContiguousSliceCap);
+                long tailStart = windowEndG - tailLen + 1L;
+                int allocSlice = tailLen > 4096 ? FastContiguousSliceCap : tailLen;
+                if (scratch.Slice == null || scratch.Slice.Length < tailLen)
+                    scratch.Slice = new double[allocSlice];
+                double[] slice = scratch.Slice;
+                if (conditioned != null)
+                    Array.Copy(conditioned, (int)(tailStart - windowStartG), slice, 0, tailLen);
+                else
+                    PlanarConditioningTracker.ReadConditionedWindow(
+                        store, planeChannel, tailStart, tailLen, displayMap, false, fs, slice, 0);
+
+                if (TryExtractTimingFromSlice(slice, tailLen, fs, snap.Min, snap.Max, scratch.Rising, scratch.Falling, ref snap)) return snap;
+                if (timingLength > FastContiguousSliceCap)
+                {
+                    if (scratch.BlockBuf == null || scratch.BlockBuf.Length < SimdEnvelopePyramid.L0Size + 1)
+                        scratch.BlockBuf = new double[SimdEnvelopePyramid.L0Size + 1];
+                    TryExtractTimingViaPyramidDescent(store, planeChannel, timingStart, windowEndG, fs, displayMap, agg.MinRaw, agg.MaxRaw, gaps, scratch.Rising, scratch.Falling, scratch.BlockBuf, ref snap);
+                }
+
+                return snap;
+            }
+            finally
+            {
+                if (ownsScratch) scratch.InUse = false;
+            }
         }
 
-        private static void RecomputeMomentsFromConditionedSlice(double[] slice, ref PlanarMeasurementSnapshot snap)
+        private static void RecomputeMomentsFromConditionedSlice(double[] slice, int length, ref PlanarMeasurementSnapshot snap)
         {
             double mn = double.PositiveInfinity;
             double mx = double.NegativeInfinity;
             double sum = 0.0;
             double sq = 0.0;
             long cnt = 0L;
-            for (int i = 0; i < slice.Length; i++)
+            for (int i = 0; i < length; i++)
             {
                 double v = slice[i];
                 if (double.IsNaN(v) || double.IsInfinity(v)) continue;
@@ -232,13 +278,16 @@ namespace Enf.OcsFFT.Core.Acquisition
 
         private static bool TryExtractTimingFromSlice(
             double[] y,
+            int sampleCount,
             double fs,
             double yMin,
             double yMax,
+            List<double> rising,
+            List<double> falling,
             ref PlanarMeasurementSnapshot snap)
         {
             double vpp = yMax - yMin;
-            if (!(vpp > 1e-12)) return false;
+            if (!(vpp > 1e-12) || sampleCount < 2) return false;
 
             double mid = 0.5 * (yMin + yMax);
             double hyst = 0.05 * vpp;
@@ -247,8 +296,8 @@ namespace Enf.OcsFFT.Core.Acquisition
             double v10 = yMin + 0.10 * vpp;
             double v90 = yMin + 0.90 * vpp;
 
-            List<double> rising = new List<double>();
-            List<double> falling = new List<double>();
+            rising.Clear();
+            falling.Clear();
             double riseSum = 0.0;
             int riseCount = 0;
             double fallSum = 0.0;
@@ -258,7 +307,7 @@ namespace Enf.OcsFFT.Core.Acquisition
             double tCross10 = double.NaN;
             double tCross90 = double.NaN;
 
-            for (int i = 1; i < y.Length; i++)
+            for (int i = 1; i < sampleCount; i++)
             {
                 double prev = y[i - 1];
                 double cur = y[i];
@@ -348,7 +397,7 @@ namespace Enf.OcsFFT.Core.Acquisition
             double avgPeriodSamples = totalSamplesSpan / cycles;
             // Do not keep reporting an old oscillation after the input goes
             // flat. As with the legacy live meter, require a recent edge.
-            if (y.Length - 1 - rising[rising.Count - 1] > 3.0 * avgPeriodSamples)
+            if (sampleCount - 1 - rising[rising.Count - 1] > 3.0 * avgPeriodSamples)
                 return false;
             snap.PeriodSeconds = avgPeriodSamples / fs;
             snap.FrequencyHz = fs / avgPeriodSamples;
@@ -412,6 +461,9 @@ namespace Enf.OcsFFT.Core.Acquisition
             double rawMin,
             double rawMax,
             GapLedgerSnapshot gaps,
+            List<double> risingG,
+            List<double> fallingG,
+            double[] blockBuf,
             ref PlanarMeasurementSnapshot snap)
         {
             double rawSpan = rawMax - rawMin;
@@ -426,10 +478,9 @@ namespace Enf.OcsFFT.Core.Acquisition
             long startB0 = windowStartG >> SimdEnvelopePyramid.L0Shift;
             long endB0 = windowEndG >> SimdEnvelopePyramid.L0Shift;
 
-            List<double> risingG = new List<double>();
-            List<double> fallingG = new List<double>();
+            risingG.Clear();
+            fallingG.Clear();
             int state = 0; // -1 = below rawLow, +1 = above rawHigh
-            double[] blockBuf = new double[SimdEnvelopePyramid.L0Size + 1];
             ChannelLinearMap rawIdentity = ChannelLinearMap.Identity(16);
 
             long curB0 = startB0;

@@ -64,10 +64,19 @@ namespace Enf.OcsFFT.Core.Signals
         public static Result Estimate(double[] first, double[] second, double fs,
             double firstHintHz, double secondHintHz)
         {
+            if (first == null || second == null || first.Length != second.Length)
+                return new Result { Reason = "need two coherent sine-like channels" };
+            return Estimate(first, second, first.Length, fs, firstHintHz, secondHintHz);
+        }
+
+        public static Result Estimate(double[] first, double[] second, int sampleCount, double fs,
+            double firstHintHz, double secondHintHz)
+        {
             var invalid = new Result { Reason = "need two coherent sine-like channels" };
-            if (first == null || second == null || first.Length != second.Length
-                || first.Length < 32 || !(fs > 0) || !Finite(fs)) return invalid;
-            int end = first.Length, start = end;
+            if (first == null || second == null || sampleCount < 32
+                || first.Length < sampleCount || second.Length < sampleCount
+                || !(fs > 0) || !Finite(fs)) return invalid;
+            int end = sampleCount, start = end;
             // The freshest COMPLETE contiguous paired run; do not stitch a
             // period across a lost sample or across different capture epochs.
             while (start > 0 && Finite(first[start - 1]) && Finite(second[start - 1])) start--;
@@ -168,10 +177,19 @@ namespace Enf.OcsFFT.Core.Signals
         public static Result EstimateAuto(double[] first, double[] second, double fs,
             double firstHintHz, double secondHintHz)
         {
-            Result locked = Estimate(first, second, fs, firstHintHz, secondHintHz);
-            if (first == null || second == null || first.Length != second.Length
-                || first.Length < 32 || !(fs > 0) || !Finite(fs)) return locked;
-            int end = first.Length, start = end;
+            if (first == null || second == null || first.Length != second.Length)
+                return new Result { Reason = "need two coherent sine-like channels" };
+            return EstimateAuto(first, second, first.Length, fs, firstHintHz, secondHintHz);
+        }
+
+        public static Result EstimateAuto(double[] first, double[] second, int sampleCount, double fs,
+            double firstHintHz, double secondHintHz)
+        {
+            Result locked = Estimate(first, second, sampleCount, fs, firstHintHz, secondHintHz);
+            if (first == null || second == null || sampleCount < 32
+                || first.Length < sampleCount || second.Length < sampleCount
+                || !(fs > 0) || !Finite(fs)) return locked;
+            int end = sampleCount, start = end;
             while (start > 0 && Finite(first[start - 1]) && Finite(second[start - 1])) start--;
             int n = end - start;
             if (n < 32) return locked;
@@ -243,44 +261,90 @@ namespace Enf.OcsFFT.Core.Signals
             return best;
         }
 
+        private sealed class SpectralScratch
+        {
+            public bool InUse;
+            public readonly double[][] Blocks = new double[17][];
+            public readonly double[][] Res = new double[17][];
+            public readonly double[][] Ims = new double[17][];
+            public readonly double[][] Zrs = new double[17][];
+            public readonly double[][] Zis = new double[17][];
+        }
+
+        [ThreadStatic]
+        private static SpectralScratch _spectralScratch;
+
         private static double SpectralHint(double[] data, int start, int n, double fs)
         {
             int fftN = 64;
-            while (fftN <= n / 2 && fftN < 65536) fftN *= 2;
-            if (fftN > n) fftN /= 2;
+            int log2 = 6;
+            while (fftN <= n / 2 && fftN < 65536) { fftN *= 2; log2++; }
+            if (fftN > n) { fftN /= 2; log2--; }
             if (fftN < 64) return double.NaN;
-            var block = new double[fftN];
-            double mean = 0;
-            int offset = start + n - fftN;
-            for (int i = 0; i < fftN; i++) mean += data[offset + i];
-            mean /= fftN;
-            for (int i = 0; i < fftN; i++)
-                block[i] = (data[offset + i] - mean)
-                    * (0.5 - 0.5 * Math.Cos(2 * Math.PI * i / (fftN - 1)));
-            var re = new double[fftN / 2 + 1];
-            var im = new double[fftN / 2 + 1];
-            FftEngine.RealForward(block, re, im);
-            int upper = fftN / 8;
-            int peak = -1;
-            double largest = 0;
-            // k>=3 supplies the minimum cycles for a meaningful 4-param
-            // fit. Band limit is the same >=8 samples/cycle as elsewhere.
-            for (int k = 3; k <= upper; k++)
+
+            SpectralScratch scratch = _spectralScratch;
+            bool ownsScratch = false;
+            if (scratch == null)
             {
-                double p = re[k] * re[k] + im[k] * im[k];
-                if (p > largest) { largest = p; peak = k; }
+                scratch = new SpectralScratch();
+                _spectralScratch = scratch;
             }
-            if (peak < 3 || !(largest > 1e-18)) return double.NaN;
-            double left = Math.Log(re[peak - 1] * re[peak - 1]
-                + im[peak - 1] * im[peak - 1] + 1e-30);
-            double center = Math.Log(largest + 1e-30);
-            double right = Math.Log(re[peak + 1] * re[peak + 1]
-                + im[peak + 1] * im[peak + 1] + 1e-30);
-            double curvature = left - 2 * center + right;
-            double correction = curvature < -1e-12 ? 0.5 * (left - right) / curvature : 0;
-            if (correction < -0.5) correction = -0.5;
-            if (correction > 0.5) correction = 0.5;
-            return (peak + correction) * fs / fftN;
+            double[] block, re, im, zr, zi;
+            if (!scratch.InUse)
+            {
+                scratch.InUse = true;
+                ownsScratch = true;
+                block = scratch.Blocks[log2] ?? (scratch.Blocks[log2] = new double[fftN]);
+                re = scratch.Res[log2] ?? (scratch.Res[log2] = new double[fftN / 2 + 1]);
+                im = scratch.Ims[log2] ?? (scratch.Ims[log2] = new double[fftN / 2 + 1]);
+                zr = scratch.Zrs[log2] ?? (scratch.Zrs[log2] = new double[fftN / 2]);
+                zi = scratch.Zis[log2] ?? (scratch.Zis[log2] = new double[fftN / 2]);
+            }
+            else
+            {
+                block = new double[fftN];
+                re = new double[fftN / 2 + 1];
+                im = new double[fftN / 2 + 1];
+                zr = new double[fftN / 2];
+                zi = new double[fftN / 2];
+            }
+
+            try
+            {
+                double mean = 0;
+                int offset = start + n - fftN;
+                for (int i = 0; i < fftN; i++) mean += data[offset + i];
+                mean /= fftN;
+                for (int i = 0; i < fftN; i++)
+                    block[i] = (data[offset + i] - mean)
+                        * (0.5 - 0.5 * Math.Cos(2 * Math.PI * i / (fftN - 1)));
+                FftEngine.RealForward(block, re, im, zr, zi);
+                int upper = fftN / 8;
+                int peak = -1;
+                double largest = 0;
+                // k>=3 supplies the minimum cycles for a meaningful 4-param
+                // fit. Band limit is the same >=8 samples/cycle as elsewhere.
+                for (int k = 3; k <= upper; k++)
+                {
+                    double p = re[k] * re[k] + im[k] * im[k];
+                    if (p > largest) { largest = p; peak = k; }
+                }
+                if (peak < 3 || !(largest > 1e-18)) return double.NaN;
+                double left = Math.Log(re[peak - 1] * re[peak - 1]
+                    + im[peak - 1] * im[peak - 1] + 1e-30);
+                double center = Math.Log(largest + 1e-30);
+                double right = Math.Log(re[peak + 1] * re[peak + 1]
+                    + im[peak + 1] * im[peak + 1] + 1e-30);
+                double curvature = left - 2 * center + right;
+                double correction = curvature < -1e-12 ? 0.5 * (left - right) / curvature : 0;
+                if (correction < -0.5) correction = -0.5;
+                if (correction > 0.5) correction = 0.5;
+                return (peak + correction) * fs / fftN;
+            }
+            finally
+            {
+                if (ownsScratch) scratch.InUse = false;
+            }
         }
 
         private static Tone FitToneNear(double[] data, int start, int n,

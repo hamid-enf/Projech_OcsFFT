@@ -42955,6 +42955,27 @@ steps:
                 "unequal frequencies do not produce a plausible relative phase");
             SelfTestHost.Check(!ScopePhaseDifference.Estimate(a, b, fs, fs / 3.0).Valid,
                 "near-Nyquist alias-prone phase is refused");
+
+            // Oversized reusable phase buffers + repeated SpectralHint calls must match exact-length slices.
+            var exactA = new double[4096];
+            var exactB = new double[4096];
+            var wideA = new double[8192];
+            var wideB = new double[8192];
+            for (int i = 0; i < 4096; i++)
+            {
+                double ang = 2.0 * Math.PI * f * i / fs;
+                exactA[i] = wideA[i] = 0.5 + Math.Cos(ang + Math.PI / 5.0);
+                exactB[i] = wideB[i] = -0.3 + Math.Cos(ang);
+            }
+            for (int i = 4096; i < wideA.Length; i++) { wideA[i] = double.NaN; wideB[i] = double.NaN; }
+            ScopePhaseDifference.Result exactRes = ScopePhaseDifference.EstimateAuto(exactA, exactB, fs, 0, 0);
+            ScopePhaseDifference.Result wideRes1 = ScopePhaseDifference.EstimateAuto(wideA, wideB, 4096, fs, 0, 0);
+            ScopePhaseDifference.Result wideRes2 = ScopePhaseDifference.EstimateAuto(wideA, wideB, 4096, fs, 0, 0);
+            SelfTestHost.Check(exactRes.Valid && wideRes1.Valid && wideRes2.Valid
+                && Math.Abs(exactRes.Degrees - wideRes1.Degrees) < 1e-12
+                && Math.Abs(wideRes1.Degrees - wideRes2.Degrees) < 1e-12
+                && Math.Abs(exactRes.FrequencyHz - wideRes1.FrequencyHz) < 1e-12,
+                "reusable oversized buffers and cached spectral scratch match exact-length phase fits");
         }
     }
 

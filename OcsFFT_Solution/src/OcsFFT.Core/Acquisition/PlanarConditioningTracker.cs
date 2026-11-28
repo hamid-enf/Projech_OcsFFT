@@ -21,6 +21,15 @@ namespace Enf.OcsFFT.Core.Acquisition
         private long _lastProcessedG = -1L;
         private ChannelCoupling _lastCoupling = ChannelCoupling.DC;
 
+        [ThreadStatic]
+        private static double[] _bwScratch;
+        [ThreadStatic]
+        private static bool _bwScratchInUse;
+        [ThreadStatic]
+        private static double[] _lowRateBaselineScratch;
+        [ThreadStatic]
+        private static bool _lowRateScratchInUse;
+
         public double DcBaselinePreInvert
         {
             get { return _dcBaselinePreInvert; }
@@ -132,43 +141,64 @@ namespace Enf.OcsFFT.Core.Acquisition
             int warmCount = startG > warmStart ? (int)(startG - warmStart) : 0;
             warmupSufficient = needed <= warmCount;
             if (warmCount > int.MaxValue - count) throw new ArgumentOutOfRangeException("count");
-            double[] temp = new double[warmCount + count];
-            int validTotal = store.CopyCalibratedWindow(planeChannel, warmStart, warmCount + count, displayMap, temp, 0);
-
-            double xAlpha = 2.0 * Math.PI * ScopeChannel.BwLimitHz / sampleRateHz;
-            double alpha = xAlpha < 1e-5 ? xAlpha * (1.0 - xAlpha * 0.5) : 1.0 - Math.Exp(-xAlpha);
-            double lpState = 0.0;
-            bool seeded = false;
-            for (int i = 0; i < temp.Length; i++)
+            int totalWanted = warmCount + count;
+            bool ownsScratch = false;
+            double[] temp;
+            if (!_bwScratchInUse)
             {
-                double x = temp[i];
-                if (double.IsNaN(x) || double.IsInfinity(x))
-                {
-                    // A missing sample breaks the known filter history.
-                    warmupSufficient = false;
-                    seeded = false;
-                    continue;
-                }
-                if (!seeded)
-                {
-                    lpState = x;
-                    seeded = true;
-                }
-                else
-                {
-                    lpState += alpha * (x - lpState);
-                }
-                temp[i] = lpState;
+                _bwScratchInUse = true;
+                ownsScratch = true;
+                if (_bwScratch == null || _bwScratch.Length < totalWanted)
+                    _bwScratch = new double[totalWanted];
+                temp = _bwScratch;
             }
-
-            Array.Copy(temp, warmCount, dst, dstOffset, count);
-            int validOut = 0;
-            for (int i = 0; i < count; i++)
+            else
             {
-                double v = dst[dstOffset + i];
-                if (!double.IsNaN(v) && !double.IsInfinity(v)) validOut++;
+                temp = new double[totalWanted];
             }
-            return validTotal > 0 ? validOut : 0;
+            try
+            {
+                int validTotal = store.CopyCalibratedWindow(planeChannel, warmStart, totalWanted, displayMap, temp, 0);
+
+                double xAlpha = 2.0 * Math.PI * ScopeChannel.BwLimitHz / sampleRateHz;
+                double alpha = xAlpha < 1e-5 ? xAlpha * (1.0 - xAlpha * 0.5) : 1.0 - Math.Exp(-xAlpha);
+                double lpState = 0.0;
+                bool seeded = false;
+                for (int i = 0; i < totalWanted; i++)
+                {
+                    double x = temp[i];
+                    if (double.IsNaN(x) || double.IsInfinity(x))
+                    {
+                        // A missing sample breaks the known filter history.
+                        warmupSufficient = false;
+                        seeded = false;
+                        continue;
+                    }
+                    if (!seeded)
+                    {
+                        lpState = x;
+                        seeded = true;
+                    }
+                    else
+                    {
+                        lpState += alpha * (x - lpState);
+                    }
+                    temp[i] = lpState;
+                }
+
+                Array.Copy(temp, warmCount, dst, dstOffset, count);
+                int validOut = 0;
+                for (int i = 0; i < count; i++)
+                {
+                    double v = dst[dstOffset + i];
+                    if (!double.IsNaN(v) && !double.IsInfinity(v)) validOut++;
+                }
+                return validTotal > 0 ? validOut : 0;
+            }
+            finally
+            {
+                if (ownsScratch) _bwScratchInUse = false;
+            }
         }
 
         private void AdvanceAcBaseline(
@@ -235,25 +265,45 @@ namespace Enf.OcsFFT.Core.Acquisition
             {
                 int count = (int)Math.Min(published - fromG, 65536L);
                 long start = published - count;
-                double[] buf = new double[count];
-                store.CopyCalibratedWindow(planeChannel, start, count, preAcMap, buf, 0);
-                double alpha = 1.0 - Math.Exp(-2.0 * Math.PI * ScopeChannel.AcCornerHz / fs);
-                for (int i = 0; i < count; i++)
+                bool ownsLowRate = false;
+                double[] buf;
+                if (!_lowRateScratchInUse)
                 {
-                    double x = buf[i];
-                    if (double.IsNaN(x) || double.IsInfinity(x)) { _baselineInitialized = false; continue; }
-                    if (!_baselineInitialized)
-                    {
-                        _dcBaselinePreInvert = x;
-                        _baselineInitialized = true;
-                    }
-                    else
-                    {
-                        _dcBaselinePreInvert += alpha * (x - _dcBaselinePreInvert);
-                    }
+                    _lowRateScratchInUse = true;
+                    ownsLowRate = true;
+                    if (_lowRateBaselineScratch == null || _lowRateBaselineScratch.Length < count)
+                        _lowRateBaselineScratch = new double[count > 4096 ? 65536 : count];
+                    buf = _lowRateBaselineScratch;
                 }
-                _lastProcessedG = published;
-                return;
+                else
+                {
+                    buf = new double[count];
+                }
+                try
+                {
+                    store.CopyCalibratedWindow(planeChannel, start, count, preAcMap, buf, 0);
+                    double alpha = 1.0 - Math.Exp(-2.0 * Math.PI * ScopeChannel.AcCornerHz / fs);
+                    for (int i = 0; i < count; i++)
+                    {
+                        double x = buf[i];
+                        if (double.IsNaN(x) || double.IsInfinity(x)) { _baselineInitialized = false; continue; }
+                        if (!_baselineInitialized)
+                        {
+                            _dcBaselinePreInvert = x;
+                            _baselineInitialized = true;
+                        }
+                        else
+                        {
+                            _dcBaselinePreInvert += alpha * (x - _dcBaselinePreInvert);
+                        }
+                    }
+                    _lastProcessedG = published;
+                    return;
+                }
+                finally
+                {
+                    if (ownsLowRate) _lowRateScratchInUse = false;
+                }
             }
 
             // Keep the number of aggregate queries bounded as rates scale;

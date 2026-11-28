@@ -605,9 +605,20 @@ namespace Enf.OcsFFT.App
                     double pairHz;
                     pairedRate = rateChart.TrySnapshotPhasePair(0, 1, 128, 128,
                         out x, out y, out pairHz) && x.Length == 128 && Math.Abs(pairHz - 1000) < 1e-9;
+                    double[] reuseX = null, reuseY = null;
+                    int reuseCount;
+                    double reuseHz;
+                    pairedRate = pairedRate && rateChart.TrySnapshotPhasePair(0, 1, 128, 128,
+                        ref reuseX, ref reuseY, out reuseCount, out reuseHz)
+                        && reuseCount == 128 && reuseX != null && reuseX.Length == 128 && Math.Abs(reuseHz - 1000) < 1e-9;
+                    double[] firstReuseX = reuseX;
                     rateChart.FeedStreamMirror(1, new double[100], 2000, 0, 1000);
                     pairedRate = pairedRate && rateChart.TrySnapshotPhasePair(0, 1, 128, 128,
                         out x, out y, out pairHz) && x.Length == 100 && Math.Abs(pairHz - 2000) < 1e-9;
+                    pairedRate = pairedRate && rateChart.TrySnapshotPhasePair(0, 1, 128, 128,
+                        ref reuseX, ref reuseY, out reuseCount, out reuseHz)
+                        && object.ReferenceEquals(firstReuseX, reuseX)
+                        && reuseCount == 100 && reuseX.Length == 128 && Math.Abs(reuseHz - 2000) < 1e-9;
                     rateChart.FeedStreamMirror(0, new double[100], 2000, -0.1, 1100);
                     skewAccepted = rateChart.StreamBackwardChunkDrops() == 0
                         && rateChart.StreamMirrorHeld(0) == 1200

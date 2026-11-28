@@ -2,6 +2,7 @@
 using System.Globalization;
 using System.Threading.Tasks;
 using System.Windows;
+using Enf.OcsFFT.Core.Acquisition;
 using Enf.OcsFFT.Core.Signals;
 
 namespace Enf.OcsFFT.App.Views
@@ -19,6 +20,10 @@ namespace Enf.OcsFFT.App.Views
         // queues, AUTO and independently re-zeroed static mirrors do not.
         private bool _quickPhaseVerifiedWirePair;
         private bool _quickPhaseWasDynamic;
+        private double[] _quickPhaseBuf1;
+        private double[] _quickPhaseBuf2;
+        private double[] _quickPhaseAltBuf1;
+        private double[] _quickPhaseAltBuf2;
         private const int QuickPhaseMaxSamples = 65536;
 
         internal static bool QuickPhaseCanPublish(int workerEpoch, int currentEpoch, bool held)
@@ -186,6 +191,20 @@ namespace Enf.OcsFFT.App.Views
             if (!(fs > 0) || double.IsNaN(fs) || double.IsInfinity(fs)) return;
             double f1 = _measurements[0].FrequencyHz(fs);
             double f2 = _measurements[1].FrequencyHz(fs);
+            if (_fastMetricsDrain && _fastMetricsFeed != null)
+            {
+                // Under OCSFFT_FAST_METRICS=1 the per-sample measurement
+                // accumulators are bypassed; reuse the pyramid's frequency as a
+                // search hint so QuickPhase sizes its snapshot to ~64 cycles
+                // instead of falling back to 65536 samples + 2x 64k FFTs.
+                // ScopePhaseDifference still verifies the tone on the exact
+                // paired samples; the hint is never returned as a result.
+                PlanarMeasurementSnapshot m0, m1;
+                if (!(f1 > 0.0) && _fastMetricsFeed.TryGet(0, out m0) && m0.FrequencyHz > 0.0)
+                    f1 = m0.FrequencyHz;
+                if (!(f2 > 0.0) && _fastMetricsFeed.TryGet(1, out m1) && m1.FrequencyHz > 0.0)
+                    f2 = m1.FrequencyHz;
+            }
             int phaseSamples = ScopePhaseDifference.SnapshotSamples(fs, f1, f2, QuickPhaseMaxSamples);
             // These are edge-counter HINTS, not independent proof that the
             // paired waveforms have unequal fundamentals. When both are
@@ -193,6 +212,7 @@ namespace Enf.OcsFFT.App.Views
             // FFT on the SAME paired samples; no FFT is run in the UI tick.
             // Neither a noisy counter nor a spectral peak alone is a phase.
             double[] ch1, ch2;
+            int pairCount;
             // The mirror's two locks give ONE common wire grid, not two
             // independently tail-aligned channel windows. Full-rate within
             // the cap: never alias a decimated phase measurement. NaN seams
@@ -203,20 +223,26 @@ namespace Enf.OcsFFT.App.Views
                 // indices. Static chart lines may not expose a streaming
                 // mirror; take only a bounded, equal-index tail instead.
                 int n = Math.Min(phaseSamples, _deepWindow[0].Length);
-                ch1 = new double[n]; ch2 = new double[n];
-                Array.Copy(_deepWindow[0], _deepWindow[0].Length - n, ch1, 0, n);
-                Array.Copy(_deepWindow[1], _deepWindow[1].Length - n, ch2, 0, n);
+                if (_quickPhaseBuf1 == null || _quickPhaseBuf1.Length < n) _quickPhaseBuf1 = new double[n];
+                if (_quickPhaseBuf2 == null || _quickPhaseBuf2.Length < n) _quickPhaseBuf2 = new double[n];
+                Array.Copy(_deepWindow[0], _deepWindow[0].Length - n, _quickPhaseBuf1, 0, n);
+                Array.Copy(_deepWindow[1], _deepWindow[1].Length - n, _quickPhaseBuf2, 0, n);
+                ch1 = _quickPhaseBuf1;
+                ch2 = _quickPhaseBuf2;
+                pairCount = n;
             }
             else
             {
                 double pairRate;
                 if (!ScopeChart.TrySnapshotPhasePair(0, 1, phaseSamples,
-                    phaseSamples, out ch1, out ch2, out pairRate))
+                    phaseSamples, ref _quickPhaseBuf1, ref _quickPhaseBuf2, out pairCount, out pairRate))
                 {
                     QuickPhaseText.Text = "Δφ — (no aligned sample grid/rate epoch)";
                     _quickPhaseHasValue = false;
                     return;
                 }
+                ch1 = _quickPhaseBuf1;
+                ch2 = _quickPhaseBuf2;
                 if (Math.Abs(pairRate - fs) > fs * 1e-6)
                 {
                     // The counters describe NOW; if CH2 is behind a rate
@@ -224,11 +250,17 @@ namespace Enf.OcsFFT.App.Views
                     // Request enough old-rate samples for an FFT seed; a
                     // window shortened for the newer rate may hold fewer
                     // than 2.5 cycles at the older one.
-                    double[] older1, older2;
+                    int olderCount;
                     double olderRate;
                     if (ScopeChart.TrySnapshotPhasePair(0, 1, QuickPhaseMaxSamples,
-                        QuickPhaseMaxSamples, out older1, out older2, out olderRate))
-                    { ch1 = older1; ch2 = older2; pairRate = olderRate; }
+                        QuickPhaseMaxSamples, ref _quickPhaseAltBuf1, ref _quickPhaseAltBuf2,
+                        out olderCount, out olderRate))
+                    {
+                        ch1 = _quickPhaseAltBuf1;
+                        ch2 = _quickPhaseAltBuf2;
+                        pairCount = olderCount;
+                        pairRate = olderRate;
+                    }
                     f1 = f2 = double.NaN;
                 }
                 fs = pairRate;
@@ -239,7 +271,7 @@ namespace Enf.OcsFFT.App.Views
             Task.Run(() =>
             {
                 ScopePhaseDifference.Result result;
-                try { result = ScopePhaseDifference.EstimateAuto(ch1, ch2, fs, f1, f2); }
+                try { result = ScopePhaseDifference.EstimateAuto(ch1, ch2, pairCount, fs, f1, f2); }
                 catch (Exception ex) { result = new ScopePhaseDifference.Result { Reason = ex.GetType().Name }; }
                 Dispatcher.BeginInvoke(new Action(() =>
                 {

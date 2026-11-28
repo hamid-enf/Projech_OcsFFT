@@ -1103,7 +1103,16 @@ namespace Enf.OcsFFT.Core
                 ok = ok && writerDone && joined && writerFault == null && !accepted
                     && !result.HasData && double.IsNaN(result.FrequencyHz);
             }
-            SelfTestHost.Check(ok, "planar measurement boundary rejects foreign, out-of-range, evicted, reset and faulted views, including reset during read");
+            var reentrantStore = new PlanarAcquisitionStore(1, SampleCodeFormat.Int16, 65536, null);
+            reentrantStore.AppendFrameGroup(PulseFrame(0, 600, 1000));
+            var reentrantBoundary = reentrantStore.CaptureSnapshot();
+            PlanarMeasurementSnapshot outerSnap, innerSnap = default(PlanarMeasurementSnapshot);
+            bool reentrantOk = PlanarWindowMeasurements.TryMeasureWindowCore(reentrantStore, reentrantBoundary, 0, 0, 599,
+                map, false, delegate { innerSnap = PlanarWindowMeasurements.MeasureWindow(reentrantStore, 0, 0, 299, map, false); }, out outerSnap);
+            SelfTestHost.Check(ok && reentrantOk && outerSnap.HasData && innerSnap.HasData
+                && Math.Abs(outerSnap.FrequencyHz - 10.0) < 0.001
+                && Math.Abs(innerSnap.FrequencyHz - 10.0) < 0.001,
+                "planar measurement boundary rejects foreign, out-of-range, evicted, reset and faulted views, including reset and re-entrant read during validation");
         }
 
         private static void CheckPlanarMeasurementTimingFreshness()

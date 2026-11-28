@@ -2371,8 +2371,11 @@ namespace Enf.OcsFFT.App.Controls
         public bool TrySnapshotXyPair(int xLine, int yLine, long windowSamples, int budget, out double[] xs, out double[] ys)
         {
             double ignoredRate;
+            int ignoredCount;
+            xs = null;
+            ys = null;
             return SnapshotXyPair(xLine, yLine, windowSamples, budget,
-                out xs, out ys, out ignoredRate, false);
+                true, ref xs, ref ys, out ignoredCount, out ignoredRate, false);
         }
 
         /// <summary>Phase-only snapshot: one clean shared rate epoch, with
@@ -2382,15 +2385,30 @@ namespace Enf.OcsFFT.App.Controls
         public bool TrySnapshotPhasePair(int xLine, int yLine, long windowSamples, int budget,
             out double[] xs, out double[] ys, out double sampleRateHz)
         {
+            int ignoredCount;
+            xs = null;
+            ys = null;
             return SnapshotXyPair(xLine, yLine, windowSamples, budget,
-                out xs, out ys, out sampleRateHz, true);
+                true, ref xs, ref ys, out ignoredCount, out sampleRateHz, true);
+        }
+
+        /// <summary>Reusable-buffer phase-only snapshot avoiding per-tick LOH allocations.</summary>
+        public bool TrySnapshotPhasePair(int xLine, int yLine, long windowSamples, int budget,
+            ref double[] xsBuffer, ref double[] ysBuffer, out int sampleCount, out double sampleRateHz)
+        {
+            return SnapshotXyPair(xLine, yLine, windowSamples, budget,
+                false, ref xsBuffer, ref ysBuffer, out sampleCount, out sampleRateHz, true);
         }
 
         private bool SnapshotXyPair(int xLine, int yLine, long windowSamples, int budget,
-            out double[] xs, out double[] ys, out double sampleRateHz, bool phase)
+            bool allocateExact, ref double[] xs, ref double[] ys, out int sampleCount, out double sampleRateHz, bool phase)
         {
-            xs = null;
-            ys = null;
+            if (allocateExact)
+            {
+                xs = null;
+                ys = null;
+            }
+            sampleCount = 0;
             sampleRateHz = 0;
             if (xLine == yLine || xLine < 0 || yLine < 0 || xLine >= LineCount || yLine >= LineCount)
             {
@@ -2454,8 +2472,20 @@ namespace Enf.OcsFFT.App.Controls
                 long stride = Math.Max(1L, (n + cap - 1) / cap);
                 int drawn = (int)((n + stride - 1) / stride);
 
-                double[] outX = new double[drawn];
-                double[] outY = new double[drawn];
+                double[] outX;
+                double[] outY;
+                if (allocateExact)
+                {
+                    outX = new double[drawn];
+                    outY = new double[drawn];
+                }
+                else
+                {
+                    if (xs == null || xs.Length < drawn) xs = new double[drawn];
+                    if (ys == null || ys.Length < drawn) ys = new double[drawn];
+                    outX = xs;
+                    outY = ys;
+                }
                 int capX = ringX.Length, capY = ringY.Length;
                 long headX = _mirrorHead[xLine], headY = _mirrorHead[yLine];
                 int w = 0;
@@ -2482,6 +2512,7 @@ namespace Enf.OcsFFT.App.Controls
                 }
                 xs = outX;
                 ys = outY;
+                sampleCount = w;
                 LastXyGuardBits = 128;
                 return w >= 2;
             }
