@@ -3782,7 +3782,7 @@ namespace Enf.OcsFFT.App
                         bool bounds = session.Store.TryGetRetainedTimeBounds(out fg, out pg, out fSec, out lSec, out dt);
                         double spanRet = Math.Max(dt, lSec - fSec);
 
-                        // 1. Points mode shifted by lineSkews
+                        // 1. Points mode shifted by lineSkews: CH0 peak at 0.0045s is inside [0.0044, 0.0046); CH1 trough at 0.0037s is outside.
                         bool ptBuilt = builder.TryBuild(0.0044, 0.0046, maps, skews)
                             && builder.Mode == Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder.FrameMode.Points;
                         bool ptApplied = ptBuilt && chart.TryApplyDirectPlanarStandaloneFrame(
@@ -3792,8 +3792,13 @@ namespace Enf.OcsFFT.App
                         double drawnLatest0 = 0.0, drawnSpan0 = 0.0;
                         bool winPt = chart.TryGetDrawnWindow(0, out drawnLatest0, out drawnSpan0)
                             && chart.IsDirectPlanarLine(0) && chart.IsDirectPlanarLine(1);
+                        double ptMin0 = 0.0, ptMax0 = 0.0, ptMin1 = 0.0, ptMax1 = 0.0;
+                        bool ptExtrema = ptApplied
+                            && chart.TryGetRenderedEnvelopeExtrema(0, out ptMin0, out ptMax0)
+                            && chart.TryGetRenderedEnvelopeExtrema(1, out ptMin1, out ptMax1)
+                            && Math.Abs(ptMax0 - 4.0) < 1e-6 && Math.Abs(ptMin1) < 1e-6;
 
-                        // 2. Envelope mode shifted by lineSkews
+                        // 2. Envelope mode shifted by lineSkews: both CH0 (+4.0 at 0.0045s) and CH1 (-4.0 at 0.0037s) sit inside [0.0020, 0.0070).
                         bool envBuilt = builder.TryBuild(0.0020, 0.0070, maps, skews)
                             && builder.Mode == Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder.FrameMode.Envelope;
                         bool envApplied = envBuilt && chart.TryApplyDirectPlanarStandaloneFrame(
@@ -3801,9 +3806,15 @@ namespace Enf.OcsFFT.App
                             0x3, 0.0020, 0.0070, lSec, fSec, spanRet);
                         chart.SetXRange(0.0020, 0.0070);
                         chart.UpdateLayout();
+                        double envMin0 = 0.0, envMax0 = 0.0, envMin1 = 0.0, envMax1 = 0.0;
+                        bool envExtrema = envApplied
+                            && chart.TryGetRenderedEnvelopeExtrema(0, out envMin0, out envMax0)
+                            && chart.TryGetRenderedEnvelopeExtrema(1, out envMin1, out envMax1)
+                            && Math.Abs(envMax0 - 4.0) < 1e-6 && Math.Abs(envMin1 + 4.0) < 1e-6;
 
-                        ok = bounds && ptApplied && winPt && envApplied;
-                        if (!ok) detail = "bounds=" + bounds + " ptApplied=" + ptApplied + " winPt=" + winPt + " envApplied=" + envApplied;
+                        ok = bounds && ptApplied && winPt && ptExtrema && envApplied && envExtrema;
+                        if (!ok) detail = "bounds=" + bounds + " ptApplied=" + ptApplied + " winPt=" + winPt
+                            + " ptExtrema=" + ptExtrema + " envApplied=" + envApplied + " envExtrema=" + envExtrema;
                     }
                 }
                 catch (Exception ex) { err = ex; }

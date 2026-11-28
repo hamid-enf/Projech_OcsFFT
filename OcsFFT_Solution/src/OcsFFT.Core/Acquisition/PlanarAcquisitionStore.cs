@@ -1317,6 +1317,95 @@ namespace Enf.OcsFFT.Core.Acquisition
             }
         }
 
+        /// <summary>Copy per-channel skewed calibrated sample points from one
+        /// frozen store snapshot without widening the shared index window by
+        /// opposing channel XPos / deskew offsets. Each channel's timestamps are
+        /// written shifted by <paramref name="lineSkews"/>[ch].</summary>
+        public bool TryCopySkewedDisplayPoints(PlanarStoreSnapshot snapshot,
+            long[] channelStartG, int[] channelCounts, ChannelLinearMap[] maps, double[] lineSkews,
+            double[][] channelTimes, double[][] values)
+        {
+            if (channelStartG == null || channelCounts == null || maps == null || lineSkews == null
+                || channelTimes == null || values == null
+                || channelStartG.Length < _channelCount || channelCounts.Length < _channelCount
+                || maps.Length < _channelCount || lineSkews.Length < _channelCount
+                || channelTimes.Length < _channelCount || values.Length < _channelCount)
+                throw new ArgumentException("Every plane requires start index, count, map, skew, and output buffers.");
+            for (int ch = 0; ch < _channelCount; ch++)
+            {
+                int count = channelCounts[ch];
+                if (count < 0 || count > MaxSynchronizedDisplayPoints)
+                    throw new ArgumentOutOfRangeException("channelCounts");
+                if (count == 0) continue;
+                if (channelStartG[ch] < 0 || channelStartG[ch] > long.MaxValue - count)
+                    throw new ArgumentOutOfRangeException("channelStartG");
+                if (channelTimes[ch] == null || channelTimes[ch].Length < count
+                    || values[ch] == null || values[ch].Length < count
+                    || object.ReferenceEquals(channelTimes[ch], values[ch]))
+                    throw new ArgumentException("Time and plane output buffers must be distinct and sufficiently sized.");
+                for (int other = 0; other < ch; other++)
+                {
+                    if (object.ReferenceEquals(values[ch], values[other])
+                        || object.ReferenceEquals(channelTimes[ch], channelTimes[other]))
+                        throw new ArgumentException("Plane output buffers must be distinct.");
+                }
+            }
+            lock (_writeGate)
+            {
+                for (int ch = 0; ch < _channelCount; ch++)
+                {
+                    int cnt = channelCounts[ch];
+                    for (int i = 0; i < cnt; i++)
+                    {
+                        channelTimes[ch][i] = double.NaN;
+                        values[ch][i] = double.NaN;
+                    }
+                }
+                if (!object.ReferenceEquals(snapshot.Owner, this) || snapshot.Generation != _generation
+                    || !snapshot.IsSeeded || !_seeded || _writeFault != null
+                    || snapshot.TimeAxis == null || !snapshot.TimeAxis.IsSeeded)
+                    return false;
+                for (int ch = 0; ch < _channelCount; ch++)
+                {
+                    int cnt = channelCounts[ch];
+                    if (cnt == 0) continue;
+                    long sg = channelStartG[ch];
+                    long eg = sg + cnt;
+                    if (sg < snapshot.FirstValidG || sg < _firstValidG
+                        || eg > snapshot.PublishedG || eg > _publishedG)
+                        return false;
+                }
+                for (int ch = 0; ch < _channelCount; ch++)
+                {
+                    int cnt = channelCounts[ch];
+                    if (cnt == 0) continue;
+                    long sg = channelStartG[ch];
+                    double skew = lineSkews[ch];
+                    if (double.IsNaN(skew) || double.IsInfinity(skew)) return false;
+                    int hint = -1;
+                    double previous = double.NegativeInfinity;
+                    for (int i = 0; i < cnt; i++)
+                    {
+                        double time = snapshot.TimeAxis.SecondsAt(sg + i, ref hint) + skew;
+                        if (double.IsNaN(time) || double.IsInfinity(time) || !(time > previous))
+                        {
+                            for (int c2 = 0; c2 < _channelCount; c2++)
+                                for (int j = 0; j < channelCounts[c2]; j++)
+                                {
+                                    channelTimes[c2][j] = double.NaN;
+                                    values[c2][j] = double.NaN;
+                                }
+                            return false;
+                        }
+                        channelTimes[ch][i] = time;
+                        previous = time;
+                    }
+                    CopyCalibratedWindowLocked(ch, sg, cnt, maps[ch], values[ch], 0);
+                }
+                return true;
+            }
+        }
+
         /// <summary>
         /// Fold all channels against one frozen boundary while preventing page
         /// eviction during the fold. If the boundary has already been evicted

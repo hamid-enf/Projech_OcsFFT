@@ -29,11 +29,15 @@ namespace Enf.OcsFFT.Core.Acquisition
         private readonly bool[][] _ovHas, _ovGap;
         private readonly int[] _ovFilled;
         private readonly double[] _lineSkews;
+        private readonly long[] _chFirst;
+        private readonly int[] _chCounts;
+        private readonly double[][] _pointTimes;
 
         // Arrays are borrowed until the next Build call; one owner/thread.
         public PlanarAcquisitionStore Store { get { return _store; } }
         public FrameMode Mode { get; private set; }
         public int Count { get; private set; }
+        public bool HasPerChannelPoints { get; private set; }
         public PlanarStoreSnapshot Snapshot { get; private set; }
         public long FirstIndex { get; private set; }
         public long EndIndexExclusive { get; private set; }
@@ -49,6 +53,8 @@ namespace Enf.OcsFFT.Core.Acquisition
         public double[] Times { get { return _times; } }
         public double[][] Values { get { return _values; } }
         public double[] LineSkews { get { return _lineSkews; } }
+        public int[] ChannelPointCounts { get { return _chCounts; } }
+        public double[][] ChannelPointTimes { get { return _pointTimes; } }
         public double[][] BucketX { get { return _x; } }
         public double[][] BucketMin { get { return _min; } }
         public double[][] BucketMax { get { return _max; } }
@@ -79,9 +85,13 @@ namespace Enf.OcsFFT.Core.Acquisition
             _ovX = new double[n][]; _ovMin = new double[n][]; _ovMax = new double[n][];
             _ovHas = new bool[n][]; _ovGap = new bool[n][]; _ovFilled = new int[n];
             _lineSkews = new double[n];
+            _chFirst = new long[n];
+            _chCounts = new int[n];
+            _pointTimes = new double[n][];
             for (int ch = 0; ch < n; ch++)
             {
                 _values[ch] = new double[maxPoints];
+                _pointTimes[ch] = new double[maxPoints];
                 _x[ch] = new double[maxBuckets]; _min[ch] = new double[maxBuckets]; _max[ch] = new double[maxBuckets];
                 _has[ch] = new bool[maxBuckets]; _gap[ch] = new bool[maxBuckets];
                 _ovX[ch] = new double[MaxOverviewBuckets];
@@ -110,11 +120,12 @@ namespace Enf.OcsFFT.Core.Acquisition
         public bool TryBuild(double leftSeconds, double rightSeconds,
             ChannelLinearMap[] displayMaps = null, double[] lineSkews = null)
         {
-            Mode = FrameMode.Empty; Count = 0; Snapshot = default(PlanarStoreSnapshot);
+            Mode = FrameMode.Empty; Count = 0; HasPerChannelPoints = false; Snapshot = default(PlanarStoreSnapshot);
             FirstIndex = EndIndexExclusive = 0;
             BeforeRetainedRange = AfterPublishedRange = false;
             StoreFirstValidSeconds = StorePublishedLastSeconds = double.NaN;
             LastAttemptCount = 0;
+            Array.Clear(_chCounts, 0, _chCounts.Length);
             if (double.IsNaN(leftSeconds) || double.IsInfinity(leftSeconds)
                 || double.IsNaN(rightSeconds) || double.IsInfinity(rightSeconds)
                 || !(rightSeconds > leftSeconds) || double.IsInfinity(rightSeconds - leftSeconds)) return false;
@@ -124,20 +135,20 @@ namespace Enf.OcsFFT.Core.Acquisition
                 for (int ch = 0; ch < _store.ChannelCount; ch++)
                     if (!displayMaps[ch].IsValid) return false;
             }
-            double minSkew = 0.0, maxSkew = 0.0;
             bool hasNonZeroSkew = false;
             if (lineSkews != null)
             {
                 if (lineSkews.Length < _store.ChannelCount) return false;
-                minSkew = double.PositiveInfinity;
-                maxSkew = double.NegativeInfinity;
                 for (int ch = 0; ch < _store.ChannelCount; ch++)
                 {
                     double s = lineSkews[ch];
                     if (double.IsNaN(s) || double.IsInfinity(s)) return false;
+                    double rL = leftSeconds - s;
+                    double rR = rightSeconds - s;
+                    if (double.IsNaN(rL) || double.IsInfinity(rL)
+                        || double.IsNaN(rR) || double.IsInfinity(rR) || !(rR > rL))
+                        return false;
                     _lineSkews[ch] = s;
-                    if (s < minSkew) minSkew = s;
-                    if (s > maxSkew) maxSkew = s;
                     if (s != 0.0) hasNonZeroSkew = true;
                 }
             }
@@ -145,12 +156,6 @@ namespace Enf.OcsFFT.Core.Acquisition
             {
                 Array.Clear(_lineSkews, 0, _lineSkews.Length);
             }
-            double rawLeftSeconds = hasNonZeroSkew ? leftSeconds - maxSkew : leftSeconds;
-            double rawRightSeconds = hasNonZeroSkew ? rightSeconds - minSkew : rightSeconds;
-            if (double.IsNaN(rawLeftSeconds) || double.IsInfinity(rawLeftSeconds)
-                || double.IsNaN(rawRightSeconds) || double.IsInfinity(rawRightSeconds)
-                || !(rawRightSeconds > rawLeftSeconds))
-                return false;
             for (int attempt = 0; attempt < MaxSnapshotRetries; attempt++)
             {
                 LastAttemptCount = attempt + 1;
@@ -172,33 +177,90 @@ namespace Enf.OcsFFT.Core.Acquisition
                 double storeLastSec = snapshot.TimeAxis.SecondsAt(snapshot.PublishedG - 1L);
                 if (double.IsNaN(storeFirstSec) || double.IsInfinity(storeFirstSec)
                     || double.IsNaN(storeLastSec) || double.IsInfinity(storeLastSec)) return false;
-                long first, after;
-                if (!snapshot.TimeAxis.TryGetIndexAtOrAfterSeconds(rawLeftSeconds, out first)
-                    || !snapshot.TimeAxis.TryGetIndexAtOrAfterSeconds(rawRightSeconds, out after)) return false;
-                bool beforeRetained = first < snapshot.FirstValidG;
-                bool afterPublished = after > snapshot.PublishedG;
-                first = Math.Max(first, snapshot.FirstValidG);
-                after = Math.Min(after, snapshot.PublishedG);
-                if (after <= first)
+
+                long first = 0L, after = 0L;
+                bool beforeRetained = false;
+                bool afterPublished = false;
+                if (!hasNonZeroSkew)
                 {
-                    if (!_store.IsSnapshotStillRetained(snapshot)) continue;
-                    Snapshot = snapshot; BeforeRetainedRange = beforeRetained; AfterPublishedRange = afterPublished;
-                    StoreFirstValidSeconds = storeFirstSec; StorePublishedLastSeconds = storeLastSec;
-                    return true;
+                    if (!snapshot.TimeAxis.TryGetIndexAtOrAfterSeconds(leftSeconds, out first)
+                        || !snapshot.TimeAxis.TryGetIndexAtOrAfterSeconds(rightSeconds, out after)) return false;
+                    beforeRetained = first < snapshot.FirstValidG;
+                    afterPublished = after > snapshot.PublishedG;
+                    first = Math.Max(first, snapshot.FirstValidG);
+                    after = Math.Min(after, snapshot.PublishedG);
+                    if (after <= first)
+                    {
+                        if (!_store.IsSnapshotStillRetained(snapshot)) continue;
+                        Snapshot = snapshot; BeforeRetainedRange = beforeRetained; AfterPublishedRange = afterPublished;
+                        StoreFirstValidSeconds = storeFirstSec; StorePublishedLastSeconds = storeLastSec;
+                        return true;
+                    }
+                    // Double-valued X cannot distinguish every integer index at or
+                    // beyond 2^53. Refuse instead of silently merging adjacent points.
+                    if (first >= 9007199254740992L || after > 9007199254740992L) return false;
+                    long length = after - first;
+                    if (length <= _maxPoints)
+                    {
+                        int count = (int)length;
+                        if (!_store.TryCopySynchronizedDisplayPoints(snapshot, first, count, foldMaps, _times, _values))
+                            continue;
+                        Snapshot = snapshot; FirstIndex = first; EndIndexExclusive = after;
+                        BeforeRetainedRange = beforeRetained; AfterPublishedRange = afterPublished;
+                        StoreFirstValidSeconds = storeFirstSec; StorePublishedLastSeconds = storeLastSec;
+                        Count = count; Mode = FrameMode.Points; return true;
+                    }
                 }
-                // Double-valued X cannot distinguish every integer index at or
-                // beyond 2^53. Refuse instead of silently merging adjacent points.
-                if (first >= 9007199254740992L || after > 9007199254740992L) return false;
-                long length = after - first;
-                if (length <= _maxPoints)
+                else
                 {
-                    int count = (int)length;
-                    if (!_store.TryCopySynchronizedDisplayPoints(snapshot, first, count, foldMaps, _times, _values))
-                        continue;
-                    Snapshot = snapshot; FirstIndex = first; EndIndexExclusive = after;
-                    BeforeRetainedRange = beforeRetained; AfterPublishedRange = afterPublished;
-                    StoreFirstValidSeconds = storeFirstSec; StorePublishedLastSeconds = storeLastSec;
-                    Count = count; Mode = FrameMode.Points; return true;
+                    long maxChLen = 0L;
+                    long minChFirst = long.MaxValue;
+                    long maxChAfter = long.MinValue;
+                    for (int ch = 0; ch < _store.ChannelCount; ch++)
+                    {
+                        long fCh, aCh;
+                        if (!snapshot.TimeAxis.TryGetIndexAtOrAfterSeconds(leftSeconds - _lineSkews[ch], out fCh)
+                            || !snapshot.TimeAxis.TryGetIndexAtOrAfterSeconds(rightSeconds - _lineSkews[ch], out aCh))
+                            return false;
+                        if (fCh < snapshot.FirstValidG) beforeRetained = true;
+                        if (aCh > snapshot.PublishedG) afterPublished = true;
+                        fCh = Math.Max(fCh, snapshot.FirstValidG);
+                        aCh = Math.Min(aCh, snapshot.PublishedG);
+                        if (fCh >= 9007199254740992L || aCh > 9007199254740992L) return false;
+                        if (aCh > fCh)
+                        {
+                            long chLen = aCh - fCh;
+                            _chFirst[ch] = fCh;
+                            _chCounts[ch] = chLen > int.MaxValue ? int.MaxValue : (int)chLen;
+                            if (chLen > maxChLen) maxChLen = chLen;
+                            if (fCh < minChFirst) minChFirst = fCh;
+                            if (aCh > maxChAfter) maxChAfter = aCh;
+                        }
+                        else
+                        {
+                            _chFirst[ch] = snapshot.FirstValidG;
+                            _chCounts[ch] = 0;
+                        }
+                    }
+                    if (maxChLen == 0L)
+                    {
+                        if (!_store.IsSnapshotStillRetained(snapshot)) continue;
+                        Snapshot = snapshot; BeforeRetainedRange = beforeRetained; AfterPublishedRange = afterPublished;
+                        StoreFirstValidSeconds = storeFirstSec; StorePublishedLastSeconds = storeLastSec;
+                        return true;
+                    }
+                    if (maxChLen <= _maxPoints)
+                    {
+                        if (!_store.TryCopySkewedDisplayPoints(snapshot, _chFirst, _chCounts, foldMaps, _lineSkews, _pointTimes, _values))
+                            continue;
+                        HasPerChannelPoints = true;
+                        Snapshot = snapshot; FirstIndex = minChFirst; EndIndexExclusive = maxChAfter;
+                        BeforeRetainedRange = beforeRetained; AfterPublishedRange = afterPublished;
+                        StoreFirstValidSeconds = storeFirstSec; StorePublishedLastSeconds = storeLastSec;
+                        Count = (int)maxChLen; Mode = FrameMode.Points; return true;
+                    }
+                    first = minChFirst;
+                    after = maxChAfter;
                 }
                 double bucketWidth = (rightSeconds - leftSeconds) / _maxBuckets;
                 if (!(bucketWidth > 0.0) || !(leftSeconds + bucketWidth > leftSeconds)

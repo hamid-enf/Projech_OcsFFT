@@ -3256,6 +3256,10 @@ namespace Enf.OcsFFT.Core
                 }
                 bool ptsBuilt = builder.TryBuild(0.0115, 0.0125, maps, skews)
                     && builder.Mode == PlanarDisplayFrameBuilder.FrameMode.Points
+                    && builder.HasPerChannelPoints
+                    && builder.ChannelPointCounts[0] == 100
+                    && Math.Abs(builder.ChannelPointTimes[0][50] - 0.012) < 1e-12
+                    && Math.Abs(builder.Values[0][50] - maps[0].MapValue(3000)) < 1e-9
                     && builder.LineSkews[0] == skews[0];
                 PlanarStoreSnapshot snap = session.Store.CaptureSnapshot();
                 double c0 = 0.0, c1 = 0.0;

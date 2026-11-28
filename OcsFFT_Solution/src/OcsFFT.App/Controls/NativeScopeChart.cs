@@ -1817,7 +1817,7 @@ namespace Enf.OcsFFT.App.Controls
                 || (visibleMask & ~_passSharedMask) != 0 || visibleMask == 0) return false;
             bool points = frame.Mode == Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder.FrameMode.Points;
             bool envelope = frame.Mode == Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder.FrameMode.Envelope;
-            if (!points && !envelope) return false;
+            if ((!points && !envelope) || (points && frame.HasPerChannelPoints)) return false;
             int covered = 0;
             for (int p = 0; p < scopeLinesByPlane.Length; p++)
             {
@@ -1924,6 +1924,8 @@ namespace Enf.OcsFFT.App.Controls
             bool points = frame.Mode == Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder.FrameMode.Points;
             bool envelope = frame.Mode == Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder.FrameMode.Envelope;
             if (!points && !envelope) return false;
+            bool perChPoints = points && frame.HasPerChannelPoints;
+            if (perChPoints && (frame.ChannelPointCounts == null || frame.ChannelPointTimes == null)) return false;
             int covered = 0;
             for (int p = 0; p < scopeLinesByPlane.Length; p++)
             {
@@ -1934,10 +1936,14 @@ namespace Enf.OcsFFT.App.Controls
                 if ((covered & bit) != 0) return false;
                 double vdiv = voltsPerDivision[p], position = verticalPosition[p];
                 if (!(vdiv > 0.0) || double.IsInfinity(vdiv) || double.IsNaN(position) || double.IsInfinity(position)) return false;
-                double lineSkewCheck = (points && frame.LineSkews != null && p < frame.LineSkews.Length)
+                if (perChPoints && (p >= frame.ChannelPointCounts.Length || p >= frame.ChannelPointTimes.Length
+                    || frame.ChannelPointTimes[p] == null)) return false;
+                int pCount = perChPoints ? frame.ChannelPointCounts[p] : frame.Count;
+                if (pCount < 0) return false;
+                double lineSkewCheck = (points && !perChPoints && frame.LineSkews != null && p < frame.LineSkews.Length)
                     ? frame.LineSkews[p] : 0.0;
                 if (double.IsNaN(lineSkewCheck) || double.IsInfinity(lineSkewCheck)) return false;
-                for (int i = 0; i < frame.Count; i++)
+                for (int i = 0; i < pCount; i++)
                 {
                     double low = points ? frame.Values[p][i] : frame.BucketMin[p][i];
                     if (points && (double.IsNaN(low) || double.IsInfinity(low))) continue;
@@ -1959,19 +1965,20 @@ namespace Enf.OcsFFT.App.Controls
                     ClearDirectPlanarState(line);
                     continue;
                 }
+                int pCount = perChPoints ? frame.ChannelPointCounts[p] : frame.Count;
                 var lr = _renderLines[line];
-                if (lr.BucketX == null || lr.BucketX.Length < frame.Count)
+                if (pCount > 0 && (lr.BucketX == null || lr.BucketX.Length < pCount))
                 {
-                    int alloc = Math.Max(frame.Count, 2048);
+                    int alloc = Math.Max(pCount, 2048);
                     lr.BucketX = new double[alloc]; lr.BucketMin = new double[alloc];
                     lr.BucketMax = new double[alloc]; lr.BucketHas = new bool[alloc];
                     lr.BucketGap = new bool[alloc];
                 }
                 int filled = 0;
                 double vdiv = voltsPerDivision[p], position = verticalPosition[p];
-                double lineSkew = (points && frame.LineSkews != null && p < frame.LineSkews.Length)
+                double lineSkew = (points && !perChPoints && frame.LineSkews != null && p < frame.LineSkews.Length)
                     ? frame.LineSkews[p] : 0.0;
-                for (int i = 0; i < frame.Count; i++)
+                for (int i = 0; i < pCount; i++)
                 {
                     if (points)
                     {
@@ -1979,7 +1986,7 @@ namespace Enf.OcsFFT.App.Controls
                         bool valid = !double.IsNaN(rawY) && !double.IsInfinity(rawY);
                         double y = valid ? (rawY - position) / vdiv : 0.0;
                         valid = valid && !double.IsNaN(y) && !double.IsInfinity(y);
-                        lr.BucketX[i] = frame.Times[i] + lineSkew;
+                        lr.BucketX[i] = perChPoints ? frame.ChannelPointTimes[p][i] : frame.Times[i] + lineSkew;
                         lr.BucketMin[i] = lr.BucketMax[i] = y;
                         lr.BucketHas[i] = valid;
                         lr.BucketGap[i] = !valid;
@@ -2003,7 +2010,7 @@ namespace Enf.OcsFFT.App.Controls
                     if (lr.BucketHas[i]) filled++;
                 }
                 _lineSincFactor[line] = 1;
-                lr.BucketCount = frame.Count;
+                lr.BucketCount = pCount;
                 lr.BucketLeftX = left;
                 lr.BucketRightX = right;
                 lr.Kind = LineKind.RollingEnvelope;
@@ -2012,7 +2019,7 @@ namespace Enf.OcsFFT.App.Controls
                 lr.StaticOverview = null;
                 _lastDrawnLatestX[line] = directLatestX;
                 _lastDrawnSpanSec[line] = right - left;
-                _lastDrawnCoverage[line] = (double)filled / frame.Count;
+                _lastDrawnCoverage[line] = pCount > 0 ? (double)filled / pCount : 0.0;
                 _directLiveEdgeX[line] = directLatestX;
                 _directOldestX[line] = directOldestX;
                 _directRetainedSpanSec[line] = directRetainedSpanSec;
