@@ -1759,11 +1759,11 @@ namespace Enf.OcsFFT.Core.Acquisition
                 long startG = endG - (long)count;
                 if (startG < _firstValidG) return false;
                 TimeAxisBreak seg;
-                if (!_timeAxis.TryGetSegmentAt(endG - 1L, out seg) || seg.StartIndex > startG)
+                if (!_timeAxis.GetSnapshot().TryGetSegmentAt(endG - 1L, out seg) || seg.StartIndex > startG)
                 {
                     return false;
                 }
-                if (_gapLedger.IntersectsInclusive(startG, endG - 1L))
+                if (_gapLedger.GetSnapshot().IntersectsInclusive(startG, endG - 1L))
                 {
                     return false;
                 }
@@ -1778,8 +1778,9 @@ namespace Enf.OcsFFT.Core.Acquisition
 
         /// <summary>M6: Audit per-level pyramid completeness across all retained
         /// aligned buckets in [FirstValidG, PublishedG) and verify every recorded
-        /// GapLedger interval flagged the covering pyramid buckets. Pass maxChecksPerLevel
-        /// = 0 for an exhaustive check at Stop/tests, or e.g. 256 for bounded live polling.</summary>
+        /// GapLedger interval flagged any materialized covering pyramid buckets.
+        /// Pass maxChecksPerLevel = 0 for an exhaustive check at Stop/tests, or
+        /// e.g. 256 for bounded live polling.</summary>
         public PyramidCompletenessReport AuditPyramidCompleteness(int maxChecksPerLevel = 0)
         {
             var levels = new PyramidLevelHealth[SimdEnvelopePyramid.LevelCount];
@@ -1796,8 +1797,8 @@ namespace Enf.OcsFFT.Core.Acquisition
                 faulted = _writeFault != null;
                 firstValid = _firstValidG;
                 published = _publishedG;
-                gapMissing = _gapLedger.TotalMissingSamples;
-                GapLedgerSnapshot gaps = _gapLedger.CaptureSnapshot();
+                GapLedgerSnapshot gaps = _gapLedger.GetSnapshot();
+                gapMissing = gaps.TotalMissingSamples;
 
                 for (int lv = 0; lv < SimdEnvelopePyramid.LevelCount; lv++)
                 {
@@ -1832,7 +1833,10 @@ namespace Enf.OcsFFT.Core.Acquisition
                                     PyramidAggregate agg;
                                     if (!_pyramids[ch].TryReadBucket(lv, b, out agg))
                                     {
-                                        missing++;
+                                        if (!ledgerGap)
+                                        {
+                                            missing++;
+                                        }
                                     }
                                     else
                                     {

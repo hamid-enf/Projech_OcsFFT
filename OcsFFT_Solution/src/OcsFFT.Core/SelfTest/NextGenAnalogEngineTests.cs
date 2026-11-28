@@ -3264,8 +3264,8 @@ namespace Enf.OcsFFT.Core
                     && Math.Abs(c0 - maps[0].MapValue(3000)) < 1e-9
                     && Math.Abs(c1 - maps[1].MapValue(-3000)) < 1e-9;
 
-                var sc0 = new Enf.OcsFFT.Core.Channels.ScopeChannel();
-                var sc1 = new Enf.OcsFFT.Core.Channels.ScopeChannel();
+                var sc0 = new Enf.OcsFFT.Core.Signals.ScopeChannel();
+                var sc1 = new Enf.OcsFFT.Core.Signals.ScopeChannel();
                 var fftTap = new PlanarFftTap(session, new[] { sc0, sc1 }, 2);
                 var buf0 = new double[1024];
                 var buf1 = new double[1024];

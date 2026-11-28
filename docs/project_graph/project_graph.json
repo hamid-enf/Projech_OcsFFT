@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 956,
       "text_files": 946,
-      "lines": 499781,
+      "lines": 499793,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -306,7 +306,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 127,
-        "cs_lines": 148753,
+        "cs_lines": 148761,
         "xaml_files": 54,
         "xaml_lines": 21568,
         "namespaces": [
@@ -711,7 +711,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Services/ScopeTapHub.cs",
-            "lines": 2286,
+            "lines": 2293,
             "namespace": "Enf.OcsFFT.App.Services",
             "public_types": [
               "LiveFftChannelSnapshot",
@@ -1066,7 +1066,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/MeasurementSuiteWindow.xaml.cs",
-            "lines": 2683,
+            "lines": 2684,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "MeasurementSuiteWindow"
@@ -2096,7 +2096,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 659,
-        "cs_lines": 276194,
+        "cs_lines": 276198,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -2179,7 +2179,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarAcquisitionStore.cs",
-            "lines": 1968,
+            "lines": 1972,
             "namespace": "Enf.OcsFFT.Core.Acquisition",
             "public_types": [
               "PlanarAcquisitionStore",
@@ -12721,7 +12721,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 127,
-        "cs_lines": 148753,
+        "cs_lines": 148761,
         "lang_version": [
           "latest"
         ],
@@ -12766,7 +12766,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 659,
-        "cs_lines": 276194,
+        "cs_lines": 276198,
         "lang_version": [
           "latest"
         ],
@@ -12854,7 +12854,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Acquisition",
         "files": 60,
-        "lines": 11381,
+        "lines": 11385,
         "public_types": 119
       },
       {
@@ -13086,7 +13086,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Services",
         "files": 11,
-        "lines": 4550,
+        "lines": 4557,
         "public_types": 26
       },
       {
@@ -13094,7 +13094,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 76,
-        "lines": 120820,
+        "lines": 120821,
         "public_types": 86
       },
       {
@@ -14212,5 +14212,5 @@
     "nodes": 158,
     "edges": 171
   },
-  "content_hash": "9930642b776ad9715ed9aa7f1267c05d4bd43b328a07f2a7d501a3677c7bf37c"
+  "content_hash": "cc7c4ff883ab1a250c29e5d04c041b4997b41b0c09f5ab953f9e3e3369cfd341"
 }

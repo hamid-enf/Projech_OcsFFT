@@ -1109,6 +1109,13 @@ namespace Enf.OcsFFT.App.Services
             return AcquireActivePlanarFftTap(owner) != null;
         }
 
+        internal static bool IsPlanarFftEpochCurrent(ScopeTapRunHeader owner, int channel, long epochToken)
+        {
+            PlanarFftTap tap = AcquireActivePlanarFftTap(owner);
+            if (tap == null) return false;
+            return tap.IsEpochCurrent(channel, epochToken) && object.ReferenceEquals(Current, owner);
+        }
+
         internal static bool TryGetPlanarFftCursor(ScopeTapRunHeader owner, int channel,
             out long publishedG, out long epochToken)
         {

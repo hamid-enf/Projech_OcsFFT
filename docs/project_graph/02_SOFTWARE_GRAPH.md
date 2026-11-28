@@ -12,10 +12,10 @@ Every assembly, what it targets, what it depends on, and what is inside it.
 
 | Assembly | Output | Targets | Lang | C# files | C# lines | XAML | Public types |
 |---|---|---|---|---:|---:|---:|---:|
-| OcsFFT.App | WinExe | net10.0-windows | latest | 127 | 148,753 | 54 | 151 |
+| OcsFFT.App | WinExe | net10.0-windows | latest | 127 | 148,761 | 54 | 151 |
 | OcsFFT.Charting | Library | net10.0-windows | latest | 23 | 19,454 | 7 | 31 |
 | OcsFFT.Charting.Native | Library | net10.0-windows | latest | 42 | 11,937 | 0 | 105 |
-| OcsFFT.Core | Library | net10.0 | latest | 659 | 276,194 | 0 | 2066 |
+| OcsFFT.Core | Library | net10.0 | latest | 659 | 276,198 | 0 | 2066 |
 | OcsFFT.Core.Tests | Exe | net10.0 | latest | 1 | 267 | 0 | 3 |
 | OcsFFT.Licensing | Library | net10.0 | latest | 4 | 825 | 0 | 12 |
 | OcsFFT.Transport | Library | net10.0 | latest | 18 | 19,887 | 0 | 52 |
@@ -84,8 +84,8 @@ One row per source folder, so a change can be located before it is made.
 | Dialogs | 9 | 1,162 | 11 |
 | Robotics | 2 | 863 | 3 |
 | SelfTest | 1 | 3,896 | 1 |
-| Services | 11 | 4,550 | 26 |
-| Views | 76 | 120,820 | 86 |
+| Services | 11 | 4,557 | 26 |
+| Views | 76 | 120,821 | 86 |
 
 ### OcsFFT.Charting
 
@@ -105,7 +105,7 @@ One row per source folder, so a change can be located before it is made.
 | Folder | Files | Lines | Public types |
 |---|---:|---:|---:|
 | (root) | 27 | 6,400 | 86 |
-| Acquisition | 60 | 11,381 | 119 |
+| Acquisition | 60 | 11,385 | 119 |
 | Analytics | 6 | 1,337 | 13 |
 | Assistant | 4 | 1,149 | 23 |
 | Audio | 14 | 7,452 | 55 |

@@ -3850,8 +3850,8 @@ namespace Enf.OcsFFT.App
 
                     var scs = new[]
                     {
-                        new Enf.OcsFFT.Core.Channels.ScopeChannel(),
-                        new Enf.OcsFFT.Core.Channels.ScopeChannel()
+                        new Enf.OcsFFT.Core.Signals.ScopeChannel(),
+                        new Enf.OcsFFT.Core.Signals.ScopeChannel()
                     };
                     var fftTap = new Enf.OcsFFT.Core.Acquisition.PlanarFftTap(session, scs, 2);
                     Enf.OcsFFT.App.Services.ScopeTapHub.AttachPlanarFftTap(fftTap, header.RunId, true);

@@ -34,6 +34,7 @@ using System.Windows.Threading;
 using Microsoft.Win32;
 using Enf.OcsFFT.App.Services;
 using Enf.OcsFFT.Charting.Views;
+using Enf.OcsFFT.Core.Acquisition;
 using Enf.OcsFFT.Core.Capture;
 using Enf.OcsFFT.Core.Signals;
 using Enf.OcsFFT.Core.Units;
