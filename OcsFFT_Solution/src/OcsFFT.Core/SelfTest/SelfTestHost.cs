@@ -571,13 +571,13 @@ namespace Enf.OcsFFT.Core
                 return;
             }
             _coreCasesSeen++;
-            RegisterSection(_area);
             if (_sectionFilter != null && _area != _sectionFilter)
             {
                 _skippedCases++;
                 _coreSkippedCases++;
                 return;
             }
+            RegisterSection(_area);
             Stopwatch watch = Stopwatch.StartNew();
             try
             {
@@ -759,6 +759,7 @@ namespace Enf.OcsFFT.Core
     {
         public static void Run()
         {
+            SelfTestHost.Section("The test-section map (R213)");
             string filter = SelfTestHost.SectionFilterSnapshot();
             List<string> seen = SelfTestHost.SectionsSeenSnapshot();
             Dictionary<string, int> perSection = SelfTestHost.CasesPerSectionSnapshot();

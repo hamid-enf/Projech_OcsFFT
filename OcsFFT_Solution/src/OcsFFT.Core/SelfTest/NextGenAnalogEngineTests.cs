@@ -33,6 +33,7 @@ namespace Enf.OcsFFT.Core
             CheckPlanarCompatibilityBridgePauseResume();
             CheckPlanarCompatibilityPauseResumeGapAccounting();
             CheckPlanarFftTapContiguousConditionedAndGapSafe();
+            CheckPlanarStftTapContiguousGapsRateBreaksAndWrapLag();
             CheckRateEpochLogLastFirstSample();
             CheckSynchronizedPairSnapshot();
             CheckPlanarCursor();
@@ -2913,6 +2914,159 @@ namespace Enf.OcsFFT.Core
 
                 SelfTestHost.Check(ok1 && ok2 && ok3,
                     "M1 PlanarFftTap reads conditioned contiguous tails while M2 stays paused and never stitches across gaps, rate breaks, or front-end edits");
+            }
+        }
+
+        private static void CheckPlanarStftTapContiguousGapsRateBreaksAndWrapLag()
+        {
+            var dev = new FrameTestDevice();
+            using (var session = new PlanarLiveSession(
+                dev, SampleCodeFormat.Int16, new int[] { 0, 1 }, 8192, null, new[] { "CH1", "CH2" }))
+            {
+                var sc0 = new ScopeChannel();
+                sc0.Configure(10.0, ChannelCoupling.DC, false, true, 2.0, -1.5);
+                var sc1 = new ScopeChannel();
+                sc1.Configure(1.0, ChannelCoupling.AC, false, false, 1.0, 0.0);
+                var channels = new[] { sc0, sc1 };
+                var stftTap = new PlanarStftTap(session, channels, 2);
+
+                const int N0 = 4096;
+                const double Fs1 = 100000.0;
+                var ch0Init = new short[N0];
+                var ch1Init = new short[N0];
+                for (int i = 0; i < N0; i++)
+                {
+                    ch0Init[i] = (short)((i % 64) - 32);
+                    ch1Init[i] = (short)(3000 + (short)Math.Round(1000.0 * Math.Sin(2.0 * Math.PI * 1000.0 * i / Fs1)));
+                }
+                var maps = new[]
+                {
+                    new ChannelLinearMap { Slope = 0.001, Intercept = 0.0, IsGnd = false, IsValid = true, ResolutionBits = 16, Unit = "V" },
+                    new ChannelLinearMap { Slope = 0.001, Intercept = 0.0, IsGnd = false, IsValid = true, ResolutionBits = 16, Unit = "V" }
+                };
+
+                session.SetCompatibilityBridgePaused(true);
+                dev.Emit(new PlanarFrameGroup
+                {
+                    FirstSampleIndex = 0,
+                    SampleCount = N0,
+                    SampleRateHz = Fs1,
+                    Format = SampleCodeFormat.Int16,
+                    ChannelIds = new[] { "CH1", "CH2" },
+                    Int16Planes = new[] { ch0Init, ch1Init },
+                    LinearMaps = maps
+                });
+
+                PlanarStftHeadInfo head;
+                bool headOk = stftTap.TryGetHead(out head);
+                var buf = new double[4096];
+                PlanarStftReadResult r1;
+                bool read1 = stftTap.TryReadNew(0, 0L, head.SampleRateHz, head.Generation, buf, out r1);
+                double exp0First = -(ch0Init[0] * 0.001 * 10.0 * 2.0 - 1.5);
+                double exp0Last = -(ch0Init[N0 - 1] * 0.001 * 10.0 * 2.0 - 1.5);
+                bool ok1 = headOk && head.IsValid && head.PublishedG == N0
+                    && Math.Abs(head.SampleRateHz - Fs1) < 1e-6
+                    && read1 && r1.Copied == N0 && r1.GapMissing == 0 && r1.SkippedFromOldest == 0
+                    && r1.NextG == N0 && !r1.RateMismatch
+                    && Math.Abs(buf[0] - exp0First) < 1e-9
+                    && Math.Abs(buf[N0 - 1] - exp0Last) < 1e-9;
+
+                // Emit post-gap block [4596..5620) leaving a 500-sample wire gap [4096..4596),
+                // then read from cursor 3000 so pre-gap tail [3000..4096) + 500 gap arrive together in order
+                const int NPostGap = 1024;
+                var ch0Gap = new short[NPostGap];
+                var ch1Gap = new short[NPostGap];
+                for (int i = 0; i < NPostGap; i++) ch0Gap[i] = (short)(200 + i);
+                dev.Emit(new PlanarFrameGroup
+                {
+                    FirstSampleIndex = 4596,
+                    SampleCount = NPostGap,
+                    SampleRateHz = Fs1,
+                    Format = SampleCodeFormat.Int16,
+                    ChannelIds = new[] { "CH1", "CH2" },
+                    Int16Planes = new[] { ch0Gap, ch1Gap },
+                    LinearMaps = maps
+                });
+                PlanarStftReadResult rGapPre, rGapPost;
+                bool readGapPre = stftTap.TryReadNew(0, 3000L, Fs1, head.Generation, buf, out rGapPre);
+                bool readGapPost = stftTap.TryReadNew(0, rGapPre.NextG, Fs1, head.Generation, buf, out rGapPost);
+                bool ok2 = readGapPre && rGapPre.Copied == 1096 && rGapPre.GapMissing == 500 && rGapPre.NextG == 4596
+                    && readGapPost && rGapPost.Copied == NPostGap && rGapPost.GapMissing == 0 && rGapPost.NextG == 5620;
+
+                // Emit rate break at 5620 -> 200 kS/s and check TryGetSegmentSpanAt + clamp + RateMismatch
+                const int NRate2 = 512;
+                const double Fs2 = 200000.0;
+                var ch0Rate2 = new short[NRate2];
+                var ch1Rate2 = new short[NRate2];
+                for (int i = 0; i < NRate2; i++) ch0Rate2[i] = (short)(700 + i);
+                dev.Emit(new PlanarFrameGroup
+                {
+                    FirstSampleIndex = 5620,
+                    SampleCount = NRate2,
+                    SampleRateHz = Fs2,
+                    Format = SampleCodeFormat.Int16,
+                    ChannelIds = new[] { "CH1", "CH2" },
+                    Int16Planes = new[] { ch0Rate2, ch1Rate2 },
+                    LinearMaps = maps
+                });
+                var snapAxis = session.Store.CaptureSnapshot();
+                TimeAxisBreak seg1;
+                long nextSegStart;
+                bool gotSpan = snapAxis.TimeAxis.TryGetSegmentSpanAt(5000L, out seg1, out nextSegStart);
+
+                PlanarStftReadResult rPreRate, rAtRate, rNewRate;
+                bool readPreRate = stftTap.TryReadNew(0, 5000L, Fs1, head.Generation, buf, out rPreRate);
+                bool readAtRate = stftTap.TryReadNew(0, rPreRate.NextG, Fs1, head.Generation, buf, out rAtRate);
+                PlanarStftHeadInfo head2;
+                bool head2Ok = stftTap.TryGetHead(out head2);
+                bool readNewRate = stftTap.TryReadNew(0, 5620L, Fs2, head2.Generation, buf, out rNewRate);
+                bool ok3 = gotSpan && nextSegStart == 5620L && Math.Abs(seg1.SampleRateHz - Fs1) < 1e-6
+                    && readPreRate && rPreRate.Copied == 620 && rPreRate.NextG == 5620L && !rPreRate.RateMismatch
+                    && !readAtRate && rAtRate.RateMismatch
+                    && head2Ok && Math.Abs(head2.SampleRateHz - Fs2) < 1e-6
+                    && readNewRate && rNewRate.Copied == NRate2 && rNewRate.NextG == 6132L;
+
+                // Overflow / wrap beyond 8192-sample retention tracks SkippedFromOldest + TotalLagSamples,
+                // and front-end change increments Generation cleanly
+                var bigBuf = new short[8192];
+                dev.Emit(new PlanarFrameGroup
+                {
+                    FirstSampleIndex = 6132,
+                    SampleCount = 8192,
+                    SampleRateHz = Fs2,
+                    Format = SampleCodeFormat.Int16,
+                    ChannelIds = new[] { "CH1", "CH2" },
+                    Int16Planes = new[] { bigBuf, bigBuf },
+                    LinearMaps = maps
+                });
+                PlanarStftReadResult rWrap;
+                bool readWrap = stftTap.TryReadNew(0, 0L, Fs2, head2.Generation, buf, out rWrap);
+                sc0.Configure(1.0, ChannelCoupling.DC, false, false, 2.0, 0.5);
+                var ch0Gain = new short[256];
+                var ch1Gain = new short[256];
+                for (int i = 0; i < 256; i++) ch0Gain[i] = 1000;
+                dev.Emit(new PlanarFrameGroup
+                {
+                    FirstSampleIndex = 14324,
+                    SampleCount = 256,
+                    SampleRateHz = Fs2,
+                    Format = SampleCodeFormat.Int16,
+                    ChannelIds = new[] { "CH1", "CH2" },
+                    Int16Planes = new[] { ch0Gain, ch1Gain },
+                    LinearMaps = maps
+                });
+                PlanarStftHeadInfo head3;
+                bool head3Ok = stftTap.TryGetHead(out head3);
+                PlanarStftReadResult rGain;
+                bool readGain = stftTap.TryReadNew(0, 14324L, Fs2, head3.Generation, buf, out rGain);
+                double expGain = 1000 * 0.001 * 1.0 * 2.0 + 0.5; // slope 0.001 * probe 1.0 * scale 2.0 + offset 0.5
+                bool ok4 = readWrap && rWrap.SkippedFromOldest > 0 && stftTap.TotalLagSamples == rWrap.SkippedFromOldest
+                    && head3Ok && head3.Generation == head2.Generation
+                    && readGain && rGain.Copied == 256 && Math.Abs(buf[0] - expGain) < 1e-9
+                    && session.CompatibilitySkippedSamples == (N0 + NPostGap + NRate2 + 8192 + 256);
+
+                SelfTestHost.Check(ok1 && ok2 && ok3 && ok4,
+                    "Option B PlanarStftTap streams contiguous conditioned slices, gap boundaries, rate-break clamps, and wrap-lag accounting while M2 stays paused");
             }
         }
 

@@ -20,6 +20,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using Enf.OcsFFT.Core;
+using Enf.OcsFFT.Core.Acquisition;
 using Enf.OcsFFT.Core.Capture;
 using Enf.OcsFFT.Core.Fft;
 using Enf.OcsFFT.Core.Signals;
@@ -88,6 +89,9 @@ namespace Enf.OcsFFT.App.Views
         private double[] _liveBuffer3;
         private long _liveDropped;        // samples the reader fell behind on (ring wrapped past them)
         private long _liveRunId;          // the run the cursor belongs to (a new run re-zeros it)
+        private bool _liveUsesPlanar;     // Option B: reading directly from PlanarStftTap (M2 stays paused)
+        private long _livePlanarGeneration;
+        private long _loggedPlanarStftRunId = -1L;
         // GPT-F05: the session's provenance signature (a transfer/K/mode/
         // depth/bits change mid-run rebuilds the streamer — the frames of
         // two representations never share one waterfall) + the
@@ -800,34 +804,61 @@ namespace Enf.OcsFFT.App.Views
             _liveBuffer2 = (_liveDual || _liveTriple) ? new double[bufCap] : null;
             _liveBuffer3 = _liveTriple ? new double[bufCap] : null;
 
-            long prefillSamples = (long)n + Math.Min(24, Math.Max(4, _liveCapacity / 4)) * (long)hop;
-            long w0 = Enf.OcsFFT.App.Services.ScopeTapHub.Channels[primaryCh].Written;
-            _liveReadPosition = w0 > prefillSamples ? (w0 - prefillSamples) : 0;
-            _liveGapFed = _liveReadPosition;
+            _liveTap = Enf.OcsFFT.App.Services.ScopeTapHub.SubscribeStftStream();
 
-            if (_liveDual || _liveTriple)
+            long prefillSamples = (long)n + Math.Min(24, Math.Max(4, _liveCapacity / 4)) * (long)hop;
+            PlanarStftHeadInfo pHead;
+            bool usePlanar = Enf.OcsFFT.App.Services.ScopeTapHub.TryGetPlanarStftHead(header, out pHead)
+                && pHead.IsValid;
+            if (usePlanar)
             {
-                long w1 = Enf.OcsFFT.App.Services.ScopeTapHub.Channels[1].Written;
-                _liveReadPosition2 = w1 > prefillSamples ? (w1 - prefillSamples) : 0;
+                _liveUsesPlanar = true;
+                _livePlanarGeneration = pHead.Generation;
+                long startG = pHead.PublishedG > prefillSamples ? (pHead.PublishedG - prefillSamples) : pHead.FirstValidG;
+                if (startG < pHead.FirstValidG) startG = pHead.FirstValidG;
+                _liveReadPosition = startG;
+                _liveGapFed = startG;
+                _liveReadPosition2 = (_liveDual || _liveTriple) ? startG : 0;
                 _liveGapFed2 = _liveReadPosition2;
-            }
-            else
-            {
-                _liveReadPosition2 = 0;
-                _liveGapFed2 = 0;
-            }
-            if (_liveTriple)
-            {
-                long w2 = Enf.OcsFFT.App.Services.ScopeTapHub.Channels[2].Written;
-                _liveReadPosition3 = w2 > prefillSamples ? (w2 - prefillSamples) : 0;
+                _liveReadPosition3 = _liveTriple ? startG : 0;
                 _liveGapFed3 = _liveReadPosition3;
+                if (_loggedPlanarStftRunId != header.RunId)
+                {
+                    _loggedPlanarStftRunId = header.RunId;
+                    Log.Info("M1+PlanarStftTap active (default ON; OCSFFT_PLANAR_STFT=0 kill-switch) — Spectrogram/STFT reads directly from PlanarAcquisitionStore (zero M2 compatibility drain wakeup).");
+                }
             }
             else
             {
-                _liveReadPosition3 = 0;
-                _liveGapFed3 = 0;
+                _liveUsesPlanar = false;
+                _livePlanarGeneration = 0;
+                long w0 = Enf.OcsFFT.App.Services.ScopeTapHub.Channels[primaryCh].Written;
+                _liveReadPosition = w0 > prefillSamples ? (w0 - prefillSamples) : 0;
+                _liveGapFed = _liveReadPosition;
+
+                if (_liveDual || _liveTriple)
+                {
+                    long w1 = Enf.OcsFFT.App.Services.ScopeTapHub.Channels[1].Written;
+                    _liveReadPosition2 = w1 > prefillSamples ? (w1 - prefillSamples) : 0;
+                    _liveGapFed2 = _liveReadPosition2;
+                }
+                else
+                {
+                    _liveReadPosition2 = 0;
+                    _liveGapFed2 = 0;
+                }
+                if (_liveTriple)
+                {
+                    long w2 = Enf.OcsFFT.App.Services.ScopeTapHub.Channels[2].Written;
+                    _liveReadPosition3 = w2 > prefillSamples ? (w2 - prefillSamples) : 0;
+                    _liveGapFed3 = _liveReadPosition3;
+                }
+                else
+                {
+                    _liveReadPosition3 = 0;
+                    _liveGapFed3 = 0;
+                }
             }
-            _liveTap = Enf.OcsFFT.App.Services.ScopeTapHub.Subscribe();
 
             if (_liveTriple) SetTripleHeatVisibility(true); else SetDualHeatVisibility(_liveDual);
             SpectrogramChart.BeginStream(_liveCapacity, n / 2 + 1, hop / _liveFs, _liveFs / n);
@@ -942,21 +973,21 @@ namespace Enf.OcsFFT.App.Views
             // onto the new one and the axes kept the old fs labels.
             Enf.OcsFFT.App.Services.ScopeTapRunHeader header =
                 Enf.OcsFFT.App.Services.ScopeTapHub.Current;
+            bool canPlanarNow = header.Running && Enf.OcsFFT.App.Services.ScopeTapHub.IsPlanarStftActiveFor(header);
+            PlanarStftHeadInfo pHead = default(PlanarStftHeadInfo);
+            bool havePlanarHead = canPlanarNow && Enf.OcsFFT.App.Services.ScopeTapHub.TryGetPlanarStftHead(header, out pHead) && pHead.IsValid;
+            bool sourceChanged = header.Running && (canPlanarNow != _liveUsesPlanar
+                || (_liveUsesPlanar && havePlanarHead && pHead.Generation != _livePlanarGeneration));
             if (header.RunId != _liveRunId || header.SampleRateHz != _liveFs
-                || header.Provenance.Signature != _liveProvSign)   // GPT-F05: a representation change mid-run is a new session too — two representations never share one waterfall
+                || header.Provenance.Signature != _liveProvSign || sourceChanged)   // GPT-F05: a representation/source/generation change mid-run is a new session too
             {
                 RebuildLiveSession(header);
+                canPlanarNow = header.Running && Enf.OcsFFT.App.Services.ScopeTapHub.IsPlanarStftActiveFor(header);
+                havePlanarHead = canPlanarNow && Enf.OcsFFT.App.Services.ScopeTapHub.TryGetPlanarStftHead(header, out pHead) && pHead.IsValid;
             }
+            if (!header.Running && _liveUsesPlanar) return;
             if (_liveBusy) return;
             int primaryCh = (_liveDual || _liveTriple) ? 0 : _liveChannel;
-            Enf.OcsFFT.App.Services.ScopeTapChannel ring =
-                Enf.OcsFFT.App.Services.ScopeTapHub.Channels[primaryCh];
-            Enf.OcsFFT.App.Services.ScopeTapChannel ring2 = (_liveDual || _liveTriple)
-                ? Enf.OcsFFT.App.Services.ScopeTapHub.Channels[1]
-                : null;
-            Enf.OcsFFT.App.Services.ScopeTapChannel ring3 = _liveTriple
-                ? Enf.OcsFFT.App.Services.ScopeTapHub.Channels[2]
-                : null;
             StftStreamer streamer = _liveStreamer;
             StftStreamer streamer2 = (_liveDual || _liveTriple) ? _liveStreamer2 : null;
             StftStreamer streamer3 = _liveTriple ? _liveStreamer3 : null;
@@ -964,24 +995,66 @@ namespace Enf.OcsFFT.App.Views
             double[] buffer2 = (_liveDual || _liveTriple) ? _liveBuffer2 : null;
             double[] buffer3 = _liveTriple ? _liveBuffer3 : null;
             if (streamer == null || buffer == null || buffer.Length == 0) return;
-            bool needCh1 = ring.Written - _liveReadPosition > 0;
-            bool needCh2 = (_liveDual || _liveTriple) && ring2 != null && streamer2 != null && buffer2 != null
-                && (ring2.Written - _liveReadPosition2 > 0);
-            bool needCh3 = _liveTriple && ring3 != null && streamer3 != null && buffer3 != null
-                && (ring3.Written - _liveReadPosition3 > 0);
-            if (!needCh1 && !needCh2 && !needCh3)
+
+            bool usePlanarTick = _liveUsesPlanar;
+            Enf.OcsFFT.App.Services.ScopeTapChannel ring = usePlanarTick
+                ? null
+                : Enf.OcsFFT.App.Services.ScopeTapHub.Channels[primaryCh];
+            Enf.OcsFFT.App.Services.ScopeTapChannel ring2 = (!usePlanarTick && (_liveDual || _liveTriple))
+                ? Enf.OcsFFT.App.Services.ScopeTapHub.Channels[1]
+                : null;
+            Enf.OcsFFT.App.Services.ScopeTapChannel ring3 = (!usePlanarTick && _liveTriple)
+                ? Enf.OcsFFT.App.Services.ScopeTapHub.Channels[2]
+                : null;
+
+            bool needCh1;
+            bool needCh2;
+            bool needCh3;
+            if (usePlanarTick)
             {
-                if (_liveRows.Count == 0 && streamer.FftSize > 0)
+                if (!havePlanarHead) return;
+                needCh1 = pHead.PublishedG - _liveReadPosition > 0;
+                needCh2 = (_liveDual || _liveTriple) && streamer2 != null && buffer2 != null
+                    && (pHead.PublishedG - _liveReadPosition2 > 0);
+                needCh3 = _liveTriple && streamer3 != null && buffer3 != null
+                    && (pHead.PublishedG - _liveReadPosition3 > 0);
+                if (!needCh1 && !needCh2 && !needCh3)
                 {
-                    long have = Math.Min(ring.Written, streamer.FftSize);
-                    if (have > 0 && have < streamer.FftSize)
+                    if (_liveRows.Count == 0 && streamer.FftSize > 0)
                     {
-                        HintText.Text = "Warming up first STFT window: "
-                            + have.ToString("N0", CultureInfo.InvariantCulture) + " / "
-                            + streamer.FftSize.ToString("N0", CultureInfo.InvariantCulture) + " samples…";
+                        long avail = Math.Max(0L, pHead.PublishedG - pHead.FirstValidG);
+                        long have = Math.Min(avail, streamer.FftSize);
+                        if (have > 0 && have < streamer.FftSize)
+                        {
+                            HintText.Text = "Warming up first STFT window: "
+                                + have.ToString("N0", CultureInfo.InvariantCulture) + " / "
+                                + streamer.FftSize.ToString("N0", CultureInfo.InvariantCulture) + " samples…";
+                        }
                     }
+                    return;
                 }
-                return;
+            }
+            else
+            {
+                needCh1 = ring.Written - _liveReadPosition > 0;
+                needCh2 = (_liveDual || _liveTriple) && ring2 != null && streamer2 != null && buffer2 != null
+                    && (ring2.Written - _liveReadPosition2 > 0);
+                needCh3 = _liveTriple && ring3 != null && streamer3 != null && buffer3 != null
+                    && (ring3.Written - _liveReadPosition3 > 0);
+                if (!needCh1 && !needCh2 && !needCh3)
+                {
+                    if (_liveRows.Count == 0 && streamer.FftSize > 0)
+                    {
+                        long have = Math.Min(ring.Written, streamer.FftSize);
+                        if (have > 0 && have < streamer.FftSize)
+                        {
+                            HintText.Text = "Warming up first STFT window: "
+                                + have.ToString("N0", CultureInfo.InvariantCulture) + " / "
+                                + streamer.FftSize.ToString("N0", CultureInfo.InvariantCulture) + " samples…";
+                        }
+                    }
+                    return;
+                }
             }
             long cursor = _liveReadPosition;
             long gapFed = _liveGapFed;
@@ -990,13 +1063,41 @@ namespace Enf.OcsFFT.App.Views
             long cursor3 = _liveReadPosition3;
             long gapFed3 = _liveGapFed3;
             int session = _liveSession;
+            double liveFsSnap = _liveFs;
+            long expectedPlanarGen = _livePlanarGeneration;
+            Enf.OcsFFT.App.Services.ScopeTapRunHeader expectedHeader = header;
             _liveBusy = true;
             System.Threading.Tasks.Task.Run(delegate
             {
                 long droppedTotal = 0;
                 int budgetLeft = _liveCapacity;
+                bool planarRateChanged = false;
                 try
                 {
+                    if (usePlanarTick)
+                    {
+                        if (needCh1)
+                        {
+                            DrainPlanarChannelToStft(expectedHeader, primaryCh, 0, liveFsSnap, expectedPlanarGen,
+                                streamer, buffer, session, ref cursor, ref budgetLeft, ref droppedTotal, true, ref planarRateChanged);
+                            gapFed = cursor;
+                        }
+                        if (needCh2 && streamer2 != null && buffer2 != null)
+                        {
+                            int budgetLeft2 = _liveCapacity;
+                            DrainPlanarChannelToStft(expectedHeader, 1, 1, liveFsSnap, expectedPlanarGen,
+                                streamer2, buffer2, session, ref cursor2, ref budgetLeft2, ref droppedTotal, false, ref planarRateChanged);
+                            gapFed2 = cursor2;
+                        }
+                        if (needCh3 && streamer3 != null && buffer3 != null)
+                        {
+                            int budgetLeft3 = _liveCapacity;
+                            DrainPlanarChannelToStft(expectedHeader, 2, 2, liveFsSnap, expectedPlanarGen,
+                                streamer3, buffer3, session, ref cursor3, ref budgetLeft3, ref droppedTotal, false, ref planarRateChanged);
+                            gapFed3 = cursor3;
+                        }
+                        return;
+                    }
                     if (needCh1)
                     {
                         while (true)
@@ -1145,6 +1246,7 @@ namespace Enf.OcsFFT.App.Views
                     long finalCursor3 = cursor3;
                     long finalGapFed3 = gapFed3;
                     long finalDropped = droppedTotal;
+                    bool rateTrigger = planarRateChanged;
                     Dispatcher.BeginInvoke(new Action(delegate
                     {
                         if (session == _liveSession)
@@ -1158,9 +1260,91 @@ namespace Enf.OcsFFT.App.Views
                             if (finalDropped > 0) _liveDropped += finalDropped;
                         }
                         _liveBusy = false;
+                        if (rateTrigger && session == _liveSession && _liveRunning)
+                        {
+                            var latestHdr = Enf.OcsFFT.App.Services.ScopeTapHub.Current;
+                            if (latestHdr.Running) RebuildLiveSession(latestHdr);
+                        }
                     }));
                 }
             });
+        }
+
+        private void DrainPlanarChannelToStft(
+            Enf.OcsFFT.App.Services.ScopeTapRunHeader expectedHeader,
+            int scopeCh,
+            int chartIdx,
+            double expectedFs,
+            long expectedGen,
+            StftStreamer streamer,
+            double[] buffer,
+            int session,
+            ref long cursor,
+            ref int budgetLeft,
+            ref long droppedTotal,
+            bool countDrops,
+            ref bool rateChanged)
+        {
+            while (true)
+            {
+                if (session != _liveSession) return;
+                PlanarStftReadResult r;
+                if (!Enf.OcsFFT.App.Services.ScopeTapHub.TryReadNewPlanarStft(
+                        expectedHeader, scopeCh, cursor, expectedFs, expectedGen, buffer, out r))
+                {
+                    if (r.RateMismatch) rateChanged = true;
+                    break;
+                }
+                if (r.RateMismatch)
+                {
+                    rateChanged = true;
+                    break;
+                }
+                if (r.SkippedFromOldest > 0)
+                {
+                    cursor += r.SkippedFromOldest;
+                    if (countDrops) droppedTotal += r.SkippedFromOldest;
+                    DeliverLiveHole(session, streamer, r.SkippedFromOldest, chartIdx);
+                }
+                if (r.Copied > 0)
+                {
+                    System.Collections.Generic.List<double[]> rows = streamer.Feed(buffer, 0, r.Copied, budgetLeft);
+                    cursor += r.Copied;
+                    budgetLeft -= rows.Count;
+                    if (budgetLeft < 0) budgetLeft = 0;
+                    if (rows != null && rows.Count > 0)
+                    {
+                        long feedStart = streamer.FramesEmitted - rows.Count;
+                        double frameMax = double.NegativeInfinity;
+                        for (int i = 0; i < rows.Count; i++)
+                        {
+                            double[] row = rows[i];
+                            for (int k = 0; k < row.Length; k++)
+                            {
+                                if (row[k] > frameMax) frameMax = row[k];
+                            }
+                        }
+                        DeliverLiveBatch(session, new LiveRowBatch(rows, feedStart, false, frameMax), chartIdx);
+                    }
+                }
+                if (r.GapMissing > 0)
+                {
+                    DeliverLiveHole(session, streamer, r.GapMissing, chartIdx);
+                    cursor = r.NextG;
+                }
+                else if (r.Copied > 0)
+                {
+                    cursor = r.NextG;
+                }
+                if (r.Copied <= 0 && r.GapMissing <= 0 && r.SkippedFromOldest <= 0) break;
+                PlanarStftHeadInfo headNow;
+                if (!Enf.OcsFFT.App.Services.ScopeTapHub.TryGetPlanarStftHead(expectedHeader, out headNow)
+                    || !headNow.IsValid || headNow.Generation != expectedGen
+                    || (headNow.PublishedG - cursor) <= 0)
+                {
+                    break;
+                }
+            }
         }
 
         private void DeliverLiveHole(int session, StftStreamer streamer, long skipped, int channelIdx)
@@ -1220,7 +1404,11 @@ namespace Enf.OcsFFT.App.Views
         {
             System.Threading.Interlocked.Increment(ref _liveSession);
             _liveRunId = header.RunId;
-            _liveFs = header.SampleRateHz;
+            PlanarStftHeadInfo pHead;
+            bool usePlanar = header.Running
+                && Enf.OcsFFT.App.Services.ScopeTapHub.TryGetPlanarStftHead(header, out pHead)
+                && pHead.IsValid;
+            _liveFs = (usePlanar && pHead.SampleRateHz > 0.0) ? pHead.SampleRateHz : header.SampleRateHz;
             _liveProvSign = header.Provenance.Signature;
             _liveEligibilityName = Enf.OcsFFT.Core.Signals.SpectrumEligibility
                 .Evaluate(header.Provenance).RepresentationName;
@@ -1248,17 +1436,38 @@ namespace Enf.OcsFFT.App.Views
             _liveBuffer = new double[bufCap];
             _liveBuffer2 = (_liveDual || _liveTriple) ? new double[bufCap] : null;
             _liveBuffer3 = _liveTriple ? new double[bufCap] : null;
-            _liveReadPosition = Enf.OcsFFT.App.Services.ScopeTapHub.Channels[primaryCh].Written;
-            _liveGapFed = _liveReadPosition;
-            if (_liveDual || _liveTriple)
+            if (usePlanar)
             {
-                _liveReadPosition2 = Enf.OcsFFT.App.Services.ScopeTapHub.Channels[1].Written;
+                _liveUsesPlanar = true;
+                _livePlanarGeneration = pHead.Generation;
+                _liveReadPosition = pHead.PublishedG;
+                _liveGapFed = pHead.PublishedG;
+                _liveReadPosition2 = (_liveDual || _liveTriple) ? pHead.PublishedG : 0;
                 _liveGapFed2 = _liveReadPosition2;
-            }
-            if (_liveTriple)
-            {
-                _liveReadPosition3 = Enf.OcsFFT.App.Services.ScopeTapHub.Channels[2].Written;
+                _liveReadPosition3 = _liveTriple ? pHead.PublishedG : 0;
                 _liveGapFed3 = _liveReadPosition3;
+                if (_loggedPlanarStftRunId != header.RunId)
+                {
+                    _loggedPlanarStftRunId = header.RunId;
+                    Log.Info("M1+PlanarStftTap active (default ON; OCSFFT_PLANAR_STFT=0 kill-switch) — Spectrogram/STFT reads directly from PlanarAcquisitionStore (zero M2 compatibility drain wakeup).");
+                }
+            }
+            else
+            {
+                _liveUsesPlanar = false;
+                _livePlanarGeneration = 0;
+                _liveReadPosition = Enf.OcsFFT.App.Services.ScopeTapHub.Channels[primaryCh].Written;
+                _liveGapFed = _liveReadPosition;
+                if (_liveDual || _liveTriple)
+                {
+                    _liveReadPosition2 = Enf.OcsFFT.App.Services.ScopeTapHub.Channels[1].Written;
+                    _liveGapFed2 = _liveReadPosition2;
+                }
+                if (_liveTriple)
+                {
+                    _liveReadPosition3 = Enf.OcsFFT.App.Services.ScopeTapHub.Channels[2].Written;
+                    _liveGapFed3 = _liveReadPosition3;
+                }
             }
             SpectrogramChart.BeginStream(_liveCapacity, n / 2 + 1, hop / _liveFs, _liveFs / n);
             if ((_liveDual || _liveTriple) && SpectrogramChart2 != null)

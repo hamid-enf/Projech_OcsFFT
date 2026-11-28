@@ -951,11 +951,16 @@ namespace Enf.OcsFFT.App.Services
         private static int _subscribers;
         private static int _compatSubscribers;
         private static int _fftSubscribers;
+        private static int _stftSubscribers;
         private static readonly object _subscriberGate = new object();
         private static readonly object _planarFftGate = new object();
         private static PlanarFftTap _planarFftTap;
         private static long _planarFftRunId;
         private static bool _planarFftEligible;
+        private static readonly object _planarStftGate = new object();
+        private static PlanarStftTap _planarStftTap;
+        private static long _planarStftRunId;
+        private static bool _planarStftEligible;
         private static long _msoSubscriptionEpoch;
         private static long _msoBoundaryEpoch;
 
@@ -1009,7 +1014,7 @@ namespace Enf.OcsFFT.App.Services
             get { return Volatile.Read(ref _subscribers) > 0; }
         }
 
-        /// <summary>True while a legacy stream / MSO / STFT / Measurement Suite
+        /// <summary>True while a legacy stream / MSO / Measurement Suite
         /// subscriber requires continuous Double[][] feed into ScopeTapChannel.</summary>
         public static bool HasCompatibilitySubscribers
         {
@@ -1022,21 +1027,40 @@ namespace Enf.OcsFFT.App.Services
             get { return Volatile.Read(ref _fftSubscribers) > 0; }
         }
 
+        /// <summary>True while a live STFT waterfall subscriber is active.</summary>
+        public static bool HasStftStreamSubscribers
+        {
+            get { return Volatile.Read(ref _stftSubscribers) > 0; }
+        }
+
         /// <summary>M1: True when M2 compatibility feed must stay awake for tap
-        /// subscribers. Live FFT snapshot subscribers ride PlanarFftTap directly
-        /// whenever the active rolling RAW planar session is eligible.</summary>
+        /// subscribers. Live FFT snapshot subscribers ride PlanarFftTap and live
+        /// STFT subscribers ride PlanarStftTap directly whenever eligible.</summary>
         public static bool RequiresCompatibilityFeed
         {
             get
             {
                 if (Volatile.Read(ref _compatSubscribers) > 0) return true;
-                if (Volatile.Read(ref _fftSubscribers) <= 0) return false;
-                lock (_planarFftGate)
+                ScopeTapRunHeader now = Current;
+                if (Volatile.Read(ref _fftSubscribers) > 0)
                 {
-                    ScopeTapRunHeader now = Current;
-                    return _planarFftTap == null || !_planarFftEligible
-                        || now == null || !now.Running || now.RunId != _planarFftRunId;
+                    lock (_planarFftGate)
+                    {
+                        if (_planarFftTap == null || !_planarFftEligible
+                            || now == null || !now.Running || now.RunId != _planarFftRunId)
+                            return true;
+                    }
                 }
+                if (Volatile.Read(ref _stftSubscribers) > 0)
+                {
+                    lock (_planarStftGate)
+                    {
+                        if (_planarStftTap == null || !_planarStftEligible
+                            || now == null || !now.Running || now.RunId != _planarStftRunId)
+                            return true;
+                    }
+                }
+                return false;
             }
         }
 
@@ -1106,6 +1130,72 @@ namespace Enf.OcsFFT.App.Services
             return object.ReferenceEquals(Current, owner);
         }
 
+        internal static void AttachPlanarStftTap(PlanarStftTap tap, long runId, bool eligible)
+        {
+            lock (_planarStftGate)
+            {
+                _planarStftTap = tap;
+                _planarStftRunId = tap != null ? runId : 0L;
+                _planarStftEligible = tap != null && eligible;
+            }
+        }
+
+        internal static void SetPlanarStftEligible(long runId, bool eligible)
+        {
+            lock (_planarStftGate)
+            {
+                if (_planarStftTap != null && _planarStftRunId == runId)
+                    _planarStftEligible = eligible;
+            }
+        }
+
+        internal static void ClearPlanarStftTap()
+        {
+            lock (_planarStftGate)
+            {
+                _planarStftTap = null;
+                _planarStftRunId = 0L;
+                _planarStftEligible = false;
+            }
+        }
+
+        private static PlanarStftTap AcquireActivePlanarStftTap(ScopeTapRunHeader owner)
+        {
+            if (owner == null || !owner.Running) return null;
+            lock (_planarStftGate)
+            {
+                if (_planarStftTap == null || !_planarStftEligible || _planarStftRunId != owner.RunId)
+                    return null;
+                return object.ReferenceEquals(Current, owner) ? _planarStftTap : null;
+            }
+        }
+
+        internal static bool IsPlanarStftActiveFor(ScopeTapRunHeader owner)
+        {
+            return AcquireActivePlanarStftTap(owner) != null;
+        }
+
+        internal static bool TryGetPlanarStftHead(ScopeTapRunHeader owner, out PlanarStftHeadInfo head)
+        {
+            head = default(PlanarStftHeadInfo);
+            PlanarStftTap tap = AcquireActivePlanarStftTap(owner);
+            if (tap == null) return false;
+            if (!tap.TryGetHead(out head)) return false;
+            return object.ReferenceEquals(Current, owner);
+        }
+
+        internal static bool TryReadNewPlanarStft(ScopeTapRunHeader owner, int channel,
+            long fromG, double expectedSampleRateHz, long expectedGeneration,
+            double[] dest, out PlanarStftReadResult result)
+        {
+            result = default(PlanarStftReadResult);
+            PlanarStftTap tap = AcquireActivePlanarStftTap(owner);
+            if (tap == null) return false;
+            if (!tap.TryReadNew(channel, fromG, expectedSampleRateHz, expectedGeneration, dest, out result))
+                return false;
+            return object.ReferenceEquals(Current, owner);
+        }
+
         private static long _liveTickMaxMs;
 
         /// <summary>R282at-B9: the FFT live tick's own cost ceiling — the
@@ -1150,6 +1240,10 @@ namespace Enf.OcsFFT.App.Services
                     ScopeTapLockReport r = _channels[ch].LockReport();
                     if (r != null) sum += r.LagSamplesTotal;
                 }
+                lock (_planarStftGate)
+                {
+                    if (_planarStftTap != null) sum += _planarStftTap.TotalLagSamples;
+                }
                 return sum;
             }
         }
@@ -1169,16 +1263,23 @@ namespace Enf.OcsFFT.App.Services
             set { Volatile.Write(ref _liveFftBlockSamples, value); }
         }
 
+        private enum TapKind
+        {
+            Compatibility,
+            FftSnapshot,
+            StftStream
+        }
+
         /// <summary>A subscription handle. Dispose releases it — the scope
         /// stops copying the moment the last handle dies.</summary>
         public sealed class Tap : IDisposable
         {
-            private readonly bool _isFftSnapshot;
+            private readonly TapKind _kind;
             private int _released;
 
-            internal Tap(bool isFftSnapshot)
+            internal Tap(TapKind kind)
             {
-                _isFftSnapshot = isFftSnapshot;
+                _kind = kind;
             }
 
             public void Dispose()
@@ -1188,7 +1289,8 @@ namespace Enf.OcsFFT.App.Services
                     lock (_subscriberGate)
                     {
                         Interlocked.Decrement(ref _subscribers);
-                        if (_isFftSnapshot) Interlocked.Decrement(ref _fftSubscribers);
+                        if (_kind == TapKind.FftSnapshot) Interlocked.Decrement(ref _fftSubscribers);
+                        else if (_kind == TapKind.StftStream) Interlocked.Decrement(ref _stftSubscribers);
                         else Interlocked.Decrement(ref _compatSubscribers);
                     }
                 }
@@ -1196,10 +1298,10 @@ namespace Enf.OcsFFT.App.Services
         }
 
         /// <summary>Hold a full-stream Tap for as long as you read ScopeTapHub rings
-        /// (STFT, MSO, Measurement Suite, DSP Lab, Eye/Jitter, Expansion Hub).</summary>
+        /// (MSO, Measurement Suite, DSP Lab, Eye/Jitter, Expansion Hub).</summary>
         public static Tap Subscribe()
         {
-            var tap = new Tap(false);
+            var tap = new Tap(TapKind.Compatibility);
             lock (_subscriberGate)
             {
                 // Serialize the transition with other Subscribe/Dispose calls;
@@ -1217,12 +1319,27 @@ namespace Enf.OcsFFT.App.Services
         /// the M2 Double[][] compatibility bridge.</summary>
         public static Tap SubscribeFftSnapshot()
         {
-            var tap = new Tap(true);
+            var tap = new Tap(TapKind.FftSnapshot);
             lock (_subscriberGate)
             {
                 if (_subscribers == 0) Interlocked.Increment(ref _msoSubscriptionEpoch);
                 Interlocked.Increment(ref _subscribers);
                 Interlocked.Increment(ref _fftSubscribers);
+            }
+            return tap;
+        }
+
+        /// <summary>Option B: Hold a live-STFT stream Tap. When an eligible rolling
+        /// RAW planar session is active, reads ride PlanarStftTap directly without
+        /// waking the M2 Double[][] compatibility bridge.</summary>
+        public static Tap SubscribeStftStream()
+        {
+            var tap = new Tap(TapKind.StftStream);
+            lock (_subscriberGate)
+            {
+                if (_subscribers == 0) Interlocked.Increment(ref _msoSubscriptionEpoch);
+                Interlocked.Increment(ref _subscribers);
+                Interlocked.Increment(ref _stftSubscribers);
             }
             return tap;
         }

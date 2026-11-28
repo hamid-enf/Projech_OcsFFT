@@ -337,9 +337,12 @@ namespace Enf.OcsFFT.App.Views
             string.Equals(Environment.GetEnvironmentVariable("OCSFFT_FAST_METRICS"), "0", StringComparison.Ordinal);
         private static readonly bool _planarFftOptedOut =
             string.Equals(Environment.GetEnvironmentVariable("OCSFFT_PLANAR_FFT"), "0", StringComparison.Ordinal);
+        private static readonly bool _planarStftOptedOut =
+            string.Equals(Environment.GetEnvironmentVariable("OCSFFT_PLANAR_STFT"), "0", StringComparison.Ordinal);
         private volatile bool _runFastMetrics;
         private PlanarFastMetricsFeed _fastMetricsFeed;   // M4: pyramid-backed panel readout (render thread only)
         private Enf.OcsFFT.Core.Acquisition.PlanarFftTap _runPlanarFftTap;   // M1: direct planar live FFT tap (no M2 wakeup)
+        private Enf.OcsFFT.Core.Acquisition.PlanarStftTap _runPlanarStftTap; // Option B: direct planar live STFT stream tap (no M2 wakeup)
         private readonly Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot[] _stoppedFastMetrics =
             new Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot[ChannelCatalog.AnalogInputCount];
         private bool _hasStoppedFastMetrics;
@@ -586,6 +589,8 @@ namespace Enf.OcsFFT.App.Views
         private StreamPump _runPump;
         private readonly List<PumpedSampleSource> _runPumpStages = new List<PumpedSampleSource>();
         private volatile PumpedSampleSource[] _runPumpStagesFrozen = new PumpedSampleSource[0];   // R282at: the frozen publish
+        private readonly object _pumpLifecycleGate = new object();
+        private volatile bool _compatPumpResumeRequested;
         // R757: the run's disk recorder (null when recording is off). Owned by
         // the run, closed by the run's stop path, so a file is never left open
         // across runs.
@@ -6627,7 +6632,14 @@ namespace Enf.OcsFFT.App.Views
                 }
                 return;
             }
-            if (!TryAttachRollingPump()) return;
+            if (_runDrainSlim && _runPlanarShadow != null && _runPlanarShadow.CompatibilityBridgePaused)
+            {
+                Log.Info("Stream pump — deferred (M2 compatibility paused; ~100 MB staging bypassed until compatibility feed wakes).");
+            }
+            else if (!TryAttachRollingPump())
+            {
+                return;
+            }
             SyncChannelVisibility();   // R255-a: the lines mirror the checkboxes that built this run
             // R282an (the run-start crash fence — his FEEE bench: the
             // 12:24:07 1-channel ~1.9 MS/s run died natively BEFORE the
@@ -6835,6 +6847,10 @@ namespace Enf.OcsFFT.App.Views
                 ScopeTapHub.AttachPlanarFftTap(_runPlanarFftTap, ScopeTapHub.Current.RunId, IsPlanarFftEligibleNow());
             else
                 ScopeTapHub.ClearPlanarFftTap();
+            if (_runPlanarStftTap != null)
+                ScopeTapHub.AttachPlanarStftTap(_runPlanarStftTap, ScopeTapHub.Current.RunId, IsPlanarStftEligibleNow());
+            else
+                ScopeTapHub.ClearPlanarStftTap();
             // R152: the tap hub's live-board handle is published by BoardSession
             // (the app's one board connection) — the FFT analyzer's
             // hardware-parity panel rides that session whether this run
@@ -7630,6 +7646,8 @@ namespace Enf.OcsFFT.App.Views
             // feeds the captured windows; the header names the regime).
             _runPlanarFftTap = null;
             ScopeTapHub.ClearPlanarFftTap();
+            _runPlanarStftTap = null;
+            ScopeTapHub.ClearPlanarStftTap();
             ScopeTapHub.RunStarted(_sources.Length, _activeSampleRate, "triggered", ArmRunResolutionBits(),
                 BuildTapProvenance(_activeSampleRate, AcquireMode.Sample, _decimFactor), out _tapProducer, ActiveChannelUnits());   // below the board floor the finished window is a D-code mean
             // R152: BoardSession publishes the tap hub's live-board
@@ -11688,13 +11706,20 @@ namespace Enf.OcsFFT.App.Views
                                         else
                                             Log.Info("Deep record — off (not selected); no deep history file for this run.");
                                     }
-                                    bool drainSlim = livePlanar && !forTriggered
-                                        && string.Equals(Environment.GetEnvironmentVariable("OCSFFT_DRAIN_SLIM"), "1", StringComparison.Ordinal);
+                                    string slimEnv = Environment.GetEnvironmentVariable("OCSFFT_DRAIN_SLIM");
+                                    bool drainSlimOptOut = slimEnv != null && string.Equals(slimEnv, "0", StringComparison.Ordinal);
+                                    bool drainSlim = livePlanar && !forTriggered && !drainSlimOptOut;
                                     bool fastMetrics = !_fastMetricsOptedOut && !forTriggered && startingPlanar != null && _decimFactor == 1;
                                     var startingPlanarFftTap = (!forTriggered && startingPlanar != null && !_planarFftOptedOut)
                                         ? new Enf.OcsFFT.Core.Acquisition.PlanarFftTap(startingPlanar, _chanCfg, ChannelCatalog.AnalogInputCount)
                                         : null;
+                                    var startingPlanarStftTap = (!forTriggered && startingPlanar != null && !_planarStftOptedOut)
+                                        ? new Enf.OcsFFT.Core.Acquisition.PlanarStftTap(startingPlanar, _chanCfg, ChannelCatalog.AnalogInputCount)
+                                        : null;
                                     bool planarFftPlanned = startingPlanarFftTap != null
+                                        && _acquireMode == AcquireMode.Sample && _decimFactor == 1
+                                        && board.TransferMode == Enf.OcsFFT.Transport.EnfProtocol.TmRaw;
+                                    bool planarStftPlanned = startingPlanarStftTap != null
                                         && _acquireMode == AcquireMode.Sample && _decimFactor == 1
                                         && board.TransferMode == Enf.OcsFFT.Transport.EnfProtocol.TmRaw;
                                     bool canStartPaused = drainSlim && startingPlanar != null && directBuilder != null && fastMetrics
@@ -11702,7 +11727,8 @@ namespace Enf.OcsFFT.App.Views
                                         && _acquireMode == AcquireMode.Sample && _decimFactor == 1
                                         && _sincFactor <= 1 && _mathFormula == null
                                         && !ScopeTapHub.HasCompatibilitySubscribers
-                                        && (!ScopeTapHub.HasSubscribers || planarFftPlanned)
+                                        && (!ScopeTapHub.HasFftSnapshotSubscribers || planarFftPlanned)
+                                        && (!ScopeTapHub.HasStftStreamSubscribers || planarStftPlanned)
                                         && !_singleRollingPending
                                         && _refA == null && !_displayHold && !AnyScopeLogWaveActive();
                                     if (drainSlim && startingPlanar != null)
@@ -11764,6 +11790,7 @@ namespace Enf.OcsFFT.App.Views
                                     _runRawArchive = startingArchive;
                                     _runPlanarShadow = startingPlanar;
                                     _runPlanarFftTap = startingPlanarFftTap;
+                                    _runPlanarStftTap = startingPlanarStftTap;
                                     // M4: rolling panels recompute from the pyramid at 10 Hz
                                     // whenever an un-decimated rolling planar session is live
                                     // (OCSFFT_FAST_METRICS=0 kill-switch restores legacy).
@@ -11774,8 +11801,12 @@ namespace Enf.OcsFFT.App.Views
                                         : null;
                                     if (drainSlim && startingPlanar != null)
                                     {
-                                        Log.Info("M1+M2+M3 slim drain active (OCSFFT_DRAIN_SLIM=1; startPaused=" + canStartPaused.ToString()
-                                            + "): compatibility allocations/copies bypassed when DirectPlanar + FastMetrics + PlanarFftTap serve rolling Sample RAW; live resume cleanly on STFT/MSO/Math/Persist/Decim/Export.");
+                                        Log.Info("M1+M2+M3 slim drain active (default ON; OCSFFT_DRAIN_SLIM=0 kill-switch; startPaused=" + canStartPaused.ToString()
+                                            + "): compatibility allocations/copies and StreamPump staging bypassed when DirectPlanar + FastMetrics + PlanarFftTap + PlanarStftTap serve rolling Sample RAW; live resume cleanly on MSO/Math/Persist/Decim/Export.");
+                                    }
+                                    else if (drainSlimOptOut && livePlanar && !forTriggered)
+                                    {
+                                        Log.Info("OCSFFT_DRAIN_SLIM=0 — M2/M3 slim pause bypassed; compatibility allocations and StreamPump remain eagerly engaged.");
                                     }
                                     if (_fastMetricsFeed != null)
                                         Log.Info("FastMetrics feed attached (default-ON) - panels recompute from the pyramid at 10 Hz (retained window, min 50 ms; OCSFFT_FAST_METRICS=0 restores legacy).");
@@ -11821,6 +11852,8 @@ namespace Enf.OcsFFT.App.Views
                                             _fastMetricsFeed = null;
                                             _runPlanarFftTap = null;
                                             ScopeTapHub.ClearPlanarFftTap();
+                                            _runPlanarStftTap = null;
+                                            ScopeTapHub.ClearPlanarStftTap();
                                             _planarDirectRequested = _planarDirectActive = _planarDirectXyActive = false;
                                             _planarDirectBlockReason = null;
                                             _planarDirectSettings = null; _planarDirectLines = null; _planarDirectBuilder = null;
@@ -12195,31 +12228,31 @@ namespace Enf.OcsFFT.App.Views
                 }));
             };
             int wrapped = 0;
-            for (int ch = 0; ch < _sources.Length; ch++)
+            lock (_pumpLifecycleGate)
             {
-                DeviceStreamSource tap = _sources[ch] as DeviceStreamSource;
-                if (tap == null) continue;
-                double expectedRawRate = _activeSampleRate > 0.0
-                    && !double.IsNaN(_activeSampleRate) && !double.IsInfinity(_activeSampleRate)
-                    ? _activeSampleRate * Math.Max(1, _decimFactor) : 0.0;
-                PumpedSampleSource stage = new PumpedSampleSource(tap,
-                    PumpedSampleSource.DefaultStagingCapacity, expectedRawRate);
-                // R756 (Round 2): the LIVE WINDOW. The staging is bounded in
-                // SECONDS of signal, not samples, so the visible lag is the
-                // same at 1 kS/s and at 3 MS/s. 2 s is the latency budget: a
-                // live trace that far behind is still readable, the render
-                // window tops out under it, and at 10 MS/s on two channels it
-                // costs 320 MB instead of the unbounded growth that reached
-                // 9,227 MB in 93 seconds on the reported run.
-                stage.SetLiveWindow(PumpedSampleSource.DefaultLiveWindowSeconds);
-                _sources[ch] = stage;
-                _runPumpStages.Add(stage);
-            _runPumpStagesFrozen = _runPumpStages.ToArray();   // R282at: publish the immutable copy
-                pump.Add(stage);
-                wrapped++;
+                for (int ch = 0; ch < _sources.Length; ch++)
+                {
+                    DeviceStreamSource tap = _sources[ch] as DeviceStreamSource;
+                    if (tap == null) continue;
+                    double expectedRawRate = _activeSampleRate > 0.0
+                        && !double.IsNaN(_activeSampleRate) && !double.IsInfinity(_activeSampleRate)
+                        ? _activeSampleRate * Math.Max(1, _decimFactor) : 0.0;
+                    PumpedSampleSource stage = new PumpedSampleSource(tap,
+                        PumpedSampleSource.DefaultStagingCapacity, expectedRawRate);
+                    stage.SetLiveWindow(PumpedSampleSource.DefaultLiveWindowSeconds);
+                    _sources[ch] = stage;
+                    _runPumpStages.Add(stage);
+                    pump.Add(stage);
+                    wrapped++;
+                }
+                if (wrapped == 0)
+                {
+                    pump.Dispose();
+                    return;
+                }
+                _runPumpStagesFrozen = _runPumpStages.ToArray();   // R282at: publish the immutable copy
+                _runPump = pump;
             }
-            if (wrapped == 0) return;
-            _runPump = pump;
             pump.Start();
             int stagingCapacity = _runPumpStages.Count > 0
                 ? _runPumpStages[0].StagingCapacity
@@ -12227,6 +12260,125 @@ namespace Enf.OcsFFT.App.Views
             Log.Info("Stream pump — engaged: " + wrapped.ToString(CultureInfo.InvariantCulture)
                 + " channel(s), staging " + (stagingCapacity / 1024).ToString(CultureInfo.InvariantCulture)
                 + "k samples/ch (rate-sized for the 2 s live window, where capacity permits).");
+        }
+
+        /// <summary>Option A: When M2 compatibility stayed paused at Run start,
+        /// lazily wrap _sources[ch] in PumpedSampleSource only if/when M2 wakes
+        /// mid-run. Allocates staging buffers off the UI thread before publishing.</summary>
+        private void TryAttachRollingPumpLazyForWorker(int myGen)
+        {
+            if (_runPump != null || _runDeviceTaps.Count == 0 || myGen != Volatile.Read(ref _drainGeneration))
+                return;
+
+            DeviceStreamSource[] chTaps;
+            double expectedRawRate;
+            lock (_pumpLifecycleGate)
+            {
+                if (_runPump != null || !_running || _triggerMode || myGen != Volatile.Read(ref _drainGeneration))
+                    return;
+                chTaps = new DeviceStreamSource[_sources.Length];
+                int tapCount = 0;
+                for (int ch = 0; ch < _sources.Length; ch++)
+                {
+                    var tap = _sources[ch] as DeviceStreamSource;
+                    if (tap != null) { chTaps[ch] = tap; tapCount++; }
+                }
+                if (tapCount == 0) return;
+                expectedRawRate = _activeSampleRate > 0.0
+                    && !double.IsNaN(_activeSampleRate) && !double.IsInfinity(_activeSampleRate)
+                    ? _activeSampleRate * Math.Max(1, _decimFactor) : 0.0;
+            }
+
+            StreamPump pump = new StreamPump("ENF stream pump");
+            pump.StageFaulted += delegate(PumpedSampleSource faultedStage, Exception stageFault)
+            {
+                string faultChannel = faultedStage != null && faultedStage.ChannelId != null
+                    ? faultedStage.ChannelId : "?";
+                string faultKind = stageFault != null ? stageFault.GetType().Name : "?";
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    ConfigHint.Text = faultChannel + ": the stream stage faulted (" + faultKind
+                        + ") — its display froze, the other channels still run; restart the run to recover it.";
+                }));
+            };
+
+            var builtStages = new PumpedSampleSource[chTaps.Length];
+            int wrapped = 0;
+            try
+            {
+                for (int ch = 0; ch < chTaps.Length; ch++)
+                {
+                    if (chTaps[ch] == null) continue;
+                    var stage = new PumpedSampleSource(chTaps[ch],
+                        PumpedSampleSource.DefaultStagingCapacity, expectedRawRate);
+                    stage.SetLiveWindow(PumpedSampleSource.DefaultLiveWindowSeconds);
+                    builtStages[ch] = stage;
+                    pump.Add(stage);
+                    wrapped++;
+                }
+                if (wrapped == 0)
+                {
+                    pump.Dispose();
+                    return;
+                }
+
+                bool committed = false;
+                lock (_pumpLifecycleGate)
+                {
+                    if (myGen == Volatile.Read(ref _drainGeneration)
+                        && _running && !_triggerMode && _runPump == null)
+                    {
+                        bool sourcesMatch = true;
+                        for (int ch = 0; ch < chTaps.Length; ch++)
+                        {
+                            if (chTaps[ch] != null && !object.ReferenceEquals(_sources[ch], chTaps[ch]))
+                            {
+                                sourcesMatch = false;
+                                break;
+                            }
+                        }
+                        if (sourcesMatch)
+                        {
+                            for (int ch = 0; ch < builtStages.Length; ch++)
+                            {
+                                if (builtStages[ch] != null)
+                                {
+                                    _sources[ch] = builtStages[ch];
+                                    _runPumpStages.Add(builtStages[ch]);
+                                }
+                            }
+                            _runPumpStagesFrozen = _runPumpStages.ToArray();
+                            _runPump = pump;
+                            committed = true;
+                        }
+                    }
+                }
+
+                if (!committed)
+                {
+                    pump.Dispose();
+                    for (int ch = 0; ch < builtStages.Length; ch++)
+                        if (builtStages[ch] != null) builtStages[ch].Dispose();
+                    return;
+                }
+
+                pump.Start();
+                int stagingCapacity = PumpedSampleSource.DefaultStagingCapacity;
+                for (int ch = 0; ch < builtStages.Length; ch++)
+                    if (builtStages[ch] != null) { stagingCapacity = builtStages[ch].StagingCapacity; break; }
+                Log.Info("Stream pump — engaged lazily on M2 compatibility wakeup: "
+                    + wrapped.ToString(CultureInfo.InvariantCulture) + " channel(s), staging "
+                    + (stagingCapacity / 1024).ToString(CultureInfo.InvariantCulture) + "k samples/ch.");
+            }
+            catch (Exception ex)
+            {
+                try { pump.Dispose(); } catch { }
+                for (int ch = 0; ch < builtStages.Length; ch++)
+                {
+                    try { if (builtStages[ch] != null) builtStages[ch].Dispose(); } catch { }
+                }
+                Log.Warn("Lazy stream pump setup fell back to direct border tap: " + ex.Message);
+            }
         }
 
         /// <summary>R251m: stop the pump thread and account the staging
@@ -12245,21 +12397,29 @@ namespace Enf.OcsFFT.App.Views
                 try { StopEnf2Live(); } catch (Exception ex) { Log.Warn("ENF2 live stop: " + ex.Message); }
                 return 0L;
             }
-            StreamPump pump = _runPump;
-            _runPump = null;
+            StreamPump pump;
+            PumpedSampleSource[] detachedStages;
+            lock (_pumpLifecycleGate)
+            {
+                pump = _runPump;
+                _runPump = null;
+                detachedStages = _runPumpStages.ToArray();
+                _runPumpStages.Clear();
+                _runPumpStagesFrozen = new PumpedSampleSource[0];   // R282at: the frozen copy retires with the list
+            }
             if (pump != null)
             {
                 pump.Dispose();
             }
             long moved = 0, staged = 0, dropped = 0;
-            foreach (PumpedSampleSource stage in _runPumpStages)
+            foreach (PumpedSampleSource stage in detachedStages)
             {
                 moved += stage.PumpedSamples;
                 staged += stage.BufferedCount;
                 dropped += stage.OverflowDroppedSamples;
                 stage.Dispose();
             }
-            if (_runPumpStages.Count > 0)
+            if (detachedStages.Length > 0)
             {
                 Log.Info("Stream pump — stopped: moved "
                     + moved.ToString("#,0", CultureInfo.InvariantCulture)
@@ -12268,8 +12428,6 @@ namespace Enf.OcsFFT.App.Views
                     + dropped.ToString("#,0", CultureInfo.InvariantCulture)
                     + " overflow-dropped.");
             }
-            _runPumpStages.Clear();
-            _runPumpStagesFrozen = new PumpedSampleSource[0];   // R282at: the frozen copy retires with the list
             return dropped;
         }
 
@@ -12283,10 +12441,18 @@ namespace Enf.OcsFFT.App.Views
         /// anomalies are logged and posted only to the matching run.</summary>
         private string StopRunDevice()
         {
-            if (!_triggerMode && _runDrainSlim && _runPlanarShadow != null && _runPlanarFftTap != null)
-                SeedScopeTapFromPlanarTailOnStop(_runPlanarShadow, _runPlanarFftTap);
+            System.Threading.Interlocked.Increment(ref _drainGeneration);
+            Volatile.Write(ref _compatPumpResumeRequested, false);
+            if (!_triggerMode && _runDrainSlim && _runPlanarShadow != null && ScopeTapHub.HasSubscribers)
+            {
+                var seedTap = _runPlanarFftTap
+                    ?? new Enf.OcsFFT.Core.Acquisition.PlanarFftTap(_runPlanarShadow, _chanCfg, ChannelCatalog.AnalogInputCount);
+                SeedScopeTapFromPlanarTailOnStop(_runPlanarShadow, seedTap);
+            }
             ScopeTapHub.ClearPlanarFftTap();
             _runPlanarFftTap = null;
+            ScopeTapHub.ClearPlanarStftTap();
+            _runPlanarStftTap = null;
             // R257: the tap hub's run ends with the device — the analyzer
             // windows see Running=false (their live loops stop asking),
             // but the rings KEEP the last block (analyzable after Stop —
@@ -12307,11 +12473,16 @@ namespace Enf.OcsFFT.App.Views
             // stages, then the taps, then the device). Gated counters also
             // move off the UI: even a read can wait
             // indefinitely for a borrower holding the same gate.
-            StreamPump pump = _runPump;
-            _runPump = null;
-            PumpedSampleSource[] stages = _runPumpStages.ToArray();
-            _runPumpStages.Clear();
-            _runPumpStagesFrozen = new PumpedSampleSource[0];   // the frozen copy retires with the list (volatile — the worker's last tick sees the old array or nothing, never a torn read)
+            StreamPump pump;
+            PumpedSampleSource[] stages;
+            lock (_pumpLifecycleGate)
+            {
+                pump = _runPump;
+                _runPump = null;
+                stages = _runPumpStages.ToArray();
+                _runPumpStages.Clear();
+                _runPumpStagesFrozen = new PumpedSampleSource[0];   // the frozen copy retires with the list (volatile — the worker's last tick sees the old array or nothing, never a torn read)
+            }
             Enf.OcsFFT.Core.Storage.DeepRecordStream recorder = _runDeepRecorder;
             _runDeepRecorder = null;   // the teardown worker owns finalization from here
             _runDeepRecordRequested = false;
@@ -12453,11 +12624,14 @@ namespace Enf.OcsFFT.App.Views
                     // defect pointing the other way.
                     return "";
                 }
+                string stagesClause = (stages.Length == 0 && compatPauseSkipped > 0)
+                    ? "0 stage(s) (lazy pump deferred \u2014 M2 paused)"
+                    : stages.Length.ToString(CultureInfo.InvariantCulture) + " stage(s)";
                 return "Device stream accounting — no gaps, no overflow drops, no duplicate frames, "
                     + "no invalid-rate or invalid-index frames and no estimated indices, over "
                     + pumpMoved.ToString("#,0", CultureInfo.InvariantCulture)
-                    + " sample(s) moved through " + stages.Length.ToString(CultureInfo.InvariantCulture)
-                    + " stage(s) and " + taps.Length.ToString(CultureInfo.InvariantCulture)
+                    + " sample(s) moved through " + stagesClause
+                    + " and " + taps.Length.ToString(CultureInfo.InvariantCulture)
                     + " tap(s), with " + pumpStaged.ToString("#,0", CultureInfo.InvariantCulture)
                     + " staged undrained at retirement" + compatSkipClause + ". "
                     + "This is a HOST-SIDE counter snapshot, not proof that the board or network delivered every sample; "
@@ -13531,14 +13705,43 @@ namespace Enf.OcsFFT.App.Views
             return !session.Store.IsFaulted && session.RejectedFrames == 0 && session.FaultCount == 0;
         }
 
+        private bool IsPlanarStftEligibleNow()
+        {
+            if (_planarStftOptedOut || _triggerMode || _runPlanarShadow == null || _runPlanarStftTap == null)
+                return false;
+            if (!_runPlanarLive || _acquireMode != AcquireMode.Sample || _decimFactor != 1)
+                return false;
+            if (_runXferFamily != Enf.OcsFFT.Core.Signals.WireFamily.Raw)
+                return false;
+            if (_singleRollingPending)
+                return false;
+            var session = _runPlanarShadow;
+            return !session.Store.IsFaulted && session.RejectedFrames == 0 && session.FaultCount == 0;
+        }
+
         private void UpdateSlimCompatibilityGatingUi()
         {
-            ScopeTapHub.SetPlanarFftEligible(ScopeTapHub.Current.RunId, IsPlanarFftEligibleNow());
+            long runId = ScopeTapHub.Current.RunId;
+            ScopeTapHub.SetPlanarFftEligible(runId, IsPlanarFftEligibleNow());
+            ScopeTapHub.SetPlanarStftEligible(runId, IsPlanarStftEligibleNow());
             if (!_runDrainSlim) return;
             var session = _runPlanarShadow;
             if (session == null) return;
             bool pause = ShouldPausePlanarCompatibilityBridgeUi();
-            session.SetCompatibilityBridgePaused(pause);
+            if (pause)
+            {
+                Volatile.Write(ref _compatPumpResumeRequested, false);
+                session.SetCompatibilityBridgePaused(true);
+            }
+            else if (_runPump == null && _running && !_triggerMode && _runDeviceTaps.Count > 0 && _drainWorker != null)
+            {
+                // Keep M2 paused briefly until the drain worker attaches the lazy StreamPump.
+                Volatile.Write(ref _compatPumpResumeRequested, true);
+            }
+            else
+            {
+                session.SetCompatibilityBridgePaused(false);
+            }
         }
 
         private void SeedScopeTapFromPlanarTailOnStop(
@@ -14071,6 +14274,34 @@ namespace Enf.OcsFFT.App.Views
                 _drainLeadHoldTicks = new int[_sources.Length];
             }
 
+            // Option A+B: ensure M2 compatibility wakes ONLY after lazy StreamPump wraps
+            // _sources[ch], BEFORE this tick pulls or registers any stage/tap channels.
+            var slimPlanarPre = _runPlanarShadow;
+            if (_runDrainSlim && slimPlanarPre != null)
+            {
+                bool workerModeCompatiblePre = tickInR66 == null
+                    || (tickInR66.DecimFactor == 1 && tickInR66.AcquireMode == AcquireMode.Sample);
+                if (!workerModeCompatiblePre)
+                {
+                    ScopeTapHub.SetPlanarFftEligible(ScopeTapHub.Current.RunId, false);
+                    ScopeTapHub.SetPlanarStftEligible(ScopeTapHub.Current.RunId, false);
+                }
+                bool workerMustResumePre = Volatile.Read(ref _compatPumpResumeRequested)
+                    || ScopeTapHub.RequiresCompatibilityFeed || _mathFormula != null
+                    || _singleRollingPending || _displayHold
+                    || (tickInR66 != null && (!tickInR66.FastMetrics || !workerModeCompatiblePre
+                        || tickInR66.SincFactor > 1
+                        || (tickInR66.DisplayMode != 0 && tickInR66.DisplayMode != 1)));
+                if (workerMustResumePre)
+                {
+                    Volatile.Write(ref _compatPumpResumeRequested, false);
+                    if (_runPump == null && _runDeviceTaps.Count > 0)
+                        TryAttachRollingPumpLazyForWorker(myGen);
+                    if (myGen == Volatile.Read(ref _drainGeneration))
+                        slimPlanarPre.SetCompatibilityBridgePaused(false);
+                }
+            }
+
             for (int ch = 0; ch < _sources.Length; ch++)
             {
                 if (myGen != Volatile.Read(ref _drainGeneration)) return;   // R282at part B: the generation gates every pull/publish — a stale chunk is dropped, not fed
@@ -14213,16 +14444,6 @@ namespace Enf.OcsFFT.App.Views
             var slimPlanar = _runPlanarShadow;
             if (_runDrainSlim && slimPlanar != null)
             {
-                bool workerModeCompatible = tickInR66 == null
-                    || (tickInR66.DecimFactor == 1 && tickInR66.AcquireMode == AcquireMode.Sample);
-                if (!workerModeCompatible)
-                    ScopeTapHub.SetPlanarFftEligible(ScopeTapHub.Current.RunId, false);
-                bool workerMustResume = ScopeTapHub.RequiresCompatibilityFeed || _mathFormula != null
-                    || _singleRollingPending || _displayHold
-                    || (tickInR66 != null && (!tickInR66.FastMetrics || !workerModeCompatible
-                        || tickInR66.SincFactor > 1
-                        || (tickInR66.DisplayMode != 0 && tickInR66.DisplayMode != 1)));
-                if (workerMustResume) slimPlanar.SetCompatibilityBridgePaused(false);
                 TryApplySynchronizedSlimSkip(tickRateR66);
             }
 

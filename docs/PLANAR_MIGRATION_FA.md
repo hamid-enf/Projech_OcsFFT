@@ -453,6 +453,30 @@ M6 سه جزء دارد: (الف) deep record خام int8/16؛ (ب) GapLedger س
   - در فاز `FFT #2` (`t=62..83s`، ۸۱ فریم سه‌کاناله در `FftAnalyzerWindow`) باز هم بدون بیداری `M2` اجرا شد (`pull=0/0/0S/s`، `duty=0.00`، `fftms=0ms` / `tickmax=0ms`، `snapshots n=0` روی رینگ‌های legacy، `gen2=0/s` پیوسته از `t=54s` تا پایان ران در `t=106s`، و ۴۲ ثانیهٔ پایانی از `t=65..106s` کاملاً بدون پرش سیم روی `wire=110g` ثابت ماند؛ در کل ران ۲۱۴٫۵M نمونه با `dropped=0` روی برد).
   - پس از `Stop` نیز `M2 Stop snapshot` دقیقاً `1,000,000` نمونه/کانال را بازیابی کرد و خروج تمیز (`OcsFFT exited cleanly.`) ثبت شد.
 - **گام بعدی پیشنهادی (پس از اتمام M1):**
-  - تأیید اجرای دکمهٔ خودآزمون رابط کاربری در `Tools -> Run self-test…` (`Section: Platform & system` -> `Run tests`) برای بستن چک‌لیست `NativeChartingTests` (`M5 + M1`)، و سپس تصمیم‌گیری بین: (الف) پیش‌فرض‌کردن تدریجی `M2+M3` / حذف پیش‌تخصیص `StreamPump` (`3,906k × 3 ≈ 94 MB`) و کاهش freeze شروع ران (`M8`)؛ یا (ب) پیاده‌سازی `PlanarStftTap` برای حذف بیداری `M2` و کاهش تخصیص `132.9 MB` در `STFT`؛ یا (پ) تکمیل باقی `M6` (نمایش per-level completeness و کاهش فریزهای `290–627 ms` در UI).
+  - گام‌های Option A، Option B و رفع شکست هدفمند `Platform & system` روی کد و خودآزمون‌ها اعمال شدند (بخش ۲۵ را ببینید)؛ در انتظار بیلد و راستی‌آزمایی روی ویندوز.
+
+---
+
+## ۲۵) پیاده‌سازی هم‌زمان Option A + Option B و رفع شکست `۱/۱۳۱۴` در اجرای هدفمند `Platform & system` (کد و تست؛ در انتظار بیلد ویندوز)
+
+### الف) ریشه‌یابی شکست `۱/۱۳۱۴` در بخش `Platform & system` (`SelfTestWindow`)
+- اجرای هدفمند ویندوز نشان داد `Charting.Native engine (R595/C38)` به‌طور کامل در `626 ms` سبز شده است، اما `SelfTestHost.RunAll(..., sectionFilter)` در `SelfTestHost.RunCase` دستور `RegisterSection(_area)` را پیش از بررسی `_sectionFilter` اجرا می‌کرد؛ در نتیجه تمام بخش‌های اسکیپ‌شده همچنان در `_sectionOrder` ثبت می‌شدند.
+- همچنین `TestSectionMapTests` (`R213`) بدون اعلام `SelfTestHost.Section(...)` پس از آخرین بخش (`EngineeringFormatTests` که در `Platform & system` می‌نشیند) اجرا می‌شد و روی شمارش بخش‌های فیلترنشده (`sectionFilter == null`) و ناهمخوانی نام بخش شکست می‌خورد.
+- **اصلاح (`OcsFFT.Core/SelfTest/SelfTestHost.cs`):** `RegisterSection(_area)` به **پس از** چک `_sectionFilter` منتقل شد و `TestSectionMapTests.Run()` با `SelfTestHost.Section("The test-section map (R213)")` صریح شد تا هم اجرای کامل Core و هم اجرای هدفمند هر بخش در `SelfTestWindow` با `Failed: 0` عبور کنند.
+
+### ب) Option A — پیش‌فرض‌کردن `M2+M3` (`OCSFFT_DRAIN_SLIM`) و تاخیر ایمن `StreamPump`
+1. **تبدیل `OCSFFT_DRAIN_SLIM` به پیش‌فرض روشن (`OscilloscopeWindow.xaml.cs`):** در مسیر زندهٔ planar rolling بدون `Trigger`، حالت سبک `M2+M3` اکنون به‌طور پیش‌فرض فعال است و کلید توقف `OCSFFT_DRAIN_SLIM=0` مسیر قدیمی (`Double[][]` کامل و پمپ فوری) را برای عیب‌یابی A/B برمی‌گرداند.
+2. **تاخیر ایمن ساخت `StreamPump` / `PumpedSampleSource` (`~100.6 MB` + نخ پمپ):** در `StartRolling()` هنگامی که `M2` به‌صورت مکث‌شده آغاز می‌شود (`_runPlanarShadow.CompatibilityBridgePaused == true`)، پیش‌تخصیص حلقه‌های staging و نخ `StreamPump` انجام نمی‌شود.
+3. **بیداری تنبل و ایمن در مرز تیک (`TryAttachRollingPumpLazyForWorker` + `_pumpLifecycleGate`):** اگر هنگام اجرا نیاز سازگاری رخ دهد (مانند بازکردن `MSO` یا `MeasurementSuite`، یا تغییر به `Average` / `Decim` / `Math` / `Hold` / `BW-limit` در `fs >= 40 MHz`)، `RunDrainTick` پیش از کشیدن منابع و پیش از فراخوانی `SetCompatibilityBridgePaused(false)` پمپ `StreamPump` را خارج از نخ UI می‌سازد، زیر قفل `_pumpLifecycleGate` با `Volatile.Read(ref _drainGeneration)` به `_sources` متصل می‌کند و در `StopRunDevice()` / `DetachPump()` نیز ایمن بازنشسته می‌شود.
+
+### پ) Option B — `PlanarStftTap` مستقیم بدون بیداری پل `M2`
+1. **جدول قطعهٔ محور زمان (`SharedTimeAxisSnapshot.TryGetSegmentSpanAt`):** بازگرداندن هم‌زمان قطعهٔ فعال و شروع قطعهٔ بعدی (`nextSegmentStartIndex`) برای قطع خواندن دقیق پیش از مرز تغییر نرخ نمونه.
+2. **خوانندهٔ جریانی `PlanarStftTap` (`OcsFFT.Core/Acquisition/PlanarStftTap.cs`):** خوانش مستقیم از `PlanarAcquisitionStore` روی `PlanarConditioningTracker` بدون بیداری `M2`، با جداسازی دقیق مرز گپ سیم (`GapInterval`) و تغییر نرخ (`RateMismatch` برای بازسازی نشست STFT)، محافظت در برابر eviction یا ویرایش هم‌زمان فرانت‌اند (`IsSnapshotRangeStillRetained` و قفل‌نسل) و شمارش افت رپ (`TotalLagSamples`).
+3. **تفکیک اشتراک‌های `ScopeTapHub` و اتصال `SpectrogramWindow`:** تفکیک `TapKind.Compatibility`، `TapKind.FftSnapshot` (`SubscribeFftSnapshot`) و `TapKind.StftStream` (`SubscribeStftStream`)؛ در نتیجه هم‌زیستی هم‌زمان `Scope + Live FFT + STFT` مقدار `RequiresCompatibilityFeed == false` را حفظ می‌کند و `M2` + `StreamPump` را خاموش نگه می‌دارد (با کلید `OCSFFT_PLANAR_STFT=0`).
+4. **خودآزمون‌های جدید:** افزودن `CheckPlanarStftTapContiguousGapsRateBreaksAndWrapLag` در `NextGenAnalogEngineTests` (Core) و `PlanarStftTapWithoutCompatibilityWakeup` در `NativeChartingTests` (App / `Platform & system`).
+
+### ت) گام‌های بعدی باقی‌مانده در نقشهٔ راه
+- اجرای بیلد، خودآزمون‌های `OcsFFT.Core.Tests` + `Platform & system` و بنچ سخت‌افزاری ویندوز برای راستی‌آزمایی Option A + Option B (بررسی کاهش فریز و مصرف حافظه در شروع ران و ماندن `pull=0` / `duty=0.00` هنگام اجرای هم‌زمان `FFT + STFT`).
+- پس از تایید سخت‌افزاری Option A + B: تکمیل باقی‌ماندهٔ `M6` (نمایش per-level completeness در UI) و بررسی فریزهای باقی‌ماندهٔ شروع اجرا (`BoardSession` / `ChartSinkSlow`) و تست استقامت بلندمدت `M5`.
 
 

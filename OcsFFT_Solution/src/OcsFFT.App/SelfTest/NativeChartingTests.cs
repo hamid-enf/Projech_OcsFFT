@@ -104,6 +104,7 @@ namespace Enf.OcsFFT.App
             PlanarFastMetricsFeedContract();
             DirectPlanarStandaloneAndZeroAllocXy();
             PlanarFftTapWithoutCompatibilityWakeup();
+            PlanarStftTapWithoutCompatibilityWakeup();
         }
 
         private static void RunningMeasurementExtremaOnly()
@@ -3360,6 +3361,119 @@ namespace Enf.OcsFFT.App
             }
             CoreSelfTest.Check(ok,
                 "M1 PlanarFftTap serves ScopeTapHub live FFT while M2 stays paused and wakes M2 only on compat subscriber or ineligibility",
+                detail);
+        }
+
+        private static void PlanarStftTapWithoutCompatibilityWakeup()
+        {
+            Enf.OcsFFT.App.Services.ScopeTapProducer producer = null;
+            Enf.OcsFFT.App.Services.ScopeTapHub.Tap fftTapHandle = null;
+            Enf.OcsFFT.App.Services.ScopeTapHub.Tap stftTapHandle = null;
+            Enf.OcsFFT.App.Services.ScopeTapHub.Tap compatTapHandle = null;
+            bool ok = false;
+            string detail = "";
+            try
+            {
+                var dev = new TestPlanarFeedDevice();
+                using (var session = new Enf.OcsFFT.Core.Acquisition.PlanarLiveSession(
+                    dev, Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16, new int[] { 0, 1 }, 65536, null, new[] { "CH1", "CH2" }))
+                {
+                    var channels = new[]
+                    {
+                        new Enf.OcsFFT.Core.Signals.ScopeChannel(),
+                        new Enf.OcsFFT.Core.Signals.ScopeChannel()
+                    };
+                    channels[0].SetSampleRate(100000.0);
+                    channels[1].SetSampleRate(100000.0);
+                    var planarFft = new Enf.OcsFFT.Core.Acquisition.PlanarFftTap(session, channels, 2);
+                    var planarStft = new Enf.OcsFFT.Core.Acquisition.PlanarStftTap(session, channels, 2);
+
+                    fftTapHandle = Enf.OcsFFT.App.Services.ScopeTapHub.SubscribeFftSnapshot();
+                    stftTapHandle = Enf.OcsFFT.App.Services.ScopeTapHub.SubscribeStftStream();
+
+                    Enf.OcsFFT.App.Services.ScopeTapHub.RunStarted(2, 100000.0, "rolling", 12,
+                        Enf.OcsFFT.Core.Signals.AcquisitionProvenance.Default, out producer);
+                    var owner = Enf.OcsFFT.App.Services.ScopeTapHub.Current;
+                    Enf.OcsFFT.App.Services.ScopeTapHub.AttachPlanarFftTap(planarFft, owner.RunId, true);
+                    Enf.OcsFFT.App.Services.ScopeTapHub.AttachPlanarStftTap(planarStft, owner.RunId, true);
+
+                    bool bothNoCompat = Enf.OcsFFT.App.Services.ScopeTapHub.HasSubscribers
+                        && Enf.OcsFFT.App.Services.ScopeTapHub.HasFftSnapshotSubscribers
+                        && Enf.OcsFFT.App.Services.ScopeTapHub.HasStftStreamSubscribers
+                        && !Enf.OcsFFT.App.Services.ScopeTapHub.HasCompatibilitySubscribers
+                        && !Enf.OcsFFT.App.Services.ScopeTapHub.RequiresCompatibilityFeed;
+
+                    session.SetCompatibilityBridgePaused(true);
+                    const int N = 4096;
+                    var a = new short[N];
+                    var b = new short[N];
+                    for (int i = 0; i < N; i++)
+                    {
+                        a[i] = (short)Math.Round(1000.0 * Math.Sin(2.0 * Math.PI * 1000.0 * i / 100000.0));
+                        b[i] = (short)(i & 255);
+                    }
+                    dev.Emit(new Enf.OcsFFT.Core.Acquisition.PlanarFrameGroup
+                    {
+                        FirstSampleIndex = 0,
+                        SampleCount = N,
+                        SampleRateHz = 100000.0,
+                        Format = Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16,
+                        ChannelIds = new[] { "CH1", "CH2" },
+                        Int16Planes = new[] { a, b },
+                        LinearMaps = new[]
+                        {
+                            new Enf.OcsFFT.Core.Acquisition.ChannelLinearMap { Slope = 0.001, Intercept = 0.0, IsGnd = false, IsValid = true, ResolutionBits = 16, Unit = "V" },
+                            new Enf.OcsFFT.Core.Acquisition.ChannelLinearMap { Slope = 0.001, Intercept = 0.0, IsGnd = false, IsValid = true, ResolutionBits = 16, Unit = "V" }
+                        }
+                    });
+
+                    Enf.OcsFFT.Core.Acquisition.PlanarStftHeadInfo head;
+                    bool gotHead = Enf.OcsFFT.App.Services.ScopeTapHub.TryGetPlanarStftHead(owner, out head);
+                    var stft = new Enf.OcsFFT.Core.Fft.StftStreamer(512, 128, Enf.OcsFFT.Core.Fft.WindowKind.Hann, 100000.0);
+                    var buf = new double[N];
+                    Enf.OcsFFT.Core.Acquisition.PlanarStftReadResult readRes;
+                    bool readOk = Enf.OcsFFT.App.Services.ScopeTapHub.TryReadNewPlanarStft(
+                        owner, 0, 0L, head.SampleRateHz, head.Generation, buf, out readRes);
+                    var rows = readOk && readRes.Copied > 0 ? stft.Feed(buf, 0, readRes.Copied, 1000) : null;
+
+                    // Subscribing a legacy compatibility consumer (MSO) wakes M2; disposing restores M2 pause
+                    compatTapHandle = Enf.OcsFFT.App.Services.ScopeTapHub.Subscribe();
+                    bool compatWoke = Enf.OcsFFT.App.Services.ScopeTapHub.RequiresCompatibilityFeed
+                        && Enf.OcsFFT.App.Services.ScopeTapHub.HasCompatibilitySubscribers;
+                    compatTapHandle.Dispose();
+                    compatTapHandle = null;
+                    bool backToPlanarOnly = !Enf.OcsFFT.App.Services.ScopeTapHub.RequiresCompatibilityFeed;
+
+                    // Disabling STFT planar eligibility while FFT remains active still wakes M2 for STFT
+                    Enf.OcsFFT.App.Services.ScopeTapHub.SetPlanarStftEligible(owner.RunId, false);
+                    bool stftIneligWoke = Enf.OcsFFT.App.Services.ScopeTapHub.RequiresCompatibilityFeed
+                        && !Enf.OcsFFT.App.Services.ScopeTapHub.TryGetPlanarStftHead(owner, out head);
+
+                    ok = bothNoCompat
+                        && session.CompatibilitySkippedSamples == N
+                        && gotHead && head.IsValid && head.PublishedG == N
+                        && readOk && readRes.Copied == N && rows != null && rows.Count > 0
+                        && compatWoke && backToPlanarOnly && stftIneligWoke;
+                    if (!ok)
+                    {
+                        detail = "bothNoCompat=" + bothNoCompat + " skip=" + session.CompatibilitySkippedSamples
+                            + " gotHead=" + gotHead + " readOk=" + readOk + " copied=" + readRes.Copied
+                            + " rows=" + (rows != null ? rows.Count : -1)
+                            + " compatWoke=" + compatWoke + " back=" + backToPlanarOnly + " stftIneligWoke=" + stftIneligWoke;
+                    }
+                }
+            }
+            finally
+            {
+                if (compatTapHandle != null) compatTapHandle.Dispose();
+                if (stftTapHandle != null) stftTapHandle.Dispose();
+                if (fftTapHandle != null) fftTapHandle.Dispose();
+                Enf.OcsFFT.App.Services.ScopeTapHub.ClearPlanarStftTap();
+                Enf.OcsFFT.App.Services.ScopeTapHub.ClearPlanarFftTap();
+                if (producer != null) Enf.OcsFFT.App.Services.ScopeTapHub.TryRunStopped(producer);
+            }
+            CoreSelfTest.Check(ok,
+                "Option B PlanarStftTap serves ScopeTapHub live STFT alongside FFT while M2 stays paused and wakes M2 only on compat subscriber or ineligibility",
                 detail);
         }
 

@@ -96,7 +96,16 @@ namespace Enf.OcsFFT.Core.Signals
         /// <summary>Return the segment containing an index in this immutable snapshot.</summary>
         public bool TryGetSegmentAt(long index, out TimeAxisBreak segment)
         {
+            long ignoredNext;
+            return TryGetSegmentSpanAt(index, out segment, out ignoredNext);
+        }
+
+        /// <summary>Return the segment containing <paramref name="index"/> and the
+        /// start index of the following segment (or <see cref="long.MaxValue"/> if none).</summary>
+        public bool TryGetSegmentSpanAt(long index, out TimeAxisBreak segment, out long nextSegmentStartIndex)
+        {
             segment = default(TimeAxisBreak);
+            nextSegmentStartIndex = long.MaxValue;
             if (_breaks.Length == 0 || index < _breaks[0].StartIndex) return false;
             int lo = 0, hi = _breaks.Length - 1;
             while (lo < hi)
@@ -106,6 +115,7 @@ namespace Enf.OcsFFT.Core.Signals
                 else hi = mid - 1;
             }
             segment = _breaks[lo];
+            if (lo + 1 < _breaks.Length) nextSegmentStartIndex = _breaks[lo + 1].StartIndex;
             return true;
         }
 
