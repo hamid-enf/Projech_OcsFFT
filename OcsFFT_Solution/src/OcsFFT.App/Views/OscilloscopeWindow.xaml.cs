@@ -346,6 +346,7 @@ namespace Enf.OcsFFT.App.Views
         private int[] _planarDirectLines;
         private double[] _planarDirectVdiv, _planarDirectPosition;
         private Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder _planarDirectBuilder;
+        private Enf.OcsFFT.Core.Acquisition.ChannelLinearMap[] _planarDirectComposedMaps;
         private string _planarDirectBlockReason;
         private long _planarDirectBlockLogTicks;
         private bool _autoPausedByMaxPerf;
@@ -11455,10 +11456,11 @@ namespace Enf.OcsFFT.App.Views
                                     // M5: the direct planar rolling render is the DEFAULT.
                                     // OCSFFT_PLANAR_DIRECT=0 is the kill-switch back to
                                     // the compatibility mirror (the migration plan's
-                                    // named return). Eligibility is unchanged: rolling,
-                                    // passthrough RAW Sample (or Sum->Float64) with no host
-                                    // decimation and unchanged settings; anything else
-                                    // falls back to the mirror automatically.
+                                    // named return). Eligibility: rolling RAW/Sum Sample,
+                                    // no host decimation, unchanged settings whose front-end
+                                    // collapses into one affine map (AC/invert/probe/scale/
+                                    // offset/GND; BW-limit only when it is a no-op at the
+                                    // run's rate); anything else falls back to the mirror.
                                     string directEnv = Environment.GetEnvironmentVariable("OCSFFT_PLANAR_DIRECT");
                                     bool directRequested = livePlanar && !forTriggered
                                         && !(directEnv != null && string.Equals(directEnv, "0", StringComparison.Ordinal));
@@ -11476,7 +11478,7 @@ namespace Enf.OcsFFT.App.Views
                                         {
                                             int c = directLines[p];
                                             if (_chanCfg == null || c < 0 || c >= _chanCfg.Length || _chanCfg[c] == null
-                                                || !_chanCfg[c].TryCapturePassthroughSettings(out directSettings[p]))
+                                                || !_chanCfg[c].TryCaptureDisplaySettings(out directSettings[p]))
                                             { directSettings = null; break; }
                                             directVdiv[p] = VdivOf(c);
                                             directPosition[p] = PositionOf(c);
@@ -11545,9 +11547,12 @@ namespace Enf.OcsFFT.App.Views
                                     _planarDirectLines = directLines;
                                     _planarDirectVdiv = directVdiv; _planarDirectPosition = directPosition;
                                     _planarDirectBuilder = directBuilder;
+                                    _planarDirectComposedMaps = directBuilder != null && directLines != null
+                                        ? new Enf.OcsFFT.Core.Acquisition.ChannelLinearMap[directLines.Length]
+                                        : null;
                                     if (directRequested)
                                     {
-                                        Log.Warn("Direct planar chart armed (default since M5; OCSFFT_PLANAR_DIRECT=0 disables). Only unchanged passthrough RAW Sample mode is eligible; "
+                                        Log.Warn("Direct planar chart armed (default since M5; OCSFFT_PLANAR_DIRECT=0 disables). Eligible: rolling RAW/Sum Sample, no decimation, front-end affine (BW-limit only when it is a no-op at the run's rate); "
                                             + "legacy drain, cursor fallback, measurements, analysis and recording remain active. "
                                             + "Fallback to the mirror applies when guards fail. No performance or physical alignment guarantee.");
                                         if (ConfigHint != null) ConfigHint.Text = CombineStopAccountingHint(ConfigHint.Text,
@@ -11605,6 +11610,7 @@ namespace Enf.OcsFFT.App.Views
                                             _planarDirectRequested = _planarDirectActive = _planarDirectXyActive = false;
                                             _planarDirectSettings = null; _planarDirectLines = null; _planarDirectBuilder = null;
                                             _planarDirectVdiv = null; _planarDirectPosition = null;
+                                            _planarDirectComposedMaps = null;
                                         }
                                     }
                                     finally
@@ -12100,6 +12106,7 @@ namespace Enf.OcsFFT.App.Views
             _planarDirectRequested = _planarDirectActive = _planarDirectXyActive = false;
             _planarDirectSettings = null; _planarDirectLines = null; _planarDirectBuilder = null;
             _planarDirectVdiv = null; _planarDirectPosition = null;
+            _planarDirectComposedMaps = null;
             ScopeRawArchive rawArchive = _runRawArchive;
             _runRawArchive = null;   // its subscriber remains until device.Stop completes on teardown worker
             DeviceStreamSource[] taps = _runDeviceTaps.ToArray();
@@ -15905,14 +15912,11 @@ namespace Enf.OcsFFT.App.Views
                 || session.RejectedFrames != 0 || session.CompatibilityRejectedFrames != 0 || session.FaultCount != 0
                 || ScopeChart.StreamBackwardChunkDrops() != 0)
                 return NotePlanarDirectBlock("run not eligible (mode/decim/source/session)");
-            var taps = _runDeviceTapsFrozen;
-            var stages = _runPumpStagesFrozen;
-            for (int i = 0; taps != null && i < taps.Length; i++)
-                if (taps[i] != null && (taps[i].OverflowDroppedSamples != 0 || taps[i].InvalidIndexFrames != 0
-                    || taps[i].DuplicatesSkipped != 0)) return NotePlanarDirectBlock("tap integrity (cumulative drops/invalid)");
-            for (int i = 0; stages != null && i < stages.Length; i++)
-                if (stages[i] != null && (stages[i].OverflowDroppedSamples != 0
-                    || stages[i].LiveWindowDropped != 0 || stages[i].PumpFaulted)) return NotePlanarDirectBlock("pump stage loss (cumulative drops/fault)");
+            // M5: the compatibility pump/tap overflow counters are NOT an
+            // eligibility input — this path reads the planar store only and
+            // never consumes that ring; they count losses the direct render
+            // does not have. The epoch/tolerance checks below are the
+            // backstop (a cumulative-dropped run stays eligible).
             int visibleMask = 0;
             for (int p = 0; p < lines.Length; p++)
             {
@@ -15921,8 +15925,8 @@ namespace Enf.OcsFFT.App.Views
                 if (_vdiv == null || _position == null || ch < 0 || ch >= _vdiv.Length || ch >= _position.Length
                     || vdiv[p] != VdivOf(ch) || position[p] != PositionOf(ch)) return NotePlanarDirectBlock("V/div or position moved");
                 if (_chanCfg == null || ch < 0 || ch >= _chanCfg.Length || _chanCfg[ch] == null
-                    || !_chanCfg[ch].IsUnchangedPassthroughSettings(settings[p]))
-                { _planarDirectSettings = null; return NotePlanarDirectBlock("front-end not passthrough/changed"); }
+                    || !_chanCfg[ch].IsUnchangedDisplaySettings(settings[p]))
+                { _planarDirectSettings = null; return NotePlanarDirectBlock("front-end changed"); }
                 if (_sources == null || ch >= _sources.Length || _sources[ch] == null) return NotePlanarDirectBlock("channel source missing");
                 var stage = _sources[ch] as PumpedSampleSource;
                 var tap = _sources[ch] as DeviceStreamSource;
@@ -15944,7 +15948,19 @@ namespace Enf.OcsFFT.App.Views
             double left = right - spanWidth;
             try
             {
-                if (!builder.TryBuild(left, right) || builder.Count == 0 || builder.BeforeRetainedRange
+                var composed = _planarDirectComposedMaps;
+                if (composed == null || composed.Length < lines.Length)
+                    return NotePlanarDirectBlock("composed map buffer missing");
+                // One affine map per plane, composed from the LIVE
+                // front-end (this advances the AC baseline tracker, same as
+                // the FastMetrics metrology; a no-op when nothing is new).
+                for (int p = 0; p < lines.Length; p++)
+                {
+                    composed[p] = session.UpdateConditioningMap(p, _chanCfg[lines[p]]);
+                    if (!composed[p].IsValid)
+                        return NotePlanarDirectBlock("front-end map invalid");
+                }
+                if (!builder.TryBuild(left, right, composed) || builder.Count == 0 || builder.BeforeRetainedRange
                     || builder.AfterPublishedRange || builder.EndIndexExclusive > end) return NotePlanarDirectBlock("planar build refused (retention/range)");
                 var snapshot = builder.Snapshot;
                 if (snapshot.TimeAxis == null || snapshot.TimeAxis.Count != 1
@@ -15958,7 +15974,7 @@ namespace Enf.OcsFFT.App.Views
                     || Math.Abs(planarLast - last) > tolerance || Math.Abs(planarPrevious - previous) > tolerance) return NotePlanarDirectBlock("planar epoch mismatch");
                 // A settings edit during the fold must not be published.
                 for (int p = 0; p < lines.Length; p++)
-                    if (!_chanCfg[lines[p]].IsUnchangedPassthroughSettings(settings[p]))
+                    if (!_chanCfg[lines[p]].IsUnchangedDisplaySettings(settings[p]))
                     { _planarDirectSettings = null; return NotePlanarDirectBlock("front-end changed during fold"); }
                 if (!ScopeChart.TryApplyDirectPlanarFrame(builder, lines, vdiv, position, visibleMask, left, right)) return NotePlanarDirectBlock("chart rejected frame");
                 _planarDirectLastVisibleMask = visibleMask;
@@ -16008,7 +16024,7 @@ namespace Enf.OcsFFT.App.Views
                 if (_vdiv == null || _position == null || ch < 0 || ch >= _vdiv.Length || ch >= _position.Length
                     || _planarDirectVdiv[p] != VdivOf(ch) || _planarDirectPosition[p] != PositionOf(ch)) return true;
                 if (_chanCfg == null || ch < 0 || ch >= _chanCfg.Length || _chanCfg[ch] == null
-                    || p >= _planarDirectSettings.Length || !_chanCfg[ch].IsUnchangedPassthroughSettings(_planarDirectSettings[p])
+                    || p >= _planarDirectSettings.Length || !_chanCfg[ch].IsUnchangedDisplaySettings(_planarDirectSettings[p])
                     || _sources == null || ch >= _sources.Length || _sources[ch] == null) return true;
                 var stage = _sources[ch] as PumpedSampleSource;
                 var tap = _sources[ch] as DeviceStreamSource;
@@ -16024,14 +16040,6 @@ namespace Enf.OcsFFT.App.Views
                 if (ch >= Enf.OcsFFT.App.Controls.NativeScopeChart.LineCount || (visibleMask & (1 << ch)) == 0) return true;
             }
             if (visibleMask != _planarDirectLastVisibleMask) return true;
-            var taps = _runDeviceTapsFrozen;
-            for (int i = 0; taps != null && i < taps.Length; i++)
-                if (taps[i] != null && (taps[i].OverflowDroppedSamples != 0
-                    || taps[i].InvalidIndexFrames != 0 || taps[i].DuplicatesSkipped != 0)) return true;
-            var stages = _runPumpStagesFrozen;
-            for (int i = 0; stages != null && i < stages.Length; i++)
-                if (stages[i] != null && (stages[i].OverflowDroppedSamples != 0
-                    || stages[i].LiveWindowDropped != 0 || stages[i].PumpFaulted)) return true;
             return false;
         }
 
@@ -20830,13 +20838,9 @@ namespace Enf.OcsFFT.App.Views
                 || _mathFormula != null || !(_activeSampleRate > 0) || session.SampleIndexEstimated
                 || session.RejectedFrames != 0 || session.CompatibilityRejectedFrames != 0 || session.FaultCount != 0
                 || ScopeChart.StreamBackwardChunkDrops() != 0) return false;
-            var taps = _runDeviceTapsFrozen; var stages = _runPumpStagesFrozen;
-            for (int i = 0; taps != null && i < taps.Length; i++)
-                if (taps[i] != null && (taps[i].OverflowDroppedSamples != 0 || taps[i].InvalidIndexFrames != 0
-                    || taps[i].DuplicatesSkipped != 0 || taps[i].IndexIntegrityAnomaly)) return false;
-            for (int i = 0; stages != null && i < stages.Length; i++)
-                if (stages[i] != null && (stages[i].OverflowDroppedSamples != 0
-                    || stages[i].LiveWindowDropped != 0 || stages[i].PumpFaulted)) return false;
+            // See the rolling direct path: the compatibility pump/tap
+            // counters are not an eligibility input for a store-only read;
+            // the epoch/tolerance checks below are the backstop.
             int xp = session.GetPlaneForScopeChannel(xch), yp = session.GetPlaneForScopeChannel(ych);
             if (xp < 0 || yp < 0 || xp >= lines.Length || yp >= lines.Length
                 || lines[xp] != xch || lines[yp] != ych) return false;
@@ -24609,26 +24613,26 @@ namespace Enf.OcsFFT.App.Views
                 || (_planarDirectLastVisibleMask & (1 << ch)) == 0) return false;
             int p = session.GetPlaneForScopeChannel(ch);
             if (p < 0 || p >= lines.Length || lines[p] != ch || _chanCfg[ch] == null
-                || !_chanCfg[ch].IsUnchangedPassthroughSettings(settings[p])) return false;
+                || !_chanCfg[ch].IsUnchangedDisplaySettings(settings[p])) return false;
             long i0, i1; double t0, t1;
             if (!ScopeChart.TryGetDirectPlanarCursorEndpoints(ch, time, out i0, out i1, out t0, out t1)) return false;
             try
             {
-                var maps = new Enf.OcsFFT.Core.Acquisition.ChannelLinearMap[session.PlaneCount];
-                var snap = session.Store.CaptureSnapshotWithHardwareMaps(maps);
+                var map = session.UpdateConditioningMap(p, _chanCfg[ch]);
+                var snap = session.Store.CaptureSnapshot();
                 if (snap.SampleIndexEstimated || snap.TimeAxis == null || snap.TimeAxis.Count != 1
                     || snap.SampleRateHz != _activeSampleRate || i0 < snap.FirstValidG || i1 >= snap.PublishedG
-                    || !maps[p].IsValid || !(vdiv[p] > 0) || double.IsInfinity(vdiv[p])) return false;
-                double low = (maps[p].MapValue(short.MinValue) - position[p]) / vdiv[p];
-                double high = (maps[p].MapValue(short.MaxValue) - position[p]) / vdiv[p];
+                    || !map.IsValid || !(vdiv[p] > 0) || double.IsInfinity(vdiv[p])) return false;
+                double low = (map.MapValue(short.MinValue) - position[p]) / vdiv[p];
+                double high = (map.MapValue(short.MaxValue) - position[p]) / vdiv[p];
                 if (double.IsNaN(low) || double.IsInfinity(low) || double.IsNaN(high) || double.IsInfinity(high)) return false;
                 double expected0 = snap.TimeAxis.SecondsAt(i0), expected1 = snap.TimeAxis.SecondsAt(i1);
                 double tol = 0.125 / _activeSampleRate;
                 if (double.IsNaN(expected0) || double.IsInfinity(expected0) || double.IsNaN(expected1)
                     || double.IsInfinity(expected1) || Math.Abs(expected0 - t0) > tol || Math.Abs(expected1 - t1) > tol) return false;
                 double engineering;
-                if (!session.Store.TryReadCalibratedAtTime(snap, p, time, 0, maps[p], out engineering)
-                    || HasDeviceIndexIntegrityAnomaly() || !_chanCfg[ch].IsUnchangedPassthroughSettings(settings[p])) return false;
+                if (!session.Store.TryReadCalibratedAtTime(snap, p, time, 0, map, out engineering)
+                    || HasDeviceIndexIntegrityAnomaly() || !_chanCfg[ch].IsUnchangedDisplaySettings(settings[p])) return false;
                 double result = (engineering - position[p]) / vdiv[p];
                 if (double.IsNaN(result) || double.IsInfinity(result)) return false;
                 value = result; return true;

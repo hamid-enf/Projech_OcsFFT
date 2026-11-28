@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 
 namespace Enf.OcsFFT.Core.Acquisition
 {
@@ -64,12 +64,18 @@ namespace Enf.OcsFFT.Core.Acquisition
 
         /// <summary>
         /// Build [leftSeconds,rightSeconds), with no per-channel skew or
-        /// stateful conditioning. Results use hardware calibration only.
-        /// The entire result is invalid after false; callers must also handle
-        /// successful empty windows. Estimated indices stay marked on Snapshot.
-        /// Retention eviction/reset/fault during this call causes a refusal.
+        /// stateful conditioning. With no displayMaps, results use hardware
+        /// calibration only; with displayMaps (one valid ChannelLinearMap per
+        /// store channel, typically the hardware calibration composed with the
+        /// scope front-end), those coefficients are folded instead — the
+        /// caller owns composing them and re-checking the front-end revision
+        /// after the fold. The entire result is invalid after false; callers
+        /// must also handle successful empty windows. Estimated indices stay
+        /// marked on Snapshot. Retention eviction/reset/fault during this
+        /// call causes a refusal.
         /// </summary>
-        public bool TryBuild(double leftSeconds, double rightSeconds)
+        public bool TryBuild(double leftSeconds, double rightSeconds,
+            ChannelLinearMap[] displayMaps = null)
         {
             Mode = FrameMode.Empty; Count = 0; Snapshot = default(PlanarStoreSnapshot);
             FirstIndex = EndIndexExclusive = 0;
@@ -77,7 +83,21 @@ namespace Enf.OcsFFT.Core.Acquisition
             if (double.IsNaN(leftSeconds) || double.IsInfinity(leftSeconds)
                 || double.IsNaN(rightSeconds) || double.IsInfinity(rightSeconds)
                 || !(rightSeconds > leftSeconds) || double.IsInfinity(rightSeconds - leftSeconds)) return false;
-            PlanarStoreSnapshot snapshot = _store.CaptureSnapshotWithHardwareMaps(_maps);
+            ChannelLinearMap[] foldMaps;
+            PlanarStoreSnapshot snapshot;
+            if (displayMaps == null)
+            {
+                foldMaps = _maps;
+                snapshot = _store.CaptureSnapshotWithHardwareMaps(_maps);
+            }
+            else
+            {
+                if (displayMaps.Length < _store.ChannelCount) return false;
+                for (int ch = 0; ch < _store.ChannelCount; ch++)
+                    if (!displayMaps[ch].IsValid) return false;
+                foldMaps = displayMaps;
+                snapshot = _store.CaptureSnapshot();
+            }
             if (!snapshot.IsSeeded || snapshot.TimeAxis == null || !snapshot.TimeAxis.IsSeeded
                 || snapshot.PublishedG <= snapshot.FirstValidG) return false;
             long first, after;
@@ -100,7 +120,7 @@ namespace Enf.OcsFFT.Core.Acquisition
             if (length <= _maxPoints)
             {
                 int count = (int)length;
-                if (!_store.TryCopySynchronizedDisplayPoints(snapshot, first, count, _maps, _times, _values)) return false;
+                if (!_store.TryCopySynchronizedDisplayPoints(snapshot, first, count, foldMaps, _times, _values)) return false;
                 Snapshot = snapshot; FirstIndex = first; EndIndexExclusive = after;
                 BeforeRetainedRange = beforeRetained; AfterPublishedRange = afterPublished;
                 Count = count; Mode = FrameMode.Points; return true;
@@ -109,7 +129,7 @@ namespace Enf.OcsFFT.Core.Acquisition
             if (!(bucketWidth > 0.0) || !(leftSeconds + bucketWidth > leftSeconds)
                 || !(rightSeconds - bucketWidth < rightSeconds)) return false;
             if (!_store.TryFoldSynchronizedDisplayBuckets(snapshot, first, after - 1,
-                leftSeconds, rightSeconds - leftSeconds, _maps, null,
+                leftSeconds, rightSeconds - leftSeconds, foldMaps, null,
                 _maxBuckets, _x, _min, _max, _has, _gap, _filled)) return false;
             Snapshot = snapshot; FirstIndex = first; EndIndexExclusive = after;
             BeforeRetainedRange = beforeRetained; AfterPublishedRange = afterPublished;

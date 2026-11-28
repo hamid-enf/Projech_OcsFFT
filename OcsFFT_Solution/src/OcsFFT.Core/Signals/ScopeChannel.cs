@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Threading;
 using System.Globalization;   // GPT-F14: the provenance summary's numbers are culture-stable
 using Enf.OcsFFT.Core.Units;  // LX-01: live channel physical quantity / unit
@@ -339,6 +339,33 @@ namespace Enf.OcsFFT.Core.Signals
         {
             return _coupling == ChannelCoupling.DC && !_bwLimit && !_invert
                 && _probe == 1.0 && _scale == 1.0 && _offset == 0.0;
+        }
+
+        /// <summary>Freeze the numeric front-end for the composed
+        /// direct-display run. Every combination except a bandwidth limit
+        /// that is actually in effect (fs at/above twice its pole) collapses
+        /// into ONE affine map over the planar store, tracked the same way
+        /// the pyramid metrology composes it. Any later settings edit makes
+        /// that run ineligible, even if the settings are restored.</summary>
+        public bool TryCaptureDisplaySettings(out long revision)
+        {
+            lock (_frontEndConfigGate)
+            {
+                revision = _displaySettingsRevision;
+                return revision != long.MaxValue && !IsEffectiveBwLimitLocked();
+            }
+        }
+
+        public bool IsUnchangedDisplaySettings(long revision)
+        {
+            lock (_frontEndConfigGate)
+                return revision != long.MaxValue && revision == _displaySettingsRevision
+                    && !IsEffectiveBwLimitLocked();
+        }
+
+        private bool IsEffectiveBwLimitLocked()
+        {
+            return _bwLimit && _fs >= 2.0 * BwLimitHz;
         }
 
         private void NoteDisplaySettingsChangedLocked()

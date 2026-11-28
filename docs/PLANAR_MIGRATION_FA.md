@@ -246,3 +246,11 @@
 1. eligibility به AC/invert/probe/scale/offset از طریق `PlanarConditioningTracker`+`ComposeScopeFrontEnd` گسترش یابد (affine، با baseline تقریبی AC و بدون BW-limit — یعنی BW-limit همیشه mirror) یا eligibility DC-only بماند.
 2. گارد overflow-drop تجمعی بماند یا به صورت per-window (delta) محاسبه شود.
 ۳. اجرا و عبور gate رسمی M5 (۱ ساعت soak) هنوز معلق است؛ تا آن زمان M5 «پیش‌فرض flip شده اما verified نیست» می‌ماند.
+
+### ۱۱٫۲) تصمیم ENF (۲۰۲۶-۱۱-۲۷): eligibility کاملِ affine + حذف گارد cumulative
+
+تصمیم‌های گرفته‌شده (به سؤال‌های صریح «بهترین حالت»):
+1. **eligibility به هر فرانت‌اندِ affine باز شد**: کوپلینگ AC/DC/GND، Invert، Probe≠۱، Scale≠۱، Offset≠۰ — همگی یک نگاشت affine واحد هستند و با foldِ pyramid سازگارند. Baseline سیگنال AC با `PlanarConditioningTracker` ترَک می‌شود (همان تقریبی که FastMetrics/measurements فعلی دارند؛ یعنی ارائهٔ AC روی رینگِ rolling تقریبیِ بلوک-میانگین است، نه فیلترِ نمونه‌به‌نمونهٔ دقیق). **BW-limit فقط وقتی که در نرخ ران بی‌اثر باشد** (fs < ۴۰ MHz ≈ ۲×pole) واجد است؛ در غیر این صورت mirror. (X-Y direct path دست‌نخورده ماند و هنوز passthrough-only است.)
+2. **گارد تجمعیِ OverflowDroppedSamples روی tap/pump از eligibility direct حذف شد**: آن شمارنده‌ها مربوط به رینگ compatibility هستند که direct اصلاً به آن دست نمی‌زند (منبع direct = planar store، تغذیه از همان رویداد دستگاه ولی مستقل). پشتیبانِ واقعی، چکِ epoch/tolerance (planar در برابر لنگر نمودار تا ۱/۸ نمونه) و گیت‌های سلامت session باقی است. نکتهٔ صادقانانه: حتی "per-window delta" روی این bench جواب نمی‌داد — با ~۴۸۰ drop در ثانیه، هر پنجره‌ای ناصفر است؛ پس یا حذف کامل یا ناتوانی کامل. این فقط eligibility را باز می‌کند؛ هیچ گیت انسان‌تأییدشده‌ای را دور نمی‌زند.
+3. تغییرهای پیرو: `IsUnchangedDisplaySettings`/`TryCaptureDisplaySettings` (کوچک‌تریـن قرارداد؛ revision رقیب را با خود کانتر displaySettingsRevision نگه می‌دارد)، `PlanarDisplayFrameBuilder.TryBuild(left, right, displayMaps?)` (اختیاری؛ بدون آرگومان، رفتار قبلی)، suffix و لاگ به «front-end affine» بازنوشته شد، cursor exact-index read هم از composed map می‌خواند (یکدست با چیزی که روی صفحه است).
+4. اثبات بنچ: هنوز انجام نشده. اولین ران روی bench باید نشان دهد: `Direct planar chart armed`، *عدم* ظهور `mirror fallback` در suffix، ظهور `Direct planar chart active`، fps و lag ≈ قبل، gen2=۰. تا آن موقع M5 همچنان «verified نشده» است.
