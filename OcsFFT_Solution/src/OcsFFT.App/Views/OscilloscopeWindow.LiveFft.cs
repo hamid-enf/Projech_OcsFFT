@@ -424,9 +424,7 @@ namespace Enf.OcsFFT.App.Views
             long fftT0 = System.Diagnostics.Stopwatch.GetTimestamp();
             try
             {
-                try
-                {
-                    ScopeTapRunHeader h = header;
+                ScopeTapRunHeader h = header;
                     if (h == null || h.SampleRateHz <= 0
                         || !object.ReferenceEquals(ScopeTapHub.Current, h)) return;
 
@@ -647,7 +645,6 @@ namespace Enf.OcsFFT.App.Views
                     }
                     Interlocked.Exchange(ref _scopeFftBusy, 0);
                 }
-            }
         }
 
         /// <summary>The written cursor is UI-owned. A worker that finishes
