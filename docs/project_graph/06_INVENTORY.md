@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (127 files, 149,385 lines)
+### OcsFFT.App (127 files, 149,713 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -32,7 +32,7 @@ here it is not tracked by git.
 | OcsFFT.App/Controls/NativeMesh3DPlot.cs | 191 | NativeMesh3DPlot |
 | OcsFFT.App/Controls/NativePoleZeroCanvas.cs | 218 | NativePoleZeroCanvas, PoleZeroMarker |
 | OcsFFT.App/Controls/NativeRobotArenaCanvas.cs | 319 | NativeRobotArenaCanvas |
-| OcsFFT.App/Controls/NativeScopeChart.cs | 5,536 | NativeScopeChart, OverviewSummary |
+| OcsFFT.App/Controls/NativeScopeChart.cs | 5,553 | NativeScopeChart, OverviewSummary |
 | OcsFFT.App/Controls/NativeScopeHeatmap.cs | 333 | NativeScopeHeatmap |
 | OcsFFT.App/Controls/NativeSmithChartControl.cs | 350 | NativeSmithChartControl |
 | OcsFFT.App/Controls/NativeSpectrogramChart.cs | 996 | NativeSpectrogramChart |
@@ -54,7 +54,7 @@ here it is not tracked by git.
 | OcsFFT.App/Robotics/RoboticsMesh3DBuilder.cs | 394 | RoboticsMesh3DBuilder |
 | OcsFFT.App/Robotics/WpfRobotRenderers.cs | 469 | CanvasRobot2DRenderer, Viewport3DRobotRenderer |
 | OcsFFT.App/SciChartRuntimeLicense.cs | 176 | SciChartRuntimeLicense |
-| OcsFFT.App/SelfTest/NativeChartingTests.cs | 4,046 | NativeChartingTests |
+| OcsFFT.App/SelfTest/NativeChartingTests.cs | 4,063 | NativeChartingTests |
 | OcsFFT.App/Services/BoardSession.cs | 521 | BoardSession |
 | OcsFFT.App/Services/DspLabBridge.cs | 122 | DspLabBridge, DspLabStimulusPayload, FftWaveHandoffPayload |
 | OcsFFT.App/Services/FirewallGate.cs | 252 | FirewallGate |
@@ -115,10 +115,10 @@ here it is not tracked by git.
 | OcsFFT.App/Views/NativeTimePreviewWindow.cs | 132 | NativeTimePreviewWindow |
 | OcsFFT.App/Views/OscilloscopeWindow.Enf2Live.cs | 895 | OscilloscopeWindow |
 | OcsFFT.App/Views/OscilloscopeWindow.LiveFft.cs | 977 | OscilloscopeWindow |
-| OcsFFT.App/Views/OscilloscopeWindow.QuickPhase.cs | 351 | OscilloscopeWindow |
+| OcsFFT.App/Views/OscilloscopeWindow.QuickPhase.cs | 505 | OscilloscopeWindow |
 | OcsFFT.App/Views/OscilloscopeWindow.RawArchive.cs | 339 | OscilloscopeWindow |
 | OcsFFT.App/Views/OscilloscopeWindow.ScopeLogger.cs | 648 | OscilloscopeWindow |
-| OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | 30,083 | AveragingDecimator, OscilloscopeWindow |
+| OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | 30,223 | AveragingDecimator, OscilloscopeWindow |
 | OcsFFT.App/Views/PartsVaultWindow.xaml.cs | 733 | PartsVaultWindow |
 | OcsFFT.App/Views/PatternOutWindow.xaml.cs | 431 | PatternOutWindow |
 | OcsFFT.App/Views/PlanarFastMetricsFeed.cs | 190 | PlanarFastMetricsFeed |
@@ -218,7 +218,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (660 files, 277,385 lines)
+### OcsFFT.Core (660 files, 277,847 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -226,7 +226,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Acquisition/FastWindowMetrics.cs | 110 | FastWindowMetrics |
 | OcsFFT.Core/Acquisition/GapLedger.cs | 283 | GapInterval, GapLedger, GapLedgerSnapshot |
 | OcsFFT.Core/Acquisition/PlanarAcquisitionContracts.cs | 295 | ChannelLinearMap, IPlanarAcquisitionDevice, PlanarFrameEventArgs, PlanarFrameGroup, PlanarStoreSnapshot, SampleCodeFormat |
-| OcsFFT.Core/Acquisition/PlanarAcquisitionStore.cs | 2,460 | PlanarAcquisitionStore, PyramidCompletenessReport, PyramidLevelHealth |
+| OcsFFT.Core/Acquisition/PlanarAcquisitionStore.cs | 2,584 | PlanarAcquisitionStore, PyramidCompletenessReport, PyramidLevelHealth |
 | OcsFFT.Core/Acquisition/PlanarChannelStreamSource.cs | 300 | PlanarChannelStreamSource |
 | OcsFFT.Core/Acquisition/PlanarConditioningTracker.cs | 346 | PlanarConditioningTracker |
 | OcsFFT.Core/Acquisition/PlanarDisplayFrameBuilder.cs | 334 | FrameMode, PlanarDisplayFrameBuilder |
@@ -588,7 +588,7 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/MsoSidebandIntegrityTests.cs | 69 | MsoSidebandIntegrityTests |
 | OcsFFT.Core/SelfTest/MsoTapIntegrityTests.cs | 95 | MsoTapIntegrityTests |
 | OcsFFT.Core/SelfTest/MsoTimebaseIntegrityTests.cs | 384 | MsoTimebaseIntegrityTests |
-| OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs | 3,385 | NextGenAnalogEngineTests |
+| OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs | 3,419 | NextGenAnalogEngineTests |
 | OcsFFT.Core/SelfTest/NoiseFilterBatteryTests.cs | 152 | NoiseFilterBatteryTests |
 | OcsFFT.Core/SelfTest/NumericGuardContractTests.cs | 83 | NumericGuardContractTests |
 | OcsFFT.Core/SelfTest/PartsVaultTests.cs | 125 | PartsVaultTests |
@@ -612,7 +612,7 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/SeamGridBatteryTests.cs | 106 | SeamGridBatteryTests |
 | OcsFFT.Core/SelfTest/SeamRunsTests.cs | 107 | SeamRunsTests |
 | OcsFFT.Core/SelfTest/SeamSafeRowsTests.cs | 130 | SeamSafeRowsTests |
-| OcsFFT.Core/SelfTest/SelfTestCases.cs | 48,638 | AccuracyTests, AdcSampleTimeTests, AdvancedTriggerTests, AgentV14NewLogicTests, AggregatorTests, AppendPointCapTests, ... |
+| OcsFFT.Core/SelfTest/SelfTestCases.cs | 48,705 | AccuracyTests, AdcSampleTimeTests, AdvancedTriggerTests, AgentV14NewLogicTests, AggregatorTests, AppendPointCapTests, ... |
 | OcsFFT.Core/SelfTest/SelfTestHost.cs | 809 | SelfTestHost, SelfTestResult, TestSectionMapTests |
 | OcsFFT.Core/SelfTest/SequencerIsolatedTests.cs | 61 | SequencerIsolatedSuite, SequencerIsolatedTests |
 | OcsFFT.Core/SelfTest/SequencerProMarketTests.cs | 40 | SequencerProMarketTests |
@@ -821,7 +821,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Signals/ScopeExport.cs | 338 | ScopeExport |
 | OcsFFT.Core/Signals/ScopeFileTriggerSource.cs | 17 | ScopeFileTriggerSource |
 | OcsFFT.Core/Signals/ScopeMeasurementClock.cs | 17 | ScopeMeasurementClock |
-| OcsFFT.Core/Signals/ScopePhaseDifference.cs | 465 | Result, ScopePhaseDifference |
+| OcsFFT.Core/Signals/ScopePhaseDifference.cs | 702 | Result, ScopePhaseDifference |
 | OcsFFT.Core/Signals/ScopeTriggerInput.cs | 41 | ScopeTriggerInput |
 | OcsFFT.Core/Signals/ScopeWavExport.cs | 78 | ScopeWavExport |
 | OcsFFT.Core/Signals/SegmentedTrigger.cs | 118 | SegmentedTrigger |

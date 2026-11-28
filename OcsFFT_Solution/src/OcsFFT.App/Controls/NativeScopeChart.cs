@@ -963,6 +963,7 @@ namespace Enf.OcsFFT.App.Controls
         public void ClearAll()
         {
             _streaming = false;
+            _userZoomed = false;
             ClearDirectPlanarState(-1);
             for (int i = 0; i < LineCount; i++)
             {
@@ -5464,6 +5465,22 @@ namespace Enf.OcsFFT.App.Controls
             {
                 double x0, x1;
                 if (TryGetFullXSpan(out x0, out x1)) { _xMin = x0; _xMax = x1; }
+                else
+                {
+                    double pMin = double.PositiveInfinity, pMax = double.NegativeInfinity;
+                    for (int i = 0; i < LineCount; i++)
+                    {
+                        if (!_renderLines[i].Visible || _renderLines[i].Kind != LineKind.Parametric || !_staticHasBounds[i]) continue;
+                        if (_staticMinX[i] < pMin) pMin = _staticMinX[i];
+                        if (_staticMaxX[i] > pMax) pMax = _staticMaxX[i];
+                    }
+                    if (!double.IsInfinity(pMin) && !double.IsInfinity(pMax) && pMax >= pMin)
+                    {
+                        double pad = Math.Max(0.5, Math.Abs(pMin) * 0.1);
+                        _xMin = pMin - pad;
+                        _xMax = pMax + pad;
+                    }
+                }
             }
             if (fitY)
             {

@@ -681,13 +681,29 @@ namespace Enf.OcsFFT.Core.Acquisition
                 windowSamples, budget, xMap, yMap, xs, ys, out count, out sampleRateHz);
         }
 
-        /// <summary>As above, but the caller can bound the pair at an older
+        /// <summary>
+        /// As above, but the caller can bound the pair at an older
         /// exclusive head (for example, the common head already consumed by
         /// both compatibility channels). No newer planar samples leak into
-        /// the pair; stale or foreign boundaries are refused.</summary>
+        /// the pair; stale or foreign boundaries are refused.
+        /// </summary>
         public bool TrySnapshotSynchronizedPairThrough(PlanarStoreSnapshot snapshot, int xChannel, int yChannel,
             long endExclusive, long windowSamples, int budget, ChannelLinearMap xMap, ChannelLinearMap yMap,
             double[] xs, double[] ys, out int count, out double sampleRateHz)
+        {
+            return TrySnapshotSynchronizedPairThrough(snapshot, xChannel, yChannel, endExclusive, windowSamples,
+                budget, xMap, yMap, xs, ys, out count, out sampleRateHz, false);
+        }
+
+        /// <summary>
+        /// Overload for presentation/relative-phase callers that can label
+        /// an estimated absolute index axis explicitly while still reading
+        /// strictly simultaneous channel samples on the shared packet grid
+        /// and marking real wire gaps with NaN.
+        /// </summary>
+        public bool TrySnapshotSynchronizedPairThrough(PlanarStoreSnapshot snapshot, int xChannel, int yChannel,
+            long endExclusive, long windowSamples, int budget, ChannelLinearMap xMap, ChannelLinearMap yMap,
+            double[] xs, double[] ys, out int count, out double sampleRateHz, bool allowEstimatedIndex)
         {
             count = 0;
             sampleRateHz = 0;
@@ -700,7 +716,7 @@ namespace Enf.OcsFFT.Core.Acquisition
             lock (_writeGate)
             {
                 if (!object.ReferenceEquals(snapshot.Owner, this) || snapshot.Generation != _generation
-                    || !snapshot.IsSeeded || snapshot.SampleIndexEstimated || _sampleIndexEstimated
+                    || !snapshot.IsSeeded || (!allowEstimatedIndex && (snapshot.SampleIndexEstimated || _sampleIndexEstimated))
                     || _writeFault != null || !_seeded || snapshot.TimeAxis == null || !snapshot.TimeAxis.IsSeeded
                     || snapshot.PublishedG > _publishedG || endExclusive > snapshot.PublishedG
                     || endExclusive <= snapshot.FirstValidG)
@@ -716,16 +732,25 @@ namespace Enf.OcsFFT.Core.Acquisition
                 if (!(rate > 0.0) || double.IsInfinity(rate) || double.IsNaN(rate)) return false;
                 long length = hi - lo + 1;
                 long stride = 1 + (length - 1) / budget;
+                PyramidAggregate xWhole = QueryExactRangeLocked(xChannel, lo, hi, snapshot.Gaps);
+                PyramidAggregate yWhole = QueryExactRangeLocked(yChannel, lo, hi, snapshot.Gaps);
+                bool noGapsInSpan = !xWhole.HasGap && !yWhole.HasGap
+                    && xWhole.ValidCount == length && yWhole.ValidCount == length;
                 long previous = lo;
                 int written = 0;
                 for (long g = lo; ; )
                 {
                     long from = written == 0 ? g : previous + 1;
-                    PyramidAggregate xSpan = QueryExactRangeLocked(xChannel, from, g, snapshot.Gaps);
-                    PyramidAggregate ySpan = QueryExactRangeLocked(yChannel, from, g, snapshot.Gaps);
+                    bool spanClean = noGapsInSpan;
+                    if (!spanClean)
+                    {
+                        PyramidAggregate xSpan = QueryExactRangeLocked(xChannel, from, g, snapshot.Gaps);
+                        PyramidAggregate ySpan = QueryExactRangeLocked(yChannel, from, g, snapshot.Gaps);
+                        spanClean = !xSpan.HasGap && !ySpan.HasGap
+                            && xSpan.ValidCount == g - from + 1 && ySpan.ValidCount == g - from + 1;
+                    }
                     double rawX = 0, rawY = 0;
-                    bool valid = !xSpan.HasGap && !ySpan.HasGap
-                        && xSpan.ValidCount == g - from + 1 && ySpan.ValidCount == g - from + 1
+                    bool valid = spanClean
                         && TryReadRawSampleLocked(xChannel, g, out rawX)
                         && TryReadRawSampleLocked(yChannel, g, out rawY);
                     if (valid)
@@ -744,6 +769,105 @@ namespace Enf.OcsFFT.Core.Acquisition
                 count = written;
                 sampleRateHz = rate;
                 return written >= 2;
+            }
+        }
+
+        /// <summary>
+        /// Coherent symmetric boxcar-averaged pair snapshot for relative phase on
+        /// low-frequency signals at high sample rates. Both channels average the
+        /// exact same contiguous sample blocks (zero differential group delay,
+        /// natural sinc anti-aliasing, NaN across any block containing a gap).
+        /// </summary>
+        public bool TrySnapshotSynchronizedBoxcarPairThrough(PlanarStoreSnapshot snapshot, int xChannel, int yChannel,
+            long endExclusive, int decimationFactor, int maxBlocks, ChannelLinearMap xMap, ChannelLinearMap yMap,
+            double[] xs, double[] ys, out int count, out double effectiveRateHz, bool allowEstimatedIndex)
+        {
+            count = 0;
+            effectiveRateHz = 0;
+            if (xChannel < 0 || xChannel >= _channelCount || yChannel < 0 || yChannel >= _channelCount
+                || xChannel == yChannel || decimationFactor < 2 || maxBlocks < 2)
+                return false;
+            if (xs == null || ys == null || object.ReferenceEquals(xs, ys)
+                || xs.Length < maxBlocks || ys.Length < maxBlocks)
+                throw new ArgumentException("Distinct output arrays must each hold maxBlocks.");
+            lock (_writeGate)
+            {
+                if (!object.ReferenceEquals(snapshot.Owner, this) || snapshot.Generation != _generation
+                    || !snapshot.IsSeeded || (!allowEstimatedIndex && (snapshot.SampleIndexEstimated || _sampleIndexEstimated))
+                    || _writeFault != null || !_seeded || snapshot.TimeAxis == null || !snapshot.TimeAxis.IsSeeded
+                    || snapshot.PublishedG > _publishedG || endExclusive > snapshot.PublishedG
+                    || endExclusive <= snapshot.FirstValidG)
+                    return false;
+                long hi = endExclusive - 1;
+                TimeAxisBreak segment;
+                if (!snapshot.TimeAxis.TryGetSegmentAt(hi, out segment)) return false;
+                long lo = snapshot.FirstValidG;
+                if (segment.StartIndex > lo) lo = segment.StartIndex;
+                if (lo < _firstValidG) lo = _firstValidG;
+                long availSeg = hi - lo + 1;
+                long blockCountLong = Math.Min((long)maxBlocks, availSeg / decimationFactor);
+                if (blockCountLong < 32) return false;
+                int blocks = (int)blockCountLong;
+                long spanStart = hi - (long)blocks * decimationFactor + 1;
+                if (spanStart < lo) return false;
+                double rate = 1.0 / segment.SecondsPerSample;
+                double effRate = rate / decimationFactor;
+                if (!(effRate > 0.0) || double.IsInfinity(effRate) || double.IsNaN(effRate)) return false;
+
+                PyramidAggregate xWhole = QueryExactRangeLocked(xChannel, spanStart, hi, snapshot.Gaps);
+                PyramidAggregate yWhole = QueryExactRangeLocked(yChannel, spanStart, hi, snapshot.Gaps);
+                bool noGapsInSpan = !xWhole.HasGap && !yWhole.HasGap
+                    && xWhole.ValidCount == (hi - spanStart + 1) && yWhole.ValidCount == (hi - spanStart + 1);
+                double invD = 1.0 / decimationFactor;
+                long g = spanStart;
+                for (int b = 0; b < blocks; b++)
+                {
+                    long blockEnd = g + decimationFactor - 1;
+                    bool clean = noGapsInSpan;
+                    if (!clean)
+                    {
+                        PyramidAggregate xSpan = QueryExactRangeLocked(xChannel, g, blockEnd, snapshot.Gaps);
+                        PyramidAggregate ySpan = QueryExactRangeLocked(yChannel, g, blockEnd, snapshot.Gaps);
+                        clean = !xSpan.HasGap && !ySpan.HasGap
+                            && xSpan.ValidCount == decimationFactor && ySpan.ValidCount == decimationFactor;
+                    }
+                    if (!clean)
+                    {
+                        xs[b] = double.NaN;
+                        ys[b] = double.NaN;
+                        g += decimationFactor;
+                        continue;
+                    }
+                    double sumX = 0.0, sumY = 0.0;
+                    bool ok = true;
+                    for (int k = 0; k < decimationFactor; k++)
+                    {
+                        double rx, ry;
+                        if (!TryReadRawSampleLocked(xChannel, g + k, out rx)
+                            || !TryReadRawSampleLocked(yChannel, g + k, out ry))
+                        { ok = false; break; }
+                        double mx = xMap.MapValue(rx), my = yMap.MapValue(ry);
+                        if (double.IsNaN(mx) || double.IsInfinity(mx)
+                            || double.IsNaN(my) || double.IsInfinity(my))
+                        { ok = false; break; }
+                        sumX += mx;
+                        sumY += my;
+                    }
+                    if (ok)
+                    {
+                        xs[b] = sumX * invD;
+                        ys[b] = sumY * invD;
+                    }
+                    else
+                    {
+                        xs[b] = double.NaN;
+                        ys[b] = double.NaN;
+                    }
+                    g += decimationFactor;
+                }
+                count = blocks;
+                effectiveRateHz = effRate;
+                return true;
             }
         }
 

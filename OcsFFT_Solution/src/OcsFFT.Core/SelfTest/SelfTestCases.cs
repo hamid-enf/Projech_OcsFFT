@@ -42994,6 +42994,73 @@ steps:
                 && Math.Abs(beatExact.FirstFrequencyHz - beatWide.FirstFrequencyHz) < 1e-12
                 && Math.Abs(beatExact.SecondFrequencyHz - beatWide.SecondFrequencyHz) < 1e-12,
                 "unequal-frequency EstimateAuto matches exact-length fit on oversized reusable buffers");
+
+            // High-sample-rate 65k window with slight counter error must never jump over narrow sinc main lobe.
+            const double hiFs = 2400000.0, hiF = 20000.0;
+            var longA = new double[65536];
+            var longB = new double[65536];
+            for (int i = 0; i < longA.Length; i++)
+            {
+                double ang = 2.0 * Math.PI * hiF * i / hiFs;
+                longA[i] = Math.Cos(ang + 37.5 * Math.PI / 180.0);
+                longB[i] = Math.Cos(ang);
+            }
+            ScopePhaseDifference.Result longRes = ScopePhaseDifference.EstimateAuto(
+                longA, longB, hiFs, hiF * 1.015, hiF * 0.99);
+            SelfTestHost.Check(longRes.Valid && !longRes.IsDynamic
+                && Math.Abs(longRes.Degrees - 37.5) < 0.1
+                && Math.Abs(longRes.FrequencyHz - hiF) < 1.0,
+                "65k high-rate window adaptive refinement converges cleanly without missing narrow spectral lobes");
+
+            // Periodic non-sinusoidal waveforms (square, 62%-duty pulse, triangle) + multi-waveform dynamic beat.
+            var sqA = new double[8192];
+            var triB = new double[8192];
+            var pwmA = new double[8192];
+            var sinB = new double[8192];
+            double pulseThresh = Math.Cos(Math.PI * 0.62);
+            for (int i = 0; i < 8192; i++)
+            {
+                double ang = 2.0 * Math.PI * 20000.0 * i / hiFs;
+                double angLead = ang + 54.0 * Math.PI / 180.0;
+                sqA[i] = Math.Cos(angLead) >= 0.0 ? 1.5 : -1.5;
+                double wrapped = Math.Atan2(Math.Sin(ang), Math.Cos(ang));
+                triB[i] = 1.0 - 2.0 * Math.Abs(wrapped) / Math.PI;
+                pwmA[i] = Math.Cos(ang) >= pulseThresh ? 2.9 : 0.0;
+                sinB[i] = Math.Cos(2.0 * Math.PI * 100000.0 * i / hiFs);
+            }
+            ScopePhaseDifference.Result nonSineSameFreq = ScopePhaseDifference.EstimateAuto(
+                sqA, triB, hiFs, 20000.0, 20000.0);
+            SelfTestHost.Check(nonSineSameFreq.Valid && !nonSineSameFreq.IsDynamic
+                && Math.Abs(nonSineSameFreq.Degrees - 54.0) < 0.5,
+                "square vs triangle waves at a shared fundamental measure accurate relative phase");
+            ScopePhaseDifference.Result pwmVsSine = ScopePhaseDifference.EstimateAuto(
+                pwmA, sinB, hiFs, 20000.0, 100000.0);
+            double midPwm = (8192 - 1) * 0.5 / hiFs;
+            double wantedPwm = Math.Atan2(
+                Math.Sin(2.0 * Math.PI * (20000.0 - 100000.0) * midPwm),
+                Math.Cos(2.0 * Math.PI * (20000.0 - 100000.0) * midPwm));
+            double pwmErr = Math.Atan2(
+                Math.Sin(pwmVsSine.Degrees * Math.PI / 180.0 - wantedPwm),
+                Math.Cos(pwmVsSine.Degrees * Math.PI / 180.0 - wantedPwm));
+            SelfTestHost.Check(pwmVsSine.Valid && pwmVsSine.IsDynamic
+                && Math.Abs(pwmVsSine.FirstFrequencyHz - 20000.0) < 10.0
+                && Math.Abs(pwmVsSine.SecondFrequencyHz - 100000.0) < 10.0
+                && Math.Abs(pwmErr) < 0.05,
+                "62%-duty PWM (20 kHz) vs sine (100 kHz) computes dynamic beat phase accurately");
+
+            // Broadband noise must remain firmly rejected even with harmonic periodic validation.
+            var noiseA = new double[4096];
+            var noiseB = new double[4096];
+            uint lcg = 0x12345678u;
+            for (int i = 0; i < noiseA.Length; i++)
+            {
+                lcg = lcg * 1664525u + 1013904223u;
+                noiseA[i] = ((lcg >> 8) & 0xFFFF) / 32768.0 - 1.0;
+                lcg = lcg * 1664525u + 1013904223u;
+                noiseB[i] = ((lcg >> 8) & 0xFFFF) / 32768.0 - 1.0;
+            }
+            SelfTestHost.Check(!ScopePhaseDifference.EstimateAuto(noiseA, noiseB, 100000.0, 1000.0, 1000.0).Valid,
+                "broadband noise is rejected even under non-sinusoidal periodic waveform acceptance");
         }
     }
 

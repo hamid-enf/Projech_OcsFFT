@@ -25,6 +25,7 @@ namespace Enf.OcsFFT.App.Views
         private double[] _quickPhaseAltBuf1;
         private double[] _quickPhaseAltBuf2;
         private const int QuickPhaseMaxSamples = 65536;
+        private const int QuickPhaseLowFreqMaxBlocks = 16384;
 
         internal static bool QuickPhaseCanPublish(int workerEpoch, int currentEpoch, bool held)
         {
@@ -53,27 +54,173 @@ namespace Enf.OcsFFT.App.Views
                 && pre1 - (long)drawnStart1 == pre2 - (long)drawnStart2;
         }
 
+        internal static void ResolveQuickPhasePair(int order, out int chA, out int chB, out string pairLabel)
+        {
+            // 3ch 2026-11-27: order 0:CH1-CH2 1:CH2-CH1 2:CH3-CH1 3:CH1-CH3 4:CH2-CH3 5:CH3-CH2
+            switch (order)
+            {
+                case 1: chA = 1; chB = 0; pairLabel = "CH2\u2212CH1"; break;
+                case 2: chA = 2; chB = 0; pairLabel = "CH3\u2212CH1"; break;
+                case 3: chA = 0; chB = 2; pairLabel = "CH1\u2212CH3"; break;
+                case 4: chA = 1; chB = 2; pairLabel = "CH2\u2212CH3"; break;
+                case 5: chA = 2; chB = 1; pairLabel = "CH3\u2212CH2"; break;
+                default: chA = 0; chB = 1; pairLabel = "CH1\u2212CH2"; break;
+            }
+        }
+
+        private bool IsQuickPhaseChannelEnabled(int ch)
+        {
+            if (_enable != null && ch >= 0 && ch < _enable.Length && _enable[ch] != null)
+                return _enable[ch].IsChecked == true;
+            if (ch == 0) return Ch1Enable != null && Ch1Enable.IsChecked == true;
+            if (ch == 1) return Ch2Enable != null && Ch2Enable.IsChecked == true;
+            if (ch == 2) return Ch3Enable != null && Ch3Enable.IsChecked == true;
+            return false;
+        }
+
+        private double QuickPhaseFrequencyHint(int ch, double fs)
+        {
+            double f = _measurements != null && ch >= 0 && ch < _measurements.Length && _measurements[ch] != null
+                ? _measurements[ch].FrequencyHz(fs)
+                : double.NaN;
+            if (!(f > 0.0) && IsFastMetricsReadoutActive())
+            {
+                PlanarMeasurementSnapshot snap;
+                if (TryGetFastMetricSnapshot(ch, out snap) && snap.FrequencyHz > 0.0)
+                    f = snap.FrequencyHz;
+            }
+            return f;
+        }
+
+        private bool TrySnapshotDirectPlanarPhasePair(int chA, int chB, int requestedSamples,
+            double f1Hint, double f2Hint,
+            ref double[] bufA, ref double[] bufB, out int count, out double sampleRateHz,
+            out bool usedLowFreqBoxcar)
+        {
+            count = 0;
+            sampleRateHz = 0.0;
+            usedLowFreqBoxcar = false;
+            var session = _runPlanarShadow;
+            if (!_runPlanarLive || _triggerMode || session == null || _runDevice == null
+                || !session.IsForDevice(_runDevice)
+                || _acquireMode != AcquireMode.Sample || _decimFactor != 1 || _sincFactor > 1
+                || _runXferFamily != WireFamily.Raw
+                || session.RejectedFrames != 0 || session.FaultCount != 0 || session.Store.IsFaulted
+                || (_chanSkew != null && (chA >= _chanSkew.Length || chB >= _chanSkew.Length
+                    || _chanSkew[chA] != 0.0 || _chanSkew[chB] != 0.0)))
+                return false;
+            int pA = session.GetPlaneForScopeChannel(chA);
+            int pB = session.GetPlaneForScopeChannel(chB);
+            if (pA < 0 || pB < 0 || _chanCfg == null
+                || chA >= _chanCfg.Length || chB >= _chanCfg.Length
+                || _chanCfg[chA] == null || _chanCfg[chB] == null)
+                return false;
+            var mapA = session.UpdateConditioningMap(pA, _chanCfg[chA]);
+            var mapB = session.UpdateConditioningMap(pB, _chanCfg[chB]);
+            if (!mapA.IsValid || !mapB.IsValid) return false;
+
+            for (int attempt = 0; attempt < PlanarDisplayFrameBuilder.MaxSnapshotRetries; attempt++)
+            {
+                var snap = session.Store.CaptureSnapshot();
+                if (!snap.IsSeeded || snap.TimeAxis == null || !snap.TimeAxis.IsSeeded)
+                    return false;
+                long avail = snap.PublishedG - snap.FirstValidG;
+                if (avail < 32) return false;
+                TimeAxisBreak seg;
+                if (!snap.TimeAxis.TryGetSegmentAt(snap.PublishedG - 1, out seg))
+                    return false;
+                long segAvail = snap.PublishedG - Math.Max(snap.FirstValidG, seg.StartIndex);
+                if (segAvail < 32) return false;
+                double rawRate = 1.0 / seg.SecondsPerSample;
+                if (!(rawRate > 0.0) || double.IsInfinity(rawRate) || double.IsNaN(rawRate))
+                    return false;
+
+                // Low-frequency signals (e.g. 50/60 Hz mains) at multi-MS/s rates
+                // fit fewer than ~2.5 cycles inside 65,536 raw samples. Coherently
+                // block-average both channels over identical contiguous blocks
+                // (zero differential phase shift, natural sinc anti-aliasing).
+                double minHint = (f1Hint > 0.0 && f2Hint > 0.0) ? Math.Min(f1Hint, f2Hint)
+                    : (f1Hint > 0.0 ? f1Hint : f2Hint);
+                double maxHint = Math.Max(f1Hint > 0.0 ? f1Hint : 0.0, f2Hint > 0.0 ? f2Hint : 0.0);
+                if (minHint > 0.0 && QuickPhaseMaxSamples / rawRate * minHint < 4.0)
+                {
+                    double minEffRate = Math.Max(4000.0, 64.0 * Math.Max(1.0, maxHint));
+                    int decim = (int)Math.Floor(rawRate / minEffRate);
+                    int maxFeasibleDecim = (int)Math.Min(256L, segAvail / 64L);
+                    if (decim > maxFeasibleDecim) decim = maxFeasibleDecim;
+                    if (decim >= 2)
+                    {
+                        int blocks = (int)Math.Min((long)QuickPhaseLowFreqMaxBlocks, segAvail / decim);
+                        if (blocks >= 64)
+                        {
+                            if (bufA == null || bufA.Length < blocks) bufA = new double[blocks];
+                            if (bufB == null || bufB.Length < blocks) bufB = new double[blocks];
+                            int outBlocks;
+                            double effRate;
+                            if (session.Store.TrySnapshotSynchronizedBoxcarPairThrough(snap, pA, pB,
+                                snap.PublishedG, decim, blocks, mapA, mapB, bufA, bufB,
+                                out outBlocks, out effRate, true))
+                            {
+                                count = outBlocks;
+                                sampleRateHz = effRate;
+                                usedLowFreqBoxcar = true;
+                                return true;
+                            }
+                            continue;
+                        }
+                    }
+                }
+
+                int cap = (int)Math.Min((long)requestedSamples, segAvail);
+                if (cap < 32) return false;
+                if (bufA == null || bufA.Length < cap) bufA = new double[cap];
+                if (bufB == null || bufB.Length < cap) bufB = new double[cap];
+                int outCount;
+                double outRate;
+                if (session.Store.TrySnapshotSynchronizedPairThrough(snap, pA, pB,
+                    snap.PublishedG, cap, cap, mapA, mapB, bufA, bufB,
+                    out outCount, out outRate, true))
+                {
+                    count = outCount;
+                    sampleRateHz = outRate;
+                    usedLowFreqBoxcar = false;
+                    return true;
+                }
+            }
+            return false;
+        }
+
         private void OnQuickPhaseSettingChanged(object sender, RoutedEventArgs e)
         {
             _quickPhaseEpoch++;
             _quickPhaseHasValue = false;
+            int order = QuickPhaseOrder == null ? 0 : QuickPhaseOrder.SelectedIndex;
+            int chA, chB;
+            string pairLabel;
+            ResolveQuickPhasePair(order, out chA, out chB, out pairLabel);
             if (QuickPhaseChip != null)
                 QuickPhaseChip.Visibility = QuickPhaseCheck != null && QuickPhaseCheck.IsChecked == true
-                    && Ch1Enable != null && Ch1Enable.IsChecked == true
-                    && Ch2Enable != null && Ch2Enable.IsChecked == true
+                    && IsQuickPhaseChannelEnabled(chA)
+                    && IsQuickPhaseChannelEnabled(chB)
                     ? Visibility.Visible : Visibility.Collapsed;
             if (QuickPhaseText != null)
             {
-                QuickPhaseText.Text = "Δφ — (waiting for clean tone)";
+                QuickPhaseText.Text = "\u0394\u03c6 " + pairLabel + " \u2014 (waiting for clean tone)";
                 QuickPhaseText.ToolTip = null;
             }
+            if (_uiReady) TickQuickPhase();
         }
 
         private void TickQuickPhase()
         {
             if (!_uiReady || QuickPhaseCheck == null || QuickPhaseText == null) return;
-            if (QuickPhaseCheck.IsChecked != true || Ch1Enable.IsChecked != true
-                || Ch2Enable.IsChecked != true)
+            int order = QuickPhaseOrder == null ? 0 : QuickPhaseOrder.SelectedIndex;
+            int chA, chB;
+            string pairLabel;
+            ResolveQuickPhasePair(order, out chA, out chB, out pairLabel);
+            if (QuickPhaseCheck.IsChecked != true
+                || !IsQuickPhaseChannelEnabled(chA)
+                || !IsQuickPhaseChannelEnabled(chB))
             {
                 QuickPhaseChip.Visibility = Visibility.Collapsed;
                 _quickPhaseEpoch++;
@@ -81,11 +228,12 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             QuickPhaseChip.Visibility = Visibility.Visible;
-            if (DisplayMode != 0)
+            if (_acquireMode == AcquireMode.PeakDetect)
             {
                 _quickPhaseEpoch++;
                 _quickPhaseHasValue = false;
-                QuickPhaseText.Text = "Δφ — (Y-T sample grid required)";
+                QuickPhaseText.Text = "\u0394\u03c6 " + pairLabel + " \u2014 (PeakDetect is min/max envelope; use Sample/HighRes)";
+                QuickPhaseText.ToolTip = null;
                 return;
             }
             // Expert per-ADC timers use independent TIM6/TIM8/TIM3 even
@@ -97,7 +245,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 _quickPhaseEpoch++;
                 _quickPhaseHasValue = false;
-                QuickPhaseText.Text = "Δφ — (Expert per-ADC timers have independent clocks)";
+                QuickPhaseText.Text = "\u0394\u03c6 " + pairLabel + " \u2014 (Expert per-ADC timers have independent clocks)";
                 QuickPhaseText.ToolTip = null;
                 return;
             }
@@ -107,10 +255,20 @@ namespace Enf.OcsFFT.App.Views
             if (_displayHold) return;
             // An old, run-sticky absolute-index warning must not disable
             // relative phase forever. Both ADC channels in an ENF packet
-            // share ONE grid index; the mirror snapshot below pairs only
+            // share ONE grid index; the direct store / mirror pairs only
             // their actual common indices and the fitter refuses NaN seams.
             // Preserve the warning explicitly: this is local RELATIVE phase,
             // not a claim that the physical run had no missing samples.
+            var planarSession = _runPlanarShadow;
+            if (_runPlanarLive && planarSession != null
+                && (planarSession.RejectedFrames != 0 || planarSession.FaultCount != 0 || planarSession.Store.IsFaulted))
+            {
+                _quickPhaseEpoch++;
+                _quickPhaseHasValue = false;
+                QuickPhaseText.Text = "\u0394\u03c6 " + pairLabel + " \u2014 (planar stream fault or incomplete ingress)";
+                QuickPhaseText.ToolTip = null;
+                return;
+            }
             bool indexUncertain = _running && HasDeviceIndexIntegrityAnomaly();
             // AUTO free-run pulls its two source tails independently. Equal
             // array lengths cannot certify equal device indices; reporting
@@ -120,7 +278,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 _quickPhaseEpoch++; // invalidate an in-flight pre-AUTO fit
                 _quickPhaseHasValue = false;
-                QuickPhaseText.Text = "Δφ — (AUTO sweep has no verified paired index)";
+                QuickPhaseText.Text = "\u0394\u03c6 " + pairLabel + " \u2014 (AUTO sweep has no verified paired index)";
                 QuickPhaseText.ToolTip = null;
                 return;
             }
@@ -130,7 +288,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 _quickPhaseEpoch++;
                 _quickPhaseHasValue = false;
-                QuickPhaseText.Text = "Δφ — (untriggered tails have no verified paired index)";
+                QuickPhaseText.Text = "\u0394\u03c6 " + pairLabel + " \u2014 (untriggered tails have no verified paired index)";
                 QuickPhaseText.ToolTip = null;
                 return;
             }
@@ -141,15 +299,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 _quickPhaseEpoch++;
                 _quickPhaseHasValue = false;
-                QuickPhaseText.Text = "Δφ — (frozen rolling tails have no verified paired index)";
-                QuickPhaseText.ToolTip = null;
-                return;
-            }
-            if (_runPlanarLive && HasDeviceIndexIntegrityAnomaly())
-            {
-                _quickPhaseEpoch++;
-                _quickPhaseHasValue = false;
-                QuickPhaseText.Text = "Δφ — (planar sample index estimated or ingress incomplete)";
+                QuickPhaseText.Text = "\u0394\u03c6 " + pairLabel + " \u2014 (frozen rolling tails have no verified paired index)";
                 QuickPhaseText.ToolTip = null;
                 return;
             }
@@ -157,145 +307,146 @@ namespace Enf.OcsFFT.App.Views
             {
                 _quickPhaseEpoch++;
                 _quickPhaseHasValue = false;
-                QuickPhaseText.Text = "Δφ — (no verified paired device index for this window)";
+                QuickPhaseText.Text = "\u0394\u03c6 " + pairLabel + " \u2014 (no verified paired device index for this window)";
                 QuickPhaseText.ToolTip = null;
                 return;
             }
             if (_quickPhaseBusy) return;
-            bool staticPair = _triggerMode && _deepWindow != null && _deepWindow.Length >= 2
-                && _deepWindow[0] != null && _deepWindow[1] != null
-                && QuickPhaseStaticGridAligned(_deepWindow[0].Length, _deepWindow[1].Length,
-                    _frozenPre[0], _frozenPre[1], _frozenDrawnStart[0], _frozenDrawnStart[1]);
+            bool staticPair = _triggerMode && _deepWindow != null
+                && chA < _deepWindow.Length && chB < _deepWindow.Length
+                && _deepWindow[chA] != null && _deepWindow[chB] != null
+                && _frozenPre != null && chA < _frozenPre.Length && chB < _frozenPre.Length
+                && _frozenDrawnStart != null && chA < _frozenDrawnStart.Length && chB < _frozenDrawnStart.Length
+                && QuickPhaseStaticGridAligned(_deepWindow[chA].Length, _deepWindow[chB].Length,
+                    _frozenPre[chA], _frozenPre[chB], _frozenDrawnStart[chA], _frozenDrawnStart[chB]);
             if (_triggerMode && !staticPair)
             {
                 _quickPhaseHasValue = false;
-                QuickPhaseText.Text = "Δφ — (triggered channel slices have different sample grids)";
+                QuickPhaseText.Text = "\u0394\u03c6 " + pairLabel + " \u2014 (triggered channel slices have different sample grids)";
                 QuickPhaseText.ToolTip = null;
                 return;
             }
             // Only an actual triggered record is a static-pair candidate;
             // rolling tails never acquire pairing by having equal lengths.
-            if (_running && !staticPair && (_sources == null || _sources.Length < 2
-                || _sources[0] == null || _sources[1] == null))
-            { QuickPhaseText.Text = "Δφ — (two acquired channels required)"; return; }
-            // A static triggered window lives on its OWN retained output
-            // grid. MeasurementRateHz() deliberately follows the live drain
-            // or the UI rate dial; after a HighRes/Average capture the dial
-            // can say 6 MS/s while the retained pair really has half as many
-            // samples per second, and feeding that to the sine fit would
-            // mislabel the tone frequency and every phase derived from it.
-            // The rolling branch below replaces this with the mirror's own
-            // epoch rate, so only the static pair needs the record grid.
+            if (_running && !staticPair && (_sources == null || chA >= _sources.Length || chB >= _sources.Length
+                || _sources[chA] == null || _sources[chB] == null))
+            { QuickPhaseText.Text = "\u0394\u03c6 " + pairLabel + " \u2014 (two acquired channels required)"; return; }
+
             double fs = QuickPhaseFitRate(staticPair, _frozenRecordRateHz,
                 _activeSampleRate, MeasurementRateHz());
             if (!(fs > 0) || double.IsNaN(fs) || double.IsInfinity(fs)) return;
-            double f1 = _measurements[0].FrequencyHz(fs);
-            double f2 = _measurements[1].FrequencyHz(fs);
-            if (IsFastMetricsReadoutActive())
-            {
-                // Under M4 FastMetrics the per-sample measurement
-                // accumulators are bypassed; reuse the pyramid's frequency as a
-                // search hint so QuickPhase sizes its snapshot to ~64 cycles
-                // instead of falling back to 65536 samples + 2x 64k FFTs.
-                // ScopePhaseDifference still verifies the tone on the exact
-                // paired samples; the hint is never returned as a result.
-                PlanarMeasurementSnapshot m0, m1;
-                if (!(f1 > 0.0) && TryGetFastMetricSnapshot(0, out m0) && m0.FrequencyHz > 0.0)
-                    f1 = m0.FrequencyHz;
-                if (!(f2 > 0.0) && TryGetFastMetricSnapshot(1, out m1) && m1.FrequencyHz > 0.0)
-                    f2 = m1.FrequencyHz;
-            }
+            double f1 = QuickPhaseFrequencyHint(chA, fs);
+            double f2 = QuickPhaseFrequencyHint(chB, fs);
             int phaseSamples = ScopePhaseDifference.SnapshotSamples(fs, f1, f2, QuickPhaseMaxSamples);
-            // These are edge-counter HINTS, not independent proof that the
-            // paired waveforms have unequal fundamentals. When both are
-            // absent the worker can seed each sine fit with a bounded Hann
-            // FFT on the SAME paired samples; no FFT is run in the UI tick.
-            // Neither a noisy counter nor a spectral peak alone is a phase.
-            double[] ch1, ch2;
+
+            double[] firstBuf, secondBuf;
             int pairCount;
-            // The mirror's two locks give ONE common wire grid, not two
-            // independently tail-aligned channel windows. Full-rate within
-            // the cap: never alias a decimated phase measurement. NaN seams
-            // are rejected by the fitter (no fabricated cross-gap samples).
+            bool usedBoxcar = false;
             if (staticPair)
             {
-                // Triggered/static windows were cut on the same capture
-                // indices. Static chart lines may not expose a streaming
-                // mirror; take only a bounded, equal-index tail instead.
-                int n = Math.Min(phaseSamples, _deepWindow[0].Length);
+                int n = Math.Min(phaseSamples, Math.Min(_deepWindow[chA].Length, _deepWindow[chB].Length));
                 if (_quickPhaseBuf1 == null || _quickPhaseBuf1.Length < n) _quickPhaseBuf1 = new double[n];
                 if (_quickPhaseBuf2 == null || _quickPhaseBuf2.Length < n) _quickPhaseBuf2 = new double[n];
-                Array.Copy(_deepWindow[0], _deepWindow[0].Length - n, _quickPhaseBuf1, 0, n);
-                Array.Copy(_deepWindow[1], _deepWindow[1].Length - n, _quickPhaseBuf2, 0, n);
-                ch1 = _quickPhaseBuf1;
-                ch2 = _quickPhaseBuf2;
+                Array.Copy(_deepWindow[chA], _deepWindow[chA].Length - n, _quickPhaseBuf1, 0, n);
+                Array.Copy(_deepWindow[chB], _deepWindow[chB].Length - n, _quickPhaseBuf2, 0, n);
+                firstBuf = _quickPhaseBuf1;
+                secondBuf = _quickPhaseBuf2;
                 pairCount = n;
             }
             else
             {
                 double pairRate;
-                if (!ScopeChart.TrySnapshotPhasePair(0, 1, phaseSamples,
-                    phaseSamples, ref _quickPhaseBuf1, ref _quickPhaseBuf2, out pairCount, out pairRate))
+                bool directOk = TrySnapshotDirectPlanarPhasePair(chA, chB, phaseSamples, f1, f2,
+                    ref _quickPhaseBuf1, ref _quickPhaseBuf2, out pairCount, out pairRate, out usedBoxcar);
+                if (directOk)
                 {
-                    QuickPhaseText.Text = "Δφ — (no aligned sample grid/rate epoch)";
-                    _quickPhaseHasValue = false;
-                    return;
-                }
-                ch1 = _quickPhaseBuf1;
-                ch2 = _quickPhaseBuf2;
-                if (Math.Abs(pairRate - fs) > fs * 1e-6)
-                {
-                    // The counters describe NOW; if CH2 is behind a rate
-                    // switch, those hints do not describe this older grid.
-                    // Request enough old-rate samples for an FFT seed; a
-                    // window shortened for the newer rate may hold fewer
-                    // than 2.5 cycles at the older one.
-                    int olderCount;
-                    double olderRate;
-                    if (ScopeChart.TrySnapshotPhasePair(0, 1, QuickPhaseMaxSamples,
-                        QuickPhaseMaxSamples, ref _quickPhaseAltBuf1, ref _quickPhaseAltBuf2,
-                        out olderCount, out olderRate))
+                    firstBuf = _quickPhaseBuf1;
+                    secondBuf = _quickPhaseBuf2;
+                    if (Math.Abs(pairRate - fs) > fs * 1e-6 && !usedBoxcar)
                     {
-                        ch1 = _quickPhaseAltBuf1;
-                        ch2 = _quickPhaseAltBuf2;
-                        pairCount = olderCount;
-                        pairRate = olderRate;
+                        int olderCount;
+                        double olderRate;
+                        bool olderBoxcar;
+                        if (TrySnapshotDirectPlanarPhasePair(chA, chB, QuickPhaseMaxSamples,
+                            double.NaN, double.NaN, ref _quickPhaseAltBuf1, ref _quickPhaseAltBuf2,
+                            out olderCount, out olderRate, out olderBoxcar))
+                        {
+                            firstBuf = _quickPhaseAltBuf1;
+                            secondBuf = _quickPhaseAltBuf2;
+                            pairCount = olderCount;
+                            pairRate = olderRate;
+                        }
+                        f1 = f2 = double.NaN;
                     }
-                    f1 = f2 = double.NaN;
+                    fs = pairRate;
                 }
-                fs = pairRate;
+                else
+                {
+                    if (!ScopeChart.TrySnapshotPhasePair(chA, chB, phaseSamples,
+                        phaseSamples, ref _quickPhaseBuf1, ref _quickPhaseBuf2, out pairCount, out pairRate))
+                    {
+                        QuickPhaseText.Text = "\u0394\u03c6 " + pairLabel + " \u2014 (no aligned sample grid/rate epoch)";
+                        _quickPhaseHasValue = false;
+                        return;
+                    }
+                    firstBuf = _quickPhaseBuf1;
+                    secondBuf = _quickPhaseBuf2;
+                    if (Math.Abs(pairRate - fs) > fs * 1e-6)
+                    {
+                        int olderCount;
+                        double olderRate;
+                        if (ScopeChart.TrySnapshotPhasePair(chA, chB, QuickPhaseMaxSamples,
+                            QuickPhaseMaxSamples, ref _quickPhaseAltBuf1, ref _quickPhaseAltBuf2,
+                            out olderCount, out olderRate))
+                        {
+                            firstBuf = _quickPhaseAltBuf1;
+                            secondBuf = _quickPhaseAltBuf2;
+                            pairCount = olderCount;
+                            pairRate = olderRate;
+                        }
+                        f1 = f2 = double.NaN;
+                    }
+                    fs = pairRate;
+                }
             }
+
             int epoch = _quickPhaseEpoch;
-            int order = QuickPhaseOrder == null ? 0 : QuickPhaseOrder.SelectedIndex;
+            int fitChA = chA;
+            int fitChB = chB;
+            string fitPairLabel = pairLabel;
             _quickPhaseBusy = true;
             Task.Run(() =>
             {
                 ScopePhaseDifference.Result result;
-                try { result = ScopePhaseDifference.EstimateAuto(ch1, ch2, pairCount, fs, f1, f2); }
+                try { result = ScopePhaseDifference.EstimateAuto(firstBuf, secondBuf, pairCount, fs, f1, f2); }
                 catch (Exception ex) { result = new ScopePhaseDifference.Result { Reason = ex.GetType().Name }; }
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
                     _quickPhaseBusy = false;
-                    if (_runPlanarLive && HasDeviceIndexIntegrityAnomaly())
+                    var postSession = _runPlanarShadow;
+                    if (_runPlanarLive && postSession != null
+                        && (postSession.RejectedFrames != 0 || postSession.FaultCount != 0 || postSession.Store.IsFaulted))
                     {
                         _quickPhaseHasValue = false;
-                        QuickPhaseText.Text = "Δφ — (planar sample index estimated or ingress incomplete)";
+                        QuickPhaseText.Text = "\u0394\u03c6 " + fitPairLabel + " \u2014 (planar stream fault or incomplete ingress)";
                         QuickPhaseText.ToolTip = null;
                         return;
                     }
                     if (!QuickPhaseCanPublish(epoch, _quickPhaseEpoch, _displayHold)
                         || QuickPhaseCheck.IsChecked != true
-                        || Ch1Enable.IsChecked != true || Ch2Enable.IsChecked != true) return;
+                        || !IsQuickPhaseChannelEnabled(fitChA)
+                        || !IsQuickPhaseChannelEnabled(fitChB)) return;
                     if (!result.Valid)
                     {
                         _quickPhaseHasValue = false; // never display a stale plausible angle
-                        QuickPhaseText.Text = "Δφ — (" + result.Reason + ")";
+                        QuickPhaseText.Text = "\u0394\u03c6 " + fitPairLabel + " \u2014 (" + result.Reason + ")";
                         QuickPhaseText.ToolTip = null;
                         return;
                     }
-                    double angle = (order == 1 ? -1 : 1) * result.Degrees * Math.PI / 180.0;
-                    // 3ch 2026-11-27: order 0:CH1-CH2 1:CH2-CH1 2:CH3-CH1 3:CH1-CH3 4:CH2-CH3 5:CH3-CH2
-                    string pair = order==0?"1−CH2":order==1?"2−CH1":order==2?"3−CH1":order==3?"1−CH3":order==4?"2−CH3":"3−CH2";
+                    double angle = result.Degrees * Math.PI / 180.0;
+                    string chNameA = "CH" + (fitChA + 1);
+                    string chNameB = "CH" + (fitChB + 1);
+                    string sourceTag = usedBoxcar ? " · decimated" : "";
                     if (result.IsDynamic)
                     {
                         // Different tones: a moving angle is a property of
@@ -304,22 +455,23 @@ namespace Enf.OcsFFT.App.Views
                         // the physical ±180° wraps of the beat frequency.
                         _quickPhaseHasValue = false;
                         _quickPhaseWasDynamic = true;
-                        double df = (order == 1 ? -1 : 1)
-                            * (result.FirstFrequencyHz - result.SecondFrequencyHz);
-                        QuickPhaseText.Text = "Δφ " + pair + " @ window mid  "
-                            + angle.ToString("+0.000;-0.000;0.000", CultureInfo.InvariantCulture) + " rad · "
-                            + (angle * 180 / Math.PI).ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture) + "°"
-                            + "\nΔf " + df.ToString("+0.###;-0.###;0", CultureInfo.InvariantCulture)
-                            + " Hz · phase moves " + (360 * df).ToString("+0.##;-0.##;0", CultureInfo.InvariantCulture) + " °/s"
-                            + (indexUncertain ? " · index uncertain" : "");
-                        QuickPhaseText.ToolTip = "TWO different narrowband tones fitted on one aligned sample grid. "
+                        double df = result.FirstFrequencyHz - result.SecondFrequencyHz;
+                        QuickPhaseText.Text = "\u0394\u03c6 " + fitPairLabel + " @ window mid  "
+                            + angle.ToString("+0.000;-0.000;0.000", CultureInfo.InvariantCulture) + " rad \u00b7 "
+                            + (angle * 180.0 / Math.PI).ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture) + "\u00b0"
+                            + "\n\u0394f " + df.ToString("+0.###;-0.###;0", CultureInfo.InvariantCulture)
+                            + " Hz \u00b7 phase moves " + (360.0 * df).ToString("+0.##;-0.##;0", CultureInfo.InvariantCulture) + " \u00b0/s"
+                            + sourceTag
+                            + (indexUncertain ? " \u00b7 index uncertain" : "");
+                        QuickPhaseText.ToolTip = "TWO different periodic tones fitted on one aligned sample grid. "
                             + "The displayed phase is at the CENTER of the newest clean paired window ("
-                            + (1000 * result.WindowSeconds).ToString("0.###", CultureInfo.InvariantCulture)
-                            + " ms wide), not at wall-clock 'now'. CH1 "
+                            + (1000.0 * result.WindowSeconds).ToString("0.###", CultureInfo.InvariantCulture)
+                            + " ms wide), not at wall-clock 'now'. " + chNameA + " "
                             + result.FirstFrequencyHz.ToString("0.###", CultureInfo.InvariantCulture)
-                            + " Hz; CH2 " + result.SecondFrequencyHz.ToString("0.###", CultureInfo.InvariantCulture)
-                            + " Hz. Principal phase wraps at ±180° as the beat evolves; no static phase exists. "
-                            + "Positive Δf means the selected first channel advances. Visual X-position/deskew not applied. "
+                            + " Hz; " + chNameB + " " + result.SecondFrequencyHz.ToString("0.###", CultureInfo.InvariantCulture)
+                            + " Hz. Principal phase wraps at \u00b1180\u00b0 as the beat evolves; no static phase exists. "
+                            + "Positive \u0394f means " + chNameA + " advances. Visual X-position/deskew not applied. "
+                            + (usedBoxcar ? "Coherent symmetric boxcar average applied for low-frequency resolution without differential phase shift. " : "")
                             + (indexUncertain ? "Absolute sample index uncertain in this run; only the local paired relative phase is measured." : "");
                         return;
                     }
@@ -334,15 +486,17 @@ namespace Enf.OcsFFT.App.Views
                     }
                     _quickPhaseWasDynamic = false;
                     double radians = Math.Atan2(_quickPhaseY, _quickPhaseX);
-                    QuickPhaseText.Text = "Δφ " + pair + " (steady in window)  "
+                    QuickPhaseText.Text = "\u0394\u03c6 " + fitPairLabel + " (steady in window)  "
                         + (radians * 180.0 / Math.PI).ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture)
-                        + "°  ·  " + radians.ToString("+0.000;-0.000;0.000", CultureInfo.InvariantCulture) + " rad"
-                        + (indexUncertain ? " · index uncertain" : "");
-                    QuickPhaseText.ToolTip = "Shared-frequency sine fit on aligned raw sample-grid points; "
-                        + "phase(A) − phase(B), wrapped ±180°. Tone "
+                        + "\u00b0  \u00b7  " + radians.ToString("+0.000;-0.000;0.000", CultureInfo.InvariantCulture) + " rad"
+                        + sourceTag
+                        + (indexUncertain ? " \u00b7 index uncertain" : "");
+                    QuickPhaseText.ToolTip = "Shared-frequency fundamental fit (" + chNameA + " \u2212 " + chNameB + ") on aligned sample-grid points, "
+                        + "wrapped \u00b1180\u00b0. Tone "
                         + result.FrequencyHz.ToString("0.##", CultureInfo.InvariantCulture)
                         + " Hz. Steady within the measured window, not a proof of indefinite frequency lock. "
-                        + "Positive: first channel leads. Visual X-position/deskew not applied. "
+                        + "Positive: " + chNameA + " leads " + chNameB + ". Visual X-position/deskew not applied. "
+                        + (usedBoxcar ? "Coherent symmetric boxcar average applied for low-frequency resolution without differential phase shift. " : "")
                         + (indexUncertain ? "Absolute sample index uncertain in this run; only the local paired relative phase is measured." : "");
                 }));
             });

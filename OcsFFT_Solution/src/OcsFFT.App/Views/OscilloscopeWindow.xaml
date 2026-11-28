@@ -232,7 +232,7 @@
                                 <ComboBoxItem Content="CH1 →" /><ComboBoxItem Content="CH2 →" /><ComboBoxItem Content="CH3 →" />
                             </ComboBox>
                             <ComboBox x:Name="XyYCombo" MinWidth="56" Margin="3,0,0,0" SelectedIndex="1" Visibility="Collapsed" SelectionChanged="OnDisplayModeChanged" FontSize="11">
-                                <ComboBoxItem Content="CH1" /><ComboBoxItem Content="CH2" />
+                                <ComboBoxItem Content="CH1" /><ComboBoxItem Content="CH2" /><ComboBoxItem Content="CH3" />
                             </ComboBox>
                             <ComboBox x:Name="PersistDecayCombo" MinWidth="98" Margin="4,0,0,0" SelectedIndex="1" Visibility="Collapsed" SelectionChanged="OnDisplayModeChanged" FontSize="11">
                                 <ComboBoxItem Content="Decay: short" />

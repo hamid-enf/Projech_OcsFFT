@@ -116,29 +116,81 @@ namespace Enf.OcsFFT.Core.Signals
             var invalid = new Result { Reason = "need two coherent sine-like channels" };
             if (n / fs * hintHz < 2.5)
             { invalid.Reason = "need 2.5 clean cycles and 8 samples/cycle"; return invalid; }
+            double minHz = fs / n * 2.5;
+            double maxHz = fs / 8.0;
             double half = Math.Max(hintHz * 0.06, fs / n * 0.30);
-            double low = Math.Max(fs / n * 2.5, hintHz - half);
-            double high = Math.Min(fs / 8.0, hintHz + half);
+            double low = Math.Max(minHz, hintHz - half);
+            double high = Math.Min(maxHz, hintHz + half);
             if (!(high > low)) return invalid;
             Fit best = new Fit(); double bestHz = 0;
+            double minCoarseCyclesHz = Math.Max(1.0, low);
+            int minCoarseSamples = Math.Min(n, Math.Max(32, (int)Math.Ceiling(3.0 * fs / minCoarseCyclesHz)));
             // Joint one-dimensional refinement of a linear 3-parameter fit.
-            // The common frequency prevents a pair of independent, drifting
-            // FFT bins from masquerading as a phase difference.
-            for (int pass = 0; pass < 3; pass++)
+            // When the search span spans many FFT bins (high n), adaptively
+            // widen the main lobe on a trailing sub-window in early passes so
+            // grid steps never jump over the narrow sinc peak, then refine
+            // on the full window plus parabolic interpolation.
+            for (int pass = 0; pass < 6; pass++)
             {
-                double step = (high - low) / 8.0;
-                for (int j = 0; j <= 8; j++)
+                int divisions = pass == 0 ? 12 : 8;
+                double step = (high - low) / divisions;
+                int evalN = n;
+                if (pass < 5 && step > 0.0)
+                {
+                    int targetN = (int)Math.Floor(0.75 * fs / step);
+                    if (targetN < n) evalN = Math.Max(minCoarseSamples, targetN);
+                }
+                int evalStart = start + (n - evalN);
+                Fit passBest = new Fit();
+                double passBestHz = 0;
+                for (int j = 0; j <= divisions; j++)
                 {
                     double f = low + j * step;
-                    Fit fit = Evaluate(first, second, start, n, fs, f);
-                    if (fit.Ok && (!best.Ok || fit.Score > best.Score))
-                    { best = fit; bestHz = f; }
+                    Fit fit = Evaluate(first, second, evalStart, evalN, fs, f);
+                    if (fit.Ok && (!passBest.Ok || fit.Score > passBest.Score))
+                    { passBest = fit; passBestHz = f; }
                 }
-                if (!best.Ok) return invalid;
-                low = Math.Max(fs / n * 2.5, bestHz - step);
-                high = Math.Min(fs / 8.0, bestHz + step);
+                if (!passBest.Ok) return invalid;
+                best = passBest;
+                bestHz = passBestHz;
+                if (evalN == n && step <= fs / n * 0.35)
+                {
+                    double fL = Math.Max(minHz, bestHz - step);
+                    double fR = Math.Min(maxHz, bestHz + step);
+                    if (fR > bestHz && bestHz > fL)
+                    {
+                        Fit leftFit = Evaluate(first, second, start, n, fs, fL);
+                        Fit rightFit = Evaluate(first, second, start, n, fs, fR);
+                        if (leftFit.Ok && rightFit.Ok)
+                        {
+                            double y0 = leftFit.Score, y1 = best.Score, y2 = rightFit.Score;
+                            double denom = y0 - 2.0 * y1 + y2;
+                            if (denom < -1e-12)
+                            {
+                                double delta = 0.5 * (y0 - y2) / denom;
+                                if (delta > -0.5 && delta < 0.5)
+                                {
+                                    double candHz = bestHz + delta * step;
+                                    if (candHz >= low && candHz <= high)
+                                    {
+                                        Fit candFit = Evaluate(first, second, start, n, fs, candHz);
+                                        if (candFit.Ok && candFit.Score > best.Score)
+                                        { best = candFit; bestHz = candHz; }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    break;
+                }
+                low = Math.Max(minHz, bestHz - step * 1.25);
+                high = Math.Min(maxHz, bestHz + step * 1.25);
             }
-            if (best.Quality1 < 0.75 || best.Quality2 < 0.75)
+            bool periodicPair = (best.Quality1 >= 0.75 && best.Quality2 >= 0.75)
+                || (best.Quality1 >= 0.25 && best.Quality2 >= 0.25
+                    && IsPeriodicHarmonicPair(first, second, start, n, fs, bestHz,
+                        best.Quality1, best.Quality2));
+            if (!periodicPair)
             { invalid.Reason = "no coherent shared tone (check signal, rate or window)"; return invalid; }
             // Equal-frequency tones have ONE relative phase across the
             // window. If the relative phase rotates between its two halves,
@@ -148,8 +200,11 @@ namespace Enf.OcsFFT.Core.Signals
             int mid = n / 2;
             Fit early = Evaluate(first, second, start, mid, fs, bestHz);
             Fit late = Evaluate(first, second, start + mid, n - mid, fs, bestHz);
-            if (!early.Ok || !late.Ok || early.Quality1 < 0.65 || early.Quality2 < 0.65
-                || late.Quality1 < 0.65 || late.Quality2 < 0.65)
+            double minHalfQ1 = best.Quality1 >= 0.75 ? 0.65 : Math.Max(0.18, 0.70 * best.Quality1);
+            double minHalfQ2 = best.Quality2 >= 0.75 ? 0.65 : Math.Max(0.18, 0.70 * best.Quality2);
+            if (!early.Ok || !late.Ok
+                || early.Quality1 < minHalfQ1 || early.Quality2 < minHalfQ2
+                || late.Quality1 < minHalfQ1 || late.Quality2 < minHalfQ2)
             { invalid.Reason = "tone not stable across the window"; return invalid; }
             double drift = Math.Atan2(
                 Math.Sin((late.Phase1 - late.Phase2) - (early.Phase1 - early.Phase2)),
@@ -250,13 +305,26 @@ namespace Enf.OcsFFT.Core.Signals
                 Tone other = FitToneNear(data, start, n, fs, alternateHint);
                 if (other.Ok && (!best.Ok || other.Quality > best.Quality)) best = other;
             }
-            if (!best.Ok)
+            if (!best.Ok || best.Quality < 0.75)
             {
-                // No trustworthy counter? Derive a SEED from the very
-                // same gap-free waveform, not from an unrelated chart/FFT
-                // display. The FFT is never the final phase estimator.
+                // No trustworthy counter (or counter landed off the primary):
+                // derive a SEED from the very same gap-free waveform, not from
+                // an unrelated chart/FFT display. The FFT is never the final
+                // phase estimator.
                 double peak = SpectralHint(data, start, n, fs);
-                if (ValidHint(peak, fs)) best = FitToneNear(data, start, n, fs, peak);
+                if (ValidHint(peak, fs))
+                {
+                    Tone spectralFit = FitToneNear(data, start, n, fs, peak);
+                    if (spectralFit.Ok && (!best.Ok || spectralFit.Quality > best.Quality))
+                        best = spectralFit;
+                    double halfPeak = 0.5 * peak;
+                    if (ValidHint(halfPeak, fs) && n * halfPeak / fs >= 2.5)
+                    {
+                        Tone subFit = FitToneNear(data, start, n, fs, halfPeak);
+                        if (subFit.Ok && (!best.Ok || subFit.Quality > best.Quality))
+                            best = subFit;
+                    }
+                }
             }
             return best;
         }
@@ -315,21 +383,53 @@ namespace Enf.OcsFFT.Core.Signals
                 int offset = start + n - fftN;
                 for (int i = 0; i < fftN; i++) mean += data[offset + i];
                 mean /= fftN;
+                double wh = 2.0 * Math.PI / (fftN - 1);
+                double cw = Math.Cos(wh), sw = Math.Sin(wh), c = 1.0, s = 0.0;
                 for (int i = 0; i < fftN; i++)
-                    block[i] = (data[offset + i] - mean)
-                        * (0.5 - 0.5 * Math.Cos(2 * Math.PI * i / (fftN - 1)));
+                {
+                    block[i] = (data[offset + i] - mean) * (0.5 - 0.5 * c);
+                    double nextC = c * cw - s * sw;
+                    s = s * cw + c * sw;
+                    c = nextC;
+                    if ((i & 1023) == 1023)
+                    { double norm = 1.0 / Math.Sqrt(c * c + s * s); c *= norm; s *= norm; }
+                }
                 FftEngine.RealForward(block, re, im, zr, zi);
                 int upper = fftN / 8;
                 int peak = -1;
                 double largest = 0;
-                // k>=3 supplies the minimum cycles for a meaningful 4-param
-                // fit. Band limit is the same >=8 samples/cycle as elsewhere.
-                for (int k = 3; k <= upper; k++)
+                // Scan k>=2 so ~2.5-cycle tones in the full window remain
+                // discoverable when fftN <= n/2; FitToneNear still enforces >=2.5 cycles.
+                int minBin = Math.Max(2, (int)Math.Ceiling(2.5 * fftN / n));
+                for (int k = minBin; k <= upper; k++)
                 {
                     double p = re[k] * re[k] + im[k] * im[k];
                     if (p > largest) { largest = p; peak = k; }
                 }
-                if (peak < 3 || !(largest > 1e-18)) return double.NaN;
+                if (peak < 2 || !(largest > 1e-24)) return double.NaN;
+                // Narrow-duty pulses or 2nd-harmonic distortion can peak at 2f;
+                // promote peak/2 when it carries substantial genuine subharmonic energy.
+                if (peak >= minBin * 2)
+                {
+                    int halfBin = peak / 2;
+                    double pHalf = 0.0;
+                    for (int k = Math.Max(minBin, halfBin - 1); k <= Math.Min(upper, halfBin + 1); k++)
+                    {
+                        double p = re[k] * re[k] + im[k] * im[k];
+                        if (p > pHalf) pHalf = p;
+                    }
+                    if (pHalf > 0.25 * largest)
+                    {
+                        int bestSub = halfBin;
+                        double bestSubP = -1.0;
+                        for (int k = Math.Max(minBin, halfBin - 1); k <= Math.Min(upper, halfBin + 1); k++)
+                        {
+                            double p = re[k] * re[k] + im[k] * im[k];
+                            if (p > bestSubP) { bestSubP = p; bestSub = k; }
+                        }
+                        if (bestSubP > 0.25 * largest) { peak = bestSub; largest = bestSubP; }
+                    }
+                }
                 double left = Math.Log(re[peak - 1] * re[peak - 1]
                     + im[peak - 1] * im[peak - 1] + 1e-30);
                 double center = Math.Log(largest + 1e-30);
@@ -352,36 +452,173 @@ namespace Enf.OcsFFT.Core.Signals
         {
             Tone bad = new Tone();
             if (n * hint / fs < 2.5) return bad;
+            double minHz = fs / n * 2.5;
+            double maxHz = fs / 8.0;
             double half = Math.Max(hint * 0.06, fs / n * 0.30);
-            double low = Math.Max(fs / n * 2.5, hint - half);
-            double high = Math.Min(fs / 8.0, hint + half);
+            double low = Math.Max(minHz, hint - half);
+            double high = Math.Min(maxHz, hint + half);
             if (!(high > low)) return bad;
             Tone best = bad;
-            for (int pass = 0; pass < 3; pass++)
+            int minCoarseSamples = Math.Min(n, Math.Max(32, (int)Math.Ceiling(3.0 * fs / Math.Max(1.0, low))));
+            for (int pass = 0; pass < 6; pass++)
             {
-                double step = (high - low) / 8.0;
-                for (int j = 0; j <= 8; j++)
+                int divisions = pass == 0 ? 12 : 8;
+                double step = (high - low) / divisions;
+                int evalN = n;
+                if (pass < 5 && step > 0.0)
+                {
+                    int targetN = (int)Math.Floor(0.75 * fs / step);
+                    if (targetN < n) evalN = Math.Max(minCoarseSamples, targetN);
+                }
+                int evalStart = start + (n - evalN);
+                Tone passBest = bad;
+                for (int j = 0; j <= divisions; j++)
                 {
                     double frequency = low + j * step;
-                    Tone fit = EvaluateTone(data, start, n, fs, frequency);
-                    if (fit.Ok && (!best.Ok || fit.Quality > best.Quality)) best = fit;
+                    Tone fit = EvaluateTone(data, evalStart, evalN, fs, frequency);
+                    if (fit.Ok && (!passBest.Ok || fit.Quality > passBest.Quality)) passBest = fit;
                 }
-                if (!best.Ok) return bad;
-                low = Math.Max(fs / n * 2.5, best.FrequencyHz - step);
-                high = Math.Min(fs / 8.0, best.FrequencyHz + step);
+                if (!passBest.Ok) return bad;
+                best = passBest;
+                if (evalN == n && step <= fs / n * 0.35)
+                {
+                    double fL = Math.Max(minHz, best.FrequencyHz - step);
+                    double fR = Math.Min(maxHz, best.FrequencyHz + step);
+                    if (fR > best.FrequencyHz && best.FrequencyHz > fL)
+                    {
+                        Tone leftFit = EvaluateTone(data, start, n, fs, fL);
+                        Tone rightFit = EvaluateTone(data, start, n, fs, fR);
+                        if (leftFit.Ok && rightFit.Ok)
+                        {
+                            double y0 = leftFit.Quality, y1 = best.Quality, y2 = rightFit.Quality;
+                            double denom = y0 - 2.0 * y1 + y2;
+                            if (denom < -1e-12)
+                            {
+                                double delta = 0.5 * (y0 - y2) / denom;
+                                if (delta > -0.5 && delta < 0.5)
+                                {
+                                    double candHz = best.FrequencyHz + delta * step;
+                                    if (candHz >= low && candHz <= high)
+                                    {
+                                        Tone candFit = EvaluateTone(data, start, n, fs, candHz);
+                                        if (candFit.Ok && candFit.Quality > best.Quality)
+                                            best = candFit;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    break;
+                }
+                low = Math.Max(minHz, best.FrequencyHz - step * 1.25);
+                high = Math.Min(maxHz, best.FrequencyHz + step * 1.25);
             }
-            if (best.Quality < 0.80) return bad;
+            bool periodic = best.Quality >= 0.80
+                || (best.Quality >= 0.25 && IsPeriodicHarmonicSingle(data, start, n, fs, best.FrequencyHz, best.Quality));
+            if (!periodic) return bad;
             // Independent half-window fits at the SAME fitted frequency:
             // reject chirps/transients masquerading as one stationary tone.
             int mid = n / 2;
             Tone early = EvaluateTone(data, start, mid, fs, best.FrequencyHz);
             Tone late = EvaluateTone(data, start + mid, n - mid, fs, best.FrequencyHz);
-            if (!early.Ok || !late.Ok || early.Quality < 0.65 || late.Quality < 0.65)
+            double minHalfQ = best.Quality >= 0.80 ? 0.65 : Math.Max(0.18, 0.70 * best.Quality);
+            if (!early.Ok || !late.Ok || early.Quality < minHalfQ || late.Quality < minHalfQ)
                 return bad;
             double expectedAdvance = 2 * Math.PI * best.FrequencyHz * mid / fs;
             double err = Math.Atan2(Math.Sin(late.PhaseAtStart - early.PhaseAtStart - expectedAdvance),
                                     Math.Cos(late.PhaseAtStart - early.PhaseAtStart - expectedAdvance));
             return Math.Abs(err) <= 20.0 * Math.PI / 180.0 ? best : bad;
+        }
+
+        private static bool IsPeriodicHarmonicPair(double[] a, double[] b, int start, int n,
+            double fs, double fHz, double q1, double q2)
+        {
+            if (q1 < 0.75 && !IsPeriodicHarmonicSingle(a, start, n, fs, fHz, q1)) return false;
+            if (q2 < 0.75 && !IsPeriodicHarmonicSingle(b, start, n, fs, fHz, q2)) return false;
+            return true;
+        }
+
+        /// <summary>Verify that a non-sinusoidal channel (square, triangle, pulse/PWM,
+        /// sawtooth, or harmonic-distorted sine) carries genuine periodic harmonics at
+        /// integer multiples of fHz rather than broadband noise or a subharmonic lock.</summary>
+        private static bool IsPeriodicHarmonicSingle(double[] data, int start, int n,
+            double fs, double fHz, double qFundamental)
+        {
+            if (n < 32 || qFundamental < 0.25) return false;
+            // Reject subharmonic lock (e.g. counter latched onto 2f instead of f).
+            double halfHz = 0.5 * fHz;
+            if (n * halfHz / fs >= 2.5)
+            {
+                Tone sub = EvaluateTone(data, start, n, fs, halfHz);
+                if (sub.Ok && sub.Quality > Math.Max(0.25, 0.65 * qFundamental))
+                    return false;
+            }
+            int maxHarmonic = 1;
+            for (int k = 2; k <= 5; k++)
+            {
+                if (k * fHz < 0.42 * fs) maxHarmonic = k;
+                else break;
+            }
+            if (maxHarmonic < 2) return qFundamental >= 0.72;
+
+            double my = 0.0, yy = 0.0;
+            double mc2 = 0.0, ms2 = 0.0, cc2 = 0.0, ss2 = 0.0, cs2 = 0.0, yc2 = 0.0, ys2 = 0.0;
+            double mc3 = 0.0, ms3 = 0.0, cc3 = 0.0, ss3 = 0.0, cs3 = 0.0, yc3 = 0.0, ys3 = 0.0;
+            double mc4 = 0.0, ms4 = 0.0, cc4 = 0.0, ss4 = 0.0, cs4 = 0.0, yc4 = 0.0, ys4 = 0.0;
+            double mc5 = 0.0, ms5 = 0.0, cc5 = 0.0, ss5 = 0.0, cs5 = 0.0, yc5 = 0.0, ys5 = 0.0;
+            double w = 2.0 * Math.PI * fHz / fs;
+            double cw = Math.Cos(w), sw = Math.Sin(w), c = 1.0, s = 0.0;
+            for (int i = 0; i < n; i++)
+            {
+                double y = data[start + i];
+                if (!Finite(y)) return false;
+                my += y; yy += y * y;
+                double c2 = c * c - s * s, s2 = 2.0 * s * c;
+                mc2 += c2; ms2 += s2; cc2 += c2 * c2; ss2 += s2 * s2; cs2 += c2 * s2; yc2 += y * c2; ys2 += y * s2;
+                if (maxHarmonic >= 3)
+                {
+                    double c3 = c2 * c - s2 * s, s3 = s2 * c + c2 * s;
+                    mc3 += c3; ms3 += s3; cc3 += c3 * c3; ss3 += s3 * s3; cs3 += c3 * s3; yc3 += y * c3; ys3 += y * s3;
+                    if (maxHarmonic >= 4)
+                    {
+                        double c4 = c2 * c2 - s2 * s2, s4 = 2.0 * s2 * c2;
+                        mc4 += c4; ms4 += s4; cc4 += c4 * c4; ss4 += s4 * s4; cs4 += c4 * s4; yc4 += y * c4; ys4 += y * s4;
+                        if (maxHarmonic >= 5)
+                        {
+                            double c5 = c4 * c - s4 * s, s5 = s4 * c + c4 * s;
+                            mc5 += c5; ms5 += s5; cc5 += c5 * c5; ss5 += s5 * s5; cs5 += c5 * s5; yc5 += y * c5; ys5 += y * s5;
+                        }
+                    }
+                }
+                double nextC = c * cw - s * sw;
+                s = s * cw + c * sw;
+                c = nextC;
+                if ((i & 1023) == 1023)
+                { double norm = 1.0 / Math.Sqrt(c * c + s * s); c *= norm; s *= norm; }
+            }
+            double inv = 1.0 / n;
+            double variance = yy - my * my * inv;
+            if (!(variance > 1e-16)) return false;
+
+            double totalRatio = qFundamental;
+            totalRatio += HarmonicQuality(mc2, ms2, cc2, ss2, cs2, yc2, ys2, my, inv, variance);
+            if (maxHarmonic >= 3) totalRatio += HarmonicQuality(mc3, ms3, cc3, ss3, cs3, yc3, ys3, my, inv, variance);
+            if (maxHarmonic >= 4) totalRatio += HarmonicQuality(mc4, ms4, cc4, ss4, cs4, yc4, ys4, my, inv, variance);
+            if (maxHarmonic >= 5) totalRatio += HarmonicQuality(mc5, ms5, cc5, ss5, cs5, yc5, ys5, my, inv, variance);
+            return totalRatio >= 0.72;
+        }
+
+        private static double HarmonicQuality(double mc, double ms, double cc, double ss, double cs,
+            double yc, double ys, double my, double inv, double variance)
+        {
+            cc -= mc * mc * inv; ss -= ms * ms * inv; cs -= mc * ms * inv;
+            yc -= my * mc * inv; ys -= my * ms * inv;
+            double det = cc * ss - cs * cs;
+            if (!(det > 1e-12)) return 0.0;
+            double ca = (yc * ss - ys * cs) / det;
+            double sa = (ys * cc - yc * cs) / det;
+            double q = (ca * yc + sa * ys) / variance;
+            return Finite(q) && q > 0.0 ? q : 0.0;
         }
 
         private static Tone EvaluateTone(double[] data, int start, int n,

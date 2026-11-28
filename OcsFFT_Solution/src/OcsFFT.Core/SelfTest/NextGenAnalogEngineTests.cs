@@ -674,7 +674,41 @@ namespace Enf.OcsFFT.Core
                 && xs[2] == -7 && ys[2] == 14;
             var fields = typeof(PlanarStoreSnapshot).GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
             foreach (var field in fields) ok = ok && field.IsInitOnly;
-            SelfTestHost.Check(ok, "XY snapshot uses one immutable boundary, does not bridge gaps, and clips to the newest rate segment");
+
+            // Estimated-index planar pair & symmetric boxcar phase downsampling tests
+            var estStore = new PlanarAcquisitionStore(2, SampleCodeFormat.Float64, 65536, null);
+            const double estFs = 8000.0, estF = 50.0;
+            int estLen = 4096;
+            var est0 = new double[estLen];
+            var est1 = new double[estLen];
+            for (int i = 0; i < estLen; i++)
+            {
+                double ang = 2.0 * Math.PI * estF * i / estFs;
+                est0[i] = Math.Cos(ang + Math.PI / 6.0);
+                est1[i] = Math.Cos(ang);
+            }
+            estStore.AppendFrameGroup(new PlanarFrameGroup
+            {
+                FirstSampleIndex = 0, SampleCount = estLen, SampleRateHz = estFs,
+                SampleIndexEstimated = true, Format = SampleCodeFormat.Float64,
+                Float64Planes = new double[][] { est0, est1 }
+            });
+            var estSnap = estStore.CaptureSnapshot();
+            var idMap = ChannelLinearMap.Identity(64);
+            var bxX = new double[512]; var bxY = new double[512];
+            int bxCount; double bxRate;
+            ok = ok && !estStore.TrySnapshotSynchronizedPairThrough(estSnap, 0, 1, estLen, 512, 512,
+                    idMap, idMap, bxX, bxY, out bxCount, out bxRate)
+                && estStore.TrySnapshotSynchronizedPairThrough(estSnap, 0, 1, estLen, 512, 512,
+                    idMap, idMap, bxX, bxY, out bxCount, out bxRate, true)
+                && bxCount == 512 && bxRate == estFs
+                && estStore.TrySnapshotSynchronizedBoxcarPairThrough(estSnap, 0, 1, estLen, 8, 512,
+                    idMap, idMap, bxX, bxY, out bxCount, out bxRate, true)
+                && bxCount == 512 && Math.Abs(bxRate - 1000.0) < 1e-9;
+            var bxPhase = ScopePhaseDifference.EstimateAuto(bxX, bxY, bxCount, bxRate, estF, estF);
+            ok = ok && bxPhase.Valid && Math.Abs(bxPhase.Degrees - 30.0) < 0.1;
+
+            SelfTestHost.Check(ok, "XY snapshot uses one immutable boundary, does not bridge gaps, clips to newest rate, and preserves zero phase skew on boxcar downsampling");
         }
 
         private static void CheckPlanarCursor()

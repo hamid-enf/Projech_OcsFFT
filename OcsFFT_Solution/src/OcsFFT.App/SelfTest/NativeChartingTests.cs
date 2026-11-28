@@ -337,6 +337,13 @@ namespace Enf.OcsFFT.App
                 && Enf.OcsFFT.App.Views.OscilloscopeWindow.QuickPhaseFitRate(true, 0.0, 1000.0, 6000.0) == 1000.0
                 && Enf.OcsFFT.App.Views.OscilloscopeWindow.QuickPhaseFitRate(false, 500.0, 1000.0, 6000.0) == 6000.0,
                 "a triggered pair is fitted on its retained output grid, never the live dial; only a rolling pair uses the drain rate the mirror re-checks");
+            int qpA0, qpB0, qpA2, qpB2, qpA5, qpB5;
+            string qpL0, qpL2, qpL5;
+            Enf.OcsFFT.App.Views.OscilloscopeWindow.ResolveQuickPhasePair(0, out qpA0, out qpB0, out qpL0);
+            Enf.OcsFFT.App.Views.OscilloscopeWindow.ResolveQuickPhasePair(2, out qpA2, out qpB2, out qpL2);
+            Enf.OcsFFT.App.Views.OscilloscopeWindow.ResolveQuickPhasePair(5, out qpA5, out qpB5, out qpL5);
+            CoreSelfTest.Check(qpA0 == 0 && qpB0 == 1 && qpA2 == 2 && qpB2 == 0 && qpA5 == 2 && qpB5 == 1,
+                "Quick Phase channel pair resolver maps all CH1/CH2/CH3 combinations accurately");
             object captureA = new object(), captureB = new object();
             CoreSelfTest.Check(
                 Enf.OcsFFT.App.Views.OscilloscopeWindow.TriggerDisplayIsNew(captureB, captureA)
@@ -3202,18 +3209,28 @@ namespace Enf.OcsFFT.App
                         && chart.StreamOldestX(0) == 0.0
                         && chart.TryGetDrawnWindow(1, out dummyL, out dummyS);
 
-                    // Zero-alloc X-Y explicit count ignores scratch tail beyond explicit count
+                    // Zero-alloc X-Y explicit count ignores scratch tail beyond explicit count,
+                    // prior Y-T zoom must not pin X-Y axes after ClearAll(), and DC X traces must auto-fit cleanly.
                     var sx = new double[256];
                     var sy = new double[256];
                     for (int i = 0; i < 64; i++) { sx[i] = i; sy[i] = i * 0.5; }
                     for (int i = 64; i < 256; i++) { sx[i] = 999999.0; sy[i] = -999999.0; }
+                    chart.SetXRange(0.0, 0.01);
+                    chart.ZoomIn();
                     chart.ClearAll();
+                    chart.SetAxisAutoRange(true, true);
                     chart.SetLineVisible(0, true);
                     chart.SetLiveXyData(0, sx, sy, 64);
-                    chart.ZoomExtents();
                     double xyX0 = 0.0, xyX1 = 0.0;
                     bool xyBounded = !chart.IsDirectPlanarLine(0) && chart.TryGetVisibleXRange(out xyX0, out xyX1)
                         && xyX0 >= -1.0 && xyX1 <= 65.0;
+                    var dcX = new double[16];
+                    var varY = new double[16];
+                    for (int i = 0; i < 16; i++) { dcX[i] = 2.0; varY[i] = -1.0 + i * 0.25; }
+                    chart.SetLiveXyData(0, dcX, varY, 16);
+                    double dcX0 = 0.0, dcX1 = 0.0;
+                    bool dcBounded = chart.TryGetVisibleXRange(out dcX0, out dcX1) && dcX0 < 2.0 && dcX1 > 2.0;
+                    xyBounded = xyBounded && dcBounded;
 
                     ok = gotBounds && built && builtOv && applied && appliedOv && isDirectBefore
                         && gotWin && Math.Abs(drawnLatest - lSec) < 1e-12

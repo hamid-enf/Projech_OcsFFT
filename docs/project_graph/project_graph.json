@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 957,
       "text_files": 947,
-      "lines": 501725,
+      "lines": 502515,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -244,7 +244,7 @@
       "label": "Repository root",
       "files": 51,
       "text_files": 38,
-      "lines": 60969,
+      "lines": 60444,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -306,7 +306,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 127,
-        "cs_lines": 149385,
+        "cs_lines": 149713,
         "xaml_files": 54,
         "xaml_lines": 21570,
         "namespaces": [
@@ -472,7 +472,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Controls/NativeScopeChart.cs",
-            "lines": 5536,
+            "lines": 5553,
             "namespace": "Enf.OcsFFT.App.Controls",
             "public_types": [
               "NativeScopeChart",
@@ -660,7 +660,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/SelfTest/NativeChartingTests.cs",
-            "lines": 4046,
+            "lines": 4063,
             "namespace": "Enf.OcsFFT.App",
             "public_types": [
               "NativeChartingTests"
@@ -1172,7 +1172,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.QuickPhase.cs",
-            "lines": 351,
+            "lines": 505,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "OscilloscopeWindow"
@@ -1196,7 +1196,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
-            "lines": 30083,
+            "lines": 30223,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "AveragingDecimator",
@@ -2096,7 +2096,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 660,
-        "cs_lines": 277385,
+        "cs_lines": 277847,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -2179,7 +2179,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarAcquisitionStore.cs",
-            "lines": 2460,
+            "lines": 2584,
             "namespace": "Enf.OcsFFT.Core.Acquisition",
             "public_types": [
               "PlanarAcquisitionStore",
@@ -5734,7 +5734,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs",
-            "lines": 3385,
+            "lines": 3419,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "NextGenAnalogEngineTests"
@@ -5926,7 +5926,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs",
-            "lines": 48638,
+            "lines": 48705,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "AccuracyTests",
@@ -8242,7 +8242,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/ScopePhaseDifference.cs",
-            "lines": 465,
+            "lines": 702,
             "namespace": "Enf.OcsFFT.Core.Signals",
             "public_types": [
               "Result",
@@ -11217,10 +11217,10 @@
     "mirrors_named_by_nothing": 67,
     "wiring_measure": "textual reference from tools/static_checks.py; the authoritative wired/unwired/retired split comes from running tools/mirror_coverage.py",
     "self_test_file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs",
-    "self_test_lines": 48639,
+    "self_test_lines": 48706,
     "self_test_classes": 170,
     "self_test_entry_points": 166,
-    "self_test_assertions": 3218,
+    "self_test_assertions": 3222,
     "firmware_batteries": [
       "firmware/enf/tests/run.sh",
       "firmware/enf/tests/run_frame_v2_lwip.sh",
@@ -12729,7 +12729,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 127,
-        "cs_lines": 149385,
+        "cs_lines": 149713,
         "lang_version": [
           "latest"
         ],
@@ -12774,7 +12774,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 660,
-        "cs_lines": 277385,
+        "cs_lines": 277847,
         "lang_version": [
           "latest"
         ],
@@ -12862,7 +12862,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Acquisition",
         "files": 61,
-        "lines": 12498,
+        "lines": 12622,
         "public_types": 120
       },
       {
@@ -13014,7 +13014,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 102,
-        "lines": 74302,
+        "lines": 74403,
         "public_types": 276
       },
       {
@@ -13022,7 +13022,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Signals",
         "files": 227,
-        "lines": 97668,
+        "lines": 97905,
         "public_types": 754
       },
       {
@@ -13070,7 +13070,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Controls",
         "files": 23,
-        "lines": 15511,
+        "lines": 15528,
         "public_types": 43
       },
       {
@@ -13102,7 +13102,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 76,
-        "lines": 120421,
+        "lines": 120715,
         "public_types": 86
       },
       {
@@ -14220,5 +14220,5 @@
     "nodes": 158,
     "edges": 171
   },
-  "content_hash": "d4250cee519eb59eb003a1f942a844c3b038a8a5034ea6f211b12a240165942f"
+  "content_hash": "6974988ea9fddd748b88921f97605ceae78171a4cd1db1968123509abe99f4af"
 }
