@@ -42976,6 +42976,24 @@ steps:
                 && Math.Abs(wideRes1.Degrees - wideRes2.Degrees) < 1e-12
                 && Math.Abs(exactRes.FrequencyHz - wideRes1.FrequencyHz) < 1e-12,
                 "reusable oversized buffers and cached spectral scratch match exact-length phase fits");
+            // Unequal frequencies on oversized buffers (EstimateAuto dynamic branch with spectral fallback).
+            var beatExactA = new double[4096];
+            var beatExactB = new double[4096];
+            var beatWideA = new double[8192];
+            var beatWideB = new double[8192];
+            for (int i = 0; i < 4096; i++)
+            {
+                beatExactA[i] = beatWideA[i] = Math.Cos(2.0 * Math.PI * 1000.0 * i / fs + 0.4);
+                beatExactB[i] = beatWideB[i] = Math.Cos(2.0 * Math.PI * 1020.0 * i / fs);
+            }
+            for (int i = 4096; i < 8192; i++) { beatWideA[i] = double.NaN; beatWideB[i] = double.NaN; }
+            ScopePhaseDifference.Result beatExact = ScopePhaseDifference.EstimateAuto(beatExactA, beatExactB, fs, 0, 0);
+            ScopePhaseDifference.Result beatWide = ScopePhaseDifference.EstimateAuto(beatWideA, beatWideB, 4096, fs, 0, 0);
+            SelfTestHost.Check(beatExact.Valid && beatWide.Valid && beatWide.IsDynamic
+                && Math.Abs(beatExact.Degrees - beatWide.Degrees) < 1e-12
+                && Math.Abs(beatExact.FirstFrequencyHz - beatWide.FirstFrequencyHz) < 1e-12
+                && Math.Abs(beatExact.SecondFrequencyHz - beatWide.SecondFrequencyHz) < 1e-12,
+                "unequal-frequency EstimateAuto matches exact-length fit on oversized reusable buffers");
         }
     }
 

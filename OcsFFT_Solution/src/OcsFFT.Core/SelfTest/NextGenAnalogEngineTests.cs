@@ -63,6 +63,7 @@ namespace Enf.OcsFFT.Core
             CheckMeasurementHonesty();
             CheckPlanarMeasurementBoundaries();
             CheckPlanarMeasurementTimingFreshness();
+            CheckFastMetricsParityAndEdges();
             CheckDeepRecordRoundTrip();
             CheckConcurrentRecorderClose();
             CheckSessionRecordFormats();
@@ -1142,6 +1143,64 @@ namespace Enf.OcsFFT.Core
             var changed = PlanarWindowMeasurements.MeasureWindow(store, 0, 0, 8191, map, false);
             ok = ok && changed.HasData && Math.Abs(changed.FrequencyHz - 50) < 0.01;
             SelfTestHost.Check(ok, "planar timing follows recent cycles and refuses stale short and long bursts");
+        }
+
+        private static void CheckFastMetricsParityAndEdges()
+        {
+            const int N = 4096; // exact 64 L0 buckets (64 samples each)
+            const double Fs = 100000.0;
+            short[] codes16 = new short[N];
+            sbyte[] codes8 = new sbyte[N];
+            double[] legacyIn = new double[N];
+            for (int i = 0; i < N; i++)
+            {
+                // Ramp-edged trapezoid (10%..90% transitions over 8 samples, 128-sample period => 32 cycles)
+                int phase = i % 128;
+                short val;
+                if (phase < 8) val = (short)(-1000 + phase * 250);
+                else if (phase < 64) val = 1000;
+                else if (phase < 72) val = (short)(1000 - (phase - 64) * 250);
+                else val = -1000;
+                codes16[i] = val;
+                codes8[i] = (sbyte)(val / 10);
+                legacyIn[i] = val;
+            }
+
+            var pyr16 = new SimdEnvelopePyramid(SampleCodeFormat.Int16, 65536);
+            pyr16.IngestAlignedInt16Blocks(0, codes16, 0, N / 64);
+            var fm16 = new FastWindowMetrics();
+            fm16.Add(pyr16.QueryAlignedL0Span(0, N / 64));
+            fm16.AddZeroCrossings(FastWindowMetrics.CountZeroCrossingsInt16(codes16));
+            var legacy = new RunningMeasurements();
+            legacy.Add(legacyIn);
+
+            var store = new PlanarAcquisitionStore(1, SampleCodeFormat.Int16, 65536, null);
+            store.AppendFrameGroup(new PlanarFrameGroup
+            {
+                FirstSampleIndex = 0,
+                SampleCount = N,
+                SampleRateHz = Fs,
+                Format = SampleCodeFormat.Int16,
+                Int16Planes = new short[][] { codes16 }
+            });
+            var map = ChannelLinearMap.Identity(16);
+            var snap = PlanarWindowMeasurements.MeasureWindow(store, 0, 0, N - 1, map, false);
+            long zc8 = FastWindowMetrics.CountZeroCrossingsInt8(codes8);
+
+            bool ok = fm16.HasValid && fm16.ValidCount == N
+                && Math.Abs(fm16.MinRaw - legacy.Min) < 1e-9
+                && Math.Abs(fm16.MaxRaw - legacy.Max) < 1e-9
+                && Math.Abs(fm16.VppRaw - legacy.Vpp) < 1e-9
+                && Math.Abs(fm16.MeanRaw - legacy.Mean) < 1e-6
+                && Math.Abs(fm16.RmsRaw - legacy.Rms) < 1e-6
+                && fm16.ZeroCrossings == zc8 && zc8 > 0
+                && snap.HasData && snap.ValidSamples == N
+                && Math.Abs(snap.FrequencyHz - (Fs / 128.0)) < 0.05
+                && Math.Abs(snap.DutyCyclePercent - 50.0) < 0.5
+                && snap.RiseEdgeCount >= 30 && snap.FallEdgeCount >= 30
+                && snap.RiseTimeSeconds > 0.0 && snap.FallTimeSeconds > 0.0;
+            SelfTestHost.Check(ok,
+                "FastWindowMetrics and PlanarWindowMeasurements match legacy statistics, zero-crossings and 10-90 edge counts");
         }
 
         private static void CheckPlanarCompatibilityTaps()

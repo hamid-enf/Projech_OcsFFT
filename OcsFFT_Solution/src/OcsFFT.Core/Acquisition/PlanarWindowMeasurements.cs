@@ -29,6 +29,8 @@ namespace Enf.OcsFFT.Core.Acquisition
         public double DutyCyclePercent;// NaN when unavailable
         public double RiseTimeSeconds; // 10%-90%, NaN when unavailable
         public double FallTimeSeconds; // 90%-10%, NaN when unavailable
+        public int RiseEdgeCount;      // count of complete 10%-90% rising transitions
+        public int FallEdgeCount;      // count of complete 90%-10% falling transitions
     }
 
     public static class PlanarWindowMeasurements
@@ -424,10 +426,12 @@ namespace Enf.OcsFFT.Core.Acquisition
             if (riseCount > 0)
             {
                 snap.RiseTimeSeconds = riseSum / riseCount;
+                snap.RiseEdgeCount = riseCount;
             }
             if (fallCount > 0)
             {
                 snap.FallTimeSeconds = fallSum / fallCount;
+                snap.FallEdgeCount = fallCount;
             }
             return true;
         }
@@ -642,6 +646,8 @@ namespace Enf.OcsFFT.Core.Acquisition
             s.DutyCyclePercent = double.NaN;
             s.RiseTimeSeconds = double.NaN;
             s.FallTimeSeconds = double.NaN;
+            s.RiseEdgeCount = 0;
+            s.FallEdgeCount = 0;
             return s;
         }
     }

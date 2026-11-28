@@ -246,17 +246,32 @@ namespace Enf.OcsFFT.App.Views
             {
                 if ((ch == 0 ? Ch1Enable.IsChecked != true : Ch2Enable.IsChecked != true)) continue;
                 if (!HasLogMetrics(ch) || _measurements == null || ch >= _measurements.Length) continue;
-                var m = _measurements[ch];
-                if (m == null || m.Count == 0) continue;
-                double hz = MeasurementRateHz();
-                double observedFrequency = m.FrequencyHz(hz);
-                double observedDuty = m.Duty;
-                // Zero is the meter's unavailable-period sentinel; omit
-                // both frequency and duty rows instead of recording zeros.
-                double[] values = { m.Count, m.Vpp, m.Min, m.Max, m.Mean, m.Rms,
-                    observedFrequency > 0.0 ? observedFrequency : double.NaN,
-                    observedFrequency > 0.0 && observedDuty > 0.0 ? observedDuty * 100.0 : double.NaN,
-                    m.RiseSeconds(hz), m.FallSeconds(hz) };
+                Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot fastSnap;
+                double[] values;
+                if (TryGetFastMetricSnapshot(ch, out fastSnap))
+                {
+                    if (fastSnap.ConditionedWindowUnavailable) continue;
+                    double observedFrequency = fastSnap.FrequencyHz;
+                    double observedDuty = fastSnap.DutyCyclePercent;
+                    values = new double[] { fastSnap.ValidSamples, fastSnap.Vpp, fastSnap.Min, fastSnap.Max, fastSnap.Mean, fastSnap.Rms,
+                        observedFrequency > 0.0 ? observedFrequency : double.NaN,
+                        observedFrequency > 0.0 && observedDuty > 0.0 ? observedDuty : double.NaN,
+                        fastSnap.RiseTimeSeconds, fastSnap.FallTimeSeconds };
+                }
+                else
+                {
+                    var m = _measurements[ch];
+                    if (m == null || m.Count == 0) continue;
+                    double hz = MeasurementRateHz();
+                    double observedFrequency = m.FrequencyHz(hz);
+                    double observedDuty = m.Duty;
+                    // Zero is the meter's unavailable-period sentinel; omit
+                    // both frequency and duty rows instead of recording zeros.
+                    values = new double[] { m.Count, m.Vpp, m.Min, m.Max, m.Mean, m.Rms,
+                        observedFrequency > 0.0 ? observedFrequency : double.NaN,
+                        observedFrequency > 0.0 && observedDuty > 0.0 ? observedDuty * 100.0 : double.NaN,
+                        m.RiseSeconds(hz), m.FallSeconds(hz) };
+                }
                 long ticks = DateTime.UtcNow.Ticks;
                 string u = ChannelUnit(ch);
                 for (int i = 0; i < values.Length; i++)

@@ -1,8 +1,9 @@
 ﻿// =====================================================================
 // ENF OcsFFT — App / Views / PlanarFastMetricsFeed.cs
-// M4-step3: the rolling measurement PANELS fed from the planar
-// pyramid metrology engine (PlanarWindowMeasurements), replacing the
-// per-sample RunningMeasurements machines when OCSFFT_FAST_METRICS=1.
+// M4: the rolling measurement PANELS fed from the planar pyramid
+// metrology engine (PlanarWindowMeasurements), replacing the
+// per-sample RunningMeasurements machines when eligible (default ON;
+// OCSFFT_FAST_METRICS=0 kill-switch restores legacy drain meters).
 // 10 Hz recompute, cached between renders; every failure degrades to
 // "no data" for the frame, never to a crash and never to a fake zero.
 // =====================================================================
@@ -66,6 +67,16 @@ namespace Enf.OcsFFT.App.Views
                 _lastComputeTicks = now;
                 Recompute();
             }
+            snap = _cache[ch];
+            return snap.HasData;
+        }
+
+        /// <summary>Return the last cached snapshot for ch without recomputing
+        /// against the session (safe right before session detachment/stop).</summary>
+        public bool TryGetCached(int ch, out PlanarMeasurementSnapshot snap)
+        {
+            snap = default(PlanarMeasurementSnapshot);
+            if (ch < 0 || ch >= _cache.Length) return false;
             snap = _cache[ch];
             return snap.HasData;
         }

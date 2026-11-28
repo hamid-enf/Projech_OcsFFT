@@ -101,6 +101,7 @@ namespace Enf.OcsFFT.App
             LiveFftSnapshotOwnership();
             NativeHeatmapFacade();
             MeasuredAuditInputs();
+            PlanarFastMetricsFeedContract();
         }
 
         private static void RunningMeasurementExtremaOnly()
@@ -3055,6 +3056,74 @@ namespace Enf.OcsFFT.App
             // --- the floor is a floor, never below the engine's own -16
             CoreSelfTest.Check(Math.Max(-16.0, -40.0) == -16.0,
                 "log10 BER is clamped at -16 so a closed eye cannot print as a deeper reading");
+        }
+
+        private sealed class TestPlanarFeedDevice : Enf.OcsFFT.Core.Acquisition.IPlanarAcquisitionDevice
+        {
+            public bool SupportsPlanarFrames { get { return true; } }
+            public Enf.OcsFFT.Core.Devices.DeviceCapabilities Capabilities { get { return null; } }
+            public Enf.OcsFFT.Core.Devices.DeviceState State { get { return Enf.OcsFFT.Core.Devices.DeviceState.Streaming; } }
+            public event EventHandler<Enf.OcsFFT.Core.Acquisition.PlanarFrameEventArgs> PlanarDataAvailable;
+            public event EventHandler<Enf.OcsFFT.Core.Devices.DeviceDataEventArgs> DataAvailable { add { } remove { } }
+            public event EventHandler<Enf.OcsFFT.Core.Devices.DeviceErrorEventArgs> Error { add { } remove { } }
+            public event EventHandler Completed { add { } remove { } }
+            public void Open() { }
+            public void Close() { }
+            public void Configure(Enf.OcsFFT.Core.Devices.AcquisitionRequest request) { }
+            public void Start() { }
+            public void Stop() { }
+            public void Dispose() { }
+            public void Emit(Enf.OcsFFT.Core.Acquisition.PlanarFrameGroup frame)
+            {
+                var h = PlanarDataAvailable;
+                if (h != null) h(this, new Enf.OcsFFT.Core.Acquisition.PlanarFrameEventArgs(frame));
+            }
+        }
+
+        private static void PlanarFastMetricsFeedContract()
+        {
+            var dev = new TestPlanarFeedDevice();
+            using (var session = new Enf.OcsFFT.Core.Acquisition.PlanarLiveSession(
+                dev, Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16, new int[] { 0 }, 65536, null, new[] { "CH1" }))
+            {
+                var channels = new[] { new Enf.OcsFFT.Core.Signals.ScopeChannel() };
+                var feed = new Enf.OcsFFT.App.Views.PlanarFastMetricsFeed(session, channels, 1, () => 0.1);
+                Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot emptySnap;
+                CoreSelfTest.Check(!feed.TryGet(0, out emptySnap) && !emptySnap.HasData,
+                    "M4 FastMetrics feed reports not-observed before planar store is seeded");
+
+                const int N = 4096;
+                var samples = new short[N];
+                for (int i = 0; i < N; i++)
+                {
+                    int p = i % 128;
+                    samples[i] = p < 8 ? (short)(-1000 + p * 250)
+                        : p < 64 ? (short)1000
+                        : p < 72 ? (short)(1000 - (p - 64) * 250)
+                        : (short)-1000;
+                }
+                dev.Emit(new Enf.OcsFFT.Core.Acquisition.PlanarFrameGroup
+                {
+                    FirstSampleIndex = 0,
+                    SampleCount = N,
+                    SampleRateHz = 100000.0,
+                    Format = Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16,
+                    ChannelIds = new[] { "CH1" },
+                    Int16Planes = new[] { samples }
+                });
+
+                // Force recompute interval expiration not needed on first seeded TryGet if we reconstruct feed,
+                // because TryGetCached mirrors after a fresh recompute slot.
+                var freshFeed = new Enf.OcsFFT.App.Views.PlanarFastMetricsFeed(session, channels, 1, () => 0.1);
+                Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot snap, cached;
+                bool liveOk = freshFeed.TryGet(0, out snap);
+                bool cachedOk = freshFeed.TryGetCached(0, out cached);
+                CoreSelfTest.Check(liveOk && cachedOk && snap.HasData && snap.ValidSamples == N
+                    && cached.ValidSamples == snap.ValidSamples
+                    && snap.FrequencyHz > 770.0 && snap.FrequencyHz < 790.0
+                    && snap.RiseEdgeCount >= 30 && snap.FallEdgeCount >= 30,
+                    "M4 FastMetrics feed computes live pyramid metrology + edge counts and preserves cached snapshot for stop/export");
+            }
         }
 
     }

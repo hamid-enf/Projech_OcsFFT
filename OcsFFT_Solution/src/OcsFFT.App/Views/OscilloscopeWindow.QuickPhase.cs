@@ -191,18 +191,18 @@ namespace Enf.OcsFFT.App.Views
             if (!(fs > 0) || double.IsNaN(fs) || double.IsInfinity(fs)) return;
             double f1 = _measurements[0].FrequencyHz(fs);
             double f2 = _measurements[1].FrequencyHz(fs);
-            if (_fastMetricsDrain && _fastMetricsFeed != null)
+            if (IsFastMetricsReadoutActive())
             {
-                // Under OCSFFT_FAST_METRICS=1 the per-sample measurement
+                // Under M4 FastMetrics the per-sample measurement
                 // accumulators are bypassed; reuse the pyramid's frequency as a
                 // search hint so QuickPhase sizes its snapshot to ~64 cycles
                 // instead of falling back to 65536 samples + 2x 64k FFTs.
                 // ScopePhaseDifference still verifies the tone on the exact
                 // paired samples; the hint is never returned as a result.
                 PlanarMeasurementSnapshot m0, m1;
-                if (!(f1 > 0.0) && _fastMetricsFeed.TryGet(0, out m0) && m0.FrequencyHz > 0.0)
+                if (!(f1 > 0.0) && TryGetFastMetricSnapshot(0, out m0) && m0.FrequencyHz > 0.0)
                     f1 = m0.FrequencyHz;
-                if (!(f2 > 0.0) && _fastMetricsFeed.TryGet(1, out m1) && m1.FrequencyHz > 0.0)
+                if (!(f2 > 0.0) && TryGetFastMetricSnapshot(1, out m1) && m1.FrequencyHz > 0.0)
                     f2 = m1.FrequencyHz;
             }
             int phaseSamples = ScopePhaseDifference.SnapshotSamples(fs, f1, f2, QuickPhaseMaxSamples);

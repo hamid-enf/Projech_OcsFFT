@@ -218,7 +218,7 @@ namespace Enf.OcsFFT.Core.Signals
                 // Hann-FFT seeds + fitted tones can still support a COMMON
                 // fit, but never pretend that two isolated phase estimates
                 // themselves prove an exactly shared oscillator.
-                Result fromSamples = Estimate(first, second, fs,
+                Result fromSamples = Estimate(first, second, sampleCount, fs,
                     a.FrequencyHz, b.FrequencyHz);
                 return fromSamples.Valid ? fromSamples : new Result {
                     Reason = "frequency offset not resolvable in this window" };
