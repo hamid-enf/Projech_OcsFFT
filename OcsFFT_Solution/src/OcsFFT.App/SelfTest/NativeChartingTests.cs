@@ -107,6 +107,8 @@ namespace Enf.OcsFFT.App
             PlanarStftTapWithoutCompatibilityWakeup();
             AnchoredRetentionWindowAndMultiPauseCycle();
             DirectPlanarRetentionWrapAndWiderThanStoreClamp();
+            DirectPlanarLineSkewAndXPosRendering();
+            ScopeTapHubFftSnapshotMeasurementSuiteParity();
         }
 
         private static void RunningMeasurementExtremaOnly()
@@ -3734,6 +3736,160 @@ namespace Enf.OcsFFT.App
             CoreSelfTest.Check(err == null && ok,
                 "DirectPlanar retention wrap clamps anchored micro-window and wider-than-retention span with Count > 0",
                 err != null ? err.ToString() : detail);
+        }
+
+        private static void DirectPlanarLineSkewAndXPosRendering()
+        {
+            bool ok = false;
+            string detail = "";
+            Exception err = null;
+            var thread = new System.Threading.Thread(() =>
+            {
+                try
+                {
+                    const double fs = 1000000.0;
+                    var dev = new TestPlanarFeedDevice();
+                    using (var session = new Enf.OcsFFT.Core.Acquisition.PlanarLiveSession(
+                        dev, Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16, new[] { 0, 1 }, 65536, null, new[] { "CH1", "CH2" }))
+                    {
+                        var maps = new[]
+                        {
+                            Enf.OcsFFT.Core.Acquisition.ChannelLinearMap.Identity(16),
+                            Enf.OcsFFT.Core.Acquisition.ChannelLinearMap.Identity(16)
+                        };
+                        var builder = new Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder(session.Store, 256, 256);
+                        var chart = new Enf.OcsFFT.App.Controls.NativeScopeChart();
+                        chart.SetLineVisible(0, true);
+                        chart.SetLineVisible(1, true);
+                        chart.Width = 640; chart.Height = 320;
+                        chart.Measure(new System.Windows.Size(640, 320));
+                        chart.Arrange(new System.Windows.Rect(0, 0, 640, 320));
+
+                        const int n = 8192;
+                        var p0 = new short[n];
+                        var p1 = new short[n];
+                        for (int i = 0; i < n; i++) { p0[i] = (short)(i == 4000 ? 4000 : 0); p1[i] = (short)(i == 4000 ? -4000 : 0); }
+                        dev.Emit(new Enf.OcsFFT.Core.Acquisition.PlanarFrameGroup
+                        {
+                            FirstSampleIndex = 0, SampleCount = n, SampleRateHz = fs,
+                            Format = Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16,
+                            ChannelIds = new[] { "CH1", "CH2" },
+                            Int16Planes = new[] { p0, p1 }, LinearMaps = maps
+                        });
+
+                        double[] skews = { 0.0005, -0.0003 };
+                        long fg, pg; double fSec, lSec, dt;
+                        bool bounds = session.Store.TryGetRetainedTimeBounds(out fg, out pg, out fSec, out lSec, out dt);
+                        double spanRet = Math.Max(dt, lSec - fSec);
+
+                        // 1. Points mode shifted by lineSkews
+                        bool ptBuilt = builder.TryBuild(0.0044, 0.0046, maps, skews)
+                            && builder.Mode == Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder.FrameMode.Points;
+                        bool ptApplied = ptBuilt && chart.TryApplyDirectPlanarStandaloneFrame(
+                            builder, new[] { 0, 1 }, new[] { 1000.0, 1000.0 }, new[] { 0.0, 0.0 },
+                            0x3, 0.0044, 0.0046, lSec, fSec, spanRet);
+                        chart.SetXRange(0.0044, 0.0046);
+                        double drawnLatest0 = 0.0, drawnSpan0 = 0.0;
+                        bool winPt = chart.TryGetDrawnWindow(0, out drawnLatest0, out drawnSpan0)
+                            && chart.IsDirectPlanarLine(0) && chart.IsDirectPlanarLine(1);
+
+                        // 2. Envelope mode shifted by lineSkews
+                        bool envBuilt = builder.TryBuild(0.0020, 0.0070, maps, skews)
+                            && builder.Mode == Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder.FrameMode.Envelope;
+                        bool envApplied = envBuilt && chart.TryApplyDirectPlanarStandaloneFrame(
+                            builder, new[] { 0, 1 }, new[] { 1000.0, 1000.0 }, new[] { 0.0, 0.0 },
+                            0x3, 0.0020, 0.0070, lSec, fSec, spanRet);
+                        chart.SetXRange(0.0020, 0.0070);
+                        chart.UpdateLayout();
+
+                        ok = bounds && ptApplied && winPt && envApplied;
+                        if (!ok) detail = "bounds=" + bounds + " ptApplied=" + ptApplied + " winPt=" + winPt + " envApplied=" + envApplied;
+                    }
+                }
+                catch (Exception ex) { err = ex; }
+            });
+            thread.SetApartmentState(System.Threading.ApartmentState.STA);
+            thread.Start();
+            thread.Join();
+            CoreSelfTest.Check(err == null && ok,
+                "DirectPlanar renders non-zero per-channel XPos+Skew across Points and Envelope frames",
+                err != null ? err.ToString() : detail);
+        }
+
+        private static void ScopeTapHubFftSnapshotMeasurementSuiteParity()
+        {
+            if (Enf.OcsFFT.App.Services.ScopeTapHub.Current.RunId != 0) return;
+            var dev = new TestPlanarFeedDevice();
+            Enf.OcsFFT.App.Services.ScopeTapProducer producer = null;
+            Enf.OcsFFT.App.Services.ScopeTapHub.Tap tap = null;
+            bool ok = false;
+            try
+            {
+                const double fs = 100000.0;
+                Enf.OcsFFT.App.Services.ScopeTapHub.RunStarted(2, fs, "rolling", 12,
+                    Enf.OcsFFT.Core.Signals.AcquisitionProvenance.Default, out producer);
+                var header = Enf.OcsFFT.App.Services.ScopeTapHub.Current;
+                using (var session = new Enf.OcsFFT.Core.Acquisition.PlanarLiveSession(
+                    dev, Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16, new[] { 0, 1 }, 65536, null, new[] { "CH1", "CH2" }))
+                {
+                    var maps = new[]
+                    {
+                        Enf.OcsFFT.Core.Acquisition.ChannelLinearMap.Identity(16),
+                        Enf.OcsFFT.Core.Acquisition.ChannelLinearMap.Identity(16)
+                    };
+                    var p0 = new short[2048];
+                    var p1 = new short[2048];
+                    for (int i = 0; i < 2048; i++) { p0[i] = (short)(i + 10); p1[i] = (short)(-(i + 10)); }
+                    dev.Emit(new Enf.OcsFFT.Core.Acquisition.PlanarFrameGroup
+                    {
+                        FirstSampleIndex = 0, SampleCount = 2048, SampleRateHz = fs,
+                        Format = Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16,
+                        ChannelIds = new[] { "CH1", "CH2" },
+                        Int16Planes = new[] { p0, p1 }, LinearMaps = maps
+                    });
+
+                    var scs = new[]
+                    {
+                        new Enf.OcsFFT.Core.Channels.ScopeChannel(),
+                        new Enf.OcsFFT.Core.Channels.ScopeChannel()
+                    };
+                    var fftTap = new Enf.OcsFFT.Core.Acquisition.PlanarFftTap(session, scs, 2);
+                    Enf.OcsFFT.App.Services.ScopeTapHub.AttachPlanarFftTap(fftTap, header.RunId, true);
+                    tap = Enf.OcsFFT.App.Services.ScopeTapHub.SubscribeFftSnapshot();
+                    bool asleepWhileEligible = !Enf.OcsFFT.App.Services.ScopeTapHub.RequiresCompatibilityFeed;
+
+                    var buf0 = new double[1024];
+                    Enf.OcsFFT.Core.Acquisition.PlanarFftSnapshotInfo info0 = default(Enf.OcsFFT.Core.Acquisition.PlanarFftSnapshotInfo);
+                    bool snap0 = Enf.OcsFFT.App.Services.ScopeTapHub.TrySnapshotLatestPlanarFft(header, 0, buf0, out info0);
+
+                    // Advance stream before resolving reference at exact endG
+                    dev.Emit(new Enf.OcsFFT.Core.Acquisition.PlanarFrameGroup
+                    {
+                        FirstSampleIndex = 2048, SampleCount = 512, SampleRateHz = fs,
+                        Format = Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16,
+                        ChannelIds = new[] { "CH1", "CH2" },
+                        Int16Planes = new[] { new short[512], new short[512] }, LinearMaps = maps
+                    });
+                    var buf1 = new double[1024];
+                    Enf.OcsFFT.Core.Acquisition.PlanarFftSnapshotInfo info1 = default(Enf.OcsFFT.Core.Acquisition.PlanarFftSnapshotInfo);
+                    bool snap1 = snap0 && Enf.OcsFFT.App.Services.ScopeTapHub.TrySnapshotPlanarFftAtEnd(
+                        header, 1, buf1, info0.EndPublishedG, out info1)
+                        && info1.EndPublishedG == info0.EndPublishedG
+                        && Math.Abs(buf1[1023] - maps[1].MapValue(p1[2047])) < 1e-9;
+
+                    Enf.OcsFFT.App.Services.ScopeTapHub.SetPlanarFftEligible(header.RunId, false);
+                    bool wakesCompatWhenIneligible = Enf.OcsFFT.App.Services.ScopeTapHub.RequiresCompatibilityFeed;
+                    ok = asleepWhileEligible && snap0 && snap1 && wakesCompatWhenIneligible;
+                }
+            }
+            finally
+            {
+                if (tap != null) tap.Dispose();
+                Enf.OcsFFT.App.Services.ScopeTapHub.ClearPlanarFftTap();
+                Enf.OcsFFT.App.Services.ScopeTapHub.RunStopped(producer);
+            }
+            CoreSelfTest.Check(ok,
+                "ScopeTapHub SubscribeFftSnapshot serves two-channel Measurement Suite snapshots at exact EndG without compat wakeup and falls back cleanly when ineligible");
         }
 
     }

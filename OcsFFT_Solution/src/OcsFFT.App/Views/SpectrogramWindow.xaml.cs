@@ -123,6 +123,17 @@ namespace Enf.OcsFFT.App.Views
             new System.Collections.Generic.List<double[]>();
         private readonly System.Collections.Generic.List<double[]> _liveRows3 =
             new System.Collections.Generic.List<double[]>();
+        private readonly System.Collections.Concurrent.ConcurrentQueue<double[]>[] _liveRowPools =
+            new System.Collections.Concurrent.ConcurrentQueue<double[]>[]
+            {
+                new System.Collections.Concurrent.ConcurrentQueue<double[]>(),
+                new System.Collections.Concurrent.ConcurrentQueue<double[]>(),
+                new System.Collections.Concurrent.ConcurrentQueue<double[]>()
+            };
+        private readonly int[] _livePoolBins = new int[3];
+        private readonly double[][] _liveWorkRows = new double[3][];
+        private long _liveRowPoolHits;
+        private long _liveRowPoolAllocs;
         private long _liveFirstFrame;
         private long _liveFirstFrame2;
         private long _liveFirstFrame3;
@@ -601,6 +612,7 @@ namespace Enf.OcsFFT.App.Views
             MeasureText.Text = sb.ToString();
             _lastPooled = r;
             ExportButton.IsEnabled = true;
+            ReturnLiveRows(0, _liveRows);
             _liveRows.Clear();   // the static view replaces any frozen live image (readout follows _lastPooled)
 
             // Stage 5.7: colormap legend + draggable markers with a readout.
@@ -1114,22 +1126,15 @@ namespace Enf.OcsFFT.App.Views
                             }
                             if (got > 0)
                             {
-                                System.Collections.Generic.List<double[]> rows = streamer.Feed(buffer, 0, got, budgetLeft);
+                                double frameMax;
+                                System.Collections.Generic.List<double[]> rows = FeedStreamerPooled(
+                                    streamer, buffer, got, budgetLeft, 0, out frameMax);
                                 cursor += got;
                                 budgetLeft -= rows.Count;
                                 if (budgetLeft < 0) budgetLeft = 0;
-                                if (rows != null && rows.Count > 0)
+                                if (rows.Count > 0)
                                 {
                                     long feedStart = streamer.FramesEmitted - rows.Count;
-                                    double frameMax = double.NegativeInfinity;
-                                    for (int i = 0; i < rows.Count; i++)
-                                    {
-                                        double[] row = rows[i];
-                                        for (int k = 0; k < row.Length; k++)
-                                        {
-                                            if (row[k] > frameMax) frameMax = row[k];
-                                        }
-                                    }
                                     DeliverLiveBatch(session, new LiveRowBatch(rows, feedStart, false, frameMax), 0);
                                 }
                             }
@@ -1159,22 +1164,15 @@ namespace Enf.OcsFFT.App.Views
                             }
                             if (got2 > 0)
                             {
-                                System.Collections.Generic.List<double[]> rows2 = streamer2.Feed(buffer2, 0, got2, budgetLeft2);
+                                double frameMax2;
+                                System.Collections.Generic.List<double[]> rows2 = FeedStreamerPooled(
+                                    streamer2, buffer2, got2, budgetLeft2, 1, out frameMax2);
                                 cursor2 += got2;
                                 budgetLeft2 -= rows2.Count;
                                 if (budgetLeft2 < 0) budgetLeft2 = 0;
-                                if (rows2 != null && rows2.Count > 0)
+                                if (rows2.Count > 0)
                                 {
                                     long feedStart2 = streamer2.FramesEmitted - rows2.Count;
-                                    double frameMax2 = double.NegativeInfinity;
-                                    for (int i = 0; i < rows2.Count; i++)
-                                    {
-                                        double[] row = rows2[i];
-                                        for (int k = 0; k < row.Length; k++)
-                                        {
-                                            if (row[k] > frameMax2) frameMax2 = row[k];
-                                        }
-                                    }
                                     DeliverLiveBatch(session, new LiveRowBatch(rows2, feedStart2, false, frameMax2), 1);
                                 }
                             }
@@ -1204,22 +1202,15 @@ namespace Enf.OcsFFT.App.Views
                             }
                             if (got3 > 0)
                             {
-                                System.Collections.Generic.List<double[]> rows3 = streamer3.Feed(buffer3, 0, got3, budgetLeft3);
+                                double frameMax3;
+                                System.Collections.Generic.List<double[]> rows3 = FeedStreamerPooled(
+                                    streamer3, buffer3, got3, budgetLeft3, 2, out frameMax3);
                                 cursor3 += got3;
                                 budgetLeft3 -= rows3.Count;
                                 if (budgetLeft3 < 0) budgetLeft3 = 0;
-                                if (rows3 != null && rows3.Count > 0)
+                                if (rows3.Count > 0)
                                 {
                                     long feedStart3 = streamer3.FramesEmitted - rows3.Count;
-                                    double frameMax3 = double.NegativeInfinity;
-                                    for (int i = 0; i < rows3.Count; i++)
-                                    {
-                                        double[] row = rows3[i];
-                                        for (int k = 0; k < row.Length; k++)
-                                        {
-                                            if (row[k] > frameMax3) frameMax3 = row[k];
-                                        }
-                                    }
                                     DeliverLiveBatch(session, new LiveRowBatch(rows3, feedStart3, false, frameMax3), 2);
                                 }
                             }
@@ -1308,22 +1299,15 @@ namespace Enf.OcsFFT.App.Views
                 }
                 if (r.Copied > 0)
                 {
-                    System.Collections.Generic.List<double[]> rows = streamer.Feed(buffer, 0, r.Copied, budgetLeft);
+                    double frameMax;
+                    System.Collections.Generic.List<double[]> rows = FeedStreamerPooled(
+                        streamer, buffer, r.Copied, budgetLeft, chartIdx, out frameMax);
                     cursor += r.Copied;
                     budgetLeft -= rows.Count;
                     if (budgetLeft < 0) budgetLeft = 0;
-                    if (rows != null && rows.Count > 0)
+                    if (rows.Count > 0)
                     {
                         long feedStart = streamer.FramesEmitted - rows.Count;
-                        double frameMax = double.NegativeInfinity;
-                        for (int i = 0; i < rows.Count; i++)
-                        {
-                            double[] row = rows[i];
-                            for (int k = 0; k < row.Length; k++)
-                            {
-                                if (row[k] > frameMax) frameMax = row[k];
-                            }
-                        }
                         DeliverLiveBatch(session, new LiveRowBatch(rows, feedStart, false, frameMax), chartIdx);
                     }
                 }
@@ -1365,9 +1349,99 @@ namespace Enf.OcsFFT.App.Views
         {
             Dispatcher.BeginInvoke(new Action(delegate
             {
-                if (session != _liveSession || !_liveRunning) return;
+                if (session != _liveSession || !_liveRunning)
+                {
+                    ReturnLiveRows(channelIdx, batch.Rows);
+                    return;
+                }
                 AppendLiveRows(batch, channelIdx);
             }));
+        }
+
+        private void ConfigureLiveRowPools(int bins)
+        {
+            for (int ch = 0; ch < _liveRowPools.Length; ch++)
+            {
+                int prev = System.Threading.Volatile.Read(ref _livePoolBins[ch]);
+                if (prev != bins)
+                {
+                    System.Threading.Volatile.Write(ref _livePoolBins[ch], bins);
+                    double[] discarded;
+                    while (_liveRowPools[ch].TryDequeue(out discarded)) { }
+                    _liveWorkRows[ch] = new double[bins];
+                }
+                else if (_liveWorkRows[ch] == null || _liveWorkRows[ch].Length != bins)
+                {
+                    _liveWorkRows[ch] = new double[bins];
+                }
+            }
+        }
+
+        private double[] RentLiveRow(int chartIdx, int bins)
+        {
+            if (chartIdx >= 0 && chartIdx < _liveRowPools.Length
+                && System.Threading.Volatile.Read(ref _livePoolBins[chartIdx]) == bins)
+            {
+                double[] pooled;
+                while (_liveRowPools[chartIdx].TryDequeue(out pooled))
+                {
+                    if (pooled != null && pooled.Length == bins)
+                    {
+                        System.Threading.Interlocked.Increment(ref _liveRowPoolHits);
+                        return pooled;
+                    }
+                }
+            }
+            System.Threading.Interlocked.Increment(ref _liveRowPoolAllocs);
+            return new double[bins];
+        }
+
+        private void ReturnLiveRow(int chartIdx, double[] row)
+        {
+            if (row == null || chartIdx < 0 || chartIdx >= _liveRowPools.Length) return;
+            int bins = System.Threading.Volatile.Read(ref _livePoolBins[chartIdx]);
+            if (bins <= 0 || row.Length != bins) return;
+            int maxPool = Math.Max(_liveCapacity + 128, 512);
+            if (_liveRowPools[chartIdx].Count < maxPool)
+            {
+                _liveRowPools[chartIdx].Enqueue(row);
+            }
+        }
+
+        private void ReturnLiveRows(int chartIdx, System.Collections.Generic.List<double[]> rows)
+        {
+            if (rows == null || rows.Count == 0) return;
+            for (int i = 0; i < rows.Count; i++)
+            {
+                ReturnLiveRow(chartIdx, rows[i]);
+            }
+        }
+
+        private System.Collections.Generic.List<double[]> FeedStreamerPooled(
+            StftStreamer streamer, double[] samples, int count, int budgetLeft, int chartIdx, out double frameMax)
+        {
+            int bins = streamer.Bins;
+            double[] workRow = (chartIdx >= 0 && chartIdx < _liveWorkRows.Length) ? _liveWorkRows[chartIdx] : null;
+            if (workRow == null || workRow.Length != bins)
+            {
+                workRow = new double[bins];
+                if (chartIdx >= 0 && chartIdx < _liveWorkRows.Length) _liveWorkRows[chartIdx] = workRow;
+            }
+            var rows = new System.Collections.Generic.List<double[]>(Math.Min(Math.Max(16, budgetLeft), 256));
+            double maxDb = double.NegativeInfinity;
+            streamer.FeedFrames(samples, 0, count, budgetLeft, workRow, delegate(double[] row, long frameIdx)
+            {
+                double[] dest = RentLiveRow(chartIdx, bins);
+                Buffer.BlockCopy(row, 0, dest, 0, bins * sizeof(double));
+                for (int k = 0; k < bins; k++)
+                {
+                    double v = dest[k];
+                    if (v > maxDb) maxDb = v;
+                }
+                rows.Add(dest);
+            });
+            frameMax = maxDb;
+            return rows;
         }
 
         /// <summary>E-2: one delivery unit — the rows, the GLOBAL frame
@@ -1524,7 +1598,11 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (channelIdx == 1 && (_liveDual || _liveTriple) && _liveStreamer2 != null && SpectrogramChart2 != null)
                 {
-                    if (batch.ClearFirst) _liveRows2.Clear();
+                    if (batch.ClearFirst)
+                    {
+                        ReturnLiveRows(1, _liveRows2);
+                        _liveRows2.Clear();
+                    }
                     if (_liveRows2.Count == 0) _liveFirstFrame2 = batch.StartFrame;
                     else
                     {
@@ -1535,6 +1613,7 @@ namespace Enf.OcsFFT.App.Views
                     int hop2 = _liveStreamer2.Hop;
                     while (_liveRows2.Count > _liveCapacity)
                     {
+                        ReturnLiveRow(1, _liveRows2[0]);
                         _liveRows2.RemoveAt(0);
                         _liveFirstFrame2++;
                     }
@@ -1558,7 +1637,11 @@ namespace Enf.OcsFFT.App.Views
                 }
                 if (channelIdx == 2 && _liveTriple && _liveStreamer3 != null && SpectrogramChart3 != null)
                 {
-                    if (batch.ClearFirst) _liveRows3.Clear();
+                    if (batch.ClearFirst)
+                    {
+                        ReturnLiveRows(2, _liveRows3);
+                        _liveRows3.Clear();
+                    }
                     if (_liveRows3.Count == 0) _liveFirstFrame3 = batch.StartFrame;
                     else
                     {
@@ -1569,6 +1652,7 @@ namespace Enf.OcsFFT.App.Views
                     int hop3 = _liveStreamer3.Hop;
                     while (_liveRows3.Count > _liveCapacity)
                     {
+                        ReturnLiveRow(2, _liveRows3[0]);
                         _liveRows3.RemoveAt(0);
                         _liveFirstFrame3++;
                     }
@@ -1588,6 +1672,7 @@ namespace Enf.OcsFFT.App.Views
 
                 if (batch.ClearFirst)
                 {
+                    ReturnLiveRows(0, _liveRows);
                     _liveRows.Clear();
                 }
                 if (_liveRows.Count == 0)
@@ -1606,6 +1691,7 @@ namespace Enf.OcsFFT.App.Views
                 int hop = _liveStreamer.Hop;
                 while (_liveRows.Count > _liveCapacity)
                 {
+                    ReturnLiveRow(0, _liveRows[0]);
                     _liveRows.RemoveAt(0);
                     _liveFirstFrame++;
                 }
@@ -1660,6 +1746,9 @@ namespace Enf.OcsFFT.App.Views
             SizeCombo.IsEnabled = true;
             HopCombo.IsEnabled = true;
             FloorBox.IsEnabled = true;
+            long poolHits = System.Threading.Interlocked.Read(ref _liveRowPoolHits);
+            long poolAllocs = System.Threading.Interlocked.Read(ref _liveRowPoolAllocs);
+            long poolTotal = poolHits + poolAllocs;
             HintText.Text = "Live stopped — the last " + _liveRows.Count.ToString("N0", CultureInfo.InvariantCulture)
                 + " frames stay on screen (Analyze returns to the static view"
                 + (_liveRows.Count > 0 ? "; export is unavailable while live frames remain on screen" : "")
@@ -1678,9 +1767,13 @@ namespace Enf.OcsFFT.App.Views
                       + " rows allocated for the UI — "
                       + (_liveStreamer.RowsAllocated * (_liveStreamer.Bins * 8L) / (1024.0 * 1024.0)).ToString("F1", CultureInfo.InvariantCulture)
                       + " MB; the rows are the crossing data)"
+                    : poolTotal > 0
+                    ? " (F-10 pool: " + poolHits.ToString("N0", CultureInfo.InvariantCulture)
+                      + " pooled reuses, " + poolAllocs.ToString("N0", CultureInfo.InvariantCulture)
+                      + " warm-up allocs)"
                     : "")
                 + ".";
-            if (_liveStreamer != null && _liveStreamer.RowsAllocated > 0)
+            if (_liveStreamer != null && (_liveStreamer.RowsAllocated > 0 || poolTotal > 0))
             {
                 // F-10 (the audit's measure-first step): the allocation
                 // census, named in the log — the frames, the crossing rows
@@ -1690,9 +1783,11 @@ namespace Enf.OcsFFT.App.Views
                     + _liveSession.ToString(CultureInfo.InvariantCulture) + "): "
                     + _liveStreamer.FramesEmitted.ToString("N0", CultureInfo.InvariantCulture)
                     + " frames, " + _liveStreamer.RowsAllocated.ToString("N0", CultureInfo.InvariantCulture)
-                    + " rows allocated for the UI ("
+                    + " streamer-rows allocated for the UI ("
                     + (_liveStreamer.RowsAllocated * (_liveStreamer.Bins * 8L) / (1024.0 * 1024.0)).ToString("F1", CultureInfo.InvariantCulture)
-                    + " MB) — the rows cross threads; F-10's sink law (FeedFrames) serves synchronous consumers at zero.");
+                    + " MB), row-pool hits=" + poolHits.ToString("N0", CultureInfo.InvariantCulture)
+                    + " warmUpAllocs=" + poolAllocs.ToString("N0", CultureInfo.InvariantCulture)
+                    + " — F-10 sink + pooled transfer rows.");
             }
         }
 

@@ -1934,6 +1934,9 @@ namespace Enf.OcsFFT.App.Controls
                 if ((covered & bit) != 0) return false;
                 double vdiv = voltsPerDivision[p], position = verticalPosition[p];
                 if (!(vdiv > 0.0) || double.IsInfinity(vdiv) || double.IsNaN(position) || double.IsInfinity(position)) return false;
+                double lineSkewCheck = (points && frame.LineSkews != null && p < frame.LineSkews.Length)
+                    ? frame.LineSkews[p] : 0.0;
+                if (double.IsNaN(lineSkewCheck) || double.IsInfinity(lineSkewCheck)) return false;
                 for (int i = 0; i < frame.Count; i++)
                 {
                     double low = points ? frame.Values[p][i] : frame.BucketMin[p][i];
@@ -1966,6 +1969,8 @@ namespace Enf.OcsFFT.App.Controls
                 }
                 int filled = 0;
                 double vdiv = voltsPerDivision[p], position = verticalPosition[p];
+                double lineSkew = (points && frame.LineSkews != null && p < frame.LineSkews.Length)
+                    ? frame.LineSkews[p] : 0.0;
                 for (int i = 0; i < frame.Count; i++)
                 {
                     if (points)
@@ -1974,7 +1979,7 @@ namespace Enf.OcsFFT.App.Controls
                         bool valid = !double.IsNaN(rawY) && !double.IsInfinity(rawY);
                         double y = valid ? (rawY - position) / vdiv : 0.0;
                         valid = valid && !double.IsNaN(y) && !double.IsInfinity(y);
-                        lr.BucketX[i] = frame.Times[i];
+                        lr.BucketX[i] = frame.Times[i] + lineSkew;
                         lr.BucketMin[i] = lr.BucketMax[i] = y;
                         lr.BucketHas[i] = valid;
                         lr.BucketGap[i] = !valid;

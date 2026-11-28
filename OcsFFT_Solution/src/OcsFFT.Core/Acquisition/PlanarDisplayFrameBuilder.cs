@@ -28,6 +28,7 @@ namespace Enf.OcsFFT.Core.Acquisition
         private readonly double[][] _ovX, _ovMin, _ovMax;
         private readonly bool[][] _ovHas, _ovGap;
         private readonly int[] _ovFilled;
+        private readonly double[] _lineSkews;
 
         // Arrays are borrowed until the next Build call; one owner/thread.
         public PlanarAcquisitionStore Store { get { return _store; } }
@@ -47,6 +48,7 @@ namespace Enf.OcsFFT.Core.Acquisition
         public int LastAttemptCount { get; private set; }
         public double[] Times { get { return _times; } }
         public double[][] Values { get { return _values; } }
+        public double[] LineSkews { get { return _lineSkews; } }
         public double[][] BucketX { get { return _x; } }
         public double[][] BucketMin { get { return _min; } }
         public double[][] BucketMax { get { return _max; } }
@@ -76,6 +78,7 @@ namespace Enf.OcsFFT.Core.Acquisition
             _has = new bool[n][]; _gap = new bool[n][]; _filled = new int[n];
             _ovX = new double[n][]; _ovMin = new double[n][]; _ovMax = new double[n][];
             _ovHas = new bool[n][]; _ovGap = new bool[n][]; _ovFilled = new int[n];
+            _lineSkews = new double[n];
             for (int ch = 0; ch < n; ch++)
             {
                 _values[ch] = new double[maxPoints];
@@ -94,7 +97,8 @@ namespace Enf.OcsFFT.Core.Acquisition
         }
 
         /// <summary>
-        /// Build [leftSeconds,rightSeconds), with no per-channel skew or
+        /// Build [leftSeconds,rightSeconds), with optional per-channel skew /
+        /// horizontal position offsets (<paramref name="lineSkews"/>) and no
         /// stateful conditioning. With no displayMaps, results use hardware
         /// calibration only; with displayMaps (one valid ChannelLinearMap per
         /// store channel, typically the hardware calibration composed with the
@@ -104,7 +108,7 @@ namespace Enf.OcsFFT.Core.Acquisition
         /// retention eviction before refusing.
         /// </summary>
         public bool TryBuild(double leftSeconds, double rightSeconds,
-            ChannelLinearMap[] displayMaps = null)
+            ChannelLinearMap[] displayMaps = null, double[] lineSkews = null)
         {
             Mode = FrameMode.Empty; Count = 0; Snapshot = default(PlanarStoreSnapshot);
             FirstIndex = EndIndexExclusive = 0;
@@ -120,6 +124,33 @@ namespace Enf.OcsFFT.Core.Acquisition
                 for (int ch = 0; ch < _store.ChannelCount; ch++)
                     if (!displayMaps[ch].IsValid) return false;
             }
+            double minSkew = 0.0, maxSkew = 0.0;
+            bool hasNonZeroSkew = false;
+            if (lineSkews != null)
+            {
+                if (lineSkews.Length < _store.ChannelCount) return false;
+                minSkew = double.PositiveInfinity;
+                maxSkew = double.NegativeInfinity;
+                for (int ch = 0; ch < _store.ChannelCount; ch++)
+                {
+                    double s = lineSkews[ch];
+                    if (double.IsNaN(s) || double.IsInfinity(s)) return false;
+                    _lineSkews[ch] = s;
+                    if (s < minSkew) minSkew = s;
+                    if (s > maxSkew) maxSkew = s;
+                    if (s != 0.0) hasNonZeroSkew = true;
+                }
+            }
+            else
+            {
+                Array.Clear(_lineSkews, 0, _lineSkews.Length);
+            }
+            double rawLeftSeconds = hasNonZeroSkew ? leftSeconds - maxSkew : leftSeconds;
+            double rawRightSeconds = hasNonZeroSkew ? rightSeconds - minSkew : rightSeconds;
+            if (double.IsNaN(rawLeftSeconds) || double.IsInfinity(rawLeftSeconds)
+                || double.IsNaN(rawRightSeconds) || double.IsInfinity(rawRightSeconds)
+                || !(rawRightSeconds > rawLeftSeconds))
+                return false;
             for (int attempt = 0; attempt < MaxSnapshotRetries; attempt++)
             {
                 LastAttemptCount = attempt + 1;
@@ -142,8 +173,8 @@ namespace Enf.OcsFFT.Core.Acquisition
                 if (double.IsNaN(storeFirstSec) || double.IsInfinity(storeFirstSec)
                     || double.IsNaN(storeLastSec) || double.IsInfinity(storeLastSec)) return false;
                 long first, after;
-                if (!snapshot.TimeAxis.TryGetIndexAtOrAfterSeconds(leftSeconds, out first)
-                    || !snapshot.TimeAxis.TryGetIndexAtOrAfterSeconds(rightSeconds, out after)) return false;
+                if (!snapshot.TimeAxis.TryGetIndexAtOrAfterSeconds(rawLeftSeconds, out first)
+                    || !snapshot.TimeAxis.TryGetIndexAtOrAfterSeconds(rawRightSeconds, out after)) return false;
                 bool beforeRetained = first < snapshot.FirstValidG;
                 bool afterPublished = after > snapshot.PublishedG;
                 first = Math.Max(first, snapshot.FirstValidG);
@@ -173,7 +204,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                 if (!(bucketWidth > 0.0) || !(leftSeconds + bucketWidth > leftSeconds)
                     || !(rightSeconds - bucketWidth < rightSeconds)) return false;
                 if (!_store.TryFoldSynchronizedDisplayBuckets(snapshot, first, after - 1,
-                    leftSeconds, rightSeconds - leftSeconds, foldMaps, null,
+                    leftSeconds, rightSeconds - leftSeconds, foldMaps, hasNonZeroSkew ? _lineSkews : null,
                     _maxBuckets, _x, _min, _max, _has, _gap, _filled))
                     continue;
                 Snapshot = snapshot; FirstIndex = first; EndIndexExclusive = after;

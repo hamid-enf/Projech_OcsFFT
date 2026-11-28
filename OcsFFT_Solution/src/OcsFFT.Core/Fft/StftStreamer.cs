@@ -399,6 +399,42 @@ namespace Enf.OcsFFT.Core.Fft
             return (int)(FramesEmitted - before);
         }
 
+        /// <summary>Budget-bounded zero-allocation frame-sink feed (R92 + F-10):
+        /// fast-forwards excess frames above maxFrames on the exact global grid,
+        /// then emits remaining frames through the caller's reusable rowBuffer.</summary>
+        public int FeedFrames(double[] samples, int offset, int count, int maxFrames,
+                              double[] rowBuffer, Action<double[], long> frameSink)
+        {
+            if (samples == null) throw new ArgumentNullException("samples");
+            if (offset < 0 || count < 0 || offset + count > samples.Length)
+            {
+                throw new ArgumentOutOfRangeException("count");
+            }
+            if (rowBuffer == null) throw new ArgumentNullException("rowBuffer");
+            if (frameSink == null) throw new ArgumentNullException("frameSink");
+            if (rowBuffer.Length != Bins)
+            {
+                throw new ArgumentException("The row buffer must hold exactly N/2+1 bins ("
+                    + Bins + "), got " + rowBuffer.Length + ".");
+            }
+            if (maxFrames < 0)
+            {
+                throw new ArgumentException("The frame budget cannot be negative (S16-04), got " + maxFrames + ".");
+            }
+            long discardPending = _gridSkipUntil - SamplesConsumed;
+            if (discardPending < 0) discardPending = 0;
+            long effectiveIncoming = count - Math.Min(count, discardPending);
+            long totalStaged = _bufCount + effectiveIncoming;
+            long producible = totalStaged >= _n ? (totalStaged - _n) / _hop + 1 : 0;
+            if (producible > maxFrames)
+            {
+                FastForwardCore(producible - maxFrames);
+            }
+            long before = FramesEmitted;
+            FeedCore(samples, offset, count, null, rowBuffer, frameSink);
+            return (int)(FramesEmitted - before);
+        }
+
         /// <summary>F-10: the ONE frame loop both laws ride (bit-identical
         /// by construction — there is no second copy of the numerics).
         /// rows != null = the LIST law (a fresh row per frame, counted by

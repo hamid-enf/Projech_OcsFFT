@@ -477,6 +477,24 @@ M6 سه جزء دارد: (الف) deep record خام int8/16؛ (ب) GapLedger س
 
 ### ت) گام‌های بعدی باقی‌مانده در نقشهٔ راه
 - اجرای بیلد، خودآزمون‌های `OcsFFT.Core.Tests` + `Platform & system` و بنچ سخت‌افزاری ویندوز برای راستی‌آزمایی Option A + Option B (بررسی کاهش فریز و مصرف حافظه در شروع ران و ماندن `pull=0` / `duty=0.00` هنگام اجرای هم‌زمان `FFT + STFT`).
-- پس از تایید سخت‌افزاری Option A + B: تکمیل باقی‌ماندهٔ `M6` (نمایش per-level completeness در UI) و بررسی فریزهای باقی‌ماندهٔ شروع اجرا (`BoardSession` / `ChartSinkSlow`) و تست استقامت بلندمدت `M5`.
+- پس از تایید سخت‌افزاری ‏Option A + B: تکمیل باقی‌ماندهٔ ‏`M6` (نمایش ‏per-level completeness در ‏UI) و بررسی فریزهای باقی‌ماندهٔ شروع اجرا (‏`BoardSession` / ‏`ChartSinkSlow`) و تست استقامت بلندمدت ‏`M5`.
+
+---
+
+## ۲۶) بستن کامل ۵ گام نرم‌افزاری مهاجرت ‏Planar (‏`F-10 STFT`، ‏`M6`، ‏`DirectPlanar XPos+Skew`، خواب ‏`M2` در ‏`Hold/Ref A` و ‏`MeasurementSuite`)
+
+1. **‏`F-10` در ‏STFT زنده بدون تخصیص مجدد ردیف‌ها (‏`StftStreamer.cs` و ‏`SpectrogramWindow.xaml.cs`):**
+   - افزوده شدن سربارگذاری بودجه‌دار ‏`FeedFrames(samples, offset, count, maxFrames, rowBuffer, frameSink)` در ‏`StftStreamer` که پیش از ‏`FastForwardCore` محدودهٔ ورودی را اعتبارسنجی کرده و مستقیم به ‏`FeedCore` هدایت می‌شود (با حفظ کامل قراردادهای ‏`check_f10_stft_feed_allocation` و ‏`check_gpt_f07_stft_grid` و صفر تخصیص داخل استریمر).
+   - استفاده از صف بازگشت‌پذیر ‏`ConcurrentQueue<double[]>` در ‏`SpectrogramWindow` برای بازیافت ردیف‌های بیرون‌رانده‌شده از رینگ ‏`_liveRows` و نشست‌های باطل‌شده، به‌همراه گزارش آمار ‏`poolHits` و ‏`warmUpAllocs` در ‏`StopLive()`.
+2. **حسابرسی کامل هرم ۱۰-سطحی ‏`M6` و ‏`GapLedger` (‏`SimdEnvelopePyramid.cs`، ‏`PlanarAcquisitionStore.cs` و ‏`OscilloscopeWindow.xaml.cs`):**
+   - افزوده شدن ‏`LevelCapacity` و ‏`LevelShift` روی ‏`SimdEnvelopePyramid` و متد ‏`AuditPyramidCompleteness(maxChecksPerLevel)` روی ‏`PlanarAcquisitionStore` برای بررسی وجود سطل‌های هم‌تراز در ‏`L0..L9` و انطباق پرچم ‏`HasGap` با ‏`GapLedger`.
+   - کش‌کردن بررسی محدود ‏`256` سطل در هر سطح با آهنگ ۱ هرتز در ‏`OnStatusTick` و نمایش وضعیت در ‏`RunStateSegment()`، به‌علاوهٔ حسابرسی جامع (‏`maxChecksPerLevel = 0`) پس از پایان مصرف‌کننده در ‏`TeardownDevice` داخل لاگ ‏`Planar session retired:`.
+3. **پشتیبانی ‏`DirectPlanar` از جابه‌جایی افقی و کالیبراسیون زمانی هر کانال (‏`PlanarDisplayFrameBuilder.cs`، ‏`NativeScopeChart.cs` و ‏`OscilloscopeWindow.xaml.cs`):**
+   - انتقال ‏`lineSkews[p] = MaskScreenOffset(ch)` (مجموع ‏`XPosSeconds(ch) + _chanSkew[ch]`) به ‏`PlanarDisplayFrameBuilder.TryBuild` (اجتماع بازهٔ زمانی خام برای نقاط و ارسال مستقیم به ‏`TryFoldSynchronizedDisplayBuckets` در حالت پوش)، ‏`NativeScopeChart.TryApplyDirectPlanarStandaloneFrame` و ‏`TryGetDirectPlanarCursorValue`، بدون برهم‌زدن قانون ‏`B17` روی ‏`xOffset` و ‏`xOffsetXy`.
+4. **بیدارنشدن ‏`M2 StreamPump` در حالت ‏`Hold` و ‏`Ref A` (‏`PlanarAcquisitionStore.cs` و ‏`OscilloscopeWindow.xaml.cs`):**
+   - افزوده شدن ‏`TryCopyLatestContinuousCalibrated` با کنترل یکپارچگی ‏`GapLedger` و بخش‌های ‏`TimeAxis`؛ اتصال مستقیم ‏`OnRefACycle`، ‏`DrawRefA`، ‏`LifetimeSamples()` و بازترسیم خروج از ‏`Hold` به ‏`_runPlanarShadow.Store` و حذف مسدودکننده‌های ‏`_refA != null` و ‏`_displayHold` از ‏`ShouldPausePlanarCompatibilityBridgeUi` و ‏`canStartPaused`.
+5. **خوانش مستقیم ‏`MeasurementSuiteWindow` از ‏`PlanarFftTap` (‏`PlanarFftTap.cs`، ‏`ScopeTapHub.cs` و ‏`MeasurementSuiteWindow.xaml.cs`):**
+   - افزوده شدن ‏`TrySnapshotAtEnd` و ‏`TrySnapshotPlanarFftAtEnd` برای هم‌زمانی دقیق مرز ‏`endG` میان کانال مرجع و اصلی؛ جابه‌جایی اشتراک پنجره به ‏`ScopeTapHub.SubscribeFftSnapshot()` با حفظ بازگشت خودکار به حلقهٔ سازگاری در حالت‌های ‏Triggered، ‏Math، ‏Decimate و غیر‏RAW.
+6. **خودآزمون‌های جدید:** افزوده شدن ۳ آزمون ‏Core در ‏`NextGenAnalogEngineTests` (‏`CheckStftBudgetedFeedFramesZeroAllocParity`، ‏`CheckM6PyramidCompletenessAndContinuousTailCopy` و ‏`CheckPlanarDisplayFrameBuilderSkewAndExactEndFftTap`) و ۲ آزمون ‏STA در ‏`NativeChartingTests` (‏`DirectPlanarLineSkewAndXPosRendering` و ‏`ScopeTapHubFftSnapshotMeasurementSuiteParity`)؛ در انتظار بیلد و راستی‌آزمایی سخت‌افزاری روی ویندوز.
 
 

@@ -199,6 +199,18 @@ namespace Enf.OcsFFT.Core.Acquisition
             get { return Avx2.IsSupported || Sse2.IsSupported; }
         }
 
+        public int LevelCapacity(int level)
+        {
+            if (level < 0 || level >= LevelCount) throw new ArgumentOutOfRangeException("level");
+            return _masks[level] + 1;
+        }
+
+        public int LevelShift(int level)
+        {
+            if (level < 0 || level >= LevelCount) throw new ArgumentOutOfRangeException("level");
+            return _shifts[level];
+        }
+
         public void Reset()
         {
             for (int lv = 0; lv < LevelCount; lv++)

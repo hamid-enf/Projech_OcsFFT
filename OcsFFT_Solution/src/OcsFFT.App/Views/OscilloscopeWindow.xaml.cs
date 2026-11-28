@@ -354,12 +354,16 @@ namespace Enf.OcsFFT.App.Views
         private int _planarDirectLastVisibleMask;
         private long[] _planarDirectSettings;
         private int[] _planarDirectLines;
-        private double[] _planarDirectVdiv, _planarDirectPosition;
+        private double[] _planarDirectVdiv, _planarDirectPosition, _planarDirectSkews;
         private Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder _planarDirectBuilder;
         private Enf.OcsFFT.Core.Acquisition.ChannelLinearMap[] _planarDirectComposedMaps;
         private string _planarDirectBlockReason;
         private const string PlanarDirectWarmingReason = "planar store warming";
         private long _planarDirectBlockLogTicks;
+        // M6: periodic + teardown pyramid completeness audit state
+        private Enf.OcsFFT.Core.Acquisition.PyramidCompletenessReport _planarM6AuditLatest;
+        private long _planarM6AuditTicks;
+        private bool _planarM6AnomalyLogged;
         // M5 standalone X-Y reusable scratch & direct frame tracking
         private double[] _planarDirectXyX;
         private double[] _planarDirectXyY;
@@ -4063,6 +4067,11 @@ namespace Enf.OcsFFT.App.Views
                 // grid — an epoch split one way, a backward drop the
                 // other (the calibration knob could LOSE data).
                 ScopeChart.SetLineSkew(ch, _chanSkew[ch]);
+                if (_running && oldSkew != _chanSkew[ch])
+                {
+                    _planarDirectSettings = null;
+                    _planarDirectDirtyAfterRearm = true;
+                }
                 if (!_displayHold && _triggerMode && DisplayMode == 0 && MaskCheck != null && MaskCheck.IsChecked == true)
                     DrawMask(true); // placement redraw; not a new verdict
                 if (oldSkew != _chanSkew[ch] && SearchStatusText != null
@@ -4329,7 +4338,9 @@ namespace Enf.OcsFFT.App.Views
                 }
                 else
                 {
-                    int n = Math.Min(_deepBuffer[ch].Count, Math.Max(16, _displayWindowSamples));
+                    int avail = Math.Max(_deepBuffer[ch] != null ? _deepBuffer[ch].Count : 0,
+                        TryGetPlanarAvailableSampleCount(ch));
+                    int n = Math.Min(avail, Math.Max(16, _displayWindowSamples));
                     if (n < 2)
                     {
                         _refAState = 0;
@@ -4341,7 +4352,7 @@ namespace Enf.OcsFFT.App.Views
                         return;
                     }
                     _refA = new double[n];
-                    if (!TryCopyContinuousDeepTail(ch, _refA))
+                    if (!TryCopyContinuousPlanarTail(ch, _refA) && !TryCopyContinuousDeepTail(ch, _refA))
                     {
                         _refA = null;
                         _refAState = 0;
@@ -5286,7 +5297,10 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             _refAExpired = false;
-            if (!liveFromWindow && (_deepBuffer == null || _deepBuffer[ch].Count < _refA.Length))
+            int availRolling = Math.Max(
+                _deepBuffer != null && ch < _deepBuffer.Length && _deepBuffer[ch] != null ? _deepBuffer[ch].Count : 0,
+                TryGetPlanarAvailableSampleCount(ch));
+            if (!liveFromWindow && availRolling < _refA.Length)
             {
                 ScopeChart.ClearLine(6);
                 if (DisplayHint != null) DisplayHint.Text = "Ref A difference unavailable — the current rolling tail is shorter than the reference.";
@@ -5301,7 +5315,7 @@ namespace Enf.OcsFFT.App.Views
             if (liveFromWindow) Array.Copy(_deepWindow[ch], 0, _refALiveScratch, 0, n);
             else
             {
-                if (!TryCopyContinuousDeepTail(ch, _refALiveScratch))
+                if (!TryCopyContinuousPlanarTail(ch, _refALiveScratch) && !TryCopyContinuousDeepTail(ch, _refALiveScratch))
                 {
                     ScopeChart.ClearLine(6);
                     if (DisplayHint != null) DisplayHint.Text = "Ref A difference unavailable — the rolling tail contains a known gap or incomplete seam ledger.";
@@ -5313,6 +5327,40 @@ namespace Enf.OcsFFT.App.Views
                 _refADiffScratch[i] = _refALiveScratch[i] - _refA[i];
             }
             DrawRefAValues(_refADiffScratch, true);
+        }
+
+        private int TryGetPlanarAvailableSampleCount(int ch)
+        {
+            var session = _runPlanarShadow;
+            if (!_runPlanarLive || _triggerMode || session == null
+                || _acquireMode != AcquireMode.Sample
+                || _runXferFamily != Enf.OcsFFT.Core.Signals.WireFamily.Raw
+                || HasDeviceIndexIntegrityAnomaly()
+                || _chanCfg == null || ch < 0 || ch >= _chanCfg.Length || _chanCfg[ch] == null)
+                return 0;
+            int plane = session.GetPlaneForScopeChannel(ch);
+            if (plane < 0) return 0;
+            var snap = session.Store.CaptureSnapshot();
+            if (!snap.IsSeeded || snap.PublishedG <= snap.FirstValidG) return 0;
+            long avail = snap.PublishedG - snap.FirstValidG;
+            return avail > int.MaxValue ? int.MaxValue : (int)avail;
+        }
+
+        private bool TryCopyContinuousPlanarTail(int ch, double[] dst)
+        {
+            var session = _runPlanarShadow;
+            if (dst == null || dst.Length < 2
+                || !_runPlanarLive || _triggerMode || session == null
+                || _acquireMode != AcquireMode.Sample
+                || _runXferFamily != Enf.OcsFFT.Core.Signals.WireFamily.Raw
+                || HasDeviceIndexIntegrityAnomaly()
+                || _chanCfg == null || ch < 0 || ch >= _chanCfg.Length || _chanCfg[ch] == null)
+                return false;
+            int plane = session.GetPlaneForScopeChannel(ch);
+            if (plane < 0) return false;
+            var map = session.UpdateConditioningMap(plane, _chanCfg[ch]);
+            if (!map.IsValid) return false;
+            return session.Store.TryCopyLatestContinuousCalibrated(plane, map, dst, dst.Length);
         }
 
         // Ref A data are physical channel units, whereas the main chart's
@@ -5341,7 +5389,9 @@ namespace Enf.OcsFFT.App.Views
                     if (DisplayHint != null) DisplayHint.Text = "Ref A unavailable — no rolling time anchor is visible.";
                     return;
                 }
-                first = latest - (values.Length - 1) / rate;
+                double directShift = (_planarDirectActive && ScopeChart.IsDirectPlanarLine(ch))
+                    ? MaskScreenOffset(ch) : 0.0;
+                first = latest - (values.Length - 1) / rate + directShift;
             }
             double scale = VdivOf(ch), offset = difference ? 0 : PositionOf(ch);
             if (!(scale > 0) || double.IsInfinity(scale))
@@ -11683,7 +11733,7 @@ namespace Enf.OcsFFT.App.Views
                                         && !(directEnv != null && string.Equals(directEnv, "0", StringComparison.Ordinal));
                                     long[] directSettings = null;
                                     int[] directLines = null;
-                                    double[] directVdiv = null, directPosition = null;
+                                    double[] directVdiv = null, directPosition = null, directSkews = null;
                                     if (directRequested && _runXferFamily == Enf.OcsFFT.Core.Signals.WireFamily.Raw
                                         && _decimFactor == 1 && _acquireMode == AcquireMode.Sample)
                                     {
@@ -11691,6 +11741,7 @@ namespace Enf.OcsFFT.App.Views
                                         directSettings = new long[directLines.Length];
                                         directVdiv = new double[directLines.Length];
                                         directPosition = new double[directLines.Length];
+                                        directSkews = new double[directLines.Length];
                                         for (int p = 0; p < directLines.Length; p++)
                                         {
                                             int c = directLines[p];
@@ -11699,8 +11750,10 @@ namespace Enf.OcsFFT.App.Views
                                             { directSettings = null; break; }
                                             directVdiv[p] = VdivOf(c);
                                             directPosition[p] = PositionOf(c);
+                                            directSkews[p] = MaskScreenOffset(c);
                                             if (!(directVdiv[p] > 0) || double.IsInfinity(directVdiv[p])
-                                                || double.IsNaN(directPosition[p]) || double.IsInfinity(directPosition[p]))
+                                                || double.IsNaN(directPosition[p]) || double.IsInfinity(directPosition[p])
+                                                || double.IsNaN(directSkews[p]) || double.IsInfinity(directSkews[p]))
                                             { directSettings = null; break; }
                                         }
                                     }
@@ -11786,7 +11839,7 @@ namespace Enf.OcsFFT.App.Views
                                         && (!ScopeTapHub.HasFftSnapshotSubscribers || planarFftPlanned)
                                         && (!ScopeTapHub.HasStftStreamSubscribers || planarStftPlanned)
                                         && !_singleRollingPending
-                                        && _refA == null && !_displayHold && !AnyScopeLogWaveActive();
+                                        && !AnyScopeLogWaveActive();
                                     if (drainSlim && startingPlanar != null)
                                     {
                                         // Pause compatibility publication BEFORE board.Start so frame 1
@@ -11817,6 +11870,9 @@ namespace Enf.OcsFFT.App.Views
                                     _slimSyncSkippedSamples = 0;
                                     _slimSyncSkipLogTicks = 0;
                                     _lastSeenPlanarFrames = 0;
+                                    _planarM6AuditLatest = null;
+                                    _planarM6AuditTicks = 0L;
+                                    _planarM6AnomalyLogged = false;
                                     _planarDirectXyX = null;
                                     _planarDirectXyY = null;
                                     _planarDirectXyCount = 0;
@@ -11828,6 +11884,7 @@ namespace Enf.OcsFFT.App.Views
                                     _planarDirectSettings = directSettings;
                                     _planarDirectLines = directLines;
                                     _planarDirectVdiv = directVdiv; _planarDirectPosition = directPosition;
+                                    _planarDirectSkews = directSkews;
                                     _planarDirectBuilder = directBuilder;
                                     _planarDirectComposedMaps = directBuilder != null && directLines != null
                                         ? new Enf.OcsFFT.Core.Acquisition.ChannelLinearMap[directLines.Length]
@@ -11914,8 +11971,9 @@ namespace Enf.OcsFFT.App.Views
                                             _planarDirectDirtyAfterRearm = false;
                                             _planarDirectBlockReason = null;
                                             _planarDirectSettings = null; _planarDirectLines = null; _planarDirectBuilder = null;
-                                            _planarDirectVdiv = null; _planarDirectPosition = null;
+                                            _planarDirectVdiv = null; _planarDirectPosition = null; _planarDirectSkews = null;
                                             _planarDirectComposedMaps = null;
+                                            _planarM6AuditLatest = null; _planarM6AuditTicks = 0L; _planarM6AnomalyLogged = false;
                                             _planarDirectXyX = null; _planarDirectXyY = null; _planarDirectXyCount = 0;
                                         }
                                     }
@@ -12568,8 +12626,9 @@ namespace Enf.OcsFFT.App.Views
             _planarDirectDirtyAfterRearm = false;
             _planarDirectBlockReason = null;
             _planarDirectSettings = null; _planarDirectLines = null; _planarDirectBuilder = null;
-            _planarDirectVdiv = null; _planarDirectPosition = null;
+            _planarDirectVdiv = null; _planarDirectPosition = null; _planarDirectSkews = null;
             _planarDirectComposedMaps = null;
+            _planarM6AuditLatest = null; _planarM6AuditTicks = 0L; _planarM6AnomalyLogged = false;
             _planarDirectXyX = null; _planarDirectXyY = null; _planarDirectXyCount = 0;
             ScopeRawArchive rawArchive = _runRawArchive;
             _runRawArchive = null;   // its subscriber remains until device.Stop completes on teardown worker
@@ -12992,6 +13051,7 @@ namespace Enf.OcsFFT.App.Views
                         {
                             try
                             {
+                                var m6Audit = planarShadow.Store.AuditPyramidCompleteness(0);
                                 Log.Info("Planar session retired: frames="
                                     + planarShadow.IngestedFrames.ToString(CultureInfo.InvariantCulture)
                                     + " samples(all channels)=" + planarShadow.IngestedSamplesTotal.ToString(CultureInfo.InvariantCulture)
@@ -13005,8 +13065,11 @@ namespace Enf.OcsFFT.App.Views
                                     + " sync-skipped-samples/ch=" + _slimSyncSkippedSamples.ToString(CultureInfo.InvariantCulture)
                                     + " missing/ch=" + planarShadow.Store.Gaps.TotalMissingSamples.ToString(CultureInfo.InvariantCulture)
                                     + " index-estimated=" + planarShadow.SampleIndexEstimated.ToString()
+                                    + " M6=" + m6Audit.FormatSummary()
                                     + " STOP=" + deviceStopConfirmed.ToString() + " EOS=" + tailMarkerObserved.ToString()
                                     + "; this is not a physical losslessness or throughput verdict.");
+                                if (m6Audit.Seeded && !m6Audit.IsComplete)
+                                    Log.Warn("M6 pyramid completeness FAILED on teardown: " + m6Audit.FormatSummary());
                                 if (_slimSyncSkipEvents > 0 || planarShadow.CompatibilitySkippedFrames > 0)
                                     Log.Info("M2+M3 skip summary (skip هم‌شمار): compatSkippedBatches="
                                         + planarShadow.CompatibilitySkippedFrames.ToString(CultureInfo.InvariantCulture)
@@ -13723,7 +13786,7 @@ namespace Enf.OcsFFT.App.Views
                 || _runXferFamily != Enf.OcsFFT.Core.Signals.WireFamily.Raw
                 || ScopeTapHub.RequiresCompatibilityFeed || _mathFormula != null
                 || _runDeepRecorder != null || _singleRollingPending
-                || _refA != null || _displayHold || AnyScopeLogWaveActive())
+                || AnyScopeLogWaveActive())
                 return false;
             var session = _runPlanarShadow;
             if (session.RejectedFrames != 0 || session.CompatibilityRejectedFrames != 0
@@ -13743,7 +13806,10 @@ namespace Enf.OcsFFT.App.Views
                 if (ch < 0 || _chanCfg == null || ch >= _chanCfg.Length || _chanCfg[ch] == null
                     || !_chanCfg[ch].IsUnchangedDisplaySettings(settings[p]))
                     return false;
-                if (XPosSeconds(ch) != 0 || _chanSkew == null || ch >= _chanSkew.Length || _chanSkew[ch] != 0)
+                double lineSkew = MaskScreenOffset(ch);
+                if (double.IsNaN(lineSkew) || double.IsInfinity(lineSkew))
+                    return false;
+                if (DisplayMode == 1 && (_chanSkew == null || ch >= _chanSkew.Length || _chanSkew[ch] != 0))
                     return false;
             }
             return true;
@@ -16843,11 +16909,13 @@ namespace Enf.OcsFFT.App.Views
             var lines = _planarDirectLines;
             var builder = _planarDirectBuilder;
             var vdiv = _planarDirectVdiv; var position = _planarDirectPosition;
+            var skews = _planarDirectSkews;
             if (!_planarDirectRequested || !_runPlanarLive || session == null || settings == null
                 || lines == null || builder == null || !object.ReferenceEquals(builder.Store, session.Store)
                 || _runDevice == null || !session.IsForDevice(_runDevice) || lines.Length != session.PlaneCount
-                || settings.Length != lines.Length || vdiv == null || position == null
-                || vdiv.Length != lines.Length || position.Length != lines.Length || _triggerMode || _acquireMode != AcquireMode.Sample
+                || settings.Length != lines.Length || vdiv == null || position == null || skews == null
+                || vdiv.Length != lines.Length || position.Length != lines.Length || skews.Length != lines.Length
+                || _triggerMode || _acquireMode != AcquireMode.Sample
                 || _decimFactor != 1 || _runXferFamily != Enf.OcsFFT.Core.Signals.WireFamily.Raw
                 || _sincFactor > 1 || _mathFormula != null || !(_activeSampleRate > 0)
                 || session.RejectedFrames != 0 || session.CompatibilityRejectedFrames != 0 || session.FaultCount != 0
@@ -16874,7 +16942,11 @@ namespace Enf.OcsFFT.App.Views
                 if ((stage == null || !stage.IsFromDevice(_runDevice))
                     && (tap == null || !tap.IsFromDevice(_runDevice))) return NotePlanarDirectBlock("channel not from this device");
                 if (_chanVisible != null && ch < _chanVisible.Length && !_chanVisible[ch]) continue;
-                if (XPosSeconds(ch) != 0 || _chanSkew == null || ch >= _chanSkew.Length || _chanSkew[ch] != 0) return NotePlanarDirectBlock("X position or skew non-zero");
+                double lineSkew = MaskScreenOffset(ch);
+                if (double.IsNaN(lineSkew) || double.IsInfinity(lineSkew))
+                    return NotePlanarDirectBlock("X position or skew non-finite");
+                if (skews[p] != lineSkew)
+                { _planarDirectSettings = null; return NotePlanarDirectBlock("X position or skew moved"); }
                 visibleMask |= 1 << ch;
             }
             // Do not replace other sources with unrelated planar channels.
@@ -16959,7 +17031,7 @@ namespace Enf.OcsFFT.App.Views
                         right = storeLastSec - effectiveOffset + 0.5 * sampleSec;
                     }
                     left = right - spanWidth;
-                    if (builder.TryBuild(left, right, composed) && builder.Count > 0)
+                    if (builder.TryBuild(left, right, composed, skews) && builder.Count > 0)
                     {
                         built = true;
                         break;
@@ -16972,10 +17044,15 @@ namespace Enf.OcsFFT.App.Views
                 if (snapshot.TimeAxis == null || snapshot.TimeAxis.Count != 1
                     || snapshot.SampleRateHz != _activeSampleRate)
                     return NotePlanarDirectBlock("planar snapshot unusable (axis/rate/range)");
-                // A settings edit during the fold must not be published.
+                // A settings or X-offset edit during the fold must not be published.
                 for (int p = 0; p < lines.Length; p++)
-                    if (!_chanCfg[lines[p]].IsUnchangedDisplaySettings(settings[p]))
+                {
+                    int ch = lines[p];
+                    if (!_chanCfg[ch].IsUnchangedDisplaySettings(settings[p]))
                     { _planarDirectSettings = null; return NotePlanarDirectBlock("front-end changed during fold"); }
+                    if ((visibleMask & (1 << ch)) != 0 && skews[p] != MaskScreenOffset(ch))
+                    { _planarDirectSettings = null; return NotePlanarDirectBlock("X position or skew changed during fold"); }
+                }
                 bool hasOverview = builder.TryBuildOverview(composed);
                 double liveEdgeSec = builder.StorePublishedLastSeconds;
                 double oldestSec = builder.StoreFirstValidSeconds;
@@ -17021,8 +17098,9 @@ namespace Enf.OcsFFT.App.Views
         {
             if (!_planarDirectActive) return false;
             if (!_runPlanarLive || _planarDirectSettings == null || _planarDirectLines == null
-                || _planarDirectVdiv == null || _planarDirectPosition == null
+                || _planarDirectVdiv == null || _planarDirectPosition == null || _planarDirectSkews == null
                 || _planarDirectVdiv.Length != _planarDirectLines.Length || _planarDirectPosition.Length != _planarDirectLines.Length
+                || _planarDirectSkews.Length != _planarDirectLines.Length
                 || _triggerMode || _acquireMode != AcquireMode.Sample || _decimFactor != 1
                 || _sincFactor > 1 || _mathFormula != null || _runPlanarShadow == null
                 || _runPlanarShadow.RejectedFrames != 0 || _runPlanarShadow.CompatibilityRejectedFrames != 0
@@ -17040,8 +17118,10 @@ namespace Enf.OcsFFT.App.Views
                 var tap = _sources[ch] as DeviceStreamSource;
                 if ((stage == null || !stage.IsFromDevice(_runDevice)) && (tap == null || !tap.IsFromDevice(_runDevice))) return true;
                 if (_chanVisible != null && ch < _chanVisible.Length && !_chanVisible[ch]) continue;
-                if (ch >= Enf.OcsFFT.App.Controls.NativeScopeChart.LineCount || XPosSeconds(ch) != 0
-                    || _chanSkew == null || ch >= _chanSkew.Length || _chanSkew[ch] != 0) return true;
+                double lineSkew = MaskScreenOffset(ch);
+                if (ch >= Enf.OcsFFT.App.Controls.NativeScopeChart.LineCount
+                    || double.IsNaN(lineSkew) || double.IsInfinity(lineSkew)
+                    || _planarDirectSkews[p] != lineSkew) return true;
                 visibleMask |= 1 << ch;
             }
             for (int ch = 0; _sources != null && ch < _sources.Length; ch++)
@@ -17072,11 +17152,12 @@ namespace Enf.OcsFFT.App.Views
             var curLines = _planarDirectLines;
             var curVdiv = _planarDirectVdiv;
             var curPosition = _planarDirectPosition;
-            if (curSettings != null && curLines != null && curVdiv != null && curPosition != null
+            var curSkews = _planarDirectSkews;
+            if (curSettings != null && curLines != null && curVdiv != null && curPosition != null && curSkews != null
                 && _planarDirectBuilder != null && object.ReferenceEquals(_planarDirectBuilder.Store, session.Store)
                 && _planarDirectComposedMaps != null && _planarDirectComposedMaps.Length >= planeCount
                 && curLines.Length == planeCount && curSettings.Length == planeCount
-                && curVdiv.Length == planeCount && curPosition.Length == planeCount)
+                && curVdiv.Length == planeCount && curPosition.Length == planeCount && curSkews.Length == planeCount)
             {
                 bool allFresh = true;
                 for (int p = 0; p < planeCount; p++)
@@ -17085,6 +17166,7 @@ namespace Enf.OcsFFT.App.Views
                     if (session.GetScopeChannelForPlane(p) != ch || ch < 0 || ch >= _chanCfg.Length
                         || ch >= _vdiv.Length || ch >= _position.Length || _chanCfg[ch] == null
                         || curVdiv[p] != VdivOf(ch) || curPosition[p] != PositionOf(ch)
+                        || curSkews[p] != MaskScreenOffset(ch)
                         || !_chanCfg[ch].IsUnchangedDisplaySettings(curSettings[p]))
                     { allFresh = false; break; }
                 }
@@ -17095,6 +17177,7 @@ namespace Enf.OcsFFT.App.Views
             var newSettings = new long[planeCount];
             var newVdiv = new double[planeCount];
             var newPosition = new double[planeCount];
+            var newSkews = new double[planeCount];
             int visibleMask = 0;
             for (int p = 0; p < planeCount; p++)
             {
@@ -17112,14 +17195,16 @@ namespace Enf.OcsFFT.App.Views
                     return false;
                 double vd = VdivOf(ch);
                 double pos = PositionOf(ch);
-                if (!(vd > 0) || double.IsInfinity(vd) || double.IsNaN(pos) || double.IsInfinity(pos))
+                double sk = MaskScreenOffset(ch);
+                if (!(vd > 0) || double.IsInfinity(vd) || double.IsNaN(pos) || double.IsInfinity(pos)
+                    || double.IsNaN(sk) || double.IsInfinity(sk))
                     return false;
                 newLines[p] = ch;
                 newVdiv[p] = vd;
                 newPosition[p] = pos;
+                newSkews[p] = sk;
                 if (_chanVisible != null && ch < _chanVisible.Length && !_chanVisible[ch]) continue;
-                if (ch >= Enf.OcsFFT.App.Controls.NativeScopeChart.LineCount
-                    || XPosSeconds(ch) != 0 || _chanSkew == null || ch >= _chanSkew.Length || _chanSkew[ch] != 0)
+                if (ch >= Enf.OcsFFT.App.Controls.NativeScopeChart.LineCount)
                     return false;
                 visibleMask |= 1 << ch;
             }
@@ -17139,6 +17224,7 @@ namespace Enf.OcsFFT.App.Views
             _planarDirectLines = newLines;
             _planarDirectVdiv = newVdiv;
             _planarDirectPosition = newPosition;
+            _planarDirectSkews = newSkews;
             _planarDirectSettings = newSettings;
             _planarDirectBlockReason = null;
             _planarDirectDirtyAfterRearm = true;
@@ -18264,6 +18350,23 @@ namespace Enf.OcsFFT.App.Views
         {
             TickQuickPhase(); // independent of the optional footer/status formatter
             UpdatePlanarRunWarning();
+            var m6Session = _runPlanarShadow;
+            if (_runPlanarLive && m6Session != null)
+            {
+                long nowTicks = System.Diagnostics.Stopwatch.GetTimestamp();
+                if (_planarM6AuditLatest == null
+                    || nowTicks - _planarM6AuditTicks >= System.Diagnostics.Stopwatch.Frequency)
+                {
+                    _planarM6AuditTicks = nowTicks;
+                    var m6 = m6Session.Store.AuditPyramidCompleteness(256);
+                    _planarM6AuditLatest = m6;
+                    if (m6.Seeded && !m6.IsComplete && !_planarM6AnomalyLogged)
+                    {
+                        _planarM6AnomalyLogged = true;
+                        Log.Warn("M6 pyramid completeness anomaly during live run: " + m6.FormatSummary());
+                    }
+                }
+            }
             PaintLosslessStatus();   // R742: the capture readout rides the same 500 ms beat
                                      // (it is a string format, not a sample scan)
             var sampleTimeBoard = Enf.OcsFFT.App.Services.BoardSession.UsableDevice;
@@ -21143,6 +21246,13 @@ namespace Enf.OcsFFT.App.Views
                 suffix += DisplayMode == 1 && _planarDirectXyActive ? "  |  DIRECT PLANAR X-Y (other consumers use compatibility data)"
                     : DisplayMode == 0 && _planarDirectActive ? "  |  DIRECT PLANAR CHART (cursor may use planar; other consumers use compatibility data)"
                     : _planarDirectBlockReason != null ? "  |  DIRECT PLANAR CHART: mirror fallback (" + _planarDirectBlockReason + ")" : "  |  DIRECT PLANAR CHART: mirror fallback";
+            var m6Status = _planarM6AuditLatest;
+            if (_runPlanarLive && m6Status != null && m6Status.Seeded)
+            {
+                suffix += m6Status.IsComplete
+                    ? "  |  M6 pyramid L0..L9 ok"
+                    : "  |  M6 pyramid ANOMALY (" + m6Status.FormatSummary() + ")";
+            }
             if (_displayHold)
             {
                 suffix += "  |  HOLD (display frozen, acquisition running)";
@@ -24967,6 +25077,12 @@ namespace Enf.OcsFFT.App.Views
                     RedrawTriggeredVertical();
                     RefreshOrInvalidateSearchForNewWindow(true);
                 }
+                if (_running && !_triggerMode && DisplayMode == 0 && !IsChartRenderMuted)
+                {
+                    _pullSpanOffsetSeconds = double.NaN;
+                    _planarDirectDirtyAfterRearm = true;
+                    RenderRollingLiveView(false);
+                }
                 ConfigHint.Text = "Hold released — "
                     + (grew > 0
                         ? grew.ToString("N0", CultureInfo.InvariantCulture) + " samples arrived while frozen"
@@ -25009,6 +25125,12 @@ namespace Enf.OcsFFT.App.Views
                     long n = _deepBuffer[ch].TotalAppended;
                     if (n > total) total = n;
                 }
+            }
+            var session = _runPlanarShadow;
+            if (_runPlanarLive && session != null)
+            {
+                var snap = session.Store.CaptureSnapshot();
+                if (snap.IsSeeded && snap.PublishedG > total) total = snap.PublishedG;
             }
             return total;
         }
@@ -25824,18 +25946,21 @@ namespace Enf.OcsFFT.App.Views
                 double high = (map.MapValue(short.MaxValue) - position[p]) / vdiv[p];
                 if (double.IsNaN(low) || double.IsInfinity(low) || double.IsNaN(high) || double.IsInfinity(high)) return false;
 
+                double lineSkew = MaskScreenOffset(ch);
+                if (double.IsNaN(lineSkew) || double.IsInfinity(lineSkew)) return false;
+
                 for (int attempt = 0; attempt < Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder.MaxSnapshotRetries; attempt++)
                 {
                     var snap = session.Store.CaptureSnapshot();
                     if (!snap.IsSeeded || snap.SampleIndexEstimated || snap.TimeAxis == null || snap.TimeAxis.Count != 1
                         || snap.SampleRateHz != _activeSampleRate || snap.PublishedG - snap.FirstValidG < 2L)
                         return false;
-                    double tStart = snap.TimeAxis.SecondsAt(snap.FirstValidG);
-                    double tEnd = snap.TimeAxis.SecondsAt(snap.PublishedG - 1);
+                    double tStart = snap.TimeAxis.SecondsAt(snap.FirstValidG) + lineSkew;
+                    double tEnd = snap.TimeAxis.SecondsAt(snap.PublishedG - 1) + lineSkew;
                     if (double.IsNaN(tStart) || double.IsNaN(tEnd) || time < tStart || time > tEnd)
                         return false;
                     double engineering;
-                    if (!session.Store.TryReadCalibratedAtTime(snap, p, time, 0, map, out engineering))
+                    if (!session.Store.TryReadCalibratedAtTime(snap, p, time, lineSkew, map, out engineering))
                         continue; // retry boundedly if tail page evicted mid-read
                     if (HasDeviceIndexIntegrityAnomaly() || !_chanCfg[ch].IsUnchangedDisplaySettings(settings[p]))
                         return false;

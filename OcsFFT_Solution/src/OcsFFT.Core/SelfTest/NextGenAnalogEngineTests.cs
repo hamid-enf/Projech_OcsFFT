@@ -34,6 +34,9 @@ namespace Enf.OcsFFT.Core
             CheckPlanarCompatibilityPauseResumeGapAccounting();
             CheckPlanarFftTapContiguousConditionedAndGapSafe();
             CheckPlanarStftTapContiguousGapsRateBreaksAndWrapLag();
+            CheckStftBudgetedFeedFramesZeroAllocParity();
+            CheckM6PyramidCompletenessAndContinuousTailCopy();
+            CheckPlanarDisplayFrameBuilderSkewAndExactEndFftTap();
             CheckRateEpochLogLastFirstSample();
             CheckSynchronizedPairSnapshot();
             CheckPlanarCursor();
@@ -3118,6 +3121,175 @@ namespace Enf.OcsFFT.Core
 
                 SelfTestHost.Check(ok1 && ok2 && ok3 && ok4,
                     "Option B PlanarStftTap streams contiguous conditioned slices, gap boundaries, rate-break clamps, and wrap-lag accounting while M2 stays paused");
+            }
+        }
+
+        private static void CheckStftBudgetedFeedFramesZeroAllocParity()
+        {
+            const int N = 128, Hop = 32;
+            const double Fs = 48000.0;
+            var listStreamer = new Enf.OcsFFT.Core.Fft.StftStreamer(N, Hop, Enf.OcsFFT.Core.Fft.WindowKind.Hann, Fs, default(Enf.OcsFFT.Core.Fft.WindowParams), true);
+            var sinkStreamer = new Enf.OcsFFT.Core.Fft.StftStreamer(N, Hop, Enf.OcsFFT.Core.Fft.WindowKind.Hann, Fs, default(Enf.OcsFFT.Core.Fft.WindowParams), true);
+            var sig = new double[2048];
+            for (int i = 0; i < sig.Length; i++)
+                sig[i] = Math.Sin(2.0 * Math.PI * 1000.0 * i / Fs) + 0.25 * Math.Cos(2.0 * Math.PI * 3000.0 * i / Fs);
+
+            var listRows1 = listStreamer.Feed(sig, 0, sig.Length, 10);
+            var sinkRows1 = new List<double[]>();
+            var sinkIdx1 = new List<long>();
+            var work = new double[sinkStreamer.Bins];
+            int emitted1 = sinkStreamer.FeedFrames(sig, 0, sig.Length, 10, work, delegate(double[] row, long idx)
+            {
+                var copy = new double[row.Length];
+                Array.Copy(row, copy, row.Length);
+                sinkRows1.Add(copy);
+                sinkIdx1.Add(idx);
+            });
+
+            var listRows2 = listStreamer.Feed(sig, 0, 512, 8);
+            var sinkRows2 = new List<double[]>();
+            int emitted2 = sinkStreamer.FeedFrames(sig, 0, 512, 8, work, delegate(double[] row, long idx)
+            {
+                var copy = new double[row.Length];
+                Array.Copy(row, copy, row.Length);
+                sinkRows2.Add(copy);
+            });
+
+            bool ok = sinkStreamer.RowsAllocated == 0
+                && emitted1 == listRows1.Count && emitted2 == listRows2.Count
+                && sinkStreamer.FramesEmitted == listStreamer.FramesEmitted
+                && listRows1.Count == 10 && sinkIdx1.Count == 10;
+            for (int r = 0; ok && r < listRows1.Count; r++)
+                for (int b = 0; b < listStreamer.Bins; b++)
+                    if (Math.Abs(listRows1[r][b] - sinkRows1[r][b]) > 1e-12) { ok = false; break; }
+            for (int r = 0; ok && r < listRows2.Count; r++)
+                for (int b = 0; b < listStreamer.Bins; b++)
+                    if (Math.Abs(listRows2[r][b] - sinkRows2[r][b]) > 1e-12) { ok = false; break; }
+
+            SelfTestHost.Check(ok, "StftStreamer budgeted FeedFrames matches Feed bin-for-bin with zero streamer row allocations");
+        }
+
+        private static void CheckM6PyramidCompletenessAndContinuousTailCopy()
+        {
+            var store = new PlanarAcquisitionStore(2, SampleCodeFormat.Int16, 131072, null);
+            var maps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) };
+            const int Chunk = 16384;
+            var p0 = new short[Chunk];
+            var p1 = new short[Chunk];
+            for (int i = 0; i < Chunk; i++) { p0[i] = (short)(i % 300); p1[i] = (short)(-(i % 300)); }
+
+            // Emit 4 continuous blocks (65,536 samples) -> gap of 128 samples -> 2 blocks at new rate -> 1 more block
+            long cursor = 0;
+            for (int k = 0; k < 4; k++)
+            {
+                store.AppendFrameGroup(new PlanarFrameGroup
+                {
+                    FirstSampleIndex = cursor, SampleCount = Chunk, SampleRateHz = 1000000.0,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2" },
+                    Int16Planes = new[] { p0, p1 }, LinearMaps = maps
+                });
+                cursor += Chunk;
+            }
+            cursor += 128; // deliberate wire gap recorded in GapLedger
+            store.AppendFrameGroup(new PlanarFrameGroup
+            {
+                FirstSampleIndex = cursor, SampleCount = Chunk, SampleRateHz = 1000000.0,
+                Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2" },
+                Int16Planes = new[] { p0, p1 }, LinearMaps = maps
+            });
+            cursor += Chunk;
+            store.AppendFrameGroup(new PlanarFrameGroup
+            {
+                FirstSampleIndex = cursor, SampleCount = 2048, SampleRateHz = 2000000.0,
+                Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2" },
+                Int16Planes = new[] { p0, p1 }, LinearMaps = maps
+            });
+
+            PyramidCompletenessReport bounded = store.AuditPyramidCompleteness(256);
+            PyramidCompletenessReport exhaustive = store.AuditPyramidCompleteness(0);
+            var tail = new double[4096];
+            bool crossRateRefused = !store.TryCopyLatestContinuousCalibrated(0, maps[0], tail, 4096);
+            var tailOkBuf = new double[1024];
+            bool postRateOk = store.TryCopyLatestContinuousCalibrated(0, maps[0], tailOkBuf, 1024)
+                && Math.Abs(tailOkBuf[1023] - maps[0].MapValue(p0[2047])) < 1e-12;
+
+            SelfTestHost.Check(
+                bounded.IsComplete && exhaustive.IsComplete
+                && exhaustive.CompleteLevelsCount == SimdEnvelopePyramid.LevelCount
+                && exhaustive.GapMissingSamples == 128L
+                && crossRateRefused && postRateOk,
+                "M6 10-level pyramid completeness audit validates GapLedger coverage and TryCopyLatestContinuousCalibrated enforces continuity across gaps and rate seams");
+        }
+
+        private static void CheckPlanarDisplayFrameBuilderSkewAndExactEndFftTap()
+        {
+            const double Fs = 100000.0;
+            var dev = new FrameTestDevice();
+            using (var session = new PlanarLiveSession(dev, SampleCodeFormat.Int16, new[] { 0, 1 }, 65536, null, new[] { "CH1", "CH2" }))
+            {
+                var maps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) };
+                int n = 4096;
+                var a = new short[n];
+                var b = new short[n];
+                for (int i = 0; i < n; i++)
+                {
+                    a[i] = (short)(i == 1000 ? 3000 : 100);
+                    b[i] = (short)(i == 2000 ? -3000 : -100);
+                }
+                dev.Emit(new PlanarFrameGroup
+                {
+                    FirstSampleIndex = 0L, SampleCount = n, SampleRateHz = Fs,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2" },
+                    Int16Planes = new[] { a, b }, LinearMaps = maps
+                });
+
+                var builder = new PlanarDisplayFrameBuilder(session.Store, 256, 128);
+                double[] skews = { 0.002, -0.001 }; // CH0 shifted +2 ms, CH1 shifted -1 ms
+                // Sample 1000 raw t = 0.010s -> screen t = 0.012s; Sample 2000 raw t = 0.020s -> screen t = 0.019s
+                bool envBuilt = builder.TryBuild(0.011, 0.021, maps, skews)
+                    && builder.Mode == PlanarDisplayFrameBuilder.FrameMode.Envelope;
+                double ch0Peak = double.NegativeInfinity, ch1Trough = double.PositiveInfinity;
+                for (int i = 0; i < builder.Count; i++)
+                {
+                    if (builder.BucketHas[0][i] && builder.BucketMax[0][i] > ch0Peak) ch0Peak = builder.BucketMax[0][i];
+                    if (builder.BucketHas[1][i] && builder.BucketMin[1][i] < ch1Trough) ch1Trough = builder.BucketMin[1][i];
+                }
+                bool ptsBuilt = builder.TryBuild(0.0115, 0.0125, maps, skews)
+                    && builder.Mode == PlanarDisplayFrameBuilder.FrameMode.Points
+                    && builder.LineSkews[0] == skews[0];
+                PlanarStoreSnapshot snap = session.Store.CaptureSnapshot();
+                double c0 = 0.0, c1 = 0.0;
+                bool cursorsOk = session.Store.TryReadCalibratedAtTime(snap, 0, 0.012, skews[0], maps[0], out c0)
+                    && session.Store.TryReadCalibratedAtTime(snap, 1, 0.019, skews[1], maps[1], out c1)
+                    && Math.Abs(c0 - maps[0].MapValue(3000)) < 1e-9
+                    && Math.Abs(c1 - maps[1].MapValue(-3000)) < 1e-9;
+
+                var sc0 = new Enf.OcsFFT.Core.Channels.ScopeChannel();
+                var sc1 = new Enf.OcsFFT.Core.Channels.ScopeChannel();
+                var fftTap = new PlanarFftTap(session, new[] { sc0, sc1 }, 2);
+                var buf0 = new double[1024];
+                var buf1 = new double[1024];
+                PlanarFftSnapshotInfo info0 = default(PlanarFftSnapshotInfo), info1 = default(PlanarFftSnapshotInfo);
+                bool tap0 = fftTap.TrySnapshotLatest(0, buf0, out info0);
+                // Emit more samples BEFORE reading CH1 at info0.EndPublishedG
+                var tailA = new short[512];
+                var tailB = new short[512];
+                dev.Emit(new PlanarFrameGroup
+                {
+                    FirstSampleIndex = n, SampleCount = 512, SampleRateHz = Fs,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2" },
+                    Int16Planes = new[] { tailA, tailB }, LinearMaps = maps
+                });
+                bool tap1 = tap0 && fftTap.TrySnapshotAtEnd(1, buf1, info0.EndPublishedG, out info1)
+                    && info1.EndPublishedG == info0.EndPublishedG
+                    && info1.Copied == 1024
+                    && Math.Abs(buf1[1023] - maps[1].MapValue(b[n - 1])) < 1e-9;
+
+                SelfTestHost.Check(
+                    envBuilt && ptsBuilt && cursorsOk && tap1
+                    && Math.Abs(ch0Peak - maps[0].MapValue(3000)) < 1e-9
+                    && Math.Abs(ch1Trough - maps[1].MapValue(-3000)) < 1e-9,
+                    "PlanarDisplayFrameBuilder per-channel lineSkews align Points/Envelope/Cursor and PlanarFftTap.TrySnapshotAtEnd freezes exact cross-channel endG across later writes");
             }
         }
 

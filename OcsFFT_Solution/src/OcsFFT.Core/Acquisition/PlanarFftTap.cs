@@ -99,6 +99,12 @@ namespace Enf.OcsFFT.Core.Acquisition
 
         public bool TrySnapshotLatest(int scopeChannelIndex, double[] dest, out PlanarFftSnapshotInfo info)
         {
+            return TrySnapshotAtEnd(scopeChannelIndex, dest, -1L, out info);
+        }
+
+        public bool TrySnapshotAtEnd(int scopeChannelIndex, double[] dest, long exactEndExclusive,
+            out PlanarFftSnapshotInfo info)
+        {
             info = default(PlanarFftSnapshotInfo);
             if (dest == null || dest.Length == 0 || _session.FaultCount > 0 || _session.Store.IsFaulted
                 || scopeChannelIndex < 0 || scopeChannelIndex >= _channelCount)
@@ -121,8 +127,13 @@ namespace Enf.OcsFFT.Core.Acquisition
                         return false;
                     }
 
-                    long endG = boundary.PublishedG;
+                    long endG = exactEndExclusive >= 0L ? exactEndExclusive : boundary.PublishedG;
                     long minStart = boundary.FirstValidG;
+                    if (endG <= minStart || endG > boundary.PublishedG)
+                    {
+                        info = default(PlanarFftSnapshotInfo);
+                        return false;
+                    }
                     double segRateHz = boundary.SampleRateHz;
                     if (boundary.TimeAxis != null)
                     {

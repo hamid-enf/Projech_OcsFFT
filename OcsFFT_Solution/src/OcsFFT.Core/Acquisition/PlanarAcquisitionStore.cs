@@ -1737,6 +1737,128 @@ namespace Enf.OcsFFT.Core.Acquisition
             Array.Clear(_l0ScratchValid, 0, SimdEnvelopePyramid.L0Size);
         }
 
+        /// <summary>Copies the newest continuous post-gap, single-clock tail of
+        /// length count calibrated via map into dst. Refuses if any wire gap,
+        /// rate/calibration seam, eviction, or non-finite value intersects the span.</summary>
+        public bool TryCopyLatestContinuousCalibrated(int channel, ChannelLinearMap map, double[] dst, int count)
+        {
+            if (channel < 0 || channel >= _channelCount || !map.IsValid || dst == null
+                || count < 2 || count > dst.Length)
+            {
+                return false;
+            }
+            lock (_writeGate)
+            {
+                if (!_seeded || _writeFault != null || _publishedG <= _firstValidG
+                    || (_publishedG - _firstValidG) < (long)count
+                    || _timeAxis == null || !_timeAxis.IsSeeded)
+                {
+                    return false;
+                }
+                long endG = _publishedG;
+                long startG = endG - (long)count;
+                if (startG < _firstValidG) return false;
+                TimeAxisBreak seg;
+                if (!_timeAxis.TryGetSegmentAt(endG - 1L, out seg) || seg.StartIndex > startG)
+                {
+                    return false;
+                }
+                if (_gapLedger.IntersectsInclusive(startG, endG - 1L))
+                {
+                    return false;
+                }
+                CopyCalibratedWindowLocked(channel, startG, count, map, dst, 0);
+                for (int i = 0; i < count; i++)
+                {
+                    if (double.IsNaN(dst[i]) || double.IsInfinity(dst[i])) return false;
+                }
+                return true;
+            }
+        }
+
+        /// <summary>M6: Audit per-level pyramid completeness across all retained
+        /// aligned buckets in [FirstValidG, PublishedG) and verify every recorded
+        /// GapLedger interval flagged the covering pyramid buckets. Pass maxChecksPerLevel
+        /// = 0 for an exhaustive check at Stop/tests, or e.g. 256 for bounded live polling.</summary>
+        public PyramidCompletenessReport AuditPyramidCompleteness(int maxChecksPerLevel = 0)
+        {
+            var levels = new PyramidLevelHealth[SimdEnvelopePyramid.LevelCount];
+            long firstValid, published, gapMissing;
+            bool seeded;
+            bool faulted;
+            int completeLevels = 0;
+            long totalMissing = 0L;
+            long totalGapMismatch = 0L;
+
+            lock (_writeGate)
+            {
+                seeded = _seeded;
+                faulted = _writeFault != null;
+                firstValid = _firstValidG;
+                published = _publishedG;
+                gapMissing = _gapLedger.TotalMissingSamples;
+                GapLedgerSnapshot gaps = _gapLedger.CaptureSnapshot();
+
+                for (int lv = 0; lv < SimdEnvelopePyramid.LevelCount; lv++)
+                {
+                    int shift = _pyramids[0].LevelShift(lv);
+                    long stride = 1L << shift;
+                    int cap = _pyramids[0].LevelCapacity(lv);
+                    long expectedPerChannel = 0L;
+                    long present = 0L;
+                    long missing = 0L;
+                    long gapFlagged = 0L;
+                    long gapMismatch = 0L;
+
+                    if (seeded && !faulted && published > firstValid)
+                    {
+                        long firstFull = (firstValid + stride - 1L) >> shift;
+                        long endFull = published >> shift;
+                        long checkStart = Math.Max(firstFull, endFull - cap);
+                        if (endFull > checkStart)
+                        {
+                            long fullSpan = endFull - checkStart;
+                            long step = (maxChecksPerLevel > 0 && fullSpan > maxChecksPerLevel)
+                                ? Math.Max(1L, fullSpan / maxChecksPerLevel)
+                                : 1L;
+                            for (long b = checkStart; b < endFull; b += step)
+                            {
+                                expectedPerChannel++;
+                                long bStart = b << shift;
+                                long bEnd = bStart + stride - 1L;
+                                bool ledgerGap = gaps.IntersectsInclusive(bStart, bEnd);
+                                for (int ch = 0; ch < _channelCount; ch++)
+                                {
+                                    PyramidAggregate agg;
+                                    if (!_pyramids[ch].TryReadBucket(lv, b, out agg))
+                                    {
+                                        missing++;
+                                    }
+                                    else
+                                    {
+                                        present++;
+                                        if (agg.HasGap) gapFlagged++;
+                                        if (ledgerGap && !agg.HasGap) gapMismatch++;
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    bool levelOk = seeded && !faulted && missing == 0L && gapMismatch == 0L;
+                    if (levelOk) completeLevels++;
+                    totalMissing += missing;
+                    totalGapMismatch += gapMismatch;
+                    levels[lv] = new PyramidLevelHealth(lv, stride, cap, expectedPerChannel * _channelCount,
+                        present, missing, gapFlagged, gapMismatch);
+                }
+            }
+
+            return new PyramidCompletenessReport(
+                _channelCount, firstValid, published, gapMissing, seeded, faulted,
+                completeLevels, totalMissing, totalGapMismatch, levels);
+        }
+
         private static int NextPowerOfTwoClamped(long value, int minPow2, int maxPow2)
         {
             long p = minPow2;
@@ -1745,6 +1867,102 @@ namespace Enf.OcsFFT.Core.Acquisition
                 p <<= 1;
             }
             return (int)p;
+        }
+    }
+
+    public struct PyramidLevelHealth
+    {
+        public readonly int Level;
+        public readonly long StrideSamples;
+        public readonly int CapacityBuckets;
+        public readonly long CheckedBuckets;
+        public readonly long PresentBuckets;
+        public readonly long MissingBuckets;
+        public readonly long GapFlaggedBuckets;
+        public readonly long GapMismatchBuckets;
+
+        public PyramidLevelHealth(int level, long strideSamples, int capacityBuckets,
+            long checkedBuckets, long presentBuckets, long missingBuckets,
+            long gapFlaggedBuckets, long gapMismatchBuckets)
+        {
+            Level = level;
+            StrideSamples = strideSamples;
+            CapacityBuckets = capacityBuckets;
+            CheckedBuckets = checkedBuckets;
+            PresentBuckets = presentBuckets;
+            MissingBuckets = missingBuckets;
+            GapFlaggedBuckets = gapFlaggedBuckets;
+            GapMismatchBuckets = gapMismatchBuckets;
+        }
+
+        public bool IsComplete
+        {
+            get { return MissingBuckets == 0L && GapMismatchBuckets == 0L; }
+        }
+    }
+
+    public sealed class PyramidCompletenessReport
+    {
+        public int ChannelCount { get; private set; }
+        public long FirstValidG { get; private set; }
+        public long PublishedG { get; private set; }
+        public long GapMissingSamples { get; private set; }
+        public bool Seeded { get; private set; }
+        public bool Faulted { get; private set; }
+        public int CompleteLevelsCount { get; private set; }
+        public long TotalMissingBuckets { get; private set; }
+        public long TotalGapMismatchBuckets { get; private set; }
+        public PyramidLevelHealth[] Levels { get; private set; }
+
+        public bool IsComplete
+        {
+            get { return Seeded && !Faulted && TotalMissingBuckets == 0L && TotalGapMismatchBuckets == 0L; }
+        }
+
+        public PyramidCompletenessReport(int channelCount, long firstValidG, long publishedG,
+            long gapMissingSamples, bool seeded, bool faulted, int completeLevelsCount,
+            long totalMissingBuckets, long totalGapMismatchBuckets, PyramidLevelHealth[] levels)
+        {
+            ChannelCount = channelCount;
+            FirstValidG = firstValidG;
+            PublishedG = publishedG;
+            GapMissingSamples = gapMissingSamples;
+            Seeded = seeded;
+            Faulted = faulted;
+            CompleteLevelsCount = completeLevelsCount;
+            TotalMissingBuckets = totalMissingBuckets;
+            TotalGapMismatchBuckets = totalGapMismatchBuckets;
+            Levels = levels;
+        }
+
+        public string FormatSummary()
+        {
+            if (!Seeded) return "L0..L" + (SimdEnvelopePyramid.LevelCount - 1) + "=unseeded";
+            if (Faulted) return "L0..L" + (SimdEnvelopePyramid.LevelCount - 1) + "=faulted";
+            if (IsComplete)
+            {
+                return "L0..L" + (SimdEnvelopePyramid.LevelCount - 1) + "="
+                    + CompleteLevelsCount.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    + "/" + SimdEnvelopePyramid.LevelCount.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    + " ok (retained=" + (PublishedG - FirstValidG).ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    + ", gapMissing=" + GapMissingSamples.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")";
+            }
+            var sb = new System.Text.StringBuilder();
+            sb.Append("L0..L").Append(SimdEnvelopePyramid.LevelCount - 1).Append("=")
+              .Append(CompleteLevelsCount).Append("/").Append(SimdEnvelopePyramid.LevelCount)
+              .Append(" incomplete (");
+            bool first = true;
+            for (int i = 0; Levels != null && i < Levels.Length; i++)
+            {
+                if (Levels[i].IsComplete) continue;
+                if (!first) sb.Append(',');
+                first = false;
+                sb.Append('L').Append(Levels[i].Level)
+                  .Append(":m=").Append(Levels[i].MissingBuckets)
+                  .Append(",g=").Append(Levels[i].GapMismatchBuckets);
+            }
+            sb.Append(")");
+            return sb.ToString();
         }
     }
 }

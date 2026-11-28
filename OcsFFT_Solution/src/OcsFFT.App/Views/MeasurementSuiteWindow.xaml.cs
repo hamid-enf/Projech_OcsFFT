@@ -145,6 +145,7 @@ namespace Enf.OcsFFT.App.Views
         private long _measurementTapPopulationEpoch;
         private object _measurementTapWindow;
         private int _measurementTapChannel = -1;
+        private bool _measurementTapIsPlanar;
         private UnifiedCapture _measurementFile;
         private int _measurementFileChannel = -1;
         private UnifiedCapture _loadedUnified;
@@ -217,7 +218,7 @@ namespace Enf.OcsFFT.App.Views
         public MeasurementSuiteWindow()
         {
             InitializeComponent();
-            _tap = ScopeTapHub.Subscribe();
+            _tap = ScopeTapHub.SubscribeFftSnapshot();
 
             WaveChart.SetAxisStyle("Time (s)", "Voltage (V)",
                 AxisTickStyle.Si, AxisTickStyle.Si);
@@ -355,10 +356,35 @@ namespace Enf.OcsFFT.App.Views
                     || _measurementTapChannel >= ScopeTapHub.Channels.Length
                     || !ReferenceEquals(header, ScopeTapHub.Current)
                     || _measurementTapSubscription != ScopeTapHub.MsoSubscriptionEpoch) return null;
+
+                var buf = new double[_samples.Length];
+                if (_measurementTapIsPlanar)
+                {
+                    if (string.Equals(header.Mode, "triggered", StringComparison.Ordinal)) return null;
+                    if (!ScopeTapHub.IsPlanarFftEpochCurrent(header, _measurementTapChannel, _measurementTapVersion))
+                        return null;
+                    PlanarFftSnapshotInfo refInfo;
+                    if (!ScopeTapHub.TrySnapshotPlanarFftAtEnd(header, ch, buf, _measurementTapEnd, out refInfo)
+                        || refInfo.Copied != buf.Length
+                        || refInfo.EndPublishedG != _measurementTapEnd
+                        || !ScopeTapHub.IsPlanarFftEpochCurrent(header, _measurementTapChannel, _measurementTapVersion)
+                        || !ScopeTapHub.IsPlanarFftEpochCurrent(header, ch, refInfo.EpochToken)
+                        || !ReferenceEquals(header, ScopeTapHub.Current)
+                        || _measurementTapSubscription != ScopeTapHub.MsoSubscriptionEpoch)
+                        return null;
+                    for (int i = 0; i < buf.Length; i++)
+                    {
+                        if (double.IsNaN(buf[i]) || double.IsInfinity(buf[i])) return null;
+                    }
+                    _refAlignment = TimeAlignment.SharedClockOnly(
+                        "one planar acquisition store, one tap run header, one subscription epoch, one exact published boundary; "
+                        + "no per-channel trigger timestamp exists");
+                    return IeeePulseMetrics.ConditionWave(buf, header.SampleRateHz, SelectedDspMode());
+                }
+
                 var primary = ScopeTapHub.Channels[_measurementTapChannel];
                 var reference = ScopeTapHub.Channels[ch];
                 if (!primary.IsMsoSnapshotCurrent(_measurementTapVersion)) return null;
-                var buf = new double[_samples.Length];
                 long referenceEnd, referenceVersion;
                 object referenceWindow;
                 int got = reference.SnapshotLatestForMeasurement(buf, header,
@@ -859,11 +885,34 @@ namespace Enf.OcsFFT.App.Views
             if (!TryResolveRequestedSamples(header.SampleRateHz, !silentIfEmpty, out tapWant)) return false;
 
             var buf = new double[tapWant];
+            int got;
             long endWritten, snapshotVersion, populationEpoch;
             object windowId;
             long subscriptionEpoch = ScopeTapHub.MsoSubscriptionEpoch;
-            int got = ScopeTapHub.Channels[ch].SnapshotLatestForMeasurement(buf, header,
-                out endWritten, out windowId, out snapshotVersion, out populationEpoch);
+            bool capturedPlanar = false;
+            PlanarFftSnapshotInfo planarInfo;
+            if (ScopeTapHub.TrySnapshotLatestPlanarFft(header, ch, buf, out planarInfo)
+                && planarInfo.Copied > 0
+                && planarInfo.SampleRateHz > 0.0
+                && Math.Abs(planarInfo.SampleRateHz - header.SampleRateHz)
+                    <= 1e-6 * Math.Max(1.0, header.SampleRateHz))
+            {
+                got = planarInfo.Copied;
+                endWritten = planarInfo.EndPublishedG;
+                snapshotVersion = planarInfo.EpochToken;
+                populationEpoch = planarInfo.EpochToken;
+                windowId = null;
+                capturedPlanar = true;
+                for (int i = 0; i < got; i++)
+                {
+                    if (double.IsNaN(buf[i]) || double.IsInfinity(buf[i])) return false;
+                }
+            }
+            else
+            {
+                got = ScopeTapHub.Channels[ch].SnapshotLatestForMeasurement(buf, header,
+                    out endWritten, out windowId, out snapshotVersion, out populationEpoch);
+            }
             // The run/rate/mode/subscription may have changed while copying.
             if (!ReferenceEquals(header, ScopeTapHub.Current)
                 || subscriptionEpoch != ScopeTapHub.MsoSubscriptionEpoch) return false;
@@ -899,6 +948,7 @@ namespace Enf.OcsFFT.App.Views
             _measurementTapWindow = windowId;
             _measurementTapSubscription = subscriptionEpoch;
             _measurementTapChannel = ch;
+            _measurementTapIsPlanar = capturedPlanar;
             bool freshWindow = !_hasStatsTapSnapshot || _lastStatsTapRunId != header.RunId
                 || _lastStatsTapChannel != ch || _lastStatsTapEnd != endWritten;
             RenderFullCapture(fitWaveform: !preserveZoom, countAsCapture: freshWindow);

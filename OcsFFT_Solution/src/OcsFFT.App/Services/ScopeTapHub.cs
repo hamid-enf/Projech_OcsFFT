@@ -1130,6 +1130,16 @@ namespace Enf.OcsFFT.App.Services
             return object.ReferenceEquals(Current, owner);
         }
 
+        internal static bool TrySnapshotPlanarFftAtEnd(ScopeTapRunHeader owner, int channel,
+            double[] dest, long exactEndExclusive, out PlanarFftSnapshotInfo info)
+        {
+            info = default(PlanarFftSnapshotInfo);
+            PlanarFftTap tap = AcquireActivePlanarFftTap(owner);
+            if (tap == null) return false;
+            if (!tap.TrySnapshotAtEnd(channel, dest, exactEndExclusive, out info)) return false;
+            return object.ReferenceEquals(Current, owner);
+        }
+
         internal static void AttachPlanarStftTap(PlanarStftTap tap, long runId, bool eligible)
         {
             lock (_planarStftGate)
@@ -1322,7 +1332,8 @@ namespace Enf.OcsFFT.App.Services
             var tap = new Tap(TapKind.FftSnapshot);
             lock (_subscriberGate)
             {
-                if (_subscribers == 0) Interlocked.Increment(ref _msoSubscriptionEpoch);
+                if (_subscribers == 0 || (_compatSubscribers == 0 && _fftSubscribers == 0))
+                    Interlocked.Increment(ref _msoSubscriptionEpoch);
                 Interlocked.Increment(ref _subscribers);
                 Interlocked.Increment(ref _fftSubscribers);
             }
