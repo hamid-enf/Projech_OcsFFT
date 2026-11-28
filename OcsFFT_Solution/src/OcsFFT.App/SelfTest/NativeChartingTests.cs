@@ -3631,10 +3631,10 @@ namespace Enf.OcsFFT.App
                     const int batch = 32_768;
                     const double followWidth = 0.000110;
                     const double spanWidth = 0.000124;
+                    var dev = new TestPlanarFeedDevice();
                     using (var session = new Enf.OcsFFT.Core.Acquisition.PlanarLiveSession(
-                        2, fs, new[] { "CH1", "CH2" },
-                        Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16,
-                        retainSamples: retainSamples))
+                        dev, Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16,
+                        new[] { 0, 1 }, retainSamples, null, new[] { "CH1", "CH2" }))
                     {
                         var maps = new[]
                         {
@@ -3653,7 +3653,7 @@ namespace Enf.OcsFFT.App
                             var p0 = new short[batch];
                             var p1 = new short[batch];
                             for (int i = 0; i < batch; i++) { p0[i] = (short)((g + i) & 255); p1[i] = (short)(-((g + i) & 255)); }
-                            session.Store.AppendBlock(new Enf.OcsFFT.Core.Acquisition.PlanarFrameGroup
+                            dev.Emit(new Enf.OcsFFT.Core.Acquisition.PlanarFrameGroup
                             {
                                 FirstSampleIndex = g,
                                 SampleCount = batch,
@@ -3674,7 +3674,7 @@ namespace Enf.OcsFFT.App
                         // Append 1 more batch so page 0 (65,536 samples = 32.768 ms) wraps out (~0.491 s retained).
                         var pWrap0 = new short[batch];
                         var pWrap1 = new short[batch];
-                        session.Store.AppendBlock(new Enf.OcsFFT.Core.Acquisition.PlanarFrameGroup
+                        dev.Emit(new Enf.OcsFFT.Core.Acquisition.PlanarFrameGroup
                         {
                             FirstSampleIndex = g,
                             SampleCount = batch,
@@ -3818,11 +3818,11 @@ namespace Enf.OcsFFT.App
 
         private static void ScopeTapHubFftSnapshotMeasurementSuiteParity()
         {
-            if (Enf.OcsFFT.App.Services.ScopeTapHub.Current.RunId != 0) return;
             var dev = new TestPlanarFeedDevice();
             Enf.OcsFFT.App.Services.ScopeTapProducer producer = null;
             Enf.OcsFFT.App.Services.ScopeTapHub.Tap tap = null;
             bool ok = false;
+            string detail = "";
             try
             {
                 const double fs = 100000.0;
@@ -3853,6 +3853,8 @@ namespace Enf.OcsFFT.App
                         new Enf.OcsFFT.Core.Signals.ScopeChannel(),
                         new Enf.OcsFFT.Core.Signals.ScopeChannel()
                     };
+                    scs[0].SetSampleRate(fs);
+                    scs[1].SetSampleRate(fs);
                     var fftTap = new Enf.OcsFFT.Core.Acquisition.PlanarFftTap(session, scs, 2);
                     Enf.OcsFFT.App.Services.ScopeTapHub.AttachPlanarFftTap(fftTap, header.RunId, true);
                     tap = Enf.OcsFFT.App.Services.ScopeTapHub.SubscribeFftSnapshot();
@@ -3880,16 +3882,22 @@ namespace Enf.OcsFFT.App
                     Enf.OcsFFT.App.Services.ScopeTapHub.SetPlanarFftEligible(header.RunId, false);
                     bool wakesCompatWhenIneligible = Enf.OcsFFT.App.Services.ScopeTapHub.RequiresCompatibilityFeed;
                     ok = asleepWhileEligible && snap0 && snap1 && wakesCompatWhenIneligible;
+                    if (!ok)
+                    {
+                        detail = "asleep=" + asleepWhileEligible + " snap0=" + snap0
+                            + " snap1=" + snap1 + " wakes=" + wakesCompatWhenIneligible;
+                    }
                 }
             }
             finally
             {
                 if (tap != null) tap.Dispose();
                 Enf.OcsFFT.App.Services.ScopeTapHub.ClearPlanarFftTap();
-                Enf.OcsFFT.App.Services.ScopeTapHub.RunStopped(producer);
+                if (producer != null) Enf.OcsFFT.App.Services.ScopeTapHub.TryRunStopped(producer);
             }
             CoreSelfTest.Check(ok,
-                "ScopeTapHub SubscribeFftSnapshot serves two-channel Measurement Suite snapshots at exact EndG without compat wakeup and falls back cleanly when ineligible");
+                "ScopeTapHub SubscribeFftSnapshot serves two-channel Measurement Suite snapshots at exact EndG without compat wakeup and falls back cleanly when ineligible",
+                detail);
         }
 
     }

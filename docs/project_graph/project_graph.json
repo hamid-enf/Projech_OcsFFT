@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 956,
       "text_files": 946,
-      "lines": 499793,
+      "lines": 499801,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -306,7 +306,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 127,
-        "cs_lines": 148761,
+        "cs_lines": 148769,
         "xaml_files": 54,
         "xaml_lines": 21568,
         "namespaces": [
@@ -660,7 +660,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/SelfTest/NativeChartingTests.cs",
-            "lines": 3896,
+            "lines": 3904,
             "namespace": "Enf.OcsFFT.App",
             "public_types": [
               "NativeChartingTests"
@@ -12721,7 +12721,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 127,
-        "cs_lines": 148761,
+        "cs_lines": 148769,
         "lang_version": [
           "latest"
         ],
@@ -14212,5 +14212,5 @@
     "nodes": 158,
     "edges": 171
   },
-  "content_hash": "cc7c4ff883ab1a250c29e5d04c041b4997b41b0c09f5ab953f9e3e3369cfd341"
+  "content_hash": "5c80f01e38d3ce9b52d307d89aa277a382c6d8d3b40f08365b3dfbc7ba931237"
 }

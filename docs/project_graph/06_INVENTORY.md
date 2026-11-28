@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (127 files, 148,761 lines)
+### OcsFFT.App (127 files, 148,769 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -54,7 +54,7 @@ here it is not tracked by git.
 | OcsFFT.App/Robotics/RoboticsMesh3DBuilder.cs | 394 | RoboticsMesh3DBuilder |
 | OcsFFT.App/Robotics/WpfRobotRenderers.cs | 469 | CanvasRobot2DRenderer, Viewport3DRobotRenderer |
 | OcsFFT.App/SciChartRuntimeLicense.cs | 176 | SciChartRuntimeLicense |
-| OcsFFT.App/SelfTest/NativeChartingTests.cs | 3,896 | NativeChartingTests |
+| OcsFFT.App/SelfTest/NativeChartingTests.cs | 3,904 | NativeChartingTests |
 | OcsFFT.App/Services/BoardSession.cs | 521 | BoardSession |
 | OcsFFT.App/Services/DspLabBridge.cs | 122 | DspLabBridge, DspLabStimulusPayload, FftWaveHandoffPayload |
 | OcsFFT.App/Services/FirewallGate.cs | 252 | FirewallGate |

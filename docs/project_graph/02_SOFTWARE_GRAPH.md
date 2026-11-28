@@ -12,7 +12,7 @@ Every assembly, what it targets, what it depends on, and what is inside it.
 
 | Assembly | Output | Targets | Lang | C# files | C# lines | XAML | Public types |
 |---|---|---|---|---:|---:|---:|---:|
-| OcsFFT.App | WinExe | net10.0-windows | latest | 127 | 148,761 | 54 | 151 |
+| OcsFFT.App | WinExe | net10.0-windows | latest | 127 | 148,769 | 54 | 151 |
 | OcsFFT.Charting | Library | net10.0-windows | latest | 23 | 19,454 | 7 | 31 |
 | OcsFFT.Charting.Native | Library | net10.0-windows | latest | 42 | 11,937 | 0 | 105 |
 | OcsFFT.Core | Library | net10.0 | latest | 659 | 276,198 | 0 | 2066 |
@@ -83,7 +83,7 @@ One row per source folder, so a change can be located before it is made.
 | Controls | 23 | 14,709 | 43 |
 | Dialogs | 9 | 1,162 | 11 |
 | Robotics | 2 | 863 | 3 |
-| SelfTest | 1 | 3,896 | 1 |
+| SelfTest | 1 | 3,904 | 1 |
 | Services | 11 | 4,557 | 26 |
 | Views | 76 | 120,821 | 86 |
 
@@ -174,7 +174,7 @@ defects hid longest.
 | 4,123 | OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeChartSurface.cs | OcsFFT.Charting.Native |
 | 4,012 | OcsFFT_Solution/src/OcsFFT.Core/Signals/MsoSignalPeeler.cs | OcsFFT.Core |
 | 3,949 | OcsFFT_Solution/src/OcsFFT.App/Views/MixedSignalWindow.xaml.cs | OcsFFT.App |
-| 3,896 | OcsFFT_Solution/src/OcsFFT.App/SelfTest/NativeChartingTests.cs | OcsFFT.App |
+| 3,904 | OcsFFT_Solution/src/OcsFFT.App/SelfTest/NativeChartingTests.cs | OcsFFT.App |
 | 3,313 | OcsFFT_Solution/src/OcsFFT.App/Views/ArbWaveEditorWindow.xaml.cs | OcsFFT.App |
 | 3,307 | OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs | OcsFFT.Core |
 | 3,158 | OcsFFT_Solution/src/OcsFFT.App/Views/LabExpansionHubWindow.xaml.cs | OcsFFT.App |
