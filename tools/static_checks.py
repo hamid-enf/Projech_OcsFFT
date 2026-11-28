@@ -9290,17 +9290,17 @@ def check_r282m_awg_main_phase():
         if needle not in enf_dac_c:
             problems.append("enf_dac.c lost %s" % needle)
 
-    # (3) the single's observability
+    # (3) the single's observability (consolidated into _uiHousekeepingTimer + _singleArmDeadlineMs)
     for needle, why in (
-            ("_singleArmTimer", "the armed watchdog field"),
-            ("EnsureSingleArmTimer", "the lazy timer ctor"),
+            ("_singleArmDeadlineMs", "the armed deadline watchdog field"),
+            ("_uiHousekeepingTimer", "the consolidated Normal housekeeping timer"),
             ("Single " + chr(92) + "u2014 ARMED:", "the armed hint"),
             ("still ARMED after 5 s", "the watchdog's line"),
             ("the loop armor", "the post-capture armor")):
         if needle not in win:
             problems.append("the single's %s (%s) left the window" % (needle, why))
-    if win.count("if (_singleArmTimer != null) _singleArmTimer.Stop();") != 4:
-        problems.append("the watchdog must silence four times: its own tick, the first capture, the stop, the window's close (R8-2 — a closed window owns nothing that ticks)")
+    if win.count("_singleArmDeadlineMs = 0L;") < 4:
+        problems.append("the watchdog must silence at tick firing, first capture, stop, and window close (R8-2 — found %d)" % win.count("_singleArmDeadlineMs = 0L;"))
 
     # the batteries pin it all
     host_c = read_text(os.path.join(FIRMWARE, "tests", "test_host.c")).decode("utf-8-sig", errors="replace")
@@ -10116,6 +10116,8 @@ def check_r282ac_round():
                             "DeviceStreamSource.cs")
     pump_path = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Devices",
                              "StreamPump.cs")
+    planar_src_path = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Acquisition",
+                                   "PlanarChannelStreamSource.cs")
     chart_path = os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views",
                               "SimpleLineChart.xaml.cs")
     scope_path = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
@@ -10123,6 +10125,7 @@ def check_r282ac_round():
     try:
         tap = read_text(tap_path).decode("utf-8-sig")
         pump = read_text(pump_path).decode("utf-8-sig")
+        planar_src = read_text(planar_src_path).decode("utf-8-sig")
         chart = read_text(chart_path).decode("utf-8-sig")
         scope = read_text(scope_path).decode("utf-8-sig")
     except Exception as ex:
@@ -10141,6 +10144,11 @@ def check_r282ac_round():
                   "public int GenerateInto(double[] buffer, int maxCount)"):
         if token not in pump:
             problems.append("PumpedSampleSource must carry the staging ledger with the sewn contracts intact (missing '%s')" % token)
+    for token in ("public int GenerateIntoSegments(double[] buffer, int maxCount, out long wireStart, out bool holeCapped)",
+                  "public long EmitWireIndex",
+                  "TryCopyNextContiguousCalibratedSegment("):
+        if token not in planar_src:
+            problems.append("PlanarChannelStreamSource must carry contiguous gap-preserving segment reads (missing '%s')" % token)
     for token in ("private sealed class MirrorEpoch",
                   "epochs.Add(new MirrorEpoch",
                   "public void RenderStreamWindow(",
@@ -10150,10 +10158,10 @@ def check_r282ac_round():
             problems.append("SimpleLineChart must carry the epoch table + the epoch render (missing '%s')" % token)
     if "public int CopyMirrorWindow(" in chart or "public void SetStreamWindow(" in chart:
         problems.append("the retired CopyMirrorWindow/SetStreamWindow must stay retired (the epoch render owns the window)")
-    for token in ("wireStart = dss.EmitWireIndex - chunkLen;",
+    for token in ("pss.GenerateIntoSegments(slice, sliceLen, out wireStart, out segHoleCapped)",
                   "wireStart = pss.EmitWireIndex - chunkLen;",
                   "private static int DrainSlice(IBufferedSampleSource source, double[] slice,",
-                  # R282ai evolution: the one render call renders THE SPAN
+                  # R282ai / Phase 1 evolution: RenderStreamWindow OR TryApplyDirectPlanarStandaloneFrame
                   "ScopeChart.RenderStreamWindow(ch, spanWidth,"):
         if token not in scope:
             problems.append("OscilloscopeWindow must ride the ledgers + the one render call (missing '%s')" % token)
@@ -10731,28 +10739,21 @@ def check_r282at_b6_priority_law():
     except Exception as ex:
         return ["R282at-B6 read failed: " + str(ex)]
 
-    # (1) the three live-path timers ride Normal — the Background default
-    # is the starvation class this bench convicted
-    for token in ("_streamTimer = new DispatcherTimer(DispatcherPriority.Normal)",
-                  "_statusTimer = new DispatcherTimer(DispatcherPriority.Normal)",
+    # (1) Phase 2 consolidation: all live scope housekeeping timers share ONE
+    # Normal-priority _uiHousekeepingTimer (never Background, no timer swarm);
+    # DMM rides Normal separately.
+    for token in ("_uiHousekeepingTimer = new DispatcherTimer(DispatcherPriority.Normal)",
                   "_dmmTimer = new DispatcherTimer(DispatcherPriority.Normal)"):
         if token not in scope:
-            problems.append("a live-path timer still rides below Normal (missing %r)" % token)
-    # E-4 (his rolling bench: «در حالت رولینگ داده‌ای روی چارت STFT رسم
-    # نمیشه ریل‌تایم»): the SPECTROGRAM's live timer was the sibling B6
-    # missed — the default constructor is Background, the rolling render
-    # queue starved it to zero fires, the waterfall stayed blank while the
-    # FFT pane (Normal since B6) kept drawing. The priority law owns every
-    # window that READS the live tap.
+            problems.append("a live-path timer still rides below Normal or is fragmented (missing %r)" % token)
+    # E-4: the SPECTROGRAM's live timer rides Normal as well.
     if "_liveTimer = new System.Windows.Threading.DispatcherTimer(" + chr(10) \
             + "                System.Windows.Threading.DispatcherPriority.Normal)" not in spec:
         problems.append("the STFT's live timer must ride Normal (the B6 priority law — the default Background constructor starves under the rolling render load; his blank-waterfall report)")
     if "DispatcherPriority.Background)" in scope or "DispatcherPriority.Background)" in spec:
         problems.append("no live-path timer may ride Background — the starved class (DispatcherPriority.Background) is retired")
 
-    # (1b) E-4: the starvation WITNESS — the survival count + the worst-gap
-    # one-shot, so a starved cadence NAMES itself in the log (B6's tf=
-    # pattern, this window's own)
+    # (1b) E-4: the starvation WITNESS
     for token in ("_liveTickFires++",
                   "if (gapMs > _liveWorstTickMs) _liveWorstTickMs = gapMs;",
                   "if (!_liveStarveLogged && gapMs > 300.0)",
@@ -10762,7 +10763,7 @@ def check_r282at_b6_priority_law():
 
     # (2) the tick's rewrite call is RETIRED — the generation law owns the
     # rewrite; the tick keeps its own duties and counts its own survival
-    tick = scope.split("private void OnStreamTick(")[1].split("\n        private ")[0]
+    tick = scope.split("private void OnStreamTick(")[1].split("\n        private void ")[0]
     if "RenderRollingLiveView" in tick:
         problems.append("the tick must NOT call RenderRollingLiveView — the hook's generation consume is the only rewrite")
     for token in ("_uiTickFires++;   // R282at-B6 census tf=",
@@ -10772,8 +10773,7 @@ def check_r282at_b6_priority_law():
     if "the tick's REWRITE call is RETIRED" not in tick:
         problems.append("the retirement's why must ride the tick (the R282ah arithmetic)")
 
-    # (3) the composition hook keeps the pin (and the generation consume
-    # inside RenderRollingLiveView stays the ONLY rewrite)
+    # (3) the composition hook keeps the pin
     if "if (_running) RenderRollingLiveView(false);" not in scope:
         problems.append("the composition hook must call RenderRollingLiveView(false)")
 
@@ -11523,26 +11523,23 @@ def check_r282at_part_b_worker():
     if ".Join(" in stop or "Join(2000)" in stop:
         problems.append("Stop must NEVER join the drain — the join is TeardownDevice's own (the UI path never waits)")
     teardown = scope.split("private void TeardownDevice(")[1].split("\n        private void ")[0]
-    # R283: the drain remains the first borrower to retire, but the pump,
-    # stages and taps must stay alive until the device's STOP/EOS barrier
-    # has completed. Resource disposal follows that barrier on this worker.
+    # R283 / Phase 3: the drain remains the first borrower to retire, followed
+    # by trigger + planar session (keeping ingress callbacks live until STOP/EOS),
+    # then resources closes recorder and detaches lossless sinks on the worker.
     if "delegate { return drainExit == null || drainExit.Wait(2000); }" not in teardown:
         problems.append("TeardownDevice must CHECK the drain exit's wait (an unconditional null erased stuck workers — the F-02 class)")
     i_drain = teardown.find('new Enf.OcsFFT.Core.Streams.TeardownChain.Stage("drain"')
     i_device = teardown.find('new Enf.OcsFFT.Core.Streams.TeardownChain.Stage("device"')
+    i_planar = teardown.find('new Enf.OcsFFT.Core.Streams.TeardownChain.Stage("planar"')
     i_resources = teardown.find('new Enf.OcsFFT.Core.Streams.TeardownChain.Stage("resources"')
-    device_stage = teardown[i_device:i_resources] if 0 <= i_device < i_resources else ""
+    device_stage = teardown[i_device:i_planar] if 0 <= i_device < i_planar else ""
     resources = teardown[i_resources:] if i_resources >= 0 else ""
-    i_bundle = resources.find("DisposePumpBundle(pump, stages);")
-    i_detach = resources.find("tap.SetRecordSink(null)")
-    i_close = resources.find("CloseRunRecorder(recorder,")
-    i_tap_dispose = resources.find("tap.Dispose();")
-    if "DisposePumpBundle(pump, stages);" not in resources:
-        problems.append("the deferred pump/stage disposal must ride the resources stage")
+    i_close = resources.find("CloseRunPlanarRecorder(")
+    i_retire_lossless = resources.find("RetireLosslessLeg();")
     if "StopAndObserveTail(1500, out deviceStopConfirmed)" not in device_stage:
-        problems.append("the device stage must keep tap callbacks live through STOP/EOS")
-    if not (0 <= i_drain < i_device < i_resources and 0 <= i_bundle < i_detach < i_close < i_tap_dispose):
-        problems.append("R283 order: drain -> STOP/EOS -> resources -> pump disposal -> sink detach -> recorder close -> tap dispose")
+        problems.append("the device stage must keep planar/tap callbacks live through STOP/EOS")
+    if not (0 <= i_drain < i_device < i_planar < i_resources and 0 <= i_close < i_retire_lossless):
+        problems.append("R283 / Phase 3 order: drain -> STOP/EOS -> planar -> resources -> recorder close -> lossless retire")
 
     # StartTriggered never inherits the drain (the mode-switch seam, belt)
     st = scope.split("private void StartTriggered(bool single)")[1].split("\n        private void ")[0]
@@ -11570,12 +11567,12 @@ def check_r282at_part_b_worker():
         "PublishDrainInputs();   // R282at part B (law 2): the frozen snapshot refreshes at the tick head",
     ], "the frozen-inputs snapshot wired to the worker (law 2)")
 
-    # the spawn order: freeze -> publish -> spawn (BeginStream is before)
+    # the spawn order: freeze -> publish -> spawn (BeginFixedFifoStream is before)
     start = scope.split("private void StartRolling()")[1].split("\n        private void ")[0]
-    if "PublishDrainInputs();\n            SpawnDrainWorker();" not in start.replace("            _streamTimer.Start();\n            // R282at part B (law 8)", ""):
-        # tolerate the comment lines between Start() and the pair
-        if start.find("PublishDrainInputs();") > start.find("SpawnDrainWorker();") or "SpawnDrainWorker();" not in start:
-            problems.append("StartRolling must freeze+publish the inputs BEFORE spawning the worker (law 8's order)")
+    if start.find("PublishDrainInputs();") > start.find("SpawnDrainWorker();") or "SpawnDrainWorker();" not in start:
+        problems.append("StartRolling must freeze+publish the inputs BEFORE spawning the worker (law 8's order)")
+    if "SpawnPlanarFrameWorker();" not in start:
+        problems.append("StartRolling must spawn the off-UI planar frame worker alongside the drain worker")
     if "ScopeChart.BeginFixedFifoStream(RollingMirrorTarget());" not in start:   # (R282at-B13 evolution: FIFO-ONCE)
         problems.append("BeginFixedFifoStream must precede the spawn in StartRolling (law 8's order)")
 
@@ -12455,7 +12452,7 @@ def check_r282at_b29_zai_and_settle():
                 "</views:QuietSciChartSurface>"):
         if tok not in chx:
             problems.append("the quiet surface lost a XAML pin (missing %r)" % tok)
-    for tok in ("_timebaseSettleTimer.Interval = TimeSpan.FromMilliseconds(120);",
+    for tok in ("_timebaseSettleDeadlineMs = nowMs + 120L;",
                 "Timebase settled -> ",
                 "EnsureRollingRetention();",
                 "never five in 171 ms"):
@@ -12739,7 +12736,7 @@ def check_r282at_b32_timebase_dwell_law():
     problems = []
     ow = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App",
                                 "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig")
-    for tok in ("_timebaseDwellTimer.Interval = TimeSpan.FromMilliseconds(350);",
+    for tok in ("_timebaseDwellDeadlineMs = nowMs + 350L;",
                 "the LIGHT window fields",   # R282at-B34: the window follows his hand live again
                 "the heavy apply waits out the dwell",   # ...and only the storm-class work is gated
                 "_timebaseDwellPending = true;",
@@ -12750,7 +12747,7 @@ def check_r282at_b32_timebase_dwell_law():
         if tok not in ow:
             problems.append("the dwell law lost a pin (missing %r)" % tok)
     # the gate must live INSIDE the rolling branch (trigger mode and the stopped scope stay immediate)
-    if "if (_timebaseDwellTimer.IsEnabled)" not in ow:
+    if "if (_timebaseDwellDeadlineMs > nowMs)" not in ow:
         problems.append("the dwell gate is gone from the rolling branch")
     # the LIGHT fields must sit in the handler head — the chart answers the knob instantly
     head = ow.split("private void OnTimebaseKnobChanged()", 1)[1][:2600]
@@ -14486,15 +14483,16 @@ def check_r82_close_path_lifecycle():
     body_end = win.find("\n        private ", ai)
     body = win[ai:body_end if body_end > 0 else len(win)]
 
-    # (1) every timer the window owns dies with it
-    for tok in ("_rearmTimer.Stop();",
-                "_timebaseSettleTimer.Stop();",
-                "_timebaseDwellTimer.Stop();",
+    # (1) every timer / scheduled deadline the window owns dies with it
+    for tok in ("_rearmDeadlineMs = 0L;",
+                "_timebaseSettleDeadlineMs = 0L;",
+                "_timebaseDwellDeadlineMs = 0L;",
                 "_timebaseDwellPending = false;",
-                "if (_autoTimer != null) _autoTimer.Stop();",
-                "if (_singleArmTimer != null) _singleArmTimer.Stop();"):
+                "_autoTimerActive = false;",
+                "_singleArmDeadlineMs = 0L;",
+                "_uiHousekeepingTimer.Stop();"):
         if tok not in body:
-            problems.append("the close path must stop the window's every timer (R8-2): OnWindowClosed lost %r" % tok)
+            problems.append("the close path must stop the window's every timer/deadline (R8-2): OnWindowClosed lost %r" % tok)
 
     # (2) the UI-blocking wait is GONE from the window's close
     if "try { _deviceTeardown.Wait(5000); }" in win:
@@ -15852,68 +15850,40 @@ def check_e1_teardown_lifecycle():
 
     stop_run = scope.split("private string StopRunDevice()")[1].split("\n        private ")[0]
     teardown = scope.split("private void TeardownDevice(")[1].split("\n        private ")[0]
-    finalize_core = scope.split("private void FinalizeRecordingCore(")[1].split("\n        private ")[0]
+    close_rec = scope.split("private void CloseRunPlanarRecorder(")[1].split("\n        private ")[0]
 
-    # (1) F-01 — freeze, never dispose, on the UI path
-    for tok in ("StreamPump pump = _runPump;",
-                "PumpedSampleSource[] stages = _runPumpStages.ToArray();",
-                "DeviceStreamSource[] taps = _runDeviceTaps.ToArray();",
-                # GPT-F06 evolution: the teardown call carries the frozen
-                # drain-exit announce (the machine's stage-1 borrower)
-                "TeardownDevice(device, previous, stopTask, pump, stages, taps, drainExit, teardownGeneration);"):
+    # (1) F-01 / Phase 3 — freeze PlanarLiveSession + PlanarChannelStreamSource[] on UI, dispose off UI
+    for tok in ("var planarSources = _runPlanarSources.ToArray();",
+                "_runPlanarSources.Clear();",
+                "TeardownDevice(device, previous, stopTask, planarSources, rawArchive, planarShadow, drainExit, teardownGeneration, recordStartIncomplete, planarRecorder);"):
         if tok not in stop_run:
             problems.append("the teardown freeze lost a pin (missing %r)" % tok)
-    if "tap.Dispose();" in stop_run:
-        problems.append("StopRunDevice must FREEZE the taps, not dispose them (the 2 s pump join never rides the UI — F-01)")
-    if "stage.Dispose();" in stop_run:
-        problems.append("StopRunDevice must FREEZE the stages, not dispose them (the drain's last in-flight tick reads them — F-01)")
-    # the freeze order: the pump bundle must exist BEFORE the taps freeze
-    if not (stop_run.find("StreamPump pump = _runPump;") < stop_run.find("DeviceStreamSource[] taps = _runDeviceTaps.ToArray();")):
-        problems.append("the freeze order: the pump/stages freeze precedes the taps freeze")
+    if ".Dispose();" in stop_run:
+        problems.append("StopRunDevice must FREEZE the session/sources, not dispose them on the UI (F-01)")
 
     # (2) F-02 — the checked wait + the retained drain (TeardownDevice).
-    # GPT-F06 evolution: the Thread.Join became the worker's ANNOUNCED exit
-    # (a TaskCompletionSource the loop's finally sets) waited BOUNDED
-    # inside the machine's drain stage; the law is unchanged — the wait is
-    # CHECKED, the reference is RETAINED on a timeout (only the VERIFIED
-    # exit nulls the field), and the stuck drain is named.
     if "delegate { return drainExit == null || drainExit.Wait(2000); }" not in teardown:
         problems.append("the drain exit wait must be CHECKED (an unconditional null orphaned stuck workers — F-02)")
     if "_drainWorker = null;" not in teardown:
         problems.append("the verified-exit arm must still clear the field")
     if "drain worker did not exit within 2 s" not in teardown:
         problems.append("a retained (timed-out) drain must be NAMED, never silent — F-02")
-    # R283: preserve the tap subscribers through the device STOP/EOS barrier;
-    # only the later resources stage may detach the ingress sink and close it.
+    # R283 / Phase 3: drain -> STOP/EOS -> planar session -> resources (recorder close + lossless retire)
     i_drain = teardown.find('new Enf.OcsFFT.Core.Streams.TeardownChain.Stage("drain"')
     i_device = teardown.find('new Enf.OcsFFT.Core.Streams.TeardownChain.Stage("device"')
+    i_planar = teardown.find('new Enf.OcsFFT.Core.Streams.TeardownChain.Stage("planar"')
     i_resources = teardown.find('new Enf.OcsFFT.Core.Streams.TeardownChain.Stage("resources"')
-    device_stage = teardown[i_device:i_resources] if 0 <= i_device < i_resources else ""
+    device_stage = teardown[i_device:i_planar] if 0 <= i_device < i_planar else ""
     resources = teardown[i_resources:] if i_resources >= 0 else ""
     if not ("StopAndObserveTail(1500, out deviceStopConfirmed)" in device_stage
-            and 0 <= i_drain < i_device < i_resources
-            and 0 <= resources.find("DisposePumpBundle(pump, stages);")
-                < resources.find("tap.SetRecordSink(null)")
-                < resources.find("CloseRunRecorder(recorder,")
-                < resources.find("tap.Dispose();")):
-        problems.append("R283 order: drain -> STOP/EOS -> pump bundle -> ingress sink detach -> recorder close -> tap disposal")
-    if "private static void DisposePumpBundle(StreamPump pump, PumpedSampleSource[] stages)" not in scope:
-        problems.append("the deferred disposal helper must exist (the one bundle, two call sites)")
+            and 0 <= i_drain < i_device < i_planar < i_resources
+            and 0 <= resources.find("CloseRunPlanarRecorder(")
+                < resources.find("RetireLosslessLeg();")):
+        problems.append("R283 / Phase 3 order: drain -> STOP/EOS -> planar -> resources (recorder close -> lossless retire)")
 
-    # (3) F-03 — the recorder ownership
-    for tok in ("DeepRecorder recCapture = recRoll != null ? recRoll : _recorder;",   # R30: the roll may have swapped the instance — the capture rides the swap
-                "if (recCapture != null && ch == _recChannel)",
-                "recCapture.Append(chunk);",
-                "if (ReferenceEquals(_recorder, recCapture))",
-                "DeepRecorder failed = recCapture;",
-                "not re-finalized (the owner closes it)"):
-        if tok not in scope:
-            problems.append("the recorder ownership lost a pin (missing %r) — F-03" % tok)
-    if "if (rec == null) return;" not in finalize_core:
-        problems.append("FinalizeRecordingCore must be null-safe (the marshal path's SamplesWritten read — F-03)")
-    # the OLD shapes must be gone
-    if "DeepRecorder failed = _recorder;" in scope:
-        problems.append("the catch must capture the FAILED instance, never re-read the field — F-03")
+    # (3) F-03 / Phase 3 — captured recorder close is null-safe
+    if "if (rec == null) return;" not in close_rec:
+        problems.append("CloseRunPlanarRecorder must be null-safe — F-03")
     return problems
 
 
@@ -16559,13 +16529,9 @@ def check_r83_normal_priority_starvation_verdict():
     if "UI-freeze watchdog" not in win:
         problems.append("the bounding laws (R8-3): the UI-freeze watchdog's mention is gone from the verdict comment")
 
-    # (3) the timers ride Normal (the deliberate trade — both scope + FFT).
-    # The stream timer's construction is pinned EXACTLY (a bare count is
-    # forgeable — three sites share the shape).
-    if "_streamTimer = new DispatcherTimer(DispatcherPriority.Normal)" not in win:
-        problems.append("the Normal timers (R8-3): the scope's stream timer must ride Normal (the B6 trade — the deliberate choice above Render)")
-    if "_statusTimer = new DispatcherTimer(DispatcherPriority.Normal)" not in win:
-        problems.append("the Normal timers (R8-3): the census timer must ride Normal")
+    # (3) the consolidated housekeeping timer + STFT live timer ride Normal
+    if "_uiHousekeepingTimer = new DispatcherTimer(DispatcherPriority.Normal)" not in win:
+        problems.append("the Normal timers (R8-3 / Phase 2): the scope's consolidated housekeeping timer must ride Normal")
     if "_liveTimer = new System.Windows.Threading.DispatcherTimer(\n                System.Windows.Threading.DispatcherPriority.Normal)" not in spec:
         problems.append("the FFT live timer (R8-3/E-4): SpectrogramWindow's live timer must ride Normal (the fully-qualified construction)")
     return problems
@@ -25218,14 +25184,14 @@ def check_r251j_separator():
             if tok not in text:
                 problems.append(label + " (missing '%s')" % tok)
 
-    pins("src/OcsFFT.Charting/Views/SimpleLineChart.xaml.cs",
-         ["public double TakeDrawMaxMs()",
-          "Chart.Rendered += OnChartRendered",
-          "CompositionTarget.Rendering += OnFrameStartForDraw"],
-         "SimpleLineChart must time the chart draw")
+    pins("src/OcsFFT.App/Controls/NativeScopeChart.cs",
+         ["public void TakeDrawMetrics(out double avgMs, out double maxMs, out double buildMs, out double writeMs, out double overlayMs)",
+          "public double TakeDrawMaxMs()",
+          "LastRenderTotalMs"],
+         "NativeScopeChart must time the chart draw")
     pins("src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
-         ["Key.F9", "dmax=", "cfg=", "drop=", "chart=off",
-          "TakeDrawMaxMs()", "_censusDropBase"],
+         ["Key.F9", "dmax=", "bmBuild=", "bmWrite=", "bmOverlay=", "cfg=", "drop=", "chart=off",
+          "TakeDrawMetrics(", "_censusDropBase"],
          "the window must carry the F9 A/B + the self-describing census")
     return problems
 
@@ -30287,17 +30253,14 @@ def check_r282at_a_round():
         if token not in scope:
             problems.append("the volatile law must carry '" + token + "'")
 
-    # (2) the frozen arrays
-    for token in ("private volatile DeviceStreamSource[] _runDeviceTapsFrozen = new DeviceStreamSource[0];",
-                  "private volatile PumpedSampleSource[] _runPumpStagesFrozen = new PumpedSampleSource[0];",
-                  "_runDeviceTapsFrozen = _runDeviceTaps.ToArray();",
-                  "_runPumpStagesFrozen = _runPumpStages.ToArray();",
-                  "_runDeviceTapsFrozen = new DeviceStreamSource[0];",
-                  "_runPumpStagesFrozen = new PumpedSampleSource[0];"):
+    # (2) the frozen planar source array (Phase 3 unification)
+    for token in ("private volatile Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource[] _runPlanarSourcesFrozen =",
+                  "_runPlanarSourcesFrozen = _runPlanarSources.ToArray();",
+                  "_runPlanarSourcesFrozen = new Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource[0];"):
         if token not in scope:
             problems.append("the frozen-array law must carry '" + token + "'")
-    if scope.count("in _runDeviceTapsFrozen") != 2 or scope.count("in _runPumpStagesFrozen") != 2:
-        problems.append("LiveBacklog AND the census drops must both read the frozen copies (2 sites each)")
+    if "var frozen = _runPlanarSourcesFrozen;" not in scope:
+        problems.append("LiveBacklog and census drops must read _runPlanarSourcesFrozen")
 
     # (3) RunningMeasurements' gate
     for token in ("private readonly object _gate = new object();",
@@ -55335,6 +55298,133 @@ CHECKS.extend([
      check_r718_sram_relocation),
 ])
 
+
+def check_phase1_3_native_perf_and_planar_unification():
+    """Phases 1-4: WriteableBitmap zero-alloc native rendering, consolidated
+    Normal housekeeping timer + triple-buffered off-UI planar frame worker,
+    unified PlanarLiveSession / PlanarChannelStreamSource hardware pipeline
+    (zero DeviceStreamSource / StreamPump / legacy kill switches), and
+    startup/render/GC/composition perf telemetry."""
+    problems = []
+    app = os.path.join(SOLUTION, "src", "OcsFFT.App")
+    core = os.path.join(SOLUTION, "src", "OcsFFT.Core")
+
+    def rd(base, *parts):
+        return read_text(os.path.join(base, *parts)).decode("utf-8-sig", errors="replace")
+
+    chart = rd(app, "Controls", "NativeScopeChart.cs")
+    scope = rd(app, "Views", "OscilloscopeWindow.xaml.cs")
+    scope_xaml = rd(app, "Views", "OscilloscopeWindow.xaml")
+    fft = rd(app, "Views", "OscilloscopeWindow.LiveFft.cs")
+    logger = rd(app, "Views", "OscilloscopeWindow.ScopeLogger.cs")
+    enf2 = rd(app, "Views", "OscilloscopeWindow.Enf2Live.cs")
+    app_cs = rd(app, "App.xaml.cs")
+    metrics = rd(app, "Views", "PlanarFastMetricsFeed.cs")
+    session = rd(core, "Acquisition", "PlanarLiveSession.cs")
+    psrc = rd(core, "Acquisition", "PlanarChannelStreamSource.cs")
+    trig = rd(core, "Signals", "TriggeredAcquisition.cs")
+    store = rd(core, "Acquisition", "PlanarAcquisitionStore.cs")
+    spec = rd(app, "Views", "SpectrogramWindow.xaml.cs")
+
+    def strip_comments(src):
+        return re.sub(r"//.*", "", src)
+
+    chart_code = strip_comments(chart)
+    scope_code = strip_comments(scope)
+    fft_code = strip_comments(fft)
+    logger_code = strip_comments(logger)
+    enf2_code = strip_comments(enf2)
+    spec_code = strip_comments(spec)
+
+    # Phase 1: NativeScopeChart WriteableBitmap zero-alloc rendering
+    for tok in ("WriteableBitmap _traceBitmap;",
+                "PixelFormats.Bgra32",
+                "DrawingGroup _cachedGridGroup;",
+                "public void TakeDrawMetrics(out double avgMs, out double maxMs, out double buildMs, out double writeMs, out double overlayMs)",
+                "public double LastRenderTraceBuildMs",
+                "public double LastRenderBitmapWriteMs",
+                "public double LastRenderOverlayMs",
+                "public double TakeOverviewEnvelopeMaxMs()"):
+        if tok not in chart:
+            problems.append("Phase 1 NativeScopeChart missing %r" % tok)
+    if re.search(r"\b(StreamGeometry|DispatcherTimer)\b", chart_code):
+        problems.append("Phase 1 NativeScopeChart must not use StreamGeometry or DispatcherTimer")
+
+    # Phase 2: off-UI triple-buffered worker + consolidated Normal housekeeping + off-UI Live FFT
+    for tok in ("private sealed class PreparedPlanarFrame",
+                "SpawnPlanarFrameWorker()",
+                "PlanarFrameWorkerLoop(int myGen)",
+                "RefreshPlanarDirectDisplayParamsInPlace()",
+                "_uiHousekeepingTimer = new DispatcherTimer(DispatcherPriority.Normal)",
+                "OnUiHousekeepingTick("):
+        if tok not in scope:
+            problems.append("Phase 2 OscilloscopeWindow missing %r" % tok)
+    for retired in ("_scopeFftTimer", "_scopeLogTimer", "_enf2DisplayTimer",
+                    "_singleArmTimer", "_rearmTimer", "_timebaseSettleTimer",
+                    "_timebaseDwellTimer", "_triggerStatusTimer", "_streamTimer",
+                    "_statusTimer"):
+        pat = r"\b" + re.escape(retired) + r"\b"
+        if (re.search(pat, scope_code) or re.search(pat, fft_code)
+                or re.search(pat, logger_code) or re.search(pat, enf2_code)):
+            problems.append("Phase 2 retired timer still present: %r" % retired)
+    for tok in ("private volatile bool _scopeFftWorkerActive;",
+                "internal double TakeScopeFftMaxMs()",
+                "private void ServiceScopeFftUiSync()"):
+        if tok not in fft:
+            problems.append("Phase 2 LiveFft missing %r" % tok)
+    if "internal void ServiceScopeLoggerTick()" not in logger:
+        problems.append("Phase 2 ScopeLogger missing ServiceScopeLoggerTick()")
+    if "internal void ServiceEnf2DisplayFrame()" not in enf2:
+        problems.append("Phase 2 Enf2Live missing ServiceEnf2DisplayFrame()")
+    if "public double TakeMaxComputeMs()" not in metrics:
+        problems.append("Phase 2 PlanarFastMetricsFeed missing TakeMaxComputeMs()")
+
+    # Phase 3: unified PlanarLiveSession / PlanarChannelStreamSource + no legacy flags/rings
+    for tok in ("public sealed class PlanarChannelStreamSource",
+                "public bool WireIndexApproximatelyVerified",
+                "public int GenerateIntoSegments(",
+                "public static long SyncAllToTail("):
+        if tok not in psrc:
+            problems.append("Phase 3 PlanarChannelStreamSource missing %r" % tok)
+    for tok in ("public void AttachLosslessRecorders(",
+                "public void DetachLosslessRecorders()",
+                "public bool WaitForNewFrame(",
+                "public void PulseFrameWake()"):
+        if tok not in session:
+            problems.append("Phase 3 PlanarLiveSession missing %r" % tok)
+    if "public int TryScanEdgeTriggerWindow(" not in store:
+        problems.append("Phase 3 PlanarAcquisitionStore missing TryScanEdgeTriggerWindow")
+    if "WireIndexApproximatelyVerified" not in trig or "RequireIndexedRound" not in trig:
+        problems.append("Phase 3 TriggeredAcquisition missing strict index contract pins")
+    for retired in ("DeviceStreamSource", "StreamPump", "PumpedSampleSource",
+                    "TryApplySynchronizedSlimSkip", "TryRetirePump", "DisposePumpBundle",
+                    "_runDeviceTaps", "_runPump", "_runDeepRecorder", "_runDrainSlim",
+                    "_losslessByTap", "OCSFFT_PLANAR_LIVE", "OCSFFT_PLANAR_SHADOW",
+                    "OCSFFT_PLANAR_DIRECT", "OCSFFT_PLANAR_RECORD",
+                    "OCSFFT_FAST_METRICS", "OCSFFT_DRAIN_SLIM", "OCSFFT_DRAIN_PROFILE"):
+        if re.search(r"\b" + re.escape(retired) + r"\b", scope_code):
+            problems.append("Phase 3 retired legacy symbol back in OscilloscopeWindow.xaml.cs: %r" % retired)
+    if "OCSFFT_PLANAR_RECORD" in scope_xaml:
+        problems.append("Phase 3 retired OCSFFT_PLANAR_RECORD opt-out text back in OscilloscopeWindow.xaml")
+    for retired in ("OCSFFT_PLANAR_FFT", "OCSFFT_PLANAR_STFT"):
+        if retired in fft_code or retired in spec_code:
+            problems.append("Phase 3 retired FFT/STFT kill-switch back in code: %r" % retired)
+
+    # Phase 4: Startup & runtime perf telemetry
+    if "WPF/GC telemetry" not in app_cs or "RenderTier=" not in app_cs or "GCLatency=" not in app_cs:
+        problems.append("Phase 4 App.xaml.cs missing startup WPF/GC telemetry")
+    for tok in ("[ui-gap]", "_secDoneCompLagMaxMs", "compLag=",
+                "davg=", "bmBuild=", "bmWrite=", "bmOverlay=",
+                "buildMs=", "metricsMs=", "fftms=", "alloc=", "direct=", "ovmax="):
+        if tok not in scope:
+            problems.append("Phase 4 telemetry missing %r in OscilloscopeWindow.xaml.cs" % tok)
+    return problems
+
+
+CHECKS.extend([
+    ("Phases 1-4: WriteableBitmap chart, worker/timer consolidation, unified planar pipeline, perf telemetry",
+     check_phase1_3_native_perf_and_planar_unification),
+])
 
 
 def main():

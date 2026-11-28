@@ -246,6 +246,139 @@ namespace Enf.OcsFFT.Core.Acquisition
             return false;
         }
 
+        public bool TrySnapshotSynchronizedTail(int maxSamples, double[][] buffersByScopeChannel,
+            out int copiedPerChannel, out int channelMask, out long endPublishedG, out double sampleRateHz, out string refusal)
+        {
+            copiedPerChannel = 0;
+            channelMask = 0;
+            endPublishedG = 0L;
+            sampleRateHz = 0.0;
+            refusal = null;
+            if (maxSamples <= 0)
+            {
+                refusal = "Scope Tap snapshot depth must be positive.";
+                return false;
+            }
+            if (buffersByScopeChannel == null || buffersByScopeChannel.Length < _channelCount)
+            {
+                refusal = "Planar MSO buffer slots do not cover all scope channels.";
+                return false;
+            }
+            if (_session.FaultCount > 0 || _session.Store.IsFaulted)
+            {
+                refusal = "Planar acquisition store faulted; wait for a fresh run.";
+                return false;
+            }
+
+            int planeCount = _session.PlaneCount;
+            if (planeCount <= 0) return false;
+            PlanarAcquisitionStore store = _session.Store;
+            const int MaxAttempts = 2;
+
+            for (int attempt = 0; attempt < MaxAttempts; attempt++)
+            {
+                PlanarStoreSnapshot boundary = store.CaptureSnapshot();
+                if (!boundary.IsSeeded || boundary.PublishedG <= boundary.FirstValidG)
+                    return false;
+
+                long endG = boundary.PublishedG;
+                long minStart = boundary.FirstValidG;
+                double segRateHz = boundary.SampleRateHz;
+                if (boundary.TimeAxis != null)
+                {
+                    TimeAxisBreak seg;
+                    if (boundary.TimeAxis.TryGetSegmentAt(endG - 1L, out seg)
+                        && seg.SecondsPerSample > 0.0)
+                    {
+                        segRateHz = 1.0 / seg.SecondsPerSample;
+                        if (seg.StartIndex > minStart) minStart = seg.StartIndex;
+                    }
+                }
+                if (!(segRateHz > 0.0) || double.IsNaN(segRateHz) || double.IsInfinity(segRateHz))
+                {
+                    refusal = "Planar sample rate must be positive and finite.";
+                    return false;
+                }
+
+                GapLedgerSnapshot gaps = boundary.Gaps;
+                if (gaps != null && gaps.Count > 0)
+                {
+                    int gi = gaps.FirstEndingAfter(minStart);
+                    for (int i = gi; i < gaps.Count; i++)
+                    {
+                        GapInterval hole = gaps[i];
+                        if (hole.StartG >= endG) break;
+                        if (hole.EndG > minStart) minStart = hole.EndG;
+                    }
+                }
+
+                long available = endG - minStart;
+                if (available <= 0L)
+                {
+                    refusal = "Planar MSO tail interrupted by a wire gap; wait for the next continuous frame.";
+                    return false;
+                }
+
+                int take = (int)Math.Min(available, (long)maxSamples);
+                long startG = endG - take;
+                bool retry = false;
+                int filledMask = 0;
+
+                for (int p = 0; p < planeCount; p++)
+                {
+                    int scIdx = _session.GetScopeChannelForPlane(p);
+                    if (scIdx < 0 || scIdx >= buffersByScopeChannel.Length
+                        || buffersByScopeChannel[scIdx] == null || buffersByScopeChannel[scIdx].Length < take)
+                    {
+                        refusal = "Planar MSO channel buffer is undersized.";
+                        return false;
+                    }
+                    ScopeChannel sc = _scopeChannels[scIdx];
+                    lock (_planeGates[p])
+                    {
+                        if (sc != null) sc.SetSampleRate(segRateHz);
+                        long frontRev = sc != null ? sc.BeginFrontEndObservation() : 0L;
+                        if ((frontRev & 1L) != 0L)
+                        {
+                            retry = true;
+                            break;
+                        }
+                        ChannelLinearMap displayMap = _trackers[p].UpdateAndGetDisplayMap(store, p, sc);
+                        if (!displayMap.IsValid)
+                        {
+                            refusal = "Channel front-end calibration map is invalid.";
+                            return false;
+                        }
+                        bool bwLimit = sc != null && sc.BwLimit;
+                        bool ignoredWarmup;
+                        int valid = PlanarConditioningTracker.ReadConditionedWindow(
+                            store, p, startG, take, displayMap, bwLimit, segRateHz,
+                            buffersByScopeChannel[scIdx], 0, out ignoredWarmup);
+                        ChannelFrontEndState ignoredFe;
+                        if (valid != take || (sc != null && !sc.TryCompleteFrontEndObservation(frontRev, out ignoredFe)))
+                        {
+                            retry = true;
+                            break;
+                        }
+                    }
+                    filledMask |= 1 << scIdx;
+                }
+
+                if (retry) continue;
+                if (!store.IsSnapshotRangeStillRetained(boundary, startG, endG - 1L))
+                    continue;
+
+                copiedPerChannel = take;
+                channelMask = filledMask;
+                endPublishedG = endG;
+                sampleRateHz = segRateHz;
+                refusal = null;
+                return true;
+            }
+            refusal = "Planar MSO snapshot contended with retention wrap; wait and retry.";
+            return false;
+        }
+
         private static long ComputeEpochToken(long generation, long frontRev)
         {
             return unchecked((generation * 397L) ^ (frontRev & ~1L));

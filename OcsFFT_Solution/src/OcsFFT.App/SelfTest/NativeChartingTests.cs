@@ -109,6 +109,8 @@ namespace Enf.OcsFFT.App
             DirectPlanarRetentionWrapAndWiderThanStoreClamp();
             DirectPlanarLineSkewAndXPosRendering();
             ScopeTapHubFftSnapshotMeasurementSuiteParity();
+            ScopeTapHubPlanarMsoLockstepSnapshot();
+            NativeFftAndDigitalLaneReplacementParity();
         }
 
         private static void RunningMeasurementExtremaOnly()
@@ -3909,6 +3911,133 @@ namespace Enf.OcsFFT.App
             CoreSelfTest.Check(ok,
                 "ScopeTapHub SubscribeFftSnapshot serves two-channel Measurement Suite snapshots at exact EndG without compat wakeup and falls back cleanly when ineligible",
                 detail);
+        }
+
+        private static void ScopeTapHubPlanarMsoLockstepSnapshot()
+        {
+            var dev = new TestPlanarFeedDevice();
+            Enf.OcsFFT.App.Services.ScopeTapProducer producer = null;
+            Enf.OcsFFT.App.Services.ScopeTapHub.Tap tap = null;
+            bool ok = false;
+            string detail = "";
+            try
+            {
+                const double fs = 2000000.0;
+                Enf.OcsFFT.App.Services.ScopeTapHub.RunStarted(3, fs, "rolling", 8,
+                    Enf.OcsFFT.Core.Signals.AcquisitionProvenance.Default, out producer);
+                var header = Enf.OcsFFT.App.Services.ScopeTapHub.Current;
+                using (var session = new Enf.OcsFFT.Core.Acquisition.PlanarLiveSession(
+                    dev, Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16, new[] { 0, 1, 2 }, 65536, null, new[] { "CH1", "CH2", "CH3" }))
+                {
+                    var maps = new[]
+                    {
+                        Enf.OcsFFT.Core.Acquisition.ChannelLinearMap.Identity(16),
+                        Enf.OcsFFT.Core.Acquisition.ChannelLinearMap.Identity(16),
+                        Enf.OcsFFT.Core.Acquisition.ChannelLinearMap.Identity(16)
+                    };
+                    var p0 = new short[2048];
+                    var p1 = new short[2048];
+                    var p2 = new short[2048];
+                    for (int i = 0; i < 2048; i++)
+                    {
+                        p0[i] = (short)(100 + i);
+                        p1[i] = (short)(200 + i);
+                        p2[i] = (short)(300 + i);
+                    }
+                    dev.Emit(new Enf.OcsFFT.Core.Acquisition.PlanarFrameGroup
+                    {
+                        FirstSampleIndex = 0, SampleCount = 2048, SampleRateHz = fs,
+                        Format = Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16,
+                        ChannelIds = new[] { "CH1", "CH2", "CH3" },
+                        Int16Planes = new[] { p0, p1, p2 }, LinearMaps = maps
+                    });
+
+                    var scs = new[]
+                    {
+                        new Enf.OcsFFT.Core.Signals.ScopeChannel(),
+                        new Enf.OcsFFT.Core.Signals.ScopeChannel(),
+                        new Enf.OcsFFT.Core.Signals.ScopeChannel()
+                    };
+                    var fftTap = new Enf.OcsFFT.Core.Acquisition.PlanarFftTap(session, scs, 3);
+                    Enf.OcsFFT.App.Services.ScopeTapHub.AttachPlanarFftTap(fftTap, header.RunId, true);
+                    tap = Enf.OcsFFT.App.Services.ScopeTapHub.SubscribeFftSnapshot();
+                    bool compatAsleep = !Enf.OcsFFT.App.Services.ScopeTapHub.RequiresCompatibilityFeed;
+
+                    double[][] analog;
+                    double outFs;
+                    long endG;
+                    string refusal;
+                    bool got = Enf.OcsFFT.App.Services.ScopeTapHub.TrySnapshotPlanarMso(
+                        header, 1024, out analog, out outFs, out endG, out refusal);
+                    ok = compatAsleep && got && refusal == null && analog != null && analog.Length >= 3
+                        && analog[0] != null && analog[1] != null && analog[2] != null
+                        && analog[0].Length == 1024 && analog[1].Length == 1024 && analog[2].Length == 1024
+                        && endG == 2048L && Math.Abs(outFs - fs) < 1e-6
+                        && Math.Abs(analog[0][1023] - maps[0].MapValue(p0[2047])) < 1e-9
+                        && Math.Abs(analog[2][1023] - maps[2].MapValue(p2[2047])) < 1e-9;
+                    if (!ok) detail = "compatAsleep=" + compatAsleep + " got=" + got + " refusal=" + refusal;
+                }
+            }
+            finally
+            {
+                if (tap != null) tap.Dispose();
+                Enf.OcsFFT.App.Services.ScopeTapHub.ClearPlanarFftTap();
+                if (producer != null) Enf.OcsFFT.App.Services.ScopeTapHub.TryRunStopped(producer);
+            }
+            CoreSelfTest.Check(ok,
+                "ScopeTapHub.TrySnapshotPlanarMso returns lockstep 3-channel analog slices without waking M2 compatibility",
+                detail);
+        }
+
+        private static void NativeFftAndDigitalLaneReplacementParity()
+        {
+            bool ok = false;
+            string detail = "";
+            Exception err = null;
+            var thread = new System.Threading.Thread(delegate()
+            {
+                try
+                {
+                    var chart = new Enf.OcsFFT.App.Controls.NativeFftChart();
+                    chart.Width = 480; chart.Height = 240;
+                    chart.SetAxisStyle("I (V)", "Q (V)",
+                        Enf.OcsFFT.Charting.Views.AxisTickStyle.Si,
+                        Enf.OcsFFT.Charting.Views.AxisTickStyle.Si);
+                    chart.SetScatterMode(0, true);
+                    chart.SetScatterMode(1, true);
+                    chart.SetParametricData(0, new[] { -1.0, 1.0, -1.0, 1.0 }, new[] { -1.0, -1.0, 1.0, 1.0 });
+                    chart.ZoomExtents();
+                    double x0 = 0.0, x1 = 0.0;
+                    bool gotScatterRange = chart.TryGetVisibleXRange(out x0, out x1) && x1 > x0;
+
+                    chart.SetScatterMode(0, false);
+                    chart.SetPreparedStaticData(0, new[] { 0.1, 0.5, 0.2, 0.8 }, 20, 10, 1000.0, 0.0);
+                    chart.SetRegionMarkers(new[] { 0.0 }, new[] { 0.01 }, new[] { "ACTIVE" });
+                    chart.ClearMarkers();
+                    chart.Measure(new System.Windows.Size(480, 240));
+                    chart.Arrange(new System.Windows.Rect(0, 0, 480, 240));
+                    chart.UpdateLayout();
+
+                    var lanes = new NativeDigitalLaneChart();
+                    lanes.Width = 600; lanes.Height = 260;
+                    lanes.BeginStream(10000);
+                    lanes.AppendStream(new uint[] { 0x0001u }, 1000.0);
+                    lanes.AppendStream(new uint[] { 0x0002u, 0x0004u, 0x0008u }, 1000.0);
+                    lanes.Measure(new System.Windows.Size(600, 260));
+                    lanes.Arrange(new System.Windows.Rect(0, 0, 600, 260));
+                    lanes.UpdateLayout();
+                    double latest = lanes.LatestSeconds;
+                    ok = gotScatterRange && latest > 0.0029 && latest < 0.0041;
+                    if (!ok) detail = "gotScatterRange=" + gotScatterRange + " latest=" + latest;
+                }
+                catch (Exception ex) { err = ex; }
+            });
+            thread.SetApartmentState(System.Threading.ApartmentState.STA);
+            thread.Start();
+            thread.Join();
+            CoreSelfTest.Check(err == null && ok,
+                "NativeFftChart (scatter + prepared static) and NativeDigitalLaneChart (FIFO stream) cover ModulationAnalyzer, PowerProfiler, and PatternOut",
+                err != null ? err.ToString() : detail);
         }
 
     }

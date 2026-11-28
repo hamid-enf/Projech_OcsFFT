@@ -1865,6 +1865,405 @@ namespace Enf.OcsFFT.Core.Acquisition
             }
         }
 
+        /// <summary>
+        /// Phase 3: Copy the next contiguous post-gap calibrated segment on a
+        /// single channel into caller-supplied dst (zero heap allocation), advancing
+        /// cursorG across any GapLedger holes or eviction gaps honestly.
+        /// Pass cursorG &lt; 0 on first call to anchor at FirstValidG.
+        /// </summary>
+        public int TryCopyNextContiguousCalibratedSegment(
+            int channel,
+            ref long cursorG,
+            double[] dst,
+            int maxCount,
+            out long wireStart,
+            out long gapSamplesSkipped,
+            out int gapEventsSkipped,
+            out bool overflowed,
+            out bool holeCapped,
+            out double sampleRateHz,
+            out bool estimated,
+            out long publishedGOut,
+            out long bufferedRemaining)
+        {
+            wireStart = 0L;
+            gapSamplesSkipped = 0L;
+            gapEventsSkipped = 0;
+            overflowed = false;
+            holeCapped = false;
+            sampleRateHz = 0.0;
+            estimated = false;
+            publishedGOut = 0L;
+            bufferedRemaining = 0L;
+            if (channel < 0 || channel >= _channelCount || dst == null || maxCount <= 0) return 0;
+            if (maxCount > dst.Length) maxCount = dst.Length;
+
+            lock (_writeGate)
+            {
+                if (!_seeded || _writeFault != null || _publishedG <= _firstValidG)
+                    return 0;
+
+                long retainedFirst = _firstValidG;
+                long oldest = _publishedG - _retentionCapacitySamples;
+                if (oldest > retainedFirst) retainedFirst = oldest;
+
+                publishedGOut = _publishedG;
+                sampleRateHz = _sampleRateHz;
+                estimated = _sampleIndexEstimated;
+
+                if (cursorG < 0L)
+                {
+                    cursorG = retainedFirst;
+                }
+                else if (cursorG < retainedFirst)
+                {
+                    overflowed = true;
+                    gapSamplesSkipped += retainedFirst - cursorG;
+                    cursorG = retainedFirst;
+                }
+
+                GapLedgerSnapshot gaps = _gapLedger.GetSnapshot();
+                int gi = gaps.FirstEndingAfter(cursorG);
+                while (gi < gaps.Count && gaps[gi].StartG <= cursorG)
+                {
+                    long gapEnd = gaps[gi].EndG;
+                    if (gapEnd > _publishedG) gapEnd = _publishedG;
+                    if (gapEnd <= cursorG)
+                    {
+                        bufferedRemaining = Math.Max(0L, _publishedG - cursorG);
+                        return 0;
+                    }
+                    gapSamplesSkipped += gapEnd - cursorG;
+                    gapEventsSkipped++;
+                    cursorG = gapEnd;
+                    gi++;
+                }
+
+                if (cursorG >= _publishedG)
+                {
+                    bufferedRemaining = 0L;
+                    return 0;
+                }
+
+                long segEnd = _publishedG;
+                if (gi < gaps.Count && gaps[gi].StartG < segEnd)
+                {
+                    segEnd = gaps[gi].StartG;
+                    holeCapped = true;
+                }
+
+                long avail = segEnd - cursorG;
+                if (avail <= 0L)
+                {
+                    bufferedRemaining = Math.Max(0L, _publishedG - cursorG);
+                    return 0;
+                }
+
+                int take = avail > maxCount ? maxCount : (int)avail;
+                wireStart = cursorG;
+                CopyCalibratedWindowLocked(channel, cursorG, take, _hardwareMaps[channel], dst, 0);
+                cursorG += take;
+                if (!holeCapped && gi < gaps.Count && gaps[gi].StartG == cursorG)
+                    holeCapped = true;
+                bufferedRemaining = Math.Max(0L, _publishedG - cursorG);
+                return take;
+            }
+        }
+
+        /// <summary>
+        /// Phase 3: Copy the next contiguous post-gap calibrated segment for ALL
+        /// planes simultaneously from one shared cursorG under a single store lock.
+        /// Guarantees 0-sample cross-channel skew.
+        /// </summary>
+        public int TryCopySynchronizedContiguousSegment(
+            ref long cursorG,
+            double[][] dstByPlane,
+            int maxCount,
+            out long wireStart,
+            out long gapSamplesSkipped,
+            out int gapEventsSkipped,
+            out bool overflowed,
+            out bool holeCapped,
+            out double sampleRateHz,
+            out bool estimated,
+            out long publishedGOut)
+        {
+            wireStart = 0L;
+            gapSamplesSkipped = 0L;
+            gapEventsSkipped = 0;
+            overflowed = false;
+            holeCapped = false;
+            sampleRateHz = 0.0;
+            estimated = false;
+            publishedGOut = 0L;
+            if (dstByPlane == null || dstByPlane.Length < _channelCount || maxCount <= 0) return 0;
+            for (int ch = 0; ch < _channelCount; ch++)
+            {
+                if (dstByPlane[ch] == null || dstByPlane[ch].Length < maxCount) return 0;
+            }
+
+            lock (_writeGate)
+            {
+                if (!_seeded || _writeFault != null || _publishedG <= _firstValidG)
+                    return 0;
+
+                long retainedFirst = _firstValidG;
+                long oldest = _publishedG - _retentionCapacitySamples;
+                if (oldest > retainedFirst) retainedFirst = oldest;
+
+                publishedGOut = _publishedG;
+                sampleRateHz = _sampleRateHz;
+                estimated = _sampleIndexEstimated;
+
+                if (cursorG < 0L)
+                {
+                    cursorG = retainedFirst;
+                }
+                else if (cursorG < retainedFirst)
+                {
+                    overflowed = true;
+                    gapSamplesSkipped += retainedFirst - cursorG;
+                    cursorG = retainedFirst;
+                }
+
+                GapLedgerSnapshot gaps = _gapLedger.GetSnapshot();
+                int gi = gaps.FirstEndingAfter(cursorG);
+                while (gi < gaps.Count && gaps[gi].StartG <= cursorG)
+                {
+                    long gapEnd = gaps[gi].EndG;
+                    if (gapEnd > _publishedG) gapEnd = _publishedG;
+                    if (gapEnd <= cursorG) return 0;
+                    gapSamplesSkipped += gapEnd - cursorG;
+                    gapEventsSkipped++;
+                    cursorG = gapEnd;
+                    gi++;
+                }
+
+                if (cursorG >= _publishedG) return 0;
+
+                long segEnd = _publishedG;
+                if (gi < gaps.Count && gaps[gi].StartG < segEnd)
+                {
+                    segEnd = gaps[gi].StartG;
+                    holeCapped = true;
+                }
+
+                long avail = segEnd - cursorG;
+                if (avail <= 0L) return 0;
+
+                int take = avail > maxCount ? maxCount : (int)avail;
+                wireStart = cursorG;
+                for (int ch = 0; ch < _channelCount; ch++)
+                {
+                    CopyCalibratedWindowLocked(ch, cursorG, take, _hardwareMaps[ch], dstByPlane[ch], 0);
+                }
+                cursorG += take;
+                if (!holeCapped && gi < gaps.Count && gaps[gi].StartG == cursorG)
+                    holeCapped = true;
+                return take;
+            }
+        }
+
+        /// <summary>
+        /// Phase 3 fast-path edge trigger scan directly over retained planar pages
+        /// without per-chunk double[] allocation. Supports DC-coupled rising/falling/both
+        /// edge triggers with optional hysteresis on Int8/Int16/Float64 planes.
+        /// Returns 1 when triggered and all plane windows [trigG-pre, trigG+post) are copied,
+        /// 0 when no crossing found yet (advancing searchG), or -1 if waiting for post samples.
+        /// </summary>
+        public int TryScanEdgeTriggerWindow(
+            int triggerPlane,
+            ref long searchG,
+            ChannelLinearMap triggerMap,
+            double levelEng,
+            double hysteresisEng,
+            int edgeMode, // 0=Rising, 1=Falling, 2=Both
+            int preSamples,
+            int postSamples,
+            int maxScanSamples,
+            ChannelLinearMap[] outputMaps,
+            double[][] outWindows,
+            out long triggerG,
+            out double sampleRateHz,
+            out bool estimated,
+            out bool overflowed)
+        {
+            triggerG = -1L;
+            sampleRateHz = 0.0;
+            estimated = false;
+            overflowed = false;
+            if (triggerPlane < 0 || triggerPlane >= _channelCount || !triggerMap.IsValid || triggerMap.IsGnd)
+                return 0;
+            int totalWin = preSamples + postSamples;
+            if (totalWin < 2 || postSamples < 1 || preSamples < 0 || maxScanSamples < 2)
+                return 0;
+            if (outWindows == null || outWindows.Length < _channelCount || outputMaps == null || outputMaps.Length < _channelCount)
+                return 0;
+            for (int ch = 0; ch < _channelCount; ch++)
+            {
+                if (outWindows[ch] == null || outWindows[ch].Length < totalWin) return 0;
+            }
+
+            double hyst = hysteresisEng > 0.0 ? hysteresisEng : 0.0;
+            double loLevel = levelEng - hyst;
+            double hiLevel = levelEng + hyst;
+
+            lock (_writeGate)
+            {
+                if (!_seeded || _writeFault != null || _publishedG <= _firstValidG)
+                    return 0;
+
+                long retainedFirst = _firstValidG;
+                long oldest = _publishedG - _retentionCapacitySamples;
+                if (oldest > retainedFirst) retainedFirst = oldest;
+
+                sampleRateHz = _sampleRateHz;
+                estimated = _sampleIndexEstimated;
+
+                long minStart = retainedFirst + preSamples;
+                if (searchG < 0L) searchG = minStart;
+                else if (searchG < minStart)
+                {
+                    if (searchG < retainedFirst) overflowed = true;
+                    searchG = minStart;
+                }
+
+                long maxTrig = _publishedG - postSamples;
+                if (maxTrig < searchG) return -1;
+
+                long scanEnd = searchG + maxScanSamples;
+                if (scanEnd > maxTrig + 1L) scanEnd = maxTrig + 1L;
+
+                GapLedgerSnapshot gaps = _gapLedger.GetSnapshot();
+                long g = searchG;
+                bool hasPrev = false;
+                double prevVal = 0.0;
+                bool armedRising = false;
+                bool armedFalling = false;
+
+                if (g - 1L >= retainedFirst && !gaps.IntersectsInclusive(g - 1L, g - 1L))
+                {
+                    if (TryReadRawSampleLocked(triggerPlane, g - 1L, out double prevRaw))
+                    {
+                        prevVal = triggerMap.MapValue(prevRaw);
+                        if (!double.IsNaN(prevVal) && !double.IsInfinity(prevVal))
+                        {
+                            hasPrev = true;
+                            armedRising = prevVal <= loLevel;
+                            armedFalling = prevVal >= hiLevel;
+                        }
+                    }
+                }
+
+                while (g < scanEnd)
+                {
+                    int gi = gaps.FirstEndingAfter(g);
+                    if (gi < gaps.Count && gaps[gi].StartG <= g)
+                    {
+                        long jump = gaps[gi].EndG + preSamples;
+                        if (jump <= g) jump = g + 1L;
+                        g = jump;
+                        hasPrev = false;
+                        armedRising = armedFalling = false;
+                        continue;
+                    }
+
+                    long pageIdx = g >> PageShift;
+                    int slot = (int)(pageIdx & _pageRingMask);
+                    int offset = (int)(g & PageMask);
+                    long chunkEnd = ((pageIdx + 1L) << PageShift);
+                    if (chunkEnd > scanEnd) chunkEnd = scanEnd;
+                    if (gi < gaps.Count && gaps[gi].StartG < chunkEnd) chunkEnd = gaps[gi].StartG;
+
+                    if (Volatile.Read(ref _pageTags[slot]) != pageIdx || chunkEnd <= g)
+                    {
+                        g = Math.Max(g + 1L, chunkEnd);
+                        hasPrev = false;
+                        armedRising = armedFalling = false;
+                        continue;
+                    }
+
+                    int chunk = (int)(chunkEnd - g);
+                    sbyte[] p8 = _format == SampleCodeFormat.Int8 ? _i8Pages[triggerPlane][slot] : null;
+                    short[] p16 = _format == SampleCodeFormat.Int16 ? _i16Pages[triggerPlane][slot] : null;
+                    double[] p64 = _format == SampleCodeFormat.Float64 ? _f64Pages[triggerPlane][slot] : null;
+
+                    for (int i = 0; i < chunk; i++, g++)
+                    {
+                        double raw = p8 != null ? (double)p8[offset + i]
+                            : p16 != null ? (double)p16[offset + i]
+                            : p64[offset + i];
+                        double val = _format == SampleCodeFormat.Float64 && (double.IsNaN(raw) || double.IsInfinity(raw))
+                            ? double.NaN : triggerMap.MapValue(raw);
+                        if (double.IsNaN(val) || double.IsInfinity(val))
+                        {
+                            hasPrev = false;
+                            armedRising = armedFalling = false;
+                            continue;
+                        }
+
+                        bool hit = false;
+                        if (hasPrev)
+                        {
+                            if (edgeMode == 0 || edgeMode == 2)
+                            {
+                                if (hyst <= 0.0)
+                                {
+                                    if (prevVal < levelEng && val >= levelEng) hit = true;
+                                }
+                                else
+                                {
+                                    if (prevVal <= loLevel) armedRising = true;
+                                    if (armedRising && val >= hiLevel) { hit = true; armedRising = false; }
+                                }
+                            }
+                            if (!hit && (edgeMode == 1 || edgeMode == 2))
+                            {
+                                if (hyst <= 0.0)
+                                {
+                                    if (prevVal > levelEng && val <= levelEng) hit = true;
+                                }
+                                else
+                                {
+                                    if (prevVal >= hiLevel) armedFalling = true;
+                                    if (armedFalling && val <= loLevel) { hit = true; armedFalling = false; }
+                                }
+                            }
+                        }
+                        else
+                        {
+                            armedRising = val <= loLevel;
+                            armedFalling = val >= hiLevel;
+                        }
+
+                        if (hit)
+                        {
+                            long winStart = g - preSamples;
+                            long winEndInc = g + postSamples - 1L;
+                            if (winStart >= retainedFirst && winEndInc < _publishedG
+                                && !gaps.IntersectsInclusive(winStart, winEndInc))
+                            {
+                                for (int ch = 0; ch < _channelCount; ch++)
+                                {
+                                    ChannelLinearMap m = outputMaps[ch].IsValid ? outputMaps[ch] : _hardwareMaps[ch];
+                                    CopyCalibratedWindowLocked(ch, winStart, totalWin, m, outWindows[ch], 0);
+                                }
+                                triggerG = g;
+                                searchG = g + 1L;
+                                return 1;
+                            }
+                        }
+
+                        prevVal = val;
+                        hasPrev = true;
+                    }
+                }
+
+                searchG = g;
+                return 0;
+            }
+        }
+
         /// <summary>M6: Audit per-level pyramid completeness across all retained
         /// aligned buckets in [FirstValidG, PublishedG) and verify every recorded
         /// GapLedger interval flagged any materialized covering pyramid buckets.

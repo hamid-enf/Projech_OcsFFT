@@ -209,29 +209,34 @@ namespace Enf.OcsFFT.App
                 InitializeSciChart(scSoftware,scFullscreenAa,scSeriesAa,scDirectX,scGpuWait,scFrameCap);
             });
             Log.Info("Host identity — " + Enf.OcsFFT.Core.HostIdentity.Describe());
-            Log.Info("SciChart initialization deferred until a SciChart view is opened.");
-
-            // Keep the startup splash for the main window. SciChart is now
-            // initialized only when an instrument that uses it is opened; its
-            // first surface may still block the UI at that later time.
-            SplashScreen splash = new SplashScreen("splash.png");
-            splash.Show(false);
-            // Pay the one-time chart initialization under the splash (it used to
-            // land as an unresponsive ~14 s inside the first Run on this class of
-            // machine/GPU). Failure here is non-fatal: the lazy path retries the
-            // first time a chart opens, which is exactly the old behavior.
             try
             {
-                long warmStart = System.Diagnostics.Stopwatch.GetTimestamp();
-                Log.Info("Warming the chart engine under the splash…");
-                Enf.OcsFFT.Charting.ChartingBoot.EnsureInitialized();
-                double warmMs = (System.Diagnostics.Stopwatch.GetTimestamp() - warmStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
-                Log.Info("Chart engine warm — " + warmMs.ToString("F0", CultureInfo.InvariantCulture) + " ms (paid at launch, not at first Run).");
+                int renderTier = System.Windows.Media.RenderCapability.Tier >> 16;
+                var procRenderMode = System.Windows.Media.RenderOptions.ProcessRenderMode;
+                bool ps20 = System.Windows.Media.RenderCapability.IsPixelShaderVersionSupported(2, 0);
+                var maxTex = System.Windows.Media.RenderCapability.MaxHardwareTextureSize;
+                Log.Info(string.Format(CultureInfo.InvariantCulture,
+                    "WPF/GC telemetry — RenderTier={0} ({1}), ProcessRenderMode={2}, PS20={3}, MaxTex={4}x{5}, ServerGC={6}, GCLatency={7}",
+                    renderTier,
+                    renderTier >= 2 ? "FullHW" : (renderTier == 1 ? "PartialHW" : "Software"),
+                    procRenderMode,
+                    ps20 ? "yes" : "no",
+                    (int)maxTex.Width,
+                    (int)maxTex.Height,
+                    System.Runtime.GCSettings.IsServerGC ? "on" : "off",
+                    System.Runtime.GCSettings.LatencyMode));
             }
-            catch (Exception warmEx)
+            catch (Exception ex)
             {
-                Log.Warn("Chart engine warm-up failed (" + warmEx.GetType().Name + ": " + warmEx.Message + "); charts will initialize lazily on first open.");
+                Log.Warn("WPF/GC telemetry read failed: " + ex.Message);
             }
+            Log.Info("SciChart initialization deferred until a SciChart view is opened.");
+
+            // Keep the startup splash for the main window. All instrument
+            // views now render through 100% native WPF surfaces; SciChart
+            // initialization stays strictly deferred and is never warmed at startup.
+            SplashScreen splash = new SplashScreen("splash.png");
+            splash.Show(false);
 
             try
             {

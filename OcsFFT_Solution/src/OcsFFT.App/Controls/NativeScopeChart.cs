@@ -23,6 +23,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Enf.OcsFFT.Charting.Views;
 
@@ -89,7 +90,8 @@ namespace Enf.OcsFFT.App.Controls
             // fresh pair every frame; building 320 bins per publish would
             // add avoidable per-frame work to a preview that is usually
             // hidden. These refs identify the pair the cache belongs to.
-            public double[] OverviewSourceX, OverviewSourceY;
+            public double[] OverviewSourceX;
+            public double[] OverviewSourceY;
             public int OverviewSourceCount = -1;
 
             // RollingEnvelope (reusable per-line bucket arrays; zero allocation per frame)
@@ -279,8 +281,7 @@ namespace Enf.OcsFFT.App.Controls
             Color.FromRgb(255, 110, 168)   // 6: Trend / RefA Pink
         };
 
-        private static readonly Pen[] LinePens;
-        private static readonly Brush[] LineBrushes;
+        private static readonly int[] PaletteBgra;
         private static readonly Brush BgBrush = Freeze(new SolidColorBrush(Color.FromRgb(13, 18, 26)));
         private static readonly Brush SurfaceBrush = Freeze(new SolidColorBrush(Color.FromRgb(22, 26, 34)));
         private static readonly Pen BorderPen = FreezePen(new Pen(Freeze(new SolidColorBrush(Color.FromRgb(64, 78, 96))), 1.0));
@@ -307,28 +308,23 @@ namespace Enf.OcsFFT.App.Controls
 
         static NativeScopeChart()
         {
-            LinePens = new Pen[LineCount];
-            LineBrushes = new Brush[LineCount];
+            PaletteBgra = new int[LineCount];
             for (int i = 0; i < LineCount; i++)
             {
-                var b = Freeze(new SolidColorBrush(PaletteColors[i]));
-                LineBrushes[i] = b;
-                var p = new Pen(b, i == 4 ? 1.3 : 1.5);
-                p.LineJoin = PenLineJoin.Bevel;
-                p.StartLineCap = PenLineCap.Flat;
-                p.EndLineCap = PenLineCap.Flat;
-                if (i == 4) p.DashStyle = DashStyles.DashDot;
-                LinePens[i] = FreezePen(p);
+                Color c = PaletteColors[i];
+                PaletteBgra[i] = unchecked((int)(0xFF000000u | ((uint)c.R << 16) | ((uint)c.G << 8) | c.B));
             }
         }
 
         private readonly PlotSurface _plotSurface;
         private readonly Border _overviewHost;
         private readonly OverviewSurface _overviewSurface;
-        private readonly DispatcherTimer _overviewTimer;
 
         private readonly LineRenderState[] _renderLines = new LineRenderState[LineCount];
-        private readonly Pen[] _customLinePens = new Pen[LineCount];
+        private readonly int[] _customLineBgra = new int[LineCount];
+        private readonly bool[] _hasCustomLineBgra = new bool[LineCount];
+        private readonly int[] _customLineThickness = new int[LineCount];
+        private readonly bool[] _customLineDashed = new bool[LineCount];
         private readonly object[] _mirrorGates = new object[LineCount];
         private readonly double[][] _mirrorY = new double[LineCount][];
         // Exact per-64-slot extrema, invalidated on EVERY ring write. A
@@ -493,8 +489,16 @@ namespace Enf.OcsFFT.App.Controls
         private double _ovGrabX;
         private double _ovGrabXMin, _ovGrabXMax;
 
-        // Scene & static geometry/text caches
-        private DrawingGroup _cachedTraceScene;
+        // Reusable WriteableBitmap trace & overview rasterizers (zero StreamGeometry / zero per-frame allocations)
+        private WriteableBitmap _traceBitmap;
+        private int[] _tracePixels;
+        private int _traceBmpW, _traceBmpH;
+        private WriteableBitmap _ovBitmap;
+        private int[] _ovPixels;
+        private int _ovBmpW, _ovBmpH;
+        private long _lastOverviewInvalidateTicks;
+        private DrawingGroup _cachedGridGroup;
+        private double _cachedGridW, _cachedGridH, _cachedGridXMin, _cachedGridXMax, _cachedGridYMin, _cachedGridYMax;
         private bool _sceneDirty = true;
         private Rect _cachedPlotClipRect;
         private RectangleGeometry _cachedPlotClip;
@@ -519,6 +523,12 @@ namespace Enf.OcsFFT.App.Controls
         private int _appendCount;
         private int _renderCount;
         private double _drawMaxMs;
+        private double _drawSumMs;
+        private int _drawSamples;
+        private double _lastRenderTraceBuildMs;
+        private double _lastRenderBitmapWriteMs;
+        private double _lastRenderOverlayMs;
+        private double _lastRenderTotalMs;
         private double _overviewMaxMs;
         private bool _overviewVisible = false;
 
@@ -586,17 +596,6 @@ namespace Enf.OcsFFT.App.Controls
             };
             Grid.SetRow(_overviewHost, 1);
             Children.Add(_overviewHost);
-
-            _overviewTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
-            _overviewTimer.Tick += OnOverviewTick;
-            Loaded += delegate
-            {
-                if (_overviewVisible) _overviewTimer.Start();
-            };
-            Unloaded += delegate
-            {
-                _overviewTimer.Stop();
-            };
         }
 
         public bool IsOverviewVisible
@@ -608,23 +607,19 @@ namespace Enf.OcsFFT.App.Controls
                 _overviewHost.Visibility = value ? Visibility.Visible : Visibility.Collapsed;
                 if (value)
                 {
-                    if (IsLoaded) _overviewTimer.Start();
+                    _lastOverviewInvalidateTicks = Environment.TickCount64;
                     _overviewSurface.InvalidateVisual();
-                }
-                else
-                {
-                    _overviewTimer.Stop();
                 }
             }
         }
 
-        private void OnOverviewTick(object sender, EventArgs e)
+        private void InvalidateOverviewIfDue()
         {
             if (!_overviewVisible || Visibility != Visibility.Visible) return;
-            long t0 = Stopwatch.GetTimestamp();
+            long now = Environment.TickCount64;
+            if ((now - _lastOverviewInvalidateTicks) < 250L) return;
+            _lastOverviewInvalidateTicks = now;
             _overviewSurface.InvalidateVisual();
-            double ms = 1000.0 * (Stopwatch.GetTimestamp() - t0) / Stopwatch.Frequency;
-            if (ms > _overviewMaxMs) _overviewMaxMs = ms;
         }
 
         private void InvalidateTraces()
@@ -724,22 +719,28 @@ namespace Enf.OcsFFT.App.Controls
         public void SetLineStroke(int line, byte r, byte g, byte b, double thickness, double[] dash)
         {
             CheckLine(line);
-            var brush = Freeze(new SolidColorBrush(Color.FromRgb(r, g, b)));
-            var pen = new Pen(brush, Math.Max(0.5, thickness));
-            pen.LineJoin = PenLineJoin.Bevel;
-            pen.StartLineCap = PenLineCap.Flat;
-            pen.EndLineCap = PenLineCap.Flat;
-            if (dash != null && dash.Length > 0)
-            {
-                pen.DashStyle = new DashStyle(dash, 0.0);
-            }
-            _customLinePens[line] = FreezePen(pen);
+            _hasCustomLineBgra[line] = true;
+            _customLineBgra[line] = unchecked((int)(0xFF000000u | ((uint)r << 16) | ((uint)g << 8) | b));
+            _customLineThickness[line] = Math.Max(1, Math.Min(4, (int)Math.Round(thickness)));
+            _customLineDashed[line] = dash != null && dash.Length > 0;
             InvalidateTraces();
         }
 
-        private Pen GetLinePen(int line)
+        private int GetLineBgra(int line)
         {
-            return _customLinePens[line] ?? LinePens[line];
+            return _hasCustomLineBgra[line] ? _customLineBgra[line] : PaletteBgra[line];
+        }
+
+        private int GetLineThicknessPx(int line)
+        {
+            if (_hasCustomLineBgra[line] && _customLineThickness[line] > 0)
+                return _customLineThickness[line];
+            return line == 4 ? 1 : 2;
+        }
+
+        private bool IsLineDashed(int line)
+        {
+            return _hasCustomLineBgra[line] ? _customLineDashed[line] : (line == 4);
         }
 
         public void ClearMarkers()
@@ -3135,6 +3136,23 @@ namespace Enf.OcsFFT.App.Controls
         public int TakeAppendCount() { return Interlocked.Exchange(ref _appendCount, 0); }
         public int TakeRenderCount() { return Interlocked.Exchange(ref _renderCount, 0); }
 
+        public double LastRenderTraceBuildMs { get { return Volatile.Read(ref _lastRenderTraceBuildMs); } }
+        public double LastRenderBitmapWriteMs { get { return Volatile.Read(ref _lastRenderBitmapWriteMs); } }
+        public double LastRenderOverlayMs { get { return Volatile.Read(ref _lastRenderOverlayMs); } }
+        public double LastRenderTotalMs { get { return Volatile.Read(ref _lastRenderTotalMs); } }
+
+        public void TakeDrawMetrics(out double avgMs, out double maxMs, out double buildMs, out double writeMs, out double overlayMs)
+        {
+            maxMs = _drawMaxMs;
+            avgMs = _drawSamples > 0 ? (_drawSumMs / _drawSamples) : 0.0;
+            _drawMaxMs = 0.0;
+            _drawSumMs = 0.0;
+            _drawSamples = 0;
+            buildMs = Volatile.Read(ref _lastRenderTraceBuildMs);
+            writeMs = Volatile.Read(ref _lastRenderBitmapWriteMs);
+            overlayMs = Volatile.Read(ref _lastRenderOverlayMs);
+        }
+
         public double TakeDrawMaxMs()
         {
             double v = _drawMaxMs;
@@ -3151,7 +3169,7 @@ namespace Enf.OcsFFT.App.Controls
 
         public string LeiCensusLine()
         {
-            return "native=on (zero-x / in-place envelope)";
+            return "native=on (zero-x / WriteableBitmap Bgra32)";
         }
 
         // =====================================================================
@@ -3166,6 +3184,50 @@ namespace Enf.OcsFFT.App.Controls
             return (pw < 20 || ph < 20) ? Rect.Empty : new Rect(left, top, pw, ph);
         }
 
+        private DrawingGroup EnsureGridGroup(Rect plot)
+        {
+            if (_cachedGridGroup != null
+                && Math.Abs(_cachedGridW - plot.Width) < 0.25
+                && Math.Abs(_cachedGridH - plot.Height) < 0.25
+                && _cachedGridXMin == _xMin && _cachedGridXMax == _xMax
+                && _cachedGridYMin == _yMin && _cachedGridYMax == _yMax)
+                return _cachedGridGroup;
+
+            var dg = new DrawingGroup();
+            using (DrawingContext gdc = dg.Open())
+            {
+                for (int i = 1; i < 10; i++)
+                {
+                    double gx = plot.Left + plot.Width * (i / 10.0);
+                    gdc.DrawLine(GridPen, new Point(gx, plot.Top), new Point(gx, plot.Bottom));
+                }
+                for (int j = 1; j < 8; j++)
+                {
+                    double gy = plot.Top + plot.Height * (j / 8.0);
+                    gdc.DrawLine(GridPen, new Point(plot.Left, gy), new Point(plot.Right, gy));
+                }
+                if (_yMin < 0 && _yMax > 0)
+                {
+                    double zy = YToScreen(0.0, plot);
+                    gdc.DrawLine(ZeroPen, new Point(plot.Left, zy), new Point(plot.Right, zy));
+                }
+                if (_xMin < 0 && _xMax > 0)
+                {
+                    double zx = XToScreen(0.0, plot);
+                    gdc.DrawLine(ZeroPen, new Point(zx, plot.Top), new Point(zx, plot.Bottom));
+                }
+            }
+            dg.Freeze();
+            _cachedGridGroup = dg;
+            _cachedGridW = plot.Width;
+            _cachedGridH = plot.Height;
+            _cachedGridXMin = _xMin;
+            _cachedGridXMax = _xMax;
+            _cachedGridYMin = _yMin;
+            _cachedGridYMax = _yMax;
+            return dg;
+        }
+
         private void RenderPlot(DrawingContext dc, double width, double height)
         {
             long t0 = Stopwatch.GetTimestamp();
@@ -3176,45 +3238,28 @@ namespace Enf.OcsFFT.App.Controls
             if (plot.IsEmpty) return;
 
             dc.DrawRectangle(BgBrush, null, plot);
-
-            // 10x8 graticule
-            for (int i = 1; i < 10; i++)
-            {
-                double gx = plot.Left + plot.Width * (i / 10.0);
-                dc.DrawLine(GridPen, new Point(gx, plot.Top), new Point(gx, plot.Bottom));
-            }
-            for (int j = 1; j < 8; j++)
-            {
-                double gy = plot.Top + plot.Height * (j / 8.0);
-                dc.DrawLine(GridPen, new Point(plot.Left, gy), new Point(plot.Right, gy));
-            }
-            if (_yMin < 0 && _yMax > 0)
-            {
-                double zy = YToScreen(0.0, plot);
-                dc.DrawLine(ZeroPen, new Point(plot.Left, zy), new Point(plot.Right, zy));
-            }
-            if (_xMin < 0 && _xMax > 0)
-            {
-                double zx = XToScreen(0.0, plot);
-                dc.DrawLine(ZeroPen, new Point(zx, plot.Top), new Point(zx, plot.Bottom));
-            }
+            dc.DrawDrawing(EnsureGridGroup(plot));
 
             // Region markers (under traces)
             DrawRegionMarkers(dc, plot);
 
-            // Cached trace DrawingGroup
-            if (_sceneDirty || _cachedTraceScene == null || Math.Abs(_cachedW - width) > 0.5 || Math.Abs(_cachedH - height) > 0.5)
+            long tBuildStart = Stopwatch.GetTimestamp();
+            bool needRebuild = _sceneDirty || _traceBitmap == null
+                || Math.Abs(_cachedW - width) > 0.5 || Math.Abs(_cachedH - height) > 0.5;
+            if (needRebuild)
             {
-                _cachedTraceScene = BuildTraceScene(plot);
-                _cachedW = width;
-                _cachedH = height;
-                _sceneDirty = false;
+                RebuildTraceBitmap(plot, width, height);
             }
-            if (_cachedTraceScene != null)
+            else
             {
-                dc.PushClip(GetPlotClip(plot));
-                dc.DrawDrawing(_cachedTraceScene);
-                dc.Pop();
+                Volatile.Write(ref _lastRenderTraceBuildMs, 0.0);
+                Volatile.Write(ref _lastRenderBitmapWriteMs, 0.0);
+            }
+
+            long tOverlayStart = Stopwatch.GetTimestamp();
+            if (_traceBitmap != null)
+            {
+                dc.DrawImage(_traceBitmap, plot);
             }
 
             // Horizontal guides, point markers, cursors
@@ -3225,39 +3270,201 @@ namespace Enf.OcsFFT.App.Controls
             DrawAxes(dc, plot, width, height);
 
             long renderEnd = Stopwatch.GetTimestamp();
+            double overlayMs = 1000.0 * (renderEnd - tOverlayStart) / Stopwatch.Frequency;
+            double totalMs = 1000.0 * (renderEnd - t0) / Stopwatch.Frequency;
+            Volatile.Write(ref _lastRenderOverlayMs, overlayMs);
+            Volatile.Write(ref _lastRenderTotalMs, totalMs);
+
             _rawRenderTiming.PlotCompleted(renderEnd);
             Interlocked.Increment(ref _renderCount);
-            double ms = 1000.0 * (renderEnd - t0) / Stopwatch.Frequency;
-            if (ms > _drawMaxMs) _drawMaxMs = ms;
+            _drawSumMs += totalMs;
+            _drawSamples++;
+            if (totalMs > _drawMaxMs) _drawMaxMs = totalMs;
+
+            InvalidateOverviewIfDue();
         }
 
-        private DrawingGroup BuildTraceScene(Rect plot)
+        private void RebuildTraceBitmap(Rect plot, double width, double height)
         {
-            var dg = new DrawingGroup();
-            using (DrawingContext dc = dg.Open())
+            long tBuild0 = Stopwatch.GetTimestamp();
+            DpiScale dpi = VisualTreeHelper.GetDpi(this);
+            int bmpW = Math.Max(16, (int)Math.Ceiling(plot.Width * dpi.DpiScaleX));
+            int bmpH = Math.Max(16, (int)Math.Ceiling(plot.Height * dpi.DpiScaleY));
+            if (_traceBitmap == null || _traceBmpW != bmpW || _traceBmpH != bmpH)
+            {
+                _traceBmpW = bmpW;
+                _traceBmpH = bmpH;
+                _tracePixels = new int[bmpW * bmpH];
+                _traceBitmap = new WriteableBitmap(
+                    bmpW, bmpH,
+                    96.0 * dpi.DpiScaleX, 96.0 * dpi.DpiScaleY,
+                    PixelFormats.Bgra32, null);
+                RenderOptions.SetBitmapScalingMode(_plotSurface, BitmapScalingMode.NearestNeighbor);
+            }
+
+            Array.Clear(_tracePixels, 0, bmpW * bmpH);
+
+            double xSpan = _xMax - _xMin;
+            double ySpan = _yMax - _yMin;
+            if (xSpan > 0.0 && ySpan > 0.0 && !double.IsNaN(xSpan) && !double.IsInfinity(xSpan)
+                && !double.IsNaN(ySpan) && !double.IsInfinity(ySpan))
             {
                 for (int line = 0; line < LineCount; line++)
                 {
                     LineRenderState lr = _renderLines[line];
                     if (!lr.Visible || lr.Kind == LineKind.None) continue;
 
-                    Pen pen = GetLinePen(line);
+                    int bgra = GetLineBgra(line);
+                    int thickness = GetLineThicknessPx(line);
+                    bool dashed = IsLineDashed(line);
+
                     if (lr.Kind == LineKind.UniformStatic)
                     {
-                        DrawUniformLine(dc, plot, pen, lr.StaticY, lr.StaticX0, lr.StaticDx);
+                        RasterizeUniformLine(_tracePixels, bmpW, bmpH, bgra, thickness, dashed,
+                            lr.StaticY, lr.StaticX0, lr.StaticDx);
                     }
                     else if (lr.Kind == LineKind.RollingEnvelope)
                     {
-                        DrawEnvelopeLine(dc, plot, pen, lr, line);
+                        RasterizeEnvelopeLine(_tracePixels, bmpW, bmpH, bgra, thickness, dashed, lr, line);
                     }
                     else if (lr.Kind == LineKind.Parametric)
                     {
-                        DrawParametricLine(dc, plot, pen, lr.ParamX, lr.ParamY, lr.ParamCount);
+                        RasterizeParametricLine(_tracePixels, bmpW, bmpH, bgra, thickness, dashed,
+                            lr.ParamX, lr.ParamY, lr.ParamCount);
                     }
                 }
             }
-            dg.Freeze();
-            return dg;
+
+            long tWrite0 = Stopwatch.GetTimestamp();
+            _traceBitmap.WritePixels(new Int32Rect(0, 0, bmpW, bmpH), _tracePixels, bmpW * 4, 0);
+            long tWrite1 = Stopwatch.GetTimestamp();
+
+            Volatile.Write(ref _lastRenderTraceBuildMs, 1000.0 * (tWrite0 - tBuild0) / Stopwatch.Frequency);
+            Volatile.Write(ref _lastRenderBitmapWriteMs, 1000.0 * (tWrite1 - tWrite0) / Stopwatch.Frequency);
+            _cachedW = width;
+            _cachedH = height;
+            _sceneDirty = false;
+        }
+
+        private static bool ClipEdge(double p, double q, ref double t0, ref double t1)
+        {
+            if (p == 0.0) return q >= 0.0;
+            double r = q / p;
+            if (p < 0.0)
+            {
+                if (r > t1) return false;
+                if (r > t0) t0 = r;
+            }
+            else
+            {
+                if (r < t0) return false;
+                if (r < t1) t1 = r;
+            }
+            return true;
+        }
+
+        private static bool ClipSegmentToBitmap(double x0, double y0, double x1, double y1, int w, int h,
+            out int ix0, out int iy0, out int ix1, out int iy1)
+        {
+            ix0 = iy0 = ix1 = iy1 = 0;
+            if (double.IsNaN(x0) || double.IsNaN(y0) || double.IsNaN(x1) || double.IsNaN(y1)
+                || double.IsInfinity(x0) || double.IsInfinity(y0) || double.IsInfinity(x1) || double.IsInfinity(y1))
+                return false;
+            double maxX = w - 1.0;
+            double maxY = h - 1.0;
+            double dx = x1 - x0;
+            double dy = y1 - y0;
+            double t0 = 0.0, t1 = 1.0;
+            if (!ClipEdge(-dx, x0, ref t0, ref t1)) return false;
+            if (!ClipEdge(dx, maxX - x0, ref t0, ref t1)) return false;
+            if (!ClipEdge(-dy, y0, ref t0, ref t1)) return false;
+            if (!ClipEdge(dy, maxY - y0, ref t0, ref t1)) return false;
+            ix0 = (int)Math.Round(x0 + t0 * dx);
+            iy0 = (int)Math.Round(y0 + t0 * dy);
+            ix1 = (int)Math.Round(x0 + t1 * dx);
+            iy1 = (int)Math.Round(y0 + t1 * dy);
+            if (ix0 < 0) ix0 = 0; else if (ix0 >= w) ix0 = w - 1;
+            if (ix1 < 0) ix1 = 0; else if (ix1 >= w) ix1 = w - 1;
+            if (iy0 < 0) iy0 = 0; else if (iy0 >= h) iy0 = h - 1;
+            if (iy1 < 0) iy1 = 0; else if (iy1 >= h) iy1 = h - 1;
+            return true;
+        }
+
+        private static void StampPixel(int[] buf, int w, int h, int x, int y, int bgra, int thickness)
+        {
+            if ((uint)x < (uint)w && (uint)y < (uint)h)
+                buf[y * w + x] = bgra;
+            if (thickness > 1)
+            {
+                if ((uint)(x + 1) < (uint)w && (uint)y < (uint)h)
+                    buf[y * w + x + 1] = bgra;
+                if ((uint)x < (uint)w && (uint)(y + 1) < (uint)h)
+                    buf[(y + 1) * w + x] = bgra;
+                if (thickness > 2 && (uint)(x + 1) < (uint)w && (uint)(y + 1) < (uint)h)
+                    buf[(y + 1) * w + x + 1] = bgra;
+            }
+        }
+
+        private static void DrawVerticalSpan(int[] buf, int w, int h, double xd, double y0d, double y1d,
+            int bgra, int thickness, bool dashed, ref int dashPhase)
+        {
+            if (double.IsNaN(xd) || double.IsNaN(y0d) || double.IsNaN(y1d)
+                || double.IsInfinity(xd) || double.IsInfinity(y0d) || double.IsInfinity(y1d))
+                return;
+            int x = (int)Math.Round(xd);
+            if (x < 0 || x >= w) return;
+            int ya = (int)Math.Round(y0d < y1d ? y0d : y1d);
+            int yb = (int)Math.Round(y0d < y1d ? y1d : y0d);
+            if (yb < 0 || ya >= h) return;
+            if (ya < 0) ya = 0;
+            if (yb >= h) yb = h - 1;
+
+            int rowOff = ya * w + x;
+            bool wide = thickness > 1 && x + 1 < w;
+            for (int y = ya; y <= yb; y++, rowOff += w)
+            {
+                if (dashed && (((dashPhase++ >> 2) & 3) == 3)) continue;
+                buf[rowOff] = bgra;
+                if (wide) buf[rowOff + 1] = bgra;
+            }
+        }
+
+        private static void DrawSegmentRaster(int[] buf, int w, int h,
+            double x0, double y0, double x1, double y1,
+            int bgra, int thickness, bool dashed, ref int dashPhase)
+        {
+            int ix0, iy0, ix1, iy1;
+            if (!ClipSegmentToBitmap(x0, y0, x1, y1, w, h, out ix0, out iy0, out ix1, out iy1)) return;
+
+            if (ix0 == ix1)
+            {
+                int ya = iy0 < iy1 ? iy0 : iy1;
+                int yb = iy0 < iy1 ? iy1 : iy0;
+                int rowOff = ya * w + ix0;
+                bool wide = thickness > 1 && ix0 + 1 < w;
+                for (int y = ya; y <= yb; y++, rowOff += w)
+                {
+                    if (dashed && (((dashPhase++ >> 2) & 3) == 3)) continue;
+                    buf[rowOff] = bgra;
+                    if (wide) buf[rowOff + 1] = bgra;
+                }
+                return;
+            }
+
+            int dx = Math.Abs(ix1 - ix0);
+            int sx = ix0 < ix1 ? 1 : -1;
+            int dy = -Math.Abs(iy1 - iy0);
+            int sy = iy0 < iy1 ? 1 : -1;
+            int err = dx + dy;
+            while (true)
+            {
+                if (!dashed || (((dashPhase++ >> 2) & 3) != 3))
+                    StampPixel(buf, w, h, ix0, iy0, bgra, thickness);
+                if (ix0 == ix1 && iy0 == iy1) break;
+                int e2 = 2 * err;
+                if (e2 >= dy) { err += dy; ix0 += sx; }
+                if (e2 <= dx) { err += dx; iy0 += sy; }
+            }
         }
 
         /// <summary>Exact static-pixel extrema. Never stride over a narrow
@@ -3292,94 +3499,113 @@ namespace Enf.OcsFFT.App.Controls
             return last >= first;
         }
 
-        private void DrawUniformLine(DrawingContext dc, Rect plot, Pen pen, double[] y, double x0, double dx)
+        private void RasterizeUniformLine(int[] buf, int bmpW, int bmpH, int bgra, int thickness, bool dashed,
+            double[] y, double x0, double dx)
         {
             if (y == null || y.Length == 0 || dx <= 0) return;
             int n = y.Length;
             int iStart, iEnd;
-            if (!TryUniformVisibleIndices(_xMin, _xMax, x0, dx, n,
-                out iStart, out iEnd)) return;
+            if (!TryUniformVisibleIndices(_xMin, _xMax, x0, dx, n, out iStart, out iEnd)) return;
+
+            double xScale = (bmpW - 1.0) / (_xMax - _xMin);
+            double yScale = (bmpH - 1.0) / (_yMax - _yMin);
+            double hEdge = bmpH - 1.0;
 
             int visible = iEnd - iStart + 1;
-            int maxCols = Math.Max(64, (int)Math.Ceiling(plot.Width) * 2);
+            int maxCols = Math.Max(64, bmpW * 2);
+            int dashPhase = 0;
 
-            var geom = new StreamGeometry();
-            using (StreamGeometryContext ctx = geom.Open())
+            if (visible <= maxCols)
             {
-                if (visible <= maxCols)
+                bool open = false;
+                double prevPx = 0.0, prevPy = 0.0;
+                for (int i = iStart; i <= iEnd; i++)
                 {
-                    bool open = false;
-                    for (int i = iStart; i <= iEnd; i++)
+                    double v = y[i];
+                    if (double.IsNaN(v) || double.IsInfinity(v)) { open = false; continue; }
+                    double px = (x0 + i * dx - _xMin) * xScale;
+                    double py = hEdge - (v - _yMin) * yScale;
+                    if (!open)
                     {
-                        double v = y[i];
-                        if (double.IsNaN(v) || double.IsInfinity(v)) { open = false; continue; }
-                        Point pt = new Point(XToScreen(x0 + i * dx, plot), YToScreen(v, plot));
-                        if (!open) { ctx.BeginFigure(pt, false, false); open = true; }
-                        else ctx.LineTo(pt, true, false);
+                        StampPixel(buf, bmpW, bmpH, (int)Math.Round(px), (int)Math.Round(py), bgra, thickness);
+                        prevPx = px; prevPy = py;
+                        open = true;
                     }
-                }
-                else if (!PixelEnvelopeEnabled)
-                {
-                    // R742: the owner asked for a real off switch. Drawing
-                    // every sample is slower and draws the same pixels, but
-                    // it is what the checkbox says it does -- so do exactly
-                    // that rather than quietly ignoring it.
-                    bool open = false;
-                    double lastPx = double.NaN;
-                    for (int i = iStart; i <= iEnd; i++)
+                    else
                     {
-                        double v = y[i];
-                        if (double.IsNaN(v) || double.IsInfinity(v)) { open = false; continue; }
-                        double sx = XToScreen(x0 + i * dx, plot);
-                        if (sx == lastPx && open) continue;   // same column, later samples: no new pixel to paint
-                        lastPx = sx;
-                        Point pt = new Point(sx, YToScreen(v, plot));
-                        if (!open) { ctx.BeginFigure(pt, false, false); open = true; }
-                        else ctx.LineTo(pt, true, false);
-                    }
-                }
-                else
-                {
-                    // R742h: the split is BucketSpan's, not a local
-                    // `(int)(c * step)` expression. That expression computed
-                    // bHi as (int)((c+1)*step)-1 and then clamped to iEnd --
-                    // which leaves the LAST bHi at (int)(visible)-1, so for
-                    // any visible/cols that is not exact, the tail sample
-                    // fell outside every bucket and was never drawn. Measured:
-                    // visible=201, cols=100 lost sample 200; visible=100000,
-                    // cols=37 lost one. A dropped tail sample is exactly the
-                    // glitch this whole feature exists to show, so the bucket
-                    // law lives in Core (tested, with the tail given to the
-                    // last column) and the chart obeys it.
-                    int cols = Math.Max(32, (int)Math.Ceiling(plot.Width));
-                    bool open = false;
-                    for (int c = 0; c < cols; c++)
-                    {
-                        int bLo, bHi;
-                        PixelEnvelope.BucketSpan(iStart, iEnd, cols, c, out bLo, out bHi);
-                        double minV, maxV;
-                        bool gap;
-                        bool any = TryUniformBucketExtrema(y, bLo, bHi,
-                            out minV, out maxV, out gap);
-                        if (!any) { open = false; continue; }
-                        // R742h: a mixed column is DRAWN and the pen is
-                        // lifted before it, per PixelEnvelope's contract.
-                        // The old code dropped the column entirely, which
-                        // contradicted the documented rule and hid real
-                        // finite samples that shared a column with a hole.
-                        if (gap) open = false;
-                        double px = XToScreen(x0 + 0.5 * (bLo + bHi) * dx, plot);
-                        Point pMin = new Point(px, YToScreen(minV, plot));
-                        Point pMax = new Point(px, YToScreen(maxV, plot));
-                        if (!open) { ctx.BeginFigure(pMin, false, false); open = true; }
-                        else ctx.LineTo(pMin, true, false);
-                        if (Math.Abs(pMax.Y - pMin.Y) > 0.35) ctx.LineTo(pMax, true, false);
-                        if (gap) open = false;
+                        DrawSegmentRaster(buf, bmpW, bmpH, prevPx, prevPy, px, py, bgra, thickness, dashed, ref dashPhase);
+                        prevPx = px; prevPy = py;
                     }
                 }
             }
-            geom.Freeze();
-            dc.DrawGeometry(null, pen, geom);
+            else if (!PixelEnvelopeEnabled)
+            {
+                bool open = false;
+                double lastPx = double.NaN;
+                double prevPx = 0.0, prevPy = 0.0;
+                for (int i = iStart; i <= iEnd; i++)
+                {
+                    double v = y[i];
+                    if (double.IsNaN(v) || double.IsInfinity(v)) { open = false; continue; }
+                    double sx = (x0 + i * dx - _xMin) * xScale;
+                    if (sx == lastPx && open) continue;
+                    lastPx = sx;
+                    double sy = hEdge - (v - _yMin) * yScale;
+                    if (!open)
+                    {
+                        StampPixel(buf, bmpW, bmpH, (int)Math.Round(sx), (int)Math.Round(sy), bgra, thickness);
+                        prevPx = sx; prevPy = sy;
+                        open = true;
+                    }
+                    else
+                    {
+                        DrawSegmentRaster(buf, bmpW, bmpH, prevPx, prevPy, sx, sy, bgra, thickness, dashed, ref dashPhase);
+                        prevPx = sx; prevPy = sy;
+                    }
+                }
+            }
+            else
+            {
+                int cols = Math.Max(32, bmpW);
+                bool open = false;
+                double prevPx = 0.0, prevPy = 0.0;
+                for (int c = 0; c < cols; c++)
+                {
+                    int bLo, bHi;
+                    PixelEnvelope.BucketSpan(iStart, iEnd, cols, c, out bLo, out bHi);
+                    double minV, maxV;
+                    bool gap;
+                    bool any = TryUniformBucketExtrema(y, bLo, bHi, out minV, out maxV, out gap);
+                    if (!any) { open = false; continue; }
+                    if (gap) open = false;
+
+                    double px = (x0 + 0.5 * (bLo + bHi) * dx - _xMin) * xScale;
+                    double pyMin = hEdge - (minV - _yMin) * yScale;
+                    double pyMax = hEdge - (maxV - _yMin) * yScale;
+                    if (!open)
+                    {
+                        DrawVerticalSpan(buf, bmpW, bmpH, px, pyMin, pyMax, bgra, thickness, dashed, ref dashPhase);
+                        prevPx = px;
+                        prevPy = Math.Abs(pyMax - pyMin) > 0.35 ? pyMax : pyMin;
+                        open = true;
+                    }
+                    else
+                    {
+                        DrawSegmentRaster(buf, bmpW, bmpH, prevPx, prevPy, px, pyMin, bgra, thickness, dashed, ref dashPhase);
+                        if (Math.Abs(pyMax - pyMin) > 0.35)
+                        {
+                            DrawVerticalSpan(buf, bmpW, bmpH, px, pyMin, pyMax, bgra, thickness, dashed, ref dashPhase);
+                            prevPy = pyMax;
+                        }
+                        else
+                        {
+                            prevPy = pyMin;
+                        }
+                        prevPx = px;
+                    }
+                    if (gap) open = false;
+                }
+            }
         }
 
         private RectangleGeometry GetPlotClip(Rect plot)
@@ -3394,7 +3620,8 @@ namespace Enf.OcsFFT.App.Controls
             return _cachedPlotClip;
         }
 
-        private void DrawEnvelopeLine(DrawingContext dc, Rect plot, Pen pen, LineRenderState lr, int line)
+        private void RasterizeEnvelopeLine(int[] buf, int bmpW, int bmpH, int bgra, int thickness, bool dashed,
+            LineRenderState lr, int line)
         {
             double viewSpan = _xMax - _xMin;
             double cachedSpan = lr.BucketRightX - lr.BucketLeftX;
@@ -3406,7 +3633,7 @@ namespace Enf.OcsFFT.App.Controls
 
             if (!lr.BucketDirectPlanar && !cacheMatchesView && viewSpan > 0.0)
             {
-                if (DrawEnvelopeFromMirror(dc, plot, pen, line)) return;
+                if (RasterizeEnvelopeFromMirror(buf, bmpW, bmpH, bgra, thickness, dashed, line)) return;
             }
 
             int n = lr.BucketCount;
@@ -3423,21 +3650,20 @@ namespace Enf.OcsFFT.App.Controls
             bool[] bHas = lr.BucketHas;
             bool[] bGap = lr.BucketGap;
 
-            double plotLeft = plot.Left;
-            double plotBottom = plot.Bottom;
-            double xScale = plot.Width / xSpan;
-            double yScale = plot.Height / ySpan;
-            double xClipLeft = plotLeft - 2.0;
-            double xClipRight = plot.Right + 2.0;
+            double xScale = (bmpW - 1.0) / xSpan;
+            double yScale = (bmpH - 1.0) / ySpan;
+            double hEdge = bmpH - 1.0;
+            double xClipLeft = -2.0;
+            double xClipRight = bmpW + 1.0;
 
-            int maxColWidth = Math.Max(64, (int)Math.Ceiling(plot.Width));
-            int maxRawPts = Math.Max(64, (int)Math.Ceiling(plot.Width * 1.5));
+            int maxColWidth = Math.Max(64, bmpW);
+            int maxRawPts = Math.Max(64, (int)Math.Ceiling(bmpW * 1.5));
             int visCount = 0;
             bool hasBucketSpans = false;
             for (int b = 0; b < n; b++)
             {
                 if (!bHas[b]) continue;
-                double pxCheck = plotLeft + (bx[b] - _xMin) * xScale;
+                double pxCheck = (bx[b] - _xMin) * xScale;
                 if (pxCheck >= xClipLeft && pxCheck <= xClipRight)
                 {
                     visCount++;
@@ -3446,267 +3672,303 @@ namespace Enf.OcsFFT.App.Controls
             }
             bool collapseCols = visCount > maxRawPts || (hasBucketSpans && visCount > maxColWidth);
 
-            var geom = new StreamGeometry();
-            using (StreamGeometryContext ctx = geom.Open())
+            bool open = false;
+            double openX = 0.0, openY = 0.0;
+            bool hasLeftBridge = false;
+            double leftBridgeX = 0.0, leftBridgeYMin = 0.0, leftBridgeYMax = 0.0;
+            bool hasFlat = false;
+            double flatX = 0.0, flatY = 0.0;
+            bool hasCol = false;
+            int curCol = 0;
+            double colPx = 0.0, colMinY = 0.0, colMaxY = 0.0;
+            bool pastRight = false;
+            int dashPhase = 0;
+
+            for (int b = 0; b < n; b++)
             {
-                bool open = false;
-                bool hasLeftBridge = false;
-                double leftBridgeX = 0.0, leftBridgeYMin = 0.0, leftBridgeYMax = 0.0;
-                bool hasFlat = false;
-                double flatX = 0.0, flatY = 0.0;
-                bool hasCol = false;
-                int curCol = 0;
-                double colPx = 0.0, colMinY = 0.0, colMaxY = 0.0;
-                bool pastRight = false;
-
-                for (int b = 0; b < n; b++)
+                if (!bHas[b])
                 {
-                    if (!bHas[b])
-                    {
-                        if (hasCol)
-                        {
-                            Point pMin = new Point(colPx, colMinY);
-                            if (!open) { ctx.BeginFigure(pMin, false, false); open = true; }
-                            else ctx.LineTo(pMin, true, false);
-                            if (colMaxY - colMinY > 0.35) ctx.LineTo(new Point(colPx, colMaxY), true, false);
-                            hasCol = false;
-                        }
-                        if (hasFlat)
-                        {
-                            if (open) ctx.LineTo(new Point(flatX, flatY), true, false);
-                            hasFlat = false;
-                        }
-                        open = false;
-                        hasLeftBridge = false;
-                        pastRight = false;
-                        continue;
-                    }
-
-                    // A nonempty bucket can still contain a gap. Draw its
-                    // extrema but never connect it to either neighbouring
-                    // bucket: doing so invents a continuous signal across
-                    // missing samples.
-                    bool gap = bGap != null && bGap[b];
-                    double rawPx = plotLeft + (bx[b] - _xMin) * xScale;
-                    double rawPyMin = plotBottom - (bMin[b] - _yMin) * yScale;
-                    double rawPyMax = plotBottom - (bMax[b] - _yMin) * yScale;
-                    if (double.IsNaN(rawPx) || double.IsInfinity(rawPx)
-                        || double.IsNaN(rawPyMin) || double.IsInfinity(rawPyMin)
-                        || double.IsNaN(rawPyMax) || double.IsInfinity(rawPyMax))
-                    {
-                        if (hasCol)
-                        {
-                            Point pMin = new Point(colPx, colMinY);
-                            if (!open) { ctx.BeginFigure(pMin, false, false); open = true; }
-                            else ctx.LineTo(pMin, true, false);
-                            if (colMaxY - colMinY > 0.35) ctx.LineTo(new Point(colPx, colMaxY), true, false);
-                            hasCol = false;
-                        }
-                        if (hasFlat)
-                        {
-                            if (open) ctx.LineTo(new Point(flatX, flatY), true, false);
-                            hasFlat = false;
-                        }
-                        open = false;
-                        hasLeftBridge = false;
-                        pastRight = false;
-                        continue;
-                    }
-
-                    if (rawPx < xClipLeft)
-                    {
-                        if (gap)
-                        {
-                            hasLeftBridge = false;
-                        }
-                        else
-                        {
-                            hasLeftBridge = true;
-                            leftBridgeX = rawPx;
-                            leftBridgeYMin = rawPyMin;
-                            leftBridgeYMax = rawPyMax;
-                        }
-                        pastRight = false;
-                        continue;
-                    }
-
-                    if (rawPx > xClipRight)
-                    {
-                        if (pastRight) continue;
-                        pastRight = true;
-                        if (gap || (!open && !hasLeftBridge && !hasCol))
-                        {
-                            if (hasCol)
-                            {
-                                Point pMin = new Point(colPx, colMinY);
-                                if (!open) { ctx.BeginFigure(pMin, false, false); open = true; }
-                                else ctx.LineTo(pMin, true, false);
-                                if (colMaxY - colMinY > 0.35) ctx.LineTo(new Point(colPx, colMaxY), true, false);
-                                hasCol = false;
-                            }
-                            if (hasFlat)
-                            {
-                                if (open) ctx.LineTo(new Point(flatX, flatY), true, false);
-                                hasFlat = false;
-                            }
-                            open = false;
-                            hasLeftBridge = false;
-                            continue;
-                        }
-                    }
-                    else
-                    {
-                        pastRight = false;
-                    }
-
-                    if (collapseCols && !pastRight)
-                    {
-                        if (hasLeftBridge)
-                        {
-                            if (!gap)
-                            {
-                                ctx.BeginFigure(new Point(leftBridgeX, leftBridgeYMin), false, false);
-                                if (Math.Abs(leftBridgeYMax - leftBridgeYMin) > 0.35)
-                                    ctx.LineTo(new Point(leftBridgeX, leftBridgeYMax), true, false);
-                                open = true;
-                            }
-                            hasLeftBridge = false;
-                        }
-
-                        double yLo = rawPyMin < rawPyMax ? rawPyMin : rawPyMax;
-                        double yHi = rawPyMin > rawPyMax ? rawPyMin : rawPyMax;
-                        int col = (int)Math.Floor(rawPx);
-                        if (gap)
-                        {
-                            if (hasCol)
-                            {
-                                Point cMin = new Point(colPx, colMinY);
-                                if (!open) { ctx.BeginFigure(cMin, false, false); open = true; }
-                                else ctx.LineTo(cMin, true, false);
-                                if (colMaxY - colMinY > 0.35) ctx.LineTo(new Point(colPx, colMaxY), true, false);
-                                hasCol = false;
-                            }
-                            ctx.BeginFigure(new Point(rawPx, yLo), false, false);
-                            if (yHi - yLo > 0.35) ctx.LineTo(new Point(rawPx, yHi), true, false);
-                            open = false;
-                            continue;
-                        }
-                        if (hasCol && col == curCol)
-                        {
-                            if (yLo < colMinY) colMinY = yLo;
-                            if (yHi > colMaxY) colMaxY = yHi;
-                            continue;
-                        }
-                        if (hasCol)
-                        {
-                            Point cMin = new Point(colPx, colMinY);
-                            if (!open) { ctx.BeginFigure(cMin, false, false); open = true; }
-                            else ctx.LineTo(cMin, true, false);
-                            if (colMaxY - colMinY > 0.35) ctx.LineTo(new Point(colPx, colMaxY), true, false);
-                        }
-                        hasCol = true;
-                        curCol = col;
-                        colPx = col + 0.5;
-                        colMinY = yLo;
-                        colMaxY = yHi;
-                        continue;
-                    }
-
                     if (hasCol)
                     {
-                        Point cMin = new Point(colPx, colMinY);
-                        if (!open) { ctx.BeginFigure(cMin, false, false); open = true; }
-                        else ctx.LineTo(cMin, true, false);
-                        if (colMaxY - colMinY > 0.35) ctx.LineTo(new Point(colPx, colMaxY), true, false);
+                        if (!open) { open = true; openX = colPx; openY = colMinY; }
+                        else DrawSegmentRaster(buf, bmpW, bmpH, openX, openY, colPx, colMinY, bgra, thickness, dashed, ref dashPhase);
+                        if (colMaxY - colMinY > 0.35)
+                        {
+                            DrawVerticalSpan(buf, bmpW, bmpH, colPx, colMinY, colMaxY, bgra, thickness, dashed, ref dashPhase);
+                            openX = colPx; openY = colMaxY;
+                        }
+                        else { openX = colPx; openY = colMinY; }
                         hasCol = false;
-                        flatX = colPx;
-                        flatY = colMaxY - colMinY > 0.35 ? colMaxY : colMinY;
                     }
-
-                    if (gap)
+                    if (hasFlat)
                     {
+                        if (open) DrawSegmentRaster(buf, bmpW, bmpH, openX, openY, flatX, flatY, bgra, thickness, dashed, ref dashPhase);
+                        hasFlat = false;
+                    }
+                    open = false;
+                    hasLeftBridge = false;
+                    pastRight = false;
+                    continue;
+                }
+
+                bool gap = bGap != null && bGap[b];
+                double rawPx = (bx[b] - _xMin) * xScale;
+                double rawPyMin = hEdge - (bMin[b] - _yMin) * yScale;
+                double rawPyMax = hEdge - (bMax[b] - _yMin) * yScale;
+                if (double.IsNaN(rawPx) || double.IsInfinity(rawPx)
+                    || double.IsNaN(rawPyMin) || double.IsInfinity(rawPyMin)
+                    || double.IsNaN(rawPyMax) || double.IsInfinity(rawPyMax))
+                {
+                    if (hasCol)
+                    {
+                        if (!open) { open = true; openX = colPx; openY = colMinY; }
+                        else DrawSegmentRaster(buf, bmpW, bmpH, openX, openY, colPx, colMinY, bgra, thickness, dashed, ref dashPhase);
+                        if (colMaxY - colMinY > 0.35)
+                        {
+                            DrawVerticalSpan(buf, bmpW, bmpH, colPx, colMinY, colMaxY, bgra, thickness, dashed, ref dashPhase);
+                            openX = colPx; openY = colMaxY;
+                        }
+                        else { openX = colPx; openY = colMinY; }
+                        hasCol = false;
+                    }
+                    if (hasFlat)
+                    {
+                        if (open) DrawSegmentRaster(buf, bmpW, bmpH, openX, openY, flatX, flatY, bgra, thickness, dashed, ref dashPhase);
+                        hasFlat = false;
+                    }
+                    open = false;
+                    hasLeftBridge = false;
+                    pastRight = false;
+                    continue;
+                }
+
+                if (rawPx < xClipLeft)
+                {
+                    if (gap) hasLeftBridge = false;
+                    else
+                    {
+                        hasLeftBridge = true;
+                        leftBridgeX = rawPx;
+                        leftBridgeYMin = rawPyMin;
+                        leftBridgeYMax = rawPyMax;
+                    }
+                    pastRight = false;
+                    continue;
+                }
+
+                if (rawPx > xClipRight)
+                {
+                    if (pastRight) continue;
+                    pastRight = true;
+                    if (gap || (!open && !hasLeftBridge && !hasCol))
+                    {
+                        if (hasCol)
+                        {
+                            if (!open) { open = true; openX = colPx; openY = colMinY; }
+                            else DrawSegmentRaster(buf, bmpW, bmpH, openX, openY, colPx, colMinY, bgra, thickness, dashed, ref dashPhase);
+                            if (colMaxY - colMinY > 0.35)
+                            {
+                                DrawVerticalSpan(buf, bmpW, bmpH, colPx, colMinY, colMaxY, bgra, thickness, dashed, ref dashPhase);
+                                openX = colPx; openY = colMaxY;
+                            }
+                            else { openX = colPx; openY = colMinY; }
+                            hasCol = false;
+                        }
                         if (hasFlat)
                         {
-                            if (open) ctx.LineTo(new Point(flatX, flatY), true, false);
+                            if (open) DrawSegmentRaster(buf, bmpW, bmpH, openX, openY, flatX, flatY, bgra, thickness, dashed, ref dashPhase);
                             hasFlat = false;
                         }
                         open = false;
                         hasLeftBridge = false;
+                        continue;
                     }
-                    else if (!open && hasLeftBridge)
+                }
+                else
+                {
+                    pastRight = false;
+                }
+
+                if (collapseCols && !pastRight)
+                {
+                    if (hasLeftBridge)
                     {
-                        ctx.BeginFigure(new Point(leftBridgeX, leftBridgeYMin), false, false);
-                        if (Math.Abs(leftBridgeYMax - leftBridgeYMin) > 0.35)
+                        if (!gap)
                         {
-                            ctx.LineTo(new Point(leftBridgeX, leftBridgeYMax), true, false);
-                            flatX = leftBridgeX;
-                            flatY = leftBridgeYMax;
+                            open = true;
+                            openX = leftBridgeX;
+                            openY = Math.Abs(leftBridgeYMax - leftBridgeYMin) > 0.35 ? leftBridgeYMax : leftBridgeYMin;
+                        }
+                        hasLeftBridge = false;
+                    }
+
+                    double yLo = rawPyMin < rawPyMax ? rawPyMin : rawPyMax;
+                    double yHi = rawPyMin > rawPyMax ? rawPyMin : rawPyMax;
+                    int col = (int)Math.Floor(rawPx);
+                    if (gap)
+                    {
+                        if (hasCol)
+                        {
+                            if (!open) { open = true; openX = colPx; openY = colMinY; }
+                            else DrawSegmentRaster(buf, bmpW, bmpH, openX, openY, colPx, colMinY, bgra, thickness, dashed, ref dashPhase);
+                            if (colMaxY - colMinY > 0.35)
+                                DrawVerticalSpan(buf, bmpW, bmpH, colPx, colMinY, colMaxY, bgra, thickness, dashed, ref dashPhase);
+                            hasCol = false;
+                        }
+                        DrawVerticalSpan(buf, bmpW, bmpH, rawPx, yLo, yHi, bgra, thickness, dashed, ref dashPhase);
+                        open = false;
+                        continue;
+                    }
+                    if (hasCol && col == curCol)
+                    {
+                        if (yLo < colMinY) colMinY = yLo;
+                        if (yHi > colMaxY) colMaxY = yHi;
+                        continue;
+                    }
+                    if (hasCol)
+                    {
+                        if (!open) { open = true; openX = colPx; openY = colMinY; }
+                        else DrawSegmentRaster(buf, bmpW, bmpH, openX, openY, colPx, colMinY, bgra, thickness, dashed, ref dashPhase);
+                        if (colMaxY - colMinY > 0.35)
+                        {
+                            DrawVerticalSpan(buf, bmpW, bmpH, colPx, colMinY, colMaxY, bgra, thickness, dashed, ref dashPhase);
+                            openX = colPx; openY = colMaxY;
                         }
                         else
                         {
-                            flatX = leftBridgeX;
-                            flatY = leftBridgeYMin;
+                            StampPixel(buf, bmpW, bmpH, (int)Math.Round(colPx), (int)Math.Round(colMinY), bgra, thickness);
+                            openX = colPx; openY = colMinY;
                         }
-                        open = true;
-                        hasLeftBridge = false;
                     }
-
-                    bool isSinglePt = Math.Abs(rawPyMax - rawPyMin) <= 0.35;
-                    if (!open)
-                    {
-                        ctx.BeginFigure(new Point(rawPx, rawPyMin), false, false);
-                        open = true;
-                        flatX = rawPx;
-                        flatY = isSinglePt ? rawPyMin : rawPyMax;
-                        hasFlat = false;
-                        if (!isSinglePt) ctx.LineTo(new Point(rawPx, rawPyMax), true, false);
-                    }
-                    else if (isSinglePt && !hasBucketSpans && Math.Abs(rawPyMin - flatY) < 1e-4 && rawPx >= flatX)
-                    {
-                        flatX = rawPx;
-                        hasFlat = true;
-                    }
-                    else
-                    {
-                        if (hasFlat)
-                        {
-                            ctx.LineTo(new Point(flatX, flatY), true, false);
-                            hasFlat = false;
-                        }
-                        ctx.LineTo(new Point(rawPx, rawPyMin), true, false);
-                        if (!isSinglePt) ctx.LineTo(new Point(rawPx, rawPyMax), true, false);
-                        flatX = rawPx;
-                        flatY = isSinglePt ? rawPyMin : rawPyMax;
-                    }
-
-                    if (gap)
-                    {
-                        if (hasFlat)
-                        {
-                            ctx.LineTo(new Point(flatX, flatY), true, false);
-                            hasFlat = false;
-                        }
-                        open = false;
-                    }
+                    hasCol = true;
+                    curCol = col;
+                    colPx = col + 0.5;
+                    colMinY = yLo;
+                    colMaxY = yHi;
+                    continue;
                 }
 
                 if (hasCol)
                 {
-                    Point cMin = new Point(colPx, colMinY);
-                    if (!open) { ctx.BeginFigure(cMin, false, false); open = true; }
-                    else ctx.LineTo(cMin, true, false);
-                    if (colMaxY - colMinY > 0.35) ctx.LineTo(new Point(colPx, colMaxY), true, false);
+                    if (!open) { open = true; openX = colPx; openY = colMinY; }
+                    else DrawSegmentRaster(buf, bmpW, bmpH, openX, openY, colPx, colMinY, bgra, thickness, dashed, ref dashPhase);
+                    if (colMaxY - colMinY > 0.35)
+                    {
+                        DrawVerticalSpan(buf, bmpW, bmpH, colPx, colMinY, colMaxY, bgra, thickness, dashed, ref dashPhase);
+                        openX = colPx; openY = colMaxY;
+                    }
+                    else
+                    {
+                        StampPixel(buf, bmpW, bmpH, (int)Math.Round(colPx), (int)Math.Round(colMinY), bgra, thickness);
+                        openX = colPx; openY = colMinY;
+                    }
+                    hasCol = false;
+                    flatX = openX;
+                    flatY = openY;
                 }
-                if (hasFlat && open)
+
+                if (gap)
                 {
-                    ctx.LineTo(new Point(flatX, flatY), true, false);
+                    if (hasFlat)
+                    {
+                        if (open) DrawSegmentRaster(buf, bmpW, bmpH, openX, openY, flatX, flatY, bgra, thickness, dashed, ref dashPhase);
+                        hasFlat = false;
+                    }
+                    open = false;
+                    hasLeftBridge = false;
+                }
+                else if (!open && hasLeftBridge)
+                {
+                    open = true;
+                    openX = leftBridgeX;
+                    if (Math.Abs(leftBridgeYMax - leftBridgeYMin) > 0.35)
+                    {
+                        flatX = leftBridgeX;
+                        flatY = leftBridgeYMax;
+                        openY = leftBridgeYMax;
+                    }
+                    else
+                    {
+                        flatX = leftBridgeX;
+                        flatY = leftBridgeYMin;
+                        openY = leftBridgeYMin;
+                    }
+                    hasLeftBridge = false;
+                }
+
+                bool isSinglePt = Math.Abs(rawPyMax - rawPyMin) <= 0.35;
+                if (!open)
+                {
+                    if (!isSinglePt)
+                    {
+                        DrawVerticalSpan(buf, bmpW, bmpH, rawPx, rawPyMin, rawPyMax, bgra, thickness, dashed, ref dashPhase);
+                        openX = rawPx; openY = rawPyMax;
+                    }
+                    else
+                    {
+                        StampPixel(buf, bmpW, bmpH, (int)Math.Round(rawPx), (int)Math.Round(rawPyMin), bgra, thickness);
+                        openX = rawPx; openY = rawPyMin;
+                    }
+                    open = true;
+                    flatX = openX;
+                    flatY = openY;
+                    hasFlat = false;
+                }
+                else if (isSinglePt && !hasBucketSpans && Math.Abs(rawPyMin - flatY) < 1e-4 && rawPx >= flatX)
+                {
+                    flatX = rawPx;
+                    hasFlat = true;
+                }
+                else
+                {
+                    if (hasFlat)
+                    {
+                        DrawSegmentRaster(buf, bmpW, bmpH, openX, openY, flatX, flatY, bgra, thickness, dashed, ref dashPhase);
+                        openX = flatX; openY = flatY;
+                        hasFlat = false;
+                    }
+                    DrawSegmentRaster(buf, bmpW, bmpH, openX, openY, rawPx, rawPyMin, bgra, thickness, dashed, ref dashPhase);
+                    if (!isSinglePt)
+                    {
+                        DrawVerticalSpan(buf, bmpW, bmpH, rawPx, rawPyMin, rawPyMax, bgra, thickness, dashed, ref dashPhase);
+                        openX = rawPx; openY = rawPyMax;
+                    }
+                    else
+                    {
+                        openX = rawPx; openY = rawPyMin;
+                    }
+                    flatX = openX;
+                    flatY = openY;
+                }
+
+                if (gap)
+                {
+                    if (hasFlat)
+                    {
+                        DrawSegmentRaster(buf, bmpW, bmpH, openX, openY, flatX, flatY, bgra, thickness, dashed, ref dashPhase);
+                        hasFlat = false;
+                    }
+                    open = false;
                 }
             }
-            geom.Freeze();
-            dc.DrawGeometry(null, pen, geom);
+
+            if (hasCol)
+            {
+                if (!open) { open = true; openX = colPx; openY = colMinY; }
+                else DrawSegmentRaster(buf, bmpW, bmpH, openX, openY, colPx, colMinY, bgra, thickness, dashed, ref dashPhase);
+                if (colMaxY - colMinY > 0.35)
+                    DrawVerticalSpan(buf, bmpW, bmpH, colPx, colMinY, colMaxY, bgra, thickness, dashed, ref dashPhase);
+                else
+                    StampPixel(buf, bmpW, bmpH, (int)Math.Round(colPx), (int)Math.Round(colMinY), bgra, thickness);
+                openX = colPx; openY = colMaxY - colMinY > 0.35 ? colMaxY : colMinY;
+            }
+            if (hasFlat && open)
+            {
+                DrawSegmentRaster(buf, bmpW, bmpH, openX, openY, flatX, flatY, bgra, thickness, dashed, ref dashPhase);
+            }
         }
 
-        private bool DrawEnvelopeFromMirror(DrawingContext dc, Rect plot, Pen pen, int line)
+        private bool RasterizeEnvelopeFromMirror(int[] buf, int bmpW, int bmpH, int bgra, int thickness, bool dashed, int line)
         {
             double left = _xMin;
             double right = _xMax;
@@ -3715,7 +3977,7 @@ namespace Enf.OcsFFT.App.Controls
 
             Enf.OcsFFT.Core.Signals.SharedTimeAxisSnapshot axisSnapshot;
             double lineSkewSeconds;
-            int maxBuckets = Math.Max(128, Math.Min(2048, (int)Math.Ceiling(plot.Width) * 2));
+            int maxBuckets = Math.Max(128, Math.Min(2048, bmpW * 2));
             double[] bx = null;
             double[] bmin = null;
             double[] bmax = null;
@@ -3819,69 +4081,105 @@ namespace Enf.OcsFFT.App.Controls
             }
 
             if (count < 2) return false;
-            var geom = new StreamGeometry();
-            using (StreamGeometryContext ctx = geom.Open())
+            double xScale = (bmpW - 1.0) / span;
+            double yScale = (bmpH - 1.0) / (_yMax - _yMin);
+            double hEdge = bmpH - 1.0;
+            bool open = false;
+            double prevPx = 0.0, prevPy = 0.0;
+            int dashPhase = 0;
+
+            if (pointMode)
             {
-                bool open = false;
-                if (pointMode)
+                for (int i = 0; i < count; i++)
                 {
-                    for (int i = 0; i < count; i++)
+                    double y = ptY[i];
+                    if (double.IsNaN(y) || double.IsInfinity(y)) { open = false; continue; }
+                    double px = (ptX[i] - _xMin) * xScale;
+                    double py = hEdge - (y - _yMin) * yScale;
+                    if (!open)
                     {
-                        double y = ptY[i];
-                        if (double.IsNaN(y) || double.IsInfinity(y)) { open = false; continue; }
-                        Point pt = new Point(XToScreen(ptX[i], plot), YToScreen(y, plot));
-                        if (!open) { ctx.BeginFigure(pt, false, false); open = true; }
-                        else ctx.LineTo(pt, true, false);
+                        StampPixel(buf, bmpW, bmpH, (int)Math.Round(px), (int)Math.Round(py), bgra, thickness);
+                        prevPx = px; prevPy = py;
+                        open = true;
                     }
-                }
-                else
-                {
-                    for (int b = 0; b < count; b++)
+                    else
                     {
-                        if (!bhas[b])
-                        {
-                            open = false;
-                            continue;
-                        }
-                        double px = XToScreen(bx[b], plot);
-                        Point pMin = new Point(px, YToScreen(bmin[b], plot));
-                        Point pMax = new Point(px, YToScreen(bmax[b], plot));
-                        if (!open) { ctx.BeginFigure(pMin, false, false); open = true; }
-                        else ctx.LineTo(pMin, true, false);
-                        if (Math.Abs(pMax.Y - pMin.Y) > 0.35) ctx.LineTo(pMax, true, false);
+                        DrawSegmentRaster(buf, bmpW, bmpH, prevPx, prevPy, px, py, bgra, thickness, dashed, ref dashPhase);
+                        prevPx = px; prevPy = py;
                     }
                 }
             }
-            geom.Freeze();
-            dc.DrawGeometry(null, pen, geom);
+            else
+            {
+                for (int b = 0; b < count; b++)
+                {
+                    if (!bhas[b]) { open = false; continue; }
+                    double px = (bx[b] - _xMin) * xScale;
+                    double pyMin = hEdge - (bmin[b] - _yMin) * yScale;
+                    double pyMax = hEdge - (bmax[b] - _yMin) * yScale;
+                    if (!open)
+                    {
+                        DrawVerticalSpan(buf, bmpW, bmpH, px, pyMin, pyMax, bgra, thickness, dashed, ref dashPhase);
+                        prevPx = px;
+                        prevPy = Math.Abs(pyMax - pyMin) > 0.35 ? pyMax : pyMin;
+                        open = true;
+                    }
+                    else
+                    {
+                        DrawSegmentRaster(buf, bmpW, bmpH, prevPx, prevPy, px, pyMin, bgra, thickness, dashed, ref dashPhase);
+                        if (Math.Abs(pyMax - pyMin) > 0.35)
+                        {
+                            DrawVerticalSpan(buf, bmpW, bmpH, px, pyMin, pyMax, bgra, thickness, dashed, ref dashPhase);
+                            prevPy = pyMax;
+                        }
+                        else
+                        {
+                            prevPy = pyMin;
+                        }
+                        prevPx = px;
+                    }
+                }
+            }
             return true;
         }
 
-        private void DrawParametricLine(DrawingContext dc, Rect plot, Pen pen, double[] xs, double[] ys, int explicitCount = -1)
+        private void RasterizeParametricLine(int[] buf, int bmpW, int bmpH, int bgra, int thickness, bool dashed,
+            double[] xs, double[] ys, int explicitCount = -1)
         {
             if (xs == null || ys == null) return;
             int maxLen = Math.Min(xs.Length, ys.Length);
             int n = explicitCount >= 0 ? Math.Min(explicitCount, maxLen) : maxLen;
             if (n < 2) return;
-            var geom = new StreamGeometry();
-            using (StreamGeometryContext ctx = geom.Open())
+
+            double xScale = (bmpW - 1.0) / (_xMax - _xMin);
+            double yScale = (bmpH - 1.0) / (_yMax - _yMin);
+            double hEdge = bmpH - 1.0;
+
+            bool open = false;
+            double prevPx = 0.0, prevPy = 0.0;
+            int dashPhase = 0;
+            for (int i = 0; i < n; i++)
             {
-                bool open = false;
-                for (int i = 0; i < n; i++)
+                double x = xs[i], y = ys[i];
+                if (double.IsNaN(x) || double.IsInfinity(x) || double.IsNaN(y) || double.IsInfinity(y))
                 {
-                    double x = xs[i], y = ys[i];
-                    if (double.IsNaN(x) || double.IsInfinity(x) || double.IsNaN(y) || double.IsInfinity(y))
-                    {
-                        open = false;
-                        continue;
-                    }
-                    Point pt = new Point(XToScreen(x, plot), YToScreen(y, plot));
-                    if (!open) { ctx.BeginFigure(pt, false, false); open = true; }
-                    else ctx.LineTo(pt, true, false);
+                    open = false;
+                    continue;
+                }
+                double px = (x - _xMin) * xScale;
+                double py = hEdge - (y - _yMin) * yScale;
+                if (!open)
+                {
+                    StampPixel(buf, bmpW, bmpH, (int)Math.Round(px), (int)Math.Round(py), bgra, thickness);
+                    prevPx = px; prevPy = py;
+                    open = true;
+                }
+                else
+                {
+                    DrawSegmentRaster(buf, bmpW, bmpH, prevPx, prevPy, px, py, bgra, thickness, dashed, ref dashPhase);
+                    prevPx = px; prevPy = py;
                 }
             }
-            geom.Freeze();
-            dc.DrawGeometry(null, pen, geom);
         }
 
         private void DrawRegionMarkers(DrawingContext dc, Rect plot)
@@ -4092,39 +4390,58 @@ namespace Enf.OcsFFT.App.Controls
             if (dMax <= dMin) dMax = dMin + 1e-6;
         }
 
-        private void DrawOverviewBuckets(DrawingContext dc, Rect r, Pen pen,
+        private static void RasterizeOverviewBuckets(int[] buf, int bmpW, int bmpH, int bgra, int thickness, bool dashed,
             OverviewSummary buckets, bool uniform, double x0, double dx,
-            double dMin, double xSpan, double ySpan)
+            double dMin, double xSpan, double yMin, double ySpan)
         {
-            var geom = new StreamGeometry();
-            using (StreamGeometryContext ctx = geom.Open())
+            if (buckets == null || buckets.Count <= 0 || xSpan <= 0.0 || ySpan <= 0.0) return;
+            double xScale = (bmpW - 1.0) / xSpan;
+            double yScale = (bmpH - 1.0) / ySpan;
+            double hEdge = bmpH - 1.0;
+
+            bool open = false;
+            double prevPx = 0.0, prevPy = 0.0;
+            int dashPhase = 0;
+
+            for (int b = 0; b < buckets.Count; b++)
             {
-                bool open = false;
-                for (int b = 0; b < buckets.Count; b++)
+                if (!buckets.Has[b])
                 {
-                    if (!buckets.Has[b])
-                    {
-                        if (!buckets.EmptyKeepsPath) open = false;
-                        continue;
-                    }
-                    if (buckets.Gap[b] && !buckets.GapCutsPath) { open = false; continue; }
-                    double xv = uniform ? x0 + buckets.Index[b] * dx : buckets.Index[b];
-                    if (double.IsNaN(xv) || double.IsInfinity(xv)) { open = false; continue; }
-                    double sx = r.Left + ((xv - dMin) / xSpan) * r.Width;
-                    double lowY = r.Bottom - ((buckets.Min[b] - _yMin) / ySpan) * r.Height;
-                    double highY = r.Bottom - ((buckets.Max[b] - _yMin) / ySpan) * r.Height;
-                    lowY = Math.Max(r.Top, Math.Min(r.Bottom, lowY));
-                    highY = Math.Max(r.Top, Math.Min(r.Bottom, highY));
-                    var low = new Point(sx, lowY);
-                    if (!open) { ctx.BeginFigure(low, false, false); open = true; }
-                    else ctx.LineTo(low, true, false);
-                    if (Math.Abs(highY - lowY) > 0.35)
-                        ctx.LineTo(new Point(sx, highY), true, false);
-                    if (buckets.Gap[b]) open = false; // a NaN sits inside: cut after, never bridge
+                    if (!buckets.EmptyKeepsPath) open = false;
+                    continue;
                 }
+                if (buckets.Gap[b] && !buckets.GapCutsPath) { open = false; continue; }
+                double xv = uniform ? x0 + buckets.Index[b] * dx : buckets.Index[b];
+                if (double.IsNaN(xv) || double.IsInfinity(xv)) { open = false; continue; }
+                double sx = (xv - dMin) * xScale;
+                double lowY = hEdge - (buckets.Min[b] - yMin) * yScale;
+                double highY = hEdge - (buckets.Max[b] - yMin) * yScale;
+                if (lowY < 0.0) lowY = 0.0; else if (lowY > hEdge) lowY = hEdge;
+                if (highY < 0.0) highY = 0.0; else if (highY > hEdge) highY = hEdge;
+
+                if (!open)
+                {
+                    DrawVerticalSpan(buf, bmpW, bmpH, sx, lowY, highY, bgra, thickness, dashed, ref dashPhase);
+                    prevPx = sx;
+                    prevPy = Math.Abs(highY - lowY) > 0.35 ? highY : lowY;
+                    open = true;
+                }
+                else
+                {
+                    DrawSegmentRaster(buf, bmpW, bmpH, prevPx, prevPy, sx, lowY, bgra, thickness, dashed, ref dashPhase);
+                    if (Math.Abs(highY - lowY) > 0.35)
+                    {
+                        DrawVerticalSpan(buf, bmpW, bmpH, sx, lowY, highY, bgra, thickness, dashed, ref dashPhase);
+                        prevPy = highY;
+                    }
+                    else
+                    {
+                        prevPy = lowY;
+                    }
+                    prevPx = sx;
+                }
+                if (buckets.Gap[b]) open = false;
             }
-            geom.Freeze();
-            dc.DrawGeometry(null, pen, geom);
         }
 
         internal OverviewSummary BuildRollingOverview(int line, double dMin, double xSpan, int requestedCols)
@@ -4170,15 +4487,6 @@ namespace Enf.OcsFFT.App.Controls
             }
         }
 
-        private void DrawRollingOverview(DrawingContext dc, Rect r, int line,
-            double dMin, double xSpan, double ySpan)
-        {
-            OverviewSummary summary = BuildRollingOverview(line, dMin, xSpan, (int)r.Width);
-            if (summary != null)
-                DrawOverviewBuckets(dc, r, GetLinePen(line), summary, false, 0, 0,
-                    dMin, xSpan, ySpan);
-        }
-
         private OverviewSummary ParametricOverview(int line)
         {
             LineRenderState lr = _renderLines[line];
@@ -4201,6 +4509,7 @@ namespace Enf.OcsFFT.App.Controls
 
         private void RenderOverview(DrawingContext dc, double width, double height)
         {
+            long t0 = Stopwatch.GetTimestamp();
             if (width <= 2 || height <= 2) return;
             dc.DrawRectangle(BgBrush, null, new Rect(0, 0, width, height));
             Rect r = OverviewPlotRect(width, height);
@@ -4217,46 +4526,64 @@ namespace Enf.OcsFFT.App.Controls
             double xSpanFull = dMax - dMin;
             double ySpanFull = Math.Max(1e-9, _yMax - _yMin);
 
-            // Draw overview envelope across all visible lines (Rolling direct, Rolling mirror, Static uniform, or Sparse/Parametric)
+            DpiScale dpi = VisualTreeHelper.GetDpi(this);
+            int ovW = Math.Max(16, (int)Math.Ceiling(r.Width * dpi.DpiScaleX));
+            int ovH = Math.Max(16, (int)Math.Ceiling(r.Height * dpi.DpiScaleY));
+            if (_ovBitmap == null || _ovBmpW != ovW || _ovBmpH != ovH)
+            {
+                _ovBmpW = ovW;
+                _ovBmpH = ovH;
+                _ovPixels = new int[ovW * ovH];
+                _ovBitmap = new WriteableBitmap(
+                    ovW, ovH,
+                    96.0 * dpi.DpiScaleX, 96.0 * dpi.DpiScaleY,
+                    PixelFormats.Bgra32, null);
+                RenderOptions.SetBitmapScalingMode(_overviewSurface, BitmapScalingMode.NearestNeighbor);
+            }
+            Array.Clear(_ovPixels, 0, ovW * ovH);
+
+            // Rasterize overview envelope across all visible lines into reusable WriteableBitmap
             for (int line = 0; line < LineCount; line++)
             {
                 LineRenderState lr = _renderLines[line];
                 if (!lr.Visible) continue;
+                int bgra = GetLineBgra(line);
+                int thickness = 1;
+                bool dashed = IsLineDashed(line);
 
                 if (lr.Kind == LineKind.RollingEnvelope)
                 {
                     if (lr.BucketDirectPlanar && lr.DirectOverview != null && lr.DirectOverviewCount > 0)
                     {
-                        DrawOverviewBuckets(dc, r, GetLinePen(line), lr.DirectOverview,
-                            false, 0, 0, dMin, xSpanFull, ySpanFull);
+                        RasterizeOverviewBuckets(_ovPixels, ovW, ovH, bgra, thickness, dashed, lr.DirectOverview,
+                            false, 0, 0, dMin, xSpanFull, _yMin, ySpanFull);
                     }
                     else
                     {
-                        // The same dirty-on-write tiles as the main renderer:
-                        // no sparse samples that can alias a periodic tone or
-                        // leap over a missing code in the overview.
-                        DrawRollingOverview(dc, r, line, dMin, xSpanFull, ySpanFull);
+                        OverviewSummary summary = BuildRollingOverview(line, dMin, xSpanFull, (int)r.Width);
+                        if (summary != null)
+                        {
+                            RasterizeOverviewBuckets(_ovPixels, ovW, ovH, bgra, thickness, dashed, summary,
+                                false, 0, 0, dMin, xSpanFull, _yMin, ySpanFull);
+                        }
                     }
                 }
                 else if (lr.Kind == LineKind.UniformStatic && lr.StaticOverview != null
                     && lr.StaticOverview.Count > 1 && lr.StaticDx > 0)
                 {
-                    // This summary was built once from every retained code
-                    // at publication, not scanned again on each 250 ms tick.
-                    DrawOverviewBuckets(dc, r, GetLinePen(line), lr.StaticOverview,
-                        true, lr.StaticX0, lr.StaticDx, dMin, xSpanFull, ySpanFull);
+                    RasterizeOverviewBuckets(_ovPixels, ovW, ovH, bgra, thickness, dashed, lr.StaticOverview,
+                        true, lr.StaticX0, lr.StaticDx, dMin, xSpanFull, _yMin, ySpanFull);
                 }
                 else if (lr.Kind == LineKind.Parametric && ParametricOverview(line) != null
                     && lr.StaticOverview.Count > 1)
                 {
-                    // Capture/sparse bin by their true time X (a missing
-                    // interval stays empty); X-Y has no sorted axis but
-                    // still has columns, so a narrow peak or NaN cannot
-                    // hide between stride picks either way.
-                    DrawOverviewBuckets(dc, r, GetLinePen(line), lr.StaticOverview,
-                        false, 0, 0, dMin, xSpanFull, ySpanFull);
+                    RasterizeOverviewBuckets(_ovPixels, ovW, ovH, bgra, thickness, dashed, lr.StaticOverview,
+                        false, 0, 0, dMin, xSpanFull, _yMin, ySpanFull);
                 }
             }
+
+            _ovBitmap.WritePixels(new Int32Rect(0, 0, ovW, ovH), _ovPixels, ovW * 4, 0);
+            dc.DrawImage(_ovBitmap, r);
 
             // Viewport highlight + dimmed outer scrims + left/right drag handles
             double vx0 = r.Left + Math.Max(0.0, Math.Min(1.0, (_xMin - dMin) / xSpanFull)) * r.Width;
@@ -4289,6 +4616,8 @@ namespace Enf.OcsFFT.App.Controls
             // Window span readout top-right
             var spanLabel = MakeText("View: " + FormatTick(_xMax - _xMin, _xTickStyle), 9, TextBrush, true);
             dc.DrawText(spanLabel, new Point(Math.Max(6, width - spanLabel.Width - 8), 2));
+            double ovMs = 1000.0 * (Stopwatch.GetTimestamp() - t0) / Stopwatch.Frequency;
+            if (ovMs > _overviewMaxMs) _overviewMaxMs = ovMs;
         }
 
         // =====================================================================

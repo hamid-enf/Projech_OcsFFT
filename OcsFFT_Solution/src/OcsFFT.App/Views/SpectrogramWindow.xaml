@@ -289,9 +289,9 @@
                     <Grid.RowDefinitions>
                         <RowDefinition Height="*" MinHeight="110" />
                         <RowDefinition Height="Auto" />
-                        <RowDefinition x:Name="HeatRow2" Height="0" />
+                        <RowDefinition x:Name="HeatRow2" Height="0" MinHeight="110" />
                         <RowDefinition Height="Auto" />
-                        <RowDefinition x:Name="HeatRow3" Height="0" />
+                        <RowDefinition x:Name="HeatRow3" Height="0" MinHeight="110" />
                     </Grid.RowDefinitions>
                     <Grid Grid.Row="0">
                         <controls:NativeSpectrogramChart x:Name="SpectrogramChart" />

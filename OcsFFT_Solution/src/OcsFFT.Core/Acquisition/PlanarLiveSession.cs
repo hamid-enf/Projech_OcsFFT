@@ -24,10 +24,13 @@ namespace Enf.OcsFFT.Core.Acquisition
         private readonly PlanarMeasurementSnapshot[] _latestMeasurements;
         private readonly object _ingestGate = new object();
         private readonly object _detachGate = new object();
+        private readonly object _frameWaitGate = new object();
         private bool _detached;
         private string[] _channelIdsByPlane;
         private DeepRecordStream _recorder;
         private int[] _recorderChannelByPlane;
+        private LosslessCaptureStore[] _losslessRecorders;
+        private double[][] _losslessScratch;
 
         private long _lastConsumedPublishedG;
         private long _rejectedFrames;
@@ -36,10 +39,10 @@ namespace Enf.OcsFFT.Core.Acquisition
         private long _ingestedFrames;
         private long _faultCount;
         private long _compatibilityRejectedFrames;
-        // M2/M3: when OCSFFT_DRAIN_SLIM=1 pauses compatibility array
-        // materialization while M4+M5+M6 run directly against the planar store,
-        // paused batches skip atomically across ALL planes together so any
-        // later resume lands at a shared device sample index.
+        // When compatibility array materialization is paused while direct planar
+        // consumers run straight against PlanarAcquisitionStore, paused batches
+        // skip atomically across ALL planes together so any later resume lands
+        // at a shared device sample index.
         private volatile bool _compatibilityBridgePaused;
         private long _compatibilitySkippedFrames;
         private long _compatibilitySkippedSamples;
@@ -234,6 +237,62 @@ namespace Enf.OcsFFT.Core.Acquisition
             }
         }
 
+        /// <summary>
+        /// Phase 3: Attach per-plane LosslessCaptureStore sinks directly to the
+        /// planar ingress callback (zero DeviceStreamSource dependency).
+        /// Pass null to detach all lossless sinks.
+        /// </summary>
+        public void AttachLosslessRecorders(LosslessCaptureStore[] recordersByPlane)
+        {
+            if (recordersByPlane != null && recordersByPlane.Length != PlaneCount)
+                throw new ArgumentException("Lossless recorder array must match plane count.", "recordersByPlane");
+            lock (_ingestGate)
+            {
+                if (_disposed != 0)
+                {
+                    _losslessRecorders = null;
+                    _losslessScratch = null;
+                    return;
+                }
+                if (recordersByPlane == null)
+                {
+                    _losslessRecorders = null;
+                    _losslessScratch = null;
+                }
+                else
+                {
+                    _losslessRecorders = (LosslessCaptureStore[])recordersByPlane.Clone();
+                    if (_losslessScratch == null || _losslessScratch.Length != PlaneCount)
+                        _losslessScratch = new double[PlaneCount][];
+                }
+            }
+        }
+
+        public void DetachLosslessRecorders()
+        {
+            AttachLosslessRecorders(null);
+        }
+
+        public bool WaitForNewFrame(ref long observedFrames, int timeoutMs)
+        {
+            if (Volatile.Read(ref _disposed) != 0) return false;
+            lock (_frameWaitGate)
+            {
+                long cur = Volatile.Read(ref _ingestedFrames);
+                if (cur != observedFrames) { observedFrames = cur; return true; }
+                if (Volatile.Read(ref _disposed) != 0) return false;
+                if (timeoutMs > 0) Monitor.Wait(_frameWaitGate, timeoutMs);
+                cur = Volatile.Read(ref _ingestedFrames);
+                if (cur != observedFrames) { observedFrames = cur; return true; }
+                return false;
+            }
+        }
+
+        public void PulseFrameWake()
+        {
+            lock (_frameWaitGate) { Monitor.PulseAll(_frameWaitGate); }
+        }
+
         public ChannelLinearMap UpdateConditioningMap(int planeIndex, ScopeChannel scopeChannel)
         {
             return _conditioning[planeIndex].UpdateAndGetDisplayMap(_store, planeIndex, scopeChannel);
@@ -368,6 +427,10 @@ namespace Enf.OcsFFT.Core.Acquisition
                     long totalSamples = (long)grp.SampleCount * _store.ChannelCount;
                     Interlocked.Add(ref _ingestedSamplesTotal, totalSamples);
                     Interlocked.Increment(ref _ingestedFrames);
+                    if (_losslessRecorders != null && grp.SampleCount > 0)
+                    {
+                        ForwardToLosslessRecorders(_losslessRecorders, grp);
+                    }
                     if (_recorder != null && grp.SampleCount > 0)
                     {
                         if (_store.SampleIndexEstimated && !_recorder.ApproximateIndices)
@@ -384,11 +447,13 @@ namespace Enf.OcsFFT.Core.Acquisition
                         else ForwardToDeepRecorder(_recorder, _recorderChannelByPlane, grp);
                     }
                     PublishCompatibilityFrame(grp);
+                    lock (_frameWaitGate) { Monitor.PulseAll(_frameWaitGate); }
                 }
                 catch (Exception ex)
                 {
                     Volatile.Write(ref _lastFault, ex);
                     Interlocked.Increment(ref _faultCount);
+                    lock (_frameWaitGate) { Monitor.PulseAll(_frameWaitGate); }
                 }
             }
         }
@@ -486,6 +551,50 @@ namespace Enf.OcsFFT.Core.Acquisition
             }
         }
 
+        private void ForwardToLosslessRecorders(LosslessCaptureStore[] recorders, PlanarFrameGroup grp)
+        {
+            int count = grp.SampleCount;
+            if (count <= 0 || recorders == null) return;
+            for (int p = 0; p < _store.ChannelCount && p < recorders.Length; p++)
+            {
+                LosslessCaptureStore store = recorders[p];
+                if (store == null) continue;
+                bool hasFrameMap = grp.LinearMaps != null && p < grp.LinearMaps.Length;
+                ChannelLinearMap map = hasFrameMap ? grp.LinearMaps[p] : _store.GetHardwareMap(p);
+                if (!hasFrameMap && _normalizeIntegerWidth && grp.Format == SampleCodeFormat.Int8)
+                    map.Slope *= 256.0;
+                double[] dst = _losslessScratch[p];
+                if (dst == null || dst.Length < count)
+                {
+                    dst = new double[count];
+                    _losslessScratch[p] = dst;
+                }
+                bool has8 = grp.Int8Planes != null && p < grp.Int8Planes.Length && grp.Int8Planes[p] != null;
+                bool has16 = grp.Int16Planes != null && p < grp.Int16Planes.Length && grp.Int16Planes[p] != null;
+                if (grp.Format == SampleCodeFormat.Int8 && has8)
+                {
+                    sbyte[] src = grp.Int8Planes[p];
+                    for (int i = 0; i < count; i++) dst[i] = map.MapValue(src[i]);
+                }
+                else if (has16)
+                {
+                    short[] src = grp.Int16Planes[p];
+                    for (int i = 0; i < count; i++) dst[i] = map.MapValue(src[i]);
+                }
+                else if (grp.Format == SampleCodeFormat.Float64 && grp.Float64Planes != null
+                    && p < grp.Float64Planes.Length && grp.Float64Planes[p] != null)
+                {
+                    double[] src = grp.Float64Planes[p];
+                    for (int i = 0; i < count; i++) dst[i] = map.MapValue(src[i]);
+                }
+                else
+                {
+                    continue;
+                }
+                store.Append(dst, count);
+            }
+        }
+
         private void ForwardToDeepRecorder(DeepRecordStream rec, int[] recMap, PlanarFrameGroup grp)
         {
             for (int p = 0; p < _store.ChannelCount; p++)
@@ -545,10 +654,13 @@ namespace Enf.OcsFFT.Core.Acquisition
             lock (_detachGate)
             {
                 Volatile.Write(ref _disposed, 1);
-                if (_detached) return;
-                _device.PlanarDataAvailable -= OnPlanarFrameAvailable;
-                _detached = true;
+                if (!_detached)
+                {
+                    _device.PlanarDataAvailable -= OnPlanarFrameAvailable;
+                    _detached = true;
+                }
             }
+            lock (_frameWaitGate) { Monitor.PulseAll(_frameWaitGate); }
         }
 
         public void Dispose()
@@ -561,6 +673,8 @@ namespace Enf.OcsFFT.Core.Acquisition
             {
                 _recorder = null;
                 _recorderChannelByPlane = null;
+                _losslessRecorders = null;
+                _losslessScratch = null;
             }
         }
 

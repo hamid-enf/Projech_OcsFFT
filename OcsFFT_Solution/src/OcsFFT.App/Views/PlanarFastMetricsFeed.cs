@@ -1,13 +1,12 @@
 ﻿// =====================================================================
 // ENF OcsFFT — App / Views / PlanarFastMetricsFeed.cs
-// M4: the rolling measurement PANELS fed from the planar pyramid
-// metrology engine (PlanarWindowMeasurements), replacing the
-// per-sample RunningMeasurements machines when eligible (default ON;
-// OCSFFT_FAST_METRICS=0 kill-switch restores legacy drain meters).
-// 10 Hz recompute, cached between renders; every failure degrades to
-// "no data" for the frame, never to a crash and never to a fake zero.
+// Phase 2 & 3: Off-UI background pyramid metrology feed over
+// PlanarLiveSession.MeasurePlane (10 Hz single-flight worker).
+// UI / render / census callers read an immutable cached snapshot in O(1)
+// with zero UI-thread MeasurePlane blocking or allocation.
 // =====================================================================
 using System;
+using System.Diagnostics;
 using System.Globalization;
 using System.Threading;
 using Enf.OcsFFT.Core;
@@ -17,10 +16,9 @@ using Enf.OcsFFT.Core.Signals;
 namespace Enf.OcsFFT.App.Views
 {
     /// <summary>
-    /// UI-thread cache over <see cref="PlanarLiveSession.MeasurePlane"/>.
-    /// Constructed per run when the planar session is live; released by
-    /// the teardown (set to null there, like the session itself).
-    /// All methods are render-thread only.
+    /// Non-blocking snapshot cache over <see cref="PlanarLiveSession.MeasurePlane"/>.
+    /// Recomputations execute on a background ThreadPool worker at up to 10 Hz
+    /// and publish atomically for UI readouts and census lines.
     /// </summary>
     internal sealed class PlanarFastMetricsFeed
     {
@@ -28,17 +26,26 @@ namespace Enf.OcsFFT.App.Views
         // ~40 Hz tone is the floor below which frequency honestly reads
         // as "not observed" (NaN -> the panel prints an em dash).
         internal const double MinWindowSeconds = 0.05;
-        // 10 Hz recompute; the render path reads the cache in between.
+        // 10 Hz background recompute cadence; UI always returns immediately.
         internal const double RecomputeIntervalSeconds = 0.10;
         private const long RecomputeIntervalMs = (long)(RecomputeIntervalSeconds * 1000.0);
 
         private readonly PlanarLiveSession _session;
         private readonly ScopeChannel[] _channels;
         private readonly Func<double> _windowSeconds;
-        private readonly PlanarMeasurementSnapshot[] _cache;
-        private long _lastComputeTicks = -1L;
+        private readonly PlanarMeasurementSnapshot[] _workerScratch;
+        private volatile PlanarMeasurementSnapshot[] _publishedCache;
+        private long _lastKickTicks = -1L;
+        private int _workerBusy;
+        private int _stopped;
         private int _warnedError;
         private int _warnedSlow;
+
+        // Phase 1 bottleneck instrumentation
+        private double _lastComputeMs;
+        private long _maxComputeMsBits;
+        private long _completedCycles;
+        private long _skippedBusy;
 
         public PlanarFastMetricsFeed(PlanarLiveSession session, ScopeChannel[] channels,
             int channelCount, Func<double> windowSecondsProvider)
@@ -49,69 +56,135 @@ namespace Enf.OcsFFT.App.Views
                 throw new ArgumentOutOfRangeException("channelCount");
             _session = session;
             _channels = channels;
-            _cache = new PlanarMeasurementSnapshot[channelCount];
+            _workerScratch = new PlanarMeasurementSnapshot[channelCount];
+            _publishedCache = new PlanarMeasurementSnapshot[channelCount];
             _windowSeconds = windowSecondsProvider ?? (() => MinWindowSeconds);
         }
 
-        /// <summary>Fresh-enough snapshot for ch, recomputing if the 100 ms
-        /// recompute slot expired. Returns false when the pyramid cannot
-        /// answer (not seeded, retention moved, refusal) — the caller
-        /// prints an honest dash, never a zero.</summary>
+        public double LastComputeMs { get { return Volatile.Read(ref _lastComputeMs); } }
+        public double MaxComputeMs { get { return BitConverter.Int64BitsToDouble(Volatile.Read(ref _maxComputeMsBits)); } }
+        public double TakeMaxComputeMs()
+        {
+            long bits = Interlocked.Exchange(ref _maxComputeMsBits, 0L);
+            return bits == 0L ? 0.0 : BitConverter.Int64BitsToDouble(bits);
+        }
+        public long CompletedCycles { get { return Volatile.Read(ref _completedCycles); } }
+        public long SkippedBusy { get { return Volatile.Read(ref _skippedBusy); } }
+
+        public void MarkStopped()
+        {
+            Volatile.Write(ref _stopped, 1);
+        }
+
+        /// <summary>O(1) non-blocking snapshot read for ch. Schedules an off-UI
+        /// background recompute whenever the 100 ms slot elapses. Never blocks
+        /// the UI/render thread.</summary>
         public bool TryGet(int ch, out PlanarMeasurementSnapshot snap)
         {
             snap = default(PlanarMeasurementSnapshot);
-            if (ch < 0 || ch >= _cache.Length) return false;
+            var cache = _publishedCache;
+            if (cache == null || ch < 0 || ch >= cache.Length) return false;
             long now = Environment.TickCount64;
-            if (_lastComputeTicks < 0 || (now - _lastComputeTicks) >= RecomputeIntervalMs)
+            if (Volatile.Read(ref _stopped) == 0
+                && (_lastKickTicks < 0 || (now - _lastKickTicks) >= RecomputeIntervalMs))
             {
-                _lastComputeTicks = now;
-                Recompute();
+                _lastKickTicks = now;
+                ScheduleBackgroundRecompute();
             }
-            snap = _cache[ch];
+            snap = cache[ch];
             return snap.HasData;
         }
 
-        /// <summary>Return the last cached snapshot for ch without recomputing
+        /// <summary>Force-queue a background refresh without waiting.</summary>
+        public void RequestRefresh()
+        {
+            if (Volatile.Read(ref _stopped) != 0) return;
+            _lastKickTicks = Environment.TickCount64;
+            ScheduleBackgroundRecompute();
+        }
+
+        /// <summary>Return the last cached snapshot for ch without scheduling
         /// against the session (safe right before session detachment/stop).</summary>
         public bool TryGetCached(int ch, out PlanarMeasurementSnapshot snap)
         {
             snap = default(PlanarMeasurementSnapshot);
-            if (ch < 0 || ch >= _cache.Length) return false;
-            snap = _cache[ch];
+            var cache = _publishedCache;
+            if (cache == null || ch < 0 || ch >= cache.Length) return false;
+            snap = cache[ch];
             return snap.HasData;
         }
 
-        private void Recompute()
+        private void ScheduleBackgroundRecompute()
         {
-            double windowSeconds = _windowSeconds();
+            if (Interlocked.CompareExchange(ref _workerBusy, 1, 0) != 0)
+            {
+                Interlocked.Increment(ref _skippedBusy);
+                return;
+            }
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try
+                {
+                    if (Volatile.Read(ref _stopped) == 0)
+                        RecomputeOffUi();
+                }
+                finally
+                {
+                    Volatile.Write(ref _workerBusy, 0);
+                }
+            });
+        }
+
+        private void RecomputeOffUi()
+        {
+            double windowSeconds;
+            try { windowSeconds = _windowSeconds(); }
+            catch { windowSeconds = MinWindowSeconds; }
             if (!(windowSeconds > 0.0) || double.IsNaN(windowSeconds) || double.IsInfinity(windowSeconds)
                 || windowSeconds < MinWindowSeconds)
                 windowSeconds = MinWindowSeconds;
-            long started = Environment.TickCount64;
-            for (int ch = 0; ch < _cache.Length; ch++)
+
+            long t0 = Stopwatch.GetTimestamp();
+            int n = _workerScratch.Length;
+            for (int ch = 0; ch < n; ch++)
             {
+                if (Volatile.Read(ref _stopped) != 0) return;
                 ScopeChannel scope = _channels[ch];
-                if (scope == null) { _cache[ch] = default(PlanarMeasurementSnapshot); continue; }
+                if (scope == null) { _workerScratch[ch] = default(PlanarMeasurementSnapshot); continue; }
                 int plane = _session.GetPlaneForScopeChannel(ch);
-                if (plane < 0) { _cache[ch] = default(PlanarMeasurementSnapshot); continue; }
+                if (plane < 0) { _workerScratch[ch] = default(PlanarMeasurementSnapshot); continue; }
                 try
                 {
-                    _cache[ch] = _session.MeasurePlane(plane, windowSeconds, scope);
+                    _workerScratch[ch] = _session.MeasurePlane(plane, windowSeconds, scope);
                 }
                 catch (Exception ex)
                 {
-                    // A refused read (retention moved, store fault) is an
-                    // answer too: empty, never the previous frame's data.
-                    _cache[ch] = default(PlanarMeasurementSnapshot);
+                    _workerScratch[ch] = default(PlanarMeasurementSnapshot);
                     if (Interlocked.Exchange(ref _warnedError, 1) == 0)
                         Log.Warn("FastMetrics feed: MeasurePlane refused (" + ex.GetType().Name + ": " + ex.Message
                             + ") — measurement cells read as not-observed until the store stabilises.");
                 }
             }
-            long tookMs = Environment.TickCount64 - started;
-            if (tookMs > 250L && Interlocked.Exchange(ref _warnedSlow, 1) == 0)
-                Log.Warn("FastMetrics feed: recompute took " + tookMs.ToString(CultureInfo.InvariantCulture)
-                    + " ms — the 10 Hz slot may slip.");
+            if (Volatile.Read(ref _stopped) != 0) return;
+
+            var published = new PlanarMeasurementSnapshot[n];
+            Array.Copy(_workerScratch, published, n);
+            _publishedCache = published;
+
+            double tookMs = 1000.0 * (Stopwatch.GetTimestamp() - t0) / Stopwatch.Frequency;
+            Volatile.Write(ref _lastComputeMs, tookMs);
+            long curBits = Volatile.Read(ref _maxComputeMsBits);
+            while (tookMs > BitConverter.Int64BitsToDouble(curBits))
+            {
+                long nextBits = BitConverter.DoubleToInt64Bits(tookMs);
+                long prev = Interlocked.CompareExchange(ref _maxComputeMsBits, nextBits, curBits);
+                if (prev == curBits) break;
+                curBits = prev;
+            }
+            Interlocked.Increment(ref _completedCycles);
+            if (tookMs > 250.0 && Interlocked.Exchange(ref _warnedSlow, 1) == 0)
+                Log.Warn("FastMetrics worker: recompute took " + tookMs.ToString("F1", CultureInfo.InvariantCulture)
+                    + " ms off-UI.");
         }
     }
 }

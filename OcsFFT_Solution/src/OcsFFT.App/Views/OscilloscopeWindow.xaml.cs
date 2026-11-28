@@ -308,8 +308,35 @@ namespace Enf.OcsFFT.App.Views
 
         private readonly PerformanceProfile _profile;
         private readonly FpsMeter _fps = new FpsMeter();
-        private readonly DispatcherTimer _streamTimer;
-        private readonly DispatcherTimer _statusTimer;
+        // Phase 2: single consolidated UI housekeeping timer (replaces 11 legacy DispatcherTimers)
+        private readonly DispatcherTimer _uiHousekeepingTimer;
+        private bool _streamTimerRunning;
+        private long _streamNextTickMs;
+        private long _statusNextTickMs;
+        private long _scopeLogNextTickMs;
+        private bool _autoTimerActive;
+        private long _autoNextTickMs;
+        private bool _triggerStatusActive;
+        private long _triggerStatusNextTickMs;
+        private long _singleArmDeadlineMs;
+        private long _rearmDeadlineMs;
+        private long _timebaseSettleDeadlineMs;
+        private long _timebaseDwellDeadlineMs;
+
+        // Phase 1 & 2 instrumentation: UI gap lag, allocated KB/s, off-UI planar builder & NIC telemetry
+        private readonly bool _perfTelemetryEnabled = string.Equals(Environment.GetEnvironmentVariable("OCSFFT_PERF_TELEMETRY"), "1", StringComparison.Ordinal);
+        private long _compLastRenderTicks;
+        private double _compLagMaxMs;
+        private double _secDoneCompLagMaxMs;
+        private long _uiGapSpikeLogTicks;
+        private long _allocBytesBase = -1L;
+        private double _allocKbPerSec;
+        private System.Net.NetworkInformation.NetworkInterface _nicAdapter;
+        private long _nicRxBytesBase = -1L;
+        private long _nicRxDiscardsBase = -1L;
+        private long _nicRxErrorsBase = -1L;
+        private long _nicResolveTicks;
+        private long _planarKnobSeq;
 
         private readonly CheckBox[] _enable;
         private readonly Slider[] _vdiv;       // R68: V/div = stepped slider over the 1-2-5 ladder
@@ -326,29 +353,17 @@ namespace Enf.OcsFFT.App.Views
         // run: rebuilt on every Start, closed on Stop/window-close — the
         // border lifecycle, driven by the UI.
         private IAcquisitionDevice _runDevice;
-        // Optional planar session: diagnostic shadow or experimental live
-        // compatibility ingress. Ownership follows the device into teardown.
+        // Phase 3: Unified PlanarLiveSession — sole hardware stream backbone (no DeviceStreamSource / StreamPump).
         private Enf.OcsFFT.Core.Acquisition.PlanarLiveSession _runPlanarShadow;
         private bool _runPlanarLive;
-        // M4: pyramid-backed panel metrology is default-ON for eligible rolling
-        // planar sessions (OCSFFT_FAST_METRICS=0 kill-switch restores legacy
-        // per-sample measurement machines in the drain).
-        private static readonly bool _fastMetricsOptedOut =
-            string.Equals(Environment.GetEnvironmentVariable("OCSFFT_FAST_METRICS"), "0", StringComparison.Ordinal);
-        private static readonly bool _planarFftOptedOut =
-            string.Equals(Environment.GetEnvironmentVariable("OCSFFT_PLANAR_FFT"), "0", StringComparison.Ordinal);
-        private static readonly bool _planarStftOptedOut =
-            string.Equals(Environment.GetEnvironmentVariable("OCSFFT_PLANAR_STFT"), "0", StringComparison.Ordinal);
+        private bool _planarShadowWarningShown;
         private volatile bool _runFastMetrics;
-        private PlanarFastMetricsFeed _fastMetricsFeed;   // M4: pyramid-backed panel readout (render thread only)
-        private Enf.OcsFFT.Core.Acquisition.PlanarFftTap _runPlanarFftTap;   // M1: direct planar live FFT tap (no M2 wakeup)
-        private Enf.OcsFFT.Core.Acquisition.PlanarStftTap _runPlanarStftTap; // Option B: direct planar live STFT stream tap (no M2 wakeup)
+        private PlanarFastMetricsFeed _fastMetricsFeed;   // M4: O(1) background pyramid feed
+        private Enf.OcsFFT.Core.Acquisition.PlanarFftTap _runPlanarFftTap;
+        private Enf.OcsFFT.Core.Acquisition.PlanarStftTap _runPlanarStftTap;
         private readonly Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot[] _stoppedFastMetrics =
             new Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot[ChannelCatalog.AnalogInputCount];
         private bool _hasStoppedFastMetrics;
-        private bool _planarShadowWarningShown;
-        // Optional direct time-domain chart experiment; all other consumers
-        // continue to use the compatibility pipeline.
         private bool _planarDirectRequested, _planarDirectActive, _planarDirectXyActive;
         private bool _planarDirectReportedActive, _planarDirectReportedFallback, _planarDirectDirtyAfterRearm;
         private int _planarDirectLastVisibleMask;
@@ -358,10 +373,61 @@ namespace Enf.OcsFFT.App.Views
         private Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder _planarDirectBuilder;
         private Enf.OcsFFT.Core.Acquisition.ChannelLinearMap[] _planarDirectComposedMaps;
         private string _planarDirectBlockReason;
+        private int _planarDirectConsecutiveBlockTicks;
         private const string PlanarDirectWarmingReason = "planar store warming";
         private long _planarDirectBlockLogTicks;
+        private long _planarDirectDeclineCount;
+
+        // Phase 2: off-UI double-buffered planar frame worker (TryBuild / TryBuildOverview execute off UI)
+        private sealed class PreparedPlanarFrame
+        {
+            public Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder Builder;
+            public Enf.OcsFFT.Core.Acquisition.PlanarLiveSession Session;
+            public Enf.OcsFFT.Core.Acquisition.ChannelLinearMap[] ComposedMaps;
+            public int[] Lines;
+            public long[] Settings;
+            public double[] Vdiv;
+            public double[] Position;
+            public double[] Skews;
+            public int VisibleMask;
+            public double Left;
+            public double Right;
+            public double SpanWidth;
+            public double FollowWidth;
+            public double LiveEdgeSec;
+            public double OldestSec;
+            public double RetainedSpanSec;
+            public double SampleDt;
+            public long PublishedG;
+            public long FirstValidG;
+            public bool HasOverview;
+            public bool Valid;
+            public double PageAnchorRightSeconds;
+            public bool PageAnchorClamped;
+            public bool ReleasedPageAnchor;
+            public double LiveViewOffsetSeconds;
+            public bool ClampedLiveOffset;
+            public int TargetGeneration;
+        }
+        private PreparedPlanarFrame[] _preparedPlanarSlots;
+        private volatile int _preparedPlanarReadySlot = -1;
+        private int _preparedPlanarUiReadingSlot = -1;
+        private int _lastConsumedPlanarSlot = -1;
+        private readonly object _preparedPlanarLock = new object();
+        private Thread _planarFrameWorker;
+        private volatile int _planarFrameGeneration;
+        private double _planarTargetSpanWidth;
+        private double _planarTargetFollowWidth;
+        private double _planarTargetPageAnchorRightSeconds = double.NaN;
+        private double _planarTargetLiveViewOffsetSeconds;
+        private bool _planarTargetOverviewVisible;
+        private int _planarTargetVisibleMask;
+        private string _planarLastDeclineReason;
+        private long _planarBuildLastMsBits;
+        private long _planarBuildMaxMsBits;
+
         // M6: periodic + teardown pyramid completeness audit state
-        private Enf.OcsFFT.Core.Acquisition.PyramidCompletenessReport _planarM6AuditLatest;
+        private volatile Enf.OcsFFT.Core.Acquisition.PyramidCompletenessReport _planarM6AuditLatest;
         private long _planarM6AuditTicks;
         private bool _planarM6AnomalyLogged;
         // M5 standalone X-Y reusable scratch & direct frame tracking
@@ -369,13 +435,6 @@ namespace Enf.OcsFFT.App.Views
         private double[] _planarDirectXyY;
         private int _planarDirectXyCount;
         private long _lastSeenPlanarFrames;
-        // M2 + M3 slim drain & synchronized channel-aligned skip telemetry
-        private volatile bool _runDrainSlim;
-        private long _slimSyncSkipEvents;
-        private long _slimSyncSkippedSamples;
-        private long _slimSyncSkipLogTicks;
-        private readonly long[] _slimSkipCursors = new long[ChannelCatalog.AnalogInputCount];
-        private readonly int[] _slimSkipBuffered = new int[ChannelCatalog.AnalogInputCount];
         private bool _autoPausedByMaxPerf;
         // R255-b (the stop-path freeze law): the CURRENT run's device
         // teardown task — device.Stop (a wire roundtrip with retries), the
@@ -460,11 +519,11 @@ namespace Enf.OcsFFT.App.Views
         }
 
         // A failed START may already have delivered callbacks. Publish the
-        // restart gate before scheduling cleanup, then detach under each tap's
-        // callback lock before closing the writer. Never join disk on the UI.
-        private void QueueFailedStartRecorderRetirement(Enf.OcsFFT.Core.Storage.DeepRecordStream recorder,
-            DeviceStreamSource[] taps)
+        // restart gate before scheduling cleanup and close the recorder
+        // cleanly off the UI thread.
+        private void QueueFailedStartRecorderRetirement(Enf.OcsFFT.Core.Storage.DeepRecordStream recorder)
         {
+            if (recorder == null) return;
             Task previous = _deviceTeardown;
             var gate = new TaskCompletionSource<bool>();
             _deviceTeardown = gate.Task;
@@ -478,9 +537,6 @@ namespace Enf.OcsFFT.App.Views
                         if (previous != null) previous.Wait();
                         Task retire = Task.Run(delegate
                         {
-                            if (taps != null)
-                                foreach (DeviceStreamSource tap in taps)
-                                    if (tap != null) tap.SetRecordSink(null);
                             bool clean = recorder.Close();
                             Log.Warn("Deep record — INCOMPLETE (START failed): " + recorder.Path
                                 + (clean ? "" : " · writer close reported a fault"));
@@ -504,60 +560,15 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
-        // Called only for rolling ENF runs after configuration and before
-        // START. Taps follow boardChannels order, which is the recorder's
-        // dense ordinal order; boardEffGrid is the pre-decimation tap rate.
-        private Enf.OcsFFT.Core.Storage.DeepRecordStream PrepareEarlyDeepRecord(
-            List<DeviceStreamSource> taps, double boardEffGrid)
-        {
-            Enf.OcsFFT.Core.Storage.DeepRecordStream recorder;
-            try
-            {
-                string recDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    "ENF", "OcsFFT", "records");
-                Directory.CreateDirectory(recDir);
-                string path = Path.Combine(recDir, "record-unverified-"
-                    + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)
-                    + "-" + Guid.NewGuid().ToString("N") + ".enfdeep");
-                double rate = DeepRecordIngressRate(boardEffGrid, 1);
-                recorder = new Enf.OcsFFT.Core.Storage.DeepRecordStream(path, taps.Count, rate,
-                    Enf.OcsFFT.Core.Storage.DeepRecordStream.DefaultQueueSamples, true, true);
-            }
-            catch (Exception ex)
-            {
-                Log.Info("Deep record — UNAVAILABLE: " + ex.GetType().Name + ": " + ex.Message
-                    + " · the run continues without deep recording; ingress data is not being saved.");
-                return null;
-            }
-            try
-            {
-                Enf.OcsFFT.Core.Devices.EarlyRecordAttachment.AttachApproximate(taps, recorder);
-            }
-            catch
-            {
-                // The helper rolls back only its own successful attachments;
-                // never detach an unrelated pre-existing sink here. Refuse the
-                // START rather than assuming a partial attachment is safe.
-                QueueFailedStartRecorderRetirement(recorder, null);
-                throw;
-            }
-            Log.Info("Deep record — opened before START: " + recorder.Path
-                + " · " + taps.Count.ToString(CultureInfo.InvariantCulture) + " ch"
-                + " @ " + FormatRate(boardEffGrid)
-                + " · ENFDEEP2 indices unverified"
-                + " · file cap " + FormatBytes(recorder.MaxFileBytes) + " (512 MiB disk reserve).");
-            return recorder;
-        }
-
         private void ReportFailedStartPlanarRetirement(Task gate, string message, Exception error)
         {
             try
             {
-                if (error == null) Log.Warn("Failed-start planar shadow: " + message);
-                else Log.Error("Failed-start planar shadow: " + message, error);
+                if (error == null) Log.Warn("Failed-start planar retirement: " + message);
+                else Log.Error("Failed-start planar retirement: " + message, error);
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
-                    if (!gate.IsCompleted && !_running) ConfigHint.Text = "Planar diagnostic cleanup: " + message + ". See the log.";
+                    if (!gate.IsCompleted && !_running) ConfigHint.Text = "Planar cleanup: " + message + ". See the log.";
                 }));
             }
             catch (Exception) { /* The pending gate must survive even a UI shutdown. */ }
@@ -566,6 +577,8 @@ namespace Enf.OcsFFT.App.Views
         /// <summary>R8-2: the live device teardowns across every scope
         /// window (completed ones pruned) — the App's OnExit drains them
         /// bounded; the window's close never waits.</summary>
+        private static readonly object s_teardownLock = new object();
+        private static readonly List<Task> s_liveTeardowns = new List<Task>();
         public static Task[] LiveDeviceTeardowns()
         {
             lock (s_teardownLock)
@@ -574,126 +587,17 @@ namespace Enf.OcsFFT.App.Views
                 return s_liveTeardowns.ToArray();
             }
         }
-        private readonly List<DeviceStreamSource> _runDeviceTaps = new List<DeviceStreamSource>();
-        // R282at (part A — agents 1 F-10 / 3 F-09): the frozen publishes.
-        // The Lists are the UI's build side (attach/detach); the READERS
-        // (LiveBacklog, the census drops) enumerate immutable arrays
-        // swapped by reference — a worker's foreach can never walk a list
-        // the UI is mutating (List<T>.Enumerator's version check throws).
-        private volatile DeviceStreamSource[] _runDeviceTapsFrozen = new DeviceStreamSource[0];
-        // R251m (the stall wall): the rolling run's pump — a dedicated
-        // thread draining the device taps into staging rings, so a
-        // UI-thread freeze can never bleed the border ring. The R251-l
-        // A/B proved the ~500 ms stalls are environmental (they survived
-        // every backend/cap/point-count setting); force-wait ON survived
-        // them with drop=0, the cap-30 arm bled 2,449,723 samples when
-        // they clustered. The wall makes the survival STRUCTURAL. The
-        // stages mirror the taps one-to-one; null/empty = no device run
-        // is rolling on the pump.
-        private StreamPump _runPump;
-        private readonly List<PumpedSampleSource> _runPumpStages = new List<PumpedSampleSource>();
-        private volatile PumpedSampleSource[] _runPumpStagesFrozen = new PumpedSampleSource[0];   // R282at: the frozen publish
-        private readonly object _pumpLifecycleGate = new object();
-        private bool _compatPumpResumeRequested;
-        // R757: the run's disk recorder (null when recording is off). Owned by
-        // the run, closed by the run's stop path, so a file is never left open
-        // across runs.
-        private Enf.OcsFFT.Core.Storage.DeepRecordStream _runDeepRecorder;
+        private readonly List<Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource> _runPlanarSources =
+            new List<Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource>();
+        private volatile Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource[] _runPlanarSourcesFrozen =
+            new Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource[0];
         private Enf.OcsFFT.Core.Storage.DeepRecordStream _runPlanarRecorder;
         // Frozen when START is staged; later checkbox edits are for next Run.
         private bool _runDeepRecordRequested;
-        // A pump setup failure still retires the record, but cannot be
-        // presented as a successfully started capture.
         private bool _runRecordStartIncomplete;
 
-        /// <summary>R757: close this run's record and report what it holds.
-        /// Closing is where the file's own closing ledger is written, so the
-        /// record can prove its own discontinuities without a sidecar.</summary>
-        private void CloseRunRecorder(Enf.OcsFFT.Core.Storage.DeepRecordStream rec,
-            long recordOfferedSamples, long recordSinkFaults, long recordUnindexedSamples,
-            long tapPreAttachOverflowDropped, long tapOverflowDropped, long tapBufferedUndrained,
-            long tapGapSamples, long tapInvalidIndexSamples, long tapDuplicatesSkipped,
-            long estimatedIndexFrames, bool recordAccountingSaturated, bool planarIngressIncomplete,
-            bool deviceStopConfirmed, bool tailMarkerRequired, bool tailMarkerObserved, bool startIncomplete,
-            int teardownGeneration, long pathGapSamples)
-        {
-            if (rec == null) return;
-            try
-            {
-                bool clean = rec.Close();
-                long dropped = rec.DroppedSamples;
-                long faults = rec.WriteFaults;
-                long holes = rec.Holes;
-                long written = rec.WrittenSamples;
-                long accounted = written > long.MaxValue - dropped ? long.MaxValue : written + dropped;
-                long delta = accounted >= recordOfferedSamples
-                    ? accounted - recordOfferedSamples : recordOfferedSamples - accounted;
-
-                string verdict;
-                if (startIncomplete) verdict = "INCOMPLETE (run start failed after recording began)";
-                else if (faults > 0 || !clean) verdict = "INCOMPLETE (disk write fault)";
-                else if (rec.SpaceLimitReached) verdict = "INCOMPLETE (disk reserve reached)";
-                else if (dropped > 0) verdict = "INCOMPLETE (deep-record queue refused samples)";
-                else if (recordSinkFaults > 0) verdict = "INCOMPLETE (receive-side record sink fault)";
-                else if (planarIngressIncomplete) verdict = "INCOMPLETE (planar ingress rejected, uncertain or faulted; tail may be missing)";
-                else if (tapPreAttachOverflowDropped > 0) verdict = "INCOMPLETE (tap ring overflow before record sink attached)";
-                else if (holes > 0 || tapGapSamples > 0) verdict = "INCOMPLETE (wire/index gaps)";
-                else if (recordUnindexedSamples > 0 || tapInvalidIndexSamples > 0) verdict = "INCOMPLETE (samples arrived without a valid device index)";
-                else if (tapDuplicatesSkipped > 0) verdict = "INCOMPLETE (overlapping source frames were skipped)";
-                else if (delta > 0 || recordAccountingSaturated) verdict = "INCOMPLETE (receive/record accounting mismatch or saturated counters)";
-                else if (!deviceStopConfirmed) verdict = "INCOMPLETE (device STOP unconfirmed; physical tail unknown)";
-                else if (tailMarkerRequired && !tailMarkerObserved) verdict = "INCOMPLETE (END_OF_SESSION marker not observed; physical tail unverified)";
-                else if (rec.ApproximateIndices) verdict = "UNVERIFIED (ENFDEEP2 indices and gaps are uncertain; host counts do not certify physical completeness)";
-                else if (estimatedIndexFrames > 0) verdict = "INCOMPLETE (estimated index observed in exact-format run)";
-                else verdict = tailMarkerRequired
-                    ? "CONTENT COMPLETE (host-delivered path; END_OF_SESSION marker observed)"
-                    : "CONTENT COMPLETE (host-delivered path; STOP acknowledged; END_OF_SESSION not required)";
-
-                string uiVerdict = "Deep record: " + verdict + ". See log.";
-                try
-                {
-                    Dispatcher.BeginInvoke(new Action(delegate
-                    {
-                        if (CanApplyTeardownHint(teardownGeneration) && ConfigHint != null)
-                            ConfigHint.Text = CombineStopAccountingHint(ConfigHint.Text, uiVerdict);
-                    }));
-                }
-                catch (Exception uiEx) { Log.Error("Could not post the deep-record verdict hint.", uiEx); }
-                string writeError = rec.WriteError;
-                Log.Info("Deep record — closed: " + rec.Path
-                    + " · " + written.ToString(CultureInfo.InvariantCulture) + " samples"
-                    + " · wall " + rec.WallDurationSeconds.ToString("F2", CultureInfo.InvariantCulture) + " s"
-                    + " · channel-seconds " + rec.RecordedSeconds.ToString("F2", CultureInfo.InvariantCulture) + " s"
-                    + " · holes " + holes.ToString(CultureInfo.InvariantCulture)
-                    + " · dropped " + dropped.ToString(CultureInfo.InvariantCulture)
-                    + " · faults " + faults.ToString(CultureInfo.InvariantCulture)
-                    + " · record_offered=" + recordOfferedSamples.ToString(CultureInfo.InvariantCulture)
-                    + " · record_accounting_delta=" + delta.ToString(CultureInfo.InvariantCulture)
-                    + " · path_gap_samples=" + pathGapSamples.ToString(CultureInfo.InvariantCulture)
-                    + " · planar_ingress_incomplete=" + planarIngressIncomplete.ToString()
-                    + " · record_sink_faults=" + recordSinkFaults.ToString(CultureInfo.InvariantCulture)
-                    + " · record_unindexed=" + recordUnindexedSamples.ToString(CultureInfo.InvariantCulture)
-                    + " · pre_record_ring_overflow=" + tapPreAttachOverflowDropped.ToString(CultureInfo.InvariantCulture)
-                    + " · display_ring_overflow=" + tapOverflowDropped.ToString(CultureInfo.InvariantCulture)
-                    + " · display_ring_buffered=" + tapBufferedUndrained.ToString(CultureInfo.InvariantCulture)
-                    + " · tap_gap_samples=" + tapGapSamples.ToString(CultureInfo.InvariantCulture)
-                    + " · tap_invalid_index=" + tapInvalidIndexSamples.ToString(CultureInfo.InvariantCulture)
-                    + " · tap_duplicates=" + tapDuplicatesSkipped.ToString(CultureInfo.InvariantCulture)
-                    + " · estimated_index_frames=" + estimatedIndexFrames.ToString(CultureInfo.InvariantCulture)
-                    + " · EOS_marker=" + (!tailMarkerRequired ? "not-required" : (tailMarkerObserved ? "observed" : "not-observed"))
-                    + " · STOP=" + (deviceStopConfirmed ? "confirmed" : "unconfirmed")
-                    + " · " + verdict
-                    + (string.IsNullOrEmpty(writeError) ? "" : " · " + writeError)
-                    + " (R283).");
-            }
-            catch (Exception ex)
-            {
-                Log.Info("Deep record — close failed: " + ex.GetType().Name + ": " + ex.Message);
-            }
-        }
         /// <summary>M6: close the planar-path RAW deep recorder attached to the planar
-        /// session (opt-in OCSFFT_PLANAR_RECORD=1). Mirrors CloseRunRecorder's verdict
-        /// lattice, using the session's ingest total as the accounting oracle. Runs after
+        /// session, using the session's ingest total as the accounting oracle. Runs after
         /// the planar teardown stage, so no callback can still append.</summary>
         private void CloseRunPlanarRecorder(Enf.OcsFFT.Core.Storage.DeepRecordStream rec,
             Enf.OcsFFT.Core.Acquisition.PlanarLiveSession planarShadow,
@@ -1263,7 +1167,6 @@ namespace Enf.OcsFFT.App.Views
         private long _holdSamplesAtStart;       // the ring's lifetime input when the freeze began
         private int _holdCapturesAtStart;       // the capture count when the freeze began
         private bool _stopHoldRefreshPending;   // STOP released HOLD; consumers must await the queued redraw
-        private System.Windows.Threading.DispatcherTimer _singleArmTimer;   // R282m: the single's armed watchdog
         private volatile bool _singleRollingPending;   // R269: the one-window rolling single (R282at: volatile)
         // R282at (agent 3 F-08, the self-join law): the single's auto-stop
         // SIGNALS here — the UI half performs the Stop. Never Stop() from
@@ -1546,8 +1449,6 @@ namespace Enf.OcsFFT.App.Views
         private bool _fileZoomPyramidClosed;
         private bool _autoMode;                         // Triggered (auto): the free-run fallback
         private long _lastWindowTicks;                  // AUTO's watchdog clock (R655/F7: MonoClock)
-        private DispatcherTimer _autoTimer;
-        private DispatcherTimer _triggerStatusTimer;
         private readonly object _reusableTrigGate = new object();
         private int _reusableArmRev = -1;
         private double _reusableFs;
@@ -1936,10 +1837,7 @@ namespace Enf.OcsFFT.App.Views
             brush.Freeze();
             return brush;
         }
-        // R67: debounced re-arm when the timebase knob turns in Triggered mode.
-        private readonly DispatcherTimer _rearmTimer = new DispatcherTimer();
-        private readonly DispatcherTimer _timebaseSettleTimer = new DispatcherTimer();   // R282at-B29: the knob's settle debounce — the 5-retargets-in-171ms storm dies by design
-        private readonly DispatcherTimer _timebaseDwellTimer = new DispatcherTimer();   // R282at-B32: the dwell law — the APPLIED window changes at most once per 350 ms
+        // Debounced re-arm when timebase knob turns in Segmented mode, and rolling dwell/settle deadlines (serviced by _uiHousekeepingTimer).
         private bool _timebaseDwellPending;   // a newer rung is waiting out the dwell (the slider IS the desired value)
         private long _timebaseDwellDeferred;   // the meter: rungs the dwell absorbed — reported on the settle line
 
@@ -2045,124 +1943,7 @@ namespace Enf.OcsFFT.App.Views
             // R199 (wave 2): the scope's spectrogram panel gets SI ticks too
             ScopeHeatmap.SetAxisTicks(AxisTickStyle.Si, AxisTickStyle.Si);
 
-            // R67/R255-b: turning the timebase while a SEGMENTED run is
-            // live re-arms once the drag settles (400 ms — its windows are
-            // fixed at collector construction). Plain trigger runs need no
-            // re-arm: the window recomputes from the cached knob before
-            // every capture (RefreshTriggerWindow).
-            _timebaseSettleTimer.Interval = TimeSpan.FromMilliseconds(120);   // R282at-B29 (z.ai P1-b = the D6 law, early): the knob applies ONCE on settle
-            _timebaseSettleTimer.Tick += delegate
-            {
-                _timebaseSettleTimer.Stop();
-                if (!_running || _triggerMode) return;
-                // R56 (F-15 phase 2, kmax=): half two — the settle tick's
-                // HEAVY apply (retention, fence, publish) that the dwell
-                // law rate-bounds. Raw max, no EMA.
-                long r56settle0 = System.Diagnostics.Stopwatch.GetTimestamp();
-                // the settled application: retention + the fence + the knob's
-                // own log line + the record-window publish — ONE per settle
-                EnsureRollingRetention();
-                long dwellAbsorbed = _timebaseDwellDeferred;   // R282at-B32: the dwell meter rides the settle line — his next log PROVES the law
-                // R756: the live window's two numbers, read once from the
-                // first stage that has a rate (they share a policy, so one
-                // read states the whole run's latency bound).
-                double liveWinSeconds = 0.0;
-                long liveWinDropped = 0;
-                {
-                    PumpedSampleSource[] stages = _runPumpStagesFrozen;
-                    for (int si = 0; si < stages.Length; si++)
-                    {
-                        PumpedSampleSource st = stages[si];
-                        if (st == null) continue;
-                        liveWinDropped += st.LiveWindowDropped;
-                        double sec = st.StagedSeconds;   // the ACTUAL lag, not the configured bound
-                        if (sec > liveWinSeconds) liveWinSeconds = sec;
-                    }
-                }
-                _timebaseDwellDeferred = 0;
-                if (_sdivIndex != _sdivLogIndex)
-                {
-                    _sdivLogIndex = _sdivIndex;
-                    if (Core.ScopeDiag.Enabled) Core.ScopeDiag.Mark(
-                        Core.ScopeDiag.SiteKnob,
-                        (long)Math.Round(SdivSlider.Value),
-                        (long)Math.Max(2, (double)_rollingWindowSeconds * _activeSampleRate),
-                        RollingMirrorTarget());
-                    Log.Info("Timebase settled -> "
-                        + KnobFormat.Engineering(TimebaseSeconds, "s") + "/div (window "
-                        + KnobFormat.Engineering(_rollingWindowSeconds, "s")
-                        + " · mirror<=" + FormatRate(RollingMirrorTarget()) + "S/ch"
-                        + " · render fifo=" + FormatRate(Enf.OcsFFT.App.Controls.NativeScopeChart.RenderFifoMaxCapacity) + "pts fixed"
-                        // R756: the live window's own account, beside memory.
-                        // `win=` is the latency the staging is carrying in
-                        // SECONDS (the bound's subject); `wdrp=` is how many
-                        // samples the wall actually evicted -- zero while the
-                        // consumer keeps up, which is the normal state, and a
-                        // fact to report when it is not.
-                        + " · win=" + liveWinSeconds.ToString("F2", CultureInfo.InvariantCulture)
-                        + "s/" + liveWinDropped.ToString(CultureInfo.InvariantCulture) + "drp"
-                        + " · mem=" + (Enf.OcsFFT.Core.ProcessMemory.PrivateBytes() >> 20).ToString(CultureInfo.InvariantCulture)
-                        + "/" + (Enf.OcsFFT.Core.ProcessMemory.ManagedHeapBytes() >> 20).ToString(CultureInfo.InvariantCulture) + "MB"
-                        + " · proc=" + (Environment.Is64BitProcess ? "x64" : "x86")
-                        + " · dwell=" + dwellAbsorbed.ToString(CultureInfo.InvariantCulture) + " rungs absorbed)");
-                }
-                if (_activeSampleRate > 0 && _measurements != null)
-                {
-                    _recordWindowPending = (long)Math.Ceiling(_activeSampleRate * _rollingWindowSeconds);
-                    _recordWindowPendingSeconds = _rollingWindowSeconds;   // R5-2: frozen beside the ask
-                    _recordWindowPendingValid = true;
-                }
-                double r56settleMs = 1000.0 * (System.Diagnostics.Stopwatch.GetTimestamp() - r56settle0)
-                    / System.Diagnostics.Stopwatch.Frequency;
-                if (r56settleMs > _knobPathMaxMs) _knobPathMaxMs = r56settleMs;
-            };
-            // R282at-B32 (his ruling: «شاید مشکل از Time Division هست ... تغییرات سریعش
-            // رو می‌تونیم محدود بکنیم» — and the data agreed): the DWELL LAW.
-            // Every death in the project's history carries the same signature —
-            // a violent timebase gesture (B26/B28: two rungs in 8 ms; B30: the
-            // 1 MS/s descent; today: NINE window changes in ~2.5 s INCLUDING a
-            // down-up-down wiggle, at only 100 kS/s, and with the SOFTWARE
-            // renderer active — the GPU draw path is acquitted as the necessary
-            // planter, the gesture's violence is the invariant). The applied
-            // window may now change at most once per 350 ms: during the dwell
-            // the readout follows his hand live, the chart holds its window,
-            // and the LATEST rung lands when the dwell expires — a bench
-            // knob's detent, by design, his own standard.
-            _timebaseDwellTimer.Interval = TimeSpan.FromMilliseconds(350);
-            _timebaseDwellTimer.Tick += delegate
-            {
-                _timebaseDwellTimer.Stop();
-                if (_timebaseDwellPending && SdivSlider != null)
-                {
-                    _timebaseDwellPending = false;
-                    // R282at-B34: the tick lands only the HEAVY apply — the
-                    // settle scheduling below; the window fields already
-                    // followed his hand live at every rung, and the settle
-                    // tick reads the LATEST fields, never a stale rung.
-                    _timebaseSettleTimer.Stop();
-                    _timebaseSettleTimer.Start();
-                    if (_running && !_triggerMode)
-                    {
-                        _timebaseDwellTimer.Stop();
-                        _timebaseDwellTimer.Start();   // the dwell restarts from THIS application
-                    }
-                }
-            };
-            _rearmTimer.Interval = TimeSpan.FromMilliseconds(400);
-            _rearmTimer.Tick += delegate
-            {
-                _rearmTimer.Stop();
-                if (_running && _triggerMode)
-                {
-                    bool single = _singleShot;
-                    Stop(null);
-                    RestartAfterTeardown(single);   // R282l: the same zero-gap race as Single
-                }
-            };
-
-            // R66: live-view lock. The first user zoom/pan (toolbar, wheel,
-            // rubber band, minimap drag) freezes the per-tick X window so
-            // the captured buffer can be inspected; fit / LIVE resumes it.
+            // Phase 2: consolidated settle/dwell/rearm helper methods invoked by _uiHousekeepingTimer deadlines.
             ScopeChart.UserViewChanged += delegate
             {
                 Enf.OcsFFT.Core.UiStallTrail.Mark("view");   // R282at-B9: the zoom/pan street (the B8 pre-run freeze's 2.17 s sat here — the log line landed mid-gap, the handler's tail ran on)
@@ -2332,15 +2113,13 @@ namespace Enf.OcsFFT.App.Views
                 int captured = ch;
                 _vdiv[captured].ValueChanged += delegate
                 {
-                    // Mirror history may contain divisions from the old knob
-                    // setting; never silently mix it with a new direct frame.
-                    if (_running) _planarDirectSettings = null;
+                    RefreshPlanarDirectDisplayParamsInPlace();
                     UpdateVerticalReadouts();
                     RefreshVerticalIfIdle();
                 };
                 _position[captured].ValueChanged += delegate
                 {
-                    if (_running) _planarDirectSettings = null;
+                    RefreshPlanarDirectDisplayParamsInPlace();
                     UpdateVerticalReadouts();
                     RefreshVerticalIfIdle();
                 };
@@ -2441,53 +2220,15 @@ namespace Enf.OcsFFT.App.Views
 
             // R282at-B6 (the priority law — his 229-line bench): B5's
             // pull-owned rewrite appends on EVERY composition pass, so the
-            // Render-priority queue never drains — and a WPF Dispatcher
-            // runs Background items only when it empties. The tick starved
-            // to ZERO fires for whole runs (utk=0, tick=-1.0 at a healthy
-            // 49 fps) while the Normal-priority heartbeat held its cadence
-            // through the very same seconds — Normal preempts the queued
-            // Render items; that proof is this law.
-            _streamTimer = new DispatcherTimer(DispatcherPriority.Normal)
+            long initMs = Environment.TickCount64;
+            _statusNextTickMs = initMs + 500L;
+            _scopeLogNextTickMs = initMs + 1000L;
+            _uiHousekeepingTimer = new DispatcherTimer(DispatcherPriority.Normal)
             {
-                // R251g: the demand law — see TickIntervalMs
-                Interval = TimeSpan.FromMilliseconds(TickIntervalMs)
+                Interval = TimeSpan.FromMilliseconds(40)
             };
-            _streamTimer.Tick += OnStreamTick;
-
-            // R282at-B6: the census is the bench's evidence channel — at
-            // Background (the default) it printed 7 lines in ~475
-            // run-seconds under the per-pull rewrite (0.015 Hz); Normal
-            // keeps the second honest.
-            //
-            // R8-3 (the audit's starvation HYPOTHESIS, marked «فرضیه،
-            // اثبات‌نشده» by the audit itself — verdict drawn against the
-            // benches): «_streamTimer و تایمر FFT هر دو Normalاند؛ می‌توانند
-            // رندر را گرسنه کنند». THE MECHANISM IS REAL — WPF runs
-            // Normal(9) ABOVE Render(7), so every tick preempts queued
-            // render work — but the MAGNITUDE IS ACQUITTED, twice over:
-            // (1) HIS OWN 229-LINE BENCH held a healthy 49 fps through the
-            // very seconds these Normal timers ran (the same log that
-            // caught Background starving to zero fires — both lanes alive
-            // is the fix's own evidence); (2) the starvation SHAPE needs a
-            // Normal handler whose cost approaches its interval, and four
-            // laws bound this lane: the demand law (TickIntervalMs =
-            // max(16, FrameIntervalMs) — never faster than a frame), the
-            // B6 retirement (the tick's rewrite call is GONE — a full
-            // rewrite per tick was the one 60+/s storm that could have
-            // starved render; the composition hook owns rewrites now,
-            // coalesced per pass), the E-2 buffer cap (the FFT tick's
-            // backlog is bounded — one second's worth, drained in
-            // bounded slices), and the UI-freeze watchdog (a pathological
-            // handler gets NAMED, never a silent stall). Normal is the
-            // deliberate trade: below render (Background) the timers die
-            // under load — his knobs' «ریل تایم کار نمیکرد»; above render
-            // (Normal) they preempt briefly and stay alive. Proven in
-            // tools/mirrors/mirror_r83.py (the dispatcher-queue twin
-            // reproduces BOTH bench verdicts and the starvation shape).
-            _statusTimer = new DispatcherTimer(DispatcherPriority.Normal)
-            { Interval = TimeSpan.FromMilliseconds(500) };
-            _statusTimer.Tick += OnStatusTick;
-            _statusTimer.Start();
+            _uiHousekeepingTimer.Tick += OnUiHousekeepingTick;
+            _uiHousekeepingTimer.Start();
 
             InitializeScopeLogger();
             CompositionTarget.Rendering += OnCompositionFrame;
@@ -3463,33 +3204,23 @@ namespace Enf.OcsFFT.App.Views
                     // re-renders at the new s/div without the Overview)
                     if (_segmented)
                     {
-                        _rearmTimer.Stop();
-                        _rearmTimer.Start();
+                        _rearmDeadlineMs = Environment.TickCount64 + 400L;
                     }
                 }
                 else
                 {
                     ConfigHint.Text = "Timebase " + KnobFormat.Engineering(TimebaseSeconds, "s")
                         + "/div \u2014 live.";
-                    // R282at-B34 (the dwell law, refined by his bench
-                    // verdict): while a dwell runs, the HEAVY application
-                    // waits — the retention ask, the SiteKnob fence mark,
-                    // the knob log line and the record-window publish (the
-                    // R275/A6 laws, unchanged in shape) land ONCE, bounded
-                    // by the 350 ms dwell — never five in 171 ms — and
-                    // applied 120 ms after the last rung by the settle
-                    // tick. The chart above has already followed his hand;
-                    // only the storm-class work waits.
-                    if (_timebaseDwellTimer.IsEnabled)
+                    // Dwell law: apply at most once per 350 ms; settle fires 120 ms after last rung.
+                    long nowMs = Environment.TickCount64;
+                    if (_timebaseDwellDeadlineMs > nowMs)
                     {
-                        _timebaseDwellPending = true;   // the heavy apply waits out the dwell; the window fields above already moved
-                        _timebaseDwellDeferred++;       // the meter — the settle line reports and clears it
+                        _timebaseDwellPending = true;
+                        _timebaseDwellDeferred++;
                         return;
                     }
-                    _timebaseSettleTimer.Stop();   // the heavy apply: ONE landing per settled gesture (B29), rate-bounded by the dwell (B32)
-                    _timebaseSettleTimer.Start();
-                    _timebaseDwellTimer.Stop();
-                    _timebaseDwellTimer.Start();   // the dwell clock restarts from THIS application
+                    _timebaseSettleDeadlineMs = nowMs + 120L;
+                    _timebaseDwellDeadlineMs = nowMs + 350L;
                 }
             }
             else
@@ -4069,7 +3800,7 @@ namespace Enf.OcsFFT.App.Views
                 ScopeChart.SetLineSkew(ch, _chanSkew[ch]);
                 if (_running && oldSkew != _chanSkew[ch])
                 {
-                    _planarDirectSettings = null;
+                    RefreshPlanarDirectDisplayParamsInPlace();
                     _planarDirectDirtyAfterRearm = true;
                 }
                 if (!_displayHold && _triggerMode && DisplayMode == 0 && MaskCheck != null && MaskCheck.IsChecked == true)
@@ -5824,33 +5555,21 @@ namespace Enf.OcsFFT.App.Views
 
         // ---------------- AUTO: the free-run fallback ----------------
 
-        private void EnsureTriggerStatusTimer()
+        private void ServiceTriggerStatusTick()
         {
-            if (_triggerStatusTimer != null) return;
-            _triggerStatusTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
-            _triggerStatusTimer.Tick += delegate
+            if (!_running || !_triggerMode)
             {
-                if (!_running || !_triggerMode)
-                {
-                    if (_triggerStatusTimer != null) _triggerStatusTimer.Stop();
-                    return;
-                }
-                if (PackedRawStatusText != null)
-                {
-                    var board = _runDevice as Enf.OcsFFT.Transport.EnfDevice;
-                    string wire = board == null ? "wire: idle" : FormatPackedWireStatus(board.PackedWireObservation);
-                    if (PackedRawStatusText.Text != wire) PackedRawStatusText.Text = wire;
-                }
-                UpdatePlanarRunWarning();
-                UpdateStatus();
-            };
-        }
-
-        private void EnsureAutoTimer()
-        {
-            if (_autoTimer != null) return;
-            _autoTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
-            _autoTimer.Tick += OnAutoSweepTimer;
+                _triggerStatusActive = false;
+                return;
+            }
+            if (PackedRawStatusText != null)
+            {
+                var board = _runDevice as Enf.OcsFFT.Transport.EnfDevice;
+                string wire = board == null ? "wire: idle" : FormatPackedWireStatus(board.PackedWireObservation);
+                if (PackedRawStatusText.Text != wire) PackedRawStatusText.Text = wire;
+            }
+            UpdatePlanarRunWarning();
+            UpdateStatus();
         }
 
         private int AutoSweepBudgetMs()
@@ -5869,7 +5588,7 @@ namespace Enf.OcsFFT.App.Views
         {
             if (!_running || !_triggerMode || !_autoMode)
             {
-                if (_autoTimer != null) _autoTimer.Stop();
+                _autoTimerActive = false;
                 return;
             }
             if (_autoHandoffInFlight) return;   // R24: a handoff owns the cycle
@@ -6038,15 +5757,16 @@ namespace Enf.OcsFFT.App.Views
         {
             wireStart = -1;
             if (source == null || want <= 0) return new double[0];
-            DeviceStreamSource tap = source as DeviceStreamSource;
-            PumpedSampleSource stage = source as PumpedSampleSource;
-            if (tap == null && stage == null) return source.Generate(want);
-            int available = tap != null ? tap.BufferedCount : stage.BufferedCount;
+            var wired = source as Enf.OcsFFT.Core.Signals.IWireIndexedSampleSource;
+            var buffered = source as IBufferedSampleSource;
+            if (buffered == null) return source.Generate(want);
+            int available = buffered.BufferedCount;
             if (available <= 0) return new double[0];
-            var buffer = new double[Math.Min(want, available)];
-            int got = tap != null
-                ? tap.GenerateIntoSegments(buffer, buffer.Length, out wireStart)
-                : stage.GenerateIntoSegments(buffer, buffer.Length, out wireStart);
+            int count = Math.Min(want, available);
+            if (wired != null)
+                return wired.GenerateWireSegment(count, out wireStart);
+            var buffer = new double[count];
+            int got = buffered.GenerateInto(buffer, buffer.Length);
             if (got == 0) return new double[0];
             if (got != buffer.Length) Array.Resize(ref buffer, got);
             return buffer;
@@ -6583,10 +6303,10 @@ namespace Enf.OcsFFT.App.Views
             {
                 _acqRateHz = _drainStatsPublished.AcqRateHz;
             }
-            _streamTimer.Stop();
-            if (_singleArmTimer != null) _singleArmTimer.Stop();
-            if (_autoTimer != null) _autoTimer.Stop();
-            if (_triggerStatusTimer != null) _triggerStatusTimer.Stop();
+            _streamTimerRunning = false;
+            _singleArmDeadlineMs = 0L;
+            _autoTimerActive = false;
+            _triggerStatusActive = false;
             lock (_reusableTrigGate)
             {
                 _reusableArmRev = -1;
@@ -6623,32 +6343,6 @@ namespace Enf.OcsFFT.App.Views
             if (double.IsInfinity(ingressRate) || !(ingressRate > 0))
                 throw new ArgumentOutOfRangeException("displayRate", "Ingress recording rate is not finite.");
             return ingressRate;
-        }
-
-        private bool TryAttachRollingPump()
-        {
-            // An unexpected previous pump must not be detached under its
-            // still-live worker. Request retirement without waiting on the UI;
-            // StopRunDevice transfers its bundle to the background chain.
-            if (!TryRetirePump(_runPump, 0))
-            {
-                _runRecordStartIncomplete = true;
-                StopRunDevice();
-                ConfigHint.Text = "Run held: the previous stream pump is still stopping; its resources remain owned until it exits.";
-                return false;
-            }
-            // Recorder sinks already belong to the taps before START; the
-            // pump serves display only and never re-attaches them.
-            try { AttachPump(); }
-            catch (Exception ex)
-            {
-                _runRecordStartIncomplete = true;
-                StopRunDevice();
-                ConfigHint.Text = "Run could not start its display pump; the partial record is incomplete. See the log.";
-                Log.Error("Rolling pump setup failed; retiring the started run and partial record.", ex);
-                return false;
-            }
-            return true;
         }
 
         private void StartRolling()
@@ -6695,9 +6389,8 @@ namespace Enf.OcsFFT.App.Views
             if (HasEnf2LiveSession)
             {
                 // The V2 session was built by TryBuildEnf2Live (int raw, ledger, pyramid).
-                // Legacy pump/mirror are not used — the V2 display timer drives ScopeChart.
+                // Legacy pump/mirror are not used — CompositionTarget.Rendering drives ENF2.
                 var s = _enf2Session;
-                var dispTimer = _enf2DisplayTimer;
                 try
                 {
                     // Mirror legacy start: visibility must follow checkboxes, otherwise TryApplyRawDisplayFrame draws invisible lines
@@ -6706,7 +6399,7 @@ namespace Enf.OcsFFT.App.Views
                     for (int ch = 0; ch < _sources.Length; ch++)
                         try { ScopeChart.ClearLine(ch); } catch { }
                     s.Start();
-                    if (dispTimer != null) dispTimer.Start();
+                    _enf2LiveDisplayActive = true;
                     _running = true;
                     _triggerMode = false;
                     Log.Info(string.Format(System.Globalization.CultureInfo.InvariantCulture,
@@ -6727,14 +6420,6 @@ namespace Enf.OcsFFT.App.Views
                     try { StopEnf2Live(); } catch { }
                     ConfigHint.Text = "ENF2 live start failed: " + ex.Message;
                 }
-                return;
-            }
-            if (_runDrainSlim && _runPlanarShadow != null && _runPlanarShadow.CompatibilityBridgePaused)
-            {
-                Log.Info("Stream pump — deferred (M2 compatibility paused; ~100 MB staging bypassed until compatibility feed wakes).");
-            }
-            else if (!TryAttachRollingPump())
-            {
                 return;
             }
             SyncChannelVisibility();   // R255-a: the lines mirror the checkboxes that built this run
@@ -6886,12 +6571,9 @@ namespace Enf.OcsFFT.App.Views
                 object clockDomain = null;
                 if (_runDevice != null && !_expertIndependentAdcTimers)
                 {
-                    PumpedSampleSource clockStage = _sources[clockLine] as PumpedSampleSource;
-                    DeviceStreamSource clockTap = _sources[clockLine] as DeviceStreamSource;
-                    bool belongsToRunDevice =
-                        (clockStage != null && clockStage.IsFromDevice(_runDevice))
-                        || (clockTap != null && clockTap.IsFromDevice(_runDevice));
-                    if (belongsToRunDevice) clockDomain = _runDevice;
+                    var planarSrc = _sources[clockLine] as Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource;
+                    if (planarSrc != null && planarSrc.IsFromDevice(_runDevice))
+                        clockDomain = _runDevice;
                 }
                 ScopeChart.SetLineClockDomain(clockLine, clockDomain);
             }
@@ -7000,6 +6682,16 @@ namespace Enf.OcsFFT.App.Views
             _secDoneUiTickFires = 0;
             _pinPathMaxMs = 0;
             _secDonePinPathMaxMs = 0;
+            _compLastRenderTicks = 0;
+            _compLagMaxMs = 0;
+            _secDoneCompLagMaxMs = 0;
+            _uiGapSpikeLogTicks = 0;
+            _allocBytesBase = GC.GetTotalAllocatedBytes(false);
+            _allocKbPerSec = 0;
+            _planarBuildLastMsBits = 0;
+            _planarBuildMaxMsBits = 0;
+            _planarDirectDeclineCount = 0;
+            _planarLastDeclineReason = null;
             _seriesStalenessMaxMs = 0;
             _secDoneSeriesStalenessMs = 0;
             _axisSeriesGapMaxMs = 0;   // R56: the direct gap + the knob path start the run clean
@@ -7058,30 +6750,19 @@ namespace Enf.OcsFFT.App.Views
             _cursorUserPlaced = false;     // R282: the new run's axis re-anchors — the old placement is stale by definition
             RunButton.Content = "Stop";
             ConfigHint.Text = TransferHint() + ConfirmedPackedWireHint();   // verified wire, not the checkbox request
-            if (_runDevice != null && _runDeepRecordRequested && _runDeepRecorder == null && _runPlanarRecorder == null)
+            if (_runDevice != null && _runDeepRecordRequested && _runPlanarRecorder == null)
                 ConfigHint.Text = CombineStopAccountingHint(ConfigHint.Text,
                     "Deep recording unavailable: ingress data is not being saved. See the log.");
             else if (_runDevice != null && _runPlanarRecorder != null)
                 ConfigHint.Text = CombineStopAccountingHint(ConfigHint.Text,
                     "Deep recording (planar raw) active until acquisition Stop; see log for file path.");
-            else if (_runDevice != null && _runDeepRecorder != null)
-                ConfigHint.Text = CombineStopAccountingHint(ConfigHint.Text,
-                    "Deep recording active until acquisition Stop; see log for file path.");
-            if (_runPlanarShadow != null)
-                ConfigHint.Text = CombineStopAccountingHint(ConfigHint.Text, _runPlanarLive
-                    ? "EXPERIMENTAL planar-backed live data; existing processing/chart and recording consume converted copies. Not a direct pyramid renderer."
-                    : "Planar shadow diagnostic active; display and recording remain on the legacy path. Extra ingest load applies.");
-            else if (string.Equals(Environment.GetEnvironmentVariable("OCSFFT_PLANAR_SHADOW"), "1", StringComparison.Ordinal))
-                ConfigHint.Text = CombineStopAccountingHint(ConfigHint.Text,
-                    "Planar shadow diagnostic unavailable for this configuration; legacy path remains active. See the log.");
             RefreshTransferPendingBadge();   // R119: this run adopted the queued XFER (or the queue never existed)
             RefreshAdcPendingBadge();   // R638 (C10): the ADC queue rides the same law
-            _streamTimer.Start();
-            // R282at part B (law 8): the START order's last step — the
-            // inputs are frozen + published, BeginStream already ran: the
-            // worker spawns NOW (the UI tick owns only the render half).
+            _streamTimerRunning = true;
+            _streamNextTickMs = Environment.TickCount64;
             PublishDrainInputs();
             SpawnDrainWorker();
+            SpawnPlanarFrameWorker();
             UpdateStatus();
             ReportWorkbenchBusy();
         }
@@ -7563,12 +7244,11 @@ namespace Enf.OcsFFT.App.Views
             if (HasEnf2LiveSession)
             {
                 var sV2 = _enf2Session;
-                var dispTimerV2 = _enf2DisplayTimer;
                 try
                 {
                     for (int ch = 0; ch < _sources.Length; ch++) try { ScopeChart.ClearLine(ch); } catch { }
                     sV2.Start();
-                    if (dispTimerV2 != null) dispTimerV2.Start();
+                    _enf2LiveDisplayActive = true;
                     _running = true;
                     _triggerMode = true;
                     _singleShot = single;
@@ -7813,7 +7493,7 @@ namespace Enf.OcsFFT.App.Views
                 _chanPulledBase[ch] = 0;
             }
             _lastTriggerStatus = "armed";
-            _streamTimer.Stop();
+            _streamTimerRunning = false;
             _maskPolicy.Reset();   // R186: a new run restarts the mask episode bookkeeping
             UpdateMaskRunStats();  // R194: the run statistics start over with the run
 
@@ -7827,30 +7507,26 @@ namespace Enf.OcsFFT.App.Views
             }
             RunButton.Content = "Stop";
             ConfigHint.Text = TransferHint() + ConfirmedPackedWireHint();   // verified wire, not the checkbox request
-            if (_runPlanarLive)
-                ConfigHint.Text = CombineStopAccountingHint(ConfigHint.Text,
-                    "EXPERIMENTAL planar-backed triggered data; existing processing consumes calibrated store copies.");
             RefreshTransferPendingBadge();   // R119: this run adopted the queued XFER (or the queue never existed)
             RefreshAdcPendingBadge();   // R638 (C10): the ADC queue rides the same law
             int generation = ++_triggerGeneration;
             ScopeTapProducer triggerProducer = _tapProducer;
             _triggerTask = Task.Run(delegate { TriggerLoop(generation, triggerProducer); });
             _lastWindowTicks = MonoClock.Ticks;   // R236: AUTO's watchdog starts armed
+            long nowMs = Environment.TickCount64;
             if (_autoMode)
             {
-                EnsureAutoTimer();
-                _autoTimer.Start();
+                _autoTimerActive = true;
+                _autoNextTickMs = nowMs + 120L;
             }
-            EnsureTriggerStatusTimer();
-            _triggerStatusTimer.Start();
+            else
+            {
+                _autoTimerActive = false;
+            }
+            _triggerStatusActive = true;
+            _triggerStatusNextTickMs = nowMs + 250L;
             UpdateStatus();
             ReportWorkbenchBusy();
-            // R282m (his «هنوز مشکل دکمه سینگل ... اتفاقی نمیافته» — the LOUD
-            // SINGLE LAW): a one-shot that sits silent reads as broken. The
-            // armed state SAYS itself the moment the run is live (family,
-            // channel, level, edge), and a 5 s watchdog says so AGAIN with
-            // the same numbers if no capture has landed — the next bench
-            // report then names the failing stage by itself.
             if (single)
             {
                 ConfigHint.Text = "Single \u2014 ARMED: " + TriggerTypeName()
@@ -7859,21 +7535,15 @@ namespace Enf.OcsFFT.App.Views
                     + " raw (" + _trigLevel.ToString("+0.###;-0.###", CultureInfo.InvariantCulture) + " V displayed), "
                     + (_trigEdge == TriggerEdge.Falling ? "falling" : "rising")
                     + " \u2014 waiting for the trigger\u2026";
-                EnsureSingleArmTimer();
-                _singleArmTimer.Stop();
-                _singleArmTimer.Start();
+                _singleArmDeadlineMs = nowMs + 5000L;
             }
             else if (_triggerMode && !_autoMode)
             {
-                // R654 (F6): THE WAITING STATE, which the row asked for and
-                // only Single had. A continuous triggered run that never
-                // fires looks exactly like a dead instrument — the same
-                // complaint that produced R282m, one mode over. AUTO is
-                // excluded on purpose: its own free-run fallback already
-                // answers the question by drawing something.
-                EnsureSingleArmTimer();
-                _singleArmTimer.Stop();
-                _singleArmTimer.Start();
+                _singleArmDeadlineMs = nowMs + 5000L;
+            }
+            else
+            {
+                _singleArmDeadlineMs = 0L;
             }
         }
 
@@ -7881,77 +7551,66 @@ namespace Enf.OcsFFT.App.Views
         /// capture speaks the armed state again (with the numbers), so
         /// "waiting for a trigger" can never read as "the button is
         /// dead". One-shot semantics: any capture or stop silences it.</summary>
-        private void EnsureSingleArmTimer()
+        private void OnSingleArmWatchdogElapsed()
         {
-            if (_singleArmTimer != null) return;
-            _singleArmTimer = new System.Windows.Threading.DispatcherTimer
+            if (!_running || _captureCount > 0) return;
+            if (!_singleShot)
             {
-                Interval = TimeSpan.FromSeconds(5)
-            };
-            _singleArmTimer.Tick += delegate
-            {
-                if (_singleArmTimer != null) _singleArmTimer.Stop();
-                if (!_running || _captureCount > 0) return;
-                if (!_singleShot)
+                // R654 (F6): the same watchdog, speaking for a
+                // continuous triggered run.
+                if (!_triggerMode || _autoMode) return;
+                double[] diagChunk = _lastAutoSweepChunk;
+                if ((diagChunk == null || diagChunk.Length == 0)
+                    && _deepWindow != null && _trigChannel >= 0 && _trigChannel < _deepWindow.Length)
                 {
-                    // R654 (F6): the same watchdog, speaking for a
-                    // continuous triggered run.
-                    if (!_triggerMode || _autoMode) return;
-                    double[] diagChunk = _lastAutoSweepChunk;
-                    if ((diagChunk == null || diagChunk.Length == 0)
-                        && _deepWindow != null && _trigChannel >= 0 && _trigChannel < _deepWindow.Length)
-                    {
-                        diagChunk = _deepWindow[_trigChannel];
-                    }
-                    // diagChunk is in display volts (coupled); diagnose against display thresholds
-                    // and pass _glitchMax for Glitch instead of _pulseMax.
-                    string diag = Enf.OcsFFT.Core.Signals.TriggerFeasibility.Diagnose(
-                        diagChunk, diagChunk != null ? MeasurementRateHz() : _activeSampleRate,
-                        _trigType, _trigLevel,
-                        _trigLower, _trigUpper, DiagnosticTriggerHysteresis(_trigType, _trigCoupling, _trigHyst, _trigBand),
-                        _pulseMin, _trigType == 4 ? _glitchMax : _pulseMax,
-                        _trigChannel, _setupHoldDataChannel,
-                        null, _shDataLevel);
-                    string familyNote = "";
-                    if (_trigType == 3)
-                    {
-                        familyNote = "Waiting for a Runt pulse (crossing Low="
-                            + _trigLower.ToString("0.###", CultureInfo.InvariantCulture)
-                            + " V without reaching High="
-                            + _trigUpper.ToString("0.###", CultureInfo.InvariantCulture) + " " + ChannelUnit(_trigChannel) + "). ";
-                    }
-                    else if (_trigType == 4)
-                    {
-                        familyNote = "Waiting for a Glitch pulse (width \u2264 "
-                            + KnobFormat.Engineering(_glitchMax, "s") + "). ";
-                    }
-                    else if (_trigType == 10)
-                    {
-                        familyNote = "Waiting for A followed by "
-                            + _cmbEvents.ToString(CultureInfo.InvariantCulture) + "\u00d7 B events. ";
-                    }
-                    string trigUnit = ChannelUnit(_trigChannel);
-                    ConfigHint.Text = "Triggered \u2014 still WAITING after 5 s: no capture yet ("
-                        + TriggerTypeName() + " on CH" + (_trigChannel + 1).ToString(CultureInfo.InvariantCulture)
-                        + " @ " + _trigLevel.ToString("+0.###;-0.###", CultureInfo.InvariantCulture) + " " + trigUnit
-                        + (_trigHyst > 0
-                            ? ", hysteresis " + _trigHyst.ToString("0.###", CultureInfo.InvariantCulture) + " " + trigUnit
-                            : "")
-                        + "). "
-                        + familyNote
-                        + (!string.IsNullOrEmpty(diag) ? diag + " " : "")
-                        + "Switch Mode to Triggered (auto) to view the live signal while adjusting thresholds.";
-                    UpdateStatus();
-                    return;
+                    diagChunk = _deepWindow[_trigChannel];
                 }
-                ConfigHint.Text = "Single \u2014 still ARMED after 5 s: the trigger has not fired ("
+                string diag = Enf.OcsFFT.Core.Signals.TriggerFeasibility.Diagnose(
+                    diagChunk, diagChunk != null ? MeasurementRateHz() : _activeSampleRate,
+                    _trigType, _trigLevel,
+                    _trigLower, _trigUpper, DiagnosticTriggerHysteresis(_trigType, _trigCoupling, _trigHyst, _trigBand),
+                    _pulseMin, _trigType == 4 ? _glitchMax : _pulseMax,
+                    _trigChannel, _setupHoldDataChannel,
+                    null, _shDataLevel);
+                string familyNote = "";
+                if (_trigType == 3)
+                {
+                    familyNote = "Waiting for a Runt pulse (crossing Low="
+                        + _trigLower.ToString("0.###", CultureInfo.InvariantCulture)
+                        + " V without reaching High="
+                        + _trigUpper.ToString("0.###", CultureInfo.InvariantCulture) + " " + ChannelUnit(_trigChannel) + "). ";
+                }
+                else if (_trigType == 4)
+                {
+                    familyNote = "Waiting for a Glitch pulse (width \u2264 "
+                        + KnobFormat.Engineering(_glitchMax, "s") + "). ";
+                }
+                else if (_trigType == 10)
+                {
+                    familyNote = "Waiting for A followed by "
+                        + _cmbEvents.ToString(CultureInfo.InvariantCulture) + "\u00d7 B events. ";
+                }
+                string trigUnit = ChannelUnit(_trigChannel);
+                ConfigHint.Text = "Triggered \u2014 still WAITING after 5 s: no capture yet ("
                     + TriggerTypeName() + " on CH" + (_trigChannel + 1).ToString(CultureInfo.InvariantCulture)
-                    + " @ " + RawTrigLevel().ToString("+0.###;-0.###", CultureInfo.InvariantCulture)
-                    + " raw, " + (_trigEdge == TriggerEdge.Falling ? "falling" : "rising")
-                    + "). Check the level / edge / channel \u2014 or press Stop. "
-                    + "(The live trigger counts crossings stream-globally; if Run fires but Single never does, send one word: which.)";
+                    + " @ " + _trigLevel.ToString("+0.###;-0.###", CultureInfo.InvariantCulture) + " " + trigUnit
+                    + (_trigHyst > 0
+                        ? ", hysteresis " + _trigHyst.ToString("0.###", CultureInfo.InvariantCulture) + " " + trigUnit
+                        : "")
+                    + "). "
+                    + familyNote
+                    + (!string.IsNullOrEmpty(diag) ? diag + " " : "")
+                    + "Switch Mode to Triggered (auto) to view the live signal while adjusting thresholds.";
                 UpdateStatus();
-            };
+                return;
+            }
+            ConfigHint.Text = "Single \u2014 still ARMED after 5 s: the trigger has not fired ("
+                + TriggerTypeName() + " on CH" + (_trigChannel + 1).ToString(CultureInfo.InvariantCulture)
+                + " @ " + RawTrigLevel().ToString("+0.###;-0.###", CultureInfo.InvariantCulture)
+                + " raw, " + (_trigEdge == TriggerEdge.Falling ? "falling" : "rising")
+                + "). Check the level / edge / channel \u2014 or press Stop. "
+                + "(The live trigger counts crossings stream-globally; if Run fires but Single never does, send one word: which.)";
+            UpdateStatus();
         }
 
         private long WindowSamples(double sampleRateHz)
@@ -8534,11 +8193,17 @@ namespace Enf.OcsFFT.App.Views
                     long armStartTicks = probeNormalFit ? MonoClock.Ticks : 0L;
                     if (triggerType == 0 && advanced == null)
                     {
-                        result = TriggeredAcquisition.CaptureMulti(
-                            _sources, triggerChannel, rawLevel, edge,
-                            _preSamples * capDecim, _postSamples * capDecim, 4096,
-                            delegate { return _stopTriggered || generation != _triggerGeneration || armRev != System.Threading.Volatile.Read(ref _triggerArmRevision); },
-                            true);
+                        if (!TryCaptureMultiPlanarEdgeFast(
+                            generation, armRev, triggerChannel, rawLevel, edge,
+                            _preSamples * capDecim, _postSamples * capDecim,
+                            out result))
+                        {
+                            result = TriggeredAcquisition.CaptureMulti(
+                                _sources, triggerChannel, rawLevel, edge,
+                                _preSamples * capDecim, _postSamples * capDecim, 4096,
+                                delegate { return _stopTriggered || generation != _triggerGeneration || armRev != System.Threading.Volatile.Read(ref _triggerArmRevision); },
+                                true);
+                        }
                     }
                     else
                     {
@@ -8683,6 +8348,137 @@ namespace Enf.OcsFFT.App.Views
             return faulted;
         }
 
+        private bool TryCaptureMultiPlanarEdgeFast(
+            int generation,
+            int armRev,
+            int triggerChannel,
+            double rawLevel,
+            TriggerEdge edge,
+            int preTrigger,
+            int postTrigger,
+            out TriggeredCaptureResult result)
+        {
+            result = null;
+            var session = _runPlanarShadow;
+            var sources = _sources;
+            if (session == null || sources == null || triggerChannel < 0 || triggerChannel >= sources.Length)
+                return false;
+            var trigPlanar = sources[triggerChannel] as Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource;
+            if (trigPlanar == null || !object.ReferenceEquals(trigPlanar.Session, session))
+                return false;
+
+            int totalWin = preTrigger + postTrigger;
+            if (totalWin < 2 || postTrigger < 1 || preTrigger < 0
+                || (long)totalWin + 4096L > session.Store.RetentionCapacitySamples)
+                return false;
+
+            int planeCount = session.PlaneCount;
+            int[] planeToScope = new int[planeCount];
+            for (int p = 0; p < planeCount; p++) planeToScope[p] = -1;
+            var scopeSources = new Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource[planeCount];
+            for (int ch = 0; ch < sources.Length; ch++)
+            {
+                if (sources[ch] == null) continue;
+                var planar = sources[ch] as Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource;
+                if (planar == null || !object.ReferenceEquals(planar.Session, session))
+                    return false;
+                int p = planar.PlaneIndex;
+                if (p < 0 || p >= planeCount) return false;
+                planeToScope[p] = ch;
+                scopeSources[p] = planar;
+            }
+
+            int trigPlane = trigPlanar.PlaneIndex;
+            var trigMap = session.Store.GetHardwareMap(trigPlane);
+            var defaultMaps = new Enf.OcsFFT.Core.Acquisition.ChannelLinearMap[planeCount];
+            var planeWindows = new double[planeCount][];
+            for (int p = 0; p < planeCount; p++)
+                planeWindows[p] = new double[totalWin];
+
+            int edgeMode = edge == TriggerEdge.Falling ? 1 : (edge == TriggerEdge.Both ? 2 : 0);
+            long searchG = trigPlanar.EmitWireIndex;
+            if (searchG < 0L) searchG = -1L;
+            long examined = 0L;
+            long waitFrames = 0L;
+
+            while (!(_stopTriggered || generation != _triggerGeneration || armRev != Volatile.Read(ref _triggerArmRevision)))
+            {
+                long startSearchG = searchG;
+                int scan = session.Store.TryScanEdgeTriggerWindow(
+                    trigPlane,
+                    ref searchG,
+                    trigMap,
+                    rawLevel,
+                    0.0,
+                    edgeMode,
+                    preTrigger,
+                    postTrigger,
+                    131072,
+                    defaultMaps,
+                    planeWindows,
+                    out long triggerG,
+                    out double _,
+                    out bool estimated,
+                    out bool _);
+
+                if (estimated && !TriggeredAcquisition.AllowApproximateTrigger)
+                {
+                    throw new WireCaptureDiscontinuityException(
+                        "Planar DC trigger skipped candidate: wire sample index is estimated.");
+                }
+                if (searchG > startSearchG && startSearchG >= 0L)
+                    examined += searchG - startSearchG;
+
+                if (scan == 1)
+                {
+                    long advanceTo = triggerG + postTrigger;
+                    for (int p = 0; p < planeCount; p++)
+                    {
+                        if (scopeSources[p] != null)
+                            scopeSources[p].SyncCursorTo(advanceTo);
+                    }
+                    var windows = new double[sources.Length][];
+                    for (int p = 0; p < planeCount; p++)
+                    {
+                        int ch = planeToScope[p];
+                        if (ch >= 0 && ch < windows.Length)
+                            windows[ch] = planeWindows[p];
+                    }
+                    result = new TriggeredCaptureResult
+                    {
+                        Windows = windows,
+                        Triggered = true,
+                        TriggerIndexInWindow = preTrigger,
+                        Examined = Math.Max(1L, examined),
+                        TriggerAbsoluteIndex = triggerG,
+                        VerifiedWirePair = !estimated
+                            && trigPlanar.WireIndexVerified
+                            && !_expertIndependentAdcTimers
+                            && _runXferFamily == Enf.OcsFFT.Core.Signals.WireFamily.Raw
+                    };
+                    return true;
+                }
+
+                if (scan == 0 && searchG > startSearchG && startSearchG >= 0L)
+                    continue;
+
+                session.WaitForNewFrame(ref waitFrames, 20);
+            }
+
+            result = new TriggeredCaptureResult
+            {
+                Windows = new double[sources.Length][],
+                Triggered = false,
+                TriggerIndexInWindow = -1,
+                Examined = examined,
+                TriggerAbsoluteIndex = -1L,
+                VerifiedWirePair = false
+            };
+            for (int i = 0; i < result.Windows.Length; i++)
+                if (sources[i] != null) result.Windows[i] = new double[0];
+            return true;
+        }
+
         // Keep the capture, its arm generation and its producer in the same
         // reference. On CAS failure the generation is checked again, so an
         // old task cannot overwrite a newer already-published single capture.
@@ -8761,7 +8557,7 @@ namespace Enf.OcsFFT.App.Views
             Dispatcher.BeginInvoke(new Action(delegate
             {
                 if (generation != _triggerGeneration) return; // a newer run owns the UI
-                if (_triggerStatusTimer != null) _triggerStatusTimer.Stop();
+                _triggerStatusActive = false;
                 _running = false;
                 StopRunDevice();   // R115: the border closes with the run
                 RunButton.Content = "Run";
@@ -8864,7 +8660,7 @@ namespace Enf.OcsFFT.App.Views
             ChannelFrontEndState[] capturedFrontEnds, long capturedSubscriptionEpoch)
         {
             _lastWindowTicks = MonoClock.Ticks;   // R236: AUTO's watchdog — a real window arrived
-            if (_singleArmTimer != null) _singleArmTimer.Stop();   // R282m: the armed watchdog silences on the first capture
+            _singleArmDeadlineMs = 0L;   // R282m: the armed watchdog silences on the first capture
             // requireRunning=false is the R106 history-load path: the same
             // pipeline (transform, ranges, cursors, math, stats) over a
             // stored window while the scope is idle.
@@ -11118,9 +10914,7 @@ namespace Enf.OcsFFT.App.Views
             Enf.OcsFFT.Core.Streams.TeardownChain boardChain = _teardownChain;   // R100: the doom oracle, read pre-spawn
             Task boardCloser = _deviceTeardown;   // R100: the closer that owns the board RIGHT NOW
             bool liveDevice = _runDevice != null;   // R100: a rebuild with the device still attached
-            // A device-less but still-owned pump/tap bundle also has to
-            // retire before a successor; the empty no-op chain is exempt.
-            liveDevice = HasDetachedRunBundle(liveDevice, _runPump, _runPumpStages.Count, _runDeviceTaps.Count);
+            liveDevice = HasDetachedRunBundle(liveDevice, _runPlanarShadow, _runPlanarSources.Count);
             StopRunDevice();   // R115: a rebuild closes the previous run's device (the fresh chain rides AFTER boardCloser)
             Task gate = liveDevice ? _deviceTeardown : boardCloser;   // R100: never the task this very call just born incomplete
             if (gate != null && !gate.IsCompleted)
@@ -11663,74 +11457,37 @@ namespace Enf.OcsFFT.App.Views
                                 // the next UI instruction. Creating taps afterwards
                                 // silently lost that prefix from Scope/measurement.
                                 bool packedRawRequested = PackedRawCheck != null && PackedRawCheck.IsChecked == true;
-                                var startingTaps = new List<DeviceStreamSource>();
+                                var startingPlanarSources = new List<Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource>();
                                 ScopeRawArchive startingArchive = null;
                                 Enf.OcsFFT.Core.Acquisition.PlanarLiveSession startingPlanar = null;
-                                Enf.OcsFFT.Core.Storage.DeepRecordStream startingRecorder = null;
                                 Enf.OcsFFT.Core.Storage.DeepRecordStream startingPlanarRecorder = null;
                                 bool started = false;
                                 try
                                 {
-                                    // R-8G-1: PlanarLiveSession is now the SOLE source (report #1) — was gated behind OCSFFT_PLANAR_LIVE=1, now default ON
-                                    // Legacy StreamPump path remains only as fallback when V2 refuses (triggered mode not yet wired) or explicit OCSFFT_PLANAR_LIVE=0
-                                    bool livePlanarEnvSet = Environment.GetEnvironmentVariable("OCSFFT_PLANAR_LIVE") != null;
-                                    bool livePlanarEnvVal = string.Equals(Environment.GetEnvironmentVariable("OCSFFT_PLANAR_LIVE"), "1", StringComparison.Ordinal);
-                                    bool shadowEnvVal = string.Equals(Environment.GetEnvironmentVariable("OCSFFT_PLANAR_SHADOW"), "1", StringComparison.Ordinal);
-                                    bool livePlanar = livePlanarEnvSet ? livePlanarEnvVal : true; // default ON
-                                    bool shadowRequested = shadowEnvVal;
-                                    if (!livePlanarEnvSet && !shadowEnvVal) shadowRequested = false; // no shadow by default when planar is primary
-                                    if (livePlanar && _expertIndependentAdcTimers && boardChannels.Count > 1)
-                                        throw new InvalidOperationException("Experimental planar live cannot combine independent ADC clocks; choose shared timing, one channel, or unset OCSFFT_PLANAR_LIVE.");
-                                    // R24 M5: legacy ENF/UDP path capped at ~2 MS/s/ch; ENF2 is the unbounded path. Warn, do not silently drop.
-                                    if (!livePlanar && !shadowRequested && !double.IsNaN(boardEffGrid) && boardEffGrid > 2000000.0)
-                                    {
-                                        Log.Warn(string.Format(System.Globalization.CultureInfo.InvariantCulture,
-                                            "Legacy Scope path (fallback): requested {0:F2} MS/s/ch exceeds ~2 MS/s legacy ceiling (boardEffGrid={1:F0} Hz); expect drops above ~1–2 MS/s. PlanarLiveSession is now primary (R-8G-1). Set OCSFFT_PLANAR_LIVE=0 to force legacy.",
-                                            boardEffGrid / 1000000.0, boardEffGrid));
-                                    }
-                                    if (livePlanar || shadowRequested)
-                                    {
-                                        if (!livePlanar && (forTriggered || board.TransferMode != Enf.OcsFFT.Transport.EnfProtocol.TmRaw
-                                            || _decimFactor != 1 || _expertIndependentAdcTimers))
-                                        {
-                                            Log.Warn("Planar shadow unavailable for this run: requires rolling, RAW, no host decimation and a shared ADC clock. The legacy path remains active.");
-                                        }
-                                        else
-                                        {
-                                            int[] scopePlanes = enfChannels.ToArray();
-                                            string[] channelIds = new string[boardChannels.Count];
-                                            for (int k = 0; k < channelIds.Length; k++) channelIds[k] = boardChannels[k].Id;
-                                            var shadowFormat = board.TransferMode == Enf.OcsFFT.Transport.EnfProtocol.TmSum
-                                                ? Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Float64
-                                                : (!livePlanar && board.TransferMode == Enf.OcsFFT.Transport.EnfProtocol.TmRaw && reqBits == 8
-                                                    ? Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int8
-                                                    : Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16);
-                                            startingPlanar = new Enf.OcsFFT.Core.Acquisition.PlanarLiveSession(
-                                                board, shadowFormat, scopePlanes, 1048576L, null, channelIds,
-                                                livePlanar && board.TransferMode == Enf.OcsFFT.Transport.EnfProtocol.TmRaw);
-                                            Log.Info(livePlanar
-                                                ? "Experimental planar-backed live subscribed before START; compatibility consumers use calibrated store copies."
-                                                : "Planar shadow subscribed before START (diagnostic only; legacy chart, analysis and recording remain active; additional ingest load). Capacity 1048576 samples/channel.");
-                                        }
-                                    }
+                                    if (_expertIndependentAdcTimers && boardChannels.Count > 1)
+                                        throw new InvalidOperationException("Unified planar acquisition cannot combine independent ADC clocks; choose shared timing or one channel.");
+
+                                    int[] scopePlanes = enfChannels.ToArray();
+                                    string[] channelIds = new string[boardChannels.Count];
+                                    for (int k = 0; k < channelIds.Length; k++) channelIds[k] = boardChannels[k].Id;
+                                    var planarFormat = board.TransferMode == Enf.OcsFFT.Transport.EnfProtocol.TmSum
+                                        ? Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Float64
+                                        : Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16;
+                                    long trigWindowNeed = forTriggered
+                                        ? Math.Max(262144L, (long)(_preSamples + _postSamples) * Math.Max(1, _decimFactor) * 4L)
+                                        : 0L;
+                                    long planarRetention = Math.Min(16777216L, Math.Max(1048576L, trigWindowNeed));
+                                    startingPlanar = new Enf.OcsFFT.Core.Acquisition.PlanarLiveSession(
+                                        board, planarFormat, scopePlanes, planarRetention, null, channelIds,
+                                        board.TransferMode == Enf.OcsFFT.Transport.EnfProtocol.TmRaw);
+
                                     for (int k = 0; k < boardChannels.Count; k++)
                                     {
-                                        startingTaps.Add(new DeviceStreamSource(board,
-                                            boardChannels[k].Id, boardEffGrid,
-                                            DeviceStreamSource.DefaultCapacity, livePlanar ? startingPlanar : null));
+                                        startingPlanarSources.Add(new Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource(
+                                            startingPlanar, board, k, boardChannels[k].Id, boardEffGrid));
                                     }
-                                    DeviceStreamSource[] frozenTaps = startingTaps.ToArray();
-                                    // M5: the direct planar rolling render is the DEFAULT.
-                                    // OCSFFT_PLANAR_DIRECT=0 is the kill-switch back to
-                                    // the compatibility mirror (the migration plan's
-                                    // named return). Eligibility: rolling RAW/Sum Sample,
-                                    // no host decimation, unchanged settings whose front-end
-                                    // collapses into one affine map (AC/invert/probe/scale/
-                                    // offset/GND; BW-limit only when it is a no-op at the
-                                    // run's rate); anything else falls back to the mirror.
-                                    string directEnv = Environment.GetEnvironmentVariable("OCSFFT_PLANAR_DIRECT");
-                                    bool directRequested = livePlanar && !forTriggered
-                                        && !(directEnv != null && string.Equals(directEnv, "0", StringComparison.Ordinal));
+
+                                    bool directRequested = !forTriggered;
                                     long[] directSettings = null;
                                     int[] directLines = null;
                                     double[] directVdiv = null, directPosition = null, directSkews = null;
@@ -11761,68 +11518,36 @@ namespace Enf.OcsFFT.App.Views
                                         : new Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder(startingPlanar.Store, 2048, 2048);
                                     startingArchive = ArmRawArchive(board, boardChannels, reqBits,
                                         boardEffGrid, board.TransferMode); // subscribed BEFORE START's replay
-                                    // M6: planar-path RAW deep record - DEFAULT since the
-                                    // 11-9/11-10/11-11 bench runs (CONTENT COMPLETE each time).
-                                    // RAW int frames appended straight from the planar store via
-                                    // AttachDeepRecorder (skips the f64 compatibility copy).
-                                    // Exact-index ENFDEEP raw; estimated-index chunks are refused
-                                    // and counted at close. OCSFFT_PLANAR_RECORD=0 opts back out
-                                    // to the tap ENFDEEP2 (f64, UNVERIFIED) path; attach failure
-                                    // falls back to it as well.
-                                    try
-                                    {
-                                        bool deepReq2 = !forTriggered && DeepRecordEnable != null && DeepRecordEnable.IsChecked == true;
-                                        bool planarRecOptedOut = string.Equals(Environment.GetEnvironmentVariable("OCSFFT_PLANAR_RECORD"), "0", StringComparison.Ordinal);
-                                        if (deepReq2 && !planarRecOptedOut && livePlanar && startingPlanar != null)
-                                        {
-                                            string recDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                                                "ENF", "OcsFFT", "records");
-                                            Directory.CreateDirectory(recDir);
-                                            string recPath = Path.Combine(recDir, "record-raw-"
-                                                + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)
-                                                + "-" + Guid.NewGuid().ToString("N") + ".enfdeep");
-                                            double recRate = DeepRecordIngressRate(boardEffGrid, 1);
-                                            var raw = new Enf.OcsFFT.Core.Storage.DeepRecordStream(recPath, boardChannels.Count, recRate,
-                                                Enf.OcsFFT.Core.Storage.DeepRecordStream.DefaultQueueSamples, false, true);
-                                            startingPlanar.AttachDeepRecorder(raw, null);
-                                            startingPlanarRecorder = raw;
-                                            Log.Info("Deep record (planar raw) — attached before START: " + recPath
-                                                + " · " + boardChannels.Count.ToString(CultureInfo.InvariantCulture) + " ch @ " + FormatRate(boardEffGrid)
-                                                + " · exact-index raw int; estimated-index chunks are refused and counted at close.");
-                                        }
-                                    }
-                                    catch (Exception ex)
-                                    {
-                                        Log.Warn("Deep record (planar raw) attach failed: " + ex.GetType().Name + ": " + ex.Message
-                                            + " · falling back to the standard deep-record path.");
-                                        try { if (startingPlanarRecorder != null) startingPlanarRecorder.Close(); } catch { }
-                                        startingPlanarRecorder = null;
-                                    }
+
                                     bool deepRecordRequested = !forTriggered && DeepRecordEnable != null
                                         && DeepRecordEnable.IsChecked == true;
-                                    if (!forTriggered)
+                                    if (deepRecordRequested && startingPlanar != null)
                                     {
-                                        // The native log, RAW archive and deep history are
-                                        // separate controls. Only an explicit checkbox opt-in
-                                        // may create the potentially multi-gigabyte file.
-                                        if (deepRecordRequested)
-                                        {
-                                            if (startingPlanarRecorder != null)
-                                                Log.Info("Deep record — planar raw active; the tap ENFDEEP2 (f64) record is skipped for this run.");
-                                            else
-                                                startingRecorder = PrepareEarlyDeepRecord(startingTaps, boardEffGrid);
-                                        }
-                                        else
-                                            Log.Info("Deep record — off (not selected); no deep history file for this run.");
+                                        string recDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                                            "ENF", "OcsFFT", "records");
+                                        Directory.CreateDirectory(recDir);
+                                        string recPath = Path.Combine(recDir, "record-raw-"
+                                            + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)
+                                            + "-" + Guid.NewGuid().ToString("N") + ".enfdeep");
+                                        double recRate = DeepRecordIngressRate(boardEffGrid, 1);
+                                        var raw = new Enf.OcsFFT.Core.Storage.DeepRecordStream(recPath, boardChannels.Count, recRate,
+                                            Enf.OcsFFT.Core.Storage.DeepRecordStream.DefaultQueueSamples, false, true);
+                                        startingPlanar.AttachDeepRecorder(raw, null);
+                                        startingPlanarRecorder = raw;
+                                        Log.Info("Deep record (planar raw) — attached before START: " + recPath
+                                            + " · " + boardChannels.Count.ToString(CultureInfo.InvariantCulture) + " ch @ " + FormatRate(boardEffGrid)
+                                            + " · exact-index raw int.");
                                     }
-                                    string slimEnv = Environment.GetEnvironmentVariable("OCSFFT_DRAIN_SLIM");
-                                    bool drainSlimOptOut = slimEnv != null && string.Equals(slimEnv, "0", StringComparison.Ordinal);
-                                    bool drainSlim = livePlanar && !forTriggered && !drainSlimOptOut;
-                                    bool fastMetrics = !_fastMetricsOptedOut && !forTriggered && startingPlanar != null && _decimFactor == 1;
-                                    var startingPlanarFftTap = (!forTriggered && startingPlanar != null && !_planarFftOptedOut)
+                                    else if (!forTriggered)
+                                    {
+                                        Log.Info("Deep record — off (not selected); no deep history file for this run.");
+                                    }
+
+                                    bool fastMetrics = !forTriggered && startingPlanar != null && _decimFactor == 1;
+                                    var startingPlanarFftTap = (!forTriggered && startingPlanar != null)
                                         ? new Enf.OcsFFT.Core.Acquisition.PlanarFftTap(startingPlanar, _chanCfg, ChannelCatalog.AnalogInputCount)
                                         : null;
-                                    var startingPlanarStftTap = (!forTriggered && startingPlanar != null && !_planarStftOptedOut)
+                                    var startingPlanarStftTap = (!forTriggered && startingPlanar != null)
                                         ? new Enf.OcsFFT.Core.Acquisition.PlanarStftTap(startingPlanar, _chanCfg, ChannelCatalog.AnalogInputCount)
                                         : null;
                                     bool planarFftPlanned = startingPlanarFftTap != null
@@ -11831,8 +11556,8 @@ namespace Enf.OcsFFT.App.Views
                                     bool planarStftPlanned = startingPlanarStftTap != null
                                         && _acquireMode == AcquireMode.Sample && _decimFactor == 1
                                         && board.TransferMode == Enf.OcsFFT.Transport.EnfProtocol.TmRaw;
-                                    bool canStartPaused = drainSlim && startingPlanar != null && directBuilder != null && fastMetrics
-                                        && startingRecorder == null && DisplayMode == 0
+                                    bool canStartPaused = !forTriggered && startingPlanar != null && directBuilder != null && fastMetrics
+                                        && DisplayMode == 0
                                         && _acquireMode == AcquireMode.Sample && _decimFactor == 1
                                         && _sincFactor <= 1 && _mathFormula == null
                                         && !ScopeTapHub.HasCompatibilitySubscribers
@@ -11840,35 +11565,26 @@ namespace Enf.OcsFFT.App.Views
                                         && (!ScopeTapHub.HasStftStreamSubscribers || planarStftPlanned)
                                         && !_singleRollingPending
                                         && !AnyScopeLogWaveActive();
-                                    if (drainSlim && startingPlanar != null)
+                                    if (!forTriggered && startingPlanar != null)
                                     {
-                                        // Pause compatibility publication BEFORE board.Start so frame 1
-                                        // cannot leak a 4096-sample array/copy burst into the mirror.
                                         startingPlanar.SetCompatibilityBridgePaused(canStartPaused);
                                     }
                                     board.Start(packedRawRequested);
                                     started = true;
                                     OnPackedWireSelected(board.PackedRawActive, packedRawRequested);
-                                    _runDeviceTaps.AddRange(startingTaps);
-                                    for (int k = 0; k < startingTaps.Count; k++)
-                                        _sources[enfChannels[k]] = startingTaps[k];
-                                    // R742: the lossless leg attaches to these
-                                    // taps BEFORE the first frame can arrive --
-                                    // Start() was called above, so the prefix is
-                                    // already buffered and must be recorded too.
+                                    _runPlanarSources.AddRange(startingPlanarSources);
+                                    for (int k = 0; k < startingPlanarSources.Count; k++)
+                                        _sources[enfChannels[k]] = startingPlanarSources[k];
+                                    _runPlanarSourcesFrozen = _runPlanarSources.ToArray();
+                                    _runPlanarShadow = startingPlanar;
                                     AttachLosslessToSources();
-                                    _runDeviceTapsFrozen = frozenTaps;
                                     if (startingArchive != null)
                                     {
                                         RawArchiveStatus.Text = "Recording RAW ADC codes before calibration · "
                                             + startingArchive.DirectoryPath
                                             + " · NOT a verified lossless UDP/STOP run.";
                                     }
-                                    _runPlanarLive = livePlanar;
-                                    _runDrainSlim = drainSlim;
-                                    _slimSyncSkipEvents = 0;
-                                    _slimSyncSkippedSamples = 0;
-                                    _slimSyncSkipLogTicks = 0;
+                                    _runPlanarLive = true;
                                     _lastSeenPlanarFrames = 0;
                                     _planarM6AuditLatest = null;
                                     _planarM6AuditTicks = 0L;
@@ -11880,6 +11596,7 @@ namespace Enf.OcsFFT.App.Views
                                     _planarDirectActive = _planarDirectXyActive = false;
                                     _planarDirectReportedActive = _planarDirectReportedFallback = _planarDirectDirtyAfterRearm = false;
                                     _planarDirectBlockReason = null;
+                                    _planarDirectConsecutiveBlockTicks = 0;
                                     _planarDirectLastVisibleMask = 0;
                                     _planarDirectSettings = directSettings;
                                     _planarDirectLines = directLines;
@@ -11889,78 +11606,45 @@ namespace Enf.OcsFFT.App.Views
                                     _planarDirectComposedMaps = directBuilder != null && directLines != null
                                         ? new Enf.OcsFFT.Core.Acquisition.ChannelLinearMap[directLines.Length]
                                         : null;
-                                    if (directRequested)
-                                    {
-                                        Log.Warn("Direct planar chart armed (default since M5; OCSFFT_PLANAR_DIRECT=0 disables). Eligible: rolling RAW/Sum Sample, no decimation, front-end affine (BW-limit only when it is a no-op at the run's rate); "
-                                            + "legacy drain, cursor fallback, measurements, analysis and recording remain active. "
-                                            + "Fallback to the mirror applies when guards fail. No performance or physical alignment guarantee.");
-                                        if (ConfigHint != null) ConfigHint.Text = CombineStopAccountingHint(ConfigHint.Text,
-                                            "Direct planar chart armed; unsupported settings use mirror. Other consumers still use the compatibility path.");
-                                    }
                                     _planarShadowWarningShown = false;
-                                    // Commit all run-owned resources together, after
-                                    // operations that can fail during publication.
                                     _runRawArchive = startingArchive;
-                                    _runPlanarShadow = startingPlanar;
                                     _runPlanarFftTap = startingPlanarFftTap;
                                     _runPlanarStftTap = startingPlanarStftTap;
-                                    // M4: rolling panels recompute from the pyramid at 10 Hz
-                                    // whenever an un-decimated rolling planar session is live
-                                    // (OCSFFT_FAST_METRICS=0 kill-switch restores legacy).
                                     _runFastMetrics = fastMetrics;
                                     _fastMetricsFeed = fastMetrics
                                         ? new PlanarFastMetricsFeed(startingPlanar, _chanCfg,
                                             ChannelCatalog.AnalogInputCount, () => _rollingWindowSeconds)
                                         : null;
-                                    if (drainSlim && startingPlanar != null)
-                                    {
-                                        Log.Info("M1+M2+M3 slim drain active (default ON; OCSFFT_DRAIN_SLIM=0 kill-switch; startPaused=" + canStartPaused.ToString()
-                                            + "): compatibility allocations/copies and StreamPump staging bypassed when DirectPlanar + FastMetrics + PlanarFftTap + PlanarStftTap serve rolling Sample RAW; live resume cleanly on MSO/Math/Persist/Decim/Export.");
-                                    }
-                                    else if (drainSlimOptOut && livePlanar && !forTriggered)
-                                    {
-                                        Log.Info("OCSFFT_DRAIN_SLIM=0 — M2/M3 slim pause bypassed; compatibility allocations and StreamPump remain eagerly engaged.");
-                                    }
-                                    if (_fastMetricsFeed != null)
-                                        Log.Info("FastMetrics feed attached (default-ON) - panels recompute from the pyramid at 10 Hz (retained window, min 50 ms; OCSFFT_FAST_METRICS=0 restores legacy).");
-                                    else if (_fastMetricsOptedOut && startingPlanar != null && !forTriggered)
-                                        Log.Info("OCSFFT_FAST_METRICS=0 — FastMetrics bypassed; using legacy per-sample measurement machines.");
-                                    _runDeepRecorder = startingRecorder;
                                     _runPlanarRecorder = startingPlanarRecorder;
                                     _runDeepRecordRequested = deepRecordRequested;
                                     _runRecordStartIncomplete = false;
                                     _runDevice = board;
                                     startingArchive = null;
-                                    startingRecorder = null;
                                     startingPlanar = null;
                                     startingPlanarRecorder = null;
-                                    startingTaps.Clear(); // ownership passed to the run
+                                    startingPlanarSources.Clear();
                                     board = null;   // BoardSession still owns the device
                                 }
                                 finally
                                 {
                                     try
                                     {
-                                        if (startingTaps.Count > 0)
+                                        if (startingPlanarSources.Count > 0)
                                         {
-                                            // Construction, START or publication failed.
-                                            // Roll back subscribers and any partial mapping;
-                                            // if START returned, also stop the orphan run.
                                             if (started)
                                             {
                                                 try { board.Stop(); }
                                                 catch (Exception ex) { Log.Warn("Failed to stop incomplete Scope start: " + ex.Message); }
                                             }
-                                            foreach (DeviceStreamSource tap in startingTaps)
+                                            foreach (var ps in startingPlanarSources)
                                             {
-                                                _runDeviceTaps.Remove(tap);
+                                                _runPlanarSources.Remove(ps);
                                                 for (int i = 0; i < _sources.Length; i++)
-                                                    if (object.ReferenceEquals(_sources[i], tap)) _sources[i] = null;
-                                                tap.Dispose();
+                                                    if (object.ReferenceEquals(_sources[i], ps)) _sources[i] = null;
                                             }
-                                            _runDeviceTapsFrozen = _runDeviceTaps.ToArray();
+                                            _runPlanarSourcesFrozen = _runPlanarSources.ToArray();
+                                            _runPlanarShadow = null;
                                             _runPlanarLive = false;
-                                            _runDrainSlim = false;
                                             _runFastMetrics = false;
                                             _fastMetricsFeed = null;
                                             _runPlanarFftTap = null;
@@ -11970,6 +11654,7 @@ namespace Enf.OcsFFT.App.Views
                                             _planarDirectRequested = _planarDirectActive = _planarDirectXyActive = false;
                                             _planarDirectDirtyAfterRearm = false;
                                             _planarDirectBlockReason = null;
+                                            _planarDirectConsecutiveBlockTicks = 0;
                                             _planarDirectSettings = null; _planarDirectLines = null; _planarDirectBuilder = null;
                                             _planarDirectVdiv = null; _planarDirectPosition = null; _planarDirectSkews = null;
                                             _planarDirectComposedMaps = null;
@@ -11979,20 +11664,14 @@ namespace Enf.OcsFFT.App.Views
                                     }
                                     finally
                                     {
-                                        // Transfer the failed-start subscriber to an
-                                        // off-UI retirement gate, even if another
-                                        // rollback step threw. It owns its managed
-                                        // store until the real callback exits.
                                         try { if (startingPlanar != null) QueueFailedStartPlanarRetirement(startingPlanar); }
                                         finally
                                         {
                                             try { if (startingArchive != null) startingArchive.AbortStart(); }
                                             finally
                                             {
-                                                if (startingRecorder != null)
-                                                    QueueFailedStartRecorderRetirement(startingRecorder, startingTaps.ToArray());
                                                 if (startingPlanarRecorder != null)
-                                                    QueueFailedStartRecorderRetirement(startingPlanarRecorder, null);
+                                                    QueueFailedStartRecorderRetirement(startingPlanarRecorder);
                                             }
                                         }
                                     }
@@ -12310,255 +11989,15 @@ namespace Enf.OcsFFT.App.Views
             return seam;
         }
 
-        /// <summary>R251m (the stall wall): wrap every device tap of the
-        /// rolling run in a staging ring fed by the pump thread, and swap
-        /// the tick's sources to the wrappers. From here on the border
-        /// ring is drained by a thread that never renders — a UI freeze of
-        /// any length only deepens the staging backlog (1M samples per
-        /// channel; the R251-l cap-30 arm proved ~500 ms freezes can
-        /// cluster every ~1.8 s, and the 262k ring bled 2.4M samples
-        /// repaying between them; the wall holds ten seconds at
-        /// 100 kS/s). ROLLING ONLY — the triggered collector already
-        /// drains on its own background task, and its loop's
-        /// "source exhausted" semantics must not meet a pump cadence.</summary>
-        private void AttachPump()
-        {
-            DetachPump();   // idempotent — a previous run's pump never survives a rebuild
-            if (_runDeviceTaps.Count == 0) return;   // synthetic/serial sources: no border ring at risk
-            StreamPump pump = new StreamPump("ENF stream pump");
-            // R32/V2 S2-03: the stage-fault news reaches the UI — the pump
-            // disarms the faulted stage and keeps the others alive (the
-            // isolation law), but the user must HEAR which display froze
-            // and why: one hint line (the hint law); the log already
-            // carries the exception itself.
-            pump.StageFaulted += delegate(PumpedSampleSource faultedStage, Exception stageFault)
-            {
-                string faultChannel = faultedStage != null && faultedStage.ChannelId != null
-                    ? faultedStage.ChannelId : "?";
-                string faultKind = stageFault != null ? stageFault.GetType().Name : "?";
-                Dispatcher.BeginInvoke(new Action(delegate
-                {
-                    ConfigHint.Text = faultChannel + ": the stream stage faulted (" + faultKind
-                        + ") — its display froze, the other channels still run; restart the run to recover it.";
-                }));
-            };
-            int wrapped = 0;
-            lock (_pumpLifecycleGate)
-            {
-                for (int ch = 0; ch < _sources.Length; ch++)
-                {
-                    DeviceStreamSource tap = _sources[ch] as DeviceStreamSource;
-                    if (tap == null) continue;
-                    double expectedRawRate = _activeSampleRate > 0.0
-                        && !double.IsNaN(_activeSampleRate) && !double.IsInfinity(_activeSampleRate)
-                        ? _activeSampleRate * Math.Max(1, _decimFactor) : 0.0;
-                    PumpedSampleSource stage = new PumpedSampleSource(tap,
-                        PumpedSampleSource.DefaultStagingCapacity, expectedRawRate);
-                    stage.SetLiveWindow(PumpedSampleSource.DefaultLiveWindowSeconds);
-                    _sources[ch] = stage;
-                    _runPumpStages.Add(stage);
-                    pump.Add(stage);
-                    wrapped++;
-                }
-                if (wrapped == 0)
-                {
-                    pump.Dispose();
-                    return;
-                }
-                _runPumpStagesFrozen = _runPumpStages.ToArray();   // R282at: publish the immutable copy
-                _runPump = pump;
-            }
-            pump.Start();
-            int stagingCapacity = _runPumpStages.Count > 0
-                ? _runPumpStages[0].StagingCapacity
-                : PumpedSampleSource.DefaultStagingCapacity;
-            Log.Info("Stream pump — engaged: " + wrapped.ToString(CultureInfo.InvariantCulture)
-                + " channel(s), staging " + (stagingCapacity / 1024).ToString(CultureInfo.InvariantCulture)
-                + "k samples/ch (rate-sized for the 2 s live window, where capacity permits).");
-        }
-
-        /// <summary>Option A: When M2 compatibility stayed paused at Run start,
-        /// lazily wrap _sources[ch] in PumpedSampleSource only if/when M2 wakes
-        /// mid-run. Allocates staging buffers off the UI thread before publishing.</summary>
-        private void TryAttachRollingPumpLazyForWorker(int myGen)
-        {
-            if (_runPump != null || _runDeviceTaps.Count == 0 || myGen != Volatile.Read(ref _drainGeneration))
-                return;
-
-            DeviceStreamSource[] chTaps;
-            double expectedRawRate;
-            lock (_pumpLifecycleGate)
-            {
-                if (_runPump != null || !_running || _triggerMode || myGen != Volatile.Read(ref _drainGeneration))
-                    return;
-                chTaps = new DeviceStreamSource[_sources.Length];
-                int tapCount = 0;
-                for (int ch = 0; ch < _sources.Length; ch++)
-                {
-                    var tap = _sources[ch] as DeviceStreamSource;
-                    if (tap != null) { chTaps[ch] = tap; tapCount++; }
-                }
-                if (tapCount == 0) return;
-                expectedRawRate = _activeSampleRate > 0.0
-                    && !double.IsNaN(_activeSampleRate) && !double.IsInfinity(_activeSampleRate)
-                    ? _activeSampleRate * Math.Max(1, _decimFactor) : 0.0;
-            }
-
-            StreamPump pump = new StreamPump("ENF stream pump");
-            pump.StageFaulted += delegate(PumpedSampleSource faultedStage, Exception stageFault)
-            {
-                string faultChannel = faultedStage != null && faultedStage.ChannelId != null
-                    ? faultedStage.ChannelId : "?";
-                string faultKind = stageFault != null ? stageFault.GetType().Name : "?";
-                Dispatcher.BeginInvoke(new Action(delegate
-                {
-                    ConfigHint.Text = faultChannel + ": the stream stage faulted (" + faultKind
-                        + ") — its display froze, the other channels still run; restart the run to recover it.";
-                }));
-            };
-
-            var builtStages = new PumpedSampleSource[chTaps.Length];
-            int wrapped = 0;
-            try
-            {
-                for (int ch = 0; ch < chTaps.Length; ch++)
-                {
-                    if (chTaps[ch] == null) continue;
-                    var stage = new PumpedSampleSource(chTaps[ch],
-                        PumpedSampleSource.DefaultStagingCapacity, expectedRawRate);
-                    stage.SetLiveWindow(PumpedSampleSource.DefaultLiveWindowSeconds);
-                    builtStages[ch] = stage;
-                    pump.Add(stage);
-                    wrapped++;
-                }
-                if (wrapped == 0)
-                {
-                    pump.Dispose();
-                    return;
-                }
-
-                bool committed = false;
-                lock (_pumpLifecycleGate)
-                {
-                    if (myGen == Volatile.Read(ref _drainGeneration)
-                        && _running && !_triggerMode && _runPump == null)
-                    {
-                        bool sourcesMatch = true;
-                        for (int ch = 0; ch < chTaps.Length; ch++)
-                        {
-                            if (chTaps[ch] != null && !object.ReferenceEquals(_sources[ch], chTaps[ch]))
-                            {
-                                sourcesMatch = false;
-                                break;
-                            }
-                        }
-                        if (sourcesMatch)
-                        {
-                            for (int ch = 0; ch < builtStages.Length; ch++)
-                            {
-                                if (builtStages[ch] != null)
-                                {
-                                    _sources[ch] = builtStages[ch];
-                                    _runPumpStages.Add(builtStages[ch]);
-                                }
-                            }
-                            _runPumpStagesFrozen = _runPumpStages.ToArray();
-                            _runPump = pump;
-                            committed = true;
-                        }
-                    }
-                }
-
-                if (!committed)
-                {
-                    pump.Dispose();
-                    for (int ch = 0; ch < builtStages.Length; ch++)
-                        if (builtStages[ch] != null) builtStages[ch].Dispose();
-                    return;
-                }
-
-                pump.Start();
-                int stagingCapacity = PumpedSampleSource.DefaultStagingCapacity;
-                for (int ch = 0; ch < builtStages.Length; ch++)
-                    if (builtStages[ch] != null) { stagingCapacity = builtStages[ch].StagingCapacity; break; }
-                Log.Info("Stream pump — engaged lazily on M2 compatibility wakeup: "
-                    + wrapped.ToString(CultureInfo.InvariantCulture) + " channel(s), staging "
-                    + (stagingCapacity / 1024).ToString(CultureInfo.InvariantCulture) + "k samples/ch.");
-            }
-            catch (Exception ex)
-            {
-                try { pump.Dispose(); } catch { }
-                for (int ch = 0; ch < builtStages.Length; ch++)
-                {
-                    try { if (builtStages[ch] != null) builtStages[ch].Dispose(); } catch { }
-                }
-                Log.Warn("Lazy stream pump setup fell back to direct border tap: " + ex.Message);
-            }
-        }
-
-        /// <summary>R251m: stop the pump thread and account the staging
-        /// honestly. The pump stops BEFORE the taps close (a pump pass
-        /// racing a disposed border would pull into a closed tap); the
-        /// staging's undrained remainder is logged (it is discarded with
-        /// the run, exactly as the tap's own remainder always was — but
-        /// now it is NAMED). Returns the staging overflow drops, folded by
-        /// the caller into the run account: a drop anywhere in the chain
-        /// is a drop of the run.</summary>
-        private long DetachPump()
-        {
-            // R24 100% — ENF2 live teardown path (default)
-            if (HasEnf2LiveSession)
-            {
-                try { StopEnf2Live(); } catch (Exception ex) { Log.Warn("ENF2 live stop: " + ex.Message); }
-                return 0L;
-            }
-            StreamPump pump;
-            PumpedSampleSource[] detachedStages;
-            lock (_pumpLifecycleGate)
-            {
-                pump = _runPump;
-                _runPump = null;
-                detachedStages = _runPumpStages.ToArray();
-                _runPumpStages.Clear();
-                _runPumpStagesFrozen = new PumpedSampleSource[0];   // R282at: the frozen copy retires with the list
-            }
-            if (pump != null)
-            {
-                pump.Dispose();
-            }
-            long moved = 0, staged = 0, dropped = 0;
-            foreach (PumpedSampleSource stage in detachedStages)
-            {
-                moved += stage.PumpedSamples;
-                staged += stage.BufferedCount;
-                dropped += stage.OverflowDroppedSamples;
-                stage.Dispose();
-            }
-            if (detachedStages.Length > 0)
-            {
-                Log.Info("Stream pump — stopped: moved "
-                    + moved.ToString("#,0", CultureInfo.InvariantCulture)
-                    + " sample(s), " + staged.ToString("#,0", CultureInfo.InvariantCulture)
-                    + " staged undrained, "
-                    + dropped.ToString("#,0", CultureInfo.InvariantCulture)
-                    + " overflow-dropped.");
-            }
-            return dropped;
-        }
-
-        /// <summary>R115: close the run's device border and release the taps.
-        /// Returns immediately; a later background snapshot names any observed
-        /// host-side anomalies without claiming the physical tail is complete.
-        /// R255-b (the stop-path freeze law): everything WIRE — device.Stop
-        /// (a STOP roundtrip, up to 5 retries / 2.65 s worst case), the ENF
-        /// finals read and gated pump/tap accounting run in the background.
-        /// The UI freezes ownership and returns; later accounting and wire
-        /// anomalies are logged and posted only to the matching run.</summary>
+        /// <summary>Close the run's device border and detach planar subscribers off the UI thread.</summary>
         private string StopRunDevice()
         {
             System.Threading.Interlocked.Increment(ref _drainGeneration);
-            Volatile.Write(ref _compatPumpResumeRequested, false);
-            if (!_triggerMode && _runDrainSlim && _runPlanarShadow != null && ScopeTapHub.HasSubscribers)
+            if (HasEnf2LiveSession)
+            {
+                try { StopEnf2Live(); } catch (Exception ex) { Log.Warn("ENF2 live stop: " + ex.Message); }
+            }
+            if (!_triggerMode && _runPlanarShadow != null && ScopeTapHub.HasSubscribers)
             {
                 var seedTap = _runPlanarFftTap
                     ?? new Enf.OcsFFT.Core.Acquisition.PlanarFftTap(_runPlanarShadow, _chanCfg, ChannelCatalog.AnalogInputCount);
@@ -12568,209 +12007,100 @@ namespace Enf.OcsFFT.App.Views
             _runPlanarFftTap = null;
             ScopeTapHub.ClearPlanarStftTap();
             _runPlanarStftTap = null;
-            // R257: the tap hub's run ends with the device — the analyzer
-            // windows see Running=false (their live loops stop asking),
-            // but the rings KEEP the last block (analyzable after Stop —
-            // the next RunStarted clears them).
             ScopeTapHub.TryRunStopped(_tapProducer);
-            // R152: the board handle OUTLIVES the run now (BoardSession
-            // owns it; nothing is torn down but the stream). The parity
-            // panel and the Digital Output rack keep their ctl plane —
-            // LiveBoard clears only at BoardSession.Shutdown (app exit).
 
-            // E-1 (the audit's F-01, the report's lifecycle order): the
-            // pump/stages/taps are FROZEN here but NOT disposed. Two
-            // reasons: (1) StreamPump.Dispose joins its thread for up to
-            // 2 s — running it on the UI was a hidden freeze the R255-b
-            // law bans; (2) the drain's LAST in-flight tick may still be
-            // pulling — disposal now rides the background teardown AFTER
-            // the drain join (retire the drain, then the pump, then the
-            // stages, then the taps, then the device). Gated counters also
-            // move off the UI: even a read can wait
-            // indefinitely for a borrower holding the same gate.
-            StreamPump pump;
-            PumpedSampleSource[] stages;
-            lock (_pumpLifecycleGate)
-            {
-                pump = _runPump;
-                _runPump = null;
-                stages = _runPumpStages.ToArray();
-                _runPumpStages.Clear();
-                _runPumpStagesFrozen = new PumpedSampleSource[0];   // the frozen copy retires with the list (volatile — the worker's last tick sees the old array or nothing, never a torn read)
-            }
-            Enf.OcsFFT.Core.Storage.DeepRecordStream recorder = _runDeepRecorder;
-            _runDeepRecorder = null;   // the teardown worker owns finalization from here
             _runDeepRecordRequested = false;
             Enf.OcsFFT.Core.Storage.DeepRecordStream planarRecorder = _runPlanarRecorder;
             _runPlanarRecorder = null;
             bool recordStartIncomplete = _runRecordStartIncomplete;
             _runRecordStartIncomplete = false;
-            // GPT-F06: the teardown is UNIFIED — a device-less run (local
-            // synthetic sources) rides the SAME machine: its drain is
-            // retired before its bundle dies, exactly like a device run's
-            // (the old inline dispose raced the drain's last in-flight
-            // tick the same way, one layer down). The device stages simply
-            // see a null device.
+
             IAcquisitionDevice device = _runDevice;
             _runDevice = null;
             CaptureStoppedFastMetrics();
             Enf.OcsFFT.Core.Acquisition.PlanarLiveSession planarShadow = _runPlanarShadow;
-            if (_runDrainSlim && planarShadow != null && !_triggerMode)
+            Interlocked.Increment(ref _planarFrameGeneration);
+            try { if (planarShadow != null) planarShadow.PulseFrameWake(); } catch { }
+            Volatile.Write(ref _preparedPlanarReadySlot, -1);
+            _lastConsumedPlanarSlot = -1;
+            if (planarShadow != null && !_triggerMode)
                 SnapshotPlanarTailToDeepBufferOnStop(planarShadow);
-            _runPlanarShadow = null; // subscriber lives until STOP/EOS on the teardown worker
-            _fastMetricsFeed = null;   // M4: released with the session (last snapshots remain in _stoppedFastMetrics until next run/clear)
+            _runPlanarShadow = null;
+            _fastMetricsFeed = null;
             _runFastMetrics = false;
             _runPlanarLive = false;
-            _runDrainSlim = false;
             _planarDirectRequested = _planarDirectActive = _planarDirectXyActive = false;
             _planarDirectDirtyAfterRearm = false;
             _planarDirectBlockReason = null;
+            _planarDirectConsecutiveBlockTicks = 0;
             _planarDirectSettings = null; _planarDirectLines = null; _planarDirectBuilder = null;
             _planarDirectVdiv = null; _planarDirectPosition = null; _planarDirectSkews = null;
             _planarDirectComposedMaps = null;
             _planarM6AuditLatest = null; _planarM6AuditTicks = 0L; _planarM6AnomalyLogged = false;
             _planarDirectXyX = null; _planarDirectXyY = null; _planarDirectXyCount = 0;
             ScopeRawArchive rawArchive = _runRawArchive;
-            _runRawArchive = null;   // its subscriber remains until device.Stop completes on teardown worker
-            DeviceStreamSource[] taps = _runDeviceTaps.ToArray();
-            _runDeviceTaps.Clear();
-            _runDeviceTapsFrozen = new DeviceStreamSource[0];   // R282at: the frozen copy retires with the list
+            _runRawArchive = null;
+            var planarSources = _runPlanarSources.ToArray();
+            _runPlanarSources.Clear();
+            _runPlanarSourcesFrozen = new Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource[0];
 
-            // R255-b: one device lifecycle in flight — the teardown chains
-            // after any previous teardown (a quick Stop/Run never opens a
-            // second session while the first is still closing; the board
-            // carries ONE session) and joins the run's capture task first
-            // (stop consuming, then close the border).
             Task previous = _deviceTeardown;
             Task stopTask = _stoppingTriggerTask;
             _stoppingTriggerTask = null;
-            // GPT-F06: the drain's exit announce freezes with the bundle —
-            // the machine's stage-1 borrower (null when no worker ever
-            // spawned: the stage passes immediately).
             Task drainExit = _drainExitAnnounce == null ? null : _drainExitAnnounce.Task;
             int teardownGeneration = Volatile.Read(ref _boardFaultGeneration);
             _deviceTeardown = Task.Run(delegate
             {
-                TeardownDevice(device, previous, stopTask, pump, stages, taps, rawArchive, recorder, planarShadow, drainExit, teardownGeneration, recordStartIncomplete, planarRecorder);
+                TeardownDevice(device, previous, stopTask, planarSources, rawArchive, planarShadow, drainExit, teardownGeneration, recordStartIncomplete, planarRecorder);
             });
-            RegisterDeviceTeardown(_deviceTeardown);   // R8-2: the App's exit drain sees it — the window's close never waits
-            // The locked accounting snapshot is produced on the teardown
-            // worker; synchronous Stop never waits for those gates.
+            RegisterDeviceTeardown(_deviceTeardown);
             return "";
         }
 
-
-        /// <summary>Run on the teardown worker after borrower exit, before
-        /// releasing their resources. This is still a host-side snapshot,
-        /// not a physical STOP or losslessness verdict.</summary>
-        private static string SummarizeStreamAccounting(PumpedSampleSource[] stages, DeviceStreamSource[] taps)
+        private static string SummarizePlanarAccounting(
+            Enf.OcsFFT.Core.Acquisition.PlanarLiveSession planarShadow,
+            Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource[] planarSources)
         {
-            long pumpMoved = 0, pumpStaged = 0, stagingDropped = 0;
-            bool accountingSaturated = false;
-            foreach (PumpedSampleSource stage in stages)
+            if (planarShadow == null && (planarSources == null || planarSources.Length == 0))
+                return "";
+            long samplesMoved = 0L, gaps = 0L, gapSamples = 0L, overflowDropped = 0L;
+            if (planarSources != null)
             {
-                pumpMoved = AddIndexAccounting(pumpMoved, stage.PumpedSamples, ref accountingSaturated);
-                pumpStaged = AddIndexAccounting(pumpStaged, stage.BufferedCount, ref accountingSaturated);
-                stagingDropped = AddIndexAccounting(stagingDropped, stage.OverflowDroppedSamples, ref accountingSaturated);
-                accountingSaturated |= stage.AccountingSaturated;
-            }
-            if (stages.Length > 0)
-            {
-                Log.Info("Stream pump — retired snapshot after device STOP/EOS barrier: moved "
-                    + pumpMoved.ToString("#,0", CultureInfo.InvariantCulture)
-                    + " sample(s), " + pumpStaged.ToString("#,0", CultureInfo.InvariantCulture)
-                    + " staged undrained, "
-                    + stagingDropped.ToString("#,0", CultureInfo.InvariantCulture)
-                    + " overflow-dropped (physical tail is not certified)."
-                    + (accountingSaturated ? " One or more accounting totals are lower bounds (counter saturation)." : ""));
-            }
-            int gaps = 0;
-            long gapSamples = 0, dropped = 0, duplicates = 0, invalidRateFrames = 0, rateChanges = 0;
-            long compatPauseSkipped = 0;
-            long invalidIndexFrames = 0, invalidIndexSamples = 0, estimatedIndexFrames = 0;
-            bool gapsAtLeast = false, gapSamplesAtLeast = false, invalidIndexAtLeast = false, estimatedIndexAtLeast = false;
-            bool compatPauseAtLeast = false;
-            bool planarIngressIncomplete = false;
-            foreach (DeviceStreamSource tap in taps)
-            {
-                planarIngressIncomplete |= tap.PlanarIngressIncomplete;
-                int tapGaps = tap.GapCount;
-                if (gaps > int.MaxValue - tapGaps) { gaps = int.MaxValue; gapsAtLeast = true; }
-                else gaps += tapGaps;
-                gapsAtLeast |= tap.GapCountSaturated;
-                gapSamples = AddIndexAccounting(gapSamples, tap.GapSamples, ref gapSamplesAtLeast);
-                gapSamplesAtLeast |= tap.GapSamplesSaturated;
-                compatPauseSkipped = AddIndexAccounting(compatPauseSkipped, tap.CompatibilityPauseSkippedSamples, ref compatPauseAtLeast);
-                invalidIndexFrames = AddIndexAccounting(invalidIndexFrames, tap.InvalidIndexFrames, ref invalidIndexAtLeast);
-                invalidIndexSamples = AddIndexAccounting(invalidIndexSamples, tap.InvalidIndexSamples, ref invalidIndexAtLeast);
-                invalidIndexAtLeast |= tap.InvalidIndexCountersSaturated;
-                estimatedIndexFrames = AddIndexAccounting(estimatedIndexFrames, tap.EstimatedIndexFrames, ref estimatedIndexAtLeast);
-                estimatedIndexAtLeast |= tap.EstimatedIndexFramesSaturated;
-                dropped = AddIndexAccounting(dropped, tap.OverflowDroppedSamples, ref accountingSaturated);
-                duplicates = AddIndexAccounting(duplicates, tap.DuplicatesSkipped, ref accountingSaturated);
-                invalidRateFrames = AddIndexAccounting(invalidRateFrames, tap.InvalidRateMetadataFrames, ref accountingSaturated);
-                rateChanges = AddIndexAccounting(rateChanges, tap.ObservedRateChanges, ref accountingSaturated);
-            }
-            dropped = AddIndexAccounting(dropped, stagingDropped, ref accountingSaturated);   // R251m: staging losses are the run's losses (the account names one number)
-            string compatSkipClause = compatPauseSkipped > 0
-                ? ", with " + (compatPauseAtLeast ? "at least " : "") + compatPauseSkipped.ToString("#,0", CultureInfo.InvariantCulture)
-                    + " M2-compat-paused sample(s) intentionally skipped"
-                : "";
-            // R669 (F9): a clean run used to return "" here, and the
-            // caller only logs a non-empty string. So the run that lost
-            // nothing produced NO RECORD AT ALL — while the run whose
-            // summary THREW produced the sentence "accounting is
-            // unavailable". Success was silent and failure spoke, which
-            // means silence could not be read: "no loss" and "nobody
-            // looked" were the same observation. The row's open item is
-            // literally zero-loss, and zero-loss was the one verdict
-            // this function could not express.
-            //
-            // A clean run now states the claim WITH its numerator: how
-            // many samples were moved to earn it. A zero beside a zero
-            // is not evidence; a zero beside 48 million samples is.
-            if (gaps == 0 && gapSamples == 0 && dropped == 0 && duplicates == 0 && invalidRateFrames == 0 && rateChanges == 0
-                && invalidIndexFrames == 0 && invalidIndexSamples == 0 && estimatedIndexFrames == 0
-                && !gapsAtLeast && !gapSamplesAtLeast && !invalidIndexAtLeast && !estimatedIndexAtLeast
-                && !accountingSaturated && !planarIngressIncomplete)
-            {
-                if (stages.Length == 0 && taps.Length == 0)
+                foreach (var src in planarSources)
                 {
-                    // nothing was carrying samples: there is no claim to
-                    // make, and pretending otherwise would be the same
-                    // defect pointing the other way.
-                    return "";
+                    if (src == null) continue;
+                    samplesMoved += src.SamplesEmitted;
+                    gaps += src.GapCount;
+                    gapSamples += src.GapSamples;
+                    overflowDropped += src.OverflowDroppedSamples;
                 }
-                string stagesClause = (stages.Length == 0 && compatPauseSkipped > 0)
-                    ? "0 stage(s) (lazy pump deferred \u2014 M2 paused)"
-                    : stages.Length.ToString(CultureInfo.InvariantCulture) + " stage(s)";
-                return "Device stream accounting — no gaps, no overflow drops, no duplicate frames, "
-                    + "no invalid-rate or invalid-index frames and no estimated indices, over "
-                    + pumpMoved.ToString("#,0", CultureInfo.InvariantCulture)
-                    + " sample(s) moved through " + stagesClause
-                    + " and " + taps.Length.ToString(CultureInfo.InvariantCulture)
-                    + " tap(s), with " + pumpStaged.ToString("#,0", CultureInfo.InvariantCulture)
-                    + " staged undrained at retirement" + compatSkipClause + ". "
-                    + "This is a HOST-SIDE counter snapshot, not proof that the board or network delivered every sample; "
-                    + "staged undrained data and the physical tail are not certified.";
             }
-            return "Device stream accounting — " + (gapsAtLeast ? "at least " : "") + gaps + " gap(s) / "
-                + (gapSamplesAtLeast ? "at least " : "") + gapSamples
-                + " gap sample(s), " + dropped + " overflow-dropped, " + duplicates
-                + " duplicate frame(s) skipped" + compatSkipClause + "; " + invalidRateFrames + " accepted frame(s) with invalid/unknown rate metadata, "
-                + rateChanges + " observed rate change(s); " + (invalidIndexAtLeast ? "at least " : "")
-                + invalidIndexFrames + " channel-frame(s) / " + (invalidIndexAtLeast ? "at least " : "")
-                + invalidIndexSamples + " channel sample(s) rejected for invalid index (may overlap gap counts); "
-                + (estimatedIndexAtLeast ? "at least " : "") + estimatedIndexFrames
-                + " channel-frame(s) with estimated indices (not a loss count). "
-                + (accountingSaturated ? "One or more accounting totals are lower bounds (counter saturation). " : "")
-                + (planarIngressIncomplete ? "Planar ingress rejected or estimated data or faulted; tap counters alone cannot prove delivery. " : "")
-                + "Timing across anomalies is unverified (the ENF wire verdict is in the log).";
+            if (planarShadow == null) return "";
+            long storeGapSamples = planarShadow.Store.Gaps.TotalMissingSamples;
+            if (gaps == 0 && gapSamples == 0 && overflowDropped == 0
+                && planarShadow.RejectedFrames == 0 && planarShadow.FaultCount == 0
+                && !planarShadow.SampleIndexEstimated && storeGapSamples == 0)
+            {
+                return "Planar stream accounting — no gaps, no ring overflow drops and no rejected frames over "
+                    + planarShadow.IngestedFrames.ToString("#,0", CultureInfo.InvariantCulture)
+                    + " frame(s) (" + planarShadow.IngestedSamplesTotal.ToString("#,0", CultureInfo.InvariantCulture)
+                    + " raw samples, " + samplesMoved.ToString("#,0", CultureInfo.InvariantCulture)
+                    + " drained via " + (planarSources != null ? planarSources.Length : 0).ToString(CultureInfo.InvariantCulture)
+                    + " channel(s)). Host-side counter snapshot only.";
+            }
+            return "Planar stream accounting — "
+                + gaps.ToString(CultureInfo.InvariantCulture) + " drain gap(s) / "
+                + gapSamples.ToString(CultureInfo.InvariantCulture) + " drain gap sample(s), "
+                + overflowDropped.ToString(CultureInfo.InvariantCulture) + " ring-overwrite drop(s), "
+                + storeGapSamples.ToString(CultureInfo.InvariantCulture) + " store GapLedger missing/ch, "
+                + planarShadow.RejectedFrames.ToString(CultureInfo.InvariantCulture) + " rejected frame(s), "
+                + planarShadow.FaultCount.ToString(CultureInfo.InvariantCulture) + " fault(s)"
+                + (planarShadow.SampleIndexEstimated ? ", estimated wire indices" : "") + ".";
         }
 
-        private static bool HasDetachedRunBundle(bool liveDevice, StreamPump pump, int stageCount, int tapCount)
+        private static bool HasDetachedRunBundle(bool liveDevice, Enf.OcsFFT.Core.Acquisition.PlanarLiveSession planar, int planarSourceCount)
         {
-            return liveDevice || pump != null || stageCount > 0 || tapCount > 0;
+            return liveDevice || planar != null || planarSourceCount > 0;
         }
 
         private static string CombineStopAccountingHint(string current, string account)
@@ -12790,36 +12120,12 @@ namespace Enf.OcsFFT.App.Views
         /// barrier while channel taps remain subscribed. Only afterward are the
         /// ingress recorder and tap resources detached and closed.</summary>
         private void TeardownDevice(IAcquisitionDevice device, Task previous, Task triggerTask,
-            StreamPump pump, PumpedSampleSource[] stages, DeviceStreamSource[] taps,
-            ScopeRawArchive rawArchive, Enf.OcsFFT.Core.Storage.DeepRecordStream recorder,
+            Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource[] planarSources,
+            ScopeRawArchive rawArchive,
             Enf.OcsFFT.Core.Acquisition.PlanarLiveSession planarShadow,
             Task drainExit, int teardownGeneration, bool recordStartIncomplete,
             Enf.OcsFFT.Core.Storage.DeepRecordStream planarRecorder)
         {
-            // GPT-F06 (the external audit's lifecycle item — the half-open
-            // half): the teardown is a STATE MACHINE now, not a sequence of
-            // joins whose timeouts are logged and RACED PAST. The report's
-            // own catches, all closed by the stage order below:
-            //   * the drain join's 2 s timeout logged and continued — the
-            //     pump/stages/taps were disposed UNDER a drain still
-            //     pulling them (resource-after-dispose); NOW the drain
-            //     stage parks on the worker's ANNOUNCED exit (the finally's
-            //     TaskCompletionSource — the report's explicit join state)
-            //     and nothing it read dies before it really leaves;
-            //   * the trigger task is joined before the pump, and the device
-            //     STOP/EOS barrier runs while taps are still subscribed; NOW
-            //     the order is drain -> trigger -> pump -> previous ->
-            //     device STOP/EOS -> resources;
-            //   * previous.Wait(8000) was swallowed and device.Stop() ran
-            //     on a port the previous chain still owned; NOW the
-            //     previous stage parks on the previous chain's REAL
-            //     completion and the device stage cannot run before it;
-            //   * a timeout now ARMS the fault state (named in the UI,
-            //     dumped to the diagnostics ring) and new runs are HELD —
-            //     a timeout is never "the worker is dead".
-            // E-1 (the audit's F-02 law, carried): the drain reference is
-            // RETAINED on a timeout (only the VERIFIED exit nulls the
-            // field) and the stuck drain is named, never orphaned.
             Thread drainThread = _drainWorker;
             bool deviceStopConfirmed = device == null;
             bool tailMarkerRequired = device is Enf.OcsFFT.Transport.EnfDevice;
@@ -12834,193 +12140,140 @@ namespace Enf.OcsFFT.App.Views
                     {
                         if (drainThread != null && _drainWorker == drainThread)
                         {
-                            _drainWorker = null;   // the knob's grow arm + the next spawn see the drain as unowned (the VERIFIED exit only — E-1)
+                            _drainWorker = null;
                         }
                     },
-                    delegate { FaultTeardown("drain", "drain worker did not exit within 2 s — the bundle stays alive under its stuck borrower; the chain parks on its real exit (the reference is retained, never orphaned)"); }),
+                    delegate { FaultTeardown("drain", "drain worker did not exit within 2 s — the planar bundle stays alive under its stuck borrower"); }),
                 new Enf.OcsFFT.Core.Streams.TeardownChain.Stage("trigger",
                     delegate { return triggerTask == null || triggerTask.Wait(1500); },
                     delegate { },
-                    delegate { FaultTeardown("trigger", "the trigger capture task did not exit within 1.5 s — the pump bundle stays alive under it; the chain parks on its real exit"); }),
-                new Enf.OcsFFT.Core.Streams.TeardownChain.Stage("pump",
-                    // TeardownChain treats a throwing wait as exited; the
-                    // helper instead makes any wait exception a safe park.
-                    delegate { return TryRetirePump(pump, 2000); },
-                    delegate { },
-                    delegate { FaultTeardown("pump", "the stream pump did not exit within 2 s — its stages and taps remain owned; the chain parks until the worker actually exits"); }),
+                    delegate { FaultTeardown("trigger", "the trigger capture task did not exit within 1.5 s — the planar bundle stays alive under it"); }),
                 new Enf.OcsFFT.Core.Streams.TeardownChain.Stage("previous",
                     delegate { return previous == null || previous.Wait(8000); },
                     delegate { },
-                    delegate { FaultTeardown("previous", "the previous teardown did not complete within 8 s — the device is NOT touched while its previous chain owns it (no swallow-and-continue on a shared port); the chain parks on its real completion"); }),
+                    delegate { FaultTeardown("previous", "the previous teardown did not complete within 8 s — the device is NOT touched while its previous chain owns it"); }),
                 new Enf.OcsFFT.Core.Streams.TeardownChain.Stage("device",
                     delegate { return true; },
                     delegate
                     {
-                        if (device == null) return;   // GPT-F06: a device-less run — the machine retired its drain + bundle all the same
+                        if (device == null) return;
                         try
                         {
-                        try
-                        {
-                            // R283: keep every DeviceStreamSource subscriber attached
-                            // until STOP ACK and the same-SID END_OF_SESSION callback
-                            // barrier. The marker is published only after all data
-                            // callbacks for that terminal datagram have returned.
-                            if (device is Enf.OcsFFT.Transport.EnfDevice)
-                                tailMarkerObserved = ((Enf.OcsFFT.Transport.EnfDevice)device)
-                                    .StopAndObserveTail(1500, out deviceStopConfirmed);
-                            else
+                            try
                             {
-                                device.Stop();
-                                deviceStopConfirmed = true;
+                                if (device is Enf.OcsFFT.Transport.EnfDevice)
+                                    tailMarkerObserved = ((Enf.OcsFFT.Transport.EnfDevice)device)
+                                        .StopAndObserveTail(1500, out deviceStopConfirmed);
+                                else
+                                {
+                                    device.Stop();
+                                    deviceStopConfirmed = true;
+                                }
                             }
-                        }
-                        catch (Exception ex)
-                        {
-                            stopFailure = string.IsNullOrWhiteSpace(ex.Message) ? ex.GetType().Name : ex.Message;
-                            Log.Error("Device STOP unconfirmed; the host session is retired but the board may still run.", ex);
-                        }
-            // R283: StopAndObserveTail already waited for the terminal
-            // same-SID marker (or its bounded timeout) while tap subscribers
-            // remained attached. A fixed sleep after SID retirement cannot
-            // recover or certify late samples, so it is deliberately removed.
-            // R248 (phase 3): the ENF board's own wire accounting — the
-            // finals (produced/sent/dropped) arrive in the STOP response,
-            // so they are read AFTER Stop and BEFORE Close/Dispose.
-            // Logged every run. The hint separately reports wire anomalies
-            // and the unverified Scope tail even if the wire estimate is zero.
-            int enfWireGaps = 0, enfGarbage = 0;
-            int enfOverflowEvents = 0, enfAmbiguousSequence = 0;
-            bool enfAmbiguousSaturated = false, enfDseqSaturated = false, enfAxisEstimated = false;
-            long enfUnaccounted = 0;
-            long enfAxisWithheldFrames = 0, enfAxisWithheldPoints = 0;
-            bool enfUnaccountedKnown = false;
-            Enf.OcsFFT.Transport.EnfDevice enfBoard =
-                device as Enf.OcsFFT.Transport.EnfDevice;
-            if (enfBoard != null)
-            {
-                enfWireGaps = enfBoard.DseqGaps;
-                enfDseqSaturated = enfBoard.DseqGapsSaturated;
-                enfAxisEstimated = enfBoard.WireAxisEstimated;
-                enfAxisWithheldFrames = enfBoard.UnpositionableAxisFrames;
-                enfAxisWithheldPoints = enfBoard.UnpositionableAxisSamples;
-                enfGarbage = enfBoard.GarbageDatagrams;
-                enfAmbiguousSequence = enfBoard.AmbiguousSequenceDatagrams;
-                enfAmbiguousSaturated = enfBoard.AmbiguousSequenceCountSaturated;
-                // R280: the board's own overflow EVENTS (once silently
-                // counted as garbage — the audit's silent-drop, fixed).
-                enfOverflowEvents = enfBoard.OverflowEvents;
-                // R251p (the wire guard — the honest finals cross-check):
-                // the dseq counter can only see losses of FRAMED datagrams
-                // that carried sequential numbers. The board's own finals
-                // see more: every sample it PRODUCED minus the ones it
-                // names as dropped should arrive at this host. For RAW
-                // only, compare equal-unit sample counts (the 2x1M round:
-                // produced 25,652,851 vs emitted 25,646,677). Aggregate
-                // display-axis points are not raw ADC grid units, so their
-                // comparison is unknown rather than a fabricated loss.
-                // This comparison is evidence, not proof that no other loss
-                // occurred, and u32 finals do not reveal an unobserved wrap.
-                // The legacy finals are u32 low words. If the observed grid
-                // has crossed 2^32, or the evidence is inconsistent, do not
-                // clamp a negative comparison to a false zero-loss result.
-                // Even an apparently consistent estimate cannot rule out a
-                // completely unobserved wrap or physical DMA loss.
-                enfUnaccountedKnown = Enf.OcsFFT.Transport.EnfSessionFinalsCheck.TryEstimate(
-                    enfBoard.LastFinals, enfBoard.SamplesEmitted, enfBoard.WireGapSamples,
-                    enfBoard.TransferMode, out enfUnaccounted);
-                if (enfAmbiguousSequence > 0 || enfAmbiguousSaturated || enfDseqSaturated || enfAxisEstimated)
-                    enfUnaccountedKnown = false; // ordering/count/axis may be inexact
-                // The Scope taps remain subscribed through this device STOP and its
-                // same-SID END_OF_SESSION callback barrier. A missing marker
-                // or an unconfirmed STOP keeps the physical tail unverified.
-                bool scopeTailUnverified = taps.Length > 0
-                    && (!deviceStopConfirmed || (tailMarkerRequired && !tailMarkerObserved));
-                Log.Info("ENF board finals — produced "
-                    + enfBoard.LastFinals.Produced.ToString(CultureInfo.InvariantCulture)
-                    + ", sent " + enfBoard.LastFinals.Sent.ToString(CultureInfo.InvariantCulture)
-                    + ", dropped " + enfBoard.LastFinals.Dropped.ToString(CultureInfo.InvariantCulture)
-                    + " (finals " + (enfBoard.LastFinals.Valid ? "valid u32 low words" : "not reported")
-                    + "); wire: " + (enfDseqSaturated ? "at least " : "") + enfWireGaps.ToString(CultureInfo.InvariantCulture)
-                    + " dseq gap(s), " + (enfAxisEstimated ? "axis positions estimated, " : "") + enfGarbage.ToString(CultureInfo.InvariantCulture)
-                    + " garbage datagram(s), " + enfOverflowEvents.ToString(CultureInfo.InvariantCulture)
-                    + " overflow event(s), " + (enfAmbiguousSaturated ? "at least " : "")
-                    + enfAmbiguousSequence.ToString(CultureInfo.InvariantCulture) + " ambiguous dseq packet(s), "
-                    + (enfUnaccountedKnown ? enfUnaccounted.ToString(CultureInfo.InvariantCulture) : "unknown (u32/mode/inconsistent/order/estimated axis)")
-                    + " sample(s) unaccounted (wire estimate), "
-                    + enfBoard.SamplesEmitted.ToString(CultureInfo.InvariantCulture)
-                    + " sample(s) emitted by transport (not proof of acquisition delivery); callback faults since source/device creation: UDP="
-                    + FormatCallbackFaultCount(enfBoard.DatagramHandlerFaults)
-                    + ", data=" + FormatCallbackFaultCount(enfBoard.DataHandlerFaults)
-                    + ", wire trace=" + FormatCallbackFaultCount(enfBoard.WireHandlerFaults)
-                    + ", error observers=" + FormatCallbackFaultCount(enfBoard.ErrorHandlerFaults)
-                    + ", UDP diagnostic observers=" + FormatCallbackFaultCount(enfBoard.DatagramDiagnosticHandlerFaults)
-                    + ", receive=" + (enfBoard.DatagramReceiveErrors == int.MaxValue ? ">=" : "")
-                    + enfBoard.DatagramReceiveErrors.ToString(CultureInfo.InvariantCulture)
-                    + " (not sample-loss counts); START queue: "
-                    + enfBoard.StartupBufferedDatagrams.ToString(CultureInfo.InvariantCulture)
-                    + " buffered, " + enfBoard.StartupReplayedDatagrams.ToString(CultureInfo.InvariantCulture)
-                    + " replayed, " + enfBoard.StartupUnbufferedDatagrams.ToString(CultureInfo.InvariantCulture)
-                    + " unbuffered datagram(s), peak " + enfBoard.StartupPeakBytes.ToString(CultureInfo.InvariantCulture)
-                    + " payload bytes");
-                if (enfAxisWithheldFrames > 0)
-                    Log.Warn("ENF axis exhaustion withheld "
-                        + (enfAxisWithheldFrames == long.MaxValue ? "at least " : "")
-                        + enfAxisWithheldFrames.ToString(CultureInfo.InvariantCulture) + " frame(s), "
-                        + (enfAxisWithheldPoints == long.MaxValue ? "at least " : "")
-                        + enfAxisWithheldPoints.ToString(CultureInfo.InvariantCulture)
-                        + " axis point(s) per channel, not raw ADC conversions; subsequent tail is unknown.");
-                if (scopeTailUnverified)
-                    Log.Warn("Scope acquisition tail unverified: taps remained subscribed through STOP, but STOP was unconfirmed or the required END_OF_SESSION marker was not observed.");
-                // A wire estimate can be useful, but it must not conceal the
-                // separate Scope teardown limitation, even when it is zero.
-                if (scopeTailUnverified || enfWireGaps > 0 || enfAxisWithheldFrames > 0 || stopFailure != null || !enfUnaccountedKnown || enfUnaccounted > 0)
-                {
-                    Dispatcher.BeginInvoke(new Action(delegate
-                    {
-                        // A queued verdict belongs to the closed run. Do not
-                        // overwrite the hint of a run that already restarted;
-                        // the previous run's full account remains in the log.
-                        if (!CanApplyTeardownHint(teardownGeneration)) return;
-                        ConfigHint.Text = "ENF wire (run just closed): "
-                            + (enfDseqSaturated ? "at least " : "") + enfWireGaps.ToString(CultureInfo.InvariantCulture)
-                            + " dseq gap(s), " + (enfAxisEstimated ? "axis positions estimated, " : "")
-                            + (enfUnaccountedKnown ? enfUnaccounted.ToString(CultureInfo.InvariantCulture) : "unknown (u32/mode/inconsistent/order/estimated axis)")
-                            + " sample(s) unaccounted (wire estimate). "
-                            + (enfAmbiguousSequence > 0 || enfAmbiguousSaturated ? "Ambiguous dseq packet ordering was rejected. " : "")
-                            + (scopeTailUnverified ? "Scope tail is unverified: tap subscriptions stayed live through STOP, but the required END_OF_SESSION marker was not observed. " : "")
-                            + (stopFailure != null ? "STOP unconfirmed; the board may still run: " + stopFailure + ". " : "")
-                            + (enfAxisWithheldFrames > 0 ? "Axis exhaustion withheld "
-                                + (enfAxisWithheldFrames == long.MaxValue ? "at least " : "")
-                                + enfAxisWithheldFrames.ToString(CultureInfo.InvariantCulture)
-                                + " frame(s); later tail unknown. " : "")
-                            + "Details in the log.";
-                    }));
-                }
-            }
-            else if (stopFailure != null || (taps.Length > 0 && (!deviceStopConfirmed || (tailMarkerRequired && !tailMarkerObserved))))
-            {
-                Dispatcher.BeginInvoke(new Action(delegate
-                {
-                    if (!CanApplyTeardownHint(teardownGeneration)) return;
-                    ConfigHint.Text = !deviceStopConfirmed
-                        ? "Device STOP was not acknowledged; the board may still be running. "
-                            + (stopFailure ?? "No STOP acknowledgement was returned.") + " See the log."
-                        : "STOP was acknowledged, but the Scope tail is unverified: the required END_OF_SESSION marker was not observed. "
-                            + (stopFailure == null ? "See the log." : stopFailure);
-                }));
-            }
-                        // R152: NO Close/Dispose — the device belongs to
-                        // BoardSession. The host attempted device.Stop above;
-                        // on failure the physical state is unconfirmed. The
-                        // session stays open for Digital Output and the FFT
-                        // panel until the app exits.
+                            catch (Exception ex)
+                            {
+                                stopFailure = string.IsNullOrWhiteSpace(ex.Message) ? ex.GetType().Name : ex.Message;
+                                Log.Error("Device STOP unconfirmed; the host session is retired but the board may still run.", ex);
+                            }
+
+                            int enfWireGaps = 0, enfGarbage = 0;
+                            int enfOverflowEvents = 0, enfAmbiguousSequence = 0;
+                            bool enfAmbiguousSaturated = false, enfDseqSaturated = false, enfAxisEstimated = false;
+                            long enfUnaccounted = 0;
+                            long enfAxisWithheldFrames = 0, enfAxisWithheldPoints = 0;
+                            bool enfUnaccountedKnown = false;
+                            Enf.OcsFFT.Transport.EnfDevice enfBoard = device as Enf.OcsFFT.Transport.EnfDevice;
+                            bool hasActiveSources = planarSources != null && planarSources.Length > 0;
+                            if (enfBoard != null)
+                            {
+                                enfWireGaps = enfBoard.DseqGaps;
+                                enfDseqSaturated = enfBoard.DseqGapsSaturated;
+                                enfAxisEstimated = enfBoard.WireAxisEstimated;
+                                enfAxisWithheldFrames = enfBoard.UnpositionableAxisFrames;
+                                enfAxisWithheldPoints = enfBoard.UnpositionableAxisSamples;
+                                enfGarbage = enfBoard.GarbageDatagrams;
+                                enfAmbiguousSequence = enfBoard.AmbiguousSequenceDatagrams;
+                                enfAmbiguousSaturated = enfBoard.AmbiguousSequenceCountSaturated;
+                                enfOverflowEvents = enfBoard.OverflowEvents;
+                                enfUnaccountedKnown = Enf.OcsFFT.Transport.EnfSessionFinalsCheck.TryEstimate(
+                                    enfBoard.LastFinals, enfBoard.SamplesEmitted, enfBoard.WireGapSamples,
+                                    enfBoard.TransferMode, out enfUnaccounted);
+                                if (enfAmbiguousSequence > 0 || enfAmbiguousSaturated || enfDseqSaturated || enfAxisEstimated)
+                                    enfUnaccountedKnown = false;
+                                bool scopeTailUnverified = hasActiveSources
+                                    && (!deviceStopConfirmed || (tailMarkerRequired && !tailMarkerObserved));
+                                Log.Info("ENF board finals — produced "
+                                    + enfBoard.LastFinals.Produced.ToString(CultureInfo.InvariantCulture)
+                                    + ", sent " + enfBoard.LastFinals.Sent.ToString(CultureInfo.InvariantCulture)
+                                    + ", dropped " + enfBoard.LastFinals.Dropped.ToString(CultureInfo.InvariantCulture)
+                                    + " (finals " + (enfBoard.LastFinals.Valid ? "valid u32 low words" : "not reported")
+                                    + "); wire: " + (enfDseqSaturated ? "at least " : "") + enfWireGaps.ToString(CultureInfo.InvariantCulture)
+                                    + " dseq gap(s), " + (enfAxisEstimated ? "axis positions estimated, " : "") + enfGarbage.ToString(CultureInfo.InvariantCulture)
+                                    + " garbage datagram(s), " + enfOverflowEvents.ToString(CultureInfo.InvariantCulture)
+                                    + " overflow event(s), " + (enfAmbiguousSaturated ? "at least " : "")
+                                    + enfAmbiguousSequence.ToString(CultureInfo.InvariantCulture) + " ambiguous dseq packet(s), "
+                                    + (enfUnaccountedKnown ? enfUnaccounted.ToString(CultureInfo.InvariantCulture) : "unknown (u32/mode/inconsistent/order/estimated axis)")
+                                    + " sample(s) unaccounted (wire estimate), "
+                                    + enfBoard.SamplesEmitted.ToString(CultureInfo.InvariantCulture)
+                                    + " sample(s) emitted by transport (not proof of acquisition delivery); callback faults since source/device creation: UDP="
+                                    + FormatCallbackFaultCount(enfBoard.DatagramHandlerFaults)
+                                    + ", data=" + FormatCallbackFaultCount(enfBoard.DataHandlerFaults)
+                                    + ", wire trace=" + FormatCallbackFaultCount(enfBoard.WireHandlerFaults)
+                                    + ", error observers=" + FormatCallbackFaultCount(enfBoard.ErrorHandlerFaults)
+                                    + ", UDP diagnostic observers=" + FormatCallbackFaultCount(enfBoard.DatagramDiagnosticHandlerFaults)
+                                    + ", receive=" + (enfBoard.DatagramReceiveErrors == int.MaxValue ? ">=" : "")
+                                    + enfBoard.DatagramReceiveErrors.ToString(CultureInfo.InvariantCulture)
+                                    + " (not sample-loss counts); START queue: "
+                                    + enfBoard.StartupBufferedDatagrams.ToString(CultureInfo.InvariantCulture)
+                                    + " buffered, " + enfBoard.StartupReplayedDatagrams.ToString(CultureInfo.InvariantCulture)
+                                    + " replayed, " + enfBoard.StartupUnbufferedDatagrams.ToString(CultureInfo.InvariantCulture)
+                                    + " unbuffered datagram(s), peak " + enfBoard.StartupPeakBytes.ToString(CultureInfo.InvariantCulture)
+                                    + " payload bytes");
+                                if (enfAxisWithheldFrames > 0)
+                                    Log.Warn("ENF axis exhaustion withheld "
+                                        + (enfAxisWithheldFrames == long.MaxValue ? "at least " : "")
+                                        + enfAxisWithheldFrames.ToString(CultureInfo.InvariantCulture) + " frame(s), "
+                                        + (enfAxisWithheldPoints == long.MaxValue ? "at least " : "")
+                                        + enfAxisWithheldPoints.ToString(CultureInfo.InvariantCulture)
+                                        + " axis point(s) per channel, not raw ADC conversions; subsequent tail is unknown.");
+                                if (scopeTailUnverified)
+                                    Log.Warn("Scope acquisition tail unverified: planar subscription stayed live through STOP, but STOP was unconfirmed or END_OF_SESSION was not observed.");
+                                if (scopeTailUnverified || enfWireGaps > 0 || enfAxisWithheldFrames > 0 || stopFailure != null || !enfUnaccountedKnown || enfUnaccounted > 0)
+                                {
+                                    Dispatcher.BeginInvoke(new Action(delegate
+                                    {
+                                        if (!CanApplyTeardownHint(teardownGeneration)) return;
+                                        ConfigHint.Text = "ENF wire (run just closed): "
+                                            + (enfDseqSaturated ? "at least " : "") + enfWireGaps.ToString(CultureInfo.InvariantCulture)
+                                            + " dseq gap(s), " + (enfAxisEstimated ? "axis positions estimated, " : "")
+                                            + (enfUnaccountedKnown ? enfUnaccounted.ToString(CultureInfo.InvariantCulture) : "unknown (u32/mode/inconsistent/order/estimated axis)")
+                                            + " sample(s) unaccounted (wire estimate). "
+                                            + (enfAmbiguousSequence > 0 || enfAmbiguousSaturated ? "Ambiguous dseq packet ordering was rejected. " : "")
+                                            + (scopeTailUnverified ? "Scope tail is unverified: END_OF_SESSION marker was not observed. " : "")
+                                            + (stopFailure != null ? "STOP unconfirmed; the board may still run: " + stopFailure + ". " : "")
+                                            + (enfAxisWithheldFrames > 0 ? "Axis exhaustion withheld "
+                                                + (enfAxisWithheldFrames == long.MaxValue ? "at least " : "")
+                                                + enfAxisWithheldFrames.ToString(CultureInfo.InvariantCulture)
+                                                + " frame(s); later tail unknown. " : "")
+                                            + "Details in the log.";
+                                    }));
+                                }
+                            }
+                            else if (stopFailure != null || (hasActiveSources && (!deviceStopConfirmed || (tailMarkerRequired && !tailMarkerObserved))))
+                            {
+                                Dispatcher.BeginInvoke(new Action(delegate
+                                {
+                                    if (!CanApplyTeardownHint(teardownGeneration)) return;
+                                    ConfigHint.Text = !deviceStopConfirmed
+                                        ? "Device STOP was not acknowledged; the board may still be running. "
+                                            + (stopFailure ?? "No STOP acknowledgement was returned.") + " See the log."
+                                        : "STOP was acknowledged, but the Scope tail is unverified: END_OF_SESSION was not observed. "
+                                            + (stopFailure == null ? "See the log." : stopFailure);
+                                }));
+                            }
                         }
                         finally
                         {
-                            // Keep the RAW subscriber alive during the STOP
-                            // roundtrip, then drain/verify its file(s) on this
-                            // background worker. A logging exception must not
-                            // orphan a writer or let the next Run reuse it.
                             if (rawArchive != null)
                             {
                                 try { rawArchive.CloseAndReport(deviceStopConfirmed, tailMarkerObserved); }
@@ -13042,7 +12295,7 @@ namespace Enf.OcsFFT.App.Views
                         catch (Exception ex)
                         {
                             planarDrainStartError = ex;
-                            return false; // a failed wait/dispose is never evidence of exit
+                            return false;
                         }
                     },
                     delegate
@@ -13056,199 +12309,90 @@ namespace Enf.OcsFFT.App.Views
                                     + planarShadow.IngestedFrames.ToString(CultureInfo.InvariantCulture)
                                     + " samples(all channels)=" + planarShadow.IngestedSamplesTotal.ToString(CultureInfo.InvariantCulture)
                                     + " rejected=" + planarShadow.RejectedFrames.ToString(CultureInfo.InvariantCulture)
-                                    + " compatibility-rejected=" + planarShadow.CompatibilityRejectedFrames.ToString(CultureInfo.InvariantCulture)
                                     + " clock-rejected=" + planarShadow.ClockDomainRejectedFrames.ToString(CultureInfo.InvariantCulture)
                                     + " faults=" + planarShadow.FaultCount.ToString(CultureInfo.InvariantCulture)
-                                    + " compat-skipped-batches=" + planarShadow.CompatibilitySkippedFrames.ToString(CultureInfo.InvariantCulture)
-                                    + " compat-skipped-samples/ch=" + planarShadow.CompatibilitySkippedSamples.ToString(CultureInfo.InvariantCulture)
-                                    + " sync-skips=" + _slimSyncSkipEvents.ToString(CultureInfo.InvariantCulture)
-                                    + " sync-skipped-samples/ch=" + _slimSyncSkippedSamples.ToString(CultureInfo.InvariantCulture)
                                     + " missing/ch=" + planarShadow.Store.Gaps.TotalMissingSamples.ToString(CultureInfo.InvariantCulture)
                                     + " index-estimated=" + planarShadow.SampleIndexEstimated.ToString()
                                     + " M6=" + m6Audit.FormatSummary()
-                                    + " STOP=" + deviceStopConfirmed.ToString() + " EOS=" + tailMarkerObserved.ToString()
-                                    + "; this is not a physical losslessness or throughput verdict.");
+                                    + " STOP=" + deviceStopConfirmed.ToString() + " EOS=" + tailMarkerObserved.ToString());
                                 if (m6Audit.Seeded && !m6Audit.IsComplete)
                                     Log.Warn("M6 pyramid completeness FAILED on teardown: " + m6Audit.FormatSummary());
-                                if (_slimSyncSkipEvents > 0 || planarShadow.CompatibilitySkippedFrames > 0)
-                                    Log.Info("M2+M3 skip summary (skip هم‌شمار): compatSkippedBatches="
-                                        + planarShadow.CompatibilitySkippedFrames.ToString(CultureInfo.InvariantCulture)
-                                        + " compatSkippedSamplesPerCh=" + planarShadow.CompatibilitySkippedSamples.ToString(CultureInfo.InvariantCulture)
-                                        + " ringSyncSkipEvents=" + _slimSyncSkipEvents.ToString(CultureInfo.InvariantCulture)
-                                        + " ringSyncSkippedSamplesPerCh=" + _slimSyncSkippedSamples.ToString(CultureInfo.InvariantCulture)
-                                        + ".");
                             }
-                            catch (Exception ex) { Log.Error("Planar shadow accounting unavailable.", ex); }
+                            catch (Exception ex) { Log.Error("Planar accounting unavailable.", ex); }
                         }
                     },
                     delegate
                     {
-                        try { FaultTeardown("planar", "the diagnostic subscriber has not safely detached and drained; its ownership and the run gate remain held"); }
+                        try { FaultTeardown("planar", "the planar subscriber has not safely detached and drained; its ownership and the run gate remain held"); }
                         catch (Exception ex) { Log.Error("Could not surface planar teardown fault; run remains held.", ex); }
                     }),
                 new Enf.OcsFFT.Core.Streams.TeardownChain.Stage("resources",
                     delegate { return true; },
                     delegate
                     {
-                        // The pump stage observed a real worker exit. Only
-                        // now retire its stages, then the taps; neither a
-                        // drain, trigger nor timed-out pump owns them here.
                         string streamAccount;
-                        try { streamAccount = SummarizeStreamAccounting(stages, taps); }
+                        try { streamAccount = SummarizePlanarAccounting(planarShadow, planarSources); }
                         catch (Exception ex)
                         {
-                            Log.Error("Device stream accounting is unavailable.", ex);
-                            streamAccount = "Device stream accounting is unavailable; see the log. The acquisition tail remains unverified.";
+                            Log.Error("Planar stream accounting is unavailable.", ex);
+                            streamAccount = "Planar stream accounting is unavailable; see the log.";
                         }
                         if (streamAccount.Length > 0)
                         {
-                            Log.Warn(streamAccount);
+                            Log.Info(streamAccount);
                             try
                             {
                                 Dispatcher.BeginInvoke(new Action(delegate
                                 {
                                     if (!CanApplyTeardownHint(teardownGeneration)) return;
-                                    // Preserve an existing stop/fault reason;
-                                    // the delayed account supplements it.
                                     ConfigHint.Text = CombineStopAccountingHint(ConfigHint.Text, streamAccount);
                                 }));
                             }
                             catch (Exception ex) { Log.Error("Could not post the stream accounting hint.", ex); }
                         }
-                         DisposePumpBundle(pump, stages);
-                         // R283: the device stage completed STOP and its
-                         // END_OF_SESSION wait before this resources stage runs.
-                         // No DataAvailable callback can race this detach.
-                         foreach (DeviceStreamSource tap in taps)
-                         {
-                             if (tap != null) tap.SetRecordSink(null);
-                         }
-                         long recordOfferedSamples = 0, recordSinkFaults = 0;
-                         long recordUnindexedSamples = 0, tapPreAttachOverflowDropped = 0;
-                         long tapOverflowDropped = 0, tapBufferedUndrained = 0;
-                         long tapGapSamples = 0, tapInvalidIndexSamples = 0;
-                         long tapDuplicatesSkipped = 0, estimatedIndexFrames = 0;
-                         bool displayCountersSaturated = false, recordAccountingSaturated = false;
-                         bool planarIngressIncomplete = false;
-                         foreach (DeviceStreamSource tap in taps)
-                         {
-                             recordOfferedSamples = AddIndexAccounting(recordOfferedSamples,
-                                 tap.RecordOfferedSamples, ref recordAccountingSaturated);
-                             recordSinkFaults = AddIndexAccounting(recordSinkFaults,
-                                 tap.RecordSinkFaults, ref recordAccountingSaturated);
-                             recordUnindexedSamples = AddIndexAccounting(recordUnindexedSamples,
-                                 tap.RecordUnindexedSamples, ref recordAccountingSaturated);
-                             tapPreAttachOverflowDropped = AddIndexAccounting(tapPreAttachOverflowDropped,
-                                 tap.RecordPreAttachOverflowDropped, ref recordAccountingSaturated);
-                             recordAccountingSaturated |= tap.RecordAccountingSaturated;
-                             planarIngressIncomplete |= tap.PlanarIngressIncomplete;
-
-                             tapOverflowDropped = AddIndexAccounting(tapOverflowDropped,
-                                 tap.OverflowDroppedSamples, ref displayCountersSaturated);
-                             tapBufferedUndrained = AddIndexAccounting(tapBufferedUndrained,
-                                 tap.BufferedCount, ref displayCountersSaturated);
-                             tapGapSamples = AddIndexAccounting(tapGapSamples,
-                                 tap.GapSamples, ref displayCountersSaturated);
-                             tapInvalidIndexSamples = AddIndexAccounting(tapInvalidIndexSamples,
-                                 tap.InvalidIndexSamples, ref displayCountersSaturated);
-                             tapDuplicatesSkipped = AddIndexAccounting(tapDuplicatesSkipped,
-                                 tap.DuplicatesSkipped, ref displayCountersSaturated);
-                             estimatedIndexFrames = AddIndexAccounting(estimatedIndexFrames,
-                                 tap.EstimatedIndexFrames, ref displayCountersSaturated);
-                             displayCountersSaturated |= tap.GapSamplesSaturated
-                                 || tap.InvalidIndexCountersSaturated
-                                 || tap.EstimatedIndexFramesSaturated;
-                         }
-                         if (displayCountersSaturated)
-                             Log.Warn("Scope display-side accounting saturated; display counters are lower bounds.");
-                         if (planarIngressIncomplete)
-                         {
-                             const string warning = "Planar-backed run INCOMPLETE: rejected or uncertain samples or a callback fault; the final tail and recordings may be missing data.";
-                             Log.Warn(warning);
-                             try
-                             {
-                                 Dispatcher.BeginInvoke(new Action(delegate
-                                 {
-                                     if (CanApplyTeardownHint(teardownGeneration) && ConfigHint != null)
-                                         ConfigHint.Text = CombineStopAccountingHint(ConfigHint.Text, warning);
-                                 }));
-                             }
-                             catch (Exception ex) { Log.Error("Could not post planar ingress accounting hint.", ex); }
-                         }
-                         // Display-ring overflow/backlog remains visible in the
-                         // log but no longer invalidates the deep record: ingress
-                         // capture received the indexed frames before ring overflow.
-                         // One store-wide equality number for the whole path: the
-                         // planar GapLedger's retained missing-samples total. Informational
-                         // only - the recorder's own holes are the file's truth and already
-                         // gate the verdict. Consumers see honest breaks for missing G ranges.
-                         long pathGapSamples = -1L;
-                         try { if (planarShadow != null) pathGapSamples = planarShadow.Store.Gaps.TotalMissingSamples; }
-                         catch (Exception gapEx) { Log.Warn("Planar GapLedger total unavailable: " + gapEx.GetType().Name + ": " + gapEx.Message); }
-                         if (pathGapSamples > 0)
-                         {
-                             Log.Warn("Path gap samples (store-wide GapLedger): " + pathGapSamples.ToString(CultureInfo.InvariantCulture)
-                                 + " - consumers see honest breaks; the deep record carries them as holes.");
-                             try
-                             {
-                                 Dispatcher.BeginInvoke(new Action(delegate
-                                 {
-                                     if (CanApplyTeardownHint(teardownGeneration) && ConfigHint != null)
-                                         ConfigHint.Text = CombineStopAccountingHint(ConfigHint.Text,
-                                             "Path gaps: " + pathGapSamples.ToString(CultureInfo.InvariantCulture) + " samples; see log.");
-                                 }));
-                             }
-                             catch (Exception uiGapEx) { Log.Error("Could not post the path-gap hint.", uiGapEx); }
-                         }
-                         CloseRunRecorder(recorder, recordOfferedSamples, recordSinkFaults,
-                             recordUnindexedSamples, tapPreAttachOverflowDropped,
-                             tapOverflowDropped, tapBufferedUndrained, tapGapSamples,
-                             tapInvalidIndexSamples, tapDuplicatesSkipped,
-                             estimatedIndexFrames, recordAccountingSaturated, planarIngressIncomplete,
-                             deviceStopConfirmed, tailMarkerRequired, tailMarkerObserved, recordStartIncomplete,
-                             teardownGeneration, pathGapSamples);
-                         // The planar session retired in the stage above, so
-                         // the planar raw recorder (opt-in) can be closed now.
-                         CloseRunPlanarRecorder(planarRecorder, planarShadow,
-                             deviceStopConfirmed, tailMarkerRequired, tailMarkerObserved,
-                             teardownGeneration, pathGapSamples);
-
-                        foreach (DeviceStreamSource tap in taps)
+                        if (planarShadow != null && (planarShadow.RejectedFrames != 0 || planarShadow.FaultCount != 0 || planarShadow.Store.IsFaulted))
                         {
-                            tap.Dispose();
+                            const string warning = "Planar run INCOMPLETE: rejected or faulted frames during acquisition; the final tail and recordings may be missing data.";
+                            Log.Warn(warning);
+                            try
+                            {
+                                Dispatcher.BeginInvoke(new Action(delegate
+                                {
+                                    if (CanApplyTeardownHint(teardownGeneration) && ConfigHint != null)
+                                        ConfigHint.Text = CombineStopAccountingHint(ConfigHint.Text, warning);
+                                }));
+                            }
+                            catch (Exception ex) { Log.Error("Could not post planar ingress accounting hint.", ex); }
                         }
-                        // R742c: RETIRE the capture leg HERE, after the taps are
-                        // disposed and not before.
-                        //
-                        // The first version only detached inside
-                        // AttachLosslessToSources, which a Stop never calls: the
-                        // disk leg was never flushed, the header count stayed at
-                        // -1, and the store's budget stayed reachable forever
-                        // (one leaked budget per run). Worse, the recording a
-                        // user had just made became unreachable at Stop -- so
-                        // "save what I captured" worked only WHILE running.
-                        //
-                        // Placing the retire before the teardown chain would
-                        // have been the opposite bug: frames arriving between
-                        // that point and tap.Dispose would have been silently
-                        // UNRECORDED, which is precisely the failure this whole
-                        // round exists to prevent. Dispose is the last moment a
-                        // frame can arrive, so it is the first moment recording
-                        // may stop.
+                        long pathGapSamples = -1L;
+                        try { if (planarShadow != null) pathGapSamples = planarShadow.Store.Gaps.TotalMissingSamples; }
+                        catch (Exception gapEx) { Log.Warn("Planar GapLedger total unavailable: " + gapEx.GetType().Name + ": " + gapEx.Message); }
+                        if (pathGapSamples > 0)
+                        {
+                            Log.Warn("Path gap samples (store-wide GapLedger): " + pathGapSamples.ToString(CultureInfo.InvariantCulture)
+                                + " - consumers see honest breaks; the deep record carries them as holes.");
+                            try
+                            {
+                                Dispatcher.BeginInvoke(new Action(delegate
+                                {
+                                    if (CanApplyTeardownHint(teardownGeneration) && ConfigHint != null)
+                                        ConfigHint.Text = CombineStopAccountingHint(ConfigHint.Text,
+                                            "Path gaps: " + pathGapSamples.ToString(CultureInfo.InvariantCulture) + " samples; see log.");
+                                }));
+                            }
+                            catch (Exception uiGapEx) { Log.Error("Could not post the path-gap hint.", uiGapEx); }
+                        }
+                        CloseRunPlanarRecorder(planarRecorder, planarShadow,
+                            deviceStopConfirmed, tailMarkerRequired, tailMarkerObserved,
+                            teardownGeneration, pathGapSamples);
                         RetireLosslessLeg();
                     },
-                    delegate { FaultTeardown("resources", "the pump bundle disposal faulted"); })
+                    delegate { FaultTeardown("resources", "the planar resource disposal faulted"); })
             );
             _teardownChain = chain;
-            chain.RequestStop();   // the machine's opening transition — the UI asked; this walk owns every wait
+            chain.RequestStop();
             while (!chain.Advance())
             {
-                // GPT-F06: THE PARK — the faulted stage's own borrower,
-                // when it REALLY exits, resumes the walk. This wait is
-                // unbounded ON THIS BACKGROUND THREAD (the App's exit
-                // drain bounds it at 5 s and names it — R8-2); the UI
-                // never pays it, and a timeout is never treated as "the
-                // worker is dead".
                 string parked = chain.FaultStage;
                 if (parked == "drain" && drainExit != null)
                 {
@@ -13257,13 +12401,6 @@ namespace Enf.OcsFFT.App.Views
                 else if (parked == "trigger" && triggerTask != null)
                 {
                     WaitNoThrow(triggerTask, -1);
-                }
-                else if (parked == "pump" && pump != null)
-                {
-                    // This is the background teardown thread, never the UI.
-                    // A timeout is not an exit; retain stages/taps until the
-                    // captured worker has actually finished.
-                    if (!TryRetirePump(pump, Timeout.Infinite)) Thread.Sleep(250);
                 }
                 else if (parked == "previous" && previous != null)
                 {
@@ -13274,17 +12411,16 @@ namespace Enf.OcsFFT.App.Views
                     if (planarDrain != null) WaitNoThrow(planarDrain, -1);
                     if (planarDrainStartError != null || planarDrain == null || planarDrain.IsFaulted || planarDrain.IsCanceled)
                     {
-                        Exception detachError = planarDrainStartError
-                            ?? (planarDrain == null ? null : planarDrain.Exception);
-                        Log.Error("Planar diagnostic detach failed; keeping the run gate held until application restart.", detachError);
-                        // A failed detachment is not a proven callback exit.
-                        // Do not release resources or allow the next board run.
+                        Exception detachError = planarDrainStartError;
+                        if (detachError == null && planarDrain != null)
+                            detachError = planarDrain.Exception;
+                        Log.Error("Planar detach failed; keeping the run gate held until application restart.", detachError);
                         new TaskCompletionSource<bool>().Task.Wait();
                     }
                 }
                 else
                 {
-                    break;   // an unknown park — never spin
+                    break;
                 }
             }
         }
@@ -13643,19 +12779,16 @@ namespace Enf.OcsFFT.App.Views
             {
                 _acqRateHz = _drainStatsPublished.AcqRateHz;
             }
-            _streamTimer.Stop();
-            if (_singleArmTimer != null) _singleArmTimer.Stop();   // R282m: the watchdog dies with the run
-            // R654 (F5): a Stop releases the hold. A frozen display over a
-            // stopped instrument is two freezes with one button to undo
-            // them — the operator presses Run and nothing appears.
+            _streamTimerRunning = false;
+            _singleArmDeadlineMs = 0L;   // R282m: the watchdog dies with the run
             if (_displayHold)
             {
                 _displayHold = false;
                 SetDisplaySelectorsHeld(false);
                 if (HoldButton != null) HoldButton.Content = "Hold";
             }
-            if (_autoTimer != null) _autoTimer.Stop();   // R236: AUTO's watchdog dies with the run
-            if (_triggerStatusTimer != null) _triggerStatusTimer.Stop();
+            _autoTimerActive = false;   // R236: AUTO's watchdog dies with the run
+            _triggerStatusActive = false;
             lock (_reusableTrigGate)
             {
                 _reusableArmRev = -1;
@@ -13737,9 +12870,6 @@ namespace Enf.OcsFFT.App.Views
                     + "RMS beside a frozen Vpp (BUG-015's face). Expected only if the "
                     + "run could not name its sample rate.");
             }
-            if (string.Equals(Environment.GetEnvironmentVariable("OCSFFT_DRAIN_PROFILE"), "1", StringComparison.Ordinal))
-                Log.Info("Measurement window: requested_samples=" + windowSamples.ToString(CultureInfo.InvariantCulture)
-                    + " effective_samples=" + Math.Min(Math.Max(windowSamples, 0), Enf.OcsFFT.Core.Signals.RunningMeasurements.RecWindowCap).ToString(CultureInfo.InvariantCulture));
             for (int ch = 0; ch < _measurements.Length; ch++)
             {
                 _measurements[ch].SetRecordWindow(windowSamples);
@@ -13775,7 +12905,7 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         private bool ShouldPausePlanarCompatibilityBridgeUi()
         {
-            if (!_runDrainSlim || !_runPlanarLive || _triggerMode
+            if (!_runPlanarLive || _triggerMode
                 || _runPlanarShadow == null || _runDevice == null
                 || !_runFastMetrics || _decimFactor != 1
                 || _acquireMode != AcquireMode.Sample || _sincFactor > 1
@@ -13785,15 +12915,15 @@ namespace Enf.OcsFFT.App.Views
                 || _planarDirectBuilder == null || _planarDirectLines == null
                 || _runXferFamily != Enf.OcsFFT.Core.Signals.WireFamily.Raw
                 || ScopeTapHub.RequiresCompatibilityFeed || _mathFormula != null
-                || _runDeepRecorder != null || _singleRollingPending
+                || _singleRollingPending
                 || AnyScopeLogWaveActive())
                 return false;
             var session = _runPlanarShadow;
-            if (session.RejectedFrames != 0 || session.CompatibilityRejectedFrames != 0
-                || session.FaultCount != 0)
+            if (session.RejectedFrames != 0 || session.FaultCount != 0)
                 return false;
             if (DisplayMode == 0 && _planarDirectBlockReason != null
                 && !string.Equals(_planarDirectBlockReason, PlanarDirectWarmingReason, StringComparison.Ordinal)
+                && _planarDirectConsecutiveBlockTicks >= 8
                 && !_planarDirectActive)
                 return false;
             var lines = _planarDirectLines;
@@ -13817,7 +12947,7 @@ namespace Enf.OcsFFT.App.Views
 
         private bool IsPlanarFftEligibleNow()
         {
-            if (_planarFftOptedOut || _triggerMode || _runPlanarShadow == null || _runPlanarFftTap == null)
+            if (_triggerMode || _runPlanarShadow == null || _runPlanarFftTap == null)
                 return false;
             if (!_runPlanarLive || _acquireMode != AcquireMode.Sample || _decimFactor != 1)
                 return false;
@@ -13831,7 +12961,7 @@ namespace Enf.OcsFFT.App.Views
 
         private bool IsPlanarStftEligibleNow()
         {
-            if (_planarStftOptedOut || _triggerMode || _runPlanarShadow == null || _runPlanarStftTap == null)
+            if (_triggerMode || _runPlanarShadow == null || _runPlanarStftTap == null)
                 return false;
             if (!_runPlanarLive || _acquireMode != AcquireMode.Sample || _decimFactor != 1)
                 return false;
@@ -13849,24 +12979,9 @@ namespace Enf.OcsFFT.App.Views
             long runId = ScopeTapHub.Current.RunId;
             ScopeTapHub.SetPlanarFftEligible(runId, IsPlanarFftEligibleNow());
             ScopeTapHub.SetPlanarStftEligible(runId, IsPlanarStftEligibleNow());
-            if (!_runDrainSlim) return;
             var session = _runPlanarShadow;
-            if (session == null) return;
-            bool pause = ShouldPausePlanarCompatibilityBridgeUi();
-            if (pause)
-            {
-                Volatile.Write(ref _compatPumpResumeRequested, false);
-                session.SetCompatibilityBridgePaused(true);
-            }
-            else if (_runPump == null && _running && !_triggerMode && _runDeviceTaps.Count > 0 && _drainWorker != null)
-            {
-                // Keep M2 paused briefly until the drain worker attaches the lazy StreamPump.
-                Volatile.Write(ref _compatPumpResumeRequested, true);
-            }
-            else
-            {
-                session.SetCompatibilityBridgePaused(false);
-            }
+            if (session == null || _triggerMode) return;
+            session.SetCompatibilityBridgePaused(ShouldPausePlanarCompatibilityBridgeUi());
         }
 
         private void SeedScopeTapFromPlanarTailOnStop(
@@ -13899,71 +13014,13 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
-        private void TryApplySynchronizedSlimSkip(double tickRateHz)
-        {
-            if (!_runDrainSlim || _drainRoundChannels.Count < 2) return;
-            int count = 0;
-            for (int i = 0; i < _drainRoundChannels.Count && count < _slimSkipCursors.Length; i++)
-            {
-                int ch = _drainRoundChannels[i];
-                if (ch < 0 || ch >= _drainRoundLockstep.Length || !_drainRoundLockstep[ch]) continue;
-                if (_sources == null || ch >= _sources.Length) continue;
-                var stage = _sources[ch] as PumpedSampleSource;
-                if (stage != null)
-                {
-                    _slimSkipCursors[count] = stage.EmitWireIndex;
-                    _slimSkipBuffered[count] = stage.BufferedCount;
-                    count++;
-                    continue;
-                }
-                var tap = _sources[ch] as DeviceStreamSource;
-                if (tap != null)
-                {
-                    _slimSkipCursors[count] = tap.EmitWireIndex;
-                    _slimSkipBuffered[count] = tap.BufferedCount;
-                    count++;
-                }
-            }
-            if (count < 2) return;
-            double rate = tickRateHz > 0 ? tickRateHz : 1.0;
-            long maxBacklog = Math.Max((long)StreamDrain.MaxPointsPerTick * 2L,
-                (long)(Math.Max(0.5, _rollingWindowSeconds) * rate));
-            long retainMargin = Math.Min(maxBacklog / 2L, Math.Max((long)_drainRoundSliceLen * 2L,
-                (long)(0.25 * rate)));
-            var decision = StreamDrain.EvaluateSynchronizedSkip(
-                _slimSkipCursors, _slimSkipBuffered, count, maxBacklog, retainMargin);
-            if (!decision.ShouldSkip || decision.SkippedSamples <= 0) return;
-
-            for (int i = 0; i < _drainRoundChannels.Count; i++)
-            {
-                int ch = _drainRoundChannels[i];
-                if (ch < 0 || ch >= _drainRoundLockstep.Length || !_drainRoundLockstep[ch]) continue;
-                if (_sources == null || ch >= _sources.Length) continue;
-                var stage = _sources[ch] as PumpedSampleSource;
-                if (stage != null) { stage.SkipBeforeWireIndex(decision.TargetWireIndex); continue; }
-                var tap = _sources[ch] as DeviceStreamSource;
-                if (tap != null) tap.SkipBeforeWireIndex(decision.TargetWireIndex);
-            }
-            _slimSyncSkipEvents++;
-            _slimSyncSkippedSamples += decision.SkippedSamples;
-            if (MonoClock.DueSince(_slimSyncSkipLogTicks, 1000))
-            {
-                _slimSyncSkipLogTicks = MonoClock.Ticks;
-                Log.Info("M3 channel-aligned skip (skip هم‌شمار): targetWire="
-                    + decision.TargetWireIndex.ToString(CultureInfo.InvariantCulture)
-                    + " skippedPerCh=" + decision.SkippedSamples.ToString(CultureInfo.InvariantCulture)
-                    + " channels=" + count.ToString(CultureInfo.InvariantCulture)
-                    + " totalEvents=" + _slimSyncSkipEvents.ToString(CultureInfo.InvariantCulture));
-            }
-        }
-
         private void SnapshotPlanarTailToDeepBufferOnStop(Enf.OcsFFT.Core.Acquisition.PlanarLiveSession planar)
         {
             if (planar == null || _deepBuffer == null || _chanCfg == null || _deepBufferCap <= 0) return;
             long compatSkippedFrames, compatSkippedSamples, compatGapStart, compatGapEnd;
             planar.GetCompatibilitySkipStats(
                 out compatSkippedFrames, out compatSkippedSamples, out compatGapStart, out compatGapEnd);
-            if (compatSkippedSamples <= 0 && _slimSyncSkippedSamples <= 0) return;
+            if (compatSkippedSamples <= 0 && compatSkippedFrames <= 0) return;
             try
             {
                 var snap = planar.Store.CaptureSnapshot();
@@ -14142,6 +13199,7 @@ namespace Enf.OcsFFT.App.Views
                     _secDoneUiTickMaxMs = _uiTickMaxMs;   // R282at-B5: utk=
                     _secDoneUiTickFires = _uiTickFires;   // R282at-B6: tf=
                     _secDonePinPathMaxMs = _pinPathMaxMs;   // R282at-B5: pmax=
+                    _secDoneCompLagMaxMs = _compLagMaxMs;
                     _secDoneSeriesStalenessMs = _seriesStalenessMaxMs;   // R282at-B5: srs=
                     _secDoneAxisSeriesGapMs = _axisSeriesGapMaxMs;   // R56: xsa= — the direct series-vs-axis gap
                     _secDoneAxisSeriesGapSamples = _axisSeriesGapSamples;
@@ -14152,6 +13210,7 @@ namespace Enf.OcsFFT.App.Views
                     _uiTickMaxMs = 0;
                     _uiTickFires = 0;   // R282at-B6: tf= rotates with the second
                     _pinPathMaxMs = 0;
+                    _compLagMaxMs = 0;
                     _seriesStalenessMaxMs = 0;
                     _axisSeriesGapMaxMs = 0;   // R56: the second's gap + knob path rotate clean
                     _axisSeriesGapSamples = 0;
@@ -14399,10 +13458,9 @@ namespace Enf.OcsFFT.App.Views
                 _drainLeadHoldTicks = new int[_sources.Length];
             }
 
-            // Option A+B: ensure M2 compatibility wakes ONLY after lazy StreamPump wraps
-            // _sources[ch], BEFORE this tick pulls or registers any stage/tap channels.
-            var slimPlanarPre = _runPlanarShadow;
-            if (_runDrainSlim && slimPlanarPre != null)
+            var planarSession = _runPlanarShadow;
+            bool planarCompatPaused = planarSession != null && planarSession.CompatibilityBridgePaused;
+            if (planarSession != null)
             {
                 bool workerModeCompatiblePre = tickInR66 == null
                     || (tickInR66.DecimFactor == 1 && tickInR66.AcquireMode == AcquireMode.Sample);
@@ -14411,19 +13469,19 @@ namespace Enf.OcsFFT.App.Views
                     ScopeTapHub.SetPlanarFftEligible(ScopeTapHub.Current.RunId, false);
                     ScopeTapHub.SetPlanarStftEligible(ScopeTapHub.Current.RunId, false);
                 }
-                bool workerMustResumePre = Volatile.Read(ref _compatPumpResumeRequested)
-                    || ScopeTapHub.RequiresCompatibilityFeed || _mathFormula != null
+                bool workerMustResumePre = ScopeTapHub.RequiresCompatibilityFeed || _mathFormula != null
                     || _singleRollingPending || _displayHold
                     || (tickInR66 != null && (!tickInR66.FastMetrics || !workerModeCompatiblePre
                         || tickInR66.SincFactor > 1
                         || (tickInR66.DisplayMode != 0 && tickInR66.DisplayMode != 1)));
                 if (workerMustResumePre)
                 {
-                    Volatile.Write(ref _compatPumpResumeRequested, false);
-                    if (_runPump == null && _runDeviceTaps.Count > 0)
-                        TryAttachRollingPumpLazyForWorker(myGen);
-                    if (myGen == Volatile.Read(ref _drainGeneration))
-                        slimPlanarPre.SetCompatibilityBridgePaused(false);
+                    planarSession.SetCompatibilityBridgePaused(false);
+                    planarCompatPaused = false;
+                }
+                else if (planarCompatPaused)
+                {
+                    Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource.SyncAllToTail(_runPlanarSourcesFrozen);
                 }
             }
 
@@ -14432,6 +13490,8 @@ namespace Enf.OcsFFT.App.Views
                 if (myGen != Volatile.Read(ref _drainGeneration)) return;   // R282at part B: the generation gates every pull/publish — a stale chunk is dropped, not fed
                 ISampleSource source = _sources[ch];
                 if (source == null) continue;
+                if (planarCompatPaused && source is Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource)
+                    continue;
 
                 // E-3 (R8-1): the cfg rate rides the frozen snapshot (the
                 // raw field stays as the pre-publish belt only).
@@ -14525,8 +13585,7 @@ namespace Enf.OcsFFT.App.Views
                     // law (see LockstepMinPulled). Synthetic sources are
                     // independent and exempt.
                     _drainRoundLockstep[ch] =
-                        bufferedSource is PumpedSampleSource
-                        || bufferedSource is DeviceStreamSource;
+                        bufferedSource is Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource;
                     // R251p: registration — the had-data flag feeds the
                     // stuck counter (a channel whose ring held a
                     // complete slice MUST advance this tick; the
@@ -14564,12 +13623,6 @@ namespace Enf.OcsFFT.App.Views
                     // (one Vpp per tick — across all of the tick's slices).
                     RecordAcquisitionVpp(ch, _tickMeas[ch]);
                 }
-            }
-
-            var slimPlanar = _runPlanarShadow;
-            if (_runDrainSlim && slimPlanar != null)
-            {
-                TryApplySynchronizedSlimSkip(tickRateR66);
             }
 
             // R251p (the fair share — phase 2): the ROUND-ROBIN drain, in
@@ -15383,7 +14436,7 @@ namespace Enf.OcsFFT.App.Views
 
         private bool IsFastMetricsReadoutActive()
         {
-            return !_fastMetricsOptedOut && _fastMetricsFeed != null
+            return _fastMetricsFeed != null
                 && !_triggerMode && _decimFactor == 1 && _acquireMode == AcquireMode.Sample;
         }
 
@@ -15472,49 +14525,22 @@ namespace Enf.OcsFFT.App.Views
             return sb.ToString();
         }
 
-        /// <summary>A failed pump wait is unknown, never a verified exit.</summary>
-        private static bool TryRetirePump(StreamPump pump, int millisecondsTimeout)
-        {
-            if (pump == null) return true;
-            try { return pump.StopAndWait(millisecondsTimeout); }
-            catch (Exception ex)
-            {
-                Log.Error("Stream pump exit could not be verified.", ex);
-                return false;
-            }
-        }
-
-        /// <summary>Retire the bundle only after the pump's real exit was observed.</summary>
-        private static void DisposePumpBundle(StreamPump pump, PumpedSampleSource[] stages)
-        {
-            if (pump != null) pump.Dispose();
-            if (stages != null)
-            {
-                foreach (PumpedSampleSource stage in stages) stage.Dispose();
-            }
-        }
-
         /// <summary>Freeze inputs and publish before spawning the drain;
         /// retirement waits off the UI thread in TeardownDevice.</summary>
         private void SpawnDrainWorker()
         {
-            Thread retiree = _drainWorker;   // null on the normal path (TeardownDevice joined + nulled it)
+            Thread retiree = _drainWorker;
             int gen = System.Threading.Interlocked.Increment(ref _drainGeneration);
-            // GPT-F06: this worker's OWN exit announce — created BEFORE the
-            // thread starts and passed IN (a retiree's finally must never
-            // complete a successor's signal).
             var exitAnnounce = new TaskCompletionSource<bool>();
             var tapContext = new DrainTapContext(_tapProducer);
-            if (_runPlanarLive && string.Equals(Environment.GetEnvironmentVariable("OCSFFT_DRAIN_PROFILE"), "1", StringComparison.Ordinal))
+            if (_perfTelemetryEnabled)
                 tapContext.Profile = new Enf.OcsFFT.Core.Signals.DrainStageProfiler(ChannelCatalog.AnalogInputCount);
-            if (_runFastMetrics && _acquireMode == AcquireMode.Sample)
-                Log.Info("M4 FastMetrics active (default ON; OCSFFT_FAST_METRICS=0 kill-switch) — per-sample drain meters bypassed; panels recompute from pyramid (10 Hz, PlanarFastMetricsFeed).");
             var t = new Thread(delegate() { DrainWorkerLoop(gen, retiree, exitAnnounce, tapContext); });
-            t.IsBackground = true;   // a closed window never hangs the process on the drain
+            t.IsBackground = true;
             t.Name = "OcsFFT rolling drain";
-            t.Priority = System.Threading.ThreadPriority.AboveNormal;   // the pull outranks the render under load — the whole point of the worker
+            t.Priority = System.Threading.ThreadPriority.AboveNormal;
             _drainWorker = t;
-            _drainExitAnnounce = exitAnnounce;   // armed before Start: the teardown freezes whatever is current
+            _drainExitAnnounce = exitAnnounce;
             t.Start();
         }
 
@@ -15570,10 +14596,8 @@ namespace Enf.OcsFFT.App.Views
         // or dropped to manufacture synchronization.
         private long LockstepWireIndex(int ch)
         {
-            var staged = _sources[ch] as PumpedSampleSource;
-            if (staged != null) return staged.EmitWireIndex;
-            var direct = _sources[ch] as DeviceStreamSource;
-            return direct != null ? direct.EmitWireIndex : _chanPulledTotal[ch];
+            var planar = _sources[ch] as Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource;
+            return planar != null ? planar.EmitWireIndex : _chanPulledTotal[ch];
         }
 
         private long LockstepMinWireIndex()
@@ -15670,60 +14694,21 @@ namespace Enf.OcsFFT.App.Views
             // pre-gap chunk landed G late and the hole vanished on screen.
             holeCapped = false;
             wireStart = 0;
-            DeviceStreamSource dss = source as DeviceStreamSource;
-            if (dss != null)
-            {
-                int got = dss.GenerateIntoSegments(slice, sliceLen, out wireStart);
-                holeCapped = got > 0 && got < sliceLen && dss.BufferedCount > 0;
-                return got;
-            }
-            PumpedSampleSource pss = source as PumpedSampleSource;
+            var pss = source as Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource;
             if (pss != null)
             {
-                int got = pss.GenerateIntoSegments(slice, sliceLen, out wireStart);
-                holeCapped = got > 0 && got < sliceLen && pss.BufferedCount > 0;
+                bool segHoleCapped;
+                int got = pss.GenerateIntoSegments(slice, sliceLen, out wireStart, out segHoleCapped);
+                holeCapped = segHoleCapped || (got > 0 && got < sliceLen && pss.BufferedCount > 0);
                 return got;
             }
-            // the plain buffered family (the demo sources — no
-            // ledger to consult): the R251c law, straight through
             return source.GenerateInto(slice, sliceLen);
         }
 
-        /// <summary>R282aa/R282ac (the wire-clock law): the chunk's first
-        /// sample's TRUE device index, from the source's OWN SEGMENT
-        /// LEDGER — the device numbers its own samples (the wire's
-        /// FirstSampleIndex), so the index is drop-immune and identical
-        /// across channels that the board streams in lockstep. The chunk
-        /// is the newest handed-out, so its start is the ledger's emit
-        /// position minus its length; the drain's segment pulls guarantee
-        /// the chunk itself never spans a hole (R282ac — the counter-sum
-        /// rebuild was the SEWN grid: every wire gap below the staging
-        /// moved the whole post-gap stream back by the gap, and the
-        /// mirror sewed the hole shut). Anything else falls back to the
-        /// received-count grid (the demo sources are lossless; their
-        /// received count IS the device clock).</summary>
         private bool TryGetWireStart(int ch, int chunkLen, out long wireStart)
         {
             wireStart = 0;
-            // R282ac (the segment ledger): the chunk's first sample's TRUE
-            // device index, read from the source's own ledger AFTER the
-            // chunk was handed out (EmitWireIndex has advanced past it, so
-            // the subtraction is exact — and the chunk itself can never
-            // span a hole: the drain pulls segments). The counter sums
-            // below were the SEWN grid — the tap's gaps and overflows died
-            // under the staging, a lost datagram landed the post-gap chunk
-            // contiguously behind the pre-gap tail, and the mirror fed a
-            // sewn stream: the phase jump he watched on the 10 kHz channel
-            // («مثل این مونه که سیگنال قطع و وصل بشه»), invisible to every
-            // counter. The ledger names the hole; the mirror opens an
-            // epoch on it; the render shows it as an honest absent pair.
-            DeviceStreamSource dss = _sources[ch] as DeviceStreamSource;
-            if (dss != null)
-            {
-                wireStart = dss.EmitWireIndex - chunkLen;
-                return true;
-            }
-            PumpedSampleSource pss = _sources[ch] as PumpedSampleSource;
+            var pss = _sources[ch] as Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource;
             if (pss != null)
             {
                 wireStart = pss.EmitWireIndex - chunkLen;
@@ -16242,13 +15227,8 @@ namespace Enf.OcsFFT.App.Views
                 bool onGlass = ScopeChart.StreamLineVisible(ch);
                 bool vis = onGlass;
                 long tap = -1;
-                var dss = _sources[ch] as DeviceStreamSource;
-                if (dss != null) tap = dss.EmitWireIndex;
-                else
-                {
-                    var pss = _sources[ch] as PumpedSampleSource;
-                    if (pss != null) tap = pss.EmitWireIndex;
-                }
+                var planar = _sources[ch] as Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource;
+                if (planar != null) tap = planar.EmitWireIndex;
                 if (tap >= 0 && onGlass)
                 {
                     tapCount++;
@@ -16835,16 +15815,308 @@ namespace Enf.OcsFFT.App.Views
         /// per 5 s is logged and the latest reason is kept for the window suffix
         /// (all allocation-free interned literals). Rendering is unaffected.
         /// </summary>
-        private bool NotePlanarDirectBlock(string reason)
+        private bool NotePlanarDirectBlock(string reason, string detail = null)
         {
             _planarDirectBlockReason = reason;
+            bool warming = string.Equals(reason, PlanarDirectWarmingReason, StringComparison.Ordinal);
+            if (warming)
+            {
+                _planarDirectConsecutiveBlockTicks = 0;
+            }
+            else
+            {
+                if (_planarDirectConsecutiveBlockTicks < 1000)
+                    _planarDirectConsecutiveBlockTicks++;
+                if (_planarDirectActive || !string.Equals(reason, _planarLastDeclineReason, StringComparison.Ordinal))
+                {
+                    _planarDirectDeclineCount++;
+                    _planarLastDeclineReason = reason;
+                }
+            }
             long now = System.Diagnostics.Stopwatch.GetTimestamp();
-            if (now - _planarDirectBlockLogTicks >= 5L * System.Diagnostics.Stopwatch.Frequency)
+            if (!warming && now - _planarDirectBlockLogTicks >= 5L * System.Diagnostics.Stopwatch.Frequency)
             {
                 _planarDirectBlockLogTicks = now;
-                Log.Warn("Direct planar chart declined: " + reason);
+                Log.Warn("Direct planar chart declined: " + reason + (string.IsNullOrEmpty(detail) ? "" : " [" + detail + "]"));
             }
             return false;
+        }
+
+        private void RefreshPlanarDirectDisplayParamsInPlace()
+        {
+            var session = _runPlanarShadow;
+            if (!_running || !_planarDirectRequested || !_runPlanarLive || session == null
+                || _sources == null || _chanCfg == null || _vdiv == null || _position == null)
+                return;
+            int planeCount = session.PlaneCount;
+            if (planeCount <= 0) return;
+
+            bool updated = false;
+            lock (_preparedPlanarLock)
+            {
+                if (_planarDirectLines != null && _planarDirectSettings != null
+                    && _planarDirectVdiv != null && _planarDirectPosition != null && _planarDirectSkews != null
+                    && _planarDirectLines.Length == planeCount && _planarDirectSettings.Length == planeCount
+                    && _planarDirectVdiv.Length == planeCount && _planarDirectPosition.Length == planeCount
+                    && _planarDirectSkews.Length == planeCount)
+                {
+                    int visibleMask = 0;
+                    bool ok = true;
+                    for (int p = 0; p < planeCount; p++)
+                    {
+                        int ch = _planarDirectLines[p];
+                        if (session.GetScopeChannelForPlane(p) != ch || ch < 0 || ch >= _chanCfg.Length
+                            || ch >= _vdiv.Length || ch >= _position.Length || _chanCfg[ch] == null)
+                        { ok = false; break; }
+                        long newSetting;
+                        if (!_chanCfg[ch].TryCaptureDisplaySettings(out newSetting)) { ok = false; break; }
+                        double vd = VdivOf(ch), pos = PositionOf(ch), sk = MaskScreenOffset(ch);
+                        if (!(vd > 0.0) || double.IsInfinity(vd) || double.IsNaN(pos) || double.IsInfinity(pos)
+                            || double.IsNaN(sk) || double.IsInfinity(sk))
+                        { ok = false; break; }
+                        _planarDirectSettings[p] = newSetting;
+                        _planarDirectVdiv[p] = vd;
+                        _planarDirectPosition[p] = pos;
+                        _planarDirectSkews[p] = sk;
+                        if ((_chanVisible == null || ch >= _chanVisible.Length || _chanVisible[ch])
+                            && ch < Enf.OcsFFT.App.Controls.NativeScopeChart.LineCount)
+                            visibleMask |= 1 << ch;
+                    }
+                    if (ok)
+                    {
+                        _planarTargetVisibleMask = visibleMask;
+                        updated = true;
+                    }
+                }
+            }
+            if (updated)
+            {
+                Interlocked.Increment(ref _planarKnobSeq);
+                session.PulseFrameWake();
+            }
+        }
+
+        private void SpawnPlanarFrameWorker()
+        {
+            int myGen = Interlocked.Increment(ref _planarFrameGeneration);
+            var worker = new Thread(() => PlanarFrameWorkerLoop(myGen))
+            {
+                IsBackground = true,
+                Name = "OcsFFT planar frame worker",
+                Priority = ThreadPriority.AboveNormal
+            };
+            _planarFrameWorker = worker;
+            worker.Start();
+        }
+
+        private void PlanarFrameWorkerLoop(int myGen)
+        {
+            if (_preparedPlanarSlots == null)
+                _preparedPlanarSlots = new[] { new PreparedPlanarFrame(), new PreparedPlanarFrame(), new PreparedPlanarFrame() };
+            long seenFrames = -1;
+            long lastKnobSeq = -1;
+            while (_running && myGen == Volatile.Read(ref _planarFrameGeneration))
+            {
+                var session = _runPlanarShadow;
+                if (session == null || !_runPlanarLive) break;
+                if (Interlocked.Read(ref _planarKnobSeq) == lastKnobSeq)
+                    session.WaitForNewFrame(ref seenFrames, 16);
+                else
+                    seenFrames = session.IngestedFrames;
+                if (!_running || myGen != Volatile.Read(ref _planarFrameGeneration)) break;
+                if (_triggerMode || DisplayMode != 0 || _displayHold
+                    || !_planarDirectRequested || !_runPlanarLive
+                    || _acquireMode != AcquireMode.Sample || _decimFactor != 1
+                    || _runXferFamily != Enf.OcsFFT.Core.Signals.WireFamily.Raw
+                    || _sincFactor > 1 || _mathFormula != null || !(_activeSampleRate > 0.0)
+                    || session.RejectedFrames != 0 || session.CompatibilityRejectedFrames != 0
+                    || session.FaultCount != 0)
+                    continue;
+
+                int planeCount = session.PlaneCount;
+                if (planeCount <= 0) continue;
+
+                double spanWidth, followWidth, sampleRate, pageAnchorRight, liveOffset;
+                bool hasOverview;
+                int visibleMask;
+                int writeIdx = -1;
+                PreparedPlanarFrame slot = null;
+                int[] linesCopy = null;
+                long[] settingsCopy = null;
+                double[] vdivCopy = null, posCopy = null, skewsCopy = null;
+                lock (_preparedPlanarLock)
+                {
+                    if (_planarDirectLines == null || _planarDirectLines.Length != planeCount
+                        || _planarDirectSettings == null || _planarDirectVdiv == null
+                        || _planarDirectPosition == null || _planarDirectSkews == null)
+                        continue;
+                    spanWidth = _planarTargetSpanWidth;
+                    followWidth = _planarTargetFollowWidth;
+                    hasOverview = _planarTargetOverviewVisible;
+                    pageAnchorRight = _planarTargetPageAnchorRightSeconds;
+                    liveOffset = _planarTargetLiveViewOffsetSeconds;
+                    visibleMask = _planarTargetVisibleMask;
+                    sampleRate = _activeSampleRate;
+                    if (spanWidth <= 0.0 || visibleMask == 0 || !(sampleRate > 0.0)) continue;
+
+                    int readyIdx = Volatile.Read(ref _preparedPlanarReadySlot);
+                    int uiIdx = Volatile.Read(ref _preparedPlanarUiReadingSlot);
+                    writeIdx = 0;
+                    for (int s = 0; s < _preparedPlanarSlots.Length; s++)
+                    {
+                        if (s != readyIdx && s != uiIdx) { writeIdx = s; break; }
+                    }
+                    slot = _preparedPlanarSlots[writeIdx];
+                    if (slot.Lines == null || slot.Lines.Length != planeCount)
+                    {
+                        slot.Lines = new int[planeCount];
+                        slot.Settings = new long[planeCount];
+                        slot.Vdiv = new double[planeCount];
+                        slot.Position = new double[planeCount];
+                        slot.Skews = new double[planeCount];
+                        slot.ComposedMaps = new Enf.OcsFFT.Core.Acquisition.ChannelLinearMap[planeCount];
+                    }
+                    Array.Copy(_planarDirectLines, slot.Lines, planeCount);
+                    Array.Copy(_planarDirectSettings, slot.Settings, planeCount);
+                    Array.Copy(_planarDirectVdiv, slot.Vdiv, planeCount);
+                    Array.Copy(_planarDirectPosition, slot.Position, planeCount);
+                    Array.Copy(_planarDirectSkews, slot.Skews, planeCount);
+                    linesCopy = slot.Lines;
+                    settingsCopy = slot.Settings;
+                    vdivCopy = slot.Vdiv;
+                    posCopy = slot.Position;
+                    skewsCopy = slot.Skews;
+                }
+
+                long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+                try
+                {
+                    if (slot.Builder == null || !object.ReferenceEquals(slot.Builder.Store, session.Store))
+                        slot.Builder = new Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder(session.Store, 2048, 2048);
+                    var builder = slot.Builder;
+                    var composed = slot.ComposedMaps;
+                    bool mapsOk = true;
+                    for (int p = 0; p < planeCount; p++)
+                    {
+                        int ch = linesCopy[p];
+                        if (_chanCfg == null || ch < 0 || ch >= _chanCfg.Length || _chanCfg[ch] == null)
+                        { mapsOk = false; break; }
+                        composed[p] = session.UpdateConditioningMap(p, _chanCfg[ch]);
+                        if (!composed[p].IsValid) { mapsOk = false; break; }
+                    }
+                    if (!mapsOk) continue;
+
+                    long storeFirstG = 0, storePublishedG = 0;
+                    double storeFirstSec = 0.0, storeLastSec = 0.0, storeDt = 0.0;
+                    double left = 0.0, right = 0.0;
+                    bool built = false;
+                    bool releasedPageAnchor = false, pageAnchorClamped = false, clampedLiveOffset = false;
+                    double outPageAnchor = pageAnchorRight, outLiveOffset = liveOffset;
+
+                    for (int wrapRetry = 0; wrapRetry < 3; wrapRetry++)
+                    {
+                        if (!session.Store.TryGetRetainedTimeBounds(out storeFirstG, out storePublishedG,
+                            out storeFirstSec, out storeLastSec, out storeDt) || storePublishedG - storeFirstG < 2L)
+                            break;
+                        double sampleSec = sampleRate > 0.0 ? 1.0 / sampleRate : storeDt;
+                        double storeRetainedSpan = Math.Max(storeDt, storeLastSec - storeFirstSec);
+                        double maxRight = storeLastSec + 0.5 * sampleSec;
+                        if (!double.IsNaN(pageAnchorRight))
+                        {
+                            double fw = followWidth > 0.0 ? followWidth : spanWidth;
+                            if (spanWidth > 0.0 && fw > spanWidth) fw = spanWidth;
+                            right = pageAnchorRight - 0.5 * sampleSec;
+                            if (right > maxRight) right = maxRight;
+                            if (fw >= storeRetainedSpan)
+                            {
+                                right = maxRight;
+                                releasedPageAnchor = true;
+                                outLiveOffset = 0.0;
+                            }
+                            else
+                            {
+                                double minVisible = Math.Min(storeRetainedSpan,
+                                    Math.Max(fw, 2.0 * Math.Max(storeDt, sampleSec)));
+                                double minRight = storeFirstSec + minVisible + 0.5 * sampleSec;
+                                if (right < minRight)
+                                {
+                                    right = minRight;
+                                    pageAnchorClamped = true;
+                                    outPageAnchor = right + 0.5 * sampleSec;
+                                    outLiveOffset = Math.Max(0.0,
+                                        storeLastSec + sampleSec - outPageAnchor);
+                                }
+                            }
+                        }
+                        else
+                        {
+                            double effOff = liveOffset > 0.0 ? liveOffset : 0.0;
+                            double visibleSpan = Math.Min(storeRetainedSpan,
+                                Math.Max(spanWidth, 2.0 * Math.Max(storeDt, sampleSec)));
+                            double storeOffsetCap = Math.Max(0.0, storeRetainedSpan - visibleSpan);
+                            if (effOff > storeOffsetCap)
+                            {
+                                effOff = storeOffsetCap;
+                                outLiveOffset = effOff;
+                                clampedLiveOffset = true;
+                            }
+                            right = storeLastSec - effOff + 0.5 * sampleSec;
+                        }
+                        left = right - spanWidth;
+                        if (builder.TryBuild(left, right, composed, skewsCopy) && builder.Count > 0)
+                        {
+                            built = true;
+                            break;
+                        }
+                    }
+                    if (!built) continue;
+                    var snapshot = builder.Snapshot;
+                    if (snapshot.TimeAxis == null || !snapshot.TimeAxis.IsSeeded) continue;
+                    if (Math.Abs(snapshot.SampleRateHz - sampleRate) > Math.Max(1e-6, sampleRate * 1e-6)) continue;
+
+                    bool builtOv = hasOverview && builder.TryBuildOverview(composed);
+                    double liveEdgeSec = builder.StorePublishedLastSeconds;
+                    double oldestSec = builder.StoreFirstValidSeconds;
+                    double retainedSpanSec = Math.Max(storeDt, liveEdgeSec - oldestSec);
+                    if (!(retainedSpanSec > 0.0)) retainedSpanSec = Math.Max(storeDt, 1e-9);
+
+                    slot.Session = session;
+                    slot.VisibleMask = visibleMask;
+                    slot.Left = left;
+                    slot.Right = right;
+                    slot.SpanWidth = spanWidth;
+                    slot.FollowWidth = followWidth;
+                    slot.LiveEdgeSec = liveEdgeSec;
+                    slot.OldestSec = oldestSec;
+                    slot.RetainedSpanSec = retainedSpanSec;
+                    slot.SampleDt = storeDt;
+                    slot.PublishedG = storePublishedG;
+                    slot.FirstValidG = storeFirstG;
+                    slot.HasOverview = builtOv;
+                    slot.PageAnchorRightSeconds = outPageAnchor;
+                    slot.PageAnchorClamped = pageAnchorClamped;
+                    slot.ReleasedPageAnchor = releasedPageAnchor;
+                    slot.LiveViewOffsetSeconds = outLiveOffset;
+                    slot.ClampedLiveOffset = clampedLiveOffset;
+                    slot.TargetGeneration = myGen;
+                    slot.Valid = true;
+
+                    double buildMs = 1000.0 * (System.Diagnostics.Stopwatch.GetTimestamp() - t0)
+                        / System.Diagnostics.Stopwatch.Frequency;
+                    Volatile.Write(ref _planarBuildLastMsBits, BitConverter.DoubleToInt64Bits(buildMs));
+                    long curMax = Volatile.Read(ref _planarBuildMaxMsBits);
+                    while (buildMs > BitConverter.Int64BitsToDouble(curMax))
+                    {
+                        long nextBits = BitConverter.DoubleToInt64Bits(buildMs);
+                        long prev = Interlocked.CompareExchange(ref _planarBuildMaxMsBits, nextBits, curMax);
+                        if (prev == curMax) break;
+                        curMax = prev;
+                    }
+                    Volatile.Write(ref _preparedPlanarReadySlot, writeIdx);
+                    lastKnobSeq = Interlocked.Read(ref _planarKnobSeq);
+                }
+                catch { }
+            }
         }
 
         /// <summary>R282ah (the time-driven window — his «سیگنال بریده
@@ -16921,151 +16193,114 @@ namespace Enf.OcsFFT.App.Views
                 || session.RejectedFrames != 0 || session.CompatibilityRejectedFrames != 0 || session.FaultCount != 0
                 || ScopeChart.StreamBackwardChunkDrops() != 0)
                 return NotePlanarDirectBlock("run not eligible (mode/decim/source/session)");
-            // M5: the compatibility pump/tap overflow counters are NOT an
-            // eligibility input — this path reads the planar store only and
-            // never consumes that ring; they count losses the direct render
-            // does not have. The epoch/tolerance checks below are the
-            // backstop (a cumulative-dropped run stays eligible).
+            bool paramsMoved = false;
             int visibleMask = 0;
             for (int p = 0; p < lines.Length; p++)
             {
                 int ch = lines[p];
                 if (session.GetScopeChannelForPlane(p) != ch) return NotePlanarDirectBlock("plane/channel mapping changed");
-                if (_vdiv == null || _position == null || ch < 0 || ch >= _vdiv.Length || ch >= _position.Length
-                    || vdiv[p] != VdivOf(ch) || position[p] != PositionOf(ch)) return NotePlanarDirectBlock("V/div or position moved");
-                if (_chanCfg == null || ch < 0 || ch >= _chanCfg.Length || _chanCfg[ch] == null
-                    || !_chanCfg[ch].IsUnchangedDisplaySettings(settings[p]))
-                { _planarDirectSettings = null; return NotePlanarDirectBlock("front-end changed"); }
+                if (_vdiv == null || _position == null || ch < 0 || ch >= _vdiv.Length || ch >= _position.Length)
+                    return NotePlanarDirectBlock("V/div or position moved");
+                if (vdiv[p] != VdivOf(ch) || position[p] != PositionOf(ch)) paramsMoved = true;
+                if (_chanCfg == null || ch < 0 || ch >= _chanCfg.Length || _chanCfg[ch] == null)
+                    return NotePlanarDirectBlock("front-end changed");
+                if (!_chanCfg[ch].IsUnchangedDisplaySettings(settings[p])) paramsMoved = true;
                 if (_sources == null || ch >= _sources.Length || _sources[ch] == null) return NotePlanarDirectBlock("channel source missing");
-                var stage = _sources[ch] as PumpedSampleSource;
-                var tap = _sources[ch] as DeviceStreamSource;
-                if ((stage == null || !stage.IsFromDevice(_runDevice))
-                    && (tap == null || !tap.IsFromDevice(_runDevice))) return NotePlanarDirectBlock("channel not from this device");
+                var planarSrc = _sources[ch] as Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource;
+                if (planarSrc == null || !planarSrc.IsFromDevice(_runDevice)) return NotePlanarDirectBlock("channel not from this device");
                 if (_chanVisible != null && ch < _chanVisible.Length && !_chanVisible[ch]) continue;
                 double lineSkew = MaskScreenOffset(ch);
                 if (double.IsNaN(lineSkew) || double.IsInfinity(lineSkew))
                     return NotePlanarDirectBlock("X position or skew non-finite");
-                if (skews[p] != lineSkew)
-                { _planarDirectSettings = null; return NotePlanarDirectBlock("X position or skew moved"); }
+                if (skews[p] != lineSkew) paramsMoved = true;
                 visibleMask |= 1 << ch;
             }
-            // Do not replace other sources with unrelated planar channels.
             for (int ch = 0; _sources != null && ch < _sources.Length; ch++)
             {
                 if (_sources[ch] == null || (_chanVisible != null && ch < _chanVisible.Length && !_chanVisible[ch])) continue;
-                if (ch >= Enf.OcsFFT.App.Controls.NativeScopeChart.LineCount || (visibleMask & (1 << ch)) == 0) return NotePlanarDirectBlock("enabled line has no planar plane");
+                if (ch >= Enf.OcsFFT.App.Controls.NativeScopeChart.LineCount || (visibleMask & (1 << ch)) == 0)
+                    return NotePlanarDirectBlock("enabled line has no planar plane");
             }
             if (visibleMask == 0) return NotePlanarDirectBlock("no visible planar channel");
+            if (paramsMoved)
+                RefreshPlanarDirectDisplayParamsInPlace();
+
+            double followWidth = !double.IsNaN(_liveViewWidthSeconds) && _liveViewWidthSeconds > 0.0
+                ? _liveViewWidthSeconds
+                : (_rollingWindowSeconds > 0.0 ? _rollingWindowSeconds : spanWidth);
+            bool ovVisible = ScopeChart.IsOverviewVisible;
+            bool targetMoved = false;
+            lock (_preparedPlanarLock)
+            {
+                if (Math.Abs(_planarTargetSpanWidth - spanWidth) > Math.Max(1e-12, spanWidth * 1e-6)
+                    || _planarTargetOverviewVisible != ovVisible
+                    || _planarTargetVisibleMask != visibleMask
+                    || Math.Abs(_planarTargetLiveViewOffsetSeconds - _liveViewOffsetSeconds) > 1e-9
+                    || (!double.IsNaN(_planarTargetPageAnchorRightSeconds) != !double.IsNaN(_pageAnchorRightSeconds))
+                    || (!double.IsNaN(_pageAnchorRightSeconds) && Math.Abs(_planarTargetPageAnchorRightSeconds - _pageAnchorRightSeconds) > 1e-9))
+                {
+                    _planarTargetSpanWidth = spanWidth;
+                    _planarTargetFollowWidth = followWidth;
+                    _planarTargetOverviewVisible = ovVisible;
+                    _planarTargetPageAnchorRightSeconds = _pageAnchorRightSeconds;
+                    _planarTargetLiveViewOffsetSeconds = _liveViewOffsetSeconds;
+                    _planarTargetVisibleMask = visibleMask;
+                    targetMoved = true;
+                }
+            }
+            if (targetMoved) session.PulseFrameWake();
+
             try
             {
-                var composed = _planarDirectComposedMaps;
-                if (composed == null || composed.Length < lines.Length)
-                    return NotePlanarDirectBlock("composed map buffer missing");
-                // One affine map per plane, composed from the LIVE
-                // front-end (this advances the AC baseline tracker, same as
-                // the FastMetrics metrology; a no-op when nothing is new).
-                for (int p = 0; p < lines.Length; p++)
+                int slotIdx = Volatile.Read(ref _preparedPlanarReadySlot);
+                if (slotIdx < 0 || _preparedPlanarSlots == null || slotIdx >= _preparedPlanarSlots.Length)
+                    return NotePlanarDirectBlock(PlanarDirectWarmingReason);
+
+                Volatile.Write(ref _preparedPlanarUiReadingSlot, slotIdx);
+                try
                 {
-                    composed[p] = session.UpdateConditioningMap(p, _chanCfg[lines[p]]);
-                    if (!composed[p].IsValid)
-                        return NotePlanarDirectBlock("front-end map invalid");
-                }
-                long storeFirstG = 0, storePublishedG = 0;
-                double storeFirstSec = 0.0, storeLastSec = 0.0, storeDt = 0.0;
-                double left = 0.0, right = 0.0;
-                bool warmed = false, built = false;
-                // Anchor/offset bounds must ride the LIVE store retention window
-                // (not the prior render frame's _directLiveEdgeX/_directRetainedSpanSec),
-                // and concurrent 65,536-sample page wraps during TryBuild are retried
-                // cleanly instead of tripping the M2 StreamPump wakeup fallback.
-                for (int wrapRetry = 0; wrapRetry < 3; wrapRetry++)
-                {
-                    if (!session.Store.TryGetRetainedTimeBounds(out storeFirstG, out storePublishedG,
-                        out storeFirstSec, out storeLastSec, out storeDt) || storePublishedG - storeFirstG < 2L)
+                    var slot = _preparedPlanarSlots[slotIdx];
+                    if (slot == null || !slot.Valid || !object.ReferenceEquals(slot.Session, session)
+                        || slot.VisibleMask != visibleMask
+                        || Math.Abs(slot.SpanWidth - spanWidth) > Math.Max(1e-12, spanWidth * 1e-4)
+                        || slot.Builder == null || slot.Builder.Count <= 0)
                         return NotePlanarDirectBlock(PlanarDirectWarmingReason);
-                    warmed = true;
-                    double sampleSec = _activeSampleRate > 0.0 ? 1.0 / _activeSampleRate : storeDt;
-                    double storeRetainedSpan = Math.Max(storeDt, storeLastSec - storeFirstSec);
-                    double maxRight = storeLastSec + 0.5 * sampleSec;
-                    if (!double.IsNaN(_pageAnchorRightSeconds))
+
+                    if (slot.ReleasedPageAnchor)
                     {
-                        double followWidth = !double.IsNaN(_liveViewWidthSeconds) && _liveViewWidthSeconds > 0.0
-                            ? _liveViewWidthSeconds
-                            : (_rollingWindowSeconds > 0.0 ? _rollingWindowSeconds : spanWidth);
-                        if (spanWidth > 0.0 && followWidth > spanWidth) followWidth = spanWidth;
-                        if (!(followWidth > 0.0)) followWidth = spanWidth;
-                        right = _pageAnchorRightSeconds - 0.5 * sampleSec;
-                        if (right > maxRight) right = maxRight;
-                        if (followWidth >= storeRetainedSpan)
-                        {
-                            right = maxRight;
-                            ReleasePageAnchor();
-                            _liveViewOffsetSeconds = 0.0;
-                        }
-                        else
-                        {
-                            double minVisible = Math.Min(storeRetainedSpan,
-                                Math.Max(followWidth, 2.0 * Math.Max(storeDt, sampleSec)));
-                            double minRight = storeFirstSec + minVisible + 0.5 * sampleSec;
-                            if (right < minRight)
-                            {
-                                right = minRight;
-                                _pageAnchorClamped = true;
-                                _pageAnchorRightSeconds = right + 0.5 * sampleSec;
-                                _liveViewOffsetSeconds = Math.Max(0.0,
-                                    storeLastSec + sampleSec - _pageAnchorRightSeconds);
-                            }
-                        }
+                        ReleasePageAnchor();
+                        _liveViewOffsetSeconds = 0.0;
                     }
-                    else
+                    else if (slot.PageAnchorClamped)
                     {
-                        double effectiveOffset = _liveViewOffsetSeconds > 0.0 ? _liveViewOffsetSeconds : 0.0;
-                        double visibleSpan = Math.Min(storeRetainedSpan,
-                            Math.Max(spanWidth, 2.0 * Math.Max(storeDt, sampleSec)));
-                        double storeOffsetCap = Math.Max(0.0, storeRetainedSpan - visibleSpan);
-                        if (effectiveOffset > storeOffsetCap)
-                        {
-                            effectiveOffset = storeOffsetCap;
-                            _liveViewOffsetSeconds = effectiveOffset;
-                        }
-                        right = storeLastSec - effectiveOffset + 0.5 * sampleSec;
+                        _pageAnchorClamped = true;
+                        _pageAnchorRightSeconds = slot.PageAnchorRightSeconds;
+                        _liveViewOffsetSeconds = slot.LiveViewOffsetSeconds;
                     }
-                    left = right - spanWidth;
-                    if (builder.TryBuild(left, right, composed, skews) && builder.Count > 0)
+                    else if (slot.ClampedLiveOffset)
                     {
-                        built = true;
-                        break;
+                        _liveViewOffsetSeconds = slot.LiveViewOffsetSeconds;
                     }
+
+                    double[] useVdiv = _planarDirectVdiv ?? slot.Vdiv;
+                    double[] usePos = _planarDirectPosition ?? slot.Position;
+                    int[] useLines = _planarDirectLines ?? slot.Lines;
+                    if (!ScopeChart.TryApplyDirectPlanarStandaloneFrame(
+                        slot.Builder, useLines, useVdiv, usePos, visibleMask,
+                        slot.Left, slot.Right, slot.LiveEdgeSec, slot.OldestSec, slot.RetainedSpanSec))
+                        return NotePlanarDirectBlock("chart rejected frame");
+                    if (slot.HasOverview && ovVisible)
+                        ScopeChart.TryApplyDirectPlanarStandaloneOverview(slot.Builder, useLines, useVdiv, usePos, visibleMask);
+                    _planarDirectLastVisibleMask = visibleMask;
+                    _lastConsumedPlanarSlot = slotIdx;
+                    for (int p = 0; p < useLines.Length; p++)
+                        if ((visibleMask & (1 << useLines[p])) != 0) _seriesRewriteCount++;
+                    return true;
                 }
-                if (!warmed) return NotePlanarDirectBlock(PlanarDirectWarmingReason);
-                if (!built)
-                    return NotePlanarDirectBlock("planar build refused (retention/range)");
-                var snapshot = builder.Snapshot;
-                if (snapshot.TimeAxis == null || snapshot.TimeAxis.Count != 1
-                    || snapshot.SampleRateHz != _activeSampleRate)
-                    return NotePlanarDirectBlock("planar snapshot unusable (axis/rate/range)");
-                // A settings or X-offset edit during the fold must not be published.
-                for (int p = 0; p < lines.Length; p++)
+                finally
                 {
-                    int ch = lines[p];
-                    if (!_chanCfg[ch].IsUnchangedDisplaySettings(settings[p]))
-                    { _planarDirectSettings = null; return NotePlanarDirectBlock("front-end changed during fold"); }
-                    if ((visibleMask & (1 << ch)) != 0 && skews[p] != MaskScreenOffset(ch))
-                    { _planarDirectSettings = null; return NotePlanarDirectBlock("X position or skew changed during fold"); }
+                    Volatile.Write(ref _preparedPlanarUiReadingSlot, -1);
                 }
-                bool hasOverview = ScopeChart.IsOverviewVisible && builder.TryBuildOverview(composed);
-                double liveEdgeSec = builder.StorePublishedLastSeconds;
-                double oldestSec = builder.StoreFirstValidSeconds;
-                double retainedSpanSec = Math.Max(storeDt, liveEdgeSec - oldestSec);
-                if (!ScopeChart.TryApplyDirectPlanarStandaloneFrame(
-                    builder, lines, vdiv, position, visibleMask,
-                    left, right, liveEdgeSec, oldestSec, retainedSpanSec))
-                    return NotePlanarDirectBlock("chart rejected frame");
-                if (hasOverview)
-                    ScopeChart.TryApplyDirectPlanarStandaloneOverview(builder, lines, vdiv, position, visibleMask);
-                _planarDirectLastVisibleMask = visibleMask;
-                for (int p = 0; p < lines.Length; p++) if ((visibleMask & (1 << lines[p])) != 0) _seriesRewriteCount++;
-                return true;
             }
             catch (Exception ex)
             {
@@ -17077,7 +16312,11 @@ namespace Enf.OcsFFT.App.Views
 
         private void SetPlanarDirectDisplayState(bool active)
         {
-            if (active) _planarDirectBlockReason = null;
+            if (active)
+            {
+                _planarDirectBlockReason = null;
+                _planarDirectConsecutiveBlockTicks = 0;
+            }
             if (!_planarDirectRequested || _planarDirectActive == active) return;
             _planarDirectActive = active;
             string message = active
@@ -17114,9 +16353,8 @@ namespace Enf.OcsFFT.App.Views
                 if (_chanCfg == null || ch < 0 || ch >= _chanCfg.Length || _chanCfg[ch] == null
                     || p >= _planarDirectSettings.Length || !_chanCfg[ch].IsUnchangedDisplaySettings(_planarDirectSettings[p])
                     || _sources == null || ch >= _sources.Length || _sources[ch] == null) return true;
-                var stage = _sources[ch] as PumpedSampleSource;
-                var tap = _sources[ch] as DeviceStreamSource;
-                if ((stage == null || !stage.IsFromDevice(_runDevice)) && (tap == null || !tap.IsFromDevice(_runDevice))) return true;
+                var planarSrc = _sources[ch] as Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource;
+                if (planarSrc == null || !planarSrc.IsFromDevice(_runDevice)) return true;
                 if (_chanVisible != null && ch < _chanVisible.Length && !_chanVisible[ch]) continue;
                 double lineSkew = MaskScreenOffset(ch);
                 if (ch >= Enf.OcsFFT.App.Controls.NativeScopeChart.LineCount
@@ -17186,10 +16424,8 @@ namespace Enf.OcsFFT.App.Views
                     || ch >= _vdiv.Length || ch >= _position.Length
                     || _chanCfg[ch] == null || _sources[ch] == null)
                     return false;
-                var stage = _sources[ch] as PumpedSampleSource;
-                var tap = _sources[ch] as DeviceStreamSource;
-                if ((stage == null || !stage.IsFromDevice(_runDevice))
-                    && (tap == null || !tap.IsFromDevice(_runDevice)))
+                var planarSrc = _sources[ch] as Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource;
+                if (planarSrc == null || !planarSrc.IsFromDevice(_runDevice))
                     return false;
                 if (!_chanCfg[ch].TryCaptureDisplaySettings(out newSettings[p]))
                     return false;
@@ -17221,13 +16457,28 @@ namespace Enf.OcsFFT.App.Views
                 _planarDirectBuilder = new Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder(session.Store, 2048, 2048);
             if (_planarDirectComposedMaps == null || _planarDirectComposedMaps.Length < planeCount)
                 _planarDirectComposedMaps = new Enf.OcsFFT.Core.Acquisition.ChannelLinearMap[planeCount];
-            _planarDirectLines = newLines;
-            _planarDirectVdiv = newVdiv;
-            _planarDirectPosition = newPosition;
-            _planarDirectSkews = newSkews;
-            _planarDirectSettings = newSettings;
+            lock (_preparedPlanarLock)
+            {
+                _planarDirectLines = newLines;
+                _planarDirectVdiv = newVdiv;
+                _planarDirectPosition = newPosition;
+                _planarDirectSkews = newSkews;
+                _planarDirectSettings = newSettings;
+                _planarTargetVisibleMask = visibleMask;
+                if (!double.IsNaN(_rollingWindowSeconds) && _rollingWindowSeconds > 0.0 && _planarTargetSpanWidth <= 0.0)
+                {
+                    double w = !double.IsNaN(_liveViewWidthSeconds) && _liveViewWidthSeconds > 0.0
+                        ? _liveViewWidthSeconds : _rollingWindowSeconds;
+                    _planarTargetSpanWidth = w + (_activeSampleRate > 0.0 ? 1.0 / _activeSampleRate : 0.0);
+                    _planarTargetFollowWidth = w;
+                }
+                _planarTargetOverviewVisible = ScopeChart != null && ScopeChart.IsOverviewVisible;
+            }
             _planarDirectBlockReason = null;
+            _planarDirectConsecutiveBlockTicks = 0;
             _planarDirectDirtyAfterRearm = true;
+            Interlocked.Increment(ref _planarKnobSeq);
+            session.PulseFrameWake();
             if (recoveredFromFallback)
                 Log.Info("Direct planar chart re-armed (mode/settings eligible again).");
             return true;
@@ -17410,28 +16661,17 @@ namespace Enf.OcsFFT.App.Views
                 ? _runPlanarShadow.IngestedFrames : _lastSeenPlanarFrames;
             bool planarNew = planarFrames != _lastSeenPlanarFrames;
             if (planarNew) _lastSeenPlanarFrames = planarFrames;
-            bool newPull = liveStats.PullGeneration != _lastSeenPullGen || planarNew;
+            int readySlotNow = Volatile.Read(ref _preparedPlanarReadySlot);
+            bool preparedSlotNew = readySlotNow >= 0 && readySlotNow != _lastConsumedPlanarSlot;
+            bool newPull = liveStats.PullGeneration != _lastSeenPullGen || planarNew || preparedSlotNew;
             if (liveStats.PullGeneration != _lastSeenPullGen) _lastSeenPullGen = liveStats.PullGeneration;
-            // R282at-B7 (THE SLOW-SWEEP CADENCE — the 1 s rung's drowning:
-            // pmax=21.9 ms x 50 rewrites/s = 110% of the UI thread walking
-            // the whole 1.05 s span per pull): a slow sweep STEPS — every
-            // DSO's own law, the R282aj label floor's twin. The quantum is
-            // max(the pull interval, W/10); the watermark still consumes
-            // EVERY pull (the generation law intact — only the rewrite
-            // defers), and srs= names the honest staleness (<= the quantum:
-            // a tenth of a division, invisible at the rungs it applies to).
             long rewriteNow = System.Diagnostics.Stopwatch.GetTimestamp();
             double rewriteQuantum = Math.Max(lookahead, redrawWidth / 10.0);
             bool rewriteDue = newPull && (_lastSpanRewriteTimestamp == 0
                 || (rewriteNow - _lastSpanRewriteTimestamp) / (double)System.Diagnostics.Stopwatch.Frequency
                     >= rewriteQuantum);
-            if (!rewriteDue && planarNew && _planarDirectRequested && _runPlanarLive && _runPlanarShadow != null)
+            if (!rewriteDue && (planarNew || preparedSlotNew) && _planarDirectRequested && _runPlanarLive && _runPlanarShadow != null)
             {
-                // Direct planar reads directly from PlanarAcquisitionStore on
-                // the frame pass (rather than waiting for ~18 ms DrainWorker
-                // pulls): refresh immediately whenever new planar batches
-                // arrived so the waveform keeps pace with VSync without
-                // skipping frames or chasing an ahead-pinned axis.
                 rewriteDue = true;
             }
             if (!rewriteDue && _pageAnchorClamped && newPull && !double.IsNaN(_pageAnchorRightSeconds)
@@ -17489,10 +16729,8 @@ namespace Enf.OcsFFT.App.Views
                         for (int ch = 0; ch < _sources.Length && ch < Enf.OcsFFT.App.Controls.NativeScopeChart.LineCount; ch++)
                         {
                             if (_chanVisible != null && ch < _chanVisible.Length && !_chanVisible[ch]) continue;
-                            var stage = _sources[ch] as PumpedSampleSource;
-                            var direct = _sources[ch] as DeviceStreamSource;
-                            if ((stage != null && stage.IsFromDevice(_runDevice))
-                                || (direct != null && direct.IsFromDevice(_runDevice)))
+                            var planarSrc = _sources[ch] as Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource;
+                            if (planarSrc != null && planarSrc.IsFromDevice(_runDevice))
                                 sharedGridMask |= 1 << ch;
                         }
                     }
@@ -17820,17 +17058,31 @@ namespace Enf.OcsFFT.App.Views
             // catch, one throttled log line, the frame is skipped.
             try
             {
+            long frameNowTicks = System.Diagnostics.Stopwatch.GetTimestamp();
+            if (_compLastRenderTicks != 0)
+            {
+                double dtMs = 1000.0 * (frameNowTicks - _compLastRenderTicks) / System.Diagnostics.Stopwatch.Frequency;
+                double lagMs = Math.Max(0.0, dtMs - 16.6667);
+                if (lagMs > _compLagMaxMs) _compLagMaxMs = lagMs;
+                if (dtMs > 50.0 && _running && (_uiGapSpikeLogTicks == 0
+                    || (frameNowTicks - _uiGapSpikeLogTicks) >= System.Diagnostics.Stopwatch.Frequency))
+                {
+                    _uiGapSpikeLogTicks = frameNowTicks;
+                    Log.Warn(string.Format(CultureInfo.InvariantCulture,
+                        "[ui-gap] dt={0:F1}ms compLag={1:F1}ms drawLast={2:F1}ms (bmBuild={3:F1} bmWrite={4:F1} ovl={5:F1}) trail={6}",
+                        dtMs, lagMs,
+                        ScopeChart != null ? ScopeChart.LastRenderTotalMs : 0.0,
+                        ScopeChart != null ? ScopeChart.LastRenderTraceBuildMs : 0.0,
+                        ScopeChart != null ? ScopeChart.LastRenderBitmapWriteMs : 0.0,
+                        ScopeChart != null ? ScopeChart.LastRenderOverlayMs : 0.0,
+                        Enf.OcsFFT.Core.UiStallTrail.LastMarks()));
+                }
+            }
+            _compLastRenderTicks = frameNowTicks;
+
             _fps.Frame();
-            // R282ah (the time-driven window): every render frame, the
-            // rolling live view repositions — the sub-tick lag advances
-            // the window with the wall clock between the data ticks (the
-            // tick only anchors the clock at each pull). R282ai: the
-            // frame's call owns ONLY the viewport pin (seriesRewrite =
-            // false — the series belongs to the pull; the R282ah bench's
-            // per-frame full rewrite put the draw pipeline at ~49% of
-            // this thread and starved the data tick to 0.6/s)
-            // R282at-B5 census pmax=: the composition pin path — the only
-            // per-frame UI work that had NO instrument (agent 3 F-15).
+            if (_enf2LiveDisplayActive)
+                ServiceEnf2DisplayFrame();
             long pin0 = System.Diagnostics.Stopwatch.GetTimestamp();
             if (_running) RenderRollingLiveView(false);
             double pinMs = 1000.0 * (System.Diagnostics.Stopwatch.GetTimestamp() - pin0)
@@ -18360,6 +17612,115 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        private int _m6AuditInFlight;
+
+        private void ApplyTimebaseSettledWork()
+        {
+            if (!_running || _triggerMode) return;
+            long r56settle0 = System.Diagnostics.Stopwatch.GetTimestamp();
+            EnsureRollingRetention();
+            long dwellAbsorbed = _timebaseDwellDeferred;
+            double liveWinSeconds = 0.0;
+            var planar = _runPlanarShadow;
+            if (planar != null && _activeSampleRate > 0.0)
+            {
+                var snap = planar.Store.CaptureSnapshot();
+                if (snap.IsSeeded && snap.PublishedG > snap.FirstValidG)
+                    liveWinSeconds = (snap.PublishedG - snap.FirstValidG) / _activeSampleRate;
+            }
+            _timebaseDwellDeferred = 0;
+            if (_sdivIndex != _sdivLogIndex)
+            {
+                _sdivLogIndex = _sdivIndex;
+                if (Core.ScopeDiag.Enabled) Core.ScopeDiag.Mark(
+                    Core.ScopeDiag.SiteKnob,
+                    (long)Math.Round(SdivSlider.Value),
+                    (long)Math.Max(2, (double)_rollingWindowSeconds * _activeSampleRate),
+                    RollingMirrorTarget());
+                Log.Info("Timebase settled -> "
+                    + KnobFormat.Engineering(TimebaseSeconds, "s") + "/div (window "
+                    + KnobFormat.Engineering(_rollingWindowSeconds, "s")
+                    + " · mirror<=" + FormatRate(RollingMirrorTarget()) + "S/ch"
+                    + " · render fifo=" + FormatRate(Enf.OcsFFT.App.Controls.NativeScopeChart.RenderFifoMaxCapacity) + "pts fixed"
+                    + " · retained=" + liveWinSeconds.ToString("F2", CultureInfo.InvariantCulture) + "s"
+                    + " · mem=" + (Enf.OcsFFT.Core.ProcessMemory.PrivateBytes() >> 20).ToString(CultureInfo.InvariantCulture)
+                    + "/" + (Enf.OcsFFT.Core.ProcessMemory.ManagedHeapBytes() >> 20).ToString(CultureInfo.InvariantCulture) + "MB"
+                    + " · proc=" + (Environment.Is64BitProcess ? "x64" : "x86")
+                    + " · dwell=" + dwellAbsorbed.ToString(CultureInfo.InvariantCulture) + " rungs absorbed)");
+            }
+            if (_activeSampleRate > 0 && _measurements != null)
+            {
+                _recordWindowPending = (long)Math.Ceiling(_activeSampleRate * _rollingWindowSeconds);
+                _recordWindowPendingSeconds = _rollingWindowSeconds;
+                _recordWindowPendingValid = true;
+            }
+            double r56settleMs = 1000.0 * (System.Diagnostics.Stopwatch.GetTimestamp() - r56settle0)
+                / System.Diagnostics.Stopwatch.Frequency;
+            if (r56settleMs > _knobPathMaxMs) _knobPathMaxMs = r56settleMs;
+        }
+
+        private void OnUiHousekeepingTick(object sender, EventArgs e)
+        {
+            long nowMs = Environment.TickCount64;
+            if (_streamTimerRunning && nowMs >= _streamNextTickMs)
+            {
+                _streamNextTickMs = nowMs + TickIntervalMs;
+                OnStreamTick(sender, e);
+            }
+            if (_triggerStatusActive && nowMs >= _triggerStatusNextTickMs)
+            {
+                _triggerStatusNextTickMs = nowMs + 250L;
+                ServiceTriggerStatusTick();
+            }
+            if (_autoTimerActive && nowMs >= _autoNextTickMs)
+            {
+                _autoNextTickMs = nowMs + 120L;
+                OnAutoSweepTimer(sender, e);
+            }
+            if (_singleArmDeadlineMs > 0L && nowMs >= _singleArmDeadlineMs)
+            {
+                _singleArmDeadlineMs = 0L;
+                OnSingleArmWatchdogElapsed();
+            }
+            if (_timebaseDwellDeadlineMs > 0L && nowMs >= _timebaseDwellDeadlineMs)
+            {
+                _timebaseDwellDeadlineMs = 0L;
+                if (_timebaseDwellPending && SdivSlider != null)
+                {
+                    _timebaseDwellPending = false;
+                    _timebaseSettleDeadlineMs = nowMs + 120L;
+                    if (_running && !_triggerMode)
+                        _timebaseDwellDeadlineMs = nowMs + 350L;
+                }
+            }
+            if (_timebaseSettleDeadlineMs > 0L && nowMs >= _timebaseSettleDeadlineMs)
+            {
+                _timebaseSettleDeadlineMs = 0L;
+                ApplyTimebaseSettledWork();
+            }
+            if (_rearmDeadlineMs > 0L && nowMs >= _rearmDeadlineMs)
+            {
+                _rearmDeadlineMs = 0L;
+                if (_running && _triggerMode)
+                {
+                    bool single = _singleShot;
+                    Stop(null);
+                    RestartAfterTeardown(single);
+                }
+            }
+            if (nowMs >= _statusNextTickMs)
+            {
+                _statusNextTickMs = nowMs + 500L;
+                OnStatusTick(sender, e);
+                ServiceScopeFftUiSync();
+            }
+            if (nowMs >= _scopeLogNextTickMs)
+            {
+                _scopeLogNextTickMs = nowMs + 1000L;
+                ServiceScopeLoggerTick();
+            }
+        }
+
         private void OnStatusTick(object sender, EventArgs e)
         {
             TickQuickPhase(); // independent of the optional footer/status formatter
@@ -18368,17 +17729,26 @@ namespace Enf.OcsFFT.App.Views
             if (_runPlanarLive && m6Session != null)
             {
                 long nowTicks = System.Diagnostics.Stopwatch.GetTimestamp();
-                if (_planarM6AuditLatest == null
-                    || nowTicks - _planarM6AuditTicks >= System.Diagnostics.Stopwatch.Frequency)
+                if ((_planarM6AuditLatest == null
+                        || nowTicks - _planarM6AuditTicks >= System.Diagnostics.Stopwatch.Frequency)
+                    && Interlocked.CompareExchange(ref _m6AuditInFlight, 1, 0) == 0)
                 {
                     _planarM6AuditTicks = nowTicks;
-                    var m6 = m6Session.Store.AuditPyramidCompleteness(256);
-                    _planarM6AuditLatest = m6;
-                    if (m6.Seeded && !m6.IsComplete && !_planarM6AnomalyLogged)
+                    ThreadPool.QueueUserWorkItem(_ =>
                     {
-                        _planarM6AnomalyLogged = true;
-                        Log.Warn("M6 pyramid completeness anomaly during live run: " + m6.FormatSummary());
-                    }
+                        try
+                        {
+                            var m6 = m6Session.Store.AuditPyramidCompleteness(256);
+                            _planarM6AuditLatest = m6;
+                            if (m6.Seeded && !m6.IsComplete && !_planarM6AnomalyLogged)
+                            {
+                                _planarM6AnomalyLogged = true;
+                                Log.Warn("M6 pyramid completeness anomaly during live run: " + m6.FormatSummary());
+                            }
+                        }
+                        catch { }
+                        finally { Interlocked.Exchange(ref _m6AuditInFlight, 0); }
+                    });
                 }
             }
             PaintLosslessStatus();   // R742: the capture readout rides the same 500 ms beat
@@ -20442,19 +19812,15 @@ namespace Enf.OcsFFT.App.Views
         private long LiveBacklog()
         {
             long backlog = 0;
-            // R282at: the frozen copy — never the live list (a worker's
-            // enumeration must not walk a UI mutation)
-            foreach (DeviceStreamSource tap in _runDeviceTapsFrozen)
+            var frozen = _runPlanarSourcesFrozen;
+            if (frozen != null)
             {
-                if (tap.BufferedCount > backlog) backlog = tap.BufferedCount;
-            }
-            // R251m: with the pump engaged the backlog lives in the STAGING
-            // ring (the tap side stays near zero — the pump never stalls);
-            // the census must watch the deepest layer the display owes,
-            // whichever ring holds it.
-            foreach (PumpedSampleSource stage in _runPumpStagesFrozen)
-            {
-                if (stage.BufferedCount > backlog) backlog = stage.BufferedCount;
+                for (int i = 0; i < frozen.Length; i++)
+                {
+                    var src = frozen[i];
+                    if (src != null && src.BufferedCount > backlog)
+                        backlog = src.BufferedCount;
+                }
             }
             return backlog;
         }
@@ -20514,11 +19880,23 @@ namespace Enf.OcsFFT.App.Views
                     // mid-generation GC pauses. Healthy: fmax near the
                     // frame period, all maxima small, gen1 0.
                     long dropNow = 0;
-                    foreach (DeviceStreamSource tap in _runDeviceTapsFrozen) dropNow += tap.OverflowDroppedSamples;   // R282at: the frozen copy
-                    foreach (PumpedSampleSource stage in _runPumpStagesFrozen) dropNow += stage.OverflowDroppedSamples;   // R251m: the staging ring rides the same honesty line (R282at: the frozen copy)
+                    var frozenPlanar = _runPlanarSourcesFrozen;
+                    if (frozenPlanar != null)
+                    {
+                        for (int i = 0; i < frozenPlanar.Length; i++)
+                        {
+                            var src = frozenPlanar[i];
+                            if (src != null) dropNow += src.OverflowDroppedSamples;
+                        }
+                    }
                     if (_censusDropBase < 0) _censusDropBase = dropNow;
                     double dropRate = (dropNow - _censusDropBase) / seconds;
                     _censusDropBase = dropNow;
+
+                    long allocNow = GC.GetTotalAllocatedBytes(false);
+                    if (_allocBytesBase < 0) _allocBytesBase = allocNow;
+                    _allocKbPerSec = Math.Max(0.0, (allocNow - _allocBytesBase) / (1024.0 * seconds));
+                    _allocBytesBase = allocNow;
                     // R251p (the per-channel census): pull= names EVERY
                     // channel's drain this second (CH1/CH2/.../CHn, in
                     // order) — a starved channel names itself
@@ -20863,28 +20241,24 @@ namespace Enf.OcsFFT.App.Views
                             if (_drainStuckTicks[ch] > stuckMax) stuckMax = _drainStuckTicks[ch];
                         }
                     }
+                    double dAvgMs, dMaxMs, bmBuildMs, bmWriteMs, bmOverlayMs;
+                    ScopeChart.TakeDrawMetrics(out dAvgMs, out dMaxMs, out bmBuildMs, out bmWriteMs, out bmOverlayMs);
+                    double ovMaxMs = ScopeChart.TakeOverviewEnvelopeMaxMs();
+                    long buildMaxBits = Interlocked.Exchange(ref _planarBuildMaxMsBits, 0L);
+                    double planarBuildMs = buildMaxBits == 0L ? 0.0 : BitConverter.Int64BitsToDouble(buildMaxBits);
+                    double metricsMaxMs = _fastMetricsFeed != null ? _fastMetricsFeed.TakeMaxComputeMs() : 0.0;
+                    double scopeFftMaxMs = TakeScopeFftMaxMs();
+                    double totalFftMaxMs = Math.Max(scopeFftMaxMs, ScopeTapHub.HasSubscribers ? ScopeTapHub.LiveTickMaxMs : 0.0);
+                    string nicSummary = TrySampleNicTelemetry(seconds);
                     string census = "census build=" + Enf.OcsFFT.Core.BuildInfo.Id
-                        // R655 (F7): the census is the one place that prints
-                        // what the numbers beside it were measured WITH. A
-                        // machine without a high-resolution counter quantises
-                        // every interval on this line to ~15.6 ms, which is
-                        // larger than the frame period it reports — the
-                        // reader is entitled to know that before trusting
-                        // fmax, and shown it rather than left to assume.
                         + " clk=" + (MonoClock.HighResolution
                             ? MonoClock.TickMs.ToString("G3", CultureInfo.InvariantCulture) + "ms"
                             : "LOW-RES " + MonoClock.TickMs.ToString("0.##", CultureInfo.InvariantCulture) + "ms")
                         + " t=" + (MonoClock.MsBetween(_runStartTicks, now) / 1000.0).ToString("0", CultureInfo.InvariantCulture)
-                        + "s cint=" + seconds.ToString("0.00", CultureInfo.InvariantCulture)   // R282at-B8 (agent 1): the census's own TRUE interval — upd/rnd/pin/rwr are read-and-reset totals; a stretched second must never read as a burst (his B7 log: upd=544 over cint=5.75 = 47.3/s, not a storm)
+                        + "s cint=" + seconds.ToString("0.00", CultureInfo.InvariantCulture)
                         + "s cfg=" + _enabledCount.ToString(CultureInfo.InvariantCulture) + "ch/"
                         + (_activeSampleRate / 1000.0).ToString("0", CultureInfo.InvariantCulture) + "k/"
                         + (_rollingWindowSeconds * 1000.0).ToString("0.##", CultureInfo.InvariantCulture) + "ms"
-                        // R255-a: the regime tag — a census line must never be
-                        // mistakable for the other mode's semantics (rolling
-                        // = the visible-window record (R275: the last
-                        // 10 x s/div of samples, with the stale-edge guard)
-                        // + the drain; triggered = last-capture meters + the
-                        // capture loop).
                         + (_triggerMode
                             ? " mode=trg" + (_singleShot ? "/single" : "")
                             : " mode=roll")
@@ -20892,59 +20266,43 @@ namespace Enf.OcsFFT.App.Views
                         + (ScopeChart.Visibility != Visibility.Visible ? " chart=off" : "")
                         + " fps=" + _fps.Fps.ToString("F0", CultureInfo.InvariantCulture)
                         + " fmax=" + _fps.MaxGapMs.ToString("F0", CultureInfo.InvariantCulture) + "ms"
-                        // R253-c (the frame-gap distribution): the SHAPE of
-                        // the second, not just its worst moment — g50/g95/g99
-                        // are the gap percentiles and gN counts the > 50 ms
-                        // mega-gaps. A bimodal second (steady 16 ms frames +
-                        // rare environmental stalls) reads gN small with a
-                        // huge g99; a cadence problem reads gN large with a
-                        // moderate g99. upd=/rnd= is the update:render ratio
-                        // (AppendStream calls vs actual chart renders) — how
-                        // much update work the renderer coalesces vs repeats.
                         + " g50=" + _fps.GapP50Ms.ToString("F0", CultureInfo.InvariantCulture)
                         + "/g95=" + _fps.GapP95Ms.ToString("F0", CultureInfo.InvariantCulture)
                         + "/g99=" + _fps.GapP99Ms.ToString("F0", CultureInfo.InvariantCulture)
                         + "ms gN=" + _fps.BigGapCount.ToString(CultureInfo.InvariantCulture)
-                        + " fgap=" + _fps.MaxGapEverMs.ToString("F0", CultureInfo.InvariantCulture) + "ms"   // R282at-B9: the run's worst gap EVER, latched — the B8 t=34 freeze (2052 ms) never showed in fmax= (the stalled window published between censuses); the biggest event can never be swallowed again
+                        + " fgap=" + _fps.MaxGapEverMs.ToString("F0", CultureInfo.InvariantCulture) + "ms"
                         + " upd=" + ScopeChart.TakeAppendCount().ToString(CultureInfo.InvariantCulture)
                         + " rnd=" + ScopeChart.TakeRenderCount().ToString(CultureInfo.InvariantCulture)
-                        // R282ai (the render-budget split — the R282ah
-                        // bench's own ask, by the numbers): pin= the
-                        // per-frame VIEWPORT PINS (the composition path's
-                        // whole job now — a healthy roll reads ≈ the fps,
-                        // never the storm), rwr= the pull-owned SERIES
-                        // REWRITES (healthy ≈ ticks x visible channels +
-                        // state refreshes; the disease ran the rewrite
-                        // path at the full frame rate)
                         + " pin=" + _viewPinCount.ToString(CultureInfo.InvariantCulture)
                         + " rwr=" + _seriesRewriteCount.ToString(CultureInfo.InvariantCulture)
-                        + " dmax=" + ScopeChart.TakeDrawMaxMs().ToString("F1", CultureInfo.InvariantCulture) + "ms"
+                        + " davg=" + dAvgMs.ToString("F1", CultureInfo.InvariantCulture) + "ms"
+                        + " dmax=" + dMaxMs.ToString("F1", CultureInfo.InvariantCulture) + "ms"
+                        + " bmBuild=" + bmBuildMs.ToString("F1", CultureInfo.InvariantCulture)
+                        + " bmWrite=" + bmWriteMs.ToString("F1", CultureInfo.InvariantCulture)
+                        + " bmOverlay=" + bmOverlayMs.ToString("F1", CultureInfo.InvariantCulture)
+                        + " buildMs=" + planarBuildMs.ToString("F1", CultureInfo.InvariantCulture) + "ms"
+                        + " compLag=" + _secDoneCompLagMaxMs.ToString("F1", CultureInfo.InvariantCulture) + "ms"
+                        + " metricsMs=" + metricsMaxMs.ToString("F1", CultureInfo.InvariantCulture) + "ms"
+                        + " alloc=" + _allocKbPerSec.ToString("F0", CultureInfo.InvariantCulture) + "KB/s"
+                        + " direct=" + (_planarDirectActive ? "on" : "off")
+                          + "(declines=" + _planarDirectDeclineCount.ToString(CultureInfo.InvariantCulture)
+                          + (!string.IsNullOrEmpty(_planarDirectBlockReason) && !_planarDirectActive ? ":" + _planarDirectBlockReason : "")
+                          + ")"
                         + " tick=" + _tickMs.ToString("F1", CultureInfo.InvariantCulture)
-                        + "ms tmax=" + stats.TickMax.ToString("F1", CultureInfo.InvariantCulture)   // R282at A5: the block
+                        + "ms tmax=" + stats.TickMax.ToString("F1", CultureInfo.InvariantCulture)
                         + "ms dms=" + (stats.DmsCount > 0
                               ? (stats.DmsSum / stats.DmsCount).ToString("F1", CultureInfo.InvariantCulture)
                               : "0.0")
-                          + "/" + stats.DmsMax.ToString("F1", CultureInfo.InvariantCulture) + "ms"   // R282at A5: the block
-                        // R766 (THE TICK'S FOUR-WAY SPLIT): the per-tick ms
-                        // each phase of the drain worker spent in this
-                        // worker-owned meter window. dms= is tick-start
-                        // through round-pass completion (fair + round);
-                        // tp= shows the four averages separately, so
-                        // the ~13 ms/tick that no counter could name is now
-                        // a printed number rather than an inference. Read
-                        // them together -- a big `other` means the tick is
-                        // waiting on a lock or the recorder, a big `feed`
-                        // means the mirror/measurement tail is the cost, and
-                        // a big `fair` means the lockstep pass is.
+                          + "/" + stats.DmsMax.ToString("F1", CultureInfo.InvariantCulture) + "ms"
                         + " tp=" + (stats.DmsCount > 0
                               ? (stats.FairMsSum / stats.DmsCount).ToString("F1", CultureInfo.InvariantCulture)
                                 + "/" + (stats.RoundMsSum / stats.DmsCount).ToString("F1", CultureInfo.InvariantCulture)
                                 + "/" + (stats.FeedMsSum / stats.DmsCount).ToString("F1", CultureInfo.InvariantCulture)
                                 + "/" + (stats.OtherMsSum / stats.DmsCount).ToString("F1", CultureInfo.InvariantCulture)
                               : "0.0/0.0/0.0/0.0") + "ms"
-                        + " rmax=" + _secDoneReadMax.ToString("F1", CultureInfo.InvariantCulture) + "ms"   // R282at part B: UI-measured, UI-rotated (never the block)
-                        + " smax=" + _secDoneStatMax.ToString("F1", CultureInfo.InvariantCulture) + "ms"   // R282at part B: UI-measured, UI-rotated (never the block)
-                        + " ovmax=" + ScopeChart.TakeOverviewEnvelopeMaxMs().ToString("F1", CultureInfo.InvariantCulture) + "ms"
+                        + " rmax=" + _secDoneReadMax.ToString("F1", CultureInfo.InvariantCulture) + "ms"
+                        + " smax=" + _secDoneStatMax.ToString("F1", CultureInfo.InvariantCulture) + "ms"
+                        + " ovmax=" + ovMaxMs.ToString("F1", CultureInfo.InvariantCulture) + "ms"
                         // R682 (F1): the live envelope index runs in SHADOW
                         // beside the legacy fold — it draws nothing. This
                         // is the only place its verdict surfaces: frames
@@ -21081,11 +20439,10 @@ namespace Enf.OcsFFT.App.Views
                         + BuildCensusEpochs()
                         + Core.ScopeDiag.CensusField()   // R282at-B22: the diag interval's own line — the trail a silent native death leaves in the log
                         + " sinc=" + _sincFactor.ToString(CultureInfo.InvariantCulture)
-                        + " fft=" + (ScopeTapHub.HasSubscribers
+                        + " fft=" + (ScopeTapHub.HasSubscribers || _scopeFftWorkerActive
                             ? "1" : "0")
-                        + (ScopeTapHub.HasSubscribers
-                            ? " fftms=" + ScopeTapHub.LiveTickMaxMs.ToString("F0", CultureInfo.InvariantCulture) + "ms"   // R282at-B9: the FFT live tick's own worst cost (the B8 tax: fps 44->32 with fft=1) — owned or alibied
-                            : "")
+                        + " fftms=" + totalFftMaxMs.ToString("F1", CultureInfo.InvariantCulture) + "ms"
+                        + (!string.IsNullOrEmpty(nicSummary) ? " " + nicSummary : "")
                         + " drop=" + FormatRate(dropRate) + "S/s"
                         + " wire=" + (censusBoard != null && censusBoard.DseqGapsSaturated ? ">=" : "")
                           + wireGaps.ToString(CultureInfo.InvariantCulture) + "g"
@@ -21194,7 +20551,68 @@ namespace Enf.OcsFFT.App.Views
             return "gen0 " + _gc0Rate.ToString("0", CultureInfo.InvariantCulture)
                 + "/s · gen1 " + _gc1Rate.ToString("0", CultureInfo.InvariantCulture)
                 + "/s · gen2 " + _gc2Rate.ToString("0", CultureInfo.InvariantCulture)
-                + "/s";
+                + "/s · alloc " + _allocKbPerSec.ToString("0", CultureInfo.InvariantCulture) + "KB/s";
+        }
+
+        private string TrySampleNicTelemetry(double seconds)
+        {
+            if (!(seconds > 0.0)) return null;
+            try
+            {
+                long nowTicks = System.Diagnostics.Stopwatch.GetTimestamp();
+                if (_nicAdapter == null && (_nicResolveTicks == 0
+                    || (nowTicks - _nicResolveTicks) >= 5L * System.Diagnostics.Stopwatch.Frequency))
+                {
+                    _nicResolveTicks = nowTicks;
+                    var nics = System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces();
+                    System.Net.NetworkInformation.NetworkInterface chosen = null;
+                    for (int i = 0; i < nics.Length; i++)
+                    {
+                        var nic = nics[i];
+                        if (nic == null || nic.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Up)
+                            continue;
+                        if (nic.NetworkInterfaceType == System.Net.NetworkInformation.NetworkInterfaceType.Loopback)
+                            continue;
+                        if (nic.NetworkInterfaceType == System.Net.NetworkInformation.NetworkInterfaceType.Ethernet
+                            || nic.NetworkInterfaceType == System.Net.NetworkInformation.NetworkInterfaceType.GigabitEthernet)
+                        {
+                            chosen = nic;
+                            break;
+                        }
+                        if (chosen == null) chosen = nic;
+                    }
+                    _nicAdapter = chosen;
+                    _nicRxBytesBase = -1L;
+                    _nicRxDiscardsBase = -1L;
+                    _nicRxErrorsBase = -1L;
+                }
+                if (_nicAdapter == null) return null;
+                var ipStats = _nicAdapter.GetIPStatistics();
+                long rxBytes = ipStats.BytesReceived;
+                long rxDiscards = ipStats.IncomingPacketsDiscarded;
+                long rxErrors = ipStats.IncomingPacketsWithErrors;
+                if (_nicRxBytesBase < 0)
+                {
+                    _nicRxBytesBase = rxBytes;
+                    _nicRxDiscardsBase = rxDiscards;
+                    _nicRxErrorsBase = rxErrors;
+                    return null;
+                }
+                double mbPerSec = Math.Max(0.0, (rxBytes - _nicRxBytesBase) / (1048576.0 * seconds));
+                long discDelta = Math.Max(0L, rxDiscards - _nicRxDiscardsBase);
+                long errDelta = Math.Max(0L, rxErrors - _nicRxErrorsBase);
+                _nicRxBytesBase = rxBytes;
+                _nicRxDiscardsBase = rxDiscards;
+                _nicRxErrorsBase = rxErrors;
+                return "nic=" + mbPerSec.ToString("F2", CultureInfo.InvariantCulture)
+                    + "MB/s(disc=" + discDelta.ToString(CultureInfo.InvariantCulture)
+                    + ",err=" + errDelta.ToString(CultureInfo.InvariantCulture) + ")";
+            }
+            catch
+            {
+                _nicAdapter = null;
+                return null;
+            }
         }
 
         /// <summary>R251i: the last ~64 seconds of census lines, one per
@@ -21237,13 +20655,15 @@ namespace Enf.OcsFFT.App.Views
         {
             var planar = _runPlanarShadow;
             if (_runPlanarLive && planar != null && (planar.SampleIndexEstimated || planar.Store.SampleIndexEstimated
-                || planar.RejectedFrames != 0 || planar.CompatibilityRejectedFrames != 0 || planar.FaultCount != 0)) return true;
-            DeviceStreamSource[] taps = _runDeviceTapsFrozen;
-            if (taps == null) return false;
-            for (int i = 0; i < taps.Length; i++)
+                || planar.RejectedFrames != 0 || planar.FaultCount != 0)) return true;
+            var frozen = _runPlanarSourcesFrozen;
+            if (frozen != null)
             {
-                DeviceStreamSource tap = taps[i];
-                if (tap != null && tap.IndexIntegrityAnomaly) return true;
+                for (int i = 0; i < frozen.Length; i++)
+                {
+                    var src = frozen[i];
+                    if (src != null && src.IndexIntegrityAnomaly) return true;
+                }
             }
             return false;
         }
@@ -22149,8 +21569,8 @@ namespace Enf.OcsFFT.App.Views
                     || _vdiv == null || _position == null || ch >= _vdiv.Length || ch >= _position.Length
                     || vdiv[p] != VdivOf(ch) || position[p] != PositionOf(ch)
                     || _chanSkew == null || ch >= _chanSkew.Length || _chanSkew[ch] != 0) return false;
-                var stage = _sources[ch] as PumpedSampleSource; var tap = _sources[ch] as DeviceStreamSource;
-                if ((stage == null || !stage.IsFromDevice(_runDevice)) && (tap == null || !tap.IsFromDevice(_runDevice))) return false;
+                var planarSrc = _sources[ch] as Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource;
+                if (planarSrc == null || !planarSrc.IsFromDevice(_runDevice)) return false;
             }
             try
             {
@@ -26871,12 +26291,12 @@ namespace Enf.OcsFFT.App.Views
                         if (_autoMode)
                         {
                             _lastWindowTicks = MonoClock.Ticks;
-                            EnsureAutoTimer();
-                            _autoTimer.Start();
+                            _autoTimerActive = true;
+                            _autoNextTickMs = Environment.TickCount64 + 120L;
                         }
-                        else if (_autoTimer != null)
+                        else
                         {
-                            _autoTimer.Stop();
+                            _autoTimerActive = false;
                         }
                         UpdateStatus();
                     }
@@ -28641,6 +28061,7 @@ namespace Enf.OcsFFT.App.Views
             Enf.OcsFFT.App.Services.BoardSession.CalibrationChanged -= OnBoardCalibrationChanged;
             // Retire drain before handing the session to its async finalizer.
             System.Threading.Interlocked.Increment(ref _drainGeneration);
+            System.Threading.Interlocked.Increment(ref _planarFrameGeneration);
             _fileZoomPyramidClosed = true;
             RetireFileViewJobs();   // a closed window owns no file jobs or cached results
             _fileZoomPyramid.Dispose();
@@ -28694,17 +28115,17 @@ namespace Enf.OcsFFT.App.Views
             // _running side-effect ordering below, never by law). The
             // stream/status timers and the session logger's tick were already
             // stopped here; these five join them.
-            _rearmTimer.Stop();
-            _timebaseSettleTimer.Stop();
-            _timebaseDwellTimer.Stop();
+            _rearmDeadlineMs = 0L;
+            _timebaseSettleDeadlineMs = 0L;
+            _timebaseDwellDeadlineMs = 0L;
             _timebaseDwellPending = false;   // the ghost chain's head — no pending rung outlives the window
-            if (_autoTimer != null) _autoTimer.Stop();
-            if (_triggerStatusTimer != null) _triggerStatusTimer.Stop();
-            if (_singleArmTimer != null) _singleArmTimer.Stop();
+            _autoTimerActive = false;
+            _triggerStatusActive = false;
+            _singleArmDeadlineMs = 0L;
             _running = false;
             _stopTriggered = true;
-            _streamTimer.Stop();
-            _statusTimer.Stop();
+            _streamTimerRunning = false;
+            _uiHousekeepingTimer.Stop();
             CompositionTarget.Rendering -= OnCompositionFrame;
             ReportWorkbenchBusy();
         }
@@ -29409,18 +28830,13 @@ namespace Enf.OcsFFT.App.Views
                 reason = "For the 1 kHz reference use a sample rate of at least 20 kS/s; no trim applied.";
             else
             {
-                DeviceStreamSource direct = _sources[0] as DeviceStreamSource;
-                PumpedSampleSource pumped = _sources[0] as PumpedSampleSource;
-                string physicalChannel = direct != null ? direct.ChannelId : pumped != null ? pumped.ChannelId : null;
-                bool sameDevice = direct != null ? direct.IsFromDevice(_runDevice)
-                    : pumped != null && pumped.IsFromDevice(_runDevice);
-                bool timingAnomaly = direct != null
-                    ? direct.InvalidRateMetadataFrames > 0 || direct.ObservedRateChanges > 0
-                    : pumped != null && (pumped.InvalidRateMetadataFrames > 0 || pumped.ObservedRateChanges > 0);
-                bool indexAnomaly = direct != null ? direct.IndexIntegrityAnomaly
-                    : pumped != null && pumped.IndexIntegrityAnomaly;
+                var planar = _sources[0] as Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource;
+                string physicalChannel = planar != null ? planar.ChannelId : null;
+                bool sameDevice = planar != null && planar.IsFromDevice(_runDevice);
+                bool timingAnomaly = planar != null && planar.Session.Store.RateTransitionsRejected > 0;
+                bool indexAnomaly = planar != null && planar.IndexIntegrityAnomaly;
                 if (!string.Equals(physicalChannel, "CH1", StringComparison.OrdinalIgnoreCase)
-                    || !sameDevice || (pumped != null && pumped.PumpFaulted))
+                    || !sameDevice || (planar != null && planar.Session.FaultCount > 0))
                     reason = "Scope CH1 must be the active, unfaulted source of this board; no trim applied.";
                 else if (timingAnomaly)
                     reason = "CH1 rate metadata was invalid or changed during this run; window timing is unverified; no trim applied.";
@@ -29812,17 +29228,12 @@ namespace Enf.OcsFFT.App.Views
         /// a single store interleaved the channels into one buffer and made
         /// the sample count meaningless -- so the store is keyed by the tap
         /// that feeds it, and the readout sums them.</summary>
-        private readonly Dictionary<DeviceStreamSource, LosslessCaptureStore> _losslessByTap
-            = new Dictionary<DeviceStreamSource, LosslessCaptureStore>();
-        /// <summary>False until InitializeComponent has returned. The XAML
-        /// defaults fire their Checked handlers while the tree is still
-        /// half-built, so every settings handler guards on this.</summary>
+        private readonly Dictionary<int, LosslessCaptureStore> _losslessByChannel
+            = new Dictionary<int, LosslessCaptureStore>();
+        private readonly object _losslessGate = new object();
         private bool _windowLoaded;
         private bool _losslessAttachBusy;
 
-        /// <summary>Read the user's budget, clamped to what this machine can
-        /// actually give. A number the machine cannot honour is refused
-        /// HERE rather than at the first failing allocation.</summary>
         private long LosslessBudgetBytesFromUi()
         {
             double gib = 1.0;
@@ -29840,9 +29251,6 @@ namespace Enf.OcsFFT.App.Views
             long requested = (long)(gib * 1024.0 * 1024.0 * 1024.0);
             long ceiling = LosslessCaptureStore.MaximumBudgetBytes();
             if (requested > ceiling) requested = ceiling;
-            // R742 fix: the budget used to be floored to one 8 192-sample
-            // BLOCK (65 536 bytes), which silently overrode whatever the user
-            // typed. A storage unit is not a minimum. One sample is.
             if (requested < 8L) requested = 8L;
             return requested;
         }
@@ -29858,19 +29266,16 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnLosslessBudgetChanged(object sender, RoutedEventArgs e)
         {
-            // Echo the CLAMPED value back, so the box never shows a number the
-            // store is not actually using.
             long bytes = LosslessBudgetBytesFromUi();
             if (LosslessBudgetBox != null)
             {
                 LosslessBudgetBox.Text = (bytes / (1024.0 * 1024.0 * 1024.0))
                     .ToString("0.0##", CultureInfo.InvariantCulture);
             }
-            if (_losslessByTap.Count > 0)
+            bool active;
+            lock (_losslessGate) active = _losslessByChannel.Count > 0;
+            if (active)
             {
-                // A budget change mid-run starts a fresh store: shrinking a
-                // live store would have to discard already-kept samples, and
-                // that would break the very claim this exists to keep.
                 AttachLosslessToSources();
             }
             PaintLosslessStatus();
@@ -29883,13 +29288,6 @@ namespace Enf.OcsFFT.App.Views
             PaintLosslessStatus();
         }
 
-        /// <summary>R742: the switch the owner asked for. It reaches the
-        /// chart's own per-pixel envelope, which was ALREADY the renderer's
-        /// rule (NativeScopeChart.DrawUniformLine buckets a dense trace by
-        /// plot width and takes the exact extrema of each column), so this is
-        /// not a second reducer bolted on top — it is the off switch that rule
-        /// never had. The lossless store is unaffected in either state: a
-        /// reduction is a drawing decision, never a recording one.</summary>
         private void OnMinMaxChanged(object sender, RoutedEventArgs e)
         {
             _minMaxEnabled = MinMaxCheck == null || MinMaxCheck.IsChecked == true;
@@ -29901,12 +29299,6 @@ namespace Enf.OcsFFT.App.Views
 
         private void ApplyMinMaxToCharts()
         {
-            // R744t: one try around BOTH charts meant a throw on the second
-            // left the two of them disagreeing -- the scope reducing and
-            // the zoom not -- with an empty catch to keep it quiet. Two
-            // independent sinks, two guards, and a throw is NAMED instead
-            // of swallowed: the switch and the two charts must never
-            // disagree about whether reduction is on.
             bool scopeFailed = false, zoomFailed = false;
             try
             {
@@ -29928,11 +29320,6 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
-        /// <summary>Build (or rebuild) a store for EVERY live device tap and
-        /// attach it. Called on a settings change and at the start of a run.
-        /// Detaching first is deliberate: a tap must never hold a store the UI
-        /// has stopped reading, or its samples accumulate in a buffer nobody
-        /// will ever size or free.</summary>
         private void AttachLosslessToSources()
         {
             _losslessAttachBusy = true;
@@ -29941,51 +29328,50 @@ namespace Enf.OcsFFT.App.Views
                 DetachLossless();
                 bool want = LosslessCaptureCheck != null && LosslessCaptureCheck.IsChecked == true;
                 if (!want) return;
-                // XAML's IsChecked="True" fires Checked DURING InitializeComponent,
-                // when most of this window is still null. Nothing is lost by
-                // waiting: a run start calls this again once the window is whole.
                 if (!_windowLoaded) return;
-                if (_runDeviceTaps == null || _runDeviceTaps.Count == 0) return;
+                var session = _runPlanarShadow;
+                var planarSources = _runPlanarSourcesFrozen;
+                if (session == null || planarSources == null || planarSources.Length == 0) return;
 
                 long budget = LosslessBudgetBytesFromUi();
                 bool disk = LosslessDiskCheck != null && LosslessDiskCheck.IsChecked == true;
                 double rate = SelectedSampleRate();
                 if (!(rate > 0.0)) rate = 1.0;
 
-                // Split the RAM budget across the taps that will use it, so
-                // four channels at 1 GiB do not become four gigabytes. The
-                // remainder goes to the last so nothing is rounded away.
-                int n = _runDeviceTaps.Count;
-                for (int i = 0; i < n; i++)
+                int n = planarSources.Length;
+                var stores = new LosslessCaptureStore[session.PlaneCount];
+                lock (_losslessGate)
                 {
-                    DeviceStreamSource tap = _runDeviceTaps[i];
-                    if (tap == null) continue;
-                    long share = i == n - 1
-                        ? budget - (budget / n) * (n - 1)
-                        : budget / n;
-                    // One sample, not one block: a tiny share must produce a
-                    // tiny store that counts its refusals, never a store that
-                    // quietly ignores the setting.
-                    if (share < 8L) share = 8L;
-
-                    string path = null;
-                    if (disk)
+                    for (int i = 0; i < n; i++)
                     {
-                        path = BuildLosslessDiskPath();
-                        if (path != null)
-                        {
-                            string stem = Path.GetFileNameWithoutExtension(path);
-                            string ext = Path.GetExtension(path);
-                            string dir = Path.GetDirectoryName(path);
-                            path = Path.Combine(dir, stem + "_" + (i + 1).ToString(
-                                CultureInfo.InvariantCulture) + ext);
-                        }
-                    }
+                        var src = planarSources[i];
+                        if (src == null) continue;
+                        long share = i == n - 1
+                            ? budget - (budget / n) * (n - 1)
+                            : budget / n;
+                        if (share < 8L) share = 8L;
 
-                    var store = new LosslessCaptureStore(rate, share, path);
-                    _losslessByTap[tap] = store;
-                    tap.SetRecorder(store);
+                        string path = null;
+                        if (disk)
+                        {
+                            path = BuildLosslessDiskPath();
+                            if (path != null)
+                            {
+                                string stem = Path.GetFileNameWithoutExtension(path);
+                                string ext = Path.GetExtension(path);
+                                string dir = Path.GetDirectoryName(path);
+                                path = Path.Combine(dir, stem + "_" + (i + 1).ToString(
+                                    CultureInfo.InvariantCulture) + ext);
+                            }
+                        }
+
+                        var store = new LosslessCaptureStore(rate, share, path);
+                        _losslessByChannel[src.PlaneIndex] = store;
+                        if (src.PlaneIndex >= 0 && src.PlaneIndex < stores.Length)
+                            stores[src.PlaneIndex] = store;
+                    }
                 }
+                session.AttachLosslessRecorders(stores);
             }
             finally
             {
@@ -29993,17 +29379,8 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
-        /// <summary>R742c: the capture a user just finished recording, kept so
-        /// the Save buttons work AFTER Stop. One entry per channel, replaced
-        /// when a new run starts -- never accumulated, so a session that runs
-        /// a hundred times holds one recording, not a hundred.</summary>
         private readonly List<KeyValuePair<int, LosslessCaptureStore>> _finishedCaptures
             = new List<KeyValuePair<int, LosslessCaptureStore>>();
-        /// <summary>R742c: the teardown worker writes _finishedCaptures while
-        /// the 500 ms status beat on the UI thread reads it. An enumerator
-        /// invalidated mid-walk by a Clear() throws, so both sides take this
-        /// gate. It is held for list copies only -- never across a Report()
-        /// or any I/O -- so the UI beat cannot be delayed by a slow disk.</summary>
         private readonly object _finishedGate = new object();
 
         private List<KeyValuePair<int, LosslessCaptureStore>> FinishedSnapshot()
@@ -30016,41 +29393,24 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
-        /// <summary>R742c: called when a run's taps retire. Detaches every
-        /// recorder, closes the disk leg so its header count is patched and
-        /// its last buffer reaches the OS, and moves the stores to
-        /// <see cref="_finishedCaptures"/> so the samples survive the Stop.
-        ///
-        /// Safe to call twice: the live dictionary is empty the second time.</summary>
         private void RetireLosslessLeg()
         {
-            if (_losslessByTap.Count == 0) return;
-
-            // Detach on the UI thread: it is a lock and a field write, and the
-            // tap must stop appending BEFORE any file is closed underneath it.
             var retired = new List<KeyValuePair<int, LosslessCaptureStore>>();
-            int index = 0;
-            foreach (KeyValuePair<DeviceStreamSource, LosslessCaptureStore> pair in _losslessByTap)
+            var session = _runPlanarShadow;
+            try { if (session != null) session.DetachLosslessRecorders(); } catch { }
+            lock (_losslessGate)
             {
-                if (pair.Value == null) continue;
-                index++;
-                try
+                if (_losslessByChannel.Count == 0) return;
+                int index = 0;
+                foreach (var pair in _losslessByChannel)
                 {
-                    if (pair.Key != null) pair.Key.SetRecorder(null);
+                    if (pair.Value == null) continue;
+                    index++;
+                    retired.Add(new KeyValuePair<int, LosslessCaptureStore>(index, pair.Value));
                 }
-                catch (Exception ex)
-                {
-                    Log.Info("R742 capture retire (detach): " + ex);
-                }
-                retired.Add(new KeyValuePair<int, LosslessCaptureStore>(index, pair.Value));
+                _losslessByChannel.Clear();
             }
-            _losslessByTap.Clear();
-            // R742/R745: keep at most ONE completed lossless capture in RAM.
-            // The old merge carried every previous non-empty store forward,
-            // despite the one-capture contract in the field comment. Repeated
-            // Run/Stop cycles therefore accumulated one large RAM store per
-            // run. The latest non-empty capture replaces the previous one;
-            // an empty run does not destroy a useful prior capture.
+
             var retainedThisRun = new List<KeyValuePair<int, LosslessCaptureStore>>();
             long retainedThisRunSamples = 0;
             for (int i = 0; i < retired.Count; i++)
@@ -30087,15 +29447,8 @@ namespace Enf.OcsFFT.App.Views
                 Log.Warn("Lossless capture — released " + replacedSamples.ToString("N0", CultureInfo.InvariantCulture)
                     + " sample(s) from the previous unsaved capture; RAM retention is limited to the newest completed capture. Export a capture before arming another one.");
             }
-            // This runs on the TEARDOWN WORKER, not the UI thread: touch the
-            // readout through the dispatcher or not at all.
             Dispatcher.BeginInvoke(new Action(delegate { PaintLosslessStatus(); }));
 
-            // Close the files OFF the UI thread. CloseDiskLeg flushes whatever
-            // FileStream still holds -- up to 64 KiB per channel -- and this
-            // runs inside StopRunDevice, which the R255-b law requires to
-            // return immediately. A flush on the UI thread here would be the
-            // same hidden freeze that law exists to ban.
             if (retired.Count == 0) return;
             var closer = new Thread(delegate()
             {
@@ -30111,14 +29464,11 @@ namespace Enf.OcsFFT.App.Views
             closer.Start();
         }
 
-        /// <summary>Detach every tap and close every disk leg. Used when the
-        /// settings change and when a new run replaces the previous leg. The
-        /// stores are moved to <see cref="_finishedCaptures"/> first, so a
-        /// settings change mid-session cannot silently destroy a recording
-        /// the user has not saved yet.</summary>
         private void DetachLossless()
         {
-            if (_losslessByTap.Count == 0) return;
+            bool any;
+            lock (_losslessGate) any = _losslessByChannel.Count > 0;
+            if (!any) return;
             RetireLosslessLeg();
         }
 
@@ -30140,23 +29490,21 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
-        /// <summary>Refresh the one line under the checkboxes. Deliberately
-        /// quiet: it reads as a status, not an alarm, until something is
-        /// actually refused — and then it says so in capitals.</summary>
         private void PaintLosslessStatus()
         {
             if (LosslessStatusText == null) return;
-            // TryFindResource, not FindResource: a missing key must leave the
-            // brush alone, never throw on a background status paint. This is
-            // the pattern the file already uses at line 2609.
             Brush dim = TryFindResource("Brush.TextDim") as Brush;
             Brush warn = TryFindResource("Brush.Warning") as Brush;
 
-            if (_losslessByTap.Count == 0)
+            List<LosslessCaptureStore> activeStores = null;
+            lock (_losslessGate)
             {
-                // A finished capture that is still on disk/in RAM must not read
-                // as "nothing happened" -- the Save buttons below are exactly
-                // for that data.
+                if (_losslessByChannel.Count > 0)
+                    activeStores = new List<LosslessCaptureStore>(_losslessByChannel.Values);
+            }
+
+            if (activeStores == null || activeStores.Count == 0)
+            {
                 long keptSamples = 0;
                 long keptRefused = 0;
                 List<KeyValuePair<int, LosslessCaptureStore>> finished = FinishedSnapshot();
@@ -30186,12 +29534,10 @@ namespace Enf.OcsFFT.App.Views
             }
             else
             {
-                // Sum the channels; report the worst one. Six lines of maths
-                // per tick, on a beat that already exists -- never a sample scan.
                 long offered = 0, retained = 0, refused = 0, onDisk = 0, ram = 0, budget = 0;
-                foreach (KeyValuePair<DeviceStreamSource, LosslessCaptureStore> pair in _losslessByTap)
+                for (int i = 0; i < activeStores.Count; i++)
                 {
-                    LosslessCaptureReport r = pair.Value.Report();
+                    LosslessCaptureReport r = activeStores[i].Report();
                     offered += r.Offered;
                     retained += r.Retained;
                     refused += r.RefusedForBudget;
@@ -30202,8 +29548,8 @@ namespace Enf.OcsFFT.App.Views
 
                 var text = new StringBuilder();
                 text.Append(FormatRate(retained)).Append(" held");
-                if (_losslessByTap.Count > 1)
-                    text.Append(" over ").Append(_losslessByTap.Count.ToString(
+                if (activeStores.Count > 1)
+                    text.Append(" over ").Append(activeStores.Count.ToString(
                         CultureInfo.InvariantCulture)).Append(" channels");
                 text.Append(" \u00b7 ").Append(FormatBytes(ram))
                     .Append(" of ").Append(FormatBytes(budget));
@@ -30219,12 +29565,6 @@ namespace Enf.OcsFFT.App.Views
                 }
                 else
                 {
-                    // R744n: RefusedForBudget is Core's ONLY loss field, so
-                    // refused==0 already means "nothing lost". The offered
-                    // counter still disagreed -- that is not a steady state,
-                    // it is a producer that dropped samples without telling
-                    // the store, and this line is the only place that would
-                    // ever say so. Silence here read as "fine".
                     long unaccounted = offered - retained;
                     if (unaccounted < 0) unaccounted = -unaccounted;
                     text.Append(" \u00b7 ").Append(unaccounted.ToString("N0",
@@ -30232,7 +29572,7 @@ namespace Enf.OcsFFT.App.Views
                         .Append(" UNACCOUNTED (not refused, not held)");
                 }
                 LosslessStatusText.Text = text.ToString();
-                bool alarmed = refused > 0 || offered > retained;   // R744n: an unaccounted sample is as loud as a refused one
+                bool alarmed = refused > 0 || offered > retained;
                 Brush use = alarmed ? warn : dim;
                 if (use != null) LosslessStatusText.Foreground = use;
             }
@@ -30245,16 +29585,6 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
-
-
-        // ---- R742: reading the capture back ---------------------------
-        //
-        // The first pass of this round recorded samples and never offered a
-        // way to see them again -- a store that fills and a file nothing can
-        // open. These three handlers close that: CSV for a human, .bin for a
-        // lossless round trip, and Open so the disk leg's own files come back
-        // into the scope instead of sitting unread.
-
         private void OnLosslessExportCsv(object sender, RoutedEventArgs e)
         {
             ExportCapture(asCsv: true);
@@ -30265,19 +29595,8 @@ namespace Enf.OcsFFT.App.Views
             ExportCapture(asCsv: false);
         }
 
-        /// <summary>True while an export thread is alive, so a second click
-        /// cannot start a competing write to the same file.</summary>
         private bool _captureExportBusy;
 
-        /// <summary>Run the write on its OWN thread. Measured cost: a full
-        /// 1 GiB budget is ~1 GB of doubles -- 2 s on an SSD and 10 s on a
-        /// spinning disk, or ~3 GB of text for CSV. On the UI thread that is
-        /// a frozen window with no cancel, which is not an export, it is a
-        /// hang. The producer keeps running because WriteAll holds the ring
-        /// gate for the walk only, and the export reads blocks under it.</summary>
-        /// <summary>R742g: enable or disable the three capture buttons. Null
-        /// checked because a settings paint can run before the panel exists
-        /// (the XAML defaults fire their handlers during InitializeComponent).</summary>
         private void SetCaptureButtonsEnabled(bool on)
         {
             if (LosslessExportCsvButton != null) LosslessExportCsvButton.IsEnabled = on;
@@ -30285,9 +29604,6 @@ namespace Enf.OcsFFT.App.Views
             if (LosslessOpenButton != null) LosslessOpenButton.IsEnabled = on;
         }
 
-        /// <summary>R742d: one worker for both directions. <paramref name="verb"/>
-        /// is what the user is waiting for ("Saving"/"Opening"), so the hint
-        /// never says "saving" while a file is being read.</summary>
         private void RunCaptureWrite(string verb, string noun, Action work)
         {
             if (_captureExportBusy)
@@ -30297,9 +29613,6 @@ namespace Enf.OcsFFT.App.Views
             }
             _captureExportBusy = true;
             ConfigHint.Text = verb + " " + noun + "…";
-            // R742g: a second click used to be refused by a hint line that
-            // scrolled away. Disabling the three buttons says it without
-            // needing to be read, and re-enables itself when the worker ends.
             SetCaptureButtonsEnabled(false);
             var thread = new Thread(delegate()
             {
@@ -30324,25 +29637,22 @@ namespace Enf.OcsFFT.App.Views
             thread.Start();
         }
 
-        /// <summary>Write every captured channel. The store holds the raw
-        /// stream exactly as the board delivered it, so this is an export of
-        /// the recording -- not a redraw of what happened to be on screen.</summary>
-        /// <summary>R742c: whatever is worth saving -- the live run if one is
-        /// recording, otherwise the run that just stopped. A capture whose
-        /// data vanished on Stop would be a capture nobody can use.</summary>
         private List<KeyValuePair<int, LosslessCaptureStore>> CapturesToSave()
         {
             var parts = new List<KeyValuePair<int, LosslessCaptureStore>>();
-            if (_losslessByTap.Count > 0)
+            lock (_losslessGate)
             {
-                int index = 0;
-                foreach (KeyValuePair<DeviceStreamSource, LosslessCaptureStore> pair in _losslessByTap)
+                if (_losslessByChannel.Count > 0)
                 {
-                    if (pair.Value == null) continue;
-                    index++;
-                    parts.Add(new KeyValuePair<int, LosslessCaptureStore>(index, pair.Value));
+                    int index = 0;
+                    foreach (var pair in _losslessByChannel)
+                    {
+                        if (pair.Value == null) continue;
+                        index++;
+                        parts.Add(new KeyValuePair<int, LosslessCaptureStore>(index, pair.Value));
+                    }
+                    return parts;
                 }
-                return parts;
             }
             List<KeyValuePair<int, LosslessCaptureStore>> finished = FinishedSnapshot();
             for (int i = 0; i < finished.Count; i++)

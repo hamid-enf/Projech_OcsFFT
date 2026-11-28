@@ -32,7 +32,8 @@ namespace Enf.OcsFFT.App.Views
         private TcpFrameSessionV2 _enf2Tcp;
         private long _enf2ViewRevision;
 #pragma warning restore CS0169
-        private DispatcherTimer _enf2DisplayTimer;
+        private bool _enf2LiveDisplayActive;
+        private long _enf2LastDisplayTicks;
         private FrameSessionDescriptorV2 _enf2Descriptor;
         private bool _enf2Stopping;
         private bool _enf2ForTriggered;
@@ -297,14 +298,11 @@ namespace Enf.OcsFFT.App.Views
                     }
                 });
 
-                // Display plumbing prepared — StartRolling will start session + timer + set _running
-                // (kept here to avoid double-start if TryBuildSources is called from triggered path)
+                // Display plumbing prepared — StartRolling starts session + unified CompositionTarget.Rendering frame loop
                 _enf2LastLedgerTicks = System.Diagnostics.Stopwatch.GetTimestamp();
                 _enf2LastLedgerData = 0;
-                _enf2DisplayTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(34) };
-                _enf2DisplayTimer.Tick += OnEnf2DisplayTick;
-                // Not started yet; StartRolling starts it after TryBuildSources returns
-                // Capacity + ledger will tick in the display timer (M13)
+                _enf2LastDisplayTicks = 0;
+                _enf2LiveDisplayActive = false;
 
                 Log.Info(string.Format(System.Globalization.CultureInfo.InvariantCulture,
                     "LEDGER ENF2 live ready: descriptor stream={0} seq={1} G={2} rate={3} mask=0x{4:X} width={5} — will start on Run.",
@@ -320,6 +318,17 @@ namespace Enf.OcsFFT.App.Views
                 try { if (synth != null) synth.Dispose(); } catch { }
                 return false;
             }
+        }
+
+        internal void ServiceEnf2DisplayFrame()
+        {
+            if (!_enf2LiveDisplayActive) return;
+            long now = System.Diagnostics.Stopwatch.GetTimestamp();
+            if (_enf2LastDisplayTicks != 0
+                && (now - _enf2LastDisplayTicks) * 1000L / System.Diagnostics.Stopwatch.Frequency < 33L)
+                return;
+            _enf2LastDisplayTicks = now;
+            OnEnf2DisplayTick(this, EventArgs.Empty);
         }
 
         private void OnEnf2DisplayTick(object sender, EventArgs e)
@@ -850,7 +859,7 @@ namespace Enf.OcsFFT.App.Views
             var sess = _enf2Session;
             if (sess == null) return false;
             _enf2Stopping = true;
-            try { if (_enf2DisplayTimer != null) _enf2DisplayTimer.Stop(); } catch { }
+            _enf2LiveDisplayActive = false;
             bool drained = false;
             string err = null;
             try
@@ -872,12 +881,11 @@ namespace Enf.OcsFFT.App.Views
                 _enf2Synthetic = null;
                 _enf2RawWindow = null;
                 _enf2TriggerWindows = null;
-                _enf2DisplayTimer = null;
+                _enf2LiveDisplayActive = false;
                 _enf2Stopping = false;
                 _running = false;
                 ReportWorkbenchBusy();
                 Log.Info(drained ? "ENF2 live stopped and drained." : "ENF2 live stopped (abort). " + (err ?? ""));
-                if (_enf2DisplayTimer != null) _enf2DisplayTimer = null;
             }
             return true;
         }

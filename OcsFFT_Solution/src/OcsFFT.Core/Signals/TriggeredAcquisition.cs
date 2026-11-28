@@ -96,6 +96,8 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 get
                 {
+                    var pcs = _source as Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource;
+                    if (pcs != null) return pcs.WireIndexApproximatelyVerified;
                     var dss = _source as Enf.OcsFFT.Core.Devices.DeviceStreamSource;
                     if (dss != null) return dss.WireIndexApproximatelyVerified;
                     var pss = _source as Enf.OcsFFT.Core.Devices.PumpedSampleSource;
@@ -230,10 +232,6 @@ namespace Enf.OcsFFT.Core.Signals
 
         private static void RequireIndexedRound(ISampleSource[] sources, int triggerChannel, int length)
         {
-            // R-8G-1: shared-G store is now authoritative (report #1). The old per-channel RoundStart/End equality
-            // assumed independent ring pulls always align — they don't, causing 31 rejects at 3MS/s.
-            // Now: trigger found on reduced data, window [G0,G1) is read atomically from PlanarAcquisitionStore for all channels.
-            // This legacy check is kept for StreamPump path but made permissive: only hard-fail on unverified clock/rate, not on exact G equality.
             var trigger = sources[triggerChannel] as IndexedCaptureSource;
             if (trigger == null) return;
             long start = trigger.RoundStart;
@@ -243,14 +241,12 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 var sibling = sources[i] as IndexedCaptureSource;
                 if (sibling == null) continue;
-                if (!sibling.IsStillVerified)
-                    throw new WireCaptureDiscontinuityException("Trigger channels did not return the same verified device-index/rate span; refusing a count-only pair.");
-                // R-8G-1: allow small G drift (independent pulls) — the store's [G0,G1) window is the truth, not per-channel round
-                if (sibling.RoundStart != start || sibling.RoundEnd != trigger.RoundEnd)
+                if (!sibling.IsStillVerified
+                    || sibling.RoundStart != start
+                    || sibling.RoundEnd != trigger.RoundEnd)
                 {
-                    // Legacy path: log and continue; new Planar path does not use this method at all (it reads shared G window directly)
-                    try { Enf.OcsFFT.Core.Log.Warn(string.Format(System.Globalization.CultureInfo.InvariantCulture,
-                        "R-8G-1 RequireIndexedRound: sibling G drift trigger=[{0},{1}) sibling ch{2}=[{3},{4}) — tolerating via shared store window", start, trigger.RoundEnd, i, sibling.RoundStart, sibling.RoundEnd)); } catch { }
+                    throw new WireCaptureDiscontinuityException(
+                        "Trigger channels did not return the same verified device-index/rate span; refusing a count-only pair.");
                 }
             }
         }

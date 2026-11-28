@@ -46,12 +46,14 @@ namespace Enf.OcsFFT.App.Controls
         {
             public LineKind Kind;
             public bool Visible = true;
+            public bool Scatter;
             public double[] UniformY;
             public double X0;
             public double Dx;
             public double[] ParamX;
             public double[] ParamY;
             public Pen StrokePen;
+            public Brush ScatterBrush;
             public Color StrokeColor;
             public double StrokeThickness = 1.5;
             public double[] StrokeDash;
@@ -259,7 +261,8 @@ namespace Enf.OcsFFT.App.Controls
                     StrokeColor = DefaultColors[i],
                     StrokeThickness = thick,
                     StrokeDash = dash,
-                    StrokePen = BuildPen(DefaultColors[i], thick, dash)
+                    StrokePen = BuildPen(DefaultColors[i], thick, dash),
+                    ScatterBrush = Freeze(new SolidColorBrush(DefaultColors[i]))
                 };
             }
 
@@ -483,6 +486,16 @@ namespace Enf.OcsFFT.App.Controls
             ls.StrokeThickness = nextThick;
             ls.StrokeDash = dashPattern == null ? null : (double[])dashPattern.Clone();
             ls.StrokePen = BuildPen(nextColor, nextThick, ls.StrokeDash);
+            ls.ScatterBrush = Freeze(new SolidColorBrush(nextColor));
+            InvalidatePlot();
+        }
+
+        public void SetScatterMode(int line, bool on)
+        {
+            if (line < 0 || line >= LineCount) return;
+            var ls = _lines[line];
+            if (ls.Scatter == on) return;
+            ls.Scatter = on;
             InvalidatePlot();
         }
 
@@ -548,6 +561,49 @@ namespace Enf.OcsFFT.App.Controls
             }
             InvalidatePlot();
             if (_overviewVisible) _overviewDirty = true;
+        }
+
+        public void SetPreparedStaticData(int line, double[] values, int sourceCount,
+            int stride, double sampleRateHz, double t0Seconds)
+        {
+            if (line < 0 || line >= LineCount) return;
+            if (values == null) throw new ArgumentNullException("values");
+            if (sourceCount < 1 || stride < 1 || stride > sourceCount)
+                throw new ArgumentOutOfRangeException("sourceCount", "A positive source and valid stride are required.");
+            if (double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz) || sampleRateHz <= 0.0)
+                throw new ArgumentOutOfRangeException("sampleRateHz");
+            if (double.IsNaN(t0Seconds) || double.IsInfinity(t0Seconds))
+                throw new ArgumentOutOfRangeException("t0Seconds");
+            long bucketCount = ((long)sourceCount + stride - 1) / stride;
+            long expected = stride == 1 ? bucketCount : bucketCount * 2;
+            if (expected > 40000 || values.Length != expected)
+                throw new ArgumentException("Prepared static values have an invalid shape or exceed the 40,000-point limit.", "values");
+            double lastX = t0Seconds + ((bucketCount - 1) * stride) / sampleRateHz;
+            if (double.IsNaN(lastX) || double.IsInfinity(lastX))
+                throw new ArgumentException("The prepared static time axis is outside the supported range.", "sampleRateHz");
+            for (int i = 0; i < values.Length; i++)
+                if (double.IsNaN(values[i]) || double.IsInfinity(values[i]))
+                    throw new ArgumentException("Prepared static values must be finite.", "values");
+
+            if (stride == 1)
+            {
+                SetLineData(line, values, sampleRateHz, t0Seconds, values.Length);
+                return;
+            }
+            var x = new double[values.Length];
+            for (int bucket = 0; bucket < bucketCount; bucket++)
+            {
+                double bx = t0Seconds + ((long)bucket * stride) / sampleRateHz;
+                x[bucket * 2] = bx;
+                x[bucket * 2 + 1] = bx;
+            }
+            SetParametricData(line, x, values);
+        }
+
+        public void ClearMarkers()
+        {
+            ClearRegionMarkers();
+            ClearPointMarkers();
         }
 
         public void ClearLine(int line)
@@ -1009,7 +1065,11 @@ namespace Enf.OcsFFT.App.Controls
                 if (idx >= LineCount) continue;
                 var ls = _lines[idx];
                 if (!ls.Visible || ls.Kind == LineKind.None) continue;
-                if (ls.Kind == LineKind.Uniform)
+                if (ls.Scatter)
+                {
+                    DrawScatter(dc, plot, ls);
+                }
+                else if (ls.Kind == LineKind.Uniform)
                 {
                     DrawUniformLine(dc, plot, ls.StrokePen, ls.UniformY, ls.X0, ls.Dx);
                 }
@@ -1200,6 +1260,76 @@ namespace Enf.OcsFFT.App.Controls
             }
             geom.Freeze();
             dc.DrawGeometry(null, pen, geom);
+        }
+
+        private void DrawScatter(DrawingContext dc, Rect plot, LineState ls)
+        {
+            Brush brush = ls.ScatterBrush ?? (ls.StrokePen != null ? ls.StrokePen.Brush : TextBrush);
+            if (ls.Kind == LineKind.Parametric)
+            {
+                double[] xs = ls.ParamX;
+                double[] ys = ls.ParamY;
+                if (xs == null || ys == null) return;
+                int n = Math.Min(xs.Length, ys.Length);
+                if (n <= 0) return;
+                double half = n <= 512 ? 2.6 : 1.3;
+                int wPx = Math.Max(1, (int)Math.Ceiling(plot.Width));
+                int hPx = Math.Max(1, (int)Math.Ceiling(plot.Height));
+                bool dedup = n > 2048;
+                bool[] seen = dedup ? new bool[wPx * hPx] : null;
+                var geom = new StreamGeometry();
+                using (StreamGeometryContext ctx = geom.Open())
+                {
+                    for (int i = 0; i < n; i++)
+                    {
+                        double x = xs[i], y = ys[i];
+                        if (double.IsNaN(x) || double.IsInfinity(x) || double.IsNaN(y) || double.IsInfinity(y)) continue;
+                        if (x < _xMin || x > _xMax || y < _yMin || y > _yMax) continue;
+                        double sx = XToScreen(x, plot);
+                        double sy = YToScreen(y, plot);
+                        if (dedup)
+                        {
+                            int ix = (int)(sx - plot.Left);
+                            int iy = (int)(sy - plot.Top);
+                            if (ix < 0 || ix >= wPx || iy < 0 || iy >= hPx) continue;
+                            int cell = iy * wPx + ix;
+                            if (seen[cell]) continue;
+                            seen[cell] = true;
+                        }
+                        ctx.BeginFigure(new Point(sx - half, sy - half), true, true);
+                        ctx.LineTo(new Point(sx + half, sy - half), true, false);
+                        ctx.LineTo(new Point(sx + half, sy + half), true, false);
+                        ctx.LineTo(new Point(sx - half, sy + half), true, false);
+                    }
+                }
+                geom.Freeze();
+                dc.DrawGeometry(brush, null, geom);
+            }
+            else if (ls.Kind == LineKind.Uniform && ls.UniformY != null && ls.Dx > 0)
+            {
+                double[] ys = ls.UniformY;
+                int n = ys.Length;
+                double half = n <= 512 ? 2.6 : 1.3;
+                var geom = new StreamGeometry();
+                using (StreamGeometryContext ctx = geom.Open())
+                {
+                    for (int i = 0; i < n; i++)
+                    {
+                        double x = ls.X0 + i * ls.Dx;
+                        double y = ys[i];
+                        if (double.IsNaN(y) || double.IsInfinity(y)) continue;
+                        if (x < _xMin || x > _xMax || y < _yMin || y > _yMax) continue;
+                        double sx = XToScreen(x, plot);
+                        double sy = YToScreen(y, plot);
+                        ctx.BeginFigure(new Point(sx - half, sy - half), true, true);
+                        ctx.LineTo(new Point(sx + half, sy - half), true, false);
+                        ctx.LineTo(new Point(sx + half, sy + half), true, false);
+                        ctx.LineTo(new Point(sx - half, sy + half), true, false);
+                    }
+                }
+                geom.Freeze();
+                dc.DrawGeometry(brush, null, geom);
+            }
         }
 
         private void DrawPointMarkers(DrawingContext dc, Rect plot)

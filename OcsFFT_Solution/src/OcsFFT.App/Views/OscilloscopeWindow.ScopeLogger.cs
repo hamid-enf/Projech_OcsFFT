@@ -22,7 +22,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly bool[][] _logFftMetrics = { new bool[ScopeSessionSelection.FftMetricCount], new bool[ScopeSessionSelection.FftMetricCount] };
         private readonly bool[] _logWave = new bool[2], _logInput = new bool[2], _logFft = new bool[2];
         private volatile ScopeSessionWriter _scopeLog;
-        private DispatcherTimer _scopeLogTimer;
+        private bool _scopeLogTimerActive;
         private bool _logFinalizing;
         private bool _logConverting;
         private bool _logClosePending;
@@ -72,8 +72,6 @@ namespace Enf.OcsFFT.App.Views
                     fftPanel.Children.Add(check);
                 }
             }
-            _scopeLogTimer = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromSeconds(1) };
-            _scopeLogTimer.Tick += OnScopeLogTick;
         }
         private void OnSelectTabLogger(object sender, RoutedEventArgs e) { SelectOptionsTab(5); }
         private void OnLogBrowse(object sender, RoutedEventArgs e)
@@ -133,7 +131,7 @@ namespace Enf.OcsFFT.App.Views
             LogToggle.Content = "Stop recording";
             LogPath.IsEnabled = false;
             SetLogSelectionEnabled(false);
-            _scopeLogTimer.Start();
+            _scopeLogTimerActive = true;
             LogStatus.Text = "Recording full-precision values · bounded 64 MiB queue. Watch backlog / loss below.";
         }
         private bool HasLogMetrics(int ch)
@@ -162,7 +160,7 @@ namespace Enf.OcsFFT.App.Views
             var session = _scopeLog;
             if (session == null) return;
             _scopeLog = null; // stop acquisition logging before waiting for the native writer
-            if (_scopeLogTimer != null) _scopeLogTimer.Stop();
+            _scopeLogTimerActive = false;
             _logFinalizing = true;
             LogToggle.IsEnabled = false;
             LogStatus.Text = "Capture stopped; sealing the ONE native .enflog in background…";
@@ -237,6 +235,12 @@ namespace Enf.OcsFFT.App.Views
             SetLogSelectionEnabled(true);
             CloseAfterScopeJobs();
         }
+        internal void ServiceScopeLoggerTick()
+        {
+            if (_scopeLogTimerActive)
+                OnScopeLogTick(this, EventArgs.Empty);
+        }
+
         private void OnScopeLogTick(object sender, EventArgs args)
         {
             var log = _scopeLog;

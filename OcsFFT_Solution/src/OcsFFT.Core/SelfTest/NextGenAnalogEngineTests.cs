@@ -37,6 +37,7 @@ namespace Enf.OcsFFT.Core
             CheckStftBudgetedFeedFramesZeroAllocParity();
             CheckM6PyramidCompletenessAndContinuousTailCopy();
             CheckPlanarDisplayFrameBuilderSkewAndExactEndFftTap();
+            CheckPlanarStftSharedEndAndSynchronizedMsoTap();
             CheckRateEpochLogLastFirstSample();
             CheckSynchronizedPairSnapshot();
             CheckPlanarCursor();
@@ -3294,6 +3295,79 @@ namespace Enf.OcsFFT.Core
                     && Math.Abs(ch0Peak - maps[0].MapValue(3000)) < 1e-9
                     && Math.Abs(ch1Trough - maps[1].MapValue(-3000)) < 1e-9,
                     "PlanarDisplayFrameBuilder per-channel lineSkews align Points/Envelope/Cursor and PlanarFftTap.TrySnapshotAtEnd freezes exact cross-channel endG across later writes");
+            }
+        }
+
+        private static void CheckPlanarStftSharedEndAndSynchronizedMsoTap()
+        {
+            const double Fs = 1000000.0;
+            var dev = new FrameTestDevice();
+            using (var session = new PlanarLiveSession(dev, SampleCodeFormat.Int16, new[] { 0, 1, 2 }, 65536, null, new[] { "CH1", "CH2", "CH3" }))
+            {
+                var maps = new[]
+                {
+                    ChannelLinearMap.Identity(16),
+                    ChannelLinearMap.Identity(16),
+                    ChannelLinearMap.Identity(16)
+                };
+                var a0 = new short[2048];
+                var b0 = new short[2048];
+                var c0 = new short[2048];
+                for (int i = 0; i < 2048; i++)
+                {
+                    a0[i] = (short)(i + 10);
+                    b0[i] = (short)(i + 20);
+                    c0[i] = (short)(i + 30);
+                }
+                dev.Emit(new PlanarFrameGroup
+                {
+                    FirstSampleIndex = 0L, SampleCount = 2048, SampleRateHz = Fs,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2", "CH3" },
+                    Int16Planes = new[] { a0, b0, c0 }, LinearMaps = maps
+                });
+
+                var scs = new[] { new ScopeChannel(), new ScopeChannel(), new ScopeChannel() };
+                var stftTap = new PlanarStftTap(session, scs, 3);
+                PlanarStftHeadInfo head;
+                bool gotHead = stftTap.TryGetHead(out head);
+
+                // Emit a subsequent batch AFTER freezing head.PublishedG (2048) to simulate
+                // CH2/CH3 draining later on a live stream. Shared-end cap must clamp all 3 to 2048.
+                dev.Emit(new PlanarFrameGroup
+                {
+                    FirstSampleIndex = 2048L, SampleCount = 1024, SampleRateHz = Fs,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2", "CH3" },
+                    Int16Planes = new[] { new short[1024], new short[1024], new short[1024] }, LinearMaps = maps
+                });
+
+                var d0 = new double[4096];
+                var d1 = new double[4096];
+                var d2 = new double[4096];
+                PlanarStftReadResult r0, r1, r2;
+                bool okStft = gotHead && head.PublishedG == 2048L
+                    && stftTap.TryReadNewAtEnd(0, 0L, head.PublishedG, Fs, head.Generation, d0, out r0)
+                    && stftTap.TryReadNewAtEnd(1, 0L, head.PublishedG, Fs, head.Generation, d1, out r1)
+                    && stftTap.TryReadNewAtEnd(2, 0L, head.PublishedG, Fs, head.Generation, d2, out r2)
+                    && r0.Copied == 2048 && r1.Copied == 2048 && r2.Copied == 2048
+                    && r0.NextG == 2048L && r1.NextG == 2048L && r2.NextG == 2048L
+                    && Math.Abs(d0[2047] - maps[0].MapValue(a0[2047])) < 1e-9
+                    && Math.Abs(d1[2047] - maps[1].MapValue(b0[2047])) < 1e-9
+                    && Math.Abs(d2[2047] - maps[2].MapValue(c0[2047])) < 1e-9;
+
+                // Lockstep 3-channel MSO snapshot across single common snapshot
+                var fftTap = new PlanarFftTap(session, scs, 3);
+                var msoBufs = new[] { new double[512], new double[512], new double[512] };
+                int copied = 0, chMask = 0;
+                long endG = 0L;
+                double msoFs = 0.0;
+                string refusal = null;
+                bool okMso = fftTap.TrySnapshotSynchronizedTail(512, msoBufs,
+                    out copied, out chMask, out endG, out msoFs, out refusal)
+                    && copied == 512 && chMask == 0x7 && endG == 3072L
+                    && Math.Abs(msoFs - Fs) < 1e-6 && refusal == null;
+
+                SelfTestHost.Check(okStft && okMso,
+                    "PlanarStftTap.TryReadNewAtEnd bounds all channels to one PublishedG and PlanarFftTap.TrySnapshotSynchronizedTail captures lockstep MSO frames");
             }
         }
 

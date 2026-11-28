@@ -1920,7 +1920,7 @@
                                             <StackPanel>
                                                 <TextBlock Text="CH1 SPECTRUM" FontSize="10.5" FontWeight="Bold" Foreground="#FFFF7A00" />
                                                 <TextBlock x:Name="FftScopeCh1MetricsText" Text="—"
-                                                           FontFamily="Consolas" FontSize="11" TextWrapping="Wrap" Margin="0,3,0,0"
+                                                           FontFamily="Consolas" FontSize="10.5" TextWrapping="Wrap" Margin="0,3,0,0"
                                                            Foreground="{DynamicResource Brush.Text}" />
                                             </StackPanel>
                                         </Border>
@@ -1929,7 +1929,7 @@
                                             <StackPanel>
                                                 <TextBlock Text="CH2 SPECTRUM" FontSize="10.5" FontWeight="Bold" Foreground="#FF00C8D8" />
                                                 <TextBlock x:Name="FftScopeCh2MetricsText" Text="—"
-                                                           FontFamily="Consolas" FontSize="11" TextWrapping="Wrap" Margin="0,3,0,0"
+                                                           FontFamily="Consolas" FontSize="10.5" TextWrapping="Wrap" Margin="0,3,0,0"
                                                            Foreground="{DynamicResource Brush.Text}" />
                                             </StackPanel>
                                         </Border>
@@ -1938,7 +1938,7 @@
                                             <StackPanel>
                                                 <TextBlock Text="CH3 SPECTRUM" FontSize="10.5" FontWeight="Bold" Foreground="#FF00D4FF" />
                                                 <TextBlock x:Name="FftScopeCh3MetricsText" Text="—"
-                                                           FontFamily="Consolas" FontSize="11" TextWrapping="Wrap" Margin="0,3,0,0"
+                                                           FontFamily="Consolas" FontSize="10.5" TextWrapping="Wrap" Margin="0,3,0,0"
                                                            Foreground="{DynamicResource Brush.Text}" />
                                             </StackPanel>
                                         </Border>
@@ -1963,7 +1963,7 @@
                                                 <ComboBoxItem Content="CH1 + CH2 + CH3 overlay" />
                                             </ComboBox>
                                         </Grid>
-                                        <Grid Height="210">
+                                        <Grid Height="240" MinHeight="220">
                                             <controls:NativeFftChart x:Name="ScopeFftPreviewChart" />
                                             <Border x:Name="ScopeFftRenderPausedBanner" Visibility="Collapsed"
                                                     Background="#FF181A20" BorderBrush="{DynamicResource Brush.Border}"
@@ -1971,7 +1971,7 @@
                                                 <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
                                                     <TextBlock Text="CHART RENDER OFF" FontWeight="Bold" FontSize="12"
                                                                HorizontalAlignment="Center" Foreground="{DynamicResource Brush.Accent}" />
-                                                    <TextBlock Text="Computing full CH1 &amp; CH2 FFT metrics in background with zero chart render cost."
+                                                    <TextBlock Text="Computing full CH1 · CH2 · CH3 FFT metrics in background with zero chart render cost."
                                                                TextWrapping="Wrap" TextAlignment="Center" FontSize="11" Margin="0,4,0,0"
                                                                Foreground="{DynamicResource Brush.TextDim}" />
                                                 </StackPanel>
@@ -2031,7 +2031,7 @@
                                     <StackPanel Margin="6">
                                         <CheckBox x:Name="DeepRecordEnable" Content="Record deep history on the next rolling ENF Run" IsChecked="False" Margin="0,0,0,4"
                                                   ToolTip="Off by default. When checked before Run, records until that acquisition stops. This is separate from Start recording and RAW ADC archive. It can use many gigabytes. Changing the checkbox applies to the next Run, not the current one." />
-                                        <TextBlock Text="Off unless selected. If enabled: %LOCALAPPDATA%\ENF\OcsFFT\records · planar RAW int (exact-index, CONTENT COMPLETE-eligible); opt out with OCSFFT_PLANAR_RECORD=0 for the legacy ENFDEEP2 (indices unverified) path. The selection applies to the next Run; the current recording ends when acquisition stops."
+                                        <TextBlock Text="Off unless selected. If enabled: %LOCALAPPDATA%\ENF\OcsFFT\records · planar RAW int (exact-index, CONTENT COMPLETE-eligible via PlanarLiveSession). The selection applies to the next Run; the current recording ends when acquisition stops."
                                                    FontSize="10.5" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextDim}"/>
                                     </StackPanel>
                                 </GroupBox>

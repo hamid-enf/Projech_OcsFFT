@@ -116,6 +116,19 @@ namespace Enf.OcsFFT.Core.Acquisition
             double[] dest,
             out PlanarStftReadResult result)
         {
+            return TryReadNewAtEnd(scopeChannelIndex, fromG, -1L,
+                expectedSampleRateHz, expectedGeneration, dest, out result);
+        }
+
+        public bool TryReadNewAtEnd(
+            int scopeChannelIndex,
+            long fromG,
+            long maxEndExclusiveG,
+            double expectedSampleRateHz,
+            long expectedGeneration,
+            double[] dest,
+            out PlanarStftReadResult result)
+        {
             result = default(PlanarStftReadResult);
             if (dest == null || dest.Length == 0 || _session.FaultCount > 0 || _session.Store.IsFaulted
                 || scopeChannelIndex < 0 || scopeChannelIndex >= _channelCount)
@@ -148,6 +161,9 @@ namespace Enf.OcsFFT.Core.Acquisition
                         return false;
                     }
 
+                    long effectiveEndG = (maxEndExclusiveG >= 0L && maxEndExclusiveG < boundary.PublishedG)
+                        ? maxEndExclusiveG
+                        : boundary.PublishedG;
                     long cursor = fromG < 0L ? 0L : fromG;
                     long skippedFromOldest = 0L;
                     if (cursor < boundary.FirstValidG)
@@ -156,14 +172,14 @@ namespace Enf.OcsFFT.Core.Acquisition
                         cursor = boundary.FirstValidG;
                     }
 
-                    if (cursor >= boundary.PublishedG)
+                    if (cursor >= effectiveEndG)
                     {
                         if (skippedFromOldest > 0L)
                             Interlocked.Add(ref _lagSamplesTotal[plane], skippedFromOldest);
                         result = new PlanarStftReadResult
                         {
                             Copied = 0,
-                            NextG = boundary.PublishedG,
+                            NextG = effectiveEndG,
                             SkippedFromOldest = skippedFromOldest,
                             GapMissing = 0L,
                             SampleRateHz = boundary.SampleRateHz,
@@ -213,7 +229,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                     if (gaps != null && gi < gaps.Count && gaps[gi].StartG <= cursor)
                     {
                         long holeEnd = gaps[gi].EndG;
-                        if (holeEnd > boundary.PublishedG) holeEnd = boundary.PublishedG;
+                        if (holeEnd > effectiveEndG) holeEnd = effectiveEndG;
                         if (nextRateBreakG < holeEnd) holeEnd = nextRateBreakG;
                         long missing = holeEnd > cursor ? (holeEnd - cursor) : 0L;
                         if (skippedFromOldest > 0L)
@@ -230,7 +246,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                         return true;
                     }
 
-                    long endLimit = boundary.PublishedG;
+                    long endLimit = effectiveEndG;
                     if (nextRateBreakG < endLimit) endLimit = nextRateBreakG;
                     long postGapMissing = 0L;
                     long postGapNextG = 0L;
@@ -238,7 +254,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                     {
                         endLimit = gaps[gi].StartG;
                         long holeEnd = gaps[gi].EndG;
-                        if (holeEnd > boundary.PublishedG) holeEnd = boundary.PublishedG;
+                        if (holeEnd > effectiveEndG) holeEnd = effectiveEndG;
                         if (nextRateBreakG < holeEnd) holeEnd = nextRateBreakG;
                         if (holeEnd > endLimit)
                         {

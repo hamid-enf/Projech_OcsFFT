@@ -170,6 +170,12 @@ namespace Enf.OcsFFT.App.Views
         private string _sourceNote = "";
         private bool _capturing;
         private bool _liveActive;
+        private bool _msoClosed;
+        private long _boardLaCooldownUntilTicks;
+        private string _lastBoardLaError;
+        private int _lastCorrLaneLimit = -1;
+        private bool _lastCorrStmPins;
+        private Enf.OcsFFT.Core.Devices.DeviceCapabilities _lastCorrCaps;
         // Host-side application/tail observation only, not a hardware clock.
         private readonly MsoViewFreshness _viewFreshness = new MsoViewFreshness();
         private readonly DispatcherTimer _liveTimer = new DispatcherTimer();
@@ -190,7 +196,7 @@ namespace Enf.OcsFFT.App.Views
         public MixedSignalWindow()
         {
             InitializeComponent();
-            _tap = ScopeTapHub.Subscribe();
+            _tap = ScopeTapHub.SubscribeFftSnapshot();
 
             MsoChart.SetOverviewVisible(false);
             MsoChart.CursorsChanged += OnChartCursorsMoved;
@@ -212,6 +218,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnWindowClosed(object sender, EventArgs e)
         {
+            _msoClosed = true;
             _liveActive = false;
             _liveTimer.Stop();
             _boardMonitorTimer.Stop();
@@ -2724,10 +2731,16 @@ namespace Enf.OcsFFT.App.Views
         private void PopulateCorrelationLaneCombo(int laneCount, bool stmPinNames)
         {
             if (CorrLaneCombo == null) return;
-            int prev = CorrLaneCombo.SelectedIndex >= 0 ? CorrLaneCombo.SelectedIndex : 0;
-            CorrLaneCombo.Items.Clear();
             Enf.OcsFFT.Core.Devices.DeviceCapabilities caps = CurrentBoardCapabilities();
             int count = ActiveDigitalLaneLimit();
+            if (count == _lastCorrLaneLimit && stmPinNames == _lastCorrStmPins
+                && ReferenceEquals(caps, _lastCorrCaps) && CorrLaneCombo.Items.Count == count)
+                return;
+            _lastCorrLaneLimit = count;
+            _lastCorrStmPins = stmPinNames;
+            _lastCorrCaps = caps;
+            int prev = CorrLaneCombo.SelectedIndex >= 0 ? CorrLaneCombo.SelectedIndex : 0;
+            CorrLaneCombo.Items.Clear();
             for (int lane = 0; lane < count; lane++)
             {
                 string label = LogicLaws.BoardLaneName(caps, lane,
@@ -2915,6 +2928,27 @@ namespace Enf.OcsFFT.App.Views
             // Do not silently ignore a future hub with more physical slots.
             if (chLimit > MixedCapture.MaxAnalogChannels)
                 return MsoTapSnapshotGuard.TrySelect(slots, out analog, out refusal);
+
+            if (ScopeTapHub.IsPlanarFftActiveFor(header))
+            {
+                double[][] planarSlots;
+                double planarFs;
+                long planarEnd;
+                string planarRefusal;
+                if (!ScopeTapHub.TrySnapshotPlanarMso(header, maxSamples,
+                    out planarSlots, out planarFs, out planarEnd, out planarRefusal))
+                {
+                    refusal = planarRefusal;
+                    return false;
+                }
+                if (!MsoTapSnapshotGuard.TrySelect(planarSlots, out analog, out refusal))
+                    return false;
+                sampleRateHz = planarFs;
+                if (stamp != null) stamp.Set(header.RunId, planarEnd, header.Running);
+                published = true;
+                return true;
+            }
+
             // SnapshotLatest cannot return more than one ring's capacity.
             // Do not allocate millions of doubles per channel to ask for it.
             int snapshotCapacity = Math.Min(maxSamples, ScopeTapChannel.RingCapacity);
@@ -3206,48 +3240,79 @@ namespace Enf.OcsFFT.App.Views
             {
                 int tapDepth;
                 if (!TryParseDepth(refTapFs, out tapDepth)) return;
-                double[][] onlyTap;
-                double onlyFs;
-                string onlyRefusal;
-                var onlyStamp = new MsoSnapshotStamp();
-                long onlyTapEpoch = isLiveTick ? ScopeTapHub.MsoSubscriptionEpoch : 0L;
-                long onlyBoundaryEpoch = isLiveTick ? ScopeTapHub.MsoBoundaryEpoch : 0L;
-                if (!TrySnapshotScopeTap(tapDepth, out onlyTap, out onlyFs, out onlyRefusal, onlyStamp)
-                    && !(isLiveTick && TryRetryLiveScopeTap(tapDepth, tapHdr, onlyTapEpoch,
-                        onlyBoundaryEpoch, ref onlyTap, ref onlyFs, ref onlyRefusal, onlyStamp)))
+                if (isLiveTick) tapDepth = Math.Min(tapDepth, 49152);
+                _capturing = true;
+                if (!isLiveTick)
                 {
-                    if (onlyRefusal != null)
-                        StatusText.Text = onlyRefusal + " No new view was applied; any previous view remains.";
-                    else if (!isLiveTick)
-                        StatusText.Text = "Scope Tap has no samples yet — start a run in Oscilloscope, or pick Board LA / .enfcap / Demo.";
-                    return;
+                    CaptureButton.IsEnabled = false;
+                    StatusText.Text = "Capturing Scope Tap\u2026";
                 }
-                if (!object.ReferenceEquals(tapHdr, ScopeTapHub.Current))
+                System.Threading.ThreadPool.QueueUserWorkItem(delegate
                 {
-                    StatusText.Text = "Scope Tap header changed while planning the snapshot. No new view was applied; any previous view remains.";
-                    return;
-                }
-                string note, numericRefusal;
-                MixedCapture candidate;
-                if (!MsoLiveAlignmentGuard.TryAlign(onlyTap, onlyFs, null, 0.0, 0, tapDepth,
-                    out candidate, out note, out numericRefusal))
-                {
-                    StatusText.Text = numericRefusal + " No new view was applied; any previous view remains.";
-                    return;
-                }
-                if (!object.ReferenceEquals(tapHdr, ScopeTapHub.Current))
-                {
-                    StatusText.Text = "Scope Tap header changed before publication. No new view was applied; any previous view remains.";
-                    return;
-                }
-                _capture = candidate;
-                _bpskReferenceBits = null;   // R654 (MS-05): a reference belongs to ONE capture
-                _captureSegmentLen = 0;
-                _sourceNote = note + " [Scope Tap timing and continuity unverified]"
-                    + (tapDepth > ScopeTapChannel.RingCapacity
-                        ? " [Scope Tap history limited to " + ScopeTapChannel.RingCapacity.ToString("N0", CultureInfo.InvariantCulture)
-                            + " samples/channel; view may be shorter]" : "");
-                ApplyNewCapture(!isLiveTick, onlyStamp);
+                    double[][] onlyTap = null;
+                    double onlyFs = 0.0;
+                    string onlyRefusal = null;
+                    var onlyStamp = new MsoSnapshotStamp();
+                    MixedCapture candidate = null;
+                    string note = null;
+                    string numericRefusal = null;
+                    try
+                    {
+                        long onlyTapEpoch = isLiveTick ? ScopeTapHub.MsoSubscriptionEpoch : 0L;
+                        long onlyBoundaryEpoch = isLiveTick ? ScopeTapHub.MsoBoundaryEpoch : 0L;
+                        if (TrySnapshotScopeTap(tapDepth, out onlyTap, out onlyFs, out onlyRefusal, onlyStamp)
+                            || (isLiveTick && TryRetryLiveScopeTap(tapDepth, tapHdr, onlyTapEpoch,
+                                onlyBoundaryEpoch, ref onlyTap, ref onlyFs, ref onlyRefusal, onlyStamp)))
+                        {
+                            if (!object.ReferenceEquals(tapHdr, ScopeTapHub.Current))
+                            {
+                                onlyRefusal = "Scope Tap header changed while planning the snapshot.";
+                            }
+                            else
+                            {
+                                MsoLiveAlignmentGuard.TryAlign(onlyTap, onlyFs, null, 0.0, 0, tapDepth,
+                                    out candidate, out note, out numericRefusal);
+                            }
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        onlyRefusal = "Scope Tap capture failed: " + ex.Message;
+                    }
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        if (_msoClosed) return;
+                        _capturing = false;
+                        CaptureButton.IsEnabled = true;
+                        if (onlyRefusal != null)
+                        {
+                            StatusText.Text = onlyRefusal + " No new view was applied; any previous view remains.";
+                            return;
+                        }
+                        if (candidate == null)
+                        {
+                            if (numericRefusal != null)
+                                StatusText.Text = numericRefusal + " No new view was applied; any previous view remains.";
+                            else if (!isLiveTick)
+                                StatusText.Text = "Scope Tap has no samples yet \u2014 start a run in Oscilloscope, or pick Board LA / .enfcap / Demo.";
+                            return;
+                        }
+                        if (!object.ReferenceEquals(tapHdr, ScopeTapHub.Current))
+                        {
+                            StatusText.Text = "Scope Tap header changed before publication. No new view was applied; any previous view remains.";
+                            return;
+                        }
+                        _capture = candidate;
+                        _bpskReferenceBits = null;   // R654 (MS-05): a reference belongs to ONE capture
+                        _captureSegmentLen = 0;
+                        bool planarNow = ScopeTapHub.IsPlanarFftActiveFor(tapHdr);
+                        _sourceNote = note + (planarNow ? " [Planar lockstep]" : " [Scope Tap timing and continuity unverified]")
+                            + (!planarNow && tapDepth > ScopeTapChannel.RingCapacity
+                                ? " [Scope Tap history limited to " + ScopeTapChannel.RingCapacity.ToString("N0", CultureInfo.InvariantCulture)
+                                    + " samples/channel; view may be shorter]" : "");
+                        ApplyNewCapture(!isLiveTick, onlyStamp);
+                    }));
+                });
                 return;
             }
 
@@ -3256,6 +3321,7 @@ namespace Enf.OcsFFT.App.Views
             int depth;
             if (!TryParseDepth(laRate, out depth)) return;
             if (isLiveTick) depth = Math.Min(depth, 49152);
+            if (!isLiveTick) _boardLaCooldownUntilTicks = 0L;
 
             int tapAsk = depth;
             bool tapDepthCapped = false;
@@ -3271,54 +3337,12 @@ namespace Enf.OcsFFT.App.Views
             }
             string tapDepthNote = (tapDepthCapped
                 ? " [Scope Tap request capped at " + MsoDepthPlanner.MaxSamples.ToString("N0", CultureInfo.InvariantCulture) + " samples]" : "")
-                + (tapAsk > ScopeTapChannel.RingCapacity
+                + (!ScopeTapHub.IsPlanarFftActiveFor(tapHdr) && tapAsk > ScopeTapChannel.RingCapacity
                     ? " [Scope Tap history limited to " + ScopeTapChannel.RingCapacity.ToString("N0", CultureInfo.InvariantCulture)
                             + " samples/channel; view may be shorter]" : "");
-            double[][] tapAnalog;
-            double tapFs;
-            string tapRefusal;
-            var initialStamp = new MsoSnapshotStamp();
-            long initialTapEpoch = isLiveTick ? ScopeTapHub.MsoSubscriptionEpoch : 0L;
-            long initialBoundaryEpoch = isLiveTick ? ScopeTapHub.MsoBoundaryEpoch : 0L;
-            bool hasTap = TrySnapshotScopeTap(tapAsk, out tapAnalog, out tapFs, out tapRefusal, initialStamp);
-            if (!hasTap && isLiveTick)
-                hasTap = TryRetryLiveScopeTap(tapAsk, tapHdr, initialTapEpoch,
-                    initialBoundaryEpoch, ref tapAnalog, ref tapFs, ref tapRefusal, initialStamp);
-            if (!object.ReferenceEquals(tapHdr, ScopeTapHub.Current))
-                tapRefusal = "Scope Tap header changed while planning the initial snapshot; wait and retry.";
-            if (tapRefusal != null)
-            {
-                StatusText.Text = tapRefusal + " No new view was applied; any previous view remains.";
-                return;
-            }
-
+            double[][] tapAnalog = null;
+            double tapFs = 0.0;
             string held = Workbench.Current.DisabledReason(WorkbenchInstruments.LogicAnalyzer);
-            if (held != null)
-            {
-                if (hasTap)
-                {
-                    string fallbackNote, numericRefusal;
-                    MixedCapture candidate;
-                    if (!MsoLiveAlignmentGuard.TryAlign(tapAnalog, tapFs, null, 0.0, 0, tapAsk,
-                        out candidate, out fallbackNote, out numericRefusal))
-                    {
-                        StatusText.Text = numericRefusal + " No new view was applied; any previous view remains.";
-                        return;
-                    }
-                    _capture = candidate;
-                    _bpskReferenceBits = null;   // R654 (MS-05): a reference belongs to ONE capture
-                    _captureSegmentLen = 0;
-                    _sourceNote = fallbackNote + " [Scope Tap only; LA held: " + held
-                        + "; timing and continuity unverified]" + tapDepthNote;
-                    ApplyNewCapture(!isLiveTick, initialStamp);
-                }
-                else if (!isLiveTick)
-                {
-                    StatusText.Text = "Logic Analyzer held (" + held + ") and Scope Tap is empty.";
-                }
-                return;
-            }
-
             int grpMask = ActiveHardwareGroupMask();
             var app = Application.Current as App;
             EnfBoardSettings link = app != null && app.Config != null
@@ -3331,6 +3355,10 @@ namespace Enf.OcsFFT.App.Views
                 StatusText.Text = "Capturing board MSO @ " + (laRate / 1000.0).ToString("N0", CultureInfo.InvariantCulture)
                     + " kS/s (" + EngineeringFormat.Format((double)depth / laRate, "s") + ")\u2026";
             }
+
+            bool skipBoardInLiveCooldown = held != null
+                || (isLiveTick && System.Diagnostics.Stopwatch.GetTimestamp() < _boardLaCooldownUntilTicks);
+            string cachedBoardErr = held != null ? ("LA held: " + held) : _lastBoardLaError;
 
             System.Threading.ThreadPool.QueueUserWorkItem(delegate
             {
@@ -3346,6 +3374,13 @@ namespace Enf.OcsFFT.App.Views
                 string freshTapRefusal = null;
                 ScopeTapRunHeader freshTapHeader = null;
                 var freshStamp = new MsoSnapshotStamp();
+                bool hasTap = false;
+                if (skipBoardInLiveCooldown)
+                {
+                    boardErr = cachedBoardErr;
+                }
+                else
+                {
                 try
                 {
                     Enf.OcsFFT.Transport.EnfDevice board = BoardSession.Device ?? BoardSession.EnsureOpen(link);
@@ -3438,6 +3473,18 @@ namespace Enf.OcsFFT.App.Views
                 catch (Exception ex)
                 {
                     boardErr = ex.Message;
+                    if (isLiveTick && !boardIntegrityFailure)
+                    {
+                        _lastBoardLaError = boardErr;
+                        _boardLaCooldownUntilTicks = System.Diagnostics.Stopwatch.GetTimestamp()
+                            + 3L * System.Diagnostics.Stopwatch.Frequency;
+                    }
+                }
+                }
+                if (!skipBoardInLiveCooldown && boardErr == null)
+                {
+                    _lastBoardLaError = null;
+                    _boardLaCooldownUntilTicks = 0L;
                 }
 
                 // Discard the earlier tap regardless of whether the board
@@ -3497,8 +3544,65 @@ namespace Enf.OcsFFT.App.Views
                 if (boardIntegrityFailure)
                     freshTapRefusal = "Board LA capture refused: " + boardErr;
 
+                bool planarFresh = hasTap && freshTapHeader != null && ScopeTapHub.IsPlanarFftActiveFor(freshTapHeader);
+                MixedCapture alignedCandidate = null;
+                string alignNote = null;
+                string alignRefusal = null;
+                string outputSpanNote = "";
+                if (freshTapRefusal == null && (words != null || hasTap))
+                {
+                    try
+                    {
+                        if (segLen > 0 && hasTap && words != null)
+                        {
+                            alignRefusal = "Mixed Scope Tap and multi-burst LA cannot be aligned with reliable seam positions.";
+                        }
+                        else
+                        {
+                            int alignTarget = words != null ? words.Length : depth;
+                            bool singleShotMixed = hasTap && words != null && segLen == 0;
+                            bool outputCapped = false;
+                            string numericRefusal = null;
+                            if (singleShotMixed && !MsoOutputSpanPlanner.TryPlanSingleShot(
+                                words.Length, actualLaRate, tapFs, out alignTarget, out outputCapped, out numericRefusal))
+                            {
+                                alignRefusal = numericRefusal;
+                            }
+                            else if (!MsoLiveAlignmentGuard.TryAlign(
+                                tapAnalog, tapFs,
+                                words, words != null ? actualLaRate : 0.0,
+                                words != null ? capturedLaneExtent : 0,
+                                alignTarget, out alignedCandidate, out alignNote, out numericRefusal))
+                            {
+                                alignRefusal = numericRefusal;
+                            }
+                            else
+                            {
+                                outputSpanNote = !singleShotMixed ? "" :
+                                    (words.Length < depth ? " [board LA returned "
+                                        + words.Length.ToString("N0", CultureInfo.InvariantCulture) + " of "
+                                        + depth.ToString("N0", CultureInfo.InvariantCulture)
+                                        + " requested words; view may be shorter]" : "")
+                                    + (outputCapped ? " [aligned grid capped at "
+                                        + MsoDepthPlanner.MaxSamples.ToString("N0", CultureInfo.InvariantCulture)
+                                        + " samples; view may be shorter]" : "")
+                                    + (alignedCandidate.SampleCount < alignTarget
+                                        ? " [aligned view shorter than relative grid limit; source history may be insufficient]" : "");
+                                if (segLen > 0 && words != null && words.Length < depth)
+                                    outputSpanNote += " [board LA returned " + words.Length.ToString("N0", CultureInfo.InvariantCulture)
+                                        + " of " + depth.ToString("N0", CultureInfo.InvariantCulture) + " requested words]";
+                            }
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        alignRefusal = "Alignment failed: " + ex.Message;
+                    }
+                }
+
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
+                    if (_msoClosed) return;
                     _capturing = false;
                     CaptureButton.IsEnabled = true;
                     if (freshTapRefusal != null)
@@ -3515,60 +3619,22 @@ namespace Enf.OcsFFT.App.Views
                             LiveMsoButton.Content = "\u25cf Live";
                         }
                         StatusText.Text = "Board LA unavailable (" + (boardErr ?? "no words")
-                            + ") and Scope Tap is idle — connect STM32H743, start Oscilloscope, or open .enfcap / Demo.";
+                            + ") and Scope Tap is idle \u2014 connect STM32H743, start Oscilloscope, or open .enfcap / Demo.";
+                        return;
+                    }
+                    if (alignRefusal != null || alignedCandidate == null)
+                    {
+                        StatusText.Text = (alignRefusal ?? "Alignment failed.") + " No new view was applied; any previous view remains.";
+                        return;
+                    }
+                    if (hasTap && !object.ReferenceEquals(freshTapHeader, ScopeTapHub.Current))
+                    {
+                        StatusText.Text = "Scope Tap header changed before publication. No new view was applied; any previous view remains.";
                         return;
                     }
                     try
                     {
-                        // Fixed digital seam strides cannot be applied to a
-                        // resampled mixed grid, and separate burst timing is
-                        // not represented. Keep the prior view instead.
-                        if (segLen > 0 && hasTap && words != null)
-                        {
-                            StatusText.Text = "Mixed Scope Tap and multi-burst LA cannot be aligned with reliable seam positions. No new view was applied; any previous view remains.";
-                            return;
-                        }
-                        int alignTarget = words != null ? words.Length : depth;
-                        bool singleShotMixed = hasTap && words != null && segLen == 0;
-                        bool outputCapped = false;
-                        string alignNote, numericRefusal;
-                        if (singleShotMixed && !MsoOutputSpanPlanner.TryPlanSingleShot(
-                            words.Length, actualLaRate, tapFs, out alignTarget, out outputCapped, out numericRefusal))
-                        {
-                            StatusText.Text = numericRefusal + " No new view was applied; any previous view remains.";
-                            return;
-                        }
-                        MixedCapture candidate;
-                        if (!MsoLiveAlignmentGuard.TryAlign(
-                            tapAnalog, tapFs,
-                            words, words != null ? actualLaRate : 0.0,
-                            words != null ? capturedLaneExtent : 0,
-                            alignTarget, out candidate, out alignNote, out numericRefusal))
-                        {
-                            StatusText.Text = numericRefusal + " No new view was applied; any previous view remains.";
-                            return;
-                        }
-                        string outputSpanNote = !singleShotMixed ? "" :
-                            (words.Length < depth ? " [board LA returned "
-                                + words.Length.ToString("N0", CultureInfo.InvariantCulture) + " of "
-                                + depth.ToString("N0", CultureInfo.InvariantCulture)
-                                + " requested words; view may be shorter]" : "")
-                            + (outputCapped ? " [aligned grid capped at "
-                                + MsoDepthPlanner.MaxSamples.ToString("N0", CultureInfo.InvariantCulture)
-                                + " samples; view may be shorter]" : "")
-                            + (candidate.SampleCount < alignTarget
-                                ? " [aligned view shorter than relative grid limit; source history may be insufficient]" : "");
-                        if (segLen > 0 && words != null && words.Length < depth)
-                            outputSpanNote += " [board LA returned " + words.Length.ToString("N0", CultureInfo.InvariantCulture)
-                                + " of " + depth.ToString("N0", CultureInfo.InvariantCulture) + " requested words]";
-                        // Alignment can itself take time; check the observed
-                        // header again just before publishing the candidate.
-                        // This is not an atomic physical capture guarantee.
-                        if (hasTap && !object.ReferenceEquals(freshTapHeader, ScopeTapHub.Current))
-                        {
-                            StatusText.Text = "Scope Tap header changed before publication. No new view was applied; any previous view remains.";
-                            return;
-                        }
+                        MixedCapture candidate = alignedCandidate;
                         _capture = segLen > 0 ? candidate.WithSegmentLength(segLen) : candidate;
                         _bpskReferenceBits = null;   // R654 (MS-05): a reference belongs to ONE capture
                         _captureSegmentLen = segLen;
@@ -3577,14 +3643,16 @@ namespace Enf.OcsFFT.App.Views
                                 ? (" [Deep Host Multi-Burst: " + burstCount + " bursts; nominal stride " + segLen.ToString("N0", CultureInfo.InvariantCulture) + " samples]")
                                 : (capturedOnStm32 ? " [7-Pin Port H 1-Byte 65.5k DMA]"
                                     : " [" + capturedLaneExtent.ToString(CultureInfo.InvariantCulture) + " advertised digital lanes]"));
-                        string tapHint = hasTap ? "" : " · [Tip: Start Oscilloscope to feed Analog CH1..CH"
+                        string tapHint = hasTap ? "" : " \u00b7 [Tip: Start Oscilloscope to feed Analog CH1..CH"
                             + ScopeTapHub.Channels.Length.ToString(CultureInfo.InvariantCulture) + " via Scope Tap]";
+                        string tapTag = !hasTap ? ""
+                            : (planarFresh ? " [Planar lockstep]" : " [relative alignment only; Scope Tap timing and continuity unverified]" + tapDepthNote);
                         _sourceNote = (boardErr != null
                             ? (alignNote + " [board LA skipped: " + boardErr + "]")
                             : alignNote) + depthProvenance + tapHint
                             + (words != null && boardRateAssumed
                                 ? " [board LA rate not reported for at least one capture; requested rate used and unverified]" : "")
-                            + (hasTap ? " [relative alignment only; Scope Tap timing and continuity unverified]" + tapDepthNote : "")
+                            + tapTag
                             + outputSpanNote;
                         ApplyNewCapture(!isLiveTick, hasTap ? freshStamp : null);
                     }
@@ -3775,6 +3843,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void ApplyNewCapture(bool fitSpan, MsoSnapshotStamp tapStamp = null)
         {
+            if (_msoClosed) return;
             if (SaveFileButton != null) SaveFileButton.IsEnabled = _capture != null;
             RefreshBoardDigitalLaneVisibility();
             PopulateCorrelationLaneCombo(

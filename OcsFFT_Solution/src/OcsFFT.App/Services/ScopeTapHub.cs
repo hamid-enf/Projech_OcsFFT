@@ -1147,6 +1147,64 @@ namespace Enf.OcsFFT.App.Services
             return object.ReferenceEquals(Current, owner);
         }
 
+        internal static bool TrySnapshotPlanarMso(ScopeTapRunHeader owner, int maxSamples,
+            out double[][] analog, out double sampleRateHz, out long endPublishedG, out string refusal)
+        {
+            analog = null;
+            sampleRateHz = 0.0;
+            endPublishedG = 0L;
+            refusal = null;
+            PlanarFftTap tap = AcquireActivePlanarFftTap(owner);
+            if (tap == null) return false;
+            if (maxSamples <= 0)
+            {
+                refusal = "Scope Tap snapshot depth must be positive.";
+                return false;
+            }
+            int chLimit = _channels.Length;
+            int cap = Math.Min(maxSamples, MaxRetainedMsoScratchSamples);
+            var buffers = new double[chLimit][];
+            try
+            {
+                for (int i = 0; i < chLimit; i++)
+                    buffers[i] = RentMsoScratch(i, cap);
+                int copied, channelMask;
+                if (!tap.TrySnapshotSynchronizedTail(cap, buffers, out copied, out channelMask, out endPublishedG, out sampleRateHz, out refusal))
+                    return false;
+                if (!object.ReferenceEquals(Current, owner))
+                {
+                    refusal = "Scope Tap header changed during planar snapshot; wait and retry.";
+                    return false;
+                }
+                if (copied <= 0 || channelMask == 0) return false;
+                var result = new double[chLimit][];
+                for (int i = 0; i < chLimit; i++)
+                {
+                    if ((channelMask & (1 << i)) != 0)
+                    {
+                        if (copied == buffers[i].Length)
+                        {
+                            result[i] = buffers[i];
+                            buffers[i] = null;
+                        }
+                        else
+                        {
+                            var exact = new double[copied];
+                            Array.Copy(buffers[i], 0, exact, 0, copied);
+                            result[i] = exact;
+                        }
+                    }
+                }
+                analog = result;
+                return true;
+            }
+            finally
+            {
+                for (int i = 0; i < chLimit; i++)
+                    ReturnMsoScratch(i, buffers[i]);
+            }
+        }
+
         internal static void AttachPlanarStftTap(PlanarStftTap tap, long runId, bool eligible)
         {
             lock (_planarStftGate)
@@ -1205,10 +1263,19 @@ namespace Enf.OcsFFT.App.Services
             long fromG, double expectedSampleRateHz, long expectedGeneration,
             double[] dest, out PlanarStftReadResult result)
         {
+            return TryReadNewPlanarStftAtEnd(owner, channel, fromG, -1L,
+                expectedSampleRateHz, expectedGeneration, dest, out result);
+        }
+
+        internal static bool TryReadNewPlanarStftAtEnd(ScopeTapRunHeader owner, int channel,
+            long fromG, long maxEndExclusiveG, double expectedSampleRateHz, long expectedGeneration,
+            double[] dest, out PlanarStftReadResult result)
+        {
             result = default(PlanarStftReadResult);
             PlanarStftTap tap = AcquireActivePlanarStftTap(owner);
             if (tap == null) return false;
-            if (!tap.TryReadNew(channel, fromG, expectedSampleRateHz, expectedGeneration, dest, out result))
+            if (!tap.TryReadNewAtEnd(channel, fromG, maxEndExclusiveG,
+                expectedSampleRateHz, expectedGeneration, dest, out result))
                 return false;
             return object.ReferenceEquals(Current, owner);
         }

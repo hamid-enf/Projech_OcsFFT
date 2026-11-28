@@ -93,6 +93,9 @@ namespace Enf.OcsFFT.Charting.Views
             new NativeAnnotationSet(new NativeAnnotation[0]);
 
         private uint[] _words;
+        private int _streamCapacity;
+        private long _streamTotalWords;
+        private uint[] _streamScratch;
         // The LA's burst boundaries belong to the CAPTURE, never to a
         // decoder or a view. They must reach NativeLogicSlice unchanged.
         private int _segmentLength;
@@ -201,6 +204,87 @@ namespace Enf.OcsFFT.Charting.Views
             _t0Seconds = t0Seconds;
             double span = (words.Length - 1) / sampleRateHz;
             ApplyDocument(BuildDocument(t0Seconds, t0Seconds + span));
+            UpdateRail();
+        }
+
+        /// <summary>Reset and prepare a bounded streaming digital FIFO.</summary>
+        public void BeginStream(int fifoCapacity)
+        {
+            if (fifoCapacity < 100) fifoCapacity = 100;
+            if (fifoCapacity > 262144) fifoCapacity = 262144;
+            _streamCapacity = fifoCapacity;
+            _streamTotalWords = 0L;
+            _streamScratch = null;
+            _words = null;
+            _segmentLength = 0;
+            _segmentOffset = 0;
+            _segmentStarts = null;
+            _sampleRateHz = 0.0;
+            _t0Seconds = 0.0;
+            _timeMarkers.Clear();
+            ApplyDocument(null);
+            _surface.SetAnnotations(NoAnnotations);
+            _surface.ClearProtocolGuides();
+            _surface.SetDataEnd(0.0, null);
+            _surface.SetLoopMarks(0.0, 0);
+            UpdateRail();
+        }
+
+        /// <summary>Append a chunk of digital bus words onto the streaming FIFO.</summary>
+        public void AppendStream(uint[] words, double sampleRateHz)
+        {
+            if (words == null || words.Length == 0) return;
+            if (double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz) || sampleRateHz <= 0.0)
+                throw new ArgumentOutOfRangeException("sampleRateHz");
+            if (_streamCapacity <= 0) BeginStream(Math.Max(10000, words.Length * 4));
+
+            int cap = _streamCapacity;
+            if (_streamScratch == null || _streamScratch.Length != cap)
+                _streamScratch = new uint[cap];
+
+            int prevCount = (int)Math.Min(_streamTotalWords, (long)cap);
+            int addCount = words.Length;
+            int nextCount;
+            if (addCount >= cap)
+            {
+                Array.Copy(words, addCount - cap, _streamScratch, 0, cap);
+                nextCount = cap;
+            }
+            else if (prevCount + addCount <= cap)
+            {
+                Array.Copy(words, 0, _streamScratch, prevCount, addCount);
+                nextCount = prevCount + addCount;
+            }
+            else
+            {
+                int drop = prevCount + addCount - cap;
+                int keep = prevCount - drop;
+                if (keep > 0) Array.Copy(_streamScratch, drop, _streamScratch, 0, keep);
+                Array.Copy(words, 0, _streamScratch, keep, addCount);
+                nextCount = cap;
+            }
+            _streamTotalWords += addCount;
+
+            long firstWordIdx = _streamTotalWords - nextCount;
+            double t0 = firstWordIdx / sampleRateHz;
+            uint[] displayWords;
+            if (nextCount == 1)
+            {
+                displayWords = new uint[] { _streamScratch[0], _streamScratch[0] };
+            }
+            else
+            {
+                displayWords = new uint[nextCount];
+                Array.Copy(_streamScratch, 0, displayWords, 0, nextCount);
+            }
+
+            _words = displayWords;
+            _sampleRateHz = sampleRateHz;
+            _t0Seconds = t0;
+            double endSec = t0 + (displayWords.Length - 1) / sampleRateHz;
+            ApplyDocument(BuildDocument(t0, endSec));
+            _surface.SetDataEnd(endSec, null);
+            _railWord = words[words.Length - 1];
             UpdateRail();
         }
 
