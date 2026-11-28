@@ -348,3 +348,13 @@ M6 سه جزء دارد: (الف) deep record خام int8/16؛ (ب) GapLedger س
 - سلامت: drop=۰، ovf=۰، lag=۰٫۰s، gen2=۰/s (۲۱ از ۲۲ census)، fps≈۴۳–۵۹؛ یک freeze ۲۴۸ms کنار Stop؛ freezeهای میانیِ بزرگ **دیده نشدند** — ولی یک ران، هیچی اثبات نمی‌کند.
 - **mem در این ران با دامنهٔ طولانی‌تر، صاف نشد**: از ~۲۵۴MB تا ~۴۶۷MB در ~۲۳ ثانیه (~۹ MB/s). gen2=۰ است ولی این شیب در خودِ رانِ کوتاه هم صاف نمی‌شود؛ برای gate (soak ۱ساعته) حیاتی ثبت شود — نمی‌توان طولانی‌مدت را با این لاگ داوری کرد.
 - **آنچه این لاگ تأیید نمی‌کند**: خط بستن **مسیر tap** (`record_accounting_delta=… path_gap_samples=…`) — در این ران tap رکوردکار بسته نشد؛ کدش یکی است ولی عملاً اجرا نشد؛ ران پیش‌فرض بعدی لازم است. و **XY** (کد فقط compile-checked). و مسیر پیش‌فرض با `path_gap_samples=0`.
+
+## ۱۹) bench ۲۰۲۶-۱۱-۱۱ (لاگ ocsfft-2026-11-11.log، باینری ba895a2) — دو ران؛ حالت X-Y دستی روشن شد
+
+**ران ۱ (پیش‌فرض، tap deep record، win 0.5ms):** direct planar active؛ cov=100% چند census اول؛ **`Display mode -> X-Y` در ۱۰:۳۹:۱۲.۹۴۹** — و از census بعدی: **`xyg=512` و `xyn=500=xyw`** یعنی `TrySnapshotDirectPlanarXy` با compose-affine **روی بنچ فعال شد**؛ منحنی کامل کشیده شد؛ صفر drop؛ lag=۰٫۰s. `Deep record — closed`: ۵۹٬۱۴۰٬۵۶۹ نمونه، delta=۰، **path_gap_samples=۰**، EOS observed، UNVERIFIED (ENFDEEP2). **`OcsFFT exited cleanly.`** ✓
+- هشدار: **freeze ۱۴.۲ ثانیه‌ای در اولین رانِ این باینری** (اسپن boot→START، شامل lazy-init چارت SciChart روی HD 530) — بزرگ‌ترین freeze ثبت‌شده؛ رفتار جدیدی نیست (کلاس همیشگی، دفعه‌ی اولِ بازشدن چارت) ولی دفعه‌ی اول هر نصب را سنگین می‌کند. freezeهای میانی: ۱۵۶۲/۲۰۵۵ms؛ کنار Stop: ۲۴۸ms.
+- fps این ران ≈ ۲۰–۳۵ (window بزرگ‌تر ≈ ۰٫۵ms؛ قابل انتظار).
+
+**ران ۲ (OCSFFT_PLANAR_RECORD=1، win 0.2ms):** direct active؛ `Display mode -> X-Y` (همان رفتار)؛ xyg=512/xyn=200 هم تکرار شد؛ raw record: ۶۶٬۱۶۱٬۸۳۲ نمونه، delta=۰، **path_gap_samples=۰**، CONTENT COMPLETE، **`OcsFFT exited cleanly.`** ✓
+
+نتیجهٔ این لاگ: (۱) مسیر tap هم `path_gap_samples=0` را print کرد — M6-step3a کاملاً verified؛ (۲) **XY direct planar روی بنچ فعال شد** (bench-proof) — فقط قضاوت بصری ENF برای یکدستی AC می‌ماند؛ (۳) خروجی هر دو ران تمیز؛ (۴) drop/ovf/lag/gen2 همگی صفر؛ (۵) mem صعودی ۲۶۶→۳۵۴MB (ران ۱) — همان روند کوتاه‌مدت.
