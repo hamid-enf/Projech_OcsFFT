@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (127 files, 149,365 lines)
+### OcsFFT.App (127 files, 149,362 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -54,7 +54,7 @@ here it is not tracked by git.
 | OcsFFT.App/Robotics/RoboticsMesh3DBuilder.cs | 394 | RoboticsMesh3DBuilder |
 | OcsFFT.App/Robotics/WpfRobotRenderers.cs | 469 | CanvasRobot2DRenderer, Viewport3DRobotRenderer |
 | OcsFFT.App/SciChartRuntimeLicense.cs | 176 | SciChartRuntimeLicense |
-| OcsFFT.App/SelfTest/NativeChartingTests.cs | 4,044 | NativeChartingTests |
+| OcsFFT.App/SelfTest/NativeChartingTests.cs | 4,046 | NativeChartingTests |
 | OcsFFT.App/Services/BoardSession.cs | 521 | BoardSession |
 | OcsFFT.App/Services/DspLabBridge.cs | 122 | DspLabBridge, DspLabStimulusPayload, FftWaveHandoffPayload |
 | OcsFFT.App/Services/FirewallGate.cs | 252 | FirewallGate |
@@ -114,11 +114,11 @@ here it is not tracked by git.
 | OcsFFT.App/Views/NativeSpectrumPreviewWindow.cs | 93 | NativeSpectrumPreviewWindow |
 | OcsFFT.App/Views/NativeTimePreviewWindow.cs | 132 | NativeTimePreviewWindow |
 | OcsFFT.App/Views/OscilloscopeWindow.Enf2Live.cs | 895 | OscilloscopeWindow |
-| OcsFFT.App/Views/OscilloscopeWindow.LiveFft.cs | 980 | OscilloscopeWindow |
+| OcsFFT.App/Views/OscilloscopeWindow.LiveFft.cs | 977 | OscilloscopeWindow |
 | OcsFFT.App/Views/OscilloscopeWindow.QuickPhase.cs | 351 | OscilloscopeWindow |
 | OcsFFT.App/Views/OscilloscopeWindow.RawArchive.cs | 339 | OscilloscopeWindow |
 | OcsFFT.App/Views/OscilloscopeWindow.ScopeLogger.cs | 648 | OscilloscopeWindow |
-| OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | 30,062 | AveragingDecimator, OscilloscopeWindow |
+| OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | 30,060 | AveragingDecimator, OscilloscopeWindow |
 | OcsFFT.App/Views/PartsVaultWindow.xaml.cs | 733 | PartsVaultWindow |
 | OcsFFT.App/Views/PatternOutWindow.xaml.cs | 431 | PatternOutWindow |
 | OcsFFT.App/Views/PlanarFastMetricsFeed.cs | 190 | PlanarFastMetricsFeed |
@@ -143,7 +143,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/TestSequenceWindow.xaml.cs | 450 | TestSequenceWindow |
 | OcsFFT.App/Views/WelchPsdWindow.xaml.cs | 272 | WelchPsdWindow |
 
-### OcsFFT.Charting (23 files, 19,538 lines)
+### OcsFFT.Charting (23 files, 19,548 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -157,7 +157,7 @@ here it is not tracked by git.
 | OcsFFT.Charting/Views/FrozenDecoderAtlas.cs | 76 | FrozenDecoderAtlas |
 | OcsFFT.Charting/Views/IZoomableChart.cs | 38 | IVerticalPanChart, IZoomableChart |
 | OcsFFT.Charting/Views/MsoUnifiedChart.xaml.cs | 1,654 | MsoUnifiedChart |
-| OcsFFT.Charting/Views/NativeDigitalLaneChart.cs | 1,067 | NativeDigitalLaneChart |
+| OcsFFT.Charting/Views/NativeDigitalLaneChart.cs | 1,077 | NativeDigitalLaneChart |
 | OcsFFT.Charting/Views/NativeEncoderGuides.cs | 227 | NativeEncoderGuideReport, NativeEncoderGuides |
 | OcsFFT.Charting/Views/NativeHeatmapChart.cs | 437 | NativeHeatmapChart |
 | OcsFFT.Charting/Views/NativeLogicAnalyzerChart.FrozenGuides.cs | 569 | NativeLogicAnalyzerChart |
@@ -171,7 +171,7 @@ here it is not tracked by git.
 | OcsFFT.Charting/Views/XyTraceChart.xaml.cs | 316 | XyTraceChart |
 | OcsFFT.Charting/Views/ZoomToolbar.xaml.cs | 198 | ZoomToolbar |
 
-### OcsFFT.Charting.Native (42 files, 11,937 lines)
+### OcsFFT.Charting.Native (42 files, 11,962 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -179,7 +179,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeAxisTicks.cs | 87 | NativeAxisTicks |
 | OcsFFT.Charting.Native/NativeChartChrome.cs | 225 | NativeChartChrome, NativeChromeLayout |
 | OcsFFT.Charting.Native/NativeChartDocument.cs | 71 | NativeChartDocument, NativeChartLayout, NativeChartSeries |
-| OcsFFT.Charting.Native/NativeChartSurface.cs | 4,123 | NativeChartSurface |
+| OcsFFT.Charting.Native/NativeChartSurface.cs | 4,148 | NativeChartSurface |
 | OcsFFT.Charting.Native/NativeDecodeRibbon.cs | 246 | NativeDecodeRibbon, NativeRibbonLayout |
 | OcsFFT.Charting.Native/NativeDenseAnalog.cs | 45 | NativeDenseAnalog |
 | OcsFFT.Charting.Native/NativeDenseProjection.cs | 160 | NativeDenseView, NativeEnvelope, NativeEnvelopeBin, NativeEnvelopeProjection |
@@ -218,7 +218,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (659 files, 277,085 lines)
+### OcsFFT.Core (660 files, 277,385 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -227,6 +227,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Acquisition/GapLedger.cs | 283 | GapInterval, GapLedger, GapLedgerSnapshot |
 | OcsFFT.Core/Acquisition/PlanarAcquisitionContracts.cs | 295 | ChannelLinearMap, IPlanarAcquisitionDevice, PlanarFrameEventArgs, PlanarFrameGroup, PlanarStoreSnapshot, SampleCodeFormat |
 | OcsFFT.Core/Acquisition/PlanarAcquisitionStore.cs | 2,460 | PlanarAcquisitionStore, PyramidCompletenessReport, PyramidLevelHealth |
+| OcsFFT.Core/Acquisition/PlanarChannelStreamSource.cs | 300 | PlanarChannelStreamSource |
 | OcsFFT.Core/Acquisition/PlanarConditioningTracker.cs | 346 | PlanarConditioningTracker |
 | OcsFFT.Core/Acquisition/PlanarDisplayFrameBuilder.cs | 334 | FrameMode, PlanarDisplayFrameBuilder |
 | OcsFFT.Core/Acquisition/PlanarFftTap.cs | 387 | PlanarFftSnapshotInfo, PlanarFftTap |

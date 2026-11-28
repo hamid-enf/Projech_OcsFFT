@@ -737,6 +737,31 @@ namespace Enf.OcsFFT.Charting.Native
             SetDocumentCore(document, null, false);
         }
 
+        /// <summary>Clear the active document, dense, XY, or persistence view.</summary>
+        public void Clear()
+        {
+            bool hadPointer = CancelInputForNewRecord();
+            _document = null; _geometry = null; _pointLayers = null;
+            _editor = null; _editorHistory = null; _editorBaselineGeometry = null; _editorBaselineEnabled = false;
+            _dense = null; _denseGeometry = null; _densePoints = null;
+            _xy = null; _xyGeometry = null; _xyFrameGeometry = null; _xyDensity = null;
+            _persistence = null; _persistenceMap = null; _persistenceOverlay = null;
+            _annotations = new NativeAnnotationSet(new NativeAnnotation[0]);
+            _fit = default(NativeViewport);
+            _view = default(NativeViewport);
+            _visibleMask = 0;
+            _laneWindow = default(NativeLaneWindow);
+            _timeCursorsVisible = false;
+            _valueCursorsVisible = false;
+            _edgeSnap = false;
+            _cursorA = _cursorB = _cursorC = _cursorD = 0.0;
+            _snapInfo = "";
+            _navigationMessage = "";
+            InvalidateVisual();
+            NotifyViewportChanged();
+            if (hadPointer) NotifyPointerChanged();
+        }
+
         /// <summary>R679: install a document and KEEP the current view.
         ///
         /// <para>SetDocument resets the view to the new record's full

@@ -6,14 +6,14 @@
     {
       "id": "solution",
       "label": "Desktop solution (C# / WPF)",
-      "files": 956,
-      "text_files": 946,
-      "lines": 501370,
+      "files": 957,
+      "text_files": 947,
+      "lines": 501702,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
           "ext": "cs",
-          "files": 874
+          "files": 875
         },
         {
           "ext": "xaml",
@@ -306,7 +306,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 127,
-        "cs_lines": 149365,
+        "cs_lines": 149362,
         "xaml_files": 54,
         "xaml_lines": 21570,
         "namespaces": [
@@ -660,7 +660,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/SelfTest/NativeChartingTests.cs",
-            "lines": 4044,
+            "lines": 4046,
             "namespace": "Enf.OcsFFT.App",
             "public_types": [
               "NativeChartingTests"
@@ -1164,7 +1164,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.LiveFft.cs",
-            "lines": 980,
+            "lines": 977,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "OscilloscopeWindow"
@@ -1196,7 +1196,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
-            "lines": 30062,
+            "lines": 30060,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "AveragingDecimator",
@@ -1410,7 +1410,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 42,
-        "cs_lines": 11937,
+        "cs_lines": 11962,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -1462,7 +1462,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeChartSurface.cs",
-            "lines": 4123,
+            "lines": 4148,
             "namespace": "Enf.OcsFFT.Charting.Native",
             "public_types": [
               "NativeChartSurface"
@@ -1857,7 +1857,7 @@
           "../../../libs/SciChart/SciChart SDK/Lib/net6.0/SciChart.Drawing.dll"
         ],
         "cs_files": 23,
-        "cs_lines": 19538,
+        "cs_lines": 19548,
         "xaml_files": 7,
         "xaml_lines": 557,
         "namespaces": [
@@ -1958,7 +1958,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Charting/Views/NativeDigitalLaneChart.cs",
-            "lines": 1067,
+            "lines": 1077,
             "namespace": "Enf.OcsFFT.Charting.Views",
             "public_types": [
               "NativeDigitalLaneChart"
@@ -2095,8 +2095,8 @@
         ],
         "framework_references": [],
         "binary_references": [],
-        "cs_files": 659,
-        "cs_lines": 277085,
+        "cs_files": 660,
+        "cs_lines": 277385,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -2132,7 +2132,7 @@
           "Enf.OcsFFT.Core.Units"
         ],
         "public_type_counts": {
-          "class": 1801,
+          "class": 1802,
           "enum": 171,
           "interface": 28,
           "struct": 66
@@ -2185,6 +2185,14 @@
               "PlanarAcquisitionStore",
               "PyramidCompletenessReport",
               "PyramidLevelHealth"
+            ]
+          },
+          {
+            "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarChannelStreamSource.cs",
+            "lines": 300,
+            "namespace": "Enf.OcsFFT.Core.Acquisition",
+            "public_types": [
+              "PlanarChannelStreamSource"
             ]
           },
           {
@@ -12721,7 +12729,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 127,
-        "cs_lines": 149365,
+        "cs_lines": 149362,
         "lang_version": [
           "latest"
         ],
@@ -12736,7 +12744,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Charting.Native",
         "cs_files": 42,
-        "cs_lines": 11937,
+        "cs_lines": 11962,
         "lang_version": [
           "latest"
         ],
@@ -12751,7 +12759,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Charting",
         "cs_files": 23,
-        "cs_lines": 19538,
+        "cs_lines": 19548,
         "lang_version": [
           "latest"
         ],
@@ -12765,8 +12773,8 @@
         "id": "asm.OcsFFT.Core",
         "kind": "assembly",
         "label": "OcsFFT.Core",
-        "cs_files": 659,
-        "cs_lines": 277085,
+        "cs_files": 660,
+        "cs_lines": 277385,
         "lang_version": [
           "latest"
         ],
@@ -12853,9 +12861,9 @@
         "id": "sub.OcsFFT.Core.Acquisition",
         "kind": "subsystem",
         "label": "OcsFFT.Core / Acquisition",
-        "files": 60,
-        "lines": 12198,
-        "public_types": 119
+        "files": 61,
+        "lines": 12498,
+        "public_types": 120
       },
       {
         "id": "sub.OcsFFT.Core.Analytics",
@@ -13094,7 +13102,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 76,
-        "lines": 120403,
+        "lines": 120398,
         "public_types": 86
       },
       {
@@ -13118,7 +13126,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Charting / Views",
         "files": 20,
-        "lines": 18993,
+        "lines": 19003,
         "public_types": 29
       },
       {
@@ -13126,7 +13134,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Charting.Native / (root)",
         "files": 42,
-        "lines": 11937,
+        "lines": 11962,
         "public_types": 105
       },
       {
@@ -14208,9 +14216,9 @@
     ]
   },
   "totals": {
-    "tracked_files": 4233,
+    "tracked_files": 4234,
     "nodes": 158,
     "edges": 171
   },
-  "content_hash": "73fc966ac91ceaa3c271137cf7edfd038ed9863d787b56b34fa80da6b90925a9"
+  "content_hash": "608e8de935545d9e47e6be812e8c0fea9cfbd4502672a4a80e68c1235b076bfb"
 }

@@ -917,9 +917,19 @@ namespace Enf.OcsFFT.Charting.Views
         private void ApplyDocument(NativeChartDocument document, bool preserveView)
         {
             _document = document;
-            if (document != null && preserveView) _surface.SetDocument(document, true);
-            else _surface.SetDocument(document);
-            if (document == null) _rowToLane = new int[0];
+            if (document == null)
+            {
+                _surface.Clear();
+                _rowToLane = new int[0];
+            }
+            else if (preserveView)
+            {
+                _surface.SetDocument(document, true);
+            }
+            else
+            {
+                _surface.SetDocument(document);
+            }
             ApplyLaneMuting();
             LayoutRail();
         }

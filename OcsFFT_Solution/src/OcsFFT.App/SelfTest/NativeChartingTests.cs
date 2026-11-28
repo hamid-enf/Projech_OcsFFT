@@ -3121,10 +3121,12 @@ namespace Enf.OcsFFT.App
                     Int16Planes = new[] { samples }
                 });
 
-                // Force recompute interval expiration not needed on first seeded TryGet if we reconstruct feed,
-                // because TryGetCached mirrors after a fresh recompute slot.
+                // TryGet is non-blocking and schedules off-UI pyramid recomputation; wait for the
+                // background worker cycle before verifying live + cached snapshot parity.
                 var freshFeed = new Enf.OcsFFT.App.Views.PlanarFastMetricsFeed(session, channels, 1, () => 0.1);
                 Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot snap, cached;
+                freshFeed.TryGet(0, out snap);
+                System.Threading.SpinWait.SpinUntil(() => freshFeed.CompletedCycles > 0, 2000);
                 bool liveOk = freshFeed.TryGet(0, out snap);
                 bool cachedOk = freshFeed.TryGetCached(0, out cached);
                 CoreSelfTest.Check(liveOk && cachedOk && snap.HasData && snap.ValidSamples == N

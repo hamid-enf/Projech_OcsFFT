@@ -46,7 +46,7 @@ experimental ENF2 path is not connected to the board or main Scope; see
 
 | Area | Tracked files | Lines | Largest extensions |
 |---|---:|---:|---|
-| Desktop solution (C# / WPF) | 956 | 501,370 | cs x874, xaml x61, csproj x7, enfcap x4 |
+| Desktop solution (C# / WPF) | 957 | 501,702 | cs x875, xaml x61, csproj x7, enfcap x4 |
 | Embedded firmware (C99) | 76 | 39,336 | c x29, h x22, ld x7, sh x6 |
 | FFTA DSP library (C99, first-party) | 141 | 27,449 | c x69, h x52, md x10, py x4 |
 | Vendored SDKs (CMSIS-DSP, CMSIS-Core, SciChart) | 808 | 490,603 | c x647, h x99, dll x33, xml x15 |
@@ -56,7 +56,7 @@ experimental ENF2 path is not connected to the board or main Scope; see
 | Continuous integration | 1 | 283 | yml x1 |
 | Repository root | 51 | 60,969 | txt x32, zip x7, (none) x3, md x3 |
 
-**Total tracked files: 4,233.**
+**Total tracked files: 4,234.**
 
 > Line counts exclude the 10 files this generator writes into
 > `docs/project_graph/`. A map that measures its own output never
