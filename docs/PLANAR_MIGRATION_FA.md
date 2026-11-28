@@ -282,3 +282,15 @@ M6 سه جزء دارد: (الف) deep record خام int8/16؛ (ب) GapLedger س
 - **سلامت**: fps≈۵۴–۶۵، lag=۰٫۰s، ovf=۰، drop=۰، gen2=۰/s، mem≈۴۲۱–۴۶۴MB (باند صاف، بدون پلهٔ رشد)، missing/ch=۰، estimated=False، EOS=True، ۱۹۷dseq، wire=۰g. یک stall rejoin در t≈۲s (heal=۳، خودترمیم).
 - **ثبت‌ناشده / نکات صادقانۀ تازه**: (۱) خط `OcsFFT exited cleanly` باز هم در لاگ نیست → خروج پردازش همچنان تصدیق‌نشده. (۲) لاگ می‌گوید `R-8G-4 Planar RawRecorderV2 ready … — deep record will use it` ولی فایل واقعاً‌نوشته‌شده همان `.enfdeep`/ENFDEEP2 است؛ Leader قولِ planar-RawRecorderV2 عملاً محقق نشد (یا لاگ گمراه‌کننده است). (۳) یک `UI freeze 2558 ms` حدود t=۱۷s — احتمالاً نزدیک Stop/close است؛ علت ثابت‌نشده. (۴) `OCSFFT_FAST_METRICS=1` در محیط این ران فعال بوده (measurementهای دیوانه bypassed؛ meas= در census احتمالاً مانده‌قدیمی است). (۵) FastMetrics: vpp CH1/CH2≈۳۹٬۴۰۰ و CH3≈۶۰٬۶۷۲ کد خام (clip=منطقی CH3=۲۰kHz بزرگ‌تر) — برای داوری بصری ENF.
 نتیجه: M6-step1 «verified روی bench»، M5 همچنان «فعال ولی گیت رسمی نزده». لاگ 11-8+تصویر باید در repo ثبت شود (این بخش).
+
+## ۱۴) M6-step2 — deep record مستقیم از مسیر planar (۲۰۲۶-۱۱-۲۷، کد؛ bench نزده)
+
+اصلاح لاگ‌گمراه‌کننده و وصل‌کردن مسیر واقعی: بلوک «R-8G-4 Planar RawRecorderV2 ready» که فقط یک فایل **صفر‌بایتی** `.planarrow` می‌ساخت و می‌گفت «deep record will use it» **حذف شد**. جایش:
+
+- ثبت‌نام DeepRecordStream روی `PlanarLiveSession.AttachDeepRecorder` (همان API که تست‌های self-test سال‌ها صدا می‌زدند و تا امروز **هیچ‌جا در اپ وصل نبود**).
+- فعال‌ساز با kill-switch و فقط با opt-in صریح: `OCSFFT_PLANAR_RECORD=1` + تیک DeepRecordEnable. پیش‌فرض **بدون تغییر** (همان tap/ENFDEEP2 f64 آزموده‌شده).
+- فرمت: raw int دقیق (ENFDEEP exact-index)، ایندکس‌های estimated صریحاً رد و شمرده می‌شوند (لایهٔ ForwardToDeepRecorder).
+- وقتی planar-raw فعال است، رکورد tap عمداً **رد می‌شود** (دو برابر نوشتن روی دیسک بی‌معنی است).
+- verdict مخصوص مسیر raw در teardown (**بعد از retire شدن session**): `CloseRunPlanarRecorder` — همان لایهٔ exactlyِ Step1 با اوری‌اَکانتِ session (`IngestedSamplesTotal` در برابر `written+dropped`)؛ verdict روی نوار وضعیت + لاگ. ConfigHint اولِ ران هم حالا می‌گوید «Deep recording (planar raw) active…».
+- نگیت: گفته‌ی «planarrow placeholder» دیگر وجود ندارد؛ فایل‌های صفر‌بایتی `PLANAR_*.planarrow` قدیمی روی bench بی‌صاحب‌اند (دستی پاک شوند).
+تست bench لازم: دو ران (پیش‌فرض و `OCSFFT_PLANAR_RECORD=1`) با تیک Deep record — ران پیش‌فرض باید دقیقاً مثل 11-8 (UNVERIFIED ENFDEEP2 + همین نوار وضعیت) باشد؛ ران دوم باید `Deep record (planar raw) — attached` + در Stop `Deep record (planar raw): CONTENT COMPLETE (...)` با `record_accounting_delta=0` نشان دهد + فایل `record-raw-*.enfdeep` در records. تا آن ران، «کد کامل، bench نزده».

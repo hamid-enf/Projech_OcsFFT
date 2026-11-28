@@ -570,6 +570,7 @@ namespace Enf.OcsFFT.App.Views
         // the run, closed by the run's stop path, so a file is never left open
         // across runs.
         private Enf.OcsFFT.Core.Storage.DeepRecordStream _runDeepRecorder;
+        private Enf.OcsFFT.Core.Storage.DeepRecordStream _runPlanarRecorder;
         // Frozen when START is staged; later checkbox edits are for next Run.
         private bool _runDeepRecordRequested;
         // A pump setup failure still retires the record, but cannot be
@@ -660,6 +661,77 @@ namespace Enf.OcsFFT.App.Views
                 Log.Info("Deep record — close failed: " + ex.GetType().Name + ": " + ex.Message);
             }
         }
+        /// <summary>M6: close the planar-path RAW deep recorder attached to the planar
+        /// session (opt-in OCSFFT_PLANAR_RECORD=1). Mirrors CloseRunRecorder's verdict
+        /// lattice, using the session's ingest total as the accounting oracle. Runs after
+        /// the planar teardown stage, so no callback can still append.</summary>
+        private void CloseRunPlanarRecorder(Enf.OcsFFT.Core.Storage.DeepRecordStream rec,
+            Enf.OcsFFT.Core.Acquisition.PlanarLiveSession planarShadow,
+            bool deviceStopConfirmed, bool tailMarkerRequired, bool tailMarkerObserved,
+            int teardownGeneration)
+        {
+            if (rec == null) return;
+            try
+            {
+                bool clean = rec.Close();
+                long written = rec.WrittenSamples;
+                long dropped = rec.DroppedSamples;
+                long faults = rec.WriteFaults;
+                long holes = rec.Holes;
+                long ingested = planarShadow != null ? planarShadow.IngestedSamplesTotal : written;
+                long accounted = written > long.MaxValue - dropped ? long.MaxValue : written + dropped;
+                long delta = accounted >= ingested ? accounted - ingested : ingested - accounted;
+                bool estimated = planarShadow != null && planarShadow.SampleIndexEstimated;
+                bool sessionFault = planarShadow != null && planarShadow.FaultCount > 0;
+
+                string verdict;
+                if (faults > 0 || !clean) verdict = "INCOMPLETE (disk write fault)";
+                else if (rec.SpaceLimitReached) verdict = "INCOMPLETE (disk reserve reached)";
+                else if (dropped > 0) verdict = "INCOMPLETE (deep-record queue refused samples)";
+                else if (holes > 0) verdict = "INCOMPLETE (wire/index gaps)";
+                else if (estimated && !rec.ApproximateIndices) verdict = "INCOMPLETE (estimated index observed; raw exact-index chunks were refused)";
+                else if (sessionFault) verdict = "INCOMPLETE (planar session faulted; see log)";
+                else if (delta > 0) verdict = "INCOMPLETE (planar/record accounting mismatch)";
+                else if (!deviceStopConfirmed) verdict = "INCOMPLETE (device STOP unconfirmed; physical tail unknown)";
+                else if (tailMarkerRequired && !tailMarkerObserved) verdict = "INCOMPLETE (END_OF_SESSION marker not observed; physical tail unverified)";
+                else verdict = tailMarkerRequired
+                    ? "CONTENT COMPLETE (raw planar path; END_OF_SESSION marker observed)"
+                    : "CONTENT COMPLETE (raw planar path; STOP acknowledged; END_OF_SESSION not required)";
+
+                string uiVerdict = "Deep record (planar raw): " + verdict + ". See log.";
+                try
+                {
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        if (CanApplyTeardownHint(teardownGeneration) && ConfigHint != null)
+                            ConfigHint.Text = CombineStopAccountingHint(ConfigHint.Text, uiVerdict);
+                    }));
+                }
+                catch (Exception uiEx) { Log.Error("Could not post the planar raw verdict hint.", uiEx); }
+
+                string writeError = rec.WriteError;
+                Log.Info("Deep record (planar raw) — closed: " + rec.Path
+                    + " · " + written.ToString(CultureInfo.InvariantCulture) + " samples"
+                    + " · wall " + rec.WallDurationSeconds.ToString("F2", CultureInfo.InvariantCulture) + " s"
+                    + " · channel-seconds " + rec.RecordedSeconds.ToString("F2", CultureInfo.InvariantCulture) + " s"
+                    + " · holes " + holes.ToString(CultureInfo.InvariantCulture)
+                    + " · dropped " + dropped.ToString(CultureInfo.InvariantCulture)
+                    + " · faults " + faults.ToString(CultureInfo.InvariantCulture)
+                    + " · planar_ingested=" + ingested.ToString(CultureInfo.InvariantCulture)
+                    + " · record_accounting_delta=" + delta.ToString(CultureInfo.InvariantCulture)
+                    + " · session_index_estimated=" + estimated.ToString()
+                    + " · session_faults=" + (planarShadow != null ? planarShadow.FaultCount : -1L).ToString(CultureInfo.InvariantCulture)
+                    + " · EOS_marker=" + (!tailMarkerRequired ? "not-required" : (tailMarkerObserved ? "observed" : "not-observed"))
+                    + " · STOP=" + (deviceStopConfirmed ? "confirmed" : "unconfirmed")
+                    + " · " + verdict
+                    + (string.IsNullOrEmpty(writeError) ? "" : " · " + writeError));
+            }
+            catch (Exception ex)
+            {
+                Log.Info("Deep record (planar raw) — close failed: " + ex.GetType().Name + ": " + ex.Message);
+            }
+        }
+
         // R251p (the fair share): the round-robin drain's per-tick state —
         // the channels registered for the slice law this tick, their
         // remaining per-channel budget, the per-channel "processed
@@ -6826,9 +6898,12 @@ namespace Enf.OcsFFT.App.Views
             _cursorUserPlaced = false;     // R282: the new run's axis re-anchors — the old placement is stale by definition
             RunButton.Content = "Stop";
             ConfigHint.Text = TransferHint() + ConfirmedPackedWireHint();   // verified wire, not the checkbox request
-            if (_runDevice != null && _runDeepRecordRequested && _runDeepRecorder == null)
+            if (_runDevice != null && _runDeepRecordRequested && _runDeepRecorder == null && _runPlanarRecorder == null)
                 ConfigHint.Text = CombineStopAccountingHint(ConfigHint.Text,
                     "Deep recording unavailable: ingress data is not being saved. See the log.");
+            else if (_runDevice != null && _runPlanarRecorder != null)
+                ConfigHint.Text = CombineStopAccountingHint(ConfigHint.Text,
+                    "Deep recording (planar raw) active until acquisition Stop; see log for file path.");
             else if (_runDevice != null && _runDeepRecorder != null)
                 ConfigHint.Text = CombineStopAccountingHint(ConfigHint.Text,
                     "Deep recording active until acquisition Stop; see log for file path.");
@@ -11502,23 +11577,42 @@ namespace Enf.OcsFFT.App.Views
                                         : new Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder(startingPlanar.Store, 2048, 2048);
                                     startingArchive = ArmRawArchive(board, boardChannels, reqBits,
                                         boardEffGrid, board.TransferMode); // subscribed BEFORE START's replay
-                                    // R-8G-4: also attach RawRecorderV2 for high-rate raw capture (2h @3MS/s x2, counter-source 100MS/s x3)
-                                    // This is the V2 pin-segment recorder for planar store; DeepRecordStream remains for legacy ENFDEEP
+                                    // M6: planar-path RAW deep record (opt-in, OCSFFT_PLANAR_RECORD=1).
+                                    // RAW int frames are appended straight from the planar store
+                                    // (AttachDeepRecorder), skipping the f64 compatibility copy.
+                                    // Exact-index ENFDEEP raw; chunks arriving while the session
+                                    // index is estimated are refused and counted there. The tap
+                                    // ENFDEEP2 path stays the default; this is an experiment.
+                                    Enf.OcsFFT.Core.Storage.DeepRecordStream startingPlanarRecorder = null;
                                     try
                                     {
                                         bool deepReq2 = !forTriggered && DeepRecordEnable != null && DeepRecordEnable.IsChecked == true;
-                                        if (deepReq2 && livePlanar && startingPlanar != null)
+                                        bool planarRecEnv = string.Equals(Environment.GetEnvironmentVariable("OCSFFT_PLANAR_RECORD"), "1", StringComparison.Ordinal);
+                                        if (deepReq2 && planarRecEnv && livePlanar && startingPlanar != null)
                                         {
-                                            string v2Path = System.IO.Path.Combine(Enf.OcsFFT.Core.AppPaths.AppDataDir(), "captures", "PLANAR_" + System.DateTime.Now.ToString("yyyyMMdd_HHmmss", System.Globalization.CultureInfo.InvariantCulture) + ".planarrow");
-                                            var v2fs = new System.IO.FileStream(v2Path, System.IO.FileMode.Create, System.IO.FileAccess.Write, System.IO.FileShare.Read, 1 << 20, System.IO.FileOptions.SequentialScan);
-                                            // Planar store does not use RawRecorderV2 directly; use DeepRecordStream's V2 equivalent via session
-                                            // For planar, attach DeepRecordStream as before but also log V2 readiness
-                                            Log.Info(string.Format(System.Globalization.CultureInfo.InvariantCulture,
-                                                "R-8G-4 Planar RawRecorderV2 ready: {0} (pinSegments, async 1-16MB, raw+G+gap) — deep record will use it", v2Path));
-                                            v2fs.Dispose(); // placeholder until Planar V2 recorder is bound to store pages directly
+                                            string recDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                                                "ENF", "OcsFFT", "records");
+                                            Directory.CreateDirectory(recDir);
+                                            string recPath = Path.Combine(recDir, "record-raw-"
+                                                + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)
+                                                + "-" + Guid.NewGuid().ToString("N") + ".enfdeep");
+                                            double recRate = DeepRecordIngressRate(boardEffGrid, 1);
+                                            var raw = new Enf.OcsFFT.Core.Storage.DeepRecordStream(recPath, boardChannels.Count, recRate,
+                                                Enf.OcsFFT.Core.Storage.DeepRecordStream.DefaultQueueSamples, false, true);
+                                            startingPlanar.AttachDeepRecorder(raw, null);
+                                            startingPlanarRecorder = raw;
+                                            Log.Info("Deep record (planar raw) — attached before START: " + recPath
+                                                + " · " + boardChannels.Count.ToString(CultureInfo.InvariantCulture) + " ch @ " + FormatRate(boardEffGrid)
+                                                + " · exact-index raw int; estimated-index chunks are refused and counted at close.");
                                         }
                                     }
-                                    catch (Exception ex) { Log.Warn("R-8G-4 Planar RawRecorderV2 attach failed: " + ex.Message); }
+                                    catch (Exception ex)
+                                    {
+                                        Log.Warn("Deep record (planar raw) attach failed: " + ex.GetType().Name + ": " + ex.Message
+                                            + " · falling back to the standard deep-record path.");
+                                        try { if (startingPlanarRecorder != null) startingPlanarRecorder.Close(); } catch { }
+                                        startingPlanarRecorder = null;
+                                    }
                                     bool deepRecordRequested = !forTriggered && DeepRecordEnable != null
                                         && DeepRecordEnable.IsChecked == true;
                                     if (!forTriggered)
@@ -11527,7 +11621,12 @@ namespace Enf.OcsFFT.App.Views
                                         // separate controls. Only an explicit checkbox opt-in
                                         // may create the potentially multi-gigabyte file.
                                         if (deepRecordRequested)
-                                            startingRecorder = PrepareEarlyDeepRecord(startingTaps, boardEffGrid);
+                                        {
+                                            if (startingPlanarRecorder != null)
+                                                Log.Info("Deep record — planar raw active; the tap ENFDEEP2 (f64) record is skipped for this run.");
+                                            else
+                                                startingRecorder = PrepareEarlyDeepRecord(startingTaps, boardEffGrid);
+                                        }
                                         else
                                             Log.Info("Deep record — off (not selected); no deep history file for this run.");
                                     }
@@ -11586,6 +11685,7 @@ namespace Enf.OcsFFT.App.Views
                                     if (_fastMetricsFeed != null)
                                         Log.Info("FastMetrics feed attached - panels recompute from the pyramid at 10 Hz (retained window, min 50 ms).");
                                     _runDeepRecorder = startingRecorder;
+                                    _runPlanarRecorder = startingPlanarRecorder;
                                     _runDeepRecordRequested = deepRecordRequested;
                                     _runRecordStartIncomplete = false;
                                     _runDevice = board;
@@ -11638,6 +11738,8 @@ namespace Enf.OcsFFT.App.Views
                                             {
                                                 if (startingRecorder != null)
                                                     QueueFailedStartRecorderRetirement(startingRecorder, startingTaps.ToArray());
+                                                if (startingPlanarRecorder != null)
+                                                    QueueFailedStartRecorderRetirement(startingPlanarRecorder, null);
                                             }
                                         }
                                     }
@@ -12100,6 +12202,8 @@ namespace Enf.OcsFFT.App.Views
             Enf.OcsFFT.Core.Storage.DeepRecordStream recorder = _runDeepRecorder;
             _runDeepRecorder = null;   // the teardown worker owns finalization from here
             _runDeepRecordRequested = false;
+            Enf.OcsFFT.Core.Storage.DeepRecordStream planarRecorder = _runPlanarRecorder;
+            _runPlanarRecorder = null;
             bool recordStartIncomplete = _runRecordStartIncomplete;
             _runRecordStartIncomplete = false;
             // GPT-F06: the teardown is UNIFIED — a device-less run (local
@@ -12139,7 +12243,7 @@ namespace Enf.OcsFFT.App.Views
             int teardownGeneration = Volatile.Read(ref _boardFaultGeneration);
             _deviceTeardown = Task.Run(delegate
             {
-                TeardownDevice(device, previous, stopTask, pump, stages, taps, rawArchive, recorder, planarShadow, drainExit, teardownGeneration, recordStartIncomplete);
+                TeardownDevice(device, previous, stopTask, pump, stages, taps, rawArchive, recorder, planarShadow, drainExit, teardownGeneration, recordStartIncomplete, planarRecorder);
             });
             RegisterDeviceTeardown(_deviceTeardown);   // R8-2: the App's exit drain sees it — the window's close never waits
             // The locked accounting snapshot is produced on the teardown
@@ -12271,7 +12375,8 @@ namespace Enf.OcsFFT.App.Views
             StreamPump pump, PumpedSampleSource[] stages, DeviceStreamSource[] taps,
             ScopeRawArchive rawArchive, Enf.OcsFFT.Core.Storage.DeepRecordStream recorder,
             Enf.OcsFFT.Core.Acquisition.PlanarLiveSession planarShadow,
-            Task drainExit, int teardownGeneration, bool recordStartIncomplete)
+            Task drainExit, int teardownGeneration, bool recordStartIncomplete,
+            Enf.OcsFFT.Core.Storage.DeepRecordStream planarRecorder)
         {
             // GPT-F06 (the external audit's lifecycle item — the half-open
             // half): the teardown is a STATE MACHINE now, not a sequence of
@@ -12646,6 +12751,11 @@ namespace Enf.OcsFFT.App.Views
                              tapInvalidIndexSamples, tapDuplicatesSkipped,
                              estimatedIndexFrames, recordAccountingSaturated, planarIngressIncomplete,
                              deviceStopConfirmed, tailMarkerRequired, tailMarkerObserved, recordStartIncomplete,
+                             teardownGeneration);
+                         // The planar session retired in the stage above, so
+                         // the planar raw recorder (opt-in) can be closed now.
+                         CloseRunPlanarRecorder(planarRecorder, planarShadow,
+                             deviceStopConfirmed, tailMarkerRequired, tailMarkerObserved,
                              teardownGeneration);
 
                         foreach (DeviceStreamSource tap in taps)
