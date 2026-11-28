@@ -11450,8 +11450,16 @@ namespace Enf.OcsFFT.App.Views
                                             DeviceStreamSource.DefaultCapacity, livePlanar ? startingPlanar : null));
                                     }
                                     DeviceStreamSource[] frozenTaps = startingTaps.ToArray();
+                                    // M5: the direct planar rolling render is the DEFAULT.
+                                    // OCSFFT_PLANAR_DIRECT=0 is the kill-switch back to
+                                    // the compatibility mirror (the migration plan's
+                                    // named return). Eligibility is unchanged: rolling,
+                                    // passthrough RAW Sample (or Sum->Float64) with no host
+                                    // decimation and unchanged settings; anything else
+                                    // falls back to the mirror automatically.
+                                    string directEnv = Environment.GetEnvironmentVariable("OCSFFT_PLANAR_DIRECT");
                                     bool directRequested = livePlanar && !forTriggered
-                                        && string.Equals(Environment.GetEnvironmentVariable("OCSFFT_PLANAR_DIRECT"), "1", StringComparison.Ordinal);
+                                        && !(directEnv != null && string.Equals(directEnv, "0", StringComparison.Ordinal));
                                     long[] directSettings = null;
                                     int[] directLines = null;
                                     double[] directVdiv = null, directPosition = null;
@@ -11537,11 +11545,11 @@ namespace Enf.OcsFFT.App.Views
                                     _planarDirectBuilder = directBuilder;
                                     if (directRequested)
                                     {
-                                        Log.Warn("Experimental direct planar chart requested. Only unchanged passthrough RAW Sample mode is eligible; "
+                                        Log.Warn("Direct planar chart armed (default since M5; OCSFFT_PLANAR_DIRECT=0 disables). Only unchanged passthrough RAW Sample mode is eligible; "
                                             + "legacy drain, cursor fallback, measurements, analysis and recording remain active. "
                                             + "Fallback to the mirror applies when guards fail. No performance or physical alignment guarantee.");
                                         if (ConfigHint != null) ConfigHint.Text = CombineStopAccountingHint(ConfigHint.Text,
-                                            "Experimental direct chart requested; unsupported settings use mirror. Other consumers still use the compatibility path.");
+                                            "Direct planar chart armed; unsupported settings use mirror. Other consumers still use the compatibility path.");
                                     }
                                     _planarShadowWarningShown = false;
                                     // Commit all run-owned resources together, after
@@ -15951,8 +15959,8 @@ namespace Enf.OcsFFT.App.Views
             if (!_planarDirectRequested || _planarDirectActive == active) return;
             _planarDirectActive = active;
             string message = active
-                ? "Experimental direct planar chart active; exact-index cursor reads may use planar data; measurements, analysis and recording use compatibility data."
-                : "Experimental direct planar chart unavailable for this frame; using the compatibility mirror.";
+                ? "Direct planar chart active; exact-index cursor reads may use planar data; measurements, analysis and recording use compatibility data."
+                : "Direct planar chart unavailable for this frame; using the compatibility mirror.";
             // Equal-grid availability may change every pass. Report each
             // transition kind at most once per run rather than flooding logs
             // and growing ConfigHint indefinitely while it oscillates.
@@ -19955,9 +19963,9 @@ namespace Enf.OcsFFT.App.Views
         {
             string suffix = "";
             if (_planarDirectRequested)
-                suffix += DisplayMode == 1 && _planarDirectXyActive ? "  |  EXPERIMENTAL DIRECT X-Y (other consumers use compatibility data)"
-                    : DisplayMode == 0 && _planarDirectActive ? "  |  EXPERIMENTAL DIRECT CHART (cursor may use planar; other consumers use compatibility data)"
-                    : "  |  DIRECT CHART/X-Y FALLBACK: mirror";
+                suffix += DisplayMode == 1 && _planarDirectXyActive ? "  |  DIRECT PLANAR X-Y (other consumers use compatibility data)"
+                    : DisplayMode == 0 && _planarDirectActive ? "  |  DIRECT PLANAR CHART (cursor may use planar; other consumers use compatibility data)"
+                    : "  |  DIRECT PLANAR CHART: mirror fallback";
             if (_displayHold)
             {
                 suffix += "  |  HOLD (display frozen, acquisition running)";

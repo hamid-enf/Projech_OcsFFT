@@ -219,3 +219,17 @@
 - wire gaps ادامه دارد (40g→496g در ران اول؛ finals ران دوم 339 dseq؛ Device accounting: 12 gap / 274,350 نمونه) — همان مسئلهٔ wire قبلی، مستقل از M4.
 - خط «OcsFFT exited cleanly» در این لاگ نیست؛ آخرین خط accounting کامل STOP است. برای ران بعدی به خروج تمیز دقت شود.
 - ستون tr/tf پنل در این لاگ دیده نمی‌شود (شمارش support در snapshot وجود ندارد) — در پنل واقعی باید دیده شود.
+
+## ۱۱) M5 — Direct planar rolling render پیش‌فرض شد (kill-switch: OCSFFT_PLANAR_DIRECT=0)
+
+تغییر: eligibility همان ماند (rolling + RAW/Sum یا حالت‌های passthrough + بدون decimation + تنظیمات passthrough دست‌نخورده)، ولی دیگر نیاز به ست‌کردن env نیست؛ پیش‌فرض روشن است. `OCSFFT_PLANAR_DIRECT=0` kill-switch رسمی بازگشت به mirror است (همان‌طور که نقشه نام برده). رفتارهای حاشیه‌ای:
+- هر run واجد، خط `Direct planar chart armed (default since M5; ...=0 disables)` را لاگ می‌کند؛ فعال/غیرفعال شدن در هر frame-transition یک‌بار در لاگ گفته می‌شود (مثل قبل).
+- fallback خودکار به mirror باقی است: اگر guards شکست بخورد (retention جابجا، تغییرات فرانت‌اند در میانهٔ fold، settings دست‌خورده)، فریم از سازگاری/mirror رندر می‌شود و suffix بالای UI می‌گوید `DIRECT PLANAR CHART: mirror fallback`.
+- pنل/متریک‌ها دست‌نخورده‌اند (از M4-step3 می‌آیند)؛ SCPI/اسکرین‌شات/deep record دست‌نخورده‌اند.
+- X-Y direct path هم eligibility خودش را دارد و بدون تغییر است.
+
+صادقانه و ناتمام:
+1. **روی bench بیلد/اجرا نشده** — سندوبکس toolchain ندارد. اولین اجرا باید در لاگ این‌ها را نشان دهد: `Direct planar chart armed`، suffix بالای UI یا `DIRECT PLANAR CHART` یا `mirror fallback`، FPS و lag ≈ قبل، gen2=0.
+2. gate رسمی M5 (۱ ساعت بدون رشد heap؛ gen2=۰؛ تأخیر نمایش ≤۲۰۰ ms) **هنوز اجرا نشده** — این یک flip پیش‌فرض است، نه عبور گیت. برای اعتماد کامل: ۱ ساعت soak روی bench با `mem=` در census (~۱ هر ثانیه) و مقایسه با قبل؛ سپس تصمیم نگه‌داشتن پیش‌فرض.
+3. اگر در HUD/suffix نوسان seen DIRECT/fallback بود («افت اوج» بین فریم‌ها)، علت‌های ممکن: فرانت‌اند دست‌خورده بین فریم‌ها، یا eviction retention؛ هر کدام در لاگ با Warn خودش را معرفی می‌کند.
+4. فرم RAW با 8-bit: format Int16 با normalize — eligibility دارد ✓؛ ولی Sum→Float64 هم eligibility دارد.
