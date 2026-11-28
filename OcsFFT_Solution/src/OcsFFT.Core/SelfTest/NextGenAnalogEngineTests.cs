@@ -2507,22 +2507,24 @@ namespace Enf.OcsFFT.Core
 
         private static void CheckPlanarStandaloneOverviewAndRetainedBounds()
         {
-            const int retention = 65536;
+            const int requestedRetention = 65536;
             const double rate = 10000.0;
-            var store = new PlanarAcquisitionStore(2, SampleCodeFormat.Int16, retention, null);
+            var store = new PlanarAcquisitionStore(2, SampleCodeFormat.Int16, requestedRetention, null);
+            long cap = store.RetentionCapacitySamples;
             bool ok = true;
             long firstG = 0, pubG = 0; double firstSec = 0, lastSec = 0, dt = 0;
             ok = ok && !store.TryGetRetainedTimeBounds(out firstG, out pubG, out firstSec, out lastSec, out dt);
 
-            for (int blk = 0; blk < 20; blk++)
+            const int blocks = 40; // 40 * 4096 = 163840 > 131072 actual 2-page ring capacity
+            for (int blk = 0; blk < blocks; blk++)
             {
                 long g0 = blk * 4096L;
                 var ch0 = new short[4096];
                 var ch1 = new short[4096];
                 for (int i = 0; i < 4096; i++)
                 {
-                    ch0[i] = (short)((g0 + i == 12345L) ? 30000 : ((i & 1) == 0 ? 500 : -500));
-                    ch1[i] = (short)((g0 + i == 54321L) ? -30000 : 100);
+                    ch0[i] = (short)((g0 + i == 112345L) ? 30000 : ((i & 1) == 0 ? 500 : -500));
+                    ch1[i] = (short)((g0 + i == 154321L) ? -30000 : 100);
                 }
                 ok = ok && store.AppendFrameGroup(new PlanarFrameGroup
                 {
@@ -2533,9 +2535,10 @@ namespace Enf.OcsFFT.Core
                 });
             }
 
-            ok = ok && store.TryGetRetainedTimeBounds(out firstG, out pubG, out firstSec, out lastSec, out dt);
-            long expectedFloor = Math.Max(0L, 20L * 4096L - retention);
-            ok = ok && firstG == expectedFloor && pubG == 20L * 4096L
+            long totalSamples = blocks * 4096L;
+            bool gotBounds = store.TryGetRetainedTimeBounds(out firstG, out pubG, out firstSec, out lastSec, out dt);
+            long expectedFloor = Math.Max(0L, totalSamples - cap);
+            ok = ok && gotBounds && firstG == expectedFloor && pubG == totalSamples
                 && Math.Abs(firstSec - firstG / rate) < 1e-12
                 && Math.Abs(lastSec - (pubG - 1L) / rate) < 1e-12
                 && Math.Abs(dt - 1.0 / rate) < 1e-15;
@@ -2546,15 +2549,16 @@ namespace Enf.OcsFFT.Core
                 ChannelLinearMap.Identity(16)
             };
             var builder = new PlanarDisplayFrameBuilder(store, 2048, 320);
-            ok = ok && builder.TryBuild(lastSec - 0.5, lastSec + 0.5 / rate, maps)
+            bool builtWin = builder.TryBuild(lastSec - 0.5, lastSec + 0.5 / rate, maps);
+            ok = ok && builtWin
                 && builder.LastAttemptCount >= 1
                 && Math.Abs(builder.StoreFirstValidSeconds - firstSec) < 1e-12
                 && Math.Abs(builder.StorePublishedLastSeconds - lastSec) < 1e-12;
 
-            ok = ok && builder.TryBuildOverview(maps);
+            bool builtOv1 = builder.TryBuildOverview(maps);
             int ovCount = builder.OverviewBucketCount;
             double[] ovRef0 = builder.OverviewMin[0];
-            ok = ok && ovCount == PlanarDisplayFrameBuilder.MaxOverviewBuckets
+            ok = ok && builtOv1 && ovCount == PlanarDisplayFrameBuilder.MaxOverviewBuckets
                 && Math.Abs(builder.OverviewMinSeconds - firstSec) < 1e-12
                 && Math.Abs(builder.OverviewMaxSeconds - lastSec) < 1e-12;
 
@@ -2567,9 +2571,12 @@ namespace Enf.OcsFFT.Core
             ok = ok && sawCh1NegSpike;
 
             // Second overview call reuses identical preallocated buffers (zero LOH churn)
-            ok = ok && builder.TryBuildOverview(maps)
-                && object.ReferenceEquals(ovRef0, builder.OverviewMin[0]);
-            SelfTestHost.Check(ok, "M5 standalone retained bounds, retry tracking and zero-LOH 320-bucket overview");
+            bool builtOv2 = builder.TryBuildOverview(maps);
+            ok = ok && builtOv2 && object.ReferenceEquals(ovRef0, builder.OverviewMin[0]);
+            SelfTestHost.Check(ok, "M5 standalone retained bounds, retry tracking and zero-LOH 320-bucket overview",
+                "cap=" + cap + " firstG=" + firstG + " pubG=" + pubG + " gotBounds=" + gotBounds
+                + " builtWin=" + builtWin + " builtOv1=" + builtOv1 + " ovCount=" + ovCount
+                + " sawSpike=" + sawCh1NegSpike + " builtOv2=" + builtOv2);
         }
 
         private static void CheckSynchronizedChannelAlignedSkip()
@@ -2578,8 +2585,10 @@ namespace Enf.OcsFFT.Core
             var buffered = new int[] { 2000, 2000, 1998 };
             var skipNone = StreamDrain.EvaluateSynchronizedSkip(cursors, buffered, 3, 2500, 500);
             var skipExcess = StreamDrain.EvaluateSynchronizedSkip(cursors, buffered, 3, 1000, 400);
+            var skipAsym = StreamDrain.EvaluateSynchronizedSkip(cursors, new int[] { 2000, 2000, 1996 }, 3, 1000, 400);
             bool ok = !skipNone.ShouldSkip && skipExcess.ShouldSkip
-                && skipExcess.TargetWireIndex == 1698L && skipExcess.SkippedSamples == 1596L;
+                && skipExcess.TargetWireIndex == 1700L && skipExcess.SkippedSamples == 1600L
+                && skipAsym.ShouldSkip && skipAsym.TargetWireIndex == 1698L && skipAsym.SkippedSamples == 1598L;
 
             // Overflow protection near long.MaxValue (non-wrapping head saturation)
             var highCursors = new long[] { long.MaxValue - 5000L, long.MaxValue - 5000L };
@@ -2628,8 +2637,13 @@ namespace Enf.OcsFFT.Core
                 && Math.Abs(post1[0] - 1700.0) < 1e-12
                 && Math.Abs(post2[0] - 2700.0) < 1e-12;
 
+            string skipDiag = "skipExcess=" + skipExcess.ShouldSkip + ":" + skipExcess.TargetWireIndex + ":" + skipExcess.SkippedSamples
+                + " skipAsym=" + skipAsym.ShouldSkip + ":" + skipAsym.TargetWireIndex + ":" + skipAsym.SkippedSamples
+                + " d=" + d.TargetWireIndex + " s=" + s1 + "/" + s2
+                + " w=" + stage1.EmitWireIndex + "/" + stage2.EmitWireIndex
+                + " p=" + (post1.Length > 0 ? post1[0] : -1) + "/" + (post2.Length > 0 ? post2[0] : -1);
             stage1.Dispose(); stage2.Dispose(); tap1.Dispose(); tap2.Dispose();
-            SelfTestHost.Check(ok, "M3 synchronized channel-aligned skip advances multi-channel wire pointers together with zero overflow inflation");
+            SelfTestHost.Check(ok, "M3 synchronized channel-aligned skip advances multi-channel wire pointers together with zero overflow inflation", skipDiag);
         }
 
         private static void CheckPlanarCompatibilityBridgePauseResume()

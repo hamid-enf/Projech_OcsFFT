@@ -3131,6 +3131,7 @@ namespace Enf.OcsFFT.App
         {
             bool ok = false;
             Exception err = null;
+            string detail = "";
             var thread = new System.Threading.Thread(() =>
             {
                 try
@@ -3186,7 +3187,7 @@ namespace Enf.OcsFFT.App
                     chart.ClearLine(0);
                     double dummyL, dummyS;
                     bool cleared0 = !chart.TryGetDrawnWindow(0, out dummyL, out dummyS)
-                        && double.IsNaN(chart.StreamOldestX(0))
+                        && chart.StreamOldestX(0) == 0.0
                         && chart.TryGetDrawnWindow(1, out dummyL, out dummyS);
 
                     // Zero-alloc X-Y explicit count ignores scratch tail beyond explicit count
@@ -3207,6 +3208,14 @@ namespace Enf.OcsFFT.App
                         && Math.Abs(oldestX - fSec) < 1e-12
                         && gotSpan && Math.Abs(visX0 - fSec) < 1e-9 && Math.Abs(visX1 - lSec) < 1e-9
                         && cleared0 && xyBounded;
+                    if (!ok)
+                    {
+                        detail = "gotBounds=" + gotBounds + " built=" + built + " builtOv=" + builtOv
+                            + " applied=" + applied + " appliedOv=" + appliedOv
+                            + " gotWin=" + gotWin + " oldestX=" + oldestX + " fSec=" + fSec
+                            + " gotSpan=" + gotSpan + " vis=[" + visX0 + "," + visX1 + "]"
+                            + " cleared0=" + cleared0 + " xyBounded=" + xyBounded + " xy=[" + xyX0 + "," + xyX1 + "]";
+                    }
                 }
                 catch (Exception ex) { err = ex; }
             });
@@ -3215,7 +3224,7 @@ namespace Enf.OcsFFT.App
             thread.Join();
             CoreSelfTest.Check(err == null && ok,
                 "M5 standalone direct planar owns window/oldest/overview/zoom without mirror and SetLiveXyData(..., count) respects scratch bounds",
-                err != null ? err.ToString() : "");
+                err != null ? err.ToString() : detail);
         }
 
     }
