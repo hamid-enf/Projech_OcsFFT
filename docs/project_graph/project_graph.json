@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 957,
       "text_files": 947,
-      "lines": 502515,
+      "lines": 502519,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -42,7 +42,7 @@
       "label": "Embedded firmware (C99)",
       "files": 76,
       "text_files": 73,
-      "lines": 39336,
+      "lines": 40309,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -8939,7 +8939,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 18,
-        "cs_lines": 19887,
+        "cs_lines": 19891,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -8991,7 +8991,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.cs",
-            "lines": 6369,
+            "lines": 6373,
             "namespace": "Enf.OcsFFT.Transport",
             "public_types": [
               "EnfDevice",
@@ -10402,10 +10402,10 @@
       },
       {
         "path": "firmware/enf/enf_stm32_port.c",
-        "lines": 6295,
+        "lines": 6783,
         "kind": "translation unit",
         "is_test": false,
-        "functions": 140,
+        "functions": 150,
         "summary": "enf_stm32_port.c — STM32H743 (EWB-STM32H743-NANO FULL V6.0) + lwIP adapter."
       },
       {
@@ -10442,7 +10442,7 @@
       },
       {
         "path": "firmware/enf/tests/stubs/lwip.h",
-        "lines": 17,
+        "lines": 19,
         "kind": "header",
         "is_test": true,
         "functions": 0,
@@ -10474,7 +10474,7 @@
       },
       {
         "path": "firmware/enf/tests/stubs/lwip/netif.h",
-        "lines": 25,
+        "lines": 29,
         "kind": "header",
         "is_test": true,
         "functions": 0,
@@ -10482,7 +10482,7 @@
       },
       {
         "path": "firmware/enf/tests/stubs/lwip/pbuf.h",
-        "lines": 23,
+        "lines": 25,
         "kind": "header",
         "is_test": true,
         "functions": 0,
@@ -10506,7 +10506,7 @@
       },
       {
         "path": "firmware/enf/tests/stubs/stm32h7xx_hal.h",
-        "lines": 548,
+        "lines": 657,
         "kind": "header",
         "is_test": true,
         "functions": 1,
@@ -10514,15 +10514,15 @@
       },
       {
         "path": "firmware/enf/tests/stubs/stub_impl.c",
-        "lines": 752,
+        "lines": 899,
         "kind": "translation unit",
         "is_test": true,
-        "functions": 46,
+        "functions": 52,
         "summary": "stub_impl.c — the fake HAL/lwIP behaviours for the host adapter test."
       },
       {
         "path": "firmware/enf/tests/stubs/test_port_stub.c",
-        "lines": 3746,
+        "lines": 3967,
         "kind": "translation unit",
         "is_test": true,
         "functions": 5,
@@ -10998,7 +10998,7 @@
       "label": "LA_DIRECT_MAX_RATE",
       "value": "2000000u",
       "unit": "samples/second",
-      "site": "firmware/enf/enf_stm32_port.c:4464",
+      "site": "firmware/enf/enf_stm32_port.c:4945",
       "status": "ok",
       "governs": "MODE SWITCH: at or below -> direct path; strictly above -> FIFO path + hold-back"
     },
@@ -12518,8 +12518,8 @@
         "id": "fw.enf_stm32_port_c",
         "kind": "firmware_unit",
         "label": "enf_stm32_port.c",
-        "functions": 140,
-        "lines": 6295,
+        "functions": 150,
+        "lines": 6783,
         "path": "firmware/enf/enf_stm32_port.c"
       },
       {
@@ -12804,7 +12804,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Transport",
         "cs_files": 18,
-        "cs_lines": 19887,
+        "cs_lines": 19891,
         "lang_version": [
           "latest"
         ],
@@ -13110,7 +13110,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Transport / (root)",
         "files": 18,
-        "lines": 19887,
+        "lines": 19891,
         "public_types": 56
       },
       {
@@ -14220,5 +14220,5 @@
     "nodes": 158,
     "edges": 171
   },
-  "content_hash": "6974988ea9fddd748b88921f97605ceae78171a4cd1db1968123509abe99f4af"
+  "content_hash": "e0e80e75c13fada923cb78790f4cc0b1f4f71fdc6b6053899b8c7e806e6510a7"
 }

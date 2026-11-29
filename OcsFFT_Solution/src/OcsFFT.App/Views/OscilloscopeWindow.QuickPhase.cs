@@ -340,7 +340,7 @@ namespace Enf.OcsFFT.App.Views
             int phaseSamples = ScopePhaseDifference.SnapshotSamples(fs, f1, f2, QuickPhaseMaxSamples);
 
             double[] firstBuf, secondBuf;
-            int pairCount;
+            int pairCount = 0;
             bool usedBoxcar = false;
             if (staticPair)
             {
@@ -355,7 +355,7 @@ namespace Enf.OcsFFT.App.Views
             }
             else
             {
-                double pairRate;
+                double pairRate = 0.0;
                 bool directOk = TrySnapshotDirectPlanarPhasePair(chA, chB, phaseSamples, f1, f2,
                     ref _quickPhaseBuf1, ref _quickPhaseBuf2, out pairCount, out pairRate, out usedBoxcar);
                 if (directOk)

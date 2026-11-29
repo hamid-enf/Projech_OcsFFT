@@ -696,7 +696,7 @@ namespace Enf.OcsFFT.Core
             var estSnap = estStore.CaptureSnapshot();
             var idMap = ChannelLinearMap.Identity(64);
             var bxX = new double[512]; var bxY = new double[512];
-            int bxCount; double bxRate;
+            int bxCount = 0; double bxRate = 0.0;
             ok = ok && !estStore.TrySnapshotSynchronizedPairThrough(estSnap, 0, 1, estLen, 512, 512,
                     idMap, idMap, bxX, bxY, out bxCount, out bxRate)
                 && estStore.TrySnapshotSynchronizedPairThrough(estSnap, 0, 1, estLen, 512, 512,
