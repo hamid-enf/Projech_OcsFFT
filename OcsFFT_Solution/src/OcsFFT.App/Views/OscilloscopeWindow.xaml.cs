@@ -409,11 +409,13 @@ namespace Enf.OcsFFT.App.Views
             public double LiveViewOffsetSeconds;
             public bool ClampedLiveOffset;
             public int TargetGeneration;
+            public bool PreferEnvelope;
         }
         private PreparedPlanarFrame[] _preparedPlanarSlots;
         private int _preparedPlanarReadySlot = -1;
         private int _preparedPlanarUiReadingSlot = -1;
         private int _lastConsumedPlanarSlot = -1;
+        private bool _planarDirectLastPreferEnvelope;
         private readonly object _preparedPlanarLock = new object();
         private Thread _planarFrameWorker;
         private int _planarFrameGeneration;
@@ -2776,7 +2778,7 @@ namespace Enf.OcsFFT.App.Views
                 SincFactor = _sincFactor,
                 AvgCount = _avgCount,   // GPT-F05: the depth rides the frozen snapshot (a mid-run change retires the analyzers' block via the signature)
                 PointsPerTick = _pointsPerTick,   // R66 (S6-05): the budget half rides the same freeze (one snapshot, one grid, per tick)
-                FastMetrics = _runFastMetrics && !_triggerMode && _decimFactor == 1 && _acquireMode == AcquireMode.Sample,
+                FastMetrics = _runFastMetrics && !_triggerMode && _decimFactor == 1 && IsDirectPlanarAcquireMode(_acquireMode),
             };
             for (int ch = 0; ch < n; ch++)
             {
@@ -3639,8 +3641,21 @@ namespace Enf.OcsFFT.App.Views
             // keystroke which changes neither the geometry nor N is no
             // longer a geometry change.
             bool acquireModeMoved = wantMode != _acquireMode;
-            if (_running && acquireModeMoved) _planarDirectSettings = null;
+            AcquireMode prevAcquireMode = _acquireMode;
             _acquireMode = wantMode;
+            if (_running && acquireModeMoved)
+            {
+                if (IsDirectPlanarAcquireMode(wantMode) && IsDirectPlanarAcquireMode(prevAcquireMode))
+                {
+                    Interlocked.Increment(ref _planarKnobSeq);
+                    var ps = _runPlanarShadow;
+                    if (ps != null) ps.PulseFrameWake();
+                }
+                else
+                {
+                    _planarDirectSettings = null;
+                }
+            }
             // R664 (the option-audit round, row "Average count"): THE BOX
             // IS READ ON EVERY KEYSTROKE (TextChanged), so typing "128"
             // into an empty box used to walk N through 2 (clamped from
@@ -3689,6 +3704,15 @@ namespace Enf.OcsFFT.App.Views
                     _avgers = freshAvg;
                     _envelopes = freshEnv;
                 }
+            }
+            if (_running && acquireModeMoved)
+            {
+                Interlocked.Increment(ref _planarKnobSeq);
+                UpdateSlimCompatibilityGatingUi();
+                var ps2 = _runPlanarShadow;
+                if (ps2 != null) ps2.PulseFrameWake();
+                if (!_triggerMode && !_displayHold && !IsChartRenderMuted)
+                    RenderRollingLiveView(true);
             }
             if (DisplayHint == null) return;
             DisplayHint.Text = _acquireMode == AcquireMode.Sample
@@ -11501,7 +11525,7 @@ namespace Enf.OcsFFT.App.Views
                                     int[] directLines = null;
                                     double[] directVdiv = null, directPosition = null, directSkews = null;
                                     if (directRequested && _runXferFamily == Enf.OcsFFT.Core.Signals.WireFamily.Raw
-                                        && _decimFactor == 1 && _acquireMode == AcquireMode.Sample)
+                                        && _decimFactor == 1 && IsDirectPlanarAcquireMode(_acquireMode))
                                     {
                                         directLines = enfChannels.ToArray();
                                         directSettings = new long[directLines.Length];
@@ -11560,14 +11584,14 @@ namespace Enf.OcsFFT.App.Views
                                         ? new Enf.OcsFFT.Core.Acquisition.PlanarStftTap(startingPlanar, _chanCfg, ChannelCatalog.AnalogInputCount)
                                         : null;
                                     bool planarFftPlanned = startingPlanarFftTap != null
-                                        && _acquireMode == AcquireMode.Sample && _decimFactor == 1
+                                        && IsDirectPlanarAcquireMode(_acquireMode) && _decimFactor == 1
                                         && board.TransferMode == Enf.OcsFFT.Transport.EnfProtocol.TmRaw;
                                     bool planarStftPlanned = startingPlanarStftTap != null
-                                        && _acquireMode == AcquireMode.Sample && _decimFactor == 1
+                                        && IsDirectPlanarAcquireMode(_acquireMode) && _decimFactor == 1
                                         && board.TransferMode == Enf.OcsFFT.Transport.EnfProtocol.TmRaw;
                                     bool canStartPaused = !forTriggered && startingPlanar != null && directBuilder != null && fastMetrics
                                         && DisplayMode == 0
-                                        && _acquireMode == AcquireMode.Sample && _decimFactor == 1
+                                        && IsDirectPlanarAcquireMode(_acquireMode) && _decimFactor == 1
                                         && _sincFactor <= 1 && _mathFormula == null
                                         && !ScopeTapHub.HasCompatibilitySubscribers
                                         && (!ScopeTapHub.HasFftSnapshotSubscribers || planarFftPlanned)
@@ -12915,6 +12939,11 @@ namespace Enf.OcsFFT.App.Views
             return false;
         }
 
+        private static bool IsDirectPlanarAcquireMode(AcquireMode mode)
+        {
+            return mode == AcquireMode.Sample || mode == AcquireMode.Envelope;
+        }
+
         // ==================================================================
         // Rolling streaming
         // ==================================================================
@@ -12923,7 +12952,7 @@ namespace Enf.OcsFFT.App.Views
             if (!_runPlanarLive || _triggerMode
                 || _runPlanarShadow == null || _runDevice == null
                 || !_runFastMetrics || _decimFactor != 1
-                || _acquireMode != AcquireMode.Sample || _sincFactor > 1
+                || !IsDirectPlanarAcquireMode(_acquireMode) || _sincFactor > 1
                 || (DisplayMode != 0 && DisplayMode != 1)
                 || (DisplayMode == 1 && (_planarXyNeedsCompatBridge || ChartSinkOff))
                 || !_planarDirectRequested || _planarDirectSettings == null
@@ -12964,7 +12993,7 @@ namespace Enf.OcsFFT.App.Views
         {
             if (_triggerMode || _runPlanarShadow == null || _runPlanarFftTap == null)
                 return false;
-            if (!_runPlanarLive || _acquireMode != AcquireMode.Sample || _decimFactor != 1)
+            if (!_runPlanarLive || !IsDirectPlanarAcquireMode(_acquireMode) || _decimFactor != 1)
                 return false;
             if (_runXferFamily != Enf.OcsFFT.Core.Signals.WireFamily.Raw)
                 return false;
@@ -12978,7 +13007,7 @@ namespace Enf.OcsFFT.App.Views
         {
             if (_triggerMode || _runPlanarShadow == null || _runPlanarStftTap == null)
                 return false;
-            if (!_runPlanarLive || _acquireMode != AcquireMode.Sample || _decimFactor != 1)
+            if (!_runPlanarLive || !IsDirectPlanarAcquireMode(_acquireMode) || _decimFactor != 1)
                 return false;
             if (_runXferFamily != Enf.OcsFFT.Core.Signals.WireFamily.Raw)
                 return false;
@@ -13477,7 +13506,7 @@ namespace Enf.OcsFFT.App.Views
             if (planarSession != null)
             {
                 bool workerModeCompatiblePre = tickInR66 == null
-                    || (tickInR66.DecimFactor == 1 && tickInR66.AcquireMode == AcquireMode.Sample);
+                    || (tickInR66.DecimFactor == 1 && IsDirectPlanarAcquireMode(tickInR66.AcquireMode));
                 if (!workerModeCompatiblePre)
                 {
                     ScopeTapHub.SetPlanarFftEligible(ScopeTapHub.Current.RunId, false);
@@ -14453,7 +14482,7 @@ namespace Enf.OcsFFT.App.Views
         private bool IsFastMetricsReadoutActive()
         {
             return _fastMetricsFeed != null
-                && !_triggerMode && _decimFactor == 1 && _acquireMode == AcquireMode.Sample;
+                && !_triggerMode && _decimFactor == 1 && IsDirectPlanarAcquireMode(_acquireMode);
         }
 
         private bool TryGetFastMetricSnapshot(int ch, out Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot snap)
@@ -14470,7 +14499,7 @@ namespace Enf.OcsFFT.App.Views
                 }
                 return false;
             }
-            if (!_running && !_triggerMode && _decimFactor == 1 && _acquireMode == AcquireMode.Sample
+            if (!_running && !_triggerMode && _decimFactor == 1 && IsDirectPlanarAcquireMode(_acquireMode)
                 && _hasStoppedFastMetrics && _stoppedFastMetrics[ch].HasData)
             {
                 snap = _stoppedFastMetrics[ch];
@@ -15800,7 +15829,7 @@ namespace Enf.OcsFFT.App.Views
             if (profileChunk) drainProfile.Mark(4);
             bool fastMetricsDrain = geo != null
                 ? geo.FastMetrics
-                : (_runFastMetrics && !_triggerMode && _decimFactor == 1 && _acquireMode == AcquireMode.Sample);
+                : (_runFastMetrics && !_triggerMode && _decimFactor == 1 && IsDirectPlanarAcquireMode(_acquireMode));
             if (fastMetricsDrain)
             {
                 // M4: the per-sample state machine is bypassed; panels and
@@ -15944,9 +15973,10 @@ namespace Enf.OcsFFT.App.Views
                     else
                         seenFrames = session.IngestedFrames;
                     if (!_running || myGen != Volatile.Read(ref _planarFrameGeneration)) break;
+                    bool preferEnvelope = _acquireMode == AcquireMode.Envelope;
                     if (_triggerMode || Volatile.Read(ref _planarTargetDisplayMode) != 0 || _displayHold
                         || !_planarDirectRequested || !_runPlanarLive
-                        || _acquireMode != AcquireMode.Sample || _decimFactor != 1
+                        || !IsDirectPlanarAcquireMode(_acquireMode) || _decimFactor != 1
                         || _runXferFamily != Enf.OcsFFT.Core.Signals.WireFamily.Raw
                         || _sincFactor > 1 || _mathFormula != null || !(_activeSampleRate > 0.0)
                         || session.RejectedFrames != 0 || session.CompatibilityRejectedFrames != 0
@@ -16081,7 +16111,7 @@ namespace Enf.OcsFFT.App.Views
                             right = storeLastSec - effOff + 0.5 * sampleSec;
                         }
                         left = right - spanWidth;
-                        if (builder.TryBuild(left, right, composed, skewsCopy) && builder.Count > 0)
+                        if (builder.TryBuild(left, right, composed, skewsCopy, preferEnvelope) && builder.Count > 0)
                         {
                             built = true;
                             break;
@@ -16117,6 +16147,7 @@ namespace Enf.OcsFFT.App.Views
                     slot.LiveViewOffsetSeconds = outLiveOffset;
                     slot.ClampedLiveOffset = clampedLiveOffset;
                     slot.TargetGeneration = myGen;
+                    slot.PreferEnvelope = preferEnvelope;
                     slot.Valid = true;
 
                     double buildMs = 1000.0 * (System.Diagnostics.Stopwatch.GetTimestamp() - t0)
@@ -16212,7 +16243,7 @@ namespace Enf.OcsFFT.App.Views
                 || _runDevice == null || !session.IsForDevice(_runDevice) || lines.Length != session.PlaneCount
                 || settings.Length != lines.Length || vdiv == null || position == null || skews == null
                 || vdiv.Length != lines.Length || position.Length != lines.Length || skews.Length != lines.Length
-                || _triggerMode || _acquireMode != AcquireMode.Sample
+                || _triggerMode || !IsDirectPlanarAcquireMode(_acquireMode)
                 || _decimFactor != 1 || _runXferFamily != Enf.OcsFFT.Core.Signals.WireFamily.Raw
                 || _sincFactor > 1 || _mathFormula != null || !(_activeSampleRate > 0)
                 || session.RejectedFrames != 0 || session.CompatibilityRejectedFrames != 0 || session.FaultCount != 0
@@ -16287,8 +16318,9 @@ namespace Enf.OcsFFT.App.Views
                 try
                 {
                     var slot = _preparedPlanarSlots[slotIdx];
+                    bool wantEnvelope = _acquireMode == AcquireMode.Envelope;
                     if (slot == null || !slot.Valid || !object.ReferenceEquals(slot.Session, session)
-                        || slot.VisibleMask != visibleMask
+                        || slot.VisibleMask != visibleMask || slot.PreferEnvelope != wantEnvelope
                         || Math.Abs(slot.SpanWidth - spanWidth) > Math.Max(1e-12, spanWidth * 1e-4)
                         || slot.Builder == null || slot.Builder.Count <= 0)
                         return NotePlanarDirectBlock(PlanarDirectWarmingReason);
@@ -16319,6 +16351,7 @@ namespace Enf.OcsFFT.App.Views
                     if (slot.HasOverview && ovVisible)
                         ScopeChart.TryApplyDirectPlanarStandaloneOverview(slot.Builder, useLines, useVdiv, usePos, visibleMask);
                     _planarDirectLastVisibleMask = visibleMask;
+                    _planarDirectLastPreferEnvelope = slot.PreferEnvelope;
                     _lastConsumedPlanarSlot = slotIdx;
                     for (int p = 0; p < useLines.Length; p++)
                         if ((visibleMask & (1 << useLines[p])) != 0) _seriesRewriteCount++;
@@ -16367,7 +16400,8 @@ namespace Enf.OcsFFT.App.Views
                 || _planarDirectVdiv == null || _planarDirectPosition == null || _planarDirectSkews == null
                 || _planarDirectVdiv.Length != _planarDirectLines.Length || _planarDirectPosition.Length != _planarDirectLines.Length
                 || _planarDirectSkews.Length != _planarDirectLines.Length
-                || _triggerMode || _acquireMode != AcquireMode.Sample || _decimFactor != 1
+                || _triggerMode || !IsDirectPlanarAcquireMode(_acquireMode) || _decimFactor != 1
+                || (_acquireMode == AcquireMode.Envelope) != _planarDirectLastPreferEnvelope
                 || _sincFactor > 1 || _mathFormula != null || _runPlanarShadow == null
                 || _runPlanarShadow.RejectedFrames != 0 || _runPlanarShadow.CompatibilityRejectedFrames != 0
                 || _runPlanarShadow.FaultCount != 0 || ScopeChart.StreamBackwardChunkDrops() != 0) return true;
@@ -16403,7 +16437,7 @@ namespace Enf.OcsFFT.App.Views
             var session = _runPlanarShadow;
             if (!_running || !_planarDirectRequested || !_runPlanarLive || session == null
                 || _runDevice == null || !session.IsForDevice(_runDevice)
-                || _triggerMode || _acquireMode != AcquireMode.Sample
+                || _triggerMode || !IsDirectPlanarAcquireMode(_acquireMode)
                 || _decimFactor != 1 || _runXferFamily != Enf.OcsFFT.Core.Signals.WireFamily.Raw
                 || _sincFactor > 1 || _mathFormula != null || !(_activeSampleRate > 0)
                 || session.RejectedFrames != 0 || session.CompatibilityRejectedFrames != 0
@@ -21312,7 +21346,10 @@ namespace Enf.OcsFFT.App.Views
                     && (_running || _loadedCapture == null)) RedrawTriggeredPersistence();
             }
             if (mode == 0)
+            {
+                _planarXyNeedsCompatBridge = false;
                 SyncChannelVisibility();
+            }
             if (mode == 0 && _running && !_triggerMode)
             {
                 // Returning to Y-T mid-run: restart the rolling trace cleanly.
@@ -21333,6 +21370,12 @@ namespace Enf.OcsFFT.App.Views
                 // whole), clears their points, and resets the mirror grid.
                 ScopeChart.RestartStreamKeepingSeries(RollingMirrorTarget());
                 ApplyGraticule();
+                Interlocked.Increment(ref _planarKnobSeq);
+                UpdateSlimCompatibilityGatingUi();
+                var ps = _runPlanarShadow;
+                if (ps != null) ps.PulseFrameWake();
+                if (!_displayHold && !IsChartRenderMuted)
+                    RenderRollingLiveView(true);
                 Enf.OcsFFT.Core.Diagnostics.FlightRecorder.Mark(
                     "scope.restart.end", RollingMirrorTarget(), (long)_activeSampleRate);
             }
@@ -21600,7 +21643,7 @@ namespace Enf.OcsFFT.App.Views
                 || settings.Length != lines.Length || vdiv.Length != lines.Length || position.Length != lines.Length
                 || maps.Length < lines.Length
                 || xch == ych || budget < 2 || windowSamples < 2
-                || _acquireMode != AcquireMode.Sample || _decimFactor != 1
+                || !IsDirectPlanarAcquireMode(_acquireMode) || _decimFactor != 1
                 || _runXferFamily != Enf.OcsFFT.Core.Signals.WireFamily.Raw || _sincFactor > 1
                 || _mathFormula != null || !(_activeSampleRate > 0) || session.SampleIndexEstimated
                 || session.RejectedFrames != 0 || session.CompatibilityRejectedFrames != 0 || session.FaultCount != 0) return false;
@@ -21698,7 +21741,7 @@ namespace Enf.OcsFFT.App.Views
             var session = _runPlanarShadow;
             if (!_runPlanarLive || _triggerMode || session == null || _runDevice == null
                 || !session.IsForDevice(_runDevice) || xch == ych || budget < 2 || windowSamples < 2
-                || _acquireMode != AcquireMode.Sample || _decimFactor != 1
+                || !IsDirectPlanarAcquireMode(_acquireMode) || _decimFactor != 1
                 || _runXferFamily != Enf.OcsFFT.Core.Signals.WireFamily.Raw || _sincFactor > 1
                 || _mathFormula != null || !(_activeSampleRate > 0)
                 || session.RejectedFrames != 0 || session.FaultCount != 0)

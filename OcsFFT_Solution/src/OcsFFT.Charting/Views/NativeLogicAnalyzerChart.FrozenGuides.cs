@@ -31,6 +31,22 @@ namespace Enf.OcsFFT.Charting.Views
         private static readonly Brush FrozenZeroText = BrushOf(108, 198, 255);
         private static readonly Brush FrozenOneFill = FrozenShade(216, 14, 45, 31);
         private static readonly Brush FrozenOneText = BrushOf(86, 227, 159);
+        private static readonly StreamGeometry FrozenErrorDiamond = MakeFrozenErrorDiamond();
+        private double _frozenTextDpi;
+
+        private static StreamGeometry MakeFrozenErrorDiamond()
+        {
+            var g = new StreamGeometry();
+            using (StreamGeometryContext ctx = g.Open())
+            {
+                ctx.BeginFigure(new Point(0, -5), true, true);
+                ctx.LineTo(new Point(5, 0), true, false);
+                ctx.LineTo(new Point(0, 5), true, false);
+                ctx.LineTo(new Point(-5, 0), true, false);
+            }
+            g.Freeze();
+            return g;
+        }
 
         private static Brush FrozenShade(byte a, byte r, byte g, byte b)
         {
@@ -118,7 +134,7 @@ namespace Enf.OcsFFT.Charting.Views
             _frozenView = null;
             _frozenGapTimes = null;
             BandsOffered = _frozenAtlas.Count;
-            InvalidateVisual();
+            InvalidateScene();
         }
         public bool HasFrozenDecoderBands { get { return _frozenAtlas != null; } }
         public event Action<int, int, double, string> FrozenDecoderClicked;
@@ -194,6 +210,7 @@ namespace Enf.OcsFFT.Charting.Views
 
         private void DrawFrozenDecoderGuides(DrawingContext dc, int[] rows, Rect plot)
         {
+            _frozenTextDpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
             FrozenGuideView view = FrozenViewport(plot, rows);
             double h = rows.Length == 0 ? 0 : plot.Height / rows.Length;
             // A deep record remains responsive: count every visible start,
@@ -436,9 +453,9 @@ namespace Enf.OcsFFT.Charting.Views
             double padding, double size, Brush color)
         {
             if (string.IsNullOrEmpty(label) || rect.Width <= padding * 2) return;
+            double dpi = _frozenTextDpi > 0 ? _frozenTextDpi : (_frozenTextDpi = VisualTreeHelper.GetDpi(this).PixelsPerDip);
             FormattedText text = new FormattedText(label, CultureInfo.InvariantCulture,
-                FlowDirection.LeftToRight, FrozenGuideTypeface, size, color,
-                VisualTreeHelper.GetDpi(this).PixelsPerDip);
+                FlowDirection.LeftToRight, FrozenGuideTypeface, size, color, dpi);
             if (text.Height > rect.Height) return;
             text.MaxTextWidth = rect.Width - padding * 2;
             text.MaxLineCount = 1;
@@ -488,16 +505,9 @@ namespace Enf.OcsFFT.Charting.Views
                 return;
             }
             double cy = Math.Min(top + h - 6, Math.Max(y + 4, top + 6));
-            var geometry = new StreamGeometry();
-            using (StreamGeometryContext g = geometry.Open())
-            {
-                g.BeginFigure(new Point(x, cy - 5), true, true);
-                g.LineTo(new Point(x + 5, cy), true, false);
-                g.LineTo(new Point(x, cy + 5), true, false);
-                g.LineTo(new Point(x - 5, cy), true, false);
-            }
-            geometry.Freeze();
-            dc.DrawGeometry(FrozenErrorFill, FrozenErrorOutline, geometry);
+            dc.PushTransform(new TranslateTransform(x, cy));
+            dc.DrawGeometry(FrozenErrorFill, FrozenErrorOutline, FrozenErrorDiamond);
+            dc.Pop();
             if (x + 55 < plot.Right && h >= 25)
                 dc.DrawText(F(band.Source + " !", 9, Error), new Point(x + 7, cy - 6));
         }

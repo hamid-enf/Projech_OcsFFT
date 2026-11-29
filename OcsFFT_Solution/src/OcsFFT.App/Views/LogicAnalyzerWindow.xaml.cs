@@ -916,14 +916,48 @@ namespace Enf.OcsFFT.App.Views
         /// than hidden (a bucket = 1/4096 of the record).</summary>
         private void BuildWindowIndex(uint[] words)
         {
+            long gen = System.Threading.Interlocked.Increment(ref _windowIndexGeneration);
             _edgeCumulative = null;
             _edgeBuckets = 0;
             if (words == null || words.Length < 2) return;
-            int buckets = Math.Min(4096, words.Length);
-            var cumulative = new int[buckets + 1];
             uint mask = ActiveLaneMask32();
-            int[] seams = LogicFilter.BuildSeamIndexArray(
-                words.Length, _rawSegmentLength, _rawSegmentOffset, _rawSegmentStarts);
+            int segLength = _rawSegmentLength;
+            int segOffset = _rawSegmentOffset;
+            int[] segStarts = _rawSegmentStarts == null ? null : (int[])_rawSegmentStarts.Clone();
+            if (words.Length <= 200000)
+            {
+                int b;
+                _edgeCumulative = ComputeWindowIndex(words, mask, segLength, segOffset, segStarts, out b);
+                _edgeBuckets = b;
+                return;
+            }
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                int b;
+                int[] cumulative = ComputeWindowIndex(words, mask, segLength, segOffset, segStarts, out b);
+                return new KeyValuePair<int[], int>(cumulative, b);
+            }).ContinueWith(t =>
+            {
+                if (t.IsFaulted || t.IsCanceled || _analyzerClosed) return;
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    if (_analyzerClosed
+                        || System.Threading.Interlocked.Read(ref _windowIndexGeneration) != gen
+                        || _capture == null || !object.ReferenceEquals(_capture.Words, words))
+                        return;
+                    _edgeCumulative = t.Result.Key;
+                    _edgeBuckets = t.Result.Value;
+                    UpdateWindowStats();
+                }));
+            });
+        }
+
+        private static int[] ComputeWindowIndex(uint[] words, uint mask, int segLength, int segOffset,
+            int[] segStarts, out int buckets)
+        {
+            buckets = Math.Min(4096, words.Length);
+            var cumulative = new int[buckets + 1];
+            int[] seams = LogicFilter.BuildSeamIndexArray(words.Length, segLength, segOffset, segStarts);
             int seamCur = 0;
             uint previous = words[0] & mask;
             int count = 0;
@@ -953,27 +987,11 @@ namespace Enf.OcsFFT.App.Views
                 }
                 cumulative[bucket + 1] = count;
             }
-            // make the table monotonically filled (a bucket with no sample
-            // boundary keeps its predecessor's count)
             for (int i = 1; i <= buckets; i++)
             {
                 if (cumulative[i] < cumulative[i - 1]) cumulative[i] = cumulative[i - 1];
             }
-            // R695c (LA storage audit M12): there used to be a
-            //     cumulative[buckets] = cumulative[buckets - 1];
-            // here. It reads like a defensive clamp for a partially filled
-            // table -- but that shape is exactly what the monotonic fill
-            // immediately above already handles, and this line clamped
-            // nothing. `bucket` is capped at buckets - 1 by the while loop,
-            // so the per-sample loop writes cumulative[buckets] = count on
-            // every iteration and leaves the record's TOTAL edge count
-            // there. Overwriting it with the count as of the start of the
-            // last bucket deleted every edge in the final 1/4096 of the
-            // record from UpdateWindowStats, which reports
-            // cumulative[hi] - cumulative[lo]. Any view including the tail
-            // under-reported, silently and plausibly.
-            _edgeCumulative = cumulative;
-            _edgeBuckets = buckets;
+            return cumulative;
         }
 
         /// <summary>The visible window's numbers, refreshed with the glass.</summary>
@@ -1031,6 +1049,8 @@ namespace Enf.OcsFFT.App.Views
         /// Bumped by every publish; the callback compares and gives up if it
         /// has been superseded.</summary>
         private long _navCensusGenerationR705m;
+        private long _windowIndexGeneration;
+        private long _laneStatsGeneration;
 
         /// <summary>R705m (C1): the exact array the last navigator publish
         /// was given. The deferred census checks REFERENCE identity against
@@ -3072,6 +3092,18 @@ namespace Enf.OcsFFT.App.Views
             if (!IsMaxPerfActive() && (closingDev == null
                 || (!closingDev.IsLogicMaxPerfActive && !closingDev.IsLogicMaxPerfStateUnknown)))
                 return true;
+            if (closingDev == null || !closingDev.IsCommandPortOpen)
+            {
+                // Port is already closed or unplugged; do not issue a blind write
+                // that only throws IOException ("The port is not open.").
+                if (closingDev != null && (closingDev.IsLogicMaxPerfActive || closingDev.IsLogicMaxPerfStateUnknown))
+                {
+                    HoldMaxPerfInstruments();
+                    Enf.OcsFFT.Core.Log.Info("LA closed with command port already closed; instruments remain held.");
+                    return false;
+                }
+                return !IsMaxPerfActive();
+            }
             string hwNote;
             bool off = TryApplyHardwareMaxPerf(false, out hwNote);
             if (closingDev != null && closingDev.IsLogicMaxPerfStateUnknown) off = false;
@@ -4400,7 +4432,7 @@ namespace Enf.OcsFFT.App.Views
             UpdateWindowStats();   // after the index exists (its numbers come from it)
             UpdateDepthReadout();
             DecodeButton.IsEnabled = true;
-            DecodeList.Items.Clear();
+            DecodeList.ItemsSource = null;
             _decodeRows.Clear();
             _rowSources.Clear();
             _visibleRows.Clear();
@@ -4908,7 +4940,7 @@ namespace Enf.OcsFFT.App.Views
                 // while the new gate is still waiting for its first Start.
                 _decodeRows.Clear(); _rowSources.Clear();
                 _visibleRows.Clear(); _visibleSources.Clear();
-                DecodeList.Items.Clear();
+                DecodeList.ItemsSource = null;
                 DecodeCountText.Text = "Waiting for decoded Start";
                 ExportDecodeButton.IsEnabled = false;
                 RebuildTimeline(null);
@@ -5024,16 +5056,29 @@ namespace Enf.OcsFFT.App.Views
                                 {
                                     uint dropped;
                                     uint actualRate;
+                                    bool sequenceDiscontinuity = false;
                                     ushort[] span;
                                     try
                                     {
+                                        bool allowSeqResync = !_stopLiveOnOverflow;
                                         span = board.WaitDequeueLogicStreamPush(
-                                            batch == 0 ? 12 : 0, out dropped, out actualRate);
+                                            batch == 0 ? 12 : 0, allowSeqResync,
+                                            out dropped, out actualRate, out sequenceDiscontinuity);
                                     }
                                     catch
                                     {
                                         freezeAfterPushInterruption = true;
                                         throw;
+                                    }
+                                    if (sequenceDiscontinuity)
+                                    {
+                                        _liveStreamGapless = false;
+                                        firstSlice = true;
+                                        if (dropped == 0)
+                                        {
+                                            System.Threading.Interlocked.Increment(ref _livePushGapEvents);
+                                            pendingGapSamples = LogicGap.Unknown;
+                                        }
                                     }
                                     if (dropped > 0)
                                     {
@@ -6332,14 +6377,15 @@ namespace Enf.OcsFFT.App.Views
             LaneChart.ClearAll();
             ClearFrozenDecoderEvidence();
             RebuildTimeline(null);
-            DecodeList.Items.Clear();
+            DecodeList.ItemsSource = null;
             _decodeRows.Clear();
             _rowSources.Clear();
             _visibleRows.Clear();
             _visibleSources.Clear();
             DecodeCountText.Text = "0 rows";
             ExportDecodeButton.IsEnabled = false;
-            StatsList.Items.Clear();
+            System.Threading.Interlocked.Increment(ref _laneStatsGeneration);
+            StatsList.ItemsSource = null;
             LaneChart.ClearLaneBadges();   // D-4: no capture, no badges
             LaneChart.ClearMeasureRegions();   // D-6: the glass dies with the capture
             BuildWindowIndex(null);
@@ -6468,8 +6514,8 @@ namespace Enf.OcsFFT.App.Views
         /// catching.</summary>
         private void FillLaneStatistics()
         {
+            long gen = System.Threading.Interlocked.Increment(ref _laneStatsGeneration);
             if (StatsList == null) return;
-            StatsList.Items.Clear();
             LogicCapture source = _capture;
             double rate = _capture != null ? _capture.SampleRateHz : _liveRate;
             int samples = _capture != null ? _capture.SampleCount : 0;
@@ -6492,12 +6538,74 @@ namespace Enf.OcsFFT.App.Views
             }
             if (source == null)
             {
+                StatsList.ItemsSource = null;
                 if (MeasureStatus != null) MeasureStatus.Text = "no record";
                 return;
             }
             bool[] shown = LaneVisibility();
-            int[] knownCounts = (source == _capture) ? _lastLaneEdgeCounts : null;
-            int measured = 0;
+            int[] knownCounts = (source == _capture && _lastLaneEdgeCounts != null)
+                ? (int[])_lastLaneEdgeCounts.Clone() : null;
+            var pinNames = new string[source.LaneCount];
+            for (int lane = 0; lane < source.LaneCount; lane++)
+            {
+                pinNames[lane] = LanePinName(lane);
+            }
+            bool isLiveSnapshot = (_capture == null && _liveRecord != null);
+            if (source == _capture && source.SampleCount > 200000)
+            {
+                StatsList.ItemsSource = null;
+                if (MeasureStatus != null)
+                {
+                    MeasureStatus.Text = "measuring " + samples.ToString("N0", CultureInfo.InvariantCulture)
+                        + " samples at " + FormatRate(rate) + "…";
+                }
+                System.Threading.Tasks.Task.Run(() =>
+                {
+                    int measuredAsync;
+                    List<LaneRow> asyncRows = BuildLaneStatRows(source, shown, knownCounts, pinNames, out measuredAsync);
+                    return new KeyValuePair<List<LaneRow>, int>(asyncRows, measuredAsync);
+                }).ContinueWith(t =>
+                {
+                    if (t.IsFaulted || t.IsCanceled || _analyzerClosed) return;
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        if (_analyzerClosed
+                            || System.Threading.Interlocked.Read(ref _laneStatsGeneration) != gen
+                            || !object.ReferenceEquals(_capture, source))
+                            return;
+                        StatsList.ItemsSource = t.Result.Key;
+                        if (MeasureStatus != null)
+                        {
+                            MeasureStatus.Text = t.Result.Value == 0
+                                ? "no lane is switched on (see the Lanes page)"
+                                : t.Result.Value.ToString(CultureInfo.InvariantCulture) + " lane(s) measured over "
+                                  + samples.ToString("N0", CultureInfo.InvariantCulture)
+                                  + " samples at " + FormatRate(rate);
+                        }
+                    }));
+                });
+                return;
+            }
+
+            int measured;
+            List<LaneRow> rows = BuildLaneStatRows(source, shown, knownCounts, pinNames, out measured);
+            StatsList.ItemsSource = rows;
+            if (MeasureStatus != null)
+            {
+                MeasureStatus.Text = measured == 0
+                    ? "no lane is switched on (see the Lanes page)"
+                    : measured.ToString(CultureInfo.InvariantCulture) + " lane(s) measured over "
+                      + samples.ToString("N0", CultureInfo.InvariantCulture)
+                      + " samples at " + FormatRate(rate)
+                      + (isLiveSnapshot ? " (live)" : "");
+            }
+        }
+
+        private static List<LaneRow> BuildLaneStatRows(LogicCapture source, bool[] shown,
+            int[] knownCounts, string[] pinNames, out int measured)
+        {
+            var rows = new List<LaneRow>();
+            measured = 0;
             for (int lane = 0; lane < source.LaneCount; lane++)
             {
                 if (lane < shown.Length && !shown[lane]) continue;
@@ -6507,8 +6615,8 @@ namespace Enf.OcsFFT.App.Views
                 {
                     LaneMeasurementReport idleRep = LaneMeasurements.Measure(source, lane, 0);
                     measured++;
-                    StatsList.Items.Add(new LaneRow(
-                        LanePinName(lane),
+                    rows.Add(new LaneRow(
+                        pinNames[lane],
                         idleRep.EdgeCount.ToString(CultureInfo.InvariantCulture),
                         "\u2014",
                         "\u2014",
@@ -6519,8 +6627,8 @@ namespace Enf.OcsFFT.App.Views
                 }
                 LaneMeasurementReport r = LaneMeasurements.Measure(source, lane);
                 measured++;
-                StatsList.Items.Add(new LaneRow(
-                    LanePinName(lane),
+                rows.Add(new LaneRow(
+                    pinNames[lane],
                     r.EdgeCount.ToString(CultureInfo.InvariantCulture),
                     r.FrequencyHz > 0 ? PatternTruth.FormatHz(r.FrequencyHz) : "\u2014",
                     double.IsNaN(r.DutyCyclePercent)
@@ -6532,15 +6640,7 @@ namespace Enf.OcsFFT.App.Views
                         ? "\u2014"
                         : PatternTruth.FormatSeconds(r.PeriodMeanSeconds)));
             }
-            if (MeasureStatus != null)
-            {
-                MeasureStatus.Text = measured == 0
-                    ? "no lane is switched on (see the Lanes page)"
-                    : measured.ToString(CultureInfo.InvariantCulture) + " lane(s) measured over "
-                      + samples.ToString("N0", CultureInfo.InvariantCulture)
-                      + " samples at " + FormatRate(rate)
-                      + (_capture == null && _liveRecord != null ? " (live)" : "");
-            }
+            return rows;
         }
 
         /// <summary>"50.0 µs / 50.1 µs / 50.4 µs" — min/mean/max in the unit
@@ -10242,12 +10342,12 @@ namespace Enf.OcsFFT.App.Views
         private void RebuildDecodeTable()
         {
             _rebuildingTable = true;
-            DecodeList.Items.Clear();
             _visibleRows.Clear();
             _visibleSources.Clear();
             string filter = DecodeFilterBox != null ? DecodeFilterBox.Text : "";
             filter = (filter ?? "").Trim();
             const int tableCap = 5000;   // display cap only — export ignores it
+            var items = new List<DecodeRowItem>(Math.Min(tableCap + 1, _decodeRows.Count));
             // One matching pass counts all retained rows while only the first
             // tableCap matching items are materialised on the UI thread.
             int matched = 0;
@@ -10259,7 +10359,7 @@ namespace Enf.OcsFFT.App.Views
                 if (_visibleRows.Count >= tableCap) continue;
                 _visibleRows.Add(row);
                 _visibleSources.Add(rowIndex < _rowSources.Count ? _rowSources[rowIndex] : "");
-                DecodeList.Items.Add(new DecodeRowItem(
+                items.Add(new DecodeRowItem(
                     row.StartSeconds.ToString("F9", CultureInfo.InvariantCulture),
                     row.EndSeconds.ToString("F9", CultureInfo.InvariantCulture),
                     (row.EndSeconds - row.StartSeconds).ToString("F9", CultureInfo.InvariantCulture),
@@ -10272,10 +10372,11 @@ namespace Enf.OcsFFT.App.Views
             }
             if (matched > _visibleRows.Count)
             {
-                DecodeList.Items.Add(new DecodeRowItem("…", "…", "…", "…", "…",
+                items.Add(new DecodeRowItem("…", "…", "…", "…", "…",
                     "… and " + (matched - _visibleRows.Count).ToString("N0", CultureInfo.InvariantCulture)
                     + " more matching retained rows (Export includes all retained rows)"));
             }
+            DecodeList.ItemsSource = items;
             DecodeCountText.Text = filter.Length == 0
                 ? _decodeRows.Count.ToString("N0", CultureInfo.InvariantCulture) + " rows"
                 : _visibleRows.Count.ToString("N0", CultureInfo.InvariantCulture)

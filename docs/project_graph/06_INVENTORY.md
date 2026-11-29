@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (127 files, 150,898 lines)
+### OcsFFT.App (127 files, 151,102 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -35,7 +35,7 @@ here it is not tracked by git.
 | OcsFFT.App/Controls/NativeScopeChart.cs | 5,577 | NativeScopeChart, OverviewSummary |
 | OcsFFT.App/Controls/NativeScopeHeatmap.cs | 333 | NativeScopeHeatmap |
 | OcsFFT.App/Controls/NativeSmithChartControl.cs | 350 | NativeSmithChartControl |
-| OcsFFT.App/Controls/NativeSpectrogramChart.cs | 1,164 | NativeSpectrogramChart |
+| OcsFFT.App/Controls/NativeSpectrogramChart.cs | 1,169 | NativeSpectrogramChart |
 | OcsFFT.App/Controls/NativeVcdWaveCanvas.cs | 232 | NativeVcdWaveCanvas |
 | OcsFFT.App/Controls/PartsVaultVisuals.cs | 521 | InventoryBarChartControl, PartVisualPreviewControl |
 | OcsFFT.App/Controls/ScopeChartMigrationContract.cs | 238 | IScopeChartBundle, IScopePersistenceSurface, IScopeWaveformSurface, NativeScopeChartPersistenceAdapter, NativeScopeChartWaveformAdapter, SciChartScopePersistenceAdapter, ... |
@@ -50,12 +50,12 @@ here it is not tracked by git.
 | OcsFFT.App/Dialogs/SettingsDialog.xaml.cs | 218 | SettingsDialog |
 | OcsFFT.App/LanguageHelper.cs | 46 | LanguageHelper |
 | OcsFFT.App/Loc.cs | 30 | Loc |
-| OcsFFT.App/MainWindow.xaml.cs | 1,996 | MainWindow |
+| OcsFFT.App/MainWindow.xaml.cs | 2,008 | MainWindow |
 | OcsFFT.App/Robotics/RoboticsMesh3DBuilder.cs | 394 | RoboticsMesh3DBuilder |
 | OcsFFT.App/Robotics/WpfRobotRenderers.cs | 469 | CanvasRobot2DRenderer, Viewport3DRobotRenderer |
 | OcsFFT.App/SciChartRuntimeLicense.cs | 176 | SciChartRuntimeLicense |
 | OcsFFT.App/SelfTest/NativeChartingTests.cs | 4,063 | NativeChartingTests |
-| OcsFFT.App/Services/BoardSession.cs | 521 | BoardSession |
+| OcsFFT.App/Services/BoardSession.cs | 547 | BoardSession |
 | OcsFFT.App/Services/DspLabBridge.cs | 122 | DspLabBridge, DspLabStimulusPayload, FftWaveHandoffPayload |
 | OcsFFT.App/Services/FirewallGate.cs | 252 | FirewallGate |
 | OcsFFT.App/Services/FirewallHelper.cs | 102 | FirewallHelper |
@@ -101,10 +101,10 @@ here it is not tracked by git.
 | OcsFFT.App/Views/LogicAnalyzerWindow.DecodedGate.cs | 856 | LogicAnalyzerWindow |
 | OcsFFT.App/Views/LogicAnalyzerWindow.FrozenGuides.cs | 300 | LogicAnalyzerWindow |
 | OcsFFT.App/Views/LogicAnalyzerWindow.NativePreview.cs | 89 | LogicAnalyzerWindow |
-| OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs | 12,726 | DecodeRowItem, LogicAnalyzerWindow |
+| OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs | 12,827 | DecodeRowItem, LogicAnalyzerWindow |
 | OcsFFT.App/Views/MeasurementSuiteWindow.xaml.cs | 2,684 | MeasurementSuiteWindow |
 | OcsFFT.App/Views/MixedSignalWindow.NativeTime.cs | 100 | MixedSignalWindow |
-| OcsFFT.App/Views/MixedSignalWindow.xaml.cs | 4,251 | MixedSignalWindow |
+| OcsFFT.App/Views/MixedSignalWindow.xaml.cs | 4,257 | MixedSignalWindow |
 | OcsFFT.App/Views/ModulationAnalyzerWindow.xaml.cs | 436 | ModulationAnalyzerWindow |
 | OcsFFT.App/Views/MotorAnalyzerWindow.xaml.cs | 512 | MotorAnalyzerWindow |
 | OcsFFT.App/Views/NativeChartLabWindow.cs | 1,893 | NativeChartLabWindow |
@@ -118,7 +118,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/OscilloscopeWindow.QuickPhase.cs | 505 | OscilloscopeWindow |
 | OcsFFT.App/Views/OscilloscopeWindow.RawArchive.cs | 339 | OscilloscopeWindow |
 | OcsFFT.App/Views/OscilloscopeWindow.ScopeLogger.cs | 648 | OscilloscopeWindow |
-| OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | 30,243 | AveragingDecimator, OscilloscopeWindow |
+| OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | 30,286 | AveragingDecimator, OscilloscopeWindow |
 | OcsFFT.App/Views/PartsVaultWindow.xaml.cs | 733 | PartsVaultWindow |
 | OcsFFT.App/Views/PatternOutWindow.xaml.cs | 431 | PatternOutWindow |
 | OcsFFT.App/Views/PlanarFastMetricsFeed.cs | 190 | PlanarFastMetricsFeed |
@@ -138,12 +138,12 @@ here it is not tracked by git.
 | OcsFFT.App/Views/SignalLabWindow.NativeTime.cs | 76 | SignalLabWindow |
 | OcsFFT.App/Views/SignalLabWindow.RecipePreview.cs | 210 | SignalLabWindow |
 | OcsFFT.App/Views/SignalLabWindow.xaml.cs | 5,276 | SignalLabWindow |
-| OcsFFT.App/Views/SpectrogramWindow.xaml.cs | 3,177 | SpectrogramWindow |
+| OcsFFT.App/Views/SpectrogramWindow.xaml.cs | 3,188 | SpectrogramWindow |
 | OcsFFT.App/Views/TerminalView.xaml.cs | 596 | TerminalView |
 | OcsFFT.App/Views/TestSequenceWindow.xaml.cs | 450 | TestSequenceWindow |
 | OcsFFT.App/Views/WelchPsdWindow.xaml.cs | 272 | WelchPsdWindow |
 
-### OcsFFT.Charting (23 files, 19,834 lines)
+### OcsFFT.Charting (23 files, 19,934 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -160,8 +160,8 @@ here it is not tracked by git.
 | OcsFFT.Charting/Views/NativeDigitalLaneChart.cs | 1,077 | NativeDigitalLaneChart |
 | OcsFFT.Charting/Views/NativeEncoderGuides.cs | 227 | NativeEncoderGuideReport, NativeEncoderGuides |
 | OcsFFT.Charting/Views/NativeHeatmapChart.cs | 437 | NativeHeatmapChart |
-| OcsFFT.Charting/Views/NativeLogicAnalyzerChart.FrozenGuides.cs | 569 | NativeLogicAnalyzerChart |
-| OcsFFT.Charting/Views/NativeLogicAnalyzerChart.cs | 1,230 | DecodedSkipRegion, NativeLogicAnalyzerChart |
+| OcsFFT.Charting/Views/NativeLogicAnalyzerChart.FrozenGuides.cs | 579 | NativeLogicAnalyzerChart |
+| OcsFFT.Charting/Views/NativeLogicAnalyzerChart.cs | 1,320 | DecodedSkipRegion, NativeLogicAnalyzerChart |
 | OcsFFT.Charting/Views/NativeMsoUnifiedChart.cs | 787 | NativeMsoUnifiedChart |
 | OcsFFT.Charting/Views/RecordNavigator.cs | 409 | RecordNavigator |
 | OcsFFT.Charting/Views/ScopeDemoWindow.xaml.cs | 216 | ScopeDemoWindow |
@@ -218,7 +218,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (660 files, 278,343 lines)
+### OcsFFT.Core (660 files, 278,384 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -229,7 +229,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Acquisition/PlanarAcquisitionStore.cs | 2,584 | PlanarAcquisitionStore, PyramidCompletenessReport, PyramidLevelHealth |
 | OcsFFT.Core/Acquisition/PlanarChannelStreamSource.cs | 300 | PlanarChannelStreamSource |
 | OcsFFT.Core/Acquisition/PlanarConditioningTracker.cs | 346 | PlanarConditioningTracker |
-| OcsFFT.Core/Acquisition/PlanarDisplayFrameBuilder.cs | 334 | FrameMode, PlanarDisplayFrameBuilder |
+| OcsFFT.Core/Acquisition/PlanarDisplayFrameBuilder.cs | 366 | FrameMode, PlanarDisplayFrameBuilder |
 | OcsFFT.Core/Acquisition/PlanarFftTap.cs | 387 | PlanarFftSnapshotInfo, PlanarFftTap |
 | OcsFFT.Core/Acquisition/PlanarLiveSession.cs | 682 | PlanarLiveSession |
 | OcsFFT.Core/Acquisition/PlanarStftTap.cs | 345 | PlanarStftHeadInfo, PlanarStftReadResult, PlanarStftTap |
@@ -437,7 +437,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Fft/SpectrumQualityPreprocess.cs | 134 | QualityCleanedSpectrum, SpectrumQualityPreprocess |
 | OcsFFT.Core/Fft/SpectrumZoneMask.cs | 227 | SpectrumZoneMask, SpectrumZoneMaskResult, SpectrumZoneMaskSegment |
 | OcsFFT.Core/Fft/StftAnalyzer.cs | 646 | PooledStft, StftAnalyzer, StftResult |
-| OcsFFT.Core/Fft/StftStreamer.cs | 679 | StftStreamer |
+| OcsFFT.Core/Fft/StftStreamer.cs | 688 | StftStreamer |
 | OcsFFT.Core/Fft/WelchPsd.cs | 335 | WelchPsd, WelchPsdResult |
 | OcsFFT.Core/Fft/WelchPsdCaptureSnapshot.cs | 133 | WelchPsdCaptureSnapshot, WelchPsdCsv |
 | OcsFFT.Core/Fft/WindowFunctions.cs | 553 | WindowFunctions, WindowKind, WindowParams |
@@ -898,18 +898,18 @@ here it is not tracked by git.
 | OcsFFT.Licensing/LicenseManager.cs | 286 | DevLicenseProvider, FreeDefaultProvider, ILicenseProvider, LicenseInfo, LicenseManager |
 | OcsFFT.Licensing/LicensingSelfTest.cs | 198 | LicensingSelfTest |
 
-### OcsFFT.Transport (18 files, 19,949 lines)
+### OcsFFT.Transport (18 files, 20,145 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
 | OcsFFT.Transport/EnfDevice.Decode.cs | 528 | EnfDecodeBatch, EnfDecodeCaps, EnfDecodeStats, EnfDevice |
 | OcsFFT.Transport/EnfDevice.EncoderSync.cs | 218 | EnfDevice |
-| OcsFFT.Transport/EnfDevice.Logic.cs | 1,697 | EnfDevice, EnfLogicCapture, EnfLogicEcho, LogicStopUnconfirmedException |
+| OcsFFT.Transport/EnfDevice.Logic.cs | 1,714 | EnfDevice, EnfLogicCapture, EnfLogicEcho, LogicStopUnconfirmedException |
 | OcsFFT.Transport/EnfDevice.ReliableUdp.cs | 342 | EnfDevice |
-| OcsFFT.Transport/EnfDevice.cs | 6,376 | EnfDevice, EnfDeviceOptions, EnfFaultCounters, EnfFftResultsEventArgs, EnfPackedWireObservation, EnfRawAdcEventArgs, ... |
+| OcsFFT.Transport/EnfDevice.cs | 6,488 | EnfDevice, EnfDeviceOptions, EnfFaultCounters, EnfFftResultsEventArgs, EnfPackedWireObservation, EnfRawAdcEventArgs, ... |
 | OcsFFT.Transport/EnfDeviceSelfTest.cs | 4,754 | DirectDatagramSource, EnfDeviceSelfTest, EnfTestBytes, FakeEnfBoard |
-| OcsFFT.Transport/EnfPackedAdc.cs | 53 | EnfPackedAdc |
-| OcsFFT.Transport/EnfProtocol.cs | 2,960 | EnfAcqConfig, EnfCtlResponse, EnfDacEcho, EnfDacWave, EnfDatagramInfo, EnfEncoderCaps, ... |
+| OcsFFT.Transport/EnfPackedAdc.cs | 63 | EnfPackedAdc |
+| OcsFFT.Transport/EnfProtocol.cs | 3,017 | EnfAcqConfig, EnfCtlResponse, EnfDacEcho, EnfDacWave, EnfDatagramInfo, EnfEncoderCaps, ... |
 | OcsFFT.Transport/EnfProtocolSelfTest.cs | 1,027 | EnfProtocolSelfTest |
 | OcsFFT.Transport/ITransport.cs | 64 | ITransport |
 | OcsFFT.Transport/LogicTriggerTransportTests.cs | 455 | LogicTriggerTransportTests |

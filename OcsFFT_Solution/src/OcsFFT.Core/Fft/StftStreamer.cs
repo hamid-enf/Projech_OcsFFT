@@ -632,7 +632,25 @@ namespace Enf.OcsFFT.Core.Fft
         public List<double[]> Gap(long dropped)
         {
             var rows = new List<double[]>();
-            if (dropped <= 0) return rows;
+            long blankFrames = SkipGap(dropped);
+            if (blankFrames <= 0) return rows;
+            long materialized = blankFrames;
+            if (materialized > BlankRowCap) materialized = BlankRowCap;
+            int bins = Bins;
+            for (long i = blankFrames - materialized; i < blankFrames; i++)
+            {
+                var row = new double[bins];
+                for (int k = 0; k < bins; k++) row[k] = double.NaN;
+                rows.Add(row);
+            }
+            return rows;
+        }
+
+        /// <summary>Advance grid state across a gap without materializing
+        /// blank row arrays. Returns how many blank frames the gap spanned.</summary>
+        public long SkipGap(long dropped)
+        {
+            if (dropped <= 0) return 0;
             _bufCount = 0;   // the staged half-frame is pre-hole — gone
             // GPT-F07: the hole is [SamplesConsumed, SamplesConsumed+dropped)
             long gapEnd = SamplesConsumed + dropped;
@@ -647,17 +665,8 @@ namespace Enf.OcsFFT.Core.Fft
             long blankFrames = nextStart / _hop - FramesEmitted;
             SamplesConsumed = gapEnd;             // the hole itself is consumed
             _gridSkipUntil = nextStart;           // Feed discards the alignment tail below the grid front
-            long materialized = blankFrames;
-            if (materialized > BlankRowCap) materialized = BlankRowCap;
             FramesEmitted = nextStart / _hop;     // THE GRID — the index IS the position (the FULL advance, even when rows are capped)
-            int bins = Bins;
-            for (long i = blankFrames - materialized; i < blankFrames; i++)
-            {
-                var row = new double[bins];
-                for (int k = 0; k < bins; k++) row[k] = double.NaN;
-                rows.Add(row);
-            }
-            return rows;
+            return blankFrames;
         }
 
         /// <summary>E-2: the physical cap on Gap's materialized blank

@@ -120,6 +120,12 @@ namespace Enf.OcsFFT.Core.Acquisition
         public bool TryBuild(double leftSeconds, double rightSeconds,
             ChannelLinearMap[] displayMaps = null, double[] lineSkews = null)
         {
+            return TryBuild(leftSeconds, rightSeconds, displayMaps, lineSkews, false);
+        }
+
+        public bool TryBuild(double leftSeconds, double rightSeconds,
+            ChannelLinearMap[] displayMaps, double[] lineSkews, bool preferEnvelope)
+        {
             Mode = FrameMode.Empty; Count = 0; HasPerChannelPoints = false; Snapshot = default(PlanarStoreSnapshot);
             FirstIndex = EndIndexExclusive = 0;
             BeforeRetainedRange = AfterPublishedRange = false;
@@ -181,6 +187,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                 long first = 0L, after = 0L;
                 bool beforeRetained = false;
                 bool afterPublished = false;
+                long envelopeSpanSamples = 0L;
                 if (!hasNonZeroSkew)
                 {
                     if (!snapshot.TimeAxis.TryGetIndexAtOrAfterSeconds(leftSeconds, out first)
@@ -200,7 +207,18 @@ namespace Enf.OcsFFT.Core.Acquisition
                     // beyond 2^53. Refuse instead of silently merging adjacent points.
                     if (first >= 9007199254740992L || after > 9007199254740992L) return false;
                     long length = after - first;
-                    if (length <= _maxPoints)
+                    envelopeSpanSamples = length;
+                    if (!preferEnvelope && length <= _maxPoints)
+                    {
+                        int count = (int)length;
+                        if (!_store.TryCopySynchronizedDisplayPoints(snapshot, first, count, foldMaps, _times, _values))
+                            continue;
+                        Snapshot = snapshot; FirstIndex = first; EndIndexExclusive = after;
+                        BeforeRetainedRange = beforeRetained; AfterPublishedRange = afterPublished;
+                        StoreFirstValidSeconds = storeFirstSec; StorePublishedLastSeconds = storeLastSec;
+                        Count = count; Mode = FrameMode.Points; return true;
+                    }
+                    if (preferEnvelope && length <= 3)
                     {
                         int count = (int)length;
                         if (!_store.TryCopySynchronizedDisplayPoints(snapshot, first, count, foldMaps, _times, _values))
@@ -249,7 +267,18 @@ namespace Enf.OcsFFT.Core.Acquisition
                         StoreFirstValidSeconds = storeFirstSec; StorePublishedLastSeconds = storeLastSec;
                         return true;
                     }
-                    if (maxChLen <= _maxPoints)
+                    envelopeSpanSamples = maxChLen;
+                    if (!preferEnvelope && maxChLen <= _maxPoints)
+                    {
+                        if (!_store.TryCopySkewedDisplayPoints(snapshot, _chFirst, _chCounts, foldMaps, _lineSkews, _pointTimes, _values))
+                            continue;
+                        HasPerChannelPoints = true;
+                        Snapshot = snapshot; FirstIndex = minChFirst; EndIndexExclusive = maxChAfter;
+                        BeforeRetainedRange = beforeRetained; AfterPublishedRange = afterPublished;
+                        StoreFirstValidSeconds = storeFirstSec; StorePublishedLastSeconds = storeLastSec;
+                        Count = (int)maxChLen; Mode = FrameMode.Points; return true;
+                    }
+                    if (preferEnvelope && maxChLen <= 3)
                     {
                         if (!_store.TryCopySkewedDisplayPoints(snapshot, _chFirst, _chCounts, foldMaps, _lineSkews, _pointTimes, _values))
                             continue;
@@ -262,17 +291,20 @@ namespace Enf.OcsFFT.Core.Acquisition
                     first = minChFirst;
                     after = maxChAfter;
                 }
-                double bucketWidth = (rightSeconds - leftSeconds) / _maxBuckets;
+                int bucketCount = preferEnvelope && envelopeSpanSamples > 3
+                    ? (int)Math.Min(_maxBuckets, Math.Max(2L, envelopeSpanSamples / 2L))
+                    : _maxBuckets;
+                double bucketWidth = (rightSeconds - leftSeconds) / bucketCount;
                 if (!(bucketWidth > 0.0) || !(leftSeconds + bucketWidth > leftSeconds)
                     || !(rightSeconds - bucketWidth < rightSeconds)) return false;
                 if (!_store.TryFoldSynchronizedDisplayBuckets(snapshot, first, after - 1,
                     leftSeconds, rightSeconds - leftSeconds, foldMaps, hasNonZeroSkew ? _lineSkews : null,
-                    _maxBuckets, _x, _min, _max, _has, _gap, _filled))
+                    bucketCount, _x, _min, _max, _has, _gap, _filled))
                     continue;
                 Snapshot = snapshot; FirstIndex = first; EndIndexExclusive = after;
                 BeforeRetainedRange = beforeRetained; AfterPublishedRange = afterPublished;
                 StoreFirstValidSeconds = storeFirstSec; StorePublishedLastSeconds = storeLastSec;
-                Count = _maxBuckets; Mode = FrameMode.Envelope; return true;
+                Count = bucketCount; Mode = FrameMode.Envelope; return true;
             }
             return false;
         }

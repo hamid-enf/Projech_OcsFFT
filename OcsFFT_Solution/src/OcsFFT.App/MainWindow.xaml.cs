@@ -350,7 +350,19 @@ namespace Enf.OcsFFT.App
         {
             if (wantConnect)
             {
-                _config.Serial = ConnectionBar.GetSettings();
+                SerialSettings serial = ConnectionBar.GetSettings();
+                if (BoardSession.IsPortInUseByBoard(serial.Port))
+                {
+                    ConnectionBar.SetConnected(false);
+                    MessageBox.Show(this,
+                        serial.Port + " is currently held by the active ENF Board Session (Scope / LA / MSO / Generator).\n\n"
+                        + "Opening the same COM port in the raw Serial Terminal would close or disrupt the board control link. "
+                        + "Close/disconnect the board instruments first if you want to use this port in the Terminal.",
+                        "COM port in use by Board Session",
+                        MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+                _config.Serial = serial;
                 _service.EchoTx = _config.Terminal.EchoTx;
                 _service.Connect(_config.Serial);
             }

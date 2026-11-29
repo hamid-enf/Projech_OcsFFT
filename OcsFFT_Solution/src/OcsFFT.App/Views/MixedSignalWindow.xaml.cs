@@ -3378,6 +3378,12 @@ namespace Enf.OcsFFT.App.Views
             UpdateMsoObservation();
             if (!_liveActive) { _liveTimer.Stop(); return; }
             if (_capturing) return;
+            Enf.OcsFFT.Transport.EnfDevice activeBoard = BoardSession.Device;
+            bool boardStreaming = activeBoard != null
+                && activeBoard.State == Enf.OcsFFT.Core.Devices.DeviceState.Streaming;
+            int targetMs = boardStreaming ? 300 : 160;
+            if ((int)_liveTimer.Interval.TotalMilliseconds != targetMs)
+                _liveTimer.Interval = TimeSpan.FromMilliseconds(targetMs);
             RunCapturePass(true);
         }
 
@@ -3522,10 +3528,17 @@ namespace Enf.OcsFFT.App.Views
             }
 
             // Mode 0: Real STM32H743 Board LA + Live Scope Tap MSO
+            Enf.OcsFFT.Transport.EnfDevice activeBoard = BoardSession.Device;
+            bool boardStreaming = activeBoard != null
+                && activeBoard.State == Enf.OcsFFT.Core.Devices.DeviceState.Streaming;
+
             int laRate = (int)SelectedLaRateHz();
             int depth;
             if (!TryParseDepth(laRate, out depth)) return;
-            if (isLiveTick) depth = Math.Min(depth, 49152);
+            // Concurrent Board LA (TIM4 + DMA2 + GPIOH/D) is hardware-isolated from
+            // ADC (TIM6/8/3 + DMA1); cap live-tick depth while ADC streams so USB/CDC
+            // block reads stay brief and do not perturb ENF_Poll latency.
+            if (isLiveTick) depth = Math.Min(depth, boardStreaming ? 16384 : 49152);
             if (!isLiveTick) _boardLaCooldownUntilTicks = 0L;
 
             int tapAsk = depth;
@@ -3553,10 +3566,6 @@ namespace Enf.OcsFFT.App.Views
             EnfBoardSettings link = app != null && app.Config != null
                 ? app.Config.EnfBoard : new EnfBoardSettings();
 
-            Enf.OcsFFT.Transport.EnfDevice activeBoard = BoardSession.Device;
-            bool boardStreaming = activeBoard != null
-                && activeBoard.State == Enf.OcsFFT.Core.Devices.DeviceState.Streaming;
-
             _capturing = true;
             if (!isLiveTick)
             {
@@ -3566,13 +3575,10 @@ namespace Enf.OcsFFT.App.Views
             }
 
             bool skipBoardInLiveCooldown = held != null
-                || (isLiveTick && boardStreaming)
                 || (isLiveTick && System.Diagnostics.Stopwatch.GetTimestamp() < _boardLaCooldownUntilTicks);
             string cachedBoardErr = held != null
                 ? ("LA held: " + held)
-                : (isLiveTick && boardStreaming)
-                    ? "STM32 ADC is streaming; Board LA paused to preserve zero-drop stream"
-                    : _lastBoardLaError;
+                : _lastBoardLaError;
 
             System.Threading.ThreadPool.QueueUserWorkItem(delegate
             {

@@ -226,14 +226,34 @@ namespace Enf.OcsFFT.App.Services
                 Enf.OcsFFT.Transport.EnfDevice d = _published;
                 if (d == null) return null;
                 DeviceState state = d.State;
-                return state == DeviceState.Idle || state == DeviceState.Armed
-                    || state == DeviceState.Streaming ? d : null;
+                return (state == DeviceState.Idle || state == DeviceState.Armed
+                    || state == DeviceState.Streaming) && d.IsCommandPortOpen ? d : null;
             }
         }
 
-        /// <summary>True for an idle, armed, or streaming session. A
-        /// Faulted handle is not an open control plane.</summary>
+        /// <summary>True for an idle, armed, or streaming session whose
+        /// command port is still open. A Faulted or closed handle is not
+        /// an open control plane.</summary>
         public static bool IsOpen { get { return UsableDevice != null; } }
+
+        /// <summary>True when the shared board session currently owns the named
+        /// serial port (so the raw Serial Terminal does not steal it).</summary>
+        public static bool IsPortInUseByBoard(string port)
+        {
+            if (string.IsNullOrWhiteSpace(port)) return false;
+            lock (Gate)
+            {
+                if (_device == null) return false;
+                DeviceState state = _device.State;
+                if (state == DeviceState.Disconnected || state == DeviceState.Faulted
+                    || !_device.IsCommandPortOpen)
+                    return false;
+                if (string.IsNullOrEmpty(_endpointKey)) return false;
+                int sep = _endpointKey.IndexOf('|');
+                string activePort = sep >= 0 ? _endpointKey.Substring(0, sep) : _endpointKey;
+                return string.Equals(activePort.Trim(), port.Trim(), StringComparison.OrdinalIgnoreCase);
+            }
+        }
 
         /// <summary>Change the configured board COM port without blocking the
         /// UI or replacing an active shared session. This is separate from
@@ -381,6 +401,12 @@ namespace Enf.OcsFFT.App.Services
                     {
                         // An explicit retry must retire the faulted handle;
                         // Open cannot be called again while it is Faulted.
+                        RetireLocked();
+                    }
+                    else if (state != DeviceState.Disconnected && !_device.IsCommandPortOpen)
+                    {
+                        // A closed/unplugged command port (e.g., COM stolen or
+                        // USB unplugged) cannot serve commands; retire it now.
                         RetireLocked();
                     }
                     else if (state != DeviceState.Disconnected)

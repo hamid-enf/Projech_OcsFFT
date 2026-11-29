@@ -51,7 +51,6 @@ namespace Enf.OcsFFT.Charting.Views
         private static readonly Pen[] LanePens = MakeLanePens();
         private static readonly Brush[] LaneHigh = MakeLaneShades(105);
         private static readonly Brush[] LaneLow = MakeLaneShades(42);
-        private static readonly Brush Mixed = BrushOf(190, 135, 55);
         private static readonly Brush Error = BrushOf(224, 83, 79);
         private static readonly Brush Grid = BrushOf(52, 63, 80);
         private static readonly Brush MarkerA = BrushOf(249, 184, 62);
@@ -71,6 +70,12 @@ namespace Enf.OcsFFT.Charting.Views
         private readonly FormattedText[] _cachedZeroTexts = new FormattedText[LaneCount];
         private readonly FormattedText[] _cachedOneTexts = new FormattedText[LaneCount];
         private double _cachedTextDpi;
+        private double _renderDpi;
+        private DrawingGroup _sceneCache;
+        private bool _sceneDirty = true;
+        private double _sceneCacheW, _sceneCacheH;
+        private NativeLogicDensity _collapsedDensitySrc, _collapsedDensityCached;
+        private int _collapsedDensityWidth;
         private FormattedText _cachedT0Label, _cachedT1Label;
         private readonly bool[] _visible = new bool[LaneCount];
         private readonly string[] _names = new string[LaneCount];
@@ -156,9 +161,26 @@ namespace Enf.OcsFFT.Charting.Views
         private double X(double t) { Rect r = Plot; return r.Left + (t - _from) / (_to - _from) * r.Width; }
         private double T(double x) { Rect r = Plot; return _from + (x - r.Left) / r.Width * (_to - _from); }
         private double Last { get { return _t0 + (_words == null || _rate <= 0 ? 0 : (_words.Length - 1) / _rate); } }
+        private void InvalidateScene()
+        {
+            _sceneDirty = true;
+            _collapsedDensityCached = null;
+            InvalidateVisual();
+        }
+        private void InvalidateHoverOnly()
+        {
+            InvalidateVisual();
+        }
+        protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
+        {
+            base.OnDpiChanged(oldDpi, newDpi);
+            _renderDpi = newDpi.PixelsPerDip;
+            _frozenTextDpi = newDpi.PixelsPerDip;
+            InvalidateScene();
+        }
         private void InvalidateProjection()
         { _generation++; _projectionDirty = true; _exact = null; _density = null;
-          _frozenView = null; InvalidateVisual(); }
+          _frozenView = null; _collapsedDensityCached = null; InvalidateScene(); }
         private int[] Rows()
         {
             var result = new List<int>();
@@ -173,15 +195,15 @@ namespace Enf.OcsFFT.Charting.Views
         }
         public bool CompactHiddenLanes { get { return _compact; } set { _compact = value; _laneScroll = 0; InvalidateProjection(); } }
         public void SetLaneRailWidth(double width) { if (Finite(width) && width >= 96 && width <= 300) { _railWidth = width; InvalidateProjection(); } }
-        public void SetLaneName(int lane, string name) { if (lane >= 0 && lane < LaneCount) { _names[lane] = string.IsNullOrWhiteSpace(name) ? "D" + lane : name; InvalidateVisual(); } }
+        public void SetLaneName(int lane, string name) { if (lane >= 0 && lane < LaneCount) { _names[lane] = string.IsNullOrWhiteSpace(name) ? "D" + lane : name; InvalidateScene(); } }
         public string LaneDisplayName(int lane) { return lane < 0 || lane >= LaneCount ? "D" + lane : _names[lane]; }
         public string LaneNameOf(int lane) { return lane < 0 || lane >= LaneCount || _names[lane] == "D" + lane ? null : _names[lane]; }
         public void SetLanePortGroup(int lane, string group, string badge, Color color, string tip)
         { if (lane >= 0 && lane < LaneCount) { _ports[lane] = badge; _portTips[lane] = tip;
             var brush = new SolidColorBrush(color); brush.Freeze(); _portBrushes[lane] = brush;
-            InvalidateVisual(); } }
-        public void SetLaneBadge(int lane, string badge) { if (lane >= 0 && lane < LaneCount) { _badges[lane] = badge; InvalidateVisual(); } }
-        public void ClearLaneBadges() { Array.Clear(_badges, 0, _badges.Length); InvalidateVisual(); }
+            InvalidateScene(); } }
+        public void SetLaneBadge(int lane, string badge) { if (lane >= 0 && lane < LaneCount) { _badges[lane] = badge; InvalidateScene(); } }
+        public void ClearLaneBadges() { Array.Clear(_badges, 0, _badges.Length); InvalidateScene(); }
         public void SetVisibleLanes(bool[] map)
         {
             bool changed = false;
@@ -192,7 +214,7 @@ namespace Enf.OcsFFT.Charting.Views
             }
             if (changed) { _laneScroll = 0; InvalidateProjection(); }
         }
-        public void SetTimeAxisTitle(string title) { InvalidateVisual(); }
+        public void SetTimeAxisTitle(string title) { InvalidateScene(); }
         public void SetCaptureSegments(int length, int offset) { SetCaptureSegments(length, offset, null); }
         public void SetCaptureSegments(int length, int offset, int[] starts)
         { _segmentLength = Math.Max(0, length); _segmentOffset = offset;
@@ -284,15 +306,15 @@ namespace Enf.OcsFFT.Charting.Views
         public void JumpEnd() { if (_hasView && _words != null) { SetViewWindow(Last - (_to - _from), Last, false); RaiseView(true); } }
         public void PanY(double fraction)
         { int count = Rows().Length; if (count <= 3) return;
-          _laneScroll = Math.Max(0, Math.Min(count - 3, _laneScroll + (fraction > 0 ? -1 : 1))); InvalidateVisual(); }
+          _laneScroll = Math.Max(0, Math.Min(count - 3, _laneScroll + (fraction > 0 ? -1 : 1))); InvalidateScene(); }
         public event Action<int, double> TimeMarkerMoved;
         public void AddTimeMarker(int slot, double time)
-        { if (slot >= 0 && slot < 2 && Finite(time)) { _markers[slot] = time; InvalidateVisual(); } }
+        { if (slot >= 0 && slot < 2 && Finite(time)) { _markers[slot] = time; InvalidateScene(); } }
         public double? TimeMarkerPosition(int slot) { return slot >= 0 && slot < 2 ? _markers[slot] : null; }
-        public void RemoveTimeMarkers() { _markers[0] = _markers[1] = null; InvalidateVisual(); }
+        public void RemoveTimeMarkers() { _markers[0] = _markers[1] = null; InvalidateScene(); }
         public void SetTriggerMarker(double? time, string label = "T")
-        { _trigger = time.HasValue && Finite(time.Value) ? time : null; _triggerLabel = label ?? "T"; InvalidateVisual(); }
-        public void ClearTriggerMarker() { _trigger = null; InvalidateVisual(); }
+        { _trigger = time.HasValue && Finite(time.Value) ? time : null; _triggerLabel = label ?? "T"; InvalidateScene(); }
+        public void ClearTriggerMarker() { _trigger = null; InvalidateScene(); }
         /// <summary>Display-only decoded interval. The raw source is never
         /// cropped or re-timed by this overlay; null end means open to the
         /// newest retained sample (not proof of a matching End).</summary>
@@ -302,7 +324,7 @@ namespace Enf.OcsFFT.Charting.Views
             _decodedGateEnd = end.HasValue && Finite(end.Value) ? end : null;
             _decodedGateLanes = lanes;
             _decodedGateLabel = label;
-            InvalidateVisual();
+            InvalidateScene();
         }
         public void SetIgnoredDecodedSpans(IList<DecodedSkipRegion> skips)
         {
@@ -315,31 +337,31 @@ namespace Enf.OcsFFT.Charting.Views
             // An existing hover was computed against the old raw view; do
             // not leave a now-skipped value readable until the mouse moves.
             _hoverReadout = null; _hoverLane = -1; _hoverPairComplete = false;
-            InvalidateVisual();
+            InvalidateScene();
         }
         public event Action MeasureRegionChanged;
         public int AddMeasureRegion(double a, double b)
-        { if (!Finite(a) || !Finite(b)) return -1; _regions.Add(new MeasureSpan { A = Math.Min(a,b), B = Math.Max(a,b) }); InvalidateVisual(); return _regions.Count - 1; }
+        { if (!Finite(a) || !Finite(b)) return -1; _regions.Add(new MeasureSpan { A = Math.Min(a,b), B = Math.Max(a,b) }); InvalidateScene(); return _regions.Count - 1; }
         public bool TryGetMeasureRegion(int id, out double a, out double b)
         { a = b = 0; if (id < 0 || id >= _regions.Count || _regions[id] == null) return false;
           a = _regions[id].A; b = _regions[id].B; return true; }
         public void RemoveMeasureRegion(int id)
-        { if (id >= 0 && id < _regions.Count) { _regions[id] = null; InvalidateVisual(); } }
-        public void ClearMeasureRegions() { _regions.Clear(); InvalidateVisual(); }
+        { if (id >= 0 && id < _regions.Count) { _regions[id] = null; InvalidateScene(); } }
+        public void ClearMeasureRegions() { _regions.Clear(); InvalidateScene(); }
         public void SetDecoderGuideOptions(bool grid, bool values, bool words)
-        { _gridOn = grid; _valuesOn = values; _wordsOn = words; _frozenView = null; InvalidateVisual(); }
+        { _gridOn = grid; _valuesOn = values; _wordsOn = words; _frozenView = null; InvalidateScene(); }
         public void SetDecoderInstanceGuideOptions(IList<DecoderGuideOptions> options)
         { _options.Clear(); if (options != null) foreach (var item in options)
           _options.Add(item == null ? null : new DecoderGuideOptions(item.WordSpans, item.BitGrid, item.BitValues));
-          _frozenView = null; InvalidateVisual(); }
+          _frozenView = null; InvalidateScene(); }
         public void SetDecoderBands(IList<LaneBand> bands)
         { _bands = bands; BandsOffered = _frozenAtlas != null ? _frozenAtlas.Count
-            : bands == null ? 0 : bands.Count; InvalidateVisual(); }
+            : bands == null ? 0 : bands.Count; InvalidateScene(); }
         public void ClearDecoderBands()
         { _bands = null; _frozenAtlas = null; _frozenView = null; _frozenGapTimes = null;
           _decodedSkips.Clear();
           BandsOffered = 0; BandsDrawn = BandDensityStarts = BandDensityErrors = BandDensityGapRefusals = 0;
-          BandDensityActive = false; InvalidateVisual(); QueueStatus(); }
+          BandDensityActive = false; InvalidateScene(); QueueStatus(); }
         public int BandsOffered { get; private set; }
         public int BandsDrawn { get; private set; }
         public bool BandsSubsampled { get { return false; } }
@@ -477,13 +499,13 @@ namespace Enf.OcsFFT.Charting.Views
                 {
                     _projecting = false;
                     if (generation != _generation)
-                    { InvalidateVisual(); return; } // old time/lane/capture cannot paint the new view
+                    { InvalidateScene(); return; } // old time/lane/capture cannot paint the new view
                     if (task.IsFaulted)
                         _projectionError = "Native projection refused this viewport: "
                             + (task.Exception != null ? task.Exception.GetBaseException().Message : "unknown error");
                     else if (!task.IsCanceled)
                     { _exact = task.Result.Item1; _density = task.Result.Item2; }
-                    InvalidateVisual();
+                    InvalidateScene();
                 }));
             });
         }
@@ -493,7 +515,7 @@ namespace Enf.OcsFFT.Charting.Views
           var output = new int[count]; Array.Copy(rows, _laneScroll, output, 0, count); return output; }
         private void EnsureCachedGlyphs()
         {
-            double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+            double dpi = _renderDpi > 0 ? _renderDpi : (_renderDpi = VisualTreeHelper.GetDpi(this).PixelsPerDip);
             if (Math.Abs(dpi - _cachedTextDpi) < 1e-6 && _cachedZeroTexts[0] != null) return;
             _cachedTextDpi = dpi;
             for (int lane = 0; lane < LaneCount; lane++)
@@ -506,8 +528,11 @@ namespace Enf.OcsFFT.Charting.Views
         }
 
         private FormattedText F(string text, double size, Brush brush)
-        { return new FormattedText(text ?? "", CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-            Font, size, brush, VisualTreeHelper.GetDpi(this).PixelsPerDip); }
+        {
+            double dpi = _renderDpi > 0 ? _renderDpi : (_renderDpi = VisualTreeHelper.GetDpi(this).PixelsPerDip);
+            return new FormattedText(text ?? "", CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+                Font, size, brush, dpi);
+        }
         private string Tick(double seconds)
         { double span = _to - _from; double scale = span < 1e-6 ? 1e9 : span < 1e-3 ? 1e6 : span < 1 ? 1e3 : 1;
           return (seconds * scale).ToString("0.###", CultureInfo.InvariantCulture)
@@ -656,6 +681,45 @@ namespace Enf.OcsFFT.Charting.Views
         protected override void OnRender(DrawingContext dc)
         {
             base.OnRender(dc);
+            if (ActualWidth <= 0 || ActualHeight <= 0) return;
+            if (_sceneCache == null || _sceneDirty
+                || _sceneCacheW != ActualWidth || _sceneCacheH != ActualHeight)
+            {
+                _renderDpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+                var group = new DrawingGroup();
+                using (DrawingContext sdc = group.Open())
+                {
+                    RenderStaticScene(sdc);
+                }
+                _sceneCache = group;
+                _sceneCacheW = ActualWidth;
+                _sceneCacheH = ActualHeight;
+                _sceneDirty = false;
+            }
+            dc.DrawDrawing(_sceneCache);
+            if (_hasView && _dragKind == 0 && (_hoverLane >= 0 || _hoverReadout != null))
+            {
+                Rect plot = Plot;
+                if (plot.Width >= 2 && plot.Height >= 2)
+                {
+                    if (_hoverLane >= 0)
+                    {
+                        int[] rows = VisibleRows();
+                        if (rows.Length > 0)
+                        {
+                            double h = plot.Height / rows.Length;
+                            dc.PushClip(new RectangleGeometry(plot));
+                            DrawHoverRun(dc, rows, h, plot);
+                            dc.Pop();
+                        }
+                    }
+                    DrawHoverReadout(dc);
+                }
+            }
+        }
+
+        private void RenderStaticScene(DrawingContext dc)
+        {
             dc.DrawRectangle(Back, null, new Rect(0, 0, ActualWidth, ActualHeight));
             dc.DrawRectangle(Rail, null, new Rect(0, 0, _railWidth, ActualHeight));
             Rect plot = Plot;
@@ -666,8 +730,23 @@ namespace Enf.OcsFFT.Charting.Views
               dc.DrawLine(GridPen, new Point(x, plot.Top), new Point(x, plot.Bottom)); }
             Project();
             int[] rows = VisibleRows();
-            NativeLogicDensity visualDensity = _density == null ? null
-                : NativeLogicDensityProjection.CollapseForDisplay(_density, Math.Max(1, (int)plot.Width));
+            int targetBins = Math.Max(1, (int)plot.Width);
+            NativeLogicDensity visualDensity = null;
+            if (_density != null)
+            {
+                if (ReferenceEquals(_density, _collapsedDensitySrc)
+                    && _collapsedDensityWidth == targetBins && _collapsedDensityCached != null)
+                {
+                    visualDensity = _collapsedDensityCached;
+                }
+                else
+                {
+                    visualDensity = NativeLogicDensityProjection.CollapseForDisplay(_density, targetBins);
+                    _collapsedDensitySrc = _density;
+                    _collapsedDensityWidth = targetBins;
+                    _collapsedDensityCached = visualDensity;
+                }
+            }
             double h = rows.Length == 0 ? 0 : plot.Height / rows.Length;
             for (int row = 0; row < rows.Length; row++)
             {
@@ -697,42 +776,54 @@ namespace Enf.OcsFFT.Charting.Views
                     double rectY = y + h * .19;
                     double rectH = Math.Max(1, h * .62);
                     Brush runBrush = null;
-                    Pen runPen = null;
                     double runStart = 0, runEnd = 0;
                     bool hasRun = false;
+                    bool anySeam = false;
                     for (int b = 0; b < visualDensity.BinCount; b++)
                     {
                         NativeLogicDensityBin bin = visualDensity.BinAt(b);
+                        if (bin.SeamCount != 0) anySeam = true;
                         double a = X(_t0 + bin.First / _rate);
                         double z = X(_t0 + bin.After / _rate);
                         if (z <= a) z = a + 1;
-                        Brush brush = bin.SeamCount != 0 ? Mixed
-                            : bin.EdgesForLane(lane) != 0 ? LaneBrushes[lane]
+                        Brush brush = bin.EdgesForLane(lane) != 0 ? LaneBrushes[lane]
                             : (bin.FirstLevel & (1u << lane)) != 0 ? LaneHigh[lane] : LaneLow[lane];
-                        Pen pen = bin.SeamCount != 0 ? SeamPen : null;
-                        if (hasRun && ReferenceEquals(runBrush, brush) && ReferenceEquals(runPen, pen) && a <= runEnd + 0.5)
+                        if (hasRun && ReferenceEquals(runBrush, brush) && a <= runEnd + 0.5)
                         {
                             if (z > runEnd) runEnd = z;
                         }
                         else
                         {
                             if (hasRun)
-                                dc.DrawRectangle(runBrush, runPen, new Rect(runStart, rectY, Math.Max(1, runEnd - runStart), rectH));
+                                dc.DrawRectangle(runBrush, null, new Rect(runStart, rectY, Math.Max(1, runEnd - runStart), rectH));
                             runBrush = brush;
-                            runPen = pen;
                             runStart = a;
                             runEnd = z;
                             hasRun = true;
                         }
                     }
                     if (hasRun)
-                        dc.DrawRectangle(runBrush, runPen, new Rect(runStart, rectY, Math.Max(1, runEnd - runStart), rectH));
+                        dc.DrawRectangle(runBrush, null, new Rect(runStart, rectY, Math.Max(1, runEnd - runStart), rectH));
+                    if (anySeam)
+                    {
+                        double lastSeamX = double.NegativeInfinity;
+                        for (int b = 0; b < visualDensity.BinCount; b++)
+                        {
+                            NativeLogicDensityBin bin = visualDensity.BinAt(b);
+                            if (bin.SeamCount == 0) continue;
+                            double sx = X(_t0 + bin.First / _rate);
+                            if (sx >= lastSeamX + 2.0)
+                            {
+                                dc.DrawLine(SeamPen, new Point(sx, y + 2), new Point(sx, y + h - 2));
+                                lastSeamX = sx;
+                            }
+                        }
+                    }
                 }
                 DrawSampleLevelLabels(dc, lane, y, h, plot);
             }
             if (_frozenAtlas != null) DrawFrozenDecoderGuides(dc, rows, plot);
             else DrawBands(dc, rows, plot);
-            DrawHoverRun(dc, rows, h, plot);
             if (_decodedGateStart.HasValue)
             {
                 double endGate = _decodedGateEnd ?? (Last + (_rate > 0 ? 1.0 / _rate : 0));
@@ -822,7 +913,6 @@ namespace Enf.OcsFFT.Charting.Views
                 10, _density != null || _projectionError != null ? MarkerA : Dim),
                 new Point(plot.Left, 5));
             if (_frozenAtlas != null) DrawFrozenGuideKey(dc, plot);
-            DrawHoverReadout(dc);
         }
 
         // The old LA showed a cursor-following readout immediately. A WPF
@@ -1029,7 +1119,7 @@ namespace Enf.OcsFFT.Charting.Views
         {
             if (_hoverLane < 0 && _hoverReadout == null) return;
             _hoverLane = -1; _hoverReadout = null; _hoverPairComplete = false;
-            InvalidateVisual();
+            InvalidateHoverOnly();
         }
         // Recompute on both pointer moves and Live source replacement so the
         // floating measurement never silently describes an older capture.
@@ -1043,7 +1133,7 @@ namespace Enf.OcsFFT.Charting.Views
                     + "\nRaw interval withheld from this chart view; original acquisition retained.";
                 _hoverPairComplete = false;
                 ToolTip = null;
-                InvalidateVisual();
+                InvalidateHoverOnly();
                 return;
             }
             string detail = "D" + lane + " · level " + ((_words[index] >> lane) & 1u)
@@ -1110,7 +1200,7 @@ namespace Enf.OcsFFT.Charting.Views
             if (_hoverReadout != detail || _hoverPairComplete != pairComplete)
             {
                 _hoverReadout = detail; _hoverPairComplete = pairComplete;
-                InvalidateVisual();
+                InvalidateHoverOnly();
             }
             if (ToolTip != null) ToolTip = null;
         }
@@ -1137,7 +1227,7 @@ namespace Enf.OcsFFT.Charting.Views
                     if (at.X > plot.Right) { ClearHover(); return; }
                     if (_hoverLane != lane || Math.Abs(_hoverX - at.X) > 1
                         || Math.Abs(_hoverY - at.Y) > 1)
-                    { _hoverLane = lane; _hoverX = at.X; _hoverY = at.Y; InvalidateVisual(); }
+                    { _hoverLane = lane; _hoverX = at.X; _hoverY = at.Y; InvalidateHoverOnly(); }
                     double sourceAt = (T(at.X) - _t0) * _rate;
                     if (!Finite(sourceAt) || sourceAt < 0 || sourceAt > _words.Length - 1)
                     {
@@ -1153,7 +1243,7 @@ namespace Enf.OcsFFT.Charting.Views
                             + "\nRaw interval withheld from this chart view; original acquisition retained.";
                         _hoverPairComplete = false;
                         ToolTip = null;
-                        InvalidateVisual();
+                        InvalidateHoverOnly();
                         return;
                     }
                     UpdateHoverReadout(lane, index);
@@ -1163,12 +1253,12 @@ namespace Enf.OcsFFT.Charting.Views
             }
             ClearHover();
             double t = T(e.GetPosition(this).X), d = t - _pressTime;
-            if (_dragKind == 1) { _markers[_dragIndex] = Snap(t); InvalidateVisual();
+            if (_dragKind == 1) { _markers[_dragIndex] = Snap(t); InvalidateScene();
                 Action<int,double> handler=TimeMarkerMoved; if (handler!=null) handler(_dragIndex,_markers[_dragIndex].Value); }
             else if (_dragKind >= 2 && _dragKind <= 4)
             { var r=_regions[_dragIndex]; if (_dragKind==2) { r.A=_originalStart+d; r.B=_originalEnd+d; }
               else if (_dragKind==3) r.A=Math.Min(_originalEnd,t);
-              else r.B=Math.Max(_originalStart,t); InvalidateVisual(); }
+              else r.B=Math.Max(_originalStart,t); InvalidateScene(); }
             else if (_dragKind==5 && Math.Abs(e.GetPosition(this).X-_pressX)>2)
             {
                 // Pixel displacement is relative to the initial viewport;

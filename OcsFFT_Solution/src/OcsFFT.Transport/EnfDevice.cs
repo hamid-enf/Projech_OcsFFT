@@ -930,7 +930,14 @@ namespace Enf.OcsFFT.Transport
         private readonly object _rawBufferPoolGate = new object();
         private readonly Dictionary<int, Stack<short[]>> _rawBufferPool =
             new Dictionary<int, Stack<short[]>>();
+        private readonly Dictionary<int, Stack<short[][]>> _rawChannelArrayPool =
+            new Dictionary<int, Stack<short[][]>>();
         private long _rawBufferPoolSamples;
+
+        private string[] _emitPlanarChIds;
+        private ChannelLinearMap[] _emitPlanarMaps;
+        private PlanarFrameGroup _emitPlanarGroup;
+        private PlanarFrameEventArgs _emitPlanarArgs;
 
         // R283: keep ordered parsing off the conversion/callback execution path.
         // The production UDP dispatcher is the sole normal producer; one
@@ -1247,6 +1254,11 @@ namespace Enf.OcsFFT.Transport
         public DeviceState State
         {
             get { lock (_gate) { return _state; } }
+        }
+
+        public bool IsCommandPortOpen
+        {
+            get { return _command != null && _command.IsOpen; }
         }
 
         // ---- honesty accounting (read after Stop; parser counters) --------
@@ -4454,7 +4466,7 @@ namespace Enf.OcsFFT.Transport
                         }
                         if (count > 0)
                         {
-                            var rawChannels = new short[sessionChannelBytes.Length][];
+                            short[][] rawChannels = RentRawChannelArray(sessionChannelBytes.Length);
                             for (int i = 0; i < sessionChannelBytes.Length; i++)
                             {
                                 rawChannels[i] = RentRawBuffer(count);
@@ -4762,6 +4774,17 @@ namespace Enf.OcsFFT.Transport
         // callbacks finish. Pool only after every observer and conversion
         // has returned; this reduces per-datagram array churn without
         // extending the borrowed lifetime or changing wire/frame order.
+        private short[][] RentRawChannelArray(int channelCount)
+        {
+            lock (_rawBufferPoolGate)
+            {
+                Stack<short[][]> stacks;
+                if (_rawChannelArrayPool.TryGetValue(channelCount, out stacks) && stacks.Count > 0)
+                    return stacks.Pop();
+            }
+            return new short[channelCount][];
+        }
+
         private short[] RentRawBuffer(int length)
         {
             lock (_rawBufferPoolGate)
@@ -4783,6 +4806,7 @@ namespace Enf.OcsFFT.Transport
             for (int i = 0; i < channels.Length; i++)
             {
                 short[] buffer = channels[i];
+                channels[i] = null;
                 if (buffer == null || buffer.Length == 0
                     || buffer.Length > MaxRawBufferPoolSamples) continue;
                 lock (_rawBufferPoolGate)
@@ -4804,6 +4828,20 @@ namespace Enf.OcsFFT.Transport
                     {
                         // An optional cache must never fault live acquisition.
                     }
+                }
+            }
+            if (channels.Length > 0 && channels.Length <= 8)
+            {
+                lock (_rawBufferPoolGate)
+                {
+                    Stack<short[][]> stacks;
+                    if (!_rawChannelArrayPool.TryGetValue(channels.Length, out stacks))
+                    {
+                        stacks = new Stack<short[][]>();
+                        _rawChannelArrayPool.Add(channels.Length, stacks);
+                    }
+                    if (stacks.Count < 64)
+                        stacks.Push(channels);
                 }
             }
         }
@@ -4919,8 +4957,24 @@ namespace Enf.OcsFFT.Transport
                     sampleCount = pending.RawChannels[0].Length;
                 }
 
-                string[] chIds = new string[chCount];
-                ChannelLinearMap[] maps = new ChannelLinearMap[chCount];
+                bool onFrameWorker = object.ReferenceEquals(Thread.CurrentThread, _frameOutputThread);
+                string[] chIds;
+                ChannelLinearMap[] maps;
+                if (onFrameWorker)
+                {
+                    if (_emitPlanarChIds == null || _emitPlanarChIds.Length != chCount)
+                    {
+                        _emitPlanarChIds = new string[chCount];
+                        _emitPlanarMaps = new ChannelLinearMap[chCount];
+                    }
+                    chIds = _emitPlanarChIds;
+                    maps = _emitPlanarMaps;
+                }
+                else
+                {
+                    chIds = new string[chCount];
+                    maps = new ChannelLinearMap[chCount];
+                }
                 for (int c = 0; c < chCount; c++)
                 {
                     DeviceChannel ch = pending.Channels[c];
@@ -4955,6 +5009,7 @@ namespace Enf.OcsFFT.Transport
                 }
 
                 PlanarFrameGroup planarGroup;
+                PlanarFrameEventArgs planarArgs;
                 if (pending.SumChannels != null)
                 {
                     double[][] sumF64 = new double[chCount][];
@@ -4986,24 +5041,38 @@ namespace Enf.OcsFFT.Transport
                         LinearMaps = idMaps,
                         Float64Planes = sumF64
                     };
+                    planarArgs = new PlanarFrameEventArgs(planarGroup);
                 }
                 else
                 {
-                    planarGroup = new PlanarFrameGroup
+                    if (onFrameWorker)
                     {
-                        FirstSampleIndex = pending.FirstSampleIndex,
-                        SampleIndexEstimated = pending.SampleIndexEstimated,
-                        SampleRateHz = frameSampleRateHz,
-                        SampleCount = sampleCount,
-                        Format = pending.RawI8 ? SampleCodeFormat.Int8 : SampleCodeFormat.Int16,
-                        Int16ContainsSignedByteCodes = pending.RawI8,
-                        ChannelIds = chIds,
-                        LinearMaps = maps,
-                        Int16Planes = pending.RawChannels
-                    };
+                        if (_emitPlanarGroup == null)
+                        {
+                            _emitPlanarGroup = new PlanarFrameGroup();
+                            _emitPlanarArgs = new PlanarFrameEventArgs(_emitPlanarGroup);
+                        }
+                        planarGroup = _emitPlanarGroup;
+                        planarArgs = _emitPlanarArgs;
+                    }
+                    else
+                    {
+                        planarGroup = new PlanarFrameGroup();
+                        planarArgs = new PlanarFrameEventArgs(planarGroup);
+                    }
+                    planarGroup.FirstSampleIndex = pending.FirstSampleIndex;
+                    planarGroup.SampleIndexEstimated = pending.SampleIndexEstimated;
+                    planarGroup.SampleRateHz = frameSampleRateHz;
+                    planarGroup.SampleCount = sampleCount;
+                    planarGroup.Format = pending.RawI8 ? SampleCodeFormat.Int8 : SampleCodeFormat.Int16;
+                    planarGroup.Int16ContainsSignedByteCodes = pending.RawI8;
+                    planarGroup.ChannelIds = chIds;
+                    planarGroup.LinearMaps = maps;
+                    planarGroup.Float64Planes = null;
+                    planarGroup.Int8Planes = null;
+                    planarGroup.Int16Planes = pending.RawChannels;
                 }
 
-                PlanarFrameEventArgs planarArgs = new PlanarFrameEventArgs(planarGroup);
                 Interlocked.Increment(ref _planarFramesEmitted);
                 for (int i = 0; i < planarObservers.Length; i++)
                 {
@@ -5015,6 +5084,12 @@ namespace Enf.OcsFFT.Transport
                             Enf.OcsFFT.Core.Log.Error("ENF planar consumer fault #" + faults, ex);
                         if (planarFault == null) planarFault = ex;
                     }
+                }
+                if (pending.SumChannels == null)
+                {
+                    planarGroup.ChannelIds = null;
+                    planarGroup.LinearMaps = null;
+                    planarGroup.Int16Planes = null;
                 }
             }
 
@@ -5611,6 +5686,19 @@ namespace Enf.OcsFFT.Transport
         private EnfCtlResponse SendCommandLocked(byte cmd, byte[] payload, int timeoutMs,
                                                  int tries)
         {
+            bool wasConnected;
+            lock (_gate)
+            {
+                wasConnected = _state == DeviceState.Idle
+                    || _state == DeviceState.Armed
+                    || _state == DeviceState.Streaming;
+            }
+            if (_command == null || !_command.IsOpen)
+            {
+                var closedEx = new InvalidOperationException("The port is not open.");
+                if (wasConnected) FireError("Command port is not open.", closedEx);
+                throw closedEx;
+            }
             byte seq = _seq++;
             // R62: this command owns the mailbox for its whole flight (the
             // door admits only its seq; the sweep below retires it).
@@ -5630,7 +5718,31 @@ namespace Enf.OcsFFT.Transport
             {
                 for (int attempt = 0; attempt < tries; attempt++)
                 {
-                    _command.Write(frame, 0, frame.Length);
+                    if (!_command.IsOpen)
+                    {
+                        var closedEx = new InvalidOperationException("The port is not open.");
+                        if (wasConnected) FireError("Command port is not open.", closedEx);
+                        throw closedEx;
+                    }
+                    try
+                    {
+                        _command.Write(frame, 0, frame.Length);
+                    }
+                    catch (System.IO.IOException writeEx)
+                    {
+                        if (wasConnected) FireError("Command port disconnected: " + writeEx.Message, writeEx);
+                        throw;
+                    }
+                    catch (InvalidOperationException writeEx)
+                    {
+                        if (wasConnected) FireError("Command port unavailable: " + writeEx.Message, writeEx);
+                        throw;
+                    }
+                    catch (UnauthorizedAccessException writeEx)
+                    {
+                        if (wasConnected) FireError("Command port access lost: " + writeEx.Message, writeEx);
+                        throw;
+                    }
                     long deadlineTicks = DateTime.UtcNow.Ticks + timeoutMs * TimeSpan.TicksPerMillisecond;
                     lock (_respGate)
                     {

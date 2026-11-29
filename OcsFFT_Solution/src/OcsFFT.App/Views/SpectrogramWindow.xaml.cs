@@ -778,7 +778,7 @@ namespace Enf.OcsFFT.App.Views
         {
             if (fs <= 0.0) return 100;
             double frameMs = hop * 1000.0 / fs;
-            int minMs = activeCharts >= 3 ? 90 : (activeCharts == 2 ? 75 : 60);
+            int minMs = activeCharts >= 3 ? 45 : (activeCharts == 2 ? 40 : 35);
             int ms = (int)Math.Round(frameMs * 0.5);
             if (ms < minMs) ms = minMs;
             if (ms > 220) ms = 220;
@@ -1275,7 +1275,10 @@ namespace Enf.OcsFFT.App.Views
                     cursor += skipped;
                     gapFed = cursor;
                     if (countDrops) droppedTotal += skipped;
-                    CollectLiveHole(streamer, skipped, _liveCapacity, outBatches);
+                    if (ring.Written - cursor > tailWindow)
+                        streamer.SkipGap(skipped);
+                    else
+                        CollectLiveHole(chartIdx, streamer, skipped, _liveCapacity, outBatches);
                 }
                 if (got > 0)
                 {
@@ -1299,8 +1302,11 @@ namespace Enf.OcsFFT.App.Views
                 }
                 if (gapMissing > 0)
                 {
-                    CollectLiveHole(streamer, gapMissing, _liveCapacity, outBatches);
                     gapFed = gapAt;
+                    if (ring.Written - gapAt > tailWindow)
+                        streamer.SkipGap(gapMissing);
+                    else
+                        CollectLiveHole(chartIdx, streamer, gapMissing, _liveCapacity, outBatches);
                 }
                 if (got <= 0 && gapMissing <= 0 && skipped <= 0) break;
                 if (ring.Written - cursor <= 0) break;
@@ -1346,7 +1352,11 @@ namespace Enf.OcsFFT.App.Views
                 {
                     cursor += r.SkippedFromOldest;
                     if (countDrops) droppedTotal += r.SkippedFromOldest;
-                    CollectLiveHole(streamer, r.SkippedFromOldest, _liveCapacity, outBatches);
+                    long remAfterSkip = maxEndExclusiveG >= 0L ? (maxEndExclusiveG - cursor) : 0L;
+                    if (remAfterSkip > tailWindow)
+                        streamer.SkipGap(r.SkippedFromOldest);
+                    else
+                        CollectLiveHole(chartIdx, streamer, r.SkippedFromOldest, _liveCapacity, outBatches);
                 }
                 if (r.Copied > 0)
                 {
@@ -1371,7 +1381,11 @@ namespace Enf.OcsFFT.App.Views
                 }
                 if (r.GapMissing > 0)
                 {
-                    CollectLiveHole(streamer, r.GapMissing, _liveCapacity, outBatches);
+                    long remAfterGap = maxEndExclusiveG >= 0L ? (maxEndExclusiveG - r.NextG) : 0L;
+                    if (remAfterGap > tailWindow)
+                        streamer.SkipGap(r.GapMissing);
+                    else
+                        CollectLiveHole(chartIdx, streamer, r.GapMissing, _liveCapacity, outBatches);
                     cursor = r.NextG;
                 }
                 else if (r.Copied > 0)
@@ -1456,25 +1470,22 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
-        private static void CollectLiveHole(StftStreamer streamer, long skipped, int maxCap,
+        private void CollectLiveHole(int chartIdx, StftStreamer streamer, long skipped, int maxCap,
             System.Collections.Generic.List<LiveRowBatch> outBatches)
         {
-            long startFrame = streamer.FramesEmitted;
-            System.Collections.Generic.List<double[]> blanks = streamer.Gap(skipped);
-            long advanced = streamer.FramesEmitted - startFrame;
-            if (blanks.Count > 0)
-            {
-                bool clearFirst = advanced > blanks.Count;
-                long batchStart = streamer.FramesEmitted - blanks.Count;
-                if (maxCap > 0 && blanks.Count > maxCap)
-                {
-                    int trim = blanks.Count - maxCap;
-                    blanks.RemoveRange(0, trim);
-                    batchStart += trim;
-                    clearFirst = true;
-                }
-                outBatches.Add(new LiveRowBatch(blanks, batchStart, clearFirst, double.NegativeInfinity));
-            }
+            long blankFrames = streamer.SkipGap(skipped);
+            if (blankFrames <= 0) return;
+            int bins = streamer.Bins;
+            bool clearFirst = maxCap > 0 && blankFrames >= maxCap;
+            // When the hole spans >= full capacity, a single pooled blank marker
+            // keeps cross-channel frame timing aligned without allocating a
+            // screenful of NaN rows that will immediately be trimmed/overwritten.
+            int matCount = clearFirst ? 1 : (int)blankFrames;
+            var blanks = new System.Collections.Generic.List<double[]>(matCount);
+            for (int i = 0; i < matCount; i++)
+                blanks.Add(RentBlankRow(chartIdx, bins));
+            long batchStart = streamer.FramesEmitted - matCount;
+            outBatches.Add(new LiveRowBatch(blanks, batchStart, clearFirst, double.NegativeInfinity));
         }
 
         private void ReturnLiveBatches(int chartIdx, System.Collections.Generic.List<LiveRowBatch> batches)

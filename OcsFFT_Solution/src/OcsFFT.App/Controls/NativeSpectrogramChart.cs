@@ -479,6 +479,11 @@ namespace Enf.OcsFFT.App.Controls
             {
                 _streamHead = 0;
                 _streamCount = 0;
+                for (int i = 0; i < _streamDbRing.Length; i++)
+                {
+                    _streamDbRing[i] = -240.0;
+                    _streamPxRing[i] = emptyPixel;
+                }
                 for (int i = 0; i < _pixelBuffer.Length; i++)
                     _pixelBuffer[i] = emptyPixel;
             }

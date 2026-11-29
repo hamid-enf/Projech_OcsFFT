@@ -691,8 +691,22 @@ namespace Enf.OcsFFT.Transport
         /// the missing suffix and its sample count remain unknown.</summary>
         public ushort[] WaitDequeueLogicStreamPush(int waitMs, out uint droppedSamples, out uint actualRateHz)
         {
+            bool unusedDiscontinuity;
+            return WaitDequeueLogicStreamPush(waitMs, false, out droppedSamples, out actualRateHz, out unusedDiscontinuity);
+        }
+
+        /// <summary>Dequeue one autonomous UDP EvLogicStream (0x06) RLE/packed frame.
+        /// When <paramref name="allowSequenceDiscontinuityResync"/> is true and a UDP
+        /// push packet is lost in transit, marks <paramref name="sequenceDiscontinuity"/>
+        /// and resynchronizes from the newly arrived packet's sequence/sample index
+        /// instead of throwing.</summary>
+        public ushort[] WaitDequeueLogicStreamPush(int waitMs,
+            bool allowSequenceDiscontinuityResync,
+            out uint droppedSamples, out uint actualRateHz, out bool sequenceDiscontinuity)
+        {
             droppedSamples = 0;
             actualRateHz = 0;
+            sequenceDiscontinuity = false;
             EnfLogicStreamEvent ev = null;
             lock (_logicPushGate)
             {
@@ -738,11 +752,15 @@ namespace Enf.OcsFFT.Transport
             // reject duplicates or reorderings. Its own u16 push sequence
             // starts at zero on arm and advances for every event, including
             // loss-only events. A missing event has an unknown payload and is
-            // refused rather than inventing a number of missing samples.
+            // refused unless the caller explicitly requests gap-resync mode.
             if (!_logicPushHasSequence)
             {
                 if (_logicPushActive && ev.PushSeq != 0)
-                    throw new InvalidOperationException("Logic push sequence did not start at zero; earlier events may be missing.");
+                {
+                    if (!allowSequenceDiscontinuityResync)
+                        throw new InvalidOperationException("Logic push sequence did not start at zero; earlier events may be missing.");
+                    sequenceDiscontinuity = true;
+                }
                 // R667 (A-PC-01), the UNKNOWN SEQUENCE the row names. When
                 // this host armed the stream, a first event numbered zero
                 // is proof we are at the origin and the throw above covers
@@ -777,44 +795,35 @@ namespace Enf.OcsFFT.Transport
                     //
                     // A 16-bit forward difference above 0x8000 is AMBIGUOUS. It
                     // is either a late datagram (delta just under 0x10000) or a
-                    // forward hole of more than 32768 events. The old code
-                    // assumed "late" for the whole range, and the consequence
-                    // was not merely a miscount -- it was deafness:
-                    //
-                    //   lose 40000 events, next arrival has delta 40000, it is
-                    //   swallowed, and _logicPushLastSequence is NOT advanced.
-                    //   Every later event is compared against the same stale
-                    //   watermark and is also swallowed. The host hears nothing
-                    //   until the sequence wraps back to it -- and then accepts
-                    //   the stream as a CONTINUATION, splicing a 65536-event
-                    //   hole with no seam, no counter, and no message.
-                    //
-                    // That is verbatim the failure R606/R610/R611 each fixed in
-                    // their own layer, and it is why the law is stated the way
-                    // it is: counting a loss is not the same as declaring one,
-                    // and swallowing one is worse than either.
-                    //
-                    // The two cases have an exact witness that costs nothing:
-                    // the block carries its own 32-bit ABSOLUTE sample index.
-                    // A late datagram repeats ground we have already covered; a
-                    // forward hole presents ground we have not reached. Serial
-                    // arithmetic on that index separates them with certainty.
-                    if (!LooksGenuinelyLate(ev))
+                    // forward hole of more than 32768 events.
+                    if (LooksGenuinelyLate(ev))
+                        return new ushort[0]; // corroborated late arrival; never replay it
+                    if (!allowSequenceDiscontinuityResync)
                         throw new InvalidOperationException(
                             "Logic push sequence jumped forward by "
                             + sequenceDelta.ToString(CultureInfo.InvariantCulture)
                             + " events; the missing events' contents are unknown.");
-                    return new ushort[0]; // corroborated late arrival; never replay it
+                    sequenceDiscontinuity = true;
                 }
-                if (sequenceDelta != 1)
-                    throw new InvalidOperationException("Logic push sequence is discontinuous; the missing event's contents are unknown.");
+                else if (sequenceDelta != 1)
+                {
+                    if (!allowSequenceDiscontinuityResync)
+                        throw new InvalidOperationException("Logic push sequence is discontinuous; the missing event's contents are unknown.");
+                    sequenceDiscontinuity = true;
+                }
             }
 
             droppedSamples = ev.DroppedSamples;
             if (ev.BlockBytes == null || ev.BlockBytes.Length < 17)
             {
-                if (_logicPushHasSample && droppedSamples > 0)
+                if (sequenceDiscontinuity)
+                {
+                    _logicPushHasSample = false;
+                }
+                else if (_logicPushHasSample && droppedSamples > 0)
+                {
                     _logicPushExpectedSample = unchecked(_logicPushExpectedSample + droppedSamples);
+                }
                 _logicPushHasSequence = true;
                 _logicPushLastSequence = ev.PushSeq;
                 return new ushort[0];
@@ -826,17 +835,25 @@ namespace Enf.OcsFFT.Transport
                 uint expectedAfterDrop = unchecked(_logicPushExpectedSample + droppedSamples);
                 uint netGap = unchecked(blk.Header.First - expectedAfterDrop);
                 if (netGap >= 0x80000000u)
-                    throw new InvalidOperationException("Logic push samples overlap or move backwards; the block was discarded.");
-                if (netGap > 0)
+                {
+                    if (!allowSequenceDiscontinuityResync || !sequenceDiscontinuity)
+                        throw new InvalidOperationException("Logic push samples overlap or move backwards; the block was discarded.");
+                    // Sample counter rolled over during a large UDP dropout: treat hole as unknown and resync below.
+                    droppedSamples = ev.DroppedSamples;
+                }
+                else if (netGap > 0)
                 {
                     ulong sum = (ulong)droppedSamples + netGap;
-                    // The public loss count is UInt32; clipping would make a
-                    // larger loss indistinguishable from exactly MaxValue.
-                    // Reject before committing sequence/index so the caller
-                    // cannot treat the block or its accounting as complete.
                     if (sum > uint.MaxValue)
-                        throw new InvalidOperationException("Logic push loss exceeds the UInt32 representable range; the block was discarded and continuity is unverified.");
-                    droppedSamples = (uint)sum;
+                    {
+                        if (!allowSequenceDiscontinuityResync || !sequenceDiscontinuity)
+                            throw new InvalidOperationException("Logic push loss exceeds the UInt32 representable range; the block was discarded and continuity is unverified.");
+                        droppedSamples = ev.DroppedSamples;
+                    }
+                    else
+                    {
+                        droppedSamples = (uint)sum;
+                    }
                 }
             }
             _logicPushHasSequence = true;

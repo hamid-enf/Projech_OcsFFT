@@ -788,6 +788,80 @@ namespace Enf.OcsFFT.Transport
             _packedBits = bits;
         }
 
+        private readonly List<EnfCtlResponse> _stageCtl = new List<EnfCtlResponse>(4);
+        private readonly List<EnfStats> _stageStats = new List<EnfStats>(2);
+        private readonly List<EnfFftResults> _stageFft = new List<EnfFftResults>(2);
+        private readonly List<EnfLogicStreamEvent> _stageLogic = new List<EnfLogicStreamEvent>(4);
+        private readonly Dictionary<byte, List<short>> _stageChannels = new Dictionary<byte, List<short>>(4);
+        private readonly List<byte> _stageChannelOrder = new List<byte>(4);
+        private ulong _stageChannelMask;
+        private readonly List<int> _stageFlatSums = new List<int>(256);
+        private readonly Dictionary<byte, List<int>> _stageSumsByChannel = new Dictionary<byte, List<int>>(4);
+        private readonly List<byte> _stageSumChannelOrder = new List<byte>(4);
+        private ulong _stageSumChannelMask;
+        private short[] _packedDecodeScratch;
+
+        private void ResetStaging()
+        {
+            if (_stageChannelOrder.Count > 0)
+            {
+                for (int i = 0; i < _stageChannelOrder.Count; i++)
+                    _stageChannels[_stageChannelOrder[i]].Clear();
+                _stageChannelOrder.Clear();
+            }
+            _stageChannelMask = 0;
+            if (_stageSumChannelOrder.Count > 0)
+            {
+                for (int i = 0; i < _stageSumChannelOrder.Count; i++)
+                    _stageSumsByChannel[_stageSumChannelOrder[i]].Clear();
+                _stageSumChannelOrder.Clear();
+            }
+            _stageSumChannelMask = 0;
+            if (_stageFlatSums.Count > 0) _stageFlatSums.Clear();
+            if (_stageCtl.Count > 0) _stageCtl.Clear();
+            if (_stageStats.Count > 0) _stageStats.Clear();
+            if (_stageFft.Count > 0) _stageFft.Clear();
+            if (_stageLogic.Count > 0) _stageLogic.Clear();
+        }
+
+        private List<short> GetStageChannel(byte ch)
+        {
+            List<short> values;
+            if (!_stageChannels.TryGetValue(ch, out values))
+            {
+                values = new List<short>(1024);
+                _stageChannels[ch] = values;
+            }
+            bool seen = ch < 64
+                ? ((_stageChannelMask & (1UL << ch)) != 0)
+                : _stageChannelOrder.Contains(ch);
+            if (!seen)
+            {
+                if (ch < 64) _stageChannelMask |= (1UL << ch);
+                _stageChannelOrder.Add(ch);
+            }
+            return values;
+        }
+
+        private List<int> GetStageSumChannel(byte ch)
+        {
+            List<int> chSums;
+            if (!_stageSumsByChannel.TryGetValue(ch, out chSums))
+            {
+                chSums = new List<int>(256);
+                _stageSumsByChannel[ch] = chSums;
+            }
+            bool seen = ch < 64
+                ? ((_stageSumChannelMask & (1UL << ch)) != 0)
+                : _stageSumChannelOrder.Contains(ch);
+            if (!seen)
+            {
+                if (ch < 64) _stageSumChannelMask |= (1UL << ch);
+                _stageSumChannelOrder.Add(ch);
+            }
+            return chSums;
+        }
+
         public readonly List<EnfCtlResponse> CtlResponses =
             new List<EnfCtlResponse>();
         public readonly List<EnfStats> Stats = new List<EnfStats>();
@@ -890,6 +964,9 @@ namespace Enf.OcsFFT.Transport
 
         public void Reset()
         {
+            ResetStaging();
+            _stageChannels.Clear();
+            _stageSumsByChannel.Clear();
             _ledgers.Clear();
             _samples.Clear();
             _packedSid = _packedMask = _packedBits = 0;
@@ -1033,10 +1110,9 @@ namespace Enf.OcsFFT.Transport
 
             // ---- the STAGING pass (GPT-F02): decode every chunk locally;
             // nothing shared is touched until the whole datagram has passed.
+            ResetStaging();
             bool hasData = false;
             bool malformed = false;
-            List<EnfCtlResponse> stCtl = null;
-            List<EnfStats> stStats = null;
             EnfEndOfSession stEos = null;
             bool stWideFinals = false, stCapacityStop = false;
             bool stHardwareDiagnostics = false;
@@ -1044,11 +1120,6 @@ namespace Enf.OcsFFT.Transport
             uint[] stAdcOvr = null, stAdcDmaErrors = null;
             uint[] stDacUnderruns = null, stDacRearmFailures = null;
             uint stAdcPollGapMaxUs = 0, stAdcStageHighWater = 0;
-            List<EnfFftResults> stFft = null;
-            List<EnfLogicStreamEvent> stLogic = null;
-            Dictionary<byte, List<short>> stChannels = null;
-            List<int> stFlatSums = null;
-            Dictionary<byte, List<int>> stSumsByChannel = null;
             int stUnknown = 0, stOverflow = 0;
             int stFirstChunkLen = 0;   // GPT-F01: the first data chunk's DATA BYTE length (the one-grid law)
             int stPackedCount = 0, stPackedMask = 0, stPackedWireBits = 0;
@@ -1069,13 +1140,11 @@ namespace Enf.OcsFFT.Transport
                     r.Status = dgram[off + 2];
                     r.Body = new byte[len - 3];
                     Buffer.BlockCopy(dgram, off + 3, r.Body, 0, len - 3);
-                    if (stCtl == null) stCtl = new List<EnfCtlResponse>();
-                    stCtl.Add(r);
+                    _stageCtl.Add(r);
                 }
                 else if (ch == EnfProtocol.ChStats && len == 16)
                 {
-                    if (stStats == null) stStats = new List<EnfStats>();
-                    stStats.Add(new EnfStats
+                    _stageStats.Add(new EnfStats
                     {
                         Produced = ReadU32(dgram, off),
                         Sent = ReadU32(dgram, off + 4),
@@ -1130,19 +1199,21 @@ namespace Enf.OcsFFT.Transport
                         int count = dgram[off + 2] | (dgram[off + 3] << 8);
                         if (count == 0 || (stPackedCount != 0 && count != stPackedCount))
                         { malformed = true; break; }
-                        short[] decoded;
+                        if (_packedDecodeScratch == null || _packedDecodeScratch.Length < count)
+                            _packedDecodeScratch = new short[Math.Max(count, 1024)];
                         try
                         {
-                            decoded = EnfPackedAdc.DecodeSegment(wireBits, count, dgram, off + 4, len - 4);
+                            EnfPackedAdc.DecodeSegmentInto(wireBits, count, dgram, off + 4, len - 4,
+                                _packedDecodeScratch, 0);
                         }
                         catch (FormatException)
                         { malformed = true; break; }
-                        if (stChannels == null)
-                        {
-                            stChannels = new Dictionary<byte, List<short>>();
+                        if (_stageChannelOrder.Count == 0)
                             stFirstChunkLen = len;
-                        }
-                        stChannels[ch] = new List<short>(decoded);
+                        List<short> packedVals = GetStageChannel(ch);
+                        if (packedVals.Capacity < packedVals.Count + count)
+                            packedVals.Capacity = packedVals.Count + count;
+                        for (int i = 0; i < count; i++) packedVals.Add(_packedDecodeScratch[i]);
                         stPackedCount = count;
                         stPackedWireBits = wireBits;
                         stPackedMask |= 1 << ch;
@@ -1184,18 +1255,10 @@ namespace Enf.OcsFFT.Transport
                         stLegacyMask |= 1 << ch;
                         stLegacyLength = len;
                     }
-                    if (stChannels == null)
-                    {
-                        stChannels = new Dictionary<byte, List<short>>();
-                        if (_legacyGridSid == 0 || sid != _legacyGridSid || stLegacyMask == 0)
-                            stFirstChunkLen = len;   // configured sessions replace an unselected first chunk
-                    }
-                    List<short> values;
-                    if (!stChannels.TryGetValue(ch, out values))
-                    {
-                        values = new List<short>();
-                        stChannels[ch] = values;
-                    }
+                    if (_stageChannelOrder.Count == 0
+                        && (_legacyGridSid == 0 || sid != _legacyGridSid || stLegacyMask == 0))
+                        stFirstChunkLen = len;   // configured sessions replace an unselected first chunk
+                    List<short> values = GetStageChannel(ch);
                     if (fmt == EnfProtocol.FmtI16)
                     {
                         for (int i = 0; i < len; i += 2)
@@ -1230,19 +1293,12 @@ namespace Enf.OcsFFT.Transport
                         // PowerProfiler's feed), never truncated into the
                         // sample stream (a silent i32->i16 cut would be a
                         // lie, the R280 silent-drop class)
+                        List<int> chSums = GetStageSumChannel(ch);
                         for (int i = 0; i < len; i += 4)
                         {
                             int sumVal = (int)(dgram[off + i] | (dgram[off + i + 1] << 8)
                                 | (dgram[off + i + 2] << 16) | (dgram[off + i + 3] << 24));
-                            if (stFlatSums == null) stFlatSums = new List<int>();
-                            stFlatSums.Add(sumVal);
-                            if (stSumsByChannel == null) stSumsByChannel = new Dictionary<byte, List<int>>();
-                            List<int> chSums;
-                            if (!stSumsByChannel.TryGetValue(ch, out chSums))
-                            {
-                                chSums = new List<int>();
-                                stSumsByChannel[ch] = chSums;
-                            }
+                            _stageFlatSums.Add(sumVal);
                             chSums.Add(sumVal);
                         }
                     }
@@ -1269,8 +1325,7 @@ namespace Enf.OcsFFT.Transport
                     if (ev == EnfProtocol.EvFftResults && len == 47
                         && EnfFftResults.TryParse(dgram, off, out fft))
                     {
-                        if (stFft == null) stFft = new List<EnfFftResults>();
-                        stFft.Add(fft);
+                        _stageFft.Add(fft);
                     }
                     else if (ev == EnfProtocol.EvFftResults)
                     {
@@ -1281,8 +1336,7 @@ namespace Enf.OcsFFT.Transport
                     {
                         if (EnfLogicStreamEvent.TryParse(dgram, off, len, out logicEv))
                         {
-                            if (stLogic == null) stLogic = new List<EnfLogicStreamEvent>();
-                            stLogic.Add(logicEv);
+                            _stageLogic.Add(logicEv);
                         }
                         else
                         {
@@ -1395,48 +1449,51 @@ namespace Enf.OcsFFT.Transport
 
             // ---- the COMMIT pass (GPT-F02): one atomic landing — every
             // staged artifact touches the shared state here, or none does.
-            if (stCtl != null) CtlResponses.AddRange(stCtl);
-            if (stStats != null) Stats.AddRange(stStats);
+            if (_stageCtl.Count > 0) CtlResponses.AddRange(_stageCtl);
+            if (_stageStats.Count > 0) Stats.AddRange(_stageStats);
             if (stEos != null) EndOfSession = stEos;
-            if (stFft != null) FftResults.AddRange(stFft);
-            if (stLogic != null) LogicStreamEvents.AddRange(stLogic);
-            if (stChannels != null)
+            if (_stageFft.Count > 0) FftResults.AddRange(_stageFft);
+            if (_stageLogic.Count > 0) LogicStreamEvents.AddRange(_stageLogic);
+            if (_stageChannelOrder.Count > 0)
             {
                 Dictionary<byte, List<short>> channels;
                 if (!_samples.TryGetValue(sid, out channels))
                 {
-                    channels = new Dictionary<byte, List<short>>();
+                    channels = new Dictionary<byte, List<short>>(4);
                     _samples[sid] = channels;
                 }
-                foreach (KeyValuePair<byte, List<short>> staged in stChannels)
+                for (int i = 0; i < _stageChannelOrder.Count; i++)
                 {
+                    byte chKey = _stageChannelOrder[i];
+                    List<short> stagedVals = _stageChannels[chKey];
+                    if (stagedVals.Count == 0) continue;
                     List<short> values;
-                    if (!channels.TryGetValue(staged.Key, out values))
+                    if (!channels.TryGetValue(chKey, out values))
                     {
-                        channels[staged.Key] = staged.Value;   // a fresh channel: the staged list IS the live one
+                        values = new List<short>(Math.Max(stagedVals.Count, 1024));
+                        channels[chKey] = values;
                     }
-                    else
-                    {
-                        values.AddRange(staged.Value);
-                    }
+                    values.AddRange(stagedVals);
                 }
             }
-            if (stFlatSums != null) SumWindows.AddRange(stFlatSums);
-            if (stSumsByChannel != null)
+            if (_stageFlatSums.Count > 0) SumWindows.AddRange(_stageFlatSums);
+            if (_stageSumChannelOrder.Count > 0)
             {
-                foreach (KeyValuePair<byte, List<int>> stagedSum in stSumsByChannel)
+                for (int i = 0; i < _stageSumChannelOrder.Count; i++)
                 {
+                    byte sumKey = _stageSumChannelOrder[i];
+                    List<int> stagedSums = _stageSumsByChannel[sumKey];
+                    if (stagedSums.Count == 0) continue;
                     List<int> chSums;
-                    if (!SumWindowsByChannel.TryGetValue(stagedSum.Key, out chSums))
+                    if (!SumWindowsByChannel.TryGetValue(sumKey, out chSums))
                     {
-                        SumWindowsByChannel[stagedSum.Key] = stagedSum.Value;
+                        chSums = new List<int>(Math.Max(stagedSums.Count, 256));
+                        SumWindowsByChannel[sumKey] = chSums;
                     }
-                    else
-                    {
-                        chSums.AddRange(stagedSum.Value);
-                    }
+                    chSums.AddRange(stagedSums);
                 }
             }
+            ResetStaging();
             UnknownEvents += stUnknown;
             OverflowEvents += stOverflow;
 
