@@ -3555,7 +3555,7 @@ namespace Enf.OcsFFT.App.Views
 
             Enf.OcsFFT.Transport.EnfDevice activeBoard = BoardSession.Device;
             bool boardStreaming = activeBoard != null
-                && activeBoard.State == Enf.OcsFFT.Transport.DeviceState.Streaming;
+                && activeBoard.State == Enf.OcsFFT.Core.Devices.DeviceState.Streaming;
 
             _capturing = true;
             if (!isLiveTick)
