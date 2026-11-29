@@ -473,6 +473,12 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
             o = (uint16_t)(o + ENF_Tlv(b + o, ENF_RESP_BUF - o,
                                        ENF_TAG_ADC_STAGE_DIAG, diag, 10));
         }
+        /* Additive hardware LA GPIO PUPDR capability TLV (omitted when NULL). */
+        if (dev->port != NULL && dev->port->logic_set_pull != NULL) {
+            uint8_t pull_caps = 1u;
+            o = (uint16_t)(o + ENF_Tlv(b + o, ENF_RESP_BUF - o,
+                                       ENF_TAG_LA_PULL_CAPS, &pull_caps, 1));
+        }
         break;
     }
 

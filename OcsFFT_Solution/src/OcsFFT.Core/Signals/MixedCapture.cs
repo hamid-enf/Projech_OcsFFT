@@ -153,6 +153,39 @@ namespace Enf.OcsFFT.Core.Signals
             return (int)((Words[sample] >> lane) & 1u);
         }
 
+        public sealed class MixedCaptureBuffers
+        {
+            private readonly double[][] _analog = new double[MaxAnalogChannels][];
+            private uint[] _words;
+
+            public double[] RentAnalog(int channel, int length)
+            {
+                if (channel < 0 || channel >= MaxAnalogChannels || length <= 0)
+                    return new double[Math.Max(0, length)];
+                double[] buf = _analog[channel];
+                if (buf == null || buf.Length != length)
+                {
+                    buf = new double[length];
+                    _analog[channel] = buf;
+                }
+                return buf;
+            }
+
+            public uint[] RentWords(int length)
+            {
+                if (length <= 0) return new uint[0];
+                if (_words == null || _words.Length != length)
+                    _words = new uint[length];
+                return _words;
+            }
+
+            public void Clear()
+            {
+                for (int i = 0; i < _analog.Length; i++) _analog[i] = null;
+                _words = null;
+            }
+        }
+
         /// <summary>R177: Align real analog channels (at analogSampleRateHz) and
         /// real packed digital words (at digitalSampleRateHz) onto a single shared
         /// timebase grid (up to maxSamples) using linear interpolation on analog
@@ -291,8 +324,7 @@ namespace Enf.OcsFFT.Core.Signals
                 for (int c = 0; c < aCount; c++)
                 {
                     trimmedAnalog[c] = new double[n];
-                    int offset = analogChannels[c].Length - n;
-                    Array.Copy(analogChannels[c], offset, trimmedAnalog[c], 0, n);
+                    Array.Copy(analogChannels[c], analogChannels[c].Length - n, trimmedAnalog[c], 0, n);
                     double lo = trimmedAnalog[c][0];
                     double hi = trimmedAnalog[c][0];
                     for (int i = 1; i < n; i++)
@@ -326,9 +358,8 @@ namespace Enf.OcsFFT.Core.Signals
             // Digital-only capture: synthesize 3.3 V logic monitor traces for D0/D1.
             int dn = Math.Min(maxSamples, digitalWords.Length);
             EnsureFiniteTimeSpan(digitalSampleRateHz, dn);
-            int dOffset = digitalWords.Length - dn;
             var dSlice = new uint[dn];
-            Array.Copy(digitalWords, dOffset, dSlice, 0, dn);
+            Array.Copy(digitalWords, digitalWords.Length - dn, dSlice, 0, dn);
             int dLanes = Math.Max(1, Math.Min(MaxLanes, laneCount));
             int monCount = Math.Min(2, dLanes);
             var monAnalog = new double[monCount][];
@@ -343,6 +374,178 @@ namespace Enf.OcsFFT.Core.Signals
             note = "digital LA capture (analog scope tap idle; 3.3 V D0/D1 monitor derived, not displayed as CH)";
             // Mirror image of the comparator case: the analog monitor
             // traces were synthesized FROM these lane words.
+            return new MixedCapture(monAnalog, dSlice, digitalSampleRateHz, dLanes, true, false,
+                TimeAlignment.SameAcquisition(digitalSampleRateHz,
+                    "derived monitor: the 3.3 V analog traces were synthesized "
+                    + "from these lane words at the same index"));
+        }
+
+        public static MixedCapture AlignStreamsReusing(
+            double[][] analogChannels, double analogSampleRateHz,
+            uint[] digitalWords, double digitalSampleRateHz, int laneCount,
+            int maxSamples, MixedCaptureBuffers reusable, out string note)
+        {
+            if (reusable == null)
+                return AlignStreams(analogChannels, analogSampleRateHz,
+                    digitalWords, digitalSampleRateHz, laneCount, maxSamples, out note);
+            if (maxSamples < 16) maxSamples = 16;
+            bool hasAnalog = analogChannels != null && analogChannels.Length > 0
+                && analogChannels[0] != null && analogChannels[0].Length > 0;
+            bool hasDigital = digitalWords != null && digitalWords.Length > 0;
+            if (hasAnalog && (!IsFinite(analogSampleRateHz) || analogSampleRateHz <= 0.0))
+                throw new ArgumentOutOfRangeException("analogSampleRateHz", "Analog sample rate must be positive and finite.");
+            if (hasDigital && (!IsFinite(digitalSampleRateHz) || digitalSampleRateHz <= 0.0))
+                throw new ArgumentOutOfRangeException("digitalSampleRateHz", "Digital sample rate must be positive and finite.");
+
+            if (!hasAnalog && !hasDigital)
+            {
+                throw new InvalidOperationException("Neither analog nor digital samples are available to align.");
+            }
+
+            if (hasAnalog && hasDigital)
+            {
+                int aCount = Math.Min(MaxAnalogChannels, analogChannels.Length);
+                int aMinLen = analogChannels[0].Length;
+                for (int c = 1; c < aCount; c++)
+                {
+                    if (analogChannels[c] == null || analogChannels[c].Length == 0)
+                    {
+                        aCount = c;
+                        break;
+                    }
+                    if (analogChannels[c].Length < aMinLen) aMinLen = analogChannels[c].Length;
+                }
+                double commonFs = Math.Max(analogSampleRateHz, digitalSampleRateHz);
+                bool analogIsFast = analogSampleRateHz == commonFs;
+                int fastLength = analogIsFast ? aMinLen : digitalWords.Length;
+                int slowLength = analogIsFast ? digitalWords.Length : aMinLen;
+                int cap = Math.Min(maxSamples, fastLength);
+                var slowGrid = new SampleGridRatio(analogIsFast ? digitalSampleRateHz : analogSampleRateHz,
+                    commonFs, cap);
+                int n = slowGrid.AvailableTicks(slowLength, cap);
+                EnsureFiniteTimeSpan(commonFs, n);
+                bool equalGrids = analogSampleRateHz == digitalSampleRateHz;
+                var alignedAnalog = new double[aCount][];
+                for (int c = 0; c < aCount; c++)
+                    alignedAnalog[c] = reusable.RentAnalog(c, n);
+                var alignedWords = reusable.RentWords(n);
+
+                if (equalGrids)
+                {
+                    Array.Copy(digitalWords, alignedWords, n);
+                    ProjectAnalogOnNativeGrid(analogChannels, alignedAnalog, aMinLen, n);
+                }
+                else if (analogIsFast)
+                {
+                    SampleGridRatio.Cursor cursor = slowGrid.Begin();
+                    for (int i = 0; i < n; i++)
+                    {
+                        int dIdx; double unused;
+                        cursor.Next(false, out dIdx, out unused);
+                        if (dIdx >= digitalWords.Length) dIdx = digitalWords.Length - 1;
+                        alignedWords[i] = digitalWords[dIdx];
+                    }
+                    ProjectAnalogOnNativeGrid(analogChannels, alignedAnalog, aMinLen, n);
+                }
+                else
+                {
+                    SampleGridRatio.Cursor cursor = slowGrid.Begin();
+                    if (aCount > 4)
+                    {
+                        ProjectSlowAnalogMany(analogChannels, alignedAnalog, digitalWords, alignedWords, aMinLen, n, cursor);
+                    }
+                    else
+                    {
+                        double[] a0 = analogChannels[0], o0 = alignedAnalog[0];
+                        double[] a1 = aCount > 1 ? analogChannels[1] : null, o1 = aCount > 1 ? alignedAnalog[1] : null;
+                        double[] a2 = aCount > 2 ? analogChannels[2] : null, o2 = aCount > 2 ? alignedAnalog[2] : null;
+                        double[] a3 = aCount > 3 ? analogChannels[3] : null, o3 = aCount > 3 ? alignedAnalog[3] : null;
+                        for (int i = 0; i < n; i++)
+                        {
+                            int aIdx; double frac;
+                            cursor.Next(true, out aIdx, out frac);
+                            if (aIdx >= aMinLen - 1) { aIdx = aMinLen - 1; frac = 0.0; }
+                            int aNext = aIdx + 1 < aMinLen ? aIdx + 1 : aIdx;
+                            o0[i] = InterpolateAnalog(a0[aIdx], a0[aNext], frac);
+                            if (a1 != null) o1[i] = InterpolateAnalog(a1[aIdx], a1[aNext], frac);
+                            if (a2 != null) o2[i] = InterpolateAnalog(a2[aIdx], a2[aNext], frac);
+                            if (a3 != null) o3[i] = InterpolateAnalog(a3[aIdx], a3[aNext], frac);
+                            alignedWords[i] = digitalWords[i];
+                        }
+                    }
+                }
+
+                int lanes = Math.Max(1, Math.Min(MaxLanes, laneCount));
+                note = "aligned MSO (" + aCount + " analog + " + lanes + " digital)";
+                return new MixedCapture(alignedAnalog, alignedWords, commonFs, lanes,
+                    TimeAlignment.Unknown("two streams resampled onto one grid: "
+                        + "a common grid is not a common trigger"));
+            }
+
+            if (hasAnalog)
+            {
+                int aCount = Math.Min(MaxAnalogChannels, analogChannels.Length);
+                int aMinLen = analogChannels[0].Length;
+                for (int c = 1; c < aCount; c++)
+                {
+                    if (analogChannels[c] == null || analogChannels[c].Length == 0) { aCount = c; break; }
+                    if (analogChannels[c].Length < aMinLen) aMinLen = analogChannels[c].Length;
+                }
+                int n = Math.Min(maxSamples, aMinLen);
+                EnsureFiniteTimeSpan(analogSampleRateHz, n);
+                var trimmedAnalog = new double[aCount][];
+                var mids = new double[aCount];
+                for (int c = 0; c < aCount; c++)
+                {
+                    trimmedAnalog[c] = reusable.RentAnalog(c, n);
+                    int offset = analogChannels[c].Length - n;
+                    if (!object.ReferenceEquals(analogChannels[c], trimmedAnalog[c]) || offset != 0)
+                        Array.Copy(analogChannels[c], offset, trimmedAnalog[c], 0, n);
+                    double lo = trimmedAnalog[c][0];
+                    double hi = trimmedAnalog[c][0];
+                    for (int i = 1; i < n; i++)
+                    {
+                        double v = trimmedAnalog[c][i];
+                        if (v < lo) lo = v;
+                        if (v > hi) hi = v;
+                    }
+                    mids[c] = ComparatorMidpoint(lo, hi);
+                }
+                var compWords = reusable.RentWords(n);
+                for (int i = 0; i < n; i++)
+                {
+                    uint w = 0u;
+                    for (int c = 0; c < aCount; c++)
+                    {
+                        if (trimmedAnalog[c][i] >= mids[c]) w |= (1u << c);
+                    }
+                    compWords[i] = w;
+                }
+                note = "analog capture (digital LA idle; auto-threshold comparator derived, not displayed as LA)";
+                return new MixedCapture(trimmedAnalog, compWords, analogSampleRateHz, aCount, false, true,
+                    TimeAlignment.SameAcquisition(analogSampleRateHz,
+                        "derived comparator: the lane words were thresholded from "
+                        + "these analog samples at the same index"));
+            }
+
+            int dn = Math.Min(maxSamples, digitalWords.Length);
+            EnsureFiniteTimeSpan(digitalSampleRateHz, dn);
+            int dOffset = digitalWords.Length - dn;
+            var dSlice = reusable.RentWords(dn);
+            if (!object.ReferenceEquals(digitalWords, dSlice) || dOffset != 0)
+                Array.Copy(digitalWords, dOffset, dSlice, 0, dn);
+            int dLanes = Math.Max(1, Math.Min(MaxLanes, laneCount));
+            int monCount = Math.Min(2, dLanes);
+            var monAnalog = new double[monCount][];
+            for (int c = 0; c < monCount; c++)
+            {
+                monAnalog[c] = reusable.RentAnalog(c, dn);
+                for (int i = 0; i < dn; i++)
+                {
+                    monAnalog[c][i] = ((dSlice[i] >> c) & 1u) != 0 ? 3.3 : 0.0;
+                }
+            }
+            note = "digital LA capture (analog scope tap idle; 3.3 V D0/D1 monitor derived, not displayed as CH)";
             return new MixedCapture(monAnalog, dSlice, digitalSampleRateHz, dLanes, true, false,
                 TimeAlignment.SameAcquisition(digitalSampleRateHz,
                     "derived monitor: the 3.3 V analog traces were synthesized "

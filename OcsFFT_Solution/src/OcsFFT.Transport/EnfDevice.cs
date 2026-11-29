@@ -6039,6 +6039,8 @@ namespace Enf.OcsFFT.Transport
             {
                 laGroups = v[0];
             }
+            bool supportsLaPull = EnfProtocol.TryFindTlv(tlvs, EnfProtocol.TagLaPullCaps, out v)
+                && v.Length >= 1 && (v[0] & 0x01) != 0;
             double measuredVrefV = 0.0;
             if (EnfProtocol.TryFindTlv(tlvs, EnfProtocol.TagVrefMeasUv, out v) && v.Length >= 4)
             {
@@ -6094,6 +6096,7 @@ namespace Enf.OcsFFT.Transport
                 LaChannelCount = laChannelCount,
                 LaPinNames = laPins,
                 LaSupportedGroups = laGroups,
+                SupportsLaPullConfig = supportsLaPull,
                 MeasuredVrefVolts = measuredVrefV,
                 LinkBudgetBytesPerSecond = linkBudgetBps
             };

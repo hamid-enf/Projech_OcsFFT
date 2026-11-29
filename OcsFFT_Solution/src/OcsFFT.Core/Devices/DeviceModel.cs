@@ -190,6 +190,9 @@ namespace Enf.OcsFFT.Core.Devices
         /// <summary>R183: bitmask of hardware digital capture groups supported by
         /// the connected board (tag 0x47: 0x01 = Port H only on STM32H743).</summary>
         public int LaSupportedGroups = 0x01;
+        /// <summary>True when firmware GET_INFO TLV 0x63 advertises hardware
+        /// per-lane GPIO PUPDR pull-up/pull-down support.</summary>
+        public bool SupportsLaPullConfig;
         /// <summary>R184: factory-trimmed silicon VREFINT (0x1FF1E860 / ADC3_INP19)
         /// measured VDDA rail in Volts advertised by GET_INFO tag 0x48 (0 = not reported).</summary>
         public double MeasuredVrefVolts;

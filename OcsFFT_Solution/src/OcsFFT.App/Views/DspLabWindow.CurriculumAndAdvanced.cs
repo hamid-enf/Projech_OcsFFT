@@ -55,12 +55,8 @@ namespace Enf.OcsFFT.App.Views
                 if (hdr == null || !hdr.Running || hdr.Channels == 0
                     || hdr.SampleRateHz <= 0.0 || ScopeTapHub.Channels.Length == 0)
                     return null;
-                var buf = new double[1024];
-                long end;
-                int n = ScopeTapHub.Channels[0].SnapshotLatestForMeasurement(buf, hdr, out end);
-                if (n <= 0 || end <= 0 || !ReferenceEquals(hdr, ScopeTapHub.Current)) return null;
-                var copy = new double[n];
-                Array.Copy(buf, copy, n);
+                double[] copy;
+                if (!TrySnapshotDspScopeChannel(hdr, 0, 1024, out copy)) return null;
                 OnlineLabGatewayEngine.LiveHardwareTapSource = string.Format(CultureInfo.InvariantCulture,
                     "ScopeTapHub CH1 ({0:F0} Hz)", hdr.SampleRateHz);
                 return copy;

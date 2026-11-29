@@ -6,6 +6,7 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using Enf.OcsFFT.Core.Channels;
 using Enf.OcsFFT.Charting.Native;
 
@@ -42,6 +43,7 @@ namespace Enf.OcsFFT.Charting.Views
         private readonly Pen[] _pens = new Pen[TotalSlotCount];
         private readonly Pen[] _midPens = new Pen[TotalSlotCount];
         private readonly Brush[] _brushes = new Brush[TotalSlotCount];
+        private readonly int[] _slotBgra = new int[TotalSlotCount];
         private readonly double[][] _analog = new double[AnalogCount][];
         private readonly double[][] _math = new double[MathCount][];
         private readonly double[] _mid = new double[TotalSlotCount];
@@ -53,9 +55,20 @@ namespace Enf.OcsFFT.Charting.Views
         private bool _overview, _xCursors, _yCursors, _referenceVoltage = true;
         private double _cx1, _cx2, _cy1 = 2.2, _cy2 = .5, _referenceY = 2.2, _referenceScale = 1.0;
         private string _referenceLabel = "CH1";
-        private DrawingGroup _scene;
+        private DrawingGroup _gridGroup;
         private double _sceneWidth, _sceneHeight;
-        private bool _sceneDirty = true;
+        private bool _gridDirty = true;
+        private bool _traceDirty = true;
+        private int _updateDepth;
+        private bool _pendingInvalidate;
+        private WriteableBitmap _traceBitmap;
+        private int[] _tracePixels;
+        private int _traceBmpW, _traceBmpH;
+        private bool _hasDensityBanner;
+        private FormattedText _cachedDivText;
+        private FormattedText _cachedOverviewText;
+        private FormattedText _cachedDensityBannerText;
+        private double _cachedTextDpi = double.NaN;
         private int _drag; // 1/2: X cursors, 3/4: Y cursors, 5: pan, 6: zoom
         private Point _dragStart;
         private double _oldX0, _oldX1, _oldY0, _oldY1, _anchorX, _anchorY;
@@ -67,10 +80,12 @@ namespace Enf.OcsFFT.Charting.Views
         {
             ClipToBounds = true;
             Focusable = true;
+            RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.NearestNeighbor);
             for (int i = 0; i < TotalSlotCount; i++)
             {
                 _slots[i] = new Slot();
                 Color c = Palette[i];
+                _slotBgra[i] = unchecked((int)((0xFFu << 24) | ((uint)c.R << 16) | ((uint)c.G << 8) | c.B));
                 var b = new SolidColorBrush(c); b.Freeze(); _brushes[i] = b;
                 var p = new Pen(b, i < AnalogCount ? 1.6 : 1.35); p.Freeze(); _pens[i] = p;
                 var mid = new Pen(b, 1.0) { DashStyle = DashStyles.Dash }; mid.Freeze(); _midPens[i] = mid;
@@ -100,7 +115,31 @@ namespace Enf.OcsFFT.Charting.Views
         }
 
         private static bool Finite(double v) { return !double.IsNaN(v) && !double.IsInfinity(v); }
-        private void Dirty() { _sceneDirty = true; InvalidateVisual(); }
+        public void BeginUpdate() { _updateDepth++; }
+        public void EndUpdate()
+        {
+            if (_updateDepth <= 0) { _updateDepth = 0; return; }
+            _updateDepth--;
+            if (_updateDepth == 0 && _pendingInvalidate)
+            {
+                _pendingInvalidate = false;
+                InvalidateVisual();
+            }
+        }
+        private void RequestInvalidate()
+        {
+            if (_updateDepth > 0) _pendingInvalidate = true;
+            else InvalidateVisual();
+        }
+        private void Dirty() { _gridDirty = true; _traceDirty = true; RequestInvalidate(); }
+        private void DirtyTracesOnly() { _traceDirty = true; RequestInvalidate(); }
+        private static int PackBgra(byte a, byte r, byte g, byte b)
+        {
+            return unchecked((int)(((uint)a << 24) | ((uint)r << 16) | ((uint)g << 8) | b));
+        }
+        private static readonly int AmberBgra = PackBgra(255, 255, 193, 88);
+        private static readonly int SeamBgra = PackBgra(255, 255, 177, 60);
+        private static readonly int DensityBgra = PackBgra(95, 255, 164, 80);
         private static Brush BrushOf(Color c) { var b = new SolidColorBrush(c); b.Freeze(); return b; }
         private static Pen PenOf(Color c, double width) { var p = new Pen(BrushOf(c), width); p.Freeze(); return p; }
         private static readonly Brush Background = BrushOf(Color.FromRgb(22,24,30));
@@ -129,15 +168,27 @@ namespace Enf.OcsFFT.Charting.Views
         public void ConfigureSlot(int slot, bool visible, double voltsPerDiv, double yPosDiv, double xOffsetSec, string label)
         {
             if (slot < 0 || slot >= TotalSlotCount) return;
-            Slot s = _slots[slot]; s.Visible = visible;
-            s.VoltsPerDiv = Finite(voltsPerDiv) && voltsPerDiv > 1e-6 ? voltsPerDiv : 1;
-            s.Y = Finite(yPosDiv) ? yPosDiv : 0;
-            s.Shift = Finite(xOffsetSec) ? xOffsetSec : 0;
-            if (!string.IsNullOrEmpty(label)) s.Label = label;
+            Slot s = _slots[slot];
+            double nextVpd = Finite(voltsPerDiv) && voltsPerDiv > 1e-6 ? voltsPerDiv : 1;
+            double nextY = Finite(yPosDiv) ? yPosDiv : 0;
+            double nextShift = Finite(xOffsetSec) ? xOffsetSec : 0;
+            string nextLabel = !string.IsNullOrEmpty(label) ? label : s.Label;
+            if (s.Visible == visible && s.VoltsPerDiv == nextVpd && s.Y == nextY
+                && s.Shift == nextShift && string.Equals(s.Label, nextLabel, StringComparison.Ordinal))
+            {
+                return;
+            }
+            s.Visible = visible;
+            s.VoltsPerDiv = nextVpd;
+            s.Y = nextY;
+            s.Shift = nextShift;
+            if (!string.Equals(s.Label, nextLabel, StringComparison.Ordinal))
+                _slotLabelTexts[slot] = null;
+            s.Label = nextLabel;
             Dirty();
         }
         public void SetSlotMidlineVisible(int slot, bool visible)
-        { if (slot >= 0 && slot < TotalSlotCount) { _slots[slot].Midline = visible; Dirty(); } }
+        { if (slot >= 0 && slot < TotalSlotCount && _slots[slot].Midline != visible) { _slots[slot].Midline = visible; DirtyTracesOnly(); } }
         public bool IsSlotMidlineVisible(int slot) { return slot >= 0 && slot < TotalSlotCount && _slots[slot].Midline; }
         public bool IsSlotVisible(int slot) { return slot >= 0 && slot < TotalSlotCount && _slots[slot].Visible; }
         public double GetSlotVoltsPerDiv(int slot) { return slot >= 0 && slot < TotalSlotCount ? _slots[slot].VoltsPerDiv : 1; }
@@ -187,14 +238,15 @@ namespace Enf.OcsFFT.Charting.Views
             _analogSkew = Finite(analogSkewSec) ? analogSkewSec : 0;
             for (int i = 0; i < AnalogCount; i++)
             { _analog[i] = channels != null && i < channels.Length ? channels[i] : null; Bounds(_analog[i], i); }
-            RecomputeSpan(); Dirty();
+            RecomputeSpan();
+            DirtyTracesOnly();
         }
         public void SetDigitalData(uint[] words, double sampleRateHz, int segmentLength, int segmentOffset)
         {
             _digital = words; _digitalHz = Finite(sampleRateHz) && sampleRateHz > 0 ? sampleRateHz : 0;
             _segmentLen = segmentLength > 1 ? segmentLength : 0;
             _segmentOff = _segmentLen > 0 ? ((segmentOffset % _segmentLen) + _segmentLen) % _segmentLen : 0;
-            RecomputeSpan(); Dirty();
+            RecomputeSpan(); DirtyTracesOnly();
         }
         public void SetMathSlotData(int mathIndex, double[] samples, double sampleRateHz, string label)
         {
@@ -225,7 +277,7 @@ namespace Enf.OcsFFT.Charting.Views
                 span = Math.Max(span, (_math[i].Length - 1) / _mathHz + _slots[FirstMathSlot + i].Shift);
             if (span > 0) _span = span;
         }
-        public void RenderCapture(bool fitFullSpan) { RecomputeSpan(); if (fitFullSpan) ZoomExtents(); else Dirty(); }
+        public void RenderCapture(bool fitFullSpan) { RecomputeSpan(); if (fitFullSpan) ZoomExtents(); else DirtyTracesOnly(); }
         public void AutoScaleVisibleAnalogWithHeadroom()
         {
             for (int i = 0; i < TotalSlotCount; i++)
@@ -282,18 +334,73 @@ namespace Enf.OcsFFT.Charting.Views
         { return _segmentLen > 1 && _digital != null && _digital.Length > _segmentLen
             && ((long)index + _segmentOff) % _segmentLen == 0; }
 
+        private readonly FormattedText[] _slotLabelTexts = new FormattedText[TotalSlotCount];
+
         protected override void OnRender(DrawingContext dc)
         {
             double w = ActualWidth, h = ActualHeight;
             dc.DrawRectangle(Background, null, new Rect(0, 0, w, h));
             if (w < 120 || h < 100) return;
-            if (_scene == null || _sceneDirty || _sceneWidth != w || _sceneHeight != h)
+
+            double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+            if (Math.Abs(_cachedTextDpi - dpi) > 1e-6)
             {
-                var scene = new DrawingGroup();
-                using (DrawingContext layer = scene.Open()) DrawScene(layer);
-                scene.Freeze(); _scene = scene; _sceneDirty = false; _sceneWidth = w; _sceneHeight = h;
+                _cachedTextDpi = dpi;
+                _cachedDivText = new FormattedText("Div", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Mono, 10, Dim, dpi);
+                _cachedOverviewText = new FormattedText("record overview \u00b7 click to navigate", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Mono, 10, Dim, dpi);
+                _cachedDensityBannerText = new FormattedText("orange: transition density, not exact edges  \u00b7  amber: seam bin", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Mono, 10, Amber, dpi);
+                for (int i = 0; i < TotalSlotCount; i++) _slotLabelTexts[i] = null;
+                _gridDirty = true;
             }
-            dc.DrawDrawing(_scene);
+
+            if (_gridGroup == null || _gridDirty || _sceneWidth != w || _sceneHeight != h)
+            {
+                var grid = new DrawingGroup();
+                using (DrawingContext layer = grid.Open()) DrawGridAndAxes(layer, dpi);
+                grid.Freeze();
+                _gridGroup = grid;
+                _gridDirty = false;
+                _sceneWidth = w;
+                _sceneHeight = h;
+            }
+            dc.DrawDrawing(_gridGroup);
+
+            double plotW = WidthPlot, plotH = HeightPlot;
+            int bw = Math.Max(1, Math.Min(1800, (int)Math.Round(plotW)));
+            int bh = Math.Max(1, Math.Min(1000, (int)Math.Round(plotH)));
+            if (_traceBitmap == null || _traceDirty || _traceBmpW != bw || _traceBmpH != bh)
+            {
+                RebuildTraceBitmap(bw, bh, dpi);
+                _traceDirty = false;
+            }
+            if (_traceBitmap != null && plotW > 0 && plotH > 0)
+            {
+                dc.DrawImage(_traceBitmap, new Rect(Left, Top, plotW, plotH));
+            }
+            if (_hasDensityBanner && _cachedDensityBannerText != null)
+            {
+                dc.DrawText(_cachedDensityBannerText, new Point(Left + 6, Top + 2));
+            }
+
+            // Left-rail dynamic slot badges (at live signal midpoint). Text is cached per label/DPI.
+            for (int i = 0; i < TotalSlotCount; i++)
+            {
+                if (!_slots[i].Visible) continue;
+                double y, off, volts;
+                TryGetSlotMidlineDiv(i, out y, out off, out volts);
+                if (y >= _y0 && y <= _y1)
+                {
+                    FormattedText ft = _slotLabelTexts[i];
+                    if (ft == null)
+                    {
+                        ft = new FormattedText(_slots[i].Label ?? "", CultureInfo.InvariantCulture,
+                            FlowDirection.LeftToRight, Mono, 10, _brushes[i], dpi);
+                        _slotLabelTexts[i] = ft;
+                    }
+                    dc.DrawText(ft, new Point(3, Py(y) - 6));
+                }
+            }
+
             if (_xCursors)
             {
                 DrawCursor(dc, _cx1, "X1", true); DrawCursor(dc, _cx2, "X2", true);
@@ -305,39 +412,23 @@ namespace Enf.OcsFFT.Charting.Views
             if (_xCursors || _yCursors)
             {
                 string caption = _referenceLabel;
-                if (_xCursors) caption += "  Δt " + Math.Abs(_cx2 - _cx1).ToString("G4", CultureInfo.InvariantCulture) + " s";
-                if (_yCursors) caption += "  Δ" + (_referenceVoltage ? "V " : "Y ")
+                if (_xCursors) caption += "  \u0394t " + Math.Abs(_cx2 - _cx1).ToString("G4", CultureInfo.InvariantCulture) + " s";
+                if (_yCursors) caption += "  \u0394" + (_referenceVoltage ? "V " : "Y ")
                     + (Math.Abs(_cy2 - _cy1) * _referenceScale).ToString("G4", CultureInfo.InvariantCulture);
                 Label(dc, caption, Left + 6, Top + 4, Text);
             }
         }
-        private void DrawScene(DrawingContext dc)
+
+        private void DrawGridAndAxes(DrawingContext dc, double dpi)
         {
-            // A scene is cached until the data, viewport or size changes.
-            // Coarse digital projection is shared by lanes with the same
-            // time skew; a different skew gets its own honest interval.
-            _density = null;
             double w = ActualWidth, b = Bottom;
             dc.DrawRectangle(Rail, null, new Rect(0, 0, Left - 2, ActualHeight));
-            dc.PushClip(new RectangleGeometry(new Rect(Left, Top, WidthPlot, HeightPlot)));
+            double plotW = WidthPlot, plotH = HeightPlot;
             for (int i = 0; i <= 10; i++)
-            { double px = Left + i * WidthPlot / 10; dc.DrawLine(GridPen, new Point(px, Top), new Point(px, b)); }
+            { double px = Left + i * plotW / 10; dc.DrawLine(GridPen, new Point(px, Top), new Point(px, b)); }
             for (int i = 0; i <= 8; i++)
-            { double py = Top + i * HeightPlot / 8; dc.DrawLine(GridPen, new Point(Left, py), new Point(w - Right, py)); }
-            for (int i = 0; i < TotalSlotCount; i++)
-            {
-                Slot s = _slots[i]; if (!s.Visible) continue;
-                if (s.Midline)
-                {
-                    double y, off, volts;
-                    if (TryGetSlotMidlineDiv(i, out y, out off, out volts))
-                        dc.DrawLine(_midPens[i], new Point(Left, Py(y)), new Point(w - Right, Py(y)));
-                }
-                if (i < AnalogCount) DrawAnalog(dc, _analog[i], _analogHz, _analogSkew + s.Shift, s, i);
-                else if (i < FirstMathSlot) DrawDigital(dc, i - FirstDigitalSlot, s, i);
-                else DrawAnalog(dc, _math[i - FirstMathSlot], _mathHz, s.Shift, s, i);
-            }
-            dc.Pop();
+            { double py = Top + i * plotH / 8; dc.DrawLine(GridPen, new Point(Left, py), new Point(w - Right, py)); }
+
             for (int tick = 0; tick <= 8; tick++)
             {
                 double y = _y1 - tick * (_y1 - _y0) / 8;
@@ -347,22 +438,14 @@ namespace Enf.OcsFFT.Charting.Views
             {
                 double time = _x0 + tick * (_x1 - _x0) / 10;
                 Label(dc, time.ToString("G3", CultureInfo.InvariantCulture),
-                    Left + tick * WidthPlot / 10 - 12, b + 4, Dim);
-            }
-            if (_density != null)
-                Label(dc, "orange: transition density, not exact edges  ·  amber: seam bin", Left + 6, Top + 2, Amber);
-            for (int i = 0; i < TotalSlotCount; i++) if (_slots[i].Visible)
-            {
-                double y, off, volts;
-                TryGetSlotMidlineDiv(i, out y, out off, out volts);
-                if (y >= _y0 && y <= _y1) Label(dc, _slots[i].Label, 3, Py(y) - 6, _brushes[i]);
+                    Left + tick * plotW / 10 - 12, b + 4, Dim);
             }
             Label(dc, _x0.ToString("G4", CultureInfo.InvariantCulture) + " s", Left, b + 4, Dim);
             Label(dc, _x1.ToString("G4", CultureInfo.InvariantCulture) + " s", Math.Max(Left, w - 107), b + 4, Dim);
-            Label(dc, "Div", 4, 3, Dim);
+            if (_cachedDivText != null) dc.DrawText(_cachedDivText, new Point(4, 3));
             if (_overview)
             {
-                double top = ActualHeight - 43, width = WidthPlot;
+                double top = ActualHeight - 43, width = plotW;
                 dc.DrawRectangle(Rail, GridPen, new Rect(Left, top, width, 26));
                 if (_span > 0)
                 {
@@ -370,35 +453,180 @@ namespace Enf.OcsFFT.Charting.Views
                     double r = Left + Math.Max(0, Math.Min(1, _x1 / _span)) * width;
                     dc.DrawRectangle(Density, SeamPen, new Rect(l, top + 2, Math.Max(1, r - l), 22));
                 }
-                Label(dc, "record overview · click to navigate", Left, ActualHeight - 16, Dim);
+                if (_cachedOverviewText != null) dc.DrawText(_cachedOverviewText, new Point(Left, ActualHeight - 16));
             }
         }
+
+        private void RebuildTraceBitmap(int bw, int bh, double dpi)
+        {
+            if (_traceBitmap == null || _traceBmpW != bw || _traceBmpH != bh)
+            {
+                _traceBmpW = bw;
+                _traceBmpH = bh;
+                _tracePixels = new int[bw * bh];
+                _traceBitmap = new WriteableBitmap(bw, bh, 96.0, 96.0, PixelFormats.Bgra32, null);
+            }
+            Array.Clear(_tracePixels, 0, _tracePixels.Length);
+            _density = null;
+            _hasDensityBanner = false;
+
+            if (_x1 > _x0 && _y1 > _y0)
+            {
+                for (int i = 0; i < TotalSlotCount; i++)
+                {
+                    Slot s = _slots[i];
+                    if (!s.Visible) continue;
+                    int bgra = _slotBgra[i];
+                    if (s.Midline)
+                    {
+                        double yMid, off, volts;
+                        if (TryGetSlotMidlineDiv(i, out yMid, out off, out volts))
+                        {
+                            double by = (_y1 - yMid) / (_y1 - _y0) * (bh - 1.0);
+                            int iy = (int)Math.Round(by);
+                            if (iy >= 0 && iy < bh)
+                            {
+                                int row = iy * bw;
+                                for (int x = 0; x < bw; x++)
+                                    if (((x >> 2) & 1) == 0) _tracePixels[row + x] = bgra;
+                            }
+                        }
+                    }
+                    if (i < AnalogCount) RasterizeAnalog(_tracePixels, bw, bh, _analog[i], _analogHz, _analogSkew + s.Shift, s, bgra);
+                    else if (i < FirstMathSlot) RasterizeDigital(_tracePixels, bw, bh, i - FirstDigitalSlot, s, bgra);
+                    else RasterizeAnalog(_tracePixels, bw, bh, _math[i - FirstMathSlot], _mathHz, s.Shift, s, bgra);
+                }
+            }
+
+            _traceBitmap.WritePixels(new Int32Rect(0, 0, bw, bh), _tracePixels, bw * 4, 0);
+        }
+
         private static int ClampIndex(double v, int len)
         { if (v <= 0) return 0; if (v >= len - 1) return len - 1; return (int)v; }
-        private void DrawAnalog(DrawingContext dc, double[] data, double hz, double t0, Slot s, int slot)
+
+        private double BmpX(double x, int bw) { return (x - _x0) / (_x1 - _x0) * (bw - 1.0); }
+        private double BmpY(double y, int bh) { return (_y1 - y) / (_y1 - _y0) * (bh - 1.0); }
+
+        private static void StampPixel(int[] buf, int w, int h, int x, int y, int bgra, int thickness)
+        {
+            if (x >= 0 && x < w && y >= 0 && y < h) buf[y * w + x] = bgra;
+            if (thickness > 1)
+            {
+                if (y + 1 >= 0 && y + 1 < h && x >= 0 && x < w) buf[(y + 1) * w + x] = bgra;
+                if (x + 1 >= 0 && x + 1 < w && y >= 0 && y < h) buf[y * w + x + 1] = bgra;
+            }
+        }
+
+        private static void DrawBmpSegment(int[] buf, int w, int h, double x0, double y0, double x1, double y1, int bgra, int thickness)
+        {
+            if ((x0 < -2 && x1 < -2) || (x0 > w + 1 && x1 > w + 1)
+                || (y0 < -2 && y1 < -2) || (y0 > h + 1 && y1 > h + 1)) return;
+            double dx = x1 - x0, dy = y1 - y0;
+            double steps = Math.Max(Math.Abs(dx), Math.Abs(dy));
+            if (steps < 0.75)
+            {
+                StampPixel(buf, w, h, (int)Math.Round(x1), (int)Math.Round(y1), bgra, thickness);
+                return;
+            }
+            int n = (int)Math.Ceiling(steps);
+            if (n > 4096) n = 4096;
+            double ix = dx / n, iy = dy / n;
+            double cx = x0, cy = y0;
+            for (int s = 0; s <= n; s++)
+            {
+                StampPixel(buf, w, h, (int)Math.Round(cx), (int)Math.Round(cy), bgra, thickness);
+                cx += ix;
+                cy += iy;
+            }
+        }
+
+        private static void DrawBmpVertical(int[] buf, int w, int h, double x, double yA, double yB, int bgra, int thickness)
+        {
+            int ix = (int)Math.Round(x);
+            if (ix < -1 || ix > w) return;
+            int ya = (int)Math.Round(Math.Min(yA, yB));
+            int yb = (int)Math.Round(Math.Max(yA, yB));
+            if (yb < 0 || ya >= h) return;
+            if (ya < 0) ya = 0;
+            if (yb >= h) yb = h - 1;
+            int xStart = ix < 0 ? 0 : ix;
+            int xEnd = (thickness > 1 && ix + 1 < w) ? ix + 1 : xStart;
+            if (xStart >= w) return;
+            for (int y = ya; y <= yb; y++)
+            {
+                int row = y * w;
+                for (int px = xStart; px <= xEnd; px++) buf[row + px] = bgra;
+            }
+        }
+
+        private static void DrawBmpHorizontal(int[] buf, int w, int h, double xA, double xB, double y, int bgra, int thickness)
+        {
+            int iy = (int)Math.Round(y);
+            if (iy < -1 || iy > h) return;
+            int xa = (int)Math.Round(Math.Min(xA, xB));
+            int xb = (int)Math.Round(Math.Max(xA, xB));
+            if (xb < 0 || xa >= w) return;
+            if (xa < 0) xa = 0;
+            if (xb >= w) xb = w - 1;
+            int yStart = iy < 0 ? 0 : iy;
+            int yEnd = (thickness > 1 && iy + 1 < h) ? iy + 1 : yStart;
+            if (yStart >= h) return;
+            for (int py = yStart; py <= yEnd; py++)
+            {
+                int row = py * w;
+                for (int px = xa; px <= xb; px++) buf[row + px] = bgra;
+            }
+        }
+
+        private static void FillBmpRect(int[] buf, int w, int h, double xA, double xB, double yA, double yB, int bgra)
+        {
+            int xa = (int)Math.Floor(Math.Min(xA, xB));
+            int xb = (int)Math.Ceiling(Math.Max(xA, xB));
+            int ya = (int)Math.Floor(Math.Min(yA, yB));
+            int yb = (int)Math.Ceiling(Math.Max(yA, yB));
+            if (xb <= xa) xb = xa + 1;
+            if (yb <= ya) yb = ya + 1;
+            if (xb < 0 || xa >= w || yb < 0 || ya >= h) return;
+            if (xa < 0) xa = 0;
+            if (xb > w) xb = w;
+            if (ya < 0) ya = 0;
+            if (yb > h) yb = h;
+            for (int y = ya; y < yb; y++)
+            {
+                int row = y * w;
+                for (int x = xa; x < xb; x++) buf[row + x] = bgra;
+            }
+        }
+
+        private void RasterizeAnalog(int[] buf, int bw, int bh, double[] data, double hz, double t0, Slot s, int bgra)
         {
             if (data == null || data.Length < 2 || hz <= 0) return;
             int first = ClampIndex(Math.Floor((_x0 - t0) * hz) - 1, data.Length);
             int after = ClampIndex(Math.Ceiling((_x1 - t0) * hz) + 1, data.Length) + 1;
             if (after - first < 2) return;
             int count = after - first;
+            int thickness = 2;
             if (count <= 8192)
             {
-                int prev = first;
-                for (int i = first + 1; i < after; i++)
+                bool open = false;
+                double prevX = 0, prevY = 0;
+                for (int i = first; i < after; i++)
                 {
-                    if (Finite(data[prev]) && Finite(data[i]))
-                        dc.DrawLine(_pens[slot], new Point(Px(t0 + prev / hz), Py(s.Y + data[prev] / s.VoltsPerDiv)),
-                            new Point(Px(t0 + i / hz), Py(s.Y + data[i] / s.VoltsPerDiv)));
-                    prev = i;
+                    double v = data[i];
+                    if (!Finite(v)) { open = false; continue; }
+                    double px = BmpX(t0 + i / hz, bw);
+                    double py = BmpY(s.Y + v / s.VoltsPerDiv, bh);
+                    if (open) DrawBmpSegment(buf, bw, bh, prevX, prevY, px, py, bgra, thickness);
+                    else StampPixel(buf, bw, bh, (int)Math.Round(px), (int)Math.Round(py), bgra, thickness);
+                    prevX = px; prevY = py; open = true;
                 }
                 return;
             }
-            // Full min/max of every source sample in each visible pixel.
-            // NaN/unknown content refuses a bucket rather than bridging it.
-            int bins = Math.Min(2048, Math.Max(1, (int)WidthPlot));
+            int bins = Math.Min(bw * 2, 2048);
+            if (bins < 1) bins = 1;
             bool lastValid = false;
             int lastAfter = first;
+            double lastEndX = 0, lastEndY = 0;
             for (int k = 0; k < bins; k++)
             {
                 int lo = first + (int)((long)k * count / bins);
@@ -406,23 +634,32 @@ namespace Enf.OcsFFT.Charting.Views
                 double min = double.PositiveInfinity, max = double.NegativeInfinity;
                 bool gap = false;
                 for (int i = lo; i < hi; i++)
-                { double v = data[i]; if (!Finite(v)) { gap = true; break; }
-                  if (v < min) min = v; if (v > max) max = v; }
+                {
+                    double v = data[i];
+                    if (!Finite(v)) { gap = true; break; }
+                    if (v < min) min = v;
+                    if (v > max) max = v;
+                }
                 if (gap || min == double.PositiveInfinity) { lastValid = false; continue; }
+                double xLo = BmpX(t0 + lo / hz, bw);
+                double yFirst = BmpY(s.Y + data[lo] / s.VoltsPerDiv, bh);
                 if (lastValid && lastAfter == lo)
-                    dc.DrawLine(_pens[slot], new Point(Px(t0 + (lo - 1) / hz), Py(s.Y + data[lo - 1] / s.VoltsPerDiv)),
-                        new Point(Px(t0 + lo / hz), Py(s.Y + data[lo] / s.VoltsPerDiv)));
-                double x = Px(t0 + (lo + hi - 1) * .5 / hz);
+                    DrawBmpSegment(buf, bw, bh, lastEndX, lastEndY, xLo, yFirst, bgra, thickness);
+                double xMid = BmpX(t0 + (lo + hi - 1) * .5 / hz, bw);
+                double pyMin = BmpY(s.Y + min / s.VoltsPerDiv, bh);
+                double pyMax = BmpY(s.Y + max / s.VoltsPerDiv, bh);
                 if (min == max)
-                    dc.DrawLine(_pens[slot], new Point(Px(t0 + lo / hz), Py(s.Y + min / s.VoltsPerDiv)),
-                        new Point(Px(t0 + (hi - 1) / hz), Py(s.Y + min / s.VoltsPerDiv)));
+                    DrawBmpHorizontal(buf, bw, bh, xLo, BmpX(t0 + (hi - 1) / hz, bw), pyMin, bgra, thickness);
                 else
-                    dc.DrawLine(_pens[slot], new Point(x, Py(s.Y + min / s.VoltsPerDiv)),
-                        new Point(x, Py(s.Y + max / s.VoltsPerDiv)));
-                lastValid = true; lastAfter = hi;
+                    DrawBmpVertical(buf, bw, bh, xMid, pyMin, pyMax, bgra, thickness);
+                lastValid = true;
+                lastAfter = hi;
+                lastEndX = BmpX(t0 + (hi - 1) / hz, bw);
+                lastEndY = BmpY(s.Y + data[hi - 1] / s.VoltsPerDiv, bh);
             }
         }
-        private void DrawDigital(DrawingContext dc, int lane, Slot s, int slot)
+
+        private void RasterizeDigital(int[] buf, int bw, int bh, int lane, Slot s, int bgra)
         {
             if (_digital == null || _digital.Length < 2 || _digitalHz <= 0) return;
             double t0 = s.Shift;
@@ -430,28 +667,34 @@ namespace Enf.OcsFFT.Charting.Views
             int after = ClampIndex(Math.Ceiling((_x1 - t0) * _digitalHz) + 1, _digital.Length) + 1;
             if (after - first < 2) return;
             double high = s.Y + Math.Max(.18, Math.Min(3.5, 3.3 / Math.Max(.1, s.VoltsPerDiv)));
+            double pyLow = BmpY(s.Y, bh);
+            double pyHigh = BmpY(high, bh);
             uint mask = 1u << lane;
+            int thickness = 2;
             if (after - first <= 8192)
             {
                 bool was = (_digital[first] & mask) != 0;
+                double prevX = BmpX(t0 + first / _digitalHz, bw);
                 for (int i = first + 1; i < after; i++)
                 {
                     bool now = (_digital[i] & mask) != 0;
+                    double curX = BmpX(t0 + i / _digitalHz, bw);
                     if (!Seam(i))
                     {
-                        double x = Px(t0 + i / _digitalHz), p = Px(t0 + (i - 1) / _digitalHz);
-                        dc.DrawLine(_pens[slot], new Point(p, Py(was ? high : s.Y)), new Point(x, Py(was ? high : s.Y)));
-                        if (was != now) dc.DrawLine(_pens[slot], new Point(x, Py(was ? high : s.Y)), new Point(x, Py(now ? high : s.Y)));
+                        double yLevel = was ? pyHigh : pyLow;
+                        DrawBmpHorizontal(buf, bw, bh, prevX, curX, yLevel, bgra, thickness);
+                        if (was != now)
+                            DrawBmpVertical(buf, bw, bh, curX, pyLow, pyHigh, bgra, thickness);
                     }
-                    else dc.DrawLine(SeamPen, new Point(Px(t0 + i / _digitalHz), Py(s.Y)),
-                        new Point(Px(t0 + i / _digitalHz), Py(high)));
+                    else
+                    {
+                        DrawBmpVertical(buf, bw, bh, curX, pyLow, pyHigh, SeamBgra, 2);
+                    }
+                    prevX = curX;
                     was = now;
                 }
                 return;
             }
-            // Native core counts EVERY source transition + seam once for all
-            // visible lanes. An active bin is AMBIGUOUS density, not a step.
-            // Build once per distinct visible interval per cached scene.
             if (_density == null || first != _densityFirst || after != _densityAfter)
             {
                 uint maskAll = 0;
@@ -460,24 +703,23 @@ namespace Enf.OcsFFT.Charting.Views
                 if (maskAll == 0) return;
                 _density = NativeLogicDensityProjection.Build(_digital, first, after - first,
                     DigitalCount, maskAll, _segmentLen, _segmentOff, null,
-                    Math.Min(2048, Math.Max(1, (int)WidthPlot)));
+                    Math.Min(2048, Math.Max(1, bw)));
                 _densityFirst = first; _densityAfter = after;
             }
+            _hasDensityBanner = true;
             for (int b = 0; b < _density.BinCount; b++)
             {
                 NativeLogicDensityBin bin = _density.BinAt(b);
-                double x = Px(t0 + bin.First / _digitalHz);
-                double xEnd = Px(t0 + (bin.After - 1) / _digitalHz);
+                double x = BmpX(t0 + bin.First / _digitalHz, bw);
+                double xEnd = BmpX(t0 + (bin.After - 1) / _digitalHz, bw);
                 if (bin.SeamCount > 0)
-                    dc.DrawRectangle(Amber, null, new Rect(x, Math.Min(Py(high), Py(s.Y)),
-                        Math.Max(1.0, xEnd - x), Math.Abs(Py(high) - Py(s.Y))));
+                    FillBmpRect(buf, bw, bh, x, xEnd, pyHigh, pyLow, AmberBgra);
                 if (bin.EdgesForLane(lane) > 0 && bin.SeamCount == 0)
-                    dc.DrawRectangle(Density, null, new Rect(x, Math.Min(Py(high), Py(s.Y)),
-                        Math.Max(1.0, xEnd - x), Math.Abs(Py(high) - Py(s.Y))));
+                    FillBmpRect(buf, bw, bh, x, xEnd, pyHigh, pyLow, DensityBgra);
                 else if (bin.SeamCount == 0)
                 {
                     bool level = (bin.FirstLevel & mask) != 0;
-                    dc.DrawLine(_pens[slot], new Point(x, Py(level ? high : s.Y)), new Point(xEnd, Py(level ? high : s.Y)));
+                    DrawBmpHorizontal(buf, bw, bh, x, xEnd, level ? pyHigh : pyLow, bgra, thickness);
                 }
             }
         }

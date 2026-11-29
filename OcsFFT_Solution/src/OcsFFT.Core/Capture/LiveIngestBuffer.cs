@@ -359,6 +359,85 @@ namespace Enf.OcsFFT.Core.Capture
         /// <para>The three-argument overloads keep the old meaning exactly:
         /// a seam of unknown size. Nothing downstream changes until a caller
         /// has a real number to pass.</para></summary>
+        /// <summary>Zero-allocation hot-path ingest for 16-bit LA transport
+        /// slices, widening into pre-allocated u32 staging blocks.</summary>
+        public long WriteU16(ushort[] words, int count, bool isDiscontinuity,
+            long missingSamples = LogicGap.Unknown)
+        {
+            return WriteU16(words, 0, count, isDiscontinuity, missingSamples);
+        }
+
+        public long WriteU16(ushort[] words, int offset, int count, bool isDiscontinuity,
+            long missingSamples = LogicGap.Unknown)
+        {
+            if (missingSamples < LogicGap.Unknown)
+                throw new ArgumentOutOfRangeException("missingSamples",
+                    "A gap is either a non-negative sample count or LogicGap.Unknown.");
+            if (!isDiscontinuity && LogicGap.IsKnown(missingSamples) && !_nextIsSeam)
+                throw new ArgumentException(
+                    "A measured gap belongs to a seam; this write continues the previous samples.",
+                    "missingSamples");
+            if (words == null || count <= 0) return 0;
+            if (offset < 0) offset = 0;
+            if (offset >= words.Length) return 0;
+            if (count > words.Length - offset) count = words.Length - offset;
+            if (count <= 0) return 0;
+
+            if (isDiscontinuity || _nextIsSeam)
+            {
+                long holeHere = CombineGap(_pendingMissing,
+                    isDiscontinuity ? missingSamples : NoPendingGap);
+                if (_fill.Count > 0)
+                {
+                    if (!PublishFill(true, holeHere == NoPendingGap ? LogicGap.Unknown : holeHere))
+                    {
+                        _pendingMissing = holeHere;
+                        return RefuseAll(count);
+                    }
+                }
+                else
+                {
+                    _fill.IsSeam = true;
+                    _fill.MissingSamples = holeHere == NoPendingGap
+                        ? LogicGap.Unknown : holeHere;
+                }
+                _nextIsSeam = false;
+                _pendingMissing = NoPendingGap;
+            }
+
+            long refused = 0;
+            int at = 0;
+            while (at < count)
+            {
+                if (_fill.Room <= 0)
+                {
+                    if (!PublishFill(false))
+                    {
+                        refused += count - at;
+                        break;
+                    }
+                }
+                int take = Math.Min(_fill.Room, count - at);
+                uint[] dst = _fill.Words;
+                int dstOff = _fill.Count;
+                int srcOff = offset + at;
+                for (int i = 0; i < take; i++) dst[dstOff + i] = words[srcOff + i];
+                _fill.Count += take;
+                at += take;
+                Interlocked.Add(ref _totalWritten, take);
+                BumpPending(take);
+            }
+
+            if (refused > 0)
+            {
+                Interlocked.Add(ref _dropped, refused);
+                Interlocked.Increment(ref _budgetRefusals);
+                _pendingMissing = CombineGap(_pendingMissing, refused);
+                _nextIsSeam = true;
+            }
+            return refused;
+        }
+
         public long Write(uint[] words, int offset, int count, bool isDiscontinuity,
             long missingSamples)
         {

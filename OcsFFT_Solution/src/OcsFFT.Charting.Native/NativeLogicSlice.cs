@@ -33,8 +33,24 @@ namespace Enf.OcsFFT.Charting.Native
             int laneCount, uint laneMask, int segmentLength, int segmentOffset, int[] segmentStarts,
             double visibleMinSec, double visibleMaxSec, double t0Seconds)
         {
-            return Build(words, sampleRateHz, laneCount, laneMask, segmentLength, segmentOffset,
-                segmentStarts, visibleMinSec, visibleMaxSec, t0Seconds, true);
+            string refusal;
+            NativeDigitalSnapshot snapshot;
+            if (!TryBuild(words, sampleRateHz, laneCount, laneMask, segmentLength, segmentOffset,
+                segmentStarts, visibleMinSec, visibleMaxSec, t0Seconds, true, false, out snapshot, out refusal))
+                throw new ArgumentException(refusal);
+            return snapshot;
+        }
+
+        /// <summary>Non-throwing edge-preserving slice probe for live/long
+        /// chart projection so high-density frames drop straight to counted
+        /// density without raising and catching exceptions at 30 Hz.</summary>
+        public static bool TryFromVisibleWordsEdgePreserving(uint[] words, double sampleRateHz,
+            int laneCount, uint laneMask, int segmentLength, int segmentOffset, int[] segmentStarts,
+            double visibleMinSec, double visibleMaxSec, double t0Seconds, out NativeDigitalSnapshot snapshot)
+        {
+            string unused;
+            return TryBuild(words, sampleRateHz, laneCount, laneMask, segmentLength, segmentOffset,
+                segmentStarts, visibleMinSec, visibleMaxSec, t0Seconds, true, true, out snapshot, out unused);
         }
 
         /// <summary>Like the zero-origin slice, but the supplied samples
@@ -46,14 +62,21 @@ namespace Enf.OcsFFT.Charting.Native
             int laneCount, uint laneMask, int segmentLength, int segmentOffset, int[] segmentStarts,
             double visibleMinSec, double visibleMaxSec, double t0Seconds)
         {
-            return Build(words, sampleRateHz, laneCount, laneMask, segmentLength, segmentOffset,
-                segmentStarts, visibleMinSec, visibleMaxSec, t0Seconds, false);
+            string refusal;
+            NativeDigitalSnapshot snapshot;
+            if (!TryBuild(words, sampleRateHz, laneCount, laneMask, segmentLength, segmentOffset,
+                segmentStarts, visibleMinSec, visibleMaxSec, t0Seconds, false, false, out snapshot, out refusal))
+                throw new ArgumentException(refusal);
+            return snapshot;
         }
 
-        private static NativeDigitalSnapshot Build(uint[] words, double sampleRateHz,
+        private static bool TryBuild(uint[] words, double sampleRateHz,
             int laneCount, uint laneMask, int segmentLength, int segmentOffset, int[] segmentStarts,
-            double visibleMinSec, double visibleMaxSec, double t0Seconds, bool compressConstantRuns)
+            double visibleMinSec, double visibleMaxSec, double t0Seconds, bool compressConstantRuns,
+            bool suppressOverflowThrow, out NativeDigitalSnapshot snapshot, out string refusal)
         {
+            snapshot = null;
+            refusal = null;
             if (!NativeTrace.IsFinite(t0Seconds) || Math.Abs(t0Seconds) > NativeTrace.CoordinateLimit)
                 throw new ArgumentOutOfRangeException("t0Seconds");
             if (words == null || words.Length < 2)
@@ -86,9 +109,18 @@ namespace Enf.OcsFFT.Charting.Native
                 if (t0Seconds + mid / sampleRateHz <= visibleMaxSec) low = mid + 1; else high = mid;
             }
             int count = low - start;
-            if (count < 2) throw new ArgumentException("Zoom to at least two visible capture samples.");
+            if (count < 2)
+            {
+                refusal = "Zoom to at least two visible capture samples.";
+                if (suppressOverflowThrow) return false;
+                throw new ArgumentException(refusal);
+            }
             if (!compressConstantRuns && count > NativeTrace.MaxSamples)
-                throw new ArgumentException("Zoom until at most 8192 capture samples are visible; none are cropped.");
+            {
+                refusal = "Zoom until at most 8192 capture samples are visible; none are cropped.";
+                if (suppressOverflowThrow) return false;
+                throw new ArgumentException(refusal);
+            }
 
             // The only points that may be omitted are interior samples of
             // constant runs with no capture break. Keep the sample BEFORE a
@@ -116,13 +148,21 @@ namespace Enf.OcsFFT.Charting.Native
                     if (indices[indices.Count - 1] != source - 1) indices.Add(source - 1);
                     indices.Add(source);
                     if (indices.Count > NativeTrace.MaxSamples)
-                        throw new ArgumentException("Visible edges and capture seams exceed 8192 trace points; zoom in rather than hiding them.");
+                    {
+                        refusal = "Visible edges and capture seams exceed 8192 trace points; zoom in rather than hiding them.";
+                        if (suppressOverflowThrow) return false;
+                        throw new ArgumentException(refusal);
+                    }
                 }
             }
             int last = start + count - 1;
             if (indices[indices.Count - 1] != last) indices.Add(last);
             if (indices.Count > NativeTrace.MaxSamples)
-                throw new ArgumentException("Visible edges and capture seams exceed 8192 trace points; zoom in rather than hiding them.");
+            {
+                refusal = "Visible edges and capture seams exceed 8192 trace points; zoom in rather than hiding them.";
+                if (suppressOverflowThrow) return false;
+                throw new ArgumentException(refusal);
+            }
 
             var times = new double[indices.Count];
             var breaks = new bool[indices.Count];
@@ -148,8 +188,9 @@ namespace Enf.OcsFFT.Charting.Native
                 series.Add(new NativeChartSeries("D" + lane.ToString(CultureInfo.InvariantCulture),
                     new NativeTrace(times, values, breaks, NativeTraceMode.DigitalStep)));
             }
-            return new NativeDigitalSnapshot(new NativeChartDocument(NativeChartLayout.DigitalLanes,
+            snapshot = new NativeDigitalSnapshot(new NativeChartDocument(NativeChartLayout.DigitalLanes,
                 series.ToArray(), -0.2, 1.2), sampleRateHz, start, count, recordBreaks);
+            return true;
         }
     }
 }

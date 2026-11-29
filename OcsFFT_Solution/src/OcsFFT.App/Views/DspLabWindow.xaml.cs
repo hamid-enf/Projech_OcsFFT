@@ -60,8 +60,6 @@ namespace Enf.OcsFFT.App.Views
         private CircuitMeasuredComparison _lastMeasuredCmp;
         private ComponentFitResult _lastComponentFit;
         private bool _hilDacBusy;
-        private double[] _hilScopeBuf = new double[8192];
-        private double[] _hilVinBuf = new double[8192];
         private double[] _hilLastVinSlice;
         private double[] _hilLastVoutSlice;
         private double _hilLastSampleRateHz;
@@ -112,6 +110,7 @@ namespace Enf.OcsFFT.App.Views
 
         // ---- Lazy per-tab / per-subtab initialization + Collapsible docks ----
         private readonly bool[] _tabInitialized = new bool[11];
+        private readonly bool[] _tabChartsInitialized = new bool[11];
         private readonly bool[] _fpgaSubInitialized = new bool[5];
         private readonly bool[] _audSubInitialized = new bool[7];
         private readonly bool[] _ieeeSubInitialized = new bool[5];
@@ -120,7 +119,8 @@ namespace Enf.OcsFFT.App.Views
         private bool _schematicDockExpanded = true;
 
         // ---- Scope subscription & HIL DAC command generation ----
-        private readonly ScopeTapHub.Tap _scopeTap;
+        // Lazy subscription: do NOT keep a live ScopeTapHub consumer active while DSP Lab sits idle.
+        private ScopeTapHub.Tap _scopeTap;
         private int _hilDacCmdGen;
         private int _hilActiveDacMask; // successful uploads, independent of current selection
 
@@ -132,12 +132,10 @@ namespace Enf.OcsFFT.App.Views
         {
             _profile = profile ?? PerformanceProfile.For(PerformanceTier.Balanced, HardwareCapabilities.Detect());
             InitializeComponent();
-            if (DspModCtrlTopHost != null) DspModCtrlTopHost.HostContent = ModCtrlTopChart;
 
-            InitializeCharts();
-            InitializeCompleteLabCharts();
-            InitializeDspAdvLabCharts();
-            _scopeTap = ScopeTapHub.Subscribe();
+            // Initialize only Tab 1 (Passive Analog) charts at startup;
+            // Tabs 2..11 (including Audio, IEEE, and Advanced DSP charts) initialize on first visit.
+            EnsureTabChartsInitialized(0);
 
             // Route mouse-wheel smoothly across read-only metric TextBoxes so
             // left-hand control ScrollViewers never lock up while scrolling.
@@ -162,7 +160,15 @@ namespace Enf.OcsFFT.App.Views
                 StopAudioLabResources();
                 StopCurriculumTimers();
                 _hwTimer.Stop();
-                if (_scopeTap != null) _scopeTap.Dispose();
+                if (_scopeTap != null)
+                {
+                    _scopeTap.Dispose();
+                    _scopeTap = null;
+                }
+                if (_tabChartsInitialized[10])
+                {
+                    OnlineLabGatewayEngine.LiveHardwareTapProvider = null;
+                }
                 DspLabBridge.StimulusPublished -= OnBridgeStimulusPublished;
             };
 
@@ -175,10 +181,124 @@ namespace Enf.OcsFFT.App.Views
             AnnounceSim("Tab 1 (Passive Analog) ready");
         }
 
+        private void EnsureScopeTapSubscribed()
+        {
+            if (_scopeTap == null) _scopeTap = ScopeTapHub.Subscribe();
+        }
+
+        private void ReleaseScopeTapSubscriptionIfUnused()
+        {
+            if (HilLiveScopeCheck != null && HilLiveScopeCheck.IsChecked == true) return;
+            if (_sweptSineBusy || _ctrlHilRunning) return;
+            if (_scopeTap != null)
+            {
+                _scopeTap.Dispose();
+                _scopeTap = null;
+            }
+        }
+
+        private bool TrySnapshotDspScopeChannel(ScopeTapRunHeader hdr, int chIndex, int maxSamples, out double[] samples)
+        {
+            samples = null;
+            if (hdr == null || hdr.RunId <= 0 || !(hdr.SampleRateHz > 0.0)
+                || chIndex < 0 || chIndex >= ScopeTapHub.Channels.Length)
+                return false;
+
+            if (ScopeTapHub.IsPlanarFftActiveFor(hdr))
+            {
+                double[][] planarSlots;
+                double planarFs;
+                long planarEnd;
+                string planarRefusal;
+                if (ScopeTapHub.TrySnapshotPlanarMso(hdr, maxSamples,
+                    out planarSlots, out planarFs, out planarEnd, out planarRefusal)
+                    && planarSlots != null && chIndex < planarSlots.Length
+                    && planarSlots[chIndex] != null && planarSlots[chIndex].Length >= 4
+                    && ReferenceEquals(hdr, ScopeTapHub.Current))
+                {
+                    samples = planarSlots[chIndex];
+                    return true;
+                }
+                return false;
+            }
+
+            EnsureScopeTapSubscribed();
+            var buf = new double[maxSamples];
+            long end;
+            int got = ScopeTapHub.Channels[chIndex].SnapshotLatestForMeasurement(buf, hdr, out end);
+            if (got < 4 || end <= 0 || !ReferenceEquals(hdr, ScopeTapHub.Current))
+                return false;
+            samples = new double[got];
+            Array.Copy(buf, samples, got);
+            return true;
+        }
+
+        private bool TrySnapshotDspScopeDualChannels(ScopeTapRunHeader hdr, int chA, int chB, int maxSamples, out double[] a, out double[] b)
+        {
+            a = null;
+            b = null;
+            if (hdr == null || hdr.RunId <= 0 || !(hdr.SampleRateHz > 0.0) || hdr.Channels < 2
+                || chA < 0 || chB < 0 || chA >= ScopeTapHub.Channels.Length || chB >= ScopeTapHub.Channels.Length)
+                return false;
+
+            if (ScopeTapHub.IsPlanarFftActiveFor(hdr))
+            {
+                double[][] planarSlots;
+                double planarFs;
+                long planarEnd;
+                string planarRefusal;
+                if (ScopeTapHub.TrySnapshotPlanarMso(hdr, maxSamples,
+                    out planarSlots, out planarFs, out planarEnd, out planarRefusal)
+                    && planarSlots != null && chA < planarSlots.Length && chB < planarSlots.Length
+                    && planarSlots[chA] != null && planarSlots[chB] != null
+                    && ReferenceEquals(hdr, ScopeTapHub.Current))
+                {
+                    int n = Math.Min(planarSlots[chA].Length, planarSlots[chB].Length);
+                    if (n < 4) return false;
+                    if (planarSlots[chA].Length == n)
+                        a = planarSlots[chA];
+                    else
+                    {
+                        a = new double[n];
+                        Array.Copy(planarSlots[chA], planarSlots[chA].Length - n, a, 0, n);
+                    }
+                    if (planarSlots[chB].Length == n)
+                        b = planarSlots[chB];
+                    else
+                    {
+                        b = new double[n];
+                        Array.Copy(planarSlots[chB], planarSlots[chB].Length - n, b, 0, n);
+                    }
+                    return true;
+                }
+                return false;
+            }
+
+            EnsureScopeTapSubscribed();
+            var bufA = new double[maxSamples];
+            var bufB = new double[maxSamples];
+            long endA, verA, epA, endB, verB, epB;
+            object winA, winB;
+            int nA = ScopeTapHub.Channels[chA].SnapshotLatestForMeasurement(bufA, hdr, out endA, out winA, out verA, out epA);
+            int nB = ScopeTapHub.Channels[chB].SnapshotLatestForMeasurement(bufB, hdr, out endB, out winB, out verB, out epB);
+            if (nA < 4 || nB < 4 || epA != epB || endA != endB || !Equals(winA, winB)
+                || !ReferenceEquals(hdr, ScopeTapHub.Current)
+                || !ScopeTapHub.Channels[chA].IsMsoSnapshotCurrent(verA)
+                || !ScopeTapHub.Channels[chB].IsMsoSnapshotCurrent(verB))
+                return false;
+            int nMin = Math.Min(nA, nB);
+            a = new double[nMin];
+            b = new double[nMin];
+            Array.Copy(bufA, nA - nMin, a, 0, nMin);
+            Array.Copy(bufB, nB - nMin, b, 0, nMin);
+            return true;
+        }
+
         private void EnsureFilterDesigned()
         {
             if (_fltFirTaps == null && _fltSos == null && _fltCustomB == null)
             {
+                EnsureTabChartsInitialized(3);
                 RunFilterDesign();
                 _tabInitialized[3] = true;
             }
@@ -229,6 +349,8 @@ namespace Enf.OcsFFT.App.Views
             if (!IsLoaded || MainTabs == null || e.Source != MainTabs) return;
             int idx = MainTabs.SelectedIndex;
             if (idx < 0 || idx >= _tabInitialized.Length) return;
+
+            EnsureTabChartsInitialized(idx);
 
             if (!_tabInitialized[idx])
             {
@@ -399,18 +521,79 @@ namespace Enf.OcsFFT.App.Views
             if (visible) DrawCircuitSchematic();
         }
 
-        private void InitializeCharts()
+        private void EnsureTabChartsInitialized(int idx)
         {
-            SetupChart(CircuitTimeChart, "Time (s)", "Voltage (V)", AxisTickStyle.Time, AxisTickStyle.Si);
-            SetupChart(CircuitBodeChart, "Frequency (Hz)", "Magnitude (dB)", AxisTickStyle.LogDecade, AxisTickStyle.Plain);
-            SetupChart(FilterMagChart, "Frequency (Hz)", "|H(f)| (dB)", AxisTickStyle.Si, AxisTickStyle.Plain);
-            SetupChart(FilterAuxChart, "Sample (n)", "Amplitude", AxisTickStyle.Plain, AxisTickStyle.Plain);
-            SetupChart(VfyTimeChart, "Time (s)", "Amplitude", AxisTickStyle.Time, AxisTickStyle.Plain);
-            SetupChart(VfySpecChart, "Frequency (Hz)", "Magnitude (dB)", AxisTickStyle.Si, AxisTickStyle.Plain);
-            SetupChart(XfftMainChart, "Frequency (Hz)", "Magnitude (dB)", AxisTickStyle.Si, AxisTickStyle.Plain);
-            SetupChart(XfftPhaseChart, "Frequency (Hz)", "Phase (deg) / Error (dB)", AxisTickStyle.Si, AxisTickStyle.Plain);
-            SetupChart(SbxTimeChart, "Time (s)", "Amplitude", AxisTickStyle.Time, AxisTickStyle.Plain);
-            SetupChart(SbxSpecChart, "Frequency (Hz)", "Magnitude (dBFS)", AxisTickStyle.Si, AxisTickStyle.Plain);
+            if (idx < 0 || idx >= _tabChartsInitialized.Length) return;
+            if (_tabChartsInitialized[idx]) return;
+            _tabChartsInitialized[idx] = true;
+            switch (idx)
+            {
+                case 0:
+                    SetupChart(CircuitTimeChart, "Time (s)", "Voltage (V)", AxisTickStyle.Time, AxisTickStyle.Si);
+                    SetupChart(CircuitBodeChart, "Frequency (Hz)", "Magnitude (dB)", AxisTickStyle.LogDecade, AxisTickStyle.Plain);
+                    if (CircuitTimeChart != null)
+                        CircuitTimeChart.CursorMoved += delegate { UpdateCursorReadout(CircuitTimeChart, CircuitCursorReadout, true); };
+                    break;
+                case 1:
+                    SetupChart(ActTopChart, "Time (s)", "Voltage (V)", AxisTickStyle.Time, AxisTickStyle.Si);
+                    SetupChart(ActBottomChart, "Frequency (Hz)", "Magnitude (dB)", AxisTickStyle.LogDecade, AxisTickStyle.Plain);
+                    if (ActTopChart != null)
+                        ActTopChart.CursorMoved += delegate { UpdateCursorReadout(ActTopChart, ActCursorReadout, ActModeCombo.SelectedIndex == 0 || ActModeCombo.SelectedIndex == 2); };
+                    break;
+                case 2:
+                    SetupChart(CtrlStepChart, "Time (s)", "Amplitude", AxisTickStyle.Time, AxisTickStyle.Plain);
+                    SetupChart(CtrlBodeChart, "Frequency (rad/s)", "Magnitude (dB)", AxisTickStyle.LogDecade, AxisTickStyle.Plain);
+                    SetupChart(CtrlNyquistChart, "Re(L(jw))", "Im(L(jw))", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                    SetupChart(CtrlRootLocusChart, "Real (sigma)", "Imag (j*omega)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                    if (CtrlStepChart != null)
+                        CtrlStepChart.CursorMoved += delegate { UpdateCursorReadout(CtrlStepChart, CtrlStepCursorReadout, true); };
+                    break;
+                case 3:
+                    SetupChart(FilterMagChart, "Frequency (Hz)", "|H(f)| (dB)", AxisTickStyle.Si, AxisTickStyle.Plain);
+                    SetupChart(FilterAuxChart, "Sample (n)", "Amplitude", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                    if (FilterMagChart != null)
+                        FilterMagChart.CursorMoved += delegate { UpdateCursorReadout(FilterMagChart, FltCursorReadout, false); };
+                    break;
+                case 4:
+                    SetupChart(VfyTimeChart, "Time (s)", "Amplitude", AxisTickStyle.Time, AxisTickStyle.Plain);
+                    SetupChart(VfySpecChart, "Frequency (Hz)", "Magnitude (dB)", AxisTickStyle.Si, AxisTickStyle.Plain);
+                    if (VfyTimeChart != null)
+                        VfyTimeChart.CursorMoved += delegate { UpdateCursorReadout(VfyTimeChart, VfyCursorReadout, true); };
+                    break;
+                case 5:
+                    SetupChart(XfftMainChart, "Frequency (Hz)", "Magnitude (dB)", AxisTickStyle.Si, AxisTickStyle.Plain);
+                    SetupChart(XfftPhaseChart, "Frequency (Hz)", "Phase (deg) / Error (dB)", AxisTickStyle.Si, AxisTickStyle.Plain);
+                    SetupChart(CicMagChart, "Frequency (Hz)", "Magnitude (dB)", AxisTickStyle.Si, AxisTickStyle.Plain);
+                    SetupChart(CicStemChart, "Tap (n)", "Coefficient h[n]", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                    SetupChart(DdsSpecChart, "Frequency (Hz)", "Power (dBc)", AxisTickStyle.Si, AxisTickStyle.Plain);
+                    SetupChart(DdsTimeChart, "Sample (n)", "Amplitude", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                    SetupChart(CordicConvChart, "Iteration (K)", "Error", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                    SetupChart(DdcSpecChart, "Frequency (Hz)", "Power (dBFS)", AxisTickStyle.Si, AxisTickStyle.Plain);
+                    SetupChart(DdcTimeChart, "Time (s)", "Baseband I/Q", AxisTickStyle.Time, AxisTickStyle.Plain);
+                    break;
+                case 6:
+                    SetupChart(MixTimeChart, "Time (s)", "Voltage (V)", AxisTickStyle.Time, AxisTickStyle.Si);
+                    SetupChart(MixSpecChart, "Frequency (Hz)", "Magnitude (dBFS)", AxisTickStyle.Si, AxisTickStyle.Plain);
+                    if (MixTimeChart != null)
+                        MixTimeChart.CursorMoved += delegate { UpdateCursorReadout(MixTimeChart, MixCursorReadout, true); };
+                    break;
+                case 7:
+                    SetupChart(SbxTimeChart, "Time (s)", "Amplitude", AxisTickStyle.Time, AxisTickStyle.Plain);
+                    SetupChart(SbxSpecChart, "Frequency (Hz)", "Magnitude (dBFS)", AxisTickStyle.Si, AxisTickStyle.Plain);
+                    if (SbxTimeChart != null)
+                        SbxTimeChart.CursorMoved += delegate { UpdateCursorReadout(SbxTimeChart, SbxCursorReadout, true); };
+                    break;
+                case 8:
+                    InitializeAudioLabCharts();
+                    break;
+                case 9:
+                    InitializeIeeeLabCharts();
+                    break;
+                case 10:
+                    if (DspModCtrlTopHost != null) DspModCtrlTopHost.HostContent = ModCtrlTopChart;
+                    InitializeDspAdvLabCharts();
+                    break;
+            }
         }
 
         private static void SetupChart(NativeLinePlot chart, string xTitle, string yTitle, AxisTickStyle xTick, AxisTickStyle yTick)
@@ -461,6 +644,8 @@ namespace Enf.OcsFFT.App.Views
 
         private void ApplyBridgePayloadToVerifyAndXfft(DspLabStimulusPayload payload)
         {
+            EnsureTabChartsInitialized(4);
+            EnsureTabChartsInitialized(5);
             _vfyInput = (double[])payload.Primary.Clone();
             _vfyFs = payload.SampleRateHz;
             if (VfyNBox != null) VfyNBox.Text = _vfyInput.Length.ToString(CultureInfo.InvariantCulture);
@@ -1035,8 +1220,16 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnHilLiveToggle(object sender, RoutedEventArgs e)
         {
+            if (HilLiveScopeCheck != null && HilLiveScopeCheck.IsChecked == true)
+            {
+                ScopeTapRunHeader hdr = ScopeTapHub.Current;
+                if (!ScopeTapHub.IsPlanarFftActiveFor(hdr))
+                    EnsureScopeTapSubscribed();
+                return;
+            }
             if (HilLiveScopeCheck != null && HilLiveScopeCheck.IsChecked != true)
             {
+                ReleaseScopeTapSubscriptionIfUnused();
                 _lastMeasuredCmp = null;
                 _lastMeasuredBode = null;
                 RenderCircuitCharts();
@@ -1059,32 +1252,12 @@ namespace Enf.OcsFFT.App.Views
             if (vinCh < 0 || vinCh >= ScopeTapHub.Channels.Length) vinCh = 0;
 
             int want = 4096;
-            if (string.Equals(hdr.Mode, "triggered", StringComparison.Ordinal))
+            bool isPlanar = ScopeTapHub.IsPlanarFftActiveFor(hdr);
+            if (!isPlanar && string.Equals(hdr.Mode, "triggered", StringComparison.Ordinal))
             {
                 int wLen = ScopeTapHub.Channels[voutCh].LastChunkLength;
                 if (wLen >= 32 && wLen <= 16384) want = wLen;
             }
-            if (_hilScopeBuf == null || _hilScopeBuf.Length != want) _hilScopeBuf = new double[want];
-            long voutEnd;
-            int gotOut = ScopeTapHub.Channels[voutCh].SnapshotLatestForMeasurement(
-                _hilScopeBuf, hdr, out voutEnd);
-            if (gotOut < 32 || voutEnd <= 0 || !ReferenceEquals(hdr, ScopeTapHub.Current))
-            {
-                _hilLastVinSlice = _hilLastVoutSlice = null;
-                _lastMeasuredCmp = null;
-                _lastMeasuredBode = null;
-                HilStatusText.Text = "Scope CH" + (voutCh + 1)
-                    + " has no valid current-run samples; measurement stale (no fallback).";
-                RenderCircuitCharts();
-                RenderCircuitMetrics();
-                return;
-            }
-
-            var voutSlice = new double[gotOut];
-            Array.Copy(_hilScopeBuf, voutSlice, gotOut);
-            _hilLastVoutSlice = voutSlice;
-            _hilLastSampleRateHz = hdr.SampleRateHz;
-
             bool requestedTwoCh = HilModeCombo != null && HilModeCombo.SelectedIndex == 1;
             if (requestedTwoCh && (hdr.Channels < 2 || vinCh == voutCh))
             {
@@ -1096,50 +1269,52 @@ namespace Enf.OcsFFT.App.Views
                 RenderCircuitMetrics();
                 return;
             }
+
             if (requestedTwoCh)
             {
-                if (_hilVinBuf == null || _hilVinBuf.Length != want) _hilVinBuf = new double[want];
-                long endIn, verIn, epIn, endOut, verOut, epOut;
-                object winIn, winOut;
-                int gotIn = ScopeTapHub.Channels[vinCh].SnapshotLatestForMeasurement(
-                    _hilVinBuf, hdr, out endIn, out winIn, out verIn, out epIn);
-                int gotOut2 = ScopeTapHub.Channels[voutCh].SnapshotLatestForMeasurement(
-                    _hilScopeBuf, hdr, out endOut, out winOut, out verOut, out epOut);
-                if (gotIn >= 32 && gotOut2 >= 32 && endIn == endOut
-                    && epIn == epOut && Equals(winIn, winOut)
-                    && ReferenceEquals(hdr, ScopeTapHub.Current)
-                    && ScopeTapHub.Channels[vinCh].IsMsoSnapshotCurrent(verIn)
-                    && ScopeTapHub.Channels[voutCh].IsMsoSnapshotCurrent(verOut))
+                double[] vinSlice, voutMatched;
+                if (!TrySnapshotDspScopeDualChannels(hdr, vinCh, voutCh, want, out vinSlice, out voutMatched)
+                    || vinSlice.Length < 32 || voutMatched.Length < 32)
                 {
-                    int n = Math.Min(gotIn, gotOut2);
-                    var vinSlice = new double[n];
-                    var voutMatched = new double[n];
-                    Array.Copy(_hilVinBuf, gotIn - n, vinSlice, 0, n);
-                    Array.Copy(_hilScopeBuf, gotOut2 - n, voutMatched, 0, n);
-                    _hilLastVinSlice = vinSlice;
-                    _hilLastVoutSlice = voutMatched;
-
-                    _lastMeasuredCmp = CircuitLabEngine.AnalyzeDualChannelTransient(_lastCircuitSpec, vinSlice, voutMatched, hdr.SampleRateHz);
-                    if (n >= 128)
-                    {
-                        try { _lastMeasuredBode = CircuitLabEngine.ComputeMeasuredBode(vinSlice, voutMatched, hdr.SampleRateHz, Math.Min(1024, n)); }
-                        catch (Exception) { _lastMeasuredBode = null; }
-                    }
-                    HilStatusText.Text = _lastMeasuredCmp.StatusMessage
-                        + " (software-aligned only; physical channel synchrony unverified)";
+                    _hilLastVinSlice = _hilLastVoutSlice = null;
+                    _lastMeasuredCmp = null;
+                    _lastMeasuredBode = null;
+                    HilStatusText.Text = "2-Ch HIL refused: run/feed positions or window differ; no one-channel fallback.";
                     RenderCircuitCharts();
                     RenderCircuitMetrics();
                     return;
                 }
-                _hilLastVinSlice = _hilLastVoutSlice = null;
-                _lastMeasuredCmp = null;
-                _lastMeasuredBode = null;
-                HilStatusText.Text = "2-Ch HIL refused: run/feed positions or window differ; no one-channel fallback.";
+                _hilLastVinSlice = vinSlice;
+                _hilLastVoutSlice = voutMatched;
+                _hilLastSampleRateHz = hdr.SampleRateHz;
+
+                _lastMeasuredCmp = CircuitLabEngine.AnalyzeDualChannelTransient(_lastCircuitSpec, vinSlice, voutMatched, hdr.SampleRateHz);
+                if (vinSlice.Length >= 128)
+                {
+                    try { _lastMeasuredBode = CircuitLabEngine.ComputeMeasuredBode(vinSlice, voutMatched, hdr.SampleRateHz, Math.Min(1024, vinSlice.Length)); }
+                    catch (Exception) { _lastMeasuredBode = null; }
+                }
+                HilStatusText.Text = _lastMeasuredCmp.StatusMessage
+                    + (isPlanar ? " (Planar lockstep)" : " (software-aligned only; physical channel synchrony unverified)");
                 RenderCircuitCharts();
                 RenderCircuitMetrics();
                 return;
             }
 
+            double[] voutSlice;
+            if (!TrySnapshotDspScopeChannel(hdr, voutCh, want, out voutSlice) || voutSlice.Length < 32)
+            {
+                _hilLastVinSlice = _hilLastVoutSlice = null;
+                _lastMeasuredCmp = null;
+                _lastMeasuredBode = null;
+                HilStatusText.Text = "Scope CH" + (voutCh + 1)
+                    + " has no valid current-run samples; measurement stale (no fallback).";
+                RenderCircuitCharts();
+                RenderCircuitMetrics();
+                return;
+            }
+            _hilLastVoutSlice = voutSlice;
+            _hilLastSampleRateHz = hdr.SampleRateHz;
             _hilLastVinSlice = null;
             _lastMeasuredBode = null;
             _lastMeasuredCmp = CircuitLabEngine.AnalyzeMeasuredStepResponse(_lastCircuitSpec, voutSlice, hdr.SampleRateHz, _hilLastAmpVolts);

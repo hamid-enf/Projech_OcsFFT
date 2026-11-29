@@ -193,10 +193,18 @@ namespace Enf.OcsFFT.App.Views
         // ---- R174.2: the per-lane setup (his «تیک فعال/غیرفعال + فیلتر نویز»)
         private readonly CheckBox[] _laneEnable = new CheckBox[ChannelCatalog.DigitalInputCount];
         private readonly TextBox[] _laneFilter = new TextBox[ChannelCatalog.DigitalInputCount];
+        private readonly ComboBox[] _lanePull = new ComboBox[ChannelCatalog.DigitalInputCount];
+        private readonly LogicPullMode[] _lanePullModes = new LogicPullMode[ChannelCatalog.DigitalInputCount];
         private readonly bool[] _laneOn = new bool[ChannelCatalog.DigitalInputCount];
         private readonly int[] _laneMinSamples = new int[ChannelCatalog.DigitalInputCount];
         private readonly TextBlock[] _laneNameText = new TextBlock[ChannelCatalog.DigitalInputCount];
         private readonly TextBlock[] _laneEdgeText = new TextBlock[ChannelCatalog.DigitalInputCount];
+        private readonly int[] _edgeCountScratch = new int[ChannelCatalog.DigitalInputCount];
+        private long _lastLiveEdgeUiMs = -1000;
+        private readonly object _liveHardwareCfgGate = new object();
+        private bool _liveHardwareCfgDirty;
+        private ushort _liveHardwareMask = 0xFFFF;
+        private uint _liveHardwarePullCfg;
         private uint[] _rawWords;              // original input when available, before display filtering
         private bool _rawRecordIsUnfiltered;   // false for legacy sessions with unknown/displayed words
         private int _rawSegmentLength;         // R179: >0 when _rawWords came from multi-burst Live
@@ -224,7 +232,7 @@ namespace Enf.OcsFFT.App.Views
         private int _laneSuppressed;           // pulses the filter removed (said out loud)
         private bool _laneSetupSilent;         // building the rows must not re-publish
         private readonly Button[] _quickChannelChips = new Button[LogicLaws.GroupHLanes];
-        private int _pendingLiveLaneMask = -1; // R189: non-disarming live STM32 RLE lane mask update
+        // R189 + PUPDR pull-bias: non-disarming live STM32 RLE lane mask & pull update
         // R604 - where the decoders run: 0 host, 1 board, 2 board with the
         // clock rebuilt on this side. The board arms a slot per configured
         // decoder; if the flash is older than the opcode it answers BAD_CMD
@@ -1412,6 +1420,41 @@ namespace Enf.OcsFFT.App.Views
                             Foreground = TryFindResource("Brush.TextDim") as System.Windows.Media.Brush
                         });
                     }
+                    bool pullSupported = caps != null && caps.SupportsLaPullConfig;
+                    if (!laneAvailable || !pullSupported)
+                    {
+                        _lanePullModes[lane] = LogicPullMode.Floating;
+                    }
+                    var pullCombo = new ComboBox
+                    {
+                        Width = 70,
+                        Height = 22,
+                        FontSize = 10,
+                        Margin = new Thickness(0, 0, 8, 0),
+                        VerticalAlignment = VerticalAlignment.Center,
+                        IsEnabled = laneAvailable && pullSupported,
+                        Visibility = laneAvailable ? Visibility.Visible : Visibility.Collapsed,
+                        ToolTip = !pullSupported
+                            ? "Hardware GPIO PUPDR pull bias requires firmware GET_INFO TLV 0x63; pins remain Floating (Hi-Z)."
+                            : "Hardware GPIO PUPDR input bias (~40 k\u03a9): Float (Hi-Z), Pull-Up (open-drain/I2C/UART), or Pull-Dn."
+                    };
+                    pullCombo.Items.Add(new ComboBoxItem { Content = "Float", Tag = LogicPullMode.Floating });
+                    pullCombo.Items.Add(new ComboBoxItem { Content = "Pull-Up", Tag = LogicPullMode.PullUp });
+                    pullCombo.Items.Add(new ComboBoxItem { Content = "Pull-Dn", Tag = LogicPullMode.PullDown });
+                    int modeIdx = _lanePullModes[lane] == LogicPullMode.PullUp ? 1
+                        : (_lanePullModes[lane] == LogicPullMode.PullDown ? 2 : 0);
+                    pullCombo.SelectedIndex = pullSupported ? modeIdx : 0;
+                    int capturedLane = lane;
+                    pullCombo.SelectionChanged += delegate
+                    {
+                        if (_laneSetupSilent) return;
+                        int idx = _lanePull[capturedLane] != null ? _lanePull[capturedLane].SelectedIndex : 0;
+                        _lanePullModes[capturedLane] = idx == 1 ? LogicPullMode.PullUp
+                            : (idx == 2 ? LogicPullMode.PullDown : LogicPullMode.Floating);
+                        QueueLiveHardwareConfigIfRunning();
+                    };
+                    _lanePull[lane] = pullCombo;
+                    row.Children.Add(pullCombo);
                     var edges = new TextBlock
                     {
                         Text = "",
@@ -1428,6 +1471,121 @@ namespace Enf.OcsFFT.App.Views
             }
             _laneSetupSilent = false;
             UpdateLaneFilterText();
+            UpdateHardwareAdvisories();
+        }
+
+        private uint ActivePullConfig32()
+        {
+            Enf.OcsFFT.Core.Devices.DeviceCapabilities caps = CurrentBoardCapabilities();
+            if (caps != null && !caps.SupportsLaPullConfig) return 0u;
+            return LogicBlock.PackPullConfig(_lanePullModes);
+        }
+
+        private void QueueLiveHardwareConfigIfRunning()
+        {
+            if (!_liveRunning) return;
+            ushort mask = ActiveLaneMask16();
+            if (mask == 0)
+            {
+                lock (_liveHardwareCfgGate) { _liveHardwareCfgDirty = false; }
+                StopLive(true);
+                HintText.Text = "Live stopped: enable at least one lane before capturing.";
+                return;
+            }
+            uint pullCfg = ActivePullConfig32();
+            lock (_liveHardwareCfgGate)
+            {
+                _liveHardwareMask = mask;
+                _liveHardwarePullCfg = pullCfg;
+                _liveHardwareCfgDirty = true;
+            }
+        }
+
+        private void OnPullAllFloat(object sender, RoutedEventArgs e)
+        {
+            SetAllActiveLanesPull(LogicPullMode.Floating);
+        }
+
+        private void OnPullAllUp(object sender, RoutedEventArgs e)
+        {
+            SetAllActiveLanesPull(LogicPullMode.PullUp);
+        }
+
+        private void OnPullAllDown(object sender, RoutedEventArgs e)
+        {
+            SetAllActiveLanesPull(LogicPullMode.PullDown);
+        }
+
+        private void SetAllActiveLanesPull(LogicPullMode mode)
+        {
+            Enf.OcsFFT.Core.Devices.DeviceCapabilities caps = CurrentBoardCapabilities();
+            bool pullSupported = caps != null && caps.SupportsLaPullConfig;
+            if (!pullSupported && mode != LogicPullMode.Floating)
+            {
+                HintText.Text = "Hardware GPIO pull-up/pull-down requires updated firmware (GET_INFO TLV 0x63); pins remain Floating.";
+                return;
+            }
+            int activeLimit = EffectiveActiveLanes();
+            int selIdx = mode == LogicPullMode.PullUp ? 1 : (mode == LogicPullMode.PullDown ? 2 : 0);
+            _laneSetupSilent = true;
+            for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
+            {
+                _lanePullModes[lane] = lane < activeLimit ? mode : LogicPullMode.Floating;
+                if (_lanePull[lane] != null)
+                {
+                    _lanePull[lane].SelectedIndex = lane < activeLimit && pullSupported ? selIdx : 0;
+                }
+            }
+            _laneSetupSilent = false;
+            QueueLiveHardwareConfigIfRunning();
+            UpdateHardwareAdvisories();
+        }
+
+        private void UpdateHardwareAdvisories()
+        {
+            Enf.OcsFFT.Core.Devices.DeviceCapabilities caps = CurrentBoardCapabilities();
+            bool hasVref = caps != null && caps.HasMeasuredVref;
+            double vdd = hasVref ? caps.MeasuredVrefVolts : 3.30;
+            double vil = 0.30 * vdd;
+            double vih = 0.70 * vdd;
+            bool pullSupported = caps != null && caps.SupportsLaPullConfig;
+
+            if (PullAllFloatButton != null) PullAllFloatButton.IsEnabled = true;
+            if (PullAllUpButton != null) PullAllUpButton.IsEnabled = pullSupported;
+            if (PullAllDownButton != null) PullAllDownButton.IsEnabled = pullSupported;
+
+            if (BoardLaThresholdText != null)
+            {
+                BoardLaThresholdText.Text = string.Format(CultureInfo.InvariantCulture,
+                    "CMOS threshold (VDD = {0:F2} V {1}): VIL \u2264 {2:F2} V \u00b7 VIH \u2265 {3:F2} V \u00b7 Pull bias: {4}",
+                    vdd,
+                    hasVref ? "via VREFINT" : "nominal",
+                    vil,
+                    vih,
+                    pullSupported ? "Hardware PUPDR (~40 k\u03a9)" : "Floating only (firmware < TLV 0x63)");
+            }
+            if (BoardLaHardwareAdvisoryText != null)
+            {
+                bool mp = IsMaxPerfActive();
+                BoardLaHardwareAdvisoryText.Text = mp
+                    ? "MAX-PERF 48M ACTIVE: PA4/PA5 DAC, TIM5/PWM & ADC/MSO held down on STM32H743; PH10 excluded (TIM5_CH1 PWM)."
+                    : "Pin/bus notes: PH10 excluded (TIM5_CH1 PWM reserved) \u00b7 Live ADC+LA caps LA burst slice to 800 \u00b5s \u00b7 Max-Perf 48 MS/s holds DAC/PWM/ADC/MSO.";
+            }
+        }
+
+        private bool IsLaneStatsTabActive()
+        {
+            return DecodePanel != null && DecodePanel.Visibility == Visibility.Visible
+                && DecodeResultsTabs != null && DecodeResultsTabs.SelectedIndex == 3;
+        }
+
+        private void OnDecodeResultsTabChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (DecodeResultsTabs == null || !ReferenceEquals(e.OriginalSource, DecodeResultsTabs)) return;
+            if (DecodeResultsTabs.SelectedIndex == 3)
+            {
+                FillLaneStatistics();
+            }
         }
 
         /// <summary>R174.4: one header per port group on the Lanes page.</summary>
@@ -1465,14 +1623,14 @@ namespace Enf.OcsFFT.App.Views
             int? filterRateHz = null)
         {
             if (words == null) return;
-            // R180 / R182: 1-pass seam-aware bitwise XOR across all 16 lanes.
-            int[] counts = LogicFilter.EdgesOfAll(
-                words, ChannelCatalog.DigitalInputCount, segLen, segOff, segStarts);
-            _lastLaneEdgeCounts = counts;
+            // R180 / R182: 1-pass seam-aware bitwise XOR across all 16 lanes without per-tick allocation.
+            LogicFilter.EdgesOfAll(
+                words, ChannelCatalog.DigitalInputCount, segLen, segOff, segStarts, _edgeCountScratch);
+            _lastLaneEdgeCounts = _edgeCountScratch;
             for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
             {
                 if (_laneEdgeText[lane] == null) continue;
-                int c = lane < counts.Length ? counts[lane] : 0;
+                int c = lane < _edgeCountScratch.Length ? _edgeCountScratch[lane] : 0;
                 _laneEdgeText[lane].Text = _laneOn[lane]
                     ? c.ToString("N0", CultureInfo.InvariantCulture) + " edges"
                     : "off";
@@ -1940,19 +2098,7 @@ namespace Enf.OcsFFT.App.Views
             UpdateLaneFilterText(filterRateHz);
             SyncQuickChannelChips();
             SyncQuickTriggerBadge();
-            if (_liveRunning)
-            {
-                ushort mask = ActiveLaneMask16();
-                if (mask == 0)
-                {
-                    // The wire protocol rejects a zero lane mask. Do not send
-                    // an omitted TLV that would keep the previous live mask.
-                    System.Threading.Interlocked.Exchange(ref _pendingLiveLaneMask, -1);
-                    StopLive(true);
-                    HintText.Text = "Live stopped: enable at least one lane before capturing.";
-                }
-                else System.Threading.Interlocked.Exchange(ref _pendingLiveLaneMask, (int)mask);
-            }
+            QueueLiveHardwareConfigIfRunning();
         }
 
         private void UpdateLaneFilterText(int? rateOverrideHz = null)
@@ -2855,6 +3001,7 @@ namespace Enf.OcsFFT.App.Views
             // PWM/Pattern DMA2+SDRAM, and ArbWaveEditor's DAC/AWG DMA1).
             // CAN Analyzer decodes files and PatternOut is retired — never held.
             HoldMaxPerfInstruments();
+            UpdateHardwareAdvisories();
             HintText.Text = "Max-performance LA selected (" + FormatRate(_captureRate)
                 + ", experimental: board sampling and link throughput unverified): competing instruments are held in software; "
                 + (board != null ? "the board acknowledged the quiesce request, physical state is not measured."
@@ -2911,6 +3058,7 @@ namespace Enf.OcsFFT.App.Views
             UpdateDepthReadout();
             OnRateChangedLaneWidths();
             ReleaseLiveRecordOnRateChange();   // R619 defect #10: guarded by _liveRunning
+            UpdateHardwareAdvisories();
             HintText.Text = "Max-performance LA off in software: held instruments are released and the "
                 + "capture rate returns to 1 MS/s; "
                 + (board == null ? "hardware state remains unknown (no board)."
@@ -2944,6 +3092,7 @@ namespace Enf.OcsFFT.App.Views
             HoldDown(WorkbenchInstruments.DigitalScope, "the PWM/Pattern DMA2 engine");
             HoldDown(WorkbenchInstruments.ArbEditor, "the arbitrary DAC/AWG engine");
             HoldDown(WorkbenchInstruments.SignalLab, "the Signal Lab DAC/AWG output");
+            HoldDown(WorkbenchInstruments.MixedSignal, "the MSO logic/ADC capture engines");
         }
 
         /// <summary>R174.10: hold one instrument down, with the reason the
@@ -2959,7 +3108,7 @@ namespace Enf.OcsFFT.App.Views
         {
             foreach (string id in new[] { WorkbenchInstruments.Oscilloscope,
                 WorkbenchInstruments.DigitalScope, WorkbenchInstruments.ArbEditor,
-                WorkbenchInstruments.SignalLab })
+                WorkbenchInstruments.SignalLab, WorkbenchInstruments.MixedSignal })
             {
                 if (Workbench.Current.IsDisabled(id))
                 {
@@ -3284,16 +3433,25 @@ namespace Enf.OcsFFT.App.Views
                     return null;
                 }
             }
+            string laOwner;
+            if (!Workbench.Current.TryClaim(WorkbenchResources.BoardLogicHardware,
+                WorkbenchInstruments.LogicAnalyzer, out laOwner))
+            {
+                HintText.Text = "Board capture refused: Logic Analyzer hardware is currently in use by "
+                    + (WorkbenchInstruments.LabelOf(laOwner) ?? laOwner) + ".";
+                return null;
+            }
+            uint pullCfg = ActivePullConfig32();
             try
             {
                 Enf.OcsFFT.Transport.EnfDevice.EnfLogicCapture captured =
                     (triggerPattern != null && !triggerPattern.IsEmpty)
                         ? board.CaptureTriggeredRecord(rate, depth, triggerPattern, preTriggerSamples,
-                            groups, laneMask, timeoutMs, autoMode)
+                            groups, laneMask, pullCfg, timeoutMs, autoMode)
                         : depth > LogicLaws.BoardDepthCeiling(groups, board.Capabilities)
-                            ? board.CaptureDeepStreamRecord(rate, depth, groups, laneMask)
+                            ? board.CaptureDeepStreamRecord(rate, depth, groups, laneMask, pullCfg)
                             : board.CaptureRecord(rate, depth, 0, 0, 0,
-                                LogicLaws.SettleMsFor(depth, rate), groups, laneMask);
+                                LogicLaws.SettleMsFor(depth, rate), groups, laneMask, pullCfg);
                 ushort[] span = captured.Words;
                 if (triggerPattern != null && !triggerPattern.IsEmpty
                     && !captured.Triggered && !captured.AutoRolled)
@@ -3422,6 +3580,10 @@ namespace Enf.OcsFFT.App.Views
                 HintText.Text = text;
                 return null;
             }
+            finally
+            {
+                Workbench.Current.Release(WorkbenchResources.BoardLogicHardware, WorkbenchInstruments.LogicAnalyzer);
+            }
         }
 
         private void StartAsyncBoardCapture(int depth)
@@ -3483,6 +3645,15 @@ namespace Enf.OcsFFT.App.Views
                     return;
                 }
             }
+            string laOwner;
+            if (!Workbench.Current.TryClaim(WorkbenchResources.BoardLogicHardware,
+                WorkbenchInstruments.LogicAnalyzer, out laOwner))
+            {
+                HintText.Text = "Board capture refused: Logic Analyzer hardware is currently in use by "
+                    + (WorkbenchInstruments.LabelOf(laOwner) ?? laOwner) + ".";
+                return;
+            }
+            uint pullCfg = ActivePullConfig32();
 
             Enf.OcsFFT.Core.Devices.DeviceCapabilities caps = board.Capabilities;
             int effDepthHint = Math.Min(depth, LogicLaws.BoardDepthCeiling(groups, caps));
@@ -3540,14 +3711,14 @@ namespace Enf.OcsFFT.App.Views
                     captured = useArmedTrigger
                         ? board.CaptureTriggeredRecord(
                             rate, depth, triggerPattern, preTriggerSamples,
-                            groups, laneMask, timeoutMs, autoMode,
+                            groups, laneMask, pullCfg, timeoutMs, autoMode,
                             delegate { return _boardCaptureCancel; })
                         : deepStreamCapture
-                            ? board.CaptureDeepStreamRecord(rate, depth, groups, laneMask,
+                            ? board.CaptureDeepStreamRecord(rate, depth, groups, laneMask, pullCfg,
                                 delegate { return _boardCaptureCancel; })
                             : board.CaptureRecord(
                                 rate, depth, 0, 0, 0,
-                                settleMs, groups, laneMask,
+                                settleMs, groups, laneMask, pullCfg,
                                 delegate { return _boardCaptureCancel; });
                     // Deep captures are converted off the dispatcher: a 50 M
                     // ushort -> uint expansion otherwise blocks every UI event.
@@ -3566,6 +3737,10 @@ namespace Enf.OcsFFT.App.Views
                     if (ex is Enf.OcsFFT.Transport.EnfDevice.LogicStopUnconfirmedException)
                         _logicStopUnconfirmed = true;
                     workerEx = ex;
+                }
+                finally
+                {
+                    Workbench.Current.Release(WorkbenchResources.BoardLogicHardware, WorkbenchInstruments.LogicAnalyzer);
                 }
 
                 Dispatcher.BeginInvoke(new Action(async delegate
@@ -4596,9 +4771,25 @@ namespace Enf.OcsFFT.App.Views
                     + "starting now would put two producers on a single-producer buffer. Retry in a moment.";
                 return;
             }
+            string laOwner;
+            if (!Workbench.Current.TryClaim(WorkbenchResources.BoardLogicHardware,
+                WorkbenchInstruments.LogicAnalyzer, out laOwner))
+            {
+                HintText.Text = "Live refused: Logic Analyzer hardware is currently in use by "
+                    + (WorkbenchInstruments.LabelOf(laOwner) ?? laOwner) + ".";
+                return;
+            }
             _liveWorker = null;
             _liveGroups = requestedGroups;
             _liveLaneExtent = requestedExtent;
+            ushort initialMaskSnap = ActiveLaneMask16();
+            uint initialPullSnap = ActivePullConfig32();
+            lock (_liveHardwareCfgGate)
+            {
+                _liveHardwareMask = initialMaskSnap;
+                _liveHardwarePullCfg = initialPullSnap;
+                _liveHardwareCfgDirty = false;
+            }
             _liveFreezeLimitSamples = LogicLaws.HostFreezeLimitForDepth(SelectedDepth());
             _liveRecord = new LiveRecord(SelectedLiveBudgetBytes());
             // R588: the in-flight hand-off is sized independently of the
@@ -4621,6 +4812,7 @@ namespace Enf.OcsFFT.App.Views
             _liveDecodePending = false;         // R621: no held refresh yet
             _lastDecodeCompletedMs = 0L;
             _lastStalenessPaintMs = 0L;
+            _lastLiveEdgeUiMs = -1000;
             _liveStop = false;
             _livePolicyStopped = false;
             _liveDirty = false;
@@ -4635,6 +4827,7 @@ namespace Enf.OcsFFT.App.Views
                 bool mpLiveOk = TryApplyHardwareMaxPerf(true, out mpLiveNote);
                 if (!mpLiveOk)
                 {
+                    Workbench.Current.Release(WorkbenchResources.BoardLogicHardware, WorkbenchInstruments.LogicAnalyzer);
                     _liveRecord = null;
                     _liveClock.Stop();
                     HintText.Text = "Live refused: MAXPERF not confirmed." + mpLiveNote;
@@ -4647,6 +4840,7 @@ namespace Enf.OcsFFT.App.Views
                 _liveRecord = null;
                 _liveIngest = null;
                 _liveClock.Stop();
+                Workbench.Current.Release(WorkbenchResources.BoardLogicHardware, WorkbenchInstruments.LogicAnalyzer);
                 // Only roll back an exclusive mode acquired by THIS attempt.
                 if (enabledMaxPerfForLive)
                 {
@@ -4749,6 +4943,23 @@ namespace Enf.OcsFFT.App.Views
                     + " sample(s); Stop-on-loss froze only the accepted prefix");
         }
 
+        private bool TryTakePendingLiveHardwareConfig(out ushort mask, out uint pullCfg)
+        {
+            lock (_liveHardwareCfgGate)
+            {
+                if (!_liveHardwareCfgDirty)
+                {
+                    mask = _liveHardwareMask;
+                    pullCfg = _liveHardwarePullCfg;
+                    return false;
+                }
+                _liveHardwareCfgDirty = false;
+                mask = _liveHardwareMask;
+                pullCfg = _liveHardwarePullCfg;
+                return true;
+            }
+        }
+
         /// <summary>The worker: continuous circular-DMA stream on R185+ firmware
         /// (falls back cleanly to burst capture on older flash). Nothing here touches the UI.</summary>
         private void LiveLoop()
@@ -4763,10 +4974,16 @@ namespace Enf.OcsFFT.App.Views
                 int chunk = LogicLaws.LiveChunk(_liveRequestedDepth, depthMax);
                 _liveChunk = chunk;
                 int streamArenaDepth = depthMax > 0 ? depthMax : _liveChunk;
-                ushort initialMask = ActiveLaneMask16();
-                System.Threading.Interlocked.Exchange(ref _pendingLiveLaneMask, -1);
+                ushort initialMask;
+                uint initialPull;
+                lock (_liveHardwareCfgGate)
+                {
+                    initialMask = _liveHardwareMask;
+                    initialPull = _liveHardwarePullCfg;
+                    _liveHardwareCfgDirty = false;
+                }
                 Enf.OcsFFT.Transport.EnfDevice.EnfLogicCapture session =
-                    board.ConfigureLogicLive(_liveRate, streamArenaDepth, liveGroups, initialMask);
+                    board.ConfigureLogicLive(_liveRate, streamArenaDepth, liveGroups, initialMask, initialPull);
                 if (session.Depth > 0) _liveChunk = session.Depth;
                 if (session.ActualRateHz > 0) _liveRate = session.ActualRateHz;
 
@@ -4794,13 +5011,14 @@ namespace Enf.OcsFFT.App.Views
                             // RLE payload, so stop before accepting a lossy push.
                             while (!_liveStop)
                             {
-                                int updatedMask = System.Threading.Interlocked.Exchange(ref _pendingLiveLaneMask, -1);
-                                if (updatedMask >= 0 && !_liveStop)
+                                ushort updatedMask;
+                                uint updatedPull;
+                                if (TryTakePendingLiveHardwareConfig(out updatedMask, out updatedPull) && !_liveStop)
                                 {
-                                    // Never hide a rejected live mask update: the
-                                    // wire could still carry the previous channels.
+                                    // Never hide a rejected live mask/pull update: the
+                                    // wire could still carry the previous channels/bias.
                                     board.SetLogic(_liveRate, streamArenaDepth, 0, 0, 0,
-                                        liveGroups, (ushort)updatedMask);
+                                        liveGroups, updatedMask, updatedPull);
                                 }
                                 for (int batch = 0; batch < 16 && !_liveStop; batch++)
                                 {
@@ -4909,8 +5127,6 @@ namespace Enf.OcsFFT.App.Views
                                         // slice with isSeam = true and the hole attached
                                     }
                                     if (span == null || span.Length == 0) break;
-                                    var words = new uint[span.Length];
-                                    for (int i = 0; i < span.Length; i++) words[i] = span[i];
                                     bool isSeam = firstSlice;
                                     firstSlice = false;
                                     // R588: no _liveGate on the hot path. Keep the
@@ -4937,7 +5153,7 @@ namespace Enf.OcsFFT.App.Views
                                     // (R619 made StopLive wait for that).
                                     if (_liveIngest != null)
                                     {
-                                        long refusedNow = _liveIngest.Write(words, words.Length,
+                                        long refusedNow = _liveIngest.WriteU16(span, span.Length,
                                             isSeam, isSeam ? pendingGapSamples : LogicGap.Unknown);
                                         if (isSeam) pendingGapSamples = LogicGap.Unknown;
                                         if (refusedNow > 0)
@@ -4958,11 +5174,12 @@ namespace Enf.OcsFFT.App.Views
                             // R185 firmware fallback: circular-DMA poll via CmdLogicStreamRead (0x22)
                             while (!_liveStop)
                             {
-                                int updatedMask = System.Threading.Interlocked.Exchange(ref _pendingLiveLaneMask, -1);
-                                if (updatedMask >= 0 && !_liveStop)
+                                ushort updatedMask;
+                                uint updatedPull;
+                                if (TryTakePendingLiveHardwareConfig(out updatedMask, out updatedPull) && !_liveStop)
                                 {
                                     board.SetLogic(_liveRate, streamArenaDepth, 0, 0, 0,
-                                        liveGroups, (ushort)updatedMask);
+                                        liveGroups, updatedMask, updatedPull);
                                     _livePackedPollObserved = false; // new mask, new encoding evidence
                                 }
                                 bool gotAny = false;
@@ -5011,8 +5228,6 @@ namespace Enf.OcsFFT.App.Views
                                         break;
                                     }
                                     gotAny = true;
-                                    var words = new uint[span.Length];
-                                    for (int i = 0; i < span.Length; i++) words[i] = span[i];
                                     bool isSeam = firstSlice || dropped > 0;
                                     firstSlice = false;
                                     if (dropped > 0)
@@ -5047,7 +5262,7 @@ namespace Enf.OcsFFT.App.Views
                                     // (R619 made StopLive wait for that).
                                     if (_liveIngest != null)
                                     {
-                                        long refusedNow = _liveIngest.Write(words, words.Length,
+                                        long refusedNow = _liveIngest.WriteU16(span, span.Length,
                                             isSeam, isSeam ? pendingGapSamples : LogicGap.Unknown);
                                         if (isSeam) pendingGapSamples = LogicGap.Unknown;
                                         if (refusedNow > 0)
@@ -5115,17 +5330,9 @@ namespace Enf.OcsFFT.App.Views
                             System.Threading.Thread.Sleep(20);
                             continue;
                         }
-                        var words = new uint[span.Length];
-                        for (int i = 0; i < span.Length; i++) words[i] = span[i];
-                        // R588: this leg polls whole finite slices, so each one is
-                        // its own segment (the old Append(words, len) overload
-                        // defaulted isDiscontinuity to true).
-                        // R623 (audit #7), third site: same law -- a slice the
-                        // board already handed over is written even if the
-                        // stop flag has flipped since the loop header.
                         if (_liveIngest != null)
                         {
-                            long refusedNow = _liveIngest.Write(words, words.Length, true);
+                            long refusedNow = _liveIngest.WriteU16(span, span.Length, true);
                             if (refusedNow > 0)
                                 NoteLiveIngestRefusal(refusedNow);
                             _liveIngest.Flush();
@@ -5164,6 +5371,10 @@ namespace Enf.OcsFFT.App.Views
                     if (GateStatusText != null && _gateStart == null && DecodedGateCheck.IsChecked == true)
                         GateStatusText.Text = reason;
                 }));
+            }
+            if (_analyzerClosed)
+            {
+                Workbench.Current.Release(WorkbenchResources.BoardLogicHardware, WorkbenchInstruments.LogicAnalyzer);
             }
         }
 
@@ -5304,7 +5515,14 @@ namespace Enf.OcsFFT.App.Views
                 _laneSuppressed = 0;
             }
             LaneChart.SetVisibleLanes(LaneVisibility());
-            UpdateLaneEdgeCounts(tail, 0, 0, liveSeams, (int)rate);
+            long edgeNowMs = _liveClock.ElapsedMilliseconds;
+            if (edgeNowMs - _lastLiveEdgeUiMs >= 180L
+                || (DecodePanel != null && DecodePanel.Visibility == Visibility.Visible
+                    && DecodeResultsTabs != null && DecodeResultsTabs.SelectedIndex == 2))
+            {
+                _lastLiveEdgeUiMs = edgeNowMs;
+                UpdateLaneEdgeCounts(tail, 0, 0, liveSeams, (int)rate);
+            }
             // A live frame is a short tail of the retained record, NOT the
             // limit of zoom-out. The next tick can copy a wider tail, up to
             // the explicit chart budget, without stopping acquisition.
@@ -5439,7 +5657,10 @@ namespace Enf.OcsFFT.App.Views
             if (_liveClock.ElapsedMilliseconds - _lastLiveStatsMs >= 180)
             {
                 _lastLiveStatsMs = _liveClock.ElapsedMilliseconds;
-                FillLaneStatistics();   // R174.8: the table rides the live window too
+                if (IsLaneStatsTabActive())
+                {
+                    FillLaneStatistics();   // R174.8: the table rides the live window too
+                }
                 RefreshMeasureCards();   // R174.9: the glass cards ride it too
             }
             _livePushedSamples = count;
@@ -5464,9 +5685,11 @@ namespace Enf.OcsFFT.App.Views
             _lastLiveDiagMs = now;
             _lastLiveDiagTotal = total;
 
-            int[] edges = tail.Length > 1
-                ? LogicFilter.EdgesOfAll(tail, ChannelCatalog.DigitalInputCount, 0, 0, null)
-                : new int[ChannelCatalog.DigitalInputCount];
+            int[] edges = _edgeCountScratch;
+            if (tail.Length > 1)
+                LogicFilter.EdgesOfAllInto(tail, ChannelCatalog.DigitalInputCount, 0, 0, null, edges);
+            else
+                Array.Clear(edges, 0, edges.Length);
             int laneCount = _liveLaneExtent;
             var edgeText = new StringBuilder("last ")
                 .Append(tail.Length.ToString("N0", CultureInfo.InvariantCulture)).Append(" samples: ");
@@ -5983,6 +6206,7 @@ namespace Enf.OcsFFT.App.Views
                 }
             }
             _liveRunning = false;
+            Workbench.Current.Release(WorkbenchResources.BoardLogicHardware, WorkbenchInstruments.LogicAnalyzer);
             _decodeSessionVersion++;
             _liveClock.Stop();
             RefreshLiveQualitySnapshot(true);
@@ -10892,6 +11116,8 @@ namespace Enf.OcsFFT.App.Views
             // Do not free its MaxPerf hold before that acknowledgement exists.
             if (_liveWorker == null && !_logicStopUnconfirmed && !_boardCaptureBusy
                 && MayReleaseMaxPerfOnClose(closingDev)) ReleaseAllHeld();
+            if (_liveWorker == null && !_boardCaptureBusy)
+                Workbench.Current.Release(WorkbenchResources.BoardLogicHardware, WorkbenchInstruments.LogicAnalyzer);
             if (_liveWorker == null) _liveRecord = null;
             try
             {

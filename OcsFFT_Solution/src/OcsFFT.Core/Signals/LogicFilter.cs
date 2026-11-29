@@ -347,23 +347,7 @@ namespace Enf.OcsFFT.Core.Signals
             if (laneCount < 0) laneCount = 0;
             if (laneCount > 32) laneCount = 32;
             var counts = new int[laneCount];
-            if (words == null || words.Length < 2 || laneCount == 0) return counts;
-            uint mask = laneCount >= 32 ? uint.MaxValue : ((1u << laneCount) - 1u);
-            uint prev = words[0] & mask;
-            for (int i = 1; i < words.Length; i++)
-            {
-                uint cur = words[i] & mask;
-                uint diff = cur ^ prev;
-                if (diff == 0u) continue;
-                prev = cur;
-                int lane = 0;
-                while (diff != 0u && lane < laneCount)
-                {
-                    if ((diff & 1u) != 0u) counts[lane]++;
-                    diff >>= 1;
-                    lane++;
-                }
-            }
+            EdgesOfAllInto(words, laneCount, 0, 0, null, counts);
             return counts;
         }
 
@@ -372,21 +356,52 @@ namespace Enf.OcsFFT.Core.Signals
         /// Live never counts inter-burst phase jumps as lane edges.</summary>
         public static int[] EdgesOfAll(uint[] words, int laneCount, int segmentLength, int segmentOffset, int[] segmentStarts)
         {
-            if (words == null || words.Length < 2)
-            {
-                return EdgesOfAll(words, laneCount);
-            }
-            int[] seams = BuildSeamIndexArray(words.Length, segmentLength, segmentOffset, segmentStarts);
-            if (seams.Length == 0)
-            {
-                return EdgesOfAll(words, laneCount);
-            }
             if (laneCount < 0) laneCount = 0;
             if (laneCount > 32) laneCount = 32;
             var counts = new int[laneCount];
-            if (laneCount == 0) return counts;
-            uint mask = laneCount >= 32 ? uint.MaxValue : ((1u << laneCount) - 1u);
+            EdgesOfAllInto(words, laneCount, segmentLength, segmentOffset, segmentStarts, counts);
+            return counts;
+        }
+
+        public static void EdgesOfAll(uint[] words, int laneCount, int segmentLength,
+            int segmentOffset, int[] segmentStarts, int[] counts)
+        {
+            EdgesOfAllInto(words, laneCount, segmentLength, segmentOffset, segmentStarts, counts);
+        }
+
+        public static void EdgesOfAllInto(uint[] words, int laneCount, int segmentLength,
+            int segmentOffset, int[] segmentStarts, int[] counts)
+        {
+            if (counts == null) throw new ArgumentNullException("counts");
+            if (laneCount < 0) laneCount = 0;
+            if (laneCount > 32) laneCount = 32;
+            int n = Math.Min(laneCount, counts.Length);
+            Array.Clear(counts, 0, n);
+            if (words == null || words.Length < 2 || n == 0) return;
+
+            int[] seams = (segmentLength > 1 || (segmentStarts != null && segmentStarts.Length > 0))
+                ? BuildSeamIndexArray(words.Length, segmentLength, segmentOffset, segmentStarts)
+                : null;
+            uint mask = n >= 32 ? uint.MaxValue : ((1u << n) - 1u);
             uint prev = words[0] & mask;
+            if (seams == null || seams.Length == 0)
+            {
+                for (int i = 1; i < words.Length; i++)
+                {
+                    uint cur = words[i] & mask;
+                    uint diff = cur ^ prev;
+                    if (diff == 0u) continue;
+                    prev = cur;
+                    int lane = 0;
+                    while (diff != 0u && lane < n)
+                    {
+                        if ((diff & 1u) != 0u) counts[lane]++;
+                        diff >>= 1;
+                        lane++;
+                    }
+                }
+                return;
+            }
             int seamCursor = 0;
             for (int i = 1; i < words.Length; i++)
             {
@@ -401,14 +416,13 @@ namespace Enf.OcsFFT.Core.Signals
                 if (diff == 0u) continue;
                 prev = cur;
                 int lane = 0;
-                while (diff != 0u && lane < laneCount)
+                while (diff != 0u && lane < n)
                 {
                     if ((diff & 1u) != 0u) counts[lane]++;
                     diff >>= 1;
                     lane++;
                 }
             }
-            return counts;
         }
     }
 }

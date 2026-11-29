@@ -63,7 +63,15 @@ namespace Enf.OcsFFT.Charting.Views
         private static readonly Pen GridPen = PenOf(Grid, 1);
         private static readonly Pen SeamPen = PenOf(MarkerA, 1);
         private static readonly Pen ErrorPen = PenOf(Error, 1);
+        private static readonly Pen MarkerAPen = PenOf(MarkerA, 1.5);
+        private static readonly Pen MarkerBPen = PenOf(MarkerB, 1.5);
+        private static readonly Pen ArrowAPen = PenOf(MarkerA, 1.3);
+        private static readonly Pen ArrowBPen = PenOf(MarkerB, 1.3);
         private static readonly Typeface Font = new Typeface("Segoe UI");
+        private readonly FormattedText[] _cachedZeroTexts = new FormattedText[LaneCount];
+        private readonly FormattedText[] _cachedOneTexts = new FormattedText[LaneCount];
+        private double _cachedTextDpi;
+        private FormattedText _cachedT0Label, _cachedT1Label;
         private readonly bool[] _visible = new bool[LaneCount];
         private readonly string[] _names = new string[LaneCount];
         private readonly string[] _badges = new string[LaneCount];
@@ -452,10 +460,12 @@ namespace Enf.OcsFFT.Charting.Views
                 Math.Max(1, (int)width)));
             Task.Run(() =>
             {
-                NativeDigitalSnapshot exact = null;
-                try { exact = NativeLogicSlice.FromVisibleWordsEdgePreserving(words, rate, LaneCount,
-                    mask, length, offset, seams, from, to, t0); }
-                catch (ArgumentException) { /* too many essential anchors: use counted density */ }
+                NativeDigitalSnapshot exact;
+                if (!NativeLogicSlice.TryFromVisibleWordsEdgePreserving(words, rate, LaneCount,
+                    mask, length, offset, seams, from, to, t0, out exact))
+                {
+                    exact = null;
+                }
                 NativeLogicDensity density = exact == null
                     ? NativeLogicDensityProjection.Build(words, first, after-first, LaneCount,
                         mask, length, offset, seams, bins) : null;
@@ -481,6 +491,20 @@ namespace Enf.OcsFFT.Charting.Views
         { int[] rows = Rows(); if (rows.Length <= 3 || _laneScroll == 0) return rows;
           int count = Math.Min(rows.Length - _laneScroll, Math.Max(3, rows.Length - _laneScroll));
           var output = new int[count]; Array.Copy(rows, _laneScroll, output, 0, count); return output; }
+        private void EnsureCachedGlyphs()
+        {
+            double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+            if (Math.Abs(dpi - _cachedTextDpi) < 1e-6 && _cachedZeroTexts[0] != null) return;
+            _cachedTextDpi = dpi;
+            for (int lane = 0; lane < LaneCount; lane++)
+            {
+                _cachedZeroTexts[lane] = F("0", 10, LaneBrushes[lane]);
+                _cachedOneTexts[lane] = F("1", 10, LaneBrushes[lane]);
+            }
+            _cachedT1Label = F("T1", 9, MarkerB);
+            _cachedT0Label = F("T0", 9, MarkerA);
+        }
+
         private FormattedText F(string text, double size, Brush brush)
         { return new FormattedText(text ?? "", CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
             Font, size, brush, VisualTreeHelper.GetDpi(this).PixelsPerDip); }
@@ -541,10 +565,9 @@ namespace Enf.OcsFFT.Charting.Views
             if (_exact == null || _words == null || h < 24 || _after - _first > MaxLevelLabelSamples)
                 return;
             uint mask = 1u << lane;
-            // Two glyphs per lane/render, not one FormattedText allocation
-            // per pulse on a 20 MS/s Live chart.
-            FormattedText zero = F("0", 10, LaneBrushes[lane]);
-            FormattedText one = F("1", 10, LaneBrushes[lane]);
+            EnsureCachedGlyphs();
+            FormattedText zero = _cachedZeroTexts[lane];
+            FormattedText one = _cachedOneTexts[lane];
             for (int start = _first; start < _after;)
             {
                 int level = (_words[start] & mask) == 0 ? 0 : 1;
@@ -671,6 +694,12 @@ namespace Enf.OcsFFT.Charting.Views
                 }
                 else if (visualDensity != null)
                 {
+                    double rectY = y + h * .19;
+                    double rectH = Math.Max(1, h * .62);
+                    Brush runBrush = null;
+                    Pen runPen = null;
+                    double runStart = 0, runEnd = 0;
+                    bool hasRun = false;
                     for (int b = 0; b < visualDensity.BinCount; b++)
                     {
                         NativeLogicDensityBin bin = visualDensity.BinAt(b);
@@ -680,9 +709,24 @@ namespace Enf.OcsFFT.Charting.Views
                         Brush brush = bin.SeamCount != 0 ? Mixed
                             : bin.EdgesForLane(lane) != 0 ? LaneBrushes[lane]
                             : (bin.FirstLevel & (1u << lane)) != 0 ? LaneHigh[lane] : LaneLow[lane];
-                        dc.DrawRectangle(brush, bin.SeamCount != 0 ? SeamPen : null,
-                            new Rect(a, y + h * .19, Math.Max(1, z - a), Math.Max(1, h * .62)));
+                        Pen pen = bin.SeamCount != 0 ? SeamPen : null;
+                        if (hasRun && ReferenceEquals(runBrush, brush) && ReferenceEquals(runPen, pen) && a <= runEnd + 0.5)
+                        {
+                            if (z > runEnd) runEnd = z;
+                        }
+                        else
+                        {
+                            if (hasRun)
+                                dc.DrawRectangle(runBrush, runPen, new Rect(runStart, rectY, Math.Max(1, runEnd - runStart), rectH));
+                            runBrush = brush;
+                            runPen = pen;
+                            runStart = a;
+                            runEnd = z;
+                            hasRun = true;
+                        }
                     }
+                    if (hasRun)
+                        dc.DrawRectangle(runBrush, runPen, new Rect(runStart, rectY, Math.Max(1, runEnd - runStart), rectH));
                 }
                 DrawSampleLevelLabels(dc, lane, y, h, plot);
             }
@@ -732,7 +776,7 @@ namespace Enf.OcsFFT.Charting.Views
                 dc.DrawRectangle(Glass, GridPen, new Rect(X(region.A), plot.Top,
                     Math.Max(1, X(region.B) - X(region.A)), plot.Height));
             for (int i = 0; i < 2; i++) if (_markers[i].HasValue)
-                dc.DrawLine(PenOf(i == 0 ? MarkerA : MarkerB, 1.5),
+                dc.DrawLine(i == 0 ? MarkerAPen : MarkerBPen,
                     new Point(X(_markers[i].Value), plot.Top), new Point(X(_markers[i].Value), plot.Bottom));
             if (_trigger.HasValue)
             { dc.DrawLine(SeamPen, new Point(X(_trigger.Value), plot.Top), new Point(X(_trigger.Value), plot.Bottom));
@@ -813,24 +857,24 @@ namespace Enf.OcsFFT.Charting.Views
             // their captions explicitly say they are not time-scaled.
             if (arrowHeight > 0)
             {
+                EnsureCachedGlyphs();
                 double ay = box.Bottom - 17;
-                DrawSchematicArrow(dc, x + 12, ay, "T1", MarkerB, width);
-                DrawSchematicArrow(dc, x + width / 2 + 4, ay, "T0", MarkerA, width);
+                DrawSchematicArrow(dc, x + 12, ay, _cachedT1Label, ArrowBPen, width);
+                DrawSchematicArrow(dc, x + width / 2 + 4, ay, _cachedT0Label, ArrowAPen, width);
             }
         }
 
         private void DrawSchematicArrow(DrawingContext dc, double x, double y,
-            string label, Brush brush, double panelWidth)
+            FormattedText labelText, Pen pen, double panelWidth)
         {
             double length = Math.Min(70, panelWidth / 2 - 45);
             double end = x + length;
-            Pen pen = PenOf(brush, 1.3);
             dc.DrawLine(pen, new Point(x, y), new Point(end, y));
             dc.DrawLine(pen, new Point(x, y), new Point(x + 4, y - 3));
             dc.DrawLine(pen, new Point(x, y), new Point(x + 4, y + 3));
             dc.DrawLine(pen, new Point(end, y), new Point(end - 4, y - 3));
             dc.DrawLine(pen, new Point(end, y), new Point(end - 4, y + 3));
-            dc.DrawText(F(label, 9, brush), new Point(end + 4, y - 7));
+            dc.DrawText(labelText, new Point(end + 4, y - 7));
         }
 
         private readonly Dictionary<Color, Brush> _bandBrushes = new Dictionary<Color, Brush>();

@@ -309,6 +309,14 @@ namespace Enf.OcsFFT.App.Views
                     failReason = "Logic Analyzer hardware is currently held (" + held + "). Pause Logic Analyzer Live first.";
                     return false;
                 }
+                string laOwner;
+                if (!Workbench.Current.TryClaim(WorkbenchResources.BoardLogicHardware,
+                    WorkbenchInstruments.EyeJitter, out laOwner))
+                {
+                    failReason = "Logic Analyzer hardware is currently in use by "
+                        + (WorkbenchInstruments.LabelOf(laOwner) ?? laOwner) + ".";
+                    return false;
+                }
                 try
                 {
                     var app = Application.Current as App;
@@ -326,11 +334,14 @@ namespace Enf.OcsFFT.App.Views
                     // ENF_LogicPackWord on STM32H743 packs PH8->bit0, PH9->bit1, PH11..PH15->bits 2..6 into lanes 0..6
                     int laneIdx = ChannelLaneCombo != null && ChannelLaneCombo.SelectedIndex >= 0 ? ChannelLaneCombo.SelectedIndex : 0;
                     uint mask = 1u << Math.Min(15, laneIdx);
+                    double vdd = (board.Capabilities != null && board.Capabilities.HasMeasuredVref)
+                        ? board.Capabilities.MeasuredVrefVolts
+                        : 3.3;
 
                     var wave = new double[rec.Words.Length];
                     for (int i = 0; i < rec.Words.Length; i++)
                     {
-                        wave[i] = (rec.Words[i] & mask) != 0 ? 3.3 : 0.0;
+                        wave[i] = (rec.Words[i] & mask) != 0 ? vdd : 0.0;
                     }
                     // These are sampled logic levels, not an analog edge
                     // waveform. Keep every code: smoothing can erase narrow
@@ -338,13 +349,17 @@ namespace Enf.OcsFFT.App.Views
                     _samples = wave;
                     _fs = rec.ActualRateHz > 0 ? rec.ActualRateHz : askRate;
                     _sourceLabel = "STM32H743 Port H D" + laneIdx.ToString(CultureInfo.InvariantCulture) + " @ " + FormatHz(_fs)
-                        + " (sampled logic levels; no analog edge shape)";
+                        + " (sampled logic levels, VDD " + vdd.ToString("0.00", CultureInfo.InvariantCulture) + " V; no analog edge shape)";
                     return true;
                 }
                 catch (Exception ex)
                 {
                     failReason = "Port H capture failed: " + ex.Message;
                     return false;
+                }
+                finally
+                {
+                    Workbench.Current.Release(WorkbenchResources.BoardLogicHardware, WorkbenchInstruments.EyeJitter);
                 }
             }
             failReason = "Unknown source mode.";

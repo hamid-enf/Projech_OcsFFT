@@ -97,12 +97,12 @@ file named beside it every time this page is generated.
 | Constant | Value | Unit | Site | Governs |
 |---|---|---|---|---|
 | `ENF_MTU_PAYLOAD` | **1472** | bytes | `firmware/enf/enf.h:47` | UDP payload ceiling - one datagram, never fragmented |
-| `ENF_LOGIC_STREAM_MAX_PAIRS` | **340u** | pairs | `firmware/enf/enf.h:974` | LA stream slice, firmware side |
-| `ENF_LOGIC_BLOCK_MAX_PAIRS` | **240u** | pairs | `firmware/enf/enf.h:972` | LA block reply |
-| `ENF_LOGIC_STREAM_READ_MAX_PAIRS` | **236u** | pairs | `firmware/enf/enf.h:991` | LA stream read reply |
-| `ENF_LOGIC_BLOCK_SCAN_MAX` | **8192u** | samples | `firmware/enf/enf.h:1020` | bounded scan inside one block |
-| `ENF_LOGIC_POLL_MAX_BLOCKS` | **64u** | blocks | `firmware/enf/enf.h:1019` | poll-mode drain budget |
-| `LA_DIRECT_MAX_RATE` | **2000000u** | samples/second | `firmware/enf/enf_stm32_port.c:4945` | MODE SWITCH: at or below -> direct path; strictly above -> FIFO path + hold-back |
+| `ENF_LOGIC_STREAM_MAX_PAIRS` | **340u** | pairs | `firmware/enf/enf.h:976` | LA stream slice, firmware side |
+| `ENF_LOGIC_BLOCK_MAX_PAIRS` | **240u** | pairs | `firmware/enf/enf.h:974` | LA block reply |
+| `ENF_LOGIC_STREAM_READ_MAX_PAIRS` | **236u** | pairs | `firmware/enf/enf.h:993` | LA stream read reply |
+| `ENF_LOGIC_BLOCK_SCAN_MAX` | **8192u** | samples | `firmware/enf/enf.h:1022` | bounded scan inside one block |
+| `ENF_LOGIC_POLL_MAX_BLOCKS` | **64u** | blocks | `firmware/enf/enf.h:1021` | poll-mode drain budget |
+| `LA_DIRECT_MAX_RATE` | **2000000u** | samples/second | `firmware/enf/enf_stm32_port.c:5061` | MODE SWITCH: at or below -> direct path; strictly above -> FIFO path + hold-back |
 | `LogicLaws.MinRateHz` | **1000** | Hz | `OcsFFT_Solution/src/OcsFFT.Core/Signals/LogicLaws.cs:20` | slowest legal LA rate |
 | `LogicLaws.StandardMinRateHz` | **10000** | Hz | `OcsFFT_Solution/src/OcsFFT.Core/Signals/LogicLaws.cs:21` | slowest rate in standard mode |
 | `LogicLaws.MaxRateHz` | **40000000** | Hz | `OcsFFT_Solution/src/OcsFFT.Core/Signals/LogicLaws.cs:22` | fastest LA rate in standard mode |
@@ -111,8 +111,8 @@ file named beside it every time this page is generated.
 | `LogicLaws.MaxDepth` | **262144** | samples | `OcsFFT_Solution/src/OcsFFT.Core/Signals/LogicLaws.cs:28` | above this the acquisition switches to streaming |
 | `LogicLaws.GroupLanes` | **13** | lanes | `OcsFFT_Solution/src/OcsFFT.Core/Signals/LogicLaws.cs:118` | lanes in one capture group |
 | `LogicLaws.StreamSliceMaxSamples` | **8192** | samples | `OcsFFT_Solution/src/OcsFFT.Core/Signals/LogicLaws.cs:813` | host-side stream slice |
-| `AutoResumeMaxSamples` | **2000000** | samples | `OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs:10830` | a COUNT of samples - NOT the firmware's 2 MS/s rate switch |
-| `LiveChartMaxTailSamples` | **1L << 20** | samples | `OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs:504` | live chart tail window |
+| `AutoResumeMaxSamples` | **2000000** | samples | `OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs:11054` | a COUNT of samples - NOT the firmware's 2 MS/s rate switch |
+| `LiveChartMaxTailSamples` | **1L << 20** | samples | `OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs:512` | live chart tail window |
 | `LaSessionFile.MaxLaWords` | **50 * 1000 * 1000** | words | `OcsFFT_Solution/src/OcsFFT.Core/Capture/LaSessionFile.cs:73` | refusal ceiling for a session payload |
 | `LaSessionFile.MaxHeaderBytes` | **8L * 1024 * 1024** | bytes | `OcsFFT_Solution/src/OcsFFT.Core/Capture/LaSessionFile.cs:74` | refusal ceiling for a session header |
 | `LaSessionFile.PayloadChunkBytes` | **64 * 1024** | bytes | `OcsFFT_Solution/src/OcsFFT.Core/Capture/LaSessionFile.cs:574` | streaming chunk size |

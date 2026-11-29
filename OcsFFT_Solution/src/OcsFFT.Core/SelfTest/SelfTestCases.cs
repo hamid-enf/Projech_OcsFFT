@@ -8862,6 +8862,16 @@ namespace Enf.OcsFFT.Core
                 delegate { string o; hub.TryClaim(WorkbenchResources.CaptureRecording, "nonexistent", out o); },
                 "unknown owner instrument rejected");
 
+            string laOwner;
+            SelfTestHost.Check(hub.TryClaim(WorkbenchResources.BoardLogicHardware, WorkbenchInstruments.LogicAnalyzer, out laOwner)
+                && !hub.TryClaim(WorkbenchResources.BoardLogicHardware, WorkbenchInstruments.MixedSignal, out laOwner)
+                && laOwner == WorkbenchInstruments.LogicAnalyzer
+                && !hub.TryClaim(WorkbenchResources.BoardLogicHardware, WorkbenchInstruments.EyeJitter, out laOwner)
+                && laOwner == WorkbenchInstruments.LogicAnalyzer
+                && hub.Release(WorkbenchResources.BoardLogicHardware, WorkbenchInstruments.LogicAnalyzer)
+                && hub.TryClaim(WorkbenchResources.BoardLogicHardware, WorkbenchInstruments.MixedSignal, out laOwner),
+                "BoardLogicHardware resource arbitration arbitrates LA vs MSO vs EyeJitter cleanly");
+
             // Scenario: the full record lifecycle as the Signal Lab drives it.
             events.Clear();
             hub.TryClaim(WorkbenchResources.CaptureRecording, WorkbenchInstruments.SignalLab, out owner);

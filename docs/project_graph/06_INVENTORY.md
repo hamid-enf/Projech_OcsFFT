@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (127 files, 149,713 lines)
+### OcsFFT.App (127 files, 150,898 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -32,10 +32,10 @@ here it is not tracked by git.
 | OcsFFT.App/Controls/NativeMesh3DPlot.cs | 191 | NativeMesh3DPlot |
 | OcsFFT.App/Controls/NativePoleZeroCanvas.cs | 218 | NativePoleZeroCanvas, PoleZeroMarker |
 | OcsFFT.App/Controls/NativeRobotArenaCanvas.cs | 319 | NativeRobotArenaCanvas |
-| OcsFFT.App/Controls/NativeScopeChart.cs | 5,553 | NativeScopeChart, OverviewSummary |
+| OcsFFT.App/Controls/NativeScopeChart.cs | 5,577 | NativeScopeChart, OverviewSummary |
 | OcsFFT.App/Controls/NativeScopeHeatmap.cs | 333 | NativeScopeHeatmap |
 | OcsFFT.App/Controls/NativeSmithChartControl.cs | 350 | NativeSmithChartControl |
-| OcsFFT.App/Controls/NativeSpectrogramChart.cs | 996 | NativeSpectrogramChart |
+| OcsFFT.App/Controls/NativeSpectrogramChart.cs | 1,164 | NativeSpectrogramChart |
 | OcsFFT.App/Controls/NativeVcdWaveCanvas.cs | 232 | NativeVcdWaveCanvas |
 | OcsFFT.App/Controls/PartsVaultVisuals.cs | 521 | InventoryBarChartControl, PartVisualPreviewControl |
 | OcsFFT.App/Controls/ScopeChartMigrationContract.cs | 238 | IScopeChartBundle, IScopePersistenceSurface, IScopeWaveformSurface, NativeScopeChartPersistenceAdapter, NativeScopeChartWaveformAdapter, SciChartScopePersistenceAdapter, ... |
@@ -60,7 +60,7 @@ here it is not tracked by git.
 | OcsFFT.App/Services/FirewallGate.cs | 252 | FirewallGate |
 | OcsFFT.App/Services/FirewallHelper.cs | 102 | FirewallHelper |
 | OcsFFT.App/Services/HardwareSweepRunner.cs | 207 | HardwareSweepCapture, HardwareSweepRunner |
-| OcsFFT.App/Services/ScopeTapHub.cs | 2,360 | LiveFftChannelSnapshot, LiveFftConfig, ScopeTapChannel, ScopeTapHub, ScopeTapLockReport, ScopeTapProducer, ... |
+| OcsFFT.App/Services/ScopeTapHub.cs | 2,420 | LiveFftChannelSnapshot, LiveFftConfig, ScopeTapChannel, ScopeTapHub, ScopeTapLockReport, ScopeTapProducer, ... |
 | OcsFFT.App/Services/SequenceWire.cs | 142 | SequenceWire, SequenceWireHost |
 | OcsFFT.App/Services/SerialService.cs | 441 | ConnectionState, SerialService |
 | OcsFFT.App/Services/SerialTapHub.cs | 65 | SerialTapHub |
@@ -83,13 +83,13 @@ here it is not tracked by git.
 | OcsFFT.App/Views/DigitalScopeWindow.RackFile.cs | 230 | DigitalScopeWindow |
 | OcsFFT.App/Views/DigitalScopeWindow.RackPlan.cs | 173 | DigitalScopeWindow |
 | OcsFFT.App/Views/DigitalScopeWindow.xaml.cs | 2,340 | DigitalScopeWindow |
-| OcsFFT.App/Views/DspLabWindow.AudioLab.cs | 2,274 | DspLabWindow |
-| OcsFFT.App/Views/DspLabWindow.CompleteLab.cs | 2,899 | DspLabWindow |
-| OcsFFT.App/Views/DspLabWindow.CurriculumAndAdvanced.cs | 4,432 | DspLabWindow |
+| OcsFFT.App/Views/DspLabWindow.AudioLab.cs | 2,244 | DspLabWindow |
+| OcsFFT.App/Views/DspLabWindow.CompleteLab.cs | 2,909 | DspLabWindow |
+| OcsFFT.App/Views/DspLabWindow.CurriculumAndAdvanced.cs | 4,428 | DspLabWindow |
 | OcsFFT.App/Views/DspLabWindow.IeeeLab.cs | 445 | DspLabWindow |
-| OcsFFT.App/Views/DspLabWindow.xaml.cs | 2,786 | DspLabWindow |
+| OcsFFT.App/Views/DspLabWindow.xaml.cs | 2,961 | DspLabWindow |
 | OcsFFT.App/Views/EresWindow.xaml.cs | 256 | EresWindow |
-| OcsFFT.App/Views/EyeJitterWindow.xaml.cs | 1,053 | EyeJitterWindow |
+| OcsFFT.App/Views/EyeJitterWindow.xaml.cs | 1,068 | EyeJitterWindow |
 | OcsFFT.App/Views/FftAnalyzerWindow.LiveSync.cs | 342 | FftAnalyzerWindow |
 | OcsFFT.App/Views/FftAnalyzerWindow.NativeSpectrum.cs | 46 | FftAnalyzerWindow |
 | OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs | 7,592 | FftAnalyzerWindow |
@@ -101,10 +101,10 @@ here it is not tracked by git.
 | OcsFFT.App/Views/LogicAnalyzerWindow.DecodedGate.cs | 856 | LogicAnalyzerWindow |
 | OcsFFT.App/Views/LogicAnalyzerWindow.FrozenGuides.cs | 300 | LogicAnalyzerWindow |
 | OcsFFT.App/Views/LogicAnalyzerWindow.NativePreview.cs | 89 | LogicAnalyzerWindow |
-| OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs | 12,500 | DecodeRowItem, LogicAnalyzerWindow |
+| OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs | 12,726 | DecodeRowItem, LogicAnalyzerWindow |
 | OcsFFT.App/Views/MeasurementSuiteWindow.xaml.cs | 2,684 | MeasurementSuiteWindow |
 | OcsFFT.App/Views/MixedSignalWindow.NativeTime.cs | 100 | MixedSignalWindow |
-| OcsFFT.App/Views/MixedSignalWindow.xaml.cs | 4,018 | MixedSignalWindow |
+| OcsFFT.App/Views/MixedSignalWindow.xaml.cs | 4,251 | MixedSignalWindow |
 | OcsFFT.App/Views/ModulationAnalyzerWindow.xaml.cs | 436 | ModulationAnalyzerWindow |
 | OcsFFT.App/Views/MotorAnalyzerWindow.xaml.cs | 512 | MotorAnalyzerWindow |
 | OcsFFT.App/Views/NativeChartLabWindow.cs | 1,893 | NativeChartLabWindow |
@@ -118,7 +118,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/OscilloscopeWindow.QuickPhase.cs | 505 | OscilloscopeWindow |
 | OcsFFT.App/Views/OscilloscopeWindow.RawArchive.cs | 339 | OscilloscopeWindow |
 | OcsFFT.App/Views/OscilloscopeWindow.ScopeLogger.cs | 648 | OscilloscopeWindow |
-| OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | 30,223 | AveragingDecimator, OscilloscopeWindow |
+| OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | 30,243 | AveragingDecimator, OscilloscopeWindow |
 | OcsFFT.App/Views/PartsVaultWindow.xaml.cs | 733 | PartsVaultWindow |
 | OcsFFT.App/Views/PatternOutWindow.xaml.cs | 431 | PatternOutWindow |
 | OcsFFT.App/Views/PlanarFastMetricsFeed.cs | 190 | PlanarFastMetricsFeed |
@@ -138,12 +138,12 @@ here it is not tracked by git.
 | OcsFFT.App/Views/SignalLabWindow.NativeTime.cs | 76 | SignalLabWindow |
 | OcsFFT.App/Views/SignalLabWindow.RecipePreview.cs | 210 | SignalLabWindow |
 | OcsFFT.App/Views/SignalLabWindow.xaml.cs | 5,276 | SignalLabWindow |
-| OcsFFT.App/Views/SpectrogramWindow.xaml.cs | 2,889 | SpectrogramWindow |
+| OcsFFT.App/Views/SpectrogramWindow.xaml.cs | 3,177 | SpectrogramWindow |
 | OcsFFT.App/Views/TerminalView.xaml.cs | 596 | TerminalView |
 | OcsFFT.App/Views/TestSequenceWindow.xaml.cs | 450 | TestSequenceWindow |
 | OcsFFT.App/Views/WelchPsdWindow.xaml.cs | 272 | WelchPsdWindow |
 
-### OcsFFT.Charting (23 files, 19,548 lines)
+### OcsFFT.Charting (23 files, 19,834 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -161,8 +161,8 @@ here it is not tracked by git.
 | OcsFFT.Charting/Views/NativeEncoderGuides.cs | 227 | NativeEncoderGuideReport, NativeEncoderGuides |
 | OcsFFT.Charting/Views/NativeHeatmapChart.cs | 437 | NativeHeatmapChart |
 | OcsFFT.Charting/Views/NativeLogicAnalyzerChart.FrozenGuides.cs | 569 | NativeLogicAnalyzerChart |
-| OcsFFT.Charting/Views/NativeLogicAnalyzerChart.cs | 1,186 | DecodedSkipRegion, NativeLogicAnalyzerChart |
-| OcsFFT.Charting/Views/NativeMsoUnifiedChart.cs | 545 | NativeMsoUnifiedChart |
+| OcsFFT.Charting/Views/NativeLogicAnalyzerChart.cs | 1,230 | DecodedSkipRegion, NativeLogicAnalyzerChart |
+| OcsFFT.Charting/Views/NativeMsoUnifiedChart.cs | 787 | NativeMsoUnifiedChart |
 | OcsFFT.Charting/Views/RecordNavigator.cs | 409 | RecordNavigator |
 | OcsFFT.Charting/Views/ScopeDemoWindow.xaml.cs | 216 | ScopeDemoWindow |
 | OcsFFT.Charting/Views/SimpleHeatmapChart.xaml.cs | 919 | SimpleHeatmapChart |
@@ -171,7 +171,7 @@ here it is not tracked by git.
 | OcsFFT.Charting/Views/XyTraceChart.xaml.cs | 316 | XyTraceChart |
 | OcsFFT.Charting/Views/ZoomToolbar.xaml.cs | 198 | ZoomToolbar |
 
-### OcsFFT.Charting.Native (42 files, 11,962 lines)
+### OcsFFT.Charting.Native (42 files, 12,003 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -196,7 +196,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeHeatmapSurface.cs | 544 | NativeHeatmapSurface |
 | OcsFFT.Charting.Native/NativeLaneMarks.cs | 257 | NativeLaneMarks |
 | OcsFFT.Charting.Native/NativeLogicDensity.cs | 165 | NativeLogicDensity, NativeLogicDensityBin, NativeLogicDensityProjection |
-| OcsFFT.Charting.Native/NativeLogicSlice.cs | 155 | NativeLogicSlice |
+| OcsFFT.Charting.Native/NativeLogicSlice.cs | 196 | NativeLogicSlice |
 | OcsFFT.Charting.Native/NativeMesh3D.cs | 280 | NativeHeightMesh, NativeMeshAxes, NativeMeshDirections, NativeMeshHit, NativeMeshLine, NativeMeshNeighbor, ... |
 | OcsFFT.Charting.Native/NativeMeshSurface.cs | 591 | NativeMeshSurface |
 | OcsFFT.Charting.Native/NativeMsoSlice.cs | 125 | NativeDigitalSnapshot, NativeMsoSlice |
@@ -218,7 +218,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (660 files, 277,847 lines)
+### OcsFFT.Core (660 files, 278,342 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -352,7 +352,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Capture/IncrementalDecodeSession.cs | 307 | DecodeSnapshot, DecodeStep, DecodedLogicFrame, IncrementalDecodeSession |
 | OcsFFT.Core/Capture/LaSessionFile.cs | 599 | LaSessionDocument, LaSessionFile |
 | OcsFFT.Core/Capture/LaneMeasurementExport.cs | 150 | LaneMeasurementExport |
-| OcsFFT.Core/Capture/LiveIngestBuffer.cs | 721 | LiveIngestBlock, LiveIngestBuffer |
+| OcsFFT.Core/Capture/LiveIngestBuffer.cs | 800 | LiveIngestBlock, LiveIngestBuffer |
 | OcsFFT.Core/Capture/LiveRecord.cs | 772 | LiveRecord |
 | OcsFFT.Core/Capture/LogicCsvExport.cs | 279 | LogicCsvExport |
 | OcsFFT.Core/Capture/LogicDecodeScheduler.cs | 456 | LogicDecodeScheduler, LogicDecodeSlot, LogicEdgeFifo |
@@ -385,7 +385,7 @@ here it is not tracked by git.
 | OcsFFT.Core/CommandButton.cs | 318 | AutoSendLimits, AutoSendSpec, CommandButton, Dicts |
 | OcsFFT.Core/ConfigStore.cs | 206 | ConfigLoadResult, ConfigStore |
 | OcsFFT.Core/Devices/AdcSampleTimeTable.cs | 276 | AdcSampleTimeTable |
-| OcsFFT.Core/Devices/DeviceModel.cs | 363 | AcquisitionRequest, ChannelRequest, DeviceCapabilities, DeviceChannel, DeviceChannelData, DeviceDataEventArgs, ... |
+| OcsFFT.Core/Devices/DeviceModel.cs | 366 | AcquisitionRequest, ChannelRequest, DeviceCapabilities, DeviceChannel, DeviceChannelData, DeviceDataEventArgs, ... |
 | OcsFFT.Core/Devices/DeviceStreamSource.cs | 1,043 | DeviceStreamSource |
 | OcsFFT.Core/Devices/EarlyRecordAttachment.cs | 47 | EarlyRecordAttachment |
 | OcsFFT.Core/Devices/FileBackend.cs | 342 | FileBackend |
@@ -570,9 +570,9 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/LazyCaptureIntegrityTests.cs | 215 | LazyCaptureIntegrityTests |
 | OcsFFT.Core/SelfTest/LiveBudgetAndRateCeilingTests.cs | 88 | LiveBudgetAndRateCeilingTests |
 | OcsFFT.Core/SelfTest/LiveEnvelopeIndexTests.cs | 695 | LiveEnvelopeIndexTests |
-| OcsFFT.Core/SelfTest/LiveIngestBufferTests.cs | 722 | LiveIngestBufferTests |
+| OcsFFT.Core/SelfTest/LiveIngestBufferTests.cs | 743 | LiveIngestBufferTests |
 | OcsFFT.Core/SelfTest/LockQualityTests.cs | 235 | LockQualityTests |
-| OcsFFT.Core/SelfTest/LogicBoardProfileTests.cs | 229 | LogicBoardProfileTests |
+| OcsFFT.Core/SelfTest/LogicBoardProfileTests.cs | 266 | LogicBoardProfileTests |
 | OcsFFT.Core/SelfTest/LogicPresetLawTests.cs | 99 | LogicPresetLawTests |
 | OcsFFT.Core/SelfTest/LoopGridTests.cs | 241 | LoopGridTests |
 | OcsFFT.Core/SelfTest/LoopSeamLawTests.cs | 56 | LoopSeamLawTests |
@@ -612,7 +612,7 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/SeamGridBatteryTests.cs | 106 | SeamGridBatteryTests |
 | OcsFFT.Core/SelfTest/SeamRunsTests.cs | 107 | SeamRunsTests |
 | OcsFFT.Core/SelfTest/SeamSafeRowsTests.cs | 130 | SeamSafeRowsTests |
-| OcsFFT.Core/SelfTest/SelfTestCases.cs | 48,705 | AccuracyTests, AdcSampleTimeTests, AdvancedTriggerTests, AgentV14NewLogicTests, AggregatorTests, AppendPointCapTests, ... |
+| OcsFFT.Core/SelfTest/SelfTestCases.cs | 48,715 | AccuracyTests, AdcSampleTimeTests, AdvancedTriggerTests, AgentV14NewLogicTests, AggregatorTests, AppendPointCapTests, ... |
 | OcsFFT.Core/SelfTest/SelfTestHost.cs | 809 | SelfTestHost, SelfTestResult, TestSectionMapTests |
 | OcsFFT.Core/SelfTest/SequencerIsolatedTests.cs | 61 | SequencerIsolatedSuite, SequencerIsolatedTests |
 | OcsFFT.Core/SelfTest/SequencerProMarketTests.cs | 40 | SequencerProMarketTests |
@@ -751,8 +751,8 @@ here it is not tracked by git.
 | OcsFFT.Core/Signals/ListSweepGenerator.cs | 129 | ListSweepGenerator |
 | OcsFFT.Core/Signals/LivePlayPump.cs | 437 | LivePlayBlock, LivePlayPump |
 | OcsFFT.Core/Signals/LogicAnalyzer.cs | 544 | EdgeList, LaneStats, LogicAnalyzer, LogicCapture |
-| OcsFFT.Core/Signals/LogicBlock.cs | 505 | LogicBlock, LogicBlockHeader |
-| OcsFFT.Core/Signals/LogicFilter.cs | 414 | LogicFilter |
+| OcsFFT.Core/Signals/LogicBlock.cs | 559 | LogicBlock, LogicBlockHeader, LogicPullMode |
+| OcsFFT.Core/Signals/LogicFilter.cs | 428 | LogicFilter |
 | OcsFFT.Core/Signals/LogicLaws.cs | 974 | LogicLaws |
 | OcsFFT.Core/Signals/LogicRateOffer.cs | 247 | LogicRateExchange, LogicRateOffer |
 | OcsFFT.Core/Signals/LogicSpikeCensus.cs | 349 | Census, LaneCensus, LogicSpikeCensus |
@@ -765,13 +765,13 @@ here it is not tracked by git.
 | OcsFFT.Core/Signals/MathEngine.cs | 1,004 | MathEngine |
 | OcsFFT.Core/Signals/MeasurementMath.cs | 811 | MeasurementMath, MeasurementStats |
 | OcsFFT.Core/Signals/MeasurementSuite.cs | 886 | MeasurementDemo, MeasurementLog, MeasurementLogEntry, ThresholdMath, ThresholdSet, TrendSeries, ... |
-| OcsFFT.Core/Signals/MixedCapture.cs | 943 | MixedCapture, MixedCorrelationMath, MixedCorrelationReport, MixedDemo, MixedViewMath |
+| OcsFFT.Core/Signals/MixedCapture.cs | 1,146 | MixedCapture, MixedCaptureBuffers, MixedCorrelationMath, MixedCorrelationReport, MixedDemo, MixedViewMath |
 | OcsFFT.Core/Signals/ModernControlAndCircuitsEngine.cs | 1,376 | AecDoubleTalkResult, BispectrumResult, CircuitFaultKind, CompressedSensingResult, DiodeRectifierResult, FpgaResourceEstimate, ... |
 | OcsFFT.Core/Signals/ModulatedSignal.cs | 335 | ModulatedSignal, ModulationMode |
 | OcsFFT.Core/Signals/ModulationMath.cs | 471 | ModulationMath, ModulationResult |
 | OcsFFT.Core/Signals/MsoDepthPlanner.cs | 207 | MsoDepthPlanner |
 | OcsFFT.Core/Signals/MsoExportGuard.cs | 26 | MsoExportGuard |
-| OcsFFT.Core/Signals/MsoLiveAlignmentGuard.cs | 120 | MsoLiveAlignmentGuard |
+| OcsFFT.Core/Signals/MsoLiveAlignmentGuard.cs | 182 | MsoLiveAlignmentGuard |
 | OcsFFT.Core/Signals/MsoMathEngine.cs | 861 | GridProvenance, MsoMathEngine, MsoMathImpact, MsoMathOp, MsoMathResult, MsoMathUnit |
 | OcsFFT.Core/Signals/MsoOutputSpanPlanner.cs | 57 | MsoOutputSpanPlanner |
 | OcsFFT.Core/Signals/MsoSignalPeeler.cs | 4,012 | LockQuality, MsoPeelerMode, MsoPeelerRequest, MsoPeelerResult, MsoSignalPeeler |
@@ -880,7 +880,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Units/ChannelQuantity.cs | 226 | ChannelQuantity, QuantityKind, ShuntWizardAssessment |
 | OcsFFT.Core/Units/ChannelUnits.cs | 48 | ChannelUnits |
 | OcsFFT.Core/Units/EngineeringFormat.cs | 169 | EngineeringFormat |
-| OcsFFT.Core/Workbench.cs | 482 | BusyChangedEventArgs, Instrument, Workbench, WorkbenchHub, WorkbenchInstrumentTier, WorkbenchInstruments, ... |
+| OcsFFT.Core/Workbench.cs | 494 | BusyChangedEventArgs, Instrument, Workbench, WorkbenchHub, WorkbenchInstrumentTier, WorkbenchInstruments, ... |
 | OcsFFT.Core/Xmodem.cs | 543 | IXmodemWire, Xmodem, XmodemResult, XmodemStatus |
 
 ### OcsFFT.Core.Tests (1 files, 267 lines)
@@ -898,18 +898,18 @@ here it is not tracked by git.
 | OcsFFT.Licensing/LicenseManager.cs | 286 | DevLicenseProvider, FreeDefaultProvider, ILicenseProvider, LicenseInfo, LicenseManager |
 | OcsFFT.Licensing/LicensingSelfTest.cs | 198 | LicensingSelfTest |
 
-### OcsFFT.Transport (18 files, 19,891 lines)
+### OcsFFT.Transport (18 files, 19,949 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
 | OcsFFT.Transport/EnfDevice.Decode.cs | 528 | EnfDecodeBatch, EnfDecodeCaps, EnfDecodeStats, EnfDevice |
 | OcsFFT.Transport/EnfDevice.EncoderSync.cs | 218 | EnfDevice |
-| OcsFFT.Transport/EnfDevice.Logic.cs | 1,645 | EnfDevice, EnfLogicCapture, EnfLogicEcho, LogicStopUnconfirmedException |
+| OcsFFT.Transport/EnfDevice.Logic.cs | 1,697 | EnfDevice, EnfLogicCapture, EnfLogicEcho, LogicStopUnconfirmedException |
 | OcsFFT.Transport/EnfDevice.ReliableUdp.cs | 342 | EnfDevice |
-| OcsFFT.Transport/EnfDevice.cs | 6,373 | EnfDevice, EnfDeviceOptions, EnfFaultCounters, EnfFftResultsEventArgs, EnfPackedWireObservation, EnfRawAdcEventArgs, ... |
+| OcsFFT.Transport/EnfDevice.cs | 6,376 | EnfDevice, EnfDeviceOptions, EnfFaultCounters, EnfFftResultsEventArgs, EnfPackedWireObservation, EnfRawAdcEventArgs, ... |
 | OcsFFT.Transport/EnfDeviceSelfTest.cs | 4,754 | DirectDatagramSource, EnfDeviceSelfTest, EnfTestBytes, FakeEnfBoard |
 | OcsFFT.Transport/EnfPackedAdc.cs | 53 | EnfPackedAdc |
-| OcsFFT.Transport/EnfProtocol.cs | 2,957 | EnfAcqConfig, EnfCtlResponse, EnfDacEcho, EnfDacWave, EnfDatagramInfo, EnfEncoderCaps, ... |
+| OcsFFT.Transport/EnfProtocol.cs | 2,960 | EnfAcqConfig, EnfCtlResponse, EnfDacEcho, EnfDacWave, EnfDatagramInfo, EnfEncoderCaps, ... |
 | OcsFFT.Transport/EnfProtocolSelfTest.cs | 1,027 | EnfProtocolSelfTest |
 | OcsFFT.Transport/ITransport.cs | 64 | ITransport |
 | OcsFFT.Transport/LogicTriggerTransportTests.cs | 455 | LogicTriggerTransportTests |
@@ -925,12 +925,12 @@ here it is not tracked by git.
 
 | File | Kind | Lines | Functions | Summary |
 |---|---|---:|---:|---|
-| firmware/enf/enf.h | header | 2,551 | 2 | enf.h — the ENF acquisition library for STM32H743 (P0: the wire protocols). |
+| firmware/enf/enf.h | header | 2,561 | 2 | enf.h — the ENF acquisition library for STM32H743 (P0: the wire protocols). |
 | firmware/enf/enf_config.c | translation unit | 424 | 12 | enf_config.c — the effective-config model: defaults, atomic apply with |
 | firmware/enf/enf_crc.c | translation unit | 69 | 3 | enf_crc.c — CRC-16/MODBUS (poly 0x8005 reflected 0xA001, init 0xFFFF, |
-| firmware/enf/enf_ctl.c | translation unit | 1,786 | 13 | enf_ctl.c — the ENF-CTL v1.1 command plane: the buffer-scan parser and |
+| firmware/enf/enf_ctl.c | translation unit | 1,792 | 13 | enf_ctl.c — the ENF-CTL v1.1 command plane: the buffer-scan parser and |
 | firmware/enf/enf_dac.c | translation unit | 376 | 4 | enf_dac.c — R282m: the AWG command core (the portable half of his |
-| firmware/enf/enf_device.c | translation unit | 393 | 8 | enf_device.c — ENF_Init + ENF_Poll: the main-loop heartbeat. |
+| firmware/enf/enf_device.c | translation unit | 402 | 8 | enf_device.c — ENF_Init + ENF_Poll: the main-loop heartbeat. |
 | firmware/enf/enf_fft.c | translation unit | 166 | 5 | enf_fft.c — R280: the on-board FFT channel's PROTOCOL layer. |
 | firmware/enf/enf_fft_engine.c | translation unit | 285 | 2 | enf_fft_engine.c — R280: the on-board FFT COMPUTE (the FFTA glue). |
 | firmware/enf/enf_frame_v2.c | translation unit | 64 | 5 |  |
@@ -944,12 +944,12 @@ here it is not tracked by git.
 | firmware/enf/enf_frame_v2_tx.c | translation unit | 111 | 6 |  |
 | firmware/enf/enf_frame_v2_tx.h | header | 60 | 0 | Single-thread/event-loop ownership. Callbacks must not re-enter any Tx API; |
 | firmware/enf/enf_internal.h | header | 155 | 1 | enf_internal.h — shared internals of the ENF library (not for users). |
-| firmware/enf/enf_logic.c | translation unit | 1,142 | 34 | enf_logic.c — the LOGIC CAPTURE engine's portable half (R160). |
+| firmware/enf/enf_logic.c | translation unit | 1,193 | 34 | enf_logic.c — the LOGIC CAPTURE engine's portable half (R160). |
 | firmware/enf/enf_logic_decode.c | translation unit | 1,986 | 41 | enf_logic_decode.c — R604: the decoders that run ON THE BOARD. |
 | firmware/enf/enf_pack.c | translation unit | 96 | 5 | enf_pack.c — window wire sizes + the P0 pattern source. |
 | firmware/enf/enf_prof.c | translation unit | 200 | 5 | enf_prof.c — R682 (B28 / B30): the board's OWN cycle table. |
 | firmware/enf/enf_pwm.c | translation unit | 690 | 8 | enf_pwm.c — R148: the PWM-output command core (the portable half of |
-| firmware/enf/enf_stm32_port.c | translation unit | 6,783 | 150 | enf_stm32_port.c — STM32H743 (EWB-STM32H743-NANO FULL V6.0) + lwIP adapter. |
+| firmware/enf/enf_stm32_port.c | translation unit | 6,937 | 155 | enf_stm32_port.c — STM32H743 (EWB-STM32H743-NANO FULL V6.0) + lwIP adapter. |
 | firmware/enf/enf_stm32_port.h | header | 86 | 0 | enf_stm32_port.h — the STM32H743 + lwIP adapter for the ENF library. |
 | firmware/enf/enf_stream.c | translation unit | 813 | 35 | enf_stream.c — the ENF-STREAM v1.1 encoder (the UDP plane, device -> PC, |
 | firmware/enf/tests/enf_decode_goldens.h | header (test) | 99 | 0 | enf_decode_goldens.h - GENERATED by |
@@ -964,7 +964,7 @@ here it is not tracked by git.
 | firmware/enf/tests/stubs/mdma.h | header (test) | 49 | 0 | Host-only MDMA HAL model. Numeric values need only be distinct in this |
 | firmware/enf/tests/stubs/stm32h7xx_hal.h | header (test) | 657 | 1 | stm32h7xx_hal.h — HOST-TEST STUB, not the real HAL. |
 | firmware/enf/tests/stubs/stub_impl.c | translation unit (test) | 899 | 52 | stub_impl.c — the fake HAL/lwIP behaviours for the host adapter test. |
-| firmware/enf/tests/stubs/test_port_stub.c | translation unit (test) | 3,967 | 5 | test_port_stub.c — the HOST smoke tests for the STM32 adapter |
+| firmware/enf/tests/stubs/test_port_stub.c | translation unit (test) | 4,085 | 5 | test_port_stub.c — the HOST smoke tests for the STM32 adapter |
 | firmware/enf/tests/stubs/usart.h | header (test) | 12 | 0 | usart.h — HOST-TEST STUB for Cube's Core/Inc/usart.h. |
 | firmware/enf/tests/test_ffta_parity.c | translation unit (test) | 1,778 | 48 | test_ffta_parity.c — R280: the hardware-FFT parity battery. |
 | firmware/enf/tests/test_frame_v2.c | translation unit (test) | 49 | 2 |  |
@@ -972,7 +972,7 @@ here it is not tracked by git.
 | firmware/enf/tests/test_frame_v2_negotiation.c | translation unit (test) | 20 | 2 |  |
 | firmware/enf/tests/test_frame_v2_session.c | translation unit (test) | 55 | 4 |  |
 | firmware/enf/tests/test_frame_v2_tx.c | translation unit (test) | 68 | 4 |  |
-| firmware/enf/tests/test_host.c | translation unit (test) | 10,535 | 126 | test_host.c — the host-side C unit tests for firmware/enf (P0). |
+| firmware/enf/tests/test_host.c | translation unit (test) | 10,667 | 128 | test_host.c — the host-side C unit tests for firmware/enf (P0). |
 | firmware/enf/tests/test_mdma_host.c | translation unit (test) | 344 | 16 | Compile the ACTUAL STM32 adapter with a fake MDMA HAL. No STM32 timing, |
 | firmware/enf/tests/v2_lwip_stubs/lwip/pbuf.h | header (test) | 7 | 0 |  |
 | firmware/enf/tests/v2_lwip_stubs/lwip/tcp.h | header (test) | 29 | 0 |  |

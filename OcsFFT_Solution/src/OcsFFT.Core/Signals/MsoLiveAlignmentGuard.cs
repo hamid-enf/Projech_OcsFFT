@@ -78,6 +78,68 @@ namespace Enf.OcsFFT.Core.Signals
             return true;
         }
 
+        public static bool TryAlignReusing(double[][] analogChannels, double analogSampleRateHz,
+            uint[] digitalWords, double digitalSampleRateHz, int laneCount, int maxSamples,
+            MixedCapture.MixedCaptureBuffers reusable,
+            out MixedCapture candidate, out string note, out string reason)
+        {
+            if (reusable == null)
+                return TryAlign(analogChannels, analogSampleRateHz, digitalWords,
+                    digitalSampleRateHz, laneCount, maxSamples,
+                    out candidate, out note, out reason);
+            candidate = null;
+            note = null;
+            reason = null;
+
+            double[][] selected = null;
+            if (analogChannels != null && analogChannels.Length > 0)
+            {
+                string shapeReason;
+                bool hasAnalog = MsoTapSnapshotGuard.TrySelect(analogChannels, out selected, out shapeReason);
+                if (!hasAnalog && shapeReason != null)
+                {
+                    reason = shapeReason;
+                    return false;
+                }
+            }
+
+            if (selected != null)
+            {
+                for (int c = 0; c < selected.Length; c++)
+                {
+                    for (int i = 0; i < selected[c].Length; i++)
+                    {
+                        double value = selected[c][i];
+                        if (!IsFinite(value))
+                        {
+                            reason = "Scope Tap CH" + (c + 1).ToString(CultureInfo.InvariantCulture)
+                                + " sample " + i.ToString(CultureInfo.InvariantCulture) + " is non-finite.";
+                            return false;
+                        }
+                    }
+                }
+            }
+
+            MixedCapture aligned;
+            string alignedNote;
+            try
+            {
+                aligned = MixedCapture.AlignStreamsReusing(selected, analogSampleRateHz, digitalWords,
+                    digitalSampleRateHz, laneCount, maxSamples, reusable, out alignedNote);
+            }
+            catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException
+                || ex is InvalidDataException || ex is OverflowException)
+            {
+                reason = "MSO alignment refused: " + ex.Message;
+                return false;
+            }
+
+            if (!TryValidateAligned(aligned, out reason)) return false;
+            candidate = aligned;
+            note = alignedNote;
+            return true;
+        }
+
         // Internal seam lets the self-test inject a corrupt aligned result;
         // ordinary finite inputs do not necessarily exercise this safeguard.
         internal static bool TryValidateAligned(MixedCapture aligned, out string reason)

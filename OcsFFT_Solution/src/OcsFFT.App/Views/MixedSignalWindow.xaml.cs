@@ -192,6 +192,53 @@ namespace Enf.OcsFFT.App.Views
         private bool _hasPreDemoLayout;
         private readonly bool[] _preDemoVisible = new bool[NativeMsoUnifiedChart.AnalogCount + NativeMsoUnifiedChart.DigitalCount];
         private readonly string[] _preDemoYPos = new string[NativeMsoUnifiedChart.AnalogCount + NativeMsoUnifiedChart.DigitalCount];
+        private int _builtDigitalRows;
+
+        // Ping-pong reusable buffers for Live MSO (prevents ~16 MB/s LOH churn and Gen2 GC stalls).
+        private readonly double[][][] _liveTapScratch = new double[2][][];
+        private readonly MixedCapture.MixedCaptureBuffers[] _liveCaptureBuffers = new MixedCapture.MixedCaptureBuffers[]
+        {
+            new MixedCapture.MixedCaptureBuffers(),
+            new MixedCapture.MixedCaptureBuffers()
+        };
+        private int _liveBufferBank;
+        private readonly double[][] _renderAnalogScratch = new double[NativeMsoUnifiedChart.AnalogCount][];
+
+        // Shared frozen brushes & fonts for dock row creation (eliminates ~140 brush allocs on open).
+        private static readonly Brush DockCardBgBrush = MakeFrozenBrush(Color.FromRgb(0x16, 0x18, 0x20));
+        private static readonly Brush DockMidTextBrush = MakeFrozenBrush(Color.FromRgb(0xB8, 0xC6, 0xDC));
+        private static readonly Brush DockMutedTextBrush = MakeFrozenBrush(Color.FromRgb(0x9A, 0xA2, 0xB4));
+        private static readonly FontFamily DockMonoFont = new FontFamily("Consolas");
+        private readonly Brush[] _slotTitleBrushes = new Brush[NativeMsoUnifiedChart.TotalSlotCount];
+        private readonly Brush[] _slotBorderBrushes = new Brush[NativeMsoUnifiedChart.TotalSlotCount];
+
+        private static Brush MakeFrozenBrush(Color c)
+        {
+            var b = new SolidColorBrush(c);
+            b.Freeze();
+            return b;
+        }
+
+        private Brush GetSlotTitleBrush(int slot, Color c)
+        {
+            if (slot >= 0 && slot < _slotTitleBrushes.Length)
+            {
+                if (_slotTitleBrushes[slot] == null) _slotTitleBrushes[slot] = MakeFrozenBrush(c);
+                return _slotTitleBrushes[slot];
+            }
+            return MakeFrozenBrush(c);
+        }
+
+        private Brush GetSlotBorderBrush(int slot, Color c)
+        {
+            if (slot >= 0 && slot < _slotBorderBrushes.Length)
+            {
+                if (_slotBorderBrushes[slot] == null)
+                    _slotBorderBrushes[slot] = MakeFrozenBrush(Color.FromArgb(0x88, c.R, c.G, c.B));
+                return _slotBorderBrushes[slot];
+            }
+            return MakeFrozenBrush(Color.FromArgb(0x88, c.R, c.G, c.B));
+        }
 
         public MixedSignalWindow()
         {
@@ -228,6 +275,10 @@ namespace Enf.OcsFFT.App.Views
                 _tap.Dispose();
                 _tap = null;
             }
+            _liveTapScratch[0] = null;
+            _liveTapScratch[1] = null;
+            _liveCaptureBuffers[0].Clear();
+            _liveCaptureBuffers[1].Clear();
         }
 
         // ==================================================================
@@ -238,6 +289,8 @@ namespace Enf.OcsFFT.App.Views
         {
             AnalogChannelRowsPanel.Children.Clear();
             DigitalChannelRowsPanel.Children.Clear();
+            for (int i = 0; i < _channelRows.Length; i++) _channelRows[i] = null;
+            _builtDigitalRows = 0;
 
             for (int ch = 0; ch < NativeMsoUnifiedChart.AnalogCount; ch++)
             {
@@ -248,7 +301,18 @@ namespace Enf.OcsFFT.App.Views
 
             Enf.OcsFFT.Core.Devices.DeviceCapabilities caps = CurrentBoardCapabilities();
             int initHwLanes = LogicLaws.DetectedBoardLanes(caps);
-            for (int d = 0; d < NativeMsoUnifiedChart.DigitalCount; d++)
+            int initialDigital = Math.Min(NativeMsoUnifiedChart.DigitalCount, Math.Max(initHwLanes, ActiveDigitalLaneLimit()));
+            EnsureDigitalDockRows(initialDigital);
+            RefreshBoardDigitalLaneVisibility();
+        }
+
+        private void EnsureDigitalDockRows(int requiredCount)
+        {
+            int target = Math.Min(NativeMsoUnifiedChart.DigitalCount, Math.Max(0, requiredCount));
+            if (target <= _builtDigitalRows) return;
+            Enf.OcsFFT.Core.Devices.DeviceCapabilities caps = CurrentBoardCapabilities();
+            int initHwLanes = LogicLaws.DetectedBoardLanes(caps);
+            for (int d = _builtDigitalRows; d < target; d++)
             {
                 int slot = NativeMsoUnifiedChart.FirstDigitalSlot + d;
                 string pinLabel = d < initHwLanes
@@ -261,7 +325,7 @@ namespace Enf.OcsFFT.App.Views
                 }
                 _channelRows[slot] = row;
             }
-            RefreshBoardDigitalLaneVisibility();
+            _builtDigitalRows = target;
         }
 
         private Enf.OcsFFT.Core.Devices.DeviceCapabilities CurrentBoardCapabilities()
@@ -294,13 +358,18 @@ namespace Enf.OcsFFT.App.Views
         {
             Enf.OcsFFT.Core.Devices.DeviceCapabilities caps = CurrentBoardCapabilities();
             int limit = ActiveDigitalLaneLimit();
-            for (int d = 0; d < NativeMsoUnifiedChart.DigitalCount; d++)
+            if (limit > _builtDigitalRows) EnsureDigitalDockRows(limit);
+            for (int d = 0; d < _builtDigitalRows; d++)
             {
                 int slot = NativeMsoUnifiedChart.FirstDigitalSlot + d;
                 DockChannelRowUi row = _channelRows[slot];
                 if (row == null) continue;
                 bool available = d < limit;
-                if (row.CardBorder != null) row.CardBorder.IsEnabled = available;
+                if (row.CardBorder != null)
+                {
+                    row.CardBorder.IsEnabled = available;
+                    row.CardBorder.Visibility = available ? Visibility.Visible : Visibility.Collapsed;
+                }
                 if (row.VisibleCheck != null)
                 {
                     row.VisibleCheck.Content = LogicLaws.BoardLaneName(caps, d,
@@ -341,6 +410,8 @@ namespace Enf.OcsFFT.App.Views
             double defVpd = MsoChart.GetSlotVoltsPerDiv(slot);
             double defY = MsoChart.GetSlotYPosDiv(slot);
             Color color = MsoChart.GetSlotColor(slot);
+            Brush titleBrush = GetSlotTitleBrush(slot, color);
+            Brush borderBrush = GetSlotBorderBrush(slot, color);
 
             var rowState = new DockChannelRowUi
             {
@@ -351,8 +422,8 @@ namespace Enf.OcsFFT.App.Views
 
             var card = new Border
             {
-                Background = new SolidColorBrush(Color.FromRgb(0x16, 0x18, 0x20)),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(0x88, color.R, color.G, color.B)),
+                Background = DockCardBgBrush,
+                BorderBrush = borderBrush,
                 BorderThickness = new Thickness(2, 1, 1, 1),
                 CornerRadius = new CornerRadius(3),
                 Padding = new Thickness(5, 3, 5, 3),
@@ -374,7 +445,7 @@ namespace Enf.OcsFFT.App.Views
                 IsChecked = defVis,
                 FontWeight = FontWeights.SemiBold,
                 FontSize = 11,
-                Foreground = new SolidColorBrush(color),
+                Foreground = titleBrush,
                 VerticalAlignment = VerticalAlignment.Center
             };
             rowState.VisibleCheck = visCheck;
@@ -385,7 +456,7 @@ namespace Enf.OcsFFT.App.Views
                 Content = "Mid",
                 IsChecked = MsoChart.IsSlotMidlineVisible(slot),
                 FontSize = 10,
-                Foreground = new SolidColorBrush(Color.FromRgb(0xB8, 0xC6, 0xDC)),
+                Foreground = DockMidTextBrush,
                 VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(4, 0, 5, 0),
                 ToolTip = "Toggle dashed (Max + Min)/2 center midline guide on this signal for overlay alignment."
@@ -399,7 +470,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 Text = isDigital ? "H:" : "V/d:",
                 FontSize = 10,
-                Foreground = new SolidColorBrush(Color.FromRgb(0x9A, 0xA2, 0xB4)),
+                Foreground = DockMutedTextBrush,
                 VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(0, 0, 2, 0)
             });
@@ -428,10 +499,10 @@ namespace Enf.OcsFFT.App.Views
             double bestDist = double.PositiveInfinity;
             for (int i = 0; i < labels.Length; i++)
             {
-                vdivCombo.Items.Add(labels[i]);
                 double dist = Math.Abs(steps[i] - defVpd);
                 if (dist < bestDist) { bestDist = dist; selIdx = i; }
             }
+            vdivCombo.ItemsSource = labels;
             vdivCombo.SelectedIndex = selIdx;
             rowState.VdivCombo = vdivCombo;
             vdivWrap.Children.Add(vdivCombo);
@@ -452,7 +523,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 Text = "Y(div):",
                 FontSize = 10,
-                Foreground = new SolidColorBrush(Color.FromRgb(0x9A, 0xA2, 0xB4)),
+                Foreground = DockMutedTextBrush,
                 VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(0, 0, 3, 0)
             });
@@ -462,7 +533,7 @@ namespace Enf.OcsFFT.App.Views
                 Width = 52,
                 Height = 20,
                 FontSize = 10.5,
-                FontFamily = new FontFamily("Consolas"),
+                FontFamily = DockMonoFont,
                 VerticalContentAlignment = VerticalAlignment.Center,
                 Text = FormatAxisNumber(defY),
                 Margin = new Thickness(2, 0, 2, 0),
@@ -478,7 +549,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 Text = "X(\u00b5s):",
                 FontSize = 10,
-                Foreground = new SolidColorBrush(Color.FromRgb(0x9A, 0xA2, 0xB4)),
+                Foreground = DockMutedTextBrush,
                 VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(8, 0, 3, 0)
             });
@@ -487,7 +558,7 @@ namespace Enf.OcsFFT.App.Views
                 Width = 46,
                 Height = 20,
                 FontSize = 10.5,
-                FontFamily = new FontFamily("Consolas"),
+                FontFamily = DockMonoFont,
                 VerticalContentAlignment = VerticalAlignment.Center,
                 Text = "0"
             };
@@ -753,6 +824,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void PushRowToChart(DockChannelRowUi row)
         {
+            if (row == null) return;
             bool vis = row.VisibleCheck.IsChecked == true
                 && (!row.IsDigital || row.Slot - NativeMsoUnifiedChart.FirstDigitalSlot < ActiveDigitalLaneLimit());
             double vpd = ResolveRowVoltsPerDiv(row);
@@ -984,13 +1056,15 @@ namespace Enf.OcsFFT.App.Views
                 double[] anaY = new double[] { 2.2, 0.5, -0.5, -1.5 };
                 for (int ch = 0; ch < NativeMsoUnifiedChart.AnalogCount; ch++)
                 {
+                    if (_channelRows[ch] == null) continue;
                     _channelRows[ch].VisibleCheck.IsChecked = ch < 2;
                     _channelRows[ch].YPosBox.Text = anaY[ch].ToString("0.##", CultureInfo.InvariantCulture);
                     _channelRows[ch].XSkewUsBox.Text = "0";
                 }
-                for (int d = 0; d < NativeMsoUnifiedChart.DigitalCount; d++)
+                for (int d = 0; d < _builtDigitalRows; d++)
                 {
                     int slot = NativeMsoUnifiedChart.FirstDigitalSlot + d;
+                    if (_channelRows[slot] == null) continue;
                     bool on = d < 3;
                     _channelRows[slot].VisibleCheck.IsChecked = on;
                     _channelRows[slot].HasEverBeenShown = on;
@@ -1005,7 +1079,12 @@ namespace Enf.OcsFFT.App.Views
             {
                 _updatingDockUi = false;
             }
-            for (int s = 0; s < _channelRows.Length; s++) PushRowToChart(_channelRows[s]);
+            MsoChart.BeginUpdate();
+            try
+            {
+                for (int s = 0; s < _channelRows.Length; s++) PushRowToChart(_channelRows[s]);
+            }
+            finally { MsoChart.EndUpdate(); }
             UpdateDepthSummary();
         }
 
@@ -1021,15 +1100,18 @@ namespace Enf.OcsFFT.App.Views
 
         private void SetDigitalRangePreset(int firstLane, int lastLane)
         {
+            int limit = ActiveDigitalLaneLimit();
+            if (limit > _builtDigitalRows) EnsureDigitalDockRows(limit);
             _updatingDockUi = true;
             try
             {
                 int count = Math.Max(1, lastLane - firstLane + 1);
                 double step = Math.Min(0.85, 4.8 / count);
-                for (int d = 0; d < NativeMsoUnifiedChart.DigitalCount; d++)
+                for (int d = 0; d < _builtDigitalRows; d++)
                 {
                     int slot = NativeMsoUnifiedChart.FirstDigitalSlot + d;
-                    bool on = d >= firstLane && d <= lastLane && d < ActiveDigitalLaneLimit();
+                    if (_channelRows[slot] == null) continue;
+                    bool on = d >= firstLane && d <= lastLane && d < limit;
                     _channelRows[slot].VisibleCheck.IsChecked = on;
                     _channelRows[slot].HasEverBeenShown = on;
                     if (on)
@@ -1043,10 +1125,15 @@ namespace Enf.OcsFFT.App.Views
             {
                 _updatingDockUi = false;
             }
-            for (int d = 0; d < NativeMsoUnifiedChart.DigitalCount; d++)
+            MsoChart.BeginUpdate();
+            try
             {
-                PushRowToChart(_channelRows[NativeMsoUnifiedChart.FirstDigitalSlot + d]);
+                for (int d = 0; d < _builtDigitalRows; d++)
+                {
+                    PushRowToChart(_channelRows[NativeMsoUnifiedChart.FirstDigitalSlot + d]);
+                }
             }
+            finally { MsoChart.EndUpdate(); }
             UpdateDepthSummary();
         }
 
@@ -1055,7 +1142,7 @@ namespace Enf.OcsFFT.App.Views
             var activeSlots = new List<int>();
             for (int s = 0; s < _channelRows.Length; s++)
             {
-                if (_channelRows[s].VisibleCheck.IsChecked == true) activeSlots.Add(s);
+                if (_channelRows[s] != null && _channelRows[s].VisibleCheck.IsChecked == true) activeSlots.Add(s);
             }
             for (int i = 0; i < _mathCards.Count; i++)
             {
@@ -1079,7 +1166,8 @@ namespace Enf.OcsFFT.App.Views
                     double y = Math.Round(top - idx * step, 2);
                     if (slot < _channelRows.Length)
                     {
-                        _channelRows[slot].YPosBox.Text = y.ToString("0.##", CultureInfo.InvariantCulture);
+                        if (_channelRows[slot] != null)
+                            _channelRows[slot].YPosBox.Text = y.ToString("0.##", CultureInfo.InvariantCulture);
                     }
                     else
                     {
@@ -1100,8 +1188,13 @@ namespace Enf.OcsFFT.App.Views
             {
                 _updatingDockUi = false;
             }
-            for (int s = 0; s < _channelRows.Length; s++) PushRowToChart(_channelRows[s]);
-            ReevaluateAllMathCards();
+            MsoChart.BeginUpdate();
+            try
+            {
+                for (int s = 0; s < _channelRows.Length; s++) PushRowToChart(_channelRows[s]);
+                ReevaluateAllMathCards();
+            }
+            finally { MsoChart.EndUpdate(); }
         }
 
         // ==================================================================
@@ -1393,6 +1486,7 @@ namespace Enf.OcsFFT.App.Views
                 for (int r = 0; r < _channelRows.Length; r++)
                 {
                     DockChannelRowUi row = _channelRows[r];
+                    if (row == null) continue;
                     bool vis = (row.Slot == 0) || (row.Slot == NativeMsoUnifiedChart.FirstDigitalSlot);
                     if (row.VisibleCheck != null) row.VisibleCheck.IsChecked = vis;
                     if (row.Slot == 0 && row.YPosBox != null) row.YPosBox.Text = "3.2";
@@ -2233,16 +2327,21 @@ namespace Enf.OcsFFT.App.Views
         /// chart already holds are still the right samples.</summary>
         private void RestyleAllMathCards()
         {
-            for (int i = 0; i < _mathCards.Count; i++)
+            MsoChart.BeginUpdate();
+            try
             {
-                MathCardState card = _mathCards[i];
-                if (card == null || !card.Active) continue;
-                int slot = NativeMsoUnifiedChart.FirstMathSlot + card.MathIndex;
-                string badge = "M" + (card.MathIndex + 1).ToString(CultureInfo.InvariantCulture);
-                MsoChart.ConfigureSlot(slot, card.Visible, card.VoltsPerDiv, card.YPosDiv,
-                    card.XSkewUs * 1e-6, badge);
-                MsoChart.SetSlotMidlineVisible(slot, card.ShowMidline);
+                for (int i = 0; i < _mathCards.Count; i++)
+                {
+                    MathCardState card = _mathCards[i];
+                    if (card == null || !card.Active) continue;
+                    int slot = NativeMsoUnifiedChart.FirstMathSlot + card.MathIndex;
+                    string badge = "M" + (card.MathIndex + 1).ToString(CultureInfo.InvariantCulture);
+                    MsoChart.ConfigureSlot(slot, card.Visible, card.VoltsPerDiv, card.YPosDiv,
+                        card.XSkewUs * 1e-6, badge);
+                    MsoChart.SetSlotMidlineVisible(slot, card.ShowMidline);
+                }
             }
+            finally { MsoChart.EndUpdate(); }
             SyncCursorReferenceScale();
         }
 
@@ -3153,6 +3252,99 @@ namespace Enf.OcsFFT.App.Views
             return success;
         }
 
+        private static bool TrySnapshotScopeTapReusing(int maxSamples, double[][] reusableTapSlots,
+            out double[][] analog, out double sampleRateHz, out string refusal, MsoSnapshotStamp stamp = null)
+        {
+            if (reusableTapSlots != null && maxSamples > 0)
+            {
+                ScopeTapRunHeader header = ScopeTapHub.Current;
+                if (header != null && MsoDepthPlanner.IsPositiveFinite(header.SampleRateHz)
+                    && ScopeTapHub.Channels.Length <= MixedCapture.MaxAnalogChannels
+                    && ScopeTapHub.IsPlanarFftActiveFor(header))
+                {
+                    analog = null;
+                    sampleRateHz = 0.0;
+                    refusal = null;
+                    bool published = false, threw = false;
+                    MsoSnapshotTelemetry.Begin();
+                    try
+                    {
+                        double[][] planarSlots;
+                        double planarFs;
+                        long planarEnd;
+                        string planarRefusal;
+                        if (!ScopeTapHub.TrySnapshotPlanarMsoReusing(header, maxSamples, reusableTapSlots,
+                            out planarSlots, out planarFs, out planarEnd, out planarRefusal))
+                        {
+                            refusal = planarRefusal;
+                            return false;
+                        }
+                        if (!MsoTapSnapshotGuard.TrySelect(planarSlots, out analog, out refusal))
+                            return false;
+                        sampleRateHz = planarFs;
+                        if (stamp != null) stamp.Set(header.RunId, planarEnd, header.Running);
+                        published = true;
+                        return true;
+                    }
+                    catch { threw = true; throw; }
+                    finally { MsoSnapshotTelemetry.Complete(published && !threw, refusal, threw); }
+                }
+            }
+            return TrySnapshotScopeTap(maxSamples, out analog, out sampleRateHz, out refusal, stamp);
+        }
+
+        private static bool TryRetryLiveScopeTapReusing(int maxSamples, ScopeTapRunHeader plannedHeader, long plannedEpoch,
+            long plannedBoundaryEpoch, double[][] reusableTapSlots,
+            ref double[][] analog, ref double sampleRateHz, ref string refusal, MsoSnapshotStamp stamp = null)
+        {
+            if (reusableTapSlots == null)
+                return TryRetryLiveScopeTap(maxSamples, plannedHeader, plannedEpoch, plannedBoundaryEpoch,
+                    ref analog, ref sampleRateHz, ref refusal, stamp);
+            if (plannedHeader == null || !string.Equals(plannedHeader.Mode, "rolling", StringComparison.Ordinal)
+                || maxSamples <= 0 || maxSamples > ScopeTapHub.MaxRetainedMsoScratchSamples
+                || (refusal != "Scope Tap channel state changed during snapshot; wait and retry."
+                    && refusal != "Scope Tap channel feed positions differ; relative channel alignment is unknown."))
+                return false;
+            if (!object.ReferenceEquals(plannedHeader, ScopeTapHub.Current))
+            {
+                analog = null; sampleRateHz = 0.0;
+                refusal = "Scope Tap header changed between snapshot attempts; wait and retry.";
+                return false;
+            }
+            if (plannedEpoch != ScopeTapHub.MsoSubscriptionEpoch)
+            {
+                analog = null; sampleRateHz = 0.0;
+                refusal = "Scope Tap subscription changed between snapshot attempts; wait and retry.";
+                return false;
+            }
+            if (plannedBoundaryEpoch != ScopeTapHub.MsoBoundaryEpoch)
+            {
+                analog = null; sampleRateHz = 0.0;
+                refusal = "Scope Tap gap, clear, or observed feed state changed between snapshot attempts; wait and retry.";
+                return false;
+            }
+            bool success = TrySnapshotScopeTapReusing(maxSamples, reusableTapSlots, out analog, out sampleRateHz, out refusal, stamp);
+            if (!object.ReferenceEquals(plannedHeader, ScopeTapHub.Current))
+            {
+                analog = null; sampleRateHz = 0.0;
+                refusal = "Scope Tap header changed during snapshot retry; wait and retry.";
+                return false;
+            }
+            if (plannedEpoch != ScopeTapHub.MsoSubscriptionEpoch)
+            {
+                analog = null; sampleRateHz = 0.0;
+                refusal = "Scope Tap subscription changed during snapshot retry; wait and retry.";
+                return false;
+            }
+            if (plannedBoundaryEpoch != ScopeTapHub.MsoBoundaryEpoch)
+            {
+                analog = null; sampleRateHz = 0.0;
+                refusal = "Scope Tap gap, clear, or observed feed state changed during snapshot retry; wait and retry.";
+                return false;
+            }
+            return success;
+        }
+
         // ==================================================================
         // Single & Live MSO Acquisition (including Deep Host Multi-Burst)
         // ==================================================================
@@ -3236,6 +3428,18 @@ namespace Enf.OcsFFT.App.Views
             bool hasAdvertisedTap = tapHdr != null && (tapHdr.RunId != 0 || tapHdr.SampleRateHz != 0.0);
             double refTapFs = hasAdvertisedTap ? tapHdr.SampleRateHz : 48000.0;
 
+            bool reuseLiveBuffers = isLiveTick && _mathCards.Count == 0;
+            int nextBank = _liveBufferBank ^ 1;
+            double[][] tapScratch = null;
+            MixedCapture.MixedCaptureBuffers captureScratch = null;
+            if (reuseLiveBuffers)
+            {
+                if (_liveTapScratch[nextBank] == null || _liveTapScratch[nextBank].Length != ScopeTapHub.Channels.Length)
+                    _liveTapScratch[nextBank] = new double[ScopeTapHub.Channels.Length][];
+                tapScratch = _liveTapScratch[nextBank];
+                captureScratch = _liveCaptureBuffers[nextBank];
+            }
+
             if (mode == 1)
             {
                 int tapDepth;
@@ -3260,9 +3464,9 @@ namespace Enf.OcsFFT.App.Views
                     {
                         long onlyTapEpoch = isLiveTick ? ScopeTapHub.MsoSubscriptionEpoch : 0L;
                         long onlyBoundaryEpoch = isLiveTick ? ScopeTapHub.MsoBoundaryEpoch : 0L;
-                        if (TrySnapshotScopeTap(tapDepth, out onlyTap, out onlyFs, out onlyRefusal, onlyStamp)
-                            || (isLiveTick && TryRetryLiveScopeTap(tapDepth, tapHdr, onlyTapEpoch,
-                                onlyBoundaryEpoch, ref onlyTap, ref onlyFs, ref onlyRefusal, onlyStamp)))
+                        if (TrySnapshotScopeTapReusing(tapDepth, tapScratch, out onlyTap, out onlyFs, out onlyRefusal, onlyStamp)
+                            || (isLiveTick && TryRetryLiveScopeTapReusing(tapDepth, tapHdr, onlyTapEpoch,
+                                onlyBoundaryEpoch, tapScratch, ref onlyTap, ref onlyFs, ref onlyRefusal, onlyStamp)))
                         {
                             if (!object.ReferenceEquals(tapHdr, ScopeTapHub.Current))
                             {
@@ -3270,8 +3474,8 @@ namespace Enf.OcsFFT.App.Views
                             }
                             else
                             {
-                                MsoLiveAlignmentGuard.TryAlign(onlyTap, onlyFs, null, 0.0, 0, tapDepth,
-                                    out candidate, out note, out numericRefusal);
+                                MsoLiveAlignmentGuard.TryAlignReusing(onlyTap, onlyFs, null, 0.0, 0, tapDepth,
+                                    captureScratch, out candidate, out note, out numericRefusal);
                             }
                         }
                     }
@@ -3302,6 +3506,7 @@ namespace Enf.OcsFFT.App.Views
                             StatusText.Text = "Scope Tap header changed before publication. No new view was applied; any previous view remains.";
                             return;
                         }
+                        if (reuseLiveBuffers) _liveBufferBank = nextBank;
                         _capture = candidate;
                         _bpskReferenceBits = null;   // R654 (MS-05): a reference belongs to ONE capture
                         _captureSegmentLen = 0;
@@ -3348,6 +3553,10 @@ namespace Enf.OcsFFT.App.Views
             EnfBoardSettings link = app != null && app.Config != null
                 ? app.Config.EnfBoard : new EnfBoardSettings();
 
+            Enf.OcsFFT.Transport.EnfDevice activeBoard = BoardSession.Device;
+            bool boardStreaming = activeBoard != null
+                && activeBoard.State == Enf.OcsFFT.Transport.DeviceState.Streaming;
+
             _capturing = true;
             if (!isLiveTick)
             {
@@ -3357,8 +3566,13 @@ namespace Enf.OcsFFT.App.Views
             }
 
             bool skipBoardInLiveCooldown = held != null
+                || (isLiveTick && boardStreaming)
                 || (isLiveTick && System.Diagnostics.Stopwatch.GetTimestamp() < _boardLaCooldownUntilTicks);
-            string cachedBoardErr = held != null ? ("LA held: " + held) : _lastBoardLaError;
+            string cachedBoardErr = held != null
+                ? ("LA held: " + held)
+                : (isLiveTick && boardStreaming)
+                    ? "STM32 ADC is streaming; Board LA paused to preserve zero-drop stream"
+                    : _lastBoardLaError;
 
             System.Threading.ThreadPool.QueueUserWorkItem(delegate
             {
@@ -3381,8 +3595,17 @@ namespace Enf.OcsFFT.App.Views
                 }
                 else
                 {
+                bool claimedBoardLa = false;
                 try
                 {
+                    string laOwner;
+                    if (!Workbench.Current.TryClaim(WorkbenchResources.BoardLogicHardware,
+                        WorkbenchInstruments.MixedSignal, out laOwner))
+                    {
+                        throw new InvalidOperationException("Board Logic Analyzer hardware is currently in use by "
+                            + (WorkbenchInstruments.LabelOf(laOwner) ?? laOwner) + ".");
+                    }
+                    claimedBoardLa = true;
                     Enf.OcsFFT.Transport.EnfDevice board = BoardSession.Device ?? BoardSession.EnsureOpen(link);
                     // Opening the board may change the descriptor after the UI
                     // snapshot; always acquire its full advertised groups.
@@ -3480,6 +3703,11 @@ namespace Enf.OcsFFT.App.Views
                             + 3L * System.Diagnostics.Stopwatch.Frequency;
                     }
                 }
+                finally
+                {
+                    if (claimedBoardLa)
+                        Workbench.Current.Release(WorkbenchResources.BoardLogicHardware, WorkbenchInstruments.MixedSignal);
+                }
                 }
                 if (!skipBoardInLiveCooldown && boardErr == null)
                 {
@@ -3512,10 +3740,10 @@ namespace Enf.OcsFFT.App.Views
                     {
                         long freshTapEpoch = isLiveTick ? ScopeTapHub.MsoSubscriptionEpoch : 0L;
                         long freshBoundaryEpoch = isLiveTick ? ScopeTapHub.MsoBoundaryEpoch : 0L;
-                        hasTap = TrySnapshotScopeTap(freshAsk, out freshTap, out freshFs, out freshTapRefusal, freshStamp);
+                        hasTap = TrySnapshotScopeTapReusing(freshAsk, tapScratch, out freshTap, out freshFs, out freshTapRefusal, freshStamp);
                         if (!hasTap && isLiveTick)
-                            hasTap = TryRetryLiveScopeTap(freshAsk, freshHeader, freshTapEpoch,
-                                freshBoundaryEpoch, ref freshTap, ref freshFs, ref freshTapRefusal, freshStamp);
+                            hasTap = TryRetryLiveScopeTapReusing(freshAsk, freshHeader, freshTapEpoch,
+                                freshBoundaryEpoch, tapScratch, ref freshTap, ref freshFs, ref freshTapRefusal, freshStamp);
                         if (!object.ReferenceEquals(freshHeader, ScopeTapHub.Current))
                         {
                             hasTap = false;
@@ -3568,11 +3796,11 @@ namespace Enf.OcsFFT.App.Views
                             {
                                 alignRefusal = numericRefusal;
                             }
-                            else if (!MsoLiveAlignmentGuard.TryAlign(
+                            else if (!MsoLiveAlignmentGuard.TryAlignReusing(
                                 tapAnalog, tapFs,
                                 words, words != null ? actualLaRate : 0.0,
                                 words != null ? capturedLaneExtent : 0,
-                                alignTarget, out alignedCandidate, out alignNote, out numericRefusal))
+                                alignTarget, captureScratch, out alignedCandidate, out alignNote, out numericRefusal))
                             {
                                 alignRefusal = numericRefusal;
                             }
@@ -3634,6 +3862,7 @@ namespace Enf.OcsFFT.App.Views
                     }
                     try
                     {
+                        if (reuseLiveBuffers) _liveBufferBank = nextBank;
                         MixedCapture candidate = alignedCandidate;
                         _capture = segLen > 0 ? candidate.WithSegmentLength(segLen) : candidate;
                         _bpskReferenceBits = null;   // R654 (MS-05): a reference belongs to ONE capture
@@ -3974,17 +4203,21 @@ namespace Enf.OcsFFT.App.Views
             int total = _capture.SampleCount;
             double spanSec = total / _capture.SampleRateHz;
 
-            var analogCh = new double[NativeMsoUnifiedChart.AnalogCount][];
             for (int c = 0; c < NativeMsoUnifiedChart.AnalogCount; c++)
             {
-                analogCh[c] = !_capture.AnalogMonitorIsDerived && c < _capture.AnalogChannelCount ? _capture.Analog[c] : null;
+                _renderAnalogScratch[c] = !_capture.AnalogMonitorIsDerived && c < _capture.AnalogChannelCount ? _capture.Analog[c] : null;
             }
 
-            MsoChart.SetAnalogData(analogCh, _capture.SampleRateHz, 0.0);
-            MsoChart.SetDigitalData(_capture.DigitalComparatorIsDerived ? null : _capture.Words,
-                _capture.SampleRateHz, _captureSegmentLen, 0);
-            ReevaluateAllMathCards();
-            MsoChart.RenderCapture(fitSpan);
+            MsoChart.BeginUpdate();
+            try
+            {
+                MsoChart.SetAnalogData(_renderAnalogScratch, _capture.SampleRateHz, 0.0);
+                MsoChart.SetDigitalData(_capture.DigitalComparatorIsDerived ? null : _capture.Words,
+                    _capture.SampleRateHz, _captureSegmentLen, 0);
+                if (_mathCards.Count > 0) ReevaluateAllMathCards();
+                MsoChart.RenderCapture(fitSpan);
+            }
+            finally { MsoChart.EndUpdate(); }
             UpdateCursorDockReadout();
 
             StatusText.Text = _capture.SampleCount.ToString("N0", CultureInfo.InvariantCulture) + " pts ("

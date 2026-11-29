@@ -1106,7 +1106,8 @@
                                    ToolTip="What this view is showing, where it came from, and whether any of it is a drawing rather than a measurement." />
                     </WrapPanel>
                 </StackPanel>
-                    <TabControl x:Name="DecodeResultsTabs" Grid.Row="5" Margin="0,8,0,0" Height="320">
+                    <TabControl x:Name="DecodeResultsTabs" Grid.Row="5" Margin="0,8,0,0" Height="320"
+                                SelectionChanged="OnDecodeResultsTabChanged">
                         <TabItem Header="Decode rows">
 <ListView x:Name="DecodeList" Grid.Column="0" FontSize="11.5" ScrollViewer.HorizontalScrollBarVisibility="Auto"
                               SelectionChanged="OnDecodeRowSelected">
@@ -1221,6 +1222,18 @@
                                         </Grid>
                                     </Border>
 
+                                    <Border x:Name="BoardLaThresholdBanner" Background="#FF141822" BorderBrush="#FF2A3648" BorderThickness="1"
+                                            CornerRadius="4" Padding="8,5" Margin="0,0,0,7">
+                                        <StackPanel>
+                                            <TextBlock x:Name="BoardLaThresholdText"
+                                                       Text="CMOS threshold (nominal 3.30 V): VIL ≤ 0.99 V · VIH ≥ 2.31 V · Floating inputs require driven lines or hardware pull-up/down"
+                                                       FontFamily="Consolas" FontSize="10" TextWrapping="Wrap" Foreground="#FF93C5FD" />
+                                            <TextBlock x:Name="BoardLaHardwareAdvisoryText" Margin="0,2,0,0"
+                                                       Text="Pin notes: PH10 excluded (TIM5_CH1 PWM); Max-Perf 48 MS/s holds ADC/DAC/PWM/MSO."
+                                                       FontSize="10" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextDim}" />
+                                        </StackPanel>
+                                    </Border>
+
                                     <WrapPanel Margin="0,0,0,6">
                                         <Button x:Name="LaneAllOnButton" Content="All 7 On" MinWidth="68" Margin="0,0,5,3" Click="OnLaneAllOn"
                                                 ToolTip="Enable all active digital lanes detected on the connected board (7 Port H pins on STM32H743; up to 16 on a supported future board)." />
@@ -1234,6 +1247,13 @@
                                                 ToolTip="Disable all lanes." />
                                         <Button x:Name="LaneClearFilterButton" Content="Clear Glitch" MinWidth="74" Margin="0,0,0,3" Click="OnLaneClearFilter"
                                                 ToolTip="Reset every lane's glitch filter back to 0 µs (off)." />
+                                        <Rectangle Width="1" Height="16" Margin="6,0,6,3" VerticalAlignment="Center" Fill="{DynamicResource Brush.Border}" />
+                                        <Button x:Name="PullAllFloatButton" Content="Pull: Float" MinWidth="64" Margin="0,0,4,3" Click="OnPullAllFloat"
+                                                ToolTip="Set hardware GPIO PUPDR pull bias of active lanes to Floating (Hi-Z)." />
+                                        <Button x:Name="PullAllUpButton" Content="Pull: Up" MinWidth="54" Margin="0,0,4,3" Click="OnPullAllUp"
+                                                ToolTip="Enable ~40 kΩ internal pull-up resistors on active lanes (I2C/UART/open-drain; requires firmware TLV 0x63)." />
+                                        <Button x:Name="PullAllDownButton" Content="Pull: Down" MinWidth="66" Margin="0,0,0,3" Click="OnPullAllDown"
+                                                ToolTip="Enable ~40 kΩ internal pull-down resistors on active lanes to quiet floating pins (requires firmware TLV 0x63)." />
                                     </WrapPanel>
                                     <StackPanel x:Name="LaneSetupList" />
                                 </StackPanel>

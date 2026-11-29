@@ -66,6 +66,7 @@ namespace Enf.OcsFFT.App.Controls
 
         private const int LutSize = 256;
         private const int MaxBitmapRows = 512;
+        private const int MaxStreamBitmapCols = 1200;
         private const int MaxStaticBitmapCols = 1400;
 
         private const double MarginLeft = 68.0;
@@ -130,6 +131,28 @@ namespace Enf.OcsFFT.App.Controls
         private double[] _streamDbRing;  // [bmpRows * capacity]
         private int[] _streamPxRing;     // [bmpRows * capacity]
 
+        // Batch update suppression so multi-property changes (color range + frames + axis range)
+        // coalesce into a single reblit/CommitPixels/InvalidateVisual pass.
+        private int _updateDepth;
+        private bool _pendingReblit;
+        private bool _pendingPlotInvalidate;
+        private bool _pendingOverlayInvalidate;
+
+        // Cached static text objects for Y ticks & legend labels so live waterfall ticks
+        // do not allocate FormattedText objects on every frame when range/DPI are unchanged.
+        private double _cachedTextDpi = double.NaN;
+        private double _cachedYTickMin = double.NaN;
+        private double _cachedYTickMax = double.NaN;
+        private Enf.OcsFFT.Charting.Views.AxisTickStyle _cachedYTickStyle;
+        private FormattedText[] _cachedYTickTexts;
+        private double _cachedLegendMin = double.NaN;
+        private double _cachedLegendMax = double.NaN;
+        private FormattedText _cachedLegMaxFt;
+        private FormattedText _cachedLegMidFt;
+        private FormattedText _cachedLegMinFt;
+        private Rect _cachedClipRect;
+        private RectangleGeometry _cachedClipGeo;
+
         // Markers
         private bool _hasTimeMarker;
         private double _timeMarkerVal;
@@ -178,12 +201,57 @@ namespace Enf.OcsFFT.App.Controls
             };
         }
 
+        public void BeginUpdate()
+        {
+            _updateDepth++;
+        }
+
+        public void EndUpdate()
+        {
+            if (_updateDepth <= 0)
+            {
+                _updateDepth = 0;
+                return;
+            }
+            _updateDepth--;
+            if (_updateDepth != 0) return;
+
+            if (_pendingReblit)
+            {
+                _pendingReblit = false;
+                ReblitFromCachedDb();
+            }
+            if (_pendingPlotInvalidate)
+            {
+                _pendingPlotInvalidate = false;
+                _plotSurface.InvalidateVisual();
+            }
+            if (_pendingOverlayInvalidate)
+            {
+                _pendingOverlayInvalidate = false;
+                _overlaySurface.InvalidateVisual();
+            }
+        }
+
+        private void RequestPlotInvalidate()
+        {
+            if (_updateDepth > 0) _pendingPlotInvalidate = true;
+            else _plotSurface.InvalidateVisual();
+        }
+
+        private void RequestOverlayInvalidate()
+        {
+            if (_updateDepth > 0) _pendingOverlayInvalidate = true;
+            else _overlaySurface.InvalidateVisual();
+        }
+
         public void SetAxisTicks(Enf.OcsFFT.Charting.Views.AxisTickStyle xTicks, Enf.OcsFFT.Charting.Views.AxisTickStyle yTicks)
         {
             if (_xTicks == xTicks && _yTicks == yTicks) return;
             _xTicks = xTicks;
             _yTicks = yTicks;
-            _plotSurface.InvalidateVisual();
+            _cachedYTickTexts = null;
+            RequestPlotInvalidate();
         }
 
         public void SetAxisTitles(string xAxis, string yAxis)
@@ -192,15 +260,15 @@ namespace Enf.OcsFFT.App.Controls
             if (_xTitle == xAxis && _yTitle == yAxis) return;
             _xTitle = xAxis;
             _yTitle = yAxis;
-            _plotSurface.InvalidateVisual();
+            RequestPlotInvalidate();
         }
 
         public void ShowLegend(bool show)
         {
             if (_showLegend == show) return;
             _showLegend = show;
-            _plotSurface.InvalidateVisual();
-            _overlaySurface.InvalidateVisual();
+            RequestPlotInvalidate();
+            RequestOverlayInvalidate();
         }
 
         public void SetColormap(GradientStop[] stops)
@@ -208,9 +276,10 @@ namespace Enf.OcsFFT.App.Controls
             if (stops == null || stops.Length < 2) throw new ArgumentNullException("stops");
             _colormapStops = stops;
             RebuildLutAndLegend();
-            ReblitFromCachedDb();
-            _plotSurface.InvalidateVisual();
-            _overlaySurface.InvalidateVisual();
+            if (_updateDepth > 0) _pendingReblit = true;
+            else ReblitFromCachedDb();
+            RequestPlotInvalidate();
+            RequestOverlayInvalidate();
         }
 
         public void SetColorRange(double minimum, double maximum)
@@ -220,9 +289,13 @@ namespace Enf.OcsFFT.App.Controls
             if (Math.Abs(_colorMin - minimum) < 1e-9 && Math.Abs(_colorMax - maximum) < 1e-9) return;
             _colorMin = minimum;
             _colorMax = maximum;
-            ReblitFromCachedDb();
-            _plotSurface.InvalidateVisual();
-            _overlaySurface.InvalidateVisual();
+            if (!(_isStreaming && _streamCount == 0))
+            {
+                if (_updateDepth > 0) _pendingReblit = true;
+                else ReblitFromCachedDb();
+            }
+            RequestPlotInvalidate();
+            RequestOverlayInvalidate();
         }
 
         public void SetAxisRanges(double xMin, double xMax, double yMin, double yMax)
@@ -235,8 +308,8 @@ namespace Enf.OcsFFT.App.Controls
             _viewYMin = yMin;
             _viewYMax = yMax;
             _hasExplicitView = true;
-            _plotSurface.InvalidateVisual();
-            _overlaySurface.InvalidateVisual();
+            RequestPlotInvalidate();
+            RequestOverlayInvalidate();
         }
 
         public void SetFreqRange(double yMin, double yMax)
@@ -245,8 +318,8 @@ namespace Enf.OcsFFT.App.Controls
             _viewYMin = yMin;
             _viewYMax = yMax;
             _hasExplicitView = true;
-            _plotSurface.InvalidateVisual();
-            _overlaySurface.InvalidateVisual();
+            RequestPlotInvalidate();
+            RequestOverlayInvalidate();
         }
 
         public bool TryGetVisibleRanges(out double xMin, out double xMax, out double yMin, out double yMax)
@@ -310,10 +383,12 @@ namespace Enf.OcsFFT.App.Controls
             _overlaySurface.InvalidateVisual();
         }
 
-        public void BeginStream(int capacityFrames, int bins, double xStepSeconds, double yStepHz)
+        public void BeginStream(int capacityFrames, int bins, double xStepSeconds, double yStepHz,
+            int maxBitmapRows = MaxBitmapRows)
         {
             if (capacityFrames < 1) capacityFrames = 1;
             if (bins < 1) bins = 1;
+            int rowCap = Math.Max(16, Math.Min(MaxBitmapRows, maxBitmapRows));
             _isStreaming = true;
             _streamCapacity = capacityFrames;
             _streamBins = bins;
@@ -323,10 +398,10 @@ namespace Enf.OcsFFT.App.Controls
             _streamHead = 0;
             _streamCount = 0;
 
-            int py = Math.Min(bins, MaxBitmapRows);
-            int px = capacityFrames;
+            int py = Math.Min(bins, rowCap);
+            int px = Math.Min(capacityFrames, MaxStreamBitmapCols);
             EnsureBitmapBuffers(py, px);
-            int ringLen = px * py;
+            int ringLen = capacityFrames * py;
             if (_streamDbRing == null || _streamDbRing.Length != ringLen)
                 _streamDbRing = new double[ringLen];
             if (_streamPxRing == null || _streamPxRing.Length != ringLen)
@@ -336,6 +411,9 @@ namespace Enf.OcsFFT.App.Controls
             {
                 _streamDbRing[i] = -240.0;
                 _streamPxRing[i] = emptyPixel;
+            }
+            for (int i = 0; i < _pooledDb.Length; i++)
+            {
                 _pooledDb[i] = -240.0;
                 _pixelBuffer[i] = emptyPixel;
             }
@@ -354,8 +432,8 @@ namespace Enf.OcsFFT.App.Controls
             }
 
             CommitPixels();
-            _plotSurface.InvalidateVisual();
-            _overlaySurface.InvalidateVisual();
+            RequestPlotInvalidate();
+            RequestOverlayInvalidate();
         }
 
         public void ResetStreamSegment(double firstFrameTimeSeconds)
@@ -369,17 +447,25 @@ namespace Enf.OcsFFT.App.Controls
             {
                 _streamDbRing[i] = -240.0;
                 _streamPxRing[i] = emptyPixel;
+            }
+            for (int i = 0; i < _pixelBuffer.Length; i++)
+            {
                 _pooledDb[i] = -240.0;
                 _pixelBuffer[i] = emptyPixel;
             }
             _dataXMin = firstFrameTimeSeconds;
             _dataXMax = firstFrameTimeSeconds + _streamCapacity * _streamXStep;
             CommitPixels();
-            _plotSurface.InvalidateVisual();
-            _overlaySurface.InvalidateVisual();
+            RequestPlotInvalidate();
+            RequestOverlayInvalidate();
         }
 
         public void PushStreamFrames(IList<double[]> rows, double firstFrameTimeSeconds)
+        {
+            PushStreamFrames(rows, firstFrameTimeSeconds, false);
+        }
+
+        public void PushStreamFrames(IList<double[]> rows, double firstFrameTimeSeconds, bool replacePrevious)
         {
             if (!_isStreaming || rows == null || rows.Count == 0 || _streamDbRing == null) return;
 
@@ -388,6 +474,14 @@ namespace Enf.OcsFFT.App.Controls
             int bins = _streamBins;
             double invSpan = _colorMax > _colorMin ? 1.0 / (_colorMax - _colorMin) : 1.0;
             int emptyPixel = _bgraLut[0];
+
+            if (replacePrevious)
+            {
+                _streamHead = 0;
+                _streamCount = 0;
+                for (int i = 0; i < _pixelBuffer.Length; i++)
+                    _pixelBuffer[i] = emptyPixel;
+            }
 
             // If a caller pushed a bulk batch >= capacity, only process the newest `cap` columns.
             int startIdx = rows.Count > cap ? rows.Count - cap : 0;
@@ -448,10 +542,11 @@ namespace Enf.OcsFFT.App.Controls
             _dataXMin = firstFrameTimeSeconds;
             _dataXMax = firstFrameTimeSeconds + Math.Max(1, _streamCount) * _streamXStep;
 
+            _pendingReblit = false;
             UnwrapStreamPixelsToBuffer();
             CommitPixels();
-            _plotSurface.InvalidateVisual();
-            _overlaySurface.InvalidateVisual();
+            RequestPlotInvalidate();
+            RequestOverlayInvalidate();
         }
 
         private void UnwrapStreamPixelsToBuffer()
@@ -459,25 +554,62 @@ namespace Enf.OcsFFT.App.Controls
             if (_streamPxRing == null || _pixelBuffer == null) return;
             int py = _bmpRows;
             int cap = _streamCapacity;
+            int px = _bmpCols;
             int oldestCol = (_streamCount < cap) ? 0 : _streamHead;
+            if (px == cap)
+            {
+                for (int r = 0; r < py; r++)
+                {
+                    int srcRow = r * cap;
+                    int dstRow = (py - 1 - r) * cap;
+                    if (_streamCount < cap)
+                    {
+                        if (_streamCount > 0)
+                            Array.Copy(_streamPxRing, srcRow, _pixelBuffer, dstRow, _streamCount);
+                    }
+                    else if (oldestCol == 0)
+                    {
+                        Array.Copy(_streamPxRing, srcRow, _pixelBuffer, dstRow, cap);
+                    }
+                    else
+                    {
+                        int len1 = cap - oldestCol;
+                        Array.Copy(_streamPxRing, srcRow + oldestCol, _pixelBuffer, dstRow, len1);
+                        Array.Copy(_streamPxRing, srcRow, _pixelBuffer, dstRow + len1, oldestCol);
+                    }
+                }
+                return;
+            }
+
+            // Downsample horizontally when streamCapacity exceeds MaxStreamBitmapCols (e.g. Depth=2400/4800)
+            // using max-dB pooling per column bucket so WritePixels stays bounded and narrow peaks survive.
+            double invSpan = _colorMax > _colorMin ? 1.0 / (_colorMax - _colorMin) : 1.0;
+            int emptyPixel = _bgraLut[0];
+            int validCols = _streamCount;
             for (int r = 0; r < py; r++)
             {
                 int srcRow = r * cap;
-                int dstRow = (py - 1 - r) * cap;
-                if (_streamCount < cap)
+                int dstRow = (py - 1 - r) * px;
+                for (int dx = 0; dx < px; dx++)
                 {
-                    if (_streamCount > 0)
-                        Array.Copy(_streamPxRing, srcRow, _pixelBuffer, dstRow, _streamCount);
-                }
-                else if (oldestCol == 0)
-                {
-                    Array.Copy(_streamPxRing, srcRow, _pixelBuffer, dstRow, cap);
-                }
-                else
-                {
-                    int len1 = cap - oldestCol;
-                    Array.Copy(_streamPxRing, srcRow + oldestCol, _pixelBuffer, dstRow, len1);
-                    Array.Copy(_streamPxRing, srcRow, _pixelBuffer, dstRow + len1, oldestCol);
+                    int c0 = dx * cap / px;
+                    int c1 = Math.Max(c0 + 1, (dx + 1) * cap / px);
+                    if (c0 >= validCols)
+                    {
+                        _pixelBuffer[dstRow + dx] = emptyPixel;
+                        continue;
+                    }
+                    if (c1 > validCols) c1 = validCols;
+                    double mx = double.NegativeInfinity;
+                    for (int c = c0; c < c1; c++)
+                    {
+                        int ringCol = (oldestCol + c) % cap;
+                        double v = _streamDbRing[srcRow + ringCol];
+                        if (!double.IsNaN(v) && v > mx) mx = v;
+                    }
+                    _pixelBuffer[dstRow + dx] = double.IsNegativeInfinity(mx)
+                        ? emptyPixel
+                        : MapDbToBgra(mx, invSpan, emptyPixel);
                 }
             }
         }
@@ -493,29 +625,32 @@ namespace Enf.OcsFFT.App.Controls
                 for (int i = 0; i < _pixelBuffer.Length; i++) _pixelBuffer[i] = emptyPixel;
                 CommitPixels();
             }
-            _plotSurface.InvalidateVisual();
-            _overlaySurface.InvalidateVisual();
+            RequestPlotInvalidate();
+            RequestOverlayInvalidate();
         }
 
         public void AddTimeMarker(double timeSeconds)
         {
+            if (_hasTimeMarker && Math.Abs(_timeMarkerVal - timeSeconds) < 1e-12) return;
             _hasTimeMarker = true;
             _timeMarkerVal = timeSeconds;
-            _overlaySurface.InvalidateVisual();
+            RequestOverlayInvalidate();
         }
 
         public void AddFreqMarker(double frequencyHz)
         {
+            if (_hasFreqMarker && Math.Abs(_freqMarkerVal - frequencyHz) < 1e-12) return;
             _hasFreqMarker = true;
             _freqMarkerVal = frequencyHz;
-            _overlaySurface.InvalidateVisual();
+            RequestOverlayInvalidate();
         }
 
         public void RemoveMarkers()
         {
+            if (!_hasTimeMarker && !_hasFreqMarker) return;
             _hasTimeMarker = false;
             _hasFreqMarker = false;
-            _overlaySurface.InvalidateVisual();
+            RequestOverlayInvalidate();
         }
 
         public double? TimeMarkerPosition
@@ -664,7 +799,14 @@ namespace Enf.OcsFFT.App.Controls
             if (_hasData && _bitmap != null && _viewXMax > _viewXMin && _viewYMax > _viewYMin
                 && _dataXMax > _dataXMin && _dataYMax > _dataYMin)
             {
-                dc.PushClip(new RectangleGeometry(plot));
+                if (_cachedClipGeo == null || _cachedClipRect != plot)
+                {
+                    _cachedClipRect = plot;
+                    var cg = new RectangleGeometry(plot);
+                    if (cg.CanFreeze) cg.Freeze();
+                    _cachedClipGeo = cg;
+                }
+                dc.PushClip(_cachedClipGeo);
                 double dataEndX = _isStreaming
                     ? (_dataXMin + _streamCapacity * _streamXStep)
                     : _dataXMax;
@@ -684,6 +826,27 @@ namespace Enf.OcsFFT.App.Controls
             const int yDivs = 5;
             double xSpan = Math.Max(1e-12, _viewXMax - _viewXMin);
             double ySpan = Math.Max(1e-12, _viewYMax - _viewYMin);
+            double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+            if (Math.Abs(_cachedTextDpi - dpi) > 1e-6)
+            {
+                _cachedTextDpi = dpi;
+                _cachedYTickTexts = null;
+                _cachedLegMaxFt = null;
+            }
+            if (_cachedYTickTexts == null || Math.Abs(_cachedYTickMin - _viewYMin) > 1e-9
+                || Math.Abs(_cachedYTickMax - _viewYMax) > 1e-9 || _cachedYTickStyle != _yTicks)
+            {
+                _cachedYTickMin = _viewYMin;
+                _cachedYTickMax = _viewYMax;
+                _cachedYTickStyle = _yTicks;
+                _cachedYTickTexts = new FormattedText[yDivs + 1];
+                for (int j = 0; j <= yDivs; j++)
+                {
+                    double frac = j / (double)yDivs;
+                    double val = _viewYMin + frac * ySpan;
+                    _cachedYTickTexts[j] = MakeText(FormatTick(val, _yTicks), 10.0, DimBrush, true);
+                }
+            }
             for (int i = 0; i <= xDivs; i++)
             {
                 double frac = i / (double)xDivs;
@@ -701,8 +864,7 @@ namespace Enf.OcsFFT.App.Controls
                 double gy = plot.Bottom - frac * plot.Height;
                 if (j > 0 && j < yDivs)
                     dc.DrawLine(GridPen, new Point(plot.Left, gy), new Point(plot.Right, gy));
-                double val = _viewYMin + frac * ySpan;
-                var ft = MakeText(FormatTick(val, _yTicks), 10.0, DimBrush, true);
+                var ft = _cachedYTickTexts[j];
                 dc.DrawText(ft, new Point(Math.Max(2, plot.Left - ft.Width - 5), gy - ft.Height * 0.5));
             }
 
@@ -723,12 +885,18 @@ namespace Enf.OcsFFT.App.Controls
             {
                 Rect legRect = new Rect(plot.Right + 10, plot.Top, 14, plot.Height);
                 dc.DrawRectangle(_legendBrush, BorderPen, legRect);
-                var maxFt = MakeText(_colorMax.ToString("0.#", CultureInfo.InvariantCulture) + " dB", 9.5, TextBrush, true);
-                var midFt = MakeText((0.5 * (_colorMin + _colorMax)).ToString("0.#", CultureInfo.InvariantCulture), 9.5, DimBrush, true);
-                var minFt = MakeText(_colorMin.ToString("0.#", CultureInfo.InvariantCulture) + " dB", 9.5, TextBrush, true);
-                dc.DrawText(maxFt, new Point(legRect.Right + 4, legRect.Top - 2));
-                dc.DrawText(midFt, new Point(legRect.Right + 4, legRect.Top + legRect.Height * 0.5 - midFt.Height * 0.5));
-                dc.DrawText(minFt, new Point(legRect.Right + 4, legRect.Bottom - minFt.Height + 2));
+                if (_cachedLegMaxFt == null || Math.Abs(_cachedLegendMin - _colorMin) > 1e-9
+                    || Math.Abs(_cachedLegendMax - _colorMax) > 1e-9)
+                {
+                    _cachedLegendMin = _colorMin;
+                    _cachedLegendMax = _colorMax;
+                    _cachedLegMaxFt = MakeText(_colorMax.ToString("0.#", CultureInfo.InvariantCulture) + " dB", 9.5, TextBrush, true);
+                    _cachedLegMidFt = MakeText((0.5 * (_colorMin + _colorMax)).ToString("0.#", CultureInfo.InvariantCulture), 9.5, DimBrush, true);
+                    _cachedLegMinFt = MakeText(_colorMin.ToString("0.#", CultureInfo.InvariantCulture) + " dB", 9.5, TextBrush, true);
+                }
+                dc.DrawText(_cachedLegMaxFt, new Point(legRect.Right + 4, legRect.Top - 2));
+                dc.DrawText(_cachedLegMidFt, new Point(legRect.Right + 4, legRect.Top + legRect.Height * 0.5 - _cachedLegMidFt.Height * 0.5));
+                dc.DrawText(_cachedLegMinFt, new Point(legRect.Right + 4, legRect.Bottom - _cachedLegMinFt.Height + 2));
             }
         }
 

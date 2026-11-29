@@ -357,7 +357,9 @@ static ENF_Port mock_port = {
     NULL,                         /* no stage diagnostic hook on generic mock */
     NULL,                         /* no runtime hardware diagnostics on generic mock */
     NULL,                         /* profile bootstrap is opt-in per fixture */
-    NULL                          /* whole-poll cycle counter is opt-in per fixture */
+    NULL,                         /* whole-poll cycle counter is opt-in per fixture */
+    NULL,                         /* hardware GPIO PUPDR pull bias (opt-in) */
+    NULL                          /* DMA-to-RLE ring drain during concurrent ADC */
 };
 
 static uint32_t mock_adc_revision(void *ctx)
@@ -378,6 +380,24 @@ static void mock_logic_set_lane_mask(void *ctx, uint16_t lane_mask)
 {
     (void)ctx;
     mock_lane_mask_seen = lane_mask;
+}
+
+static uint32_t mock_pull_cfg_seen;
+static uint16_t mock_pull_groups_seen;
+static int      mock_pull_calls;
+static int      mock_pump_calls;
+static int mock_logic_set_pull(void *ctx, uint16_t groups, uint32_t pull_cfg)
+{
+    (void)ctx;
+    mock_pull_groups_seen = groups;
+    mock_pull_cfg_seen = pull_cfg;
+    mock_pull_calls++;
+    return 0;
+}
+static void mock_logic_pump(void *ctx)
+{
+    (void)ctx;
+    mock_pump_calls++;
 }
 
 static uint16_t mock_pat_ex_repeat = 0u;
@@ -10528,6 +10548,118 @@ int main(void)
 
         mock_port.engine_sample_raw_block = NULL;
         engine_detach_wide();
+    }
+
+    /* ---- LA GPIO pull bias (0x5F / 0x63), in-place Live update & concurrent logic_pump ---- */
+    {
+        ENF_Port pull_port = mock_port;
+        uint8_t cfg_pu[] = {
+            ENF_TAG_LOGIC_GROUP, 1u, ENF_LOGIC_GROUP_H,
+            ENF_TAG_LOGIC_PULL,  4u, 0x05u, 0x00u, 0x00u, 0x00u /* D0=PullUp(01), D1=PullUp(01) */
+        };
+        uint8_t cfg_pd[] = {
+            ENF_TAG_LOGIC_GROUP, 1u, ENF_LOGIC_GROUP_H,
+            ENF_TAG_LOGIC_PULL,  4u, 0x0Au, 0x00u, 0x00u, 0x00u /* D0=PullDown(10), D1=PullDown(10) */
+        };
+        uint8_t cfg_bad[] = {
+            ENF_TAG_LOGIC_GROUP, 1u, ENF_LOGIC_GROUP_H,
+            ENF_TAG_LOGIC_PULL,  4u, 0x03u, 0x00u, 0x00u, 0x00u /* reserved 0b11 invalid */
+        };
+        uint8_t push1[] = { 1u };
+        uint8_t has_pull_caps = 0u;
+        uint8_t has_pull_echo = 0u;
+        uint16_t o2 = 0u;
+
+        /* 1) Without logic_set_pull hook: non-zero pull_cfg is refused as ENF_ST_UNSUPPORTED */
+        dev_reset();
+        feed_cmd(ENF_CMD_SET_LOGIC, 240u, cfg_pu, sizeof(cfg_pu));
+        check("la_pull: non-zero pull_cfg without logic_set_pull hook returns ENF_ST_UNSUPPORTED",
+              dg_store[dg_count - 1][17] == ENF_ST_UNSUPPORTED);
+
+        /* 2) With logic_set_pull hook: GET_INFO carries ENF_TAG_LA_PULL_CAPS (0x63) */
+        pull_port.logic_set_pull = mock_logic_set_pull;
+        pull_port.logic_pump = mock_logic_pump;
+        pull_port.logic_stream_start = mock_logic_stream_start;
+        pull_port.logic_stream_peek_rle = mock_logic_stream_peek_rle;
+        pull_port.logic_stream_commit_rle = mock_logic_stream_commit_rle;
+        dev_reset();
+        dev.port = &pull_port;
+        mock_pull_calls = 0;
+        mock_pull_cfg_seen = 0u;
+        mock_pump_calls = 0;
+
+        feed_cmd(ENF_CMD_GET_INFO, 241u, NULL, 0u);
+        while (o2 + 2u <= dev.resp_body_len) {
+            uint8_t tag = dev.resp_body[o2++];
+            uint8_t tlen = dev.resp_body[o2++];
+            if (tag == ENF_TAG_LA_PULL_CAPS && tlen == 1u && dev.resp_body[o2] == 1u) {
+                has_pull_caps = 1u;
+            }
+            o2 = (uint16_t)(o2 + tlen);
+        }
+        check("la_pull: GET_INFO advertises ENF_TAG_LA_PULL_CAPS (0x63) when logic_set_pull present",
+              has_pull_caps == 1u);
+
+        /* 3) Reserved pull encoding 0b11 is rejected with ENF_ST_PARAM */
+        feed_cmd(ENF_CMD_SET_LOGIC, 242u, cfg_bad, sizeof(cfg_bad));
+        check("la_pull: reserved 0b11 lane pull encoding rejected as ENF_ST_PARAM",
+              dg_store[dg_count - 1][17] == ENF_ST_PARAM);
+
+        /* 4) SET_LOGIC echoes ENF_TAG_LOGIC_PULL and forwards to hardware hook */
+        feed_cmd(ENF_CMD_SET_LOGIC, 243u, cfg_pu, sizeof(cfg_pu));
+        for (o2 = 0u; o2 + 2u <= dev.echo_len;) {
+            uint8_t tag = dev.echo[o2++];
+            uint8_t tlen = dev.echo[o2++];
+            if (tag == ENF_TAG_LOGIC_PULL && tlen == 4u
+                && dev.echo[o2] == 0x05u && dev.echo[o2 + 1u] == 0x00u) {
+                has_pull_echo = 1u;
+            }
+            o2 = (uint16_t)(o2 + tlen);
+        }
+        check("la_pull: SET_LOGIC commits and echoes ENF_TAG_LOGIC_PULL (0x5F)",
+              dg_store[dg_count - 1][17] == ENF_ST_OK
+              && dev.logic.pull_cfg == 0x05u
+              && mock_pull_calls == 1 && mock_pull_cfg_seen == 0x05u
+              && has_pull_echo == 1u);
+
+        /* 5) Live in-place pull update keeps stream armed without resetting TIM4/DMA2 */
+        feed_cmd(ENF_CMD_LOGIC_STREAM_ARM, 244u, push1, sizeof(push1));
+        feed_cmd(ENF_CMD_SET_LOGIC, 246u, cfg_pd, sizeof(cfg_pd));
+        check("la_pull: changing only pull_cfg while Live armed updates PUPDR in-place",
+              dg_store[dg_count - 1][17] == ENF_ST_OK
+              && dev.logic_armed == 1u && dev.logic_push_mode == 1u
+              && dev.logic.pull_cfg == 0x0Au
+              && mock_pull_cfg_seen == 0x0Au);
+
+        /* 6) Concurrent ADC streaming + Live LA push drains LA DMA via logic_pump in ENF_Poll */
+        {
+            const ENF_Port *prev_p;
+            uint8_t acq_pl[16];
+            uint16_t acq_len = 0u;
+            engine_attach_wide();
+            pull_port.engine_status64 = mock_port.engine_status64;
+            pull_port.engine_sample64 = mock_port.engine_sample64;
+            pull_port.engine_start = mock_port.engine_start;
+            pull_port.engine_stop = mock_port.engine_stop;
+            prev_p = dev.port;
+            dev.port = &pull_port;
+            acq_len += tlv_u32(acq_pl + acq_len, ENF_TAG_RATE, 1000000u);
+            acq_len += tlv_u8(acq_pl + acq_len, ENF_TAG_CHANNELS, 0x01u);
+            acq_len += tlv_u8(acq_pl + acq_len, ENF_TAG_TRANSFER, ENF_TM_RAW);
+            acq_len += tlv_u16(acq_pl + acq_len, ENF_TAG_DECIM_K, 1u);
+            feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 247u, acq_pl, acq_len);
+            eng_w64_val = 0ull;
+            feed_cmd(ENF_CMD_START, 248u, NULL, 0u);
+            mock_pump_calls = 0;
+            eng_w64_val = 5120ull;
+            ENF_Poll(&dev);
+            check("la_pull: concurrent ADC + LA push invokes port->logic_pump during ENF_Poll",
+                  dev.streaming == 1u && dev.logic_armed == 1u && mock_pump_calls >= 1);
+            feed_cmd(ENF_CMD_STOP, 249u, NULL, 0u);
+            feed_cmd(ENF_CMD_LOGIC_STOP, 250u, NULL, 0u);
+            dev.port = prev_p;
+            engine_detach_wide();
+        }
     }
 
     printf("\nfirmware/enf host tests: %d/%d\n", g_pass, g_total);

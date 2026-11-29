@@ -167,44 +167,6 @@ namespace Enf.OcsFFT.App.Views
         // ---- Tab 7 state (Mixed-Signal) ----
         private MixedSignalResult _mixResult;
 
-        private void InitializeCompleteLabCharts()
-        {
-            // Tab 2 charts
-            SetupChart(ActTopChart, "Time (s)", "Voltage (V)", AxisTickStyle.Time, AxisTickStyle.Si);
-            SetupChart(ActBottomChart, "Frequency (Hz)", "Magnitude (dB)", AxisTickStyle.LogDecade, AxisTickStyle.Plain);
-
-            // Tab 3 charts (Control 2x2)
-            SetupChart(CtrlStepChart, "Time (s)", "Amplitude", AxisTickStyle.Time, AxisTickStyle.Plain);
-            SetupChart(CtrlBodeChart, "Frequency (rad/s)", "Magnitude (dB)", AxisTickStyle.LogDecade, AxisTickStyle.Plain);
-            SetupChart(CtrlNyquistChart, "Re(L(jw))", "Im(L(jw))", AxisTickStyle.Plain, AxisTickStyle.Plain);
-            SetupChart(CtrlRootLocusChart, "Real (sigma)", "Imag (j*omega)", AxisTickStyle.Plain, AxisTickStyle.Plain);
-
-            // Tab 6 FPGA IP charts
-            SetupChart(CicMagChart, "Frequency (Hz)", "Magnitude (dB)", AxisTickStyle.Si, AxisTickStyle.Plain);
-            SetupChart(CicStemChart, "Tap (n)", "Coefficient h[n]", AxisTickStyle.Plain, AxisTickStyle.Plain);
-            SetupChart(DdsSpecChart, "Frequency (Hz)", "Power (dBc)", AxisTickStyle.Si, AxisTickStyle.Plain);
-            SetupChart(DdsTimeChart, "Sample (n)", "Amplitude", AxisTickStyle.Plain, AxisTickStyle.Plain);
-            SetupChart(CordicConvChart, "Iteration (K)", "Error", AxisTickStyle.Plain, AxisTickStyle.Plain);
-            SetupChart(DdcSpecChart, "Frequency (Hz)", "Power (dBFS)", AxisTickStyle.Si, AxisTickStyle.Plain);
-            SetupChart(DdcTimeChart, "Time (s)", "Baseband I/Q", AxisTickStyle.Time, AxisTickStyle.Plain);
-
-            // Tab 7 Mixed-Signal charts
-            SetupChart(MixTimeChart, "Time (s)", "Voltage (V)", AxisTickStyle.Time, AxisTickStyle.Si);
-            SetupChart(MixSpecChart, "Frequency (Hz)", "Magnitude (dBFS)", AxisTickStyle.Si, AxisTickStyle.Plain);
-
-            // Wire cursor readouts
-            CircuitTimeChart.CursorMoved += delegate { UpdateCursorReadout(CircuitTimeChart, CircuitCursorReadout, true); };
-            ActTopChart.CursorMoved += delegate { UpdateCursorReadout(ActTopChart, ActCursorReadout, ActModeCombo.SelectedIndex == 0 || ActModeCombo.SelectedIndex == 2); };
-            CtrlStepChart.CursorMoved += delegate { UpdateCursorReadout(CtrlStepChart, CtrlStepCursorReadout, true); };
-            FilterMagChart.CursorMoved += delegate { UpdateCursorReadout(FilterMagChart, FltCursorReadout, false); };
-            VfyTimeChart.CursorMoved += delegate { UpdateCursorReadout(VfyTimeChart, VfyCursorReadout, true); };
-            MixTimeChart.CursorMoved += delegate { UpdateCursorReadout(MixTimeChart, MixCursorReadout, true); };
-            SbxTimeChart.CursorMoved += delegate { UpdateCursorReadout(SbxTimeChart, SbxCursorReadout, true); };
-
-            InitializeAudioLabCharts();
-            InitializeIeeeLabCharts();
-        }
-
         // ==================================================================
         // CURSOR, GHOST, STEM, AND CSV EXPORT SHARED HELPERS
         // ==================================================================
@@ -971,6 +933,9 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
+            bool usePlanarSweep = ScopeTapHub.IsPlanarFftActiveFor(initialHdr);
+            if (!usePlanarSweep) EnsureScopeTapSubscribed();
+
             _sweptSineBusy = true;
             _sweptSineCancelRequested = false;
             _sweptSineActiveDacCh = dacCh;
@@ -1020,8 +985,17 @@ namespace Enf.OcsFFT.App.Views
                             statusMsg = "Swept-Sine aborted: Oscilloscope stream stopped.";
                             break;
                         }
-                        long endBeforeIn = ScopeTapHub.Channels[vinCh].Written;
-                        long endBeforeOut = ScopeTapHub.Channels[voutCh].Written;
+                        bool stepPlanar = ScopeTapHub.IsPlanarFftActiveFor(startHdr);
+                        long endBeforePlanar = 0;
+                        if (stepPlanar)
+                        {
+                            double[][] preSlots;
+                            double preFs;
+                            string preRefusal;
+                            ScopeTapHub.TrySnapshotPlanarMso(startHdr, 64, out preSlots, out preFs, out endBeforePlanar, out preRefusal);
+                        }
+                        long endBeforeIn = stepPlanar ? endBeforePlanar : ScopeTapHub.Channels[vinCh].Written;
+                        long endBeforeOut = stepPlanar ? endBeforePlanar : ScopeTapHub.Channels[voutCh].Written;
 
                         EnfDacEcho echo = board.SetDacWaveform(dacCh, plan.Codes,
                             plan.ClockPlan.Psc, plan.ClockPlan.Arr, plan.TargetLoopHz);
@@ -1040,29 +1014,56 @@ namespace Enf.OcsFFT.App.Views
                         if (hdr != null && ReferenceEquals(hdr, startHdr) && hdr.Running
                             && hdr.SampleRateHz > 0.0)
                         {
-                            var bufIn = new double[4096];
-                            var bufOut = new double[4096];
-                            long endIn, verIn, epIn, endOut, verOut, epOut;
-                            object winIn, winOut;
-                            int gotIn = ScopeTapHub.Channels[vinCh].SnapshotLatestForMeasurement(
-                                bufIn, hdr, out endIn, out winIn, out verIn, out epIn);
-                            int gotOut = ScopeTapHub.Channels[voutCh].SnapshotLatestForMeasurement(
-                                bufOut, hdr, out endOut, out winOut, out verOut, out epOut);
-                            int n = Math.Min(gotIn, gotOut);
-                            if (n >= 128 && epIn == epOut && endIn == endOut
-                                && Equals(winIn, winOut) && endIn > endBeforeIn
-                                && endOut > endBeforeOut
-                                && ScopeTapHub.Channels[vinCh].IsMsoSnapshotCurrent(verIn)
-                                && ScopeTapHub.Channels[voutCh].IsMsoSnapshotCurrent(verOut)
-                                && ReferenceEquals(hdr, ScopeTapHub.Current))
+                            if (ScopeTapHub.IsPlanarFftActiveFor(hdr))
                             {
-                                var sIn = new double[n];
-                                var sOut = new double[n];
-                                Array.Copy(bufIn, gotIn - n, sIn, 0, n);
-                                Array.Copy(bufOut, gotOut - n, sOut, 0, n);
-                                pts.Add(AnalogActiveLabEngine.AnalyzeSweptSineLockIn(sIn, sOut, hdr.SampleRateHz, actualStimHz));
+                                double[][] planarSlots;
+                                double planarFs;
+                                long planarEnd;
+                                string planarRefusal;
+                                if (ScopeTapHub.TrySnapshotPlanarMso(hdr, 4096, out planarSlots, out planarFs, out planarEnd, out planarRefusal)
+                                    && planarSlots != null && vinCh < planarSlots.Length && voutCh < planarSlots.Length
+                                    && planarSlots[vinCh] != null && planarSlots[voutCh] != null
+                                    && planarEnd > endBeforeIn && ReferenceEquals(hdr, ScopeTapHub.Current))
+                                {
+                                    int n = Math.Min(planarSlots[vinCh].Length, planarSlots[voutCh].Length);
+                                    if (n >= 128)
+                                    {
+                                        double[] sIn = planarSlots[vinCh].Length == n ? planarSlots[vinCh] : new double[n];
+                                        double[] sOut = planarSlots[voutCh].Length == n ? planarSlots[voutCh] : new double[n];
+                                        if (sIn.Length != planarSlots[vinCh].Length) Array.Copy(planarSlots[vinCh], planarSlots[vinCh].Length - n, sIn, 0, n);
+                                        if (sOut.Length != planarSlots[voutCh].Length) Array.Copy(planarSlots[voutCh], planarSlots[voutCh].Length - n, sOut, 0, n);
+                                        pts.Add(AnalogActiveLabEngine.AnalyzeSweptSineLockIn(sIn, sOut, planarFs, actualStimHz));
+                                    }
+                                    else rejected++;
+                                }
+                                else rejected++;
                             }
-                            else rejected++;
+                            else
+                            {
+                                var bufIn = new double[4096];
+                                var bufOut = new double[4096];
+                                long endIn, verIn, epIn, endOut, verOut, epOut;
+                                object winIn, winOut;
+                                int gotIn = ScopeTapHub.Channels[vinCh].SnapshotLatestForMeasurement(
+                                    bufIn, hdr, out endIn, out winIn, out verIn, out epIn);
+                                int gotOut = ScopeTapHub.Channels[voutCh].SnapshotLatestForMeasurement(
+                                    bufOut, hdr, out endOut, out winOut, out verOut, out epOut);
+                                int n = Math.Min(gotIn, gotOut);
+                                if (n >= 128 && epIn == epOut && endIn == endOut
+                                    && Equals(winIn, winOut) && endIn > endBeforeIn
+                                    && endOut > endBeforeOut
+                                    && ScopeTapHub.Channels[vinCh].IsMsoSnapshotCurrent(verIn)
+                                    && ScopeTapHub.Channels[voutCh].IsMsoSnapshotCurrent(verOut)
+                                    && ReferenceEquals(hdr, ScopeTapHub.Current))
+                                {
+                                    var sIn = new double[n];
+                                    var sOut = new double[n];
+                                    Array.Copy(bufIn, gotIn - n, sIn, 0, n);
+                                    Array.Copy(bufOut, gotOut - n, sOut, 0, n);
+                                    pts.Add(AnalogActiveLabEngine.AnalyzeSweptSineLockIn(sIn, sOut, hdr.SampleRateHz, actualStimHz));
+                                }
+                                else rejected++;
+                            }
                         }
                         else rejected++;
                     }
@@ -1085,6 +1086,7 @@ namespace Enf.OcsFFT.App.Views
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
                     _sweptSineBusy = false;
+                    ReleaseScopeTapSubscriptionIfUnused();
                     HilSweptSineBtn.IsEnabled = true;
                     // No-reference bins are not zero-gain DUT measurements.
                     int skipped = pts.RemoveAll(p => double.IsNaN(p.MagDb)
@@ -1383,30 +1385,17 @@ namespace Enf.OcsFFT.App.Views
                 ActMetricsBox.Text = "Connect STM32 board, drive a triangle sweep on DAC1 -> Series R -> Diode -> GND, and run 2-Ch Oscilloscope (CH1=Vin, CH2=Vd).";
                 return;
             }
-            var ch1 = new double[4096];
-            var ch2 = new double[4096];
-            long end1, ver1, ep1, end2, ver2, ep2;
-            object win1, win2;
-            int n1 = ScopeTapHub.Channels[0].SnapshotLatestForMeasurement(ch1, hdr, out end1, out win1, out ver1, out ep1);
-            int n2 = ScopeTapHub.Channels[1].SnapshotLatestForMeasurement(ch2, hdr, out end2, out win2, out ver2, out ep2);
-            int n = Math.Min(n1, n2);
-            if (n < 32) { ActMetricsBox.Text = "Insufficient scope samples (" + n + ")."; return; }
-            if (ep1 != ep2 || Math.Abs(end1 - end2) > Math.Max(16, n / 8))
+            double[] vin, vd;
+            if (!TrySnapshotDspScopeDualChannels(hdr, 0, 1, 4096, out vin, out vd) || vin.Length < 32 || vd.Length < 32)
             {
-                ActMetricsBox.Text = string.Format(CultureInfo.InvariantCulture,
-                    "CH1/CH2 snapshots not aligned (epoch {0}/{1}, tail delta={2}). Re-capture steady 2-Ch frame.",
-                    ep1, ep2, Math.Abs(end1 - end2));
+                ActMetricsBox.Text = "Insufficient or unaligned CH1/CH2 scope samples. Re-capture steady 2-Ch frame.";
                 return;
             }
 
             double rSer;
             if (!TryReadFiniteSi(ActDiodeRserBox, "Series Resistor Rser", 1.0, 1e8, out rSer, ActMetricsBox)) return;
 
-            var vin = new double[n];
-            var vd = new double[n];
-            Array.Copy(ch1, n1 - n, vin, 0, n);
-            Array.Copy(ch2, n2 - n, vd, 0, n);
-            _actIvResult = AnalogActiveLabEngine.AnalyzeMeasuredDiodeIv(vin, vd, rSer, "HW Scope CH1/CH2 (epoch=" + ep1 + ")");
+            _actIvResult = AnalogActiveLabEngine.AnalyzeMeasuredDiodeIv(vin, vd, rSer, "HW Scope CH1/CH2 (run=" + hdr.RunId + ")");
             RenderDiodeIvCharts();
         }
 
@@ -1861,6 +1850,7 @@ namespace Enf.OcsFFT.App.Views
             _ctrlHilULog.Clear();
             _ctrlHilStartUtc = DateTime.UtcNow;
             _ctrlHilRunning = true;
+            if (!ScopeTapHub.IsPlanarFftActiveFor(hdr)) EnsureScopeTapSubscribed();
 
             if (_ctrlHilTimer == null)
             {
@@ -1900,11 +1890,30 @@ namespace Enf.OcsFFT.App.Views
 
             int scopeCh = CtrlHilScopeCombo != null ? CtrlHilScopeCombo.SelectedIndex : 0;
             if (scopeCh < 0 || scopeCh >= ScopeTapHub.Channels.Length) scopeCh = 0;
-            var buf = new double[256];
-            long endWritten, snapVer, epoch;
-            object winId;
-            int got = ScopeTapHub.Channels[scopeCh].SnapshotLatestForMeasurement(
-                buf, hdr, out endWritten, out winId, out snapVer, out epoch);
+            double[] buf = null;
+            int got = 0;
+            long endWritten = 0;
+            if (ScopeTapHub.IsPlanarFftActiveFor(hdr))
+            {
+                double[][] planarSlots;
+                double planarFs;
+                string planarRefusal;
+                if (ScopeTapHub.TrySnapshotPlanarMso(hdr, 256, out planarSlots, out planarFs, out endWritten, out planarRefusal)
+                    && planarSlots != null && scopeCh < planarSlots.Length && planarSlots[scopeCh] != null)
+                {
+                    buf = planarSlots[scopeCh];
+                    got = buf.Length;
+                }
+            }
+            else
+            {
+                EnsureScopeTapSubscribed();
+                buf = new double[256];
+                long snapVer, epoch;
+                object winId;
+                got = ScopeTapHub.Channels[scopeCh].SnapshotLatestForMeasurement(
+                    buf, hdr, out endWritten, out winId, out snapVer, out epoch);
+            }
             if (got < 4) return;
             if (endWritten <= _ctrlHilLastEndWritten)
             {
@@ -2026,6 +2035,7 @@ namespace Enf.OcsFFT.App.Views
         private void StopControlHilPid()
         {
             _ctrlHilRunning = false;
+            ReleaseScopeTapSubscriptionIfUnused();
             Interlocked.Increment(ref _ctrlHilDacGen);
             if (_ctrlHilTimer != null) _ctrlHilTimer.Stop();
             EnfDevice board = BoardSession.Device;

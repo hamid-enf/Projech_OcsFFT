@@ -165,6 +165,12 @@ void ENF_Poll(ENF_Device *dev)
         }
     } while (n == (uint16_t)sizeof(rbuf));
 
+    /* Keep high-rate LA DMA ring drained before ADC/FFT service runs so
+     * concurrent analog+digital mode does not overwrite the 96 KiB pool. */
+    if (dev->logic_armed && dev->logic_push_mode && dev->port->logic_pump != NULL) {
+        dev->port->logic_pump(dev->port->ctx);
+    }
+
     /* 2. the session (P0: pattern-source catch-up; P1: the ADC engine) */
     if (dev->streaming) {
         uint64_t now = dev->port->now_us(dev->port->ctx);
@@ -297,6 +303,9 @@ void ENF_Poll(ENF_Device *dev)
                         unsigned extra;
                         for (extra = 0u; extra < 3u; extra++) {
                             uint64_t remaining, cursor;
+                            if (dev->logic_armed && dev->logic_push_mode && dev->port->logic_pump != NULL) {
+                                dev->port->logic_pump(dev->port->ctx);
+                            }
                             if (!dev->streaming || dev->pack_pos <= before
                                 || dev->produced - dev->pack_pos < 512u
                                 || dev->port->now_us(dev->port->ctx) - now >= 1500ull)

@@ -1205,6 +1205,66 @@ namespace Enf.OcsFFT.App.Services
             }
         }
 
+        internal static bool TrySnapshotPlanarMsoReusing(ScopeTapRunHeader owner, int maxSamples,
+            double[][] reusableSlots, out double[][] analog, out double sampleRateHz,
+            out long endPublishedG, out string refusal)
+        {
+            analog = null;
+            sampleRateHz = 0.0;
+            endPublishedG = 0L;
+            refusal = null;
+            if (reusableSlots == null)
+                return TrySnapshotPlanarMso(owner, maxSamples, out analog, out sampleRateHz, out endPublishedG, out refusal);
+
+            PlanarFftTap tap = AcquireActivePlanarFftTap(owner);
+            if (tap == null) return false;
+            if (maxSamples <= 0)
+            {
+                refusal = "Scope Tap snapshot depth must be positive.";
+                return false;
+            }
+            int chLimit = _channels.Length;
+            int cap = Math.Min(maxSamples, MaxRetainedMsoScratchSamples);
+            if (reusableSlots.Length < chLimit)
+                return TrySnapshotPlanarMso(owner, maxSamples, out analog, out sampleRateHz, out endPublishedG, out refusal);
+
+            for (int i = 0; i < chLimit; i++)
+            {
+                if (reusableSlots[i] == null || reusableSlots[i].Length != cap)
+                    reusableSlots[i] = new double[cap];
+            }
+
+            int copied, channelMask;
+            if (!tap.TrySnapshotSynchronizedTail(cap, reusableSlots, out copied, out channelMask, out endPublishedG, out sampleRateHz, out refusal))
+                return false;
+            if (!object.ReferenceEquals(Current, owner))
+            {
+                refusal = "Scope Tap header changed during planar snapshot; wait and retry.";
+                return false;
+            }
+            if (copied <= 0 || channelMask == 0) return false;
+
+            var result = new double[chLimit][];
+            for (int i = 0; i < chLimit; i++)
+            {
+                if ((channelMask & (1 << i)) != 0)
+                {
+                    if (copied == cap)
+                    {
+                        result[i] = reusableSlots[i];
+                    }
+                    else
+                    {
+                        var exact = new double[copied];
+                        Array.Copy(reusableSlots[i], 0, exact, 0, copied);
+                        result[i] = exact;
+                    }
+                }
+            }
+            analog = result;
+            return true;
+        }
+
         internal static void AttachPlanarStftTap(PlanarStftTap tap, long runId, bool eligible)
         {
             lock (_planarStftGate)

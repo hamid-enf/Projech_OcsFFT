@@ -273,6 +273,8 @@ namespace Enf.OcsFFT.Core
     {
         /// <summary>One capture recording at a time (background recorder).</summary>
         public const string CaptureRecording = "capture-recording";
+        /// <summary>Physical GPIO Port H/D + TIM4 + DMA2 logic capture hardware.</summary>
+        public const string BoardLogicHardware = "board-logic-hardware";
     }
 
     /// <summary>Busy-state change notification (always fired on change only).</summary>
@@ -299,6 +301,7 @@ namespace Enf.OcsFFT.Core
         private readonly Dictionary<string, bool> _disabled = new Dictionary<string, bool>();
         private readonly Dictionary<string, string> _disabledReason = new Dictionary<string, string>();
         private readonly Dictionary<string, string> _claims = new Dictionary<string, string>();
+        private readonly object _claimsGate = new object();
 
         /// <summary>Fired only when an instrument's busy state or reason really changes.</summary>
         public event EventHandler<BusyChangedEventArgs> BusyChanged;
@@ -426,8 +429,11 @@ namespace Enf.OcsFFT.Core
         public string ClaimOwner(string resource)
         {
             if (resource == null) throw new ArgumentNullException("resource");
-            string owner;
-            return _claims.TryGetValue(resource, out owner) ? owner : null;
+            lock (_claimsGate)
+            {
+                string owner;
+                return _claims.TryGetValue(resource, out owner) ? owner : null;
+            }
         }
 
         /// <summary>
@@ -443,15 +449,18 @@ namespace Enf.OcsFFT.Core
                 throw new ArgumentException("Unknown owner instrument '" + ownerInstrumentId + "'.");
             }
 
-            string held;
-            if (_claims.TryGetValue(resource, out held) && held != ownerInstrumentId)
+            lock (_claimsGate)
             {
-                currentOwner = held;
-                return false;
+                string held;
+                if (_claims.TryGetValue(resource, out held) && held != ownerInstrumentId)
+                {
+                    currentOwner = held;
+                    return false;
+                }
+                _claims[resource] = ownerInstrumentId;
+                currentOwner = null;
+                return true;
             }
-            _claims[resource] = ownerInstrumentId;
-            currentOwner = null;
-            return true;
         }
 
         /// <summary>
@@ -461,13 +470,16 @@ namespace Enf.OcsFFT.Core
         public bool Release(string resource, string ownerInstrumentId)
         {
             if (resource == null) throw new ArgumentNullException("resource");
-            string held;
-            if (!_claims.TryGetValue(resource, out held) || held != ownerInstrumentId)
+            lock (_claimsGate)
             {
-                return false;
+                string held;
+                if (!_claims.TryGetValue(resource, out held) || held != ownerInstrumentId)
+                {
+                    return false;
+                }
+                _claims.Remove(resource);
+                return true;
             }
-            _claims.Remove(resource);
-            return true;
         }
     }
 

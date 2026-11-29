@@ -133,6 +133,8 @@ namespace Enf.OcsFFT.Transport
         public const byte TagPackedRawCaps = 0x60;
         /// <summary>Optional GET_INFO u32 silicon revision; no tag on old firmware/FPGA.</summary>
         public const byte TagAdcRevision = 0x62;
+        /// <summary>Optional GET_INFO u8 capability flag: bit0 = hardware per-lane GPIO PUPDR pull bias supported.</summary>
+        public const byte TagLaPullCaps = 0x63;
         /// <summary>R-diagnostic: GET_INFO ADC staging address, placement/probe flags and capacity.</summary>
         public const byte TagAdcStageDiagnostics = 0x70;
         public const byte PackedRawVersion = 1;
@@ -312,6 +314,7 @@ namespace Enf.OcsFFT.Transport
         public const byte TagPatHold = 0x5C;         // R189: u8 = 1 arm halted at CNT=0 awaiting CmdPwmSyncStart
         public const byte TagPatEchoRepeat = 0x5D;   // R189: u16 echoed finite repeat count
         public const byte TagPatEchoHold = 0x5E;     // R189: u8 echoed held-start flag
+        public const byte TagLogicPull = 0x5F;       // u32: per-lane GPIO PUPDR pull bias (2 bits/lane)
 
         public const byte CmdSetPwm = 0x19;
         public const byte TagPwmOutput = 0x38;       // u8: output index (the descriptor's row)

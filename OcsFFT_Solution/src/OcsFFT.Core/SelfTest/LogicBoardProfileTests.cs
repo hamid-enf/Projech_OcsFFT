@@ -165,6 +165,43 @@ namespace Enf.OcsFFT.Core
                 && allLaneConfig[27] == 0xFF && allLaneConfig[28] == 0xFF,
                 "LA wire mask: explicit all-lanes resets sticky masks while legacy frames stay canonical");
 
+            uint packedPull = LogicBlock.PackPullConfig(new[] {
+                LogicPullMode.Floating, LogicPullMode.PullUp, LogicPullMode.PullDown, LogicPullMode.Floating,
+                LogicPullMode.PullUp, LogicPullMode.PullDown, LogicPullMode.PullUp
+            });
+            SelfTestHost.Check(packedPull == 0x1924u
+                && LogicBlock.UnpackPullMode(packedPull, 1) == LogicPullMode.PullUp
+                && LogicBlock.UnpackPullMode(packedPull, 2) == LogicPullMode.PullDown
+                && LogicBlock.UnpackPullMode(packedPull, 6) == LogicPullMode.PullUp,
+                "LA pull bias: PackPullConfig and UnpackPullMode preserve 2-bit per-lane PUPDR settings");
+            bool reservedPullRefused = false;
+            try { LogicBlock.BuildConfig(1000000, 1024, 0, 0, 0, LogicLaws.GroupH, false, 0x7F, 0x03u); }
+            catch (ArgumentOutOfRangeException) { reservedPullRefused = true; }
+            byte[] pullConfigFrame = LogicBlock.BuildConfig(1000000, 1024, 0, 0, 0,
+                LogicLaws.GroupH, false, 0x7F, packedPull);
+            byte[] forcedZeroPullFrame = LogicBlock.BuildConfig(1000000, 1024, 0, 0, 0,
+                LogicLaws.GroupH, false, 0x7F, 0u, true);
+            byte[] omittedZeroPullFrame = LogicBlock.BuildConfig(1000000, 1024, 0, 0, 0,
+                LogicLaws.GroupH, false, 0x7F, 0u, false);
+            SelfTestHost.Check(reservedPullRefused
+                && omittedZeroPullFrame.Length == 29
+                && pullConfigFrame.Length == 35
+                && pullConfigFrame[29] == 0x5F && pullConfigFrame[30] == 4
+                && pullConfigFrame[31] == 0x24 && pullConfigFrame[32] == 0x19
+                && pullConfigFrame[33] == 0 && pullConfigFrame[34] == 0
+                && forcedZeroPullFrame.Length == 35 && forcedZeroPullFrame[29] == 0x5F
+                && forcedZeroPullFrame[31] == 0 && forcedZeroPullFrame[34] == 0,
+                "LA pull bias: TLV 0x5F encodes PUPDR bias, rejects reserved 0b11, and resets to 0 when forced");
+
+            var scratchEdges = new int[16];
+            var seamTestWords = new uint[] { 0x00u, 0x03u, 0x02u, 0x01u, 0x00u, 0x05u };
+            int[] allocEdges = LogicFilter.EdgesOfAll(seamTestWords, 7, 0, 0, new[] { 3 });
+            LogicFilter.EdgesOfAllInto(seamTestWords, 7, 0, 0, new[] { 3 }, scratchEdges);
+            bool edgesMatch = true;
+            for (int lane = 0; lane < 7; lane++) edgesMatch &= allocEdges[lane] == scratchEdges[lane];
+            SelfTestHost.Check(edgesMatch && scratchEdges[0] == 3 && scratchEdges[1] == 1 && scratchEdges[2] == 1,
+                "LA edge counter: zero-allocation EdgesOfAllInto matches EdgesOfAll across seams");
+
             string csvPath = Path.Combine(Path.GetTempPath(), "ocsfft-la-mask-" + Guid.NewGuid().ToString("N") + ".csv");
             try
             {

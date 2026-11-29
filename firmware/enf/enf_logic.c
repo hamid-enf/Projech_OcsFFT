@@ -118,6 +118,7 @@ void ENF_LogicDefaults(ENF_LogicConfig *cfg)
     cfg->groups = ENF_LOGIC_GROUP_BOTH;   /* generic legacy protocol default */
     cfg->maxperf = 0u;
     cfg->lane_mask = 0xFFFFu;             /* R189: all lanes active by default */
+    cfg->pull_cfg = 0u;                   /* 0 = floating (No-Pull) default */
 }
 
 /* ---- the depth law (R163) --------------------------------------------- *
@@ -231,6 +232,13 @@ uint8_t ENF_LogicPrepare(ENF_Device *dev, const uint8_t *payload, uint16_t len,
                 return ENF_ST_PARAM;
             }
             break;
+        case ENF_TAG_LOGIC_PULL:
+            if (entries[i].len != 4u) {
+                return ENF_ST_BAD_LEN;
+            }
+            next.pull_cfg = (uint32_t)v[0] | ((uint32_t)v[1] << 8)
+                | ((uint32_t)v[2] << 16) | ((uint32_t)v[3] << 24);
+            break;
         default:
             /* the forward-compatible law: an unknown tag is skipped */
             break;
@@ -276,6 +284,25 @@ uint8_t ENF_LogicPrepare(ENF_Device *dev, const uint8_t *payload, uint16_t len,
             || (next.lane_mask != 0xFFFFu && (next.lane_mask & (uint16_t)~allowed) != 0u)) {
             return ENF_ST_PARAM;
         }
+        if (next.pull_cfg != 0u) {
+            uint8_t ln;
+            for (ln = 0u; ln < 16u; ln++) {
+                uint32_t m = (next.pull_cfg >> (2u * ln)) & 0x3u;
+                if (m == 0x3u || (m != 0u && (allowed & (uint16_t)(1u << ln)) == 0u)) {
+                    return ENF_ST_PARAM;
+                }
+            }
+        }
+    } else if (next.pull_cfg != 0u) {
+        uint8_t ln;
+        for (ln = 0u; ln < 16u; ln++) {
+            if (((next.pull_cfg >> (2u * ln)) & 0x3u) == 0x3u) {
+                return ENF_ST_PARAM;
+            }
+        }
+    }
+    if (next.pull_cfg != 0u && (dev->port == NULL || dev->port->logic_set_pull == NULL)) {
+        return ENF_ST_UNSUPPORTED;
     }
     /* R163: the port's own record ceiling — refused HERE, so the host learns
      * the real budget in the same answer that carries the number */
@@ -301,14 +328,21 @@ void ENF_LogicCommit(ENF_Device *dev, const ENF_LogicConfig *prepared)
         && next.groups == dev->logic.groups
         && next.maxperf == dev->logic.maxperf) {
         dev->logic.lane_mask = next.lane_mask;
+        dev->logic.pull_cfg = next.pull_cfg;
         if (dev->port != NULL && dev->port->logic_set_lane_mask != NULL) {
             dev->port->logic_set_lane_mask(dev->port->ctx, next.lane_mask);
+        }
+        if (dev->port != NULL && dev->port->logic_set_pull != NULL) {
+            (void)dev->port->logic_set_pull(dev->port->ctx, dev->logic.groups, next.pull_cfg);
         }
         return;
     }
     dev->logic = next;
     if (dev->port != NULL && dev->port->logic_set_lane_mask != NULL) {
         dev->port->logic_set_lane_mask(dev->port->ctx, next.lane_mask);
+    }
+    if (dev->port != NULL && dev->port->logic_set_pull != NULL) {
+        (void)dev->port->logic_set_pull(dev->port->ctx, dev->logic.groups, next.pull_cfg);
     }
     dev->logic_armed = 0u;
     dev->logic_push_mode = 0u;
@@ -361,6 +395,13 @@ uint16_t ENF_LogicEcho(const ENF_LogicConfig *cfg, uint8_t *out, uint16_t cap)
         value[1] = (uint8_t)((cfg->lane_mask >> 8) & 0xFFu);
         o = (uint16_t)(o + ENF_Tlv(out + o, (uint16_t)(cap - o), ENF_TAG_LOGIC_LANE_MASK, value, 2u));
     }
+    if (cfg->pull_cfg != 0u) {
+        value[0] = (uint8_t)(cfg->pull_cfg & 0xFFu);
+        value[1] = (uint8_t)((cfg->pull_cfg >> 8) & 0xFFu);
+        value[2] = (uint8_t)((cfg->pull_cfg >> 16) & 0xFFu);
+        value[3] = (uint8_t)((cfg->pull_cfg >> 24) & 0xFFu);
+        o = (uint16_t)(o + ENF_Tlv(out + o, (uint16_t)(cap - o), ENF_TAG_LOGIC_PULL, value, 4u));
+    }
     return o;
 }
 
@@ -392,6 +433,9 @@ uint8_t ENF_LogicArm(ENF_Device *dev)
     started = port->logic_start(port->ctx, dev->logic.rate_hz, dev->logic.depth,
                                 dev->logic.trigger_mask, dev->logic.trigger_value,
                                 dev->logic.pre_samples, dev->logic.groups);
+    if (started == 0 && port->logic_set_pull != NULL) {
+        (void)port->logic_set_pull(port->ctx, dev->logic.groups, dev->logic.pull_cfg);
+    }
     if (started != 0) {
         /* R170: the port names its own refusal — a busy timer is an ORDER
          * problem and a dead transfer path is a RESOURCE problem; neither is
@@ -446,6 +490,9 @@ uint8_t ENF_LogicStreamArm(ENF_Device *dev)
     }
     started = port->logic_stream_start(port->ctx, dev->logic.rate_hz,
                                        dev->logic.depth, dev->logic.groups);
+    if (started == 0 && port->logic_set_pull != NULL) {
+        (void)port->logic_set_pull(port->ctx, dev->logic.groups, dev->logic.pull_cfg);
+    }
     if (started != 0) {
         dev->logic_refusal = (int8_t)started;
         switch (started) {
@@ -616,7 +663,7 @@ void ENF_LogicStreamPoll(ENF_Device *dev, uint8_t flush)
             slice_start_us = now_us;
             slice_open = 1u;
         } else if (!flush && now_us >= slice_start_us
-                   && (now_us - slice_start_us) >= ENF_LOGIC_POLL_SLICE_US) {
+                   && (now_us - slice_start_us) >= ((dev->streaming != 0u) ? 800ull : (uint64_t)ENF_LOGIC_POLL_SLICE_US)) {
             break;
         }
         /* R186: avoid flooding Ethernet with tiny packets when lines are idle;
@@ -667,7 +714,11 @@ void ENF_LogicStreamPoll(ENF_Device *dev, uint8_t flush)
         }
         if (ENF_EmitLogicStream(dev, dev->logic_push_seq, dropped,
                                 blk_buf, blk_len) != 0) {
-            /* Non-destructive backpressure: hold RLE queue tail in SDRAM */
+            /* Non-destructive backpressure: drain DMA into internal RLE ring
+             * so RAM_D2_LA does not overwrite while Ethernet TX catches up. */
+            if (port->logic_pump != NULL) {
+                port->logic_pump(port->ctx);
+            }
             break;
         }
         port->logic_stream_commit_rle(port->ctx, samples);

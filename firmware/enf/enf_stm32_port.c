@@ -682,17 +682,24 @@ static int port_stream_send(void *ctx, const uint8_t *dgram, uint16_t len)
 #if ENF_HAS_HAL_ETH_ASYNC
     enf_eth_try_attach();
     if (enf_eth_async_active != 0u) {
-        /* Bulk ADC stream datagrams carry sid != 0 and sample-index bit
-         * (flags & 0x0020). Reserve 1 TX descriptor for control replies,
-         * EOS, stats, and ARP so STOP/DRN/PING never stall behind data. */
+        /* Bulk ADC (sid != 0 && tstamp/sample bit 0x20) and bulk Logic Analyzer
+         * stream datagrams (sid == 0 && tstamp bit 0x01 && ENF_EV_LOGIC_STREAM).
+         * Never stall ENF_Poll for 350 us on bulk data and always reserve 1 TX
+         * descriptor for control replies, EOS, stats, and ARP. */
         uint8_t is_adc_bulk = (len >= 12u
             && dgram[0] == 'E' && dgram[1] == 'N'
             && dgram[2] == 'F' && dgram[3] == 'S'
             && dgram[5] != 0u && (dgram[6] & 0x20u) != 0u) ? 1u : 0u;
-        uint32_t min_free = (is_adc_bulk != 0u && ETH_TX_DESC_CNT > 1u) ? 2u : 1u;
+        uint8_t is_logic_bulk = (len >= 24u
+            && dgram[0] == 'E' && dgram[1] == 'N'
+            && dgram[2] == 'F' && dgram[3] == 'S'
+            && dgram[5] == 0u && (dgram[6] & 0x01u) != 0u
+            && dgram[20] == ENF_CH_EVENT && dgram[23] == ENF_EV_LOGIC_STREAM) ? 1u : 0u;
+        uint8_t is_bulk_stream = (is_adc_bulk != 0u || is_logic_bulk != 0u) ? 1u : 0u;
+        uint32_t min_free = (is_bulk_stream != 0u && ETH_TX_DESC_CNT > 1u) ? 2u : 1u;
         enf_eth_reap_tx();
         if (enf_eth_tx_slots_free() < min_free) {
-            if (is_adc_bulk != 0u) {
+            if (is_bulk_stream != 0u) {
                 ENF_PROF_END(t0, ENF_PROF_STREAM_SEND);
                 return -1;
             }
@@ -3765,6 +3772,8 @@ static void tones_retire_channel(uint8_t ch, int awg_claims_tim)
     tones_stop_timer_if_idle(tim);
 }
 
+static uint8_t la_maxperf_on;  /* R174.12: 1 when competing DMA/SDRAM engines are quiesced */
+
 int ENF_DAC_TestTones(void)
 {
     GPIO_InitTypeDef gpio;
@@ -3773,6 +3782,11 @@ int ENF_DAC_TestTones(void)
 
     if (tones_on[0] && tones_on[1]) {
         return 0;                             /* idempotent */
+    }
+    if (la_maxperf_on != 0u) {
+        dac_refused = ENF_DAC_REFUSED_DMA;
+        ENF_DIAG("DBG dac: REFUSED - LA Max-Performance owns DMA2\n");
+        return -1;
     }
     /* R122: never stomp a live AWG — the tones would reconfigure its
      * streams under it (the mirror image of his first-send bug) */
@@ -4000,6 +4014,9 @@ static int port_dac_apply(void *ctx, uint8_t channel, const uint16_t *codes,
     uint16_t k;
 
     (void)ctx;
+    if (la_maxperf_on != 0u) {
+        return -1;
+    }
     if (channel >= 2u || codes == NULL || points < 16u) {
         return -1;
     }
@@ -4602,7 +4619,10 @@ static uint8_t  la_dma_d_on;
 static uint8_t  la_dma_h_on;
 static uint8_t  la_captured_d;  /* R174.12: survives la_disarm() so port_logic_read() reads Port D! */
 static uint8_t  la_byte_mode_h; /* R183: 1 when Port H ran 1-byte GPIOH->IDR[15:8] atomic DMA */
-static uint8_t  la_maxperf_on;  /* R174.12: 1 when competing DMA/SDRAM engines are quiesced */
+static uint8_t  la_d2_pool_noncacheable; /* 1 when MPU Region makes RAM_D2_LA non-cacheable */
+static uint32_t la_pull_cfg;    /* 2 bits/lane GPIO PUPDR bias (0=none, 1=UP, 2=DOWN) */
+static uint16_t la_h8_pack_lut[256] __attribute__((aligned(32)));
+static uint8_t  la_h8_lut_ready;
 
 /* R174.12 — 2-bit-per-pin GPIO register masks (MODER / PUPDR / OSPEEDR):
  *   * GPIOH: PH8 (17:16), PH9 (19:18), [SKIP PH10 = TIM5_CH1 (21:20)!],
@@ -4612,11 +4632,107 @@ static uint8_t  la_maxperf_on;  /* R174.12: 1 when competing DMA/SDRAM engines a
 #define LA_GPIO_H_2BIT_MASK  0xFFCF0000u
 #define LA_GPIO_D_2BIT_MASK  0x0000FFF0u
 
+static void la_h8_lut_init(void)
+{
+    uint32_t b;
+    if (la_h8_lut_ready != 0u) {
+        return;
+    }
+    for (b = 0u; b < 256u; b++) {
+        la_h8_pack_lut[b] = ENF_LogicPackH8((uint8_t)b);
+    }
+    la_h8_lut_ready = 1u;
+}
+
+static void la_d2_mpu_probe(void)
+{
+    la_d2_pool_noncacheable = 0u;
+#if defined(__MPU_PRESENT) && (__MPU_PRESENT == 1U) && defined(MPU)
+    if ((MPU->CTRL & MPU_CTRL_ENABLE_Msk) == 0u || !ENF_IN_RAM_D2_LA(la_pool)) {
+        return;
+    }
+    {
+        uint32_t regions = (MPU->TYPE & MPU_TYPE_DREGION_Msk) >> MPU_TYPE_DREGION_Pos;
+        uint32_t r;
+        uint32_t orig_rnr = MPU->RNR;
+        uint64_t r_start = (uint64_t)(uintptr_t)la_pool;
+        uint64_t r_end = r_start + (uint64_t)sizeof(la_pool);
+        uint32_t winner_rasr = 0u;
+        uint8_t found = 0u;
+        if (regions == 0u || regions > 16u) {
+            regions = 16u;
+        }
+        for (r = 0u; r < regions; r++) {
+            uint32_t rasr, rbar, sz_field;
+            uint64_t m_start, m_end;
+            MPU->RNR = r;
+            __DSB();
+            rasr = MPU->RASR;
+            rbar = MPU->RBAR;
+            if ((rasr & MPU_RASR_ENABLE_Msk) == 0u) {
+                continue;
+            }
+            sz_field = ((rasr & MPU_RASR_SIZE_Msk) >> MPU_RASR_SIZE_Pos) + 1u;
+            if (sz_field < 5u || sz_field > 32u) {
+                continue;
+            }
+            m_start = (uint64_t)(rbar & MPU_RBAR_ADDR_Msk);
+            m_end = (sz_field == 32u) ? (1ull << 32) : (m_start + (1ull << sz_field));
+            if (r_start >= m_start && r_end <= m_end) {
+                winner_rasr = rasr;
+                found = 1u;
+            }
+        }
+        MPU->RNR = orig_rnr;
+        __DSB();
+        if (found != 0u && (winner_rasr & MPU_RASR_SRD_Msk) == 0u
+            && (winner_rasr & (MPU_RASR_TEX_Msk | MPU_RASR_C_Msk | MPU_RASR_B_Msk))
+               == (1u << MPU_RASR_TEX_Pos)) {
+            la_d2_pool_noncacheable = 1u;
+        }
+    }
+#endif
+}
+
+static void la_apply_pull_hw(uint16_t groups, uint32_t pull_cfg)
+{
+    uint32_t pupd_h = 0u;
+    uint32_t pupd_d = 0u;
+    uint32_t lane;
+    if ((groups & ENF_LOGIC_GROUP_H) != 0u) {
+        static const uint8_t h_shifts[7] = { 16u, 18u, 22u, 24u, 26u, 28u, 30u };
+        __HAL_RCC_GPIOH_CLK_ENABLE();
+        for (lane = 0u; lane < 7u; lane++) {
+            uint32_t mode = (pull_cfg >> (2u * lane)) & 0x3u;
+            if (mode == 1u || mode == 2u) {
+                pupd_h |= (mode << h_shifts[lane]);
+            }
+        }
+        LA_PORT_GPIO_H->PUPDR = (LA_PORT_GPIO_H->PUPDR & ~LA_GPIO_H_2BIT_MASK)
+                              | (pupd_h & LA_GPIO_H_2BIT_MASK);
+    }
+    if ((groups & ENF_LOGIC_GROUP_D) != 0u) {
+        __HAL_RCC_GPIOD_CLK_ENABLE();
+        for (lane = 0u; lane < 6u; lane++) {
+            uint32_t mode = (pull_cfg >> (2u * (7u + lane))) & 0x3u;
+            if (mode == 1u || mode == 2u) {
+                pupd_d |= (mode << (4u + 2u * lane));
+            }
+        }
+        LA_PORT_GPIO_D->PUPDR = (LA_PORT_GPIO_D->PUPDR & ~LA_GPIO_D_2BIT_MASK)
+                              | (pupd_d & LA_GPIO_D_2BIT_MASK);
+    }
+}
+
 static void la_dcache_invalidate_span(const void *ptr, uint32_t bytes)
 {
     uintptr_t raw = (uintptr_t)ptr;
     uintptr_t aligned = raw & ~(uintptr_t)31u;
     uint32_t span = (uint32_t)((raw - aligned) + bytes);
+    if (la_d2_pool_noncacheable != 0u && ENF_IN_RAM_D2_LA(ptr)) {
+        __DSB();
+        return;
+    }
     span = (span + 31u) & ~31u;
     if (span != 0u) {
         SCB_InvalidateDCache_by_Addr((uint32_t *)aligned, (int32_t)span);
@@ -5073,7 +5189,6 @@ static int la_arm(uint32_t rate_hz, uint32_t depth, uint16_t groups)
          * PH10 (bits 21:20) is TIM5_CH1 PWM output and MUST NEVER be clobbered! */
         __HAL_RCC_GPIOH_CLK_ENABLE();
         LA_PORT_GPIO_H->MODER &= ~LA_GPIO_H_2BIT_MASK;
-        LA_PORT_GPIO_H->PUPDR &= ~LA_GPIO_H_2BIT_MASK;
         LA_PORT_GPIO_H->OSPEEDR |= LA_GPIO_H_2BIT_MASK;
     }
     if ((groups & ENF_LOGIC_GROUP_D) != 0u) {
@@ -5081,9 +5196,10 @@ static int la_arm(uint32_t rate_hz, uint32_t depth, uint16_t groups)
          * PD0/PD1/PD8..10/PD14..15 belong to FMC SDRAM and remain untouched. */
         __HAL_RCC_GPIOD_CLK_ENABLE();
         LA_PORT_GPIO_D->MODER &= ~LA_GPIO_D_2BIT_MASK;
-        LA_PORT_GPIO_D->PUPDR &= ~LA_GPIO_D_2BIT_MASK;
         LA_PORT_GPIO_D->OSPEEDR |= LA_GPIO_D_2BIT_MASK;
     }
+    la_apply_pull_hw(groups, la_pull_cfg);
+    la_h8_lut_init();
 
     la_dma_h_on = 0u;
     {
@@ -5520,6 +5636,7 @@ static void la_copy_contig_span(uint32_t from, uint16_t count, uint16_t *out)
             }
             return;
         }
+        la_h8_lut_init();
         k = 0u;
 #if !defined(__BYTE_ORDER__) || (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
         while (k < (uint32_t)count
@@ -5530,10 +5647,18 @@ static void la_copy_contig_span(uint32_t from, uint16_t count, uint16_t *out)
         while (k + 4u <= (uint32_t)count) {
             uint32_t quad;
             memcpy(&quad, src + k, sizeof quad);   /* aligned: one access */
-            out[k]      = ENF_LogicPackH8((uint8_t)(quad));
-            out[k + 1u] = ENF_LogicPackH8((uint8_t)(quad >> 8));
-            out[k + 2u] = ENF_LogicPackH8((uint8_t)(quad >> 16));
-            out[k + 3u] = ENF_LogicPackH8((uint8_t)(quad >> 24));
+            if (((quad ^ (quad >> 8)) & 0x00FFFFFFu) == 0u) {
+                uint16_t packed = la_h8_pack_lut[(uint8_t)(quad >> 24)];
+                out[k]      = packed;
+                out[k + 1u] = packed;
+                out[k + 2u] = packed;
+                out[k + 3u] = packed;
+            } else {
+                out[k]      = la_h8_pack_lut[(uint8_t)(quad)];
+                out[k + 1u] = la_h8_pack_lut[(uint8_t)(quad >> 8)];
+                out[k + 2u] = la_h8_pack_lut[(uint8_t)(quad >> 16)];
+                out[k + 3u] = la_h8_pack_lut[(uint8_t)(quad >> 24)];
+            }
             k += 4u;
         }
 #endif
@@ -6167,7 +6292,7 @@ static void la_rle_push_words(const uint16_t *words, uint16_t count)
     }
 
     for (i = 0u; i < count; i++) {
-        uint16_t w = (uint16_t)(words[i] & mask);
+        uint16_t w;
         if (la_q_dropped != 0u) {
             if (open_run != 0u) {
                 la_rle_run[open_at] = open_run;
@@ -6179,6 +6304,18 @@ static void la_rle_push_words(const uint16_t *words, uint16_t count)
                 continue;
             }
         }
+        if (open_run != 0u && open_run <= 65531u
+            && (uint32_t)i + 4u <= (uint32_t)count) {
+            if ((uint16_t)(words[i] & mask) == open_w
+                && (uint16_t)(words[i + 1u] & mask) == open_w
+                && (uint16_t)(words[i + 2u] & mask) == open_w
+                && (uint16_t)(words[i + 3u] & mask) == open_w) {
+                open_run = (uint16_t)(open_run + 4u);
+                i = (uint16_t)(i + 3u);
+                continue;
+            }
+        }
+        w = (uint16_t)(words[i] & mask);
         if (open_run != 0u && open_w == w && open_run < 65535u) {
             open_run = (uint16_t)(open_run + 1u);
             continue;
@@ -6624,6 +6761,19 @@ static void port_profiler_init(void *ctx, ENF_Device *dev)
 #endif
 }
 
+static int port_logic_set_pull(void *ctx, uint16_t groups, uint32_t pull_cfg)
+{
+    (void)ctx;
+    la_pull_cfg = pull_cfg;
+    la_apply_pull_hw(groups, pull_cfg);
+    return 0;
+}
+
+static void port_logic_pump(void *ctx)
+{
+    (void)port_logic_stream_peek_rle(ctx, NULL, NULL, 0u, NULL, NULL);
+}
+
 static uint32_t port_profiler_cycle_count(void *ctx)
 {
     (void)ctx;
@@ -6681,7 +6831,9 @@ static const ENF_Port stm32_port = {
     port_engine_stage_diagnostics, /* boot placement/probe facts for GET_INFO */
     port_engine_hardware_diagnostics, /* session ADC/DMA/DAC evidence in EOS */
     port_profiler_init,             /* R682: post-memset DWT profiler seed */
-    port_profiler_cycle_count       /* R682: full ENF_Poll cycle timing */
+    port_profiler_cycle_count,      /* R682: full ENF_Poll cycle timing */
+    port_logic_set_pull,            /* GPIO PUPDR pull-up/pull-down per lane */
+    port_logic_pump                 /* DMA-to-RLE ring drain during concurrent ADC */
 };
 
 const ENF_Port *ENF_STM32_Port(void)
@@ -6701,8 +6853,10 @@ int ENF_STM32_Init(void)
 #endif
 
     /* R166: where the big buffers really are (section vs the old .bss) */
+    la_h8_lut_init();
     la_pool_probe();
     adc_d2_mpu_probe();
+    la_d2_mpu_probe();
 #if ENF_HAS_HAL_ETH_ASYNC
     enf_eth_txfree_probed = 0u;
     enf_eth_async_active = 0u;

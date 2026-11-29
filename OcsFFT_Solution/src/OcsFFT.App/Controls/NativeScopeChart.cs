@@ -506,6 +506,10 @@ namespace Enf.OcsFFT.App.Controls
         private double _cachedYTickMin = double.NaN;
         private double _cachedYTickMax = double.NaN;
         private Enf.OcsFFT.Charting.Views.AxisTickStyle _cachedYTickStyle;
+        private readonly FormattedText[] _cachedXTickTexts = new FormattedText[6];
+        private double _cachedXTickMin = double.NaN;
+        private double _cachedXTickMax = double.NaN;
+        private Enf.OcsFFT.Charting.Views.AxisTickStyle _cachedXTickStyle;
         private double _cachedAxisDpi = double.NaN;
         private string _cachedXTitleStr;
         private FormattedText _cachedXTitleText;
@@ -4306,14 +4310,25 @@ namespace Enf.OcsFFT.App.Controls
         private void DrawAxes(DrawingContext dc, Rect plot, double width, double height)
         {
             double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
-            bool yTicksValid = dpi == _cachedAxisDpi
+            bool dpiChanged = dpi != _cachedAxisDpi;
+            bool yTicksValid = !dpiChanged
                 && _yMin == _cachedYTickMin
                 && _yMax == _cachedYTickMax
                 && _yTickStyle == _cachedYTickStyle
                 && _cachedYTickTexts[0] != null;
-            if (!yTicksValid)
+            bool xTicksValid = !dpiChanged
+                && _xMin == _cachedXTickMin
+                && _xMax == _cachedXTickMax
+                && _xTickStyle == _cachedXTickStyle
+                && _cachedXTickTexts[0] != null;
+            if (dpiChanged)
             {
                 _cachedAxisDpi = dpi;
+                _cachedXTitleText = null;
+                _cachedYTitleText = null;
+            }
+            if (!yTicksValid)
+            {
                 _cachedYTickMin = _yMin;
                 _cachedYTickMax = _yMax;
                 _cachedYTickStyle = _yTickStyle;
@@ -4323,16 +4338,24 @@ namespace Enf.OcsFFT.App.Controls
                     _cachedYTickTexts[j] = new FormattedText(FormatTick(yv, _yTickStyle) ?? "",
                         CultureInfo.InvariantCulture, FlowDirection.LeftToRight, MonoFont, 9.5, DimBrush, dpi);
                 }
-                _cachedXTitleText = null;
-                _cachedYTitleText = null;
+            }
+            if (!xTicksValid)
+            {
+                _cachedXTickMin = _xMin;
+                _cachedXTickMax = _xMax;
+                _cachedXTickStyle = _xTickStyle;
+                for (int i = 0; i <= 5; i++)
+                {
+                    double xv = _xMin + (_xMax - _xMin) * (i / 5.0);
+                    _cachedXTickTexts[i] = new FormattedText(FormatTick(xv, _xTickStyle) ?? "",
+                        CultureInfo.InvariantCulture, FlowDirection.LeftToRight, MonoFont, 9.5, DimBrush, dpi);
+                }
             }
 
             for (int i = 0; i <= 5; i++)
             {
                 double frac = i / 5.0;
-                double xv = _xMin + (_xMax - _xMin) * frac;
-                var ft = new FormattedText(FormatTick(xv, _xTickStyle) ?? "",
-                    CultureInfo.InvariantCulture, FlowDirection.LeftToRight, MonoFont, 9.5, DimBrush, dpi);
+                var ft = _cachedXTickTexts[i];
                 double tx = Math.Max(plot.Left, Math.Min(plot.Right - ft.Width, plot.Left + frac * plot.Width - ft.Width * 0.5));
                 dc.DrawText(ft, new Point(tx, plot.Bottom + 3));
             }
@@ -5476,7 +5499,8 @@ namespace Enf.OcsFFT.App.Controls
                     }
                     if (!double.IsInfinity(pMin) && !double.IsInfinity(pMax) && pMax >= pMin)
                     {
-                        double pad = Math.Max(0.5, Math.Abs(pMin) * 0.1);
+                        double span = pMax - pMin;
+                        double pad = span > 1e-9 ? span * 0.06 : Math.Max(1e-3, Math.Abs(pMin) * 0.1);
                         _xMin = pMin - pad;
                         _xMax = pMax + pad;
                     }

@@ -660,53 +660,31 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             double fs = hdr.SampleRateHz;
-            var buf1 = new double[32768];
-            long end1, ver1, ep1;
-            object win1;
-            int n1 = ScopeTapHub.Channels[stereo ? 0 : chIndex].SnapshotLatestForMeasurement(
-                buf1, hdr, out end1, out win1, out ver1, out ep1);
-            if (n1 < 64 || !ReferenceEquals(hdr, ScopeTapHub.Current)
-                || !ScopeTapHub.Channels[stereo ? 0 : chIndex].IsMsoSnapshotCurrent(ver1))
+            if (stereo)
             {
-                if (AudSrcStatusText != null) AudSrcStatusText.Text = "Audio Scope pull refused: no valid current-run samples.";
-                return;
-            }
-            var left = new double[n1];
-            Array.Copy(buf1, left, n1);
-            _audBufL = RemoveDcOnly(left);
-
-            if (stereo && ScopeTapHub.Channels.Length > 1)
-            {
-                var buf2 = new double[32768];
-                long end2, ver2, ep2;
-                object win2;
-                int n2 = ScopeTapHub.Channels[1].SnapshotLatestForMeasurement(
-                    buf2, hdr, out end2, out win2, out ver2, out ep2);
-                if (n2 >= 64 && ep1 == ep2 && end1 == end2
-                    && Equals(win1, win2) && ReferenceEquals(hdr, ScopeTapHub.Current)
-                    && ScopeTapHub.Channels[0].IsMsoSnapshotCurrent(ver1)
-                    && ScopeTapHub.Channels[1].IsMsoSnapshotCurrent(ver2))
-                {
-                    int nMin = Math.Min(n1, n2);
-                    var right = new double[nMin];
-                    Array.Copy(buf2, n2 - nMin, right, 0, nMin);
-                    if (nMin != _audBufL.Length)
-                    {
-                        var trimL = new double[nMin];
-                        Array.Copy(_audBufL, _audBufL.Length - nMin, trimL, 0, nMin);
-                        _audBufL = trimL;
-                    }
-                    _audBufR = RemoveDcOnly(right);
-                }
-                else
+                double[] leftRaw, rightRaw;
+                if (!TrySnapshotDspScopeDualChannels(hdr, 0, 1, 32768, out leftRaw, out rightRaw)
+                    || leftRaw.Length < 64 || rightRaw.Length < 64)
                 {
                     _audBufL = _audBufR = null;
                     if (AudSrcStatusText != null)
                         AudSrcStatusText.Text = "Stereo refused: CH1/CH2 software windows, position or epoch differ; no mono fallback. Physical synchrony also unverified.";
                     return;
                 }
+                _audBufL = RemoveDcOnly(leftRaw);
+                _audBufR = RemoveDcOnly(rightRaw);
             }
-            else _audBufR = null;
+            else
+            {
+                double[] leftRaw;
+                if (!TrySnapshotDspScopeChannel(hdr, chIndex, 32768, out leftRaw) || leftRaw.Length < 64)
+                {
+                    if (AudSrcStatusText != null) AudSrcStatusText.Text = "Audio Scope pull refused: no valid current-run samples.";
+                    return;
+                }
+                _audBufL = RemoveDcOnly(leftRaw);
+                _audBufR = null;
+            }
 
             _audBufIsVolts = true;
             _audBufFs = fs;
@@ -1757,13 +1735,9 @@ namespace Enf.OcsFFT.App.Views
                 GlobalHintText.Text = "Mixer: selected Scope channel is not active.";
                 return;
             }
-            var buf = new double[32768];
-            long end;
-            int got = ScopeTapHub.Channels[ch].SnapshotLatestForMeasurement(buf, hdr, out end);
-            if (got < 64 || end <= 0 || !ReferenceEquals(hdr, ScopeTapHub.Current))
+            double[] raw;
+            if (!TrySnapshotDspScopeChannel(hdr, ch, 32768, out raw) || raw.Length < 64)
             { GlobalHintText.Text = "Mixer: no valid current-run CH" + (ch + 1) + " snapshot."; return; }
-            var raw = new double[got];
-            Array.Copy(buf, raw, got);
             _mixCh2WavL = RemoveDcOnly(raw);
             _mixCh2WavR = null;
             _mixCh2Fs = hdr.SampleRateHz;
@@ -1819,14 +1793,10 @@ namespace Enf.OcsFFT.App.Views
                     GlobalHintText.Text = "Mixer: Scope Fs differs from master audio Fs. Resample with anti-aliasing or use a matching source; no result produced.";
                     _mixLastResult = null; return;
                 }
-                var tmp = new double[len];
-                long end;
-                int got = ScopeTapHub.Channels[sCh].SnapshotLatestForMeasurement(tmp, mixHdr, out end);
-                if (got >= 64 && end > 0 && ReferenceEquals(mixHdr, ScopeTapHub.Current))
+                double[] raw;
+                if (TrySnapshotDspScopeChannel(mixHdr, sCh, len, out raw) && raw.Length >= 64)
                 {
-                    var trimmed = new double[got];
-                    Array.Copy(tmp, trimmed, got);
-                    ch2L = RemoveDcOnly(trimmed);
+                    ch2L = RemoveDcOnly(raw);
                 }
                 else
                 {

@@ -4748,17 +4748,21 @@ namespace Enf.OcsFFT.App.Views
                 else if (DisplayMode == 1) RedrawTriggeredXy();
                 else if (DisplayMode == 2) RedrawTriggeredPersistence();
             }
-            else if (_running)
-            {
-                if (DisplayMode == 0)
+                else if (_running)
                 {
-                    ScopeChart.RestartStreamKeepingSeries(RollingMirrorTarget());
-                    ApplyGraticule();
-                    RenderRollingLiveView(true);
+                    if (DisplayMode == 0)
+                    {
+                        ScopeChart.RestartStreamKeepingSeries(RollingMirrorTarget());
+                        ApplyGraticule();
+                        RenderRollingLiveView(true);
+                    }
+                    else if (DisplayMode == 1)
+                    {
+                        _xyLastPaintTick = 0;
+                        RenderXy();
+                    }
+                    else if (DisplayMode == 2) RenderPersistenceRolling();
                 }
-                else if (DisplayMode == 1) RenderXy();
-                else if (DisplayMode == 2) RenderPersistenceRolling();
-            }
             else if (DisplayMode == 0)
             {
                 RedrawFrozenRecord();
@@ -12740,7 +12744,11 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (_triggerMode && DisplayMode == 1) RedrawTriggeredXy();
                 else if (_triggerMode && DisplayMode == 2) RedrawTriggeredPersistence();
-                else if (!_triggerMode && DisplayMode == 1) RenderXy();
+                else if (!_triggerMode && DisplayMode == 1)
+                {
+                    _xyLastPaintTick = 0;
+                    RenderXy();
+                }
                 else if (!_triggerMode && DisplayMode == 2) RenderPersistenceRolling();
                 return;
             }
@@ -13151,7 +13159,6 @@ namespace Enf.OcsFFT.App.Views
             if (_displayHold) return;
             if (!IsChartRenderMuted)
             {
-                if (DisplayMode == 1) RenderXy();
                 if (DisplayMode == 2) RenderPersistenceRolling();
 
                 SlideRollingCursors();   // R47: A/B ride the live edge (every tick — position is cheap)
@@ -17104,7 +17111,11 @@ namespace Enf.OcsFFT.App.Views
             if (_enf2LiveDisplayActive)
                 ServiceEnf2DisplayFrame();
             long pin0 = System.Diagnostics.Stopwatch.GetTimestamp();
-            if (_running) RenderRollingLiveView(false);
+            if (_running)
+            {
+                if (DisplayMode == 0) RenderRollingLiveView(false);
+                else if (DisplayMode == 1 && !_triggerMode && !_displayHold && !IsChartRenderMuted) RenderXy();
+            }
             double pinMs = 1000.0 * (System.Diagnostics.Stopwatch.GetTimestamp() - pin0)
                 / System.Diagnostics.Stopwatch.Frequency;
             if (pinMs > _pinPathMaxMs) _pinPathMaxMs = pinMs;
@@ -20148,7 +20159,7 @@ namespace Enf.OcsFFT.App.Views
                                     }
                                     _healRequests[ch] = true;
                                     renderHeals++;
-                                    ScopeChart.SetLineVisible(ch, true);
+                                    if (DisplayMode != 1) ScopeChart.SetLineVisible(ch, true);
                                     stallRejoins++;
                                     Log.Info("stall rejoin CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
                                         + " drawn=" + (double.IsNaN(staleLatest) ? "?" : staleLatest.ToString("F6", CultureInfo.InvariantCulture))
@@ -20194,8 +20205,11 @@ namespace Enf.OcsFFT.App.Views
                                     + " tap=" + (LockstepWireIndex(ch)).ToString(CultureInfo.InvariantCulture)
                                     + " wireMin=" + LockstepMinWireIndex().ToString(CultureInfo.InvariantCulture)
                                     + " (back on the glass)");
-                                ScopeChart.SetLineVisible(ch,
-                                    _chanVisible == null || ch >= _chanVisible.Length || _chanVisible[ch]);
+                                if (DisplayMode != 1)
+                                {
+                                    ScopeChart.SetLineVisible(ch,
+                                        _chanVisible == null || ch >= _chanVisible.Length || _chanVisible[ch]);
+                                }
                                 stallRejoins++;
                             }
                             // R282at A5: the block's totals gate the sick check below (live pulls only)
@@ -21284,7 +21298,10 @@ namespace Enf.OcsFFT.App.Views
                 SyncChannelVisibility();
                 ScopeChart.SetAxisAutoRange(true, true);
                 if (_running && !_triggerMode && !_displayHold && !IsChartRenderMuted)
+                {
+                    _xyLastPaintTick = 0;
                     RenderXy();
+                }
             }
             if (persist)
             {
@@ -21795,9 +21812,10 @@ namespace Enf.OcsFFT.App.Views
             // Rendering is presentation, never a capture clock. At 6 MS/s
             // and 1 ms/div the 60k-sample window need not be allocated and
             // re-painted 60 times/s. Leave mirrors/acquisition untouched;
-            // bound just the displayed pair to 30 fps and 4096 points.
+            // bound just the displayed pair to ~28 ms cadence (every 2 VSync
+            // frames on 60 Hz without beat-skipping) and 4096 points.
             long now = System.Diagnostics.Stopwatch.GetTimestamp();
-            long minTicks = System.Diagnostics.Stopwatch.Frequency / 30;
+            long minTicks = System.Diagnostics.Stopwatch.Frequency * 28 / 1000;
             if (_xyLastPaintTick != 0 && now - _xyLastPaintTick < minTicks) return;
             _xyLastPaintTick = now;
             // R282at-B50 (his «منحنی هیسترزیس ... ساعتشون تحت تأثیر»
@@ -25898,6 +25916,8 @@ namespace Enf.OcsFFT.App.Views
                 bool xyVisible = xch >= 0 && ych >= 0 && xch != ych
                     && xch < _chanVisible.Length && ych < _chanVisible.Length
                     && _chanVisible[xch] && _chanVisible[ych];
+                for (int ch = 1; ch < _chanVisible.Length; ch++)
+                    ScopeChart.SetLineVisible(ch, false);
                 ScopeChart.SetLineVisible(0, xyVisible);
             }
         }

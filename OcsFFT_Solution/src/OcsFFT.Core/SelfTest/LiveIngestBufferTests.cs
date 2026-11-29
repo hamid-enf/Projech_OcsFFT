@@ -39,6 +39,27 @@ namespace Enf.OcsFFT.Core
             PressureFuzz();                           // R645
             GapLengthSurvivesTheBuffer();             // R667 (B05)
             RefusalMeasuresItsOwnHole();              // R667 (B05)
+            ZeroAllocU16WritePreservesWordsAndGaps();
+        }
+
+        private static void ZeroAllocU16WritePreservesWordsAndGaps()
+        {
+            var b = new LiveIngestBuffer(1 << 20, 64, 3);
+            var u16First = new ushort[] { 0x0001, 0x0002, 0x007F, 0x8001 };
+            var u16Second = new ushort[] { 0x0010, 0x0020 };
+            long r1 = b.WriteU16(u16First, u16First.Length, true, LogicGap.Unknown);
+            long r2 = b.WriteU16(u16Second, u16Second.Length, true, 128);
+            b.Flush();
+            var delivered = new List<uint>();
+            long seenGap = LogicGap.Unknown;
+            b.DrainTo(delegate(uint[] w, int c, bool seam, long missing)
+            {
+                for (int i = 0; i < c; i++) delivered.Add(w[i]);
+                if (seam && LogicGap.IsKnown(missing)) seenGap = missing;
+            });
+            SelfTestHost.Check(r1 == 0 && r2 == 0 && delivered.Count == 6 && seenGap == 128
+                && delivered[0] == 0x0001u && delivered[3] == 0x8001u && delivered[5] == 0x0020u,
+                "LiveIngestBuffer.WriteU16 preserves 16-bit samples and measured seams without intermediate array");
         }
 
         // --- R667 (B05): the seam carries its LENGTH ---------------------

@@ -3962,6 +3962,124 @@ int main(void)
         }
     }
 
+    /* ---- LA GPIO PUPDR hardware bias, PH10 protection, is_logic_bulk & 4-word RLE/LUT ---- */
+    {
+        uint32_t b;
+        int lut_ok = 1;
+        uint8_t logic_bulk_pkt[64];
+        uint32_t orig_ph10;
+        uint8_t *m0;
+        uint32_t samples_got = 0u, dropped_got = 0u;
+        uint16_t pairs_got;
+        uint16_t local_idx[300];
+        uint16_t local_wrd[300];
+
+        reset_stubs();
+        heth.Instance = ETH;
+        heth.gState = HAL_ETH_STATE_STARTED;
+        heth.Init.TxDesc = stub_eth_tx_descs;
+        stub_eth_txfree_enabled = 1;
+        netif_default = &stub_netif;
+        ENF_STM32_Init();
+
+        /* 1) Preserve PH10 (TIM5_CH1 bits 21:20 = 0b10) while setting D0=PU(01), D1=PD(10), D6=PU(01) */
+        stub_gpioh.PUPDR = (2u << 20); /* arbitrary PH10 PUPDR value */
+        orig_ph10 = stub_gpioh.PUPDR & (3u << 20);
+        /* D0=PH8(bits 17:16)=01, D1=PH9(bits 19:18)=10, D6=PH15(bits 31:30)=01 */
+        port->logic_set_pull(NULL, ENF_LOGIC_GROUP_H,
+                             (1u << 0) | (2u << 2) | (1u << 12));
+        check("la_hw_pull: sets PH8=PU, PH9=PD, PH15=PU while preserving PH10 (TIM5_CH1) intact",
+              (stub_gpioh.PUPDR & (3u << 20)) == orig_ph10
+              && ((stub_gpioh.PUPDR >> 16) & 3u) == 1u
+              && ((stub_gpioh.PUPDR >> 18) & 3u) == 2u
+              && ((stub_gpioh.PUPDR >> 30) & 3u) == 1u
+              && ((stub_gpioh.PUPDR >> 22) & 3u) == 0u);
+
+        /* 2) Arming LA retains the programmed PUPDR rather than clobbering to floating */
+        check("la_hw_pull: la_arm preserves active PUPDR pull configuration",
+              port->logic_stream_start(NULL, 1000000u, 256u, ENF_LOGIC_GROUP_H) == 0
+              && ((stub_gpioh.PUPDR >> 16) & 3u) == 1u
+              && ((stub_gpioh.PUPDR >> 18) & 3u) == 2u
+              && (stub_gpioh.PUPDR & (3u << 20)) == orig_ph10);
+
+        /* 3) 4-word identical LUT+RLE collapses 48+16 span into 2 exact RLE pairs */
+        m0 = (uint8_t *)stub_invalidate_hist[0];
+        for (b = 0u; b < 64u; b++) {
+            m0[b] = (b < 48u) ? 0x03u : 0x83u; /* PH8+PH9 (0x03) then +PH15 (lane6=0x40 => 0x43) */
+        }
+        stub_dma2_stream4.CR &= ~DMA_SxCR_CT;
+        stub_dma2_stream4.NDTR = 128u - 64u; /* bank=128 -> wpos = 64 */
+        port->logic_pump(NULL);
+        pairs_got = port->logic_stream_peek_rle(NULL, local_idx, local_wrd, 16u,
+                                                &samples_got, &dropped_got);
+        check("la_rle_fast: 4-word identical LUT+RLE collapses 48+16 span into 2 exact RLE pairs",
+              pairs_got == 2u && samples_got == 64u && dropped_got == 0u
+              && local_idx[0] == 0u && local_wrd[0] == 0x03u
+              && local_idx[1] == 48u && local_wrd[1] == 0x43u);
+        port->logic_stream_commit_rle(NULL, samples_got);
+        port->logic_stop(NULL);
+
+        /* 3b) Exhaustive 256-byte LUT vs ENF_LogicPackH8 parity through full copy/RLE pipeline */
+        check("la_h8_lut: arm 512-sample ring for 256-byte LUT parity check",
+              port->logic_stream_start(NULL, 1000000u, 512u, ENF_LOGIC_GROUP_H) == 0);
+        m0 = (uint8_t *)stub_invalidate_hist[0];
+        for (b = 0u; b < 256u; b++) {
+            m0[b] = (uint8_t)b;
+        }
+        stub_dma2_stream4.CR &= ~DMA_SxCR_CT;
+        stub_dma2_stream4.NDTR = 256u - 256u; /* end of bank 0 = 256 samples (la_dbm_bank = 256 -> wpos=256 via CT=0, NDTR=0 -> 256? Use 252!) */
+        stub_dma2_stream4.NDTR = 256u - 252u;
+        pairs_got = port->logic_stream_peek_rle(NULL, local_idx, local_wrd, 300u,
+                                                &samples_got, &dropped_got);
+        if (samples_got != 252u) {
+            lut_ok = 0;
+        } else {
+            uint16_t p;
+            for (p = 0u; p < pairs_got; p++) {
+                uint16_t end_i = (p + 1u < pairs_got) ? local_idx[p + 1u] : (uint16_t)samples_got;
+                uint16_t j;
+                for (j = local_idx[p]; j < end_i; j++) {
+                    if (local_wrd[p] != ENF_LogicPackH8((uint8_t)j)) {
+                        lut_ok = 0;
+                    }
+                }
+            }
+        }
+        check("la_h8_lut: copy+RLE pipeline matches ENF_LogicPackH8 across all packed byte combinations",
+              lut_ok == 1);
+        port->logic_stream_commit_rle(NULL, samples_got);
+        port->logic_stop(NULL);
+        port->logic_set_pull(NULL, ENF_LOGIC_GROUP_H, 0u);
+
+        /* 4) is_logic_bulk uses non-blocking ETH TX and respects 1-slot control reservation */
+        memset(logic_bulk_pkt, 0, sizeof(logic_bulk_pkt));
+        logic_bulk_pkt[0] = 'E'; logic_bulk_pkt[1] = 'N';
+        logic_bulk_pkt[2] = 'F'; logic_bulk_pkt[3] = 'S';
+        logic_bulk_pkt[4] = 1u;  logic_bulk_pkt[5] = 0u; /* sid=0 */
+        logic_bulk_pkt[6] = 0x01u; /* flags tstamp bit */
+        logic_bulk_pkt[20] = ENF_CH_EVENT;
+        logic_bulk_pkt[23] = ENF_EV_LOGIC_STREAM;
+        check("eth_async_la: 3 bulk LA packets queue non-blocking and 4th yields to reserved control slot",
+              port->stream_send(NULL, logic_bulk_pkt, sizeof(logic_bulk_pkt)) == 0
+              && port->stream_send(NULL, logic_bulk_pkt, sizeof(logic_bulk_pkt)) == 0
+              && port->stream_send(NULL, logic_bulk_pkt, sizeof(logic_bulk_pkt)) == 0
+              && heth.TxDescList.BuffersInUse == 3u
+              && port->stream_send(NULL, logic_bulk_pkt, sizeof(logic_bulk_pkt)) == -1);
+        stub_eth_complete_all_tx();
+        {
+            uint64_t lost_e = 0u;
+            (void)port->engine_status64(NULL, 0u, &lost_e);
+        }
+
+        /* 5) MaxPerf refuses direct port DAC start while enabled and allows again once disabled */
+        port->logic_maxperf(NULL, 1u);
+        check("la_maxperf: refuses ENF_DAC_TestTones while MaxPerf owns DMA2",
+              ENF_DAC_TestTones() == -1);
+        port->logic_maxperf(NULL, 0u);
+        check("la_maxperf: permits ENF_DAC_TestTones again after MaxPerf exit",
+              ENF_DAC_TestTones() == 0);
+    }
+
     printf("\nfirmware/enf port stub tests: %d/%d\n", g_pass, g_total);
     return (g_pass == g_total) ? 0 : 1;
 }

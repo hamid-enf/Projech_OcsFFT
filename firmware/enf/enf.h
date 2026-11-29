@@ -547,6 +547,7 @@ typedef struct {
 #define ENF_TAG_PAT_HOLD       0x5C  /* u8:  R189 1 = arm halted at CNT=0 awaiting ENF_CMD_PWM_SYNC_START */
 #define ENF_TAG_PAT_E_REPEAT   0x5D  /* u16: R189 echoed when repeat_count != 0 */
 #define ENF_TAG_PAT_E_HOLD     0x5E  /* u8:  R189 echoed when hold_start != 0 */
+#define ENF_TAG_LOGIC_PULL     0x5F  /* u32: per-lane GPIO PUPDR pull bias (2 bits/lane: 0=none,1=UP,2=DOWN; omitted when 0) */
 #define ENF_TAG_LOGIC_FROM     0x54  /* u32: the block's first sample (request) */
 #define ENF_TAG_LOGIC_PAIRS    0x55  /* u16: the pair budget (request) */
 #define ENF_TAG_PWM_E_OUTPUT   0x47  /* u8 */
@@ -615,6 +616,7 @@ typedef struct {
 /* Optional GET_INFO u32 little-endian: the silicon's HAL revision, not
  * an inferred clock. No port callback = no tag = conservative host clock. */
 #define ENF_TAG_ADC_REVISION  0x62
+#define ENF_TAG_LA_PULL_CAPS  0x63  /* u8: GET_INFO bit0=hardware GPIO PUPDR pull-up/pull-down supported */
 #define ENF_PACKED_RAW_VERSION 1u
 #define ENF_PACKED_RAW_WIDTHS  0x07u
 #define ENF_VREFINT_CAL_UV     3300000u /* RM0433 s25.4.32: ST factory VREFINT calibration rail (3.300000 V @ 30 C) */
@@ -1073,6 +1075,7 @@ typedef struct {
     uint16_t groups;        /* R161: which ports are captured (0x01/0x02/0x03) */
     uint8_t  maxperf;       /* R174.12: 1 when competing HW engines are quiesced */
     uint16_t lane_mask;     /* R189: active RLE lane bitmask (0xFFFF = all lanes) */
+    uint32_t pull_cfg;      /* 2 bits/lane D0..D15: 0=floating, 1=pull-up, 2=pull-down */
 } ENF_LogicConfig;
 
 uint32_t ENF_LogicMaxDepth(void);
@@ -2051,6 +2054,13 @@ typedef struct ENF_Port {
      * profiler_init. ENF_Poll brackets its whole invocation with this
      * hook to expose total main-loop service cost as ENF_PROF_ENF_POLL. */
     uint32_t (*profiler_cycle_count)(void *ctx);
+    /* Optional GPIO input pull-bias hook (2 bits/lane: 0=floating, 1=UP, 2=DOWN).
+     * Appended LAST (the R118 law) so positional ENF_Port initializers stay valid. */
+    int      (*logic_set_pull)(void *ctx, uint16_t groups, uint32_t pull_cfg);
+    /* Optional lightweight DMA-to-RLE ring pump called between long ADC/FFT batches
+     * so concurrent analog+digital mode keeps the 96 KiB RAM_D2_LA ring drained.
+     * Appended LAST (the R118 law). */
+    void     (*logic_pump)(void *ctx);
 } ENF_Port;
 #define ENF_HAS_ENGINE_FREEZE64 1
 

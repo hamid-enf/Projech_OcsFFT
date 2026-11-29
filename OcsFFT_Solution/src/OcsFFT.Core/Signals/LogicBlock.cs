@@ -24,6 +24,14 @@ using System.Collections.Generic;
 
 namespace Enf.OcsFFT.Core.Signals
 {
+    /// <summary>Hardware GPIO PUPDR input bias per logic lane (2 bits per lane on the wire).</summary>
+    public enum LogicPullMode : byte
+    {
+        Floating = 0,
+        PullUp = 1,
+        PullDown = 2
+    }
+
     /// <summary>The block header (the numbers before the pairs).</summary>
     public sealed class LogicBlockHeader
     {
@@ -460,14 +468,52 @@ namespace Enf.OcsFFT.Core.Signals
                 groups, maxPerf, laneMask, true);
         }
 
+        /// <summary>SET_LOGIC with an explicit active RLE mask and per-lane
+        /// hardware GPIO PUPDR pull configuration (2 bits per lane).</summary>
+        public static byte[] BuildConfig(int rateHz, int depth, ushort triggerMask,
+            ushort triggerValue, ushort preSamples, int groups, bool maxPerf,
+            ushort laneMask, uint pullCfg, bool forceIncludePull = false)
+        {
+            return BuildConfigCore(rateHz, depth, triggerMask, triggerValue, preSamples,
+                groups, maxPerf, laneMask, true, pullCfg, forceIncludePull || pullCfg != 0u);
+        }
+
+        public static uint PackPullConfig(IReadOnlyList<LogicPullMode> modes)
+        {
+            if (modes == null) return 0u;
+            uint packed = 0u;
+            int n = Math.Min(16, modes.Count);
+            for (int lane = 0; lane < n; lane++)
+            {
+                uint m = (uint)modes[lane] & 0x3u;
+                if (m == 0x3u) throw new ArgumentOutOfRangeException("modes", "Reserved pull mode 3 is invalid.");
+                packed |= (m << (2 * lane));
+            }
+            return packed;
+        }
+
+        public static LogicPullMode UnpackPullMode(uint pullCfg, int lane)
+        {
+            if (lane < 0 || lane >= 16) return LogicPullMode.Floating;
+            uint m = (pullCfg >> (2 * lane)) & 0x3u;
+            return m == 1u ? LogicPullMode.PullUp
+                 : (m == 2u ? LogicPullMode.PullDown : LogicPullMode.Floating);
+        }
+
         private static byte[] BuildConfigCore(int rateHz, int depth, ushort triggerMask,
-            ushort triggerValue, ushort preSamples, int groups, bool maxPerf, ushort laneMask, bool includeLaneMask)
+            ushort triggerValue, ushort preSamples, int groups, bool maxPerf,
+            ushort laneMask, bool includeLaneMask, uint pullCfg = 0u, bool includePullCfg = false)
         {
             // The protocol rejects TLV 0x5A = 0; omitting it would silently
             // retain or restore a nonzero mask. Refuse rather than misrepresent
             // an all-off selection as a valid hardware capture.
             if (laneMask == 0)
                 throw new ArgumentOutOfRangeException("laneMask", "At least one logic lane must be enabled.");
+            for (int ln = 0; ln < 16; ln++)
+            {
+                if (((pullCfg >> (2 * ln)) & 0x3u) == 0x3u)
+                    throw new ArgumentOutOfRangeException("pullCfg", "Reserved pull mode 0b11 is invalid on lane D" + ln + ".");
+            }
             string refusal = LogicLaws.ExplainMode(rateHz, depth, triggerMask, triggerValue,
                 preSamples, groups, maxPerf);
             if (refusal.Length != 0)
@@ -498,6 +544,14 @@ namespace Enf.OcsFFT.Core.Signals
                 payload.Add(0x5A); payload.Add(2);      // R189: active RLE lane bitmask
                 payload.Add((byte)(laneMask & 0xFF));
                 payload.Add((byte)((laneMask >> 8) & 0xFF));
+            }
+            if (includePullCfg)
+            {
+                payload.Add(0x5F); payload.Add(4);      // TagLogicPull: 2 bits/lane GPIO PUPDR bias
+                payload.Add((byte)(pullCfg & 0xFF));
+                payload.Add((byte)((pullCfg >> 8) & 0xFF));
+                payload.Add((byte)((pullCfg >> 16) & 0xFF));
+                payload.Add((byte)((pullCfg >> 24) & 0xFF));
             }
             return payload.ToArray();
         }

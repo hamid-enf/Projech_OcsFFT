@@ -41,10 +41,12 @@ namespace Enf.OcsFFT.Transport
             public int DepthMax;    // R163: the PORT's own record budget (0 = not reported)
             public bool MaxPerf;    // R174.12: hardware Max-Performance state (tag 0x58)
             public ushort LaneMask = 0xFFFF; // R189: active RLE lane bitmask (tag 0x5A)
+            public uint PullCfg;    // 2 bits/lane GPIO PUPDR bias (tag 0x5F)
             internal bool HasTrigger;
             internal bool HasPreSamples;
             internal bool HasMaxPerf;
             internal bool HasLaneMask;
+            internal bool HasPullCfg;
         }
 
         /// <summary>R163: what one capture actually was — the words plus the
@@ -110,21 +112,35 @@ namespace Enf.OcsFFT.Transport
         public EnfLogicEcho SetLogic(int rateHz, int depth, ushort triggerMask,
             ushort triggerValue, ushort preSamples, int groups, ushort laneMask)
         {
+            return SetLogic(rateHz, depth, triggerMask, triggerValue, preSamples, groups, laneMask, 0u);
+        }
+
+        /// <summary>SET_LOGIC with explicit active RLE lane_mask (0x5A) and
+        /// per-lane hardware GPIO PUPDR pull configuration (0x5F).</summary>
+        public EnfLogicEcho SetLogic(int rateHz, int depth, ushort triggerMask,
+            ushort triggerValue, ushort preSamples, int groups, ushort laneMask, uint pullCfg)
+        {
             bool requestedMaxPerf;
+            bool includePull;
             lock (_gate)
             {
                 if (_logicMaxPerfStateUnknown || _logicMaxPerfTransition || _logicConfiguring)
                     throw new InvalidOperationException("SET_LOGIC: MAXPERF is unconfirmed or changing; confirm it first.");
                 _logicConfiguring = true;
                 requestedMaxPerf = _logicMaxPerfActive;
+                includePull = (_caps != null && _caps.SupportsLaPullConfig) || pullCfg != 0u;
             }
             try
             {
                 int quantizedHz = LogicLaws.QuantizeTimerRate(rateHz);
                 // SET_LOGIC is sticky. Always transmit the requested mask, even
                 // the all-lanes sentinel, so a previous subset cannot persist.
-                byte[] payload = LogicBlock.BuildConfig(rateHz, depth, triggerMask,
-                    triggerValue, preSamples, groups, requestedMaxPerf, laneMask);
+                byte[] payload = includePull
+                    ? LogicBlock.BuildConfig(rateHz, depth, triggerMask,
+                        triggerValue, preSamples, groups, requestedMaxPerf, laneMask,
+                        pullCfg, true)
+                    : LogicBlock.BuildConfig(rateHz, depth, triggerMask,
+                        triggerValue, preSamples, groups, requestedMaxPerf, laneMask);
                 EnfCtlResponse response = SendCommand(EnfProtocol.CmdSetLogic, payload,
                     _options.CommandTimeoutMs, 2);
                 RequireOk(response, "SET_LOGIC");
@@ -134,7 +150,8 @@ namespace Enf.OcsFFT.Transport
                     || (echo.HasTrigger && (echo.TriggerMask != triggerMask || echo.TriggerValue != triggerValue))
                     || (echo.HasPreSamples && echo.PreSamples != preSamples)
                     || (echo.HasMaxPerf && echo.MaxPerf != requestedMaxPerf)
-                    || (echo.HasLaneMask && echo.LaneMask != laneMask))
+                    || (echo.HasLaneMask && echo.LaneMask != laneMask)
+                    || (echo.HasPullCfg && echo.PullCfg != pullCfg))
                 {
                     throw new InvalidOperationException("SET_LOGIC echo disagrees with the request: asked "
                         + rateHz + " Hz / " + depth + " samples / groups 0x"
@@ -965,6 +982,14 @@ namespace Enf.OcsFFT.Transport
             ushort triggerValue, ushort preSamples, int settleMs,
             int groups, ushort laneMask, Func<bool> abort = null)
         {
+            return CaptureRecord(rateHz, depth, triggerMask, triggerValue, preSamples,
+                settleMs, groups, laneMask, 0u, abort);
+        }
+
+        public EnfLogicCapture CaptureRecord(int rateHz, int depth, ushort triggerMask,
+            ushort triggerValue, ushort preSamples, int settleMs,
+            int groups, ushort laneMask, uint pullCfg, Func<bool> abort = null)
+        {
             if (settleMs < 0) settleMs = 0;
             int depthMax = QueryLogicDepthMax(groups);
             int wanted = depth;
@@ -976,7 +1001,7 @@ namespace Enf.OcsFFT.Transport
             {
                 preSamples = (ushort)Math.Max(0, depth - 1);
             }
-            EnfLogicEcho applied = SetLogic(rateHz, depth, triggerMask, triggerValue, preSamples, groups, laneMask);
+            EnfLogicEcho applied = SetLogic(rateHz, depth, triggerMask, triggerValue, preSamples, groups, laneMask, pullCfg);
             int actualRate = applied.RateHz > 0 ? applied.RateHz : LogicLaws.QuantizeTimerRate(rateHz);
             var result = new EnfLogicCapture
             {
@@ -1004,6 +1029,12 @@ namespace Enf.OcsFFT.Transport
         public EnfLogicCapture CaptureDeepStreamRecord(int rateHz, int depth,
             int groups, ushort laneMask, Func<bool> abort = null)
         {
+            return CaptureDeepStreamRecord(rateHz, depth, groups, laneMask, 0u, abort);
+        }
+
+        public EnfLogicCapture CaptureDeepStreamRecord(int rateHz, int depth,
+            int groups, ushort laneMask, uint pullCfg, Func<bool> abort = null)
+        {
             if (depth < LogicLaws.MinDepth || depth > LogicLaws.HostFreezeMaximumSamples)
                 throw new ArgumentOutOfRangeException("depth", "Host stream Capture requires 16..50 M samples.");
             int boardDepth = QueryLogicDepthMax(groups);
@@ -1018,7 +1049,7 @@ namespace Enf.OcsFFT.Transport
             // board is still stopped; allocation failure cannot arm it.
             ushort[] words = new ushort[depth];
             if (abort != null && abort()) return null;
-            EnfLogicEcho applied = SetLogic(rateHz, ringCap, 0, 0, 0, groups, laneMask);
+            EnfLogicEcho applied = SetLogic(rateHz, ringCap, 0, 0, 0, groups, laneMask, pullCfg);
             string refusal;
             bool pushActive;
             if (!TryArmLogicStream(out refusal, out pushActive))
@@ -1113,10 +1144,18 @@ namespace Enf.OcsFFT.Transport
             LogicPattern pattern, int preSamples, int groups, ushort laneMask,
             int timeoutMs, bool autoRollover, Func<bool> abort = null)
         {
+            return CaptureTriggeredRecord(rateHz, depth, pattern, preSamples, groups, laneMask,
+                0u, timeoutMs, autoRollover, abort);
+        }
+
+        public EnfLogicCapture CaptureTriggeredRecord(int rateHz, int depth,
+            LogicPattern pattern, int preSamples, int groups, ushort laneMask,
+            uint pullCfg, int timeoutMs, bool autoRollover, Func<bool> abort = null)
+        {
             if (pattern == null || pattern.IsEmpty)
             {
                 int plainSettle = LogicLaws.SettleMsFor(depth, rateHz);
-                return CaptureRecord(rateHz, depth, 0, 0, 0, plainSettle, groups, laneMask, abort);
+                return CaptureRecord(rateHz, depth, 0, 0, 0, plainSettle, groups, laneMask, pullCfg, abort);
             }
 
             int laneCount = LogicLaws.CaptureLaneExtent(Capabilities, groups);
@@ -1145,7 +1184,7 @@ namespace Enf.OcsFFT.Transport
             var collector = new LogicTriggeredCollector(depth, preSamples, pattern, autoRollover,
                 rateHz > LogicLaws.MaxRateHz);
             if (abort != null && abort()) return null;
-            EnfLogicEcho applied = SetLogic(rateHz, ringCap, 0, 0, 0, groups, laneMask);
+            EnfLogicEcho applied = SetLogic(rateHz, ringCap, 0, 0, 0, groups, laneMask, pullCfg);
             int actualRate = applied.RateHz > 0 ? applied.RateHz : LogicLaws.QuantizeTimerRate(rateHz);
             string armRefusal;
             bool pushActive;
@@ -1326,13 +1365,19 @@ namespace Enf.OcsFFT.Transport
         public EnfLogicCapture ConfigureLogicLive(int rateHz, int depth,
             int groups = LogicLaws.GroupBoth, ushort laneMask = 0xFFFF)
         {
+            return ConfigureLogicLive(rateHz, depth, groups, laneMask, 0u);
+        }
+
+        public EnfLogicCapture ConfigureLogicLive(int rateHz, int depth,
+            int groups, ushort laneMask, uint pullCfg)
+        {
             int depthMax = QueryLogicDepthMax(groups);
             int wanted = depth;
             if (depthMax > 0 && depth > depthMax)
             {
                 depth = depthMax;
             }
-            EnfLogicEcho applied = SetLogic(rateHz, depth, 0, 0, 0, groups, laneMask);
+            EnfLogicEcho applied = SetLogic(rateHz, depth, 0, 0, 0, groups, laneMask, pullCfg);
             int actualRate = applied.RateHz > 0 ? applied.RateHz : LogicLaws.QuantizeTimerRate(rateHz);
             return new EnfLogicCapture
             {
@@ -1634,6 +1679,13 @@ namespace Enf.OcsFFT.Transport
                         {
                             echo.LaneMask = (ushort)(body[at + 2] | (body[at + 3] << 8));
                             echo.HasLaneMask = true;
+                        }
+                        break;
+                    case 0x5F:
+                        if (len == 4)
+                        {
+                            echo.PullCfg = ReadU32(body, at + 2);
+                            echo.HasPullCfg = true;
                         }
                         break;
                 }
