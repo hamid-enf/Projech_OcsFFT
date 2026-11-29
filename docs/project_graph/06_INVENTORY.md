@@ -218,7 +218,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (660 files, 278,342 lines)
+### OcsFFT.Core (660 files, 278,343 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -572,7 +572,7 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/LiveEnvelopeIndexTests.cs | 695 | LiveEnvelopeIndexTests |
 | OcsFFT.Core/SelfTest/LiveIngestBufferTests.cs | 743 | LiveIngestBufferTests |
 | OcsFFT.Core/SelfTest/LockQualityTests.cs | 235 | LockQualityTests |
-| OcsFFT.Core/SelfTest/LogicBoardProfileTests.cs | 266 | LogicBoardProfileTests |
+| OcsFFT.Core/SelfTest/LogicBoardProfileTests.cs | 267 | LogicBoardProfileTests |
 | OcsFFT.Core/SelfTest/LogicPresetLawTests.cs | 99 | LogicPresetLawTests |
 | OcsFFT.Core/SelfTest/LoopGridTests.cs | 241 | LoopGridTests |
 | OcsFFT.Core/SelfTest/LoopSeamLawTests.cs | 56 | LoopSeamLawTests |

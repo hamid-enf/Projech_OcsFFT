@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 957,
       "text_files": 947,
-      "lines": 504604,
+      "lines": 504605,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -2096,7 +2096,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 660,
-        "cs_lines": 278342,
+        "cs_lines": 278343,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -5606,7 +5606,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/LogicBoardProfileTests.cs",
-            "lines": 266,
+            "lines": 267,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "LogicBoardProfileTests"
@@ -12776,7 +12776,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 660,
-        "cs_lines": 278342,
+        "cs_lines": 278343,
         "lang_version": [
           "latest"
         ],
@@ -13016,7 +13016,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 102,
-        "lines": 74471,
+        "lines": 74472,
         "public_types": 276
       },
       {
@@ -14222,5 +14222,5 @@
     "nodes": 158,
     "edges": 171
   },
-  "content_hash": "c03a99266cb1052632e2cb63c6627250c6fd583910cc167c00d19777353726ef"
+  "content_hash": "9f595563eed93f47cfd4a00526f260aff8dd1e66003d4bf6304046bd36a02736"
 }

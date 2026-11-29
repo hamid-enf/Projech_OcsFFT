@@ -199,7 +199,8 @@ namespace Enf.OcsFFT.Core
             LogicFilter.EdgesOfAllInto(seamTestWords, 7, 0, 0, new[] { 3 }, scratchEdges);
             bool edgesMatch = true;
             for (int lane = 0; lane < 7; lane++) edgesMatch &= allocEdges[lane] == scratchEdges[lane];
-            SelfTestHost.Check(edgesMatch && scratchEdges[0] == 3 && scratchEdges[1] == 1 && scratchEdges[2] == 1,
+            SelfTestHost.Check(edgesMatch && scratchEdges[0] == 4 && scratchEdges[1] == 1 && scratchEdges[2] == 1
+                && LogicFilter.EdgesOf(seamTestWords, 0, 0, 0, new[] { 3 }) == 4,
                 "LA edge counter: zero-allocation EdgesOfAllInto matches EdgesOfAll across seams");
 
             string csvPath = Path.Combine(Path.GetTempPath(), "ocsfft-la-mask-" + Guid.NewGuid().ToString("N") + ".csv");
