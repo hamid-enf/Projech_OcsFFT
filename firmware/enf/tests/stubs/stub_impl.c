@@ -711,13 +711,36 @@ struct pbuf *pbuf_alloc(pbuf_layer layer, u16_t length, pbuf_type type)
     p->payload = (uint8_t *)p + sizeof(struct pbuf);
     p->len = length;
     p->tot_len = length;
+    p->ref = 1u;
+    p->type = (u8_t)type;
     return p;
+}
+
+void pbuf_ref(struct pbuf *p)
+{
+    if (p != NULL) {
+        p->ref++;
+    }
 }
 
 u8_t pbuf_free(struct pbuf *p)
 {
-    free(p);
-    return 1;
+    u8_t count = 0u;
+    while (p != NULL) {
+        struct pbuf *q = p->next;
+        if (p->ref == 0u) {
+            break;
+        }
+        p->ref--;
+        if (p->ref == 0u) {
+            free(p);
+            count++;
+            p = q;
+        } else {
+            break;
+        }
+    }
+    return count;
 }
 
 struct udp_pcb *udp_new(void)
@@ -738,6 +761,7 @@ err_t udp_bind(struct udp_pcb *pcb, const ip_addr_t *ipaddr, u16_t port)
 err_t udp_sendto(struct udp_pcb *pcb, struct pbuf *p,
                  const ip_addr_t *dst_ip, u16_t dst_port)
 {
+    struct netif *nf;
     (void)pcb;
     stub_send_calls++;
     if (p->len <= sizeof(stub_sent_bytes)) {
@@ -748,5 +772,128 @@ err_t udp_sendto(struct udp_pcb *pcb, struct pbuf *p,
     stub_sent_ip_type = dst_ip->type;
     stub_sent_ip = dst_ip->u_addr.ip4;
     stub_sent_port = dst_port;
-    return (err_t)stub_send_result;
+    if (stub_send_result != ERR_OK) {
+        return (err_t)stub_send_result;
+    }
+    nf = (netif_default != NULL) ? netif_default : netif_list;
+    if (nf != NULL && nf->linkoutput != NULL) {
+        return nf->linkoutput(nf, p);
+    }
+    return ERR_OK;
+}
+
+/* ---- STM32H7 HAL ETH async TX stub (mirrors v1.11.5 / v1.12.1) --------- */
+
+ETH_TypeDef        stub_eth;
+ETH_HandleTypeDef  heth;
+ETH_DMADescTypeDef stub_eth_tx_descs[ETH_TX_DESC_CNT];
+int                stub_eth_txfree_enabled = 1;
+int                stub_eth_transmit_it_calls;
+int                stub_eth_release_calls;
+uint32_t           stub_eth_last_tx_attrs;
+uint32_t           stub_eth_last_tx_csum;
+uint32_t           stub_eth_last_tx_len;
+
+void HAL_ETH_TxFreeCallback(uint32_t *buff)
+{
+    if (stub_eth_txfree_enabled && buff != NULL) {
+        pbuf_free((struct pbuf *)(void *)buff);
+    }
+}
+
+HAL_StatusTypeDef HAL_ETH_Transmit_IT(ETH_HandleTypeDef *heth_ptr,
+                                      ETH_TxPacketConfigTypeDef *pTxConfig)
+{
+    ETH_BufferTypeDef *buf;
+    uint32_t idx;
+    uint32_t segs = 0u;
+    if (heth_ptr == NULL || pTxConfig == NULL || pTxConfig->TxBuffer == NULL
+        || heth_ptr->Init.TxDesc == NULL) {
+        return HAL_ERROR;
+    }
+    if (heth_ptr->gState != HAL_ETH_STATE_STARTED) {
+        return HAL_ERROR;
+    }
+    for (buf = pTxConfig->TxBuffer; buf != NULL; buf = buf->next) {
+        segs++;
+    }
+    if (segs == 0u || segs > 2u) {
+        /* Real H7 ETH descriptor supports at most 2 buffers per descriptor;
+         * >2 would span multiple descriptors and expose the HAL release quirk
+         * on non-LD descriptors. Enforce <=2 segments explicitly in the stub. */
+        heth_ptr->ErrorCode |= HAL_ETH_ERROR_PARAM;
+        return HAL_ERROR;
+    }
+    idx = heth_ptr->TxDescList.CurTxDesc % ETH_TX_DESC_CNT;
+    if (heth_ptr->TxDescList.BuffersInUse >= ETH_TX_DESC_CNT
+        || (heth_ptr->Init.TxDesc[idx].DESC3 & ETH_DMATXNDESCRF_OWN) != 0u
+        || heth_ptr->TxDescList.PacketAddress[idx] != NULL) {
+        heth_ptr->ErrorCode |= HAL_ETH_ERROR_BUSY;
+        return HAL_ERROR;
+    }
+    heth_ptr->Init.TxDesc[idx].DESC0 = (uint32_t)(uintptr_t)pTxConfig->TxBuffer->buffer;
+    heth_ptr->Init.TxDesc[idx].DESC1 = (pTxConfig->TxBuffer->next != NULL)
+        ? (uint32_t)(uintptr_t)pTxConfig->TxBuffer->next->buffer : 0u;
+    heth_ptr->Init.TxDesc[idx].DESC2 = pTxConfig->Length;
+    heth_ptr->Init.TxDesc[idx].DESC3 = ETH_DMATXNDESCRF_OWN | ETH_DMATXNDESCRF_FD
+                                     | ETH_DMATXNDESCRF_LD;
+    heth_ptr->TxDescList.PacketAddress[idx] = (uint32_t *)pTxConfig->pData;
+    heth_ptr->TxDescList.CurrentPacketAddress = (uint32_t *)pTxConfig->pData;
+    heth_ptr->TxDescList.BuffersInUse++;
+    heth_ptr->TxDescList.CurTxDesc = (idx + 1u) % ETH_TX_DESC_CNT;
+    stub_eth_transmit_it_calls++;
+    stub_eth_last_tx_attrs = pTxConfig->Attributes;
+    stub_eth_last_tx_csum = pTxConfig->ChecksumCtrl;
+    stub_eth_last_tx_len = pTxConfig->Length;
+    return HAL_OK;
+}
+
+HAL_StatusTypeDef HAL_ETH_ReleaseTxPacket(ETH_HandleTypeDef *heth_ptr)
+{
+    uint32_t idx;
+    if (heth_ptr == NULL || heth_ptr->Init.TxDesc == NULL) {
+        return HAL_ERROR;
+    }
+    stub_eth_release_calls++;
+    idx = heth_ptr->TxDescList.releaseIndex % ETH_TX_DESC_CNT;
+    while (heth_ptr->TxDescList.BuffersInUse > 0u) {
+        if ((heth_ptr->Init.TxDesc[idx].DESC3 & ETH_DMATXNDESCRF_OWN) != 0u) {
+            break;
+        }
+        if (heth_ptr->TxDescList.PacketAddress[idx] == NULL) {
+            break;
+        }
+        HAL_ETH_TxFreeCallback(heth_ptr->TxDescList.PacketAddress[idx]);
+        heth_ptr->TxDescList.PacketAddress[idx] = NULL;
+        heth_ptr->TxDescList.BuffersInUse--;
+        idx = (idx + 1u) % ETH_TX_DESC_CNT;
+        heth_ptr->TxDescList.releaseIndex = idx;
+    }
+    return HAL_OK;
+}
+
+void stub_eth_complete_one_tx(void)
+{
+    uint32_t i;
+    if (heth.Init.TxDesc == NULL) {
+        return;
+    }
+    for (i = 0u; i < ETH_TX_DESC_CNT; i++) {
+        uint32_t idx = (heth.TxDescList.releaseIndex + i) % ETH_TX_DESC_CNT;
+        if ((heth.Init.TxDesc[idx].DESC3 & ETH_DMATXNDESCRF_OWN) != 0u) {
+            heth.Init.TxDesc[idx].DESC3 &= ~ETH_DMATXNDESCRF_OWN;
+            return;
+        }
+    }
+}
+
+void stub_eth_complete_all_tx(void)
+{
+    uint32_t i;
+    if (heth.Init.TxDesc == NULL) {
+        return;
+    }
+    for (i = 0u; i < ETH_TX_DESC_CNT; i++) {
+        heth.Init.TxDesc[i].DESC3 &= ~ETH_DMATXNDESCRF_OWN;
+    }
 }

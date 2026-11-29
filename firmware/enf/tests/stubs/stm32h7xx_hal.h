@@ -300,6 +300,9 @@ extern DMA_Stream_TypeDef stub_dma2_stream7;                     /* R-DAC: the o
 #define DMA_MBURST_INC4        0x800000u
 #define DMA_PBURST_SINGLE      0x0u
 static inline void __DSB(void) {}
+#ifndef __DMB
+#define __DMB() ((void)0)
+#endif
 HAL_StatusTypeDef HAL_DMA_Init(DMA_HandleTypeDef *hdma);
 HAL_StatusTypeDef HAL_DMA_Start(DMA_HandleTypeDef *hdma, uint32_t SrcAddress,
                                 uint32_t DstAddress, uint32_t DataLength);
@@ -544,5 +547,111 @@ extern uint32_t stub_sysclk_freq;   /* the decoded SYSCLK (e.g. 480 MHz) */
 extern uint32_t stub_hclk_freq;     /* the bus HCLK the HAL returns */
 uint32_t HAL_RCC_GetSysClockFreq(void);
 uint32_t HAL_RCC_GetHCLKFreq(void);
+
+/* ---- ETH HAL shapes (STM32Cube FW_H7 V1.12.x async TX ring) ----------- */
+#define HAL_ETH_MODULE_ENABLED
+#ifndef ETH_TX_DESC_CNT
+#define ETH_TX_DESC_CNT 4U
+#endif
+
+typedef struct {
+    volatile uint32_t DMACTDLAR;
+    volatile uint32_t DMACTDRLR;
+    volatile uint32_t DMACDTPR;
+    volatile uint32_t DMACCATDR;
+    volatile uint32_t DMACSR;
+} ETH_TypeDef;
+extern ETH_TypeDef stub_eth;
+#define ETH (&stub_eth)
+
+typedef struct {
+    volatile uint32_t DESC0;
+    volatile uint32_t DESC1;
+    volatile uint32_t DESC2;
+    volatile uint32_t DESC3;
+    uint32_t BackupAddr0;
+    uint32_t BackupAddr1;
+} ETH_DMADescTypeDef;
+
+typedef struct __ETH_BufferTypeDef {
+    uint8_t *buffer;
+    uint32_t len;
+    struct __ETH_BufferTypeDef *next;
+} ETH_BufferTypeDef;
+
+typedef struct {
+    uint32_t  TxDesc[ETH_TX_DESC_CNT];
+    uint32_t  CurTxDesc;
+    uint32_t *PacketAddress[ETH_TX_DESC_CNT];
+    uint32_t *CurrentPacketAddress;
+    uint32_t  BuffersInUse;
+    uint32_t  releaseIndex;
+} ETH_TxDescListTypeDef;
+
+typedef struct {
+    uint32_t           Attributes;
+    uint32_t           Length;
+    ETH_BufferTypeDef *TxBuffer;
+    uint32_t           SrcAddrCtrl;
+    uint32_t           CRCPadCtrl;
+    uint32_t           ChecksumCtrl;
+    uint32_t           MaxSegmentSize;
+    uint32_t           PayloadLen;
+    uint32_t           TCPHeaderLen;
+    uint32_t           VlanTag;
+    uint32_t           VlanCtrl;
+    uint32_t           InnerVlanTag;
+    uint32_t           InnerVlanCtrl;
+    void              *pData;
+} ETH_TxPacketConfigTypeDef;
+
+typedef struct {
+    ETH_DMADescTypeDef *TxDesc;
+} ETH_InitTypeDef;
+
+typedef uint32_t HAL_ETH_StateTypeDef;
+typedef struct {
+    ETH_TypeDef                *Instance;
+    ETH_InitTypeDef             Init;
+    ETH_TxDescListTypeDef       TxDescList;
+    volatile HAL_ETH_StateTypeDef gState;
+    volatile uint32_t           ErrorCode;
+} ETH_HandleTypeDef;
+
+#define HAL_ETH_STATE_RESET   0x00000000U
+#define HAL_ETH_STATE_READY   0x00000010U
+#define HAL_ETH_STATE_BUSY    0x00000020U
+#define HAL_ETH_STATE_STARTED 0x00000040U
+#define HAL_ETH_STATE_ERROR   0x000000E0U
+
+#define HAL_ETH_ERROR_NONE    0x00000000U
+#define HAL_ETH_ERROR_PARAM   0x00000001U
+#define HAL_ETH_ERROR_BUSY    0x00000002U
+
+#define ETH_DMATXNDESCRF_OWN  0x80000000U
+#define ETH_DMATXNDESCWBF_OWN 0x80000000U
+#define ETH_DMATXNDESCRF_FD   0x20000000U
+#define ETH_DMATXNDESCRF_LD   0x10000000U
+
+#define ETH_TX_PACKETS_FEATURES_CSUM                0x00000001U
+#define ETH_TX_PACKETS_FEATURES_CRCPAD              0x00000020U
+#define ETH_CRC_PAD_INSERT                          0x00000000U
+#define ETH_CHECKSUM_IPHDR_PAYLOAD_INSERT_PHDR_CALC 0x0C000000U
+
+HAL_StatusTypeDef HAL_ETH_Transmit_IT(ETH_HandleTypeDef *heth_ptr,
+                                      ETH_TxPacketConfigTypeDef *pTxConfig);
+HAL_StatusTypeDef HAL_ETH_ReleaseTxPacket(ETH_HandleTypeDef *heth_ptr);
+void              HAL_ETH_TxFreeCallback(uint32_t *buff);
+
+/* Stub test control panel for ETH async TX simulation */
+extern ETH_DMADescTypeDef stub_eth_tx_descs[ETH_TX_DESC_CNT];
+extern int      stub_eth_txfree_enabled;
+extern int      stub_eth_transmit_it_calls;
+extern int      stub_eth_release_calls;
+extern uint32_t stub_eth_last_tx_attrs;
+extern uint32_t stub_eth_last_tx_csum;
+extern uint32_t stub_eth_last_tx_len;
+void stub_eth_complete_one_tx(void);
+void stub_eth_complete_all_tx(void);
 
 #endif /* STUB_STM32H7XX_HAL_H */

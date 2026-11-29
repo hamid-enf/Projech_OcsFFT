@@ -11,7 +11,9 @@
 #include "lwip/netif.h"
 #include "lwip/udp.h"
 #include "lwip/pbuf.h"
+#include "stm32h7xx_hal.h"
 
+extern ETH_HandleTypeDef heth;
 void MX_LWIP_Init(void);   /* Cube-generated (not used by the adapter) */
 
 #endif /* STUB_LWIP_H */

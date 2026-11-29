@@ -383,11 +383,288 @@ int ENF_STM32_PhyReset(void)
 #define ENF_PROF_END(name, site) ((void)0)
 #endif
 
-/* ---- UDP: send-only socket ---------------------------------------------- */
+/* ---- UDP: send-only socket + async zero-copy ETH TX -------------------- */
 
 static struct udp_pcb *tx_pcb;
 static uint32_t cur_dest_ip;               /* network order (ip4 .addr) */
 static uint16_t cur_dest_port;             /* set in ENF_STM32_Init */
+
+static void enf_memcpy_fast(void *dst_p, const void *src_p, size_t n)
+{
+    uint8_t *d = (uint8_t *)dst_p;
+    const uint8_t *s = (const uint8_t *)src_p;
+    while (n != 0u && (((uintptr_t)d) & 3u) != 0u) {
+        *d++ = *s++;
+        n--;
+    }
+    while (n >= 16u) {
+        uint32_t w0, w1, w2, w3;
+        memcpy(&w0, s, 4u);
+        memcpy(&w1, s + 4u, 4u);
+        memcpy(&w2, s + 8u, 4u);
+        memcpy(&w3, s + 12u, 4u);
+        *(uint32_t *)(void *)d         = w0;
+        *(uint32_t *)(void *)(d + 4u)  = w1;
+        *(uint32_t *)(void *)(d + 8u)  = w2;
+        *(uint32_t *)(void *)(d + 12u) = w3;
+        d += 16u;
+        s += 16u;
+        n -= 16u;
+    }
+    while (n >= 4u) {
+        uint32_t w;
+        memcpy(&w, s, 4u);
+        *(uint32_t *)(void *)d = w;
+        d += 4u;
+        s += 4u;
+        n -= 4u;
+    }
+    while (n != 0u) {
+        *d++ = *s++;
+        n--;
+    }
+}
+
+#if defined(HAL_ETH_MODULE_ENABLED) && defined(ETH) && defined(ETH_TX_PACKETS_FEATURES_CSUM)
+#define ENF_HAS_HAL_ETH_ASYNC 1
+#else
+#define ENF_HAS_HAL_ETH_ASYNC 0
+#endif
+
+#if ENF_HAS_HAL_ETH_ASYNC
+extern ETH_HandleTypeDef heth;
+
+static uint8_t enf_eth_async_active;
+static uint8_t enf_eth_txfree_detected;
+static uint8_t enf_eth_txfree_probed;
+static err_t (*enf_eth_prev_linkoutput)(struct netif *netif, struct pbuf *p);
+static ETH_TxPacketConfigTypeDef enf_eth_tx_cfg;
+static ETH_BufferTypeDef enf_eth_tx_bufs[2];
+
+static void enf_eth_probe_txfree(void)
+{
+    struct pbuf probe;
+    if (enf_eth_txfree_probed != 0u) {
+        return;
+    }
+    memset(&probe, 0, sizeof(probe));
+    probe.ref = 2u;
+#if defined(USE_HAL_ETH_REGISTER_CALLBACKS) && (USE_HAL_ETH_REGISTER_CALLBACKS == 1)
+    if (heth.txFreeCallback != NULL) {
+        heth.txFreeCallback((uint32_t *)(void *)&probe);
+    } else {
+        HAL_ETH_TxFreeCallback((uint32_t *)(void *)&probe);
+    }
+#else
+    HAL_ETH_TxFreeCallback((uint32_t *)(void *)&probe);
+#endif
+    enf_eth_txfree_detected = (probe.ref == 1u) ? 1u : 0u;
+    enf_eth_txfree_probed = 1u;
+}
+
+static void enf_eth_reap_tx(void)
+{
+    if (enf_eth_async_active == 0u || heth.Instance != ETH
+        || heth.Init.TxDesc == NULL) {
+        return;
+    }
+    if (enf_eth_txfree_detected != 0u) {
+        if (heth.TxDescList.BuffersInUse > 0u) {
+            (void)HAL_ETH_ReleaseTxPacket(&heth);
+        }
+        return;
+    }
+    {
+        struct pbuf *to_free[ETH_TX_DESC_CNT];
+        uint32_t n_free = 0u;
+        uint32_t idx = heth.TxDescList.releaseIndex % ETH_TX_DESC_CNT;
+        uint32_t rem = heth.TxDescList.BuffersInUse;
+        while (rem > 0u) {
+            if ((heth.Init.TxDesc[idx].DESC3 & ETH_DMATXNDESCWBF_OWN) != 0u) {
+                break;
+            }
+            if (heth.TxDescList.PacketAddress[idx] == NULL) {
+                break;
+            }
+            if (n_free < ETH_TX_DESC_CNT) {
+                to_free[n_free++] =
+                    (struct pbuf *)(void *)heth.TxDescList.PacketAddress[idx];
+            }
+            rem--;
+            idx = (idx + 1u) % ETH_TX_DESC_CNT;
+        }
+        if (n_free > 0u) {
+            uint32_t k;
+            (void)HAL_ETH_ReleaseTxPacket(&heth);
+            for (k = 0u; k < n_free; k++) {
+                if (to_free[k] != NULL) {
+                    (void)pbuf_free(to_free[k]);
+                }
+            }
+        }
+    }
+}
+
+static uint32_t enf_eth_tx_slots_free(void)
+{
+    uint32_t cur;
+    if (heth.Instance != ETH || heth.gState != HAL_ETH_STATE_STARTED
+        || heth.Init.TxDesc == NULL) {
+        return 0u;
+    }
+    if (heth.TxDescList.BuffersInUse >= ETH_TX_DESC_CNT) {
+        return 0u;
+    }
+    cur = heth.TxDescList.CurTxDesc % ETH_TX_DESC_CNT;
+    if ((heth.Init.TxDesc[cur].DESC3 & ETH_DMATXNDESCWBF_OWN) != 0u
+        || heth.TxDescList.PacketAddress[cur] != NULL) {
+        return 0u;
+    }
+    return ETH_TX_DESC_CNT - heth.TxDescList.BuffersInUse;
+}
+
+static void enf_eth_dcache_clean_if_needed(const struct pbuf *q)
+{
+#if defined(__DCACHE_PRESENT) && (__DCACHE_PRESENT == 1U)
+    uintptr_t addr = (uintptr_t)q->payload;
+    /* D2 SRAM (0x30000000..0x30047FFF) is MPU non-cacheable; Flash/ITCM
+     * (< 0x10000000) is read-only. Clean D-cache for anything else (RAM_D1,
+     * DTCM, SDRAM) before ETH DMA reads it. */
+    if ((addr >= 0x30000000u && addr < 0x30048000u)
+        || (addr < 0x10000000u)) {
+        return;
+    }
+    {
+        uintptr_t start = addr & ~(uintptr_t)31u;
+        uintptr_t end = (addr + (uintptr_t)q->len + 31u) & ~(uintptr_t)31u;
+        if (end > start) {
+            SCB_CleanDCache_by_Addr((uint32_t *)start,
+                                    (int32_t)(end - start));
+        }
+    }
+#else
+    (void)q;
+#endif
+}
+
+static err_t enf_eth_linkoutput(struct netif *nf, struct pbuf *p)
+{
+    struct pbuf *tx_p = p;
+    struct pbuf *flat = NULL;
+    struct pbuf *q;
+    uint32_t segs = 0u;
+    HAL_StatusTypeDef hal_rc;
+    if (p == NULL || p->tot_len == 0u || p->tot_len > 1536u) {
+        return ERR_MEM;
+    }
+    if (heth.Instance != ETH || heth.gState != HAL_ETH_STATE_STARTED
+        || heth.Init.TxDesc == NULL) {
+        return (enf_eth_prev_linkoutput != NULL)
+            ? enf_eth_prev_linkoutput(nf, p) : ERR_MEM;
+    }
+    enf_eth_reap_tx();
+    if (enf_eth_tx_slots_free() == 0u) {
+        return ERR_MEM;
+    }
+    for (q = p; q != NULL; q = q->next) {
+        if (q->len != 0u) {
+            segs++;
+        }
+    }
+    if (segs == 0u) {
+        return ERR_MEM;
+    }
+    if (segs > 2u) {
+        /* Keep <=2 segments so the entire packet occupies ONE STM32H7 TX
+         * descriptor (FD+LD), avoiding HAL_ETH_ReleaseTxPacket's non-LD
+         * PacketAddress == NULL stall on multi-descriptor chains. */
+        uint16_t off = 0u;
+        flat = pbuf_alloc(PBUF_RAW_TX, p->tot_len, PBUF_RAM);
+        if (flat == NULL || flat->next != NULL || flat->len < p->tot_len) {
+            if (flat != NULL) {
+                (void)pbuf_free(flat);
+            }
+            return ERR_MEM;
+        }
+        for (q = p; q != NULL; q = q->next) {
+            if (q->len != 0u) {
+                enf_memcpy_fast((uint8_t *)flat->payload + off,
+                                q->payload, q->len);
+                off = (uint16_t)(off + q->len);
+            }
+        }
+        tx_p = flat;
+    }
+    {
+        uint32_t i = 0u;
+        memset(enf_eth_tx_bufs, 0, sizeof(enf_eth_tx_bufs));
+        for (q = tx_p; q != NULL && i < 2u; q = q->next) {
+            if (q->len == 0u) {
+                continue;
+            }
+            enf_eth_dcache_clean_if_needed(q);
+            enf_eth_tx_bufs[i].buffer = (uint8_t *)q->payload;
+            enf_eth_tx_bufs[i].len = q->len;
+            enf_eth_tx_bufs[i].next = NULL;
+            if (i > 0u) {
+                enf_eth_tx_bufs[i - 1u].next = &enf_eth_tx_bufs[i];
+            }
+            i++;
+        }
+        if (i == 0u) {
+            if (flat != NULL) {
+                (void)pbuf_free(flat);
+            }
+            return ERR_MEM;
+        }
+    }
+    pbuf_ref(tx_p);
+    memset(&enf_eth_tx_cfg, 0, sizeof(enf_eth_tx_cfg));
+    enf_eth_tx_cfg.Attributes = ETH_TX_PACKETS_FEATURES_CSUM
+                              | ETH_TX_PACKETS_FEATURES_CRCPAD;
+    enf_eth_tx_cfg.ChecksumCtrl = ETH_CHECKSUM_IPHDR_PAYLOAD_INSERT_PHDR_CALC;
+    enf_eth_tx_cfg.CRCPadCtrl = ETH_CRC_PAD_INSERT;
+    enf_eth_tx_cfg.Length = tx_p->tot_len;
+    enf_eth_tx_cfg.TxBuffer = &enf_eth_tx_bufs[0];
+    enf_eth_tx_cfg.pData = tx_p;
+    __DMB();
+    hal_rc = HAL_ETH_Transmit_IT(&heth, &enf_eth_tx_cfg);
+    if (hal_rc != HAL_OK) {
+        heth.ErrorCode &= ~HAL_ETH_ERROR_BUSY;
+        (void)pbuf_free(tx_p);
+        if (flat != NULL) {
+            (void)pbuf_free(flat);
+        }
+        return ERR_MEM;
+    }
+    if (flat != NULL) {
+        (void)pbuf_free(flat); /* HAL TX queue still holds 1 ref */
+    }
+    return ERR_OK;
+}
+
+static void enf_eth_try_attach(void)
+{
+    struct netif *nf;
+    if (heth.Instance != ETH || heth.gState != HAL_ETH_STATE_STARTED
+        || heth.Init.TxDesc == NULL) {
+        enf_eth_async_active = 0u;
+        return;
+    }
+    enf_eth_probe_txfree();
+    nf = (netif_default != NULL) ? netif_default : netif_list;
+    if (nf != NULL && nf->linkoutput != enf_eth_linkoutput) {
+        enf_eth_prev_linkoutput = nf->linkoutput;
+        nf->linkoutput = enf_eth_linkoutput;
+        enf_eth_async_active = 1u;
+    } else if (nf != NULL && nf->linkoutput == enf_eth_linkoutput) {
+        enf_eth_async_active = 1u;
+    }
+}
+#else
+static void enf_eth_reap_tx(void) {}
+static void enf_eth_try_attach(void) {}
+#endif
 
 static int port_stream_send(void *ctx, const uint8_t *dgram, uint16_t len)
 {
@@ -402,6 +679,36 @@ static int port_stream_send(void *ctx, const uint8_t *dgram, uint16_t len)
         apply_device_addr();             /* lwIP came up after ENF_STM32_Init */
     }
     ENF_PROF_BEGIN(t0);
+#if ENF_HAS_HAL_ETH_ASYNC
+    enf_eth_try_attach();
+    if (enf_eth_async_active != 0u) {
+        /* Bulk ADC stream datagrams carry sid != 0 and sample-index bit
+         * (flags & 0x0020). Reserve 1 TX descriptor for control replies,
+         * EOS, stats, and ARP so STOP/DRN/PING never stall behind data. */
+        uint8_t is_adc_bulk = (len >= 12u
+            && dgram[0] == 'E' && dgram[1] == 'N'
+            && dgram[2] == 'F' && dgram[3] == 'S'
+            && dgram[5] != 0u && (dgram[6] & 0x20u) != 0u) ? 1u : 0u;
+        uint32_t min_free = (is_adc_bulk != 0u && ETH_TX_DESC_CNT > 1u) ? 2u : 1u;
+        enf_eth_reap_tx();
+        if (enf_eth_tx_slots_free() < min_free) {
+            if (is_adc_bulk != 0u) {
+                ENF_PROF_END(t0, ENF_PROF_STREAM_SEND);
+                return -1;
+            }
+            {
+                uint64_t wait_start = port_now_us(NULL);
+                while (enf_eth_tx_slots_free() < min_free) {
+                    enf_eth_reap_tx();
+                    if ((port_now_us(NULL) - wait_start) >= 350ull) {
+                        ENF_PROF_END(t0, ENF_PROF_STREAM_SEND);
+                        return -1;
+                    }
+                }
+            }
+        }
+    }
+#endif
     p = pbuf_alloc(PBUF_TRANSPORT, len, PBUF_RAM);
     if (!p) {
         return -1;
@@ -414,7 +721,7 @@ static int port_stream_send(void *ctx, const uint8_t *dgram, uint16_t len)
          * costs enough to justify the ownership redesign. Measured, not
          * argued. */
         ENF_PROF_BEGIN(tc);
-        memcpy(p->payload, dgram, len);
+        enf_memcpy_fast(p->payload, dgram, len);
         ENF_PROF_END(tc, ENF_PROF_STREAM_COPY);
     }
     /* ip_be is the network-order word (the SET_NET payload verbatim); IP_ADDR4
@@ -678,6 +985,82 @@ static const struct {
       ADC_EXTERNALTRIG_T6_TRGO, ENF_ADC_RING_PTR1 },
 };
 
+static uint8_t adc_d2_ring_noncacheable;
+
+static uint8_t adc_addr_in_d2_ring(uintptr_t addr, uint32_t bytes)
+{
+    int i;
+    uintptr_t ring_bytes = (uintptr_t)ENF_ADC_RING * sizeof(uint16_t);
+    for (i = 0; i < 3; i++) {
+        uintptr_t base = (uintptr_t)enf_hw[i].ring;
+        if (addr >= base && (uintptr_t)bytes <= ring_bytes
+            && (addr - base) <= (ring_bytes - (uintptr_t)bytes)) {
+            return 1u;
+        }
+    }
+    return 0u;
+}
+
+static void adc_d2_mpu_probe(void)
+{
+    adc_d2_ring_noncacheable = 0u;
+#if defined(__MPU_PRESENT) && (__MPU_PRESENT == 1U) && defined(MPU)
+    if ((MPU->CTRL & MPU_CTRL_ENABLE_Msk) == 0u) {
+        return;
+    }
+    {
+        uint32_t regions = (MPU->TYPE & MPU_TYPE_DREGION_Msk) >> MPU_TYPE_DREGION_Pos;
+        uint32_t r;
+        uint32_t orig_rnr = MPU->RNR;
+        int i;
+        if (regions == 0u || regions > 16u) {
+            regions = 16u;
+        }
+        for (i = 0; i < 3; i++) {
+            uint64_t r_start = (uint64_t)(uintptr_t)enf_hw[i].ring;
+            uint64_t r_end = r_start + (uint64_t)ENF_ADC_RING * 2ull;
+            uint32_t winner_rasr = 0u;
+            uint8_t found = 0u;
+            for (r = 0u; r < regions; r++) {
+                uint32_t rasr, rbar, sz_field;
+                uint64_t m_start, m_end;
+                MPU->RNR = r;
+                __DSB();
+                rasr = MPU->RASR;
+                rbar = MPU->RBAR;
+                if ((rasr & MPU_RASR_ENABLE_Msk) == 0u) {
+                    continue;
+                }
+                sz_field = ((rasr & MPU_RASR_SIZE_Msk) >> MPU_RASR_SIZE_Pos) + 1u;
+                if (sz_field < 5u || sz_field > 32u) {
+                    continue;
+                }
+                m_start = (uint64_t)(rbar & MPU_RBAR_ADDR_Msk);
+                m_end = (sz_field == 32u) ? (1ull << 32) : (m_start + (1ull << sz_field));
+                if (r_start >= m_start && r_end <= m_end) {
+                    winner_rasr = rasr;
+                    found = 1u;
+                }
+            }
+            if (found == 0u || (winner_rasr & MPU_RASR_SRD_Msk) != 0u) {
+                MPU->RNR = orig_rnr;
+                __DSB();
+                return;
+            }
+            if ((winner_rasr & (MPU_RASR_TEX_Msk | MPU_RASR_C_Msk | MPU_RASR_B_Msk))
+                != (1u << MPU_RASR_TEX_Pos)) {
+                MPU->RNR = orig_rnr;
+                __DSB();
+                return;
+            }
+        }
+        MPU->RNR = orig_rnr;
+        __DSB();
+        adc_d2_ring_noncacheable = 1u;
+    }
+#endif
+}
+
 /* per-engine running state (the handles + the write-cursor bookkeeping) */
 typedef struct {
     ADC_HandleTypeDef hadc;                /* ours, not Cube's */
@@ -789,12 +1172,19 @@ static void enf_tim_clk_enable(TIM_TypeDef *tim)
     }
 }
 
+static uint8_t adc_addr_in_d2_ring(uintptr_t addr, uint32_t bytes);
+
 static void adc_invalidate_aligned(uintptr_t addr, uint32_t bytes)
 {
     uint32_t prof_start = DWT->CYCCNT;
     uintptr_t aligned_start;
     uintptr_t aligned_end;
     if (bytes == 0u) {
+        return;
+    }
+    if (adc_d2_ring_noncacheable != 0u
+        && adc_addr_in_d2_ring(addr, bytes) != 0u) {
+        __DSB();
         return;
     }
     /* FW-02 / ST AN4839: Cortex-M7 L1 D-Cache lines are 32 bytes wide;
@@ -1154,6 +1544,7 @@ static void adc_stage_copy_span(int ch, uint32_t w_from, uint32_t count)
         w_from += (count - ENF_ADC_RING);
         count = ENF_ADC_RING;
     }
+    __DMB();
     while (count != 0u) {
         uint32_t si = w_from & (ENF_ADC_RING - 1u);
         uint32_t di = w_from & ENF_ADC_STAGE_MASK;
@@ -1162,7 +1553,8 @@ static void adc_stage_copy_span(int ch, uint32_t w_from, uint32_t count)
         uint32_t chunk = count;
         if (s_rem < chunk) chunk = s_rem;
         if (d_rem < chunk) chunk = d_rem;
-        memcpy(dst + di, (const void *)(src + si), (size_t)chunk * sizeof(uint16_t));
+        enf_memcpy_fast(dst + di, (const void *)(uintptr_t)(src + si),
+                        (size_t)chunk * sizeof(uint16_t));
         w_from += chunk;
         count -= chunk;
     }
@@ -1967,6 +2359,7 @@ static uint64_t port_engine_status64(void *ctx, uint64_t read_pos,
     uint32_t prof_start = DWT->CYCCNT;
 
     (void)ctx;
+    enf_eth_reap_tx();
     if (lost != NULL) {
         *lost = 0u;
     }
@@ -2187,45 +2580,133 @@ static int16_t port_engine_sample64(uint8_t ch, uint64_t n, uint8_t resolution)
     return port_engine_sample(ch, (uint32_t)n, resolution);
 }
 
-static void port_engine_sample_raw_block(uint8_t ch, uint64_t n_from,
-                                         uint32_t count, uint8_t resolution,
-                                         uint8_t *dst)
+static void port_engine_sample_raw_block_copy(const volatile uint16_t *ring,
+                                              uint32_t ring_mask,
+                                              uint64_t n_from,
+                                              uint32_t count,
+                                              uint8_t resolution,
+                                              uint8_t *dst)
 {
-    const volatile uint16_t *ring;
-    uint32_t ring_mask;
-    uint32_t idx;
-    uint32_t prof_start = DWT->CYCCNT;
-    if (ch > 2u || dst == NULL || count == 0u) {
-        return;
-    }
-    if (adc_stage_on != 0u) {
-        ring = adc_stage[ch];
-        ring_mask = ENF_ADC_STAGE_MASK;
-    } else {
-        ring = enf_hw[ch].ring;
-        ring_mask = ENF_ADC_RING - 1u;
-    }
-    idx = (uint32_t)n_from & ring_mask;
+    uint32_t idx = (uint32_t)n_from & ring_mask;
+    __DMB();
     while (count != 0u) {
         uint32_t contig = (ring_mask + 1u) - idx;
         uint32_t chunk = (count < contig) ? count : contig;
-        const volatile uint16_t *src = ring + idx;
-        uint32_t k;
+        const uint16_t *src = (const uint16_t *)(uintptr_t)(ring + idx);
+        uint32_t k = 0u;
         if (resolution == 8u) {
-            for (k = 0u; k < chunk; k++) {
+            while (k < chunk && (((uintptr_t)(src + k)) & 7u) != 0u) {
                 dst[k] = (uint8_t)((src[k] ^ 0x80u) & 0xFFu);
+                k++;
+            }
+            while (k + 4u <= chunk) {
+                uint64_t v;
+                uint32_t lo, hi, p;
+                memcpy(&v, src + k, 8u);
+                v ^= 0x0080008000800080ULL;
+                lo = (uint32_t)v;
+                hi = (uint32_t)(v >> 32);
+                p = (lo & 0x000000FFu)
+                  | ((lo >> 8) & 0x0000FF00u)
+                  | ((hi & 0x000000FFu) << 16)
+                  | ((hi & 0x00FF0000u) << 8);
+                memcpy(dst + k, &p, 4u);
+                k += 4u;
+            }
+            while (k < chunk) {
+                dst[k] = (uint8_t)((src[k] ^ 0x80u) & 0xFFu);
+                k++;
             }
             dst += chunk;
         } else {
-            for (k = 0u; k < chunk; k++) {
+            while (k < chunk && (((uintptr_t)(src + k)) & 7u) != 0u) {
                 uint16_t v = (uint16_t)(src[k] ^ 0x8000u);
                 dst[2u * k]      = (uint8_t)(v & 0xFFu);
                 dst[2u * k + 1u] = (uint8_t)(v >> 8);
+                k++;
+            }
+            while (k + 4u <= chunk) {
+                uint64_t v;
+                memcpy(&v, src + k, 8u);
+                v ^= 0x8000800080008000ULL;
+                memcpy(dst + 2u * k, &v, 8u);
+                k += 4u;
+            }
+            while (k < chunk) {
+                uint16_t v = (uint16_t)(src[k] ^ 0x8000u);
+                dst[2u * k]      = (uint8_t)(v & 0xFFu);
+                dst[2u * k + 1u] = (uint8_t)(v >> 8);
+                k++;
             }
             dst += 2u * chunk;
         }
         idx = (idx + chunk) & ring_mask;
         count -= chunk;
+    }
+}
+
+static void port_engine_sample_raw_block(uint8_t ch, uint64_t n_from,
+                                         uint32_t count, uint8_t resolution,
+                                         uint8_t *dst)
+{
+    uint32_t prof_start = DWT->CYCCNT;
+    uint8_t use_d2_direct = 0u;
+    uint32_t d2_tc0 = 0u;
+    uint32_t d2_pos0 = 0u;
+    if (ch > 2u || dst == NULL || count == 0u) {
+        return;
+    }
+    if (adc_stage_on != 0u) {
+        enf_engine_t *e = &enf_eng[ch];
+        /* Read from fast D2 SRAM ring while DMA still safely lags behind the
+         * requested window (>=2048 samples headroom), falling back to SDRAM
+         * adc_stage whenever the DMA cursor comes close or has frozen. */
+        if (e->running != 0u && e->hdma.Instance != NULL
+            && n_from >= e->stage_valid_from
+            && n_from + (uint64_t)count <= e->w
+            && (e->w - n_from) <= (ENF_ADC_RING - 2048u)) {
+            uint32_t tc0 = adc_tc_laps[ch];
+            uint32_t ndtr0 = __HAL_DMA_GET_COUNTER(&e->hdma);
+            uint32_t pos0 = ENF_ADC_RING - ndtr0;
+            uint32_t adv0;
+            if (pos0 >= ENF_ADC_RING) {
+                pos0 = 0u;
+            }
+            adv0 = (pos0 >= e->prev_pos)
+                     ? (pos0 - e->prev_pos)
+                     : (ENF_ADC_RING - e->prev_pos + pos0);
+            if (tc0 == adc_tc_laps_prev[ch]
+                && (e->w - n_from) + (uint64_t)adv0 <= (ENF_ADC_RING - 2048u)) {
+                use_d2_direct = 1u;
+                d2_tc0 = tc0;
+                d2_pos0 = pos0;
+            }
+        }
+    }
+    if (use_d2_direct != 0u || adc_stage_on == 0u) {
+        port_engine_sample_raw_block_copy(enf_hw[ch].ring, ENF_ADC_RING - 1u,
+                                          n_from, count, resolution, dst);
+        if (use_d2_direct != 0u) {
+            enf_engine_t *e = &enf_eng[ch];
+            uint32_t tc1 = adc_tc_laps[ch];
+            uint32_t ndtr1 = __HAL_DMA_GET_COUNTER(&e->hdma);
+            uint32_t pos1 = ENF_ADC_RING - ndtr1;
+            uint32_t adv_during;
+            if (pos1 >= ENF_ADC_RING) {
+                pos1 = 0u;
+            }
+            adv_during = (pos1 >= d2_pos0)
+                           ? (pos1 - d2_pos0)
+                           : (ENF_ADC_RING - d2_pos0 + pos1);
+            if (tc1 != d2_tc0 || adv_during >= 1536u || e->running == 0u) {
+                port_engine_sample_raw_block_copy(adc_stage[ch],
+                                                  ENF_ADC_STAGE_MASK,
+                                                  n_from, count, resolution, dst);
+            }
+        }
+    } else {
+        port_engine_sample_raw_block_copy(adc_stage[ch], ENF_ADC_STAGE_MASK,
+                                          n_from, count, resolution, dst);
     }
     ENF_ProfAdd(&ENF_DeviceInstance.prof, ENF_PROF_ADC_RAW_BLOCK,
                 DWT->CYCCNT - prof_start);
@@ -6221,6 +6702,12 @@ int ENF_STM32_Init(void)
 
     /* R166: where the big buffers really are (section vs the old .bss) */
     la_pool_probe();
+    adc_d2_mpu_probe();
+#if ENF_HAS_HAL_ETH_ASYNC
+    enf_eth_txfree_probed = 0u;
+    enf_eth_async_active = 0u;
+    enf_eth_prev_linkoutput = NULL;
+#endif
 
     /* the CYCCNT divisor: c_k (SYSCLK >> D1CPRE) straight from the
      * registers, cached once — clocks do not change at runtime here, and
@@ -6265,6 +6752,7 @@ int ENF_STM32_Init(void)
     /* the device's own address — runtime, never a Cube edit */
     addr_pending = 1;
     apply_device_addr();
+    enf_eth_try_attach();
 
     /* the stream plane socket: bound, send-only, never receives */
     tx_pcb = udp_new();

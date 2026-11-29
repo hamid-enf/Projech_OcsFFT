@@ -105,6 +105,15 @@ static void reset_stubs(void)
     stub_la_lap_bank = 0u;
     stub_la_copy_cycles = 0u;     /* R717: so is charging a copy for time */
     memset(&stub_netif, 0, sizeof(stub_netif));
+    memset(&heth, 0, sizeof(heth));
+    memset(&stub_eth, 0, sizeof(stub_eth));
+    memset(stub_eth_tx_descs, 0, sizeof(stub_eth_tx_descs));
+    stub_eth_txfree_enabled = 1;
+    stub_eth_transmit_it_calls = 0;
+    stub_eth_release_calls = 0;
+    stub_eth_last_tx_attrs = 0;
+    stub_eth_last_tx_csum = 0;
+    stub_eth_last_tx_len = 0;
     netif_list = NULL;
     netif_default = NULL;
     stub_netif_set_addr_calls = 0;
@@ -3739,6 +3748,218 @@ int main(void)
               ok16);
         port->engine_stop(NULL);
         port->engine_set_channels(NULL, 0x07u);
+    }
+
+    /* ---- Staged raw_block (D2 fast path + SDRAM fallback + unaligned wrap) ---- */
+    {
+        extern void ENF_STM32_SetAdcStageForce(uint8_t force);
+        uint8_t blk8[80], blk16[160];
+        uint32_t i;
+        int ok_d2_8 = 1, ok_sdram_8 = 1, ok_d2_16 = 1, ok_sdram_16 = 1;
+        uint64_t lost_rb = 0u;
+        uint64_t total_w;
+
+        reset_stubs();
+        netif_default = &stub_netif;
+        ENF_STM32_Init();
+        ENF_STM32_SetAdcStageForce(1u);
+        port->engine_set_channels(NULL, 0x01u);
+        check("raw_block_staged: 8-bit 3 MS/s engine arms with SDRAM stage active",
+              port->engine_start(NULL, 3000000u, 8u, 15u) == 0);
+        /* Advance 14,500 samples in D2 ring so adc_stage contains a valid span */
+        for (i = 0u; i < 14500u; i++) {
+            stub_adc_ring[2][i] = (uint16_t)((i * 29u + 7u) & 0xFFFFu);
+        }
+        stub_dma1_stream5.NDTR = ENF_ADC_RING - 14500u;
+        total_w = port->engine_status64(NULL, 0u, &lost_rb);
+        check("raw_block_staged: status64 advances cleanly to 14500", total_w == 14500u);
+
+        /* Recent span (w - n_from = 200 <= ENF_ADC_RING - 2048): D2 direct fast path,
+         * starting at odd sample offset 14301 with unaligned length 37 crossing 4-sample chunks */
+        port->engine_sample_raw_block(0u, 14301ull, 37u, 8u, blk8);
+        for (i = 0u; i < 37u; i++) {
+            int16_t s = port->engine_sample64(0u, 14301ull + i, 8u);
+            if (blk8[i] != (uint8_t)((uint16_t)s >> 8)) ok_d2_8 = 0;
+        }
+        check("raw_block_staged: D2 direct unaligned 8-bit block matches sample64", ok_d2_8);
+
+        /* Advance DMA past 16,384 wrap + another 2000 samples (so w = 18384) */
+        for (i = 14500u; i < ENF_ADC_RING; i++) {
+            stub_adc_ring[2][i] = (uint16_t)((i * 29u + 7u) & 0xFFFFu);
+        }
+        for (i = 0u; i < 2000u; i++) {
+            stub_adc_ring[2][i] = (uint16_t)(((ENF_ADC_RING + i) * 29u + 7u) & 0xFFFFu);
+        }
+        ENF_STM32_OnAdcDmaTc(2u);
+        stub_dma1_stream5.NDTR = ENF_ADC_RING - 2000u;
+        total_w = port->engine_status64(NULL, 0u, &lost_rb);
+        check("raw_block_staged: status64 wraps cleanly across 16384 to 18384",
+              total_w == 18384u);
+
+        /* Old span overwritten in D2 (w - 100 = 18284 > ENF_ADC_RING - 2048): must read
+         * safely from SDRAM adc_stage without picking up overwritten D2 data */
+        port->engine_sample_raw_block(0u, 100ull, 41u, 8u, blk8);
+        for (i = 0u; i < 41u; i++) {
+            int16_t s = port->engine_sample64(0u, 100ull + i, 8u);
+            if (blk8[i] != (uint8_t)((uint16_t)s >> 8)) ok_sdram_8 = 0;
+        }
+        check("raw_block_staged: historical SDRAM fallback 8-bit matches sample64", ok_sdram_8);
+        port->engine_stop(NULL);
+
+        /* Same test in 16-bit mode (odd offset crossing wrap + historical SDRAM) */
+        check("raw_block_staged: 16-bit engine arms cleanly",
+              port->engine_start(NULL, 2000000u, 16u, 15u) == 0);
+        for (i = 0u; i < 16384u; i++) {
+            stub_adc_ring[2][i] = (uint16_t)((i * 313u + 5u) & 0xFFFFu);
+        }
+        stub_dma1_stream5.NDTR = ENF_ADC_RING - 16350u;
+        (void)port->engine_status64(NULL, 0u, &lost_rb);
+        ENF_STM32_OnAdcDmaTc(2u);
+        stub_dma1_stream5.NDTR = ENF_ADC_RING - 500u;
+        for (i = 16350u; i < 16384u; i++) {
+            stub_adc_ring[2][i] = (uint16_t)((i * 313u + 5u) & 0xFFFFu);
+        }
+        for (i = 0u; i < 500u; i++) {
+            stub_adc_ring[2][i] = (uint16_t)(((16384u + i) * 313u + 5u) & 0xFFFFu);
+        }
+        total_w = port->engine_status64(NULL, 0u, &lost_rb);
+        check("raw_block_staged: 16-bit status64 reaches 16884 across wrap", total_w == 16884u);
+
+        port->engine_sample_raw_block(0u, 16367ull, 43u, 16u, blk16);
+        for (i = 0u; i < 43u; i++) {
+            int16_t s = port->engine_sample64(0u, 16367ull + i, 16u);
+            uint16_t u = (uint16_t)s;
+            if (blk16[2u * i] != (uint8_t)(u & 0xFFu)
+                || blk16[2u * i + 1u] != (uint8_t)(u >> 8)) ok_d2_16 = 0;
+        }
+        check("raw_block_staged: D2 direct unaligned 16-bit wrap matches sample64", ok_d2_16);
+
+        port->engine_sample_raw_block(0u, 123ull, 39u, 16u, blk16);
+        for (i = 0u; i < 39u; i++) {
+            int16_t s = port->engine_sample64(0u, 123ull + i, 16u);
+            uint16_t u = (uint16_t)s;
+            if (blk16[2u * i] != (uint8_t)(u & 0xFFu)
+                || blk16[2u * i + 1u] != (uint8_t)(u >> 8)) ok_sdram_16 = 0;
+        }
+        check("raw_block_staged: historical SDRAM fallback 16-bit matches sample64", ok_sdram_16);
+        port->engine_stop(NULL);
+        ENF_STM32_SetAdcStageForce(0u);
+        port->engine_set_channels(NULL, 0x07u);
+    }
+
+    /* ---- Non-blocking ETH TX ring + TxFreeCallback detection + control slot reserve ---- */
+    {
+        uint8_t bulk_pkt[1471];
+        uint8_t ctl_pkt[32];
+        int send_calls_before;
+
+        reset_stubs();
+        heth.Instance = ETH;
+        heth.gState = HAL_ETH_STATE_STARTED;
+        heth.Init.TxDesc = stub_eth_tx_descs;
+        stub_eth_txfree_enabled = 1;
+        netif_default = &stub_netif;
+        check("eth_async: ENF_STM32_Init attaches async linkoutput when heth started",
+              ENF_STM32_Init() == 0 && stub_netif.linkoutput != NULL);
+
+        memset(bulk_pkt, 0x5A, sizeof(bulk_pkt));
+        bulk_pkt[0] = 'E'; bulk_pkt[1] = 'N'; bulk_pkt[2] = 'F'; bulk_pkt[3] = 'S';
+        bulk_pkt[4] = 1u;  bulk_pkt[5] = 1u;  bulk_pkt[6] = 0x21u; bulk_pkt[7] = 0u;
+
+        memset(ctl_pkt, 0, sizeof(ctl_pkt));
+        ctl_pkt[0] = 'E'; ctl_pkt[1] = 'N'; ctl_pkt[2] = 'F'; ctl_pkt[3] = 'S';
+        ctl_pkt[4] = 1u;  ctl_pkt[5] = 0u;  ctl_pkt[6] = 0x00u; ctl_pkt[7] = 0u;
+
+        /* Send 3 bulk packets -> fills 3 of 4 descriptors, reserving 4th for control */
+        check("eth_async: 3 bulk packets queue cleanly without blocking",
+              port->stream_send(NULL, bulk_pkt, sizeof(bulk_pkt)) == 0
+              && port->stream_send(NULL, bulk_pkt, sizeof(bulk_pkt)) == 0
+              && port->stream_send(NULL, bulk_pkt, sizeof(bulk_pkt)) == 0
+              && heth.TxDescList.BuffersInUse == 3u
+              && stub_eth_transmit_it_calls == 3);
+        check("eth_async: HAL TxConfig programs HW checksum and CRC/PAD insertion",
+              (stub_eth_last_tx_attrs & ETH_TX_PACKETS_FEATURES_CSUM) != 0u
+              && (stub_eth_last_tx_attrs & ETH_TX_PACKETS_FEATURES_CRCPAD) != 0u
+              && stub_eth_last_tx_csum == ETH_CHECKSUM_IPHDR_PAYLOAD_INSERT_PHDR_CALC);
+
+        /* 4th bulk packet must be rejected immediately WITHOUT calling udp_sendto / pbuf_alloc */
+        send_calls_before = stub_send_calls;
+        check("eth_async: 4th bulk packet returns -1 without touching reserved control slot",
+              port->stream_send(NULL, bulk_pkt, sizeof(bulk_pkt)) == -1
+              && stub_send_calls == send_calls_before
+              && heth.TxDescList.BuffersInUse == 3u);
+
+        /* Control packet (STOP/DRN/EOS/PING) MUST still succeed via the reserved 4th slot */
+        check("eth_async: control packet succeeds immediately via reserved 4th descriptor",
+              port->stream_send(NULL, ctl_pkt, sizeof(ctl_pkt)) == 0
+              && heth.TxDescList.BuffersInUse == 4u
+              && stub_eth_transmit_it_calls == 4);
+
+        /* Complete 1 packet (3 still busy -> only 1 slot free, still reserved for control) */
+        stub_eth_complete_one_tx();
+        check("eth_async: with 3 busy and 1 free, bulk packet still respects reserved slot",
+              port->stream_send(NULL, bulk_pkt, sizeof(bulk_pkt)) == -1
+              && heth.TxDescList.BuffersInUse == 3u);
+
+        /* Complete 2nd packet (2 busy, 2 free) -> next bulk packet queues immediately */
+        stub_eth_complete_one_tx();
+        check("eth_async: completing 2nd TX descriptor frees slot for next bulk packet",
+              port->stream_send(NULL, bulk_pkt, sizeof(bulk_pkt)) == 0
+              && heth.TxDescList.BuffersInUse == 3u);
+
+        /* Complete all remaining packets and reap via status64 */
+        stub_eth_complete_all_tx();
+        {
+            uint64_t lost_e = 0u;
+            (void)port->engine_status64(NULL, 0u, &lost_e);
+            check("eth_async: TxFreeCallback-active reap drains all TX descriptors cleanly",
+                  heth.TxDescList.BuffersInUse == 0u);
+        }
+
+        /* Now simulate legacy ethernetif without HAL_ETH_TxFreeCallback (disabled=0) */
+        reset_stubs();
+        heth.Instance = ETH;
+        heth.gState = HAL_ETH_STATE_STARTED;
+        heth.Init.TxDesc = stub_eth_tx_descs;
+        stub_eth_txfree_enabled = 0;
+        netif_default = &stub_netif;
+        ENF_STM32_Init();
+        check("eth_async_legacy: queues 2 packets when TxFreeCallback is stubbed/inactive",
+              port->stream_send(NULL, bulk_pkt, sizeof(bulk_pkt)) == 0
+              && port->stream_send(NULL, bulk_pkt, sizeof(bulk_pkt)) == 0
+              && heth.TxDescList.BuffersInUse == 2u);
+        stub_eth_complete_all_tx();
+        {
+            uint64_t lost_e = 0u;
+            (void)port->engine_status64(NULL, 0u, &lost_e);
+            check("eth_async_legacy: fallback reap frees pbufs with zero leaks",
+                  heth.TxDescList.BuffersInUse == 0u);
+        }
+
+        /* 3-segment pbuf chain passed directly to linkoutput must flatten into 1 descriptor */
+        {
+            struct pbuf *q1 = pbuf_alloc(PBUF_RAW_TX, 20u, PBUF_RAM);
+            struct pbuf *q2 = pbuf_alloc(PBUF_RAW_TX, 30u, PBUF_RAM);
+            struct pbuf *q3 = pbuf_alloc(PBUF_RAW_TX, 40u, PBUF_RAM);
+            err_t lrc;
+            memset(q1->payload, 0x11, 20u);
+            memset(q2->payload, 0x22, 30u);
+            memset(q3->payload, 0x33, 40u);
+            q1->next = q2; q2->next = q3; q3->next = NULL;
+            q1->tot_len = 90u; q2->tot_len = 70u; q3->tot_len = 40u;
+            lrc = stub_netif.linkoutput(&stub_netif, q1);
+            pbuf_free(q1);
+            check("eth_async: 3-segment pbuf chain flattens cleanly into single TX descriptor",
+                  lrc == ERR_OK && stub_eth_last_tx_len == 90u
+                  && heth.TxDescList.BuffersInUse == 1u);
+            stub_eth_complete_all_tx();
+            {
+                uint64_t lost_e = 0u;
+                (void)port->engine_status64(NULL, 0u, &lost_e);
+                check("eth_async: flattened pbuf releases cleanly on completion",
+                      heth.TxDescList.BuffersInUse == 0u);
+            }
+        }
     }
 
     printf("\nfirmware/enf port stub tests: %d/%d\n", g_pass, g_total);

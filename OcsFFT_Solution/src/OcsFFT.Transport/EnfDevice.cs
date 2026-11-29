@@ -441,7 +441,15 @@ namespace Enf.OcsFFT.Transport
                 {
                     AllocateDispatchQueue();
                     client = new UdpClient(new IPEndPoint(IPAddress.Any, _listenPort));
-                    client.Client.ReceiveBufferSize = 16 * 1024 * 1024;
+                    try
+                    {
+                        client.Client.ReceiveBufferSize = 32 * 1024 * 1024;
+                    }
+                    catch (Exception)
+                    {
+                        try { client.Client.ReceiveBufferSize = 16 * 1024 * 1024; }
+                        catch (Exception) { }
+                    }
                     try { _receiveBufferBytes = client.Client.ReceiveBufferSize; }
                     catch (Exception) { _receiveBufferBytes = -1; }
                     try
@@ -457,18 +465,18 @@ namespace Enf.OcsFFT.Transport
 
                     _dispatchThread = new Thread(DispatchLoop);
                     _dispatchThread.IsBackground = true;
-                    // Ingress has the higher scheduling priority; the ordered
-                    // parser consumer stays at Normal so it cannot starve the UI.
-                    _dispatchThread.Priority = ThreadPriority.Normal;
+                    // Parser stays AboveNormal so transient background/GC activity does
+                    // not back up the staging ring, while ReceiveLoop stays Highest.
+                    _dispatchThread.Priority = ThreadPriority.AboveNormal;
                     _dispatchThread.Name = "ENF stream dispatcher (UDP " + _listenPort + ")";
                     _dispatchThread.Start();
                     dispatchStarted = true;
 
                     _thread = new Thread(ReceiveLoop);
                     _thread.IsBackground = true;
-                    // Socket ingress stays high priority and performs only
+                    // Socket ingress stays at Highest priority and performs only
                     // sender validation plus one bounded buffer copy.
-                    _thread.Priority = ThreadPriority.AboveNormal;
+                    _thread.Priority = ThreadPriority.Highest;
                     _thread.Name = "ENF stream receive (UDP " + _listenPort + ")";
                     _thread.Start();
                     _started = true;
@@ -699,6 +707,8 @@ namespace Enf.OcsFFT.Transport
                     int slot;
                     int length;
                     long enqueuedTicks;
+                    long waitTicks;
+                    long waitUs;
                     lock (_dispatchGate)
                     {
                         while (_dispatchCount == 0 && !_dispatchStopRequested)
@@ -712,17 +722,10 @@ namespace Enf.OcsFFT.Transport
                         slot = _dispatchHead;
                         length = _dispatchLengths[slot];
                         enqueuedTicks = _dispatchEnqueuedTicks[slot];
-                    }
-
-                    long now = System.Diagnostics.Stopwatch.GetTimestamp();
-                    long waitTicks = now >= enqueuedTicks ? now - enqueuedTicks : 0;
-                    long waitUs = (long)(waitTicks * 1000000.0
-                        / System.Diagnostics.Stopwatch.Frequency);
-                    Interlocked.Add(ref _queueWaitTotalTicks, waitTicks);
-                    EnfFaultCounters.Increment(ref _queueWaitSamples);
-                    UpdateMaximum(ref _queueWaitMaxMicroseconds, waitUs);
-                    lock (_dispatchGate)
-                    {
+                        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+                        waitTicks = now >= enqueuedTicks ? now - enqueuedTicks : 0;
+                        waitUs = (long)(waitTicks * 1000000.0
+                            / System.Diagnostics.Stopwatch.Frequency);
                         if (_runDiagnosticsActive)
                         {
                             _runQueueWaitTotalTicks = _runQueueWaitTotalTicks > long.MaxValue - waitTicks
@@ -732,6 +735,10 @@ namespace Enf.OcsFFT.Transport
                                 _runQueueWaitMaxMicroseconds = waitUs;
                         }
                     }
+
+                    Interlocked.Add(ref _queueWaitTotalTicks, waitTicks);
+                    EnfFaultCounters.Increment(ref _queueWaitSamples);
+                    UpdateMaximum(ref _queueWaitMaxMicroseconds, waitUs);
 
                     byte[] packet = _dispatchBuffers[slot];
                     Action<byte[], int>[] handlers = _dispatchHandlers[slot];
@@ -743,6 +750,8 @@ namespace Enf.OcsFFT.Transport
                     }
                     long dispatchCallbackElapsedTicks = System.Diagnostics.Stopwatch.GetTimestamp()
                         - dispatchCallbackStartTicks;
+                    Interlocked.Increment(ref _dispatchedDatagrams);
+
                     lock (_dispatchGate)
                     {
                         if (_runDiagnosticsActive)
@@ -752,11 +761,6 @@ namespace Enf.OcsFFT.Transport
                             if (dispatchCallbackElapsedTicks > _runDispatchCallbackMaxTicks)
                                 _runDispatchCallbackMaxTicks = dispatchCallbackElapsedTicks;
                         }
-                    }
-                    Interlocked.Increment(ref _dispatchedDatagrams);
-
-                    lock (_dispatchGate)
-                    {
                         _dispatchLengths[slot] = 0;
                         _dispatchHandlers[slot] = null;
                         _dispatchEnqueuedTicks[slot] = 0;

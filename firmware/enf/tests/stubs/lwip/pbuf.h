@@ -14,10 +14,12 @@ struct pbuf {
     void        *payload;
     u16_t        len;
     u16_t        tot_len;
+    u16_t        ref;
     u8_t         type;
 };
 
 struct pbuf *pbuf_alloc(pbuf_layer layer, u16_t length, pbuf_type type);
+void         pbuf_ref(struct pbuf *p);
 u8_t         pbuf_free(struct pbuf *p);
 
 #endif /* STUB_LWIP_PBUF_H */
