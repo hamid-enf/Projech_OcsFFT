@@ -283,7 +283,7 @@ internal static class GateTests
         long produced = session.Store.TotalAppendedSamplesPerChannel;
         device.Stop(); bool stopped = pump.StopAndWait(5000);
         ok = ok && stopped && (mode == 0 || (frames > 0 && chartChecks > 0)) && (mode != 1 || cursorReads > 0) && mismatches == 0
-            && session.FaultCount == 0 && session.RejectedFrames == 0 && session.CompatibilityRejectedFrames == 0;
+            && session.FaultCount == 0 && session.RejectedFrames == 0;
         for (int ch = 0; ch < 2; ch++) ok = ok && taps[ch].OverflowDroppedSamples == 0
             && stages[ch].OverflowDroppedSamples == 0 && stages[ch].LiveWindowDropped == 0 && !stages[ch].PumpFaulted;
         Console.WriteLine("{0}: synthetic 2 MS/s/ch, {1}, {2:F3} s: observed {3:F3} MS/s/ch; peak/final source debt {4:F0}/{5:F0}; {6}/{7} frames, {8} drain values, {9} chart values checked, {10} mismatches",

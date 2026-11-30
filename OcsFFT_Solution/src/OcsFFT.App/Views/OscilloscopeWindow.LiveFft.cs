@@ -244,7 +244,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (_scopeFftTap == null)
                     _scopeFftTap = ScopeTapHub.SubscribeFftSnapshot();
-                UpdateSlimCompatibilityGatingUi();
+                UpdatePlanarEligibilityUi();
                 ScopeTapRunHeader hdr = ScopeTapHub.Current;
                 _scopeFftCadenceMs = ScopeFftCadenceMs(cfg.BlockSize, hdr != null ? hdr.SampleRateHz : 0.0);
                 _scopeFftWorkerActive = true;
@@ -260,7 +260,7 @@ namespace Enf.OcsFFT.App.Views
                     _scopeFftTap.Dispose();
                     _scopeFftTap = null;
                 }
-                UpdateSlimCompatibilityGatingUi();
+                UpdatePlanarEligibilityUi();
                 ScopeTapHub.ClearSpectrumPeak();
             }
         }

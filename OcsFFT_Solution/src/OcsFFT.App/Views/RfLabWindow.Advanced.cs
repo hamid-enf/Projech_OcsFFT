@@ -123,11 +123,23 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             var buf = new double[1024];
-            int n = ScopeTapHub.Channels[0].SnapshotLatest(buf);
+            int n;
+            double fs = hdr.SampleRateHz;
+            if (ScopeTapHub.IsPlanarFftActiveFor(hdr))
+            {
+                Enf.OcsFFT.Core.Acquisition.PlanarFftSnapshotInfo pInfo;
+                if (!ScopeTapHub.TrySnapshotLatestPlanarFft(hdr, 0, buf, out pInfo)) return;
+                n = pInfo.Copied;
+                if (pInfo.SampleRateHz > 0.0) fs = pInfo.SampleRateHz;
+            }
+            else
+            {
+                n = ScopeTapHub.Channels[0].SnapshotLatest(buf);
+            }
             if (n < 16) return;
             var xs = new double[n];
             var ys = new double[n];
-            for (int i = 0; i < n; i++) { xs[i] = i / hdr.SampleRateHz * 1e6; ys[i] = buf[i]; }
+            for (int i = 0; i < n; i++) { xs[i] = i / fs * 1e6; ys[i] = buf[i]; }
             RfAdvTopChart.Visibility = Visibility.Visible;
             RfAdvMesh3D.Visibility = Visibility.Collapsed;
             RfAdvSmithChart.Visibility = Visibility.Collapsed;
@@ -137,7 +149,7 @@ namespace Enf.OcsFFT.App.Views
             RfAdvTopChart.ClearAll();
             RfAdvTopChart.SetParametricData(0, xs, ys);
             RfAdvTopChart.ZoomExtents();
-            RfAdvReadoutBox.Text = string.Format(CultureInfo.InvariantCulture, "Live ScopeTapHub RF Capture: {0} samples @ {1:F0} Hz", n, hdr.SampleRateHz);
+            RfAdvReadoutBox.Text = string.Format(CultureInfo.InvariantCulture, "Live ScopeTapHub RF Capture: {0} samples @ {1:F0} Hz", n, fs);
         }
         private void InitializeRfAdvCharts()
         {

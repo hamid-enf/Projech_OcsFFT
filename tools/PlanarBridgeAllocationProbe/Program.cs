@@ -44,7 +44,7 @@ internal static class Program
         for (int ch = 0; ch < 2; ch++) taps[ch].SetRecordSink(null);
         bool closed = rec.Close();
         long expected = (long)(warmFrames + measuredFrames) * count;
-        bool ok = closed && session.RejectedFrames == 0 && session.CompatibilityRejectedFrames == 0
+        bool ok = closed && session.RejectedFrames == 0
             && session.FaultCount == 0 && rec.DroppedSamples == 0 && rec.WriteFaults == 0
             && rec.Holes == 0 && rec.WrittenSamples == expected * 2;
         for (int ch = 0; ch < 2; ch++)

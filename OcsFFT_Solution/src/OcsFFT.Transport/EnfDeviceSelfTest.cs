@@ -592,7 +592,7 @@ namespace Enf.OcsFFT.Transport
                 double[] displayed2 = tap2.GenerateWireSegment(20, out start2);
                 bool ok = start == 0 && start2 == 0 && displayed.Length == 12 && displayed2.Length == 12
                     && live.Store.EstimatedIndexFrames == 2 && live.SampleIndexEstimated
-                    && live.CompatibilityRejectedFrames == 0 && tap.IndexIntegrityAnomaly && tap2.IndexIntegrityAnomaly
+                    && tap.IndexIntegrityAnomaly && tap2.IndexIntegrityAnomaly
                     && live.RecorderUnindexedChunks == 4 && live.RecorderRejectedChunks == 4;
                 lock (legacyHighRate)
                 {
@@ -700,7 +700,7 @@ namespace Enf.OcsFFT.Transport
                     double[] actual = tap.GenerateWireSegment(32, out start);
                     double[] expected = Volatile.Read(ref observed);
                     bool same = expected != null && actual.Length == expected.Length && start == 0
-                        && live.RejectedFrames == 0 && live.CompatibilityRejectedFrames == 0 && live.FaultCount == 0;
+                        && live.RejectedFrames == 0 && live.FaultCount == 0;
                     if (expected != null)
                         for (int i = 0; i < Math.Min(actual.Length, expected.Length); i++)
                             same = same && Math.Abs(actual[i] - expected[i]) < 1e-12;

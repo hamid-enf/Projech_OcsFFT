@@ -2201,6 +2201,117 @@ namespace Enf.OcsFFT.App.Controls
             return true;
         }
 
+        public bool TryApplyDirectPlanarAuxPointsOrBuckets(
+            int line,
+            Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder.FrameMode mode,
+            int count,
+            double[] x,
+            double[] yPoints,
+            double[] minVals,
+            double[] maxVals,
+            bool[] hasArr,
+            bool[] gapArr,
+            double voltsPerDivision,
+            double verticalPosition,
+            double left,
+            double right,
+            double directLatestX,
+            double directOldestX,
+            double directRetainedSpanSec)
+        {
+            if (line < 0 || line >= LineCount || count < 1 || x == null || x.Length < count
+                || !(voltsPerDivision > 0.0) || double.IsInfinity(voltsPerDivision)
+                || double.IsNaN(verticalPosition) || double.IsInfinity(verticalPosition)
+                || double.IsNaN(left) || double.IsInfinity(left)
+                || double.IsNaN(right) || double.IsInfinity(right) || !(right > left)
+                || double.IsNaN(directLatestX) || double.IsInfinity(directLatestX)
+                || double.IsNaN(directOldestX) || double.IsInfinity(directOldestX)
+                || !(directRetainedSpanSec > 0.0) || double.IsInfinity(directRetainedSpanSec))
+                return false;
+            bool points = mode == Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder.FrameMode.Points;
+            bool envelope = mode == Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder.FrameMode.Envelope;
+            if (!points && !envelope) return false;
+            if (points && (yPoints == null || yPoints.Length < count)) return false;
+            if (envelope && (minVals == null || minVals.Length < count
+                || maxVals == null || maxVals.Length < count
+                || hasArr == null || hasArr.Length < count
+                || gapArr == null || gapArr.Length < count))
+                return false;
+
+            var lr = _renderLines[line];
+            if (lr.BucketX == null || lr.BucketX.Length < count)
+            {
+                int alloc = Math.Max(count, 2048);
+                lr.BucketX = new double[alloc];
+                lr.BucketMin = new double[alloc];
+                lr.BucketMax = new double[alloc];
+                lr.BucketHas = new bool[alloc];
+                lr.BucketGap = new bool[alloc];
+            }
+            int filled = 0;
+            for (int i = 0; i < count; i++)
+            {
+                lr.BucketX[i] = x[i];
+                if (points)
+                {
+                    double rawY = yPoints[i];
+                    bool valid = !double.IsNaN(rawY) && !double.IsInfinity(rawY);
+                    double y = valid ? (rawY - verticalPosition) / voltsPerDivision : 0.0;
+                    valid = valid && !double.IsNaN(y) && !double.IsInfinity(y);
+                    lr.BucketMin[i] = lr.BucketMax[i] = y;
+                    lr.BucketHas[i] = valid;
+                    lr.BucketGap[i] = !valid;
+                }
+                else
+                {
+                    bool has = hasArr[i] && !gapArr[i];
+                    if (has)
+                    {
+                        double mn = (minVals[i] - verticalPosition) / voltsPerDivision;
+                        double mx = (maxVals[i] - verticalPosition) / voltsPerDivision;
+                        if (double.IsNaN(mn) || double.IsInfinity(mn) || double.IsNaN(mx) || double.IsInfinity(mx))
+                        {
+                            lr.BucketHas[i] = false;
+                            lr.BucketGap[i] = true;
+                            lr.BucketMin[i] = lr.BucketMax[i] = 0.0;
+                        }
+                        else
+                        {
+                            lr.BucketMin[i] = mn;
+                            lr.BucketMax[i] = mx;
+                            lr.BucketHas[i] = true;
+                            lr.BucketGap[i] = false;
+                        }
+                    }
+                    else
+                    {
+                        lr.BucketHas[i] = false;
+                        lr.BucketGap[i] = gapArr[i];
+                        lr.BucketMin[i] = lr.BucketMax[i] = 0.0;
+                    }
+                }
+                if (lr.BucketHas[i]) filled++;
+            }
+            _lineSincFactor[line] = 1;
+            lr.BucketCount = count;
+            lr.BucketLeftX = left;
+            lr.BucketRightX = right;
+            lr.Kind = LineKind.RollingEnvelope;
+            lr.BucketDirectPlanar = true;
+            lr.StaticY = null;
+            lr.StaticOverview = null;
+            _lastDrawnLatestX[line] = directLatestX;
+            _lastDrawnSpanSec[line] = right - left;
+            _lastDrawnCoverage[line] = count > 0 ? (double)filled / count : 0.0;
+            _directLiveEdgeX[line] = directLatestX;
+            _directOldestX[line] = directOldestX;
+            _directRetainedSpanSec[line] = directRetainedSpanSec;
+            _directPlanarActiveMask |= (1 << line);
+            Interlocked.Increment(ref _appendCount);
+            InvalidateTraces();
+            return true;
+        }
+
         public void RenderStreamWindow(int line, double windowSeconds, double endOffsetSeconds, int budget, int sincFactor)
         {
             Interlocked.Increment(ref _appendCount);

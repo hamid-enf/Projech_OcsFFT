@@ -45,6 +45,11 @@ namespace Enf.OcsFFT.Core.Acquisition
         private readonly PlanarConditioningTracker[] _trackers;
         private readonly object[] _planeGates;
         private readonly long[] _lagSamplesTotal;
+        private readonly double[][] _procRawScratch;
+        private readonly double[][] _procOutScratch;
+        private volatile AcquireMode _acquireMode = AcquireMode.Sample;
+        private volatile int _decimFactor = 1;
+        private volatile int _avgCount = 1;
 
         public PlanarStftTap(PlanarLiveSession session, ScopeChannel[] scopeChannels, int channelCount)
         {
@@ -58,11 +63,22 @@ namespace Enf.OcsFFT.Core.Acquisition
             _trackers = new PlanarConditioningTracker[session.PlaneCount];
             _planeGates = new object[session.PlaneCount];
             _lagSamplesTotal = new long[session.PlaneCount];
+            _procRawScratch = new double[session.PlaneCount][];
+            _procOutScratch = new double[session.PlaneCount][];
             for (int p = 0; p < session.PlaneCount; p++)
             {
                 _trackers[p] = new PlanarConditioningTracker();
                 _planeGates[p] = new object();
             }
+        }
+
+        public void SetAcquisitionProcessing(AcquireMode acquireMode, int decimFactor, int avgCount)
+        {
+            int d = decimFactor > 1 ? decimFactor : 1;
+            int a = avgCount > 1 ? avgCount : 1;
+            _acquireMode = acquireMode;
+            _decimFactor = d;
+            _avgCount = a;
         }
 
         public long TotalLagSamples
@@ -97,12 +113,16 @@ namespace Enf.OcsFFT.Core.Acquisition
             if (!(rateHz > 0.0) || double.IsNaN(rateHz) || double.IsInfinity(rateHz))
                 return false;
 
+            double effRateHz = PlanarConditioningTracker.EffectiveProcessedRateHz(rateHz, _acquireMode, _decimFactor);
+            if (!(effRateHz > 0.0) || double.IsNaN(effRateHz) || double.IsInfinity(effRateHz))
+                return false;
+
             head = new PlanarStftHeadInfo
             {
                 IsValid = true,
                 FirstValidG = snap.FirstValidG,
                 PublishedG = snap.PublishedG,
-                SampleRateHz = rateHz,
+                SampleRateHz = effRateHz,
                 Generation = snap.Generation
             };
             return true;
@@ -172,6 +192,33 @@ namespace Enf.OcsFFT.Core.Acquisition
                         cursor = boundary.FirstValidG;
                     }
 
+                    AcquireMode mode = _acquireMode;
+                    int decim = _decimFactor;
+                    int avgCount = _avgCount;
+                    double segRateHz = boundary.SampleRateHz;
+                    long nextRateBreakG = long.MaxValue;
+                    if (boundary.TimeAxis != null && boundary.TimeAxis.IsSeeded)
+                    {
+                        long probe = cursor < effectiveEndG ? cursor : (effectiveEndG > 0L ? effectiveEndG - 1L : 0L);
+                        TimeAxisBreak seg;
+                        long nextBreak;
+                        if (boundary.TimeAxis.TryGetSegmentSpanAt(probe, out seg, out nextBreak)
+                            && seg.SecondsPerSample > 0.0)
+                        {
+                            segRateHz = 1.0 / seg.SecondsPerSample;
+                            nextRateBreakG = nextBreak;
+                        }
+                    }
+                    double effRateHz = PlanarConditioningTracker.EffectiveProcessedRateHz(segRateHz, mode, decim);
+                    if (!(effRateHz > 0.0) || double.IsNaN(effRateHz) || double.IsInfinity(effRateHz))
+                    {
+                        result = default(PlanarStftReadResult);
+                        return false;
+                    }
+                    long rawPerOut = PlanarConditioningTracker.RawSamplesPerOutputSample(mode, decim);
+                    bool needPair = mode == AcquireMode.PeakDetect || mode == AcquireMode.Envelope || mode == AcquireMode.HighRes;
+                    long alignStep = needPair ? 2L * Math.Max(1, decim) : Math.Max(1, decim);
+
                     if (cursor >= effectiveEndG)
                     {
                         if (skippedFromOldest > 0L)
@@ -182,32 +229,14 @@ namespace Enf.OcsFFT.Core.Acquisition
                             NextG = effectiveEndG,
                             SkippedFromOldest = skippedFromOldest,
                             GapMissing = 0L,
-                            SampleRateHz = boundary.SampleRateHz,
+                            SampleRateHz = effRateHz,
                             Generation = boundary.Generation
                         };
                         return true;
                     }
 
-                    double segRateHz = boundary.SampleRateHz;
-                    long nextRateBreakG = long.MaxValue;
-                    if (boundary.TimeAxis != null && boundary.TimeAxis.IsSeeded)
-                    {
-                        TimeAxisBreak seg;
-                        long nextBreak;
-                        if (boundary.TimeAxis.TryGetSegmentSpanAt(cursor, out seg, out nextBreak)
-                            && seg.SecondsPerSample > 0.0)
-                        {
-                            segRateHz = 1.0 / seg.SecondsPerSample;
-                            nextRateBreakG = nextBreak;
-                        }
-                    }
-                    if (!(segRateHz > 0.0) || double.IsNaN(segRateHz) || double.IsInfinity(segRateHz))
-                    {
-                        result = default(PlanarStftReadResult);
-                        return false;
-                    }
                     if (expectedSampleRateHz > 0.0
-                        && Math.Abs(segRateHz - expectedSampleRateHz) > expectedSampleRateHz * 1e-6)
+                        && Math.Abs(effRateHz - expectedSampleRateHz) > expectedSampleRateHz * 1e-6)
                     {
                         if (skippedFromOldest > 0L)
                             Interlocked.Add(ref _lagSamplesTotal[plane], skippedFromOldest);
@@ -217,7 +246,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                             NextG = cursor,
                             SkippedFromOldest = skippedFromOldest,
                             GapMissing = 0L,
-                            SampleRateHz = segRateHz,
+                            SampleRateHz = effRateHz,
                             Generation = boundary.Generation,
                             RateMismatch = true
                         };
@@ -231,7 +260,8 @@ namespace Enf.OcsFFT.Core.Acquisition
                         long holeEnd = gaps[gi].EndG;
                         if (holeEnd > effectiveEndG) holeEnd = effectiveEndG;
                         if (nextRateBreakG < holeEnd) holeEnd = nextRateBreakG;
-                        long missing = holeEnd > cursor ? (holeEnd - cursor) : 0L;
+                        long rawMissing = holeEnd > cursor ? (holeEnd - cursor) : 0L;
+                        long gapOut = rawPerOut > 1L ? (rawMissing + rawPerOut - 1L) / rawPerOut : rawMissing;
                         if (skippedFromOldest > 0L)
                             Interlocked.Add(ref _lagSamplesTotal[plane], skippedFromOldest);
                         result = new PlanarStftReadResult
@@ -239,8 +269,8 @@ namespace Enf.OcsFFT.Core.Acquisition
                             Copied = 0,
                             NextG = holeEnd,
                             SkippedFromOldest = skippedFromOldest,
-                            GapMissing = missing,
-                            SampleRateHz = segRateHz,
+                            GapMissing = gapOut,
+                            SampleRateHz = effRateHz,
                             Generation = boundary.Generation
                         };
                         return true;
@@ -258,13 +288,15 @@ namespace Enf.OcsFFT.Core.Acquisition
                         if (nextRateBreakG < holeEnd) holeEnd = nextRateBreakG;
                         if (holeEnd > endLimit)
                         {
-                            postGapMissing = holeEnd - endLimit;
+                            long rawMissing = holeEnd - endLimit;
+                            postGapMissing = rawPerOut > 1L ? (rawMissing + rawPerOut - 1L) / rawPerOut : rawMissing;
                             postGapNextG = holeEnd;
                         }
                     }
 
                     long avail = endLimit - cursor;
-                    if (avail <= 0L)
+                    bool fastPath = mode == AcquireMode.Sample && decim <= 1;
+                    if (avail <= 0L || (!fastPath && avail < alignStep && postGapMissing == 0L))
                     {
                         if (skippedFromOldest > 0L)
                             Interlocked.Add(ref _lagSamplesTotal[plane], skippedFromOldest);
@@ -274,17 +306,45 @@ namespace Enf.OcsFFT.Core.Acquisition
                             NextG = cursor,
                             SkippedFromOldest = skippedFromOldest,
                             GapMissing = 0L,
-                            SampleRateHz = segRateHz,
+                            SampleRateHz = effRateHz,
                             Generation = boundary.Generation
                         };
                         return true;
                     }
 
-                    int want = (int)Math.Min(avail, (long)dest.Length);
-                    long readEnd = cursor + want;
-                    bool hitGapAtEnd = (readEnd == endLimit) && postGapMissing > 0L;
+                    if (!fastPath && avail < alignStep && postGapMissing > 0L)
+                    {
+                        // Trailing partial group directly before a wire gap is discarded cleanly.
+                        if (skippedFromOldest > 0L)
+                            Interlocked.Add(ref _lagSamplesTotal[plane], skippedFromOldest);
+                        result = new PlanarStftReadResult
+                        {
+                            Copied = 0,
+                            NextG = postGapNextG,
+                            SkippedFromOldest = skippedFromOldest,
+                            GapMissing = postGapMissing,
+                            SampleRateHz = effRateHz,
+                            Generation = boundary.Generation
+                        };
+                        return true;
+                    }
 
-                    if (sc != null) sc.SetSampleRate(segRateHz);
+                    int want;
+                    if (fastPath)
+                    {
+                        want = (int)Math.Min(avail, (long)dest.Length);
+                    }
+                    else
+                    {
+                        long rawCap = Math.Min(avail, (long)dest.Length * rawPerOut);
+                        if (rawCap > 1048576L) rawCap = 1048576L;
+                        rawCap = (rawCap / alignStep) * alignStep;
+                        want = (int)rawCap;
+                    }
+                    long readEnd = cursor + want;
+                    bool hitGapAtEnd = (readEnd == endLimit || (!fastPath && endLimit - readEnd < alignStep)) && postGapMissing > 0L;
+
+                    if (sc != null) sc.SetSampleRate(effRateHz);
                     long frontRev = sc != null ? sc.BeginFrontEndObservation() : 0L;
                     if ((frontRev & 1L) != 0L)
                     {
@@ -301,8 +361,31 @@ namespace Enf.OcsFFT.Core.Acquisition
 
                     bool bwLimit = sc != null && sc.BwLimit;
                     bool ignoredWarmup;
-                    int valid = PlanarConditioningTracker.ReadConditionedWindow(
-                        store, plane, cursor, want, displayMap, bwLimit, segRateHz, dest, 0, out ignoredWarmup);
+                    int valid;
+                    int copiedOut;
+                    if (fastPath)
+                    {
+                        valid = PlanarConditioningTracker.ReadConditionedWindow(
+                            store, plane, cursor, want, displayMap, bwLimit, segRateHz, dest, 0, out ignoredWarmup);
+                        copiedOut = want;
+                    }
+                    else
+                    {
+                        if (_procRawScratch[plane] == null || _procRawScratch[plane].Length < want)
+                            _procRawScratch[plane] = new double[want];
+                        if (_procOutScratch[plane] == null || _procOutScratch[plane].Length < want)
+                            _procOutScratch[plane] = new double[want];
+                        double[] rawBuf = _procRawScratch[plane];
+                        double[] outBuf = _procOutScratch[plane];
+                        valid = PlanarConditioningTracker.ReadConditionedWindow(
+                            store, plane, cursor, want, displayMap, bwLimit, segRateHz, rawBuf, 0, out ignoredWarmup);
+                        int outLen;
+                        PlanarConditioningTracker.ProcessDecimatedAndAcquireMode(
+                            rawBuf, want, mode, decim, avgCount, outBuf, out outLen);
+                        copiedOut = outLen > dest.Length ? dest.Length : outLen;
+                        if (copiedOut > 0)
+                            Array.Copy(outBuf, 0, dest, 0, copiedOut);
+                    }
 
                     if (!store.IsSnapshotRangeStillRetained(boundary, cursor, readEnd - 1L))
                     {
@@ -326,13 +409,14 @@ namespace Enf.OcsFFT.Core.Acquisition
                     if (skippedFromOldest > 0L)
                         Interlocked.Add(ref _lagSamplesTotal[plane], skippedFromOldest);
 
+                    long skipOut = rawPerOut > 1L ? (skippedFromOldest + rawPerOut - 1L) / rawPerOut : skippedFromOldest;
                     result = new PlanarStftReadResult
                     {
-                        Copied = want,
+                        Copied = copiedOut,
                         NextG = hitGapAtEnd ? postGapNextG : readEnd,
-                        SkippedFromOldest = skippedFromOldest,
+                        SkippedFromOldest = skipOut,
                         GapMissing = hitGapAtEnd ? postGapMissing : 0L,
-                        SampleRateHz = segRateHz,
+                        SampleRateHz = effRateHz,
                         Generation = boundary.Generation,
                         RetryOrEvicted = false
                     };

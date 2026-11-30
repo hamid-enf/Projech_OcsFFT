@@ -40,6 +40,9 @@ namespace Enf.OcsFFT.App.Views
         private int _stopped;
         private int _warnedError;
         private int _warnedSlow;
+        private volatile AcquireMode _acquireMode = AcquireMode.Sample;
+        private volatile int _decimFactor = 1;
+        private volatile int _avgCount = 1;
 
         // Phase 1 bottleneck instrumentation
         private double _lastComputeMs;
@@ -59,6 +62,15 @@ namespace Enf.OcsFFT.App.Views
             _workerScratch = new PlanarMeasurementSnapshot[channelCount];
             _publishedCache = new PlanarMeasurementSnapshot[channelCount];
             _windowSeconds = windowSecondsProvider ?? (() => MinWindowSeconds);
+        }
+
+        public void SetProcessing(AcquireMode acquireMode, int decimFactor, int avgCount)
+        {
+            int d = decimFactor > 1 ? decimFactor : 1;
+            int a = avgCount > 1 ? avgCount : 1;
+            _acquireMode = acquireMode;
+            _decimFactor = d;
+            _avgCount = a;
         }
 
         public double LastComputeMs { get { return Volatile.Read(ref _lastComputeMs); } }
@@ -155,7 +167,8 @@ namespace Enf.OcsFFT.App.Views
                 if (plane < 0) { _workerScratch[ch] = default(PlanarMeasurementSnapshot); continue; }
                 try
                 {
-                    _workerScratch[ch] = _session.MeasurePlane(plane, windowSeconds, scope);
+                    _workerScratch[ch] = _session.MeasurePlane(
+                        plane, windowSeconds, scope, _acquireMode, _decimFactor, _avgCount);
                 }
                 catch (Exception ex)
                 {

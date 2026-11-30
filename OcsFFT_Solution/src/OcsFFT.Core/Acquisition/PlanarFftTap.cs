@@ -6,6 +6,7 @@
 // Double[][] compatibility bridge or allocating per-packet buffers.
 // =====================================================================
 using System;
+using System.Threading;
 using Enf.OcsFFT.Core.Signals;
 
 namespace Enf.OcsFFT.Core.Acquisition
@@ -37,6 +38,12 @@ namespace Enf.OcsFFT.Core.Acquisition
         private readonly int _channelCount;
         private readonly PlanarConditioningTracker[] _trackers;
         private readonly object[] _planeGates;
+        private readonly double[][] _procRawScratch;
+        private readonly double[][] _procOutScratch;
+        private volatile AcquireMode _acquireMode = AcquireMode.Sample;
+        private volatile int _decimFactor = 1;
+        private volatile int _avgCount = 1;
+        private long _procEpoch;
 
         public PlanarFftTap(PlanarLiveSession session, ScopeChannel[] scopeChannels, int channelCount)
         {
@@ -49,11 +56,24 @@ namespace Enf.OcsFFT.Core.Acquisition
             _channelCount = channelCount;
             _trackers = new PlanarConditioningTracker[session.PlaneCount];
             _planeGates = new object[session.PlaneCount];
+            _procRawScratch = new double[session.PlaneCount][];
+            _procOutScratch = new double[session.PlaneCount][];
             for (int p = 0; p < session.PlaneCount; p++)
             {
                 _trackers[p] = new PlanarConditioningTracker();
                 _planeGates[p] = new object();
             }
+        }
+
+        public void SetAcquisitionProcessing(AcquireMode acquireMode, int decimFactor, int avgCount)
+        {
+            int d = decimFactor > 1 ? decimFactor : 1;
+            int a = avgCount > 1 ? avgCount : 1;
+            if (_acquireMode == acquireMode && _decimFactor == d && _avgCount == a) return;
+            _acquireMode = acquireMode;
+            _decimFactor = d;
+            _avgCount = a;
+            Interlocked.Increment(ref _procEpoch);
         }
 
         public ChannelFrontEndState FrontEndOf(int scopeChannelIndex)
@@ -80,7 +100,7 @@ namespace Enf.OcsFFT.Core.Acquisition
             ScopeChannel sc = _scopeChannels[scopeChannelIndex];
             long frontRev = sc != null ? (sc.BeginFrontEndObservation() & ~1L) : 0L;
             publishedG = snap.PublishedG;
-            epochToken = ComputeEpochToken(snap.Generation, frontRev);
+            epochToken = ComputeEpochToken(snap.Generation, frontRev, Interlocked.Read(ref _procEpoch));
             return true;
         }
 
@@ -94,7 +114,7 @@ namespace Enf.OcsFFT.Core.Acquisition
             if (!snap.IsSeeded) return false;
             ScopeChannel sc = _scopeChannels[scopeChannelIndex];
             long frontRev = sc != null ? (sc.BeginFrontEndObservation() & ~1L) : 0L;
-            return ComputeEpochToken(snap.Generation, frontRev) == epochToken;
+            return ComputeEpochToken(snap.Generation, frontRev, Interlocked.Read(ref _procEpoch)) == epochToken;
         }
 
         public bool TrySnapshotLatest(int scopeChannelIndex, double[] dest, out PlanarFftSnapshotInfo info)
@@ -167,29 +187,40 @@ namespace Enf.OcsFFT.Core.Acquisition
                         }
                     }
 
+                    AcquireMode mode = _acquireMode;
+                    int decim = _decimFactor;
+                    int avgCount = _avgCount;
+                    long procEpochSnap = Interlocked.Read(ref _procEpoch);
+                    double effRateHz = PlanarConditioningTracker.EffectiveProcessedRateHz(segRateHz, mode, decim);
+                    if (!(effRateHz > 0.0))
+                    {
+                        info = default(PlanarFftSnapshotInfo);
+                        return false;
+                    }
+                    long rawPerOut = PlanarConditioningTracker.RawSamplesPerOutputSample(mode, decim);
+                    bool needPair = mode == AcquireMode.PeakDetect || mode == AcquireMode.Envelope || mode == AcquireMode.HighRes;
+                    long alignStep = needPair ? 2L * Math.Max(1, decim) : Math.Max(1, decim);
+
                     long available = endG - minStart;
-                    if (available <= 0L)
+                    if (available < rawPerOut || available < alignStep)
                     {
                         info = new PlanarFftSnapshotInfo
                         {
                             EndPublishedG = endG,
-                            SampleRateHz = segRateHz,
+                            SampleRateHz = effRateHz,
                             LastHoleMissingSamples = lastHoleMissing,
                             LastHoleSeq = lastHoleSeq
                         };
                         return false;
                     }
 
-                    if (sc != null) sc.SetSampleRate(segRateHz);
+                    if (sc != null) sc.SetSampleRate(effRateHz);
                     long frontRev = sc != null ? sc.BeginFrontEndObservation() : 0L;
                     if ((frontRev & 1L) != 0L)
                     {
                         info = new PlanarFftSnapshotInfo { RetryOrEvicted = true };
                         continue;
                     }
-
-                    int take = (int)Math.Min(available, (long)dest.Length);
-                    long startG = endG - take;
 
                     ChannelLinearMap displayMap = _trackers[plane].UpdateAndGetDisplayMap(store, plane, sc);
                     if (!displayMap.IsValid)
@@ -200,8 +231,53 @@ namespace Enf.OcsFFT.Core.Acquisition
 
                     bool bwLimit = sc != null && sc.BwLimit;
                     bool warmupSufficient;
-                    int valid = PlanarConditioningTracker.ReadConditionedWindow(
-                        store, plane, startG, take, displayMap, bwLimit, segRateHz, dest, 0, out warmupSufficient);
+                    int valid;
+                    int copiedOut;
+                    long startG;
+
+                    if (mode == AcquireMode.Sample && decim <= 1)
+                    {
+                        int take = (int)Math.Min(available, (long)dest.Length);
+                        startG = endG - take;
+                        valid = PlanarConditioningTracker.ReadConditionedWindow(
+                            store, plane, startG, take, displayMap, bwLimit, segRateHz, dest, 0, out warmupSufficient);
+                        copiedOut = take;
+                    }
+                    else
+                    {
+                        long maxRawCap = Math.Min(available, Math.Max((long)dest.Length, (long)dest.Length * rawPerOut));
+                        if (maxRawCap > 4194304L) maxRawCap = 4194304L;
+                        maxRawCap = (maxRawCap / alignStep) * alignStep;
+                        if (maxRawCap < alignStep)
+                        {
+                            info = new PlanarFftSnapshotInfo
+                            {
+                                EndPublishedG = endG,
+                                SampleRateHz = effRateHz,
+                                LastHoleMissingSamples = lastHoleMissing,
+                                LastHoleSeq = lastHoleSeq
+                            };
+                            return false;
+                        }
+                        int rawTake = (int)maxRawCap;
+                        startG = endG - rawTake;
+                        if (_procRawScratch[plane] == null || _procRawScratch[plane].Length < rawTake)
+                            _procRawScratch[plane] = new double[rawTake];
+                        if (_procOutScratch[plane] == null || _procOutScratch[plane].Length < rawTake)
+                            _procOutScratch[plane] = new double[rawTake];
+                        double[] rawBuf = _procRawScratch[plane];
+                        double[] outBuf = _procOutScratch[plane];
+
+                        int rawValid = PlanarConditioningTracker.ReadConditionedWindow(
+                            store, plane, startG, rawTake, displayMap, bwLimit, segRateHz, rawBuf, 0, out warmupSufficient);
+                        int outLen;
+                        valid = PlanarConditioningTracker.ProcessDecimatedAndAcquireMode(
+                            rawBuf, rawTake, mode, decim, avgCount, outBuf, out outLen);
+                        copiedOut = outLen > dest.Length ? dest.Length : outLen;
+                        if (copiedOut > 0)
+                            Array.Copy(outBuf, outLen - copiedOut, dest, 0, copiedOut);
+                        if (rawValid <= 0) valid = 0;
+                    }
 
                     if (!store.IsSnapshotRangeStillRetained(boundary, startG, endG - 1L))
                     {
@@ -216,12 +292,12 @@ namespace Enf.OcsFFT.Core.Acquisition
                         continue;
                     }
 
-                    if (valid <= 0)
+                    if (valid <= 0 || copiedOut <= 0)
                     {
                         info = new PlanarFftSnapshotInfo
                         {
                             EndPublishedG = endG,
-                            SampleRateHz = segRateHz,
+                            SampleRateHz = effRateHz,
                             LastHoleMissingSamples = lastHoleMissing,
                             LastHoleSeq = lastHoleSeq
                         };
@@ -230,10 +306,10 @@ namespace Enf.OcsFFT.Core.Acquisition
 
                     info = new PlanarFftSnapshotInfo
                     {
-                        Copied = take,
+                        Copied = copiedOut,
                         EndPublishedG = endG,
-                        EpochToken = ComputeEpochToken(boundary.Generation, frontRev),
-                        SampleRateHz = segRateHz,
+                        EpochToken = ComputeEpochToken(boundary.Generation, frontRev, procEpochSnap),
+                        SampleRateHz = effRateHz,
                         LastHoleMissingSamples = lastHoleMissing,
                         LastHoleSeq = lastHoleSeq,
                         ObservedFrontEnd = observed,
@@ -312,23 +388,58 @@ namespace Enf.OcsFFT.Core.Acquisition
                     }
                 }
 
+                AcquireMode mode = _acquireMode;
+                int decim = _decimFactor;
+                int avgCount = _avgCount;
+                double effRateHz = PlanarConditioningTracker.EffectiveProcessedRateHz(segRateHz, mode, decim);
+                if (!(effRateHz > 0.0))
+                {
+                    refusal = "Planar effective sample rate must be positive and finite.";
+                    return false;
+                }
+                long rawPerOut = PlanarConditioningTracker.RawSamplesPerOutputSample(mode, decim);
+                bool needPair = mode == AcquireMode.PeakDetect || mode == AcquireMode.Envelope || mode == AcquireMode.HighRes;
+                long alignStep = needPair ? 2L * Math.Max(1, decim) : Math.Max(1, decim);
+
                 long available = endG - minStart;
-                if (available <= 0L)
+                if (available < rawPerOut || available < alignStep)
                 {
                     refusal = "Planar MSO tail interrupted by a wire gap; wait for the next continuous frame.";
                     return false;
                 }
 
-                int take = (int)Math.Min(available, (long)maxSamples);
-                long startG = endG - take;
+                long startG;
+                int rawTake;
+                int expectedOutMax = maxSamples;
+                if (mode == AcquireMode.Sample && decim <= 1)
+                {
+                    rawTake = (int)Math.Min(available, (long)maxSamples);
+                    startG = endG - rawTake;
+                }
+                else
+                {
+                    long maxRawCap = Math.Min(available, Math.Max((long)maxSamples, (long)maxSamples * rawPerOut));
+                    if (maxRawCap > 4194304L) maxRawCap = 4194304L;
+                    maxRawCap = (maxRawCap / alignStep) * alignStep;
+                    if (maxRawCap < alignStep)
+                    {
+                        refusal = "Planar MSO tail waiting for an aligned processing group.";
+                        return false;
+                    }
+                    rawTake = (int)maxRawCap;
+                    startG = endG - rawTake;
+                }
+
                 bool retry = false;
                 int filledMask = 0;
+                int minCopiedOut = int.MaxValue;
 
                 for (int p = 0; p < planeCount; p++)
                 {
                     int scIdx = _session.GetScopeChannelForPlane(p);
                     if (scIdx < 0 || scIdx >= buffersByScopeChannel.Length
-                        || buffersByScopeChannel[scIdx] == null || buffersByScopeChannel[scIdx].Length < take)
+                        || buffersByScopeChannel[scIdx] == null
+                        || (mode == AcquireMode.Sample && decim <= 1 && buffersByScopeChannel[scIdx].Length < rawTake))
                     {
                         refusal = "Planar MSO channel buffer is undersized.";
                         return false;
@@ -336,7 +447,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                     ScopeChannel sc = _scopeChannels[scIdx];
                     lock (_planeGates[p])
                     {
-                        if (sc != null) sc.SetSampleRate(segRateHz);
+                        if (sc != null) sc.SetSampleRate(effRateHz);
                         long frontRev = sc != null ? sc.BeginFrontEndObservation() : 0L;
                         if ((frontRev & 1L) != 0L)
                         {
@@ -351,27 +462,56 @@ namespace Enf.OcsFFT.Core.Acquisition
                         }
                         bool bwLimit = sc != null && sc.BwLimit;
                         bool ignoredWarmup;
-                        int valid = PlanarConditioningTracker.ReadConditionedWindow(
-                            store, p, startG, take, displayMap, bwLimit, segRateHz,
-                            buffersByScopeChannel[scIdx], 0, out ignoredWarmup);
+                        int valid;
+                        int chCopied;
+                        if (mode == AcquireMode.Sample && decim <= 1)
+                        {
+                            valid = PlanarConditioningTracker.ReadConditionedWindow(
+                                store, p, startG, rawTake, displayMap, bwLimit, segRateHz,
+                                buffersByScopeChannel[scIdx], 0, out ignoredWarmup);
+                            chCopied = rawTake;
+                            if (valid != rawTake) retry = true;
+                        }
+                        else
+                        {
+                            if (_procRawScratch[p] == null || _procRawScratch[p].Length < rawTake)
+                                _procRawScratch[p] = new double[rawTake];
+                            if (_procOutScratch[p] == null || _procOutScratch[p].Length < rawTake)
+                                _procOutScratch[p] = new double[rawTake];
+                            double[] rawBuf = _procRawScratch[p];
+                            double[] outBuf = _procOutScratch[p];
+                            int rawValid = PlanarConditioningTracker.ReadConditionedWindow(
+                                store, p, startG, rawTake, displayMap, bwLimit, segRateHz,
+                                rawBuf, 0, out ignoredWarmup);
+                            int outLen;
+                            valid = PlanarConditioningTracker.ProcessDecimatedAndAcquireMode(
+                                rawBuf, rawTake, mode, decim, avgCount, outBuf, out outLen);
+                            int cap = Math.Min(expectedOutMax, buffersByScopeChannel[scIdx].Length);
+                            chCopied = outLen > cap ? cap : outLen;
+                            if (chCopied > 0)
+                                Array.Copy(outBuf, outLen - chCopied, buffersByScopeChannel[scIdx], 0, chCopied);
+                            if (rawValid <= 0 || valid <= 0 || chCopied <= 0) retry = true;
+                        }
                         ChannelFrontEndState ignoredFe;
-                        if (valid != take || (sc != null && !sc.TryCompleteFrontEndObservation(frontRev, out ignoredFe)))
+                        if (retry || (sc != null && !sc.TryCompleteFrontEndObservation(frontRev, out ignoredFe)))
                         {
                             retry = true;
                             break;
                         }
+                        if (chCopied < minCopiedOut) minCopiedOut = chCopied;
                     }
                     filledMask |= 1 << scIdx;
                 }
 
                 if (retry) continue;
+                if (minCopiedOut == int.MaxValue || minCopiedOut <= 0) continue;
                 if (!store.IsSnapshotRangeStillRetained(boundary, startG, endG - 1L))
                     continue;
 
-                copiedPerChannel = take;
+                copiedPerChannel = minCopiedOut;
                 channelMask = filledMask;
                 endPublishedG = endG;
-                sampleRateHz = segRateHz;
+                sampleRateHz = effRateHz;
                 refusal = null;
                 return true;
             }
@@ -379,9 +519,9 @@ namespace Enf.OcsFFT.Core.Acquisition
             return false;
         }
 
-        private static long ComputeEpochToken(long generation, long frontRev)
+        private static long ComputeEpochToken(long generation, long frontRev, long procEpoch)
         {
-            return unchecked((generation * 397L) ^ (frontRev & ~1L));
+            return unchecked((generation * 397L) ^ (frontRev & ~1L) ^ (procEpoch * 65599L));
         }
     }
 }

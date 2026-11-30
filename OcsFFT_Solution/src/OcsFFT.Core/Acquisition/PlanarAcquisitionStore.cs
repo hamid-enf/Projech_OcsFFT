@@ -54,6 +54,8 @@ namespace Enf.OcsFFT.Core.Acquisition
         private long _openL0BucketIndex = -1L;
 
         private long _firstValidG;
+        private long _initialFirstG = -1L;
+        private long _evictedThroughG;
         private long _publishedG;
         private long _totalAppendedSamplesPerChannel;
         private long _framesAppended;
@@ -249,6 +251,8 @@ namespace Enf.OcsFFT.Core.Acquisition
                 }
                 Volatile.Write(ref _estimatedIndexFrames, 0L);
                 Volatile.Write(ref _firstValidG, 0L);
+                _initialFirstG = -1L;
+                _evictedThroughG = 0L;
                 Volatile.Write(ref _publishedG, 0L);
                 Volatile.Write(ref _totalAppendedSamplesPerChannel, 0L);
                 Volatile.Write(ref _framesAppended, 0L);
@@ -386,7 +390,7 @@ namespace Enf.OcsFFT.Core.Acquisition
         internal bool AppendNormalizedByteFrame(PlanarFrameGroup group)
         {
             if (_format != SampleCodeFormat.Int16 || group == null || group.Format != SampleCodeFormat.Int8
-                || group.SampleCount < 1 || group.SampleCount > MaxSynchronizedDisplayPoints
+                || group.SampleCount < 1
                 || group.LinearMaps == null || group.LinearMaps.Length < _channelCount) return false;
             int n = group.SampleCount;
             for (int ch = 0; ch < _channelCount; ch++)
@@ -414,10 +418,6 @@ namespace Enf.OcsFFT.Core.Acquisition
             {
                 return false;
             }
-            if (!(group.SampleRateHz > 0.0) || double.IsNaN(group.SampleRateHz) || double.IsInfinity(group.SampleRateHz))
-            {
-                throw new ArgumentOutOfRangeException("group", "SampleRateHz must be positive and finite.");
-            }
             int n = group.SampleCount;
             long startG = group.FirstSampleIndex;
             if (startG < 0 || startG > long.MaxValue - n || (!normalizeByte && (group.Format != _format || !HasCompletePlanes(group, n))))
@@ -429,6 +429,11 @@ namespace Enf.OcsFFT.Core.Acquisition
             {
                 if (_writeFault != null)
                     throw new InvalidOperationException("The store is faulted; reset the store and clock before reuse.", _writeFault);
+                if (!(group.SampleRateHz > 0.0) || double.IsNaN(group.SampleRateHz) || double.IsInfinity(group.SampleRateHz))
+                {
+                    Interlocked.Increment(ref _rateTransitionsRejected);
+                    return false;
+                }
                 double dx = 1.0 / group.SampleRateHz;
                 if (!(dx > 0.0) || double.IsInfinity(dx) || double.IsNaN(dx))
                 {
@@ -464,6 +469,8 @@ namespace Enf.OcsFFT.Core.Acquisition
                             }
                         }
                         Volatile.Write(ref _firstValidG, startG);
+                        _initialFirstG = startG;
+                        _evictedThroughG = startG;
                         Volatile.Write(ref _publishedG, startG);
                         Volatile.Write(ref _sampleRateHz, group.SampleRateHz);
                         Volatile.Write(ref _seeded, true);
@@ -549,6 +556,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                     {
                         newFirstValid = earliestRetained;
                         Volatile.Write(ref _firstValidG, newFirstValid);
+                        if (newFirstValid > _evictedThroughG) _evictedThroughG = newFirstValid;
                         _gapLedger.PruneBefore(newFirstValid);
                     }
 
@@ -1250,17 +1258,19 @@ namespace Enf.OcsFFT.Core.Acquisition
             double[] bucketMin,
             double[] bucketMax,
             bool[] bucketHas,
-            bool[] bucketGap)
+            bool[] bucketGap,
+            bool useBucketMean = false)
         {
             lock (_writeGate)
                 return FoldDisplayBucketsLocked(channel, windowStartG, windowEndG, leftEdgeSeconds, windowSeconds,
-                    axisSnapshot, lineSkewSeconds, displayMap, bucketCount, bucketX, bucketMin, bucketMax, bucketHas, bucketGap);
+                    axisSnapshot, lineSkewSeconds, displayMap, bucketCount, bucketX, bucketMin, bucketMax, bucketHas, bucketGap, useBucketMean);
         }
 
         private int FoldDisplayBucketsLocked(
             int channel, long windowStartG, long windowEndG, double leftEdgeSeconds, double windowSeconds,
             SharedTimeAxisSnapshot axisSnapshot, double lineSkewSeconds, ChannelLinearMap displayMap,
-            int bucketCount, double[] bucketX, double[] bucketMin, double[] bucketMax, bool[] bucketHas, bool[] bucketGap)
+            int bucketCount, double[] bucketX, double[] bucketMin, double[] bucketMax, bool[] bucketHas, bool[] bucketGap,
+            bool useBucketMean = false)
         {
             if (bucketCount <= 0 || windowEndG < windowStartG || windowSeconds <= 0.0)
             {
@@ -1331,7 +1341,17 @@ namespace Enf.OcsFFT.Core.Acquisition
 
                 double yMin;
                 double yMax;
-                displayMap.MapExtrema(agg.MinRaw, agg.MaxRaw, out yMin, out yMax);
+                if (useBucketMean && agg.ValidCount > 0)
+                {
+                    double meanRaw = agg.SumRaw / agg.ValidCount;
+                    double yMean = displayMap.MapValue(meanRaw);
+                    yMin = yMean;
+                    yMax = yMean;
+                }
+                else
+                {
+                    displayMap.MapExtrema(agg.MinRaw, agg.MaxRaw, out yMin, out yMax);
+                }
                 if (double.IsNaN(yMin) || double.IsInfinity(yMin) || double.IsNaN(yMax) || double.IsInfinity(yMax))
                 {
                     continue;
@@ -1555,6 +1575,17 @@ namespace Enf.OcsFFT.Core.Acquisition
             int bucketCount, double[][] x, double[][] min, double[][] max,
             bool[][] has, bool[][] gap, int[] filled)
         {
+            return TryFoldSynchronizedDisplayBuckets(snapshot, windowStartG, windowEndG,
+                leftEdgeSeconds, windowSeconds, maps, lineSkews,
+                bucketCount, x, min, max, has, gap, filled, false);
+        }
+
+        public bool TryFoldSynchronizedDisplayBuckets(
+            PlanarStoreSnapshot snapshot, long windowStartG, long windowEndG,
+            double leftEdgeSeconds, double windowSeconds, ChannelLinearMap[] maps, double[] lineSkews,
+            int bucketCount, double[][] x, double[][] min, double[][] max,
+            bool[][] has, bool[][] gap, int[] filled, bool useBucketMean)
+        {
             if (bucketCount <= 0 || windowEndG < windowStartG || !(windowSeconds > 0.0)
                 || double.IsInfinity(windowSeconds) || double.IsNaN(leftEdgeSeconds) || double.IsInfinity(leftEdgeSeconds))
                 throw new ArgumentOutOfRangeException("bucketCount", "A finite positive window and valid range are required.");
@@ -1586,7 +1617,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                 for (int ch = 0; ch < _channelCount; ch++)
                     filled[ch] = FoldDisplayBucketsLocked(ch, windowStartG, windowEndG, leftEdgeSeconds, windowSeconds,
                         snapshot.TimeAxis, lineSkews == null ? 0.0 : lineSkews[ch], maps[ch],
-                        bucketCount, x[ch], min[ch], max[ch], has[ch], gap[ch]);
+                        bucketCount, x[ch], min[ch], max[ch], has[ch], gap[ch], useBucketMean);
                 return true;
             }
         }
@@ -1760,6 +1791,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                 if (retiredThrough > _firstValidG)
                 {
                     Volatile.Write(ref _firstValidG, retiredThrough);
+                    if (retiredThrough > _evictedThroughG) _evictedThroughG = retiredThrough;
                     _gapLedger.PruneBefore(retiredThrough);
                 }
             }
@@ -2049,6 +2081,11 @@ namespace Enf.OcsFFT.Core.Acquisition
 
                 if (cursorG < 0L)
                 {
+                    if (_initialFirstG >= 0L && _evictedThroughG > _initialFirstG && retainedFirst > _initialFirstG)
+                    {
+                        overflowed = true;
+                        gapSamplesSkipped += retainedFirst - _initialFirstG;
+                    }
                     cursorG = retainedFirst;
                 }
                 else if (cursorG < retainedFirst)
@@ -2153,6 +2190,11 @@ namespace Enf.OcsFFT.Core.Acquisition
 
                 if (cursorG < 0L)
                 {
+                    if (_initialFirstG >= 0L && _evictedThroughG > _initialFirstG && retainedFirst > _initialFirstG)
+                    {
+                        overflowed = true;
+                        gapSamplesSkipped += retainedFirst - _initialFirstG;
+                    }
                     cursorG = retainedFirst;
                 }
                 else if (cursorG < retainedFirst)

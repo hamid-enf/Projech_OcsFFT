@@ -24299,8 +24299,7 @@ def check_phase1_3_native_perf_and_planar_unification():
     # Phase 3: unified PlanarLiveSession / PlanarChannelStreamSource + no legacy flags/rings
     for tok in ("public sealed class PlanarChannelStreamSource",
                 "public bool WireIndexApproximatelyVerified",
-                "public int GenerateIntoSegments(",
-                "public static long SyncAllToTail("):
+                "public int GenerateIntoSegments("):
         if tok not in psrc:
             problems.append("Phase 3 PlanarChannelStreamSource missing %r" % tok)
     for tok in ("public void AttachLosslessRecorders(",

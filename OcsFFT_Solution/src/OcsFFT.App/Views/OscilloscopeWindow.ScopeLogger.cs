@@ -7,7 +7,9 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
 using Enf.OcsFFT.Core;              // R746f: Log lives here; a using is per-FILE, not per-partial-class
+using Enf.OcsFFT.Core.Acquisition;
 using Enf.OcsFFT.Core.Capture;
+using Enf.OcsFFT.Core.Signals;
 using Enf.OcsFFT.App.Services;
 
 namespace Enf.OcsFFT.App.Views
@@ -21,6 +23,12 @@ namespace Enf.OcsFFT.App.Views
         private readonly CheckBox[,] _logFftMetricChecks = new CheckBox[2, ScopeSessionSelection.FftMetricCount];
         private readonly bool[][] _logFftMetrics = { new bool[ScopeSessionSelection.FftMetricCount], new bool[ScopeSessionSelection.FftMetricCount] };
         private readonly bool[] _logWave = new bool[2], _logInput = new bool[2], _logFft = new bool[2];
+        private readonly long[] _planarLogCursorG = new long[2] { -1L, -1L };
+        private double[] _planarLogRawScratch;
+        private double[] _planarLogFeScratch;
+        private double[] _planarLogOutScratch;
+        private double[] _planarLogExactWave;
+        private double[] _planarLogExactFe;
         private volatile ScopeSessionWriter _scopeLog;
         private bool _scopeLogTimerActive;
         private bool _logFinalizing;
@@ -128,11 +136,144 @@ namespace Enf.OcsFFT.App.Views
                 StartRolling();
                 if (!_running) { StopScopeLogger(); LogStatus.Text = "Acquisition did not start; session closed."; return; }
             }
+            else if (_runPlanarLive && _runPlanarShadow != null)
+            {
+                var snap = _runPlanarShadow.Store.CaptureSnapshot();
+                ResetDirectPlanarScopeLogger(snap.IsSeeded ? snap.PublishedG : -1L);
+            }
             LogToggle.Content = "Stop recording";
             LogPath.IsEnabled = false;
             SetLogSelectionEnabled(false);
             _scopeLogTimerActive = true;
             LogStatus.Text = "Recording full-precision values · bounded 64 MiB queue. Watch backlog / loss below.";
+        }
+        internal bool AnyScopeLogWaveOrInputActive()
+        {
+            if (_scopeLog == null) return false;
+            for (int ch = 0; ch < _logWave.Length && ch < _logInput.Length; ch++)
+                if (_logWave[ch] || _logInput[ch]) return true;
+            return false;
+        }
+        internal void ResetDirectPlanarScopeLogger(long initialCursorG)
+        {
+            for (int i = 0; i < _planarLogCursorG.Length; i++)
+                _planarLogCursorG[i] = initialCursorG;
+        }
+        internal void ServiceDirectPlanarScopeLogger(
+            PlanarLiveSession session, ScopeChannel[] chanCfg,
+            AcquireMode acqMode, int decimFactor, int avgCount)
+        {
+            var log = _scopeLog;
+            if (log == null || session == null || chanCfg == null || !AnyScopeLogWaveOrInputActive()) return;
+            int d = decimFactor > 1 ? decimFactor : 1;
+            long rawPerOut = PlanarConditioningTracker.RawSamplesPerOutputSample(acqMode, d);
+            long stepAlign = Math.Max(1L, rawPerOut);
+            long outGridDivisor = acqMode == AcquireMode.HighRes ? (long)d * 2L : (long)d;
+            const int targetChunk = 65536;
+            int maxAlignedChunk = targetChunk - (targetChunk % (int)stepAlign);
+            if (maxAlignedChunk < (int)stepAlign) maxAlignedChunk = (int)stepAlign;
+            int scratchCap = maxAlignedChunk + (int)stepAlign + 16;
+            if (_planarLogRawScratch == null || _planarLogRawScratch.Length < scratchCap)
+                _planarLogRawScratch = new double[scratchCap];
+            if (_planarLogFeScratch == null || _planarLogFeScratch.Length < scratchCap)
+                _planarLogFeScratch = new double[scratchCap];
+            if (_planarLogOutScratch == null || _planarLogOutScratch.Length < scratchCap)
+                _planarLogOutScratch = new double[scratchCap];
+
+            for (int ch = 0; ch < 2; ch++)
+            {
+                if (!_logWave[ch] && !_logInput[ch]) continue;
+                int plane = session.GetPlaneForScopeChannel(ch);
+                if (plane < 0 || ch >= chanCfg.Length || chanCfg[ch] == null) continue;
+                ChannelLinearMap condMap = session.UpdateConditioningMap(plane, chanCfg[ch]);
+                for (int chunkIdx = 0; chunkIdx < 4; chunkIdx++)
+                {
+                    long wireStart, gapRawSkipped, publishedGOut, bufferedRemaining;
+                    int gapEventsSkipped;
+                    bool overflowed, holeCapped, estimated;
+                    double rawRateHz;
+                    int got = session.Store.TryCopyNextContiguousCalibratedSegment(
+                        plane, ref _planarLogCursorG[ch], _planarLogRawScratch, maxAlignedChunk,
+                        out wireStart, out gapRawSkipped, out gapEventsSkipped, out overflowed,
+                        out holeCapped, out rawRateHz, out estimated, out publishedGOut, out bufferedRemaining);
+                    if (!(rawRateHz > 0.0)) break;
+
+                    double effRate = PlanarConditioningTracker.EffectiveProcessedRateHz(rawRateHz, acqMode, d);
+                    long recGap = (gapRawSkipped > 0 || overflowed) && effRate > 0.0
+                        ? Math.Max(1L, (long)Math.Round(gapRawSkipped * effRate / rawRateHz))
+                        : 0L;
+
+                    int usable = got > 0 ? (got / (int)stepAlign) * (int)stepAlign : 0;
+                    if (!holeCapped && got > usable)
+                        _planarLogCursorG[ch] = wireStart + usable;
+
+                    if (usable <= 0 || !condMap.IsValid)
+                    {
+                        if (recGap > 0 && _logWave[ch] && effRate > 0.0)
+                            log.NoteGap(ch, recGap, wireStart / outGridDivisor, effRate, ChannelUnit(ch), DateTime.UtcNow.Ticks);
+                        if (got == 0 || bufferedRemaining < stepAlign) break;
+                        continue;
+                    }
+
+                    int feLen = PlanarConditioningTracker.ReadConditionedWindow(
+                        session.Store, plane, wireStart, usable, condMap,
+                        chanCfg[ch].BwLimit, rawRateHz, _planarLogRawScratch, 0);
+                    if (feLen <= 0)
+                    {
+                        if (recGap > 0 && _logWave[ch] && effRate > 0.0)
+                            log.NoteGap(ch, recGap, wireStart / outGridDivisor, effRate, ChannelUnit(ch), DateTime.UtcNow.Ticks);
+                        break;
+                    }
+
+                    if (_logInput[ch])
+                    {
+                        if (d == 1)
+                        {
+                            if (_planarLogExactFe == null || _planarLogExactFe.Length != feLen)
+                                _planarLogExactFe = new double[feLen];
+                            Array.Copy(_planarLogRawScratch, 0, _planarLogExactFe, 0, feLen);
+                            LogScopeInput(ch, _planarLogExactFe, rawRateHz);
+                        }
+                        else
+                        {
+                            int feOutLen;
+                            PlanarConditioningTracker.ProcessDecimatedAndAcquireMode(
+                                _planarLogRawScratch, feLen, AcquireMode.Sample, d, 1,
+                                _planarLogFeScratch, out feOutLen);
+                            if (feOutLen > 0)
+                            {
+                                if (_planarLogExactFe == null || _planarLogExactFe.Length != feOutLen)
+                                    _planarLogExactFe = new double[feOutLen];
+                                Array.Copy(_planarLogFeScratch, 0, _planarLogExactFe, 0, feOutLen);
+                                LogScopeInput(ch, _planarLogExactFe, rawRateHz / d);
+                            }
+                        }
+                    }
+
+                    if (_logWave[ch])
+                    {
+                        int outLen;
+                        PlanarConditioningTracker.ProcessDecimatedAndAcquireMode(
+                            _planarLogRawScratch, feLen, acqMode, d, avgCount,
+                            _planarLogOutScratch, out outLen);
+                        if (outLen > 0)
+                        {
+                            if (_planarLogExactWave == null || _planarLogExactWave.Length != outLen)
+                                _planarLogExactWave = new double[outLen];
+                            Array.Copy(_planarLogOutScratch, 0, _planarLogExactWave, 0, outLen);
+                            string prov = "planar_" + acqMode.ToString() + "_D" + d.ToString(CultureInfo.InvariantCulture)
+                                + "_N" + avgCount.ToString(CultureInfo.InvariantCulture);
+                            LogAcquiredStream(ch, _planarLogExactWave, wireStart / outGridDivisor, effRate, recGap, prov);
+                        }
+                        else if (recGap > 0 && effRate > 0.0)
+                        {
+                            log.NoteGap(ch, recGap, wireStart / outGridDivisor, effRate, ChannelUnit(ch), DateTime.UtcNow.Ticks);
+                        }
+                    }
+
+                    if (bufferedRemaining < stepAlign) break;
+                }
+            }
         }
         private bool HasLogMetrics(int ch)
         {

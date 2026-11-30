@@ -71,7 +71,7 @@ internal static class Program
         Drain(stages, buffer, next, checkedSamples, ref mismatches, ref jumps, byteCodes);
         long appended = session.Store.TotalAppendedSamplesPerChannel;
         bool ok = pumpStopped && device.LastFault == null && session.FaultCount == 0 && session.RejectedFrames == 0
-            && session.CompatibilityRejectedFrames == 0 && session.Store.Gaps.TotalMissingSamples == 0
+            && session.Store.Gaps.TotalMissingSamples == 0
             && mismatches == 0 && jumps == 0 && publishedAtObservation >= rate * elapsed * 0.99
             && peakDebt < rate * 0.1 && finalDebt < rate * 0.1;
         for (int ch = 0; ch < channels; ch++)
@@ -82,10 +82,10 @@ internal static class Program
             System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription, byteCodes ? "Int8" : "Int16", elapsed, rate / 1e6, publishedAtObservation / elapsed / 1e6);
         Console.WriteLine("appended/ch {0}, drained {1}/{2}, ingress sink {3}/{4}, mismatches {5}, wire jumps {6}",
             appended, checkedSamples[0], checkedSamples[1], sinkCount[0], sinkCount[1], mismatches, jumps);
-        Console.WriteLine("tap drops {0}/{1}, stage drops {2}/{3}, live-window drops {4}/{5}, rejections {6}, bridge rejections {7}, faults {8}",
+        Console.WriteLine("tap drops {0}/{1}, stage drops {2}/{3}, live-window drops {4}/{5}, rejections {6}, faults {7}",
             taps[0].OverflowDroppedSamples, taps[1].OverflowDroppedSamples, stages[0].OverflowDroppedSamples,
             stages[1].OverflowDroppedSamples, stages[0].LiveWindowDropped, stages[1].LiveWindowDropped,
-            session.RejectedFrames, session.CompatibilityRejectedFrames, session.FaultCount);
+            session.RejectedFrames, session.FaultCount);
         Console.WriteLine("peak/final paced debt {0:F0}/{1:F0}; GC gen0/1/2 {2}/{3}/{4}", peakDebt, finalDebt,
             GC.CollectionCount(0) - gc0, GC.CollectionCount(1) - gc1, GC.CollectionCount(2) - gc2);
         Console.WriteLine("{0}: synthetic compatibility-pipeline probe only; no UI, ENF transport, disk or hardware.", ok ? "PASS" : "NOT SUSTAINED OR NOT VERIFIED");

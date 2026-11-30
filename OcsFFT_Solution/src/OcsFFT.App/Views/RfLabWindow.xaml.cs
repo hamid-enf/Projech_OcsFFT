@@ -948,24 +948,56 @@ namespace Enf.OcsFFT.App.Views
             }
             var bI = new double[4096];
             var bQ = new double[4096];
-            long endI, endQ, verI, verQ;
-            object windowI, windowQ;
-            int nI = ScopeTapHub.Channels[0].SnapshotLatestForMeasurement(
-                bI, hdr, out endI, out windowI, out verI);
-            int nQ = ScopeTapHub.Channels[1].SnapshotLatestForMeasurement(
-                bQ, hdr, out endQ, out windowQ, out verQ);
-            int n = Math.Min(nI, nQ);
-            // Equal feed positions and window keys are software evidence,
-            // not proof that independent ADC channels share a physical time
-            // origin. Refuse the constellation rather than invent I/Q pairs
-            // across unequal tails, changed runs or interleaving feeds.
-            if (n < 64 || endI != endQ || !Equals(windowI, windowQ)
-                || !ReferenceEquals(hdr, ScopeTapHub.Current)
-                || !ScopeTapHub.Channels[0].IsMsoSnapshotCurrent(verI)
-                || !ScopeTapHub.Channels[1].IsMsoSnapshotCurrent(verQ))
+            int nI = 0, nQ = 0, n = 0;
+            double tapFs = hdr.SampleRateHz;
+            if (ScopeTapHub.IsPlanarFftActiveFor(hdr))
             {
-                RfHintText.Text = "No coherent CH1/CH2 software snapshot yet (run/feed/window differs or <64 samples); retry after the next paired feed.";
-                return;
+                double[][] planarSlots;
+                double planarFs;
+                long planarEnd;
+                string planarRefusal;
+                if (!ScopeTapHub.TrySnapshotPlanarMso(hdr, 4096, out planarSlots, out planarFs, out planarEnd, out planarRefusal)
+                    || planarSlots == null || planarSlots.Length < 2
+                    || planarSlots[0] == null || planarSlots[1] == null
+                    || !ReferenceEquals(hdr, ScopeTapHub.Current))
+                {
+                    RfHintText.Text = string.IsNullOrEmpty(planarRefusal)
+                        ? "No coherent CH1/CH2 planar snapshot yet; retry after the next feed."
+                        : planarRefusal;
+                    return;
+                }
+                int len = Math.Min(bI.Length, Math.Min(planarSlots[0].Length, planarSlots[1].Length));
+                Array.Copy(planarSlots[0], planarSlots[0].Length - len, bI, 0, len);
+                Array.Copy(planarSlots[1], planarSlots[1].Length - len, bQ, 0, len);
+                nI = nQ = n = len;
+                if (planarFs > 0.0) tapFs = planarFs;
+                if (n < 64)
+                {
+                    RfHintText.Text = "No coherent CH1/CH2 snapshot yet (<64 samples); retry after the next paired feed.";
+                    return;
+                }
+            }
+            else
+            {
+                long endI, endQ, verI, verQ;
+                object windowI, windowQ;
+                nI = ScopeTapHub.Channels[0].SnapshotLatestForMeasurement(
+                    bI, hdr, out endI, out windowI, out verI);
+                nQ = ScopeTapHub.Channels[1].SnapshotLatestForMeasurement(
+                    bQ, hdr, out endQ, out windowQ, out verQ);
+                n = Math.Min(nI, nQ);
+                // Equal feed positions and window keys are software evidence,
+                // not proof that independent ADC channels share a physical time
+                // origin. Refuse the constellation rather than invent I/Q pairs
+                // across unequal tails, changed runs or interleaving feeds.
+                if (n < 64 || endI != endQ || !Equals(windowI, windowQ)
+                    || !ReferenceEquals(hdr, ScopeTapHub.Current)
+                    || !ScopeTapHub.Channels[0].IsMsoSnapshotCurrent(verI)
+                    || !ScopeTapHub.Channels[1].IsMsoSnapshotCurrent(verQ))
+                {
+                    RfHintText.Text = "No coherent CH1/CH2 software snapshot yet (run/feed/window differs or <64 samples); retry after the next paired feed.";
+                    return;
+                }
             }
             var rxI = new double[n];
             var rxQ = new double[n];
@@ -989,7 +1021,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 ModLabel = "Scope CH1/CH2 (raw normalized I/Q)",
                 SourceKind = "live-raw-adc",
-                SampleRateHz = hdr.SampleRateHz,
+                SampleRateHz = tapFs,
                 SymbolMetricsValid = false,
                 RxI = rxI, RxQ = rxQ,
                 BasebandWaveI = rxI, BasebandWaveQ = rxQ,

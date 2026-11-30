@@ -342,5 +342,322 @@ namespace Enf.OcsFFT.Core.Acquisition
             }
             _lastProcessedG = published;
         }
+
+        public static double EffectiveProcessedRateHz(double rawRateHz, AcquireMode mode, int decimFactor)
+        {
+            if (!(rawRateHz > 0.0) || double.IsNaN(rawRateHz) || double.IsInfinity(rawRateHz))
+                return 0.0;
+            int d = decimFactor > 1 ? decimFactor : 1;
+            double rate = rawRateHz / d;
+            if (mode == AcquireMode.HighRes)
+                rate *= 0.5;
+            return rate;
+        }
+
+        public static long RawSamplesPerOutputSample(AcquireMode mode, int decimFactor)
+        {
+            return (long)DecimationGeometry.GroupSpan(decimFactor, mode == AcquireMode.HighRes);
+        }
+
+        [ThreadStatic]
+        private static double[] _procScratchA;
+        [ThreadStatic]
+        private static double[] _procScratchTimes;
+        [ThreadStatic]
+        private static long[] _envMinIdx;
+        [ThreadStatic]
+        private static double[] _envMinVal;
+        [ThreadStatic]
+        private static long[] _envMaxIdx;
+        [ThreadStatic]
+        private static double[] _envMaxVal;
+
+        /// <summary>
+        /// Apply host decimation (<paramref name="decimFactor"/> &gt; 1) followed by
+        /// <paramref name="mode"/> conditioning over a contiguous window [0, srcCount).
+        /// Supports Sample, PeakDetect, HighRes, Average, and Envelope without heap allocations
+        /// in steady state. Gaps (NaN/Infinity) are preserved honestly without bridging.
+        /// </summary>
+        public static int ProcessDecimatedAndAcquireMode(
+            double[] src,
+            int srcCount,
+            AcquireMode mode,
+            int decimFactor,
+            int avgCount,
+            double[] dst,
+            out int outCount,
+            double[] optionalSrcTimes = null,
+            double[] optionalDstTimes = null)
+        {
+            outCount = 0;
+            if (src == null || dst == null || srcCount <= 0) return 0;
+            if (srcCount > src.Length) srcCount = src.Length;
+
+            int d = decimFactor > 1 ? decimFactor : 1;
+            int decLen;
+            double[] stage;
+            double[] stageTimes = null;
+
+            if (d > 1)
+            {
+                decLen = srcCount / d;
+                if (decLen <= 0) return 0;
+                if (_procScratchA == null || _procScratchA.Length < decLen)
+                    _procScratchA = new double[decLen + (decLen >> 2) + 16];
+                stage = _procScratchA;
+                bool wantTimes = optionalSrcTimes != null && optionalDstTimes != null
+                    && optionalSrcTimes.Length >= srcCount && optionalDstTimes.Length >= decLen;
+                if (wantTimes)
+                {
+                    if (_procScratchTimes == null || _procScratchTimes.Length < decLen)
+                        _procScratchTimes = new double[decLen + (decLen >> 2) + 16];
+                    stageTimes = _procScratchTimes;
+                }
+                for (int k = 0; k < decLen; k++)
+                {
+                    int baseIdx = k * d;
+                    double sum = 0.0;
+                    bool bad = false;
+                    for (int j = 0; j < d; j++)
+                    {
+                        double v = src[baseIdx + j];
+                        if (double.IsNaN(v) || double.IsInfinity(v)) { bad = true; break; }
+                        sum += v;
+                    }
+                    stage[k] = bad ? double.NaN : (sum / d);
+                    if (wantTimes)
+                    {
+                        double t0 = optionalSrcTimes[baseIdx];
+                        double tLast = optionalSrcTimes[baseIdx + d - 1];
+                        stageTimes[k] = t0 + 0.5 * (tLast - t0);
+                    }
+                }
+            }
+            else
+            {
+                decLen = srcCount;
+                if (object.ReferenceEquals(src, dst))
+                {
+                    if (_procScratchA == null || _procScratchA.Length < decLen)
+                        _procScratchA = new double[decLen + (decLen >> 2) + 16];
+                    Array.Copy(src, 0, _procScratchA, 0, decLen);
+                    stage = _procScratchA;
+                }
+                else
+                {
+                    stage = src;
+                }
+                if (optionalSrcTimes != null && optionalDstTimes != null
+                    && optionalSrcTimes.Length >= decLen && optionalDstTimes.Length >= decLen)
+                {
+                    if (object.ReferenceEquals(optionalSrcTimes, optionalDstTimes))
+                    {
+                        if (_procScratchTimes == null || _procScratchTimes.Length < decLen)
+                            _procScratchTimes = new double[decLen + (decLen >> 2) + 16];
+                        Array.Copy(optionalSrcTimes, 0, _procScratchTimes, 0, decLen);
+                        stageTimes = _procScratchTimes;
+                    }
+                    else
+                    {
+                        stageTimes = optionalSrcTimes;
+                    }
+                }
+            }
+
+            bool emitTimes = stageTimes != null && optionalDstTimes != null;
+            int valid = 0;
+
+            switch (mode)
+            {
+                case AcquireMode.PeakDetect:
+                {
+                    int pairs = decLen / 2;
+                    int outLen = 2 * pairs;
+                    if (outLen > dst.Length)
+                    {
+                        pairs = dst.Length / 2;
+                        outLen = 2 * pairs;
+                    }
+                    for (int p = 0; p < pairs; p++)
+                    {
+                        double a = stage[2 * p];
+                        double b = stage[2 * p + 1];
+                        if (double.IsNaN(a) || double.IsInfinity(a) || double.IsNaN(b) || double.IsInfinity(b))
+                        {
+                            dst[2 * p] = double.NaN;
+                            dst[2 * p + 1] = double.NaN;
+                        }
+                        else if (a <= b)
+                        {
+                            dst[2 * p] = a;
+                            dst[2 * p + 1] = b;
+                            valid += 2;
+                        }
+                        else
+                        {
+                            dst[2 * p] = b;
+                            dst[2 * p + 1] = a;
+                            valid += 2;
+                        }
+                        if (emitTimes)
+                        {
+                            optionalDstTimes[2 * p] = stageTimes[2 * p];
+                            optionalDstTimes[2 * p + 1] = stageTimes[2 * p + 1];
+                        }
+                    }
+                    outCount = outLen;
+                    return valid;
+                }
+                case AcquireMode.HighRes:
+                {
+                    int pairs = decLen / 2;
+                    if (pairs > dst.Length) pairs = dst.Length;
+                    for (int p = 0; p < pairs; p++)
+                    {
+                        double a = stage[2 * p];
+                        double b = stage[2 * p + 1];
+                        if (double.IsNaN(a) || double.IsInfinity(a) || double.IsNaN(b) || double.IsInfinity(b))
+                        {
+                            dst[p] = double.NaN;
+                        }
+                        else
+                        {
+                            double mean = (Math.Abs(a) <= double.MaxValue * 0.5 && Math.Abs(b) <= double.MaxValue * 0.5)
+                                ? (a + b) * 0.5 : (a * 0.5 + b * 0.5);
+                            dst[p] = mean;
+                            if (!double.IsNaN(mean) && !double.IsInfinity(mean)) valid++;
+                        }
+                        if (emitTimes)
+                        {
+                            double t0 = stageTimes[2 * p];
+                            double t1 = stageTimes[2 * p + 1];
+                            optionalDstTimes[p] = t0 + 0.5 * (t1 - t0);
+                        }
+                    }
+                    outCount = pairs;
+                    return valid;
+                }
+                case AcquireMode.Average:
+                {
+                    int nAvg = avgCount < 2 ? 2 : (avgCount > 512 ? 512 : avgCount);
+                    double alpha = 2.0 / (nAvg + 1);
+                    int outLen = decLen > dst.Length ? dst.Length : decLen;
+                    double y = 0.0;
+                    bool has = false;
+                    for (int i = 0; i < outLen; i++)
+                    {
+                        double x = stage[i];
+                        if (double.IsNaN(x) || double.IsInfinity(x))
+                        {
+                            dst[i] = double.NaN;
+                            y = 0.0;
+                            has = false;
+                        }
+                        else
+                        {
+                            if (!has || double.IsNaN(y) || double.IsInfinity(y))
+                            {
+                                y = x;
+                                has = true;
+                            }
+                            else
+                            {
+                                double delta = x - y;
+                                y = double.IsInfinity(delta) ? (1.0 - alpha) * y + alpha * x : y + alpha * delta;
+                            }
+                            dst[i] = y;
+                            if (!double.IsNaN(y) && !double.IsInfinity(y)) valid++;
+                        }
+                        if (emitTimes) optionalDstTimes[i] = stageTimes[i];
+                    }
+                    outCount = outLen;
+                    return valid;
+                }
+                case AcquireMode.Envelope:
+                {
+                    int nEnv = avgCount < 2 ? 2 : (avgCount > 512 ? 512 : avgCount);
+                    int cap = nEnv + 2;
+                    if (_envMinIdx == null || _envMinIdx.Length < cap)
+                    {
+                        _envMinIdx = new long[cap];
+                        _envMinVal = new double[cap];
+                        _envMaxIdx = new long[cap];
+                        _envMaxVal = new double[cap];
+                    }
+                    int minHead = 0, minCount = 0;
+                    int maxHead = 0, maxCount = 0;
+                    long pushed = 0L;
+                    int pairs = decLen / 2;
+                    int outLen = 2 * pairs;
+                    if (outLen > dst.Length)
+                    {
+                        pairs = dst.Length / 2;
+                        outLen = 2 * pairs;
+                    }
+                    for (int k = 0; k < pairs; k++)
+                    {
+                        double a = stage[2 * k];
+                        double b = stage[2 * k + 1];
+                        if (double.IsNaN(a) || double.IsInfinity(a) || double.IsNaN(b) || double.IsInfinity(b))
+                        {
+                            dst[2 * k] = double.NaN;
+                            dst[2 * k + 1] = double.NaN;
+                            minHead = minCount = maxHead = maxCount = 0;
+                            pushed = 0L;
+                        }
+                        else
+                        {
+                            for (int s = 0; s < 2; s++)
+                            {
+                                double v = s == 0 ? a : b;
+                                long idx = pushed++;
+                                while (minCount > 0 && _envMinVal[(minHead + minCount - 1) % cap] >= v) minCount--;
+                                _envMinIdx[(minHead + minCount) % cap] = idx;
+                                _envMinVal[(minHead + minCount) % cap] = v;
+                                minCount++;
+                                while (maxCount > 0 && _envMaxVal[(maxHead + maxCount - 1) % cap] <= v) maxCount--;
+                                _envMaxIdx[(maxHead + maxCount) % cap] = idx;
+                                _envMaxVal[(maxHead + maxCount) % cap] = v;
+                                maxCount++;
+                            }
+                            long expire = pushed - nEnv;
+                            while (minCount > 0 && _envMinIdx[minHead] < expire)
+                            {
+                                minHead = (minHead + 1) % cap;
+                                minCount--;
+                            }
+                            while (maxCount > 0 && _envMaxIdx[maxHead] < expire)
+                            {
+                                maxHead = (maxHead + 1) % cap;
+                                maxCount--;
+                            }
+                            dst[2 * k] = minCount > 0 ? _envMinVal[minHead] : double.NaN;
+                            dst[2 * k + 1] = maxCount > 0 ? _envMaxVal[maxHead] : double.NaN;
+                            if (!double.IsNaN(dst[2 * k]) && !double.IsNaN(dst[2 * k + 1])) valid += 2;
+                        }
+                        if (emitTimes)
+                        {
+                            optionalDstTimes[2 * k] = stageTimes[2 * k];
+                            optionalDstTimes[2 * k + 1] = stageTimes[2 * k + 1];
+                        }
+                    }
+                    outCount = outLen;
+                    return valid;
+                }
+                default:
+                {
+                    int outLen = decLen > dst.Length ? dst.Length : decLen;
+                    for (int i = 0; i < outLen; i++)
+                    {
+                        double v = stage[i];
+                        dst[i] = v;
+                        if (!double.IsNaN(v) && !double.IsInfinity(v)) valid++;
+                        if (emitTimes) optionalDstTimes[i] = stageTimes[i];
+                    }
+                    outCount = outLen;
+                    return valid;
+                }
+            }
+        }
     }
 }

@@ -257,9 +257,26 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             var buf = new double[1024];
-            long endWritten, ver, ep;
+            long endWritten, ver, ep = 0;
             object winId;
-            int n = ScopeTapHub.Channels[0].SnapshotLatestForMeasurement(buf, hdr, out endWritten, out winId, out ver, out ep);
+            int n;
+            double fs = hdr.SampleRateHz;
+            if (ScopeTapHub.IsPlanarFftActiveFor(hdr))
+            {
+                Enf.OcsFFT.Core.Acquisition.PlanarFftSnapshotInfo pInfo;
+                if (!ScopeTapHub.TrySnapshotLatestPlanarFft(hdr, 0, buf, out pInfo))
+                {
+                    RobAdvReadoutBox.Text = "Planar ScopeTapHub waiting for sufficient samples — start or continue Oscilloscope capture.";
+                    return;
+                }
+                n = pInfo.Copied;
+                ep = pInfo.EpochToken;
+                if (pInfo.SampleRateHz > 0.0) fs = pInfo.SampleRateHz;
+            }
+            else
+            {
+                n = ScopeTapHub.Channels[0].SnapshotLatestForMeasurement(buf, hdr, out endWritten, out winId, out ver, out ep);
+            }
             if (n < 16)
             {
                 RobAdvReadoutBox.Text = "ScopeTapHub epoch mismatch or insufficient samples — waiting for fresh oscilloscope capture.";
@@ -267,14 +284,14 @@ namespace Enf.OcsFFT.App.Views
             }
             var xs = new double[n];
             var ys = new double[n];
-            for (int i = 0; i < n; i++) { xs[i] = i / hdr.SampleRateHz; ys[i] = buf[i]; }
+            for (int i = 0; i < n; i++) { xs[i] = i / fs; ys[i] = buf[i]; }
             if (RobAdv3dScene != null) RobAdv3dScene.Visibility = Visibility.Collapsed;
             RobAdvTopChart.Visibility = Visibility.Visible;
             RobAdvTopChart.ClearAll();
             RobAdvTopChart.SetParametricData(0, xs, ys);
             RobAdvTopChart.ZoomExtents();
             RobAdvReadoutBox.Text = string.Format(CultureInfo.InvariantCulture,
-                "Live ScopeTapHub Servo/Current Capture: {0} samples @ {1:F0} Hz (Run={2}, Epoch={3})", n, hdr.SampleRateHz, hdr.RunId, ep);
+                "Live ScopeTapHub Servo/Current Capture: {0} samples @ {1:F0} Hz (Run={2}, Epoch={3})", n, fs, hdr.RunId, ep);
         }
 
         private void OnPullLiveEnfDeviceRob(object sender, RoutedEventArgs e)

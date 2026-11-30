@@ -60,6 +60,8 @@ namespace Enf.OcsFFT.Core.Acquisition
             _planeIndex = planeIndex;
             _channelId = channelId;
             _configuredRateHz = configuredRateHz;
+            if (session.Store.IsSeeded)
+                _cursorG = session.Store.FirstValidG;
         }
 
         public PlanarLiveSession Session { get { return _session; } }
@@ -203,25 +205,6 @@ namespace Enf.OcsFFT.Core.Acquisition
             {
                 if (g > _cursorG) _cursorG = g;
             }
-        }
-
-        public static long SyncAllToTail(PlanarChannelStreamSource[] sources)
-        {
-            if (sources == null || sources.Length == 0) return -1L;
-            PlanarLiveSession session = null;
-            for (int i = 0; i < sources.Length; i++)
-            {
-                if (sources[i] != null) { session = sources[i]._session; break; }
-            }
-            if (session == null) return -1L;
-            var snap = session.Store.CaptureSnapshot();
-            long targetG = snap.IsSeeded ? snap.PublishedG : 0L;
-            for (int i = 0; i < sources.Length; i++)
-            {
-                if (sources[i] != null && object.ReferenceEquals(sources[i]._session, session))
-                    sources[i].SyncCursorTo(targetG);
-            }
-            return targetG;
         }
 
         public int GenerateInto(double[] buffer, int maxCount)

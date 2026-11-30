@@ -272,14 +272,32 @@ namespace Enf.OcsFFT.App.Views
                     return false;
                 }
                 var buf = new double[65536];
-                long endWritten;
+                long endWritten = 0;
                 long subscriptionEpoch = ScopeTapHub.MsoSubscriptionEpoch;
-                int got = ScopeTapHub.Channels[ch].SnapshotLatestForMeasurement(buf, hdr, out endWritten);
-                if (!ReferenceEquals(hdr, ScopeTapHub.Current)
-                    || subscriptionEpoch != ScopeTapHub.MsoSubscriptionEpoch)
+                int got;
+                double tapRateHz = hdr.SampleRateHz;
+                if (ScopeTapHub.IsPlanarFftActiveFor(hdr))
                 {
-                    failReason = "Scope Tap changed while copying; retry the capture.";
-                    return false;
+                    Enf.OcsFFT.Core.Acquisition.PlanarFftSnapshotInfo pInfo;
+                    if (!ScopeTapHub.TrySnapshotLatestPlanarFft(hdr, ch, buf, out pInfo)
+                        || !ReferenceEquals(hdr, ScopeTapHub.Current)
+                        || subscriptionEpoch != ScopeTapHub.MsoSubscriptionEpoch)
+                    {
+                        failReason = "Planar Scope Tap changed or has no samples yet; retry the capture.";
+                        return false;
+                    }
+                    got = pInfo.Copied;
+                    if (pInfo.SampleRateHz > 0.0) tapRateHz = pInfo.SampleRateHz;
+                }
+                else
+                {
+                    got = ScopeTapHub.Channels[ch].SnapshotLatestForMeasurement(buf, hdr, out endWritten);
+                    if (!ReferenceEquals(hdr, ScopeTapHub.Current)
+                        || subscriptionEpoch != ScopeTapHub.MsoSubscriptionEpoch)
+                    {
+                        failReason = "Scope Tap changed while copying; retry the capture.";
+                        return false;
+                    }
                 }
                 if (got < 32)
                 {
@@ -296,7 +314,7 @@ namespace Enf.OcsFFT.App.Views
                 {
                     _samples = buf;
                 }
-                _fs = hdr.SampleRateHz;
+                _fs = tapRateHz;
                 _sourceLabel = "Live Scope Tap CH" + (ch + 1).ToString(CultureInfo.InvariantCulture) + " @ " + FormatHz(_fs)
                     + " [software epoch only; physical continuity unverified]";
                 return true;

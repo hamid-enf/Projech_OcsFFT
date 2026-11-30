@@ -59,6 +59,21 @@ namespace Enf.OcsFFT.Core.Acquisition
             ChannelLinearMap displayMap,
             bool bwLimitEnabled)
         {
+            return MeasureWindow(store, planeChannel, windowStartG, windowEndG, displayMap,
+                bwLimitEnabled, AcquireMode.Sample, 1, 1);
+        }
+
+        public static PlanarMeasurementSnapshot MeasureWindow(
+            PlanarAcquisitionStore store,
+            int planeChannel,
+            long windowStartG,
+            long windowEndG,
+            ChannelLinearMap displayMap,
+            bool bwLimitEnabled,
+            AcquireMode acquireMode,
+            int decimFactor,
+            int avgCount)
+        {
             if (store == null || !displayMap.IsValid || planeChannel < 0 || planeChannel >= store.ChannelCount || windowEndG < windowStartG)
                 return CreateEmpty();
             PlanarStoreSnapshot boundary = store.CaptureSnapshot();
@@ -66,7 +81,7 @@ namespace Enf.OcsFFT.Core.Acquisition
             if (windowEndG >= boundary.PublishedG) windowEndG = boundary.PublishedG - 1L;
             PlanarMeasurementSnapshot result;
             return TryMeasureWindow(store, boundary, planeChannel, windowStartG, windowEndG,
-                displayMap, bwLimitEnabled, out result) ? result : CreateEmpty();
+                displayMap, bwLimitEnabled, acquireMode, decimFactor, avgCount, out result) ? result : CreateEmpty();
         }
 
         /// <summary>
@@ -82,7 +97,16 @@ namespace Enf.OcsFFT.Core.Acquisition
             bool bwLimitEnabled, out PlanarMeasurementSnapshot result)
         {
             return TryMeasureWindowCore(store, boundary, planeChannel, windowStartG, windowEndG,
-                displayMap, bwLimitEnabled, null, out result);
+                displayMap, bwLimitEnabled, AcquireMode.Sample, 1, 1, null, out result);
+        }
+
+        public static bool TryMeasureWindow(PlanarAcquisitionStore store, PlanarStoreSnapshot boundary,
+            int planeChannel, long windowStartG, long windowEndG, ChannelLinearMap displayMap,
+            bool bwLimitEnabled, AcquireMode acquireMode, int decimFactor, int avgCount,
+            out PlanarMeasurementSnapshot result)
+        {
+            return TryMeasureWindowCore(store, boundary, planeChannel, windowStartG, windowEndG,
+                displayMap, bwLimitEnabled, acquireMode, decimFactor, avgCount, null, out result);
         }
 
         // Test seam forces a reset/eviction between the multi-step read and
@@ -91,11 +115,20 @@ namespace Enf.OcsFFT.Core.Acquisition
             int planeChannel, long windowStartG, long windowEndG, ChannelLinearMap displayMap,
             bool bwLimitEnabled, Action beforeFinalValidation, out PlanarMeasurementSnapshot result)
         {
+            return TryMeasureWindowCore(store, boundary, planeChannel, windowStartG, windowEndG,
+                displayMap, bwLimitEnabled, AcquireMode.Sample, 1, 1, beforeFinalValidation, out result);
+        }
+
+        internal static bool TryMeasureWindowCore(PlanarAcquisitionStore store, PlanarStoreSnapshot boundary,
+            int planeChannel, long windowStartG, long windowEndG, ChannelLinearMap displayMap,
+            bool bwLimitEnabled, AcquireMode acquireMode, int decimFactor, int avgCount,
+            Action beforeFinalValidation, out PlanarMeasurementSnapshot result)
+        {
             result = CreateEmpty();
             if (store == null || !displayMap.IsValid || planeChannel < 0 || planeChannel >= store.ChannelCount
                 || !store.IsSnapshotRangeStillRetained(boundary, windowStartG, windowEndG)) return false;
             PlanarMeasurementSnapshot measured = MeasureWindowAtBoundary(store, boundary, planeChannel,
-                windowStartG, windowEndG, displayMap, bwLimitEnabled);
+                windowStartG, windowEndG, displayMap, bwLimitEnabled, acquireMode, decimFactor, avgCount);
             if (beforeFinalValidation != null) beforeFinalValidation();
             if (!store.IsSnapshotRangeStillRetained(boundary, windowStartG, windowEndG)) return false;
             result = measured;
@@ -104,7 +137,8 @@ namespace Enf.OcsFFT.Core.Acquisition
 
         private static PlanarMeasurementSnapshot MeasureWindowAtBoundary(PlanarAcquisitionStore store,
             PlanarStoreSnapshot boundary, int planeChannel, long windowStartG, long windowEndG,
-            ChannelLinearMap displayMap, bool bwLimitEnabled)
+            ChannelLinearMap displayMap, bool bwLimitEnabled,
+            AcquireMode acquireMode, int decimFactor, int avgCount)
         {
             PlanarMeasurementSnapshot snap = CreateEmpty();
             long firstValid = boundary.FirstValidG;
@@ -126,7 +160,10 @@ namespace Enf.OcsFFT.Core.Acquisition
             if (!boundary.TimeAxis.TryGetSegmentAt(windowEndG, out endingSegment)) return snap;
             fs = 1.0 / endingSegment.SecondsPerSample;
             if (!(fs > 0.0) || double.IsInfinity(fs)) return snap;
-            snap.SampleRateHz = fs;
+            int d = decimFactor > 1 ? decimFactor : 1;
+            double effFs = PlanarConditioningTracker.EffectiveProcessedRateHz(fs, acquireMode, d);
+            if (!(effFs > 0.0) || double.IsInfinity(effFs)) return snap;
+            snap.SampleRateHz = effFs;
             GapLedgerSnapshot gaps = boundary.Gaps;
             PyramidAggregate agg = store.QueryExactRange(planeChannel, windowStartG, windowEndG, gaps);
             if (!agg.HasValid || agg.ValidCount <= 0)
@@ -140,12 +177,15 @@ namespace Enf.OcsFFT.Core.Acquisition
             snap.ValidSamples = agg.ValidCount;
             if (displayMap.IsGnd) return snap;
 
-            // An unfiltered pyramid cannot describe a filtered long window.
-            // Refuse the measurements rather than report raw values as BW-limited.
             long totalLen = windowEndG - windowStartG + 1L;
             bool applyBw = bwLimitEnabled && fs >= 2.0 * Enf.OcsFFT.Core.Signals.ScopeChannel.BwLimitHz;
+            bool needSliceProcessing = acquireMode != AcquireMode.Sample || d > 1;
+            bool oversizedNonSample = needSliceProcessing && totalLen > FastContiguousSliceCap
+                && (applyBw || d > 1 || acquireMode == AcquireMode.HighRes || acquireMode == AcquireMode.Average);
             if ((bwLimitEnabled && endingSegment.StartIndex > windowStartG)
-                || (applyBw && totalLen > FastContiguousSliceCap))
+                || (applyBw && totalLen > FastContiguousSliceCap)
+                || (needSliceProcessing && endingSegment.StartIndex > windowStartG)
+                || oversizedNonSample)
             {
                 snap.ConditionedWindowUnavailable = true;
                 snap.Min = snap.Max = snap.Vpp = snap.Mean = snap.Rms = snap.AcRms = double.NaN;
@@ -167,7 +207,7 @@ namespace Enf.OcsFFT.Core.Acquisition
             snap.Rms = rms;
             snap.AcRms = acRms;
 
-            // Filter the complete short window before testing for a flat signal.
+            // Filter or reshape complete short windows before computing moments & edge timing.
             MeasurementScratch scratch = _threadScratch;
             bool ownsScratch = false;
             if (scratch == null)
@@ -189,7 +229,7 @@ namespace Enf.OcsFFT.Core.Acquisition
             {
                 double[] conditioned = null;
                 int condLen = (int)totalLen;
-                if (applyBw)
+                if (applyBw || (needSliceProcessing && totalLen <= FastContiguousSliceCap))
                 {
                     int allocCond = condLen > 4096 ? FastContiguousSliceCap : condLen;
                     if (scratch.Conditioned == null || scratch.Conditioned.Length < condLen)
@@ -197,11 +237,31 @@ namespace Enf.OcsFFT.Core.Acquisition
                     conditioned = scratch.Conditioned;
                     bool warmupSufficient;
                     PlanarConditioningTracker.ReadConditionedWindow(
-                        store, planeChannel, windowStartG, condLen, displayMap, true, fs, conditioned, 0, out warmupSufficient);
-                    if (!warmupSufficient)
+                        store, planeChannel, windowStartG, condLen, displayMap, applyBw, fs, conditioned, 0, out warmupSufficient);
+                    if (applyBw && !warmupSufficient)
                     {
                         snap.ConditionedWindowUnavailable = true;
                         snap.Min = snap.Max = snap.Vpp = snap.Mean = snap.Rms = snap.AcRms = double.NaN;
+                        return snap;
+                    }
+                    if (needSliceProcessing)
+                    {
+                        if (scratch.Slice == null || scratch.Slice.Length < condLen)
+                            scratch.Slice = new double[allocCond];
+                        int outLen;
+                        int outValid = PlanarConditioningTracker.ProcessDecimatedAndAcquireMode(
+                            conditioned, condLen, acquireMode, d, avgCount, scratch.Slice, out outLen);
+                        if (outValid <= 0 || outLen <= 0)
+                        {
+                            snap.HasData = false;
+                            snap.ValidSamples = 0;
+                            snap.Min = snap.Max = snap.Vpp = snap.Mean = snap.Rms = snap.AcRms = double.NaN;
+                            return snap;
+                        }
+                        snap.ValidSamples = outValid;
+                        RecomputeMomentsFromConditionedSlice(scratch.Slice, outLen, ref snap);
+                        if (snap.Vpp <= 1e-12 || outValid < 4) return snap;
+                        TryExtractTimingFromSlice(scratch.Slice, outLen, effFs, snap.Min, snap.Max, scratch.Rising, scratch.Falling, ref snap);
                         return snap;
                     }
                     RecomputeMomentsFromConditionedSlice(conditioned, condLen, ref snap);
@@ -233,12 +293,12 @@ namespace Enf.OcsFFT.Core.Acquisition
                     PlanarConditioningTracker.ReadConditionedWindow(
                         store, planeChannel, tailStart, tailLen, displayMap, false, fs, slice, 0);
 
-                if (TryExtractTimingFromSlice(slice, tailLen, fs, snap.Min, snap.Max, scratch.Rising, scratch.Falling, ref snap)) return snap;
-                if (timingLength > FastContiguousSliceCap)
+                if (TryExtractTimingFromSlice(slice, tailLen, effFs, snap.Min, snap.Max, scratch.Rising, scratch.Falling, ref snap)) return snap;
+                if (timingLength > FastContiguousSliceCap && !needSliceProcessing)
                 {
                     if (scratch.BlockBuf == null || scratch.BlockBuf.Length < SimdEnvelopePyramid.L0Size + 1)
                         scratch.BlockBuf = new double[SimdEnvelopePyramid.L0Size + 1];
-                    TryExtractTimingViaPyramidDescent(store, planeChannel, timingStart, windowEndG, fs, displayMap, agg.MinRaw, agg.MaxRaw, gaps, scratch.Rising, scratch.Falling, scratch.BlockBuf, ref snap);
+                    TryExtractTimingViaPyramidDescent(store, planeChannel, timingStart, windowEndG, effFs, displayMap, agg.MinRaw, agg.MaxRaw, gaps, scratch.Rising, scratch.Falling, scratch.BlockBuf, ref snap);
                 }
 
                 return snap;

@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 891,
       "text_files": 881,
-      "lines": 481652,
+      "lines": 483550,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -144,7 +144,7 @@
       "label": "Verification tooling (Python + probes)",
       "files": 1721,
       "text_files": 1720,
-      "lines": 353218,
+      "lines": 353200,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -306,7 +306,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 122,
-        "cs_lines": 149329,
+        "cs_lines": 150098,
         "xaml_files": 53,
         "xaml_lines": 21529,
         "namespaces": [
@@ -471,7 +471,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Controls/NativeScopeChart.cs",
-            "lines": 5582,
+            "lines": 5693,
             "namespace": "Enf.OcsFFT.App.Controls",
             "public_types": [
               "NativeScopeChart",
@@ -628,7 +628,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/SelfTest/NativeChartingTests.cs",
-            "lines": 4063,
+            "lines": 4084,
             "namespace": "Enf.OcsFFT.App",
             "public_types": [
               "NativeChartingTests"
@@ -679,7 +679,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Services/ScopeTapHub.cs",
-            "lines": 2420,
+            "lines": 2397,
             "namespace": "Enf.OcsFFT.App.Services",
             "public_types": [
               "LiveFftChannelSnapshot",
@@ -929,7 +929,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/EyeJitterWindow.xaml.cs",
-            "lines": 1068,
+            "lines": 1086,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "EyeJitterWindow"
@@ -985,7 +985,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/LabExpansionHubWindow.xaml.cs",
-            "lines": 3151,
+            "lines": 3179,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "LabExpansionHubWindow"
@@ -1148,7 +1148,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.ScopeLogger.cs",
-            "lines": 648,
+            "lines": 789,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "OscilloscopeWindow"
@@ -1156,7 +1156,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
-            "lines": 30172,
+            "lines": 30571,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "AveragingDecimator",
@@ -1181,7 +1181,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/PlanarFastMetricsFeed.cs",
-            "lines": 190,
+            "lines": 203,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "PlanarFastMetricsFeed"
@@ -1213,7 +1213,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/RfLabWindow.Advanced.cs",
-            "lines": 2903,
+            "lines": 2915,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "RfLabWindow"
@@ -1221,7 +1221,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/RfLabWindow.xaml.cs",
-            "lines": 1456,
+            "lines": 1488,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "RfLabWindow"
@@ -1229,7 +1229,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/RoboticsLabWindow.Advanced.cs",
-            "lines": 2321,
+            "lines": 2338,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "RoboticsLabWindow"
@@ -2002,7 +2002,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 609,
-        "cs_lines": 270852,
+        "cs_lines": 271981,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -2084,7 +2084,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarAcquisitionStore.cs",
-            "lines": 2596,
+            "lines": 2638,
             "namespace": "Enf.OcsFFT.Core.Acquisition",
             "public_types": [
               "PlanarAcquisitionStore",
@@ -2094,7 +2094,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarChannelStreamSource.cs",
-            "lines": 313,
+            "lines": 296,
             "namespace": "Enf.OcsFFT.Core.Acquisition",
             "public_types": [
               "PlanarChannelStreamSource"
@@ -2102,7 +2102,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarConditioningTracker.cs",
-            "lines": 346,
+            "lines": 663,
             "namespace": "Enf.OcsFFT.Core.Acquisition",
             "public_types": [
               "PlanarConditioningTracker"
@@ -2110,7 +2110,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarDisplayFrameBuilder.cs",
-            "lines": 366,
+            "lines": 1090,
             "namespace": "Enf.OcsFFT.Core.Acquisition",
             "public_types": [
               "FrameMode",
@@ -2119,7 +2119,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarFftTap.cs",
-            "lines": 387,
+            "lines": 527,
             "namespace": "Enf.OcsFFT.Core.Acquisition",
             "public_types": [
               "PlanarFftSnapshotInfo",
@@ -2128,7 +2128,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarLiveSession.cs",
-            "lines": 682,
+            "lines": 532,
             "namespace": "Enf.OcsFFT.Core.Acquisition",
             "public_types": [
               "PlanarLiveSession"
@@ -2136,7 +2136,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarStftTap.cs",
-            "lines": 345,
+            "lines": 429,
             "namespace": "Enf.OcsFFT.Core.Acquisition",
             "public_types": [
               "PlanarStftHeadInfo",
@@ -2146,7 +2146,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarWindowMeasurements.cs",
-            "lines": 654,
+            "lines": 714,
             "namespace": "Enf.OcsFFT.Core.Acquisition",
             "public_types": [
               "PlanarMeasurementSnapshot",
@@ -5187,7 +5187,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs",
-            "lines": 3229,
+            "lines": 3158,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "NextGenAnalogEngineTests"
@@ -11947,7 +11947,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 122,
-        "cs_lines": 149329,
+        "cs_lines": 150098,
         "lang_version": [
           "latest"
         ],
@@ -11992,7 +11992,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 609,
-        "cs_lines": 270852,
+        "cs_lines": 271981,
         "lang_version": [
           "latest"
         ],
@@ -12060,7 +12060,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Acquisition",
         "files": 14,
-        "lines": 8129,
+        "lines": 9329,
         "public_types": 30
       },
       {
@@ -12212,7 +12212,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 101,
-        "lines": 74003,
+        "lines": 73932,
         "public_types": 275
       },
       {
@@ -12268,7 +12268,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Controls",
         "files": 22,
-        "lines": 16028,
+        "lines": 16139,
         "public_types": 35
       },
       {
@@ -12292,7 +12292,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Services",
         "files": 11,
-        "lines": 4719,
+        "lines": 4696,
         "public_types": 26
       },
       {
@@ -12300,7 +12300,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 74,
-        "lines": 120069,
+        "lines": 120729,
         "public_types": 84
       },
       {
@@ -13320,5 +13320,5 @@
     "nodes": 143,
     "edges": 156
   },
-  "content_hash": "8628189bca98a9985bf68da33086d09e1f71168f99796b8bf0abb5c6ee87df6d"
+  "content_hash": "e3e1e6ba5fe324bf9670f1f44ae67b8564c772d5126c0a39912fb3c425c4b5fa"
 }

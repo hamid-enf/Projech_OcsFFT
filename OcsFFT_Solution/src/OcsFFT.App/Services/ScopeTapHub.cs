@@ -949,7 +949,7 @@ namespace Enf.OcsFFT.App.Services
         }
 
         private static int _subscribers;
-        private static int _compatSubscribers;
+        private static int _generalSubscribers;
         private static int _fftSubscribers;
         private static int _stftSubscribers;
         private static readonly object _subscriberGate = new object();
@@ -1007,18 +1007,11 @@ namespace Enf.OcsFFT.App.Services
             get { return Interlocked.Read(ref _msoSubscriptionEpoch); }
         }
 
-        /// <summary>True while at least one window holds a Tap (compatibility
-        /// stream consumer OR live FFT snapshot consumer).</summary>
+        /// <summary>True while at least one window holds a Tap (live FFT,
+        /// STFT, or direct planar / triggered stream consumer).</summary>
         public static bool HasSubscribers
         {
             get { return Volatile.Read(ref _subscribers) > 0; }
-        }
-
-        /// <summary>True while a legacy stream / MSO / Measurement Suite
-        /// subscriber requires continuous Double[][] feed into ScopeTapChannel.</summary>
-        public static bool HasCompatibilitySubscribers
-        {
-            get { return Volatile.Read(ref _compatSubscribers) > 0; }
         }
 
         /// <summary>True while a live FFT snapshot subscriber is active.</summary>
@@ -1033,34 +1026,20 @@ namespace Enf.OcsFFT.App.Services
             get { return Volatile.Read(ref _stftSubscribers) > 0; }
         }
 
-        /// <summary>M1: True when M2 compatibility feed must stay awake for tap
-        /// subscribers. Live FFT snapshot subscribers ride PlanarFftTap and live
-        /// STFT subscribers ride PlanarStftTap directly whenever eligible.</summary>
-        public static bool RequiresCompatibilityFeed
+        internal static void UpdatePlanarProcessing(
+            Enf.OcsFFT.Core.Signals.AcquireMode acquireMode,
+            int decimFactor,
+            int avgCount)
         {
-            get
+            lock (_planarFftGate)
             {
-                if (Volatile.Read(ref _compatSubscribers) > 0) return true;
-                ScopeTapRunHeader now = Current;
-                if (Volatile.Read(ref _fftSubscribers) > 0)
-                {
-                    lock (_planarFftGate)
-                    {
-                        if (_planarFftTap == null || !_planarFftEligible
-                            || now == null || !now.Running || now.RunId != _planarFftRunId)
-                            return true;
-                    }
-                }
-                if (Volatile.Read(ref _stftSubscribers) > 0)
-                {
-                    lock (_planarStftGate)
-                    {
-                        if (_planarStftTap == null || !_planarStftEligible
-                            || now == null || !now.Running || now.RunId != _planarStftRunId)
-                            return true;
-                    }
-                }
-                return false;
+                if (_planarFftTap != null)
+                    _planarFftTap.SetAcquisitionProcessing(acquireMode, decimFactor, avgCount);
+            }
+            lock (_planarStftGate)
+            {
+                if (_planarStftTap != null)
+                    _planarStftTap.SetAcquisitionProcessing(acquireMode, decimFactor, avgCount);
             }
         }
 
@@ -1409,7 +1388,7 @@ namespace Enf.OcsFFT.App.Services
 
         internal enum TapKind
         {
-            Compatibility,
+            General,
             FftSnapshot,
             StftStream
         }
@@ -1435,38 +1414,37 @@ namespace Enf.OcsFFT.App.Services
                         Interlocked.Decrement(ref _subscribers);
                         if (_kind == TapKind.FftSnapshot) Interlocked.Decrement(ref _fftSubscribers);
                         else if (_kind == TapKind.StftStream) Interlocked.Decrement(ref _stftSubscribers);
-                        else Interlocked.Decrement(ref _compatSubscribers);
+                        else Interlocked.Decrement(ref _generalSubscribers);
                     }
                 }
             }
         }
 
-        /// <summary>Hold a full-stream Tap for as long as you read ScopeTapHub rings
-        /// (MSO, Measurement Suite, DSP Lab, Eye/Jitter, Expansion Hub).</summary>
+        /// <summary>Hold a full-stream / direct-planar Tap for consumers (MSO,
+        /// Measurement Suite, DSP Lab, Eye/Jitter, Expansion Hub, RF Lab).</summary>
         public static Tap Subscribe()
         {
-            var tap = new Tap(TapKind.Compatibility);
+            var tap = new Tap(TapKind.General);
             lock (_subscriberGate)
             {
                 // Serialize the transition with other Subscribe/Dispose calls;
                 // no new tap may observe the old epoch after it returns.
-                if (_subscribers == 0 || _compatSubscribers == 0)
+                if (_subscribers == 0 || _generalSubscribers == 0)
                     Interlocked.Increment(ref _msoSubscriptionEpoch);
                 Interlocked.Increment(ref _subscribers);
-                Interlocked.Increment(ref _compatSubscribers);
+                Interlocked.Increment(ref _generalSubscribers);
             }
             return tap;
         }
 
-        /// <summary>M1: Hold a live-FFT snapshot Tap. When an eligible rolling RAW
-        /// planar session is active, reads ride PlanarFftTap directly without waking
-        /// the M2 Double[][] compatibility bridge.</summary>
+        /// <summary>M1: Hold a live-FFT snapshot Tap. Reads ride PlanarFftTap
+        /// directly during rolling planar sessions.</summary>
         public static Tap SubscribeFftSnapshot()
         {
             var tap = new Tap(TapKind.FftSnapshot);
             lock (_subscriberGate)
             {
-                if (_subscribers == 0 || (_compatSubscribers == 0 && _fftSubscribers == 0))
+                if (_subscribers == 0 || (_generalSubscribers == 0 && _fftSubscribers == 0))
                     Interlocked.Increment(ref _msoSubscriptionEpoch);
                 Interlocked.Increment(ref _subscribers);
                 Interlocked.Increment(ref _fftSubscribers);
@@ -1474,9 +1452,8 @@ namespace Enf.OcsFFT.App.Services
             return tap;
         }
 
-        /// <summary>Option B: Hold a live-STFT stream Tap. When an eligible rolling
-        /// RAW planar session is active, reads ride PlanarStftTap directly without
-        /// waking the M2 Double[][] compatibility bridge.</summary>
+        /// <summary>Option B: Hold a live-STFT stream Tap. Reads ride PlanarStftTap
+        /// directly during rolling planar sessions.</summary>
         public static Tap SubscribeStftStream()
         {
             var tap = new Tap(TapKind.StftStream);

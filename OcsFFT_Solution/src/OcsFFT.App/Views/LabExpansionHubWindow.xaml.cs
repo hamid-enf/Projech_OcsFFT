@@ -198,6 +198,23 @@ namespace Enf.OcsFFT.App.Views
                 note = "Live Scope: invalid channel.";
                 return false;
             }
+            if (ScopeTapHub.IsPlanarFftActiveFor(header))
+            {
+                Enf.OcsFFT.Core.Acquisition.PlanarFftSnapshotInfo pInfo;
+                if (ScopeTapHub.TrySnapshotLatestPlanarFft(header, chIdx, _liveReadBuf, out pInfo)
+                    && pInfo.Copied > 0)
+                {
+                    samples = new double[pInfo.Copied];
+                    Array.Copy(_liveReadBuf, samples, pInfo.Copied);
+                    sampleRateHz = pInfo.SampleRateHz > 0.0 ? pInfo.SampleRateHz : (header.SampleRateHz > 0.0 ? header.SampleRateHz : 100000.0);
+                    unit = header.UnitOf(chIdx);
+                    note = "LIVE CH" + (chIdx + 1) + " (" + pInfo.Copied + " smp @ "
+                        + (sampleRateHz / 1000.0).ToString("0.##", CultureInfo.InvariantCulture) + " kS/s, " + unit + ")";
+                    return true;
+                }
+                note = "Live Scope CH" + (chIdx + 1) + " has no planar samples yet.";
+                return false;
+            }
             ScopeTapChannel ch = ScopeTapHub.Channels[chIdx];
             if (ch == null || ch.Written <= 0)
             {
@@ -231,6 +248,17 @@ namespace Enf.OcsFFT.App.Views
             }
             int chIdx = SelectedScopeChannelIndex();
             ScopeTapRunHeader header = ScopeTapHub.Current;
+            if (header != null && ScopeTapHub.IsPlanarFftActiveFor(header))
+            {
+                long pg, epoch;
+                if (ScopeTapHub.TryGetPlanarFftCursor(header, chIdx, out pg, out epoch) && pg > 0)
+                {
+                    GlobalStatusText.Text = "LIVE CH" + (chIdx + 1) + ": " + pg + " planar samples @ "
+                        + (header.SampleRateHz / 1000.0).ToString("0.##", CultureInfo.InvariantCulture)
+                        + " kS/s (" + header.UnitOf(chIdx) + ") | Running=" + header.Running;
+                    return;
+                }
+            }
             ScopeTapChannel ch = (chIdx >= 0 && chIdx < ScopeTapHub.Channels.Length) ? ScopeTapHub.Channels[chIdx] : null;
             if (header == null || ch == null || ch.Written <= 0)
             {

@@ -365,7 +365,6 @@ namespace Enf.OcsFFT.App.Views
             new Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot[ChannelCatalog.AnalogInputCount];
         private bool _hasStoppedFastMetrics;
         private bool _planarDirectRequested, _planarDirectActive, _planarDirectXyActive;
-        private volatile bool _planarXyNeedsCompatBridge;
         private bool _planarDirectReportedActive, _planarDirectReportedFallback, _planarDirectDirtyAfterRearm;
         private int _planarDirectLastVisibleMask;
         private long[] _planarDirectSettings;
@@ -379,10 +378,11 @@ namespace Enf.OcsFFT.App.Views
         private long _planarDirectBlockLogTicks;
         private long _planarDirectDeclineCount;
 
-        // Phase 2: off-UI double-buffered planar frame worker (TryBuild / TryBuildOverview execute off UI)
+        // Phase 2: off-UI double-buffered planar frame worker (TryBuildWithProcessing / TryEvaluateMath execute off UI)
         private sealed class PreparedPlanarFrame
         {
             public Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder Builder;
+            public Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder MathBuilder;
             public Enf.OcsFFT.Core.Acquisition.PlanarLiveSession Session;
             public Enf.OcsFFT.Core.Acquisition.ChannelLinearMap[] ComposedMaps;
             public int[] Lines;
@@ -390,6 +390,27 @@ namespace Enf.OcsFFT.App.Views
             public double[] Vdiv;
             public double[] Position;
             public double[] Skews;
+            public bool[] BwLimits;
+            public int BwLimitMask;
+            public Enf.OcsFFT.Core.Signals.AcquireMode AcquireMode;
+            public int DecimFactor;
+            public int AvgCount;
+            public int SincFactor;
+            public double EffectiveSampleRate;
+            public bool HasMath;
+            public string MathFormula;
+            public double MathVdiv;
+            public double MathPosition;
+            public double MathXPosSeconds;
+            public Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder.FrameMode MathMode;
+            public int MathCount;
+            public double[] MathX;
+            public double[] MathY;
+            public double[] MathMin;
+            public double[] MathMax;
+            public bool[] MathHas;
+            public bool[] MathGap;
+            public string MathError;
             public int VisibleMask;
             public double Left;
             public double Right;
@@ -428,6 +449,17 @@ namespace Enf.OcsFFT.App.Views
         private int _planarTargetDisplayMode;
         private double _cachedMathVdiv = 0.5;
         private double _cachedMathPosition;
+        private double _cachedMathXPosSeconds;
+        private double _planarDirectLastLiveEdgeSec = double.NaN;
+        private long[] _planarPersistCursorsG;
+        private double[] _planarPersistRawScratch;
+        private double[] _planarPersistOutScratch;
+        private double[] _planarXyRawXScratch;
+        private double[] _planarXyRawYScratch;
+        private double[] _planarXyOutXScratch;
+        private double[] _planarXyOutYScratch;
+        private long _planarIngestedSamplesCounted;
+        private long _planarLastPublishedForPullGen = -1L;
         private string _planarLastDeclineReason;
         private long _planarBuildLastMsBits;
         private long _planarBuildMaxMsBits;
@@ -2129,12 +2161,24 @@ namespace Enf.OcsFFT.App.Views
                 MathVdiv.ValueChanged += delegate
                 {
                     UpdateMathReadouts();
-                    if (!_running || _triggerMode) DrawMath();
+                    Volatile.Write(ref _cachedMathVdiv, MathVdivOf());
+                    if (_running && !_triggerMode)
+                    {
+                        Interlocked.Increment(ref _planarKnobSeq);
+                        var ps = _runPlanarShadow; if (ps != null) ps.PulseFrameWake();
+                    }
+                    else if (!_running || _triggerMode) DrawMath();
                 };
                 MathPosition.ValueChanged += delegate
                 {
                     UpdateMathReadouts();
-                    if (!_running || _triggerMode) DrawMath();
+                    Volatile.Write(ref _cachedMathPosition, MathPositionOf());
+                    if (_running && !_triggerMode)
+                    {
+                        Interlocked.Increment(ref _planarKnobSeq);
+                        var ps = _runPlanarShadow; if (ps != null) ps.PulseFrameWake();
+                    }
+                    else if (!_running || _triggerMode) DrawMath();
                 };
                 // R268: the math pair's X half — rolling re-anchors line 5
                 // on its own mirror at the new offset; the static/triggered
@@ -2144,6 +2188,7 @@ namespace Enf.OcsFFT.App.Views
                     MathXPos.ValueChanged += delegate
                     {
                         UpdateMathReadouts();
+                        Volatile.Write(ref _cachedMathXPosSeconds, MathXPosSeconds());
                         if (_running && !_triggerMode)
                         {
                             // R282at-B17: the math line's X-position rides the
@@ -2151,6 +2196,8 @@ namespace Enf.OcsFFT.App.Views
                             // view - MathXPosSeconds()) — no re-anchor, no
                             // rebuild, no 67 MB.
                             _pullSpanOffsetSeconds = double.NaN;
+                            Interlocked.Increment(ref _planarKnobSeq);
+                            var ps = _runPlanarShadow; if (ps != null) ps.PulseFrameWake();
                         }
                         else if (!_running || _triggerMode)
                         {
@@ -2763,7 +2810,7 @@ namespace Enf.OcsFFT.App.Views
                 SincFactor = _sincFactor,
                 AvgCount = _avgCount,   // GPT-F05: the depth rides the frozen snapshot (a mid-run change retires the analyzers' block via the signature)
                 PointsPerTick = _pointsPerTick,   // R66 (S6-05): the budget half rides the same freeze (one snapshot, one grid, per tick)
-                FastMetrics = _runFastMetrics && !_triggerMode && _decimFactor == 1 && IsDirectPlanarAcquireMode(_acquireMode),
+                FastMetrics = _runFastMetrics && !_triggerMode,
             };
             for (int ch = 0; ch < n; ch++)
             {
@@ -2783,6 +2830,7 @@ namespace Enf.OcsFFT.App.Views
             Volatile.Write(ref _planarTargetDisplayMode, di.DisplayMode);
             Volatile.Write(ref _cachedMathVdiv, di.MathVdiv);
             Volatile.Write(ref _cachedMathPosition, di.MathPosition);
+            Volatile.Write(ref _cachedMathXPosSeconds, MathXPosSeconds());
             if (Core.ScopeDiag.Enabled)
             {
                 long visBits = 0;
@@ -3620,20 +3668,15 @@ namespace Enf.OcsFFT.App.Views
             // keystroke which changes neither the geometry nor N is no
             // longer a geometry change.
             bool acquireModeMoved = wantMode != _acquireMode;
-            AcquireMode prevAcquireMode = _acquireMode;
             _acquireMode = wantMode;
             if (_running && acquireModeMoved)
             {
-                if (IsDirectPlanarAcquireMode(wantMode) && IsDirectPlanarAcquireMode(prevAcquireMode))
-                {
-                    Interlocked.Increment(ref _planarKnobSeq);
-                    var ps = _runPlanarShadow;
-                    if (ps != null) ps.PulseFrameWake();
-                }
-                else
-                {
-                    _planarDirectSettings = null;
-                }
+                if (_fastMetricsFeed != null)
+                    _fastMetricsFeed.SetProcessing(_acquireMode, _decimFactor, _avgCount);
+                ScopeTapHub.UpdatePlanarProcessing(_acquireMode, _decimFactor, _avgCount);
+                Interlocked.Increment(ref _planarKnobSeq);
+                var ps = _runPlanarShadow;
+                if (ps != null) ps.PulseFrameWake();
             }
             // R664 (the option-audit round, row "Average count"): THE BOX
             // IS READ ON EVERY KEYSTROKE (TextChanged), so typing "128"
@@ -3684,10 +3727,13 @@ namespace Enf.OcsFFT.App.Views
                     _envelopes = freshEnv;
                 }
             }
-            if (_running && acquireModeMoved)
+            if (_running && (acquireModeMoved || avgCountMoved))
             {
+                if (_fastMetricsFeed != null)
+                    _fastMetricsFeed.SetProcessing(_acquireMode, _decimFactor, _avgCount);
+                ScopeTapHub.UpdatePlanarProcessing(_acquireMode, _decimFactor, _avgCount);
                 Interlocked.Increment(ref _planarKnobSeq);
-                UpdateSlimCompatibilityGatingUi();
+                UpdatePlanarEligibilityUi();
                 var ps2 = _runPlanarShadow;
                 if (ps2 != null) ps2.PulseFrameWake();
                 if (!_triggerMode && !_displayHold && !IsChartRenderMuted)
@@ -6596,6 +6642,11 @@ namespace Enf.OcsFFT.App.Views
             }
             ScopeTapHub.RunStarted(_sources.Length, tapRate, "rolling", ArmRunResolutionBits(),
                 BuildTapProvenance(tapRate, _acquireMode, _decimFactor), out _tapProducer, ActiveChannelUnits());   // provenance and producer lease start together
+            ScopeTapHub.UpdatePlanarProcessing(_acquireMode, _decimFactor, _avgCount);
+            ResetDirectPlanarScopeLogger(-1L);
+            _planarPersistCursorsG = null;
+            _planarIngestedSamplesCounted = 0L;
+            _planarLastPublishedForPullGen = -1L;
             if (_runPlanarFftTap != null)
                 ScopeTapHub.AttachPlanarFftTap(_runPlanarFftTap, ScopeTapHub.Current.RunId, IsPlanarFftEligibleNow());
             else
@@ -11405,7 +11456,7 @@ namespace Enf.OcsFFT.App.Views
                                     long planarRetention = Math.Min(16777216L, Math.Max(1048576L, trigWindowNeed));
                                     startingPlanar = new Enf.OcsFFT.Core.Acquisition.PlanarLiveSession(
                                         board, planarFormat, scopePlanes, planarRetention, null, channelIds,
-                                        board.TransferMode == Enf.OcsFFT.Transport.EnfProtocol.TmRaw);
+                                        planarFormat == Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16);
 
                                     for (int k = 0; k < boardChannels.Count; k++)
                                     {
@@ -11417,8 +11468,7 @@ namespace Enf.OcsFFT.App.Views
                                     long[] directSettings = null;
                                     int[] directLines = null;
                                     double[] directVdiv = null, directPosition = null, directSkews = null;
-                                    if (directRequested && _runXferFamily == Enf.OcsFFT.Core.Signals.WireFamily.Raw
-                                        && _decimFactor == 1 && IsDirectPlanarAcquireMode(_acquireMode))
+                                    if (directRequested && _runXferFamily == Enf.OcsFFT.Core.Signals.WireFamily.Raw)
                                     {
                                         directLines = enfChannels.ToArray();
                                         directSettings = new long[directLines.Length];
@@ -11469,32 +11519,17 @@ namespace Enf.OcsFFT.App.Views
                                         Log.Info("Deep record — off (not selected); no deep history file for this run.");
                                     }
 
-                                    bool fastMetrics = !forTriggered && startingPlanar != null && _decimFactor == 1;
+                                    bool fastMetrics = !forTriggered && startingPlanar != null;
                                     var startingPlanarFftTap = (!forTriggered && startingPlanar != null)
                                         ? new Enf.OcsFFT.Core.Acquisition.PlanarFftTap(startingPlanar, _chanCfg, ChannelCatalog.AnalogInputCount)
                                         : null;
                                     var startingPlanarStftTap = (!forTriggered && startingPlanar != null)
                                         ? new Enf.OcsFFT.Core.Acquisition.PlanarStftTap(startingPlanar, _chanCfg, ChannelCatalog.AnalogInputCount)
                                         : null;
-                                    bool planarFftPlanned = startingPlanarFftTap != null
-                                        && IsDirectPlanarAcquireMode(_acquireMode) && _decimFactor == 1
-                                        && board.TransferMode == Enf.OcsFFT.Transport.EnfProtocol.TmRaw;
-                                    bool planarStftPlanned = startingPlanarStftTap != null
-                                        && IsDirectPlanarAcquireMode(_acquireMode) && _decimFactor == 1
-                                        && board.TransferMode == Enf.OcsFFT.Transport.EnfProtocol.TmRaw;
-                                    bool canStartPaused = !forTriggered && startingPlanar != null && directBuilder != null && fastMetrics
-                                        && DisplayMode == 0
-                                        && IsDirectPlanarAcquireMode(_acquireMode) && _decimFactor == 1
-                                        && _sincFactor <= 1 && _mathFormula == null
-                                        && !ScopeTapHub.HasCompatibilitySubscribers
-                                        && (!ScopeTapHub.HasFftSnapshotSubscribers || planarFftPlanned)
-                                        && (!ScopeTapHub.HasStftStreamSubscribers || planarStftPlanned)
-                                        && !_singleRollingPending
-                                        && !AnyScopeLogWaveActive();
-                                    if (!forTriggered && startingPlanar != null)
-                                    {
-                                        startingPlanar.SetCompatibilityBridgePaused(canStartPaused);
-                                    }
+                                    if (startingPlanarFftTap != null)
+                                        startingPlanarFftTap.SetAcquisitionProcessing(_acquireMode, _decimFactor, _avgCount);
+                                    if (startingPlanarStftTap != null)
+                                        startingPlanarStftTap.SetAcquisitionProcessing(_acquireMode, _decimFactor, _avgCount);
                                     board.Start(packedRawRequested);
                                     started = true;
                                     OnPackedWireSelected(board.PackedRawActive, packedRawRequested);
@@ -11520,7 +11555,6 @@ namespace Enf.OcsFFT.App.Views
                                     _planarDirectXyCount = 0;
                                     _planarDirectRequested = directRequested;
                                     _planarDirectActive = _planarDirectXyActive = false;
-                                    _planarXyNeedsCompatBridge = false;
                                     _planarDirectReportedActive = _planarDirectReportedFallback = _planarDirectDirtyAfterRearm = false;
                                     _planarDirectBlockReason = null;
                                     _planarDirectConsecutiveBlockTicks = 0;
@@ -11542,6 +11576,8 @@ namespace Enf.OcsFFT.App.Views
                                         ? new PlanarFastMetricsFeed(startingPlanar, _chanCfg,
                                             ChannelCatalog.AnalogInputCount, () => _rollingWindowSeconds)
                                         : null;
+                                    if (_fastMetricsFeed != null)
+                                        _fastMetricsFeed.SetProcessing(_acquireMode, _decimFactor, _avgCount);
                                     _runPlanarRecorder = startingPlanarRecorder;
                                     _runDeepRecordRequested = deepRecordRequested;
                                     _runRecordStartIncomplete = false;
@@ -11579,7 +11615,6 @@ namespace Enf.OcsFFT.App.Views
                                             _runPlanarStftTap = null;
                                             ScopeTapHub.ClearPlanarStftTap();
                                             _planarDirectRequested = _planarDirectActive = _planarDirectXyActive = false;
-                                            _planarXyNeedsCompatBridge = false;
                                             _planarDirectDirtyAfterRearm = false;
                                             _planarDirectBlockReason = null;
                                             _planarDirectConsecutiveBlockTicks = 0;
@@ -11960,6 +11995,7 @@ namespace Enf.OcsFFT.App.Views
             _planarDirectSettings = null; _planarDirectLines = null; _planarDirectBuilder = null;
             _planarDirectVdiv = null; _planarDirectPosition = null; _planarDirectSkews = null;
             _planarDirectComposedMaps = null;
+            _planarDirectLastLiveEdgeSec = double.NaN;
             _planarM6AuditLatest = null; _planarM6AuditTicks = 0L; _planarM6AnomalyLogged = false;
             _planarDirectXyX = null; _planarDirectXyY = null; _planarDirectXyCount = 0;
             ScopeRawArchive rawArchive = _runRawArchive;
@@ -12813,78 +12849,14 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
-        private bool AnyScopeLogWaveActive()
-        {
-            if (_scopeLog == null) return false;
-            if (_logWave != null)
-                for (int ch = 0; ch < _logWave.Length; ch++)
-                    if (_logWave[ch]) return true;
-            if (_logInput != null)
-                for (int ch = 0; ch < _logInput.Length; ch++)
-                    if (_logInput[ch]) return true;
-            if (_logFft != null)
-                for (int ch = 0; ch < _logFft.Length; ch++)
-                    if (_logFft[ch]) return true;
-            return false;
-        }
-
-        private static bool IsDirectPlanarAcquireMode(AcquireMode mode)
-        {
-            return mode == AcquireMode.Sample || mode == AcquireMode.Envelope;
-        }
-
         // ==================================================================
         // Rolling streaming
         // ==================================================================
-        private bool ShouldPausePlanarCompatibilityBridgeUi()
-        {
-            if (!_runPlanarLive || _triggerMode
-                || _runPlanarShadow == null || _runDevice == null
-                || !_runFastMetrics || _decimFactor != 1
-                || !IsDirectPlanarAcquireMode(_acquireMode) || _sincFactor > 1
-                || (DisplayMode != 0 && DisplayMode != 1)
-                || (DisplayMode == 1 && (_planarXyNeedsCompatBridge || ChartSinkOff))
-                || !_planarDirectRequested || _planarDirectSettings == null
-                || _planarDirectBuilder == null || _planarDirectLines == null
-                || _runXferFamily != Enf.OcsFFT.Core.Signals.WireFamily.Raw
-                || ScopeTapHub.RequiresCompatibilityFeed || _mathFormula != null
-                || _singleRollingPending
-                || AnyScopeLogWaveActive())
-                return false;
-            var session = _runPlanarShadow;
-            if (session.RejectedFrames != 0 || session.FaultCount != 0)
-                return false;
-            if (DisplayMode == 0 && _planarDirectBlockReason != null
-                && !string.Equals(_planarDirectBlockReason, PlanarDirectWarmingReason, StringComparison.Ordinal)
-                && _planarDirectConsecutiveBlockTicks >= 8
-                && !_planarDirectActive)
-                return false;
-            var lines = _planarDirectLines;
-            var settings = _planarDirectSettings;
-            if (settings.Length != lines.Length) return false;
-            for (int p = 0; p < lines.Length; p++)
-            {
-                int ch = lines[p];
-                if (_chanVisible != null && ch < _chanVisible.Length && !_chanVisible[ch]) continue;
-                if (ch < 0 || _chanCfg == null || ch >= _chanCfg.Length || _chanCfg[ch] == null
-                    || !_chanCfg[ch].IsUnchangedDisplaySettings(settings[p]))
-                    return false;
-                double lineSkew = MaskScreenOffset(ch);
-                if (double.IsNaN(lineSkew) || double.IsInfinity(lineSkew))
-                    return false;
-                if (DisplayMode == 1 && (_chanSkew == null || ch >= _chanSkew.Length || _chanSkew[ch] != 0))
-                    return false;
-            }
-            return true;
-        }
-
         private bool IsPlanarFftEligibleNow()
         {
             if (_triggerMode || _runPlanarShadow == null || _runPlanarFftTap == null)
                 return false;
-            if (!_runPlanarLive || !IsDirectPlanarAcquireMode(_acquireMode) || _decimFactor != 1)
-                return false;
-            if (_runXferFamily != Enf.OcsFFT.Core.Signals.WireFamily.Raw)
+            if (!_runPlanarLive || _runXferFamily != Enf.OcsFFT.Core.Signals.WireFamily.Raw)
                 return false;
             if (_singleRollingPending)
                 return false;
@@ -12896,9 +12868,7 @@ namespace Enf.OcsFFT.App.Views
         {
             if (_triggerMode || _runPlanarShadow == null || _runPlanarStftTap == null)
                 return false;
-            if (!_runPlanarLive || !IsDirectPlanarAcquireMode(_acquireMode) || _decimFactor != 1)
-                return false;
-            if (_runXferFamily != Enf.OcsFFT.Core.Signals.WireFamily.Raw)
+            if (!_runPlanarLive || _runXferFamily != Enf.OcsFFT.Core.Signals.WireFamily.Raw)
                 return false;
             if (_singleRollingPending)
                 return false;
@@ -12906,15 +12876,13 @@ namespace Enf.OcsFFT.App.Views
             return !session.Store.IsFaulted && session.RejectedFrames == 0 && session.FaultCount == 0;
         }
 
-        private void UpdateSlimCompatibilityGatingUi()
+        private void UpdatePlanarEligibilityUi()
         {
             TryRearmDirectPlanarDisplay();
             long runId = ScopeTapHub.Current.RunId;
+            ScopeTapHub.UpdatePlanarProcessing(_acquireMode, _decimFactor, _avgCount);
             ScopeTapHub.SetPlanarFftEligible(runId, IsPlanarFftEligibleNow());
             ScopeTapHub.SetPlanarStftEligible(runId, IsPlanarStftEligibleNow());
-            var session = _runPlanarShadow;
-            if (session == null || _triggerMode) return;
-            session.SetCompatibilityBridgePaused(ShouldPausePlanarCompatibilityBridgeUi());
         }
 
         private void SeedScopeTapFromPlanarTailOnStop(
@@ -12923,23 +12891,17 @@ namespace Enf.OcsFFT.App.Views
         {
             if (planar == null || fftTap == null || !ScopeTapHub.HasSubscribers || _tapProducer == null)
                 return;
-            long compatSkippedFrames, compatSkippedSamples, compatGapStart, compatGapEnd;
-            planar.GetCompatibilitySkipStats(
-                out compatSkippedFrames, out compatSkippedSamples, out compatGapStart, out compatGapEnd);
-            if (compatSkippedSamples <= 0 && compatSkippedFrames <= 0) return;
 
             var tailScratch = new double[ScopeTapChannel.RingCapacity];
             long subEpoch = ScopeTapHub.MsoSubscriptionEpoch;
             for (int ch = 0; ch < ChannelCatalog.AnalogInputCount; ch++)
             {
                 if (planar.GetPlaneForScopeChannel(ch) < 0) continue;
-                if (ScopeTapHub.Channels[ch].Written > 0 && !planar.CompatibilityBridgePaused) continue;
+                if (ScopeTapHub.Channels[ch].Written > 0) continue;
                 Enf.OcsFFT.Core.Acquisition.PlanarFftSnapshotInfo info;
                 if (!fftTap.TrySnapshotLatest(ch, tailScratch, out info) || info.Copied <= 0)
                     continue;
-                if (ScopeTapHub.Channels[ch].Written > 0)
-                    ScopeTapHub.TryNoteGap(_tapProducer, ch, Math.Max(1L, compatSkippedSamples));
-                else if (info.LastHoleMissingSamples > 0 && info.Copied < ScopeTapChannel.RingCapacity)
+                if (info.LastHoleMissingSamples > 0 && info.Copied < ScopeTapChannel.RingCapacity)
                     ScopeTapHub.TryNoteGap(_tapProducer, ch, info.LastHoleMissingSamples);
                 var slice = new double[info.Copied];
                 Array.Copy(tailScratch, slice, info.Copied);
@@ -12949,24 +12911,45 @@ namespace Enf.OcsFFT.App.Views
 
         private void SnapshotPlanarTailToDeepBufferOnStop(Enf.OcsFFT.Core.Acquisition.PlanarLiveSession planar)
         {
-            if (planar == null || _deepBuffer == null || _chanCfg == null || _deepBufferCap <= 0) return;
-            long compatSkippedFrames, compatSkippedSamples, compatGapStart, compatGapEnd;
-            planar.GetCompatibilitySkipStats(
-                out compatSkippedFrames, out compatSkippedSamples, out compatGapStart, out compatGapEnd);
-            if (compatSkippedSamples <= 0 && compatSkippedFrames <= 0) return;
+            if (planar == null || _deepBuffer == null || _chanCfg == null || _deepBufferCap <= 0 || !_runPlanarLive) return;
+            bool needSnapshot = _runXferFamily == Enf.OcsFFT.Core.Signals.WireFamily.Raw
+                && !planar.Store.IsFaulted && planar.RejectedFrames == 0 && planar.FaultCount == 0;
+            if (!needSnapshot)
+            {
+                for (int p = 0; p < planar.PlaneCount; p++)
+                {
+                    int ch = planar.GetScopeChannelForPlane(p);
+                    if (ch >= 0 && ch < _deepBuffer.Length && _deepBuffer[ch] != null && _deepBuffer[ch].Count == 0)
+                    {
+                        needSnapshot = true;
+                        break;
+                    }
+                }
+            }
+            if (!needSnapshot) return;
             try
             {
                 var snap = planar.Store.CaptureSnapshot();
                 long avail = snap.PublishedG - snap.FirstValidG;
-                if (!snap.IsSeeded || avail <= 0) return;
+                if (!snap.IsSeeded || avail <= 0 || !(snap.SampleRateHz > 0.0)) return;
                 int planes = planar.PlaneCount;
-                long copyCount = Math.Min(avail, (long)_deepBufferCap);
+                int d = _decimFactor > 1 ? _decimFactor : 1;
+                var acq = _acquireMode;
+                int avgN = _avgCount > 1 ? _avgCount : 1;
+                long rawPerOut = Enf.OcsFFT.Core.Acquisition.PlanarConditioningTracker.RawSamplesPerOutputSample(acq, d);
+                long stepAlign = Math.Max(1L, rawPerOut);
+                long copyCount = Math.Min(avail, (long)_deepBufferCap * Math.Max(1L, d));
+                copyCount = (copyCount / stepAlign) * stepAlign;
+                if (copyCount <= 0) return;
                 long startG = snap.PublishedG - copyCount;
                 var maps = new Enf.OcsFFT.Core.Acquisition.ChannelLinearMap[planes];
                 int chunkMax = Enf.OcsFFT.Core.Acquisition.PlanarAcquisitionStore.MaxSynchronizedDisplayPoints;
+                chunkMax -= chunkMax % (int)stepAlign;
+                if (chunkMax < (int)stepAlign) chunkMax = (int)stepAlign;
                 int firstChunkCap = (int)Math.Min(copyCount, chunkMax);
                 var buffers = new double[planes][];
                 for (int p = 0; p < planes; p++) buffers[p] = new double[firstChunkCap];
+                double[] procScratch = (d > 1 || acq != AcquireMode.Sample) ? new double[firstChunkCap] : null;
                 lock (_deepContinuityGate)
                 {
                     for (int p = 0; p < planes; p++)
@@ -12979,6 +12962,8 @@ namespace Enf.OcsFFT.App.Views
                             _deepSeamsR65[ch].Clear();
                             _deepDroppedSeamR65[ch] = 0;
                         }
+                        if (ch >= 0 && ch < _chanCfg.Length && _chanCfg[ch] != null)
+                            _chanCfg[ch].SetSampleRate(snap.SampleRateHz);
                     }
                 }
                 lock (_rateEpochsGate)
@@ -13012,11 +12997,35 @@ namespace Enf.OcsFFT.App.Views
                                 if (runStart >= 0)
                                 {
                                     int len = i - runStart;
-                                    var slice = new double[len];
-                                    Buffer.BlockCopy(buffers[p], runStart * sizeof(double), slice, 0, len * sizeof(double));
-                                    var processed = _chanCfg[ch].Process(slice);
-                                    AppendDeepChunk(ch, processed, priorSkipped[p]);
-                                    priorSkipped[p] = false;
+                                    int usable = (len / (int)stepAlign) * (int)stepAlign;
+                                    if (usable > 0)
+                                    {
+                                        var slice = new double[usable];
+                                        Buffer.BlockCopy(buffers[p], runStart * sizeof(double), slice, 0, usable * sizeof(double));
+                                        var processed = _chanCfg[ch].Process(slice);
+                                        if (procScratch != null)
+                                        {
+                                            int outLen;
+                                            Enf.OcsFFT.Core.Acquisition.PlanarConditioningTracker.ProcessDecimatedAndAcquireMode(
+                                                processed, processed.Length, acq, d, avgN, procScratch, out outLen);
+                                            if (outLen > 0)
+                                            {
+                                                var outExact = new double[outLen];
+                                                Buffer.BlockCopy(procScratch, 0, outExact, 0, outLen * sizeof(double));
+                                                AppendDeepChunk(ch, outExact, priorSkipped[p]);
+                                                priorSkipped[p] = false;
+                                            }
+                                        }
+                                        else
+                                        {
+                                            AppendDeepChunk(ch, processed, priorSkipped[p]);
+                                            priorSkipped[p] = false;
+                                        }
+                                    }
+                                    else
+                                    {
+                                        priorSkipped[p] = true;
+                                    }
                                     runStart = -1;
                                 }
                                 if (i < n) priorSkipped[p] = true;
@@ -13038,7 +13047,7 @@ namespace Enf.OcsFFT.App.Views
         private void OnStreamTick(object sender, EventArgs e)
         {
             if (!_running || _triggerMode) return;
-            UpdateSlimCompatibilityGatingUi();
+            UpdatePlanarEligibilityUi();
             _uiTickFires++;   // R282at-B6 census tf=: the tick's own SURVIVAL count (utk measures cost, tf measures life — the starved bench read utk=0 for whole runs because the tick never ran)
             long tickStart = System.Diagnostics.Stopwatch.GetTimestamp();
             // R654 (F5): the hold lives HERE, at the snapshot. Not at the
@@ -13199,8 +13208,9 @@ namespace Enf.OcsFFT.App.Views
                     || provSnap.ActiveSampleRate != tapContext.ProvRate
                     || provSnap.AvgCount != tapContext.ProvDepth))
             {
-                double provEff = provSnap.AcquireMode == AcquireMode.HighRes
-                    ? provSnap.ActiveSampleRate * 0.5 : provSnap.ActiveSampleRate;
+                double provRaw = provSnap.ActiveSampleRate * Math.Max(1, provSnap.DecimFactor);
+                double provEff = Enf.OcsFFT.Core.Acquisition.PlanarConditioningTracker.EffectiveProcessedRateHz(
+                    provRaw, provSnap.AcquireMode, provSnap.DecimFactor);
                 if (ScopeTapHub.TrySetProvenance(tapContext.Producer, BuildTapProvenance(provEff,
                     provSnap.AcquireMode, provSnap.DecimFactor, provSnap.AvgCount,
                     ScopeTapHub.Current.ResolutionBits)))
@@ -13209,6 +13219,12 @@ namespace Enf.OcsFFT.App.Views
                     tapContext.ProvDecim = provSnap.DecimFactor;
                     tapContext.ProvRate = provSnap.ActiveSampleRate;
                     tapContext.ProvDepth = provSnap.AvgCount;
+                    if (_runPlanarLive && _runPlanarShadow != null)
+                    {
+                        ScopeTapHub.UpdatePlanarProcessing(provSnap.AcquireMode, provSnap.DecimFactor, provSnap.AvgCount);
+                        if (_fastMetricsFeed != null)
+                            _fastMetricsFeed.SetProcessing(provSnap.AcquireMode, provSnap.DecimFactor, provSnap.AvgCount);
+                    }
                 }
                 // Losing the global tap lease blocks this worker's tap
                 // publications, not the rest of its local acquisition.
@@ -13391,32 +13407,15 @@ namespace Enf.OcsFFT.App.Views
             }
 
             var planarSession = _runPlanarShadow;
-            bool planarCompatPaused = planarSession != null && planarSession.CompatibilityBridgePaused;
-            if (planarSession != null)
+            bool planarDirectDrain = _runPlanarLive && planarSession != null && _runDevice != null
+                && planarSession.IsForDevice(_runDevice)
+                && _runXferFamily == Enf.OcsFFT.Core.Signals.WireFamily.Raw
+                && !planarSession.Store.IsFaulted
+                && planarSession.RejectedFrames == 0 && planarSession.FaultCount == 0;
+            if (planarSession != null && !planarDirectDrain)
             {
-                bool workerModeCompatiblePre = tickInR66 == null
-                    || (tickInR66.DecimFactor == 1 && IsDirectPlanarAcquireMode(tickInR66.AcquireMode));
-                if (!workerModeCompatiblePre)
-                {
-                    ScopeTapHub.SetPlanarFftEligible(ScopeTapHub.Current.RunId, false);
-                    ScopeTapHub.SetPlanarStftEligible(ScopeTapHub.Current.RunId, false);
-                }
-                bool workerMustResumePre = ScopeTapHub.RequiresCompatibilityFeed || _mathFormula != null
-                    || _singleRollingPending || _displayHold
-                    || (tickInR66 != null && tickInR66.DisplayMode == 1
-                        && (_planarXyNeedsCompatBridge || planarSession.RejectedFrames != 0 || planarSession.FaultCount != 0))
-                    || (tickInR66 != null && (!tickInR66.FastMetrics || !workerModeCompatiblePre
-                        || tickInR66.SincFactor > 1
-                        || (tickInR66.DisplayMode != 0 && tickInR66.DisplayMode != 1)));
-                if (workerMustResumePre)
-                {
-                    planarSession.SetCompatibilityBridgePaused(false);
-                    planarCompatPaused = false;
-                }
-                else if (planarCompatPaused)
-                {
-                    Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource.SyncAllToTail(_runPlanarSourcesFrozen);
-                }
+                ScopeTapHub.SetPlanarFftEligible(ScopeTapHub.Current.RunId, false);
+                ScopeTapHub.SetPlanarStftEligible(ScopeTapHub.Current.RunId, false);
             }
 
             for (int ch = 0; ch < _sources.Length; ch++)
@@ -13424,7 +13423,7 @@ namespace Enf.OcsFFT.App.Views
                 if (myGen != Volatile.Read(ref _drainGeneration)) return;   // R282at part B: the generation gates every pull/publish — a stale chunk is dropped, not fed
                 ISampleSource source = _sources[ch];
                 if (source == null) continue;
-                if (planarCompatPaused && source is Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource)
+                if (planarDirectDrain && source is Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource)
                     continue;
 
                 // E-3 (R8-1): the cfg rate rides the frozen snapshot (the
@@ -13962,12 +13961,49 @@ namespace Enf.OcsFFT.App.Views
             // PERSISTENT failure streak (240 ticks ~ 2 s) disables a formula
             // — a genuinely bad formula still dies, with its message; a
             // transient never does.
+            if (planarDirectDrain)
+            {
+                AcquireMode pAcq = tickInR66 != null ? tickInR66.AcquireMode : _acquireMode;
+                int pDecim = Math.Max(1, tickInR66 != null ? tickInR66.DecimFactor : _decimFactor);
+                int pAvg = Math.Max(1, tickInR66 != null ? tickInR66.AvgCount : _avgCount);
+                double pRawRate = (tickInR66 != null ? tickInR66.ActiveSampleRate : _activeSampleRate) * pDecim;
+                double pEffRate = Enf.OcsFFT.Core.Acquisition.PlanarConditioningTracker.EffectiveProcessedRateHz(
+                    pRawRate, pAcq, pDecim);
+                if (pEffRate > 0.0)
+                {
+                    _drainAcqRateHz = pEffRate;
+                    AnnounceAcquiredRate(pEffRate, tapContext.Producer);
+                }
+                if (_scopeLog != null && AnyScopeLogWaveOrInputActive())
+                    ServiceDirectPlanarScopeLogger(planarSession, _chanCfg, pAcq, pDecim, pAvg);
+                long curIngest = planarSession.IngestedSamplesTotal;
+                long deltaIngest = curIngest - _planarIngestedSamplesCounted;
+                if (deltaIngest > 0)
+                {
+                    _planarIngestedSamplesCounted = curIngest;
+                    int pCount = Math.Max(1, planarSession.PlaneCount);
+                    long rawPerOut = Math.Max(1L,
+                        Enf.OcsFFT.Core.Acquisition.PlanarConditioningTracker.RawSamplesPerOutputSample(pAcq, pDecim));
+                    long outPerPlane = deltaIngest / (pCount * rawPerOut);
+                    if (outPerPlane > 0)
+                    {
+                        for (int p = 0; p < planarSession.PlaneCount; p++)
+                        {
+                            int sc = planarSession.GetScopeChannelForPlane(p);
+                            if (sc >= 0 && sc < _chanPulledTotal.Length)
+                                _chanPulledTotal[sc] += outPerPlane;
+                        }
+                        _fps.AddPoints((int)Math.Min(int.MaxValue, deltaIngest / Math.Max(1L, pDecim)));
+                    }
+                }
+            }
+
             if (myGen != Volatile.Read(ref _drainGeneration)) return;   // R282at part B: the math block is a publish — the gate rides it
             // R282at part B (law 2): the math gate reads the display mode
             // from the frozen snapshot — DisplayMode the property reads
             // the WPF combo, and this is the worker thread.
             int mathDisplay = _drainIn != null ? _drainIn.DisplayMode : Volatile.Read(ref _planarTargetDisplayMode);
-            if (mathDisplay == 0 && _mathFormula != null && _mathTickBuf != null)
+            if (!planarDirectDrain && mathDisplay == 0 && _mathFormula != null && _mathTickBuf != null)
             {
                 try
                 {
@@ -14181,14 +14217,29 @@ namespace Enf.OcsFFT.App.Views
             {
                 bool anySource = false;
                 bool caughtFullWindow = false;
-                for (int ch = 0; ch < _sources.Length && ch < _chanPulledTotal.Length; ch++)
+                if (planarDirectDrain)
                 {
-                    if (_sources[ch] == null) continue;
-                    anySource = true;
-                    if (_chanPulledTotal[ch] >= _displayWindowSamples)
+                    anySource = planarSession.PlaneCount > 0;
+                    AcquireMode sAcq = tickInR66 != null ? tickInR66.AcquireMode : _acquireMode;
+                    int sDecim = Math.Max(1, tickInR66 != null ? tickInR66.DecimFactor : _decimFactor);
+                    long rawPerOut = Math.Max(1L,
+                        Enf.OcsFFT.Core.Acquisition.PlanarConditioningTracker.RawSamplesPerOutputSample(sAcq, sDecim));
+                    var sSnap = planarSession.Store.CaptureSnapshot();
+                    long availOut = sSnap.IsSeeded && sSnap.PublishedG > sSnap.FirstValidG
+                        ? (sSnap.PublishedG - sSnap.FirstValidG) / rawPerOut : 0L;
+                    if (availOut >= _displayWindowSamples) caughtFullWindow = true;
+                }
+                else
+                {
+                    for (int ch = 0; ch < _sources.Length && ch < _chanPulledTotal.Length; ch++)
                     {
-                        caughtFullWindow = true;
-                        break;
+                        if (_sources[ch] == null) continue;
+                        anySource = true;
+                        if (_chanPulledTotal[ch] >= _displayWindowSamples)
+                        {
+                            caughtFullWindow = true;
+                            break;
+                        }
                     }
                 }
                 if (!anySource || caughtFullWindow)
@@ -14370,8 +14421,7 @@ namespace Enf.OcsFFT.App.Views
 
         private bool IsFastMetricsReadoutActive()
         {
-            return _fastMetricsFeed != null
-                && !_triggerMode && _decimFactor == 1 && IsDirectPlanarAcquireMode(_acquireMode);
+            return _fastMetricsFeed != null && !_triggerMode;
         }
 
         private bool TryGetFastMetricSnapshot(int ch, out Enf.OcsFFT.Core.Acquisition.PlanarMeasurementSnapshot snap)
@@ -14388,7 +14438,7 @@ namespace Enf.OcsFFT.App.Views
                 }
                 return false;
             }
-            if (!_running && !_triggerMode && _decimFactor == 1 && IsDirectPlanarAcquireMode(_acquireMode)
+            if (!_running && !_triggerMode
                 && _hasStoppedFastMetrics && _stoppedFastMetrics[ch].HasData)
             {
                 snap = _stoppedFastMetrics[ch];
@@ -14897,10 +14947,9 @@ namespace Enf.OcsFFT.App.Views
         private string BuildCensusXe()
         {
             double liveX;
-            if (_planarDirectActive && _planarDirectBuilder != null
-                && !double.IsNaN(_planarDirectBuilder.StorePublishedLastSeconds))
+            if (_planarDirectActive && !double.IsNaN(_planarDirectLastLiveEdgeSec))
             {
-                liveX = _planarDirectBuilder.StorePublishedLastSeconds;
+                liveX = _planarDirectLastLiveEdgeSec;
             }
             else if (!TryGetLiveEdgeX(out liveX))
             {
@@ -15718,7 +15767,7 @@ namespace Enf.OcsFFT.App.Views
             if (profileChunk) drainProfile.Mark(4);
             bool fastMetricsDrain = geo != null
                 ? geo.FastMetrics
-                : (_runFastMetrics && !_triggerMode && _decimFactor == 1 && IsDirectPlanarAcquireMode(_acquireMode));
+                : (_runFastMetrics && !_triggerMode);
             if (fastMetricsDrain)
             {
                 // M4: the per-sample state machine is bypassed; panels and
@@ -15844,6 +15893,15 @@ namespace Enf.OcsFFT.App.Views
             worker.Start();
         }
 
+        private int CurrentBwLimitMask()
+        {
+            int mask = 0;
+            if (_chanCfg == null) return 0;
+            for (int ch = 0; ch < _chanCfg.Length && ch < 16; ch++)
+                if (_chanCfg[ch] != null && _chanCfg[ch].BwLimit) mask |= 1 << ch;
+            return mask;
+        }
+
         private void PlanarFrameWorkerLoop(int myGen)
         {
             if (_preparedPlanarSlots == null)
@@ -15862,14 +15920,21 @@ namespace Enf.OcsFFT.App.Views
                     else
                         seenFrames = session.IngestedFrames;
                     if (!_running || myGen != Volatile.Read(ref _planarFrameGeneration)) break;
-                    bool preferEnvelope = _acquireMode == AcquireMode.Envelope;
+                    AcquireMode modeNow = _acquireMode;
+                    int decimNow = _decimFactor > 1 ? _decimFactor : 1;
+                    int avgNow = _avgCount > 1 ? _avgCount : 1;
+                    int sincNow = _sincFactor > 1 ? _sincFactor : 1;
+                    string mathFormulaNow = _mathFormula;
+                    double mathVdivNow = Volatile.Read(ref _cachedMathVdiv);
+                    double mathPosNow = Volatile.Read(ref _cachedMathPosition);
+                    double mathXPosNow = Volatile.Read(ref _cachedMathXPosSeconds);
+                    bool preferEnvelope = modeNow == AcquireMode.Envelope;
                     if (_triggerMode || Volatile.Read(ref _planarTargetDisplayMode) != 0 || _displayHold
                         || !_planarDirectRequested || !_runPlanarLive
-                        || !IsDirectPlanarAcquireMode(_acquireMode) || _decimFactor != 1
                         || _runXferFamily != Enf.OcsFFT.Core.Signals.WireFamily.Raw
-                        || _sincFactor > 1 || _mathFormula != null || !(_activeSampleRate > 0.0)
-                        || session.RejectedFrames != 0 || session.CompatibilityRejectedFrames != 0
-                        || session.FaultCount != 0)
+                        || !(_activeSampleRate > 0.0)
+                        || session.RejectedFrames != 0
+                        || session.FaultCount != 0 || session.Store.IsFaulted)
                         continue;
 
                 int planeCount = session.PlaneCount;
@@ -15913,7 +15978,12 @@ namespace Enf.OcsFFT.App.Views
                         slot.Vdiv = new double[planeCount];
                         slot.Position = new double[planeCount];
                         slot.Skews = new double[planeCount];
+                        slot.BwLimits = new bool[planeCount];
                         slot.ComposedMaps = new Enf.OcsFFT.Core.Acquisition.ChannelLinearMap[planeCount];
+                    }
+                    else if (slot.BwLimits == null || slot.BwLimits.Length != planeCount)
+                    {
+                        slot.BwLimits = new bool[planeCount];
                     }
                     Array.Copy(_planarDirectLines, slot.Lines, planeCount);
                     Array.Copy(_planarDirectSettings, slot.Settings, planeCount);
@@ -15933,15 +16003,24 @@ namespace Enf.OcsFFT.App.Views
                     var builder = slot.Builder;
                     var composed = slot.ComposedMaps;
                     bool mapsOk = true;
+                    int bwMaskNow = 0;
                     for (int p = 0; p < planeCount; p++)
                     {
                         int ch = linesCopy[p];
                         if (_chanCfg == null || ch < 0 || ch >= _chanCfg.Length || _chanCfg[ch] == null)
                         { mapsOk = false; break; }
+                        bool bw = _chanCfg[ch].BwLimit;
+                        slot.BwLimits[p] = bw;
+                        if (bw && ch >= 0 && ch < 16) bwMaskNow |= 1 << ch;
                         composed[p] = session.UpdateConditioningMap(p, _chanCfg[ch]);
                         if (!composed[p].IsValid) { mapsOk = false; break; }
                     }
                     if (!mapsOk) continue;
+
+                    double rawExpectedRate = sampleRate * decimNow;
+                    double effRate = Enf.OcsFFT.Core.Acquisition.PlanarConditioningTracker.EffectiveProcessedRateHz(
+                        rawExpectedRate, modeNow, decimNow);
+                    if (!(effRate > 0.0)) continue;
 
                     long storeFirstG = 0, storePublishedG = 0;
                     double storeFirstSec = 0.0, storeLastSec = 0.0, storeDt = 0.0;
@@ -15955,7 +16034,7 @@ namespace Enf.OcsFFT.App.Views
                         if (!session.Store.TryGetRetainedTimeBounds(out storeFirstG, out storePublishedG,
                             out storeFirstSec, out storeLastSec, out storeDt) || storePublishedG - storeFirstG < 2L)
                             break;
-                        double sampleSec = sampleRate > 0.0 ? 1.0 / sampleRate : storeDt;
+                        double sampleSec = effRate > 0.0 ? 1.0 / effRate : storeDt;
                         double storeRetainedSpan = Math.Max(storeDt, storeLastSec - storeFirstSec);
                         double maxRight = storeLastSec + 0.5 * sampleSec;
                         if (!double.IsNaN(pageAnchorRight))
@@ -16000,7 +16079,9 @@ namespace Enf.OcsFFT.App.Views
                             right = storeLastSec - effOff + 0.5 * sampleSec;
                         }
                         left = right - spanWidth;
-                        if (builder.TryBuild(left, right, composed, skewsCopy, preferEnvelope) && builder.Count > 0)
+                        if (builder.TryBuildWithProcessing(
+                            left, right, composed, slot.BwLimits, skewsCopy,
+                            modeNow, decimNow, avgNow, sincNow) && builder.Count > 0)
                         {
                             built = true;
                             break;
@@ -16009,7 +16090,7 @@ namespace Enf.OcsFFT.App.Views
                     if (!built) continue;
                     var snapshot = builder.Snapshot;
                     if (snapshot.TimeAxis == null || !snapshot.TimeAxis.IsSeeded) continue;
-                    if (Math.Abs(snapshot.SampleRateHz - sampleRate) > Math.Max(1e-6, sampleRate * 1e-6)) continue;
+                    if (Math.Abs(snapshot.SampleRateHz - rawExpectedRate) > Math.Max(1e-6, rawExpectedRate * 1e-6)) continue;
 
                     bool builtOv = hasOverview && builder.TryBuildOverview(composed);
                     double liveEdgeSec = builder.StorePublishedLastSeconds;
@@ -16017,7 +16098,61 @@ namespace Enf.OcsFFT.App.Views
                     double retainedSpanSec = Math.Max(storeDt, liveEdgeSec - oldestSec);
                     if (!(retainedSpanSec > 0.0)) retainedSpanSec = Math.Max(storeDt, 1e-9);
 
+                    bool hasMathEval = false;
+                    var mathMode = Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder.FrameMode.Empty;
+                    int mathCount = 0;
+                    string mathErr = null;
+                    if (!string.IsNullOrWhiteSpace(mathFormulaNow))
+                    {
+                        bool anyNonZeroSkew = false;
+                        for (int p = 0; p < planeCount; p++)
+                            if (skewsCopy[p] != 0.0) { anyNonZeroSkew = true; break; }
+                        var mathBuilder = builder;
+                        bool mathBuiltOk = true;
+                        if (anyNonZeroSkew)
+                        {
+                            if (slot.MathBuilder == null || !object.ReferenceEquals(slot.MathBuilder.Store, session.Store))
+                                slot.MathBuilder = new Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder(session.Store, 2048, 2048);
+                            mathBuilder = slot.MathBuilder;
+                            mathBuiltOk = mathBuilder.TryBuildWithProcessing(
+                                left, right, composed, slot.BwLimits, null,
+                                modeNow, decimNow, avgNow, sincNow) && mathBuilder.Count > 0;
+                        }
+                        double[] evalMathX, evalMathY, evalMathMin, evalMathMax;
+                        bool[] evalMathHas, evalMathGap;
+                        if (mathBuiltOk && mathBuilder.TryEvaluateMath(
+                            mathFormulaNow, linesCopy, out mathMode, out mathCount,
+                            out evalMathX, out evalMathY, out evalMathMin, out evalMathMax,
+                            out evalMathHas, out evalMathGap, out mathErr) && mathCount > 0)
+                        {
+                            if (slot.MathX == null || slot.MathX.Length < mathCount)
+                                slot.MathX = new double[mathCount];
+                            for (int k = 0; k < mathCount; k++)
+                                slot.MathX[k] = evalMathX[k] + mathXPosNow;
+                            slot.MathY = evalMathY;
+                            slot.MathMin = evalMathMin;
+                            slot.MathMax = evalMathMax;
+                            slot.MathHas = evalMathHas;
+                            slot.MathGap = evalMathGap;
+                            hasMathEval = true;
+                        }
+                    }
+
                     slot.Session = session;
+                    slot.AcquireMode = modeNow;
+                    slot.DecimFactor = decimNow;
+                    slot.AvgCount = avgNow;
+                    slot.SincFactor = sincNow;
+                    slot.BwLimitMask = bwMaskNow;
+                    slot.EffectiveSampleRate = effRate;
+                    slot.HasMath = hasMathEval;
+                    slot.MathFormula = mathFormulaNow;
+                    slot.MathVdiv = mathVdivNow;
+                    slot.MathPosition = mathPosNow;
+                    slot.MathXPosSeconds = mathXPosNow;
+                    slot.MathMode = mathMode;
+                    slot.MathCount = mathCount;
+                    slot.MathError = mathErr;
                     slot.VisibleMask = visibleMask;
                     slot.Left = left;
                     slot.Right = right;
@@ -16132,12 +16267,11 @@ namespace Enf.OcsFFT.App.Views
                 || _runDevice == null || !session.IsForDevice(_runDevice) || lines.Length != session.PlaneCount
                 || settings.Length != lines.Length || vdiv == null || position == null || skews == null
                 || vdiv.Length != lines.Length || position.Length != lines.Length || skews.Length != lines.Length
-                || _triggerMode || !IsDirectPlanarAcquireMode(_acquireMode)
-                || _decimFactor != 1 || _runXferFamily != Enf.OcsFFT.Core.Signals.WireFamily.Raw
-                || _sincFactor > 1 || _mathFormula != null || !(_activeSampleRate > 0)
-                || session.RejectedFrames != 0 || session.CompatibilityRejectedFrames != 0 || session.FaultCount != 0
+                || _triggerMode || _runXferFamily != Enf.OcsFFT.Core.Signals.WireFamily.Raw
+                || !(_activeSampleRate > 0)
+                || session.RejectedFrames != 0 || session.FaultCount != 0 || session.Store.IsFaulted
                 || ScopeChart.StreamBackwardChunkDrops() != 0)
-                return NotePlanarDirectBlock("run not eligible (mode/decim/source/session)");
+                return NotePlanarDirectBlock("run not eligible (mode/source/session)");
             bool paramsMoved = false;
             int visibleMask = 0;
             for (int p = 0; p < lines.Length; p++)
@@ -16207,9 +16341,20 @@ namespace Enf.OcsFFT.App.Views
                 try
                 {
                     var slot = _preparedPlanarSlots[slotIdx];
-                    bool wantEnvelope = _acquireMode == AcquireMode.Envelope;
+                    AcquireMode modeNow = _acquireMode;
+                    int decimNow = _decimFactor > 1 ? _decimFactor : 1;
+                    int avgNow = _avgCount > 1 ? _avgCount : 1;
+                    int sincNow = _sincFactor > 1 ? _sincFactor : 1;
+                    int bwMaskNow = CurrentBwLimitMask();
+                    bool wantEnvelope = modeNow == AcquireMode.Envelope;
+                    double mathXPosNow = MathXPosSeconds();
                     if (slot == null || !slot.Valid || !object.ReferenceEquals(slot.Session, session)
                         || slot.VisibleMask != visibleMask || slot.PreferEnvelope != wantEnvelope
+                        || slot.AcquireMode != modeNow || slot.DecimFactor != decimNow
+                        || slot.AvgCount != avgNow || slot.SincFactor != sincNow
+                        || slot.BwLimitMask != bwMaskNow
+                        || !string.Equals(slot.MathFormula, _mathFormula, StringComparison.Ordinal)
+                        || (!string.IsNullOrWhiteSpace(_mathFormula) && Math.Abs(slot.MathXPosSeconds - mathXPosNow) > 1e-12)
                         || Math.Abs(slot.SpanWidth - spanWidth) > Math.Max(1e-12, spanWidth * 1e-4)
                         || slot.Builder == null || slot.Builder.Count <= 0)
                         return NotePlanarDirectBlock(PlanarDirectWarmingReason);
@@ -16239,8 +16384,36 @@ namespace Enf.OcsFFT.App.Views
                         return NotePlanarDirectBlock("chart rejected frame");
                     if (slot.HasOverview && ovVisible)
                         ScopeChart.TryApplyDirectPlanarStandaloneOverview(slot.Builder, useLines, useVdiv, usePos, visibleMask);
+
+                    if (!string.IsNullOrWhiteSpace(_mathFormula))
+                    {
+                        double mathVd = MathVdivOf();
+                        double mathP = MathPositionOf();
+                        if (slot.HasMath && slot.MathCount > 0 && mathVd > 0.0)
+                        {
+                            ScopeChart.SetLineVisible(5, true);
+                            ScopeChart.TryApplyDirectPlanarAuxPointsOrBuckets(
+                                5, slot.MathMode, slot.MathCount, slot.MathX, slot.MathY,
+                                slot.MathMin, slot.MathMax, slot.MathHas, slot.MathGap,
+                                mathVd, mathP,
+                                slot.Left, slot.Right, slot.LiveEdgeSec, slot.OldestSec, slot.RetainedSpanSec);
+                            _seriesRewriteCount++;
+                        }
+                        else
+                        {
+                            ScopeChart.ClearDirectPlanarState(5);
+                            if (!string.IsNullOrEmpty(slot.MathError) && ConfigHint != null)
+                                ConfigHint.Text = "MATH: " + slot.MathError;
+                        }
+                    }
+                    else
+                    {
+                        ScopeChart.ClearDirectPlanarState(5);
+                    }
+
                     _planarDirectLastVisibleMask = visibleMask;
                     _planarDirectLastPreferEnvelope = slot.PreferEnvelope;
+                    _planarDirectLastLiveEdgeSec = slot.LiveEdgeSec;
                     _lastConsumedPlanarSlot = slotIdx;
                     for (int p = 0; p < useLines.Length; p++)
                         if ((visibleMask & (1 << useLines[p])) != 0) _seriesRewriteCount++;
@@ -16266,11 +16439,15 @@ namespace Enf.OcsFFT.App.Views
                 _planarDirectBlockReason = null;
                 _planarDirectConsecutiveBlockTicks = 0;
             }
+            else
+            {
+                _planarDirectLastLiveEdgeSec = double.NaN;
+            }
             if (!_planarDirectRequested || _planarDirectActive == active) return;
             _planarDirectActive = active;
             string message = active
-                ? "Direct planar chart active; exact-index cursor reads may use planar data; measurements, analysis and recording use compatibility data."
-                : "Direct planar chart unavailable for this frame; using the compatibility mirror.";
+                ? "Direct planar chart active (unified direct-planar acquisition, math, measurements, and analysis)."
+                : "Direct planar chart unavailable for this frame; using the mirror fallback.";
             // Equal-grid availability may change every pass. Report each
             // transition kind at most once per run rather than flooding logs
             // and growing ConfigHint indefinitely while it oscillates.
@@ -16289,11 +16466,12 @@ namespace Enf.OcsFFT.App.Views
                 || _planarDirectVdiv == null || _planarDirectPosition == null || _planarDirectSkews == null
                 || _planarDirectVdiv.Length != _planarDirectLines.Length || _planarDirectPosition.Length != _planarDirectLines.Length
                 || _planarDirectSkews.Length != _planarDirectLines.Length
-                || _triggerMode || !IsDirectPlanarAcquireMode(_acquireMode) || _decimFactor != 1
+                || _triggerMode
                 || (_acquireMode == AcquireMode.Envelope) != _planarDirectLastPreferEnvelope
-                || _sincFactor > 1 || _mathFormula != null || _runPlanarShadow == null
-                || _runPlanarShadow.RejectedFrames != 0 || _runPlanarShadow.CompatibilityRejectedFrames != 0
-                || _runPlanarShadow.FaultCount != 0 || ScopeChart.StreamBackwardChunkDrops() != 0) return true;
+                || _runPlanarShadow == null
+                || _runPlanarShadow.RejectedFrames != 0
+                || _runPlanarShadow.FaultCount != 0 || _runPlanarShadow.Store.IsFaulted
+                || ScopeChart.StreamBackwardChunkDrops() != 0) return true;
             int visibleMask = 0;
             for (int p = 0; p < _planarDirectLines.Length; p++)
             {
@@ -16326,11 +16504,11 @@ namespace Enf.OcsFFT.App.Views
             var session = _runPlanarShadow;
             if (!_running || !_planarDirectRequested || !_runPlanarLive || session == null
                 || _runDevice == null || !session.IsForDevice(_runDevice)
-                || _triggerMode || !IsDirectPlanarAcquireMode(_acquireMode)
-                || _decimFactor != 1 || _runXferFamily != Enf.OcsFFT.Core.Signals.WireFamily.Raw
-                || _sincFactor > 1 || _mathFormula != null || !(_activeSampleRate > 0)
-                || session.RejectedFrames != 0 || session.CompatibilityRejectedFrames != 0
-                || session.FaultCount != 0 || ScopeChart.StreamBackwardChunkDrops() != 0
+                || _triggerMode || _runXferFamily != Enf.OcsFFT.Core.Signals.WireFamily.Raw
+                || !(_activeSampleRate > 0)
+                || session.RejectedFrames != 0
+                || session.FaultCount != 0 || session.Store.IsFaulted
+                || ScopeChart.StreamBackwardChunkDrops() != 0
                 || _sources == null || _chanCfg == null || _vdiv == null || _position == null)
                 return false;
             int planeCount = session.PlaneCount;
@@ -16690,8 +16868,9 @@ namespace Enf.OcsFFT.App.Views
                 {
                     if (!ChartSinkOff)
                     {
+                        double effSpanRate = AcquiredRateHz(_activeSampleRate);
                         double directSpanWidth = redrawWidth
-                            + (_activeSampleRate > 0 ? 1.0 / _activeSampleRate : 0.0);
+                            + (effSpanRate > 0 ? 1.0 / effSpanRate : 0.0);
                         bool planarDrawn = TryRenderDirectPlanarWindow(directSpanWidth);
                         SetPlanarDirectDisplayState(planarDrawn);
                         if (!planarDrawn)
@@ -16707,18 +16886,13 @@ namespace Enf.OcsFFT.App.Views
                                     _sincFactor);
                                 _seriesRewriteCount++;
                             }
-                        }
-                        // R282at A3: the math line rides the SAME rewrite law —
-                        // the mirror feed lands on the drain tick, the window on
-                        // the render tick. RenderStreamWindow early-returns
-                        // harmless while math's mirror carries no grid yet; the
-                        // rewrite counts in upd= exactly like a channel's.
-                        if (_mathFormula != null)
-                        {
-                            ScopeChart.RenderStreamWindow(5, spanWidth,
-                                _liveViewOffsetSeconds - MathXPosSeconds(), spanBudget,   // R282at-B17: the math line's own window offset
-                                _sincFactor);
-                            _seriesRewriteCount++;
+                            if (_mathFormula != null)
+                            {
+                                ScopeChart.RenderStreamWindow(5, spanWidth,
+                                    _liveViewOffsetSeconds - MathXPosSeconds(), spanBudget,
+                                    _sincFactor);
+                                _seriesRewriteCount++;
+                            }
                         }
                     }
                     _pullSpanWidthSeconds = redrawWidth;
@@ -16740,15 +16914,16 @@ namespace Enf.OcsFFT.App.Views
                 // outruns its pixels, and the honest wire-lag (the pull +
                 // frame quantum) shows in xq instead of a blank strip.
                 double edgeNow;
-                if (_planarDirectActive && _planarDirectBuilder != null
-                    && !double.IsNaN(_planarDirectBuilder.StorePublishedLastSeconds))
+                if (_planarDirectActive && !double.IsNaN(_planarDirectLastLiveEdgeSec))
                 {
-                    _drawnSpanRightSeconds = _planarDirectBuilder.StorePublishedLastSeconds
-                        + (_activeSampleRate > 0 ? 0.5 / _activeSampleRate : 0.0);
+                    double effDrawRate = AcquiredRateHz(_activeSampleRate);
+                    _drawnSpanRightSeconds = _planarDirectLastLiveEdgeSec
+                        + (effDrawRate > 0 ? 0.5 / effDrawRate : 0.0);
                 }
                 else if (TryGetLiveEdgeX(out edgeNow))
                 {
-                    _drawnSpanRightSeconds = edgeNow + 1.0 / _activeSampleRate;
+                    double effDrawRate = AcquiredRateHz(_activeSampleRate);
+                    _drawnSpanRightSeconds = edgeNow + (effDrawRate > 0 ? 1.0 / effDrawRate : 0.0);
                 }
             }
             // R67/R282f: the axis pins to the SAME right edge — and the
@@ -17547,16 +17722,15 @@ namespace Enf.OcsFFT.App.Views
         {
             var shadow = _runPlanarShadow;
             if (shadow != null && !_planarShadowWarningShown
-                && (shadow.RejectedFrames != 0 || shadow.CompatibilityRejectedFrames != 0 || shadow.FaultCount != 0 || shadow.SampleIndexEstimated))
+                && (shadow.RejectedFrames != 0 || shadow.FaultCount != 0 || shadow.SampleIndexEstimated))
             {
                 _planarShadowWarningShown = true;
                 string warning = _runPlanarLive
                     ? (shadow.SampleIndexEstimated
                         ? "Planar index estimated: time display is approximate; recorded indices are uncertain, and X-Y/phase are unavailable. See the log."
                         : "Planar live ingress incomplete (rejection or fault); display and recordings may have gaps. See the log.")
-                    : "Planar diagnostic is incomplete (rejected frame, fault or estimated index); legacy display remains active. See the log.";
+                    : "Planar diagnostic is incomplete (rejected frame, fault or estimated index); fallback display remains active. See the log.";
                 Log.Warn(warning + " rejected=" + shadow.RejectedFrames.ToString(CultureInfo.InvariantCulture)
-                    + " compatibility-rejected=" + shadow.CompatibilityRejectedFrames.ToString(CultureInfo.InvariantCulture)
                     + " faults=" + shadow.FaultCount.ToString(CultureInfo.InvariantCulture)
                     + " estimated=" + shadow.SampleIndexEstimated.ToString()
                     + (shadow.LastFault == null ? "" : " last=" + shadow.LastFault.Message));
@@ -17578,7 +17752,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 var snap = planar.Store.CaptureSnapshot();
                 if (snap.IsSeeded && snap.PublishedG > snap.FirstValidG)
-                    liveWinSeconds = (snap.PublishedG - snap.FirstValidG) / _activeSampleRate;
+                    liveWinSeconds = (snap.PublishedG - snap.FirstValidG) / (_activeSampleRate * Math.Max(1, _decimFactor));
             }
             _timebaseDwellDeferred = 0;
             if (_sdivIndex != _sdivLogIndex)
@@ -20632,8 +20806,8 @@ namespace Enf.OcsFFT.App.Views
         {
             string suffix = "";
             if (_planarDirectRequested)
-                suffix += DisplayMode == 1 && _planarDirectXyActive ? "  |  DIRECT PLANAR X-Y (other consumers use compatibility data)"
-                    : DisplayMode == 0 && _planarDirectActive ? "  |  DIRECT PLANAR CHART (cursor may use planar; other consumers use compatibility data)"
+                suffix += DisplayMode == 1 && _planarDirectXyActive ? "  |  DIRECT PLANAR X-Y"
+                    : DisplayMode == 0 && _planarDirectActive ? "  |  DIRECT PLANAR CHART"
                     : _planarDirectBlockReason != null ? "  |  DIRECT PLANAR CHART: mirror fallback (" + _planarDirectBlockReason + ")" : "  |  DIRECT PLANAR CHART: mirror fallback";
             var m6Status = _planarM6AuditLatest;
             if (_runPlanarLive && m6Status != null && m6Status.Seeded)
@@ -21127,7 +21301,6 @@ namespace Enf.OcsFFT.App.Views
             if (DisplayMode == 2 && ReferenceEquals(sender, PersistDecayCombo)) return;
             int mode = DisplayMode;
             Volatile.Write(ref _planarTargetDisplayMode, mode);
-            if (mode != 1) _planarXyNeedsCompatBridge = false;
             if (_runPlanarLive && _runPlanarShadow != null)
             {
                 Interlocked.Increment(ref _planarKnobSeq);
@@ -21234,7 +21407,6 @@ namespace Enf.OcsFFT.App.Views
             }
             if (mode == 0)
             {
-                _planarXyNeedsCompatBridge = false;
                 SyncChannelVisibility();
             }
             if (mode == 0 && _running && !_triggerMode)
@@ -21258,7 +21430,7 @@ namespace Enf.OcsFFT.App.Views
                 ScopeChart.RestartStreamKeepingSeries(RollingMirrorTarget());
                 ApplyGraticule();
                 Interlocked.Increment(ref _planarKnobSeq);
-                UpdateSlimCompatibilityGatingUi();
+                UpdatePlanarEligibilityUi();
                 var ps = _runPlanarShadow;
                 if (ps != null) ps.PulseFrameWake();
                 if (!_displayHold && !IsChartRenderMuted)
@@ -21378,6 +21550,7 @@ namespace Enf.OcsFFT.App.Views
                 if (_persistRings != null)
                     for (int i = 0; i < _persistRings.Length; i++) _persistRings[i].Clear();
             }
+            _planarPersistCursorsG = null;
             _persistenceMap = null;
             ScopeHeatmap.ClearAll();
         }
@@ -21516,6 +21689,198 @@ namespace Enf.OcsFFT.App.Views
         // Standalone M5 direct X-Y snapshot straight out of PlanarAcquisitionStore
         // using pre-allocated scratch buffers (zero steady-state LOH allocations)
         // and bounded eviction retries, without mirror gate dependency.
+        private bool TryFillProcessedDirectPlanarXy(
+            Enf.OcsFFT.Core.Acquisition.PlanarLiveSession session,
+            int xch, int xp, Enf.OcsFFT.Core.Acquisition.ChannelLinearMap xMap, double xVdiv, double xPos,
+            int ych, int yp, Enf.OcsFFT.Core.Acquisition.ChannelLinearMap yMap, double yVdiv, double yPos,
+            long windowSamples, int budget, bool allowEstimated, double expectedRawRate,
+            out double[] xs, out double[] ys, out int xyCount)
+        {
+            xs = ys = null;
+            xyCount = 0;
+            AcquireMode acq = _acquireMode;
+            int d = _decimFactor > 1 ? _decimFactor : 1;
+            int avgN = _avgCount > 1 ? _avgCount : 1;
+            bool xBw = _chanCfg[xch].BwLimit;
+            bool yBw = _chanCfg[ych].BwLimit;
+            bool simpleSample = (acq == AcquireMode.Sample && d == 1 && !xBw && !yBw);
+
+            for (int attempt = 0; attempt < Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder.MaxSnapshotRetries; attempt++)
+            {
+                var snap = session.Store.CaptureSnapshot();
+                if (!snap.IsSeeded || snap.TimeAxis == null || !snap.TimeAxis.IsSeeded) return false;
+                if (!allowEstimated && snap.SampleIndexEstimated) return false;
+                long avail = snap.PublishedG - snap.FirstValidG;
+                if (avail < 2) return false;
+
+                if (simpleSample)
+                {
+                    long span = Math.Min(windowSamples, avail);
+                    int cap = (int)Math.Min((long)budget, span);
+                    if (cap < 2) return false;
+                    if (_planarDirectXyX == null || _planarDirectXyX.Length < cap)
+                        _planarDirectXyX = new double[cap];
+                    if (_planarDirectXyY == null || _planarDirectXyY.Length < cap)
+                        _planarDirectXyY = new double[cap];
+                    int count; double rate;
+                    if (!session.Store.TrySnapshotSynchronizedPairThrough(snap, xp, yp, snap.PublishedG, span, cap,
+                        xMap, yMap, _planarDirectXyX, _planarDirectXyY, out count, out rate, allowEstimated))
+                        continue;
+                    if (!(rate > 0.0) || count < 2) return false;
+                    if (!allowEstimated && Math.Abs(rate - expectedRawRate) > Math.Max(1.0, expectedRawRate * 1e-4))
+                        return false;
+                    int finiteCount = 0;
+                    for (int i = 0; i < count; i++)
+                    {
+                        double xv = (_planarDirectXyX[i] - xPos) / xVdiv;
+                        double yv = (_planarDirectXyY[i] - yPos) / yVdiv;
+                        if (double.IsInfinity(xv) || double.IsInfinity(yv)) return false;
+                        if (double.IsNaN(xv) || double.IsNaN(yv))
+                        {
+                            _planarDirectXyX[i] = double.NaN;
+                            _planarDirectXyY[i] = double.NaN;
+                            continue;
+                        }
+                        _planarDirectXyX[i] = xv;
+                        _planarDirectXyY[i] = yv;
+                        finiteCount++;
+                    }
+                    if (finiteCount < 2) continue;
+                    _planarDirectXyCount = count;
+                    xs = _planarDirectXyX;
+                    ys = _planarDirectXyY;
+                    xyCount = count;
+                    return true;
+                }
+
+                long rawFactor = Math.Max(1L,
+                    Enf.OcsFFT.Core.Acquisition.PlanarConditioningTracker.RawSamplesPerOutputSample(acq, d));
+                long desiredRaw = Math.Min(avail,
+                    Math.Max(2L, windowSamples) * (acq == AcquireMode.HighRes ? (long)d * 2L : (long)d));
+                if (desiredRaw <= Enf.OcsFFT.Core.Acquisition.PlanarAcquisitionStore.MaxSynchronizedDisplayPoints)
+                {
+                    int capRaw = (int)desiredRaw;
+                    capRaw -= capRaw % (int)rawFactor;
+                    if (capRaw < (int)(2L * rawFactor)) return false;
+                    if (!allowEstimated && Math.Abs(snap.SampleRateHz - expectedRawRate) > Math.Max(1.0, expectedRawRate * 1e-4))
+                        return false;
+                    long startG = snap.PublishedG - capRaw;
+                    if (_planarXyRawXScratch == null || _planarXyRawXScratch.Length < capRaw)
+                        _planarXyRawXScratch = new double[capRaw];
+                    if (_planarXyRawYScratch == null || _planarXyRawYScratch.Length < capRaw)
+                        _planarXyRawYScratch = new double[capRaw];
+                    int gx = Enf.OcsFFT.Core.Acquisition.PlanarConditioningTracker.ReadConditionedWindow(
+                        session.Store, xp, startG, capRaw, xMap, xBw, snap.SampleRateHz, _planarXyRawXScratch, 0);
+                    int gy = Enf.OcsFFT.Core.Acquisition.PlanarConditioningTracker.ReadConditionedWindow(
+                        session.Store, yp, startG, capRaw, yMap, yBw, snap.SampleRateHz, _planarXyRawYScratch, 0);
+                    if (!session.Store.IsSnapshotStillRetained(snap)) continue;
+                    int rawLen = Math.Min(gx, gy);
+                    if (rawLen < (int)(2L * rawFactor)) return false;
+
+                    double[] procX = _planarXyRawXScratch;
+                    double[] procY = _planarXyRawYScratch;
+                    int procCount = rawLen;
+                    if (d > 1 || acq != AcquireMode.Sample)
+                    {
+                        if (_planarXyOutXScratch == null || _planarXyOutXScratch.Length < rawLen)
+                            _planarXyOutXScratch = new double[rawLen];
+                        if (_planarXyOutYScratch == null || _planarXyOutYScratch.Length < rawLen)
+                            _planarXyOutYScratch = new double[rawLen];
+                        int outX, outY;
+                        Enf.OcsFFT.Core.Acquisition.PlanarConditioningTracker.ProcessDecimatedAndAcquireMode(
+                            _planarXyRawXScratch, rawLen, acq, d, avgN, _planarXyOutXScratch, out outX);
+                        Enf.OcsFFT.Core.Acquisition.PlanarConditioningTracker.ProcessDecimatedAndAcquireMode(
+                            _planarXyRawYScratch, rawLen, acq, d, avgN, _planarXyOutYScratch, out outY);
+                        procX = _planarXyOutXScratch;
+                        procY = _planarXyOutYScratch;
+                        procCount = Math.Min(outX, outY);
+                    }
+                    if (procCount < 2) return false;
+                    int outCap = Math.Min(budget, procCount);
+                    if (_planarDirectXyX == null || _planarDirectXyX.Length < outCap)
+                        _planarDirectXyX = new double[outCap];
+                    if (_planarDirectXyY == null || _planarDirectXyY.Length < outCap)
+                        _planarDirectXyY = new double[outCap];
+                    int finiteCount = 0;
+                    for (int i = 0; i < outCap; i++)
+                    {
+                        int srcIdx = outCap == procCount
+                            ? i
+                            : (int)((long)i * (procCount - 1) / (outCap - 1));
+                        double xv = (procX[srcIdx] - xPos) / xVdiv;
+                        double yv = (procY[srcIdx] - yPos) / yVdiv;
+                        if (double.IsInfinity(xv) || double.IsInfinity(yv)) return false;
+                        if (double.IsNaN(xv) || double.IsNaN(yv))
+                        {
+                            _planarDirectXyX[i] = double.NaN;
+                            _planarDirectXyY[i] = double.NaN;
+                            continue;
+                        }
+                        _planarDirectXyX[i] = xv;
+                        _planarDirectXyY[i] = yv;
+                        finiteCount++;
+                    }
+                    if (finiteCount < 2) continue;
+                    _planarDirectXyCount = outCap;
+                    xs = _planarDirectXyX;
+                    ys = _planarDirectXyY;
+                    xyCount = outCap;
+                    return true;
+                }
+                else
+                {
+                    int cap = (int)Math.Min((long)budget, desiredRaw);
+                    if (cap < 2) return false;
+                    if (_planarDirectXyX == null || _planarDirectXyX.Length < cap)
+                        _planarDirectXyX = new double[cap];
+                    if (_planarDirectXyY == null || _planarDirectXyY.Length < cap)
+                        _planarDirectXyY = new double[cap];
+                    int count = 0; double rate = 0.0;
+                    bool boxcar = (d > 1 || acq == AcquireMode.HighRes || acq == AcquireMode.Average);
+                    int blockFactor = boxcar ? (int)Math.Max(2L, Math.Min(int.MaxValue, desiredRaw / Math.Max(32, cap))) : 1;
+                    bool snapOk = false;
+                    if (boxcar && cap >= 32)
+                    {
+                        snapOk = session.Store.TrySnapshotSynchronizedBoxcarPairThrough(snap, xp, yp, snap.PublishedG, blockFactor, cap,
+                            xMap, yMap, _planarDirectXyX, _planarDirectXyY, out count, out rate, allowEstimated);
+                        if (snapOk) rate *= blockFactor;
+                    }
+                    if (!snapOk)
+                    {
+                        snapOk = session.Store.TrySnapshotSynchronizedPairThrough(snap, xp, yp, snap.PublishedG, desiredRaw, cap,
+                            xMap, yMap, _planarDirectXyX, _planarDirectXyY, out count, out rate, allowEstimated);
+                    }
+                    if (!snapOk) continue;
+                    if (!(rate > 0.0) || count < 2) return false;
+                    if (!allowEstimated && Math.Abs(rate - expectedRawRate) > Math.Max(1.0, expectedRawRate * 1e-4))
+                        return false;
+                    int finiteCount = 0;
+                    for (int i = 0; i < count; i++)
+                    {
+                        double xv = (_planarDirectXyX[i] - xPos) / xVdiv;
+                        double yv = (_planarDirectXyY[i] - yPos) / yVdiv;
+                        if (double.IsInfinity(xv) || double.IsInfinity(yv)) return false;
+                        if (double.IsNaN(xv) || double.IsNaN(yv))
+                        {
+                            _planarDirectXyX[i] = double.NaN;
+                            _planarDirectXyY[i] = double.NaN;
+                            continue;
+                        }
+                        _planarDirectXyX[i] = xv;
+                        _planarDirectXyY[i] = yv;
+                        finiteCount++;
+                    }
+                    if (finiteCount < 2) continue;
+                    _planarDirectXyCount = count;
+                    xs = _planarDirectXyX;
+                    ys = _planarDirectXyY;
+                    xyCount = count;
+                    return true;
+                }
+            }
+            return false;
+        }
+
         private bool TrySnapshotDirectPlanarXy(int xch, int ych, long windowSamples, int budget,
             out double[] xs, out double[] ys, out int xyCount)
         {
@@ -21530,10 +21895,9 @@ namespace Enf.OcsFFT.App.Views
                 || settings.Length != lines.Length || vdiv.Length != lines.Length || position.Length != lines.Length
                 || maps.Length < lines.Length
                 || xch == ych || budget < 2 || windowSamples < 2
-                || !IsDirectPlanarAcquireMode(_acquireMode) || _decimFactor != 1
-                || _runXferFamily != Enf.OcsFFT.Core.Signals.WireFamily.Raw || _sincFactor > 1
-                || _mathFormula != null || !(_activeSampleRate > 0) || session.SampleIndexEstimated
-                || session.RejectedFrames != 0 || session.CompatibilityRejectedFrames != 0 || session.FaultCount != 0) return false;
+                || _runXferFamily != Enf.OcsFFT.Core.Signals.WireFamily.Raw
+                || !(_activeSampleRate > 0) || session.SampleIndexEstimated
+                || session.RejectedFrames != 0 || session.FaultCount != 0 || session.Store.IsFaulted) return false;
             int xp = session.GetPlaneForScopeChannel(xch), yp = session.GetPlaneForScopeChannel(ych);
             if (xp < 0 || yp < 0 || xp >= lines.Length || yp >= lines.Length
                 || lines[xp] != xch || lines[yp] != ych) return false;
@@ -21563,54 +21927,17 @@ namespace Enf.OcsFFT.App.Views
                     double high = (maps[p].MapValue(short.MaxValue) - position[p]) / vdiv[p];
                     if (double.IsNaN(low) || double.IsInfinity(low) || double.IsNaN(high) || double.IsInfinity(high)) return false;
                 }
-                for (int attempt = 0; attempt < Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder.MaxSnapshotRetries; attempt++)
-                {
-                    var snap = session.Store.CaptureSnapshot();
-                    if (!snap.IsSeeded || snap.SampleIndexEstimated || snap.TimeAxis == null || !snap.TimeAxis.IsSeeded)
-                        return false;
-                    long avail = snap.PublishedG - snap.FirstValidG;
-                    if (avail < 2) return false;
-                    long span = Math.Min(windowSamples, avail);
-                    long end = snap.PublishedG;
-                    int cap = (int)Math.Min((long)budget, span);
-                    if (cap < 2) return false;
-                    if (_planarDirectXyX == null || _planarDirectXyX.Length < cap)
-                        _planarDirectXyX = new double[cap];
-                    if (_planarDirectXyY == null || _planarDirectXyY.Length < cap)
-                        _planarDirectXyY = new double[cap];
-                    int count; double rate;
-                    if (!session.Store.TrySnapshotSynchronizedPairThrough(snap, xp, yp, end, span, cap,
-                        maps[xp], maps[yp], _planarDirectXyX, _planarDirectXyY, out count, out rate))
-                        continue; // retry boundedly on concurrent page eviction
-                    if (!(rate > 0.0) || Math.Abs(rate - _activeSampleRate) > Math.Max(1.0, _activeSampleRate * 1e-4) || count < 2)
-                        return false;
-                    int finiteCount = 0;
-                    for (int i = 0; i < count; i++)
-                    {
-                        double xv = (_planarDirectXyX[i] - position[xp]) / vdiv[xp];
-                        double yv = (_planarDirectXyY[i] - position[yp]) / vdiv[yp];
-                        if (double.IsInfinity(xv) || double.IsInfinity(yv)) return false;
-                        if (double.IsNaN(xv) || double.IsNaN(yv))
-                        {
-                            _planarDirectXyX[i] = double.NaN;
-                            _planarDirectXyY[i] = double.NaN;
-                            continue;
-                        }
-                        _planarDirectXyX[i] = xv;
-                        _planarDirectXyY[i] = yv;
-                        finiteCount++;
-                    }
-                    if (finiteCount < 2) continue;
-                    if (session.RejectedFrames != 0 || session.CompatibilityRejectedFrames != 0 || session.FaultCount != 0
-                        || session.SampleIndexEstimated || !_chanCfg[xch].IsUnchangedDisplaySettings(settings[xp])
-                        || !_chanCfg[ych].IsUnchangedDisplaySettings(settings[yp])) return false;
-                    _planarDirectXyCount = count;
-                    xs = _planarDirectXyX;
-                    ys = _planarDirectXyY;
-                    xyCount = count;
-                    return true;
-                }
-                return false;
+                double expectedRawRate = _activeSampleRate * Math.Max(1, _decimFactor);
+                if (!TryFillProcessedDirectPlanarXy(
+                    session, xch, xp, maps[xp], vdiv[xp], position[xp],
+                    ych, yp, maps[yp], vdiv[yp], position[yp],
+                    windowSamples, budget, false, expectedRawRate, out xs, out ys, out xyCount))
+                    return false;
+                if (session.RejectedFrames != 0 || session.FaultCount != 0 || session.Store.IsFaulted
+                    || session.SampleIndexEstimated || !_chanCfg[xch].IsUnchangedDisplaySettings(settings[xp])
+                    || !_chanCfg[ych].IsUnchangedDisplaySettings(settings[yp]))
+                    return false;
+                return true;
             }
             catch (Exception ex)
             {
@@ -21628,10 +21955,9 @@ namespace Enf.OcsFFT.App.Views
             var session = _runPlanarShadow;
             if (!_runPlanarLive || _triggerMode || session == null || _runDevice == null
                 || !session.IsForDevice(_runDevice) || xch == ych || budget < 2 || windowSamples < 2
-                || !IsDirectPlanarAcquireMode(_acquireMode) || _decimFactor != 1
-                || _runXferFamily != Enf.OcsFFT.Core.Signals.WireFamily.Raw || _sincFactor > 1
-                || _mathFormula != null || !(_activeSampleRate > 0)
-                || session.RejectedFrames != 0 || session.FaultCount != 0)
+                || _runXferFamily != Enf.OcsFFT.Core.Signals.WireFamily.Raw
+                || !(_activeSampleRate > 0)
+                || session.RejectedFrames != 0 || session.FaultCount != 0 || session.Store.IsFaulted)
                 return false;
             int xp = session.GetPlaneForScopeChannel(xch), yp = session.GetPlaneForScopeChannel(ych);
             if (xp < 0 || yp < 0 || _sources == null || _chanCfg == null
@@ -21653,49 +21979,13 @@ namespace Enf.OcsFFT.App.Views
                 var xMap = session.UpdateConditioningMap(xp, _chanCfg[xch]);
                 var yMap = session.UpdateConditioningMap(yp, _chanCfg[ych]);
                 if (!xMap.IsValid || !yMap.IsValid) return false;
-                for (int attempt = 0; attempt < Enf.OcsFFT.Core.Acquisition.PlanarDisplayFrameBuilder.MaxSnapshotRetries; attempt++)
-                {
-                    var snap = session.Store.CaptureSnapshot();
-                    if (!snap.IsSeeded || snap.TimeAxis == null || !snap.TimeAxis.IsSeeded) return false;
-                    long avail = snap.PublishedG - snap.FirstValidG;
-                    if (avail < 2) return false;
-                    long span = Math.Min(windowSamples, avail);
-                    int cap = (int)Math.Min((long)budget, span);
-                    if (cap < 2) return false;
-                    if (_planarDirectXyX == null || _planarDirectXyX.Length < cap)
-                        _planarDirectXyX = new double[cap];
-                    if (_planarDirectXyY == null || _planarDirectXyY.Length < cap)
-                        _planarDirectXyY = new double[cap];
-                    int count; double rate;
-                    if (!session.Store.TrySnapshotSynchronizedPairThrough(snap, xp, yp, snap.PublishedG, span, cap,
-                        xMap, yMap, _planarDirectXyX, _planarDirectXyY, out count, out rate, true))
-                        continue;
-                    if (!(rate > 0.0) || count < 2) return false;
-                    int finiteCount = 0;
-                    for (int i = 0; i < count; i++)
-                    {
-                        double xv = (_planarDirectXyX[i] - xPos) / xVdiv;
-                        double yv = (_planarDirectXyY[i] - yPos) / yVdiv;
-                        if (double.IsInfinity(xv) || double.IsInfinity(yv)) return false;
-                        if (double.IsNaN(xv) || double.IsNaN(yv))
-                        {
-                            _planarDirectXyX[i] = double.NaN;
-                            _planarDirectXyY[i] = double.NaN;
-                            continue;
-                        }
-                        _planarDirectXyX[i] = xv;
-                        _planarDirectXyY[i] = yv;
-                        finiteCount++;
-                    }
-                    if (finiteCount < 2) continue;
-                    if (session.RejectedFrames != 0 || session.FaultCount != 0) return false;
-                    _planarDirectXyCount = count;
-                    xs = _planarDirectXyX;
-                    ys = _planarDirectXyY;
-                    xyCount = count;
-                    return true;
-                }
-                return false;
+                double expectedRawRate = _activeSampleRate * Math.Max(1, _decimFactor);
+                if (!TryFillProcessedDirectPlanarXy(
+                    session, xch, xp, xMap, xVdiv, xPos,
+                    ych, yp, yMap, yVdiv, yPos,
+                    windowSamples, budget, true, expectedRawRate, out xs, out ys, out xyCount))
+                    return false;
+                return session.RejectedFrames == 0 && session.FaultCount == 0 && !session.Store.IsFaulted;
             }
             catch
             {
@@ -21766,7 +22056,6 @@ namespace Enf.OcsFFT.App.Views
             if (!channelsEligible)
             {
                 _planarDirectXyActive = false;
-                _planarXyNeedsCompatBridge = false;
                 _xyCensusWindow = Math.Max(2, (long)_displayWindowSamples);
                 _xyCensusGuard = 0;
                 _xyCensusN = 0;
@@ -21795,15 +22084,6 @@ namespace Enf.OcsFFT.App.Views
             if (!directXy && isApproximateXy && !ChartSinkOff)
                 directXy = TrySnapshotApproximatePlanarXy(xch, ych, xyWindow, budget, out px, out py, out xyCount);
             _planarDirectXyActive = directXy;
-            if (directXy)
-            {
-                _planarXyNeedsCompatBridge = false;
-            }
-            else if (_runPlanarLive && _runPlanarShadow != null && !_triggerMode)
-            {
-                _planarXyNeedsCompatBridge = true;
-                _runPlanarShadow.SetCompatibilityBridgePaused(false);
-            }
             bool drew = directXy || ScopeChart.TrySnapshotXyPair(xch, ych, xyWindow, budget, out px, out py);
             if (!directXy) xyCount = drew && px != null ? px.Length : 0;
             _xyCensusWindow = xyWindow;
@@ -21897,6 +22177,111 @@ namespace Enf.OcsFFT.App.Views
             int baseBudget = Math.Max(1, 131072 / Math.Max(1, _sources.Length));
             int rateBudget = _activeSampleRate > 0 ? (int)Math.Max(1, _activeSampleRate * 0.04 / Math.Max(1, _sources.Length)) : baseBudget;
             int sampleBudgetPerChannel = Math.Max(baseBudget, rateBudget);
+            bool useDirectPlanarPersist = _runPlanarLive && _runPlanarShadow != null && _runDevice != null
+                && _runPlanarShadow.IsForDevice(_runDevice)
+                && _runXferFamily == Enf.OcsFFT.Core.Signals.WireFamily.Raw
+                && !_triggerMode && !_runPlanarShadow.Store.IsFaulted
+                && _runPlanarShadow.RejectedFrames == 0 && _runPlanarShadow.FaultCount == 0;
+            if (useDirectPlanarPersist)
+            {
+                var pSession = _runPlanarShadow;
+                var pAcq = _acquireMode;
+                int pDecim = _decimFactor > 1 ? _decimFactor : 1;
+                int pAvg = _avgCount > 1 ? _avgCount : 1;
+                long stepAlign = Math.Max(1L,
+                    Enf.OcsFFT.Core.Acquisition.PlanarConditioningTracker.RawSamplesPerOutputSample(pAcq, pDecim));
+                int chunkCap = Math.Max(65536, (int)Math.Min(262144L, (long)_displayWindowSamples * stepAlign));
+                chunkCap = Math.Min(chunkCap, Enf.OcsFFT.Core.Acquisition.PlanarAcquisitionStore.MaxSynchronizedDisplayPoints);
+                chunkCap -= chunkCap % (int)stepAlign;
+                if (chunkCap < (int)stepAlign) chunkCap = (int)stepAlign;
+                if (_planarPersistCursorsG == null || _planarPersistCursorsG.Length != _sources.Length)
+                {
+                    _planarPersistCursorsG = new long[_sources.Length];
+                    for (int i = 0; i < _planarPersistCursorsG.Length; i++) _planarPersistCursorsG[i] = -1L;
+                }
+                if (_planarPersistRawScratch == null || _planarPersistRawScratch.Length < chunkCap + 16)
+                    _planarPersistRawScratch = new double[chunkCap + 16];
+                if (_planarPersistOutScratch == null || _planarPersistOutScratch.Length < chunkCap + 16)
+                    _planarPersistOutScratch = new double[chunkCap + 16];
+                var initSnap = pSession.Store.CaptureSnapshot();
+                for (int ch = 0; ch < _sources.Length; ch++)
+                {
+                    if (_sources[ch] == null || (_chanVisible != null && ch < _chanVisible.Length && !_chanVisible[ch])) continue;
+                    int plane = pSession.GetPlaneForScopeChannel(ch);
+                    if (plane < 0 || _chanCfg == null || ch >= _chanCfg.Length || _chanCfg[ch] == null) continue;
+                    if (_planarPersistCursorsG[ch] < 0L && initSnap.IsSeeded && initSnap.PublishedG > initSnap.FirstValidG)
+                    {
+                        long lookback = (long)sampleBudgetPerChannel * Math.Max(1L, pDecim);
+                        long startAnchor = Math.Max(initSnap.FirstValidG, initSnap.PublishedG - lookback);
+                        _planarPersistCursorsG[ch] = startAnchor - (startAnchor % stepAlign);
+                        if (_planarPersistCursorsG[ch] < initSnap.FirstValidG)
+                            _planarPersistCursorsG[ch] = initSnap.FirstValidG;
+                    }
+                    var condMap = pSession.UpdateConditioningMap(plane, _chanCfg[ch]);
+                    if (!condMap.IsValid) continue;
+                    double vd = VdivOf(ch), pos = PositionOf(ch);
+                    if (!(vd > 0.0) || double.IsInfinity(vd)) continue;
+                    long fedOut = 0;
+                    for (int pass = 0; pass < 4 && fedOut < sampleBudgetPerChannel; pass++)
+                    {
+                        long wireStart, gapRaw, pubG, bufRem;
+                        int gapEvents;
+                        bool overflowed, holeCapped, estimated;
+                        double rawRate;
+                        int got = pSession.Store.TryCopyNextContiguousCalibratedSegment(
+                            plane, ref _planarPersistCursorsG[ch], _planarPersistRawScratch, chunkCap,
+                            out wireStart, out gapRaw, out gapEvents, out overflowed,
+                            out holeCapped, out rawRate, out estimated, out pubG, out bufRem);
+                        if (got <= 0 || !(rawRate > 0.0)) break;
+                        int usable = (got / (int)stepAlign) * (int)stepAlign;
+                        if (!holeCapped && got > usable)
+                            _planarPersistCursorsG[ch] = wireStart + usable;
+                        if (gapRaw > 0 || overflowed)
+                        {
+                            lock (_persistRingGate)
+                            {
+                                EnsurePersistRings();
+                                if (ch < _persistRings.Length) _persistRings[ch].Clear();
+                            }
+                        }
+                        if (usable <= 0)
+                        {
+                            if (bufRem < stepAlign) break;
+                            continue;
+                        }
+                        int feLen = Enf.OcsFFT.Core.Acquisition.PlanarConditioningTracker.ReadConditionedWindow(
+                            pSession.Store, plane, wireStart, usable, condMap,
+                            _chanCfg[ch].BwLimit, rawRate, _planarPersistRawScratch, 0);
+                        if (feLen <= 0) break;
+                        double[] procSrc;
+                        int procLen;
+                        if (pDecim > 1 || pAcq != AcquireMode.Sample)
+                        {
+                            Enf.OcsFFT.Core.Acquisition.PlanarConditioningTracker.ProcessDecimatedAndAcquireMode(
+                                _planarPersistRawScratch, feLen, pAcq, pDecim, pAvg,
+                                _planarPersistOutScratch, out procLen);
+                            procSrc = _planarPersistOutScratch;
+                        }
+                        else
+                        {
+                            procSrc = _planarPersistRawScratch;
+                            procLen = feLen;
+                        }
+                        if (procLen > 0)
+                        {
+                            var viewChunk = new double[procLen];
+                            for (int i = 0; i < procLen; i++)
+                            {
+                                double dv = (procSrc[i] - pos) / vd;
+                                viewChunk[i] = double.IsNaN(dv) || double.IsInfinity(dv) ? 0.0 : dv;
+                            }
+                            AppendPersistCarry(ch, viewChunk);
+                            fedOut += procLen;
+                        }
+                        if (bufRem < stepAlign) break;
+                    }
+                }
+            }
             for (int ch = 0; ch < _sources.Length; ch++)
             {
                 if (_sources[ch] == null || (_chanVisible != null
@@ -22907,6 +23292,12 @@ namespace Enf.OcsFFT.App.Views
             if (_running && !_triggerMode && DisplayMode == 0)
             {
                 ScopeChart.ClearLine(5);   // R282at A3: the envelope decimator is gone with the append paths — the clean line is the whole reset
+                Volatile.Write(ref _cachedMathVdiv, MathVdivOf());
+                Volatile.Write(ref _cachedMathPosition, MathPositionOf());
+                Volatile.Write(ref _cachedMathXPosSeconds, MathXPosSeconds());
+                Interlocked.Increment(ref _planarKnobSeq);
+                var psApply = _runPlanarShadow;
+                if (psApply != null) psApply.PulseFrameWake();
             }
             DrawMath();   // static views redraw now; rolling picks it up next tick
             if (!_triggerMode && _running && DisplayMode == 0)
@@ -22960,7 +23351,14 @@ namespace Enf.OcsFFT.App.Views
         {
             _mathFormula = null;
             MathTickStop();   // R255-a: the per-slice accumulation stops with the formula
+            ScopeChart.ClearDirectPlanarState(5);
             ScopeChart.ClearLine(5);
+            if (_running && !_triggerMode)
+            {
+                Interlocked.Increment(ref _planarKnobSeq);
+                var psOff = _runPlanarShadow;
+                if (psOff != null) psOff.PulseFrameWake();
+            }
             _mathTraceNote = null;
             UpdateTraceNotices();
             ConfigHint.Text = "MATH: off.";
@@ -25462,6 +25860,7 @@ namespace Enf.OcsFFT.App.Views
             var session = _runPlanarShadow; var settings = _planarDirectSettings;
             var lines = _planarDirectLines; var vdiv = _planarDirectVdiv; var position = _planarDirectPosition;
             if (!_running || _triggerMode || DisplayMode != 0 || !_planarDirectActive || !_runPlanarLive
+                || _acquireMode != AcquireMode.Sample || _decimFactor != 1 || _sincFactor > 1
                 || session == null || settings == null || lines == null || vdiv == null || position == null
                 || lines.Length != session.PlaneCount || settings.Length != lines.Length
                 || vdiv.Length != lines.Length || position.Length != lines.Length

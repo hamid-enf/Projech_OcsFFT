@@ -38,26 +38,6 @@ namespace Enf.OcsFFT.Core.Acquisition
         private long _ingestedSamplesTotal;
         private long _ingestedFrames;
         private long _faultCount;
-        private long _compatibilityRejectedFrames;
-        // When compatibility array materialization is paused while direct planar
-        // consumers run straight against PlanarAcquisitionStore, paused batches
-        // skip atomically across ALL planes together so any later resume lands
-        // at a shared device sample index.
-        private volatile bool _compatibilityBridgePaused;
-        private long _compatibilitySkippedFrames;
-        private long _compatibilitySkippedSamples;
-        private long _lastCompatibilityPublishedEndG = -1;
-        private long _lastCompatibilitySkipStartG = -1;
-        private long _lastCompatibilitySkipEndG = -1;
-        private bool _compatHasPendingPause;
-        private long _compatPendingPauseStartG = -1;
-        private long _compatPendingPauseDeliveredSamples;
-        private long _compatActiveResumeFromG = -1;
-        private long _compatActiveResumeToG = -1;
-        private long _compatActiveResumeDeliveredSamples;
-        // Only explicitly attached compatibility taps receive these copied
-        // calibrated frames. The store remains the source of their samples.
-        public event EventHandler<DeviceDataEventArgs> CalibratedDataAvailable;
         private long _recorderRejectedChunks;
         private long _recorderUnindexedChunks;
         private bool _sessionIndexEstimated;
@@ -140,53 +120,6 @@ namespace Enf.OcsFFT.Core.Acquisition
         public long RejectedFrames { get { return Volatile.Read(ref _rejectedFrames); } }
         public long ClockDomainRejectedFrames { get { return Volatile.Read(ref _clockDomainRejectedFrames); } }
         public long FaultCount { get { return Volatile.Read(ref _faultCount); } }
-        public long CompatibilityRejectedFrames { get { return Volatile.Read(ref _compatibilityRejectedFrames); } }
-        /// <summary>True when slim drain has suppressed compatibility frame allocation.</summary>
-        public bool CompatibilityBridgePaused { get { return _compatibilityBridgePaused; } }
-        /// <summary>Batches skipped simultaneously across all planes while compatibility publishing was paused.</summary>
-        public long CompatibilitySkippedFrames { get { return Volatile.Read(ref _compatibilitySkippedFrames); } }
-        /// <summary>Per-channel samples skipped cleanly while compatibility publishing was paused.</summary>
-        public long CompatibilitySkippedSamples { get { return Volatile.Read(ref _compatibilitySkippedSamples); } }
-
-        /// <summary>Pause or resume per-batch compatibility Double[][] publication.
-        /// Transitions are synchronized across all planes at whole-batch boundaries.</summary>
-        public void SetCompatibilityBridgePaused(bool paused)
-        {
-            _compatibilityBridgePaused = paused;
-        }
-
-        public void GetCompatibilitySkipStats(out long skippedFrames, out long skippedSamplesPerChannel,
-            out long lastGapStartG, out long lastGapEndG)
-        {
-            lock (_ingestGate)
-            {
-                skippedFrames = Volatile.Read(ref _compatibilitySkippedFrames);
-                skippedSamplesPerChannel = Volatile.Read(ref _compatibilitySkippedSamples);
-                lastGapStartG = _lastCompatibilitySkipStartG;
-                lastGapEndG = _lastCompatibilitySkipEndG;
-            }
-        }
-
-        /// <summary>
-        /// Returns the number of per-channel samples intentionally bypassed
-        /// by the M2 compatibility pause between <paramref name="expectedFirstG"/>
-        /// and <paramref name="arrivedFirstG"/> while dispatching the active
-        /// resumed frame. Genuine device/wire gaps inside the interval are
-        /// excluded so compatibility gap counters remain exact.
-        /// </summary>
-        public long CompatibilityIntentionalSkipForResume(long expectedFirstG, long arrivedFirstG)
-        {
-            if (arrivedFirstG <= expectedFirstG) return 0L;
-            long fromG = Volatile.Read(ref _compatActiveResumeFromG);
-            long toG = Volatile.Read(ref _compatActiveResumeToG);
-            long delivered = Volatile.Read(ref _compatActiveResumeDeliveredSamples);
-            if (toG == arrivedFirstG && fromG >= 0 && expectedFirstG >= fromG && delivered > 0)
-            {
-                long span = arrivedFirstG - expectedFirstG;
-                return delivered < span ? delivered : span;
-            }
-            return 0L;
-        }
         public bool IsForDevice(IAcquisitionDevice device) { return object.ReferenceEquals(_device, device); }
         public long RecorderRejectedChunks { get { return Volatile.Read(ref _recorderRejectedChunks); } }
         /// <summary>Chunks withheld because the recorder format cannot encode
@@ -303,6 +236,17 @@ namespace Enf.OcsFFT.Core.Acquisition
             double measurementWindowSeconds,
             ScopeChannel scopeChannel)
         {
+            return MeasurePlane(planeIndex, measurementWindowSeconds, scopeChannel, AcquireMode.Sample, 1, 1);
+        }
+
+        public PlanarMeasurementSnapshot MeasurePlane(
+            int planeIndex,
+            double measurementWindowSeconds,
+            ScopeChannel scopeChannel,
+            AcquireMode acquireMode,
+            int decimFactor,
+            int avgCount)
+        {
             ChannelLinearMap map = _conditioning[planeIndex].UpdateAndGetDisplayMap(_store, planeIndex, scopeChannel);
             long firstValid;
             long published;
@@ -324,7 +268,7 @@ namespace Enf.OcsFFT.Core.Acquisition
 
             bool bwLimit = scopeChannel != null && scopeChannel.BwLimit;
             PlanarMeasurementSnapshot snap = PlanarWindowMeasurements.MeasureWindow(
-                _store, planeIndex, startG, endG, map, bwLimit);
+                _store, planeIndex, startG, endG, map, bwLimit, acquireMode, decimFactor, avgCount);
             _latestMeasurements[planeIndex] = snap;
             return snap;
         }
@@ -446,7 +390,6 @@ namespace Enf.OcsFFT.Core.Acquisition
                         }
                         else ForwardToDeepRecorder(_recorder, _recorderChannelByPlane, grp);
                     }
-                    PublishCompatibilityFrame(grp);
                     lock (_frameWaitGate) { Monitor.PulseAll(_frameWaitGate); }
                 }
                 catch (Exception ex)
@@ -455,99 +398,6 @@ namespace Enf.OcsFFT.Core.Acquisition
                     Interlocked.Increment(ref _faultCount);
                     lock (_frameWaitGate) { Monitor.PulseAll(_frameWaitGate); }
                 }
-            }
-        }
-
-        // The existing Scope processing pipeline needs engineering-unit
-        // frame arrays. This explicit compatibility bridge materializes them
-        // from the published planar store, not from the transport's legacy
-        // conversion. It is synchronous and O(samples); it is not the direct
-        // pyramid renderer and must not be benchmarked as one.
-        private void PublishCompatibilityFrame(PlanarFrameGroup grp)
-        {
-            if (_compatibilityBridgePaused)
-            {
-                Interlocked.Increment(ref _compatibilitySkippedFrames);
-                Interlocked.Add(ref _compatibilitySkippedSamples, grp.SampleCount);
-                if (!_compatHasPendingPause)
-                {
-                    _compatPendingPauseStartG = _lastCompatibilityPublishedEndG >= 0
-                        ? _lastCompatibilityPublishedEndG
-                        : grp.FirstSampleIndex;
-                    _compatHasPendingPause = true;
-                }
-                _compatPendingPauseDeliveredSamples += grp.SampleCount;
-                return;
-            }
-            EventHandler<DeviceDataEventArgs> handlers = CalibratedDataAvailable;
-            if (handlers == null) return;
-            // Display can continue with an explicitly estimated axis. The
-            // downstream tap carries that flag and withholds uncertain samples
-            // from exact-index DeepRecord; uncertainty must not freeze Scope.
-            if (grp.SampleCount > PlanarAcquisitionStore.MaxSynchronizedDisplayPoints)
-            {
-                Interlocked.Increment(ref _compatibilityRejectedFrames);
-                return;
-            }
-            var maps = new ChannelLinearMap[PlaneCount];
-            var values = new double[PlaneCount][];
-            for (int p = 0; p < PlaneCount; p++) values[p] = new double[grp.SampleCount];
-            PlanarStoreSnapshot snapshot = _store.CaptureSnapshot();
-            if (!_store.TryCopySynchronizedHardwareFrame(snapshot, grp.FirstSampleIndex, grp.SampleCount, maps, values))
-            {
-                Interlocked.Increment(ref _compatibilityRejectedFrames);
-                return;
-            }
-            long pauseResumeStartG = -1;
-            if (_compatHasPendingPause)
-            {
-                pauseResumeStartG = _compatPendingPauseStartG >= 0
-                    ? _compatPendingPauseStartG
-                    : _lastCompatibilityPublishedEndG;
-                Volatile.Write(ref _compatActiveResumeFromG, pauseResumeStartG);
-                Volatile.Write(ref _compatActiveResumeToG, grp.FirstSampleIndex);
-                Volatile.Write(ref _compatActiveResumeDeliveredSamples, _compatPendingPauseDeliveredSamples);
-                _compatHasPendingPause = false;
-                _compatPendingPauseStartG = -1;
-                _compatPendingPauseDeliveredSamples = 0;
-            }
-            else
-            {
-                Volatile.Write(ref _compatActiveResumeFromG, -1);
-                Volatile.Write(ref _compatActiveResumeToG, -1);
-                Volatile.Write(ref _compatActiveResumeDeliveredSamples, 0);
-            }
-            long skipStartG = _lastCompatibilityPublishedEndG >= 0
-                ? _lastCompatibilityPublishedEndG
-                : pauseResumeStartG;
-            if (skipStartG >= 0 && grp.FirstSampleIndex > skipStartG)
-            {
-                _lastCompatibilitySkipStartG = skipStartG;
-                _lastCompatibilitySkipEndG = grp.FirstSampleIndex;
-            }
-            _lastCompatibilityPublishedEndG = grp.FirstSampleIndex + grp.SampleCount;
-            var frame = new DeviceFrame { FirstSampleIndex = grp.FirstSampleIndex,
-                SampleIndexEstimated = _sessionIndexEstimated, SampleRateHz = grp.SampleRateHz };
-            for (int p = 0; p < PlaneCount; p++)
-                frame.Channels.Add(new DeviceChannelData { ChannelId = grp.ChannelIds[p], Unit = maps[p].Unit, Analog = values[p] });
-            var args = new DeviceDataEventArgs(frame);
-            try
-            {
-                foreach (EventHandler<DeviceDataEventArgs> handler in handlers.GetInvocationList())
-                {
-                    try { handler(this, args); }
-                    catch (Exception ex)
-                    {
-                        Volatile.Write(ref _lastFault, ex);
-                        Interlocked.Increment(ref _faultCount);
-                    }
-                }
-            }
-            finally
-            {
-                Volatile.Write(ref _compatActiveResumeFromG, -1);
-                Volatile.Write(ref _compatActiveResumeToG, -1);
-                Volatile.Write(ref _compatActiveResumeDeliveredSamples, 0);
             }
         }
 
