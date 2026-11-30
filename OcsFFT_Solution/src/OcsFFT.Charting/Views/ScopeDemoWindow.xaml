@@ -1,8 +1,8 @@
 ﻿<Window Icon="/OcsFFT.App;component/Resources/app.ico" x:Class="Enf.OcsFFT.Charting.Views.ScopeDemoWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:s="http://schemas.abtsoftware.co.uk/scichart"
-        Title="Scope Demo — Phase 2 Smoke Test &amp; Benchmark"
+        xmlns:native="clr-namespace:Enf.OcsFFT.Charting.Native;assembly=OcsFFT.Charting.Native"
+        Title="Scope Demo — Native Chart Smoke Test &amp; Benchmark"
         Width="1024" Height="640"
         WindowStartupLocation="CenterOwner"
         ShowInTaskbar="False"
@@ -41,43 +41,8 @@
             </StackPanel>
         </GroupBox>
 
-        <!-- ======================= Chart =======================
-             Declared in XAML on purpose: SciChart colour properties have
-             changed .NET types across SDK versions (Color vs Brush), and the
-             XAML type converter accepts hex strings for either. Code-behind
-             only owns the data series and the stream. Chart palette is fixed
-             dark (professional scopes stay dark in both UI themes).
-
-             xmlns note: THIS SDK build (libs/SciChart, Oct 2023) defines its
-             XAML namespace as http://schemas.abtsoftware.co.uk/scichart
-             (.co.uk!) — verified by scanning the XmlnsDefinition attribute
-             blobs inside SciChart.Charting.dll. The .com URI does NOT exist
-             in these DLLs and fails with MC3074. Axis colouring uses
-             TickTextBrush (TextColor/AxisTitleColor do not exist here). -->
-        <s:SciChartSurface x:Name="Chart"
-                           Background="#FF1E1E22"
-                           Margin="0,10,0,0">
-            <s:SciChartSurface.XAxis>
-                <s:NumericAxis TickTextBrush="#FFD8D8DC" AutoRange="Always" />
-            </s:SciChartSurface.XAxis>
-            <s:SciChartSurface.YAxis>
-                <s:NumericAxis TickTextBrush="#FFD8D8DC" AutoRange="Always" />
-            </s:SciChartSurface.YAxis>
-            <s:SciChartSurface.RenderableSeries>
-                <s:FastLineRenderableSeries x:Name="MainSeries"
-                                            Stroke="#FFFF7A00"
-                                            StrokeThickness="1" />
-            </s:SciChartSurface.RenderableSeries>
-            <!-- SciChart attaches modifiers through the (singular) ChartModifier
-                 property holding a ModifierGroup — not a ChartModifiers collection. -->
-            <s:SciChartSurface.ChartModifier>
-                <s:ModifierGroup>
-                    <s:MouseWheelZoomModifier />
-                    <s:RubberBandXyZoomModifier />
-                    <s:ZoomExtentsModifier />
-                </s:ModifierGroup>
-            </s:SciChartSurface.ChartModifier>
-        </s:SciChartSurface>
+        <!-- ======================= Chart ======================= -->
+        <native:NativeChartSurface x:Name="Chart" Margin="0,10,0,0" />
 
     </DockPanel>
 </Window>

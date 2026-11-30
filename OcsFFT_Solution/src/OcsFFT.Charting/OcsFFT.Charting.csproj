@@ -14,29 +14,9 @@
     <Product>ENF Instrument Studio</Product>
     <Copyright>Copyright © ENF 2026</Copyright>
     <Version>0.1.0</Version>
-    <AssemblyTitle>ENF Instrument Studio — Charting (SciChart integration layer)</AssemblyTitle>
-    <Description>SciChart v8 integration boundary of ENF Instrument Studio: licence boot, FPS/rate instrumentation and streaming series helpers.</Description>
+    <AssemblyTitle>ENF Instrument Studio — Charting (Native chart views and instrumentation)</AssemblyTitle>
+    <Description>Native WPF charting views, FPS/rate instrumentation, and decoder guide models for ENF Instrument Studio.</Description>
   </PropertyGroup>
-
-  <ItemGroup>
-    <!-- SciChart v8 net6.0 binaries (forward-compatible with .NET 10 runtime). -->
-    <Reference Include="SciChart.Core">
-      <HintPath>..\..\..\libs\SciChart\SciChart SDK\Lib\net6.0\SciChart.Core.dll</HintPath>
-      <Private>true</Private>
-    </Reference>
-    <Reference Include="SciChart.Data">
-      <HintPath>..\..\..\libs\SciChart\SciChart SDK\Lib\net6.0\SciChart.Data.dll</HintPath>
-      <Private>true</Private>
-    </Reference>
-    <Reference Include="SciChart.Drawing">
-      <HintPath>..\..\..\libs\SciChart\SciChart SDK\Lib\net6.0\SciChart.Drawing.dll</HintPath>
-      <Private>true</Private>
-    </Reference>
-    <Reference Include="SciChart.Charting">
-      <HintPath>..\..\..\libs\SciChart\SciChart SDK\Lib\net6.0\SciChart.Charting.dll</HintPath>
-      <Private>true</Private>
-    </Reference>
-  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\OcsFFT.Core\OcsFFT.Core.csproj" />

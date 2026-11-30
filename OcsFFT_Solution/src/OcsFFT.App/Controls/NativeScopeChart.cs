@@ -541,7 +541,7 @@ namespace Enf.OcsFFT.App.Controls
         public event EventHandler CursorMoved;
         public event EventHandler UserViewChanged;
         public event EventHandler ViewFit;
-        public event EventHandler<Enf.OcsFFT.Charting.Views.SimpleLineChart.FreehandEditEventArgs> FreehandEdit;
+        public event EventHandler<Enf.OcsFFT.Charting.Views.FreehandEditEventArgs> FreehandEdit;
 
         public NativeScopeChart()
         {
@@ -4834,7 +4834,7 @@ namespace Enf.OcsFFT.App.Controls
             double cy = Math.Max(plot.Top, Math.Min(plot.Bottom, pt.Y));
             double t = ScreenToX(cx, plot);
             double v = ScreenToY(cy, plot);
-            handler(this, new Enf.OcsFFT.Charting.Views.SimpleLineChart.FreehandEditEventArgs
+            handler(this, new Enf.OcsFFT.Charting.Views.FreehandEditEventArgs
             {
                 TimeSec = t,
                 Value = v,

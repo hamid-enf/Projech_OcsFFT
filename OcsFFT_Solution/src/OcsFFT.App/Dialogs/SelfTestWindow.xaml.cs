@@ -141,7 +141,6 @@ namespace Enf.OcsFFT.App.Dialogs
                     return "Console & serial";
                 case "LabPlayerWindow":
                 case "KeyboardMapWindow":
-                case "LicenseDiagnosticsWindow":
                     return "Platform & system";
                 default:
                     return null;

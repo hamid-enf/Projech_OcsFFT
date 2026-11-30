@@ -1,4 +1,4 @@
-<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Dialogs.AboutDialog"
+﻿<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Dialogs.AboutDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="About ENF Instrument Studio"
@@ -46,7 +46,7 @@
 
         <TextBlock FontSize="10.5" TextWrapping="Wrap"
                    Foreground="{DynamicResource Brush.TextFaint}"
-                   Text="Third-party: SciChart® SDK v8 (charting, from Phase 3) used under licence. The FFT engine is the ENF FFTA C library. Test-suite heritage: ENF Serial Command Console (Python) — github.com/hamid-enf/Serial_App." />
+                   Text="Chart engine: ENF Native WPF Chart Engine. The FFT engine is the ENF FFTA C library. Test-suite heritage: ENF Serial Command Console (Python) — github.com/hamid-enf/Serial_App." />
 
         <Button Content="Close" HorizontalAlignment="Right" MinWidth="90" Margin="0,16,0,0"
                 IsCancel="True" Click="OnClose" />

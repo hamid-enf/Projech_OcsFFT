@@ -1,4 +1,4 @@
-<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.MainWindow"
+﻿<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:Enf.OcsFFT.App"
@@ -141,7 +141,6 @@
                 <MenuItem Header="_Stop all auto-repeats" Click="OnStopAllAutoSend" InputGestureText="Ctrl+Shift+S" />
                 <Separator />
                 <MenuItem Header="Run _self-test…" Click="OnSelfTest" />
-                <MenuItem Header="SciChart licence _diagnostics…" Click="OnLicenseDiagnostics" />
                 <MenuItem Header="Open in _Python — generate a notebook…" Click="OnPythonNotebook" />
                 <Separator />
                 <MenuItem Header="Open _logs folder" Click="OnOpenLogs" />

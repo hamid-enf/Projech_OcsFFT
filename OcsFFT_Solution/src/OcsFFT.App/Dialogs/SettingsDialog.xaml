@@ -158,10 +158,10 @@
                             <StackPanel>
                                 <CheckBox x:Name="SoftwareRenderCheck" VerticalAlignment="Center" Margin="0,0,0,6"
                                           Content="Software renderer (GPU / VisualXccelerator off) — takes effect after restart"
-                                          ToolTip="The A/B switch for a marginal GPU: SciChart's HighQuality software renderer draws the charts on the CPU with consistent frame times. The startup log line 'SciChart renderer —' names the active mode." />
+                                          ToolTip="Legacy software-render compatibility flag (persisted across restarts; native WPF chart surfaces render directly)." />
                                 <TextBlock Text="DirectX backend (GPU renderer):" Margin="0,4,0,2" />
                                 <ComboBox x:Name="RenderDirectXCombo" MinWidth="160" HorizontalAlignment="Left"
-                                          ToolTip="R251k: the engine A/B. The R251-j census proved the stall is the chart draw itself (dmax up to 506 ms); this picks the GPU backend — the Intel HD 530's D3D11 driver path is the prime suspect. Takes effect after restart; the startup log line 'SciChart engine backend —' names the actual mode.">
+                                          ToolTip="Legacy GPU backend preference (persisted across restarts for configuration compatibility).">
                                     <ComboBoxItem Content="Auto-detect (default)" />
                                     <ComboBoxItem Content="DirectX 9c" />
                                     <ComboBoxItem Content="DirectX 11" />
@@ -171,7 +171,7 @@
                                           ToolTip="The engine's documented lever for drivers that report GPU idle wrongly — a classic Intel iGPU stutter class. Slower per frame in exchange for determinism; the census's dmax decides whether this machine needs it. Takes effect after restart." />
                                 <TextBlock Text="Chart frame cap:" Margin="0,8,0,2" />
                                 <ComboBox x:Name="FrameCapCombo" MinWidth="160" HorizontalAlignment="Left"
-                                          ToolTip="R251l: caps the chart's redraw rate (SciChart's official MaxFrameRate). The R251-k A/B proved the ~500 ms draw stalls are backend-independent while the normal draw is nearly free — 30 FPS (a normal DSO refresh) halves the stall opportunities and the GPU load. Takes effect after restart; the startup log line 'SciChart chart frame cap —' names the active cap.">
+                                          ToolTip="Caps chart redraw rate (30 FPS halves frame load on slower GPUs). Takes effect after restart.">
                                     <ComboBoxItem Content="Unlimited (default)" />
                                     <ComboBoxItem Content="60 FPS" />
                                     <ComboBoxItem Content="30 FPS" />
@@ -180,7 +180,7 @@
                                 <TextBlock Text="Anti-aliasing:" Margin="0,8,0,2" />
                                 <CheckBox x:Name="FullscreenAaCheck" VerticalAlignment="Center" Margin="0,2,0,2"
                                           Content="Fullscreen anti-aliasing (MSAA)"
-                                          ToolTip="R251n (the sharpness tax): the GPU multi-samples every pixel of the whole render target. On the HD 530 this multiplies the fragment load of every frame. Off = the DSO look, crisp thin traces. Takes effect after restart; the startup log line 'SciChart anti-aliasing —' names the engine's actual mode." />
+                                          ToolTip="Anti-aliasing mode preference (persisted across restarts; off gives crisp thin traces)." />
                                 <CheckBox x:Name="SeriesAaCheck" VerticalAlignment="Center" Margin="0,2,0,6"
                                           Content="Series anti-aliasing (line smoothing)"
                                           ToolTip="R251n: the per-series line smoothing. Off = crisp, slightly jagged traces — exactly what a real DSO paints. Takes effect after restart." />

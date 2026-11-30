@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — App / Views / ArbWaveEditorWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // R223 (ENF: "دو تا سیگنال رو ساپورت بکنه ... time division و volt division
@@ -1133,14 +1133,14 @@ namespace Enf.OcsFFT.App.Views
             // the index the pointer was over -- the stroke landed compressed
             // into the left half of the wrong table, and nothing on screen or
             // in the status line said so. The edit event carries no trace
-            // identity (SimpleLineChart.FreehandEditEventArgs has TimeSec,
+            // identity (FreehandEditEventArgs has TimeSec,
             // Value, IsStrokeStart), so the pen answers only in the view where
             // ONE rate owns the axis; Overlay is a viewing mode.
             bool canDraw = _drawMode && (_view == ViewMode.ChA || _view == ViewMode.ChB);
             ScopeChart.SetEditMode(canDraw);
         }
 
-        private void OnFreehandEdit(object sender, SimpleLineChart.FreehandEditEventArgs e)
+        private void OnFreehandEdit(object sender, FreehandEditEventArgs e)
         {
             if (!_drawMode) return;
             // R719 (F-72): the same rule as ApplyDrawMode -- one rate, one

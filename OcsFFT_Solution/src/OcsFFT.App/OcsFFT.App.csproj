@@ -40,12 +40,7 @@
     <Resource Include="Resources\enf-instrument-studio-mark-ui.png" />
   </ItemGroup>
 
-  <!-- SciChart net6.0 runtime payload for .NET 10 x64. -->
-  <ItemGroup>
-    <None Include="..\..\..\libs\SciChart\SciChart SDK\Lib\net6.0\*.dll"
-          CopyToOutputDirectory="PreserveNewest"
-          Link="%(Filename)%(Extension)" />
-  </ItemGroup>
+
 
 
 

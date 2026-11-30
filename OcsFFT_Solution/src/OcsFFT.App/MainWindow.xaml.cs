@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — App / MainWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // Controller: wires services, panels, menus, shortcuts, profiles and the
@@ -1101,9 +1101,8 @@ namespace Enf.OcsFFT.App
 
         private void OnScopeDemo(object sender, RoutedEventArgs e)
         {
-            // Phase 2 smoke test: synthetic source + SciChart + performance
-            // profile budgets in one window. Lives in OcsFFT.Charting — the
-            // single assembly that references SciChart.
+            // Native chart smoke test: synthetic source + native chart surface
+            // + performance profile budgets in one window.
             var demo = new Enf.OcsFFT.Charting.Views.ScopeDemoWindow(
                 PerformanceProfile.For(_config.Performance.Tier, _hardware))
             {
@@ -1845,18 +1844,6 @@ namespace Enf.OcsFFT.App
         {
             // The Test button (ENF brief): run the core suite in-app.
             var window = new Enf.OcsFFT.App.Dialogs.SelfTestWindow
-            {
-                Owner = this
-            };
-            window.Show();
-        }
-
-        private void OnLicenseDiagnostics(object sender, RoutedEventArgs e)
-        {
-            // Read-only provenance + apply result for the SciChart runtime
-            // key (run round 16): verifiable copy-and-paste text instead
-            // of guessing from screenshots.
-            var window = new Enf.OcsFFT.App.Dialogs.LicenseDiagnosticsWindow
             {
                 Owner = this
             };

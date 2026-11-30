@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — App / Controls / ScopeChartMigrationContract.cs
 // ---------------------------------------------------------------------
 // Migration boundary & bottleneck map preparing OscilloscopeWindow to
@@ -59,76 +59,6 @@ namespace Enf.OcsFFT.App.Controls
         IScopePersistenceSurface PersistenceHeatmap { get; }
         IScopeWaveformSurface ZoomWaveform { get; }
     }
-
-    /// <summary>
-    /// Adapter wrapping the current SciChart-backed <see cref="SimpleLineChart"/>.
-    /// </summary>
-    public sealed class SciChartScopeWaveformAdapter : IScopeWaveformSurface
-    {
-        private readonly SimpleLineChart _chart;
-
-        public SciChartScopeWaveformAdapter(SimpleLineChart chart)
-        {
-            if (chart == null) throw new ArgumentNullException("chart");
-            _chart = chart;
-        }
-
-        public bool IsNativeBackend { get { return false; } }
-
-        public bool IsOverviewVisible
-        {
-            get { return _chart.IsOverviewVisible; }
-            set { _chart.IsOverviewVisible = value; }
-        }
-
-        public void SetUniformSeries(int line, double[] samples, double sampleRateHz, double t0Seconds, int maxPoints)
-        {
-            _chart.SetLineData(line, samples, sampleRateHz, t0Seconds, maxPoints);
-        }
-
-        public void SetParametricSeries(int line, double[] xs, double[] ys)
-        {
-            _chart.SetParametricData(line, xs, ys);
-        }
-
-        public void SetXRange(double min, double max)
-        {
-            _chart.SetXRange(min, max);
-        }
-
-        public void SetYRange(double min, double max)
-        {
-            _chart.SetYRange(min, max);
-        }
-
-        public void SetCursors(bool vertical, bool horizontal, double x1, double x2, double y1, double y2)
-        {
-            _chart.SetCursors(vertical, horizontal, x1, x2, y1, y2);
-        }
-
-        public void SetPointMarkers(string owner, double[] times, string[] labels)
-        {
-            _chart.SetPointMarkers(owner, times, labels);
-        }
-
-        public void ClearPointMarkers(string owner)
-        {
-            _chart.ClearPointMarkers(owner);
-        }
-    }
-
-    /// <summary>
-    /// Adapter wrapping the current SciChart-backed <see cref="SimpleHeatmapChart"/>.
-    /// </summary>
-    public sealed class SciChartScopePersistenceAdapter : IScopePersistenceSurface
-    {
-        private readonly SimpleHeatmapChart _heatmap;
-
-        public SciChartScopePersistenceAdapter(SimpleHeatmapChart heatmap)
-        {
-            if (heatmap == null) throw new ArgumentNullException("heatmap");
-            _heatmap = heatmap;
-        }
 
         public bool IsNativeBackend { get { return false; } }
 

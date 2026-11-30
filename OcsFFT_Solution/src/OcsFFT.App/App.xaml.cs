@@ -196,18 +196,7 @@ namespace Enf.OcsFFT.App
             }
             catch (Exception ex) { Log.Warn("R24 CAPACITY benchmark not started: " + ex.Message); }
 
-            // Defer SciChart and GPU initialization until a chart that
-            // actually uses it is constructed. Snapshot restart-bound settings
-            // now, preserving the existing "takes effect after restart" rule.
-            bool scSoftware = Config.Performance.SoftwareRender;
-            bool scFullscreenAa = Config.Performance.RenderFullscreenAa;
-            bool scSeriesAa = Config.Performance.RenderSeriesAa;
-            string scDirectX = Config.Performance.RenderDirectX;
-            bool scGpuWait = Config.Performance.RenderForceGpuWait;
-            double scFrameCap = Config.Performance.RenderMaxFps;
-            Enf.OcsFFT.Charting.ChartingBoot.ConfigureLazyInitialization(delegate {
-                InitializeSciChart(scSoftware,scFullscreenAa,scSeriesAa,scDirectX,scGpuWait,scFrameCap);
-            });
+            // Native WPF chart surfaces require no third-party GPU/licence bootstrap.
             Log.Info("Host identity — " + Enf.OcsFFT.Core.HostIdentity.Describe());
             try
             {
@@ -230,11 +219,10 @@ namespace Enf.OcsFFT.App
             {
                 Log.Warn("WPF/GC telemetry read failed: " + ex.Message);
             }
-            Log.Info("SciChart initialization deferred until a SciChart view is opened.");
+            Log.Info("Native WPF chart surfaces initialized (SciChart retired).");
 
             // Keep the startup splash for the main window. All instrument
-            // views now render through 100% native WPF surfaces; SciChart
-            // initialization stays strictly deferred and is never warmed at startup.
+            // views render through 100% native WPF surfaces.
             SplashScreen splash = new SplashScreen("splash.png");
             splash.Show(false);
 
@@ -261,28 +249,6 @@ namespace Enf.OcsFFT.App
             }
         }
 
-        private static void InitializeSciChart(bool software, bool fullscreenAa, bool seriesAa,
-            string directX, bool gpuWait, double frameCap)
-        {
-            string key = SciChartRuntimeLicense.Resolve();
-            Log.Info("SciChart runtime licence — " + SciChartRuntimeLicense.Describe());
-            if (!Enf.OcsFFT.Charting.ChartingBoot.ApplyRuntimeLicense(key))
-                Log.Warn("SciChart runtime licence could not be applied (" + Enf.OcsFFT.Charting.ChartingBoot.LastApplyError + ") — charts run with the trial watermark.");
-            if (!Enf.OcsFFT.Charting.ChartingBoot.ApplyRendererPreference(software))
-                Log.Warn("SciChart software-render preference could not be applied (" + Enf.OcsFFT.Charting.ChartingBoot.LastRendererError + ").");
-            Log.Info("SciChart renderer — " + Enf.OcsFFT.Charting.ChartingBoot.DescribeRenderer() + ".");
-            Log.Info("SciChart libraries — " + Enf.OcsFFT.Charting.ChartingBoot.DescribeLibraryVersions());
-            Enf.OcsFFT.Charting.ChartingBoot.FullscreenAa=fullscreenAa;
-            Enf.OcsFFT.Charting.ChartingBoot.SeriesAa=seriesAa;
-            if (!Enf.OcsFFT.Charting.ChartingBoot.ApplyEngineTuning(directX,gpuWait))
-                Log.Warn("SciChart engine tuning could not be applied (" + Enf.OcsFFT.Charting.ChartingBoot.LastEngineError + ").");
-            Log.Info("SciChart engine backend — " + Enf.OcsFFT.Charting.ChartingBoot.DescribeEngineBackend() + ".");
-            Log.Info("SciChart engine force-wait for GPU — " + (gpuWait ? "on" : "off") + ".");
-            Log.Info("SciChart anti-aliasing — fullscreen " + Enf.OcsFFT.Charting.ChartingBoot.DescribeEngineAntiAliasing()
-                + " · series smoothing " + (seriesAa ? "on" : "off") + ".");
-            Enf.OcsFFT.Charting.ChartingBoot.FrameCap=frameCap;
-            Log.Info("SciChart chart frame cap — " + (frameCap>0 ? frameCap.ToString("0",CultureInfo.InvariantCulture) + " FPS" : "unlimited") + ".");
-        }
 
         protected override void OnExit(ExitEventArgs e)
         {
