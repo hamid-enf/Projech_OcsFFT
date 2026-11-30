@@ -46,11 +46,11 @@ PlanarAcquisitionStore; see [the acquisition handoff](../ACQUISITION_HANDOFF_FA.
 
 | Area | Tracked files | Lines | Largest extensions |
 |---|---:|---:|---|
-| Desktop solution (C# / WPF) | 891 | 481,642 | cs x815, xaml x55, csproj x7, enfcap x4 |
+| Desktop solution (C# / WPF) | 891 | 481,652 | cs x815, xaml x55, csproj x7, enfcap x4 |
 | Embedded firmware (C99) | 52 | 39,721 | c x19, h x15, ld x7, md x4 |
 | FFTA DSP library (C99, first-party) | 141 | 27,449 | c x69, h x52, md x10, py x4 |
 | Bundled native libraries (CMSIS-DSP, CMSIS-Core, AcqKernel) | 753 | 361,717 | c x647, h x99, (none) x2, md x2 |
-| Verification tooling (Python + probes) | 1,721 | 353,173 | py x1054, cs x417, md x110, csproj x64 |
+| Verification tooling (Python + probes) | 1,721 | 353,218 | py x1054, cs x417, md x110, csproj x64 |
 | Python capture SDK | 5 | 1,544 | py x4, md x1 |
 | Engineering documentation | 454 | 119,128 | md x380, log x46, png x11, svg x5 |
 | Continuous integration | 1 | 283 | yml x1 |
@@ -84,7 +84,7 @@ to depend on, and the layer that may depend on nobody.
 | Gate | Size | What it proves |
 |---|---|---|
 | mirror corpus (`tools/mirrors/`) | 450 files, 157 named by the battery | one executable spec per shipped round |
-| static battery (`tools/static_checks.py`) | 344 checks | structural laws over the tree; runs the wired mirrors |
+| static battery (`tools/static_checks.py`) | 345 checks | structural laws over the tree; runs the wired mirrors |
 | in-product self-test | SelfTestCases.cs | runs on the real build, against golden captures |
 | firmware batteries (`firmware/enf/tests/`) | 7 files | the C core compiled and run on the host |
 

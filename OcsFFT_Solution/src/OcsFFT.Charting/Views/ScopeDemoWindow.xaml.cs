@@ -39,6 +39,16 @@ namespace Enf.OcsFFT.Charting.Views
         public ScopeDemoWindow(PerformanceProfile profile)
         {
             InitializeComponent();
+            try
+            {
+                if (Application.Current != null
+                    && Application.Current.MainWindow != null
+                    && Application.Current.MainWindow.Icon != null)
+                {
+                    Icon = Application.Current.MainWindow.Icon;
+                }
+            }
+            catch { }
             _profile = profile;
 
             _fifoCapacity = Math.Max(4096, Math.Min(NativeDenseAnalog.MaxSamples, profile.ScopeMaxPointsPerRender));

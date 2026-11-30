@@ -24363,6 +24363,51 @@ def check_r627_measured_warnings():
 CHECKS.append(("R627 A MEASUREMENT TAKES ITS EXTREME, NEVER ITS SUM -- and this is the trap R625 dug. Having taught the merge to ADD counts across decode windows, the obvious next move was to route every remaining varying warning through the same channel. That would have been a fresh lie. \"SPI sampling is sparse: the shortest observed SCLK period has about N samples per full clock\" reports a MEASUREMENT: four windows observing 6, 4, 11 and 5 describe a capture whose shortest period is 4, and summing them says 26 -- a bus six and a half times faster than the one on his bench, printed with the authority of a measurement. So MeasuredWarning combines by MIN or MAX and the enum deliberately has no Sum, because a quantity that adds IS a count and already has a home. The derived rate target moves the opposite way and takes the MAX; the two cannot drift apart because every window shares one SampleRateHz, making max(8*Fs/p) exactly 8*Fs/min(p) -- and that shared rate therefore stays INSIDE the invariant text, since extremising a constant would be the same error in miniature. The merge rules are part of the warning's identity: the same sentence combined two different ways is two different claims and must not fold. Ordering is now three-deep and load-bearing: counted write-backs, then measured write-backs, then retraction removals last and walking backwards, because a RemoveAt would shift every slot index reserved above it. Beyond the instance, the class is now guarded: cs_window_safe_warnings.py paren-walks every Warnings.Add in the tree, flags any that renders a runtime value, and demands each exception be listed with the reason merging cannot distort it -- 44 sites scanned, 7 justified exceptions (compile-time caps, a lane number that names rather than measures, and rack-file parsing which is never windowed), 0 unsafe. A control that introduced a brand-new violation into JtagDecoder -- a file this round never touched -- was caught, which is the property that matters: it guards the future, not just the present. Mirror: mirror_r627_measured_warnings.py (29 laws), control-verified on six reverts; five self-test assertions including the worked 6/4/11/5 case", check_r627_measured_warnings))
 
 
+def check_xaml_assembly_names():
+    """Guard against MC3074 and broken cross-assembly pack URIs in XAML."""
+    import glob
+    problems = []
+    src_root = os.path.join(ROOT, "OcsFFT_Solution", "src")
+    project_assemblies = set()
+    for csproj in glob.glob(os.path.join(src_root, "**", "*.csproj"), recursive=True):
+        with open(csproj, "rb") as f:
+            raw = f.read().decode("utf-8-sig", errors="replace")
+        m = re.search(r"<AssemblyName>\s*([^<\s]+)\s*</AssemblyName>", raw)
+        if m:
+            project_assemblies.add(m.group(1))
+        else:
+            project_assemblies.add(os.path.splitext(os.path.basename(csproj))[0])
+
+    system_assemblies = {
+        "mscorlib",
+        "System",
+        "System.Runtime",
+        "PresentationFramework",
+        "PresentationCore",
+        "WindowsBase",
+    }
+    valid_assemblies = project_assemblies | system_assemblies
+
+    for xaml in sorted(glob.glob(os.path.join(src_root, "**", "*.xaml"), recursive=True)):
+        rel = os.path.relpath(xaml, ROOT)
+        with open(xaml, "rb") as f:
+            txt = f.read().decode("utf-8-sig", errors="replace")
+        for m in re.finditer(r"clr-namespace:[^;\"'\s>]+;assembly=([^\"'\s>]+)", txt):
+            asm = m.group(1)
+            if asm not in valid_assemblies:
+                problems.append("%s references unknown XAML clr-namespace assembly=%r (expected one of %s)"
+                                % (rel, asm, sorted(project_assemblies)))
+        for m in re.finditer(r'["\']/([^/;\"\'<>]+);component/', txt):
+            asm = m.group(1)
+            if asm not in project_assemblies:
+                problems.append("%s references unknown pack URI assembly %r (expected one of %s)"
+                                % (rel, asm, sorted(project_assemblies)))
+    return problems
+
+
+CHECKS.append(("XAML clr-namespace assembly= and pack-URI assembly names match <AssemblyName> in .csproj (guards MC3074)", check_xaml_assembly_names))
+
+
 _RETIRED_MOD_CACHE = None
 
 

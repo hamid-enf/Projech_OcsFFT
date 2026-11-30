@@ -138,7 +138,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/TestSequenceWindow.xaml.cs | 450 | TestSequenceWindow |
 | OcsFFT.App/Views/WelchPsdWindow.xaml.cs | 272 | WelchPsdWindow |
 
-### OcsFFT.Charting (18 files, 6,306 lines)
+### OcsFFT.Charting (18 files, 6,316 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -157,7 +157,7 @@ here it is not tracked by git.
 | OcsFFT.Charting/Views/NativeLogicAnalyzerChart.cs | 1,322 | DecodedSkipRegion, NativeLogicAnalyzerChart |
 | OcsFFT.Charting/Views/NativeMsoUnifiedChart.cs | 787 | NativeMsoUnifiedChart |
 | OcsFFT.Charting/Views/RecordNavigator.cs | 409 | RecordNavigator |
-| OcsFFT.Charting/Views/ScopeDemoWindow.xaml.cs | 254 | ScopeDemoWindow |
+| OcsFFT.Charting/Views/ScopeDemoWindow.xaml.cs | 264 | ScopeDemoWindow |
 | OcsFFT.Charting/Views/TimelineStrip.cs | 299 | TimelineStrip |
 | OcsFFT.Charting/Views/ZoomToolbar.xaml.cs | 198 | ZoomToolbar |
 

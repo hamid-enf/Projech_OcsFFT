@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 891,
       "text_files": 881,
-      "lines": 481642,
+      "lines": 481652,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -144,7 +144,7 @@
       "label": "Verification tooling (Python + probes)",
       "files": 1721,
       "text_files": 1720,
-      "lines": 353173,
+      "lines": 353218,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -1807,7 +1807,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 18,
-        "cs_lines": 6306,
+        "cs_lines": 6316,
         "xaml_files": 2,
         "xaml_lines": 109,
         "namespaces": [
@@ -1948,7 +1948,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Charting/Views/ScopeDemoWindow.xaml.cs",
-            "lines": 254,
+            "lines": 264,
             "namespace": "Enf.OcsFFT.Charting.Views",
             "public_types": [
               "ScopeDemoWindow"
@@ -10531,7 +10531,7 @@
   "verification": {
     "mirror_files": 450,
     "static_checks_file": "tools/static_checks.py",
-    "static_check_functions": 344,
+    "static_check_functions": 345,
     "mirrors_named_by_battery": 157,
     "mirrors_named_by_nothing": 293,
     "wiring_measure": "textual reference from tools/static_checks.py; the authoritative wired/unwired/retired split comes from running tools/mirror_coverage.py",
@@ -11977,7 +11977,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Charting",
         "cs_files": 18,
-        "cs_lines": 6306,
+        "cs_lines": 6316,
         "lang_version": [
           "latest"
         ],
@@ -12316,7 +12316,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Charting / Views",
         "files": 17,
-        "lines": 6062,
+        "lines": 6072,
         "public_types": 22
       },
       {
@@ -12360,7 +12360,7 @@
         "id": "gate.static_battery",
         "kind": "gate",
         "label": "static battery",
-        "checks": 344,
+        "checks": 345,
         "path": "tools/static_checks.py"
       },
       {
@@ -13320,5 +13320,5 @@
     "nodes": 143,
     "edges": 156
   },
-  "content_hash": "1b7b31a35fbc0788ac46ce534d64b0cde445d3dcb49a7cb28bea5a7b5021e2fa"
+  "content_hash": "8628189bca98a9985bf68da33086d09e1f71168f99796b8bf0abb5c6ee87df6d"
 }
