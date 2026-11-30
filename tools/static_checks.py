@@ -8127,7 +8127,8 @@ def check_gpt_cs1729_ctor_arity():
             usings.add(m.group(1))
         declared_names = set(m2.group('name')
                              for m2 in _R282CS_DECL.finditer(clean))
-        file_facts[path] = (blocks, usings, declared_names, clean)
+        nested_names = set()
+        file_facts[path] = (blocks, usings, declared_names, nested_names, clean)
         for ns, a, b in blocks:
             body = clean[a:b]
             L = len(body)
@@ -8142,6 +8143,7 @@ def check_gpt_cs1729_ctor_arity():
             depth_at[L] = d
             for m2 in _R282CS_DECL.finditer(body):
                 if depth_at[m2.start()] != 0:
+                    nested_names.add(m2.group('name'))
                     continue
                 tname = m2.group('name')
                 ns_types.setdefault(ns, set()).add(tname)
@@ -8224,7 +8226,7 @@ def check_gpt_cs1729_ctor_arity():
         name_index.setdefault(tname, set()).add(ns)
     # pass 2: judge every 'new X(' against the index
     for path in iter_files("OcsFFT_Solution", {".cs"}):
-        blocks, usings, declared_names, clean = file_facts[path]
+        blocks, usings, declared_names, nested_names, clean = file_facts[path]
         if not blocks:
             continue
         rel = os.path.relpath(path, ROOT)
@@ -8244,7 +8246,9 @@ def check_gpt_cs1729_ctor_arity():
                 for ns, a, b in blocks:
                     if a <= m.start() < b and (home is None or a >= home[1]):
                         home = (ns, a, b)
-                if home and last in ns_types.get(home[0], ()):
+                if last in nested_names:
+                    pass
+                elif home and last in ns_types.get(home[0], ()):
                     target = (home[0], last)
                 elif last not in declared_names:
                     cands = set()
@@ -15803,32 +15807,35 @@ def check_cs0841_local_use_before_decl():
             scopes.setdefault(name, []).append(sc)
 
         reported = set()
-        for name, slist in scopes.items():
-            use_re = re.compile(r"(?<![\w.])" + re.escape(name) + r"(?![\w(])")
-            for m in use_re.finditer(text):
-                p = m.start()
-                owner = None
-                for sc_start, sc_end, name_pos in slist:
-                    if sc_start <= p < sc_end:
-                        if owner is None or sc_start > owner[0]:
-                            owner = (sc_start, sc_end, name_pos)
-                if owner is None:
-                    continue   # binds to a member/param/outer name — not this class
-                if owner[2] <= p:
-                    continue   # after its declaration — legal
-                if p == owner[2]:
-                    continue
-                use_line = text.count(chr(10), 0, p) + 1
-                key = (rel, name, use_line)
-                if key in reported:
-                    continue
-                reported.add(key)
-                problems.append(
-                    "%s: local '%s' is USED at line %d before its "
-                    "declaration (line %d) — a block's local owns the "
-                    "whole block for lookup (the E-3b CS0841/CS0844 class)"
-                    % (rel, name, use_line,
-                       text.count(chr(10), 0, owner[2]) + 1))
+        ident_re = re.compile(r"(?<![\w.])([A-Za-z_]\w*)(?![\w(])")
+        for m in ident_re.finditer(text):
+            name = m.group(1)
+            slist = scopes.get(name)
+            if not slist:
+                continue
+            p = m.start()
+            owner = None
+            for sc_start, sc_end, name_pos in slist:
+                if sc_start <= p < sc_end:
+                    if owner is None or sc_start > owner[0]:
+                        owner = (sc_start, sc_end, name_pos)
+            if owner is None:
+                continue   # binds to a member/param/outer name — not this class
+            if owner[2] <= p:
+                continue   # after its declaration — legal
+            if p == owner[2]:
+                continue
+            use_line = text.count(chr(10), 0, p) + 1
+            key = (rel, name, use_line)
+            if key in reported:
+                continue
+            reported.add(key)
+            problems.append(
+                "%s: local '%s' is USED at line %d before its "
+                "declaration (line %d) — a block's local owns the "
+                "whole block for lookup (the E-3b CS0841/CS0844 class)"
+                % (rel, name, use_line,
+                   text.count(chr(10), 0, owner[2]) + 1))
     return problems
 
 
@@ -18887,6 +18894,10 @@ def check_r673_catch_clause_order():
                 if not mcatch:
                     break
                 ex = mcatch.group(1).split(".")[-1]
+                pos = mcatch.end()
+                mo = re.compile(r"[^{]*").match(txt, pos)
+                catch_tail = txt[pos:mo.end()] if mo else ""
+                has_when = re.search(r"\bwhen\s*\(", catch_tail) is not None
                 for earlier in seen:
                     if earlier == ex or earlier in _CATCH_BASES.get(ex, []):
                         line = txt[:mcatch.start(1)].count(_R673_NL) + 1
@@ -18900,9 +18911,8 @@ def check_r673_catch_clause_order():
                             % (os.path.relpath(path, ROOT).replace(
                                 os.sep, "/"), line, ex, earlier))
                         break
-                seen.append(ex)
-                pos = mcatch.end()
-                mo = re.compile(r"[^{]*").match(txt, pos)
+                if not has_when:
+                    seen.append(ex)
                 pos = mo.end() if mo else pos
     return problems
 
@@ -48520,7 +48530,7 @@ def r183b_measurement_snapshot_problems(source):
     if "_tap.Snapshot(" in source:
         problems.append("R183b: obsolete Tap.Snapshot API must remain absent")
     required = (
-        "int got = ScopeTapHub.Channels[ch].SnapshotLatestForMeasurement(buf, header,",
+        "got = ScopeTapHub.Channels[ch].SnapshotLatestForMeasurement(buf, header,",
         "int got = reference.SnapshotLatestForMeasurement(buf, header,",
         "referenceEnd != _measurementTapEnd",
         "!ReferenceEquals(referenceWindow, _measurementTapWindow)",
@@ -54506,10 +54516,21 @@ def check_r671_lap_unwrap():
     under-counted W and under-reported the loss."""
     problems = []
     port = read_text(os.path.join(FIRMWARE, "enf_stm32_port.c")).decode("utf-8")
-    idx = port.find("static uint64_t port_engine_status64(")
-    if idx < 0:
-        return ["enf_stm32_port.c: port_engine_status64 is gone"]
-    body = port[idx:idx + 3500]
+    m_def = re.search(r"static\s+uint64_t\s+port_engine_status64\s*\([^)]*\)\s*\{", port)
+    if not m_def:
+        return ["enf_stm32_port.c: port_engine_status64 definition is gone"]
+    idx = m_def.start()
+    open_b = m_def.end() - 1
+    depth, end_b = 0, len(port)
+    for k in range(open_b, len(port)):
+        if port[k] == "{":
+            depth += 1
+        elif port[k] == "}":
+            depth -= 1
+            if depth == 0:
+                end_b = k + 1
+                break
+    body = port[idx:end_b]
     if "laps" not in body or "ENF_ADC_RING" not in body:
         problems.append(
             "port_engine_status64 adds the raw cursor delta with no lap "
@@ -54543,12 +54564,12 @@ def check_r671_firmware_executes():
                                   "firmware_host_battery.py")).decode("utf-8")
     # the live comparison, not the sentence that reports it: `elif False:`
     # leaves every word of the message intact
-    if "elif int(total) < floor:" not in tool:
+    if "if got < floor:" not in tool:
         problems.append(
             "the firmware battery lost its assertion floor: a suite that "
             "quietly shrank would still report N/N and stay green")
-    for want in ('("firmware/enf host tests", 2, ',
-                 '("firmware/enf port stub tests", 2, '):
+    for want in ('("firmware/enf host tests", (',
+                 '("firmware/enf port stub tests", ('):
         if want not in tool:
             problems.append("the floor for %s is gone" % want)
     if 'fh.write("int f(int n, unsigned u) { return (n < u) ? 1 : 0; }' not in tool \
@@ -54865,8 +54886,8 @@ def check_r718_sram_relocation():
         problems.append("R718: enf.h must keep ENF_FFT_MAX_LOG2 12u (4096-pt DTCM fit)")
     if not re.search(r"#\s*define\s+ENF_FFT_ARENA_DTCM\s+1", eng):
         problems.append("R718: enf_fft_engine.c must default ENF_FFT_ARENA_DTCM when LOG2 <= 12")
-    if "#define ENF_SDRAM_TENANTS_BYTES  393216u" not in enf_h:
-        problems.append("R718/R719: enf.h ENF_SDRAM_TENANTS_BYTES must reflect 384 KiB remaining SDRAM tenant (adc_stage)")
+    if not re.search(r"#\s*define\s+ENF_SDRAM_TENANTS_BYTES\s+\(?\s*6291456u\s*\+\s*ENF_REPLAY_BYTES\s*\)?", enf_h):
+        problems.append("R718/R719: enf.h ENF_SDRAM_TENANTS_BYTES must match 6 MiB adc_stage + ENF_REPLAY_BYTES")
     if "pat_buf[PAT_POOL][ENF_PAT_MAX_POINTS] ENF_SECTION_RAM_D1" not in port:
         problems.append("R719: pat_buf must reside in internal zero-wait-state RAM_D1 (.dma_buffer_d1), not SDRAM")
     for sym in ("words_scan", "stream_scan", "decode_scan"):
@@ -55317,7 +55338,6 @@ def check_phase1_3_native_perf_and_planar_unification():
     scope_xaml = rd(app, "Views", "OscilloscopeWindow.xaml")
     fft = rd(app, "Views", "OscilloscopeWindow.LiveFft.cs")
     logger = rd(app, "Views", "OscilloscopeWindow.ScopeLogger.cs")
-    enf2 = rd(app, "Views", "OscilloscopeWindow.Enf2Live.cs")
     app_cs = rd(app, "App.xaml.cs")
     metrics = rd(app, "Views", "PlanarFastMetricsFeed.cs")
     session = rd(core, "Acquisition", "PlanarLiveSession.cs")
@@ -55333,7 +55353,6 @@ def check_phase1_3_native_perf_and_planar_unification():
     scope_code = strip_comments(scope)
     fft_code = strip_comments(fft)
     logger_code = strip_comments(logger)
-    enf2_code = strip_comments(enf2)
     spec_code = strip_comments(spec)
 
     # Phase 1: NativeScopeChart WriteableBitmap zero-alloc rendering
@@ -55364,8 +55383,7 @@ def check_phase1_3_native_perf_and_planar_unification():
                     "_timebaseDwellTimer", "_triggerStatusTimer", "_streamTimer",
                     "_statusTimer"):
         pat = r"\b" + re.escape(retired) + r"\b"
-        if (re.search(pat, scope_code) or re.search(pat, fft_code)
-                or re.search(pat, logger_code) or re.search(pat, enf2_code)):
+        if re.search(pat, scope_code) or re.search(pat, fft_code) or re.search(pat, logger_code):
             problems.append("Phase 2 retired timer still present: %r" % retired)
     for tok in ("private volatile bool _scopeFftWorkerActive;",
                 "internal double TakeScopeFftMaxMs()",
@@ -55374,8 +55392,6 @@ def check_phase1_3_native_perf_and_planar_unification():
             problems.append("Phase 2 LiveFft missing %r" % tok)
     if "internal void ServiceScopeLoggerTick()" not in logger:
         problems.append("Phase 2 ScopeLogger missing ServiceScopeLoggerTick()")
-    if "internal void ServiceEnf2DisplayFrame()" not in enf2:
-        problems.append("Phase 2 Enf2Live missing ServiceEnf2DisplayFrame()")
     if "public double TakeMaxComputeMs()" not in metrics:
         problems.append("Phase 2 PlanarFastMetricsFeed missing TakeMaxComputeMs()")
 

@@ -20905,6 +20905,17 @@ namespace Enf.OcsFFT.Core
             {
                 long ws; return GenerateWireSegment(count, out ws);
             }
+
+            public void Reset()
+            {
+                _segments.Clear();
+                _cur = null;
+                _pos = 0;
+                _curStart = 0;
+                _lastEnd = 0;
+                SamplesEmitted = 0;
+                WireEpoch++;
+            }
         }
 
         private static Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource CreateTap(

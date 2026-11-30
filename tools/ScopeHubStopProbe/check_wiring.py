@@ -21,7 +21,7 @@ def check(hub, scope):
     except (IndexError, ValueError):
         return False
     ordered = ['bool liveDevice = _runDevice != null;',
-               'liveDevice = HasDetachedRunBundle(liveDevice, _runPump, _runPumpStages.Count, _runDeviceTaps.Count);',
+               'liveDevice = HasDetachedRunBundle(liveDevice, _runPlanarShadow, _runPlanarSources.Count);',
                'StopRunDevice();', 'Task gate = liveDevice ? _deviceTeardown : boardCloser;', 'if (gate != null && !gate.IsCompleted)']
     positions = [gate.find(x) for x in ordered]
     requirements = [
@@ -40,7 +40,7 @@ def check(hub, scope):
         'this is not a count of lost samples.' in queue,
         'finally { Interlocked.Decrement(ref _pendingStopReports); }' in queue,
         all(x >= 0 for x in positions) and positions == sorted(positions),
-        'return liveDevice || pump != null || stageCount > 0 || tapCount > 0;' in bundle,
+        'return liveDevice || planar != null || planarSourceCount > 0;' in bundle,
         'return string.IsNullOrEmpty(current) ? account : current + " " + account;' in hint,
         'if (!CanApplyTeardownHint(teardownGeneration)) return;' in teardown,
         'ConfigHint.Text = CombineStopAccountingHint(ConfigHint.Text, streamAccount);' in teardown,
@@ -64,8 +64,8 @@ def main():
         ('stale diagnostic', hub, 'unavailable: a newer run already reset the channel.', 'silent'),
         ('diagnostic not loss', hub, 'this is not a count of lost samples.', 'sample loss'),
         ('pending released', hub, 'finally { Interlocked.Decrement(ref _pendingStopReports); }', 'finally { }'),
-        ('live bundle passed', scope, 'liveDevice = HasDetachedRunBundle(liveDevice, _runPump, _runPumpStages.Count, _runDeviceTaps.Count);', 'liveDevice = liveDevice;'),
-        ('device-less pump', scope, 'liveDevice || pump != null || stageCount > 0 || tapCount > 0', 'liveDevice || stageCount > 0 || tapCount > 0'),
+        ('live bundle passed', scope, 'liveDevice = HasDetachedRunBundle(liveDevice, _runPlanarShadow, _runPlanarSources.Count);', 'liveDevice = liveDevice;'),
+        ('device-less planar', scope, 'liveDevice || planar != null || planarSourceCount > 0', 'liveDevice || planar != null'),
         ('preserve stop reason', scope, 'return string.IsNullOrEmpty(current) ? account : current + " " + account;', 'return account;'),
         ('apply combined reason', scope, 'ConfigHint.Text = CombineStopAccountingHint(ConfigHint.Text, streamAccount);', 'ConfigHint.Text = streamAccount;'),
     ]

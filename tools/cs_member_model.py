@@ -67,7 +67,7 @@ FW_BASE_METHODS = {
     "Focus", "CaptureMouse", "ReleaseMouseCapture", "InvalidateVisual", "InvalidateMeasure",
     "InvalidateArrange", "UpdateLayout", "BringIntoView", "TryFindResource", "FindResource",
     "SetResourceReference", "GetValue", "SetValue", "ClearValue", "PointToScreen", "PointFromScreen",
-    "ApplyTemplate", "GetTemplateChild", "OnStartup", "OnExit", "Shutdown", "BeginInit", "EndInit",
+    "ApplyTemplate", "GetTemplateChild", "FindName", "OnStartup", "OnExit", "Shutdown", "BeginInit", "EndInit",
     "OnRender", "OnMouseDown", "OnMouseUp", "OnMouseMove", "OnMouseWheel", "OnMouseLeave",
     "OnMouseEnter", "OnMouseLeftButtonDown", "OnMouseLeftButtonUp", "OnMouseRightButtonDown",
     "OnMouseRightButtonUp", "OnKeyDown", "OnKeyUp", "OnPreviewKeyDown", "OnClosed", "OnClosing",
@@ -391,7 +391,9 @@ def _top_level_declarations(body, enum=False):
     `=` INSIDE its parameter list — treating that as a field initializer
     swallowed the whole constructor and desynchronised the scan (the R167
     calibration: `MarkDirty` and `Save` were missing from ConfigStore's
-    surface while its locals were in it)."""
+    surface while its locals were in it). Comma-separated initialized field
+    lists (`public double A = 1.0, B, C;`) preserve their type prefix across
+    each top-level comma."""
     buf = []
     brace = 0
     paren = 0
@@ -400,9 +402,27 @@ def _top_level_declarations(body, enum=False):
     skipping = False
     for ch in body:
         if skipping:
-            if ch == ";":
+            if ch == "(":
+                paren += 1
+            elif ch == ")":
+                paren = max(0, paren - 1)
+            elif ch == "[":
+                square += 1
+            elif ch == "]":
+                square = max(0, square - 1)
+            elif ch == "{":
+                brace += 1
+            elif ch == "}":
+                brace = max(0, brace - 1)
+            elif ch == ";" and brace == 0 and paren == 0 and square == 0:
                 skipping = False
+                angle = 0
                 buf = []
+            elif ch == "," and brace == 0 and paren == 0 and square == 0 and not enum:
+                prefix = re.sub(r"[A-Za-z_]\w*\s*$", "", "".join(buf))
+                skipping = False
+                angle = 0
+                buf = list(prefix)
             continue
         if ch == "<" and brace == 0 and paren == 0:
             angle += 1
@@ -713,12 +733,25 @@ def _statement_end(text, pos, depth=0):
 
 
 def parse_types(files, masked=None):
-    """{type_name: {bases: [...], members: set(), writable: set(), member_types: {}, instance_fields: {}, kind: str, files: [...]}}"""
+    """{type_name: {bases: [...], members: set(), writable: set(), member_types: {}, instance_fields: {}, kind: str, files: [...], non_private: bool, namespaces: set()}}"""
     model = {}
     for path, raw in files.items():
         text = masked[path] if masked is not None else mask(raw)
+        ns_matches = [(nm.start(), nm.group(1))
+                      for nm in re.finditer(r"^\s*namespace\s+([A-Za-z_][\w.]*)", text, re.M)]
         for m in TYPE_DECL.finditer(text):
             kind, name = m.group(1), m.group(2)
+            pre_start = max(0, m.start() - 120)
+            pre_chunk = text[pre_start:m.start()]
+            for sep in (";", "{", "}"):
+                sep_i = pre_chunk.rfind(sep)
+                if sep_i >= 0:
+                    pre_chunk = pre_chunk[sep_i + 1:]
+            is_private = re.search(r"\bprivate\b", pre_chunk) is not None
+            decl_ns = None
+            for ns_pos, ns_val in ns_matches:
+                if ns_pos < m.start():
+                    decl_ns = ns_val
             bases = _split_bases(m.group(3))
             open_at = text.rindex("{", m.start(), m.end())
             close_at = _match_brace(text, open_at)
@@ -728,9 +761,15 @@ def parse_types(files, masked=None):
                                             "member_types": {},
                                             "elem_types": {},
                                             "instance_fields": {},
-                                            "kind": kind, "files": []})
+                                            "kind": kind, "files": [],
+                                            "non_private": False,
+                                            "namespaces": set()})
             entry["bases"] = entry["bases"] or bases
             entry["files"].append(path)
+            if not is_private:
+                entry["non_private"] = True
+            if decl_ns:
+                entry["namespaces"].add(decl_ns)
             for head in _top_level_declarations(body, enum=(kind == "enum")):
                 mtype = _declared_member_type(head) if kind != "enum" else "__COMPLEX__"
                 etype = _declared_element_type(head) if kind != "enum" else "__COMPLEX__"
@@ -1041,14 +1080,31 @@ NEW_OBJ_HEAD = re.compile(r"\bnew\s+([A-Za-z_][\w.]*)\s*(?:<[^>{};]*>)?")
 INIT_ASSIGN = re.compile(r"^\s*([A-Za-z_]\w*)\s*=(?![=>])\s*(.*)$", re.S)
 
 
-def _object_initializer_problems_in_text(path, text, model):
+def _is_type_visible(model, tname, path, visible_ns=None, file_usings=None, qualified=False):
+    tentry = model.get(tname)
+    if tentry is None:
+        return False
+    if not tentry.get("non_private", True) and path not in tentry["files"]:
+        return False
+    if not qualified and visible_ns is not None:
+        decl_nss = tentry.get("namespaces")
+        if decl_nss and path not in tentry["files"] and not (decl_nss & visible_ns):
+            if not (file_usings and any(u.endswith("." + tname) for u in file_usings)):
+                return False
+    return True
+
+
+def _object_initializer_problems_in_text(path, text, model, visible_ns=None, file_usings=None):
     """R183a: catch CS0117 (non-existent member) and CS0200 (read-only property /
     const / readonly field assigned `Prop = expr`) inside `new T(...) { ... }`."""
     out = []
     n = len(text)
     for nm in NEW_OBJ_HEAD.finditer(text):
-        type_name = nm.group(1).split(".")[-1]
+        raw_t = nm.group(1)
+        type_name = raw_t.split(".")[-1]
         if type_name not in model:
+            continue
+        if not _is_type_visible(model, type_name, path, visible_ns, file_usings, qualified=("." in raw_t)):
             continue
         j = nm.end()
         while j < n and text[j].isspace():
@@ -1090,10 +1146,10 @@ def _object_initializer_problems_in_text(path, text, model):
     return out
 
 
-METHOD_SIG = re.compile(
+METHOD_HEAD = re.compile(
     r"(?:^|[;{}])[ \t]*(?:(?:public|private|protected|internal|static|virtual|override|"
     r"abstract|sealed|new|async|unsafe|extern|partial)[ \t]+)+"
-    r"([A-Za-z_][\w.<>\[\], ?]*?)[ \t]+([A-Za-z_]\w*)[ \t]*(?:<[^>{};()]*>)?[ \t]*\(([^)]*)\)",
+    r"([A-Za-z_][\w.<>\[\], ?]*?)[ \t]+([A-Za-z_]\w*)[ \t]*(?:<[^>{};()]*>)?[ \t]*\(",
     re.M,
 )
 
@@ -1140,7 +1196,7 @@ def _collect_method_arities(files, masked=None):
             for tm in TYPE_DECL.finditer(text)
         ]
         tspans.sort(key=lambda x: x[1] - x[0])
-        for mm in METHOD_SIG.finditer(text):
+        for mm in METHOD_HEAD.finditer(text):
             mname = mm.group(2)
             if mname in KEYWORDS:
                 continue
@@ -1148,10 +1204,14 @@ def _collect_method_arities(files, masked=None):
             owner = next((tn for o, c, tn in tspans if o < pos < c), None)
             if not owner or mname == owner:
                 continue
-            ar_inst = _parse_param_arity(mm.group(3), skip_extension=True)
+            close_p = _match_paren(text, mm.end() - 1)
+            if close_p < 0:
+                continue
+            param_str = text[mm.end():close_p]
+            ar_inst = _parse_param_arity(param_str, skip_extension=True)
             if ar_inst is not None:
                 instance_arities.setdefault((owner, mname), []).append(ar_inst)
-            ar_stat = _parse_param_arity(mm.group(3), skip_extension=False)
+            ar_stat = _parse_param_arity(param_str, skip_extension=False)
             if ar_stat is not None:
                 static_arities.setdefault((owner, mname), []).append(ar_stat)
     return instance_arities, static_arities
@@ -1305,7 +1365,7 @@ def member_access_problems(files):
     )
     non_call_words = KEYWORDS | {
         "nameof", "typeof", "sizeof", "default", "checked", "unchecked", "delegate",
-        "catch", "using", "lock", "fixed", "when", "where", "base", "this", "return", "throw", "new", "await",
+        "catch", "using", "lock", "fixed", "when", "where", "base", "this", "return", "throw", "new", "await", "async",
     }
 
     def _ui_control_members(tname, seen=None):
@@ -1512,7 +1572,18 @@ def member_access_problems(files):
                 line = text.count("\n", 0, um.start()) + 1
                 problems.append((path, line, parent, leaf))
 
-        problems.extend(_object_initializer_problems_in_text(path, text, model))
+        file_usings = {
+            um.group(1)
+            for um in re.finditer(r"^\s*using\s+(?:static\s+)?([A-Za-z_][\w.]*)\s*;", text, re.M)
+        }
+        visible_ns = set(file_usings)
+        for fn_ns in cur_file_ns:
+            parts = fn_ns.split(".")
+            for k in range(1, len(parts) + 1):
+                visible_ns.add(".".join(parts[:k]))
+
+        problems.extend(_object_initializer_problems_in_text(
+            path, text, model, visible_ns=visible_ns, file_usings=file_usings))
 
         # R184a: Static `TypeName.Member` existence (`CS0117`) + static method
         # call arity (`CS1501`/`CS7036`) when `TypeName` is a known project type
@@ -1525,6 +1596,8 @@ def member_access_problems(files):
         for sm in re.finditer(r"(?<![\w.])([A-Z]\w*)\s*\.\s*([A-Za-z_]\w*)", text):
             tname, member = sm.group(1), sm.group(2)
             if tname not in model or tname in ns_segments or cap_fields.get(tname) == "__OTHER__":
+                continue
+            if not _is_type_visible(model, tname, path, visible_ns, file_usings, qualified=False):
                 continue
             cand_types = [tname] + ([cap_fields[tname]] if tname in cap_fields else [])
             ok_member = False
@@ -1574,8 +1647,10 @@ def member_access_problems(files):
         declared = []
         file_local_names_in_span = set()
         for m in LOCAL_DECL.finditer(text):
-            type_name, var = m.group(1).split(".")[-1], m.group(2)
-            if type_name in model and var not in KEYWORDS:
+            raw_tn = m.group(1)
+            type_name, var = raw_tn.split(".")[-1], m.group(2)
+            if (type_name in model and var not in KEYWORDS
+                    and _is_type_visible(model, type_name, path, visible_ns, file_usings, qualified=("." in raw_tn))):
                 scope = _declaration_scope(text, spans, span_map, m.start(1))
                 if scope is not None:
                     declared.append((var, type_name, scope, m.start(1)))
@@ -1633,8 +1708,10 @@ def member_access_problems(files):
             return None
 
         for m in VAR_NEW_DECL.finditer(text):
-            var, type_name = m.group(1), m.group(2).split(".")[-1]
-            if type_name in model and var not in KEYWORDS:
+            raw_tn = m.group(2)
+            var, type_name = m.group(1), raw_tn.split(".")[-1]
+            if (type_name in model and var not in KEYWORDS
+                    and _is_type_visible(model, type_name, path, visible_ns, file_usings, qualified=("." in raw_tn))):
                 inferred = _new_expression_type(type_name, m.end() - 1)
                 scope = innermost_span(spans, m.start(1))
                 if inferred is not None and scope is not None:

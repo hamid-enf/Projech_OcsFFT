@@ -31,23 +31,16 @@ def banner(s):
 banner("R24 HEAVY PROBE — firmware + V2 + capacity (practical)")
 start = time.time()
 
-# 1. firmware port stub (380/380)
-banner("[1/5] firmware/enf host port (380/380 + ASan)")
+# 1. firmware port stub
+banner("[1/4] firmware/enf host port (run.sh + ASan)")
 run_or_fail(["bash", "firmware/enf/tests/run.sh"])
 
 # 2. MDMA host (79/79 + compile-out checks)
-banner("[2/5] firmware MDMA host (79/79 fake-HAL, not board)")
+banner("[2/4] firmware MDMA host (79/79 fake-HAL, not board)")
 run_or_fail(["bash", "firmware/enf/tests/run_mdma_host.sh"])
 
-# 3. V2 frame helpers (19+6+21+22, mutants rejected)
-banner("[3/5] V2 frame helpers (lwip/negotiation/session/tx)")
-run_or_fail(["bash", "firmware/enf/tests/run_frame_v2_lwip.sh"])
-run_or_fail(["bash", "firmware/enf/tests/run_frame_v2_negotiation.sh"])
-run_or_fail(["bash", "firmware/enf/tests/run_frame_v2_session.sh"])
-run_or_fail(["bash", "firmware/enf/tests/run_frame_v2_tx.sh"])
-
-# 4. Python-level V2 ledger + reducer invariants at high rate (no dotnet needed)
-banner("[4/5] Python V2 ledger + reducer invariants (10k random frames, 10k payload)")
+# 3. Python-level framing ledger invariants at high rate (no dotnet needed)
+banner("[3/4] Python framing ledger invariants (10k random frames, 10k payload)")
 # This mirrors FrameV2Probe ledger property: Data+Implicit+Explicit = Next-initialG, etc.
 # We use the repo's Python mirrors if present, else a minimal check.
 mirrors = list((ROOT/"tools"/"mirrors").glob("*.py"))
@@ -145,6 +138,6 @@ print(f"link baseline 6 MB/s -> need {need:.6f} GB/s *1.5; ingest {ingest_gbps:.
 print(f"reducer target 8 GB/s/core -> python scalar {reducer_gbps:.3f} is expected below; C# AVX2 must be >=8 (verify on Windows .NET10 with RawCapacityBenchmarkV2.Run)")
 
 elapsed = time.time() - start
-banner(f"PRACTICAL TEST DONE in {elapsed:.1f}s — firmware 380/380 + mdma 79/79 + V2 68/68 + ledger 10k + capacity probe. Next: run same on Windows .NET10 + board 3 MS/s*2h with dma_overrun=0.")
-print("OVERALL: heavy probe finished (Python layer). For full R24 gate, run on Windows: dotnet run --project tools/FrameV2Probe -c Release and board 3MS/s*2ch 2h capture with MDMA_MODE=1.")
+banner(f"PRACTICAL TEST DONE in {elapsed:.1f}s — firmware host + mdma 79/79 + ledger 10k + capacity probe. Next: run same on Windows .NET10 + board 3 MS/s*2ch with dma_overrun=0.")
+print("OVERALL: heavy probe finished (Python layer).")
 sys.exit(0)

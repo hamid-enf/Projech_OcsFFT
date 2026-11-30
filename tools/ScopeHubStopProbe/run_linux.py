@@ -8,12 +8,23 @@ import argparse
 import json
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(ROOT / 'tools/StreamPumpRetirementProbe'))
-from run_linux import extract
+
+
+def extract(source, marker):
+    if source.count(marker) != 1:
+        raise ValueError('Scope policy method missing or ambiguous: ' + marker)
+    start = source.index(marker)
+    opening = source.index('{', start)
+    depth = 0
+    for i in range(opening, len(source)):
+        if source[i] == '{': depth += 1
+        if source[i] == '}':
+            depth -= 1
+            if depth == 0: return source[start:i + 1]
+    raise ValueError('unbalanced Scope policy method: ' + marker)
 
 
 def main():
@@ -31,10 +42,10 @@ def main():
     scope = a.scope_source.read_text(encoding='utf-8-sig')
     if a.legacy_adapter:
         # R530 gated only on _runDevice and directly replaced the hint.
-        bundle = 'private static bool HasDetachedRunBundle(bool liveDevice, StreamPump pump, int stageCount, int tapCount) { return liveDevice; }'
+        bundle = 'private static bool HasDetachedRunBundle(bool liveDevice, Enf.OcsFFT.Core.Acquisition.PlanarLiveSession planar, int planarSourceCount) { return liveDevice; }'
         hint = 'private static string CombineStopAccountingHint(string current, string account) { return account; }'
     else:
-        bundle = extract(scope, 'private static bool HasDetachedRunBundle(bool liveDevice, StreamPump pump, int stageCount, int tapCount)')
+        bundle = extract(scope, 'private static bool HasDetachedRunBundle(bool liveDevice, Enf.OcsFFT.Core.Acquisition.PlanarLiveSession planar, int planarSourceCount)')
         hint = extract(scope, 'private static string CombineStopAccountingHint(string current, string account)')
     src = (HERE / 'Program.cs').read_text().replace('// INJECT_BUNDLE_POLICY', bundle).replace('// INJECT_HINT_POLICY', hint)
     generated = out / 'Program.cs'; generated.write_text(src)

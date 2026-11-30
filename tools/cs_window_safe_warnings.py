@@ -44,6 +44,55 @@ ALLOWED = {
             "It also cannot ride AddCountedWarning: it reports that the "
             "counted channel REFUSED to add, so routing it through that same "
             "channel would be the one case where it cannot be trusted",
+        "mergedRowsCap":
+            "computed once after the R603 merge loop in DecodePlanned and "
+            "appended to the final merged DecoderResult, never per window",
+        "mergedGuidesCap":
+            "computed once after the R603 merge loop in DecodePlanned and "
+            "appended to the final merged DecoderResult, never per window",
+        "omittedRows":
+            "total across all merged windows accumulated in DecodePlanned and "
+            "added once after the merge loop completes",
+        "omittedAnnotations":
+            "total across all merged windows accumulated in DecodePlanned and "
+            "added once after the merge loop completes",
+        "omittedBits":
+            "total across all merged windows accumulated in DecodePlanned and "
+            "added once after the merge loop completes",
+        "omitted":
+            "single-pass frozen capture display cap outside DecodePlanned; "
+            "there is no multi-window merge on this path",
+    },
+    "CurrentAnalysis.cs": {
+        "pShunt":
+            "Shunt power/burden analysis helper (not a DecoderResult; never "
+            "passes through R603 decoder window merging)",
+        "opt.ShuntRatedWatts":
+            "Shunt power/burden analysis helper (not a DecoderResult; never "
+            "passes through R603 decoder window merging)",
+        "dropPct":
+            "Shunt power/burden analysis helper (not a DecoderResult; never "
+            "passes through R603 decoder window merging)",
+    },
+    "ChannelQuantity.cs": {
+        "expectedMaxAmps":
+            "Shunt range validation result (not a DecoderResult; never passes "
+            "through R603 decoder window merging)",
+        "maxA":
+            "Shunt range validation result (not a DecoderResult; never passes "
+            "through R603 decoder window merging)",
+        "adcSpanVolts":
+            "Shunt range validation result (not a DecoderResult; never passes "
+            "through R603 decoder window merging)",
+        "power":
+            "Shunt range validation result (not a DecoderResult; never passes "
+            "through R603 decoder window merging)",
+        "ShuntRatedWatts":
+            "Shunt range validation result (not a DecoderResult; never passes "
+            "through R603 decoder window merging)",
+        "burden":
+            "Shunt range validation result (not a DecoderResult; never passes "
+            "through R603 decoder window merging)",
     },
     "JtagDecoder.cs": {
         "MaxShiftBits":

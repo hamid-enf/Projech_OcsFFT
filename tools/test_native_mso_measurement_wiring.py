@@ -24,7 +24,8 @@ class NativeWorkbenches(unittest.TestCase):
         self.assertIn('bin.SeamCount > 0', renderer)
         self.assertIn('if (!Seam(i))', renderer)
         self.assertIn('if (gap || min == double.PositiveInfinity)', renderer)
-        self.assertIn('if (_scene == null || _sceneDirty', renderer)
+        self.assertIn('if (_gridGroup == null || _gridDirty', renderer)
+        self.assertIn('WriteableBitmap _traceBitmap;', renderer)
         self.assertIn('public event EventHandler CursorsChanged;', renderer)
         self.assertIn('public event EventHandler UserViewChanged;', renderer)
         self.assertIn('NativeMsoUnifiedChart.FirstDigitalSlot', code)
@@ -43,10 +44,10 @@ class NativeWorkbenches(unittest.TestCase):
         self.assertIn('WaveChart.UserViewChanged += OnWaveViewportChanged;', app)
         self.assertIn('TrendChart.UserViewChanged += OnTrendViewportChanged;', app)
         self.assertIn('TrendChart.SetParametricData(0, _trendXs, _trendValues);', app)
-        self.assertIn('_mirrorY[line] = samples;', chart)
+        self.assertIn('_mirrorY[line] = retained;', chart)
         self.assertIn('if (_sharedStaticMirror[line])', chart)
         self.assertIn('_mirrorY[line] = null;', chart)
-        self.assertIn('if (_sharedStaticMirror[line] || _mirrorY[line] == null', chart)
+        self.assertIn('if (ring == null || ring.Length < cap)', chart)
 
     def test_fake_board_echo_and_decoded_range_warning(self):
         fake = (ROOT / 'OcsFFT_Solution/src/OcsFFT.Transport/EnfDeviceSelfTest.cs').read_text()
@@ -55,8 +56,9 @@ class NativeWorkbenches(unittest.TestCase):
         self.assertIn('EnfProtocol.TlvU32(0x57, (uint)LogicLaws.PortHByteSamples)', fake)
         self.assertIn('return probe.DepthMax;', device)
         self.assertIn('int boardDepth = QueryLogicDepthMax(groups);', device)
-        self.assertIn('if (nextEnd < ends.Count)', decoded)
-        self.assertNotIn('for (int i = nextEnd; i < ends.Count; i++)', decoded)
+        self.assertIn('int nextEnd = FirstEndAtOrAfter(', decoded)
+        self.assertIn('for (int e = nextEnd; e < ends.Count; e++)', decoded)
+        self.assertNotIn('if (nextEnd < ends.Count)', decoded)
 
 
 if __name__ == '__main__':

@@ -16,7 +16,7 @@ What proves this product works, and how to run each part.
 | Mirror corpus | `python3 tools/mirrors/<name>.py` | 450 files |
 | Mirror census | `python3 tools/mirror_coverage.py` | runs the unwired ones too |
 | Mirror integrity | `python3 tools/mirror_integrity.py` | hunts checks that cannot fail |
-| Firmware batteries | `sh firmware/enf/tests/run.sh` | 16 files |
+| Firmware batteries | `sh firmware/enf/tests/run.sh` | 7 files |
 | In-product self-test | runs inside the built app | SelfTestCases.cs |
 
 > `tools/static_checks.py --help` **times out**. Import it instead:
@@ -41,8 +41,8 @@ was written, and nothing ever says so. That is why the census exists.
 
 ## 3. In-product self-test
 
-- file: `OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs` (48,716 lines)
-- test classes: **170**, entry points (`Run()`): **166**, assertions (`Check(...)`): **3,223**
+- file: `OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs` (48,536 lines)
+- test classes: **169**, entry points (`Run()`): **165**, assertions (`Check(...)`): **3,195**
 
 This is the only gate that runs on the **real build**, with the real
 framework, against golden captures.
@@ -50,19 +50,10 @@ framework, against golden captures.
 ## 4. Firmware batteries
 
 - `firmware/enf/tests/run.sh`
-- `firmware/enf/tests/run_frame_v2_lwip.sh`
-- `firmware/enf/tests/run_frame_v2_negotiation.sh`
-- `firmware/enf/tests/run_frame_v2_session.sh`
-- `firmware/enf/tests/run_frame_v2_tx.sh`
 - `firmware/enf/tests/run_mdma_host.sh`
 - `firmware/enf/tests/stubs/stub_impl.c`
 - `firmware/enf/tests/stubs/test_port_stub.c`
 - `firmware/enf/tests/test_ffta_parity.c`
-- `firmware/enf/tests/test_frame_v2.c`
-- `firmware/enf/tests/test_frame_v2_lwip.c`
-- `firmware/enf/tests/test_frame_v2_negotiation.c`
-- `firmware/enf/tests/test_frame_v2_session.c`
-- `firmware/enf/tests/test_frame_v2_tx.c`
 - `firmware/enf/tests/test_host.c`
 - `firmware/enf/tests/test_mdma_host.c`
 
@@ -71,12 +62,12 @@ batteries themselves build with `-std=c99 -Wall -Wextra -Werror`.
 
 ## 5. Standalone probe projects
 
-64 C# probe projects live under `tools/`. They are built and run
+62 C# probe projects live under `tools/`. They are built and run
 individually, not by the battery.
 
 ## 6. Python tooling
 
-610 scripts outside `tools/mirrors/`:
+603 scripts outside `tools/mirrors/`:
 
 - `tools/bench_triage.py`
 - `tools/build_brand_assets.py`

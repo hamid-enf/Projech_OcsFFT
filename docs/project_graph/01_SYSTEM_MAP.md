@@ -20,7 +20,7 @@ repository. Every number on this page is read out of the tree by
   [ HARDWARE ]      STM32H743IITx - 26 peripherals, 78 assigned pins
       |             analog front end, digital lanes, DAC/PWM out
       v
-  [ FIRMWARE ]      19 .c / 8 .h (non-test), portable C99 core + STM32 port
+  [ FIRMWARE ]      14 .c / 3 .h (non-test), portable C99 core + STM32 port
       |
       v
   [ WIRE ]          ENF-CTL: 31 commands over a 12-byte framed packet
@@ -35,7 +35,7 @@ repository. Every number on this page is read out of the tree by
   [ CHARTING ]      OcsFFT.Charting and native controls - display components
       |
       v
-  [ APP ]           OcsFFT.App - the WPF workbench, 54 views
+  [ APP ]           OcsFFT.App - the WPF workbench, 53 views
 ```
 
 This is an approximate structural map, not proof of runtime wiring. The
@@ -46,17 +46,17 @@ experimental ENF2 path is not connected to the board or main Scope; see
 
 | Area | Tracked files | Lines | Largest extensions |
 |---|---:|---:|---|
-| Desktop solution (C# / WPF) | 957 | 505,146 | cs x875, xaml x61, csproj x7, enfcap x4 |
-| Embedded firmware (C99) | 76 | 40,789 | c x29, h x22, ld x7, sh x6 |
+| Desktop solution (C# / WPF) | 891 | 481,169 | cs x815, xaml x55, csproj x7, enfcap x4 |
+| Embedded firmware (C99) | 52 | 39,709 | c x19, h x15, ld x7, md x4 |
 | FFTA DSP library (C99, first-party) | 141 | 27,449 | c x69, h x52, md x10, py x4 |
-| Vendored SDKs (CMSIS-DSP, CMSIS-Core, SciChart) | 808 | 490,603 | c x647, h x99, dll x33, xml x15 |
-| Verification tooling (Python + probes) | 1,741 | 356,992 | py x1060, cs x423, md x114, csproj x66 |
+| Vendored SDKs (CMSIS-DSP, CMSIS-Core, SciChart) | 753 | 361,717 | c x647, h x99, (none) x2, md x2 |
+| Verification tooling (Python + probes) | 1,720 | 352,793 | py x1053, cs x417, md x110, csproj x64 |
 | Python capture SDK | 5 | 1,544 | py x4, md x1 |
 | Engineering documentation | 454 | 119,103 | md x380, log x46, png x11, svg x5 |
 | Continuous integration | 1 | 283 | yml x1 |
 | Repository root | 51 | 60,736 | txt x32, zip x7, (none) x3, md x3 |
 
-**Total tracked files: 4,234.**
+**Total tracked files: 4,068.**
 
 > Line counts exclude the 10 files this generator writes into
 > `docs/project_graph/`. A map that measures its own output never
@@ -86,7 +86,7 @@ to depend on, and the layer that may depend on nobody.
 | mirror corpus (`tools/mirrors/`) | 450 files, 383 named by the battery | one executable spec per shipped round |
 | static battery (`tools/static_checks.py`) | 742 checks | structural laws over the tree; runs the wired mirrors |
 | in-product self-test | SelfTestCases.cs | runs on the real build, against golden captures |
-| firmware batteries (`firmware/enf/tests/`) | 16 files | the C core compiled and run on the host |
+| firmware batteries (`firmware/enf/tests/`) | 7 files | the C core compiled and run on the host |
 
 ## 5. Reading order for a new agent
 

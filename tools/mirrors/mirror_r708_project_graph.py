@@ -176,7 +176,7 @@ def naive_cs_const(relpath, name):
         s = line.strip()
         if ("const" in s or "readonly" in s) and re.search(
                 r"\b%s\s*=" % re.escape(name), s):
-            return s.split("=", 1)[1].rstrip(";").split("//")[0].strip()
+            return s.split("=", 1)[1].split("//")[0].strip().rstrip(";").strip()
     return None
 
 
@@ -407,7 +407,7 @@ mem = read(os.path.join(OUT, "MEMORY.md"))
 check("source samples" in mem and "pyramid" in mem.lower(),
       "MEMORY.md states the display boundary (the law a renderer change "
       "is most likely to break)")
-check("net472" in mem and "7.3" in mem,
+check("net10.0" in mem and ("LangVersion" in mem or "7.3" in mem),
       "MEMORY.md states the platform ceiling a proposal must respect")
 check("2.7" in mem,
       "MEMORY.md carries the measured rejections, so an agent does not "

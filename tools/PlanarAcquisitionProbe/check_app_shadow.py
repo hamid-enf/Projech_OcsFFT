@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check opt-in shadow wiring and ordering in Scope source (not a WPF test).
+"""Check unified planar live session wiring and ordering in Scope source (not a WPF test).
 
 This is a source-level regression guard, not proof of threading, hardware,
 performance or Windows/.NET build correctness. Run from any directory.
@@ -27,28 +27,75 @@ def main():
     stop = extract_method(source, "private string StopRunDevice()")
     teardown = extract_method(source, "private void TeardownDevice(")
     status = extract_method(source, "private void UpdatePlanarRunWarning()")
-    for required in ("OCSFFT_PLANAR_SHADOW", '"1"', "forTriggered || board.TransferMode",
-                     "_decimFactor != 1 || _expertIndependentAdcTimers", "SampleCodeFormat.Int8",
-                     "SampleCodeFormat.Int16", "QueueFailedStartPlanarRetirement(startingPlanar)"):
-        assert required in build, "missing opt-in guard or rollback: " + required
-    ordered(build, "startingPlanar = new Enf.OcsFFT.Core.Acquisition.PlanarLiveSession(",
-            "DeviceStreamSource.DefaultCapacity, livePlanar ? startingPlanar : null", "board.Start(packedRawRequested);", "_runPlanarShadow = startingPlanar;",
-            "startingPlanar = null;", "startingTaps.Clear();")
-    ordered(rollback, "_deviceTeardown = gate.Task;", "RegisterDeviceTeardown(gate.Task);",
-            "Task.Run(delegate", "session.Dispose();", "drain.Wait(2000)", "gate.TrySetResult(true);")
-    assert "OCSFFT_PLANAR_LIVE" in build and "_expertIndependentAdcTimers && boardChannels.Count > 1" in build
+
+    for retired in ("OCSFFT_PLANAR_SHADOW", "OCSFFT_PLANAR_LIVE",
+                    "DeviceStreamSource", "DisposePumpBundle", "StreamPump"):
+        assert retired not in build, "retired acquisition symbol present in TryBuildSources: " + retired
+        assert retired not in stop, "retired acquisition symbol present in StopRunDevice: " + retired
+        assert retired not in teardown, "retired acquisition symbol present in TeardownDevice: " + retired
+
+    for required in (
+        "Unified planar acquisition cannot combine independent ADC clocks",
+        "new Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource(",
+        "SampleCodeFormat.Float64",
+        "SampleCodeFormat.Int16",
+        "QueueFailedStartPlanarRetirement(startingPlanar)",
+    ):
+        assert required in build, "missing unified planar guard or rollback: " + required
+
+    ordered(
+        build,
+        "startingPlanar = new Enf.OcsFFT.Core.Acquisition.PlanarLiveSession(",
+        "startingPlanarSources.Add(new Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource(",
+        "board.Start(packedRawRequested);",
+        "_runPlanarShadow = startingPlanar;",
+        "_runPlanarLive = true;",
+        "startingPlanar = null;",
+        "startingPlanarSources.Clear();",
+    )
+    ordered(
+        rollback,
+        "_deviceTeardown = gate.Task;",
+        "RegisterDeviceTeardown(gate.Task);",
+        "Task.Run(delegate",
+        "session.Dispose();",
+        "drain.Wait(2000)",
+        "gate.TrySetResult(true);",
+    )
     assert "startingPlanar.RequestDetach()" not in build
-    ordered(stop, "planarShadow = _runPlanarShadow;", "_runPlanarShadow = null;",
-            "Task.Run(delegate", "TeardownDevice(device, previous, stopTask, pump, stages, taps, rawArchive, recorder, planarShadow,")
+
+    ordered(
+        stop,
+        "planarShadow = _runPlanarShadow;",
+        "_runPlanarShadow = null;",
+        "_runPlanarLive = false;",
+        "Task.Run(delegate",
+        "TeardownDevice(device, previous, stopTask, planarSources, rawArchive, planarShadow,",
+    )
     assert "planarShadow.Dispose()" not in stop
-    ordered(teardown, 'TeardownChain.Stage("device"', "StopAndObserveTail(1500, out deviceStopConfirmed)",
-            'TeardownChain.Stage("planar"', "planarShadow.Dispose();", "planarDrain.Wait(2000)",
-            'TeardownChain.Stage("resources"', "DisposePumpBundle(pump, stages);")
+
+    ordered(
+        teardown,
+        'TeardownChain.Stage("drain"',
+        'TeardownChain.Stage("device"',
+        "StopAndObserveTail(1500, out deviceStopConfirmed)",
+        'TeardownChain.Stage("planar"',
+        "planarShadow.Dispose();",
+        "planarDrain.Wait(2000)",
+        'TeardownChain.Stage("resources"',
+        "CloseRunPlanarRecorder(",
+        "RetireLosslessLeg();",
+    )
+    ordered(
+        teardown,
+        'parked == "planar"',
+        "WaitNoThrow(planarDrain, -1)",
+        "planarDrain.IsFaulted",
+        "new TaskCompletionSource<bool>().Task.Wait();",
+    )
     assert "shadow.RejectedFrames" in status and "shadow.FaultCount" in status and "shadow.SampleIndexEstimated" in status
     assert "shadow.Store." not in status, "UI status must not take the acquisition store lock"
-    ordered(teardown, 'parked == "planar"', 'WaitNoThrow(planarDrain, -1)',
-            'planarDrain.IsFaulted', 'new TaskCompletionSource<bool>().Task.Wait();')
-    print("PASS: opt-in shadow source wiring and teardown order (static guard only; no WPF/runtime execution)")
+    print("PASS: unified planar source wiring and teardown order (static guard only; no WPF/runtime execution)")
 
 
 if __name__ == "__main__":

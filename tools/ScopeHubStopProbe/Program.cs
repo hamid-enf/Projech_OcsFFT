@@ -6,6 +6,7 @@ using System.Reflection;
 using System.Threading;
 using Enf.OcsFFT.App.Services;
 using Enf.OcsFFT.Core;
+using Enf.OcsFFT.Core.Acquisition;
 using Enf.OcsFFT.Core.Devices;
 using Enf.OcsFFT.Core.Signals;
 
@@ -13,8 +14,8 @@ internal static class ScopePolicies
 {
     // INJECT_BUNDLE_POLICY
     // INJECT_HINT_POLICY
-    internal static bool Gate(bool device, StreamPump pump, int stages, int taps)
-    { return HasDetachedRunBundle(device, pump, stages, taps); }
+    internal static bool Gate(bool device, PlanarLiveSession planar, int planarSources)
+    { return HasDetachedRunBundle(device, planar, planarSources); }
     internal static string Hint(string current, string account)
     { return CombineStopAccountingHint(current, account); }
 }
@@ -186,15 +187,11 @@ internal static class ScopeHubStopProbe
 
     private static void Policies()
     {
-        var pump = new StreamPump("scope policy");
-        Check(!ScopePolicies.Gate(false, null, 0, 0), "empty stop chain does not gate a new run");
-        Check(ScopePolicies.Gate(true, null, 0, 0), "live device gates on its retiring chain");
-        Check(ScopePolicies.Gate(false, pump, 0, 0), "device-less old pump also gates a successor");
-        Check(ScopePolicies.Gate(false, null, 1, 0), "device-less old stage also gates a successor");
-        Check(ScopePolicies.Gate(false, null, 0, 1), "device-less old tap also gates a successor");
+        Check(!ScopePolicies.Gate(false, null, 0), "empty stop chain does not gate a new run");
+        Check(ScopePolicies.Gate(true, null, 0), "live device gates on its retiring chain");
+        Check(ScopePolicies.Gate(false, null, 1), "device-less old planar source also gates a successor");
         Check(ScopePolicies.Hint("device fault", "account 2") == "device fault account 2", "delayed account preserves existing fault reason");
         Check(ScopePolicies.Hint("", "account 2") == "account 2" && ScopePolicies.Hint(null, "account 2") == "account 2", "empty reason uses the account directly");
-        pump.Dispose();
     }
 
     public static int Main(string[] args)
