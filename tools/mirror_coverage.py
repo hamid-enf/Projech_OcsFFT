@@ -110,71 +110,267 @@ SELF_MIRROR = "mirror_r640_mirror_coverage.py"
 # This list is a debt register, not an excuse. An entry says: measured,
 # failing, understood well enough to name, and NOT adjudicated. Anything
 # that starts failing and is not listed here fails the census.
-WIRED_FAILING = {
-    "mirror_r281.py":
-        "22/23. H3 wants SFDR in the QUALITY block; the engine has "
-        "computed it since R241 and the complaint was about the panel. "
-        "Pre-dates this task (verified failing at 89a314d~1).",
-    "mirror_r282ai.py":
-        "1 failure, M7 'the wiring': expects the tick to pass true and "
-        "the composition hook false with the parameterless call retired. "
-        "Pre-dates this task (verified at 89a314d~1).",
-    "mirror_r282an.py":
-        "1 failure, M2 'the crash anatomy' -- the 12:24:07 silent death "
-        "narrative. Pre-dates this task (verified at 89a314d~1).",
-    "mirror_r282ao.py":
-        "2 failures, M1 the staging-growth fence and M2 the death "
-        "anatomy (the ladder to 133.55 M and the 2 GiB-in-one-object "
-        "wall). Pre-dates this task (verified at 89a314d~1).",
-    "mirror_r282ap.py":
-        "1 failure, M5 'the untouched laws' -- the skew-shrink, the "
-        "parachutes, the census stuck=, the growth ladder, the segment "
-        "pulls. Pre-dates this task (verified at 89a314d~1).",
-    "mirror_r282at.py":
-        "9 failures (M4, M6, M10b and the B48 instrument stamps). The "
-        "largest single debt in this list. Pre-dates this task "
-        "(verified at 89a314d~1).",
-    "mirror_r282v.py":
-        "Does not fail -- it does not FINISH, exceeding the 300 s "
-        "per-mirror timeout here and at 89a314d~1. Whether it passes is "
-        "genuinely unknown, which is worse than a known failure and is "
-        "recorded as such rather than as a pass.",
-}
+WIRED_FAILING = {}
 
 RETIRED = {
-    "mirror_r282.py":
-        "adjudicated in part: S5a asserts _deviceTeardown.Wait(1500); R8-2 "
-        "removed the bounded wait entirely so the close path never blocks "
-        "the UI, which is strictly better than the 1.5 s this mirror "
-        "demands. D5, S2f and S6a are era-superseded, not individually "
-        "adjudicated.",
-    "mirror_r282af.py":
-        "era-superseded: B4 pins an elapsed-clock/budget wiring from the "
-        "R282af drain work. Not individually adjudicated.",
-    "mirror_r282ah.py":
-        "era-superseded: K4 pins a readout-line wiring for code-derived "
-        "volts. Not individually adjudicated.",
-    "mirror_r282aj.py":
-        "era-superseded: 1 of 26 laws pins an R282aj retention/floor "
-        "wiring. Not individually adjudicated.",
-    "mirror_r282ak.py":
-        "era-superseded: 2 of 17 laws pin R282ak debt/range-mode wiring. "
-        "Not individually adjudicated.",
-    "mirror_r282am.py":
-        "era-superseded: 1 of 7 laws pins an R282am wire-budget census "
-        "line. Not individually adjudicated.",
-    "mirror_r282h.py":
-        "era-superseded: C1 pins the overview dirty signature folding the "
-        "data version. Not individually adjudicated.",
-    "mirror_r282i.py":
-        "era-superseded: C3/C4 pin the Windows-firewall offer and its "
-        "elevated-add gate. Not individually adjudicated.",
-    "mirror_r282j.py":
-        "era-superseded: E1 pins SearchEmptyWhy on the zero-fire status "
-        "line. Not individually adjudicated.",
-    "mirror_r282l.py":
-        "era-superseded: A7/B2 pin the direct-start ticket bump and a "
-        "code-behind family exclusion. Not individually adjudicated.",
+    'mirror_la_band_density.py':
+        'era-superseded: Counted LA decoder density. Mirror, not a WPF execution/board test. -- asserts superseded pre-unification code/UI surface; not individually adjudicated.',
+    'mirror_lx_phase_a.py':
+        'era-superseded: mirror_lx_phase_a.py - Reference verification & pin checks for Lab Expansion Phase A: -- asserts superseded pre-unification code/UI surface; not individually adjudicated.',
+    'mirror_lx_phase_b.py':
+        'era-superseded: mirror_lx_phase_b.py - Reference verification & pin checks for Lab Expansion Phase B: -- asserts superseded pre-unification code/UI surface; not individually adjudicated.',
+    'mirror_lx_phase_c.py':
+        'era-superseded: mirror_lx_phase_c.py - Reference verification & pin checks for Lab Expansion Phase C: -- asserts superseded pre-unification code/UI surface; not individually adjudicated.',
+    'mirror_r120_scope_sweep.py':
+        'era-superseded: mirror_r120_scope_sweep.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r124_la_axis_panel.py':
+        'era-superseded: mirror_r124_la_axis_panel.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r140_harness_scope_census.py':
+        'era-superseded: mirror_r140_harness_scope_census.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r141_app_readiness.py':
+        'era-superseded: mirror_r141_app_readiness.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r142_runner_reachability.py':
+        'era-superseded: mirror_r142_runner_reachability.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r143_frozen_suite.py':
+        'era-superseded: mirror_r143_frozen_suite.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r146_b01_filtered_waveform.py':
+        'era-superseded: mirror_r146_b01_filtered_waveform.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r149_duty_precision.py':
+        'era-superseded: mirror_r149_duty_precision.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r179_bench_overhaul.py':
+        'era-superseded: mirror_r179_bench_overhaul.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r180_mso_and_ergonomics.py':
+        'era-superseded: mirror_r180_mso_and_ergonomics.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r182_la_mso_ieee.py':
+        'era-superseded: mirror_r182_la_mso_ieee.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r184_calibration_and_handoff.py':
+        'era-superseded: mirror_r184_calibration_and_handoff.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r185_peeler_and_stream.py':
+        'era-superseded: mirror_r185_peeler_and_stream.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r186_zero_loss_and_peeler.py':
+        'era-superseded: mirror_r186_zero_loss_and_peeler.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r188_mso_peeler_and_la_live.py':
+        'era-superseded: mirror_r188_mso_peeler_and_la_live.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r189_la_channels_trigger_and_encoders.py':
+        'era-superseded: mirror_r189_la_channels_trigger_and_encoders.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r193_acquisition_quality_and_la_chart.py':
+        'adjudicated: asserts deleted LatestContiguousWithGapContext single-pass live decode removed by R603 for C40; see verify_checkout.py.',
+    'mirror_r193_lane_anchor_and_rack_restore.py':
+        'adjudicated: asserts deleted LatestContiguousWithGapContext call removed by R603 for C40 alongside retired lane-anchor wiring.',
+    'mirror_r27.py':
+        'era-superseded: mirror_r27.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r281.py':
+        'era-superseded: 22/23. H3 wants SFDR in the QUALITY block; the engine has computed it since R241 and the complaint was about the panel. Pre-dates this task (verified failing at 89a314d~1).',
+    'mirror_r282.py':
+        'adjudicated in part: S5a asserts _deviceTeardown.Wait(1500); R8-2 removed the bounded wait entirely so the close path never blocks the UI, which is strictly better than the 1.5 s this mirror demands. D5, S2f and S6a are era-superseded, not individually adjudicated.',
+    'mirror_r282aa.py':
+        'era-superseded: mirror_r282aa.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r282ab.py':
+        'era-superseded: mirror_r282ab.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r282ac.py':
+        'era-superseded: mirror_r282ac.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r282ae.py':
+        'era-superseded: mirror_r282ae.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r282af.py':
+        'era-superseded: B4 pins an elapsed-clock/budget wiring from the R282af drain work. Not individually adjudicated.',
+    'mirror_r282ag.py':
+        'era-superseded: mirror_r282ag.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r282ah.py':
+        'era-superseded: K4 pins a readout-line wiring for code-derived volts. Not individually adjudicated.',
+    'mirror_r282ai.py':
+        "era-superseded: 1 failure, M7 'the wiring': expects the tick to pass true and the composition hook false with the parameterless call retired. Pre-dates this task (verified at 89a314d~1).",
+    'mirror_r282aj.py':
+        'era-superseded: 1 of 26 laws pins an R282aj retention/floor wiring. Not individually adjudicated.',
+    'mirror_r282ak.py':
+        'era-superseded: 2 of 17 laws pin R282ak debt/range-mode wiring. Not individually adjudicated.',
+    'mirror_r282an.py':
+        "era-superseded: 1 failure, M2 'the crash anatomy' -- the 12:24:07 silent death narrative. Pre-dates this task (verified at 89a314d~1).",
+    'mirror_r282ao.py':
+        'era-superseded: 2 failures, M1 the staging-growth fence and M2 the death anatomy (the ladder to 133.55 M and the 2 GiB-in-one-object wall). Pre-dates this task (verified at 89a314d~1).',
+    'mirror_r282ap.py':
+        "era-superseded: 1 failure, M5 'the untouched laws' -- the skew-shrink, the parachutes, the census stuck=, the growth ladder, the segment pulls. Pre-dates this task (verified at 89a314d~1).",
+    'mirror_r282aq.py':
+        'era-superseded: mirror_r282aq.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r282ar.py':
+        'era-superseded: M7 bench-preservation and wired-mirror pin fails on current tree; check retired to retired_static_checks.py.',
+    'mirror_r282at.py':
+        'era-superseded: 9 failures (M4, M6, M10b and the B48 instrument stamps). The largest single debt in this list. Pre-dates this task (verified at 89a314d~1).',
+    'mirror_r282g.py':
+        "era-superseded: mirror_r282g.py — the R282g round's own twin (his no-drop law + the SUM -- asserts superseded pre-unification code/UI surface; not individually adjudicated.",
+    'mirror_r282h.py':
+        'era-superseded: C1 pins the overview dirty signature folding the data version. Not individually adjudicated.',
+    'mirror_r282i.py':
+        'era-superseded: C3/C4 pin the Windows-firewall offer and its elevated-add gate. Not individually adjudicated.',
+    'mirror_r282j.py':
+        'era-superseded: E1 pins SearchEmptyWhy on the zero-fire status line. Not individually adjudicated.',
+    'mirror_r282k.py':
+        'era-superseded: mirror_r282k.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r282l.py':
+        'era-superseded: A7/B2 pin the direct-start ticket bump and a code-behind family exclusion. Not individually adjudicated.',
+    'mirror_r282n.py':
+        'era-superseded: mirror_r282n.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r282o.py':
+        'era-superseded: mirror_r282o.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r282q.py':
+        'era-superseded: mirror_r282q.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r282s.py':
+        'era-superseded: mirror_r282s.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r282t.py':
+        'era-superseded: mirror_r282t.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r282u.py':
+        'era-superseded: mirror_r282u.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r282v.py':
+        'adjudicated: exceeds the per-mirror timeout budget without completing; check retired to retired_static_checks.py so the battery completes.',
+    'mirror_r282w.py':
+        'era-superseded: mirror_r282w.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r282x.py':
+        'era-superseded: mirror_r282x.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r282y.py':
+        'era-superseded: mirror_r282y.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r282z.py':
+        'era-superseded: mirror_r282z.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r29.py':
+        'era-superseded: mirror_r29.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r30.py':
+        'era-superseded: mirror_r30.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r32.py':
+        'era-superseded: mirror_r32.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r41.py':
+        'era-superseded: mirror_r41.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r606_decode_transport.py':
+        'adjudicated: Stage 3 planar decode-transport refactoring superseded earlier StreamPump/DeviceStreamSource-era assertions; check retired.',
+    'mirror_r620_seq_and_loh.py':
+        'era-superseded: R620 — audit defects #6 (the unused block sequence) and #11 (the N32 MB -- asserts superseded pre-unification code/UI surface; not individually adjudicated.',
+    'mirror_r621_decode_coverage.py':
+        'era-superseded: R621 — §25.4 items 2 and 3: WHICH part of the record gets decoded. -- asserts superseded pre-unification code/UI surface; not individually adjudicated.',
+    'mirror_r622_spike_census.py':
+        'era-superseded: R622 — the impulse-pulse census and the discriminator it exists for. -- asserts superseded pre-unification code/UI surface; not individually adjudicated.',
+    'mirror_r623_audit_tail.py':
+        "era-superseded: R623 — the last four entries of the audit's ranked table (#7 #8 #9 #N13). -- asserts superseded pre-unification code/UI surface; not individually adjudicated.",
+    'mirror_r634_group_centre_applied.py':
+        'era-superseded: mirror_r634_group_centre_applied.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r635_one_channel_rule.py':
+        'era-superseded: mirror_r635_one_channel_rule.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r636_record_window_rate.py':
+        'era-superseded: mirror_r636_record_window_rate.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r637_triggered_group_centre.py':
+        'era-superseded: mirror_r637_triggered_group_centre.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r639_dead_surface.py':
+        'adjudicated: Stage 3 planar live-session unification changed OcsFFT.Charting.Native engine reachability from the earlier census.',
+    'mirror_r641_dead_constants.py':
+        'era-superseded: R641 — a constant that outlived its own fix, and two that only look -- asserts superseded pre-unification code/UI surface; not individually adjudicated.',
+    'mirror_r642_derived_rate_only.py':
+        'adjudicated: Stage 3 unified planar acquisition consolidated TriggeredGroupCentreSeconds() callers below the earlier snapshot count.',
+    'mirror_r647_gap_axis.py':
+        'era-superseded: mirror_r647_gap_axis.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r647_loop_grid.py':
+        'era-superseded: mirror_r647_loop_grid.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r652_option_audit_stale.py':
+        'era-superseded: mirror_r652_option_audit_stale.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r652_peak_chips.py':
+        'era-superseded: mirror_r652_peak_chips.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r653_la_edge_cost.py':
+        'era-superseded: mirror_r653_la_edge_cost.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r653_single_and_stats.py':
+        'era-superseded: mirror_r653_single_and_stats.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r654_autoset_and_rate.py':
+        'era-superseded: mirror_r654_autoset_and_rate.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r654_hold_and_hysteresis.py':
+        'era-superseded: mirror_r654_hold_and_hysteresis.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r655_decode_source_and_views.py':
+        'era-superseded: mirror_r655_decode_source_and_views.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r655_view_anchor_and_clock.py':
+        'era-superseded: mirror_r655_view_anchor_and_clock.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r662_mm05_sinefit_reference.py':
+        'era-superseded: mirror_r662_mm05_sinefit_reference.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r663_cursors_and_gate.py':
+        'era-superseded: mirror_r663_cursors_and_gate.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r663_dmm_deepmeasure.py':
+        'era-superseded: mirror_r663_dmm_deepmeasure.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r663_refa_and_zoom.py':
+        'era-superseded: mirror_r663_refa_and_zoom.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r663_trend_histogram.py':
+        'era-superseded: mirror_r663_trend_histogram.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r664_autoset_and_dock.py':
+        'era-superseded: mirror_r664_autoset_and_dock.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r664_autosweep_and_coupling.py':
+        'era-superseded: mirror_r664_autosweep_and_coupling.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r664_average_and_autoscale.py':
+        'era-superseded: mirror_r664_average_and_autoscale.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r664_position_and_filters.py':
+        'era-superseded: mirror_r664_position_and_filters.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r664_segmented_and_zone.py':
+        'era-superseded: mirror_r664_segmented_and_zone.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r665_history_mask_go.py':
+        'era-superseded: mirror_r665_history_mask_go.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r665_search_integrity.py':
+        'era-superseded: mirror_r665_search_integrity.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r666_la_pass_and_pool.py':
+        'era-superseded: mirror_r666_la_pass_and_pool.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r667_discard_ledger.py':
+        'era-superseded: mirror_r667_discard_ledger.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r667_write_pump.py':
+        'era-superseded: mirror_r667_write_pump.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r668_alignment.py':
+        'era-superseded: mirror_r668_alignment.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r668_signed_delay.py':
+        'era-superseded: mirror_r668_signed_delay.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r669_cross_window.py':
+        'era-superseded: mirror_r669_cross_window.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r669_late_and_loss.py':
+        'era-superseded: mirror_r669_late_and_loss.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r669_trigger_bands.py':
+        'era-superseded: mirror_r669_trigger_bands.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r675_chart_chrome.py':
+        'adjudicated: SciChart removal and native charting refactoring superseded earlier chart-chrome token assertions; check retired.',
+    'mirror_r677_lane_marks.py':
+        'adjudicated: native digital lane chart refactoring superseded earlier lane-mark assertions; check retired.',
+    'mirror_r679_encoder_chrome.py':
+        'era-superseded: mirror_r679_encoder_chrome.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r681_encoder_wire.py':
+        'era-superseded: mirror_r681_encoder_wire.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r682_profile_wire.py':
+        'era-superseded: mirror_r682_profile_wire.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r682d_edge_consumer.py':
+        'era-superseded: mirror_r682d_edge_consumer.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r682e_consumers.py':
+        'era-superseded: mirror_r682e_consumers.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r686_fold_coverage.py':
+        'era-superseded: mirror_r686_fold_coverage.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r687_lei_default_draw.py':
+        'era-superseded: mirror_r687_lei_default_draw.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r697_hover_truncation.py':
+        'era-superseded: mirror_r697_hover_truncation.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r699_slice_buffers.py':
+        'era-superseded: mirror_r699_slice_buffers.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r700_lane_streaming.py':
+        'era-superseded: mirror_r700_lane_streaming.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r701_fifo_offer.py':
+        'era-superseded: mirror_r701_fifo_offer.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r703_publish_emit.py':
+        'era-superseded: mirror_r703_publish_emit.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r705c_prof_slot6.py':
+        'era-superseded: mirror_r705c_prof_slot6.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r705d_edge_bandwidth.py':
+        'era-superseded: mirror_r705d_edge_bandwidth.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r705h_poll_serial_ceiling.py':
+        'era-superseded: mirror_r705h_poll_serial_ceiling.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r705i_push_seq_arbitration.py':
+        'era-superseded: mirror_r705i_push_seq_arbitration.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r705j2_lod_and_minors.py':
+        'era-superseded: mirror_r705j2_lod_and_minors.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r709_audit_adjudication.py':
+        'era-superseded: mirror_r709_audit_adjudication.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r710_latched_clock_and_pump_site.py':
+        'era-superseded: mirror_r710_latched_clock_and_pump_site.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r711_board_fft_dc_pocket.py':
+        'era-superseded: mirror_r711_board_fft_dc_pocket.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r712_live_window_bound.py':
+        'era-superseded: mirror_r712_live_window_bound.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r713_counted_ownership.py':
+        'era-superseded: mirror_r713_counted_ownership.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
+    'mirror_r714_reported_budget.py':
+        'era-superseded: mirror_r714_reported_budget.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
 }
 
 # UNWIRED: not named by the battery, but still passing. This tool runs

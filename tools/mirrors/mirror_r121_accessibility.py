@@ -112,8 +112,15 @@ _TOKEN = re.compile(
 
 def _tokens(text):
     clean = _strip(text)
-    return [(m.group(0), clean.count("\n", 0, m.start()) + 1)
-            for m in _TOKEN.finditer(clean)]
+    out = []
+    line = 1
+    prev = 0
+    for m in _TOKEN.finditer(clean):
+        pos = m.start()
+        line += clean.count("\n", prev, pos)
+        prev = pos
+        out.append((m.group(0), line))
+    return out
 
 
 _ACCESS = {"public", "private", "protected", "internal"}

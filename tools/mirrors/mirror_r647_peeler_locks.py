@@ -536,8 +536,8 @@ for needle, label in (("RefineTonePeakHz", "the cure is exercised"),
     check("L13 the battery asserts the measured witness", needle in tests_cs,
           "%s (%s)" % (needle, label))
 check("L13a the battery is wired into the suite",
-      "PeelerLockTests.Run" in code_only(read("OcsFFT.Core/SelfTest/SelfTest.cs")),
-      "SelfTest.cs calls PeelerLockTests.Run")
+      "PeelerLockTests.Run" in code_only(read("OcsFFT.Core/SelfTest/SelfTestHost.cs")),
+      "SelfTestHost.cs calls PeelerLockTests.Run")
 
 print()
 print("=" * 70)

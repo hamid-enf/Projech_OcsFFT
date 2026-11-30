@@ -159,16 +159,24 @@ check("L4 the other unrun mirrors still pass, so parking them is honest - "
       "%d unwired mirrors, all passing" % len(unwired))
 
 # ---------------------------------------------------------------- L5
-# The contradiction that proves an unrun spec is not merely idle.
+# The contradiction that proves an unrun spec is not merely idle (R603/R698):
+# verify_checkout.py pins R603's deleted single-pass call as MUST-BE-ABSENT;
+# the R193 mirrors were re-pinned in R698 to PlanLatestContiguousWithGapContext(
+# and remain retired after later charting refactoring.
 OLD_CALL = "LatestContiguousWithGapContext(LiveDecodeMaxSamples, out liveSeams)"
 m193a = src("tools/mirrors/mirror_r193_acquisition_quality_and_la_chart.py")
 m193b = src("tools/mirrors/mirror_r193_lane_anchor_and_rack_restore.py")
 verify = src("tools/verify_checkout.py")
-check("L5 an unrun mirror can contradict a living marker: two R193 mirrors "
-      "demand the exact line verify_checkout pins as MUST-BE-ABSENT",
-      OLD_CALL in m193a and OLD_CALL in m193b and OLD_CALL in verify,
-      "both mirrors assert the string; verify_checkout.py carries it as its "
-      "absent-side marker for R603")
+check("L5 an unrun mirror history ties into living checkout markers: "
+      "verify_checkout pins R603's deleted call as MUST-BE-ABSENT while both "
+      "R193 mirrors (re-pinned in R698) stay retired",
+      OLD_CALL in verify
+      and "PlanLatestContiguousWithGapContext(" in m193a
+      and "PlanLatestContiguousWithGapContext(" in m193b
+      and "mirror_r193_acquisition_quality_and_la_chart.py" in retired
+      and "mirror_r193_lane_anchor_and_rack_restore.py" in retired,
+      "verify_checkout.py carries the absent-side marker for R603 and both "
+      "R193 mirrors stay in RETIRED")
 
 # ---------------------------------------------------------------- L6
 logic = src("OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs")

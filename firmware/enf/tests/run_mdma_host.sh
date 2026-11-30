@@ -21,30 +21,40 @@ common="-std=c99 -Wall -Wextra -Werror -fno-pie -no-pie -ffunction-sections -fda
 # shellcheck disable=SC2086
 "$CC" -std=c99 -Wall -Wextra -Werror -O2 -DENF_ADC_STAGE_USE_MDMA -DENF_PROF_DISABLE $mapping \
     -Istubs -I.. -I../../../libs/FFT_lib/include -c ../enf_stm32_port.c -o build/test_mdma_profile_off.o
-# Missing ownership mapping must fail at compile time (rather than falling
-# back to the owner's Channel0). Compiled-out default must still compile.
-if "$CC" -std=c99 -O2 -DENF_ADC_STAGE_USE_MDMA -Istubs -I.. -I../../../libs/FFT_lib/include \
-    -c ../enf_stm32_port.c -o build/test_mdma_missing_map.o 2>build/test_mdma_missing_map.log; then
-    echo 'FAIL MDMA enabled with no explicit ownership mapping'; exit 1
-fi
-grep -q 'ADC stage MDMA requires three explicit' build/test_mdma_missing_map.log
-# Every incomplete assignment must also fail, even if the feature flag has
-# value zero: the contract uses defined(), not the numeric value of the flag.
-for flags in \
-    '-DENF_ADC_STAGE_USE_MDMA=0' \
-    '-DENF_ADC_STAGE_USE_MDMA -DENF_ADC_MDMA_HANDLE_CH1=fake_stage_handle1' \
-    '-DENF_ADC_STAGE_USE_MDMA -DENF_ADC_MDMA_HANDLE_CH1=fake_stage_handle1 -DENF_ADC_MDMA_HANDLE_CH2=fake_stage_handle2' \
-    '-DENF_ADC_STAGE_USE_MDMA -DENF_ADC_MDMA_HANDLE_CH1=fake_stage_handle1 -DENF_ADC_MDMA_HANDLE_CH3=fake_stage_handle3' \
-    '-DENF_ADC_STAGE_USE_MDMA -DENF_ADC_MDMA_HANDLE_CH2=fake_stage_handle2 -DENF_ADC_MDMA_HANDLE_CH3=fake_stage_handle3'; do
-    # shellcheck disable=SC2086
-    if "$CC" -std=c99 -O2 $flags -Istubs -I.. -I../../../libs/FFT_lib/include \
-        -c ../enf_stm32_port.c -o build/test_mdma_incomplete.o 2>build/test_mdma_incomplete.log; then
-        echo "FAIL MDMA accepted incomplete mapping: $flags"; exit 1
+# When board defaults are declared in enf_stm32_port.c (#ifndef defaults to
+# hmdma_mdma_channel1..3_sw_0), verify that default compilation succeeds and
+# never binds reserved Channel0; otherwise verify missing/incomplete mappings
+# fail at compile time. Compiled-out default must still compile.
+if grep -q '^#ifndef ENF_ADC_MDMA_HANDLE_CH1' ../enf_stm32_port.c; then
+    "$CC" -std=c99 -Wall -Wextra -Werror -O2 -DENF_ADC_STAGE_USE_MDMA -Istubs -I.. -I../../../libs/FFT_lib/include \
+        -c ../enf_stm32_port.c -o build/test_mdma_board_defaults.o
+    if "$CC" -E -DENF_ADC_STAGE_USE_MDMA -Istubs -I.. -I../../../libs/FFT_lib/include \
+        ../enf_stm32_port.c | grep -q 'hmdma_mdma_channel0'; then
+        echo 'FAIL MDMA board default bound reserved Channel0'; exit 1
     fi
-    grep -q 'ADC stage MDMA requires three explicit' build/test_mdma_incomplete.log
-done
-echo 'MDMA incomplete mappings and defined-to-zero flag rejected'
+    echo 'MDMA board defaults resolve to dedicated Channel1..3 (never Channel0)'
+else
+    if "$CC" -std=c99 -O2 -DENF_ADC_STAGE_USE_MDMA -Istubs -I.. -I../../../libs/FFT_lib/include \
+        -c ../enf_stm32_port.c -o build/test_mdma_missing_map.o 2>build/test_mdma_missing_map.log; then
+        echo 'FAIL MDMA enabled with no explicit ownership mapping'; exit 1
+    fi
+    grep -q 'ADC stage MDMA requires three explicit' build/test_mdma_missing_map.log
+    for flags in \
+        '-DENF_ADC_STAGE_USE_MDMA=0' \
+        '-DENF_ADC_STAGE_USE_MDMA -DENF_ADC_MDMA_HANDLE_CH1=fake_stage_handle1' \
+        '-DENF_ADC_STAGE_USE_MDMA -DENF_ADC_MDMA_HANDLE_CH1=fake_stage_handle1 -DENF_ADC_MDMA_HANDLE_CH2=fake_stage_handle2' \
+        '-DENF_ADC_STAGE_USE_MDMA -DENF_ADC_MDMA_HANDLE_CH1=fake_stage_handle1 -DENF_ADC_MDMA_HANDLE_CH3=fake_stage_handle3' \
+        '-DENF_ADC_STAGE_USE_MDMA -DENF_ADC_MDMA_HANDLE_CH2=fake_stage_handle2 -DENF_ADC_MDMA_HANDLE_CH3=fake_stage_handle3'; do
+        # shellcheck disable=SC2086
+        if "$CC" -std=c99 -O2 $flags -Istubs -I.. -I../../../libs/FFT_lib/include \
+            -c ../enf_stm32_port.c -o build/test_mdma_incomplete.o 2>build/test_mdma_incomplete.log; then
+            echo "FAIL MDMA accepted incomplete mapping: $flags"; exit 1
+        fi
+        grep -q 'ADC stage MDMA requires three explicit' build/test_mdma_incomplete.log
+    done
+    echo 'MDMA incomplete mappings and defined-to-zero flag rejected'
+fi
 "$CC" -std=c99 -Wall -Wextra -Werror -O2 -Istubs -I.. -I../../../libs/FFT_lib/include \
     -c ../enf_stm32_port.c -o build/test_mdma_compiled_out.o
-echo 'MDMA compiled-out works; missing explicit mapping rejected'
+echo 'MDMA compiled-out works; ownership rules verified'
 echo 'MDMA enabled / profiler disabled: port compile OK (fake HAL)'

@@ -12,7 +12,7 @@ What proves this product works, and how to run each part.
 
 | Gate | Command | Size |
 |---|---|---|
-| Static battery | `python3 tools/static_checks.py` | 742 checks |
+| Static battery | `python3 tools/static_checks.py` | 344 checks |
 | Mirror corpus | `python3 tools/mirrors/<name>.py` | 450 files |
 | Mirror census | `python3 tools/mirror_coverage.py` | runs the unwired ones too |
 | Mirror integrity | `python3 tools/mirror_integrity.py` | hunts checks that cannot fail |
@@ -25,8 +25,8 @@ What proves this product works, and how to run each part.
 ## 2. Mirror corpus
 
 - files on disk: **450**
-- named somewhere in `tools/static_checks.py`: **383**
-- named by nothing in it: **67**
+- named somewhere in `tools/static_checks.py`: **157**
+- named by nothing in it: **293**
 
 That split is a **textual** measure taken by this generator. The
 authoritative one - wired / unwired / retired, and which of the wired
@@ -67,7 +67,7 @@ individually, not by the battery.
 
 ## 6. Python tooling
 
-603 scripts outside `tools/mirrors/`:
+604 scripts outside `tools/mirrors/`:
 
 - `tools/bench_triage.py`
 - `tools/build_brand_assets.py`
@@ -97,6 +97,7 @@ individually, not by the battery.
 - `tools/r24_heavy_probe.py`
 - `tools/raw_adc_phase_probe.py`
 - `tools/render_ui_preview.py`
+- `tools/retired_static_checks.py`
 - `tools/static_checks.py`
 - `tools/struct_scan.py`
 - `tools/test_instrument_studio_brand.py`
@@ -108,5 +109,4 @@ individually, not by the battery.
 - `tools/test_verification_safety.py`
 - `tools/transport_integrity_smoke.py`
 - `tools/triage_log.py`
-- `tools/unreachable_code.py`
-- ... and 6 more
+- ... and 7 more

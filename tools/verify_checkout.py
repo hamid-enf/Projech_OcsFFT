@@ -980,7 +980,7 @@ MARKERS = [
      "OcsFFT_Solution/src/OcsFFT.App/Views/MeasurementSuiteWindow.xaml.cs",
      "IeeePulseMetrics.Analyze(samples, rate, gateStart, gateEnd, thresholds, refMode)", None),
     ("R177a", "Whole-solution Charting facade call-arity static check (CS7036 guard)",
-     "tools/static_checks.py",
+     "tools/retired_static_checks.py",
      "def check_r177a_r178_charting_arity_and_sdk_v2():",
      None),
     ("R178", "Python SDK .enfcap v2 UnifiedCapture reader parity",

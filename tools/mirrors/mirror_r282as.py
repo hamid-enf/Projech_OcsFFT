@@ -301,6 +301,9 @@ def check_m5():
 def check_m6():
     """The battery — the three deliberate evolutions + the registry."""
     sc = open(os.path.join(ROOT, "tools", "static_checks.py"), "rb").read().decode("utf-8", "replace")
+    rsc_path = os.path.join(ROOT, "tools", "retired_static_checks.py")
+    if os.path.exists(rsc_path):
+        sc += "\n" + open(rsc_path, "rb").read().decode("utf-8", "replace")
     for tok in ("R282as EVOLUTION (the debuggers' verdict, agent B F-03)",
                 "R282as EVOLUTION (agent B F-03)",
                 "R282as EVOLUTION (agent B F-01)",

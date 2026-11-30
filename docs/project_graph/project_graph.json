@@ -42,7 +42,7 @@
       "label": "Embedded firmware (C99)",
       "files": 52,
       "text_files": 49,
-      "lines": 39709,
+      "lines": 39728,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -142,14 +142,14 @@
     {
       "id": "tools",
       "label": "Verification tooling (Python + probes)",
-      "files": 1720,
-      "text_files": 1719,
-      "lines": 352793,
+      "files": 1721,
+      "text_files": 1720,
+      "lines": 353175,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
           "ext": "py",
-          "files": 1053
+          "files": 1054
         },
         {
           "ext": "cs",
@@ -10537,9 +10537,9 @@
   "verification": {
     "mirror_files": 450,
     "static_checks_file": "tools/static_checks.py",
-    "static_check_functions": 742,
-    "mirrors_named_by_battery": 383,
-    "mirrors_named_by_nothing": 67,
+    "static_check_functions": 344,
+    "mirrors_named_by_battery": 157,
+    "mirrors_named_by_nothing": 293,
     "wiring_measure": "textual reference from tools/static_checks.py; the authoritative wired/unwired/retired split comes from running tools/mirror_coverage.py",
     "self_test_file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs",
     "self_test_lines": 48536,
@@ -11190,6 +11190,7 @@
       "tools/r24_heavy_probe.py",
       "tools/raw_adc_phase_probe.py",
       "tools/render_ui_preview.py",
+      "tools/retired_static_checks.py",
       "tools/scope_audit/check_csharp_scope.py",
       "tools/scope_audit/check_tables.py",
       "tools/scope_audit/classify.py",
@@ -12358,14 +12359,14 @@
         "kind": "gate",
         "label": "mirror corpus",
         "files": 450,
-        "unwired": 67,
-        "wired": 383
+        "unwired": 293,
+        "wired": 157
       },
       {
         "id": "gate.static_battery",
         "kind": "gate",
         "label": "static battery",
-        "checks": 742,
+        "checks": 344,
         "path": "tools/static_checks.py"
       },
       {
@@ -13321,9 +13322,9 @@
     ]
   },
   "totals": {
-    "tracked_files": 4068,
+    "tracked_files": 4069,
     "nodes": 143,
     "edges": 156
   },
-  "content_hash": "15c48c2b984ce0439f716ab32af9a4e0c69718aa85eefa1ae8fd19e567ec039b"
+  "content_hash": "0f2e0acf8113cf60ea6fcf675ce13f1d8b827430b3774f3c4b506d0cc8717f4c"
 }

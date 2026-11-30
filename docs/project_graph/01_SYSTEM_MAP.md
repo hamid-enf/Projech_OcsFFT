@@ -47,16 +47,16 @@ experimental ENF2 path is not connected to the board or main Scope; see
 | Area | Tracked files | Lines | Largest extensions |
 |---|---:|---:|---|
 | Desktop solution (C# / WPF) | 891 | 481,169 | cs x815, xaml x55, csproj x7, enfcap x4 |
-| Embedded firmware (C99) | 52 | 39,709 | c x19, h x15, ld x7, md x4 |
+| Embedded firmware (C99) | 52 | 39,728 | c x19, h x15, ld x7, md x4 |
 | FFTA DSP library (C99, first-party) | 141 | 27,449 | c x69, h x52, md x10, py x4 |
 | Vendored SDKs (CMSIS-DSP, CMSIS-Core, SciChart) | 753 | 361,717 | c x647, h x99, (none) x2, md x2 |
-| Verification tooling (Python + probes) | 1,720 | 352,793 | py x1053, cs x417, md x110, csproj x64 |
+| Verification tooling (Python + probes) | 1,721 | 353,175 | py x1054, cs x417, md x110, csproj x64 |
 | Python capture SDK | 5 | 1,544 | py x4, md x1 |
 | Engineering documentation | 454 | 119,103 | md x380, log x46, png x11, svg x5 |
 | Continuous integration | 1 | 283 | yml x1 |
 | Repository root | 51 | 60,736 | txt x32, zip x7, (none) x3, md x3 |
 
-**Total tracked files: 4,068.**
+**Total tracked files: 4,069.**
 
 > Line counts exclude the 10 files this generator writes into
 > `docs/project_graph/`. A map that measures its own output never
@@ -83,8 +83,8 @@ to depend on, and the layer that may depend on nobody.
 
 | Gate | Size | What it proves |
 |---|---|---|
-| mirror corpus (`tools/mirrors/`) | 450 files, 383 named by the battery | one executable spec per shipped round |
-| static battery (`tools/static_checks.py`) | 742 checks | structural laws over the tree; runs the wired mirrors |
+| mirror corpus (`tools/mirrors/`) | 450 files, 157 named by the battery | one executable spec per shipped round |
+| static battery (`tools/static_checks.py`) | 344 checks | structural laws over the tree; runs the wired mirrors |
 | in-product self-test | SelfTestCases.cs | runs on the real build, against golden captures |
 | firmware batteries (`firmware/enf/tests/`) | 7 files | the C core compiled and run on the host |
 

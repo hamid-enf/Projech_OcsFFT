@@ -151,12 +151,9 @@ def has_locatable_evidence(text):
     return has_exception and has_frame
 
 
-def triage(text):
-    if not has_locatable_evidence(text):
-        return []
-    index_sources()
-    member_surfaces()
+def _ensure_member_hits():
     global MEMBER_HITS
+    member_surfaces()
     if not MEMBER_HITS:
         corpus = {}
         for paths in INDEX.values():
@@ -168,6 +165,13 @@ def triage(text):
                     except OSError:
                         continue
         MEMBER_HITS = cs_member_model.member_access_problems(corpus)
+    return MEMBER_HITS
+
+
+def triage(text):
+    if not has_locatable_evidence(text):
+        return []
+    index_sources()
     findings = []
     for raw in text.splitlines():
         m = ERR.match(raw.strip())
@@ -199,7 +203,8 @@ def triage(text):
             # the R167 model IS the law for this error class: if it flags no
             # unresolvable access at that place today, the pattern is gone —
             # the log predates the fix (his CS1061 was answered exactly so).
-            near = [p for p in MEMBER_HITS
+            hits = _ensure_member_hits()
+            near = [p for p in hits
                     if os.path.basename(p[0]) == os.path.basename(path)
                     and abs(p[1] - line) <= 3]
             if not near:

@@ -206,8 +206,16 @@ echo "== running =="
 ./build/test_ffta_parity_cmsis
 
 echo "== building the port stub tests =="
+# Keep host static buffers in low 32-bit addresses so (uint32_t)(uintptr_t)
+# DMA register casts never alias STM32 SDRAM (0xC0000000..0xC1FFFFFF) under PIE ASLR.
+NOPIE=""
+if printf 'int main(void){return 0;}\n' | "$CC" -x c - -fno-pie -no-pie -o build/.nopie_probe 2>/dev/null; then
+    NOPIE="-fno-pie -no-pie"
+fi
+rm -f build/.nopie_probe
 # R280: the port now carries the fft_poll hook -> the engine + FFTA link in
-"$CC" -std=c99 -Wall -Wextra -Werror -O2 -I. -I.. -Istubs \
+# shellcheck disable=SC2086
+"$CC" -std=c99 -Wall -Wextra -Werror -O2 $NOPIE -I. -I.. -Istubs \
     -I../../../libs/FFT_lib/include \
     ../enf_stm32_port.c ../enf_fft.c ../enf_fft_engine.c \
     ../enf_crc.c ../enf_config.c ../enf_pack.c ../enf_stream.c ../enf_logic.c ../enf_prof.c \
@@ -226,7 +234,8 @@ echo "== running =="
 # exactly this coverage (enf_stm32_port.c is 1300+ lines of the only
 # code that really ships to silicon).
 echo "== building the port stub tests (ASan/UBSan) =="
-if "$CC" -std=c99 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -I. -I.. -Istubs \
+# shellcheck disable=SC2086
+if "$CC" -std=c99 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined $NOPIE -I. -I.. -Istubs \
     -I../../../libs/FFT_lib/include \
     ../enf_stm32_port.c ../enf_fft.c ../enf_fft_engine.c \
     ../enf_crc.c ../enf_config.c ../enf_pack.c ../enf_stream.c ../enf_logic.c ../enf_prof.c \
