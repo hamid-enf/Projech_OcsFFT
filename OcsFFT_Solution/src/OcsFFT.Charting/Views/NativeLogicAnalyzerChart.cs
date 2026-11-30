@@ -55,8 +55,8 @@ namespace Enf.OcsFFT.Charting.Views
         private static readonly Brush Grid = BrushOf(52, 63, 80);
         private static readonly Brush MarkerA = BrushOf(249, 184, 62);
         private static readonly Brush MarkerB = BrushOf(89, 207, 232);
-        private static readonly Brush Glass = new SolidColorBrush(Color.FromArgb(36, 116, 194, 243));
-        private static readonly Brush GateTint = new SolidColorBrush(Color.FromArgb(40, 50, 174, 245));
+        private static readonly Brush Glass = BrushOf(36, 116, 194, 243);
+        private static readonly Brush GateTint = BrushOf(40, 50, 174, 245);
         private static readonly Pen GatePen = PenOf(BrushOf(50, 174, 245), 1.5);
         private static readonly Brush HoverPanel = BrushOf(26, 34, 46);
         private static readonly Pen GridPen = PenOf(Grid, 1);
@@ -140,6 +140,8 @@ namespace Enf.OcsFFT.Charting.Views
         }
         private static Brush BrushOf(byte r, byte g, byte b)
         { var brush = new SolidColorBrush(Color.FromRgb(r, g, b)); brush.Freeze(); return brush; }
+        private static Brush BrushOf(byte a, byte r, byte g, byte b)
+        { var brush = new SolidColorBrush(Color.FromArgb(a, r, g, b)); brush.Freeze(); return brush; }
         private static Pen PenOf(Brush brush, double width)
         { var pen = new Pen(brush, width); pen.Freeze(); return pen; }
         private static Brush[] MakeLaneBrushes()

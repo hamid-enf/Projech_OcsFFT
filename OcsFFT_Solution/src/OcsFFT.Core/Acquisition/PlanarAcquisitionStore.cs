@@ -59,6 +59,7 @@ namespace Enf.OcsFFT.Core.Acquisition
         private long _framesAppended;
         private long _backwardFramesSkipped;
         private long _calibrationTransitions;
+        private long _rateTransitionsAccepted;
         private long _rateTransitionsRejected;
         private long _estimatedIndexFrames;
         private bool _sampleIndexEstimated;
@@ -157,6 +158,7 @@ namespace Enf.OcsFFT.Core.Acquisition
         public long BackwardFramesSkipped { get { return Volatile.Read(ref _backwardFramesSkipped); } }
         /// <summary>Changes that retired history because a single map cannot represent both calibrations.</summary>
         public long CalibrationTransitions { get { return Volatile.Read(ref _calibrationTransitions); } }
+        public long RateTransitionsAccepted { get { return Volatile.Read(ref _rateTransitionsAccepted); } }
         public long RateTransitionsRejected { get { return Volatile.Read(ref _rateTransitionsRejected); } }
         /// <summary>Once any accepted frame has an estimated index, the run's
         /// absolute axis remains untrusted until a full clock reset.</summary>
@@ -252,6 +254,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                 Volatile.Write(ref _framesAppended, 0L);
                 Volatile.Write(ref _backwardFramesSkipped, 0L);
                 Volatile.Write(ref _calibrationTransitions, 0L);
+                Volatile.Write(ref _rateTransitionsAccepted, 0L);
                 Volatile.Write(ref _rateTransitionsRejected, 0L);
                 Volatile.Write(ref _writeFault, null);
                 _generation++;
@@ -445,11 +448,19 @@ namespace Enf.OcsFFT.Core.Acquisition
                         {
                             SharedTimeAxisSnapshot axis = _timeAxis.GetSnapshot();
                             TimeAxisBreak segment;
-                            if (axis.LatestBreakIndex > startG || !axis.TryGetSegmentAt(startG, out segment)
-                                || (segment.SecondsPerSample != dx && !_timeAxis.Break(startG, dx)))
+                            if (axis.LatestBreakIndex > startG || !axis.TryGetSegmentAt(startG, out segment))
                             {
                                 Interlocked.Increment(ref _rateTransitionsRejected);
                                 return false;
+                            }
+                            if (segment.SecondsPerSample != dx)
+                            {
+                                if (!_timeAxis.Break(startG, dx))
+                                {
+                                    Interlocked.Increment(ref _rateTransitionsRejected);
+                                    return false;
+                                }
+                                Interlocked.Increment(ref _rateTransitionsAccepted);
                             }
                         }
                         Volatile.Write(ref _firstValidG, startG);
@@ -476,6 +487,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                                 Interlocked.Increment(ref _rateTransitionsRejected);
                                 return false;
                             }
+                            Interlocked.Increment(ref _rateTransitionsAccepted);
                             Volatile.Write(ref _sampleRateHz, group.SampleRateHz);
                         }
                         if (startG > prevEnd)

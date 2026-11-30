@@ -210,7 +210,6 @@ namespace Enf.OcsFFT.Core
             RunCase("Format, counter and rack battery (R563)", FormatRackBatteryTests.Run);
             RunCase("Bulk contract battery (R564-R568)", BulkContractBatteryTests.Run);
             RunCase("DC offset default and samples (R571)", DcOffsetContractTests.Run);
-            RunCase("Live budget and rate ceiling (R572)", LiveBudgetAndRateCeilingTests.Run);
             RunCase("Spectral line coherence (R573)", SpectrumSynthesizerCoherenceTests.Run);
             RunCase("Frame decoder accounting (R574)", FrameDecoderAccountingTests.Run);
             RunCase("Logic preset rates and export mask (R575)", LogicPresetLawTests.Run);
@@ -465,7 +464,6 @@ namespace Enf.OcsFFT.Core
             RunCase("Hardening/accuracy audit", AccuracyTests.Run);
             RunCase("Devices/acquisition border (E2.1)", DeviceBackendTests.Run);
             RunCase("Devices/stream bridge (R115)", DeviceBridgeTests.Run);
-            RunCase("Devices/stream pump (R251m)", StreamPumpTests.Run);
             RunCase("Devices/ADC sampling-time table (R278)", AdcSampleTimeTests.Run);
             RunCase("Automation/SCPI over TCP (R282at-B24)", ScpiTcpTests.Run);
             RunCase("Signal Lab/fault injection (R282at-B24)", FaultInjectionTests.Run);

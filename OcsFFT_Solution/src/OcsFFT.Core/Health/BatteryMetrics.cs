@@ -56,13 +56,13 @@ namespace Enf.OcsFFT.Core.Health
             if (!(dt > 0.0)) throw new ArgumentOutOfRangeException("dt");
 
             double mean = Mean(v);
-            double var = 0.0;
+            double variance = 0.0;
             for (int i = 0; i < v.Length; i++)
             {
                 double d = v[i] - mean;
-                var += d * d;
+                variance += d * d;
             }
-            double stdMv = Math.Sqrt(var / v.Length) * 1000.0;
+            double stdMv = Math.Sqrt(variance / v.Length) * 1000.0;
             double duration = (v.Length - 1) * dt;
             bool rested = duration >= minRestTimeSeconds && stdMv <= maxStdMillivolts;
 

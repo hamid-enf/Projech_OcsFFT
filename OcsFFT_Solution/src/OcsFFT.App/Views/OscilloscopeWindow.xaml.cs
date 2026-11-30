@@ -46,7 +46,6 @@ using Enf.OcsFFT.Core.Devices;
 using Enf.OcsFFT.Core.Channels;
 using Enf.OcsFFT.App.Services;
 using Enf.OcsFFT.Core.Signals;
-using Enf.OcsFFT.Core.Acquisition.V2;
 using Enf.OcsFFT.Core.Streams;
 using Enf.OcsFFT.Core.Units;
 using Enf.OcsFFT.Charting.Views;
@@ -6417,44 +6416,6 @@ namespace Enf.OcsFFT.App.Views
                 if (_startBusyRefusal && DeferStartIfTeardownBusy(false, true)) return;   // R100: the busy refusal re-queues — the promise keeps itself
                 return;
             }
-            // R24 100% — ENF2 live synthetic/TCP path (bypasses legacy double-ring)
-            // DEBUG FULL: ensure chart lines are visible and stale state cleared — Report2 showed 0ch trace invisible
-            if (HasEnf2LiveSession)
-            {
-                // The V2 session was built by TryBuildEnf2Live (int raw, ledger, pyramid).
-                // Legacy pump/mirror are not used — CompositionTarget.Rendering drives ENF2.
-                var s = _enf2Session;
-                try
-                {
-                    // Mirror legacy start: visibility must follow checkboxes, otherwise TryApplyRawDisplayFrame draws invisible lines
-                    SyncChannelVisibility();
-                    // Clear any stale HOLD lines from previous legacy run
-                    for (int ch = 0; ch < _sources.Length; ch++)
-                        try { ScopeChart.ClearLine(ch); } catch { }
-                    s.Start();
-                    _enf2LiveDisplayActive = true;
-                    _running = true;
-                    _triggerMode = false;
-                    Log.Info(string.Format(System.Globalization.CultureInfo.InvariantCulture,
-                        "ENF2 SYNTHETIC run start: {0:F2} MS/s/ch · mask=0x{1:X} · store {2}×{3} — SYNTHETIC simulator (board UDP path bypassed).",
-                        _activeSampleRate/1000000.0, _enf2Descriptor.Request.ChannelMask, s.Store.SegmentCount, s.Store.SegmentCapacityBytes));
-                    if (ConfigHint != null)
-                        ConfigHint.Text = string.Format(System.Globalization.CultureInfo.InvariantCulture,
-                            "ENF2 SYNTHETIC (simulator): {0:F2} MS/s/ch — SYNTHETIC — board UDP bypassed.",
-                            _activeSampleRate/1000000.0);
-                    _fps.Reset();
-                    _runStartTicks = MonoClock.Ticks;
-                    ReportWorkbenchBusy();
-                    UpdateStatus();
-                }
-                catch (Exception ex)
-                {
-                    Log.Warn("ENF2 live start failed: " + ex.Message);
-                    try { StopEnf2Live(); } catch { }
-                    ConfigHint.Text = "ENF2 live start failed: " + ex.Message;
-                }
-                return;
-            }
             SyncChannelVisibility();   // R255-a: the lines mirror the checkboxes that built this run
             // R282an (the run-start crash fence — his FEEE bench: the
             // 12:24:07 1-channel ~1.9 MS/s run died natively BEFORE the
@@ -7273,36 +7234,6 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             SyncChannelVisibility();   // R255-a: the lines mirror the checkboxes that built this run
-            // R-همه V2 triggered: if TryBuildSources built a V2 session (simulator), start it directly — legacy TriggerLoop is bypassed
-            if (HasEnf2LiveSession)
-            {
-                var sV2 = _enf2Session;
-                try
-                {
-                    for (int ch = 0; ch < _sources.Length; ch++) try { ScopeChart.ClearLine(ch); } catch { }
-                    sV2.Start();
-                    _enf2LiveDisplayActive = true;
-                    _running = true;
-                    _triggerMode = true;
-                    _singleShot = single;
-                    _autoMode = ModeCombo.SelectedIndex == 2 && !single;
-                    long winV2 = WindowSamples(_activeSampleRate);
-                    if (_activeSampleRate > 0) ScopeChart.SetXRange(- (winV2/2)/_activeSampleRate, (winV2/2)/_activeSampleRate);
-                    Log.Info(string.Format(System.Globalization.CultureInfo.InvariantCulture,
-                        "ENF2 SYNTHETIC triggered run start: {0:F2} MS/s/ch · mask=0x{1:X} · win {2}S · {3} — SYNTHETIC simulator.",
-                        _activeSampleRate/1000000.0, _enf2Descriptor.Request.ChannelMask, winV2, single ? "Single" : "Continuous"));
-                    if (ConfigHint != null) ConfigHint.Text = string.Format(System.Globalization.CultureInfo.InvariantCulture,
-                        "ENF2 SYNTHETIC triggered ({0}): {1:F2} MS/s/ch — SYNTHETIC.", single ? "Single" : "Continuous", _activeSampleRate/1000000.0);
-                    _fps.Reset(); _runStartTicks = MonoClock.Ticks; ReportWorkbenchBusy(); UpdateStatus();
-                }
-                catch (Exception ex)
-                {
-                    Log.Warn("ENF2 triggered start failed: " + ex.Message);
-                    try { StopEnf2Live(); } catch { }
-                    ConfigHint.Text = "ENF2 triggered start failed: " + ex.Message;
-                }
-                return;
-            }
             if (_mathFormula != null) MathTickEnsure();   // R255-a: the static math path (DrawMath) needs no tick buffers, but a later switch to rolling must not stall
 
             _autoMode = ModeCombo.SelectedIndex == 2 && !single;   // R236: AUTO = trigger priority, free-run fallback
@@ -10974,24 +10905,6 @@ namespace Enf.OcsFFT.App.Views
                 return false;
             }
             _enabledCount = 0;
-            // R24 — UDP board is default. ENF2 synthetic is opt-in only via Simulator toggle (no env var).
-            // When _enf2SimulatorEnabled is OFF (default) TryBuildEnf2Live returns false immediately
-            // and the legacy UDP board path below runs. This restores pre-7be9cfb board connectivity
-            // that was blocked because synthetic always succeeded.
-            {
-                string enf2Error;
-                if (TryBuildEnf2Live(out enf2Error, forTriggered))
-                {
-                    error = null;
-                    return true;
-                }
-                if (!string.IsNullOrEmpty(enf2Error))
-                {
-                    error = enf2Error;
-                    return false;
-                }
-                // For triggered/no-channel, fall through to legacy which will report its own error.
-            }
             double fs = SelectedSampleRate();
             // GPT-F05: the run's provenance facts start here — the
             // requested rate is the app's own ask (pre-transfer, pre-
@@ -12028,10 +11941,6 @@ namespace Enf.OcsFFT.App.Views
         private string StopRunDevice()
         {
             System.Threading.Interlocked.Increment(ref _drainGeneration);
-            if (HasEnf2LiveSession)
-            {
-                try { StopEnf2Live(); } catch (Exception ex) { Log.Warn("ENF2 live stop: " + ex.Message); }
-            }
             if (!_triggerMode && _runPlanarShadow != null && ScopeTapHub.HasSubscribers)
             {
                 var seedTap = _runPlanarFftTap
@@ -15215,7 +15124,7 @@ namespace Enf.OcsFFT.App.Views
         /// attributed to a LAYER instead of guessed at.
         ///
         /// The layers, left to right, are the ones a sample crosses:
-        ///   tap   = the device tap's own emit cursor (DeviceStreamSource.EmitWireIndex)
+        ///   tap   = the planar channel source's emit cursor (PlanarChannelStreamSource.EmitWireIndex)
         ///   pull  = what the drain has pulled (PulledTotal)
         ///   held  = the mirror's retained samples (StreamMirrorHeld)
         ///   ep    = the mirror's epoch count (a hole opens an epoch)
@@ -17142,8 +17051,6 @@ namespace Enf.OcsFFT.App.Views
             _compLastRenderTicks = frameNowTicks;
 
             _fps.Frame();
-            if (_enf2LiveDisplayActive)
-                ServiceEnf2DisplayFrame();
             long pin0 = System.Diagnostics.Stopwatch.GetTimestamp();
             if (_running)
             {
@@ -28316,7 +28223,6 @@ namespace Enf.OcsFFT.App.Views
             // that only the old window's events ever changed.
             _viewLocked = false;
             _displayHold = false;
-            if (HasEnf2LiveSession) try { StopEnf2Live(); } catch { }
             StopRunDevice();       // R115: never leak a device on close
             // R8-2 (the audit's close-path item): the close path NEVER
             // blocks the UI on the board's teardown — the old
@@ -29440,14 +29346,14 @@ namespace Enf.OcsFFT.App.Views
         // The owner's law, in his own words: "in the worst case no data may
         // be lost -- at 1 MS/s, at 10 MS/s, at 100 MS/s". The display ring
         // cannot keep that promise (262 144 samples is 87 ms at 3 MS/s), so
-        // the promise moved to the producer: DeviceStreamSource commits every
+        // the promise moved to the producer: PlanarChannelStreamSource commits every
         // frame to this store inside OnFrame, BEFORE its own overflow check
         // can refuse anything. What the ring loses from then on is screen
         // updates, not samples, and the status line says which happened.
         // =====================================================================
 
         /// <summary>R742: ONE store PER CHANNEL. A multi-channel run installs
-        /// one DeviceStreamSource per channel, each on its own device thread,
+        /// one PlanarChannelStreamSource per channel over the shared PlanarLiveSession,
         /// and every one of them appends independently. Funnelling them into
         /// a single store interleaved the channels into one buffer and made
         /// the sample count meaningless -- so the store is keyed by the tap

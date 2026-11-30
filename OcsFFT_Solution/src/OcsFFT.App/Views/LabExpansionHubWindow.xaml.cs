@@ -2134,16 +2134,9 @@ namespace Enf.OcsFFT.App.Views
             string keyText = LlmKeyBox.Password;
             bool llmConsented = LlmConsentCheck.IsChecked == true;
 
-            var built = await Task.Run(() =>
-            {
-                string desc;
-                ScopeState st = BuildCurrentScopeState(out desc);
-                RuleResult[] ruleHits = RuleEngine.Evaluate(st, lang);
-                return Tuple.Create(desc, st, ruleHits);
-            });
-            string stateDesc = built.Item1;
-            ScopeState state = built.Item2;
-            RuleResult[] hits = built.Item3;
+            string stateDesc;
+            ScopeState state = BuildCurrentScopeState(out stateDesc);
+            RuleResult[] hits = await Task.Run(() => RuleEngine.Evaluate(state, lang));
 
             RuleAlertsList.Items.Clear();
             if (hits.Length == 0)

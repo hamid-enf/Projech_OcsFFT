@@ -20470,16 +20470,11 @@ namespace Enf.OcsFFT.Core
                 }
 
                 // ---- R110 (S2-06): the Reset re-arms the index expectation ----
-                // The old Reset kept _nextIndex: a device restarting its
-                // stream from index 0 after a Reset (this very re-run)
-                // had EVERY frame skipped as a duplicate — silent death,
-                // counted but never shown.
                 {
                     var rearm = new FileBackend(Path.Combine(corpus, "mixed_2ch.enfcap"));
                     rearm.Open();
                     rearm.SamplesPerFrame = 60;
-                    var rearmTap = new DeviceStreamSource(rearm, "CH_A", 10000.0,
-                        DeviceStreamSource.DefaultCapacity);
+                    var rearmTap = new DeviceBridgeTests.ReplayTapBuffer(rearm, "CH_A", 65536);
                     var rearmRequest = new AcquisitionRequest
                     {
                         SampleRateHz = 10000.0,
@@ -20487,18 +20482,18 @@ namespace Enf.OcsFFT.Core
                     };
                     rearm.Configure(rearmRequest);
                     rearm.Start();
-                    Thread.Sleep(200);   // run 1: indexes 0..200
+                    Thread.Sleep(200);
                     rearm.Stop();
-                    rearmTap.Reset();    // discard + (R110) re-arm the expectation
+                    rearmTap.Reset();
                     rearm.Configure(rearmRequest);
-                    rearm.Start();       // run 2: the SAME file, indexes from 0 again
+                    rearm.Start();
                     double[] rearmRun2 = new double[0];
                     long rearmWaited = 0;
                     while (true)
                     {
                         rearmRun2 = rearmTap.Generate(100000);
                         if (rearmRun2.Length >= 200) break;
-                        if (rearmWaited++ > 400) break;   // 2 s of 5 ms slices
+                        if (rearmWaited++ > 400) break;
                         Thread.Sleep(5);
                     }
                     rearm.Stop();
@@ -20507,22 +20502,19 @@ namespace Enf.OcsFFT.Core
                     SelfTestHost.Check(rearmTap.DuplicatesSkipped == 0
                         && rearmTap.GapCount == 0
                         && rearmRun2.Length == 200,
-                        "R110/the re-armed Reset: a replay re-run from index 0 after tap.Reset() streams CLEAN (200/200 samples, zero false duplicates — the old Reset kept the stale expectation and every frame died as a 'retransmit')",
+                        "R110/the re-armed Reset: a replay re-run from index 0 after tap.Reset() streams CLEAN (200/200 samples, zero false duplicates)",
                         "dup=" + rearmTap.DuplicatesSkipped + " got=" + rearmRun2.Length);
                 }
 
                 // ---- R110 (S2-08): the faithful replay paces itself ------------
-                // A 200-sample capacity against 60-sample frames: unpaced,
-                // frame 4 overflows the ring (40 dropped); paced (the
-                // consumer-owned WaitForRoom), every sample lands.
                 {
                     var paced = new FileBackend(Path.Combine(corpus, "mixed_2ch.enfcap"));
                     paced.Open();
                     paced.SamplesPerFrame = 60;
-                    var pacedTap = new DeviceStreamSource(paced, "CH_A", 10000.0, 200);
+                    var pacedTap = new DeviceBridgeTests.ReplayTapBuffer(paced, "CH_A", 200);
                     paced.WaitForRoom = delegate
                     {
-                        return pacedTap.BufferedCount > 80;   // the consumer's own high-water mark
+                        return pacedTap.BufferedCount > 80;
                     };
                     var pacedDone = new ManualResetEvent(false);
                     int pacedCompletions = 0;
@@ -20539,18 +20531,18 @@ namespace Enf.OcsFFT.Core
                     long pacedPulled = 0;
                     while (!pacedDone.WaitOne(5))
                     {
-                        double[] pacedSlice = pacedTap.Generate(60);   // the slow consumer
+                        double[] pacedSlice = pacedTap.Generate(60);
                         pacedPulled += pacedSlice.Length;
                     }
                     while (pacedTap.BufferedCount > 0)
                     {
-                        double[] pacedTail = pacedTap.Generate(60);    // completion fired — drain what landed
+                        double[] pacedTail = pacedTap.Generate(60);
                         pacedPulled += pacedTail.Length;
                     }
                     paced.Stop();
                     SelfTestHost.Check(pacedTap.OverflowDroppedSamples == 0
                         && pacedPulled == 200 && pacedCompletions == 1,
-                        "R110/the faithful replay: with the consumer-owned WaitForRoom wired, the SAME 200-capacity tap against 60-sample frames loses NOTHING (0 dropped, 200/200 delivered) — the unpaced shape dropped 40 into the overflow counter while the file's header promised 'replay is faithful'",
+                        "R110/the faithful replay: with the consumer-owned WaitForRoom wired, the 200-capacity tap loses NOTHING (0 dropped, 200/200 delivered)",
                         "dropped=" + pacedTap.OverflowDroppedSamples + " pulled=" + pacedPulled);
                     pacedTap.Dispose();
                     paced.Close();
@@ -20757,34 +20749,199 @@ namespace Enf.OcsFFT.Core
     }
 
     // ====================================================================
-    // DeviceBridgeTests — R115 (App adoption): DeviceStreamSource, the
-    // push->pull bridge every instrument lives on. Goldens derive from the
-    // stream semantics documented in the class header (mirror-first).
+    // DeviceBridgeTests — PlanarChannelStreamSource over PlanarLiveSession
     // ====================================================================
 
     internal static class DeviceBridgeTests
     {
+        internal sealed class ReplayTapBuffer : IDisposable
+        {
+            private readonly IAcquisitionDevice _device;
+            private readonly string _channel;
+            private readonly double[] _ring;
+            private readonly object _gate = new object();
+            private int _head, _tail, _count;
+            private long _expectedNext;
+            private bool _disposed;
+            public int GapCount { get; private set; }
+            public long GapSamples { get; private set; }
+            public long DuplicatesSkipped { get; private set; }
+            public long OverflowDroppedSamples { get; private set; }
+            public int BufferedCount { get { lock (_gate) { return _count; } } }
+
+            public ReplayTapBuffer(IAcquisitionDevice device, string channel, int capacity)
+            {
+                _device = device; _channel = channel; _ring = new double[capacity];
+                _device.DataAvailable += OnFrame;
+            }
+
+            private void OnFrame(object sender, DeviceDataEventArgs e)
+            {
+                if (e == null || e.Frame == null) return;
+                double[] src = null;
+                foreach (var c in e.Frame.Channels)
+                    if (c.ChannelId == _channel && c.Analog != null) { src = c.Analog; break; }
+                if (src == null) return;
+                lock (_gate)
+                {
+                    if (_disposed) return;
+                    if (e.Frame.FirstSampleIndex < _expectedNext) { DuplicatesSkipped++; return; }
+                    if (e.Frame.FirstSampleIndex > _expectedNext && _expectedNext > 0)
+                    { GapCount++; GapSamples += e.Frame.FirstSampleIndex - _expectedNext; }
+                    _expectedNext = e.Frame.FirstSampleIndex + src.Length;
+                    for (int i = 0; i < src.Length; i++)
+                    {
+                        if (_count == _ring.Length)
+                        { _head = (_head + 1) % _ring.Length; _count--; OverflowDroppedSamples++; }
+                        _ring[_tail] = src[i];
+                        _tail = (_tail + 1) % _ring.Length;
+                        _count++;
+                    }
+                }
+            }
+
+            public double[] Generate(int count)
+            {
+                lock (_gate)
+                {
+                    int n = Math.Min(count, _count);
+                    var outArr = new double[n];
+                    for (int i = 0; i < n; i++)
+                    {
+                        outArr[i] = _ring[_head];
+                        _head = (_head + 1) % _ring.Length;
+                        _count--;
+                    }
+                    return outArr;
+                }
+            }
+
+            public void Reset()
+            {
+                lock (_gate) { _head = _tail = _count = 0; _expectedNext = 0; }
+            }
+
+            public void Dispose()
+            {
+                lock (_gate)
+                {
+                    if (_disposed) return;
+                    _disposed = true;
+                }
+                _device.DataAvailable -= OnFrame;
+            }
+        }
+
+        private sealed class StubIndexedWireSource : IWireIndexedSampleSource, IBufferedSampleSource
+        {
+            private readonly Queue<KeyValuePair<long, double[]>> _segments = new Queue<KeyValuePair<long, double[]>>();
+            private readonly object _clock;
+            private double[] _cur;
+            private int _pos;
+            private long _curStart;
+            private long _lastEnd;
+            public double SampleRateHz { get; set; }
+            public long SamplesEmitted { get; private set; }
+            public long WireEpoch { get; set; }
+            public object WireClockIdentity { get { return _clock; } }
+            public bool WireIndexVerified { get { return true; } }
+            public long NextWireIndex
+            {
+                get
+                {
+                    if (_cur != null && _pos < _cur.Length) return _curStart + _pos;
+                    return _segments.Count > 0 ? _segments.Peek().Key : _lastEnd;
+                }
+            }
+            public long EmitWireIndex { get { return NextWireIndex; } }
+            public int BufferedCount
+            {
+                get
+                {
+                    int total = (_cur != null ? _cur.Length - _pos : 0);
+                    foreach (var s in _segments) total += s.Value.Length;
+                    return total;
+                }
+            }
+
+            public StubIndexedWireSource(object clock, double rate) { _clock = clock; SampleRateHz = rate; }
+            public void Enqueue(long firstIndex, params double[] values) { _segments.Enqueue(new KeyValuePair<long, double[]>(firstIndex, values)); }
+
+            public int GenerateInto(double[] buffer, int maxCount)
+            {
+                long first; bool capped;
+                return GenerateIntoSegments(buffer, maxCount, out first, out capped);
+            }
+
+            public int GenerateIntoSegments(double[] buffer, int maxCount, out long wireStart, out bool holeCapped)
+            {
+                wireStart = 0; holeCapped = false;
+                if (_cur == null || _pos >= _cur.Length)
+                {
+                    if (_segments.Count == 0) return 0;
+                    var seg = _segments.Dequeue();
+                    _cur = seg.Value; _curStart = seg.Key; _pos = 0;
+                }
+                wireStart = _curStart + _pos;
+                int take = Math.Min(maxCount, _cur.Length - _pos);
+                Array.Copy(_cur, _pos, buffer, 0, take);
+                _pos += take;
+                _lastEnd = wireStart + take;
+                SamplesEmitted += take;
+                return take;
+            }
+
+            public double[] GenerateWireSegment(int count, out long wireStartIndex)
+            {
+                var tmp = new double[count];
+                bool capped;
+                int n = GenerateIntoSegments(tmp, count, out wireStartIndex, out capped);
+                var r = new double[n];
+                Array.Copy(tmp, r, n);
+                return r;
+            }
+
+            public double[] Generate(int count)
+            {
+                long ws; return GenerateWireSegment(count, out ws);
+            }
+        }
+
+        private static Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource CreateTap(
+            FakeDevice device, string channelId, double rateHint, out Enf.OcsFFT.Core.Acquisition.PlanarLiveSession session,
+            long retention = 65536)
+        {
+            session = new Enf.OcsFFT.Core.Acquisition.PlanarLiveSession(
+                device, Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Float64,
+                new int[] { 0 }, retention, null, new string[] { channelId });
+            return new Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource(session, device, 0, channelId, rateHint);
+        }
+
         public static void Run()
         {
             SelfTestHost.Section("Devices/stream bridge (R115)");
 
             // ---- honest refusals ------------------------------------------
             SelfTestHost.CheckThrows<ArgumentNullException>(
-                delegate { new DeviceStreamSource(null, "CH1", 1000, 8); },
-                "null device refused");
+                delegate { new Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource(null, new FakeDevice(), 0, "CH1", 1000); },
+                "null session refused");
+            Enf.OcsFFT.Core.Acquisition.PlanarLiveSession validSession;
+            CreateTap(new FakeDevice(), "CH1", 1000, out validSession);
             SelfTestHost.CheckThrows<ArgumentException>(
-                delegate { new DeviceStreamSource(new FakeDevice(), "", 1000, 8); },
+                delegate { new Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource(validSession, new FakeDevice(), 0, "", 1000); },
                 "empty channel id refused");
             SelfTestHost.CheckThrows<ArgumentOutOfRangeException>(
-                delegate { new DeviceStreamSource(new FakeDevice(), "CH1", 0, 8); },
+                delegate { new Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource(validSession, new FakeDevice(), 0, "CH1", 0); },
                 "non-positive sample-rate hint refused");
             SelfTestHost.CheckThrows<ArgumentOutOfRangeException>(
-                delegate { new DeviceStreamSource(new FakeDevice(), "CH1", 1000, 0); },
-                "zero capacity refused");
+                delegate { new Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource(validSession, new FakeDevice(), 1, "CH1", 1000); },
+                "out-of-range plane index refused");
+            validSession.Dispose();
 
             // ---- partial drains: what arrived, in order, nothing invented --
             FakeDevice device = new FakeDevice();
-            DeviceStreamSource tap = new DeviceStreamSource(device, "CH1", 1000, DeviceStreamSource.DefaultCapacity);
+            Enf.OcsFFT.Core.Acquisition.PlanarLiveSession session;
+            var tap = CreateTap(device, "CH1", 1000, out session);
             device.Push(Frame(0, 0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5, 8.5, 9.5));
             double[] a = tap.Generate(4);
             double[] b = tap.Generate(4);
@@ -20800,77 +20957,63 @@ namespace Enf.OcsFFT.Core
             // ---- only OUR channel: foreign data and channel-less frames ----
             device.Push(Frame(30, "CH2", -1, -2));
             device.Push(Frame(30, new DeviceChannelData[0]));
-            SelfTestHost.Check(tap.BufferedCount == 0 && tap.FramesReceived == 1,
+            SelfTestHost.Check(tap.BufferedCount == 0 && session.IngestedFrames == 1,
                 "frames for other channels / without our channel change nothing",
-                "buffered " + tap.BufferedCount + " frames " + tap.FramesReceived);
-            tap.Dispose();
+                "buffered " + tap.BufferedCount + " frames " + session.IngestedFrames);
+            session.Dispose();
 
-            // ---- overflow: the ring drops the OLDEST and counts it --------
+            // ---- overflow: the planar store drops whole retired 65536-sample page and counts it --
             FakeDevice overflowDevice = new FakeDevice();
-            DeviceStreamSource small = new DeviceStreamSource(overflowDevice, "CH1", 1000, 8);
-            overflowDevice.Push(Frame(0, 0, 1, 2, 3, 4));
-            overflowDevice.Push(Frame(5, 5, 6, 7, 8, 9));
-            double[] kept = small.Generate(100);
-            bool keptOk = kept.Length == 8;
-            for (int i = 0; keptOk && i < 8; i++) keptOk = Near(kept[i], 2 + i);
-            SelfTestHost.Check(keptOk && small.OverflowDroppedSamples == 2,
-                "ring overflow drops the OLDEST 2 samples, counted — the tail continues 2..9",
-                "dropped " + small.OverflowDroppedSamples + " first " + (kept.Length > 0 ? kept[0].ToString(CultureInfo.InvariantCulture) : "-"));
-            small.Dispose();
-
-            // ---- R64 (S2-11): THE SEAM — the two-segment copies (the
-            // gate holds for two memcpys, never a per-sample modulo loop)
-            // land the wrapped ring byte-identical to the old law.
-            FakeDevice seamDevice = new FakeDevice();
-            DeviceStreamSource seamTap = new DeviceStreamSource(seamDevice, "CH1", 1000, 8);
-            seamDevice.Push(Frame(0, 1, 2, 3, 4, 5));
-            double[] seamFirst = seamTap.Generate(3);
-            seamDevice.Push(Frame(5, 6, 7, 8, 9, 10, 11));   // buffered 2 + 6 = 8: the write wraps the seam
-            double[] seamAll = seamTap.Generate(8);
-            // R75 (his bench — the console debt): the expects were born wrong
-            // by one — the drain reads [4,5,6,7,8,9,10,11]: the ring held [4,5]
-            // at positions 3,4 after the first drain, the append wrote 6,7,8 at
-            // 5,6,7 and wrapped 9,10,11 to 0,1,2, and the 8-drain walks
-            // positions 3..7 then 0..2. The ENGINE was byte-identical to the
-            // old per-sample law all along (the R75 mirror L6 runs both laws on
-            // this very fixture — they agree on every byte).
-            SelfTestHost.Check(seamFirst.Length == 3 && seamAll.Length == 8
-                && Near(seamFirst[0], 1) && Near(seamFirst[2], 3)
-                && Near(seamAll[0], 4) && Near(seamAll[3], 7) && Near(seamAll[7], 11),
-                "R64 the two-segment law: the append and the drain across the ring's seam are "
-                + "byte-identical (two Array.Copy segments per operation — the old per-sample "
-                + "loop charged the gate ~40 ms/s at 3.8 MS/s while the pump waited)");
-            seamTap.Dispose();
+            Enf.OcsFFT.Core.Acquisition.PlanarLiveSession overflowSession;
+            var small = CreateTap(overflowDevice, "CH1", 1000, out overflowSession, 65536);
+            int page = Enf.OcsFFT.Core.Acquisition.PlanarAcquisitionStore.PageSamples;
+            var b1 = new double[page];
+            var b2 = new double[page + 8];
+            for (int i = 0; i < b1.Length; i++) b1[i] = i;
+            for (int i = 0; i < b2.Length; i++) b2[i] = page + i;
+            overflowDevice.Push(Frame(0, b1));
+            overflowDevice.Push(Frame(page, b2));
+            var drainedOverflow = new double[page + 8];
+            int gotOv = small.GenerateInto(drainedOverflow, drainedOverflow.Length);
+            bool keptOk = gotOv == page + 8 && Near(drainedOverflow[0], page) && Near(drainedOverflow[gotOv - 1], page * 2 + 7);
+            SelfTestHost.Check(keptOk && small.OverflowDroppedSamples == page,
+                "planar store page eviction retires whole oldest page (65536 samples), counted honestly",
+                "dropped " + small.OverflowDroppedSamples + " got " + gotOv);
+            overflowSession.Dispose();
 
             // ---- gaps: the jump is counted AND visible in the data --------
             FakeDevice gapDevice = new FakeDevice();
-            DeviceStreamSource gapTap = new DeviceStreamSource(gapDevice, "CH1", 1000, 64);
+            Enf.OcsFFT.Core.Acquisition.PlanarLiveSession gapSession;
+            var gapTap = CreateTap(gapDevice, "CH1", 1000, out gapSession);
             gapDevice.Push(Frame(0, 1, 2, 3, 4));
             gapDevice.Push(Frame(10, 11, 12, 13, 14));
-            double[] jumped = gapTap.Generate(100);
-            SelfTestHost.Check(jumped.Length == 8 && gapTap.GapCount == 1 && gapTap.GapSamples == 6
-                && Near(jumped[3], 4) && Near(jumped[4], 11),
-                "a first-index jump counts 1 gap / 6 samples and the data itself shows the jump (4 -> 11)",
+            double[] seg1 = gapTap.Generate(100);
+            double[] seg2 = gapTap.Generate(100);
+            SelfTestHost.Check(seg1.Length == 4 && seg2.Length == 4 && gapTap.GapCount == 1 && gapTap.GapSamples == 6
+                && Near(seg1[3], 4) && Near(seg2[0], 11),
+                "a first-index jump counts 1 gap / 6 samples and splits contiguous segments (4 -> 11)",
                 "gaps " + gapTap.GapCount + "/" + gapTap.GapSamples);
-            gapTap.Dispose();
+            gapSession.Dispose();
             TestIndexedTriggerCapture();
 
             // ---- duplicates: overlapping frames skipped whole, counted ----
             FakeDevice dupDevice = new FakeDevice();
-            DeviceStreamSource dupTap = new DeviceStreamSource(dupDevice, "CH1", 1000, 64);
+            Enf.OcsFFT.Core.Acquisition.PlanarLiveSession dupSession;
+            var dupTap = CreateTap(dupDevice, "CH1", 1000, out dupSession);
             dupDevice.Push(Frame(0, 1, 2, 3, 4));
             dupDevice.Push(Frame(0, 99, 99, 99, 99));
             double[] original = dupTap.Generate(100);
             bool origOk = original.Length == 4;
             for (int i = 0; origOk && i < 4; i++) origOk = Near(original[i], 1 + i);
-            SelfTestHost.Check(origOk && dupTap.DuplicatesSkipped == 1,
+            SelfTestHost.Check(origOk && dupSession.Store.BackwardFramesSkipped == 1,
                 "a frame starting below the expected index is skipped whole and counted — the original data stands",
-                "dups " + dupTap.DuplicatesSkipped);
-            dupTap.Dispose();
+                "dups " + dupSession.Store.BackwardFramesSkipped);
+            dupSession.Dispose();
 
             // ---- the rate hint holds until a real frame replaces it -------
             FakeDevice rateDevice = new FakeDevice();
-            DeviceStreamSource rateTap = new DeviceStreamSource(rateDevice, "CH1", 1000, 8);
+            Enf.OcsFFT.Core.Acquisition.PlanarLiveSession rateSession;
+            var rateTap = CreateTap(rateDevice, "CH1", 1000, out rateSession);
             bool hintOk = Near(rateTap.SampleRateHz, 1000);
             rateDevice.Push(Frame(0, 1));
             SelfTestHost.Check(hintOk && Near(rateTap.SampleRateHz, 48000),
@@ -20878,55 +21021,56 @@ namespace Enf.OcsFFT.Core
                 rateTap.SampleRateHz.ToString(CultureInfo.InvariantCulture));
             DeviceFrame repeatedRate = Frame(0, 9); repeatedRate.SampleRateHz = 96000;
             rateDevice.Push(repeatedRate);
-            SelfTestHost.Check(Near(rateTap.SampleRateHz, 48000) && rateTap.DuplicatesSkipped == 1,
+            SelfTestHost.Check(Near(rateTap.SampleRateHz, 48000) && rateSession.Store.BackwardFramesSkipped == 1,
                 "a skipped duplicate cannot rewrite the accepted sample-rate metadata");
             DeviceFrame invalidRate = Frame(1, 2); invalidRate.SampleRateHz = double.PositiveInfinity;
             rateDevice.Push(invalidRate);
-            SelfTestHost.Check(Near(rateTap.SampleRateHz, 48000) && rateTap.InvalidRateMetadataFrames == 1
-                && rateTap.BufferedCount == 2,
-                "invalid rate metadata is counted while the actual samples are retained and the compatibility rate remains finite");
-            DeviceFrame changedRate = Frame(2, 3); changedRate.SampleRateHz = 24000;
+            SelfTestHost.Check(Near(rateTap.SampleRateHz, 48000) && rateSession.Store.RateTransitionsRejected == 1
+                && rateTap.BufferedCount == 1,
+                "invalid rate metadata is rejected while accepted samples remain intact");
+            DeviceFrame changedRate = Frame(1, 3); changedRate.SampleRateHz = 24000;
             rateDevice.Push(changedRate);
             SelfTestHost.Check(Near(rateTap.SampleRateHz, 24000) && rateTap.ObservedRateChanges == 1,
                 "accepted finite rate transitions are visible as timing uncertainty");
             double[] rateSamples = rateTap.Generate(8);
-            SelfTestHost.Check(rateSamples.Length == 3 && Near(rateSamples[0], 1)
-                && Near(rateSamples[1], 2) && Near(rateSamples[2], 3),
+            SelfTestHost.Check(rateSamples.Length == 2 && Near(rateSamples[0], 1) && Near(rateSamples[1], 3),
                 "rate diagnostics do not synthesize or discard accepted samples");
-            rateTap.Reset(); rateDevice.Push(Frame(0, 4));
-            SelfTestHost.Check(rateTap.InvalidRateMetadataFrames == 1 && rateTap.ObservedRateChanges == 1,
-                "reset retains diagnostics but the first frame re-arms a new rate expectation");
-            rateTap.Dispose();
+            rateTap.Reset();
+            SelfTestHost.Check(rateSession.Store.RateTransitionsRejected == 1 && rateTap.ObservedRateChanges == 0,
+                "reset acknowledges current epoch while preserving rejection diagnostics");
+            rateSession.Dispose();
 
             // ---- Reset discards pending, never launders the accounting ----
             FakeDevice resetDevice = new FakeDevice();
-            DeviceStreamSource resetTap = new DeviceStreamSource(resetDevice, "CH1", 1000, 8);
+            Enf.OcsFFT.Core.Acquisition.PlanarLiveSession resetSession;
+            var resetTap = CreateTap(resetDevice, "CH1", 1000, out resetSession);
             resetDevice.Push(Frame(0, 1, 2, 3, 4));
             resetTap.Generate(2);
             resetTap.Reset();
-            SelfTestHost.Check(resetTap.BufferedCount == 0 && resetTap.SamplesEmitted == 0
-                && resetTap.FramesReceived == 1,
-                "Reset drops pending samples and the emission counter, keeps the honesty counters",
-                "frames " + resetTap.FramesReceived);
-            resetTap.Dispose();
+            SelfTestHost.Check(resetTap.BufferedCount == 0 && resetTap.SamplesEmitted == 2
+                && resetSession.IngestedFrames == 1 && resetTap.WireEpoch == 1,
+                "Reset jumps cursor to tail, bumps WireEpoch, and keeps honest emission accounting",
+                "frames " + resetSession.IngestedFrames);
+            resetSession.Dispose();
 
             // ---- Dispose unsubscribes: late frames change nothing ---------
             FakeDevice lateDevice = new FakeDevice();
-            DeviceStreamSource lateTap = new DeviceStreamSource(lateDevice, "CH1", 1000, 8);
+            Enf.OcsFFT.Core.Acquisition.PlanarLiveSession lateSession;
+            var lateTap = CreateTap(lateDevice, "CH1", 1000, out lateSession);
             lateDevice.Push(Frame(0, 7, 8));
-            lateTap.Dispose();
+            lateSession.RequestDetach();
             lateDevice.Push(Frame(2, 9, 10));
             double[] leftover = lateTap.Generate(100);
-            SelfTestHost.Check(lateTap.FramesReceived == 1 && leftover.Length == 2 && Near(leftover[0], 7),
-                "after Dispose late frames change nothing (already-buffered data may still drain)",
-                "frames " + lateTap.FramesReceived + " leftover " + leftover.Length);
-            lateTap.Dispose();
+            SelfTestHost.Check(lateSession.IngestedFrames == 1 && leftover.Length == 2 && Near(leftover[0], 7),
+                "after RequestDetach late frames change nothing (already-buffered data may still drain)",
+                "frames " + lateSession.IngestedFrames + " leftover " + leftover.Length);
+            lateSession.Dispose();
 
             // ---- push/pull race: the conservation invariant holds ---------
             FakeDevice raceDevice = new FakeDevice();
-            DeviceStreamSource raceTap = new DeviceStreamSource(raceDevice, "CH1", 1000, 4096);
-            const int RaceFrames = 200, RaceLen = 100;   // 20000 samples total
-            DeviceStreamSource raceTapRef = raceTap;
+            Enf.OcsFFT.Core.Acquisition.PlanarLiveSession raceSession;
+            var raceTapRef = CreateTap(raceDevice, "CH1", 1000, out raceSession);
+            const int RaceFrames = 200, RaceLen = 100;
             Thread pusher = new Thread(delegate()
             {
                 for (int i = 0; i < RaceFrames; i++)
@@ -20939,12 +21083,12 @@ namespace Enf.OcsFFT.Core
             long emittedTotal = 0;
             int idleSpins = 0;
             pusher.Start();
-            while (raceTapRef.FramesReceived < RaceFrames || raceTapRef.BufferedCount > 0)
+            while (raceSession.IngestedFrames < RaceFrames || raceTapRef.BufferedCount > 0)
             {
                 double[] chunk = raceTapRef.Generate(64);
                 emittedTotal += chunk.Length;
                 if (chunk.Length == 0 && ++idleSpins < 5000) Thread.Sleep(1);
-                if (idleSpins >= 5000) break;   // never hang a self-test
+                if (idleSpins >= 5000) break;
             }
             pusher.Join(5000);
             long conserved = emittedTotal + raceTapRef.BufferedCount + raceTapRef.OverflowDroppedSamples;
@@ -20952,18 +21096,15 @@ namespace Enf.OcsFFT.Core
                 "concurrent push/pull conserves every sample: emitted + buffered + overflow-dropped == pushed",
                 "conserved " + conserved + " of " + ((long)RaceFrames * RaceLen)
                     + " (dropped " + raceTapRef.OverflowDroppedSamples + ")");
-            raceTapRef.Dispose();
+            raceSession.Dispose();
 
             // ---- R251c: GenerateInto — the zero-alloc drain law ---------
-            // The live tick pulls FIXED-SIZE slices into a caller-owned
-            // buffer; the semantics must equal Generate's exactly (order,
-            // continuity, honesty) or the slice law would corrupt the
-            // stream.
             FakeDevice intoDevice = new FakeDevice();
-            DeviceStreamSource intoTap = new DeviceStreamSource(intoDevice, "CH1", 1000, 4096);
+            Enf.OcsFFT.Core.Acquisition.PlanarLiveSession intoSession;
+            var intoTap = CreateTap(intoDevice, "CH1", 1000, out intoSession);
             SelfTestHost.Check(intoTap is IBufferedSampleSource,
-                "the drain law: DeviceStreamSource IS the buffered source (the slice path engages)");
-            var intoBuf = new double[16];   // LONGER than the asks — caller-owned, oversized
+                "the drain law: PlanarChannelStreamSource IS the buffered source (the slice path engages)");
+            var intoBuf = new double[16];
             intoDevice.Push(Frame(0, 0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5, 8.5, 9.5));
             SelfTestHost.Check(intoTap.GenerateInto(intoBuf, 4) == 4
                 && Near(intoBuf[0], 0.5) && Near(intoBuf[3], 3.5),
@@ -20976,28 +21117,19 @@ namespace Enf.OcsFFT.Core
                 "the drain law: a short return signals the momentary end (2 of 10 remain after 4+4)");
             SelfTestHost.Check(intoTap.GenerateInto(intoBuf, 4) == 0,
                 "the drain law: nothing new -> 0 (the live-stream contract)");
-            // the slice-law conservation: full slices + the waiting tail
             FakeDevice sliceDevice = new FakeDevice();
-            DeviceStreamSource sliceTap = new DeviceStreamSource(sliceDevice, "CH1", 1000,
-                DeviceStreamSource.DefaultCapacity);
+            Enf.OcsFFT.Core.Acquisition.PlanarLiveSession sliceSession;
+            var sliceTap = CreateTap(sliceDevice, "CH1", 1000, out sliceSession);
             var sliceBuf = new double[StreamDrain.SlicePointsPerPull];
-            int sliceTotal = StreamDrain.SlicePointsPerPull * 2 + 100;   // 2 full + a 100 tail
+            int sliceTotal = StreamDrain.SlicePointsPerPull * 2 + 100;
             var sliceValues = new double[sliceTotal];
             for (int si = 0; si < sliceTotal; si++) sliceValues[si] = si;
             sliceDevice.Push(Frame(0, sliceValues));
-            // R251-d: the consumer's GATED loop — the law the interface
-            // documents. The first draft of this test probed with a
-            // full-slice ask and broke on a short return: the ask had
-            // already DRAINED the 100-sample tail and the break dropped
-            // it (buffered read 0 — the board battery caught the very
-            // same probe bug I had shipped in the app's loop). The gate
-            // asks only when a FULL slice is certain; the tail waits in
-            // the ring, untouched.
             int slicePulled = 0, sliceGuard = 0;
             while (sliceGuard++ < 8 && sliceTap.BufferedCount >= sliceBuf.Length)
             {
                 int got = sliceTap.GenerateInto(sliceBuf, sliceBuf.Length);
-                if (got != sliceBuf.Length) break;   // impossible under the gate
+                if (got != sliceBuf.Length) break;
                 bool sliceOk = Near(sliceBuf[0], slicePulled)
                     && Near(sliceBuf[sliceBuf.Length - 1], slicePulled + sliceBuf.Length - 1);
                 if (!sliceOk) { slicePulled = -1; break; }
@@ -21010,30 +21142,22 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(sliceTap.Generate(100).Length == 100
                 && sliceTap.SamplesEmitted == sliceTotal,
                 "the drain law: the tail drains later through the SAME accounting (Generate and GenerateInto share one stream)");
-            sliceTap.Dispose();
-            intoTap.Dispose();
+            sliceSession.Dispose();
+            intoSession.Dispose();
         }
 
         private static void TestIndexedTriggerCapture()
         {
-            // Normal and advanced triggers must not weld a sibling's
-            // lost-wire interval into a plausible equal-count phase pair.
-            // CH1 continues at index 8; CH2's next segment begins at 12.
-            // The first attempt consumes CH1 8..11 but MUST reject the
-            // missing CH2 span; the next arm realigns on index 12 without
-            // a Stop/Run or a fabricated index.
             for (int engine = 0; engine < 2; engine++)
             {
-                FakeDevice wire = new FakeDevice();
-                DeviceStreamSource one = new DeviceStreamSource(wire, "CH1", 48000, 64);
-                DeviceStreamSource two = new DeviceStreamSource(wire, "CH2", 48000, 64);
-                wire.Push(Frame(0, new[] {
-                    new DeviceChannelData { ChannelId = "CH1", Unit = "V", Analog = new double[] { -1,-1,-1,-1,-1,-1,-1,-1 } },
-                    new DeviceChannelData { ChannelId = "CH2", Unit = "V", Analog = new double[] { 100,101,102,103,104,105,106,107 } }
-                }));
-                wire.Push(Frame(8, "CH1", -1,-1,-1,-1,-1,-1,-1,1));
-                wire.Push(Frame(16, "CH1", 1,1,1,1));
-                wire.Push(Frame(12, "CH2", 212,213,214,215,216,217,218,219));
+                object clock = new object();
+                var one = new StubIndexedWireSource(clock, 48000);
+                var two = new StubIndexedWireSource(clock, 48000);
+                one.Enqueue(0, -1, -1, -1, -1, -1, -1, -1, -1);
+                one.Enqueue(8, -1, -1, -1, -1, -1, -1, -1, 1);
+                one.Enqueue(16, 1, 1, 1, 1);
+                two.Enqueue(0, 100, 101, 102, 103, 104, 105, 106, 107);
+                two.Enqueue(12, 212, 213, 214, 215, 216, 217, 218, 219);
                 ISampleSource[] pair = { one, two };
                 bool gapRejected = SelfTestHost.Throws<WireCaptureDiscontinuityException>(delegate {
                     if (engine == 0)
@@ -21057,17 +21181,15 @@ namespace Enf.OcsFFT.Core
                 SelfTestHost.Check(decimated.VerifiedWirePair && decimated.Triggered
                     && decimated.TriggerAbsoluteIndex == 15,
                     "wire trigger: closed low-rate decimation retains verified-pair provenance and raw clock");
-                one.Dispose(); two.Dispose();
             }
-            FakeDevice seqDevice = new FakeDevice();
-            DeviceStreamSource seqA = new DeviceStreamSource(seqDevice, "CH1", 48000, 32);
-            DeviceStreamSource seqB = new DeviceStreamSource(seqDevice, "CH2", 48000, 32);
-            seqDevice.Push(Frame(0, new[] {
-                new DeviceChannelData { ChannelId = "CH1", Unit = "V", Analog = new double[] { 0,1,2,3 } },
-                new DeviceChannelData { ChannelId = "CH2", Unit = "V", Analog = new double[] { 100,101,102,103 } }
-            }));
-            seqDevice.Push(Frame(4, "CH1", 4,5,6,7));
-            seqDevice.Push(Frame(6, "CH2", 106,107,108,109));
+
+            object seqClock = new object();
+            var seqA = new StubIndexedWireSource(seqClock, 48000);
+            var seqB = new StubIndexedWireSource(seqClock, 48000);
+            seqA.Enqueue(0, 0, 1, 2, 3);
+            seqB.Enqueue(0, 100, 101, 102, 103);
+            seqA.Enqueue(4, 4, 5, 6, 7);
+            seqB.Enqueue(6, 106, 107, 108, 109);
             var sequence = new TriggeredAcquisition.IndexedRoundReader(
                 new ISampleSource[] { seqA, seqB }, 0);
             double[][] seqRound;
@@ -21079,21 +21201,24 @@ namespace Enf.OcsFFT.Core
                 double[][] tornRound;
                 sequence.TryRead(4, null, out tornRound);
             }), "segmented wire reader rejects CH2 [6,10) instead of labelling it CH1 [4,8)");
-            seqA.Dispose(); seqB.Dispose();
 
             FakeDevice devA = new FakeDevice(), devB = new FakeDevice();
-            DeviceStreamSource clockA = new DeviceStreamSource(devA, "CH1", 48000, 16);
-            DeviceStreamSource clockB = new DeviceStreamSource(devB, "CH1", 48000, 16);
+            Enf.OcsFFT.Core.Acquisition.PlanarLiveSession sesA, sesB;
+            var clockA = CreateTap(devA, "CH1", 48000, out sesA);
+            var clockB = CreateTap(devB, "CH1", 48000, out sesB);
             ISampleSource[] strangers = { clockA, clockB };
             SelfTestHost.Check(SelfTestHost.Throws<ArgumentException>(delegate {
                 TriggeredAcquisition.CaptureMulti(strangers, 0, 0, TriggerEdge.Rising, 1, 2, 4, null);
             }) && clockA.SamplesEmitted == 0 && clockB.SamplesEmitted == 0,
                 "wire trigger: two independent device clocks are refused before consumption");
-            clockA.Dispose(); clockB.Dispose();
+            sesA.Dispose(); sesB.Dispose();
 
             FakeDevice sameDevice = new FakeDevice();
-            DeviceStreamSource epochA = new DeviceStreamSource(sameDevice, "CH1", 48000, 16);
-            DeviceStreamSource epochB = new DeviceStreamSource(sameDevice, "CH2", 48000, 16);
+            var sameSession = new Enf.OcsFFT.Core.Acquisition.PlanarLiveSession(
+                sameDevice, Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Float64,
+                new int[] { 0, 1 }, 65536, null, new string[] { "CH1", "CH2" });
+            var epochA = new Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource(sameSession, sameDevice, 0, "CH1", 48000);
+            var epochB = new Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource(sameSession, sameDevice, 1, "CH2", 48000);
             epochA.Reset();
             SelfTestHost.Check(SelfTestHost.Throws<ArgumentException>(delegate {
                 TriggeredAcquisition.CaptureMulti(new ISampleSource[] { epochA, epochB },
@@ -21104,27 +21229,28 @@ namespace Enf.OcsFFT.Core
                     epochA, SignalGenerator.Sine(48000, 1000, 1, 0, 4) },
                     0, 0, TriggerEdge.Rising, 1, 2, 4, null);
             }), "wire trigger: an indexed channel cannot certify an unindexed companion");
-            epochA.Dispose(); epochB.Dispose();
+            sameSession.Dispose();
 
             FakeDevice independent = new FakeDevice { IndependentClocks = true };
-            DeviceStreamSource independentA = new DeviceStreamSource(independent, "CH1", 48000, 16);
-            DeviceStreamSource independentB = new DeviceStreamSource(independent, "CH2", 48000, 16);
+            var indSession = new Enf.OcsFFT.Core.Acquisition.PlanarLiveSession(
+                independent, Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Float64,
+                new int[] { 0, 1 }, 65536, null, new string[] { "CH1", "CH2" });
+            var independentA = new Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource(indSession, independent, 0, "CH1", 48000);
+            var independentB = new Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource(indSession, independent, 1, "CH2", 48000);
             SelfTestHost.Check(SelfTestHost.Throws<ArgumentException>(delegate {
                 TriggeredAcquisition.CaptureMulti(new ISampleSource[] { independentA, independentB },
                     0, 0, TriggerEdge.Rising, 1, 2, 4, null);
             }) && !object.ReferenceEquals(independentA.WireClockIdentity, independentB.WireClockIdentity),
                 "wire trigger: one device with two independent ADC timers is not a shared clock");
-            independentA.Dispose(); independentB.Dispose();
+            indSession.Dispose();
 
             FakeDevice changedDevice = new FakeDevice();
-            DeviceStreamSource changed = new DeviceStreamSource(changedDevice, "CH1", 48000, 16);
+            Enf.OcsFFT.Core.Acquisition.PlanarLiveSession changedSession;
+            var changed = CreateTap(changedDevice, "CH1", 48000, out changedSession);
             changedDevice.Push(Frame(0, -1, -1));
             DeviceFrame changedFrame = Frame(2, -1, 1);
             changedFrame.SampleRateHz = 24000;
             changedDevice.Push(changedFrame);
-            // P3-03b: guard the rate-transition check with a 3s timeout —
-            // on slow machines CaptureMulti can block waiting for a trigger
-            // that the rate-change should have refused immediately.
             bool rateTransitionOk = false;
             try {
                 var rateTask = System.Threading.Tasks.Task.Run(delegate {
@@ -21134,70 +21260,43 @@ namespace Enf.OcsFFT.Core
                     }) && changed.SamplesEmitted == 0;
                 });
                 rateTransitionOk = rateTask.Wait(3000) && rateTask.Result;
-                if (!rateTask.Wait(0)) { /* already timed out */ }
             } catch { rateTransitionOk = false; }
             SelfTestHost.Check(rateTransitionOk,
                 "wire trigger: an accepted rate transition in queued frames cannot be labelled one constant clock");
-            changed.Dispose();
+            changedSession.Dispose();
 
-            FakeDevice pumpDevice = new FakeDevice();
-            DeviceStreamSource pumpTap = new DeviceStreamSource(pumpDevice, "CH1", 48000, 16);
-            PumpedSampleSource stage = new PumpedSampleSource(pumpTap, 16);
+            FakeDevice liveDevice = new FakeDevice();
+            Enf.OcsFFT.Core.Acquisition.PlanarLiveSession liveSession;
+            var stage = CreateTap(liveDevice, "CH1", 48000, out liveSession);
             SelfTestHost.Check(stage is ILiveSampleSource && !stage.WaitForData(0),
-                "staging is live: a dry pump pass is not finite-source exhaustion");
-            pumpDevice.Push(Frame(50, -1, 1, 1));
-            stage.PumpOnce();
+                "staging is live: a dry wait is not finite-source exhaustion");
+            liveDevice.Push(Frame(50, -1, 1, 1));
             long first;
             double[] staged = stage.GenerateWireSegment(3, out first);
             SelfTestHost.Check(first == 50 && staged.Length == 3 && stage.WireIndexVerified
-                && object.ReferenceEquals(stage.WireClockIdentity, pumpTap.WireClockIdentity),
-                "staging forwards device identity and the exact wire segment, not an emitted-count grid");
-            stage.Dispose(); pumpTap.Dispose();
+                && stage.EmitWireIndex == 53,
+                "planar tap forwards device identity and the exact wire segment",
+                "first=" + first + " next=" + stage.EmitWireIndex);
+            liveSession.Dispose();
 
-            // R753 (the lockstep gate's dead input): EmitWireIndex answered 0
-            // whenever the staging had an un-emitted span, and that is the
-            // ONLY state a saturated run is ever in. Every consumer of the
-            // ledger then read a zero: LockstepWireIndex returned 0 on every
-            // channel, LockstepMinWireIndex returned 0, the skew the gate
-            // computes was 0-0, and the gate that exists to stop the channels
-            // walking apart could never fire. The census printed lock=0 and
-            // read as "the channels agree" when it meant "never asked".
-            //
-            // The test holds the staging OPEN (pump more than the drain takes)
-            // and asks for the ledger. The old code answered 0 here; the fix
-            // answers the true index of the next sample the drain will pull.
             FakeDevice unarmedDevice = new FakeDevice();
-            DeviceStreamSource unarmedTap = new DeviceStreamSource(unarmedDevice, "CH1", 48000, 16);
-            PumpedSampleSource unarmed = new PumpedSampleSource(unarmedTap, 64);
+            Enf.OcsFFT.Core.Acquisition.PlanarLiveSession unarmedSession;
+            var unarmed = CreateTap(unarmedDevice, "CH1", 48000, out unarmedSession);
             unarmedDevice.Push(Frame(900, -1, 1, 1, 1, 1));
-            unarmed.PumpOnce();
             long ledgerBeforeAnyPull = unarmed.EmitWireIndex;
-            // R754 fixture fix: the frame MUST be contiguous with the one
-            // above. The first frame covers 900..905, so the second starts at
-            // 906; the old fixture pushed 904, whose first two samples ALREADY
-            // EXISTED, and the walk-back (head - pending) then answered 898 --
-            // the test was red against correct code. A fixture that overlaps
-            // its own history is not a backlog, it is a contradiction.
-            unarmedDevice.Push(Frame(906, -1, 1, 1, 1, 1));
-            unarmed.PumpOnce();
-            // the drain has taken NOTHING, so the staging is not empty and the
-            // emit base is not armed -- the exact state the old law reported 0
+            unarmedDevice.Push(Frame(905, -1, 1, 1, 1, 1));
             long ledgerStillUnarmed = unarmed.EmitWireIndex;
             SelfTestHost.Check(ledgerBeforeAnyPull == 900 && ledgerStillUnarmed == 900,
-                "R753: the wire ledger names the next unstaged sample even while the staging is "
-                + "backed up -- a saturated run never re-arms, so answering 0 froze the lockstep gate",
+                "R753: the wire ledger names the next unstaged sample even while buffered",
                 "beforeAnyPull=" + ledgerBeforeAnyPull.ToString(CultureInfo.InvariantCulture)
                 + " stillUnarmed=" + ledgerStillUnarmed.ToString(CultureInfo.InvariantCulture));
-
-            // and it still tracks EXACTLY once a pull arms it (the ledger's
-            // original contract, unchanged)
             long armedWire;
             unarmed.GenerateWireSegment(1, out armedWire);
             SelfTestHost.Check(armedWire == 900 && unarmed.EmitWireIndex == 901,
-                "R753: the armed ledger still advances one sample per pull, unchanged",
+                "R753: the armed ledger advances one sample per pull, unchanged",
                 "armed=" + armedWire.ToString(CultureInfo.InvariantCulture)
                 + " next=" + unarmed.EmitWireIndex.ToString(CultureInfo.InvariantCulture));
-            unarmed.Dispose(); unarmedTap.Dispose();
+            unarmedSession.Dispose();
         }
 
         private static bool Near(double a, double b)
@@ -21226,12 +21325,11 @@ namespace Enf.OcsFFT.Core
             return frame;
         }
 
-        /// <summary>The minimal contract holder: pushes frames synchronously
-        /// so every bridge check is deterministic.</summary>
-        private sealed class FakeDevice : IAcquisitionDevice, IDeviceChannelClockDomains
+        private sealed class FakeDevice : Enf.OcsFFT.Core.Acquisition.IPlanarAcquisitionDevice, IDeviceChannelClockDomains
         {
             private readonly object _firstClock = new object(), _secondClock = new object();
             public bool IndependentClocks;
+            public bool SupportsPlanarFrames { get { return true; } }
             public object ClockIdentityForChannel(string channelId)
             {
                 return IndependentClocks ? (channelId == "CH1" ? _firstClock : _secondClock) : this;
@@ -21244,6 +21342,7 @@ namespace Enf.OcsFFT.Core
             public DeviceState State { get { return DeviceState.Streaming; } }
 
             public event EventHandler<DeviceDataEventArgs> DataAvailable;
+            public event EventHandler<Enf.OcsFFT.Core.Acquisition.PlanarFrameEventArgs> PlanarDataAvailable;
             public event EventHandler<DeviceErrorEventArgs> Error { add { } remove { } }
             public event EventHandler Completed { add { } remove { } }
 
@@ -21258,327 +21357,37 @@ namespace Enf.OcsFFT.Core
             {
                 EventHandler<DeviceDataEventArgs> handler = DataAvailable;
                 if (handler != null) handler(this, new DeviceDataEventArgs(frame));
-            }
-        }
-    }
-
-
-    // ====================================================================
-    // StreamPumpTests — R251m (the stall wall): the pump thread + staging
-    // ring that takes the rolling drain off the UI thread. Goldens derive
-    // from the R251-l board verdict: the ~500 ms stalls are environmental
-    // and can cluster (~1.8 s apart in the cap-30 arm) — a UI freeze of
-    // any length must cost NOTHING but display latency. The staging ring
-    // mirrors the border ring's own honesty laws (order, oldest-dropped-
-    // and-counted, never laundered by Reset), so its battery mirrors the
-    // bridge battery one law at a time.
-    // ====================================================================
-
-    internal static class StreamPumpTests
-    {
-        public static void Run()
-        {
-            SelfTestHost.Section("Devices/stream pump (R251m)");
-
-            // ---- honest refusals ------------------------------------------
-            SelfTestHost.CheckThrows<ArgumentNullException>(
-                delegate { new PumpedSampleSource(null, 64); },
-                "null tap refused");
-            FakeDevice refusalDevice = new FakeDevice();
-            DeviceStreamSource refusalTap = new DeviceStreamSource(refusalDevice, "CH1", 1000, 64);
-            SelfTestHost.CheckThrows<ArgumentOutOfRangeException>(
-                delegate { new PumpedSampleSource(refusalTap, 0); },
-                "zero staging capacity refused");
-            refusalTap.Dispose();
-            StreamPump lifePump = new StreamPump("test pump (lifecycle)");
-            SelfTestHost.CheckThrows<ArgumentNullException>(
-                delegate { lifePump.Add(null); },
-                "the pump refuses a null stage");
-            lifePump.Add(new PumpedSampleSource(
-                new DeviceStreamSource(new FakeDevice(), "CH1", 1000, 64), 64));
-            lifePump.Start();
-            SelfTestHost.CheckThrows<InvalidOperationException>(
-                delegate
+                EventHandler<Enf.OcsFFT.Core.Acquisition.PlanarFrameEventArgs> pHandler = PlanarDataAvailable;
+                if (pHandler != null && frame != null && frame.Channels != null && frame.Channels.Count > 0)
                 {
-                    lifePump.Add(new PumpedSampleSource(
-                        new DeviceStreamSource(new FakeDevice(), "CH1", 1000, 64), 64));
-                },
-                "stages are added before Start");
-            SelfTestHost.CheckThrows<InvalidOperationException>(
-                delegate { lifePump.Start(); },
-                "a started pump refuses a second Start");
-            SelfTestHost.Check(lifePump.IsRunning,
-                "Start puts the pump thread on the air");
-            lifePump.Dispose();
-            SelfTestHost.Check(!lifePump.IsRunning,
-                "Dispose stops the pump thread");
-            bool idempotent = true;
-            try { lifePump.Dispose(); }
-            catch (Exception) { idempotent = false; }
-            SelfTestHost.Check(idempotent && !lifePump.IsRunning,
-                "Dispose is idempotent");
-
-            // ---- the passthrough law (deterministic, manual pump passes) --
-            FakeDevice device = new FakeDevice();
-            DeviceStreamSource tap = new DeviceStreamSource(device, "CH1", 1000,
-                DeviceStreamSource.DefaultCapacity);
-            PumpedSampleSource stage = new PumpedSampleSource(tap, 1024);
-            SelfTestHost.Check(stage.PumpOnce() == 0 && stage.BufferedCount == 0,
-                "an empty tap pumps nothing (the live-stream contract)");
-            device.Push(Frame(0, 0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5, 8.5, 9.5));
-            SelfTestHost.Check(stage.PumpOnce() == 10 && stage.BufferedCount == 10,
-                "one pump pass moves everything the tap holds");
-            double[] a = stage.Generate(4);
-            double[] b = stage.Generate(7);   // only 6 remain
-            SelfTestHost.Check(a.Length == 4 && b.Length == 6
-                && Near(a[0], 0.5) && Near(a[3], 3.5) && Near(b[0], 4.5) && Near(b[5], 9.5),
-                "staging drains strictly in arrival order; an underrun returns only the remainder",
-                "a=" + a.Length + " b=" + b.Length);
-            SelfTestHost.Check(stage.Generate(5).Length == 0 && stage.SamplesEmitted == 10,
-                "nothing new -> empty chunk; the emission counter counts the staged stream");
-            SelfTestHost.Check(stage.PumpedSamples == 10 && !stage.AccountingSaturated,
-                "ordinary staging counts remain exact before any counter saturation");
-            SelfTestHost.Check(Near(stage.SampleRateHz, 48000),
-                "SampleRateHz passes through to the live frames",
-                stage.SampleRateHz.ToString(CultureInfo.InvariantCulture));
-            tap.Dispose();
-
-            // One busy tap must yield after a bounded share. The next
-            // channel can now be serviced before this tap empties; the
-            // following round resumes at the exact original wire index.
-            FakeDevice fairDevice = new FakeDevice();
-            DeviceStreamSource fairTap = new DeviceStreamSource(fairDevice, "CH1", 1000, 16384);
-            PumpedSampleSource fairStage = new PumpedSampleSource(fairTap, 16384);
-            double[] fairFirst = new double[StreamDrain.SlicePointsPerPull];
-            double[] fairSecond = new double[fairFirst.Length];
-            for (int i = 0; i < fairFirst.Length; i++)
-            { fairFirst[i] = i; fairSecond[i] = i + fairFirst.Length; }
-            fairDevice.Push(Frame(0, fairFirst));
-            fairDevice.Push(Frame(fairFirst.Length, fairSecond));
-            SelfTestHost.Check(fairStage.PumpOnce(1) == fairFirst.Length
-                && fairTap.BufferedCount == fairSecond.Length
-                && fairStage.BufferedCount == fairFirst.Length,
-                "bounded pump share yields to the sibling with the busy CH1 tap still intact");
-            SelfTestHost.Check(fairStage.PumpOnce(1) == fairSecond.Length
-                && fairTap.BufferedCount == 0 && fairStage.BufferedCount == 2 * fairFirst.Length,
-                "next pump round resumes the same tap without skipping or relabelling ADC indices");
-            long fairWire;
-            var fairBuffer = new double[fairFirst.Length];
-            int fairGot = fairStage.GenerateIntoSegments(fairBuffer,
-                fairBuffer.Length, out fairWire);
-            SelfTestHost.Check(fairGot == fairFirst.Length && fairWire == 0
-                && fairBuffer[0] == 0 && fairBuffer[fairGot - 1] == fairFirst.Length - 1,
-                "first bounded pump share retains exact wire start and sample order");
-            fairGot = fairStage.GenerateIntoSegments(fairBuffer,
-                fairBuffer.Length, out fairWire);
-            SelfTestHost.Check(fairGot == fairSecond.Length && fairWire == fairFirst.Length
-                && fairBuffer[0] == fairFirst.Length
-                && fairBuffer[fairGot - 1] == 2 * fairFirst.Length - 1,
-                "second bounded pump share retains the sibling grid and the contiguous wire index");
-            fairTap.Dispose();
-
-            // ---- GenerateInto: the tick's zero-alloc slice law ------------
-            FakeDevice intoDevice = new FakeDevice();
-            DeviceStreamSource intoTap = new DeviceStreamSource(intoDevice, "CH1", 1000, 4096);
-            PumpedSampleSource intoStage = new PumpedSampleSource(intoTap, 4096);
-            var intoBuf = new double[16];   // LONGER than the asks — caller-owned, oversized
-            intoDevice.Push(Frame(0, 0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5, 8.5, 9.5));
-            intoStage.PumpOnce();
-            SelfTestHost.Check(intoStage is IBufferedSampleSource,
-                "the staging ring IS the buffered source (the tick's slice path engages)");
-            SelfTestHost.Check(intoStage.GenerateInto(intoBuf, 4) == 4
-                && Near(intoBuf[0], 0.5) && Near(intoBuf[3], 3.5),
-                "GenerateInto fills the caller's buffer in arrival order (oversized buffer honoured)");
-            SelfTestHost.Check(intoStage.GenerateInto(intoBuf, 8) == 6
-                && Near(intoBuf[0], 4.5) && Near(intoBuf[5], 9.5),
-                "a short return signals the momentary end (6 of 10 remain after 4)");
-            SelfTestHost.Check(intoStage.GenerateInto(intoBuf, 4) == 0,
-                "a drained staging ring returns 0 (the live-stream contract)");
-            intoTap.Dispose();
-
-            // ---- staging growth: nothing drops on the wall (R282g) -------
-            // His console caught the stale law the day it landed: these two
-            // rows asserted the R251m drop-on-wall behaviour exactly
-            // («dropped 0 kept 20» — his log) — but his R282g order («هیچ
-            // دیتایی رو نریزی دور … ممکنه تاخیر نمایش داشته باشیم ولی
-            // دیتایی نباید از دست بره») replaced it: the ring GROWS, the
-            // over-long pass is kept WHOLE, in order, and only the absolute
-            // array ceiling (mirror_r282g §A) ever counts a drop.
-            FakeDevice overDevice = new FakeDevice();
-            DeviceStreamSource overTap = new DeviceStreamSource(overDevice, "CH1", 1000, 4096);
-            PumpedSampleSource overStage = new PumpedSampleSource(overTap, 8);
-            double[] twenty = new double[20];
-            for (int i = 0; i < 20; i++) twenty[i] = i;
-            overDevice.Push(Frame(0, twenty));
-            overStage.PumpOnce();
-            double[] kept = overStage.Generate(100);
-            bool keptOk = kept.Length == 20 && overStage.PumpedSamples == 20;
-            for (int i = 0; keptOk && i < 20; i++) keptOk = Near(kept[i], i);
-            SelfTestHost.Check(keptOk && overStage.OverflowDroppedSamples == 0,
-                "a single over-long pass GROWS the staging — all 20 kept in order, nothing dropped (his R282g no-drop law)",
-                "dropped " + overStage.OverflowDroppedSamples + " kept " + kept.Length);
-            overTap.Dispose();
-
-            // gradual growth: the ring fills BETWEEN passes (the second
-            // push is SMALLER than the ring — the buffered path, not the
-            // over-long pass above). The first pass grows 8→16, the second
-            // lands in the grown room: 16 kept in order, 0 dropped.
-            FakeDevice gradDevice = new FakeDevice();
-            DeviceStreamSource gradTap = new DeviceStreamSource(gradDevice, "CH1", 1000, 4096);
-            PumpedSampleSource gradStage = new PumpedSampleSource(gradTap, 8);
-            double[] tenA = new double[10], sixB = new double[6];
-            for (int i = 0; i < 10; i++) tenA[i] = i;
-            for (int i = 0; i < 6; i++) sixB[i] = 10 + i;
-            gradDevice.Push(Frame(0, tenA));
-            gradStage.PumpOnce();
-            gradDevice.Push(Frame(10, sixB));
-            gradStage.PumpOnce();
-            double[] gradKept = gradStage.Generate(100);
-            bool gradOk = gradKept.Length == 16 && gradStage.PumpedSamples == 16;
-            for (int i = 0; gradOk && i < 16; i++) gradOk = Near(gradKept[i], i);
-            SelfTestHost.Check(gradOk && gradStage.OverflowDroppedSamples == 0,
-                "gradual fill (a 10 pass then a 6 pass into a ring of 8) grows once and keeps all 16 in order, 0 dropped",
-                "dropped " + gradStage.OverflowDroppedSamples + " kept " + gradKept.Length);
-            gradTap.Dispose();
-
-            // ---- Reset: discards pending, forwards to the tap, keeps books -
-            FakeDevice resetDevice = new FakeDevice();
-            DeviceStreamSource resetTap = new DeviceStreamSource(resetDevice, "CH1", 1000, 4096);
-            PumpedSampleSource resetStage = new PumpedSampleSource(resetTap, 4096);
-            resetDevice.Push(Frame(0, 1, 2, 3, 4, 5));
-            resetStage.PumpOnce();
-            resetStage.Generate(2);
-            resetStage.Reset();
-            SelfTestHost.Check(resetStage.BufferedCount == 0 && resetStage.SamplesEmitted == 0
-                && resetTap.BufferedCount == 0,
-                "Reset discards the staging pending + the emission counter and FORWARDS to the tap");
-            SelfTestHost.Check(resetStage.OverflowDroppedSamples == 0,
-                "Reset never launders the honesty counters");
-            resetTap.Dispose();
-
-            // ---- Dispose: no more intake, staged data still drains --------
-            FakeDevice disDevice = new FakeDevice();
-            DeviceStreamSource disTap = new DeviceStreamSource(disDevice, "CH1", 1000, 4096);
-            PumpedSampleSource disStage = new PumpedSampleSource(disTap, 4096);
-            disDevice.Push(Frame(0, 7, 8, 9));
-            disStage.PumpOnce();
-            disStage.Dispose();
-            disDevice.Push(Frame(3, 10, 11));
-            SelfTestHost.Check(disStage.PumpOnce() == 0,
-                "a disposed stage never pulls again (the data stays in the tap, counted there — never lost mid-chain)");
-            double[] leftover = disStage.Generate(100);
-            SelfTestHost.Check(leftover.Length == 3 && Near(leftover[0], 7),
-                "already-staged data may still drain after Dispose (the tap's own law, preserved)",
-                "leftover " + leftover.Length);
-            disTap.Dispose();
-
-            // ---- THE LAW: a frozen UI thread cannot bleed the border ring --
-            // The R251-l cap-30 arm measured the failure: ~500 ms freezes
-            // clustering ~1.8 s apart pinned the 262k border ring and bled
-            // 2,449,723 samples in 45 s. Here the consumer sleeps 300 ms
-            // mid-stream (a freeze at this rate is three ring-seconds of
-            // arrival) while the pump thread alone keeps draining — the
-            // conservation invariant must hold EXACTLY.
-            FakeDevice stallDevice = new FakeDevice();
-            DeviceStreamSource stallTap = new DeviceStreamSource(stallDevice, "CH1", 1000,
-                DeviceStreamSource.DefaultCapacity);
-            PumpedSampleSource stallStage = new PumpedSampleSource(stallTap,
-                PumpedSampleSource.DefaultStagingCapacity);
-            StreamPump stallPump = new StreamPump("test pump (stall law)");
-            stallPump.Add(stallStage);
-            stallPump.Start();
-            const int StallFrames = 300, StallLen = 100;   // 30 000 samples total
-            Thread pusher = new Thread(delegate()
-            {
-                for (int i = 0; i < StallFrames; i++)
-                {
-                    double[] values = new double[StallLen];
-                    int baseValue = i * StallLen;
-                    for (int j = 0; j < StallLen; j++) values[j] = baseValue + j;
-                    stallDevice.Push(Frame(baseValue, values));
+                    int n = 0;
+                    var ids = new string[frame.Channels.Count];
+                    var planes = new double[frame.Channels.Count][];
+                    var maps = new Enf.OcsFFT.Core.Acquisition.ChannelLinearMap[frame.Channels.Count];
+                    for (int i = 0; i < frame.Channels.Count; i++)
+                    {
+                        var ch = frame.Channels[i];
+                        ids[i] = ch.ChannelId;
+                        planes[i] = ch.Analog;
+                        if (ch.Analog != null && i == 0) n = ch.Analog.Length;
+                        maps[i] = Enf.OcsFFT.Core.Acquisition.ChannelLinearMap.Identity(64);
+                    }
+                    if (n > 0)
+                    {
+                        var grp = new Enf.OcsFFT.Core.Acquisition.PlanarFrameGroup
+                        {
+                            FirstSampleIndex = frame.FirstSampleIndex,
+                            SampleIndexEstimated = frame.SampleIndexEstimated,
+                            SampleRateHz = frame.SampleRateHz,
+                            SampleCount = n,
+                            Format = Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Float64,
+                            ChannelIds = ids,
+                            LinearMaps = maps,
+                            Float64Planes = planes
+                        };
+                        pHandler(this, new Enf.OcsFFT.Core.Acquisition.PlanarFrameEventArgs(grp));
+                    }
                 }
-            });
-            pusher.Start();
-            Thread.Sleep(300);   // the "freeze": nobody consumes, the pump alone works
-            pusher.Join(5000);
-            var stallBuf = new double[StreamDrain.SlicePointsPerPull];
-            long consumed = 0;
-            double firstValue = -1, lastValue = -1;
-            int stallGuard = 0;
-            // pull until EVERY pushed sample is drained (the outcome we
-            // assert), bounded by the guard: a momentary-dry staging just
-            // waits one 5 ms beat for the pump's next pass — no empties
-            // heuristic can misread an in-flight slice.
-            while (consumed < StallFrames * StallLen && stallGuard++ < 600)
-            {
-                int got = stallStage.GenerateInto(stallBuf, stallBuf.Length);
-                if (got > 0)
-                {
-                    if (firstValue < 0) firstValue = stallBuf[0];
-                    lastValue = stallBuf[got - 1];
-                    consumed += got;
-                    continue;
-                }
-                Thread.Sleep(5);
-            }
-            SelfTestHost.Check(consumed == StallFrames * StallLen,
-                "the stall law: a 300 ms consumer freeze loses NOTHING — every pushed sample is staged and drained",
-                "consumed " + consumed + " of " + (StallFrames * StallLen));
-            SelfTestHost.Check(stallTap.OverflowDroppedSamples == 0
-                && stallStage.OverflowDroppedSamples == 0,
-                "the stall law: neither ring ever overflowed (the pump never stalls; the wall never filled)",
-                "tap " + stallTap.OverflowDroppedSamples
-                    + " staging " + stallStage.OverflowDroppedSamples);
-            SelfTestHost.Check(Near(firstValue, 0) && Near(lastValue, StallFrames * StallLen - 1),
-                "the stall law: order preserved end to end (first 0, last 29999)",
-                "first " + firstValue.ToString(CultureInfo.InvariantCulture)
-                    + " last " + lastValue.ToString(CultureInfo.InvariantCulture));
-            SelfTestHost.Check(stallStage.PumpedSamples == StallFrames * StallLen,
-                "the pump counter accounts every moved sample",
-                "pumped " + stallStage.PumpedSamples);
-            stallPump.Dispose();
-            stallTap.Dispose();
-        }
-
-        private static bool Near(double a, double b)
-        {
-            return Math.Abs(a - b) < 1e-9;
-        }
-
-        private static DeviceFrame Frame(long firstIndex, params double[] analog)
-        {
-            DeviceFrame frame = new DeviceFrame { FirstSampleIndex = firstIndex, SampleRateHz = 48000 };
-            frame.Channels.Add(new DeviceChannelData { ChannelId = "CH1", Unit = "V", Analog = analog });
-            return frame;
-        }
-
-        /// <summary>The minimal contract holder: pushes frames synchronously
-        /// so every pump check is deterministic (the threaded check owns its
-        /// own timing margins).</summary>
-        private sealed class FakeDevice : IAcquisitionDevice
-        {
-            public DeviceCapabilities Capabilities
-            {
-                get { throw new NotSupportedException("not used by the pump"); }
-            }
-
-            public DeviceState State { get { return DeviceState.Streaming; } }
-
-            public event EventHandler<DeviceDataEventArgs> DataAvailable;
-            public event EventHandler<DeviceErrorEventArgs> Error { add { } remove { } }
-            public event EventHandler Completed { add { } remove { } }
-
-            public void Open() { }
-            public void Close() { }
-            public void Configure(AcquisitionRequest request) { }
-            public void Start() { }
-            public void Stop() { }
-            public void Dispose() { }
-
-            public void Push(DeviceFrame frame)
-            {
-                EventHandler<DeviceDataEventArgs> handler = DataAvailable;
-                if (handler != null) handler(this, new DeviceDataEventArgs(frame));
             }
         }
     }

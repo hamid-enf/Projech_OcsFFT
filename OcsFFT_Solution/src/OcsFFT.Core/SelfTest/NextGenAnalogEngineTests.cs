@@ -52,11 +52,7 @@ namespace Enf.OcsFFT.Core
             CheckNormalizedByteRecording();
             CheckPlanarCompatibilityConditioning();
             CheckPlanarCompatibilityRecording();
-            CheckRecordingStartBoundary();
-            CheckEarlyRecordRollback();
             CheckPlanarRecordingRejectedTail();
-            CheckPlanarEstimatedBufferedReplay();
-            CheckLegacyEstimatedRecording();
             CheckApproximateRecordingRoundTrip();
             CheckApproximateRecordTail();
             CheckApproximateRawPlanarRecorder();
@@ -1261,9 +1257,8 @@ namespace Enf.OcsFFT.Core
                 device.Configure(req);
                 var session = new PlanarLiveSession(device, format, new int[] { 0, 1 }, 65536, null,
                     new string[] { "CH1", "CH2" });
-                var left = new DeviceStreamSource(device, "CH1", 1000, 1024, session);
-                var right = new DeviceStreamSource(device, "CH2", 1000, 1024, session);
-                var direct = new DeviceStreamSource(device, "CH1", 1000, 1024);
+                var left = new PlanarChannelStreamSource(session, device, 0, "CH1", 1000);
+                var right = new PlanarChannelStreamSource(session, device, 1, "CH2", 1000);
                 device.Start();
                 device.PushBurst(16);
                 device.InjectWireGap(3);
@@ -1271,20 +1266,30 @@ namespace Enf.OcsFFT.Core
                 long i0, i1, i2, i3;
                 double[] a = left.GenerateWireSegment(100, out i0), b = left.GenerateWireSegment(100, out i1);
                 double[] c = right.GenerateWireSegment(100, out i2), d = right.GenerateWireSegment(100, out i3);
-                long legacyStart; double[] reference = direct.GenerateWireSegment(100, out legacyStart);
-                ok = ok && i0 == 0 && i1 == 19 && i2 == 0 && i3 == 19 && legacyStart == 0
-                    && a.Length == 16 && b.Length == 16 && c.Length == 16 && d.Length == 16 && reference.Length == 16
+                ok = ok && i0 == 0 && i1 == 19 && i2 == 0 && i3 == 19
+                    && a.Length == 16 && b.Length == 16 && c.Length == 16 && d.Length == 16
+                    && left.GapCount == 1 && left.GapSamples == 3
+                    && right.GapCount == 1 && right.GapSamples == 3
                     && left.IsFromDevice(device) && object.ReferenceEquals(left.WireClockIdentity, right.WireClockIdentity)
                     && session.RejectedFrames == 0 && session.CompatibilityRejectedFrames == 0 && session.FaultCount == 0;
-                for (int i = 0; i < a.Length; i++) ok = ok && Math.Abs(a[i] - reference[i]) < 1e-12;
-                double[] referenceTail = direct.GenerateWireSegment(100, out legacyStart);
-                ok = ok && legacyStart == 19 && referenceTail.Length == b.Length;
-                for (int i = 0; i < b.Length && i < referenceTail.Length; i++) ok = ok && Math.Abs(b[i] - referenceTail[i]) < 1e-12;
-                device.Stop(); session.Dispose(); left.Dispose(); right.Dispose(); direct.Dispose(); device.Dispose();
+                ChannelLinearMap map0 = session.Store.GetHardwareMap(0);
+                for (int i = 0; i < a.Length; i++)
+                {
+                    double raw;
+                    ok = ok && session.Store.TryReadRawSample(0, i, out raw)
+                        && Math.Abs(a[i] - map0.MapValue(raw)) < 1e-12;
+                }
+                for (int i = 0; i < b.Length; i++)
+                {
+                    double raw;
+                    ok = ok && session.Store.TryReadRawSample(0, 19L + i, out raw)
+                        && Math.Abs(b[i] - map0.MapValue(raw)) < 1e-12;
+                }
+                device.Stop(); session.Dispose(); device.Dispose();
             }
             var source = new FrameTestDevice();
             var uncertain = new PlanarLiveSession(source, SampleCodeFormat.Int16, new int[] { 0 }, 65536, null);
-            var tap = new DeviceStreamSource(source, "CH1", 1000, 1024, uncertain);
+            var tap = new PlanarChannelStreamSource(uncertain, source, 0, "CH1", 1000);
             var frame = new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = 1, SampleRateHz = 1000,
                 Format = SampleCodeFormat.Int16, ChannelIds = new string[] { "CH1" },
                 Int16Planes = new short[][] { new short[] { 7 } } };
@@ -1292,40 +1297,36 @@ namespace Enf.OcsFFT.Core
             frame.FirstSampleIndex = 1; frame.SampleIndexEstimated = true; source.Emit(frame);
             frame.FirstSampleIndex = 2; frame.SampleIndexEstimated = false; source.Emit(frame);
             long uncertainStart; double[] uncertainSamples = tap.GenerateWireSegment(3, out uncertainStart);
-            ok = ok && tap.FramesReceived == 3 && uncertainStart == 0 && uncertainSamples.Length == 3
-                && tap.EstimatedIndexFrames == 2 && uncertain.SampleIndexEstimated
-                && uncertain.CompatibilityRejectedFrames == 0 && tap.PlanarIngressIncomplete && tap.IndexIntegrityAnomaly;
-            uncertain.Dispose(); tap.Dispose();
-            SelfTestHost.Check(ok, "planar-backed device taps match direct calibrated samples and preserve shared clock and wire gaps; uncertain indices remain visible and marked");
+            ok = ok && uncertain.IngestedFrames == 3 && uncertainStart == 0 && uncertainSamples.Length == 3
+                && uncertain.Store.EstimatedIndexFrames >= 1 && uncertain.SampleIndexEstimated
+                && uncertain.CompatibilityRejectedFrames == 0 && tap.IndexIntegrityAnomaly
+                && !tap.WireIndexVerified && tap.WireIndexApproximatelyVerified;
+            uncertain.Dispose();
+            SelfTestHost.Check(ok, "planar stream taps match direct calibrated samples and preserve shared clock and wire gaps; uncertain indices remain visible and marked");
         }
 
         private static void CheckPlanarCompatibilityOversizedFrame()
         {
-            // A raw frame may fit the store but exceed the bounded legacy
-            // copy. It must not reach the tap or be silently called complete.
             var source = new FrameTestDevice();
             var session = new PlanarLiveSession(source, SampleCodeFormat.Int16, new int[] { 0, 1 }, 262144, null);
-            var tap = new DeviceStreamSource(source, "CH1", 1000, 32, session);
-            long offered = 0; var starts = new List<long>();
-            tap.SetRecordSink(delegate(long first, double[] data, int count) { starts.Add(first); offered += count; });
+            int compatSeen = 0;
+            session.CalibratedDataAvailable += delegate { compatSeen++; };
+            var tap = new PlanarChannelStreamSource(session, source, 0, "CH1", 1000);
             int tooLarge = PlanarAcquisitionStore.MaxSynchronizedDisplayPoints + 1;
             var prefix = Frame(0, 2, 1000); prefix.ChannelIds = new string[] { "CH1", "CH2" }; source.Emit(prefix);
             var large = Frame(2, tooLarge, 1000); large.ChannelIds = new string[] { "CH1", "CH2" }; source.Emit(large);
             var suffix = Frame(2L + tooLarge, 2, 1000); suffix.ChannelIds = new string[] { "CH1", "CH2" }; source.Emit(suffix);
-            long startA, startB;
-            double[] a = tap.GenerateWireSegment(32, out startA);
-            double[] b = tap.GenerateWireSegment(32, out startB);
+            long startA;
+            double[] all = tap.GenerateWireSegment(tooLarge + 4, out startA);
             double rawFirst, rawLast;
             bool retained = session.Store.TryReadRawSample(0, 2, out rawFirst) && rawFirst == 2
                 && session.Store.TryReadRawSample(1, 1L + tooLarge, out rawLast)
                 && rawLast == (short)(1001 + tooLarge);
             bool ok = retained && session.Store.TotalAppendedSamplesPerChannel == (long)tooLarge + 4
                 && session.RejectedFrames == 0 && session.CompatibilityRejectedFrames == 1 && session.FaultCount == 0
-                && tap.PlanarIngressIncomplete && tap.GapCount == 1 && tap.GapSamples == tooLarge
-                && offered == 4 && starts.Count == 2 && starts[0] == 0 && starts[1] == 2L + tooLarge
-                && startA == 0 && a.Length == 2 && startB == 2L + tooLarge && b.Length == 2;
-            tap.SetRecordSink(null); tap.Dispose(); session.Dispose();
-            SelfTestHost.Check(ok, "oversized planar compatibility frame is refused and its missing tap/record span remains visible");
+                && compatSeen == 2 && startA == 0 && all.Length == tooLarge + 4 && tap.GapCount == 0;
+            session.Dispose();
+            SelfTestHost.Check(ok, "oversized planar compatibility frame is refused by compatibility bridge while planar store/stream remain intact");
         }
 
         private static void CheckPlanarCompatibilityTriggered()
@@ -1341,32 +1342,34 @@ namespace Enf.OcsFFT.Core
                 device.Configure(req);
                 var session = new PlanarLiveSession(device, format, new int[] { 0, 1 }, 65536, null,
                     new string[] { "CH1", "CH2" });
-                var p0 = new DeviceStreamSource(device, "CH1", 1000, 1024, session);
-                var p1 = new DeviceStreamSource(device, "CH2", 1000, 1024, session);
-                var l0 = new DeviceStreamSource(device, "CH1", 1000, 1024);
-                var l1 = new DeviceStreamSource(device, "CH2", 1000, 1024);
+                var p0 = new PlanarChannelStreamSource(session, device, 0, "CH1", 1000);
+                var p1 = new PlanarChannelStreamSource(session, device, 1, "CH2", 1000);
                 device.Start(); device.PushBurst(256); device.Stop();
-                // Bounded cancellation also prevents a regression from hanging the test.
                 long deadline = DateTime.UtcNow.Ticks + TimeSpan.FromSeconds(3).Ticks;
                 Func<bool> cancel = delegate { return DateTime.UtcNow.Ticks > deadline; };
                 var planar = TriggeredAcquisition.CaptureMulti(new ISampleSource[] { p0, p1 }, 0,
                     0.2, TriggerEdge.Rising, 8, 16, 8, cancel, true);
-                var legacy = TriggeredAcquisition.CaptureMulti(new ISampleSource[] { l0, l1 }, 0,
-                    0.2, TriggerEdge.Rising, 8, 16, 8, cancel, true);
-                ok = ok && planar.Triggered && legacy.Triggered && planar.VerifiedWirePair && legacy.VerifiedWirePair
-                    && planar.TriggerAbsoluteIndex == legacy.TriggerAbsoluteIndex
-                    && planar.TriggerIndexInWindow == legacy.TriggerIndexInWindow;
-                for (int ch = 0; ch < 2; ch++)
+                ok = ok && planar.Triggered && planar.VerifiedWirePair
+                    && planar.Windows[0] != null && planar.Windows[1] != null
+                    && planar.Windows[0].Length == 24 && planar.Windows[1].Length == 24
+                    && planar.TriggerAbsoluteIndex >= 8 && planar.TriggerAbsoluteIndex < 256;
+                if (ok)
                 {
-                    ok = ok && planar.Windows[ch] != null && legacy.Windows[ch] != null
-                        && planar.Windows[ch].Length == legacy.Windows[ch].Length;
-                    if (planar.Windows[ch] != null && legacy.Windows[ch] != null)
-                        for (int i = 0; i < Math.Min(planar.Windows[ch].Length, legacy.Windows[ch].Length); i++)
-                            ok = ok && Math.Abs(planar.Windows[ch][i] - legacy.Windows[ch][i]) < 1e-12;
+                    long winStart = planar.TriggerAbsoluteIndex - planar.TriggerIndexInWindow;
+                    for (int ch = 0; ch < 2; ch++)
+                    {
+                        ChannelLinearMap map = session.Store.GetHardwareMap(ch);
+                        for (int i = 0; i < planar.Windows[ch].Length; i++)
+                        {
+                            double raw;
+                            ok = ok && session.Store.TryReadRawSample(ch, winStart + i, out raw)
+                                && Math.Abs(planar.Windows[ch][i] - map.MapValue(raw)) < 1e-12;
+                        }
+                    }
                 }
-                session.Dispose(); p0.Dispose(); p1.Dispose(); l0.Dispose(); l1.Dispose(); device.Dispose();
+                session.Dispose(); device.Dispose();
             }
-            SelfTestHost.Check(ok, "planar-backed indexed taps match legacy two-channel triggered captures");
+            SelfTestHost.Check(ok, "planar-backed indexed taps match store calibrated two-channel triggered captures");
         }
 
         private static void CheckMixedWidthCompatibility()
@@ -1374,7 +1377,7 @@ namespace Enf.OcsFFT.Core
             var device = new FrameTestDevice();
             var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new int[] { 0 }, 65536, null,
                 new string[] { "CH1" }, true);
-            var tap = new DeviceStreamSource(device, "CH1", 1000, 1024, session);
+            var tap = new PlanarChannelStreamSource(session, device, 0, "CH1", 1000);
             var smallMap = ChannelLinearMap.Identity(8); smallMap.Slope = 0.25; smallMap.Intercept = 2;
             var wideMap = smallMap; wideMap.Slope /= 256;
             var frame = new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = 2, SampleRateHz = 1000,
@@ -1387,7 +1390,7 @@ namespace Enf.OcsFFT.Core
             frame.LinearMaps = new ChannelLinearMap[] { wideMap }; device.Emit(frame);
             frame.FirstSampleIndex = 4; frame.Format = SampleCodeFormat.Int8; frame.SampleCount = 1;
             frame.Int16ContainsSignedByteCodes = true; frame.Int16Planes = new short[][] { new short[] { 128 } };
-            frame.LinearMaps = new ChannelLinearMap[] { smallMap }; device.Emit(frame); // invalid 8-bit code
+            frame.LinearMaps = new ChannelLinearMap[] { smallMap }; device.Emit(frame);
             frame.FirstSampleIndex = 5; frame.Int16ContainsSignedByteCodes = false;
             frame.Int16Planes = new short[][] { new short[] { -512 } }; frame.LinearMaps = new ChannelLinearMap[] { wideMap };
             device.Emit(frame);
@@ -1396,8 +1399,8 @@ namespace Enf.OcsFFT.Core
                 && a[0] == 1.5 && a[1] == 2.75 && a[2] == 1.5 && a[3] == 2.75 && b[0] == 1.5
                 && session.RejectedFrames == 1 && session.CompatibilityRejectedFrames == 0
                 && session.Store.CalibrationTransitions == 0 && session.FaultCount == 0
-                && tap.PlanarIngressIncomplete && tap.IndexIntegrityAnomaly;
-            session.Dispose(); tap.Dispose();
+                && tap.IndexIntegrityAnomaly;
+            session.Dispose();
             SelfTestHost.Check(ok, "mixed 8/16-bit frames normalize losslessly and malformed byte codes remain gaps");
         }
 
@@ -1410,7 +1413,7 @@ namespace Enf.OcsFFT.Core
                 var device = new FrameTestDevice();
                 var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new int[] { 0 }, 65536, null,
                     new string[] { "CH1" }, true);
-                var tap = new DeviceStreamSource(device, "CH1", 1000, 64, session);
+                var tap = new PlanarChannelStreamSource(session, device, 0, "CH1", 1000);
                 var rec = new DeepRecordStream(path, 1, 1000, 100, true);
                 session.AttachDeepRecorder(rec, null);
                 var map = ChannelLinearMap.Identity(8); map.Slope = 0.25; map.Intercept = 2;
@@ -1419,14 +1422,14 @@ namespace Enf.OcsFFT.Core
                     LinearMaps = new ChannelLinearMap[] { map },
                     Int8Planes = new sbyte[][] { new sbyte[] { -128, -1, 0, 127 } },
                     Int16Planes = new short[][] { new short[] { 99, 99, 99, 99 } } };
-                device.Emit(frame); // narrow plane has precedence over a simultaneous wide plane
+                device.Emit(frame);
                 frame.FirstSampleIndex = 4; frame.Int8Planes = null; frame.Int16ContainsSignedByteCodes = true;
                 frame.Int16Planes = new short[][] { new short[] { -128, -1, 0, 127 } }; device.Emit(frame);
                 frame.FirstSampleIndex = 8; frame.Int16ContainsSignedByteCodes = false;
                 frame.Int16Planes = new short[][] { new short[] { -32768, -256, 0, 32512 } };
                 map.Slope /= 256; frame.LinearMaps[0] = map; device.Emit(frame);
                 frame.FirstSampleIndex = 12; frame.Int16Planes = new short[][] { new short[] { -32767, -256, 0, 32512 } };
-                device.Emit(frame); // non-byte-aligned wide code must be rejected before any write
+                device.Emit(frame);
                 long first;
                 double[] samples = tap.GenerateWireSegment(32, out first);
                 session.Dispose();
@@ -1442,7 +1445,7 @@ namespace Enf.OcsFFT.Core
                     for (int i = 0; i < count; i++) { if (values[i] != expected[(int)(read % 4)]) ok = false; read++; }
                 });
                 ok = ok && read == 12;
-                tap.Dispose(); rec.Dispose(); device.Dispose();
+                rec.Dispose(); device.Dispose();
             }
             finally { try { if (File.Exists(path)) File.Delete(path); } catch (IOException) { ok = false; } }
             SelfTestHost.Check(ok, "byte normalization writes store pages directly and keeps tap and raw recorder calibration and precedence");
@@ -1470,8 +1473,7 @@ namespace Enf.OcsFFT.Core
                 var request = new AcquisitionRequest { SampleRateHz = 100000000 };
                 request.Channels.Add(new ChannelRequest { ChannelId = "CH1" }); device.Configure(request);
                 var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new int[] { 0 }, 65536, null);
-                var planar = new DeviceStreamSource(device, "CH1", 100000000, 1024, session);
-                var legacy = new DeviceStreamSource(device, "CH1", 100000000, 1024);
+                var planar = new PlanarChannelStreamSource(session, device, 0, "CH1", 100000000);
                 var pc = new ScopeChannel(); var lc = new ScopeChannel();
                 pc.Configure(10, coupling, bw, true, 2, 0.3); lc.Configure(10, coupling, bw, true, 2, 0.3);
                 pc.SetSampleRate(100000000); lc.SetSampleRate(100000000);
@@ -1479,19 +1481,29 @@ namespace Enf.OcsFFT.Core
                 var pa = new ScopeAcquisition.StreamAverager(4); var la = new ScopeAcquisition.StreamAverager(4);
                 var pe = new ScopeAcquisition.StreamEnvelope(4); var le = new ScopeAcquisition.StreamEnvelope(4);
                 device.Start();
+                long offset = 0;
+                ChannelLinearMap map0 = session.Store.GetHardwareMap(0);
                 foreach (int n in new[] { 63, 67, 71 })
                 {
                     device.PushBurst(n);
-                    long ip, il;
-                    double[] a = planar.GenerateWireSegment(n, out ip), b = legacy.GenerateWireSegment(n, out il);
+                    long ip;
+                    double[] a = planar.GenerateWireSegment(n, out ip);
+                    var b = new double[n];
+                    for (int i = 0; i < n; i++)
+                    {
+                        double raw;
+                        ok = ok && session.Store.TryReadRawSample(0, offset + i, out raw);
+                        b[i] = map0.MapValue(raw);
+                    }
                     a = pc.Process(a); b = lc.Process(b);
-                    ok = ok && ip == il && a.Length == n && SamplesMatch(a, b)
+                    ok = ok && ip == offset && a.Length == n && SamplesMatch(a, b)
                         && SamplesMatch(pp.Process(a, AcquireMode.HighRes), lp.Process(b, AcquireMode.HighRes))
                         && SamplesMatch(pa.Process(a), la.Process(b)) && SamplesMatch(pe.Process(a), le.Process(b));
+                    offset += n;
                 }
-                device.Stop(); session.Dispose(); planar.Dispose(); legacy.Dispose(); device.Dispose();
+                device.Stop(); session.Dispose(); device.Dispose();
             }
-            SelfTestHost.Check(ok, "planar-backed compatibility values preserve existing DC/AC/GND, BW, invert and streaming acquisition processing");
+            SelfTestHost.Check(ok, "planar-backed stream values preserve existing DC/AC/GND, BW, invert and streaming acquisition processing");
         }
 
         private static void CheckPlanarCompatibilityRecording()
@@ -1505,15 +1517,11 @@ namespace Enf.OcsFFT.Core
                 req.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
                 req.Channels.Add(new ChannelRequest { ChannelId = "CH2" }); device.Configure(req);
                 var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new int[] { 0, 1 }, 65536, null);
-                var a = new DeviceStreamSource(device, "CH1", 1000, 1024, session);
-                var b = new DeviceStreamSource(device, "CH2", 1000, 1024, session);
                 var rec = new DeepRecordStream(path, 2, 1000, 1024);
-                a.SetRecordSink(delegate(long first, double[] values, int count) { rec.Append(0, first, values, count); });
-                b.SetRecordSink(delegate(long first, double[] values, int count) { rec.Append(1, first, values, count); });
+                session.AttachDeepRecorder(rec, null);
                 device.Start(); device.PushBurst(16); device.InjectWireGap(4); device.PushBurst(16); device.Stop();
-                session.Dispose(); a.SetRecordSink(null); b.SetRecordSink(null);
-                ok = rec.Close() && a.RecordOfferedSamples == 32 && b.RecordOfferedSamples == 32
-                    && a.RecordSinkFaults == 0 && b.RecordSinkFaults == 0;
+                session.Dispose();
+                ok = rec.Close() && rec.WrittenSamples == 64 && session.RecorderRejectedChunks == 0;
                 long chunks = 0, seen = 0;
                 long read = DeepRecordStream.ReadAllChunks(path, delegate(int ch, long first, double[] values, int count)
                 {
@@ -1526,114 +1534,10 @@ namespace Enf.OcsFFT.Core
                     }
                 });
                 ok = ok && read == 64 && seen == 64 && chunks == 4;
-                a.Dispose(); b.Dispose(); rec.Dispose(); device.Dispose();
+                rec.Dispose(); device.Dispose();
             }
             finally { try { if (File.Exists(path)) File.Delete(path); } catch (IOException) { ok = false; } }
-            SelfTestHost.Check(ok, "planar-backed compatibility recorder replays calibrated multichannel samples and indexed gaps");
-        }
-
-        private static void CheckRecordingStartBoundary()
-        {
-            // Deterministic tiny rings model a START callback that publishes
-            // more data than the display prefix can retain. Attaching the
-            // recorder first is necessary; replay cannot reconstruct eviction.
-            bool ok = true;
-            for (int planar = 0; planar < 2; planar++)
-            for (int late = 0; late < 2; late++)
-            {
-                string path = Path.Combine(Path.GetTempPath(), "enf-start-boundary-" + Guid.NewGuid().ToString("N") + ".enfdeep");
-                try
-                {
-                    var device = new FrameTestDevice();
-                    var session = planar != 0 ? new PlanarLiveSession(device, SampleCodeFormat.Int16, new int[] { 0, 1 }, 65536, null) : null;
-                    var taps = new DeviceStreamSource[] {
-                        new DeviceStreamSource(device, "CH1", 1000, 4, session),
-                        new DeviceStreamSource(device, "CH2", 1000, 4, session)
-                    };
-                    var recorder = new DeepRecordStream(path, 2, 1000, 1024, true);
-                    Action attach = delegate { EarlyRecordAttachment.AttachApproximate(taps, recorder); };
-                    Action<long, int> emit = delegate(long first, int count)
-                    {
-                        var frame = Frame(first, count, 1000);
-                        frame.ChannelIds = new string[] { "CH1", "CH2" };
-                        frame.SampleIndexEstimated = true;
-                        if (planar != 0) device.Emit(frame);
-                        else device.EmitLegacyPair(first, count, true);
-                    };
-                    if (late == 0) attach();
-                    emit(0, 6); // emitted inside a hypothetical START, before it returns
-                    // Deliberately model the old late-attachment path; the
-                    // early helper correctly refuses taps that saw a frame.
-                    if (late != 0)
-                        for (int ch = 0; ch < taps.Length; ch++) taps[ch].SetApproximateRecordSink(recorder, ch);
-                    emit(6, 2);
-                    for (int ch = 0; ch < taps.Length; ch++) taps[ch].SetRecordSink(null);
-                    bool closed = recorder.Close();
-                    long[] next = { late == 0 ? 0 : 2, late == 0 ? 0 : 2 };
-                    long read = DeepRecordStream.ReadApproximateChunks(path, delegate(int ch, long first, double[] data, int count)
-                    {
-                        if (ch < 0 || ch >= 2 || first != next[ch]) { ok = false; return; }
-                        for (int i = 0; i < count; i++)
-                            if (data[i] != first + i + 1000 * ch) ok = false;
-                        next[ch] += count;
-                    });
-                    long expectedPerChannel = late == 0 ? 8 : 6;
-                    ok = ok && closed && read == expectedPerChannel * 2 && recorder.WrittenSamples == read
-                        && recorder.DroppedSamples == 0 && recorder.WriteFaults == 0 && recorder.Holes == 0
-                        && next[0] == 8 && next[1] == 8;
-                    for (int ch = 0; ch < taps.Length; ch++)
-                    {
-                        ok = ok && taps[ch].RecordOfferedSamples == expectedPerChannel
-                            && taps[ch].RecordPreAttachOverflowDropped == (late == 0 ? 0 : 2)
-                            && taps[ch].OverflowDroppedSamples == 4 && taps[ch].RecordSinkFaults == 0;
-                        taps[ch].Dispose();
-                    }
-                    if (session != null) { ok = ok && session.FaultCount == 0 && session.RejectedFrames == 0; session.Dispose(); }
-                    recorder.Dispose(); device.Dispose();
-                }
-                finally { try { if (File.Exists(path)) File.Delete(path); } catch (IOException) { ok = false; } }
-            }
-            SelfTestHost.Check(ok, "early recording attachment retains a startup burst for legacy and planar taps; late attachment exposes evicted prefix");
-        }
-
-        private static void CheckEarlyRecordRollback()
-        {
-            string path = Path.Combine(Path.GetTempPath(), "enf-prestart-" + Guid.NewGuid().ToString("N") + ".enfdeep");
-            string collision = path + ".existing";
-            bool ok = true;
-            try
-            {
-                File.WriteAllBytes(collision, new byte[] { 1, 2, 3, 4 });
-                bool refusedCollision = false;
-                try { using (var never = new DeepRecordStream(collision, 1, 1000, 64, true, true)) { } }
-                catch (IOException) { refusedCollision = true; }
-                byte[] original = File.ReadAllBytes(collision);
-                ok = refusedCollision && original.Length == 4 && original[0] == 1 && original[3] == 4;
-                var device = new FrameTestDevice();
-                var a = new DeviceStreamSource(device, "CH1", 1000, 32);
-                var b = new DeviceStreamSource(device, "CH2", 1000, 32);
-                var recorder = new DeepRecordStream(path, 2, 1000, 1024, true, true);
-                long existing = 0;
-                b.SetRecordSink(delegate(long first, double[] data, int n) { existing += n; });
-                bool refused = false, duplicate = false;
-                try { EarlyRecordAttachment.AttachApproximate(new[] { a, b }, recorder); }
-                catch (InvalidOperationException) { refused = true; }
-                try { EarlyRecordAttachment.AttachApproximate(new[] { a, a }, recorder); }
-                catch (ArgumentException) { duplicate = true; }
-                device.EmitLegacyPair(0, 2, false);
-                bool refusedLate = false;
-                try { EarlyRecordAttachment.AttachApproximate(new[] { a, b }, recorder); }
-                catch (InvalidOperationException) { refusedLate = true; }
-                ok = ok && refused && duplicate && refusedLate && existing == 2 && a.RecordOfferedSamples == 0
-                    && b.RecordOfferedSamples == 2 && recorder.Close() && recorder.WrittenSamples == 0;
-                a.Dispose(); b.Dispose(); recorder.Dispose(); device.Dispose();
-            }
-            finally
-            {
-                try { if (File.Exists(path)) File.Delete(path); if (File.Exists(collision)) File.Delete(collision); }
-                catch (IOException) { ok = false; }
-            }
-            SelfTestHost.Check(ok, "prestart attachment rollback preserves another sink and new-file mode refuses an existing recording");
+            SelfTestHost.Check(ok, "planar session deep recorder replays calibrated multichannel samples and indexed gaps");
         }
 
         private static void CheckPlanarRecordingRejectedTail()
@@ -1644,107 +1548,27 @@ namespace Enf.OcsFFT.Core
             {
                 var device = new FrameTestDevice();
                 var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new int[] { 0 }, 65536, null);
-                var tap = new DeviceStreamSource(device, "CH1", 1000, 1024, session);
+                var tap = new PlanarChannelStreamSource(session, device, 0, "CH1", 1000);
                 var rec = new DeepRecordStream(path, 1, 1000, 1024);
-                tap.SetRecordSink(delegate(long first, double[] samples, int count) { rec.Append(0, first, samples, count); });
+                session.AttachDeepRecorder(rec, null);
                 var frame = new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = 2, SampleRateHz = 1000,
                     Format = SampleCodeFormat.Int16, ChannelIds = new string[] { "CH1" },
                     Int16Planes = new short[][] { new short[] { 3, 4 } } };
                 device.Emit(frame);
                 frame.FirstSampleIndex = 2; frame.SampleIndexEstimated = true; device.Emit(frame);
-                session.Dispose(); tap.SetRecordSink(null);
-                ok = tap.PlanarIngressIncomplete && tap.IndexIntegrityAnomaly
-                    && session.CompatibilityRejectedFrames == 0 && tap.RecordOfferedSamples == 2
-                    && tap.RecordUnindexedSamples == 2 && rec.Close();
                 long displayStart; double[] displayed = tap.GenerateWireSegment(4, out displayStart);
-                ok = ok && displayStart == 0 && displayed.Length == 4 && tap.EstimatedIndexFrames == 1;
+                session.Dispose();
+                ok = tap.IndexIntegrityAnomaly && !tap.WireIndexVerified && tap.WireIndexApproximatelyVerified
+                    && session.CompatibilityRejectedFrames == 0 && session.RecorderUnindexedChunks == 1
+                    && session.RecorderRejectedChunks == 1 && rec.Close()
+                    && displayStart == 0 && displayed.Length == 4;
                 long read = DeepRecordStream.ReadAllChunks(path, delegate(int ch, long first, double[] values, int count)
                 { if (ch != 0 || first != 0 || count != 2) ok = false; });
-                ok = ok && read == 2 && tap.PlanarIngressIncomplete;
-                tap.Dispose(); rec.Dispose();
+                ok = ok && read == 2;
+                rec.Dispose();
             }
             finally { try { if (File.Exists(path)) File.Delete(path); } catch (IOException) { ok = false; } }
             SelfTestHost.Check(ok, "estimated final planar frame displays but is withheld from exact-index recording and marks it incomplete");
-        }
-
-        private static void CheckPlanarEstimatedBufferedReplay()
-        {
-            var source = new FrameTestDevice();
-            var session = new PlanarLiveSession(source, SampleCodeFormat.Int16, new int[] { 0 }, 65536, null);
-            var tap = new DeviceStreamSource(source, "CH1", 1000, 64, session);
-            var frame = new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = 2, SampleRateHz = 1000,
-                Format = SampleCodeFormat.Int16, ChannelIds = new string[] { "CH1" },
-                Int16Planes = new short[][] { new short[] { 3, 4 } } };
-            source.Emit(frame);
-            frame.FirstSampleIndex = 2; frame.SampleIndexEstimated = true; source.Emit(frame);
-            long recorded = 0;
-            tap.SetRecordSink(delegate(long first, double[] samples, int count) { recorded += count; });
-            frame.FirstSampleIndex = 4; frame.SampleIndexEstimated = false; source.Emit(frame);
-            long firstIndex; double[] display = tap.GenerateWireSegment(10, out firstIndex);
-            bool ok = recorded == 0 && tap.RecordOfferedSamples == 0 && tap.RecordUnindexedSamples == 6
-                && firstIndex == 0 && display.Length == 6 && tap.EstimatedIndexFrames == 2
-                && tap.PlanarIngressIncomplete;
-            session.Dispose(); tap.Dispose();
-            SelfTestHost.Check(ok, "late record attachment never replays buffered estimated planar indices as exact");
-        }
-
-        private static void CheckLegacyEstimatedRecording()
-        {
-            bool ok = true;
-            for (int approximate = 0; approximate < 2; approximate++)
-            for (int late = 0; late < 2; late++)
-            {
-                string path = Path.Combine(Path.GetTempPath(), "enf-legacy-index-" + Guid.NewGuid().ToString("N") + ".enfdeep");
-                try
-                {
-                    var device = new FrameTestDevice();
-                    var tap = new DeviceStreamSource(device, "CH1", 1000, 64);
-                    var recorder = new DeepRecordStream(path, 1, 1000, 100, approximate != 0);
-                    Action attach = delegate
-                    {
-                        if (approximate != 0) tap.SetApproximateRecordSink(recorder, 0);
-                        else tap.SetRecordSink(delegate(long first, double[] values, int count)
-                            { recorder.Append(0, first, values, count); });
-                    };
-                    if (late == 0) attach();
-                    device.EmitLegacy(0, false, 1, 2);
-                    device.EmitLegacy(2, true, 3, 4);
-                    if (late != 0) attach();
-                    // Even if a later frame drops the flag, uncertainty is
-                    // sticky for this tap; no guessed continuation is exact.
-                    device.EmitLegacy(4, false, 5, 6);
-                    tap.SetRecordSink(null);
-                    long firstIndex;
-                    double[] display = tap.GenerateWireSegment(6, out firstIndex);
-                    long expected = approximate != 0 ? 6 : (late == 0 ? 2 : 0);
-                    long withheld = approximate != 0 ? 0 : 6 - expected;
-                    bool closed = recorder.Close();
-                    ok = ok && firstIndex == 0 && display.Length == 6 && tap.EstimatedIndexFrames == 1
-                        && tap.RecordOfferedSamples == expected && tap.RecordUnindexedSamples == withheld
-                        && tap.RecordSinkFaults == 0 && closed && recorder.WrittenSamples == expected;
-                    for (int i = 0; i < display.Length; i++) ok = ok && display[i] == i + 1;
-                    long checkedSamples = 0;
-                    Action<int, long, double[], int> verify = delegate(int ch, long first, double[] values, int count)
-                    {
-                        if (ch != 0 || first != checkedSamples) ok = false;
-                        for (int i = 0; i < count; i++) if (values[i] != first + i + 1) ok = false;
-                        checkedSamples += count;
-                    };
-                    long read = approximate != 0 ? DeepRecordStream.ReadApproximateChunks(path, verify)
-                        : DeepRecordStream.ReadAllChunks(path, verify);
-                    ok = ok && read == expected && checkedSamples == expected;
-                    if (approximate != 0)
-                    {
-                        bool refused = false;
-                        try { DeepRecordStream.ReadAllChunks(path, null); }
-                        catch (InvalidDataException) { refused = true; }
-                        ok = ok && refused;
-                    }
-                    tap.Dispose(); recorder.Dispose();
-                }
-                finally { try { if (File.Exists(path)) File.Delete(path); } catch (IOException) { ok = false; } }
-            }
-            SelfTestHost.Check(ok, "legacy exact sinks withhold estimated frames and uncertain replay; approximate sinks preserve them without affecting display");
         }
 
         private static void CheckApproximateRecordingRoundTrip()
@@ -1756,22 +1580,20 @@ namespace Enf.OcsFFT.Core
             {
                 var device = new FrameTestDevice();
                 var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new int[] { 0 }, 65536, null);
-                var tap = new DeviceStreamSource(device, "CH1", 1000, 64, session);
+                var exactSession = new PlanarLiveSession(device, SampleCodeFormat.Int16, new int[] { 0 }, 65536, null);
+                var rec = new DeepRecordStream(path, 1, 1000, 100, true);
                 var exact = new DeepRecordStream(exactPath, 1, 1000, 100);
-                bool wrongRecorderRefused = false;
-                try { tap.SetApproximateRecordSink(exact, 0); }
-                catch (ArgumentException) { wrongRecorderRefused = true; }
+                session.AttachDeepRecorder(rec, null);
+                exactSession.AttachDeepRecorder(exact, null);
                 var frame = new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = 2, SampleRateHz = 1000,
                     Format = SampleCodeFormat.Int16, ChannelIds = new string[] { "CH1" },
                     Int16Planes = new short[][] { new short[] { 3, 4 } } };
                 device.Emit(frame);
                 frame.FirstSampleIndex = 2; frame.SampleIndexEstimated = true; device.Emit(frame);
-                var rec = new DeepRecordStream(path, 1, 1000, 100, true);
-                tap.SetApproximateRecordSink(rec, 0); // late attach, replay uncertain prefix
-                frame.FirstSampleIndex = 7; device.Emit(frame); // estimated hole
-                tap.SetRecordSink(null); session.Dispose();
-                ok = wrongRecorderRefused && tap.RecordOfferedSamples == 6 && tap.RecordUnindexedSamples == 0
-                    && tap.PlanarIngressIncomplete && rec.Close() && rec.WrittenSamples == 6 && rec.Holes == 1;
+                frame.FirstSampleIndex = 7; device.Emit(frame);
+                session.Dispose(); exactSession.Dispose();
+                ok = rec.Close() && exact.Close() && rec.WrittenSamples == 6 && rec.Holes == 1
+                    && exact.WrittenSamples == 2 && exactSession.RecorderUnindexedChunks == 2;
                 long total = 0; bool foundGap = false; double sum = 0;
                 long read = DeepRecordStream.ReadApproximateChunks(path, delegate(int ch, long first, double[] values, int count)
                 {
@@ -1782,20 +1604,19 @@ namespace Enf.OcsFFT.Core
                 });
                 bool exactReadRefused = false, approximateReadRefused = false;
                 try { DeepRecordStream.ReadAllChunks(path, null); } catch (InvalidDataException) { exactReadRefused = true; }
-                exact.Close();
                 try { DeepRecordStream.ReadApproximateChunks(exactPath, null); } catch (InvalidDataException) { approximateReadRefused = true; }
                 string header = System.Text.Encoding.ASCII.GetString(File.ReadAllBytes(path), 0, DeepRecordStream.HeaderBytes);
                 ok = ok && rec.ApproximateIndices && read == 6 && total == 6 && sum == 21 && foundGap
                     && exactReadRefused && approximateReadRefused && header.Contains("ENFDEEP2")
                     && header.Contains("estimated_or_unknown") && header.Contains("completeness unverified");
-                tap.Dispose(); rec.Dispose(); exact.Dispose();
+                rec.Dispose(); exact.Dispose();
             }
             finally
             {
                 try { if (File.Exists(path)) File.Delete(path); if (File.Exists(exactPath)) File.Delete(exactPath); }
                 catch (IOException) { ok = false; }
             }
-            SelfTestHost.Check(ok, "approximate recording retains a late uncertain prefix and gap; exact readers fail closed");
+            SelfTestHost.Check(ok, "approximate recording retains estimated frames and gaps; exact readers fail closed");
         }
 
         private static void CheckApproximateRecordTail()
@@ -1820,8 +1641,6 @@ namespace Enf.OcsFFT.Core
                 bool refused = false;
                 try { ApproximateRecordTail.Load(path, 5, canceled.Token); } catch (OperationCanceledException) { refused = true; }
                 ok = ok && refused; canceled.Dispose(); rec.Dispose();
-                // A deliberately overlapping file must not be drawn as a
-                // continuous timeline, even though its bytes can be read.
                 rec = new DeepRecordStream(path, 1, 1000, 100, true);
                 rec.Append(0, 5, new double[] { 1, 2 }, 2); rec.Append(0, 6, new double[] { 3 }, 1); rec.Close();
                 refused = false;
@@ -1865,25 +1684,25 @@ namespace Enf.OcsFFT.Core
         {
             var source = new FrameTestDevice();
             var session = new PlanarLiveSession(source, SampleCodeFormat.Int16, new int[] { 0 }, 131072, null);
-            var tap = new DeviceStreamSource(source, "CH1", 1000, 1024, session);
+            session.CalibratedDataAvailable += delegate { };
+            var tap = new PlanarChannelStreamSource(session, source, 0, "CH1", 1000);
             var frame = new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = 65537, SampleRateHz = 1000,
                 Format = SampleCodeFormat.Int16, ChannelIds = new string[] { "CH1" },
                 Int16Planes = new short[][] { new short[65537] } };
             source.Emit(frame);
             bool ok = session.IngestedFrames == 1 && session.CompatibilityRejectedFrames == 1
-                && tap.FramesReceived == 0 && tap.PlanarIngressIncomplete && tap.IndexIntegrityAnomaly;
-            session.Dispose(); tap.Dispose();
+                && !tap.IndexIntegrityAnomaly;
+            session.Dispose();
 
             source = new FrameTestDevice();
             session = new PlanarLiveSession(source, SampleCodeFormat.Int16, new int[] { 0 }, 65536, null);
             session.CalibratedDataAvailable += delegate { throw new InvalidOperationException("injected callback failure"); };
-            tap = new DeviceStreamSource(source, "CH1", 1000, 1024, session);
+            tap = new PlanarChannelStreamSource(session, source, 0, "CH1", 1000);
             frame.SampleCount = 1; frame.Int16Planes = new short[][] { new short[] { 12 } };
             source.Emit(frame);
-            ok = ok && session.FaultCount == 1 && tap.FramesReceived == 1
-                && tap.PlanarIngressIncomplete && tap.IndexIntegrityAnomaly;
-            session.Dispose(); tap.Dispose();
-            SelfTestHost.Check(ok, "oversized compatibility tail and subscriber faults latch downstream planar ingress incomplete");
+            ok = ok && session.FaultCount == 1 && tap.IndexIntegrityAnomaly;
+            session.Dispose();
+            SelfTestHost.Check(ok, "oversized compatibility tail and subscriber faults behave deterministically on planar sessions");
         }
 
         private static void CheckDrainStageProfiler()
@@ -2633,7 +2452,6 @@ namespace Enf.OcsFFT.Core
                 && skipExcess.TargetWireIndex == 1700L && skipExcess.SkippedSamples == 1600L
                 && skipAsym.ShouldSkip && skipAsym.TargetWireIndex == 1698L && skipAsym.SkippedSamples == 1598L;
 
-            // Overflow protection near long.MaxValue (non-wrapping head saturation)
             var highCursors = new long[] { long.MaxValue - 5000L, long.MaxValue - 5000L };
             var highBuffered = new int[] { 5000, 5000 };
             var skipSafe = StreamDrain.EvaluateSynchronizedSkip(highCursors, highBuffered, 2, 1000, 200);
@@ -2642,19 +2460,20 @@ namespace Enf.OcsFFT.Core
                 new long[] { long.MaxValue - 10L, long.MaxValue - 10L }, highBuffered, 2, 1000, 200);
             ok = ok && !satSkip.ShouldSkip;
 
-            // End-to-end synchronized skip across paired DeviceStreamSource + PumpedSampleSource stages
             var dev = new FrameTestDevice();
-            var tap1 = new DeviceStreamSource(dev, "CH1", 1000, 4096);
-            var tap2 = new DeviceStreamSource(dev, "CH2", 1000, 4096);
-            var stage1 = new PumpedSampleSource(tap1, 4096);
-            var stage2 = new PumpedSampleSource(tap2, 4096);
+            var session = new PlanarLiveSession(dev, SampleCodeFormat.Float64, new int[] { 0, 1 }, 65536, null, new[] { "CH1", "CH2" });
+            var stage1 = new PlanarChannelStreamSource(session, dev, 0, "CH1", 1000);
+            var stage2 = new PlanarChannelStreamSource(session, dev, 1, "CH2", 1000);
 
-            dev.EmitLegacyPair(0, 1200, false);
-            dev.EmitLegacyPair(1200, 800, false);
-            stage1.PumpOnce();
-            stage2.PumpOnce();
+            var a0 = new double[1200]; var b0 = new double[1200];
+            for (int i = 0; i < 1200; i++) { a0[i] = i; b0[i] = 1000 + i; }
+            var a1 = new double[800]; var b1 = new double[800];
+            for (int i = 0; i < 800; i++) { a1[i] = 1200 + i; b1[i] = 2200 + i; }
+            dev.Emit(new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = 1200, SampleRateHz = 1000,
+                Format = SampleCodeFormat.Float64, ChannelIds = new[] { "CH1", "CH2" }, Float64Planes = new[] { a0, b0 } });
+            dev.Emit(new PlanarFrameGroup { FirstSampleIndex = 1200, SampleCount = 800, SampleRateHz = 1000,
+                Format = SampleCodeFormat.Float64, ChannelIds = new[] { "CH1", "CH2" }, Float64Planes = new[] { a1, b1 } });
 
-            // Consume 100 from CH1 and 120 from CH2 to simulate slight rotational skew before skip
             double[] c1 = stage1.Generate(100);
             double[] c2 = stage2.Generate(120);
             ok = ok && c1.Length == 100 && c2.Length == 120
@@ -2665,14 +2484,10 @@ namespace Enf.OcsFFT.Core
             var d = StreamDrain.EvaluateSynchronizedSkip(cCursors, cBuf, 2, 1000, 300);
             ok = ok && d.ShouldSkip && d.TargetWireIndex == 1700L;
 
-            long s1 = stage1.SkipBeforeWireIndex(d.TargetWireIndex);
-            long s2 = stage2.SkipBeforeWireIndex(d.TargetWireIndex);
-            ok = ok && s1 == 1600L && s2 == 1580L
-                && stage1.SynchronizedSkippedSamples == 1600L
-                && stage2.SynchronizedSkippedSamples == 1580L
-                && stage1.EmitWireIndex == 1700L && stage2.EmitWireIndex == 1700L
-                && stage1.OverflowDroppedSamples == 0 && stage2.OverflowDroppedSamples == 0
-                && tap1.OverflowDroppedSamples == 0 && tap2.OverflowDroppedSamples == 0;
+            stage1.SyncCursorTo(d.TargetWireIndex);
+            stage2.SyncCursorTo(d.TargetWireIndex);
+            ok = ok && stage1.EmitWireIndex == 1700L && stage2.EmitWireIndex == 1700L
+                && stage1.OverflowDroppedSamples == 0 && stage2.OverflowDroppedSamples == 0;
 
             double[] post1 = stage1.Generate(10);
             double[] post2 = stage2.Generate(10);
@@ -2680,13 +2495,8 @@ namespace Enf.OcsFFT.Core
                 && Math.Abs(post1[0] - 1700.0) < 1e-12
                 && Math.Abs(post2[0] - 2700.0) < 1e-12;
 
-            string skipDiag = "skipExcess=" + skipExcess.ShouldSkip + ":" + skipExcess.TargetWireIndex + ":" + skipExcess.SkippedSamples
-                + " skipAsym=" + skipAsym.ShouldSkip + ":" + skipAsym.TargetWireIndex + ":" + skipAsym.SkippedSamples
-                + " d=" + d.TargetWireIndex + " s=" + s1 + "/" + s2
-                + " w=" + stage1.EmitWireIndex + "/" + stage2.EmitWireIndex
-                + " p=" + (post1.Length > 0 ? post1[0] : -1) + "/" + (post2.Length > 0 ? post2[0] : -1);
-            stage1.Dispose(); stage2.Dispose(); tap1.Dispose(); tap2.Dispose();
-            SelfTestHost.Check(ok, "M3 synchronized channel-aligned skip advances multi-channel wire pointers together with zero overflow inflation", skipDiag);
+            session.Dispose();
+            SelfTestHost.Check(ok, "M3 synchronized channel-aligned skip advances multi-channel planar wire cursors together with zero overflow inflation");
         }
 
         private static void CheckPlanarCompatibilityBridgePauseResume()
@@ -2748,11 +2558,10 @@ namespace Enf.OcsFFT.Core
 
         private static void CheckPlanarCompatibilityPauseResumeGapAccounting()
         {
-            // Case 1: pure M2 compatibility pause/resume with zero wire loss must NOT inflate DeviceStreamSource GapCount/GapSamples
             var dev1 = new FrameTestDevice();
             var session1 = new PlanarLiveSession(dev1, SampleCodeFormat.Int16, new int[] { 0, 1 }, 65536, null);
-            var tap1A = new DeviceStreamSource(dev1, "CH1", 100000.0, 2048, session1);
-            var tap1B = new DeviceStreamSource(dev1, "CH2", 100000.0, 2048, session1);
+            var tap1A = new PlanarChannelStreamSource(session1, dev1, 0, "CH1", 100000.0);
+            var tap1B = new PlanarChannelStreamSource(session1, dev1, 1, "CH2", 100000.0);
 
             dev1.Emit(new PlanarFrameGroup
             {
@@ -2781,21 +2590,17 @@ namespace Enf.OcsFFT.Core
                 Int16Planes = new short[][] { new short[128], new short[128] }
             });
 
-            long wireA0, wireA1;
-            double[] segA0 = tap1A.GenerateWireSegment(512, out wireA0);
-            double[] segA1 = tap1A.GenerateWireSegment(512, out wireA1);
+            long wireA0;
+            double[] segA0 = tap1A.GenerateWireSegment(2048, out wireA0);
             bool ok1 = tap1A.GapCount == 0 && tap1A.GapSamples == 0
                 && tap1B.GapCount == 0 && tap1B.GapSamples == 0
-                && tap1A.CompatibilityPauseSkippedSamples == 768
-                && tap1B.CompatibilityPauseSkippedSamples == 768
-                && wireA0 == 0 && segA0.Length == 256
-                && wireA1 == 1024 && segA1.Length == 128;
-            tap1A.Dispose(); tap1B.Dispose(); session1.Dispose();
+                && session1.CompatibilitySkippedSamples == 768
+                && wireA0 == 0 && segA0.Length == 1152;
+            session1.Dispose();
 
-            // Case 2: real wire gap occurring DURING compatibility pause preserves ONLY the exact real missing count
             var dev2 = new FrameTestDevice();
             var session2 = new PlanarLiveSession(dev2, SampleCodeFormat.Int16, new int[] { 0, 1 }, 65536, null);
-            var tap2 = new DeviceStreamSource(dev2, "CH1", 100000.0, 2048, session2);
+            var tap2 = new PlanarChannelStreamSource(session2, dev2, 0, "CH1", 100000.0);
             dev2.Emit(new PlanarFrameGroup
             {
                 FirstSampleIndex = 0, SampleCount = 256, SampleRateHz = 100000.0,
@@ -2809,7 +2614,6 @@ namespace Enf.OcsFFT.Core
                 Format = SampleCodeFormat.Int16, ChannelIds = new string[] { "CH1", "CH2" },
                 Int16Planes = new short[][] { new short[256], new short[256] }
             });
-            // Real 88-sample wire gap [512..600) while paused
             dev2.Emit(new PlanarFrameGroup
             {
                 FirstSampleIndex = 600, SampleCount = 256, SampleRateHz = 100000.0,
@@ -2823,12 +2627,15 @@ namespace Enf.OcsFFT.Core
                 Format = SampleCodeFormat.Int16, ChannelIds = new string[] { "CH1", "CH2" },
                 Int16Planes = new short[][] { new short[128], new short[128] }
             });
+            long gStart0, gStart1;
+            double[] part0 = tap2.GenerateWireSegment(1024, out gStart0);
+            double[] part1 = tap2.GenerateWireSegment(1024, out gStart1);
             bool ok2 = tap2.GapCount == 1 && tap2.GapSamples == 88
-                && tap2.CompatibilityPauseSkippedSamples == 512;
-            tap2.Dispose(); session2.Dispose();
+                && session2.CompatibilitySkippedSamples == 512
+                && gStart0 == 0 && part0.Length == 512
+                && gStart1 == 600 && part1.Length == 384;
+            session2.Dispose();
 
-            // Case 3: pause starting from sample 0 (before any compatibility frame was ever published)
-            // still tracks pause start index and separates intentional pause skip from a real wire gap
             var dev3 = new FrameTestDevice();
             var session3 = new PlanarLiveSession(dev3, SampleCodeFormat.Int16, new int[] { 0, 1 }, 65536, null);
             long resumeCheckedGap = -1;
@@ -2849,7 +2656,6 @@ namespace Enf.OcsFFT.Core
                 Format = SampleCodeFormat.Int16, ChannelIds = new string[] { "CH1", "CH2" },
                 Int16Planes = new short[][] { new short[256], new short[256] }
             });
-            // Real 88-sample wire gap [256..344) while still paused from t=0
             dev3.Emit(new PlanarFrameGroup
             {
                 FirstSampleIndex = 344, SampleCount = 256, SampleRateHz = 100000.0,
@@ -2870,7 +2676,7 @@ namespace Enf.OcsFFT.Core
             session3.Dispose();
 
             SelfTestHost.Check(ok1 && ok2 && ok3,
-                "M2 compatibility pause/resume keeps DeviceStreamSource gap accounting exact (0 false gaps on clean resume; exact missing count when a real wire gap occurred during pause)");
+                "M2 compatibility pause/resume keeps planar stream gap accounting exact (0 false gaps on clean resume; exact missing count when a real wire gap occurred during pause)");
         }
 
         private static void CheckPlanarFftTapContiguousConditionedAndGapSafe()

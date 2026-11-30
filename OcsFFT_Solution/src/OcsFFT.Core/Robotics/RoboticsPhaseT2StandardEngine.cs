@@ -243,9 +243,9 @@ namespace Enf.OcsFFT.Core.Robotics
                 sum += e;
             }
             double mean = sum / n;
-            double var = 0.0;
-            for (int i = 0; i < n; i++) var += (errs[i] - mean) * (errs[i] - mean);
-            double s = Math.Sqrt(var / Math.Max(1, n - 1));
+            double variance = 0.0;
+            for (int i = 0; i < n; i++) variance += (errs[i] - mean) * (errs[i] - mean);
+            double s = Math.Sqrt(variance / Math.Max(1, n - 1));
             double rp = mean + 3.0 * s;
             double mttfd = 72.0;
             double dc = 92.0;

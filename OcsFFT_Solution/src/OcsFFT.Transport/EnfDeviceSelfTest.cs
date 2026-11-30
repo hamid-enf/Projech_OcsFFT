@@ -430,7 +430,6 @@ namespace Enf.OcsFFT.Transport
         /// <summary>Real ENF START transaction with a fake board; no WPF or hardware.</summary>
         public static void CheckEarlyStartRecording()
         {
-            for (int planar = 0; planar < 2; planar++)
             for (int fail = 0; fail < 2; fail++)
             {
                 string path = Path.Combine(Path.GetTempPath(), "enf-early-start-" + Guid.NewGuid().ToString("N") + ".enfdeep");
@@ -446,14 +445,14 @@ namespace Enf.OcsFFT.Transport
                         req.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
                         req.Channels.Add(new ChannelRequest { ChannelId = "CH2" });
                         dev.Configure(req, EnfProtocol.TmRaw, 1);
-                        var session = planar == 0 ? null : new PlanarLiveSession(dev, SampleCodeFormat.Int16,
+                        var session = new PlanarLiveSession(dev, SampleCodeFormat.Int16,
                             new int[] { 0, 1 }, 65536, null, new string[] { "CH1", "CH2" });
-                        var taps = new DeviceStreamSource[] {
-                            new DeviceStreamSource(dev, "CH1", 1000000, 2, session),
-                            new DeviceStreamSource(dev, "CH2", 1000000, 2, session)
+                        var taps = new PlanarChannelStreamSource[] {
+                            new PlanarChannelStreamSource(session, dev, 0, "CH1", 1000000),
+                            new PlanarChannelStreamSource(session, dev, 1, "CH2", 1000000)
                         };
                         var rec = new Enf.OcsFFT.Core.Storage.DeepRecordStream(path, 2, 1000000, 1024, true, true);
-                        EarlyRecordAttachment.AttachApproximate(taps, rec);
+                        session.AttachDeepRecorder(rec, null);
                         fake.BeforeStartAck = delegate
                         {
                             fake.PushData(MultiChannelDatagram(0, I16Data(100, 200, 300, 400),
@@ -463,13 +462,13 @@ namespace Enf.OcsFFT.Transport
                         try { dev.Start(); } catch (InvalidOperationException) { threw = true; }
                         if (fail == 0)
                         {
-                            WaitFor(delegate { return taps[0].FramesReceived == 1 && taps[1].FramesReceived == 1; }, 5000);
+                            WaitFor(delegate { return session.IngestedFrames == 1 && taps[0].BufferedCount >= 4 && taps[1].BufferedCount >= 4; }, 5000);
                             ok = !threw && dev.StartupBufferedDatagrams >= 1 && dev.StartupReplayedDatagrams >= 1
-                                && taps[0].FramesReceived == 1 && taps[1].FramesReceived == 1;
+                                && session.IngestedFrames == 1;
                             dev.Stop();
                         }
-                        else ok = threw && dev.State != DeviceState.Streaming && taps[0].FramesReceived == 0 && taps[1].FramesReceived == 0;
-                        foreach (var tap in taps) tap.SetRecordSink(null);
+                        else ok = threw && dev.State != DeviceState.Streaming && session.IngestedFrames == 0;
+                        session.Dispose();
                         bool closed = rec.Close();
                         long[] next = { 0, 0 };
                         long read = Enf.OcsFFT.Core.Storage.DeepRecordStream.ReadApproximateChunks(path,
@@ -486,20 +485,13 @@ namespace Enf.OcsFFT.Transport
                             });
                         long expectedCount = fail == 0 ? 8 : 0;
                         ok = ok && closed && read == expectedCount && rec.WrittenSamples == expectedCount
-                            && rec.DroppedSamples == 0 && rec.WriteFaults == 0;
-                        foreach (var tap in taps)
-                        {
-                            ok = ok && tap.RecordOfferedSamples == expectedCount / 2
-                                && tap.RecordPreAttachOverflowDropped == 0 && tap.RecordSinkFaults == 0
-                                && tap.OverflowDroppedSamples == (fail == 0 ? 2 : 0);
-                            tap.Dispose();
-                        }
-                        if (session != null) { ok = ok && session.FaultCount == 0 && session.RejectedFrames == 0; session.Dispose(); }
+                            && rec.DroppedSamples == 0 && rec.WriteFaults == 0
+                            && session.FaultCount == 0 && session.RejectedFrames == 0;
                         rec.Dispose();
                     }
                 }
                 finally { try { if (File.Exists(path)) File.Delete(path); } catch (IOException) { ok = false; } }
-                SelfTestHost.Check(ok, "early record covers actual ENF START buffering and failed ACK, planar=" + planar + " refused=" + fail);
+                SelfTestHost.Check(ok, "early record covers actual ENF START buffering and failed ACK, refused=" + fail);
             }
         }
 
@@ -521,7 +513,7 @@ namespace Enf.OcsFFT.Transport
                     dev.Configure(req, EnfProtocol.TmRaw, 1);
                     var session = new PlanarLiveSession(dev, bits == 8 ? SampleCodeFormat.Int8 : SampleCodeFormat.Int16,
                         new int[] { 0 }, 65536, null, new string[] { "CH1" });
-                    var planarTap = new DeviceStreamSource(dev, "CH1", 1000000, 1024, session);
+                    var planarTap = new PlanarChannelStreamSource(session, dev, 0, "CH1", 1000000);
                     double[] legacy = null;
                     EventHandler<DeviceDataEventArgs> handler = delegate(object sender, DeviceDataEventArgs e)
                     {
@@ -534,7 +526,7 @@ namespace Enf.OcsFFT.Transport
                     ushort flags = (ushort)(1 | ((bits == 8 ? EnfProtocol.FmtI8 : EnfProtocol.FmtI16) << 1));
                     fake.PushData(EnfTestBytes.Concat(EnfProtocol.StreamHeader(1, flags, 0),
                         EnfTestBytes.U32(1000000), new byte[4], EnfProtocol.Chunk(0, data)));
-                    WaitFor(delegate { return Volatile.Read(ref legacy) != null && session.IngestedFrames >= 1 && planarTap.FramesReceived >= 1; }, 5000);
+                    WaitFor(delegate { return Volatile.Read(ref legacy) != null && session.IngestedFrames >= 1 && planarTap.BufferedCount >= 3; }, 5000);
                     double[] observed = Volatile.Read(ref legacy);
                     bool parity = observed != null && observed.Length == 3 && session.FaultCount == 0
                         && session.RejectedFrames == 0 && session.Store.PublishedG == 3
@@ -553,7 +545,7 @@ namespace Enf.OcsFFT.Transport
                     dev.DataAvailable -= handler;
                     fake.PushData(EnfTestBytes.Concat(EnfProtocol.StreamHeader(1, flags, 1),
                         EnfTestBytes.U32(1000003), new byte[4], EnfProtocol.Chunk(0, data)));
-                    WaitFor(delegate { return session.IngestedFrames >= 2 && planarTap.FramesReceived >= 2; }, 5000);
+                    WaitFor(delegate { return session.IngestedFrames >= 2 && planarTap.BufferedCount >= 3; }, 5000);
                     double[] secondTap = planarTap.GenerateWireSegment(3, out tapStart);
                     parity = parity && tapStart == 3 && secondTap.Length == 3 && converted == 1 && session.IngestedFrames == 2
                         && session.Store.PublishedG == 6 && dev.LegacyDoubleChannelConversions == converted
@@ -561,13 +553,8 @@ namespace Enf.OcsFFT.Transport
                     SelfTestHost.Check(parity, "planar " + bits + "-bit fake wire matches legacy voltage and bypasses unused double conversion");
                     dev.Stop();
                     session.Dispose();
-                    planarTap.Dispose();
                 }
             }
-            // At rates above 1 MS/s, microsecond timestamps alone can
-            // constrain several possible sample gaps. Reproduce the actual
-            // planar path: Scope must keep displaying the estimated frames,
-            // while the exact-index recorder must not label them as exact.
             var highRateBoard = new FakeEnfBoard();
             using (var dev = new EnfDevice(highRateBoard, highRateBoard.Source, null))
             {
@@ -578,43 +565,35 @@ namespace Enf.OcsFFT.Transport
                 dev.Configure(req, EnfProtocol.TmRaw, 1);
                 var live = new PlanarLiveSession(dev, SampleCodeFormat.Int16, new int[] { 0, 1 }, 65536, null,
                     new string[] { "CH1", "CH2" }, true);
-                var tap = new DeviceStreamSource(dev, "CH1", 2000000, 1024, live);
+                var approxLive = new PlanarLiveSession(dev, SampleCodeFormat.Int16, new int[] { 0, 1 }, 65536, null,
+                    new string[] { "CH1", "CH2" }, true);
+                var tap = new PlanarChannelStreamSource(live, dev, 0, "CH1", 2000000);
+                var tap2 = new PlanarChannelStreamSource(live, dev, 1, "CH2", 2000000);
                 var legacyHighRate = new List<DeviceFrame>();
                 EventHandler<DeviceDataEventArgs> legacyHighRateHandler = delegate(object sender, DeviceDataEventArgs e)
                 {
                     lock (legacyHighRate) legacyHighRate.Add(e.Frame);
                 };
                 dev.DataAvailable += legacyHighRateHandler;
-                var tap2 = new DeviceStreamSource(dev, "CH2", 2000000, 1024, live);
                 string approximatePath = Path.Combine(Path.GetTempPath(), "enf-fake-approx-" + Guid.NewGuid().ToString("N") + ".enfdeep");
+                string exactPath = Path.Combine(Path.GetTempPath(), "enf-fake-exact-" + Guid.NewGuid().ToString("N") + ".enfdeep");
                 var approximateRecord = new Enf.OcsFFT.Core.Storage.DeepRecordStream(approximatePath, 2, 2000000, 1024, true);
-                var approximateTap1 = new DeviceStreamSource(dev, "CH1", 2000000, 1024, live);
-                var approximateTap2 = new DeviceStreamSource(dev, "CH2", 2000000, 1024, live);
-                approximateTap1.SetApproximateRecordSink(approximateRecord, 0);
-                approximateTap2.SetApproximateRecordSink(approximateRecord, 1);
-                string legacyPath = Path.Combine(Path.GetTempPath(), "enf-fake-legacy-approx-" + Guid.NewGuid().ToString("N") + ".enfdeep");
-                var legacyRecord = new Enf.OcsFFT.Core.Storage.DeepRecordStream(legacyPath, 1, 2000000, 1024, true);
-                var legacyTap = new DeviceStreamSource(dev, "CH1", 2000000, 1024);
-                var exactLegacyTap = new DeviceStreamSource(dev, "CH1", 2000000, 1024);
-                legacyTap.SetApproximateRecordSink(legacyRecord, 0);
-                long legacyExactOffered = 0;
-                exactLegacyTap.SetRecordSink(delegate(long first, double[] values, int count)
-                    { Interlocked.Add(ref legacyExactOffered, count); });
-                long recorded = 0;
-                tap.SetRecordSink(delegate(long first, double[] values, int count) { Interlocked.Add(ref recorded, count); });
+                var exactRecord = new Enf.OcsFFT.Core.Storage.DeepRecordStream(exactPath, 2, 2000000, 1024);
+                live.AttachDeepRecorder(exactRecord, null);
+                approxLive.AttachDeepRecorder(approximateRecord, null);
                 dev.Start();
                 ushort flags = (ushort)(1 | (EnfProtocol.FmtI8 << 1));
                 byte[] data = new byte[] { 128, 0, 127, 5 };
                 for (ushort i = 0; i < 3; i++)
                     highRateBoard.PushData(EnfTestBytes.Concat(EnfProtocol.StreamHeader(1, flags, i),
                         EnfTestBytes.U32((uint)(1000000 + 2 * i)), new byte[4], EnfProtocol.Chunk(0, data), EnfProtocol.Chunk(1, data)));
-                WaitFor(delegate { lock (legacyHighRate) return tap.FramesReceived >= 3 && tap2.FramesReceived >= 3 && legacyHighRate.Count >= 3; }, 5000);
+                WaitFor(delegate { lock (legacyHighRate) return live.IngestedFrames >= 3 && approxLive.IngestedFrames >= 3 && legacyHighRate.Count >= 3; }, 5000);
                 long start, start2; double[] displayed = tap.GenerateWireSegment(20, out start);
                 double[] displayed2 = tap2.GenerateWireSegment(20, out start2);
                 bool ok = start == 0 && start2 == 0 && displayed.Length == 12 && displayed2.Length == 12
-                    && tap2.EstimatedIndexFrames == 2 && live.SampleIndexEstimated
-                    && live.CompatibilityRejectedFrames == 0 && tap.EstimatedIndexFrames == 2
-                    && tap.IndexIntegrityAnomaly && recorded == 4 && tap.RecordUnindexedSamples == 8;
+                    && live.Store.EstimatedIndexFrames == 2 && live.SampleIndexEstimated
+                    && live.CompatibilityRejectedFrames == 0 && tap.IndexIntegrityAnomaly && tap2.IndexIntegrityAnomaly
+                    && live.RecorderUnindexedChunks == 4 && live.RecorderRejectedChunks == 4;
                 lock (legacyHighRate)
                 {
                     ok = ok && legacyHighRate.Count == 3;
@@ -628,32 +607,9 @@ namespace Enf.OcsFFT.Transport
                                 && Math.Abs(displayed2[f * 4 + i] - legacyFrame.Channels[1].Analog[i]) < 1e-12;
                     }
                 }
-                dev.Stop(); dev.DataAvailable -= legacyHighRateHandler; live.Dispose(); tap.Dispose(); tap2.Dispose();
-                legacyTap.SetRecordSink(null); exactLegacyTap.SetRecordSink(null);
-                bool legacyClosed = legacyRecord.Close();
-                bool legacyOk = legacyTap.RecordOfferedSamples == 12 && legacyTap.RecordUnindexedSamples == 0
-                    && legacyTap.EstimatedIndexFrames == 2 && legacyExactOffered == 4
-                    && exactLegacyTap.RecordUnindexedSamples == 8 && legacyClosed;
-                long legacyRead = 0;
-                long legacyTotal = Enf.OcsFFT.Core.Storage.DeepRecordStream.ReadApproximateChunks(legacyPath,
-                    delegate(int ch, long index, double[] values, int count)
-                    {
-                        if (ch != 0 || index != legacyRead || legacyRead + count > displayed.Length) legacyOk = false;
-                        else for (int i = 0; i < count; i++)
-                            if (Math.Abs(values[i] - displayed[(int)legacyRead + i]) > 1e-12) legacyOk = false;
-                        legacyRead += count;
-                    });
-                bool legacyExactReadRefused = false;
-                try { Enf.OcsFFT.Core.Storage.DeepRecordStream.ReadAllChunks(legacyPath, null); }
-                catch (InvalidDataException) { legacyExactReadRefused = true; }
-                legacyOk = legacyOk && legacyRead == 12 && legacyTotal == 12 && legacyExactReadRefused;
-                legacyTap.Dispose(); exactLegacyTap.Dispose(); legacyRecord.Dispose();
-                try { File.Delete(legacyPath); } catch (IOException) { legacyOk = false; }
-                SelfTestHost.Check(legacyOk, "fake ENF legacy frames preserve uncertain samples in ENFDEEP2 and refuse exact recording");
-                approximateTap1.SetRecordSink(null); approximateTap2.SetRecordSink(null);
-                bool approximateOk = approximateTap1.RecordOfferedSamples == 12 && approximateTap2.RecordOfferedSamples == 12
-                    && approximateTap1.RecordUnindexedSamples == 0 && approximateTap2.RecordUnindexedSamples == 0
-                    && approximateTap1.PlanarIngressIncomplete && approximateRecord.Close();
+                dev.Stop(); dev.DataAvailable -= legacyHighRateHandler; live.Dispose(); approxLive.Dispose();
+                bool exactClosed = exactRecord.Close();
+                bool approximateOk = exactClosed && exactRecord.WrittenSamples == 8 && approximateRecord.Close();
                 long n0 = 0, n1 = 0;
                 long saved = Enf.OcsFFT.Core.Storage.DeepRecordStream.ReadApproximateChunks(approximatePath,
                     delegate(int ch, long index, double[] values, int count)
@@ -669,13 +625,11 @@ namespace Enf.OcsFFT.Transport
                 try { Enf.OcsFFT.Core.Storage.DeepRecordStream.ReadAllChunks(approximatePath, null); }
                 catch (InvalidDataException) { exactRefused = true; }
                 approximateOk = approximateOk && saved == 24 && n0 == 12 && n1 == 12 && exactRefused;
-                approximateTap1.Dispose(); approximateTap2.Dispose(); approximateRecord.Dispose();
-                try { File.Delete(approximatePath); } catch (IOException) { approximateOk = false; }
+                exactRecord.Dispose(); approximateRecord.Dispose();
+                try { if (File.Exists(approximatePath)) File.Delete(approximatePath); if (File.Exists(exactPath)) File.Delete(exactPath); } catch (IOException) { approximateOk = false; }
                 SelfTestHost.Check(ok, "planar two-channel 2 MS/s fake wire keeps estimated timestamps visible but excludes them from exact-index recording");
                 SelfTestHost.Check(approximateOk, "fake ENF two-channel estimated frames persist as ENFDEEP2 and exact readers refuse them");
             }
-            // RAW format is per datagram, not implied by the requested ADC
-            // resolution. Verify both widths in one normalized live session.
             var mixedBoard = new FakeEnfBoard();
             using (var dev = new EnfDevice(mixedBoard, mixedBoard.Source, null))
             {
@@ -685,7 +639,7 @@ namespace Enf.OcsFFT.Transport
                 dev.Configure(req, EnfProtocol.TmRaw, 1);
                 var live = new PlanarLiveSession(dev, SampleCodeFormat.Int16, new int[] { 0 }, 65536, null,
                     new string[] { "CH1" }, true);
-                var tap = new DeviceStreamSource(dev, "CH1", 1000000, 1024, live);
+                var tap = new PlanarChannelStreamSource(live, dev, 0, "CH1", 1000000);
                 var legacy = new List<double>();
                 dev.DataAvailable += delegate(object sender, DeviceDataEventArgs args)
                 {
@@ -698,7 +652,7 @@ namespace Enf.OcsFFT.Transport
                     EnfTestBytes.U32(1000000), new byte[4], EnfProtocol.Chunk(0, new byte[] { 128, 0, 127 })));
                 mixedBoard.PushData(EnfTestBytes.Concat(EnfProtocol.StreamHeader(1, f16, 1),
                     EnfTestBytes.U32(1000003), new byte[4], EnfProtocol.Chunk(0, I16Data(short.MinValue, 0, 32512))));
-                WaitFor(delegate { return tap.FramesReceived >= 2; }, 5000);
+                WaitFor(delegate { return live.IngestedFrames >= 2 && tap.BufferedCount >= 6; }, 5000);
                 long start; double[] actual = tap.GenerateWireSegment(16, out start);
                 bool same;
                 lock (legacy)
@@ -708,11 +662,9 @@ namespace Enf.OcsFFT.Transport
                     for (int i = 0; i < Math.Min(actual.Length, legacy.Count); i++)
                         same = same && Math.Abs(actual[i] - legacy[i]) < 1e-12;
                 }
-                dev.Stop(); live.Dispose(); tap.Dispose();
+                dev.Stop(); live.Dispose();
                 SelfTestHost.Check(same, "planar normalized live tap matches mixed 8/16-bit fake-wire packets");
             }
-            // Exercise every aggregated transfer against the existing device
-            // conversion before enabling it in the compatibility bridge.
             foreach (byte mode in new byte[] { EnfProtocol.TmMinmax, EnfProtocol.TmAvg,
                 EnfProtocol.TmSkip, EnfProtocol.TmRms, EnfProtocol.TmSum })
             {
@@ -725,7 +677,7 @@ namespace Enf.OcsFFT.Transport
                     dev.Configure(req, mode, 2);
                     var format = mode == EnfProtocol.TmSum ? SampleCodeFormat.Float64 : SampleCodeFormat.Int16;
                     var live = new PlanarLiveSession(dev, format, new int[] { 0 }, 65536, null, new string[] { "CH1" });
-                    var tap = new DeviceStreamSource(dev, "CH1", dev.EffectiveSampleRateHz, 1024, live);
+                    var tap = new PlanarChannelStreamSource(live, dev, 0, "CH1", dev.EffectiveSampleRateHz);
                     double[] observed = null;
                     dev.DataAvailable += delegate(object sender, DeviceDataEventArgs args)
                     {
@@ -743,7 +695,7 @@ namespace Enf.OcsFFT.Transport
                     dev.Start();
                     board.PushData(EnfTestBytes.Concat(EnfProtocol.StreamHeader(1, flags, 0),
                         EnfTestBytes.U32(1000000), new byte[4], EnfProtocol.Chunk(0, raw)));
-                    WaitFor(delegate { return Volatile.Read(ref observed) != null && tap.FramesReceived > 0; }, 5000);
+                    WaitFor(delegate { return Volatile.Read(ref observed) != null && live.IngestedFrames > 0 && tap.BufferedCount > 0; }, 5000);
                     long start;
                     double[] actual = tap.GenerateWireSegment(32, out start);
                     double[] expected = Volatile.Read(ref observed);
@@ -752,12 +704,10 @@ namespace Enf.OcsFFT.Transport
                     if (expected != null)
                         for (int i = 0; i < Math.Min(actual.Length, expected.Length); i++)
                             same = same && Math.Abs(actual[i] - expected[i]) < 1e-12;
-                    dev.Stop(); live.Dispose(); tap.Dispose();
+                    dev.Stop(); live.Dispose();
                     SelfTestHost.Check(same, "planar-backed tap matches fake wire aggregate transfer mode " + mode.ToString(CultureInfo.InvariantCulture));
                 }
             }
-            // The planar subscription is installed before START and remains
-            // live through the post-ACK same-session EOS callback barrier.
             var lifecycleBoard = new FakeEnfBoard();
             using (var dev = new EnfDevice(lifecycleBoard, lifecycleBoard.Source, null))
             using (var ack = new ManualResetEvent(false))
@@ -768,62 +718,68 @@ namespace Enf.OcsFFT.Transport
                 dev.Configure(req, EnfProtocol.TmRaw, 1);
                 var session = new PlanarLiveSession(dev, SampleCodeFormat.Int8,
                     new int[] { 0 }, 65536, null, new string[] { "CH1" });
-                var liveTap = new DeviceStreamSource(dev, "CH1", 1000000, 1024, session);
-                var recording = new List<double>();
-                var recordStarts = new List<long>();
-                liveTap.SetRecordSink(delegate(long firstIndex, double[] samples, int count)
+                var liveTap = new PlanarChannelStreamSource(session, dev, 0, "CH1", 1000000);
+                string recPath = Path.Combine(Path.GetTempPath(), "enf-eos-planar-" + Guid.NewGuid().ToString("N") + ".enfdeep");
+                var rec = new Enf.OcsFFT.Core.Storage.DeepRecordStream(recPath, 1, 1000000, 1024);
+                try
                 {
-                    lock (recording)
+                    session.AttachDeepRecorder(rec, null);
+                    ushort flags = (ushort)(1 | (EnfProtocol.FmtI8 << 1));
+                    lifecycleBoard.BeforeStartAck = delegate
                     {
-                        recordStarts.Add(firstIndex);
-                        for (int i = 0; i < count; i++) recording.Add(samples[i]);
-                    }
-                });
-                ushort flags = (ushort)(1 | (EnfProtocol.FmtI8 << 1));
-                lifecycleBoard.BeforeStartAck = delegate
-                {
-                    lifecycleBoard.PushData(EnfTestBytes.Concat(EnfProtocol.StreamHeader(1, flags, 0),
-                        EnfTestBytes.U32(1000000), new byte[4], EnfProtocol.Chunk(0, new byte[] { 251, 6 })));
-                };
-                dev.Start();
-                WaitFor(delegate { return session.IngestedFrames >= 1; }, 5000);
-                lifecycleBoard.AfterStopAck = delegate { ack.Set(); };
-                Exception senderFailure = null;
-                var sender = new Thread(delegate()
-                {
-                    try
+                        lifecycleBoard.PushData(EnfTestBytes.Concat(EnfProtocol.StreamHeader(1, flags, 0),
+                            EnfTestBytes.U32(1000000), new byte[4], EnfProtocol.Chunk(0, new byte[] { 251, 6 })));
+                    };
+                    dev.Start();
+                    WaitFor(delegate { return session.IngestedFrames >= 1; }, 5000);
+                    lifecycleBoard.AfterStopAck = delegate { ack.Set(); };
+                    Exception senderFailure = null;
+                    var sender = new Thread(delegate()
                     {
-                        if (!ack.WaitOne(1000)) throw new InvalidOperationException("STOP ACK not observed");
-                        Thread.Sleep(25);
-                        lifecycleBoard.PushData(EnfTestBytes.Concat(EnfProtocol.StreamHeader(1, flags, 1),
-                            EnfTestBytes.U32(1000002), new byte[4], EnfProtocol.Chunk(0, new byte[] { 7, 8 })));
-                        lifecycleBoard.PushEos(2, 4, 4);
-                    }
-                    catch (Exception ex) { senderFailure = ex; }
-                });
-                sender.IsBackground = true;
-                sender.Start();
-                bool marker = dev.StopAndObserveTail(1000);
-                bool joined = sender.Join(5000);
-                double first, last;
-                bool ok = joined && senderFailure == null && marker && dev.StartupBufferedDatagrams >= 1
-                    && session.IngestedFrames == 2 && session.Store.PublishedG == 4
-                    && session.Store.TryReadRawSample(0, 0, out first) && first == -5
-                    && session.Store.TryReadRawSample(0, 3, out last) && last == 8
-                    && session.RejectedFrames == 0 && session.FaultCount == 0;
-                session.Dispose();
-                long tapStart;
-                double[] tapSamples = liveTap.GenerateWireSegment(16, out tapStart);
-                lock (recording)
-                {
-                    ok = ok && tapStart == 0 && tapSamples.Length == 4 && recording.Count == 4
+                        try
+                        {
+                            if (!ack.WaitOne(1000)) throw new InvalidOperationException("STOP ACK not observed");
+                            Thread.Sleep(25);
+                            lifecycleBoard.PushData(EnfTestBytes.Concat(EnfProtocol.StreamHeader(1, flags, 1),
+                                EnfTestBytes.U32(1000002), new byte[4], EnfProtocol.Chunk(0, new byte[] { 7, 8 })));
+                            lifecycleBoard.PushEos(2, 4, 4);
+                        }
+                        catch (Exception ex) { senderFailure = ex; }
+                    });
+                    sender.IsBackground = true;
+                    sender.Start();
+                    bool marker = dev.StopAndObserveTail(1000);
+                    bool joined = sender.Join(5000);
+                    double first, last;
+                    bool ok = joined && senderFailure == null && marker && dev.StartupBufferedDatagrams >= 1
+                        && session.IngestedFrames == 2 && session.Store.PublishedG == 4
+                        && session.Store.TryReadRawSample(0, 0, out first) && first == -5
+                        && session.Store.TryReadRawSample(0, 3, out last) && last == 8
+                        && session.RejectedFrames == 0 && session.FaultCount == 0;
+                    session.Dispose();
+                    long tapStart;
+                    double[] tapSamples = liveTap.GenerateWireSegment(16, out tapStart);
+                    var recorded = new List<double>();
+                    var recordStarts = new List<long>();
+                    bool closed = rec.Close();
+                    long read = Enf.OcsFFT.Core.Storage.DeepRecordStream.ReadAllChunks(recPath,
+                        delegate(int ch, long firstIdx, double[] samples, int count)
+                        {
+                            recordStarts.Add(firstIdx);
+                            for (int i = 0; i < count; i++) recorded.Add(samples[i]);
+                        });
+                    ok = ok && closed && read == 4 && tapStart == 0 && tapSamples.Length == 4 && recorded.Count == 4
                         && recordStarts.Count == 2 && recordStarts[0] == 0 && recordStarts[1] == 2
-                        && liveTap.RecordOfferedSamples == 4 && liveTap.RecordSinkFaults == 0;
-                    for (int i = 0; i < Math.Min(tapSamples.Length, recording.Count); i++)
-                        ok = ok && tapSamples[i] == recording[i];
+                        && session.RecorderRejectedChunks == 0;
+                    for (int i = 0; i < Math.Min(tapSamples.Length, recorded.Count); i++)
+                        ok = ok && Math.Abs(tapSamples[i] - recorded[i]) < 1e-12;
+                    SelfTestHost.Check(ok, "planar fake wire retains the pre-START prefix and post-ACK tail through EOS, tap and deep recorder");
                 }
-                liveTap.Dispose();
-                SelfTestHost.Check(ok, "planar fake wire retains the pre-START prefix and post-ACK tail through EOS, tap and recording sink");
+                finally
+                {
+                    rec.Dispose();
+                    try { if (File.Exists(recPath)) File.Delete(recPath); } catch (IOException) { }
+                }
             }
         }
 

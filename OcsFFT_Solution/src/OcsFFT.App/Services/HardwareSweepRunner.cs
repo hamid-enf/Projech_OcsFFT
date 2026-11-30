@@ -16,6 +16,7 @@ using System.Diagnostics;
 using System.Threading;
 using System.Windows;
 using Enf.OcsFFT.Core;
+using Enf.OcsFFT.Core.Acquisition;
 using Enf.OcsFFT.Core.Calibration;
 using Enf.OcsFFT.Core.Devices;
 using Enf.OcsFFT.Core.Signals;
@@ -76,8 +77,9 @@ namespace Enf.OcsFFT.App.Services
             double vref = cal.EffectiveVrefVolts > 0.5 ? cal.EffectiveVrefVolts : 3.3;
             bool prevIndep = board.IndependentAdcTimers;
 
-            DeviceStreamSource tap1 = null;
-            DeviceStreamSource tap2 = null;
+            PlanarLiveSession planarSession = null;
+            PlanarChannelStreamSource tap1 = null;
+            PlanarChannelStreamSource tap2 = null;
             bool startedStream = false;
             bool startedDac = false;
 
@@ -98,8 +100,16 @@ namespace Enf.OcsFFT.App.Services
                 board.Configure(req, EnfProtocol.TmRaw, 1);
                 double actualFs = board.EffectiveSampleRateHz > 0.0 ? board.EffectiveSampleRateHz : requestedFsHz;
 
-                tap1 = new DeviceStreamSource(board, "CH1", actualFs, DeviceStreamSource.DefaultCapacity);
-                tap2 = new DeviceStreamSource(board, "CH2", actualFs, DeviceStreamSource.DefaultCapacity);
+                planarSession = new PlanarLiveSession(
+                    board,
+                    SampleCodeFormat.Int16,
+                    new int[] { 0, 1 },
+                    262144L,
+                    null,
+                    new string[] { "CH1", "CH2" },
+                    true);
+                tap1 = new PlanarChannelStreamSource(planarSession, board, 0, "CH1", actualFs);
+                tap2 = new PlanarChannelStreamSource(planarSession, board, 1, "CH2", actualFs);
                 board.Start();
                 startedStream = true;
 
@@ -196,9 +206,8 @@ namespace Enf.OcsFFT.App.Services
             }
             finally
             {
-                if (tap1 != null) { try { tap1.Dispose(); } catch (Exception) { } }
-                if (tap2 != null) { try { tap2.Dispose(); } catch (Exception) { } }
                 if (startedStream) { try { board.Stop(); } catch (Exception) { } }
+                if (planarSession != null) { try { planarSession.Dispose(); } catch (Exception) { } }
                 if (startedDac) { try { board.SetDacStop(0); } catch (Exception) { } }
                 try { board.IndependentAdcTimers = prevIndep; } catch (Exception) { }
             }

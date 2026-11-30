@@ -273,8 +273,8 @@ namespace Enf.OcsFFT.Core.Acquisition
                 snap.Vpp = mx - mn;
                 snap.Mean = sum / cnt;
                 snap.Rms = Math.Sqrt(sq / cnt);
-                double var = (sq / cnt) - snap.Mean * snap.Mean;
-                snap.AcRms = Math.Sqrt(var > 0.0 ? var : 0.0);
+                double variance = (sq / cnt) - snap.Mean * snap.Mean;
+                snap.AcRms = Math.Sqrt(variance > 0.0 ? variance : 0.0);
             }
         }
 

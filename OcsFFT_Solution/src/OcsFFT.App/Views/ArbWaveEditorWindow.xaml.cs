@@ -127,6 +127,7 @@ namespace Enf.OcsFFT.App.Views
         private bool _markPeaks;
         // R226: the seam guides (midline + start/end) + the measurement cursors
         private bool _seamGuides;
+        private volatile bool _closed;
         /// <summary>The draw cap: a chart-editable table (beyond this the
         /// ops and the sources stay the honest editors).</summary>
         private const int DrawMaxSamples = 1000000;
@@ -177,6 +178,12 @@ namespace Enf.OcsFFT.App.Views
 
             SetEditingChannel(false);
             SetView(ViewMode.ChA);
+        }
+
+        protected override void OnClosed(EventArgs e)
+        {
+            _closed = true;
+            base.OnClosed(e);
         }
 
         protected override void OnPreviewKeyDown(KeyEventArgs e)
@@ -1844,6 +1851,7 @@ namespace Enf.OcsFFT.App.Views
                 }
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
+                    if (_closed) return;
                     Log.Info("ARB dac-buffer mode=" + mode + " " + verdict);
                     BoardOutText.Text = verdict;
                 }));
@@ -2179,6 +2187,7 @@ namespace Enf.OcsFFT.App.Views
                 }
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
+                    if (_closed) return;
                     Log.Info("ARB dac ch=" + label + " " + verdict);
                     BoardOutText.Text = verdict;
                     if (verdict.IndexOf("RUNNING", StringComparison.Ordinal) >= 0)
@@ -2277,6 +2286,7 @@ namespace Enf.OcsFFT.App.Views
                 }
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
+                    if (_closed) return;
                     Log.Info("ARB dac sync: " + verdict);
                     BoardOutText.Text = verdict;
                 }));
@@ -2309,6 +2319,7 @@ namespace Enf.OcsFFT.App.Views
                 }
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
+                    if (_closed) return;
                     Log.Info("ARB dac ch=" + label + " " + verdict);
                     BoardOutText.Text = verdict;
                 }));

@@ -1063,8 +1063,8 @@ namespace Enf.OcsFFT.Core.Signals
             }
 
             double mean = sum / n;
-            double var = Math.Max(0.0, sumSq / n - mean * mean);
-            double std = Math.Sqrt(var);
+            double variance = Math.Max(0.0, sumSq / n - mean * mean);
+            double std = Math.Sqrt(variance);
             double rms = Math.Sqrt(sumSq / n);
 
             if (maxE - minE < 1e-12)

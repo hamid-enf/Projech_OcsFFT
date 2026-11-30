@@ -1681,12 +1681,6 @@ namespace Enf.OcsFFT.App
             ShowInstrument(WorkbenchInstruments.PowerProfiler);
         }
 
-        private void OnRawV2Scope(object sender, RoutedEventArgs e)
-        {
-            var window = new RawV2ScopeWindow { Owner = this };
-            window.Show();
-        }
-
         private void OnOscilloscope(object sender, RoutedEventArgs e)
         {
             // Phase 4 analog instrument: CH1..CH4 rolling scope with live

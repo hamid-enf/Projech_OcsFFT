@@ -91,12 +91,10 @@ namespace Enf.OcsFFT.Core
             var done = new ManualResetEvent(false);
             var frames = new List<DeviceFrame>();
             int completions = 0, errors = 0;
-            DeviceStreamSource tap = null;
             try
             {
                 backend.Open();
                 if (backend.State != DeviceState.Idle || backend.Capabilities == null) return "Open did not expose capabilities";
-                if (analog) tap = new DeviceStreamSource(backend, channel, 1000, 64);
                 backend.DataAvailable += delegate(object sender, DeviceDataEventArgs e) { lock (frames) frames.Add(e.Frame); };
                 backend.Completed += delegate { Interlocked.Increment(ref completions); done.Set(); };
                 backend.Error += delegate { Interlocked.Increment(ref errors); done.Set(); };
@@ -127,18 +125,11 @@ namespace Enf.OcsFFT.Core
                     }
                     offset += length;
                 }
-                if (tap != null)
-                {
-                    double[] read = tap.Generate(64);
-                    if (read.Length != Analog.Length || tap.GapCount != 0 || tap.GapSamples != 0) return "clean analog tap differs";
-                    for (int i = 0; i < read.Length; i++) if (read[i] != Analog[i]) return "analog tap samples differ";
-                }
                 return SameBytes(original, File.ReadAllBytes(path)) ? null : "source bytes changed";
             }
             catch (Exception ex) { return ex.GetType().Name + ": " + ex.Message; }
             finally
             {
-                if (tap != null) tap.Dispose();
                 backend.Close();
                 done.Close();
             }

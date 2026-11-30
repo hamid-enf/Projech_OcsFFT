@@ -33,6 +33,7 @@ namespace Enf.OcsFFT.Core.Acquisition
         private long _cursorG = -1L;
         private long _emittedTotal;
         private long _wireEpoch;
+        private long _acknowledgedRateTransitions;
         private long _gapEvents;
         private long _gapSamples;
         private long _overflowDroppedSamples;
@@ -128,6 +129,14 @@ namespace Enf.OcsFFT.Core.Acquisition
 
         public long GapSamples { get { return Interlocked.Read(ref _gapSamples); } }
         public long OverflowDroppedSamples { get { return Interlocked.Read(ref _overflowDroppedSamples); } }
+        public long ObservedRateChanges
+        {
+            get
+            {
+                long d = _session.Store.RateTransitionsAccepted - Volatile.Read(ref _acknowledgedRateTransitions);
+                return d > 0L ? d : 0L;
+            }
+        }
 
         public bool IndexIntegrityAnomaly
         {
@@ -138,6 +147,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                     || _session.RejectedFrames != 0
                     || _session.FaultCount != 0
                     || _session.Store.IsFaulted
+                    || _session.Store.RateTransitionsAccepted != Volatile.Read(ref _acknowledgedRateTransitions)
                     || _session.Store.RateTransitionsRejected != 0;
             }
         }
@@ -170,6 +180,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                     && _session.RejectedFrames == 0
                     && _session.FaultCount == 0
                     && !_session.Store.IsFaulted
+                    && _session.Store.RateTransitionsAccepted == Volatile.Read(ref _acknowledgedRateTransitions)
                     && _session.Store.RateTransitionsRejected == 0;
             }
         }
@@ -181,6 +192,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                 return !_session.Store.IsFaulted
                     && _session.RejectedFrames == 0
                     && _session.FaultCount == 0
+                    && _session.Store.RateTransitionsAccepted == Volatile.Read(ref _acknowledgedRateTransitions)
                     && _session.Store.RateTransitionsRejected == 0;
             }
         }
@@ -288,6 +300,7 @@ namespace Enf.OcsFFT.Core.Acquisition
             {
                 _cursorG = _session.Store.PublishedG;
                 _wireEpoch++;
+                Volatile.Write(ref _acknowledgedRateTransitions, _session.Store.RateTransitionsAccepted);
             }
         }
 

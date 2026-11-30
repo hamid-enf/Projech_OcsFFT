@@ -98,10 +98,6 @@ namespace Enf.OcsFFT.Core.Signals
                 {
                     var pcs = _source as Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource;
                     if (pcs != null) return pcs.WireIndexApproximatelyVerified;
-                    var dss = _source as Enf.OcsFFT.Core.Devices.DeviceStreamSource;
-                    if (dss != null) return dss.WireIndexApproximatelyVerified;
-                    var pss = _source as Enf.OcsFFT.Core.Devices.PumpedSampleSource;
-                    if (pss != null) return pss.WireIndexApproximatelyVerified;
                     // Unknown source: approximate is just verified
                     return _source.WireIndexVerified;
                 }
