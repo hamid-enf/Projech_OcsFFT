@@ -1,7 +1,11 @@
-﻿# Building & Testing ENF OcsFFT
+# Building & Testing ENF OcsFFT
 
-> **Current acquisition status:** The ENF2 experimental window is not the
-> live board path. See [acquisition handoff](ACQUISITION_HANDOFF_FA.md) and
+> **Current status:** `OcsFFT.sln` targets **.NET 10** (`net10.0-windows` for WPF /
+> `net10.0` for Core, Transport, Licensing, and Core.Tests) with the 100% native
+> WPF / `WriteableBitmap` chart engine (`OcsFFT.Charting.Native` + `OcsFFT.Charting`)
+> and the unified `PlanarLiveSession` / `PlanarAcquisitionStore` acquisition path.
+> Legacy `SciChart`, `ENF2`, and `DeviceStreamSource`/`StreamPump` paths have been removed.
+> See [acquisition handoff](ACQUISITION_HANDOFF_FA.md) and
 > [R24 status](R24_IMPLEMENTATION_STATUS.md). A successful build or self-test
 > does not establish board throughput or losslessness.
 
@@ -48,7 +52,8 @@ prompt for a 32-bit app run).
 - NuGet restore or an already-populated package cache: the Core and Transport
   projects reference packages including `System.Management`,
   `System.IO.Ports` and `System.Security.Cryptography.ProtectedData`.
-  SciChart binaries are referenced from `libs/`.
+  All charting is implemented natively in `OcsFFT.Charting.Native`, `OcsFFT.Charting`,
+  and `OcsFFT.App/Controls/` (no external chart SDK DLLs required).
 
 ## Build & run
 
@@ -93,21 +98,19 @@ python tools\static_checks.py
 ```
 
 The number of checks may change; use the exit code and actual results. The suite encodes the real
-build/run traps this project has hit (BOM, XAML comment `--`,
-cross-assembly clr-namespace, SciChart xmlns/StrokeThickness/usings,
-themed window roots, handler stubs, licence-key sync against
-`RuntimeLicense.txt` and the `License.json` KeyCode witness, …).
+build/run traps this project has hit (UTF-8 BOM, XAML comment `--`,
+cross-assembly clr-namespace, native chart isolation and pacing guards,
+themed window roots, handler stubs, …).
 
 ## Troubleshooting
 
 | Symptom | Fix |
 | --- | --- |
-| **"The tag 'SimpleLineChart'/'DigitalLaneChart' does not exist in XML namespace '…Enf.OcsFFT.Charting'"** (build of the App fails; tests still pass) | **The working copy is stale or torn.** The test exe builds only Core/Licensing/Transport — the App and Charting projects can be several rounds behind while tests stay green. Verify the version fingerprint: `git log --oneline -1` must show the newest commit and `git status` must be clean (a mismatched OscilloscopeWindow.xaml from an older round puts the chart tag on a different line number — that is how a stale copy is detected). Recovery: inspect `git status` and the active branch, fetch its remote, and use a fast-forward update only after preserving local changes; do not reset or switch branches blindly. Then, if appropriate, delete the `.vs` folder and **Clean + Rebuild the whole solution** (not just the test project). If an error remains, send the FIRST error from the **Output pane** (Build), not the Error List. |
-| **SciChart warning: "The runtime license key is not valid"** | Open **Tools → SciChart licence diagnostics…** and press *Copy details* — it shows the key source, length and SHA-256 actually in use. To swap the key without rebuilding, place the runtime-key FILE (one bare token, copied byte-exact — never retyped) next to `OcsFFT.exe` as `SciChartRuntimeLicense.txt`, or replace `libs/SciChart/RuntimeLicense.txt` in the repo, and restart. The startup log records the chosen source and SHA-256. |
+| **"The tag 'NativeDigitalLaneChart'/'NativeHeatmapChart' does not exist in XML namespace '…Enf.OcsFFT.Charting.Views'"** (build of the App fails; tests still pass) | **The working copy is stale or torn.** The test exe builds only Core/Licensing/Transport — the App and Charting projects can be several rounds behind while tests stay green. Verify the version fingerprint: `git log --oneline -1` must show the newest commit and `git status` must be clean. Recovery: inspect `git status` and the active branch, fetch its remote, and use a fast-forward update only after preserving local changes; do not reset or switch branches blindly. Then, if appropriate, delete the `.vs` folder and **Clean + Rebuild the whole solution** (not just the test project). If an error remains, send the FIRST error from the **Output pane** (Build), not the Error List. |
+| **Chart performance / GPU composition tuning** | Open **Tools → Settings… → Performance**, enable **Software rendering** (`RenderMode.SoftwareOnly`), or cap **Max chart FPS** (`NativeRenderPolicy.MaxFps`: Unlimited / 60 / 30 / 20 FPS). Settings apply to all native WPF and `WriteableBitmap` surfaces (`NativeScopeChart`, `NativeFftChart`, `NativeScopeHeatmap`, `NativeChartSurface`). |
 | `NETSDK` or targeting pack errors | Install the .NET 10 SDK and compatible Windows desktop tooling |
-| **`NU1105: Unable to find project information for …OcsFFT.Charting.csproj`** (or "not part of the current solution") | The working copy is out of sync: the `OcsFFT.sln` on disk is older than the `App.csproj`. Inspect `git status` and the active branch, update it safely without discarding local work, then reopen and rebuild. Check that the solution includes the projects referenced by the app. |
-| "The tag 'SciChartSurface' does not exist in XML namespace" | Same root cause as NU1105 (stale VS project cache) — verify the active checkout and restore, reopen, rebuild. **Never add SciChart references manually**: all references (incl. the SciChart DLLs under `libs/SciChart`) are declared in the `.csproj` files in git. |
-| OcsFFT.Charting missing in Solution Explorer | Compare the solution to the active checkout and restore it safely without discarding local changes. |
+| **`NU1105: Unable to find project information for …OcsFFT.Charting*.csproj`** (or "not part of the current solution") | The working copy is out of sync: the `OcsFFT.sln` on disk is older than the `App.csproj`. Inspect `git status` and the active branch, update it safely without discarding local work, then reopen and rebuild. Check that the solution includes all 7 projects (`Core`, `Transport`, `Licensing`, `Charting.Native`, `Charting`, `App`, `Core.Tests`). |
+| OcsFFT.Charting / OcsFFT.Charting.Native missing in Solution Explorer | Compare the solution to the active checkout and restore it safely without discarding local changes. |
 | XAML markup compile errors | Ensure your Visual Studio version supports .NET 10 WPF; a clean rebuild (`Ctrl+Shift+B` twice or delete `bin`/`obj`) fixes stale generated files |
 | `IOException`/`UnauthorizedAccessException` on connect | The port is in use by another app (Arduino Serial Monitor, another terminal) — close it |
 | No COM ports listed | Plug the device in, press ⟳ (Ctrl+R); check the driver in Device Manager |

@@ -1,5 +1,5 @@
-﻿// Optional read-only native copy of the existing MSO *aligned analog view*.
-// It does not replace SciChart, acquire data, or reconstruct board timing.
+﻿// Optional read-only native copy of the MSO aligned analog view rendered through NativeChartSurface.
+// It reads copied snapshots without acquiring hardware or altering board timing.
 using System;
 using System.Globalization;
 using System.Text;

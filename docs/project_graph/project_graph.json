@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 891,
       "text_files": 881,
-      "lines": 481169,
+      "lines": 481642,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -42,7 +42,7 @@
       "label": "Embedded firmware (C99)",
       "files": 52,
       "text_files": 49,
-      "lines": 39728,
+      "lines": 39721,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -107,7 +107,7 @@
     },
     {
       "id": "vendor",
-      "label": "Vendored SDKs (CMSIS-DSP, CMSIS-Core, SciChart)",
+      "label": "Bundled native libraries (CMSIS-DSP, CMSIS-Core, AcqKernel)",
       "files": 753,
       "text_files": 749,
       "lines": 361717,
@@ -144,7 +144,7 @@
       "label": "Verification tooling (Python + probes)",
       "files": 1721,
       "text_files": 1720,
-      "lines": 353175,
+      "lines": 353173,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -196,7 +196,7 @@
       "label": "Engineering documentation",
       "files": 454,
       "text_files": 437,
-      "lines": 119103,
+      "lines": 119128,
       "lines_excluded_self": 10,
       "top_extensions": [
         {
@@ -244,7 +244,7 @@
       "label": "Repository root",
       "files": 51,
       "text_files": 38,
-      "lines": 60736,
+      "lines": 60734,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -305,10 +305,10 @@
         "package_references": [],
         "framework_references": [],
         "binary_references": [],
-        "cs_files": 123,
-        "cs_lines": 148897,
+        "cs_files": 122,
+        "cs_lines": 149329,
         "xaml_files": 53,
-        "xaml_lines": 21554,
+        "xaml_lines": 21529,
         "namespaces": [
           "Enf.OcsFFT.App",
           "Enf.OcsFFT.App.Controls",
@@ -318,14 +318,13 @@
           "Enf.OcsFFT.App.Views"
         ],
         "public_type_counts": {
-          "class": 133,
-          "enum": 10,
-          "interface": 3
+          "class": 130,
+          "enum": 10
         },
         "files": [
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/App.xaml.cs",
-            "lines": 451,
+            "lines": 457,
             "namespace": "Enf.OcsFFT.App",
             "public_types": [
               "App"
@@ -413,7 +412,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Controls/NativeFftChart.cs",
-            "lines": 1968,
+            "lines": 2429,
             "namespace": "Enf.OcsFFT.App.Controls",
             "public_types": [
               "NativeFftChart"
@@ -430,7 +429,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Controls/NativeHeatmapPlot.cs",
-            "lines": 203,
+            "lines": 210,
             "namespace": "Enf.OcsFFT.App.Controls",
             "public_types": [
               "NativeHeatmapPlot"
@@ -472,7 +471,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Controls/NativeScopeChart.cs",
-            "lines": 5489,
+            "lines": 5582,
             "namespace": "Enf.OcsFFT.App.Controls",
             "public_types": [
               "NativeScopeChart",
@@ -481,7 +480,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Controls/NativeScopeHeatmap.cs",
-            "lines": 333,
+            "lines": 401,
             "namespace": "Enf.OcsFFT.App.Controls",
             "public_types": [
               "NativeScopeHeatmap"
@@ -518,19 +517,6 @@
             "public_types": [
               "InventoryBarChartControl",
               "PartVisualPreviewControl"
-            ]
-          },
-          {
-            "path": "OcsFFT_Solution/src/OcsFFT.App/Controls/ScopeChartMigrationContract.cs",
-            "lines": 168,
-            "namespace": "Enf.OcsFFT.App.Controls",
-            "public_types": [
-              "IScopeChartBundle",
-              "IScopePersistenceSurface",
-              "IScopeWaveformSurface",
-              "NativeScopeChartPersistenceAdapter",
-              "NativeScopeChartWaveformAdapter",
-              "ScopeSciChartBottleneckAudit"
             ]
           },
           {
@@ -593,7 +579,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Dialogs/SettingsDialog.xaml.cs",
-            "lines": 218,
+            "lines": 209,
             "namespace": "Enf.OcsFFT.App.Dialogs",
             "public_types": [
               "SettingsDialog"
@@ -967,7 +953,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs",
-            "lines": 7592,
+            "lines": 7588,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "FftAnalyzerWindow"
@@ -1039,7 +1025,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs",
-            "lines": 12827,
+            "lines": 12825,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "DecodeRowItem",
@@ -1170,7 +1156,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
-            "lines": 30192,
+            "lines": 30172,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "AveragingDecimator",
@@ -1375,15 +1361,15 @@
         "package_references": [],
         "framework_references": [],
         "binary_references": [],
-        "cs_files": 42,
-        "cs_lines": 12003,
+        "cs_files": 43,
+        "cs_lines": 12095,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
           "Enf.OcsFFT.Charting.Native"
         ],
         "public_type_counts": {
-          "class": 73,
+          "class": 74,
           "enum": 14,
           "struct": 18
         },
@@ -1428,7 +1414,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeChartSurface.cs",
-            "lines": 4148,
+            "lines": 4177,
             "namespace": "Enf.OcsFFT.Charting.Native",
             "public_types": [
               "NativeChartSurface"
@@ -1668,6 +1654,14 @@
             ]
           },
           {
+            "path": "OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeRenderPolicy.cs",
+            "lines": 63,
+            "namespace": "Enf.OcsFFT.Charting.Native",
+            "public_types": [
+              "NativeRenderPolicy"
+            ]
+          },
+          {
             "path": "OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeRenderStats.cs",
             "lines": 327,
             "namespace": "Enf.OcsFFT.Charting.Native",
@@ -1813,7 +1807,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 18,
-        "cs_lines": 6299,
+        "cs_lines": 6306,
         "xaml_files": 2,
         "xaml_lines": 109,
         "namespaces": [
@@ -1913,7 +1907,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Charting/Views/NativeHeatmapChart.cs",
-            "lines": 437,
+            "lines": 444,
             "namespace": "Enf.OcsFFT.Charting.Views",
             "public_types": [
               "NativeHeatmapChart"
@@ -2008,7 +2002,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 609,
-        "cs_lines": 270885,
+        "cs_lines": 270852,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -5193,7 +5187,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs",
-            "lines": 3225,
+            "lines": 3229,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "NextGenAnalogEngineTests"
@@ -5697,7 +5691,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Settings.cs",
-            "lines": 578,
+            "lines": 546,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "AppConfig",
@@ -7076,7 +7070,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/LosslessCaptureStore.cs",
-            "lines": 929,
+            "lines": 928,
             "namespace": "Enf.OcsFFT.Core.Signals",
             "public_types": [
               "LosslessCaptureReport",
@@ -8094,7 +8088,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Streams/AppendPointCap.cs",
-            "lines": 199,
+            "lines": 195,
             "namespace": "Enf.OcsFFT.Core.Streams",
             "public_types": [
               "AppendPointCap",
@@ -10395,7 +10389,7 @@
       "label": "AutoResumeMaxSamples",
       "value": "2000000",
       "unit": "samples",
-      "site": "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs:11155",
+      "site": "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs:11153",
       "status": "ok",
       "governs": "a COUNT of samples - NOT the firmware's 2 MS/s rate switch"
     },
@@ -11952,8 +11946,8 @@
         "id": "asm.OcsFFT.App",
         "kind": "assembly",
         "label": "OcsFFT.App",
-        "cs_files": 123,
-        "cs_lines": 148897,
+        "cs_files": 122,
+        "cs_lines": 149329,
         "lang_version": [
           "latest"
         ],
@@ -11967,8 +11961,8 @@
         "id": "asm.OcsFFT.Charting.Native",
         "kind": "assembly",
         "label": "OcsFFT.Charting.Native",
-        "cs_files": 42,
-        "cs_lines": 12003,
+        "cs_files": 43,
+        "cs_lines": 12095,
         "lang_version": [
           "latest"
         ],
@@ -11983,7 +11977,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Charting",
         "cs_files": 18,
-        "cs_lines": 6299,
+        "cs_lines": 6306,
         "lang_version": [
           "latest"
         ],
@@ -11998,7 +11992,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 609,
-        "cs_lines": 270885,
+        "cs_lines": 270852,
         "lang_version": [
           "latest"
         ],
@@ -12058,7 +12052,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / (root)",
         "files": 27,
-        "lines": 6412,
+        "lines": 6380,
         "public_types": 86
       },
       {
@@ -12218,7 +12212,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 101,
-        "lines": 73999,
+        "lines": 74003,
         "public_types": 275
       },
       {
@@ -12226,7 +12220,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Signals",
         "files": 227,
-        "lines": 98234,
+        "lines": 98233,
         "public_types": 756
       },
       {
@@ -12242,7 +12236,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Streams",
         "files": 6,
-        "lines": 1823,
+        "lines": 1819,
         "public_types": 15
       },
       {
@@ -12266,23 +12260,23 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / (root)",
         "files": 4,
-        "lines": 2516,
+        "lines": 2522,
         "public_types": 4
       },
       {
         "id": "sub.OcsFFT.App.Controls",
         "kind": "subsystem",
         "label": "OcsFFT.App / Controls",
-        "files": 23,
-        "lines": 15567,
-        "public_types": 41
+        "files": 22,
+        "lines": 16028,
+        "public_types": 35
       },
       {
         "id": "sub.OcsFFT.App.Dialogs",
         "kind": "subsystem",
         "label": "OcsFFT.App / Dialogs",
         "files": 8,
-        "lines": 1074,
+        "lines": 1065,
         "public_types": 10
       },
       {
@@ -12306,7 +12300,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 74,
-        "lines": 120095,
+        "lines": 120069,
         "public_types": 84
       },
       {
@@ -12322,16 +12316,16 @@
         "kind": "subsystem",
         "label": "OcsFFT.Charting / Views",
         "files": 17,
-        "lines": 6055,
+        "lines": 6062,
         "public_types": 22
       },
       {
         "id": "sub.OcsFFT.Charting.Native.root",
         "kind": "subsystem",
         "label": "OcsFFT.Charting.Native / (root)",
-        "files": 42,
-        "lines": 12003,
-        "public_types": 105
+        "files": 43,
+        "lines": 12095,
+        "public_types": 106
       },
       {
         "id": "fmt.enfla.LaSessionFile.cs",
@@ -13326,5 +13320,5 @@
     "nodes": 143,
     "edges": 156
   },
-  "content_hash": "0f2e0acf8113cf60ea6fcf675ce13f1d8b827430b3774f3c4b506d0cc8717f4c"
+  "content_hash": "1b7b31a35fbc0788ac46ce534d64b0cde445d3dcb49a7cb28bea5a7b5021e2fa"
 }

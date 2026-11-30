@@ -52,17 +52,21 @@ correctness for speed, silently.
 ### 2.2 Layering
 
 `OcsFFT.Core` has no WPF UI and does not depend on other solution projects;
-its acquisition prototypes do include stream/file I/O. Transport contains
-port-facing implementations; check the actual experimental adapters rather
-than assuming they are all in Transport. `OcsFFT.Charting` is the sole chart-
-engine boundary. The DAG is printed in `01_SYSTEM_MAP.md` and must stay
-acyclic.
+its acquisition subsystem centers on `PlanarAcquisitionStore`, `PlanarLiveSession`,
+and `PlanarChannelStreamSource` (`DeviceStreamSource` / `StreamPump` and experimental
+`ENF2` paths have been removed). Transport contains `ITransport` and the STM32
+`EnfDevice` / `EnfProtocol` implementation. Chart rendering is 100% native WPF /
+`WriteableBitmap` split across `OcsFFT.Charting.Native`, `OcsFFT.Charting`, and
+`OcsFFT.App/Controls/Native*` (`SciChart` has been completely removed). The DAG
+is printed in `01_SYSTEM_MAP.md` and must stay acyclic.
 
 ### 2.3 Platform
 
-- App targets `net10.0-windows`, Core and tests target `net10.0`; projects
-  use `LangVersion` latest, x64 and NuGet packages. Consult the actual
-  `.csproj` files and [BUILD.md](../BUILD.md) for prerequisites.
+- App, `OcsFFT.Charting`, and `OcsFFT.Charting.Native` target `net10.0-windows`;
+  Core, Transport, Licensing, and Core.Tests target `net10.0`; projects keep
+  portable `LangVersion` rules (`<= 7.3` syntax conventions where noted), x64,
+  and UTF-8 BOM conventions matching sibling files. Consult the actual `.csproj`
+  files and [BUILD.md](../BUILD.md) for prerequisites.
 - Firmware is **portable C99**, `-std=c99 -Wall -Wextra -Werror`, no
   allocation, no mutable globals, ISR-callable.
 

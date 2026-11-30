@@ -1,20 +1,26 @@
-﻿# ENF OcsFFT — Architecture
+# ENF OcsFFT — Architecture
 
-> **خلاصه (فارسی):** سند معماری پروژه به همراه تصمیمات ثبت‌شده (ADR). لایه‌ها، مدل تریدینگ، طراحی لایسنسینگ و مسیر ارتقای کارایی برای اسیلوسکوپ 1 مگاهرتزی را توضیح می‌دهد.
+> **Current Architecture Banner (2026-11):** The narrative sections below document the original Phase 1–5.5 design (`net472` + SciChart SDK v8). In the current repository:
+> - **Target runtime:** `.NET 10` (`net10.0-windows` for `OcsFFT.Charting.Native`, `OcsFFT.Charting`, and `OcsFFT.App`; `net10.0` for `OcsFFT.Core`, `OcsFFT.Transport`, `OcsFFT.Licensing`, and `OcsFFT.Core.Tests`).
+> - **Charting stack:** 100% first-party native WPF + `WriteableBitmap` (`OcsFFT.Charting.Native` including `NativeRenderPolicy.MaxFps`, `OcsFFT.Charting` views, and `OcsFFT.App/Controls/NativeScopeChart` / `NativeFftChart` / `NativeScopeHeatmap` / `NativeHeatmapPlot`). `SciChart` and `SimpleLineChart` / `SimpleHeatmapChart` wrappers have been completely removed.
+> - **Acquisition stack:** Unified `PlanarLiveSession` + `PlanarAcquisitionStore` + `PlanarChannelStreamSource` (`EnfDevice` / `ENF-CTL` / `ENF-STREAM`); legacy `DeviceStreamSource` / `StreamPump` and experimental `ENF2` paths have been removed.
+> - **Live structure:** See [`docs/project_graph/`](project_graph/) for generated counts and dependencies.
 
-**Last updated:** 2026-09-16 (Session 1)
+> **خلاصه (فارسی):** سند معماری پروژه به همراه تصمیمات ثبت‌شده (ADR). لایه‌ها، مدل تریدینگ، طراحی لایسنسینگ و مسیر ارتقای کارایی را توضیح می‌دهد (متن تاریخی فازهای اولیه برای سابقه حفظ شده و وضعیت فعلی `.NET 10` و موتور چارت بومی در بنر بالا خلاصه شده است).
+
+**Last updated:** 2026-09-16 (Session 1; status banner updated 2026-11)
 
 ---
 
-## 1. Stack
+## 1. Stack (Historical Session 1 Baseline -> Current `.NET 10` Native)
 
-| Layer | Technology |
+| Layer | Technology (Current Repo) |
 | --- | --- |
-| UI | WPF on **.NET Framework 4.7.2** (C# 7.3, SDK-style projects) |
-| Charting | **SciChart SDK v8** (`libs/SciChart`, net462; licence `SC-BUNDLE-SDK-PRO`) — referenced from Phase 3 |
+| UI | WPF on **.NET 10** (`net10.0-windows`, SDK-style projects) |
+| Charting | **100% Native ENF WPF / `WriteableBitmap` Engine** (`OcsFFT.Charting.Native` + `OcsFFT.Charting` + `NativeScopeChart` / `NativeFftChart`; SciChart completely removed) |
 | FFT math | **ENF FFTA C library** (`libs/FFT_lib`) — CMSIS-DSP backend + reference backend, host-usable |
-| I/O | `System.IO.Ports` (serial/USB) behind `ITransport`; Ethernet planned |
-| Persistence | JSON (`config.json`) via hand-rolled writer + `JavaScriptSerializer` reader — **zero NuGet dependencies** |
+| I/O | `System.IO.Ports` (serial/USB) behind `ITransport` + STM32 UDP `ENF-STREAM` |
+| Persistence | JSON (`config.json`) via zero-dep `OcsFFT.Core.Json` serializer |
 
 ## 2. Solution layout
 

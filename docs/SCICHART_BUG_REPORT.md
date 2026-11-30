@@ -1,5 +1,7 @@
 # Bug report: managed-heap corruption in SciChart WPF data-ingestion path (Append with large double[] payloads)
 
+> **Historical archive note:** SciChart WPF SDK (`libs/SciChart`) and all `SimpleLineChart`/`SimpleHeatmapChart` wrappers have been **completely removed** from this repository. All desktop charts now run on the first-party native WPF / `WriteableBitmap` engine (`OcsFFT.Charting.Native`, `OcsFFT.Charting`, and `OcsFFT.App/Controls/Native*`), which eliminates unmanaged resampling writes to the managed heap. This dossier is retained strictly as historical root-cause evidence for why the migration away from SciChart was completed (including the `OCSFFT_CHART_SINK` ablation harness behavior preserved in `OscilloscopeWindow.xaml.cs`).
+
 **Product:** SciChart WPF SDK, v8.0.0.27737 (both the net462 and net6.0 builds of the same version)
 **Environments reproduced:**
 - Windows 10 19045 x64, .NET Framework 4.8.9310 (CLR), workstation GC, x64 process

@@ -21,7 +21,7 @@ namespace Enf.OcsFFT.App.Views
 {
     public partial class DashboardWindow : Window
     {
-        private const int ChartLines = 7;   // SimpleLineChart.LineCount
+        private const int ChartLines = 7;   // NativeFftChart active traces subset
         private readonly DispatcherTimer _timer;
 
         public DashboardWindow()

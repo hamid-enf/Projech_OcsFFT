@@ -154,39 +154,22 @@
                             </StackPanel>
                         </GroupBox>
 
-                        <GroupBox Header="CHART RENDERER" Margin="0,10,0,0">
+                        <GroupBox Header="NATIVE CHART RENDERER" Margin="0,10,0,0">
                             <StackPanel>
                                 <CheckBox x:Name="SoftwareRenderCheck" VerticalAlignment="Center" Margin="0,0,0,6"
-                                          Content="Software renderer (GPU / VisualXccelerator off) — takes effect after restart"
-                                          ToolTip="Legacy software-render compatibility flag (persisted across restarts; native WPF chart surfaces render directly)." />
-                                <TextBlock Text="DirectX backend (GPU renderer):" Margin="0,4,0,2" />
-                                <ComboBox x:Name="RenderDirectXCombo" MinWidth="160" HorizontalAlignment="Left"
-                                          ToolTip="Legacy GPU backend preference (persisted across restarts for configuration compatibility).">
-                                    <ComboBoxItem Content="Auto-detect (default)" />
-                                    <ComboBoxItem Content="DirectX 9c" />
-                                    <ComboBoxItem Content="DirectX 11" />
-                                </ComboBox>
-                                <CheckBox x:Name="ForceGpuWaitCheck" VerticalAlignment="Center" Margin="0,8,0,6"
-                                          Content="Force wait for GPU (deterministic frame submission)"
-                                          ToolTip="The engine's documented lever for drivers that report GPU idle wrongly — a classic Intel iGPU stutter class. Slower per frame in exchange for determinism; the census's dmax decides whether this machine needs it. Takes effect after restart." />
-                                <TextBlock Text="Chart frame cap:" Margin="0,8,0,2" />
+                                          Content="Force WPF software rendering (RenderMode.SoftwareOnly) — takes effect after restart"
+                                          ToolTip="Disables GPU composition and renders WPF surfaces + WriteableBitmap traces strictly in software. Useful when diagnosing integrated GPU driver stalls." />
+                                <TextBlock Text="Native chart frame cap:" Margin="0,8,0,2" />
                                 <ComboBox x:Name="FrameCapCombo" MinWidth="160" HorizontalAlignment="Left"
-                                          ToolTip="Caps chart redraw rate (30 FPS halves frame load on slower GPUs). Takes effect after restart.">
+                                          ToolTip="Caps live trace rasterization rate on NativeScopeChart / NativeFftChart (0 = unlimited, 60/30/20 FPS). Takes effect immediately.">
                                     <ComboBoxItem Content="Unlimited (default)" />
                                     <ComboBoxItem Content="60 FPS" />
                                     <ComboBoxItem Content="30 FPS" />
                                     <ComboBoxItem Content="20 FPS" />
                                 </ComboBox>
-                                <TextBlock Text="Anti-aliasing:" Margin="0,8,0,2" />
-                                <CheckBox x:Name="FullscreenAaCheck" VerticalAlignment="Center" Margin="0,2,0,2"
-                                          Content="Fullscreen anti-aliasing (MSAA)"
-                                          ToolTip="Anti-aliasing mode preference (persisted across restarts; off gives crisp thin traces)." />
-                                <CheckBox x:Name="SeriesAaCheck" VerticalAlignment="Center" Margin="0,2,0,6"
-                                          Content="Series anti-aliasing (line smoothing)"
-                                          ToolTip="R251n: the per-series line smoothing. Off = crisp, slightly jagged traces — exactly what a real DSO paints. Takes effect after restart." />
-                                <TextBlock TextWrapping="Wrap" FontSize="11.5"
+                                <TextBlock TextWrapping="Wrap" Margin="0,8,0,0" FontSize="11.5"
                                            Foreground="{DynamicResource Brush.TextDim}"
-                                           Text="The R251-j verdict: with the chart visible the draw itself ran up to 506 ms (dmax) while every app phase stayed small; with the chart hidden the app sat at 55-60 FPS instantly. These switches attack the draw path itself — try DirectX 9c first." />
+                                           Text="All instruments render natively through OcsFFT.Charting.Native and WriteableBitmap (Bgra32) trace rasters with zero third-party charting engines." />
                             </StackPanel>
                         </GroupBox>
 

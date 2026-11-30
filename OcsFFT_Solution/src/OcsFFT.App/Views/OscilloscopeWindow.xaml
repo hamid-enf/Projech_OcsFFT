@@ -16,8 +16,8 @@
          replay into this view. Sources remain declared synthetic test
          signals until the hardware transport exists (Phase 7, last).
 
-         Chart line colours are fixed in SimpleLineChart (CH1 orange,
-         CH2 cyan — the R253 two-channel law)). Source config edits while
+         Chart line colours are defined in NativeScopeChart (CH1 orange,
+         CH2 cyan, CH3 green, CH4 violet). Source config edits while
          running restart acquisition (probe-rewire semantics); V/div and
          position apply live. -->
     <DockPanel Margin="10">

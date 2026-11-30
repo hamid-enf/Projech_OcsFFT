@@ -1,23 +1,15 @@
 ﻿// =====================================================================
 // ENF OcsFFT — Charting / Views / NativeHeatmapChart.cs
 // ---------------------------------------------------------------------
-// R740: THE HEATMAP GOES NATIVE. A drop-in replacement for the
-// SciChart-backed SimpleHeatmapChart, implemented over
-// Enf.OcsFFT.Charting.Native. Same member names, same signatures, same
-// semantics — so a window changes ONE line of XAML (the type) and no
-// code-behind at all.
+// R740: NATIVE HEATMAP SURFACE. Implemented natively over
+// Enf.OcsFFT.Charting.Native (WriteableBitmap Bgra32) with zero
+// third-party charting dependencies.
 //
-// This is the same move R677 made for the Digital Output chart: the
-// adapter declares the exact members the call sites use, the XAML names
-// the new type, and the engine underneath is our own.
-//
-// WHY THIS SURFACE FIRST. SimpleHeatmapChart is the last SciChart type
-// on the eye/jitter path, and the eye diagram is a heatmap of transition
-// density — 200 time bins by 160 voltage bins. The Science chart
-// allocated a UniformHeatmapDataSeries per frame to draw it. The native
-// engine blits a LUT-mapped bitmap into one WriteableBitmap that is
-// reused, so the per-frame allocation is gone and the cost is a memory
-// write rather than a managed tree rebuild.
+// WHY THIS SURFACE MATTERS. The eye diagram is a heatmap of transition
+// density — 200 time bins by 160 voltage bins. The native engine blits
+// a LUT-mapped bitmap into one WriteableBitmap that is reused, and this
+// control reuses its max-pooling scratch grids, so per-frame allocations
+// are minimized and updates are direct memory blits.
 //
 // THE 128 x 129 CEILING IS REAL, AND HANDLED HONESTLY. NativeHeatmap
 // bounds itself at 128 columns by 129 rows because it validates every
@@ -81,10 +73,9 @@ using Enf.OcsFFT.Charting.Native;
 namespace Enf.OcsFFT.Charting.Views
 {
     /// <summary>
-    /// SciChart-free heatmap façade. Drop-in for
-    /// <see cref="SimpleHeatmapChart"/> over the eye/jitter and scalogram
-    /// call sites: identical member names and semantics, native engine
-    /// underneath, no per-frame series allocation.
+    /// 100% native WPF heatmap control backed by <see cref="NativeHeatmapSurface"/>
+    /// (zero SciChart dependency). Reuses max-pooling scratch grids and updates
+    /// an in-place WriteableBitmap with zero per-frame series allocation.
     /// </summary>
     public sealed class NativeHeatmapChart : UserControl
     {
@@ -93,6 +84,9 @@ namespace Enf.OcsFFT.Charting.Views
         private readonly LinearGradientBrush _colormapBrush;
         private readonly TextBlock _maxLabel, _minLabel;
         private readonly Grid _legendHost;
+        private double[] _xEdgesBuf;
+        private double[] _yEdgesBuf;
+        private double[,] _pooledBuf;
 
 
         // Home view, in ENGINE coordinates. The vendor kept its own copy
@@ -189,9 +183,7 @@ namespace Enf.OcsFFT.Charting.Views
         // ---- data -------------------------------------------------------
 
         /// <summary>Publish a heatmap. z[rows, cols]: the row axis is the
-        /// value/frequency axis, the column axis is the time/phase axis —
-        /// the same convention <see cref="SimpleHeatmapChart.SetData"/>
-        /// used, so call sites do not change.</summary>
+        /// value/frequency axis, the column axis is the time/phase axis.</summary>
         public void SetData(double[,] z, double xStart, double xStep, double yStart, double yStep)
         {
             if (z == null) return;
@@ -217,14 +209,29 @@ namespace Enf.OcsFFT.Charting.Views
             if (outC > NativeHeatmap.MaxColumns) outC = NativeHeatmap.MaxColumns;
             if (outR > NativeHeatmap.MaxRows) outR = NativeHeatmap.MaxRows;
 
-            var xEdges = new double[outC + 1];
-            var yEdges = new double[outR + 1];
+            double[] xEdges = _xEdgesBuf;
+            if (xEdges == null || xEdges.Length != outC + 1)
+            {
+                xEdges = new double[outC + 1];
+                _xEdgesBuf = xEdges;
+            }
+            double[] yEdges = _yEdgesBuf;
+            if (yEdges == null || yEdges.Length != outR + 1)
+            {
+                yEdges = new double[outR + 1];
+                _yEdgesBuf = yEdges;
+            }
             for (int c = 0; c <= outC; c++)
                 xEdges[c] = xStart + Math.Min(cols, c * poolC) * xStep;
             for (int r = 0; r <= outR; r++)
                 yEdges[r] = yStart + Math.Min(rows, r * poolR) * yStep;
 
-            var pooled = new double[outR, outC];
+            double[,] pooled = _pooledBuf;
+            if (pooled == null || pooled.GetLength(0) != outR || pooled.GetLength(1) != outC)
+            {
+                pooled = new double[outR, outC];
+                _pooledBuf = pooled;
+            }
             for (int r = 0; r < outR; r++)
             {
                 int r0 = r * poolR, r1 = Math.Min(rows, r0 + poolR);

@@ -418,9 +418,9 @@ namespace Enf.OcsFFT.Core
         // dropping them violated "no data is lost, at any rate".
         //
         // WHAT THIS TEST DOES AND DOES NOT PROVE, stated plainly: it does
-        // NOT drive OnFrame -- that method is private and
-        // DeviceStreamSource needs a live board (IAcquisitionDevice has 22
-        // members). It pins the ACCOUNTING law the fixed producer relies on:
+        // NOT drive live device callbacks -- hardware acquisition flows
+        // through PlanarLiveSession / IPlanarAcquisitionDevice (and
+        // IAcquisitionDevice has 22 members). It pins the ACCOUNTING law the
         // a count offered to the store is counted, once, whether or not the
         // display would have accepted the frame. The producer side is held
         // by the code shape (both Append sites sit before every branch that

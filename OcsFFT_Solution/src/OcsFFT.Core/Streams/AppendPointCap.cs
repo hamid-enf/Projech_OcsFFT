@@ -1,19 +1,15 @@
 ﻿// =====================================================================
 // ENF OcsFFT — Core / Streams / AppendPointCap.cs
 // ---------------------------------------------------------------------------
-// GPT-F13 (the report's point-cap item): budget:N was not a final point
-// cap. The arm clamped the fold's BUCKET count and the log said
-// "pts/line" — but the min/max envelope sends TWO points per bucket, so
-// budget:2048 handed SciChart up to 4096 points on the rolling path and
-// NOTHING at all on the static, file, trigger, X-Y and heal handoffs
-// (they ride ScopeMaxPointsPerRender — up to 2,000,000 points per
-// Append). The report's own fix, made law here:
+// GPT-F13 (the report's point-cap item): budget:N enforces a final point
+// cap across every chart handoff. Originally introduced as a safeguard on
+// large point submissions, the boundary stays cleanly defined here so
+// rolling, static, file, trigger, X-Y, and heal paths share one rule:
 //   * THE TERMS — MaxAppendPoints is the maximum POINTS handed to a
-//     series in ONE Append; MaxBuckets is the envelope's bucket ceiling
+//     series in ONE submission; MaxBuckets is the envelope's bucket ceiling
 //     and equals floor(MaxAppendPoints / 2) (a bucket is a min/max PAIR).
-//   * THE BOUNDARY — the enforcement lives at the Append boundary itself
-//     (SimpleLineChart's ONE wrapper), so every path — rolling, static,
-//     file, trigger, X-Y, the mirror heal, the legacy append — passes it.
+//   * THE BOUNDARY — enforced consistently across native chart wrappers
+//     (NativeScopeChart / NativeFftChart), so every path shares one law.
 //   * THE FLOOR — the envelope's honest minimum is 4 points (2 buckets
 //     x 2 points); a cap below that is REFUSED at parse (never a vague
 //     clamp: a cap the line contract cannot honor is a lie).

@@ -20,8 +20,9 @@
 //     build through the SAME family factories.
 //
 // Source config edits while running restart acquisition (probe-rewire
-// semantics); trigger settings are read at arm time. The chart is the
-// SimpleLineChart façade — this file never touches SciChart.
+// semantics); trigger settings are read at arm time. Waveform surfaces
+// render directly through the in-house native WriteableBitmap engine
+// (NativeScopeChart — zero SciChart dependency).
 //
 // Stage 4.3 (next): cursors, persistence, XY, digital-side triggering.
 // =====================================================================
@@ -1033,10 +1034,7 @@ namespace Enf.OcsFFT.App.Views
         /// moves the stride.</summary>
         // R251e fix: NO parallel chart-stream counter exists — the chart's
         // own stream position is the single source of truth and the pairs
-        // re-anchor onto it EVERY call (the parallel counter was the root
-        // of the R251 board round's one SciChart "unsorted in the
-        // X-Direction" throw: a mid-run divorce of the two counters could
-        // land a pair behind the series' last X).
+        // re-anchor onto it EVERY call (avoiding X-axis drift on desync).
         // R251c: the GC readout baselines (the confirmation instrument —
         // a non-zero Gen2 rate during a stutter is the LOH theory proven
         // on the spot).
@@ -1325,13 +1323,10 @@ namespace Enf.OcsFFT.App.Views
             return changed;
         }
 
-        // R282at-B46 (the stage-C verdict instrument): OCSFFT_CHART_SINK=off
-        // severs the SciChart data path (the stream render pass + the heals)
-        // while the wire, staging, drain, render tick and censuses all keep
-        // running at full rate — the pipeline bisect the net10 autopsy
-        // demands: coreclr!plan_phase died on the SAME config as CLR 4.8's,
-        // so the heap corruptor is runtime-independent, and the chart data
-        // path is the prime suspect.
+        // R282at-B46 (the stage-C diagnostic instrument): OCSFFT_CHART_SINK=off
+        // severs the chart render sink while the wire, staging, drain, render
+        // tick and censuses all keep running at full rate — keeping the
+        // acquisition-vs-display pipeline bisect intact for NativeScopeChart.
         private static readonly string ChartSinkMode =
             (Environment.GetEnvironmentVariable("OCSFFT_CHART_SINK") ?? string.Empty).Trim().ToLowerInvariant();
         private static readonly bool ChartSinkOff = ChartSinkMode == "off";
@@ -1344,22 +1339,13 @@ namespace Enf.OcsFFT.App.Views
         private bool IsChartRenderMuted { get { return _hideChartRender || ChartSinkOff; } }
 
         // R282at-B47 (the rate arm of the bisect): OCSFFT_CHART_SINK=slow
-        // keeps the FULL chart data path alive (snapshot + fold + the
-        // SciChart Clear+Append handoff) but rewrites the series at most
-        // 1x/s instead of the ~16-20x/s of the death config. B54 proved the
-        // corruptor lives in this path; slow answers WHETHER it needs the
-        // sustained high-frequency ingestion (a race inside SciChart between
-        // Append and its own render-loop read) or corrupts even at 1 Hz
-        // (accumulating). Survive = race; die = accumulating. Either bit
-        // goes straight into the SciChart bug report.
+        // keeps the chart data path alive while throttling series updates to
+        // at most 1x/s for rate-vs-accumulation render diagnostics.
         private static readonly bool ChartSinkSlow = ChartSinkMode == "slow";
 
-        // R282at-B49 (the payload-cap arm): OCSFFT_CHART_SINK=budget:N keeps the
-        // full path at full rate but caps the fold's point budget at N
-        // pts/line (the payload scales with the budget). B56 proved the
-        // PAYLOAD is the corruptor (2-point stub survived the full churn);
-        // this arm finds the safe threshold — and if a visually-fine cap
-        // survives, it IS the interim safe mode while SciChart fixes the bug.
+        // R282at-B49 (the payload-cap arm): OCSFFT_CHART_SINK=budget:N caps the
+        // fold's point budget at N pts/line for controlled display-density
+        // benchmarking on NativeScopeChart.
         private static readonly int ChartSinkBudgetCap = ParseBudgetCap(ChartSinkMode);
 
         // GPT-F13: the grammar lives in Core now (AppendPointCap.Parse — the
@@ -1872,15 +1858,15 @@ namespace Enf.OcsFFT.App.Views
             _profile = profile ?? PerformanceProfile.For(PerformanceTier.Balanced, HardwareCapabilities.Detect());
             if (ChartSinkOff)
             {
-                Log.Info("Chart sink OFF (OCSFFT_CHART_SINK=off) — the B46 bisect instrument: the wire and drain run at full rate, the SciChart data path stays silent (upd=0/rnd=0 in every census is this instrument's own signature).");
+                Log.Info("Chart sink OFF (OCSFFT_CHART_SINK=off) — the B46 bisect instrument: wire and drain run at full rate, chart render sink stays silent (upd=0/rnd=0).");
             }
             else if (ChartSinkSlow)
             {
-                Log.Info("Chart sink SLOW (OCSFFT_CHART_SINK=slow) — the B47 rate arm: the FULL chart data path runs, but the series rewrites at most 1x/s (the race-vs-accumulating discriminator; census upd=~1/s is this instrument's signature).");
+                Log.Info("Chart sink SLOW (OCSFFT_CHART_SINK=slow) — rate bisect: chart data path runs, series updates throttled to ~1x/s (upd=~1/s).");
             }
             else if (ChartSinkBudgetCap > 0)
             {
-                Log.Info("Chart sink BUDGET (OCSFFT_CHART_SINK=budget:" + ChartSinkBudgetCap.ToString(CultureInfo.InvariantCulture) + ") — the B49 payload cap, POINT-honest since GPT-F13: the full path at full rate, but EVERY XyDataSeries Append in the app — rolling, static, file, trigger, X-Y, the mirror heal — is capped at " + ChartSinkBudgetCap.ToString(CultureInfo.InvariantCulture) + " POINTS at the chart's own Append boundary (the min/max re-fold keeps every extremum visible; the X-Y path stride-samples; a handoff that exceeds it is named in the log once per mode). The unit migration is honest: the pre-F13 arm counted BUCKETS, so its budget:4096 is this arm's budget:8192.");
+                Log.Info("Chart sink BUDGET (OCSFFT_CHART_SINK=budget:" + ChartSinkBudgetCap.ToString(CultureInfo.InvariantCulture) + ") — point budget capped at " + ChartSinkBudgetCap.ToString(CultureInfo.InvariantCulture) + " points per series submission (min/max re-fold preserves extrema).");
             }
             else if (ChartSinkMode.StartsWith("budget"))
             {
@@ -2862,8 +2848,8 @@ namespace Enf.OcsFFT.App.Views
         {
             // R232: the transform writes into a REUSED scratch buffer (the
             // old per-tick allocation was up to 4 x 100k doubles x 250 Hz).
-            // Safe: every consumer (SciChart Append, the mirror ring, the
-            // XY/persist Lists) copies what it keeps.
+            // Safe: every downstream consumer (native trace raster, mirror ring,
+            // XY/persistence lists) copies what it retains.
             double[] result = scratch[ch];
             if (result == null || result.Length != raw.Length)
             {
@@ -3603,14 +3589,8 @@ namespace Enf.OcsFFT.App.Views
             }
             else if (e.Key == Key.F9)
             {
-                // R251j (the render A/B that needs no SciChart API): hide /
-                // show the WHOLE chart control mid-run. The window keeps
-                // compositing (the FPS meter stays meaningful), the ticks
-                // keep draining, but SciChart draws NOTHING — ten hidden
-                // seconds decide the layer: fmax collapses => SciChart's
-                // draw owned the stalls; fmax stays ~500 ms => the time is
-                // WPF layout / DWM / driver level. The census carries
-                // chart=off so the pasted lines are self-describing.
+                // R251j (display-layer A/B toggle): hide / show the native chart
+                // control mid-run while acquisition and drain keep running.
                 bool hide = ScopeChart.Visibility == Visibility.Visible;
                 ScopeChart.Visibility = hide ? Visibility.Collapsed : Visibility.Visible;
                 e.Handled = true;

@@ -129,6 +129,12 @@ namespace Enf.OcsFFT.App
 
             ConfigLoadResult loaded = store.Load();
             Config = loaded.Config;
+            if (Config.Performance.SoftwareRender)
+            {
+                System.Windows.Media.RenderOptions.ProcessRenderMode =
+                    System.Windows.Interop.RenderMode.SoftwareOnly;
+            }
+            Enf.OcsFFT.Charting.Native.NativeRenderPolicy.MaxFps = Config.Performance.RenderMaxFps;
             Services.BoardSession.InitializeFromSettings(Config.EnfBoard);
 
             string notice = loaded.Describe();
@@ -194,7 +200,7 @@ namespace Enf.OcsFFT.App
             {
                 Log.Warn("WPF/GC telemetry read failed: " + ex.Message);
             }
-            Log.Info("Native WPF chart surfaces initialized (SciChart retired).");
+            Log.Info("Native WPF / WriteableBitmap chart engine initialized (SciChart completely removed).");
 
             // Keep the startup splash for the main window. All instrument
             // views render through 100% native WPF surfaces.

@@ -7,9 +7,9 @@
 // editing, bounded undo/redo, and the one-sided-real IFFT round-trip with
 // a before/after waveform overlay and an honest edit-diff readout.
 //
-// The charts are the SimpleLineChart façade — this file never touches
-// SciChart. Line 0 (orange) = edited, line 1 (cyan) = original, on both
-// the spectrum and the waveform (IFFT round-trip) view.
+// The charts are rendered natively via NativeFftChart (WriteableBitmap
+// trace engine — zero SciChart dependency). Line 0 (orange) = edited,
+// line 1 (cyan) = original, on both the spectrum and waveform (IFFT) views.
 // =====================================================================
 
 using System;
@@ -49,12 +49,8 @@ namespace Enf.OcsFFT.App.Views
         // the fold, the arrays, and 262144 bytes per line per frame on the
         // Large Object Heap.
         //
-        // Every call site now asks the CHART, which is the only object
-        // that knows how wide it is: SpectrumChart.PointBudget and
-        // WaveformChart.PointBudget. The factor, the DPI headroom, the
-        // ceiling (still 16384, so nothing can ask for more than it used
-        // to) and the argument that no feature can be lost all live on
-        // SimpleLineChart.PointBudget, beside the code that applies them.
+        // Every call site asks the native chart, which knows its pixel width:
+        // SpectrumChart.PointBudget and WaveformChart.PointBudget (NativeFftChart.PointBudget).
 
         private CaptureData _loadedCapture;
         private string _loadedFileName;

@@ -5,8 +5,8 @@
 // over the FFTA-aligned host engine (Core/Fft/StftAnalyzer; frame k covers
 // [k·hop, k·hop+N), the FFTA scheduler). Sources (R257, the live law): the
 // scope's LIVE stream through the ScopeTapHub (the demo chirp is retired)
-// or a .enfcap capture. The chart is the SimpleHeatmapChart façade — this
-// file never touches SciChart.
+// or a .enfcap capture. The chart uses NativeHeatmapChart backed by
+// NativeHeatmapSurface (100% native WPF engine; zero SciChart dependency).
 // =====================================================================
 
 using System;

@@ -82,14 +82,9 @@ namespace Enf.OcsFFT.App.Dialogs
 
             // ---- Performance ----
             SoftwareRenderCheck.IsChecked = config.Performance.SoftwareRender;
-            RenderDirectXCombo.SelectedIndex = config.Performance.RenderDirectX == "d3d9" ? 1
-                : config.Performance.RenderDirectX == "d3d11" ? 2 : 0;
-            ForceGpuWaitCheck.IsChecked = config.Performance.RenderForceGpuWait;
             FrameCapCombo.SelectedIndex = config.Performance.RenderMaxFps >= 60 ? 1
                 : config.Performance.RenderMaxFps >= 30 ? 2
                 : config.Performance.RenderMaxFps >= 20 ? 3 : 0;
-            FullscreenAaCheck.IsChecked = config.Performance.RenderFullscreenAa;
-            SeriesAaCheck.IsChecked = config.Performance.RenderSeriesAa;
             HardwareText.Text = _hardware.Describe();
             SelectPerfRadio(config.Performance.Tier);
             UpdatePerfDescription();
@@ -168,14 +163,10 @@ namespace Enf.OcsFFT.App.Dialogs
 
             _config.Performance.Tier = SelectedTier();
             _config.Performance.SoftwareRender = SoftwareRenderCheck.IsChecked == true;
-            _config.Performance.RenderDirectX = RenderDirectXCombo.SelectedIndex == 1 ? "d3d9"
-                : RenderDirectXCombo.SelectedIndex == 2 ? "d3d11" : "auto";
-            _config.Performance.RenderForceGpuWait = ForceGpuWaitCheck.IsChecked == true;
             _config.Performance.RenderMaxFps = FrameCapCombo.SelectedIndex == 1 ? 60
                 : FrameCapCombo.SelectedIndex == 2 ? 30
                 : FrameCapCombo.SelectedIndex == 3 ? 20 : 0;
-            _config.Performance.RenderFullscreenAa = FullscreenAaCheck.IsChecked == true;
-            _config.Performance.RenderSeriesAa = SeriesAaCheck.IsChecked == true;
+            Enf.OcsFFT.Charting.Native.NativeRenderPolicy.MaxFps = _config.Performance.RenderMaxFps;
 
             bool devUnlockChanged = DevUnlockCheck.IsChecked != _config.License.DevUnlockAll;
             _config.License.DevUnlockAll = DevUnlockCheck.IsChecked == true;

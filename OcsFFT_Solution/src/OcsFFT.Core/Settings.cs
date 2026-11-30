@@ -276,63 +276,31 @@ namespace Enf.OcsFFT.Core
         /// </summary>
         public PerformanceTier Tier = PerformanceTier.Auto;
 
-        /// <summary>R251g: render the charts with the SOFTWARE renderer
-        /// (SciChart's HighQuality) instead of the GPU/VisualXccelerator
-        /// engine — the one-run A/B for a marginal GPU (the board
-        /// machine's iGPU has 128 MB of VRAM; SciChart itself warns it is
-        /// constrained). The census's fmax instrument decides: if the FPS
-        /// dips vanish with the software renderer, the frame time lives in
-        /// the GPU/driver, not in the data path. Takes effect at STARTUP
-        /// (the engine initializes before the first chart surface).</summary>
+        /// <summary>Forces WPF software rendering (RenderMode.SoftwareOnly)
+        /// instead of hardware composition for all native chart surfaces and
+        /// WriteableBitmap trace rasters. Takes effect at startup.</summary>
         public bool SoftwareRender = false;
 
-        /// <summary>R251k: which DirectX backend the GPU renderer uses —
-        /// "auto" (the engine's own detection; the board machine lands on
-        /// D3D11), "d3d9" or "d3d11". The R251-j census PROVED the stall
-        /// is the chart draw itself (dmax 443-506 ms on a 9.4k-point
-        /// series — absurd for SciChart; the frame gap IS the draw), on an
-        /// Intel HD 530 with 128 MB VRAM whose D3D11 driver path is the
-        /// prime suspect. The engine restarts at startup with the chosen
-        /// mode (the official API, verified against the repo's own
-        /// SciChart DLLs). "auto" leaves the engine untouched.</summary>
+        /// <summary>Legacy configuration field preserved only so older
+        /// config.json files load without error. Unused by the native
+        /// WPF/WriteableBitmap chart engine (SciChart DirectX removed).</summary>
         public string RenderDirectX = "auto";
 
-        /// <summary>R251k: the engine's force-wait-for-GPU switch — the
-        /// documented lever for drivers that report GPU idle wrongly (a
-        /// classic Intel iGPU stutter class). Slower per frame in
-        /// exchange for determinism; the dmax census decides whether it
-        /// is needed on this machine.</summary>
+        /// <summary>Legacy configuration field preserved only so older
+        /// config.json files load without error. Unused by the native chart engine.</summary>
         public bool RenderForceGpuWait = false;
 
-        /// <summary>R251l: the chart's frame cap (SciChart's official
-        /// MaxFrameRate on the surface; 0 = unlimited). The R251-k A/B
-        /// proved the ~500 ms draw stalls are backend-independent (D3D9
-        /// AND D3D11 both spike) while the NORMAL draw of a 9.4k-point
-        /// series is nearly free (6-13 ms on D3D11) — so the damage is
-        /// the occasional stall, not the load. Capping the redraw rate
-        /// (e.g. 30 FPS — a normal DSO refresh) halves the stall
-        /// opportunities and the GPU load per second. Per-machine
-        /// setting; 0 (unlimited) stays the default.</summary>
+        /// <summary>Maximum frame rate cap applied by NativeRenderPolicy
+        /// (0 = unlimited, or 60 / 30 / 20 FPS). Capping the redraw rate
+        /// reduces composition load on low-power GPUs during live runs.</summary>
         public double RenderMaxFps = 0;
 
-        /// <summary>R251n (the sharpness tax): the engine-level FULLSCREEN
-        /// anti-aliasing (MSAA) — the GPU multi-samples every pixel of the
-        /// whole render target. On a discrete GPU this is nearly free; on
-        /// the board machine's HD 530 (128 MB VRAM) it multiplies the
-        /// fragment/bandwidth load of EVERY frame the chart draws. The
-        /// R251-m census proved the steady-state cost is real: chart
-        /// visible = fps 19-37 with dmax only 8-12 ms (the frame budget
-        /// is spent in the GPU/composition, not in our code); chart
-        /// hidden = fps 49-63 on the SAME run. false = the engine
-        /// restarts at startup with fullscreen AA OFF (the DSO look —
-        /// crisp thin traces, exactly what a real scope paints). Default
-        /// true = SciChart's own default, untouched.</summary>
+        /// <summary>Legacy configuration field preserved only for config.json
+        /// compatibility. Unused by the native raster/WPF chart engine.</summary>
         public bool RenderFullscreenAa = true;
 
-        /// <summary>R251n: the per-SERIES anti-aliasing (line smoothing on
-        /// the renderable series). Same trade as the fullscreen switch at
-        /// the series level; both can be A/B'd independently so the census
-        /// can name which tax the iGPU actually pays. Default true.</summary>
+        /// <summary>Legacy configuration field preserved only for config.json
+        /// compatibility. Unused by the native raster/WPF chart engine.</summary>
         public bool RenderSeriesAa = true;
 
         public PerformanceSettings Clone()

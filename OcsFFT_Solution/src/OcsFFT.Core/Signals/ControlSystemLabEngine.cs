@@ -87,7 +87,7 @@ namespace Enf.OcsFFT.Core.Signals
         public double[] UnitCircleRe = new double[0];
         public double[] UnitCircleIm = new double[0];
 
-        public double[] RootLocusRe = new double[0]; // NaN-separated branches for SimpleLineChart
+        public double[] RootLocusRe = new double[0]; // NaN-separated branches for NativeFftChart / NativeChartSurface
         public double[] RootLocusIm = new double[0];
         public double[] OpenLoopPolesRe = new double[0];
         public double[] OpenLoopPolesIm = new double[0];

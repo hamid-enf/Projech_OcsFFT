@@ -1,19 +1,21 @@
 // =====================================================================
 // ENF OcsFFT — App / Controls / NativeScopeHeatmap.cs
 // ---------------------------------------------------------------------
-// 100% SciChart-free native phosphor/persistence heatmap control for
-// OscilloscopeWindow. Replaces SimpleHeatmapChart (UniformHeatmapDataSeries
-// allocation of 256x200 doubles per frame) with an in-place WriteableBitmap
-// BGRA pixel blit driven by a precomputed 256-entry color LUT.
-// Compatible with .NET Framework 4.7.2 & .NET 10 (C# 7.3).
+// Native phosphor/persistence heatmap control for OscilloscopeWindow.
+// Uses an in-place WriteableBitmap BGRA pixel blit driven by a
+// precomputed 256-entry color LUT with cached graticule/legend resources.
 // =====================================================================
 
 using System;
+using System.Diagnostics;
 using System.Globalization;
+using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using Enf.OcsFFT.Charting.Native;
 using Enf.OcsFFT.Charting.Views;
 
 namespace Enf.OcsFFT.App.Controls
@@ -38,6 +40,7 @@ namespace Enf.OcsFFT.App.Controls
         private static readonly Brush DarkDim = Freeze(new SolidColorBrush(Color.FromRgb(136, 150, 170)));
         private static readonly Typeface UiFont = new Typeface("Segoe UI");
         private static readonly Typeface MonoFont = new Typeface("Consolas");
+        private static readonly LinearGradientBrush LegendBrush = BuildLegendBrush();
 
         private readonly PlotSurface _surface;
         private WriteableBitmap _bitmap;
@@ -52,11 +55,59 @@ namespace Enf.OcsFFT.App.Controls
         private Enf.OcsFFT.Charting.Views.AxisTickStyle _xTicks = Enf.OcsFFT.Charting.Views.AxisTickStyle.Si;
         private Enf.OcsFFT.Charting.Views.AxisTickStyle _yTicks = Enf.OcsFFT.Charting.Views.AxisTickStyle.Plain;
         private bool _hasData;
+        private double _cachedDpi = 1.0;
+        private bool _dpiValid;
+        private Rect _cachedPlotRect;
+        private RectangleGeometry _cachedPlotClip;
+        private RotateTransform _cachedYTitleTransform;
+        private long _lastRenderStopwatchTicks;
+        private int _deferredRenderPending;
+        private bool _surfaceDirty;
 
         public NativeScopeHeatmap()
         {
             _surface = new PlotSurface(this);
+            RenderOptions.SetBitmapScalingMode(_surface, BitmapScalingMode.NearestNeighbor);
             Children.Add(_surface);
+        }
+
+        protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
+        {
+            base.OnDpiChanged(oldDpi, newDpi);
+            _cachedDpi = newDpi.PixelsPerDip > 0.0 ? newDpi.PixelsPerDip : 1.0;
+            _dpiValid = true;
+            _surface.InvalidateVisual();
+        }
+
+        private double EnsureCachedDpi()
+        {
+            if (!_dpiValid)
+            {
+                double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+                _cachedDpi = dpi > 0.0 ? dpi : 1.0;
+                _dpiValid = true;
+            }
+            return _cachedDpi;
+        }
+
+        private void RequestSurfaceRender()
+        {
+            _surfaceDirty = true;
+            long minTicks;
+            if (!NativeRenderPolicy.IsFrameIntervalElapsed(ref _lastRenderStopwatchTicks, out minTicks))
+            {
+                if (Interlocked.Exchange(ref _deferredRenderPending, 1) == 0)
+                {
+                    Dispatcher.BeginInvoke(DispatcherPriority.Background,
+                        new Action(delegate
+                        {
+                            Interlocked.Exchange(ref _deferredRenderPending, 0);
+                            if (_surfaceDirty) _surface.InvalidateVisual();
+                        }));
+                }
+                return;
+            }
+            _surface.InvalidateVisual();
         }
 
         public void SetAxisTicks(Enf.OcsFFT.Charting.Views.AxisTickStyle xTicks, Enf.OcsFFT.Charting.Views.AxisTickStyle yTicks)
@@ -115,7 +166,7 @@ namespace Enf.OcsFFT.App.Controls
                 _hasData = true;
             }
             BlitPixels(z);
-            _surface.InvalidateVisual();
+            RequestSurfaceRender();
         }
 
         public void ClearAll()
@@ -173,6 +224,8 @@ namespace Enf.OcsFFT.App.Controls
 
         private void RenderSurface(DrawingContext dc, double width, double height)
         {
+            _surfaceDirty = false;
+            Volatile.Write(ref _lastRenderStopwatchTicks, Stopwatch.GetTimestamp());
             if (width <= 2 || height <= 2) return;
             dc.DrawRectangle(DarkSurface, null, new Rect(0, 0, width, height));
 
@@ -185,6 +238,16 @@ namespace Enf.OcsFFT.App.Controls
             if (plotW < 20 || plotH < 20) return;
 
             var plotRect = new Rect(leftMargin, topMargin, plotW, plotH);
+            if (_cachedPlotClip == null || _cachedPlotRect != plotRect)
+            {
+                _cachedPlotRect = plotRect;
+                var clip = new RectangleGeometry(plotRect);
+                clip.Freeze();
+                _cachedPlotClip = clip;
+                var rot = new RotateTransform(-90, 12, plotRect.Top + plotRect.Height * 0.5);
+                rot.Freeze();
+                _cachedYTitleTransform = rot;
+            }
             dc.DrawRectangle(DarkBg, null, plotRect);
 
             if (_hasData && _bitmap != null && _dataXMax > _dataXMin && _dataYMax > _dataYMin
@@ -199,7 +262,7 @@ namespace Enf.OcsFFT.App.Controls
                     plotRect.Top + sy * plotRect.Height,
                     Math.Max(1.0, sw * plotRect.Width),
                     Math.Max(1.0, sh * plotRect.Height));
-                dc.PushClip(new RectangleGeometry(plotRect));
+                dc.PushClip(_cachedPlotClip);
                 dc.DrawImage(_bitmap, dest);
                 dc.Pop();
             }
@@ -247,13 +310,23 @@ namespace Enf.OcsFFT.App.Controls
             if (!string.IsNullOrEmpty(_yTitle))
             {
                 var ftY = MakeText(_yTitle, 10.5, DarkText, false);
-                dc.PushTransform(new RotateTransform(-90, 12, plotRect.Top + plotRect.Height * 0.5));
+                dc.PushTransform(_cachedYTitleTransform);
                 dc.DrawText(ftY, new Point(12 - ftY.Width * 0.5, plotRect.Top + plotRect.Height * 0.5 - ftY.Height * 0.5));
                 dc.Pop();
             }
 
             // Colorbar legend on right
             var barRect = new Rect(plotRect.Right + 10, plotRect.Top, 14, plotRect.Height);
+            dc.DrawRectangle(LegendBrush, DarkBorder, barRect);
+
+            var maxFt = MakeText(_colorMax.ToString("0.#", CultureInfo.InvariantCulture), 9.5, DarkDim, true);
+            var minFt = MakeText(_colorMin.ToString("0.#", CultureInfo.InvariantCulture), 9.5, DarkDim, true);
+            dc.DrawText(maxFt, new Point(barRect.Right + 4, barRect.Top));
+            dc.DrawText(minFt, new Point(barRect.Right + 4, barRect.Bottom - minFt.Height));
+        }
+
+        private static LinearGradientBrush BuildLegendBrush()
+        {
             var grad = new LinearGradientBrush
             {
                 StartPoint = new Point(0, 1),
@@ -264,12 +337,8 @@ namespace Enf.OcsFFT.App.Controls
             grad.GradientStops.Add(new GradientStop(Color.FromRgb(30, 185, 160), 0.55));
             grad.GradientStops.Add(new GradientStop(Color.FromRgb(245, 210, 48), 0.82));
             grad.GradientStops.Add(new GradientStop(Color.FromRgb(255, 110, 32), 1.0));
-            dc.DrawRectangle(grad, DarkBorder, barRect);
-
-            var maxFt = MakeText(_colorMax.ToString("0.#", CultureInfo.InvariantCulture), 9.5, DarkDim, true);
-            var minFt = MakeText(_colorMin.ToString("0.#", CultureInfo.InvariantCulture), 9.5, DarkDim, true);
-            dc.DrawText(maxFt, new Point(barRect.Right + 4, barRect.Top));
-            dc.DrawText(minFt, new Point(barRect.Right + 4, barRect.Bottom - minFt.Height));
+            grad.Freeze();
+            return grad;
         }
 
         private static string FormatTick(double v, Enf.OcsFFT.Charting.Views.AxisTickStyle style)
@@ -288,7 +357,6 @@ namespace Enf.OcsFFT.App.Controls
 
         private FormattedText MakeText(string text, double size, Brush brush, bool mono)
         {
-            double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
             return new FormattedText(
                 text ?? "",
                 CultureInfo.InvariantCulture,
@@ -296,7 +364,7 @@ namespace Enf.OcsFFT.App.Controls
                 mono ? MonoFont : UiFont,
                 size,
                 brush,
-                dpi);
+                EnsureCachedDpi());
         }
 
         private static int[] BuildPhosphorLut()

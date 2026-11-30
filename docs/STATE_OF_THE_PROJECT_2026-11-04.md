@@ -1,4 +1,11 @@
-﻿# گزارش وضعیت پروژه OcsFFT — ۴ نوامبر ۲۰۲۶
+# گزارش وضعیت پروژه OcsFFT — ۴ نوامبر ۲۰۲۶
+
+> **به‌روزرسانی وضعیت جاری مخزن (پاک‌سازی و یکپارچه‌سازی `.NET 10` + چارت بومی):**
+> پس از تاریخ این گزارش، تغییرات ساختاری مهمی در شاخهٔ جاری اعمال شده است:
+> ۱. **حذف کامل `SciChart`** (`libs/SciChart`، لایسنس موقت، و کنترل‌های `SimpleLineChart`/`SimpleHeatmapChart`)؛ همهٔ نمودارهای محصول اکنون با موتور ۱۰۰٪ بومی WPF و `WriteableBitmap` (`OcsFFT.Charting.Native`، `OcsFFT.Charting` و `NativeScopeChart` / `NativeFftChart` / `NativeScopeHeatmap` / `NativeHeatmapPlot`) همراه با تنظیم `NativeRenderPolicy.MaxFps` و `SoftwareRender` اجرا می‌شوند (باگ heap-corruption بندهای ۱ و ۲ جدول ۲.۶ به‌طور ساختاری برطرف شده است).
+> ۲. **حذف کامل مسیر آزمایشی `ENF2` و پمپ قدیمی `DeviceStreamSource`/`StreamPump`**؛ دریافت سخت‌افزاری اکنون منحصراً روی مسیر یکپارچهٔ `PlanarLiveSession` + `PlanarAcquisitionStore` + `PlanarChannelStreamSource` قرار دارد.
+> ۳. **هدف‌گذاری خالص `.NET 10`** (`net10.0` / `net10.0-windows`)؛ بیلد و تست کامل روی ویندوز `.NET 10` و نرخ برد روی سخت‌افزار نیازمند اجرای نهایی روی سیستم دارای SDK و برد است.
+> متن زیر برای حفظ تاریخچهٔ دقیق وضعیت روز ۴ نوامبر ۲۰۲۶ نگه‌داری شده است.
 
 > **نویسنده:** ایجنت جدید، راند صفر (بدون تغییر کد محصول).
 > **هدف این سند:** یک تصویر واحد و صادقانه از «چی هست / کجاییم / کجا می‌رویم»، تا جایگزین خواندن ۳۳۶ سند بشود.

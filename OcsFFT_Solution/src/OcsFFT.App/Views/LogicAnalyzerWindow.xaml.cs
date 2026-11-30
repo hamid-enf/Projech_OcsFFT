@@ -570,10 +570,8 @@ namespace Enf.OcsFFT.App.Views
             // analyzer (the host control survives in the FFT window,
             // where he did not condemn it).
             LaneHost.Children.Add(LaneChart);
-            // R124 (his unit verdict): the analyzer never titled its time
-            // axis — it ran SciChart's default fixed-decimal ticks (at µs
-            // zoom: walls of ~0, no unit anywhere). The span-aware TIME
-            // formatter now owns it (s/ms/µs/ns by zoom, like a bench LA).
+            // Apply the span-aware TIME formatter so axis ticks always scale with
+            // clean engineering units (s/ms/us/ns by zoom, like a bench LA).
             LaneChart.SetTimeAxisTitle("Time");
             LaneChart.SetLaneRailWidth(148.0); // pin + protocol badge, without clipping PH11..PH15
             // The current profile has seven Port H inputs (PH10 is PWM).

@@ -1492,7 +1492,11 @@ namespace Enf.OcsFFT.Core
                     for (int i = 0; i < n; i++)
                     {
                         double raw;
-                        ok = ok && session.Store.TryReadRawSample(0, offset + i, out raw);
+                        if (!session.Store.TryReadRawSample(0, offset + i, out raw))
+                        {
+                            ok = false;
+                            break;
+                        }
                         b[i] = map0.MapValue(raw);
                     }
                     a = pc.Process(a); b = lc.Process(b);

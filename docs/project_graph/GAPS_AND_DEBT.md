@@ -1,11 +1,14 @@
 # What this project does NOT have
 
 > **Historical audit, not a current inventory.** Acquisition and native
-> charting have evolved since this document was written. Read the
+> charting have evolved significantly: `SciChart`, legacy
+> `DeviceStreamSource`/`StreamPump`, and experimental `ENF2` have been
+> completely removed. Live acquisition now runs on `PlanarLiveSession` /
+> `PlanarAcquisitionStore` / `PlanarChannelStreamSource`, and all desktop
+> charts render natively on WPF / `WriteableBitmap`. Read the
 > [current handoff](../ACQUISITION_HANDOFF_FA.md); confirm each item in
-> source before treating it as current. In particular, ENF2 remains
-> disconnected from the actual board and main Scope, and 3 MS/s without loss
-> is unproven.
+> source before treating it as current, and note that 3 MS/s lossless board
+> throughput still requires real-hardware bench verification.
 
 The honest other half of the map. Everything here is a known gap,
 recorded on purpose so that nobody re-discovers it as if it were news
@@ -67,18 +70,24 @@ Speed numbers in the ledger come from C benchmarks, not from .NET.
 
 ---
 
-## 3. Written but deliberately not wired
+## 3. Native charting & rendering optimizations
 
-- **`NativeUniformSpectrum` / `NativeUniformAnalog`** — both written and
-  proven (`VisibleBounds` agreed with two binary searches across 17,000
-  cases) and deliberately connected to nothing. Recorded in
-  `tools/native_dead_surface.py`. Wiring them is a **renderer change**,
-  not an optimisation round.
-- **WPF render options have never even been examined.** `RenderOptions`,
-  `CacheMode`, `BitmapScalingMode` and `EdgeMode` appear **nowhere in
-  the entire project**. `SimpleLineChart.xaml` has seven raw
-  `FastLineRenderableSeries` with no `ResamplingMode`. Unknown, not
-  worthless.
+- **SciChart fully retired:** `libs/SciChart` and legacy `SimpleLineChart` /
+  `SimpleHeatmapChart` wrappers were removed; all product instruments render
+  through `OcsFFT.Charting.Native`, `OcsFFT.Charting`, and `OcsFFT.App` native
+  controls (`NativeScopeChart`, `NativeFftChart`, `NativeScopeHeatmap`,
+  `NativeHeatmapPlot`).
+- **Rasterization & render policy active:** Dense traces on `NativeScopeChart`,
+  `NativeFftChart`, and `NativeScopeHeatmap` rasterize into reusable `Bgra32`
+  `WriteableBitmap` buffers with `BitmapScalingMode.NearestNeighbor`, cached
+  DPI / graticules / clips / `FormattedText`, scratch pooling in heatmap
+  adapters, `SoftwareRender` (`RenderOptions.ProcessRenderMode`), and
+  `NativeRenderPolicy.MaxFps` pacing.
+- **`NativeUniformSpectrum` / `NativeUniformAnalog`:** Proven helper math in
+  `OcsFFT.Charting.Native` remains decoupled for Chart Lab comparison.
+- **Unmeasured on Windows hardware:** Real GPU/WPF composition timings and
+  live board 3 MS/s throughput require profiling on a Windows `.NET 10`
+  bench machine.
 
 ---
 

@@ -1,16 +1,16 @@
 ﻿// =====================================================================
 // ENF OcsFFT — App / Controls / NativeScopeChart.cs
 // ---------------------------------------------------------------------
-// 100% SciChart-free native high-FPS Oscilloscope chart control built atop
-// Enf.OcsFFT.Charting.Native / WPF DrawingContext.
-// Eliminates SciChart bottlenecks:
+// High-FPS native WPF Oscilloscope chart control backed by
+// WriteableBitmap (Bgra32) trace rasterization and WPF DrawingContext.
+// Features:
 //   * Zero X-array allocation on uniform Y-T (SetLineData / RenderStreamWindow)
-//   * Zero Clear()+Append() copy or C++ resampler marshal per frame
-//   * In-place reusable min/max envelope bucket buffers per line
-//   * Cached DrawingGroup trace layer + lightweight interactive overlay
+//   * Zero Clear()+Append() copy or unmanaged resampler marshal per frame
+//   * In-place reusable min/max envelope bucket & mirror scratch buffers
+//   * Cached raster trace surface + cached cursor FormattedText / DPI
+//   * NativeRenderPolicy.MaxFps live pacing support
 //   * Full mirror ring + wire-clock epoch model, X-Y, cursors, guides,
 //     mask regions, point markers, and IZoomableChart / IVerticalPanChart.
-// Compatible with .NET Framework 4.7.2 & .NET 10 (C# 7.3).
 // =====================================================================
 
 using System;
@@ -458,7 +458,7 @@ namespace Enf.OcsFFT.App.Controls
         private double _cursorA, _cursorB, _cursorC, _cursorD;
         private int _dragCursor; // 0=none, 1=A, 2=B, 3=C, 4=D
 
-        // Mouse pan, smooth 2D drag-zoom (SimpleLineChart / NativeChartSurface parity) & box zoom
+        // Mouse pan, smooth 2D drag-zoom (NativeChartSurface parity) & box zoom
         private bool _panning;
         private bool _dragZooming;
         private int _dragZoomAxisMask; // 1=X, 2=Y, 3=both
@@ -518,6 +518,25 @@ namespace Enf.OcsFFT.App.Controls
         private double _cachedYTitleMidY = double.NaN;
         private RotateTransform _cachedYTitleTransform;
         private double _cachedW, _cachedH;
+        private double _cachedDpiScaleX;
+        private double _cachedDpiScaleY;
+        private double _cachedPixelsPerDip;
+        private FormattedText _cachedCursorTextA;
+        private FormattedText _cachedCursorTextB;
+        private FormattedText _cachedCursorTextC;
+        private FormattedText _cachedCursorTextD;
+        private double _cachedCursorTextDpi = double.NaN;
+        private long _lastTraceBuildStopwatchTicks;
+        private int _deferredTracePacedPending;
+
+        // Reusable mirror-fallback scratch buffers (zero per-frame allocations)
+        private double[] _mirrorPtXScratch = new double[0];
+        private double[] _mirrorPtYScratch = new double[0];
+        private double[] _mirrorBxScratch = new double[0];
+        private double[] _mirrorBminScratch = new double[0];
+        private double[] _mirrorBmaxScratch = new double[0];
+        private bool[] _mirrorBhasScratch = new bool[0];
+        private bool[] _mirrorBgapScratch = new bool[0];
 
         // Telemetry counters
         private int _appendCount;
@@ -622,9 +641,48 @@ namespace Enf.OcsFFT.App.Controls
             _overviewSurface.InvalidateVisual();
         }
 
+        protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
+        {
+            base.OnDpiChanged(oldDpi, newDpi);
+            _cachedDpiScaleX = newDpi.DpiScaleX > 0.0 ? newDpi.DpiScaleX : 1.0;
+            _cachedDpiScaleY = newDpi.DpiScaleY > 0.0 ? newDpi.DpiScaleY : 1.0;
+            _cachedPixelsPerDip = newDpi.PixelsPerDip > 0.0 ? newDpi.PixelsPerDip : 1.0;
+            _sceneDirty = true;
+            _plotSurface.InvalidateVisual();
+        }
+
+        private void EnsureCachedDpi()
+        {
+            if (_cachedDpiScaleX <= 0.0 || _cachedDpiScaleY <= 0.0 || _cachedPixelsPerDip <= 0.0)
+            {
+                DpiScale dpi = VisualTreeHelper.GetDpi(this);
+                _cachedDpiScaleX = dpi.DpiScaleX > 0.0 ? dpi.DpiScaleX : 1.0;
+                _cachedDpiScaleY = dpi.DpiScaleY > 0.0 ? dpi.DpiScaleY : 1.0;
+                _cachedPixelsPerDip = dpi.PixelsPerDip > 0.0 ? dpi.PixelsPerDip : 1.0;
+            }
+        }
+
         private void InvalidateTraces()
         {
             _sceneDirty = true;
+            long minTicks = Enf.OcsFFT.Charting.Native.NativeRenderPolicy.MinFrameIntervalTicks;
+            if (minTicks > 0 && _streaming)
+            {
+                long elapsed = Stopwatch.GetTimestamp() - Volatile.Read(ref _lastTraceBuildStopwatchTicks);
+                if (elapsed >= 0 && elapsed < minTicks)
+                {
+                    if (Interlocked.Exchange(ref _deferredTracePacedPending, 1) == 0)
+                    {
+                        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background,
+                            new Action(delegate
+                            {
+                                Interlocked.Exchange(ref _deferredTracePacedPending, 0);
+                                if (_sceneDirty) _plotSurface.InvalidateVisual();
+                            }));
+                    }
+                    return;
+                }
+            }
             _plotSurface.InvalidateVisual();
         }
 
@@ -3204,9 +3262,11 @@ namespace Enf.OcsFFT.App.Controls
         private void RebuildTraceBitmap(Rect plot, double width, double height)
         {
             long tBuild0 = Stopwatch.GetTimestamp();
-            DpiScale dpi = VisualTreeHelper.GetDpi(this);
-            int bmpW = Math.Max(16, (int)Math.Ceiling(plot.Width * dpi.DpiScaleX));
-            int bmpH = Math.Max(16, (int)Math.Ceiling(plot.Height * dpi.DpiScaleY));
+            EnsureCachedDpi();
+            double dpiScaleX = _cachedDpiScaleX;
+            double dpiScaleY = _cachedDpiScaleY;
+            int bmpW = Math.Max(16, (int)Math.Ceiling(plot.Width * dpiScaleX));
+            int bmpH = Math.Max(16, (int)Math.Ceiling(plot.Height * dpiScaleY));
             if (_traceBitmap == null || _traceBmpW != bmpW || _traceBmpH != bmpH)
             {
                 _traceBmpW = bmpW;
@@ -3214,7 +3274,7 @@ namespace Enf.OcsFFT.App.Controls
                 _tracePixels = new int[bmpW * bmpH];
                 _traceBitmap = new WriteableBitmap(
                     bmpW, bmpH,
-                    96.0 * dpi.DpiScaleX, 96.0 * dpi.DpiScaleY,
+                    96.0 * dpiScaleX, 96.0 * dpiScaleY,
                     PixelFormats.Bgra32, null);
                 RenderOptions.SetBitmapScalingMode(_plotSurface, BitmapScalingMode.NearestNeighbor);
             }
@@ -3255,6 +3315,7 @@ namespace Enf.OcsFFT.App.Controls
             long tWrite0 = Stopwatch.GetTimestamp();
             _traceBitmap.WritePixels(new Int32Rect(0, 0, bmpW, bmpH), _tracePixels, bmpW * 4, 0);
             long tWrite1 = Stopwatch.GetTimestamp();
+            Volatile.Write(ref _lastTraceBuildStopwatchTicks, tWrite1);
 
             Volatile.Write(ref _lastRenderTraceBuildMs, 1000.0 * (tWrite0 - tBuild0) / Stopwatch.Frequency);
             Volatile.Write(ref _lastRenderBitmapWriteMs, 1000.0 * (tWrite1 - tWrite0) / Stopwatch.Frequency);
@@ -3941,8 +4002,15 @@ namespace Enf.OcsFFT.App.Controls
                 if (totalSamples <= maxBuckets)
                 {
                     pointMode = true;
-                    ptX = new double[totalSamples];
-                    ptY = new double[totalSamples];
+                    int needPts = (int)totalSamples;
+                    if (_mirrorPtXScratch.Length < needPts)
+                    {
+                        int cap = Math.Max(needPts, Math.Max(256, _mirrorPtXScratch.Length * 2));
+                        _mirrorPtXScratch = new double[cap];
+                        _mirrorPtYScratch = new double[cap];
+                    }
+                    ptX = _mirrorPtXScratch;
+                    ptY = _mirrorPtYScratch;
                     int axisSegmentHint = -1;
                     for (int ei = 0; ei < epCount && count < totalSamples; ei++)
                     {
@@ -3967,11 +4035,22 @@ namespace Enf.OcsFFT.App.Controls
                 }
                 else
                 {
-                    bx = new double[maxBuckets];
-                    bmin = new double[maxBuckets];
-                    bmax = new double[maxBuckets];
-                    bhas = new bool[maxBuckets];
-                    bgap = new bool[maxBuckets];
+                    if (_mirrorBxScratch.Length < maxBuckets)
+                    {
+                        int cap = Math.Max(maxBuckets, Math.Max(256, _mirrorBxScratch.Length * 2));
+                        _mirrorBxScratch = new double[cap];
+                        _mirrorBminScratch = new double[cap];
+                        _mirrorBmaxScratch = new double[cap];
+                        _mirrorBhasScratch = new bool[cap];
+                        _mirrorBgapScratch = new bool[cap];
+                    }
+                    Array.Clear(_mirrorBhasScratch, 0, maxBuckets);
+                    Array.Clear(_mirrorBgapScratch, 0, maxBuckets);
+                    bx = _mirrorBxScratch;
+                    bmin = _mirrorBminScratch;
+                    bmax = _mirrorBmaxScratch;
+                    bhas = _mirrorBhasScratch;
+                    bgap = _mirrorBgapScratch;
                     count = maxBuckets;
                     double invSpan = maxBuckets / span;
                     int filled = 0;
@@ -4180,26 +4259,39 @@ namespace Enf.OcsFFT.App.Controls
             dc.Pop();
         }
 
+        private void EnsureCursorLabelCache(double dpi)
+        {
+            if (_cachedCursorTextDpi == dpi && _cachedCursorTextA != null) return;
+            _cachedCursorTextDpi = dpi;
+            _cachedCursorTextA = new FormattedText("A", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, UiFont, 10, CursorXPen.Brush, dpi);
+            _cachedCursorTextB = new FormattedText("B", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, UiFont, 10, CursorXPen.Brush, dpi);
+            _cachedCursorTextC = new FormattedText("C", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, UiFont, 10, CursorYPen.Brush, dpi);
+            _cachedCursorTextD = new FormattedText("D", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, UiFont, 10, CursorYPen.Brush, dpi);
+        }
+
         private void DrawCursors(DrawingContext dc, Rect plot)
         {
             dc.PushClip(GetPlotClip(plot));
+            EnsureCachedDpi();
             if (_showVertCursors)
             {
+                EnsureCursorLabelCache(_cachedPixelsPerDip);
                 double ax = XToScreen(_cursorA, plot);
                 double bx = XToScreen(_cursorB, plot);
                 dc.DrawLine(CursorXPen, new Point(ax, plot.Top), new Point(ax, plot.Bottom));
                 dc.DrawLine(CursorXPen, new Point(bx, plot.Top), new Point(bx, plot.Bottom));
-                dc.DrawText(MakeText("A", 10, CursorXPen.Brush, true), new Point(ax + 3, plot.Top + 2));
-                dc.DrawText(MakeText("B", 10, CursorXPen.Brush, true), new Point(bx + 3, plot.Top + 2));
+                dc.DrawText(_cachedCursorTextA, new Point(ax + 3, plot.Top + 2));
+                dc.DrawText(_cachedCursorTextB, new Point(bx + 3, plot.Top + 2));
             }
             if (_showHorizCursors)
             {
+                EnsureCursorLabelCache(_cachedPixelsPerDip);
                 double cy = YToScreen(_cursorC, plot);
                 double dy = YToScreen(_cursorD, plot);
                 dc.DrawLine(CursorYPen, new Point(plot.Left, cy), new Point(plot.Right, cy));
                 dc.DrawLine(CursorYPen, new Point(plot.Left, dy), new Point(plot.Right, dy));
-                dc.DrawText(MakeText("C", 10, CursorYPen.Brush, true), new Point(plot.Right - 14, cy - 14));
-                dc.DrawText(MakeText("D", 10, CursorYPen.Brush, true), new Point(plot.Right - 14, dy - 14));
+                dc.DrawText(_cachedCursorTextC, new Point(plot.Right - 14, cy - 14));
+                dc.DrawText(_cachedCursorTextD, new Point(plot.Right - 14, dy - 14));
             }
             if (_boxZooming)
             {
@@ -4221,7 +4313,8 @@ namespace Enf.OcsFFT.App.Controls
 
         private void DrawAxes(DrawingContext dc, Rect plot, double width, double height)
         {
-            double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+            EnsureCachedDpi();
+            double dpi = _cachedPixelsPerDip;
             bool dpiChanged = dpi != _cachedAxisDpi;
             bool yTicksValid = !dpiChanged
                 && _yMin == _cachedYTickMin
@@ -4719,7 +4812,7 @@ namespace Enf.OcsFFT.App.Controls
 
         // =====================================================================
         // Mouse Zoom / Pan / Drag-Zoom / Cursor Interaction
-        // (Matches NativeChartSurface / SimpleLineChart / Logic standard:
+        // (Matches NativeChartSurface / Logic standard:
         //  Left-drag = Pan; Right-drag or Ctrl+Left-drag = smooth 2D Zoom;
         //  Left-drag on X/Y axis margin = 1D Zoom; Shift+Left-drag = Box Zoom)
         // =====================================================================

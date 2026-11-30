@@ -8,7 +8,7 @@
 // ours is the SerialLineTap's SIBLING (stage 4.8 pinned those line rules;
 // R164 reuses them verbatim) fed from the SAME SerialTapHub tap — the
 // dashboard is a VIEW of the console, never a detour — and the channels
-// land on the same SimpleLineChart the scope and Signal Lab draw on.
+// land on the native WPF chart stack used by the scope and Signal Lab.
 //
 // Line rules (the SerialLineTap convention, mirror-verified there and
 // re-pinned for the pair format by mirror_r164.py, 17/17, written BEFORE

@@ -1,5 +1,5 @@
 ﻿// Actual Signal Lab recipe-preview body, split for a testable partial boundary.
-// The product XAML handler delegates here; generation and SciChart are unchanged.
+// The product XAML handler delegates here; synthesis and native chart rendering are unchanged.
 using System;
 using System.Windows;
 using Enf.OcsFFT.Core;

@@ -136,15 +136,8 @@ at (the v0.1 template: 1 Mbaud 8N1) — the protocol is baud-agnostic.
 
 ## Testing
 
-- Host C tests (PC, any C99 compiler): `firmware/enf/tests/run.sh` — **112/112**.
-  (R243j/k pin the per-poll send budget 2048 + the 700-byte datagram emit
-  threshold with hold/flush — the accounting invariant
-  produced = sent + dropped + held holds at every step. R244a pins the
-  cache-epoch contract: a blind STOP after a START executes; a START
-  after a boundary re-executes.)
-- Adapter stub tests (same run.sh): `enf_stm32_port.c` is compiled AND
-  behaviour-tested on the host against the fake HAL/lwIP headers in
-  `tests/stubs/` — **81/81** (incl. the P1f 3-engine front end: the
+- Host C tests (PC, any C99 compiler): `firmware/enf/tests/run.sh` (automatically detects `-fno-pie -no-pie` via `NOPIE` so `ENF_IN_SDRAM` section attributes build cleanly on PIE-default toolchains). Also run `firmware/enf/tests/run_mdma_host.sh` and `tools/firmware_host_battery.py` + `check_mdma_mutations.py`. Experimental `enf_frame_v2*` sources and tests have been removed.
+- Original baseline notes: host tests (`112/112` at P1) and adapter stub tests (`81/81` in `tests/stubs/` against fake HAL/lwIP headers; expanded in subsequent rounds) validate:
   bring-up sequence per ADC, the DMA-cursor math, the intersection law,
   the frozen-no-loss finals after STOP;
   and P1b's DAC test tones: §8 pins the TIM7 pacing, both DAC channels,

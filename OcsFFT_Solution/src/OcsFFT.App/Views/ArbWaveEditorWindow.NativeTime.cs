@@ -1,5 +1,5 @@
-﻿// Optional, read-only copy of an Arb Editor's stored raw table. It does not
-// replace the existing output-transformed SciChart or write anything back.
+﻿// Optional, read-only native copy of an Arb Editor's stored raw table. It does not
+// replace the primary output-transformed chart or write anything back.
 using System;
 using System.Windows;
 using Enf.OcsFFT.Charting.Native;

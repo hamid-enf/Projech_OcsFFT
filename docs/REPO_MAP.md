@@ -1,16 +1,12 @@
-﻿# ENF OcsFFT — Complete Repository Map (Files, Code & Data)
+# ENF OcsFFT — Complete Repository Map (Files, Code & Data)
 
-> ## ⚠ THE NUMBERS ON THIS PAGE ARE A SNAPSHOT, NOT A MEASUREMENT
-> This file was hand-written and was accurate when it was written. It is
-> no longer. It claims 269 `.cs` files, 185,779 lines and 260 mirrors; the
-> tree holds **546**, **308,687** and **432**.
+> ## ⚠ HISTORICAL SNAPSHOT — CONSULT `docs/project_graph/` FOR LIVE TREE METRICS
+> This file was hand-written around `R174.11` (`net472` + `SciChart` era) and its line counts and legacy `SciChart` / `DeviceStreamSource` / `StreamPump` / `SimpleLineChart` sections no longer reflect the active tree.
+> Today the solution targets **.NET 10** (`net10.0-windows` / `net10.0`) across **7 projects** (`OcsFFT.Core`, `OcsFFT.Transport`, `OcsFFT.Licensing`, `OcsFFT.Charting.Native`, `OcsFFT.Charting`, `OcsFFT.App`, `OcsFFT.Core.Tests`), renders **100% natively via WPF & `WriteableBitmap`** (zero `SciChart` SDK), and acquires live board streams exclusively through **`PlanarLiveSession` + `PlanarAcquisitionStore` + `PlanarChannelStreamSource`**.
 >
-> **For any count, path, constant or dependency, use
-> [`docs/project_graph/`](project_graph/)** — it is generated from the tree
-> and the static battery fails the day it drifts.
+> **For current measured counts, paths, constants, and dependencies, use [`docs/project_graph/`](project_graph/)** — it is generated from the tree and gated by `tools/build_project_graph.py --check`.
 >
-> This page is kept for the **narrative and the history** the generated
-> graph does not carry. Where the two disagree on a number, the graph wins.
+> This page is kept for narrative history; where it disagrees with `docs/project_graph/` or the live `.csproj`/`.cs` files, the generated graph and source win.
 
 > **Authoritative codebase, firmware, library, tooling, and data-format index**
 > **Current stamp:** `R174.11` (assembly version `0.1.288` == `BuildInfo.Id = "R282.288"`, 2026-10-24) on branch `arena/ffea5d39-projech-ocsfft`
@@ -41,40 +37,45 @@
 ```text
                        +-----------------------+
                        |      OcsFFT.Core      |  Pure C# math, DSP, signals, decoders,
-                       |  (Zero UI / Zero I/O) |  containers, SCPI, YAML, self-tests
+                       |  (Zero UI / Zero I/O) |  containers, PlanarAcquisitionStore, tests
                        +-----------+-----------+
                                    ^
-            +----------------------+----------------------+
-            |                      |                      |
-+-----------+-----------+  +-------+------------+  +------+--------------+
-|   OcsFFT.Transport    |  |  OcsFFT.Licensing  |  |   OcsFFT.Charting   |
-| SerialPort, UDP,      |  | Edition, FeatureId |  | SOLE SciChart v8    |
-| ENF-CTL / ENF-STREAM  |  | AcquisitionPolicy  |  | reference boundary  |
-+-----------+-----------+  +-------+------------+  +------+--------------+
-            ^                      ^                      ^
-            +----------------------+----------------------+
-                                   |
-                       +-----------+-----------+
-                       |      OcsFFT.App       |  WPF Workbench Shell (WinExe)
-                       |  24+ Windows/Views    |  net472 (+ opt-in net10.0-windows)
-                       +-----------------------+
+        +--------------------+-----+-----+--------------------+
+        |                    |           |                    |
++-------+-------+  +---------+---+  +----+--------------+     |
+|OcsFFT.Transport| |OcsFFT.Lic.  |  |OcsFFT.Charting.Native   |
+|SerialPort, UDP,| |Edition,     |  |Pure WPF / WriteableBitmap|
+|ENF-CTL/STREAM  | |FeatureId    |  |primitives & render policy|
++-------+-------+  +---------+---+  +----+--------------+     |
+        ^                    ^           ^                    |
+        |                    |     +-----+--------------+     |
+        |                    |     |   OcsFFT.Charting   |----+
+        |                    |     |Native lane/heatmap/ |
+        |                    |     |MSO views & FpsMeter |
+        |                    |     +-----+--------------+
+        +--------------------+-----------+
+                             |
+                 +-----------+-----------+
+                 |      OcsFFT.App       |  WPF Workbench Shell (WinExe)
+                 |  NativeScope/FftChart |  net10.0-windows
+                 +-----------------------+
 
-                       +-----------------------+
-                       |  OcsFFT.Core.Tests    |  Console runner executing Core,
-                       |   (Self-test CLI)     |  Licensing & Transport batteries
-                       +-----------------------+
+                 +-----------------------+
+                 |  OcsFFT.Core.Tests    |  Console runner (net10.0)
+                 |   (Self-test CLI)     |  Core, Licensing & Transport
+                 +-----------------------+
 ```
 
 ### 2.2 Non-Negotiable Standing Laws
-1. **Strict Charting Boundary:** `OcsFFT.Charting` is the **only** project allowed to reference `SciChart.*` DLLs (`enforced by tools/static_checks.py`). `OcsFFT.App` interacts solely with wrapper controls (`SimpleLineChart`, `DigitalLaneChart`, `SimpleHeatmapChart`, `XyTraceChart`, `RecordNavigator`, `TimelineStrip`, `ZoomToolbar`).
+1. **100% Native Charting Engine:** All desktop visualizations run on `OcsFFT.Charting.Native`, `OcsFFT.Charting`, and `OcsFFT.App/Controls/Native*` (WPF `DrawingContext` + `WriteableBitmap`). Third-party `SciChart` SDK DLLs and wrappers (`SimpleLineChart`, `SimpleHeatmapChart`) have been completely removed.
 2. **Double-Precision Host Math Authority:** The hardware board (`STM32H743`) supplies raw integer ADC/GPIO samples and metadata; all authoritative waveform scaling, windowing, FFT/IFFT/STFT, filtering, triggering, and measurements run in `double` precision inside `OcsFFT.Core`. (The on-board `FFTA` plane added in `R280` is strictly an opt-in hardware-parity comparison channel.)
 3. **Strict One-Way Hardware Planes (`ENF-CTL` / `ENF-STREAM`):**
    - **Control Plane (`UART`, PC → STM32 only):** Host transmits `ENF-CTL` frames (`45 4E 46`, CRC-16/MODBUS); STM32 UART TX is never used by the protocol.
    - **Data & Response Plane (`UDP/Ethernet`, STM32 → PC only):** Board transmits `ENF-STREAM` datagrams (`53 54`, 20-byte header + CRC-16) carrying ADC streams (`0x01`), command responses (`0xFD`), live stats (`0xFE`), async events/board-FFT (`0xFC`), and end-of-session (`0xFF`).
 4. **Clock Exactness Over Sample Bending (`DacClock` / `PwmClockSolver`):** Output generators solve exact integer `(PSC, ARR, N)` dividers off the 240 MHz timer clock rather than resampling/interpolating waveform tables into phase-jittered approximations.
 5. **SDRAM Section Law (`R166`):** Firmware deep buffers (`record_pool`, pattern/AWG pools) are placed exclusively via `ENF_SECTION_SDRAM` (`__attribute__((section(".sdram"), aligned(32)))` backed by `firmware/enf/enf_sdram.ld`), never via raw hardcoded `0xC0000000` pointers.
-6. **Multi-Targeting (`net472` + `net10.0-windows`):** All 6 `.csproj` files build `net472` by default (C# 7.3 + UTF-8 BOM on all `.cs`/`.xaml` sources) and dual-target `net10.0-windows` when `-p:EnableNet10=true` is passed (`docs/MIGRATION_NET10.md`).
-7. **SciChart `Append` Point-Cap Law (`R282at-B46..B49`):** Native heap corruption inside `SciChart` v8 `XyDataSeries.Append` at multi-hundred-thousand point counts is prevented structurally via `AppendPointCap` (`OcsFFT.Core/Streams/AppendPointCap.cs`) and `PreviewDensity` bucketed min/max folding.
+6. **Target Framework (`.NET 10`):** All 7 `.csproj` files target `.NET 10` (`net10.0-windows` for `OcsFFT.Charting.Native`, `OcsFFT.Charting`, and `OcsFFT.App`; `net10.0` for `OcsFFT.Core`, `OcsFFT.Transport`, `OcsFFT.Licensing`, and `OcsFFT.Core.Tests`). Preserve UTF-8 BOM conventions matching sibling files.
+7. **Unified Planar Acquisition & Bounded Render Density:** Live streaming feeds `PlanarAcquisitionStore` via `PlanarLiveSession` and drains directly via `PlanarChannelStreamSource` (legacy `DeviceStreamSource`/`StreamPump` and experimental `ENF2` removed); display decimation uses `PreviewDensity` / `AppendPointCap` while raw measurements read source samples.
 
 ---
 
@@ -119,10 +120,9 @@ Path: `OcsFFT_Solution/src/OcsFFT.Core/`
 | `IAcquisitionDevice.cs` | 52 | `IAcquisitionDevice` — common contract across simulated, file-backed, legacy serial-wire, and STM32 `EnfDevice` backends |
 | `DeviceModel.cs` | 334 | `DeviceCapabilities`, `DeviceChannel`, `PwmOutputInfo`, `SensorProfile` — self-describing board capability model (`GET_INFO` v2) |
 | `AdcSampleTimeTable.cs` | 167 | `AdcSampleTimeTable` — STM32H7 SAR ADC sample-time ladder (`1.5`..`810.5` cycles, `AN2834` impedance/settling laws) |
-| `DeviceStreamSource.cs` | 479 | `DeviceStreamSource` — adapts `IAcquisitionDevice` multi-channel chunks into scope/analyzer pipelines |
-| `StreamPump.cs` | 923 | `StreamPump`, `PumpedSampleSource` — background drain thread, ring mirrors, `PullGeneration` watermark & census metrics |
 | `SimulationBackend.cs` | 250 | `SimulationBackend` — deterministic synthetic multi-channel board simulator |
 | `FileBackend.cs` | 307 | `FileBackend` — replays `.enfcap` / `.wav` / `.csv` files as live paced streams |
+| `../Acquisition/Planar*.cs` | — | Unified `PlanarAcquisitionStore`, `PlanarLiveSession`, and `PlanarChannelStreamSource` (`DeviceStreamSource`/`StreamPump` removed) |
 
 #### `Fft/` — Spectral, STFT, Wavelet & EMC Engine (`23` files)
 | File | Lines | Key Types & Responsibility |
@@ -195,30 +195,28 @@ Path: `OcsFFT_Solution/src/OcsFFT.Licensing/`
 
 ---
 
-### 3.4 `OcsFFT.Charting` — SciChart v8 Isolation Layer (`19` files, `10,352` lines)
-Path: `OcsFFT_Solution/src/OcsFFT.Charting/`
+### 3.4 `OcsFFT.Charting` & `OcsFFT.Charting.Native` — Native WPF / `WriteableBitmap` Layer
+Paths: `OcsFFT_Solution/src/OcsFFT.Charting/` and `OcsFFT_Solution/src/OcsFFT.Charting.Native/` (SciChart completely removed)
 
-| File | Lines | Key Types & Responsibility |
-|---|---:|---|
-| `ChartingBoot.cs` | 259 | Applies SciChart v8 runtime license & software/DirectX visual configuration once at startup |
-| `FpsMeter.cs` | 244 | `CompositionTarget.Rendering` frame-time, stall gap (`fgap`) & FPS tracker |
-| `Views/SimpleLineChart.xaml(.cs)` | 4,440 | Primary multi-trace oscilloscope / spectrum / Bode / Arb chart (`QuietSciChartSurface`, cursors, trigger lines, peak chips, zone/polygon masks, freehand waveform drawing, `AppendPointCap` guard) |
-| `Views/DigitalLaneChart.xaml(.cs)` | 2,898 | 16-lane digital timing & protocol-decode bubble renderer (`DigitalScopeWindow` & `LogicAnalyzerWindow`, scrollable 4x lane geometry, glass measurements) |
-| `Views/SimpleHeatmapChart.xaml(.cs)` | 874 | 2D color spectrogram / scalogram / persistence / eye-diagram heatmap wrapper |
-| `Views/XyTraceChart.xaml(.cs)` | 217 | Lissajous X-Y / IQ constellation / power locus plot |
-| `Views/RecordNavigator.cs` | 338 | Deep-memory overview bar with draggable viewport window & trigger marker |
-| `Views/TimelineStrip.cs` | 299 | Segmented capture / event mark navigation strip |
-| `Views/ZoomToolbar.xaml(.cs)` | 259 | Collapsible pan/zoom/fit toolbar shared across all charts |
-| `Views/EngineeringLabelProvider.cs` | 117 | SI-unit axis tick formatter (`ns`, `us`, `ms`, `s`, `Hz`, `kHz`, `MHz`, `V`, `dB`) |
-| `Views/IZoomableChart.cs` | 38 | Common zoom/pan contract |
-| `Views/ScopeDemoWindow.xaml(.cs)` | 298 | Standalone chart smoke-test window |
+| File | Responsibility |
+|---|---|
+| `NativeRenderPolicy.cs` (`Charting.Native`) | Runtime frame pacing (`MaxFps`, `MinFrameIntervalTicks`, `IsFrameIntervalElapsed`) |
+| `NativeChartSurface.cs` (`Charting.Native`) | Native WPF plot primitive with cached `GetPlotClip` and frozen `Brush`/`Pen` caches |
+| `NativeHeatmap.cs` / `NativeHeatmapSurface.cs` | Bounded 2D heatmap model and surface (`OcsFFT.Charting.Native`) |
+| `FpsMeter.cs` (`OcsFFT.Charting`) | `CompositionTarget.Rendering` frame-time, stall gap (`fgap`) & FPS tracker |
+| `Views/NativeDigitalLaneChart.cs` | 16-lane digital timing & protocol-decode bubble renderer (`DigitalScopeWindow` & `LogicAnalyzerWindow`) |
+| `Views/NativeLogicAnalyzerChart.cs` | Logic Analyzer native multi-lane chart + frozen decoder guides |
+| `Views/NativeMsoUnifiedChart.cs` | MSO analog+digital native chart |
+| `Views/NativeHeatmapChart.cs` | 2D color spectrogram / scalogram wrapper with max-pooling scratch buffer reuse |
+| `Views/RecordNavigator.cs`, `TimelineStrip.cs`, `ZoomToolbar.xaml(.cs)`, `AxisTickStyle.cs`, `IZoomableChart.cs` | Shared navigation, zoom/pan toolbar, and tick formatting contracts |
 
 ---
 
-### 3.5 `OcsFFT.App` — WPF Instrument Workbench (`110` files, `62,820` lines)
+### 3.5 `OcsFFT.App` — WPF Instrument Workbench
 Path: `OcsFFT_Solution/src/OcsFFT.App/`
 
-- **Shell & Entry (`8` files):** `App.xaml(.cs)` (OS splash screen, global exception crash-breadcrumb writer, `UiFreezeWatchdog`, theme loader), `MainWindow.xaml(.cs)` (`1,915` lines — Serial Console + 26-instrument Workbench Rail + shared `BoardSession` status), `SciChartRuntimeLicense.cs`, `Loc.cs`, `LanguageHelper.cs`, `app.manifest`.
+- **Shell & Entry:** `App.xaml(.cs)` (OS splash screen, global exception crash-breadcrumb writer, `UiFreezeWatchdog`, theme loader, startup `SoftwareRender` & `NativeRenderPolicy.MaxFps`), `MainWindow.xaml(.cs)`, `Loc.cs`, `LanguageHelper.cs`, `app.manifest`.
+- **Native Chart Controls (`Controls/`):** `NativeScopeChart.cs` (`WriteableBitmap` rasterizer + mirror scratch reuse + DPI/cursor cache + `MaxFps` pacing), `NativeFftChart.cs` (`WriteableBitmap` dense rasterizer + cached clip/grid/ticks/fonts + `MaxFps` pacing), `NativeScopeHeatmap.cs`, `NativeHeatmapPlot.cs`, `NativeSpectrogramChart.cs`, `DetachableHost.cs`.
 - **Services (`9` files):** `BoardSession.cs` (singleton STM32 `EnfDevice` lifecycle shared across Scope, FFT, Signal Lab, Digital Output & Logic Analyzer), `SerialService.cs`, `SerialWorker.cs`, `SerialTapHub.cs`, `ScopeTapHub.cs` (`879` lines — fan-out hub feeding live waveforms from Scope/Signal Lab to FFT, Spectrogram, Audio, Power, Eye, etc.), `SequenceWire.cs`, `XmodemTransfer.cs`, `FirewallGate.cs` + `FirewallHelper.cs` (checks/adds Windows Firewall UDP inbound rule so STM32 datagrams are not silently dropped).
 - **Instrument Windows in `Views/` (`29` XAML/code-behind pairs + partials):**
   1. `OscilloscopeWindow.xaml(.cs)` (`16,936` lines combined) — Flagship 2–3 channel DSO: live STM32 stream & simulation, `PullGeneration` composition renderer, math trace, XY/Persistence, 30+ measurements, DMM, cursors, masks, segmented memory, deep recorder, reference traces.
@@ -289,8 +287,8 @@ Strict separation: portable C99 protocol/DSP modules never `#include` STM32 HAL 
 - `backends/cmsis/`: Fast single-precision `arm_rfft_fast_f32` / `arm_cfft_f32` backend used both on STM32 Cortex-M7 and desktop x64 CMSIS builds.
 - `CMSIS-Core/` & `CMSIS-DSP/`: Vendored ARM CMSIS headers and DSP source tree.
 
-### 5.2 `libs/SciChart/` — SciChart WPF v8 SDK (`55` files)
-- `SciChart SDK/Lib/net462/*.dll` (copied next to `net472` exe) and `SciChart SDK/Lib/net6.0/*.dll` (copied next to `net10.0-windows` exe), XML API docs, and `RuntimeLicense.txt`.
+### 5.2 `libs/AcqKernel/` — Native Acquisition Kernel Helper (`2` files)
+- `acq_kernel.c` & `build-acq-kernel-dll.bat` (`libs/SciChart/` was completely removed alongside the native chart migration).
 
 ### 5.3 `sdk/python/` — Python Capture & Session Reader (`5` files, `677` lines)
 - `enf/__init__.py`, `enf/reader.py`, `enf/__main__.py`, `test_reader.py` (`12` unittest cases), `README.md`: Reads `.enfcap` v1 and `.enfsession` v1 with mandatory FNV-1a 64-bit payload verification and optional `numpy` zero-copy conversion.
@@ -335,7 +333,7 @@ Because Linux cloud sandboxes do not run the Windows-only WPF/.NET Framework 4.7
 
 | Tool / Directory | Lines | Purpose |
 |---|---:|---|
-| `tools/static_checks.py` | 40,106 | **Master repository gate:** checks UTF-8 BOMs (including double-BOM killer), brace/string balance, XAML well-formedness & handler resolution, `SciChart` isolation, BCL `using` completeness, duplicate/shadowed C# members (`CS0102`/`CS0111`/`CS0136`), call-arity & property-invocation checks, and 200+ round-specific invariants |
+| `tools/static_checks.py` | — | **Master repository gate:** checks UTF-8 BOMs, brace/string balance, XAML well-formedness & handler resolution, native chart / rate-guard invariants, BCL `using` completeness, duplicate/shadowed C# members (`CS0102`/`CS0111`/`CS0136`), call-arity & property-invocation checks, and round invariants |
 | `tools/cs_member_model.py` | ~450 | Multi-file partial-class C# member & signature indexer (`R164`–`R167`) preventing cross-partial clashes and missing methods |
 | `tools/verify_checkout.py` & `Verify-Checkout.ps1` | ~220 | Confirms a local Windows checkout has every round's code markers and matches the `.csproj` `<Version>` (`0.1.287`) |
 | `tools/mirrors/` (`260` scripts) | 80,315 | Bit/math-exact Python twins of C# & C engines (`mirror_hw_proto.py`, `mirror_logic_capture.py`, `mirror_pwm_clock.py`, `mirror_dac_clock.py`, `mirror_r274.py`..`mirror_r282at_*.py`, `mirror_r148..r174_10.py`) |

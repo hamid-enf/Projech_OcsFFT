@@ -38,23 +38,23 @@ repository. Every number on this page is read out of the tree by
   [ APP ]           OcsFFT.App - the WPF workbench, 53 views
 ```
 
-This is an approximate structural map, not proof of runtime wiring. The
-experimental ENF2 path is not connected to the board or main Scope; see
-[the acquisition handoff](../ACQUISITION_HANDOFF_FA.md).
+This is an approximate structural map, not proof of runtime wiring or
+hardware throughput. Live acquisition uses PlanarLiveSession and
+PlanarAcquisitionStore; see [the acquisition handoff](../ACQUISITION_HANDOFF_FA.md).
 
 ## 2. Scale, measured
 
 | Area | Tracked files | Lines | Largest extensions |
 |---|---:|---:|---|
-| Desktop solution (C# / WPF) | 891 | 481,169 | cs x815, xaml x55, csproj x7, enfcap x4 |
-| Embedded firmware (C99) | 52 | 39,728 | c x19, h x15, ld x7, md x4 |
+| Desktop solution (C# / WPF) | 891 | 481,642 | cs x815, xaml x55, csproj x7, enfcap x4 |
+| Embedded firmware (C99) | 52 | 39,721 | c x19, h x15, ld x7, md x4 |
 | FFTA DSP library (C99, first-party) | 141 | 27,449 | c x69, h x52, md x10, py x4 |
-| Vendored SDKs (CMSIS-DSP, CMSIS-Core, SciChart) | 753 | 361,717 | c x647, h x99, (none) x2, md x2 |
-| Verification tooling (Python + probes) | 1,721 | 353,175 | py x1054, cs x417, md x110, csproj x64 |
+| Bundled native libraries (CMSIS-DSP, CMSIS-Core, AcqKernel) | 753 | 361,717 | c x647, h x99, (none) x2, md x2 |
+| Verification tooling (Python + probes) | 1,721 | 353,173 | py x1054, cs x417, md x110, csproj x64 |
 | Python capture SDK | 5 | 1,544 | py x4, md x1 |
-| Engineering documentation | 454 | 119,103 | md x380, log x46, png x11, svg x5 |
+| Engineering documentation | 454 | 119,128 | md x380, log x46, png x11, svg x5 |
 | Continuous integration | 1 | 283 | yml x1 |
-| Repository root | 51 | 60,736 | txt x32, zip x7, (none) x3, md x3 |
+| Repository root | 51 | 60,734 | txt x32, zip x7, (none) x3, md x3 |
 
 **Total tracked files: 4,069.**
 

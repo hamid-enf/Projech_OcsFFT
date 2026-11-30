@@ -6,8 +6,8 @@
 // and save/load .enfcap files. Everything runs on synthetic data — no
 // hardware, no protocol (they come last, Phase 7).
 //
-// The chart is the SimpleLineChart façade from OcsFFT.Charting; this file
-// never touches SciChart (single-boundary rule).
+// The chart uses NativeFftChart (100% native WPF / WriteableBitmap engine;
+// zero SciChart dependency).
 // =====================================================================
 
 using System;
@@ -4814,8 +4814,8 @@ namespace Enf.OcsFFT.App.Views
 
         /// <summary>R214 (ENF's machine feedback — "no separation between
         /// analog ch1/ch2"): the preview legend. Colored chips name the
-        /// drawn traces — AO1 orange / AO2 cyan / the sum green — exactly
-        /// the trace colours SimpleLineChart draws, shown only while the
+        /// drawn traces — AO1 orange / AO2 cyan / the sum green — matching
+        /// the exact trace colours NativeFftChart draws, shown only while the
         /// corresponding line carries data.</summary>
         private void ShowChannelLegend(bool ao1, bool ao2, bool sum)
         {

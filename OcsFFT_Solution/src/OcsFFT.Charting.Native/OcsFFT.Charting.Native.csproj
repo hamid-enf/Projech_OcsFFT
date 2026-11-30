@@ -14,6 +14,6 @@
     <Copyright>Copyright © ENF 2026</Copyright>
     <Version>0.1.682</Version>
     <AssemblyTitle>ENF Instrument Studio — Native Chart Engine</AssemblyTitle>
-    <Description>ENF Instrument Studio native WPF chart engine: an independent immediate-mode renderer with batched stroke submission and render instrumentation comparable to the incumbent charting path. Parallel to SciChart; adopted view by view, not wholesale.</Description>
+    <Description>ENF Instrument Studio native WPF and WriteableBitmap chart engine: sole rendering engine across all instruments (SciChart has been completely removed).</Description>
   </PropertyGroup>
 </Project>

@@ -1,11 +1,11 @@
 ﻿// =====================================================================
 // ENF OcsFFT — Core / Streams / LiveEnvelopeIndex.cs
 // ---------------------------------------------------------------------------
-// R283 (the render-cost law): the rolling scope re-folded the WHOLE window
-// from raw samples on EVERY rewrite — O(fs x 10 x time/div) work per line
-// (5,000,000 sample-iterations at 1 MS/s x 500 ms/div) before SciChart was
-// ever called. This class is the LIVE ENVELOPE INDEX (LEI): per-block
-// min/max maintained INCREMENTALLY at ingest, queried per rewrite in
+// R283 (the render-cost law): the rolling scope previously re-folded the
+// whole window from raw samples on every rewrite — O(fs x 10 x time/div)
+// work per line (5,000,000 sample-iterations at 1 MS/s x 500 ms/div).
+// This class is the LIVE ENVELOPE INDEX (LEI): per-block min/max maintained
+// incrementally at ingest and queried per frame by the native renderer in
 // O(window/BlockSize + buckets).
 //
 // THE LAWS (each one is pinned by LiveEnvelopeIndexTests):

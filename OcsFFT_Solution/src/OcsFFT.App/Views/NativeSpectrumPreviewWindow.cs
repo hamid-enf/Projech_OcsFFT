@@ -1,4 +1,4 @@
-﻿// Optional, independent WPF display of copied analysis bins; SciChart stays active.
+﻿// Optional, independent WPF display of copied analysis bins rendered via NativeChartSurface.
 using System;
 using System.Globalization;
 using System.Windows;

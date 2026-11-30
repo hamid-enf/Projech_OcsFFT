@@ -1,4 +1,4 @@
-﻿// Optional snapshot of the last computed FFT result, never the SciChart replacement.
+﻿// Optional secondary view of the last computed FFT result rendered through NativeChartSurface.
 using System;
 using System.Globalization;
 using System.Windows;

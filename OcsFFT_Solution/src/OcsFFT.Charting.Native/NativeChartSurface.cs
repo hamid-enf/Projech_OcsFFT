@@ -1,7 +1,8 @@
-﻿// ENF Chart Lab — experimental WPF surface. No SciChart dependency.
-// WPF chooses its platform rendering path; no dedicated GPU is required by
-// this control. This is not a production renderer or performance claim.
+﻿// ENF Chart Engine — 100% native WPF charting surface (zero SciChart dependency).
+// Primary immediate-mode renderer with batched stroke submission and
+// geometry/brush/pen caching across all ENF Instrument Studio views.
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Windows;
@@ -12,6 +13,10 @@ namespace Enf.OcsFFT.Charting.Native
 {
     public sealed class NativeChartSurface : FrameworkElement
     {
+        private static readonly ConcurrentDictionary<uint, Brush> _cachedBrushes = new ConcurrentDictionary<uint, Brush>();
+        private static readonly ConcurrentDictionary<ulong, Pen> _cachedPens = new ConcurrentDictionary<ulong, Pen>();
+        private Rect _cachedPlotClipRect;
+        private RectangleGeometry _cachedPlotClip;
         private NativeChartDocument _document;
         private NativeEditorSnapshot _editor;
         private NativeEditorHistory _editorHistory;
@@ -302,9 +307,8 @@ namespace Enf.OcsFFT.Charting.Native
         public NativeViewport Viewport { get { return _view; } }
 
         /// <summary>R674: this surface's render census, reported in the
-        /// same figures and by the same definitions as the incumbent
-        /// SciChart path's FpsMeter, so the two engines can be read on
-        /// one scale while the replacement proceeds.</summary>
+        /// same definitions as the legacy FpsMeter so render telemetry remains
+        /// comparable across tools and diagnostic sessions.</summary>
         public NativeRenderStats RenderStats { get { return _renderStats; } }
 
         /// <summary>R675: draw the full frame -- header, sub-header, lane
@@ -2094,7 +2098,7 @@ namespace Enf.OcsFFT.Charting.Native
             int rows = lanes ? _geometry.Count : 1;
             if (lanes && rows > 0)
             {
-                dc.PushClip(new RectangleGeometry(plot));
+                dc.PushClip(GetPlotClip(plot));
                 for (int row = 0; row < rows; row++)
                 {
                     double top, rowHeight;
@@ -2104,7 +2108,7 @@ namespace Enf.OcsFFT.Charting.Native
                 }
                 dc.Pop();
             }
-            dc.PushClip(new RectangleGeometry(plot));
+            dc.PushClip(GetPlotClip(plot));
             DrawAnnotationRegions(dc, plot);
             if (lanes) DrawProtocolGuides(dc, plot, false);
             dc.Pop();
@@ -2129,7 +2133,7 @@ namespace Enf.OcsFFT.Charting.Native
                 }
             }
 
-            dc.PushClip(new RectangleGeometry(plot));
+            dc.PushClip(GetPlotClip(plot));
             if (_persistenceMap != null) DrawPersistence(dc, plot, _persistenceMap);
             else if (_xyGeometry != null)
             {
@@ -4124,24 +4128,49 @@ namespace Enf.OcsFFT.Charting.Native
             return plot.Left + (time - _view.XMin) / _view.XSpan * plot.Width;
         }
 
+        private RectangleGeometry GetPlotClip(Rect plot)
+        {
+            if (_cachedPlotClip == null || _cachedPlotClipRect != plot)
+            {
+                var g = new RectangleGeometry(plot);
+                g.Freeze();
+                _cachedPlotClip = g;
+                _cachedPlotClipRect = plot;
+            }
+            return _cachedPlotClip;
+        }
+
         private static Brush BrushOf(byte r, byte g, byte b)
         {
+            uint key = 0xFF000000u | ((uint)r << 16) | ((uint)g << 8) | b;
+            Brush cached;
+            if (_cachedBrushes.TryGetValue(key, out cached)) return cached;
             var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
             brush.Freeze();
+            _cachedBrushes.TryAdd(key, brush);
             return brush;
         }
 
         private static Pen DashedPen(byte r, byte g, byte b)
         {
+            ulong key = 0x0100000000000000ul | ((ulong)r << 16) | ((ulong)g << 8) | b;
+            Pen cached;
+            if (_cachedPens.TryGetValue(key, out cached)) return cached;
             var pen = new Pen(BrushOf(r, g, b), 1.5) { DashStyle = DashStyles.Dash };
             pen.Freeze();
+            _cachedPens.TryAdd(key, pen);
             return pen;
         }
 
         private static Pen PenOf(byte r, byte g, byte b, double thickness)
         {
+            int tQ = (int)Math.Round(thickness * 100.0);
+            ulong key = ((ulong)(uint)tQ << 24) | ((ulong)r << 16) | ((ulong)g << 8) | b;
+            Pen cached;
+            if (_cachedPens.TryGetValue(key, out cached)) return cached;
             var pen = new Pen(BrushOf(r, g, b), thickness);
             pen.Freeze();
+            _cachedPens.TryAdd(key, pen);
             return pen;
         }
     }

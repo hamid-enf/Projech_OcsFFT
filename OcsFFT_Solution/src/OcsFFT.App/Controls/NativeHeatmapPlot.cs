@@ -1,11 +1,10 @@
 // =====================================================================
 // ENF OcsFFT — App / Controls / NativeHeatmapPlot.cs
 // ---------------------------------------------------------------------
-// SciChart-free 2D heatmap control wrapping Enf.OcsFFT.Charting.Native
+// Native 2D heatmap control wrapping Enf.OcsFFT.Charting.Native
 // NativeHeatmapSurface & NativeHeatmap. Automatically max-pools grids
 // exceeding NativeHeatmap.MaxColumns (128) x MaxRows (129) so STFT, CWT,
 // and LFM Radar Range-Doppler maps render smoothly with exact peaks.
-// Compatible with .NET Framework 4.7.2 & .NET 10 (C# 7.3).
 // =====================================================================
 
 using System;
@@ -25,6 +24,9 @@ namespace Enf.OcsFFT.App.Controls
         private readonly TextBlock _rangeText;
         private int[,] _paintGrid;
         private int _paintBrushVal = 1;
+        private double[] _xEdgesBuf;
+        private double[] _yEdgesBuf;
+        private double[,] _pooledBuf;
         public event Action<double, double> HeatmapClicked;
 
         public NativeHeatmapPlot()
@@ -103,9 +105,8 @@ namespace Enf.OcsFFT.App.Controls
             _surface.FitView();
         }
 
-        /// <summary>Accepts z[rows, cols] or z[x, y] (matches legacy SimpleHeatmapChart where
-        /// SetData(z, x0, dx, y0, dy) had row=y, col=x or row=x, col=y). Automatically pools
-        /// dimensions to <= 128 cols x 129 rows for NativeHeatmap.</summary>
+        /// <summary>Accepts z[rows, cols] and automatically max-pools dimensions
+        /// to fit within NativeHeatmap.MaxColumns (128) x MaxRows (129).</summary>
         public void SetData(double[,] z, double x0, double dx, double y0, double dy)
         {
             SetHeatmapInternal(z, x0, dx, y0, dy, false, false);
@@ -134,12 +135,18 @@ namespace Enf.OcsFFT.App.Controls
 
             double xStart = centerAligned ? x0 - 0.5 * dx : x0;
             double yStart = centerAligned ? y0 - 0.5 * dy : y0;
-            var tEdges = new double[outC + 1];
-            var fEdges = new double[outR + 1];
+            if (_xEdgesBuf == null || _xEdgesBuf.Length != outC + 1)
+                _xEdgesBuf = new double[outC + 1];
+            if (_yEdgesBuf == null || _yEdgesBuf.Length != outR + 1)
+                _yEdgesBuf = new double[outR + 1];
+            double[] tEdges = _xEdgesBuf;
+            double[] fEdges = _yEdgesBuf;
             for (int c = 0; c <= outC; c++) tEdges[c] = xStart + Math.Min(cols, c * poolC) * dx;
             for (int r = 0; r <= outR; r++) fEdges[r] = yStart + Math.Min(rows, r * poolR) * dy;
 
-            var pooled = new double[outR, outC];
+            if (_pooledBuf == null || _pooledBuf.GetLength(0) != outR || _pooledBuf.GetLength(1) != outC)
+                _pooledBuf = new double[outR, outC];
+            double[,] pooled = _pooledBuf;
             for (int r = 0; r < outR; r++)
             {
                 int r0 = r * poolR;

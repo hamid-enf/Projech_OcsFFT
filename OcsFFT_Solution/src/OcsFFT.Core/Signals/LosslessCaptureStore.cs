@@ -3,10 +3,10 @@
 //
 // THE PROBLEM IT SOLVES
 //
-// The live pipeline pulls the device's stream into a FIXED ring
-// (DeviceStreamSource.DefaultCapacity = 262 144 samples) and, once the
-// UI's consumer falls behind that ring, the oldest samples are overwritten
-// and COUNTED as _overflowDropped. At 3 MS/s the ring holds 87 ms; at
+// The live pipeline ingests device frames into the unified planar store
+// (PlanarAcquisitionStore) and consumers that read via a fixed staging ring
+// can still fall behind on older slots, which are counted as
+// _overflowDropped. At 3 MS/s a 262 144-sample window holds 87 ms; at
 // 100 MS/s it holds 2.6 ms. A consumer that is 1 % slow therefore drops
 // data continuously, and what the user sees is not an error but a trace
 // that lags a little more every minute.
@@ -141,8 +141,7 @@ namespace Enf.OcsFFT.Core.Signals
     {
         /// <summary>Block size. Below the 85 000-byte large-object threshold
         /// (10 625 doubles) so a block never retires to the LOH — the same
-        /// law DeviceStreamSource states for its slice buffers, applied to
-        /// the store that outlives them.</summary>
+        /// zero-LOH law used by our planar acquisition buffers.</summary>
         public const int BlockSamples = 8192;
 
         private readonly object _gate = new object();

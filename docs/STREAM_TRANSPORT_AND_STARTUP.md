@@ -1,5 +1,7 @@
 # Capture startup and transport decisions
 
+> **Current architecture note:** Legacy `DeviceStreamSource` / `StreamPump` and experimental `ENF2` code have been retired; rolling hardware acquisition now flows exclusively through `PlanarLiveSession`, `PlanarAcquisitionStore`, and `PlanarChannelStreamSource` over `ENF-CTL` / `ENF-STREAM` (`EnfDevice`). Historical test-probe notes below (`StartRaceProbe`, `StreamRateIntegrityProbe`, `report.txt` at `R282.682`) are preserved for provenance.
+
 ## Present evidence, not a diagnosis
 
 The controlled R282.682 board run in `report.txt` used two channels at

@@ -11,11 +11,11 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (123 files, 148,897 lines)
+### OcsFFT.App (122 files, 149,329 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
-| OcsFFT.App/App.xaml.cs | 451 | App |
+| OcsFFT.App/App.xaml.cs | 457 | App |
 | OcsFFT.App/Controls/DetachableHost.xaml.cs | 237 | DetachableHost |
 | OcsFFT.App/Controls/EngineeringNumericInput.cs | 127 | EngineeringNumericInput |
 | OcsFFT.App/Controls/InstrumentRailIcons.cs | 166 | InstrumentRailIcons |
@@ -25,20 +25,19 @@ here it is not tracked by git.
 | OcsFFT.App/Controls/NativeCadLayoutCanvas.cs | 181 | NativeCadLayoutCanvas, RfCadMode |
 | OcsFFT.App/Controls/NativeCircuitCanvas.cs | 1,078 | CircuitTopologyKind, NativeCircuitCanvas, SchematicComponentItem, SchematicPartKind |
 | OcsFFT.App/Controls/NativeDigitalGateCanvas.cs | 349 | DigitalGateMode, NativeDigitalGateCanvas |
-| OcsFFT.App/Controls/NativeFftChart.cs | 1,968 | NativeFftChart |
+| OcsFFT.App/Controls/NativeFftChart.cs | 2,429 | NativeFftChart |
 | OcsFFT.App/Controls/NativeFlowGraphCanvas.cs | 324 | FlowGraphBlockNode, NativeFlowGraphCanvas |
-| OcsFFT.App/Controls/NativeHeatmapPlot.cs | 203 | NativeHeatmapPlot |
+| OcsFFT.App/Controls/NativeHeatmapPlot.cs | 210 | NativeHeatmapPlot |
 | OcsFFT.App/Controls/NativeLinePlot.cs | 940 | AxisTickStyle, NativeLinePlot |
 | OcsFFT.App/Controls/NativeMesh3DPlot.cs | 191 | NativeMesh3DPlot |
 | OcsFFT.App/Controls/NativePoleZeroCanvas.cs | 218 | NativePoleZeroCanvas, PoleZeroMarker |
 | OcsFFT.App/Controls/NativeRobotArenaCanvas.cs | 319 | NativeRobotArenaCanvas |
-| OcsFFT.App/Controls/NativeScopeChart.cs | 5,489 | NativeScopeChart, OverviewSummary |
-| OcsFFT.App/Controls/NativeScopeHeatmap.cs | 333 | NativeScopeHeatmap |
+| OcsFFT.App/Controls/NativeScopeChart.cs | 5,582 | NativeScopeChart, OverviewSummary |
+| OcsFFT.App/Controls/NativeScopeHeatmap.cs | 401 | NativeScopeHeatmap |
 | OcsFFT.App/Controls/NativeSmithChartControl.cs | 350 | NativeSmithChartControl |
 | OcsFFT.App/Controls/NativeSpectrogramChart.cs | 1,169 | NativeSpectrogramChart |
 | OcsFFT.App/Controls/NativeVcdWaveCanvas.cs | 232 | NativeVcdWaveCanvas |
 | OcsFFT.App/Controls/PartsVaultVisuals.cs | 521 | InventoryBarChartControl, PartVisualPreviewControl |
-| OcsFFT.App/Controls/ScopeChartMigrationContract.cs | 168 | IScopeChartBundle, IScopePersistenceSurface, IScopeWaveformSurface, NativeScopeChartPersistenceAdapter, NativeScopeChartWaveformAdapter, ScopeSciChartBottleneckAudit |
 | OcsFFT.App/Dialogs/AboutDialog.xaml.cs | 34 | AboutDialog |
 | OcsFFT.App/Dialogs/CommandEditorDialog.xaml.cs | 149 | CommandEditorDialog |
 | OcsFFT.App/Dialogs/CommandPaletteDialog.xaml.cs | 121 | CommandPaletteDialog, PaletteItem |
@@ -46,7 +45,7 @@ here it is not tracked by git.
 | OcsFFT.App/Dialogs/KeyboardMapWindow.xaml.cs | 76 | KeyboardMapWindow |
 | OcsFFT.App/Dialogs/ProfileDialog.xaml.cs | 193 | ProfileDialog, ProfileRow |
 | OcsFFT.App/Dialogs/SelfTestWindow.xaml.cs | 249 | SelfTestWindow |
-| OcsFFT.App/Dialogs/SettingsDialog.xaml.cs | 218 | SettingsDialog |
+| OcsFFT.App/Dialogs/SettingsDialog.xaml.cs | 209 | SettingsDialog |
 | OcsFFT.App/LanguageHelper.cs | 46 | LanguageHelper |
 | OcsFFT.App/Loc.cs | 30 | Loc |
 | OcsFFT.App/MainWindow.xaml.cs | 1,989 | MainWindow |
@@ -90,7 +89,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/EyeJitterWindow.xaml.cs | 1,068 | EyeJitterWindow |
 | OcsFFT.App/Views/FftAnalyzerWindow.LiveSync.cs | 342 | FftAnalyzerWindow |
 | OcsFFT.App/Views/FftAnalyzerWindow.NativeSpectrum.cs | 46 | FftAnalyzerWindow |
-| OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs | 7,592 | FftAnalyzerWindow |
+| OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs | 7,588 | FftAnalyzerWindow |
 | OcsFFT.App/Views/FilterDesignerWindow.xaml.cs | 302 | FilterDesignerWindow |
 | OcsFFT.App/Views/FraAnalyzerWindow.xaml.cs | 353 | FraAnalyzerWindow |
 | OcsFFT.App/Views/ImpedanceAnalyzerWindow.xaml.cs | 517 | ImpedanceAnalyzerWindow |
@@ -99,7 +98,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/LogicAnalyzerWindow.DecodedGate.cs | 856 | LogicAnalyzerWindow |
 | OcsFFT.App/Views/LogicAnalyzerWindow.FrozenGuides.cs | 300 | LogicAnalyzerWindow |
 | OcsFFT.App/Views/LogicAnalyzerWindow.NativePreview.cs | 89 | LogicAnalyzerWindow |
-| OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs | 12,827 | DecodeRowItem, LogicAnalyzerWindow |
+| OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs | 12,825 | DecodeRowItem, LogicAnalyzerWindow |
 | OcsFFT.App/Views/MeasurementSuiteWindow.xaml.cs | 2,684 | MeasurementSuiteWindow |
 | OcsFFT.App/Views/MixedSignalWindow.NativeTime.cs | 100 | MixedSignalWindow |
 | OcsFFT.App/Views/MixedSignalWindow.xaml.cs | 4,257 | MixedSignalWindow |
@@ -115,7 +114,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/OscilloscopeWindow.QuickPhase.cs | 505 | OscilloscopeWindow |
 | OcsFFT.App/Views/OscilloscopeWindow.RawArchive.cs | 339 | OscilloscopeWindow |
 | OcsFFT.App/Views/OscilloscopeWindow.ScopeLogger.cs | 648 | OscilloscopeWindow |
-| OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | 30,192 | AveragingDecimator, OscilloscopeWindow |
+| OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | 30,172 | AveragingDecimator, OscilloscopeWindow |
 | OcsFFT.App/Views/PartsVaultWindow.xaml.cs | 733 | PartsVaultWindow |
 | OcsFFT.App/Views/PatternOutWindow.xaml.cs | 431 | PatternOutWindow |
 | OcsFFT.App/Views/PlanarFastMetricsFeed.cs | 190 | PlanarFastMetricsFeed |
@@ -139,7 +138,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/TestSequenceWindow.xaml.cs | 450 | TestSequenceWindow |
 | OcsFFT.App/Views/WelchPsdWindow.xaml.cs | 272 | WelchPsdWindow |
 
-### OcsFFT.Charting (18 files, 6,299 lines)
+### OcsFFT.Charting (18 files, 6,306 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -153,7 +152,7 @@ here it is not tracked by git.
 | OcsFFT.Charting/Views/IZoomableChart.cs | 38 | IVerticalPanChart, IZoomableChart |
 | OcsFFT.Charting/Views/NativeDigitalLaneChart.cs | 1,077 | NativeDigitalLaneChart |
 | OcsFFT.Charting/Views/NativeEncoderGuides.cs | 227 | NativeEncoderGuideReport, NativeEncoderGuides |
-| OcsFFT.Charting/Views/NativeHeatmapChart.cs | 437 | NativeHeatmapChart |
+| OcsFFT.Charting/Views/NativeHeatmapChart.cs | 444 | NativeHeatmapChart |
 | OcsFFT.Charting/Views/NativeLogicAnalyzerChart.FrozenGuides.cs | 579 | NativeLogicAnalyzerChart |
 | OcsFFT.Charting/Views/NativeLogicAnalyzerChart.cs | 1,322 | DecodedSkipRegion, NativeLogicAnalyzerChart |
 | OcsFFT.Charting/Views/NativeMsoUnifiedChart.cs | 787 | NativeMsoUnifiedChart |
@@ -162,7 +161,7 @@ here it is not tracked by git.
 | OcsFFT.Charting/Views/TimelineStrip.cs | 299 | TimelineStrip |
 | OcsFFT.Charting/Views/ZoomToolbar.xaml.cs | 198 | ZoomToolbar |
 
-### OcsFFT.Charting.Native (42 files, 12,003 lines)
+### OcsFFT.Charting.Native (43 files, 12,095 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -170,7 +169,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeAxisTicks.cs | 87 | NativeAxisTicks |
 | OcsFFT.Charting.Native/NativeChartChrome.cs | 225 | NativeChartChrome, NativeChromeLayout |
 | OcsFFT.Charting.Native/NativeChartDocument.cs | 71 | NativeChartDocument, NativeChartLayout, NativeChartSeries |
-| OcsFFT.Charting.Native/NativeChartSurface.cs | 4,148 | NativeChartSurface |
+| OcsFFT.Charting.Native/NativeChartSurface.cs | 4,177 | NativeChartSurface |
 | OcsFFT.Charting.Native/NativeDecodeRibbon.cs | 246 | NativeDecodeRibbon, NativeRibbonLayout |
 | OcsFFT.Charting.Native/NativeDenseAnalog.cs | 45 | NativeDenseAnalog |
 | OcsFFT.Charting.Native/NativeDenseProjection.cs | 160 | NativeDenseView, NativeEnvelope, NativeEnvelopeBin, NativeEnvelopeProjection |
@@ -195,6 +194,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativePoints.cs | 57 | NativeAnalogRenderMode, NativePointProjection, NativeSamplePoint |
 | OcsFFT.Charting.Native/NativeProjection.cs | 77 | NativeProjection, NativeSegment |
 | OcsFFT.Charting.Native/NativeProtocolGuides.cs | 614 | NativeProtocolBitProjection, NativeProtocolDetails, NativeProtocolFrameProjection, NativeProtocolGuide, NativeProtocolGuides, NativeProtocolHit, ... |
+| OcsFFT.Charting.Native/NativeRenderPolicy.cs | 63 | NativeRenderPolicy |
 | OcsFFT.Charting.Native/NativeRenderStats.cs | 327 | NativeRenderStats |
 | OcsFFT.Charting.Native/NativeRobotModel.cs | 101 | NativeRobotPoint, NativeRobotPose, NativeRobotScene |
 | OcsFFT.Charting.Native/NativeRobotSurface.cs | 218 | NativeRobotSurface |
@@ -209,7 +209,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (609 files, 270,885 lines)
+### OcsFFT.Core (609 files, 270,852 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -528,7 +528,7 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/MsoSidebandIntegrityTests.cs | 69 | MsoSidebandIntegrityTests |
 | OcsFFT.Core/SelfTest/MsoTapIntegrityTests.cs | 95 | MsoTapIntegrityTests |
 | OcsFFT.Core/SelfTest/MsoTimebaseIntegrityTests.cs | 384 | MsoTimebaseIntegrityTests |
-| OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs | 3,225 | NextGenAnalogEngineTests |
+| OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs | 3,229 | NextGenAnalogEngineTests |
 | OcsFFT.Core/SelfTest/NoiseFilterBatteryTests.cs | 152 | NoiseFilterBatteryTests |
 | OcsFFT.Core/SelfTest/NumericGuardContractTests.cs | 83 | NumericGuardContractTests |
 | OcsFFT.Core/SelfTest/PartsVaultTests.cs | 125 | PartsVaultTests |
@@ -569,7 +569,7 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/WelchPsdTests.cs | 268 | WelchPsdTests |
 | OcsFFT.Core/SelfTest/ZoneTriggerSafetyTests.cs | 190 | ZoneTriggerSafetyTests |
 | OcsFFT.Core/SerialTap.cs | 248 | SerialLineTap, SerialTapMode, SerialTapSource |
-| OcsFFT.Core/Settings.cs | 578 | AppConfig, AppearanceSettings, CommandSettings, EnfBoardSettings, LicenseSettings, PerformanceSettings, ... |
+| OcsFFT.Core/Settings.cs | 546 | AppConfig, AppearanceSettings, CommandSettings, EnfBoardSettings, LicenseSettings, PerformanceSettings, ... |
 | OcsFFT.Core/Signals/AcquisitionProvenance.cs | 471 | AcquisitionProvenance, SampleRepresentation, SpectrumEligibility, SpectrumEligibilityVerdict, WireFamily |
 | OcsFFT.Core/Signals/AdvancedTrigger.cs | 413 | AcCoupledPairedStreamTrigger, AcCoupledStreamTrigger, EdgeStreamTrigger, IStreamTrigger, PulseCondition, RuntDirection, ... |
 | OcsFFT.Core/Signals/AnalogActiveLabEngine.cs | 1,131 | ActiveCircuitConfig, ActiveCircuitResult, ActiveCircuitTopology, AnalogActiveLabEngine, ImpedanceAnalyzerResult, NetworkPolarResult, ... |
@@ -699,7 +699,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Signals/LogicTrigger.cs | 292 | LogicPattern, LogicQualifier, LogicTrigger |
 | OcsFFT.Core/Signals/LogicTriggeredCollector.cs | 144 | LogicTriggeredCollector |
 | OcsFFT.Core/Signals/LoopSeam.cs | 1,314 | FirstReturnReport, LoopClosureReport, LoopSeam, SeamSpurReport |
-| OcsFFT.Core/Signals/LosslessCaptureStore.cs | 929 | LosslessCaptureReport, LosslessCaptureStore |
+| OcsFFT.Core/Signals/LosslessCaptureStore.cs | 928 | LosslessCaptureReport, LosslessCaptureStore |
 | OcsFFT.Core/Signals/MaskActions.cs | 549 | MaskActionKind, MaskActionPolicy, MaskActionSettings, MaskEventEntry, MaskEventLog |
 | OcsFFT.Core/Signals/MaskLibrary.cs | 351 | MaskLibrary, MaskRunStats |
 | OcsFFT.Core/Signals/MathEngine.cs | 1,004 | MathEngine |
@@ -801,7 +801,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Storage/ApproximateRecordTail.cs | 103 | ApproximateRecordTail, Channel, Segment |
 | OcsFFT.Core/Storage/DeepRecordStream.cs | 927 | DeepRecordStream |
 | OcsFFT.Core/Storage/RecordEnvelopeIndex.cs | 426 | RecordEnvelopeBlock, RecordEnvelopeIndex |
-| OcsFFT.Core/Streams/AppendPointCap.cs | 199 | AppendPointCap, HealAllocator |
+| OcsFFT.Core/Streams/AppendPointCap.cs | 195 | AppendPointCap, HealAllocator |
 | OcsFFT.Core/Streams/EnvelopePyramid.cs | 377 | EnvelopeBucket, EnvelopePyramid |
 | OcsFFT.Core/Streams/FrameCodec.cs | 245 | DecodedFrame, FrameCodec, FrameDecoder |
 | OcsFFT.Core/Streams/LiveEnvelopeIndex.cs | 530 | LeiRawRanges, LiveEnvelopeIndex |

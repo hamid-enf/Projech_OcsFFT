@@ -255,8 +255,6 @@ RETIRED = {
         'era-superseded: mirror_r636_record_window_rate.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
     'mirror_r637_triggered_group_centre.py':
         'era-superseded: mirror_r637_triggered_group_centre.py fails on current tree after SciChart/V2 removal and planar unification; not individually adjudicated.',
-    'mirror_r639_dead_surface.py':
-        'adjudicated: Stage 3 planar live-session unification changed OcsFFT.Charting.Native engine reachability from the earlier census.',
     'mirror_r641_dead_constants.py':
         'era-superseded: R641 — a constant that outlived its own fix, and two that only look -- asserts superseded pre-unification code/UI surface; not individually adjudicated.',
     'mirror_r642_derived_rate_only.py':

@@ -1,19 +1,20 @@
 // =====================================================================
 // ENF OcsFFT — App / Controls / NativeFftChart.cs
 // ---------------------------------------------------------------------
-// High-speed 100% native WPF chart tailored for the FFT Analyzer
-// (both SpectrumChart and WaveformChart), replacing SciChart.
+// High-speed 100% native WPF chart tailored for FFT Analyzer, Signal Lab,
+// and Live Spectrum views (zero SciChart dependency).
 //
-// Bottlenecks eliminated vs SciChart SimpleLineChart:
+// Bottlenecks eliminated vs legacy geometry-per-frame rendering:
 //   * Zero X-array allocation on uniform FFT/time traces: stores (Y[], x0, dx)
-//   * Zero per-frame array copy or PointBudget downsampling copy: folds
-//     visible samples directly into pixel-column (min, max) buckets using
-//     reusable scratch arrays (0 LOH traffic per frame)
+//   * WriteableBitmap (Bgra32, NearestNeighbor) trace rasterization with
+//     reusable pixel & bucket-fold scratch arrays (zero StreamGeometry or
+//     DrawingGroup tessellation per live update on dense traces)
+//   * Cached plot grid DrawingGroup, clip RectangleGeometry, axis ticks,
+//     and FormattedText labels (rebuilt only on range/size/DPI change)
 //   * O(1) index-based viewport culling on uniform frequency/time grids
-//   * Two-layer rendering: cached Plot DrawingGroup + lightweight Overlay
-//     so cursor dragging, crosshair hover, and box-zoom never rebuild curves
-//   * Dirty-checked SetAxisStyle / SetLineStroke (no per-frame relayout)
-//   * Overview strip completely inert (no timer, no visual work) when OFF
+//   * Two-layer rendering: Plot surface + Overlay surface so cursor
+//     dragging, crosshair hover, and box-zoom never rebuild curves
+//   * NativeRenderPolicy.MaxFps pacing support on live updates
 //   * Standard project interaction: Left-drag = 2D Pan, Right-drag /
 //     Ctrl+Left-drag = smooth exponential 2D Zoom, Shift+Left-drag = Box
 //     Zoom, Axis-margin drag = 1D Zoom, Wheel = Zoom, Double-click = Fit
@@ -21,12 +22,16 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
+using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using Enf.OcsFFT.Charting.Native;
 using Enf.OcsFFT.Charting.Views;
 
 namespace Enf.OcsFFT.App.Controls
@@ -55,8 +60,11 @@ namespace Enf.OcsFFT.App.Controls
             public Pen StrokePen;
             public Brush ScatterBrush;
             public Color StrokeColor;
+            public int StrokeBgra;
             public double StrokeThickness = 1.5;
+            public int StrokeWidthPx = 2;
             public double[] StrokeDash;
+            public bool StrokeDashed;
             public bool HasBounds;
             public double MinX, MaxX, MinY, MaxY;
         }
@@ -165,20 +173,52 @@ namespace Enf.OcsFFT.App.Controls
             Color.FromRgb(255, 220, 90)    // 8: Amber (CH3 hold / detector trace) — dedicated, was colliding with 7
         };
 
+        private static readonly int[] DrawOrder = { 8, 6, 5, 4, 3, 2, 1, 0, 7 };
+
         private readonly LineState[] _lines = new LineState[LineCount];
+        private readonly double[][] _preparedXScratch = new double[LineCount][];
         private readonly PlotSurface _plotSurface;
         private readonly OverlaySurface _overlaySurface;
         private readonly OverviewSurface _overviewSurface;
         private readonly Border _overviewHost;
         private DispatcherTimer _overviewTimer;
 
-        // Cached Plot layer so mouse moves / cursor drags never rebuild curves
-        private DrawingGroup _plotCache;
-        private bool _plotDirty = true;
+        // Reusable WriteableBitmap trace raster & cached grid/axis/clip geometry
+        private WriteableBitmap _traceBitmap;
+        private int[] _tracePixels;
+        private int _traceBmpW, _traceBmpH;
+        private bool _traceDirty = true;
         private double _cachedWidth = -1;
         private double _cachedHeight = -1;
+        private double _cachedDpiScaleX;
+        private double _cachedDpiScaleY;
+        private double _cachedPixelsPerDip;
+        private Rect _cachedPlotClipRect;
+        private RectangleGeometry _cachedPlotClip;
+        private DrawingGroup _cachedGridGroup;
+        private double _cachedGridW, _cachedGridH, _cachedGridXMin, _cachedGridXMax, _cachedGridYMin, _cachedGridYMax;
+        private double[] _cachedXTicks = new double[0];
+        private double[] _cachedYTicks = new double[0];
+        private double _cachedTicksPlotW = -1, _cachedTicksPlotH = -1;
+        private double _cachedTicksXMin = double.NaN, _cachedTicksXMax = double.NaN;
+        private double _cachedTicksYMin = double.NaN, _cachedTicksYMax = double.NaN;
+        private FormattedText[] _cachedXTickTexts = new FormattedText[0];
+        private FormattedText[] _cachedYTickTexts = new FormattedText[0];
+        private Enf.OcsFFT.Charting.Views.AxisTickStyle _cachedAxisXStyle, _cachedAxisYStyle;
+        private double _cachedAxisLabelXMin = double.NaN, _cachedAxisLabelXMax = double.NaN;
+        private double _cachedAxisLabelYMin = double.NaN, _cachedAxisLabelYMax = double.NaN;
+        private double _cachedAxisLabelPlotW = -1, _cachedAxisLabelPlotH = -1;
+        private double _cachedAxisDpi = double.NaN;
+        private string _cachedXTitleStr;
+        private FormattedText _cachedXTitleText;
+        private string _cachedYTitleStr;
+        private FormattedText _cachedYTitleText;
+        private RotateTransform _cachedYTitleTransform;
+        private long _lastPlotBuildStopwatchTicks;
+        private int _deferredPlotPacedPending;
         private int _updateDepth;
         private bool _pendingPlotInvalidate;
+        private bool _pendingLivePlotPace;
         private bool _pendingOverviewInvalidate;
 
         // Reusable bucket arrays for zero-alloc per-frame envelope folding
@@ -259,8 +299,11 @@ namespace Enf.OcsFFT.App.Controls
                 _lines[i] = new LineState
                 {
                     StrokeColor = DefaultColors[i],
+                    StrokeBgra = ColorToBgra(DefaultColors[i]),
                     StrokeThickness = thick,
+                    StrokeWidthPx = Math.Max(1, (int)Math.Round(thick)),
                     StrokeDash = dash,
+                    StrokeDashed = dash != null && dash.Length > 0,
                     StrokePen = BuildPen(DefaultColors[i], thick, dash),
                     ScatterBrush = Freeze(new SolidColorBrush(DefaultColors[i]))
                 };
@@ -427,8 +470,10 @@ namespace Enf.OcsFFT.App.Controls
             {
                 if (_pendingPlotInvalidate)
                 {
+                    bool pace = _pendingLivePlotPace;
                     _pendingPlotInvalidate = false;
-                    InvalidatePlot();
+                    _pendingLivePlotPace = false;
+                    InvalidatePlot(pace);
                 }
                 if (_pendingOverviewInvalidate)
                 {
@@ -483,8 +528,11 @@ namespace Enf.OcsFFT.App.Controls
                 return;
             }
             ls.StrokeColor = nextColor;
+            ls.StrokeBgra = ColorToBgra(nextColor);
             ls.StrokeThickness = nextThick;
+            ls.StrokeWidthPx = Math.Max(1, (int)Math.Round(nextThick));
             ls.StrokeDash = dashPattern == null ? null : (double[])dashPattern.Clone();
+            ls.StrokeDashed = ls.StrokeDash != null && ls.StrokeDash.Length > 0;
             ls.StrokePen = BuildPen(nextColor, nextThick, ls.StrokeDash);
             ls.ScatterBrush = Freeze(new SolidColorBrush(nextColor));
             InvalidatePlot();
@@ -536,7 +584,7 @@ namespace Enf.OcsFFT.App.Controls
             {
                 FitDataBounds(_autoX, _autoY);
             }
-            InvalidatePlot();
+            InvalidatePlot(true);
             if (_overviewVisible) _overviewDirty = true;
         }
 
@@ -559,7 +607,7 @@ namespace Enf.OcsFFT.App.Controls
             {
                 FitDataBounds(_autoX, _autoY);
             }
-            InvalidatePlot();
+            InvalidatePlot(true);
             if (_overviewVisible) _overviewDirty = true;
         }
 
@@ -590,7 +638,12 @@ namespace Enf.OcsFFT.App.Controls
                 SetLineData(line, values, sampleRateHz, t0Seconds, values.Length);
                 return;
             }
-            var x = new double[values.Length];
+            double[] x = _preparedXScratch[line];
+            if (x == null || x.Length != values.Length)
+            {
+                x = new double[values.Length];
+                _preparedXScratch[line] = x;
+            }
             for (int bucket = 0; bucket < bucketCount; bucket++)
             {
                 double bx = t0Seconds + ((long)bucket * stride) / sampleRateHz;
@@ -952,13 +1005,79 @@ namespace Enf.OcsFFT.App.Controls
             }
         }
 
+        protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
+        {
+            base.OnDpiChanged(oldDpi, newDpi);
+            _cachedDpiScaleX = newDpi.DpiScaleX > 0.0 ? newDpi.DpiScaleX : 1.0;
+            _cachedDpiScaleY = newDpi.DpiScaleY > 0.0 ? newDpi.DpiScaleY : 1.0;
+            _cachedPixelsPerDip = newDpi.PixelsPerDip > 0.0 ? newDpi.PixelsPerDip : 1.0;
+            _cachedAxisDpi = double.NaN;
+            _traceDirty = true;
+            _plotSurface.InvalidateVisual();
+            _overlaySurface.InvalidateVisual();
+        }
+
+        private void EnsureCachedDpi()
+        {
+            if (_cachedDpiScaleX <= 0.0 || _cachedDpiScaleY <= 0.0 || _cachedPixelsPerDip <= 0.0)
+            {
+                DpiScale dpi = VisualTreeHelper.GetDpi(this);
+                _cachedDpiScaleX = dpi.DpiScaleX > 0.0 ? dpi.DpiScaleX : 1.0;
+                _cachedDpiScaleY = dpi.DpiScaleY > 0.0 ? dpi.DpiScaleY : 1.0;
+                _cachedPixelsPerDip = dpi.PixelsPerDip > 0.0 ? dpi.PixelsPerDip : 1.0;
+            }
+        }
+
+        private RectangleGeometry GetPlotClip(Rect plot)
+        {
+            if (_cachedPlotClip == null || _cachedPlotClipRect != plot)
+            {
+                var g = new RectangleGeometry(plot);
+                g.Freeze();
+                _cachedPlotClip = g;
+                _cachedPlotClipRect = plot;
+            }
+            return _cachedPlotClip;
+        }
+
         private void InvalidatePlot()
         {
-            _plotDirty = true;
+            InvalidatePlot(false);
+        }
+
+        private void InvalidatePlot(bool liveDataUpdate)
+        {
+            _traceDirty = true;
             if (_updateDepth > 0)
             {
                 _pendingPlotInvalidate = true;
+                if (liveDataUpdate) _pendingLivePlotPace = true;
                 return;
+            }
+            if (liveDataUpdate)
+            {
+                long minTicks = NativeRenderPolicy.MinFrameIntervalTicks;
+                if (minTicks > 0)
+                {
+                    long elapsed = Stopwatch.GetTimestamp() - Volatile.Read(ref _lastPlotBuildStopwatchTicks);
+                    if (elapsed >= 0 && elapsed < minTicks)
+                    {
+                        if (Interlocked.Exchange(ref _deferredPlotPacedPending, 1) == 0)
+                        {
+                            Dispatcher.BeginInvoke(DispatcherPriority.Background,
+                                new Action(delegate
+                                {
+                                    Interlocked.Exchange(ref _deferredPlotPacedPending, 0);
+                                    if (_traceDirty)
+                                    {
+                                        _plotSurface.InvalidateVisual();
+                                        _overlaySurface.InvalidateVisual();
+                                    }
+                                }));
+                        }
+                        return;
+                    }
+                }
             }
             _plotSurface.InvalidateVisual();
             _overlaySurface.InvalidateVisual();
@@ -998,70 +1117,111 @@ namespace Enf.OcsFFT.App.Controls
         }
 
         // =====================================================================
-        // Plot Rendering (Cached DrawingGroup — rebuilt only when data/range changes)
+        // Plot Rendering (WriteableBitmap Bgra32 trace raster + cached grid/axes)
         // =====================================================================
+
+        private void EnsureTicksCache(Rect plot)
+        {
+            if (_cachedTicksPlotW == plot.Width
+                && _cachedTicksPlotH == plot.Height
+                && _cachedTicksXMin == _xMin
+                && _cachedTicksXMax == _xMax
+                && _cachedTicksYMin == _yMin
+                && _cachedTicksYMax == _yMax)
+            {
+                return;
+            }
+            _cachedTicksPlotW = plot.Width;
+            _cachedTicksPlotH = plot.Height;
+            _cachedTicksXMin = _xMin;
+            _cachedTicksXMax = _xMax;
+            _cachedTicksYMin = _yMin;
+            _cachedTicksYMax = _yMax;
+            _cachedXTicks = BuildNiceTicks(_xMin, _xMax, Math.Max(4, (int)(plot.Width / 95.0)));
+            _cachedYTicks = BuildNiceTicks(_yMin, _yMax, Math.Max(4, (int)(plot.Height / 50.0)));
+        }
+
+        private DrawingGroup EnsureGridGroup(Rect plot)
+        {
+            if (_cachedGridGroup != null
+                && Math.Abs(_cachedGridW - plot.Width) < 0.25
+                && Math.Abs(_cachedGridH - plot.Height) < 0.25
+                && _cachedGridXMin == _xMin && _cachedGridXMax == _xMax
+                && _cachedGridYMin == _yMin && _cachedGridYMax == _yMax)
+            {
+                return _cachedGridGroup;
+            }
+
+            EnsureTicksCache(plot);
+            var dg = new DrawingGroup();
+            using (DrawingContext gdc = dg.Open())
+            {
+                for (int i = 0; i < _cachedXTicks.Length; i++)
+                {
+                    double sx = XToScreen(_cachedXTicks[i], plot);
+                    if (sx >= plot.Left - 0.5 && sx <= plot.Right + 0.5)
+                    {
+                        gdc.DrawLine(Math.Abs(_cachedXTicks[i]) < 1e-12 ? ZeroPen : GridPen,
+                            new Point(sx, plot.Top), new Point(sx, plot.Bottom));
+                    }
+                }
+                for (int i = 0; i < _cachedYTicks.Length; i++)
+                {
+                    double sy = YToScreen(_cachedYTicks[i], plot);
+                    if (sy >= plot.Top - 0.5 && sy <= plot.Bottom + 0.5)
+                    {
+                        gdc.DrawLine(Math.Abs(_cachedYTicks[i]) < 1e-12 ? ZeroPen : GridPen,
+                            new Point(plot.Left, sy), new Point(plot.Right, sy));
+                    }
+                }
+            }
+            dg.Freeze();
+            _cachedGridGroup = dg;
+            _cachedGridW = plot.Width;
+            _cachedGridH = plot.Height;
+            _cachedGridXMin = _xMin;
+            _cachedGridXMax = _xMax;
+            _cachedGridYMin = _yMin;
+            _cachedGridYMax = _yMax;
+            return dg;
+        }
 
         private void RenderPlot(DrawingContext dc, double width, double height)
         {
             if (width <= 2 || height <= 2) return;
-            if (_plotCache == null || _plotDirty
-                || Math.Abs(_cachedWidth - width) > 0.5
-                || Math.Abs(_cachedHeight - height) > 0.5)
-            {
-                _cachedWidth = width;
-                _cachedHeight = height;
-                _plotDirty = false;
-                var group = new DrawingGroup();
-                using (DrawingContext gdc = group.Open())
-                {
-                    BuildPlotScene(gdc, width, height);
-                }
-                group.Freeze();
-                _plotCache = group;
-            }
-            dc.DrawDrawing(_plotCache);
-        }
 
-        private void BuildPlotScene(DrawingContext dc, double width, double height)
-        {
             dc.DrawRectangle(BgBrush, null, new Rect(0, 0, width, height));
             Rect plot = PlotRect(width, height);
             if (plot.IsEmpty) return;
 
             dc.DrawRectangle(SurfaceBrush, null, plot);
+            EnsureTicksCache(plot);
+            dc.DrawDrawing(EnsureGridGroup(plot));
 
-            // Grid & Axis ticks
-            double[] xTicks = BuildNiceTicks(_xMin, _xMax, Math.Max(4, (int)(plot.Width / 95.0)));
-            double[] yTicks = BuildNiceTicks(_yMin, _yMax, Math.Max(4, (int)(plot.Height / 50.0)));
-
-            for (int i = 0; i < xTicks.Length; i++)
-            {
-                double sx = XToScreen(xTicks[i], plot);
-                if (sx >= plot.Left - 0.5 && sx <= plot.Right + 0.5)
-                {
-                    dc.DrawLine(Math.Abs(xTicks[i]) < 1e-12 ? ZeroPen : GridPen,
-                        new Point(sx, plot.Top), new Point(sx, plot.Bottom));
-                }
-            }
-            for (int i = 0; i < yTicks.Length; i++)
-            {
-                double sy = YToScreen(yTicks[i], plot);
-                if (sy >= plot.Top - 0.5 && sy <= plot.Bottom + 0.5)
-                {
-                    dc.DrawLine(Math.Abs(yTicks[i]) < 1e-12 ? ZeroPen : GridPen,
-                        new Point(plot.Left, sy), new Point(plot.Right, sy));
-                }
-            }
-
-            // Clipped region shading + lines + point markers
-            dc.PushClip(new RectangleGeometry(plot));
+            Rect clipRect = plot;
+            RectangleGeometry clipGeom = GetPlotClip(clipRect);
+            dc.PushClip(clipGeom);
             DrawRegions(dc, plot);
+            dc.Pop();
 
-            // Draw lines in back-to-front priority — CH3 vivid cyan (7) on TOP for triple visibility (was 7 first = bottom, hid behind CH1/CH2); 8 is CH3 hold behind spectra so live stays on top
-            int[] drawOrder = { 8, 6, 5, 4, 3, 2, 1, 0, 7 };
-            for (int k = 0; k < drawOrder.Length; k++)
+            bool needRebuild = _traceDirty || _traceBitmap == null
+                || Math.Abs(_cachedWidth - width) > 0.5
+                || Math.Abs(_cachedHeight - height) > 0.5;
+            if (needRebuild)
             {
-                int idx = drawOrder[k];
+                RebuildTraceBitmap(plot, width, height);
+            }
+
+            if (_traceBitmap != null)
+            {
+                dc.DrawImage(_traceBitmap, plot);
+            }
+
+            // Optional scatter or low-density smooth-interpolated overlays + point markers
+            dc.PushClip(clipGeom);
+            for (int k = 0; k < DrawOrder.Length; k++)
+            {
+                int idx = DrawOrder[k];
                 if (idx >= LineCount) continue;
                 var ls = _lines[idx];
                 if (!ls.Visible || ls.Kind == LineKind.None) continue;
@@ -1069,22 +1229,84 @@ namespace Enf.OcsFFT.App.Controls
                 {
                     DrawScatter(dc, plot, ls);
                 }
-                else if (ls.Kind == LineKind.Uniform)
+                else if (ls.Kind == LineKind.Uniform && IsSmoothLowDensityActive(ls))
                 {
-                    DrawUniformLine(dc, plot, ls.StrokePen, ls.UniformY, ls.X0, ls.Dx);
-                }
-                else
-                {
-                    DrawParametricLine(dc, plot, ls.StrokePen, ls.ParamX, ls.ParamY);
+                    DrawUniformSmoothLine(dc, plot, ls.StrokePen, ls.UniformY, ls.X0, ls.Dx);
                 }
             }
-
             DrawPointMarkers(dc, plot);
             dc.Pop();
 
-            // Plot border & axis labels
+            // Plot border & cached axis labels
             dc.DrawRectangle(null, BorderPen, plot);
-            DrawAxesLabels(dc, width, height, plot, xTicks, yTicks);
+            DrawAxesLabels(dc, width, height, plot, _cachedXTicks, _cachedYTicks);
+        }
+
+        private bool IsSmoothLowDensityActive(LineState ls)
+        {
+            if (!SmoothLowDensityWaveform || ls.StrokeDashed || ls.UniformY == null || ls.Dx <= 0.0)
+                return false;
+            int n = ls.UniformY.Length;
+            if (n < 4) return false;
+            int iStart = (int)Math.Floor((_xMin - ls.X0) / ls.Dx) - 1;
+            int iEnd = (int)Math.Ceiling((_xMax - ls.X0) / ls.Dx) + 1;
+            if (iStart < 0) iStart = 0;
+            if (iEnd >= n) iEnd = n - 1;
+            int visible = iEnd - iStart + 1;
+            return visible >= 4 && visible <= 180;
+        }
+
+        private void RebuildTraceBitmap(Rect plot, double width, double height)
+        {
+            EnsureCachedDpi();
+            int bmpW = Math.Max(16, (int)Math.Ceiling(plot.Width * _cachedDpiScaleX));
+            int bmpH = Math.Max(16, (int)Math.Ceiling(plot.Height * _cachedDpiScaleY));
+            if (_traceBitmap == null || _traceBmpW != bmpW || _traceBmpH != bmpH)
+            {
+                _traceBmpW = bmpW;
+                _traceBmpH = bmpH;
+                _tracePixels = new int[bmpW * bmpH];
+                _traceBitmap = new WriteableBitmap(
+                    bmpW, bmpH,
+                    96.0 * _cachedDpiScaleX, 96.0 * _cachedDpiScaleY,
+                    PixelFormats.Bgra32, null);
+                RenderOptions.SetBitmapScalingMode(_plotSurface, BitmapScalingMode.NearestNeighbor);
+            }
+
+            Array.Clear(_tracePixels, 0, bmpW * bmpH);
+
+            double xSpan = _xMax - _xMin;
+            double ySpan = _yMax - _yMin;
+            if (xSpan > 0.0 && ySpan > 0.0 && !double.IsNaN(xSpan) && !double.IsInfinity(xSpan)
+                && !double.IsNaN(ySpan) && !double.IsInfinity(ySpan))
+            {
+                for (int k = 0; k < DrawOrder.Length; k++)
+                {
+                    int idx = DrawOrder[k];
+                    if (idx >= LineCount) continue;
+                    var ls = _lines[idx];
+                    if (!ls.Visible || ls.Kind == LineKind.None || ls.Scatter) continue;
+                    if (ls.Kind == LineKind.Uniform)
+                    {
+                        if (!IsSmoothLowDensityActive(ls))
+                        {
+                            RasterizeUniformLine(_tracePixels, bmpW, bmpH, ls.StrokeBgra, ls.StrokeWidthPx,
+                                ls.StrokeDashed, ls.UniformY, ls.X0, ls.Dx);
+                        }
+                    }
+                    else
+                    {
+                        RasterizeParametricLine(_tracePixels, bmpW, bmpH, ls.StrokeBgra, ls.StrokeWidthPx,
+                            ls.StrokeDashed, ls.ParamX, ls.ParamY);
+                    }
+                }
+            }
+
+            _traceBitmap.WritePixels(new Int32Rect(0, 0, bmpW, bmpH), _tracePixels, bmpW * 4, 0);
+            Volatile.Write(ref _lastPlotBuildStopwatchTicks, Stopwatch.GetTimestamp());
+            _cachedWidth = width;
+            _cachedHeight = height;
+            _traceDirty = false;
         }
 
         private void DrawRegions(DrawingContext dc, Rect plot)
@@ -1116,7 +1338,134 @@ namespace Enf.OcsFFT.App.Controls
             }
         }
 
-        private void DrawUniformLine(DrawingContext dc, Rect plot, Pen pen, double[] ys, double x0, double dx)
+        private static int ColorToBgra(Color c)
+        {
+            return unchecked((int)((0xFFu << 24) | ((uint)c.R << 16) | ((uint)c.G << 8) | c.B));
+        }
+
+        private static bool ClipEdge(double p, double q, ref double t0, ref double t1)
+        {
+            if (p == 0.0) return q >= 0.0;
+            double r = q / p;
+            if (p < 0.0)
+            {
+                if (r > t1) return false;
+                if (r > t0) t0 = r;
+            }
+            else
+            {
+                if (r < t0) return false;
+                if (r < t1) t1 = r;
+            }
+            return true;
+        }
+
+        private static bool ClipSegmentToBitmap(double x0, double y0, double x1, double y1, int w, int h,
+            out int ix0, out int iy0, out int ix1, out int iy1)
+        {
+            ix0 = iy0 = ix1 = iy1 = 0;
+            if (double.IsNaN(x0) || double.IsNaN(y0) || double.IsNaN(x1) || double.IsNaN(y1)
+                || double.IsInfinity(x0) || double.IsInfinity(y0) || double.IsInfinity(x1) || double.IsInfinity(y1))
+                return false;
+            double maxX = w - 1.0;
+            double maxY = h - 1.0;
+            double dx = x1 - x0;
+            double dy = y1 - y0;
+            double t0 = 0.0, t1 = 1.0;
+            if (!ClipEdge(-dx, x0, ref t0, ref t1)) return false;
+            if (!ClipEdge(dx, maxX - x0, ref t0, ref t1)) return false;
+            if (!ClipEdge(-dy, y0, ref t0, ref t1)) return false;
+            if (!ClipEdge(dy, maxY - y0, ref t0, ref t1)) return false;
+            ix0 = (int)Math.Round(x0 + t0 * dx);
+            iy0 = (int)Math.Round(y0 + t0 * dy);
+            ix1 = (int)Math.Round(x0 + t1 * dx);
+            iy1 = (int)Math.Round(y0 + t1 * dy);
+            if (ix0 < 0) ix0 = 0; else if (ix0 >= w) ix0 = w - 1;
+            if (ix1 < 0) ix1 = 0; else if (ix1 >= w) ix1 = w - 1;
+            if (iy0 < 0) iy0 = 0; else if (iy0 >= h) iy0 = h - 1;
+            if (iy1 < 0) iy1 = 0; else if (iy1 >= h) iy1 = h - 1;
+            return true;
+        }
+
+        private static void StampPixel(int[] buf, int w, int h, int x, int y, int bgra, int thickness)
+        {
+            if ((uint)x < (uint)w && (uint)y < (uint)h)
+                buf[y * w + x] = bgra;
+            if (thickness > 1)
+            {
+                if ((uint)(x + 1) < (uint)w && (uint)y < (uint)h)
+                    buf[y * w + x + 1] = bgra;
+                if ((uint)x < (uint)w && (uint)(y + 1) < (uint)h)
+                    buf[(y + 1) * w + x] = bgra;
+                if (thickness > 2 && (uint)(x + 1) < (uint)w && (uint)(y + 1) < (uint)h)
+                    buf[(y + 1) * w + x + 1] = bgra;
+            }
+        }
+
+        private static void DrawVerticalSpan(int[] buf, int w, int h, double xd, double y0d, double y1d,
+            int bgra, int thickness, bool dashed, ref int dashPhase)
+        {
+            if (double.IsNaN(xd) || double.IsNaN(y0d) || double.IsNaN(y1d)
+                || double.IsInfinity(xd) || double.IsInfinity(y0d) || double.IsInfinity(y1d))
+                return;
+            int x = (int)Math.Round(xd);
+            if (x < 0 || x >= w) return;
+            int ya = (int)Math.Round(y0d < y1d ? y0d : y1d);
+            int yb = (int)Math.Round(y0d < y1d ? y1d : y0d);
+            if (yb < 0 || ya >= h) return;
+            if (ya < 0) ya = 0;
+            if (yb >= h) yb = h - 1;
+
+            int rowOff = ya * w + x;
+            bool wide = thickness > 1 && x + 1 < w;
+            for (int y = ya; y <= yb; y++, rowOff += w)
+            {
+                if (dashed && (((dashPhase++ >> 2) & 3) == 3)) continue;
+                buf[rowOff] = bgra;
+                if (wide) buf[rowOff + 1] = bgra;
+            }
+        }
+
+        private static void DrawSegmentRaster(int[] buf, int w, int h,
+            double x0, double y0, double x1, double y1,
+            int bgra, int thickness, bool dashed, ref int dashPhase)
+        {
+            int ix0, iy0, ix1, iy1;
+            if (!ClipSegmentToBitmap(x0, y0, x1, y1, w, h, out ix0, out iy0, out ix1, out iy1)) return;
+
+            if (ix0 == ix1)
+            {
+                int ya = iy0 < iy1 ? iy0 : iy1;
+                int yb = iy0 < iy1 ? iy1 : iy0;
+                int rowOff = ya * w + ix0;
+                bool wide = thickness > 1 && ix0 + 1 < w;
+                for (int y = ya; y <= yb; y++, rowOff += w)
+                {
+                    if (dashed && (((dashPhase++ >> 2) & 3) == 3)) continue;
+                    buf[rowOff] = bgra;
+                    if (wide) buf[rowOff + 1] = bgra;
+                }
+                return;
+            }
+
+            int dx = Math.Abs(ix1 - ix0);
+            int sx = ix0 < ix1 ? 1 : -1;
+            int dy = -Math.Abs(iy1 - iy0);
+            int sy = iy0 < iy1 ? 1 : -1;
+            int err = dx + dy;
+            while (true)
+            {
+                if (!dashed || (((dashPhase++ >> 2) & 3) != 3))
+                    StampPixel(buf, w, h, ix0, iy0, bgra, thickness);
+                if (ix0 == ix1 && iy0 == iy1) break;
+                int e2 = 2 * err;
+                if (e2 >= dy) { err += dy; ix0 += sx; }
+                if (e2 <= dx) { err += dx; iy0 += sy; }
+            }
+        }
+
+        private void RasterizeUniformLine(int[] buf, int bmpW, int bmpH, int bgra, int thickness, bool dashed,
+            double[] ys, double x0, double dx)
         {
             if (ys == null || ys.Length < 2 || dx <= 0) return;
             int n = ys.Length;
@@ -1126,136 +1475,190 @@ namespace Enf.OcsFFT.App.Controls
             if (iEnd >= n) iEnd = n - 1;
             if (iEnd <= iStart) return;
 
-            int visible = iEnd - iStart + 1;
-            int maxCols = Math.Max(64, (int)Math.Ceiling(plot.Width));
+            double xScale = (bmpW - 1.0) / (_xMax - _xMin);
+            double yScale = (bmpH - 1.0) / (_yMax - _yMin);
+            double hEdge = bmpH - 1.0;
 
-            var geom = new StreamGeometry();
-            using (StreamGeometryContext ctx = geom.Open())
+            int visible = iEnd - iStart + 1;
+            int maxCols = Math.Max(64, bmpW);
+            bool open = false;
+            double prevPx = 0.0, prevPy = 0.0;
+            int dashPhase = 0;
+
+            if (visible <= maxCols * 2)
             {
-                bool open = false;
-                if (SmoothLowDensityWaveform && pen != null && pen.DashStyle == null
-                    && visible >= 4 && visible <= 180)
+                for (int i = iStart; i <= iEnd; i++)
                 {
-                    const int SubSteps = 4;
-                    for (int i = iStart; i < iEnd; i++)
+                    double y = ys[i];
+                    if (double.IsNaN(y) || double.IsInfinity(y)) { open = false; continue; }
+                    double px = ((x0 + i * dx) - _xMin) * xScale;
+                    double py = hEdge - (y - _yMin) * yScale;
+                    if (!open)
                     {
-                        double y1 = ys[i];
-                        double y2 = ys[i + 1];
-                        if (double.IsNaN(y1) || double.IsInfinity(y1) || double.IsNaN(y2) || double.IsInfinity(y2))
-                        {
-                            open = false;
-                            continue;
-                        }
-                        double y0 = (i > 0 && !double.IsNaN(ys[i - 1]) && !double.IsInfinity(ys[i - 1])) ? ys[i - 1] : y1;
-                        double y3 = (i + 2 < n && !double.IsNaN(ys[i + 2]) && !double.IsInfinity(ys[i + 2])) ? ys[i + 2] : y2;
-                        double x1 = x0 + i * dx;
-                        double x2 = x0 + (i + 1) * dx;
-                        double segMin = Math.Min(y1, y2) - 0.12 * Math.Abs(y2 - y1);
-                        double segMax = Math.Max(y1, y2) + 0.12 * Math.Abs(y2 - y1);
-                        if (!open)
-                        {
-                            ctx.BeginFigure(new Point(XToScreen(x1, plot), YToScreen(y1, plot)), false, false);
-                            open = true;
-                        }
-                        for (int s = 1; s <= SubSteps; s++)
-                        {
-                            double t = (double)s / SubSteps;
-                            double t2 = t * t;
-                            double t3 = t2 * t;
-                            double yInterp = 0.5 * ((2.0 * y1)
-                                + (-y0 + y2) * t
-                                + (2.0 * y0 - 5.0 * y1 + 4.0 * y2 - y3) * t2
-                                + (-y0 + 3.0 * y1 - 3.0 * y2 + y3) * t3);
-                            if (yInterp < segMin) yInterp = segMin;
-                            if (yInterp > segMax) yInterp = segMax;
-                            double xInterp = x1 + (x2 - x1) * t;
-                            ctx.LineTo(new Point(XToScreen(xInterp, plot), YToScreen(yInterp, plot)), true, false);
-                        }
+                        StampPixel(buf, bmpW, bmpH, (int)Math.Round(px), (int)Math.Round(py), bgra, thickness);
+                        prevPx = px; prevPy = py;
+                        open = true;
+                    }
+                    else
+                    {
+                        DrawSegmentRaster(buf, bmpW, bmpH, prevPx, prevPy, px, py, bgra, thickness, dashed, ref dashPhase);
+                        prevPx = px; prevPy = py;
                     }
                 }
-                else if (visible <= maxCols * 2)
+                return;
+            }
+
+            if (_bucketX.Length < maxCols)
+            {
+                int cap = Math.Max(maxCols, _bucketX.Length * 2);
+                _bucketX = new double[cap];
+                _bucketMin = new double[cap];
+                _bucketMax = new double[cap];
+                _bucketHas = new bool[cap];
+            }
+            Array.Clear(_bucketHas, 0, maxCols);
+
+            double xSpan = _xMax - _xMin;
+            double invSpan = maxCols / Math.Max(1e-18, xSpan);
+            for (int i = iStart; i <= iEnd; i++)
+            {
+                double y = ys[i];
+                if (double.IsNaN(y) || double.IsInfinity(y)) continue;
+                double x = x0 + i * dx;
+                int b = (int)((x - _xMin) * invSpan);
+                if (b < 0) b = 0;
+                else if (b >= maxCols) b = maxCols - 1;
+                if (!_bucketHas[b])
                 {
-                    for (int i = iStart; i <= iEnd; i++)
-                    {
-                        double y = ys[i];
-                        if (double.IsNaN(y) || double.IsInfinity(y)) { open = false; continue; }
-                        Point pt = new Point(XToScreen(x0 + i * dx, plot), YToScreen(y, plot));
-                        if (!open) { ctx.BeginFigure(pt, false, false); open = true; }
-                        else ctx.LineTo(pt, true, false);
-                    }
+                    _bucketHas[b] = true;
+                    _bucketX[b] = _xMin + (b + 0.5) / invSpan;
+                    _bucketMin[b] = y;
+                    _bucketMax[b] = y;
                 }
                 else
                 {
-                    if (_bucketX.Length < maxCols)
-                    {
-                        int cap = Math.Max(maxCols, _bucketX.Length * 2);
-                        _bucketX = new double[cap];
-                        _bucketMin = new double[cap];
-                        _bucketMax = new double[cap];
-                        _bucketHas = new bool[cap];
-                    }
-                    Array.Clear(_bucketHas, 0, maxCols);
-
-                    double xSpan = _xMax - _xMin;
-                    double invSpan = maxCols / Math.Max(1e-18, xSpan);
-                    for (int i = iStart; i <= iEnd; i++)
-                    {
-                        double y = ys[i];
-                        if (double.IsNaN(y) || double.IsInfinity(y)) continue;
-                        double x = x0 + i * dx;
-                        int b = (int)((x - _xMin) * invSpan);
-                        if (b < 0) b = 0;
-                        else if (b >= maxCols) b = maxCols - 1;
-                        if (!_bucketHas[b])
-                        {
-                            _bucketHas[b] = true;
-                            _bucketX[b] = _xMin + (b + 0.5) / invSpan;
-                            _bucketMin[b] = y;
-                            _bucketMax[b] = y;
-                        }
-                        else
-                        {
-                            if (y < _bucketMin[b]) _bucketMin[b] = y;
-                            if (y > _bucketMax[b]) _bucketMax[b] = y;
-                        }
-                    }
-
-                    for (int b = 0; b < maxCols; b++)
-                    {
-                        if (!_bucketHas[b]) { open = false; continue; }
-                        double px = XToScreen(_bucketX[b], plot);
-                        Point pMin = new Point(px, YToScreen(_bucketMin[b], plot));
-                        Point pMax = new Point(px, YToScreen(_bucketMax[b], plot));
-                        if (!open) { ctx.BeginFigure(pMin, false, false); open = true; }
-                        else ctx.LineTo(pMin, true, false);
-                        if (Math.Abs(pMax.Y - pMin.Y) > 0.35) ctx.LineTo(pMax, true, false);
-                    }
+                    if (y < _bucketMin[b]) _bucketMin[b] = y;
+                    if (y > _bucketMax[b]) _bucketMax[b] = y;
                 }
             }
-            geom.Freeze();
-            dc.DrawGeometry(null, pen, geom);
+
+            for (int b = 0; b < maxCols; b++)
+            {
+                if (!_bucketHas[b]) { open = false; continue; }
+                double px = (_bucketX[b] - _xMin) * xScale;
+                double pyMin = hEdge - (_bucketMin[b] - _yMin) * yScale;
+                double pyMax = hEdge - (_bucketMax[b] - _yMin) * yScale;
+                if (!open)
+                {
+                    DrawVerticalSpan(buf, bmpW, bmpH, px, pyMin, pyMax, bgra, thickness, dashed, ref dashPhase);
+                    prevPx = px;
+                    prevPy = Math.Abs(pyMax - pyMin) > 0.35 ? pyMax : pyMin;
+                    open = true;
+                }
+                else
+                {
+                    DrawSegmentRaster(buf, bmpW, bmpH, prevPx, prevPy, px, pyMin, bgra, thickness, dashed, ref dashPhase);
+                    if (Math.Abs(pyMax - pyMin) > 0.35)
+                    {
+                        DrawVerticalSpan(buf, bmpW, bmpH, px, pyMin, pyMax, bgra, thickness, dashed, ref dashPhase);
+                        prevPy = pyMax;
+                    }
+                    else
+                    {
+                        prevPy = pyMin;
+                    }
+                    prevPx = px;
+                }
+            }
         }
 
-        private void DrawParametricLine(DrawingContext dc, Rect plot, Pen pen, double[] xs, double[] ys)
+        private void RasterizeParametricLine(int[] buf, int bmpW, int bmpH, int bgra, int thickness, bool dashed,
+            double[] xs, double[] ys)
         {
             if (xs == null || ys == null) return;
             int n = Math.Min(xs.Length, ys.Length);
             if (n < 2) return;
+
+            double xScale = (bmpW - 1.0) / (_xMax - _xMin);
+            double yScale = (bmpH - 1.0) / (_yMax - _yMin);
+            double hEdge = bmpH - 1.0;
+
+            bool open = false;
+            double prevPx = 0.0, prevPy = 0.0;
+            int dashPhase = 0;
+            for (int i = 0; i < n; i++)
+            {
+                double x = xs[i], y = ys[i];
+                if (double.IsNaN(x) || double.IsInfinity(x) || double.IsNaN(y) || double.IsInfinity(y))
+                {
+                    open = false;
+                    continue;
+                }
+                double px = (x - _xMin) * xScale;
+                double py = hEdge - (y - _yMin) * yScale;
+                if (!open)
+                {
+                    StampPixel(buf, bmpW, bmpH, (int)Math.Round(px), (int)Math.Round(py), bgra, thickness);
+                    prevPx = px; prevPy = py;
+                    open = true;
+                }
+                else
+                {
+                    DrawSegmentRaster(buf, bmpW, bmpH, prevPx, prevPy, px, py, bgra, thickness, dashed, ref dashPhase);
+                    prevPx = px; prevPy = py;
+                }
+            }
+        }
+
+        private void DrawUniformSmoothLine(DrawingContext dc, Rect plot, Pen pen, double[] ys, double x0, double dx)
+        {
+            if (ys == null || ys.Length < 2 || dx <= 0) return;
+            int n = ys.Length;
+            int iStart = (int)Math.Floor((_xMin - x0) / dx) - 1;
+            int iEnd = (int)Math.Ceiling((_xMax - x0) / dx) + 1;
+            if (iStart < 0) iStart = 0;
+            if (iEnd >= n) iEnd = n - 1;
+            if (iEnd <= iStart) return;
+
             var geom = new StreamGeometry();
             using (StreamGeometryContext ctx = geom.Open())
             {
                 bool open = false;
-                for (int i = 0; i < n; i++)
+                const int SubSteps = 4;
+                for (int i = iStart; i < iEnd; i++)
                 {
-                    double x = xs[i], y = ys[i];
-                    if (double.IsNaN(x) || double.IsInfinity(x) || double.IsNaN(y) || double.IsInfinity(y))
+                    double y1 = ys[i];
+                    double y2 = ys[i + 1];
+                    if (double.IsNaN(y1) || double.IsInfinity(y1) || double.IsNaN(y2) || double.IsInfinity(y2))
                     {
                         open = false;
                         continue;
                     }
-                    Point pt = new Point(XToScreen(x, plot), YToScreen(y, plot));
-                    if (!open) { ctx.BeginFigure(pt, false, false); open = true; }
-                    else ctx.LineTo(pt, true, false);
+                    double y0 = (i > 0 && !double.IsNaN(ys[i - 1]) && !double.IsInfinity(ys[i - 1])) ? ys[i - 1] : y1;
+                    double y3 = (i + 2 < n && !double.IsNaN(ys[i + 2]) && !double.IsInfinity(ys[i + 2])) ? ys[i + 2] : y2;
+                    double x1 = x0 + i * dx;
+                    double x2 = x0 + (i + 1) * dx;
+                    double segMin = Math.Min(y1, y2) - 0.12 * Math.Abs(y2 - y1);
+                    double segMax = Math.Max(y1, y2) + 0.12 * Math.Abs(y2 - y1);
+                    if (!open)
+                    {
+                        ctx.BeginFigure(new Point(XToScreen(x1, plot), YToScreen(y1, plot)), false, false);
+                        open = true;
+                    }
+                    for (int s = 1; s <= SubSteps; s++)
+                    {
+                        double t = (double)s / SubSteps;
+                        double t2 = t * t;
+                        double t3 = t2 * t;
+                        double yInterp = 0.5 * ((2.0 * y1)
+                            + (-y0 + y2) * t
+                            + (2.0 * y0 - 5.0 * y1 + 4.0 * y2 - y3) * t2
+                            + (-y0 + 3.0 * y1 - 3.0 * y2 + y3) * t3);
+                        if (yInterp < segMin) yInterp = segMin;
+                        if (yInterp > segMax) yInterp = segMax;
+                        double xInterp = x1 + (x2 - x1) * t;
+                        ctx.LineTo(new Point(XToScreen(xInterp, plot), YToScreen(yInterp, plot)), true, false);
+                    }
                 }
             }
             geom.Freeze();
@@ -1394,12 +1797,56 @@ namespace Enf.OcsFFT.App.Controls
 
         private void DrawAxesLabels(DrawingContext dc, double width, double height, Rect plot, double[] xTicks, double[] yTicks)
         {
+            EnsureCachedDpi();
+            double dpi = _cachedPixelsPerDip;
+            bool dpiChanged = dpi != _cachedAxisDpi;
+            bool labelsValid = !dpiChanged
+                && _cachedAxisXStyle == _xTickStyle
+                && _cachedAxisYStyle == _yTickStyle
+                && _cachedAxisLabelXMin == _xMin
+                && _cachedAxisLabelXMax == _xMax
+                && _cachedAxisLabelYMin == _yMin
+                && _cachedAxisLabelYMax == _yMax
+                && _cachedAxisLabelPlotW == plot.Width
+                && _cachedAxisLabelPlotH == plot.Height
+                && _cachedXTickTexts.Length == xTicks.Length
+                && _cachedYTickTexts.Length == yTicks.Length;
+            if (dpiChanged)
+            {
+                _cachedAxisDpi = dpi;
+                _cachedXTitleText = null;
+                _cachedYTitleText = null;
+            }
+            if (!labelsValid)
+            {
+                _cachedAxisXStyle = _xTickStyle;
+                _cachedAxisYStyle = _yTickStyle;
+                _cachedAxisLabelXMin = _xMin;
+                _cachedAxisLabelXMax = _xMax;
+                _cachedAxisLabelYMin = _yMin;
+                _cachedAxisLabelYMax = _yMax;
+                _cachedAxisLabelPlotW = plot.Width;
+                _cachedAxisLabelPlotH = plot.Height;
+                if (_cachedXTickTexts.Length != xTicks.Length)
+                    _cachedXTickTexts = new FormattedText[xTicks.Length];
+                if (_cachedYTickTexts.Length != yTicks.Length)
+                    _cachedYTickTexts = new FormattedText[yTicks.Length];
+                for (int i = 0; i < xTicks.Length; i++)
+                {
+                    _cachedXTickTexts[i] = MakeText(FormatTick(xTicks[i], _xTickStyle), 10.0, DimBrush, MonoTypeface, FontWeights.Normal);
+                }
+                for (int i = 0; i < yTicks.Length; i++)
+                {
+                    _cachedYTickTexts[i] = MakeText(FormatTick(yTicks[i], _yTickStyle), 10.0, DimBrush, MonoTypeface, FontWeights.Normal);
+                }
+            }
+
             for (int i = 0; i < xTicks.Length; i++)
             {
                 double sx = XToScreen(xTicks[i], plot);
                 if (sx < plot.Left - 2 || sx > plot.Right + 2) continue;
-                string txt = FormatTick(xTicks[i], _xTickStyle);
-                var ft = MakeText(txt, 10.0, DimBrush, MonoTypeface, FontWeights.Normal);
+                var ft = _cachedXTickTexts[i];
+                if (ft == null) continue;
                 double tx = Math.Max(plot.Left, Math.Min(plot.Right - ft.Width, sx - ft.Width * 0.5));
                 dc.DrawText(ft, new Point(tx, plot.Bottom + 4));
             }
@@ -1407,21 +1854,35 @@ namespace Enf.OcsFFT.App.Controls
             {
                 double sy = YToScreen(yTicks[i], plot);
                 if (sy < plot.Top - 2 || sy > plot.Bottom + 2) continue;
-                string txt = FormatTick(yTicks[i], _yTickStyle);
-                var ft = MakeText(txt, 10.0, DimBrush, MonoTypeface, FontWeights.Normal);
+                var ft = _cachedYTickTexts[i];
+                if (ft == null) continue;
                 dc.DrawText(ft, new Point(Math.Max(2.0, plot.Left - ft.Width - 6.0), sy - ft.Height * 0.5));
             }
 
             if (!string.IsNullOrEmpty(_xTitle))
             {
-                var xft = MakeText(_xTitle, 10.5, TextBrush, UiTypeface, FontWeights.SemiBold);
-                dc.DrawText(xft, new Point(plot.Left + (plot.Width - xft.Width) * 0.5, height - xft.Height - 2));
+                if (_cachedXTitleText == null || _cachedXTitleStr != _xTitle)
+                {
+                    _cachedXTitleStr = _xTitle;
+                    _cachedXTitleText = MakeText(_xTitle, 10.5, TextBrush, UiTypeface, FontWeights.SemiBold);
+                }
+                dc.DrawText(_cachedXTitleText, new Point(plot.Left + (plot.Width - _cachedXTitleText.Width) * 0.5, height - _cachedXTitleText.Height - 2));
             }
             if (!string.IsNullOrEmpty(_yTitle))
             {
-                var yft = MakeText(_yTitle, 10.5, TextBrush, UiTypeface, FontWeights.SemiBold);
-                dc.PushTransform(new RotateTransform(-90.0));
-                dc.DrawText(yft, new Point(-(plot.Top + (plot.Height + yft.Width) * 0.5), 4));
+                if (_cachedYTitleText == null || _cachedYTitleStr != _yTitle)
+                {
+                    _cachedYTitleStr = _yTitle;
+                    _cachedYTitleText = MakeText(_yTitle, 10.5, TextBrush, UiTypeface, FontWeights.SemiBold);
+                }
+                if (_cachedYTitleTransform == null)
+                {
+                    var rt = new RotateTransform(-90.0);
+                    rt.Freeze();
+                    _cachedYTitleTransform = rt;
+                }
+                dc.PushTransform(_cachedYTitleTransform);
+                dc.DrawText(_cachedYTitleText, new Point(-(plot.Top + (plot.Height + _cachedYTitleText.Width) * 0.5), 4));
                 dc.Pop();
             }
         }
@@ -1435,7 +1896,7 @@ namespace Enf.OcsFFT.App.Controls
             Rect plot = PlotRect(width, height);
             if (plot.IsEmpty) return;
 
-            dc.PushClip(new RectangleGeometry(plot));
+            dc.PushClip(GetPlotClip(plot));
 
             if (_showVertCursors)
             {
@@ -1939,8 +2400,9 @@ namespace Enf.OcsFFT.App.Controls
             return value.ToString("0.##", CultureInfo.InvariantCulture);
         }
 
-        private static FormattedText MakeText(string text, double size, Brush brush, Typeface tf, FontWeight weight)
+        private FormattedText MakeText(string text, double size, Brush brush, Typeface tf, FontWeight weight)
         {
+            EnsureCachedDpi();
             Typeface face = tf;
             if (weight != FontWeights.Normal)
             {
@@ -1948,9 +2410,8 @@ namespace Enf.OcsFFT.App.Controls
                 else if (ReferenceEquals(tf, UiTypeface) && weight == FontWeights.SemiBold) face = UiSemiTypeface;
                 else face = new Typeface(tf.FontFamily, FontStyles.Normal, weight, FontStretches.Normal);
             }
-#pragma warning disable 618
-            return new FormattedText(text ?? "", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, face, size, brush);
-#pragma warning restore 618
+            return new FormattedText(text ?? "", CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+                face, size, brush, _cachedPixelsPerDip);
         }
 
         private static Pen BuildPen(Color c, double thick, double[] dash)
