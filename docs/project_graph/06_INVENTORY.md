@@ -138,12 +138,12 @@ here it is not tracked by git.
 | OcsFFT.App/Views/TestSequenceWindow.xaml.cs | 561 | TestSequenceWindow |
 | OcsFFT.App/Views/WelchPsdWindow.xaml.cs | 272 | WelchPsdWindow |
 
-### OcsFFT.App.Planar.Tests (2 files, 2,873 lines)
+### OcsFFT.App.Planar.Tests (2 files, 2,948 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
 | OcsFFT.App.Planar.Tests/Program.cs | 64 | Program |
-| OcsFFT.App.Planar.Tests/ScopeRollingWindowIntegration.cs | 2,809 | ScopeRollingWindowIntegration |
+| OcsFFT.App.Planar.Tests/ScopeRollingWindowIntegration.cs | 2,884 | ScopeRollingWindowIntegration |
 
 ### OcsFFT.Charting (18 files, 6,316 lines)
 
@@ -216,7 +216,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (615 files, 275,228 lines)
+### OcsFFT.Core (615 files, 275,507 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -224,7 +224,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Acquisition/FastWindowMetrics.cs | 110 | FastWindowMetrics |
 | OcsFFT.Core/Acquisition/GapLedger.cs | 283 | GapInterval, GapLedger, GapLedgerSnapshot |
 | OcsFFT.Core/Acquisition/PlanarAcquisitionContracts.cs | 302 | ChannelLinearMap, IPlanarAcquisitionDevice, PlanarFrameEventArgs, PlanarFrameGroup, PlanarStoreSnapshot, SampleCodeFormat |
-| OcsFFT.Core/Acquisition/PlanarAcquisitionStore.cs | 2,823 | PlanarAcquisitionStore, PlanarCaptureWindowStatus, PyramidCompletenessReport, PyramidLevelHealth |
+| OcsFFT.Core/Acquisition/PlanarAcquisitionStore.cs | 2,856 | PlanarAcquisitionStore, PlanarCaptureWindowStatus, PyramidCompletenessReport, PyramidLevelHealth |
 | OcsFFT.Core/Acquisition/PlanarAdvancedTriggerRunner.cs | 122 | PlanarAdvancedTriggerRunner |
 | OcsFFT.Core/Acquisition/PlanarAdvancedTriggerScanner.cs | 210 | PlanarAdvancedTriggerCapture, PlanarAdvancedTriggerScanner, PlanarAdvancedTriggerStep |
 | OcsFFT.Core/Acquisition/PlanarChannelStreamSource.cs | 323 | PlanarChannelStreamSource |
@@ -235,7 +235,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Acquisition/PlanarRetentionPlanner.cs | 83 | PlanarRetentionPlan, PlanarRetentionPlanner |
 | OcsFFT.Core/Acquisition/PlanarRollingProcessor.cs | 225 | PlanarProcessedBlock, PlanarRollingProcessor |
 | OcsFFT.Core/Acquisition/PlanarStftTap.cs | 432 | PlanarStftHeadInfo, PlanarStftReadResult, PlanarStftTap |
-| OcsFFT.Core/Acquisition/PlanarSynchronizedReader.cs | 240 | PlanarSynchronizedBlock, PlanarSynchronizedReader |
+| OcsFFT.Core/Acquisition/PlanarSynchronizedReader.cs | 269 | PlanarSynchronizedBlock, PlanarSynchronizedReader |
 | OcsFFT.Core/Acquisition/PlanarWindowMeasurements.cs | 714 | PlanarMeasurementSnapshot, PlanarWindowMeasurements |
 | OcsFFT.Core/Acquisition/SimdEnvelopePyramid.cs | 968 | PyramidAggregate, SimdEnvelopePyramid |
 | OcsFFT.Core/Acquisition/SyntheticCounterDevice.cs | 659 | SyntheticCounterDevice, SyntheticWaveformKind |
@@ -540,7 +540,7 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/MsoSidebandIntegrityTests.cs | 69 | MsoSidebandIntegrityTests |
 | OcsFFT.Core/SelfTest/MsoTapIntegrityTests.cs | 95 | MsoTapIntegrityTests |
 | OcsFFT.Core/SelfTest/MsoTimebaseIntegrityTests.cs | 384 | MsoTimebaseIntegrityTests |
-| OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs | 4,696 | NextGenAnalogEngineTests |
+| OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs | 4,913 | NextGenAnalogEngineTests |
 | OcsFFT.Core/SelfTest/NoiseFilterBatteryTests.cs | 152 | NoiseFilterBatteryTests |
 | OcsFFT.Core/SelfTest/NumericGuardContractTests.cs | 83 | NumericGuardContractTests |
 | OcsFFT.Core/SelfTest/PartsVaultTests.cs | 125 | PartsVaultTests |

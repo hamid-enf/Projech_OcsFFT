@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 900,
       "text_files": 890,
-      "lines": 492244,
+      "lines": 492598,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -144,7 +144,7 @@
       "label": "Verification tooling (Python + probes)",
       "files": 1725,
       "text_files": 1724,
-      "lines": 353578,
+      "lines": 353635,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -196,7 +196,7 @@
       "label": "Engineering documentation",
       "files": 455,
       "text_files": 438,
-      "lines": 119372,
+      "lines": 119378,
       "lines_excluded_self": 10,
       "top_extensions": [
         {
@@ -2004,7 +2004,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 615,
-        "cs_lines": 275228,
+        "cs_lines": 275507,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -2086,7 +2086,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarAcquisitionStore.cs",
-            "lines": 2823,
+            "lines": 2856,
             "namespace": "Enf.OcsFFT.Core.Acquisition",
             "public_types": [
               "PlanarAcquisitionStore",
@@ -2185,7 +2185,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarSynchronizedReader.cs",
-            "lines": 240,
+            "lines": 269,
             "namespace": "Enf.OcsFFT.Core.Acquisition",
             "public_types": [
               "PlanarSynchronizedBlock",
@@ -5238,7 +5238,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs",
-            "lines": 4696,
+            "lines": 4913,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "NextGenAnalogEngineTests"
@@ -8670,7 +8670,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 2,
-        "cs_lines": 2873,
+        "cs_lines": 2948,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [],
@@ -8688,7 +8688,7 @@
           },
           {
             "path": "OcsFFT_Solution/tests/OcsFFT.App.Planar.Tests/ScopeRollingWindowIntegration.cs",
-            "lines": 2809,
+            "lines": 2884,
             "namespace": "",
             "public_types": [
               "ScopeRollingWindowIntegration"
@@ -12102,7 +12102,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 615,
-        "cs_lines": 275228,
+        "cs_lines": 275507,
         "lang_version": [
           "latest"
         ],
@@ -12147,7 +12147,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App.Planar.Tests",
         "cs_files": 2,
-        "cs_lines": 2873,
+        "cs_lines": 2948,
         "lang_version": [],
         "output_type": "Exe",
         "path": "OcsFFT_Solution/tests/OcsFFT.App.Planar.Tests/OcsFFT.App.Planar.Tests.csproj",
@@ -12183,7 +12183,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Acquisition",
         "files": 19,
-        "lines": 10446,
+        "lines": 10508,
         "public_types": 41
       },
       {
@@ -12335,7 +12335,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 102,
-        "lines": 75800,
+        "lines": 76017,
         "public_types": 276
       },
       {
@@ -13455,5 +13455,5 @@
     "nodes": 144,
     "edges": 158
   },
-  "content_hash": "00d43d21d28b8e0664513a242fac6c32de127d511ea28c72ecca123c15ceff6e"
+  "content_hash": "a7d5697ed5de5933579ddca05474195335e257ba5073738b2ec53d93c777946a"
 }

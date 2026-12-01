@@ -2318,6 +2318,37 @@ namespace Enf.OcsFFT.Core.Acquisition
             out bool estimated,
             out long publishedGOut)
         {
+            return CopySynchronizedContiguousSegment(ref cursorG, ref dstByPlane, maxCount, false,
+                out wireStart, out gapSamplesSkipped, out gapEventsSkipped, out overflowed,
+                out holeCapped, out sampleRateHz, out estimated, out publishedGOut);
+        }
+
+        // Reader-owned output is allocated only after the actual contiguous
+        // length is known. Allocation and the bounded copy happen under the
+        // same lock, so the length, rate epoch and samples cannot diverge.
+        // The reader bounds maxCount to MaxSynchronizedDisplayPoints; this
+        // does not pin pages or make later source cursor updates atomic.
+        internal int CopySynchronizedContiguousSegmentOwned(
+            ref long cursorG, int maxCount, out double[][] dstByPlane,
+            out long wireStart, out long gapSamplesSkipped, out int gapEventsSkipped,
+            out bool overflowed, out bool holeCapped, out double sampleRateHz,
+            out bool estimated, out long publishedGOut)
+        {
+            if (maxCount < 1 || maxCount > MaxSynchronizedDisplayPoints)
+                throw new ArgumentOutOfRangeException("maxCount");
+            dstByPlane = new double[_channelCount][];
+            for (int ch = 0; ch < _channelCount; ch++) dstByPlane[ch] = Array.Empty<double>();
+            return CopySynchronizedContiguousSegment(ref cursorG, ref dstByPlane, maxCount, true,
+                out wireStart, out gapSamplesSkipped, out gapEventsSkipped, out overflowed,
+                out holeCapped, out sampleRateHz, out estimated, out publishedGOut);
+        }
+
+        private int CopySynchronizedContiguousSegment(
+            ref long cursorG, ref double[][] dstByPlane, int maxCount, bool allocateExact,
+            out long wireStart, out long gapSamplesSkipped, out int gapEventsSkipped,
+            out bool overflowed, out bool holeCapped, out double sampleRateHz,
+            out bool estimated, out long publishedGOut)
+        {
             wireStart = 0L;
             gapSamplesSkipped = 0L;
             gapEventsSkipped = 0;
@@ -2327,12 +2358,13 @@ namespace Enf.OcsFFT.Core.Acquisition
             estimated = false;
             publishedGOut = 0L;
             if (dstByPlane == null || dstByPlane.Length < _channelCount || maxCount <= 0) return 0;
-            for (int ch = 0; ch < _channelCount; ch++)
-            {
-                if (dstByPlane[ch] == null || dstByPlane[ch].Length < maxCount) return 0;
-                for (int prev = 0; prev < ch; prev++)
-                    if (object.ReferenceEquals(dstByPlane[ch], dstByPlane[prev])) return 0;
-            }
+            if (!allocateExact)
+                for (int ch = 0; ch < _channelCount; ch++)
+                {
+                    if (dstByPlane[ch] == null || dstByPlane[ch].Length < maxCount) return 0;
+                    for (int prev = 0; prev < ch; prev++)
+                        if (object.ReferenceEquals(dstByPlane[ch], dstByPlane[prev])) return 0;
+                }
 
             lock (_writeGate)
             {
@@ -2394,6 +2426,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                 wireStart = cursorG;
                 for (int ch = 0; ch < _channelCount; ch++)
                 {
+                    if (allocateExact) dstByPlane[ch] = new double[take];
                     CopyCalibratedWindowLocked(ch, cursorG, take, _hardwareMaps[ch], dstByPlane[ch], 0);
                 }
                 cursorG += take;

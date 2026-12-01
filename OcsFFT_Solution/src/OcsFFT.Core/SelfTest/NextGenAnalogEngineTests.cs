@@ -55,7 +55,10 @@ namespace Enf.OcsFFT.Core
             CheckDirectPlanarEdgeHighIndex();
             CheckSynchronizedTriggerReadEpochs();
             CheckPlanarSynchronizedReader();
+            CheckPlanarOwnedExactShortReads();
+            CheckOwnedStoreFormats();
             CheckPlanarBorrowedReader();
+            CheckPlanarBorrowedShortReads();
             CheckPlanarRollingProcessor();
             CheckPlanarRollingDecimatorScratch();
             CheckPlanarRollingReadParity();
@@ -2294,8 +2297,9 @@ namespace Enf.OcsFFT.Core
                     && !otherBefore.HasSameStoreGeneration(otherStore.CaptureSnapshot())
                     && !default(PlanarStoreSnapshot).HasSameStoreGeneration(default(PlanarStoreSnapshot));
                 SelfTestHost.Check(generationComparison, "planar snapshot generation comparison rejects resets, different stores and default values");
+                bool emptyParity = CompareOwnedSynchronizedCopies(session.Store, -1, new[] { 8 });
                 var empty = reader.Read(8);
-                bool ok = empty.Count == 0 && empty.StartG == -1 && a.CursorGOrUninitialized == -1;
+                bool ok = emptyParity && empty.Count == 0 && empty.StartG == -1 && a.CursorGOrUninitialized == -1;
                 var frame = new PlanarFrameGroup
                 {
                     FirstSampleIndex = 0, SampleCount = 4, SampleRateHz = 1000,
@@ -2367,8 +2371,10 @@ namespace Enf.OcsFFT.Core
                 frame.SampleCount = checked((int)overrunSession.Store.RetentionCapacitySamples);
                 frame.Int16Planes = new[] { new short[frame.SampleCount] };
                 overrunDevice.Emit(frame);
+                bool exactParity = CompareOwnedSynchronizedCopies(overrunSession.Store, -1, new[] { 8, 8 })
+                    && CompareOwnedSynchronizedCopies(overrunSession.Store, 0, new[] { 8 });
                 var block = reader.Read(8);
-                bool ok = block.Overflowed && block.StartG == overrunSession.Store.FirstValidG
+                bool ok = exactParity && block.Overflowed && block.StartG == overrunSession.Store.FirstValidG
                     && block.SkippedSamples == block.StartG && block.SkippedSamples > 0
                     && block.Count == 8 && source.EmitWireIndex == block.StartG + 8
                     && source.SamplesEmitted == 8 && source.GapSamples == block.SkippedSamples
@@ -2376,6 +2382,103 @@ namespace Enf.OcsFFT.Core
                 SelfTestHost.Check(ok, "synchronized planar reader reports and accounts for pre-read retention overrun");
             }
             finally { overrunSession.Dispose(); overrunDevice.Dispose(); }
+        }
+
+        private static void CheckPlanarOwnedExactShortReads()
+        {
+            const int max = PlanarAcquisitionStore.MaxSynchronizedDisplayPoints, iterations = 20;
+            var device = new FrameTestDevice();
+            var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0, 1 }, 65536, null,
+                new[] { "CH1", "CH2" });
+            try
+            {
+                var a = new PlanarChannelStreamSource(session, device, 0, "CH1", 1000);
+                var b = new PlanarChannelStreamSource(session, device, 1, "CH2", 1000);
+                var reader = new PlanarSynchronizedReader(session, new[] { a, b }, 1000);
+                var warm = reader.Read(max);
+                bool ok = warm.Count == 0 && warm.StartG == -1 && a.CursorGOrUninitialized == -1;
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                for (int k = 0; k < iterations; k++)
+                {
+                    var dry = reader.Read(max);
+                    ok &= dry.Count == 0 && dry.Planes[0].Length == 0 && dry.Planes[1].Length == 0
+                        && dry.StartG == -1 && dry.SampleRateHz == 0 && !dry.Overflowed;
+                }
+                long dryBytes = GC.GetAllocatedBytesForCurrentThread() - before;
+                PlanarSynchronizedBlock retained = null;
+                long shortBytes = 0;
+                for (int k = 0; k < iterations; k++)
+                {
+                    device.Emit(new PlanarFrameGroup
+                    {
+                        FirstSampleIndex = 3L * k, SampleCount = 3, SampleRateHz = 1000,
+                        Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2" },
+                        LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                        Int16Planes = new[] { new short[] { (short)k, (short)(k + 1), (short)(k + 2) },
+                            new short[] { (short)(100 + k), (short)(101 + k), (short)(102 + k) } }
+                    });
+                    before = GC.GetAllocatedBytesForCurrentThread();
+                    var block = reader.Read(max);
+                    shortBytes += GC.GetAllocatedBytesForCurrentThread() - before;
+                    ok &= block.Count == 3 && block.StartG == 3L * k && block.SampleRateHz == 1000
+                        && !block.Overflowed && !block.GapAfter && block.SkippedSamples == 0
+                        && block.Planes[0].Length == 3 && block.Planes[1].Length == 3
+                        && block.Planes[0][0] == k && block.Planes[1][2] == 102 + k
+                        && !object.ReferenceEquals(block.Planes[0], block.Planes[1]);
+                    if (k == 0) retained = block;
+                }
+                ok &= retained != null && retained.Planes[0][0] == 0 && retained.Planes[1][2] == 102
+                    && a.EmitWireIndex == 3L * iterations && b.EmitWireIndex == 3L * iterations
+                    && a.SamplesEmitted == 3L * iterations && b.SamplesEmitted == 3L * iterations;
+                // The large aggregate takes a bounded first copy; a short
+                // post-gap result must preserve exactly the same metadata.
+                device.Emit(new PlanarFrameGroup
+                {
+                    FirstSampleIndex = 3L * iterations + 4, SampleCount = 3, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { new short[] { 30, 31, 32 }, new short[] { 130, 131, 132 } }
+                });
+                var aggregate = reader.ReadContiguous(max + 8192);
+                ok &= aggregate.Count == 3 && aggregate.StartG == 3L * iterations + 4
+                    && aggregate.SkippedSamples == 4 && aggregate.SkippedGapEvents == 1 && !aggregate.Overflowed
+                    && aggregate.Planes[0][0] == 30 && aggregate.Planes[1][2] == 132
+                    && a.EmitWireIndex == 3L * iterations + 7 && b.EmitWireIndex == 3L * iterations + 7;
+                before = GC.GetAllocatedBytesForCurrentThread();
+                for (int k = 0; k < iterations; k++) ok &= reader.ReadContiguous(max + 8192).Count == 0;
+                long aggregateDryBytes = GC.GetAllocatedBytesForCurrentThread() - before;
+                // Payload the former eager full-size planes necessarily
+                // allocated, not an end-to-end throughput measurement.
+                long eagerPayload = (long)iterations * 2 * max * sizeof(double);
+                ok &= dryBytes < eagerPayload / 10 && shortBytes < eagerPayload / 10 && aggregateDryBytes < eagerPayload / 10;
+                Console.WriteLine("  exact owned short-read allocation (current thread): dry=" + dryBytes
+                    + " short=" + shortBytes + " aggregate-dry=" + aggregateDryBytes + " former-eager-payload=" + eagerPayload);
+                SelfTestHost.Check(ok, "owned planar reader allocates for actual short/dry data and preserves retained blocks");
+            }
+            finally { session.Dispose(); device.Dispose(); }
+        }
+
+        private static void CheckOwnedStoreFormats()
+        {
+            foreach (SampleCodeFormat format in new[] { SampleCodeFormat.Int8, SampleCodeFormat.Int16, SampleCodeFormat.Float64 })
+            {
+                var store = new PlanarAcquisitionStore(2, format, 65536, null);
+                var mapA = ChannelLinearMap.Identity(16); var mapB = ChannelLinearMap.Identity(16);
+                mapA.Slope = 0.5; mapA.Intercept = -3; mapB.Slope = -2; mapB.Intercept = 7;
+                var frame = new PlanarFrameGroup
+                {
+                    FirstSampleIndex = 10, SampleCount = 4, SampleRateHz = 1000, Format = format,
+                    SampleIndexEstimated = true, LinearMaps = new[] { mapA, mapB },
+                    Int8Planes = new[] { new sbyte[] { -5, 0, 3, 8 }, new sbyte[] { 5, 1, -3, -8 } },
+                    Int16Planes = new[] { new short[] { -5, 0, 3, 8 }, new short[] { 5, 1, -3, -8 } },
+                    Float64Planes = new[] { new double[] { -5, 0, 3, 8 }, new double[] { 5, 1, -3, -8 } }
+                };
+                bool appended = store.AppendFrameGroup(frame);
+                bool ok = appended && CompareOwnedSynchronizedCopies(store, -1, new[] { 1, 2, 8, 8 })
+                    && CompareOwnedSynchronizedCopies(store, 0, new[] { 8 })
+                    && CompareOwnedSynchronizedCopies(store, 14, new[] { 8 });
+                SelfTestHost.Check(ok, "exact owned store copy matches calibrated " + format + " supplied-buffer output");
+            }
         }
 
         private static void CheckPlanarBorrowedReader()
@@ -2455,6 +2558,85 @@ namespace Enf.OcsFFT.Core
                     "borrowed planar consumer failure retires reader after cursor advance");
             }
             finally { session.Dispose(); device.Dispose(); }
+        }
+
+        private static void CheckPlanarBorrowedShortReads()
+        {
+            const int max = 4096, iterations = 20;
+            var device = new FrameTestDevice();
+            var ownedSession = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0, 1 }, 65536, null,
+                new[] { "CH1", "CH2" });
+            var borrowedSession = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0, 1 }, 65536, null,
+                new[] { "CH1", "CH2" });
+            try
+            {
+                var oa = new PlanarChannelStreamSource(ownedSession, device, 0, "CH1", 1000);
+                var ob = new PlanarChannelStreamSource(ownedSession, device, 1, "CH2", 1000);
+                var ba = new PlanarChannelStreamSource(borrowedSession, device, 0, "CH1", 1000);
+                var bb = new PlanarChannelStreamSource(borrowedSession, device, 1, "CH2", 1000);
+                var owned = new PlanarSynchronizedReader(ownedSession, new[] { oa, ob }, 1000);
+                var borrowed = new PlanarSynchronizedReader(borrowedSession, new[] { ba, bb }, 1000);
+                int index = 0; bool values = true; PlanarSynchronizedBlock snapshot = null;
+                Action<PlanarSynchronizedBlock> consume = delegate(PlanarSynchronizedBlock block)
+                {
+                    values &= block.StartG == 3L * index && block.Count == 3 && !block.GapAfter
+                        && block.Planes[0].Length == 3 && block.Planes[1].Length == 3
+                        && block.Planes[0][0] == index && block.Planes[1][2] == 102 + index;
+                    if (index == 0) snapshot = block.CopyOwned();
+                    index++;
+                };
+                long ownedBytes = 0, borrowedBytes = 0;
+                for (int k = 0; k <= iterations; k++)
+                {
+                    device.Emit(new PlanarFrameGroup { FirstSampleIndex = 3L * k, SampleCount = 3, SampleRateHz = 1000,
+                        Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2" },
+                        LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                        Int16Planes = new[] { new short[] { (short)k, (short)(k + 1), (short)(k + 2) },
+                            new short[] { (short)(100 + k), (short)(101 + k), (short)(102 + k) } } });
+                    long before = GC.GetAllocatedBytesForCurrentThread();
+                    var block = owned.Read(max);
+                    long ownedDelta = GC.GetAllocatedBytesForCurrentThread() - before;
+                    values &= block.Count == 3 && block.StartG == 3L * k && block.Planes[1][2] == 102 + k;
+                    before = GC.GetAllocatedBytesForCurrentThread();
+                    borrowed.ConsumeNext(max, consume);
+                    long borrowedDelta = GC.GetAllocatedBytesForCurrentThread() - before;
+                    if (k > 0) { ownedBytes += ownedDelta; borrowedBytes += borrowedDelta; }
+                }
+                long end = 3L * (iterations + 1);
+                bool retained = snapshot != null && snapshot.Planes[0][0] == 0 && snapshot.Planes[1][2] == 102;
+                bool aligned = oa.EmitWireIndex == end && ob.EmitWireIndex == end
+                    && ba.EmitWireIndex == end && bb.EmitWireIndex == end;
+                long payload = (long)iterations * 2 * 3 * sizeof(double);
+                Console.WriteLine("  borrowed short-read allocation (current thread): owned=" + ownedBytes
+                    + " borrowed=" + borrowedBytes + " output-payload=" + payload);
+                SelfTestHost.Check(values && retained && aligned && index == iterations + 1
+                    && ownedBytes - borrowedBytes >= payload / 2,
+                    "borrowed reader reuses one exact short size without mutating owned snapshots");
+
+                // A different length replaces the short cache; a gap and
+                // then a full block must still preserve metadata and data.
+                device.Emit(new PlanarFrameGroup { FirstSampleIndex = end + 2, SampleCount = 5, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { new short[] { 5, 6, 7, 8, 9 }, new short[] { 15, 16, 17, 18, 19 } } });
+                bool gap = false;
+                borrowed.ConsumeNext(max, delegate(PlanarSynchronizedBlock block)
+                {
+                    gap = block.StartG == end + 2 && block.Count == 5 && block.SkippedSamples == 2
+                        && block.SkippedGapEvents == 1 && block.Planes[0][0] == 5 && block.Planes[1][4] == 19;
+                });
+                device.Emit(new PlanarFrameGroup { FirstSampleIndex = end + 7, SampleCount = max, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { new short[max], new short[max] } });
+                bool full = false;
+                borrowed.ConsumeNext(max, delegate(PlanarSynchronizedBlock block)
+                { full = block.Count == max && block.StartG == end + 7 && block.Planes[0][0] == 0; });
+                SelfTestHost.Check(gap && full && retained && ba.EmitWireIndex == end + 7 + max
+                    && bb.EmitWireIndex == end + 7 + max,
+                    "borrowed short-size replacement keeps gap metadata and full-size scratch");
+            }
+            finally { ownedSession.Dispose(); borrowedSession.Dispose(); device.Dispose(); }
         }
 
         private static void CheckPlanarRollingReadParity()
@@ -2613,9 +2795,14 @@ namespace Enf.OcsFFT.Core
                 frame.FirstSampleIndex = 4; frame.SampleRateHz = 2000;
                 frame.Int16Planes = new[] { new short[] { 4, 5, 6, 7 }, new short[] { 14, 15, 16, 17 } };
                 device.Emit(frame);
-                frame.FirstSampleIndex = 12;
+                frame.FirstSampleIndex = 12; frame.SampleIndexEstimated = true;
                 frame.Int16Planes = new[] { new short[] { 12, 13, 14, 15 }, new short[] { 22, 23, 24, 25 } };
                 device.Emit(frame);
+                bool exactParity = CompareOwnedSynchronizedCopies(session.Store, -1, new[] { 8, 8, 8, 8 })
+                    && CompareOwnedSynchronizedCopies(session.Store, 6, new[] { 1, 8, 8 })
+                    && CompareOwnedSynchronizedCopies(session.Store, 9, new[] { 8, 8 })
+                    && CompareOwnedSynchronizedCopies(session.Store, 16, new[] { 8 });
+                SelfTestHost.Check(exactParity, "exact owned store copies match supplied-buffer metadata across rate boundaries, gaps and empty tails");
                 var values = new[] { new double[8], new double[8] };
                 long cursor = 0, start, missing, published; int gaps; bool overflow, hole, estimated; double rate;
                 int first = session.Store.TryCopySynchronizedContiguousSegment(ref cursor, values, 8,
@@ -2638,6 +2825,36 @@ namespace Enf.OcsFFT.Core
                 SelfTestHost.Check(ok, "synchronized planar segments preserve rate epochs, gaps and distinct plane buffers");
             }
             finally { session.Dispose(); device.Dispose(); }
+        }
+
+        // Compare the new exact-owned path with the pre-existing public
+        // destination-buffer primitive using independent logical cursors.
+        private static bool CompareOwnedSynchronizedCopies(PlanarAcquisitionStore store, long initial, int[] requests)
+        {
+            long a = initial, b = initial;
+            foreach (int size in requests)
+            {
+                var reference = new double[store.ChannelCount][];
+                for (int p = 0; p < reference.Length; p++) reference[p] = new double[size];
+                long startA, startB, skipA, skipB, pubA, pubB;
+                int gapsA, gapsB; bool overflowA, overflowB, holeA, holeB, estimateA, estimateB;
+                double rateA, rateB; double[][] exact;
+                int countA = store.TryCopySynchronizedContiguousSegment(ref a, reference, size,
+                    out startA, out skipA, out gapsA, out overflowA, out holeA, out rateA, out estimateA, out pubA);
+                int countB = store.CopySynchronizedContiguousSegmentOwned(ref b, size, out exact,
+                    out startB, out skipB, out gapsB, out overflowB, out holeB, out rateB, out estimateB, out pubB);
+                if (countA != countB || a != b || startA != startB || skipA != skipB || gapsA != gapsB
+                    || overflowA != overflowB || holeA != holeB || rateA != rateB || estimateA != estimateB
+                    || pubA != pubB || exact.Length != reference.Length) return false;
+                for (int p = 0; p < exact.Length; p++)
+                {
+                    if (exact[p].Length != countA) return false;
+                    if (countA > 0 && p > 0 && object.ReferenceEquals(exact[p], exact[p - 1])) return false;
+                    for (int i = 0; i < countA; i++)
+                        if (exact[p][i] != reference[p][i]) return false;
+                }
+            }
+            return true;
         }
 
         private static void CheckDirectPlanarEdgeHighIndex()

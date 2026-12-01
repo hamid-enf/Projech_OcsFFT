@@ -59,3 +59,58 @@ for old, new in [
     assert old in source
     assert rolling_with(lambda s, old=old, new=new: s.replace(old, new, 1)), old
 print('PASS finite-law and rolling-gap guards catch mutations; checkout verifier checks current/stale controls')
+
+# Structural regression control only: runtime parity and fault tests remain
+# the oracle. The owned allocation must follow the one-lock segment decision.
+store_path = root / 'OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarAcquisitionStore.cs'
+reader_path = root / 'OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarSynchronizedReader.cs'
+store_text = store_path.read_text(encoding='utf-8-sig')
+reader_text = reader_path.read_text(encoding='utf-8-sig')
+
+def exact_owned_wiring(store, reader):
+    try:
+        owned = store.split('internal int CopySynchronizedContiguousSegmentOwned(', 1)[1].split(
+            'private int CopySynchronizedContiguousSegment(', 1)[0]
+        core = store.split('private int CopySynchronizedContiguousSegment(', 1)[1].split(
+            'public int TryScanEdgeTriggerWindow(', 1)[0]
+        read = reader.split('private PlanarSynchronizedBlock ReadCore(', 1)[1]
+        return (('maxCount > MaxSynchronizedDisplayPoints' in owned)
+            and 'Array.Empty<double>()' in owned
+            and core.index('lock (_writeGate)') < core.index('int take = avail > maxCount')
+                < core.index('if (allocateExact) dstByPlane[ch] = new double[take];')
+                < core.index('CopyCalibratedWindowLocked(ch, cursorG, take')
+            and 'CopySynchronizedContiguousSegmentOwned(ref next, maxCount, out planes,' in read
+            and 'else for (int p = 0; p < planes.Length; p++) planes[p] = new double[maxCount];' not in read)
+    except (IndexError, ValueError):
+        return False
+
+assert exact_owned_wiring(store_text, reader_text)
+for old, new in [
+    ('if (allocateExact) dstByPlane[ch] = new double[take];',
+     'if (allocateExact) dstByPlane[ch] = new double[maxCount];'),
+    ('maxCount > MaxSynchronizedDisplayPoints', 'maxCount > int.MaxValue'),
+]:
+    assert old in store_text and not exact_owned_wiring(store_text.replace(old, new, 1), reader_text)
+old = 'CopySynchronizedContiguousSegmentOwned(ref next, maxCount, out planes,'
+assert old in reader_text and not exact_owned_wiring(store_text, reader_text.replace(old, 'CopyWrong(ref next, maxCount, out planes,', 1))
+print('PASS exact-owned allocation wiring catches eager allocation, missing bound and bypass mutations')
+
+def short_borrowed_wiring(reader):
+    try:
+        core = reader.split('private PlanarSynchronizedBlock ReadCore(', 1)[1]
+        return ('_borrowedShortBuffers[0].Length != count' in core
+            and '_borrowedShortBuffers[p] = new double[count];' in core
+            and 'Array.Copy(planes[p], _borrowedShortBuffers[p], count);' in core
+            and 'planes[p] = _borrowedShortBuffers[p];' in core
+            and 'if (count == 0) planes[p] = Array.Empty<double>();' in core)
+    except IndexError:
+        return False
+
+assert short_borrowed_wiring(reader_text)
+for old, new in [
+    ('_borrowedShortBuffers[0].Length != count', '_borrowedShortBuffers[0].Length == count'),
+    ('Array.Copy(planes[p], _borrowedShortBuffers[p], count);', '// skipped copy'),
+    ('planes[p] = _borrowedShortBuffers[p];', 'planes[p] = new double[count];'),
+]:
+    assert old in reader_text and not short_borrowed_wiring(reader_text.replace(old, new, 1))
+print('PASS borrowed short-buffer wiring detects cache and copy mutations')

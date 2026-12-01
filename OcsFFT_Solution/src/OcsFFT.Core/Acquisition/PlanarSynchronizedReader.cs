@@ -52,6 +52,9 @@ namespace Enf.OcsFFT.Core.Acquisition
         // Single-owner scratch. Only the callback API exposes its contents,
         // and only until that callback returns. Ordinary Read remains owned.
         private double[][] _borrowedBuffers;
+        // One additional exact short size, reused only inside callbacks. A
+        // different short length replaces it; the largest scratch survives.
+        private double[][] _borrowedShortBuffers;
 
         public PlanarSynchronizedReader(PlanarLiveSession session, PlanarChannelStreamSource[] sourcesByPlane,
             double expectedRate)
@@ -171,9 +174,12 @@ namespace Enf.OcsFFT.Core.Acquisition
         /// are borrowed and writable only until the callback returns. Copy
         /// any samples that must be retained; neither the block nor its
         /// planes may be used afterwards. A short block is exact-length, not
-        /// padded. A callback exception retires the reader because the cursor
-        /// was already advanced and consumption may have been partial.
-        /// Reentrant reads and concurrent ownership are not supported.</summary>
+        /// padded. The reader retains its largest input scratch and one
+        /// additional exact short-size cache per plane until it is released;
+        /// changing short lengths can still allocate. A callback exception
+        /// retires the reader because the cursor was already advanced and
+        /// consumption may have been partial. Reentrant reads and concurrent
+        /// ownership are not supported.</summary>
         public void ConsumeNext(int maxCount, Action<PlanarSynchronizedBlock> consume)
         {
             if (consume == null) throw new ArgumentNullException("consume");
@@ -193,9 +199,12 @@ namespace Enf.OcsFFT.Core.Acquisition
             try
             {
                 RequireHealthy();
-                var planes = new double[_sources.Length][];
+                double[][] planes;
+                long next = _cursor, start, skipped, published;
+                int gaps, count; bool overflowed, gapAfter, estimated; double rate;
                 if (borrowed)
                 {
+                    planes = new double[_sources.Length][];
                     // Preserve the largest scratch across occasional short
                     // tails; otherwise each short request would evict the
                     // full-slice arrays and recreate them on the next tick.
@@ -205,25 +214,45 @@ namespace Enf.OcsFFT.Core.Acquisition
                         for (int p = 0; p < planes.Length; p++) _borrowedBuffers[p] = new double[maxCount];
                     }
                     for (int p = 0; p < planes.Length; p++) planes[p] = _borrowedBuffers[p];
+                    count = _session.Store.TryCopySynchronizedContiguousSegment(ref next, planes, maxCount,
+                        out start, out skipped, out gaps, out overflowed, out gapAfter, out rate, out estimated, out published);
                 }
-                else for (int p = 0; p < planes.Length; p++) planes[p] = new double[maxCount];
-                long next = _cursor, start, skipped, published;
-                int gaps; bool overflowed, gapAfter, estimated; double rate;
-                int count = _session.Store.TryCopySynchronizedContiguousSegment(ref next, planes, maxCount,
-                    out start, out skipped, out gaps, out overflowed, out gapAfter, out rate, out estimated, out published);
+                else
+                {
+                    // The store determines the real count under its gate,
+                    // allocating exact owned planes instead of maxCount and
+                    // a second set of short arrays (including dry polls).
+                    count = _session.Store.CopySynchronizedContiguousSegmentOwned(ref next, maxCount, out planes,
+                        out start, out skipped, out gaps, out overflowed, out gapAfter, out rate, out estimated, out published);
+                }
                 RequireHealthy();
                 if (count > 0 && (!(rate > 0) || double.IsInfinity(rate)
                     || Math.Abs(rate - _expectedRate) > _expectedRate * 1e-9))
                     throw new InvalidOperationException("Planar synchronized block rate does not match the active grid.");
+                if (borrowed && count > 0 && count != planes[0].Length
+                    && (_borrowedShortBuffers == null || _borrowedShortBuffers[0].Length != count))
+                {
+                    _borrowedShortBuffers = new double[_sources.Length][];
+                    for (int p = 0; p < _borrowedShortBuffers.Length; p++)
+                        _borrowedShortBuffers[p] = new double[count];
+                }
                 for (int p = 0; p < planes.Length; p++)
                 {
                     for (int i = 0; i < count; i++)
                         if (double.IsNaN(planes[p][i]) || double.IsInfinity(planes[p][i]))
                             throw new InvalidOperationException("Planar synchronized block has invalid samples or calibration.");
-                    // The block contract requires exact-length planes even
-                    // when the cached buffer is larger or a gap truncates a
-                    // copy. Resize only the local wrapper, never the cache.
-                    if (count != planes[p].Length) Array.Resize(ref planes[p], count);
+                    // Keep the largest scratch while presenting exact-length
+                    // planes. The one short-size cache is also borrowed;
+                    // subsequent callbacks may overwrite it.
+                    if (borrowed && count != planes[p].Length)
+                    {
+                        if (count == 0) planes[p] = Array.Empty<double>();
+                        else
+                        {
+                            Array.Copy(planes[p], _borrowedShortBuffers[p], count);
+                            planes[p] = _borrowedShortBuffers[p];
+                        }
+                    }
                 }
                 if (next != _cursor)
                 {

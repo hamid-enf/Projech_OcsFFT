@@ -146,7 +146,9 @@ assert 'reader.ConsumeNext(request,' in pump and 'if (request < slice) break;' i
 reader = Path('OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarSynchronizedReader.cs').read_text(encoding='utf-8-sig')
 assert 'public PlanarSynchronizedBlock Read(int maxCount)' in reader and 'return ReadCore(maxCount, false);' in reader
 assert 'public void ConsumeNext(int maxCount' in reader and 'if (_inBorrowedCallback)' in reader
-assert 'if (count != planes[p].Length) Array.Resize(ref planes[p], count);' in reader
+assert 'CopySynchronizedContiguousSegmentOwned(ref next, maxCount, out planes,' in reader
+assert 'if (count == 0) planes[p] = Array.Empty<double>();' in reader
+assert 'Array.Copy(planes[p], _borrowedShortBuffers[p], count);' in reader
 assert 'planes[0].BufferedCount >= slice' not in pump
 focused_runner = Path('OcsFFT_Solution/tests/OcsFFT.App.Planar.Tests/Program.cs').read_text(encoding='utf-8-sig')
 assert '"PlanarRollingShortTail"' in focused_runner

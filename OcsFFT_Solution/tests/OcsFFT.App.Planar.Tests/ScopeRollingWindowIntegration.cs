@@ -142,6 +142,7 @@ internal static class ScopeRollingWindowIntegration
             RunAutoOddPairs(mode, true);
         }
         RunAutoNonPlanarFallback();
+        RunAutoShortReadAllocation();
         foreach (AcquireMode mode in new[] { AcquireMode.Sample, AcquireMode.PeakDetect,
             AcquireMode.HighRes, AcquireMode.Average, AcquireMode.Envelope })
             RunAutoRunReset(mode);
@@ -1965,6 +1966,80 @@ internal static class ScopeRollingWindowIntegration
             }
         }
         SelfTestHost.Check(ok, "AUTO nonplanar fallback retains decimator carry and owned sweep windows", detail);
+    }
+
+    // AUTO creates a fresh owned reader per handoff. Short/dry sweeps must
+    // not allocate full 65536-sample planes for a three-sample live tail.
+    private static void RunAutoShortReadAllocation()
+    {
+        const int sweeps = 20, request = 65536;
+        OscilloscopeWindow window = null; PlanarLiveSession session = null;
+        var device = new Device(); bool ok = false; string detail = "";
+        try
+        {
+            window = new OscilloscopeWindow(null); PrepareParityWindow(window, AcquireMode.Sample);
+            Set(window, "_triggerMode", true); Set(window, "_autoMode", true);
+            Set(window, "_activeSampleRate", 1000.0); Set(window, "_decimFactor", 1);
+            Set(window, "_preSamples", request / 2); Set(window, "_postSamples", request / 2);
+            var ends = Get<long[]>(window, "_autoWireEnd");
+            for (int i = 0; i < ends.Length; i++) ends[i] = -1;
+            var configs = Get<ScopeChannel[]>(window, "_chanCfg");
+            foreach (int ch in new[] { 0, 2 }) configs[ch].Configure(1, ChannelCoupling.DC, false, false, 1, 0);
+            session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0, 2 }, 65536, null,
+                new[] { "CH1", "CH3" });
+            var a = new PlanarChannelStreamSource(session, device, 0, "CH1", 1000);
+            var b = new PlanarChannelStreamSource(session, device, 1, "CH3", 1000);
+            var sources = Get<ISampleSource[]>(window, "_sources"); sources[0] = a; sources[2] = b;
+            Set(window, "_runDevice", device); Set(window, "_runPlanarShadow", session);
+            Set(window, "_runPlanarLive", true); Set(window, "_runPlanarSourcesFrozen", new[] { a, b });
+            var sweep = typeof(OscilloscopeWindow).GetMethod("AutoSweep", PrivateInstance);
+            sweep.Invoke(window, null); // warm the dry path
+            long dryStart = GC.GetAllocatedBytesForCurrentThread();
+            for (int k = 0; k < sweeps; k++) sweep.Invoke(window, null);
+            long dryBytes = GC.GetAllocatedBytesForCurrentThread() - dryStart;
+            long shortBytes = 0; bool values = true; double[] first = null;
+            for (int k = 0; k < sweeps; k++)
+            {
+                device.Emit(new PlanarFrameGroup { FirstSampleIndex = 3L * k, SampleCount = 3, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH3" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { new short[] { (short)k, (short)(k + 1), (short)(k + 2) },
+                        new short[] { (short)(100 + k), (short)(101 + k), (short)(102 + k) } } });
+                long begin = GC.GetAllocatedBytesForCurrentThread();
+                sweep.Invoke(window, null);
+                shortBytes += GC.GetAllocatedBytesForCurrentThread() - begin;
+                var windows = Get<double[][]>(window, "_deepWindow");
+                values &= windows[0] != null && windows[0].Length == 3 && windows[0][0] == k
+                    && windows[2] != null && windows[2].Length == 3 && windows[2][2] == 102 + k;
+                if (k == 0) first = windows[0];
+            }
+            var deep = Get<ScopeAcquisition.DeepRing[]>(window, "_deepBuffer");
+            long eagerPayload = (long)sweeps * 2 * request * sizeof(double);
+            ok = values && first != null && first[0] == 0 && first[2] == 2
+                && deep[0].Count == 3 * sweeps && deep[2].Count == 3 * sweeps
+                && a.EmitWireIndex == 3L * sweeps && b.EmitWireIndex == 3L * sweeps
+                && Get<long>(window, "_pathAutoPlanar") == 2 * sweeps + 1
+                && Get<long>(window, "_pathAutoFallback") == 0
+                && dryBytes < eagerPayload / 10 && shortBytes < eagerPayload / 10;
+            detail = "dry=" + dryBytes + " short=" + shortBytes + " former-eager-payload=" + eagerPayload
+                + " values=" + values + " cursor=" + a.EmitWireIndex + "/" + b.EmitWireIndex;
+        }
+        catch (Exception ex) { detail = ex.ToString(); }
+        finally
+        {
+            if (window != null)
+            {
+                Set(window, "_running", false); Set(window, "_runPlanarLive", false);
+                Set(window, "_runDevice", null); Set(window, "_runPlanarShadow", null);
+                Set(window, "_runPlanarSourcesFrozen", null);
+                var attached = Get<ISampleSource[]>(window, "_sources"); Array.Clear(attached, 0, attached.Length);
+                window.Close();
+            }
+            if (session != null) session.Dispose();
+            device.Dispose();
+        }
+        Console.WriteLine("  AUTO short-read allocation (current thread): " + detail);
+        SelfTestHost.Check(ok, "real AUTO dry/short sweeps avoid eager full-plane arrays and retain prior windows", detail);
     }
 
     // Exercise the reset actually called by StartTriggered. One reused
