@@ -51,6 +51,7 @@ namespace Enf.OcsFFT.Core
             CheckDirectPlanarTriggerCurrentMap();
             CheckDirectPlanarEdgeParity();
             CheckDirectPlanarEdgeRateBoundary();
+            CheckSynchronizedTriggerReadEpochs();
             CheckMixedWidthPlanar();
             CheckNormalizedByteRecording();
             CheckPlanarConditioning();
@@ -1354,6 +1355,51 @@ namespace Enf.OcsFFT.Core
                 && startA == 0 && all.Length == largeCount + 4 && tap.GapCount == 0;
             session.Dispose();
             SelfTestHost.Check(ok, "oversized planar frames are stored cleanly without artificial copy limits while planar stream stays intact");
+        }
+
+        private static void CheckSynchronizedTriggerReadEpochs()
+        {
+            var device = new FrameTestDevice();
+            var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0, 1 }, 65536, null,
+                new[] { "CH1", "CH2" });
+            try
+            {
+                var frame = new PlanarFrameGroup
+                {
+                    FirstSampleIndex = 0, SampleCount = 4, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { new short[] { 0, 1, 2, 3 }, new short[] { 10, 11, 12, 13 } }
+                };
+                device.Emit(frame);
+                frame.FirstSampleIndex = 4; frame.SampleRateHz = 2000;
+                frame.Int16Planes = new[] { new short[] { 4, 5, 6, 7 }, new short[] { 14, 15, 16, 17 } };
+                device.Emit(frame);
+                frame.FirstSampleIndex = 12;
+                frame.Int16Planes = new[] { new short[] { 12, 13, 14, 15 }, new short[] { 22, 23, 24, 25 } };
+                device.Emit(frame);
+                var values = new[] { new double[8], new double[8] };
+                long cursor = 0, start, missing, published; int gaps; bool overflow, hole, estimated; double rate;
+                int first = session.Store.TryCopySynchronizedContiguousSegment(ref cursor, values, 8,
+                    out start, out missing, out gaps, out overflow, out hole, out rate, out estimated, out published);
+                bool ok = first == 4 && start == 0 && cursor == 4 && rate == 1000 && !hole && !overflow
+                    && values[0][3] == 3 && values[1][3] == 13;
+                int second = session.Store.TryCopySynchronizedContiguousSegment(ref cursor, values, 8,
+                    out start, out missing, out gaps, out overflow, out hole, out rate, out estimated, out published);
+                ok &= second == 4 && start == 4 && cursor == 8 && rate == 2000 && hole && !overflow
+                    && values[0][3] == 7 && values[1][3] == 17;
+                int third = session.Store.TryCopySynchronizedContiguousSegment(ref cursor, values, 8,
+                    out start, out missing, out gaps, out overflow, out hole, out rate, out estimated, out published);
+                ok &= third == 4 && start == 12 && cursor == 16 && rate == 2000 && !hole && !overflow
+                    && missing == 4 && gaps == 1 && values[0][0] == 12 && values[1][0] == 22;
+                long aliasCursor = 0;
+                int aliased = session.Store.TryCopySynchronizedContiguousSegment(ref aliasCursor,
+                    new[] { values[0], values[0] }, 8, out start, out missing, out gaps, out overflow,
+                    out hole, out rate, out estimated, out published);
+                ok &= aliased == 0 && aliasCursor == 0;
+                SelfTestHost.Check(ok, "synchronized planar segments preserve rate epochs, gaps and distinct plane buffers");
+            }
+            finally { session.Dispose(); device.Dispose(); }
         }
 
         private static void CheckDirectPlanarEdgeRateBoundary()

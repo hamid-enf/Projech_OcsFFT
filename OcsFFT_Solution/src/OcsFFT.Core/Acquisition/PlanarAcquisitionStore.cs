@@ -2149,7 +2149,10 @@ namespace Enf.OcsFFT.Core.Acquisition
         /// <summary>
         /// Phase 3: Copy the next contiguous post-gap calibrated segment for ALL
         /// planes simultaneously from one shared cursorG under a single store lock.
-        /// Guarantees 0-sample cross-channel skew.
+        /// Every returned segment is limited to one sample-rate epoch and its
+        /// rate is reported from that epoch. holeCapped marks an actual gap
+        /// immediately after the returned segment, not a later gap beyond it.
+        /// Output arrays must be distinct. Guarantees 0-sample cross-channel skew.
         /// </summary>
         public int TryCopySynchronizedContiguousSegment(
             ref long cursorG,
@@ -2176,6 +2179,8 @@ namespace Enf.OcsFFT.Core.Acquisition
             for (int ch = 0; ch < _channelCount; ch++)
             {
                 if (dstByPlane[ch] == null || dstByPlane[ch].Length < maxCount) return 0;
+                for (int prev = 0; prev < ch; prev++)
+                    if (object.ReferenceEquals(dstByPlane[ch], dstByPlane[prev])) return 0;
             }
 
             lock (_writeGate)
@@ -2188,7 +2193,6 @@ namespace Enf.OcsFFT.Core.Acquisition
                 if (oldest > retainedFirst) retainedFirst = oldest;
 
                 publishedGOut = _publishedG;
-                sampleRateHz = _sampleRateHz;
                 estimated = _sampleIndexEstimated;
 
                 if (cursorG < 0L)
@@ -2224,10 +2228,13 @@ namespace Enf.OcsFFT.Core.Acquisition
 
                 long segEnd = _publishedG;
                 if (gi < gaps.Count && gaps[gi].StartG < segEnd)
-                {
                     segEnd = gaps[gi].StartG;
-                    holeCapped = true;
-                }
+                TimeAxisBreak segment;
+                long nextRateBreak;
+                if (!_timeAxis.GetSnapshot().TryGetSegmentSpanAt(cursorG, out segment, out nextRateBreak))
+                    return 0;
+                if (nextRateBreak < segEnd) segEnd = nextRateBreak;
+                sampleRateHz = 1.0 / segment.SecondsPerSample;
 
                 long avail = segEnd - cursorG;
                 if (avail <= 0L) return 0;
@@ -2239,7 +2246,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                     CopyCalibratedWindowLocked(ch, cursorG, take, _hardwareMaps[ch], dstByPlane[ch], 0);
                 }
                 cursorG += take;
-                if (!holeCapped && gi < gaps.Count && gaps[gi].StartG == cursorG)
+                if (gi < gaps.Count && gaps[gi].StartG == cursorG)
                     holeCapped = true;
                 return take;
             }
