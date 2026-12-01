@@ -1066,6 +1066,9 @@ namespace Enf.OcsFFT.App.Views
         // full fence — STRONGER than the volatile ++ it replaces; the
         // increments stay UI-thread-only).
         private int _drainGeneration;
+        // At most one fault-stop request per drain generation. Never reset
+        // this across runs: a retired worker may still be unwinding.
+        private int _planarFaultStopGeneration = int.MinValue;
         // Scope run identity for asynchronous board errors. Unlike the drain
         // generation, spawning the rolling worker must not retire a fault
         // that occurred during this same run's START replay.
@@ -8414,6 +8417,11 @@ namespace Enf.OcsFFT.App.Views
             return faulted;
         }
 
+        internal static bool PlanarIngressIncomplete(long rejected, long faults, bool storeFaulted)
+        {
+            return rejected != 0 || faults != 0 || storeFaulted;
+        }
+
         internal static void RequireHealthyPlanarTriggerIngress(
             Enf.OcsFFT.Core.Acquisition.PlanarLiveSession session)
         {
@@ -8421,7 +8429,7 @@ namespace Enf.OcsFFT.App.Views
             long rejected = session.RejectedFrames;
             long faults = session.FaultCount;
             bool storeFaulted = session.Store.IsFaulted;
-            if (rejected != 0 || faults != 0 || storeFaulted)
+            if (PlanarIngressIncomplete(rejected, faults, storeFaulted))
                 throw new InvalidOperationException("Planar trigger stopped: ingress incomplete (rejected="
                     + rejected.ToString(CultureInfo.InvariantCulture) + ", faults="
                     + faults.ToString(CultureInfo.InvariantCulture) + ", storeFaulted="
@@ -13349,9 +13357,40 @@ namespace Enf.OcsFFT.App.Views
         /// publish: a retired worker drops its in-flight chunk and leaves
         /// within one slice (STOP bumps the generation and never
         /// waits).</summary>
+        private bool StopFaultedPlanarRollingIfNeeded(int myGen,
+            Enf.OcsFFT.Core.Acquisition.PlanarLiveSession ingress)
+        {
+            if (!_runPlanarLive || ingress == null) return false;
+            long rejected = ingress.RejectedFrames;
+            long faults = ingress.FaultCount;
+            bool storeFaulted = ingress.Store.IsFaulted;
+            if (!PlanarIngressIncomplete(rejected, faults, storeFaulted)) return false;
+            ScopeTapHub.SetPlanarFftEligible(ScopeTapHub.Current.RunId, false);
+            ScopeTapHub.SetPlanarStftEligible(ScopeTapHub.Current.RunId, false);
+            if (Interlocked.Exchange(ref _planarFaultStopGeneration, myGen) != myGen)
+            {
+                string why = "Planar rolling acquisition stopped: ingress incomplete (rejected="
+                    + rejected.ToString(CultureInfo.InvariantCulture) + ", faults="
+                    + faults.ToString(CultureInfo.InvariantCulture) + ", storeFaulted="
+                    + storeFaulted.ToString() + "). Restart acquisition; data may be missing.";
+                Log.Warn(why);
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    if (myGen != Volatile.Read(ref _drainGeneration) || !_running
+                        || !object.ReferenceEquals(ingress, _runPlanarShadow)) return;
+                    Stop(why);
+                }));
+            }
+            // Do not fall through into the legacy drain while the UI request
+            // is queued. Generation/session guards prevent a late stop from
+            // stopping a successor run.
+            return true;
+        }
+
         private void RunDrainTick(int myGen, DrainTapContext tapContext)
         {
             if (myGen != Volatile.Read(ref _drainGeneration) || !_running || _triggerMode) return;
+            if (StopFaultedPlanarRollingIfNeeded(myGen, _runPlanarShadow)) return;
             long tickStart = System.Diagnostics.Stopwatch.GetTimestamp();
             // R766: the two phase boundaries this tick will report. A 0
             // means "never reached", and the split below then charges the
@@ -13593,6 +13632,9 @@ namespace Enf.OcsFFT.App.Views
                 && !planarSession.Store.IsFaulted
                 && planarSession.RejectedFrames == 0 && planarSession.FaultCount == 0
                 && DirectDrainSourcesMatchSession(_sources, planarSession);
+            // A fault can land after the tick-head check, making the direct
+            // predicate false; do not interpret that as permission to fall back.
+            if (StopFaultedPlanarRollingIfNeeded(myGen, planarSession)) return;
             if (planarSession != null && !planarDirectDrain)
             {
                 ScopeTapHub.SetPlanarFftEligible(ScopeTapHub.Current.RunId, false);

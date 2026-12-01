@@ -51,3 +51,13 @@ print('PASS direct edge scans with map chosen under the store write lock (static
 assert 'out double capturedRate,' in fast
 assert fast.index('RequirePlanarTriggerRate(capturedRate, expectedRawRate);') < fast.index('long advanceTo =')
 print('PASS direct trigger checks captured window rate before advancing sources (static wiring only)')
+
+fault_helper = scope.split('private bool StopFaultedPlanarRollingIfNeeded(', 1)[1].split('private void RunDrainTick(', 1)[0]
+tick = scope.split('private void RunDrainTick(', 1)[1].split('private string BuildCensusXs()', 1)[0]
+assert tick.count('StopFaultedPlanarRollingIfNeeded(myGen,') == 2
+assert tick.index('StopFaultedPlanarRollingIfNeeded(myGen, _runPlanarShadow)') < tick.index('bool planarDirectDrain =')
+assert tick.index('StopFaultedPlanarRollingIfNeeded(myGen, planarSession)') > tick.index('bool planarDirectDrain =')
+assert 'Interlocked.Exchange(ref _planarFaultStopGeneration, myGen)' in fault_helper
+assert 'object.ReferenceEquals(ingress, _runPlanarShadow)' in fault_helper
+assert 'Stop(why);' in fault_helper
+print('PASS observed rolling ingress faults queue a generation-guarded stop before legacy drain (static wiring only)')

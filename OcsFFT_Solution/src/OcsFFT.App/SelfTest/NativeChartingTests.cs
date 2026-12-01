@@ -105,6 +105,7 @@ namespace Enf.OcsFFT.App
             DirectDrainSourceIdentityContract();
             PlanarWarningIndependence();
             PlanarTriggerIngressHealth();
+            PlanarRollingIngressFaultPolicy();
             PlanarTriggerRetentionOverrun();
             PlanarTriggerRateContract();
             TriggerExpandedWindowBounds();
@@ -191,6 +192,15 @@ namespace Enf.OcsFFT.App
             try { Enf.OcsFFT.App.Views.OscilloscopeWindow.RequirePlanarTriggerScanRetained(true); }
             catch (InvalidOperationException) { refused = true; }
             CoreSelfTest.Check(refused, "direct planar trigger refuses an observed retention overrun rather than silently missing events");
+        }
+
+        private static void PlanarRollingIngressFaultPolicy()
+        {
+            bool ok = !Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarIngressIncomplete(0, 0, false)
+                && Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarIngressIncomplete(1, 0, false)
+                && Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarIngressIncomplete(0, 1, false)
+                && Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarIngressIncomplete(0, 0, true);
+            CoreSelfTest.Check(ok, "rolling planar ingress faults require a stop instead of legacy chunk fallback");
         }
 
         private static void PlanarTriggerIngressHealth()
