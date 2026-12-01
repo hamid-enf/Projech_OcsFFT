@@ -89,12 +89,23 @@ jobs:
             -c Debug --no-build 2>&1 | Tee-Object -FilePath console-log.txt
           exit $LASTEXITCODE
 
+      - name: Run focused App planar regressions
+        id: app_planar
+        if: steps.build.outcome == 'success'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          dotnet run --project OcsFFT_Solution\tests\OcsFFT.App.Planar.Tests `
+            -c Debug 2>&1 | Tee-Object -FilePath app-planar-log.txt
+          exit $LASTEXITCODE
+
       - name: Publish the verdict to ci/selftest
         if: always()
         shell: pwsh
         env:
           BUILD_OUTCOME: ${{ steps.build.outcome }}
           SUITE_OUTCOME: ${{ steps.suite.outcome }}
+          APP_PLANAR_OUTCOME: ${{ steps.app_planar.outcome }}
         run: |
           $ErrorActionPreference = "Stop"
           $report = @("# Build + self-test verdict", "")
@@ -103,6 +114,7 @@ jobs:
           $report += "- run: #$env:GITHUB_RUN_NUMBER"
           $report += "- build: **$env:BUILD_OUTCOME**"
           $report += "- self-test: **$env:SUITE_OUTCOME**"
+          $report += "- focused App planar tests: **$env:APP_PLANAR_OUTCOME**"
           $report += ""
 
           if (Test-Path build-log.txt) {
@@ -166,13 +178,14 @@ jobs:
           New-Item -ItemType Directory -Force report | Out-Null
           Copy-Item summary.md report\summary.md
           if (Test-Path console-log.txt) { Copy-Item console-log.txt report\console-log.txt }
+          if (Test-Path app-planar-log.txt) { Copy-Item app-planar-log.txt report\app-planar-log.txt }
           if (Test-Path build-log.txt)   { Copy-Item build-log.txt   report\build-log.txt }
           git add report
           git commit -m "build=$env:BUILD_OUTCOME selftest=$env:SUITE_OUTCOME @ $env:GITHUB_SHA"
           git push origin HEAD:ci/selftest --force
 
       - name: Fail honestly
-        if: steps.build.outcome != 'success' || steps.suite.outcome != 'success'
+        if: steps.build.outcome != 'success' || steps.suite.outcome != 'success' || steps.app_planar.outcome != 'success'
         run: exit 1
 
   # Extracted production shadow-lifecycle guards, independent of the long

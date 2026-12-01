@@ -13,6 +13,7 @@ Every assembly, what it targets, what it depends on, and what is inside it.
 | Assembly | Output | Targets | Lang | C# files | C# lines | XAML | Public types |
 |---|---|---|---|---:|---:|---:|---:|
 | OcsFFT.App | WinExe | net10.0-windows | latest | 122 | 151,447 | 53 | 141 |
+| OcsFFT.App.Planar.Tests | Exe | net10.0-windows | (default) | 1 | 42 | 0 | 1 |
 | OcsFFT.Charting | Library | net10.0-windows | latest | 18 | 6,316 | 2 | 22 |
 | OcsFFT.Charting.Native | Library | net10.0-windows | latest | 43 | 12,095 | 0 | 106 |
 | OcsFFT.Core | Library | net10.0 | latest | 614 | 274,384 | 0 | 1987 |
@@ -25,6 +26,13 @@ Every assembly, what it targets, what it depends on, and what is inside it.
 ### OcsFFT.App
 
 - project references: OcsFFT.Charting, OcsFFT.Charting.Native, OcsFFT.Core, OcsFFT.Licensing, OcsFFT.Transport
+- NuGet packages: (none)
+- binary references: (none)
+- framework references: (none)
+
+### OcsFFT.App.Planar.Tests
+
+- project references: OcsFFT.App
 - NuGet packages: (none)
 - binary references: (none)
 - framework references: (none)
@@ -86,6 +94,12 @@ One row per source folder, so a change can be located before it is made.
 | SelfTest | 1 | 4,626 | 1 |
 | Services | 11 | 4,696 | 26 |
 | Views | 74 | 121,485 | 85 |
+
+### OcsFFT.App.Planar.Tests
+
+| Folder | Files | Lines | Public types |
+|---|---:|---:|---:|
+| (root) | 1 | 42 | 1 |
 
 ### OcsFFT.Charting
 

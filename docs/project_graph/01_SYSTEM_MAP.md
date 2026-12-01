@@ -46,17 +46,17 @@ PlanarAcquisitionStore; see [the acquisition handoff](../ACQUISITION_HANDOFF_FA.
 
 | Area | Tracked files | Lines | Largest extensions |
 |---|---:|---:|---|
-| Desktop solution (C# / WPF) | 896 | 487,298 | cs x820, xaml x55, csproj x7, enfcap x4 |
+| Desktop solution (C# / WPF) | 898 | 487,353 | cs x821, xaml x55, csproj x8, enfcap x4 |
 | Embedded firmware (C99) | 52 | 39,721 | c x19, h x15, ld x7, md x4 |
 | FFTA DSP library (C99, first-party) | 141 | 27,449 | c x69, h x52, md x10, py x4 |
 | Bundled native libraries (CMSIS-DSP, CMSIS-Core, AcqKernel) | 754 | 361,785 | c x648, h x99, (none) x2, md x2 |
 | Verification tooling (Python + probes) | 1,723 | 353,353 | py x1056, cs x417, md x110, csproj x64 |
 | Python capture SDK | 5 | 1,544 | py x4, md x1 |
-| Engineering documentation | 455 | 119,242 | md x381, log x46, png x11, svg x5 |
-| Continuous integration | 1 | 283 | yml x1 |
+| Engineering documentation | 455 | 119,244 | md x381, log x46, png x11, svg x5 |
+| Continuous integration | 1 | 296 | yml x1 |
 | Repository root | 51 | 60,734 | txt x32, zip x7, (none) x3, md x3 |
 
-**Total tracked files: 4,078.**
+**Total tracked files: 4,080.**
 
 > Line counts exclude the 10 files this generator writes into
 > `docs/project_graph/`. A map that measures its own output never
@@ -68,6 +68,7 @@ PlanarAcquisitionStore; see [the acquisition handoff](../ACQUISITION_HANDOFF_FA.
 | Assembly | References |
 |---|---|
 | OcsFFT.App | OcsFFT.Charting, OcsFFT.Charting.Native, OcsFFT.Core, OcsFFT.Licensing, OcsFFT.Transport |
+| OcsFFT.App.Planar.Tests | OcsFFT.App |
 | OcsFFT.Charting | OcsFFT.Charting.Native, OcsFFT.Core |
 | OcsFFT.Charting.Native | - |
 | OcsFFT.Core | - |

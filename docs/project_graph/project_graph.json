@@ -6,14 +6,14 @@
     {
       "id": "solution",
       "label": "Desktop solution (C# / WPF)",
-      "files": 896,
-      "text_files": 886,
-      "lines": 487298,
+      "files": 898,
+      "text_files": 888,
+      "lines": 487353,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
           "ext": "cs",
-          "files": 820
+          "files": 821
         },
         {
           "ext": "xaml",
@@ -21,7 +21,7 @@
         },
         {
           "ext": "csproj",
-          "files": 7
+          "files": 8
         },
         {
           "ext": "enfcap",
@@ -196,7 +196,7 @@
       "label": "Engineering documentation",
       "files": 455,
       "text_files": 438,
-      "lines": 119242,
+      "lines": 119244,
       "lines_excluded_self": 10,
       "top_extensions": [
         {
@@ -230,7 +230,7 @@
       "label": "Continuous integration",
       "files": 1,
       "text_files": 1,
-      "lines": 283,
+      "lines": 296,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -8640,6 +8640,45 @@
           }
         ]
       },
+      "OcsFFT.App.Planar.Tests": {
+        "name": "OcsFFT.App.Planar.Tests",
+        "path": "OcsFFT_Solution/tests/OcsFFT.App.Planar.Tests/OcsFFT.App.Planar.Tests.csproj",
+        "assembly": "OcsFFT.App.Planar.Tests",
+        "root_namespace": "",
+        "output_type": "Exe",
+        "target_frameworks": [
+          "net10.0-windows"
+        ],
+        "lang_version": [],
+        "uses_wpf": true,
+        "platform_target": "x64",
+        "version": "",
+        "title": "",
+        "project_references": [
+          "OcsFFT.App"
+        ],
+        "package_references": [],
+        "framework_references": [],
+        "binary_references": [],
+        "cs_files": 1,
+        "cs_lines": 42,
+        "xaml_files": 0,
+        "xaml_lines": 0,
+        "namespaces": [],
+        "public_type_counts": {
+          "class": 1
+        },
+        "files": [
+          {
+            "path": "OcsFFT_Solution/tests/OcsFFT.App.Planar.Tests/Program.cs",
+            "lines": 42,
+            "namespace": "",
+            "public_types": [
+              "Program"
+            ]
+          }
+        ]
+      },
       "OcsFFT.Core.Tests": {
         "name": "OcsFFT.Core.Tests",
         "path": "OcsFFT_Solution/tests/OcsFFT.Core.Tests/OcsFFT.Core.Tests.csproj",
@@ -12085,6 +12124,19 @@
         ]
       },
       {
+        "id": "asm.OcsFFT.App.Planar.Tests",
+        "kind": "assembly",
+        "label": "OcsFFT.App.Planar.Tests",
+        "cs_files": 1,
+        "cs_lines": 42,
+        "lang_version": [],
+        "output_type": "Exe",
+        "path": "OcsFFT_Solution/tests/OcsFFT.App.Planar.Tests/OcsFFT.App.Planar.Tests.csproj",
+        "target_frameworks": [
+          "net10.0-windows"
+        ]
+      },
+      {
         "id": "asm.OcsFFT.Core.Tests",
         "kind": "assembly",
         "label": "OcsFFT.Core.Tests",
@@ -13018,6 +13070,12 @@
         "note": ""
       },
       {
+        "from": "layer.core",
+        "to": "asm.OcsFFT.App.Planar.Tests",
+        "kind": "contains",
+        "note": ""
+      },
+      {
         "from": "layer.verification",
         "to": "asm.OcsFFT.Core.Tests",
         "kind": "contains",
@@ -13074,6 +13132,12 @@
       {
         "from": "asm.OcsFFT.Transport",
         "to": "asm.OcsFFT.Core",
+        "kind": "references",
+        "note": ""
+      },
+      {
+        "from": "asm.OcsFFT.App.Planar.Tests",
+        "to": "asm.OcsFFT.App",
         "kind": "references",
         "note": ""
       },
@@ -13368,9 +13432,9 @@
     ]
   },
   "totals": {
-    "tracked_files": 4078,
-    "nodes": 143,
-    "edges": 156
+    "tracked_files": 4080,
+    "nodes": 144,
+    "edges": 158
   },
-  "content_hash": "77e3756a8a9d8dea644e7910d3c361aca75517511b116e0f05913aa5adc0db8e"
+  "content_hash": "91fe7cfda36110d4d81bd00a59cc4fefeb9a83313cb2e0b2a64b325c689e4912"
 }
