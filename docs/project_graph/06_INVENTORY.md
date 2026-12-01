@@ -138,12 +138,12 @@ here it is not tracked by git.
 | OcsFFT.App/Views/TestSequenceWindow.xaml.cs | 561 | TestSequenceWindow |
 | OcsFFT.App/Views/WelchPsdWindow.xaml.cs | 272 | WelchPsdWindow |
 
-### OcsFFT.App.Planar.Tests (2 files, 1,230 lines)
+### OcsFFT.App.Planar.Tests (2 files, 1,331 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
 | OcsFFT.App.Planar.Tests/Program.cs | 60 | Program |
-| OcsFFT.App.Planar.Tests/ScopeRollingWindowIntegration.cs | 1,170 | ScopeRollingWindowIntegration |
+| OcsFFT.App.Planar.Tests/ScopeRollingWindowIntegration.cs | 1,271 | ScopeRollingWindowIntegration |
 
 ### OcsFFT.Charting (18 files, 6,316 lines)
 

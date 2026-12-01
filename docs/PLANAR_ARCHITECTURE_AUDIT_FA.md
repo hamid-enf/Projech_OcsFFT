@@ -185,3 +185,7 @@ CI `334b2ee` (#1275) Windows build/lifecycle، Core ۸۰۶۰/۰، runner ۸۰۸�
 بازبینی tick نشان می‌دهد RAW با mapping ناقص یا session/live ناسازگار می‌تواند از شرط direct عبور نکند و به drain قدیمی بیفتد. آزمون جدید خود `RunDrainTick` را برای RAW معتبر، منبع واقعاً nonplanar و mapping/session/live ناسازگار اجرا می‌کند؛ نتیجهٔ آن تا CI هنوز روشن نیست.
 
 CI `d1e29f1` (#1276) defect را با خود tick بازتولید کرد: در RAW ناقص ۲ فراخوان legacy و ۱۲۸ نمونه cursor، و در session گمشده یا live=false چهار فراخوان legacy رخ داد؛ کنترل RAW معتبر، fallback غیرplanar و خطای non-RAW گذشتند (App ۸۷۶/۳، Core و build/lifecycle موفق). اکنون tick در ناسازگاری live/device/session/source متوقف و context بازنشسته می‌شود، و guardهای registration/fair/round ورود planar مشاهده‌شده به legacy را رد می‌کنند. آزمون tick معتبر non-RAW، mixed و device گمشده نیز افزوده شد. این چک‌ها اتمیک با mutation آیندهٔ منابع نیستند؛ race و lifecycle واقعی UI هنوز اثبات نشده‌اند. CI بعدی نتیجهٔ اصلاح را تعیین می‌کند.
+
+CI `11b987c` (#1277) ویندوز build/lifecycle و Core ۸۰۶۰/۰، runner ۸۰۸۲/۰، App منتخب ۸۸۲/۰ را گذراند؛ همهٔ نه سناریوی mapping tick PASS بودند. Linux در آخرین مشاهده در جریان بود.
+
+در بازبینی زمان math، tick روی line 5 offset مرکز گروه را صفر می‌فرستد، در حالی که کانال آن را اعمال می‌کند. همچنین محاسبهٔ rolling در HighRes به نظر نرخ خام را دوبرابر می‌گیرد؛ آزمون جدید tick کامل، دادهٔ math، provenance و زمان mirror را در Sample/HighRes و دو tick با gap می‌سنجد. نتیجهٔ CI برای اثبات جزئیات لازم است.
