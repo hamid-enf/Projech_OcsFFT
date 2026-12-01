@@ -190,6 +190,12 @@ for required in ('_decimators[ch].ClearCarry();', '_streamPairs[ch].Reset();', '
 assert 'chunk = _streamPairs[ch].Process(chunk, _acquireMode);' in auto
 assert 'if (_autoGridIdentity[ch].HasValue) MarkAutoDiscontinuity(ch);' in scope
 assert '_autoGridIdentity[i] = default(DrainGridIdentity);' in scope
+reset_triggered = scope.split('private void ResetTriggeredStreamState()', 1)[1].split('private void MarkAutoDiscontinuity', 1)[0]
+for required in ('_decimators[ch].Reset();', '_streamPairs[ch].Reset();', '_avgers[ch].Reset();',
+                 '_envelopes[ch].Reset();', '_chanCfg[ch].Reset();'):
+    assert required in reset_triggered
+triggered_start = scope.split('private void StartTriggered(bool single)', 1)[1].split('private void ', 1)[0]
+assert triggered_start.index('ResetTriggeredStreamState();') < triggered_start.index('_triggerMode = true;')
 assert 'else chunk = PullAutoRawSegment(_sources[ch], rawRequest, out wireStart);' in auto
 auto_reader = scope.split('internal static Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedBlock TryReadPlanarAutoBlock(', 1)[1].split('internal static bool TryReadPlanarFitProbe(', 1)[0]
 assert 'if (byPlane == null) return null;' in auto_reader and '.ReadContiguous(count)' in auto_reader

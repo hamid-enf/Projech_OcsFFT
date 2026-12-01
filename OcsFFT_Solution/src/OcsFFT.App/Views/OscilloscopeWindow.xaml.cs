@@ -5950,6 +5950,21 @@ namespace Enf.OcsFFT.App.Views
             return buffer;
         }
 
+        // A triggered start is a new run, not a continuation of an earlier
+        // AUTO or rolling stream. The start path calls this before launching
+        // its trigger worker; it is not synchronization with a stale worker.
+        private void ResetTriggeredStreamState()
+        {
+            for (int ch = 0; ch < _chanCfg.Length; ch++)
+            {
+                _decimators[ch].Reset();
+                _streamPairs[ch].Reset();
+                _avgers[ch].Reset();
+                _envelopes[ch].Reset();
+                _chanCfg[ch].Reset();
+            }
+        }
+
         // A free-run seam retires all streaming acquisition-mode history,
         // not just decimation carry. The channel front-end's own filter
         // history remains untouched, matching the rolling processor contract.
@@ -7599,6 +7614,10 @@ namespace Enf.OcsFFT.App.Views
                 }
             }
 
+            // All old streaming state belongs to the preceding run. This
+            // also clears a pending odd AUTO pair before the new worker can
+            // consume the first frame.
+            ResetTriggeredStreamState();
             _singleRollingPending = false;   // R269: a triggered start is not the rolling single
             _triggerMode = true;
             _quickPhaseVerifiedWirePair = false; // no previous run owns this arm
