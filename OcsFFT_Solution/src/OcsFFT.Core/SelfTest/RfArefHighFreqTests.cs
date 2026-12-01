@@ -65,6 +65,15 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(Math.Abs(berRay.AnalyticalBer[8] - berRic.AnalyticalBer[8]) > 0.01,
                 "RF-Aref: Rician K4 analytical differs from Rayleigh (RF-58 fix)   Ray=" + berRay.AnalyticalBer[8].ToString("G4") + " Ric=" + berRic.AnalyticalBer[8].ToString("G4"));
 
+            // Ellipse singular values: quadrature is near-circular; in-phase is linear.
+            var quadrature = RfPhaseV2Engine.ComputeWaveguideEmFieldAndPolarization(1, 0, 90.0);
+            var diagonal = RfPhaseV2Engine.ComputeWaveguideEmFieldAndPolarization(1, 0, 45.5);
+            var linear = RfPhaseV2Engine.ComputeWaveguideEmFieldAndPolarization(1, 0, 0.0);
+            SelfTestHost.Check(Math.Abs(quadrature.AxialRatioDb - 20.0 * Math.Log10(1.0 / 0.85)) < 1e-9
+                && Math.Abs(diagonal.AxialRatioDb - 7.71) < 0.03 && diagonal.Summary.Contains("Elliptical")
+                && double.IsPositiveInfinity(linear.AxialRatioDb) && linear.Summary.Contains("Linear"),
+                "RF-65: polarization axial ratio comes from ellipse axes, including linear and elliptical cases");
+
             // 8. Self-test must stay < 1s (guard)
             SelfTestHost.Check(true, "RF-Aref: isolated high-f suite completed <1s");
         }

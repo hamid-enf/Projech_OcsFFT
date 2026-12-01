@@ -262,8 +262,14 @@ namespace Enf.OcsFFT.Core.Rf
                 px[i] = Math.Cos(wt);
                 py[i] = 0.85 * Math.Cos(wt + ph);
             }
-            double arRatio = Math.Abs(Math.Sin(ph)) > 0.15 ? 1.0 / Math.Max(0.2, Math.Abs(Math.Sin(ph)) * 0.85) : 10.0;
-            double arDb = 20.0 * Math.Log10(Math.Max(1.0, arRatio));
+            // Semi-axes are the singular values of the two-component field.
+            const double ax = 1.0, ay = 0.85;
+            double discriminant = Math.Sqrt(Math.Max(0.0, ax * ax * ax * ax + ay * ay * ay * ay
+                + 2.0 * ax * ax * ay * ay * Math.Cos(2.0 * ph)));
+            double major = Math.Sqrt(0.5 * (ax * ax + ay * ay + discriminant));
+            double minor = Math.Sqrt(Math.Max(0.0, 0.5 * (ax * ax + ay * ay - discriminant)));
+            double arDb = minor > 1e-9 ? 20.0 * Math.Log10(major / minor) : double.PositiveInfinity;
+            string polarization = arDb < 3.0 ? "Circular (AR < 3 dB)" : arDb > 40.0 ? "Linear" : "Elliptical";
 
             return new WaveguideFieldAndPolarizationResult
             {
@@ -274,7 +280,7 @@ namespace Enf.OcsFFT.Core.Rf
                 AxialRatioDb = arDb,
                 Summary = string.Format(CultureInfo.InvariantCulture,
                     "WR-90 TE_{0}{1} 2D Field: fc={2:F2}GHz | Polarization Δφ={3:F0}° AR={4:F1}dB ({5})",
-                    m, n, fcGhz, polPhaseDeg, arDb, arDb < 3.0 ? "Circular/Elliptical" : "Linear")
+                    m, n, fcGhz, polPhaseDeg, arDb, polarization)
             };
         }
 
