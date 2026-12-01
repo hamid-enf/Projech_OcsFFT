@@ -3,7 +3,8 @@ using System.Reflection;
 using Enf.OcsFFT.Core;
 
 // This invokes the same focused tests registered by the App's Test button.
-// It does not instantiate a scope window, exercise the dispatcher lifecycle,
+// Some cases construct an isolated WPF chart control on STA threads. The runner
+// does not instantiate a scope window, exercise its dispatcher lifecycle,
 // connect a board, or establish throughput or race-freedom.
 internal static class Program
 {
@@ -17,7 +18,20 @@ internal static class Program
         "PlanarAutoSynchronizedBlock",
         "PlanarNormalFitProbe",
         "PlanarRollingSynchronizedBlocks",
-        "PlanarSegmentedSynchronizedBlocks"
+        "PlanarSegmentedSynchronizedBlocks",
+        "PlanarFastMetricsFeedContract",
+        "PlanarWarningIndependence",
+        "PlanarRollingIngressFaultPolicy",
+        "TriggerExpandedWindowBounds",
+        "PlanarTriggerRetentionSizing",
+        "PlanarRecorderVerdictEvidence",
+        "DirectPlanarStandaloneAndZeroAllocXy",
+        "PlanarFftTapDirectSnapshots",
+        "PlanarStftTapDirectStreaming",
+        "AnchoredRetentionWindowFullCoverage",
+        "DirectPlanarRetentionWrapAndWiderThanStoreClamp",
+        "DirectPlanarLineSkewAndXPosRendering",
+        "ScopeTapHubFftSnapshotMeasurementSuiteParity"
     };
 
     [STAThread]

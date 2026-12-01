@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 898,
       "text_files": 888,
-      "lines": 487683,
+      "lines": 487697,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -196,7 +196,7 @@
       "label": "Engineering documentation",
       "files": 455,
       "text_files": 438,
-      "lines": 119250,
+      "lines": 119252,
       "lines_excluded_self": 10,
       "top_extensions": [
         {
@@ -8661,7 +8661,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 1,
-        "cs_lines": 43,
+        "cs_lines": 57,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [],
@@ -8671,7 +8671,7 @@
         "files": [
           {
             "path": "OcsFFT_Solution/tests/OcsFFT.App.Planar.Tests/Program.cs",
-            "lines": 43,
+            "lines": 57,
             "namespace": "",
             "public_types": [
               "Program"
@@ -12128,7 +12128,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App.Planar.Tests",
         "cs_files": 1,
-        "cs_lines": 43,
+        "cs_lines": 57,
         "lang_version": [],
         "output_type": "Exe",
         "path": "OcsFFT_Solution/tests/OcsFFT.App.Planar.Tests/OcsFFT.App.Planar.Tests.csproj",
@@ -13436,5 +13436,5 @@
     "nodes": 144,
     "edges": 158
   },
-  "content_hash": "5a979b02bd9213e9ec79042b774835eeee83c6bae351f4df039f6ec9cb6deb2c"
+  "content_hash": "f0a98e990260705322ed7a57ea4434500c01e401549ef1170e86e9b30c9cedca"
 }
