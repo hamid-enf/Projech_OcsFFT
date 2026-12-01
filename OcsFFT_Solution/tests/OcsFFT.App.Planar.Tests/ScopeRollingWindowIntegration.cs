@@ -64,6 +64,7 @@ internal static class ScopeRollingWindowIntegration
             RunStatefulDrainParity(mode);
         RunControlChangeParity();
         RunRollingDisplayTransitions();
+        RunRollingMathGap();
         RunRollingFaultRetirement();
     }
 
@@ -453,6 +454,94 @@ internal static class ScopeRollingWindowIntegration
         }
         catch (Exception ex) { detail = ex.ToString(); }
         SelfTestHost.Check(ok, "rolling XY mirrors retain contiguous samples across rate-changing mode edits", detail);
+    }
+
+    // Real planar drain -> shared MathTickAdd -> EvaluateMathAligned. The
+    // test drives the same methods at tick boundaries, not the Dispatcher or
+    // actual formula editor. Both referenced channels share the observed gap.
+    private static double RunMathStep(bool gap, out long anchor, out long cursor)
+    {
+        OscilloscopeWindow window = null;
+        PlanarLiveSession session = null;
+        ScopeTapProducer producer = null;
+        var device = new Device();
+        try
+        {
+            window = new OscilloscopeWindow(null); PrepareParityWindow(window, AcquireMode.Sample);
+            var configs = Get<ScopeChannel[]>(window, "_chanCfg");
+            configs[0].Configure(1, ChannelCoupling.DC, false, false, 1, 0);
+            configs[2].Configure(1, ChannelCoupling.DC, false, false, 1, 0);
+            session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0, 2 }, 65536, null,
+                new[] { "CH1", "CH3" });
+            var a = new PlanarChannelStreamSource(session, device, 0, "CH1", 1000);
+            var b = new PlanarChannelStreamSource(session, device, 1, "CH3", 1000);
+            var sources = Get<ISampleSource[]>(window, "_sources"); sources[0] = a; sources[2] = b;
+            Set(window, "_runDevice", device); Set(window, "_runPlanarShadow", session);
+            Set(window, "_runPlanarLive", true); Set(window, "_runXferFamily", WireFamily.Average);
+            Set(window, "_runPlanarSourcesFrozen", new[] { a, b });
+            Set(window, "_mathFormula", "lp(CH1, 10) + lp(CH3, 10)");
+            typeof(OscilloscopeWindow).GetMethod("MathTickEnsure", PrivateInstance).Invoke(window, null);
+            ScopeTapHub.RunStarted(sources.Length, 1000.0 / 3, "rolling", 16,
+                AcquisitionProvenance.Default, out producer);
+            Type contextType = typeof(OscilloscopeWindow).GetNestedType("DrainTapContext", BindingFlags.NonPublic);
+            object context = Activator.CreateInstance(contextType, new object[] { producer });
+            MethodInfo drain = typeof(OscilloscopeWindow).GetMethod("DrainPlanarRollingBlocks", PrivateInstance);
+            MethodInfo evaluate = typeof(OscilloscopeWindow).GetMethod("EvaluateMathAligned", PrivateInstance);
+            double first = double.NaN; anchor = -1;
+            for (int k = 0; k < 2; k++)
+            {
+                int start = k == 0 ? 0 : (gap ? 69 : 64);
+                var x = new short[64]; var y = new short[64];
+                for (int i = 0; i < 64; i++) { x[i] = (short)(k == 0 ? 0 : 100); y[i] = (short)(k == 0 ? 0 : 40); }
+                device.Emit(new PlanarFrameGroup { FirstSampleIndex = start, SampleCount = 64, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH3" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { x, y } });
+                bool delivered = (bool)drain.Invoke(window, new object[] { 1, context, session, 1000.0 / 3, 3,
+                    System.Diagnostics.Stopwatch.GetTimestamp(), 16.0, 64L });
+                if (!delivered) throw new InvalidOperationException("Planar math test did not drain.");
+                object[] args = { 1000.0 / 3, 0L };
+                var values = (double[])evaluate.Invoke(window, args);
+                if (values.Length == 0) throw new InvalidOperationException("Planar math test emitted no samples.");
+                if (k == 1) { first = values[0]; anchor = (long)args[1]; }
+            }
+            cursor = a.EmitWireIndex;
+            if (cursor != b.EmitWireIndex || Get<long>(window, "_pathLegacyChunkCalls") != 0)
+                throw new InvalidOperationException("Planar math source cursors or legacy counter disagree.");
+            return first;
+        }
+        finally
+        {
+            if (producer != null) ScopeTapHub.TryRunStopped(producer);
+            if (window != null)
+            {
+                Set(window, "_running", false); Set(window, "_runPlanarLive", false);
+                Set(window, "_runDevice", null); Set(window, "_runPlanarShadow", null);
+                Set(window, "_runPlanarSourcesFrozen", null);
+                var attached = Get<ISampleSource[]>(window, "_sources"); Array.Clear(attached, 0, attached.Length);
+                window.Close();
+            }
+            if (session != null) session.Dispose();
+            device.Dispose();
+        }
+    }
+
+    private static void RunRollingMathGap()
+    {
+        bool ok = false; string detail = "";
+        try
+        {
+            long contiguousStart, contiguousEnd, gapStart, gapEnd;
+            double continuous = RunMathStep(false, out contiguousStart, out contiguousEnd);
+            double afterGap = RunMathStep(true, out gapStart, out gapEnd);
+            double alpha = 1.0 - Math.Exp(-2 * Math.PI * 10 / (1000.0 / 3));
+            ok = Math.Abs(continuous - 140 * alpha) < 1e-9 && Math.Abs(afterGap - 140) < 1e-9
+                && contiguousStart == 21 && gapStart == 23 && contiguousEnd == 128 && gapEnd == 133;
+            detail = "continuous=" + continuous + " expected=" + 140 * alpha + " post-gap=" + afterGap
+                + " anchors=" + contiguousStart + "/" + gapStart + " cursors=" + contiguousEnd + "/" + gapEnd;
+        }
+        catch (Exception ex) { detail = ex.ToString(); }
+        SelfTestHost.Check(ok, "rolling planar math filters keep continuous history but do not bridge a gap", detail);
     }
 
     private static void RunRollingFaultRetirement()
