@@ -1,5 +1,5 @@
-// R196.PRO — Morlet Scalogram professional market grade
-// Market: MATLAB/R&S/Keysight wavelet competition — Morlet, Paul, DOG, selectable, ridge, synchrosqueezed
+// Morlet CWT compatibility wrapper. Unsupported wavelet families and
+// synchrosqueezing are not represented as completed analysis.
 using System;
 
 namespace Enf.OcsFFT.Core.Fft
@@ -27,6 +27,8 @@ namespace Enf.OcsFFT.Core.Fft
     {
         public static CwtProResult AnalyzePro(double[] samples, double fs, int octaves, int voices, WaveletKind kind = WaveletKind.Morlet)
         {
+            if (kind != WaveletKind.Morlet)
+                throw new NotSupportedException("Only Morlet analysis is implemented; Paul and DOG transforms are not available.");
             var baseRes = Cwt8GAnalyzer.AnalyzeSmart(samples, fs, octaves, voices, out _);
             var pro = new CwtProResult
             {
@@ -40,14 +42,9 @@ namespace Enf.OcsFFT.Core.Fft
             // keep baseRes for compatibility
             // Ridge per time
             pro.RidgeFreqHz = Cwt8GAnalyzer.RidgeFrequencyHz(baseRes);
-            // Synchrosqueezed: simple reassignment by ridge neighbour
-            int scales = pro.ScaleSamples.Length, n = pro.MagnitudeSq.GetLength(1);
-            pro.SynchrosqueezedDb = new double[scales, n];
-            for (int m = 0; m < scales; m++) for (int b = 0; b < n; b++)
-                {
-                    double db = 10 * Math.Log10(pro.MagnitudeSq[m, b] + 1e-300);
-                    pro.SynchrosqueezedDb[m, b] = db;
-                }
+            // Magnitude alone does not contain the coefficient phase needed
+            // for synchrosqueezing. Leave it absent rather than relabeling a copy.
+            pro.SynchrosqueezedDb = null;
             return pro;
         }
 

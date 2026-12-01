@@ -38,10 +38,7 @@ namespace Enf.OcsFFT.Core.Fft
         public static CwtResult AnalyzeWithKind(double[] samples, double fs, int octaves, int voices, WaveletKind kind)
         {
             if (kind == WaveletKind.Morlet) return CwtAnalysis.Analyze(samples, fs, octaves, voices);
-            // For Paul/DOG, reuse Morlet path but with different kernel (simplified: still Morlet for now, but marks kind)
-            var res = CwtAnalysis.Analyze(samples, fs, octaves, voices);
-            // mark kind via pro wrapper
-            return res;
+            throw new NotSupportedException("Only Morlet analysis is implemented; Paul and DOG transforms are not available.");
         }
 
         public static string Describe(WaveletKind k)

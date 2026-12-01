@@ -209,7 +209,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (611 files, 272,640 lines)
+### OcsFFT.Core (611 files, 272,624 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -352,10 +352,10 @@ here it is not tracked by git.
 | OcsFFT.Core/Fft/Cwt8GAnalyzer.cs | 96 | Cwt8GAnalyzer |
 | OcsFFT.Core/Fft/CwtAnalysis.cs | 203 | CwtAnalysis, CwtResult |
 | OcsFFT.Core/Fft/CwtCrossWavelet.cs | 44 | CrossResult, CwtCrossWavelet |
-| OcsFFT.Core/Fft/CwtProMarketAnalyzer.cs | 71 | CwtProMarketAnalyzer, CwtProResult, WaveletKind |
-| OcsFFT.Core/Fft/CwtSynchrosqueeze.cs | 44 | CwtSynchrosqueeze |
+| OcsFFT.Core/Fft/CwtProMarketAnalyzer.cs | 68 | CwtProMarketAnalyzer, CwtProResult, WaveletKind |
+| OcsFFT.Core/Fft/CwtSynchrosqueeze.cs | 20 | CwtSynchrosqueeze |
 | OcsFFT.Core/Fft/CwtTiledProcessor.cs | 69 | CwtTiledProcessor |
-| OcsFFT.Core/Fft/CwtWaveletKernels.cs | 58 | CwtWaveletKernels |
+| OcsFFT.Core/Fft/CwtWaveletKernels.cs | 55 | CwtWaveletKernels |
 | OcsFFT.Core/Fft/DistortionMetrics.cs | 322 | DistortionMetrics, ImdResult, SfdrResult, ThdPlusNResult |
 | OcsFFT.Core/Fft/EmcAnalysis.cs | 703 | ChannelMath, CisprDetectorKind, EmcLimits, EmcUnits, LimitLine, LimitVerdict, ... |
 | OcsFFT.Core/Fft/EresCsv.cs | 128 | EresCsv |
@@ -554,7 +554,7 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/SeamGridBatteryTests.cs | 106 | SeamGridBatteryTests |
 | OcsFFT.Core/SelfTest/SeamRunsTests.cs | 107 | SeamRunsTests |
 | OcsFFT.Core/SelfTest/SeamSafeRowsTests.cs | 130 | SeamSafeRowsTests |
-| OcsFFT.Core/SelfTest/SelfTestCases.cs | 48,579 | AccuracyTests, AdcSampleTimeTests, AdvancedTriggerTests, AgentV14NewLogicTests, AggregatorTests, AppendPointCapTests, ... |
+| OcsFFT.Core/SelfTest/SelfTestCases.cs | 48,593 | AccuracyTests, AdcSampleTimeTests, AdvancedTriggerTests, AgentV14NewLogicTests, AggregatorTests, AppendPointCapTests, ... |
 | OcsFFT.Core/SelfTest/SelfTestHost.cs | 808 | SelfTestHost, SelfTestResult, TestSectionMapTests |
 | OcsFFT.Core/SelfTest/SequencerIsolatedTests.cs | 61 | SequencerIsolatedSuite, SequencerIsolatedTests |
 | OcsFFT.Core/SelfTest/SequencerProMarketTests.cs | 89 | SequencerProMarketTests |

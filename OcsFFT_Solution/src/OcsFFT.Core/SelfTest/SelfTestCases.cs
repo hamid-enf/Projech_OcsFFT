@@ -38410,6 +38410,20 @@ steps:
         {
             SelfTestHost.Section("The Morlet scalogram (R196)");
 
+            var proCwt = CwtProMarketAnalyzer.AnalyzePro(new double[32], 1000, 1, 1);
+            SelfTestHost.Check(proCwt.Wavelet == WaveletKind.Morlet && proCwt.SynchrosqueezedDb == null,
+                "cwt wrapper does not label a magnitude copy as synchrosqueezing");
+            SelfTestHost.CheckThrows<NotSupportedException>(delegate
+                { CwtProMarketAnalyzer.AnalyzePro(new double[32], 1000, 1, 1, WaveletKind.Paul); },
+                "cwt wrapper refuses unimplemented Paul analysis");
+            SelfTestHost.CheckThrows<NotSupportedException>(delegate
+                { CwtWaveletKernels.AnalyzeWithKind(new double[32], 1000, 1, 1, WaveletKind.Dog2); },
+                "cwt wrapper refuses unimplemented DOG analysis");
+            SelfTestHost.CheckThrows<NotSupportedException>(delegate { CwtSynchrosqueeze.Squeeze(proCwt.ToCwtResult(), 1000); },
+                "cwt magnitude-only result cannot support synchrosqueezing");
+            SelfTestHost.CheckThrows<NotSupportedException>(delegate { CwtSynchrosqueeze.InstantaneousFrequency(proCwt.ToCwtResult(), 0); },
+                "cwt magnitude ridge is not instantaneous frequency");
+
             var cwtCapture = new CaptureData { Samples = new double[32], SampleRateHz = 1000.0 };
             SelfTestHost.Check(Cwt8GAnalyzer.DescribeCapture(cwtCapture).Contains("assumed raw")
                 && Cwt8GAnalyzer.DescribeCapture(cwtCapture).Contains("physical continuity unverified"),
