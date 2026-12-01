@@ -105,6 +105,14 @@ assert math_add.count('ResetMathWarmHistory();') >= 3  # seam, anchor disagreeme
 assert 'string.Equals(_mathWarmFormula, _mathFormula, StringComparison.Ordinal)' in math_eval
 assert 'ResetMathWarmHistory();' in math_eval.split('long start = long.MinValue;', 1)[0]
 print('PASS math warm tails retire on discontinuity and formula/rate edits (static wiring only)')
+centre = scope.split('internal static double RollingGroupCentreSeconds(', 1)[1].split('internal static void PlanPlanarRollingDrain(', 1)[0]
+assert 'GroupSpan(d, mode == AcquireMode.HighRes)' in centre
+assert 'GroupCenterOffsetSeconds(span, activeRate * d)' in centre
+assert 'RollingGroupCentreSeconds(\n                            geo.ActiveSampleRate, geo.DecimFactor, geo.AcquireMode)' in rolling
+assert 'RollingGroupCentreSeconds(\n                geo.ActiveSampleRate, geo.DecimFactor, geo.AcquireMode)' in scope
+assert 'RollingGroupCentreSeconds(tickRateR66, mathDecimation, mathMode)' in tick
+assert 'mathCentre, mathAnchor);' in tick
+print('PASS shared rolling group-centre uses the raw clock for channels and math (static wiring only)')
 assert '&& PlanarFastMetricsEligibleForWire(_runXferFamily);' in scope
 policy = scope.split('internal static bool PlanarFastMetricsEligibleForWire(', 1)[1].split('private bool IsFastMetricsReadoutActive()', 1)[0]
 assert 'return family == Enf.OcsFFT.Core.Signals.WireFamily.Raw;' in policy

@@ -80,8 +80,10 @@ internal static class ScopeRollingWindowIntegration
         RunControlChangeParity();
         RunRollingDisplayTransitions();
         RunRollingMathGap();
-        RunTickMathDisplay(AcquireMode.Sample);
-        RunTickMathDisplay(AcquireMode.HighRes);
+        RunTickMathDisplay(AcquireMode.Sample, 3, false);
+        RunTickMathDisplay(AcquireMode.HighRes, 3, false);
+        RunTickMathDisplay(AcquireMode.HighRes, 1, false);
+        RunTickMathDisplay(AcquireMode.Sample, 3, true);
         RunRollingFaultRetirement();
         RunRollingTickMappingPolicy();
     }
@@ -593,7 +595,7 @@ internal static class ScopeRollingWindowIntegration
     // Complete RunDrainTick including provenance, synchronized blocks,
     // math evaluation and native mirror. Two synthetic ticks with a gap;
     // this is not the visible UI dispatcher or a physical clock test.
-    private static void RunTickMathDisplay(AcquireMode mode)
+    private static void RunTickMathDisplay(AcquireMode mode, int decimation, bool differentDeskews)
     {
         OscilloscopeWindow window = null;
         PlanarLiveSession session = null;
@@ -606,10 +608,17 @@ internal static class ScopeRollingWindowIntegration
             Set(window, "_hideChartRender", false);
             object inputs = Get<object>(window, "_drainIn");
             Type inputType = inputs.GetType();
+            double inputRate = 1000.0 / decimation;
+            inputType.GetField("ActiveSampleRate").SetValue(inputs, inputRate);
+            inputType.GetField("DecimFactor").SetValue(inputs, decimation);
             inputType.GetField("PointsPerTick").SetValue(inputs, 1000);
             inputType.GetField("MathVdiv").SetValue(inputs, 1.0);
+            Set(window, "_activeSampleRate", inputRate); Set(window, "_decimFactor", decimation);
             var visible = (bool[])inputType.GetField("Visible").GetValue(inputs);
             visible[0] = visible[2] = true;
+            double skew = differentDeskews ? 0.0002 : 0.0;
+            var offsets = (double[])inputType.GetField("XOffsetSeconds").GetValue(inputs);
+            offsets[0] = skew; offsets[2] = -skew;
             Set(window, "_drainInputs", inputs);
             var chart = Get<Enf.OcsFFT.App.Controls.NativeScopeChart>(window, "ScopeChart");
             chart.BeginFixedFifoStream(4096);
@@ -624,12 +633,12 @@ internal static class ScopeRollingWindowIntegration
             Set(window, "_runPlanarSourcesFrozen", new[] { a, b });
             Set(window, "_mathFormula", "CH1 + CH3");
             typeof(OscilloscopeWindow).GetMethod("MathTickEnsure", PrivateInstance).Invoke(window, null);
-            ScopeTapHub.RunStarted(sources.Length, 1000.0 / 3, "rolling", 16,
+            ScopeTapHub.RunStarted(sources.Length, inputRate, "rolling", 16,
                 AcquisitionProvenance.Default, out producer);
             Type contextType = typeof(OscilloscopeWindow).GetNestedType("DrainTapContext", BindingFlags.NonPublic);
             object context = Activator.CreateInstance(contextType, new object[] { producer });
             MethodInfo tick = typeof(OscilloscopeWindow).GetMethod("RunDrainTick", PrivateInstance);
-            int span = mode == AcquireMode.HighRes ? 6 : 3;
+            int span = decimation * (mode == AcquireMode.HighRes ? 2 : 1);
             double expectedCentre = (span - 1) / 2000.0;
             ok = true;
             for (int k = 0; k < 2; k++)
@@ -655,17 +664,27 @@ internal static class ScopeRollingWindowIntegration
                         && Math.Abs(ms[i] - (d0[idx] + d2[idx])) < 1e-9;
                 }
                 long mathEnd = Get<long>(window, "_mathLastEndIndex");
-                double channelTime = double.NaN, mathTime = double.NaN;
+                double channelTime = double.NaN, otherTime = double.NaN, mathTime = double.NaN;
+                double channelLast = double.NaN, otherLast = double.NaN, mathLast = double.NaN;
                 bool time = mathEnd > 0 && chart.TryGetStreamSampleTimeSeconds(0, 0, out channelTime)
+                    && chart.TryGetStreamSampleTimeSeconds(2, 0, out otherTime)
                     && chart.TryGetStreamSampleTimeSeconds(5, 0, out mathTime)
-                    && Math.Abs(channelTime - expectedCentre) < 1e-12 && Math.Abs(mathTime - expectedCentre) < 1e-12;
+                    && chart.TryGetStreamSampleTimeSeconds(0, mathEnd - 1, out channelLast)
+                    && chart.TryGetStreamSampleTimeSeconds(2, mathEnd - 1, out otherLast)
+                    && chart.TryGetStreamSampleTimeSeconds(5, mathEnd - 1, out mathLast)
+                    && Math.Abs(channelTime - (expectedCentre + skew)) < 1e-12
+                    && Math.Abs(otherTime - (expectedCentre - skew)) < 1e-12
+                    && Math.Abs(mathTime - expectedCentre) < 1e-12
+                    && Math.Abs(channelLast - mathLast - skew) < 1e-12
+                    && Math.Abs(otherLast - mathLast + skew) < 1e-12;
                 var provenance = ScopeTapHub.Current.Provenance;
-                bool prov = provenance.AcquireMode == mode && provenance.LowRateDecimFactor == 3
+                bool prov = provenance.AcquireMode == mode && provenance.LowRateDecimFactor == decimation
                     && Math.Abs(provenance.EffectiveSampleRateHz - (1000.0 / span)) < 1e-9;
                 bool stage = values && time && prov && chart.StreamBackwardChunkDrops() == 0
                     && a.EmitWireIndex == start + 64 && b.EmitWireIndex == start + 64;
                 if (!stage) detail += " tick=" + k + " values=" + values + " pair=" + paired
-                    + " times=" + channelTime + "/" + mathTime + " expected=" + expectedCentre
+                    + " times=" + channelTime + "/" + otherTime + "/" + mathTime + " expected=" + expectedCentre
+                    + " last=" + channelLast + "/" + otherLast + "/" + mathLast
                     + " prov=" + prov + " cursor=" + a.EmitWireIndex;
                 ok &= stage;
             }
@@ -686,7 +705,8 @@ internal static class ScopeRollingWindowIntegration
             if (session != null) session.Dispose();
             device.Dispose();
         }
-        SelfTestHost.Check(ok, "full rolling tick displays aligned math and group-centre time in " + mode, detail);
+        SelfTestHost.Check(ok, "full rolling tick displays aligned math and group-centre time in " + mode + " D=" + decimation
+            + (differentDeskews ? " with distinct deskews" : ""), detail);
     }
 
     private static void RunRollingFaultRetirement()

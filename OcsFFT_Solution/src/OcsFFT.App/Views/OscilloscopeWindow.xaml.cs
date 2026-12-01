@@ -13843,6 +13843,16 @@ namespace Enf.OcsFFT.App.Views
             }));
         }
 
+        // activeRate is the post-decimation, pre-acquisition-mode rate.
+        // HighRes doubles the group span but does not double the raw input
+        // clock; using activeRate * span incorrectly halves its time offset.
+        internal static double RollingGroupCentreSeconds(double activeRate, int decimation, AcquireMode mode)
+        {
+            int d = Math.Max(1, decimation);
+            int span = Core.Signals.DecimationGeometry.GroupSpan(d, mode == AcquireMode.HighRes);
+            return Core.Signals.DecimationGeometry.GroupCenterOffsetSeconds(span, activeRate * d);
+        }
+
         /// <summary>Plan the synchronized pump in the source's input grid.
         /// Backlog and reader cursor count input samples, not the decimated
         /// outputs. The cap and first-block time-box exemption still apply per
@@ -13955,10 +13965,8 @@ namespace Enf.OcsFFT.App.Views
                         long subEpoch = observeFrontEnd ? ScopeTapHub.MsoSubscriptionEpoch : -1L;
                         var values = tapContext.RollingProcessor.Process(block, geo.AcquireMode,
                             Math.Max(1, geo.DecimFactor), geo.AvgCount, geo.ActiveSampleRate, observeFrontEnd);
-                        int groupSpan = Core.Signals.DecimationGeometry.GroupSpan(
-                            geo.DecimFactor, geo.AcquireMode == AcquireMode.HighRes);
-                        double groupCentre = Core.Signals.DecimationGeometry.GroupCenterOffsetSeconds(
-                            groupSpan, geo.ActiveSampleRate * groupSpan);
+                        double groupCentre = RollingGroupCentreSeconds(
+                            geo.ActiveSampleRate, geo.DecimFactor, geo.AcquireMode);
                         long ratio = (long)Math.Max(1, geo.DecimFactor)
                             * (geo.AcquireMode == AcquireMode.HighRes ? 2 : 1);
                         for (int p = 0; p < planes.Length; p++)
@@ -14998,8 +15006,15 @@ namespace Enf.OcsFFT.App.Views
                         // The R272 envelope decimator and its buffers are
                         // retired with the append paths — the last
                         // chart-series write just left the drain path.
+                        int mathDecimation = tickInR66 != null ? tickInR66.DecimFactor : _decimFactor;
+                        AcquireMode mathMode = tickInR66 != null ? tickInR66.AcquireMode : _acquireMode;
+                        double mathCentre = RollingGroupCentreSeconds(tickRateR66, mathDecimation, mathMode);
+                        // Math pairs operands by output index, before channel
+                        // deskew; distinct operand deskews cannot supply one
+                        // unambiguous offset without resampling. Use the common
+                        // group centre only. Math X-position is a render offset.
                         ScopeChart.FeedStreamMirror(5, mathView, mathRate,
-                            0, mathAnchor);   // R282at-B21: the math line's X-position rides the render's window (view - MathXPosSeconds), never the data time
+                            mathCentre, mathAnchor);
                     }
                     _mathFailStreak = 0;
                 }
@@ -16376,14 +16391,10 @@ namespace Enf.OcsFFT.App.Views
             // it too: a correction the user cannot see is one they cannot
             // check.
             //
-            // The raw rate is DERIVED (output rate x span) rather than
-            // read from the board constant, so a grid that is not the
-            // nominal 3700 Hz still lands right.
-            int groupSpanR634 = Core.Signals.DecimationGeometry.GroupSpan(
-                geo.DecimFactor, geo.AcquireMode == AcquireMode.HighRes);
-            double groupCentreR634 =
-                Core.Signals.DecimationGeometry.GroupCenterOffsetSeconds(
-                    groupSpanR634, rate * groupSpanR634);
+            // geo.ActiveSampleRate is before HighRes pairing; the raw
+            // clock is that rate times D, not times the HighRes group span.
+            double groupCentreR634 = RollingGroupCentreSeconds(
+                geo.ActiveSampleRate, geo.DecimFactor, geo.AcquireMode);
             // Always report the current mode, even a non-pair mode, so a
             // later switch back cannot inherit a stale odd sample.
             chunk = _streamPairs[ch].Process(chunk, geo.AcquireMode);
