@@ -3176,10 +3176,18 @@ namespace Enf.OcsFFT.Core
 
                 PlanarMeasurementSnapshot meas = session.MeasurePlane(0, 0.020, sc0, AcquireMode.HighRes, 4, 1);
                 bool okMeas = meas.HasData && Math.Abs(meas.SampleRateHz - (fs / 8.0)) < 1e-6
-                    && Math.Abs(meas.Mean - 0.5) < 0.05 && meas.ValidSamples == 256;
+                    // The 20 ms window contains 2000 raw samples, not the
+                    // full 2048-sample capture. HighRes after decimation by
+                    // four produces 2000 / (4 * 2) = 250 valid outputs.
+                    && Math.Abs(meas.Mean - 0.5) < 0.05 && meas.ValidSamples == 250;
 
                 SelfTestHost.Check(okHr && okPk && okAvg && okSinc && okMathPts && okMathEnv && okFft && okStft && okMeas,
-                    "direct planar display builder, Math evaluator, FFT/STFT taps, and measurements honor decimation, acquire modes, BW limit, and Sinc reconstruction");
+                    "direct planar display builder, Math evaluator, FFT/STFT taps, and measurements honor decimation, acquire modes, BW limit, and Sinc reconstruction",
+                    "HighRes=" + okHr + " Peak=" + okPk + " Average=" + okAvg + " Sinc=" + okSinc
+                    + " MathPoints=" + okMathPts + " MathEnvelope=" + okMathEnv + " FFT=" + okFft
+                    + " STFT=" + okStft + " Measurement=" + okMeas + " measurementSamples=" + meas.ValidSamples
+                    + " measurementRate=" + meas.SampleRateHz.ToString("R", System.Globalization.CultureInfo.InvariantCulture)
+                    + " measurementMean=" + meas.Mean.ToString("R", System.Globalization.CultureInfo.InvariantCulture));
             }
         }
     }
