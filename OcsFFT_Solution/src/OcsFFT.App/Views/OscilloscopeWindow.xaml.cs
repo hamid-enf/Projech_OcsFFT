@@ -5920,18 +5920,16 @@ namespace Enf.OcsFFT.App.Views
             if (t1 > right) right = t1;
         }
 
-        // null means this sweep must keep the previous per-source path. A
-        // zero-count block instead means the synchronized planar path was
-        // selected but no data is available yet.
+        // null means all sources are non-planar. A zero-count block means
+        // the planar path was selected but no data is available yet. Large
+        // requests use bounded copies without sewing across a known gap.
         internal static Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedBlock TryReadPlanarAutoBlock(
             ISampleSource[] sources, Enf.OcsFFT.Core.Acquisition.PlanarLiveSession session,
             int count, double expectedRawRate)
         {
             var byPlane = MapAdvancedPlanarSources(sources, session);
-            if (byPlane == null || count < 1
-                || count > Enf.OcsFFT.Core.Acquisition.PlanarAcquisitionStore.MaxSynchronizedDisplayPoints
-                || !PlanarAdvancedCursorsAligned(byPlane)) return null;
-            return new Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedReader(session, byPlane, expectedRawRate).Read(count);
+            if (byPlane == null) return null;
+            return new Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedReader(session, byPlane, expectedRawRate).ReadContiguous(count);
         }
 
         // A normal-mode fit probe consumes a contiguous block from every
@@ -8357,10 +8355,10 @@ namespace Enf.OcsFFT.App.Views
                     {
                         Interlocked.Increment(ref _pathTriggerAdvanced);
                         // The AUTO handoff waits for the trigger worker to exit
-                        // before sweeping. An unaligned AUTO source set still
-                        // uses the existing alignment fallback.
+                        // before sweeping; planar cursor skew is an error,
+                        // not permission for independent per-channel pulls.
                         bool planarHandled = TryCaptureMultiPlanarAdvanced(generation, armRev, triggerChannel, pairedChannel,
-                            advanced, rawPre, rawPost, _activeSampleRate * capDecim, _autoMode,
+                            advanced, rawPre, rawPost, _activeSampleRate * capDecim,
                             probeNormalFit ? (Func<bool>)(delegate { return MonoClock.DueSince(armStartTicks, 900); }) : null,
                             out result);
                         if (!planarHandled)
@@ -8614,14 +8612,13 @@ namespace Enf.OcsFFT.App.Views
 
         private bool TryCaptureMultiPlanarAdvanced(int generation, int armRev,
             int triggerChannel, int dataChannel, IStreamTrigger trigger, int pre, int post,
-            double expectedRawRate, bool autoAllowsAlignmentFallback, Func<bool> timeout, out TriggeredCaptureResult result)
+            double expectedRawRate, Func<bool> timeout, out TriggeredCaptureResult result)
         {
             result = null;
             var session = _runPlanarShadow;
             var sources = _sources;
             var byPlane = MapAdvancedPlanarSources(sources, session);
             if (byPlane == null) return false;
-            if (autoAllowsAlignmentFallback && !PlanarAdvancedCursorsAligned(byPlane)) return false;
             if (triggerChannel < 0 || triggerChannel >= sources.Length || sources[triggerChannel] == null)
                 throw new InvalidOperationException("Planar advanced trigger channel is unavailable.");
             var triggerSource = sources[triggerChannel] as Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource;

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace Enf.OcsFFT.Core.Acquisition
 {
@@ -81,6 +82,68 @@ namespace Enf.OcsFFT.Core.Acquisition
                 if (!(rate > 0) || double.IsInfinity(rate) || Math.Abs(rate - _expectedRate) > _expectedRate * 1e-9)
                     throw new InvalidOperationException("Planar synchronized source rate does not match the active grid.");
             }
+        }
+
+        /// <summary>Read up to count contiguous samples in bounded copies.
+        /// Stops at a known gap or the currently available tail. If a new
+        /// gap/overrun appears between copies, fail instead of joining epochs.
+        /// Source cursors already advanced by earlier copies are not rolled
+        /// back on failure. Peak aggregate array payload can approach twice
+        /// the 64 MiB request limit while the result is assembled.</summary>
+        public PlanarSynchronizedBlock ReadContiguous(int count)
+        {
+            return ReadContiguous(count, null);
+        }
+
+        // Internal seam for deterministic ingress interleaving tests.
+        internal PlanarSynchronizedBlock ReadContiguous(int count, Action<int> afterCopy)
+        {
+            const long aggregatePayloadLimit = 64L * 1024 * 1024;
+            if (count < 1 || (long)count * _sources.Length > aggregatePayloadLimit / sizeof(double))
+                throw new ArgumentOutOfRangeException("count", "Synchronized aggregate exceeds the 64 MiB sample-payload limit.");
+            int chunkLimit = PlanarAcquisitionStore.MaxSynchronizedDisplayPoints;
+            if (count <= chunkLimit) return Read(count);
+            var parts = new List<PlanarSynchronizedBlock>();
+            int total = 0;
+            bool estimated = false;
+            PlanarSynchronizedBlock first = null, last = null;
+            try
+            {
+                while (total < count)
+                {
+                    int request = Math.Min(chunkLimit, count - total);
+                    var part = Read(request);
+                    if (afterCopy != null) afterCopy(parts.Count);
+                    if (first == null) first = part;
+                    else if (part.Overflowed || part.SkippedSamples > 0 || part.SkippedGapEvents > 0
+                        || (part.Count > 0 && part.StartG != first.StartG + total))
+                        throw new InvalidOperationException("Synchronized aggregate encountered a gap or overrun between copies.");
+                    estimated |= part.Estimated;
+                    last = part;
+                    if (part.Count == 0) break;
+                    parts.Add(part);
+                    total += part.Count;
+                    if (part.Count < request || part.GapAfter) break;
+                }
+                if (parts.Count == 0) return first;
+                if (parts.Count == 1)
+                    return new PlanarSynchronizedBlock(first.Planes, first.StartG, first.SkippedSamples,
+                        first.SkippedGapEvents, first.Overflowed, last.GapAfter, estimated, first.SampleRateHz);
+                var planes = new double[_sources.Length][];
+                for (int p = 0; p < planes.Length; p++)
+                {
+                    planes[p] = new double[total];
+                    int offset = 0;
+                    foreach (var part in parts)
+                    {
+                        Array.Copy(part.Planes[p], 0, planes[p], offset, part.Count);
+                        offset += part.Count;
+                    }
+                }
+                return new PlanarSynchronizedBlock(planes, first.StartG, first.SkippedSamples,
+                    first.SkippedGapEvents, first.Overflowed, last.GapAfter, estimated, first.SampleRateHz);
+            }
+            catch { _failed = true; throw; }
         }
 
         public PlanarSynchronizedBlock Read(int maxCount)

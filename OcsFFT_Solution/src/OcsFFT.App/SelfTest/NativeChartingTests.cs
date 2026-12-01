@@ -405,10 +405,13 @@ namespace Enf.OcsFFT.App
                     && second.SkippedGapEvents == 1 && a.EmitWireIndex == 9 && b.EmitWireIndex == 9
                     && a.SamplesEmitted == 6 && b.SamplesEmitted == 6;
                 b.SyncCursorTo(10);
-                ok &= Enf.OcsFFT.App.Views.OscilloscopeWindow.TryReadPlanarAutoBlock(sources, session, 8, 1000) == null
-                    && a.EmitWireIndex == 9 && b.EmitWireIndex == 10;
+                bool skewRefused = false;
+                try { Enf.OcsFFT.App.Views.OscilloscopeWindow.TryReadPlanarAutoBlock(sources, session, 8, 1000); }
+                catch (InvalidOperationException) { skewRefused = true; }
+                ok &= skewRefused && a.EmitWireIndex == 9 && b.EmitWireIndex == 10;
                 a.SyncCursorTo(10);
-                ok &= Enf.OcsFFT.App.Views.OscilloscopeWindow.TryReadPlanarAutoBlock(sources, session, 65537, 1000) == null;
+                var largeDry = Enf.OcsFFT.App.Views.OscilloscopeWindow.TryReadPlanarAutoBlock(sources, session, 65537, 1000);
+                ok &= largeDry != null && largeDry.Count == 0 && a.EmitWireIndex == 10 && b.EmitWireIndex == 10;
                 CoreSelfTest.Check(ok, "AUTO planar block uses aligned shared samples and reports gaps without silently aligning skewed cursors");
             }
             finally { session.Dispose(); device.Dispose(); }

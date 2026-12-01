@@ -54,6 +54,7 @@ namespace Enf.OcsFFT.Core
             CheckDirectPlanarEdgeHighIndex();
             CheckSynchronizedTriggerReadEpochs();
             CheckPlanarSynchronizedReader();
+            CheckLargeSynchronizedRead();
             CheckPlanarCaptureWindowPrimitive();
             CheckChunkedPlanarCaptureWindow();
             CheckChunkedPlanarCaptureInterleavings();
@@ -2083,6 +2084,84 @@ namespace Enf.OcsFFT.Core
                 SelfTestHost.Check(ok, "synchronized planar reader reports and accounts for pre-read retention overrun");
             }
             finally { overrunSession.Dispose(); overrunDevice.Dispose(); }
+        }
+
+        private static void CheckLargeSynchronizedRead()
+        {
+            var device = new FrameTestDevice();
+            var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0, 1 }, 65536, null,
+                new[] { "CH1", "CH2" });
+            try
+            {
+                var a = new PlanarChannelStreamSource(session, device, 0, "CH1", 1000);
+                var b = new PlanarChannelStreamSource(session, device, 1, "CH2", 1000);
+                var reader = new PlanarSynchronizedReader(session, new[] { a, b }, 1000);
+                const int n = 70000;
+                var left = new short[n]; var right = new short[n];
+                for (int i = 0; i < n; i++) { left[i] = (short)(i % 1000); right[i] = (short)(-i % 1000); }
+                device.Emit(new PlanarFrameGroup
+                {
+                    FirstSampleIndex = 0, SampleCount = n, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { left, right }
+                });
+                device.Emit(new PlanarFrameGroup
+                {
+                    FirstSampleIndex = n + 10, SampleCount = 4, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { new short[] { 1, 2, 3, 4 }, new short[] { 11, 12, 13, 14 } }
+                });
+                var first = reader.ReadContiguous(n + 16);
+                bool ok = first.Count == n && first.StartG == 0 && first.GapAfter
+                    && first.Planes[0][65535] == left[65535] && first.Planes[1][65536] == right[65536]
+                    && first.Planes[0][n - 1] == left[n - 1]
+                    && a.EmitWireIndex == n && b.EmitWireIndex == n;
+                var second = reader.ReadContiguous(70000);
+                ok &= second.Count == 4 && second.StartG == n + 10 && second.SkippedSamples == 10
+                    && second.SkippedGapEvents == 1 && second.Planes[0][0] == 1 && second.Planes[1][3] == 14
+                    && a.EmitWireIndex == n + 14 && b.EmitWireIndex == n + 14
+                    && a.SamplesEmitted == n + 4 && b.SamplesEmitted == n + 4;
+                bool rejected = false;
+                try { reader.ReadContiguous(int.MaxValue); } catch (ArgumentOutOfRangeException) { rejected = true; }
+                ok &= rejected && a.EmitWireIndex == n + 14 && b.EmitWireIndex == n + 14;
+                SelfTestHost.Check(ok, "large synchronized read spans bounded copies, stops at a gap, and respects its payload budget");
+            }
+            finally { session.Dispose(); device.Dispose(); }
+
+            var raceDevice = new FrameTestDevice();
+            var raceSession = new PlanarLiveSession(raceDevice, SampleCodeFormat.Int16, new[] { 0 }, 65536, null,
+                new[] { "CH1" });
+            try
+            {
+                var source = new PlanarChannelStreamSource(raceSession, raceDevice, 0, "CH1", 1000);
+                var reader = new PlanarSynchronizedReader(raceSession, new[] { source }, 1000);
+                var frame = new PlanarFrameGroup
+                {
+                    FirstSampleIndex = 0, SampleCount = 65536, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16) }, Int16Planes = new[] { new short[65536] }
+                };
+                raceDevice.Emit(frame);
+                bool fault = false, retired = false;
+                try
+                {
+                    reader.ReadContiguous(65540, delegate(int part)
+                    {
+                        if (part != 0) return;
+                        frame.FirstSampleIndex = 65546; frame.SampleCount = 4;
+                        frame.Int16Planes = new[] { new short[] { 1, 2, 3, 4 } };
+                        raceDevice.Emit(frame);
+                    });
+                }
+                catch (InvalidOperationException) { fault = true; }
+                try { reader.Read(1); } catch (InvalidOperationException) { retired = true; }
+                SelfTestHost.Check(fault && retired && source.EmitWireIndex == 65550
+                    && source.GapSamples == 10 && source.SamplesEmitted == 65540,
+                    "large synchronized read refuses a gap that arrives between copies and retires without rollback");
+            }
+            finally { raceSession.Dispose(); raceDevice.Dispose(); }
         }
 
         private static void CheckSynchronizedTriggerReadEpochs()

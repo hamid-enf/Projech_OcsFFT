@@ -89,16 +89,19 @@ assert 'bool planarHandled = TryCaptureMultiPlanarAdvanced(' in scope
 assert 'TryReadPlanarFitProbe(_sources, _runPlanarShadow, triggerChannel,' in scope
 assert 'ShouldProbeNormalFit(probeNormalFit, MonoClock.DueSince(armStartTicks, 900), result)' in scope
 assert '(timeout != null && timeout())' in advanced
-assert 'autoAllowsAlignmentFallback && !PlanarAdvancedCursorsAligned(byPlane)' in advanced
+assert 'autoAllowsAlignmentFallback' not in advanced
 assert 'result = TriggeredAcquisition.CaptureMultiAdvanced(' in scope
-print('PASS planar advanced trigger wired, with AUTO unaligned and probe/nonplanar fallbacks (static wiring only)')
+print('PASS planar advanced trigger and fit probe wired; nonplanar fallback remains (static wiring only)')
 
 auto = scope.split('private void AutoSweep()', 1)[1].split('private void ObserveAutoWireChunk', 1)[0] if 'private void ObserveAutoWireChunk' in scope.split('private void AutoSweep()', 1)[1] else scope.split('private void AutoSweep()', 1)[1].split('private void StopForZeroChannelIdle()', 1)[0]
 assert 'TryReadPlanarAutoBlock(_sources, _runPlanarShadow, rawRequest,' in auto
 assert 'planarBlock.SkippedSamples > 0' in auto and 'planarBlock.Overflowed' in auto
 assert '_autoDeepSeamPending[ch] = true;' in auto
 assert 'else chunk = PullAutoRawSegment(_sources[ch], rawRequest, out wireStart);' in auto
-print('PASS AUTO uses bounded planar blocks and marks known discontinuities; fallback remains (static wiring only)')
+auto_reader = scope.split('internal static Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedBlock TryReadPlanarAutoBlock(', 1)[1].split('internal static bool TryReadPlanarFitProbe(', 1)[0]
+assert 'if (byPlane == null) return null;' in auto_reader and '.ReadContiguous(count)' in auto_reader
+assert '!PlanarAdvancedCursorsAligned' not in auto_reader
+print('PASS AUTO uses contiguous planar blocks and marks known discontinuities; nonplanar fallback remains (static wiring only)')
 
 handoff = scope.split('private void FinishAutoSweepHandoff(', 1)[1].split('internal static bool ShouldStopPlanarAutoFailure', 1)[0]
 assert handoff.count('RequireHealthyPlanarTriggerIngress(sweepSession);') == 2
