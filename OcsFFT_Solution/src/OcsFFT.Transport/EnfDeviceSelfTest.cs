@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Transport / EnfDeviceSelfTest.cs
 // ---------------------------------------------------------------------------
 // R248 (P1 UI, phase 2): the ENF device backend, end-to-end against a
@@ -1258,7 +1258,24 @@ namespace Enf.OcsFFT.Transport
                 var req = new AcquisitionRequest { SampleRateHz = 1000000, ResolutionBits = 16 };
                 req.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
                 dev.Configure(req, EnfProtocol.TmRaw, 1);
-                dev.RawAdcAvailable += delegate { };
+                int rawSuffix = 0, rawEstimated = 0, planarSuffix = 0, planarEstimated = 0, alerts = 0;
+                dev.RawAdcAvailable += delegate(object sender, EnfRawAdcEventArgs e)
+                {
+                    if (e.FirstSampleIndex > 0)
+                    {
+                        if (e.SampleIndexEstimated) Interlocked.Increment(ref rawEstimated);
+                        Interlocked.Increment(ref rawSuffix);
+                    }
+                };
+                dev.PlanarDataAvailable += delegate(object sender, Enf.OcsFFT.Core.Acquisition.PlanarFrameEventArgs e)
+                {
+                    if (e.Group.FirstSampleIndex > 0)
+                    {
+                        if (e.Group.SampleIndexEstimated) Interlocked.Increment(ref planarEstimated);
+                        Interlocked.Increment(ref planarSuffix);
+                    }
+                };
+                dev.RunIntegrityFaultObserved += delegate(string reason) { Interlocked.Increment(ref alerts); };
                 dev.Start();
                 Func<uint, byte[]> packet = delegate(uint seq)
                 {
@@ -1269,13 +1286,20 @@ namespace Enf.OcsFFT.Transport
                 lostReplay.PushData(packet(0));
                 lostReplay.RetainForReplay(packet(1));
                 lostReplay.PushData(packet(2));
-                WaitFor(delegate { return dev.ReplayFailures != 0; }, 3000);
+                WaitFor(delegate { return Volatile.Read(ref alerts) > 0 && Volatile.Read(ref rawSuffix) > 0
+                    && Volatile.Read(ref planarSuffix) > 0; }, 5000);
                 SelfTestHost.Check(dev.ReplayFailures == 1 && dev.RecoveredUdpDatagrams == 0
                     && dev.DseqGaps == 1 && dev.WireAxisEstimated
-                    && lostReplay.CommandCount(EnfProtocol.CmdReplayGet) >= 3,
-                    "RAW replay: firmware ACK without delivered UDP fails integrity after bounded retries",
+                    && lostReplay.CommandCount(EnfProtocol.CmdReplayGet) >= 3
+                    && Volatile.Read(ref alerts) > 0 && Volatile.Read(ref rawSuffix) == 1
+                    && Volatile.Read(ref rawEstimated) == 1 && Volatile.Read(ref planarSuffix) == 1
+                    && Volatile.Read(ref planarEstimated) == 1,
+                    "RAW replay: failed retransmission marks held RAW and planar suffix estimated before delivery",
                     "requests=" + dev.ReplayRequests + " failures=" + dev.ReplayFailures
-                    + " recovered=" + dev.RecoveredUdpDatagrams + " gaps=" + dev.DseqGaps);
+                    + " recovered=" + dev.RecoveredUdpDatagrams + " gaps=" + dev.DseqGaps
+                    + " estimated=" + dev.WireAxisEstimated + " alerts=" + Volatile.Read(ref alerts)
+                    + " raw=" + Volatile.Read(ref rawEstimated) + "/" + Volatile.Read(ref rawSuffix)
+                    + " planar=" + Volatile.Read(ref planarEstimated) + "/" + Volatile.Read(ref planarSuffix));
                 dev.Stop();
             }
             var withoutMarker = new FakeEnfBoard();

@@ -148,3 +148,9 @@ assert 'block.Overflowed || block.SkippedSamples > 0 || block.SkippedGapEvents >
 assert 'block.Estimated && !allowApproximate' in policy
 assert 'anyIndexed && planarReader == null' in seg
 print('PASS segmented planar reader checks gap/overrun/index policy before feeding; nonplanar fallback remains (static wiring only)')
+
+recovery = Path('OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.ReliableUdp.cs').read_text()
+abandon = recovery.split('private void AbandonRecovery(', 1)[1].split('private void StopOrderedRecovery(', 1)[0]
+assert abandon.index('_wireAxisEstimated = true;') < abandon.index('OnDatagramCore(held.Bytes')
+assert abandon.index('_wireAxisEstimated = true;') < abandon.index('_repairFailures++')
+print('PASS failed replay marks held suffix estimated before parser publication (static wiring only)')

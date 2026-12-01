@@ -286,7 +286,17 @@ namespace Enf.OcsFFT.Transport
             {
                 if (_repairSid != sid || _repairGeneration != generation) return;
                 wasActive = _repairActive;
-                if (wasActive) _repairFailures++;
+                if (wasActive)
+                {
+                    // Mark the axis BEFORE releasing any held suffix. Its
+                    // PendingFrame captures this flag inside OnDatagramCore;
+                    // setting it afterwards could publish that very suffix as
+                    // verified even though replay has already failed. This
+                    // lock order is also used by CountHeldArrival and ordered
+                    // OnDatagramCore calls under _repairGate.
+                    lock (_gate) { _wireAxisEstimated = true; }
+                    _repairFailures++;
+                }
                 _repairActive = false;
                 var order = new List<uint>(_repairPending.Keys);
                 uint first = _repairNext;
@@ -303,7 +313,6 @@ namespace Enf.OcsFFT.Transport
             }
             if (wasActive)
             {
-                lock (_gate) { _wireAxisEstimated = true; }
                 Action<string> observer = RunIntegrityFaultObserved;
                 if (observer != null)
                     foreach (Action<string> callback in observer.GetInvocationList())
