@@ -80,6 +80,7 @@ internal static class ScopeRollingWindowIntegration
         RunControlChangeParity();
         RunRollingDisplayTransitions();
         RunRollingMathGap();
+        RunRollingMathShortWarmChunks();
         RunTickMathDisplay(AcquireMode.Sample, 3, false);
         RunTickMathDisplay(AcquireMode.HighRes, 3, false);
         RunTickMathDisplay(AcquireMode.HighRes, 1, false);
@@ -594,6 +595,107 @@ internal static class ScopeRollingWindowIntegration
         }
         catch (Exception ex) { cacheDetail = ex.ToString(); }
         SelfTestHost.Check(cacheOk, "rolling math invalidates equal-length formula history and reinitializes warmup after restart", cacheDetail);
+    }
+
+    // Multiple small synchronized drains keep the warmup shorter than its
+    // target. An independent scalar one-pole oracle sees each actual acquired
+    // sample once, including the state reset after a raw gap.
+    private static void RunRollingMathShortWarmChunks()
+    {
+        OscilloscopeWindow window = null;
+        PlanarLiveSession session = null;
+        ScopeTapProducer producer = null;
+        var device = new Device();
+        bool ok = false; string detail = "";
+        try
+        {
+            window = new OscilloscopeWindow(null); PrepareParityWindow(window, AcquireMode.Sample);
+            var configs = Get<ScopeChannel[]>(window, "_chanCfg");
+            configs[0].Configure(1, ChannelCoupling.DC, false, false, 1, 0);
+            configs[2].Configure(1, ChannelCoupling.DC, false, false, 1, 0);
+            session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0, 2 }, 65536, null,
+                new[] { "CH1", "CH3" });
+            var a = new PlanarChannelStreamSource(session, device, 0, "CH1", 1000);
+            var b = new PlanarChannelStreamSource(session, device, 1, "CH3", 1000);
+            var sources = Get<ISampleSource[]>(window, "_sources"); sources[0] = a; sources[2] = b;
+            Set(window, "_runDevice", device); Set(window, "_runPlanarShadow", session);
+            Set(window, "_runPlanarLive", true); Set(window, "_runXferFamily", WireFamily.Average);
+            Set(window, "_runPlanarSourcesFrozen", new[] { a, b });
+            Set(window, "_mathFormula", "lp(CH1, 1) + lp(CH3, 1)");
+            typeof(OscilloscopeWindow).GetMethod("MathTickEnsure", PrivateInstance).Invoke(window, null);
+            ScopeTapHub.RunStarted(sources.Length, 1000.0 / 3, "rolling", 16,
+                AcquisitionProvenance.Default, out producer);
+            Type contextType = typeof(OscilloscopeWindow).GetNestedType("DrainTapContext", BindingFlags.NonPublic);
+            object context = Activator.CreateInstance(contextType, new object[] { producer });
+            MethodInfo drain = typeof(OscilloscopeWindow).GetMethod("DrainPlanarRollingBlocks", PrivateInstance);
+            MethodInfo evaluate = typeof(OscilloscopeWindow).GetMethod("EvaluateMathAligned", PrivateInstance);
+            double alpha = 1 - Math.Exp(-2 * Math.PI / (1000.0 / 3));
+            double state0 = 0, state2 = 0; bool seeded = false;
+            int contiguousCount = 0; long previousEnd = 0;
+            ok = true;
+            for (int k = 0; k < 6; k++)
+            {
+                int start = k * 64 + (k == 5 ? 5 : 0);
+                var x = new short[64]; var y = new short[64];
+                for (int i = 0; i < 64; i++)
+                {
+                    x[i] = (short)(k == 1 || k == 4 ? 100 : (k == 5 ? 40 : 0));
+                    y[i] = (short)(k == 2 || k == 3 ? 60 : (k == 5 ? -20 : 0));
+                }
+                device.Emit(new PlanarFrameGroup { FirstSampleIndex = start, SampleCount = 64, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH3" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { x, y } });
+                bool delivered = (bool)drain.Invoke(window, new object[] { 1, context, session, 1000.0 / 3, 3,
+                    System.Diagnostics.Stopwatch.GetTimestamp(), 16.0, 64L });
+                if (!delivered) throw new InvalidOperationException("Short-chunk math drain failed.");
+                object[] args = { 1000.0 / 3, 0L };
+                var actual = (double[])evaluate.Invoke(window, args);
+                var deep = Get<ScopeAcquisition.DeepRing[]>(window, "_deepBuffer");
+                double[] d0 = deep[0].ToArray(), d2 = deep[2].ToArray();
+                long anchor = (long)args[1];
+                if (k == 5) { seeded = false; contiguousCount = 0; }
+                bool stage = actual.Length > 0 && d0.Length == d2.Length && d0.Length >= actual.Length
+                    && anchor == previousEnd + (k == 5 ? 2 : 0);
+                int first = d0.Length - actual.Length;
+                double maxError = 0;
+                for (int i = 0; i < actual.Length; i++)
+                {
+                    double v0 = d0[first + i], v2 = d2[first + i];
+                    if (!seeded) { state0 = v0; state2 = v2; seeded = true; }
+                    else { state0 += alpha * (v0 - state0); state2 += alpha * (v2 - state2); }
+                    maxError = Math.Max(maxError, Math.Abs(actual[i] - state0 - state2));
+                }
+                contiguousCount += actual.Length;
+                int want = Get<int>(window, "_mathWarmWant");
+                var lengths = Get<int[]>(window, "_mathWarmLen");
+                stage &= maxError < 1e-9 && lengths[0] == Math.Min(contiguousCount, want)
+                    && lengths[2] == Math.Min(contiguousCount, want);
+                if (!stage) detail += " stage=" + k + " error=" + maxError + " warm=" + lengths[0]
+                    + "/" + lengths[2] + " expected=" + Math.Min(contiguousCount, want)
+                    + " anchor=" + anchor + " prev=" + previousEnd;
+                ok &= stage;
+                previousEnd = anchor + actual.Length;
+            }
+            ok &= a.EmitWireIndex == 389 && b.EmitWireIndex == 389
+                && Get<long>(window, "_pathLegacyChunkCalls") == 0;
+        }
+        catch (Exception ex) { ok = false; detail += ex.ToString(); }
+        finally
+        {
+            if (producer != null) ScopeTapHub.TryRunStopped(producer);
+            if (window != null)
+            {
+                Set(window, "_running", false); Set(window, "_runPlanarLive", false);
+                Set(window, "_runDevice", null); Set(window, "_runPlanarShadow", null);
+                Set(window, "_runPlanarSourcesFrozen", null);
+                var attached = Get<ISampleSource[]>(window, "_sources"); Array.Clear(attached, 0, attached.Length);
+                window.Close();
+            }
+            if (session != null) session.Dispose();
+            device.Dispose();
+        }
+        SelfTestHost.Check(ok, "short planar math chunks do not duplicate warm history and reset on gap", detail);
     }
 
     // Complete RunDrainTick including provenance, synchronized blocks,
