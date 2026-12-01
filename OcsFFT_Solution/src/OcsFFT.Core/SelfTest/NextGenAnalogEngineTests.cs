@@ -1390,7 +1390,11 @@ namespace Enf.OcsFFT.Core
                     0.15, 0, 0, 2, 2, 128, outMaps, windows, out trigger, out rate, out estimated, out overflow, true);
                 ok &= second == 1 && trigger == 16 && session.Store.CalibrationTransitions == 1
                     && Math.Abs(windows[0][2] - 0.2) < 1e-12;
-                SelfTestHost.Check(ok, "direct planar trigger scans with current calibration atomically with retained data");
+                search = 7; // retired by the calibration transition at index 11
+                int afterRetire = session.Store.TryScanEdgeTriggerWindow(0, ref search, default(ChannelLinearMap),
+                    0.15, 0, 0, 2, 2, 128, outMaps, windows, out trigger, out rate, out estimated, out overflow, true);
+                ok &= afterRetire == 1 && overflow && trigger == 16;
+                SelfTestHost.Check(ok, "direct planar trigger scans with current calibration and reports retired search positions");
             }
             finally { session.Dispose(); device.Dispose(); }
         }

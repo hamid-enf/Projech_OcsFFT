@@ -105,6 +105,7 @@ namespace Enf.OcsFFT.App
             DirectDrainSourceIdentityContract();
             PlanarWarningIndependence();
             PlanarTriggerIngressHealth();
+            PlanarTriggerRetentionOverrun();
             TriggerExpandedWindowBounds();
             PlanarRecorderVerdictEvidence();
             DirectPlanarStandaloneAndZeroAllocXy();
@@ -168,6 +169,15 @@ namespace Enf.OcsFFT.App
             catch (ArgumentOutOfRangeException) { postRejected = true; }
             CoreSelfTest.Check(ok && totalRejected && multiplyRejected && negativeRejected && postRejected,
                 "trigger raw window expands without integer overflow before any capture path");
+        }
+
+        private static void PlanarTriggerRetentionOverrun()
+        {
+            Enf.OcsFFT.App.Views.OscilloscopeWindow.RequirePlanarTriggerScanRetained(false);
+            bool refused = false;
+            try { Enf.OcsFFT.App.Views.OscilloscopeWindow.RequirePlanarTriggerScanRetained(true); }
+            catch (InvalidOperationException) { refused = true; }
+            CoreSelfTest.Check(refused, "direct planar trigger refuses an observed retention overrun rather than silently missing events");
         }
 
         private static void PlanarTriggerIngressHealth()

@@ -45,5 +45,6 @@ scan = store.split('public int TryScanEdgeTriggerWindow(', 1)[1].split('/// <sum
 assert 'bool useCurrentHardwareMap = false' in scan
 assert scan.index('lock (_writeGate)') < scan.index('if (useCurrentHardwareMap) triggerMap = _hardwareMaps[triggerPlane];')
 assert 'var trigMap = default(Enf.OcsFFT.Core.Acquisition.ChannelLinearMap);' in fast
-assert 'out bool _,\n                    true);' in fast
+assert 'out bool overflowed,\n                    true);' in fast
+assert fast.index('RequirePlanarTriggerScanRetained(overflowed);') < fast.index('if (scan == 1)')
 print('PASS direct edge scans with map chosen under the store write lock (static wiring only)')

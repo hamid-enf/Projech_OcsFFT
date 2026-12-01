@@ -8461,6 +8461,12 @@ namespace Enf.OcsFFT.App.Views
             return true;
         }
 
+        internal static void RequirePlanarTriggerScanRetained(bool overflowed)
+        {
+            if (overflowed)
+                throw new InvalidOperationException("Planar edge trigger stopped: the scan fell behind retained data; trigger events may have been missed. Restart acquisition or reduce the rate/window.");
+        }
+
         private bool TryCaptureMultiPlanarEdgeFast(
             int generation,
             int armRev,
@@ -8535,9 +8541,12 @@ namespace Enf.OcsFFT.App.Views
                     out long triggerG,
                     out double _,
                     out bool estimated,
-                    out bool _,
+                    out bool overflowed,
                     true);
 
+                // A result found after an eviction cannot justify a claim that
+                // the trigger search was continuous or that no event was missed.
+                RequirePlanarTriggerScanRetained(overflowed);
                 // Reject faults observed during the scan as well as before it.
                 // A later concurrent fault cannot be excluded by this check.
                 RequireHealthyPlanarTriggerIngress(session);
