@@ -91,6 +91,13 @@ internal static class ScopeRollingWindowIntegration
         return result.ToArray();
     }
 
+    private static bool Same(double[] a, double[] b)
+    {
+        if (a.Length != b.Length) return false;
+        for (int i = 0; i < a.Length; i++) if (a[i] != b[i]) return false;
+        return true;
+    }
+
     private static void RunMode(AcquireMode mode)
     {
         OscilloscopeWindow window = null;
@@ -202,8 +209,34 @@ internal static class ScopeRollingWindowIntegration
                 + " seams=" + (seams == null ? -1 : seams.Length)
                 + " blocks=" + Get<long>(window, "_pathRollingPlanarBlocks")
                 + " legacy=" + Get<long>(window, "_pathLegacyChunkCalls");
+
+            if (mode == AcquireMode.Sample)
+            {
+                MethodInfo snapshotStop = typeof(OscilloscopeWindow).GetMethod("SnapshotPlanarTailToDeepBufferOnStop", PrivateInstance);
+                deep[2].Clear();
+                snapshotStop.Invoke(window, new object[] { session, device });
+                bool nonRawPreserved = Same(deep0, deep[0].ToArray()) && deep[2].Count == 0;
+                Set(window, "_runXferFamily", WireFamily.Raw);
+                sources[2] = null;
+                snapshotStop.Invoke(window, new object[] { session, device });
+                bool mixedPreserved = Same(deep0, deep[0].ToArray()) && deep[2].Count == 0;
+                sources[2] = b;
+                snapshotStop.Invoke(window, new object[] { session, device });
+                bool directReconstructed = deep[0].Count > 0 && deep[2].Count > 0;
+                var rawBeforeFault = deep[0].ToArray();
+                deep[2].Clear();
+                frame.ChannelIds = new[] { "CH1", "wrong" };
+                device.Emit(frame);
+                snapshotStop.Invoke(window, new object[] { session, device });
+                bool faultPreserved = session.RejectedFrames > 0
+                    && Same(rawBeforeFault, deep[0].ToArray()) && deep[2].Count == 0;
+                SelfTestHost.Check(nonRawPreserved && mixedPreserved && directReconstructed && faultPreserved,
+                    "stop snapshot preserves processed histories for non-RAW, mixed and rejected ingress",
+                    "nonRaw=" + nonRawPreserved + " mixed=" + mixedPreserved + " raw=" + directReconstructed
+                        + " fault=" + faultPreserved);
+            }
         }
-        catch (Exception ex) { detail = ex.ToString(); }
+        catch (Exception ex) { detail = ex.ToString(); ok = false; }
         finally
         {
             if (producer != null) ScopeTapHub.TryRunStopped(producer);

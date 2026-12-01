@@ -12409,10 +12409,12 @@ namespace Enf.OcsFFT.App.Views
         private string StopRunDevice()
         {
             System.Threading.Interlocked.Increment(ref _drainGeneration);
-            if (!_triggerMode && _runPlanarShadow != null && ScopeTapHub.HasSubscribers)
+            if (!_triggerMode && ScopeTapHub.HasSubscribers
+                && MayReconstructPlanarStopTail(_runXferFamily, _runPlanarLive, _runPlanarShadow, _runDevice, _sources))
             {
                 var seedTap = _runPlanarFftTap
                     ?? new Enf.OcsFFT.Core.Acquisition.PlanarFftTap(_runPlanarShadow, _chanCfg, ChannelCatalog.AnalogInputCount);
+                seedTap.SetAcquisitionProcessing(_acquireMode, _decimFactor, _avgCount);
                 SeedScopeTapFromPlanarTailOnStop(_runPlanarShadow, seedTap);
             }
             ScopeTapHub.ClearPlanarFftTap();
@@ -12436,7 +12438,7 @@ namespace Enf.OcsFFT.App.Views
             Volatile.Write(ref _preparedPlanarReadySlot, -1);
             _lastConsumedPlanarSlot = -1;
             if (planarShadow != null && !_triggerMode)
-                SnapshotPlanarTailToDeepBufferOnStop(planarShadow);
+                SnapshotPlanarTailToDeepBufferOnStop(planarShadow, device);
             _runPlanarShadow = null;
             _fastMetricsFeed = null;
             _runFastMetrics = false;
@@ -13382,24 +13384,26 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
-        private void SnapshotPlanarTailToDeepBufferOnStop(Enf.OcsFFT.Core.Acquisition.PlanarLiveSession planar)
+        // Only the all-planar RAW direct drain omits the rolling deep/tap
+        // feeds and needs stop-time reconstruction. Non-RAW and mixed-source
+        // runs already own their processed histories; an empty channel is not
+        // permission to replace every other channel. Incomplete ingress cannot
+        // be reconstructed as though its retained tail were a complete run.
+        internal static bool MayReconstructPlanarStopTail(
+            Enf.OcsFFT.Core.Signals.WireFamily family, bool live,
+            Enf.OcsFFT.Core.Acquisition.PlanarLiveSession planar, IAcquisitionDevice device, ISampleSource[] sources)
         {
-            if (planar == null || _deepBuffer == null || _chanCfg == null || _deepBufferCap <= 0 || !_runPlanarLive) return;
-            bool needSnapshot = _runXferFamily == Enf.OcsFFT.Core.Signals.WireFamily.Raw
-                && !planar.Store.IsFaulted && planar.RejectedFrames == 0 && planar.FaultCount == 0;
-            if (!needSnapshot)
-            {
-                for (int p = 0; p < planar.PlaneCount; p++)
-                {
-                    int ch = planar.GetScopeChannelForPlane(p);
-                    if (ch >= 0 && ch < _deepBuffer.Length && _deepBuffer[ch] != null && _deepBuffer[ch].Count == 0)
-                    {
-                        needSnapshot = true;
-                        break;
-                    }
-                }
-            }
-            if (!needSnapshot) return;
+            return live && family == Enf.OcsFFT.Core.Signals.WireFamily.Raw && planar != null
+                && device != null && planar.IsForDevice(device)
+                && !PlanarIngressIncomplete(planar.RejectedFrames, planar.FaultCount, planar.Store.IsFaulted)
+                && DirectDrainSourcesMatchSession(sources, planar);
+        }
+
+        private void SnapshotPlanarTailToDeepBufferOnStop(Enf.OcsFFT.Core.Acquisition.PlanarLiveSession planar,
+            IAcquisitionDevice device)
+        {
+            if (_deepBuffer == null || _chanCfg == null || _deepBufferCap <= 0
+                || !MayReconstructPlanarStopTail(_runXferFamily, _runPlanarLive, planar, device, _sources)) return;
             try
             {
                 var snap = planar.Store.CaptureSnapshot();
