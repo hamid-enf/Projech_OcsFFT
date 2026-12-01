@@ -107,6 +107,8 @@ namespace Enf.OcsFFT.App
             PlanarAutoSynchronizedBlock();
             PlanarNormalFitProbe();
             PlanarRollingSynchronizedBlocks();
+            PlanarRollingInputGridBudget();
+            PlanarRollingModesAcrossGaps();
             PlanarSegmentedSynchronizedBlocks();
             PlanarWarningIndependence();
             PlanarTriggerIngressHealth();
@@ -550,6 +552,154 @@ namespace Enf.OcsFFT.App
                     "rolling planar pump preserves synchronized Float64 engineering values");
             }
             finally { floatSession.Dispose(); floatDevice.Dispose(); }
+        }
+
+        private static void PlanarRollingInputGridBudget()
+        {
+            int slice, budget; double box;
+            Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanPlanarRollingDrain(50, 74, 300, 300, 0,
+                out slice, out budget, out box);
+            bool geometry = slice == 1110 && budget == 3330 && box == 0.5;
+            int debtSlice, debtBudget; double debtBox;
+            Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanPlanarRollingDrain(50, 74, 300, 300, 13321,
+                out debtSlice, out debtBudget, out debtBox);
+            geometry &= debtSlice == 1110 && debtBudget == 6660 && debtBox == 0.8;
+            int fastSlice, fastBudget; double fastBox;
+            Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanPlanarRollingDrain(1e12, 1, 16, 48, long.MaxValue,
+                out fastSlice, out fastBudget, out fastBox);
+            geometry &= fastSlice == 4096 && fastBudget == Enf.OcsFFT.Core.Signals.StreamDrain.MaxPointsPerTick
+                && fastBox == 0.8;
+            bool invalid = false;
+            try { Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanPlanarRollingDrain(double.NaN, 1, 16, 16, 0,
+                out fastSlice, out fastBudget, out fastBox); }
+            catch (ArgumentOutOfRangeException) { invalid = true; }
+            CoreSelfTest.Check(geometry && invalid,
+                "planar rolling budget and backlog use input-grid rate, preserve caps and reject invalid rates");
+
+            // End-to-end pump through the actual streaming decimator. With a
+            // 300 ms tick, an output-grid budget would floor at 1000 input
+            // samples, below the 1110 arriving on the 3700 Hz wire grid.
+            var dev = new TestPlanarFeedDevice();
+            var session = new Enf.OcsFFT.Core.Acquisition.PlanarLiveSession(dev,
+                Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16, new[] { 0, 1 }, 65536, null,
+                new[] { "CH1", "CH2" });
+            try
+            {
+                var a = new Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource(session, dev, 0, "CH1", 3700);
+                var b = new Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource(session, dev, 1, "CH2", 3700);
+                var planes = new[] { a, b };
+                var reader = new Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedReader(session, planes, 3700);
+                var left = new short[4440]; var right = new short[4440];
+                for (int i = 0; i < left.Length; i++) { left[i] = (short)(i % 100); right[i] = (short)(100 - i % 100); }
+                dev.Emit(new Enf.OcsFFT.Core.Acquisition.PlanarFrameGroup
+                {
+                    FirstSampleIndex = 0, SampleCount = left.Length, SampleRateHz = 3700,
+                    Format = Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2" },
+                    LinearMaps = new[] { Enf.OcsFFT.Core.Acquisition.ChannelLinearMap.Identity(16),
+                        Enf.OcsFFT.Core.Acquisition.ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { left, right }
+                });
+                var decA = new Enf.OcsFFT.App.Views.OscilloscopeWindow.AveragingDecimator();
+                var decB = new Enf.OcsFFT.App.Views.OscilloscopeWindow.AveragingDecimator();
+                var gotA = new System.Collections.Generic.List<double>();
+                var gotB = new System.Collections.Generic.List<double>();
+                int delivered = Enf.OcsFFT.App.Views.OscilloscopeWindow.PumpPlanarRollingBlocks(reader, planes, slice, budget,
+                    delegate { return false; }, delegate { return false; },
+                    delegate(Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedBlock block)
+                    {
+                        gotA.AddRange(Enf.OcsFFT.App.Views.OscilloscopeWindow.ProcessDecimatorSegment(
+                            decA, block.Planes[0], 74, block.SkippedSamples > 0, block.GapAfter));
+                        gotB.AddRange(Enf.OcsFFT.App.Views.OscilloscopeWindow.ProcessDecimatorSegment(
+                            decB, block.Planes[1], 74, block.SkippedSamples > 0, block.GapAfter));
+                    });
+                bool values = delivered == 3 && a.EmitWireIndex == 3330 && b.EmitWireIndex == 3330
+                    && gotA.Count == 45 && gotB.Count == 45;
+                for (int group = 0; group < gotA.Count && group < gotB.Count; group++)
+                {
+                    double sumA = 0, sumB = 0;
+                    for (int i = group * 74; i < (group + 1) * 74; i++) { sumA += left[i]; sumB += right[i]; }
+                    values &= Math.Abs(gotA[group] - sumA / 74.0) < 1e-12
+                        && Math.Abs(gotB[group] - sumB / 74.0) < 1e-12;
+                }
+                CoreSelfTest.Check(values,
+                    "input-grid rolling pump repays low-rate backlog and preserves multichannel decimation across blocks");
+            }
+            finally { session.Dispose(); dev.Dispose(); }
+        }
+
+        private static void PlanarRollingModesAcrossGaps()
+        {
+            bool all = true;
+            string failure = "";
+            foreach (Enf.OcsFFT.Core.Signals.AcquireMode mode in new[] {
+                Enf.OcsFFT.Core.Signals.AcquireMode.Sample, Enf.OcsFFT.Core.Signals.AcquireMode.PeakDetect,
+                Enf.OcsFFT.Core.Signals.AcquireMode.HighRes, Enf.OcsFFT.Core.Signals.AcquireMode.Average,
+                Enf.OcsFFT.Core.Signals.AcquireMode.Envelope })
+            for (int slice = 1; slice <= 8; slice++)
+            {
+                var dev = new TestPlanarFeedDevice();
+                var session = new Enf.OcsFFT.Core.Acquisition.PlanarLiveSession(dev,
+                    Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16, new[] { 0, 1 }, 65536, null,
+                    new[] { "CH1", "CH2" });
+                try
+                {
+                    var a = new Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource(session, dev, 0, "CH1", 1000);
+                    var b = new Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource(session, dev, 1, "CH2", 1000);
+                    var reader = new Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedReader(session, new[] { a, b }, 1000);
+                    var frame = new Enf.OcsFFT.Core.Acquisition.PlanarFrameGroup
+                    {
+                        FirstSampleIndex = 0, SampleCount = 5, SampleRateHz = 1000,
+                        Format = Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2" },
+                        LinearMaps = new[] { Enf.OcsFFT.Core.Acquisition.ChannelLinearMap.Identity(16),
+                            Enf.OcsFFT.Core.Acquisition.ChannelLinearMap.Identity(16) },
+                        Int16Planes = new[] { new short[] { 1, 2, 3, 4, 5 }, new short[] { 2, 4, 6, 8, 10 } }
+                    };
+                    dev.Emit(frame);
+                    frame.FirstSampleIndex = 8; frame.SampleCount = 8;
+                    frame.Int16Planes = new[] { new short[] { 9, 10, 11, 12, 13, 14, 15, 16 },
+                        new short[] { 18, 20, 22, 24, 26, 28, 30, 32 } };
+                    dev.Emit(frame);
+                    var dec = new[] { new Enf.OcsFFT.App.Views.OscilloscopeWindow.AveragingDecimator(),
+                        new Enf.OcsFFT.App.Views.OscilloscopeWindow.AveragingDecimator() };
+                    var pairs = new[] { new Enf.OcsFFT.Core.Signals.ScopeAcquisition.StreamPairs(),
+                        new Enf.OcsFFT.Core.Signals.ScopeAcquisition.StreamPairs() };
+                    var avg = new[] { new Enf.OcsFFT.Core.Signals.ScopeAcquisition.StreamAverager(2),
+                        new Enf.OcsFFT.Core.Signals.ScopeAcquisition.StreamAverager(2) };
+                    var env = new[] { new Enf.OcsFFT.Core.Signals.ScopeAcquisition.StreamEnvelope(2),
+                        new Enf.OcsFFT.Core.Signals.ScopeAcquisition.StreamEnvelope(2) };
+                    var got = new[] { new System.Collections.Generic.List<double>(), new System.Collections.Generic.List<double>() };
+                    bool sawGap = false;
+                    while (true)
+                    {
+                        var block = reader.Read(slice);
+                        if (block.Count == 0) break;
+                        bool seam = block.SkippedSamples > 0;
+                        sawGap |= seam && block.SkippedSamples == 3 && block.SkippedGapEvents == 1;
+                        for (int p = 0; p < 2; p++)
+                        {
+                            if (seam) { pairs[p].Reset(); avg[p].Reset(); env[p].Reset(); }
+                            var data = Enf.OcsFFT.App.Views.OscilloscopeWindow.ProcessDecimatorSegment(dec[p], block.Planes[p], 3, seam, block.GapAfter);
+                            data = pairs[p].Process(data, mode);
+                            if (mode == Enf.OcsFFT.Core.Signals.AcquireMode.Average) data = avg[p].Process(data);
+                            else if (mode == Enf.OcsFFT.Core.Signals.AcquireMode.Envelope) data = env[p].Process(data);
+                            got[p].AddRange(data);
+                        }
+                    }
+                    double[] expected = mode == Enf.OcsFFT.Core.Signals.AcquireMode.Sample ? new[] { 2.0, 10.0, 13.0 }
+                        : mode == Enf.OcsFFT.Core.Signals.AcquireMode.HighRes ? new[] { 11.5 }
+                        : mode == Enf.OcsFFT.Core.Signals.AcquireMode.Average ? new[] { 2.0, 10.0, 12.0 }
+                        : new[] { 10.0, 13.0 };
+                    bool ok = sawGap && got[0].Count == expected.Length && got[1].Count == expected.Length
+                        && a.EmitWireIndex == 16 && b.EmitWireIndex == 16;
+                    for (int i = 0; i < expected.Length && i < got[0].Count && i < got[1].Count; i++)
+                        ok &= Math.Abs(got[0][i] - expected[i]) < 1e-10 && Math.Abs(got[1][i] - 2 * expected[i]) < 1e-10;
+                    if (!ok && all) failure = " mode=" + mode + " slice=" + slice
+                        + " gap=" + sawGap + " counts=" + got[0].Count + "/" + got[1].Count;
+                    all &= ok;
+                }
+                finally { session.Dispose(); dev.Dispose(); }
+            }
+            CoreSelfTest.Check(all, "synchronized rolling decimation and all five stream modes retain gap seams across slice sizes" + failure);
         }
 
         private sealed class SegmentPairedTestTrigger : Enf.OcsFFT.Core.Signals.IPairedStreamTrigger

@@ -78,6 +78,12 @@ assert 'StopPlanarRollingBlockFailure(myGen, session, tapContext.Producer, ex.Me
 assert 'bool planarBlockDrain = _runPlanarLive && planarSession != null' in tick
 assert 'if (planarBlockDrain) continue;' in tick
 print('PASS non-RAW planar rolling pulls synchronized blocks and retains shared channel processing (static wiring only)')
+rolling_geometry = scope.split('internal static void PlanPlanarRollingDrain(', 1)[1].split('private bool DrainPlanarRollingBlocks(', 1)[0]
+assert 'double inputRate = outputRate * decimation;' in rolling_geometry
+assert 'StreamDrain.TimeBoxFraction(inputBacklog, nominalInputPoints)' in rolling_geometry
+assert 'StreamDrain.DebtPointsPerTick(inputRate, elapsedMs)' in rolling_geometry
+assert 'PlanPlanarRollingDrain(tickRate, Math.Max(1, decimation), TickIntervalMs,' in scope
+print('PASS rolling geometry uses input grid and input backlog (static wiring only)')
 
 
 assert 'DisablePlanarTapsForProducer(producer);' in fault_helper

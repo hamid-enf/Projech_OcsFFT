@@ -13726,8 +13726,30 @@ namespace Enf.OcsFFT.App.Views
             }));
         }
 
+        /// <summary>Plan the synchronized pump in the source's input grid.
+        /// Backlog and reader cursor count input samples, not the decimated
+        /// outputs. The cap and first-block time-box exemption still apply per
+        /// plane; this calculation is not a throughput guarantee.</summary>
+        internal static void PlanPlanarRollingDrain(double outputRate, int decimation,
+            double tickIntervalMs, double elapsedMs, long inputBacklog,
+            out int slice, out int budget, out double boxFraction)
+        {
+            if (decimation < 1) throw new ArgumentOutOfRangeException("decimation");
+            double inputRate = outputRate * decimation;
+            int nominalInputPoints = StreamDrain.PointsPerTick(inputRate, tickIntervalMs);
+            boxFraction = StreamDrain.TimeBoxFraction(inputBacklog, nominalInputPoints);
+            int elapsedBudget = boxFraction > StreamDrain.BaseTimeBoxFraction
+                ? StreamDrain.DebtPointsPerTick(inputRate, elapsedMs)
+                : StreamDrain.PointsPerTick(inputRate, elapsedMs);
+            budget = Math.Max(nominalInputPoints, elapsedBudget);
+            double desired = Math.Ceiling(inputRate * tickIntervalMs / 1000.0);
+            slice = (int)Math.Min(StreamDrain.SlicePointsPerPull, Math.Max(64.0, desired));
+            slice = Math.Min(slice, Math.Min(nominalInputPoints, budget));
+        }
+
         private bool DrainPlanarRollingBlocks(int myGen, DrainTapContext tapContext,
-            Enf.OcsFFT.Core.Acquisition.PlanarLiveSession session, double tickRate, int tickPoints, int decimation, long tickStart)
+            Enf.OcsFFT.Core.Acquisition.PlanarLiveSession session, double tickRate,
+            int decimation, long tickStart, double elapsedMs, long inputBacklog)
         {
             try
             {
@@ -13750,11 +13772,18 @@ namespace Enf.OcsFFT.App.Views
                         if (!object.ReferenceEquals(planes[p], tapContext.RollingPlanes[p]))
                             throw new InvalidOperationException("the planar source mapping changed during the drain");
                 }
-                int slice = Math.Min(StreamDrain.SlicePointsPerPull,
-                    Math.Max(64, (int)Math.Ceiling(tickRate * TickIntervalMs / 1000.0)));
-                if (slice > tickPoints) slice = tickPoints;
-                if (slice > _drainTickBudget) slice = _drainTickBudget;
-                if (slice < 1) return true;
+                int slice, inputBudget;
+                double inputBoxFraction;
+                PlanPlanarRollingDrain(tickRate, Math.Max(1, decimation), TickIntervalMs,
+                    elapsedMs, inputBacklog, out slice, out inputBudget, out inputBoxFraction);
+                // RunDrainTick initially charged the legacy 4096-quantized
+                // output-grid budget. Replace that entry with this pump's
+                // input-grid, actual-slice-quantized capacity estimate.
+                _drainCapSum -= (long)(_drainTickBudget / StreamDrain.SlicePointsPerPull)
+                    * StreamDrain.SlicePointsPerPull;
+                _drainTickBudget = inputBudget;
+                _lastTimeBoxFraction = inputBoxFraction;
+                _drainCapSum += (long)(inputBudget / slice) * slice;
                 _drainRoundSliceLen = slice;
                 bool[] processed = new bool[_sources.Length];
                 for (int p = 0; p < planes.Length; p++)
@@ -14062,8 +14091,9 @@ namespace Enf.OcsFFT.App.Views
                 // The shared pump does not have separate fair/round phases;
                 // charge its work to the round bucket instead of "other".
                 fairPhaseEnd = System.Diagnostics.Stopwatch.GetTimestamp();
-                if (!DrainPlanarRollingBlocks(myGen, tapContext, planarSession, tickRateR66, tickPointsR66,
-                    tickInR66 != null ? tickInR66.DecimFactor : _decimFactor, tickStart)) return;
+                if (!DrainPlanarRollingBlocks(myGen, tapContext, planarSession, tickRateR66,
+                    tickInR66 != null ? tickInR66.DecimFactor : _decimFactor, tickStart,
+                    elapsedMs, backlogNow)) return;
                 roundPhaseEnd = System.Diagnostics.Stopwatch.GetTimestamp();
             }
 
@@ -20627,6 +20657,20 @@ namespace Enf.OcsFFT.App.Views
             return backlog;
         }
 
+        /// <summary>The frozen planar cursors and BufferedCount are on the
+        /// ingress grid, which may be faster than the decimated display grid.
+        /// This is an index-span estimate: holes and eviction can be included,
+        /// and it is not a measure of end-to-end render latency.</summary>
+        private double LiveBacklogSeconds()
+        {
+            double inputRate = _activeSampleRate;
+            var frozen = _runPlanarSourcesFrozen;
+            if (_runPlanarLive && frozen != null)
+                for (int i = 0; i < frozen.Length; i++)
+                    if (frozen[i] != null) { inputRate = frozen[i].SampleRateHz; break; }
+            return inputRate > 0 && !double.IsInfinity(inputRate) ? LiveBacklog() / inputRate : 0.0;
+        }
+
         /// <summary>R251c: the per-second GC rates for the status line — the
         /// confirmation instrument for the zero-alloc law. A Gen2 rate
         /// above zero during live streaming means Large-Object-Heap churn
@@ -21240,9 +21284,7 @@ namespace Enf.OcsFFT.App.Views
                         // number a lag episode needs. A healthy run reads
                         // lag=0.0s..0.1s; the 65-second stall he watched
                         // would have printed its whole story right here.
-                        + " lag=" + (_activeSampleRate > 0
-                            ? (LiveBacklog() / _activeSampleRate).ToString("0.0", CultureInfo.InvariantCulture)
-                            : "0.0") + "s"
+                        + " lag=" + LiveBacklogSeconds().ToString("0.0", CultureInfo.InvariantCulture) + "s"
                         + " heal=" + renderHeals.ToString(CultureInfo.InvariantCulture)
                         + (stallHides > 0 || stallRejoins > 0
                             ? " stall=" + stallHides.ToString(CultureInfo.InvariantCulture)
