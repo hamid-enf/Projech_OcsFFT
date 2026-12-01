@@ -59,6 +59,151 @@ internal static class ScopeRollingWindowIntegration
             RunMode(mode);
         RunLongStopSnapshot();
         RunLegacyFallback();
+        foreach (AcquireMode mode in new[] { AcquireMode.Sample, AcquireMode.PeakDetect,
+            AcquireMode.HighRes, AcquireMode.Average, AcquireMode.Envelope })
+            RunStatefulDrainParity(mode);
+    }
+
+    private static void PrepareParityWindow(OscilloscopeWindow window, AcquireMode mode)
+    {
+        var configs = Get<ScopeChannel[]>(window, "_chanCfg");
+        foreach (int ch in new[] { 0, 2 })
+        {
+            configs[ch] = new ScopeChannel();
+            configs[ch].Configure(1, ChannelCoupling.AC, true, ch == 2, 2, 3);
+            configs[ch].SetSampleRate(1000.0 / 3);
+        }
+        Set(window, "_running", true); Set(window, "_triggerMode", false);
+        Set(window, "_hideChartRender", true); Set(window, "_runFastMetrics", false);
+        Set(window, "_drainGeneration", 1); Set(window, "_activeSampleRate", 1000.0 / 3);
+        Set(window, "_decimFactor", 3); Set(window, "_acquireMode", mode); Set(window, "_drainIn", null);
+        Set(window, "_tickElapsedMs", 100000.0); Set(window, "_drainTickBudget", 1000);
+        int n = Get<ISampleSource[]>(window, "_sources").Length;
+        var ends = new long[n]; var rawEnds = new long[n]; var rates = new double[n];
+        for (int i = 0; i < n; i++) { ends[i] = -1; rawEnds[i] = -1; rates[i] = -1; }
+        Set(window, "_tapWireEnd", ends); Set(window, "_tapRawWireEnd", rawEnds);
+        Set(window, "_tapWireRate", rates); Set(window, "_tapWireRatio", new long[n]);
+        Set(window, "_pendingDrainSeam", new bool[n]);
+    }
+
+    private static short ParityValue(int ch, int index)
+    {
+        return (short)(ch == 0 ? (index * 31) % 97 - 48 : (index * 17) % 73 - 36);
+    }
+
+    private static void RunStatefulDrainParity(AcquireMode mode)
+    {
+        OscilloscopeWindow planarWindow = null, legacyWindow = null;
+        ScopeTapHub.Tap subscriber = null;
+        ScopeTapProducer producer = null;
+        var device = new Device();
+        PlanarLiveSession session = null;
+        bool ok = false;
+        string detail = "";
+        try
+        {
+            planarWindow = new OscilloscopeWindow(null); legacyWindow = new OscilloscopeWindow(null);
+            PrepareParityWindow(planarWindow, mode); PrepareParityWindow(legacyWindow, mode);
+            session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0, 2 }, 65536, null,
+                new[] { "CH1", "CH3" });
+            var a = new PlanarChannelStreamSource(session, device, 0, "CH1", 1000);
+            var b = new PlanarChannelStreamSource(session, device, 1, "CH3", 1000);
+            var sources = Get<ISampleSource[]>(planarWindow, "_sources");
+            sources[0] = a; sources[2] = b;
+            Set(planarWindow, "_runDevice", device); Set(planarWindow, "_runPlanarShadow", session);
+            Set(planarWindow, "_runPlanarLive", true); Set(planarWindow, "_runXferFamily", WireFamily.Average);
+            Set(planarWindow, "_runPlanarSourcesFrozen", new[] { a, b });
+            foreach (var span in new[] { new[] { 0, 131 }, new[] { 136, 192 } })
+            {
+                var x = new short[span[1]]; var y = new short[span[1]];
+                for (int i = 0; i < x.Length; i++)
+                { x[i] = ParityValue(0, span[0] + i); y[i] = ParityValue(2, span[0] + i); }
+                device.Emit(new PlanarFrameGroup
+                {
+                    FirstSampleIndex = span[0], SampleCount = span[1], SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH3" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { x, y }
+                });
+            }
+            int channelCount = sources.Length;
+            double acquiredRate = mode == AcquireMode.HighRes ? 1000.0 / 6 : 1000.0 / 3;
+            Type contextType = typeof(OscilloscopeWindow).GetNestedType("DrainTapContext", BindingFlags.NonPublic);
+            subscriber = ScopeTapHub.Subscribe();
+            ScopeTapHub.RunStarted(channelCount, acquiredRate, "rolling", 16, AcquisitionProvenance.Default, out producer);
+            long planarGap0 = ScopeTapHub.Channels[0].GapSeq, planarGap2 = ScopeTapHub.Channels[2].GapSeq;
+            object context = Activator.CreateInstance(contextType, new object[] { producer });
+            MethodInfo drain = typeof(OscilloscopeWindow).GetMethod("DrainPlanarRollingBlocks", PrivateInstance);
+            bool delivered = (bool)drain.Invoke(planarWindow, new object[] { 1, context, session, 1000.0 / 3, 3,
+                System.Diagnostics.Stopwatch.GetTimestamp(), 16.0, 328L });
+            var planarDeep = Get<ScopeAcquisition.DeepRing[]>(planarWindow, "_deepBuffer");
+            var actual0 = planarDeep[0].ToArray(); var actual2 = planarDeep[2].ToArray();
+            var planarTail0 = new double[128]; var planarTail2 = new double[128];
+            int planarCount0 = ScopeTapHub.Channels[0].SnapshotLatest(planarTail0);
+            int planarCount2 = ScopeTapHub.Channels[2].SnapshotLatest(planarTail2);
+            long gaps0 = ScopeTapHub.Channels[0].GapSeq - planarGap0, gaps2 = ScopeTapHub.Channels[2].GapSeq - planarGap2;
+            ScopeTapHub.TryRunStopped(producer); producer = null;
+
+            ScopeTapHub.RunStarted(channelCount, acquiredRate, "rolling", 16, AcquisitionProvenance.Default, out producer);
+            long legacyGap0 = ScopeTapHub.Channels[0].GapSeq, legacyGap2 = ScopeTapHub.Channels[2].GapSeq;
+            object legacyContext = Activator.CreateInstance(contextType, new object[] { producer });
+            MethodInfo legacy = typeof(OscilloscopeWindow).GetMethod("ProcessAcquiredChunk", PrivateInstance, null,
+                new[] { typeof(int), typeof(double[]), typeof(bool), typeof(long), contextType }, null);
+            int[] starts = { 0, 64, 128, 136, 200, 264 };
+            int[] lengths = { 64, 64, 3, 64, 64, 64 };
+            for (int k = 0; k < starts.Length; k++)
+                foreach (int ch in new[] { 0, 2 })
+                {
+                    var data = new double[lengths[k]];
+                    for (int i = 0; i < data.Length; i++) data[i] = ParityValue(ch, starts[k] + i);
+                    legacy.Invoke(legacyWindow, new object[] { ch, data, k == 2, (long)starts[k], legacyContext });
+                }
+            var legacyDeep = Get<ScopeAcquisition.DeepRing[]>(legacyWindow, "_deepBuffer");
+            var expected0 = legacyDeep[0].ToArray(); var expected2 = legacyDeep[2].ToArray();
+            var legacyTail0 = new double[128]; var legacyTail2 = new double[128];
+            int legacyCount0 = ScopeTapHub.Channels[0].SnapshotLatest(legacyTail0);
+            int legacyCount2 = ScopeTapHub.Channels[2].SnapshotLatest(legacyTail2);
+            var planarMeters = Get<RunningMeasurements[]>(planarWindow, "_measurements");
+            var legacyMeters = Get<RunningMeasurements[]>(legacyWindow, "_measurements");
+            MethodInfo snap = typeof(OscilloscopeWindow).GetMethod("TrySnapshotDeep", PrivateInstance);
+            object[] planarSnap = { 0, null, null }, legacySnap = { 0, null, null };
+            bool gotBoth = (bool)snap.Invoke(planarWindow, planarSnap) && (bool)snap.Invoke(legacyWindow, legacySnap);
+            var planarSeams = (int[])planarSnap[2]; var legacySeams = (int[])legacySnap[2];
+            bool sameSeams = gotBoth && planarSeams.Length == legacySeams.Length;
+            for (int i = 0; sameSeams && i < planarSeams.Length; i++) sameSeams &= planarSeams[i] == legacySeams[i];
+            ok = delivered && a.EmitWireIndex == 328 && b.EmitWireIndex == 328
+                && Same(actual0, expected0) && Same(actual2, expected2)
+                && planarCount0 == legacyCount0 && planarCount2 == legacyCount2 && sameSeams
+                && gaps0 == ScopeTapHub.Channels[0].GapSeq - legacyGap0
+                && gaps2 == ScopeTapHub.Channels[2].GapSeq - legacyGap2
+                && planarMeters[0].Count == legacyMeters[0].Count && planarMeters[2].Count == legacyMeters[2].Count
+                && Get<long>(planarWindow, "_pathLegacyChunkCalls") == 0
+                && Get<long>(legacyWindow, "_pathLegacyChunkCalls") == 12;
+            for (int i = 0; ok && i < planarCount0; i++) ok &= planarTail0[i] == legacyTail0[i];
+            for (int i = 0; ok && i < planarCount2; i++) ok &= planarTail2[i] == legacyTail2[i];
+            detail = "delivered=" + delivered + " cursors=" + a.EmitWireIndex + "/" + b.EmitWireIndex
+                + " deep=" + actual0.Length + "/" + expected0.Length + " tap=" + planarCount0 + "/" + legacyCount0
+                + " gaps=" + gaps0 + "/" + (ScopeTapHub.Channels[0].GapSeq - legacyGap0) + " seams=" + sameSeams;
+        }
+        catch (Exception ex) { detail = ex.ToString(); ok = false; }
+        finally
+        {
+            if (producer != null) ScopeTapHub.TryRunStopped(producer);
+            if (subscriber != null) subscriber.Dispose();
+            if (planarWindow != null)
+            {
+                Set(planarWindow, "_running", false); Set(planarWindow, "_runPlanarLive", false);
+                Set(planarWindow, "_runDevice", null); Set(planarWindow, "_runPlanarShadow", null);
+                Set(planarWindow, "_runPlanarSourcesFrozen", null);
+                var attachedSources = Get<ISampleSource[]>(planarWindow, "_sources");
+                Array.Clear(attachedSources, 0, attachedSources.Length);
+                planarWindow.Close();
+            }
+            if (legacyWindow != null) { Set(legacyWindow, "_running", false); legacyWindow.Close(); }
+            if (session != null) session.Dispose();
+            device.Dispose();
+        }
+        SelfTestHost.Check(ok, "planar and legacy " + mode + " agree for AC/BW, D=3 and odd gap boundary", detail);
     }
 
     // Exercise the actual nonplanar fallback entry point after extracting the
