@@ -1434,6 +1434,7 @@ internal static class ScopeRollingWindowIntegration
             if (borrowedSession != null) borrowedSession.Dispose();
             device.Dispose();
         }
+        Console.WriteLine("  allocation comparison (current thread): " + detail);
         SelfTestHost.Check(ok, "borrowed rolling reader avoids full-plane allocation over 19 equal two-channel blocks", detail);
     }
 
