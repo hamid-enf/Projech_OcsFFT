@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 895,
       "text_files": 885,
-      "lines": 486404,
+      "lines": 486414,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -306,7 +306,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 122,
-        "cs_lines": 151040,
+        "cs_lines": 151046,
         "xaml_files": 53,
         "xaml_lines": 21525,
         "namespaces": [
@@ -629,7 +629,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/SelfTest/NativeChartingTests.cs",
-            "lines": 4369,
+            "lines": 4375,
             "namespace": "Enf.OcsFFT.App",
             "public_types": [
               "NativeChartingTests"
@@ -2004,7 +2004,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 613,
-        "cs_lines": 273897,
+        "cs_lines": 273901,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -5220,7 +5220,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs",
-            "lines": 3954,
+            "lines": 3958,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "NextGenAnalogEngineTests"
@@ -11990,7 +11990,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 122,
-        "cs_lines": 151040,
+        "cs_lines": 151046,
         "lang_version": [
           "latest"
         ],
@@ -12035,7 +12035,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 613,
-        "cs_lines": 273897,
+        "cs_lines": 273901,
         "lang_version": [
           "latest"
         ],
@@ -12255,7 +12255,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 102,
-        "lines": 75038,
+        "lines": 75042,
         "public_types": 276
       },
       {
@@ -13363,5 +13363,5 @@
     "nodes": 143,
     "edges": 156
   },
-  "content_hash": "309b7fccf646c26072c4cc750aee53b6b6ce314f2671be36ac10ad2995762bce"
+  "content_hash": "720b7e96b6ea9594fe3bdb1a5af56506a461acb2dfb22c375c6ab610d178de60"
 }

@@ -344,9 +344,15 @@ namespace Enf.OcsFFT.App
                     Int16Planes = new[] { new short[] { -4, -3, -2, -1, 0, 1, 2, 3 },
                         new short[] { 10, 11, 12, 13, 14, 15, 16, 17 } }
                 });
+                long deadline = DateTime.UtcNow.Ticks + TimeSpan.FromSeconds(2).Ticks;
                 var capture = Enf.OcsFFT.Core.Acquisition.PlanarAdvancedTriggerRunner.Capture(session, planes,
                     new Enf.OcsFFT.Core.Signals.WindowTrigger(-0.5, 0.5, Enf.OcsFFT.Core.Signals.WindowEvent.Enter),
-                    0, -1, 2, 4, 1000, 3, delegate { return false; });
+                    0, -1, 2, 4, 1000, 3, delegate { return DateTime.UtcNow.Ticks > deadline; });
+                if (capture == null)
+                {
+                    CoreSelfTest.Check(false, "planar advanced projection timed out before capture");
+                    return;
+                }
                 var raw = Enf.OcsFFT.App.Views.OscilloscopeWindow.ProjectPlanarAdvancedResult(session, planes, 3, capture, true);
                 var unverified = Enf.OcsFFT.App.Views.OscilloscopeWindow.ProjectPlanarAdvancedResult(session, planes, 3, capture, false);
                 var decimated = Enf.OcsFFT.Core.Signals.TriggeredDecimation.DecimateResult(raw, 2);

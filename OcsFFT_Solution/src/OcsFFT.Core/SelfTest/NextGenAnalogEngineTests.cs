@@ -1604,8 +1604,10 @@ namespace Enf.OcsFFT.Core
                     new WindowTrigger(-0.5, 0.5, WindowEvent.Enter), 0, -1, 2, 3, 1000, 2,
                     delegate { checks++; return checks >= 2; });
                 ok &= partial == null && a.EmitWireIndex == 2 && b.EmitWireIndex == 2;
+                long deadline = DateTime.UtcNow.Ticks + TimeSpan.FromSeconds(2).Ticks;
                 var capture = PlanarAdvancedTriggerRunner.Capture(session, sources,
-                    new WindowTrigger(-0.5, 0.5, WindowEvent.Enter), 0, -1, 2, 3, 1000, 2, delegate { return false; });
+                    new WindowTrigger(-0.5, 0.5, WindowEvent.Enter), 0, -1, 2, 3, 1000, 2,
+                    delegate { return DateTime.UtcNow.Ticks > deadline; });
                 ok &= capture != null && capture.TriggerG == 4 && capture.Examined == 3
                     && capture.TriggerIndexInWindow == 2 && a.EmitWireIndex == 7 && b.EmitWireIndex == 7
                     && SamplesMatch(capture.WindowsByPlane[0], new double[] { -2, -1, 0, 1, 2 })
@@ -1763,8 +1765,10 @@ namespace Enf.OcsFFT.Core
                 });
                 TriggeredAcquisition.AllowApproximateTrigger = false;
                 bool fatal = false;
+                long deadline = DateTime.UtcNow.Ticks + TimeSpan.FromSeconds(2).Ticks;
                 try { PlanarAdvancedTriggerRunner.Capture(estimateSession, new[] { source },
-                    new WindowTrigger(-0.5, 0.5, WindowEvent.Enter), 0, -1, 1, 2, 1000, 4, delegate { return false; }); }
+                    new WindowTrigger(-0.5, 0.5, WindowEvent.Enter), 0, -1, 1, 2, 1000, 4,
+                    delegate { return DateTime.UtcNow.Ticks > deadline; }); }
                 catch (WireCaptureDiscontinuityException) { }
                 catch (InvalidOperationException) { fatal = true; }
                 SelfTestHost.Check(fatal && source.EmitWireIndex == 0,
