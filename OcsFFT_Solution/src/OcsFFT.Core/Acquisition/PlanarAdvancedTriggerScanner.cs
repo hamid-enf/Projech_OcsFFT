@@ -1,0 +1,198 @@
+using System;
+using Enf.OcsFFT.Core.Signals;
+
+namespace Enf.OcsFFT.Core.Acquisition
+{
+    public enum PlanarAdvancedTriggerStep
+    {
+        Searching,
+        WaitingForPost,
+        Captured
+    }
+
+    /// <summary>A bounded capture indexed on the store grid. Estimated indices
+    /// are marked, not certified as physical wire indices.</summary>
+    public sealed class PlanarAdvancedTriggerCapture
+    {
+        public readonly double[][] WindowsByPlane;
+        public readonly long TriggerG;
+        public readonly int TriggerIndexInWindow;
+        public readonly long Examined;
+        public readonly double SampleRateHz;
+        public readonly bool Estimated;
+
+        internal PlanarAdvancedTriggerCapture(double[][] windows, long triggerG,
+            int pre, long examined, double rate, bool estimated)
+        {
+            WindowsByPlane = windows;
+            TriggerG = triggerG;
+            TriggerIndexInWindow = pre;
+            Examined = examined;
+            SampleRateHz = rate;
+            Estimated = estimated;
+        }
+    }
+
+    /// <summary>
+    /// Incremental, single-consumer advanced trigger over synchronized planar
+    /// reads. This bounded primitive is not yet wired into the scope UI.
+    /// Each Step scans at most one block; the caller owns waiting and cancellation.
+    /// An exception retires the scanner; it must not be reused. It neither pins
+    /// store pages nor establishes physical continuity or certified wire indices.
+    /// Ingress is checked around reads, not atomically with subsequent use of
+    /// the result. Decimation, cancellation, timeouts and UI orchestration belong
+    /// to a future integration; do not treat this as a complete capture path.
+    /// </summary>
+    public sealed class PlanarAdvancedTriggerScanner
+    {
+        private readonly PlanarLiveSession _session;
+        private readonly IStreamTrigger _trigger;
+        private readonly IPairedStreamTrigger _paired;
+        private readonly int _triggerPlane, _dataPlane, _pre, _post, _blockSize;
+        private readonly double _expectedRate;
+        private readonly double[][] _scratch, _windows;
+        private readonly long _generation, _calibrationTransitions, _rateTransitions;
+        private long _cursor, _examined, _triggerG = -1L, _triggerExamined;
+        private bool _estimated, _failed;
+
+        public long CursorG { get { return _cursor; } }
+        public PlanarAdvancedTriggerCapture Capture { get; private set; }
+
+        public PlanarAdvancedTriggerScanner(PlanarLiveSession session, IStreamTrigger trigger,
+            int triggerPlane, int dataPlane, int pre, int post, double expectedRate,
+            long startG, int blockSize)
+        {
+            if (session == null) throw new ArgumentNullException("session");
+            if (trigger == null) throw new ArgumentNullException("trigger");
+            if (triggerPlane < 0 || triggerPlane >= session.PlaneCount)
+                throw new ArgumentOutOfRangeException("triggerPlane");
+            var paired = trigger as IPairedStreamTrigger;
+            if (paired != null && (dataPlane < 0 || dataPlane >= session.PlaneCount || dataPlane == triggerPlane))
+                throw new ArgumentException("A paired trigger requires a distinct data plane.", "dataPlane");
+            if (paired == null && dataPlane != -1)
+                throw new ArgumentException("A single-input trigger cannot have a data plane.", "dataPlane");
+            long total = (long)pre + post;
+            if (pre < 0 || post < 1 || total > PlanarAcquisitionStore.MaxSynchronizedDisplayPoints)
+                throw new ArgumentOutOfRangeException("pre", "Trigger window exceeds the bounded planar copy.");
+            if (blockSize < 1 || blockSize > PlanarAcquisitionStore.MaxSynchronizedDisplayPoints
+                || total + blockSize > session.Store.RetentionCapacitySamples)
+                throw new ArgumentOutOfRangeException("blockSize", "Scan block and window must fit the retained store.");
+            if (!(expectedRate > 0) || double.IsInfinity(expectedRate))
+                throw new ArgumentOutOfRangeException("expectedRate");
+            if (startG < -1) throw new ArgumentOutOfRangeException("startG");
+
+            _session = session;
+            _trigger = trigger;
+            _paired = paired;
+            _triggerPlane = triggerPlane;
+            _dataPlane = dataPlane;
+            _pre = pre;
+            _post = post;
+            _blockSize = blockSize;
+            _expectedRate = expectedRate;
+            _cursor = startG;
+            _scratch = new double[session.PlaneCount][];
+            _windows = new double[session.PlaneCount][];
+            for (int p = 0; p < session.PlaneCount; p++)
+            {
+                _scratch[p] = new double[blockSize];
+                _windows[p] = new double[(int)total];
+            }
+            _generation = session.Store.CaptureSnapshot().Generation;
+            _calibrationTransitions = session.Store.CalibrationTransitions;
+            _rateTransitions = session.Store.RateTransitionsAccepted;
+            RequireUnchangedIngress();
+            _trigger.Reset();
+        }
+
+        private void RequireUnchangedIngress()
+        {
+            var store = _session.Store;
+            if (_session.RejectedFrames != 0 || _session.FaultCount != 0 || store.IsFaulted)
+                throw new InvalidOperationException("Planar trigger ingress was rejected or faulted.");
+            if (store.CaptureSnapshot().Generation != _generation
+                || store.CalibrationTransitions != _calibrationTransitions
+                || store.RateTransitionsAccepted != _rateTransitions
+                || store.RateTransitionsRejected != 0)
+                throw new InvalidOperationException("Planar trigger store generation, calibration or rate changed; re-arm acquisition.");
+        }
+
+        private void RequireExpectedRate(double rate)
+        {
+            if (!(rate > 0.0) || double.IsInfinity(rate)
+                || Math.Abs(rate - _expectedRate) > _expectedRate * 1e-9)
+                throw new InvalidOperationException("Planar trigger data rate does not match the armed timebase.");
+        }
+
+        public PlanarAdvancedTriggerStep Step()
+        {
+            if (_failed) throw new InvalidOperationException("The planar trigger scanner has been retired.");
+            if (Capture != null) return PlanarAdvancedTriggerStep.Captured;
+            try
+            {
+                RequireUnchangedIngress();
+                if (_triggerG >= 0) return CopyPendingWindow();
+
+                long wireStart, missing, published;
+                int gaps;
+                bool overflow, holeCapped, estimated;
+                double rate;
+                int got = _session.Store.TryCopySynchronizedContiguousSegment(ref _cursor, _scratch, _blockSize,
+                    out wireStart, out missing, out gaps, out overflow, out holeCapped, out rate, out estimated, out published);
+                RequireUnchangedIngress();
+                if (overflow || missing > 0 || gaps > 0)
+                {
+                    // A re-arm may resume at the first copied sample after the
+                    // discontinuity, not after a whole unread scratch block.
+                    if (got > 0) _cursor = wireStart;
+                    throw new WireCaptureDiscontinuityException("Planar trigger scan encountered a gap or retention overrun.");
+                }
+                if (got == 0) return PlanarAdvancedTriggerStep.Searching;
+                RequireExpectedRate(rate);
+                _estimated |= estimated;
+                for (int i = 0; i < got; i++)
+                {
+                    for (int p = 0; p < _scratch.Length; p++)
+                        if (double.IsNaN(_scratch[p][i]) || double.IsInfinity(_scratch[p][i]))
+                            throw new InvalidOperationException("Planar trigger scan encountered invalid data or calibration.");
+                    if (_paired != null) _paired.SetData(_scratch[_dataPlane][i]);
+                    long fired = _trigger.Feed(_examined, _scratch[_triggerPlane][i]);
+                    if (fired >= 0 && _examined >= _pre)
+                    {
+                        _triggerG = wireStart + i;
+                        _triggerExamined = _examined + 1L;
+                        _cursor = _triggerG + 1L;
+                        return CopyPendingWindow();
+                    }
+                    _examined++;
+                }
+                return PlanarAdvancedTriggerStep.Searching;
+            }
+            catch
+            {
+                _failed = true;
+                throw;
+            }
+        }
+
+        private PlanarAdvancedTriggerStep CopyPendingWindow()
+        {
+            double rate;
+            bool estimated;
+            PlanarCaptureWindowStatus status = _session.Store.TryCopyPlanarCaptureWindow(
+                _triggerG - _pre, _pre + _post, _windows, out rate, out estimated);
+            RequireUnchangedIngress();
+            if (status == PlanarCaptureWindowStatus.WaitingForData)
+                return PlanarAdvancedTriggerStep.WaitingForPost;
+            if (status == PlanarCaptureWindowStatus.Gap || status == PlanarCaptureWindowStatus.Evicted)
+                throw new WireCaptureDiscontinuityException("Planar trigger window crossed a gap or was evicted.");
+            if (status != PlanarCaptureWindowStatus.Success)
+                throw new InvalidOperationException("Planar trigger window unavailable: " + status.ToString());
+            RequireExpectedRate(rate);
+            _cursor = checked(_triggerG + _post);
+            Capture = new PlanarAdvancedTriggerCapture(_windows, _triggerG, _pre,
+                _triggerExamined, rate, _estimated || estimated);
+            return PlanarAdvancedTriggerStep.Captured;
+        }
+    }
+}

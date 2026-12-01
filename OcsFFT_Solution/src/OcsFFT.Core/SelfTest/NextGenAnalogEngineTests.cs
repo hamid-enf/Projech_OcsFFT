@@ -53,6 +53,7 @@ namespace Enf.OcsFFT.Core
             CheckDirectPlanarEdgeRateBoundary();
             CheckSynchronizedTriggerReadEpochs();
             CheckPlanarCaptureWindowPrimitive();
+            CheckPlanarAdvancedTriggerScanner();
             CheckMixedWidthPlanar();
             CheckNormalizedByteRecording();
             CheckPlanarConditioning();
@@ -1356,6 +1357,181 @@ namespace Enf.OcsFFT.Core
                 && startA == 0 && all.Length == largeCount + 4 && tap.GapCount == 0;
             session.Dispose();
             SelfTestHost.Check(ok, "oversized planar frames are stored cleanly without artificial copy limits while planar stream stays intact");
+        }
+
+        private sealed class PlanarPairedTestTrigger : IPairedStreamTrigger
+        {
+            private double _data;
+            public void SetData(double data) { _data = data; }
+            public void Reset() { _data = double.NaN; }
+            public long Feed(long index, double sample)
+            { return sample == 1 && _data == 11 ? index : -1; }
+        }
+
+        private static void CheckPlanarAdvancedTriggerScanner()
+        {
+            var device = new FrameTestDevice();
+            var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0, 1 }, 65536, null,
+                new[] { "CH1", "CH2" });
+            try
+            {
+                var scanner = new PlanarAdvancedTriggerScanner(session,
+                    new WindowTrigger(-0.5, 0.5, WindowEvent.Enter), 0, -1, 2, 3, 1000, -1, 2);
+                bool ok = scanner.Step() == PlanarAdvancedTriggerStep.Searching;
+                var frame = new PlanarFrameGroup
+                {
+                    FirstSampleIndex = 0, SampleCount = 5, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { new short[] { -4, -3, -2, -1, 0 }, new short[] { 10, 11, 12, 13, 14 } }
+                };
+                device.Emit(frame);
+                ok &= scanner.Step() == PlanarAdvancedTriggerStep.Searching;
+                ok &= scanner.Step() == PlanarAdvancedTriggerStep.Searching;
+                ok &= scanner.Step() == PlanarAdvancedTriggerStep.WaitingForPost;
+                frame.FirstSampleIndex = 5; frame.SampleCount = 3;
+                frame.Int16Planes = new[] { new short[] { 1, 2, 3 }, new short[] { 15, 16, 17 } };
+                device.Emit(frame);
+                ok &= scanner.Step() == PlanarAdvancedTriggerStep.Captured;
+                var capture = scanner.Capture;
+                ok &= capture != null && capture.TriggerG == 4 && capture.TriggerIndexInWindow == 2
+                    && capture.Examined == 5 && capture.SampleRateHz == 1000 && !capture.Estimated
+                    && scanner.CursorG == 7;
+                if (capture != null)
+                {
+                    double[] first = { -2, -1, 0, 1, 2 }; double[] second = { 12, 13, 14, 15, 16 };
+                    ok &= SamplesMatch(capture.WindowsByPlane[0], first) && SamplesMatch(capture.WindowsByPlane[1], second);
+                }
+                SelfTestHost.Check(ok, "bounded planar advanced trigger waits for post and returns aligned calibrated planes");
+            }
+            finally { session.Dispose(); device.Dispose(); }
+
+            var pairedDevice = new FrameTestDevice();
+            var pairedSession = new PlanarLiveSession(pairedDevice, SampleCodeFormat.Int16, new[] { 0, 1 }, 65536, null,
+                new[] { "CH1", "CH2" });
+            try
+            {
+                var paired = new PlanarAdvancedTriggerScanner(pairedSession, new PlanarPairedTestTrigger(),
+                    0, 1, 1, 2, 1000, -1, 4);
+                pairedDevice.Emit(new PlanarFrameGroup
+                {
+                    FirstSampleIndex = 0, SampleCount = 4, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { new short[] { 0, 0, 1, 1 }, new short[] { 10, 10, 11, 11 } }
+                });
+                bool ok = paired.Step() == PlanarAdvancedTriggerStep.Captured && paired.Capture != null
+                    && paired.Capture.TriggerG == 2 && paired.CursorG == 4
+                    && SamplesMatch(paired.Capture.WindowsByPlane[1], new double[] { 10, 11, 11 });
+                SelfTestHost.Check(ok, "bounded planar paired trigger feeds synchronized data before clock");
+            }
+            finally { pairedSession.Dispose(); pairedDevice.Dispose(); }
+
+            var gapDevice = new FrameTestDevice();
+            var gapSession = new PlanarLiveSession(gapDevice, SampleCodeFormat.Int16, new[] { 0 }, 65536, null,
+                new[] { "CH1" });
+            try
+            {
+                var scan = new PlanarAdvancedTriggerScanner(gapSession,
+                    new WindowTrigger(-0.5, 0.5, WindowEvent.Enter), 0, -1, 2, 2, 1000, -1, 2);
+                var frame = new PlanarFrameGroup
+                {
+                    FirstSampleIndex = 0, SampleCount = 4, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { new short[] { -4, -4, -4, -4 } }
+                };
+                gapDevice.Emit(frame); frame.FirstSampleIndex = 8; gapDevice.Emit(frame);
+                bool ok = scan.Step() == PlanarAdvancedTriggerStep.Searching
+                    && scan.Step() == PlanarAdvancedTriggerStep.Searching;
+                bool refused = false, retired = false;
+                try { scan.Step(); } catch (WireCaptureDiscontinuityException) { refused = true; }
+                try { scan.Step(); } catch (InvalidOperationException) { retired = true; }
+                ok &= refused && retired && scan.CursorG == 8;
+                SelfTestHost.Check(ok, "planar advanced trigger rejects gaps and retires the failed scanner");
+            }
+            finally { gapSession.Dispose(); gapDevice.Dispose(); }
+
+            bool transitionsOk = true;
+            for (int scenario = 0; scenario < 4; scenario++)
+            {
+                var dev = new FrameTestDevice();
+                var live = new PlanarLiveSession(dev, SampleCodeFormat.Int16, new[] { 0 }, 65536, null,
+                    new[] { "CH1" });
+                try
+                {
+                    var scan = new PlanarAdvancedTriggerScanner(live,
+                        new WindowTrigger(-0.5, 0.5, WindowEvent.Enter), 0, -1, 1, 2, 1000, -1, 4);
+                    var frame = new PlanarFrameGroup
+                    {
+                        FirstSampleIndex = 0, SampleCount = 4, SampleRateHz = 1000,
+                        Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1" },
+                        LinearMaps = new[] { ChannelLinearMap.Identity(16) },
+                        Int16Planes = new[] { new short[] { -4, -4, -4, -4 } }
+                    };
+                    dev.Emit(frame);
+                    transitionsOk &= scan.Step() == PlanarAdvancedTriggerStep.Searching;
+                    if (scenario == 0) live.Store.Reset(true);
+                    else
+                    {
+                        frame.FirstSampleIndex = 4;
+                        if (scenario == 1)
+                        {
+                            ChannelLinearMap changed = ChannelLinearMap.Identity(16);
+                            changed.Slope = 2;
+                            frame.LinearMaps = new[] { changed };
+                        }
+                        else if (scenario == 2) frame.SampleRateHz = 2000;
+                        else frame.Format = SampleCodeFormat.Float64;
+                        dev.Emit(frame);
+                    }
+                    bool refused = false;
+                    try { scan.Step(); } catch (InvalidOperationException) { refused = true; }
+                    transitionsOk &= refused;
+                }
+                finally { live.Dispose(); dev.Dispose(); }
+            }
+            SelfTestHost.Check(transitionsOk,
+                "bounded planar advanced trigger refuses generation, calibration, rate and ingress changes");
+
+            var floatDevice = new FrameTestDevice();
+            var floatSession = new PlanarLiveSession(floatDevice, SampleCodeFormat.Float64, new[] { 0 }, 65536, null,
+                new[] { "CH1" });
+            try
+            {
+                var scan = new PlanarAdvancedTriggerScanner(floatSession,
+                    new WindowTrigger(-0.5, 0.5, WindowEvent.Enter), 0, -1, 1, 2, 1000, -1, 4);
+                floatDevice.Emit(new PlanarFrameGroup
+                {
+                    FirstSampleIndex = 0, SampleCount = 4, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Float64, ChannelIds = new[] { "CH1" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16) },
+                    Float64Planes = new[] { new double[] { -2, double.NaN, 0, 1 } }
+                });
+                bool refused = false;
+                try { scan.Step(); } catch (InvalidOperationException) { refused = true; }
+                SelfTestHost.Check(refused, "bounded planar advanced trigger refuses non-finite scan samples");
+            }
+            finally { floatSession.Dispose(); floatDevice.Dispose(); }
+
+            var estimateDevice = new FrameTestDevice();
+            var estimateSession = new PlanarLiveSession(estimateDevice, SampleCodeFormat.Int16, new[] { 0 }, 65536, null,
+                new[] { "CH1" });
+            try
+            {
+                var scan = new PlanarAdvancedTriggerScanner(estimateSession,
+                    new WindowTrigger(-0.5, 0.5, WindowEvent.Enter), 0, -1, 1, 2, 1000, -1, 4);
+                estimateDevice.Emit(new PlanarFrameGroup
+                {
+                    FirstSampleIndex = 0, SampleCount = 4, SampleRateHz = 1000, SampleIndexEstimated = true,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { new short[] { -2, -1, 0, 1 } }
+                });
+                SelfTestHost.Check(scan.Step() == PlanarAdvancedTriggerStep.Captured && scan.Capture.Estimated,
+                    "bounded planar advanced trigger preserves estimated index provenance");
+            }
+            finally { estimateSession.Dispose(); estimateDevice.Dispose(); }
         }
 
         private static void CheckPlanarCaptureWindowPrimitive()
