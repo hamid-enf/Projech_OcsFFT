@@ -94,7 +94,12 @@ def main():
         "new TaskCompletionSource<bool>().Task.Wait();",
     )
     assert "shadow.RejectedFrames" in status and "shadow.FaultCount" in status and "shadow.SampleIndexEstimated" in status
-    assert "shadow.Store." not in status, "UI status must not take the acquisition store lock"
+    # IsFaulted is a volatile read, not a store lock. Permit only this
+    # explicitly checked property; other store calls still require review.
+    store = (ROOT / "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarAcquisitionStore.cs").read_text(encoding="utf-8-sig")
+    assert "public bool IsFaulted { get { return Volatile.Read(ref _writeFault) != null; } }" in store
+    assert "shadow.Store.IsFaulted" in status
+    assert "shadow.Store." not in status.replace("shadow.Store.IsFaulted", ""), "UI status must not take the acquisition store lock"
     print("PASS: unified planar source wiring and teardown order (static guard only; no WPF/runtime execution)")
 
 
