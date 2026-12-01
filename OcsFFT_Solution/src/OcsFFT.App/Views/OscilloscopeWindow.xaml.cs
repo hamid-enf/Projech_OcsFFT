@@ -27692,20 +27692,17 @@ namespace Enf.OcsFFT.App.Views
                         _mathWarmBuf[ch] = history;
                         _mathWarmLen[ch] = 0;
                     }
+                    // scratch already contains the common warm prefix followed
+                    // by the new samples. Appending all of scratch to the old
+                    // history duplicates that prefix whenever the history is
+                    // shorter than warmWant. Keep only scratch's newest tail.
+                    // This also keeps every operand on the same paired prefix
+                    // when one had less history than the others.
                     int fed = _mathTickLen[ch];
                     double[] scratch = _mathTickBuf[ch];
-                    if (fed >= warmWant)
-                    {
-                        Array.Copy(scratch, fed - warmWant, history, 0, warmWant);
-                        _mathWarmLen[ch] = warmWant;
-                    }
-                    else
-                    {
-                        int keep = Math.Min(_mathWarmLen[ch], warmWant - fed);
-                        if (keep > 0) Array.Copy(history, _mathWarmLen[ch] - keep, history, 0, keep);
-                        Array.Copy(scratch, 0, history, keep, fed);
-                        _mathWarmLen[ch] = keep + fed;
-                    }
+                    int keep = Math.Min(fed, warmWant);
+                    Array.Copy(scratch, fed - keep, history, 0, keep);
+                    _mathWarmLen[ch] = keep;
                 }
             }
 

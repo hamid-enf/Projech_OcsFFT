@@ -104,7 +104,10 @@ assert 'if (seamR65) ResetMathWarmHistory();' in math_add
 assert math_add.count('ResetMathWarmHistory();') >= 3  # seam, anchor disagreement, bounded-queue drop
 assert 'string.Equals(_mathWarmFormula, _mathFormula, StringComparison.Ordinal)' in math_eval
 assert 'ResetMathWarmHistory();' in math_eval.split('long start = long.MinValue;', 1)[0]
-print('PASS math warm tails retire on discontinuity and formula/rate edits (static wiring only)')
+assert 'int keep = Math.Min(fed, warmWant);' in math_eval
+assert 'Array.Copy(scratch, fed - keep, history, 0, keep);' in math_eval
+assert 'Array.Copy(scratch, 0, history, keep, fed);' not in math_eval
+print('PASS math warm tails retire on discontinuity and formula/rate edits without duplicate prefixes (static wiring only)')
 centre = scope.split('internal static double RollingGroupCentreSeconds(', 1)[1].split('internal static void PlanPlanarRollingDrain(', 1)[0]
 assert 'GroupSpan(d, mode == AcquireMode.HighRes)' in centre
 assert 'GroupCenterOffsetSeconds(span, activeRate * d)' in centre

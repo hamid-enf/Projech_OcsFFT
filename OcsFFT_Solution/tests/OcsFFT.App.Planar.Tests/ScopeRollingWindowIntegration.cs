@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using Enf.OcsFFT.App.Services;
 using Enf.OcsFFT.App.Views;
@@ -81,6 +82,7 @@ internal static class ScopeRollingWindowIntegration
         RunRollingDisplayTransitions();
         RunRollingMathGap();
         RunRollingMathShortWarmChunks();
+        RunStaggeredMathWarmHistory();
         RunTickMathDisplay(AcquireMode.Sample, 3, false);
         RunTickMathDisplay(AcquireMode.HighRes, 3, false);
         RunTickMathDisplay(AcquireMode.HighRes, 1, false);
@@ -696,6 +698,55 @@ internal static class ScopeRollingWindowIntegration
             device.Dispose();
         }
         SelfTestHost.Check(ok, "short planar math chunks do not duplicate warm history and reset on gap", detail);
+    }
+
+    // Exercise queue staggering and the exact contents of bounded warm tails,
+    // before/after saturation and after a seam. This is a direct method probe,
+    // not a claim that independent device clocks can be aligned by index.
+    private static void RunStaggeredMathWarmHistory()
+    {
+        OscilloscopeWindow window = null; bool ok = false; string detail = "";
+        try
+        {
+            window = new OscilloscopeWindow(null); PrepareParityWindow(window, AcquireMode.Sample);
+            Set(window, "_mathFormula", "lp(CH1, 100) + lp(CH3, 100)");
+            typeof(OscilloscopeWindow).GetMethod("MathTickEnsure", PrivateInstance).Invoke(window, null);
+            MethodInfo add = typeof(OscilloscopeWindow).GetMethod("MathTickAdd", PrivateInstance);
+            MethodInfo eval = typeof(OscilloscopeWindow).GetMethod("EvaluateMathAligned", PrivateInstance);
+            var expected0 = new List<double>(); var expected2 = new List<double>();
+            ok = true;
+            for (int i = 0; i < 20; i++)
+            {
+                bool seam = i == 15; long index = i + (i >= 15 ? 3 : 0);
+                if (seam) { expected0.Clear(); expected2.Clear(); }
+                double v0 = 2 * i, v2 = -i;
+                add.Invoke(window, new object[] { 0, new[] { v0 }, index, seam });
+                object[] before = { 1000.0, 0L };
+                double[] waiting = (double[])eval.Invoke(window, before);
+                add.Invoke(window, new object[] { 2, new[] { v2 }, index, seam });
+                object[] after = { 1000.0, 0L };
+                double[] paired = (double[])eval.Invoke(window, after);
+                expected0.Add(v0); expected2.Add(v2);
+                int want = Get<int>(window, "_mathWarmWant");
+                var lengths = Get<int[]>(window, "_mathWarmLen");
+                var buffers = Get<double[][]>(window, "_mathWarmBuf");
+                int expect = Math.Min(want, expected0.Count);
+                bool stage = want > 0 && waiting.Length == 0 && paired.Length == 1
+                    && (long)after[1] == index && lengths[0] == expect && lengths[2] == expect;
+                for (int j = 0; stage && j < expect; j++)
+                    stage &= buffers[0][j] == expected0[expected0.Count - expect + j]
+                        && buffers[2][j] == expected2[expected2.Count - expect + j];
+                if (!stage) detail += " i=" + i + " want=" + want + " warm=" + lengths[0]
+                    + "/" + lengths[2] + " expected=" + expect + " pair=" + paired.Length;
+                ok &= stage;
+            }
+        }
+        catch (Exception ex) { ok = false; detail += ex.ToString(); }
+        finally
+        {
+            if (window != null) { Set(window, "_running", false); window.Close(); }
+        }
+        SelfTestHost.Check(ok, "staggered math warm history contains each paired sample once across saturation and seam", detail);
     }
 
     // Complete RunDrainTick including provenance, synchronized blocks,
