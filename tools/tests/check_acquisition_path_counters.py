@@ -80,6 +80,10 @@ assert 'StopPlanarRollingBlockFailure(myGen, session, tapContext.Producer, ex.Me
 assert 'bool planarBlockDrain = _runPlanarLive && planarSession != null' in tick
 assert 'if (planarBlockDrain) continue;' in tick
 print('PASS non-RAW planar rolling uses the synchronized processing engine and shared consumers (static wiring only)')
+assert '&& PlanarFastMetricsEligibleForWire(_runXferFamily);' in scope
+policy = scope.split('internal static bool PlanarFastMetricsEligibleForWire(', 1)[1].split('private bool IsFastMetricsReadoutActive()', 1)[0]
+assert 'return family == Enf.OcsFFT.Core.Signals.WireFamily.Raw;' in policy
+print('PASS non-RAW rolling does not bypass acquired-stream measurements (static wiring only)')
 rolling_geometry = scope.split('internal static void PlanPlanarRollingDrain(', 1)[1].split('private bool DrainPlanarRollingBlocks(', 1)[0]
 assert 'double inputRate = outputRate * decimation;' in rolling_geometry
 assert 'StreamDrain.TimeBoxFraction(inputBacklog, nominalInputPoints)' in rolling_geometry

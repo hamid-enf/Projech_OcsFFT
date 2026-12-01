@@ -3845,6 +3845,15 @@ namespace Enf.OcsFFT.App
 
         private static void PlanarFastMetricsFeedContract()
         {
+            bool familyPolicy = Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarFastMetricsEligibleForWire(
+                Enf.OcsFFT.Core.Signals.WireFamily.Raw);
+            foreach (Enf.OcsFFT.Core.Signals.WireFamily family in new[] {
+                Enf.OcsFFT.Core.Signals.WireFamily.None, Enf.OcsFFT.Core.Signals.WireFamily.MinMax,
+                Enf.OcsFFT.Core.Signals.WireFamily.Average, Enf.OcsFFT.Core.Signals.WireFamily.Skip,
+                Enf.OcsFFT.Core.Signals.WireFamily.Rms, Enf.OcsFFT.Core.Signals.WireFamily.Sum })
+                familyPolicy &= !Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarFastMetricsEligibleForWire(family);
+            CoreSelfTest.Check(familyPolicy,
+                "non-RAW planar rolling measurements use the acquired stream rather than the fast raw-store estimator");
             var dev = new TestPlanarFeedDevice();
             using (var session = new Enf.OcsFFT.Core.Acquisition.PlanarLiveSession(
                 dev, Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16, new int[] { 0 }, 65536, null, new[] { "CH1" }))

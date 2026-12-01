@@ -84,6 +84,18 @@ internal static class ScopeRollingWindowIntegration
         Set(window, "_tapWireEnd", ends); Set(window, "_tapRawWireEnd", rawEnds);
         Set(window, "_tapWireRate", rates); Set(window, "_tapWireRatio", new long[n]);
         Set(window, "_pendingDrainSeam", new bool[n]);
+        // Unlike the simpler fixture, run with the frozen worker inputs that
+        // production publishes at tick head, including the metrics decision.
+        Type inputType = typeof(OscilloscopeWindow).GetNestedType("DrainInputs", BindingFlags.NonPublic);
+        object input = Activator.CreateInstance(inputType, true);
+        inputType.GetField("ActiveSampleRate").SetValue(input, 1000.0 / 3);
+        inputType.GetField("DecimFactor").SetValue(input, 3);
+        inputType.GetField("AcquireMode").SetValue(input, mode);
+        inputType.GetField("AvgCount").SetValue(input, 16);
+        inputType.GetField("FastMetrics").SetValue(input, false);
+        inputType.GetField("Visible").SetValue(input, new bool[n]);
+        inputType.GetField("XOffsetSeconds").SetValue(input, new double[n]);
+        Set(window, "_drainIn", input);
     }
 
     private static short ParityValue(int ch, int index)

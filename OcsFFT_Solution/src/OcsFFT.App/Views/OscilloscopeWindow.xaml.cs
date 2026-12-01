@@ -12012,7 +12012,12 @@ namespace Enf.OcsFFT.App.Views
                                         Log.Info("Deep record — off (not selected); no deep history file for this run.");
                                     }
 
-                                    bool fastMetrics = !forTriggered && startingPlanar != null;
+                                    // Non-RAW rolling is processed by the
+                                    // synchronized stream engine; its actual
+                                    // acquired samples, not an independently
+                                    // reprocessed store window, own metrics.
+                                    bool fastMetrics = !forTriggered && startingPlanar != null
+                                        && PlanarFastMetricsEligibleForWire(_runXferFamily);
                                     var startingPlanarFftTap = (!forTriggered && startingPlanar != null)
                                         ? new Enf.OcsFFT.Core.Acquisition.PlanarFftTap(startingPlanar, _chanCfg, ChannelCatalog.AnalogInputCount)
                                         : null;
@@ -15263,6 +15268,11 @@ namespace Enf.OcsFFT.App.Views
                 // the retiree is gone — a queued successor (or nothing) owns
                 // the drain state from here
             }
+        }
+
+        internal static bool PlanarFastMetricsEligibleForWire(Enf.OcsFFT.Core.Signals.WireFamily family)
+        {
+            return family == Enf.OcsFFT.Core.Signals.WireFamily.Raw;
         }
 
         private bool IsFastMetricsReadoutActive()
