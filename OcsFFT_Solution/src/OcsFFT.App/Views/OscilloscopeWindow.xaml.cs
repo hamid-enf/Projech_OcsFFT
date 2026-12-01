@@ -8503,7 +8503,8 @@ namespace Enf.OcsFFT.App.Views
                 throw new InvalidOperationException("Planar edge trigger source changed during setup.");
 
             int trigPlane = trigPlanar.PlaneIndex;
-            var trigMap = session.Store.GetHardwareMap(trigPlane);
+            // The store resolves the current map while holding its data lock.
+            var trigMap = default(Enf.OcsFFT.Core.Acquisition.ChannelLinearMap);
             var defaultMaps = new Enf.OcsFFT.Core.Acquisition.ChannelLinearMap[planeCount];
             var planeWindows = new double[planeCount][];
             for (int p = 0; p < planeCount; p++)
@@ -8534,7 +8535,8 @@ namespace Enf.OcsFFT.App.Views
                     out long triggerG,
                     out double _,
                     out bool estimated,
-                    out bool _);
+                    out bool _,
+                    true);
 
                 // Reject faults observed during the scan as well as before it.
                 // A later concurrent fault cannot be excluded by this check.

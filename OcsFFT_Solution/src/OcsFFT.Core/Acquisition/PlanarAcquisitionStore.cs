@@ -2267,13 +2267,14 @@ namespace Enf.OcsFFT.Core.Acquisition
             out long triggerG,
             out double sampleRateHz,
             out bool estimated,
-            out bool overflowed)
+            out bool overflowed,
+            bool useCurrentHardwareMap = false)
         {
             triggerG = -1L;
             sampleRateHz = 0.0;
             estimated = false;
             overflowed = false;
-            if (triggerPlane < 0 || triggerPlane >= _channelCount || !triggerMap.IsValid || triggerMap.IsGnd)
+            if (triggerPlane < 0 || triggerPlane >= _channelCount)
                 return 0;
             int totalWin = preSamples + postSamples;
             if (totalWin < 2 || postSamples < 1 || preSamples < 0 || maxScanSamples < 2)
@@ -2293,6 +2294,11 @@ namespace Enf.OcsFFT.Core.Acquisition
             {
                 if (!_seeded || _writeFault != null || _publishedG <= _firstValidG)
                     return 0;
+                // Resolve the map under the same lock as the retained data.
+                // A pre-START map can be an identity placeholder; calibration
+                // changes retire the old data prefix under this same lock.
+                if (useCurrentHardwareMap) triggerMap = _hardwareMaps[triggerPlane];
+                if (!triggerMap.IsValid || triggerMap.IsGnd) return 0;
 
                 long retainedFirst = _firstValidG;
                 long oldest = _publishedG - _retentionCapacitySamples;

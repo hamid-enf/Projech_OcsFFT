@@ -48,6 +48,7 @@ namespace Enf.OcsFFT.Core
             CheckPlanarStreamTaps();
             CheckPlanarOversizedFrameRetention();
             CheckPlanarTriggered();
+            CheckDirectPlanarTriggerCurrentMap();
             CheckMixedWidthPlanar();
             CheckNormalizedByteRecording();
             CheckPlanarConditioning();
@@ -1351,6 +1352,47 @@ namespace Enf.OcsFFT.Core
                 && startA == 0 && all.Length == largeCount + 4 && tap.GapCount == 0;
             session.Dispose();
             SelfTestHost.Check(ok, "oversized planar frames are stored cleanly without artificial copy limits while planar stream stays intact");
+        }
+
+        private static void CheckDirectPlanarTriggerCurrentMap()
+        {
+            var device = new FrameTestDevice();
+            var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new int[] { 0 }, 65536, null,
+                new string[] { "CH1" });
+            try
+            {
+                var map = ChannelLinearMap.Identity(16); map.Slope = 0.1;
+                var frame = new PlanarFrameGroup
+                {
+                    FirstSampleIndex = 0, SampleCount = 11, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new string[] { "CH1" },
+                    LinearMaps = new ChannelLinearMap[] { map },
+                    Int16Planes = new short[][] { new short[] { -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6 } }
+                };
+                var outMaps = new ChannelLinearMap[1];
+                var windows = new double[][] { new double[4] };
+                long search = -1, trigger; double rate; bool estimated, overflow;
+                int before = session.Store.TryScanEdgeTriggerWindow(0, ref search, default(ChannelLinearMap),
+                    0.15, 0, 0, 2, 2, 128, outMaps, windows, out trigger, out rate, out estimated, out overflow, true);
+                device.Emit(frame);
+                search = -1;
+                int first = session.Store.TryScanEdgeTriggerWindow(0, ref search, default(ChannelLinearMap),
+                    0.15, 0, 0, 2, 2, 128, outMaps, windows, out trigger, out rate, out estimated, out overflow, true);
+                bool ok = before == 0 && first == 1 && trigger == 6 && Math.Abs(windows[0][2] - 0.2) < 1e-12;
+                search = -1;
+                int explicitMap = session.Store.TryScanEdgeTriggerWindow(0, ref search, ChannelLinearMap.Identity(16),
+                    0.15, 0, 0, 2, 2, 128, outMaps, windows, out trigger, out rate, out estimated, out overflow);
+                ok &= explicitMap == 1 && trigger == 5;
+                map.Slope = 0.2; frame.FirstSampleIndex = 11; frame.LinearMaps[0] = map;
+                device.Emit(frame);
+                search = -1;
+                int second = session.Store.TryScanEdgeTriggerWindow(0, ref search, default(ChannelLinearMap),
+                    0.15, 0, 0, 2, 2, 128, outMaps, windows, out trigger, out rate, out estimated, out overflow, true);
+                ok &= second == 1 && trigger == 16 && session.Store.CalibrationTransitions == 1
+                    && Math.Abs(windows[0][2] - 0.2) < 1e-12;
+                SelfTestHost.Check(ok, "direct planar trigger scans with current calibration atomically with retained data");
+            }
+            finally { session.Dispose(); device.Dispose(); }
         }
 
         private static void CheckPlanarTriggered()
