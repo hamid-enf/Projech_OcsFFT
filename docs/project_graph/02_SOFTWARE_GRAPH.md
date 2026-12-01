@@ -12,8 +12,8 @@ Every assembly, what it targets, what it depends on, and what is inside it.
 
 | Assembly | Output | Targets | Lang | C# files | C# lines | XAML | Public types |
 |---|---|---|---|---:|---:|---:|---:|
-| OcsFFT.App | WinExe | net10.0-windows | latest | 122 | 152,065 | 53 | 141 |
-| OcsFFT.App.Planar.Tests | Exe | net10.0-windows | (default) | 2 | 853 | 0 | 2 |
+| OcsFFT.App | WinExe | net10.0-windows | latest | 122 | 152,071 | 53 | 141 |
+| OcsFFT.App.Planar.Tests | Exe | net10.0-windows | (default) | 2 | 927 | 0 | 2 |
 | OcsFFT.Charting | Library | net10.0-windows | latest | 18 | 6,316 | 2 | 22 |
 | OcsFFT.Charting.Native | Library | net10.0-windows | latest | 43 | 12,095 | 0 | 106 |
 | OcsFFT.Core | Library | net10.0 | latest | 615 | 274,908 | 0 | 1989 |
@@ -93,13 +93,13 @@ One row per source folder, so a change can be located before it is made.
 | Robotics | 2 | 863 | 3 |
 | SelfTest | 1 | 4,876 | 1 |
 | Services | 11 | 4,696 | 26 |
-| Views | 74 | 121,853 | 85 |
+| Views | 74 | 121,859 | 85 |
 
 ### OcsFFT.App.Planar.Tests
 
 | Folder | Files | Lines | Public types |
 |---|---:|---:|---:|
-| (root) | 2 | 853 | 2 |
+| (root) | 2 | 927 | 2 |
 
 ### OcsFFT.Charting
 
@@ -175,7 +175,7 @@ defects hid longest.
 | Lines | File | Assembly |
 |---:|---|---|
 | 48,612 | OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs | OcsFFT.Core |
-| 31,500 | OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | OcsFFT.App |
+| 31,506 | OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | OcsFFT.App |
 | 12,825 | OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs | OcsFFT.App |
 | 7,588 | OcsFFT_Solution/src/OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs | OcsFFT.App |
 | 6,403 | OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.cs | OcsFFT.Transport |

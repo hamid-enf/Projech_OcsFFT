@@ -12220,6 +12220,9 @@ namespace Enf.OcsFFT.App.Views
             public double ProvRate = -1.0;
             public int ProvDepth = -1;
             public Enf.OcsFFT.Core.Signals.DrainStageProfiler Profile;
+            // A failed synchronized block retires this worker permanently,
+            // even if its input mapping is restored before the UI stop runs.
+            public bool RollingFaulted;
             public Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedReader RollingReader;
             public Enf.OcsFFT.Core.Acquisition.PlanarRollingProcessor RollingProcessor;
             public ScopeChannel[] RollingChannelConfigs;
@@ -13865,6 +13868,7 @@ namespace Enf.OcsFFT.App.Views
             Enf.OcsFFT.Core.Acquisition.PlanarLiveSession session, double tickRate,
             int decimation, long tickStart, double elapsedMs, long inputBacklog)
         {
+            if (tapContext.RollingFaulted) return false;
             try
             {
                 var planes = MapAdvancedPlanarSources(_sources, session);
@@ -13990,6 +13994,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex)
             {
+                tapContext.RollingFaulted = true;
                 StopPlanarRollingBlockFailure(myGen, session, tapContext.Producer, ex.Message);
                 return false;
             }
@@ -13997,7 +14002,8 @@ namespace Enf.OcsFFT.App.Views
 
         private void RunDrainTick(int myGen, DrainTapContext tapContext)
         {
-            if (myGen != Volatile.Read(ref _drainGeneration) || !_running || _triggerMode) return;
+            if (myGen != Volatile.Read(ref _drainGeneration) || !_running || _triggerMode
+                || tapContext.RollingFaulted) return;
             if (StopFaultedPlanarRollingIfNeeded(myGen, _runPlanarShadow, tapContext.Producer)) return;
             long tickStart = System.Diagnostics.Stopwatch.GetTimestamp();
             // R766: the two phase boundaries this tick will report. A 0

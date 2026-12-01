@@ -63,6 +63,7 @@ internal static class ScopeRollingWindowIntegration
             AcquireMode.HighRes, AcquireMode.Average, AcquireMode.Envelope })
             RunStatefulDrainParity(mode);
         RunControlChangeParity();
+        RunRollingFaultRetirement();
     }
 
     private static void PrepareParityWindow(OscilloscopeWindow window, AcquireMode mode)
@@ -382,6 +383,79 @@ internal static class ScopeRollingWindowIntegration
         }
         catch (Exception ex) { detail = ex.ToString(); }
         SelfTestHost.Check(ok, "planar and legacy rolling agree across frozen mode/depth edits and partial groups", detail);
+    }
+
+    private static void RunRollingFaultRetirement()
+    {
+        OscilloscopeWindow window = null;
+        PlanarLiveSession session = null;
+        ScopeTapProducer producer = null;
+        var device = new Device();
+        bool ok = false; string detail = "";
+        try
+        {
+            window = new OscilloscopeWindow(null); PrepareParityWindow(window, AcquireMode.Sample);
+            session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0, 2 }, 65536, null,
+                new[] { "CH1", "CH3" });
+            var a = new PlanarChannelStreamSource(session, device, 0, "CH1", 1000);
+            var b = new PlanarChannelStreamSource(session, device, 1, "CH3", 1000);
+            var sources = Get<ISampleSource[]>(window, "_sources"); sources[0] = a; sources[2] = b;
+            Set(window, "_runDevice", device); Set(window, "_runPlanarShadow", session);
+            Set(window, "_runPlanarLive", true); Set(window, "_runXferFamily", WireFamily.Average);
+            Set(window, "_runPlanarSourcesFrozen", new[] { a, b });
+            ScopeTapHub.RunStarted(sources.Length, 1000.0 / 3, "rolling", 16,
+                AcquisitionProvenance.Default, out producer);
+            Type contextType = typeof(OscilloscopeWindow).GetNestedType("DrainTapContext", BindingFlags.NonPublic);
+            object context = Activator.CreateInstance(contextType, new object[] { producer });
+            MethodInfo drain = typeof(OscilloscopeWindow).GetMethod("DrainPlanarRollingBlocks", PrivateInstance);
+            MethodInfo tick = typeof(OscilloscopeWindow).GetMethod("RunDrainTick", PrivateInstance);
+            Action<int> emit = start => {
+                var x = new short[64]; var y = new short[64];
+                for (int i = 0; i < 64; i++) { x[i] = ParityValue(0, start + i); y[i] = ParityValue(2, start + i); }
+                device.Emit(new PlanarFrameGroup { FirstSampleIndex = start, SampleCount = 64, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH3" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { x, y } });
+            };
+            Func<int, object, bool> run = (gen, ctx) => (bool)drain.Invoke(window, new object[] {
+                gen, ctx, session, 1000.0 / 3, 3, System.Diagnostics.Stopwatch.GetTimestamp(), 16.0, 64L });
+            emit(0); bool first = run(1, context);
+            var configs = Get<ScopeChannel[]>(window, "_chanCfg");
+            ScopeChannel original = configs[0]; configs[0] = new ScopeChannel();
+            emit(64); bool refused = !run(1, context);
+            configs[0] = original;
+            long before0 = a.EmitWireIndex, before2 = b.EmitWireIndex;
+            int held = Get<ScopeAcquisition.DeepRing[]>(window, "_deepBuffer")[0].Count;
+            bool stillRefused = !run(1, context);
+            tick.Invoke(window, new object[] { 1, context });
+            bool frozen = before0 == 64 && before2 == 64 && a.EmitWireIndex == 64 && b.EmitWireIndex == 64
+                && Get<ScopeAcquisition.DeepRing[]>(window, "_deepBuffer")[0].Count == held;
+            // A new worker owns a new context and generation; the old stop
+            // callback must not make the latch global to the next worker.
+            Set(window, "_drainGeneration", 2);
+            object successor = Activator.CreateInstance(contextType, new object[] { producer });
+            bool fresh = run(2, successor) && a.EmitWireIndex == 128 && b.EmitWireIndex == 128;
+            ok = first && refused && stillRefused && frozen && fresh
+                && Get<long>(window, "_pathLegacyChunkCalls") == 0;
+            detail = "first=" + first + " refused=" + refused + " stillRefused=" + stillRefused
+                + " frozen=" + frozen + " fresh=" + fresh + " cursor=" + a.EmitWireIndex;
+        }
+        catch (Exception ex) { detail = ex.ToString(); }
+        finally
+        {
+            if (producer != null) ScopeTapHub.TryRunStopped(producer);
+            if (window != null)
+            {
+                Set(window, "_running", false); Set(window, "_runPlanarLive", false);
+                Set(window, "_runDevice", null); Set(window, "_runPlanarShadow", null);
+                Set(window, "_runPlanarSourcesFrozen", null);
+                var attached = Get<ISampleSource[]>(window, "_sources"); Array.Clear(attached, 0, attached.Length);
+                window.Close();
+            }
+            if (session != null) session.Dispose();
+            device.Dispose();
+        }
+        SelfTestHost.Check(ok, "faulted planar rolling worker stays retired after mapping is restored", detail);
     }
 
     // Exercise the actual nonplanar fallback entry point after extracting the

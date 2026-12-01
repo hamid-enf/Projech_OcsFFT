@@ -77,6 +77,9 @@ assert 'tapContext.RollingProcessor.Process(block, geo.AcquireMode,' in rolling
 assert 'values.AcquiredPlanes[p]' in rolling and 'PublishProcessedAcquisition(' in rolling
 assert 'ProcessAcquiredChunk(' not in rolling
 assert 'StopPlanarRollingBlockFailure(myGen, session, tapContext.Producer, ex.Message)' in rolling
+assert 'if (tapContext.RollingFaulted) return false;' in rolling
+assert rolling.index('tapContext.RollingFaulted = true;') < rolling.index('StopPlanarRollingBlockFailure(myGen, session, tapContext.Producer, ex.Message)')
+assert '|| tapContext.RollingFaulted) return;' in tick
 assert 'bool planarBlockDrain = _runPlanarLive && planarSession != null' in tick
 assert 'if (planarBlockDrain) continue;' in tick
 print('PASS non-RAW planar rolling uses the synchronized processing engine and shared consumers (static wiring only)')
