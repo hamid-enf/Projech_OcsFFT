@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 893,
       "text_files": 883,
-      "lines": 484276,
+      "lines": 484288,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -2002,7 +2002,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 611,
-        "cs_lines": 272517,
+        "cs_lines": 272529,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -5343,7 +5343,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/RfAuditRegressionTests.cs",
-            "lines": 89,
+            "lines": 101,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "RfAuditRegressionTests"
@@ -12012,7 +12012,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 611,
-        "cs_lines": 272517,
+        "cs_lines": 272529,
         "lang_version": [
           "latest"
         ],
@@ -12232,7 +12232,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 102,
-        "lines": 74157,
+        "lines": 74169,
         "public_types": 276
       },
       {
@@ -13340,5 +13340,5 @@
     "nodes": 143,
     "edges": 156
   },
-  "content_hash": "edbc07bcaf47cd7dbb9fba7dd33b90d42edda0a16264656057dd3fe0e08f7ce7"
+  "content_hash": "2a91948294ceff303c299198c8f7451cf6e11a01d804db604878ab3b9f3a7ca9"
 }

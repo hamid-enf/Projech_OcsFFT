@@ -42,6 +42,18 @@ namespace Enf.OcsFFT.Core
                     + " dB at " + emi.CisprFreqMhz[peak].ToString("F2", CultureInfo.InvariantCulture) + " MHz"),
                 "RF-19: sampled EMI insertion-loss peak and frequency match the plotted trace");
 
+            // Fixed numerical reference values, independent of the production algebra.
+            var paLowGain = RfAnalogEquivalentsEngine.SimulateRfPaClasses(RfPaClassKind.ClassAB, 6.0);
+            var paHighGain = RfAnalogEquivalentsEngine.SimulateRfPaClasses(RfPaClassKind.ClassAB, 26.0);
+            var detector = RfAnalogEquivalentsEngine.AnalyzePatchYagiAndSwrDetector();
+            SelfTestHost.Check(Math.Abs(paLowGain.P1dBDbm - 23.1317467562) < 1e-8
+                && Math.Abs(paHighGain.P1dBDbm - 23.1317467562) < 1e-8,
+                "RF-63: class AB output P1dB matches a fixed reference at two gains");
+            SelfTestHost.Check(Math.Abs(detector.DetectorOutMv[24] - 85.45610482) < 1e-5
+                && Math.Abs(detector.DetectorOutMv[25] - 115.90336222) < 1e-5
+                && Math.Abs(detector.DetectorOutMv[26] - 156.63203463) < 1e-5,
+                "RF-79: fixed detector points bracket the square-law to linear transition");
+
             var load = new Complex(25.0, -30.0);
             var smith = RfAdvancedLabEngine.ComputeInteractiveSmithTrajectory(load, 50.0, 2.4e9,
                 new[] { new SmithStepSpec { Kind = SmithElementKind.SeriesC, Value = 1e-12 } });
