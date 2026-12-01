@@ -108,8 +108,16 @@ print('PASS AUTO planar sweep failure stops matching session instead of repeated
 seg = scope.split('private bool RunSegmentedCapture(', 1)[1].split('private void PushSegmentHistory(', 1)[0]
 assert 'MapAdvancedPlanarSources(_sources, segmentSession)' in seg
 assert 'new Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedReader(' in seg
-assert 'var block = planarReader.Read(ChunkSize);' in seg
-assert seg.index('PlanarSegmentBlockRefusal(block, TriggeredAcquisition.AllowApproximateTrigger)') < seg.index('collector.Feed(index, sample)')
+assert seg.index('TryReadPlanarSegmentBlock(planarReader, ChunkSize, collector,') < seg.index('collector.Feed(index, sample)')
+helper = scope.split('internal static bool TryReadPlanarSegmentBlock(', 1)[1].split('private bool RunSegmentedCapture(', 1)[0]
+assert 'block = reader.Read(count)' in helper and 'catch (InvalidOperationException ex)' in helper
+assert 'PlanarSegmentBlockRefusal(block, allowApproximate)' in helper and helper.count('collector.Stop(fault)') == 2
+assert 'if (_stopTriggered || generation != _triggerGeneration) break;' in seg
+assert 'planarReader != null ? (double?)segmentSampleRate : null' in seg
+segment_history = scope.split('private void PushSegmentHistory(', 1)[1].split('private ChannelFrontEndState[] ApplyChannelFrontEnd(', 1)[0]
+assert '_history.Add(dense.ToArray(), capturedRawRate ?? _sources[triggerChannel].SampleRateHz,' in segment_history
+assert 'out capturedSubscriptionEpoch, capturedRawRate)' in segment_history
+assert '(capturedRawRate ?? _sources[ch].SampleRateHz)' in scope
 policy = scope.split('internal static string PlanarSegmentBlockRefusal(', 1)[1].split('private bool RunSegmentedCapture(', 1)[0]
 assert 'block.Overflowed || block.SkippedSamples > 0 || block.SkippedGapEvents > 0' in policy
 assert 'block.Estimated && !allowApproximate' in policy

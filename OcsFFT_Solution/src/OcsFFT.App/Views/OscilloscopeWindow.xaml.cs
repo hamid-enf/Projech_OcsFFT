@@ -9544,6 +9544,27 @@ namespace Enf.OcsFFT.App.Views
             return null;
         }
 
+        // Keep a previously fed, partial segment when the reader detects a
+        // source/session/rate fault. No samples from a failed read are fed.
+        internal static bool TryReadPlanarSegmentBlock(
+            Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedReader reader, int count,
+            SegmentedCollector collector, bool allowApproximate,
+            out Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedBlock block, out string fault)
+        {
+            block = null;
+            try { block = reader.Read(count); }
+            catch (InvalidOperationException ex)
+            {
+                fault = "Segmented planar acquisition stopped: " + ex.Message;
+                collector.Stop(fault);
+                return false;
+            }
+            fault = PlanarSegmentBlockRefusal(block, allowApproximate);
+            if (fault == null) return true;
+            collector.Stop(fault);
+            return false;
+        }
+
         private bool RunSegmentedCapture(int generation, ScopeTapProducer producer)
         {
             // R255-b: the segmented run's windows are fixed at collector
@@ -9556,6 +9577,7 @@ namespace Enf.OcsFFT.App.Views
             string payloadRefusal = SegmentedPayloadRefusal(_preSamples, _postSamples, _segmentCount, segmentChannels);
             if (payloadRefusal != null) throw new InvalidOperationException(payloadRefusal);
             int segmentTriggerChannel, segmentTriggerType, segmentDataChannel;
+            double segmentSampleRate;
             IStreamTrigger trigger;
             // A segmented collector is armed once for its whole run. Freeze
             // its channel, family and paired feed with that detector so a
@@ -9565,6 +9587,7 @@ namespace Enf.OcsFFT.App.Views
                 segmentTriggerChannel = _trigChannel;
                 segmentTriggerType = _trigType;
                 double fs = _sources[segmentTriggerChannel].SampleRateHz;
+                segmentSampleRate = fs;
                 double triggerLevel = ChannelTriggerLevelForStream(segmentTriggerChannel, _trigLevel);
                 IStreamTrigger coreTrig = OrientTrigger(segmentTriggerType == 0
                     ? BuildEdgeStream(fs, triggerLevel, _trigEdge)
@@ -9585,7 +9608,7 @@ namespace Enf.OcsFFT.App.Views
             var segmentPlanes = MapAdvancedPlanarSources(_sources, segmentSession);
             var planarReader = segmentPlanes != null
                 ? new Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedReader(
-                    segmentSession, segmentPlanes, _sources[segmentTriggerChannel].SampleRateHz) : null;
+                    segmentSession, segmentPlanes, segmentSampleRate) : null;
             var indexedReader = anyIndexed && planarReader == null
                 ? new TriggeredAcquisition.IndexedRoundReader(_sources, segmentTriggerChannel) : null;
             int pre = Math.Max(0, _preSamples);
@@ -9619,13 +9642,10 @@ namespace Enf.OcsFFT.App.Views
                 if (planarReader != null)
                 {
                     Interlocked.Increment(ref _pathSegmentPlanarBlocks);
-                    var block = planarReader.Read(ChunkSize);
-                    pairFault = PlanarSegmentBlockRefusal(block, TriggeredAcquisition.AllowApproximateTrigger);
-                    if (pairFault != null)
-                    {
-                        collector.Stop(pairFault);
-                        break;
-                    }
+                    Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedBlock block;
+                    if (!TryReadPlanarSegmentBlock(planarReader, ChunkSize, collector,
+                        TriggeredAcquisition.AllowApproximateTrigger, out block, out pairFault)) break;
+                    if (_stopTriggered || generation != _triggerGeneration) break;
                     exhausted = block.Count == 0;
                     if (!exhausted)
                         for (int ch = 0; ch < channels; ch++)
@@ -9777,6 +9797,7 @@ namespace Enf.OcsFFT.App.Views
                 }
                 for (int i = 0; i < count; i++)
                 {
+                    if (_stopTriggered || generation != _triggerGeneration) break;
                     double sample = chunks[segmentTriggerChannel][i];
                     for (int ch = 0; ch < channels; ch++)
                     {
@@ -9795,7 +9816,8 @@ namespace Enf.OcsFFT.App.Views
                     }
                     if (collector.Feed(index, sample))
                     {
-                        PushSegmentHistory(collector, queues, pushed, generation, producer, segmentTriggerChannel, segmentTriggerType);
+                        PushSegmentHistory(collector, queues, pushed, generation, producer, segmentTriggerChannel, segmentTriggerType,
+                            planarReader != null ? (double?)segmentSampleRate : null);
                         pushed++;
                     }
                     index++;
@@ -9811,7 +9833,8 @@ namespace Enf.OcsFFT.App.Views
             }
             while (pushed < collector.SegmentCount)
             {
-                PushSegmentHistory(collector, queues, pushed, generation, producer, segmentTriggerChannel, segmentTriggerType);
+                PushSegmentHistory(collector, queues, pushed, generation, producer, segmentTriggerChannel, segmentTriggerType,
+                    planarReader != null ? (double?)segmentSampleRate : null);
                 pushed++;
             }
             Dispatcher.BeginInvoke(new Action(delegate
@@ -9829,7 +9852,8 @@ namespace Enf.OcsFFT.App.Views
 
         /// <summary>Push one collected segment to history and display it.</summary>
         private void PushSegmentHistory(SegmentedCollector collector, Queue<double>[] queues,
-            int segmentIndex, int generation, ScopeTapProducer producer, int triggerChannel, int triggerType)
+            int segmentIndex, int generation, ScopeTapProducer producer, int triggerChannel, int triggerType,
+            double? capturedRawRate)
         {
             AcquisitionSegment segment = collector.Segments()[segmentIndex];
             int channels = _sources.Length;
@@ -9854,7 +9878,7 @@ namespace Enf.OcsFFT.App.Views
                 else if (tail.Length > 0) shortCompanions++;
             }
             long capturedSubscriptionEpoch;
-            ChannelFrontEndState[] capturedFrontEnds = ApplyChannelFrontEnd(new TriggeredCaptureResult { Windows = windows }, 1, out capturedSubscriptionEpoch);   // couple before history shares the arrays
+            ChannelFrontEndState[] capturedFrontEnds = ApplyChannelFrontEnd(new TriggeredCaptureResult { Windows = windows }, 1, out capturedSubscriptionEpoch, capturedRawRate);   // couple before history shares the arrays
             var dense = new List<double[]>();
             var map = new List<int>();
             for (int ch = 0; ch < channels; ch++)
@@ -9866,11 +9890,10 @@ namespace Enf.OcsFFT.App.Views
                 }
             }
             int offset = (int)Math.Min(int.MaxValue, Math.Max(0, segment.TriggerIndex - segment.StartIndex));
-            double fs = _sources[triggerChannel].SampleRateHz;
             lock (_historySidecarGate)
             {
                 if (!HistoryCaptureMayPublish(generation, _historyRetireBeforeGeneration)) return;
-                HistoryEntry entry = _history.Add(dense.ToArray(), fs,
+                HistoryEntry entry = _history.Add(dense.ToArray(), capturedRawRate ?? _sources[triggerChannel].SampleRateHz,
                     "seg " + (segmentIndex + 1).ToString(CultureInfo.InvariantCulture)
                         + "/" + _segmentCount.ToString(CultureInfo.InvariantCulture),
                     TriggerFamilyName(triggerType) + " CH" + (triggerChannel + 1).ToString(CultureInfo.InvariantCulture)
@@ -9924,7 +9947,8 @@ namespace Enf.OcsFFT.App.Views
         /// coupled/probe/inverted volts. The trigger COMPARATOR still
         /// watches the raw wire (the trigger's own coupling combo governs
         /// that pickoff — DC/AC/Noise-rej/HF-rej, unchanged).</summary>
-        private ChannelFrontEndState[] ApplyChannelFrontEnd(TriggeredCaptureResult result, int captureDecimation, out long subscriptionEpoch)
+        private ChannelFrontEndState[] ApplyChannelFrontEnd(TriggeredCaptureResult result, int captureDecimation, out long subscriptionEpoch,
+            double? capturedRawRate = null)
         {
             subscriptionEpoch = -1L;
             if (result == null || result.Windows == null || _chanCfg == null) return null;
@@ -9953,7 +9977,10 @@ namespace Enf.OcsFFT.App.Views
                         // this filter; segmented windows still use raw rate.
                         // The coefficient and its provenance must follow
                         // the samples actually entering the front end.
-                        double inputRate = _sources[ch].SampleRateHz / Math.Max(1, captureDecimation);
+                        // A segmented partial can be drained after the source has
+                        // changed rate or faulted; its samples still belong to
+                        // the grid on which the collector was armed.
+                        double inputRate = (capturedRawRate ?? _sources[ch].SampleRateHz) / Math.Max(1, captureDecimation);
                         _chanCfg[ch].SetSampleRate(inputRate);
                     }
                     // R131 (AUDIT V3 A-04): a triggered window is a

@@ -511,6 +511,64 @@ namespace Enf.OcsFFT.App
                 CoreSelfTest.Check(ok, "segmented planar gap refuses post-gap feed and retains only the pre-gap partial segment");
             }
             finally { gapSession.Dispose(); gapDevice.Dispose(); }
+
+            foreach (bool changeRate in new[] { false, true })
+            {
+                var faultDevice = new TestPlanarFeedDevice();
+                var faultSession = new Enf.OcsFFT.Core.Acquisition.PlanarLiveSession(faultDevice,
+                    Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16, new[] { 0, 1 }, 65536, null,
+                    new[] { "CH1", "CH2" });
+                try
+                {
+                    var a = new Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource(faultSession, faultDevice, 0, "CH1", 1000);
+                    var b = new Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource(faultSession, faultDevice, 1, "CH2", 1000);
+                    var reader = new Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedReader(faultSession, new[] { a, b }, 1000);
+                    var collector = new Enf.OcsFFT.Core.Capture.SegmentedCollector(
+                        new Enf.OcsFFT.Core.Signals.WindowTrigger(-0.5, 0.5, Enf.OcsFFT.Core.Signals.WindowEvent.Enter),
+                        2, 3, 1, 0, 0);
+                    faultDevice.Emit(new Enf.OcsFFT.Core.Acquisition.PlanarFrameGroup
+                    {
+                        FirstSampleIndex = 0, SampleCount = 4, SampleRateHz = 1000,
+                        Format = Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2" },
+                        LinearMaps = new[] { Enf.OcsFFT.Core.Acquisition.ChannelLinearMap.Identity(16),
+                            Enf.OcsFFT.Core.Acquisition.ChannelLinearMap.Identity(16) },
+                        Int16Planes = new[] { new short[] { -3, -2, -1, 0 }, new short[] { 10, 11, 12, 13 } }
+                    });
+                    Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedBlock block;
+                    string fault;
+                    bool ok = Enf.OcsFFT.App.Views.OscilloscopeWindow.TryReadPlanarSegmentBlock(
+                        reader, 4, collector, true, out block, out fault);
+                    if (ok)
+                        for (int i = 0; i < block.Count; i++) collector.Feed(i, block.Planes[0][i]);
+                    if (changeRate)
+                    {
+                        // A new rate must stop the reader before another block is fed.
+                        faultDevice.Emit(new Enf.OcsFFT.Core.Acquisition.PlanarFrameGroup
+                        {
+                            FirstSampleIndex = 4, SampleCount = 1, SampleRateHz = 2000,
+                            Format = Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2" },
+                            LinearMaps = new[] { Enf.OcsFFT.Core.Acquisition.ChannelLinearMap.Identity(16),
+                                Enf.OcsFFT.Core.Acquisition.ChannelLinearMap.Identity(16) },
+                            Int16Planes = new[] { new short[] { 1 }, new short[] { 14 } }
+                        });
+                    }
+                    else
+                    {
+                        // Simulate an illegal second cursor owner after the partial was fed.
+                        b.SyncCursorTo(5);
+                    }
+                    bool readAfterFault = Enf.OcsFFT.App.Views.OscilloscopeWindow.TryReadPlanarSegmentBlock(
+                        reader, 4, collector, true, out block, out fault);
+                    var partial = collector.Segments();
+                    ok &= !readAfterFault && block == null && fault != null && collector.Finished
+                        && collector.StopReason == fault && collector.Examined == 4 && partial.Count == 1
+                        && !partial[0].Complete && partial[0].TriggerIndex == 3 && partial[0].Samples.Length == 3;
+                    CoreSelfTest.Check(ok, changeRate
+                        ? "segmented rate fault retains the pre-fault partial without feeding a new-rate block"
+                        : "segmented cursor fault retains the pre-fault partial without feeding a torn block");
+                }
+                finally { faultSession.Dispose(); faultDevice.Dispose(); }
+            }
         }
 
         private static void RunningMeasurementExtremaOnly()
