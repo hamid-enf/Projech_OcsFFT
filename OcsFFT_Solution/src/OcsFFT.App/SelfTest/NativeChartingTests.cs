@@ -102,6 +102,7 @@ namespace Enf.OcsFFT.App
             NativeHeatmapFacade();
             MeasuredAuditInputs();
             PlanarFastMetricsFeedContract();
+            DirectDrainSourceIdentityContract();
             DirectPlanarStandaloneAndZeroAllocXy();
             PlanarFftTapDirectSnapshots();
             PlanarStftTapDirectStreaming();
@@ -112,6 +113,43 @@ namespace Enf.OcsFFT.App
             ScopeTapHubPlanarMsoLockstepSnapshot();
             NativeFftAndDigitalLaneReplacementParity();
             DirectPlanarAuxMathAndProcessingModes();
+        }
+
+        private static void DirectDrainSourceIdentityContract()
+        {
+            var device = new Enf.OcsFFT.Core.Acquisition.SyntheticCounterDevice(
+                Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16,
+                Enf.OcsFFT.Core.Acquisition.SyntheticWaveformKind.MonotonicCounter, false);
+            var first = new Enf.OcsFFT.Core.Acquisition.PlanarLiveSession(device,
+                Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16, new int[] { 0, 2 }, 1024, null);
+            var other = new Enf.OcsFFT.Core.Acquisition.PlanarLiveSession(device,
+                Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16, new int[] { 0, 2 }, 1024, null);
+            try
+            {
+                var a = new Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource(first, device, 0, "CH1", 1000);
+                var b = new Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource(first, device, 1, "CH3", 1000);
+                var foreign = new Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource(other, device, 1, "CH3", 1000);
+                var nonplanar = new Enf.OcsFFT.Core.Signals.SignalGenerator(1000,
+                    new Enf.OcsFFT.Core.Signals.Tone[0], 0, 0, 1);
+                var sources = new Enf.OcsFFT.Core.Signals.ISampleSource[] { a, null, b };
+                bool valid = Enf.OcsFFT.App.Views.OscilloscopeWindow.DirectDrainSourcesMatchSession(sources, first);
+                sources[2] = foreign;
+                bool foreignRejected = !Enf.OcsFFT.App.Views.OscilloscopeWindow.DirectDrainSourcesMatchSession(sources, first);
+                sources[2] = null;
+                bool missingRejected = !Enf.OcsFFT.App.Views.OscilloscopeWindow.DirectDrainSourcesMatchSession(sources, first);
+                sources[1] = b;
+                bool wrongChannelRejected = !Enf.OcsFFT.App.Views.OscilloscopeWindow.DirectDrainSourcesMatchSession(sources, first);
+                sources[1] = nonplanar; sources[2] = b;
+                bool mixedRejected = !Enf.OcsFFT.App.Views.OscilloscopeWindow.DirectDrainSourcesMatchSession(sources, first);
+                sources[1] = a;
+                bool duplicateRejected = !Enf.OcsFFT.App.Views.OscilloscopeWindow.DirectDrainSourcesMatchSession(sources, first);
+                bool nullRejected = !Enf.OcsFFT.App.Views.OscilloscopeWindow.DirectDrainSourcesMatchSession(null, first)
+                    && !Enf.OcsFFT.App.Views.OscilloscopeWindow.DirectDrainSourcesMatchSession(sources, null);
+                CoreSelfTest.Check(valid && foreignRejected && missingRejected && wrongChannelRejected
+                    && mixedRejected && duplicateRejected && nullRejected,
+                    "direct drain requires the complete correctly mapped source set of its own planar session");
+            }
+            finally { other.Dispose(); first.Dispose(); device.Dispose(); }
         }
 
         private static void RunningMeasurementExtremaOnly()

@@ -23,3 +23,7 @@ for field in ('LegacyChunkCalls', 'DirectSourceSkips', 'TriggerFastHandled',
     assert scope.count(f'Interlocked.Read(ref _path{field})') == 1, field
     assert scope.count(f'Interlocked.Increment(ref _path{field})') == 1, field
     print('PASS atomic increment and census read', field)
+assert '&& DirectDrainSourcesMatchSession(_sources, planarSession);' in scope
+assert 'session.GetScopeChannelForPlane(planar.PlaneIndex) != ch' in scope
+assert 'return count == session.PlaneCount;' in scope
+print('PASS direct drain checks complete session/source mapping (static wiring only)')

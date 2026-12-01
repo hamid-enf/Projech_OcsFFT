@@ -12878,6 +12878,26 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         // Rolling streaming
         // ==================================================================
+        // The direct drain handles all channels as one session. A mixed,
+        // incomplete or mis-mapped source set must not enable global direct
+        // accounting or suppress per-channel draining for unrelated sources.
+        internal static bool DirectDrainSourcesMatchSession(ISampleSource[] sources,
+            Enf.OcsFFT.Core.Acquisition.PlanarLiveSession session)
+        {
+            if (sources == null || session == null) return false;
+            int count = 0;
+            for (int ch = 0; ch < sources.Length; ch++)
+            {
+                if (sources[ch] == null) continue;
+                var planar = sources[ch] as Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource;
+                if (planar == null || !object.ReferenceEquals(planar.Session, session)
+                    || session.GetScopeChannelForPlane(planar.PlaneIndex) != ch)
+                    return false;
+                count++;
+            }
+            return count == session.PlaneCount;
+        }
+
         private bool IsPlanarFftEligibleNow()
         {
             if (_triggerMode || _runPlanarShadow == null || _runPlanarFftTap == null)
@@ -13437,7 +13457,8 @@ namespace Enf.OcsFFT.App.Views
                 && planarSession.IsForDevice(_runDevice)
                 && _runXferFamily == Enf.OcsFFT.Core.Signals.WireFamily.Raw
                 && !planarSession.Store.IsFaulted
-                && planarSession.RejectedFrames == 0 && planarSession.FaultCount == 0;
+                && planarSession.RejectedFrames == 0 && planarSession.FaultCount == 0
+                && DirectDrainSourcesMatchSession(_sources, planarSession);
             if (planarSession != null && !planarDirectDrain)
             {
                 ScopeTapHub.SetPlanarFftEligible(ScopeTapHub.Current.RunId, false);
