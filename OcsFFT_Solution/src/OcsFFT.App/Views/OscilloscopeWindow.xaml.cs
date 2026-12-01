@@ -6762,8 +6762,10 @@ namespace Enf.OcsFFT.App.Views
             }
             for (int feSyncCh = 0; feSyncCh < _chanCfg.Length; feSyncCh++)
             {
-                if (_chanCfg[feSyncCh] != null && tapRate > 0.0)
-                    _chanCfg[feSyncCh].SetSampleRate(tapRate);
+                // Channel conditioning precedes HighRes reshaping; its clock
+                // is the post-decimation input rate, not the tap output rate.
+                if (_chanCfg[feSyncCh] != null && _activeSampleRate > 0.0)
+                    _chanCfg[feSyncCh].SetSampleRate(_activeSampleRate);
             }
             ScopeTapHub.RunStarted(_sources.Length, tapRate, "rolling", ArmRunResolutionBits(),
                 BuildTapProvenance(tapRate, _acquireMode, _decimFactor), out _tapProducer, ActiveChannelUnits());   // provenance and producer lease start together

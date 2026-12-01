@@ -214,7 +214,10 @@ namespace Enf.OcsFFT.Core.Acquisition
                         return false;
                     }
 
-                    if (sc != null) sc.SetSampleRate(effRateHz);
+                    // The live ScopeChannel uses the post-decimation, pre-mode
+                    // rate. Direct window conditioning below is a separate
+                    // algorithm; this setting alone does not prove filter parity.
+                    if (sc != null) sc.SetSampleRate(segRateHz / Math.Max(1, decim));
                     long frontRev = sc != null ? sc.BeginFrontEndObservation() : 0L;
                     if ((frontRev & 1L) != 0L)
                     {
@@ -447,7 +450,8 @@ namespace Enf.OcsFFT.Core.Acquisition
                     ScopeChannel sc = _scopeChannels[scIdx];
                     lock (_planeGates[p])
                     {
-                        if (sc != null) sc.SetSampleRate(effRateHz);
+                        // The vertical front-end runs before HighRes pair averaging.
+                        if (sc != null) sc.SetSampleRate(segRateHz / Math.Max(1, decim));
                         long frontRev = sc != null ? sc.BeginFrontEndObservation() : 0L;
                         if ((frontRev & 1L) != 0L)
                         {

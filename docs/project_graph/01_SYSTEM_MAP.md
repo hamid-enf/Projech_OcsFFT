@@ -52,7 +52,7 @@ PlanarAcquisitionStore; see [the acquisition handoff](../ACQUISITION_HANDOFF_FA.
 | Bundled native libraries (CMSIS-DSP, CMSIS-Core, AcqKernel) | 754 | 361,785 | c x648, h x99, (none) x2, md x2 |
 | Verification tooling (Python + probes) | 1,723 | 353,378 | py x1056, cs x417, md x110, csproj x64 |
 | Python capture SDK | 5 | 1,544 | py x4, md x1 |
-| Engineering documentation | 455 | 119,260 | md x381, log x46, png x11, svg x5 |
+| Engineering documentation | 455 | 119,262 | md x381, log x46, png x11, svg x5 |
 | Continuous integration | 1 | 306 | yml x1 |
 | Repository root | 51 | 60,734 | txt x32, zip x7, (none) x3, md x3 |
 

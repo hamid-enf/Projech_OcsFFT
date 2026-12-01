@@ -344,7 +344,10 @@ namespace Enf.OcsFFT.Core.Acquisition
                     long readEnd = cursor + want;
                     bool hitGapAtEnd = (readEnd == endLimit || (!fastPath && endLimit - readEnd < alignStep)) && postGapMissing > 0L;
 
-                    if (sc != null) sc.SetSampleRate(effRateHz);
+                    // The live ScopeChannel uses the post-decimation, pre-mode
+                    // rate. Direct window conditioning below is a separate
+                    // algorithm; this setting alone does not prove filter parity.
+                    if (sc != null) sc.SetSampleRate(segRateHz / Math.Max(1, decim));
                     long frontRev = sc != null ? sc.BeginFrontEndObservation() : 0L;
                     if ((frontRev & 1L) != 0L)
                     {

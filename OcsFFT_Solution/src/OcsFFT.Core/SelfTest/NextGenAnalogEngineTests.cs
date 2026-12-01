@@ -34,6 +34,7 @@ namespace Enf.OcsFFT.Core
             CheckSynchronizedChannelAlignedSkip();
             CheckPlanarFftTapContiguousConditionedAndGapSafe();
             CheckPlanarStftTapContiguousGapsRateBreaksAndWrapLag();
+            CheckPlanarTapFrontEndInputRate();
             CheckStftBudgetedFeedFramesZeroAllocParity();
             CheckM6PyramidCompletenessAndContinuousTailCopy();
             CheckPlanarDisplayFrameBuilderSkewAndExactEndFftTap();
@@ -3767,6 +3768,53 @@ namespace Enf.OcsFFT.Core
                 SelfTestHost.Check(ok1 && ok2 && ok3,
                     "M1 PlanarFftTap reads conditioned contiguous tails directly from planar storage and never stitches across gaps, rate breaks, or front-end edits");
             }
+        }
+
+        private static void CheckPlanarTapFrontEndInputRate()
+        {
+            var dev = new FrameTestDevice();
+            var session = new PlanarLiveSession(dev, SampleCodeFormat.Int16, new[] { 0, 1 }, 65536, null,
+                new[] { "CH1", "CH2" });
+            try
+            {
+                var a = new short[128]; var b = new short[128];
+                for (int i = 0; i < a.Length; i++) { a[i] = (short)i; b[i] = (short)(100 + i); }
+                dev.Emit(new PlanarFrameGroup {
+                    FirstSampleIndex = 0, SampleCount = a.Length, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { a, b }
+                });
+                var ch0 = new ScopeChannel(); var ch1 = new ScopeChannel();
+                ch0.SetSampleRate(500); ch1.SetSampleRate(500);
+                long rev0 = ch0.BeginFrontEndObservation(), rev1 = ch1.BeginFrontEndObservation();
+                var fft = new PlanarFftTap(session, new[] { ch0, ch1 }, 2);
+                fft.SetAcquisitionProcessing(AcquireMode.HighRes, 2, 1);
+                var buf = new double[32]; PlanarFftSnapshotInfo info;
+                bool fftOk = fft.TrySnapshotLatest(0, buf, out info) && info.Copied == 32
+                    && info.SampleRateHz == 250 && info.ObservedFrontEnd != null
+                    && info.ObservedFrontEnd.ProcessingSampleRateHz == 500
+                    && Math.Abs(buf[0] - 1.5) < 1e-12 && Math.Abs(buf[31] - 125.5) < 1e-12
+                    && ch0.BeginFrontEndObservation() == rev0;
+                var mso = new[] { new double[16], new double[16] };
+                int copied, mask; long end; double rate; string refusal;
+                bool msoOk = fft.TrySnapshotSynchronizedTail(16, mso, out copied, out mask, out end, out rate, out refusal)
+                    && copied == 16 && mask == 3 && end == 128 && rate == 250 && refusal == null
+                    && Math.Abs(mso[0][0] - 65.5) < 1e-12 && Math.Abs(mso[1][0] - 165.5) < 1e-12
+                    && ch0.BeginFrontEndObservation() == rev0 && ch1.BeginFrontEndObservation() == rev1;
+                var stft = new PlanarStftTap(session, new[] { ch0, ch1 }, 2);
+                stft.SetAcquisitionProcessing(AcquireMode.HighRes, 2, 1);
+                PlanarStftHeadInfo head; PlanarStftReadResult result;
+                bool stftOk = stft.TryGetHead(out head) && head.SampleRateHz == 250
+                    && stft.TryReadNew(1, 0, 250, head.Generation, buf, out result)
+                    && result.Copied == 32 && result.NextG == 128 && result.SampleRateHz == 250
+                    && Math.Abs(buf[0] - 101.5) < 1e-12 && Math.Abs(buf[31] - 225.5) < 1e-12
+                    && ch1.BeginFrontEndObservation() == rev1;
+                SelfTestHost.Check(fftOk && msoOk && stftOk,
+                    "planar FFT, synchronized MSO and STFT keep the pre-HighRes front-end clock while publishing the acquired rate",
+                    "fft=" + fftOk + " mso=" + msoOk + " stft=" + stftOk);
+            }
+            finally { session.Dispose(); dev.Dispose(); }
         }
 
         private static void CheckPlanarStftTapContiguousGapsRateBreaksAndWrapLag()
