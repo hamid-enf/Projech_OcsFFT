@@ -381,8 +381,9 @@ namespace Enf.OcsFFT.Core.Fft
         public double EndMhz { get { return _mhz[_mhz.Length - 1]; } }
 
         /// <summary>Parse "MHz dBuV" lines (comma or space separated,
-        /// blank lines skipped). Needs >= 2 points with strictly
-        /// ascending positive frequencies.</summary>
+        /// blank lines skipped). Needs >= 2 points with nondecreasing
+        /// positive frequencies; repeated frequencies represent a vertical step.
+        /// At a step the left-hand limit applies exactly at the boundary.</summary>
         public static LimitLine Parse(string text)
         {
             var mhz = new List<double>();
@@ -408,10 +409,12 @@ namespace Enf.OcsFFT.Core.Fft
                 throw new FormatException("A limit line needs at least two points.");
             for (int i = 0; i < mhz.Count; i++)
             {
-                if (mhz[i] <= 0)
-                    throw new FormatException("Limit frequencies must be positive (MHz).");
-                if (i > 0 && mhz[i] <= mhz[i - 1])
-                    throw new FormatException("Limit frequencies must be strictly ascending.");
+                if (double.IsNaN(mhz[i]) || double.IsInfinity(mhz[i]) || mhz[i] <= 0)
+                    throw new FormatException("Limit frequencies must be positive and finite (MHz).");
+                if (double.IsNaN(db[i]) || double.IsInfinity(db[i]))
+                    throw new FormatException("Limit values must be finite.");
+                if (i > 0 && mhz[i] < mhz[i - 1])
+                    throw new FormatException("Limit frequencies must be nondecreasing.");
             }
             return new LimitLine(mhz.ToArray(), db.ToArray());
         }
@@ -453,6 +456,19 @@ namespace Enf.OcsFFT.Core.Fft
                 double s0 = Math.Max(loMhz, _mhz[seg - 1]);
                 double s1 = Math.Min(hiMhz, _mhz[seg]);
                 if (s1 < s0) continue;
+                if (_mhz[seg] == _mhz[seg - 1])
+                {
+                    // Preserve both endpoints of a vertical step in the plot.
+                    double hz = _mhz[seg] * 1e6;
+                    if (fx.Count == 0 || fx[fx.Count - 1] != hz)
+                    {
+                        fx.Add(hz);
+                        fy.Add(_db[seg - 1] + offsetToDbV);
+                    }
+                    fx.Add(hz);
+                    fy.Add(_db[seg] + offsetToDbV);
+                    continue;
+                }
                 int steps = Math.Abs(_db[seg] - _db[seg - 1]) > 1e-6 ? 24 : 2;
                 for (int k = 0; k < steps; k++)
                 {
@@ -573,12 +589,12 @@ namespace Enf.OcsFFT.Core.Fft
         /// 66 dBuV at 150 kHz falling log-linearly to 56 at 500 kHz,
         /// 56 to 5 MHz, 60 from 5 to 30 MHz.</summary>
         public static readonly LimitLine Cispr32ClassBConductedQp = LimitLine.Parse(
-            "0.15 66\n0.5 56\n5 56\n30 60");
+            "0.15 66\n0.5 56\n5 56\n5 60\n30 60");
 
         /// <summary>CISPR 32 Class B conducted, average: the same shape,
         /// 10 dB lower.</summary>
         public static readonly LimitLine Cispr32ClassBConductedAverage = LimitLine.Parse(
-            "0.15 56\n0.5 46\n5 46\n30 50");
+            "0.15 56\n0.5 46\n5 46\n5 50\n30 50");
     }
 
     /// <summary>The RF channel math (R162, F5): channel power, the 99%

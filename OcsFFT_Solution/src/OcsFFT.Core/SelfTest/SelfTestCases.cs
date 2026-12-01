@@ -28078,7 +28078,7 @@ VAL_ 300 Bbb 0 ""x"" ;
             // ---- F3: the limit lines ------------------------------------
             LimitLine qp = EmcLimits.Cispr32ClassBConductedQp;
             LimitLine avg = EmcLimits.Cispr32ClassBConductedAverage;
-            SelfTestHost.Check(qp.Count == 4 && qp.StartMhz == 0.15 && qp.EndMhz == 30
+            SelfTestHost.Check(qp.Count == 5 && qp.StartMhz == 0.15 && qp.EndMhz == 30
                 && qp.ValueAtMhz(0.15) == 66 && qp.ValueAtMhz(0.5) == 56
                 && qp.ValueAtMhz(5) == 56 && qp.ValueAtMhz(30) == 60
                 && avg.ValueAtMhz(0.15) == 56 && avg.ValueAtMhz(30) == 50,
@@ -28087,8 +28087,18 @@ VAL_ 300 Bbb 0 ""x"" ;
             SelfTestHost.Check(Math.Abs(qp.ValueAtMhz(Math.Sqrt(0.15 * 0.5)).Value - 61.0) < tol,
                 "limits: LOG-linear interpolation - the geometric-mean frequency sits at the arithmetic-mean level (sqrt(0.15*0.5) -> 61 dBuV)");
             SelfTestHost.Check(Math.Abs(qp.ValueAtMhz(2.0).Value - 56.0) < tol
-                && Math.Abs(qp.ValueAtMhz(15.0).Value - (56.0 + 4.0 * Math.Log10(3.0) / Math.Log10(6.0))) < tol,
-                "limits: the flat segments stay flat (2 MHz -> 56) and the rising segment computes (15 MHz -> 56+4*log10(3)/log10(6))");
+                && Math.Abs(qp.ValueAtMhz(15.0).Value - 60.0) < tol
+                && Math.Abs(avg.ValueAtMhz(10.0).Value - 50.0) < tol,
+                "limits: Class B limits step to 60/50 dBuV above 5 MHz");
+            LimitVerdict stepped = qp.Evaluate(new double[] { 10e6 }, new double[] { 58.0 });
+            SelfTestHost.Check(stepped != null && stepped.Pass && Math.Abs(stepped.WorstMarginDb - 2.0) < tol,
+                "limits: 58 dBuV at 10 MHz passes the 60 dBuV QP limit");
+            double[] stepHz, stepDb;
+            qp.BuildDisplayCurveDbVPeak(1e6, 10e6, 0.0, out stepHz, out stepDb);
+            bool stepDrawn = false;
+            for (int i = 1; i < stepHz.Length; i++)
+                if (stepHz[i] == 5e6 && stepHz[i - 1] == 5e6 && Math.Abs(stepDb[i] - stepDb[i - 1] - 4.0) < tol) stepDrawn = true;
+            SelfTestHost.Check(stepDrawn, "limits: display draws both endpoints of the 5 MHz step");
             SelfTestHost.Check(qp.ValueAtMhz(40.0) == null && qp.ValueAtMhz(0.1) == null,
                 "limits: outside the span there is NO verdict (a 40 MHz bin is never judged by a 0.15..30 MHz line)");
 
@@ -28116,8 +28126,8 @@ VAL_ 300 Bbb 0 ""x"" ;
             LimitVerdict vNan = qp.Evaluate(passF, nanDb);
             SelfTestHost.Check(vNan != null && !vNan.Pass
                 && vNan.FirstViolationHz == 1000000
-                && Math.Abs(vNan.WorstMarginDb - (56.0 + 4.0 * Math.Log10(2.0) / Math.Log10(6.0) - 45.0)) < tol,
-                "R40/S14-02 a NaN mid-trace FAILS CLOSED: the violation sits at 1 MHz (the old comparisons were all false -> the NaN was never judged), the worst margin stays the FINITE worst (12.5474 dB at 10 MHz — the QP line's log-linear value there, mirror_r58; the old 11.0 was the author's slip)");
+                && Math.Abs(vNan.WorstMarginDb - (60.0 - 45.0)) < tol,
+                "R40/S14-02 a NaN mid-trace FAILS CLOSED: the violation sits at 1 MHz (the old comparisons were all false -> the NaN was never judged), the worst margin stays the FINITE worst (15 dB at 10 MHz — the QP line steps to 60 dBuV above 5 MHz)");
             double[] negInfDb = { 40, double.NegativeInfinity, 45 };
             LimitVerdict vNeg = qp.Evaluate(passF, negInfDb);
             SelfTestHost.Check(vNeg != null && !vNeg.Pass && vNeg.FirstViolationHz == 1000000,
@@ -28138,7 +28148,7 @@ VAL_ 300 Bbb 0 ""x"" ;
                 "limits: an empty line refused");
             SelfTestHost.CheckThrows<FormatException>(delegate { LimitLine.Parse("5 56"); },
                 "limits: one point refused (a line needs at least two)");
-            SelfTestHost.CheckThrows<FormatException>(delegate { LimitLine.Parse("1 50\n1 60"); },
+            SelfTestHost.CheckThrows<FormatException>(delegate { LimitLine.Parse("2 50\n1 60"); },
                 "limits: descending frequencies refused");
             SelfTestHost.CheckThrows<FormatException>(delegate { LimitLine.Parse("0 50\n5 60"); },
                 "limits: a nonpositive frequency refused");

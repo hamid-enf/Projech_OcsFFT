@@ -209,7 +209,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (610 files, 272,103 lines)
+### OcsFFT.Core (610 files, 272,129 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -356,7 +356,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Fft/CwtTiledProcessor.cs | 69 | CwtTiledProcessor |
 | OcsFFT.Core/Fft/CwtWaveletKernels.cs | 58 | CwtWaveletKernels |
 | OcsFFT.Core/Fft/DistortionMetrics.cs | 322 | DistortionMetrics, ImdResult, SfdrResult, ThdPlusNResult |
-| OcsFFT.Core/Fft/EmcAnalysis.cs | 687 | ChannelMath, CisprDetectorKind, EmcLimits, EmcUnits, LimitLine, LimitVerdict, ... |
+| OcsFFT.Core/Fft/EmcAnalysis.cs | 703 | ChannelMath, CisprDetectorKind, EmcLimits, EmcUnits, LimitLine, LimitVerdict, ... |
 | OcsFFT.Core/Fft/EresCsv.cs | 128 | EresCsv |
 | OcsFFT.Core/Fft/FftEngine.cs | 360 | FftEngine |
 | OcsFFT.Core/Fft/FftHarmonics.cs | 155 | FftHarmonic, FftHarmonics, HarmonicConfig |
@@ -553,7 +553,7 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/SeamGridBatteryTests.cs | 106 | SeamGridBatteryTests |
 | OcsFFT.Core/SelfTest/SeamRunsTests.cs | 107 | SeamRunsTests |
 | OcsFFT.Core/SelfTest/SeamSafeRowsTests.cs | 130 | SeamSafeRowsTests |
-| OcsFFT.Core/SelfTest/SelfTestCases.cs | 48,551 | AccuracyTests, AdcSampleTimeTests, AdvancedTriggerTests, AgentV14NewLogicTests, AggregatorTests, AppendPointCapTests, ... |
+| OcsFFT.Core/SelfTest/SelfTestCases.cs | 48,561 | AccuracyTests, AdcSampleTimeTests, AdvancedTriggerTests, AgentV14NewLogicTests, AggregatorTests, AppendPointCapTests, ... |
 | OcsFFT.Core/SelfTest/SelfTestHost.cs | 808 | SelfTestHost, SelfTestResult, TestSectionMapTests |
 | OcsFFT.Core/SelfTest/SequencerIsolatedTests.cs | 61 | SequencerIsolatedSuite, SequencerIsolatedTests |
 | OcsFFT.Core/SelfTest/SequencerProMarketTests.cs | 41 | SequencerProMarketTests |
