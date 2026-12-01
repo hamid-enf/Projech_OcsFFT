@@ -55,6 +55,7 @@ namespace Enf.OcsFFT.Core
             CheckPlanarCaptureWindowPrimitive();
             CheckPlanarAdvancedTriggerScanner();
             CheckPlanarAdvancedTriggerParity();
+            CheckPlanarAdvancedPendingFailures();
             CheckMixedWidthPlanar();
             CheckNormalizedByteRecording();
             CheckPlanarConditioning();
@@ -1589,6 +1590,41 @@ namespace Enf.OcsFFT.Core
                 finally { session.Dispose(); device.Dispose(); }
             }
             SelfTestHost.Check(all, "bounded planar advanced and paired scans match legacy and hand-indexed windows across chunk sizes");
+        }
+
+        private static void CheckPlanarAdvancedPendingFailures()
+        {
+            bool all = true;
+            foreach (bool evict in new[] { false, true })
+            {
+                var device = new FrameTestDevice();
+                var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0 }, 65536, null,
+                    new[] { "CH1" });
+                try
+                {
+                    var scan = new PlanarAdvancedTriggerScanner(session,
+                        new WindowTrigger(-0.5, 0.5, WindowEvent.Enter), 0, -1, 2, 3, 1000, -1, 8);
+                    var frame = new PlanarFrameGroup
+                    {
+                        FirstSampleIndex = 0, SampleCount = 5, SampleRateHz = 1000,
+                        Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1" },
+                        LinearMaps = new[] { ChannelLinearMap.Identity(16) },
+                        Int16Planes = new[] { new short[] { -4, -3, -2, -1, 0 } }
+                    };
+                    device.Emit(frame);
+                    bool ok = scan.Step() == PlanarAdvancedTriggerStep.WaitingForPost && scan.Capture == null;
+                    frame.FirstSampleIndex = evict ? 5 : 8;
+                    frame.SampleCount = evict ? 65536 : 4;
+                    frame.Int16Planes = new[] { new short[frame.SampleCount] };
+                    device.Emit(frame);
+                    bool refused = false, retired = false;
+                    try { scan.Step(); } catch (WireCaptureDiscontinuityException) { refused = true; }
+                    try { scan.Step(); } catch (InvalidOperationException) { retired = true; }
+                    all &= ok && refused && retired && scan.Capture == null;
+                }
+                finally { session.Dispose(); device.Dispose(); }
+            }
+            SelfTestHost.Check(all, "pending planar advanced window rejects later gap or eviction without publishing capture");
         }
 
         private static void CheckPlanarCaptureWindowPrimitive()
