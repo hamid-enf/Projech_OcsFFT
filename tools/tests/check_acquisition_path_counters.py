@@ -14,6 +14,8 @@ checks = {
         'Interlocked.Increment(ref _pathTriggerAdvanced);\n                        // The AUTO',
     'planar advanced counted at runner':
         'Interlocked.Increment(ref _pathTriggerAdvancedPlanar);\n            var captured = Enf.OcsFFT.Core.Acquisition.PlanarAdvancedTriggerRunner.Capture(',
+    'AUTO planar sweep counted': 'if (planarBlock != null) Interlocked.Increment(ref _pathAutoPlanar);',
+    'AUTO fallback sweep counted': 'else Interlocked.Increment(ref _pathAutoFallback);',
     'fast handling counted': 'Interlocked.Increment(ref _pathTriggerFastHandled);',
     'lifetime scope named': '" pathLife=legacy:"',
 }
@@ -21,7 +23,7 @@ for label, needle in checks.items():
     assert scope.count(needle) == 1, f'{label}: expected exactly one instrumentation site'
     print('PASS', label)
 for field in ('LegacyChunkCalls', 'DirectSourceSkips', 'TriggerFastHandled',
-              'TriggerEdgeFallback', 'TriggerAdvanced', 'TriggerAdvancedPlanar'):
+              'TriggerEdgeFallback', 'TriggerAdvanced', 'TriggerAdvancedPlanar', 'AutoPlanar', 'AutoFallback'):
     assert scope.count(f'Interlocked.Read(ref _path{field})') == 1, field
     assert scope.count(f'Interlocked.Increment(ref _path{field})') == 1, field
     print('PASS atomic increment and census read', field)
@@ -86,3 +88,10 @@ assert '!probeNormalFit\n                            && TryCaptureMultiPlanarAdv
 assert 'autoAllowsAlignmentFallback && !PlanarAdvancedCursorsAligned(byPlane)' in advanced
 assert 'result = TriggeredAcquisition.CaptureMultiAdvanced(' in scope
 print('PASS planar advanced trigger wired, with AUTO unaligned and probe/nonplanar fallbacks (static wiring only)')
+
+auto = scope.split('private void AutoSweep()', 1)[1].split('private void ObserveAutoWireChunk', 1)[0] if 'private void ObserveAutoWireChunk' in scope.split('private void AutoSweep()', 1)[1] else scope.split('private void AutoSweep()', 1)[1].split('private void StopForZeroChannelIdle()', 1)[0]
+assert 'TryReadPlanarAutoBlock(_sources, _runPlanarShadow, rawRequest,' in auto
+assert 'planarBlock.SkippedSamples > 0' in auto and 'planarBlock.Overflowed' in auto
+assert '_autoDeepSeamPending[ch] = true;' in auto
+assert 'else chunk = PullAutoRawSegment(_sources[ch], rawRequest, out wireStart);' in auto
+print('PASS AUTO uses bounded planar blocks and marks known discontinuities; fallback remains (static wiring only)')

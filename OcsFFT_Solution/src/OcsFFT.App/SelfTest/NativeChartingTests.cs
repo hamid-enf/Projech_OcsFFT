@@ -104,6 +104,7 @@ namespace Enf.OcsFFT.App
             PlanarFastMetricsFeedContract();
             DirectDrainSourceIdentityContract();
             PlanarAdvancedProjectionAndDecimation();
+            PlanarAutoSynchronizedBlock();
             PlanarWarningIndependence();
             PlanarTriggerIngressHealth();
             PlanarRollingIngressFaultPolicy();
@@ -364,6 +365,43 @@ namespace Enf.OcsFFT.App
                     && decimated.Windows[0][0] == -1.5 && decimated.Windows[0][1] == 0.5 && decimated.Windows[0][2] == 2.5
                     && decimated.Windows[2][0] == 12.5 && decimated.Windows[2][1] == 14.5 && decimated.Windows[2][2] == 16.5;
                 CoreSelfTest.Check(ok, "planar advanced projection preserves sparse scope mapping, verification and raw-grid decimation origin");
+            }
+            finally { session.Dispose(); device.Dispose(); }
+        }
+
+        private static void PlanarAutoSynchronizedBlock()
+        {
+            var device = new TestPlanarFeedDevice();
+            var session = new Enf.OcsFFT.Core.Acquisition.PlanarLiveSession(device,
+                Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16, new[] { 0, 2 }, 65536, null,
+                new[] { "CH1", "CH3" });
+            try
+            {
+                var a = new Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource(session, device, 0, "CH1", 1000);
+                var b = new Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource(session, device, 1, "CH3", 1000);
+                var sources = new Enf.OcsFFT.Core.Signals.ISampleSource[] { a, null, b };
+                var frame = new Enf.OcsFFT.Core.Acquisition.PlanarFrameGroup
+                {
+                    FirstSampleIndex = 0, SampleCount = 3, SampleRateHz = 1000,
+                    Format = Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH3" },
+                    LinearMaps = new[] { Enf.OcsFFT.Core.Acquisition.ChannelLinearMap.Identity(16),
+                        Enf.OcsFFT.Core.Acquisition.ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { new short[] { 1, 2, 3 }, new short[] { 11, 12, 13 } }
+                };
+                device.Emit(frame); frame.FirstSampleIndex = 6; device.Emit(frame);
+                var first = Enf.OcsFFT.App.Views.OscilloscopeWindow.TryReadPlanarAutoBlock(sources, session, 8, 1000);
+                var second = Enf.OcsFFT.App.Views.OscilloscopeWindow.TryReadPlanarAutoBlock(sources, session, 8, 1000);
+                bool ok = first != null && first.Count == 3 && first.StartG == 0 && first.GapAfter
+                    && first.Planes[0][2] == 3 && first.Planes[1][2] == 13
+                    && second != null && second.Count == 3 && second.StartG == 6 && second.SkippedSamples == 3
+                    && second.SkippedGapEvents == 1 && a.EmitWireIndex == 9 && b.EmitWireIndex == 9
+                    && a.SamplesEmitted == 6 && b.SamplesEmitted == 6;
+                b.SyncCursorTo(10);
+                ok &= Enf.OcsFFT.App.Views.OscilloscopeWindow.TryReadPlanarAutoBlock(sources, session, 8, 1000) == null
+                    && a.EmitWireIndex == 9 && b.EmitWireIndex == 10;
+                a.SyncCursorTo(10);
+                ok &= Enf.OcsFFT.App.Views.OscilloscopeWindow.TryReadPlanarAutoBlock(sources, session, 65537, 1000) == null;
+                CoreSelfTest.Check(ok, "AUTO planar block uses aligned shared samples and reports gaps without silently aligning skewed cursors");
             }
             finally { session.Dispose(); device.Dispose(); }
         }

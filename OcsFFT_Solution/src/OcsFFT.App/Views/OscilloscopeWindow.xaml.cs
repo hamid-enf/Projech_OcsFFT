@@ -469,6 +469,8 @@ namespace Enf.OcsFFT.App.Views
         private long _pathTriggerEdgeFallback;
         private long _pathTriggerAdvanced;
         private long _pathTriggerAdvancedPlanar;
+        private long _pathAutoPlanar;
+        private long _pathAutoFallback;
         private string _planarLastDeclineReason;
         private long _planarBuildLastMsBits;
         private long _planarBuildMaxMsBits;
@@ -5902,6 +5904,20 @@ namespace Enf.OcsFFT.App.Views
             if (t1 > right) right = t1;
         }
 
+        // null means this sweep must keep the previous per-source path. A
+        // zero-count block instead means the synchronized planar path was
+        // selected but no data is available yet.
+        internal static Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedBlock TryReadPlanarAutoBlock(
+            ISampleSource[] sources, Enf.OcsFFT.Core.Acquisition.PlanarLiveSession session,
+            int count, double expectedRawRate)
+        {
+            var byPlane = MapAdvancedPlanarSources(sources, session);
+            if (byPlane == null || count < 1
+                || count > Enf.OcsFFT.Core.Acquisition.PlanarAcquisitionStore.MaxSynchronizedDisplayPoints
+                || !PlanarAdvancedCursorsAligned(byPlane)) return null;
+            return new Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedReader(session, byPlane, expectedRawRate).Read(count);
+        }
+
         /// <summary>One free-run window through the SAME honest pipeline
         /// (front end -> acquisition mode -> measurements -> transform ->
         /// display) — AUTO is not a blank screen.</summary>
@@ -5926,6 +5942,13 @@ namespace Enf.OcsFFT.App.Views
             bool tapAnnounced = false;
             bool sweptAny = false;   // R664: did any channel publish a window this sweep?
             double sweepLeft = double.PositiveInfinity, sweepRight = double.NegativeInfinity;
+            int rawRequest = _decimFactor > 1 ? AutoRawRequestCount(n, _decimFactor) : n;
+            // The AUTO handoff has waited for the trigger task to exit before
+            // this UI-thread sweep takes ownership of the same source cursors.
+            var planarBlock = TryReadPlanarAutoBlock(_sources, _runPlanarShadow, rawRequest,
+                _activeSampleRate * Math.Max(1, _decimFactor));
+            if (planarBlock != null) Interlocked.Increment(ref _pathAutoPlanar);
+            else Interlocked.Increment(ref _pathAutoFallback);
             for (int ch = 0; ch < _sources.Length; ch++)
             {
                 if (_sources[ch] == null)
@@ -5935,8 +5958,25 @@ namespace Enf.OcsFFT.App.Views
                     continue;
                 }
                 long wireStart;
-                double[] chunk = PullAutoRawSegment(_sources[ch],
-                    _decimFactor > 1 ? AutoRawRequestCount(n, _decimFactor) : n, out wireStart);
+                double[] chunk;
+                if (planarBlock != null)
+                {
+                    var planarSource = (Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource)_sources[ch];
+                    wireStart = planarBlock.StartG;
+                    chunk = planarBlock.Planes[planarSource.PlaneIndex];
+                    bool discontinuity = planarBlock.Overflowed || planarBlock.SkippedSamples > 0
+                        || planarBlock.SkippedGapEvents > 0;
+                    // ObserveAutoWireChunk will mark an indexed jump when a
+                    // previous end is known. A skipped initial span or an
+                    // empty post-gap block still needs a pending seam.
+                    if (discontinuity && (chunk.Length == 0 || _autoWireEnd[ch] < 0 || _autoWireEnd[ch] == wireStart))
+                    {
+                        _decimators[ch].ClearCarry();
+                        _measurements[ch].MarkDiscontinuity();
+                        _autoDeepSeamPending[ch] = true;
+                    }
+                }
+                else chunk = PullAutoRawSegment(_sources[ch], rawRequest, out wireStart);
                 if (chunk != null) ObserveAutoWireChunk(ch, wireStart, chunk.Length);
                 if (_decimFactor > 1) chunk = _decimators[ch].Process(chunk, _decimFactor);
                 if (chunk == null || chunk.Length == 0)
@@ -20797,6 +20837,8 @@ namespace Enf.OcsFFT.App.Views
                         + ",trgEdgeFallback:" + Interlocked.Read(ref _pathTriggerEdgeFallback).ToString(CultureInfo.InvariantCulture)
                         + ",trgAdvanced:" + Interlocked.Read(ref _pathTriggerAdvanced).ToString(CultureInfo.InvariantCulture)
                         + ",trgAdvancedPlanar:" + Interlocked.Read(ref _pathTriggerAdvancedPlanar).ToString(CultureInfo.InvariantCulture)
+                        + ",autoPlanar:" + Interlocked.Read(ref _pathAutoPlanar).ToString(CultureInfo.InvariantCulture)
+                        + ",autoFallback:" + Interlocked.Read(ref _pathAutoFallback).ToString(CultureInfo.InvariantCulture)
                         + (censusPlanar == null ? " planarNow=none" :
                             " planarNow=frames:" + censusPlanar.IngestedFrames.ToString(CultureInfo.InvariantCulture)
                             + ",rejected:" + censusPlanar.RejectedFrames.ToString(CultureInfo.InvariantCulture)
