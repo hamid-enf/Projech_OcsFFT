@@ -109,6 +109,7 @@ namespace Enf.OcsFFT.App
             PlanarTriggerRetentionOverrun();
             PlanarTriggerRateContract();
             TriggerExpandedWindowBounds();
+            PlanarTriggerRetentionSizing();
             PlanarRecorderVerdictEvidence();
             DirectPlanarStandaloneAndZeroAllocXy();
             PlanarFftTapDirectSnapshots();
@@ -151,6 +152,19 @@ namespace Enf.OcsFFT.App
             e.Estimated = false; e.ApproximateFile = false; e.TailRequired = true; e.TailObserved = false;
             ok &= Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarRecordVerdict(e).StartsWith("INCOMPLETE");
             CoreSelfTest.Check(ok, "planar record verdict considers rejected ingress, store gaps, unavailable evidence and STOP/EOS");
+        }
+
+        private static void PlanarTriggerRetentionSizing()
+        {
+            bool ok = Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarTriggerRetentionNeed(1000, 4) == 8096
+                && Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarTriggerRetentionNeed(1, 1) == 4097;
+            bool overflow = false, invalid = false;
+            try { Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarTriggerRetentionNeed(long.MaxValue, 2); }
+            catch (OverflowException) { overflow = true; }
+            try { Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarTriggerRetentionNeed(1, 0); }
+            catch (ArgumentOutOfRangeException) { invalid = true; }
+            CoreSelfTest.Check(ok && overflow && invalid,
+                "trigger retention includes current expanded window and direct scan guard with checked sizing");
         }
 
         private static void TriggerExpandedWindowBounds()

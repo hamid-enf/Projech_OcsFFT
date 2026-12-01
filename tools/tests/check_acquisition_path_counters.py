@@ -67,3 +67,9 @@ assert 'DisablePlanarTapsForProducer(tapContext.Producer);' in tick
 assert 'object.ReferenceEquals(owner.Producer, producer)' in scope
 assert 'SetPlanarFftEligible(ScopeTapHub.Current.RunId, false)' not in tick
 print('PASS retired drain cannot disable a successor producer tap by current run id (static wiring only)')
+
+startup = scope.split('private bool TryBuildSources(', 1)[1].split('private Enf.OcsFFT.Core.Signals.WireFamily', 1)[0]
+assert 'PlanarTriggerRetentionNeed(WindowSamples(boardEffGrid / Math.Max(1, _decimFactor))' in startup
+assert 'triggerRetentionNeed > planarRetention' in startup
+assert '((long)_preSamples + _postSamples)' not in startup
+print('PASS trigger retention planned from current echoed grid, not previous run fields (static wiring only)')

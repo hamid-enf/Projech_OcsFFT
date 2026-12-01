@@ -11036,6 +11036,13 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        internal static long PlanarTriggerRetentionNeed(long outputWindowSamples, int decimation)
+        {
+            if (outputWindowSamples < 1 || decimation < 1)
+                throw new ArgumentOutOfRangeException("outputWindowSamples", "Trigger window and decimation must be positive.");
+            return checked(outputWindowSamples * decimation + 4096L);
+        }
+
         private bool TryBuildSources(out string error, bool forTriggered)
         {
             error = null;
@@ -11604,19 +11611,24 @@ namespace Enf.OcsFFT.App.Views
                                     var planarFormat = board.TransferMode == Enf.OcsFFT.Transport.EnfProtocol.TmSum
                                         ? Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Float64
                                         : Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16;
-                                    long triggerSamples = forTriggered
-                                        ? checked(((long)_preSamples + _postSamples) * Math.Max(1, _decimFactor))
+                                    // _preSamples/_postSamples are only assigned after
+                                    // TryBuildSources returns; using them here reads a
+                                    // previous run. Plan from this run's echoed grid,
+                                    // current timebase and the direct scan guard.
+                                    long triggerRetentionNeed = forTriggered
+                                        ? PlanarTriggerRetentionNeed(WindowSamples(boardEffGrid / Math.Max(1, _decimFactor)),
+                                            Math.Max(1, _decimFactor))
                                         : 0L;
                                     long trigWindowNeed = forTriggered
-                                        ? Math.Max(262144L, triggerSamples > 4194304L ? 16777216L : triggerSamples * 4L)
+                                        ? Math.Max(262144L, triggerRetentionNeed > 4194304L ? 16777216L : triggerRetentionNeed * 4L)
                                         : 0L;
                                     long requestedRetention = Math.Min(16777216L, Math.Max(1048576L, trigWindowNeed));
                                     var retentionPlan = Enf.OcsFFT.Core.Acquisition.PlanarRetentionPlanner.Choose(
                                         scopePlanes.Length, planarFormat, requestedRetention,
                                         Enf.OcsFFT.Core.Acquisition.PlanarRetentionPlanner.DefaultPayloadBudgetBytes);
                                     long planarRetention = retentionPlan.CapacitySamples;
-                                    if (triggerSamples > planarRetention)
-                                        throw new InvalidOperationException("Triggered window exceeds the planar retention budget; reduce depth, decimation or channel count.");
+                                    if (triggerRetentionNeed > planarRetention)
+                                        throw new InvalidOperationException("Triggered window and scan guard exceed the planar retention budget; reduce depth, decimation or channel count.");
                                     if (retentionPlan.LimitedByBudget)
                                         ConfigHint.Text += " Planar retention limited to "
                                             + planarRetention.ToString("N0", CultureInfo.InvariantCulture)
