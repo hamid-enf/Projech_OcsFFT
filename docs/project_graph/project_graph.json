@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 893,
       "text_files": 883,
-      "lines": 484301,
+      "lines": 484327,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -2002,7 +2002,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 611,
-        "cs_lines": 272542,
+        "cs_lines": 272568,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -4271,7 +4271,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Rf/RfPhaseS2Engine.cs",
-            "lines": 326,
+            "lines": 342,
             "namespace": "Enf.OcsFFT.Core.Rf",
             "public_types": [
               "AnalogModulationBenchResult",
@@ -5343,7 +5343,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/RfAuditRegressionTests.cs",
-            "lines": 112,
+            "lines": 122,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "RfAuditRegressionTests"
@@ -12012,7 +12012,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 611,
-        "cs_lines": 272542,
+        "cs_lines": 272568,
         "lang_version": [
           "latest"
         ],
@@ -12216,7 +12216,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Rf",
         "files": 26,
-        "lines": 13249,
+        "lines": 13265,
         "public_types": 161
       },
       {
@@ -12232,7 +12232,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 102,
-        "lines": 74180,
+        "lines": 74190,
         "public_types": 276
       },
       {
@@ -13340,5 +13340,5 @@
     "nodes": 143,
     "edges": 156
   },
-  "content_hash": "827660f15c7c4eb8211d06a11624faba912e701e57c0490d77fa3671fe6173d5"
+  "content_hash": "85728dd75fdd35d7ae0669026520b06ecc8508375feb6d8476ea1f0b9a613b22"
 }

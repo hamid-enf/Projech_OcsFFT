@@ -209,7 +209,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (611 files, 272,542 lines)
+### OcsFFT.Core (611 files, 272,568 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -434,7 +434,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Rf/RfPhaseAF2MasterLabEngine.cs | 244 | FdtdMatrixAndCommsCompareAf2Result, Radar2dEmcAndOpticalSsfmAf2Result, RfPhaseAF2MasterLabEngine, SmdE24AndTouchstoneVnaAf2Result |
 | OcsFFT.Core/Rf/RfPhaseAG2ParametricEngine.cs | 272 | Configurable5gAndAnalogAg2Result, RfPhaseAG2ParametricEngine, UserTargetsRangeDopplerAg2Result, VnaSolt4StepWizardAg2Result |
 | OcsFFT.Core/Rf/RfPhaseAH2ZeroGapEngine.cs | 170 | MimoWaterfillAndAmbiguityAh2Result, RfPhaseAH2ZeroGapEngine, TrlAndEdgeCoupledFilterAh2Result |
-| OcsFFT.Core/Rf/RfPhaseS2Engine.cs | 326 | AnalogModulationBenchResult, MultiSectionAndSyncResult, RadarSarOtfsSemResult, RfAnalogEquivalentsS2Result, RfPhaseS2Engine, TwoPortSoltMuChannelResult |
+| OcsFFT.Core/Rf/RfPhaseS2Engine.cs | 342 | AnalogModulationBenchResult, MultiSectionAndSyncResult, RadarSarOtfsSemResult, RfAnalogEquivalentsS2Result, RfPhaseS2Engine, TwoPortSoltMuChannelResult |
 | OcsFFT.Core/Rf/RfPhaseT2StandardEngine.cs | 312 | EndToEndDigitalLinkResult, OpticalFiberLinkResult, RadarCfarSfdrLayoutResult, RfPhaseT2StandardEngine, T2SmithElementKind, T2SmithStepElement, ... |
 | OcsFFT.Core/Rf/RfPhaseU2Engine.cs | 302 | RadarAmbiguityOsCfarResult, RealTextPhysicalLinkResult, RfPhaseU2Engine, SuperhetTwoToneImd3Result |
 | OcsFFT.Core/Rf/RfPhaseV2Engine.cs | 566 | AudioModemAndOtdrResult, CustomFdtdSParamResult, PcmDeltaAndFresnelResult, RealS2pLnaAndZeroIfResult, RfPhaseV2Engine, RfPreComplianceGerberResult, ... |
@@ -547,7 +547,7 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/ReferenceLifecycleIntegrityTests.cs | 161 | ReferenceLifecycleIntegrityTests |
 | OcsFFT.Core/SelfTest/ReferenceReadIntegrityTests.cs | 88 | ReferenceReadIntegrityTests |
 | OcsFFT.Core/SelfTest/RfArefHighFreqTests.cs | 81 | RfArefHighFreqTests |
-| OcsFFT.Core/SelfTest/RfAuditRegressionTests.cs | 112 | RfAuditRegressionTests |
+| OcsFFT.Core/SelfTest/RfAuditRegressionTests.cs | 122 | RfAuditRegressionTests |
 | OcsFFT.Core/SelfTest/ScopeSessionAuditTests.cs | 644 | ScopeSessionAuditTests |
 | OcsFFT.Core/SelfTest/ScopeSessionLogTests.cs | 162 | ScopeSessionLogTests |
 | OcsFFT.Core/SelfTest/SeamGridAndCycleGuardTests.cs | 97 | SeamGridAndCycleGuardTests |

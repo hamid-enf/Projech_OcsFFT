@@ -65,6 +65,16 @@ namespace Enf.OcsFFT.Core
                 && Math.Abs(e12Next.SnappedCapPf - 10.0) < 1e-10,
                 "RF-20: E12 selection uses relative distance across decade boundaries");
 
+            var cheb3 = RfPhaseS2Engine.RunMultiSectionAndCarrierSync(50.0, 120.0, 3);
+            var cheb2 = RfPhaseS2Engine.RunMultiSectionAndCarrierSync(50.0, 120.0, 2);
+            var chebMatched = RfPhaseS2Engine.RunMultiSectionAndCarrierSync(50.0, 50.0, 3);
+            int lastCheb = cheb3.ChebyshevS11Db.Length - 1;
+            SelfTestHost.Check(Math.Abs(cheb3.ChebyshevS11Db[0] - (-17.5246176234)) < 1e-8
+                && Math.Abs(cheb3.ChebyshevS11Db[lastCheb] - (-13.3933799857)) < 1e-8
+                && Math.Abs(cheb2.ChebyshevS11Db[0] - (-13.6260783599)) < 1e-8
+                && chebMatched.ChebyshevS11Db[0] == -80.0,
+                "RF-64: Chebyshev response uses its out-of-band branch and load-derived ripple");
+
             var load = new Complex(25.0, -30.0);
             var smith = RfAdvancedLabEngine.ComputeInteractiveSmithTrajectory(load, 50.0, 2.4e9,
                 new[] { new SmithStepSpec { Kind = SmithElementKind.SeriesC, Value = 1e-12 } });

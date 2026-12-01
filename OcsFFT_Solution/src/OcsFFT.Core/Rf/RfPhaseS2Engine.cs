@@ -150,6 +150,11 @@ namespace Enf.OcsFFT.Core.Rf
             var costasErr = new double[nf];
             var gardnerErr = new double[nf];
 
+            // Small-reflection Chebyshev approximation, with band edge at
+            // theta=45°. Evaluate T_n by recurrence, including |x| > 1.
+            double secThetaM = Math.Sqrt(2.0);
+            double gammaL = Math.Abs(zLoadOhms - z0Ohms) / (zLoadOhms + z0Ohms);
+            double gammaM = gammaL / ChebyshevPolynomial(nSec, secThetaM);
             double phErr = 38.0;
             for (int i = 0; i < nf; i++)
             {
@@ -157,8 +162,8 @@ namespace Enf.OcsFFT.Core.Rf
                 fGhz[i] = f;
                 double theta = (Math.PI / 2.0) * (f / 2.4);
                 double gBin = Math.Abs(Math.Pow(Math.Cos(theta), nSec)) * Math.Abs(zLoadOhms - z0Ohms) / (zLoadOhms + z0Ohms);
-                double tN = Math.Cos(nSec * Math.Acos(Math.Max(-1.0, Math.Min(1.0, Math.Cos(theta) / 0.707))));
-                double gCheb = 0.045 * Math.Abs(tN);
+                double tN = ChebyshevPolynomial(nSec, secThetaM * Math.Cos(theta));
+                double gCheb = gammaM * Math.Abs(tN);
                 binS11[i] = 20.0 * Math.Log10(Math.Max(1e-4, gBin));
                 chebS11[i] = 20.0 * Math.Log10(Math.Max(1e-4, gCheb));
 
@@ -176,9 +181,21 @@ namespace Enf.OcsFFT.Core.Rf
                 CostasPhaseErrDeg = costasErr,
                 GardnerTimingErr = gardnerErr,
                 Summary = string.Format(CultureInfo.InvariantCulture,
-                    "{0}-Section Binomial vs Chebyshev ({1:F0}->{2:F0}Ω): Z1={3:F1}Ω | Costas Lock={4:F2}°",
+                    "{0}-Section approximate Binomial vs Chebyshev ({1:F0}->{2:F0}Ω): binomial Z1={3:F1}Ω | Costas phase error={4:F2}°",
                     nSec, z0Ohms, zLoadOhms, zSec[0], costasErr[nf - 1])
             };
+        }
+
+        private static double ChebyshevPolynomial(int order, double x)
+        {
+            double previous = 1.0, current = x;
+            for (int i = 2; i <= order; i++)
+            {
+                double next = 2.0 * x * current - previous;
+                previous = current;
+                current = next;
+            }
+            return order == 0 ? 1.0 : current;
         }
 
         // ==============================================================
@@ -230,7 +247,6 @@ namespace Enf.OcsFFT.Core.Rf
                 TdlTapDelaysNs = tdlDelays,
                 TdlChannelMagDb = tdlMag,
                 KurodaStubZOhms = kurodaZ,
-                // FIX RF-64: Chebyshev ripple now frequency-dependent, not clamped flat
                 SoltResidualDirectivityDb = 42.5,
                 Summary = string.Format(CultureInfo.InvariantCulture,
                     "2-Port SOLT & Edwards-Sinsky: min μ={0:F2}, min μ'={1:F2} | Kuroda Z={2:F1}Ω | 3GPP TDL-A",
