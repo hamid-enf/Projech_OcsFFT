@@ -154,8 +154,13 @@ namespace Enf.OcsFFT.Core.Acquisition
 
             try
             {
+                // Depth affects the emitted representation only in the two
+                // history-based modes. Treating an unrelated depth edit as a
+                // geometry change in Sample/Peak/HighRes dropped a partial
+                // decimator group and invented a seam, unlike the drain grid.
+                int effectiveDepth = mode == AcquireMode.Average || mode == AcquireMode.Envelope ? depth : 0;
                 bool geometryChanged = _hasGeometry && (_mode != mode || _factor != decimation
-                    || _depth != depth || _frontEndRate != frontEndRateHz);
+                    || _depth != effectiveDepth || _frontEndRate != frontEndRateHz);
                 bool seam = geometryChanged || (_hasEnd && (block.StartG != _nextG || _gapAfter))
                     || block.Overflowed || block.SkippedSamples > 0 || block.SkippedGapEvents > 0;
                 if (!_hasGeometry || geometryChanged)
@@ -188,7 +193,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                     acquired[p] = values;
                     if (block.GapAfter) _decimators[p].Reset();
                 }
-                _mode = mode; _factor = decimation; _depth = depth; _frontEndRate = frontEndRateHz;
+                _mode = mode; _factor = decimation; _depth = effectiveDepth; _frontEndRate = frontEndRateHz;
                 _hasGeometry = true; _hasEnd = true; _gapAfter = block.GapAfter;
                 _nextG = block.StartG + block.Count;
                 return new PlanarProcessedBlock(conditioned, acquired, observed, block, seam,

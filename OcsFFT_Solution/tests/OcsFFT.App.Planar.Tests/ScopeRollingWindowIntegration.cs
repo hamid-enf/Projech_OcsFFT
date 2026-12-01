@@ -177,6 +177,14 @@ internal static class ScopeRollingWindowIntegration
             int legacyCount2 = ScopeTapHub.Channels[2].SnapshotLatest(legacyTail2);
             var planarMeters = Get<RunningMeasurements[]>(planarWindow, "_measurements");
             var legacyMeters = Get<RunningMeasurements[]>(legacyWindow, "_measurements");
+            bool sameMetrics = true;
+            foreach (int ch in new[] { 0, 2 })
+            {
+                var p = planarMeters[ch]; var l = legacyMeters[ch];
+                sameMetrics &= p.Count > 0 && p.Count == l.Count
+                    && Math.Abs(p.Min - l.Min) < 1e-9 && Math.Abs(p.Max - l.Max) < 1e-9
+                    && Math.Abs(p.Mean - l.Mean) < 1e-9 && Math.Abs(p.Rms - l.Rms) < 1e-9;
+            }
             MethodInfo snap = typeof(OscilloscopeWindow).GetMethod("TrySnapshotDeep", PrivateInstance);
             object[] planarSnap = { 0, null, null }, legacySnap = { 0, null, null };
             bool gotBoth = (bool)snap.Invoke(planarWindow, planarSnap) && (bool)snap.Invoke(legacyWindow, legacySnap);
@@ -188,14 +196,15 @@ internal static class ScopeRollingWindowIntegration
                 && planarCount0 == legacyCount0 && planarCount2 == legacyCount2 && sameSeams
                 && gaps0 == ScopeTapHub.Channels[0].GapSeq - legacyGap0
                 && gaps2 == ScopeTapHub.Channels[2].GapSeq - legacyGap2
-                && planarMeters[0].Count == legacyMeters[0].Count && planarMeters[2].Count == legacyMeters[2].Count
+                && sameMetrics
                 && Get<long>(planarWindow, "_pathLegacyChunkCalls") == 0
                 && Get<long>(legacyWindow, "_pathLegacyChunkCalls") == 12;
             for (int i = 0; ok && i < planarCount0; i++) ok &= planarTail0[i] == legacyTail0[i];
             for (int i = 0; ok && i < planarCount2; i++) ok &= planarTail2[i] == legacyTail2[i];
             detail = "delivered=" + delivered + " cursors=" + a.EmitWireIndex + "/" + b.EmitWireIndex
                 + " deep=" + actual0.Length + "/" + expected0.Length + " tap=" + planarCount0 + "/" + legacyCount0
-                + " gaps=" + gaps0 + "/" + (ScopeTapHub.Channels[0].GapSeq - legacyGap0) + " seams=" + sameSeams;
+                + " gaps=" + gaps0 + "/" + (ScopeTapHub.Channels[0].GapSeq - legacyGap0)
+                + " seams=" + sameSeams + " metrics=" + sameMetrics;
         }
         catch (Exception ex) { detail = ex.ToString(); ok = false; }
         finally

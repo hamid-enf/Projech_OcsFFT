@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 900,
       "text_files": 890,
-      "lines": 489149,
+      "lines": 489185,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -196,7 +196,7 @@
       "label": "Engineering documentation",
       "files": 455,
       "text_files": 438,
-      "lines": 119286,
+      "lines": 119290,
       "lines_excluded_self": 10,
       "top_extensions": [
         {
@@ -2004,7 +2004,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 615,
-        "cs_lines": 274881,
+        "cs_lines": 274908,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -2166,7 +2166,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarRollingProcessor.cs",
-            "lines": 200,
+            "lines": 205,
             "namespace": "Enf.OcsFFT.Core.Acquisition",
             "public_types": [
               "PlanarProcessedBlock",
@@ -5238,7 +5238,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs",
-            "lines": 4483,
+            "lines": 4505,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "NextGenAnalogEngineTests"
@@ -8670,7 +8670,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 2,
-        "cs_lines": 687,
+        "cs_lines": 696,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [],
@@ -8688,7 +8688,7 @@
           },
           {
             "path": "OcsFFT_Solution/tests/OcsFFT.App.Planar.Tests/ScopeRollingWindowIntegration.cs",
-            "lines": 627,
+            "lines": 636,
             "namespace": "",
             "public_types": [
               "ScopeRollingWindowIntegration"
@@ -12100,7 +12100,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 615,
-        "cs_lines": 274881,
+        "cs_lines": 274908,
         "lang_version": [
           "latest"
         ],
@@ -12145,7 +12145,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App.Planar.Tests",
         "cs_files": 2,
-        "cs_lines": 687,
+        "cs_lines": 696,
         "lang_version": [],
         "output_type": "Exe",
         "path": "OcsFFT_Solution/tests/OcsFFT.App.Planar.Tests/OcsFFT.App.Planar.Tests.csproj",
@@ -12181,7 +12181,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Acquisition",
         "files": 19,
-        "lines": 10367,
+        "lines": 10372,
         "public_types": 41
       },
       {
@@ -12333,7 +12333,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 102,
-        "lines": 75567,
+        "lines": 75589,
         "public_types": 276
       },
       {
@@ -13453,5 +13453,5 @@
     "nodes": 144,
     "edges": 158
   },
-  "content_hash": "9bdecafacde3fe6cb51f6b90c81c8e0e001bf3eb344f35219e2e13fa4f116ba8"
+  "content_hash": "270123c3e737e763043cb62c87eb53c99f2dad7ef2db09d6624d4a3071d4b652"
 }

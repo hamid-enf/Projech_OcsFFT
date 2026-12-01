@@ -2126,6 +2126,28 @@ namespace Enf.OcsFFT.Core
             }
             SelfTestHost.Check(filterOk, "planar block processor applies stateful AC and BW after D=3 at the front-end clock");
 
+            // The N control has no effect on Sample, PeakDetect or HighRes.
+            // Edit it while a D=3 group is partial: no fabricated seam or
+            // lost inputs. In Average/Envelope it must retire the old state.
+            foreach (AcquireMode mode in new[] { AcquireMode.Sample, AcquireMode.PeakDetect,
+                AcquireMode.HighRes, AcquireMode.Average, AcquireMode.Envelope })
+            {
+                var depthEdit = new PlanarRollingProcessor(new[] { new ScopeChannel() });
+                var a = new PlanarSynchronizedBlock(new[] { new[] { 1.0, 2.0 } }, 0, 0, 0, false, false, false, 3000);
+                var b = new PlanarSynchronizedBlock(new[] { new[] { 3.0, 4.0, 5.0, 6.0 } }, 2, 0, 0, false, false, false, 3000);
+                var before = depthEdit.Process(a, mode, 3, 4, 1000);
+                var after = depthEdit.Process(b, mode, 3, 8, 1000);
+                bool depthMatters = mode == AcquireMode.Average || mode == AcquireMode.Envelope;
+                double[] expectedConditioned = depthMatters ? new[] { 4.0 } : new[] { 2.0, 5.0 };
+                double[] expectedAcquired = mode == AcquireMode.HighRes ? new[] { 3.5 }
+                    : mode == AcquireMode.Envelope ? new double[0]
+                    : depthMatters ? new[] { 4.0 } : new[] { 2.0, 5.0 };
+                SelfTestHost.Check(!before.SeamBefore && after.SeamBefore == depthMatters
+                    && SamplesMatch(after.ConditionedPlanes[0], expectedConditioned)
+                    && SamplesMatch(after.AcquiredPlanes[0], expectedAcquired),
+                    "planar rolling depth edit preserves or resets carry appropriately in " + mode);
+            }
+
             var geometry = new PlanarRollingProcessor(new[] { new ScopeChannel() });
             var first = new PlanarSynchronizedBlock(new[] { new[] { 1.0, 3.0 } }, 0, 0, 0, false, false, false, 1000);
             var second = new PlanarSynchronizedBlock(new[] { new[] { 5.0, 7.0 } }, 2, 0, 0, false, false, false, 1000);
