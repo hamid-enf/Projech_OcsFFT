@@ -3,6 +3,8 @@
 // at most 250k samples. This API accepts double[], not an 8G streaming source.
 
 using System;
+using Enf.OcsFFT.Core.Capture;
+using Enf.OcsFFT.Core.Signals;
 
 namespace Enf.OcsFFT.Core.Fft
 {
@@ -10,6 +12,28 @@ namespace Enf.OcsFFT.Core.Fft
     {
         public const long MaxSamples8G = 8000000000L;
         public const int PreviewSamples = 250000; // 250k -> FFT len ~524k, fast and fits 8G overview
+
+        /// <summary>Validate a decoded capture before treating it as one uniform
+        /// scalogram timeline. No reported gaps is not proof of physical continuity.</summary>
+        public static string DescribeCapture(CaptureData capture)
+        {
+            if (capture == null) throw new ArgumentNullException("capture");
+            if (capture.Samples == null || capture.Samples.Length == 0)
+                throw new ArgumentException("Capture has no samples.", "capture");
+            if (!(capture.SampleRateHz > 0.0) || !double.IsFinite(capture.SampleRateHz))
+                throw new ArgumentException("Capture sample rate must be finite and positive.", "capture");
+            if (capture.GapsTruncated || capture.GapsTotalMissing != 0 || (capture.Gaps != null && capture.Gaps.Length != 0))
+                throw new ArgumentException("Capture has reported or unlocated gaps; a uniform scalogram would join discontinuous samples. Use a continuous segment.", "capture");
+            bool assumed = capture.Provenance == null;
+            var provenance = capture.Provenance ?? AcquisitionProvenance.AssumedRaw(capture.SampleRateHz, capture.SampleRateHz);
+            var verdict = SpectrumEligibility.Evaluate(provenance);
+            if (!verdict.SpectrumAllowed) throw new ArgumentException(verdict.Reason, "capture");
+            return (assumed ? "assumed raw (legacy metadata)" : verdict.RepresentationName)
+                + "; " + verdict.Disclaimer
+                + (capture.Interrupted ? " Interrupted capture." : "")
+                + (capture.Recovered ? " Recovered, unverified payload." : "")
+                + " No reported gaps; physical continuity unverified.";
+        }
 
         public static CwtResult AnalyzeSmart(double[] samples, double fs, int octaves, int voices, out string note)
         {

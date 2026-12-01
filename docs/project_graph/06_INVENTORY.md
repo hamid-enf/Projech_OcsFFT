@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (122 files, 150,292 lines)
+### OcsFFT.App (122 files, 150,303 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -125,7 +125,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/RfLabWindow.xaml.cs | 1,488 | RfLabWindow |
 | OcsFFT.App/Views/RoboticsLabWindow.Advanced.cs | 2,338 | RoboticsLabWindow |
 | OcsFFT.App/Views/RoboticsLabWindow.xaml.cs | 1,164 | RoboticsLabWindow |
-| OcsFFT.App/Views/ScalogramWindow.xaml.cs | 358 | ScalogramWindow |
+| OcsFFT.App/Views/ScalogramWindow.xaml.cs | 369 | ScalogramWindow |
 | OcsFFT.App/Views/ScopeSessionBrowserWindow.cs | 258 | ScopeSessionBrowserWindow |
 | OcsFFT.App/Views/ScpiConsoleWindow.xaml.cs | 115 | ScpiConsoleWindow |
 | OcsFFT.App/Views/ScriptLabWindow.xaml.cs | 383 | ScriptLabWindow |
@@ -209,7 +209,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (611 files, 272,598 lines)
+### OcsFFT.Core (611 files, 272,640 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -349,7 +349,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Features/SpectralFeatures.cs | 251 | SpectralFeatures |
 | OcsFFT.Core/Features/TimeDomainFeatures.cs | 402 | TimeDomainFeatures |
 | OcsFFT.Core/Fft/BoardFftReadoutGuard.cs | 169 | BoardFftReadoutGuard, BoardFftVerdict |
-| OcsFFT.Core/Fft/Cwt8GAnalyzer.cs | 72 | Cwt8GAnalyzer |
+| OcsFFT.Core/Fft/Cwt8GAnalyzer.cs | 96 | Cwt8GAnalyzer |
 | OcsFFT.Core/Fft/CwtAnalysis.cs | 203 | CwtAnalysis, CwtResult |
 | OcsFFT.Core/Fft/CwtCrossWavelet.cs | 44 | CrossResult, CwtCrossWavelet |
 | OcsFFT.Core/Fft/CwtProMarketAnalyzer.cs | 71 | CwtProMarketAnalyzer, CwtProResult, WaveletKind |
@@ -554,7 +554,7 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/SeamGridBatteryTests.cs | 106 | SeamGridBatteryTests |
 | OcsFFT.Core/SelfTest/SeamRunsTests.cs | 107 | SeamRunsTests |
 | OcsFFT.Core/SelfTest/SeamSafeRowsTests.cs | 130 | SeamSafeRowsTests |
-| OcsFFT.Core/SelfTest/SelfTestCases.cs | 48,561 | AccuracyTests, AdcSampleTimeTests, AdvancedTriggerTests, AgentV14NewLogicTests, AggregatorTests, AppendPointCapTests, ... |
+| OcsFFT.Core/SelfTest/SelfTestCases.cs | 48,579 | AccuracyTests, AdcSampleTimeTests, AdvancedTriggerTests, AgentV14NewLogicTests, AggregatorTests, AppendPointCapTests, ... |
 | OcsFFT.Core/SelfTest/SelfTestHost.cs | 808 | SelfTestHost, SelfTestResult, TestSectionMapTests |
 | OcsFFT.Core/SelfTest/SequencerIsolatedTests.cs | 61 | SequencerIsolatedSuite, SequencerIsolatedTests |
 | OcsFFT.Core/SelfTest/SequencerProMarketTests.cs | 89 | SequencerProMarketTests |

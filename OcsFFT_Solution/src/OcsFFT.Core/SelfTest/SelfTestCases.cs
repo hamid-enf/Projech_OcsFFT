@@ -38410,6 +38410,24 @@ steps:
         {
             SelfTestHost.Section("The Morlet scalogram (R196)");
 
+            var cwtCapture = new CaptureData { Samples = new double[32], SampleRateHz = 1000.0 };
+            SelfTestHost.Check(Cwt8GAnalyzer.DescribeCapture(cwtCapture).Contains("assumed raw")
+                && Cwt8GAnalyzer.DescribeCapture(cwtCapture).Contains("physical continuity unverified"),
+                "cwt capture labels legacy provenance and does not infer physical continuity");
+            cwtCapture.Gaps = new[] { new CaptureGap(16, 3) };
+            cwtCapture.GapsTotalMissing = 3;
+            SelfTestHost.CheckThrows<ArgumentException>(delegate { Cwt8GAnalyzer.DescribeCapture(cwtCapture); },
+                "cwt capture refuses to join a reported gap");
+            cwtCapture.Gaps = new CaptureGap[0];
+            cwtCapture.GapsTotalMissing = 0;
+            cwtCapture.GapsTruncated = true;
+            SelfTestHost.CheckThrows<ArgumentException>(delegate { Cwt8GAnalyzer.DescribeCapture(cwtCapture); },
+                "cwt capture refuses a truncated gap ledger");
+            cwtCapture.GapsTruncated = false;
+            cwtCapture.Provenance = new AcquisitionProvenance(1, 1000, 1000, WireFamily.Sum, 4, AcquireMode.Sample, 12, 1, 0);
+            SelfTestHost.CheckThrows<ArgumentException>(delegate { Cwt8GAnalyzer.DescribeCapture(cwtCapture); },
+                "cwt capture refuses SUM statistics as a spectrum");
+
             // The overview must not alias a Nyquist-rate alternating signal
             // into a DC value, and its final partial group must not be padded.
             var overviewInput = new double[Cwt8GAnalyzer.PreviewSamples + 1];

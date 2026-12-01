@@ -16,6 +16,7 @@ using System.Windows.Controls;
 using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Capture;
 using Enf.OcsFFT.Core.Fft;
+using Enf.OcsFFT.Core.Signals;
 using Enf.OcsFFT.Charting.Views;
 using Enf.OcsFFT.App.Services;
 
@@ -133,6 +134,12 @@ namespace Enf.OcsFFT.App.Views
                 HintText.Text = "The selected live channel is not available in this acquisition.";
                 return false;
             }
+            var verdict = SpectrumEligibility.Evaluate(hdr.Provenance);
+            if (!verdict.SpectrumAllowed)
+            {
+                HintText.Text = "Cannot analyze this source: " + verdict.Reason;
+                return false;
+            }
             var buf = new double[65536];
             long epoch = ScopeTapHub.MsoSubscriptionEpoch;
             int count;
@@ -166,7 +173,8 @@ namespace Enf.OcsFFT.App.Views
             if (count == buf.Length) samples = buf;
             else { samples = new double[count]; Array.Copy(buf, samples, count); }
             source = "Live Scope CH" + (channel + 1).ToString(CultureInfo.InvariantCulture)
-                + " [software epoch only; physical continuity unverified]";
+                + " [" + verdict.RepresentationName + "; " + verdict.Disclaimer
+                + " Software epoch only; physical continuity unverified]";
             return true;
         }
 
@@ -183,9 +191,12 @@ namespace Enf.OcsFFT.App.Views
             else if (_loadedCapture != null && _loadedCapture.Samples != null
                 && _loadedCapture.Samples.Length > 0)
             {
+                string captureDescription;
+                try { captureDescription = Cwt8GAnalyzer.DescribeCapture(_loadedCapture); }
+                catch (ArgumentException ex) { HintText.Text = "Cannot analyze capture: " + ex.Message; return; }
                 fs = _loadedCapture.SampleRateHz;
                 samples = _loadedCapture.Samples;
-                source = _loadedFileName ?? "capture";
+                source = (_loadedFileName ?? "capture") + " [" + captureDescription + "]";
                 if (samples.Length > PreviewSamples) source += " (" + samples.Length.ToString("N0") + " samples, overview x" + Math.Ceiling(samples.Length/(double)PreviewSamples).ToString("0") + ")";
             }
             else if (_demoSamples != null && _demoSamples.Length > 0)
