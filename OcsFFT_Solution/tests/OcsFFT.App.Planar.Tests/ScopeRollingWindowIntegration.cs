@@ -70,6 +70,22 @@ internal static class ScopeRollingWindowIntegration
         public void Reset() { _emitted = 0; }
     }
 
+    private sealed class FiniteSegmentSource : ISampleSource
+    {
+        private long _emitted;
+        public double SampleRateHz { get { return 1000; } }
+        public long SamplesEmitted { get { return _emitted; } }
+        public double[] Generate(int count)
+        {
+            if (_emitted != 0) return new double[0];
+            var values = new double[64];
+            for (int i = 0; i < values.Length; i++) values[i] = i;
+            _emitted = values.Length;
+            return values;
+        }
+        public void Reset() { _emitted = 0; }
+    }
+
     public static void Run()
     {
         foreach (AcquireMode mode in new[] { AcquireMode.Sample, AcquireMode.PeakDetect,
@@ -105,6 +121,10 @@ internal static class ScopeRollingWindowIntegration
         }
         RunBorrowedRollingLog(1);
         RunBorrowedRollingLog(3);
+        RunSegmentedBorrowed(false, false);
+        RunSegmentedBorrowed(false, true);
+        RunSegmentedBorrowed(true, false);
+        RunSegmentedFallback();
         foreach (AcquireMode mode in new[] { AcquireMode.Sample, AcquireMode.PeakDetect,
             AcquireMode.HighRes, AcquireMode.Average, AcquireMode.Envelope })
         {
@@ -132,6 +152,138 @@ internal static class ScopeRollingWindowIntegration
             RunRollingOrdinalExhaustion(scenario);
         RunRollingFaultRetirement();
         RunRollingTickMappingPolicy();
+    }
+
+    // Drive the production segmented loop with three full 4096-sample
+    // borrowed blocks. The gap variant leaves an actual trigger incomplete;
+    // the final gap also guarantees a bounded exit if no trigger fires.
+    private static void RunSegmentedBorrowed(bool gap, bool paired)
+    {
+        OscilloscopeWindow window = null; PlanarLiveSession session = null;
+        var device = new Device(); bool ok = false; string detail = "";
+        try
+        {
+            window = new OscilloscopeWindow(null); PrepareParityWindow(window, AcquireMode.Sample);
+            Set(window, "_triggerMode", true); Set(window, "_activeSampleRate", 1000.0);
+            Set(window, "_decimFactor", 1); Set(window, "_triggerGeneration", 1);
+            Set(window, "_trigChannel", 0); Set(window, "_trigType", paired ? 11 : 0);
+            Set(window, "_trigLevel", 0.0); Set(window, "_trigEdge", TriggerEdge.Rising);
+            Set(window, "_trigCoupling", TriggerCoupling.DC); Set(window, "_sdivIndex", gap ? 12 : 0);
+            Set(window, "_segmentCount", gap ? 2 : 3);
+            if (paired)
+            {
+                Set(window, "_shDataChannel", 2); Set(window, "_shDataLevel", 0.0);
+                Set(window, "_shSetup", 0.002); Set(window, "_shHold", 0.0);
+                Set(window, "_trigHyst", 0.0); Set(window, "_holdoffSeconds", 0.0);
+            }
+            var configs = Get<ScopeChannel[]>(window, "_chanCfg");
+            foreach (int ch in new[] { 0, 2 }) configs[ch].Configure(1, ChannelCoupling.DC, false, false, 1, 0);
+            session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0, 2 }, 65536, null,
+                new[] { "CH1", "CH3" });
+            var a = new PlanarChannelStreamSource(session, device, 0, "CH1", 1000);
+            var b = new PlanarChannelStreamSource(session, device, 1, "CH3", 1000);
+            var sources = Get<ISampleSource[]>(window, "_sources"); sources[0] = a; sources[2] = b;
+            Set(window, "_runDevice", device); Set(window, "_runPlanarShadow", session);
+            Set(window, "_runPlanarLive", true); Set(window, "_runPlanarSourcesFrozen", new[] { a, b });
+            int n = gap ? 4096 : 12288;
+            var x = new short[n]; var y = new short[n];
+            for (int i = 0; i < n; i++) { x[i] = -10; y[i] = paired ? (short)-10 : (short)(i % 1000); }
+            if (gap) { x[4094] = 10; x[4095] = 10; }
+            else
+            {
+                x[100] = 10; x[4200] = 10; x[8300] = 10;
+                if (paired) { y[100] = 10; y[4200] = 10; y[8300] = 10; }
+            }
+            Action<long, short[], short[]> emit = delegate(long start, short[] left, short[] right)
+            {
+                device.Emit(new PlanarFrameGroup { FirstSampleIndex = start, SampleCount = left.Length,
+                    SampleRateHz = 1000, Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH3" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { left, right } });
+            };
+            emit(0, x, y); emit(n + 5, new short[] { 10, 10, 10, 10 }, new short[] { 999, 999, 999, 999 });
+            bool fault = (bool)typeof(OscilloscopeWindow).GetMethod("RunSegmentedCapture", PrivateInstance)
+                .Invoke(window, new object[] { 1, null });
+            var entries = Get<HistoryStore>(window, "_history").Entries();
+            bool values = entries.Count == (gap ? 1 : 3);
+            if (values && !gap)
+            {
+                int[] events = { 8300, 4200, 100 };
+                for (int k = 0; k < events.Length; k++)
+                {
+                    var e = entries[k];
+                    values &= e.SampleRateHz == 1000 && e.Channels.Length == 2
+                        && e.Channels[0].Length == 2 && e.Channels[1].Length == 2
+                        && e.Channels[0][0] == -10 && e.Channels[0][1] == 10
+                        && e.Channels[1][0] == (paired ? -10 : (events[k] - 1) % 1000)
+                        && e.Channels[1][1] == (paired ? 10 : events[k] % 1000);
+                }
+            }
+            else if (values)
+            {
+                var e = entries[0];
+                values &= e.Detail.Contains("partial") && e.SampleRateHz == 1000 && e.Channels.Length == 2
+                    && e.Channels[0].Length == 7 && e.Channels[1].Length == 7;
+                for (int i = 0; values && i < 7; i++)
+                    values &= e.Channels[0][i] == (i < 5 ? -10 : 10) && e.Channels[1][i] == (4089 + i) % 1000;
+            }
+            long end = gap ? n + 9 : n;
+            ok = values && fault == gap && a.EmitWireIndex == end && b.EmitWireIndex == end
+                && Get<long>(window, "_pathSegmentPlanarBlocks") == (gap ? 2 : 3);
+            detail = "values=" + values + " fault=" + fault + " entries=" + entries.Count
+                + " cursor=" + a.EmitWireIndex + "/" + b.EmitWireIndex;
+        }
+        catch (Exception ex) { detail = ex.ToString(); }
+        finally
+        {
+            if (window != null)
+            {
+                Set(window, "_running", false); Set(window, "_runPlanarLive", false);
+                Set(window, "_runDevice", null); Set(window, "_runPlanarShadow", null);
+                Set(window, "_runPlanarSourcesFrozen", null);
+                var attached = Get<ISampleSource[]>(window, "_sources"); Array.Clear(attached, 0, attached.Length);
+                window.Close();
+            }
+            if (session != null) session.Dispose();
+            device.Dispose();
+        }
+        SelfTestHost.Check(ok, "segmented real planar " + (paired ? "setup/hold " : "edge ")
+            + (gap ? "keeps pre-gap partial" : "retains history through borrowed reuse"), detail);
+    }
+
+    private static void RunSegmentedFallback()
+    {
+        OscilloscopeWindow window = null; bool ok = false; string detail = "";
+        try
+        {
+            window = new OscilloscopeWindow(null); PrepareParityWindow(window, AcquireMode.Sample);
+            Set(window, "_triggerMode", true); Set(window, "_activeSampleRate", 1000.0);
+            Set(window, "_decimFactor", 1); Set(window, "_triggerGeneration", 1); Set(window, "_sdivIndex", 0);
+            Set(window, "_trigChannel", 0); Set(window, "_trigType", 0); Set(window, "_segmentCount", 1);
+            Set(window, "_trigLevel", 31.5); Set(window, "_trigEdge", TriggerEdge.Rising);
+            Set(window, "_trigCoupling", TriggerCoupling.DC);
+            Get<ScopeChannel[]>(window, "_chanCfg")[0].Configure(1, ChannelCoupling.DC, false, false, 1, 0);
+            var source = new FiniteSegmentSource(); Get<ISampleSource[]>(window, "_sources")[0] = source;
+            bool fault = (bool)typeof(OscilloscopeWindow).GetMethod("RunSegmentedCapture", PrivateInstance)
+                .Invoke(window, new object[] { 1, null });
+            var entries = Get<HistoryStore>(window, "_history").Entries();
+            ok = !fault && source.SamplesEmitted == 64 && entries.Count == 1
+                && entries[0].Channels.Length == 1 && entries[0].Channels[0].Length == 2
+                && entries[0].Channels[0][0] == 31 && entries[0].Channels[0][1] == 32
+                && Get<long>(window, "_pathSegmentPlanarBlocks") == 0;
+            detail = "fault=" + fault + " entries=" + entries.Count + " emitted=" + source.SamplesEmitted;
+        }
+        catch (Exception ex) { detail = ex.ToString(); }
+        finally
+        {
+            if (window != null)
+            {
+                Set(window, "_running", false);
+                var attached = Get<ISampleSource[]>(window, "_sources"); Array.Clear(attached, 0, attached.Length);
+                window.Close();
+            }
+        }
+        SelfTestHost.Check(ok, "segmented real nonplanar fallback still captures on its own source", detail);
     }
 
     private static void PrepareParityWindow(OscilloscopeWindow window, AcquireMode mode)
@@ -1738,11 +1890,11 @@ internal static class ScopeRollingWindowIntegration
                 sweep.Invoke(window, null);
             };
             emit(0, new short[] { 1, 3, 5 });
-            int start = gap ? 6 : 3;
-            emit(start, new short[] { 9 });
+            int nextStart = gap ? 6 : 3;
+            emit(nextStart, new short[] { 9 });
             bool pending = !gap || (Get<bool[]>(window, "_autoDeepSeamPending")[0]
                 && Get<double[][]>(window, "_deepWindow")[0] == null);
-            if (gap) emit(start + 1, new short[] { 11 });
+            if (gap) emit(nextStart + 1, new short[] { 11 });
             object[] snap = { 0, null, null };
             bool captured = (bool)typeof(OscilloscopeWindow).GetMethod("TrySnapshotDeep", PrivateInstance).Invoke(window, snap);
             var data = (double[])snap[1]; var seams = (int[])snap[2];
@@ -1754,7 +1906,7 @@ internal static class ScopeRollingWindowIntegration
             for (int i = 0; values && i < expected.Length; i++)
                 values &= data[i] == expected[i] && other[i] == 100 + expected[i];
             bool seam = seams.Length == (gap ? 1 : 0) && (!gap || seams[0] == expected.Length / 2);
-            long end = start + (gap ? 2 : 1);
+            long end = nextStart + (gap ? 2 : 1);
             ok = pending && values && seam && a.EmitWireIndex == end && b.EmitWireIndex == end
                 && Get<long>(window, "_pathAutoPlanar") == (gap ? 3 : 2)
                 && Get<long>(window, "_pathAutoFallback") == 0;

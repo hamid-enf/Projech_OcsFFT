@@ -9677,22 +9677,38 @@ namespace Enf.OcsFFT.App.Views
             return null;
         }
 
-        // Keep a previously fed, partial segment when the reader detects a
-        // source/session/rate fault. No samples from a failed read are fed.
-        internal static bool TryReadPlanarSegmentBlock(
+        // Feed only inside the borrowed callback. A reader fault preserves
+        // previously fed partial segments; consumer exceptions still propagate
+        // because publishing may already have produced side effects.
+        internal static bool TryConsumePlanarSegmentBlock(
             Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedReader reader, int count,
             SegmentedCollector collector, bool allowApproximate,
-            out Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedBlock block, out string fault)
+            Action<Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedBlock> consume,
+            out bool empty, out string fault)
         {
-            block = null;
-            try { block = reader.Read(count); }
+            if (consume == null) throw new ArgumentNullException("consume");
+            bool isEmpty = false, enteredConsumer = false;
+            string refusal = null;
+            try
+            {
+                reader.ConsumeNext(count, delegate(Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedBlock block)
+                {
+                    refusal = PlanarSegmentBlockRefusal(block, allowApproximate);
+                    if (refusal != null) return;
+                    isEmpty = block.Count == 0;
+                    if (!isEmpty) { enteredConsumer = true; consume(block); }
+                });
+            }
             catch (InvalidOperationException ex)
             {
+                if (enteredConsumer) throw;
                 fault = "Segmented planar acquisition stopped: " + ex.Message;
+                empty = false;
                 collector.Stop(fault);
                 return false;
             }
-            fault = PlanarSegmentBlockRefusal(block, allowApproximate);
+            fault = refusal;
+            empty = isEmpty;
             if (fault == null) return true;
             collector.Stop(fault);
             return false;
@@ -9760,6 +9776,49 @@ namespace Enf.OcsFFT.App.Views
             string pairFault = null;
             bool companionFault = false;   // R664: a companion channel could not match the trigger's count
             const int ChunkSize = 4096;
+            // The planar branch calls this while its block is borrowed; the
+            // queues, collector and history copy sample values, not planes.
+            Action<double[][]> feedSamples = delegate(double[][] segmentChunks)
+            {
+                int count = segmentChunks[segmentTriggerChannel].Length;
+                if (segmentPair != null
+                    && (segmentChunks[segmentDataChannel].Length != count
+                        || (indexedReader == null && planarReader == null && _sources[segmentDataChannel].SamplesEmitted
+                            != _sources[segmentTriggerChannel].SamplesEmitted)))
+                {
+                    pairFault = "Setup & hold stopped: data chunk is short or not index-aligned; no samples were substituted.";
+                    collector.Stop(pairFault);
+                    return;
+                }
+                for (int i = 0; i < count; i++)
+                {
+                    if (_stopTriggered || generation != _triggerGeneration) break;
+                    double sample = segmentChunks[segmentTriggerChannel][i];
+                    for (int ch = 0; ch < channels; ch++)
+                    {
+                        if (queues[ch] != null && i < segmentChunks[ch].Length)
+                        {
+                            EnqueueBounded(queues[ch], segmentChunks[ch][i], windowLength);
+                        }
+                    }
+                    // R282at-B24: setup&hold's pair law — the DATA channel's
+                    // sample at THIS index rides beside the clock sample
+                    // (SetData BEFORE Feed: the adapter's own contract)
+                    if (segmentPair != null)
+                    {
+                        double[] dataChunk = segmentChunks[segmentDataChannel];
+                        segmentPair.SetData(dataChunk[i]);
+                    }
+                    if (collector.Feed(index, sample))
+                    {
+                        PushSegmentHistory(collector, queues, pushed, generation, producer, segmentTriggerChannel, segmentTriggerType,
+                            planarReader != null ? (double?)segmentSampleRate : null);
+                        pushed++;
+                    }
+                    index++;
+                    if (collector.Finished) break;
+                }
+            };
             // R24: the segmented pull loop carries the same generation law
             while (!collector.Finished && !_stopTriggered && generation == _triggerGeneration)
             {
@@ -9775,17 +9834,24 @@ namespace Enf.OcsFFT.App.Views
                 if (planarReader != null)
                 {
                     Interlocked.Increment(ref _pathSegmentPlanarBlocks);
-                    Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedBlock block;
-                    if (!TryReadPlanarSegmentBlock(planarReader, ChunkSize, collector,
-                        TriggeredAcquisition.AllowApproximateTrigger, out block, out pairFault)) break;
-                    if (_stopTriggered || generation != _triggerGeneration) break;
-                    exhausted = block.Count == 0;
-                    if (!exhausted)
-                        for (int ch = 0; ch < channels; ch++)
+                    string readFault;
+                    if (!TryConsumePlanarSegmentBlock(planarReader, ChunkSize, collector,
+                        TriggeredAcquisition.AllowApproximateTrigger,
+                        delegate(Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedBlock block)
                         {
-                            var source = _sources[ch] as Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource;
-                            chunks[ch] = source == null ? new double[0] : block.Planes[source.PlaneIndex];
-                        }
+                            if (_stopTriggered || generation != _triggerGeneration) return;
+                            try
+                            {
+                                for (int ch = 0; ch < channels; ch++)
+                                {
+                                    var source = _sources[ch] as Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource;
+                                    chunks[ch] = source == null ? Array.Empty<double>() : block.Planes[source.PlaneIndex];
+                                }
+                                feedSamples(chunks);
+                            }
+                            finally { Array.Clear(chunks, 0, chunks.Length); }
+                        }, out exhausted, out readFault)) { pairFault = readFault; break; }
+                    if (_stopTriggered || generation != _triggerGeneration || pairFault != null) break;
                 }
                 else if (indexedReader != null)
                 {
@@ -9918,44 +9984,8 @@ namespace Enf.OcsFFT.App.Views
                     collector.Stop("source exhausted");
                     break;
                 }
-                int count = chunks[segmentTriggerChannel].Length;
-                if (segmentPair != null
-                    && (chunks[segmentDataChannel].Length != count
-                        || (indexedReader == null && planarReader == null && _sources[segmentDataChannel].SamplesEmitted
-                            != _sources[segmentTriggerChannel].SamplesEmitted)))
-                {
-                    pairFault = "Setup & hold stopped: data chunk is short or not index-aligned; no samples were substituted.";
-                    collector.Stop(pairFault);
-                    break;
-                }
-                for (int i = 0; i < count; i++)
-                {
-                    if (_stopTriggered || generation != _triggerGeneration) break;
-                    double sample = chunks[segmentTriggerChannel][i];
-                    for (int ch = 0; ch < channels; ch++)
-                    {
-                        if (queues[ch] != null && i < chunks[ch].Length)
-                        {
-                            EnqueueBounded(queues[ch], chunks[ch][i], windowLength);
-                        }
-                    }
-                    // R282at-B24: setup&hold's pair law — the DATA channel's
-                    // sample at THIS index rides beside the clock sample
-                    // (SetData BEFORE Feed: the adapter's own contract)
-                    if (segmentPair != null)
-                    {
-                        double[] dataChunk = chunks[segmentDataChannel];
-                        segmentPair.SetData(dataChunk[i]);
-                    }
-                    if (collector.Feed(index, sample))
-                    {
-                        PushSegmentHistory(collector, queues, pushed, generation, producer, segmentTriggerChannel, segmentTriggerType,
-                            planarReader != null ? (double?)segmentSampleRate : null);
-                        pushed++;
-                    }
-                    index++;
-                    if (collector.Finished) break;
-                }
+                if (planarReader == null) feedSamples(chunks);
+                if (pairFault != null) break;
             }
             if (_stopTriggered && !collector.Finished)
             {

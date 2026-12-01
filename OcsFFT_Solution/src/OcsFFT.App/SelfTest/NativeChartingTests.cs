@@ -820,14 +820,17 @@ namespace Enf.OcsFFT.App
                     long index = 0;
                     for (int iteration = 0; iteration < 8 && !collector.Finished; iteration++)
                     {
-                        var block = reader.Read(size);
-                        if (block.Count == 0 || Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarSegmentBlockRefusal(block, true) != null)
-                        { all = false; break; }
-                        for (int i = 0; i < block.Count && !collector.Finished; i++)
-                        {
-                            if (pair != null) pair.SetData(block.Planes[1][i]);
-                            collector.Feed(index++, block.Planes[0][i]);
-                        }
+                        bool empty; string fault;
+                        bool accepted = Enf.OcsFFT.App.Views.OscilloscopeWindow.TryConsumePlanarSegmentBlock(
+                            reader, size, collector, true, delegate(Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedBlock block)
+                            {
+                                for (int i = 0; i < block.Count && !collector.Finished; i++)
+                                {
+                                    if (pair != null) pair.SetData(block.Planes[1][i]);
+                                    collector.Feed(index++, block.Planes[0][i]);
+                                }
+                            }, out empty, out fault);
+                        if (!accepted || empty) { all = false; break; }
                     }
                     var segments = collector.Segments();
                     bool ok = segments.Count == 1 && segments[0].Complete && segments[0].StartIndex == 1
@@ -901,12 +904,11 @@ namespace Enf.OcsFFT.App
                             Enf.OcsFFT.Core.Acquisition.ChannelLinearMap.Identity(16) },
                         Int16Planes = new[] { new short[] { -3, -2, -1, 0 }, new short[] { 10, 11, 12, 13 } }
                     });
-                    Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedBlock block;
-                    string fault;
-                    bool ok = Enf.OcsFFT.App.Views.OscilloscopeWindow.TryReadPlanarSegmentBlock(
-                        reader, 4, collector, true, out block, out fault);
-                    if (ok)
-                        for (int i = 0; i < block.Count; i++) collector.Feed(i, block.Planes[0][i]);
+                    bool empty; string fault;
+                    bool ok = Enf.OcsFFT.App.Views.OscilloscopeWindow.TryConsumePlanarSegmentBlock(
+                        reader, 4, collector, true, delegate(Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedBlock block)
+                        { for (int i = 0; i < block.Count; i++) collector.Feed(i, block.Planes[0][i]); },
+                        out empty, out fault) && !empty;
                     if (changeRate)
                     {
                         // A new rate must stop the reader before another block is fed.
@@ -924,10 +926,12 @@ namespace Enf.OcsFFT.App
                         // Simulate an illegal second cursor owner after the partial was fed.
                         b.SyncCursorTo(5);
                     }
-                    bool readAfterFault = Enf.OcsFFT.App.Views.OscilloscopeWindow.TryReadPlanarSegmentBlock(
-                        reader, 4, collector, true, out block, out fault);
+                    bool calledAfterFault = false;
+                    bool readAfterFault = Enf.OcsFFT.App.Views.OscilloscopeWindow.TryConsumePlanarSegmentBlock(
+                        reader, 4, collector, true, delegate(Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedBlock block)
+                        { calledAfterFault = true; }, out empty, out fault);
                     var partial = collector.Segments();
-                    ok &= !readAfterFault && block == null && fault != null && collector.Finished
+                    ok &= !readAfterFault && !calledAfterFault && fault != null && collector.Finished
                         && collector.StopReason == fault && collector.Examined == 4 && partial.Count == 1
                         && !partial[0].Complete && partial[0].TriggerIndex == 3 && partial[0].Samples.Length == 3;
                     CoreSelfTest.Check(ok, changeRate
@@ -936,6 +940,123 @@ namespace Enf.OcsFFT.App
                 }
                 finally { faultSession.Dispose(); faultDevice.Dispose(); }
             }
+        }
+
+        private static void PlanarSegmentedBorrowedFailurePolicy()
+        {
+            foreach (string scenario in new[] { "empty", "strict", "consumer" })
+            {
+                var device = new TestPlanarFeedDevice();
+                var session = new Enf.OcsFFT.Core.Acquisition.PlanarLiveSession(device,
+                    Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16, new[] { 0 }, 65536, null, new[] { "CH1" });
+                try
+                {
+                    var source = new Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource(session, device, 0, "CH1", 1000);
+                    var reader = new Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedReader(session, new[] { source }, 1000);
+                    var collector = new Enf.OcsFFT.Core.Capture.SegmentedCollector(
+                        new Enf.OcsFFT.Core.Signals.WindowTrigger(-0.5, 0.5, Enf.OcsFFT.Core.Signals.WindowEvent.Enter),
+                        1, 2, 1, 0, 0);
+                    if (scenario != "empty")
+                        device.Emit(new Enf.OcsFFT.Core.Acquisition.PlanarFrameGroup
+                        {
+                            FirstSampleIndex = 0, SampleCount = 2, SampleRateHz = 1000,
+                            SampleIndexEstimated = scenario == "strict",
+                            Format = Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16, ChannelIds = new[] { "CH1" },
+                            LinearMaps = new[] { Enf.OcsFFT.Core.Acquisition.ChannelLinearMap.Identity(16) },
+                            Int16Planes = new[] { new short[] { -1, 0 } }
+                        });
+                    bool called = false, empty = false, accepted = false, threw = false, retired = false;
+                    string fault = null;
+                    try
+                    {
+                        accepted = Enf.OcsFFT.App.Views.OscilloscopeWindow.TryConsumePlanarSegmentBlock(
+                            reader, 2, collector, scenario != "strict",
+                            delegate(Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedBlock block)
+                            {
+                                called = true;
+                                if (scenario == "consumer") throw new InvalidOperationException("consumer failure");
+                            }, out empty, out fault);
+                    }
+                    catch (InvalidOperationException ex) { threw = ex.Message == "consumer failure"; }
+                    if (scenario == "consumer")
+                        try { reader.Read(1); } catch (InvalidOperationException ex) { retired = ex.Message.Contains("retired"); }
+                    bool ok = scenario == "empty" ? accepted && empty && !called && !collector.Finished
+                        : scenario == "strict" ? !accepted && !empty && !called && fault != null && collector.Finished
+                        : threw && called && retired && !collector.Finished && source.EmitWireIndex == 2;
+                    CoreSelfTest.Check(ok, "segmented borrowed helper " + scenario + " preserves failure and callback ownership policy");
+                }
+                finally { session.Dispose(); device.Dispose(); }
+            }
+        }
+
+        private static void PlanarSegmentedBorrowedAllocation()
+        {
+            const int size = 4096, blocks = 20;
+            var device = new TestPlanarFeedDevice();
+            var ownedSession = new Enf.OcsFFT.Core.Acquisition.PlanarLiveSession(device,
+                Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16, new[] { 0, 1 }, 131072, null, new[] { "CH1", "CH2" });
+            var borrowedSession = new Enf.OcsFFT.Core.Acquisition.PlanarLiveSession(device,
+                Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16, new[] { 0, 1 }, 131072, null, new[] { "CH1", "CH2" });
+            try
+            {
+                var oa = new Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource(ownedSession, device, 0, "CH1", 1000);
+                var ob = new Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource(ownedSession, device, 1, "CH2", 1000);
+                var ba = new Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource(borrowedSession, device, 0, "CH1", 1000);
+                var bb = new Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource(borrowedSession, device, 1, "CH2", 1000);
+                var owned = new Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedReader(ownedSession, new[] { oa, ob }, 1000);
+                var borrowed = new Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedReader(borrowedSession, new[] { ba, bb }, 1000);
+                for (int k = 0; k < blocks; k++)
+                {
+                    var a = new short[size]; var b = new short[size];
+                    for (int i = 0; i < size; i++) { a[i] = (short)(k + i % 19); b[i] = (short)(100 + k + i % 17); }
+                    device.Emit(new Enf.OcsFFT.Core.Acquisition.PlanarFrameGroup
+                    {
+                        FirstSampleIndex = (long)k * size, SampleCount = size, SampleRateHz = 1000,
+                        Format = Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2" },
+                        LinearMaps = new[] { Enf.OcsFFT.Core.Acquisition.ChannelLinearMap.Identity(16),
+                            Enf.OcsFFT.Core.Acquisition.ChannelLinearMap.Identity(16) }, Int16Planes = new[] { a, b }
+                    });
+                }
+                var collector = new Enf.OcsFFT.Core.Capture.SegmentedCollector(
+                    new Enf.OcsFFT.Core.Signals.WindowTrigger(-0.5, 0.5, Enf.OcsFFT.Core.Signals.WindowEvent.Enter),
+                    1, 1, 1, 0, 0);
+                int index = 0; double sum = 0, ownedSum = 0; bool values = true, empty; string fault;
+                Action<Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedBlock> consume = delegate(Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedBlock block)
+                {
+                    values &= block.Count == size && block.StartG == (long)index * size;
+                    if (block.Count == size)
+                    {
+                        for (int i = 0; i < size; i++)
+                            values &= block.Planes[0][i] == index + i % 19 && block.Planes[1][i] == 100 + index + i % 17;
+                        sum += block.Planes[0][0] + block.Planes[1][size - 1];
+                    }
+                    index++;
+                };
+                var first = owned.Read(size); ownedSum += first.Planes[0][0] + first.Planes[1][size - 1];
+                bool accepted = Enf.OcsFFT.App.Views.OscilloscopeWindow.TryConsumePlanarSegmentBlock(
+                    borrowed, size, collector, true, consume, out empty, out fault) && !empty;
+                long begin = GC.GetAllocatedBytesForCurrentThread();
+                for (int k = 1; k < blocks; k++)
+                {
+                    var block = owned.Read(size);
+                    ownedSum += block.Planes[0][0] + block.Planes[1][size - 1];
+                }
+                long ownedBytes = GC.GetAllocatedBytesForCurrentThread() - begin;
+                begin = GC.GetAllocatedBytesForCurrentThread();
+                for (int k = 1; k < blocks; k++)
+                    accepted &= Enf.OcsFFT.App.Views.OscilloscopeWindow.TryConsumePlanarSegmentBlock(
+                        borrowed, size, collector, true, consume, out empty, out fault) && !empty;
+                long borrowedBytes = GC.GetAllocatedBytesForCurrentThread() - begin;
+                long payload = (long)(blocks - 1) * 2 * size * sizeof(double);
+                bool ok = accepted && values && index == blocks && sum == ownedSum
+                    && oa.EmitWireIndex == (long)blocks * size && ob.EmitWireIndex == (long)blocks * size
+                    && ba.EmitWireIndex == (long)blocks * size && bb.EmitWireIndex == (long)blocks * size
+                    && ownedBytes - borrowedBytes >= payload * 9 / 10;
+                Console.WriteLine("  segmented reader/helper allocation (current thread): owned=" + ownedBytes
+                    + " borrowed=" + borrowedBytes + " payload=" + payload + " checksum=" + ownedSum + "/" + sum);
+                CoreSelfTest.Check(ok, "segmented borrowed helper avoids full-plane allocation over 19 full blocks");
+            }
+            finally { ownedSession.Dispose(); borrowedSession.Dispose(); device.Dispose(); }
         }
 
         private static void RunningMeasurementExtremaOnly()

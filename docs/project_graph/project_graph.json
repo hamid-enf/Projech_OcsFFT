@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 900,
       "text_files": 890,
-      "lines": 491939,
+      "lines": 492244,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -144,7 +144,7 @@
       "label": "Verification tooling (Python + probes)",
       "files": 1725,
       "text_files": 1724,
-      "lines": 353575,
+      "lines": 353578,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -196,7 +196,7 @@
       "label": "Engineering documentation",
       "files": 455,
       "text_files": 438,
-      "lines": 119366,
+      "lines": 119372,
       "lines_excluded_self": 10,
       "top_extensions": [
         {
@@ -306,7 +306,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 122,
-        "cs_lines": 152476,
+        "cs_lines": 152627,
         "xaml_files": 53,
         "xaml_lines": 21525,
         "namespaces": [
@@ -629,7 +629,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/SelfTest/NativeChartingTests.cs",
-            "lines": 4954,
+            "lines": 5075,
             "namespace": "Enf.OcsFFT.App",
             "public_types": [
               "NativeChartingTests"
@@ -1157,7 +1157,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
-            "lines": 31700,
+            "lines": 31730,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "AveragingDecimator",
@@ -8670,7 +8670,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 2,
-        "cs_lines": 2719,
+        "cs_lines": 2873,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [],
@@ -8680,7 +8680,7 @@
         "files": [
           {
             "path": "OcsFFT_Solution/tests/OcsFFT.App.Planar.Tests/Program.cs",
-            "lines": 62,
+            "lines": 64,
             "namespace": "",
             "public_types": [
               "Program"
@@ -8688,7 +8688,7 @@
           },
           {
             "path": "OcsFFT_Solution/tests/OcsFFT.App.Planar.Tests/ScopeRollingWindowIntegration.cs",
-            "lines": 2657,
+            "lines": 2809,
             "namespace": "",
             "public_types": [
               "ScopeRollingWindowIntegration"
@@ -12057,7 +12057,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 122,
-        "cs_lines": 152476,
+        "cs_lines": 152627,
         "lang_version": [
           "latest"
         ],
@@ -12147,7 +12147,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App.Planar.Tests",
         "cs_files": 2,
-        "cs_lines": 2719,
+        "cs_lines": 2873,
         "lang_version": [],
         "output_type": "Exe",
         "path": "OcsFFT_Solution/tests/OcsFFT.App.Planar.Tests/OcsFFT.App.Planar.Tests.csproj",
@@ -12423,7 +12423,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 74,
-        "lines": 122053,
+        "lines": 122083,
         "public_types": 85
       },
       {
@@ -13455,5 +13455,5 @@
     "nodes": 144,
     "edges": 158
   },
-  "content_hash": "88ed68fdc8c3b8734df3c9940abb8e7dceed851fc1b6ffd92a22694bff1955f2"
+  "content_hash": "00d43d21d28b8e0664513a242fac6c32de127d511ea28c72ecca123c15ceff6e"
 }

@@ -213,10 +213,13 @@ print('PASS AUTO planar sweep failure stops matching session instead of repeated
 seg = scope.split('private bool RunSegmentedCapture(', 1)[1].split('private void PushSegmentHistory(', 1)[0]
 assert 'MapAdvancedPlanarSources(_sources, segmentSession)' in seg
 assert 'new Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedReader(' in seg
-assert seg.index('TryReadPlanarSegmentBlock(planarReader, ChunkSize, collector,') < seg.index('collector.Feed(index, sample)')
-helper = scope.split('internal static bool TryReadPlanarSegmentBlock(', 1)[1].split('private bool RunSegmentedCapture(', 1)[0]
-assert 'block = reader.Read(count)' in helper and 'catch (InvalidOperationException ex)' in helper
-assert 'PlanarSegmentBlockRefusal(block, allowApproximate)' in helper and helper.count('collector.Stop(fault)') == 2
+assert 'TryConsumePlanarSegmentBlock(planarReader, ChunkSize, collector,' in seg
+assert 'feedSamples(chunks);' in seg and 'collector.Feed(index, sample)' in seg
+assert 'finally { Array.Clear(chunks, 0, chunks.Length); }' in seg
+helper = scope.split('internal static bool TryConsumePlanarSegmentBlock(', 1)[1].split('private bool RunSegmentedCapture(', 1)[0]
+assert 'reader.ConsumeNext(count,' in helper and 'catch (InvalidOperationException ex)' in helper
+assert helper.index('PlanarSegmentBlockRefusal(block, allowApproximate)') < helper.index('consume(block)')
+assert 'if (enteredConsumer) throw;' in helper and helper.count('collector.Stop(fault)') == 2
 assert 'if (_stopTriggered || generation != _triggerGeneration) break;' in seg
 assert 'planarReader != null ? (double?)segmentSampleRate : null' in seg
 segment_history = scope.split('private void PushSegmentHistory(', 1)[1].split('private ChannelFrontEndState[] ApplyChannelFrontEnd(', 1)[0]

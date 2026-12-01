@@ -23,6 +23,8 @@ internal static class Program
         "PlanarRollingInputGridBudget",
         "PlanarRollingModesAcrossGaps",
         "PlanarSegmentedSynchronizedBlocks",
+        "PlanarSegmentedBorrowedFailurePolicy",
+        "PlanarSegmentedBorrowedAllocation",
         "PlanarFastMetricsFeedContract",
         "PlanarWarningIndependence",
         "PlanarRollingIngressFaultPolicy",
