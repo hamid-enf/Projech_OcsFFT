@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 892,
       "text_files": 882,
-      "lines": 483727,
+      "lines": 483736,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -2002,7 +2002,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 610,
-        "cs_lines": 272083,
+        "cs_lines": 272092,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -5387,7 +5387,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs",
-            "lines": 48548,
+            "lines": 48551,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "AccuracyTests",
@@ -6836,7 +6836,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/JitterAnalysis.cs",
-            "lines": 775,
+            "lines": 781,
             "namespace": "Enf.OcsFFT.Core.Signals",
             "public_types": [
               "DualDiracReport",
@@ -10544,7 +10544,7 @@
     "mirrors_named_by_nothing": 293,
     "wiring_measure": "textual reference from tools/static_checks.py; the authoritative wired/unwired/retired split comes from running tools/mirror_coverage.py",
     "self_test_file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs",
-    "self_test_lines": 48549,
+    "self_test_lines": 48552,
     "self_test_classes": 169,
     "self_test_entry_points": 165,
     "self_test_assertions": 3197,
@@ -12000,7 +12000,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 610,
-        "cs_lines": 272083,
+        "cs_lines": 272092,
         "lang_version": [
           "latest"
         ],
@@ -12220,7 +12220,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 102,
-        "lines": 74006,
+        "lines": 74009,
         "public_types": 276
       },
       {
@@ -12228,7 +12228,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Signals",
         "files": 227,
-        "lines": 98233,
+        "lines": 98239,
         "public_types": 756
       },
       {
@@ -13328,5 +13328,5 @@
     "nodes": 143,
     "edges": 156
   },
-  "content_hash": "6442d32d1310b69f37865662663c94f52c6881a8d8183afaa3659f06f4896aaa"
+  "content_hash": "a6b82bb128278ab4e4d5989c900871eb817189dc2878ea650c1a406c71f443da"
 }

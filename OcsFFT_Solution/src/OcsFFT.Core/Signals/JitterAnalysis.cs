@@ -66,6 +66,12 @@ namespace Enf.OcsFFT.Core.Signals
                     + "samples at this rate; prefer a higher sample rate or a "
                     + "lower bit rate.");
             }
+            // Check before conversion and before allocating the transition arrays.
+            // This API returns one managed array; it is not a streaming source.
+            double requestedSamples = bitCount * n;
+            if (double.IsNaN(requestedSamples) || double.IsInfinity(requestedSamples)
+                || requestedSamples > 0x7FEFFFFF)
+                throw new ArgumentOutOfRangeException("bitCount", "The requested demo waveform exceeds the managed array limit.");
             if (jitterRmsSeconds < 0 || double.IsNaN(jitterRmsSeconds)
                 || double.IsInfinity(jitterRmsSeconds))
             {

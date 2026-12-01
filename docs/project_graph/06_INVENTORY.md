@@ -209,7 +209,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (610 files, 272,083 lines)
+### OcsFFT.Core (610 files, 272,092 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -553,7 +553,7 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/SeamGridBatteryTests.cs | 106 | SeamGridBatteryTests |
 | OcsFFT.Core/SelfTest/SeamRunsTests.cs | 107 | SeamRunsTests |
 | OcsFFT.Core/SelfTest/SeamSafeRowsTests.cs | 130 | SeamSafeRowsTests |
-| OcsFFT.Core/SelfTest/SelfTestCases.cs | 48,548 | AccuracyTests, AdcSampleTimeTests, AdvancedTriggerTests, AgentV14NewLogicTests, AggregatorTests, AppendPointCapTests, ... |
+| OcsFFT.Core/SelfTest/SelfTestCases.cs | 48,551 | AccuracyTests, AdcSampleTimeTests, AdvancedTriggerTests, AgentV14NewLogicTests, AggregatorTests, AppendPointCapTests, ... |
 | OcsFFT.Core/SelfTest/SelfTestHost.cs | 808 | SelfTestHost, SelfTestResult, TestSectionMapTests |
 | OcsFFT.Core/SelfTest/SequencerIsolatedTests.cs | 61 | SequencerIsolatedSuite, SequencerIsolatedTests |
 | OcsFFT.Core/SelfTest/SequencerProMarketTests.cs | 41 | SequencerProMarketTests |
@@ -674,7 +674,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Signals/ImpedanceMath.cs | 230 | Impedance, ImpedanceMath |
 | OcsFFT.Core/Signals/IqSignal.cs | 250 | IqSignal |
 | OcsFFT.Core/Signals/Jitter8GAnalyzer.cs | 233 | Jitter8GAnalyzer, Jitter8GProgress, JitterCapability |
-| OcsFFT.Core/Signals/JitterAnalysis.cs | 775 | DualDiracReport, EyeDiagram, EyeResult, JitterClockRecovery, JitterDemo, TieAnalysis, ... |
+| OcsFFT.Core/Signals/JitterAnalysis.cs | 781 | DualDiracReport, EyeDiagram, EyeResult, JitterClockRecovery, JitterDemo, TieAnalysis, ... |
 | OcsFFT.Core/Signals/JitterCdrPllReal.cs | 62 | JitterCdrPllReal, PllState |
 | OcsFFT.Core/Signals/JitterComplianceEngine.cs | 62 | ComplianceSpec, JitterComplianceEngine |
 | OcsFFT.Core/Signals/JitterDecomposition.cs | 270 | JitterDecomposition, JitterSplit |

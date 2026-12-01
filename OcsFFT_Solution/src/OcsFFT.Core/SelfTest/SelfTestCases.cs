@@ -30787,6 +30787,9 @@ VAL_ 300 Bbb 0 ""x"" ;
             SelfTestHost.Section("The eye diagram + TIE jitter (S8/R183)");
 
             // ---- the demo generator ------------------------------------
+            SelfTestHost.CheckThrows<ArgumentOutOfRangeException>(delegate
+                { JitterDemo.Generate(20e6, 1.0, 20000, 1, 0, 0); },
+                "eye demo rejects waveforms beyond managed-array limits before allocation");
             double[] a = JitterDemo.Generate(Fs, BitRate, 400, 1234, 0, 0);
             double[] b = JitterDemo.Generate(Fs, BitRate, 400, 1234, 0, 0);
             bool same = a.Length == b.Length;

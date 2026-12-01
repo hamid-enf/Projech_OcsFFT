@@ -219,23 +219,23 @@ namespace Enf.OcsFFT.App.Views
                 double fs = Math.Max(20e6, bitRate * 20.0);
                 try
                 {
-                    // 8G smart: if fs*expected samples would exceed 64M, generate 8G streaming demo on demand (no 64GB alloc)
-                    long estSamples = (long)(20000 * (fs / bitRate));
-                    if (estSamples > 67108864L && estSamples <= JitterCapability.MaxSamples8G)
+                    // Bound the demo allocation; a double[] is not an 8G stream.
+                    // Keep at least 128 bits, otherwise refuse rather than claim
+                    // that a small repeated buffer represents a large acquisition.
+                    const int maxDemoSamples = 4194304;
+                    double samplesPerBit = fs / bitRate;
+                    if (double.IsInfinity(samplesPerBit) || samplesPerBit > maxDemoSamples / 128.0)
                     {
-                        // keep small preview for UI but mark as 8G
-                        _samples = JitterDemo.Generate(fs, bitRate, 20000, 77, jitterPct / 100.0 / bitRate, slewPct / 100.0);
-                        // create an 8G virtual source by repeating the 20k pattern 400k times via LongLength trick
-                        // we keep _samples as the pattern and lie about total via BuildEye8GStreaming will repeat
-                        HintText.Text = "Demo 8G ready — " + estSamples.ToString("N0") + " samples virtual (streaming, no alloc) @ " + FormatHz(fs);
-                        _fs = fs; _sourceLabel = "demo PRBS 8G (jitter " + JitterBox.Text + "%UI, slew " + SlewBox.Text + "%UI) [virtual 8G]"; 
-                        // expand _samples to 8G virtual by keeping pattern; BuildEye8GStreaming will circularly repeat
-                        return true;
+                        failReason = "Demo needs too many samples per bit for the 4 Mi-sample limit. Increase bit rate.";
+                        return false;
                     }
-                    _samples = JitterDemo.Generate(fs, bitRate, 20000, 77,
+                    int demoBits = Math.Min(20000, (int)Math.Floor(maxDemoSamples / samplesPerBit));
+                    _samples = JitterDemo.Generate(fs, bitRate, demoBits, 77,
                         jitterPct / 100.0 / bitRate, slewPct / 100.0);
                     _fs = fs;
-                    _sourceLabel = "demo PRBS (jitter " + JitterBox.Text + "%UI, slew " + SlewBox.Text + "%UI)";
+                    _sourceLabel = "demo PRBS " + demoBits.ToString("N0", CultureInfo.InvariantCulture)
+                        + " bits / " + _samples.Length.ToString("N0", CultureInfo.InvariantCulture)
+                        + " samples (jitter " + JitterBox.Text + "%UI, slew " + SlewBox.Text + "%UI)";
                     return true;
                 }
                 catch (Exception ex)
