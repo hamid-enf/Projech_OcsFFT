@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 893,
       "text_files": 883,
-      "lines": 484186,
+      "lines": 484198,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -2002,7 +2002,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 611,
-        "cs_lines": 272446,
+        "cs_lines": 272458,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -4104,7 +4104,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Rf/RfAnalogEquivalentsEngine.cs",
-            "lines": 425,
+            "lines": 430,
             "namespace": "Enf.OcsFFT.Core.Rf",
             "public_types": [
               "EndToEndRfChainResult",
@@ -4895,7 +4895,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/DspLabTests.cs",
-            "lines": 2100,
+            "lines": 2107,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "DspLabTests"
@@ -12012,7 +12012,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 611,
-        "cs_lines": 272446,
+        "cs_lines": 272458,
         "lang_version": [
           "latest"
         ],
@@ -12216,7 +12216,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Rf",
         "files": 26,
-        "lines": 13222,
+        "lines": 13227,
         "public_types": 161
       },
       {
@@ -12232,7 +12232,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 102,
-        "lines": 74111,
+        "lines": 74118,
         "public_types": 276
       },
       {
@@ -13340,5 +13340,5 @@
     "nodes": 143,
     "edges": 156
   },
-  "content_hash": "b7a461f1f8a93f388cb46586bc798e65e2dfe2857cc135a3271a2a2def24ea4b"
+  "content_hash": "ac4cea71fd8aec96e40473cf010c2605e43ea5339352a6360b5f491abcfd6460"
 }

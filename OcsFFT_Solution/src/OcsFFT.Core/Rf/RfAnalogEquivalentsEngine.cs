@@ -122,7 +122,10 @@ namespace Enf.OcsFFT.Core.Rf
             var pout = new double[n];
             var ampm = new double[n];
             var pae = new double[n];
-            double p1db = pSatDbm - 2.0;
+            // For this soft-saturation model, compression is 10*log10(1+x²).
+            // Compute the output at exactly 1 dB, independently of sweep spacing.
+            double x2At1Db = Math.Pow(10.0, 0.1) - 1.0;
+            double p1db = pSatDbm + 10.0 * Math.Log10(x2At1Db / (1.0 + x2At1Db));
 
             double aSat = Math.Pow(10.0, (pSatDbm - 30.0) / 20.0);
             double gLin = Math.Pow(10.0, gainDb / 20.0);
@@ -132,7 +135,7 @@ namespace Enf.OcsFFT.Core.Rf
                 double pInDbm = -10.0 + 32.0 * i / (n - 1);
                 pin[i] = pInDbm;
                 double vIn = Math.Pow(10.0, (pInDbm - 30.0) / 20.0);
-                // Saleh AM-AM: A(r) = alpha_a * r / (1 + beta_a * r^2)
+                // Soft AM-AM saturation: A(r) = aSat*x / sqrt(1+x²).
                 double x = (gLin * vIn) / aSat;
                 double vOut = aSat * x / Math.Sqrt(1.0 + x * x);
                 double pOutDbm = 30.0 + 20.0 * Math.Log10(Math.Max(1e-6, vOut));
@@ -142,7 +145,6 @@ namespace Enf.OcsFFT.Core.Rf
                 ampm[i] = 28.0 * (x * x) / (1.0 + 0.85 * x * x);
                 double driveRatio = Math.Min(1.0, vOut / aSat);
                 pae[i] = maxEff * driveRatio * driveRatio * (1.0 - 1.0 / (gLin * gLin));
-                if (Math.Abs((pInDbm + gainDb - pOutDbm) - 1.0) < 0.35) p1db = pOutDbm;
             }
 
             return new RfPaClassResult
@@ -155,7 +157,7 @@ namespace Enf.OcsFFT.Core.Rf
                 P1dBDbm = p1db,
                 MaxDrainEffPct = maxEff,
                 Summary = string.Format(CultureInfo.InvariantCulture,
-                    "RF PA [{0}] Saleh AM-AM/AM-PM: Max Eff={1:F1}%, P1dB={2:F1} dBm, Peak AM-PM={3:F1}°",
+                    "RF PA [{0}] modeled AM-AM/AM-PM: Max Eff={1:F1}%, P1dB={2:F1} dBm, Peak AM-PM={3:F1}°",
                     paClass, maxEff, p1db, ampm[n - 1])
             };
         }
@@ -346,7 +348,10 @@ namespace Enf.OcsFFT.Core.Rf
                 double pDbm = -35.0 + 45.0 * i / (nPin - 1);
                 pinArr[i] = pDbm;
                 double vPk = Math.Sqrt(2.0 * 50.0 * Math.Pow(10.0, (pDbm - 30.0) / 10.0));
-                detMv[i] = 1000.0 * (vPk < 0.25 ? (1.8 * vPk * vPk) : Math.Max(0.0, vPk - 0.20));
+                // Smoothly join square-law and linear regions at matching slope.
+                const double coefficient = 1.8;
+                double knee = 1.0 / (2.0 * coefficient);
+                detMv[i] = 1000.0 * (vPk < knee ? coefficient * vPk * vPk : vPk - 1.0 / (4.0 * coefficient));
             }
 
             return new PatchYagiSwrResult

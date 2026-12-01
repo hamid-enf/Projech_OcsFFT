@@ -1085,6 +1085,13 @@ namespace Enf.OcsFFT.Core
             RfPassiveNetworkResult net = RfAnalogEquivalentsEngine.AnalyzePassiveRfNetworks(RfPassiveNetworkKind.WilkinsonDivider, 2.45);
             FractionalNPllResult fpll = RfAnalogEquivalentsEngine.SimulateFractionalNPll(2.45, 120.0);
             PatchYagiSwrResult ant = RfAnalogEquivalentsEngine.AnalyzePatchYagiAndSwrDetector(2.45, 4.4, 1.6);
+            double x2P1 = Math.Pow(10.0, 0.1) - 1.0;
+            double expectedP1 = 30.0 + 10.0 * Math.Log10(x2P1 / (1.0 + x2P1));
+            bool detectorMonotonic = true;
+            for (int i = 1; i < ant.DetectorOutMv.Length; i++)
+                if (ant.DetectorOutMv[i] < ant.DetectorOutMv[i - 1]) detectorMonotonic = false;
+            SelfTestHost.Check(Math.Abs(pa.P1dBDbm - expectedP1) < 1e-9 && detectorMonotonic,
+                "RF-63/79: modeled P1dB is exact and detector transfer is monotonic");
             EndToEndRfChainResult rfChain = RfAnalogEquivalentsEngine.RunEndToEndRfChain(6.0, 2.5, 1.8);
             SelfTestHost.Check(pa.P1dBDbm > 0.0 && mix.ImageRejectionDb > 20.0 && net.ThroughS21Db.Length > 10
                 && fpll.RmsJitterPs > 0.0 && ant.PatchWidthMm > 20.0 && rfChain.CascadeNfDb > 0.0 && rfChain.EndToEndEvmPct > 0.0,

@@ -15,7 +15,7 @@ Every assembly, what it targets, what it depends on, and what is inside it.
 | OcsFFT.App | WinExe | net10.0-windows | latest | 122 | 150,273 | 53 | 140 |
 | OcsFFT.Charting | Library | net10.0-windows | latest | 18 | 6,316 | 2 | 22 |
 | OcsFFT.Charting.Native | Library | net10.0-windows | latest | 43 | 12,095 | 0 | 106 |
-| OcsFFT.Core | Library | net10.0 | latest | 611 | 272,446 | 0 | 1980 |
+| OcsFFT.Core | Library | net10.0 | latest | 611 | 272,458 | 0 | 1980 |
 | OcsFFT.Core.Tests | Exe | net10.0 | latest | 1 | 267 | 0 | 3 |
 | OcsFFT.Licensing | Library | net10.0 | latest | 4 | 825 | 0 | 12 |
 | OcsFFT.Transport | Library | net10.0 | latest | 18 | 20,016 | 0 | 52 |
@@ -125,9 +125,9 @@ One row per source folder, so a change can be located before it is made.
 | Motor | 2 | 447 | 7 |
 | Pipeline | 2 | 607 | 13 |
 | Power | 11 | 2,812 | 36 |
-| Rf | 26 | 13,222 | 161 |
+| Rf | 26 | 13,227 | 161 |
 | Robotics | 22 | 9,550 | 136 |
-| SelfTest | 102 | 74,111 | 276 |
+| SelfTest | 102 | 74,118 | 276 |
 | Signals | 227 | 98,274 | 756 |
 | Storage | 3 | 1,456 | 6 |
 | Streams | 6 | 1,819 | 15 |
