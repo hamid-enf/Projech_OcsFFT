@@ -1614,7 +1614,9 @@ namespace Enf.OcsFFT.Core
                     device.Emit(frame);
                     bool ok = scan.Step() == PlanarAdvancedTriggerStep.WaitingForPost && scan.Capture == null;
                     frame.FirstSampleIndex = evict ? 5 : 8;
-                    frame.SampleCount = evict ? 65536 : 4;
+                    // The store rounds to at least two pages; fill its actual
+                    // capacity so the pending pre-window really is evicted.
+                    frame.SampleCount = evict ? checked((int)session.Store.RetentionCapacitySamples) : 4;
                     frame.Int16Planes = new[] { new short[frame.SampleCount] };
                     device.Emit(frame);
                     bool refused = false, retired = false;
