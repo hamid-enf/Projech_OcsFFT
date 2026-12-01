@@ -6271,12 +6271,17 @@ def check_r282at_b53_finite_law():
     else:
         legacy = overloads[1].split("\n        public ")[0]
         sc = overloads[2].split("\n        public ")[0]
-        # File Math can explicitly reject bad arithmetic. Every legacy/live
-        # caller must still use hold-last; check both the delegation and the
-        # actual finite fallback rather than mistaking the overload for a loss.
-        if "sampleRateHz, count, false)" not in legacy or not all(tok in sc for tok in
-            ("bool rejectNonFinite", "double.IsNaN(v)", "double.IsInfinity(v)",
-             "if (rejectNonFinite)", "v = lastGood;", "lastGood = v;")):
+        # The strict overload now delegates to the origin-aware implementation;
+        # check the delegation AND that implementation's actual finite law.
+        # Static checks alone do not prove arithmetic behavior.
+        implementation = ev.split("public static double[] SampleChannelsAt", 1)
+        impl = implementation[1].split("\n        public ", 1)[0] if len(implementation) == 2 else ""
+        if ("sampleRateHz, count, false)" not in legacy
+            or "bool rejectNonFinite" not in sc or "return SampleChannelsAt(" not in sc
+            or "count, rejectNonFinite, 0, 0.0)" not in sc
+            or not all(tok in impl for tok in
+                ("bool rejectNonFinite", "double.IsNaN(v)", "double.IsInfinity(v)",
+                 "if (rejectNonFinite)", "v = lastGood;", "lastGood = v;"))):
             problems.append("the evaluator must hold live non-finite samples to the last good value; strict callers may refuse")
     sw = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig")
     td = sw.split("private double[] TransformDrain(int ch, double[] raw)")[1].split("\n        private ")[0]

@@ -13815,6 +13815,7 @@ namespace Enf.OcsFFT.App.Views
         // positions. The first slice is serviced even if the time box has
         // expired, like the legacy fair pass; later slices honor the budget.
         // A cancellation after Read may leave a block consumed but not fed.
+        // The callback must copy any data it retains beyond its return.
         internal static int PumpPlanarRollingBlocks(
             Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedReader reader,
             Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource[] planes,
@@ -13836,12 +13837,15 @@ namespace Enf.OcsFFT.App.Views
                 int available = planes[0].BufferedCount;
                 if (available <= 0) break;
                 int request = Math.Min(slice, Math.Min(budget - consumed, available));
-                var block = reader.Read(request);
-                if (cancelled != null && cancelled()) break;
-                if (block.Count == 0) break;
-                consume(block);
-                consumed += block.Count;
-                delivered++;
+                bool stop = false;
+                reader.ConsumeNext(request, delegate(Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedBlock block)
+                {
+                    if ((cancelled != null && cancelled()) || block.Count == 0) { stop = true; return; }
+                    consume(block);
+                    consumed += block.Count;
+                    delivered++;
+                });
+                if (stop) break;
                 // A short request is the observed tail or remaining budget.
                 // Do not chase concurrent tiny arrivals in this tick.
                 if (request < slice) break;
@@ -16603,7 +16607,7 @@ namespace Enf.OcsFFT.App.Views
                 // A mode can emit nothing at a real wire hole. Preserve the gap
                 // even though this slice has no waveform payload to enqueue.
                 var emptyLog = _scopeLog;
-                if (recGap > 0 && emptyLog != null && _logWave[ch])
+                if (recGap > 0 && emptyLog != null && ch >= 0 && ch < _logWave.Length && _logWave[ch])
                     emptyLog.NoteGap(ch, recGap, haveWireStart ? wireStart : -1,
                         rate, ChannelUnit(ch), DateTime.UtcNow.Ticks);
                 return chunk;
@@ -16617,7 +16621,7 @@ namespace Enf.OcsFFT.App.Views
 
             // The same full-precision acquired values used by measurements and FFT,
             // before display-only Transform() / renderer density reduction.
-            if (_scopeLog != null && _logWave[ch])
+            if (_scopeLog != null && ch >= 0 && ch < _logWave.Length && _logWave[ch])
                 LogAcquiredStream(ch, chunk, haveWireStart ? wireStart : -1, rate, recGap,
                     "acquired_" + geo.AcquireMode + "_D" + geo.DecimFactor + "_N" + geo.AvgCount);
 

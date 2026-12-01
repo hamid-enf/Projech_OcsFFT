@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Globalization;
 using System.IO;
 using System.Threading;
@@ -436,7 +436,7 @@ namespace Enf.OcsFFT.App.Views
         private void LogAcquiredStream(int ch, double[] values, long index, double rate, long gap, string provenance)
         {
             var log = _scopeLog;
-            if (log == null || !_logWave[ch] || values.Length == 0) return;
+            if (log == null || ch < 0 || ch >= _logWave.Length || !_logWave[ch] || values.Length == 0) return;
             long ticks = DateTime.UtcNow.Ticks;
             string unit = ChannelUnit(ch);
             if (gap > 0) log.NoteGap(ch, gap, index, rate, unit, ticks);
@@ -445,7 +445,7 @@ namespace Enf.OcsFFT.App.Views
         private void LogScopeInput(int ch, double[] values, double rate)
         {
             var log = _scopeLog;
-            if (log == null || !_logInput[ch] || values.Length == 0) return;
+            if (log == null || ch < 0 || ch >= _logInput.Length || !_logInput[ch] || values.Length == 0) return;
             LogBlocks(log, ScopeLogKind.ScopeInput, ch, values, -1, rate, ChannelUnit(ch),
                 "post_decimation_front_end_pre_acquire_mode", DateTime.UtcNow.Ticks);
         }

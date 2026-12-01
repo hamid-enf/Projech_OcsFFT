@@ -139,7 +139,11 @@ assert 'StreamDrain.DebtPointsPerTick(inputRate, elapsedMs)' in rolling_geometry
 assert 'PlanPlanarRollingDrain(tickRate, Math.Max(1, decimation), TickIntervalMs,' in scope
 pump = scope.split('internal static int PumpPlanarRollingBlocks(', 1)[1].split('private void StopPlanarRollingBlockFailure(', 1)[0]
 assert 'int request = Math.Min(slice, Math.Min(budget - consumed, available));' in pump
-assert 'reader.Read(request)' in pump and 'if (request < slice) break;' in pump
+assert 'reader.ConsumeNext(request,' in pump and 'if (request < slice) break;' in pump
+reader = Path('OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarSynchronizedReader.cs').read_text(encoding='utf-8-sig')
+assert 'public PlanarSynchronizedBlock Read(int maxCount)' in reader and 'return ReadCore(maxCount, false);' in reader
+assert 'public void ConsumeNext(int maxCount' in reader and 'if (_inBorrowedCallback)' in reader
+assert 'if (count != planes[p].Length) Array.Resize(ref planes[p], count);' in reader
 assert 'planes[0].BufferedCount >= slice' not in pump
 focused_runner = Path('OcsFFT_Solution/tests/OcsFFT.App.Planar.Tests/Program.cs').read_text(encoding='utf-8-sig')
 assert '"PlanarRollingShortTail"' in focused_runner

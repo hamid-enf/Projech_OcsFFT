@@ -55,6 +55,7 @@ namespace Enf.OcsFFT.Core
             CheckDirectPlanarEdgeHighIndex();
             CheckSynchronizedTriggerReadEpochs();
             CheckPlanarSynchronizedReader();
+            CheckPlanarBorrowedReader();
             CheckPlanarRollingProcessor();
             CheckPlanarRollingReadParity();
             CheckLargeSynchronizedRead();
@@ -2296,6 +2297,85 @@ namespace Enf.OcsFFT.Core
                 SelfTestHost.Check(ok, "synchronized planar reader reports and accounts for pre-read retention overrun");
             }
             finally { overrunSession.Dispose(); overrunDevice.Dispose(); }
+        }
+
+        private static void CheckPlanarBorrowedReader()
+        {
+            var device = new FrameTestDevice();
+            var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0, 1 }, 65536, null,
+                new[] { "CH1", "CH2" });
+            try
+            {
+                var a = new PlanarChannelStreamSource(session, device, 0, "CH1", 1000);
+                var b = new PlanarChannelStreamSource(session, device, 1, "CH2", 1000);
+                var reader = new PlanarSynchronizedReader(session, new[] { a, b }, 1000);
+                Action<int, int> emit = delegate(int start, int count)
+                {
+                    var x = new short[count]; var y = new short[count];
+                    for (int i = 0; i < count; i++) { x[i] = (short)(start + i); y[i] = (short)(100 + start + i); }
+                    device.Emit(new PlanarFrameGroup { FirstSampleIndex = start, SampleCount = count, SampleRateHz = 1000,
+                        Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2" },
+                        LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                        Int16Planes = new[] { x, y } });
+                };
+                emit(0, 10); emit(12, 8);
+                double[] scratch0 = null, scratch1 = null; PlanarSynchronizedBlock snapshot = null;
+                bool first = false, reuse = false, shortGap = false, afterGap = false, reentrant = false;
+                reader.ConsumeNext(4, delegate(PlanarSynchronizedBlock block)
+                {
+                    scratch0 = block.Planes[0]; scratch1 = block.Planes[1];
+                    snapshot = block.CopyOwned();
+                    first = block.StartG == 0 && block.Count == 4 && block.Planes[1][3] == 103;
+                    bool readRejected = false, aggregateRejected = false, consumeRejected = false;
+                    try { reader.Read(1); } catch (InvalidOperationException) { readRejected = true; }
+                    try { reader.ReadContiguous(1); } catch (InvalidOperationException) { aggregateRejected = true; }
+                    try { reader.ConsumeNext(1, delegate(PlanarSynchronizedBlock ignored) { }); }
+                    catch (InvalidOperationException) { consumeRejected = true; }
+                    reentrant = readRejected && aggregateRejected && consumeRejected;
+                    block.Planes[0][0] = -999; // Writable, never modifies the store.
+                });
+                reader.ConsumeNext(4, delegate(PlanarSynchronizedBlock block)
+                {
+                    reuse = object.ReferenceEquals(scratch0, block.Planes[0])
+                        && object.ReferenceEquals(scratch1, block.Planes[1])
+                        && block.StartG == 4 && block.Planes[0][0] == 4 && block.Planes[1][3] == 107;
+                });
+                reader.ConsumeNext(4, delegate(PlanarSynchronizedBlock block)
+                {
+                    shortGap = block.Count == 2 && block.Planes[1].Length == 2 && block.GapAfter
+                        && block.StartG == 8 && block.Planes[0][1] == 9;
+                });
+                reader.ConsumeNext(4, delegate(PlanarSynchronizedBlock block)
+                {
+                    afterGap = object.ReferenceEquals(scratch0, block.Planes[0])
+                        && object.ReferenceEquals(scratch1, block.Planes[1]) && block.StartG == 12
+                        && block.SkippedSamples == 2 && block.SkippedGapEvents == 1
+                        && block.Planes[0][0] == 12 && block.Planes[1][3] == 115;
+                });
+                PlanarSynchronizedBlock owned = reader.Read(4);
+                emit(20, 4);
+                reader.ConsumeNext(4, delegate(PlanarSynchronizedBlock block)
+                {
+                    block.Planes[0][0] = -111;
+                });
+                bool retained = snapshot != null && snapshot.Planes[0][0] == 0 && snapshot.Planes[1][3] == 103
+                    && owned.StartG == 16 && owned.Planes[0][0] == 16 && owned.Planes[1][3] == 119;
+                SelfTestHost.Check(first && reuse && shortGap && afterGap && reentrant && retained
+                    && a.EmitWireIndex == 24 && b.EmitWireIndex == 24,
+                    "borrowed planar blocks reuse full buffers, preserve gap and owned copies, reject reentry");
+                emit(24, 4);
+                bool callbackFault = false, retired = false, aggregateRetired = false, callbackRetired = false;
+                try { reader.ConsumeNext(4, delegate(PlanarSynchronizedBlock block) { throw new ArgumentException("consumer failed"); }); }
+                catch (ArgumentException) { callbackFault = true; }
+                try { reader.Read(1); } catch (InvalidOperationException ex) { retired = ex.Message.Contains("retired"); }
+                try { reader.ReadContiguous(1); } catch (InvalidOperationException ex) { aggregateRetired = ex.Message.Contains("retired"); }
+                try { reader.ConsumeNext(1, delegate(PlanarSynchronizedBlock block) { }); }
+                catch (InvalidOperationException ex) { callbackRetired = ex.Message.Contains("retired"); }
+                SelfTestHost.Check(callbackFault && retired && aggregateRetired && callbackRetired
+                    && a.EmitWireIndex == 28 && b.EmitWireIndex == 28,
+                    "borrowed planar consumer failure retires reader after cursor advance");
+            }
+            finally { session.Dispose(); device.Dispose(); }
         }
 
         private static void CheckPlanarRollingReadParity()

@@ -488,7 +488,7 @@ namespace Enf.OcsFFT.App
                 device.Emit(frame); frame.FirstSampleIndex = 6; device.Emit(frame);
                 var blocks = new System.Collections.Generic.List<Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedBlock>();
                 int delivered = Enf.OcsFFT.App.Views.OscilloscopeWindow.PumpPlanarRollingBlocks(reader, planes, 4, 8,
-                    delegate { return false; }, delegate { return false; }, delegate(Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedBlock block) { blocks.Add(block); });
+                    delegate { return false; }, delegate { return false; }, delegate(Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedBlock block) { blocks.Add(block.CopyOwned()); });
                 bool ok = delivered == 2 && blocks.Count == 2 && blocks[0].Count == 4 && blocks[0].GapAfter
                     && blocks[0].StartG == 0 && blocks[0].Planes[1][3] == 14
                     && blocks[1].StartG == 6 && blocks[1].SkippedSamples == 2 && blocks[1].SkippedGapEvents == 1
@@ -581,7 +581,7 @@ namespace Enf.OcsFFT.App
                     });
                 };
                 var blocks = new System.Collections.Generic.List<Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedBlock>();
-                Action<Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedBlock> add = delegate(Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedBlock block) { blocks.Add(block); };
+                Action<Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedBlock> add = delegate(Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedBlock block) { blocks.Add(block.CopyOwned()); };
                 emit(0, 3);
                 int n = Enf.OcsFFT.App.Views.OscilloscopeWindow.PumpPlanarRollingBlocks(reader, planes, 8, 16,
                     delegate { return false; }, delegate { return false; }, add);

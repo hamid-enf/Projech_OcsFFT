@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Reflection;
+using Enf.OcsFFT.Core.Capture;
 using Enf.OcsFFT.App.Services;
 using Enf.OcsFFT.App.Views;
 using Enf.OcsFFT.Core;
@@ -101,6 +103,7 @@ internal static class ScopeRollingWindowIntegration
             RunTickShortTail(mode, false);
             RunTickShortTail(mode, true);
         }
+        RunBorrowedRollingLog();
         RunRollingFaultRetirement();
         RunRollingTickMappingPolicy();
     }
@@ -1129,6 +1132,8 @@ internal static class ScopeRollingWindowIntegration
     {
         OscilloscopeWindow window = null; PlanarLiveSession session = null;
         ScopeTapProducer producer = null; ScopeTapHub.Tap subscriber = null;
+        ScopeSessionWriter logger = null;
+        string logPath = Path.Combine(Path.GetTempPath(), "enf-planar-short-" + Guid.NewGuid().ToString("N") + ".enflog");
         var device = new Device(); bool ok = false; string detail = "";
         try
         {
@@ -1153,6 +1158,11 @@ internal static class ScopeRollingWindowIntegration
             Set(window, "_runDevice", device); Set(window, "_runPlanarShadow", session);
             Set(window, "_runPlanarLive", true); Set(window, "_runXferFamily", WireFamily.Average);
             Set(window, "_runPlanarSourcesFrozen", new[] { a, b });
+            if (gap && mode == AcquireMode.Sample)
+            {
+                logger = new ScopeSessionWriter(logPath); Set(window, "_scopeLog", logger);
+                Get<bool[]>(window, "_logWave")[0] = true; Get<bool[]>(window, "_logInput")[0] = true;
+            }
             typeof(OscilloscopeWindow).GetMethod("ConfigureRollingClockDomains", PrivateInstance).Invoke(window, null);
             Set(window, "_mathFormula", "CH1 + CH3");
             typeof(OscilloscopeWindow).GetMethod("MathTickEnsure", PrivateInstance).Invoke(window, null);
@@ -1212,10 +1222,28 @@ internal static class ScopeRollingWindowIntegration
             bool math = end > 0 && chart.TryGetStreamSampleTimeSeconds(5, end - 1, out seconds)
                 && chart.TryGetDrawnValueAt(5, seconds, out value)
                 && Math.Abs(value - (100 + 2 * expected[expected.Length - 1])) < 1e-9;
-            ok = eachTick && samples && seam && math && Get<long>(window, "_pathRollingPlanarBlocks") == 4
+            bool logOk = true;
+            if (logger != null)
+            {
+                Set(window, "_scopeLog", null); logger.Complete();
+                int wave = 0, gaps = 0;
+                foreach (ScopeLogRecord record in ScopeSessionFormat.Read(logPath))
+                {
+                    if (record.Kind == ScopeLogKind.Gap) { gaps++; logOk &= record.Channel == 0 && record.Missing == 1; }
+                    if (record.Kind == ScopeLogKind.Waveform)
+                    {
+                        int k = wave++;
+                        logOk &= k < 2 && record.Values.Length == 2 && record.FirstIndex == (k == 0 ? 0 : 3);
+                        if (k < 2 && record.Values.Length == 2)
+                            logOk &= record.Values[0] == (k == 0 ? 1 : 10) && record.Values[1] == (k == 0 ? 4 : 13);
+                    }
+                }
+                logOk &= wave == 2 && gaps == 1 && logger.Error == null;
+            }
+            ok = eachTick && samples && seam && math && logOk && Get<long>(window, "_pathRollingPlanarBlocks") == 4
                 && Get<long>(window, "_pathLegacyChunkCalls") == 0 && chart.StreamBackwardChunkDrops() == 0;
             detail = "ticks=" + eachTick + " samples=" + samples + " seam=" + seam + " math=" + math
-                + " value=" + value + " end=" + end + " blocks=" + Get<long>(window, "_pathRollingPlanarBlocks");
+                + " log=" + logOk + " value=" + value + " end=" + end + " blocks=" + Get<long>(window, "_pathRollingPlanarBlocks");
         }
         catch (Exception ex) { detail = ex.ToString(); }
         finally
@@ -1224,17 +1252,108 @@ internal static class ScopeRollingWindowIntegration
             if (subscriber != null) subscriber.Dispose();
             if (window != null)
             {
-                Set(window, "_running", false); Set(window, "_runPlanarLive", false);
+                Set(window, "_scopeLog", null); Set(window, "_running", false); Set(window, "_runPlanarLive", false);
                 Set(window, "_runDevice", null); Set(window, "_runPlanarShadow", null);
                 Set(window, "_runPlanarSourcesFrozen", null);
                 var attached = Get<ISampleSource[]>(window, "_sources"); Array.Clear(attached, 0, attached.Length);
                 window.Close();
             }
+            if (logger != null) logger.Dispose();
             if (session != null) session.Dispose();
             device.Dispose();
+            try { if (File.Exists(logPath)) File.Delete(logPath); } catch (IOException) { }
         }
         SelfTestHost.Check(ok, "short rolling tick " + mode + (gap ? " with gap" : " continuous")
             + " reaches deep, tap and math without legacy processing", detail);
+    }
+
+    // The scope logger owns only CH1/CH2 selections, while a synchronized
+    // session can include CH3. Check its bounds and verify the asynchronous
+    // writer really copied reusable D=1/Sample buffers before the next block.
+    private static void RunBorrowedRollingLog()
+    {
+        OscilloscopeWindow window = null; PlanarLiveSession session = null;
+        ScopeSessionWriter writer = null; ScopeTapProducer producer = null;
+        var device = new Device(); bool ok = false; string detail = "";
+        string path = Path.Combine(Path.GetTempPath(), "enf-planar-rolling-" + Guid.NewGuid().ToString("N") + ".enflog");
+        try
+        {
+            window = new OscilloscopeWindow(null); PrepareParityWindow(window, AcquireMode.Sample);
+            var configs = Get<ScopeChannel[]>(window, "_chanCfg");
+            foreach (int ch in new[] { 0, 2 }) configs[ch].Configure(1, ChannelCoupling.DC, false, false, 1, 0);
+            Set(window, "_activeSampleRate", 1000.0); Set(window, "_decimFactor", 1);
+            object inputs = Get<object>(window, "_drainIn"); Type inputType = inputs.GetType();
+            inputType.GetField("ActiveSampleRate").SetValue(inputs, 1000.0);
+            inputType.GetField("DecimFactor").SetValue(inputs, 1);
+            session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0, 2 }, 65536, null,
+                new[] { "CH1", "CH3" });
+            var a = new PlanarChannelStreamSource(session, device, 0, "CH1", 1000);
+            var b = new PlanarChannelStreamSource(session, device, 1, "CH3", 1000);
+            var sources = Get<ISampleSource[]>(window, "_sources"); sources[0] = a; sources[2] = b;
+            Set(window, "_runDevice", device); Set(window, "_runPlanarShadow", session);
+            Set(window, "_runPlanarLive", true); Set(window, "_runXferFamily", WireFamily.Average);
+            Set(window, "_runPlanarSourcesFrozen", new[] { a, b });
+            writer = new ScopeSessionWriter(path); Set(window, "_scopeLog", writer);
+            Get<bool[]>(window, "_logWave")[0] = true; Get<bool[]>(window, "_logInput")[0] = true;
+            ScopeTapHub.RunStarted(sources.Length, 1000, "rolling", 16, AcquisitionProvenance.Default, out producer);
+            Type contextType = typeof(OscilloscopeWindow).GetNestedType("DrainTapContext", BindingFlags.NonPublic);
+            object context = Activator.CreateInstance(contextType, new object[] { producer });
+            MethodInfo drain = typeof(OscilloscopeWindow).GetMethod("DrainPlanarRollingBlocks", PrivateInstance);
+            int[] starts = { 0, 64, 131 }; bool drained = true;
+            foreach (int start in starts)
+            {
+                var x = new short[64]; var y = new short[64];
+                for (int i = 0; i < 64; i++) { x[i] = (short)(start + i); y[i] = (short)(1000 + start + i); }
+                device.Emit(new PlanarFrameGroup { FirstSampleIndex = start, SampleCount = 64, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH3" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { x, y } });
+                drained &= (bool)drain.Invoke(window, new object[] { 1, context, session, 1000.0, 1,
+                    System.Diagnostics.Stopwatch.GetTimestamp(), 16.0, 64L });
+            }
+            Set(window, "_scopeLog", null); writer.Complete();
+            int inputRecords = 0, waveRecords = 0, gapRecords = 0; bool records = writer.Error == null && writer.RefusedValues == 0;
+            foreach (ScopeLogRecord record in ScopeSessionFormat.Read(path))
+            {
+                if (record.Kind == ScopeLogKind.Gap) { gapRecords++; records &= record.Channel == 0 && record.Missing == 3; continue; }
+                int k = record.Kind == ScopeLogKind.ScopeInput ? inputRecords++ : record.Kind == ScopeLogKind.Waveform ? waveRecords++ : -1;
+                records &= k >= 0 && k < starts.Length && record.Channel == 0 && record.Values.Length == 64;
+                if (k >= 0 && k < starts.Length && record.Values.Length == 64)
+                {
+                    if (record.Kind == ScopeLogKind.Waveform) records &= record.FirstIndex == starts[k];
+                    for (int i = 0; i < 64; i++) records &= record.Values[i] == starts[k] + i;
+                }
+            }
+            var deep = Get<ScopeAcquisition.DeepRing[]>(window, "_deepBuffer");
+            var d0 = deep[0].ToArray(); var d2 = deep[2].ToArray();
+            bool copied = d0.Length == 192 && d2.Length == 192;
+            for (int k = 0; copied && k < starts.Length; k++)
+                for (int i = 0; i < 64; i++)
+                    copied &= d0[k * 64 + i] == starts[k] + i && d2[k * 64 + i] == 1000 + starts[k] + i;
+            ok = drained && records && copied && inputRecords == 3 && waveRecords == 3 && gapRecords == 1
+                && a.EmitWireIndex == 195 && b.EmitWireIndex == 195
+                && Get<long>(window, "_pathRollingPlanarBlocks") == 3 && Get<long>(window, "_pathLegacyChunkCalls") == 0;
+            detail = "drained=" + drained + " records=" + records + " copied=" + copied
+                + " input/wave/gap=" + inputRecords + "/" + waveRecords + "/" + gapRecords;
+        }
+        catch (Exception ex) { detail = ex.ToString(); }
+        finally
+        {
+            if (producer != null) ScopeTapHub.TryRunStopped(producer);
+            if (window != null)
+            {
+                Set(window, "_scopeLog", null); Set(window, "_running", false); Set(window, "_runPlanarLive", false);
+                Set(window, "_runDevice", null); Set(window, "_runPlanarShadow", null);
+                Set(window, "_runPlanarSourcesFrozen", null);
+                var attached = Get<ISampleSource[]>(window, "_sources"); Array.Clear(attached, 0, attached.Length);
+                window.Close();
+            }
+            if (writer != null) writer.Dispose();
+            if (session != null) session.Dispose();
+            device.Dispose();
+            try { if (File.Exists(path)) File.Delete(path); } catch (IOException) { }
+        }
+        SelfTestHost.Check(ok, "rolling logger copies borrowed planes and ignores CH3 outside its selection range", detail);
     }
 
     private static void RunRollingFaultRetirement()

@@ -20,6 +20,16 @@ namespace Enf.OcsFFT.Core.Acquisition
             Overflowed = overflowed; GapAfter = gapAfter; Estimated = estimated; SampleRateHz = rate;
         }
         public int Count { get { return Planes[0].Length; } }
+
+        /// <summary>Create an independent block when samples must outlive a
+        /// borrowed callback. Metadata and exact plane lengths are preserved.</summary>
+        public PlanarSynchronizedBlock CopyOwned()
+        {
+            var copy = new double[Planes.Length][];
+            for (int p = 0; p < copy.Length; p++) copy[p] = (double[])Planes[p].Clone();
+            return new PlanarSynchronizedBlock(copy, StartG, SkippedSamples, SkippedGapEvents,
+                Overflowed, GapAfter, Estimated, SampleRateHz);
+        }
     }
 
     /// <summary>
@@ -38,7 +48,10 @@ namespace Enf.OcsFFT.Core.Acquisition
         private readonly object _clock;
         private readonly double _expectedRate;
         private long _cursor;
-        private bool _failed;
+        private bool _failed, _inBorrowedCallback;
+        // Single-owner scratch. Only the callback API exposes its contents,
+        // and only until that callback returns. Ordinary Read remains owned.
+        private double[][] _borrowedBuffers;
 
         public PlanarSynchronizedReader(PlanarLiveSession session, PlanarChannelStreamSource[] sourcesByPlane,
             double expectedRate)
@@ -98,6 +111,7 @@ namespace Enf.OcsFFT.Core.Acquisition
         // Internal seam for deterministic ingress interleaving tests.
         internal PlanarSynchronizedBlock ReadContiguous(int count, Action<int> afterCopy)
         {
+            if (_inBorrowedCallback) throw new InvalidOperationException("Reentrant synchronized reads are not allowed.");
             const long aggregatePayloadLimit = 64L * 1024 * 1024;
             if (count < 1 || (long)count * _sources.Length > aggregatePayloadLimit / sizeof(double))
                 throw new ArgumentOutOfRangeException("count", "Synchronized aggregate exceeds the 64 MiB sample-payload limit.");
@@ -146,8 +160,33 @@ namespace Enf.OcsFFT.Core.Acquisition
             catch { _failed = true; throw; }
         }
 
+        /// <summary>Read a block owned by the caller; later reads do not
+        /// change its planes. This is the retention-safe default.</summary>
         public PlanarSynchronizedBlock Read(int maxCount)
         {
+            return ReadCore(maxCount, false);
+        }
+
+        /// <summary>Read and synchronously consume a block whose plane arrays
+        /// are borrowed and writable only until the callback returns. Copy
+        /// any samples that must be retained; neither the block nor its
+        /// planes may be used afterwards. A short block is exact-length, not
+        /// padded. A callback exception retires the reader because the cursor
+        /// was already advanced and consumption may have been partial.
+        /// Reentrant reads and concurrent ownership are not supported.</summary>
+        public void ConsumeNext(int maxCount, Action<PlanarSynchronizedBlock> consume)
+        {
+            if (consume == null) throw new ArgumentNullException("consume");
+            var block = ReadCore(maxCount, true);
+            _inBorrowedCallback = true;
+            try { consume(block); }
+            catch { _failed = true; throw; }
+            finally { _inBorrowedCallback = false; }
+        }
+
+        private PlanarSynchronizedBlock ReadCore(int maxCount, bool borrowed)
+        {
+            if (_inBorrowedCallback) throw new InvalidOperationException("Reentrant synchronized reads are not allowed.");
             if (_failed) throw new InvalidOperationException("The planar synchronized reader has been retired.");
             if (maxCount < 1 || maxCount > PlanarAcquisitionStore.MaxSynchronizedDisplayPoints)
                 throw new ArgumentOutOfRangeException("maxCount");
@@ -155,7 +194,19 @@ namespace Enf.OcsFFT.Core.Acquisition
             {
                 RequireHealthy();
                 var planes = new double[_sources.Length][];
-                for (int p = 0; p < planes.Length; p++) planes[p] = new double[maxCount];
+                if (borrowed)
+                {
+                    // Preserve the largest scratch across occasional short
+                    // tails; otherwise each short request would evict the
+                    // full-slice arrays and recreate them on the next tick.
+                    if (_borrowedBuffers == null || _borrowedBuffers[0].Length < maxCount)
+                    {
+                        _borrowedBuffers = new double[_sources.Length][];
+                        for (int p = 0; p < planes.Length; p++) _borrowedBuffers[p] = new double[maxCount];
+                    }
+                    for (int p = 0; p < planes.Length; p++) planes[p] = _borrowedBuffers[p];
+                }
+                else for (int p = 0; p < planes.Length; p++) planes[p] = new double[maxCount];
                 long next = _cursor, start, skipped, published;
                 int gaps; bool overflowed, gapAfter, estimated; double rate;
                 int count = _session.Store.TryCopySynchronizedContiguousSegment(ref next, planes, maxCount,
@@ -169,7 +220,10 @@ namespace Enf.OcsFFT.Core.Acquisition
                     for (int i = 0; i < count; i++)
                         if (double.IsNaN(planes[p][i]) || double.IsInfinity(planes[p][i]))
                             throw new InvalidOperationException("Planar synchronized block has invalid samples or calibration.");
-                    if (count != maxCount) Array.Resize(ref planes[p], count);
+                    // The block contract requires exact-length planes even
+                    // when the cached buffer is larger or a gap truncates a
+                    // copy. Resize only the local wrapper, never the cache.
+                    if (count != planes[p].Length) Array.Resize(ref planes[p], count);
                 }
                 if (next != _cursor)
                 {

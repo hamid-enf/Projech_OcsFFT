@@ -212,6 +212,10 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
+      - name: Check CI failure propagation
+        run: python tools/tests/check_ci_failure_propagation.py
+      - name: Check finite and checkout guard controls
+        run: python tools/tests/check_static_guard_regressions.py
       - name: Check shadow source wiring
         run: python tools/PlanarAcquisitionProbe/check_app_shadow.py
       - name: Test extracted STOP retirement stage
@@ -243,22 +247,34 @@ jobs:
       - name: Static checks battery
         id: static
         continue-on-error: true
-        run: python tools/static_checks.py 2>&1 | tee static-log.txt
+        shell: bash
+        run: |
+          set -o pipefail
+          python tools/static_checks.py 2>&1 | tee static-log.txt
 
       - name: Checkout verifier
         id: verify
         continue-on-error: true
-        run: python tools/verify_checkout.py 2>&1 | tee verify-log.txt
+        shell: bash
+        run: |
+          set -o pipefail
+          python tools/verify_checkout.py 2>&1 | tee verify-log.txt
 
       - name: Ledger consistency
         id: ledger
         continue-on-error: true
-        run: python tools/ledger_check.py 2>&1 | tee ledger-log.txt
+        shell: bash
+        run: |
+          set -o pipefail
+          python tools/ledger_check.py 2>&1 | tee ledger-log.txt
 
       - name: Firmware C tests (host + port stub)
         id: firmware
         continue-on-error: true
-        run: sh firmware/enf/tests/run.sh 2>&1 | tee firmware-log.txt
+        shell: bash
+        run: |
+          set -o pipefail
+          sh firmware/enf/tests/run.sh 2>&1 | tee firmware-log.txt
 
       - name: Publish the verdict to ci/static
         if: always()

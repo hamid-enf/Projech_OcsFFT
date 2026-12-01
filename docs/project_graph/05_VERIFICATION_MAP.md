@@ -67,7 +67,7 @@ individually, not by the battery.
 
 ## 6. Python tooling
 
-606 scripts outside `tools/mirrors/`:
+608 scripts outside `tools/mirrors/`:
 
 - `tools/bench_triage.py`
 - `tools/build_brand_assets.py`
