@@ -11450,10 +11450,23 @@ namespace Enf.OcsFFT.App.Views
                                     var planarFormat = board.TransferMode == Enf.OcsFFT.Transport.EnfProtocol.TmSum
                                         ? Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Float64
                                         : Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16;
-                                    long trigWindowNeed = forTriggered
-                                        ? Math.Max(262144L, (long)(_preSamples + _postSamples) * Math.Max(1, _decimFactor) * 4L)
+                                    long triggerSamples = forTriggered
+                                        ? checked(((long)_preSamples + _postSamples) * Math.Max(1, _decimFactor))
                                         : 0L;
-                                    long planarRetention = Math.Min(16777216L, Math.Max(1048576L, trigWindowNeed));
+                                    long trigWindowNeed = forTriggered
+                                        ? Math.Max(262144L, triggerSamples > 4194304L ? 16777216L : triggerSamples * 4L)
+                                        : 0L;
+                                    long requestedRetention = Math.Min(16777216L, Math.Max(1048576L, trigWindowNeed));
+                                    var retentionPlan = Enf.OcsFFT.Core.Acquisition.PlanarRetentionPlanner.Choose(
+                                        scopePlanes.Length, planarFormat, requestedRetention,
+                                        Enf.OcsFFT.Core.Acquisition.PlanarRetentionPlanner.DefaultPayloadBudgetBytes);
+                                    long planarRetention = retentionPlan.CapacitySamples;
+                                    if (triggerSamples > planarRetention)
+                                        throw new InvalidOperationException("Triggered window exceeds the planar retention budget; reduce depth, decimation or channel count.");
+                                    if (retentionPlan.LimitedByBudget)
+                                        ConfigHint.Text += " Planar retention limited to "
+                                            + planarRetention.ToString("N0", CultureInfo.InvariantCulture)
+                                            + " samples/channel by the ring-and-pyramid payload budget (other memory excluded).";
                                     startingPlanar = new Enf.OcsFFT.Core.Acquisition.PlanarLiveSession(
                                         board, planarFormat, scopePlanes, planarRetention, null, channelIds,
                                         planarFormat == Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16);
