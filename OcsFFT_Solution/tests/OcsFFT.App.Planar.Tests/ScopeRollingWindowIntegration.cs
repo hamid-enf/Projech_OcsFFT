@@ -52,6 +52,21 @@ internal static class ScopeRollingWindowIntegration
         }
     }
 
+    private sealed class PlainSource : ISampleSource
+    {
+        private long _emitted;
+        public double SampleRateHz { get { return 1000; } }
+        public long SamplesEmitted { get { return _emitted; } }
+        public double[] Generate(int count)
+        {
+            var values = new double[64];
+            for (int i = 0; i < values.Length; i++) values[i] = i;
+            _emitted += values.Length;
+            return values;
+        }
+        public void Reset() { _emitted = 0; }
+    }
+
     public static void Run()
     {
         foreach (AcquireMode mode in new[] { AcquireMode.Sample, AcquireMode.PeakDetect,
@@ -66,6 +81,7 @@ internal static class ScopeRollingWindowIntegration
         RunRollingDisplayTransitions();
         RunRollingMathGap();
         RunRollingFaultRetirement();
+        RunRollingTickMappingPolicy();
     }
 
     private static void PrepareParityWindow(OscilloscopeWindow window, AcquireMode mode)
@@ -643,6 +659,99 @@ internal static class ScopeRollingWindowIntegration
             device.Dispose();
         }
         SelfTestHost.Check(ok, "faulted planar rolling worker stays retired after mapping is restored", detail);
+    }
+
+    // Run the complete tick entry, not just its block helper. Invalid planar
+    // identities must never be silently interpreted as a non-planar fallback.
+    private static bool MappingTick(string scenario, out string detail)
+    {
+        OscilloscopeWindow window = null;
+        PlanarLiveSession session = null;
+        ScopeTapProducer producer = null;
+        var device = new Device();
+        try
+        {
+            window = new OscilloscopeWindow(null); PrepareParityWindow(window, AcquireMode.Sample);
+            object inputs = Get<object>(window, "_drainIn");
+            inputs.GetType().GetField("PointsPerTick").SetValue(inputs, 1000);
+            Set(window, "_drainInputs", inputs);
+            var sources = Get<ISampleSource[]>(window, "_sources");
+            PlanarChannelStreamSource a = null, b = null;
+            bool plain = scenario == "plain";
+            if (plain)
+            {
+                sources[0] = new PlainSource();
+            }
+            else
+            {
+                session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0, 2 }, 65536, null,
+                    new[] { "CH1", "CH3" });
+                a = new PlanarChannelStreamSource(session, device, 0, "CH1", 1000);
+                b = new PlanarChannelStreamSource(session, device, 1, "CH3", 1000);
+                sources[0] = a; sources[2] = b;
+                Set(window, "_runDevice", device); Set(window, "_runPlanarShadow", session);
+                Set(window, "_runPlanarLive", true); Set(window, "_runPlanarSourcesFrozen", new[] { a, b });
+                device.Emit(new PlanarFrameGroup { FirstSampleIndex = 0, SampleCount = 128, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH3" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { new short[128], new short[128] } });
+            }
+            Set(window, "_runXferFamily", scenario == "partial-nonraw" ? WireFamily.Average : WireFamily.Raw);
+            if (scenario == "partial-raw" || scenario == "partial-nonraw") sources[2] = null;
+            if (scenario == "missing-session") Set(window, "_runPlanarShadow", null);
+            if (scenario == "orphan") Set(window, "_runPlanarLive", false);
+            ScopeTapHub.RunStarted(sources.Length, 1000.0 / 3, "rolling", 16,
+                AcquisitionProvenance.Default, out producer);
+            Type contextType = typeof(OscilloscopeWindow).GetNestedType("DrainTapContext", BindingFlags.NonPublic);
+            object context = Activator.CreateInstance(contextType, new object[] { producer });
+            MethodInfo tick = typeof(OscilloscopeWindow).GetMethod("RunDrainTick", PrivateInstance);
+            tick.Invoke(window, new object[] { 1, context });
+            bool latched = (bool)contextType.GetField("RollingFaulted").GetValue(context);
+            long calls = Get<long>(window, "_pathLegacyChunkCalls");
+            int deep = Get<ScopeAcquisition.DeepRing[]>(window, "_deepBuffer")[0].Count;
+            long cursor = a == null ? -1 : a.EmitWireIndex;
+            long directSkips = Get<long>(window, "_pathDirectSourceSkips");
+            bool ok;
+            if (plain) ok = !latched && calls == 1 && deep > 0;
+            else if (scenario == "valid-raw") ok = !latched && calls == 0 && directSkips == 2 && cursor == 0;
+            else
+            {
+                ok = latched && calls == 0 && deep == 0 && cursor == 0;
+                // Restoring identity does not revive the failed worker before
+                // the queued UI stop. A new worker owns a different context.
+                sources[2] = b; Set(window, "_runPlanarShadow", session); Set(window, "_runPlanarLive", true);
+                tick.Invoke(window, new object[] { 1, context });
+                ok &= a.EmitWireIndex == 0 && Get<long>(window, "_pathLegacyChunkCalls") == 0;
+            }
+            detail = scenario + " latch=" + latched + " calls=" + calls + " cursor=" + cursor
+                + " deep=" + deep + " skips=" + directSkips;
+            return ok;
+        }
+        finally
+        {
+            if (producer != null) ScopeTapHub.TryRunStopped(producer);
+            if (window != null)
+            {
+                Set(window, "_running", false); Set(window, "_runPlanarLive", false);
+                Set(window, "_runDevice", null); Set(window, "_runPlanarShadow", null);
+                Set(window, "_runPlanarSourcesFrozen", null);
+                var attached = Get<ISampleSource[]>(window, "_sources"); Array.Clear(attached, 0, attached.Length);
+                window.Close();
+            }
+            if (session != null) session.Dispose();
+            device.Dispose();
+        }
+    }
+
+    private static void RunRollingTickMappingPolicy()
+    {
+        foreach (string scenario in new[] { "valid-raw", "plain", "partial-raw", "partial-nonraw", "missing-session", "orphan" })
+        {
+            bool ok = false; string detail = "";
+            try { ok = MappingTick(scenario, out detail); }
+            catch (Exception ex) { detail = scenario + " " + ex; }
+            SelfTestHost.Check(ok, "rolling tick source mapping policy " + scenario, detail);
+        }
     }
 
     // Exercise the actual nonplanar fallback entry point after extracting the
