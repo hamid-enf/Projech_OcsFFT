@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 894,
       "text_files": 884,
-      "lines": 485877,
+      "lines": 485923,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -196,7 +196,7 @@
       "label": "Engineering documentation",
       "files": 455,
       "text_files": 438,
-      "lines": 119202,
+      "lines": 119204,
       "lines_excluded_self": 10,
       "top_extensions": [
         {
@@ -2004,7 +2004,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 612,
-        "cs_lines": 273546,
+        "cs_lines": 273592,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -2097,7 +2097,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarAdvancedTriggerScanner.cs",
-            "lines": 198,
+            "lines": 206,
             "namespace": "Enf.OcsFFT.Core.Acquisition",
             "public_types": [
               "PlanarAdvancedTriggerCapture",
@@ -5212,7 +5212,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs",
-            "lines": 3739,
+            "lines": 3777,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "NextGenAnalogEngineTests"
@@ -12027,7 +12027,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 612,
-        "cs_lines": 273546,
+        "cs_lines": 273592,
         "lang_version": [
           "latest"
         ],
@@ -12095,7 +12095,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Acquisition",
         "files": 16,
-        "lines": 9790,
+        "lines": 9798,
         "public_types": 36
       },
       {
@@ -12247,7 +12247,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 102,
-        "lines": 74823,
+        "lines": 74861,
         "public_types": 276
       },
       {
@@ -13355,5 +13355,5 @@
     "nodes": 143,
     "edges": 156
   },
-  "content_hash": "10a9ede965cd1338ef853824c29bcb6dec5754e3cce3e93915b7be1c1e3cc790"
+  "content_hash": "a7b64741500de2eb940c15317d5a66b34ad9c2e73d86c4e1f8c68e30e524146a"
 }

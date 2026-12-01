@@ -55,6 +55,7 @@ namespace Enf.OcsFFT.Core
             CheckPlanarCaptureWindowPrimitive();
             CheckChunkedPlanarCaptureWindow();
             CheckPlanarAdvancedTriggerScanner();
+            CheckLargePlanarAdvancedTrigger();
             CheckPlanarAdvancedTriggerParity();
             CheckPlanarAdvancedPendingFailures();
             CheckMixedWidthPlanar();
@@ -1535,6 +1536,43 @@ namespace Enf.OcsFFT.Core
                     "bounded planar advanced trigger preserves estimated index provenance");
             }
             finally { estimateSession.Dispose(); estimateDevice.Dispose(); }
+        }
+
+        private static void CheckLargePlanarAdvancedTrigger()
+        {
+            const int n = 70000;
+            var device = new FrameTestDevice();
+            var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0, 1 }, 262144, null,
+                new[] { "CH1", "CH2" });
+            try
+            {
+                short[] signal = new short[n], companion = new short[n];
+                for (int i = 0; i < n; i++)
+                {
+                    signal[i] = (short)(i < 35000 ? -1 : 0);
+                    companion[i] = (short)(i % 2000 - 1000);
+                }
+                var scan = new PlanarAdvancedTriggerScanner(session,
+                    new WindowTrigger(-0.5, 0.5, WindowEvent.Enter), 0, -1, 35000, 35000, 1000, -1, 4096);
+                device.Emit(new PlanarFrameGroup
+                {
+                    FirstSampleIndex = 0, SampleCount = n, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { signal, companion }
+                });
+                PlanarAdvancedTriggerStep status = PlanarAdvancedTriggerStep.Searching;
+                for (int i = 0; i < 30 && status == PlanarAdvancedTriggerStep.Searching; i++) status = scan.Step();
+                bool ok = status == PlanarAdvancedTriggerStep.Captured && scan.Capture != null
+                    && scan.Capture.TriggerG == 35000 && scan.Capture.TriggerIndexInWindow == 35000
+                    && scan.Examined == 35001 && scan.CursorG == n;
+                if (ok)
+                    for (int i = 0; i < n; i++)
+                        ok &= scan.Capture.WindowsByPlane[0][i] == signal[i]
+                            && scan.Capture.WindowsByPlane[1][i] == companion[i];
+                SelfTestHost.Check(ok, "planar advanced trigger captures a multi-chunk window larger than 65536 samples");
+            }
+            finally { session.Dispose(); device.Dispose(); }
         }
 
         private static void CheckPlanarAdvancedTriggerParity()

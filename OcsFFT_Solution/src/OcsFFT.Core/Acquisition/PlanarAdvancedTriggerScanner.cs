@@ -35,7 +35,7 @@ namespace Enf.OcsFFT.Core.Acquisition
 
     /// <summary>
     /// Incremental, single-consumer advanced trigger over synchronized planar
-    /// reads. This bounded primitive is not yet wired into the scope UI.
+    /// reads. This payload-budgeted primitive is not yet wired into the scope UI.
     /// Each Step scans at most one block; the caller owns waiting and cancellation.
     /// An exception retires the scanner; it must not be reused. It neither pins
     /// store pages nor establishes physical continuity or certified wire indices.
@@ -45,6 +45,10 @@ namespace Enf.OcsFFT.Core.Acquisition
     /// </summary>
     public sealed class PlanarAdvancedTriggerScanner
     {
+        // Sample payload only: managed array overhead and other consumers are
+        // outside this budget. Refuse before allocation, never truncate a window.
+        public const long MaxSamplePayloadBytes = 128L * 1024 * 1024;
+        private const int CaptureCopyChunkSamples = 16384;
         private readonly PlanarLiveSession _session;
         private readonly IStreamTrigger _trigger;
         private readonly IPairedStreamTrigger _paired;
@@ -56,6 +60,8 @@ namespace Enf.OcsFFT.Core.Acquisition
         private bool _estimated, _failed;
 
         public long CursorG { get { return _cursor; } }
+        /// <summary>Number of trigger samples fed, including a pending or completed firing sample.</summary>
+        public long Examined { get { return _triggerG >= 0 ? _triggerExamined : _examined; } }
         public PlanarAdvancedTriggerCapture Capture { get; private set; }
 
         public PlanarAdvancedTriggerScanner(PlanarLiveSession session, IStreamTrigger trigger,
@@ -72,11 +78,13 @@ namespace Enf.OcsFFT.Core.Acquisition
             if (paired == null && dataPlane != -1)
                 throw new ArgumentException("A single-input trigger cannot have a data plane.", "dataPlane");
             long total = (long)pre + post;
-            if (pre < 0 || post < 1 || total > PlanarAcquisitionStore.MaxSynchronizedDisplayPoints)
-                throw new ArgumentOutOfRangeException("pre", "Trigger window exceeds the bounded planar copy.");
+            if (pre < 0 || post < 1 || total > int.MaxValue)
+                throw new ArgumentOutOfRangeException("pre", "Trigger window cannot fit an indexed buffer.");
             if (blockSize < 1 || blockSize > PlanarAcquisitionStore.MaxSynchronizedDisplayPoints
                 || total + blockSize > session.Store.RetentionCapacitySamples)
                 throw new ArgumentOutOfRangeException("blockSize", "Scan block and window must fit the retained store.");
+            if ((total + blockSize) * session.PlaneCount > MaxSamplePayloadBytes / sizeof(double))
+                throw new ArgumentOutOfRangeException("pre", "Planar trigger sample payload exceeds its budget.");
             if (!(expectedRate > 0) || double.IsInfinity(expectedRate))
                 throw new ArgumentOutOfRangeException("expectedRate");
             if (startG < -1) throw new ArgumentOutOfRangeException("startG");
@@ -179,8 +187,8 @@ namespace Enf.OcsFFT.Core.Acquisition
         {
             double rate;
             bool estimated;
-            PlanarCaptureWindowStatus status = _session.Store.TryCopyPlanarCaptureWindow(
-                _triggerG - _pre, _pre + _post, _windows, out rate, out estimated);
+            PlanarCaptureWindowStatus status = _session.Store.TryCopyPlanarCaptureWindowChunked(
+                _triggerG - _pre, _pre + _post, _windows, CaptureCopyChunkSamples, out rate, out estimated);
             RequireUnchangedIngress();
             if (status == PlanarCaptureWindowStatus.WaitingForData)
                 return PlanarAdvancedTriggerStep.WaitingForPost;
