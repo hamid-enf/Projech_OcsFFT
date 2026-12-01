@@ -48,3 +48,6 @@ assert 'var trigMap = default(Enf.OcsFFT.Core.Acquisition.ChannelLinearMap);' in
 assert 'out bool overflowed,\n                    true);' in fast
 assert fast.index('RequirePlanarTriggerScanRetained(overflowed);') < fast.index('if (scan == 1)')
 print('PASS direct edge scans with map chosen under the store write lock (static wiring only)')
+assert 'out double capturedRate,' in fast
+assert fast.index('RequirePlanarTriggerRate(capturedRate, expectedRawRate);') < fast.index('long advanceTo =')
+print('PASS direct trigger checks captured window rate before advancing sources (static wiring only)')

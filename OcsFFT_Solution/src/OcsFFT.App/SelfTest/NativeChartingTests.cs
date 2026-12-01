@@ -106,6 +106,7 @@ namespace Enf.OcsFFT.App
             PlanarWarningIndependence();
             PlanarTriggerIngressHealth();
             PlanarTriggerRetentionOverrun();
+            PlanarTriggerRateContract();
             TriggerExpandedWindowBounds();
             PlanarRecorderVerdictEvidence();
             DirectPlanarStandaloneAndZeroAllocXy();
@@ -169,6 +170,18 @@ namespace Enf.OcsFFT.App
             catch (ArgumentOutOfRangeException) { postRejected = true; }
             CoreSelfTest.Check(ok && totalRejected && multiplyRejected && negativeRejected && postRejected,
                 "trigger raw window expands without integer overflow before any capture path");
+        }
+
+        private static void PlanarTriggerRateContract()
+        {
+            Enf.OcsFFT.App.Views.OscilloscopeWindow.RequirePlanarTriggerRate(1000, 1000);
+            Enf.OcsFFT.App.Views.OscilloscopeWindow.RequirePlanarTriggerRate(1000 + 1e-7, 1000);
+            bool mismatch = false, invalid = false;
+            try { Enf.OcsFFT.App.Views.OscilloscopeWindow.RequirePlanarTriggerRate(2000, 1000); }
+            catch (InvalidOperationException) { mismatch = true; }
+            try { Enf.OcsFFT.App.Views.OscilloscopeWindow.RequirePlanarTriggerRate(double.NaN, 1000); }
+            catch (InvalidOperationException) { invalid = true; }
+            CoreSelfTest.Check(mismatch && invalid, "direct planar trigger refuses windows on a different or invalid timebase");
         }
 
         private static void PlanarTriggerRetentionOverrun()

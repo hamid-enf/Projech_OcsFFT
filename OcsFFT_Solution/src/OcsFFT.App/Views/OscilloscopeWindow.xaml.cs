@@ -8244,7 +8244,7 @@ namespace Enf.OcsFFT.App.Views
                     {
                         if (!TryCaptureMultiPlanarEdgeFast(
                             generation, armRev, triggerChannel, rawLevel, edge,
-                            rawPre, rawPost,
+                            rawPre, rawPost, _activeSampleRate * capDecim,
                             out result))
                         {
                             Interlocked.Increment(ref _pathTriggerEdgeFallback);
@@ -8467,6 +8467,14 @@ namespace Enf.OcsFFT.App.Views
                 throw new InvalidOperationException("Planar edge trigger stopped: the scan fell behind retained data; trigger events may have been missed. Restart acquisition or reduce the rate/window.");
         }
 
+        internal static void RequirePlanarTriggerRate(double captureRate, double expectedRawRate)
+        {
+            if (!(captureRate > 0.0) || double.IsInfinity(captureRate)
+                || !(expectedRawRate > 0.0) || double.IsInfinity(expectedRawRate)
+                || Math.Abs(captureRate - expectedRawRate) > expectedRawRate * 1e-9)
+                throw new InvalidOperationException("Planar trigger stopped: the captured window sample rate does not match the active trigger timebase; restart acquisition.");
+        }
+
         private bool TryCaptureMultiPlanarEdgeFast(
             int generation,
             int armRev,
@@ -8475,6 +8483,7 @@ namespace Enf.OcsFFT.App.Views
             TriggerEdge edge,
             int preTrigger,
             int postTrigger,
+            double expectedRawRate,
             out TriggeredCaptureResult result)
         {
             result = null;
@@ -8539,7 +8548,7 @@ namespace Enf.OcsFFT.App.Views
                     defaultMaps,
                     planeWindows,
                     out long triggerG,
-                    out double _,
+                    out double capturedRate,
                     out bool estimated,
                     out bool overflowed,
                     true);
@@ -8560,6 +8569,9 @@ namespace Enf.OcsFFT.App.Views
 
                 if (scan == 1)
                 {
+                    // Display and decimation use the run's fixed grid; do not
+                    // publish a valid old/new segment with a different clock.
+                    RequirePlanarTriggerRate(capturedRate, expectedRawRate);
                     long advanceTo = triggerG + postTrigger;
                     for (int p = 0; p < planeCount; p++)
                     {
