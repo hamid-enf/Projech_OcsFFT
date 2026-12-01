@@ -560,7 +560,9 @@ internal static class ScopeRollingWindowIntegration
             long start, end; int want;
             string formula = "movavg(CH1, 4) + movavg(CH3, 4)";
             double edited = RunMathStep(false, out start, out end, out want, formula, formula + " + 0");
-            bool editOk = Math.Abs(edited - 140 * (2.0 / 3.0)) < 1e-9 && want == 3;
+            // movavg is centered: the cold first point averages the first
+            // partial D=3 group (2/3 level) with the next full group.
+            bool editOk = Math.Abs(edited - 140 * (5.0 / 6.0)) < 1e-9 && want == 3;
             double recreated = RunMathStep(false, out start, out end, out want, recreate: true);
             bool recreateOk = Math.Abs(recreated - 140 * (2.0 / 3.0)) < 1e-9 && want > 0;
             cacheOk = editOk && recreateOk;
