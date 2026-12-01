@@ -5165,38 +5165,70 @@ namespace Enf.OcsFFT.App.Views
             DrawRefAValues(_refADiffScratch, true);
         }
 
+        // Ref A subtracts values on the acquired grid. A raw-store affine
+        // copy is equivalent only without software decimation or stateful
+        // AC/BW filtering. Otherwise prefer the processed deep ring, or report
+        // unavailable if the direct drain has not produced such a ring.
+        private bool TryGetPlanarRefSource(int ch, out Enf.OcsFFT.Core.Acquisition.PlanarLiveSession session,
+            out int plane, out long frontRevision)
+        {
+            session = _runPlanarShadow; plane = -1; frontRevision = -1;
+            if (!_runPlanarLive || _triggerMode || session == null || _runDevice == null
+                || !session.IsForDevice(_runDevice) || _acquireMode != AcquireMode.Sample || _decimFactor > 1
+                || _runXferFamily != Enf.OcsFFT.Core.Signals.WireFamily.Raw
+                || session.Store.IsFaulted || session.Store.CalibrationTransitions != 0
+                || session.Store.RateTransitionsAccepted != 0 || session.Store.RateTransitionsRejected != 0
+                || HasDeviceIndexIntegrityAnomaly()
+                || _chanCfg == null || ch < 0 || ch >= _chanCfg.Length || _chanCfg[ch] == null
+                || _sources == null || ch >= _sources.Length) return false;
+            plane = session.GetPlaneForScopeChannel(ch);
+            var source = _sources[ch] as Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource;
+            if (plane < 0 || source == null || !object.ReferenceEquals(source.Session, session)
+                || source.PlaneIndex != plane) return false;
+            ScopeChannel cfg = _chanCfg[ch];
+            frontRevision = cfg.BeginFrontEndObservation();
+            ChannelFrontEndState front;
+            return cfg.TryCompleteFrontEndObservation(frontRevision, out front)
+                && front.Coupling == ChannelCoupling.DC && !front.BwLimit;
+        }
+
         private int TryGetPlanarAvailableSampleCount(int ch)
         {
-            var session = _runPlanarShadow;
-            if (!_runPlanarLive || _triggerMode || session == null
-                || _acquireMode != AcquireMode.Sample
-                || _runXferFamily != Enf.OcsFFT.Core.Signals.WireFamily.Raw
-                || HasDeviceIndexIntegrityAnomaly()
-                || _chanCfg == null || ch < 0 || ch >= _chanCfg.Length || _chanCfg[ch] == null)
-                return 0;
-            int plane = session.GetPlaneForScopeChannel(ch);
-            if (plane < 0) return 0;
+            Enf.OcsFFT.Core.Acquisition.PlanarLiveSession session;
+            int plane; long frontRevision;
+            if (!TryGetPlanarRefSource(ch, out session, out plane, out frontRevision)) return 0;
             var snap = session.Store.CaptureSnapshot();
-            if (!snap.IsSeeded || snap.PublishedG <= snap.FirstValidG) return 0;
+            if (!snap.IsSeeded || snap.PublishedG <= snap.FirstValidG
+                || !(_activeSampleRate > 0) || double.IsInfinity(_activeSampleRate)
+                || !(snap.SampleRateHz > 0) || double.IsInfinity(snap.SampleRateHz)
+                || Math.Abs(snap.SampleRateHz - _activeSampleRate) > _activeSampleRate * 1e-9) return 0;
             long avail = snap.PublishedG - snap.FirstValidG;
             return avail > int.MaxValue ? int.MaxValue : (int)avail;
         }
 
         private bool TryCopyContinuousPlanarTail(int ch, double[] dst)
         {
-            var session = _runPlanarShadow;
+            Enf.OcsFFT.Core.Acquisition.PlanarLiveSession session;
+            int plane; long frontRevision;
             if (dst == null || dst.Length < 2
-                || !_runPlanarLive || _triggerMode || session == null
-                || _acquireMode != AcquireMode.Sample
-                || _runXferFamily != Enf.OcsFFT.Core.Signals.WireFamily.Raw
-                || HasDeviceIndexIntegrityAnomaly()
-                || _chanCfg == null || ch < 0 || ch >= _chanCfg.Length || _chanCfg[ch] == null)
-                return false;
-            int plane = session.GetPlaneForScopeChannel(ch);
-            if (plane < 0) return false;
+                || !TryGetPlanarRefSource(ch, out session, out plane, out frontRevision)) return false;
+            long calibration = session.Store.CalibrationTransitions;
+            var boundary = session.Store.CaptureSnapshot();
+            long generation = boundary.Generation;
+            double rate = _activeSampleRate;
+            if (!(rate > 0) || double.IsInfinity(rate) || !(boundary.SampleRateHz > 0)
+                || double.IsInfinity(boundary.SampleRateHz)
+                || Math.Abs(boundary.SampleRateHz - rate) > rate * 1e-9) return false;
             var map = session.UpdateConditioningMap(plane, _chanCfg[ch]);
-            if (!map.IsValid) return false;
-            return session.Store.TryCopyLatestContinuousCalibrated(plane, map, dst, dst.Length);
+            if (!map.IsValid || !session.Store.TryCopyLatestContinuousCalibrated(plane, map, dst, dst.Length)) return false;
+            ChannelFrontEndState observed;
+            return _chanCfg[ch].TryCompleteFrontEndObservation(frontRevision, out observed)
+                && calibration == session.Store.CalibrationTransitions
+                && generation == session.Store.CaptureSnapshot().Generation
+                && _runPlanarLive && object.ReferenceEquals(session, _runPlanarShadow)
+                && _acquireMode == AcquireMode.Sample && _decimFactor <= 1 && _activeSampleRate == rate
+                && session.Store.RateTransitionsAccepted == 0 && session.Store.RateTransitionsRejected == 0
+                && !session.Store.IsFaulted && !HasDeviceIndexIntegrityAnomaly();
         }
 
         // Ref A data are physical channel units, whereas the main chart's

@@ -212,6 +212,36 @@ internal static class ScopeRollingWindowIntegration
 
             if (mode == AcquireMode.Sample)
             {
+                MethodInfo refCount = typeof(OscilloscopeWindow).GetMethod("TryGetPlanarAvailableSampleCount", PrivateInstance);
+                MethodInfo refCopy = typeof(OscilloscopeWindow).GetMethod("TryCopyContinuousPlanarTail", PrivateInstance);
+                var referenceTail = new double[10];
+                Set(window, "_runXferFamily", WireFamily.Raw);
+                bool decimRefused = (int)refCount.Invoke(window, new object[] { 0 }) == 0
+                    && !(bool)refCopy.Invoke(window, new object[] { 0, referenceTail });
+                Set(window, "_decimFactor", 1);
+                bool wrongRateRefused = !(bool)refCopy.Invoke(window, new object[] { 0, referenceTail });
+                Set(window, "_activeSampleRate", 1000.0);
+                bool affineAllowed = (int)refCount.Invoke(window, new object[] { 0 }) == 259
+                    && (bool)refCopy.Invoke(window, new object[] { 0, referenceTail });
+                for (int i = 0; i < referenceTail.Length; i++)
+                    affineAllowed &= Math.Abs(referenceTail[i] - ((249 + i) * 2 + 3)) < 1e-9;
+                configs[0].Configure(1, ChannelCoupling.AC, false, false, 2, 3);
+                bool acRefused = (int)refCount.Invoke(window, new object[] { 0 }) == 0
+                    && !(bool)refCopy.Invoke(window, new object[] { 0, referenceTail });
+                configs[0].Configure(1, ChannelCoupling.DC, true, false, 2, 3);
+                bool bwRefused = !(bool)refCopy.Invoke(window, new object[] { 0, referenceTail });
+                configs[0].Configure(1, ChannelCoupling.DC, false, false, 2, 3);
+                sources[0] = null;
+                bool mappingRefused = !(bool)refCopy.Invoke(window, new object[] { 0, referenceTail });
+                sources[0] = a;
+                Set(window, "_activeSampleRate", 500.0);
+                Set(window, "_decimFactor", 2);
+                Set(window, "_runXferFamily", WireFamily.Average);
+                SelfTestHost.Check(decimRefused && wrongRateRefused && affineAllowed && acRefused && bwRefused && mappingRefused,
+                    "Ref A direct planar tail refuses incompatible grids and stateful front ends",
+                    "decim=" + decimRefused + " rate=" + wrongRateRefused + " affine=" + affineAllowed
+                        + " AC=" + acRefused + " BW=" + bwRefused + " mapping=" + mappingRefused);
+
                 MethodInfo snapshotStop = typeof(OscilloscopeWindow).GetMethod("SnapshotPlanarTailToDeepBufferOnStop", PrivateInstance);
                 deep[2].Clear();
                 snapshotStop.Invoke(window, new object[] { session, device });
