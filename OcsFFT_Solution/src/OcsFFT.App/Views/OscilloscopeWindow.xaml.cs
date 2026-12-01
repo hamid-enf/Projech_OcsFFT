@@ -468,6 +468,7 @@ namespace Enf.OcsFFT.App.Views
         private long _pathTriggerFastHandled;
         private long _pathTriggerEdgeFallback;
         private long _pathTriggerAdvanced;
+        private long _pathTriggerAdvancedPlanar;
         private string _planarLastDeclineReason;
         private long _planarBuildLastMsBits;
         private long _planarBuildMaxMsBits;
@@ -8272,18 +8273,27 @@ namespace Enf.OcsFFT.App.Views
                     else
                     {
                         Interlocked.Increment(ref _pathTriggerAdvanced);
-                        result = TriggeredAcquisition.CaptureMultiAdvanced(
-                            _sources, triggerChannel, advanced,
-                            rawPre, rawPost, 4096,
-                            delegate
-                            {
-                                if (_stopTriggered || generation != _triggerGeneration || armRev != System.Threading.Volatile.Read(ref _triggerArmRevision))
-                                    return true;
-                                RequireHealthyPlanarTriggerSources(_sources);
-                                return probeNormalFit && MonoClock.DueSince(armStartTicks, 900);
-                            },
-                            pairedChannel,
-                            true);
+                        // AUTO's independent sweep pulls and the normal-fit probe
+                        // still use the old orchestration. Only the ordinary
+                        // triggered/single path owns these cursors exclusively.
+                        bool planarHandled = !_autoMode && !probeNormalFit
+                            && TryCaptureMultiPlanarAdvanced(generation, armRev, triggerChannel, pairedChannel,
+                                advanced, rawPre, rawPost, _activeSampleRate * capDecim, out result);
+                        if (!planarHandled)
+                        {
+                            result = TriggeredAcquisition.CaptureMultiAdvanced(
+                                _sources, triggerChannel, advanced,
+                                rawPre, rawPost, 4096,
+                                delegate
+                                {
+                                    if (_stopTriggered || generation != _triggerGeneration || armRev != System.Threading.Volatile.Read(ref _triggerArmRevision))
+                                        return true;
+                                    RequireHealthyPlanarTriggerSources(_sources);
+                                    return probeNormalFit && MonoClock.DueSince(armStartTicks, 900);
+                                },
+                                pairedChannel,
+                                true);
+                        }
                     }
                     if (!_stopTriggered && generation == _triggerGeneration && armRev == Volatile.Read(ref _triggerArmRevision))
                         RequireHealthyPlanarTriggerSources(_sources);
@@ -8481,6 +8491,82 @@ namespace Enf.OcsFFT.App.Views
                 || !(expectedRawRate > 0.0) || double.IsInfinity(expectedRawRate)
                 || Math.Abs(captureRate - expectedRawRate) > expectedRawRate * 1e-9)
                 throw new InvalidOperationException("Planar trigger stopped: the captured window sample rate does not match the active trigger timebase; restart acquisition.");
+        }
+
+        // Return null for wholly non-planar sources; a mixed or incorrect
+        // planar mapping is an explicit refusal, never a hidden fallback.
+        internal static Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource[] MapAdvancedPlanarSources(
+            ISampleSource[] sources, Enf.OcsFFT.Core.Acquisition.PlanarLiveSession session)
+        {
+            bool anyPlanar = false;
+            if (sources != null)
+                for (int ch = 0; ch < sources.Length; ch++)
+                    if (sources[ch] is Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource) { anyPlanar = true; break; }
+            if (!anyPlanar) return null;
+            if (!DirectDrainSourcesMatchSession(sources, session))
+                throw new InvalidOperationException("Planar advanced trigger refused: source set or session mapping is incomplete or mismatched.");
+            var result = new Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource[session.PlaneCount];
+            for (int ch = 0; ch < sources.Length; ch++)
+            {
+                var source = sources[ch] as Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource;
+                if (source != null) result[source.PlaneIndex] = source;
+            }
+            return result;
+        }
+
+        private bool TryCaptureMultiPlanarAdvanced(int generation, int armRev,
+            int triggerChannel, int dataChannel, IStreamTrigger trigger, int pre, int post,
+            double expectedRawRate, out TriggeredCaptureResult result)
+        {
+            result = null;
+            var session = _runPlanarShadow;
+            var sources = _sources;
+            var byPlane = MapAdvancedPlanarSources(sources, session);
+            if (byPlane == null) return false;
+            if (triggerChannel < 0 || triggerChannel >= sources.Length || sources[triggerChannel] == null)
+                throw new InvalidOperationException("Planar advanced trigger channel is unavailable.");
+            var triggerSource = sources[triggerChannel] as Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource;
+            int dataPlane = -1;
+            if (trigger is IPairedStreamTrigger)
+            {
+                if (dataChannel < 0 || dataChannel >= sources.Length || dataChannel == triggerChannel || sources[dataChannel] == null)
+                    throw new InvalidOperationException("Planar paired trigger requires a distinct acquired data channel.");
+                dataPlane = ((Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource)sources[dataChannel]).PlaneIndex;
+            }
+            else if (dataChannel != -1)
+                throw new InvalidOperationException("A single-input trigger cannot use a data channel.");
+            RequireHealthyPlanarTriggerIngress(session);
+            Interlocked.Increment(ref _pathTriggerAdvancedPlanar);
+            var captured = Enf.OcsFFT.Core.Acquisition.PlanarAdvancedTriggerRunner.Capture(
+                session, byPlane, trigger, triggerSource.PlaneIndex, dataPlane,
+                pre, post, expectedRawRate, 4096,
+                delegate { return _stopTriggered || generation != _triggerGeneration || armRev != Volatile.Read(ref _triggerArmRevision); });
+            if (captured == null)
+            {
+                // A stop/re-arm owns the next action; never display a partial
+                // candidate or pass null to downstream decimation.
+                result = new TriggeredCaptureResult { Windows = new double[sources.Length][], Triggered = false,
+                    TriggerIndexInWindow = -1, TriggerAbsoluteIndex = -1, VerifiedWirePair = false };
+                for (int ch = 0; ch < sources.Length; ch++)
+                    if (sources[ch] != null) result.Windows[ch] = new double[0];
+                return true;
+            }
+            RequireHealthyPlanarTriggerIngress(session);
+            RequirePlanarTriggerRate(captured.SampleRateHz, expectedRawRate);
+            var windows = new double[sources.Length][];
+            bool verified = !captured.Estimated && !_expertIndependentAdcTimers
+                && _runXferFamily == Enf.OcsFFT.Core.Signals.WireFamily.Raw;
+            for (int p = 0; p < byPlane.Length; p++)
+            {
+                windows[session.GetScopeChannelForPlane(p)] = captured.WindowsByPlane[p];
+                verified = verified && byPlane[p].WireIndexVerified;
+            }
+            result = new TriggeredCaptureResult
+            {
+                Windows = windows, Triggered = true, TriggerIndexInWindow = captured.TriggerIndexInWindow,
+                Examined = captured.Examined, TriggerAbsoluteIndex = captured.TriggerG, VerifiedWirePair = verified
+            };
+            return true;
         }
 
         private bool TryCaptureMultiPlanarEdgeFast(
@@ -20675,6 +20761,7 @@ namespace Enf.OcsFFT.App.Views
                         + ",trgFastHandled:" + Interlocked.Read(ref _pathTriggerFastHandled).ToString(CultureInfo.InvariantCulture)
                         + ",trgEdgeFallback:" + Interlocked.Read(ref _pathTriggerEdgeFallback).ToString(CultureInfo.InvariantCulture)
                         + ",trgAdvanced:" + Interlocked.Read(ref _pathTriggerAdvanced).ToString(CultureInfo.InvariantCulture)
+                        + ",trgAdvancedPlanar:" + Interlocked.Read(ref _pathTriggerAdvancedPlanar).ToString(CultureInfo.InvariantCulture)
                         + (censusPlanar == null ? " planarNow=none" :
                             " planarNow=frames:" + censusPlanar.IngestedFrames.ToString(CultureInfo.InvariantCulture)
                             + ",rejected:" + censusPlanar.RejectedFrames.ToString(CultureInfo.InvariantCulture)

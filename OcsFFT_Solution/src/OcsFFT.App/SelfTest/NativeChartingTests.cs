@@ -278,12 +278,20 @@ namespace Enf.OcsFFT.App
                 var sources = new Enf.OcsFFT.Core.Signals.ISampleSource[] { a, null, b };
                 bool valid = Enf.OcsFFT.App.Views.OscilloscopeWindow.DirectDrainSourcesMatchSession(sources, first);
                 bool edgeDirect = Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarEdgeFastEligible(sources, first, 0, 8, 16);
+                var advancedPlanes = Enf.OcsFFT.App.Views.OscilloscopeWindow.MapAdvancedPlanarSources(sources, first);
+                bool advancedMapping = advancedPlanes != null && advancedPlanes.Length == 2
+                    && object.ReferenceEquals(advancedPlanes[0], a) && object.ReferenceEquals(advancedPlanes[1], b)
+                    && Enf.OcsFFT.App.Views.OscilloscopeWindow.MapAdvancedPlanarSources(
+                        new Enf.OcsFFT.Core.Signals.ISampleSource[] { nonplanar }, null) == null;
                 bool nonPlanarFallsBack = !Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarEdgeFastEligible(
                     new Enf.OcsFFT.Core.Signals.ISampleSource[] { nonplanar }, null, 0, 8, 16);
                 bool oversizedRefused = false;
                 try { Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarEdgeFastEligible(sources, first, 0, int.MaxValue, 16); }
                 catch (InvalidOperationException) { oversizedRefused = true; }
                 sources[2] = foreign;
+                bool foreignAdvancedRefused = false;
+                try { Enf.OcsFFT.App.Views.OscilloscopeWindow.MapAdvancedPlanarSources(sources, first); }
+                catch (InvalidOperationException) { foreignAdvancedRefused = true; }
                 bool foreignRejected = !Enf.OcsFFT.App.Views.OscilloscopeWindow.DirectDrainSourcesMatchSession(sources, first);
                 bool foreignEdgeRefused = false;
                 try { Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarEdgeFastEligible(sources, first, 0, 8, 16); }
@@ -303,6 +311,8 @@ namespace Enf.OcsFFT.App
                     "direct drain requires the complete correctly mapped source set of its own planar session");
                 CoreSelfTest.Check(edgeDirect && nonPlanarFallsBack && oversizedRefused && foreignEdgeRefused,
                     "planar edge refuses oversized or mismatched sources instead of silently falling back");
+                CoreSelfTest.Check(advancedMapping && foreignAdvancedRefused,
+                    "planar advanced capture maps session planes and refuses foreign sources");
             }
             finally { other.Dispose(); first.Dispose(); device.Dispose(); }
         }

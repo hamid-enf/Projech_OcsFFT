@@ -11,7 +11,9 @@ checks = {
     'edge fallback counted at call':
         'Interlocked.Increment(ref _pathTriggerEdgeFallback);\n                            result = TriggeredAcquisition.CaptureMulti(',
     'advanced counted at call':
-        'Interlocked.Increment(ref _pathTriggerAdvanced);\n                        result = TriggeredAcquisition.CaptureMultiAdvanced(',
+        'Interlocked.Increment(ref _pathTriggerAdvanced);\n                        // AUTO',
+    'planar advanced counted at runner':
+        'Interlocked.Increment(ref _pathTriggerAdvancedPlanar);\n            var captured = Enf.OcsFFT.Core.Acquisition.PlanarAdvancedTriggerRunner.Capture(',
     'fast handling counted': 'Interlocked.Increment(ref _pathTriggerFastHandled);',
     'lifetime scope named': '" pathLife=legacy:"',
 }
@@ -19,7 +21,7 @@ for label, needle in checks.items():
     assert scope.count(needle) == 1, f'{label}: expected exactly one instrumentation site'
     print('PASS', label)
 for field in ('LegacyChunkCalls', 'DirectSourceSkips', 'TriggerFastHandled',
-              'TriggerEdgeFallback', 'TriggerAdvanced'):
+              'TriggerEdgeFallback', 'TriggerAdvanced', 'TriggerAdvancedPlanar'):
     assert scope.count(f'Interlocked.Read(ref _path{field})') == 1, field
     assert scope.count(f'Interlocked.Increment(ref _path{field})') == 1, field
     print('PASS atomic increment and census read', field)
@@ -73,3 +75,13 @@ assert 'PlanarTriggerRetentionNeed(WindowSamples(boardEffGrid / Math.Max(1, _dec
 assert 'triggerRetentionNeed > planarRetention' in startup
 assert '((long)_preSamples + _postSamples)' not in startup
 print('PASS trigger retention planned from current echoed grid, not previous run fields (static wiring only)')
+
+advanced = scope.split('private bool TryCaptureMultiPlanarAdvanced(', 1)[1].split('private bool TryCaptureMultiPlanarEdgeFast(', 1)[0]
+assert 'MapAdvancedPlanarSources(sources, session)' in advanced
+assert 'PlanarAdvancedTriggerRunner.Capture(' in advanced
+assert advanced.index('RequireHealthyPlanarTriggerIngress(session);') < advanced.index('PlanarAdvancedTriggerRunner.Capture(')
+assert advanced.count('RequireHealthyPlanarTriggerIngress(session);') == 2
+assert 'RequirePlanarTriggerRate(captured.SampleRateHz, expectedRawRate);' in advanced
+assert '!_autoMode && !probeNormalFit' in scope
+assert 'result = TriggeredAcquisition.CaptureMultiAdvanced(' in scope
+print('PASS normal planar advanced capture wired; AUTO/probe and nonplanar fallback remain (static wiring only)')
