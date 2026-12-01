@@ -157,3 +157,5 @@ CI `6808d2f` (#1266) build و lifecycle ویندوز را گذراند: Core ۸�
 CI `a227bc6` (#1267): Windows build و lifecycle موفق؛ Core ۸۰۶۰/۰، runner ۸۰۸۲/۰ و App منتخب ۸۶۸/۰، از جمله تست carry/depth در هر پنج mode و مقایسهٔ آمار اندازه‌گیری دو کانال. Linux در آخرین مشاهده در جریان است؛ این نتیجه PASS کامل Linux نیست.
 
 آزمون جدید کنترل‌شدهٔ hidden-window، توالی تغییر mode/depth را میان چند drain، با snapshot تازه و D=3، دو کانال، carry ناقص و مقایسهٔ deep/tap/seam نسبت به legacy بررسی می‌کند. این آزمون هنوز منتظر CI این commit است و کلیک واقعی control، lifecycle و کارایی را اثبات نمی‌کند.
+
+آزمون تازهٔ `44b9672` در CI #1268 شکست خورد: همهٔ cursorهای planar صفر بودند چون fixture با قطعات ۲ تا ۸ نمونه‌ای drain را صدا می‌زد ولی pump واقعی در آن نرخ حداقل slice برابر ۶۴ می‌خواهد. build/Core/lifecycle همان run موفق بودند اما App ۸۶۸/۱ بود. fixture به قطعات ۶۴تایی، همچنان فرد نسبت به D=3 و دارای carry، اصلاح شد؛ نتیجهٔ اصلاح در CI بعدی تعیین می‌شود.

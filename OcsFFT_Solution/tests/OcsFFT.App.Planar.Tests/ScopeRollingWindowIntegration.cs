@@ -252,7 +252,9 @@ internal static class ScopeRollingWindowIntegration
             AcquireMode.HighRes, AcquireMode.HighRes, AcquireMode.Average, AcquireMode.Envelope,
             AcquireMode.Sample, AcquireMode.PeakDetect, AcquireMode.PeakDetect };
         var depths = new[] { 16, 8, 16, 16, 16, 16, 16, 16, 16, 8 };
-        var lengths = new[] { 2, 4, 8, 2, 7, 8, 5, 6, 4, 5 };
+        // The real pump admits whole 64-sample slices at this clock; 64 is
+        // deliberately not divisible by D=3, so each tick still tests carry.
+        var lengths = new[] { 64, 64, 64, 64, 64, 64, 64, 64, 64, 64 };
         var result = new EditReplay { Deep = new double[modes.Length][][],
             Tap = new double[modes.Length][][], Seams = new int[modes.Length][][],
             GapSeq = new long[modes.Length][] };
@@ -358,11 +360,11 @@ internal static class ScopeRollingWindowIntegration
         try
         {
             EditReplay p = ReplayControlChanges(true), l = ReplayControlChanges(false);
-            ok = p.Delivered && p.LegacyCalls == 0 && l.LegacyCalls == 20 && p.Cursor0 == 51 && p.Cursor2 == 51;
-            // First two inputs do not fill D=3. An irrelevant depth edit
-            // must retain them, deliver two groups and introduce no seam.
+            ok = p.Delivered && p.LegacyCalls == 0 && l.LegacyCalls == 20 && p.Cursor0 == 640 && p.Cursor2 == 640;
+            // The first 64 inputs leave a partial D=3 group. An irrelevant
+            // depth edit must retain it and introduce no seam.
             for (int ch = 0; ch < 2; ch++)
-                ok &= p.Deep[1][ch].Length == 2 && p.Seams[1][ch].Length == 0;
+                ok &= p.Deep[0][ch].Length == 21 && p.Deep[1][ch].Length == 42 && p.Seams[1][ch].Length == 0;
             for (int k = 0; k < p.Deep.Length; k++)
                 for (int ch = 0; ch < 2; ch++)
                 {
