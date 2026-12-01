@@ -55,6 +55,7 @@ namespace Enf.OcsFFT.Core
             CheckDirectPlanarEdgeHighIndex();
             CheckSynchronizedTriggerReadEpochs();
             CheckPlanarSynchronizedReader();
+            CheckPlanarRollingProcessor();
             CheckPlanarRollingReadParity();
             CheckLargeSynchronizedRead();
             CheckPlanarCaptureWindowPrimitive();
@@ -2029,6 +2030,115 @@ namespace Enf.OcsFFT.Core
                 }
             }
             SelfTestHost.Check(all, "chunked planar capture rejects mid-copy reset, calibration, eviction and fault; retains original rate epoch");
+        }
+
+        private static double[] RollingBlockExpected(AcquireMode mode, double offset)
+        {
+            var output = new List<double>();
+            foreach (int start in new[] { 0, 23 })
+            {
+                var input = new double[6];
+                for (int i = 0; i < input.Length; i++) input[i] = (start + 3 * i + 1 + offset) * 2 + 3;
+                if (mode == AcquireMode.HighRes)
+                    for (int i = 0; i < input.Length; i += 2) output.Add((input[i] + input[i + 1]) / 2);
+                else if (mode == AcquireMode.Average)
+                {
+                    double value = input[0]; output.Add(value);
+                    for (int i = 1; i < input.Length; i++)
+                    {
+                        value += (input[i] - value) * 0.4; output.Add(value);
+                    }
+                }
+                else if (mode == AcquireMode.Envelope)
+                    for (int i = 0; i < input.Length; i += 2)
+                    {
+                        output.Add(input[Math.Max(0, i + 2 - 4)]); output.Add(input[i + 1]);
+                    }
+                else output.AddRange(input);
+            }
+            return output.ToArray();
+        }
+
+        private static void CheckPlanarRollingProcessor()
+        {
+            foreach (AcquireMode mode in new[] { AcquireMode.Sample, AcquireMode.PeakDetect,
+                AcquireMode.HighRes, AcquireMode.Average, AcquireMode.Envelope })
+            {
+                var c0 = new ScopeChannel(); var c1 = new ScopeChannel();
+                c0.Configure(1, ChannelCoupling.DC, false, false, 2, 3);
+                c1.Configure(1, ChannelCoupling.DC, false, false, 2, 3);
+                var processor = new PlanarRollingProcessor(new[] { c0, c1 });
+                var actual0 = new List<double>(); var actual1 = new List<double>();
+                bool metadata = true;
+                int[][] sections = { new[] { 2, 3, 1, 7, 6 }, new[] { 1, 1, 7, 3, 8 } };
+                for (int segment = 0; segment < 2; segment++)
+                {
+                    int position = segment == 0 ? 0 : 23;
+                    for (int k = 0; k < sections[segment].Length; k++)
+                    {
+                        int n = sections[segment][k];
+                        var a = new double[n]; var b = new double[n];
+                        for (int j = 0; j < n; j++) { a[j] = position + j; b[j] = 100 + position + j; }
+                        bool firstAfterGap = segment == 1 && k == 0;
+                        bool endBeforeGap = segment == 0 && k == sections[segment].Length - 1;
+                        var raw = new PlanarSynchronizedBlock(new[] { a, b }, position,
+                            firstAfterGap ? 4 : 0, firstAfterGap ? 1 : 0, false, endBeforeGap, false, 3000);
+                        var result = processor.Process(raw, mode, 3, 4, 1000);
+                        actual0.AddRange(result.AcquiredPlanes[0]); actual1.AddRange(result.AcquiredPlanes[1]);
+                        metadata &= result.SeamBefore == firstAfterGap && result.GapAfter == endBeforeGap
+                            && result.FrontEndRateHz == 1000
+                            && result.AcquiredRateHz == (mode == AcquireMode.HighRes ? 500 : 1000)
+                            && result.ObservedFrontEnds[0] != null
+                            && result.ObservedFrontEnds[0].ProcessingSampleRateHz == 1000;
+                        position += n;
+                    }
+                }
+                bool ok = metadata && SamplesMatch(actual0.ToArray(), RollingBlockExpected(mode, 0))
+                    && SamplesMatch(actual1.ToArray(), RollingBlockExpected(mode, 100));
+                SelfTestHost.Check(ok, "planar block processor " + mode + " preserves odd-block carry, two planes and gap state");
+            }
+
+            // Independent scalar model of decimation -> AC -> BW -> invert.
+            // This checks the real stateful order and clock, not just affine data.
+            var filteredChannel = new ScopeChannel();
+            filteredChannel.Configure(1, ChannelCoupling.AC, true, true, 2, 3);
+            var filtered = new PlanarRollingProcessor(new[] { filteredChannel });
+            var filteredOutput = new List<double>();
+            int cursor = 0;
+            foreach (int n in new[] { 7, 11, 12 })
+            {
+                var values = new double[n];
+                for (int i = 0; i < n; i++) values[i] = ((cursor + i) % 11) - 5;
+                var block = new PlanarSynchronizedBlock(new[] { values }, cursor, 0, 0, false, false, false, 300e6);
+                filteredOutput.AddRange(filtered.Process(block, AcquireMode.Sample, 3, 4, 100e6).AcquiredPlanes[0]);
+                cursor += n;
+            }
+            double high = 0, prev = 0, low = 0;
+            double hp = Math.Exp(-2 * Math.PI * ScopeChannel.AcCornerHz / 100e6);
+            double lp = 1 - Math.Exp(-2 * Math.PI * ScopeChannel.BwLimitHz / 100e6);
+            bool filterOk = filteredOutput.Count == 10;
+            for (int i = 0; i < 10 && filterOk; i++)
+            {
+                double avg = (((3 * i) % 11 - 5) + ((3 * i + 1) % 11 - 5) + ((3 * i + 2) % 11 - 5)) / 3.0;
+                double v = avg * 2 + 3;
+                high = hp * (high + v - prev); prev = v; low += lp * (high - low);
+                filterOk &= Math.Abs(filteredOutput[i] + low) < 1e-10;
+            }
+            SelfTestHost.Check(filterOk, "planar block processor applies stateful AC and BW after D=3 at the front-end clock");
+
+            var geometry = new PlanarRollingProcessor(new[] { new ScopeChannel() });
+            var first = new PlanarSynchronizedBlock(new[] { new[] { 1.0, 3.0 } }, 0, 0, 0, false, false, false, 1000);
+            var second = new PlanarSynchronizedBlock(new[] { new[] { 5.0, 7.0 } }, 2, 0, 0, false, false, false, 1000);
+            var initial = geometry.Process(first, AcquireMode.Sample, 1, 4, 1000);
+            var changed = geometry.Process(second, AcquireMode.HighRes, 1, 4, 1000);
+            bool geometryOk = !initial.SeamBefore && changed.SeamBefore && changed.AcquiredRateHz == 500
+                && SamplesMatch(changed.AcquiredPlanes[0], new[] { 6.0 });
+            bool backwardRefused = false, badRateRefused = false;
+            try { geometry.Process(second, AcquireMode.Sample, 1, 4, 1000); } catch (InvalidOperationException) { backwardRefused = true; }
+            var future = new PlanarSynchronizedBlock(new[] { new[] { 9.0 } }, 4, 0, 0, false, false, false, 1000);
+            try { geometry.Process(future, AcquireMode.Sample, 2, 4, 1000); } catch (InvalidOperationException) { badRateRefused = true; }
+            SelfTestHost.Check(geometryOk && backwardRefused && badRateRefused,
+                "planar block processor resets on geometry changes and refuses backward or mismatched clocks");
         }
 
         private static void CheckPlanarSynchronizedReader()
