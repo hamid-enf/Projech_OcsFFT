@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Views / OscilloscopeWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // Phase 4 analog instrument, stage 2: a real scope front-end.
@@ -356,6 +356,9 @@ namespace Enf.OcsFFT.App.Views
         // Phase 3: Unified PlanarLiveSession — sole hardware stream backbone (no DeviceStreamSource / StreamPump).
         private Enf.OcsFFT.Core.Acquisition.PlanarLiveSession _runPlanarShadow;
         private bool _runPlanarLive;
+        // Set only at rolling start after validating the complete synchronized
+        // non-RAW source set; used to publish its clock even for hidden lines.
+        private bool _rollingMathSharesPlanarClock;
         private bool _planarEstimatedWarningShown;
         private bool _planarIncompleteWarningShown;
         private volatile bool _runFastMetrics;
@@ -6572,6 +6575,30 @@ namespace Enf.OcsFFT.App.Views
             return ingressRate;
         }
 
+        private void ConfigureRollingClockDomains()
+        {
+            var session = _runPlanarShadow;
+            _rollingMathSharesPlanarClock = _runPlanarLive && _runDevice != null
+                && !_expertIndependentAdcTimers && session != null && session.IsForDevice(_runDevice)
+                && _runXferFamily != Enf.OcsFFT.Core.Signals.WireFamily.Raw
+                && DirectDrainSourcesMatchSession(_sources, session);
+            for (int line = 0; line < _sources.Length
+                && line < Enf.OcsFFT.App.Controls.NativeScopeChart.LineCount; line++)
+            {
+                object domain = null;
+                if (_runDevice != null && !_expertIndependentAdcTimers)
+                {
+                    var source = _sources[line] as Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource;
+                    if (source != null && source.IsFromDevice(_runDevice)) domain = _runDevice;
+                }
+                ScopeChart.SetLineClockDomain(line, domain);
+            }
+            // Nonplanar and independently paced operands have no proven
+            // common clock: retain the existing private math axis for them.
+            ScopeChart.SetLineClockDomain(5,
+                _rollingMathSharesPlanarClock ? (object)_runDevice : null, _rollingMathSharesPlanarClock);
+        }
+
         private void StartRolling()
         {
             if (RefuseNewRunWhileHeld()) return; // also covers deferred starts
@@ -6749,23 +6776,9 @@ namespace Enf.OcsFFT.App.Views
             EnsureRollingRetention();
             _maskOverlaySignature = ""; // BeginFixedFifoStream clears every line.
             ScopeChart.BeginFixedFifoStream(RollingMirrorTarget());   // R66 scrollback (mirror) + R282at-B13 (agent 3): FIFO-ONCE — the render series ride the fixed 2.10 Mpts ceiling, the retarget class is dead
-            // GPT-6 / OcsFFT analog-core work: bind each display line to the
-            // actual acquisition clock before the first drain can feed it.
-            // Same ENF device + synchronized ADC pacing => one shared axis.
-            // Independent ADC timers and non-device/synthetic inputs remain
-            // private clock domains; hardware identity alone is not sync proof.
-            for (int clockLine = 0; clockLine < _sources.Length
-                && clockLine < Enf.OcsFFT.App.Controls.NativeScopeChart.LineCount; clockLine++)
-            {
-                object clockDomain = null;
-                if (_runDevice != null && !_expertIndependentAdcTimers)
-                {
-                    var planarSrc = _sources[clockLine] as Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource;
-                    if (planarSrc != null && planarSrc.IsFromDevice(_runDevice))
-                        clockDomain = _runDevice;
-                }
-                ScopeChart.SetLineClockDomain(clockLine, clockDomain);
-            }
+            // Bind before the first drain. A synchronized non-RAW math line
+            // follows the acquisition axis; it is never an axis writer.
+            ConfigureRollingClockDomains();
             PrepareDisplayForRun();
             if (DisplayMode == 1) ScopeChart.SetAxisAutoRange(true, true);
             ApplyGraticule();
@@ -16585,6 +16598,12 @@ namespace Enf.OcsFFT.App.Views
                         rate, ChannelUnit(ch), DateTime.UtcNow.Ticks);
                 return chunk;
             }
+
+            // This clock belongs to the synchronized acquisition, not its
+            // visibility. A formula enabled later needs prior rate breaks even
+            // if neither operand was drawn at the time.
+            if (_rollingMathSharesPlanarClock && haveWireStart)
+                ScopeChart.NoteStreamClock(ch, wireStart, rate);
 
             // The same full-precision acquired values used by measurements and FFT,
             // before display-only Transform() / renderer density reduction.

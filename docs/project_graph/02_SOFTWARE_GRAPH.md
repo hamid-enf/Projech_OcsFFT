@@ -12,8 +12,8 @@ Every assembly, what it targets, what it depends on, and what is inside it.
 
 | Assembly | Output | Targets | Lang | C# files | C# lines | XAML | Public types |
 |---|---|---|---|---:|---:|---:|---:|
-| OcsFFT.App | WinExe | net10.0-windows | latest | 122 | 152,210 | 53 | 141 |
-| OcsFFT.App.Planar.Tests | Exe | net10.0-windows | (default) | 2 | 1,476 | 0 | 2 |
+| OcsFFT.App | WinExe | net10.0-windows | latest | 122 | 152,273 | 53 | 141 |
+| OcsFFT.App.Planar.Tests | Exe | net10.0-windows | (default) | 2 | 1,515 | 0 | 2 |
 | OcsFFT.Charting | Library | net10.0-windows | latest | 18 | 6,316 | 2 | 22 |
 | OcsFFT.Charting.Native | Library | net10.0-windows | latest | 43 | 12,095 | 0 | 106 |
 | OcsFFT.Core | Library | net10.0 | latest | 615 | 274,908 | 0 | 1989 |
@@ -88,18 +88,18 @@ One row per source folder, so a change can be located before it is made.
 | Folder | Files | Lines | Public types |
 |---|---:|---:|---:|
 | (root) | 4 | 2,522 | 4 |
-| Controls | 22 | 16,254 | 35 |
+| Controls | 22 | 16,298 | 35 |
 | Dialogs | 8 | 1,065 | 10 |
 | Robotics | 2 | 863 | 3 |
 | SelfTest | 1 | 4,876 | 1 |
 | Services | 11 | 4,696 | 26 |
-| Views | 74 | 121,934 | 85 |
+| Views | 74 | 121,953 | 85 |
 
 ### OcsFFT.App.Planar.Tests
 
 | Folder | Files | Lines | Public types |
 |---|---:|---:|---:|
-| (root) | 2 | 1,476 | 2 |
+| (root) | 2 | 1,515 | 2 |
 
 ### OcsFFT.Charting
 
@@ -175,11 +175,11 @@ defects hid longest.
 | Lines | File | Assembly |
 |---:|---|---|
 | 48,612 | OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs | OcsFFT.Core |
-| 31,581 | OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | OcsFFT.App |
+| 31,600 | OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | OcsFFT.App |
 | 12,825 | OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs | OcsFFT.App |
 | 7,588 | OcsFFT_Solution/src/OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs | OcsFFT.App |
 | 6,403 | OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.cs | OcsFFT.Transport |
-| 5,808 | OcsFFT_Solution/src/OcsFFT.App/Controls/NativeScopeChart.cs | OcsFFT.App |
+| 5,852 | OcsFFT_Solution/src/OcsFFT.App/Controls/NativeScopeChart.cs | OcsFFT.App |
 | 5,276 | OcsFFT_Solution/src/OcsFFT.App/Views/SignalLabWindow.xaml.cs | OcsFFT.App |
 | 4,876 | OcsFFT_Solution/src/OcsFFT.App/SelfTest/NativeChartingTests.cs | OcsFFT.App |
 | 4,734 | OcsFFT_Solution/src/OcsFFT.Transport/EnfDeviceSelfTest.cs | OcsFFT.Transport |

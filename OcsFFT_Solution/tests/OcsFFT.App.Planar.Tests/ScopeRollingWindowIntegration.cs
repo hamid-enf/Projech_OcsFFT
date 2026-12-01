@@ -84,8 +84,10 @@ internal static class ScopeRollingWindowIntegration
         RunTickMathDisplay(AcquireMode.HighRes, 3, false);
         RunTickMathDisplay(AcquireMode.HighRes, 1, false);
         RunTickMathDisplay(AcquireMode.Sample, 3, true);
-        RunTickLateMathAfterModeChange();
+        RunTickLateMathAfterModeChange(false);
+        RunTickLateMathAfterModeChange(true);
         RunMirrorGeometryHistory();
+        RunDerivedClockOwnership();
         RunRollingFaultRetirement();
         RunRollingTickMappingPolicy();
     }
@@ -714,7 +716,7 @@ internal static class ScopeRollingWindowIntegration
     // A formula is enabled only after the two synchronized channels have
     // crossed an output-rate change. Index equality alone is not proof that
     // the math line's private piecewise time axis has the same history.
-    private static void RunTickLateMathAfterModeChange()
+    private static void RunTickLateMathAfterModeChange(bool initiallyHidden)
     {
         OscilloscopeWindow window = null;
         PlanarLiveSession session = null;
@@ -727,7 +729,6 @@ internal static class ScopeRollingWindowIntegration
             Set(window, "_hideChartRender", false);
             var chart = Get<Enf.OcsFFT.App.Controls.NativeScopeChart>(window, "ScopeChart");
             chart.BeginFixedFifoStream(4096);
-            chart.SetLineClockDomain(0, device); chart.SetLineClockDomain(2, device);
             session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0, 2 }, 65536, null,
                 new[] { "CH1", "CH3" });
             var a = new PlanarChannelStreamSource(session, device, 0, "CH1", 1000);
@@ -736,6 +737,7 @@ internal static class ScopeRollingWindowIntegration
             Set(window, "_runDevice", device); Set(window, "_runPlanarShadow", session);
             Set(window, "_runPlanarLive", true); Set(window, "_runXferFamily", WireFamily.Average);
             Set(window, "_runPlanarSourcesFrozen", new[] { a, b });
+            typeof(OscilloscopeWindow).GetMethod("ConfigureRollingClockDomains", PrivateInstance).Invoke(window, null);
             ScopeTapHub.RunStarted(sources.Length, 1000.0 / 3, "rolling", 16,
                 AcquisitionProvenance.Default, out producer);
             Type contextType = typeof(OscilloscopeWindow).GetNestedType("DrainTapContext", BindingFlags.NonPublic);
@@ -750,7 +752,7 @@ internal static class ScopeRollingWindowIntegration
                 inputType.GetField("PointsPerTick").SetValue(inputs, 1000);
                 inputType.GetField("MathVdiv").SetValue(inputs, 1.0);
                 var visible = (bool[])inputType.GetField("Visible").GetValue(inputs);
-                visible[0] = visible[2] = true;
+                visible[0] = visible[2] = !initiallyHidden || k == 2;
                 Set(window, "_drainInputs", inputs);
                 if (k == 2)
                 {
@@ -768,8 +770,8 @@ internal static class ScopeRollingWindowIntegration
             }
             double oldTime = double.NaN, chTime = double.NaN, mathTime = double.NaN;
             long end = Get<long>(window, "_mathLastEndIndex");
-            historical = chart.TryGetStreamSampleTimeSeconds(0, 0, out oldTime)
-                && Math.Abs(oldTime - 0.001) < 1e-12;
+            historical = initiallyHidden || (chart.TryGetStreamSampleTimeSeconds(0, 0, out oldTime)
+                && Math.Abs(oldTime - 0.001) < 1e-12);
             lateMath = end > 0 && chart.TryGetStreamSampleTimeSeconds(0, end - 1, out chTime)
                 && chart.TryGetStreamSampleTimeSeconds(5, end - 1, out mathTime)
                 && Math.Abs(chTime - mathTime) < 1e-12;
@@ -793,8 +795,10 @@ internal static class ScopeRollingWindowIntegration
             if (session != null) session.Dispose();
             device.Dispose();
         }
-        SelfTestHost.Check(historical, "rolling tick retains historical group centre across mode change", detail);
-        SelfTestHost.Check(lateMath, "rolling tick late math shares pre-existing rate history", detail);
+        if (!initiallyHidden)
+            SelfTestHost.Check(historical, "rolling tick retains historical group centre across mode change", detail);
+        SelfTestHost.Check(lateMath, "rolling tick late math shares pre-existing rate history"
+            + (initiallyHidden ? " with hidden operands" : ""), detail);
     }
 
     private static void RunMirrorGeometryHistory()
@@ -832,6 +836,41 @@ internal static class ScopeRollingWindowIntegration
         }
         catch (Exception ex) { detail = ex.ToString(); }
         SelfTestHost.Check(ok, "mirror retains geometry epochs through render, cursor and user deskew", detail);
+    }
+
+    private static void RunDerivedClockOwnership()
+    {
+        bool ok = false; string detail = "";
+        try
+        {
+            var chart = new Enf.OcsFFT.App.Controls.NativeScopeChart();
+            chart.BeginFixedFifoStream(4096);
+            object device = new object();
+            chart.SetLineClockDomain(0, device);
+            chart.SetLineClockDomain(5, device, true);
+            // The owner records epochs even if no channel was painted.
+            chart.NoteStreamClock(0, 0, 1000);
+            chart.NoteStreamClock(0, 10, 500);
+            chart.FeedStreamMirror(0, new double[10], 1000, 0, 0);
+            chart.FeedStreamMirror(0, new double[10], 500, 0, 10);
+            chart.FeedStreamMirror(5, new double[2], 1000, 0, 5);
+            bool crossingRejected = false, wrongRateRejected = false;
+            try { chart.FeedStreamMirror(5, new double[4], 1000, 0, 8); }
+            catch (InvalidOperationException) { crossingRejected = true; }
+            try { chart.FeedStreamMirror(5, new double[2], 1000, 0, 10); }
+            catch (InvalidOperationException) { wrongRateRejected = true; }
+            chart.FeedStreamMirror(5, new double[2], 500, 0, 10);
+            double channel = double.NaN, math = double.NaN;
+            ok = crossingRejected && wrongRateRejected
+                && chart.TryGetStreamSampleTimeSeconds(0, 10, out channel)
+                && chart.TryGetStreamSampleTimeSeconds(5, 10, out math)
+                && Math.Abs(channel - 0.010) < 1e-12 && Math.Abs(math - channel) < 1e-12
+                && chart.StreamBackwardChunkDrops() == 0;
+            detail = "crossing=" + crossingRejected + " wrongRate=" + wrongRateRejected
+                + " channel/math=" + channel + "/" + math;
+        }
+        catch (Exception ex) { detail = ex.ToString(); }
+        SelfTestHost.Check(ok, "derived clock rejects late wrong-rate or cross-epoch feeds without changing acquisition history", detail);
     }
 
     private static void RunRollingFaultRetirement()

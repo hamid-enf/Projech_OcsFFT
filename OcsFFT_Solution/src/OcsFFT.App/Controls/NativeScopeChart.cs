@@ -378,6 +378,7 @@ namespace Enf.OcsFFT.App.Controls
         private readonly Enf.OcsFFT.Core.Signals.SharedTimeAxis[] _lineTimeAxes =
             new Enf.OcsFFT.Core.Signals.SharedTimeAxis[LineCount];
         private readonly object[] _lineClockDomains = new object[LineCount];
+        private readonly bool[] _lineClockFollower = new bool[LineCount];
         private readonly object _clockDomainGate = new object();
         private readonly long[] _streamPosition = new long[LineCount];
         private readonly double[] _lineSkewSeconds = new double[LineCount];
@@ -1316,7 +1317,16 @@ namespace Enf.OcsFFT.App.Controls
         /// means unknown/private and therefore never joins another line.</summary>
         public void SetLineClockDomain(int line, object clockIdentity)
         {
+            SetLineClockDomain(line, clockIdentity, false);
+        }
+
+        // Derived data may read a physical axis but must never seed or break
+        // it from a late queue; only acquisition channels are clock writers.
+        public void SetLineClockDomain(int line, object clockIdentity, bool follower)
+        {
             CheckLine(line);
+            if (follower && clockIdentity == null)
+                throw new ArgumentException("A clock follower needs a known clock identity.", "clockIdentity");
             object key = clockIdentity ?? new object();
             lock (_clockDomainGate)
             {
@@ -1334,8 +1344,29 @@ namespace Enf.OcsFFT.App.Controls
                         break;
                     }
                 }
+                if (follower && axis == null)
+                    throw new InvalidOperationException("A derived line requires an already assigned acquisition clock.");
                 _lineClockDomains[line] = key;
+                _lineClockFollower[line] = follower;
                 _lineTimeAxes[line] = axis ?? new Enf.OcsFFT.Core.Signals.SharedTimeAxis();
+            }
+        }
+
+        // Record acquisition timing even when its chart line is hidden. This
+        // is called only by the owning synchronized acquisition path, not by
+        // derived data. It does not create waveform samples or a mirror ring.
+        public void NoteStreamClock(int line, long firstIndex, double sampleRateHz)
+        {
+            CheckLine(line);
+            if (firstIndex < 0 || !(sampleRateHz > 0) || double.IsInfinity(sampleRateHz))
+                throw new ArgumentOutOfRangeException("sampleRateHz");
+            double dx = 1.0 / sampleRateHz;
+            lock (_mirrorGates[line])
+            {
+                if (_lineClockFollower[line]) throw new InvalidOperationException("A derived line cannot write the acquisition clock.");
+                var axis = _lineTimeAxes[line];
+                if (!axis.IsSeeded) axis.Seed(firstIndex, dx);
+                else if (firstIndex >= axis.FirstIndex) axis.Break(firstIndex, dx);
             }
         }
 
@@ -1459,6 +1490,16 @@ namespace Enf.OcsFFT.App.Controls
 
             lock (_mirrorGates[line])
             {
+                if (_lineClockFollower[line])
+                {
+                    var snapshot = _lineTimeAxes[line].GetSnapshot();
+                    Enf.OcsFFT.Core.Signals.TimeAxisBreak segment;
+                    long nextBreak;
+                    if (!snapshot.TryGetSegmentSpanAt(wireStartIndex, out segment, out nextBreak)
+                        || Math.Abs(segment.SecondsPerSample - dx) > dx * 1e-9
+                        || wireStartIndex > long.MaxValue - n || wireStartIndex + n > nextBreak)
+                        throw new InvalidOperationException("Derived samples do not fit a known acquisition-clock epoch.");
+                }
                 int cap = Math.Max(256, Math.Min(MirrorMaxCapacity, _fifoCapacity));
                 // A finite capture may be borrowed read-only. Starting a
                 // stream must allocate its own writable ring, not overwrite
@@ -1506,8 +1547,11 @@ namespace Enf.OcsFFT.App.Controls
                 // Update only this line's physical clock domain. Sibling
                 // channels share the same axis object; independent timers do not.
                 Enf.OcsFFT.Core.Signals.SharedTimeAxis axis = _lineTimeAxes[line];
-                if (!axis.IsSeeded) axis.Seed(wireStartIndex, dx);
-                else if (wireStartIndex >= axis.FirstIndex) axis.Break(wireStartIndex, dx);
+                if (!_lineClockFollower[line])
+                {
+                    if (!axis.IsSeeded) axis.Seed(wireStartIndex, dx);
+                    else if (wireStartIndex >= axis.FirstIndex) axis.Break(wireStartIndex, dx);
+                }
 
                 List<MirrorEpoch> epochs = _mirrorEpochs[line];
                 if (!_gridUniform[line] || _gridTotal[line] == 0 || epochs.Count == 0)

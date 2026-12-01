@@ -114,6 +114,14 @@ assert 'RollingGroupCentreSeconds(tickRateR66, mathDecimation, mathMode)' in tic
 assert 'mathCentre, mathAnchor, mathCentre);' in tick
 assert 'FeedStreamMirrorWithGroupCentre(ch, view, rate, xOffset, wireStart, groupCentreR634)' in scope
 print('PASS shared rolling group-centre uses the raw clock for channels and math (static wiring only)')
+assert 'ConfigureRollingClockDomains();' in scope
+assert 'DirectDrainSourcesMatchSession(_sources, session)' in scope
+assert 'ScopeChart.NoteStreamClock(ch, wireStart, rate);' in scope
+chart = Path('OcsFFT_Solution/src/OcsFFT.App/Controls/NativeScopeChart.cs').read_text(encoding='utf-8-sig')
+assert 'if (_lineClockFollower[line])' in chart
+assert 'Derived samples do not fit a known acquisition-clock epoch.' in chart
+assert 'if (!_lineClockFollower[line])' in chart
+print('PASS synchronized rolling math follows a guarded acquisition clock (static wiring only)')
 assert '&& PlanarFastMetricsEligibleForWire(_runXferFamily);' in scope
 policy = scope.split('internal static bool PlanarFastMetricsEligibleForWire(', 1)[1].split('private bool IsFastMetricsReadoutActive()', 1)[0]
 assert 'return family == Enf.OcsFFT.Core.Signals.WireFamily.Raw;' in policy
