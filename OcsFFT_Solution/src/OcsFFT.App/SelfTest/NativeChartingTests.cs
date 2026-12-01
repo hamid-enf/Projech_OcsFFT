@@ -106,6 +106,7 @@ namespace Enf.OcsFFT.App
             PlanarAdvancedProjectionAndDecimation();
             PlanarAutoSynchronizedBlock();
             PlanarNormalFitProbe();
+            PlanarRollingSynchronizedBlocks();
             PlanarSegmentedSynchronizedBlocks();
             PlanarWarningIndependence();
             PlanarTriggerIngressHealth();
@@ -459,6 +460,96 @@ namespace Enf.OcsFFT.App
                 CoreSelfTest.Check(ok, "planar timed trigger probe reads all planes together and refuses skewed cursors");
             }
             finally { session.Dispose(); device.Dispose(); }
+        }
+
+        private static void PlanarRollingSynchronizedBlocks()
+        {
+            var device = new TestPlanarFeedDevice();
+            var session = new Enf.OcsFFT.Core.Acquisition.PlanarLiveSession(device,
+                Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16, new[] { 0, 2 }, 65536, null,
+                new[] { "CH1", "CH3" });
+            try
+            {
+                var a = new Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource(session, device, 0, "CH1", 1000);
+                var b = new Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource(session, device, 1, "CH3", 1000);
+                var planes = new[] { a, b };
+                var reader = new Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedReader(session, planes, 1000);
+                var frame = new Enf.OcsFFT.Core.Acquisition.PlanarFrameGroup
+                {
+                    FirstSampleIndex = 0, SampleCount = 4, SampleRateHz = 1000,
+                    Format = Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH3" },
+                    LinearMaps = new[] { Enf.OcsFFT.Core.Acquisition.ChannelLinearMap.Identity(16),
+                        Enf.OcsFFT.Core.Acquisition.ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { new short[] { 1, 2, 3, 4 }, new short[] { 11, 12, 13, 14 } }
+                };
+                device.Emit(frame); frame.FirstSampleIndex = 6; device.Emit(frame);
+                var blocks = new System.Collections.Generic.List<Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedBlock>();
+                int delivered = Enf.OcsFFT.App.Views.OscilloscopeWindow.PumpPlanarRollingBlocks(reader, planes, 4, 8,
+                    delegate { return false; }, delegate { return false; }, delegate(Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedBlock block) { blocks.Add(block); });
+                bool ok = delivered == 2 && blocks.Count == 2 && blocks[0].Count == 4 && blocks[0].GapAfter
+                    && blocks[0].StartG == 0 && blocks[0].Planes[1][3] == 14
+                    && blocks[1].StartG == 6 && blocks[1].SkippedSamples == 2 && blocks[1].SkippedGapEvents == 1
+                    && blocks[1].Planes[0][0] == 1 && blocks[1].Planes[1][0] == 11
+                    && a.EmitWireIndex == 10 && b.EmitWireIndex == 10 && a.GapSamples == 2 && b.GapSamples == 2;
+                CoreSelfTest.Check(ok, "rolling planar pump feeds synchronized planes with a visible gap and one shared budget");
+            }
+            finally { session.Dispose(); device.Dispose(); }
+
+            var cancelDevice = new TestPlanarFeedDevice();
+            var cancelSession = new Enf.OcsFFT.Core.Acquisition.PlanarLiveSession(cancelDevice,
+                Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16, new[] { 0 }, 65536, null, new[] { "CH1" });
+            try
+            {
+                var source = new Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource(cancelSession, cancelDevice, 0, "CH1", 1000);
+                var planes = new[] { source };
+                var reader = new Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedReader(cancelSession, planes, 1000);
+                cancelDevice.Emit(new Enf.OcsFFT.Core.Acquisition.PlanarFrameGroup
+                {
+                    FirstSampleIndex = 0, SampleCount = 8, SampleRateHz = 1000,
+                    Format = Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16, ChannelIds = new[] { "CH1" },
+                    LinearMaps = new[] { Enf.OcsFFT.Core.Acquisition.ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { new short[] { 1, 2, 3, 4, 5, 6, 7, 8 } }
+                });
+                int calls = 0, seen = 0;
+                int delivered = Enf.OcsFFT.App.Views.OscilloscopeWindow.PumpPlanarRollingBlocks(reader, planes, 4, 8,
+                    delegate { return ++calls == 2; }, delegate { return false; },
+                    delegate(Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedBlock block) { seen++; });
+                bool ok = delivered == 0 && seen == 0 && source.EmitWireIndex == 4;
+                delivered = Enf.OcsFFT.App.Views.OscilloscopeWindow.PumpPlanarRollingBlocks(reader, planes, 2, 4,
+                    delegate { return false; }, delegate { return true; },
+                    delegate(Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedBlock block) { seen++; });
+                ok &= delivered == 1 && seen == 1 && source.EmitWireIndex == 6;
+                CoreSelfTest.Check(ok, "rolling planar pump checks cancellation after read and serves one fair block before time-boxing");
+            }
+            finally { cancelSession.Dispose(); cancelDevice.Dispose(); }
+
+            // SUM ingress is already calibrated Float64 rather than Int16.
+            var floatDevice = new TestPlanarFeedDevice();
+            var floatSession = new Enf.OcsFFT.Core.Acquisition.PlanarLiveSession(floatDevice,
+                Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Float64, new[] { 0, 1 }, 65536, null, new[] { "CH1", "CH2" });
+            try
+            {
+                var a = new Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource(floatSession, floatDevice, 0, "CH1", 1000);
+                var b = new Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource(floatSession, floatDevice, 1, "CH2", 1000);
+                var planes = new[] { a, b };
+                var reader = new Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedReader(floatSession, planes, 1000);
+                floatDevice.Emit(new Enf.OcsFFT.Core.Acquisition.PlanarFrameGroup
+                {
+                    FirstSampleIndex = 20, SampleCount = 4, SampleRateHz = 1000,
+                    Format = Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Float64, ChannelIds = new[] { "CH1", "CH2" },
+                    LinearMaps = new[] { Enf.OcsFFT.Core.Acquisition.ChannelLinearMap.Identity(64),
+                        Enf.OcsFFT.Core.Acquisition.ChannelLinearMap.Identity(64) },
+                    Float64Planes = new[] { new double[] { 1.25, 2.5, 3.75, 5 }, new double[] { -1.25, -2.5, -3.75, -5 } }
+                });
+                bool values = false;
+                int delivered = Enf.OcsFFT.App.Views.OscilloscopeWindow.PumpPlanarRollingBlocks(reader, planes, 4, 4,
+                    delegate { return false; }, delegate { return false; },
+                    delegate(Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedBlock block)
+                    { values = block.StartG == 20 && block.Count == 4 && block.Planes[0][2] == 3.75 && block.Planes[1][2] == -3.75; });
+                CoreSelfTest.Check(delivered == 1 && values && a.EmitWireIndex == 24 && b.EmitWireIndex == 24,
+                    "rolling planar pump preserves synchronized Float64 engineering values");
+            }
+            finally { floatSession.Dispose(); floatDevice.Dispose(); }
         }
 
         private sealed class SegmentPairedTestTrigger : Enf.OcsFFT.Core.Signals.IPairedStreamTrigger

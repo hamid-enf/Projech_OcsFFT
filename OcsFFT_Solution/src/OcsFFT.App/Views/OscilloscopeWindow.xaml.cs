@@ -472,6 +472,7 @@ namespace Enf.OcsFFT.App.Views
         private long _pathAutoPlanar;
         private long _pathAutoFallback;
         private long _pathSegmentPlanarBlocks;
+        private long _pathRollingPlanarBlocks;
         private string _planarLastDeclineReason;
         private long _planarBuildLastMsBits;
         private long _planarBuildMaxMsBits;
@@ -12168,6 +12169,9 @@ namespace Enf.OcsFFT.App.Views
             public double ProvRate = -1.0;
             public int ProvDepth = -1;
             public Enf.OcsFFT.Core.Signals.DrainStageProfiler Profile;
+            public Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedReader RollingReader;
+            public Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource[] RollingPlanes;
+            public Enf.OcsFFT.Core.Acquisition.PlanarLiveSession RollingSession;
             public DrainTapContext(ScopeTapProducer producer) { Producer = producer; }
         }
 
@@ -13677,6 +13681,124 @@ namespace Enf.OcsFFT.App.Views
             return true;
         }
 
+        // Each callback receives one contiguous block from the SAME source
+        // positions. The first slice is serviced even if the time box has
+        // expired, like the legacy fair pass; later slices honor the budget.
+        // A cancellation after Read may leave a block consumed but not fed.
+        internal static int PumpPlanarRollingBlocks(
+            Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedReader reader,
+            Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource[] planes,
+            int slice, int budget, Func<bool> cancelled, Func<bool> timeExpired,
+            Action<Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedBlock> consume)
+        {
+            if (reader == null || planes == null || planes.Length == 0 || planes[0] == null || consume == null)
+                throw new ArgumentException("A synchronized rolling reader and all-plane consumer are required.");
+            if (slice < 1 || slice > Enf.OcsFFT.Core.Acquisition.PlanarAcquisitionStore.MaxSynchronizedDisplayPoints || budget < 0)
+                throw new ArgumentOutOfRangeException("slice");
+            int delivered = 0, consumed = 0;
+            while (budget - consumed >= slice && planes[0].BufferedCount >= slice)
+            {
+                if (cancelled != null && cancelled()) break;
+                if (delivered > 0 && timeExpired != null && timeExpired()) break;
+                var block = reader.Read(slice);
+                if (cancelled != null && cancelled()) break;
+                if (block.Count == 0) break;
+                consume(block);
+                consumed += block.Count;
+                delivered++;
+            }
+            return delivered;
+        }
+
+        private void StopPlanarRollingBlockFailure(int myGen,
+            Enf.OcsFFT.Core.Acquisition.PlanarLiveSession session, ScopeTapProducer producer, string detail)
+        {
+            DisablePlanarTapsForProducer(producer);
+            if (Interlocked.Exchange(ref _planarFaultStopGeneration, myGen) == myGen) return;
+            string why = "Planar rolling acquisition stopped: synchronized block failed: " + detail
+                + ". Restart acquisition; a partially processed block is not retried.";
+            Log.Warn(why);
+            Dispatcher.BeginInvoke(new Action(delegate
+            {
+                if (myGen != Volatile.Read(ref _drainGeneration) || !_running
+                    || !object.ReferenceEquals(session, _runPlanarShadow)) return;
+                Stop(why);
+            }));
+        }
+
+        private bool DrainPlanarRollingBlocks(int myGen, DrainTapContext tapContext,
+            Enf.OcsFFT.Core.Acquisition.PlanarLiveSession session, double tickRate, int tickPoints, int decimation, long tickStart)
+        {
+            try
+            {
+                var planes = MapAdvancedPlanarSources(_sources, session);
+                if (planes == null || !_runPlanarLive || _runDevice == null || !session.IsForDevice(_runDevice))
+                    throw new InvalidOperationException("the source set no longer matches its planar session");
+                double expectedRate = tickRate * Math.Max(1, decimation);
+                RequirePlanarTriggerRate(planes[0].SampleRateHz, expectedRate);
+                if (tapContext.RollingReader == null)
+                {
+                    tapContext.RollingReader = new Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedReader(session, planes, expectedRate);
+                    tapContext.RollingPlanes = planes;
+                    tapContext.RollingSession = session;
+                }
+                else
+                {
+                    if (!object.ReferenceEquals(tapContext.RollingSession, session))
+                        throw new InvalidOperationException("the planar session changed during the drain");
+                    for (int p = 0; p < planes.Length; p++)
+                        if (!object.ReferenceEquals(planes[p], tapContext.RollingPlanes[p]))
+                            throw new InvalidOperationException("the planar source mapping changed during the drain");
+                }
+                int slice = Math.Min(StreamDrain.SlicePointsPerPull,
+                    Math.Max(64, (int)Math.Ceiling(tickRate * TickIntervalMs / 1000.0)));
+                if (slice > tickPoints) slice = tickPoints;
+                if (slice > _drainTickBudget) slice = _drainTickBudget;
+                if (slice < 1) return true;
+                _drainRoundSliceLen = slice;
+                bool[] processed = new bool[_sources.Length];
+                for (int p = 0; p < planes.Length; p++)
+                {
+                    int ch = session.GetScopeChannelForPlane(p);
+                    _chanCfg[ch].SetSampleRate(tickRate);
+                    _tickMeas[ch].Reset();
+                }
+                double boxMs = _lastTimeBoxFraction * _tickElapsedMs;
+                PumpPlanarRollingBlocks(tapContext.RollingReader, planes, slice, _drainTickBudget,
+                    delegate { return myGen != Volatile.Read(ref _drainGeneration) || !_running; },
+                    delegate { return 1000.0 * (System.Diagnostics.Stopwatch.GetTimestamp() - tickStart)
+                        / System.Diagnostics.Stopwatch.Frequency >= boxMs; },
+                    delegate(Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedBlock block)
+                    {
+                        Interlocked.Increment(ref _pathRollingPlanarBlocks);
+                        for (int p = 0; p < planes.Length; p++)
+                        {
+                            if (myGen != Volatile.Read(ref _drainGeneration)) return;
+                            int ch = session.GetScopeChannelForPlane(p);
+                            _chanPulledTotal[ch] += block.Count;
+                            double[] acquired = ProcessAcquiredChunk(ch, block.Planes[p], block.GapAfter, block.StartG, tapContext);
+                            if (acquired.Length > 0) processed[ch] = true;
+                        }
+                    });
+                if (myGen != Volatile.Read(ref _drainGeneration)) return false;
+                for (int p = 0; p < planes.Length; p++)
+                {
+                    int ch = session.GetScopeChannelForPlane(p);
+                    if (processed[ch]) RecordAcquisitionVpp(ch, _tickMeas[ch]);
+                }
+                double drainMs = 1000.0 * (System.Diagnostics.Stopwatch.GetTimestamp() - tickStart)
+                    / System.Diagnostics.Stopwatch.Frequency;
+                _drainMsSum += drainMs; _drainMsCount++;
+                if (drainMs > _drainMsMax) _drainMsMax = drainMs;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                StopPlanarRollingBlockFailure(myGen, session, tapContext.Producer, ex.Message);
+                return false;
+            }
+        }
+
         private void RunDrainTick(int myGen, DrainTapContext tapContext)
         {
             if (myGen != Volatile.Read(ref _drainGeneration) || !_running || _triggerMode) return;
@@ -13929,6 +14051,21 @@ namespace Enf.OcsFFT.App.Views
             {
                 DisablePlanarTapsForProducer(tapContext.Producer);
             }
+            // Non-RAW planar data still uses the existing channel processing
+            // pipeline, but acquisition is now one shared cursor/block, not
+            // independent per-channel pulls. Nonplanar sources keep the old
+            // fair/round-robin path.
+            bool planarBlockDrain = _runPlanarLive && planarSession != null
+                && _runXferFamily != Enf.OcsFFT.Core.Signals.WireFamily.Raw;
+            if (planarBlockDrain)
+            {
+                // The shared pump does not have separate fair/round phases;
+                // charge its work to the round bucket instead of "other".
+                fairPhaseEnd = System.Diagnostics.Stopwatch.GetTimestamp();
+                if (!DrainPlanarRollingBlocks(myGen, tapContext, planarSession, tickRateR66, tickPointsR66,
+                    tickInR66 != null ? tickInR66.DecimFactor : _decimFactor, tickStart)) return;
+                roundPhaseEnd = System.Diagnostics.Stopwatch.GetTimestamp();
+            }
 
             for (int ch = 0; ch < _sources.Length; ch++)
             {
@@ -13940,6 +14077,7 @@ namespace Enf.OcsFFT.App.Views
                     Interlocked.Increment(ref _pathDirectSourceSkips);
                     continue;
                 }
+                if (planarBlockDrain) continue;
 
                 // E-3 (R8-1): the cfg rate rides the frozen snapshot (the
                 // raw field stays as the pre-publish belt only).
@@ -20946,6 +21084,7 @@ namespace Enf.OcsFFT.App.Views
                         + ",autoPlanar:" + Interlocked.Read(ref _pathAutoPlanar).ToString(CultureInfo.InvariantCulture)
                         + ",autoFallback:" + Interlocked.Read(ref _pathAutoFallback).ToString(CultureInfo.InvariantCulture)
                         + ",segPlanarBlocks:" + Interlocked.Read(ref _pathSegmentPlanarBlocks).ToString(CultureInfo.InvariantCulture)
+                        + ",rollPlanarBlocks:" + Interlocked.Read(ref _pathRollingPlanarBlocks).ToString(CultureInfo.InvariantCulture)
                         + (censusPlanar == null ? " planarNow=none" :
                             " planarNow=frames:" + censusPlanar.IngestedFrames.ToString(CultureInfo.InvariantCulture)
                             + ",rejected:" + censusPlanar.RejectedFrames.ToString(CultureInfo.InvariantCulture)

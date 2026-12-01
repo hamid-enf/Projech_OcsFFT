@@ -16,6 +16,7 @@ internal static class Program
         "PlanarAdvancedProjectionAndDecimation",
         "PlanarAutoSynchronizedBlock",
         "PlanarNormalFitProbe",
+        "PlanarRollingSynchronizedBlocks",
         "PlanarSegmentedSynchronizedBlocks"
     };
 

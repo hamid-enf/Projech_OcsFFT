@@ -17,6 +17,7 @@ checks = {
     'AUTO planar sweep counted': 'if (planarBlock != null) Interlocked.Increment(ref _pathAutoPlanar);',
     'AUTO fallback sweep counted': 'else Interlocked.Increment(ref _pathAutoFallback);',
     'segmented planar block counted': 'Interlocked.Increment(ref _pathSegmentPlanarBlocks);',
+    'rolling synchronized block counted': 'Interlocked.Increment(ref _pathRollingPlanarBlocks);',
     'fast handling counted': 'Interlocked.Increment(ref _pathTriggerFastHandled);',
     'lifetime scope named': '" pathLife=legacy:"',
 }
@@ -24,7 +25,7 @@ for label, needle in checks.items():
     assert scope.count(needle) == 1, f'{label}: expected exactly one instrumentation site'
     print('PASS', label)
 for field in ('LegacyChunkCalls', 'DirectSourceSkips', 'TriggerFastHandled',
-              'TriggerEdgeFallback', 'TriggerAdvanced', 'TriggerAdvancedPlanar', 'AutoPlanar', 'AutoFallback', 'SegmentPlanarBlocks'):
+              'TriggerEdgeFallback', 'TriggerAdvanced', 'TriggerAdvancedPlanar', 'AutoPlanar', 'AutoFallback', 'SegmentPlanarBlocks', 'RollingPlanarBlocks'):
     assert scope.count(f'Interlocked.Read(ref _path{field})') == 1, field
     assert scope.count(f'Interlocked.Increment(ref _path{field})') == 1, field
     print('PASS atomic increment and census read', field)
@@ -66,6 +67,14 @@ assert 'Interlocked.Exchange(ref _planarFaultStopGeneration, myGen)' in fault_he
 assert 'object.ReferenceEquals(ingress, _runPlanarShadow)' in fault_helper
 assert 'Stop(why);' in fault_helper
 print('PASS observed rolling ingress faults queue a generation-guarded stop before legacy drain (static wiring only)')
+rolling = scope.split('private bool DrainPlanarRollingBlocks(', 1)[1].split('private void RunDrainTick(', 1)[0]
+assert 'new Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedReader(session, planes, expectedRate)' in rolling
+assert 'ProcessAcquiredChunk(ch, block.Planes[p], block.GapAfter, block.StartG, tapContext)' in rolling
+assert 'StopPlanarRollingBlockFailure(myGen, session, tapContext.Producer, ex.Message)' in rolling
+assert 'bool planarBlockDrain = _runPlanarLive && planarSession != null' in tick
+assert 'if (planarBlockDrain) continue;' in tick
+print('PASS non-RAW planar rolling pulls synchronized blocks and retains shared channel processing (static wiring only)')
+
 
 assert 'DisablePlanarTapsForProducer(producer);' in fault_helper
 assert 'DisablePlanarTapsForProducer(tapContext.Producer);' in tick
