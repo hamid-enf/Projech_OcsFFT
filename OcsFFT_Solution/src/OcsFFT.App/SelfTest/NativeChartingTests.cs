@@ -283,6 +283,11 @@ namespace Enf.OcsFFT.App
                     && object.ReferenceEquals(advancedPlanes[0], a) && object.ReferenceEquals(advancedPlanes[1], b)
                     && Enf.OcsFFT.App.Views.OscilloscopeWindow.MapAdvancedPlanarSources(
                         new Enf.OcsFFT.Core.Signals.ISampleSource[] { nonplanar }, null) == null;
+                bool aligned = Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarAdvancedCursorsAligned(advancedPlanes);
+                b.SyncCursorTo(7);
+                bool unaligned = !Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarAdvancedCursorsAligned(advancedPlanes);
+                a.SyncCursorTo(7);
+                bool alignedAgain = Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarAdvancedCursorsAligned(advancedPlanes);
                 bool nonPlanarFallsBack = !Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarEdgeFastEligible(
                     new Enf.OcsFFT.Core.Signals.ISampleSource[] { nonplanar }, null, 0, 8, 16);
                 bool oversizedRefused = false;
@@ -311,8 +316,8 @@ namespace Enf.OcsFFT.App
                     "direct drain requires the complete correctly mapped source set of its own planar session");
                 CoreSelfTest.Check(edgeDirect && nonPlanarFallsBack && oversizedRefused && foreignEdgeRefused,
                     "planar edge refuses oversized or mismatched sources instead of silently falling back");
-                CoreSelfTest.Check(advancedMapping && foreignAdvancedRefused,
-                    "planar advanced capture maps session planes and refuses foreign sources");
+                CoreSelfTest.Check(advancedMapping && foreignAdvancedRefused && aligned && unaligned && alignedAgain,
+                    "planar advanced capture maps session planes, detects cursor skew and refuses foreign sources");
             }
             finally { other.Dispose(); first.Dispose(); device.Dispose(); }
         }

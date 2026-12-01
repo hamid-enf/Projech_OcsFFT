@@ -11,7 +11,7 @@ checks = {
     'edge fallback counted at call':
         'Interlocked.Increment(ref _pathTriggerEdgeFallback);\n                            result = TriggeredAcquisition.CaptureMulti(',
     'advanced counted at call':
-        'Interlocked.Increment(ref _pathTriggerAdvanced);\n                        // AUTO',
+        'Interlocked.Increment(ref _pathTriggerAdvanced);\n                        // The AUTO',
     'planar advanced counted at runner':
         'Interlocked.Increment(ref _pathTriggerAdvancedPlanar);\n            var captured = Enf.OcsFFT.Core.Acquisition.PlanarAdvancedTriggerRunner.Capture(',
     'fast handling counted': 'Interlocked.Increment(ref _pathTriggerFastHandled);',
@@ -82,6 +82,7 @@ assert 'PlanarAdvancedTriggerRunner.Capture(' in advanced
 assert advanced.index('RequireHealthyPlanarTriggerIngress(session);') < advanced.index('PlanarAdvancedTriggerRunner.Capture(')
 assert advanced.count('RequireHealthyPlanarTriggerIngress(session);') == 2
 assert 'RequirePlanarTriggerRate(captured.SampleRateHz, expectedRawRate);' in advanced
-assert '!_autoMode && !probeNormalFit' in scope
+assert '!probeNormalFit\n                            && TryCaptureMultiPlanarAdvanced(' in scope
+assert 'autoAllowsAlignmentFallback && !PlanarAdvancedCursorsAligned(byPlane)' in advanced
 assert 'result = TriggeredAcquisition.CaptureMultiAdvanced(' in scope
-print('PASS normal planar advanced capture wired; AUTO/probe and nonplanar fallback remain (static wiring only)')
+print('PASS planar advanced trigger wired, with AUTO unaligned and probe/nonplanar fallbacks (static wiring only)')

@@ -8273,12 +8273,13 @@ namespace Enf.OcsFFT.App.Views
                     else
                     {
                         Interlocked.Increment(ref _pathTriggerAdvanced);
-                        // AUTO's independent sweep pulls and the normal-fit probe
-                        // still use the old orchestration. Only the ordinary
-                        // triggered/single path owns these cursors exclusively.
-                        bool planarHandled = !_autoMode && !probeNormalFit
+                        // The AUTO handoff waits for the trigger worker to exit
+                        // before sweeping. If independent sweep pulls left the
+                        // cursors unequal, retain the old alignment path rather
+                        // than silently jumping a planar source over a gap.
+                        bool planarHandled = !probeNormalFit
                             && TryCaptureMultiPlanarAdvanced(generation, armRev, triggerChannel, pairedChannel,
-                                advanced, rawPre, rawPost, _activeSampleRate * capDecim, out result);
+                                advanced, rawPre, rawPost, _activeSampleRate * capDecim, _autoMode, out result);
                         if (!planarHandled)
                         {
                             result = TriggeredAcquisition.CaptureMultiAdvanced(
@@ -8514,15 +8515,26 @@ namespace Enf.OcsFFT.App.Views
             return result;
         }
 
+        internal static bool PlanarAdvancedCursorsAligned(
+            Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource[] sources)
+        {
+            if (sources == null || sources.Length == 0 || sources[0] == null) return false;
+            long cursor = sources[0].EmitWireIndex;
+            for (int p = 1; p < sources.Length; p++)
+                if (sources[p] == null || sources[p].EmitWireIndex != cursor) return false;
+            return true;
+        }
+
         private bool TryCaptureMultiPlanarAdvanced(int generation, int armRev,
             int triggerChannel, int dataChannel, IStreamTrigger trigger, int pre, int post,
-            double expectedRawRate, out TriggeredCaptureResult result)
+            double expectedRawRate, bool autoAllowsAlignmentFallback, out TriggeredCaptureResult result)
         {
             result = null;
             var session = _runPlanarShadow;
             var sources = _sources;
             var byPlane = MapAdvancedPlanarSources(sources, session);
             if (byPlane == null) return false;
+            if (autoAllowsAlignmentFallback && !PlanarAdvancedCursorsAligned(byPlane)) return false;
             if (triggerChannel < 0 || triggerChannel >= sources.Length || sources[triggerChannel] == null)
                 throw new InvalidOperationException("Planar advanced trigger channel is unavailable.");
             var triggerSource = sources[triggerChannel] as Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource;
