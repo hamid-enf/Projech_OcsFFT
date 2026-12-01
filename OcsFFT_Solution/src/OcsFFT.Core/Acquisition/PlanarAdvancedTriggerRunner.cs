@@ -52,17 +52,20 @@ namespace Enf.OcsFFT.Core.Acquisition
             long waitFrames = 0;
             try
             {
+                RequireGeneration(session, initial.Generation);
                 while (true)
                 {
                     if (cancel != null && cancel()) return null;
+                    RequireGeneration(session, initial.Generation);
+                    RequireIndexPolicy(session);
                     for (int p = 0; p < sources.Length; p++)
                         RequireSourceHealthy(sources[p], expectedRate, commonEpoch.Value, commonClock);
                     long before = scanner.Examined;
                     PlanarAdvancedTriggerStep step = scanner.Step();
                     for (int p = 0; p < sources.Length; p++)
                         RequireSourceHealthy(sources[p], expectedRate, commonEpoch.Value, commonClock);
-                    if (!TriggeredAcquisition.AllowApproximateTrigger && session.SampleIndexEstimated)
-                        throw new WireCaptureDiscontinuityException("Planar trigger index is estimated; strict index policy rejected the capture.");
+                    RequireGeneration(session, initial.Generation);
+                    RequireIndexPolicy(session);
                     if (scanner.CursorG >= 0)
                         for (int p = 0; p < sources.Length; p++) sources[p].SyncCursorTo(scanner.CursorG);
                     if (cancel != null && cancel()) return null;
@@ -86,6 +89,19 @@ namespace Enf.OcsFFT.Core.Acquisition
                         for (int p = 0; p < sources.Length; p++) sources[p].SyncCursorTo(scanner.CursorG);
                 }
             }
+        }
+
+        private static void RequireGeneration(PlanarLiveSession session, long generation)
+        {
+            if (session.Store.CaptureSnapshot().Generation != generation)
+                throw new InvalidOperationException("Planar trigger store generation changed; capture was discarded.");
+        }
+
+        private static void RequireIndexPolicy(PlanarLiveSession session)
+        {
+            if (!TriggeredAcquisition.AllowApproximateTrigger
+                && (session.SampleIndexEstimated || session.Store.SampleIndexEstimated))
+                throw new WireCaptureDiscontinuityException("Planar trigger index is estimated; strict index policy rejected the capture.");
         }
 
         private static void RequireSourceHealthy(PlanarChannelStreamSource source,

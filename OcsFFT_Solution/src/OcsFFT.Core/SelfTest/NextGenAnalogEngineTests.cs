@@ -1597,9 +1597,14 @@ namespace Enf.OcsFFT.Core
                 var noCapture = PlanarAdvancedTriggerRunner.Capture(session, sources,
                     new WindowTrigger(-0.5, 0.5, WindowEvent.Enter), 0, -1, 2, 3, 1000, 2, delegate { return true; });
                 bool ok = noCapture == null && a.EmitWireIndex == 0 && b.EmitWireIndex == 0;
+                int checks = 0;
+                var partial = PlanarAdvancedTriggerRunner.Capture(session, sources,
+                    new WindowTrigger(-0.5, 0.5, WindowEvent.Enter), 0, -1, 2, 3, 1000, 2,
+                    delegate { checks++; return checks >= 2; });
+                ok &= partial == null && a.EmitWireIndex == 2 && b.EmitWireIndex == 2;
                 var capture = PlanarAdvancedTriggerRunner.Capture(session, sources,
                     new WindowTrigger(-0.5, 0.5, WindowEvent.Enter), 0, -1, 2, 3, 1000, 2, delegate { return false; });
-                ok &= capture != null && capture.TriggerG == 4 && capture.Examined == 5
+                ok &= capture != null && capture.TriggerG == 4 && capture.Examined == 3
                     && capture.TriggerIndexInWindow == 2 && a.EmitWireIndex == 7 && b.EmitWireIndex == 7
                     && SamplesMatch(capture.WindowsByPlane[0], new double[] { -2, -1, 0, 1, 2 })
                     && SamplesMatch(capture.WindowsByPlane[1], new double[] { 12, 13, 14, 15, 16 });

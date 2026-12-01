@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 895,
       "text_files": 885,
-      "lines": 486065,
+      "lines": 486086,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -2004,7 +2004,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 613,
-        "cs_lines": 273734,
+        "cs_lines": 273755,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -2097,7 +2097,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarAdvancedTriggerRunner.cs",
-            "lines": 103,
+            "lines": 119,
             "namespace": "Enf.OcsFFT.Core.Acquisition",
             "public_types": [
               "PlanarAdvancedTriggerRunner"
@@ -5220,7 +5220,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs",
-            "lines": 3816,
+            "lines": 3821,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "NextGenAnalogEngineTests"
@@ -12035,7 +12035,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 613,
-        "cs_lines": 273734,
+        "cs_lines": 273755,
         "lang_version": [
           "latest"
         ],
@@ -12103,7 +12103,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Acquisition",
         "files": 17,
-        "lines": 9901,
+        "lines": 9917,
         "public_types": 37
       },
       {
@@ -12255,7 +12255,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 102,
-        "lines": 74900,
+        "lines": 74905,
         "public_types": 276
       },
       {
@@ -13363,5 +13363,5 @@
     "nodes": 143,
     "edges": 156
   },
-  "content_hash": "16abbd0abec63bf4886a1ca012d806eb6a9810d990e1cb75a1b09e74e2091e23"
+  "content_hash": "438b8434b4235348bda4609e7b66310fb3b6f0f056e10fbb6a0237f7b72c57c2"
 }
