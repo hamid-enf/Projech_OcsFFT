@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 894,
       "text_files": 884,
-      "lines": 485648,
+      "lines": 485705,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -196,7 +196,7 @@
       "label": "Engineering documentation",
       "files": 455,
       "text_files": 438,
-      "lines": 119196,
+      "lines": 119198,
       "lines_excluded_self": 10,
       "top_extensions": [
         {
@@ -2004,7 +2004,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 612,
-        "cs_lines": 273317,
+        "cs_lines": 273374,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -5212,7 +5212,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs",
-            "lines": 3590,
+            "lines": 3647,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "NextGenAnalogEngineTests"
@@ -12027,7 +12027,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 612,
-        "cs_lines": 273317,
+        "cs_lines": 273374,
         "lang_version": [
           "latest"
         ],
@@ -12247,7 +12247,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 102,
-        "lines": 74674,
+        "lines": 74731,
         "public_types": 276
       },
       {
@@ -13355,5 +13355,5 @@
     "nodes": 143,
     "edges": 156
   },
-  "content_hash": "2cbd4dce384553c656430f3d39e4e601b06ac2ab6848c12118b0b3e50180b68b"
+  "content_hash": "a8af8f31b003641163747384de9281eebe05b6f0d156f057dc60bf40ec5e9b94"
 }
