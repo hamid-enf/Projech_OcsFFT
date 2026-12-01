@@ -21,6 +21,8 @@
             <StackPanel Orientation="Horizontal">
                 <Button Content="Demo chirp" MinWidth="104" Click="OnDemo" />
                 <Button Content="Open .enfcap…" MinWidth="104" Margin="8,0,0,0" Click="OnOpenCapture" />
+                <Button Content="Live scope" Margin="8,0,0,0" Click="OnLiveScope" />
+                <ComboBox x:Name="LiveChannelCombo" Width="65" Margin="4,0,0,0" ToolTip="Scope channel" />
                 <TextBlock Text="octaves:" Margin="16,0,6,0" VerticalAlignment="Center" />
                 <TextBox x:Name="OctavesBox" Width="36" Text="6" />
                 <TextBlock Text="voices:" Margin="10,0,6,0" VerticalAlignment="Center" />

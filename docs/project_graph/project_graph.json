@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 892,
       "text_files": 882,
-      "lines": 483638,
+      "lines": 483723,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -306,9 +306,9 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 122,
-        "cs_lines": 150089,
+        "cs_lines": 150172,
         "xaml_files": 53,
-        "xaml_lines": 21521,
+        "xaml_lines": 21523,
         "namespaces": [
           "Enf.OcsFFT.App",
           "Enf.OcsFFT.App.Controls",
@@ -1245,7 +1245,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/ScalogramWindow.xaml.cs",
-            "lines": 279,
+            "lines": 362,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "ScalogramWindow"
@@ -11955,7 +11955,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 122,
-        "cs_lines": 150089,
+        "cs_lines": 150172,
         "lang_version": [
           "latest"
         ],
@@ -12308,7 +12308,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 74,
-        "lines": 120720,
+        "lines": 120803,
         "public_types": 84
       },
       {
@@ -13328,5 +13328,5 @@
     "nodes": 143,
     "edges": 156
   },
-  "content_hash": "448679e771f872340887174c062fc6f793a62ab6eb4b445e4d19eb0be8d38920"
+  "content_hash": "e8c74d387dfcd815356b161e08c4fb20d6f4330b3f7182a22c66b32a2bd76de9"
 }

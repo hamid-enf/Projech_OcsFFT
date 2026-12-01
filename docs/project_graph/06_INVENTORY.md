@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (122 files, 150,089 lines)
+### OcsFFT.App (122 files, 150,172 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -125,7 +125,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/RfLabWindow.xaml.cs | 1,488 | RfLabWindow |
 | OcsFFT.App/Views/RoboticsLabWindow.Advanced.cs | 2,338 | RoboticsLabWindow |
 | OcsFFT.App/Views/RoboticsLabWindow.xaml.cs | 1,164 | RoboticsLabWindow |
-| OcsFFT.App/Views/ScalogramWindow.xaml.cs | 279 | ScalogramWindow |
+| OcsFFT.App/Views/ScalogramWindow.xaml.cs | 362 | ScalogramWindow |
 | OcsFFT.App/Views/ScopeSessionBrowserWindow.cs | 258 | ScopeSessionBrowserWindow |
 | OcsFFT.App/Views/ScpiConsoleWindow.xaml.cs | 115 | ScpiConsoleWindow |
 | OcsFFT.App/Views/ScriptLabWindow.xaml.cs | 383 | ScriptLabWindow |

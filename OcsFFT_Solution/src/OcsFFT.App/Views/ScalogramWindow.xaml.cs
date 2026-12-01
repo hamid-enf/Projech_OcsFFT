@@ -17,6 +17,7 @@ using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Capture;
 using Enf.OcsFFT.Core.Fft;
 using Enf.OcsFFT.Charting.Views;
+using Enf.OcsFFT.App.Services;
 
 namespace Enf.OcsFFT.App.Views
 {
@@ -31,10 +32,16 @@ namespace Enf.OcsFFT.App.Views
         private CaptureData _loadedCapture;
         private string _loadedFileName;
         private bool _analyzing;   // S14-07: the re-entrancy gate
+        private bool _liveMode;
+        private ScopeTapHub.Tap _liveTap;
 
         public ScalogramWindow()
         {
             InitializeComponent();
+            for (int ch = 0; ch < ScopeTapHub.Channels.Length; ch++)
+                LiveChannelCombo.Items.Add("CH" + (ch + 1).ToString(CultureInfo.InvariantCulture));
+            LiveChannelCombo.SelectedIndex = 0;
+            Closed += delegate { ReleaseLiveTap(); };
 
             // R199 (wave 2): SI ticks (the row axis stays plain - rows)
             HeatChart.SetAxisTicks(AxisTickStyle.Si, AxisTickStyle.Plain);
@@ -49,6 +56,8 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnDemo(object sender, RoutedEventArgs e)
         {
+            ReleaseLiveTap();
+            _liveMode = false;
             _loadedCapture = null;
             _loadedFileName = null;
             _demoSamples = new double[DemoN];
@@ -83,6 +92,8 @@ namespace Enf.OcsFFT.App.Views
                 HintText.Text = "Could not open capture: " + ex.Message;
                 return;
             }
+            ReleaseLiveTap();
+            _liveMode = false;
             _demoSamples = null;
             _loadedFileName = System.IO.Path.GetFileName(dialog.FileName);
             HintText.Text = "File: " + _loadedFileName
@@ -93,12 +104,84 @@ namespace Enf.OcsFFT.App.Views
             AnalyzeButton.IsEnabled = true;
         }
 
+        private void ReleaseLiveTap()
+        {
+            if (_liveTap != null) { _liveTap.Dispose(); _liveTap = null; }
+        }
+
+        private void OnLiveScope(object sender, RoutedEventArgs e)
+        {
+            if (_liveTap == null) _liveTap = ScopeTapHub.Subscribe();
+            _liveMode = true;
+            HintText.Text = "Live scope selected. Start acquisition, choose a channel, and press Analyze to snapshot the latest samples.";
+            AnalyzeButton.IsEnabled = true;
+        }
+
+        private bool TryCaptureLive(out double[] samples, out double fs, out string source)
+        {
+            samples = null;
+            fs = 0.0;
+            source = "";
+            ScopeTapRunHeader hdr = ScopeTapHub.Current;
+            int channel = LiveChannelCombo.SelectedIndex;
+            if (hdr == null || !hdr.Running || !(hdr.SampleRateHz > 0.0))
+            {
+                HintText.Text = "Live scope is idle. Start an oscilloscope acquisition and retry.";
+                return false;
+            }
+            if (channel < 0 || channel >= hdr.Channels || channel >= ScopeTapHub.Channels.Length)
+            {
+                HintText.Text = "The selected live channel is not available in this acquisition.";
+                return false;
+            }
+            var buf = new double[65536];
+            long epoch = ScopeTapHub.MsoSubscriptionEpoch;
+            int count;
+            fs = hdr.SampleRateHz;
+            if (ScopeTapHub.IsPlanarFftActiveFor(hdr))
+            {
+                Enf.OcsFFT.Core.Acquisition.PlanarFftSnapshotInfo info;
+                if (!ScopeTapHub.TrySnapshotLatestPlanarFft(hdr, channel, buf, out info))
+                {
+                    HintText.Text = "No planar samples available yet; retry.";
+                    return false;
+                }
+                count = info.Copied;
+                if (info.SampleRateHz > 0.0) fs = info.SampleRateHz;
+            }
+            else
+            {
+                long endWritten;
+                count = ScopeTapHub.Channels[channel].SnapshotLatestForMeasurement(buf, hdr, out endWritten);
+            }
+            if (!ReferenceEquals(hdr, ScopeTapHub.Current) || epoch != ScopeTapHub.MsoSubscriptionEpoch)
+            {
+                HintText.Text = "Scope source changed while copying; retry.";
+                return false;
+            }
+            if (count < 16)
+            {
+                HintText.Text = "The selected channel has fewer than 16 contiguous samples; retry.";
+                return false;
+            }
+            if (count == buf.Length) samples = buf;
+            else { samples = new double[count]; Array.Copy(buf, samples, count); }
+            source = "Live Scope CH" + (channel + 1).ToString(CultureInfo.InvariantCulture)
+                + " [software epoch only; physical continuity unverified]";
+            return true;
+        }
+
         private void OnAnalyze(object sender, RoutedEventArgs e)
         {
             double[] samples;
             double fs;
             string source;
-            if (_loadedCapture != null && _loadedCapture.Samples != null
+            if (_analyzing) return;
+            if (_liveMode)
+            {
+                if (!TryCaptureLive(out samples, out fs, out source)) return;
+            }
+            else if (_loadedCapture != null && _loadedCapture.Samples != null
                 && _loadedCapture.Samples.Length > 0)
             {
                 fs = _loadedCapture.SampleRateHz;
