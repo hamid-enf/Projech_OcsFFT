@@ -463,7 +463,7 @@ namespace Enf.OcsFFT.App
                         }
                     }
                     var segments = collector.Segments();
-                    bool ok = segments.Length == 1 && segments[0].Complete && segments[0].StartIndex == 1
+                    bool ok = segments.Count == 1 && segments[0].Complete && segments[0].StartIndex == 1
                         && segments[0].TriggerIndex == 3 && segments[0].Samples.Length == 5;
                     if (ok)
                     {
@@ -506,7 +506,7 @@ namespace Enf.OcsFFT.App
                 string refusal = Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarSegmentBlockRefusal(afterGap, true);
                 if (refusal != null) collector.Stop(refusal);
                 var partial = collector.Segments();
-                ok &= refusal != null && afterGap.SkippedSamples == 2 && partial.Length == 1
+                ok &= refusal != null && afterGap.SkippedSamples == 2 && partial.Count == 1
                     && !partial[0].Complete && partial[0].TriggerIndex == 3 && partial[0].Samples.Length == 3;
                 CoreSelfTest.Check(ok, "segmented planar gap refuses post-gap feed and retains only the pre-gap partial segment");
             }
