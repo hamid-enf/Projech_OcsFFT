@@ -53,6 +53,7 @@ namespace Enf.OcsFFT.Core
             CheckDirectPlanarEdgeRateBoundary();
             CheckSynchronizedTriggerReadEpochs();
             CheckPlanarCaptureWindowPrimitive();
+            CheckChunkedPlanarCaptureWindow();
             CheckPlanarAdvancedTriggerScanner();
             CheckPlanarAdvancedTriggerParity();
             CheckPlanarAdvancedPendingFailures();
@@ -1669,6 +1670,59 @@ namespace Enf.OcsFFT.Core
                 ok &= aliasRefused && session.Store.TryCopyPlanarCaptureWindow(0, 4, values, out rate, out estimated)
                     == PlanarCaptureWindowStatus.Evicted;
                 SelfTestHost.Check(ok, "planar capture copy reports wait, gap, rate seam, eviction and aliased outputs explicitly");
+            }
+            finally { session.Dispose(); device.Dispose(); }
+        }
+
+        private static void CheckChunkedPlanarCaptureWindow()
+        {
+            const int n = 70000;
+            var device = new FrameTestDevice();
+            var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0, 1 }, 262144, null,
+                new[] { "CH1", "CH2" });
+            try
+            {
+                var a = new short[n]; var b = new short[n];
+                for (int i = 0; i < n; i++) { a[i] = (short)(i % 2000 - 1000); b[i] = (short)(1000 - i % 2000); }
+                var outputs = new[] { new double[n], new double[n] };
+                double rate; bool estimated;
+                bool ok = session.Store.TryCopyPlanarCaptureWindowChunked(0, n, outputs, 12345, out rate, out estimated)
+                    == PlanarCaptureWindowStatus.WaitingForData;
+                var frame = new PlanarFrameGroup
+                {
+                    FirstSampleIndex = 0, SampleCount = n, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { a, b }
+                };
+                device.Emit(frame);
+                ok &= session.Store.TryCopyPlanarCaptureWindowChunked(0, n, outputs, 12345, out rate, out estimated)
+                    == PlanarCaptureWindowStatus.Success && rate == 1000 && !estimated;
+                for (int i = 0; i < n; i++) ok &= outputs[0][i] == a[i] && outputs[1][i] == b[i];
+                frame.FirstSampleIndex = n; frame.SampleCount = 100; frame.SampleRateHz = 2000;
+                frame.Int16Planes = new[] { new short[100], new short[100] }; device.Emit(frame);
+                frame.FirstSampleIndex = n + 105; frame.SampleIndexEstimated = true; device.Emit(frame);
+                ok &= session.Store.TryCopyPlanarCaptureWindowChunked(n - 10, 20, outputs, 7, out rate, out estimated)
+                    == PlanarCaptureWindowStatus.RateBoundary && rate == 0 && !estimated;
+                ok &= session.Store.TryCopyPlanarCaptureWindowChunked(n + 95, 20, outputs, 7, out rate, out estimated)
+                    == PlanarCaptureWindowStatus.Gap && rate == 0 && !estimated;
+                ok &= session.Store.TryCopyPlanarCaptureWindowChunked(n + 105, 20, outputs, 7, out rate, out estimated)
+                    == PlanarCaptureWindowStatus.Success && rate == 2000 && estimated;
+                bool alias = false, chunk = false, tooLarge = false;
+                try { session.Store.TryCopyPlanarCaptureWindowChunked(0, 1, new[] { outputs[0], outputs[0] }, 1, out rate, out estimated); }
+                catch (ArgumentException) { alias = true; }
+                try { session.Store.TryCopyPlanarCaptureWindowChunked(0, 1, outputs, 0, out rate, out estimated); }
+                catch (ArgumentOutOfRangeException) { chunk = true; }
+                try { session.Store.TryCopyPlanarCaptureWindowChunked(0, checked((int)session.Store.RetentionCapacitySamples + 1), outputs, 1, out rate, out estimated); }
+                catch (ArgumentOutOfRangeException) { tooLarge = true; }
+                frame.FirstSampleIndex = n + 205;
+                frame.SampleCount = checked((int)session.Store.RetentionCapacitySamples);
+                frame.Int16Planes = new[] { new short[frame.SampleCount], new short[frame.SampleCount] };
+                device.Emit(frame);
+                ok &= alias && chunk && tooLarge
+                    && session.Store.TryCopyPlanarCaptureWindowChunked(0, n, outputs, 12345, out rate, out estimated)
+                        == PlanarCaptureWindowStatus.Evicted;
+                SelfTestHost.Check(ok, "chunked planar capture copies large aligned windows and refuses seam, gap, eviction and alias");
             }
             finally { session.Dispose(); device.Dispose(); }
         }

@@ -13,7 +13,8 @@ namespace Enf.OcsFFT.Core.Acquisition
         Gap,
         RateBoundary,
         InvalidData,
-        StoreFaulted
+        StoreFaulted,
+        GenerationChanged
     }
 
     /// <summary>
@@ -2207,6 +2208,85 @@ namespace Enf.OcsFFT.Core.Acquisition
                 }
                 sampleRateHz = 1.0 / segment.SecondsPerSample;
                 estimated = _sampleIndexEstimated;
+                return PlanarCaptureWindowStatus.Success;
+            }
+        }
+
+        /// <summary>
+        /// Copy a gap-free, single-rate capture window against one frozen store
+        /// boundary, in bounded pieces so an arbitrarily large window does not
+        /// hold the writer lock for its entire copy. Caller owns and budgets all
+        /// output arrays. On any result other than Success all outputs (including
+        /// rate and estimated) are unspecified except that rate is zero and
+        /// estimated is false. The store does not pin pages; generation, fault
+        /// and retention are rechecked under the lock for every piece and once
+        /// after the last piece. A successful check is not a physical wire-index
+        /// certificate and cannot exclude faults after the final check.
+        /// </summary>
+        public PlanarCaptureWindowStatus TryCopyPlanarCaptureWindowChunked(long startG, int count,
+            double[][] dstByPlane, int chunkSamples, out double sampleRateHz, out bool estimated)
+        {
+            sampleRateHz = 0.0;
+            estimated = false;
+            if (count < 1 || startG < 0 || startG > long.MaxValue - count
+                || (long)count > _retentionCapacitySamples)
+                throw new ArgumentOutOfRangeException("count", "Capture range must fit the retained store.");
+            if (chunkSamples < 1 || chunkSamples > MaxSynchronizedDisplayPoints)
+                throw new ArgumentOutOfRangeException("chunkSamples");
+            if (dstByPlane == null || dstByPlane.Length < _channelCount)
+                throw new ArgumentException("A buffer is required for every plane.", "dstByPlane");
+            for (int ch = 0; ch < _channelCount; ch++)
+            {
+                if (dstByPlane[ch] == null || dstByPlane[ch].Length < count)
+                    throw new ArgumentException("Each plane buffer must fit the capture window.", "dstByPlane");
+                for (int prior = 0; prior < ch; prior++)
+                    if (object.ReferenceEquals(dstByPlane[ch], dstByPlane[prior]))
+                        throw new ArgumentException("Capture plane buffers must be distinct.", "dstByPlane");
+            }
+
+            long endG = startG + count;
+            PlanarStoreSnapshot boundary;
+            lock (_writeGate)
+            {
+                if (_writeFault != null) return PlanarCaptureWindowStatus.StoreFaulted;
+                boundary = CaptureSnapshot();
+                if (!boundary.IsSeeded) return PlanarCaptureWindowStatus.WaitingForData;
+                if (startG < boundary.FirstValidG) return PlanarCaptureWindowStatus.Evicted;
+                if (endG > boundary.PublishedG) return PlanarCaptureWindowStatus.WaitingForData;
+            }
+            if (boundary.Gaps.IntersectsInclusive(startG, endG - 1L))
+                return PlanarCaptureWindowStatus.Gap;
+            TimeAxisBreak segment;
+            if (!boundary.TimeAxis.TryGetSegmentAt(endG - 1L, out segment) || segment.StartIndex > startG)
+                return PlanarCaptureWindowStatus.RateBoundary;
+
+            for (int offset = 0; offset < count; )
+            {
+                int take = Math.Min(chunkSamples, count - offset);
+                lock (_writeGate)
+                {
+                    if (_writeFault != null) return PlanarCaptureWindowStatus.StoreFaulted;
+                    if (_generation != boundary.Generation) return PlanarCaptureWindowStatus.GenerationChanged;
+                    if (!_seeded || startG < _firstValidG || endG > _publishedG)
+                        return PlanarCaptureWindowStatus.Evicted;
+                    for (int ch = 0; ch < _channelCount; ch++)
+                    {
+                        if (!_hardwareMaps[ch].IsValid
+                            || CopyCalibratedWindowLocked(ch, startG + offset, take, _hardwareMaps[ch],
+                                dstByPlane[ch], offset) != take)
+                            return PlanarCaptureWindowStatus.InvalidData;
+                    }
+                }
+                offset += take;
+            }
+            lock (_writeGate)
+            {
+                if (_writeFault != null) return PlanarCaptureWindowStatus.StoreFaulted;
+                if (_generation != boundary.Generation) return PlanarCaptureWindowStatus.GenerationChanged;
+                if (!_seeded || startG < _firstValidG || endG > _publishedG)
+                    return PlanarCaptureWindowStatus.Evicted;
+                sampleRateHz = 1.0 / segment.SecondsPerSample;
+                estimated = boundary.SampleIndexEstimated || _sampleIndexEstimated;
                 return PlanarCaptureWindowStatus.Success;
             }
         }
