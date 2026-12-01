@@ -89,6 +89,13 @@ assert 'wireStart = _tapWireEnd[ch];' in rate_edit and 'wireStart = rawStart / r
 assert 'ScopeTapHub.TryNoteGap(tapContext.Producer, ch, gapOut);' in rate_edit
 assert 'wireStart = checked(wireStart + gapOut);' in rate_edit and 'seamR65 = true;' in rate_edit
 print('PASS output-grid rate edit preserves frontier and marks coincident raw gaps (static wiring only)')
+math_add = scope.split('private void MathTickAdd(', 1)[1].split('private static readonly double[] NoMathSamples', 1)[0]
+math_eval = scope.split('private double[] EvaluateMathAligned(', 1)[1]
+assert 'if (seamR65) ResetMathWarmHistory();' in math_add
+assert math_add.count('ResetMathWarmHistory();') >= 3  # seam, anchor disagreement, bounded-queue drop
+assert 'string.Equals(_mathWarmFormula, _mathFormula, StringComparison.Ordinal)' in math_eval
+assert 'ResetMathWarmHistory();' in math_eval.split('long start = long.MinValue;', 1)[0]
+print('PASS math warm tails retire on discontinuity and formula/rate edits (static wiring only)')
 assert '&& PlanarFastMetricsEligibleForWire(_runXferFamily);' in scope
 policy = scope.split('internal static bool PlanarFastMetricsEligibleForWire(', 1)[1].split('private bool IsFastMetricsReadoutActive()', 1)[0]
 assert 'return family == Enf.OcsFFT.Core.Signals.WireFamily.Raw;' in policy

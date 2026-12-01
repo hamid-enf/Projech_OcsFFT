@@ -459,7 +459,8 @@ internal static class ScopeRollingWindowIntegration
     // Real planar drain -> shared MathTickAdd -> EvaluateMathAligned. The
     // test drives the same methods at tick boundaries, not the Dispatcher or
     // actual formula editor. Both referenced channels share the observed gap.
-    private static double RunMathStep(bool gap, out long anchor, out long cursor)
+    private static double RunMathStep(bool gap, out long anchor, out long cursor, out int warmWant,
+        string formula = "lp(CH1, 10) + lp(CH3, 10)", string nextFormula = null, bool recreate = false)
     {
         OscilloscopeWindow window = null;
         PlanarLiveSession session = null;
@@ -479,7 +480,7 @@ internal static class ScopeRollingWindowIntegration
             Set(window, "_runDevice", device); Set(window, "_runPlanarShadow", session);
             Set(window, "_runPlanarLive", true); Set(window, "_runXferFamily", WireFamily.Average);
             Set(window, "_runPlanarSourcesFrozen", new[] { a, b });
-            Set(window, "_mathFormula", "lp(CH1, 10) + lp(CH3, 10)");
+            Set(window, "_mathFormula", formula);
             typeof(OscilloscopeWindow).GetMethod("MathTickEnsure", PrivateInstance).Invoke(window, null);
             ScopeTapHub.RunStarted(sources.Length, 1000.0 / 3, "rolling", 16,
                 AcquisitionProvenance.Default, out producer);
@@ -490,6 +491,12 @@ internal static class ScopeRollingWindowIntegration
             double first = double.NaN; anchor = -1;
             for (int k = 0; k < 2; k++)
             {
+                if (k == 1 && nextFormula != null) Set(window, "_mathFormula", nextFormula);
+                if (k == 1 && recreate)
+                {
+                    typeof(OscilloscopeWindow).GetMethod("MathTickStop", PrivateInstance).Invoke(window, null);
+                    typeof(OscilloscopeWindow).GetMethod("MathTickEnsure", PrivateInstance).Invoke(window, null);
+                }
                 int start = k == 0 ? 0 : (gap ? 69 : 64);
                 var x = new short[64]; var y = new short[64];
                 for (int i = 0; i < 64; i++) { x[i] = (short)(k == 0 ? 0 : 100); y[i] = (short)(k == 0 ? 0 : 40); }
@@ -506,6 +513,7 @@ internal static class ScopeRollingWindowIntegration
                 if (k == 1) { first = values[0]; anchor = (long)args[1]; }
             }
             cursor = a.EmitWireIndex;
+            warmWant = Get<int>(window, "_mathWarmWant");
             if (cursor != b.EmitWireIndex || Get<long>(window, "_pathLegacyChunkCalls") != 0)
                 throw new InvalidOperationException("Planar math source cursors or legacy counter disagree.");
             return first;
@@ -532,16 +540,34 @@ internal static class ScopeRollingWindowIntegration
         try
         {
             long contiguousStart, contiguousEnd, gapStart, gapEnd;
-            double continuous = RunMathStep(false, out contiguousStart, out contiguousEnd);
-            double afterGap = RunMathStep(true, out gapStart, out gapEnd);
+            int contiguousWarm, gapWarm;
+            double continuous = RunMathStep(false, out contiguousStart, out contiguousEnd, out contiguousWarm);
+            double afterGap = RunMathStep(true, out gapStart, out gapEnd, out gapWarm);
             double alpha = 1.0 - Math.Exp(-2 * Math.PI * 10 / (1000.0 / 3));
-            ok = Math.Abs(continuous - 140 * alpha) < 1e-9 && Math.Abs(afterGap - 140) < 1e-9
+            // The continuous case carries one zero into the first D=3
+            // group, so its first decimated step is 2/3 of the new level.
+            double continuousExpected = 140 * alpha * (2.0 / 3.0);
+            ok = Math.Abs(continuous - continuousExpected) < 1e-9 && Math.Abs(afterGap - 140) < 1e-9
                 && contiguousStart == 21 && gapStart == 23 && contiguousEnd == 128 && gapEnd == 133;
-            detail = "continuous=" + continuous + " expected=" + 140 * alpha + " post-gap=" + afterGap
+            detail = "continuous=" + continuous + " expected=" + continuousExpected + " post-gap=" + afterGap
                 + " anchors=" + contiguousStart + "/" + gapStart + " cursors=" + contiguousEnd + "/" + gapEnd;
         }
         catch (Exception ex) { detail = ex.ToString(); }
         SelfTestHost.Check(ok, "rolling planar math filters keep continuous history but do not bridge a gap", detail);
+        bool cacheOk = false; string cacheDetail = "";
+        try
+        {
+            long start, end; int want;
+            string formula = "movavg(CH1, 4) + movavg(CH3, 4)";
+            double edited = RunMathStep(false, out start, out end, out want, formula, formula + " + 0");
+            bool editOk = Math.Abs(edited - 140 * (2.0 / 3.0)) < 1e-9 && want == 3;
+            double recreated = RunMathStep(false, out start, out end, out want, recreate: true);
+            bool recreateOk = Math.Abs(recreated - 140 * (2.0 / 3.0)) < 1e-9 && want > 0;
+            cacheOk = editOk && recreateOk;
+            cacheDetail = "edited=" + edited + " recreated=" + recreated + " warm=" + want;
+        }
+        catch (Exception ex) { cacheDetail = ex.ToString(); }
+        SelfTestHost.Check(cacheOk, "rolling math invalidates equal-length formula history and reinitializes warmup after restart", cacheDetail);
     }
 
     private static void RunRollingFaultRetirement()

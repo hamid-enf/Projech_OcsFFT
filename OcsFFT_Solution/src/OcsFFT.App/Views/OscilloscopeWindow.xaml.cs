@@ -27242,6 +27242,8 @@ namespace Enf.OcsFFT.App.Views
             _mathWarmBuf = new double[n][];
             _mathWarmLen = new int[n];
             _mathWarmWant = 0;
+            _mathWarmFormula = null;
+            _mathWarmRate = 0;
             _mathLastEndIndex = 0;   // R282c: the lag instrument resets with its generation — a reborn fed counter must never be judged against a dead generation's end
         }
 
@@ -27268,6 +27270,8 @@ namespace Enf.OcsFFT.App.Views
             _mathWarmBuf = null;     // R664: the warm-up history dies with the queues
             _mathWarmLen = null;
             _mathWarmWant = 0;
+            _mathWarmFormula = null;
+            _mathWarmRate = 0;
             _mathLastEndIndex = 0;   // R272b: the lag instrument resets with the queues
         }
 
@@ -27305,6 +27309,14 @@ namespace Enf.OcsFFT.App.Views
             _mathUsesChannel = mask;
             _mathUsesFormula = formula;
             return mask;
+        }
+
+        // Warm tails are an approximation to state at the end of the last
+        // evaluated continuous interval. A hole in any referenced operand
+        // invalidates the shared filter experiment for every operand.
+        private void ResetMathWarmHistory()
+        {
+            if (_mathWarmLen != null) Array.Clear(_mathWarmLen, 0, _mathWarmLen.Length);
         }
 
         private void MathTickAdd(int ch, double[] chunk, long wireStartR65, bool seamR65)
@@ -27348,6 +27360,7 @@ namespace Enf.OcsFFT.App.Views
             // no-ledger source (wireStartR65 < 0) keeps the fed clock — a
             // source without an index cannot name a hole, and never
             // fabricates one.
+            if (seamR65) ResetMathWarmHistory();
             int len = _mathPendLen[ch];
             if (seamR65 && len > 0)
             {
@@ -27364,6 +27377,7 @@ namespace Enf.OcsFFT.App.Views
                 // queue's own arithmetic — a chunk was lost between the
                 // anchor and the feed. The tail cannot pair honestly; the
                 // queue restarts at the wire truth.
+                ResetMathWarmHistory();
                 len = 0;
                 _mathPendLen[ch] = 0;
                 _mathPendStart[ch] = wireStartR65;
@@ -27389,6 +27403,9 @@ namespace Enf.OcsFFT.App.Views
             // honest) and the anchor moves with the drop.
             if (need > MathPendingCap)
             {
+                // The dropped interval was not evaluated; an older warm
+                // prefix must not be attached to the surviving later data.
+                ResetMathWarmHistory();
                 int drop = need - (MathPendingCap >> 1);
                 Array.Copy(buf, drop, buf, 0, need - drop);
                 _mathPendLen[ch] = need - drop;
@@ -27443,29 +27460,17 @@ namespace Enf.OcsFFT.App.Views
             // moves when one of those two moves, and a regex walk 125
             // times a second for a constant is exactly the kind of cost
             // the drain path refuses.
-            if (!ReferenceEquals(_mathWarmFormula, _mathFormula) || mathRate != _mathWarmRate)
+            if (!string.Equals(_mathWarmFormula, _mathFormula, StringComparison.Ordinal) || mathRate != _mathWarmRate)
             {
                 _mathWarmFormula = _mathFormula;
                 _mathWarmRate = mathRate;
                 int want = MathEngine.FilterWarmupSamples(_mathFormula, mathRate);
                 if (want > MathWarmupCapSamples) want = MathWarmupCapSamples;
-                if (want != _mathWarmWant)
-                {
-                    // A NEW warm-up length is a new experiment: the old
-                    // history is the wrong length and its tail belongs to
-                    // the old filter. Drop it and let the next ticks earn
-                    // the new one back (the prefix is only as long as
-                    // every operand can actually supply).
-                    _mathWarmWant = want;
-                    if (_mathWarmLen != null)
-                    {
-                        for (int ch = 0; ch < _mathWarmLen.Length; ch++)
-                        {
-                            _mathWarmLen[ch] = 0;
-                            if (_mathWarmBuf != null) _mathWarmBuf[ch] = null;
-                        }
-                    }
-                }
+                // Equal warm-up lengths do not make old-rate samples or a
+                // previous formula's operand history valid. Retire history
+                // on every actual experiment change, not only length changes.
+                ResetMathWarmHistory();
+                _mathWarmWant = want;
             }
 
             long start = long.MinValue;
