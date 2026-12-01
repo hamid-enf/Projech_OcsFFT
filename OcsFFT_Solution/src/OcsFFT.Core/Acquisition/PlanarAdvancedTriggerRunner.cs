@@ -9,7 +9,8 @@ namespace Enf.OcsFFT.Core.Acquisition
     /// until this method returns, including while cancellation is in flight.
     /// A null result means cancellation, not a complete or partial capture.
     /// Cursors advance together as scanning progresses, including on cancellation
-    /// and on a recoverable discontinuity. This runner is not wired to the UI.
+    /// and on a recoverable discontinuity. The scope uses it in selected
+    /// non-segmented planar trigger paths; other paths still use legacy readers.
     /// </summary>
     public static class PlanarAdvancedTriggerRunner
     {
@@ -39,13 +40,15 @@ namespace Enf.OcsFFT.Core.Acquisition
                 if (!commonEpoch.HasValue) commonEpoch = epoch;
                 else if (commonEpoch.Value != epoch)
                     throw new ArgumentException("Planar source reset epochs do not match.", "sourcesByPlane");
-                long cursor = source.EmitWireIndex;
+                long cursor = source.CursorGOrUninitialized;
                 if (!commonCursor.HasValue) commonCursor = cursor;
                 else if (commonCursor.Value != cursor)
                     throw new ArgumentException("Planar source cursors are not aligned; no data was skipped to align them.", "sourcesByPlane");
                 RequireSourceHealthy(source, expectedRate, epoch, commonClock);
             }
             PlanarStoreSnapshot initial = session.Store.CaptureSnapshot();
+            // Preserve the -1 sentinel even if the store seeded since the
+            // source was created: the store must detect a missed prefix.
             long start = initial.IsSeeded ? commonCursor.Value : -1L;
             var scanner = new PlanarAdvancedTriggerScanner(session, trigger, triggerPlane, dataPlane,
                 pre, post, expectedRate, start, blockSize);

@@ -61,6 +61,7 @@ namespace Enf.OcsFFT.Core
             CheckPlanarAdvancedTriggerParity();
             CheckPlanarAdvancedPendingFailures();
             CheckPlanarAdvancedIrrecoverableFailures();
+            CheckTriggerEvictionBeforeFirstScan();
             CheckMixedWidthPlanar();
             CheckNormalizedByteRecording();
             CheckPlanarConditioning();
@@ -1779,6 +1780,48 @@ namespace Enf.OcsFFT.Core
                 TriggeredAcquisition.AllowApproximateTrigger = previousPolicy;
                 estimateSession.Dispose(); estimateDevice.Dispose();
             }
+        }
+
+        private static void CheckTriggerEvictionBeforeFirstScan()
+        {
+            var device = new FrameTestDevice();
+            var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0 }, 65536, null,
+                new[] { "CH1" });
+            try
+            {
+                // Source exists before ingress. Never reading it must not turn
+                // a later retained-first substitution into a clean start.
+                var source = new PlanarChannelStreamSource(session, device, 0, "CH1", 1000);
+                var frame = new PlanarFrameGroup
+                {
+                    FirstSampleIndex = 0, SampleCount = 4, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { new short[] { -4, -4, -4, -4 } }
+                };
+                device.Emit(frame);
+                int capacity = checked((int)session.Store.RetentionCapacitySamples);
+                short[] tail = new short[capacity];
+                for (int i = 0; i < tail.Length; i++) tail[i] = -1;
+                tail[PlanarAcquisitionStore.PageSamples - 4 + 10] = 1;
+                frame.FirstSampleIndex = 4; frame.SampleCount = capacity;
+                frame.Int16Planes = new[] { tail }; device.Emit(frame);
+                bool ok = source.CursorGOrUninitialized == -1 && source.EmitWireIndex > 0;
+                long search = -1, trigger; double rate; bool estimated, overflow;
+                session.Store.TryScanEdgeTriggerWindow(0, ref search, default(ChannelLinearMap),
+                    0, 0, 0, 2, 2, 4096, new ChannelLinearMap[1], new[] { new double[4] },
+                    out trigger, out rate, out estimated, out overflow, true);
+                bool fatal = false;
+                long deadline = DateTime.UtcNow.Ticks + TimeSpan.FromSeconds(2).Ticks;
+                try { PlanarAdvancedTriggerRunner.Capture(session, new[] { source },
+                    new EdgeStreamTrigger(0, TriggerEdge.Rising), 0, -1, 2, 2, 1000, 4096,
+                    delegate { return DateTime.UtcNow.Ticks > deadline; }); }
+                catch (WireCaptureDiscontinuityException) { }
+                catch (InvalidOperationException) { fatal = true; }
+                SelfTestHost.Check(ok && overflow && fatal,
+                    "planar edge and advanced triggers report eviction before the first scan");
+            }
+            finally { session.Dispose(); device.Dispose(); }
         }
 
         private static void CheckPlanarCaptureWindowPrimitive()

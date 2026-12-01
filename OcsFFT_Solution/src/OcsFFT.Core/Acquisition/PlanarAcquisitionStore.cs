@@ -2465,7 +2465,14 @@ namespace Enf.OcsFFT.Core.Acquisition
                 estimated = _sampleIndexEstimated;
 
                 long minStart = retainedFirst + preSamples;
-                if (searchG < 0L) searchG = minStart;
+                if (searchG < 0L)
+                {
+                    // The caller has never scanned. Distinguish an untouched
+                    // prefix from data that was evicted before the first scan.
+                    if (_initialFirstG >= 0L && _evictedThroughG > _initialFirstG
+                        && retainedFirst > _initialFirstG) overflowed = true;
+                    searchG = minStart;
+                }
                 else if (searchG < minStart)
                 {
                     if (searchG < retainedFirst) overflowed = true;

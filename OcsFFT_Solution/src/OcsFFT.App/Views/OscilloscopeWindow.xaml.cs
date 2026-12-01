@@ -8519,9 +8519,9 @@ namespace Enf.OcsFFT.App.Views
             Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource[] sources)
         {
             if (sources == null || sources.Length == 0 || sources[0] == null) return false;
-            long cursor = sources[0].EmitWireIndex;
+            long cursor = sources[0].CursorGOrUninitialized;
             for (int p = 1; p < sources.Length; p++)
-                if (sources[p] == null || sources[p].EmitWireIndex != cursor) return false;
+                if (sources[p] == null || sources[p].CursorGOrUninitialized != cursor) return false;
             return true;
         }
 
@@ -8654,8 +8654,9 @@ namespace Enf.OcsFFT.App.Views
                 planeWindows[p] = new double[totalWin];
 
             int edgeMode = edge == TriggerEdge.Falling ? 1 : (edge == TriggerEdge.Both ? 2 : 0);
-            long searchG = trigPlanar.EmitWireIndex;
-            if (searchG < 0L) searchG = -1L;
+            // Preserve an uninitialized source cursor so the store can
+            // report any eviction that preceded its very first scan.
+            long searchG = trigPlanar.CursorGOrUninitialized;
             long examined = 0L;
             long waitFrames = 0L;
 

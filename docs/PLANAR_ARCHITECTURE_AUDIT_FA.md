@@ -79,3 +79,5 @@ primitive جدید `TryCopyPlanarCaptureWindow` تا ۶۵٬۵۳۶ نمونه/pla
 projection خروجی trigger پیشرفته به آرایهٔ channel اسکوپ با کنترل mapping و اندازه‌های برابر جدا شده و regression برای کانال‌های پراکندهٔ CH1/CH3، پرچم verification و decimation بعد از capture اضافه شده است. این تست C# هنوز اجرا نشده و به‌تنهایی معادل آزمون UI زنده نیست.
 
 برای کپی چندبخشی، تست‌های interleaving قطعی با hook صرفاً داخلی اضافه شده‌اند: reset پس از آخرین بخش، تغییر map، eviction و fault میان بخش‌ها باید خروجی را رد کنند؛ تغییر نرخ بعد از بازهٔ snapshot نرخ همان بازه را نگه می‌دارد. اینها تست‌های نوشته‌شده‌اند و هنوز در runtime اجرا نشده‌اند.
+
+اصلاح حفاظت startup: cursor واقعیِ هنوز خوانده‌نشده اکنون از `FirstValidG` جایگزین‌شده تفکیک می‌شود. در edge و advanced، eviction پیش از نخستین scan دیگر به‌صورت آغاز سالم پنهان نمی‌شود و با overflow/خطای صریح رد می‌شود. این تشخیص فقط eviction شناخته‌شدهٔ store است، نه تضمین پیوستگی فیزیکی. regression C# افزوده شده ولی اجرا نشده است.

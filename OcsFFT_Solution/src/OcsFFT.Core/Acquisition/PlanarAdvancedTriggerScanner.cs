@@ -35,13 +35,13 @@ namespace Enf.OcsFFT.Core.Acquisition
 
     /// <summary>
     /// Incremental, single-consumer advanced trigger over synchronized planar
-    /// reads. This payload-budgeted primitive is not yet wired into the scope UI.
+    /// reads. The scope uses it via a runner in selected non-segmented paths.
     /// Each Step scans at most one block; the caller owns waiting and cancellation.
     /// An exception retires the scanner; it must not be reused. It neither pins
     /// store pages nor establishes physical continuity or certified wire indices.
     /// Ingress is checked around reads, not atomically with subsequent use of
-    /// the result. Decimation, cancellation, timeouts and UI orchestration belong
-    /// to a future integration; do not treat this as a complete capture path.
+    /// the result. Decimation, cancellation, timeouts and UI orchestration are
+    /// outside the scanner; this alone is not a complete capture path.
     /// </summary>
     public sealed class PlanarAdvancedTriggerScanner
     {

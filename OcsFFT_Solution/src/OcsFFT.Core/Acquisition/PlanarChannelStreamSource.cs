@@ -99,6 +99,14 @@ namespace Enf.OcsFFT.Core.Acquisition
             }
         }
 
+        /// <summary>Actual cursor, or -1 before the first indexed read/advance.
+        /// Unlike EmitWireIndex this does not substitute the store's current
+        /// first retained index, which could hide eviction before first use.</summary>
+        public long CursorGOrUninitialized
+        {
+            get { lock (_gate) { return _cursorG; } }
+        }
+
         public int BufferedCount
         {
             get
