@@ -209,7 +209,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (611 files, 272,833 lines)
+### OcsFFT.Core (611 files, 272,943 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -217,7 +217,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Acquisition/FastWindowMetrics.cs | 110 | FastWindowMetrics |
 | OcsFFT.Core/Acquisition/GapLedger.cs | 283 | GapInterval, GapLedger, GapLedgerSnapshot |
 | OcsFFT.Core/Acquisition/PlanarAcquisitionContracts.cs | 295 | ChannelLinearMap, IPlanarAcquisitionDevice, PlanarFrameEventArgs, PlanarFrameGroup, PlanarStoreSnapshot, SampleCodeFormat |
-| OcsFFT.Core/Acquisition/PlanarAcquisitionStore.cs | 2,662 | PlanarAcquisitionStore, PyramidCompletenessReport, PyramidLevelHealth |
+| OcsFFT.Core/Acquisition/PlanarAcquisitionStore.cs | 2,727 | PlanarAcquisitionStore, PlanarCaptureWindowStatus, PyramidCompletenessReport, PyramidLevelHealth |
 | OcsFFT.Core/Acquisition/PlanarChannelStreamSource.cs | 296 | PlanarChannelStreamSource |
 | OcsFFT.Core/Acquisition/PlanarConditioningTracker.cs | 663 | PlanarConditioningTracker |
 | OcsFFT.Core/Acquisition/PlanarDisplayFrameBuilder.cs | 1,090 | FrameMode, PlanarDisplayFrameBuilder |
@@ -529,7 +529,7 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/MsoSidebandIntegrityTests.cs | 69 | MsoSidebandIntegrityTests |
 | OcsFFT.Core/SelfTest/MsoTapIntegrityTests.cs | 95 | MsoTapIntegrityTests |
 | OcsFFT.Core/SelfTest/MsoTimebaseIntegrityTests.cs | 384 | MsoTimebaseIntegrityTests |
-| OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs | 3,369 | NextGenAnalogEngineTests |
+| OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs | 3,414 | NextGenAnalogEngineTests |
 | OcsFFT.Core/SelfTest/NoiseFilterBatteryTests.cs | 152 | NoiseFilterBatteryTests |
 | OcsFFT.Core/SelfTest/NumericGuardContractTests.cs | 83 | NumericGuardContractTests |
 | OcsFFT.Core/SelfTest/PartsVaultTests.cs | 125 | PartsVaultTests |

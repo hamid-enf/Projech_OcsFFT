@@ -52,6 +52,7 @@ namespace Enf.OcsFFT.Core
             CheckDirectPlanarEdgeParity();
             CheckDirectPlanarEdgeRateBoundary();
             CheckSynchronizedTriggerReadEpochs();
+            CheckPlanarCaptureWindowPrimitive();
             CheckMixedWidthPlanar();
             CheckNormalizedByteRecording();
             CheckPlanarConditioning();
@@ -1355,6 +1356,50 @@ namespace Enf.OcsFFT.Core
                 && startA == 0 && all.Length == largeCount + 4 && tap.GapCount == 0;
             session.Dispose();
             SelfTestHost.Check(ok, "oversized planar frames are stored cleanly without artificial copy limits while planar stream stays intact");
+        }
+
+        private static void CheckPlanarCaptureWindowPrimitive()
+        {
+            var device = new FrameTestDevice();
+            var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0, 1 }, 65536, null,
+                new[] { "CH1", "CH2" });
+            try
+            {
+                var values = new[] { new double[4], new double[4] };
+                double rate; bool estimated;
+                bool ok = session.Store.TryCopyPlanarCaptureWindow(0, 4, values, out rate, out estimated)
+                    == PlanarCaptureWindowStatus.WaitingForData;
+                var frame = new PlanarFrameGroup
+                {
+                    FirstSampleIndex = 0, SampleCount = 4, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { new short[] { 1, 2, 3, 4 }, new short[] { 11, 12, 13, 14 } }
+                };
+                device.Emit(frame);
+                ok &= session.Store.TryCopyPlanarCaptureWindow(0, 4, values, out rate, out estimated)
+                    == PlanarCaptureWindowStatus.Success && rate == 1000 && !estimated
+                    && values[0][0] == 1 && values[1][3] == 14;
+                ok &= session.Store.TryCopyPlanarCaptureWindow(2, 4, values, out rate, out estimated)
+                    == PlanarCaptureWindowStatus.WaitingForData;
+                frame.FirstSampleIndex = 4; frame.SampleRateHz = 2000;
+                device.Emit(frame);
+                ok &= session.Store.TryCopyPlanarCaptureWindow(2, 4, values, out rate, out estimated)
+                    == PlanarCaptureWindowStatus.RateBoundary;
+                frame.FirstSampleIndex = 10;
+                device.Emit(frame);
+                ok &= session.Store.TryCopyPlanarCaptureWindow(7, 4, values, out rate, out estimated)
+                    == PlanarCaptureWindowStatus.Gap;
+                bool aliasRefused = false;
+                try { session.Store.TryCopyPlanarCaptureWindow(10, 4, new[] { values[0], values[0] }, out rate, out estimated); }
+                catch (ArgumentException) { aliasRefused = true; }
+                var changedMap = ChannelLinearMap.Identity(16); changedMap.Slope = 2;
+                session.Store.SetHardwareMap(0, changedMap);
+                ok &= aliasRefused && session.Store.TryCopyPlanarCaptureWindow(0, 4, values, out rate, out estimated)
+                    == PlanarCaptureWindowStatus.Evicted;
+                SelfTestHost.Check(ok, "planar capture copy reports wait, gap, rate seam, eviction and aliased outputs explicitly");
+            }
+            finally { session.Dispose(); device.Dispose(); }
         }
 
         private static void CheckSynchronizedTriggerReadEpochs()

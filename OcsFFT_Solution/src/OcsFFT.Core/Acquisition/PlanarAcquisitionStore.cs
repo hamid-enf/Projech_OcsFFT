@@ -4,6 +4,18 @@ using Enf.OcsFFT.Core.Signals;
 
 namespace Enf.OcsFFT.Core.Acquisition
 {
+    /// <summary>Outcome of a bounded, synchronized raw-ingress capture copy.</summary>
+    public enum PlanarCaptureWindowStatus
+    {
+        Success,
+        WaitingForData,
+        Evicted,
+        Gap,
+        RateBoundary,
+        InvalidData,
+        StoreFaulted
+    }
+
     /// <summary>
     /// Hardware-independent multi-channel planar sample ring and SIMD envelope pyramid store.
     ///
@@ -2143,6 +2155,59 @@ namespace Enf.OcsFFT.Core.Acquisition
                     holeCapped = true;
                 bufferedRemaining = Math.Max(0L, _publishedG - cursorG);
                 return take;
+            }
+        }
+
+        /// <summary>
+        /// Copy one bounded, gap-free, single-rate capture window for all planes
+        /// under the writer lock, using the store's matching hardware maps.
+        /// This does not claim a physically verified wire index. On any status
+        /// other than Success, caller-owned output buffers are unspecified.
+        /// A snapshot is not pinned across subsequent calls.
+        /// </summary>
+        public PlanarCaptureWindowStatus TryCopyPlanarCaptureWindow(long startG, int count,
+            double[][] dstByPlane, out double sampleRateHz, out bool estimated)
+        {
+            sampleRateHz = 0.0;
+            estimated = false;
+            if (count < 1 || count > MaxSynchronizedDisplayPoints || startG < 0 || startG > long.MaxValue - count)
+                throw new ArgumentOutOfRangeException("count", "Capture range must fit a bounded nonnegative index window.");
+            if (dstByPlane == null || dstByPlane.Length < _channelCount)
+                throw new ArgumentException("A buffer is required for every plane.", "dstByPlane");
+            for (int ch = 0; ch < _channelCount; ch++)
+            {
+                if (dstByPlane[ch] == null || dstByPlane[ch].Length < count)
+                    throw new ArgumentException("Each plane buffer must fit the capture window.", "dstByPlane");
+                for (int prior = 0; prior < ch; prior++)
+                    if (object.ReferenceEquals(dstByPlane[ch], dstByPlane[prior]))
+                        throw new ArgumentException("Capture plane buffers must be distinct.", "dstByPlane");
+            }
+
+            lock (_writeGate)
+            {
+                if (_writeFault != null) return PlanarCaptureWindowStatus.StoreFaulted;
+                if (!_seeded) return PlanarCaptureWindowStatus.WaitingForData;
+                long retainedFirst = Math.Max(_firstValidG, _publishedG - _retentionCapacitySamples);
+                if (startG < retainedFirst) return PlanarCaptureWindowStatus.Evicted;
+                long endG = startG + count;
+                if (endG > _publishedG) return PlanarCaptureWindowStatus.WaitingForData;
+                if (_gapLedger.GetSnapshot().IntersectsInclusive(startG, endG - 1L))
+                    return PlanarCaptureWindowStatus.Gap;
+                TimeAxisBreak segment;
+                if (!_timeAxis.GetSnapshot().TryGetSegmentAt(endG - 1L, out segment)
+                    || segment.StartIndex > startG)
+                    return PlanarCaptureWindowStatus.RateBoundary;
+                for (int ch = 0; ch < _channelCount; ch++)
+                {
+                    if (!_hardwareMaps[ch].IsValid) return PlanarCaptureWindowStatus.InvalidData;
+                    CopyCalibratedWindowLocked(ch, startG, count, _hardwareMaps[ch], dstByPlane[ch], 0);
+                    for (int i = 0; i < count; i++)
+                        if (double.IsNaN(dstByPlane[ch][i]) || double.IsInfinity(dstByPlane[ch][i]))
+                            return PlanarCaptureWindowStatus.InvalidData;
+                }
+                sampleRateHz = 1.0 / segment.SecondsPerSample;
+                estimated = _sampleIndexEstimated;
+                return PlanarCaptureWindowStatus.Success;
             }
         }
 

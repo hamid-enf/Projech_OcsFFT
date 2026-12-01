@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 893,
       "text_files": 883,
-      "lines": 485164,
+      "lines": 485274,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -196,7 +196,7 @@
       "label": "Engineering documentation",
       "files": 455,
       "text_files": 438,
-      "lines": 119192,
+      "lines": 119194,
       "lines_excluded_self": 10,
       "top_extensions": [
         {
@@ -2004,7 +2004,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 611,
-        "cs_lines": 272833,
+        "cs_lines": 272943,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -2040,7 +2040,7 @@
         ],
         "public_type_counts": {
           "class": 1755,
-          "enum": 162,
+          "enum": 163,
           "interface": 22,
           "struct": 41
         },
@@ -2086,10 +2086,11 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarAcquisitionStore.cs",
-            "lines": 2662,
+            "lines": 2727,
             "namespace": "Enf.OcsFFT.Core.Acquisition",
             "public_types": [
               "PlanarAcquisitionStore",
+              "PlanarCaptureWindowStatus",
               "PyramidCompletenessReport",
               "PyramidLevelHealth"
             ]
@@ -5201,7 +5202,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs",
-            "lines": 3369,
+            "lines": 3414,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "NextGenAnalogEngineTests"
@@ -12016,7 +12017,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 611,
-        "cs_lines": 272833,
+        "cs_lines": 272943,
         "lang_version": [
           "latest"
         ],
@@ -12084,8 +12085,8 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Acquisition",
         "files": 15,
-        "lines": 9447,
-        "public_types": 32
+        "lines": 9512,
+        "public_types": 33
       },
       {
         "id": "sub.OcsFFT.Core.Analytics",
@@ -12236,7 +12237,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 102,
-        "lines": 74453,
+        "lines": 74498,
         "public_types": 276
       },
       {
@@ -13344,5 +13345,5 @@
     "nodes": 143,
     "edges": 156
   },
-  "content_hash": "fef2472fb0272682228be87694f83f0304b2a9e8917cfb7be46a698c0734647d"
+  "content_hash": "fb3d87673f5808084ff2f84250546c5bf2396376a9f59c47f0f72252e847bdf4"
 }
