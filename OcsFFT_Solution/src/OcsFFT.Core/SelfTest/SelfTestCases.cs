@@ -38419,7 +38419,7 @@ steps:
             SelfTestHost.Check(!ProLabsCompletion.IsComplete && ProLabsCompletion.MorletStatus.Contains("PARTIAL"),
                 "cwt project status does not claim unimplemented features are complete");
 
-            var proCwt = CwtProMarketAnalyzer.AnalyzePro(new double[32], 1000, 1, 1);
+            var proCwt = CwtProMarketAnalyzer.AnalyzePro(new double[64], 1000, 1, 1);
             SelfTestHost.Check(proCwt.Wavelet == WaveletKind.Morlet && proCwt.SynchrosqueezedDb == null,
                 "cwt wrapper does not label a magnitude copy as synchrosqueezing");
             SelfTestHost.CheckThrows<NotSupportedException>(delegate
@@ -38454,7 +38454,7 @@ steps:
             SelfTestHost.Check(Math.Abs(Cwt8GAnalyzer.OverviewTimeOrigin(2, 1000) - 0.0005) < 1e-12
                 && Math.Abs(Cwt8GAnalyzer.OverviewTimeOrigin(5, 1000) - 0.002) < 1e-12,
                 "cwt overview timestamps use input block centers");
-            var cwtWindow = Cwt8GAnalyzer.AnalyzeWindow(new double[64], 1000, 1, 1, 7, 32);
+            var cwtWindow = Cwt8GAnalyzer.AnalyzeWindow(new double[64], 1000, 1, 1, 7, 40);
             SelfTestHost.Check(Math.Abs(cwtWindow.TimeOriginSec - 0.007) < 1e-12,
                 "cwt selected window retains its original time offset");
             SelfTestHost.CheckThrows<ArgumentException>(delegate
