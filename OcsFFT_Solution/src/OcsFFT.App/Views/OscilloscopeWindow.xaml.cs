@@ -459,6 +459,14 @@ namespace Enf.OcsFFT.App.Views
         private double[] _planarXyOutXScratch;
         private double[] _planarXyOutYScratch;
         private long _planarIngestedSamplesCounted;
+        // Window-lifetime counters, never reset on Stop/Start: old workers can
+        // still finish after a new run starts. Compare snapshots as deltas;
+        // these are observations, not a per-run continuity guarantee.
+        private long _pathLegacyChunkCalls;
+        private long _pathDirectSourceSkips;
+        private long _pathTriggerFastHandled;
+        private long _pathTriggerEdgeFallback;
+        private long _pathTriggerAdvanced;
         private string _planarLastDeclineReason;
         private long _planarBuildLastMsBits;
         private long _planarBuildMaxMsBits;
@@ -8191,15 +8199,22 @@ namespace Enf.OcsFFT.App.Views
                             _preSamples * capDecim, _postSamples * capDecim,
                             out result))
                         {
+                            Interlocked.Increment(ref _pathTriggerEdgeFallback);
                             result = TriggeredAcquisition.CaptureMulti(
                                 _sources, triggerChannel, rawLevel, edge,
                                 _preSamples * capDecim, _postSamples * capDecim, 4096,
                                 delegate { return _stopTriggered || generation != _triggerGeneration || armRev != System.Threading.Volatile.Read(ref _triggerArmRevision); },
                                 true);
                         }
+                        else
+                        {
+                            // Handled includes a fast-path timeout/empty result.
+                            Interlocked.Increment(ref _pathTriggerFastHandled);
+                        }
                     }
                     else
                     {
+                        Interlocked.Increment(ref _pathTriggerAdvanced);
                         result = TriggeredAcquisition.CaptureMultiAdvanced(
                             _sources, triggerChannel, advanced,
                             _preSamples * capDecim, _postSamples * capDecim, 4096,
@@ -13435,7 +13450,10 @@ namespace Enf.OcsFFT.App.Views
                 ISampleSource source = _sources[ch];
                 if (source == null) continue;
                 if (planarDirectDrain && source is Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource)
+                {
+                    Interlocked.Increment(ref _pathDirectSourceSkips);
                     continue;
+                }
 
                 // E-3 (R8-1): the cfg rate rides the frozen snapshot (the
                 // raw field stays as the pre-publish belt only).
@@ -15355,6 +15373,7 @@ namespace Enf.OcsFFT.App.Views
         private double[] ProcessAcquiredChunk(int ch, double[] chunk, bool holeCapped,
             long wireStartHint, DrainTapContext tapContext)
         {
+            Interlocked.Increment(ref _pathLegacyChunkCalls);
             int generated = chunk.Length;   // the source's real output (FPS honesty)
             var drainProfile = tapContext.Profile;
             bool profileChunk = drainProfile != null && drainProfile.Begin(ch, generated);
@@ -20403,6 +20422,14 @@ namespace Enf.OcsFFT.App.Views
                             ? " mode=trg" + (_singleShot ? "/single" : "")
                             : " mode=roll")
                         + _runAcqCensusToken
+                        // Lifetime totals can straddle run transitions and are
+                        // independently sampled. They count calls/decisions,
+                        // not samples or successful/continuous captures.
+                        + " pathLife=legacy:" + Interlocked.Read(ref _pathLegacyChunkCalls).ToString(CultureInfo.InvariantCulture)
+                        + ",directSkips:" + Interlocked.Read(ref _pathDirectSourceSkips).ToString(CultureInfo.InvariantCulture)
+                        + ",trgFastHandled:" + Interlocked.Read(ref _pathTriggerFastHandled).ToString(CultureInfo.InvariantCulture)
+                        + ",trgEdgeFallback:" + Interlocked.Read(ref _pathTriggerEdgeFallback).ToString(CultureInfo.InvariantCulture)
+                        + ",trgAdvanced:" + Interlocked.Read(ref _pathTriggerAdvanced).ToString(CultureInfo.InvariantCulture)
                         + (ScopeChart.Visibility != Visibility.Visible ? " chart=off" : "")
                         + " fps=" + _fps.Fps.ToString("F0", CultureInfo.InvariantCulture)
                         + " fmax=" + _fps.MaxGapMs.ToString("F0", CultureInfo.InvariantCulture) + "ms"

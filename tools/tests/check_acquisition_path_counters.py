@@ -1,0 +1,25 @@
+#!/usr/bin/env python3
+"""Static wiring guard, not a substitute for runtime/concurrency tests."""
+from pathlib import Path
+
+scope = Path('OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs').read_text()
+checks = {
+    'legacy count in implementation (not wrapper)':
+        'Interlocked.Increment(ref _pathLegacyChunkCalls);\n            int generated = chunk.Length;',
+    'direct skip counted at decision':
+        'Interlocked.Increment(ref _pathDirectSourceSkips);\n                    continue;',
+    'edge fallback counted at call':
+        'Interlocked.Increment(ref _pathTriggerEdgeFallback);\n                            result = TriggeredAcquisition.CaptureMulti(',
+    'advanced counted at call':
+        'Interlocked.Increment(ref _pathTriggerAdvanced);\n                        result = TriggeredAcquisition.CaptureMultiAdvanced(',
+    'fast handling counted': 'Interlocked.Increment(ref _pathTriggerFastHandled);',
+    'lifetime scope named': '" pathLife=legacy:"',
+}
+for label, needle in checks.items():
+    assert scope.count(needle) == 1, f'{label}: expected exactly one instrumentation site'
+    print('PASS', label)
+for field in ('LegacyChunkCalls', 'DirectSourceSkips', 'TriggerFastHandled',
+              'TriggerEdgeFallback', 'TriggerAdvanced'):
+    assert scope.count(f'Interlocked.Read(ref _path{field})') == 1, field
+    assert scope.count(f'Interlocked.Increment(ref _path{field})') == 1, field
+    print('PASS atomic increment and census read', field)
