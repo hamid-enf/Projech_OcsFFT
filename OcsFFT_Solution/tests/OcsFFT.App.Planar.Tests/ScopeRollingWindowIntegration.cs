@@ -57,6 +57,69 @@ internal static class ScopeRollingWindowIntegration
         foreach (AcquireMode mode in new[] { AcquireMode.Sample, AcquireMode.PeakDetect,
             AcquireMode.HighRes, AcquireMode.Average, AcquireMode.Envelope })
             RunMode(mode);
+        RunLongStopSnapshot();
+    }
+
+    private static void RunLongStopSnapshot()
+    {
+        OscilloscopeWindow window = null;
+        var device = new Device();
+        PlanarLiveSession session = null;
+        bool ok = false;
+        string detail = "";
+        try
+        {
+            window = new OscilloscopeWindow(null);
+            session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0 }, 65536, null,
+                new[] { "CH1" });
+            var source = new PlanarChannelStreamSource(session, device, 0, "CH1", 1000);
+            var sources = Get<ISampleSource[]>(window, "_sources");
+            sources[0] = source;
+            var configs = Get<ScopeChannel[]>(window, "_chanCfg");
+            configs[0] = new ScopeChannel();
+            configs[0].Configure(1, ChannelCoupling.DC, false, false, 2, 3);
+            Set(window, "_runDevice", device); Set(window, "_runPlanarShadow", session);
+            Set(window, "_runPlanarLive", true); Set(window, "_runXferFamily", WireFamily.Raw);
+            Set(window, "_decimFactor", 3); Set(window, "_acquireMode", AcquireMode.Average);
+            Set(window, "_avgCount", 16); Set(window, "_drainGeneration", 1);
+            const int size = 80003;
+            var input = new short[size];
+            for (int i = 0; i < size; i++) input[i] = (short)(i % 201 - 100);
+            device.Emit(new PlanarFrameGroup
+            {
+                FirstSampleIndex = 0, SampleCount = size, SampleRateHz = 1000,
+                Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1" },
+                LinearMaps = new[] { ChannelLinearMap.Identity(16) }, Int16Planes = new[] { input }
+            });
+            var snapshot = typeof(OscilloscopeWindow).GetMethod("SnapshotPlanarTailToDeepBufferOnStop", PrivateInstance);
+            snapshot.Invoke(window, new object[] { session, device });
+            var result = Get<ScopeAcquisition.DeepRing[]>(window, "_deepBuffer")[0].ToArray();
+            ok = result.Length == size / 3;
+            double ema = 0;
+            for (int i = 0; ok && i < result.Length; i++)
+            {
+                double value = ((double)input[3 * i] + input[3 * i + 1] + input[3 * i + 2]) / 3 * 2 + 3;
+                ema = i == 0 ? value : ema + (value - ema) * (2.0 / 17.0);
+                ok &= Math.Abs(result[i] - ema) < 1e-9;
+            }
+            detail = "actual=" + result.Length + " expected=" + (size / 3)
+                + " ingested=" + session.IngestedFrames + " rejected=" + session.RejectedFrames;
+        }
+        catch (Exception ex) { detail = ex.ToString(); ok = false; }
+        finally
+        {
+            if (window != null)
+            {
+                Set(window, "_running", false); Set(window, "_runPlanarLive", false);
+                Set(window, "_runDevice", null); Set(window, "_runPlanarShadow", null);
+                var sources = Get<ISampleSource[]>(window, "_sources");
+                Array.Clear(sources, 0, sources.Length);
+                window.Close();
+            }
+            if (session != null) session.Dispose();
+            device.Dispose();
+        }
+        SelfTestHost.Check(ok, "stop snapshot keeps decimator and average state across 65536-sample copy boundary", detail);
     }
 
     // Independent scalar oracle for a monotone pair of input segments, after
@@ -210,6 +273,26 @@ internal static class ScopeRollingWindowIntegration
                 + " blocks=" + Get<long>(window, "_pathRollingPlanarBlocks")
                 + " legacy=" + Get<long>(window, "_pathLegacyChunkCalls");
 
+            // Exercise stop-time reconstruction itself for every mode. The
+            // two gapped segments must match the independently computed
+            // rolling oracle, including streaming Average/Envelope state.
+            Set(window, "_runXferFamily", WireFamily.Raw);
+            MethodInfo reconstruct = typeof(OscilloscopeWindow).GetMethod("SnapshotPlanarTailToDeepBufferOnStop", PrivateInstance);
+            reconstruct.Invoke(window, new object[] { session, device });
+            var restored0 = deep[0].ToArray(); var restored2 = deep[2].ToArray();
+            bool restored = restored0.Length == expected0.Length && restored2.Length == expected2.Length;
+            for (int i = 0; restored && i < expected0.Length; i++)
+                restored &= Math.Abs(restored0[i] - expected0[i]) < 1e-9
+                    && Math.Abs(restored2[i] - expected2[i]) < 1e-9;
+            object[] restoredArgs = { 0, null, null };
+            bool restoredSnapshot = (bool)snap.Invoke(window, restoredArgs);
+            var restoredSeams = (int[])restoredArgs[2];
+            restored &= restoredSnapshot && restoredSeams.Length == 1 && restoredSeams[0] == half;
+            SelfTestHost.Check(restored, "stop reconstructs " + mode + " with rolling ordering and gap state",
+                "deep=" + restored0.Length + "/" + restored2.Length + " expected=" + expected0.Length
+                    + " seams=" + (restoredSeams == null ? -1 : restoredSeams.Length));
+            Set(window, "_runXferFamily", WireFamily.Average);
+
             if (mode == AcquireMode.Sample)
             {
                 MethodInfo refCount = typeof(OscilloscopeWindow).GetMethod("TryGetPlanarAvailableSampleCount", PrivateInstance);
@@ -255,15 +338,32 @@ internal static class ScopeRollingWindowIntegration
                 bool directReconstructed = deep[0].Count > 0 && deep[2].Count > 0;
                 var rawBeforeFault = deep[0].ToArray();
                 deep[2].Clear();
-                frame.ChannelIds = new[] { "CH1", "wrong" };
-                device.Emit(frame);
-                snapshotStop.Invoke(window, new object[] { session, device });
+                MethodInfo snapshotCore = typeof(OscilloscopeWindow).GetMethod("SnapshotPlanarTailToDeepBufferOnStopCore", PrivateInstance);
+                Action<int> editDuringCopy = delegate(int index)
+                {
+                    if (index == 0) configs[0].Configure(1, ChannelCoupling.DC, false, false, 4, 3);
+                };
+                snapshotCore.Invoke(window, new object[] { session, device, editDuringCopy });
+                bool editPreserved = Same(rawBeforeFault, deep[0].ToArray()) && deep[2].Count == 0;
+                configs[0].Configure(1, ChannelCoupling.DC, false, false, 2, 3);
+                Action<int> rejectDuringCopy = delegate(int index)
+                {
+                    if (index == 0)
+                    {
+                        frame.ChannelIds = new[] { "CH1", "wrong" };
+                        device.Emit(frame);
+                    }
+                };
+                snapshotCore.Invoke(window, new object[] { session, device, rejectDuringCopy });
                 bool faultPreserved = session.RejectedFrames > 0
                     && Same(rawBeforeFault, deep[0].ToArray()) && deep[2].Count == 0;
-                SelfTestHost.Check(nonRawPreserved && mixedPreserved && directReconstructed && faultPreserved,
+                snapshotStop.Invoke(window, new object[] { session, device });
+                bool preexistingFaultPreserved = Same(rawBeforeFault, deep[0].ToArray()) && deep[2].Count == 0;
+                SelfTestHost.Check(nonRawPreserved && mixedPreserved && directReconstructed && editPreserved
+                        && faultPreserved && preexistingFaultPreserved,
                     "stop snapshot preserves processed histories for non-RAW, mixed and rejected ingress",
                     "nonRaw=" + nonRawPreserved + " mixed=" + mixedPreserved + " raw=" + directReconstructed
-                        + " fault=" + faultPreserved);
+                        + " config=" + editPreserved + " fault=" + faultPreserved + " preexisting=" + preexistingFaultPreserved);
             }
         }
         catch (Exception ex) { detail = ex.ToString(); ok = false; }

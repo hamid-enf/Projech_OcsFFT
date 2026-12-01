@@ -2041,6 +2041,15 @@ namespace Enf.OcsFFT.Core
                 var a = new PlanarChannelStreamSource(session, device, 0, "CH1", 1000);
                 var b = new PlanarChannelStreamSource(session, device, 1, "CH2", 1000);
                 var reader = new PlanarSynchronizedReader(session, new[] { a, b }, 1000);
+                var before = session.Store.CaptureSnapshot();
+                var otherStore = new PlanarAcquisitionStore(2, SampleCodeFormat.Int16, 65536, null);
+                var otherBefore = otherStore.CaptureSnapshot();
+                otherStore.Reset(true);
+                bool generationComparison = before.HasSameStoreGeneration(session.Store.CaptureSnapshot())
+                    && !before.HasSameStoreGeneration(otherStore.CaptureSnapshot())
+                    && !otherBefore.HasSameStoreGeneration(otherStore.CaptureSnapshot())
+                    && !default(PlanarStoreSnapshot).HasSameStoreGeneration(default(PlanarStoreSnapshot));
+                SelfTestHost.Check(generationComparison, "planar snapshot generation comparison rejects resets, different stores and default values");
                 var empty = reader.Read(8);
                 bool ok = empty.Count == 0 && empty.StartG == -1 && a.CursorGOrUninitialized == -1;
                 var frame = new PlanarFrameGroup

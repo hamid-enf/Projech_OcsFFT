@@ -5214,7 +5214,6 @@ namespace Enf.OcsFFT.App.Views
                 || !TryGetPlanarRefSource(ch, out session, out plane, out frontRevision)) return false;
             long calibration = session.Store.CalibrationTransitions;
             var boundary = session.Store.CaptureSnapshot();
-            long generation = boundary.Generation;
             double rate = _activeSampleRate;
             if (!(rate > 0) || double.IsInfinity(rate) || !(boundary.SampleRateHz > 0)
                 || double.IsInfinity(boundary.SampleRateHz)
@@ -5224,7 +5223,7 @@ namespace Enf.OcsFFT.App.Views
             ChannelFrontEndState observed;
             return _chanCfg[ch].TryCompleteFrontEndObservation(frontRevision, out observed)
                 && calibration == session.Store.CalibrationTransitions
-                && generation == session.Store.CaptureSnapshot().Generation
+                && boundary.HasSameStoreGeneration(session.Store.CaptureSnapshot())
                 && _runPlanarLive && object.ReferenceEquals(session, _runPlanarShadow)
                 && _acquireMode == AcquireMode.Sample && _decimFactor <= 1 && _activeSampleRate == rate
                 && session.Store.RateTransitionsAccepted == 0 && session.Store.RateTransitionsRejected == 0
@@ -13434,65 +13433,89 @@ namespace Enf.OcsFFT.App.Views
         private void SnapshotPlanarTailToDeepBufferOnStop(Enf.OcsFFT.Core.Acquisition.PlanarLiveSession planar,
             IAcquisitionDevice device)
         {
+            SnapshotPlanarTailToDeepBufferOnStopCore(planar, device, null);
+        }
+
+        // The hook is used only by the focused integration test to inject a
+        // rejected frame or a configuration edit between copies and commit.
+        private void SnapshotPlanarTailToDeepBufferOnStopCore(Enf.OcsFFT.Core.Acquisition.PlanarLiveSession planar,
+            IAcquisitionDevice device, Action<int> afterCopy)
+        {
             if (_deepBuffer == null || _chanCfg == null || _deepBufferCap <= 0
                 || !MayReconstructPlanarStopTail(_runXferFamily, _runPlanarLive, planar, device, _sources)) return;
             try
             {
-                var snap = planar.Store.CaptureSnapshot();
+                var store = planar.Store;
+                var snap = store.CaptureSnapshot();
                 long avail = snap.PublishedG - snap.FirstValidG;
-                if (!snap.IsSeeded || avail <= 0 || !(snap.SampleRateHz > 0.0)) return;
+                if (!snap.IsSeeded || avail <= 0 || !(snap.SampleRateHz > 0.0)
+                    || double.IsInfinity(snap.SampleRateHz) || store.CalibrationTransitions != 0
+                    || store.RateTransitionsAccepted != 0 || store.RateTransitionsRejected != 0) return;
+                int generation = Volatile.Read(ref _drainGeneration);
                 int planes = planar.PlaneCount;
                 int d = _decimFactor > 1 ? _decimFactor : 1;
                 var acq = _acquireMode;
                 int avgN = _avgCount > 1 ? _avgCount : 1;
                 long rawPerOut = Enf.OcsFFT.Core.Acquisition.PlanarConditioningTracker.RawSamplesPerOutputSample(acq, d);
-                long stepAlign = Math.Max(1L, rawPerOut);
-                long copyCount = Math.Min(avail, (long)_deepBufferCap * Math.Max(1L, d));
-                copyCount = (copyCount / stepAlign) * stepAlign;
+                long maxRaw = rawPerOut > long.MaxValue / _deepBufferCap
+                    ? long.MaxValue : (long)_deepBufferCap * rawPerOut;
+                long copyCount = Math.Min(avail, maxRaw);
                 if (copyCount <= 0) return;
                 long startG = snap.PublishedG - copyCount;
                 var maps = new Enf.OcsFFT.Core.Acquisition.ChannelLinearMap[planes];
                 int chunkMax = Enf.OcsFFT.Core.Acquisition.PlanarAcquisitionStore.MaxSynchronizedDisplayPoints;
-                chunkMax -= chunkMax % (int)stepAlign;
-                if (chunkMax < (int)stepAlign) chunkMax = (int)stepAlign;
                 int firstChunkCap = (int)Math.Min(copyCount, chunkMax);
                 var buffers = new double[planes][];
-                for (int p = 0; p < planes; p++) buffers[p] = new double[firstChunkCap];
-                double[] procScratch = (d > 1 || acq != AcquireMode.Sample) ? new double[firstChunkCap] : null;
-                lock (_deepContinuityGate)
+                var staged = new ScopeAcquisition.DeepRing[planes];
+                var oldRings = new ScopeAcquisition.DeepRing[planes];
+                var configs = new ScopeChannel[planes];
+                var processors = new ScopeChannel[planes];
+                var decimators = new AveragingDecimator[planes];
+                var pairs = new ScopeAcquisition.StreamPairs[planes];
+                var averagers = new ScopeAcquisition.StreamAverager[planes];
+                var envelopes = new ScopeAcquisition.StreamEnvelope[planes];
+                var resetBefore = new bool[planes];
+                var revisions = new long[planes];
+                var seams = new Queue<long>[planes];
+                var totals = new long[planes];
+                var dropped = new long[planes];
+                long stageBytes = 0;
+                for (int p = 0; p < planes; p++)
                 {
-                    for (int p = 0; p < planes; p++)
-                    {
-                        int ch = planar.GetScopeChannelForPlane(p);
-                        if (ch >= 0 && ch < _deepBuffer.Length && _deepBuffer[ch] != null)
-                        {
-                            _deepBuffer[ch].Clear();
-                            _deepFedTotalR65[ch] = 0;
-                            _deepSeamsR65[ch].Clear();
-                            _deepDroppedSeamR65[ch] = 0;
-                        }
-                        if (ch >= 0 && ch < _chanCfg.Length && _chanCfg[ch] != null)
-                            _chanCfg[ch].SetSampleRate(snap.SampleRateHz);
-                    }
-                }
-                lock (_rateEpochsGate)
-                {
-                    _rateEpochs = null;
-                    _rateBoundaryNote = null;
+                    int ch = planar.GetScopeChannelForPlane(p);
+                    if (ch < 0 || ch >= _deepBuffer.Length || ch >= _chanCfg.Length
+                        || _deepBuffer[ch] == null || _chanCfg[ch] == null) return;
+                    oldRings[p] = _deepBuffer[ch]; configs[p] = _chanCfg[ch];
+                    stageBytes += (long)oldRings[p].Capacity * sizeof(double);
+                    if (stageBytes > 128L * 1024 * 1024)
+                        throw new InvalidOperationException("Stop snapshot staging exceeds the 128 MiB ring payload limit.");
+                    revisions[p] = configs[p].BeginFrontEndObservation();
+                    ChannelFrontEndState front;
+                    if (!configs[p].TryCompleteFrontEndObservation(revisions[p], out front)) return;
+                    // A private front end avoids altering the live channel's
+                    // filter history or sample-rate revision during a snapshot.
+                    processors[p] = new ScopeChannel();
+                    processors[p].Configure(front.Probe, front.Coupling, front.BwLimit, front.Invert, front.Scale, front.Offset);
+                    processors[p].SetSampleRate(snap.SampleRateHz / d);
+                    decimators[p] = new AveragingDecimator();
+                    pairs[p] = new ScopeAcquisition.StreamPairs();
+                    if (acq == AcquireMode.Average) averagers[p] = new ScopeAcquisition.StreamAverager(avgN);
+                    if (acq == AcquireMode.Envelope) envelopes[p] = new ScopeAcquisition.StreamEnvelope(avgN);
+                    buffers[p] = new double[firstChunkCap];
+                    staged[p] = new ScopeAcquisition.DeepRing(oldRings[p].Capacity);
+                    seams[p] = new Queue<long>(); dropped[p] = -1;
                 }
                 bool[] priorSkipped = new bool[planes];
                 long cursor = startG;
                 long remaining = copyCount;
+                int copyNumber = 0;
                 while (remaining > 0)
                 {
                     int n = (int)Math.Min(remaining, chunkMax);
-                    if (!planar.Store.TryCopySynchronizedHardwareFrame(snap, cursor, n, maps, buffers))
-                        break;
+                    if (!store.TryCopySynchronizedHardwareFrame(snap, cursor, n, maps, buffers)) return;
+                    if (afterCopy != null) afterCopy(copyNumber++);
                     for (int p = 0; p < planes; p++)
                     {
-                        int ch = planar.GetScopeChannelForPlane(p);
-                        if (ch < 0 || ch >= _deepBuffer.Length || _deepBuffer[ch] == null || _chanCfg[ch] == null)
-                            continue;
                         int runStart = -1;
                         for (int i = 0; i <= n; i++)
                         {
@@ -13506,45 +13529,78 @@ namespace Enf.OcsFFT.App.Views
                                 if (runStart >= 0)
                                 {
                                     int len = i - runStart;
-                                    int usable = (len / (int)stepAlign) * (int)stepAlign;
-                                    if (usable > 0)
+                                    var slice = new double[len];
+                                    Buffer.BlockCopy(buffers[p], runStart * sizeof(double), slice, 0, len * sizeof(double));
+                                    if (resetBefore[p])
                                     {
-                                        var slice = new double[usable];
-                                        Buffer.BlockCopy(buffers[p], runStart * sizeof(double), slice, 0, usable * sizeof(double));
-                                        var processed = _chanCfg[ch].Process(slice);
-                                        if (procScratch != null)
-                                        {
-                                            int outLen;
-                                            Enf.OcsFFT.Core.Acquisition.PlanarConditioningTracker.ProcessDecimatedAndAcquireMode(
-                                                processed, processed.Length, acq, d, avgN, procScratch, out outLen);
-                                            if (outLen > 0)
-                                            {
-                                                var outExact = new double[outLen];
-                                                Buffer.BlockCopy(procScratch, 0, outExact, 0, outLen * sizeof(double));
-                                                AppendDeepChunk(ch, outExact, priorSkipped[p]);
-                                                priorSkipped[p] = false;
-                                            }
-                                        }
-                                        else
-                                        {
-                                            AppendDeepChunk(ch, processed, priorSkipped[p]);
-                                            priorSkipped[p] = false;
-                                        }
+                                        decimators[p].ClearCarry();
+                                        pairs[p].Reset();
+                                        if (averagers[p] != null) averagers[p].Reset();
+                                        if (envelopes[p] != null) envelopes[p].Reset();
+                                        resetBefore[p] = false;
                                     }
-                                    else
+                                    // Match the rolling order: decimate first, then
+                                    // front-end at fs/D, then streaming acquire mode.
+                                    var processed = d > 1 ? decimators[p].Process(slice, d) : slice;
+                                    processed = processors[p].Process(processed);
+                                    processed = pairs[p].Process(processed, acq);
+                                    if (averagers[p] != null) processed = averagers[p].Process(processed);
+                                    else if (envelopes[p] != null) processed = envelopes[p].Process(processed);
+                                    if (processed.Length > 0)
                                     {
-                                        priorSkipped[p] = true;
+                                        staged[p].AddRange(processed);
+                                        if (priorSkipped[p])
+                                        {
+                                            seams[p].Enqueue(totals[p]);
+                                            while (seams[p].Count > 4096) dropped[p] = seams[p].Dequeue();
+                                        }
+                                        totals[p] += processed.Length;
+                                        long floor = totals[p] - staged[p].Count;
+                                        while (seams[p].Count > 0 && seams[p].Peek() <= floor) seams[p].Dequeue();
+                                        priorSkipped[p] = false;
                                     }
                                     runStart = -1;
                                 }
-                                if (i < n) priorSkipped[p] = true;
+                                if (i < n) { priorSkipped[p] = true; resetBefore[p] = true; }
                             }
                         }
                     }
                     cursor += n;
                     remaining -= n;
                 }
-                Log.Info("M2 Stop snapshot: synced " + (cursor - startG).ToString(CultureInfo.InvariantCulture)
+                // No ring is touched until the complete staged snapshot has
+                // survived copy, retention, ingress and configuration checks.
+                // These checks do not pin pages or make later ingress atomic.
+                var end = store.CaptureSnapshot();
+                if (!end.HasSameStoreGeneration(snap) || end.FirstValidG > startG
+                    || store.CalibrationTransitions != 0 || store.RateTransitionsAccepted != 0
+                    || store.RateTransitionsRejected != 0 || generation != Volatile.Read(ref _drainGeneration)
+                    || !object.ReferenceEquals(planar, _runPlanarShadow) || _decimFactor != d
+                    || _acquireMode != acq || Math.Max(1, _avgCount) != avgN
+                    || !MayReconstructPlanarStopTail(_runXferFamily, _runPlanarLive, planar, device, _sources)) return;
+                lock (_deepContinuityGate)
+                {
+                    for (int p = 0; p < planes; p++)
+                    {
+                        int ch = planar.GetScopeChannelForPlane(p);
+                        ChannelFrontEndState observed;
+                        if (!object.ReferenceEquals(_deepBuffer[ch], oldRings[p])
+                            || !object.ReferenceEquals(_chanCfg[ch], configs[p])
+                            || staged[p].Count == 0 || !configs[p].TryCompleteFrontEndObservation(revisions[p], out observed)) return;
+                    }
+                    if (generation != Volatile.Read(ref _drainGeneration)
+                        || !MayReconstructPlanarStopTail(_runXferFamily, _runPlanarLive, planar, device, _sources)) return;
+                    for (int p = 0; p < planes; p++)
+                    {
+                        int ch = planar.GetScopeChannelForPlane(p);
+                        _deepBuffer[ch] = staged[p];
+                        _deepFedTotalR65[ch] = totals[p];
+                        _deepSeamsR65[ch] = seams[p];
+                        _deepDroppedSeamR65[ch] = dropped[p];
+                    }
+                }
+                lock (_rateEpochsGate) { _rateEpochs = null; _rateBoundaryNote = null; }
+                Log.Info("M2 Stop snapshot: staged and synced " + (cursor - startG).ToString(CultureInfo.InvariantCulture)
                     + " tail samples/ch from PlanarAcquisitionStore into _deepBuffer for post-stop frozen/zoom/export.");
             }
             catch (Exception ex)

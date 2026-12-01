@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Enf.OcsFFT.Core.Devices;
 using Enf.OcsFFT.Core.Signals;
 
@@ -237,6 +237,13 @@ namespace Enf.OcsFFT.Core.Acquisition
         public readonly double SampleRateHz;
         public readonly SharedTimeAxisSnapshot TimeAxis;
         public readonly GapLedgerSnapshot Gaps;
+
+        /// <summary>True only for snapshots from the same store reset epoch.
+        /// This does not pin retained pages or validate concurrent ingress.</summary>
+        public bool HasSameStoreGeneration(PlanarStoreSnapshot other)
+        {
+            return Owner != null && object.ReferenceEquals(Owner, other.Owner) && Generation == other.Generation;
+        }
 
         internal PlanarStoreSnapshot(object owner, long generation, bool isSeeded, bool sampleIndexEstimated,
             long firstValidG, long publishedG, double sampleRateHz, SharedTimeAxisSnapshot timeAxis, GapLedgerSnapshot gaps)
