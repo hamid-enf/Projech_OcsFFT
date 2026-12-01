@@ -50,6 +50,7 @@ namespace Enf.OcsFFT.Core
             CheckPlanarTriggered();
             CheckDirectPlanarTriggerCurrentMap();
             CheckDirectPlanarEdgeParity();
+            CheckDirectPlanarEdgeRateBoundary();
             CheckMixedWidthPlanar();
             CheckNormalizedByteRecording();
             CheckPlanarConditioning();
@@ -1353,6 +1354,38 @@ namespace Enf.OcsFFT.Core
                 && startA == 0 && all.Length == largeCount + 4 && tap.GapCount == 0;
             session.Dispose();
             SelfTestHost.Check(ok, "oversized planar frames are stored cleanly without artificial copy limits while planar stream stays intact");
+        }
+
+        private static void CheckDirectPlanarEdgeRateBoundary()
+        {
+            var device = new FrameTestDevice();
+            var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new int[] { 0 }, 65536, null,
+                new string[] { "CH1" });
+            try
+            {
+                var frame = new PlanarFrameGroup
+                {
+                    FirstSampleIndex = 0, SampleCount = 8, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { new short[] { -4, -3, -1, 1, 2, 3, 4, -1 } }
+                };
+                device.Emit(frame);
+                frame.FirstSampleIndex = 8; frame.SampleRateHz = 2000;
+                frame.Int16Planes = new[] { new short[] { 1, 2, 3, 1, -1, 1, 2, 3 } };
+                device.Emit(frame);
+                long search = -1, trigger; double rate; bool estimated, overflow;
+                var maps = new ChannelLinearMap[1]; var windows = new double[][] { new double[4] };
+                int first = session.Store.TryScanEdgeTriggerWindow(0, ref search, default(ChannelLinearMap),
+                    0, 0, 0, 2, 2, 128, maps, windows, out trigger, out rate, out estimated, out overflow, true);
+                bool ok = first == 1 && trigger == 3 && Math.Abs(rate - 1000) < 1e-9;
+                int second = session.Store.TryScanEdgeTriggerWindow(0, ref search, default(ChannelLinearMap),
+                    0, 0, 0, 2, 2, 128, maps, windows, out trigger, out rate, out estimated, out overflow, true);
+                ok &= second == 1 && trigger == 13 && Math.Abs(rate - 2000) < 1e-9
+                    && session.Store.RateTransitionsAccepted == 1;
+                SelfTestHost.Check(ok, "direct planar edge refuses a window across a rate break and reports its own segment rate");
+            }
+            finally { session.Dispose(); device.Dispose(); }
         }
 
         private static void CheckDirectPlanarEdgeParity()

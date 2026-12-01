@@ -2322,6 +2322,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                 if (scanEnd > maxTrig + 1L) scanEnd = maxTrig + 1L;
 
                 GapLedgerSnapshot gaps = _gapLedger.GetSnapshot();
+                SharedTimeAxisSnapshot timeAxis = _timeAxis.GetSnapshot();
                 long g = searchG;
                 bool hasPrev = false;
                 double prevVal = 0.0;
@@ -2427,9 +2428,16 @@ namespace Enf.OcsFFT.Core.Acquisition
                         {
                             long winStart = g - preSamples;
                             long winEndInc = g + postSamples - 1L;
+                            TimeAxisBreak segment;
+                            // The crossing needs g-1 as well as the requested
+                            // window. Neither may straddle a sample-rate break.
+                            long requiredStart = Math.Min(winStart, g - 1L);
                             if (winStart >= retainedFirst && winEndInc < _publishedG
-                                && !gaps.IntersectsInclusive(winStart, winEndInc))
+                                && !gaps.IntersectsInclusive(winStart, winEndInc)
+                                && timeAxis.TryGetSegmentAt(winEndInc, out segment)
+                                && segment.StartIndex <= requiredStart)
                             {
+                                sampleRateHz = 1.0 / segment.SecondsPerSample;
                                 for (int ch = 0; ch < _channelCount; ch++)
                                 {
                                     ChannelLinearMap m = outputMaps[ch].IsValid ? outputMaps[ch] : _hardwareMaps[ch];
