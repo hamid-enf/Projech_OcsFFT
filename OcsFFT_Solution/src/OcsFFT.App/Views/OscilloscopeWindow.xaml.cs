@@ -16436,17 +16436,35 @@ namespace Enf.OcsFFT.App.Views
                 if (_tapWireEnd != null && ch < _tapWireEnd.Length)
                 {
                     tapEndBeforeR65 = _tapWireEnd[ch];   // R65: captured BEFORE the block rewrites wireStart
-                    if (rate != _tapWireRate[ch] || rawPerOutput != _tapWireRatio[ch] || _tapWireEnd[ch] < 0)
+                    if (_tapWireEnd[ch] < 0)
                     {
-                        // a new grid (or the very first anchor) rebases:
-                        // the floor point of THIS grid — the old end is
-                        // another grid's truth and never a gap
+                        // Only the first anchor is an absolute raw/grid
+                        // quotient. Later rate epochs keep a monotonic
+                        // acquired-stream ordinal; one global index/rate
+                        // conversion cannot describe multiple rate epochs.
                         wireStart = rawStart / rawPerOutput;
-                        // R65: a REAL grid change mid-stream (the rate
-                        // knob, a mode switch) is a seam — the samples on
-                        // either side ride different grids. The very FIRST
-                        // anchor is not (nothing precedes it).
-                        seamR65 = tapEndBeforeR65 >= 0;
+                    }
+                    else if (rate != _tapWireRate[ch] || rawPerOutput != _tapWireRatio[ch])
+                    {
+                        // Continue from the old output frontier on a grid
+                        // edit. Re-dividing the absolute raw index by a new
+                        // ratio can move backwards (e.g. Sample -> HighRes),
+                        // causing the chart and XY mirrors to discard data;
+                        // moving forwards can instead invent a large hole.
+                        // Rate and seam metadata still delimit the epochs.
+                        wireStart = _tapWireEnd[ch];
+                        seamR65 = true;
+                        if (rawStart > _tapRawWireEnd[ch])
+                        {
+                            // A real hole can coincide with the rate edit;
+                            // count it on the incoming output grid, not as a
+                            // geometry-induced synthetic gap.
+                            long missing = rawStart - _tapRawWireEnd[ch];
+                            long gapOut = missing / rawPerOutput + (missing % rawPerOutput == 0 ? 0 : 1);
+                            ScopeTapHub.TryNoteGap(tapContext.Producer, ch, gapOut);
+                            recGap = gapOut;
+                            wireStart = checked(wireStart + gapOut);
+                        }
                     }
                     else if (rawStart > _tapRawWireEnd[ch])
                     {

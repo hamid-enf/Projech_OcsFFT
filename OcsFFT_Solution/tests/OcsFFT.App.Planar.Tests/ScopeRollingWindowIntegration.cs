@@ -258,7 +258,7 @@ internal static class ScopeRollingWindowIntegration
     // Exercise real consumers across successive drains while the frozen
     // geometry changes. This is controlled injection, not the WPF control
     // handler, normal run/stop lifecycle, or a hardware throughput test.
-    private static EditReplay ReplayControlChanges(bool planar, bool drawXy = false)
+    private static EditReplay ReplayControlChanges(bool planar, bool drawXy = false, bool gapOnRateChange = false)
     {
         var modes = new[] { AcquireMode.Sample, AcquireMode.Sample, AcquireMode.Sample,
             AcquireMode.HighRes, AcquireMode.HighRes, AcquireMode.Average, AcquireMode.Envelope,
@@ -315,6 +315,7 @@ internal static class ScopeRollingWindowIntegration
             int cursor = 0;
             for (int k = 0; k < modes.Length; k++)
             {
+                if (gapOnRateChange && k == 3) cursor += 5;
                 SetParityInputs(window, modes[k], depths[k], drawXy);
                 var x = new short[lengths[k]]; var y = new short[lengths[k]];
                 for (int i = 0; i < lengths[k]; i++)
@@ -430,6 +431,23 @@ internal static class ScopeRollingWindowIntegration
                 if (!stage) detail += " stage=" + k + " drops=" + replay.ChartDrops[k]
                     + " held=" + replay.ChartHeld[k][0] + "/" + replay.Deep[k][0].Length
                     + " xy=" + replay.XyMatchesTail[k];
+                ok &= stage;
+            }
+            // Five missing input samples coincide with the switch to D=3
+            // HighRes (six inputs/output): exactly one output-grid gap,
+            // never a dropped waveform or a rate-induced synthetic hole.
+            EditReplay gap = ReplayControlChanges(true, true, true);
+            ok &= gap.Delivered && gap.Cursor0 == 645 && gap.Cursor2 == 645;
+            for (int k = 0; k < gap.Deep.Length; k++)
+            {
+                int missing = k >= 3 ? 1 : 0;
+                bool stage = gap.ChartDrops[k] == 0 && gap.XyMatchesTail[k]
+                    && gap.ChartHeld[k][0] == gap.Deep[k][0].Length + missing
+                    && gap.ChartHeld[k][1] == gap.Deep[k][1].Length + missing
+                    && gap.GapSeq[k][0] == missing && gap.GapSeq[k][1] == missing;
+                if (!stage) detail += " gap-stage=" + k + " drops=" + gap.ChartDrops[k]
+                    + " held=" + gap.ChartHeld[k][0] + "/" + gap.Deep[k][0].Length
+                    + " noted=" + gap.GapSeq[k][0] + " xy=" + gap.XyMatchesTail[k];
                 ok &= stage;
             }
         }

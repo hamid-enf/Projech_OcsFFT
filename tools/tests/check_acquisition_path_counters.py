@@ -83,6 +83,12 @@ assert '|| tapContext.RollingFaulted) return;' in tick
 assert 'bool planarBlockDrain = _runPlanarLive && planarSession != null' in tick
 assert 'if (planarBlockDrain) continue;' in tick
 print('PASS non-RAW planar rolling uses the synchronized processing engine and shared consumers (static wiring only)')
+publish = scope.split('private double[] PublishProcessedAcquisition(', 1)[1].split('private bool NotePlanarDirectBlock(', 1)[0]
+rate_edit = publish.split('else if (rate != _tapWireRate[ch] || rawPerOutput != _tapWireRatio[ch])', 1)[1].split('else if (rawStart > _tapRawWireEnd[ch])', 1)[0]
+assert 'wireStart = _tapWireEnd[ch];' in rate_edit and 'wireStart = rawStart / rawPerOutput;' not in rate_edit
+assert 'ScopeTapHub.TryNoteGap(tapContext.Producer, ch, gapOut);' in rate_edit
+assert 'wireStart = checked(wireStart + gapOut);' in rate_edit and 'seamR65 = true;' in rate_edit
+print('PASS output-grid rate edit preserves frontier and marks coincident raw gaps (static wiring only)')
 assert '&& PlanarFastMetricsEligibleForWire(_runXferFamily);' in scope
 policy = scope.split('internal static bool PlanarFastMetricsEligibleForWire(', 1)[1].split('private bool IsFastMetricsReadoutActive()', 1)[0]
 assert 'return family == Enf.OcsFFT.Core.Signals.WireFamily.Raw;' in policy
