@@ -29,7 +29,7 @@ assert 'return count == session.PlaneCount;' in scope
 print('PASS direct drain checks complete session/source mapping (static wiring only)')
 fast = scope.split('private bool TryCaptureMultiPlanarEdgeFast(', 1)[1].split('\n        // Keep the capture', 1)[0]
 assert fast.count('RequireHealthyPlanarTriggerIngress(session);') == 3
-assert fast.index('RequireHealthyPlanarTriggerIngress(session);') < fast.index('int totalWin =')
+assert fast.index('PlanarEdgeFastEligible(') < fast.index('RequireHealthyPlanarTriggerIngress(session);') < fast.index('int totalWin =')
 assert fast.index('RequireHealthyPlanarTriggerIngress(session);', fast.index('TryScanEdgeTriggerWindow(')) > fast.index('TryScanEdgeTriggerWindow(')
 print('PASS fast trigger checks ingress before fallback eligibility, while waiting and after scan (static wiring only)')
 for needle in ('" planarNow=none"', 'censusPlanar.IngestedFrames', 'censusPlanar.RejectedFrames',

@@ -230,8 +230,17 @@ namespace Enf.OcsFFT.App
                     new Enf.OcsFFT.Core.Signals.Tone[0], 0, 0, 1);
                 var sources = new Enf.OcsFFT.Core.Signals.ISampleSource[] { a, null, b };
                 bool valid = Enf.OcsFFT.App.Views.OscilloscopeWindow.DirectDrainSourcesMatchSession(sources, first);
+                bool edgeDirect = Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarEdgeFastEligible(sources, first, 0, 8, 16);
+                bool nonPlanarFallsBack = !Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarEdgeFastEligible(
+                    new Enf.OcsFFT.Core.Signals.ISampleSource[] { nonplanar }, null, 0, 8, 16);
+                bool oversizedRefused = false;
+                try { Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarEdgeFastEligible(sources, first, 0, int.MaxValue, 16); }
+                catch (InvalidOperationException) { oversizedRefused = true; }
                 sources[2] = foreign;
                 bool foreignRejected = !Enf.OcsFFT.App.Views.OscilloscopeWindow.DirectDrainSourcesMatchSession(sources, first);
+                bool foreignEdgeRefused = false;
+                try { Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarEdgeFastEligible(sources, first, 0, 8, 16); }
+                catch (InvalidOperationException) { foreignEdgeRefused = true; }
                 sources[2] = null;
                 bool missingRejected = !Enf.OcsFFT.App.Views.OscilloscopeWindow.DirectDrainSourcesMatchSession(sources, first);
                 sources[1] = b;
@@ -245,6 +254,8 @@ namespace Enf.OcsFFT.App
                 CoreSelfTest.Check(valid && foreignRejected && missingRejected && wrongChannelRejected
                     && mixedRejected && duplicateRejected && nullRejected,
                     "direct drain requires the complete correctly mapped source set of its own planar session");
+                CoreSelfTest.Check(edgeDirect && nonPlanarFallsBack && oversizedRefused && foreignEdgeRefused,
+                    "planar edge refuses oversized or mismatched sources instead of silently falling back");
             }
             finally { other.Dispose(); first.Dispose(); device.Dispose(); }
         }

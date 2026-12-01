@@ -8438,6 +8438,29 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        // Legacy CaptureMulti is still needed for non-planar sources. A
+        // planar source must not silently switch to that reader when the
+        // direct window or source set cannot be represented safely.
+        internal static bool PlanarEdgeFastEligible(ISampleSource[] sources,
+            Enf.OcsFFT.Core.Acquisition.PlanarLiveSession session,
+            int triggerChannel, int preTrigger, int postTrigger)
+        {
+            bool hasPlanar = false;
+            if (sources != null)
+                for (int ch = 0; ch < sources.Length; ch++)
+                    if (sources[ch] is Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource) { hasPlanar = true; break; }
+            if (!hasPlanar) return false;
+            if (session == null || triggerChannel < 0 || triggerChannel >= sources.Length
+                || !DirectDrainSourcesMatchSession(sources, session)
+                || !(sources[triggerChannel] is Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource))
+                throw new InvalidOperationException("Planar edge trigger refused: source set or session mapping is incomplete or mismatched.");
+            long total = (long)preTrigger + postTrigger;
+            if (preTrigger < 0 || postTrigger < 1 || total < 2 || total > int.MaxValue
+                || total + 4096L > session.Store.RetentionCapacitySamples)
+                throw new InvalidOperationException("Planar edge trigger window exceeds its retained capacity including scan guard; reduce depth or decimation.");
+            return true;
+        }
+
         private bool TryCaptureMultiPlanarEdgeFast(
             int generation,
             int armRev,
@@ -8451,20 +8474,11 @@ namespace Enf.OcsFFT.App.Views
             result = null;
             var session = _runPlanarShadow;
             var sources = _sources;
-            if (session == null || sources == null || triggerChannel < 0 || triggerChannel >= sources.Length)
+            if (!PlanarEdgeFastEligible(sources, session, triggerChannel, preTrigger, postTrigger))
                 return false;
-            var trigPlanar = sources[triggerChannel] as Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource;
-            if (trigPlanar == null || !object.ReferenceEquals(trigPlanar.Session, session))
-                return false;
-            // A poisoned/incomplete session must not silently fall back to
-            // another reader of the same failed store.
+            var trigPlanar = (Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource)sources[triggerChannel];
             RequireHealthyPlanarTriggerIngress(session);
-            if (!DirectDrainSourcesMatchSession(sources, session)) return false;
-
-            int totalWin = preTrigger + postTrigger;
-            if (totalWin < 2 || postTrigger < 1 || preTrigger < 0
-                || (long)totalWin + 4096L > session.Store.RetentionCapacitySamples)
-                return false;
+            int totalWin = preTrigger + postTrigger; // validated in Int64 above
 
             int planeCount = session.PlaneCount;
             int[] planeToScope = new int[planeCount];
@@ -8475,12 +8489,18 @@ namespace Enf.OcsFFT.App.Views
                 if (sources[ch] == null) continue;
                 var planar = sources[ch] as Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource;
                 if (planar == null || !object.ReferenceEquals(planar.Session, session))
-                    return false;
+                    throw new InvalidOperationException("Planar edge trigger source changed during setup.");
                 int p = planar.PlaneIndex;
-                if (p < 0 || p >= planeCount) return false;
+                if (p < 0 || p >= planeCount || session.GetScopeChannelForPlane(p) != ch || planeToScope[p] >= 0)
+                    throw new InvalidOperationException("Planar edge trigger plane changed during setup.");
                 planeToScope[p] = ch;
                 scopeSources[p] = planar;
             }
+            for (int p = 0; p < planeCount; p++)
+                if (scopeSources[p] == null)
+                    throw new InvalidOperationException("Planar edge trigger source disappeared during setup.");
+            if (!object.ReferenceEquals(scopeSources[trigPlanar.PlaneIndex], trigPlanar))
+                throw new InvalidOperationException("Planar edge trigger source changed during setup.");
 
             int trigPlane = trigPlanar.PlaneIndex;
             var trigMap = session.Store.GetHardwareMap(trigPlane);
