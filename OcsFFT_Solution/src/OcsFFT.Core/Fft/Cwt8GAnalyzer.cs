@@ -1,8 +1,6 @@
-// R196.8G — Morlet Scalogram 8-Giga smart layer
-// 8G as double[] = 64GB (impossible). This is the tiled half:
-// - For n <= 250k: direct CwtAnalysis.Analyze (exact, fast FFT)
-// - For n > 250k up to 8G: decimate for overview (keep 250k) + chunked ridge on selected window
-// International-grade extras: decimation, overlapping tiles, ridge tracking, COI handling
+// Morlet scalogram overviews for in-memory waveforms.
+// Small arrays are analyzed directly; larger arrays are boxcar-averaged to
+// at most 250k samples. This API accepts double[], not an 8G streaming source.
 
 using System;
 
@@ -19,7 +17,7 @@ namespace Enf.OcsFFT.Core.Fft
             if (samples == null) throw new ArgumentException("samples null");
             long n = samples.LongLength;
             if (n > MaxSamples8G) throw new ArgumentException("Scalogram 8G limit 8,000,000,000 samples, got " + n);
-            if (n <= PreviewSamples) { note = "direct 8G (exact)"; return CwtAnalysis.Analyze(samples, fs, octaves, voices); }
+            if (n <= PreviewSamples) { note = "direct (no decimation)"; return CwtAnalysis.Analyze(samples, fs, octaves, voices); }
             int factor;
             double[] preview = CreateOverview(samples, out factor);
             double previewFs = fs / factor;

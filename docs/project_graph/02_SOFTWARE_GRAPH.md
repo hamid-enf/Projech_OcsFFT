@@ -12,10 +12,10 @@ Every assembly, what it targets, what it depends on, and what is inside it.
 
 | Assembly | Output | Targets | Lang | C# files | C# lines | XAML | Public types |
 |---|---|---|---|---:|---:|---:|---:|
-| OcsFFT.App | WinExe | net10.0-windows | latest | 122 | 150,179 | 53 | 140 |
+| OcsFFT.App | WinExe | net10.0-windows | latest | 122 | 150,175 | 53 | 140 |
 | OcsFFT.Charting | Library | net10.0-windows | latest | 18 | 6,316 | 2 | 22 |
 | OcsFFT.Charting.Native | Library | net10.0-windows | latest | 43 | 12,095 | 0 | 106 |
-| OcsFFT.Core | Library | net10.0 | latest | 610 | 272,144 | 0 | 1975 |
+| OcsFFT.Core | Library | net10.0 | latest | 610 | 272,142 | 0 | 1975 |
 | OcsFFT.Core.Tests | Exe | net10.0 | latest | 1 | 267 | 0 | 3 |
 | OcsFFT.Licensing | Library | net10.0 | latest | 4 | 825 | 0 | 12 |
 | OcsFFT.Transport | Library | net10.0 | latest | 18 | 20,016 | 0 | 52 |
@@ -85,7 +85,7 @@ One row per source folder, so a change can be located before it is made.
 | Robotics | 2 | 863 | 3 |
 | SelfTest | 1 | 4,084 | 1 |
 | Services | 11 | 4,696 | 26 |
-| Views | 74 | 120,810 | 84 |
+| Views | 74 | 120,806 | 84 |
 
 ### OcsFFT.Charting
 
@@ -118,7 +118,7 @@ One row per source folder, so a change can be located before it is made.
 | Diagnostics | 3 | 721 | 4 |
 | Education | 4 | 1,408 | 19 |
 | Features | 5 | 984 | 7 |
-| Fft | 35 | 10,901 | 92 |
+| Fft | 35 | 10,899 | 92 |
 | Health | 7 | 1,647 | 22 |
 | Inventory | 1 | 1,604 | 14 |
 | Motion | 3 | 1,105 | 12 |

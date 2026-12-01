@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 892,
       "text_files": 882,
-      "lines": 483788,
+      "lines": 483782,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -306,7 +306,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 122,
-        "cs_lines": 150179,
+        "cs_lines": 150175,
         "xaml_files": 53,
         "xaml_lines": 21523,
         "namespaces": [
@@ -1245,7 +1245,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/ScalogramWindow.xaml.cs",
-            "lines": 362,
+            "lines": 358,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "ScalogramWindow"
@@ -2002,7 +2002,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 610,
-        "cs_lines": 272144,
+        "cs_lines": 272142,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -3356,7 +3356,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Fft/Cwt8GAnalyzer.cs",
-            "lines": 74,
+            "lines": 72,
             "namespace": "Enf.OcsFFT.Core.Fft",
             "public_types": [
               "Cwt8GAnalyzer"
@@ -11955,7 +11955,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 122,
-        "cs_lines": 150179,
+        "cs_lines": 150175,
         "lang_version": [
           "latest"
         ],
@@ -12000,7 +12000,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 610,
-        "cs_lines": 272144,
+        "cs_lines": 272142,
         "lang_version": [
           "latest"
         ],
@@ -12156,7 +12156,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Fft",
         "files": 35,
-        "lines": 10901,
+        "lines": 10899,
         "public_types": 92
       },
       {
@@ -12308,7 +12308,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 74,
-        "lines": 120810,
+        "lines": 120806,
         "public_types": 84
       },
       {
@@ -13328,5 +13328,5 @@
     "nodes": 143,
     "edges": 156
   },
-  "content_hash": "47d0d343de8454a896579f6d54167935c94d9c5174af6ecedbfadc55d540e090"
+  "content_hash": "5ed9418a0058a95237751c5014beccfbb82eef4a8966a9d8671ff425a02824b1"
 }

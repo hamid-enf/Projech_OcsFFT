@@ -25,8 +25,7 @@ namespace Enf.OcsFFT.App.Views
     {
         private const double DemoFs = 48000.0;
         private const int DemoN = 16384;
-        private const long MaxSamples8G = 8000000000L;
-        private const int PreviewSamples = 250000; // 8G smart preview
+        private const int PreviewSamples = Cwt8GAnalyzer.PreviewSamples;
 
         private double[] _demoSamples;
         private CaptureData _loadedCapture;
@@ -187,9 +186,7 @@ namespace Enf.OcsFFT.App.Views
                 fs = _loadedCapture.SampleRateHz;
                 samples = _loadedCapture.Samples;
                 source = _loadedFileName ?? "capture";
-                // 8G smart: not cutting, let Cwt8GAnalyzer decimate for overview
-                if (samples.LongLength > MaxSamples8G) { HintText.Text = "Too large for 8G (" + samples.LongLength.ToString("N0") + ")"; return; }
-                if (samples.Length > PreviewSamples) source += " (" + samples.Length.ToString("N0") + " samples, 8G preview x" + Math.Ceiling(samples.Length/(double)PreviewSamples).ToString("0") + ")";
+                if (samples.Length > PreviewSamples) source += " (" + samples.Length.ToString("N0") + " samples, overview x" + Math.Ceiling(samples.Length/(double)PreviewSamples).ToString("0") + ")";
             }
             else if (_demoSamples != null && _demoSamples.Length > 0)
             {
@@ -292,7 +289,6 @@ namespace Enf.OcsFFT.App.Views
             HeatChart.SetColorRange(max - 70.0, Math.Max(max, max - 70.0 + 1.0));
             HeatChart.SetAxisRanges(0.0, n / fs, 0.0, scales);
             HeatChart.SetAxisTitles("time (s)", "scale row (0 = coarsest, lowest f)");
-            // 8G international: ridge overlay ready (Cwt8GAnalyzer.RidgeFrequencyHz) — engineers can read instantaneous frequency
             HeatChart.ShowLegend(true);
 
             var sb = new System.Text.StringBuilder();
