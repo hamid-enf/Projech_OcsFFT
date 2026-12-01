@@ -55,9 +55,15 @@ print('PASS direct trigger checks captured window rate before advancing sources 
 fault_helper = scope.split('private bool StopFaultedPlanarRollingIfNeeded(', 1)[1].split('private void RunDrainTick(', 1)[0]
 tick = scope.split('private void RunDrainTick(', 1)[1].split('private string BuildCensusXs()', 1)[0]
 assert tick.count('StopFaultedPlanarRollingIfNeeded(myGen,') == 2
-assert tick.index('StopFaultedPlanarRollingIfNeeded(myGen, _runPlanarShadow)') < tick.index('bool planarDirectDrain =')
-assert tick.index('StopFaultedPlanarRollingIfNeeded(myGen, planarSession)') > tick.index('bool planarDirectDrain =')
+assert tick.index('StopFaultedPlanarRollingIfNeeded(myGen, _runPlanarShadow, tapContext.Producer)') < tick.index('bool planarDirectDrain =')
+assert tick.index('StopFaultedPlanarRollingIfNeeded(myGen, planarSession, tapContext.Producer)') > tick.index('bool planarDirectDrain =')
 assert 'Interlocked.Exchange(ref _planarFaultStopGeneration, myGen)' in fault_helper
 assert 'object.ReferenceEquals(ingress, _runPlanarShadow)' in fault_helper
 assert 'Stop(why);' in fault_helper
 print('PASS observed rolling ingress faults queue a generation-guarded stop before legacy drain (static wiring only)')
+
+assert 'DisablePlanarTapsForProducer(producer);' in fault_helper
+assert 'DisablePlanarTapsForProducer(tapContext.Producer);' in tick
+assert 'object.ReferenceEquals(owner.Producer, producer)' in scope
+assert 'SetPlanarFftEligible(ScopeTapHub.Current.RunId, false)' not in tick
+print('PASS retired drain cannot disable a successor producer tap by current run id (static wiring only)')

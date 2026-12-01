@@ -13357,16 +13357,27 @@ namespace Enf.OcsFFT.App.Views
         /// publish: a retired worker drops its in-flight chunk and leaves
         /// within one slice (STOP bumps the generation and never
         /// waits).</summary>
-        private bool StopFaultedPlanarRollingIfNeeded(int myGen,
-            Enf.OcsFFT.Core.Acquisition.PlanarLiveSession ingress)
+        internal static void DisablePlanarTapsForProducer(ScopeTapProducer producer)
         {
+            var owner = ScopeTapHub.Current;
+            if (producer == null || owner == null || !owner.Running
+                || !object.ReferenceEquals(owner.Producer, producer)) return;
+            // Setters compare the captured run ID under their respective
+            // gates. A new run installed after the read cannot be disabled.
+            ScopeTapHub.SetPlanarFftEligible(owner.RunId, false);
+            ScopeTapHub.SetPlanarStftEligible(owner.RunId, false);
+        }
+
+        private bool StopFaultedPlanarRollingIfNeeded(int myGen,
+            Enf.OcsFFT.Core.Acquisition.PlanarLiveSession ingress, ScopeTapProducer producer)
+        {
+            if (myGen != Volatile.Read(ref _drainGeneration)) return true;
             if (!_runPlanarLive || ingress == null) return false;
             long rejected = ingress.RejectedFrames;
             long faults = ingress.FaultCount;
             bool storeFaulted = ingress.Store.IsFaulted;
             if (!PlanarIngressIncomplete(rejected, faults, storeFaulted)) return false;
-            ScopeTapHub.SetPlanarFftEligible(ScopeTapHub.Current.RunId, false);
-            ScopeTapHub.SetPlanarStftEligible(ScopeTapHub.Current.RunId, false);
+            DisablePlanarTapsForProducer(producer);
             if (Interlocked.Exchange(ref _planarFaultStopGeneration, myGen) != myGen)
             {
                 string why = "Planar rolling acquisition stopped: ingress incomplete (rejected="
@@ -13390,7 +13401,7 @@ namespace Enf.OcsFFT.App.Views
         private void RunDrainTick(int myGen, DrainTapContext tapContext)
         {
             if (myGen != Volatile.Read(ref _drainGeneration) || !_running || _triggerMode) return;
-            if (StopFaultedPlanarRollingIfNeeded(myGen, _runPlanarShadow)) return;
+            if (StopFaultedPlanarRollingIfNeeded(myGen, _runPlanarShadow, tapContext.Producer)) return;
             long tickStart = System.Diagnostics.Stopwatch.GetTimestamp();
             // R766: the two phase boundaries this tick will report. A 0
             // means "never reached", and the split below then charges the
@@ -13634,11 +13645,10 @@ namespace Enf.OcsFFT.App.Views
                 && DirectDrainSourcesMatchSession(_sources, planarSession);
             // A fault can land after the tick-head check, making the direct
             // predicate false; do not interpret that as permission to fall back.
-            if (StopFaultedPlanarRollingIfNeeded(myGen, planarSession)) return;
+            if (StopFaultedPlanarRollingIfNeeded(myGen, planarSession, tapContext.Producer)) return;
             if (planarSession != null && !planarDirectDrain)
             {
-                ScopeTapHub.SetPlanarFftEligible(ScopeTapHub.Current.RunId, false);
-                ScopeTapHub.SetPlanarStftEligible(ScopeTapHub.Current.RunId, false);
+                DisablePlanarTapsForProducer(tapContext.Producer);
             }
 
             for (int ch = 0; ch < _sources.Length; ch++)

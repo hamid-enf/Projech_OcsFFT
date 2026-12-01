@@ -4031,9 +4031,12 @@ namespace Enf.OcsFFT.App
                         && info1.EndPublishedG == info0.EndPublishedG
                         && Math.Abs(buf1[1023] - maps[1].MapValue(p1[2047])) < 1e-9;
 
-                    Enf.OcsFFT.App.Services.ScopeTapHub.SetPlanarFftEligible(header.RunId, false);
+                    var staleProducer = new Enf.OcsFFT.App.Services.ScopeTapProducer();
+                    Enf.OcsFFT.App.Views.OscilloscopeWindow.DisablePlanarTapsForProducer(staleProducer);
+                    bool staleCannotDisable = Enf.OcsFFT.App.Services.ScopeTapHub.IsPlanarFftActiveFor(header);
+                    Enf.OcsFFT.App.Views.OscilloscopeWindow.DisablePlanarTapsForProducer(producer);
                     bool disabledAfterIneligible = !Enf.OcsFFT.App.Services.ScopeTapHub.IsPlanarFftActiveFor(header);
-                    ok = directActive && snap0 && snap1 && disabledAfterIneligible;
+                    ok = directActive && snap0 && snap1 && staleCannotDisable && disabledAfterIneligible;
                     if (!ok)
                     {
                         detail = "directActive=" + directActive + " snap0=" + snap0

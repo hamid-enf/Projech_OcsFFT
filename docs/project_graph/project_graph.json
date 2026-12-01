@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 893,
       "text_files": 883,
-      "lines": 485072,
+      "lines": 485085,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -144,7 +144,7 @@
       "label": "Verification tooling (Python + probes)",
       "files": 1723,
       "text_files": 1722,
-      "lines": 353279,
+      "lines": 353285,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -306,7 +306,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 122,
-        "cs_lines": 150825,
+        "cs_lines": 150838,
         "xaml_files": 53,
         "xaml_lines": 21525,
         "namespaces": [
@@ -629,7 +629,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/SelfTest/NativeChartingTests.cs",
-            "lines": 4297,
+            "lines": 4300,
             "namespace": "Enf.OcsFFT.App",
             "public_types": [
               "NativeChartingTests"
@@ -1157,7 +1157,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
-            "lines": 30839,
+            "lines": 30849,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "AveragingDecimator",
@@ -11971,7 +11971,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 122,
-        "cs_lines": 150825,
+        "cs_lines": 150838,
         "lang_version": [
           "latest"
         ],
@@ -12324,7 +12324,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 74,
-        "lines": 121192,
+        "lines": 121202,
         "public_types": 85
       },
       {
@@ -13344,5 +13344,5 @@
     "nodes": 143,
     "edges": 156
   },
-  "content_hash": "36a09ed8071fe1f6d7607e59510a04302b29a932048e504448efe4287105162c"
+  "content_hash": "5f402d1c0389ded4fa35bfee824b514d5db8e683a3e39af827c1af428d436795"
 }
