@@ -1340,6 +1340,9 @@ namespace Enf.OcsFFT.App.Controls
             _fifoCapacity = cap;
             _streaming = true;
             _streamPassEverRan = false;
+            // A new stream cannot inherit direct-frame ownership or cursor
+            // data from a previous run before its first render pass.
+            ClearDirectPlanarState(-1);
             _backwardChunkDrops = 0;
             // A new run resets each distinct physical clock domain once.
             var resetAxes = new HashSet<Enf.OcsFFT.Core.Signals.SharedTimeAxis>();

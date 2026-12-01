@@ -4087,15 +4087,20 @@ namespace Enf.OcsFFT.App
                             new[] { 10.0, 20.0, 30.0 }, null, null, null, null, 1, 0, 0, 2, 2, 0, 2)
                             && !cursor.TryGetDrawnValueAt(4, 1.0, out cv);
 
+                        cursor.BeginFixedFifoStream(16);
+                        cursor.FeedStreamMirror(4, new[] { 99.0, 99.0, 99.0 }, 1, 0, 0);
+                        bool freshStream = !cursor.IsDirectPlanarLine(4)
+                            && cursor.TryGetDrawnValueAt(4, 1.0, out cv) && cv == 99.0;
+
                         chart.ClearDirectPlanarState(4);
                         ok = built && evalOk && appMain && appMath && curMath && !chart.IsDirectPlanarLine(4)
-                            && pointCursor && gapCursor && envelopeCursor && badAxis;
+                            && pointCursor && gapCursor && envelopeCursor && badAxis && freshStream;
                         if (!ok)
                         {
                             detail = "built=" + built + " eval=" + evalOk + " appMain=" + appMain
                                 + " appMath=" + appMath + " curMath=" + curMath + " vMath=" + vMath
                                 + " point=" + pointCursor + " gap=" + gapCursor + " envelope=" + envelopeCursor
-                                + " axis=" + badAxis + " err=" + mathErr;
+                                + " axis=" + badAxis + " freshStream=" + freshStream + " err=" + mathErr;
                         }
                     }
                 }

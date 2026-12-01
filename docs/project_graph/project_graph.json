@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 893,
       "text_files": 883,
-      "lines": 484485,
+      "lines": 484493,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -306,7 +306,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 122,
-        "cs_lines": 150381,
+        "cs_lines": 150389,
         "xaml_files": 53,
         "xaml_lines": 21525,
         "namespaces": [
@@ -471,7 +471,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Controls/NativeScopeChart.cs",
-            "lines": 5741,
+            "lines": 5744,
             "namespace": "Enf.OcsFFT.App.Controls",
             "public_types": [
               "NativeScopeChart",
@@ -628,7 +628,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/SelfTest/NativeChartingTests.cs",
-            "lines": 4113,
+            "lines": 4118,
             "namespace": "Enf.OcsFFT.App",
             "public_types": [
               "NativeChartingTests"
@@ -11967,7 +11967,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 122,
-        "cs_lines": 150381,
+        "cs_lines": 150389,
         "lang_version": [
           "latest"
         ],
@@ -12288,7 +12288,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Controls",
         "files": 22,
-        "lines": 16187,
+        "lines": 16190,
         "public_types": 35
       },
       {
@@ -13340,5 +13340,5 @@
     "nodes": 143,
     "edges": 156
   },
-  "content_hash": "b351b60112b1e6299d8e84345f7d9d54382cf530f7f1fae61bd706bfd64a48fd"
+  "content_hash": "28063de107ac869f37481c69d20e1fdd495df8d6292ac58a1b1b92f19d3acae0"
 }
