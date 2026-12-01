@@ -85,6 +85,20 @@ namespace Enf.OcsFFT.Core
                 && Math.Abs(pll120.PllPhaseErrorRad[0] + 0.85) < 1e-10,
                 "RF-75: settling requires a sustained in-band tail and phase error is in radians");
 
+            const string onePoint = "# GHZ S MA R 50\n0.5 0 0 0.5 0 0 0 0 0\n";
+            var singleS2p = RfPhaseAF2MasterLabEngine.RunSmdE24AndTouchstoneSoltAf2(1, 1, onePoint);
+            const string twoPoints = "# GHZ S MA R 50\n"
+                + "0.5 0 0 0.5 0 0 0 0 0\n6 0 0 1 0 0 0 0 0\n";
+            var twoS2p = RfPhaseAF2MasterLabEngine.RunSmdE24AndTouchstoneSoltAf2(1, 1, twoPoints);
+            double dbHalf = 20.0 * Math.Log10(0.5);
+            SelfTestHost.Check(singleS2p.TouchstonePointsParsed == 1
+                && Math.Abs(singleS2p.CalibratedS21Db[0] - dbHalf) < 1e-10
+                && double.IsNaN(singleS2p.CalibratedS21Db[1])
+                && Math.Abs(twoS2p.CalibratedS21Db[0] - dbHalf) < 1e-10
+                && Math.Abs(twoS2p.CalibratedS21Db[63]) < 1e-10
+                && Math.Abs(twoS2p.CalibratedS21Db[31] - dbHalf * (1.0 - 31.0 / 63.0)) < 1e-10,
+                "RF-06: Touchstone interpolation handles one point, endpoints, and interior without extrapolation");
+
             var load = new Complex(25.0, -30.0);
             var smith = RfAdvancedLabEngine.ComputeInteractiveSmithTrajectory(load, 50.0, 2.4e9,
                 new[] { new SmithStepSpec { Kind = SmithElementKind.SeriesC, Value = 1e-12 } });
