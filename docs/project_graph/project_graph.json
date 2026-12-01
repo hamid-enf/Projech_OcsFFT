@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 892,
       "text_files": 882,
-      "lines": 483723,
+      "lines": 483727,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -306,7 +306,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 122,
-        "cs_lines": 150172,
+        "cs_lines": 150179,
         "xaml_files": 53,
         "xaml_lines": 21523,
         "namespaces": [
@@ -1325,7 +1325,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/TestSequenceWindow.xaml.cs",
-            "lines": 450,
+            "lines": 457,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "TestSequenceWindow"
@@ -2002,7 +2002,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 610,
-        "cs_lines": 272086,
+        "cs_lines": 272083,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -2551,7 +2551,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Automation/TestSequenceProMarket.cs",
-            "lines": 45,
+            "lines": 41,
             "namespace": "Enf.OcsFFT.Core.Automation",
             "public_types": [
               "ProStepBranch",
@@ -5585,7 +5585,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SequencerProMarketTests.cs",
-            "lines": 40,
+            "lines": 41,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "SequencerProMarketTests"
@@ -11955,7 +11955,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 122,
-        "cs_lines": 150172,
+        "cs_lines": 150179,
         "lang_version": [
           "latest"
         ],
@@ -12000,7 +12000,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 610,
-        "cs_lines": 272086,
+        "cs_lines": 272083,
         "lang_version": [
           "latest"
         ],
@@ -12100,7 +12100,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Automation",
         "files": 15,
-        "lines": 4429,
+        "lines": 4425,
         "public_types": 41
       },
       {
@@ -12220,7 +12220,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 102,
-        "lines": 74005,
+        "lines": 74006,
         "public_types": 276
       },
       {
@@ -12308,7 +12308,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 74,
-        "lines": 120803,
+        "lines": 120810,
         "public_types": 84
       },
       {
@@ -13328,5 +13328,5 @@
     "nodes": 143,
     "edges": 156
   },
-  "content_hash": "e8c74d387dfcd815356b161e08c4fb20d6f4330b3f7182a22c66b32a2bd76de9"
+  "content_hash": "6442d32d1310b69f37865662663c94f52c6881a8d8183afaa3659f06f4896aaa"
 }

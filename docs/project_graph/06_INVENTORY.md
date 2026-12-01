@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (122 files, 150,172 lines)
+### OcsFFT.App (122 files, 150,179 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -135,7 +135,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/SignalLabWindow.xaml.cs | 5,276 | SignalLabWindow |
 | OcsFFT.App/Views/SpectrogramWindow.xaml.cs | 3,188 | SpectrogramWindow |
 | OcsFFT.App/Views/TerminalView.xaml.cs | 596 | TerminalView |
-| OcsFFT.App/Views/TestSequenceWindow.xaml.cs | 450 | TestSequenceWindow |
+| OcsFFT.App/Views/TestSequenceWindow.xaml.cs | 457 | TestSequenceWindow |
 | OcsFFT.App/Views/WelchPsdWindow.xaml.cs | 272 | WelchPsdWindow |
 
 ### OcsFFT.Charting (18 files, 6,316 lines)
@@ -209,7 +209,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (610 files, 272,086 lines)
+### OcsFFT.Core (610 files, 272,083 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -263,7 +263,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Automation/TestSequence.cs | 1,279 | AcquireStep, AssertStep, ExpectStep, ISequenceWire, MaskStep, MeasureStep, ... |
 | OcsFFT.Core/Automation/TestSequenceAdvancedYaml.cs | 43 | TestSequenceAdvancedYaml |
 | OcsFFT.Core/Automation/TestSequenceProExtensions.cs | 66 | TestSequenceProExtensions |
-| OcsFFT.Core/Automation/TestSequenceProMarket.cs | 45 | ProStepBranch, ProStepDelay, ProStepLoop, TestSequenceProMarket |
+| OcsFFT.Core/Automation/TestSequenceProMarket.cs | 41 | ProStepBranch, ProStepDelay, ProStepLoop, TestSequenceProMarket |
 | OcsFFT.Core/Automation/TestSequenceYamlVersioning.cs | 49 | TestSequenceYamlVersioning |
 | OcsFFT.Core/Automation/YamlScalar.cs | 37 | YamlScalar |
 | OcsFFT.Core/Automation/YamlSubset.cs | 437 | YamlSubset |
@@ -556,7 +556,7 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/SelfTestCases.cs | 48,548 | AccuracyTests, AdcSampleTimeTests, AdvancedTriggerTests, AgentV14NewLogicTests, AggregatorTests, AppendPointCapTests, ... |
 | OcsFFT.Core/SelfTest/SelfTestHost.cs | 808 | SelfTestHost, SelfTestResult, TestSectionMapTests |
 | OcsFFT.Core/SelfTest/SequencerIsolatedTests.cs | 61 | SequencerIsolatedSuite, SequencerIsolatedTests |
-| OcsFFT.Core/SelfTest/SequencerProMarketTests.cs | 40 | SequencerProMarketTests |
+| OcsFFT.Core/SelfTest/SequencerProMarketTests.cs | 41 | SequencerProMarketTests |
 | OcsFFT.Core/SelfTest/SignalLabMathContractTests.cs | 74 | SignalLabMathContractTests |
 | OcsFFT.Core/SelfTest/SpectrumSynthesizerCoherenceTests.cs | 114 | SpectrumSynthesizerCoherenceTests |
 | OcsFFT.Core/SelfTest/StatsFormatTests.cs | 55 | StatsFormatTests |

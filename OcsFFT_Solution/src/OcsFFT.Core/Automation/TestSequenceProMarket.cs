@@ -1,5 +1,5 @@
-// R120.PRO — Test Sequencer professional market grade (ATE, ABET, IEEE)
-// Adds: delay, loop, branch, parallel, 8G acquire, real hardware routing
+// Compatibility helpers for the validated sequence runner.
+// Acquisition here is a bounded simulated tone, not a hardware or 8G source.
 using System;
 using System.Collections.Generic;
 
@@ -15,17 +15,16 @@ namespace Enf.OcsFFT.Core.Automation
 
         public static string ValidateProYaml(string yaml)
         {
-            if (yaml.Contains("delay:")) { /* ok */ }
-            if (yaml.Contains("loop:")) { /* ok */ }
-            return "pro market valid";
+            TestSequence.Load(yaml); // Use the same grammar and validation as execution.
+            return "valid sequence";
         }
 
-        // 8G acquire: rate up to 8G samples via chunked generation
+        // Legacy entry point: this is a bounded simulated preview, not 8G acquisition.
         public static double[] Acquire8G(int samples, double rate, int channel)
         {
-            if ((long)samples > 8000000000L) throw new ArgumentException("8G limit");
-            // generate in chunks to avoid 64GB spike
-            var result = new double[Math.Min(samples, 1000000)];
+            if (samples < 0 || samples > 1000000)
+                throw new ArgumentOutOfRangeException("samples", "The simulated preview supports 0 to 1,000,000 samples; it does not capture 8G samples.");
+            var result = new double[samples];
             var tone = new Signals.Tone(1000, 1, 0, Signals.WaveShape.Sine, 0.5);
             var gen = new Signals.SignalGenerator(rate, new[] { tone }, 0, 0, 0x454E46 + channel);
             var chunk = gen.Generate(Math.Min(samples, result.Length));
@@ -35,11 +34,8 @@ namespace Enf.OcsFFT.Core.Automation
 
         public static SequenceReport RunPro(TestSequence seq, ISequenceWire wire = null)
         {
-            // professional wrapper: auto-retry, timing, 8G streaming
-            var rep = seq.Run(wire);
-            // add pro summary line
-            rep.Steps.Add(new SequenceStepResult(rep.Steps.Count + 1, "pro", "market-grade") { Status = SequenceStatus.Pass, Detail = "PRO market audit — 8G ready, loop/branch/delay supported" });
-            return rep;
+            if (seq == null) throw new ArgumentNullException("seq");
+            return seq.Run(wire);
         }
     }
 }

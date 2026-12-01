@@ -191,6 +191,7 @@ steps:
             ISequenceWire wire = SequenceWireHost.TryCreate();
             var campaign = config != null
                 ? new RunUntilCampaign(config) : null;
+            ClearResults();
             _campaignStopRequested = false;
             RunButton.Content = config != null ? "Stop ■" : "Run ▶";
             if (campaign != null)
@@ -204,7 +205,7 @@ steps:
                 {
                     RunButton.IsEnabled = false;
                     _lastReport = await Task.Run(delegate
-                        { try { TestSequenceProMarket.ValidateProYaml(Editor.Text); } catch {} return TestSequenceProMarket.RunPro(sequence, wire); });
+                        { return TestSequenceProMarket.RunPro(sequence, wire); });
                 }
                 else
                 {
@@ -222,6 +223,12 @@ steps:
                         }
                     }
                 }
+            }
+            catch (Exception ex)
+            {
+                ClearResults();
+                SetStatus("Run failed — " + ex.Message, ErrorBrush);
+                return;
             }
             finally
             {

@@ -8,7 +8,7 @@ namespace Enf.OcsFFT.Core
     {
         public static void Run()
         {
-            SelfTestHost.Check(TestSequenceProMarket.ValidateProYaml("delay: 10") == "pro market valid", "pro yaml");
+            SelfTestHost.Check(SelfTestHost.Throws<ArgumentException>(delegate { TestSequenceProMarket.ValidateProYaml("steps:\n  - delay: {ms: 10}"); }), "unsupported delay is not falsely validated");
             SelfTestHost.Check(TestSequenceProExtensions.ExportProYaml(new TestSequence { Name = "t", RateHz = 1000, Samples = 10 }).Contains("name: t"), "export yaml");
             // rate must keep the engine's default 1 kHz probe tone below Nyquist
             // (fs/2) or every acquire step errors out by design
@@ -22,13 +22,14 @@ namespace Enf.OcsFFT.Core
             // 8G acquire
             var arr = TestSequenceProMarket.Acquire8G(1000000, 100000, 0);
             SelfTestHost.Check(arr.Length == 1000000, "8G chunk");
-            SelfTestHost.Check(SelfTestHost.Throws<ArgumentException>(delegate { TestSequenceProMarket.Acquire8G(int.MaxValue, 1000, 0); }), "8G overflow not yet");
+            SelfTestHost.Check(SelfTestHost.Throws<ArgumentException>(delegate { TestSequenceProMarket.Acquire8G(1000001, 100000, 0); }), "oversized simulated preview is refused rather than truncated");
             // mask
             var maskSeq = TestSequence.Load("name: mask8g\nrate: 100000\nsamples: 10000\nsteps:\n  - acquire: {channels: [ch1]}\n  - mask: {channel: ch1, segments: [{start: 0, end: 0.01, min: -10, max: 10}]}");
             SelfTestHost.Check(maskSeq.Masks.Count == 1, "mask 8g");
             // pro wrapper
             var proRep = TestSequenceProMarket.RunPro(seq);
-            SelfTestHost.Check(proRep.Steps[proRep.Steps.Count - 1].Kind == "pro", "pro step added");
+            SelfTestHost.Check(proRep.Passed && proRep.Steps.Count == seq.Steps.Count
+                && proRep.Steps[proRep.Steps.Count - 1].Kind == "assert", "wrapper does not invent a passing audit step");
             for (int i = 0; i < 10; i++)
             {
                 var s = TestSequence.Load("name: t" + i + "\nrate: 1000\nsamples: 100\nsteps:\n  - acquire: {channels: [ch1]}\n  - measure: {channel: ch1, metric: vpp, as: v" + i + "}\n  - assert: {value: v" + i + ", op: >, limit: -1}");
