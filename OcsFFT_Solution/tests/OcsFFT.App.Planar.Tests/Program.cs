@@ -2,10 +2,10 @@ using System;
 using System.Reflection;
 using Enf.OcsFFT.Core;
 
-// This invokes the same focused tests registered by the App's Test button.
-// Some cases construct an isolated WPF chart control on STA threads. The runner
-// does not instantiate a scope window, exercise its dispatcher lifecycle,
-// connect a board, or establish throughput or race-freedom.
+// The App's focused regressions plus a hidden-window synthetic rolling test.
+// The latter calls the real drain and consumers, but does not display a window,
+// exercise the normal run/stop dispatcher lifecycle, connect a board, or
+// establish throughput or race-freedom.
 internal static class Program
 {
     private static readonly string[] Cases =
@@ -52,6 +52,7 @@ internal static class Program
             Action run = (Action)Delegate.CreateDelegate(typeof(Action), method);
             SelfTestHost.RegisterExternal("App planar/" + name, "Oscilloscope", run);
         }
+        SelfTestHost.RegisterExternal("App planar/HiddenScopeRollingIntegration", "Oscilloscope", ScopeRollingWindowIntegration.Run);
         SelfTestResult result = SelfTestHost.RunAll(Console.WriteLine, "Oscilloscope");
         Console.WriteLine("App planar runner total — Passed: " + result.Passed + " Failed: " + result.Failed);
         return result.Failed == 0 && result.Passed > 0 ? 0 : 1;
