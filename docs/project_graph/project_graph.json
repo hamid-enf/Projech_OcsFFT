@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 899,
       "text_files": 889,
-      "lines": 488483,
+      "lines": 488511,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -196,7 +196,7 @@
       "label": "Engineering documentation",
       "files": 455,
       "text_files": 438,
-      "lines": 119274,
+      "lines": 119276,
       "lines_excluded_self": 10,
       "top_extensions": [
         {
@@ -306,7 +306,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 122,
-        "cs_lines": 151963,
+        "cs_lines": 151976,
         "xaml_files": 53,
         "xaml_lines": 21525,
         "namespaces": [
@@ -1157,7 +1157,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
-            "lines": 31407,
+            "lines": 31420,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "AveragingDecimator",
@@ -8661,7 +8661,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 2,
-        "cs_lines": 450,
+        "cs_lines": 465,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [],
@@ -8679,7 +8679,7 @@
           },
           {
             "path": "OcsFFT_Solution/tests/OcsFFT.App.Planar.Tests/ScopeRollingWindowIntegration.cs",
-            "lines": 390,
+            "lines": 405,
             "namespace": "",
             "public_types": [
               "ScopeRollingWindowIntegration"
@@ -12046,7 +12046,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 122,
-        "cs_lines": 151963,
+        "cs_lines": 151976,
         "lang_version": [
           "latest"
         ],
@@ -12136,7 +12136,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App.Planar.Tests",
         "cs_files": 2,
-        "cs_lines": 450,
+        "cs_lines": 465,
         "lang_version": [],
         "output_type": "Exe",
         "path": "OcsFFT_Solution/tests/OcsFFT.App.Planar.Tests/OcsFFT.App.Planar.Tests.csproj",
@@ -12412,7 +12412,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 74,
-        "lines": 121760,
+        "lines": 121773,
         "public_types": 85
       },
       {
@@ -13444,5 +13444,5 @@
     "nodes": 144,
     "edges": 158
   },
-  "content_hash": "a6428146cd399d622c2de4090b44c5046c08718e8c7bd98771b00bff60398f74"
+  "content_hash": "3094e31259051ae39ab24501bb749aca924aa97b05335e27bb5c4f65d85e5a7d"
 }

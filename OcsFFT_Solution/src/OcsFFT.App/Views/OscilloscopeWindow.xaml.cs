@@ -5170,9 +5170,9 @@ namespace Enf.OcsFFT.App.Views
         // AC/BW filtering. Otherwise prefer the processed deep ring, or report
         // unavailable if the direct drain has not produced such a ring.
         private bool TryGetPlanarRefSource(int ch, out Enf.OcsFFT.Core.Acquisition.PlanarLiveSession session,
-            out int plane, out long frontRevision)
+            out int plane, out ScopeChannel cfg, out long frontRevision)
         {
-            session = _runPlanarShadow; plane = -1; frontRevision = -1;
+            session = _runPlanarShadow; plane = -1; cfg = null; frontRevision = -1;
             if (!_runPlanarLive || _triggerMode || session == null || _runDevice == null
                 || !session.IsForDevice(_runDevice) || _acquireMode != AcquireMode.Sample || _decimFactor > 1
                 || _runXferFamily != Enf.OcsFFT.Core.Signals.WireFamily.Raw
@@ -5185,7 +5185,8 @@ namespace Enf.OcsFFT.App.Views
             var source = _sources[ch] as Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource;
             if (plane < 0 || source == null || !object.ReferenceEquals(source.Session, session)
                 || source.PlaneIndex != plane) return false;
-            ScopeChannel cfg = _chanCfg[ch];
+            cfg = _chanCfg[ch];
+            if (cfg == null) return false;
             frontRevision = cfg.BeginFrontEndObservation();
             ChannelFrontEndState front;
             return cfg.TryCompleteFrontEndObservation(frontRevision, out front)
@@ -5195,8 +5196,8 @@ namespace Enf.OcsFFT.App.Views
         private int TryGetPlanarAvailableSampleCount(int ch)
         {
             Enf.OcsFFT.Core.Acquisition.PlanarLiveSession session;
-            int plane; long frontRevision;
-            if (!TryGetPlanarRefSource(ch, out session, out plane, out frontRevision)) return 0;
+            int plane; ScopeChannel cfg; long frontRevision;
+            if (!TryGetPlanarRefSource(ch, out session, out plane, out cfg, out frontRevision)) return 0;
             var snap = session.Store.CaptureSnapshot();
             if (!snap.IsSeeded || snap.PublishedG <= snap.FirstValidG
                 || !(_activeSampleRate > 0) || double.IsInfinity(_activeSampleRate)
@@ -5208,20 +5209,32 @@ namespace Enf.OcsFFT.App.Views
 
         private bool TryCopyContinuousPlanarTail(int ch, double[] dst)
         {
+            return TryCopyContinuousPlanarTailCore(ch, dst, null);
+        }
+
+        // Deterministic interleaving seam for the hidden-window regression.
+        private bool TryCopyContinuousPlanarTailCore(int ch, double[] dst, Action afterCopy)
+        {
             Enf.OcsFFT.Core.Acquisition.PlanarLiveSession session;
-            int plane; long frontRevision;
+            int plane; ScopeChannel cfg; long frontRevision;
             if (dst == null || dst.Length < 2
-                || !TryGetPlanarRefSource(ch, out session, out plane, out frontRevision)) return false;
+                || !TryGetPlanarRefSource(ch, out session, out plane, out cfg, out frontRevision)) return false;
             long calibration = session.Store.CalibrationTransitions;
             var boundary = session.Store.CaptureSnapshot();
             double rate = _activeSampleRate;
             if (!(rate > 0) || double.IsInfinity(rate) || !(boundary.SampleRateHz > 0)
                 || double.IsInfinity(boundary.SampleRateHz)
                 || Math.Abs(boundary.SampleRateHz - rate) > rate * 1e-9) return false;
-            var map = session.UpdateConditioningMap(plane, _chanCfg[ch]);
+            var map = session.UpdateConditioningMap(plane, cfg);
             if (!map.IsValid || !session.Store.TryCopyLatestContinuousCalibrated(plane, map, dst, dst.Length)) return false;
+            if (afterCopy != null) afterCopy();
             ChannelFrontEndState observed;
-            return _chanCfg[ch].TryCompleteFrontEndObservation(frontRevision, out observed)
+            Enf.OcsFFT.Core.Acquisition.PlanarLiveSession finalSession;
+            int finalPlane; ScopeChannel finalConfig; long finalRevision;
+            return TryGetPlanarRefSource(ch, out finalSession, out finalPlane, out finalConfig, out finalRevision)
+                && object.ReferenceEquals(finalSession, session) && finalPlane == plane
+                && object.ReferenceEquals(finalConfig, cfg) && finalRevision == frontRevision
+                && cfg.TryCompleteFrontEndObservation(frontRevision, out observed)
                 && calibration == session.Store.CalibrationTransitions
                 && boundary.HasSameStoreGeneration(session.Store.CaptureSnapshot())
                 && _runPlanarLive && object.ReferenceEquals(session, _runPlanarShadow)

@@ -308,6 +308,19 @@ internal static class ScopeRollingWindowIntegration
                     && (bool)refCopy.Invoke(window, new object[] { 0, referenceTail });
                 for (int i = 0; i < referenceTail.Length; i++)
                     affineAllowed &= Math.Abs(referenceTail[i] - ((249 + i) * 2 + 3)) < 1e-9;
+                MethodInfo refCopyCore = typeof(OscilloscopeWindow).GetMethod("TryCopyContinuousPlanarTailCore", PrivateInstance);
+                var originalConfig = configs[0];
+                Action swapConfig = delegate
+                {
+                    var replacement = new ScopeChannel();
+                    replacement.Configure(1, ChannelCoupling.DC, false, false, 2, 3);
+                    configs[0] = replacement;
+                };
+                bool changedConfigRefused = !(bool)refCopyCore.Invoke(window, new object[] { 0, referenceTail, swapConfig });
+                configs[0] = originalConfig;
+                Action removeSource = delegate { sources[0] = null; };
+                bool changedSourceRefused = !(bool)refCopyCore.Invoke(window, new object[] { 0, referenceTail, removeSource });
+                sources[0] = a;
                 configs[0].Configure(1, ChannelCoupling.AC, false, false, 2, 3);
                 bool acRefused = (int)refCount.Invoke(window, new object[] { 0 }) == 0
                     && !(bool)refCopy.Invoke(window, new object[] { 0, referenceTail });
@@ -320,10 +333,12 @@ internal static class ScopeRollingWindowIntegration
                 Set(window, "_activeSampleRate", 500.0);
                 Set(window, "_decimFactor", 2);
                 Set(window, "_runXferFamily", WireFamily.Average);
-                SelfTestHost.Check(decimRefused && wrongRateRefused && affineAllowed && acRefused && bwRefused && mappingRefused,
+                SelfTestHost.Check(decimRefused && wrongRateRefused && affineAllowed && acRefused && bwRefused && mappingRefused
+                        && changedConfigRefused && changedSourceRefused,
                     "Ref A direct planar tail refuses incompatible grids and stateful front ends",
                     "decim=" + decimRefused + " rate=" + wrongRateRefused + " affine=" + affineAllowed
-                        + " AC=" + acRefused + " BW=" + bwRefused + " mapping=" + mappingRefused);
+                        + " AC=" + acRefused + " BW=" + bwRefused + " mapping=" + mappingRefused
+                        + " configRace=" + changedConfigRefused + " sourceRace=" + changedSourceRefused);
 
                 MethodInfo snapshotStop = typeof(OscilloscopeWindow).GetMethod("SnapshotPlanarTailToDeepBufferOnStop", PrivateInstance);
                 deep[2].Clear();
