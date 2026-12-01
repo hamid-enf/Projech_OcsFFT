@@ -29,6 +29,7 @@ namespace Enf.OcsFFT.App.Views
     {
         private SequenceReport _lastReport;
         private bool _campaignStopRequested;
+        private int _closed;
         private ScopeTapHub.Tap _scopeTap;
 
         // the preloaded example — the mirrored R120 golden: vpp = 6.6 exact
@@ -63,7 +64,12 @@ steps:
             Editor.Text = ExampleSequence;
             LiveTapCheck.Checked += OnLiveTapChanged;
             LiveTapCheck.Unchecked += OnLiveTapChanged;
-            Closed += delegate { ReleaseScopeTap(); };
+            Closed += delegate
+            {
+                System.Threading.Interlocked.Exchange(ref _closed, 1);
+                _campaignStopRequested = true;
+                ReleaseScopeTap();
+            };
         }
 
         private void ReleaseScopeTap()
@@ -87,8 +93,18 @@ steps:
 
         private sealed class ScopeSequenceSource : ISequenceAcquisitionSource
         {
+            private readonly TestSequenceWindow _owner;
+            public ScopeSequenceSource(TestSequenceWindow owner) { _owner = owner; }
+
+            private void RefuseClosedWindow()
+            {
+                if (System.Threading.Volatile.Read(ref _owner._closed) != 0)
+                    throw new InvalidOperationException("Sequence window closed; Scope Tap acquisition is no longer available.");
+            }
+
             public SequenceAcquisition Capture(int[] channels, int sampleCount, double sampleRateHz)
             {
+                RefuseClosedWindow();
                 if (sampleCount < 1 || sampleCount > ScopeTapHub.MaxRetainedMsoScratchSamples)
                     throw new InvalidOperationException("Scope Tap supports 1 to 65,536 samples per sequence acquisition.");
                 ScopeTapRunHeader hdr = ScopeTapHub.Current;
@@ -129,6 +145,7 @@ steps:
                     capture.SampleRateHz = hdr.SampleRateHz;
                     capture.Channels.Add(channels[0], data);
                 }
+                RefuseClosedWindow();
                 if (!ReferenceEquals(hdr, ScopeTapHub.Current) || epoch != ScopeTapHub.MsoSubscriptionEpoch)
                     throw new InvalidOperationException("Scope source changed while copying; retry.");
                 if (capture.SampleRateHz != sampleRateHz)
@@ -266,7 +283,7 @@ steps:
                 SetStatus("Connect live scope tap and start acquisition before running this sequence.", FailBrush);
                 return;
             }
-            ISequenceAcquisitionSource liveSource = sequence.UsesScopeTap ? new ScopeSequenceSource() : null;
+            ISequenceAcquisitionSource liveSource = sequence.UsesScopeTap ? new ScopeSequenceSource(this) : null;
             // R175 (C3): the send/expect steps talk through the serial
             // console's wire when it is connected; without one they Error
             // honestly. The run is off the UI thread — an expect WAITS
@@ -297,6 +314,7 @@ steps:
                     {
                         SequenceReport one = await Task.Run(delegate
                             { return sequence.Run(wire, liveSource); });
+                        if (_closed != 0) return;
                         _lastReport = one;
                         RenderResults(one);
                         bool stopped = campaign.Record(one.Passed);
@@ -325,6 +343,7 @@ steps:
                     RunButton.Click += OnRun;
                 }
             }
+            if (_closed != 0) return;
             RenderResults(_lastReport);
             SaveReportButton.IsEnabled = true;
             string tail;
