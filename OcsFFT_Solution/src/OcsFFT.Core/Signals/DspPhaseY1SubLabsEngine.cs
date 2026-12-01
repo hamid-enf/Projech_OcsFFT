@@ -270,7 +270,17 @@ namespace Enf.OcsFFT.Core.Signals
             }
 
             double gmDb = 20.0 * Math.Log10(Math.Max(1e-3, 6.0 / gainK));
-            double pmDeg = 65.0 - 5.0 * gainK;
+            // |K/(jw(jw+1)(jw+2))| decreases monotonically for w > 0.
+            // Find the actual unity-gain crossover, not an empirical K fit.
+            double lo = 0.0, hi = 32.0;
+            for (int it = 0; it < 64; it++)
+            {
+                double w = 0.5 * (lo + hi);
+                double denom = w * Math.Sqrt(w * w + 1.0) * Math.Sqrt(w * w + 4.0);
+                if (denom < gainK) lo = w; else hi = w;
+            }
+            double wgc = 0.5 * (lo + hi);
+            double pmDeg = 90.0 - (Math.Atan(wgc) + Math.Atan(wgc / 2.0)) * 180.0 / Math.PI;
 
             return new ControlRouthNyquistResult
             {

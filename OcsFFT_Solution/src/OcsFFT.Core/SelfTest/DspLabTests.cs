@@ -1579,6 +1579,13 @@ namespace Enf.OcsFFT.Core
             PassiveDeltaWyeAndParasiticResult passive = DspPhaseY1SubLabsEngine.SolvePassiveCircuitAndPhasorY1(1200.0, 1.0, 0.15, 18.0);
             ActiveQPointAndOpAmpResult qpt = DspPhaseY1SubLabsEngine.AnalyzeBjtMosfetQPointAndOpAmpY1(12.0, 2200.0, 2.5, 65.0);
             ControlRouthNyquistResult ctrl = DspPhaseY1SubLabsEngine.AnalyzeControlRouthNyquistAndAnalogPidY1(3.2, 100.0);
+            ControlRouthNyquistResult nominalPm = DspPhaseY1SubLabsEngine.AnalyzeControlRouthNyquistAndAnalogPidY1(2.5, 100.0);
+            ControlRouthNyquistResult marginalPm = DspPhaseY1SubLabsEngine.AnalyzeControlRouthNyquistAndAnalogPidY1(6.0, 100.0);
+            ControlRouthNyquistResult unstablePm = DspPhaseY1SubLabsEngine.AnalyzeControlRouthNyquistAndAnalogPidY1(9.5, 100.0);
+            SelfTestHost.Check(Math.Abs(nominalPm.PhaseMarginDeg - 25.65) < 0.02
+                && Math.Abs(marginalPm.PhaseMarginDeg) < 1e-8
+                && Math.Abs(unstablePm.PhaseMarginDeg - (-11.77)) < 0.02 && unstablePm.RhpPoleCount == 2,
+                "X-07: phase margin follows the plant crossover, including marginal and unstable gains");
             AnalogSallenKeyFilterResult flt = DspPhaseY1SubLabsEngine.DesignEllipticBesselAndSallenKeyY1(1000.0);
             FpgaVcdAndResourceResult fpga = DspPhaseY1SubLabsEngine.RunFpgaVcdAndResourceAuditY1(21, 1024);
             Ieee1241AdcAuditResult adc = DspPhaseY1SubLabsEngine.RunIeee1241AdcHistogramAndCoherentY1(8, 10000.0, 8.0);
