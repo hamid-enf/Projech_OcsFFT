@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 893,
       "text_files": 883,
-      "lines": 484367,
+      "lines": 484394,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -306,7 +306,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 122,
-        "cs_lines": 150303,
+        "cs_lines": 150306,
         "xaml_files": 53,
         "xaml_lines": 21525,
         "namespaces": [
@@ -1245,7 +1245,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/ScalogramWindow.xaml.cs",
-            "lines": 369,
+            "lines": 372,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "ScalogramWindow"
@@ -2002,7 +2002,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 611,
-        "cs_lines": 272597,
+        "cs_lines": 272621,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -3368,7 +3368,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Fft/Cwt8GAnalyzer.cs",
-            "lines": 96,
+            "lines": 106,
             "namespace": "Enf.OcsFFT.Core.Fft",
             "public_types": [
               "Cwt8GAnalyzer"
@@ -3376,7 +3376,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Fft/CwtAnalysis.cs",
-            "lines": 203,
+            "lines": 205,
             "namespace": "Enf.OcsFFT.Core.Fft",
             "public_types": [
               "CwtAnalysis",
@@ -3394,7 +3394,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Fft/CwtProMarketAnalyzer.cs",
-            "lines": 68,
+            "lines": 70,
             "namespace": "Enf.OcsFFT.Core.Fft",
             "public_types": [
               "CwtProMarketAnalyzer",
@@ -5399,7 +5399,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs",
-            "lines": 48602,
+            "lines": 48612,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "AccuracyTests",
@@ -10556,10 +10556,10 @@
     "mirrors_named_by_nothing": 293,
     "wiring_measure": "textual reference from tools/static_checks.py; the authoritative wired/unwired/retired split comes from running tools/mirror_coverage.py",
     "self_test_file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs",
-    "self_test_lines": 48603,
+    "self_test_lines": 48613,
     "self_test_classes": 169,
     "self_test_entry_points": 165,
-    "self_test_assertions": 3202,
+    "self_test_assertions": 3204,
     "firmware_batteries": [
       "firmware/enf/tests/run.sh",
       "firmware/enf/tests/run_mdma_host.sh",
@@ -11967,7 +11967,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 122,
-        "cs_lines": 150303,
+        "cs_lines": 150306,
         "lang_version": [
           "latest"
         ],
@@ -12012,7 +12012,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 611,
-        "cs_lines": 272597,
+        "cs_lines": 272621,
         "lang_version": [
           "latest"
         ],
@@ -12168,7 +12168,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Fft",
         "files": 35,
-        "lines": 10860,
+        "lines": 10874,
         "public_types": 92
       },
       {
@@ -12232,7 +12232,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 102,
-        "lines": 74255,
+        "lines": 74265,
         "public_types": 276
       },
       {
@@ -12320,7 +12320,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 74,
-        "lines": 120934,
+        "lines": 120937,
         "public_types": 84
       },
       {
@@ -13340,5 +13340,5 @@
     "nodes": 143,
     "edges": 156
   },
-  "content_hash": "eff54d9dc2c548af1817fea1ea80609a49cad3a23b87d3d101e0110e201ee7df"
+  "content_hash": "9aab2f3015562cc34e6b0adbc7d4c9c924d20fe96ad6e3c8e7f50eb741670fbc"
 }

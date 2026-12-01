@@ -296,9 +296,12 @@ namespace Enf.OcsFFT.App.Views
                     if (b < coi || b > n - 1 - coi) z[row, b] = coiFloor;
                 }
             }
-            HeatChart.SetData(z, 0.0, 1.0 / fs, 0.0, 1.0);
+            // The heatmap API takes cell edges, while CWT columns are
+            // sample times. Center each cell on the corresponding time.
+            double xEdge = r.TimeOriginSec - 0.5 / fs;
+            HeatChart.SetData(z, xEdge, 1.0 / fs, 0.0, 1.0);
             HeatChart.SetColorRange(max - 70.0, Math.Max(max, max - 70.0 + 1.0));
-            HeatChart.SetAxisRanges(0.0, n / fs, 0.0, scales);
+            HeatChart.SetAxisRanges(xEdge, xEdge + n / fs, 0.0, scales);
             HeatChart.SetAxisTitles("time (s)", "scale row (0 = coarsest, lowest f)");
             HeatChart.ShowLegend(true);
 

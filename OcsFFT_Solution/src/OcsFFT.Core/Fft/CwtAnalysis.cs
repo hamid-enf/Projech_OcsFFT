@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Fft / CwtAnalysis.cs
 // ---------------------------------------------------------------------
 // R196 (batch 6 of the scan harvest, gap B4): THE MORLET SCALOGRAM —
@@ -77,6 +77,8 @@ namespace Enf.OcsFFT.Core.Fft
         public double[] CoiSamples = new double[0];
         /// <summary>The sample rate the transform ran at.</summary>
         public double SampleRateHz;
+        /// <summary>Time of column zero, in seconds relative to the input origin.</summary>
+        public double TimeOriginSec;
     }
 
     /// <summary>The Morlet continuous wavelet transform.</summary>

@@ -13,13 +13,14 @@ namespace Enf.OcsFFT.Core.Fft
         public double[,] MagnitudeSq = new double[0, 0];
         public double[] CoiSamples = new double[0];
         public double SampleRateHz;
+        public double TimeOriginSec;
         public WaveletKind Wavelet;
         public double[] RidgeFreqHz;
         public double[,] SynchrosqueezedDb;
 
         public CwtResult ToCwtResult()
         {
-            return new CwtResult { ScaleSamples = ScaleSamples, FrequencyHz = FrequencyHz, MagnitudeSq = MagnitudeSq, CoiSamples = CoiSamples, SampleRateHz = SampleRateHz };
+            return new CwtResult { ScaleSamples = ScaleSamples, FrequencyHz = FrequencyHz, MagnitudeSq = MagnitudeSq, CoiSamples = CoiSamples, SampleRateHz = SampleRateHz, TimeOriginSec = TimeOriginSec };
         }
     }
 
@@ -37,6 +38,7 @@ namespace Enf.OcsFFT.Core.Fft
                 MagnitudeSq = baseRes.MagnitudeSq,
                 CoiSamples = baseRes.CoiSamples,
                 SampleRateHz = baseRes.SampleRateHz,
+                TimeOriginSec = baseRes.TimeOriginSec,
                 Wavelet = kind
             };
             // keep baseRes for compatibility
@@ -61,7 +63,7 @@ namespace Enf.OcsFFT.Core.Fft
             var sb = new System.Text.StringBuilder();
             sb.AppendLine("time_s,ridge_freq_hz");
             int n = r.RidgeFreqHz.Length;
-            for (int i = 0; i < n; i++) sb.AppendLine((i / r.SampleRateHz).ToString("G17") + "," + r.RidgeFreqHz[i].ToString("G17"));
+            for (int i = 0; i < n; i++) sb.AppendLine((r.TimeOriginSec + i / r.SampleRateHz).ToString("G17", System.Globalization.CultureInfo.InvariantCulture) + "," + r.RidgeFreqHz[i].ToString("G17", System.Globalization.CultureInfo.InvariantCulture));
             return sb.ToString();
         }
     }

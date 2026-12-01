@@ -45,8 +45,15 @@ namespace Enf.OcsFFT.Core.Fft
             int factor;
             double[] preview = CreateOverview(samples, out factor);
             double previewFs = fs / factor;
-            note = "overview — boxcar averaged x" + factor + " to " + preview.Length.ToString("N0") + " @ " + previewFs.ToString("0.#") + " Hz (full " + n.ToString("N0") + " @ " + fs.ToString("0.#") + " Hz); high-frequency detail is lost; boxcar filtering provides limited alias rejection";
-            return CwtAnalysis.Analyze(preview, previewFs, octaves, voices);
+            note = "overview — boxcar averaged x" + factor + " to " + preview.Length.ToString("N0") + " @ " + previewFs.ToString("0.#") + " Hz (full " + n.ToString("N0") + " @ " + fs.ToString("0.#") + " Hz); time stamps are group centers, incomplete tail omitted; high-frequency detail is lost; boxcar filtering provides limited alias rejection";
+            CwtResult result = CwtAnalysis.Analyze(preview, previewFs, octaves, voices);
+            result.TimeOriginSec = OverviewTimeOrigin(factor, fs);
+            return result;
+        }
+
+        internal static double OverviewTimeOrigin(int factor, double sampleRateHz)
+        {
+            return (factor - 1.0) / (2.0 * sampleRateHz);
         }
 
         // Non-overlapping equal-width windows keep a uniform output rate.
@@ -72,10 +79,13 @@ namespace Enf.OcsFFT.Core.Fft
 
         public static CwtResult AnalyzeWindow(double[] samples, double fs, int octaves, int voices, int start, int length)
         {
-            if (start < 0 || length < 16 || start + length > samples.Length) throw new ArgumentException("window out of range");
+            if (samples == null) throw new ArgumentNullException("samples");
+            if (start < 0 || length < 16 || start > samples.Length || length > samples.Length - start) throw new ArgumentException("window out of range");
             var win = new double[length];
             Array.Copy(samples, start, win, 0, length);
-            return CwtAnalysis.Analyze(win, fs, octaves, voices);
+            CwtResult result = CwtAnalysis.Analyze(win, fs, octaves, voices);
+            result.TimeOriginSec = start / fs;
+            return result;
         }
 
         // Ridge: per time, max scale (frequency) — international standard output

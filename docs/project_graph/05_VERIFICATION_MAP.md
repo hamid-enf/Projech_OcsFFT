@@ -41,8 +41,8 @@ was written, and nothing ever says so. That is why the census exists.
 
 ## 3. In-product self-test
 
-- file: `OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs` (48,603 lines)
-- test classes: **169**, entry points (`Run()`): **165**, assertions (`Check(...)`): **3,202**
+- file: `OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs` (48,613 lines)
+- test classes: **169**, entry points (`Run()`): **165**, assertions (`Check(...)`): **3,204**
 
 This is the only gate that runs on the **real build**, with the real
 framework, against golden captures.

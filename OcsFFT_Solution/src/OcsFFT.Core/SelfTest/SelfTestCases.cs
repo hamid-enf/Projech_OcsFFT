@@ -38451,6 +38451,16 @@ steps:
             SelfTestHost.CheckThrows<ArgumentException>(delegate { Cwt8GAnalyzer.DescribeCapture(cwtCapture); },
                 "cwt capture refuses SUM statistics as a spectrum");
 
+            SelfTestHost.Check(Math.Abs(Cwt8GAnalyzer.OverviewTimeOrigin(2, 1000) - 0.0005) < 1e-12
+                && Math.Abs(Cwt8GAnalyzer.OverviewTimeOrigin(5, 1000) - 0.002) < 1e-12,
+                "cwt overview timestamps use input block centers");
+            var cwtWindow = Cwt8GAnalyzer.AnalyzeWindow(new double[64], 1000, 1, 1, 7, 32);
+            SelfTestHost.Check(Math.Abs(cwtWindow.TimeOriginSec - 0.007) < 1e-12,
+                "cwt selected window retains its original time offset");
+            SelfTestHost.CheckThrows<ArgumentException>(delegate
+                { Cwt8GAnalyzer.AnalyzeWindow(new double[64], 1000, 1, 1, int.MaxValue, 32); },
+                "cwt selected window rejects overflow-sized start");
+
             // The overview must not alias a Nyquist-rate alternating signal
             // into a DC value, and its final partial group must not be padded.
             var overviewInput = new double[Cwt8GAnalyzer.PreviewSamples + 1];
