@@ -356,7 +356,8 @@ namespace Enf.OcsFFT.App.Views
         // Phase 3: Unified PlanarLiveSession — sole hardware stream backbone (no DeviceStreamSource / StreamPump).
         private Enf.OcsFFT.Core.Acquisition.PlanarLiveSession _runPlanarShadow;
         private bool _runPlanarLive;
-        private bool _planarShadowWarningShown;
+        private bool _planarEstimatedWarningShown;
+        private bool _planarIncompleteWarningShown;
         private volatile bool _runFastMetrics;
         private PlanarFastMetricsFeed _fastMetricsFeed;   // M4: O(1) background pyramid feed
         private Enf.OcsFFT.Core.Acquisition.PlanarFftTap _runPlanarFftTap;
@@ -11593,7 +11594,8 @@ namespace Enf.OcsFFT.App.Views
                                     _planarDirectComposedMaps = directBuilder != null && directLines != null
                                         ? new Enf.OcsFFT.Core.Acquisition.ChannelLinearMap[directLines.Length]
                                         : null;
-                                    _planarShadowWarningShown = false;
+                                    _planarEstimatedWarningShown = false;
+                                    _planarIncompleteWarningShown = false;
                                     _runRawArchive = startingArchive;
                                     _runPlanarFftTap = startingPlanarFftTap;
                                     _runPlanarStftTap = startingPlanarStftTap;
@@ -17769,22 +17771,44 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         // Status + measurements readout
         // ==================================================================
+        // Estimated indices and actual ingress failures are independent:
+        // showing one must not suppress a later (or simultaneous) warning.
+        internal static int PendingPlanarWarningMask(bool estimated, bool incomplete,
+            bool estimatedShown, bool incompleteShown)
+        {
+            return (estimated && !estimatedShown ? 1 : 0)
+                | (incomplete && !incompleteShown ? 2 : 0);
+        }
+
         private void UpdatePlanarRunWarning()
         {
             var shadow = _runPlanarShadow;
-            if (shadow != null && !_planarShadowWarningShown
-                && (shadow.RejectedFrames != 0 || shadow.FaultCount != 0 || shadow.SampleIndexEstimated))
+            if (shadow == null) return;
+            long rejected = shadow.RejectedFrames;
+            long faults = shadow.FaultCount;
+            bool storeFaulted = shadow.Store.IsFaulted;
+            bool estimated = shadow.SampleIndexEstimated;
+            int pending = PendingPlanarWarningMask(estimated, rejected != 0 || faults != 0 || storeFaulted,
+                _planarEstimatedWarningShown, _planarIncompleteWarningShown);
+            if ((pending & 1) != 0)
             {
-                _planarShadowWarningShown = true;
+                _planarEstimatedWarningShown = true;
+                const string warning = "Planar index estimated: time display is approximate; recorded indices are uncertain, and X-Y/phase may be unavailable. See the log.";
+                Log.Warn(warning);
+                if (ConfigHint != null) ConfigHint.Text = CombineStopAccountingHint(ConfigHint.Text, warning);
+            }
+            if ((pending & 2) != 0)
+            {
+                _planarIncompleteWarningShown = true;
                 string warning = _runPlanarLive
-                    ? (shadow.SampleIndexEstimated
-                        ? "Planar index estimated: time display is approximate; recorded indices are uncertain, and X-Y/phase are unavailable. See the log."
-                        : "Planar live ingress incomplete (rejection or fault); display and recordings may have gaps. See the log.")
-                    : "Planar diagnostic is incomplete (rejected frame, fault or estimated index); fallback display remains active. See the log.";
-                Log.Warn(warning + " rejected=" + shadow.RejectedFrames.ToString(CultureInfo.InvariantCulture)
-                    + " faults=" + shadow.FaultCount.ToString(CultureInfo.InvariantCulture)
-                    + " estimated=" + shadow.SampleIndexEstimated.ToString()
-                    + (shadow.LastFault == null ? "" : " last=" + shadow.LastFault.Message));
+                    ? "Planar live ingress incomplete (rejection or fault); display and recordings may have gaps. See the log."
+                    : "Planar diagnostic is incomplete (rejection or fault); fallback display may be active. See the log.";
+                Exception lastFault = shadow.LastFault;
+                Log.Warn(warning + " rejected=" + rejected.ToString(CultureInfo.InvariantCulture)
+                    + " faults=" + faults.ToString(CultureInfo.InvariantCulture)
+                    + " storeFaulted=" + storeFaulted.ToString()
+                    + " estimated=" + estimated.ToString()
+                    + (lastFault == null ? "" : " last=" + lastFault.Message));
                 if (ConfigHint != null) ConfigHint.Text = CombineStopAccountingHint(ConfigHint.Text, warning);
             }
         }

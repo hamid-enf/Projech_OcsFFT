@@ -103,6 +103,7 @@ namespace Enf.OcsFFT.App
             MeasuredAuditInputs();
             PlanarFastMetricsFeedContract();
             DirectDrainSourceIdentityContract();
+            PlanarWarningIndependence();
             DirectPlanarStandaloneAndZeroAllocXy();
             PlanarFftTapDirectSnapshots();
             PlanarStftTapDirectStreaming();
@@ -113,6 +114,16 @@ namespace Enf.OcsFFT.App
             ScopeTapHubPlanarMsoLockstepSnapshot();
             NativeFftAndDigitalLaneReplacementParity();
             DirectPlanarAuxMathAndProcessingModes();
+        }
+
+        private static void PlanarWarningIndependence()
+        {
+            bool ok = Enf.OcsFFT.App.Views.OscilloscopeWindow.PendingPlanarWarningMask(false, false, false, false) == 0
+                && Enf.OcsFFT.App.Views.OscilloscopeWindow.PendingPlanarWarningMask(true, true, false, false) == 3
+                && Enf.OcsFFT.App.Views.OscilloscopeWindow.PendingPlanarWarningMask(true, true, true, false) == 2
+                && Enf.OcsFFT.App.Views.OscilloscopeWindow.PendingPlanarWarningMask(true, true, false, true) == 1
+                && Enf.OcsFFT.App.Views.OscilloscopeWindow.PendingPlanarWarningMask(true, true, true, true) == 0;
+            CoreSelfTest.Check(ok, "estimated index warning does not hide an independent planar ingress fault");
         }
 
         private static void DirectDrainSourceIdentityContract()
