@@ -19,6 +19,7 @@ internal static class Program
         "PlanarNormalFitProbe",
         "PlanarRollingSynchronizedBlocks",
         "PlanarRollingShortTail",
+        "PlanarRollingGapArithmetic",
         "PlanarRollingInputGridBudget",
         "PlanarRollingModesAcrossGaps",
         "PlanarSegmentedSynchronizedBlocks",

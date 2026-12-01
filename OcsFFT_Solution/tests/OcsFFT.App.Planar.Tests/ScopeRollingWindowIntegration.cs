@@ -104,6 +104,9 @@ internal static class ScopeRollingWindowIntegration
             RunTickShortTail(mode, true);
         }
         RunBorrowedRollingLog();
+        RunBorrowedAllocationComparison();
+        foreach (string scenario in new[] { "gap", "rate-edit", "continuous" })
+            RunRollingOrdinalExhaustion(scenario);
         RunRollingFaultRetirement();
         RunRollingTickMappingPolicy();
     }
@@ -1354,6 +1357,165 @@ internal static class ScopeRollingWindowIntegration
             try { if (File.Exists(path)) File.Delete(path); } catch (IOException) { }
         }
         SelfTestHost.Check(ok, "rolling logger copies borrowed planes and ignores CH3 outside its selection range", detail);
+    }
+
+    // Allocation-only comparison of the two REAL synchronized-reader APIs.
+    // Not a throughput, latency, GC-pause, or device benchmark. Both readers
+    // see the same samples, rate, block size, number of copies and metadata.
+    private static void RunBorrowedAllocationComparison()
+    {
+        const int points = 4096, blocks = 20;
+        var device = new Device(); PlanarLiveSession ownedSession = null, borrowedSession = null;
+        bool ok = false; string detail = "";
+        try
+        {
+            ownedSession = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0, 2 }, 131072, null,
+                new[] { "CH1", "CH3" });
+            borrowedSession = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0, 2 }, 131072, null,
+                new[] { "CH1", "CH3" });
+            var oa = new PlanarChannelStreamSource(ownedSession, device, 0, "CH1", 1000);
+            var ob = new PlanarChannelStreamSource(ownedSession, device, 1, "CH3", 1000);
+            var ba = new PlanarChannelStreamSource(borrowedSession, device, 0, "CH1", 1000);
+            var bb = new PlanarChannelStreamSource(borrowedSession, device, 1, "CH3", 1000);
+            var owned = new PlanarSynchronizedReader(ownedSession, new[] { oa, ob }, 1000);
+            var borrowed = new PlanarSynchronizedReader(borrowedSession, new[] { ba, bb }, 1000);
+            for (int k = 0; k < blocks; k++)
+            {
+                var x = new short[points]; var y = new short[points];
+                for (int i = 0; i < points; i++) { x[i] = (short)(k + i % 19); y[i] = (short)(100 + k + i % 17); }
+                device.Emit(new PlanarFrameGroup { FirstSampleIndex = (long)k * points, SampleCount = points,
+                    SampleRateHz = 1000, Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH3" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { x, y } });
+            }
+            double ownedSum = 0, borrowedSum = 0; int borrowIndex = 0; bool values = true;
+            Action<PlanarSynchronizedBlock, int> verify = delegate(PlanarSynchronizedBlock block, int index)
+            {
+                if (block.StartG != (long)index * points || block.Count != points || block.SampleRateHz != 1000
+                    || block.GapAfter || block.Overflowed || block.SkippedSamples != 0 || block.SkippedGapEvents != 0)
+                { values = false; return; }
+                for (int i = 0; i < points; i++)
+                    values &= block.Planes[0][i] == index + i % 19 && block.Planes[1][i] == 100 + index + i % 17;
+            };
+            Action<PlanarSynchronizedBlock> consume = delegate(PlanarSynchronizedBlock block)
+            {
+                verify(block, borrowIndex);
+                if (block.Count == points) borrowedSum += block.Planes[0][0] + block.Planes[1][points - 1];
+                borrowIndex++;
+            };
+            // Warm code paths and establish the borrowed buffer before the
+            // measured section; no forced GC or wall-clock threshold.
+            var warm = owned.Read(points); verify(warm, 0);
+            if (warm.Count == points) ownedSum += warm.Planes[0][0] + warm.Planes[1][points - 1];
+            borrowed.ConsumeNext(points, consume);
+            long beginOwned = GC.GetAllocatedBytesForCurrentThread();
+            for (int k = 1; k < blocks; k++)
+            {
+                var block = owned.Read(points);
+                verify(block, k);
+                if (block.Count == points) ownedSum += block.Planes[0][0] + block.Planes[1][points - 1];
+            }
+            long ownedBytes = GC.GetAllocatedBytesForCurrentThread() - beginOwned;
+            long beginBorrowed = GC.GetAllocatedBytesForCurrentThread();
+            for (int k = 1; k < blocks; k++) borrowed.ConsumeNext(points, consume);
+            long borrowedBytes = GC.GetAllocatedBytesForCurrentThread() - beginBorrowed;
+            long payload = (long)(blocks - 1) * 2 * points * sizeof(double);
+            ok = values && borrowedSum == ownedSum && borrowIndex == blocks
+                && oa.EmitWireIndex == (long)blocks * points && ob.EmitWireIndex == (long)blocks * points
+                && ba.EmitWireIndex == (long)blocks * points && bb.EmitWireIndex == (long)blocks * points
+                && ownedBytes - borrowedBytes >= payload * 9 / 10;
+            detail = "owned=" + ownedBytes + " borrowed=" + borrowedBytes + " payload=" + payload
+                + " sum=" + ownedSum + "/" + borrowedSum + " values=" + values;
+        }
+        catch (Exception ex) { detail = ex.ToString(); }
+        finally
+        {
+            if (ownedSession != null) ownedSession.Dispose();
+            if (borrowedSession != null) borrowedSession.Dispose();
+            device.Dispose();
+        }
+        SelfTestHost.Check(ok, "borrowed rolling reader avoids full-plane allocation over 19 equal two-channel blocks", detail);
+    }
+
+    // Inject an exhausted output frontier into the real planar drain; the
+    // block is already read/processed, so the worker must retire without
+    // publishing the overflowing gap or feeding either consumer.
+    private static void RunRollingOrdinalExhaustion(string scenario)
+    {
+        OscilloscopeWindow window = null; PlanarLiveSession session = null;
+        ScopeTapProducer producer = null; ScopeTapHub.Tap subscriber = null;
+        var device = new Device(); bool ok = false; string detail = "";
+        try
+        {
+            window = new OscilloscopeWindow(null); PrepareParityWindow(window, AcquireMode.Sample);
+            session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0, 2 }, 65536, null,
+                new[] { "CH1", "CH3" });
+            var a = new PlanarChannelStreamSource(session, device, 0, "CH1", 1000);
+            var b = new PlanarChannelStreamSource(session, device, 1, "CH3", 1000);
+            var sources = Get<ISampleSource[]>(window, "_sources"); sources[0] = a; sources[2] = b;
+            Set(window, "_runDevice", device); Set(window, "_runPlanarShadow", session);
+            Set(window, "_runPlanarLive", true); Set(window, "_runXferFamily", WireFamily.Average);
+            Set(window, "_runPlanarSourcesFrozen", new[] { a, b });
+            var end = Get<long[]>(window, "_tapWireEnd"); var rawEnd = Get<long[]>(window, "_tapRawWireEnd");
+            var ratio = Get<long[]>(window, "_tapWireRatio"); var rate = Get<double[]>(window, "_tapWireRate");
+            bool continuous = scenario == "continuous", rateEdit = scenario == "rate-edit";
+            long originalEnd = continuous ? long.MaxValue : long.MaxValue - 1;
+            long originalRaw = continuous ? 6 : 0;
+            foreach (int ch in new[] { 0, 2 })
+            {
+                end[ch] = originalEnd; rawEnd[ch] = originalRaw;
+                ratio[ch] = rateEdit ? 6 : 3; rate[ch] = rateEdit ? 1000.0 / 6 : 1000.0 / 3;
+            }
+            subscriber = ScopeTapHub.Subscribe();
+            ScopeTapHub.RunStarted(sources.Length, 1000.0 / 3, "rolling", 16,
+                AcquisitionProvenance.Default, out producer);
+            long gap0 = ScopeTapHub.Channels[0].GapSeq, gap2 = ScopeTapHub.Channels[2].GapSeq;
+            Type contextType = typeof(OscilloscopeWindow).GetNestedType("DrainTapContext", BindingFlags.NonPublic);
+            object context = Activator.CreateInstance(contextType, new object[] { producer });
+            MethodInfo drain = typeof(OscilloscopeWindow).GetMethod("DrainPlanarRollingBlocks", PrivateInstance);
+            Action<int> emit = delegate(int start)
+            {
+                device.Emit(new PlanarFrameGroup { FirstSampleIndex = start, SampleCount = 3, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH3" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { new short[] { 1, 2, 3 }, new short[] { 4, 5, 6 } } });
+            };
+            emit(6);
+            bool refused = !(bool)drain.Invoke(window, new object[] { 1, context, session, 1000.0 / 3, 3,
+                System.Diagnostics.Stopwatch.GetTimestamp(), 16.0, 3L });
+            bool fault = (bool)contextType.GetField("RollingFaulted").GetValue(context);
+            emit(9);
+            bool retired = !(bool)drain.Invoke(window, new object[] { 1, context, session, 1000.0 / 3, 3,
+                System.Diagnostics.Stopwatch.GetTimestamp(), 16.0, 3L });
+            var deep = Get<ScopeAcquisition.DeepRing[]>(window, "_deepBuffer");
+            var tap0 = new double[4]; var tap2 = new double[4];
+            bool unchanged = deep[0].Count == 0 && deep[2].Count == 0
+                && ScopeTapHub.Channels[0].SnapshotLatest(tap0) == 0 && ScopeTapHub.Channels[2].SnapshotLatest(tap2) == 0
+                && ScopeTapHub.Channels[0].GapSeq == gap0 && ScopeTapHub.Channels[2].GapSeq == gap2
+                && end[0] == originalEnd && rawEnd[0] == originalRaw;
+            ok = refused && fault && retired && unchanged && a.EmitWireIndex == 9 && b.EmitWireIndex == 9
+                && Get<long>(window, "_pathLegacyChunkCalls") == 0;
+            detail = "refused=" + refused + " fault=" + fault + " retired=" + retired + " unchanged=" + unchanged
+                + " cursors=" + a.EmitWireIndex + "/" + b.EmitWireIndex;
+        }
+        catch (Exception ex) { detail = ex.ToString(); }
+        finally
+        {
+            if (producer != null) ScopeTapHub.TryRunStopped(producer);
+            if (subscriber != null) subscriber.Dispose();
+            if (window != null)
+            {
+                Set(window, "_running", false); Set(window, "_runPlanarLive", false);
+                Set(window, "_runDevice", null); Set(window, "_runPlanarShadow", null);
+                Set(window, "_runPlanarSourcesFrozen", null);
+                var attached = Get<ISampleSource[]>(window, "_sources"); Array.Clear(attached, 0, attached.Length);
+                window.Close();
+            }
+            if (session != null) session.Dispose();
+            device.Dispose();
+        }
+        SelfTestHost.Check(ok, "exhausted rolling ordinal " + scenario
+            + " retires planar worker before publishing gap or values", detail);
     }
 
     private static void RunRollingFaultRetirement()

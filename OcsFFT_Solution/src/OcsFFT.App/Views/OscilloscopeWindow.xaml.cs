@@ -12472,6 +12472,17 @@ namespace Enf.OcsFFT.App.Views
             return seam;
         }
 
+        /// <summary>Map a known positive input-grid hole to the output grid
+        /// without an overflow-prone (missing + ratio - 1) intermediate.
+        /// Refuse an exhausted output ordinal before publishing any gap.</summary>
+        internal static long AdvanceRollingGap(long outputEnd, long missing, long rawPerOutput, out long skipped)
+        {
+            if (outputEnd < 0 || missing < 0 || rawPerOutput < 1)
+                throw new ArgumentOutOfRangeException("missing", "Rolling gap and grid must be nonnegative and representable.");
+            skipped = missing / rawPerOutput + (missing % rawPerOutput == 0 ? 0 : 1);
+            return checked(outputEnd + skipped);
+        }
+
         /// <summary>Close the run's device border and detach planar subscribers off the UI thread.</summary>
         private string StopRunDevice()
         {
@@ -16539,10 +16550,9 @@ namespace Enf.OcsFFT.App.Views
                             // count it on the incoming output grid, not as a
                             // geometry-induced synthetic gap.
                             long missing = rawStart - _tapRawWireEnd[ch];
-                            long gapOut = missing / rawPerOutput + (missing % rawPerOutput == 0 ? 0 : 1);
-                            ScopeTapHub.TryNoteGap(tapContext.Producer, ch, gapOut);
+                            long gapOut;
+                            wireStart = AdvanceRollingGap(wireStart, missing, rawPerOutput, out gapOut);
                             recGap = gapOut;
-                            wireStart = checked(wireStart + gapOut);
                         }
                     }
                     else if (rawStart > _tapRawWireEnd[ch])
@@ -16551,21 +16561,26 @@ namespace Enf.OcsFFT.App.Views
                         // output-grid size forward (the partial group at
                         // the hole was dropped by ClearCarry)
                         long missing = rawStart - _tapRawWireEnd[ch];
-                        long gapOut = (missing + rawPerOutput - 1) / rawPerOutput;
-                        ScopeTapHub.TryNoteGap(tapContext.Producer, ch, gapOut);
+                        long gapOut;
+                        wireStart = AdvanceRollingGap(_tapWireEnd[ch], missing, rawPerOutput, out gapOut);
                         recGap = gapOut;
                         seamR65 = true;   // R65: the hole is the seam's own name
-                        wireStart = _tapWireEnd[ch] + gapOut;
                     }
                     else
                     {
                         // continuous: the output counter IS the truth
                         wireStart = _tapWireEnd[ch];
                     }
+                    // Validate both frontiers before publishing a gap or
+                    // changing ledger fields. A failure retires the planar
+                    // worker; it cannot fabricate a wrapped index.
+                    long nextRaw = checked(rawStart + generated);
+                    long nextOutput = checked(wireStart + chunk.Length);
+                    if (recGap > 0) ScopeTapHub.TryNoteGap(tapContext.Producer, ch, recGap);
                     _tapWireRate[ch] = rate;
                     _tapWireRatio[ch] = rawPerOutput;
-                    _tapRawWireEnd[ch] = rawStart + generated;   // the RAW end (generated = the source's own count)
-                    _tapWireEnd[ch] = wireStart + chunk.Length;
+                    _tapRawWireEnd[ch] = nextRaw;   // RAW end, in the source's own grid
+                    _tapWireEnd[ch] = nextOutput;
                 }
                 else if (rawPerOutput > 1)
                 {

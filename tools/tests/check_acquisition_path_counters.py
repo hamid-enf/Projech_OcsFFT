@@ -95,8 +95,11 @@ print('PASS non-RAW planar rolling uses the synchronized processing engine and s
 publish = scope.split('private double[] PublishProcessedAcquisition(', 1)[1].split('private bool NotePlanarDirectBlock(', 1)[0]
 rate_edit = publish.split('else if (rate != _tapWireRate[ch] || rawPerOutput != _tapWireRatio[ch])', 1)[1].split('else if (rawStart > _tapRawWireEnd[ch])', 1)[0]
 assert 'wireStart = _tapWireEnd[ch];' in rate_edit and 'wireStart = rawStart / rawPerOutput;' not in rate_edit
-assert 'ScopeTapHub.TryNoteGap(tapContext.Producer, ch, gapOut);' in rate_edit
-assert 'wireStart = checked(wireStart + gapOut);' in rate_edit and 'seamR65 = true;' in rate_edit
+assert 'wireStart = AdvanceRollingGap(wireStart, missing, rawPerOutput, out gapOut);' in rate_edit
+assert 'seamR65 = true;' in rate_edit
+assert 'wireStart = AdvanceRollingGap(_tapWireEnd[ch], missing, rawPerOutput, out gapOut);' in publish
+assert 'long nextOutput = checked(wireStart + chunk.Length);' in publish
+assert publish.index('long nextOutput = checked(wireStart + chunk.Length);') < publish.index('ScopeTapHub.TryNoteGap(tapContext.Producer, ch, recGap);')
 print('PASS output-grid rate edit preserves frontier and marks coincident raw gaps (static wiring only)')
 math_add = scope.split('private void MathTickAdd(', 1)[1].split('private static readonly double[] NoMathSamples', 1)[0]
 math_eval = scope.split('private double[] EvaluateMathAligned(', 1)[1]

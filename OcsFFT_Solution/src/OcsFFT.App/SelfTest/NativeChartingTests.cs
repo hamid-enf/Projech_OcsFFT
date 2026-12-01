@@ -108,6 +108,7 @@ namespace Enf.OcsFFT.App
             PlanarNormalFitProbe();
             PlanarRollingSynchronizedBlocks();
             PlanarRollingShortTail();
+            PlanarRollingGapArithmetic();
             PlanarRollingInputGridBudget();
             PlanarRollingModesAcrossGaps();
             PlanarSegmentedSynchronizedBlocks();
@@ -606,6 +607,29 @@ namespace Enf.OcsFFT.App
                     "tail=" + tail + " gap=" + gap + " budget=" + budget + " box=" + timeBox);
             }
             finally { session.Dispose(); device.Dispose(); }
+        }
+
+        private static void PlanarRollingGapArithmetic()
+        {
+            long skipped;
+            long large = Enf.OcsFFT.App.Views.OscilloscopeWindow.AdvanceRollingGap(7, long.MaxValue - 1, 74, out skipped);
+            long expected = (long.MaxValue - 1) / 74 + 1;
+            bool ok = skipped == expected && large == expected + 7;
+            long zero = Enf.OcsFFT.App.Views.OscilloscopeWindow.AdvanceRollingGap(20, 0, 3, out skipped);
+            ok &= zero == 20 && skipped == 0;
+            long exact = Enf.OcsFFT.App.Views.OscilloscopeWindow.AdvanceRollingGap(10, 6, 3, out skipped);
+            ok &= exact == 12 && skipped == 2;
+            long maximum = Enf.OcsFFT.App.Views.OscilloscopeWindow.AdvanceRollingGap(0, long.MaxValue, 1, out skipped);
+            ok &= maximum == long.MaxValue && skipped == long.MaxValue;
+            bool overflow = false, badRatio = false, negative = false;
+            try { Enf.OcsFFT.App.Views.OscilloscopeWindow.AdvanceRollingGap(long.MaxValue - 1, 2, 1, out skipped); }
+            catch (OverflowException) { overflow = true; }
+            try { Enf.OcsFFT.App.Views.OscilloscopeWindow.AdvanceRollingGap(0, 1, 0, out skipped); }
+            catch (ArgumentOutOfRangeException) { badRatio = true; }
+            try { Enf.OcsFFT.App.Views.OscilloscopeWindow.AdvanceRollingGap(0, -1, 1, out skipped); }
+            catch (ArgumentOutOfRangeException) { negative = true; }
+            CoreSelfTest.Check(ok && overflow && badRatio && negative,
+                "rolling gap arithmetic rounds large holes without overflow and refuses exhausted ordinals");
         }
 
         private static void PlanarRollingInputGridBudget()

@@ -16240,16 +16240,18 @@ def check_r26_rolling_modes_round():
                 "if (_tapWireEnd[ch] < 0)",
                 "else if (rate != _tapWireRate[ch] || rawPerOutput != _tapWireRatio[ch])",
                 "wireStart = rawStart / rawPerOutput;",
-                "long gapOut = missing / rawPerOutput + (missing % rawPerOutput == 0 ? 0 : 1);",
-                "wireStart = checked(wireStart + gapOut);",
+                "wireStart = AdvanceRollingGap(wireStart, missing, rawPerOutput, out gapOut);",
                 "seamR65 = true;",
                 "else if (rawStart > _tapRawWireEnd[ch])",
-                "long gapOut = (missing + rawPerOutput - 1) / rawPerOutput;",
-                "ScopeTapHub.TryNoteGap(tapContext.Producer, ch, gapOut);",
-                "wireStart = _tapWireEnd[ch] + gapOut;",
+                "wireStart = AdvanceRollingGap(_tapWireEnd[ch], missing, rawPerOutput, out gapOut);",
+                "skipped = missing / rawPerOutput + (missing % rawPerOutput == 0 ? 0 : 1);",
+                "return checked(outputEnd + skipped);",
+                "ScopeTapHub.TryNoteGap(tapContext.Producer, ch, recGap);",
+                "long nextRaw = checked(rawStart + generated);",
+                "long nextOutput = checked(wireStart + chunk.Length);",
                 "wireStart = _tapWireEnd[ch];",
                 "_tapWireRatio[ch] = rawPerOutput;",
-                "_tapRawWireEnd[ch] = rawStart + generated;",
+                "_tapRawWireEnd[ch] = nextRaw;",
                 "private long[] _tapWireRatio;",
                 "private long[] _tapRawWireEnd;",
                 "_tapWireRatio[twi] = -1;",
@@ -16257,11 +16259,16 @@ def check_r26_rolling_modes_round():
         if tok not in scope:
             problems.append("the anchor law lost the token %r (R26 S6-03)" % tok)
 
-    # (5) the OLD rounding shapes must be GONE
+    # (5) the OLD rounding shapes and overflowing ceil must be GONE
     for banned in ("(wireStart + geo.DecimFactor / 2) / geo.DecimFactor",
-                   "(wireStart + 1) / 2;"):
+                   "(wireStart + 1) / 2;",
+                   "(missing + rawPerOutput - 1) / rawPerOutput"):
         if banned in scope:
             problems.append("the old rounding-driven anchor is back (R26 S6-03): %r" % banned)
+    gap_note = scope.find("ScopeTapHub.TryNoteGap(tapContext.Producer, ch, recGap);")
+    end_check = scope.find("long nextOutput = checked(wireStart + chunk.Length);")
+    if gap_note < 0 or end_check < 0 or gap_note < end_check:
+        problems.append("R26 output frontier must be validated before the gap is published")
 
     # (6) the tap block: the feed only (the gap note lives in the anchor law)
     for tok in ("// R26/V2 S6-03: the gap note now lives in the anchor law",
