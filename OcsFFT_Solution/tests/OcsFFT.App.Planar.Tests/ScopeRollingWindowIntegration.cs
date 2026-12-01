@@ -1832,16 +1832,22 @@ internal static class ScopeRollingWindowIntegration
             sweep.Invoke(window, null); // 64 input samples populate mode state.
             // Seed the odd pair and D=3 carry as a short, final sweep would.
             Get<ScopeAcquisition.StreamPairs[]>(window, "_streamPairs")[0].Process(new[] { 777.0 }, mode);
-            Get<OscilloscopeWindow.AveragingDecimator[]>(window, "_decimators")[0].Process(new[] { 777.0 }, 3);
+            var decimators = (Array)typeof(OscilloscopeWindow).GetField("_decimators", PrivateInstance).GetValue(window);
+            object decimator = decimators.GetValue(0);
+            var process = decimator.GetType().GetMethod("Process");
+            process.Invoke(decimator, new object[] { new[] { 777.0 }, 3 });
             typeof(OscilloscopeWindow).GetMethod("ResetTriggeredStreamState", PrivateInstance).Invoke(window, null);
+            var partial = (double[])process.Invoke(decimator, new object[] { new[] { 3.0, 6.0 }, 3 });
+            var complete = (double[])process.Invoke(decimator, new object[] { new[] { 9.0 }, 3 });
+            bool decimatorReset = partial.Length == 0 && complete.Length == 1 && complete[0] == 6;
             typeof(OscilloscopeWindow).GetMethod("ResetDisplayBuffers", PrivateInstance).Invoke(window, null);
             sweep.Invoke(window, null);
             var current = Get<double[][]>(window, "_deepWindow")[0];
             int length = mode == AcquireMode.HighRes ? 32 : 64;
             double first = mode == AcquireMode.HighRes ? 0.5 : 0.0;
-            ok = current != null && current.Length == length && Math.Abs(current[0] - first) < 1e-10
+            ok = decimatorReset && current != null && current.Length == length && Math.Abs(current[0] - first) < 1e-10
                 && source.SamplesEmitted == 128 && Get<long>(window, "_pathAutoFallback") == 2;
-            detail = "length=" + (current == null ? -1 : current.Length)
+            detail = "decimatorReset=" + decimatorReset + " length=" + (current == null ? -1 : current.Length)
                 + " first=" + (current == null || current.Length == 0 ? double.NaN : current[0]);
         }
         catch (Exception ex) { detail = ex.ToString(); }
