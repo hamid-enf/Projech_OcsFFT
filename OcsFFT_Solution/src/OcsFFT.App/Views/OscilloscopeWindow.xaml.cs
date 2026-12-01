@@ -8240,7 +8240,7 @@ namespace Enf.OcsFFT.App.Views
                         }
                         else
                         {
-                            // Handled includes a fast-path timeout/empty result.
+                            // Handled includes an empty result after cancellation/re-arm.
                             Interlocked.Increment(ref _pathTriggerFastHandled);
                         }
                     }
@@ -20507,6 +20507,10 @@ namespace Enf.OcsFFT.App.Views
                     double scopeFftMaxMs = TakeScopeFftMaxMs();
                     double totalFftMaxMs = Math.Max(scopeFftMaxMs, ScopeTapHub.HasSubscribers ? ScopeTapHub.LiveTickMaxMs : 0.0);
                     string nicSummary = TrySampleNicTelemetry(seconds);
+                    // Capture the session reference once. Individual counters
+                    // may still advance concurrently; these are observations,
+                    // not one atomic snapshot or proof of physical continuity.
+                    var censusPlanar = _runPlanarShadow;
                     string census = "census build=" + Enf.OcsFFT.Core.BuildInfo.Id
                         + " clk=" + (MonoClock.HighResolution
                             ? MonoClock.TickMs.ToString("G3", CultureInfo.InvariantCulture) + "ms"
@@ -20528,6 +20532,13 @@ namespace Enf.OcsFFT.App.Views
                         + ",trgFastHandled:" + Interlocked.Read(ref _pathTriggerFastHandled).ToString(CultureInfo.InvariantCulture)
                         + ",trgEdgeFallback:" + Interlocked.Read(ref _pathTriggerEdgeFallback).ToString(CultureInfo.InvariantCulture)
                         + ",trgAdvanced:" + Interlocked.Read(ref _pathTriggerAdvanced).ToString(CultureInfo.InvariantCulture)
+                        + (censusPlanar == null ? " planarNow=none" :
+                            " planarNow=frames:" + censusPlanar.IngestedFrames.ToString(CultureInfo.InvariantCulture)
+                            + ",rejected:" + censusPlanar.RejectedFrames.ToString(CultureInfo.InvariantCulture)
+                            + ",faults:" + censusPlanar.FaultCount.ToString(CultureInfo.InvariantCulture)
+                            + ",storeFault:" + (censusPlanar.Store.IsFaulted ? "1" : "0")
+                            + ",estimated:" + (censusPlanar.SampleIndexEstimated ? "1" : "0")
+                            + ",recRejected:" + censusPlanar.RecorderRejectedChunks.ToString(CultureInfo.InvariantCulture))
                         + (ScopeChart.Visibility != Visibility.Visible ? " chart=off" : "")
                         + " fps=" + _fps.Fps.ToString("F0", CultureInfo.InvariantCulture)
                         + " fmax=" + _fps.MaxGapMs.ToString("F0", CultureInfo.InvariantCulture) + "ms"

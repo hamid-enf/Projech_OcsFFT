@@ -32,3 +32,8 @@ assert fast.count('RequireHealthyPlanarTriggerIngress(session);') == 3
 assert fast.index('RequireHealthyPlanarTriggerIngress(session);') < fast.index('int totalWin =')
 assert fast.index('RequireHealthyPlanarTriggerIngress(session);', fast.index('TryScanEdgeTriggerWindow(')) > fast.index('TryScanEdgeTriggerWindow(')
 print('PASS fast trigger checks ingress before fallback eligibility, while waiting and after scan (static wiring only)')
+for needle in ('" planarNow=none"', 'censusPlanar.IngestedFrames', 'censusPlanar.RejectedFrames',
+               'censusPlanar.FaultCount', 'censusPlanar.Store.IsFaulted',
+               'censusPlanar.SampleIndexEstimated', 'censusPlanar.RecorderRejectedChunks'):
+    assert needle in scope, needle
+print('PASS census includes current session health fields (static wiring only)')
