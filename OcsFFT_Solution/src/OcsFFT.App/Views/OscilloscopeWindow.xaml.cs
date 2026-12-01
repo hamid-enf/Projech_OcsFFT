@@ -471,6 +471,7 @@ namespace Enf.OcsFFT.App.Views
         private long _pathTriggerAdvancedPlanar;
         private long _pathAutoPlanar;
         private long _pathAutoFallback;
+        private long _pathSegmentPlanarBlocks;
         private string _planarLastDeclineReason;
         private long _planarBuildLastMsBits;
         private long _planarBuildMaxMsBits;
@@ -9569,7 +9570,12 @@ namespace Enf.OcsFFT.App.Views
             bool anyIndexed = false;
             for (int ch = 0; ch < _sources.Length; ch++)
                 if (_sources[ch] is IWireIndexedSampleSource) anyIndexed = true;
-            var indexedReader = anyIndexed
+            var segmentSession = _runPlanarShadow;
+            var segmentPlanes = MapAdvancedPlanarSources(_sources, segmentSession);
+            var planarReader = segmentPlanes != null
+                ? new Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedReader(
+                    segmentSession, segmentPlanes, _sources[segmentTriggerChannel].SampleRateHz) : null;
+            var indexedReader = anyIndexed && planarReader == null
                 ? new TriggeredAcquisition.IndexedRoundReader(_sources, segmentTriggerChannel) : null;
             int pre = Math.Max(0, _preSamples);
             int post = Math.Max(1, _postSamples);
@@ -9590,7 +9596,7 @@ namespace Enf.OcsFFT.App.Views
             // R24: the segmented pull loop carries the same generation law
             while (!collector.Finished && !_stopTriggered && generation == _triggerGeneration)
             {
-                if (segmentPair != null && indexedReader == null
+                if (segmentPair != null && indexedReader == null && planarReader == null
                     && _sources[segmentDataChannel].SamplesEmitted != _sources[segmentTriggerChannel].SamplesEmitted)
                 {
                     pairFault = "Setup & hold stopped: clock and data source indices are not aligned.";
@@ -9599,7 +9605,31 @@ namespace Enf.OcsFFT.App.Views
                 }
                 var chunks = new double[channels][];
                 bool exhausted = false;
-                if (indexedReader != null)
+                if (planarReader != null)
+                {
+                    Interlocked.Increment(ref _pathSegmentPlanarBlocks);
+                    var block = planarReader.Read(ChunkSize);
+                    if (block.Overflowed || block.SkippedSamples > 0 || block.SkippedGapEvents > 0)
+                    {
+                        pairFault = "Segmented planar acquisition stopped at a wire gap or retention overrun; no post-gap samples were paired.";
+                        collector.Stop(pairFault);
+                        break;
+                    }
+                    if (block.Estimated && !TriggeredAcquisition.AllowApproximateTrigger)
+                    {
+                        pairFault = "Segmented planar acquisition stopped: strict index policy rejects estimated indices.";
+                        collector.Stop(pairFault);
+                        break;
+                    }
+                    exhausted = block.Count == 0;
+                    if (!exhausted)
+                        for (int ch = 0; ch < channels; ch++)
+                        {
+                            var source = _sources[ch] as Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource;
+                            chunks[ch] = source == null ? new double[0] : block.Planes[source.PlaneIndex];
+                        }
+                }
+                else if (indexedReader != null)
                 {
                     try
                     {
@@ -9733,7 +9763,7 @@ namespace Enf.OcsFFT.App.Views
                 int count = chunks[segmentTriggerChannel].Length;
                 if (segmentPair != null
                     && (chunks[segmentDataChannel].Length != count
-                        || (indexedReader == null && _sources[segmentDataChannel].SamplesEmitted
+                        || (indexedReader == null && planarReader == null && _sources[segmentDataChannel].SamplesEmitted
                             != _sources[segmentTriggerChannel].SamplesEmitted)))
                 {
                     pairFault = "Setup & hold stopped: data chunk is short or not index-aligned; no samples were substituted.";
@@ -20854,6 +20884,7 @@ namespace Enf.OcsFFT.App.Views
                         + ",trgAdvancedPlanar:" + Interlocked.Read(ref _pathTriggerAdvancedPlanar).ToString(CultureInfo.InvariantCulture)
                         + ",autoPlanar:" + Interlocked.Read(ref _pathAutoPlanar).ToString(CultureInfo.InvariantCulture)
                         + ",autoFallback:" + Interlocked.Read(ref _pathAutoFallback).ToString(CultureInfo.InvariantCulture)
+                        + ",segPlanarBlocks:" + Interlocked.Read(ref _pathSegmentPlanarBlocks).ToString(CultureInfo.InvariantCulture)
                         + (censusPlanar == null ? " planarNow=none" :
                             " planarNow=frames:" + censusPlanar.IngestedFrames.ToString(CultureInfo.InvariantCulture)
                             + ",rejected:" + censusPlanar.RejectedFrames.ToString(CultureInfo.InvariantCulture)

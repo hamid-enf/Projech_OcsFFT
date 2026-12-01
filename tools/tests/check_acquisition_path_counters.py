@@ -16,6 +16,7 @@ checks = {
         'Interlocked.Increment(ref _pathTriggerAdvancedPlanar);\n            var captured = Enf.OcsFFT.Core.Acquisition.PlanarAdvancedTriggerRunner.Capture(',
     'AUTO planar sweep counted': 'if (planarBlock != null) Interlocked.Increment(ref _pathAutoPlanar);',
     'AUTO fallback sweep counted': 'else Interlocked.Increment(ref _pathAutoFallback);',
+    'segmented planar block counted': 'Interlocked.Increment(ref _pathSegmentPlanarBlocks);',
     'fast handling counted': 'Interlocked.Increment(ref _pathTriggerFastHandled);',
     'lifetime scope named': '" pathLife=legacy:"',
 }
@@ -23,7 +24,7 @@ for label, needle in checks.items():
     assert scope.count(needle) == 1, f'{label}: expected exactly one instrumentation site'
     print('PASS', label)
 for field in ('LegacyChunkCalls', 'DirectSourceSkips', 'TriggerFastHandled',
-              'TriggerEdgeFallback', 'TriggerAdvanced', 'TriggerAdvancedPlanar', 'AutoPlanar', 'AutoFallback'):
+              'TriggerEdgeFallback', 'TriggerAdvanced', 'TriggerAdvancedPlanar', 'AutoPlanar', 'AutoFallback', 'SegmentPlanarBlocks'):
     assert scope.count(f'Interlocked.Read(ref _path{field})') == 1, field
     assert scope.count(f'Interlocked.Increment(ref _path{field})') == 1, field
     print('PASS atomic increment and census read', field)
@@ -103,3 +104,12 @@ assert handoff.index('RequireHealthyPlanarTriggerIngress(sweepSession);', handof
 assert 'ShouldStopPlanarAutoFailure(_running, myGeneration, _triggerGeneration,' in handoff
 assert 'Stop("AUTO planar acquisition stopped: "' in handoff
 print('PASS AUTO planar sweep failure stops matching session instead of repeated retry (static wiring only)')
+
+seg = scope.split('private bool RunSegmentedCapture(', 1)[1].split('private void PushSegmentHistory(', 1)[0]
+assert 'MapAdvancedPlanarSources(_sources, segmentSession)' in seg
+assert 'new Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedReader(' in seg
+assert 'var block = planarReader.Read(ChunkSize);' in seg
+assert seg.index('block.Overflowed || block.SkippedSamples > 0') < seg.index('collector.Feed(index, sample)')
+assert 'block.Estimated && !TriggeredAcquisition.AllowApproximateTrigger' in seg
+assert 'anyIndexed && planarReader == null' in seg
+print('PASS segmented planar reader checks gap/overrun/index policy before feeding; nonplanar fallback remains (static wiring only)')
