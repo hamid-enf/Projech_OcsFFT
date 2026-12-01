@@ -8357,6 +8357,20 @@ namespace Enf.OcsFFT.App.Views
             return faulted;
         }
 
+        internal static void RequireHealthyPlanarTriggerIngress(
+            Enf.OcsFFT.Core.Acquisition.PlanarLiveSession session)
+        {
+            if (session == null) throw new ArgumentNullException("session");
+            long rejected = session.RejectedFrames;
+            long faults = session.FaultCount;
+            bool storeFaulted = session.Store.IsFaulted;
+            if (rejected != 0 || faults != 0 || storeFaulted)
+                throw new InvalidOperationException("Planar trigger stopped: ingress incomplete (rejected="
+                    + rejected.ToString(CultureInfo.InvariantCulture) + ", faults="
+                    + faults.ToString(CultureInfo.InvariantCulture) + ", storeFaulted="
+                    + storeFaulted.ToString() + "). Restart acquisition; capture continuity cannot be established.");
+        }
+
         private bool TryCaptureMultiPlanarEdgeFast(
             int generation,
             int armRev,
@@ -8375,6 +8389,10 @@ namespace Enf.OcsFFT.App.Views
             var trigPlanar = sources[triggerChannel] as Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource;
             if (trigPlanar == null || !object.ReferenceEquals(trigPlanar.Session, session))
                 return false;
+            // A poisoned/incomplete session must not silently fall back to
+            // another reader of the same failed store.
+            RequireHealthyPlanarTriggerIngress(session);
+            if (!DirectDrainSourcesMatchSession(sources, session)) return false;
 
             int totalWin = preTrigger + postTrigger;
             if (totalWin < 2 || postTrigger < 1 || preTrigger < 0
@@ -8412,6 +8430,7 @@ namespace Enf.OcsFFT.App.Views
 
             while (!(_stopTriggered || generation != _triggerGeneration || armRev != Volatile.Read(ref _triggerArmRevision)))
             {
+                RequireHealthyPlanarTriggerIngress(session);
                 long startSearchG = searchG;
                 int scan = session.Store.TryScanEdgeTriggerWindow(
                     trigPlane,
@@ -8430,6 +8449,9 @@ namespace Enf.OcsFFT.App.Views
                     out bool estimated,
                     out bool _);
 
+                // Reject faults observed during the scan as well as before it.
+                // A later concurrent fault cannot be excluded by this check.
+                RequireHealthyPlanarTriggerIngress(session);
                 if (estimated && !TriggeredAcquisition.AllowApproximateTrigger)
                 {
                     throw new WireCaptureDiscontinuityException(

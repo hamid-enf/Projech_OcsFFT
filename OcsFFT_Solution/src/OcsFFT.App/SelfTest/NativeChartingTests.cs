@@ -104,6 +104,7 @@ namespace Enf.OcsFFT.App
             PlanarFastMetricsFeedContract();
             DirectDrainSourceIdentityContract();
             PlanarWarningIndependence();
+            PlanarTriggerIngressHealth();
             DirectPlanarStandaloneAndZeroAllocXy();
             PlanarFftTapDirectSnapshots();
             PlanarStftTapDirectStreaming();
@@ -114,6 +115,32 @@ namespace Enf.OcsFFT.App
             ScopeTapHubPlanarMsoLockstepSnapshot();
             NativeFftAndDigitalLaneReplacementParity();
             DirectPlanarAuxMathAndProcessingModes();
+        }
+
+        private static void PlanarTriggerIngressHealth()
+        {
+            var device = new Enf.OcsFFT.Core.Acquisition.SyntheticCounterDevice(
+                Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16,
+                Enf.OcsFFT.Core.Acquisition.SyntheticWaveformKind.MonotonicCounter, false);
+            device.Open();
+            var request = new Enf.OcsFFT.Core.Devices.AcquisitionRequest { SampleRateHz = 1000 };
+            request.Channels.Add(new Enf.OcsFFT.Core.Devices.ChannelRequest { ChannelId = "CH1" });
+            device.Configure(request);
+            var session = new Enf.OcsFFT.Core.Acquisition.PlanarLiveSession(device,
+                Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16, new int[] { 0 }, 1024, null,
+                new string[] { "CH2" });
+            try
+            {
+                Enf.OcsFFT.App.Views.OscilloscopeWindow.RequireHealthyPlanarTriggerIngress(session);
+                device.Start(); device.PushBurst(16);
+                bool rejected = session.RejectedFrames > 0;
+                bool refused = false;
+                try { Enf.OcsFFT.App.Views.OscilloscopeWindow.RequireHealthyPlanarTriggerIngress(session); }
+                catch (InvalidOperationException) { refused = true; }
+                CoreSelfTest.Check(rejected && refused,
+                    "planar fast trigger refuses a session with rejected ingress instead of reading its incomplete store");
+            }
+            finally { device.Stop(); session.Dispose(); device.Dispose(); }
         }
 
         private static void PlanarWarningIndependence()
