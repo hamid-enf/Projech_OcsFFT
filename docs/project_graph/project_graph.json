@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 900,
       "text_files": 890,
-      "lines": 489921,
+      "lines": 490008,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -8670,7 +8670,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 2,
-        "cs_lines": 1351,
+        "cs_lines": 1438,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [],
@@ -8688,7 +8688,7 @@
           },
           {
             "path": "OcsFFT_Solution/tests/OcsFFT.App.Planar.Tests/ScopeRollingWindowIntegration.cs",
-            "lines": 1291,
+            "lines": 1378,
             "namespace": "",
             "public_types": [
               "ScopeRollingWindowIntegration"
@@ -12145,7 +12145,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App.Planar.Tests",
         "cs_files": 2,
-        "cs_lines": 1351,
+        "cs_lines": 1438,
         "lang_version": [],
         "output_type": "Exe",
         "path": "OcsFFT_Solution/tests/OcsFFT.App.Planar.Tests/OcsFFT.App.Planar.Tests.csproj",
@@ -13453,5 +13453,5 @@
     "nodes": 144,
     "edges": 158
   },
-  "content_hash": "eface9d1321a52ca80fa940993b8a70d7334a47cf1fa1883743e6a717d7f06ec"
+  "content_hash": "dce3c9a123a8fd5827352be1fadfa4ca6c7b3a591f0c6893300b7423367d5041"
 }

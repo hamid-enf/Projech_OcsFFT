@@ -84,6 +84,7 @@ internal static class ScopeRollingWindowIntegration
         RunTickMathDisplay(AcquireMode.HighRes, 3, false);
         RunTickMathDisplay(AcquireMode.HighRes, 1, false);
         RunTickMathDisplay(AcquireMode.Sample, 3, true);
+        RunTickLateMathAfterModeChange();
         RunRollingFaultRetirement();
         RunRollingTickMappingPolicy();
     }
@@ -707,6 +708,92 @@ internal static class ScopeRollingWindowIntegration
         }
         SelfTestHost.Check(ok, "full rolling tick displays aligned math and group-centre time in " + mode + " D=" + decimation
             + (differentDeskews ? " with distinct deskews" : ""), detail);
+    }
+
+    // A formula is enabled only after the two synchronized channels have
+    // crossed an output-rate change. Index equality alone is not proof that
+    // the math line's private piecewise time axis has the same history.
+    private static void RunTickLateMathAfterModeChange()
+    {
+        OscilloscopeWindow window = null;
+        PlanarLiveSession session = null;
+        ScopeTapProducer producer = null;
+        var device = new Device();
+        bool historical = false, lateMath = false; string detail = "";
+        try
+        {
+            window = new OscilloscopeWindow(null); PrepareParityWindow(window, AcquireMode.Sample);
+            Set(window, "_hideChartRender", false);
+            var chart = Get<Enf.OcsFFT.App.Controls.NativeScopeChart>(window, "ScopeChart");
+            chart.BeginFixedFifoStream(4096);
+            chart.SetLineClockDomain(0, device); chart.SetLineClockDomain(2, device);
+            session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0, 2 }, 65536, null,
+                new[] { "CH1", "CH3" });
+            var a = new PlanarChannelStreamSource(session, device, 0, "CH1", 1000);
+            var b = new PlanarChannelStreamSource(session, device, 1, "CH3", 1000);
+            var sources = Get<ISampleSource[]>(window, "_sources"); sources[0] = a; sources[2] = b;
+            Set(window, "_runDevice", device); Set(window, "_runPlanarShadow", session);
+            Set(window, "_runPlanarLive", true); Set(window, "_runXferFamily", WireFamily.Average);
+            Set(window, "_runPlanarSourcesFrozen", new[] { a, b });
+            ScopeTapHub.RunStarted(sources.Length, 1000.0 / 3, "rolling", 16,
+                AcquisitionProvenance.Default, out producer);
+            Type contextType = typeof(OscilloscopeWindow).GetNestedType("DrainTapContext", BindingFlags.NonPublic);
+            object context = Activator.CreateInstance(contextType, new object[] { producer });
+            MethodInfo tick = typeof(OscilloscopeWindow).GetMethod("RunDrainTick", PrivateInstance);
+            for (int k = 0; k < 3; k++)
+            {
+                AcquireMode mode = k == 0 ? AcquireMode.Sample : AcquireMode.HighRes;
+                SetParityInputs(window, mode, 16);
+                object inputs = Get<object>(window, "_drainIn");
+                Type inputType = inputs.GetType();
+                inputType.GetField("PointsPerTick").SetValue(inputs, 1000);
+                inputType.GetField("MathVdiv").SetValue(inputs, 1.0);
+                var visible = (bool[])inputType.GetField("Visible").GetValue(inputs);
+                visible[0] = visible[2] = true;
+                Set(window, "_drainInputs", inputs);
+                if (k == 2)
+                {
+                    Set(window, "_mathFormula", "CH1 + CH3");
+                    typeof(OscilloscopeWindow).GetMethod("MathTickEnsure", PrivateInstance).Invoke(window, null);
+                }
+                int start = k * 64;
+                var x = new short[64]; var y = new short[64];
+                for (int i = 0; i < 64; i++) { x[i] = ParityValue(0, start + i); y[i] = ParityValue(2, start + i); }
+                device.Emit(new PlanarFrameGroup { FirstSampleIndex = start, SampleCount = 64, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH3" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { x, y } });
+                tick.Invoke(window, new object[] { 1, context });
+            }
+            double oldTime = double.NaN, chTime = double.NaN, mathTime = double.NaN;
+            long end = Get<long>(window, "_mathLastEndIndex");
+            historical = chart.TryGetStreamSampleTimeSeconds(0, 0, out oldTime)
+                && Math.Abs(oldTime - 0.001) < 1e-12;
+            lateMath = end > 0 && chart.TryGetStreamSampleTimeSeconds(0, end - 1, out chTime)
+                && chart.TryGetStreamSampleTimeSeconds(5, end - 1, out mathTime)
+                && Math.Abs(chTime - mathTime) < 1e-12;
+            detail = "old=" + oldTime + " expected=0.001 late channel/math=" + chTime + "/" + mathTime
+                + " end=" + end + " cursors=" + a.EmitWireIndex + "/" + b.EmitWireIndex;
+            lateMath &= a.EmitWireIndex == 192 && b.EmitWireIndex == 192
+                && chart.StreamBackwardChunkDrops() == 0 && Get<long>(window, "_pathLegacyChunkCalls") == 0;
+        }
+        catch (Exception ex) { detail = ex.ToString(); }
+        finally
+        {
+            if (producer != null) ScopeTapHub.TryRunStopped(producer);
+            if (window != null)
+            {
+                Set(window, "_running", false); Set(window, "_runPlanarLive", false);
+                Set(window, "_runDevice", null); Set(window, "_runPlanarShadow", null);
+                Set(window, "_runPlanarSourcesFrozen", null);
+                var attached = Get<ISampleSource[]>(window, "_sources"); Array.Clear(attached, 0, attached.Length);
+                window.Close();
+            }
+            if (session != null) session.Dispose();
+            device.Dispose();
+        }
+        SelfTestHost.Check(historical, "rolling tick retains historical group centre across mode change", detail);
+        SelfTestHost.Check(lateMath, "rolling tick late math shares pre-existing rate history", detail);
     }
 
     private static void RunRollingFaultRetirement()
