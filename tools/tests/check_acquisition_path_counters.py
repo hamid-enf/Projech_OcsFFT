@@ -47,6 +47,10 @@ assert scope.count('RequireHealthyPlanarTriggerSources(_sources);') == 5
 assert 'if (planar != null) RequireHealthyPlanarTriggerIngress(planar.Session);' in scope
 print('PASS edge fallback and advanced capture check source health (static wiring only)')
 store = Path('OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarAcquisitionStore.cs').read_text()
+single_copy = store.split('public int TryCopyNextContiguousCalibratedSegment(', 1)[1].split('public int TryCopySynchronizedContiguousSegment(', 1)[0]
+assert single_copy.count('holeCapped = true;') == 1
+assert single_copy.index('cursorG += take;') < single_copy.index('gaps[gi].StartG == cursorG')
+print('PASS single-channel holeCapped marks the actual returned boundary (static wiring only)')
 scan = store.split('public int TryScanEdgeTriggerWindow(', 1)[1].split('/// <summary>M6:', 1)[0]
 assert 'bool useCurrentHardwareMap = false' in scan
 assert scan.index('lock (_writeGate)') < scan.index('if (useCurrentHardwareMap) triggerMap = _hardwareMaps[triggerPlane];')

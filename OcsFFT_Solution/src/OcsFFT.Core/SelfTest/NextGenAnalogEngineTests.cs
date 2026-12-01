@@ -54,6 +54,7 @@ namespace Enf.OcsFFT.Core
             CheckDirectPlanarEdgeHighIndex();
             CheckSynchronizedTriggerReadEpochs();
             CheckPlanarSynchronizedReader();
+            CheckPlanarRollingReadParity();
             CheckLargeSynchronizedRead();
             CheckPlanarCaptureWindowPrimitive();
             CheckChunkedPlanarCaptureWindow();
@@ -2121,6 +2122,66 @@ namespace Enf.OcsFFT.Core
                 SelfTestHost.Check(ok, "synchronized planar reader reports and accounts for pre-read retention overrun");
             }
             finally { overrunSession.Dispose(); overrunDevice.Dispose(); }
+        }
+
+        private static void CheckPlanarRollingReadParity()
+        {
+            var oldDevice = new FrameTestDevice();
+            var newDevice = new FrameTestDevice();
+            var oldSession = new PlanarLiveSession(oldDevice, SampleCodeFormat.Int16, new[] { 0, 1 }, 65536, null,
+                new[] { "CH1", "CH2" });
+            var newSession = new PlanarLiveSession(newDevice, SampleCodeFormat.Int16, new[] { 0, 1 }, 65536, null,
+                new[] { "CH1", "CH2" });
+            try
+            {
+                var oldA = new PlanarChannelStreamSource(oldSession, oldDevice, 0, "CH1", 1000);
+                var oldB = new PlanarChannelStreamSource(oldSession, oldDevice, 1, "CH2", 1000);
+                var newA = new PlanarChannelStreamSource(newSession, newDevice, 0, "CH1", 1000);
+                var newB = new PlanarChannelStreamSource(newSession, newDevice, 1, "CH2", 1000);
+                var reader = new PlanarSynchronizedReader(newSession, new[] { newA, newB }, 1000);
+                ChannelLinearMap aMap = ChannelLinearMap.Identity(16), bMap = ChannelLinearMap.Identity(16);
+                aMap.Slope = 0.5; aMap.Intercept = 1; bMap.Slope = 2; bMap.Intercept = -3;
+                var frame = new PlanarFrameGroup
+                {
+                    FirstSampleIndex = 0, SampleCount = 7, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2" },
+                    LinearMaps = new[] { aMap, bMap },
+                    Int16Planes = new[] { new short[] { 0, 1, 2, 3, 4, 5, 6 },
+                        new short[] { 10, 11, 12, 13, 14, 15, 16 } }
+                };
+                oldDevice.Emit(frame); newDevice.Emit(frame);
+                frame.FirstSampleIndex = 10; frame.SampleCount = 8;
+                frame.Int16Planes = new[] { new short[] { 20, 21, 22, 23, 24, 25, 26, 27 },
+                    new short[] { 30, 31, 32, 33, 34, 35, 36, 37 } };
+                oldDevice.Emit(frame); newDevice.Emit(frame);
+                bool ok = true, sawBeforeGap = false, sawGapBoundary = false, sawGapSkip = false;
+                foreach (int size in new[] { 1, 3, 4, 2, 7, 3 })
+                {
+                    var block = reader.Read(size);
+                    var left = new double[size]; var right = new double[size];
+                    long startA, startB; bool holeA, holeB;
+                    int countA = oldA.GenerateIntoSegments(left, size, out startA, out holeA);
+                    int countB = oldB.GenerateIntoSegments(right, size, out startB, out holeB);
+                    ok &= block.Count == countA && countA == countB && holeA == holeB && block.GapAfter == holeA;
+                    if (countA > 0)
+                    {
+                        ok &= block.StartG == startA && startA == startB;
+                        for (int i = 0; i < countA; i++)
+                            ok &= block.Planes[0][i] == left[i] && block.Planes[1][i] == right[i];
+                        if (startA == 0) sawBeforeGap = !holeA && countA == 1;
+                        if (startA == 4) sawGapBoundary = holeA && countA == 3;
+                        if (startA == 10) sawGapSkip = block.SkippedSamples == 3 && block.SkippedGapEvents == 1;
+                    }
+                }
+                ok &= sawBeforeGap && sawGapBoundary && sawGapSkip
+                    && oldA.EmitWireIndex == 18 && oldB.EmitWireIndex == 18
+                    && newA.EmitWireIndex == 18 && newB.EmitWireIndex == 18
+                    && oldA.SamplesEmitted == 15 && newA.SamplesEmitted == 15
+                    && oldA.GapSamples == 3 && oldB.GapSamples == 3
+                    && newA.GapSamples == 3 && newB.GapSamples == 3;
+                SelfTestHost.Check(ok, "rolling synchronized reads match calibrated per-channel reads and flag only the actual gap boundary");
+            }
+            finally { oldSession.Dispose(); newSession.Dispose(); oldDevice.Dispose(); newDevice.Dispose(); }
         }
 
         private static void CheckLargeSynchronizedRead()

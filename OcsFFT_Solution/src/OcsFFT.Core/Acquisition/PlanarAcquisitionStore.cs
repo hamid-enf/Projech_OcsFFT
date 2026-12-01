@@ -2056,7 +2056,9 @@ namespace Enf.OcsFFT.Core.Acquisition
         /// Phase 3: Copy the next contiguous post-gap calibrated segment on a
         /// single channel into caller-supplied dst (zero heap allocation), advancing
         /// cursorG across any GapLedger holes or eviction gaps honestly.
-        /// Pass cursorG &lt; 0 on first call to anchor at FirstValidG.
+        /// holeCapped is true only when the returned samples end at a gap,
+        /// not merely because a later gap exists. Pass cursorG &lt; 0 on
+        /// first call to anchor at FirstValidG.
         /// </summary>
         public int TryCopyNextContiguousCalibratedSegment(
             int channel,
@@ -2141,7 +2143,6 @@ namespace Enf.OcsFFT.Core.Acquisition
                 if (gi < gaps.Count && gaps[gi].StartG < segEnd)
                 {
                     segEnd = gaps[gi].StartG;
-                    holeCapped = true;
                 }
 
                 long avail = segEnd - cursorG;

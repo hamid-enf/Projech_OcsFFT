@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 898,
       "text_files": 888,
-      "lines": 487621,
+      "lines": 487683,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -144,7 +144,7 @@
       "label": "Verification tooling (Python + probes)",
       "files": 1723,
       "text_files": 1722,
-      "lines": 353362,
+      "lines": 353366,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -196,7 +196,7 @@
       "label": "Engineering documentation",
       "files": 455,
       "text_files": 438,
-      "lines": 119248,
+      "lines": 119250,
       "lines_excluded_self": 10,
       "top_extensions": [
         {
@@ -2004,7 +2004,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 614,
-        "cs_lines": 274421,
+        "cs_lines": 274483,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -2086,7 +2086,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarAcquisitionStore.cs",
-            "lines": 2822,
+            "lines": 2823,
             "namespace": "Enf.OcsFFT.Core.Acquisition",
             "public_types": [
               "PlanarAcquisitionStore",
@@ -5229,7 +5229,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs",
-            "lines": 4252,
+            "lines": 4313,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "NextGenAnalogEngineTests"
@@ -12083,7 +12083,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 614,
-        "cs_lines": 274421,
+        "cs_lines": 274483,
         "lang_version": [
           "latest"
         ],
@@ -12164,7 +12164,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Acquisition",
         "files": 18,
-        "lines": 10152,
+        "lines": 10153,
         "public_types": 39
       },
       {
@@ -12316,7 +12316,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 102,
-        "lines": 75336,
+        "lines": 75397,
         "public_types": 276
       },
       {
@@ -13436,5 +13436,5 @@
     "nodes": 144,
     "edges": 158
   },
-  "content_hash": "1953ef3f9d0055d198d9f6da9f3418831999360b08b851b87315dd84b6cfc091"
+  "content_hash": "5a979b02bd9213e9ec79042b774835eeee83c6bae351f4df039f6ec9cb6deb2c"
 }
