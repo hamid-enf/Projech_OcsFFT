@@ -153,6 +153,22 @@ namespace Enf.OcsFFT.Core.Automation
         string WaitResponse(string contains, int timeoutMs);
     }
 
+    /// <summary>A synchronized acquisition supplied by an explicitly connected source.
+    /// Channel arrays must cover the same time interval and contain exactly the requested samples.</summary>
+    public sealed class SequenceAcquisition
+    {
+        public double SampleRateHz;
+        public Dictionary<int, double[]> Channels = new Dictionary<int, double[]>();
+        public string Provenance = "";
+    }
+
+    /// <summary>Live source implementation injected by the host. Implementations
+    /// must refuse gaps, unsynchronized channels, stale sessions and unavailable data.</summary>
+    public interface ISequenceAcquisitionSource
+    {
+        SequenceAcquisition Capture(int[] channels, int sampleCount, double sampleRateHz);
+    }
+
     /// <summary>The parsed, validated sequence.</summary>
     public sealed class TestSequence
     {
@@ -161,6 +177,12 @@ namespace Enf.OcsFFT.Core.Automation
         public int Samples = 10000;
         public bool StopOnFail;
         public List<object> Steps = new List<object>();
+
+        /// <summary>Whether at least one acquire step requires an injected scope tap.</summary>
+        public bool UsesScopeTap
+        {
+            get { foreach (AcquireStep step in Acquires) if (step.Source == "scope_tap") return true; return false; }
+        }
 
         // ---- typed step views (built at load; never re-interpreted) ----
         internal List<AcquireStep> Acquires = new List<AcquireStep>();
@@ -174,6 +196,7 @@ namespace Enf.OcsFFT.Core.Automation
         public sealed class AcquireStep
         {
             public List<int> Channels = new List<int>();          // 0-based
+            public string Source = "simulation";
             public Dictionary<int, double> Freq = new Dictionary<int, double>();
             public Dictionary<int, double> Amp = new Dictionary<int, double>();
             public Dictionary<int, double> Offset = new Dictionary<int, double>();
@@ -529,11 +552,18 @@ namespace Enf.OcsFFT.Core.Automation
                     }
                     continue;
                 }
+                if (entry.Key == "source")
+                {
+                    step.Source = AsString(entry.Value, "source").Trim().ToLowerInvariant();
+                    if (step.Source != "simulation" && step.Source != "scope_tap")
+                        throw new ArgumentException("acquire step " + (index + 1) + ": source must be simulation or scope_tap.");
+                    continue;
+                }
                 int dot = entry.Key.IndexOf('.');
                 if (dot <= 0)
                 {
                     throw new ArgumentException("acquire step " + (index + 1)
-                        + ": unknown key '" + entry.Key + "' (allowed: channels, chN.freq/amp/offset/noise).");
+                        + ": unknown key '" + entry.Key + "' (allowed: source, channels, chN.freq/amp/offset/noise).");
                 }
                 int channel = ParseChannel(entry.Key.Substring(0, dot));
                 string knob = entry.Key.Substring(dot + 1);
@@ -562,6 +592,10 @@ namespace Enf.OcsFFT.Core.Automation
                 throw new ArgumentException("acquire step " + (index + 1)
                     + ": channels is required.");
             }
+            if (step.Source == "scope_tap" && (step.Freq.Count != 0 || step.Amp.Count != 0 || step.Offset.Count != 0 || step.Noise.Count != 0))
+                throw new ArgumentException("acquire step " + (index + 1) + ": simulated tone settings cannot be used with scope_tap.");
+            if (new HashSet<int>(step.Channels).Count != step.Channels.Count)
+                throw new ArgumentException("acquire step " + (index + 1) + ": duplicate channels are not allowed.");
             sequence.Acquires.Add(step);
         }
 
@@ -775,6 +809,13 @@ namespace Enf.OcsFFT.Core.Automation
         /// honestly, never silently skip.</summary>
         public SequenceReport Run(ISequenceWire wire)
         {
+            return Run(wire, null);
+        }
+
+        /// <summary>Run with an optional synchronized live scope source. Live
+        /// acquisition errors rather than substituting simulated data.</summary>
+        public SequenceReport Run(ISequenceWire wire, ISequenceAcquisitionSource scopeTap)
+        {
             var report = new SequenceReport { Name = Name, RateHz = RateHz, Samples = Samples };
             var values = new Dictionary<string, double>();
             var acquired = new Dictionary<int, double[]>();
@@ -807,19 +848,41 @@ namespace Enf.OcsFFT.Core.Automation
                     try
                     {
                         acquired.Clear();
-                        foreach (int channel in step.Channels)
+                        var next = new Dictionary<int, double[]>();
+                        string sourceLabel;
+                        if (step.Source == "scope_tap")
                         {
-                            double freq = step.Freq.ContainsKey(channel) ? step.Freq[channel] : 1000.0;
-                            double amp = step.Amp.ContainsKey(channel) ? step.Amp[channel] : 1.0;
-                            double offset = step.Offset.ContainsKey(channel) ? step.Offset[channel] : 0.0;
-                            double noise = step.Noise.ContainsKey(channel) ? step.Noise[channel] : 0.0;
-                            var tone = new Tone(freq, amp, 0.0, WaveShape.Sine, 0.5);
-                            var generator = new SignalGenerator(RateHz, new[] { tone }, noise, offset,
-                                0x454E46 + channel);
-                            acquired[channel] = generator.Generate(Samples);
+                            if (scopeTap == null) throw new InvalidOperationException("Scope Tap is not connected; no simulated data was substituted.");
+                            SequenceAcquisition capture = scopeTap.Capture(step.Channels.ToArray(), Samples, RateHz);
+                            if (capture == null || capture.Channels == null || capture.SampleRateHz != RateHz)
+                                throw new InvalidOperationException("Scope Tap sample rate differs from the sequence rate, or acquisition is invalid.");
+                            foreach (int channel in step.Channels)
+                            {
+                                double[] samples;
+                                if (!capture.Channels.TryGetValue(channel, out samples) || samples == null || samples.Length != Samples)
+                                    throw new InvalidOperationException("Scope Tap did not provide the exact requested sample count on every channel.");
+                                next.Add(channel, samples);
+                            }
+                            sourceLabel = "scope tap" + (string.IsNullOrWhiteSpace(capture.Provenance) ? "" : " (" + capture.Provenance + ")");
                         }
+                        else
+                        {
+                            foreach (int channel in step.Channels)
+                            {
+                                double freq = step.Freq.ContainsKey(channel) ? step.Freq[channel] : 1000.0;
+                                double amp = step.Amp.ContainsKey(channel) ? step.Amp[channel] : 1.0;
+                                double offset = step.Offset.ContainsKey(channel) ? step.Offset[channel] : 0.0;
+                                double noise = step.Noise.ContainsKey(channel) ? step.Noise[channel] : 0.0;
+                                var tone = new Tone(freq, amp, 0.0, WaveShape.Sine, 0.5);
+                                var generator = new SignalGenerator(RateHz, new[] { tone }, noise, offset,
+                                    0x454E46 + channel);
+                                next.Add(channel, generator.Generate(Samples));
+                            }
+                            sourceLabel = "simulation";
+                        }
+                        acquired = next;
                         row.Status = SequenceStatus.Pass;
-                        row.Detail = Samples.ToString(CultureInfo.InvariantCulture) + " samples @ "
+                        row.Detail = sourceLabel + ": " + Samples.ToString(CultureInfo.InvariantCulture) + " samples @ "
                             + RateHz.ToString("0.#", CultureInfo.InvariantCulture) + " Hz";
                     }
                     catch (Exception ex)

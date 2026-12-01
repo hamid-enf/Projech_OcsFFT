@@ -15,7 +15,7 @@ Every assembly, what it targets, what it depends on, and what is inside it.
 | OcsFFT.App | WinExe | net10.0-windows | latest | 122 | 150,175 | 53 | 140 |
 | OcsFFT.Charting | Library | net10.0-windows | latest | 18 | 6,316 | 2 | 22 |
 | OcsFFT.Charting.Native | Library | net10.0-windows | latest | 43 | 12,095 | 0 | 106 |
-| OcsFFT.Core | Library | net10.0 | latest | 610 | 272,243 | 0 | 1976 |
+| OcsFFT.Core | Library | net10.0 | latest | 610 | 272,335 | 0 | 1978 |
 | OcsFFT.Core.Tests | Exe | net10.0 | latest | 1 | 267 | 0 | 3 |
 | OcsFFT.Licensing | Library | net10.0 | latest | 4 | 825 | 0 | 12 |
 | OcsFFT.Transport | Library | net10.0 | latest | 18 | 20,016 | 0 | 52 |
@@ -109,7 +109,7 @@ One row per source folder, so a change can be located before it is made.
 | Analytics | 6 | 1,337 | 13 |
 | Assistant | 4 | 1,149 | 23 |
 | Audio | 14 | 7,452 | 55 |
-| Automation | 15 | 4,471 | 42 |
+| Automation | 15 | 4,534 | 44 |
 | Calibration | 1 | 748 | 5 |
 | Can | 3 | 674 | 8 |
 | Capture | 52 | 17,282 | 107 |
@@ -127,7 +127,7 @@ One row per source folder, so a change can be located before it is made.
 | Power | 11 | 2,812 | 36 |
 | Rf | 26 | 13,222 | 161 |
 | Robotics | 22 | 9,550 | 136 |
-| SelfTest | 102 | 74,054 | 276 |
+| SelfTest | 102 | 74,083 | 276 |
 | Signals | 227 | 98,274 | 756 |
 | Storage | 3 | 1,456 | 6 |
 | Streams | 6 | 1,819 | 15 |

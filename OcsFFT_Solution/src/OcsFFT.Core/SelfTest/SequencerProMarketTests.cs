@@ -6,6 +6,23 @@ namespace Enf.OcsFFT.Core
 {
     public static class SequencerProMarketTests
     {
+        private sealed class FakeScope : ISequenceAcquisitionSource
+        {
+            public double Rate = 10000.0;
+            public int CountAdjustment;
+            public SequenceAcquisition Capture(int[] channels, int sampleCount, double sampleRateHz)
+            {
+                var result = new SequenceAcquisition { SampleRateHz = Rate, Provenance = "test fixture" };
+                foreach (int channel in channels)
+                {
+                    var data = new double[sampleCount + CountAdjustment];
+                    for (int i = 0; i < data.Length; i++) data[i] = channel + 1.0;
+                    result.Channels.Add(channel, data);
+                }
+                return result;
+            }
+        }
+
         public static void Run()
         {
             SelfTestHost.Check(SelfTestHost.Throws<ArgumentException>(delegate { TestSequenceProMarket.ValidateProYaml("steps:\n  - delay: {ms: 10}"); }), "unsupported delay is not falsely validated");
@@ -13,6 +30,18 @@ namespace Enf.OcsFFT.Core
             // rate must keep the engine's default 1 kHz probe tone below Nyquist
             // (fs/2) or every acquire step errors out by design
             var seq = TestSequence.Load("name: loop\nrate: 10000\nsamples: 100\nsteps:\n  - acquire: {channels: [ch1]}\n  - measure: {channel: ch1, metric: mean, as: m1}\n  - assert: {value: m1, op: >, limit: -100}");
+            var live = TestSequence.Load("name: live\nrate: 10000\nsamples: 100\nsteps:\n  - acquire: {source: scope_tap, channels: [ch1, ch2]}\n  - measure: {channel: ch2, metric: mean, as: value}\n  - assert: {value: value, op: ==, limit: 2}");
+            SelfTestHost.Check(live.UsesScopeTap && !live.Run().Passed, "live sequence refuses a missing source");
+            var liveReport = live.Run(null, new FakeScope());
+            SelfTestHost.Check(liveReport.Passed && liveReport.Steps[0].Detail.Contains("scope tap")
+                && liveReport.Values.Count == 1 && Math.Abs(liveReport.Values[0].Value - 2.0) < 1e-12,
+                "live sequence uses the supplied synchronized samples and marks provenance");
+            SelfTestHost.Check(!live.Run(null, new FakeScope { Rate = 9000.0 }).Passed
+                && !live.Run(null, new FakeScope { CountAdjustment = -1 }).Passed,
+                "live rate mismatch and incomplete channel data fail closed");
+            SelfTestHost.Check(SelfTestHost.Throws<ArgumentException>(delegate
+                { TestSequence.Load("steps:\n  - acquire: {source: scope_tap, channels: [ch1], ch1.amp: 2}"); }),
+                "live sequence refuses simulated tone knobs");
             var rep = TestSequenceProExtensions.RunLoop(seq, 3);
             SelfTestHost.Check(rep != null, "loop run");
             var repDelay = TestSequenceProExtensions.RunWithDelay(seq, 1);
