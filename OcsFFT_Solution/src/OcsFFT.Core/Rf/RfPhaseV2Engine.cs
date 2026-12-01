@@ -307,7 +307,9 @@ namespace Enf.OcsFFT.Core.Rf
             var kArr = new double[n];
             var msgArr = new double[n];
             var nfArr = new double[n];
-            double minK = double.MaxValue;
+            double minK = double.PositiveInfinity;
+            double maxDelta = 0.0;
+            bool allStable = true;
 
             for (int i = 0; i < n; i++)
             {
@@ -322,7 +324,18 @@ namespace Enf.OcsFFT.Core.Rf
                 double s22m2 = s22.Magnitude * s22.Magnitude;
                 double dm2 = delta.Magnitude * delta.Magnitude;
                 double prod = (s12 * s21).Magnitude;
-                double k = (1.0 - s11m2 - s22m2 + dm2) / Math.Max(1e-6, 2.0 * prod);
+                double numerator = 1.0 - s11m2 - s22m2 + dm2;
+                double k = prod > 0.0 ? numerator / (2.0 * prod)
+                    : numerator > 0.0 ? double.PositiveInfinity
+                    : numerator < 0.0 ? double.NegativeInfinity : double.NaN;
+                double deltaMagnitude = delta.Magnitude;
+                maxDelta = Math.Max(maxDelta, deltaMagnitude);
+                // The K/Δ criterion is undefined for a unilateral two-port.
+                // In that case both port reflection magnitudes must be < 1.
+                bool stableAtFrequency = double.IsFinite(deltaMagnitude) &&
+                    (prod == 0.0 ? s11m2 < 1.0 && s22m2 < 1.0
+                                 : k > 1.0 && deltaMagnitude < 1.0);
+                allStable &= stableAtFrequency;
                 freqs[i] = f;
                 kArr[i] = k;
                 if (k < minK) minK = k;
@@ -357,8 +370,8 @@ namespace Enf.OcsFFT.Core.Rf
                 ZeroIfDcOffsetMv = dcOffMv,
                 MinStabilityK = minK,
                 Summary = string.Format(CultureInfo.InvariantCulture,
-                    ".s2p LNA ({0} pts): K_min={1:F2} ({2}) | MSG={3:F1}dB | Zero-IF DC_Off={4:F2}mV @ IIP2={5:F0}dBm (IEEE 287)",
-                    n, minK, minK > 1.0 ? "UNCONDITIONAL" : "STABILIZE", msgArr[0], dcOffMv, rfIip2Dbm)
+                    ".s2p LNA ({0} plotted pts): K_min={1:F2}, |Δ|_max={6:F2} ({2} at sampled frequencies) | MSG={3:F1}dB | Zero-IF DC_Off={4:F2}mV @ IIP2={5:F0}dBm (IEEE 287)",
+                    n, minK, allStable ? "UNCONDITIONALLY STABLE" : "NOT UNCONDITIONALLY STABLE", msgArr[0], dcOffMv, rfIip2Dbm, maxDelta)
             };
         }
 
@@ -551,6 +564,3 @@ namespace Enf.OcsFFT.Core.Rf
         }
     }
 }
-
-// FIX :             // FIX RF-82: stability now requires K>1 && |Δ|<1 && mu>1 (was K-only)
-            // FIX RF-65: axial ratio AR = 20log10((E1+E2)/(

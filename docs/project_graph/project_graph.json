@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 893,
       "text_files": 883,
-      "lines": 484213,
+      "lines": 484244,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -2002,7 +2002,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 611,
-        "cs_lines": 272473,
+        "cs_lines": 272504,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -4309,7 +4309,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Rf/RfPhaseV2Engine.cs",
-            "lines": 556,
+            "lines": 566,
             "namespace": "Enf.OcsFFT.Core.Rf",
             "public_types": [
               "AudioModemAndOtdrResult",
@@ -5343,7 +5343,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/RfAuditRegressionTests.cs",
-            "lines": 59,
+            "lines": 80,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "RfAuditRegressionTests"
@@ -12012,7 +12012,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 611,
-        "cs_lines": 272473,
+        "cs_lines": 272504,
         "lang_version": [
           "latest"
         ],
@@ -12216,7 +12216,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Rf",
         "files": 26,
-        "lines": 13233,
+        "lines": 13243,
         "public_types": 161
       },
       {
@@ -12232,7 +12232,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 102,
-        "lines": 74127,
+        "lines": 74148,
         "public_types": 276
       },
       {
@@ -13340,5 +13340,5 @@
     "nodes": 143,
     "edges": 156
   },
-  "content_hash": "184cf2375c017df1a7e94e317c99cea540cd30d28cfdf1e95f64f04e06bce007"
+  "content_hash": "820d488c2f7d47ca12b79327a4e7a4e7d7fc9d905a5e53017c08b1d384aa666e"
 }

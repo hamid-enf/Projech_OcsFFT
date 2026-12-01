@@ -12,6 +12,27 @@ namespace Enf.OcsFFT.Core
         {
             SelfTestHost.Section("RF audit numerical regressions");
 
+            // K > 1 alone is insufficient when |delta| > 1.
+            const string feedback = "# GHZ S MA R 50\n"
+                + "0.5 0.95 0 3 0 0.1 180 0.93 0\n"
+                + "0.6 0.95 0 3 0 0.1 180 0.93 0\n";
+            var unstable = RfPhaseV2Engine.DesignLnaFromRealS2pAndZeroIf(feedback);
+            SelfTestHost.Check(unstable.MinStabilityK > 1.0 && unstable.Summary.Contains("NOT UNCONDITIONALLY STABLE"),
+                "RF-82: high delta defeats a misleading K-only stability verdict");
+            const string unilateral = "# GHZ S MA R 50\n"
+                + "1 0.2 0 2 0 0 0 0.3 0\n"
+                + "2 0.2 0 2 0 0 0 0.3 0\n";
+            var stable = RfPhaseV2Engine.DesignLnaFromRealS2pAndZeroIf(unilateral);
+            SelfTestHost.Check(stable.Summary.Contains("UNCONDITIONALLY STABLE")
+                && !stable.Summary.Contains("NOT UNCONDITIONALLY STABLE"),
+                "RF-82: stable unilateral ports are handled without a denominator clamp");
+            const string unilateralUnstable = "# GHZ S MA R 50\n"
+                + "1 1.1 0 2 0 0 0 0.3 0\n"
+                + "2 1.1 0 2 0 0 0 0.3 0\n";
+            var badPort = RfPhaseV2Engine.DesignLnaFromRealS2pAndZeroIf(unilateralUnstable);
+            SelfTestHost.Check(badPort.Summary.Contains("NOT UNCONDITIONALLY STABLE"),
+                "RF-82: unilateral two-port with an active reflection is not unconditionally stable");
+
             var load = new Complex(25.0, -30.0);
             var smith = RfAdvancedLabEngine.ComputeInteractiveSmithTrajectory(load, 50.0, 2.4e9,
                 new[] { new SmithStepSpec { Kind = SmithElementKind.SeriesC, Value = 1e-12 } });
