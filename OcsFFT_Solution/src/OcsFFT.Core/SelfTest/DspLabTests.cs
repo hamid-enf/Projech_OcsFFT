@@ -1587,6 +1587,11 @@ namespace Enf.OcsFFT.Core
                 && Math.Abs(unstablePm.PhaseMarginDeg - (-11.77)) < 0.02 && unstablePm.RhpPoleCount == 2,
                 "X-07: phase margin follows the plant crossover, including marginal and unstable gains");
             AnalogSallenKeyFilterResult flt = DspPhaseY1SubLabsEngine.DesignEllipticBesselAndSallenKeyY1(1000.0);
+            SelfTestHost.Check(flt.E96R1Ohms == 11300.0
+                && DspPhaseY1SubLabsEngine.DesignEllipticBesselAndSallenKeyY1(1540.0).E96R1Ohms == 7320.0
+                && DspPhaseY1SubLabsEngine.DesignEllipticBesselAndSallenKeyY1(3300.0).E96R1Ohms == 3400.0
+                && DspPhaseY1SubLabsEngine.SnapToE96(9950.0) == 10000.0,
+                "X-08: true E96 values and next-decade wrap are selected");
             FpgaVcdAndResourceResult fpga = DspPhaseY1SubLabsEngine.RunFpgaVcdAndResourceAuditY1(21, 1024);
             Ieee1241AdcAuditResult adc = DspPhaseY1SubLabsEngine.RunIeee1241AdcHistogramAndCoherentY1(8, 10000.0, 8.0);
             SpeechLpcAndSpeakerBoxResult spk = DspPhaseY1SubLabsEngine.RunSpeechLpcFormantAndSpeakerBoxY1(135.0, 22.0);

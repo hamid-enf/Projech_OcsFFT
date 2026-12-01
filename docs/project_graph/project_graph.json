@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 892,
       "text_files": 882,
-      "lines": 483799,
+      "lines": 483823,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -2002,7 +2002,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 610,
-        "cs_lines": 272159,
+        "cs_lines": 272183,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -4883,7 +4883,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/DspLabTests.cs",
-            "lines": 2095,
+            "lines": 2100,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "DspLabTests"
@@ -6585,7 +6585,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/DspPhaseY1SubLabsEngine.cs",
-            "lines": 512,
+            "lines": 531,
             "namespace": "Enf.OcsFFT.Core.Signals",
             "public_types": [
               "ActiveQPointAndOpAmpResult",
@@ -12000,7 +12000,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 610,
-        "cs_lines": 272159,
+        "cs_lines": 272183,
         "lang_version": [
           "latest"
         ],
@@ -12220,7 +12220,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 102,
-        "lines": 74035,
+        "lines": 74040,
         "public_types": 276
       },
       {
@@ -12228,7 +12228,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Signals",
         "files": 227,
-        "lines": 98255,
+        "lines": 98274,
         "public_types": 756
       },
       {
@@ -13328,5 +13328,5 @@
     "nodes": 143,
     "edges": 156
   },
-  "content_hash": "b87bb57046fc52c77127d0b731a98c144c3778b776eff5a779b9d051b559ad9e"
+  "content_hash": "c48df93db6a87b8da708f5cb8f42f296b662a30336c8af74f46bd34f3839997d"
 }
