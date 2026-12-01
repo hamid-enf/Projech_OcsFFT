@@ -2158,9 +2158,41 @@ namespace Enf.OcsFFT.Core
             bool backwardRefused = false, badRateRefused = false;
             try { geometry.Process(second, AcquireMode.Sample, 1, 4, 1000); } catch (InvalidOperationException) { backwardRefused = true; }
             var future = new PlanarSynchronizedBlock(new[] { new[] { 9.0 } }, 4, 0, 0, false, false, false, 1000);
-            try { geometry.Process(future, AcquireMode.Sample, 2, 4, 1000); } catch (InvalidOperationException) { badRateRefused = true; }
+            var rateCheck = new PlanarRollingProcessor(new[] { new ScopeChannel() });
+            try { rateCheck.Process(future, AcquireMode.Sample, 2, 4, 1000); } catch (InvalidOperationException) { badRateRefused = true; }
             SelfTestHost.Check(geometryOk && backwardRefused && badRateRefused,
                 "planar block processor resets on geometry changes and refuses backward or mismatched clocks");
+
+            // Validation failures retire the processor just like an exception
+            // after one plane has been processed. No caller may retry into a
+            // possibly ambiguous stream, even when the fault was discovered
+            // before the first plane was touched.
+            foreach (string fault in new[] { "nonfinite", "rate", "shape", "backward" })
+            {
+                var retired = new PlanarRollingProcessor(new[] { new ScopeChannel(), new ScopeChannel() });
+                var seed = new PlanarSynchronizedBlock(new[] { new[] { 1.0 }, new[] { 2.0 } },
+                    0, 0, 0, false, false, false, 1000);
+                retired.Process(seed, AcquireMode.Sample, 1, 4, 1000);
+                var good = new PlanarSynchronizedBlock(new[] { new[] { 3.0 }, new[] { 4.0 } },
+                    1, 0, 0, false, false, false, 1000);
+                PlanarSynchronizedBlock invalid = fault == "nonfinite"
+                    ? new PlanarSynchronizedBlock(new[] { new[] { double.NaN }, new[] { 4.0 } }, 1, 0, 0, false, false, false, 1000)
+                    : fault == "rate"
+                    ? new PlanarSynchronizedBlock(new[] { new[] { 3.0 }, new[] { 4.0 } }, 1, 0, 0, false, false, false, 500)
+                    : fault == "shape"
+                    ? new PlanarSynchronizedBlock(new[] { new[] { 3.0 }, new double[0] }, 1, 0, 0, false, false, false, 1000)
+                    : seed;
+                bool rejected = false, retryRefused = false, resetRefused = false;
+                try { retired.Process(invalid, AcquireMode.Sample, 1, 4, 1000); }
+                catch (ArgumentException) { rejected = true; }
+                catch (InvalidOperationException) { rejected = true; }
+                try { retired.Process(good, AcquireMode.Sample, 1, 4, 1000); }
+                catch (InvalidOperationException ex) { retryRefused = ex.Message.Contains("retired"); }
+                try { retired.ResetAveragingModes(); }
+                catch (InvalidOperationException ex) { resetRefused = ex.Message.Contains("retired"); }
+                SelfTestHost.Check(rejected && retryRefused && resetRefused,
+                    "planar processor retires after " + fault + " validation failure");
+            }
         }
 
         private static void CheckPlanarSynchronizedReader()

@@ -137,7 +137,11 @@ assert 'double inputRate = outputRate * decimation;' in rolling_geometry
 assert 'StreamDrain.TimeBoxFraction(inputBacklog, nominalInputPoints)' in rolling_geometry
 assert 'StreamDrain.DebtPointsPerTick(inputRate, elapsedMs)' in rolling_geometry
 assert 'PlanPlanarRollingDrain(tickRate, Math.Max(1, decimation), TickIntervalMs,' in scope
-print('PASS rolling geometry uses input grid and input backlog (static wiring only)')
+pump = scope.split('internal static int PumpPlanarRollingBlocks(', 1)[1].split('private void StopPlanarRollingBlockFailure(', 1)[0]
+assert 'int request = Math.Min(slice, Math.Min(budget - consumed, available));' in pump
+assert 'reader.Read(request)' in pump and 'if (request < slice) break;' in pump
+assert 'planes[0].BufferedCount >= slice' not in pump
+print('PASS rolling geometry uses input grid, bounded budget and short-tail service (static wiring only)')
 
 
 assert 'DisablePlanarTapsForProducer(producer);' in fault_helper

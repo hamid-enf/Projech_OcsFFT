@@ -124,36 +124,36 @@ namespace Enf.OcsFFT.Core.Acquisition
             int decimation, int depth, double frontEndRateHz, bool observeFrontEnd = true)
         {
             if (_failed) throw new InvalidOperationException("The planar rolling processor has been retired.");
-            if (block == null || block.Planes == null || block.Planes.Length != _channels.Length
-                || block.Planes[0] == null || block.Count <= 0 || block.StartG < 0 || block.StartG > long.MaxValue - block.Count)
-                throw new ArgumentException("A nonempty synchronized block is required.", "block");
-            if (decimation < 1 || depth < 2 || depth > 512
-                || (mode != AcquireMode.Sample && mode != AcquireMode.PeakDetect && mode != AcquireMode.HighRes
-                    && mode != AcquireMode.Average && mode != AcquireMode.Envelope))
-                throw new ArgumentOutOfRangeException("decimation", "Invalid rolling acquisition geometry.");
-            double inputRate = frontEndRateHz * decimation;
-            if (!(frontEndRateHz > 0) || double.IsInfinity(frontEndRateHz)
-                || !(inputRate > 0) || double.IsInfinity(inputRate)
-                || !(block.SampleRateHz > 0) || double.IsInfinity(block.SampleRateHz)
-                || Math.Abs(block.SampleRateHz - inputRate) > inputRate * 1e-9)
-                throw new InvalidOperationException("Planar rolling block and processing rates differ.");
-            for (int p = 0; p < _channels.Length; p++)
-            {
-                double[] plane = block.Planes[p];
-                if (plane == null || plane.Length != block.Count)
-                    throw new ArgumentException("Plane lengths must agree.", "block");
-                for (int q = 0; q < p; q++)
-                    if (object.ReferenceEquals(plane, block.Planes[q]))
-                        throw new ArgumentException("Plane buffers must be distinct.", "block");
-                for (int i = 0; i < plane.Length; i++)
-                    if (double.IsNaN(plane[i]) || double.IsInfinity(plane[i]))
-                        throw new ArgumentException("The input block must be finite.", "block");
-            }
-            if (_hasEnd && block.StartG < _nextG)
-                throw new InvalidOperationException("A planar rolling block moved backwards.");
-
             try
             {
+                if (block == null || block.Planes == null || block.Planes.Length != _channels.Length
+                    || block.Planes[0] == null || block.Count <= 0 || block.StartG < 0 || block.StartG > long.MaxValue - block.Count)
+                    throw new ArgumentException("A nonempty synchronized block is required.", "block");
+                if (decimation < 1 || depth < 2 || depth > 512
+                    || (mode != AcquireMode.Sample && mode != AcquireMode.PeakDetect && mode != AcquireMode.HighRes
+                        && mode != AcquireMode.Average && mode != AcquireMode.Envelope))
+                    throw new ArgumentOutOfRangeException("decimation", "Invalid rolling acquisition geometry.");
+                double inputRate = frontEndRateHz * decimation;
+                if (!(frontEndRateHz > 0) || double.IsInfinity(frontEndRateHz)
+                    || !(inputRate > 0) || double.IsInfinity(inputRate)
+                    || !(block.SampleRateHz > 0) || double.IsInfinity(block.SampleRateHz)
+                    || Math.Abs(block.SampleRateHz - inputRate) > inputRate * 1e-9)
+                    throw new InvalidOperationException("Planar rolling block and processing rates differ.");
+                for (int p = 0; p < _channels.Length; p++)
+                {
+                    double[] plane = block.Planes[p];
+                    if (plane == null || plane.Length != block.Count)
+                        throw new ArgumentException("Plane lengths must agree.", "block");
+                    for (int q = 0; q < p; q++)
+                        if (object.ReferenceEquals(plane, block.Planes[q]))
+                            throw new ArgumentException("Plane buffers must be distinct.", "block");
+                    for (int i = 0; i < plane.Length; i++)
+                        if (double.IsNaN(plane[i]) || double.IsInfinity(plane[i]))
+                            throw new ArgumentException("The input block must be finite.", "block");
+                }
+                if (_hasEnd && block.StartG < _nextG)
+                    throw new InvalidOperationException("A planar rolling block moved backwards.");
+
                 // Depth affects the emitted representation only in the two
                 // history-based modes. Treating an unrelated depth edit as a
                 // geometry change in Sample/Peak/HighRes dropped a partial

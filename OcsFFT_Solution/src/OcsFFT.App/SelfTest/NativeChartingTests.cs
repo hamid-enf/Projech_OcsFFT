@@ -107,6 +107,7 @@ namespace Enf.OcsFFT.App
             PlanarAutoSynchronizedBlock();
             PlanarNormalFitProbe();
             PlanarRollingSynchronizedBlocks();
+            PlanarRollingShortTail();
             PlanarRollingInputGridBudget();
             PlanarRollingModesAcrossGaps();
             PlanarSegmentedSynchronizedBlocks();
@@ -552,6 +553,59 @@ namespace Enf.OcsFFT.App
                     "rolling planar pump preserves synchronized Float64 engineering values");
             }
             finally { floatSession.Dispose(); floatDevice.Dispose(); }
+        }
+
+        private static void PlanarRollingShortTail()
+        {
+            var device = new TestPlanarFeedDevice();
+            var session = new Enf.OcsFFT.Core.Acquisition.PlanarLiveSession(device,
+                Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16, new[] { 0, 1 }, 65536, null,
+                new[] { "CH1", "CH2" });
+            try
+            {
+                var a = new Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource(session, device, 0, "CH1", 1);
+                var b = new Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource(session, device, 1, "CH2", 1);
+                var planes = new[] { a, b };
+                var reader = new Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedReader(session, planes, 1);
+                Action<int, int> emit = delegate(int start, int count)
+                {
+                    var x = new short[count]; var y = new short[count];
+                    for (int i = 0; i < count; i++) { x[i] = (short)(start + i); y[i] = (short)(100 + start + i); }
+                    device.Emit(new Enf.OcsFFT.Core.Acquisition.PlanarFrameGroup
+                    {
+                        FirstSampleIndex = start, SampleCount = count, SampleRateHz = 1,
+                        Format = Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2" },
+                        LinearMaps = new[] { Enf.OcsFFT.Core.Acquisition.ChannelLinearMap.Identity(16),
+                            Enf.OcsFFT.Core.Acquisition.ChannelLinearMap.Identity(16) },
+                        Int16Planes = new[] { x, y }
+                    });
+                };
+                var blocks = new System.Collections.Generic.List<Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedBlock>();
+                Action<Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedBlock> add = delegate(Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedBlock block) { blocks.Add(block); };
+                emit(0, 3);
+                int n = Enf.OcsFFT.App.Views.OscilloscopeWindow.PumpPlanarRollingBlocks(reader, planes, 8, 16,
+                    delegate { return false; }, delegate { return false; }, add);
+                bool tail = n == 1 && blocks[0].Count == 3 && blocks[0].Planes[1][2] == 102
+                    && a.EmitWireIndex == 3 && b.EmitWireIndex == 3;
+                emit(5, 3);
+                n = Enf.OcsFFT.App.Views.OscilloscopeWindow.PumpPlanarRollingBlocks(reader, planes, 8, 16,
+                    delegate { return false; }, delegate { return false; }, add);
+                bool gap = n == 1 && blocks.Count == 2 && blocks[1].StartG == 5 && blocks[1].SkippedSamples == 2
+                    && blocks[1].SkippedGapEvents == 1 && blocks[1].Count == 3
+                    && a.EmitWireIndex == 8 && b.EmitWireIndex == 8;
+                emit(8, 14);
+                n = Enf.OcsFFT.App.Views.OscilloscopeWindow.PumpPlanarRollingBlocks(reader, planes, 4, 6,
+                    delegate { return false; }, delegate { return false; }, add);
+                bool budget = n == 2 && blocks[2].Count == 4 && blocks[3].Count == 2
+                    && a.EmitWireIndex == 14 && b.EmitWireIndex == 14;
+                n = Enf.OcsFFT.App.Views.OscilloscopeWindow.PumpPlanarRollingBlocks(reader, planes, 4, 8,
+                    delegate { return false; }, delegate { return true; }, add);
+                bool timeBox = n == 1 && blocks[4].Count == 4 && a.EmitWireIndex == 18 && b.EmitWireIndex == 18;
+                CoreSelfTest.Check(tail && gap && budget && timeBox,
+                    "planar pump serves low-rate short tails and gaps without exceeding budget or the fair time box",
+                    "tail=" + tail + " gap=" + gap + " budget=" + budget + " box=" + timeBox);
+            }
+            finally { session.Dispose(); device.Dispose(); }
         }
 
         private static void PlanarRollingInputGridBudget()

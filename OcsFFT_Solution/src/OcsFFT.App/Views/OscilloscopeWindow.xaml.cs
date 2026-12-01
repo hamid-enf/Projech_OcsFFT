@@ -859,7 +859,7 @@ namespace Enf.OcsFFT.App.Views
         private long _lastTickStart;               // R282af: the elapsed law's clock (0 = a fresh run)
         private double _tickElapsedMs;             // R282af: the CLAMPED elapsed this tick's budget and box rode
         private int _drainTickBudget;              // R282af: the elapsed-aware budget (>= the nominal _pointsPerTick)
-        private long _drainCapSum;                 // R282ak: the census's cap= (the slice-quantized budget the ticks granted this second)
+        private long _drainCapSum;                 // census cap=: nominal granted budget (legacy is slice-quantized; planar allows a short tail)
         private double _drainMsSum;                // R282af: the drain phase's own census (dms= avg/max)
         private int _drainMsCount;
         private double _drainMsMax;
@@ -13826,16 +13826,25 @@ namespace Enf.OcsFFT.App.Views
             if (slice < 1 || slice > Enf.OcsFFT.Core.Acquisition.PlanarAcquisitionStore.MaxSynchronizedDisplayPoints || budget < 0)
                 throw new ArgumentOutOfRangeException("slice");
             int delivered = 0, consumed = 0;
-            while (budget - consumed >= slice && planes[0].BufferedCount >= slice)
+            while (consumed < budget)
             {
                 if (cancelled != null && cancelled()) break;
                 if (delivered > 0 && timeExpired != null && timeExpired()) break;
-                var block = reader.Read(slice);
+                // BufferedCount is an index span, not a count of retained
+                // payload (it may include gaps). The reader decides what is
+                // actually available and preserves its discontinuity metadata.
+                int available = planes[0].BufferedCount;
+                if (available <= 0) break;
+                int request = Math.Min(slice, Math.Min(budget - consumed, available));
+                var block = reader.Read(request);
                 if (cancelled != null && cancelled()) break;
                 if (block.Count == 0) break;
                 consume(block);
                 consumed += block.Count;
                 delivered++;
+                // A short request is the observed tail or remaining budget.
+                // Do not chase concurrent tiny arrivals in this tick.
+                if (request < slice) break;
             }
             return delivered;
         }
@@ -13947,13 +13956,14 @@ namespace Enf.OcsFFT.App.Views
                 PlanPlanarRollingDrain(tickRate, Math.Max(1, decimation), TickIntervalMs,
                     elapsedMs, inputBacklog, out slice, out inputBudget, out inputBoxFraction);
                 // RunDrainTick initially charged the legacy 4096-quantized
-                // output-grid budget. Replace that entry with this pump's
-                // input-grid, actual-slice-quantized capacity estimate.
+                // output-grid budget. This pump may also serve a short tail,
+                // so replace it with the input-grid budget, not a rounded
+                // slice count. This is a nominal cap, not measured throughput.
                 _drainCapSum -= (long)(_drainTickBudget / StreamDrain.SlicePointsPerPull)
                     * StreamDrain.SlicePointsPerPull;
                 _drainTickBudget = inputBudget;
                 _lastTimeBoxFraction = inputBoxFraction;
-                _drainCapSum += (long)(inputBudget / slice) * slice;
+                _drainCapSum += inputBudget;
                 _drainRoundSliceLen = slice;
                 bool[] processed = new bool[_sources.Length];
                 for (int p = 0; p < planes.Length; p++)

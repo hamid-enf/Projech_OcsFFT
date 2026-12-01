@@ -95,6 +95,11 @@ internal static class ScopeRollingWindowIntegration
         RunTickMathVariables("t + 0*lp(CH1, 1)", true, true);
         RunMirrorGeometryHistory();
         RunDerivedClockOwnership();
+        foreach (AcquireMode mode in new[] { AcquireMode.Sample, AcquireMode.HighRes })
+        {
+            RunTickShortTail(mode, false);
+            RunTickShortTail(mode, true);
+        }
         RunRollingFaultRetirement();
         RunRollingTickMappingPolicy();
     }
@@ -1114,6 +1119,106 @@ internal static class ScopeRollingWindowIntegration
         }
         catch (Exception ex) { detail = ex.ToString(); }
         SelfTestHost.Check(ok, "derived clock rejects late wrong-rate or cross-epoch feeds without changing acquisition history", detail);
+    }
+
+    // Actual tick and consumer path with inputs below the old 64-sample
+    // minimum, including an empty decimator result at a real seam. Sample
+    // values are independently derived from the raw three-sample groups.
+    private static void RunTickShortTail(AcquireMode mode, bool gap)
+    {
+        OscilloscopeWindow window = null; PlanarLiveSession session = null;
+        ScopeTapProducer producer = null; ScopeTapHub.Tap subscriber = null;
+        var device = new Device(); bool ok = false; string detail = "";
+        try
+        {
+            window = new OscilloscopeWindow(null); PrepareParityWindow(window, mode);
+            var configs = Get<ScopeChannel[]>(window, "_chanCfg");
+            foreach (int ch in new[] { 0, 2 })
+                configs[ch].Configure(1, ChannelCoupling.DC, false, false, 1, 0);
+            Set(window, "_hideChartRender", false);
+            object inputs = Get<object>(window, "_drainIn"); Type inputType = inputs.GetType();
+            inputType.GetField("PointsPerTick").SetValue(inputs, 1000);
+            inputType.GetField("MathVdiv").SetValue(inputs, 1.0);
+            var visible = (bool[])inputType.GetField("Visible").GetValue(inputs);
+            visible[0] = visible[2] = true;
+            Set(window, "_drainInputs", inputs);
+            var chart = Get<Enf.OcsFFT.App.Controls.NativeScopeChart>(window, "ScopeChart");
+            chart.BeginFixedFifoStream(4096);
+            session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0, 2 }, 65536, null,
+                new[] { "CH1", "CH3" });
+            var a = new PlanarChannelStreamSource(session, device, 0, "CH1", 1000);
+            var b = new PlanarChannelStreamSource(session, device, 1, "CH3", 1000);
+            var sources = Get<ISampleSource[]>(window, "_sources"); sources[0] = a; sources[2] = b;
+            Set(window, "_runDevice", device); Set(window, "_runPlanarShadow", session);
+            Set(window, "_runPlanarLive", true); Set(window, "_runXferFamily", WireFamily.Average);
+            Set(window, "_runPlanarSourcesFrozen", new[] { a, b });
+            typeof(OscilloscopeWindow).GetMethod("ConfigureRollingClockDomains", PrivateInstance).Invoke(window, null);
+            Set(window, "_mathFormula", "CH1 + CH3");
+            typeof(OscilloscopeWindow).GetMethod("MathTickEnsure", PrivateInstance).Invoke(window, null);
+            subscriber = ScopeTapHub.Subscribe();
+            ScopeTapHub.RunStarted(sources.Length, mode == AcquireMode.HighRes ? 1000.0 / 6 : 1000.0 / 3,
+                "rolling", 16, AcquisitionProvenance.Default, out producer);
+            long initialGap = ScopeTapHub.Channels[0].GapSeq;
+            Type contextType = typeof(OscilloscopeWindow).GetNestedType("DrainTapContext", BindingFlags.NonPublic);
+            object context = Activator.CreateInstance(contextType, new object[] { producer });
+            MethodInfo tick = typeof(OscilloscopeWindow).GetMethod("RunDrainTick", PrivateInstance);
+            int[] lengths = { 2, 4, 2, 4 };
+            int cursor = 0; bool eachTick = true;
+            for (int k = 0; k < lengths.Length; k++)
+            {
+                if (gap && k == 2) cursor += 3;
+                int count = lengths[k]; var x = new short[count]; var y = new short[count];
+                for (int i = 0; i < count; i++) { x[i] = (short)(cursor + i); y[i] = (short)(100 + cursor + i); }
+                device.Emit(new PlanarFrameGroup { FirstSampleIndex = cursor, SampleCount = count, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH3" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { x, y } });
+                tick.Invoke(window, new object[] { 1, context });
+                cursor += count;
+                eachTick &= a.EmitWireIndex == cursor && b.EmitWireIndex == cursor;
+            }
+            double[] expected = mode == AcquireMode.HighRes
+                ? new[] { 2.5, gap ? 11.5 : 8.5 }
+                : new[] { 1.0, 4.0, gap ? 10.0 : 7.0, gap ? 13.0 : 10.0 };
+            var deep = Get<ScopeAcquisition.DeepRing[]>(window, "_deepBuffer");
+            double[] d0 = deep[0].ToArray(), d2 = deep[2].ToArray();
+            bool samples = d0.Length == expected.Length && d2.Length == expected.Length;
+            for (int i = 0; samples && i < expected.Length; i++)
+                samples &= Math.Abs(d0[i] - expected[i]) < 1e-9 && Math.Abs(d2[i] - (100 + expected[i])) < 1e-9;
+            object[] snapArgs = { 0, null, null };
+            bool snap = (bool)typeof(OscilloscopeWindow).GetMethod("TrySnapshotDeep", PrivateInstance).Invoke(window, snapArgs);
+            var seams = (int[])snapArgs[2];
+            bool seam = snap && seams.Length == (gap ? 1 : 0)
+                && (!gap || seams[0] == expected.Length / 2)
+                && ScopeTapHub.Channels[0].GapSeq == initialGap + (gap ? 1 : 0);
+            long end = Get<long>(window, "_mathLastEndIndex");
+            double seconds = double.NaN, value = double.NaN;
+            bool math = end > 0 && chart.TryGetStreamSampleTimeSeconds(5, end - 1, out seconds)
+                && chart.TryGetDrawnValueAt(5, seconds, out value)
+                && Math.Abs(value - (100 + 2 * expected[expected.Length - 1])) < 1e-9;
+            ok = eachTick && samples && seam && math && Get<long>(window, "_pathRollingPlanarBlocks") == 4
+                && Get<long>(window, "_pathLegacyChunkCalls") == 0 && chart.StreamBackwardChunkDrops() == 0;
+            detail = "ticks=" + eachTick + " samples=" + samples + " seam=" + seam + " math=" + math
+                + " value=" + value + " end=" + end + " blocks=" + Get<long>(window, "_pathRollingPlanarBlocks");
+        }
+        catch (Exception ex) { detail = ex.ToString(); }
+        finally
+        {
+            if (producer != null) ScopeTapHub.TryRunStopped(producer);
+            if (subscriber != null) subscriber.Dispose();
+            if (window != null)
+            {
+                Set(window, "_running", false); Set(window, "_runPlanarLive", false);
+                Set(window, "_runDevice", null); Set(window, "_runPlanarShadow", null);
+                Set(window, "_runPlanarSourcesFrozen", null);
+                var attached = Get<ISampleSource[]>(window, "_sources"); Array.Clear(attached, 0, attached.Length);
+                window.Close();
+            }
+            if (session != null) session.Dispose();
+            device.Dispose();
+        }
+        SelfTestHost.Check(ok, "short rolling tick " + mode + (gap ? " with gap" : " continuous")
+            + " reaches deep, tap and math without legacy processing", detail);
     }
 
     private static void RunRollingFaultRetirement()
