@@ -209,7 +209,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (613 files, 273,755 lines)
+### OcsFFT.Core (613 files, 273,823 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -219,7 +219,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Acquisition/PlanarAcquisitionContracts.cs | 295 | ChannelLinearMap, IPlanarAcquisitionDevice, PlanarFrameEventArgs, PlanarFrameGroup, PlanarStoreSnapshot, SampleCodeFormat |
 | OcsFFT.Core/Acquisition/PlanarAcquisitionStore.cs | 2,807 | PlanarAcquisitionStore, PlanarCaptureWindowStatus, PyramidCompletenessReport, PyramidLevelHealth |
 | OcsFFT.Core/Acquisition/PlanarAdvancedTriggerRunner.cs | 119 | PlanarAdvancedTriggerRunner |
-| OcsFFT.Core/Acquisition/PlanarAdvancedTriggerScanner.cs | 206 | PlanarAdvancedTriggerCapture, PlanarAdvancedTriggerScanner, PlanarAdvancedTriggerStep |
+| OcsFFT.Core/Acquisition/PlanarAdvancedTriggerScanner.cs | 210 | PlanarAdvancedTriggerCapture, PlanarAdvancedTriggerScanner, PlanarAdvancedTriggerStep |
 | OcsFFT.Core/Acquisition/PlanarChannelStreamSource.cs | 296 | PlanarChannelStreamSource |
 | OcsFFT.Core/Acquisition/PlanarConditioningTracker.cs | 663 | PlanarConditioningTracker |
 | OcsFFT.Core/Acquisition/PlanarDisplayFrameBuilder.cs | 1,090 | FrameMode, PlanarDisplayFrameBuilder |
@@ -531,7 +531,7 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/MsoSidebandIntegrityTests.cs | 69 | MsoSidebandIntegrityTests |
 | OcsFFT.Core/SelfTest/MsoTapIntegrityTests.cs | 95 | MsoTapIntegrityTests |
 | OcsFFT.Core/SelfTest/MsoTimebaseIntegrityTests.cs | 384 | MsoTimebaseIntegrityTests |
-| OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs | 3,821 | NextGenAnalogEngineTests |
+| OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs | 3,885 | NextGenAnalogEngineTests |
 | OcsFFT.Core/SelfTest/NoiseFilterBatteryTests.cs | 152 | NoiseFilterBatteryTests |
 | OcsFFT.Core/SelfTest/NumericGuardContractTests.cs | 83 | NumericGuardContractTests |
 | OcsFFT.Core/SelfTest/PartsVaultTests.cs | 125 | PartsVaultTests |

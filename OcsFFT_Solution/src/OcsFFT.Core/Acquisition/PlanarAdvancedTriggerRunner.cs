@@ -101,7 +101,7 @@ namespace Enf.OcsFFT.Core.Acquisition
         {
             if (!TriggeredAcquisition.AllowApproximateTrigger
                 && (session.SampleIndexEstimated || session.Store.SampleIndexEstimated))
-                throw new WireCaptureDiscontinuityException("Planar trigger index is estimated; strict index policy rejected the capture.");
+                throw new InvalidOperationException("Planar trigger index is estimated; strict index policy requires a new verified acquisition.");
         }
 
         private static void RequireSourceHealthy(PlanarChannelStreamSource source,

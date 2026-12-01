@@ -153,7 +153,9 @@ namespace Enf.OcsFFT.Core.Acquisition
                     // A re-arm may resume at the first copied sample after the
                     // discontinuity, not after a whole unread scratch block.
                     if (got > 0) _cursor = wireStart;
-                    throw new WireCaptureDiscontinuityException("Planar trigger scan encountered a gap or retention overrun.");
+                    if (overflow)
+                        throw new InvalidOperationException("Planar trigger scan fell behind retained data; trigger events may have been missed.");
+                    throw new WireCaptureDiscontinuityException("Planar trigger scan encountered a wire gap.");
                 }
                 if (got == 0) return PlanarAdvancedTriggerStep.Searching;
                 RequireExpectedRate(rate);
@@ -192,8 +194,10 @@ namespace Enf.OcsFFT.Core.Acquisition
             RequireUnchangedIngress();
             if (status == PlanarCaptureWindowStatus.WaitingForData)
                 return PlanarAdvancedTriggerStep.WaitingForPost;
-            if (status == PlanarCaptureWindowStatus.Gap || status == PlanarCaptureWindowStatus.Evicted)
-                throw new WireCaptureDiscontinuityException("Planar trigger window crossed a gap or was evicted.");
+            if (status == PlanarCaptureWindowStatus.Gap)
+                throw new WireCaptureDiscontinuityException("Planar trigger window crossed a wire gap.");
+            if (status == PlanarCaptureWindowStatus.Evicted)
+                throw new InvalidOperationException("Planar trigger window was evicted before completion; restart acquisition or reduce the rate/window.");
             if (status != PlanarCaptureWindowStatus.Success)
                 throw new InvalidOperationException("Planar trigger window unavailable: " + status.ToString());
             RequireExpectedRate(rate);

@@ -59,6 +59,7 @@ namespace Enf.OcsFFT.Core
             CheckPlanarAdvancedTriggerRunner();
             CheckPlanarAdvancedTriggerParity();
             CheckPlanarAdvancedPendingFailures();
+            CheckPlanarAdvancedIrrecoverableFailures();
             CheckMixedWidthPlanar();
             CheckNormalizedByteRecording();
             CheckPlanarConditioning();
@@ -1702,14 +1703,77 @@ namespace Enf.OcsFFT.Core
                     frame.SampleCount = evict ? checked((int)session.Store.RetentionCapacitySamples) : 4;
                     frame.Int16Planes = new[] { new short[frame.SampleCount] };
                     device.Emit(frame);
-                    bool refused = false, retired = false;
-                    try { scan.Step(); } catch (WireCaptureDiscontinuityException) { refused = true; }
+                    bool refused = false, retired = false, recoverable = false;
+                    try { scan.Step(); }
+                    catch (WireCaptureDiscontinuityException) { refused = true; recoverable = true; }
+                    catch (InvalidOperationException) { refused = true; }
                     try { scan.Step(); } catch (InvalidOperationException) { retired = true; }
-                    all &= ok && refused && retired && scan.Capture == null;
+                    all &= ok && refused && retired && recoverable == !evict && scan.Capture == null;
                 }
                 finally { session.Dispose(); device.Dispose(); }
             }
             SelfTestHost.Check(all, "pending planar advanced window rejects later gap or eviction without publishing capture");
+        }
+
+        private static void CheckPlanarAdvancedIrrecoverableFailures()
+        {
+            var device = new FrameTestDevice();
+            var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0 }, 65536, null,
+                new[] { "CH1" });
+            try
+            {
+                var scan = new PlanarAdvancedTriggerScanner(session,
+                    new WindowTrigger(-0.5, 0.5, WindowEvent.Enter), 0, -1, 2, 3, 1000, -1, 2);
+                var frame = new PlanarFrameGroup
+                {
+                    FirstSampleIndex = 0, SampleCount = 4, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { new short[] { -4, -4, -4, -4 } }
+                };
+                device.Emit(frame);
+                bool ok = scan.Step() == PlanarAdvancedTriggerStep.Searching;
+                frame.FirstSampleIndex = 4;
+                frame.SampleCount = checked((int)session.Store.RetentionCapacitySamples);
+                frame.Int16Planes = new[] { new short[frame.SampleCount] };
+                device.Emit(frame);
+                bool fatal = false;
+                try { scan.Step(); }
+                catch (WireCaptureDiscontinuityException) { }
+                catch (InvalidOperationException) { fatal = true; }
+                SelfTestHost.Check(ok && fatal && scan.Capture == null,
+                    "planar advanced scan overrun is fatal rather than a silent retry");
+            }
+            finally { session.Dispose(); device.Dispose(); }
+
+            var estimateDevice = new FrameTestDevice();
+            var estimateSession = new PlanarLiveSession(estimateDevice, SampleCodeFormat.Int16, new[] { 0 }, 65536, null,
+                new[] { "CH1" });
+            bool previousPolicy = TriggeredAcquisition.AllowApproximateTrigger;
+            try
+            {
+                var source = new PlanarChannelStreamSource(estimateSession, estimateDevice, 0, "CH1", 1000);
+                estimateDevice.Emit(new PlanarFrameGroup
+                {
+                    FirstSampleIndex = 0, SampleCount = 4, SampleRateHz = 1000, SampleIndexEstimated = true,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { new short[] { -2, -1, 0, 1 } }
+                });
+                TriggeredAcquisition.AllowApproximateTrigger = false;
+                bool fatal = false;
+                try { PlanarAdvancedTriggerRunner.Capture(estimateSession, new[] { source },
+                    new WindowTrigger(-0.5, 0.5, WindowEvent.Enter), 0, -1, 1, 2, 1000, 4, delegate { return false; }); }
+                catch (WireCaptureDiscontinuityException) { }
+                catch (InvalidOperationException) { fatal = true; }
+                SelfTestHost.Check(fatal && source.EmitWireIndex == 0,
+                    "strict planar advanced trigger rejects estimated index without retry or consumption");
+            }
+            finally
+            {
+                TriggeredAcquisition.AllowApproximateTrigger = previousPolicy;
+                estimateSession.Dispose(); estimateDevice.Dispose();
+            }
         }
 
         private static void CheckPlanarCaptureWindowPrimitive()
