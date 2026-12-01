@@ -52,6 +52,7 @@ namespace Enf.OcsFFT.Core
             CheckDirectPlanarEdgeParity();
             CheckDirectPlanarEdgeRateBoundary();
             CheckSynchronizedTriggerReadEpochs();
+            CheckPlanarSynchronizedReader();
             CheckPlanarCaptureWindowPrimitive();
             CheckChunkedPlanarCaptureWindow();
             CheckChunkedPlanarCaptureInterleavings();
@@ -1987,6 +1988,71 @@ namespace Enf.OcsFFT.Core
                 }
             }
             SelfTestHost.Check(all, "chunked planar capture rejects mid-copy reset, calibration, eviction and fault; retains original rate epoch");
+        }
+
+        private static void CheckPlanarSynchronizedReader()
+        {
+            var device = new FrameTestDevice();
+            var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0, 1 }, 65536, null,
+                new[] { "CH1", "CH2" });
+            try
+            {
+                var a = new PlanarChannelStreamSource(session, device, 0, "CH1", 1000);
+                var b = new PlanarChannelStreamSource(session, device, 1, "CH2", 1000);
+                var reader = new PlanarSynchronizedReader(session, new[] { a, b }, 1000);
+                var empty = reader.Read(8);
+                bool ok = empty.Count == 0 && empty.StartG == -1 && a.CursorGOrUninitialized == -1;
+                var frame = new PlanarFrameGroup
+                {
+                    FirstSampleIndex = 0, SampleCount = 4, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { new short[] { 0, 1, 2, 3 }, new short[] { 10, 11, 12, 13 } }
+                };
+                device.Emit(frame); frame.FirstSampleIndex = 8; frame.SampleIndexEstimated = true;
+                frame.Int16Planes = new[] { new short[] { 8, 9, 10, 11 }, new short[] { 18, 19, 20, 21 } };
+                device.Emit(frame);
+                var first = reader.Read(8); var second = reader.Read(8); var dry = reader.Read(8);
+                ok &= first.Count == 4 && first.StartG == 0 && first.GapAfter && first.SkippedSamples == 0
+                    && first.SampleRateHz == 1000 && first.Estimated
+                    && SamplesMatch(first.Planes[0], new double[] { 0, 1, 2, 3 })
+                    && SamplesMatch(first.Planes[1], new double[] { 10, 11, 12, 13 });
+                ok &= second.Count == 4 && second.StartG == 8 && second.SkippedSamples == 4
+                    && second.SkippedGapEvents == 1 && !second.Overflowed && second.Estimated
+                    && SamplesMatch(second.Planes[0], new double[] { 8, 9, 10, 11 })
+                    && SamplesMatch(second.Planes[1], new double[] { 18, 19, 20, 21 })
+                    && dry.Count == 0 && a.EmitWireIndex == 12 && b.EmitWireIndex == 12
+                    && a.SamplesEmitted == 8 && b.SamplesEmitted == 8
+                    && a.GapCount == 1 && b.GapCount == 1 && a.GapSamples == 4 && b.GapSamples == 4;
+                frame.FirstSampleIndex = 12; frame.SampleRateHz = 2000; device.Emit(frame);
+                bool changed = false, retired = false;
+                try { reader.Read(8); } catch (InvalidOperationException) { changed = true; }
+                try { reader.Read(8); } catch (InvalidOperationException) { retired = true; }
+                SelfTestHost.Check(ok && changed && retired,
+                    "synchronized planar reader preserves aligned blocks, gap accounting, estimated provenance and rate refusal");
+            }
+            finally { session.Dispose(); device.Dispose(); }
+
+            var floatDevice = new FrameTestDevice();
+            var floatSession = new PlanarLiveSession(floatDevice, SampleCodeFormat.Float64, new[] { 0 }, 65536, null,
+                new[] { "CH1" });
+            try
+            {
+                var source = new PlanarChannelStreamSource(floatSession, floatDevice, 0, "CH1", 1000);
+                var reader = new PlanarSynchronizedReader(floatSession, new[] { source }, 1000);
+                floatDevice.Emit(new PlanarFrameGroup
+                {
+                    FirstSampleIndex = 0, SampleCount = 2, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Float64, ChannelIds = new[] { "CH1" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16) },
+                    Float64Planes = new[] { new double[] { 1, double.NaN } }
+                });
+                bool invalid = false;
+                try { reader.Read(4); } catch (InvalidOperationException) { invalid = true; }
+                SelfTestHost.Check(invalid && source.CursorGOrUninitialized == -1,
+                    "synchronized planar reader rejects invalid data before advancing source cursors");
+            }
+            finally { floatSession.Dispose(); floatDevice.Dispose(); }
         }
 
         private static void CheckSynchronizedTriggerReadEpochs()

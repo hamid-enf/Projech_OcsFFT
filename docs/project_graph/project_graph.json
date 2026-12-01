@@ -6,14 +6,14 @@
     {
       "id": "solution",
       "label": "Desktop solution (C# / WPF)",
-      "files": 895,
-      "text_files": 885,
-      "lines": 486476,
+      "files": 896,
+      "text_files": 886,
+      "lines": 486684,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
           "ext": "cs",
-          "files": 819
+          "files": 820
         },
         {
           "ext": "xaml",
@@ -196,7 +196,7 @@
       "label": "Engineering documentation",
       "files": 455,
       "text_files": 438,
-      "lines": 119218,
+      "lines": 119220,
       "lines_excluded_self": 10,
       "top_extensions": [
         {
@@ -2003,8 +2003,8 @@
         ],
         "framework_references": [],
         "binary_references": [],
-        "cs_files": 613,
-        "cs_lines": 273962,
+        "cs_files": 614,
+        "cs_lines": 274170,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -2039,7 +2039,7 @@
           "Enf.OcsFFT.Core.Units"
         ],
         "public_type_counts": {
-          "class": 1758,
+          "class": 1760,
           "enum": 164,
           "interface": 22,
           "struct": 41
@@ -2115,7 +2115,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarChannelStreamSource.cs",
-            "lines": 304,
+            "lines": 323,
             "namespace": "Enf.OcsFFT.Core.Acquisition",
             "public_types": [
               "PlanarChannelStreamSource"
@@ -2172,6 +2172,15 @@
               "PlanarStftHeadInfo",
               "PlanarStftReadResult",
               "PlanarStftTap"
+            ]
+          },
+          {
+            "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarSynchronizedReader.cs",
+            "lines": 123,
+            "namespace": "Enf.OcsFFT.Core.Acquisition",
+            "public_types": [
+              "PlanarSynchronizedBlock",
+              "PlanarSynchronizedReader"
             ]
           },
           {
@@ -5220,7 +5229,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs",
-            "lines": 4001,
+            "lines": 4067,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "NextGenAnalogEngineTests"
@@ -12034,8 +12043,8 @@
         "id": "asm.OcsFFT.Core",
         "kind": "assembly",
         "label": "OcsFFT.Core",
-        "cs_files": 613,
-        "cs_lines": 273962,
+        "cs_files": 614,
+        "cs_lines": 274170,
         "lang_version": [
           "latest"
         ],
@@ -12102,9 +12111,9 @@
         "id": "sub.OcsFFT.Core.Acquisition",
         "kind": "subsystem",
         "label": "OcsFFT.Core / Acquisition",
-        "files": 17,
-        "lines": 9944,
-        "public_types": 37
+        "files": 18,
+        "lines": 10086,
+        "public_types": 39
       },
       {
         "id": "sub.OcsFFT.Core.Analytics",
@@ -12255,7 +12264,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 102,
-        "lines": 75085,
+        "lines": 75151,
         "public_types": 276
       },
       {
@@ -13359,9 +13368,9 @@
     ]
   },
   "totals": {
-    "tracked_files": 4077,
+    "tracked_files": 4078,
     "nodes": 143,
     "edges": 156
   },
-  "content_hash": "93a15b71228fb32fee49c7157dc6ba4cf6e5532b9fe3b5be0a3fb3498b2d2620"
+  "content_hash": "567eb6e5dd824c8cd5070122fcdad31a92d69db008c9362a4164f32f08292fd3"
 }

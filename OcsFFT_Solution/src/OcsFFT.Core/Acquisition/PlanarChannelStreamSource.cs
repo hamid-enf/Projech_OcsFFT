@@ -215,6 +215,25 @@ namespace Enf.OcsFFT.Core.Acquisition
             }
         }
 
+        // A coordinated planar reader owns all participating sources while it
+        // copies one shared-G block. Update the same accounting as Generate;
+        // this method is not a multi-source atomic transaction.
+        internal void ApplySynchronizedRead(long expectedCursor, long nextCursor, int count,
+            long skippedSamples, int skippedEvents, bool overflowed)
+        {
+            lock (_gate)
+            {
+                if (_cursorG != expectedCursor || nextCursor < 0 || count < 0
+                    || skippedSamples < 0 || skippedEvents < 0)
+                    throw new InvalidOperationException("Planar source cursor changed during a synchronized read.");
+                _cursorG = nextCursor;
+                if (count > 0) Interlocked.Add(ref _emittedTotal, count);
+                if (skippedEvents > 0) Interlocked.Add(ref _gapEvents, skippedEvents);
+                if (skippedSamples > 0) Interlocked.Add(ref _gapSamples, skippedSamples);
+                if (overflowed && skippedSamples > 0) Interlocked.Add(ref _overflowDroppedSamples, skippedSamples);
+            }
+        }
+
         public int GenerateInto(double[] buffer, int maxCount)
         {
             long wireStart;
