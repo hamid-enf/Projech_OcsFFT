@@ -82,6 +82,9 @@ namespace Enf.OcsFFT.Core.Acquisition
         private Exception _writeFault;
         // Deterministic in-assembly fault injection after page writes, before publication.
         internal Action TestBeforePublication = null;
+        // In-assembly regression hook; called outside the writer gate after a
+        // chunk copy so tests can deterministically interleave a store mutation.
+        internal Action<int> TestAfterCaptureCopyChunk = null;
         private double _sampleRateHz;
         private bool _seeded;
 
@@ -2278,6 +2281,8 @@ namespace Enf.OcsFFT.Core.Acquisition
                     }
                 }
                 offset += take;
+                Action<int> injection = TestAfterCaptureCopyChunk;
+                if (injection != null) injection(offset);
             }
             lock (_writeGate)
             {

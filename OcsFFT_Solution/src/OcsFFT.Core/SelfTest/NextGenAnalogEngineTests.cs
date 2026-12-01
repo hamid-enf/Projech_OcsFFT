@@ -54,6 +54,7 @@ namespace Enf.OcsFFT.Core
             CheckSynchronizedTriggerReadEpochs();
             CheckPlanarCaptureWindowPrimitive();
             CheckChunkedPlanarCaptureWindow();
+            CheckChunkedPlanarCaptureInterleavings();
             CheckPlanarAdvancedTriggerScanner();
             CheckLargePlanarAdvancedTrigger();
             CheckPlanarAdvancedTriggerRunner();
@@ -1871,6 +1872,74 @@ namespace Enf.OcsFFT.Core
                 SelfTestHost.Check(ok, "chunked planar capture copies large aligned windows and refuses seam, gap, eviction and alias");
             }
             finally { session.Dispose(); device.Dispose(); }
+        }
+
+        private static void CheckChunkedPlanarCaptureInterleavings()
+        {
+            const int n = 70000;
+            bool all = true;
+            for (int scenario = 0; scenario < 5; scenario++)
+            {
+                var device = new FrameTestDevice();
+                var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0 }, 262144, null,
+                    new[] { "CH1" });
+                try
+                {
+                    var frame = new PlanarFrameGroup
+                    {
+                        FirstSampleIndex = 0, SampleCount = n, SampleRateHz = 1000,
+                        Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1" },
+                        LinearMaps = new[] { ChannelLinearMap.Identity(16) },
+                        Int16Planes = new[] { new short[n] }
+                    };
+                    device.Emit(frame);
+                    bool injected = false;
+                    int which = scenario;
+                    session.Store.TestAfterCaptureCopyChunk = delegate(int offset)
+                    {
+                        // Exercise the final retention/generation check after
+                        // the last chunk as well as intermediate checks.
+                        if (injected || (which == 0 && offset != n)) return;
+                        injected = true;
+                        if (which == 0)
+                        {
+                            session.Store.Reset(true);
+                            device.Emit(frame);
+                        }
+                        else if (which == 1)
+                        {
+                            ChannelLinearMap changed = ChannelLinearMap.Identity(16); changed.Slope = 2;
+                            session.Store.SetHardwareMap(0, changed);
+                        }
+                        else
+                        {
+                            int count = which == 2 ? checked((int)session.Store.RetentionCapacitySamples) : 1;
+                            if (which == 3) session.Store.TestBeforePublication = delegate { throw new InvalidOperationException("injected writer fault"); };
+                            device.Emit(new PlanarFrameGroup
+                            {
+                                FirstSampleIndex = n, SampleCount = count, SampleRateHz = which == 4 ? 2000 : 1000,
+                                SampleIndexEstimated = which == 4, Format = SampleCodeFormat.Int16,
+                                ChannelIds = new[] { "CH1" }, LinearMaps = new[] { ChannelLinearMap.Identity(16) },
+                                Int16Planes = new[] { new short[count] }
+                            });
+                        }
+                    };
+                    double rate; bool estimated;
+                    var status = session.Store.TryCopyPlanarCaptureWindowChunked(0, n, new[] { new double[n] },
+                        16384, out rate, out estimated);
+                    PlanarCaptureWindowStatus expected = scenario == 0 ? PlanarCaptureWindowStatus.GenerationChanged
+                        : scenario == 1 || scenario == 2 ? PlanarCaptureWindowStatus.Evicted
+                        : scenario == 3 ? PlanarCaptureWindowStatus.StoreFaulted : PlanarCaptureWindowStatus.Success;
+                    all &= injected && status == expected && (scenario == 4 ? rate == 1000 && estimated : rate == 0 && !estimated);
+                }
+                finally
+                {
+                    session.Store.TestAfterCaptureCopyChunk = null;
+                    session.Store.TestBeforePublication = null;
+                    session.Dispose(); device.Dispose();
+                }
+            }
+            SelfTestHost.Check(all, "chunked planar capture rejects mid-copy reset, calibration, eviction and fault; retains original rate epoch");
         }
 
         private static void CheckSynchronizedTriggerReadEpochs()
