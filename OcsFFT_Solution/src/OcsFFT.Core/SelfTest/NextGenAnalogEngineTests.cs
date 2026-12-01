@@ -208,20 +208,25 @@ namespace Enf.OcsFFT.Core
         private static void CheckRetentionAndCalibration()
         {
             var store = new PlanarAcquisitionStore(2, SampleCodeFormat.Int16, 65536, null);
-            bool ok = store.AppendFrameGroup(Frame(0, 131072, 1000));
+            var otherStore = new PlanarAcquisitionStore(2, SampleCodeFormat.Int16, 65536, null);
+            bool ok = typeof(PlanarAcquisitionStore).GetMethod("IsSnapshotStillRetained") != null
+                && !store.IsSnapshotStillRetained(store.CaptureSnapshot());
+            ok = store.AppendFrameGroup(Frame(0, 131072, 1000)) && ok;
             var old = store.CaptureSnapshot();
             double[] pair = new double[2];
-            ok = ok && store.TryReadSynchronizedRaw(old, 0, pair) && pair[0] == 0 && pair[1] == 1000;
+            ok = ok && store.IsSnapshotStillRetained(old) && !otherStore.IsSnapshotStillRetained(old)
+                && store.TryReadSynchronizedRaw(old, 0, pair) && pair[0] == 0 && pair[1] == 1000;
             store.AppendFrameGroup(Frame(131072, 1, 1000));
             var current = store.CaptureSnapshot();
             var aggregate = store.QueryExactRange(0, 0, 131072, null);
             ok = ok && current.FirstValidG == 65536
+                && !store.IsSnapshotStillRetained(old) && store.IsSnapshotStillRetained(current)
                 && !store.TryReadSynchronizedRaw(old, 0, pair) && double.IsNaN(pair[0])
                 && store.TryReadSynchronizedRaw(old, 65536, pair)
                 && aggregate.HasGap && aggregate.ValidCount == 65537;
             store.Reset(true);
             store.AppendFrameGroup(Frame(0, 1, 1000));
-            ok = ok && !store.TryReadSynchronizedRaw(old, 0, pair);
+            ok = ok && !store.IsSnapshotStillRetained(current) && !store.TryReadSynchronizedRaw(old, 0, pair);
 
             var narrow = new PlanarAcquisitionStore(1, SampleCodeFormat.Int8, 65536, null);
             ChannelLinearMap map = ChannelLinearMap.Identity(16);

@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 893,
       "text_files": 883,
-      "lines": 484394,
+      "lines": 484402,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -2002,7 +2002,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 611,
-        "cs_lines": 272621,
+        "cs_lines": 272629,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -2084,7 +2084,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarAcquisitionStore.cs",
-            "lines": 2638,
+            "lines": 2641,
             "namespace": "Enf.OcsFFT.Core.Acquisition",
             "public_types": [
               "PlanarAcquisitionStore",
@@ -5199,7 +5199,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs",
-            "lines": 3181,
+            "lines": 3186,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "NextGenAnalogEngineTests"
@@ -12012,7 +12012,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 611,
-        "cs_lines": 272621,
+        "cs_lines": 272629,
         "lang_version": [
           "latest"
         ],
@@ -12080,7 +12080,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Acquisition",
         "files": 15,
-        "lines": 9423,
+        "lines": 9426,
         "public_types": 32
       },
       {
@@ -12232,7 +12232,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 102,
-        "lines": 74265,
+        "lines": 74270,
         "public_types": 276
       },
       {
@@ -13340,5 +13340,5 @@
     "nodes": 143,
     "edges": 156
   },
-  "content_hash": "9aab2f3015562cc34e6b0adbc7d4c9c924d20fe96ad6e3c8e7f50eb741670fbc"
+  "content_hash": "95cd167da5eee127fbcace7bd1a3d126ebbe640e298c9d0e4d3ae227e5a55e93"
 }

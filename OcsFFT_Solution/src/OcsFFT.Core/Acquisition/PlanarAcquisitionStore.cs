@@ -347,9 +347,12 @@ namespace Enf.OcsFFT.Core.Acquisition
             }
         }
 
-        // Used for an empty frame, where there is no point/bucket read to
-        // revalidate the captured boundary under the writer lock.
-        internal bool IsSnapshotStillRetained(PlanarStoreSnapshot snapshot)
+        /// <summary>Check whether the entire captured boundary is still retained
+        /// by this store and has not been retired by a reset, calibration change
+        /// or write fault. This check does not pin pages or prove gap-free data;
+        /// it is only valid at the instant of the check. Use after copying all
+        /// data required by a multi-step reader, and retry if it returns false.</summary>
+        public bool IsSnapshotStillRetained(PlanarStoreSnapshot snapshot)
         {
             lock (_writeGate)
             {
