@@ -57,6 +57,8 @@
             <TextBlock Text="max runs:" Margin="12,0,6,0" VerticalAlignment="Center"
                        ToolTip="The hard budget of every mode — a streak hunt cannot run forever (must sit at or above N)." />
             <TextBox x:Name="RunUntilBudgetBox" MinWidth="52" Text="10" VerticalAlignment="Center" />
+            <CheckBox x:Name="LiveTapCheck" Content="Connect live scope tap" Margin="12,0,0,0" VerticalAlignment="Center"
+                      ToolTip="Keep the scope feed subscribed before running a source: scope_tap acquire. Exact rate and up to 65,536 synchronized samples are required." />
             <TextBlock x:Name="CampaignText" Margin="12,0,0,0" VerticalAlignment="Center"
                        FontFamily="Consolas" FontSize="11"
                        Foreground="{DynamicResource Brush.TextDim}" Text="" />

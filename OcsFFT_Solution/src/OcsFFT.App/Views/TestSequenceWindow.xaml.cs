@@ -29,6 +29,7 @@ namespace Enf.OcsFFT.App.Views
     {
         private SequenceReport _lastReport;
         private bool _campaignStopRequested;
+        private ScopeTapHub.Tap _scopeTap;
 
         // the preloaded example — the mirrored R120 golden: vpp = 6.6 exact
         // on the coherent 1 kHz tone @ 100 kHz, 101 in-mask samples, plus
@@ -49,6 +50,8 @@ steps:
       segments:
         - {start: 0.0, end: 0.001, min: -4.0, max: 4.0}
   - report: {}
+  # Live alternative (connect the scope tap first and set rate to the scope rate):
+  # - acquire: {source: scope_tap, channels: [ch1]}
   # R175 (C3) - the wire steps (connect the serial console first):
   # - send: {text: *IDN?, checksum: none, terminator: lf}
   # - expect: {contains: ENF, timeout_ms: 1000}
@@ -58,6 +61,80 @@ steps:
         {
             InitializeComponent();
             Editor.Text = ExampleSequence;
+            LiveTapCheck.Checked += OnLiveTapChanged;
+            LiveTapCheck.Unchecked += OnLiveTapChanged;
+            Closed += delegate { ReleaseScopeTap(); };
+        }
+
+        private void ReleaseScopeTap()
+        {
+            if (_scopeTap != null) { _scopeTap.Dispose(); _scopeTap = null; }
+        }
+
+        private void OnLiveTapChanged(object sender, RoutedEventArgs e)
+        {
+            if (LiveTapCheck.IsChecked == true)
+            {
+                if (_scopeTap == null) _scopeTap = ScopeTapHub.Subscribe();
+                SetStatus("Scope tap connected; start acquisition and use source: scope_tap in an acquire step.", null);
+            }
+            else
+            {
+                ReleaseScopeTap();
+                SetStatus("Scope tap disconnected. Simulation remains available.", null);
+            }
+        }
+
+        private sealed class ScopeSequenceSource : ISequenceAcquisitionSource
+        {
+            public SequenceAcquisition Capture(int[] channels, int sampleCount, double sampleRateHz)
+            {
+                if (sampleCount < 1 || sampleCount > ScopeTapHub.MaxRetainedMsoScratchSamples)
+                    throw new InvalidOperationException("Scope Tap supports 1 to 65,536 samples per sequence acquisition.");
+                ScopeTapRunHeader hdr = ScopeTapHub.Current;
+                if (hdr == null || !hdr.Running || !(hdr.SampleRateHz > 0.0))
+                    throw new InvalidOperationException("Scope Tap is idle; start the oscilloscope acquisition first.");
+                foreach (int channel in channels)
+                    if (channel < 0 || channel >= hdr.Channels || channel >= ScopeTapHub.Channels.Length)
+                        throw new InvalidOperationException("A requested scope channel is not available.");
+
+                long epoch = ScopeTapHub.MsoSubscriptionEpoch;
+                var capture = new SequenceAcquisition { Provenance = "software epoch only; physical continuity unverified" };
+                if (ScopeTapHub.IsPlanarFftActiveFor(hdr))
+                {
+                    double[][] analog;
+                    double actualRate;
+                    long end;
+                    string refusal;
+                    if (!ScopeTapHub.TrySnapshotPlanarMso(hdr, sampleCount, out analog, out actualRate, out end, out refusal))
+                        throw new InvalidOperationException(refusal ?? "No synchronized planar samples available yet.");
+                    capture.SampleRateHz = actualRate;
+                    foreach (int channel in channels)
+                    {
+                        if (analog[channel] == null || analog[channel].Length != sampleCount)
+                            throw new InvalidOperationException("Not enough synchronized samples on every requested channel.");
+                        capture.Channels.Add(channel, analog[channel]);
+                    }
+                }
+                else
+                {
+                    // A non-planar single-channel capture is safe; separate
+                    // channel copies cannot prove synchronization.
+                    if (channels.Length != 1)
+                        throw new InvalidOperationException("Synchronized multi-channel Scope Tap requires the planar feed.");
+                    var data = new double[sampleCount];
+                    long end;
+                    int copied = ScopeTapHub.Channels[channels[0]].SnapshotLatestForMeasurement(data, hdr, out end);
+                    if (copied != sampleCount) throw new InvalidOperationException("Not enough contiguous samples yet.");
+                    capture.SampleRateHz = hdr.SampleRateHz;
+                    capture.Channels.Add(channels[0], data);
+                }
+                if (!ReferenceEquals(hdr, ScopeTapHub.Current) || epoch != ScopeTapHub.MsoSubscriptionEpoch)
+                    throw new InvalidOperationException("Scope source changed while copying; retry.");
+                if (capture.SampleRateHz != sampleRateHz)
+                    throw new InvalidOperationException("Sequence rate does not match the Scope Tap rate; set the YAML rate to the actual rate.");
+                return capture;
+            }
         }
 
         // ---- toolbar ---------------------------------------------------
@@ -184,6 +261,12 @@ steps:
                 SetStatus("INVALID — " + ex.Message, FailBrush);
                 return;
             }
+            if (sequence.UsesScopeTap && _scopeTap == null)
+            {
+                SetStatus("Connect live scope tap and start acquisition before running this sequence.", FailBrush);
+                return;
+            }
+            ISequenceAcquisitionSource liveSource = sequence.UsesScopeTap ? new ScopeSequenceSource() : null;
             // R175 (C3): the send/expect steps talk through the serial
             // console's wire when it is connected; without one they Error
             // honestly. The run is off the UI thread — an expect WAITS
@@ -192,6 +275,7 @@ steps:
             var campaign = config != null
                 ? new RunUntilCampaign(config) : null;
             ClearResults();
+            LiveTapCheck.IsEnabled = false;
             _campaignStopRequested = false;
             RunButton.Content = config != null ? "Stop ■" : "Run ▶";
             if (campaign != null)
@@ -205,14 +289,14 @@ steps:
                 {
                     RunButton.IsEnabled = false;
                     _lastReport = await Task.Run(delegate
-                        { return TestSequenceProMarket.RunPro(sequence, wire); });
+                        { return sequence.Run(wire, liveSource); });
                 }
                 else
                 {
                     while (true)
                     {
                         SequenceReport one = await Task.Run(delegate
-                            { return TestSequenceProMarket.RunPro(sequence, wire); });
+                            { return sequence.Run(wire, liveSource); });
                         _lastReport = one;
                         RenderResults(one);
                         bool stopped = campaign.Record(one.Passed);
@@ -234,6 +318,7 @@ steps:
             {
                 RunButton.Content = "Run ▶";
                 RunButton.IsEnabled = true;
+                LiveTapCheck.IsEnabled = true;
                 if (campaign != null)
                 {
                     RunButton.Click -= OnCampaignStopRequest;

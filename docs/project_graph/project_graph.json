@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 892,
       "text_files": 882,
-      "lines": 483975,
+      "lines": 484062,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -306,9 +306,9 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 122,
-        "cs_lines": 150175,
+        "cs_lines": 150260,
         "xaml_files": 53,
-        "xaml_lines": 21523,
+        "xaml_lines": 21525,
         "namespaces": [
           "Enf.OcsFFT.App",
           "Enf.OcsFFT.App.Controls",
@@ -1325,7 +1325,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/TestSequenceWindow.xaml.cs",
-            "lines": 457,
+            "lines": 542,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "TestSequenceWindow"
@@ -11958,7 +11958,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 122,
-        "cs_lines": 150175,
+        "cs_lines": 150260,
         "lang_version": [
           "latest"
         ],
@@ -12311,7 +12311,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 74,
-        "lines": 120806,
+        "lines": 120891,
         "public_types": 84
       },
       {
@@ -13331,5 +13331,5 @@
     "nodes": 143,
     "edges": 156
   },
-  "content_hash": "071d1895a50f3883ad44ebe818ead5899e719066495c5360231dc007e3aeb71f"
+  "content_hash": "2b0abc4ee77e1c3d2f0c0f2ab43b62a8703127d499d41a22cd732cfac78f25bd"
 }

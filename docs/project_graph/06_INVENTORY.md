@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (122 files, 150,175 lines)
+### OcsFFT.App (122 files, 150,260 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -135,7 +135,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/SignalLabWindow.xaml.cs | 5,276 | SignalLabWindow |
 | OcsFFT.App/Views/SpectrogramWindow.xaml.cs | 3,188 | SpectrogramWindow |
 | OcsFFT.App/Views/TerminalView.xaml.cs | 596 | TerminalView |
-| OcsFFT.App/Views/TestSequenceWindow.xaml.cs | 457 | TestSequenceWindow |
+| OcsFFT.App/Views/TestSequenceWindow.xaml.cs | 542 | TestSequenceWindow |
 | OcsFFT.App/Views/WelchPsdWindow.xaml.cs | 272 | WelchPsdWindow |
 
 ### OcsFFT.Charting (18 files, 6,316 lines)
