@@ -9533,6 +9533,17 @@ namespace Enf.OcsFFT.App.Views
             return null;
         }
 
+        internal static string PlanarSegmentBlockRefusal(
+            Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedBlock block, bool allowApproximate)
+        {
+            if (block == null) throw new ArgumentNullException("block");
+            if (block.Overflowed || block.SkippedSamples > 0 || block.SkippedGapEvents > 0)
+                return "Segmented planar acquisition stopped at a wire gap or retention overrun; no post-gap samples were paired.";
+            if (block.Estimated && !allowApproximate)
+                return "Segmented planar acquisition stopped: strict index policy rejects estimated indices.";
+            return null;
+        }
+
         private bool RunSegmentedCapture(int generation, ScopeTapProducer producer)
         {
             // R255-b: the segmented run's windows are fixed at collector
@@ -9609,15 +9620,9 @@ namespace Enf.OcsFFT.App.Views
                 {
                     Interlocked.Increment(ref _pathSegmentPlanarBlocks);
                     var block = planarReader.Read(ChunkSize);
-                    if (block.Overflowed || block.SkippedSamples > 0 || block.SkippedGapEvents > 0)
+                    pairFault = PlanarSegmentBlockRefusal(block, TriggeredAcquisition.AllowApproximateTrigger);
+                    if (pairFault != null)
                     {
-                        pairFault = "Segmented planar acquisition stopped at a wire gap or retention overrun; no post-gap samples were paired.";
-                        collector.Stop(pairFault);
-                        break;
-                    }
-                    if (block.Estimated && !TriggeredAcquisition.AllowApproximateTrigger)
-                    {
-                        pairFault = "Segmented planar acquisition stopped: strict index policy rejects estimated indices.";
                         collector.Stop(pairFault);
                         break;
                     }

@@ -109,7 +109,9 @@ seg = scope.split('private bool RunSegmentedCapture(', 1)[1].split('private void
 assert 'MapAdvancedPlanarSources(_sources, segmentSession)' in seg
 assert 'new Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedReader(' in seg
 assert 'var block = planarReader.Read(ChunkSize);' in seg
-assert seg.index('block.Overflowed || block.SkippedSamples > 0') < seg.index('collector.Feed(index, sample)')
-assert 'block.Estimated && !TriggeredAcquisition.AllowApproximateTrigger' in seg
+assert seg.index('PlanarSegmentBlockRefusal(block, TriggeredAcquisition.AllowApproximateTrigger)') < seg.index('collector.Feed(index, sample)')
+policy = scope.split('internal static string PlanarSegmentBlockRefusal(', 1)[1].split('private bool RunSegmentedCapture(', 1)[0]
+assert 'block.Overflowed || block.SkippedSamples > 0 || block.SkippedGapEvents > 0' in policy
+assert 'block.Estimated && !allowApproximate' in policy
 assert 'anyIndexed && planarReader == null' in seg
 print('PASS segmented planar reader checks gap/overrun/index policy before feeding; nonplanar fallback remains (static wiring only)')

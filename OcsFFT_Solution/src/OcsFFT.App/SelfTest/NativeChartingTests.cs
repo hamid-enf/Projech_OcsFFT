@@ -105,6 +105,7 @@ namespace Enf.OcsFFT.App
             DirectDrainSourceIdentityContract();
             PlanarAdvancedProjectionAndDecimation();
             PlanarAutoSynchronizedBlock();
+            PlanarSegmentedSynchronizedBlocks();
             PlanarWarningIndependence();
             PlanarTriggerIngressHealth();
             PlanarRollingIngressFaultPolicy();
@@ -410,6 +411,106 @@ namespace Enf.OcsFFT.App
                 CoreSelfTest.Check(ok, "AUTO planar block uses aligned shared samples and reports gaps without silently aligning skewed cursors");
             }
             finally { session.Dispose(); device.Dispose(); }
+        }
+
+        private sealed class SegmentPairedTestTrigger : Enf.OcsFFT.Core.Signals.IPairedStreamTrigger
+        {
+            private double _data;
+            public void SetData(double value) { _data = value; }
+            public void Reset() { _data = double.NaN; }
+            public long Feed(long index, double sample) { return sample == 0 && _data == 13 ? index : -1; }
+        }
+
+        private static void PlanarSegmentedSynchronizedBlocks()
+        {
+            bool all = true;
+            foreach (int size in new[] { 1, 2, 4 })
+            foreach (bool paired in new[] { false, true })
+            {
+                var device = new TestPlanarFeedDevice();
+                var session = new Enf.OcsFFT.Core.Acquisition.PlanarLiveSession(device,
+                    Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16, new[] { 0, 1 }, 65536, null,
+                    new[] { "CH1", "CH2" });
+                try
+                {
+                    var a = new Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource(session, device, 0, "CH1", 1000);
+                    var b = new Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource(session, device, 1, "CH2", 1000);
+                    var reader = new Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedReader(session, new[] { a, b }, 1000);
+                    Enf.OcsFFT.Core.Signals.IStreamTrigger trigger = paired
+                        ? (Enf.OcsFFT.Core.Signals.IStreamTrigger)new SegmentPairedTestTrigger()
+                        : new Enf.OcsFFT.Core.Signals.WindowTrigger(-0.5, 0.5, Enf.OcsFFT.Core.Signals.WindowEvent.Enter);
+                    var pair = trigger as Enf.OcsFFT.Core.Signals.IPairedStreamTrigger;
+                    var collector = new Enf.OcsFFT.Core.Capture.SegmentedCollector(trigger, 2, 3, 1, 0, 0);
+                    device.Emit(new Enf.OcsFFT.Core.Acquisition.PlanarFrameGroup
+                    {
+                        FirstSampleIndex = 0, SampleCount = 8, SampleRateHz = 1000,
+                        Format = Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2" },
+                        LinearMaps = new[] { Enf.OcsFFT.Core.Acquisition.ChannelLinearMap.Identity(16),
+                            Enf.OcsFFT.Core.Acquisition.ChannelLinearMap.Identity(16) },
+                        Int16Planes = new[] { new short[] { -3, -2, -1, 0, 1, 2, 3, 4 },
+                            new short[] { 10, 11, 12, 13, 14, 15, 16, 17 } }
+                    });
+                    long index = 0;
+                    for (int iteration = 0; iteration < 8 && !collector.Finished; iteration++)
+                    {
+                        var block = reader.Read(size);
+                        if (block.Count == 0 || Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarSegmentBlockRefusal(block, true) != null)
+                        { all = false; break; }
+                        for (int i = 0; i < block.Count && !collector.Finished; i++)
+                        {
+                            if (pair != null) pair.SetData(block.Planes[1][i]);
+                            collector.Feed(index++, block.Planes[0][i]);
+                        }
+                    }
+                    var segments = collector.Segments();
+                    bool ok = segments.Length == 1 && segments[0].Complete && segments[0].StartIndex == 1
+                        && segments[0].TriggerIndex == 3 && segments[0].Samples.Length == 5;
+                    if (ok)
+                    {
+                        double[] expected = { -2, -1, 0, 1, 2 };
+                        for (int i = 0; i < expected.Length; i++) ok &= segments[0].Samples[i] == expected[i];
+                    }
+                    all &= ok;
+                }
+                finally { session.Dispose(); device.Dispose(); }
+            }
+            CoreSelfTest.Check(all, "segmented planar blocks preserve window and paired feed across chunk sizes");
+
+            var gapDevice = new TestPlanarFeedDevice();
+            var gapSession = new Enf.OcsFFT.Core.Acquisition.PlanarLiveSession(gapDevice,
+                Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16, new[] { 0, 1 }, 65536, null,
+                new[] { "CH1", "CH2" });
+            try
+            {
+                var a = new Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource(gapSession, gapDevice, 0, "CH1", 1000);
+                var b = new Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource(gapSession, gapDevice, 1, "CH2", 1000);
+                var reader = new Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedReader(gapSession, new[] { a, b }, 1000);
+                var collector = new Enf.OcsFFT.Core.Capture.SegmentedCollector(
+                    new Enf.OcsFFT.Core.Signals.WindowTrigger(-0.5, 0.5, Enf.OcsFFT.Core.Signals.WindowEvent.Enter),
+                    2, 3, 1, 0, 0);
+                var frame = new Enf.OcsFFT.Core.Acquisition.PlanarFrameGroup
+                {
+                    FirstSampleIndex = 0, SampleCount = 4, SampleRateHz = 1000,
+                    Format = Enf.OcsFFT.Core.Acquisition.SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2" },
+                    LinearMaps = new[] { Enf.OcsFFT.Core.Acquisition.ChannelLinearMap.Identity(16),
+                        Enf.OcsFFT.Core.Acquisition.ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { new short[] { -3, -2, -1, 0 }, new short[] { 10, 11, 12, 13 } }
+                };
+                gapDevice.Emit(frame); frame.FirstSampleIndex = 6; frame.SampleIndexEstimated = true; gapDevice.Emit(frame);
+                var beforeGap = reader.Read(8);
+                bool ok = beforeGap.Count == 4 && beforeGap.GapAfter && beforeGap.Estimated
+                    && Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarSegmentBlockRefusal(beforeGap, true) == null
+                    && Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarSegmentBlockRefusal(beforeGap, false) != null;
+                for (int i = 0; i < beforeGap.Count; i++) collector.Feed(i, beforeGap.Planes[0][i]);
+                var afterGap = reader.Read(8);
+                string refusal = Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarSegmentBlockRefusal(afterGap, true);
+                if (refusal != null) collector.Stop(refusal);
+                var partial = collector.Segments();
+                ok &= refusal != null && afterGap.SkippedSamples == 2 && partial.Length == 1
+                    && !partial[0].Complete && partial[0].TriggerIndex == 3 && partial[0].Samples.Length == 3;
+                CoreSelfTest.Check(ok, "segmented planar gap refuses post-gap feed and retains only the pre-gap partial segment");
+            }
+            finally { gapSession.Dispose(); gapDevice.Dispose(); }
         }
 
         private static void RunningMeasurementExtremaOnly()
