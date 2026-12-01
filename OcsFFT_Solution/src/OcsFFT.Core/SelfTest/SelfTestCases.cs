@@ -38410,6 +38410,15 @@ steps:
         {
             SelfTestHost.Section("The Morlet scalogram (R196)");
 
+            SelfTestHost.CheckThrows<NotSupportedException>(delegate
+                { CwtTiledProcessor.AnalyzeTiled("unused", 1000, 1, 1); },
+                "cwt tiled path refuses to return only the first tile");
+            SelfTestHost.CheckThrows<NotSupportedException>(delegate
+                { ScalogramProExport.ToPngHeatmap(new CwtResult()); },
+                "cwt PNG export refuses to return a four-byte stub");
+            SelfTestHost.Check(!ProLabsCompletion.IsComplete && ProLabsCompletion.MorletStatus.Contains("PARTIAL"),
+                "cwt project status does not claim unimplemented features are complete");
+
             var proCwt = CwtProMarketAnalyzer.AnalyzePro(new double[32], 1000, 1, 1);
             SelfTestHost.Check(proCwt.Wavelet == WaveletKind.Morlet && proCwt.SynchrosqueezedDb == null,
                 "cwt wrapper does not label a magnitude copy as synchrosqueezing");

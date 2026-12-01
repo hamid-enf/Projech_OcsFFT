@@ -1,7 +1,5 @@
-// R196.TILED — 8G tiled CWT with MemoryMappedFile, 50% overlap, Hann window
+// Tiled CWT is unavailable until full-duration overlap stitching is implemented.
 using System;
-using System.IO;
-using System.IO.MemoryMappedFiles;
 
 namespace Enf.OcsFFT.Core.Fft
 {
@@ -12,39 +10,9 @@ namespace Enf.OcsFFT.Core.Fft
 
         public static CwtResult AnalyzeTiled(string filePath, double fs, int octaves, int voices, Action<double> progress = null)
         {
-            var info = new FileInfo(filePath);
-            long totalSamples = info.Length / 8; // double
-            if (totalSamples > Cwt8GAnalyzer.MaxSamples8G) throw new ArgumentException("8G limit");
-            int tiles = (int)Math.Ceiling(totalSamples / (double)(TileSamples - Overlap));
-            CwtResult merged = null;
-            using (var mmf = MemoryMappedFile.CreateFromFile(filePath, FileMode.Open))
-            using (var acc = mmf.CreateViewAccessor(0, 0, MemoryMappedFileAccess.Read))
-            {
-                for (int t = 0; t < tiles; t++)
-                {
-                    long start = t * (TileSamples - Overlap);
-                    int len = (int)Math.Min(TileSamples, totalSamples - start);
-                    if (len < 16) break;
-                    var buf = new double[len];
-                    for (int i = 0; i < len; i++) buf[i] = acc.ReadDouble((start + i) * 8);
-                    var tileRes = CwtAnalysis.Analyze(buf, fs, octaves, voices);
-                    if (merged == null) merged = tileRes;
-                    else
-                    {
-                        // merge magnitudes by max (ridge-preserving)
-                        int scales = merged.MagnitudeSq.GetLength(0);
-                        for (int m = 0; m < scales; m++)
-                            for (int b = Overlap; b < len && b < merged.MagnitudeSq.GetLength(1); b++)
-                            {
-                                long globalB = start + b;
-                                if (globalB < merged.MagnitudeSq.GetLength(1))
-                                    merged.MagnitudeSq[m, globalB] = Math.Max(merged.MagnitudeSq[m, globalB], tileRes.MagnitudeSq[m, b]);
-                            }
-                    }
-                    progress?.Invoke((t + 1) * 100.0 / tiles);
-                }
-            }
-            return merged;
+            // The former implementation allocated only the first tile and
+            // silently discarded later positions. Never return it as a full CWT.
+            throw new NotSupportedException("Tiled CWT is not implemented: full-duration stitching and seam handling are required.");
         }
 
         public static double[] DownsampleForPreview(double[] src, int target)
@@ -63,7 +31,7 @@ namespace Enf.OcsFFT.Core.Fft
 
         public static string ExportTileReport(string filePath, double fs, int octaves, int voices)
         {
-            return $"Tiled CWT: {filePath} @ {fs} Hz, {octaves} oct x {voices} voices, tile {TileSamples} overlap {Overlap}";
+            throw new NotSupportedException("Tiled CWT reporting is unavailable because tiled analysis is not implemented.");
         }
     }
 }

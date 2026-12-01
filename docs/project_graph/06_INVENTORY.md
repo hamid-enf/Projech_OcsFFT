@@ -209,7 +209,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (611 files, 272,624 lines)
+### OcsFFT.Core (611 files, 272,597 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -354,7 +354,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Fft/CwtCrossWavelet.cs | 44 | CrossResult, CwtCrossWavelet |
 | OcsFFT.Core/Fft/CwtProMarketAnalyzer.cs | 68 | CwtProMarketAnalyzer, CwtProResult, WaveletKind |
 | OcsFFT.Core/Fft/CwtSynchrosqueeze.cs | 20 | CwtSynchrosqueeze |
-| OcsFFT.Core/Fft/CwtTiledProcessor.cs | 69 | CwtTiledProcessor |
+| OcsFFT.Core/Fft/CwtTiledProcessor.cs | 37 | CwtTiledProcessor |
 | OcsFFT.Core/Fft/CwtWaveletKernels.cs | 55 | CwtWaveletKernels |
 | OcsFFT.Core/Fft/DistortionMetrics.cs | 322 | DistortionMetrics, ImdResult, SfdrResult, ThdPlusNResult |
 | OcsFFT.Core/Fft/EmcAnalysis.cs | 703 | ChannelMath, CisprDetectorKind, EmcLimits, EmcUnits, LimitLine, LimitVerdict, ... |
@@ -367,7 +367,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Fft/FftaNative.cs | 596 | FftaBackendKind, FftaNative, FftaSession |
 | OcsFFT.Core/Fft/HarmonicLimits.cs | 226 | HarmonicGate, HarmonicGateResult, HarmonicLimitTable, HarmonicVerdict, LimitStatus |
 | OcsFFT.Core/Fft/PeakInterpolation.cs | 344 | InterpolationConfig, InterpolationMethod, PeakInterpolation |
-| OcsFFT.Core/Fft/ScalogramProExport.cs | 56 | ScalogramProExport |
+| OcsFFT.Core/Fft/ScalogramProExport.cs | 55 | ScalogramProExport |
 | OcsFFT.Core/Fft/SpectrumAnalyzer.cs | 911 | AmplitudeUnit, SpectrumAnalyzer, SpectrumResult |
 | OcsFFT.Core/Fft/SpectrumAverager.cs | 188 | AveragingConfig, AveragingMethod, SpectrumAverager |
 | OcsFFT.Core/Fft/SpectrumEditor.cs | 740 | IfftQualityReport, SpectrumEditDiff, SpectrumEditor |
@@ -417,7 +417,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Power/RegulatorMetrics.cs | 138 | RegulatorMetrics, RegulatorStartupResult |
 | OcsFFT.Core/Power/SwitchingEventDetection.cs | 126 | SwitchingDetectedEvent, SwitchingDetectedPair, SwitchingEventDetection |
 | OcsFFT.Core/Power/SwitchingPowerAnalysis.cs | 279 | SwitchingPairResult, SwitchingPowerAnalysis, SwitchingSampleWindow, SwitchingWindowResult |
-| OcsFFT.Core/ProLabsCompletion.cs | 20 | ProLabsCompletion |
+| OcsFFT.Core/ProLabsCompletion.cs | 17 | ProLabsCompletion |
 | OcsFFT.Core/Profile.cs | 316 | Profile, ProfileManager |
 | OcsFFT.Core/Rf/Deembedding.cs | 438 | DeembedSweepResult, Deembedding, SoltCalibration, SoltErrorTerms, SoltStandards |
 | OcsFFT.Core/Rf/RfAdvancedLabEngine.cs | 1,587 | BerSweepResult, CoherentDoaResult, FmcwRadarResult, LnaCirclePoint, LnaDesignResult, MemoryPolyDpdResult, ... |
@@ -554,7 +554,7 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/SeamGridBatteryTests.cs | 106 | SeamGridBatteryTests |
 | OcsFFT.Core/SelfTest/SeamRunsTests.cs | 107 | SeamRunsTests |
 | OcsFFT.Core/SelfTest/SeamSafeRowsTests.cs | 130 | SeamSafeRowsTests |
-| OcsFFT.Core/SelfTest/SelfTestCases.cs | 48,593 | AccuracyTests, AdcSampleTimeTests, AdvancedTriggerTests, AgentV14NewLogicTests, AggregatorTests, AppendPointCapTests, ... |
+| OcsFFT.Core/SelfTest/SelfTestCases.cs | 48,602 | AccuracyTests, AdcSampleTimeTests, AdvancedTriggerTests, AgentV14NewLogicTests, AggregatorTests, AppendPointCapTests, ... |
 | OcsFFT.Core/SelfTest/SelfTestHost.cs | 808 | SelfTestHost, SelfTestResult, TestSectionMapTests |
 | OcsFFT.Core/SelfTest/SequencerIsolatedTests.cs | 61 | SequencerIsolatedSuite, SequencerIsolatedTests |
 | OcsFFT.Core/SelfTest/SequencerProMarketTests.cs | 89 | SequencerProMarketTests |

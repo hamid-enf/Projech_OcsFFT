@@ -15,7 +15,7 @@ Every assembly, what it targets, what it depends on, and what is inside it.
 | OcsFFT.App | WinExe | net10.0-windows | latest | 122 | 150,303 | 53 | 140 |
 | OcsFFT.Charting | Library | net10.0-windows | latest | 18 | 6,316 | 2 | 22 |
 | OcsFFT.Charting.Native | Library | net10.0-windows | latest | 43 | 12,095 | 0 | 106 |
-| OcsFFT.Core | Library | net10.0 | latest | 611 | 272,624 | 0 | 1980 |
+| OcsFFT.Core | Library | net10.0 | latest | 611 | 272,597 | 0 | 1980 |
 | OcsFFT.Core.Tests | Exe | net10.0 | latest | 1 | 267 | 0 | 3 |
 | OcsFFT.Licensing | Library | net10.0 | latest | 4 | 825 | 0 | 12 |
 | OcsFFT.Transport | Library | net10.0 | latest | 18 | 20,016 | 0 | 52 |
@@ -104,7 +104,7 @@ One row per source folder, so a change can be located before it is made.
 
 | Folder | Files | Lines | Public types |
 |---|---:|---:|---:|
-| (root) | 27 | 6,380 | 86 |
+| (root) | 27 | 6,377 | 86 |
 | Acquisition | 15 | 9,423 | 32 |
 | Analytics | 6 | 1,337 | 13 |
 | Assistant | 4 | 1,149 | 23 |
@@ -118,7 +118,7 @@ One row per source folder, so a change can be located before it is made.
 | Diagnostics | 3 | 721 | 4 |
 | Education | 4 | 1,408 | 19 |
 | Features | 5 | 984 | 7 |
-| Fft | 35 | 10,893 | 92 |
+| Fft | 35 | 10,860 | 92 |
 | Health | 7 | 1,647 | 22 |
 | Inventory | 1 | 1,604 | 14 |
 | Motion | 3 | 1,105 | 12 |
@@ -127,7 +127,7 @@ One row per source folder, so a change can be located before it is made.
 | Power | 11 | 2,812 | 36 |
 | Rf | 26 | 13,271 | 161 |
 | Robotics | 22 | 9,550 | 136 |
-| SelfTest | 102 | 74,246 | 276 |
+| SelfTest | 102 | 74,255 | 276 |
 | Signals | 227 | 98,274 | 756 |
 | Storage | 3 | 1,456 | 6 |
 | Streams | 6 | 1,819 | 15 |
@@ -160,7 +160,7 @@ defects hid longest.
 
 | Lines | File | Assembly |
 |---:|---|---|
-| 48,593 | OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs | OcsFFT.Core |
+| 48,602 | OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs | OcsFFT.Core |
 | 30,584 | OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | OcsFFT.App |
 | 12,825 | OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs | OcsFFT.App |
 | 7,588 | OcsFFT_Solution/src/OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs | OcsFFT.App |

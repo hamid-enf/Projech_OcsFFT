@@ -28,8 +28,7 @@ namespace Enf.OcsFFT.Core.Fft
 
         public static byte[] ToPngHeatmap(CwtResult r, string colormap = "viridis")
         {
-            // placeholder: returns empty PNG stub (real would use SkiaSharp)
-            return new byte[] { 0x89, 0x50, 0x4E, 0x47 };
+            throw new NotSupportedException("PNG heatmap export is not implemented; no image was generated.");
         }
 
         public static string ColormapCss(string name)

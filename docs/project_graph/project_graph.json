@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 893,
       "text_files": 883,
-      "lines": 484394,
+      "lines": 484367,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -2002,7 +2002,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 611,
-        "cs_lines": 272624,
+        "cs_lines": 272597,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -3412,7 +3412,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Fft/CwtTiledProcessor.cs",
-            "lines": 69,
+            "lines": 37,
             "namespace": "Enf.OcsFFT.Core.Fft",
             "public_types": [
               "CwtTiledProcessor"
@@ -3542,7 +3542,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Fft/ScalogramProExport.cs",
-            "lines": 56,
+            "lines": 55,
             "namespace": "Enf.OcsFFT.Core.Fft",
             "public_types": [
               "ScalogramProExport"
@@ -4052,7 +4052,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/ProLabsCompletion.cs",
-            "lines": 20,
+            "lines": 17,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "ProLabsCompletion"
@@ -5399,7 +5399,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs",
-            "lines": 48593,
+            "lines": 48602,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "AccuracyTests",
@@ -10556,10 +10556,10 @@
     "mirrors_named_by_nothing": 293,
     "wiring_measure": "textual reference from tools/static_checks.py; the authoritative wired/unwired/retired split comes from running tools/mirror_coverage.py",
     "self_test_file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs",
-    "self_test_lines": 48594,
+    "self_test_lines": 48603,
     "self_test_classes": 169,
     "self_test_entry_points": 165,
-    "self_test_assertions": 3201,
+    "self_test_assertions": 3202,
     "firmware_batteries": [
       "firmware/enf/tests/run.sh",
       "firmware/enf/tests/run_mdma_host.sh",
@@ -12012,7 +12012,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 611,
-        "cs_lines": 272624,
+        "cs_lines": 272597,
         "lang_version": [
           "latest"
         ],
@@ -12072,7 +12072,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / (root)",
         "files": 27,
-        "lines": 6380,
+        "lines": 6377,
         "public_types": 86
       },
       {
@@ -12168,7 +12168,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Fft",
         "files": 35,
-        "lines": 10893,
+        "lines": 10860,
         "public_types": 92
       },
       {
@@ -12232,7 +12232,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 102,
-        "lines": 74246,
+        "lines": 74255,
         "public_types": 276
       },
       {
@@ -13340,5 +13340,5 @@
     "nodes": 143,
     "edges": 156
   },
-  "content_hash": "578fbe8f3ad579e35930e3755ed00868c5112b014e9bfcea65fe57868d2ef552"
+  "content_hash": "eff54d9dc2c548af1817fea1ea80609a49cad3a23b87d3d101e0110e201ee7df"
 }
