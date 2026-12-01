@@ -105,6 +105,7 @@ namespace Enf.OcsFFT.App
             DirectDrainSourceIdentityContract();
             PlanarWarningIndependence();
             PlanarTriggerIngressHealth();
+            PlanarRecorderVerdictEvidence();
             DirectPlanarStandaloneAndZeroAllocXy();
             PlanarFftTapDirectSnapshots();
             PlanarStftTapDirectStreaming();
@@ -115,6 +116,37 @@ namespace Enf.OcsFFT.App
             ScopeTapHubPlanarMsoLockstepSnapshot();
             NativeFftAndDigitalLaneReplacementParity();
             DirectPlanarAuxMathAndProcessingModes();
+        }
+
+        private static void PlanarRecorderVerdictEvidence()
+        {
+            var e = new Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarRecordEvidence
+            {
+                Clean = true, SessionAvailable = true, StopConfirmed = true,
+                Written = 100, Ingested = 100, PathGapSamples = 0
+            };
+            bool ok = Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarRecordVerdict(e).StartsWith("NO KNOWN");
+            e.RejectedFrames = 1;
+            ok &= Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarRecordVerdict(e).StartsWith("INCOMPLETE");
+            e.RejectedFrames = 0; e.StoreFault = true;
+            ok &= Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarRecordVerdict(e).StartsWith("INCOMPLETE");
+            e.StoreFault = false; e.RejectedChunks = 1;
+            ok &= Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarRecordVerdict(e).StartsWith("INCOMPLETE");
+            e.RejectedChunks = 0; e.PathGapSamples = 1;
+            ok &= Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarRecordVerdict(e).StartsWith("INCOMPLETE");
+            e.PathGapSamples = -1;
+            ok &= Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarRecordVerdict(e).StartsWith("UNVERIFIED");
+            e.PathGapSamples = 0; e.SessionAvailable = false;
+            ok &= Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarRecordVerdict(e).StartsWith("UNVERIFIED");
+            e.SessionAvailable = true; e.Written = 0; e.Ingested = 0;
+            ok &= Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarRecordVerdict(e).StartsWith("UNVERIFIED");
+            e.Written = e.Ingested = 100; e.Estimated = true;
+            ok &= Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarRecordVerdict(e).StartsWith("INCOMPLETE");
+            e.ApproximateFile = true;
+            ok &= Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarRecordVerdict(e).Contains("indices approximate");
+            e.Estimated = false; e.ApproximateFile = false; e.TailRequired = true; e.TailObserved = false;
+            ok &= Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarRecordVerdict(e).StartsWith("INCOMPLETE");
+            CoreSelfTest.Check(ok, "planar record verdict considers rejected ingress, store gaps, unavailable evidence and STOP/EOS");
         }
 
         private static void PlanarTriggerIngressHealth()

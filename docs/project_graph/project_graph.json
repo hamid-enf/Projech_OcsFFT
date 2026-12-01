@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 893,
       "text_files": 883,
-      "lines": 484663,
+      "lines": 484726,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -196,7 +196,7 @@
       "label": "Engineering documentation",
       "files": 455,
       "text_files": 438,
-      "lines": 119168,
+      "lines": 119170,
       "lines_excluded_self": 10,
       "top_extensions": [
         {
@@ -306,7 +306,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 122,
-        "cs_lines": 150559,
+        "cs_lines": 150622,
         "xaml_files": 53,
         "xaml_lines": 21525,
         "namespaces": [
@@ -319,7 +319,8 @@
         ],
         "public_type_counts": {
           "class": 130,
-          "enum": 10
+          "enum": 10,
+          "struct": 1
         },
         "files": [
           {
@@ -628,7 +629,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/SelfTest/NativeChartingTests.cs",
-            "lines": 4194,
+            "lines": 4226,
             "namespace": "Enf.OcsFFT.App",
             "public_types": [
               "NativeChartingTests"
@@ -1156,11 +1157,12 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
-            "lines": 30676,
+            "lines": 30707,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "AveragingDecimator",
-              "OscilloscopeWindow"
+              "OscilloscopeWindow",
+              "PlanarRecordEvidence"
             ]
           },
           {
@@ -11968,7 +11970,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 122,
-        "cs_lines": 150559,
+        "cs_lines": 150622,
         "lang_version": [
           "latest"
         ],
@@ -12321,8 +12323,8 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 74,
-        "lines": 121029,
-        "public_types": 84
+        "lines": 121060,
+        "public_types": 85
       },
       {
         "id": "sub.OcsFFT.Transport.root",
@@ -13341,5 +13343,5 @@
     "nodes": 143,
     "edges": 156
   },
-  "content_hash": "c4de5395ed3428d826e5218c5616a7a97980bfb584bd1f3f68f04db04950d0fc"
+  "content_hash": "81d76c427f37300b3669084d75bc828cb4e4174a9d3af03c5535517e3af5258f"
 }

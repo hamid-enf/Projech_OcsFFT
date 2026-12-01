@@ -640,6 +640,36 @@ namespace Enf.OcsFFT.App.Views
         private bool _runDeepRecordRequested;
         private bool _runRecordStartIncomplete;
 
+        internal struct PlanarRecordEvidence
+        {
+            public bool Clean, SpaceLimit, SessionAvailable, SessionFault, StoreFault;
+            public bool Estimated, ApproximateFile, StopConfirmed, TailRequired, TailObserved;
+            public long Written, Dropped, WriteFaults, Holes, Ingested, AccountingDelta;
+            public long RejectedFrames, RejectedChunks, UnindexedChunks, PathGapSamples;
+        }
+
+        internal static string PlanarRecordVerdict(PlanarRecordEvidence e)
+        {
+            if (e.WriteFaults > 0 || !e.Clean) return "INCOMPLETE (disk write fault or unclean close)";
+            if (e.SpaceLimit) return "INCOMPLETE (disk reserve reached)";
+            if (e.Dropped > 0 || e.RejectedChunks > 0) return "INCOMPLETE (recorder refused samples or chunks)";
+            if (e.Holes > 0 || e.PathGapSamples > 0) return "INCOMPLETE (wire/index or store gaps)";
+            if (!e.SessionAvailable) return "UNVERIFIED (planar session accounting unavailable)";
+            if (e.SessionFault || e.StoreFault || e.RejectedFrames > 0)
+                return "INCOMPLETE (planar ingress rejected or faulted)";
+            if (e.UnindexedChunks > 0 || (e.Estimated && !e.ApproximateFile))
+                return "INCOMPLETE (estimated index chunks refused by exact-index format)";
+            if (e.AccountingDelta > 0) return "INCOMPLETE (planar/record accounting mismatch)";
+            if (!e.StopConfirmed) return "INCOMPLETE (device STOP unconfirmed; physical tail unknown)";
+            if (e.TailRequired && !e.TailObserved)
+                return "INCOMPLETE (END_OF_SESSION marker not observed; physical tail unverified)";
+            if (e.PathGapSamples < 0) return "UNVERIFIED (store gap accounting unavailable)";
+            if (e.Ingested <= 0 || e.Written <= 0) return "UNVERIFIED (no recorded samples)";
+            return e.Estimated || e.ApproximateFile
+                ? "NO KNOWN HOST-SIDE INCOMPLETENESS (indices approximate; physical acquisition continuity not proven)"
+                : "NO KNOWN HOST-SIDE INCOMPLETENESS (physical acquisition continuity not proven)";
+        }
+
         /// <summary>M6: close the planar-path RAW deep recorder attached to the planar
         /// session, using the session's ingest total as the accounting oracle. Runs after
         /// the planar teardown stage, so no callback can still append.</summary>
@@ -664,21 +694,20 @@ namespace Enf.OcsFFT.App.Views
                 bool estimated = planarShadow != null && planarShadow.SampleIndexEstimated;
                 bool sessionFault = planarShadow != null && planarShadow.FaultCount > 0;
 
-                string verdict;
-                if (faults > 0 || !clean) verdict = "INCOMPLETE (disk write fault)";
-                else if (rec.SpaceLimitReached) verdict = "INCOMPLETE (disk reserve reached)";
-                else if (dropped > 0) verdict = "INCOMPLETE (deep-record queue refused samples)";
-                else if (holes > 0) verdict = "INCOMPLETE (wire/index gaps)";
-                else if (estimated && !rec.ApproximateIndices) verdict = "INCOMPLETE (estimated index observed; raw exact-index chunks were refused)";
-                else if (sessionFault) verdict = "INCOMPLETE (planar session faulted; see log)";
-                else if (delta > 0) verdict = "INCOMPLETE (planar/record accounting mismatch)";
-                else if (!deviceStopConfirmed) verdict = "INCOMPLETE (device STOP unconfirmed; physical tail unknown)";
-                else if (tailMarkerRequired && !tailMarkerObserved) verdict = "INCOMPLETE (END_OF_SESSION marker not observed; physical tail unverified)";
-                else verdict = tailMarkerRequired
-                    ? "CONTENT COMPLETE (raw planar path; END_OF_SESSION marker observed)"
-                    : "CONTENT COMPLETE (raw planar path; STOP acknowledged; END_OF_SESSION not required)";
+                long rejectedFrames = planarShadow != null ? planarShadow.RejectedFrames : -1L;
+                bool storeFault = planarShadow != null && planarShadow.Store.IsFaulted;
+                string verdict = PlanarRecordVerdict(new PlanarRecordEvidence
+                {
+                    Clean = clean, SpaceLimit = rec.SpaceLimitReached, SessionAvailable = planarShadow != null,
+                    SessionFault = sessionFault, StoreFault = storeFault,
+                    Estimated = estimated, ApproximateFile = rec.ApproximateIndices,
+                    StopConfirmed = deviceStopConfirmed, TailRequired = tailMarkerRequired, TailObserved = tailMarkerObserved,
+                    Written = written, Dropped = dropped, WriteFaults = faults, Holes = holes,
+                    Ingested = ingested, AccountingDelta = delta, RejectedFrames = rejectedFrames,
+                    RejectedChunks = rejectedChunks, UnindexedChunks = unindexedChunks, PathGapSamples = pathGapSamples
+                });
 
-                string uiVerdict = "Deep record (planar raw): " + verdict + ". See log.";
+                string uiVerdict = "Deep record (planar ingress): " + verdict + ". See log.";
                 try
                 {
                     Dispatcher.BeginInvoke(new Action(delegate
@@ -690,7 +719,7 @@ namespace Enf.OcsFFT.App.Views
                 catch (Exception uiEx) { Log.Error("Could not post the planar raw verdict hint.", uiEx); }
 
                 string writeError = rec.WriteError;
-                Log.Info("Deep record (planar raw) — closed: " + rec.Path
+                Log.Info("Deep record (planar ingress) — closed: " + rec.Path
                     + " · " + written.ToString(CultureInfo.InvariantCulture) + " samples"
                     + " · wall " + rec.WallDurationSeconds.ToString("F2", CultureInfo.InvariantCulture) + " s"
                     + " · channel-seconds " + rec.RecordedSeconds.ToString("F2", CultureInfo.InvariantCulture) + " s"
@@ -702,6 +731,8 @@ namespace Enf.OcsFFT.App.Views
                     + " · path_gap_samples=" + pathGapSamples.ToString(CultureInfo.InvariantCulture)
                     + " · session_index_estimated=" + estimated.ToString()
                     + " · session_faults=" + (planarShadow != null ? planarShadow.FaultCount : -1L).ToString(CultureInfo.InvariantCulture)
+                    + " · session_rejected_frames=" + rejectedFrames.ToString(CultureInfo.InvariantCulture)
+                    + " · store_faulted=" + (planarShadow == null ? "unknown" : storeFault.ToString())
                     + " · recorder_rejected_chunks=" + rejectedChunks.ToString(CultureInfo.InvariantCulture)
                     + " · recorder_unindexed_chunks=" + unindexedChunks.ToString(CultureInfo.InvariantCulture)
                     + " · EOS_marker=" + (!tailMarkerRequired ? "not-required" : (tailMarkerObserved ? "observed" : "not-observed"))
@@ -711,7 +742,7 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex)
             {
-                Log.Info("Deep record (planar raw) — close failed: " + ex.GetType().Name + ": " + ex.Message);
+                Log.Info("Deep record (planar ingress) — close failed: " + ex.GetType().Name + ": " + ex.Message);
             }
         }
 
@@ -6787,7 +6818,7 @@ namespace Enf.OcsFFT.App.Views
                     "Deep recording unavailable: ingress data is not being saved. See the log.");
             else if (_runDevice != null && _runPlanarRecorder != null)
                 ConfigHint.Text = CombineStopAccountingHint(ConfigHint.Text,
-                    "Deep recording (planar raw) active until acquisition Stop; see log for file path.");
+                    "Deep recording (planar ingress) active until acquisition Stop; see log for file path.");
             RefreshTransferPendingBadge();   // R119: this run adopted the queued XFER (or the queue never existed)
             RefreshAdcPendingBadge();   // R638 (C10): the ADC queue rides the same law
             _streamTimerRunning = true;
@@ -11559,9 +11590,9 @@ namespace Enf.OcsFFT.App.Views
                                             Enf.OcsFFT.Core.Storage.DeepRecordStream.DefaultQueueSamples, false, true);
                                         startingPlanar.AttachDeepRecorder(raw, null);
                                         startingPlanarRecorder = raw;
-                                        Log.Info("Deep record (planar raw) — attached before START: " + recPath
+                                        Log.Info("Deep record (planar ingress) — attached before START: " + recPath
                                             + " · " + boardChannels.Count.ToString(CultureInfo.InvariantCulture) + " ch @ " + FormatRate(boardEffGrid)
-                                            + " · exact-index raw int.");
+                                            + " · exact-index file; estimated-index chunks will be refused. Codec follows ingress format; continuity not yet verified.");
                                     }
                                     else if (!forTriggered)
                                     {
