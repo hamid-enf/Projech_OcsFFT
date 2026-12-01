@@ -62,6 +62,7 @@ internal static class ScopeRollingWindowIntegration
         foreach (AcquireMode mode in new[] { AcquireMode.Sample, AcquireMode.PeakDetect,
             AcquireMode.HighRes, AcquireMode.Average, AcquireMode.Envelope })
             RunStatefulDrainParity(mode);
+        RunControlChangeParity();
     }
 
     private static void PrepareParityWindow(OscilloscopeWindow window, AcquireMode mode)
@@ -84,14 +85,20 @@ internal static class ScopeRollingWindowIntegration
         Set(window, "_tapWireEnd", ends); Set(window, "_tapRawWireEnd", rawEnds);
         Set(window, "_tapWireRate", rates); Set(window, "_tapWireRatio", new long[n]);
         Set(window, "_pendingDrainSeam", new bool[n]);
-        // Unlike the simpler fixture, run with the frozen worker inputs that
-        // production publishes at tick head, including the metrics decision.
+        SetParityInputs(window, mode, 16);
+    }
+
+    // A fresh immutable-for-the-tick input object, like production's
+    // published snapshot. The caller changes it only between drains.
+    private static void SetParityInputs(OscilloscopeWindow window, AcquireMode mode, int depth)
+    {
+        int n = Get<ISampleSource[]>(window, "_sources").Length;
         Type inputType = typeof(OscilloscopeWindow).GetNestedType("DrainInputs", BindingFlags.NonPublic);
         object input = Activator.CreateInstance(inputType, true);
         inputType.GetField("ActiveSampleRate").SetValue(input, 1000.0 / 3);
         inputType.GetField("DecimFactor").SetValue(input, 3);
         inputType.GetField("AcquireMode").SetValue(input, mode);
-        inputType.GetField("AvgCount").SetValue(input, 16);
+        inputType.GetField("AvgCount").SetValue(input, depth);
         inputType.GetField("FastMetrics").SetValue(input, false);
         inputType.GetField("Visible").SetValue(input, new bool[n]);
         inputType.GetField("XOffsetSeconds").SetValue(input, new double[n]);
@@ -225,6 +232,154 @@ internal static class ScopeRollingWindowIntegration
             device.Dispose();
         }
         SelfTestHost.Check(ok, "planar and legacy " + mode + " agree for AC/BW, D=3 and odd gap boundary", detail);
+    }
+
+    private sealed class EditReplay
+    {
+        public double[][][] Deep, Tap;
+        public int[][][] Seams;
+        public long[][] GapSeq;
+        public bool Delivered = true;
+        public long LegacyCalls, Cursor0, Cursor2;
+    }
+
+    // Exercise real consumers across successive drains while the frozen
+    // geometry changes. This is controlled injection, not the WPF control
+    // handler, normal run/stop lifecycle, or a hardware throughput test.
+    private static EditReplay ReplayControlChanges(bool planar)
+    {
+        var modes = new[] { AcquireMode.Sample, AcquireMode.Sample, AcquireMode.Sample,
+            AcquireMode.HighRes, AcquireMode.HighRes, AcquireMode.Average, AcquireMode.Envelope,
+            AcquireMode.Sample, AcquireMode.PeakDetect, AcquireMode.PeakDetect };
+        var depths = new[] { 16, 8, 16, 16, 16, 16, 16, 16, 16, 8 };
+        var lengths = new[] { 2, 4, 8, 2, 7, 8, 5, 6, 4, 5 };
+        var result = new EditReplay { Deep = new double[modes.Length][][],
+            Tap = new double[modes.Length][][], Seams = new int[modes.Length][][],
+            GapSeq = new long[modes.Length][] };
+        OscilloscopeWindow window = null;
+        PlanarLiveSession session = null;
+        ScopeTapHub.Tap subscriber = null;
+        ScopeTapProducer producer = null;
+        var device = new Device();
+        try
+        {
+            window = new OscilloscopeWindow(null);
+            PrepareParityWindow(window, AcquireMode.Sample);
+            var sources = Get<ISampleSource[]>(window, "_sources");
+            Type gridType = typeof(OscilloscopeWindow).GetNestedType("DrainGridIdentity", BindingFlags.NonPublic);
+            Set(window, "_drainGridIdentity", Array.CreateInstance(gridType, sources.Length));
+            PlanarChannelStreamSource a = null, b = null;
+            if (planar)
+            {
+                session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0, 2 }, 65536, null,
+                    new[] { "CH1", "CH3" });
+                a = new PlanarChannelStreamSource(session, device, 0, "CH1", 1000);
+                b = new PlanarChannelStreamSource(session, device, 1, "CH3", 1000);
+                sources[0] = a; sources[2] = b;
+                Set(window, "_runDevice", device); Set(window, "_runPlanarShadow", session);
+                Set(window, "_runPlanarLive", true); Set(window, "_runXferFamily", WireFamily.Average);
+                Set(window, "_runPlanarSourcesFrozen", new[] { a, b });
+            }
+            subscriber = ScopeTapHub.Subscribe();
+            ScopeTapHub.RunStarted(sources.Length, 1000.0 / 3, "rolling", 16,
+                AcquisitionProvenance.Default, out producer);
+            long[] initialGaps = { ScopeTapHub.Channels[0].GapSeq, ScopeTapHub.Channels[2].GapSeq };
+            Type contextType = typeof(OscilloscopeWindow).GetNestedType("DrainTapContext", BindingFlags.NonPublic);
+            object context = Activator.CreateInstance(contextType, new object[] { producer });
+            MethodInfo drain = typeof(OscilloscopeWindow).GetMethod("DrainPlanarRollingBlocks", PrivateInstance);
+            MethodInfo legacy = typeof(OscilloscopeWindow).GetMethod("ProcessAcquiredChunk", PrivateInstance, null,
+                new[] { typeof(int), typeof(double[]), typeof(bool), typeof(long), contextType }, null);
+            MethodInfo snap = typeof(OscilloscopeWindow).GetMethod("TrySnapshotDeep", PrivateInstance);
+            int cursor = 0;
+            for (int k = 0; k < modes.Length; k++)
+            {
+                SetParityInputs(window, modes[k], depths[k]);
+                var x = new short[lengths[k]]; var y = new short[lengths[k]];
+                for (int i = 0; i < lengths[k]; i++)
+                { x[i] = ParityValue(0, cursor + i); y[i] = ParityValue(2, cursor + i); }
+                if (planar)
+                {
+                    device.Emit(new PlanarFrameGroup { FirstSampleIndex = cursor, SampleCount = x.Length,
+                        SampleRateHz = 1000, Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH3" },
+                        LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                        Int16Planes = new[] { x, y } });
+                    result.Delivered &= (bool)drain.Invoke(window, new object[] { 1, context, session, 1000.0 / 3, 3,
+                        System.Diagnostics.Stopwatch.GetTimestamp(), 16.0, (long)x.Length });
+                }
+                else
+                {
+                    for (int p = 0; p < 2; p++)
+                    {
+                        short[] data = p == 0 ? x : y;
+                        var values = new double[data.Length];
+                        for (int i = 0; i < data.Length; i++) values[i] = data[i];
+                        legacy.Invoke(window, new object[] { p == 0 ? 0 : 2, values, false, (long)cursor, context });
+                    }
+                }
+                cursor += x.Length;
+                result.Deep[k] = new double[2][]; result.Tap[k] = new double[2][];
+                result.Seams[k] = new int[2][]; result.GapSeq[k] = new long[2];
+                for (int p = 0; p < 2; p++)
+                {
+                    int ch = p == 0 ? 0 : 2;
+                    result.Deep[k][p] = Get<ScopeAcquisition.DeepRing[]>(window, "_deepBuffer")[ch].ToArray();
+                    object[] args = { ch, null, null };
+                    result.Seams[k][p] = (bool)snap.Invoke(window, args) ? (int[])args[2] : new int[0];
+                    var tap = new double[128];
+                    int count = ScopeTapHub.Channels[ch].SnapshotLatest(tap);
+                    result.Tap[k][p] = new double[count]; Array.Copy(tap, result.Tap[k][p], count);
+                    result.GapSeq[k][p] = ScopeTapHub.Channels[ch].GapSeq - initialGaps[p];
+                }
+            }
+            result.LegacyCalls = Get<long>(window, "_pathLegacyChunkCalls");
+            if (planar) { result.Cursor0 = a.EmitWireIndex; result.Cursor2 = b.EmitWireIndex; }
+            return result;
+        }
+        finally
+        {
+            if (producer != null) ScopeTapHub.TryRunStopped(producer);
+            if (subscriber != null) subscriber.Dispose();
+            if (window != null)
+            {
+                Set(window, "_running", false); Set(window, "_runPlanarLive", false);
+                Set(window, "_runDevice", null); Set(window, "_runPlanarShadow", null);
+                Set(window, "_runPlanarSourcesFrozen", null);
+                var attached = Get<ISampleSource[]>(window, "_sources"); Array.Clear(attached, 0, attached.Length);
+                window.Close();
+            }
+            if (session != null) session.Dispose();
+            device.Dispose();
+        }
+    }
+
+    private static void RunControlChangeParity()
+    {
+        bool ok = false; string detail = "";
+        try
+        {
+            EditReplay p = ReplayControlChanges(true), l = ReplayControlChanges(false);
+            ok = p.Delivered && p.LegacyCalls == 0 && l.LegacyCalls == 20 && p.Cursor0 == 51 && p.Cursor2 == 51;
+            // First two inputs do not fill D=3. An irrelevant depth edit
+            // must retain them, deliver two groups and introduce no seam.
+            for (int ch = 0; ch < 2; ch++)
+                ok &= p.Deep[1][ch].Length == 2 && p.Seams[1][ch].Length == 0;
+            for (int k = 0; k < p.Deep.Length; k++)
+                for (int ch = 0; ch < 2; ch++)
+                {
+                    bool stage = Same(p.Deep[k][ch], l.Deep[k][ch]) && Same(p.Tap[k][ch], l.Tap[k][ch])
+                        && p.GapSeq[k][ch] == l.GapSeq[k][ch]
+                        && p.Seams[k][ch].Length == l.Seams[k][ch].Length;
+                    for (int s = 0; stage && s < p.Seams[k][ch].Length; s++)
+                        stage &= p.Seams[k][ch][s] == l.Seams[k][ch][s];
+                    if (!stage) detail += " stage=" + k + " ch=" + ch
+                        + " deep=" + p.Deep[k][ch].Length + "/" + l.Deep[k][ch].Length
+                        + " seams=" + p.Seams[k][ch].Length + "/" + l.Seams[k][ch].Length;
+                    ok &= stage;
+                }
+            detail += " cursors=" + p.Cursor0 + "/" + p.Cursor2 + " calls=" + p.LegacyCalls + "/" + l.LegacyCalls;
+        }
+        catch (Exception ex) { detail = ex.ToString(); }
+        SelfTestHost.Check(ok, "planar and legacy rolling agree across frozen mode/depth edits and partial groups", detail);
     }
 
     // Exercise the actual nonplanar fallback entry point after extracting the

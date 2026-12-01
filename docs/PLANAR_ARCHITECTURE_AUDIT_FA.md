@@ -153,3 +153,7 @@ CI `680ffaf` ویندوز (run #1265) Core ۸۰۵۵/۰، runner ۸۰۷۷/۰ و A
 CI `6808d2f` (#1266) build و lifecycle ویندوز را گذراند: Core ۸۰۵۵/۰، runner ۸۰۷۷/۰، App ۸۶۳/۰؛ policy جدید و fixture دارای `DrainInputs` frozen نیز PASS شدند. Linux در آخرین مشاهده هنوز در جریان بود؛ Linux run قبلی #1265 و #1264 لغو شده است، نه PASS.
 
 در بررسی تغییر کنترل مشخص شد depth در modeهای Sample/PeakDetect/HighRes روی grid اثری ندارد، اما موتور planar آن را geometry می‌شمرد و می‌توانست carry ناقص D و pair را حذف و seam ساختگی ایجاد کند. موتور اکنون مانند `AdvanceDrainGrid` تنها depth مؤثر Average/Envelope را ملاک می‌گیرد؛ برای هر پنج mode تست carry در مرز ویرایش depth افزوده شد. parity پنجره نیز علاوه بر count، Min/Max/Mean/RMS دو کانال را مقایسه می‌کند. نتیجهٔ این تست‌های جدید وابسته به CI commit بعدی است؛ تغییرات کنترل در کل lifecycle و کارایی هنوز اثبات نشده‌اند.
+
+CI `a227bc6` (#1267): Windows build و lifecycle موفق؛ Core ۸۰۶۰/۰، runner ۸۰۸۲/۰ و App منتخب ۸۶۸/۰، از جمله تست carry/depth در هر پنج mode و مقایسهٔ آمار اندازه‌گیری دو کانال. Linux در آخرین مشاهده در جریان است؛ این نتیجه PASS کامل Linux نیست.
+
+آزمون جدید کنترل‌شدهٔ hidden-window، توالی تغییر mode/depth را میان چند drain، با snapshot تازه و D=3، دو کانال، carry ناقص و مقایسهٔ deep/tap/seam نسبت به legacy بررسی می‌کند. این آزمون هنوز منتظر CI این commit است و کلیک واقعی control، lifecycle و کارایی را اثبات نمی‌کند.
