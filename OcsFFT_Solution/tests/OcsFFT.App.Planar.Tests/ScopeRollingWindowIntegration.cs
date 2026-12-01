@@ -696,9 +696,12 @@ internal static class ScopeRollingWindowIntegration
                     LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
                     Int16Planes = new[] { new short[128], new short[128] } });
             }
-            Set(window, "_runXferFamily", scenario == "partial-nonraw" ? WireFamily.Average : WireFamily.Raw);
+            Set(window, "_runXferFamily", scenario == "partial-nonraw" || scenario == "valid-nonraw"
+                ? WireFamily.Average : WireFamily.Raw);
             if (scenario == "partial-raw" || scenario == "partial-nonraw") sources[2] = null;
+            if (scenario == "mixed-raw") sources[2] = new PlainSource();
             if (scenario == "missing-session") Set(window, "_runPlanarShadow", null);
+            if (scenario == "missing-device") Set(window, "_runDevice", null);
             if (scenario == "orphan") Set(window, "_runPlanarLive", false);
             ScopeTapHub.RunStarted(sources.Length, 1000.0 / 3, "rolling", 16,
                 AcquisitionProvenance.Default, out producer);
@@ -714,12 +717,15 @@ internal static class ScopeRollingWindowIntegration
             bool ok;
             if (plain) ok = !latched && calls == 1 && deep > 0;
             else if (scenario == "valid-raw") ok = !latched && calls == 0 && directSkips == 2 && cursor == 0;
+            else if (scenario == "valid-nonraw") ok = !latched && calls == 0 && cursor >= 64 && cursor <= 128
+                && b.EmitWireIndex == cursor && deep > 0 && Get<long>(window, "_pathRollingPlanarBlocks") > 0;
             else
             {
                 ok = latched && calls == 0 && deep == 0 && cursor == 0;
                 // Restoring identity does not revive the failed worker before
                 // the queued UI stop. A new worker owns a different context.
-                sources[2] = b; Set(window, "_runPlanarShadow", session); Set(window, "_runPlanarLive", true);
+                sources[2] = b; Set(window, "_runDevice", device);
+                Set(window, "_runPlanarShadow", session); Set(window, "_runPlanarLive", true);
                 tick.Invoke(window, new object[] { 1, context });
                 ok &= a.EmitWireIndex == 0 && Get<long>(window, "_pathLegacyChunkCalls") == 0;
             }
@@ -745,7 +751,8 @@ internal static class ScopeRollingWindowIntegration
 
     private static void RunRollingTickMappingPolicy()
     {
-        foreach (string scenario in new[] { "valid-raw", "plain", "partial-raw", "partial-nonraw", "missing-session", "orphan" })
+        foreach (string scenario in new[] { "valid-raw", "valid-nonraw", "plain", "partial-raw", "partial-nonraw",
+            "mixed-raw", "missing-session", "missing-device", "orphan" })
         {
             bool ok = false; string detail = "";
             try { ok = MappingTick(scenario, out detail); }

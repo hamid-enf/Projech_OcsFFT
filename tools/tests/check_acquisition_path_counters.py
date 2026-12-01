@@ -71,6 +71,15 @@ assert 'Interlocked.Exchange(ref _planarFaultStopGeneration, myGen)' in fault_he
 assert 'object.ReferenceEquals(ingress, _runPlanarShadow)' in fault_helper
 assert 'Stop(why);' in fault_helper
 print('PASS observed rolling ingress faults queue a generation-guarded stop before legacy drain (static wiring only)')
+identity = scope.split('private bool StopInvalidPlanarRollingIfNeeded(', 1)[1].split('private void RunDrainTick(', 1)[0]
+assert 'DirectDrainSourcesMatchSession(_sources, session)' in identity
+assert 'if (!_runPlanarLive && !anyPlanar) return false;' in identity
+assert 'tapContext.RollingFaulted = true;' in identity
+assert tick.count('StopInvalidPlanarRollingIfNeeded(myGen, tapContext)') == 2
+assert tick.index('StopInvalidPlanarRollingIfNeeded(myGen, tapContext)') < tick.index('bool planarDirectDrain =')
+assert 'fairSource is Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource' in tick
+assert 'roundSource is Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource' in tick
+print('PASS invalid planar source sets fail closed and cannot enter observed legacy pulls (static wiring only)')
 rolling = scope.split('private bool DrainPlanarRollingBlocks(', 1)[1].split('private void RunDrainTick(', 1)[0]
 assert 'new Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedReader(session, planes, expectedRate)' in rolling
 assert 'tapContext.RollingProcessor.Process(block, geo.AcquireMode,' in rolling

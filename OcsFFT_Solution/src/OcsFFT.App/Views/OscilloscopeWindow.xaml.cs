@@ -14000,11 +14000,34 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        private bool StopInvalidPlanarRollingIfNeeded(int myGen, DrainTapContext tapContext)
+        {
+            var session = _runPlanarShadow;
+            bool anyPlanar = false;
+            for (int ch = 0; _sources != null && ch < _sources.Length; ch++)
+                if (_sources[ch] is Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource)
+                { anyPlanar = true; break; }
+            if (!_runPlanarLive && !anyPlanar) return false;
+            if (_runPlanarLive && session != null && _runDevice != null
+                && session.IsForDevice(_runDevice) && DirectDrainSourcesMatchSession(_sources, session)) return false;
+            RetireInvalidPlanarRolling(myGen, tapContext, session);
+            return true;
+        }
+
+        private void RetireInvalidPlanarRolling(int myGen, DrainTapContext tapContext,
+            Enf.OcsFFT.Core.Acquisition.PlanarLiveSession session)
+        {
+            tapContext.RollingFaulted = true;
+            StopPlanarRollingBlockFailure(myGen, session, tapContext.Producer,
+                "planar live flag, device, session or source mapping is incomplete or changed");
+        }
+
         private void RunDrainTick(int myGen, DrainTapContext tapContext)
         {
             if (myGen != Volatile.Read(ref _drainGeneration) || !_running || _triggerMode
                 || tapContext.RollingFaulted) return;
             if (StopFaultedPlanarRollingIfNeeded(myGen, _runPlanarShadow, tapContext.Producer)) return;
+            if (StopInvalidPlanarRollingIfNeeded(myGen, tapContext)) return;
             long tickStart = System.Diagnostics.Stopwatch.GetTimestamp();
             // R766: the two phase boundaries this tick will report. A 0
             // means "never reached", and the split below then charges the
@@ -14250,6 +14273,7 @@ namespace Enf.OcsFFT.App.Views
             // A fault can land after the tick-head check, making the direct
             // predicate false; do not interpret that as permission to fall back.
             if (StopFaultedPlanarRollingIfNeeded(myGen, planarSession, tapContext.Producer)) return;
+            if (StopInvalidPlanarRollingIfNeeded(myGen, tapContext)) return;
             if (planarSession != null && !planarDirectDrain)
             {
                 DisablePlanarTapsForProducer(tapContext.Producer);
@@ -14282,6 +14306,13 @@ namespace Enf.OcsFFT.App.Views
                     continue;
                 }
                 if (planarBlockDrain) continue;
+                if (source is Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource || planarDirectDrain)
+                {
+                    // A source may have changed after the tick-head checks.
+                    // Never dispatch an observed planar source to legacy.
+                    RetireInvalidPlanarRolling(myGen, tapContext, planarSession);
+                    return;
+                }
 
                 // E-3 (R8-1): the cfg rate rides the frozen snapshot (the
                 // raw field stays as the pre-publish belt only).
@@ -14471,6 +14502,11 @@ namespace Enf.OcsFFT.App.Views
                     int fairWant = _drainRoundSliceLen;
                     var fairSource = _sources[fairCh] as IBufferedSampleSource;
                     if (fairSource == null) continue;
+                    if (fairSource is Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource)
+                    {
+                        RetireInvalidPlanarRolling(myGen, tapContext, _runPlanarShadow);
+                        return;
+                    }
                     if (_drainRoundLockstep[fairCh])
                     {
                         long fairCursor = LockstepWireIndex(fairCh);
@@ -14654,6 +14690,11 @@ namespace Enf.OcsFFT.App.Views
                             }
                         }
                         var roundSource = _sources[roundCh] as IBufferedSampleSource;
+                        if (roundSource is Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource)
+                        {
+                            RetireInvalidPlanarRolling(myGen, tapContext, _runPlanarShadow);
+                            return;
+                        }
                         if (roundSource == null
                             || roundSource.BufferedCount < wantLen) continue;
                         // R282ag (the lockstep GROUP law): the box may
