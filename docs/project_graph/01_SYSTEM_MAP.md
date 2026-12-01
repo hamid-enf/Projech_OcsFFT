@@ -46,13 +46,13 @@ PlanarAcquisitionStore; see [the acquisition handoff](../ACQUISITION_HANDOFF_FA.
 
 | Area | Tracked files | Lines | Largest extensions |
 |---|---:|---:|---|
-| Desktop solution (C# / WPF) | 896 | 486,785 | cs x820, xaml x55, csproj x7, enfcap x4 |
+| Desktop solution (C# / WPF) | 896 | 486,828 | cs x820, xaml x55, csproj x7, enfcap x4 |
 | Embedded firmware (C99) | 52 | 39,721 | c x19, h x15, ld x7, md x4 |
 | FFTA DSP library (C99, first-party) | 141 | 27,449 | c x69, h x52, md x10, py x4 |
 | Bundled native libraries (CMSIS-DSP, CMSIS-Core, AcqKernel) | 754 | 361,785 | c x648, h x99, (none) x2, md x2 |
 | Verification tooling (Python + probes) | 1,723 | 353,321 | py x1056, cs x417, md x110, csproj x64 |
 | Python capture SDK | 5 | 1,544 | py x4, md x1 |
-| Engineering documentation | 455 | 119,224 | md x381, log x46, png x11, svg x5 |
+| Engineering documentation | 455 | 119,226 | md x381, log x46, png x11, svg x5 |
 | Continuous integration | 1 | 283 | yml x1 |
 | Repository root | 51 | 60,734 | txt x32, zip x7, (none) x3, md x3 |
 

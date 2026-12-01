@@ -51,6 +51,7 @@ namespace Enf.OcsFFT.Core
             CheckDirectPlanarTriggerCurrentMap();
             CheckDirectPlanarEdgeParity();
             CheckDirectPlanarEdgeRateBoundary();
+            CheckDirectPlanarEdgeHighIndex();
             CheckSynchronizedTriggerReadEpochs();
             CheckPlanarSynchronizedReader();
             CheckPlanarCaptureWindowPrimitive();
@@ -2098,6 +2099,45 @@ namespace Enf.OcsFFT.Core
                 SelfTestHost.Check(ok, "synchronized planar segments preserve rate epochs, gaps and distinct plane buffers");
             }
             finally { session.Dispose(); device.Dispose(); }
+        }
+
+        private static void CheckDirectPlanarEdgeHighIndex()
+        {
+            long first = long.MaxValue - 10;
+            var store = new PlanarAcquisitionStore(1, SampleCodeFormat.Int16, 65536, null);
+            bool ok = store.AppendFrameGroup(new PlanarFrameGroup
+            {
+                FirstSampleIndex = first, SampleCount = 10, SampleRateHz = 1000,
+                Format = SampleCodeFormat.Int16, LinearMaps = new[] { ChannelLinearMap.Identity(16) },
+                Int16Planes = new[] { new short[] { -4, -3, -2, -1, 1, 2, 3, 4, 5, 6 } }
+            });
+            long search = -1, trigger; double rate; bool estimated, overflow;
+            var output = new[] { new double[5] };
+            int hit = store.TryScanEdgeTriggerWindow(0, ref search, default(ChannelLinearMap),
+                0, 0, 0, 2, 3, 4096, new ChannelLinearMap[1], output,
+                out trigger, out rate, out estimated, out overflow, true);
+            ok &= hit == 1 && trigger == first + 4 && rate == 1000 && !overflow
+                && SamplesMatch(output[0], new double[] { -2, -1, 1, 2, 3 });
+
+            var gapStore = new PlanarAcquisitionStore(1, SampleCodeFormat.Int16, 65536, null);
+            ok &= gapStore.AppendFrameGroup(new PlanarFrameGroup
+            {
+                FirstSampleIndex = first, SampleCount = 4, SampleRateHz = 1000,
+                Format = SampleCodeFormat.Int16, LinearMaps = new[] { ChannelLinearMap.Identity(16) },
+                Int16Planes = new[] { new short[] { -4, -3, -2, -1 } }
+            });
+            ok &= gapStore.AppendFrameGroup(new PlanarFrameGroup
+            {
+                FirstSampleIndex = long.MaxValue - 2, SampleCount = 1, SampleRateHz = 1000,
+                Format = SampleCodeFormat.Int16, LinearMaps = new[] { ChannelLinearMap.Identity(16) },
+                Int16Planes = new[] { new short[] { 1 } }
+            });
+            search = -1;
+            int gapScan = gapStore.TryScanEdgeTriggerWindow(0, ref search, default(ChannelLinearMap),
+                0, 0, 0, 3, 1, 4096, new ChannelLinearMap[1], new[] { new double[4] },
+                out trigger, out rate, out estimated, out overflow, true);
+            ok &= gapScan == 0 && search == long.MaxValue;
+            SelfTestHost.Check(ok, "direct planar edge scans high device indices without wrapping page, scan or gap bounds");
         }
 
         private static void CheckDirectPlanarEdgeRateBoundary()

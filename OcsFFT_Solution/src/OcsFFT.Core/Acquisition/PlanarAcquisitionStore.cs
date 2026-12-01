@@ -2433,9 +2433,10 @@ namespace Enf.OcsFFT.Core.Acquisition
             overflowed = false;
             if (triggerPlane < 0 || triggerPlane >= _channelCount)
                 return 0;
-            int totalWin = preSamples + postSamples;
-            if (totalWin < 2 || postSamples < 1 || preSamples < 0 || maxScanSamples < 2)
+            long totalWinLong = (long)preSamples + postSamples;
+            if (totalWinLong < 2 || totalWinLong > int.MaxValue || postSamples < 1 || preSamples < 0 || maxScanSamples < 2)
                 return 0;
+            int totalWin = (int)totalWinLong;
             if (outWindows == null || outWindows.Length < _channelCount || outputMaps == null || outputMaps.Length < _channelCount)
                 return 0;
             for (int ch = 0; ch < _channelCount; ch++)
@@ -2464,13 +2465,15 @@ namespace Enf.OcsFFT.Core.Acquisition
                 sampleRateHz = _sampleRateHz;
                 estimated = _sampleIndexEstimated;
 
+                if (searchG < 0L && _initialFirstG >= 0L && _evictedThroughG > _initialFirstG
+                    && retainedFirst > _initialFirstG) overflowed = true;
+                // A device index can be close to Int64.MaxValue. Do not wrap
+                // the pre-window into a negative search cursor.
+                if (retainedFirst > long.MaxValue - preSamples) return -1;
                 long minStart = retainedFirst + preSamples;
                 if (searchG < 0L)
                 {
-                    // The caller has never scanned. Distinguish an untouched
-                    // prefix from data that was evicted before the first scan.
-                    if (_initialFirstG >= 0L && _evictedThroughG > _initialFirstG
-                        && retainedFirst > _initialFirstG) overflowed = true;
+                    // The caller has never scanned; overflow was checked above.
                     searchG = minStart;
                 }
                 else if (searchG < minStart)
@@ -2482,8 +2485,8 @@ namespace Enf.OcsFFT.Core.Acquisition
                 long maxTrig = _publishedG - postSamples;
                 if (maxTrig < searchG) return -1;
 
-                long scanEnd = searchG + maxScanSamples;
-                if (scanEnd > maxTrig + 1L) scanEnd = maxTrig + 1L;
+                long limit = maxTrig + 1L; // postSamples >= 1, so this is representable
+                long scanEnd = searchG + Math.Min((long)maxScanSamples, limit - searchG);
 
                 GapLedgerSnapshot gaps = _gapLedger.GetSnapshot();
                 SharedTimeAxisSnapshot timeAxis = _timeAxis.GetSnapshot();
@@ -2512,7 +2515,8 @@ namespace Enf.OcsFFT.Core.Acquisition
                     int gi = gaps.FirstEndingAfter(g);
                     if (gi < gaps.Count && gaps[gi].StartG <= g)
                     {
-                        long jump = gaps[gi].EndG + preSamples;
+                        long gapEnd = gaps[gi].EndG;
+                        long jump = gapEnd > long.MaxValue - preSamples ? long.MaxValue : gapEnd + preSamples;
                         if (jump <= g) jump = g + 1L;
                         g = jump;
                         hasPrev = false;
@@ -2523,8 +2527,7 @@ namespace Enf.OcsFFT.Core.Acquisition
                     long pageIdx = g >> PageShift;
                     int slot = (int)(pageIdx & _pageRingMask);
                     int offset = (int)(g & PageMask);
-                    long chunkEnd = ((pageIdx + 1L) << PageShift);
-                    if (chunkEnd > scanEnd) chunkEnd = scanEnd;
+                    long chunkEnd = g + Math.Min(scanEnd - g, (long)(PageSamples - offset));
                     if (gi < gaps.Count && gaps[gi].StartG < chunkEnd) chunkEnd = gaps[gi].StartG;
 
                     if (Volatile.Read(ref _pageTags[slot]) != pageIdx || chunkEnd <= g)
