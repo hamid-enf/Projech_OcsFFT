@@ -279,6 +279,11 @@ namespace Enf.OcsFFT.App
                     new Enf.OcsFFT.Core.Signals.Tone[0], 0, 0, 1);
                 var sources = new Enf.OcsFFT.Core.Signals.ISampleSource[] { a, null, b };
                 bool valid = Enf.OcsFFT.App.Views.OscilloscopeWindow.DirectDrainSourcesMatchSession(sources, first);
+                bool autoStopPolicy = Enf.OcsFFT.App.Views.OscilloscopeWindow.ShouldStopPlanarAutoFailure(true, 2, 2, first, first)
+                    && !Enf.OcsFFT.App.Views.OscilloscopeWindow.ShouldStopPlanarAutoFailure(false, 2, 2, first, first)
+                    && !Enf.OcsFFT.App.Views.OscilloscopeWindow.ShouldStopPlanarAutoFailure(true, 2, 3, first, first)
+                    && !Enf.OcsFFT.App.Views.OscilloscopeWindow.ShouldStopPlanarAutoFailure(true, 2, 2, first, other)
+                    && !Enf.OcsFFT.App.Views.OscilloscopeWindow.ShouldStopPlanarAutoFailure(true, 2, 2, null, null);
                 bool edgeDirect = Enf.OcsFFT.App.Views.OscilloscopeWindow.PlanarEdgeFastEligible(sources, first, 0, 8, 16);
                 var advancedPlanes = Enf.OcsFFT.App.Views.OscilloscopeWindow.MapAdvancedPlanarSources(sources, first);
                 bool advancedMapping = advancedPlanes != null && advancedPlanes.Length == 2
@@ -320,6 +325,7 @@ namespace Enf.OcsFFT.App
                     "planar edge refuses oversized or mismatched sources instead of silently falling back");
                 CoreSelfTest.Check(advancedMapping && foreignAdvancedRefused && aligned && unaligned && alignedAgain,
                     "planar advanced capture maps session planes, detects cursor skew and refuses foreign sources");
+                CoreSelfTest.Check(autoStopPolicy, "AUTO planar failure stops only the matching active session and generation");
             }
             finally { other.Dispose(); first.Dispose(); device.Dispose(); }
         }

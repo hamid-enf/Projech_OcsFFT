@@ -5751,9 +5751,12 @@ namespace Enf.OcsFFT.App.Views
                     _autoHandoffInFlight = false;
                     return;
                 }
+                var sweepSession = _runPlanarShadow;
                 try
                 {
+                    if (sweepSession != null) RequireHealthyPlanarTriggerIngress(sweepSession);
                     AutoSweep();
+                    if (sweepSession != null) RequireHealthyPlanarTriggerIngress(sweepSession);
                     if (!_running || !_autoMode || myGeneration != _triggerGeneration)
                     {
                         return;   // the finally below releases the cycle
@@ -5766,14 +5769,18 @@ namespace Enf.OcsFFT.App.Views
                 }
                 catch (Exception ex)
                 {
-                    // Name the failure instead of dying quietly. The hint is
-                    // the same surface every other acquisition fault uses.
                     Log.Error("AUTO handoff failed; the sweep cycle is released.", ex);
+                    if (ShouldStopPlanarAutoFailure(_running, myGeneration, _triggerGeneration,
+                        sweepSession, _runPlanarShadow))
+                    {
+                        // A planar sweep failure can mean incomplete ingress,
+                        // invalid samples or a lost rate epoch. Do not retry a
+                        // potentially poisoned run as though it were dry.
+                        Stop("AUTO planar acquisition stopped: " + ex.Message + " — restart acquisition.");
+                        return;
+                    }
                     ConfigHint.Text = "AUTO sweep failed: " + ex.Message
                         + " — the cycle was released and the next tick retries.";
-                    // The timer must survive to retry, and _stopTriggered must
-                    // not stay true with no live TriggerLoop behind it (the
-                    // exact invariant RunAutoSweepHandoff's own comment names).
                     _stopTriggered = false;
                 }
                 finally
@@ -5781,6 +5788,14 @@ namespace Enf.OcsFFT.App.Views
                     _autoHandoffInFlight = false;
                 }
             }));
+        }
+
+        internal static bool ShouldStopPlanarAutoFailure(bool running, int handoffGeneration, int currentGeneration,
+            Enf.OcsFFT.Core.Acquisition.PlanarLiveSession observed,
+            Enf.OcsFFT.Core.Acquisition.PlanarLiveSession current)
+        {
+            return running && handoffGeneration == currentGeneration && observed != null
+                && object.ReferenceEquals(observed, current);
         }
 
         /// <summary>AUTO pulls on the raw grid but publishes on the

@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 896,
       "text_files": 886,
-      "lines": 486764,
+      "lines": 486785,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -144,7 +144,7 @@
       "label": "Verification tooling (Python + probes)",
       "files": 1723,
       "text_files": 1722,
-      "lines": 353313,
+      "lines": 353321,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -196,7 +196,7 @@
       "label": "Engineering documentation",
       "files": 455,
       "text_files": 438,
-      "lines": 119222,
+      "lines": 119224,
       "lines_excluded_self": 10,
       "top_extensions": [
         {
@@ -306,7 +306,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 122,
-        "cs_lines": 151127,
+        "cs_lines": 151148,
         "xaml_files": 53,
         "xaml_lines": 21525,
         "namespaces": [
@@ -629,7 +629,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/SelfTest/NativeChartingTests.cs",
-            "lines": 4413,
+            "lines": 4419,
             "namespace": "Enf.OcsFFT.App",
             "public_types": [
               "NativeChartingTests"
@@ -1157,7 +1157,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
-            "lines": 31025,
+            "lines": 31040,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "AveragingDecimator",
@@ -11999,7 +11999,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 122,
-        "cs_lines": 151127,
+        "cs_lines": 151148,
         "lang_version": [
           "latest"
         ],
@@ -12352,7 +12352,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 74,
-        "lines": 121378,
+        "lines": 121393,
         "public_types": 85
       },
       {
@@ -13372,5 +13372,5 @@
     "nodes": 143,
     "edges": 156
   },
-  "content_hash": "cf8e51cc61f83a57065330bde8582d3d93af1a9a889c51fc707dda0e8345dc8d"
+  "content_hash": "b02439804f5ead309be147bd6de35e37fe2b9cdccf85edf6a528774ac750bbde"
 }

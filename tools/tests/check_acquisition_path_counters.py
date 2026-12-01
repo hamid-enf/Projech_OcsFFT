@@ -95,3 +95,11 @@ assert 'planarBlock.SkippedSamples > 0' in auto and 'planarBlock.Overflowed' in 
 assert '_autoDeepSeamPending[ch] = true;' in auto
 assert 'else chunk = PullAutoRawSegment(_sources[ch], rawRequest, out wireStart);' in auto
 print('PASS AUTO uses bounded planar blocks and marks known discontinuities; fallback remains (static wiring only)')
+
+handoff = scope.split('private void FinishAutoSweepHandoff(', 1)[1].split('internal static bool ShouldStopPlanarAutoFailure', 1)[0]
+assert handoff.count('RequireHealthyPlanarTriggerIngress(sweepSession);') == 2
+assert handoff.index('RequireHealthyPlanarTriggerIngress(sweepSession);') < handoff.index('AutoSweep();')
+assert handoff.index('RequireHealthyPlanarTriggerIngress(sweepSession);', handoff.index('AutoSweep();')) > handoff.index('AutoSweep();')
+assert 'ShouldStopPlanarAutoFailure(_running, myGeneration, _triggerGeneration,' in handoff
+assert 'Stop("AUTO planar acquisition stopped: "' in handoff
+print('PASS AUTO planar sweep failure stops matching session instead of repeated retry (static wiring only)')
