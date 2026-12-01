@@ -209,7 +209,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (611 files, 272,568 lines)
+### OcsFFT.Core (611 files, 272,589 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -423,7 +423,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Rf/RfAdvancedLabEngine.cs | 1,587 | BerSweepResult, CoherentDoaResult, FmcwRadarResult, LnaCirclePoint, LnaDesignResult, MemoryPolyDpdResult, ... |
 | OcsFFT.Core/Rf/RfAnalogEquivalentsEngine.cs | 430 | EndToEndRfChainResult, FractionalNPllResult, PatchYagiSwrResult, RfAnalogEquivalentsEngine, RfMixerSpurResult, RfPaClassKind, ... |
 | OcsFFT.Core/Rf/RfDeepFrontierAndAnalogEngine.cs | 474 | CoupledMicrostripFilterResult, FmThresholdResult, LnaCirclesResult, OfdmChannelEstResult, RfDeepFrontierAndAnalogEngine, RisIsacResult, ... |
-| OcsFFT.Core/Rf/RfFrontierEngine.cs | 400 | AnalogModPllResult, Nr5GAlamoutiResult, PmlFdtdAndMomResult, RfFrontierEngine, TouchstoneTrlResult |
+| OcsFFT.Core/Rf/RfFrontierEngine.cs | 411 | AnalogModPllResult, Nr5GAlamoutiResult, PmlFdtdAndMomResult, RfFrontierEngine, TouchstoneTrlResult |
 | OcsFFT.Core/Rf/RfGapClosureEngine.cs | 442 | CodedOfdmSyncResult, FdtdAndSatelliteResult, MicrostripAndKurodaResult, RfGapClosureEngine, SoltAndMixedModeResult |
 | OcsFFT.Core/Rf/RfLabEngine.cs | 2,241 | ArrayTaperKind, DoaMusicResult, DpdLinearizationResult, ImpedanceMatchResult, LinkBudgetResult, PhaseNoiseLeesonResult, ... |
 | OcsFFT.Core/Rf/RfMetrics.cs | 566 | GroupDelayResult, RfMetrics, TdrResult |
@@ -547,7 +547,7 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/ReferenceLifecycleIntegrityTests.cs | 161 | ReferenceLifecycleIntegrityTests |
 | OcsFFT.Core/SelfTest/ReferenceReadIntegrityTests.cs | 88 | ReferenceReadIntegrityTests |
 | OcsFFT.Core/SelfTest/RfArefHighFreqTests.cs | 81 | RfArefHighFreqTests |
-| OcsFFT.Core/SelfTest/RfAuditRegressionTests.cs | 122 | RfAuditRegressionTests |
+| OcsFFT.Core/SelfTest/RfAuditRegressionTests.cs | 132 | RfAuditRegressionTests |
 | OcsFFT.Core/SelfTest/ScopeSessionAuditTests.cs | 644 | ScopeSessionAuditTests |
 | OcsFFT.Core/SelfTest/ScopeSessionLogTests.cs | 162 | ScopeSessionLogTests |
 | OcsFFT.Core/SelfTest/SeamGridAndCycleGuardTests.cs | 97 | SeamGridAndCycleGuardTests |

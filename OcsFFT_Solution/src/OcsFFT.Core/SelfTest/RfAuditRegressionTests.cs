@@ -75,6 +75,16 @@ namespace Enf.OcsFFT.Core
                 && chebMatched.ChebyshevS11Db[0] == -80.0,
                 "RF-64: Chebyshev response uses its out-of-band branch and load-derived ripple");
 
+            var pll20 = RfFrontierEngine.SimulateAnalogModAndPll(20.0);
+            var pll120 = RfFrontierEngine.SimulateAnalogModAndPll(120.0);
+            bool stayedInBand = true;
+            for (int i = 16; i < pll20.PllPhaseErrorRad.Length; i++)
+                if (Math.Abs(pll20.PllPhaseErrorRad[i]) >= 0.08) stayedInBand = false;
+            SelfTestHost.Check(Math.Abs(pll20.LockTimeSec - 0.004) < 1e-10 && stayedInBand
+                && double.IsNaN(pll120.LockTimeSec) && pll120.Summary.Contains("NOT OBSERVED")
+                && Math.Abs(pll120.PllPhaseErrorRad[0] + 0.85) < 1e-10,
+                "RF-75: settling requires a sustained in-band tail and phase error is in radians");
+
             var load = new Complex(25.0, -30.0);
             var smith = RfAdvancedLabEngine.ComputeInteractiveSmithTrajectory(load, 50.0, 2.4e9,
                 new[] { new SmithStepSpec { Kind = SmithElementKind.SeriesC, Value = 1e-12 } });

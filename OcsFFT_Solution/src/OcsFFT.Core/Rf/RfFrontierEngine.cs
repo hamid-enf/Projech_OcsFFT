@@ -36,6 +36,8 @@ namespace Enf.OcsFFT.Core.Rf
         public double[] ModulatedCarrier = new double[0];
         public double[] PllPhaseErrorRad = new double[0];
         public double[] PllLockedOutput = new double[0];
+        // Observed settling time in this finite record, or NaN if the
+        // error does not remain within the stated band for the required tail.
         public double LockTimeSec;
         public string Summary = "";
     }
@@ -184,17 +186,26 @@ namespace Enf.OcsFFT.Core.Rf
                 double rx = Math.Cos(thetaIn);
                 mod[k] = rx;
 
-                // Phase detector: sin(theta_in - vcoPhase) approximated by baseband multiplier * LPF
-                double err = Math.Sin(thetaIn - vcoPhase);
-                phErr[k] = err;
+                // The loop uses a sinusoidal phase detector; the plotted
+                // residual is the actual wrapped phase difference in radians.
+                double phaseDifference = thetaIn - vcoPhase;
+                double err = Math.Sin(phaseDifference);
+                phErr[k] = Math.Atan2(err, Math.Cos(phaseDifference));
                 integ += ki * err;
                 double ctrl = kp * err + integ;
                 pllOut[k] = ctrl;
                 vcoPhase += 2.0 * Math.PI * fc / fs + ctrl;
 
-                if (k > 10 && Math.Abs(err) < 0.08 && double.IsNaN(lockTime))
-                    lockTime = t;
             }
+
+            // A single crossing does not establish tracking. Report the first
+            // in-band sample after the last excursion only if at least 10 ms
+            // of the observed record remain inside the band. This is a finite
+            // record observation, not a guarantee of future lock.
+            int lastOut = 10;
+            for (int k = 11; k < n; k++)
+                if (!double.IsFinite(phErr[k]) || Math.Abs(phErr[k]) >= 0.08) lastOut = k;
+            if (n - lastOut - 1 >= 40) lockTime = tVec[lastOut + 1];
 
             return new AnalogModPllResult
             {
@@ -205,8 +216,8 @@ namespace Enf.OcsFFT.Core.Rf
                 PllLockedOutput = pllOut,
                 LockTimeSec = lockTime,
                 Summary = string.Format(CultureInfo.InvariantCulture,
-                    "Analog FM + Type-II PLL Tracking (Δf={0:F0} Hz): Phase Lock Time={1} | Final |e_φ|={2:F3} rad",
-                    fmDevHz, double.IsNaN(lockTime) ? "UNLOCKED" : (lockTime * 1000.0).ToString("F1", CultureInfo.InvariantCulture) + " ms", Math.Abs(phErr[n - 1]))
+                    "Analog FM + Type-II PLL (Δf={0:F0} Hz): observed settling within ±0.08 rad through record end (≥10 ms)={1} | Final |e_φ|={2:F3} rad",
+                    fmDevHz, double.IsNaN(lockTime) ? "NOT OBSERVED" : (lockTime * 1000.0).ToString("F1", CultureInfo.InvariantCulture) + " ms", Math.Abs(phErr[n - 1]))
             };
         }
 
