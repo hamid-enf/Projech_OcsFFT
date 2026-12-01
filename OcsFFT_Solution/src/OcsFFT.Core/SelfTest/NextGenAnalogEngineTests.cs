@@ -56,6 +56,7 @@ namespace Enf.OcsFFT.Core
             CheckChunkedPlanarCaptureWindow();
             CheckPlanarAdvancedTriggerScanner();
             CheckLargePlanarAdvancedTrigger();
+            CheckPlanarAdvancedTriggerRunner();
             CheckPlanarAdvancedTriggerParity();
             CheckPlanarAdvancedPendingFailures();
             CheckMixedWidthPlanar();
@@ -1571,6 +1572,44 @@ namespace Enf.OcsFFT.Core
                         ok &= scan.Capture.WindowsByPlane[0][i] == signal[i]
                             && scan.Capture.WindowsByPlane[1][i] == companion[i];
                 SelfTestHost.Check(ok, "planar advanced trigger captures a multi-chunk window larger than 65536 samples");
+            }
+            finally { session.Dispose(); device.Dispose(); }
+        }
+
+        private static void CheckPlanarAdvancedTriggerRunner()
+        {
+            var device = new FrameTestDevice();
+            var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new[] { 0, 1 }, 65536, null,
+                new[] { "CH1", "CH2" });
+            try
+            {
+                var a = new PlanarChannelStreamSource(session, device, 0, "CH1", 1000);
+                var b = new PlanarChannelStreamSource(session, device, 1, "CH2", 1000);
+                var sources = new[] { a, b };
+                device.Emit(new PlanarFrameGroup
+                {
+                    FirstSampleIndex = 0, SampleCount = 8, SampleRateHz = 1000,
+                    Format = SampleCodeFormat.Int16, ChannelIds = new[] { "CH1", "CH2" },
+                    LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                    Int16Planes = new[] { new short[] { -4, -3, -2, -1, 0, 1, 2, 3 },
+                        new short[] { 10, 11, 12, 13, 14, 15, 16, 17 } }
+                });
+                var noCapture = PlanarAdvancedTriggerRunner.Capture(session, sources,
+                    new WindowTrigger(-0.5, 0.5, WindowEvent.Enter), 0, -1, 2, 3, 1000, 2, delegate { return true; });
+                bool ok = noCapture == null && a.EmitWireIndex == 0 && b.EmitWireIndex == 0;
+                var capture = PlanarAdvancedTriggerRunner.Capture(session, sources,
+                    new WindowTrigger(-0.5, 0.5, WindowEvent.Enter), 0, -1, 2, 3, 1000, 2, delegate { return false; });
+                ok &= capture != null && capture.TriggerG == 4 && capture.Examined == 5
+                    && capture.TriggerIndexInWindow == 2 && a.EmitWireIndex == 7 && b.EmitWireIndex == 7
+                    && SamplesMatch(capture.WindowsByPlane[0], new double[] { -2, -1, 0, 1, 2 })
+                    && SamplesMatch(capture.WindowsByPlane[1], new double[] { 12, 13, 14, 15, 16 });
+                b.SyncCursorTo(8);
+                bool mismatch = false;
+                try { PlanarAdvancedTriggerRunner.Capture(session, sources,
+                    new WindowTrigger(-0.5, 0.5, WindowEvent.Enter), 0, -1, 2, 3, 1000, 2, delegate { return true; }); }
+                catch (ArgumentException) { mismatch = true; }
+                ok &= mismatch && a.EmitWireIndex == 7 && b.EmitWireIndex == 8;
+                SelfTestHost.Check(ok, "planar advanced runner advances aligned cursors, cancels cleanly and refuses mismatch");
             }
             finally { session.Dispose(); device.Dispose(); }
         }

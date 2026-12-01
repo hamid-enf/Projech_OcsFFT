@@ -6,14 +6,14 @@
     {
       "id": "solution",
       "label": "Desktop solution (C# / WPF)",
-      "files": 894,
-      "text_files": 884,
-      "lines": 485923,
+      "files": 895,
+      "text_files": 885,
+      "lines": 486065,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
           "ext": "cs",
-          "files": 818
+          "files": 819
         },
         {
           "ext": "xaml",
@@ -196,7 +196,7 @@
       "label": "Engineering documentation",
       "files": 455,
       "text_files": 438,
-      "lines": 119204,
+      "lines": 119206,
       "lines_excluded_self": 10,
       "top_extensions": [
         {
@@ -2003,8 +2003,8 @@
         ],
         "framework_references": [],
         "binary_references": [],
-        "cs_files": 612,
-        "cs_lines": 273592,
+        "cs_files": 613,
+        "cs_lines": 273734,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -2039,7 +2039,7 @@
           "Enf.OcsFFT.Core.Units"
         ],
         "public_type_counts": {
-          "class": 1757,
+          "class": 1758,
           "enum": 164,
           "interface": 22,
           "struct": 41
@@ -2093,6 +2093,14 @@
               "PlanarCaptureWindowStatus",
               "PyramidCompletenessReport",
               "PyramidLevelHealth"
+            ]
+          },
+          {
+            "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarAdvancedTriggerRunner.cs",
+            "lines": 103,
+            "namespace": "Enf.OcsFFT.Core.Acquisition",
+            "public_types": [
+              "PlanarAdvancedTriggerRunner"
             ]
           },
           {
@@ -5212,7 +5220,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs",
-            "lines": 3777,
+            "lines": 3816,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "NextGenAnalogEngineTests"
@@ -12026,8 +12034,8 @@
         "id": "asm.OcsFFT.Core",
         "kind": "assembly",
         "label": "OcsFFT.Core",
-        "cs_files": 612,
-        "cs_lines": 273592,
+        "cs_files": 613,
+        "cs_lines": 273734,
         "lang_version": [
           "latest"
         ],
@@ -12094,9 +12102,9 @@
         "id": "sub.OcsFFT.Core.Acquisition",
         "kind": "subsystem",
         "label": "OcsFFT.Core / Acquisition",
-        "files": 16,
-        "lines": 9798,
-        "public_types": 36
+        "files": 17,
+        "lines": 9901,
+        "public_types": 37
       },
       {
         "id": "sub.OcsFFT.Core.Analytics",
@@ -12247,7 +12255,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 102,
-        "lines": 74861,
+        "lines": 74900,
         "public_types": 276
       },
       {
@@ -13351,9 +13359,9 @@
     ]
   },
   "totals": {
-    "tracked_files": 4076,
+    "tracked_files": 4077,
     "nodes": 143,
     "edges": 156
   },
-  "content_hash": "a7b64741500de2eb940c15317d5a66b34ad9c2e73d86c4e1f8c68e30e524146a"
+  "content_hash": "16abbd0abec63bf4886a1ca012d806eb6a9810d990e1cb75a1b09e74e2091e23"
 }
