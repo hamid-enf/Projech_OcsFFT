@@ -6,14 +6,14 @@
     {
       "id": "solution",
       "label": "Desktop solution (C# / WPF)",
-      "files": 899,
-      "text_files": 889,
-      "lines": 488621,
+      "files": 900,
+      "text_files": 890,
+      "lines": 488808,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
           "ext": "cs",
-          "files": 822
+          "files": 823
         },
         {
           "ext": "xaml",
@@ -2003,8 +2003,8 @@
         ],
         "framework_references": [],
         "binary_references": [],
-        "cs_files": 614,
-        "cs_lines": 274664,
+        "cs_files": 615,
+        "cs_lines": 274851,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -2039,7 +2039,7 @@
           "Enf.OcsFFT.Core.Units"
         ],
         "public_type_counts": {
-          "class": 1760,
+          "class": 1762,
           "enum": 164,
           "interface": 22,
           "struct": 41
@@ -2162,6 +2162,15 @@
             "public_types": [
               "PlanarRetentionPlan",
               "PlanarRetentionPlanner"
+            ]
+          },
+          {
+            "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarRollingProcessor.cs",
+            "lines": 187,
+            "namespace": "Enf.OcsFFT.Core.Acquisition",
+            "public_types": [
+              "PlanarProcessedBlock",
+              "PlanarRollingProcessor"
             ]
           },
           {
@@ -12090,8 +12099,8 @@
         "id": "asm.OcsFFT.Core",
         "kind": "assembly",
         "label": "OcsFFT.Core",
-        "cs_files": 614,
-        "cs_lines": 274664,
+        "cs_files": 615,
+        "cs_lines": 274851,
         "lang_version": [
           "latest"
         ],
@@ -12171,9 +12180,9 @@
         "id": "sub.OcsFFT.Core.Acquisition",
         "kind": "subsystem",
         "label": "OcsFFT.Core / Acquisition",
-        "files": 18,
-        "lines": 10167,
-        "public_types": 39
+        "files": 19,
+        "lines": 10354,
+        "public_types": 41
       },
       {
         "id": "sub.OcsFFT.Core.Analytics",
@@ -13440,9 +13449,9 @@
     ]
   },
   "totals": {
-    "tracked_files": 4081,
+    "tracked_files": 4082,
     "nodes": 144,
     "edges": 158
   },
-  "content_hash": "e95f7a4077252a4cc674d91a8c66d940760b31257cbb24f68341d858c194d464"
+  "content_hash": "a4a4edd9c3722909c9d8205fdb85f2085da78f12e566f9d0670c302830baa318"
 }
