@@ -38397,6 +38397,19 @@ steps:
         {
             SelfTestHost.Section("The Morlet scalogram (R196)");
 
+            // The overview must not alias a Nyquist-rate alternating signal
+            // into a DC value, and its final partial group must not be padded.
+            var overviewInput = new double[Cwt8GAnalyzer.PreviewSamples + 1];
+            for (int i = 0; i < overviewInput.Length; i++) overviewInput[i] = 2.0 + (i % 2 == 0 ? 1.0 : -1.0);
+            int overviewFactor;
+            double[] overview = Cwt8GAnalyzer.CreateOverview(overviewInput, out overviewFactor);
+            SelfTestHost.Check(overviewFactor == 2 && overview.Length == overviewInput.Length / 2
+                && Math.Abs(overview[0] - 2.0) < 1e-12 && Math.Abs(overview[overview.Length - 1] - 2.0) < 1e-12,
+                "cwt overview averages complete groups, preserves DC, and suppresses alternating samples");
+            double[] shortInput = { 1.0, 2.0, 3.0 };
+            SelfTestHost.Check(ReferenceEquals(shortInput, Cwt8GAnalyzer.CreateOverview(shortInput, out overviewFactor))
+                && overviewFactor == 1, "cwt short input is not decimated");
+
             // ---- C1: the map ------------------------------------------
             SelfTestHost.Check(
                 Math.Abs(CwtAnalysis.ScaleFrequencyHz(8.0, 48000.0)

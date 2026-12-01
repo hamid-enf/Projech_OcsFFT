@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 892,
       "text_files": 882,
-      "lines": 483607,
+      "lines": 483638,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -2002,7 +2002,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 610,
-        "cs_lines": 272055,
+        "cs_lines": 272086,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -3356,7 +3356,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Fft/Cwt8GAnalyzer.cs",
-            "lines": 56,
+            "lines": 74,
             "namespace": "Enf.OcsFFT.Core.Fft",
             "public_types": [
               "Cwt8GAnalyzer"
@@ -5387,7 +5387,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs",
-            "lines": 48535,
+            "lines": 48548,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "AccuracyTests",
@@ -10544,10 +10544,10 @@
     "mirrors_named_by_nothing": 293,
     "wiring_measure": "textual reference from tools/static_checks.py; the authoritative wired/unwired/retired split comes from running tools/mirror_coverage.py",
     "self_test_file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs",
-    "self_test_lines": 48536,
+    "self_test_lines": 48549,
     "self_test_classes": 169,
     "self_test_entry_points": 165,
-    "self_test_assertions": 3195,
+    "self_test_assertions": 3197,
     "firmware_batteries": [
       "firmware/enf/tests/run.sh",
       "firmware/enf/tests/run_mdma_host.sh",
@@ -12000,7 +12000,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 610,
-        "cs_lines": 272055,
+        "cs_lines": 272086,
         "lang_version": [
           "latest"
         ],
@@ -12156,7 +12156,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Fft",
         "files": 35,
-        "lines": 10867,
+        "lines": 10885,
         "public_types": 92
       },
       {
@@ -12220,7 +12220,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 102,
-        "lines": 73992,
+        "lines": 74005,
         "public_types": 276
       },
       {
@@ -13328,5 +13328,5 @@
     "nodes": 143,
     "edges": 156
   },
-  "content_hash": "8b08c27ade9c307a055be141dbc1596e2e0abbc632313536bc06131d23696f84"
+  "content_hash": "448679e771f872340887174c062fc6f793a62ab6eb4b445e4d19eb0be8d38920"
 }

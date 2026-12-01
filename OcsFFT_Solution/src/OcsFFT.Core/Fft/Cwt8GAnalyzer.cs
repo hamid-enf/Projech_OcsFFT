@@ -20,14 +20,32 @@ namespace Enf.OcsFFT.Core.Fft
             long n = samples.LongLength;
             if (n > MaxSamples8G) throw new ArgumentException("Scalogram 8G limit 8,000,000,000 samples, got " + n);
             if (n <= PreviewSamples) { note = "direct 8G (exact)"; return CwtAnalysis.Analyze(samples, fs, octaves, voices); }
-            // large: decimate by factor = ceil(n / PreviewSamples) for overview
-            int factor = (int)Math.Ceiling(n / (double)PreviewSamples);
-            int previewLen = (int)(n / factor);
-            var preview = new double[previewLen];
-            for (int i = 0; i < previewLen; i++) preview[i] = samples[i * factor];
+            int factor;
+            double[] preview = CreateOverview(samples, out factor);
             double previewFs = fs / factor;
-            note = "8G overview — decimated x" + factor + " to " + previewLen.ToString("N0") + " @ " + previewFs.ToString("0.#") + " Hz (full " + n.ToString("N0") + " @ " + fs.ToString("0.#") + " Hz); zoom a window for exact";
+            note = "overview — boxcar averaged x" + factor + " to " + preview.Length.ToString("N0") + " @ " + previewFs.ToString("0.#") + " Hz (full " + n.ToString("N0") + " @ " + fs.ToString("0.#") + " Hz); high-frequency detail is lost; boxcar filtering provides limited alias rejection";
             return CwtAnalysis.Analyze(preview, previewFs, octaves, voices);
+        }
+
+        // Non-overlapping equal-width windows keep a uniform output rate.
+        // The incomplete final window is omitted rather than mislabelled in time.
+        // A boxcar is inexpensive and suppresses aliases better than sample picking,
+        // but is not a substitute for a high-rejection anti-alias FIR.
+        internal static double[] CreateOverview(double[] samples, out int factor)
+        {
+            if (samples == null) throw new ArgumentNullException("samples");
+            factor = (int)Math.Max(1L, (samples.LongLength + PreviewSamples - 1) / PreviewSamples);
+            if (factor == 1) return samples;
+            int count = samples.Length / factor;
+            var preview = new double[count];
+            for (int i = 0; i < count; i++)
+            {
+                double sum = 0.0;
+                int start = i * factor;
+                for (int j = 0; j < factor; j++) sum += samples[start + j];
+                preview[i] = sum / factor;
+            }
+            return preview;
         }
 
         public static CwtResult AnalyzeWindow(double[] samples, double fs, int octaves, int voices, int start, int length)
