@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 892,
       "text_files": 882,
-      "lines": 483823,
+      "lines": 483883,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -2002,7 +2002,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 610,
-        "cs_lines": 272183,
+        "cs_lines": 272243,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -2037,7 +2037,7 @@
           "Enf.OcsFFT.Core.Units"
         ],
         "public_type_counts": {
-          "class": 1751,
+          "class": 1752,
           "enum": 162,
           "interface": 21,
           "struct": 41
@@ -2543,9 +2543,10 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Automation/TestSequenceProExtensions.cs",
-            "lines": 66,
+            "lines": 112,
             "namespace": "Enf.OcsFFT.Core.Automation",
             "public_types": [
+              "SequenceConditionalResult",
               "TestSequenceProExtensions"
             ]
           },
@@ -5585,7 +5586,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SequencerProMarketTests.cs",
-            "lines": 41,
+            "lines": 55,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "SequencerProMarketTests"
@@ -12000,7 +12001,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 610,
-        "cs_lines": 272183,
+        "cs_lines": 272243,
         "lang_version": [
           "latest"
         ],
@@ -12100,8 +12101,8 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Automation",
         "files": 15,
-        "lines": 4425,
-        "public_types": 41
+        "lines": 4471,
+        "public_types": 42
       },
       {
         "id": "sub.OcsFFT.Core.Can",
@@ -12220,7 +12221,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 102,
-        "lines": 74040,
+        "lines": 74054,
         "public_types": 276
       },
       {
@@ -13328,5 +13329,5 @@
     "nodes": 143,
     "edges": 156
   },
-  "content_hash": "c48df93db6a87b8da708f5cb8f42f296b662a30336c8af74f46bd34f3839997d"
+  "content_hash": "8f944b9d487bf62b33313c0dc130cd2da0b16c670df67165ebc71c7139d26a96"
 }

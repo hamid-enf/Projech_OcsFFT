@@ -17,8 +17,22 @@ namespace Enf.OcsFFT.Core
             SelfTestHost.Check(rep != null, "loop run");
             var repDelay = TestSequenceProExtensions.RunWithDelay(seq, 1);
             SelfTestHost.Check(repDelay.Passed, "delay run");
-            var repBranch = TestSequenceProExtensions.RunBranch(seq, "m1", -100);
-            SelfTestHost.Check(repBranch != null, "branch run");
+            SelfTestHost.Check(SelfTestHost.Throws<NotSupportedException>(delegate
+                { TestSequenceProExtensions.RunBranch(seq, "m1", -100); }), "legacy branch without a body is refused");
+            var branch = TestSequenceProExtensions.RunConditional(seq, "m1", -100.0, ">", seq, null);
+            SelfTestHost.Check(branch.ConditionReport.Passed && branch.BranchTaken == true
+                && branch.BranchReport != null && branch.BranchReport.Passed
+                && branch.BranchReport.Steps.Count == seq.Steps.Count,
+                "true branch executes its explicit body and preserves both reports");
+            var noBranch = TestSequenceProExtensions.RunConditional(seq, "m1", -100.0, "<", seq, null);
+            SelfTestHost.Check(noBranch.BranchTaken == false && noBranch.BranchReport == null,
+                "false condition does not execute the true branch");
+            SelfTestHost.Check(SelfTestHost.Throws<ArgumentException>(delegate
+                { TestSequenceProExtensions.RunConditional(seq, "m1", 1.0, "bad", seq, null); }),
+                "invalid branch operator is refused before running");
+            SelfTestHost.Check(SelfTestHost.Throws<InvalidOperationException>(delegate
+                { TestSequenceProExtensions.RunConditional(seq, "missing", 1.0, "!=", seq, null); }),
+                "missing branch measurement cannot satisfy not-equal");
             // 8G acquire
             var arr = TestSequenceProMarket.Acquire8G(1000000, 100000, 0);
             SelfTestHost.Check(arr.Length == 1000000, "8G chunk");

@@ -1,10 +1,17 @@
-// R120.PRO2 — Sequencer pro extensions: 8G loop, branch, delay with precise timing
+// Sequencer extension helpers. Branches retain both the condition and selected run reports.
 using System;
 using System.Collections.Generic;
 using System.Threading;
 
 namespace Enf.OcsFFT.Core.Automation
 {
+    public sealed class SequenceConditionalResult
+    {
+        public SequenceReport ConditionReport;
+        public bool? BranchTaken;
+        public SequenceReport BranchReport;
+    }
+
     public static class TestSequenceProExtensions
     {
         public static SequenceReport RunWithDelay(TestSequence seq, int delayMs, ISequenceWire wire = null)
@@ -31,25 +38,64 @@ namespace Enf.OcsFFT.Core.Automation
 
         public static async System.Threading.Tasks.Task<SequenceReport[]> RunParallelAsync(TestSequence[] seqs, ISequenceWire wire = null)
         {
+            if (seqs == null) throw new ArgumentNullException("seqs");
+            // ISequenceWire provides no transaction isolation: a send from one
+            // test could be paired with another test's expect on the same wire.
+            if (wire != null && seqs.Length > 1)
+                throw new ArgumentException("Parallel sequences cannot share one wire; use independent instrument sessions.", "wire");
+            for (int i = 0; i < seqs.Length; i++)
+                if (seqs[i] == null) throw new ArgumentException("A sequence is null.", "seqs");
             var tasks = new System.Threading.Tasks.Task<SequenceReport>[seqs.Length];
-            for (int i = 0; i < seqs.Length; i++) { int ii=i; tasks[i]=System.Threading.Tasks.Task.Run(()=> TestSequenceProMarket.RunPro(seqs[ii], wire)); }
+            for (int i = 0; i < seqs.Length; i++)
+            {
+                int ii = i;
+                tasks[i] = System.Threading.Tasks.Task.Run(() => TestSequenceProMarket.RunPro(seqs[ii], wire));
+            }
             return await System.Threading.Tasks.Task.WhenAll(tasks);
         }
 
+        /// <summary>The legacy signature contains no branch body and cannot
+        /// execute a branch. Refuse before running, rather than return an empty
+        /// passing report. Use RunConditional with explicit branch sequences.</summary>
         public static SequenceReport RunBranch(TestSequence seq, string valueRef, double limit, string op = ">", ISequenceWire wire = null)
         {
-            var rep = seq.Run(wire);
-            double val = double.NaN;
-            foreach (var kv in rep.Values) if (kv.Key == valueRef) val = kv.Value;
-            bool cond = false;
-            switch (op) { case ">": cond = val > limit; break; case "<": cond = val < limit; break; case "==": cond = val == limit; break; case ">=": cond = val >= limit; break; case "<=": cond = val <= limit; break; case "!=": cond = val != limit; break; default: cond = val > limit; break; }
-            if (cond)
+            throw new NotSupportedException("RunBranch has no branch body. Use RunConditional with explicit sequences.");
+        }
+
+        /// <summary>Run a condition sequence once and select at most one explicit
+        /// branch. A failed condition run does not execute either branch. Both
+        /// reports remain separate so their sample rates and verdicts stay honest.</summary>
+        public static SequenceConditionalResult RunConditional(TestSequence condition, string valueRef,
+            double limit, string op, TestSequence whenTrue, TestSequence whenFalse, ISequenceWire wire = null)
+        {
+            if (condition == null) throw new ArgumentNullException("condition");
+            if (string.IsNullOrWhiteSpace(valueRef)) throw new ArgumentException("A measured value name is required.", "valueRef");
+            if (double.IsNaN(limit) || double.IsInfinity(limit)) throw new ArgumentOutOfRangeException("limit");
+            if (op != ">" && op != "<" && op != "==" && op != ">=" && op != "<=" && op != "!=")
+                throw new ArgumentException("Unsupported comparison operator.", "op");
+
+            var result = new SequenceConditionalResult { ConditionReport = condition.Run(wire) };
+            if (!result.ConditionReport.Passed) return result;
+            bool found = false;
+            double value = 0.0;
+            foreach (var kv in result.ConditionReport.Values)
+                if (kv.Key == valueRef) { found = true; value = kv.Value; }
+            if (!found || double.IsNaN(value) || double.IsInfinity(value))
+                throw new InvalidOperationException("Branch value '" + valueRef + "' is missing or not finite.");
+            bool take;
+            switch (op)
             {
-                var second = new TestSequence { Name = seq.Name + "_branch_taken", RateHz = seq.RateHz, Samples = seq.Samples };
-                // branch taken: re-run with extra assert
-                return second.Run(wire);
+                case ">": take = value > limit; break;
+                case "<": take = value < limit; break;
+                case "==": take = value == limit; break;
+                case ">=": take = value >= limit; break;
+                case "<=": take = value <= limit; break;
+                default: take = value != limit; break;
             }
-            return rep;
+            result.BranchTaken = take;
+            TestSequence selected = take ? whenTrue : whenFalse;
+            if (selected != null) result.BranchReport = selected.Run(wire);
+            return result;
         }
 
         public static string ExportProYaml(TestSequence seq)
