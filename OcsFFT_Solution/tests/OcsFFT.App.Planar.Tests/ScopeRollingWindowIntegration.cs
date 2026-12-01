@@ -54,6 +54,45 @@ internal static class ScopeRollingWindowIntegration
 
     public static void Run()
     {
+        foreach (AcquireMode mode in new[] { AcquireMode.Sample, AcquireMode.PeakDetect,
+            AcquireMode.HighRes, AcquireMode.Average, AcquireMode.Envelope })
+            RunMode(mode);
+    }
+
+    // Independent scalar oracle for a monotone pair of input segments, after
+    // D=2 and the affine ScopeChannel. Stateful modes reset at the gap.
+    private static double[] Expected(AcquireMode mode, double offset)
+    {
+        var result = new System.Collections.Generic.List<double>();
+        foreach (int first in new[] { 0, 131 })
+        {
+            var input = new double[64];
+            for (int i = 0; i < input.Length; i++) input[i] = (first + 2 * i + 0.5 + offset) * 2 + 3;
+            if (mode == AcquireMode.HighRes)
+                for (int i = 0; i < input.Length; i += 2) result.Add((input[i] + input[i + 1]) / 2);
+            else if (mode == AcquireMode.Average)
+            {
+                double value = input[0];
+                result.Add(value);
+                for (int i = 1; i < input.Length; i++)
+                {
+                    value += (input[i] - value) * (2.0 / 17.0);
+                    result.Add(value);
+                }
+            }
+            else if (mode == AcquireMode.Envelope)
+                for (int i = 0; i < input.Length; i += 2)
+                {
+                    result.Add(input[Math.Max(0, i + 2 - 16)]);
+                    result.Add(input[i + 1]);
+                }
+            else result.AddRange(input); // monotone: peak pairs remain in order
+        }
+        return result.ToArray();
+    }
+
+    private static void RunMode(AcquireMode mode)
+    {
         OscilloscopeWindow window = null;
         ScopeTapHub.Tap subscriber = null;
         ScopeTapProducer producer = null;
@@ -72,6 +111,8 @@ internal static class ScopeRollingWindowIntegration
             sources[0] = a; sources[2] = b;
             var configs = Get<ScopeChannel[]>(window, "_chanCfg");
             configs[0] = new ScopeChannel(); configs[2] = new ScopeChannel();
+            configs[0].Configure(1, ChannelCoupling.DC, false, false, 2, 3);
+            configs[2].Configure(1, ChannelCoupling.DC, false, false, 2, 3);
             Set(window, "_runDevice", device);
             Set(window, "_runPlanarShadow", session);
             Set(window, "_runPlanarSourcesFrozen", new[] { a, b });
@@ -84,7 +125,7 @@ internal static class ScopeRollingWindowIntegration
             Set(window, "_drainGeneration", 1);
             Set(window, "_activeSampleRate", 500.0);
             Set(window, "_decimFactor", 2);
-            Set(window, "_acquireMode", AcquireMode.Sample);
+            Set(window, "_acquireMode", mode);
             Set(window, "_drainIn", null);
             Set(window, "_tickElapsedMs", 100000.0);
             Set(window, "_drainTickBudget", 1000);
@@ -98,7 +139,8 @@ internal static class ScopeRollingWindowIntegration
             Set(window, "_pendingDrainSeam", new bool[n]);
 
             subscriber = ScopeTapHub.Subscribe();
-            ScopeTapHub.RunStarted(n, 500, "rolling", 16, AcquisitionProvenance.Default, out producer);
+            double acquiredRate = mode == AcquireMode.HighRes ? 250 : 500;
+            ScopeTapHub.RunStarted(n, acquiredRate, "rolling", 16, AcquisitionProvenance.Default, out producer);
             long gap0 = ScopeTapHub.Channels[0].GapSeq, gap2 = ScopeTapHub.Channels[2].GapSeq;
             var first = new short[128]; var firstB = new short[128];
             var second = new short[128]; var secondB = new short[128];
@@ -134,20 +176,25 @@ internal static class ScopeRollingWindowIntegration
             object[] deepArgs = { 0, null, null };
             bool snapshot = (bool)snap.Invoke(window, deepArgs);
             var seams = (int[])deepArgs[2];
+            double[] expected0 = Expected(mode, 0), expected2 = Expected(mode, 1000);
+            int half = expected0.Length / 2;
             ok = delivered && a.EmitWireIndex == 259 && b.EmitWireIndex == 259
-                && pulled[0] == 256 && pulled[2] == 256 && deep0.Length == 128 && deep2.Length == 128
-                && taken0 == 64 && taken2 == 64 && ScopeTapHub.Channels[0].GapSeq == gap0 + 1
-                && ScopeTapHub.Channels[2].GapSeq == gap2 + 1 && meters[0].Count == 64 && meters[2].Count == 64
-                && snapshot && seams.Length == 1 && seams[0] == 64
+                && pulled[0] == 256 && pulled[2] == 256
+                && deep0.Length == expected0.Length && deep2.Length == expected2.Length
+                && taken0 == half && taken2 == half && ScopeTapHub.Channels[0].GapSeq == gap0 + 1
+                && ScopeTapHub.Channels[2].GapSeq == gap2 + 1 && meters[0].Count == half && meters[2].Count == half
+                && ScopeTapHub.Current.SampleRateHz == acquiredRate
+                && ScopeTapHub.Channels[0].FrontEnd != null && ScopeTapHub.Channels[0].FrontEnd.Applied
+                && ScopeTapHub.Channels[0].FrontEnd.ProcessingSampleRateHz == 500
+                && snapshot && seams.Length == 1 && seams[0] == half
                 && Get<long>(window, "_pathRollingPlanarBlocks") == 4
                 && Get<long>(window, "_pathLegacyChunkCalls") == 8;
-            for (int i = 0; i < 128 && i < deep0.Length && i < deep2.Length; i++)
+            for (int i = 0; i < expected0.Length && i < deep0.Length && i < deep2.Length; i++)
             {
-                double expected = i < 64 ? 2 * i + 0.5 : 131 + 2 * (i - 64) + 0.5;
-                ok &= Math.Abs(deep0[i] - expected) < 1e-12 && Math.Abs(deep2[i] - (expected + 1000)) < 1e-12;
-                if (i < 64 && taken0 == 64 && taken2 == 64)
-                    ok &= Math.Abs(tail0[i] - (131 + 2 * i + 0.5)) < 1e-12
-                        && Math.Abs(tail2[i] - (1131 + 2 * i + 0.5)) < 1e-12;
+                ok &= Math.Abs(deep0[i] - expected0[i]) < 1e-9 && Math.Abs(deep2[i] - expected2[i]) < 1e-9;
+                if (i < half && taken0 == half && taken2 == half)
+                    ok &= Math.Abs(tail0[i] - expected0[half + i]) < 1e-9
+                        && Math.Abs(tail2[i] - expected2[half + i]) < 1e-9;
             }
             detail = "delivered=" + delivered + " cursors=" + a.EmitWireIndex + "/" + b.EmitWireIndex
                 + " pulled=" + pulled[0] + "/" + pulled[2] + " deep=" + deep0.Length + "/" + deep2.Length
@@ -174,6 +221,7 @@ internal static class ScopeRollingWindowIntegration
             if (session != null) session.Dispose();
             device.Dispose();
         }
-        SelfTestHost.Check(ok, "hidden scope synchronized rolling drain feeds real deep, measurement and tap consumers across gap", detail);
+        SelfTestHost.Check(ok, "hidden scope rolling " + mode
+            + " feeds conditioned deep, measurement and tap consumers across gap", detail);
     }
 }
