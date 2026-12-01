@@ -49,6 +49,7 @@ namespace Enf.OcsFFT.Core
             CheckPlanarOversizedFrameRetention();
             CheckPlanarTriggered();
             CheckDirectPlanarTriggerCurrentMap();
+            CheckDirectPlanarEdgeParity();
             CheckMixedWidthPlanar();
             CheckNormalizedByteRecording();
             CheckPlanarConditioning();
@@ -1352,6 +1353,55 @@ namespace Enf.OcsFFT.Core
                 && startA == 0 && all.Length == largeCount + 4 && tap.GapCount == 0;
             session.Dispose();
             SelfTestHost.Check(ok, "oversized planar frames are stored cleanly without artificial copy limits while planar stream stays intact");
+        }
+
+        private static void CheckDirectPlanarEdgeParity()
+        {
+            short[] signal = { -4, -3, -2, -1, -2, -1, 0, 1, 2, 3, 4, 3, 2, 1, 0, -1, -2, -3 };
+            short[] companion = { 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27 };
+            bool all = true;
+            foreach (int chunk in new[] { 2, 3, 5 })
+            foreach (TriggerEdge edge in new[] { TriggerEdge.Rising, TriggerEdge.Falling, TriggerEdge.Both })
+            {
+                var device = new FrameTestDevice();
+                var session = new PlanarLiveSession(device, SampleCodeFormat.Int16, new int[] { 0, 1 }, 65536, null,
+                    new string[] { "CH1", "CH2" });
+                try
+                {
+                    var a = new PlanarChannelStreamSource(session, device, 0, "CH1", 1000);
+                    var b = new PlanarChannelStreamSource(session, device, 1, "CH2", 1000);
+                    device.Emit(new PlanarFrameGroup
+                    {
+                        FirstSampleIndex = 0, SampleCount = signal.Length, SampleRateHz = 1000,
+                        Format = SampleCodeFormat.Int16, ChannelIds = new string[] { "CH1", "CH2" },
+                        LinearMaps = new[] { ChannelLinearMap.Identity(16), ChannelLinearMap.Identity(16) },
+                        Int16Planes = new[] { signal, companion }
+                    });
+                    int edgeMode = edge == TriggerEdge.Falling ? 1 : (edge == TriggerEdge.Both ? 2 : 0);
+                    long search = -1, trigger = -1; double rate; bool estimated, overflow;
+                    var windows = new double[][] { new double[7], new double[7] };
+                    int scan = 0;
+                    for (int i = 0; i < signal.Length && scan == 0; i++)
+                        scan = session.Store.TryScanEdgeTriggerWindow(0, ref search, default(ChannelLinearMap),
+                            0.5, 0, edgeMode, 3, 4, chunk, new ChannelLinearMap[2], windows,
+                            out trigger, out rate, out estimated, out overflow, true);
+                    long expected = edge == TriggerEdge.Falling ? 14 : 7;
+                    bool ok = scan == 1 && trigger == expected;
+                    for (int i = 0; i < 7 && ok; i++)
+                        ok &= windows[0][i] == signal[(int)expected - 3 + i]
+                            && windows[1][i] == companion[(int)expected - 3 + i];
+                    long deadline = DateTime.UtcNow.Ticks + TimeSpan.FromSeconds(2).Ticks;
+                    var legacy = TriggeredAcquisition.CaptureMulti(new ISampleSource[] { a, b }, 0,
+                        0.5, edge, 3, 4, chunk, delegate { return DateTime.UtcNow.Ticks > deadline; }, true);
+                    ok &= legacy.Triggered && legacy.TriggerIndexInWindow == 3 && legacy.TriggerAbsoluteIndex == expected
+                        && legacy.Windows[0].Length == 7 && legacy.Windows[1].Length == 7;
+                    if (ok)
+                        for (int i = 0; i < 7; i++) ok &= legacy.Windows[0][i] == windows[0][i] && legacy.Windows[1][i] == windows[1][i];
+                    all &= ok;
+                }
+                finally { session.Dispose(); device.Dispose(); }
+            }
+            SelfTestHost.Check(all, "direct planar edge scan matches deterministic oracle and indexed legacy capture across chunk boundaries");
         }
 
         private static void CheckDirectPlanarTriggerCurrentMap()

@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 893,
       "text_files": 883,
-      "lines": 484904,
+      "lines": 484954,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -142,14 +142,14 @@
     {
       "id": "tools",
       "label": "Verification tooling (Python + probes)",
-      "files": 1722,
-      "text_files": 1721,
-      "lines": 353250,
+      "files": 1723,
+      "text_files": 1722,
+      "lines": 353266,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
           "ext": "py",
-          "files": 1055
+          "files": 1056
         },
         {
           "ext": "cs",
@@ -196,7 +196,7 @@
       "label": "Engineering documentation",
       "files": 455,
       "text_files": 438,
-      "lines": 119180,
+      "lines": 119182,
       "lines_excluded_self": 10,
       "top_extensions": [
         {
@@ -2004,7 +2004,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 611,
-        "cs_lines": 272689,
+        "cs_lines": 272739,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -5201,7 +5201,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs",
-            "lines": 3240,
+            "lines": 3290,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "NextGenAnalogEngineTests"
@@ -11232,6 +11232,7 @@
       "tools/test_type_using_safety.py",
       "tools/test_verification_safety.py",
       "tools/tests/check_acquisition_path_counters.py",
+      "tools/tests/check_planar_edge_oracle.py",
       "tools/transport_integrity_smoke.py",
       "tools/triage_log.py",
       "tools/unreachable_code.py",
@@ -12015,7 +12016,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 611,
-        "cs_lines": 272689,
+        "cs_lines": 272739,
         "lang_version": [
           "latest"
         ],
@@ -12235,7 +12236,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 102,
-        "lines": 74324,
+        "lines": 74374,
         "public_types": 276
       },
       {
@@ -13339,9 +13340,9 @@
     ]
   },
   "totals": {
-    "tracked_files": 4074,
+    "tracked_files": 4075,
     "nodes": 143,
     "edges": 156
   },
-  "content_hash": "ee8af0c3619acc29a1d4baf4a5e64f5092ec5b0a306d3d7293a8f0e705048478"
+  "content_hash": "f01587b5b99d15d9eb1dae0603268a2a9528bf82d5014f9a41b37fae7bde345e"
 }
