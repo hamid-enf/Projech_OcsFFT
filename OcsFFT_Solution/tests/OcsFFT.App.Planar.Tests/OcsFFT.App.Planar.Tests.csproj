@@ -5,9 +5,12 @@
     <UseWPF>true</UseWPF>
     <PlatformTarget>x64</PlatformTarget>
     <Deterministic>true</Deterministic>
-    <Description>Headless runner for selected App planar acquisition regressions; not a WPF or hardware integration test.</Description>
+    <Description>Focused App planar regressions and hidden-window synthetic drain test; not a board or full WPF lifecycle test.</Description>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\OcsFFT.App\OcsFFT.App.csproj" />
+    <!-- The scope XAML's application-relative icon resolves against this
+         runner's entry assembly, not the referenced WPF application. -->
+    <Resource Include="..\..\src\OcsFFT.App\Resources\app.ico" Link="Resources\app.ico" />
   </ItemGroup>
 </Project>
