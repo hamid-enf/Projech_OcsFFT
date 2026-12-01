@@ -90,6 +90,19 @@ namespace Enf.OcsFFT.Core.Acquisition
             }
         }
 
+        /// <summary>Retire the rolling average/envelope history when the
+        /// owner adopts a pending mode/depth edit, even if edits returned to
+        /// the previous visible setting before the next processed block.</summary>
+        public void ResetAveragingModes()
+        {
+            if (_failed) throw new InvalidOperationException("The planar rolling processor has been retired.");
+            for (int p = 0; p < _channels.Length; p++)
+            {
+                if (_averagers != null) _averagers[p].Reset();
+                if (_envelopes != null) _envelopes[p].Reset();
+            }
+        }
+
         private void ResetStreamingState()
         {
             for (int p = 0; p < _channels.Length; p++)
@@ -108,7 +121,7 @@ namespace Enf.OcsFFT.Core.Acquisition
         /// that plane was being processed. The metadata does not certify the
         /// physical ADC clock or synchronization with external consumers.</summary>
         public PlanarProcessedBlock Process(PlanarSynchronizedBlock block, AcquireMode mode,
-            int decimation, int depth, double frontEndRateHz)
+            int decimation, int depth, double frontEndRateHz, bool observeFrontEnd = true)
         {
             if (_failed) throw new InvalidOperationException("The planar rolling processor has been retired.");
             if (block == null || block.Planes == null || block.Planes.Length != _channels.Length
@@ -166,9 +179,9 @@ namespace Enf.OcsFFT.Core.Acquisition
                     ScopeChannel channel = _channels[p];
                     channel.SetSampleRate(frontEndRateHz);
                     double[] values = _decimators[p].Process(block.Planes[p], decimation);
-                    long revision = channel.BeginFrontEndObservation();
+                    long revision = observeFrontEnd ? channel.BeginFrontEndObservation() : 1L;
                     conditioned[p] = channel.Process(values);
-                    channel.TryCompleteFrontEndObservation(revision, out observed[p]);
+                    if (observeFrontEnd) channel.TryCompleteFrontEndObservation(revision, out observed[p]);
                     values = _pairs[p].Process(conditioned[p], mode);
                     if (mode == AcquireMode.Average) values = _averagers[p].Process(values);
                     else if (mode == AcquireMode.Envelope) values = _envelopes[p].Process(values);

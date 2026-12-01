@@ -58,6 +58,68 @@ internal static class ScopeRollingWindowIntegration
             AcquireMode.HighRes, AcquireMode.Average, AcquireMode.Envelope })
             RunMode(mode);
         RunLongStopSnapshot();
+        RunLegacyFallback();
+    }
+
+    // Exercise the actual nonplanar fallback entry point after extracting the
+    // shared consumers. It must still process its samples, not merely bump a
+    // legacy counter. The expected EMA is an independent scalar oracle.
+    private static void RunLegacyFallback()
+    {
+        OscilloscopeWindow window = null;
+        ScopeTapHub.Tap subscriber = null;
+        ScopeTapProducer producer = null;
+        bool ok = false;
+        string detail = "";
+        try
+        {
+            window = new OscilloscopeWindow(null);
+            var configs = Get<ScopeChannel[]>(window, "_chanCfg");
+            configs[0] = new ScopeChannel();
+            configs[0].Configure(1, ChannelCoupling.DC, false, false, 2, 3);
+            configs[0].SetSampleRate(500);
+            Set(window, "_activeSampleRate", 500.0); Set(window, "_decimFactor", 2);
+            Set(window, "_acquireMode", AcquireMode.Average); Set(window, "_hideChartRender", true);
+            Set(window, "_runFastMetrics", false); Set(window, "_drainIn", null);
+            int n = Get<ISampleSource[]>(window, "_sources").Length;
+            var ends = new long[n]; var rawEnds = new long[n]; var rates = new double[n];
+            for (int i = 0; i < n; i++) { ends[i] = -1; rawEnds[i] = -1; rates[i] = -1; }
+            Set(window, "_tapWireEnd", ends); Set(window, "_tapRawWireEnd", rawEnds);
+            Set(window, "_tapWireRate", rates); Set(window, "_tapWireRatio", new long[n]);
+            Set(window, "_pendingDrainSeam", new bool[n]);
+            subscriber = ScopeTapHub.Subscribe();
+            ScopeTapHub.RunStarted(n, 500, "rolling", 16, AcquisitionProvenance.Default, out producer);
+            Type contextType = typeof(OscilloscopeWindow).GetNestedType("DrainTapContext", BindingFlags.NonPublic);
+            object context = Activator.CreateInstance(contextType, new object[] { producer });
+            MethodInfo legacy = typeof(OscilloscopeWindow).GetMethod("ProcessAcquiredChunk", PrivateInstance,
+                null, new[] { typeof(int), typeof(double[]), contextType }, null);
+            for (int chunk = 0; chunk < 4; chunk++)
+            {
+                var data = new double[64];
+                for (int i = 0; i < data.Length; i++) data[i] = chunk * 64 + i;
+                legacy.Invoke(window, new object[] { 0, data, context });
+            }
+            var deep = Get<ScopeAcquisition.DeepRing[]>(window, "_deepBuffer")[0].ToArray();
+            var tail = new double[128];
+            int taken = ScopeTapHub.Channels[0].SnapshotLatest(tail);
+            double expected = 0;
+            ok = deep.Length == 128 && taken == 128 && Get<long>(window, "_pathLegacyChunkCalls") == 4;
+            for (int i = 0; ok && i < deep.Length; i++)
+            {
+                double input = (2 * i + 0.5) * 2 + 3;
+                expected = i == 0 ? input : expected + (input - expected) * (2.0 / 17.0);
+                ok &= Math.Abs(deep[i] - expected) < 1e-9 && Math.Abs(tail[i] - expected) < 1e-9;
+            }
+            detail = "deep=" + deep.Length + " tap=" + taken + " legacy=" + Get<long>(window, "_pathLegacyChunkCalls");
+        }
+        catch (Exception ex) { detail = ex.ToString(); ok = false; }
+        finally
+        {
+            if (producer != null) ScopeTapHub.TryRunStopped(producer);
+            if (subscriber != null) subscriber.Dispose();
+            if (window != null) window.Close();
+        }
+        SelfTestHost.Check(ok, "nonplanar legacy fallback retains processed deep and tap output", detail);
     }
 
     private static void RunLongStopSnapshot()
@@ -232,6 +294,8 @@ internal static class ScopeRollingWindowIntegration
 
             Type contextType = typeof(OscilloscopeWindow).GetNestedType("DrainTapContext", BindingFlags.NonPublic);
             object context = Activator.CreateInstance(contextType, new object[] { producer });
+            var profiler = new DrainStageProfiler(n);
+            contextType.GetField("Profile").SetValue(context, profiler);
             MethodInfo drain = typeof(OscilloscopeWindow).GetMethod("DrainPlanarRollingBlocks", PrivateInstance);
             bool delivered = (bool)drain.Invoke(window, new object[] { 1, context, session, 500.0, 2,
                 System.Diagnostics.Stopwatch.GetTimestamp(), 16.0, 259L });
@@ -258,7 +322,8 @@ internal static class ScopeRollingWindowIntegration
                 && ScopeTapHub.Channels[0].FrontEnd.ProcessingSampleRateHz == 500
                 && snapshot && seams.Length == 1 && seams[0] == half
                 && Get<long>(window, "_pathRollingPlanarBlocks") == 4
-                && Get<long>(window, "_pathLegacyChunkCalls") == 8;
+                && Get<long>(window, "_pathLegacyChunkCalls") == 0
+                && profiler.Report().Contains("synchronized blocks not stage-profiled=4 input_samples_per_plane=256");
             for (int i = 0; i < expected0.Length && i < deep0.Length && i < deep2.Length; i++)
             {
                 ok &= Math.Abs(deep0[i] - expected0[i]) < 1e-9 && Math.Abs(deep2[i] - expected2[i]) < 1e-9;

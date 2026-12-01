@@ -1,4 +1,4 @@
-﻿// Sampled, worker-owned wall-time profiler for the Scope rolling drain.
+// Sampled, worker-owned wall-time profiler for the Scope rolling drain.
 // It does not measure CPU time or prove the source of a stall.
 using System;
 using System.Diagnostics;
@@ -18,6 +18,7 @@ namespace Enf.OcsFFT.Core.Signals
         private readonly long _frequency;
         private int _currentChannel = -1;
         private long _last;
+        private long _planarBlocksUnprofiled, _planarSamplesPerPlaneUnprofiled;
 
         public DrainStageProfiler(int channels, int period, Func<long> clock, long frequency)
         {
@@ -66,10 +67,23 @@ namespace Enf.OcsFFT.Core.Signals
             _measurementHeld[_currentChannel] += heldTicks;
         }
 
+        /// <summary>Record synchronized blocks whose batch processing cannot
+        /// be attributed to the legacy per-channel stage clock. Never report
+        /// omitted batch work as zero-cost sampled processing.</summary>
+        public void NotePlanarBlockUnprofiled(int inputSamplesPerPlane)
+        {
+            if (inputSamplesPerPlane < 0) throw new ArgumentOutOfRangeException("inputSamplesPerPlane");
+            _planarBlocksUnprofiled++;
+            _planarSamplesPerPlaneUnprofiled += inputSamplesPerPlane;
+        }
+
         public string Report()
         {
             var sb = new StringBuilder("Planar drain sampled wall-time (every ");
             sb.Append(_period).Append("th chunk/channel; includes waits and descheduling, not CPU time): ");
+            if (_planarBlocksUnprofiled > 0)
+                sb.Append("synchronized blocks not stage-profiled=").Append(_planarBlocksUnprofiled)
+                    .Append(" input_samples_per_plane=").Append(_planarSamplesPerPlaneUnprofiled).Append("; ");
             for (int ch = 0; ch < _chunks.Length; ch++)
             {
                 if (_chunks[ch] == 0) continue;

@@ -12216,6 +12216,8 @@ namespace Enf.OcsFFT.App.Views
             public int ProvDepth = -1;
             public Enf.OcsFFT.Core.Signals.DrainStageProfiler Profile;
             public Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedReader RollingReader;
+            public Enf.OcsFFT.Core.Acquisition.PlanarRollingProcessor RollingProcessor;
+            public ScopeChannel[] RollingChannelConfigs;
             public Enf.OcsFFT.Core.Acquisition.PlanarChannelStreamSource[] RollingPlanes;
             public Enf.OcsFFT.Core.Acquisition.PlanarLiveSession RollingSession;
             public DrainTapContext(ScopeTapProducer producer) { Producer = producer; }
@@ -13879,6 +13881,35 @@ namespace Enf.OcsFFT.App.Views
                         if (!object.ReferenceEquals(planes[p], tapContext.RollingPlanes[p]))
                             throw new InvalidOperationException("the planar source mapping changed during the drain");
                 }
+                if (tapContext.RollingProcessor == null)
+                {
+                    var configs = new ScopeChannel[planes.Length];
+                    for (int p = 0; p < planes.Length; p++)
+                    {
+                        int ch = session.GetScopeChannelForPlane(p);
+                        if (ch < 0 || ch >= _chanCfg.Length || _chanCfg[ch] == null)
+                            throw new InvalidOperationException("a planar channel front end is unavailable");
+                        configs[p] = _chanCfg[ch];
+                    }
+                    tapContext.RollingChannelConfigs = configs;
+                    tapContext.RollingProcessor = new Enf.OcsFFT.Core.Acquisition.PlanarRollingProcessor(configs);
+                }
+                else
+                {
+                    for (int p = 0; p < planes.Length; p++)
+                    {
+                        int ch = session.GetScopeChannelForPlane(p);
+                        if (ch < 0 || ch >= _chanCfg.Length
+                            || !object.ReferenceEquals(_chanCfg[ch], tapContext.RollingChannelConfigs[p]))
+                            throw new InvalidOperationException("a planar channel front end changed during the drain");
+                    }
+                }
+                DrainInputs di = _drainIn;
+                DrainInputs geo = di ?? new DrainInputs
+                {
+                    ActiveSampleRate = _activeSampleRate, DecimFactor = _decimFactor,
+                    AcquireMode = _acquireMode, AvgCount = _avgCount, SincFactor = _sincFactor
+                };
                 int slice, inputBudget;
                 double inputBoxFraction;
                 PlanPlanarRollingDrain(tickRate, Math.Max(1, decimation), TickIntervalMs,
@@ -13907,12 +13938,36 @@ namespace Enf.OcsFFT.App.Views
                     delegate(Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedBlock block)
                     {
                         Interlocked.Increment(ref _pathRollingPlanarBlocks);
+                        if (tapContext.Profile != null) tapContext.Profile.NotePlanarBlockUnprofiled(block.Count);
+                        // Capture the subscription before processing. The hub
+                        // rechecks its epoch at feed time; a new subscriber is
+                        // not given a false front-end observation.
+                        bool observeFrontEnd = ScopeTapHub.HasSubscribers;
+                        long subEpoch = observeFrontEnd ? ScopeTapHub.MsoSubscriptionEpoch : -1L;
+                        var values = tapContext.RollingProcessor.Process(block, geo.AcquireMode,
+                            Math.Max(1, geo.DecimFactor), geo.AvgCount, geo.ActiveSampleRate, observeFrontEnd);
+                        int groupSpan = Core.Signals.DecimationGeometry.GroupSpan(
+                            geo.DecimFactor, geo.AcquireMode == AcquireMode.HighRes);
+                        double groupCentre = Core.Signals.DecimationGeometry.GroupCenterOffsetSeconds(
+                            groupSpan, geo.ActiveSampleRate * groupSpan);
+                        long ratio = (long)Math.Max(1, geo.DecimFactor)
+                            * (geo.AcquireMode == AcquireMode.HighRes ? 2 : 1);
                         for (int p = 0; p < planes.Length; p++)
                         {
                             if (myGen != Volatile.Read(ref _drainGeneration)) return;
                             int ch = session.GetScopeChannelForPlane(p);
                             _chanPulledTotal[ch] += block.Count;
-                            double[] acquired = ProcessAcquiredChunk(ch, block.Planes[p], block.GapAfter, block.StartG, tapContext);
+                            bool seam = values.SeamBefore || (_tapRawWireEnd != null && ch < _tapRawWireEnd.Length
+                                && _tapRawWireEnd[ch] >= 0 && (block.StartG != _tapRawWireEnd[ch]
+                                    || _tapWireRatio[ch] != ratio || _tapWireRate[ch] != values.AcquiredRateHz));
+                            if (_drainGridIdentity != null && ch < _drainGridIdentity.Length)
+                                seam |= AdvanceDrainGrid(ref _drainGridIdentity[ch], values.AcquiredRateHz,
+                                    ratio, geo.AcquireMode, geo.AvgCount);
+                            LogScopeInput(ch, values.ConditionedPlanes[p], geo.ActiveSampleRate);
+                            double[] acquired = PublishProcessedAcquisition(ch, values.AcquiredPlanes[p], block.Count,
+                                block.StartG, true, seam, values.AcquiredRateHz, groupCentre, di, geo,
+                                values.ConditionedPlanes[p].Length > 0, values.ObservedFrontEnds[p], subEpoch,
+                                tapContext, null, false);
                             if (acquired.Length > 0) processed[ch] = true;
                         }
                     });
@@ -14107,6 +14162,7 @@ namespace Enf.OcsFFT.App.Views
                 _acqSwapEnvPending = null;
                 _avgers = adoptAvg;
                 _envelopes = adoptEnv;
+                if (tapContext.RollingProcessor != null) tapContext.RollingProcessor.ResetAveragingModes();
             }
             ScopeAcquisition.DeepRing[] adoptDeep = _deepSwapPending;
             if (adoptDeep != null)
@@ -16302,6 +16358,20 @@ namespace Enf.OcsFFT.App.Views
             // S10-01: no early return here either — a mode-emptied slice
             // (peak/high-res on a single raw sample) is continuous work
             // too; the anchor below advances, then the ONE return fires.
+            return PublishProcessedAcquisition(ch, chunk, generated, wireStart, haveWireStart, rawSeamBefore,
+                rate, groupCentreR634, di, geo, frontEndHadSamples, observedFrontEnd, tapSubscriptionEpoch,
+                tapContext, drainProfile, profileChunk);
+        }
+
+        // Shared consumers receive values that have already been conditioned
+        // and shaped. The synchronized planar processor does not call the
+        // legacy chunk processor; nonplanar sources keep the original path.
+        private double[] PublishProcessedAcquisition(int ch, double[] chunk, int generated,
+            long wireStart, bool haveWireStart, bool rawSeamBefore, double rate, double groupCentreR634,
+            DrainInputs di, DrainInputs geo, bool frontEndHadSamples, ChannelFrontEndState observedFrontEnd,
+            long tapSubscriptionEpoch, DrainTapContext tapContext,
+            Enf.OcsFFT.Core.Signals.DrainStageProfiler drainProfile, bool profileChunk)
+        {
             _drainAcqRateHz = rate;   // R282as/B: the meters ride the stream's OWN rate (worker-owned; published through the block)
             AnnounceAcquiredRate(rate, tapContext.Producer);   // the worker's own lease and acquired clock
 

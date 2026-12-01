@@ -73,11 +73,13 @@ assert 'Stop(why);' in fault_helper
 print('PASS observed rolling ingress faults queue a generation-guarded stop before legacy drain (static wiring only)')
 rolling = scope.split('private bool DrainPlanarRollingBlocks(', 1)[1].split('private void RunDrainTick(', 1)[0]
 assert 'new Enf.OcsFFT.Core.Acquisition.PlanarSynchronizedReader(session, planes, expectedRate)' in rolling
-assert 'ProcessAcquiredChunk(ch, block.Planes[p], block.GapAfter, block.StartG, tapContext)' in rolling
+assert 'tapContext.RollingProcessor.Process(block, geo.AcquireMode,' in rolling
+assert 'values.AcquiredPlanes[p]' in rolling and 'PublishProcessedAcquisition(' in rolling
+assert 'ProcessAcquiredChunk(' not in rolling
 assert 'StopPlanarRollingBlockFailure(myGen, session, tapContext.Producer, ex.Message)' in rolling
 assert 'bool planarBlockDrain = _runPlanarLive && planarSession != null' in tick
 assert 'if (planarBlockDrain) continue;' in tick
-print('PASS non-RAW planar rolling pulls synchronized blocks and retains shared channel processing (static wiring only)')
+print('PASS non-RAW planar rolling uses the synchronized processing engine and shared consumers (static wiring only)')
 rolling_geometry = scope.split('internal static void PlanPlanarRollingDrain(', 1)[1].split('private bool DrainPlanarRollingBlocks(', 1)[0]
 assert 'double inputRate = outputRate * decimation;' in rolling_geometry
 assert 'StreamDrain.TimeBoxFraction(inputBacklog, nominalInputPoints)' in rolling_geometry

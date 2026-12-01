@@ -2990,12 +2990,15 @@ namespace Enf.OcsFFT.Core
             }
             profiler.MeasurementLock(System.Diagnostics.Stopwatch.Frequency / 100,
                 System.Diagnostics.Stopwatch.Frequency / 50);
+            profiler.NotePlanarBlockUnprofiled(64);
+            profiler.NotePlanarBlockUnprofiled(32);
             string report = profiler.Report();
             ok = ok && report.Contains("measurement_lock_wait_ms=10.00")
                 && report.Contains("measurement_lock_held_ms=20.00")
                 && report.Contains("CH1 chunks=3 sampled=2 sampled_samples=200")
                 && report.Contains("CH2 chunks=3 sampled=2 sampled_samples=202")
                 && report.Contains("setup_ms=20.00") && report.Contains("deep_and_tick_ms=20.00")
+                && report.Contains("synchronized blocks not stage-profiled=2 input_samples_per_plane=96")
                 && report.Contains("not CPU time");
             SelfTestHost.Check(ok, "drain stage profiling samples each channel and reports sampled wall time rather than CPU time");
         }

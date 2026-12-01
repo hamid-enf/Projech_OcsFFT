@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 900,
       "text_files": 890,
-      "lines": 488808,
+      "lines": 488973,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -144,7 +144,7 @@
       "label": "Verification tooling (Python + probes)",
       "files": 1723,
       "text_files": 1722,
-      "lines": 353378,
+      "lines": 353380,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -196,7 +196,7 @@
       "label": "Engineering documentation",
       "files": 455,
       "text_files": 438,
-      "lines": 119278,
+      "lines": 119280,
       "lines_excluded_self": 10,
       "top_extensions": [
         {
@@ -306,7 +306,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 122,
-        "cs_lines": 151976,
+        "cs_lines": 152046,
         "xaml_files": 53,
         "xaml_lines": 21525,
         "namespaces": [
@@ -1157,7 +1157,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
-            "lines": 31420,
+            "lines": 31490,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "AveragingDecimator",
@@ -2004,7 +2004,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 615,
-        "cs_lines": 274851,
+        "cs_lines": 274881,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -2166,7 +2166,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Acquisition/PlanarRollingProcessor.cs",
-            "lines": 187,
+            "lines": 200,
             "namespace": "Enf.OcsFFT.Core.Acquisition",
             "public_types": [
               "PlanarProcessedBlock",
@@ -5238,7 +5238,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/NextGenAnalogEngineTests.cs",
-            "lines": 4480,
+            "lines": 4483,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "NextGenAnalogEngineTests"
@@ -6369,7 +6369,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/DrainStageProfiler.cs",
-            "lines": 90,
+            "lines": 104,
             "namespace": "Enf.OcsFFT.Core.Signals",
             "public_types": [
               "DrainStageProfiler"
@@ -8670,7 +8670,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 2,
-        "cs_lines": 465,
+        "cs_lines": 530,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [],
@@ -8688,7 +8688,7 @@
           },
           {
             "path": "OcsFFT_Solution/tests/OcsFFT.App.Planar.Tests/ScopeRollingWindowIntegration.cs",
-            "lines": 405,
+            "lines": 470,
             "namespace": "",
             "public_types": [
               "ScopeRollingWindowIntegration"
@@ -12055,7 +12055,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 122,
-        "cs_lines": 151976,
+        "cs_lines": 152046,
         "lang_version": [
           "latest"
         ],
@@ -12100,7 +12100,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 615,
-        "cs_lines": 274851,
+        "cs_lines": 274881,
         "lang_version": [
           "latest"
         ],
@@ -12145,7 +12145,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App.Planar.Tests",
         "cs_files": 2,
-        "cs_lines": 465,
+        "cs_lines": 530,
         "lang_version": [],
         "output_type": "Exe",
         "path": "OcsFFT_Solution/tests/OcsFFT.App.Planar.Tests/OcsFFT.App.Planar.Tests.csproj",
@@ -12181,7 +12181,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Acquisition",
         "files": 19,
-        "lines": 10354,
+        "lines": 10367,
         "public_types": 41
       },
       {
@@ -12333,7 +12333,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 102,
-        "lines": 75564,
+        "lines": 75567,
         "public_types": 276
       },
       {
@@ -12341,7 +12341,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Signals",
         "files": 227,
-        "lines": 98274,
+        "lines": 98288,
         "public_types": 756
       },
       {
@@ -12421,7 +12421,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 74,
-        "lines": 121773,
+        "lines": 121843,
         "public_types": 85
       },
       {
@@ -13453,5 +13453,5 @@
     "nodes": 144,
     "edges": 158
   },
-  "content_hash": "a4a4edd9c3722909c9d8205fdb85f2085da78f12e566f9d0670c302830baa318"
+  "content_hash": "89866b312df7e0193021119c07abaaf50a03bb3e6060abb807ddcf0fd9e46972"
 }
